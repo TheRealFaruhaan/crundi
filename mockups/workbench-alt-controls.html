@@ -236,7 +236,7 @@
   @media (max-width: 640px) {
     body { font-size: 14px; }
     .app { grid-template-columns: 1fr; grid-template-rows: 48px 1fr 60px; }
-    .rail, .search, .usage, .tabs, .composer, .ctext { display: none; }
+    .rail, .search, .tabs, .composer, .ctext { display: none; }
     .top { gap: 8px; padding-right: 12px; }
     .brand { width: 48px; }
     .conn { border: 0; padding: 0; }
@@ -535,6 +535,24 @@
   .cells i { position: relative; }
   .cells i.line { margin-left: 4px; }
   .cells i.line::before { content: ""; position: absolute; left: -4px; top: -3px; bottom: -3px; width: 2px; border-radius: 1px; background: var(--t2); }
+
+  .meter .ms { display: none; }
+  /* phone: the two meters stack in the top bar's free space; tap opens the details */
+  @media (max-width: 640px) {
+    .top .spacer { flex: 1; }
+    .usage { flex-direction: column; align-items: flex-end; gap: 2px; margin-left: auto; flex: none; }
+    .top { gap: 6px; }
+    .crumb { min-width: 0; }
+    .conn { flex: none; }
+    .meter { height: 16px; padding: 0 4px; gap: 6px; font-size: 11px; }
+    .meter .ml, .meter .pv, .meter .rs { display: none; }
+    .meter .ms { display: inline; width: 16px; color: var(--t3); font: 500 10px var(--mono); }
+    .meter .mv { font-size: 10px; min-width: 24px; text-align: right; }
+    .ptrack.segs[data-n="7"], .ptrack.segs[data-n="5"] { width: 72px; }
+    .ptrack.segs .sg { height: 5px; }
+    .ptrack .pace { top: -2px; bottom: -2px; }
+    .meter:has(.pv.ahead) .mv { color: #e39a3b; }
+  }
 </style>
 </head>
 <body>
@@ -597,12 +615,12 @@
     <button class="wchip" title="Server: opens the panel"><span class="wdot ok"></span><span class="wcl">CPU</span><b class="mono">34%</b><svg class="spark" viewBox="0 0 44 14"><polyline points="0,10 5,9 10,11 15,7 20,8 25,5 30,9 35,6 40,7 44,4" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
     <div class="usage">
       <button class="meter" title="5-hour window: 3% used, 16% of the window gone, 13 points under pace. Resets in 4h 12m. Click for the history chart">
-        <span class="ml">5 hours</span>
+        <span class="ml">5 hours</span><span class="ms">5h</span>
         <span class="ptrack segs" data-n="5" data-use="3" data-pace="16"></span>
         <span class="mv mono">3%</span><span class="pv under">13 under</span>
       </button>
       <button class="meter" title="Week: 70% used, 51% of the week gone, 19 points ahead of pace. Resets in 3d 10h. Click for the history chart">
-        <span class="ml">Week</span>
+        <span class="ml">Week</span><span class="ms">Wk</span>
         <span class="ptrack segs" data-n="7" data-use="70" data-pace="51"></span>
         <span class="mv mono">70%</span><span class="pv ahead">19 ahead</span><span class="rs mono">3d 10h</span>
       </button>

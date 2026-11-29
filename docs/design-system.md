@@ -134,7 +134,7 @@ There is **no global message bar** at the bottom: every chat panel, every termin
 
 ### Phone (under 640)
 
-Top bar 48 (mark, project, connection dot) · open-panels strip 44 (a chip per open panel) · one panel full width · bottom bar 60 (Workbench, Kanban, Git, Inbox, More). Panel tools become "…" + close; "…" opens the panel's sheet. The compact chat page (`/chat/<id>`) uses the chat panel pattern alone.
+Top bar 48 (mark, project, the two usage meters stacked, connection dot) · open-panels strip 44 (a chip per open panel) · one panel full width · bottom bar 60 (Workbench, Kanban, Git, Inbox, More). Panel tools become "…" + close; "…" opens the panel's sheet. The compact chat page (`/chat/<id>`) uses the chat panel pattern alone.
 
 ## Components
 
@@ -168,6 +168,7 @@ Top bar 48 (mark, project, connection dot) · open-panels strip 44 (a chip per o
 - **Track.** Week: 7 segments, one per day (112 wide). Five hours: 5, one per hour (80 wide). Segments 6 high, radius 2, 2 apart, on `--bg3`, no outlines. The fill is usage in `--t2`. A 2×12 `--t1` tick stands inside its own segment (gaps counted) at the share of the window already gone. Only fill past the tick is coloured.
 - **Over-pace colour** shades from amber `#f59e0b` just ahead to `--bad` at 25 points ahead.
 - **Pace word**: "19 ahead" in the over-pace colour; "13 under" or "on pace" in `--t3`.
+- **Phone.** In the top bar's free space between the project and the connection dot, the two meters stack: short mono labels ("5h", "Wk"), both tracks 72 wide so they line up, segments 5 high, the percentage in mono 10 (in the over-pace colour when ahead). The pace word and reset time are left out; tapping the meters opens a sheet with both full meters, the pace sentences, the reset times and the history chart.
 - No reset time known: no tick, no word, no colour. Hover gives the sentence ("Week: 70% used, 51% of the week gone, 19 points ahead of pace. Resets in 3d 10h"); click opens the usage history chart.
 
 ## Patterns
