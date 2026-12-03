@@ -1,34 +1,40 @@
-# Redesign plan
+# Roadmap: server work, then the redesign
 
-How the design in `docs/design-system.md` (mockup: `mockups/workbench-alt-controls.html`) gets built, one phase per run of the **Crundi redesign** factory. Each phase is a kanban card in Backlog. The web UI, the compact chat page and the Android app move together in every phase (one release, parity). The native client follows in its own phase once the web shape has settled.
+Every card on the crundi board has a place here, and the Backlog is ordered to match: top to bottom is the order of work. Two stages:
 
-Rules for every phase:
+- **Stage A, server and platform first.** Fixes and features that live in the server, the worker or the release, built in today's look, one card per Board runner run (move the top card to To do). The factory tree mode is the one big item; it can take its own factory run.
+- **Stage B, the redesign.** UI-side fixes and features ride with the redesign phase that rebuilds that screen, so nothing is built twice. One phase per run of the **Crundi redesign** factory, started from the Factories tab with the phase card as the brief (never by moving a phase card to To do).
 
-- Base branch `dev`; runs merge back into `dev`. Nothing is pushed, tagged or released by the team.
-- Old CSS variable names stay as aliases until the last phase that reads them is done.
-- Backwards compatible both ways: new endpoints or optional fields, named in CAPABILITIES; an older server makes a newer client say "not supported by this server".
-- `src/webapp-html.js` is one template literal: no bare newlines in browser JS, even in comments.
-- Flat icons from `ic()` / `ICON_PATHS`, never emoji.
-- Every class a phase adds carries a component prefix (the mockup broke on reused names).
-- A genuinely new user-visible feature gets a What's new step at release time; the Manager lists which are due.
+Spec: `docs/design-system.md`. Mockup: `mockups/workbench-alt-controls.html`. The web UI, the compact chat page and the Android app move together in every phase; the PC client (`native-v2/`) follows in phase 8.
 
-## Before the redesign
+## Stage A: server and platform
 
-| Card | Why first |
-| --- | --- |
-| Worker PC: factory step fails when the run's commit is not on GitHub | Factory steps on the PC (Android and native builds) depend on it. A normal Board runner card, not a redesign phase |
-
-## Phases
-
-| Phase | Builds | Backlog cards it closes |
+| # | Card | Why here |
 | --- | --- | --- |
-| 1. Foundations | Tokens with aliases, Geist and Geist Mono bundled, the shared prefixed components (buttons, icon buttons, pills, segmented control, tabs, fields, keycaps, menus, sheets, switches, cards, rows, status dots, badges), a living style page in dev, the Android theme (colours, type, shapes) matching | |
-| 2. Shell | Top bar (mark as Cru's button, jump search Ctrl K, segmented pacing meters, connection), rail, grouped tabs with "More" folding, panel headers with fixed tool order and "…" folding, full screen, the bottom message bar removed, the phone shell (open-panels strip, bottom bar, sheets), Android's equivalents | |
-| 3. Chat panel | Messages, tool rows, diffs, the composer bar (permission mode menu, model, context meter, send key, voice, Stop and queue, split Send with Send later and the scheduled row), header tools (secrets popover, text size), the phone sheet, the compact chat page, Android | A chat title the person typed always stays over Claude's automatic titles · Chat icons · Homepool requests answered in the chat · Android app: an upload error in a chat can't be closed |
-| 4. Sessions | Parked chat card and token gauge against the model's window (model table with the model list), resume chooser restyled, Android | Resume chooser: show each session's last chat title |
-| 5. Cru | The mark becomes Cru (unread dot, open state), Mini and the old Cru wordmark retired, floating / docked / phone forms, side panels side by side with the browser drawer, the field with segmented usage rings, Android | Cru: remember unsent input text · Cru: hide workings by default · Cru: improve animation performance · Cru browser_do scroll like a real user |
-| 6. Widgets | `kit.css` with aliases, GUIDE.md, the crundi-widgets skill, the slot frames (chip, dock, inline, cell, tab), chips as rows in the phone Panels sheet, `widget_render` frames | |
-| 7. Everything else | Kanban, Factory, Git, Files, Notes, Mindmap, Media, Panels, Schedule, Services, Docker, Homepool, Workers, Browsers, Secrets, Info, Settings, Inbox restyled with the shared components; old variable aliases removed where nothing reads them | |
-| 8. Native client | In native-v2/ (the tree the release builds the installers from; native-gpui/ is the older attempt and stays untouched). The native client's theme tokens and shared controls follow the system; the shell, chat, sessions, Cru and widgets match phases 2 to 6 | Native client chat: the "earlier messages" note doesn't wrap · Native client chat: a queued message shows twice · Native client: factory pane shows stale state after switching project · Native client: keep running projects cached · Native client browser: copy and paste don't work · Native client browser: touch emulation should give real touch input · Native client Cru: a message while Cru is closed doesn't wake it · Native client Cru: takes too long to wake · Native browser: lower drawing lag (GPU frames) |
+| A1 | Empty Shell fails on the server: "node-pty is not available" | Release pipeline: the next update brings the broken build back. Needs a restart (owner) and a dev release |
+| A2 | Worker PC: factory step fails when the run's commit is not on GitHub | Factory steps on the PC (Android and native builds in Stage B) depend on it |
+| A3 | Worker PC chat: one unreadable file makes the chat hang 10 minutes | Server copy to the PC; fail fast and skip unreadable files |
+| A4 | A chat title the person typed always stays over Claude's automatic titles | Server title logic |
+| A5 | Resume chooser: show each session's last chat title | Server title source; the chooser is restyled in phase 4 |
+| A6 | Cru browser_do scroll: scroll like a real user | Tool behaviour, no screen |
+| A7 | Worker PCs: storage stats and cleanup (server and worker side) | The worker reports storage and takes cleanup commands, the server exposes them. Its screens come in phase 7 (web) and phase 8 (PC client) |
+| A8 | Factory: tree mode (manager-led, no assembly line) | Factory engine and editor. Built with today's components; phase 7 restyles the editor |
 
-Order matters: 1 before everything; 2 before 3 to 7; 3 before 4; 8 last. Phases 6 and 7 can swap.
+## Stage B: the redesign
+
+| Phase | Builds | Cards it closes |
+| --- | --- | --- |
+| 1. Foundations | Tokens with aliases, Geist bundled, shared prefixed components, living style page, Android theme | |
+| 2. Shell | Top bar (mark as Cru, jump search, pacing meters; on the phone the two meters stacked), rail, grouped tabs, panel headers, full screen, no bottom bar, phone shell, Android | |
+| 3. Chat panel | Messages, tool rows, diffs, composer bar, header tools, phone sheet, compact chat page, Android | Chat icons · Homepool requests answered in the chat · Android: an upload error in a chat can't be closed |
+| 4. Sessions | Parked card, token gauge against the model's window, resume chooser restyled, Android | |
+| 5. Cru | The mark becomes Cru, Mini retired, floating and docked, side by side with the browser, segmented usage rings, Android | Cru: remember unsent input text · Cru: hide workings by default · Cru: improve animation performance |
+| 6. Widgets | kit.css, GUIDE.md, crundi-widgets skill, slot frames, Android | |
+| 7. Everything else | Kanban, Factory (including the tree-mode editor), Git, Files and the other tabs; worker storage and cleanup screens in the server's worker list; old aliases removed | (screens of A7 and A8) |
+| 8. PC client (`native-v2/`) | The system's tokens and controls; shell, chat, sessions, Cru and widgets as in phases 2 to 6; worker storage and cleanup screens | Rust PC client: "compact and resume" leaves the UI stuck · Settings › This PC as a worker doesn't open · Queued message shows twice · "Earlier messages" note doesn't wrap · Factory pane stale after switching project · Keep running projects cached · Copy and paste in the browser drawer · Touch emulation gives real touch · A message while Cru is closed doesn't wake it · Cru takes too long to wake · Lower drawing lag (GPU frames) |
+
+## Keeping track
+
+- The board is the tracker: Backlog in this order, the card in work in In progress, finished cards in Done. A phase run moves its own card and every card it closes.
+- A new card is placed here when it is added: in Stage A if it lives in the server, the worker or the release; otherwise in the phase that rebuilds its screen. Update this file and put the card in the matching place in Backlog.
+- Rules for every run: base branch `dev`; nothing pushed, tagged or released by a team; backwards compatible both ways; no bare newlines in browser JS in `src/webapp-html.js`; flat icons; every new class prefixed; old CSS variable names kept as aliases until phase 7.
