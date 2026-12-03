@@ -35,6 +35,7 @@ Spec: `docs/design-system.md`. Mockup: `mockups/workbench-alt-controls.html`. Th
 
 ## Keeping track
 
+- Runs are started by Claude when the owner asks ("start the next one", "start phase 3"): Stage A cards by moving the top card to To do for the Board runner, Stage B phases with factory_start on the Crundi redesign factory, the phase card's checklist as the brief. Claude follows the run, answers or relays the Manager's questions, and reports back; the owner tries each phase and merges.
 - The board is the tracker: Backlog in this order, the card in work in In progress, finished cards in Done. A phase run moves its own card and every card it closes.
 - A new card is placed here when it is added: in Stage A if it lives in the server, the worker or the release; otherwise in the phase that rebuilds its screen. Update this file and put the card in the matching place in Backlog.
 - Rules for every run: base branch `dev`; nothing pushed, tagged or released by a team; backwards compatible both ways; no bare newlines in browser JS in `src/webapp-html.js`; flat icons; every new class prefixed; old CSS variable names kept as aliases until phase 7.
