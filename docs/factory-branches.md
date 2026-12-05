@@ -61,6 +61,38 @@ A factory works like a company. At the top is the **Director**: today's Manager,
 - **Notes.** The note edges that exist today ("What to look at closely") work from any manager to the people in its own department, and from the Director to anyone.
 - **Questions to the person** ("Ask me" nodes) can sit in any branch. They wait for the person as today, and only that branch waits.
 
+## Recovery: restarts, crashes, pauses and resumes
+
+Branches multiply the moving parts, so recovery has to be exact, not best effort. A run must come back from any interruption in the same state it was in, with nothing lost, nothing done twice and nobody left waiting forever. This builds on what the engine already does (`src/factory-journal.js`, `src/factory-runner.js`, `specs/factory.md` §4.7): every change is an event appended to the run's journal and flushed to disk **before** it takes effect, the run is the fold of its events, `run.json` is only a cache, and effects are recorded as pending until an `effect-done` event says they happened.
+
+**Everything branches add lives in the journal.** Which branches are out and which are back, each branch's current step and round, which manager is waiting on which branches, results that came back while their manager was busy and have not been read yet, messages sent down the tree, escalations and permission requests going up, and each manager's Finish: every one of these is an event, folded by `reduce()`. Nothing about branches lives only in memory. A new journal version is needed; runs written by the old version still replay.
+
+**A server restart or crash, at any moment:**
+- Every run is rebuilt by replaying its journal. Each branch resumes at its own step and round; each manager knows exactly which of its branches are out.
+- People who were mid-turn are resumed in their own sessions (the conversation ids are journaled), with a recovery note saying what happened, as today.
+- A branch that came back while its manager was mid-turn, or during the restart, is delivered to that manager once after recovery: never lost, never delivered twice.
+- Effects (a worktree, a merge, a message) that were pending are finished exactly once; each is safe to repeat.
+- A manager whose Finish was written but whose parent had not yet been woken wakes the parent once after recovery. A Finish that was not yet written did not happen.
+- Waits, "Ask me" questions and escalations that were open stay open, with their timers taken from the events' own times, not from the clock.
+- Caps and round counts carry over: a restart never resets them.
+- With "Recover by itself after a crash" on, all of this happens without the person. Off, the run waits to be recovered by hand, as today, and nothing moves meanwhile.
+
+**Two things at once:** two branches coming back at the same moment, or a return arriving while the manager is mid-turn, are queued and delivered in the order they were journaled. A manager's Finish is checked against the journal, so it is refused if a branch is still out, even if a return is in flight.
+
+**Pauses and resumes** (by the person, by the Director, or by the usage limit):
+- A pause holds the whole run: every branch, every department, every depth. "After the turns in progress" lets current turns end; "now" stops them, and they are resumed in their sessions later.
+- Anything that comes back while paused (a branch return, a Finish, a PC step finishing) is journaled and delivered in order after the resume. Nothing starts while paused.
+- Resume carries every branch on from its own place. A usage pause that resumes by itself when the usage window resets does the same.
+- A pause or resume survives a restart: a run paused before a restart is still paused after it, and a resume written before a crash is honoured after it.
+
+**Worker PCs:** a step running on a PC that drops or restarts is held and carried on (or restarted with a recovery prompt) when the PC is back, as today, and only its own branch waits; the other branches keep going.
+
+**Tests that prove it:**
+- A fault-injection test that kills the server at every kind of point in the example run (a branch going out, a return in flight, a manager mid-turn, Backend's second round starting, the Mobile lead's Finish, the Director's Finish, during a pause, during a resume) and checks that after recovery the run ends exactly as an uninterrupted run would, with no lost or doubled returns, messages, Finishes or effects.
+- A replay test: rebuilding a branched run from its journal gives the same state as the live run, at every event.
+- Pause and resume in each of those situations, including across a restart.
+- An old-version journal (a run from before branches) replays and finishes unchanged.
+
 ## What changes where
 
 | Place | Change |
@@ -85,3 +117,4 @@ A factory saved before this change is a Director with a single branch: the decis
 - An employee placed in two branches is refused by the validator, with the reason.
 - An existing factory runs unchanged; an older client opens a branched run without breaking.
 - "Director" is shown everywhere a person reads it; the guide and skill explain branches with this example.
+- The recovery tests above pass: restarts, crashes, pauses and resumes at every point leave the run exactly as an uninterrupted run would.
