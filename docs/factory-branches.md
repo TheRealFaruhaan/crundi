@@ -2,7 +2,7 @@
 
 Status: design agreed with the owner on 6 Dec 2026, not built yet. Kanban card: "Factory: branches (departments) in the default factory". Roadmap: Stage A, item A8 in `docs/redesign-plan.md`.
 
-![The example factory: a Director with a Mobile and a Web branch; the Mobile lead is a manager, and its department (Backend and UI branches) is drawn as one framed flowchart whose returns stay inside the frame](assets/factory-branches.png)
+![The example factory with its departments: the Director's department is the whole factory; inside it, the Mobile department (created when the Mobile lead was made a manager) holds the Backend and UI branches, whose returns stay inside its frame; the Web branch belongs to the Director directly](assets/factory-branches.png)
 
 ## In one paragraph
 
