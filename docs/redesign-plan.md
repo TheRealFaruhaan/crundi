@@ -18,7 +18,7 @@ Spec: `docs/design-system.md`. Mockup: `mockups/workbench-alt-controls.html`. Th
 | A5 | Resume chooser: show each session's last chat title | Server title source; the chooser is restyled in phase 4 |
 | A6 | Cru browser_do scroll: scroll like a real user | Tool behaviour, no screen |
 | A7 | Worker PCs: storage stats and cleanup (server and worker side) | The worker reports storage and takes cleanup commands, the server exposes them. Its screens come in phase 7 (web) and phase 8 (PC client) |
-| A8 | Factory: tree mode (manager-led, no assembly line) | Factory engine and editor. Built with today's components; phase 7 restyles the editor |
+| A8 | Factory: branches (departments) in the default factory | Any agent, the Manager included, can run its own sub-factories: branches that end back at it, an employee in one branch only, an agent reports up only when all its children have. Engine, validator and editor, built with today's components; phase 7 restyles the editor, phase 8 brings it to the PC client |
 
 ## Stage B: the redesign
 
@@ -30,7 +30,7 @@ Spec: `docs/design-system.md`. Mockup: `mockups/workbench-alt-controls.html`. Th
 | 4. Sessions | Parked card, token gauge against the model's window, resume chooser restyled, Android | |
 | 5. Cru | The mark becomes Cru, Mini retired, floating and docked, side by side with the browser, segmented usage rings, Android | Cru: remember unsent input text · Cru: hide workings by default · Cru: improve animation performance |
 | 6. Widgets | kit.css, GUIDE.md, crundi-widgets skill, slot frames, Android | |
-| 7. Everything else | Kanban, Factory (including the tree-mode editor), Git, Files and the other tabs; worker storage and cleanup screens in the server's worker list; old aliases removed | (screens of A7 and A8) |
+| 7. Everything else | Kanban, Factory (including the factory branch editor), Git, Files and the other tabs; worker storage and cleanup screens in the server's worker list; old aliases removed | (screens of A7 and A8) |
 | 8. PC client (`native-v2/`) | The system's tokens and controls; shell, chat, sessions, Cru and widgets as in phases 2 to 6; worker storage and cleanup screens | Rust PC client: "compact and resume" leaves the UI stuck · Settings › This PC as a worker doesn't open · Queued message shows twice · "Earlier messages" note doesn't wrap · Factory pane stale after switching project · Keep running projects cached · Copy and paste in the browser drawer · Touch emulation gives real touch · A message while Cru is closed doesn't wake it · Cru takes too long to wake · Lower drawing lag (GPU frames) |
 
 ## Keeping track
