@@ -16,7 +16,7 @@ A factory works like a company. At the top is the **Director**: today's Manager,
 | **Manager** | An employee the designer has made a manager, in the factory's design (a role on the person, chosen in the editor or the factory definition). Only managers, and the Director, can have branches. A manager is drawn and behaves like the Director node, at its own level: it sends work down its branches, gets their results back, and has its own Finish, which reports to its parent. |
 | **Parent** | The Director or manager a manager reports to. |
 | **Branch** | A named flow that starts at a manager (or the Director) and ends back at it. Steps, decisions, joins, waits, asks and loops inside it work as they do today. "Mobile branch", "Backend branch". |
-| **Department** | The people in one branch. An employee belongs to one branch only. |
+| **Department** | A manager's own part of the factory, created the moment the designer makes someone a manager: a framed area holding that manager's branches and the people in them. An employee belongs to one department only. The Director's department is the whole factory. |
 | **Round** | One trip down a branch and back. A branch can do any number of rounds. |
 | **Out / back** | A branch is *out* while it has work; it is *back* when its flow has returned to its manager. |
 
@@ -43,16 +43,17 @@ A factory works like a company. At the top is the **Director**: today's Manager,
 
 ## The rules
 
-1. **Only the Director and managers can have branches.** An employee becomes a manager only when the designer makes it one in the factory's design; it is never promoted automatically. An ordinary employee has its single output as today and cannot open branches.
-2. **A branch always ends back at the manager that sent the work.** Every loop closes.
-3. **Branches run at the same time.** A manager starts only the branches the work needs; it never has to run them all.
-4. **Each branch is its own loop, never one fork waiting on a join.** When any one branch comes back, its manager wakes at once with that result, while its other branches keep working. It can then send that branch out again, start another, steer one that is running (a message mid-step, as the Manager can today), or wait.
-5. **Any number of rounds.** A branch can be sent out again as often as the work needs. Loops *inside* a branch still need round limits, as today, and the run's caps (handoffs, minutes, usage pauses) cover everything.
-6. **A manager can Finish only when none of its branches is out.** Its Finish wakes its parent with its report. Only the Director's Finish ends the run.
-7. **Departments.** An employee belongs to one branch only. It can appear in several steps of that branch, keeping one memory and its context, but never in two branches.
-8. **Each branch keeps its own place**: its own step and its own round. Backend can be on round 2 while UI is on its reviewer.
-9. **Managers nest to any depth.** A step inside the Backend branch could have branches of its own and become a manager under the Mobile lead.
-10. **Who can message whom.** The Director can message anyone in the factory, at any depth, mid-step. A manager can message only its own department: the people in its own branches, including the departments nested inside them. It cannot message a sibling department, its parent or the Director; it reaches up only by escalating or by its Finish.
+1. **Making someone a manager creates its department.** The moment the designer switches a person to manager, an empty department appears around it, named after it (the name can be changed). Its branches and their people are built inside it. Switching the role off removes the department, and is refused while the department still holds branches or people.
+2. **Only the Director and managers can have branches.** An employee becomes a manager only when the designer makes it one in the factory's design; it is never promoted automatically. An ordinary employee has its single output as today and cannot open branches.
+3. **A branch always ends back at the manager that sent the work.** Every loop closes.
+4. **Branches run at the same time.** A manager starts only the branches the work needs; it never has to run them all.
+5. **Each branch is its own loop, never one fork waiting on a join.** When any one branch comes back, its manager wakes at once with that result, while its other branches keep working. It can then send that branch out again, start another, steer one that is running (a message mid-step, as the Manager can today), or wait.
+6. **Any number of rounds.** A branch can be sent out again as often as the work needs. Loops *inside* a branch still need round limits, as today, and the run's caps (handoffs, minutes, usage pauses) cover everything.
+7. **A manager can Finish only when none of its branches is out.** Its Finish wakes its parent with its report. Only the Director's Finish ends the run.
+8. **Departments.** An employee belongs to one branch only. It can appear in several steps of that branch, keeping one memory and its context, but never in two branches.
+9. **Each branch keeps its own place**: its own step and its own round. Backend can be on round 2 while UI is on its reviewer.
+10. **Managers nest to any depth.** A step inside the Backend branch could have branches of its own and become a manager under the Mobile lead.
+11. **Who can message whom.** The Director can message anyone in the factory, at any depth, mid-step. A manager can message only its own department: the people in its own branches, including the departments nested inside them. It cannot message a sibling department, its parent or the Director; it reaches up only by escalating or by its Finish.
 
 ## Further details (confirmed by the owner, 6 Dec)
 
@@ -98,7 +99,7 @@ Branches multiply the moving parts, so recovery has to be exact, not best effort
 | Place | Change |
 | --- | --- |
 | Words | "Manager" becomes **Director** everywhere a person reads it: editor, run view, roster, the workbench chat, notifications, the `factory_*` tool text, `factory_guide`, the crundi-factories skill. The stored roster id `manager` stays, so saved factories, running runs and older clients keep working. |
-| Editor | A person in the roster, or a step on the canvas, can be switched to **Manager** (a role choice, off by default). Turning it on changes the node to a manager node (crown, its own Finish output, wired to its parent) and lets branches be drawn from it; turning it off is refused while it still has branches. Branches can be drawn only from the Director and managers: name it, and it ends back there. **Each manager-led department is drawn as its own contained flowchart:** a framed box around the manager and all of its branches, titled with the department's name and its manager, and its branches' returns are routed inside that frame back to the manager, never round the whole canvas. Only the manager's Finish leaves the frame, to its parent. Frames nest when managers nest. Today's palette and nodes stay. |
+| Editor | A person in the roster, or a step on the canvas, can be switched to **Manager** (a role choice, off by default). Turning it on changes the node to a manager node (crown, its own Finish output, wired to its parent) and **creates its department at once**: an empty frame around it, named after it, into which its branches and their people are drawn. Turning it off removes the department and is refused while the department still holds branches or people. Branches can be drawn only from the Director and managers: name it, and it ends back there. **Each manager-led department is drawn as its own contained flowchart:** a framed box around the manager and all of its branches, titled with the department's name and its manager, and its branches' returns are routed inside that frame back to the manager, never round the whole canvas. Only the manager's Finish leaves the frame, to its parent. Frames nest when managers nest. Today's palette and nodes stay. |
 | Run view | The same frames as the editor. Each branch shows whether it is out or back, its round and its current step. A manager shows which of its branches are out. |
 | Engine | Per-branch tokens: a manager can have several branches out at once, wakes on each return, and can dispatch again. Finish of a manager hands its report to its parent instead of ending the run. |
 | Validator | Branches start only at the Director or a person marked as manager, and every branch closes back to it; every manager's Finish goes to its parent and only the Director's to the Result; a manager with no branches is a warning; no employee in two branches; round limits on loops inside branches. |
