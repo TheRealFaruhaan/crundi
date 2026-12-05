@@ -18,7 +18,7 @@ Spec: `docs/design-system.md`. Mockup: `mockups/workbench-alt-controls.html`. Th
 | A5 | Resume chooser: show each session's last chat title | Server title source; the chooser is restyled in phase 4 |
 | A6 | Cru browser_do scroll: scroll like a real user | Tool behaviour, no screen |
 | A7 | Worker PCs: storage stats and cleanup (server and worker side) | The worker reports storage and takes cleanup commands, the server exposes them. Its screens come in phase 7 (web) and phase 8 (PC client) |
-| A8 | Factory: branches (departments), with a Director | The top Manager becomes the Director (its chat stays in the workbench). Any employee with branches becomes a manager with its own Finish, which reports to its parent; each branch is its own loop and can be sent out again as soon as it returns; an employee in one branch only. Engine, validator and editor, built with today's components; phase 7 restyles the editor, phase 8 brings it to the PC client |
+| A8 | Factory: branches (departments), with a Director | The top Manager becomes the Director (its chat stays in the workbench). An employee made a manager in the factory's design can have branches and gets its own Finish, which reports to its parent; each branch is its own loop and can be sent out again as soon as it returns; an employee in one branch only. Engine, validator and editor, built with today's components; phase 7 restyles the editor, phase 8 brings it to the PC client |
 
 ## Stage B: the redesign
 
