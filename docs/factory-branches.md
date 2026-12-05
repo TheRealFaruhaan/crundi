@@ -52,7 +52,7 @@ A factory works like a company. At the top is the **Director**: today's Manager,
 7. **A manager can Finish only when none of its branches is out.** Its Finish wakes its parent with its report. Only the Director's Finish ends the run.
 8. **Departments.** An employee belongs to one branch only. It can appear in several steps of that branch, keeping one memory and its context, but never in two branches.
 9. **Each branch keeps its own place**: its own step and its own round. Backend can be on round 2 while UI is on its reviewer.
-10. **Managers nest to any depth.** A step inside the Backend branch could have branches of its own and become a manager under the Mobile lead.
+10. **Managers nest to any depth.** A person inside the Backend branch can be made a manager too; its department then sits inside the Mobile department, under the Mobile lead.
 11. **Who can message whom.** The Director can message anyone in the factory, at any depth, mid-step. A manager can message only its own department: the people in its own branches, including the departments nested inside them. It cannot message a sibling department, its parent or the Director; it reaches up only by escalating or by its Finish.
 
 ## Further details (confirmed by the owner, 6 Dec)
