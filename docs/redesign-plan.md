@@ -2,7 +2,7 @@
 
 Every card on the crundi board has a place here, and the Backlog is ordered to match: top to bottom is the order of work. Two stages:
 
-- **Stage A, server and platform first.** Fixes and features that live in the server, the worker or the release, built in today's look, one card per Board runner run (move the top card to To do). The factory tree mode is the one big item; it can take its own factory run.
+- **Stage A, server and platform first.** Fixes and features that live in the server, the worker or the release, built in today's look, one card per Board runner run (move the top card to To do). Factory branches (A8) is the one big item; it can take its own factory run.
 - **Stage B, the redesign.** UI-side fixes and features ride with the redesign phase that rebuilds that screen, so nothing is built twice. One phase per run of the **Crundi redesign** factory, started from the Factories tab with the phase card as the brief (never by moving a phase card to To do).
 
 Spec: `docs/design-system.md`. Mockup: `mockups/workbench-alt-controls.html`. The web UI, the compact chat page and the Android app move together in every phase; the PC client (`native-v2/`) follows in phase 8.
@@ -18,7 +18,7 @@ Spec: `docs/design-system.md`. Mockup: `mockups/workbench-alt-controls.html`. Th
 | A5 | Resume chooser: show each session's last chat title | Server title source; the chooser is restyled in phase 4 |
 | A6 | Cru browser_do scroll: scroll like a real user | Tool behaviour, no screen |
 | A7 | Worker PCs: storage stats and cleanup (server and worker side) | The worker reports storage and takes cleanup commands, the server exposes them. Its screens come in phase 7 (web) and phase 8 (PC client) |
-| A8 | Factory: branches (departments), with a Director | The top Manager becomes the Director (its chat stays in the workbench). An employee made a manager in the factory's design can have branches and gets its own Finish, which reports to its parent; each branch is its own loop and can be sent out again as soon as it returns; an employee in one branch only. Engine, validator and editor, built with today's components; phase 7 restyles the editor, phase 8 brings it to the PC client |
+| A8 | Factory: branches (departments), with a Director | Full design: `docs/factory-branches.md`. The top Manager becomes the Director (its chat stays in the workbench). A person made a manager in the factory's design gets a department at once and can have branches; its Finish reports to its parent. Each branch is its own loop and can be sent out again as soon as it returns; an employee belongs to one department. The Director messages anyone, a manager only its own department; escalations and permissions go to the nearest manager, then up. Each department is drawn as its own framed flowchart. Recovery from restarts, crashes, pauses and resumes is exact, proven by fault-injection tests. Engine, validator, editor and run view on the web and Android in today's look; phase 7 restyles them, phase 8 brings them to the PC client |
 
 ## Stage B: the redesign
 
@@ -30,8 +30,8 @@ Spec: `docs/design-system.md`. Mockup: `mockups/workbench-alt-controls.html`. Th
 | 4. Sessions | Parked card, token gauge against the model's window, resume chooser restyled, Android | |
 | 5. Cru | The mark becomes Cru, Mini retired, floating and docked, side by side with the browser, segmented usage rings, Android | Cru: remember unsent input text · Cru: hide workings by default · Cru: improve animation performance |
 | 6. Widgets | kit.css, GUIDE.md, crundi-widgets skill, slot frames, Android | |
-| 7. Everything else | Kanban, Factory (including the factory branch editor), Git, Files and the other tabs; worker storage and cleanup screens in the server's worker list; old aliases removed | (screens of A7 and A8) |
-| 8. PC client (`native-v2/`) | The system's tokens and controls; shell, chat, sessions, Cru and widgets as in phases 2 to 6; worker storage and cleanup screens | Rust PC client: "compact and resume" leaves the UI stuck · Settings › This PC as a worker doesn't open · Queued message shows twice · "Earlier messages" note doesn't wrap · Factory pane stale after switching project · Keep running projects cached · Copy and paste in the browser drawer · Touch emulation gives real touch · A message while Cru is closed doesn't wake it · Cru takes too long to wake · Lower drawing lag (GPU frames) |
+| 7. Everything else | Kanban, Factory (including the Director and manager nodes, department frames and the branch run view, as in the design system), Git, Files and the other tabs; worker storage and cleanup screens in the server's worker list; old aliases removed | (screens of A7 and A8) |
+| 8. PC client (`native-v2/`) | The system's tokens and controls; shell, chat, sessions, Cru and widgets as in phases 2 to 6; worker storage and cleanup screens; factory branches (Director, managers, departments, branch run view) | Rust PC client: "compact and resume" leaves the UI stuck · Settings › This PC as a worker doesn't open · Queued message shows twice · "Earlier messages" note doesn't wrap · Factory pane stale after switching project · Keep running projects cached · Copy and paste in the browser drawer · Touch emulation gives real touch · A message while Cru is closed doesn't wake it · Cru takes too long to wake · Lower drawing lag (GPU frames) |
 
 ## Keeping track
 

@@ -198,6 +198,12 @@ Composer bar, in order: Attach · Permission mode pill · Model pill · Context 
 
 - Kanban: Add task (primary small), Trash and History (ghost), Board / List right; column name + mono count; cards with title, 4-line body, subtasks under a hairline, meta row (done count, progress line, attachments). New cards go to Backlog.
 - Factory: a two-line explanation, "Start a factory" as the one full-width primary; Triggers and Earlier runs as collapsible groups; runs as rows with a status dot and mono date.
+- Factory flow (editor and run view), with branches (`docs/factory-branches.md`):
+  - **Director** node: the top of the factory, a crown and "Director" in `--warn`, its Finish output in `--ok`. One per factory.
+  - **Manager** node: the same shape with "Manager", for a person the designer made a manager. Ordinary employees keep the employee node.
+  - **Department frame**: created when someone is made a manager. A rounded frame (radius 16, 1.5 px dashed `--accent` at 50%, fill `--accent` at 5%) around the manager and its branches, titled with the department's name (13/600 `--accent` text) and one muted line under it. The Director's department is the whole factory: the same frame in `--warn` at 45%. Frames nest.
+  - **Returns** from a department's branches are drawn inside its frame back to its manager, in `--accent`, labelled "<Branch> back"; never routed round the canvas. Only the manager's Finish leaves its frame.
+  - **Run view**: each branch shows out or back, its round and its current step; a manager shows which of its branches are out.
 
 ### Widgets
 
