@@ -52,13 +52,13 @@ A factory works like a company. At the top is the **Director**: today's Manager,
 7. **Departments.** An employee belongs to one branch only. It can appear in several steps of that branch, keeping one memory and its context, but never in two branches.
 8. **Each branch keeps its own place**: its own step and its own round. Backend can be on round 2 while UI is on its reviewer.
 9. **Managers nest to any depth.** A step inside the Backend branch could have branches of its own and become a manager under the Mobile lead.
-10. **The Director can still steer anyone**, at any depth, mid-step.
+10. **Who can message whom.** The Director can message anyone in the factory, at any depth, mid-step. A manager can message only its own department: the people in its own branches, including the departments nested inside them. It cannot message a sibling department, its parent or the Director; it reaches up only by escalating or by its Finish.
 
 ## Further details (confirmed by the owner, 6 Dec)
 
 - **Escalations go to the nearest manager.** An employee that is stuck escalates to the manager of its branch; that manager can deal with it or escalate to its own parent. Today everything escalates to the Manager.
 - **Permission requests** (when the team runs with prompts) go to the nearest manager first, then up, ending at the Director and the person, as today.
-- **Notes.** The note edges that exist today ("What to look at closely") work from any manager to the people in its own branches.
+- **Notes.** The note edges that exist today ("What to look at closely") work from any manager to the people in its own department, and from the Director to anyone.
 - **Questions to the person** ("Ask me" nodes) can sit in any branch. They wait for the person as today, and only that branch waits.
 
 ## What changes where
@@ -70,7 +70,7 @@ A factory works like a company. At the top is the **Director**: today's Manager,
 | Run view | The same frames as the editor. Each branch shows whether it is out or back, its round and its current step. A manager shows which of its branches are out. |
 | Engine | Per-branch tokens: a manager can have several branches out at once, wakes on each return, and can dispatch again. Finish of a manager hands its report to its parent instead of ending the run. |
 | Validator | Every branch closes back to its manager; every manager's Finish goes to its parent and only the Director's to the Result; no employee in two branches; round limits on loops inside branches. |
-| Tools | `factory_message` can reach anyone in the tree; the Director's tools work as the Manager's do today. |
+| Tools | `factory_message` from the Director reaches anyone in the tree; from a manager it reaches only its own department (its branches and what is nested in them) and is refused, with the reason, for anyone else. The Director's tools work as the Manager's do today. |
 | Clients | Web, PC client and Android show branched factories and runs. Older clients still run them and show the steps, without the branch grouping. |
 
 ## Today's factories
