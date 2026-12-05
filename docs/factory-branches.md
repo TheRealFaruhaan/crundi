@@ -2,7 +2,7 @@
 
 Status: design agreed with the owner on 6 Dec 2026, not built yet. Kanban card: "Factory: branches (departments) in the default factory". Roadmap: Stage A, item A8 in `docs/redesign-plan.md`.
 
-![The example factory: a Director with a Mobile and a Web branch; the Mobile lead is a manager with a Backend and a UI branch](assets/factory-branches.png)
+![The example factory: a Director with a Mobile and a Web branch; the Mobile lead is a manager, and its department (Backend and UI branches) is drawn as one framed flowchart whose returns stay inside the frame](assets/factory-branches.png)
 
 ## In one paragraph
 
@@ -66,8 +66,8 @@ A factory works like a company. At the top is the **Director**: today's Manager,
 | Place | Change |
 | --- | --- |
 | Words | "Manager" becomes **Director** everywhere a person reads it: editor, run view, roster, the workbench chat, notifications, the `factory_*` tool text, `factory_guide`, the crundi-factories skill. The stored roster id `manager` stays, so saved factories, running runs and older clients keep working. |
-| Editor | Draw a branch from any agent: name it, and it ends back at that agent. An employee with branches turns into a manager node (crown, its own Finish output) that is wired to its parent. Today's palette and nodes stay. |
-| Run view | Each branch shows whether it is out or back, its round and its current step. A manager shows which of its branches are out. |
+| Editor | Draw a branch from any agent: name it, and it ends back at that agent. An employee with branches turns into a manager node (crown, its own Finish output) that is wired to its parent. **Each manager-led department is drawn as its own contained flowchart:** a framed box around the manager and all of its branches, titled with the department's name and its manager, and its branches' returns are routed inside that frame back to the manager, never round the whole canvas. Only the manager's Finish leaves the frame, to its parent. Frames nest when managers nest. Today's palette and nodes stay. |
+| Run view | The same frames as the editor. Each branch shows whether it is out or back, its round and its current step. A manager shows which of its branches are out. |
 | Engine | Per-branch tokens: a manager can have several branches out at once, wakes on each return, and can dispatch again. Finish of a manager hands its report to its parent instead of ending the run. |
 | Validator | Every branch closes back to its manager; every manager's Finish goes to its parent and only the Director's to the Result; no employee in two branches; round limits on loops inside branches. |
 | Tools | `factory_message` can reach anyone in the tree; the Director's tools work as the Manager's do today. |
