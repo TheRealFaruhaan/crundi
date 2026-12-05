@@ -54,7 +54,7 @@ A factory works like a company. At the top is the **Director**: today's Manager,
 9. **Managers nest to any depth.** A step inside the Backend branch could have branches of its own and become a manager under the Mobile lead.
 10. **The Director can still steer anyone**, at any depth, mid-step.
 
-## Proposed details (for the builder to confirm with the owner)
+## Further details (confirmed by the owner, 6 Dec)
 
 - **Escalations go to the nearest manager.** An employee that is stuck escalates to the manager of its branch; that manager can deal with it or escalate to its own parent. Today everything escalates to the Manager.
 - **Permission requests** (when the team runs with prompts) go to the nearest manager first, then up, ending at the Director and the person, as today.
