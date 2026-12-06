@@ -2,7 +2,7 @@
 
 Every card on the crundi board has a place here, and the Backlog is ordered to match: top to bottom is the order of work. Two stages:
 
-- **Stage A, server and platform first.** Fixes and features that live in the server, the worker or the release, built in today's look, one card per Board runner run (move the top card to To do). Factory branches (A8) is the one big item; it can take its own factory run.
+- **Stage A, server and platform first.** Fixes and features that live in the server, the worker or the release, built in today's look, on the **Stage A (Fable)** factory: a Manager, a Developer and a Reviewer, all on Fable. Each run's change request names the cards it builds (one or several, in order); the Manager takes them one at a time. Factory branches (A8) is the one big item and is best given a run of its own.
 - **Stage B, the redesign.** UI-side fixes and features ride with the redesign phase that rebuilds that screen, so nothing is built twice. One phase per run of the **Crundi redesign** factory, started from the Factories tab with the phase card as the brief (never by moving a phase card to To do).
 
 Spec: `docs/design-system.md`. Mockup: `mockups/workbench-alt-controls.html`. The web UI, the compact chat page and the Android app move together in every phase; the PC client (`native-v2/`) follows in phase 8.
@@ -35,7 +35,7 @@ Spec: `docs/design-system.md`. Mockup: `mockups/workbench-alt-controls.html`. Th
 
 ## Keeping track
 
-- Runs are started by Claude when the owner asks ("start the next one", "start phase 3"): Stage A cards by moving the top card to To do for the Board runner, Stage B phases with factory_start on the Crundi redesign factory, the phase card's checklist as the brief. Claude follows the run, answers or relays the Manager's questions, and reports back; the owner tries each phase and merges.
+- Runs are started by Claude when the owner asks ("start the next one", "start phase 3"): Stage A cards with factory_start on the Stage A (Fable) factory, the cards named in the change request, Stage B phases with factory_start on the Crundi redesign factory, the phase card's checklist as the brief. Claude follows the run, answers or relays the Manager's questions, and reports back; the owner tries each phase and merges.
 - The board is the tracker: Backlog in this order, the card in work in In progress, finished cards in Done. A phase run moves its own card and every card it closes.
 - A new card is placed here when it is added: in Stage A if it lives in the server, the worker or the release; otherwise in the phase that rebuilds its screen. Update this file and put the card in the matching place in Backlog.
 - Rules for every run: base branch `dev`; nothing pushed, tagged or released by a team; backwards compatible both ways; no bare newlines in browser JS in `src/webapp-html.js`; flat icons; every new class prefixed; old CSS variable names kept as aliases until phase 7.
