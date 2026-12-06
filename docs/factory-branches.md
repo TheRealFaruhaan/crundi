@@ -109,10 +109,10 @@ Branches multiply the moving parts, so recovery has to be exact, not best effort
 
 ## How to use it: delegate down the hierarchy
 
-Branches only pay off when work is handed down whole. The factory guide, the MCP tools, the crundi-factories skill and the Director's and managers' own prompts must all teach this:
+Branches pay off most when work is handed down whole, so the factory guide, the MCP tools, the crundi-factories skill and the Director's and managers' own prompts should present this as the recommended way, not a rule. How much to delegate is always the designer's, the Director's and each manager's own choice: they may keep an area close and direct it themselves whenever they prefer.
 
-- **When designing a factory,** give each large area of the work (mobile, web, backend, docs...) to a manager with its own department, rather than wiring every person to the Director. Keep the Director's own branches few.
-- **The Director** sets the goal, hands each area down whole to its manager, reads the managers' reports, and decides what comes next. It does not plan or steer the managers' people step by step; it steps in only when something is wrong.
+- **When designing a factory,** consider giving each large area of the work (mobile, web, backend, docs...) to a manager with its own department, rather than wiring every person to the Director. A small factory with no managers is still fine.
+- **The Director** usually sets the goal, hands each area down whole to its manager, reads the managers' reports, and decides what comes next, rather than steering the managers' people step by step. When it prefers to direct an area itself, it can.
 - **A manager** does the same within its department: owns its area end to end, splits it across its branches, sends branches out again as results come back, and reports up once, with its Finish, when the area is done.
 - The example above is the model shape: the Director delegates "mobile" to the Mobile lead and keeps the small Web branch itself.
 
