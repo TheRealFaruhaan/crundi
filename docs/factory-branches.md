@@ -104,7 +104,17 @@ Branches multiply the moving parts, so recovery has to be exact, not best effort
 | Engine | Per-branch tokens: a manager can have several branches out at once, wakes on each return, and can dispatch again. Finish of a manager hands its report to its parent instead of ending the run. |
 | Validator | Branches start only at the Director or a person marked as manager, and every branch closes back to it; every manager's Finish goes to its parent and only the Director's to the Result; a manager with no branches is a warning; no employee in two branches; round limits on loops inside branches. |
 | Tools | `factory_message` from the Director reaches anyone in the tree; from a manager it reaches only its own department (its branches and what is nested in them) and is refused, with the reason, for anyone else. The Director's tools work as the Manager's do today. |
+| Docs and prompts | factory_guide, the factory_* tool descriptions, the crundi-factories skill, specs/factory.md and src/factory-prompts.js explain the Director, managers, departments and branches, and tell designers and Directors to delegate whole areas to managers (see "How to use it"). |
 | Clients | Web, PC client and Android show branched factories and runs. Older clients still run them and show the steps, without the branch grouping. |
+
+## How to use it: delegate down the hierarchy
+
+Branches only pay off when work is handed down whole. The factory guide, the MCP tools, the crundi-factories skill and the Director's and managers' own prompts must all teach this:
+
+- **When designing a factory,** give each large area of the work (mobile, web, backend, docs...) to a manager with its own department, rather than wiring every person to the Director. Keep the Director's own branches few.
+- **The Director** sets the goal, hands each area down whole to its manager, reads the managers' reports, and decides what comes next. It does not plan or steer the managers' people step by step; it steps in only when something is wrong.
+- **A manager** does the same within its department: owns its area end to end, splits it across its branches, sends branches out again as results come back, and reports up once, with its Finish, when the area is done.
+- The example above is the model shape: the Director delegates "mobile" to the Mobile lead and keeps the small Web branch itself.
 
 ## Today's factories
 
