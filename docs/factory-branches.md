@@ -104,17 +104,16 @@ Branches multiply the moving parts, so recovery has to be exact, not best effort
 | Engine | Per-branch tokens: a manager can have several branches out at once, wakes on each return, and can dispatch again. Finish of a manager hands its report to its parent instead of ending the run. |
 | Validator | Branches start only at the Director or a person marked as manager, and every branch closes back to it; every manager's Finish goes to its parent and only the Director's to the Result; a manager with no branches is a warning; no employee in two branches; round limits on loops inside branches. |
 | Tools | `factory_message` from the Director reaches anyone in the tree; from a manager it reaches only its own department (its branches and what is nested in them) and is refused, with the reason, for anyone else. The Director's tools work as the Manager's do today. |
-| Docs and prompts | factory_guide, the factory_* tool descriptions, the crundi-factories skill, specs/factory.md and src/factory-prompts.js explain the Director, managers, departments and branches, and tell designers and Directors to delegate whole areas to managers (see "How to use it"). |
+| Docs and prompts | factory_guide, the factory_* tool descriptions, the crundi-factories skill, specs/factory.md and src/factory-prompts.js explain the Director, managers, departments and branches, and what they make possible: handing whole areas down to managers (see "What managers are for"); it is described, not recommended. |
 | Clients | Web, PC client and Android show branched factories and runs. Older clients still run them and show the steps, without the branch grouping. |
 
-## How to use it: delegate down the hierarchy
+## What managers are for
 
-Branches pay off most when work is handed down whole, so the factory guide, the MCP tools, the crundi-factories skill and the Director's and managers' own prompts should present this as the recommended way, not a rule. How much to delegate is always the designer's, the Director's and each manager's own choice: they may keep an area close and direct it themselves whenever they prefer.
+Managers are there to make one thing possible: handing a whole area of the work down to someone who runs it as its own sub-factory. The Director, or any manager, can give an area (mobile, web, backend, docs...) to a manager with its own department and let that manager plan it, split it across its branches, send branches out again as results come back, and report up once, with its Finish, when the area is done. The Director can then work from the managers' reports instead of following every person.
 
-- **When designing a factory,** consider giving each large area of the work (mobile, web, backend, docs...) to a manager with its own department, rather than wiring every person to the Director. A small factory with no managers is still fine.
-- **The Director** usually sets the goal, hands each area down whole to its manager, reads the managers' reports, and decides what comes next, rather than steering the managers' people step by step. When it prefers to direct an area itself, it can.
-- **A manager** does the same within its department: owns its area end to end, splits it across its branches, sends branches out again as results come back, and reports up once, with its Finish, when the area is done.
-- The example above is the model shape: the Director delegates "mobile" to the Mobile lead and keeps the small Web branch itself.
+This is a capability, not advice. Nothing in the docs or prompts recommends using it or not; how a factory is laid out, and how much each Director or manager hands down, is up to whoever designs or runs it. A factory with no managers works exactly as factories do today.
+
+The factory guide, the MCP tool descriptions, the crundi-factories skill, `specs/factory.md` and the Director's and managers' own prompts say plainly what managers and departments are, what they make possible (the paragraph above), and how they behave, with the example in this document. The Director's and managers' prompts also tell them what they can do with their branches and departments, so they know the option is there when they run.
 
 ## Today's factories
 
