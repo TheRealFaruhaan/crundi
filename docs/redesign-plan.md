@@ -15,6 +15,7 @@ Spec: `docs/design-system.md`. Mockup: `mockups/workbench-alt-controls.html`. Th
 | A2 | Worker PC: factory step fails when the run's commit is not on GitHub | Factory steps on the PC (Android and native builds in Stage B) depend on it |
 | A3 | Worker PC chat: one unreadable file makes the chat hang 10 minutes | Server copy to the PC; fail fast and skip unreadable files |
 | A9 | Worker PC chat: show_image, show_file and other path-taking tools look on the server, not the PC | Worker and server: the PC uploads the files a call names before it is relayed. Done after A3, in the same area; numbered A9 because it was added later |
+| A10 | Worker PC chat: "Bring changes back" previews files and size, can leave big files behind, shows progress | Worker and server pull, with its screen on web and Android in today's look (PC client in phase 8). Done after A9; numbered A10 because it was added later |
 | A4 | A chat title the person typed always stays over Claude's automatic titles | Server title logic |
 | A5 | Resume chooser: show each session's last chat title | Server title source; the chooser is restyled in phase 4 |
 | A6 | Cru browser_do scroll: scroll like a real user | Tool behaviour, no screen |
