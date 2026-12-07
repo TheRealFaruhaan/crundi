@@ -334,10 +334,10 @@ export function makeActionTools(deps, ctx) {
     },
     {
       name: 'watch_chat',
-      description: 'Report on a chat when it finishes its turn or waits on the owner: said aloud if a voice screen is open (or on the PC), else a phone notification. follow: true keeps reporting every turn until unwatch_chat; otherwise just the current turn. Chats you send to or start are watched for their turn already.',
+      description: 'Report on a chat when it finishes its turn or waits on the owner: each one wakes you with a report (said aloud if a voice screen is open or on the PC, else kept for the owner and sent to his phone). follow: true keeps reporting every turn, across parking, resuming and server restarts, until unwatch_chat; otherwise just the current turn. A followed chat stays followed when watched again without follow. Chats you send to or start are watched for their turn already.',
       input_schema: obj({ chat: str('The chat: its id or title'), follow: { type: 'boolean', description: 'Keep reporting every turn, until told to stop' } }, ['chat']),
       check: (i) => chat(i.chat),
-      run: (i) => { const c = chat(i.chat); deps.watch(c.id, c.title, c.project, { follow: !!i.follow }); return { ok: true, watching: c.title, follow: !!i.follow }; },
+      run: (i) => { const c = chat(i.chat); const w = deps.watch(c.id, c.title, c.project, { follow: !!i.follow }); return { ok: true, watching: c.title, follow: w ? !!w.follow : !!i.follow }; },
     },
     {
       name: 'unwatch_chat',
