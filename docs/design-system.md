@@ -185,6 +185,14 @@ Composer bar, in order: Attach · Permission mode pill · Model pill · Context 
 - Send later: In 1 hour, Tonight, Tomorrow morning (times in mono), Pick a date and time. A waiting message shows above the field in a dashed row: clock, time, message, edit, cancel.
 - Voice: the field becomes a recorder (red dot, timer, waveform, Cancel, Done); Done puts the words in the field.
 - While working the placeholder reads "Queue a message, it goes in after this step".
+- **Question card** (a chat asking the owner, AskUserQuestion), in the transcript where the question was asked, not in a popup:
+  - One `--bg2` card, radius 16, 1 px `--line`, padding 20. The question as its title: 20/600 `--t1` on desktop, 22 on the phone, wrapping freely.
+  - Options as rows, a hairline between them, the whole row the tap target (min 56 high). Left: a number keycap (32 square, radius 8, `--bg3`, mono 14 `--t2`, vertically centred). Right: the label (16/500 `--t1`) over its description (14 `--t2`, wraps). A recommended option comes first, as Claude orders it; no badge.
+  - Last row: a pencil keycap and an inline "Something else" field (typing in it answers in your own words, Enter sends), and a ghost pill "Skip" right.
+  - Desktop: keys 1–9 pick, Esc skips. Hover lifts a row to `--bg3`; the picked row stays on `--bg3` with a check in the keycap while it sends.
+  - Several choices allowed: the keycaps become checkboxes and a primary "Send" pill joins Skip. Several questions: a mono "1 of 3" over the title, each answer moving to the next; Back on the left.
+  - Answered: the card shrinks to one line (the question in `--t2`, the answer in `--t1`), so the transcript keeps the decision.
+  - Same card on the compact chat page, in the Android app and in the PC client.
 - Phone sheet ("…"): Text size, Secrets for this chat, Pin to the workbench, Full screen, Scheduled messages, Enter sends (off by default on phones), Close panel.
 
 ### Parked chat
