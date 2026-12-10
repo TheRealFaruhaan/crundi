@@ -78,7 +78,7 @@ const env = new Function(`
   ${lift('  async function makeRecap(s, why) {')}
   ${lift('  function handleToolUseSummary(s, msg) {')}
   function markTitled(s) { s.titleMark = (s.dropped || 0) + s.messages.length; }
-  ${lift('  function personText(id, { latest = 3, max = 2000 } = {}) {')}
+  ${lift('  function personText(id, { latest = 3, max = 2000, all: whole = false } = {}) {')}
   ${lift("  async function isDifferentJob(id, title, proposed = '') {")}
   return { sessions, sent, control, askAside, generateTitle, clearRecap, scheduleIdleRecap, makeRecap, handleToolUseSummary, personText, isDifferentJob, markTitled,
     onRecap: (cb) => { recapCb = cb; } };
@@ -238,6 +238,8 @@ const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms));
   check('since the name: nothing new yet, nothing to title', env.personText('p4') === '');
   cont.messages.push(u('Describe a Grafana alert for failed scheduled jobs'));
   check('since the name: only the new request', env.personText('p4') === 'Describe a Grafana alert for failed scheduled jobs', JSON.stringify(env.personText('p4')));
+  // "Let Claude name it": the name it has was the person's, so the whole chat is what there is to name it from.
+  check('for a title the person gave back: everything said, not only since the name', env.personText('p4', { all: true }).length > env.personText('p4').length && env.personText('p4', { all: true }).endsWith('Describe a Grafana alert for failed scheduled jobs'), JSON.stringify(env.personText('p4', { all: true })));
   cont.dropped = 1; cont.messages.shift();
   check('since the name: still right after old entries are trimmed away', env.personText('p4') === 'Describe a Grafana alert for failed scheduled jobs');
   s.messages.push(u('x'.repeat(5000)));
@@ -264,7 +266,7 @@ const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms));
 
 // ─── The server side ───
 const web = readFileSync(join(root, 'src', 'webapp.js'), 'utf8');
-check('routes: aside and dismiss-recap', /dismiss-suggestion\|dismiss-recap\|aside\)\$/.test(web) && /claudeUi\.askAside\(sid, body\.question\)/.test(web) && /claudeUi\.dismissRecap\(sid\)/.test(web));
+check('routes: aside and dismiss-recap', /dismiss-suggestion\|dismiss-recap\|aside\|auto-title\)\$/.test(web) && /claudeUi\.askAside\(sid, body\.question\)/.test(web) && /claudeUi\.dismissRecap\(sid\)/.test(web));
 check('the namer asks the chat first', /fromChat: \(id, text\) => claudeUi\.generateTitle\(id, text\)/.test(web));
 check('retitled at the end of a turn, not after sitting idle', /claudeUi\.onTurnEnd\(\(id\) => \{ maybeRetitle\(id\)/.test(web) && !/claudeUi\.onRecap\(/.test(web));
 check('claude-ui reports a turn end for the person\'s chats only', /if \(!s\.factory && !s\.background\) for \(const cb of turnEndCbs\)/.test(src));
@@ -276,7 +278,9 @@ check('every decision is logged', /\[retitle\] \(\$\{id\}\) kept/.test(web) && /
   const a = web.indexOf('  const RETITLE_EVERY_MS'), b = web.indexOf('  if (claudeUi && claudeUi.onTurnEnd)');
   const body = web.slice(a, b).replace('const RETITLE_EVERY_MS = 10 * 60_000;', 'const RETITLE_EVERY_MS = 50;');
   const { titlesFromChat, isDefaultTitle } = await import('../src/chat-autotitle.js');
-  const chat = { title: 'Grafana alert calls', longTitle: '', titleByUser: false, collaborator: false };
+  // titleHeld: the person typed the title, or it is from a save that does not say who did (chat-title.js).
+  // titleWanted: the person said "Let Claude name it" and Claude has not named it yet.
+  const chat = { title: 'Grafana alert calls', longTitle: '', titleHeld: false, titleWanted: false, collaborator: false };
   let said = 'The scheduled jobs can alert me through mcp now', proposed = 'Product categorization duplicates', judge = 'DIFFERENT';
   const calls = { title: 0, judge: 0, renamed: [] };
   const claudeUi = {
@@ -284,7 +288,7 @@ check('every decision is logged', /\[retitle\] \(\$\{id\}\) kept/.test(web) && /
     personText: () => said,
     generateTitle: async () => { calls.title++; return proposed; },
     isDifferentJob: async () => { calls.judge++; return { different: judge === 'DIFFERENT', answer: judge }; },
-    rename: (id, t, o) => { chat.title = t; chat.longTitle = o.long; calls.renamed.push(t); return { ok: true }; },
+    rename: (id, t, o) => { chat.title = t; chat.longTitle = o.long; chat.titleWanted = false; calls.renamed.push(t); calls.auto = o.auto; return { ok: true }; },
   };
   const log = console.log; console.log = (...x) => { if (!String(x[0]).startsWith('[retitle]')) log(...x); };
   const maybeRetitle = new Function('claudeUi', 'titlesFromChat', 'isDefaultTitle', 'broadcastState', 'retitleLiveCards', body + '\nreturn maybeRetitle;')(claudeUi, titlesFromChat, isDefaultTitle, () => {}, () => {});
@@ -307,11 +311,21 @@ check('every decision is logged', /\[retitle\] \(\$\{id\}\) kept/.test(web) && /
   proposed = 'Duplicate product counts';
   await maybeRetitle('c1');
   check('retitle: the same job keeps the title', calls.judge === 2 && chat.title === 'Product categorization', calls.judge + ' ' + chat.title);
-  chat.titleByUser = true; said += '\n\nsomething else entirely now'; judge = 'DIFFERENT';
+  chat.titleHeld = true; said += '\n\nsomething else entirely now'; judge = 'DIFFERENT';
   await new Promise((r) => setTimeout(r, 60));
   const before = calls.title;
   await maybeRetitle('c1');
-  check('retitle: never over a title the person chose', calls.title === before && chat.title === 'Product categorization');
+  check('retitle: never over a title that is held (the person typed it, or nobody knows who did)', calls.title === before && chat.title === 'Product categorization');
+  // "Let Claude name it" that could not be done at once: named at the next
+  // turn end, whatever the judge would say of the old title (it was the
+  // person's, not made from the work), and without waiting for the window.
+  chat.titleHeld = false; chat.titleWanted = true; chat.title = 'My own name'; judge = 'SAME'; proposed = 'Duplicate product counts';
+  const judged = calls.judge;
+  await maybeRetitle('c1');
+  check('retitle: a title the person gave back is named at the next turn end, not kept for being "the same job"', chat.title === 'Duplicate product counts' && calls.judge === judged && calls.auto === true && chat.titleWanted === false, chat.title + ' ' + calls.judge);
+  chat.titleHeld = true; chat.titleWanted = true; chat.title = 'Typed meanwhile';
+  await maybeRetitle('c1');
+  check('retitle: and not if the person typed a title again meanwhile', chat.title === 'Typed meanwhile');
   console.log = log;
 }
 const caps = readFileSync(join(root, 'src', 'client-version.js'), 'utf8');

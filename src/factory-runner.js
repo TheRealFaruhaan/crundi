@@ -86,7 +86,8 @@ const SECRET_ASK_MS = 10 * 60 * 1000;
  * @param {object} [o.workersApi]   worker PCs (workers-protocol.md, phase 5); absent: no PCs,
  *        everyone runs on this server. { resolve(nameOrId) -> {id, name, online}|null,
  *        isOnline(id) -> bool, onChange(cb(workerId, online)) -> unsubscribe,
- *        pullChat(chatId, { base, intoWorktree, branch }) -> Promise<{ ok, head?, error? }> }
+ *        pullChat(chatId, { base, intoWorktree, branch }) -> Promise<{ ok, head?, error? }>,
+ *        chatEnd?(chatId) -> { reason, started }|null (why a chat on a PC ended, when it said) }
  */
 export function createFactoryRunner({
   dataDir, agents, getProject, getFactory, git = Git, listSkills = () => [], services = null,
@@ -329,6 +330,24 @@ export function createFactoryRunner({
   /** Which run and person a chat belongs to, if any. */
   function chatInfo(chatId) { return chats.get(String(chatId || '')) || null; }
 
+  /**
+   * The run a chat belongs to even when the chat is not open: a step that is
+   * parked, or waits for its PC, still has its chat id on the run's record
+   * and is started again under it. Live chats first, then each run's
+   * recorded sessions. (The storage report of a PC asks this: a folder there
+   * is in use while the run that holds it is alive.)
+   */
+  function runOfChat(chatId) {
+    const id = String(chatId || '');
+    if (!id) return null;
+    const live = chats.get(id);
+    if (live) return { runId: live.runId, employeeId: live.employeeId };
+    for (const [runId, e] of runs) {
+      for (const [employeeId, s] of Object.entries(rr(e).sessions || {})) if (s && s.chatId === id) return { runId, employeeId };
+    }
+    return null;
+  }
+
   /** name -> description of the skills a project can see (cached per run). */
   function skillsOf(entry) {
     if (!entry.skills) {
@@ -521,6 +540,19 @@ export function createFactoryRunner({
   // ─── Steps on a worker PC (workers-protocol.md, phase 5) ───
 
   const pcOnline = (id) => { try { return !!workersApi.isOnline(id); } catch { return false; } };
+  /**
+   * Why a chat on a PC ended, when the PC gave a reason: { reason, started },
+   * or null (not on a PC, or no reason given). The reason is its first line
+   * (a refusal carries the tail of the PC's log after it), cut to fit a sentence.
+   */
+  function pcEnd(where, chatId) {
+    if (!where || !workersApi || typeof workersApi.chatEnd !== 'function') return null;
+    let e = null;
+    try { e = workersApi.chatEnd(chatId); } catch { e = null; }
+    const line = String((e && e.reason) || '').split('\n').map(l => l.trim()).find(Boolean) || '';
+    if (!line) return null;
+    return { reason: line.length > 500 ? `${line.slice(0, 500)}…` : line, started: !!e.started };
+  }
   const pcName = (id) => { let w = null; try { w = workersApi?.resolve(id); } catch { w = null; } return w?.name || id; };
   const nameOf = (entry, employeeId) => st(entry).snapshot.roster.find(r => r.id === employeeId)?.name || employeeId;
 
@@ -1021,16 +1053,24 @@ export function createFactoryRunner({
         await releaseSeats(entry);
         return;
       }
+      // A chat on a PC that ended with a reason (the PC refused it, its folder
+      // could not be prepared): the reason is what there is to act on, so it
+      // goes where "ended unexpectedly" used to hide it.
+      const end = pcEnd(emp.where, chatId);
       if (employeeId === MANAGER_ID) {
-        entry.live.error = 'The Manager\'s chat ended.';
-        commit(entry, { type: 'crash', reason: 'the Manager\'s chat ended' });
-        notify('crashed', summary(entry), `Factory "${st(entry).snapshot.name}" stopped: the Manager's chat ended.`);
+        const why = end ? ` on ${pcName(emp.where)}: ${end.reason}` : '';
+        entry.live.error = `The Manager's chat ended${why || '.'}`;
+        commit(entry, { type: 'crash', reason: `the Manager's chat ended${why}` });
+        notify('crashed', summary(entry), `Factory "${st(entry).snapshot.name}" stopped: the Manager's chat ended${why || '.'}`);
         scheduleAutoRecover(entry);
         return;
       }
       if (emp.busy) {
         const name = st(entry).snapshot.roster.find(r => r.id === employeeId)?.name || employeeId;
-        await escalateToken(entry, emp.busy, `${name}'s session ended unexpectedly in the middle of a step.`, employeeId);
+        const reason = !end ? `${name}'s session ended unexpectedly in the middle of a step.`
+          : end.started ? `${name}'s session on ${pcName(emp.where)} ended in the middle of a step: ${end.reason}`
+            : `${name}'s step could not start on ${pcName(emp.where)}: ${end.reason}`;
+        await escalateToken(entry, emp.busy, reason, employeeId);
       }
     });
   }
@@ -2929,7 +2969,7 @@ export function createFactoryRunner({
   /** Which of a run's listed secrets are unlocked now (ids, never PINs). */
   function unlockedSecrets(runId) { return vault.unlocked(runId); }
 
-  return { load, startRun, tellFromTrigger, handoff, askReply, endWait, resume, pause, recover, stopRun, finishAction, runDiff, runEvents, guardsChat, delegateJob, resultFromManager, setTeamMode, statusFor, setLimits, setRunLimits, controlFromManager, moveToServer, messageFromManager, tickFromManager, listRuns, getRun, activeRunFor, chatInfo, answerPermissions, setManagerMode, watchUsage, dispose, secretContext, askSecret, rememberSecret, forgetSecret, relockSecret, secretUsed, unlockedSecrets };
+  return { load, startRun, tellFromTrigger, handoff, askReply, endWait, resume, pause, recover, stopRun, finishAction, runDiff, runEvents, guardsChat, delegateJob, resultFromManager, setTeamMode, statusFor, setLimits, setRunLimits, controlFromManager, moveToServer, messageFromManager, tickFromManager, listRuns, getRun, activeRunFor, chatInfo, runOfChat, answerPermissions, setManagerMode, watchUsage, dispose, secretContext, askSecret, rememberSecret, forgetSecret, relockSecret, secretUsed, unlockedSecrets };
 }
 
 /**

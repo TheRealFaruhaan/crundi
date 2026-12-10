@@ -871,6 +871,17 @@ export function getWebappHtml(botUsername, appVersion = '') {
     .term-font-btn:hover, .term-head-btn:hover { color: var(--text-primary); border-color: var(--accent); }
     /* A chat's pre-authorised secrets (app/vendor/crundi-chat-secrets.js): a
        lock in the header when wide, a line in the folded menu when narrow. */
+    /* Who named a pane (capability 'title-by'): a small pencil after a title the
+       person typed (Claude leaves it alone), and "Let Claude name it" among the
+       pane's tools, with its words where the tools fold into a menu. */
+    .tby-mark { flex: none; display: inline-flex; align-items: center; color: var(--text-muted); margin-left: -2px; cursor: default; }
+    .tby-mark .ic { width: 10px; height: 10px; }
+    .tby-mark[hidden] { display: none; }
+    .tby-let { display: inline-flex; align-items: center; gap: 4px; }
+    .tby-let .ic { width: 12px; height: 12px; }
+    .tby-let .tby-label { display: none; }
+    @container (max-width: 559px) { .tby-let .tby-label { display: inline; } }
+    @media (max-width: 768px) { .tby-let .tby-label { display: inline; } }
     .chat-secrets-btn { display: inline-flex; align-items: center; gap: 4px; }
     .chat-secrets-btn .ic { width: 12px; height: 12px; }
     .chat-secrets-btn.on { color: var(--yellow); border-color: var(--yellow); }
@@ -4074,6 +4085,7 @@ export function getWebappHtml(botUsername, appVersion = '') {
   <script src="/vendor/claude-chat.js?v=${vendorTag('claude-chat.js')}"><\/script>
   <script src="/vendor/crundi-secret-lock.js?v=${vendorTag('crundi-secret-lock.js')}"><\/script>
   <script src="/vendor/crundi-chat-secrets.js?v=${vendorTag('crundi-chat-secrets.js')}"><\/script>
+  <script src="/vendor/crundi-pc-pull.js?v=${vendorTag('crundi-pc-pull.js')}"><\/script>
   <script src="/vendor/crundi-notes.js?v=${vendorTag('crundi-notes.js')}"><\/script>
   <script src="/vendor/crundi-docker.js?v=${vendorTag('crundi-docker.js')}"><\/script>
   <script src="/vendor/crundi-homepool.js?v=${vendorTag('crundi-homepool.js')}"><\/script>
@@ -4666,7 +4678,15 @@ export function getWebappHtml(botUsername, appVersion = '') {
       if (u.available && u.notesUrl) {
         h += '<p style="font-size:0.72rem;margin-top:8px;"><a href="' + escHtml(u.notesUrl) + '" target="_blank" rel="noopener" style="color:var(--accent);">Release notes</a></p>';
       }
-      if (u.applying && log) {
+      // An update that did not finish: the server's sentence as it is (it
+      // says whether nothing was installed, or it was and needs a restart),
+      // with the log kept in view. The old version is still the one running.
+      const failed = !u.applying && u.failure && u.failure.reason;
+      if (failed) {
+        h += '<p style="font-size:0.72rem;color:var(--red, #ef4444);margin-top:10px;overflow-wrap:anywhere;">'
+          + escHtml(u.failure.reason) + '</p>';
+      }
+      if ((u.applying || failed) && log) {
         h += '<pre style="margin-top:10px;padding:8px;border-radius:6px;background:var(--bg-primary);border:1px solid var(--border);'
           + 'font-size:0.68rem;color:var(--text-muted);max-height:150px;overflow:auto;white-space:pre-wrap;">'
           + escHtml(log.slice(-1200)) + '</pre>';
@@ -7414,6 +7434,8 @@ export function getWebappHtml(botUsername, appVersion = '') {
       setTimeout(checkAppLogin, 400);
       // The voice assistant's mic button: only once signed in, the owner's alone.
       setTimeout(attachVoice, 0);
+      // Arrived from the chat page's "Open the folder" after a pull from a PC: that folder, once the projects are known.
+      const pcOpen = pcPullFromHash();
       // Arrived from a factory link (the phone's chat page): open that run.
       const fxRun = (location.hash.match(/^#factory-run=([A-Za-z0-9_-]+)$/) || [])[1];
       if (fxRun) {
@@ -7424,7 +7446,7 @@ export function getWebappHtml(botUsername, appVersion = '') {
       $('#app').classList.add('visible');
       connectWS();
       loadProjectConfig();
-      loadProjects();
+      loadProjects().then(() => { if (pcOpen && userRole !== 'collaborator') openPcPullPlace(pcOpen); });
       // Don't wait for the first SSE push to learn what is running. Until it
       // arrives the workbench looks empty, and someone whose chat is already
       // open on the server starts a second one.
@@ -7766,16 +7788,54 @@ export function getWebappHtml(botUsername, appVersion = '') {
       fillRunsOnNow(scope);
       loadChatPlaces(false).then(() => fillRunsOnNow(scope));
     }
-    /** Bring a PC chat's changes back to the server now; says where the branch is. */
+    // "Bring changes back" from a chat or a terminal on a PC: look first (what
+    // would come, with sizes; untick what stays there), then the transfer in
+    // the background with a bar and Cancel, then where it went and a button
+    // that opens the place. app/vendor/crundi-pc-pull.js, shared with the
+    // compact chat page; the server says how it goes as {type:"pc-pull"}.
+    let pcPullReady = false;
+    function pcPullInit() {
+      const PP = window.CrundiPcPull;
+      if (!PP || pcPullReady) return PP || null;
+      pcPullReady = true;
+      PP.configure({ apiFetch, toast, openPlace: openPcPullPlace });
+      return PP;
+    }
+    /** Open where a pull put the files: that folder, in Files. */
+    async function openPcPullPlace(dest) {
+      if (!dest || !dest.path) return;
+      if (dest.project && dest.project !== currentProject) {
+        if (!projects.some(p => p.alias === dest.project)) return;
+        try { await selectProject(dest.project); } catch (err) { /* stays where it is */ }
+      }
+      if (!currentProject) return;
+      // One load, of that folder: the Files tab loads the folder it is told to
+      // be at when it is switched to. (Switching and then loading were two
+      // requests, and whichever answered last was shown.)
+      filesState.path = dest.path;
+      switchTab('files');
+    }
+    // Arrived from the compact chat page's "Open the folder" (#pc-open=<project>&path=<path>, each encoded):
+    // read (and taken off the address) at once, opened when the project list is here.
+    function pcPullFromHash() {
+      const m = String(location.hash || '').match(/^#pc-open=([^&]*)&path=(.+)$/);
+      if (!m) return null;
+      try { history.replaceState(null, '', location.pathname + location.search); } catch (err) { /* fine */ }
+      try { return { project: decodeURIComponent(m[1]), path: decodeURIComponent(m[2]) }; } catch (err) { return null; }
+    }
     async function pullPcChat(tid, btn) {
-      if (btn) { if (btn.classList.contains('busy')) return; btn.classList.add('busy'); }
+      const PP = pcPullInit();
+      const name = btn && btn.dataset.pc ? btn.dataset.pc : '';
+      if (PP) { PP.open(tid, { pcName: name }); return; }
+      // The dialog's script did not load: the old way, in one request.
+      if (btn) { if (btn.dataset.busy === '1') return; btn.dataset.busy = '1'; btn.classList.add('busy'); }
       try {
         const r = await apiFetch('/api/workers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'chat-pull', chat: tid }) });
         const d = await r.json();
         if (!d.ok) { toast(d.error || 'Could not bring the changes back', 'error'); return; }
         toast('Changes brought back' + (d.branch ? ' on branch ' + d.branch : '') + (d.worktree ? ' (' + d.worktree + ')' : ''), 'success');
       } catch (err) { toast('Could not bring the changes back: ' + err.message, 'error'); }
-      finally { if (btn) btn.classList.remove('busy'); }
+      finally { if (btn) { delete btn.dataset.busy; btn.classList.remove('busy'); } }
     }
 
     async function launchTerminal(mode, localId, resumeId, sessionMode, release) {
@@ -8936,6 +8996,7 @@ export function getWebappHtml(botUsername, appVersion = '') {
       return '<span class="term-drag" title="Drag to reorder">\u22ee\u22ee</span>'
         + '<span class="term-status-dot exited" title="Closed"></span>'
         + '<span class="term-title" title="' + escHtml(t.title || '') + '">' + escHtml(t.title || (kind === 'chat' ? 'Chat' : 'Terminal')) + '</span>'
+        + tbyMarkHtml(t)
         + '<span class="term-kind-tag">' + kind + '</span>'
         + '<span class="term-head-spacer"></span>'
         + pinBtnHtml()
@@ -9185,6 +9246,29 @@ export function getWebappHtml(botUsername, appVersion = '') {
       const CS = window.CrundiChatSecrets;
       return !!(CS && CS.isSupported() && userRole !== 'collaborator' && t && t.kind === 'ui' && !t.collaborator);
     }
+    // Who named a pane. The mark shows for a title the person typed; "Let Claude
+    // name it" is offered for one that is held (typed, or from a save that
+    // does not say who typed it), where there is a Claude to name it.
+    const TBY_MARK_TITLE = 'You named this. Claude will not rename it.';
+    function tbyMarked(t) { return !!t && t.titleBy === 'person'; }
+    function tbyOffered(t) { return !!t && (t.titleBy === 'person' || t.titleBy === 'unknown') && !t.shellOnly && t.kind !== 'parked' && userRole !== 'collaborator' && !t.collaborator; }
+    function tbyMarkHtml(t) { return '<span class="tby-mark" title="' + TBY_MARK_TITLE + '" aria-label="' + TBY_MARK_TITLE + '"' + (tbyMarked(t) ? '' : ' hidden') + '>' + ic('pencil') + '</span>'; }
+    function tbyBtnHtml(t) {
+      return '<button class="term-font-btn tby-let" data-action="title-auto" data-tid="' + t.id + '" title="Let Claude name it: you give this title back, and Claude names the pane again" aria-label="Let Claude name it"' + (tbyOffered(t) ? '' : ' style="display:none"') + '>'
+        + ic('zap') + '<span class="tby-label">Let Claude name it</span></button>';
+    }
+    async function letClaudeNameIt(id) {
+      const t = terminals.find(x => x.id === id);
+      try {
+        const r = await apiFetch(cellApiBase(id) + '/auto-title', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        const d = await r.json();
+        if (!d.ok) { toast(d.error || 'Could not give the title back to Claude', 'error'); return; }
+        if (t) { t.titleBy = d.titleBy || 'auto'; t.title = d.title || t.title; t.longTitle = d.long || ''; }
+        const cell = document.querySelector('#term-grid .term-cell[data-tid="' + id + '"]');
+        if (cell && t) updateCellHead(cell, t);
+        toast(d.when === 'now' ? 'Claude named it: ' + (d.long || d.title) : (t && t.kind === 'ui' ? 'Claude will name it when its next turn ends' : 'Claude will name it when Claude Code next shows a title'), 'success');
+      } catch (err) { toast('Could not give the title back to Claude: ' + err.message, 'error'); }
+    }
     function chatSecretsBtnHtml(t) {
       if (!window.CrundiChatSecrets || userRole === 'collaborator' || t.collaborator) return '';
       return '<button class="term-font-btn chat-secrets-btn" data-action="chat-secrets" data-tid="' + t.id + '" title="Secrets pre-authorised for this chat" aria-label="Secrets for this chat"' + (chatSecretsFor(t) ? '' : ' style="display:none"') + '>'
@@ -9218,10 +9302,11 @@ export function getWebappHtml(botUsername, appVersion = '') {
       const fontBtns = '<button class="term-font-btn" data-action="term-font" data-dir="-1" data-tid="' + t.id + '" title="Smaller text">A-</button>'
         + '<button class="term-font-btn" data-action="term-font-reset" data-tid="' + t.id + '" title="Reset text size">' + ic('rotate-ccw') + '</button>'
         + '<button class="term-font-btn" data-action="term-font" data-dir="1" data-tid="' + t.id + '" title="Larger text">A+</button>';
-      const controls = (isChat ? planTagHtml(t) + '<span class="term-kind-tag">chat</span>' + chatSecretsBtnHtml(t) + fontBtns + nativeChatBtns(t) : fontBtns) + pinBtnHtml();
+      const controls = (isChat ? planTagHtml(t) + '<span class="term-kind-tag">chat</span>' + chatSecretsBtnHtml(t) + tbyBtnHtml(t) + fontBtns + nativeChatBtns(t) : tbyBtnHtml(t) + fontBtns) + pinBtnHtml();
       return '<span class="term-drag" title="Drag to reorder">\\u22ee\\u22ee</span>'
         + '<span class="term-status-dot' + dotCls + '" title="' + (exited ? 'exited' : as) + '"></span>'
         + '<span class="term-title" data-action="term-rename" data-tid="' + t.id + '" title="Click to rename"' + (t.longTitle ? ' data-long="' + escHtml(t.longTitle) + '"' : '') + '>' + escHtml(t.title || (isChat ? 'Chat' : 'Terminal')) + '</span>'
+        + tbyMarkHtml(t)
         + badge
         + '<span class="term-head-spacer"></span>'
         + headTools(controls)
@@ -9237,6 +9322,10 @@ export function getWebappHtml(botUsername, appVersion = '') {
         const long = t.longTitle || '';
         if ((titleEl.dataset.long || '') !== long) { if (long) titleEl.dataset.long = long; else delete titleEl.dataset.long; }
       }
+      const tbyMark = el.querySelector('.tby-mark');
+      if (tbyMark) tbyMark.hidden = !tbyMarked(t);
+      const tbyBtn = el.querySelector('.tby-let');
+      if (tbyBtn) tbyBtn.style.display = tbyOffered(t) ? '' : 'none';
       const exited = t.status === 'exited';
       const as = exited ? '' : (t.agentState || 'idle');
       const dot = el.querySelector('.term-status-dot');
@@ -9268,11 +9357,13 @@ export function getWebappHtml(botUsername, appVersion = '') {
         else if (pcAnchor) {
           if (!pctag) { pctag = document.createElement('button'); pctag.dataset.action = 'chat-pc-pull'; pcAnchor.before(pctag); }
           pctag.dataset.tid = t.id;
-          pctag.className = 'term-pc-tag' + (pc.online ? '' : ' off') + (pctag.classList.contains('busy') ? ' busy' : '');
+          pctag.dataset.pc = pc.name || '';
+          // Busy while a pull is under way on the server (pc.pulling: started here, on another page or on the phone), and while the one-request fallback runs (data-busy).
+          pctag.className = 'term-pc-tag' + (pc.online ? '' : ' off') + (pc.pulling || pctag.dataset.busy === '1' ? ' busy' : '');
           const label = (pc.name || 'PC') + (pc.online ? '' : ' \\u00b7 PC offline');
           if (pctag.dataset.label !== label) { pctag.dataset.label = label; pctag.innerHTML = ic('hard-drive') + '<span>' + escHtml(label) + '</span>'; }
           pctag.title = 'Runs on ' + (pc.name || 'a PC') + (pc.online ? '' : ' (offline: what you send waits for it)')
-            + '. Click: bring changes back' + (pc.branch ? ' (branch ' + pc.branch + (pc.worktree ? ' in ' + pc.worktree : '') + ')' : '') + '.';
+            + (pc.pulling ? '. Bringing changes back now. Click: see how far it is' : '. Click: see what would come back, and bring it') + (pc.branch ? ' (branch ' + pc.branch + (pc.worktree ? ' in ' + pc.worktree : '') + ')' : '') + '.';
         }
         // What the PC said about a terminal (chat.notice): in its bar. A chat
         // shows it as a line in the conversation instead.
@@ -9903,7 +9994,7 @@ export function getWebappHtml(botUsername, appVersion = '') {
         span.textContent = save ? val : cur;
         input.replaceWith(span);
         if (save && val !== cur) {
-          const tt = terminals.find(t => t.id === id); if (tt) { tt.title = val; tt.longTitle = ''; }
+          const tt = terminals.find(t => t.id === id); if (tt) { tt.title = val; tt.longTitle = ''; tt.titleBy = 'person'; updateCellHead(el, tt); }
           try { await apiFetch(cellApiBase(id) + '/rename', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: val }) }); } catch { /* ignore */ }
         }
       };
@@ -10681,6 +10772,8 @@ export function getWebappHtml(botUsername, appVersion = '') {
         }
         // A PC came, went or changed its switches: the "Runs on" choice follows.
         if (msg.type === 'workers') loadChatPlaces(true);
+        // "Bring changes back" from a PC, as it goes and how it ended.
+        if (msg.type === 'pc-pull' && pcPullInit()) window.CrundiPcPull.handleEvent(msg);
       };
 
       ws.onclose = () => {
@@ -12118,12 +12211,16 @@ export function getWebappHtml(botUsername, appVersion = '') {
     let filesSearchResults = null; // null = not searching
     let _filesSearchTimer = null;
 
+    let filesLoadSeq = 0;
     async function loadFiles(dir) {
       if (!currentProject) return;
       const target = (dir !== undefined && dir !== null) ? dir : (filesState.path || '');
+      // Two loads under way (a tab switch and a folder asked for): the one asked for last is shown, whichever answers last.
+      const seq = ++filesLoadSeq;
       try {
         const res = await apiFetch('/api/files/list?project=' + encodeURIComponent(currentProject) + '&dir=' + encodeURIComponent(target));
         const data = await res.json();
+        if (seq !== filesLoadSeq) return;
         if (!data.ok) { $('#files-panel').innerHTML = '<div class="git-empty">' + escHtml(data.error || 'Failed') + '</div>'; return; }
         filesState = { path: data.path, root: data.root, parent: data.parent, inside: data.inside, entries: data.entries || [], crumbs: data.crumbs || [], localShell: data.localShell || null };
         filesSearchQuery = ''; filesSearchResults = null;
@@ -16648,6 +16745,12 @@ export function getWebappHtml(botUsername, appVersion = '') {
           e.stopPropagation();
           const cell = actionEl && actionEl.closest('.term-cell');
           if (cell) { closeHeadMenus(null); setPaneFull(cell, !cell.classList.contains('pane-full')); }
+          break;
+        }
+        case 'title-auto': {
+          e.stopPropagation();
+          closeHeadMenus(null);
+          if (d.tid) letClaudeNameIt(d.tid);
           break;
         }
         case 'chat-secrets': {

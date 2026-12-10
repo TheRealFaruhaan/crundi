@@ -162,7 +162,7 @@ a peer that does not list it.
   `git.url` into `<workDir>/<project>` the first time (its own git and
   credentials; GitHub SSH URLs are sent as https), then for each job:
   `git fetch origin <branch>`; if `git.commit` is still not there it asks the
-  server for a bundle (`job.need`), fetches the bundle, then
+  server for a bundle (`job.need`, see "The bundle" below), fetches the bundle, then
   `git checkout --force -B crundi/job <commit>` and `git clean -fdq -e <cache dirs>`
   is NOT run (build caches stay: target/, node_modules/, dist/ and the like
   persist between jobs, which is the point). Nothing is pushed or created on
@@ -171,12 +171,107 @@ a peer that does not list it.
   `<workDir>/<project>@copy`. The PC sends a manifest of what it has
   (`job.manifest`: path -> [size, sha256]); the server sends only new and
   changed files as a tar stream plus a list of removed paths (`job.files`).
-  Excluded: `.git`, `node_modules`, `target`, `dist`, `build`, `.next`,
-  `__pycache__`, plus `.crundiignore` lines; with git on the server, only
-  tracked + untracked-not-ignored files (`git ls-files -co --exclude-standard`).
+  Excluded (`COPY_EXCLUDE` in src/workers-jobs.js), as folder names at any
+  depth: `.git`, `.crundi`, `.crundi-jobs`, and the folders that are never
+  source (`COPY_NEVER_SOURCE`): `node_modules`, `target`, `dist`, `build`,
+  `.next`, `__pycache__`, `.venv`, `venv`, `.gradle`, `.cache`, `.nuxt`,
+  `.svelte-kit`, `.turbo`, `.parcel-cache`, `.pytest_cache`, `.mypy_cache`,
+  `.ruff_cache`, `.tox`, `.eggs`; plus `.crundiignore` lines; with git on the
+  server, only tracked + untracked-not-ignored files
+  (`git ls-files -co --exclude-standard`).
   The kept copy is the cache: unchanged files are not sent again, and build
-  folders in it persist.
+  folders in it persist. The removed list never names a file inside an
+  excluded folder: what is there on the PC is the PC's. (A PC that got a
+  `.venv` or `.gradle` with a copy made before those names were excluded
+  keeps it whole: it is not removed, and it is no longer refreshed.)
 - `none`: run in `<workDir>/<project>` (or the work folder) as it is.
+
+## The bundle (`job.need` / `chat.need`, kind `bundle`)
+
+For commits GitHub does not have. The server makes it FOR `git.commit` (the
+commit of the job, or of the chat's folder when it was started or last
+synced), not for wherever the branch or HEAD is by then: the bundled ref is
+`refs/heads/<branch>` when that points at the commit, else a temporary ref
+(`refs/crundi-tmp/bundle-<hex>`, deleted once the bundle is made).
+
+What is left out is decided only by what the PC says it has:
+
+- `have`: one commit (the newer of `origin/<branch>` and
+  `refs/crundi-bundle/heads/<branch>`), `''` when there is none. All an older
+  worker sends.
+- `haves` (optional, newer workers): the tips of everything in the PC's clone
+  (`refs/remotes/*` first, then `refs/crundi-bundle/*`, then `refs/heads/*`,
+  newest first, at most 64). The server reads at most 128.
+- `full: true` (optional): leave nothing out.
+
+The server leaves out `have` and `haves` where it has those commits itself,
+and ignores the rest. With nothing usable, or `full`, the bundle is the whole
+history up to the commit. It never leaves out "what is on GitHub" by its own
+`origin/*`: a PC's clone is as old as its last fetch of that one branch, so it
+may lack what GitHub got since, and git refuses a bundle that stands on a
+commit the clone lacks ("Repository lacks these prerequisite commits").
+
+The worker fetches the bundle with `+refs/*:refs/crundi-bundle/*`. If the
+commit is still missing it asks ONCE more with `full: true`; if that fails too
+the job (or chat) fails with git's own words: `the server's bundle did not
+give commit <sha12>: git said: ...`. After a bundle it keeps
+`refs/crundi-bundle/last` at the commit and drops any
+`refs/crundi-bundle/crundi-tmp/*` it brought.
+
+Compatibility: an older server ignores `haves` and `full` and answers both
+requests as before (a bundle of the branch without its `origin/*`); where that
+bundle cannot be used, the worker's error now says why. An older worker sends
+only `have` and fetches the same way; it gets the commit, with the whole
+history when it has nothing to name.
+
+## A copy that leaves files out, and code that cannot be sent (cap `source-errors`)
+
+A copy (`job.files` / `chat.files`) is made from what the server can read.
+
+- One file's trouble is that file's: a file the server cannot read
+  (`permission denied`), one that is gone by the time it is read (`no longer
+  there`), a socket or pipe (`not a regular file`), a folder that cannot be
+  listed (path ending in `/`). It is left out and the copy carries on. Each
+  file is opened and measured before its tar header is written.
+- The last piece lists them: `skipped: [{ path, reason }]` (at most 200) and
+  `skippedCount` (all of them). The worker says so in the job's log. The
+  server says it where the person looks: a line in the chat ("Not copied to
+  <PC>: a/b.toml (permission denied), ... and N more."), or the job's `notes`.
+  A skipped file is not recorded in copies.json; the next copy tries it again.
+- A large file is streamed after its header. If it shrinks or a read fails
+  partway, the rest is padded (the stream stays a tar), the path is in
+  `skipped` ("it changed while it was being read") AND in `removed`, so the
+  PC deletes what it unpacked there instead of keeping a look-alike.
+- While the server is still comparing files (nothing to send yet) it sends
+  EMPTY pieces (`b64: ""`, `last: false`, the next `seq`) at least every 20
+  seconds. Every worker, old or new, takes them for what they are, and its
+  10-minute wait for the server starts again.
+- Progress is the server's to show (it knows what it has sent): one chat line,
+  rewritten about once a second and removed when the copy is over
+  ("Copying the project to <PC>: 1,240 of 3,180 files, 120 of 297 MB";
+  "Comparing the project with the copy on <PC>: ..."); for a job, its `detail`.
+  Nothing is sent to the worker for it.
+
+When the code cannot be sent at all (the project folder cannot be read, the
+PC drops off mid-stream, a bundle cannot be made, anything thrown), the job
+or the chat being started ENDS AT ONCE on the server with the reason
+("Could not copy the project to <PC>: ...", "Could not make a git bundle:
+..."). It used to be logged only, and the PC sat out its 10 minutes.
+
+- A worker with cap `source-errors` is also sent a last piece with the reason:
+  `{ type:"job.files"|"chat.files"|"job.bundle"|"chat.bundle", seq, b64:"",
+  last:true, error:"..." }`. It fails the job or refuses the chat with that
+  text (`the server could not send it: ...`), unpacks nothing of what came
+  before, and does not ask again (no `full` request after a bundle's error).
+- A worker without the cap ignores `error` and would unpack a broken stream as
+  a whole copy, so it gets no last piece: the server sends `job.cancel`, or
+  `chat.kill` for a chat being started.
+- A chat that is already running (a `chat.sync` asked for the commit) is not
+  ended by a bundle that cannot be made: with the cap the PC is told (its
+  sync answers `ok:false` at once); without it, as before.
+- What the PC reports afterwards (`chat.refused "closed while preparing"`,
+  `job.exit` with its own error) does not replace the server's reason.
+- A newer worker with an older server: nothing new arrives; as before.
 
 ## Messages (server -> worker)
 
@@ -191,10 +286,12 @@ a peer that does not list it.
   ```
   The worker answers `job.accepted` or `job.refused {job, error}` (paused,
   commands not allowed, already running one: one job at a time in phase 2).
-- `job.bundle`: `{ type:"job.bundle", job, seq, b64, last:bool }` chunks of a
+- `job.bundle`: `{ type:"job.bundle", job, seq, b64, last:bool, error? }` chunks of a
   git bundle (answer to `job.need`).
-- `job.files`: `{ type:"job.files", job, seq, b64, last:bool, removed?:[paths] }`
+- `job.files`: `{ type:"job.files", job, seq, b64, last:bool, removed?:[paths],
+  skipped?:[{path, reason}], skippedCount?, error? }`
   chunks of a tar (uncompressed) of new/changed files; `removed` on the last.
+  `skipped`, `error` and empty pieces: see the section above.
 - `job.cancel`: `{ type:"job.cancel", job }` -> kill the process tree.
 - `job.attach`: `{ type:"job.attach", job, from }` after a reconnect: resend
   output from byte offset `from`, then carry on live.
@@ -202,7 +299,8 @@ a peer that does not list it.
 ## Messages (worker -> server)
 
 - `job.accepted` / `job.refused`.
-- `job.need`: `{ type:"job.need", job, kind:"bundle", have:"<sha or ''>" }` or
+- `job.need`: `{ type:"job.need", job, kind:"bundle", have:"<sha or ''>",
+  haves?:["<sha>", ...], full?:true }` or
   `{ type:"job.manifest", job, files:{ "path": [size, "sha256hex"] } }` (copy).
 - `job.status`: `{ type:"job.status", job, phase:"preparing"|"running"|"collecting", detail }`.
 - `job.out`: `{ type:"job.out", job, off, b64 }` output (stdout and stderr
@@ -320,7 +418,10 @@ Server -> worker:
   `chunks:true` (the PC sends the patch as `chat.patch { chat, req, seq, b64, last }`
   in 512 KB pieces, like the bundle). An older worker ignores both and sends
   one `chat.patch`; the server takes either (messages up to 64 MB).
+- `chat.pullCancel { chat, req }`: stop sending that pull (cap `pull-preview`).
 - `mcp.tools { req, tools }`, `mcp.result { req, result }`.
+- `mcp.need { req, chat, id, path, from, max, folder?, folderMax? }`: send
+  the file this call names (see "Files a tool call names" below).
 
 Worker -> server:
 - `chat.started`, `chat.refused`.
@@ -328,7 +429,12 @@ Worker -> server:
   count stdout bytes only; spooled to `<workDir>/.crundi-chats/<chat>.out`).
 - `chat.exit { chat, code, signal? }`.
 - `mcp.list`, `mcp.call` (above).
+- `mcp.file { req, id, off, b64, last, size, name, resolved, folder? }` or
+  `mcp.file { req, id, error, detail?, size?, name?, resolved?, folder? }`
+  (answers to `mcp.need`).
 - `chat.bundle`, `chat.patch`, `chat.files` (answers to chat.pull).
+- `chat.preview` (answer to chat.pull with `preview: true`; see "Bringing
+  work back: look, choose, cancel").
 - In hello: `chats: [{ chat, running:bool, outBytes }]`.
 
 A chat keeps running on the PC when the link drops; stdin sent meanwhile is
@@ -343,16 +449,217 @@ and applies the answer in a worktree of the server's project:
 created from `base`: git bundle fetched and the branch reset to its head,
 then the patch applied (uncommitted work stays uncommitted there). Copy
 source: the files written into that worktree (or, project without git,
-`<project>/.crundi/pc-changes/<chat>/` plus `removed.txt`). The owner merges
-as with factory runs. Nothing writes into the server's main checkout.
+`<project>/.crundi/pc-changes/<chat>/`, with `removed.txt` listing the files
+the PC removed: written only when there is at least one, and an old one is
+deleted by a pull that removes nothing). The owner merges as with factory
+runs. Nothing writes into the server's main checkout.
+
+While a pull arrives its pieces are kept in the server's own folder,
+`<data>/workers/pull-tmp/<chat>-<req>.bundle|.patch|.tar` (and
+`<chat>-apply-<id>.patch` while a patch is applied), never in the shared
+temp folder. A clean stop and every end of a pull remove them. A server
+that is killed mid-pull leaves them: they go when that chat's next pull
+starts, and the whole folder is emptied when the server starts.
+
+A pull into the chat's own place leaves the caches on the PC, and whatever
+the owner unticked for that chat: see the next section. A factory run's pull
+(`intoWorktree`) is never filtered.
+
+## Bringing work back: look, choose, cancel (worker cap `pull-preview`, server capability `pc-pull`)
+
+"Bring changes back" used to send everything, in one request that answered
+when it was over: caches and installers came along, nothing said how far it
+was, nothing could stop it, and a client that gave up waiting showed a failure
+while the server carried on and succeeded. Now the owner looks first, chooses
+what stays on the PC, and the pull runs in the background with progress and
+Cancel. A worker that can do its part lists `pull-preview` in its hello caps;
+a server that offers the owner API lists `pc-pull` in its capabilities.
+
+**The one list of caches** is `CACHE_DIRS` in worker/src/bring.rs: a folder
+with one of these names, at any depth, is a cache: `__pycache__`,
+`node_modules`, `target`, `build`, `dist`, `out`, `.gradle`, `.venv`, `venv`,
+`.cache`, `.next`, `.nuxt`, `.svelte-kit`, `.turbo`, `.parcel-cache`,
+`.pytest_cache`, `.mypy_cache`, `.ruff_cache`, `.tox`, `.eggs`, and any name
+ending in `.egg-info`. A file is **large** at 10 MB or more
+(`PULL_LARGE_BYTES` in src/workers-chats.js; the server marks it, the worker
+only gives sizes). Paths are relative to the chat's folder with `/` between
+parts; a folder is written with a trailing `/` and stands for everything
+under it.
+
+**Only a file the PC made can be a cache.** A file the project has is the
+project's work wherever it lies: in a git chat a file git tracks (any status
+but `??`), in a copy chat a file that came with the copy. An edit to
+`build/installer.nsh` or `dist/bundle.js` is listed as a file, ticked, and is
+never left by `leaveCaches`; it stays only if the owner unticked it. The
+cache row of that folder holds the untracked files beside it.
+
+**One rule for a copy chat** (a project without git, or one without a
+remote): what the server sends is the project's own, and the server does
+not send folders that are made again from the source. So the copy leaves
+out every name on the cache list that is never source (`COPY_NEVER_SOURCE`
+above: all of the cache list except the names below), nothing in such a
+folder on the PC can have come with the copy, and a file there is always
+the PC's own: one unticked cache row. Two names on the cache list can be
+source and ARE copied: `out` and `*.egg-info`. For those "came with the
+copy means the project's own" decides: a file the copy brought is a row of
+its own and comes back when edited; a file the PC made beside it is cache.
+
+### Server -> worker
+
+- `chat.pull { ..., preview: true }`: do not send the work, say what a pull
+  would bring. Answer: `chat.preview` (below). `base`, `have` as for a pull.
+- `chat.pull { ..., leave: [paths], take: [paths], leaveCaches: bool }`: send
+  the work except what stays behind: a path `leave` covers, and, with
+  `leaveCaches`, anything inside a cache folder that `take` does not cover.
+  Commits always come whole (a commit cannot be had in part); the filter
+  applies to uncommitted and untracked files (git) and to changed and
+  removed files (copy: a removal `leave` covers is not in `removed`, so the
+  server keeps its file). `leaveCaches` never covers a file the project has
+  (see above); `leave` covers any file. What stays behind is not touched on
+  the PC: it is still changed there and shows again in the next preview.
+  With none of the three fields the worker sends everything, as before.
+  Git: an untracked file that stays is simply not added for the diff; only
+  TRACKED files that stay are named to `git diff` (`:(exclude,literal)<path>`).
+  When those would not fit a command line (24,000 characters of pathspecs,
+  `PATHSPEC_BUDGET`; Windows allows 32,767 for the whole line), the worker
+  names the files that DO come instead (`:(literal)<path>`), over as many
+  `git diff` calls as it takes, and joins their output: nothing is dropped
+  and nothing left behind is sent, however long the lists are.
+- `chat.pullCancel { chat, req }`: stop sending that pull. The worker stops
+  between pieces, removes its temp files, and sends nothing more for the req
+  (no error either).
+
+### Worker -> server
+
+- `chat.preview { chat, req, source, commits, rows, more, files, bytes }` or
+  `chat.preview { chat, req, error }`.
+  - `commits`: git: `{ count, bytes }` (commits the server does not have,
+    `have` taken into account; `bytes` is their size in the PC's object
+    store, null when git cannot say); `null` for a copy chat.
+  - `rows`: `[{ path, size, status }]` with status `added` | `changed` |
+    `removed`, sorted by path. A cache folder is ONE row
+    `{ path: "web/node_modules/", dir: true, cache: true, files, size, status }`
+    however many files it holds. Git: `git status` entry by entry (untracked
+    files one by one, ignored files never); copy: the files changed since the
+    copy, and the ones removed.
+  - Capped: at most 1000 rows. Over that, a top-level folder with more than
+    20 files becomes one row (`dir: true`, `files`, `size`), and whatever
+    still does not fit is summed in `more { files, bytes }` (those files come
+    with the pull; they cannot be unticked one by one).
+  - `files`, `bytes`: everything, rows and `more` together.
+- The pieces of a pull (`chat.bundle`, `chat.patch`, `chat.files`) carry
+  `total` (bytes of the whole transfer: bundle plus patch, or the tar) and
+  `count` (files in it, commits not counted), so the server can say "3.4 MB
+  of 12 MB, 12 files". An older server ignores them.
+
+### The server: what it remembers and what each pull does
+
+- The choice is kept per chat (`pullChoice { leave, take }` in the chat's
+  record): what was unticked, and the caches that were ticked. The next
+  preview starts from it. Entries for files that were not on the list this
+  time are kept.
+- The pull at a turn end and the old action `chat-pull` follow it without
+  asking: `leave` and `take` as remembered, `leaveCaches: true`.
+- A factory run's pull (`pullChat` with `intoWorktree`) sends none of the
+  three fields and gets everything.
+- A PC with nothing to bring back (it sends one empty piece) is "nothing to
+  bring back": `lastPull { ok: true, nothing: true }`, no folder made, no
+  log line.
+- One pull per chat at a time. Cancel ends the transfer on both sides and
+  removes the pieces received; the work is put in place only after all of it
+  has arrived, so a cancelled pull changes nothing on the server and
+  `lastPull` is left as it was. Once it is being put in place it is seen
+  through.
+
+### Owner API: POST /api/workers (capability `pc-pull`)
+
+- `chat-pull-preview { chat }` -> `{ ok, preview }`:
+  `preview { supported: true, pc, source, nothing, commits, rows, more, total { files, bytes }, largeBytes, destination, choice { leave, take } }`;
+  a row is the worker's plus `large` (10 MB or more, not a cache) and
+  `ticked` (caches false unless taken before; anything else true unless left
+  before). `destination` is `{ kind: "branch", branch, path (the worktree), project }`
+  or `{ kind: "folder", rel: ".crundi/pc-changes/<chat>/", path, project }`.
+  A worker without the cap: `preview { supported: false, pc, reason, destination, choice }`
+  (the screen says the PC app needs an update and offers "Bring everything
+  back"). Errors: `{ ok: false, error }` (`offline: true` when the PC is
+  away; no answer within 2 minutes).
+- `chat-pull-start { chat, leave: [paths], take: [paths] }` (remembered for
+  the chat), or `{ chat, all: true }` (everything, nothing remembered), or
+  `{ chat }` (as last chosen) -> at once `{ ok, pull }`, or
+  `{ ok, joined: true, pull }` when one is already running for the chat.
+- `chat-pull-status { chat }` -> `{ ok, pull }`: the running one, or how the
+  last one ended; `state: "idle"` with `last` (the chat's `lastPull`) when
+  none was started since the server started. For a client whose request or
+  connection dropped: it asks instead of calling it a failure.
+- `chat-pull-cancel { chat }` -> `{ ok, pull }` (already `cancelled`), or
+  `{ ok: false, error, pull }` when nothing is arriving any more.
+- **A pull does not outlive the server.** A client that shows a pull as
+  going (a bar) and hears nothing for a few seconds asks `chat-pull-status`.
+  If the answer is `state: "idle"` (the server restarted: it knows of no
+  pull), or a pull with another id that has ended, or `{ ok: false }` with a
+  404 (the chat is no longer on a PC), the client ends its bar in words and
+  offers to try again: "The server restarted before this finished. Nothing
+  was put in place; the work is still on <PC>." (if the bar was at
+  `applying`: "... while the work was being put in place. It is still on
+  <PC>: bring it back again to be sure all of it is here."). It never leaves
+  a bar that does not move, nor a Cancel with nothing to cancel. No answer
+  at all (the connection is away) is not that: the client keeps asking (the
+  Android app adds "Waiting for the server: it carries on there.").
+- **A Start that got no answer** is asked about the same way, and asked
+  again for as long as the status gets no answer either. A pull that is
+  going is the one; so is an ended one, unless it is "the run the server
+  already had": the run the status showed when the client opened its
+  dialog, or one that has since ended in that dialog (after Try again). The
+  client notes that id. `idle`, or only that earlier run, means the request
+  never reached the server: "The server did not get the request. Nothing
+  was brought back.", with Try again. Never the earlier run's result. The
+  web dialog and the Android app both do this.
+- A client that is not showing the dialog can still follow a pull it saw
+  going (`pc.pulling` true, or a `pc-pull` event): when it ends it says the
+  result's `text` and `leftText` (a failure's `error`), and on coming back
+  to the front it asks the status once, with the same rule as above.
+- `pull`: `{ id, chat, pc, state, startedAt, endedAt, receivedBytes, totalBytes, files, canCancel, result }`.
+  `state`: `running` (arriving; `canCancel`), `applying` (all here, being
+  put in place), `done`, `failed`, `cancelled`. `totalBytes` is 0 and
+  `files` is -1 when the worker does not say (an older one): the bar then
+  shows what has arrived, without a total. `result` at the end:
+  `{ ok: true, nothing, text, files, bytes, commits, left { files, bytes } | null, leftText, destination }`
+  ("Brought back 12 files, 3.4 MB, to branch pc/pc/1a2b3c4d." /
+  "Left on PC: 2 files, 141 MB."), `{ ok: false, cancelled: true, text }`
+  or `{ ok: false, error, text }`.
+- Progress and the end go to every page and app of the owner:
+  `{ type: "pc-pull", id: <chat>, pull }` on the UI websocket and the SSE
+  event `pc-pull` `{ chat, pull }` on /api/events, at most four times a
+  second while it arrives. The pane of a chat or a terminal on a PC carries
+  `pc.pulling` (in `GET /api/ui-sessions`, in the `state` push's
+  `terminals[]`, and in the chat's `meta` event): true while a pull started
+  with `chat-pull-start` runs, false otherwise. The state is pushed when the
+  pull starts and when it ends, not at each step of progress. A client that
+  lists or opens the chat mid-pull shows it (Android: the bar reads
+  "Bringing back"; web: the pane's PC chip takes its busy look, and the
+  compact chat page says "bringing back from <PC>" under the title) and asks
+  the status for how far it is. An older server sends no `pulling`: false.
+- `chat-pull { chat }` (the old action) still answers when the pull is over.
+
+### Older on either side
+
+- An older worker (no `pull-preview`): no preview and no choice
+  (`supported: false`); `chat-pull-start` sends the old `chat.pull`, so
+  everything comes; the pull is still in the background, with what has
+  arrived as its progress. It cannot be told to stop: Cancel drops the pieces
+  on the server and ignores what still arrives.
+- A newer worker with an older server is asked nothing new and sends
+  everything; the extra `total` and `count` on its pieces are ignored.
+- An older client uses `chat-pull` and gets the caches left behind, which is
+  what the automatic pull does.
 
 ## Settled while building phase 4 (server side)
 
-- Preparing a chat's folder: `chat.need {chat, kind:"bundle", have}` is
+- Preparing a chat's folder: `chat.need {chat, kind:"bundle", have, haves?, full?}` is
   answered with `chat.bundle {chat, seq, b64, last}` and `chat.manifest
   {chat, files}` with `chat.files {chat, seq, b64, last, removed}`, both
   WITHOUT `req` (pull answers carry `req`; direction tells them apart), served
-  exactly as for a job (bundle exclusions, the copies.json rule). Asked in job
+  exactly as for a job (the bundle for the chat's commit, the copies.json rule). Asked in job
   words (`job.need` / `job.manifest`, job = the chat id), answered in job words.
 - `chat.in` is held until `chat.started` (and while the PC is away), then
   sent in order. `chat.attach` is sent for every chat listed in hello that is
@@ -384,6 +691,98 @@ as with factory runs. Nothing writes into the server's main checkout.
   (`/api/ui-sessions/create`) takes `where: "worker:<id>"`; a session lists
   `where` and `pc: {name, online, branch, worktree}`.
 
+## Files a tool call names (cap `mcp-files`)
+
+A chat on a PC gives a tool a path (`show_image`, `show_file`, ...). The file
+is on the PC; the tool runs on the server. Run as it was, the call opened that
+path on the SERVER's disk: nothing there, or a different file with that name.
+
+Which tools read a file by path is ONE table on the server,
+`PATH_TOOLS` in src/mcp-tools.js: `show_image`, `show_video`, `show_audio`,
+`show_file`, `send_photo_to_user`, `send_file_to_user`, `media_add_path`,
+`skill_install` (`path`, and `paths` for the show tools: strings or
+`{ path, caption }`). Each entry names the tool's own size limit and what
+becomes of the copy. The worker does not know the table: it answers the
+server's request for a path, so a tool added to the table needs no worker
+update.
+
+For a call to one of them from a PC chat, before the tool runs:
+
+1. The server asks for each path in turn:
+   `mcp.need { req, chat, id, path, from, max, folder?, folderMax? }`.
+   `req` is the call's; `id` numbers the path within it; `max` is the tool's
+   limit in bytes; `folder: true` (only `skill_install`) says a folder will
+   do, at most `folderMax` bytes of files; `from` is the byte the server
+   already has.
+2. The worker answers ONLY for a call its own relay for that chat is making
+   right now (`req` is one of its unanswered `mcp.call`s for `chat`) and only
+   for a path that call's arguments name (the exact string). Anything else:
+   `error: "not-named"`. A relative path is in the chat's folder on the PC.
+3. It looks before it sends: not there -> `error: "missing"`; cannot be
+   opened -> `"unreadable"` with `detail` ("permission denied"); a folder
+   where a file is wanted -> `"folder"`; larger than `max` (or the folder's
+   files than `folderMax`) -> `"too-large"` with `size`. Nothing of a file
+   over the limit is sent.
+4. Otherwise pieces of 256 KB, in order, each awaited on the link (its
+   backpressure): `mcp.file { req, id, off, b64, last, size, name, resolved,
+   folder? }`. `name` is the file's own name on the PC, `resolved` its full
+   path there. A folder goes as a tar of what is in it (`folder: true`).
+5. The server writes them into the chat's media area,
+   `chat-media/<chat>/pc/<16 hex>/<name>` (a folder unpacked under its name),
+   puts that path in place of the argument, and runs the tool. The person
+   sees the file's own name everywhere, because the copy has it. For a PC
+   chat the server opens no path from the arguments on its own disk: a path
+   either arrived this way or the call fails.
+
+A piece with an `off` the server already has is dropped; one further on
+makes it ask again from what it has. If the link drops mid-file the worker
+sends its unanswered `mcp.call` again on the new link (same `req`, as
+always); the tool is still not run twice, and the server sends `mcp.need`
+again with `from` at the byte it has. While pieces of a call's file are
+leaving, the worker does not time the call out.
+
+Errors name the file and the PC: "<path> does not exist on <PC>.", "<path>
+could not be read on <PC>: permission denied", "<path> is a folder on <PC>,
+not a file.", "<path> is empty on <PC>." (for the tools that refuse an empty
+file themselves: the show tools and send_photo_to_user; checked on the server
+when the file has arrived, so it holds for any worker); too large is said in
+the tool's own words. One bad path of several fails the call ("Item 2: ...")
+and nothing of it is kept. An error from the tool itself that names its input
+is given with the PC's path in place of the copy's: no error shows where the
+server keeps the copy.
+
+A folder's limit (`folderMax`) is on the sum of its files, which the PC
+checks before sending. The tar that carries them is larger (a header and
+padding per file), so the server takes up to 16 MB more than `folderMax` of
+tar, then measures the files once unpacked and refuses a folder over the
+limit whatever the PC said.
+
+While a file of 20 MB or more is arriving, the chat says so in one line,
+rewritten about once a second and removed when the file is here: "Sending
+<name> from <PC>: 300 of 2,048 MB" (the same notice line a project copy uses;
+no client change).
+
+What becomes of a copy: a tool that takes its own (pictures, video, audio,
+the media library, a skill, a photo for the inbox) leaves nothing behind when
+the call ends. `show_file` keeps a reference, so its copy stays in the chat's
+media folder and goes with it. `send_file_to_user` hands out a half-hour
+link, so its copy goes 40 minutes later. A copy nothing refers to, and whose
+newest file (or the `.part` of one still arriving) was last written over an
+hour ago, is removed (after each such call, and by the media sweep): an
+upload that takes hours is not tidied away while pieces still come. One
+chat's copies may take at most 4 GB; past that the oldest offered files go
+(never one that is still arriving), and their download says the file is no
+longer there.
+
+A worker without the cap cannot send files: the call fails with "<tool> needs
+the worker on <PC> to be updated: it cannot send files from the PC yet.", the
+tool is not run, and the server's file at that path is never used instead. A
+newer worker with an older server is asked nothing (the old behaviour).
+
+Not covered here (tools that hand BACK a path on the server, or work in the
+server's copy of the project): `media_list` / `media_get` (`path`),
+`worker_run` artifacts, the `widget_*` tools' source folder and file sources.
+
 ## Phase 5: factory steps on a PC
 
 - factory-model: `runsOn` ('' = server, or a worker id or name) on a roster
@@ -397,6 +796,14 @@ as with factory runs. Nothing writes into the server's main checkout.
   pauses the whole run (`by:'worker'`). A chat that ended because its PC went
   away is held, not escalated. `worker-online` resumes them (recovery prompt,
   `--resume` on the PC).
+- A chat on a PC that ends with a reason while its PC is online (the PC
+  refused it, its folder could not be prepared, it no longer had the chat):
+  the escalation to the Manager carries the reason, read with
+  `workersApi.chatEnd(chatId) -> { reason, started } | null`. Never started:
+  "<name>'s step could not start on <pc>: <reason>"; started: "<name>'s
+  session on <pc> ended in the middle of a step: <reason>". Only the reason's
+  first line (a refusal carries the PC's log tail after it). Without a reason
+  it stays "<name>'s session ended unexpectedly in the middle of a step."
 - At handoff the runner pulls the PC's work into the run's worktree BEFORE
   accepting the handoff (chat.pull; git: fetch the bundle onto the run
   branch, apply the patch, commit it as the step's work).
@@ -510,3 +917,357 @@ and if the run's head moved past their copy, the server sends:
 A worker without `chat-sync`, or a failed sync: the runner starts a fresh
 chat from the run's head (the conversation carries on with --resume), so a
 step never runs on a stale folder. Journal: `worker-resync {head, inPlace}`.
+
+# What Crundi keeps on a PC, and cleaning it up (worker cap `storage`, server capability `worker-storage`)
+
+A PC fills up: every chat gets a folder (a worktree or a copy), every project
+a shared clone or a jobs' copy, builds leave caches, and pulls and uploads
+leave pieces. The owner can ask a PC what it holds for Crundi and have chosen
+parts removed. This section is the worker's and the server's side; the
+screens come later and use only the owner API below.
+
+Code: `worker/src/storage.rs` (the report and the cleanup),
+`src/workers-storage.js` (the server's half), tests in
+`worker/tests/storage.rs`, `scripts/test-workers-storage.mjs` and
+`scripts/test-workers-real.mjs`.
+
+## What is measured
+
+Only what Crundi made, in the worker's work folder, found by the NAMES the
+worker itself gives folders. Nothing is measured outside it, and no path ever
+comes from the server.
+
+| Copy | Folder | id |
+|---|---|---|
+| a git project's shared clone (jobs run in it; git chats are worktrees of it) | `<project>` (has `.git`) | `clone:<project>` |
+| the jobs' copy of a project without git | `<project>@copy` | `jobs:<project>` |
+| a git chat's worktree | `<project>@<chat>` | `chat:<chat>` |
+| a copy chat's folder | `<project>@copy-<chat>` | `chat:<chat>` |
+
+A top-level entry that is a link, or whose name is none of these, is not
+Crundi's: not listed, not measured, never removed. Update downloads are
+written beside the program, not in the work folder, and the worker removes
+them itself; the worker keeps no log file. Neither is in the report.
+
+The worker's own files are lines of their own (`temp`):
+
+| id | What |
+|---|---|
+| `temp:pieces` | bundles and tars of pulls and uploads (`.crundi-chats/*.bundle`, `*.tar`, `*.paths`, `up-*.tar`) |
+| `temp:spools` | output spools and tool settings of chats that have ended |
+| `temp:records` | records of chats whose folder is gone |
+| `temp:jobs` | logs, results and received files of jobs that have ended (`.crundi-jobs/`) |
+
+Sizes are FILE LENGTHS (`sizes: "length"`), not disk blocks: a sparse file
+counts its full length, and the figure is the same on every file system. A
+link is never followed (on Windows: a junction or any other reparse point);
+it is not counted either. `cacheBytes` is the part that can be made again:
+the folders `worker/src/bring.rs` knows as caches (`node_modules`, `target`,
+`.venv`, ..., and `*.egg-info`), unless the project itself owns files there
+(git tracks something under it, or the copy began with files under it).
+
+The scan runs off the link's loop (a blocking thread), one at a time per PC,
+and is bounded: 400,000 entries or 20 seconds, whichever comes first. A scan
+that stops early says `partial: true`, on the report and on each copy it
+could not finish; such a copy's work is `unknown`.
+
+## In use, and work that was not brought back
+
+**In use** (worker): the copy's chat is running or being prepared; a pull of
+it is being sent; a job has claimed the folder; an open terminal's folder is
+inside it; or (the shared clone) a running git chat is a worktree of it. A
+cleanup asks this afresh for every copy, just before it removes it. The
+server adds what only it knows: the chat is live on its own record, a
+factory run that is alive holds the chat (a step that is parked or waits for
+its PC included: the run's record is asked, not only the open chats), its
+work is being brought back, or a job of that project is running there.
+
+**Work** (worker; `yes`, `no`, `unknown`; unknown counts as "may hold work").
+File dates alone never decide it. What decides is the STATE of the folder: a
+print over every file and link outside the caches (its path, its length,
+its change time and, on unix, its mode, which is where git keeps "may be
+run"). Two states are the same only when no such file was added, removed,
+renamed, written or given another mode; a file that arrives with an old
+date, a deletion and a rename all change it. (The one thing it cannot see is
+a file rewritten with the same length and the same change time.)
+
+- The worker notes the state (`.crundi-chats/<chat>.pulled.json`: the print,
+  the commit, how many chosen paths stayed on the PC) when it makes the
+  folder from what the server has, and again each time the SERVER says it
+  has taken a pull in (`chat.pulled`, below). "Sent" is not "brought back":
+  a pull the server could not put in place, one that was called off, and one
+  lost on the way leave the note as it was.
+- A chat's folder is `no` when it is in exactly the noted state (the same
+  commit for a git chat) and nothing was left behind by choice; otherwise
+  `yes`.
+- A cache folder is one with a cache name (`worker/src/bring.rs`) that the
+  project has no file in. A cache-named folder the project does have files
+  in (git tracks something under it, or it came with the copy) is the
+  project's: its files are work like any other, and it is never cleared.
+  What git ignores and is there when a pull is taken in is part of the
+  noted state: a pull never brings it, and it is not counted as work.
+- With no note (a chat made by an older PC app): a git chat still at the
+  commit it began at with a clean `git status` (untracked caches aside) is
+  `no`; a copy chat is `no` when its files are exactly those it began with
+  (none added, none gone, none of another length or written since, and the
+  same content: a file of the same length is compared by its hash, read
+  again only when the worker has no hash of it as it is now, and for at
+  most 256 MB in one copy, beyond which the answer is `unknown`).
+- The shared clone: git is asked. Changed or new files in the clone itself
+  are `yes`; in a clone made without a checkout (a project only chats use:
+  its folder holds nothing but `.git`, and git lists every file as removed)
+  a file that is merely gone is passed over; a change or a new file that
+  was staged there still counts. A stash is `yes`, unless it is one of the
+  worker's own (`crundi-sync <req>`, what a `chat.sync` set aside: work the
+  server already has). Commits that neither GitHub nor the server gave it
+  are `yes` too, on its HEAD or on any branch on the PC. That includes a
+  branch someone made in a chat's folder and left again: the chat's folder
+  is then as the server has it and may go, and the commits stay in the
+  clone, which needs a confirmation. The branch of a chat that still has its
+  folder (`pc/<chat>`) is judged with that chat; one whose chat's folder is
+  gone (removed by hand, not by a cleanup, which deletes the branch with it)
+  or that was made by hand under such a name counts in the clone.
+- The jobs' copy: the worker notes its state each time the server has
+  brought it up to date; `yes` when a job or a terminal made or changed
+  files there since, `unknown` when there is no such note.
+- `unknown` when git cannot be asked or takes more than 5 seconds, when
+  nothing says what the folder began with, or when the scan was partial.
+
+The server then corrects what the PC cannot know: a chat it has no record of
+is `known: false` and `work: "unknown"`; a copy the PC calls `no` whose last
+pull the server could NOT take in (`lastPull.ok === false`) is `yes`. The
+same holds in a cleanup, not only in the report: see `inUse`, `work` and
+`known` below.
+
+
+## Messages
+
+Server -> worker (only to a worker that announced cap `storage`):
+
+```
+{ type: "storage.scan",  req }
+{ type: "storage.clean", req,
+  copies:  [ids],                  // remove these copies
+  confirm: [ids],                  // of those, confirmed by name: work goes with them
+  pulled:  [chat ids],             // chats whose work the server has
+  inUse:   [copy ids],             // in use on the server's word
+  work:    [chat ids],             // the server does NOT have their work
+  known:   [chat ids],             // every chat the server has a record of on this PC
+  stale:   { days?, over?: [chat ids] },
+  caches:  { copies?: [ids], all?: true, own?: true } }
+{ type: "chat.pulled", chat, req } // the server has put that pull in place
+```
+
+`chat.pulled` answers a `chat.pull` (same `req`) once its work is in a
+worktree or folder on the server: the chat's own, or a factory run's. It is
+what lets the worker note the folder's state as brought back.
+
+
+Worker -> server:
+
+```
+{ type: "storage.report",   req, report }
+{ type: "storage.progress", req, result }          // one per item, as it is done
+{ type: "storage.cleaned",  req, results: [result], freed, disk: { free, total } }
+{ type: "storage.busy",     req, asked }           // it could not take its turn
+```
+
+One scan or cleanup runs at a time on a PC. A second scan is answered
+`storage.busy` at once. A cleanup asked for while a scan runs takes its turn
+after it (a scan is bounded, so the wait is: 30 seconds at most, then
+`storage.busy`).
+
+The report:
+
+```
+{ at, tookMs, sizes: "length", workDir, partial,
+  disk: { free, total },           // of the disk the work folder is on
+  total,                           // bytes of everything below
+  copies: [ { id, kind: "chat"|"clone"|"jobs", project, source: "git"|"copy",
+              folder, bytes, files, cacheBytes, caches: [paths inside it],
+              usedAt, inUse, work: "yes"|"no"|"unknown",
+              chat?, why?, head?, chats? (a clone: its worktree chats), partial? } ],
+  temp:   [ { id, what, bytes, files } ] }
+```
+
+`usedAt` is the newest change time of a file in the copy (ms), cache folders
+and git's own files aside.
+
+A result: `{ id, action: "delete"|"caches"|"temp", ok, freed, files }`, plus
+`failed` and `errors` (up to a few paths with why) when some files could not
+be removed, or `refused` and `error` when nothing was touched.
+
+## What a cleanup does
+
+1. **Copies named** (`copies`). Each id must be one of the worker's own copies
+   as it finds them now; anything else is `not-found`, whatever it looks like.
+2. **Finished or stale** (`stale`): every chat copy that is not in use and
+   holds no work, whose chat is in `over` (when given) and that was not used
+   for `days` days (when given). Never by confirmation: what is in use is
+   skipped, what holds work is refused and said.
+3. **Caches** (`caches`): the cache folders inside the named copies, or inside
+   every copy not in use (`all`); and with `own` the worker's own files above
+   (pieces and logs only when older than 10 minutes: something under way may
+   still be writing them).
+
+Refusals (`refused`):
+
+| Reason | When | Confirmation |
+|---|---|---|
+| `in-use` | a chat, a pull, a terminal or a job is using the folder, here or on the server's word (`inUse`); also for clearing its caches | never lifts it: it is ended first |
+| `work` | it holds work the server does not have, by the PC's own state or on the server's word (`work`) | lifted by `confirm` naming the copy |
+| `work-unknown` | it may hold work: the PC cannot tell, or the server has no record of the chat (`known`) | lifted by `confirm` naming the copy |
+| `has-chats` | the shared clone, while chat worktrees made from it still exist (one the same cleanup has just removed no longer counts) | remove those first |
+| `not-found` | no such copy on this PC, or the folder has gone | |
+
+`inUse`, `work` and `known` hold for every part of a cleanup: named copies,
+`stale` and caches. With "all" caches a copy in use is passed by; everywhere
+else it is refused and said.
+
+`pulled` (the server's word that it has a chat's work) lifts `work` and
+`work-unknown` only for a chat the PC has no note of, which is a chat of an
+older PC app, and never for one in `work`. What the PC itself saw change is
+never outweighed by it.
+
+
+Removing: a link is removed as a link, never followed. A file that will not
+go because it is read-only (git's objects on Windows) is made writable and
+tried again; one that still cannot be removed (held open) is counted in
+`failed` with its path, and the rest goes on. `.git` goes last, and the
+chat's records stay until the folder is gone, so a folder left half-removed
+still says what it is: it stays in the report (a git chat's folder is known
+by `.git` or by the chat's own record) and can be removed again. Nothing is
+removed outside the work folder: the worker checks that the copy is still a
+real folder directly inside it before it starts. After a git chat's folder
+is gone, the clone is told (`git worktree prune`, the branch `pc/<chat>`
+deleted), and the chat's records on the PC go with it.
+
+While a chat's folder is being removed (or its caches cleared), the worker
+starts no chat and no pull in it: a `chat.spawn` for it is refused ("its
+folder is being removed by a cleanup") and a `chat.pull` answers with that
+error. A pull that is already being sent makes the folder in use.
+
+
+## The server
+
+A copy in use is never deleted under a live process. For a copy that is
+named AND confirmed, the server ends its chat first, properly (the same close
+a person's "close chat" does, so the record says it ended), waits for it to
+go (15 seconds at most), and only then asks the PC; the request itself has
+already been answered. A copy named without confirmation is not ended: the
+PC refuses it as `in-use`. A chat that a live factory run holds is never
+ended by a cleanup, confirmed or not: its folder is in use until the run is
+over.
+
+With every cleanup the server sends what only it knows, read from EVERY
+record of a chat on that PC (not only the newest that lists show):
+
+- `inUse`: `chat:<id>` for a chat that is live, held by a live factory run,
+  or whose work is being brought back; `clone:<project>` and
+  `jobs:<project>` for a project with a job running there.
+- `work`: the chats whose last pull it could not take in.
+- `known`: every chat it has a record of on that PC.
+- `pulled`: every chat that has ended and whose last pull, taken after it
+  ended, it took in.
+- `stale.over` (for `finished: true`): every chat there that has ended, is
+  not parked and is not held by a live factory run.
+
+The server's records are made to agree with the PC in three ways:
+
+- each result of a cleanup, once, as it arrives (`storage.progress`; the
+  final answer repeats them and only what is new in it is taken): a chat
+  whose folder was removed gets
+  `folderRemovedAt` on its record (`chat-info` shows it), `copies.json`
+  forgets what was copied to that PC for the project when a copy chat's
+  folder or the jobs' copy went, and the stored report drops what went. A
+  result that arrives for a cleanup that was given up or replaced still
+  counts;
+- from every FULL report (never a partial one): a chat on record for that
+  PC that is over, did run there and has no folder in the report is marked
+  the same way, and one that is marked but has a folder loses the mark. A
+  chat that started after the scan was asked for is left alone (the PC may
+  have listed its folders before this one was made), and a chat that is
+  live is never marked;
+  what was copied there for a project that has neither a jobs' copy nor a
+  copy chat's folder in the report is forgotten. This is what catches a cleanup whose answer never came and
+  a folder someone removed on the PC by hand;
+- a fresh scan follows every cleanup by itself, also one that was given up
+  (the PC did not answer in time), and one that was cut off by the link
+  dropping as soon as the PC is back.
+
+The wait for a cleanup's answer (3 minutes) starts again with every result
+the PC reports, so a long removal that keeps reporting is never given up.
+
+
+**Starting such a chat again** makes its folder anew on the PC, from the
+project as it is on the server now (the same preparation as a new chat), and
+the conversation continues: Claude's transcript is kept by Claude, outside
+the work folder. The chat says so once ("This chat's folder on <PC> was
+removed (<day>), so it has been made again from the project as it is now.
+What was brought back before is on branch <branch>.").
+It is a new life of the chat there: its record starts from today's commit
+with no last pull, and its work comes back to its own place (the worktree
+`<chat>-2` on branch `pc/<pc>/<chat8>-2`, or `.crundi/pc-changes/<chat>-2/`
+beside a project without git), so what the earlier life brought back is
+never replaced by a folder that began again.
+
+The last report of each PC is kept (`<data>/workers/storage.json`) and shown
+with its time when the PC is offline.
+
+## Owner API: POST /api/workers (capability `worker-storage`)
+
+Owner only, like the rest of `/api/workers` (a collaborator gets 403).
+`id` is the PC's id; an unknown one answers 404 "No such PC.".
+
+`{ action: "worker-storage", id }` starts a scan and answers at once:
+
+```
+{ ok, started, worker, name, online, supported,
+  report,          // the LAST report (see below), or null
+  reportAt,        // when the server got it
+  scan:  { req, state: "running"|"done"|"failed", startedAt, endedAt, error } | null,
+  clean: { ... } | null,
+  joined?, offline?, needsUpdate?, note? }
+```
+
+`started: false` with `joined: true` when a scan is already running; with
+`offline: true` and `note: "<PC> is offline."` when the PC is away (the last
+report is still there, with its time); with `needsUpdate: true` and
+`note: "The PC app on <PC> needs an update to report and clean its storage."`
+when its worker lacks cap `storage`.
+
+`{ action: "worker-storage-status", id }` answers the same shape, without
+starting anything.
+
+`{ action: "worker-storage-clean", id, copies?, confirm?, stale?: { days?, finished? }, caches?: { copies?, all?, own? } }`
+starts a cleanup and answers at once: `{ ok: true, started: true, clean, ending: [chat ids it ends first] }`.
+It answers `{ ok: false, error }` when nothing was named, with `busy: true`
+when a cleanup is already running there, with `offline: true` ("<PC> is
+offline.") or with `needsUpdate: true` (the sentence above).
+
+`clean` is `{ req, state, startedAt, endedAt, error, results, freed, disk?, asked }`;
+each result is the worker's, with the chat's `title` and `project` added
+when the server knows it.
+
+In the report each copy also carries what only the server knows: `known`,
+and for a chat `title`, `state` (`running`, `parked`, `over`, `unknown`),
+`lastPull` (`{ at, ok, error? }` or null), `factory` (`{ run, name, alive }`)
+when a factory run holds it, the server's `inUse`, and `work` and `why` as
+corrected above. The report also carries `seenAt`.
+
+Progress and results arrive over the live connections, as the pull's do: the
+SSE event `worker-storage` and the UI websocket message
+`{ type: "worker-storage", id, storage }`, where `storage` is the status
+shape above. One is sent when a scan ends, for every item of a cleanup, and
+when the cleanup ends.
+
+## Older on either side
+
+- A worker without cap `storage`: nothing is sent to it; the API answers
+  with the "needs an update" sentence.
+- A new worker with an older server: it is never asked, and nothing else
+  changes. (It notes the state of a folder it makes; an older server never
+  sends `chat.pulled`, so no pull is noted as brought back.)
+- `chat.pulled` is sent only to a worker with cap `storage`.
+- A client that does not find `worker-storage` in the server's capabilities
+  does not offer any of this.

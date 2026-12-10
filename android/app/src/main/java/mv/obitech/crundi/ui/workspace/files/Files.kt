@@ -388,6 +388,24 @@ fun FileMenu(item: FileItem, clip: FileClip?, onDismiss: () -> Unit, onAction: (
     }
 }
 
+/**
+ * "Open the folder" from somewhere else (after a pull from a PC, PcPull.kt):
+ * the Files screen of [open]'s project starts at that folder, once. The
+ * folder may lie outside the project (a review branch's worktree): the
+ * server lists any folder for the owner.
+ */
+object FilesOpen {
+    private val want = kotlinx.coroutines.flow.MutableStateFlow<Pair<String, String>?>(null)
+    val wanted: kotlinx.coroutines.flow.StateFlow<Pair<String, String>?> get() = want
+    fun open(project: String, dir: String) { if (project.isNotEmpty() && dir.isNotEmpty()) want.value = project to dir }
+    /** The folder asked for in [project], taken (the next call gives null). */
+    fun take(project: String?): String? {
+        val w = want.value ?: return null
+        if (w.first != project) return null
+        return if (want.compareAndSet(w, null)) w.second else null
+    }
+}
+
 /** The Files tab with live data. */
 @Composable
 fun FilesRoute() {
@@ -401,6 +419,9 @@ fun FilesRoute() {
     val shell by services.shell.state.collectAsState()
     val project = shell.currentProject
     var dir by rememberSaveable(project) { mutableStateOf<String?>(null) }
+    // Asked to open at a folder (FilesOpen): go there.
+    val wanted by FilesOpen.wanted.collectAsState()
+    LaunchedEffect(project, wanted) { FilesOpen.take(project)?.let { dir = it } }
     var state by remember(project) { mutableStateOf(FilesState(project = project, loading = true)) }
     var reload by remember { mutableIntStateOf(0) }
     val inPane = mv.obitech.crundi.ui.workbench.LocalPane.current != null

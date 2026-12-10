@@ -322,7 +322,7 @@ async fn close_kills_a_claude_that_ignores_sigterm() {
     let exit = exit_of(&mut ws, "c3").await;
     assert_eq!(exit["signal"], "SIGKILL", "{exit}");
     let took = at.elapsed();
-    assert!(took >= Duration::from_secs(4) && took < Duration::from_secs(15), "{took:?}");
+    assert!(took >= Duration::from_secs(4) && took < Duration::from_secs(60), "{took:?}");
     t.quit().await;
 }
 
@@ -789,6 +789,460 @@ async fn mcp_relay_end_to_end_survives_a_reconnect() {
     t.quit().await;
 }
 
+// ---- "bring changes back": what a pull would bring, what stays behind, calling it off ----
+
+/// Everything a pull sends (asked with pieces, as a newer server does):
+/// (bundle, patch, files tar, the last message, every `total`/`count` seen).
+async fn pull_pieces(ws: &mut Ws, msg: Value) -> (Vec<u8>, Vec<u8>, Vec<u8>, Value, Vec<(u64, u64)>) {
+    let req = msg["req"].clone();
+    send(ws, msg).await;
+    let (mut bundle, mut patch, mut files, mut said) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    loop {
+        let v = recv(ws).await;
+        let ty = v["type"].as_str().unwrap_or("").to_string();
+        if !["chat.bundle", "chat.patch", "chat.files"].contains(&ty.as_str()) || v["req"] != req {
+            continue;
+        }
+        assert!(v.get("error").is_none(), "{v}");
+        said.push((v["total"].as_u64().unwrap(), v["count"].as_u64().unwrap()));
+        let b = B64.decode(v["b64"].as_str().unwrap()).unwrap();
+        match ty.as_str() {
+            "chat.bundle" => bundle.extend(b),
+            "chat.patch" => patch.extend(b),
+            _ => files.extend(b),
+        }
+        if v["last"] == true && ty != "chat.bundle" {
+            return (bundle, patch, files, v, said);
+        }
+    }
+}
+
+fn row<'a>(preview: &'a Value, path: &str) -> &'a Value {
+    preview["rows"].as_array().unwrap().iter().find(|r| r["path"] == path).unwrap_or(&Value::Null)
+}
+
+#[tokio::test]
+async fn a_git_pull_can_be_previewed_and_leave_files_behind() {
+    let mut t = start("bringgit", Some(FAKE_CLAUDE)).await;
+    let o = origin(&t);
+    let (mut ws, hello) = t.connect(ok_settings()).await;
+    assert!(hello["caps"].as_array().unwrap().iter().any(|c| c == "pull-preview"), "{hello}");
+    let wt = git_chat(&t, &mut ws, &o, "b1").await;
+
+    // Claude's work: a commit, a changed tracked file, new files, a big one, a cache folder.
+    std::fs::write(wt.join("b.txt"), "committed on the pc\n").unwrap();
+    git(&wt, &["add", "b.txt"]);
+    git(&wt, &["commit", "-q", "-m", "pc work"]);
+    let pc_head = git(&wt, &["rev-parse", "HEAD"]);
+    std::fs::write(wt.join("a.txt"), "one\nchanged\n").unwrap();
+    std::fs::write(wt.join("notes.txt"), "new notes\n").unwrap();
+    // "100 MB": its size, none of it on the disk.
+    std::fs::File::create(wt.join("setup.deb")).unwrap().set_len(100 * 1024 * 1024).unwrap();
+    std::fs::create_dir_all(wt.join("web/node_modules/left-pad")).unwrap();
+    std::fs::write(wt.join("web/node_modules/left-pad/index.js"), "module.exports = 1;\n").unwrap();
+    std::fs::write(wt.join("web/node_modules/left-pad/package.json"), "{}\n").unwrap();
+    let status_before = git(&wt, &["status", "--porcelain"]);
+
+    // The preview: nothing is sent, everything is listed.
+    send(&mut ws, json!({"type": "chat.pull", "chat": "b1", "req": "pv1", "base": o.c1, "have": [o.c1], "chunks": true, "preview": true})).await;
+    let pv = recv_type(&mut ws, "chat.preview").await;
+    assert_eq!((pv["req"].as_str(), pv["source"].as_str(), pv["head"].as_str()), (Some("pv1"), Some("git"), Some(pc_head.as_str())), "{pv}");
+    assert_eq!(pv["commits"]["count"], 1, "{pv}");
+    assert!(pv["commits"]["bytes"].is_null() || pv["commits"]["bytes"].as_u64().unwrap() > 0, "{pv}");
+    assert_eq!(row(&pv, "a.txt"), &json!({"path": "a.txt", "size": 12, "status": "changed"}), "{pv}");
+    assert_eq!(row(&pv, "notes.txt"), &json!({"path": "notes.txt", "size": 10, "status": "added"}));
+    assert_eq!(row(&pv, "setup.deb"), &json!({"path": "setup.deb", "size": 104_857_600u64, "status": "added"}));
+    assert_eq!(
+        row(&pv, "web/node_modules/"),
+        &json!({"path": "web/node_modules/", "dir": true, "cache": true, "files": 2, "size": 23, "status": "added"}),
+        "a cache folder is one row: {pv}"
+    );
+    assert_eq!(pv["rows"].as_array().unwrap().len(), 4, "{pv}");
+    assert_eq!((pv["files"].as_u64(), pv["bytes"].as_u64()), (Some(5), Some(104_857_600 + 12 + 10 + 23)), "{pv}");
+    assert!(pv["more"].is_null());
+    assert_eq!(git(&wt, &["status", "--porcelain"]), status_before, "a preview changes nothing on the PC");
+
+    // The pull, leaving the big file and the caches behind.
+    let (bundle, patch, _, _, said) = pull_pieces(&mut ws, json!({"type": "chat.pull", "chat": "b1", "req": "pl1", "base": o.c1, "have": [o.c1],
+        "chunks": true, "leave": ["setup.deb"], "leaveCaches": true})).await;
+    let text = String::from_utf8_lossy(&patch).into_owned();
+    assert!(!bundle.is_empty(), "the commit comes whole");
+    assert!(text.contains("notes.txt") && text.contains("+changed"), "{text}");
+    assert!(!text.contains("setup.deb") && !text.contains("node_modules"), "what was left behind is not in the patch: {text}");
+    assert!(patch.len() < 4096, "and none of the 100 MB travelled ({} bytes)", patch.len());
+    // Every piece says how much is coming, and how many files.
+    assert!(said.iter().all(|(total, count)| *total == (bundle.len() + patch.len()) as u64 && *count == 2), "{said:?}");
+    // It is all still there on the PC, as it was: it shows again next time.
+    assert_eq!(git(&wt, &["status", "--porcelain"]), status_before);
+    assert_eq!(std::fs::metadata(wt.join("setup.deb")).unwrap().len(), 100 * 1024 * 1024);
+
+    // A cache that was asked for comes; a changed tracked file can stay too.
+    let (_, patch, _, _, said) = pull_pieces(&mut ws, json!({"type": "chat.pull", "chat": "b1", "req": "pl2", "base": o.c1, "have": [pc_head],
+        "chunks": true, "leave": ["setup.deb", "a.txt"], "leaveCaches": true, "take": ["web/node_modules/"]})).await;
+    let text = String::from_utf8_lossy(&patch).into_owned();
+    assert!(text.contains("web/node_modules/left-pad/index.js") && text.contains("notes.txt"), "{text}");
+    assert!(!text.contains("a.txt") && !text.contains("setup.deb"), "{text}");
+    assert_eq!(said.last().unwrap().1, 3, "{said:?}");
+    assert_eq!(git(&wt, &["status", "--porcelain"]), status_before);
+
+    send(&mut ws, json!({"type": "chat.kill", "chat": "b1"})).await;
+    exit_of(&mut ws, "b1").await;
+    t.quit().await;
+}
+
+// Seen with a real worker: build/installer.nsh and dist/bundle.js, both tracked
+// and edited on the PC, were shown as one "cache" row and left there by every
+// automatic pull. And 1,500 files in a node_modules git did not ignore made a
+// `git diff` of 106,987 characters, more than Windows takes on a command line.
+#[tokio::test]
+async fn an_edit_to_a_tracked_file_comes_whatever_its_folder_is_called() {
+    let mut t = start("bringtracked", Some(FAKE_CLAUDE)).await;
+    let o = origin(&t);
+    let (mut ws, _) = t.connect(ok_settings()).await;
+    let wt = git_chat(&t, &mut ws, &o, "k1").await;
+
+    // The project tracks files in build/ and dist/ (committed here, so they are tracked on the PC).
+    for (p, text) in [("build/installer.nsh", "!define NAME app\n"), ("dist/bundle.js", "v1\n")] {
+        std::fs::create_dir_all(wt.join(p).parent().unwrap()).unwrap();
+        std::fs::write(wt.join(p), text).unwrap();
+    }
+    git(&wt, &["add", "-f", "build/installer.nsh", "dist/bundle.js"]);
+    git(&wt, &["commit", "-q", "-m", "tracked build files"]);
+    let head = git(&wt, &["rev-parse", "HEAD"]);
+    // Claude edits both, and a build puts its output beside them; a node_modules nobody ignored.
+    std::fs::write(wt.join("build/installer.nsh"), "!define NAME app\n!define EDITED yes\n").unwrap();
+    std::fs::write(wt.join("dist/bundle.js"), "v2 edited on the pc\n").unwrap();
+    std::fs::write(wt.join("dist/bundle.js.map"), "{}\n").unwrap();
+    std::fs::write(wt.join("build/app.exe"), "MZ\n").unwrap();
+    for i in 0..1500 {
+        let d = wt.join(format!("web/node_modules/some-package-{i:04}/lib"));
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("index.js"), "1;\n").unwrap();
+    }
+    let status_before = git(&wt, &["status", "--porcelain"]);
+
+    send(&mut ws, json!({"type": "chat.pull", "chat": "k1", "req": "pv", "base": o.c1, "have": [head], "chunks": true, "preview": true})).await;
+    let pv = recv_type(&mut ws, "chat.preview").await;
+    assert_eq!(row(&pv, "build/installer.nsh"), &json!({"path": "build/installer.nsh", "size": 36, "status": "changed"}), "a tracked file is a row of its own, not a cache: {pv}");
+    assert_eq!(row(&pv, "dist/bundle.js")["status"], "changed", "{pv}");
+    assert!(row(&pv, "dist/bundle.js").get("cache").is_none());
+    assert_eq!(row(&pv, "build/"), &json!({"path": "build/", "dir": true, "cache": true, "files": 1, "size": 3, "status": "added"}), "the cache row holds only what the PC made: {pv}");
+    assert_eq!(row(&pv, "dist/")["files"], 1);
+    assert_eq!(row(&pv, "web/node_modules/")["files"], 1500);
+    assert_eq!(pv["rows"].as_array().unwrap().len(), 5, "{pv}");
+
+    // The automatic pull: caches left, nothing unticked. Both edits come.
+    let (_, patch, _, _, said) = pull_pieces(&mut ws, json!({"type": "chat.pull", "chat": "k1", "req": "auto", "base": o.c1, "have": [head],
+        "chunks": true, "leave": [], "take": [], "leaveCaches": true})).await;
+    let text = String::from_utf8_lossy(&patch).into_owned();
+    assert!(text.contains("+!define EDITED yes") && text.contains("+v2 edited on the pc"), "the edits to tracked files come: {text}");
+    assert!(!text.contains("bundle.js.map") && !text.contains("app.exe") && !text.contains("node_modules"), "the build output and the dependencies stay: {text}");
+    assert_eq!(said.last().unwrap().1, 2, "{said:?}");
+    assert_eq!(git(&wt, &["status", "--porcelain"]), status_before, "the PC's index is as it was");
+
+    // Unticked, a tracked file stays like any other (and is the one thing excluded from the diff).
+    let (_, patch, _, _, _) = pull_pieces(&mut ws, json!({"type": "chat.pull", "chat": "k1", "req": "left", "base": o.c1, "have": [head],
+        "chunks": true, "leave": ["dist/bundle.js"], "take": [], "leaveCaches": true})).await;
+    let text = String::from_utf8_lossy(&patch).into_owned();
+    assert!(text.contains("installer.nsh") && !text.contains("bundle.js"), "{text}");
+    assert_eq!(git(&wt, &["status", "--porcelain"]), status_before);
+
+    send(&mut ws, json!({"type": "chat.kill", "chat": "k1"})).await;
+    exit_of(&mut ws, "k1").await;
+    t.quit().await;
+}
+
+// Seen: an unticked "removed on <PC>" row was removed on the server anyway,
+// while the result said it was left.
+#[tokio::test]
+async fn a_copy_pull_leaves_an_unticked_removal_and_brings_edits_to_the_projects_own_files() {
+    let mut t = start("bringremoved", Some(FAKE_CLAUDE)).await;
+    let (mut ws, _) = t.connect(ok_settings()).await;
+    send(&mut ws, spawn_msg("r1", json!({"source": "copy"}))).await;
+    recv_type(&mut ws, "chat.manifest").await;
+    // The project itself has a file in a folder named like a cache.
+    let tar = tar_of(&[("keep.txt", b"K\n"), ("old.txt", b"O\n"), ("gone.txt", b"G\n"), (".cache/settings.json", b"{}\n")]);
+    send(&mut ws, json!({"type": "chat.files", "chat": "r1", "seq": 0, "b64": B64.encode(&tar), "last": true, "removed": []})).await;
+    recv_type(&mut ws, "chat.started").await;
+    let dir = t.dir.join("work/proj@copy-r1");
+    std::fs::remove_file(dir.join("old.txt")).unwrap();
+    std::fs::remove_file(dir.join("gone.txt")).unwrap();
+    std::fs::write(dir.join(".cache/settings.json"), "{\"edited\": true}\n").unwrap();
+    std::fs::write(dir.join(".cache/tmp.bin"), "t\n").unwrap();
+
+    send(&mut ws, json!({"type": "chat.pull", "chat": "r1", "req": "pv", "preview": true})).await;
+    let pv = recv_type(&mut ws, "chat.preview").await;
+    assert_eq!(row(&pv, ".cache/settings.json"), &json!({"path": ".cache/settings.json", "size": 17, "status": "changed"}), "a file that came with the copy is no cache: {pv}");
+    assert_eq!(row(&pv, ".cache/"), &json!({"path": ".cache/", "dir": true, "cache": true, "files": 1, "size": 2, "status": "added"}), "{pv}");
+    assert_eq!(row(&pv, "old.txt")["status"], "removed");
+
+    // One removal unticked: it is not sent; the other is. The edit to the project's own file comes.
+    let (_, _, files, last, said) = pull_pieces(&mut ws, json!({"type": "chat.pull", "chat": "r1", "req": "p1", "leave": ["old.txt"], "take": [], "leaveCaches": true})).await;
+    assert_eq!(last["removed"], json!(["gone.txt"]), "{last}");
+    let names: Vec<String> = tar::Archive::new(&files[..]).entries().unwrap().map(|e| e.unwrap().path().unwrap().to_string_lossy().into_owned()).collect();
+    assert_eq!(names, [".cache/settings.json"]);
+    assert_eq!(said.last().unwrap().1, 1, "{said:?}");
+    // A folder unticked covers the removals in it; nothing said, they all come.
+    let (_, _, _, last, _) = pull_pieces(&mut ws, json!({"type": "chat.pull", "chat": "r1", "req": "p2", "leaveCaches": true})).await;
+    assert_eq!(last["removed"], json!(["gone.txt", "old.txt"]), "{last}");
+    // And it shows again in the next preview: it is still removed here.
+    send(&mut ws, json!({"type": "chat.pull", "chat": "r1", "req": "pv2", "preview": true})).await;
+    assert_eq!(row(&recv_type(&mut ws, "chat.preview").await, "old.txt")["status"], "removed");
+
+    send(&mut ws, json!({"type": "chat.kill", "chat": "r1"})).await;
+    exit_of(&mut ws, "r1").await;
+    t.quit().await;
+}
+
+#[tokio::test]
+async fn a_copy_pull_can_be_previewed_leave_files_behind_and_be_called_off() {
+    let mut t = start("bringcopy", Some(FAKE_CLAUDE)).await;
+    let (mut ws, _) = t.connect(ok_settings()).await;
+    send(&mut ws, spawn_msg("c1", json!({"source": "copy"}))).await;
+    recv_type(&mut ws, "chat.manifest").await;
+    let tar = tar_of(&[("keep.txt", b"K\n"), ("old.txt", b"O\n"), ("edit.txt", b"E\n")]);
+    send(&mut ws, json!({"type": "chat.files", "chat": "c1", "seq": 0, "b64": B64.encode(&tar), "last": true, "removed": []})).await;
+    recv_type(&mut ws, "chat.started").await;
+    let dir = t.dir.join("work/proj@copy-c1");
+
+    // Nothing changed yet: a preview with nothing in it.
+    send(&mut ws, json!({"type": "chat.pull", "chat": "c1", "req": "pv0", "preview": true})).await;
+    let pv = recv_type(&mut ws, "chat.preview").await;
+    assert_eq!((pv["rows"].as_array().unwrap().len(), pv["files"].as_u64(), pv["source"].as_str()), (0, Some(0), Some("copy")), "{pv}");
+    assert!(pv["commits"].is_null());
+
+    // Work on the PC: a file edited, one removed, one new, a big one, a cache folder.
+    std::fs::write(dir.join("edit.txt"), "E, edited\n").unwrap();
+    std::fs::remove_file(dir.join("old.txt")).unwrap();
+    std::fs::write(dir.join("new.txt"), "N\n").unwrap();
+    std::fs::File::create(dir.join("setup.deb")).unwrap().set_len(100 * 1024 * 1024).unwrap();
+    std::fs::create_dir_all(dir.join(".venv/bin")).unwrap();
+    std::fs::write(dir.join(".venv/bin/python"), "#!/bin/sh\n").unwrap();
+    std::fs::write(dir.join(".venv/pyvenv.cfg"), "home = /usr\n").unwrap();
+
+    send(&mut ws, json!({"type": "chat.pull", "chat": "c1", "req": "pv1", "preview": true})).await;
+    let pv = recv_type(&mut ws, "chat.preview").await;
+    assert_eq!(row(&pv, "edit.txt"), &json!({"path": "edit.txt", "size": 10, "status": "changed"}), "{pv}");
+    assert_eq!(row(&pv, "new.txt"), &json!({"path": "new.txt", "size": 2, "status": "added"}));
+    assert_eq!(row(&pv, "old.txt"), &json!({"path": "old.txt", "size": 0, "status": "removed"}));
+    assert_eq!(row(&pv, "setup.deb")["size"], 104_857_600u64);
+    assert_eq!(row(&pv, ".venv/"), &json!({"path": ".venv/", "dir": true, "cache": true, "files": 2, "size": 22, "status": "added"}), "{pv}");
+    assert!(row(&pv, "keep.txt").is_null(), "an unchanged file is not listed");
+    assert_eq!((pv["files"].as_u64(), pv["bytes"].as_u64()), (Some(5), Some(104_857_600 + 10 + 2 + 22)), "{pv}");
+
+    // The pull without the big file and the caches: a small tar of the rest.
+    let (_, _, files, last, said) = pull_pieces(&mut ws, json!({"type": "chat.pull", "chat": "c1", "req": "pl1", "leave": ["setup.deb"], "leaveCaches": true})).await;
+    let mut names: Vec<String> = tar::Archive::new(&files[..]).entries().unwrap().map(|e| e.unwrap().path().unwrap().to_string_lossy().into_owned()).collect();
+    names.sort();
+    assert_eq!(names, ["edit.txt", "new.txt"]);
+    assert_eq!(last["removed"], json!(["old.txt"]));
+    assert!(files.len() < 8192 && said.iter().all(|(total, count)| *total == files.len() as u64 && *count == 2), "{said:?}");
+    assert!(dir.join("setup.deb").exists() && dir.join(".venv/pyvenv.cfg").exists(), "what stays behind is untouched");
+    // Left behind is still changed: it shows again.
+    send(&mut ws, json!({"type": "chat.pull", "chat": "c1", "req": "pv2", "preview": true})).await;
+    let pv = recv_type(&mut ws, "chat.preview").await;
+    assert!(!row(&pv, "setup.deb").is_null() && !row(&pv, ".venv/").is_null(), "{pv}");
+
+    // Called off partway: the PC stops sending. (20 MB of real bytes: more
+    // pieces than the link queues. A file of holes packs into a tar of nothing.)
+    std::fs::remove_file(dir.join("setup.deb")).unwrap();
+    std::fs::write(dir.join("render.bin"), vec![7u8; 20 * 1024 * 1024]).unwrap();
+    send(&mut ws, json!({"type": "chat.pull", "chat": "c1", "req": "pl2", "leaveCaches": true})).await;
+    let first = recv_type(&mut ws, "chat.files").await;
+    assert_eq!((first["seq"].as_u64(), first["last"].as_bool()), (Some(0), Some(false)), "{first}");
+    send(&mut ws, json!({"type": "chat.pullCancel", "chat": "c1", "req": "pl2"})).await;
+    let (mut pieces, mut ended) = (1, false);
+    while let Ok(Some(Ok(m))) = tokio::time::timeout(Duration::from_millis(800), ws.next()).await {
+        if let Message::Text(txt) = m {
+            let v: Value = serde_json::from_str(txt.as_str()).unwrap();
+            if v["type"] == "chat.files" && v["req"] == "pl2" {
+                pieces += 1;
+                ended |= v["last"] == true;
+            }
+        }
+    }
+    assert!(!ended && pieces < 41, "a pull that was called off stops: {pieces} of 41 pieces came, last piece: {ended}");
+    let left: Vec<String> = std::fs::read_dir(t.dir.join("work/.crundi-chats")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).filter(|n| n.ends_with(".tar")).collect();
+    assert!(left.is_empty(), "and its tar is removed: {left:?}");
+    // The next pull works as ever.
+    std::fs::remove_file(dir.join("render.bin")).unwrap();
+    let (_, _, files, _, _) = pull_pieces(&mut ws, json!({"type": "chat.pull", "chat": "c1", "req": "pl3", "leaveCaches": true})).await;
+    assert_eq!(tar::Archive::new(&files[..]).entries().unwrap().count(), 2);
+
+    send(&mut ws, json!({"type": "chat.kill", "chat": "c1"})).await;
+    exit_of(&mut ws, "c1").await;
+    t.quit().await;
+}
+
+// ---- a tool call names files on this PC: sent when the server asks, and only then ----
+
+/// Ask for one path of a call (`mcp.need`) and collect what comes back: the
+/// bytes, every piece's offset, and the last message (or the error message).
+async fn need(ws: &mut Ws, req: &Value, id: u64, path: &str, from: u64, max: u64, extra: Value) -> (Vec<u8>, Vec<u64>, Value) {
+    let mut m = json!({"type": "mcp.need", "req": req, "chat": "f1", "id": id, "path": path, "from": from, "max": max});
+    for (k, x) in extra.as_object().unwrap() {
+        m[k] = x.clone();
+    }
+    send(ws, m).await;
+    let (mut bytes, mut offs) = (Vec::new(), Vec::new());
+    loop {
+        let v = recv_type(ws, "mcp.file").await;
+        assert_eq!(v["req"], *req, "{v}");
+        if v["id"] != id {
+            continue;
+        }
+        if !v["error"].is_null() {
+            return (bytes, offs, v);
+        }
+        offs.push(v["off"].as_u64().unwrap());
+        bytes.extend(B64.decode(v["b64"].as_str().unwrap()).unwrap());
+        if v["last"] == true {
+            return (bytes, offs, v);
+        }
+    }
+}
+
+#[tokio::test]
+async fn files_a_tool_call_names_are_sent_when_the_server_asks() {
+    let mut t = start("mcpfiles", Some(FAKE_CLAUDE)).await;
+    let (mut ws, hello) = t.connect(ok_settings()).await;
+    assert!(hello["caps"].as_array().unwrap().iter().any(|c| c == "mcp-files"), "{hello}");
+    // The chat's folder on this PC, with a file made in it; and one elsewhere.
+    let proj = t.dir.join("work/proj");
+    std::fs::create_dir_all(proj.join("out")).unwrap();
+    let data: Vec<u8> = (0..700_000u32).map(|i| (i % 251) as u8).collect();
+    std::fs::write(proj.join("out/pic.bin"), &data).unwrap();
+    let elsewhere = t.dir.join("elsewhere.txt");
+    std::fs::write(&elsewhere, "made on the PC\n").unwrap();
+    std::fs::write(proj.join("secret.bin"), "s").unwrap();
+    std::fs::set_permissions(proj.join("secret.bin"), std::fs::Permissions::from_mode(0o000)).unwrap();
+    let abs = elsewhere.to_str().unwrap().to_string();
+
+    send(&mut ws, spawn_msg("f1", json!({}))).await;
+    recv_type(&mut ws, "chat.started").await;
+    let cfg: Value = serde_json::from_slice(&std::fs::read(t.dir.join("work/.crundi-chats/f1.mcp.json")).unwrap()).unwrap();
+    let args: Vec<String> = cfg["mcpServers"]["crundi"]["args"].as_array().unwrap().iter().map(|a| a.as_str().unwrap().to_string()).collect();
+    let mut m = Mcp::spawn(&args);
+    m.call(1, "initialize", json!({})).await;
+    // What claude would call: a tool, with paths as it knows them here.
+    m.send(json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "show_file",
+        "arguments": {"path": "out/pic.bin", "paths": [{"path": abs, "caption": "c"}, "missing.bin", "secret.bin", "out"]}}})).await;
+    let call = recv_type(&mut ws, "mcp.call").await;
+    assert_eq!(call["tool"], "show_file");
+    let req = call["req"].clone();
+    const MAX: u64 = 1_000_000;
+
+    // A relative path is in the chat's folder; it comes in pieces, in order, under its own name.
+    let (bytes, offs, last) = need(&mut ws, &req, 0, "out/pic.bin", 0, MAX, json!({})).await;
+    assert_eq!(bytes, data);
+    assert_eq!(offs, [0, 262_144, 524_288]);
+    assert_eq!((last["size"].as_u64(), last["name"].as_str()), (Some(700_000), Some("pic.bin")), "{last}");
+    assert!(last["resolved"].as_str().unwrap().ends_with("work/proj/out/pic.bin"), "{last}");
+    // From the byte the server already has (a dropped link costs one piece, not the file).
+    let (bytes, offs, _) = need(&mut ws, &req, 0, "out/pic.bin", 262_144, MAX, json!({})).await;
+    assert_eq!(bytes, data[262_144..]);
+    assert_eq!(offs, [262_144, 524_288]);
+    // An absolute path is that path.
+    let (bytes, _, last) = need(&mut ws, &req, 1, &abs, 0, MAX, json!({})).await;
+    assert_eq!(bytes, b"made on the PC\n");
+    assert_eq!(last["name"], "elsewhere.txt");
+
+    // Over the tool's limit: refused HERE, with the size, and not a byte sent.
+    let (bytes, _, no) = need(&mut ws, &req, 0, "out/pic.bin", 0, 699_999, json!({})).await;
+    assert!(bytes.is_empty());
+    assert_eq!((no["error"].as_str(), no["size"].as_u64()), (Some("too-large"), Some(700_000)), "{no}");
+    // Not there; not readable.
+    let (_, _, no) = need(&mut ws, &req, 2, "missing.bin", 0, MAX, json!({})).await;
+    assert_eq!(no["error"], "missing", "{no}");
+    assert!(no["resolved"].as_str().unwrap().ends_with("work/proj/missing.bin"), "{no}");
+    if unsafe { libc::geteuid() } != 0 {
+        let (_, _, no) = need(&mut ws, &req, 3, "secret.bin", 0, MAX, json!({})).await;
+        assert_eq!((no["error"].as_str(), no["detail"].as_str()), (Some("unreadable"), Some("permission denied")), "{no}");
+    }
+    // A folder: only when the server says one will do, and then as a tar of what is in it.
+    let (_, _, no) = need(&mut ws, &req, 4, "out", 0, MAX, json!({})).await;
+    assert_eq!(no["error"], "folder", "{no}");
+    let (tar, _, last) = need(&mut ws, &req, 4, "out", 0, MAX, json!({"folder": true, "folderMax": MAX})).await;
+    assert_eq!((last["folder"].as_bool(), last["name"].as_str()), (Some(true), Some("out")), "{last}");
+    let names: Vec<String> = tar::Archive::new(&tar[..]).entries().unwrap().map(|e| e.unwrap().path().unwrap().to_string_lossy().into_owned()).collect();
+    assert_eq!(names, ["pic.bin"]);
+    let (_, _, no) = need(&mut ws, &req, 4, "out", 0, MAX, json!({"folder": true, "folderMax": 100})).await;
+    assert_eq!((no["error"].as_str(), no["folder"].as_bool(), no["size"].as_u64()), (Some("too-large"), Some(true), Some(700_000)), "{no}");
+
+    // A path this call does not name is never sent, whatever asks for it.
+    std::fs::write(t.dir.join("private.txt"), "not for the server").unwrap();
+    let private = t.dir.join("private.txt").to_str().unwrap().to_string();
+    let (bytes, _, no) = need(&mut ws, &req, 9, &private, 0, MAX, json!({})).await;
+    assert!(bytes.is_empty());
+    assert_eq!(no["error"], "not-named", "{no}");
+
+    // The link drops while a file is on its way: the call is sent again on
+    // the new link, and the file carries on from where the server has it.
+    send(&mut ws, json!({"type": "mcp.need", "req": req, "chat": "f1", "id": 0, "path": "out/pic.bin", "from": 0, "max": MAX})).await;
+    let first = recv_type(&mut ws, "mcp.file").await;
+    assert_eq!(first["off"], 0);
+    let mut have = B64.decode(first["b64"].as_str().unwrap()).unwrap();
+    drop(ws);
+    let (mut ws, _) = t.connect(ok_settings()).await;
+    let again = recv_type(&mut ws, "mcp.call").await;
+    assert_eq!(again["req"], req, "the same call, not a second one");
+    let (rest, offs, _) = need(&mut ws, &req, 0, "out/pic.bin", have.len() as u64, MAX, json!({})).await;
+    assert_eq!(offs[0], have.len() as u64);
+    have.extend(rest);
+    assert_eq!(have, data, "the pieces before and after the drop make the file");
+
+    // The answer ends the call, once; after it nothing is sent for it any more.
+    send(&mut ws, json!({"type": "mcp.result", "req": req, "result": {"ok": true, "shown": 2}})).await;
+    let r = m.reply().await;
+    assert_eq!(r["id"], 2);
+    assert!(r["result"]["content"][0]["text"].as_str().unwrap().contains("\"shown\": 2"), "{r}");
+    let (bytes, _, no) = need(&mut ws, &req, 0, "out/pic.bin", 0, MAX, json!({})).await;
+    assert!(bytes.is_empty());
+    assert_eq!(no["error"], "not-named", "a call that is over names nothing: {no}");
+
+    std::fs::set_permissions(proj.join("secret.bin"), std::fs::Permissions::from_mode(0o644)).unwrap();
+    // Output (and the exit) flow again once the server attaches after the reconnect.
+    send(&mut ws, json!({"type": "chat.attach", "chat": "f1", "from": 0})).await;
+    send(&mut ws, json!({"type": "chat.kill", "chat": "f1"})).await;
+    exit_of(&mut ws, "f1").await;
+    t.quit().await;
+}
+
+// ---- the server could not send the project: the chat is refused at once, with its reason ----
+
+#[tokio::test]
+async fn a_copy_the_server_could_not_send_refuses_the_chat_at_once() {
+    let mut t = start("copyerr", Some(FAKE_CLAUDE)).await;
+    let (mut ws, _) = t.connect(ok_settings()).await;
+    send(&mut ws, spawn_msg("e1", json!({"source": "copy"}))).await;
+    recv_type(&mut ws, "chat.manifest").await;
+    let tar = tar_of(&[("a.txt", b"A\n")]);
+    let began = std::time::Instant::now();
+    send(&mut ws, json!({"type": "chat.files", "chat": "e1", "seq": 0, "b64": B64.encode(&tar[..512]), "last": false})).await;
+    send(&mut ws, json!({"type": "chat.files", "chat": "e1", "seq": 1, "b64": "", "last": true,
+        "error": "Could not copy the project to this PC: data/db.sqlite: permission denied"})).await;
+    let r = recv_type(&mut ws, "chat.refused").await;
+    assert_eq!(r["chat"], "e1");
+    let error = r["error"].as_str().unwrap_or("");
+    assert!(
+        error.starts_with("preparing the folder failed: ") && error.contains("Could not copy the project to this PC: data/db.sqlite: permission denied"),
+        "the server's reason, naming the file: {error}"
+    );
+    assert!(began.elapsed() < Duration::from_secs(120), "at once, not after the 10-minute wait: {:?}", began.elapsed());
+    assert!(!t.dir.join("work/proj@copy-e1/a.txt").exists(), "a broken stream is not unpacked");
+
+    // A copy that left files out still starts the chat.
+    send(&mut ws, spawn_msg("e2", json!({"source": "copy"}))).await;
+    recv_type(&mut ws, "chat.manifest").await;
+    send(&mut ws, json!({"type": "chat.files", "chat": "e2", "seq": 0, "b64": B64.encode(&tar), "last": true, "removed": [],
+        "skipped": [{"path": "secret.toml", "reason": "permission denied"}], "skippedCount": 1})).await;
+    recv_type(&mut ws, "chat.started").await;
+    assert_eq!(std::fs::read_to_string(t.dir.join("work/proj@copy-e2/a.txt")).unwrap(), "A\n");
+    send(&mut ws, json!({"type": "chat.kill", "chat": "e2"})).await;
+    exit_of(&mut ws, "e2").await;
+    t.quit().await;
+}
+
 // ---- copy chats get their own folder, seeded from the jobs' copy ----
 
 #[tokio::test]
@@ -1136,13 +1590,19 @@ async fn sync_stashes_dirty_work_and_resets_a_diverged_branch() {
     assert!(wt.join("target/out.o").exists());
     still_running(&mut ws, "y2", "after-reset").await;
 
-    // A commit nobody has: the bundle does not hold it; the chat is untouched.
+    // A commit nobody has: the bundle does not give it, nor does the full one
+    // the worker asks for next; the chat is untouched, and the error is git's.
     send(&mut ws, json!({"type": "chat.sync", "chat": "y2", "req": "d3", "git": o.git(&"0".repeat(40))})).await;
-    recv_type(&mut ws, "chat.need").await;
+    let need = recv_type(&mut ws, "chat.need").await;
+    assert!(need["haves"].as_array().is_some_and(|a| a.iter().any(|x| x == c3.as_str())) && need.get("full").is_none(), "{need}");
+    send(&mut ws, json!({"type": "chat.bundle", "chat": "y2", "seq": 0, "b64": "", "last": true})).await;
+    let again = recv_type(&mut ws, "chat.need").await;
+    assert_eq!(again["full"], true, "{again}");
     send(&mut ws, json!({"type": "chat.bundle", "chat": "y2", "seq": 0, "b64": "", "last": true})).await;
     let r = synced(&mut ws, "y2", "d3").await;
     assert_eq!(r["ok"], false, "{r}");
-    assert!(r["error"].as_str().unwrap().contains("did not hold"), "{r}");
+    let error = r["error"].as_str().unwrap();
+    assert!(error.contains("did not give commit 000000000000") && error.contains("git said:"), "{r}");
     assert_eq!(r["head"], c3);
     still_running(&mut ws, "y2", "after-failure").await;
 

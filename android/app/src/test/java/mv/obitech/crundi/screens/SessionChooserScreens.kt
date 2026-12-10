@@ -44,6 +44,22 @@ class SessionChooserScreens : ScreenshotTest() {
         InDialog { SessionChooserCard(SessionChooser("p:n1", LaunchMode.TerminalSkip, list), now = now) }
     }
 
+    /**
+     * The server labels a conversation with its chat's last title: a long one
+     * (a title the person typed, Claude's long form) wraps, it is not cut to
+     * one line; a conversation continued under a new id shows the title twice.
+     */
+    @Test fun longTitles() = shoot("workbench-session-chooser-long-titles") {
+        InDialog {
+            SessionChooserCard(SessionChooser("p:n1", LaunchMode.Chat, listOf(
+                ResumableSession("21bae404-5e4f-3a2b", "Quarterly tax report, with the regional breakdown and the notes for the auditors", updatedAt = "2026-10-21T11:10:00.000Z", sizeBytes = 4_096),
+                ResumableSession("615ba646-5e4f-3a2b", "Quarterly tax report, with the regional breakdown and the notes for the auditors", updatedAt = "2026-10-21T10:40:00.000Z", sizeBytes = 912_000, tokens = 141_000),
+                ResumableSession("159d0fe8-5e4f-3a2b", "March billing for Aisha", updatedAt = "2026-10-21T09:15:00.000Z", sizeBytes = 61_440, inUse = true),
+                ResumableSession("e301a9d9-5e4f-3a2b", "Write the full release notes for version two of the app", updatedAt = "2026-10-20T09:00:00.000Z", sizeBytes = 20_480),
+            )), now = now)
+        }
+    }
+
     @Test fun heavy() = shoot("workbench-session-chooser-heavy") {
         InDialog { SessionChooserCard(SessionChooser("p:n1", LaunchMode.Chat, list, heavy = list.first()), now = now) }
     }

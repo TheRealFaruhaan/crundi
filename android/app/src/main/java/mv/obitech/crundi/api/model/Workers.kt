@@ -217,3 +217,97 @@ fun workerUpdatesWords(updates: String): String = when (updates) { "self" -> "up
     /** What the chat says once they are back (the web's toast). */
     val words: String get() = "Changes brought back" + (if (branch.isNotEmpty()) " on branch $branch" else "") + (if (worktree.isNotEmpty()) " ($worktree)" else "")
 }
+
+// ─── "Bring changes back", looked at first and in the background (capability "pc-pull") ───
+// specs/workers-protocol.md, "Bringing work back: look, choose, cancel". Every
+// field has a default: a server that sends less, or more, is read all the same.
+
+/** One line of the preview: a file, or a folder standing for all in it ([dir]; a cache folder is always one). */
+@Serializable data class PullRow(
+    val path: String = "",
+    val size: Long = 0,
+    /** "added" | "changed" | "removed" (on the PC). */
+    val status: String = "changed",
+    val dir: Boolean = false,
+    /** A folder's files. */
+    val files: Int = 0,
+    val cache: Boolean = false,
+    /** 10 MB or more. */
+    val large: Boolean = false,
+    /** As the person last chose (a cache starts unticked). */
+    val ticked: Boolean = true,
+) {
+    val removed: Boolean get() = status == "removed"
+    /** How many files this row stands for. */
+    val count: Int get() = if (dir) files else 1
+    /** What it weighs when it comes (a removal is a change, not bytes). */
+    val weight: Long get() = if (removed) 0 else size
+}
+
+/** The commits of a git chat: they come whole. [bytes] null when the PC's git cannot say. */
+@Serializable data class PullCommits(val count: Int = 0, val bytes: Long? = null)
+/** What did not fit the list: it comes with the pull, it is only not listed. */
+@Serializable data class PullMore(val files: Int = 0, val bytes: Long = 0)
+
+/** Where the work lands on the server: a review branch ([kind] "branch") or a folder beside a project without git ("folder"). */
+@Serializable data class PullDestination(
+    val kind: String = "",
+    val branch: String = "",
+    /** ".crundi/pc-changes/<chat>/" for a folder. */
+    val rel: String = "",
+    /** The folder on the server (a branch: its worktree). */
+    val path: String = "",
+    val project: String = "",
+) {
+    val isBranch: Boolean get() = kind == "branch"
+}
+
+/** POST /api/workers chat-pull-preview. [supported] false: the PC's worker is too old to say ([reason]). */
+@Serializable data class PullPreview(
+    val supported: Boolean = true,
+    val pc: String = "",
+    val source: String = "",
+    val nothing: Boolean = false,
+    val commits: PullCommits? = null,
+    val rows: List<PullRow> = emptyList(),
+    val more: PullMore? = null,
+    val destination: PullDestination? = null,
+    val reason: String = "",
+)
+@Serializable data class PullPreviewAnswer(val preview: PullPreview? = null)
+
+/** How a pull ended. */
+@Serializable data class PullResult(
+    val ok: Boolean = false,
+    val nothing: Boolean = false,
+    val cancelled: Boolean = false,
+    /** The whole sentence ("Brought back 12 files, 3.4 MB, to branch pc/pc/1a2b3c4d."). */
+    val text: String = "",
+    val error: String = "",
+    /** "Left on <PC>: 2 files, 141 MB." or "". */
+    val leftText: String = "",
+    val destination: PullDestination? = null,
+)
+
+/** A "bring back" on the server: how far it is, or how it ended. [state] "idle" when the server knows of none. */
+@Serializable data class PcPullRun(
+    val id: String = "",
+    val chat: String = "",
+    val pc: String = "",
+    /** "running" | "applying" | "done" | "failed" | "cancelled" | "idle". */
+    val state: String = "",
+    val receivedBytes: Long = 0,
+    /** 0: the PC's worker does not say how much is coming (an older one). */
+    val totalBytes: Long = 0,
+    /** -1: not said. */
+    val files: Int = -1,
+    val canCancel: Boolean = false,
+    val result: PullResult? = null,
+) {
+    /** Still arriving, or being put in place. */
+    val going: Boolean get() = state == "running" || state == "applying"
+    val applying: Boolean get() = state == "applying"
+    val idle: Boolean get() = state == "idle" || state.isEmpty()
+}
+@Serializable data class PullAnswer(val pull: PcPullRun? = null, val joined: Boolean = false)
+

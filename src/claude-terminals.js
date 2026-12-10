@@ -21,6 +21,8 @@ import { attributionArgs, attributionFor } from './attribution.js';
 import { config } from './config.js';
 import { claimSession, releaseSession, isSessionClaimed } from './claude-sessions.js';
 import { titlesFromChat } from './chat-autotitle.js';
+import { TITLE_BY_PERSON, TITLE_BY_AUTO, titleByOf, titleHeld, heldTitleError, isLaunchTitle } from './chat-title.js';
+import { chatTitleStore } from './chat-title-store.js';
 
 /**
  * The title Claude Code's interactive screen gives itself, from the window
@@ -372,7 +374,8 @@ export function createClaudeTerminals({ apiUrl: initApiUrl, apiKey: initApiKey, 
     if (!t.where) return null;
     let st = null;
     try { st = remoteStatus ? remoteStatus(t.where, t.id) : null; } catch { st = null; }
-    return { where: t.where, name: (st && st.name) || t.where.slice(7), online: !!(st && st.online), branch: (st && st.branch) || '', worktree: (st && st.worktree) || '' };
+    // pulling: a "bring back" of this terminal's work is under way (as a chat's: claude-ui.js whereOf).
+    return { where: t.where, name: (st && st.name) || t.where.slice(7), online: !!(st && st.online), branch: (st && st.branch) || '', worktree: (st && st.worktree) || '', pulling: !!(st && st.pulling) };
   }
   // A PC terminal's state, from its output alone (the hooks cannot reach this
   // server from a PC): output flowing is 'working', quiet a while is 'idle'.
@@ -392,6 +395,10 @@ export function createClaudeTerminals({ apiUrl: initApiUrl, apiKey: initApiKey, 
         project: t.alias,
         title: t.title,
         longTitle: t.longTitle || '',
+        // Who gave the title (chat-title.js): 'person', 'auto', 'unknown' or ''.
+        titleBy: t.titleBy || '',
+        // A plain shell has no Claude to name it: clients do not offer "Let Claude name it" there.
+        shellOnly: !!(t.opts && t.opts.shellOnly),
         order: t.order,
         status: t.proc ? 'running' : 'exited',
         // On a PC: where, and what the pane's bar shows (as a chat's pc).
@@ -428,6 +435,11 @@ export function createClaudeTerminals({ apiUrl: initApiUrl, apiKey: initApiKey, 
     // 'worker:<id>' runs Claude on that PC (owner only; the route checks);
     // '' (or 'server') here.
     where = '',
+    // Who gave `title`, and its long form: a parked pane coming back says
+    // (panes.js), so a title the person typed is still theirs. Not said
+    // (undefined): nobody named it, unless the conversation it picks up has a
+    // title on record (see `carried` below).
+    titleBy: givenTitleBy, longTitle: givenLongTitle = '',
   } = {}) {
     const whereStr = String(where || '').trim();
     const remote = /^worker:[A-Za-z0-9_-]{1,40}$/.test(whereStr) ? whereStr : '';
@@ -570,10 +582,20 @@ export function createClaudeTerminals({ apiUrl: initApiUrl, apiKey: initApiKey, 
     emitter.setMaxListeners(50);
 
     const nextOrder = Number.isFinite(wantOrder) ? wantOrder : (siblings.length ? Math.max(...siblings.map(t => t.order)) + 1 : 0);
+    // A conversation that is picked up again comes with the title it is
+    // recorded with (chat-title-store.js), as a chat does: the terminal opens
+    // under the name its row in the chooser shows, and a title the person
+    // typed for it is still held. Not when the caller names the terminal.
+    let carried = null;
+    if (givenTitleBy === undefined && attachedTo && !shellOnly && !remote && isLaunchTitle((title && String(title).trim()) || 'Terminal')) {
+      try { carried = chatTitleStore().carried(attachedTo); } catch { carried = null; }
+    }
     const entry = {
       id,
       alias: key,
-      title: (title && String(title).trim()) || (shellOnly ? 'Shell' : 'Terminal'),
+      title: carried ? carried.title : ((title && String(title).trim()) || (shellOnly ? 'Shell' : 'Terminal')),
+      titleBy: carried ? carried.by : titleByOf(givenTitleBy),
+      longTitle: carried ? carried.long : (titleByOf(givenTitleBy) === TITLE_BY_AUTO ? String(givenLongTitle || '') : ''),
       order: nextOrder,
       proc,
       scrollback: '',
@@ -585,6 +607,7 @@ export function createClaudeTerminals({ apiUrl: initApiUrl, apiKey: initApiKey, 
       opts: { shellOnly: !!shellOnly, skipPermissions: !!skipPermissions, model: model || '', effort: effort || '',
         restorable: !rawCommand && !cleanPrompt, ...(remote ? { where: remote } : {}) },
       createdAt: Date.now(),
+      cwd: project.path,   // where its conversations are kept (the session chooser's label, noteSession)
       where: remote,       // 'worker:<id>' when Claude runs on a PC
       notice: '',          // the last thing its PC said about it (chat.notice)
       quietTimer: null, lastInput: 0, remoteState: '',
@@ -609,7 +632,8 @@ export function createClaudeTerminals({ apiUrl: initApiUrl, apiKey: initApiKey, 
         if (!t || t === entry.claudeTitle) continue;
         entry.claudeTitle = t;
         const named = titlesFromChat(t);
-        if (!named || entry.titleByUser) continue;
+        // Kept above all the same: "Let Claude name it" uses the last one seen.
+        if (!named || titleHeld(entry.titleBy)) continue;
         const r = rename(id, named.title, { auto: true, long: named.long });
         if (r.ok && autoTitleCb) { try { autoTitleCb(id); } catch { /* the listener's problem */ } }
       }
@@ -700,6 +724,10 @@ export function createClaudeTerminals({ apiUrl: initApiUrl, apiKey: initApiKey, 
     // A fork lands on an id we can never observe from a PTY, so it claims
     // nothing — which is correct: it is not attached to the original either.
     if (!forking && attachedTo) { entry.sessionId = attachedTo; claimSession('term:' + id, attachedTo); }
+    // For the session chooser: the conversation it picked up is this
+    // terminal's now. A fork's own id comes later, from its hooks
+    // (setSessionId); it takes its parent's title until it has one.
+    if (forking) entry.forkedFrom = attachedTo; else noteSession(entry);
 
     console.log(`[claude-terminals] Spawned claude "${entry.title}" for "${key}" (${id}) in ${project.path} (${cols}x${rows})${remote ? ` on ${remote}` : ''}`);
     return { ok: true, id, project: key, title: entry.title, order: entry.order, forked: forking };
@@ -765,12 +793,42 @@ export function createClaudeTerminals({ apiUrl: initApiUrl, apiKey: initApiKey, 
   function rename(id, title, { auto = false, long = '' } = {}) {
     const entry = terminals.get(id);
     if (!entry) return { ok: false, error: `No terminal "${id}"` };
-    // Same rule as a chat: a title the person typed is not replaced by Claude.
-    if (auto && entry.titleByUser) return { ok: false, error: 'The person named this terminal themselves. Leave their title.', keptTitle: entry.title };
+    // Same rule as a chat: a title the person typed (or one restored from a
+    // save that did not say who typed it) is not replaced by Claude.
+    if (auto && titleHeld(entry.titleBy)) return { ok: false, error: heldTitleError('terminal'), keptTitle: entry.title };
     entry.title = (title && String(title).trim()) || 'Terminal';
     entry.longTitle = auto ? String(long || '') : '';
-    if (!auto) entry.titleByUser = true;
-    return { ok: true, title: entry.title, ...(entry.longTitle ? { long: entry.longTitle } : {}) };
+    entry.titleBy = auto ? TITLE_BY_AUTO : TITLE_BY_PERSON;
+    titleChanged(id);
+    return { ok: true, title: entry.title, titleBy: entry.titleBy, ...(entry.longTitle ? { long: entry.longTitle } : {}) };
+  }
+
+  // Told when a terminal's title, or who named it, changes: webapp.js writes
+  // the pane records down at once (see panes.js snapshot()).
+  let titleCb = null;
+  function titleChanged(id) {
+    noteSession(terminals.get(id));
+    if (titleCb) { try { titleCb(id); } catch { /* the listener's problem */ } }
+  }
+
+  /**
+   * "Let Claude name it": the person gives the title back. A Claude
+   * terminal's name is the title Claude Code shows for its session: the last
+   * one seen is taken at once (`when: 'now'`); when none was seen yet, the
+   * next one it shows is (`'next-turn'`). A plain shell has no Claude to name it.
+   */
+  function letClaudeName(id) {
+    const entry = terminals.get(id);
+    if (!entry) return { ok: false, error: `No terminal "${id}"` };
+    if (entry.opts && entry.opts.shellOnly) return { ok: false, error: 'A plain shell has no Claude to name it.' };
+    entry.titleBy = TITLE_BY_AUTO;
+    titleChanged(id);
+    const named = entry.claudeTitle ? titlesFromChat(entry.claudeTitle) : null;
+    if (named) {
+      const r = rename(id, named.title, { auto: true, long: named.long });
+      if (r.ok) return { ok: true, when: 'now', title: entry.title, titleBy: entry.titleBy, ...(entry.longTitle ? { long: entry.longTitle } : {}) };
+    }
+    return { ok: true, when: 'next-turn', title: entry.title, titleBy: entry.titleBy };
   }
 
   /**
@@ -838,9 +896,24 @@ export function createClaudeTerminals({ apiUrl: initApiUrl, apiKey: initApiKey, 
   function setSessionId(id, sid) {
     const entry = terminals.get(id);
     if (!entry || !sid || entry.opts?.shellOnly || entry.sessionId === sid) return;
+    const from = entry.sessionId || entry.forkedFrom || '';
     if (entry.sessionId) releaseSession('term:' + id);
     entry.sessionId = String(sid);
     claimSession('term:' + id, entry.sessionId);
+    noteSession(entry, from);
+  }
+
+  /**
+   * A Claude terminal is on conversation entry.sessionId (known from its
+   * launch flags or its hooks) and its title reads as it does: written down
+   * for the session chooser (chat-title-store.js), the same record a chat
+   * keeps. A plain shell has no conversation; one on a PC keeps its there.
+   */
+  function noteSession(entry, from = '') {
+    if (!entry || !entry.sessionId || !entry.cwd || entry.where || (entry.opts && entry.opts.shellOnly)) return;
+    try {
+      chatTitleStore().note({ chat: entry.id, uuid: entry.sessionId, cwd: entry.cwd, title: entry.title, long: entry.longTitle, by: entry.titleBy, from });
+    } catch { /* a label for the chooser, never worth failing a terminal for */ }
   }
 
   /** Launch options and conversation, for parking and bringing back. */
@@ -849,6 +922,7 @@ export function createClaudeTerminals({ apiUrl: initApiUrl, apiKey: initApiKey, 
     if (!e) return null;
     return {
       id: e.id, alias: e.alias, title: e.title, order: e.order,
+      titleBy: e.titleBy || '', titleHeld: titleHeld(e.titleBy), longTitle: e.longTitle || '',
       sessionId: e.sessionId || '', running: !!e.proc, createdAt: e.createdAt || 0, where: e.where || '',
       ...(e.opts || { shellOnly: false, skipPermissions: false, model: '', effort: '', restorable: false }),
     };
@@ -871,7 +945,9 @@ export function createClaudeTerminals({ apiUrl: initApiUrl, apiKey: initApiKey, 
 
   const self = {
     list, create, close, closeProject, write, resize, rename, setOrder, getScrollback, on, off, closeAll, info,
-    setSessionId, meta, onAutoTitle, remoteChanged,
+    setSessionId, meta, onAutoTitle, remoteChanged, letClaudeName,
+    /** A terminal's title or who named it changed: cb(id). */
+    onTitle(cb) { titleCb = typeof cb === 'function' ? cb : null; },
     /** Terminals on a worker PC: the launcher and the status the pane shows (src/workers-chats.js). */
     setRemote({ launch, status } = {}) { if (typeof launch === 'function') launchRemote = launch; if (typeof status === 'function') remoteStatus = status; },
     /** A PC terminal's state from its output: cb(id, 'working'|'idle'). */

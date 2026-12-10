@@ -16,7 +16,27 @@ use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::{self, client::IntoClientRequest, http::HeaderValue, Message};
 
-pub const CAPS: &[&str] = &["info", "terminal", "pause", "jobs", "chats", "chat-sync"];
+/// "source-errors": this worker understands a last `*.files` / `*.bundle`
+/// piece with `error` (the server could not send the code: fail now, with
+/// that text) and `skipped` (files the server left out of a copy). An older
+/// worker ignores both, so the server stops it another way.
+///
+/// "mcp-files": for a tool call of a chat here that names a file by path,
+/// this worker sends the server that file when asked (`mcp.need` ->
+/// `mcp.file`), so the tool gets the PC's file and not whatever is at that
+/// path on the server.
+///
+/// "pull-preview": `chat.pull` may ask what a pull would bring instead of
+/// bringing it (`preview: true` -> `chat.preview`), may say what to leave on
+/// the PC (`leave`, `take`, `leaveCaches`), is told the size of what is coming
+/// (`total`, `count` on each piece), and can be stopped (`chat.pullCancel`).
+/// "storage": `storage.scan` answers with what Crundi keeps in the work
+/// folder (`storage.report`), `storage.clean` removes copies, caches and
+/// temporary files and answers item by item (storage.rs).
+pub const CAPS: &[&str] = &["info", "terminal", "pause", "jobs", "chats", "chat-sync", "source-errors", "mcp-files", "pull-preview", "storage"];
+
+/// One storage scan or cleanup at a time (they walk the same folders).
+static STORAGE_BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 #[derive(Debug, Clone)]
 pub struct LinkOptions {
@@ -680,6 +700,53 @@ impl Link {
             t if t.starts_with("chat.") || t.starts_with("mcp.") => {
                 let gate = ChatGate { paused: self.cfg.paused, allow_chats: self.cfg.allow_chats };
                 self.chats.handle(v, gate);
+            }
+            // What Crundi keeps on this PC, and cleaning it up. A big tree
+            // takes a while, so it runs off the link's loop, one at a time.
+            t @ ("storage.scan" | "storage.clean") => {
+                use std::sync::atomic::Ordering::SeqCst;
+                let req = v.get("req").cloned().unwrap_or(Value::Null);
+                let scan = t == "storage.scan";
+                // One at a time. A second scan is told so at once; a cleanup
+                // takes its turn after a scan that is running (see below).
+                if scan && STORAGE_BUSY.swap(true, SeqCst) {
+                    let _ = out.send(json!({"type": "storage.busy", "req": req, "asked": t}).to_string());
+                    return None;
+                }
+                // What is in use, asked when it is needed (a cleanup asks
+                // again for every copy): the chats and jobs as they are then,
+                // and the terminals open now.
+                let (chats, jobs, term_dirs) = (self.chats.clone(), self.jobs.clone(), terms.cwds());
+                let in_use_now = move || {
+                    let (c, j) = (chats.in_use(), jobs.in_use());
+                    let mut dirs: Vec<std::path::PathBuf> = c.iter().chain(j.iter()).filter_map(|(_, d)| d.clone()).collect();
+                    dirs.extend(term_dirs.iter().cloned());
+                    crate::storage::InUse { dirs, chats: c.into_iter().map(|(id, _)| id).collect(), jobs: j.into_iter().map(|(id, _)| id).collect() }
+                };
+                let work_dir = self.cfg.work_dir.clone();
+                let (out, v, asked) = (out.clone(), v.clone(), t.to_string());
+                tokio::task::spawn_blocking(move || {
+                    if scan {
+                        let report = crate::storage::scan(&work_dir, &in_use_now(), &crate::storage::Limits::default());
+                        let _ = out.send(json!({"type": "storage.report", "req": req, "report": report}).to_string());
+                    } else {
+                        // A scan is bounded (SCAN_MAX_MS), so the wait is too.
+                        let wait_until = std::time::Instant::now() + std::time::Duration::from_millis(crate::storage::SCAN_MAX_MS + 10_000);
+                        while STORAGE_BUSY.swap(true, SeqCst) {
+                            if std::time::Instant::now() >= wait_until {
+                                let _ = out.send(json!({"type": "storage.busy", "req": req, "asked": asked}).to_string());
+                                return;
+                            }
+                            std::thread::sleep(std::time::Duration::from_millis(100));
+                        }
+                        let mut each = |r: &Value| {
+                            let _ = out.send(json!({"type": "storage.progress", "req": req, "result": r}).to_string());
+                        };
+                        let done = crate::storage::clean(&work_dir, &in_use_now, &v, &mut each);
+                        let _ = out.send(json!({"type": "storage.cleaned", "req": req, "results": done["results"], "freed": done["freed"], "disk": done["disk"]}).to_string());
+                    }
+                    STORAGE_BUSY.store(false, SeqCst);
+                });
             }
             "bye" => return Some(SessionEnd::Bye(s("reason").unwrap_or("").to_string())),
             _ => {} // unknown types are ignored (newer server)

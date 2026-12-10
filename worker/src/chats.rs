@@ -147,6 +147,9 @@ struct ChatCell {
     relay: Mutex<Option<tokio::task::JoinHandle<()>>>,
     /// What preparing printed (kept for a refusal's error).
     prep_log: Mutex<Vec<u8>>,
+    /// The folder claude runs in, once it is ready: a relative path a tool
+    /// call names is a path in here.
+    dir: Mutex<Option<PathBuf>>,
     /// Terminal mode: claude runs in a pseudo-terminal.
     terminal: bool,
     /// `command: "shell"`: the login shell instead of claude (always a terminal).
@@ -182,6 +185,9 @@ impl ChatCell {
 struct Pending {
     msg: Value,
     tx: oneshot::Sender<Value>,
+    /// When a piece of a file this call names last left for the server
+    /// (unix ms; 0 = never): a call that is still sending is not timed out.
+    active: Arc<AtomicU64>,
 }
 
 struct Inner {
@@ -195,8 +201,20 @@ struct Inner {
     chats: Mutex<HashMap<String, Arc<ChatCell>>>,
     out: Outbox,
     pending: Mutex<HashMap<String, Pending>>,
+    /// Files being sent for a call (`mcp.need`), by req: the newest request's
+    /// number. An older sender for the same call stops when it sees a newer one.
+    sending: Mutex<HashMap<String, u64>>,
     /// A `chat.sync` running, by chat: where its `chat.bundle` (no `req`) goes.
     syncs: Mutex<HashMap<String, mpsc::UnboundedSender<Value>>>,
+    /// Pulls the server called off (`chat.pullCancel`), by req: a pull that
+    /// finds its own here stops sending.
+    pull_cancelled: Mutex<std::collections::HashSet<String>>,
+    /// Pulls that were sent and that the server has not yet said it took in
+    /// (`chat.pulled`), by req: the chat and the state of its folder when
+    /// the pull began. Only then is that state noted as "the server has it".
+    pull_sent: Mutex<HashMap<String, (String, Value)>>,
+    /// Chats with a pull running: their folder is in use (storage.rs).
+    pulling: Mutex<Vec<String>>,
 }
 
 #[derive(Clone)]
@@ -225,7 +243,11 @@ impl Chats {
                 chats: Default::default(),
                 out: Outbox::default(),
                 pending: Default::default(),
+                sending: Default::default(),
                 syncs: Default::default(),
+                pull_cancelled: Default::default(),
+                pull_sent: Default::default(),
+                pulling: Default::default(),
             }),
         }
     }
@@ -289,6 +311,16 @@ impl Chats {
         for c in gone {
             forget(&self.inner, &c);
         }
+    }
+
+    /// Chats (and PC terminals of claude) that are being prepared or run,
+    /// each with the folder it runs in once that is known.
+    pub fn in_use(&self) -> Vec<(String, Option<PathBuf>)> {
+        let mut out: Vec<(String, Option<PathBuf>)> =
+            self.inner.chats.lock().unwrap().values().filter(|c| c.running()).map(|c| (c.id.clone(), c.dir.lock().unwrap().clone())).collect();
+        // A pull that is being sent reads the folder of a chat that may be over.
+        out.extend(self.inner.pulling.lock().unwrap().iter().map(|c| (c.clone(), None)));
+        out
     }
 
     /// How many chats (and PC terminals of claude) are running.
@@ -374,14 +406,46 @@ impl Chats {
                 let v = v.clone();
                 tokio::spawn(async move { pull(&inner, &v).await });
             }
+            // The server has taken that pull in (it is in a worktree or a
+            // folder there): the state the folder had when the pull began is
+            // noted as brought back. A pull the server could not put in
+            // place, or called off, is never noted.
+            "chat.pulled" => {
+                let req = req_key(v.get("req").unwrap_or(&Value::Null));
+                let sent = self.inner.pull_sent.lock().unwrap().remove(&req);
+                if let Some((chat, note)) = sent {
+                    if chat == s(v, "chat") && valid_name(&chat) {
+                        let _ = std::fs::write(crate::storage::pulled_path(&self.inner.work_dir, &chat), note.to_string());
+                    }
+                }
+            }
+            // The person called a pull off: stop sending its pieces.
+            "chat.pullCancel" => {
+                let req = req_key(v.get("req").unwrap_or(&Value::Null));
+                if !req.is_empty() {
+                    let mut c = self.inner.pull_cancelled.lock().unwrap();
+                    // (Never many: a pull removes its own when it ends.)
+                    if c.len() > 1000 {
+                        c.clear();
+                    }
+                    c.insert(req);
+                }
+            }
             "chat.sync" => {
                 let inner = self.inner.clone();
                 let v = v.clone();
                 tokio::spawn(async move { sync(&inner, &v).await });
             }
+            // The server wants a file one of this PC's own tool calls names.
+            "mcp.need" => {
+                let inner = self.inner.clone();
+                let v = v.clone();
+                tokio::spawn(async move { send_named_file(inner, v).await });
+            }
             "mcp.tools" | "mcp.result" => {
                 let req = s(v, "req");
                 let p = self.inner.pending.lock().unwrap().remove(req);
+                self.inner.sending.lock().unwrap().remove(req);
                 if let Some(p) = p {
                     let answer = if s(v, "type") == "mcp.tools" {
                         json!({"tools": v.get("tools").cloned().unwrap_or(json!([]))})
@@ -468,11 +532,19 @@ impl Chats {
             stderr_off: AtomicU64::new(0),
             relay: Mutex::new(None),
             prep_log: Mutex::new(Vec::new()),
+            dir: Mutex::new(None),
             terminal: shell || v.get("pty").is_some_and(Value::is_object),
             shell,
             pty: Mutex::new(None),
         });
-        self.inner.chats.lock().unwrap().insert(chat, cell.clone());
+        self.inner.chats.lock().unwrap().insert(chat.clone(), cell.clone());
+        // A cleanup is removing this chat's folder right now. Asked after the
+        // chat is known (so the cleanup, which marks first and then asks what
+        // is in use, cannot miss it): nothing starts in a folder that is going.
+        if crate::storage::is_removing(&self.inner.work_dir, &chat) {
+            forget(&self.inner, &cell);
+            return refuse("this chat's folder on this PC is being removed by a cleanup; start it again in a moment");
+        }
         let inner = self.inner.clone();
         let spec = v.clone();
         tokio::spawn(run_chat(inner, cell, spec, program, inbox_rx, stdin_rx, kill_rx));
@@ -636,6 +708,24 @@ fn write_meta(inner: &Inner, chat: &str, meta: Value) -> Result<()> {
 }
 
 /// Prepare the chat's folder; returns it.
+/// A chat's folder was just made from what the server has: its state is
+/// noted, so the storage report can say later whether anything was made in
+/// it since (storage.rs). Nothing is noted when the folder is too big to
+/// walk within the scan's bounds; it then counts as "may hold work".
+async fn note_start(inner: &Inner, chat: &str) {
+    let (wd, id) = (inner.work_dir.clone(), chat.to_string());
+    let state = tokio::task::spawn_blocking(move || crate::storage::state_of(&wd, &id)).await.ok().flatten();
+    let path = crate::storage::pulled_path(&inner.work_dir, chat);
+    match state {
+        Some((print, head)) => {
+            let _ = std::fs::write(path, json!({"at": now_ms(), "head": head, "left": 0, "print": print, "start": true}).to_string());
+        }
+        None => {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
 async fn prepare_chat(inner: &Inner, cell: &ChatCell, spec: &Value, inbox: &mut mpsc::UnboundedReceiver<Value>) -> Result<PathBuf> {
     let wd = &inner.work_dir;
     std::fs::create_dir_all(wd)?;
@@ -684,6 +774,12 @@ async fn prepare_chat(inner: &Inner, cell: &ChatCell, spec: &Value, inbox: &mut 
                 bail!("git worktree add failed");
             }
             write_meta(inner, chat, json!({"project": project, "source": "git", "dir": wt, "branch": branch, "base": commit}))?;
+            // A branch that was already there may carry commits of an earlier
+            // life that were never brought back: only a folder made new from
+            // the server's commit is noted as holding nothing.
+            if !have_branch {
+                note_start(inner, chat).await;
+            }
             Ok(wt)
         }
         "copy" => {
@@ -708,6 +804,7 @@ async fn prepare_chat(inner: &Inner, cell: &ChatCell, spec: &Value, inbox: &mut 
                 let d = dir.clone();
                 let m = tokio::task::spawn_blocking(move || jobfiles::manifest(&d)).await??;
                 std::fs::write(&base, serde_json::to_vec(&m)?)?;
+                note_start(inner, chat).await;
             }
             write_meta(inner, chat, json!({"project": project, "source": "copy", "dir": dir}))?;
             Ok(dir)
@@ -787,6 +884,7 @@ async fn run_chat(
             return refuse(msg).await;
         }
     };
+    *cell.dir.lock().unwrap() = Some(dir.clone());
 
     let claude = PathBuf::from(&program[0]);
     let mut args: Vec<String> = program[1..].to_vec();
@@ -1230,16 +1328,269 @@ pub fn drop_resume(args: Vec<String>) -> Vec<String> {
 async fn mcp_request(inner: &Inner, mut msg: Value) -> Result<Value, String> {
     let req = format!("m{}", random_hex(8));
     msg["req"] = json!(req);
-    let (tx, rx) = oneshot::channel();
-    inner.pending.lock().unwrap().insert(req.clone(), Pending { msg: msg.clone(), tx });
+    let (tx, mut rx) = oneshot::channel();
+    let active = Arc::new(AtomicU64::new(0));
+    inner.pending.lock().unwrap().insert(req.clone(), Pending { msg: msg.clone(), tx, active: active.clone() });
     if inner.out.connected() {
         inner.out.send(msg).await;
     }
-    match tokio::time::timeout(WAIT_MCP, rx).await {
-        Ok(Ok(v)) => Ok(v),
-        _ => {
-            inner.pending.lock().unwrap().remove(&req);
-            Err(NOT_REACHABLE.into())
+    loop {
+        match tokio::time::timeout(WAIT_MCP, &mut rx).await {
+            Ok(Ok(v)) => return Ok(v),
+            // No answer in all that time, but a file the call names was still
+            // on its way within it (a large one takes long): keep waiting.
+            Err(_) if now_ms().saturating_sub(active.load(Ordering::SeqCst)) < WAIT_MCP.as_millis() as u64 => continue,
+            _ => break,
+        }
+    }
+    inner.pending.lock().unwrap().remove(&req);
+    inner.sending.lock().unwrap().remove(&req);
+    Err(NOT_REACHABLE.into())
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+
+// ---- files a tool call names: mcp.need -> mcp.file ----
+//
+// A chat here gives a tool a path (show_image, show_file, ...). The file is
+// on this PC, the tool runs on the server, so the server asks for it:
+// `mcp.need {req, chat, id, path, from, max, folder?, folderMax?}`. Which tools
+// and which arguments is the server's to know; this side only decides whether
+// to answer, and it answers for ONE thing only: a path that a call this
+// worker's own relay is making right now names in its arguments. Never on a
+// bare request.
+//
+// Answered with `mcp.file {req, id, off, b64, last, size, name, resolved,
+// folder?}` pieces, or `mcp.file {req, id, error, ...}`: "missing",
+// "unreadable" (detail), "folder", "too-large" (size) or "not-named". The
+// size is checked against `max` BEFORE anything is sent. A folder (only when
+// the server says one will do) goes as a tar of what is in it. `from` is the
+// byte the server already has: after a dropped link it asks again from there.
+
+/// Bytes of a file per `mcp.file` piece.
+const FILE_PIECE: usize = 256 * 1024;
+/// More files than a folder a tool takes whole would have.
+const FOLDER_MAX_FILES: usize = 5000;
+
+/// Do a call's arguments name exactly this path (a string anywhere in them)?
+pub fn args_name_path(args: &Value, path: &str) -> bool {
+    match args {
+        Value::String(x) => !path.is_empty() && x == path,
+        Value::Array(a) => a.iter().any(|x| args_name_path(x, path)),
+        Value::Object(o) => o.values().any(|x| args_name_path(x, path)),
+        _ => false,
+    }
+}
+
+/// Where a path a chat named is on this PC: as given when absolute, else in the chat's folder.
+pub fn resolve_named(dir: &Path, path: &str) -> PathBuf {
+    let p = Path::new(path);
+    if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        dir.join(p)
+    }
+}
+
+/// Why a named file is not sent.
+#[derive(Debug, PartialEq, Eq)]
+pub enum FileNo {
+    Missing,
+    Unreadable(String),
+    Folder,
+    TooLarge { size: u64, folder: bool },
+}
+
+/// What will be sent for a named path.
+#[derive(Debug)]
+pub struct FilePlan {
+    /// The file to read: the named one, or the tar made of a folder.
+    pub read: PathBuf,
+    pub size: u64,
+    /// The name it has on this PC (the folder's, for a folder).
+    pub name: String,
+    pub folder: bool,
+}
+
+fn io_words(e: &std::io::Error) -> String {
+    match e.kind() {
+        std::io::ErrorKind::PermissionDenied => "permission denied".into(),
+        std::io::ErrorKind::NotFound => "no such file".into(),
+        _ => e.to_string(),
+    }
+}
+
+/// The regular files under a folder (relative, `/` between parts, sorted) and their total size.
+fn folder_files(dir: &Path) -> std::io::Result<(Vec<String>, u64)> {
+    fn walk(base: &Path, rel: &str, out: &mut Vec<String>, total: &mut u64) -> std::io::Result<()> {
+        let here = if rel.is_empty() { base.to_path_buf() } else { base.join(rel) };
+        let mut names: Vec<_> = std::fs::read_dir(&here)?.collect::<std::io::Result<Vec<_>>>()?;
+        names.sort_by_key(|e| e.file_name());
+        for e in names {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let r = if rel.is_empty() { name } else { format!("{rel}/{name}") };
+            let t = e.file_type()?;
+            if t.is_dir() {
+                walk(base, &r, out, total)?;
+            } else if t.is_file() {
+                *total += e.metadata()?.len();
+                out.push(r);
+                if out.len() > FOLDER_MAX_FILES {
+                    return Err(std::io::Error::other(format!("more than {FOLDER_MAX_FILES} files")));
+                }
+            }
+        }
+        Ok(())
+    }
+    let (mut out, mut total) = (Vec::new(), 0);
+    walk(dir, "", &mut out, &mut total)?;
+    Ok((out, total))
+}
+
+/// Look at what a call named, before a byte of it is sent: there, readable,
+/// and within the tool's limit. A folder (when one will do) is packed as a
+/// tar at `tar_at`.
+pub fn plan_file(abs: &Path, max: u64, folder_ok: bool, folder_max: u64, tar_at: &Path) -> std::result::Result<FilePlan, FileNo> {
+    let md = match std::fs::metadata(abs) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(FileNo::Missing),
+        Err(e) => return Err(FileNo::Unreadable(io_words(&e))),
+    };
+    let name = abs.file_name().map(|n| n.to_string_lossy().into_owned()).filter(|n| !n.is_empty()).unwrap_or_else(|| "file".into());
+    if md.is_dir() {
+        if !folder_ok {
+            return Err(FileNo::Folder);
+        }
+        let (files, total) = folder_files(abs).map_err(|e| FileNo::Unreadable(io_words(&e)))?;
+        if total > folder_max {
+            return Err(FileNo::TooLarge { size: total, folder: true });
+        }
+        jobfiles::pack_tar(abs, &files, tar_at).map_err(|e| FileNo::Unreadable(format!("{e:#}")))?;
+        let size = std::fs::metadata(tar_at).map_err(|e| FileNo::Unreadable(io_words(&e)))?.len();
+        return Ok(FilePlan { read: tar_at.to_path_buf(), size, name, folder: true });
+    }
+    if !md.is_file() {
+        return Err(FileNo::Unreadable("not a regular file".into()));
+    }
+    if md.len() > max {
+        return Err(FileNo::TooLarge { size: md.len(), folder: false });
+    }
+    // Opened here so "permission denied" is said before the first piece, not instead of it.
+    std::fs::File::open(abs).map_err(|e| FileNo::Unreadable(io_words(&e)))?;
+    Ok(FilePlan { read: abs.to_path_buf(), size: md.len(), name, folder: false })
+}
+
+async fn send_named_file(inner: Arc<Inner>, v: Value) {
+    let (req, chat, path) = (s(&v, "req").to_string(), s(&v, "chat").to_string(), s(&v, "path").to_string());
+    let id = v.get("id").cloned().unwrap_or(Value::Null);
+    let from = v.get("from").and_then(Value::as_u64).unwrap_or(0);
+    let max = v.get("max").and_then(Value::as_u64).unwrap_or(0);
+    let folder_ok = v.get("folder").and_then(Value::as_bool).unwrap_or(false);
+    let folder_max = v.get("folderMax").and_then(Value::as_u64).unwrap_or(max);
+    let base = json!({"type": "mcp.file", "req": req, "id": id});
+    let with = |extra: Value| {
+        let mut m = base.clone();
+        for (k, x) in extra.as_object().into_iter().flatten() {
+            m[k] = x.clone();
+        }
+        m
+    };
+    // Only for a call this worker's own relay is making for that chat right
+    // now, and only a path that call names.
+    let active = {
+        let p = inner.pending.lock().unwrap();
+        p.get(&req)
+            .filter(|p| s(&p.msg, "type") == "mcp.call" && s(&p.msg, "chat") == chat && args_name_path(p.msg.get("args").unwrap_or(&Value::Null), &path))
+            .map(|p| p.active.clone())
+    };
+    let Some(active) = active else {
+        inner.out.send(with(json!({"error": "not-named"}))).await;
+        return;
+    };
+    // The newest request for this call is the one that sends.
+    let turn = {
+        let mut g = inner.sending.lock().unwrap();
+        let n = g.entry(req.clone()).or_insert(0);
+        *n += 1;
+        *n
+    };
+    let mine = |inner: &Inner| inner.sending.lock().unwrap().get(&req).copied() == Some(turn) && inner.pending.lock().unwrap().contains_key(&req);
+    let dir = inner.chats.lock().unwrap().get(&chat).and_then(|c| c.dir.lock().unwrap().clone()).unwrap_or_else(|| inner.work_dir.clone());
+    let abs = resolve_named(&dir, &path);
+    let resolved = abs.to_string_lossy().into_owned();
+    let tar_at = inner.work_dir.join(".crundi-chats").join(format!("up-{}.tar", random_hex(8)));
+    active.store(now_ms(), Ordering::SeqCst);
+    let (a, t) = (abs.clone(), tar_at.clone());
+    let plan = match tokio::task::spawn_blocking(move || plan_file(&a, max, folder_ok, folder_max, &t)).await {
+        Ok(Ok(p)) => p,
+        Ok(Err(no)) => {
+            let _ = std::fs::remove_file(&tar_at);
+            let m = match no {
+                FileNo::Missing => json!({"error": "missing", "resolved": resolved}),
+                FileNo::Unreadable(d) => json!({"error": "unreadable", "detail": d, "resolved": resolved}),
+                FileNo::Folder => json!({"error": "folder", "resolved": resolved}),
+                FileNo::TooLarge { size, folder } => json!({"error": "too-large", "size": size, "folder": folder, "resolved": resolved,
+                    "name": abs.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()}),
+            };
+            inner.out.send(with(m)).await;
+            return;
+        }
+        Err(e) => {
+            inner.out.send(with(json!({"error": "unreadable", "detail": e.to_string(), "resolved": resolved}))).await;
+            return;
+        }
+    };
+    let sent = async {
+        let mut off = from.min(plan.size);
+        loop {
+            if !mine(&inner) {
+                return Ok(());
+            }
+            let want = FILE_PIECE.min((plan.size - off) as usize);
+            let (read, at) = (plan.read.clone(), off);
+            // One piece, read off the async threads.
+            let buf = tokio::task::spawn_blocking(move || -> std::io::Result<Vec<u8>> {
+                use std::io::{Seek, SeekFrom};
+                let mut f = std::fs::File::open(&read)?;
+                f.seek(SeekFrom::Start(at))?;
+                let mut buf = vec![0u8; want];
+                let mut got = 0;
+                while got < want {
+                    let n = f.read(&mut buf[got..])?;
+                    if n == 0 {
+                        break;
+                    }
+                    got += n;
+                }
+                buf.truncate(got);
+                Ok(buf)
+            })
+            .await
+            .map_err(std::io::Error::other)??;
+            let got = buf.len();
+            // The end, or the file is shorter than it was (the server sees the sizes differ).
+            let last = off + got as u64 >= plan.size || got < want;
+            let mut m = with(json!({"off": off, "b64": B64.encode(&buf), "last": last, "size": plan.size, "name": plan.name, "resolved": resolved}));
+            if plan.folder {
+                m["folder"] = json!(true);
+            }
+            active.store(now_ms(), Ordering::SeqCst);
+            // No link: the call is sent again on the next one, and the server asks from where it is.
+            if !inner.out.send(m).await || last {
+                return Ok::<(), std::io::Error>(());
+            }
+            off += got as u64;
+        }
+    }
+    .await;
+    if plan.folder {
+        let _ = std::fs::remove_file(&tar_at);
+    }
+    if let Err(e) = sent {
+        if mine(&inner) {
+            inner.out.send(with(json!({"error": "unreadable", "detail": io_words(&e), "resolved": resolved}))).await;
         }
     }
 }
@@ -1300,6 +1651,30 @@ async fn relay_conn(inner: Arc<Inner>, chat: String, token: String, sock: tokio:
 }
 
 // ---- chat.pull ----
+//
+// `chat.pull {chat, req, base, have, chunks}` sends the chat's work: for a git
+// chat a bundle of its commits and a patch of what is uncommitted, for a copy
+// chat a tar of the files it changed.
+//
+// With cap "pull-preview" the server may also say (all optional):
+//   preview: true        do not send anything; answer `chat.preview` with
+//                        what a pull would bring (bring.rs fold_rows)
+//   leave: [paths]       stay on the PC (a folder has a trailing "/")
+//   leaveCaches: true    so do cache folders (bring.rs CACHE_DIRS) ...
+//   take: [paths]        ... except these
+// and every piece then carries `total` (bytes of everything this pull sends)
+// and `count` (its files), so the server can show how far it is.
+// `chat.pullCancel {chat, req}` stops a pull that is being sent.
+
+/// A req as the key pulls are known by (it is a string; anything else has none).
+fn req_key(req: &Value) -> String {
+    req.as_str().unwrap_or("").to_string()
+}
+
+fn pull_is_cancelled(inner: &Inner, req: &Value) -> bool {
+    let k = req_key(req);
+    !k.is_empty() && inner.pull_cancelled.lock().unwrap().contains(&k)
+}
 
 async fn pull(inner: &Inner, v: &Value) {
     let chat = s(v, "chat").to_string();
@@ -1320,12 +1695,80 @@ async fn pull(inner: &Inner, v: &Value) {
     // The server takes the patch in numbered pieces (newer servers ask; an
     // older one gets it as one message, as before).
     let chunks = v.get("chunks").and_then(Value::as_bool) == Some(true);
-    let res = match source.as_str() {
-        "git" => pull_git(inner, &chat, &req, &base, &have, chunks, &dir).await,
-        "copy" => pull_copy(inner, &chat, &req, &dir).await,
+    let leave = crate::bring::Leave::from_msg(v);
+    if v.get("preview").and_then(Value::as_bool) == Some(true) {
+        let res = match source.as_str() {
+            "git" => preview_git(&chat, &base, &have, &dir).await,
+            "copy" => preview_copy(inner, &chat, &dir).await,
+            "" => Err(anyhow!("this PC does not know chat {chat}")),
+            other => Err(anyhow!("a chat with source {other} has nothing to pull")),
+        };
+        let mut m = match res {
+            Ok(m) => m,
+            Err(e) => json!({"error": format!("{e:#}")}),
+        };
+        m["type"] = json!("chat.preview");
+        m["chat"] = json!(chat);
+        m["req"] = req;
+        m["source"] = json!(source);
+        inner.out.send(m).await;
+        return;
+    }
+    // Known as a pull before the folder is touched, and never in a folder a
+    // cleanup is removing (storage.rs REMOVING: one of the two sees the other).
+    struct Pulling<'a>(&'a Inner, String);
+    impl Drop for Pulling<'_> {
+        fn drop(&mut self) {
+            let mut p = self.0.pulling.lock().unwrap();
+            if let Some(i) = p.iter().position(|c| c == &self.1) {
+                p.remove(i);
+            }
+        }
+    }
+    inner.pulling.lock().unwrap().push(chat.clone());
+    let _pulling = Pulling(inner, chat.clone());
+    // The state of the folder before anything is read: what this pull
+    // sends is that state (a file written while it runs makes the folder
+    // differ from it afterwards, and so count as work again).
+    let began = now_ms();
+    let state = if !crate::storage::is_removing(&inner.work_dir, &chat) && valid_name(&chat) && matches!(source.as_str(), "git" | "copy") {
+        let (wd, id) = (inner.work_dir.clone(), chat.clone());
+        tokio::task::spawn_blocking(move || crate::storage::state_of(&wd, &id)).await.ok().flatten()
+    } else {
+        None
+    };
+    // Kept until the server says it has taken this pull in (`chat.pulled`),
+    // and only then written as the chat's note: "sent" is not "brought back".
+    // In place before the first piece leaves, so the answer cannot overtake it.
+    if let (Some((print, head)), false) = (state, req_key(&req).is_empty()) {
+        let mut sent = inner.pull_sent.lock().unwrap();
+        // (Never many: an answered, failed or cancelled pull removes its own.)
+        if sent.len() > 500 {
+            sent.clear();
+        }
+        sent.insert(req_key(&req), (chat.clone(), json!({"at": began, "head": head, "left": leave.leave.len(), "print": print})));
+    }
+    let res = if crate::storage::is_removing(&inner.work_dir, &chat) {
+        Err(anyhow!("this chat's folder is being removed by a cleanup"))
+    } else {
+        match source.as_str() {
+        "git" => pull_git(inner, &chat, &req, &base, &have, chunks, &dir, &leave).await,
+        "copy" => pull_copy(inner, &chat, &req, &dir, &leave).await,
         "" => Err(anyhow!("this PC does not know chat {chat}")),
         other => Err(anyhow!("a chat with source {other} has nothing to pull")),
+        }
     };
+    let cancelled = pull_is_cancelled(inner, &req);
+    inner.pull_cancelled.lock().unwrap().remove(&req_key(&req));
+    if cancelled {
+        // Called off: the server is not waiting for an answer, and takes nothing in.
+        inner.pull_sent.lock().unwrap().remove(&req_key(&req));
+        return;
+    }
+    if res.is_err() {
+        // Nothing complete was sent: there is nothing for the server to take in.
+        inner.pull_sent.lock().unwrap().remove(&req_key(&req));
+    }
     if let Err(e) = res {
         let error = format!("{e:#}");
         if source == "copy" {
@@ -1359,10 +1802,15 @@ async fn send_chunks(inner: &Inner, path: Option<&Path>, base: Value, last_extra
 }
 
 /// Send bytes as numbered chunks of `CHUNK` (one empty chunk when there are none).
+/// Stops between chunks when the server has called the pull off.
 async fn send_bytes(inner: &Inner, data: &[u8], base: Value, last_extra: Value) -> Result<()> {
     let chunks: Vec<&[u8]> = if data.is_empty() { vec![&[][..]] } else { data.chunks(CHUNK).collect() };
     let n = chunks.len();
+    let req = base.get("req").cloned().unwrap_or(Value::Null);
     for (i, c) in chunks.into_iter().enumerate() {
+        if pull_is_cancelled(inner, &req) {
+            bail!("cancelled");
+        }
         let mut m = base.clone();
         m["seq"] = json!(i);
         m["b64"] = json!(B64.encode(c));
@@ -1381,14 +1829,12 @@ async fn send_bytes(inner: &Inner, data: &[u8], base: Value, last_extra: Value) 
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
-async fn pull_git(inner: &Inner, chat: &str, req: &Value, base: &str, have: &[String], chunks: bool, dir: &Path) -> Result<()> {
+/// The commits a git pull sends: the branch, and what the server has (`^sha`).
+async fn pull_range(dir: &Path, chat: &str, base: &str, have: &[String]) -> Result<(String, String, Vec<String>)> {
     let branch = format!("refs/heads/pc/{chat}");
     let head = String::from_utf8_lossy(&git_ok(dir, &["rev-parse", "--verify", &format!("{branch}^{{commit}}")]).await?)
         .trim()
         .to_string();
-    let tmp = inner.work_dir.join(".crundi-chats").join(format!("{chat}-{}.bundle", random_hex(4)));
-    let bundle_msg = json!({"type": "chat.bundle", "chat": chat, "req": req, "head": head});
     let base_known = !base.is_empty()
         && !base.starts_with('-')
         && git_raw(dir, &["cat-file", "-e", &format!("{base}^{{commit}}")]).await.is_ok_and(|r| r.0);
@@ -1403,48 +1849,160 @@ async fn pull_git(inner: &Inner, chat: &str, req: &Value, base: &str, have: &[St
             negs.push(format!("^{h}"));
         }
     }
-    if head == base || have.iter().any(|h| *h == head) {
-        // git refuses an empty bundle: one empty last chunk, head == base.
-        send_chunks(inner, None, bundle_msg, json!({})).await?;
-    } else {
+    Ok((branch, head, negs))
+}
+
+/// What is uncommitted in a git chat's folder, with each file's size now.
+async fn git_changes(dir: &Path) -> Result<Vec<crate::bring::Entry>> {
+    let out = git_ok(dir, &["status", "--porcelain=v1", "-z", "--untracked-files=all"]).await?;
+    let mut entries = crate::bring::parse_status(&out);
+    for e in entries.iter_mut() {
+        if e.status != "removed" {
+            e.size = std::fs::symlink_metadata(dir.join(&e.path)).map(|m| m.len()).unwrap_or(0);
+        }
+    }
+    Ok(entries)
+}
+
+/// `chat.preview` for a git chat: its commits as one figure, its uncommitted
+/// and untracked files one by one.
+async fn preview_git(chat: &str, base: &str, have: &[String], dir: &Path) -> Result<Value> {
+    let (branch, head, negs) = pull_range(dir, chat, base, have).await?;
+    let mut commits = json!({"count": 0, "bytes": Value::Null});
+    if head != base && !have.iter().any(|h| *h == head) {
+        let mut args = vec!["rev-list", "--count", branch.as_str()];
+        args.extend(negs.iter().map(String::as_str));
+        let count: u64 = String::from_utf8_lossy(&git_ok(dir, &args).await?).trim().parse().unwrap_or(0);
+        commits["count"] = json!(count);
+        if count > 0 {
+            // About what the bundle will weigh, where this git can say (2.31 and later).
+            let mut a = vec!["rev-list", "--objects", "--disk-usage", branch.as_str()];
+            a.extend(negs.iter().map(String::as_str));
+            if let Ok((true, out, _)) = git_raw(dir, &a).await {
+                if let Ok(n) = String::from_utf8_lossy(&out).trim().parse::<u64>() {
+                    commits["bytes"] = json!(n);
+                }
+            }
+        }
+    }
+    let entries = git_changes(dir).await?;
+    let (rows, more) = crate::bring::fold_rows(&entries, crate::bring::PREVIEW_ROWS);
+    Ok(json!({"head": head, "commits": commits, "rows": rows, "more": more,
+        "files": entries.len(), "bytes": entries.iter().map(|e| e.size).sum::<u64>()}))
+}
+
+/// What a copy chat changed against what it started from.
+async fn copy_changes(inner: &Inner, chat: &str, dir: &Path) -> Result<(Vec<crate::bring::Entry>, Vec<String>)> {
+    let base: BTreeMap<String, (u64, String)> = std::fs::read(base_manifest_path(inner, chat))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    let d = dir.to_path_buf();
+    let now = tokio::task::spawn_blocking(move || jobfiles::manifest(&d)).await??;
+    let changed: Vec<crate::bring::Entry> = now
+        .iter()
+        .filter(|(k, v)| base.get(*k) != Some(v))
+        // A file that came with the copy is the project's (never a cache); one made here is not.
+        .map(|(k, v)| crate::bring::Entry { path: k.clone(), size: v.0, status: if base.contains_key(k) { "changed" } else { "added" }, tracked: base.contains_key(k) })
+        .collect();
+    let removed: Vec<String> = base.keys().filter(|k| !now.contains_key(*k)).cloned().collect();
+    Ok((changed, removed))
+}
+
+/// `chat.preview` for a copy chat: the files it changed, and those it removed.
+async fn preview_copy(inner: &Inner, chat: &str, dir: &Path) -> Result<Value> {
+    let (mut entries, removed) = copy_changes(inner, chat, dir).await?;
+    let (files, bytes) = (entries.len(), entries.iter().map(|e| e.size).sum::<u64>());
+    entries.extend(removed.into_iter().map(|path| crate::bring::Entry { path, size: 0, status: "removed", tracked: true }));
+    let (rows, more) = crate::bring::fold_rows(&entries, crate::bring::PREVIEW_ROWS);
+    Ok(json!({"commits": Value::Null, "rows": rows, "more": more, "files": files, "bytes": bytes}))
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn pull_git(inner: &Inner, chat: &str, req: &Value, base: &str, have: &[String], chunks: bool, dir: &Path, leave: &crate::bring::Leave) -> Result<()> {
+    let (branch, head, negs) = pull_range(dir, chat, base, have).await?;
+    let tmp = inner.work_dir.join(".crundi-chats").join(format!("{chat}-{}.bundle", random_hex(4)));
+    // The bundle, made before anything is sent, so the first piece can say how much is coming.
+    let mut bundle: Option<&Path> = None;
+    if head != base && !have.iter().any(|h| *h == head) {
         let t = tmp.to_string_lossy().into_owned();
         let mut args = vec!["bundle", "create", t.as_str(), branch.as_str()];
         args.extend(negs.iter().map(String::as_str));
-        let made = git_ok(dir, &args).await;
-        let r = match made {
-            Ok(_) => send_chunks(inner, Some(&tmp), bundle_msg, json!({})).await,
-            Err(e) if e.to_string().contains("empty bundle") => send_chunks(inner, None, bundle_msg, json!({})).await,
-            Err(e) => Err(e),
-        };
-        let _ = std::fs::remove_file(&tmp);
-        r?;
+        match git_ok(dir, &args).await {
+            Ok(_) => bundle = Some(tmp.as_path()),
+            // git refuses an empty bundle: one empty last chunk, head == base.
+            Err(e) if e.to_string().contains("empty bundle") => {}
+            Err(e) => return Err(e),
+        }
     }
 
     // Uncommitted work, new files included: intent-to-add them for the diff,
-    // then take that back so the PC's index is as it was.
-    let untracked = git_ok(dir, &["ls-files", "-z", "-o", "--exclude-standard"]).await?;
-    let spec_file = inner.work_dir.join(".crundi-chats").join(format!("{chat}-{}.paths", random_hex(4)));
-    let added = !untracked.is_empty();
-    if added {
-        std::fs::write(&spec_file, &untracked)?;
-    }
-    let sf = format!("--pathspec-from-file={}", spec_file.to_string_lossy());
+    // then take that back so the PC's index is as it was. What stays behind
+    // is left out of both: an untracked file is not added (so the diff never
+    // sees it, and it needs no exclude), a tracked one is excluded from the
+    // diff. Only a file git does not track can stay for being in a cache
+    // folder; an edit to a tracked file comes wherever it lies.
     let diff = async {
+        let untracked = git_ok(dir, &["ls-files", "-z", "-o", "--exclude-standard"]).await?;
+        let kept: Vec<u8> = if leave.is_empty() {
+            untracked
+        } else {
+            untracked
+                .split(|b| *b == 0)
+                .filter(|p| !p.is_empty() && !leave.skips(&String::from_utf8_lossy(p), false))
+                .flat_map(|p| p.iter().copied().chain(std::iter::once(0)))
+                .collect()
+        };
+        let (come, left) = crate::bring::split_changes(&git_changes(dir).await?, leave);
+        let count = come.len();
+        // One call as a rule; several, naming the files that come, when the
+        // tracked files left behind would not fit a command line (Windows: 32,767 characters).
+        let calls = crate::bring::diff_pathspecs(&come, &left, crate::bring::PATHSPEC_BUDGET);
+        let spec_file = inner.work_dir.join(".crundi-chats").join(format!("{chat}-{}.paths", random_hex(4)));
+        let added = !kept.is_empty();
         if added {
-            git_ok(dir, &["add", "-N", &sf, "--pathspec-file-nul"]).await?;
+            std::fs::write(&spec_file, &kept)?;
         }
-        git_ok(dir, &["diff", "--binary", "HEAD"]).await
+        let sf = format!("--pathspec-from-file={}", spec_file.to_string_lossy());
+        let out = async {
+            if added {
+                git_ok(dir, &["add", "-N", &sf, "--pathspec-file-nul"]).await?;
+            }
+            let mut patch: Vec<u8> = Vec::new();
+            for specs in &calls {
+                let mut args: Vec<&str> = vec!["diff", "--binary", "HEAD"];
+                if !specs.is_empty() {
+                    args.push("--");
+                    args.extend(specs.iter().map(String::as_str));
+                }
+                patch.extend(git_ok(dir, &args).await?);
+            }
+            Ok::<Vec<u8>, anyhow::Error>(patch)
+        }
+        .await;
+        if added {
+            let _ = git_raw(dir, &["reset", "-q", &sf, "--pathspec-file-nul"]).await;
+            let _ = std::fs::remove_file(&spec_file);
+        }
+        Ok::<(Vec<u8>, usize), anyhow::Error>((out?, count))
     }
     .await;
-    if added {
-        let _ = git_raw(dir, &["reset", "-q", &sf, "--pathspec-file-nul"]).await;
-        let _ = std::fs::remove_file(&spec_file);
-    }
-    let diff = diff?;
+    let (diff, count) = match diff {
+        Ok(d) => d,
+        Err(e) => {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e);
+        }
+    };
+    let bundle_bytes = bundle.and_then(|p| std::fs::metadata(p).ok()).map(|m| m.len()).unwrap_or(0);
+    let total = bundle_bytes + diff.len() as u64;
+    let r = send_chunks(inner, bundle, json!({"type": "chat.bundle", "chat": chat, "req": req, "head": head, "total": total, "count": count}), json!({})).await;
+    let _ = std::fs::remove_file(&tmp);
+    r?;
     if chunks {
         // In pieces: a big patch (screenshots, binaries) as one message went
         // over the server's message limit and closed the link on every try.
-        return send_bytes(inner, &diff, json!({"type": "chat.patch", "chat": chat, "req": req}), json!({})).await;
+        return send_bytes(inner, &diff, json!({"type": "chat.patch", "chat": chat, "req": req, "total": total, "count": count}), json!({})).await;
     }
     if !inner.out.send(json!({"type": "chat.patch", "chat": chat, "req": req, "b64": B64.encode(&diff)})).await {
         bail!("the link dropped while sending");
@@ -1452,15 +2010,13 @@ async fn pull_git(inner: &Inner, chat: &str, req: &Value, base: &str, have: &[St
     Ok(())
 }
 
-async fn pull_copy(inner: &Inner, chat: &str, req: &Value, dir: &Path) -> Result<()> {
-    let base: BTreeMap<String, (u64, String)> = std::fs::read(base_manifest_path(inner, chat))
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default();
-    let d = dir.to_path_buf();
-    let now = tokio::task::spawn_blocking(move || jobfiles::manifest(&d)).await??;
-    let changed: Vec<String> = now.iter().filter(|(k, v)| base.get(*k) != Some(v)).map(|(k, _)| k.clone()).collect();
-    let removed: Vec<String> = base.keys().filter(|k| !now.contains_key(*k)).cloned().collect();
+async fn pull_copy(inner: &Inner, chat: &str, req: &Value, dir: &Path, leave: &crate::bring::Leave) -> Result<()> {
+    let (entries, removed) = copy_changes(inner, chat, dir).await?;
+    // What stays behind is simply not packed: it is still changed here, and shows again next time.
+    let changed: Vec<String> = entries.into_iter().filter(|e| !leave.skips(&e.path, e.tracked)).map(|e| e.path).collect();
+    // A removal that was unticked stays behind too: the server keeps its file, and the row shows again.
+    let removed: Vec<String> = removed.into_iter().filter(|p| !leave.skips(p, true)).collect();
+    let count = changed.len();
     let tmp = inner.work_dir.join(".crundi-chats").join(format!("{chat}-{}.tar", random_hex(4)));
     let path = if changed.is_empty() {
         None
@@ -1469,7 +2025,8 @@ async fn pull_copy(inner: &Inner, chat: &str, req: &Value, dir: &Path) -> Result
         tokio::task::spawn_blocking(move || jobfiles::pack_tar(&d, &changed, &t)).await??;
         Some(tmp.as_path())
     };
-    let r = send_chunks(inner, path, json!({"type": "chat.files", "chat": chat, "req": req}), json!({"removed": removed})).await;
+    let total = path.and_then(|p| std::fs::metadata(p).ok()).map(|m| m.len()).unwrap_or(0);
+    let r = send_chunks(inner, path, json!({"type": "chat.files", "chat": chat, "req": req, "total": total, "count": count}), json!({"removed": removed})).await;
     let _ = std::fs::remove_file(&tmp);
     r
 }
@@ -1609,4 +2166,73 @@ async fn sync_to(dir: &Path, chat: &str, req: &Value, commit: &str, stashed: &mu
         git_ok(dir, &["checkout", "-q", "-B", &branch, commit]).await?;
     }
     Ok(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_path_is_named_only_when_the_call_gives_it() {
+        let args = json!({"path": "out/a.png", "caption": "x", "paths": ["b.png", {"path": "/abs/c.png", "caption": "y"}], "n": 3});
+        assert!(args_name_path(&args, "out/a.png"));
+        assert!(args_name_path(&args, "b.png"));
+        assert!(args_name_path(&args, "/abs/c.png"));
+        assert!(!args_name_path(&args, "/etc/passwd"));
+        assert!(!args_name_path(&args, "a.png"), "the whole string, not a part of one");
+        assert!(!args_name_path(&args, ""), "an empty path names nothing");
+        assert!(!args_name_path(&json!({}), "x"));
+    }
+
+    #[test]
+    fn a_relative_path_is_in_the_chat_folder() {
+        let dir = Path::new("/work/proj@c1");
+        assert_eq!(resolve_named(dir, "out/a.png"), PathBuf::from("/work/proj@c1/out/a.png"));
+        assert_eq!(resolve_named(dir, "/tmp/a.png"), PathBuf::from("/tmp/a.png"));
+    }
+
+    #[test]
+    fn a_file_is_checked_before_anything_is_sent() {
+        let d = std::env::temp_dir().join(format!("crundi-plan-{}", random_hex(6)));
+        std::fs::create_dir_all(d.join("skill/ref")).unwrap();
+        let tar = d.join("t.tar");
+        std::fs::write(d.join("a.bin"), vec![1u8; 1000]).unwrap();
+        // Within the limit.
+        let p = plan_file(&d.join("a.bin"), 1000, false, 0, &tar).unwrap();
+        assert_eq!((p.size, p.name.as_str(), p.folder), (1000, "a.bin", false));
+        assert_eq!(p.read, d.join("a.bin"));
+        // One byte over: refused here, with its size, nothing read.
+        assert_eq!(plan_file(&d.join("a.bin"), 999, false, 0, &tar).unwrap_err(), FileNo::TooLarge { size: 1000, folder: false });
+        // A sparse 3 GB file is refused by its size alone.
+        let big = std::fs::File::create(d.join("big.bin")).unwrap();
+        big.set_len(3 * 1024 * 1024 * 1024).unwrap();
+        assert_eq!(plan_file(&d.join("big.bin"), 2 * 1024 * 1024 * 1024, false, 0, &tar).unwrap_err(), FileNo::TooLarge { size: 3 * 1024 * 1024 * 1024, folder: false });
+        assert_eq!(plan_file(&d.join("nope.bin"), 10, false, 0, &tar).unwrap_err(), FileNo::Missing);
+        // A folder where a file is wanted; and where one will do.
+        std::fs::write(d.join("skill/SKILL.md"), "---\nname: s\n---\n").unwrap();
+        std::fs::write(d.join("skill/ref/notes.md"), "notes").unwrap();
+        assert_eq!(plan_file(&d.join("skill"), 10_000, false, 0, &tar).unwrap_err(), FileNo::Folder);
+        assert_eq!(plan_file(&d.join("skill"), 10_000, true, 10, &tar).unwrap_err(), FileNo::TooLarge { size: 21, folder: true });
+        let p = plan_file(&d.join("skill"), 10_000, true, 10_000, &tar).unwrap();
+        assert!(p.folder && p.name == "skill" && p.read == tar && p.size > 0, "{p:?}");
+        let mut names: Vec<String> = tar::Archive::new(std::fs::File::open(&tar).unwrap())
+            .entries()
+            .unwrap()
+            .map(|e| e.unwrap().path().unwrap().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["SKILL.md", "ref/notes.md"], "the folder's contents, by their paths inside it");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            // Not as root: root reads anything.
+            if unsafe { libc::geteuid() } != 0 {
+                std::fs::write(d.join("secret.bin"), "s").unwrap();
+                std::fs::set_permissions(d.join("secret.bin"), std::fs::Permissions::from_mode(0o000)).unwrap();
+                assert_eq!(plan_file(&d.join("secret.bin"), 10, false, 0, &tar).unwrap_err(), FileNo::Unreadable("permission denied".into()));
+                std::fs::set_permissions(d.join("secret.bin"), std::fs::Permissions::from_mode(0o644)).unwrap();
+            }
+        }
+        std::fs::remove_dir_all(&d).unwrap();
+    }
 }

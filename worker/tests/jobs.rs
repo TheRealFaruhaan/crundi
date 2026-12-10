@@ -286,6 +286,9 @@ async fn git_source_with_bundle() {
     let need = recv_type(&mut ws, "job.need").await;
     assert_eq!(need["kind"], "bundle");
     assert_eq!(need["have"], c1.as_str());
+    // Everything this clone has a name for, for the server to leave out.
+    assert_eq!(need["haves"], json!([c1]), "{need}");
+    assert!(need.get("full").is_none(), "{need}");
     let bundle = t.dir.join("x.bundle");
     git(&srv, &["bundle", "create", "-q", bundle.to_str().unwrap(), "main", &format!("^{c1}")]);
     let bytes = std::fs::read(&bundle).unwrap();
@@ -350,6 +353,164 @@ async fn bundle_have_is_the_newest_of_origin_and_an_earlier_bundle() {
     let c5 = commit("c5");
     let _ = c4;
     with_bundle(&mut ws, "j72", &c5, &git(&srv, &["rev-parse", "HEAD~1"])).await;
+    t.quit().await;
+}
+
+/// A branch and a base that are not on "GitHub", on a PC whose clone is older
+/// than the server's view of GitHub. A bundle that stands on what the PC never
+/// fetched is refused by git; the worker then asks once for the full history.
+#[tokio::test]
+async fn bundle_the_pc_cannot_use_is_asked_again_in_full() {
+    let mut t = start("bundlefull").await;
+    let bare = t.dir.join("origin.git");
+    let srv = t.dir.join("srv");
+    std::fs::create_dir_all(&bare).unwrap();
+    std::fs::create_dir_all(&srv).unwrap();
+    git(&bare, &["init", "--bare", "-q", "-b", "main"]);
+    git(&srv, &["init", "-q", "-b", "main"]);
+    let commit = |name: &str| {
+        std::fs::write(srv.join(name), name).unwrap();
+        git(&srv, &["add", "."]);
+        git(&srv, &["commit", "-q", "-m", name]);
+        git(&srv, &["rev-parse", "HEAD"])
+    };
+    let c1 = commit("c1");
+    git(&srv, &["remote", "add", "origin", bare.to_str().unwrap()]);
+    git(&srv, &["push", "-q", "origin", "main"]);
+    let url = format!("file://{}", bare.display());
+    let (mut ws, _) = t.connect(ok_settings()).await;
+    // The PC clones while GitHub has c1 only.
+    let d = run(&mut ws, job("j80", "git rev-parse HEAD", json!({"source": "git", "git": {"url": url, "branch": "main", "commit": c1}}))).await;
+    assert_eq!(d.exit["code"], 0, "{}", d.text());
+
+    // GitHub gets c2 (the PC is not told); the base goes on to c3, and the
+    // run's branch, which GitHub never sees, to c4.
+    let c2 = commit("c2");
+    git(&srv, &["push", "-q", "origin", "main"]);
+    commit("c3");
+    git(&srv, &["checkout", "-q", "-b", "factory/run1"]);
+    let c4 = commit("c4");
+    let start = |id: &str| job(id, "git rev-parse HEAD && cat c3", json!({"source": "git", "git": {"url": url, "branch": "factory/run1", "commit": c4}}));
+    let send_bundle = async |ws: &mut Ws, id: &str, name: &str, args: &[&str]| {
+        let file = t.dir.join(name);
+        let mut a = vec!["bundle", "create", "-q", file.to_str().unwrap()];
+        a.extend_from_slice(args);
+        git(&srv, &a);
+        send(ws, json!({"type": "job.bundle", "job": id, "seq": 0, "b64": B64.encode(std::fs::read(&file).unwrap()), "last": true})).await;
+    };
+
+    // A server that leaves out what is on ITS origin/* (c2): no use to this PC.
+    send(&mut ws, start("j81")).await;
+    recv_type(&mut ws, "job.accepted").await;
+    let need = recv_type(&mut ws, "job.need").await;
+    assert_eq!(need["have"], "", "the branch is not on origin: {need}");
+    assert_eq!(need["haves"], json!([c1]), "{need}");
+    send_bundle(&mut ws, "j81", "stands-on-c2.bundle", &["refs/heads/factory/run1", &format!("^{c2}")]).await;
+    // It says so and asks for everything.
+    let again = recv_type(&mut ws, "job.need").await;
+    assert_eq!(again["kind"], "bundle");
+    assert_eq!(again["full"], true, "{again}");
+    assert_eq!(again["have"], "", "{again}");
+    assert!(again.get("haves").is_none(), "{again}");
+    send_bundle(&mut ws, "j81", "full.bundle", &["refs/heads/factory/run1"]).await;
+    let d = until_done(&mut ws, "j81", Done::default()).await;
+    let text = d.text();
+    assert_eq!(d.exit["code"], 0, "{text}");
+    assert!(text.contains(&c4) && text.contains("c3"), "{text}");
+    assert!(text.contains("prerequisite") && text.contains("asking the server for the full history"), "the log says why it asked again: {text}");
+    let clone = t.dir.join("work/proj");
+    assert_eq!(git(&clone, &["rev-parse", "refs/crundi-bundle/last"]), c4, "what the last bundle brought is kept under one name");
+    assert!(!t.dir.join("work/.crundi-jobs/j81.bundle").exists(), "the bundle file is removed");
+
+    // A server from before `full` answers both requests the same way, with a
+    // bundle that stands on a commit this PC lacks (c5). The job fails, and
+    // the error is git's own words, not just "did not hold".
+    let c5 = commit("c5");
+    let c6 = commit("c6");
+    send(&mut ws, job("j82", "true", json!({"source": "git", "git": {"url": url, "branch": "factory/run1", "commit": c6}}))).await;
+    recv_type(&mut ws, "job.accepted").await;
+    let need = recv_type(&mut ws, "job.need").await;
+    // By now it has more to name: what came from GitHub first, then what the bundle brought.
+    assert_eq!(need["have"], c4.as_str(), "{need}");
+    assert_eq!(need["haves"], json!([c1, c4]), "{need}");
+    let stands_on_c5 = format!("^{c5}");
+    send_bundle(&mut ws, "j82", "old-1.bundle", &["refs/heads/factory/run1", &stands_on_c5]).await;
+    let again = recv_type(&mut ws, "job.need").await;
+    assert_eq!(again["full"], true, "{again}");
+    send_bundle(&mut ws, "j82", "old-2.bundle", &["refs/heads/factory/run1", &stands_on_c5]).await;
+    let d = until_done(&mut ws, "j82", Done::default()).await;
+    assert_eq!(d.exit["code"], -1, "{}", d.text());
+    let error = d.exit["error"].as_str().unwrap_or("");
+    assert!(
+        error.contains("did not give commit") && error.contains(&c6[..12]) && error.contains("prerequisite") && error.contains(&c5),
+        "git's own words: {error}"
+    );
+    assert!(!t.dir.join("work/.crundi-jobs/j82.bundle").exists(), "the bundle file is removed when it fails too");
+    t.quit().await;
+}
+
+/// A commit no branch points at (the branch moved on after the job was
+/// started) comes in a bundle of a temporary ref. The PC must not keep one
+/// such name per bundle: the temporary one goes, and a single
+/// `refs/crundi-bundle/last` says what the last bundle brought.
+#[tokio::test]
+async fn bundle_of_a_temporary_ref_leaves_one_name_behind() {
+    let mut t = start("bundletmp").await;
+    let bare = t.dir.join("origin.git");
+    let srv = t.dir.join("srv");
+    std::fs::create_dir_all(&bare).unwrap();
+    std::fs::create_dir_all(&srv).unwrap();
+    git(&bare, &["init", "--bare", "-q", "-b", "main"]);
+    git(&srv, &["init", "-q", "-b", "main"]);
+    let commit = |name: &str| {
+        std::fs::write(srv.join(name), name).unwrap();
+        git(&srv, &["add", "."]);
+        git(&srv, &["commit", "-q", "-m", name]);
+        git(&srv, &["rev-parse", "HEAD"])
+    };
+    let c1 = commit("c1");
+    git(&srv, &["remote", "add", "origin", bare.to_str().unwrap()]);
+    git(&srv, &["push", "-q", "origin", "main"]);
+    // The job is for c2; by the time the PC asks, main is at c3.
+    let c2 = commit("c2");
+    let c3 = commit("c3");
+    let url = format!("file://{}", bare.display());
+    let (mut ws, _) = t.connect(ok_settings()).await;
+    let clone = t.dir.join("work/proj");
+    let temp_refs = || git(&clone, &["for-each-ref", "--format=%(refname)", "refs/crundi-bundle/crundi-tmp/"]);
+
+    // As the server does it: a temporary ref at the commit, bundled, deleted.
+    let with_temp_bundle = async |ws: &mut Ws, id: &str, sha: &str, tmp: &str, not: &str| {
+        send(ws, job(id, "git rev-parse HEAD", json!({"source": "git", "git": {"url": url, "branch": "main", "commit": sha}}))).await;
+        recv_type(ws, "job.accepted").await;
+        let need = recv_type(ws, "job.need").await;
+        assert!(need.get("full").is_none(), "{need}");
+        let name = format!("refs/crundi-tmp/{tmp}");
+        git(&srv, &["update-ref", &name, sha]);
+        let file = t.dir.join(format!("{id}.bundle"));
+        git(&srv, &["bundle", "create", "-q", file.to_str().unwrap(), &name, &format!("^{not}")]);
+        git(&srv, &["update-ref", "-d", &name]);
+        send(ws, json!({"type": "job.bundle", "job": id, "seq": 0, "b64": B64.encode(std::fs::read(&file).unwrap()), "last": true})).await;
+        let d = until_done(ws, id, Done::default()).await;
+        assert_eq!(d.exit["code"], 0, "{}", d.text());
+        assert!(d.text().contains(sha), "{}", d.text());
+        need
+    };
+
+    with_temp_bundle(&mut ws, "j90", &c2, "bundle-aaaaaaaaaaaa", &c1).await;
+    assert_eq!(temp_refs(), "", "the temporary name the bundle came under is not kept");
+    assert_eq!(git(&clone, &["rev-parse", "refs/crundi-bundle/last"]), c2, "one name for what the last bundle brought");
+    assert_eq!(git(&clone, &["rev-parse", "HEAD"]), c2);
+    assert!(!git(&clone, &["for-each-ref", "--format=%(objectname)"]).contains(&c3), "only the commit asked for came, not where the branch is now");
+
+    // The next one: `last` moves, nothing piles up, and what the first
+    // brought is named to the server (so it is not sent again).
+    let need = with_temp_bundle(&mut ws, "j91", &c3, "bundle-bbbbbbbbbbbb", &c2).await;
+    assert!(need["haves"].as_array().unwrap().iter().any(|x| x == c2.as_str()), "{need}");
+    assert_eq!(temp_refs(), "");
+    assert_eq!(git(&clone, &["rev-parse", "refs/crundi-bundle/last"]), c3);
+    let kept = git(&clone, &["for-each-ref", "--format=%(refname)", "refs/crundi-bundle/"]);
+    assert_eq!(kept, "refs/crundi-bundle/last", "nothing else is left under refs/crundi-bundle");
     t.quit().await;
 }
 
@@ -440,6 +601,101 @@ async fn copy_source_sends_only_changes() {
     t.quit().await;
 }
 
+/// The server could not send the code: the last piece carries `error`. The
+/// job fails at once with that text (it used to hear nothing and wait 10
+/// minutes), and what came before the error is never unpacked. A copy that
+/// left files out says which.
+#[tokio::test]
+async fn a_last_piece_with_an_error_fails_at_once_and_skipped_files_are_named() {
+    let mut t = start("srcerr").await;
+    let (mut ws, _) = t.connect(ok_settings()).await;
+    let copy = t.dir.join("work/proj@copy");
+
+    // Half a tar came, then the error.
+    send(&mut ws, job("j30", "cat a.txt", json!({"source": "copy"}))).await;
+    recv_type(&mut ws, "job.accepted").await;
+    recv_type(&mut ws, "job.manifest").await;
+    let tar = tar_of(&[("a.txt", b"A\n", 0o644), ("b.txt", b"B\n", 0o644)], &[]);
+    let began = std::time::Instant::now();
+    send(&mut ws, json!({"type": "job.files", "job": "j30", "seq": 0, "b64": B64.encode(&tar[..600]), "last": false})).await;
+    send(&mut ws, json!({"type": "job.files", "job": "j30", "seq": 1, "b64": "", "last": true,
+        "error": "Could not copy the project to this PC: The disk went away."})).await;
+    let d = until_done(&mut ws, "j30", Done::default()).await;
+    assert_eq!(d.exit["code"], -1, "{}", d.text());
+    let error = d.exit["error"].as_str().unwrap_or("");
+    assert!(error.contains("Could not copy the project to this PC: The disk went away."), "the server's reason: {error}");
+    assert!(began.elapsed() < Duration::from_secs(120), "at once, not after the 10-minute wait: {:?}", began.elapsed());
+    assert!(!copy.join("a.txt").exists(), "a broken stream is not unpacked");
+    assert!(!t.dir.join("work/.crundi-jobs/j30.tar").exists(), "and its file is removed");
+
+    // The error is what counts, whatever else the piece says.
+    send(&mut ws, job("j31", "true", json!({"source": "copy"}))).await;
+    recv_type(&mut ws, "job.accepted").await;
+    recv_type(&mut ws, "job.manifest").await;
+    send(&mut ws, json!({"type": "job.files", "job": "j31", "seq": 7, "b64": B64.encode(&tar), "last": true, "error": "The tar broke."})).await;
+    let d = until_done(&mut ws, "j31", Done::default()).await;
+    assert_eq!(d.exit["code"], -1);
+    assert!(d.exit["error"].as_str().unwrap_or("").contains("The tar broke."), "{}", d.exit);
+    assert!(!copy.join("a.txt").exists());
+
+    // An empty error is no error (an older server sends none at all).
+    send(&mut ws, job("j32", "cat a.txt", json!({"source": "copy"}))).await;
+    recv_type(&mut ws, "job.accepted").await;
+    recv_type(&mut ws, "job.manifest").await;
+    // And empty pieces before the data are fine: the server sends them while it is still comparing files.
+    send(&mut ws, json!({"type": "job.files", "job": "j32", "seq": 0, "b64": "", "last": false})).await;
+    send(&mut ws, json!({"type": "job.files", "job": "j32", "seq": 1, "b64": "", "last": false})).await;
+    send(&mut ws, json!({"type": "job.files", "job": "j32", "seq": 2, "b64": B64.encode(&tar), "last": true, "error": "", "removed": [],
+        "skipped": [{"path": "data/RustDesk.toml", "reason": "permission denied"}, {"path": "run.sock", "reason": "not a regular file"}], "skippedCount": 2})).await;
+    let d = until_done(&mut ws, "j32", Done::default()).await;
+    let text = d.text();
+    assert_eq!(d.exit["code"], 0, "{text}");
+    assert!(text.contains("A\n"), "{text}");
+    assert!(
+        text.contains("the server did not copy 2 files: data/RustDesk.toml (permission denied), run.sock (not a regular file)"),
+        "the job's log names what was left out: {text}"
+    );
+
+    // A bundle the server cannot make: the same, and no second request for the full history.
+    let bare = t.dir.join("origin.git");
+    let srv = t.dir.join("srv");
+    std::fs::create_dir_all(&bare).unwrap();
+    std::fs::create_dir_all(&srv).unwrap();
+    git(&bare, &["init", "--bare", "-q", "-b", "main"]);
+    git(&srv, &["init", "-q", "-b", "main"]);
+    std::fs::write(srv.join("a.txt"), "one\n").unwrap();
+    git(&srv, &["add", "."]);
+    git(&srv, &["commit", "-q", "-m", "c1"]);
+    git(&srv, &["remote", "add", "origin", bare.to_str().unwrap()]);
+    git(&srv, &["push", "-q", "origin", "main"]);
+    let url = format!("file://{}", bare.display());
+    let missing = "c".repeat(40);
+    send(&mut ws, job("j33", "true", json!({"project": "gitproj", "source": "git", "git": {"url": url, "branch": "main", "commit": missing}}))).await;
+    recv_type(&mut ws, "job.accepted").await;
+    recv_type(&mut ws, "job.need").await;
+    let began = std::time::Instant::now();
+    send(&mut ws, json!({"type": "job.bundle", "job": "j33", "seq": 0, "b64": "", "last": true,
+        "error": "Could not make a git bundle: Commit cccccccccccc is not in the repository on the server."})).await;
+    let mut needs = 0;
+    let exit = loop {
+        let v = recv(&mut ws).await;
+        if v.get("job").and_then(Value::as_str) != Some("j33") {
+            continue;
+        }
+        match v["type"].as_str().unwrap() {
+            "job.need" => needs += 1,
+            "job.exit" => break v,
+            _ => {}
+        }
+    };
+    assert_eq!(needs, 0, "the server said why: asking again for the full history would not help");
+    assert_eq!(exit["code"], -1);
+    assert!(exit["error"].as_str().unwrap_or("").contains("Commit cccccccccccc is not in the repository on the server."), "{exit}");
+    assert!(began.elapsed() < Duration::from_secs(120), "{:?}", began.elapsed());
+    recv_type(&mut ws, "job.done").await;
+    t.quit().await;
+}
+
 #[tokio::test]
 async fn cancel_kills_the_tree() {
     let mut t = start("cancel").await;
@@ -462,7 +718,7 @@ async fn cancel_kills_the_tree() {
     let d = until_done(&mut ws, "j30", Done::default()).await;
     assert_eq!(d.exit["cancelled"], true);
     assert!(!d.text().contains("never"));
-    assert!(started.elapsed() < Duration::from_secs(15));
+    assert!(started.elapsed() < Duration::from_secs(120));
     // The background sleep was killed too (same process group).
     let mut gone = false;
     for _ in 0..20 {

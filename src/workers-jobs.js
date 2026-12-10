@@ -14,16 +14,30 @@ import { mkdirSync, writeFileSync, readFileSync, renameSync, appendFileSync, sta
 import { join, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomBytes, createHash } from 'node:crypto';
-import { execFile } from 'node:child_process';
-import { writeTar } from './tar-lite.js';
+import { execFile, spawn } from 'node:child_process';
+import { writeTar, fileProblem } from './tar-lite.js';
 
 const KEEP_JOBS = 200;
 const CHUNK = 512 * 1024;
 const HIGH_WATER = 8 * 1024 * 1024;
 const LOST_AFTER_MS = 30 * 60 * 1000;
 const ARTIFACT_DAYS = 7;
-const COPY_EXCLUDE = new Set(['.git', 'node_modules', 'target', 'dist', 'build', '.next', '__pycache__', '.crundi', '.crundi-jobs']);
+// Folders the copy to a PC never carries, at any depth: git's own, Crundi's
+// own, and what is made again from the source (dependencies, build output,
+// tool caches). One rule with the cache list of "bring changes back"
+// (worker/src/bring.rs CACHE_DIRS; specs/workers-protocol.md): a name on that
+// list that is never source is here too, so nothing in such a folder on the
+// PC can have come with the copy, and a file there is the PC's own (a cache
+// row, unticked). Names that can be source ("out", "*.egg-info") are copied:
+// what came with the copy is the project's own.
+export const COPY_NEVER_SOURCE = ['node_modules', 'target', 'dist', 'build', '.next', '__pycache__',
+  '.venv', 'venv', '.gradle', '.cache', '.nuxt', '.svelte-kit', '.turbo', '.parcel-cache', '.pytest_cache', '.mypy_cache', '.ruff_cache', '.tox', '.eggs'];
+export const COPY_EXCLUDE = new Set(['.git', '.crundi', '.crundi-jobs', ...COPY_NEVER_SOURCE]);
+/** Is this path inside a folder the copy never carries? What is there on the PC is the PC's: never sent, never removed. */
+export const copyExcluded = (rel) => String(rel).split('/').some(p => COPY_EXCLUDE.has(p));
 const FINISHED = new Set(['done', 'failed', 'cancelled', 'refused', 'lost', 'error']);
+
+const BUNDLE_NOTE = 'Commits GitHub does not have yet were sent from the server.';
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
@@ -34,6 +48,103 @@ export function git(args, cwd, { maxBuffer = 64 * 1024 * 1024, encoding = 'utf8'
       resolve({ ok: !err, out: stdout, err: String(stderr || (err && err.message) || '') });
     });
   });
+}
+
+// How many of the commits a PC says it has are looked at for one bundle.
+const MAX_HAVES = 128;
+const SHA = /^[0-9a-f]{40}$/;
+
+/** Which of these commits this repository has, in the order given (one git process). */
+function knownCommits(root, shas) {
+  if (!shas.length) return Promise.resolve([]);
+  return new Promise((resolve) => {
+    let out = '';
+    let child;
+    try { child = spawn('git', ['cat-file', '--batch-check'], { cwd: root, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] }); }
+    catch { resolve([]); return; }
+    child.stdout.on('data', (b) => { out += b; });
+    child.on('error', () => resolve([]));
+    child.on('close', () => {
+      const have = new Set();
+      for (const line of out.split('\n')) { const m = /^([0-9a-f]{40}) commit /.exec(line); if (m) have.add(m[1]); }
+      resolve(shas.filter(x => have.has(x)));
+    });
+    child.stdin.on('error', () => { /* git went away; close says the rest */ });
+    child.stdin.end(shas.join('\n') + '\n');
+  });
+}
+
+/**
+ * What a PC asked for with job.need / chat.need { kind:"bundle" }: the commits
+ * it says it has (`have`, the one an older worker sends, and `haves`, the tips
+ * of everything in its clone), and whether it wants the whole history
+ * (`full`, asked after a bundle did not give it the commit). A bare string is
+ * `have`.
+ */
+export function bundleNeed(m) {
+  const o = typeof m === 'string' ? { have: m } : (m && typeof m === 'object' ? m : {});
+  const seen = new Set();
+  for (const x of [o.have, ...(Array.isArray(o.haves) ? o.haves : [])]) {
+    if (typeof x === 'string' && SHA.test(x)) seen.add(x);
+    if (seen.size >= MAX_HAVES) break;
+  }
+  return { haves: [...seen], full: o.full === true };
+}
+
+/**
+ * Make the git bundle that gives a PC `commit`, in `file`.
+ *
+ * It holds the commit itself and everything under it that the PC lacks,
+ * judged ONLY by what the PC said it has (and this repository has too). With
+ * nothing known, or `full`, that is the whole history up to the commit.
+ *
+ * It used to leave out everything on this server's origin/* instead ("the PC
+ * cloned from GitHub, so it has that"). A PC's clone is older than that: it
+ * fetches only the one branch it is asked for, so whatever reached GitHub since
+ * it cloned is NOT there. git then refuses the whole bundle ("Repository lacks
+ * these prerequisite commits") and the step fails. It also bundled the branch
+ * (or HEAD) rather than the commit, so a branch that had moved, or a HEAD on
+ * another branch, gave a valid bundle without the commit in it.
+ *
+ * `git` is { branch, commit }. The bundled ref is the branch when it points at
+ * the commit (the PC then keeps it as refs/crundi-bundle/heads/<branch>), else
+ * a temporary ref made for the bundle and deleted again.
+ * Returns { ok, error, commit, ref, excluded: [sha], full }.
+ */
+export async function makeBundle(root, gitInfo, need, file) {
+  const branch = gitInfo && typeof gitInfo.branch === 'string' && !gitInfo.branch.startsWith('-') ? gitInfo.branch : '';
+  const branchRef = branch ? `refs/heads/${branch}` : 'HEAD';
+  const tipOf = async (ref) => (await git(['rev-parse', '--verify', '-q', `${ref}^{commit}`], root)).out.trim();
+  const asked = gitInfo && SHA.test(String(gitInfo.commit || '')) ? gitInfo.commit : '';
+  const commit = asked || await tipOf(branchRef);
+  if (!SHA.test(commit) || !(await git(['cat-file', '-e', `${commit}^{commit}`], root)).ok) {
+    // Name what was asked for: a commit by its short sha, a branch in full.
+    const what = asked ? `Commit ${asked.slice(0, 12)} is not` : branch ? `Branch ${branch} is not` : 'HEAD has no commit';
+    return { ok: false, error: `${what} in the repository on the server.`, commit, ref: '', excluded: [], full: false };
+  }
+  const { haves, full } = bundleNeed(need);
+  let ref = branch && (await tipOf(branchRef)) === commit ? branchRef : '';
+  let tmpRef = '';
+  try {
+    if (!ref) {
+      tmpRef = `refs/crundi-tmp/bundle-${randomBytes(6).toString('hex')}`;
+      const u = await git(['update-ref', tmpRef, commit], root);
+      if (!u.ok) return { ok: false, error: `Could not name commit ${commit.slice(0, 12)} for a bundle: ${u.err.slice(0, 300)}`, commit, ref: '', excluded: [], full };
+      ref = tmpRef;
+    }
+    const excluded = full ? [] : (await knownCommits(root, haves)).filter(x => x !== commit);
+    let r = await git(['bundle', 'create', file, ref, ...excluded.map(x => `^${x}`)], root);
+    // Nothing left after the exclusions (the PC named a commit above this
+    // one): the whole history then, which is never wrong.
+    if (!r.ok && excluded.length) {
+      r = await git(['bundle', 'create', file, ref], root);
+      if (r.ok) return { ok: true, error: '', commit, ref, excluded: [], full: true };
+    }
+    if (!r.ok) return { ok: false, error: r.err.slice(0, 300), commit, ref, excluded, full };
+    return { ok: true, error: '', commit, ref, excluded, full: full || !excluded.length };
+  } finally {
+    if (tmpRef) await git(['update-ref', '-d', tmpRef], root);
+  }
 }
 
 /** A GitHub SSH remote as https (the PC signs in with its own GitHub access, gh's https by default). */
@@ -63,16 +174,32 @@ function ignoreOf(root) {
 }
 
 /** The project's files for a copy: git's view when it is a repository, else a walk. */
-export async function projectFiles(root) {
+/**
+ * The files of a project that go to a PC. `skipped` (optional) receives
+ * { path, reason } for folders that could not be listed (a folder only root
+ * may read, in a Docker volume): what is in them is not in the list.
+ */
+export async function projectFiles(root, skipped = null) {
   const ign = ignoreOf(root);
   const g = await git(['ls-files', '-co', '--exclude-standard', '-z'], root);
   let list;
-  if (g.ok) list = g.out.split('\0').filter(Boolean);
-  else {
+  if (g.ok) {
+    list = g.out.split('\0').filter(Boolean);
+    // git lists what it can and warns about the rest.
+    if (skipped) for (const m of g.err.matchAll(/could not open directory '([^'\n]+)': ([^\n]+)/g)) {
+      skipped.push({ path: m[1].replace(/\/+$/, '') + '/', reason: /permission denied/i.test(m[2]) ? 'permission denied' : m[2].trim().toLowerCase().slice(0, 80) });
+    }
+  } else {
     list = [];
     const walk = (dir) => {
       let names = [];
-      try { names = readdirSync(join(root, dir)); } catch { return; }
+      try { names = readdirSync(join(root, dir)); } catch (err) {
+        // The project's own folder: there is no copy to make, and an empty
+        // one must not pass for it.
+        if (!dir) throw new Error(`the project folder ${root} cannot be read (${fileProblem(err)})`);
+        if (skipped) skipped.push({ path: `${dir}/`, reason: fileProblem(err) });
+        return;
+      }
       for (const n of names) {
         const rel = dir ? `${dir}/${n}` : n;
         if (ign(rel)) continue;
@@ -86,7 +213,46 @@ export async function projectFiles(root) {
   return list.map(p => p.split(sep).join('/')).filter(p => !ign(p) && !p.startsWith('../'));
 }
 
-export function createJobs({ dataDir, now = () => Date.now(), sendTo, bufferedOf = () => 0, workerOf, candidates, changed = () => {}, log = () => {}, onJob = () => {} }) {
+const count = (n) => Math.max(0, Math.round(n)).toLocaleString('en-US');
+
+/** "120 of 297 MB" (KB for a small copy). */
+export function sizePair(done, total) {
+  const MB = 1024 * 1024;
+  if (total >= 10 * MB) return `${count(Math.min(done, total) / MB)} of ${count(total / MB)} MB`;
+  if (total >= MB) return `${(Math.min(done, total) / MB).toFixed(1)} of ${(total / MB).toFixed(1)} MB`;
+  return `${count(Math.min(done, total) / 1024)} of ${count(Math.max(total, 1) / 1024)} KB`;
+}
+
+/**
+ * What a copy to a PC is doing, as one line: p is { phase: 'checking' |
+ * 'sending', files, totalFiles, bytes, totalBytes }.
+ */
+export function copyProgressText(p, pc = 'the PC') {
+  if (!p) return '';
+  if (p.phase === 'checking') return `Comparing the project with the copy on ${pc}: ${count(p.files)} of ${count(p.totalFiles)} files`;
+  return `Copying the project to ${pc}: ${count(p.files)} of ${count(p.totalFiles)} files, ${sizePair(p.bytes, p.totalBytes)}`;
+}
+
+/**
+ * The files a copy left out, as one line naming each and why:
+ * "Not copied to <PC>: a/b.toml (permission denied), c.sock (not a regular file) and 3 more."
+ */
+export function notCopiedText(skipped, pc = 'the PC', max = 10) {
+  const list = Array.isArray(skipped) ? skipped : [];
+  if (!list.length) return '';
+  const named = list.slice(0, max).map(x => `${x.path} (${x.reason})`).join(', ');
+  const more = list.length - Math.min(list.length, max);
+  return `Not copied to ${pc}: ${named}${more > 0 ? ` and ${count(more)} more` : ''}.`;
+}
+
+export function createJobs({
+  dataDir, now = () => Date.now(), sendTo, bufferedOf = () => 0, workerOf = () => null, candidates, changed = () => {}, log = () => {}, onJob = () => {},
+  // A copy says how far it is about once a second, and while the server is
+  // still comparing files (nothing to send yet) an empty piece goes out this
+  // often, so a PC's 10-minute wait for the server does not run out on a big
+  // project. Tests make both short.
+  copyProgressMs = 1000, copyKeepaliveMs = 20_000,
+}) {
   const DIR = join(dataDir, 'workers');
   const LOGS = join(DIR, 'jobs');
   const ARTS = join(DIR, 'artifacts');
@@ -236,48 +402,79 @@ export function createJobs({ dataDir, now = () => Date.now(), sendTo, bufferedOf
   // ── Streaming to the PC ──
   // idKey: 'job' for a job; 'chat' when a chat's folder is being prepared
   // (src/workers-chats.js uses serveSource below).
-  async function sendChunks(workerId, type, job, produce, extraLast = {}, idKey = 'job') {
-    let buf = [], size = 0, seq = 0;
-    const flush = async (last) => {
-      while (bufferedOf(workerId) > HIGH_WATER) await sleep(20);
-      const data = Buffer.concat(buf); buf = []; size = 0;
-      if (!sendTo(workerId, { type, [idKey]: job, seq: seq++, b64: data.toString('base64'), last, ...(last ? extraLast : {}) })) throw new Error('The PC disconnected.');
+
+  /**
+   * One stream of `<type>` pieces to a PC: out(buf) queues bytes and sends
+   * full pieces, end(extra) sends the last one, keepalive() an empty piece
+   * when nothing has gone out for a while (every worker takes an empty piece
+   * for what it is: no bytes, the wait starts again), fail(why) the last
+   * piece with `error` in place of the rest. `onWait` is called while it
+   * waits for a slow link to take what is queued.
+   */
+  function chunker(workerId, type, id, idKey = 'job', onWait = null) {
+    let buf = [], size = 0, seq = 0, sentAt = now(), bytes = 0;
+    const piece = async (data, last, extra = {}) => {
+      // A slow link: wait for it, and let the caller say so meanwhile (onWait).
+      while (bufferedOf(workerId) > HIGH_WATER) { await sleep(20); if (onWait) onWait(); }
+      if (!sendTo(workerId, { type, [idKey]: id, seq: seq++, b64: data.toString('base64'), last, ...extra })) throw new Error('The PC disconnected.');
+      sentAt = now();
     };
-    await produce(async (b) => {
-      buf.push(b); size += b.length;
-      while (size >= CHUNK) {
-        const all = Buffer.concat(buf);
-        buf = [all.subarray(CHUNK)]; size = all.length - CHUNK;
-        while (bufferedOf(workerId) > HIGH_WATER) await sleep(20);
-        if (!sendTo(workerId, { type, [idKey]: job, seq: seq++, b64: all.subarray(0, CHUNK).toString('base64'), last: false })) throw new Error('The PC disconnected.');
-      }
-    });
-    await flush(true);
+    return {
+      /** Bytes that have left for the PC (not those still waiting on a slow link). */
+      get bytes() { return Math.max(0, bytes - size - bufferedOf(workerId)); },
+      async out(b) {
+        buf.push(b); size += b.length; bytes += b.length;
+        while (size >= CHUNK) {
+          const all = Buffer.concat(buf);
+          buf = [all.subarray(CHUNK)]; size = all.length - CHUNK;
+          await piece(all.subarray(0, CHUNK), false);
+        }
+      },
+      async keepalive(every) { if (now() - sentAt >= every) await piece(Buffer.alloc(0), false); },
+      async end(extra = {}) { const data = Buffer.concat(buf); buf = []; size = 0; await piece(data, true, extra); },
+      /** Not awaited, never throws: the PC may be the thing that is gone. */
+      fail(why) { try { sendTo(workerId, { type, [idKey]: id, seq: seq++, b64: '', last: true, error: String(why).slice(0, 600) }); } catch { /* gone */ } },
+    };
   }
 
-  // `as` (a chat's folder, not a job): { root, type, idKey } and no job to fail.
-  async function serveBundle(j, have, as = null) {
+  /** Does this PC's worker take a last piece with `error` (and `skipped`)? Older ones would unpack what came and call it complete. */
+  const takesErrors = (workerId) => { const w = workerOf(workerId); return !!(w && Array.isArray(w.caps) && w.caps.includes('source-errors')); };
+  const pcName = (workerId) => { const w = workerOf(workerId); return (w && w.name) || 'the PC'; };
+
+  /**
+   * The code could not be sent (a bundle that cannot be made, a copy that
+   * broke off): end it NOW, with the reason. The PC used to hear nothing and
+   * sat out its 10-minute wait, to report a timeout that named nothing.
+   *
+   * A worker that knows `error` is told with a last piece carrying it. An
+   * older one ignores that field and would take a broken stream for a whole
+   * one, so it is stopped instead (job.cancel; for a chat, the chat's own
+   * `stop`). Either way the job, or the chat being started, ends here and now
+   * with `why`; it does not wait for the PC to say so.
+   */
+  function failSource(j, as, stream, why) {
+    log(`[workers] ${as ? 'chat' : 'job'} ${j.id}: ${why}`);
+    if (takesErrors(j.workerId)) stream.fail(why);
+    else if (as) { try { as.stop?.(); } catch { /* gone */ } }
+    else sendTo(j.workerId, { type: 'job.cancel', job: j.id });
+    if (as) { try { as.fail?.(why); } catch (err) { log(`[workers] chat ${j.id}: ${err.message}`); } }
+    else finish(j, 'error', { error: why });
+  }
+
+  // `need`: what the PC asked with (bundleNeed above; a bare `have` string too).
+  // `as` (a chat's folder, not a job): { root, type, idKey, fail, stop } and no job to fail.
+  async function serveBundle(j, need, as = null) {
     const root = as ? as.root : live.get(j.id)?.projectPath;
     if (!root) return;
     const tmp = join(tmpdir(), `crundi-bundle-${j.id}-${randomBytes(3).toString('hex')}.bundle`);
-    const ref = j.git.branch ? `refs/heads/${j.git.branch}` : 'HEAD';
-    // Only what the PC cannot have: not what it said it has, and not what is
-    // on GitHub already (it cloned from there). An empty result (everything
-    // is on GitHub after all) falls back to the branch on its own.
-    let args = ['bundle', 'create', tmp, ref];
-    if (/^[0-9a-f]{40}$/.test(String(have || '')) && (await git(['cat-file', '-e', `${have}^{commit}`], root)).ok) args.push(`^${have}`);
-    const hasRemotes = (await git(['for-each-ref', '--count=1', 'refs/remotes/origin/'], root)).out.trim();
-    let r = await git(hasRemotes ? [...args, '--not', '--remotes=origin'] : args, root);
-    if (!r.ok && hasRemotes) r = await git(args, root);
-    if (!r.ok && args.length > 4) r = await git(['bundle', 'create', tmp, ref], root);
-    if (!r.ok && as) { log(`[workers] no bundle for chat ${j.id}: ${r.err.slice(0, 300)}`); return; }
-    if (!r.ok) { sendTo(j.workerId, { type: 'job.cancel', job: j.id }); finish(j, 'error', { error: `Could not make a git bundle: ${r.err.slice(0, 300)}` }); return; }
+    const stream = chunker(j.workerId, as ? as.type : 'job.bundle', j.id, as ? as.idKey : 'job');
     try {
-      await sendChunks(j.workerId, as ? as.type : 'job.bundle', j.id, async (out) => {
-        for await (const b of createReadStream(tmp, { highWaterMark: 256 * 1024 })) await out(b);
-      }, {}, as ? as.idKey : 'job');
-      if (j.notes) j.notes.push('Commits GitHub does not have yet were sent from the server.');
-    } catch (err) { log(`[workers] bundle for ${j.id}: ${err.message}`); }
+      const r = await makeBundle(root, j.git, need, tmp);
+      if (!r.ok) { failSource(j, as, stream, `Could not make a git bundle: ${r.error}`); return; }
+      for await (const b of createReadStream(tmp, { highWaterMark: 256 * 1024 })) await stream.out(b);
+      await stream.end();
+      if (j.notes && !j.notes.includes(BUNDLE_NOTE)) j.notes.push(BUNDLE_NOTE);
+    } catch (err) { failSource(j, as, stream, `Could not send the commits to ${pcName(j.workerId)}: ${err.message}`); }
     finally { try { unlinkSync(tmp); } catch { /* gone */ } }
   }
 
@@ -295,39 +492,101 @@ export function createJobs({ dataDir, now = () => Date.now(), sendTo, bufferedOf
     return hash;
   }
 
+  /**
+   * Send a PC the project as a copy: what is new or changed against `theirs`
+   * (its manifest), as a tar, plus the paths to remove.
+   *
+   * A file this server cannot read, or that is gone by the time it is read,
+   * is left out and named afterwards (a chat line, a job's note); the copy
+   * carries on, and the file is tried again next time. A copy that cannot
+   * finish at all ends the job or chat at once (failSource). While it runs it
+   * says how far it is, and keeps the PC's wait from running out.
+   */
   async function serveCopy(j, theirs, as = null) {
     const root = as ? as.root : live.get(j.id)?.projectPath;
     if (!root) return;
-    const files = await projectFiles(root);
-    const mine = new Set(files);
-    const send = [];
-    let bytes = 0;
-    for (const rel of files) {
-      let st; try { st = lstatSync(join(root, rel)); } catch { continue; }
-      const t = theirs && theirs[rel];
-      const size = st.isSymbolicLink() ? 0 : st.size;
-      const same = Array.isArray(t) && t[0] === size && t[1] === await hashOf(join(root, rel), st);
-      if (!same) { send.push(rel); bytes += size; }
-    }
-    const ck = `${j.workerId}:${j.project}`;
-    const before = new Set(copies[ck] || []);
-    const removed = Object.keys(theirs || {}).filter(p => !mine.has(p) && before.has(p)).slice(0, 100_000);
-    j.copy = { files: files.length, sent: send.length, bytes, removed: removed.length };
+    const pc = pcName(j.workerId);
+    // What to say while the link is slow: set once the sending starts.
+    let waiting = null;
+    const stream = chunker(j.workerId, as ? as.type : 'job.files', j.id, as ? as.idKey : 'job', () => { if (waiting) waiting(); });
+    // How far it is: at most once per copyProgressMs, and nothing at all for a
+    // copy that is over before the first of those is due.
+    let saidAt = now(), said = false;
+    const say = (p) => {
+      if (now() - saidAt < copyProgressMs) return;
+      saidAt = now(); said = true;
+      if (as) { try { as.progress?.(p); } catch { /* a listener */ } }
+      else if (!FINISHED.has(j.state)) { j.detail = copyProgressText(p, pc); changed(); }
+    };
     try {
-      await sendChunks(j.workerId, as ? as.type : 'job.files', j.id, (out) => writeTar(root, send, out), { removed }, as ? as.idKey : 'job');
-      copies[ck] = files; saveCopies();
-    } catch (err) { log(`[workers] copy for ${j.id}: ${err.message}`); }
+      const skipped = [];
+      const files = await projectFiles(root, skipped);
+      const mine = new Set(files);
+      const send = [];
+      let bytes = 0, checked = 0;
+      for (const rel of files) {
+        checked++;
+        // Not there is nothing to say (git lists a tracked file that was
+        // deleted from the folder); a file that cannot even be looked at is.
+        let st; try { st = lstatSync(join(root, rel)); } catch (err) { if (err.code !== 'ENOENT' && err.code !== 'ENOTDIR') skipped.push({ path: rel, reason: fileProblem(err) }); continue; }
+        const t = theirs && theirs[rel];
+        const size = st.isSymbolicLink() ? 0 : st.size;
+        let same = false;
+        if (Array.isArray(t) && t[0] === size) {
+          // Only a file the PC already has at this size is read here, to compare.
+          try { same = t[1] === await hashOf(join(root, rel), st); }
+          catch (err) { skipped.push({ path: rel, reason: fileProblem(err) }); continue; }
+          say({ phase: 'checking', files: checked, totalFiles: files.length, bytes: 0, totalBytes: 0 });
+          await stream.keepalive(copyKeepaliveMs);
+        }
+        if (!same) { send.push(rel); bytes += size; }
+      }
+      const ck = `${j.workerId}:${j.project}`;
+      const before = new Set(copies[ck] || []);
+      // What the PC has from the last copy and the project no longer has goes
+      // there. Never a file inside a folder the copy does not carry (.venv,
+      // .gradle ...): a PC that got one with an earlier copy, when such
+      // folders were still sent, keeps it whole. It is its cache now.
+      const removed = Object.keys(theirs || {}).filter(p => !mine.has(p) && before.has(p) && !copyExcluded(p)).slice(0, 100_000);
+      let sentFiles = 0;
+      const progress = () => say({ phase: 'sending', files: sentFiles, totalFiles: send.length, bytes: Math.min(stream.bytes, bytes), totalBytes: bytes });
+      waiting = progress;
+      const tar = await writeTar(root, send, async (b) => { await stream.out(b); progress(); }, { skipped, onFile: () => { sentFiles++; } });
+      // Padded out after its header had gone: what the PC unpacked there is
+      // not the file, so it removes it rather than keep a look-alike.
+      for (const p of tar.damaged) if (!removed.includes(p)) removed.push(p);
+      const toSend = new Set(send);
+      j.copy = { files: files.length, sent: send.length - skipped.filter(x => toSend.has(x.path)).length, bytes, removed: removed.length, skipped: skipped.length };
+      await stream.end({ removed, ...(skipped.length ? { skipped: skipped.slice(0, 200), skippedCount: skipped.length } : {}) });
+      // Not what was skipped: the PC does not have it, so there is nothing of it to keep track of.
+      const left = new Set(skipped.map(x => x.path));
+      copies[ck] = left.size ? files.filter(f => !left.has(f)) : files; saveCopies();
+      if (skipped.length) {
+        const text = notCopiedText(skipped, pc);
+        log(`[workers] ${as ? 'chat' : 'job'} ${j.id}: ${text}`);
+        if (as) { try { as.skipped?.(skipped, text); } catch { /* a listener */ } }
+        else if (j.notes && !j.notes.includes(text)) j.notes.push(text);
+      }
+    } catch (err) {
+      failSource(j, as, stream, `Could not copy the project to ${pc}: ${err.message}`);
+    } finally {
+      if (said && as) { try { as.progress?.(null); } catch { /* a listener */ } }
+      if (said && !as && /^(Copying|Comparing) the project/.test(j.detail || '')) j.detail = '';
+    }
     if (!as) { save(); changed(); }
   }
 
   /**
    * A chat's folder on a PC, prepared like a job's (src/workers-chats.js):
-   * `kind` 'bundle' (have) or 'copy' (theirs, the PC's manifest). `c` is
+   * `kind` 'bundle' (the PC's need message) or 'copy' (theirs, the PC's manifest). `c` is
    * { id, workerId, project, git, root }; answered with `type` chunks keyed by `idKey`.
+   * The rest of the last argument is how the chat hears of it (see `as` below).
    */
-  function serveSource(kind, c, arg, { type, idKey = 'chat' } = {}) {
+  function serveSource(kind, c, arg, { type, idKey = 'chat', fail = null, stop = null, progress = null, skipped = null } = {}) {
     const j = { id: c.id, workerId: c.workerId, project: c.project, git: c.git || { branch: '' } };
-    const as = { root: c.root, type, idKey };
+    // fail(why): end the chat; stop(): tell an older worker to stop waiting;
+    // progress(p | null) and skipped(list, text): for the chat to show.
+    const as = { root: c.root, type, idKey, fail, stop, progress, skipped };
     return kind === 'bundle' ? serveBundle(j, arg, as) : serveCopy(j, arg || {}, as);
   }
 
@@ -385,13 +644,14 @@ export function createJobs({ dataDir, now = () => Date.now(), sendTo, bufferedOf
         if (ph === 'running' && !j.runningAt) j.runningAt = iso();
         save(); changed(); return;
       }
-      case 'job.need': if (m.kind === 'bundle' && j.git) serveBundle(j, m.have); return;
+      case 'job.need': if (m.kind === 'bundle' && j.git) serveBundle(j, m); return;
       case 'job.manifest': serveCopy(j, m.files && typeof m.files === 'object' ? m.files : {}); return;
       case 'job.out': if (typeof m.b64 === 'string') { appendLog(j, m.off, Buffer.from(m.b64, 'base64')); changed(); } return;
       case 'job.exit':
         Object.assign(j, { exitCode: typeof m.code === 'number' ? m.code : null, durationMs: typeof m.durationMs === 'number' ? m.durationMs : null, timedOut: !!m.timedOut, cancelled: !!m.cancelled || j.cancelled });
         // Failed before the command ran (the clone, the copy, a bad cwd): the PC says why.
-        if (m.error) j.error = str(m.error, 600);
+        // (Not for a job the server already ended with its own reason.)
+        if (m.error && !FINISHED.has(j.state)) j.error = str(m.error, 600);
         if (!FINISHED.has(j.state)) j.state = 'collecting';
         save(); changed(); return;
       case 'job.artifact': artifactChunk(j, m); return;
@@ -410,7 +670,14 @@ export function createJobs({ dataDir, now = () => Date.now(), sendTo, bufferedOf
       if (!j || j.workerId !== w.id) continue;
       known.add(j.id);
       if (j.state === 'lost') { j.state = x.state === 'finished' ? 'collecting' : 'running'; j.error = ''; }
-      if (FINISHED.has(j.state)) continue;
+      if (FINISHED.has(j.state)) {
+        // Over here, still going there: the server ended it while the PC was
+        // away (a copy that broke off when the link dropped) and now takes
+        // the PC for free, but the PC would refuse the next job as "already
+        // running one". Tell it to stop. (Not a job it has finished too.)
+        if (x.state !== 'finished') sendTo(w.id, { type: 'job.cancel', job: j.id });
+        continue;
+      }
       const l = live.get(j.id);
       if (l && l.lostTimer) { clearTimeout(l.lostTimer); l.lostTimer = null; }
       j.offline = false;
@@ -487,5 +754,14 @@ export function createJobs({ dataDir, now = () => Date.now(), sendTo, bufferedOf
 
   function dispose() { clearInterval(sweepTimer); for (const l of live.values()) if (l.lostTimer) clearTimeout(l.lostTimer); if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; try { writeFileSync(FILE, JSON.stringify({ jobs }, null, 1)); } catch { /* fine */ } } }
 
-  return { run, serveSource, onMessage, onHello, onDrop, view: (id, t) => view(byId.get(id), t), wait, cancel, list, tail, busyWorkers, dispose, get: (id) => byId.get(id) || null, FINISHED };
+  /** The copy of a project on a PC was removed there (a storage cleanup): nothing of it is on record any more. */
+  function forgetCopy(workerId, project) {
+    const ck = `${workerId}:${project}`;
+    if (!(ck in copies)) return false;
+    delete copies[ck]; saveCopies();
+    return true;
+  }
+  return { run, serveSource, onMessage, onHello, onDrop, view: (id, t) => view(byId.get(id), t), wait, cancel, list, tail, busyWorkers, dispose, get: (id) => byId.get(id) || null, FINISHED, forgetCopy, copiedTo: (workerId, project) => (copies[`${workerId}:${project}`] || []).length,
+    /** The projects this server has a record of having copied to that PC. */
+    copiesOn: (workerId) => Object.keys(copies).filter(k => k.startsWith(`${workerId}:`)).map(k => k.slice(String(workerId).length + 1)) };
 }

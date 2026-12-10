@@ -300,11 +300,21 @@ class WorkbenchController(
 
     override fun rename(v: PaneView) { renaming = v }
 
+    /** A rename by the person: theirs from then on. Not sent when nothing was changed (TitleBy.toSend). */
     fun applyRename(v: PaneView, title: String) {
         val id = v.paneId ?: return
-        val t = title.trim().take(80)
-        if (t.isEmpty()) return
+        val t = mv.obitech.crundi.ui.chats.TitleBy.toSend(v.title, title) ?: return
         act("Rename failed") { if (v.kind == PaneKind.Chat) api?.chats?.rename(id, t) else api?.terminals?.rename(id, t) }
+    }
+
+    /** "Let Claude name it": the person gives the pane's title back. */
+    fun letClaudeName(v: PaneView) {
+        val id = v.paneId ?: return
+        val chat = v.kind == PaneKind.Chat
+        act("Could not give the title back to Claude") {
+            val a = if (chat) api?.chats?.autoTitle(id) else api?.terminals?.autoTitle(id)
+            if (a != null) notice = mv.obitech.crundi.ui.chats.TitleBy.words(a, chat)
+        }
     }
 
     /**

@@ -24,6 +24,8 @@ struct Term {
     master: Box<dyn MasterPty + Send>,
     input: std::sync::mpsc::Sender<Vec<u8>>,
     killer: Box<dyn ChildKiller + Send + Sync>,
+    /// The folder it was opened in (in use while it is open: storage.rs).
+    cwd: PathBuf,
 }
 
 /// The default shell: PowerShell (pwsh, else Windows PowerShell), else cmd on
@@ -77,6 +79,11 @@ impl Terminals {
         self.terms.lock().unwrap().len()
     }
 
+    /// The folders open terminals were opened in.
+    pub fn cwds(&self) -> Vec<PathBuf> {
+        self.terms.lock().unwrap().values().map(|t| t.cwd.clone()).collect()
+    }
+
     fn error(&self, r: &str, e: impl std::fmt::Display) {
         send(&self.out, json!({"type": "term.error", "ref": r, "error": e.to_string()}));
     }
@@ -113,7 +120,7 @@ impl Terminals {
         let pair = native_pty_system().openpty(size)?;
         let mut cmd = CommandBuilder::new(&self.shell[0]);
         cmd.args(&self.shell[1..]);
-        cmd.cwd(cwd);
+        cmd.cwd(&cwd);
         if !cfg!(windows) {
             cmd.env("TERM", "xterm-256color");
         }
@@ -159,7 +166,7 @@ impl Terminals {
 
         self.terms.lock().unwrap().insert(
             r.to_string(),
-            Term { master: pair.master, input: in_tx, killer },
+            Term { master: pair.master, input: in_tx, killer, cwd },
         );
 
         let out = self.out.clone();

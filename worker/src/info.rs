@@ -291,6 +291,24 @@ pub struct InfoInputs {
     pub paused: bool,
 }
 
+/// Free and total bytes of the file system holding `path` (0, 0 when unknown).
+pub fn disk_bytes(path: &Path) -> (u64, u64) {
+    let canon = plain_path(&std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()));
+    let mut best: Option<(usize, u64, u64)> = None;
+    if let Ok(disks) = sysinfo::Disks::new_with_refreshed_list() {
+        for d in disks.iter() {
+            let mp = d.mount_point();
+            if under_mount(&canon, mp) {
+                let depth = mp.components().count();
+                if best.map_or(true, |(b, _, _)| depth > b) {
+                    best = Some((depth, d.available_space(), d.total_space()));
+                }
+            }
+        }
+    }
+    best.map(|(_, f, t)| (f, t)).unwrap_or((0, 0))
+}
+
 /// Disk free/total of the file system holding `path`.
 fn disk_of(path: &Path) -> Disk {
     let canon = plain_path(&std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()));

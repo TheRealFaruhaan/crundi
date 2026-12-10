@@ -137,7 +137,12 @@ jobs:
 
   server-linux:
     name: Linux server tarball
-    runs-on: ubuntu-latest
+    # Pinned, not ubuntu-latest: node_modules is compiled HERE and shipped, and
+    # native code links against the runner's glibc. 24.04 (glibc 2.39) is the
+    # oldest Linux Crundi supports. When ubuntu-latest moved to 26.04, the
+    # node-pty in 1.21.8-dev.11 needed GLIBC_2.42 and no terminal opened on a
+    # 24.04 server. The glibc step below fails the job if this ever slips.
+    runs-on: ubuntu-24.04
     # A job that hangs should die in minutes, not burn six hours of the
     # default. A test with an unbounded scan hung every Windows job here.
     timeout-minutes: 25
@@ -177,7 +182,16 @@ jobs:
           # built against. install.sh compares it and rebuilds if it differs
           # rather than shipping modules that will not load.
           node -p 'process.versions.modules' > .prebuilt
-          node -e "require('node-pty'); console.log('node-pty loads')"
+          # Every native module the server ships must load, here at least.
+          # install.sh runs the same check on the machine it installs on.
+          node scripts/check-native.mjs --strict
+
+      # Loading here proves nothing about an older system: a module built
+      # against this runner's glibc loads on this runner. So read what every
+      # native file in the tree asks for, and fail if one needs more than
+      # Ubuntu 24.04 has (glibc 2.39, GLIBCXX_3.4.33).
+      - name: No native code needs a newer glibc than Ubuntu 24.04 has
+        run: node scripts/check-glibc.mjs staging/crundi
 
       - name: Verify the tree runs from a clean shell
         run: |
@@ -316,7 +330,9 @@ jobs:
       matrix:
         include:
           - { os: windows-latest, label: windows-x64, bin: crundi-worker.exe }
-          - { os: ubuntu-latest, label: linux-x64, bin: crundi-worker }
+          # Pinned for the same reason as the server tarball: the binaries link
+          # against the runner's glibc, and 24.04 is the oldest Linux supported.
+          - { os: ubuntu-24.04, label: linux-x64, bin: crundi-worker }
           - { os: macos-latest, label: macos-arm64, bin: crundi-worker }
     steps:
       - uses: actions/checkout@v4
@@ -335,6 +351,12 @@ jobs:
           VER=$(node -p "require('./package.json').version")
           export CRUNDI_WORKER_VERSION="$VER"
           cargo build --release --manifest-path worker/Cargo.toml
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            cargo build --release --manifest-path worker/Cargo.toml --no-default-features --target-dir worker/target-headless
+            # Before either is packed: neither the tray build nor the headless
+            # one may need a newer glibc than Ubuntu 24.04 has.
+            node scripts/check-glibc.mjs worker/target/release/crundi-worker worker/target-headless/release/crundi-worker
+          fi
           mkdir -p out
           if [ "${{ runner.os }}" = "Windows" ]; then
             cp worker/target/release/crundi-worker.exe "out/crundi-worker-${VER}-${{ matrix.label }}.exe"
@@ -342,7 +364,6 @@ jobs:
             tar -C worker/target/release -czf "out/crundi-worker-${VER}-${{ matrix.label }}.tar.gz" crundi-worker
           fi
           if [ "${{ runner.os }}" = "Linux" ]; then
-            cargo build --release --manifest-path worker/Cargo.toml --no-default-features --target-dir worker/target-headless
             tar -C worker/target-headless/release -czf "out/crundi-worker-${VER}-linux-x64-headless.tar.gz" crundi-worker
           fi
           ls -la out

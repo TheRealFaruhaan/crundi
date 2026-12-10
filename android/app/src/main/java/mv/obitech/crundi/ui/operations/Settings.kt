@@ -17,6 +17,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -187,18 +189,29 @@ class ServerPageEvents(
     val onBack: () -> Unit = {},
 )
 
+/** How often the Server page asks again while an update is running (the web page's interval). */
+private const val UPDATE_POLL_MS = 5_000L
+
 @Composable
 fun ServerPageRoute() {
     val api = LocalAppServices.current.api
     val nav = LocalNavigator.current
     val actions = rememberActions()
     var force by remember { mutableStateOf(false) }
-    val update = rememberLoad(force) { api.system.update(force) }
+    // Set by the reloads below: they ask for the status only, not for GitHub to be asked again each time.
+    val quiet = remember { booleanArrayOf(false) }
+    val update = rememberLoad(force) { api.system.update(force && !quiet[0]) }
     val claude = rememberLoad(force) { api.system.claude(force) }
+    // While an update runs the server restarts underneath: keep asking, as the web page does, so the
+    // new version, or why the update stopped, shows by itself. A failed answer keeps what was shown.
+    val applying = update.value.valueOrNull?.update?.applying == true
+    LaunchedEffect(applying) {
+        while (applying) { delay(UPDATE_POLL_MS); quiet[0] = true; update.reload() }
+    }
     ServerPageScreen(
         ServerPageState(update.value, claude.value, actions.busy, actions.note),
         ServerPageEvents(
-            onCheck = { if (force) { update.reload(); claude.reload() } else force = true },
+            onCheck = { quiet[0] = false; if (force) { update.reload(); claude.reload() } else force = true },
             onApply = { actions.run("apply", "Updating to ${update.value.valueOrNull?.update?.latest}", update::reload) { api.system.applyUpdate() } },
             onChannel = { c -> actions.run("channel", if (c == "dev") "Dev releases on" else "Production releases", update::reload) { api.system.setUpdateChannel(c) } },
             onRestart = { actions.run("restart", "Restarting…") { api.system.restart() } },
@@ -239,6 +252,11 @@ fun ServerPageScreen(state: ServerPageState, events: ServerPageEvents = ServerPa
                             style = CrundiType.Small.copy(color = if (u.available) CrundiColors.AccentHover else CrundiColors.TextSecondary),
                         )
                         if (u.blocker.isNotEmpty()) Text(u.blocker, style = CrundiType.Small.copy(color = CrundiColors.Yellow))
+                        // An update that did not finish: the server's sentence as it is (it says whether
+                        // nothing was installed, or it was and needs a restart). The old version is still running.
+                        u.failure?.takeIf { !u.applying && it.reason.isNotEmpty() }?.let { f ->
+                            Text(f.reason, style = CrundiType.Small.copy(color = CrundiColors.Red))
+                        }
                         @OptIn(ExperimentalLayoutApi::class)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             CrundiButton(if (u.available) "Check" else "Check now", events.onCheck, icon = "refresh")

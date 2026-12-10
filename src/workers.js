@@ -19,6 +19,7 @@ import { randomBytes, createHash, timingSafeEqual, randomInt } from 'node:crypto
 import { WebSocketServer } from 'ws';
 import { createJobs } from './workers-jobs.js';
 import { createChats } from './workers-chats.js';
+import { createWorkerStorage } from './workers-storage.js';
 
 export const LINK_PATH = '/api/workers/link';
 export const JOIN_PATH = '/api/workers/join';
@@ -144,7 +145,7 @@ export function cleanLabels(v) {
   return out;
 }
 
-export function createWorkersService({ dataDir, file, now = () => Date.now(), serverVersion = '', onChange = () => {}, log = () => {}, onJob = () => {}, mcpApi = () => ({ url: '', key: '' }), chatsOptions = {} } = {}) {
+export function createWorkersService({ dataDir, file, now = () => Date.now(), serverVersion = '', onChange = () => {}, log = () => {}, onJob = () => {}, onPull = () => {}, onStorage = () => {}, describeChat = () => null, endChat = null, storageOptions = {}, mcpApi = () => ({ url: '', key: '' }), chatsOptions = {}, jobsOptions = {} } = {}) {
   const FILE = file || join(dataDir, 'workers.json');
   let d = { version: 1, workers: [] };
   try { const raw = JSON.parse(readFileSync(FILE, 'utf8')); if (Array.isArray(raw.workers)) d = { version: 1, workers: raw.workers }; } catch { /* first run */ }
@@ -292,7 +293,9 @@ export function createWorkersService({ dataDir, file, now = () => Date.now(), se
 
   // ── Jobs (phase 2: commands on a PC; src/workers-jobs.js) ──
   const jobs = createJobs({
+    ...jobsOptions,   // tests: copyProgressMs, copyKeepaliveMs
     dataDir: dataDir || join(FILE, '..'), now, log, changed, onJob: (id, final) => onJob(id, final),
+    workerOf: (id) => { const w = byId(String(id || '')); const l = w ? links.get(w.id) : null; return w ? { id: w.id, name: w.name, caps: l ? l.caps : [] } : null; },
     sendTo, bufferedOf: (id) => links.get(id)?.ws.bufferedAmount || 0,
     candidates: () => d.workers.filter(w => !w.revoked).map(w => {
       const l = links.get(w.id);
@@ -311,6 +314,9 @@ export function createWorkersService({ dataDir, file, now = () => Date.now(), se
   const chats = createChats({
     ...chatsOptions,   // tests: pullGraceMs, pullTries
     dataDir: dataDir || join(FILE, '..'), now, log, changed, sendTo, api: mcpApi,
+    // A "bring back" someone started moved on (how far, or how it ended): to every screen of the owner.
+    onPull: (chat, pull) => { try { onPull(chat, pull); } catch { /* a listener */ } },
+    titleOf: (chat) => { try { const d = describeChat(chat); return (d && d.title) || ''; } catch { return ''; } },
     serveSource: (...a) => jobs.serveSource(...a),
     bufferedOf: (id) => links.get(id)?.ws.bufferedAmount || 0,
     worker: (id) => {
@@ -319,6 +325,22 @@ export function createWorkersService({ dataDir, file, now = () => Date.now(), se
       const l = links.get(w.id);
       return { id: w.id, name: w.name, online: !!(l && l.hello), caps: l ? l.caps : [], allowChats: w.allowChats !== false, paused: !!w.paused, info: w.info };
     },
+  });
+
+  // ── Storage (what Crundi keeps on a PC, and cleaning it up; src/workers-storage.js) ──
+  const storage = createWorkerStorage({
+    ...storageOptions,   // tests: answerMs, endWaitMs
+    dataDir: dataDir || join(FILE, '..'), now, log, sendTo, chats, jobs,
+    worker: (id) => {
+      const w = byId(String(id || ''));
+      if (!w || w.revoked) return null;
+      const l = links.get(w.id);
+      return { id: w.id, name: w.name, online: !!(l && l.hello), caps: l ? l.caps : [] };
+    },
+    describeChat: (chat) => { try { return describeChat(chat); } catch { return null; } },
+    endChat: endChat ? (chat) => endChat(chat) : null,
+    // A report came, or a cleanup moved on: to every screen of the owner.
+    onEvent: (id, st) => { try { onStorage(id, st); } catch { /* a listener */ } },
   });
 
   function attach(ws, w) {
@@ -349,7 +371,7 @@ export function createWorkersService({ dataDir, file, now = () => Date.now(), se
     if (links.get(id) === link) links.delete(id);
     const w = byId(id);
     if (w) { w.lastSeenAt = new Date(now()).toISOString(); if (link.hello && why !== 'replaced') event(w, 'disconnected'); save(); }
-    if (link.hello) { jobs.onDrop(id); chats.onDrop(id); if (why !== 'replaced') told(id, false); }
+    if (link.hello) { jobs.onDrop(id); chats.onDrop(id); storage.onDrop(id); if (why !== 'replaced') told(id, false); }
     for (const [ref, t] of terms) {
       if (t.workerId !== id) continue;
       terms.delete(ref);
@@ -379,6 +401,7 @@ export function createWorkersService({ dataDir, file, now = () => Date.now(), se
         if (update) event(w, 'update-offered', { version: update.version });
         if (link.caps.includes('jobs')) jobs.onHello(w, m.jobs);
         if (link.caps.includes('chats')) chats.onHello(w, m.chats);
+        if (link.caps.includes('storage')) storage.onBack(w.id);
         told(w.id, true);
         changed();
         return;
@@ -411,7 +434,8 @@ export function createWorkersService({ dataDir, file, now = () => Date.now(), se
         // A chat's folder may be prepared in job words, with the chat's id.
         if (m.type.startsWith('job.') && link.caps.includes('chats') && chats.isChatId(m.job)) { chats.onMessage(w, m); return; }
         if (m.type.startsWith('job.')) { jobs.onMessage(w, m); return; }
-        if ((m.type.startsWith('chat.') || m.type === 'mcp.list' || m.type === 'mcp.call') && link.caps.includes('chats')) { chats.onMessage(w, m); return; }
+        if (m.type.startsWith('storage.') && link.caps.includes('storage')) { storage.onMessage(w, m); return; }
+        if ((m.type.startsWith('chat.') || m.type === 'mcp.list' || m.type === 'mcp.call' || m.type === 'mcp.file') && link.caps.includes('chats')) { chats.onMessage(w, m); return; }
         return;   // newer worker, older server
     }
   }
@@ -451,7 +475,28 @@ export function createWorkersService({ dataDir, file, now = () => Date.now(), se
     if (a === 'job-log') { const v = jobs.view(String(body.job || ''), Math.min(1024 * 1024, Number(body.tailBytes) || 65536)); return v ? { ok: true, job: v } : { ok: false, status: 404, error: 'No such job.' }; }
     if (a === 'job-cancel') return jobs.cancel(String(body.job || ''));
     // A chat on a PC: bring its work back now ("Bring changes back"), and where it is.
+    // 'chat-pull' is the old way: it answers when the pull is over (and so
+    // fails a client whose request times out first). It leaves on the PC what
+    // the automatic pull leaves (caches, and what was unticked for the chat).
     if (a === 'chat-pull') return chats.pull(String(body.chat || ''), { waitOffline: false });
+    // The new way (capability 'pc-pull'): look first, choose, start, and hear
+    // how it goes over the live connection ({type:"pc-pull"} / SSE 'pc-pull').
+    if (a === 'chat-pull-preview') return chats.previewPull(String(body.chat || ''));
+    if (a === 'chat-pull-start') return chats.startPull(String(body.chat || ''), { leave: body.leave, take: body.take, all: body.all === true });
+    if (a === 'chat-pull-status') return chats.pullStatus(String(body.chat || ''));
+    if (a === 'chat-pull-cancel') return chats.cancelPull(String(body.chat || ''));
+    // What Crundi keeps on a PC, and cleaning it up (capability 'worker-storage').
+    // 'worker-storage' starts a scan and answers at once with the last report;
+    // the fresh one, and a cleanup's results, arrive as {type:"worker-storage"}
+    // on the UI websocket and the SSE event 'worker-storage'. 'worker-storage-status'
+    // says how it is going, or how the last one ended.
+    if (a === 'worker-storage' || a === 'worker-storage-status' || a === 'worker-storage-clean') {
+      const w = byId(String(body.id || ''));
+      if (!w || w.revoked) return { ok: false, status: 404, error: 'No such PC.' };
+      if (a === 'worker-storage') return storage.scan(w.id);
+      if (a === 'worker-storage-status') return storage.status(w.id);
+      return storage.clean(w.id, body);
+    }
     if (a === 'chat-info') { const v = chats.view(String(body.chat || '')); return v ? { ok: true, chat: v } : { ok: false, status: 404, error: 'That chat does not run on a PC.' }; }
     if (a === 'chat-places') return { ok: true, places: chats.offer(d.workers.filter(w => !w.revoked).map(w => { const l = links.get(w.id); return { id: w.id, name: w.name, online: !!(l && l.hello), caps: l ? l.caps : [], allowChats: w.allowChats !== false, info: w.info }; })) };
     if (a === 'join-self') {
@@ -583,6 +628,7 @@ export function createWorkersService({ dataDir, file, now = () => Date.now(), se
   function dispose() {
     jobs.dispose();
     chats.dispose();
+    storage.dispose();
     for (const [, l] of links) { try { l.ws.close(1001, 'server stopping'); } catch { /* gone */ } }
     links.clear();
     if (saveTimer) save(true);
@@ -626,11 +672,13 @@ export function createWorkersService({ dataDir, file, now = () => Date.now(), se
   const pullChat = (chatId, opts) => chats.pullChat(chatId, opts);
   // Bring a live chat's folder on the PC up to the server folder's head (in place).
   const syncChat = (chatId, opts) => chats.syncChat(chatId, opts);
+  // Why a chat on a PC ended, when it gave a reason (chats.endOf).
+  const chatEnd = (chatId) => chats.endOf(chatId);
   const workersApi = Object.freeze({
-    pullChat, syncChat,
+    pullChat, syncChat, chatEnd,
     chats: Object.freeze({ pullChat }),
     resolve, isOnline, onChange: onPresence,
   });
 
-  return { handlePublic, handleUpgrade, handleApi, act, list, uiTerminals, mcpList, mcpRun, mcpJob, jobs, chats, workersApi, dispose, isOnline, resolve };
+  return { handlePublic, handleUpgrade, handleApi, act, list, uiTerminals, mcpList, mcpRun, mcpJob, jobs, chats, storage, workersApi, dispose, isOnline, resolve };
 }

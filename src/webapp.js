@@ -42,7 +42,7 @@ import { claimedSessionIds } from './claude-sessions.js';
 import * as kanban from './kanban-store.js';
 import * as factoryStore from './factory-store.js';
 import { validateFactory } from './factory-model.js';
-import { createFactoryRunner, claudeUiAgents, factoryLiveCard } from './factory-runner.js';
+import { createFactoryRunner, claudeUiAgents, factoryLiveCard, UNFINISHED as FACTORY_UNFINISHED } from './factory-runner.js';
 import { authoriseSecretUse } from './factory-secrets.js';
 import { createChatSecretVault, grantChatSecrets, preauthorisedAsk, parseDuration, PREAUTH_PRESETS } from './chat-secrets.js';
 import * as factoryCleanup from './factory-cleanup.js';
@@ -1057,6 +1057,47 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     serverVersion: APP_VERSION,
     log: (m) => console.log(m),
     onJob: (id, final) => onJobUpdate(id, final),
+    // "Bring changes back" from a chat on a PC, as it goes and when it ends:
+    // to every page and app of the owner (the chat page takes the one whose id
+    // is its chat). What a dropped request missed, chat-pull-status answers.
+    onPull: (chat, pull) => {
+      try { broadcastOwnerSSE('pc-pull', { chat, pull }); } catch { /* not up yet */ }
+      const text = JSON.stringify({ type: 'pc-pull', id: chat, pull });
+      for (const s of ownerSockets) { try { if (s.readyState === 1) s.send(text); } catch { /* closing */ } }
+    },
+    // What Crundi keeps on a PC (a fresh report, a cleanup moving on): to every
+    // page and app of the owner. What a dropped request missed,
+    // worker-storage-status answers.
+    onStorage: (id, storage) => {
+      try { broadcastOwnerSSE('worker-storage', { id, storage }); } catch { /* not up yet */ }
+      const text = JSON.stringify({ type: 'worker-storage', id, storage });
+      for (const s of ownerSockets) { try { if (s.readyState === 1) s.send(text); } catch { /* closing */ } }
+    },
+    // What the rest of the server knows of a chat (or Claude terminal) whose
+    // folder is on a PC: its title, whether it is open, parked or closed,
+    // and the factory run that holds it.
+    describeChat: (chat) => {
+      const m = (claudeUi && claudeUi.meta(chat)) || (claudeTerminals && claudeTerminals.meta(chat)) || null;
+      const parked = !m && panes.has(chat) ? panes.listParked().find(p => p.id === chat) : null;
+      const out = { title: (m && (m.longTitle || m.title)) || (parked && (parked.longTitle || parked.title)) || '', state: m ? 'running' : (parked ? 'parked' : 'closed') };
+      // A factory run's chat, open or not: a step that is parked or waits for
+      // its PC is started again under the same id, in the same folder there.
+      const f = m && m.factory && typeof m.factory === 'object' ? m.factory : null;
+      const held = f && f.runId ? f : (factoryRunner && factoryRunner.runOfChat ? factoryRunner.runOfChat(chat) : null);
+      if (held && held.runId) {
+        const run = factoryRunner && factoryRunner.getRun(held.runId);
+        out.factory = { run: held.runId, name: (run && run.cr && run.cr.title) || '', alive: !!(run && FACTORY_UNFINISHED.has(run.status)) };
+      }
+      return out;
+    },
+    // A cleanup the owner confirmed for a folder whose chat is running: the
+    // chat is closed here first, the same way its close button does.
+    endChat: async (chat) => {
+      if (claudeUi && claudeUi.meta(chat)) await claudeUi.close(chat);
+      else if (claudeTerminals && claudeTerminals.meta(chat)) await claudeTerminals.close(chat);
+      try { panes.forget(chat); } catch { /* not a pane */ }
+      broadcastState();
+    },
     // A chat on a PC calls its tools here, as that chat (src/workers-chats.js).
     mcpApi: () => ({ url: (claudeUi && claudeUi.apiUrl) || '', key: internalApiKey }),
     onChange: () => {
@@ -1311,6 +1352,13 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     keepAwake: (id) => { try { return !!chatSchedule.hasPendingFor(id); } catch { return false; } },
   });
   panes.start();
+  // A pane's title, or who named it, changed (a rename by the person, an
+  // automatic title, "Let Claude name it"): its record is written down now,
+  // not at the next 30 s tick. A server killed three seconds after a rename
+  // came back with Claude's older title, free to be renamed again.
+  const saveTitles = () => { try { panes.snapshot(); } catch (err) { console.warn('[panes] could not save a title change:', err.message); } };
+  claudeUi?.onTitle?.(saveTitles);
+  claudeTerminals?.onTitle?.(saveTitles);
 
   // ─── Backups (backup.js) ───
   // Skills are files under the home directory and under each project; the store
@@ -2214,7 +2262,8 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
   // ─── Chat titles (see chat-autotitle.js) ───
   const autoTitler = createAutoTitler({
     claudeBin: () => { try { return resolveClaudeBin(); } catch { return null; } },
-    currentTitle: (id) => { const m = claudeUi && claudeUi.meta(id); return m && !m.collaborator ? m.title : null; },
+    // Not a collaborator's chat, and not a title that is held: a person who names their chat "Chat" has named it.
+    currentTitle: (id) => { const m = claudeUi && claudeUi.meta(id); return m && !m.collaborator && !m.titleHeld ? m.title : null; },
     apply: (id, title, long) => claudeUi.rename(id, title, { auto: true, long: long || '' }),
     // Claude Code's own title, asked of the chat itself; the one-off model
     // call is the fallback when it gives none.
@@ -2234,14 +2283,29 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
   // version or a fix keeps the name. Checked only when they have said
   // something new with substance since the last check, and at most every
   // RETITLE_EVERY_MS per chat: the judging reads the whole conversation, so
-  // a long chat pays for each one in usage. Not over a title the person
-  // chose, and not a collaborator's chat.
+  // a long chat pays for each one in usage. Not over a title that is held
+  // (typed by the person, or restored from a save that did not say who typed
+  // it: chat-title.js), and not a collaborator's chat. A chat whose person
+  // said "Let Claude name it" (titleWanted) and could not be named at once
+  // is named here, at its next turn end: whatever the old title was, since
+  // it was not made from the work.
   const RETITLE_EVERY_MS = 10 * 60_000;
   const retitleSeen = new Map();   // chat id -> { at, said }
   const retitleLater = new Map();  // chat id -> timer for a check the window held back
   async function maybeRetitle(id) {
     const m = claudeUi.meta(id);
-    if (!m || m.collaborator || m.titleByUser || isDefaultTitle(m.title)) return;
+    if (!m || m.collaborator || m.titleHeld || isDefaultTitle(m.title)) return;
+    if (m.titleWanted) {
+      const all = claudeUi.personText(id, { all: true });
+      const t = all ? await claudeUi.generateTitle(id, all) : null;
+      const named = t ? titlesFromChat(t) : null;
+      const now = claudeUi.meta(id);
+      if (!named || !now || now.titleHeld || !now.titleWanted) return;
+      const r = claudeUi.rename(id, named.title, { auto: true, long: named.long });
+      console.log(`[retitle] (${id}) asked for by the person: "${m.title}" -> "${named.title}"${r && r.ok ? '' : ' refused'}`);
+      if (r && r.ok) { broadcastState(); retitleLiveCards(); }
+      return;
+    }
     const said = claudeUi.personText(id);
     if (!said) return;
     const last = retitleSeen.get(id);
@@ -2267,7 +2331,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     const job = await claudeUi.isDifferentJob(id, was, named.long || named.title);
     if (!job.different) return console.log(`[retitle] (${id}) kept "${m.title}": same job as "${named.title}" (${job.answer})`);
     const now = claudeUi.meta(id);
-    if (!now || now.titleByUser || now.title !== m.title) return;   // renamed meanwhile
+    if (!now || now.titleHeld || now.title !== m.title) return;   // renamed meanwhile
     const r = claudeUi.rename(id, named.title, { auto: true, long: named.long });
     console.log(`[retitle] (${id}) "${m.title}" -> "${named.title}"${r && r.ok ? '' : ' refused'}`);
     if (r && r.ok) { broadcastState(); retitleLiveCards(); }
@@ -6442,7 +6506,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       }
     }
 
-    const termMatch = path.match(/^\/api\/terminals\/([^/]+)\/(close|resize|rename)$/);
+    const termMatch = path.match(/^\/api\/terminals\/([^/]+)\/(close|resize|rename|auto-title)$/);
     if (termMatch && req.method === 'POST') {
       const termId = decodeURIComponent(termMatch[1]);
       const action = termMatch[2];
@@ -6459,10 +6523,22 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         const result = claudeTerminals.resize(termId, body.cols, body.rows);
         return json(res, result);
       }
+      // A rename from a client is the person's: the title is theirs from
+      // then on (no automatic path replaces it), and it has no long form.
       if (action === 'rename') {
         const body = JSON.parse(await readBody(req));
         const result = claudeTerminals.rename(termId, body.title);
         broadcastState();
+        return json(res, result);
+      }
+      // "Let Claude name it" (capability 'title-by'): the person gives the
+      // title back. Answers { ok, when: 'now' | 'next-turn', title }.
+      if (action === 'auto-title') {
+        // The owner's to give back: automatic titles are not made for a collaborator.
+        if (isConfined(principal)) return json(res, { ok: false, error: 'Only the owner can give a title back to Claude. Rename it instead.' }, 403);
+        const result = claudeTerminals.letClaudeName(termId);
+        broadcastState();
+        retitleLiveCards();
         return json(res, result);
       }
     }
@@ -6596,7 +6672,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       return json(res, result);
     }
 
-    const uiMatch = path.match(/^\/api\/ui-sessions\/([^/]+)\/(send|cancel-queued|respond|answer-closed|interrupt|close|rename|permission-mode|model|history|dismiss-agents|dismiss-suggestion|dismiss-recap|aside)$/);
+    const uiMatch = path.match(/^\/api\/ui-sessions\/([^/]+)\/(send|cancel-queued|respond|answer-closed|interrupt|close|rename|permission-mode|model|history|dismiss-agents|dismiss-suggestion|dismiss-recap|aside|auto-title)$/);
     if (uiMatch) {
       const sid = decodeURIComponent(uiMatch[1]);
       const action = uiMatch[2];
@@ -6662,8 +6738,22 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       if (action === 'respond') return json(res, claudeUi.respond(sid, body));
       // Answering a question the CLI can no longer be told about directly.
       if (action === 'answer-closed') return json(res, claudeUi.answerClosed(sid, body));
+      // A rename from a client is the person's (see /api/terminals/<id>/rename).
       if (action === 'rename') {
         const result = claudeUi.rename(sid, body.title);
+        broadcastState();
+        retitleLiveCards();
+        return json(res, result);
+      }
+      // "Let Claude name it" (capability 'title-by'): the hold is cleared and
+      // Claude names the chat, at once when it can ({ when: 'now', title }),
+      // else when its next turn ends ({ when: 'next-turn' }).
+      if (action === 'auto-title') {
+        // Refused for a collaborator (and, in claude-ui, for any collaborator's
+        // chat): the namer and the title watcher never run for those, so
+        // "Claude will name it at its next turn" would not be true.
+        if (isConfined(principal)) return json(res, { ok: false, error: 'Only the owner can give a title back to Claude. Rename it instead.' }, 403);
+        const result = await claudeUi.letClaudeName(sid);
         broadcastState();
         retitleLiveCards();
         return json(res, result);

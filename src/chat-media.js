@@ -162,6 +162,14 @@ const tidyCaption = (c) => String(c || '').replace(/\s+/g, ' ').trim().slice(0, 
 const mb = (n) => (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + ' MB';
 
 /** Check one path as one kind; returns what to store, or an error. Nothing is written. */
+/**
+ * What is said of a file over its kind's limit. Also said of a file that is
+ * still on a worker PC, before any of it is sent (src/workers-chats.js).
+ */
+export function tooLargeText(kind, name, size) {
+  return `${name} is ${mb(size)}; the limit for ${kind === 'file' ? 'a file' : kind} is ${mb(LIMITS[kind])}.`;
+}
+
 function inspect(kind, path) {
   const p = String(path || '').trim();
   if (!p) return { ok: false, error: 'Give a file path.' };
@@ -169,7 +177,7 @@ function inspect(kind, path) {
   let st; try { st = statSync(p); } catch (err) { return { ok: false, error: String(err.message || err) }; }
   if (st.isDirectory()) return { ok: false, error: `${p} is a folder, not a file.` };
   if (st.size === 0) return { ok: false, error: `${p} is empty.` };
-  if (st.size > LIMITS[kind]) return { ok: false, error: `${basename(p)} is ${mb(st.size)}; the limit for ${kind === 'file' ? 'a file' : kind} is ${mb(LIMITS[kind])}.` };
+  if (st.size > LIMITS[kind]) return { ok: false, error: tooLargeText(kind, basename(p), st.size) };
   if (kind === 'file') return { ok: true, path: p, size: st.size };
   let first; try { first = head(p, 64); } catch (err) { return { ok: false, error: String(err.message || err) }; }
   if (kind === 'image') {
@@ -414,9 +422,106 @@ export function sweep(now = Date.now()) {
       let newest = 0;
       try { for (const n of readdirSync(dir)) newest = Math.max(newest, statSync(join(dir, n)).mtimeMs); } catch { continue; }
       if (now - newest > MAX_AGE_MS) { rmSync(dir, { recursive: true, force: true }); removed++; }
+      else if (base === root()) prunePcFiles(id, { now });
     }
   }
   return removed;
+}
+
+// ─── Files a worker PC sent for a tool call ───
+//
+// A chat on a PC names files that are on the PC. Before the tool runs, the
+// worker sends them here (src/workers-chats.js) and the tool is given the copy.
+// Each lives in a folder of its own, UNDER ITS OWN NAME, inside the chat's
+// media folder:
+//
+//   chat-media/<chat>/pc/<16 hex>/<the file's name on the PC>
+//
+// Its own name, so everything that says what a file is called (show_file's
+// card and download, an inbox item, the media library) says what the person
+// called it, with no tool knowing a copy was involved. Inside the chat's media
+// folder, so a copy that show_file refers to goes when the chat's media goes
+// (sweep above), and nothing here outlives its chat.
+
+const PC_DIR = 'pc';
+/** The name a file has in its slot while it is still arriving (src/workers-chats.js). */
+export const PC_PART = '.part';
+const validSlot = (n) => /^[0-9a-f]{16}$/.test(String(n || ''));
+/** An unreferenced copy this old is nobody's: the call it was for is long over. */
+export const PC_FILE_MAX_AGE_MS = 60 * 60 * 1000;
+/**
+ * The most one chat's copies may take on this server's disk. show_file used
+ * to cost nothing here (a reference to a file already on this disk); from a
+ * PC each offered file is a copy. Past this, the oldest offered files go
+ * first: their download then says the file is no longer there, as it does
+ * for any offered file that was since deleted.
+ */
+export const PC_FILES_MAX_BYTES = 4 * 1024 * 1024 * 1024;
+
+/** A new, empty folder for one file from the PC. Null when this is not a chat. */
+export function pcFileSlot(sessionId) {
+  if (!validSession(sessionId)) return null;
+  const dir = join(dirFor(sessionId), PC_DIR, randomBytes(8).toString('hex'));
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  return dir;
+}
+
+/** Remove one slot (a folder pcFileSlot made), and nothing that is not one. */
+export function dropPcFile(dir) {
+  const d = String(dir || '');
+  if (!validSlot(basename(d)) || basename(join(d, '..')) !== PC_DIR || !d.startsWith(root())) return false;
+  try { rmSync(d, { recursive: true, force: true }); return true; } catch { return false; }
+}
+
+/**
+ * Remove a chat's copies from a PC that nothing refers to any more: not the
+ * ones a show_file download still points at (files.json), and not young ones
+ * (a call may be using them right now). Returns how many went.
+ */
+export function prunePcFiles(sessionId, { now = Date.now(), maxAgeMs = PC_FILE_MAX_AGE_MS, maxBytes = PC_FILES_MAX_BYTES } = {}) {
+  if (!validSession(sessionId)) return 0;
+  const base = join(dirFor(sessionId), PC_DIR);
+  let slots = []; try { slots = readdirSync(base).filter(validSlot); } catch { return 0; }
+  if (!slots.length) return 0;
+  const used = new Set();
+  for (const ref of Object.values(readRefs(sessionId))) {
+    const p = String((ref && ref.path) || '');
+    if (p.startsWith(base)) used.add(p.slice(base.length + 1).split(/[\\/]/)[0]);
+  }
+  const sizeOf = (dir) => {
+    let n = 0;
+    try { for (const e of readdirSync(dir, { withFileTypes: true })) n += e.isDirectory() ? sizeOf(join(dir, e.name)) : statSync(join(dir, e.name)).size; } catch { /* gone */ }
+    return n;
+  };
+  // When a slot was last touched: the newest of the folder and what is in it.
+  // The folder's own time is when the upload STARTED; a file still arriving
+  // (its .part) is written to long after that, and must not be taken for
+  // something left behind.
+  const touched = (dir) => {
+    let t = 0, arriving = false;
+    try {
+      t = statSync(dir).mtimeMs;
+      for (const n of readdirSync(dir)) { if (n === PC_PART) arriving = true; try { t = Math.max(t, statSync(join(dir, n)).mtimeMs); } catch { /* gone */ } }
+    } catch { return null; }
+    return { t, arriving };
+  };
+  let gone = 0;
+  const kept = [];
+  for (const slot of slots) {
+    const at = touched(join(base, slot));
+    if (!at) continue;
+    if (!used.has(slot) && now - at.t >= maxAgeMs) { if (dropPcFile(join(base, slot))) gone++; continue; }
+    kept.push({ slot, t: at.t, arriving: at.arriving, size: sizeOf(join(base, slot)) });
+  }
+  // Too much kept for one chat: the oldest go, never the newest, and never one that is still arriving.
+  kept.sort((a, b) => b.t - a.t);
+  let bytes = 0;
+  for (const [i, k] of kept.entries()) {
+    bytes += k.size;
+    if (i > 0 && !k.arriving && bytes > maxBytes && dropPcFile(join(base, k.slot))) gone++;
+  }
+  try { if (!readdirSync(base).length) rmSync(base, { recursive: true, force: true }); } catch { /* next time */ }
+  return gone;
 }
 
 /** For tests: forget whether ffmpeg was found. */

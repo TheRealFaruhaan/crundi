@@ -63,10 +63,14 @@ function fakeWorkers(list, { sync = null } = {}) {
   const cbs = new Set();
   const pulls = [];
   const syncs = [];
+  const ends = new Map();
   let pull = null;
   return {
     syncs,
+    /** The PC ended this chat and said why (what workers-chats.js's endOf answers). */
+    end(chatId, reason, started = false) { ends.set(chatId, { reason, started, worker: '' }); },
     api: {
+      chatEnd: (chatId) => ends.get(chatId) || null,
       ...(sync ? { syncChat: async (chatId, o) => { syncs.push({ chatId, ...o }); return sync(chatId, o); } } : {}),
       resolve: (q) => { const k = String(q).toLowerCase(); const w = list.find(x => x.id.toLowerCase() === k || x.name.toLowerCase() === k); return w ? { id: w.id, name: w.name, online: !!online.get(w.id) } : null; },
       isOnline: (id) => !!online.get(id),
@@ -117,6 +121,7 @@ const alive = (team, emp) => team.of(emp).filter(s => s.alive).pop();
   ok(fe.where === 'worker:w1' && fe.addDirs.length === 0, 'on a PC: the chat is spawned with where worker:<id>, no server folders');
   ok(!be.where, 'the rest: on this server');
   ok(last(fe).includes('You run on the PC "Laptop"'), 'on a PC: the step says where it runs');
+  ok(r.runOfChat(fe.id)?.runId === st.run.id && r.runOfChat(fe.id)?.employeeId === 'fe' && r.runOfChat('nope') === null, 'on a PC: the run that holds a chat can be asked for (its folder there is in use while the run is alive)');
   const run = r.getRun(st.run.id);
   ok(run.onPcs.some(p => p.employee === 'Frontend dev' && p.worker === 'Laptop' && p.online), 'summary: onPcs says who runs where');
   ok(run.employees.fe.pc === 'Laptop', 'summary: the person\'s chat is on the PC');
@@ -141,7 +146,9 @@ const alive = (team, emp) => team.of(emp).filter(s => s.alive).pop();
   ok(!!h, 'handoff accepted after the pull');
   const beh = await r.handoff(be.id, { summary: 'API done' });
   ok(beh.ok && W.pulls.length === 2, 'a step on the server hands off without any pull');
-  await r.stopRun(st.run.id); r.dispose();
+  await r.stopRun(st.run.id);
+  ok(r.runOfChat(fe.id)?.runId === st.run.id && r.getRun(st.run.id).status === 'stopped', 'on a PC: after the run is stopped its chat is still known as that run\'s (from the run\'s record), and the run is over');
+  r.dispose();
   ok(W.listeners() === 0, 'dispose: stops listening to the PCs');
 }
 
@@ -340,6 +347,95 @@ for (const variant of ['in place', 'fails']) {
     ok(m2 && m2.id !== m1.id && m2.resumeId === 'uuid-' + m1.id, 'it fails: a fresh chat from the run\'s head instead, the conversation resumed (never a stale folder)');
     ok(hist(r, st.run.id, 'worker-resync').some(e => e.inPlace === false), 'it fails: event worker-resync, not in place');
   }
+  await r.stopRun(st.run.id); r.dispose();
+}
+
+// ─── A chat on a PC ends with a reason: the reason is the escalation ───
+// A PC could not prepare the step's folder (the run's commit was not on
+// GitHub and the bundle did not give it). The Manager was told only that the
+// "session ended unexpectedly"; the PC's reason never left the workers code.
+{
+  const PREP = 'preparing the folder failed: the server\'s bundle did not give commit d6281ed25add: git said: Repository lacks these prerequisite commits: 317833ab6b7f';
+  const told = (team, re) => until(() => team.of('manager').flatMap(m => m.msgs).find(m => /Escalated to you/.test(m) && re.test(m)), 5000);
+  const endChat = (team, s) => { team.sessions.get(s.id).alive = false; team.emit(s.id, { type: 'exit' }); };
+
+  // Refused before claude ever ran there.
+  let W = fakeWorkers([{ id: 'w1', name: 'Laptop' }]);
+  let { team, r } = setup('w-refused', { fe: 'laptop', workers: W });
+  let st = await r.startRun({ project: 'w-refused', factoryId: 'x', task: 'Do it' });
+  await until(() => team.of('fe')[0]?.msgs.length);
+  let fe = team.of('fe')[0];
+  // As the PC sends it: the reason, then the tail of its log.
+  W.end(fe.id, `${PREP}\n$ git fetch -q /work/.crundi-chats/c1.bundle +refs/*:refs/crundi-bundle/*\nerror: Repository lacks these prerequisite commits:`, false);
+  endChat(team, fe);
+  let msg = await told(team, /Frontend dev/);
+  ok(!!msg && msg.includes(`Frontend dev's step could not start on Laptop: ${PREP}`), 'a PC that could not prepare the folder: the Manager is told that the step could not start there, and why', msg);
+  ok(!!msg && !/ended unexpectedly/.test(msg) && !/\$ git fetch/.test(msg), 'not "session ended unexpectedly", and without the PC\'s log tail');
+  ok(hist(r, st.run.id, 'escalate').some(e => e.reason.includes('could not start on Laptop') && e.reason.includes('prerequisite commits')), 'the reason is in the run\'s history too');
+  ok(r.getRun(st.run.id).status !== 'crashed', 'the run is not crashed: it is the Manager\'s to sort out');
+  await r.stopRun(st.run.id); r.dispose();
+
+  // It was running, and the PC ended it with a reason.
+  W = fakeWorkers([{ id: 'w1', name: 'Laptop' }]);
+  ({ team, r } = setup('w-ended', { fe: 'laptop', workers: W }));
+  st = await r.startRun({ project: 'w-ended', factoryId: 'x', task: 'Do it' });
+  await until(() => team.of('fe')[0]?.msgs.length);
+  fe = team.of('fe')[0];
+  W.end(fe.id, 'Laptop no longer had this chat.', true);
+  endChat(team, fe);
+  msg = await told(team, /Frontend dev/);
+  ok(!!msg && msg.includes('Frontend dev\'s session on Laptop ended in the middle of a step: Laptop no longer had this chat.'), 'a chat that was running and ended with a reason: said as ended, with the reason', msg);
+  await r.stopRun(st.run.id); r.dispose();
+
+  // No reason at all: the old sentence stays, on a PC and here.
+  W = fakeWorkers([{ id: 'w1', name: 'Laptop' }]);
+  ({ team, r } = setup('w-noreason', { fe: 'laptop', workers: W }));
+  st = await r.startRun({ project: 'w-noreason', factoryId: 'x', task: 'Do it' });
+  await until(() => team.of('fe')[0]?.msgs.length);
+  endChat(team, team.of('fe')[0]);
+  msg = await told(team, /Frontend dev/);
+  ok(!!msg && /Frontend dev's session ended unexpectedly in the middle of a step\./.test(msg), 'a PC chat that ended without a reason: "ended unexpectedly", as before', msg);
+  await r.stopRun(st.run.id); r.dispose();
+
+  // A chat on this server: unchanged, whatever the workers module would say about its id.
+  W = fakeWorkers([{ id: 'w1', name: 'Laptop' }]);
+  ({ team, r } = setup('w-here', { fe: 'laptop', workers: W }));
+  st = await r.startRun({ project: 'w-here', factoryId: 'x', task: 'Do it' });
+  await until(() => team.of('be')[0]?.msgs.length);
+  W.end(team.of('be')[0].id, 'not this chat\'s reason', false);
+  endChat(team, team.of('be')[0]);
+  msg = await told(team, /Backend dev/);
+  ok(!!msg && /Backend dev's session ended unexpectedly in the middle of a step\./.test(msg), 'and a chat on this server is unchanged', msg);
+  await r.stopRun(st.run.id); r.dispose();
+
+  // The Manager's own chat on a PC: the run stops, and says why.
+  W = fakeWorkers([{ id: 'w1', name: 'Laptop' }]);
+  ({ team, r } = setup('w-mgr-refused', { mgr: 'laptop', workers: W }));
+  st = await r.startRun({ project: 'w-mgr-refused', factoryId: 'x', task: 'Do it' });
+  // The Manager's PC chat may be started again from the run's head while the
+  // run sets off, and the end of a chat that was replaced is rightly ignored:
+  // end whichever one is current until the run has noticed.
+  let ended = 0;
+  const crashed = await until(() => {
+    const run = r.getRun(st.run.id);
+    if (run.status === 'crashed') return run;
+    const m = team.of('manager').find(x => x.alive && x.where === 'worker:w1' && x.msgs.length);
+    if (m) { ended++; W.end(m.id, PREP, false); endChat(team, m); }
+    return null;
+  }, 8000);
+  ok(ended > 0 && !!crashed && String(crashed.error).includes('The Manager\'s chat ended on Laptop: preparing the folder failed') && String(crashed.error).includes('prerequisite commits'),
+    'the Manager\'s chat refused by its PC: the run stops with the PC\'s reason, not just "the Manager\'s chat ended"');
+  await r.stopRun(st.run.id); r.dispose();
+
+  // An older workers module without chatEnd: nothing breaks.
+  W = fakeWorkers([{ id: 'w1', name: 'Laptop' }]);
+  delete W.api.chatEnd;
+  ({ team, r } = setup('w-nochatend', { fe: 'laptop', workers: W }));
+  st = await r.startRun({ project: 'w-nochatend', factoryId: 'x', task: 'Do it' });
+  await until(() => team.of('fe')[0]?.msgs.length);
+  endChat(team, team.of('fe')[0]);
+  msg = await told(team, /Frontend dev/);
+  ok(!!msg && /ended unexpectedly/.test(msg), 'a workersApi without chatEnd: the plain sentence, no error', msg);
   await r.stopRun(st.run.id); r.dispose();
 }
 

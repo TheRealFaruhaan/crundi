@@ -60,7 +60,11 @@ fun WorkbenchRoute() {
             if (v.kind == PaneKind.Chat) "Rename chat" else "Rename terminal",
             onDismiss = { wb.renaming = null },
             confirm = "Rename", onConfirm = { wb.renaming = null; wb.applyRename(v, name) },
-        ) { CrundiTextField(name, { name = it.take(80) }, placeholder = "Name", modifier = Modifier.fillMaxWidth()) }
+        ) {
+            CrundiTextField(name, { name = it.take(80) }, placeholder = "Name", modifier = Modifier.fillMaxWidth())
+            // A title that is held (typed by the person, or of unknown hand): it can be given back.
+            if (mv.obitech.crundi.ui.chats.TitleBy.offered(v.pane)) mv.obitech.crundi.ui.chats.LetClaudeName { wb.renaming = null; wb.letClaudeName(v) }
+        }
     }
     wb.chooser?.let { c ->
         SessionChooserDialog(c, onNew = wb::chooseNew, onPick = wb::choosePick, onResume = wb::chooseResume, onBack = wb::chooserBack, onCancel = wb::cancelChooser)

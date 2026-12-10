@@ -5,6 +5,10 @@ import kotlinx.serialization.json.contentOrNull
 import mv.obitech.crundi.api.model.ChatPlace
 import mv.obitech.crundi.api.model.ChatPlaces
 import mv.obitech.crundi.api.model.ChatPull
+import mv.obitech.crundi.api.model.PcPullRun
+import mv.obitech.crundi.api.model.PullAnswer
+import mv.obitech.crundi.api.model.PullPreview
+import mv.obitech.crundi.api.model.PullPreviewAnswer
 import mv.obitech.crundi.api.model.WorkerCode
 import mv.obitech.crundi.api.model.WorkerEvent
 import mv.obitech.crundi.api.model.WorkerJob
@@ -85,7 +89,30 @@ class WorkersApi internal constructor(private val rpc: Rpc) {
         if (unsupported(e)) throw ApiException(e.status, mv.obitech.crundi.ui.components.ErrorWords.NOT_SUPPORTED, e.body) else throw e
     }
 
+    // ─── The same, looked at first and in the background (capability [PULL_CAPABILITY]) ───
+    // The server answers each of these at once; how the pull goes comes over
+    // the event stream ("pc-pull") and from [pullStatus].
+
+    /** What a pull would bring, each row ticked as last chosen. Asks the PC: up to two minutes ([Rpc.post] slow). */
+    suspend fun pullPreview(chat: String): PullPreview =
+        rpc.read<PullPreviewAnswer>(rpc.post(PATH, mapOf("action" to "chat-pull-preview", "chat" to chat), slow = true), null).preview ?: PullPreview()
+    /**
+     * Start it. [leave]: what was unticked; [take]: the caches that were
+     * ticked (both remembered by the server for the chat). [all]: everything,
+     * for a PC whose worker cannot preview. Answers at once with the run; a
+     * second start joins the one that is running.
+     */
+    suspend fun pullStart(chat: String, leave: List<String> = emptyList(), take: List<String> = emptyList(), all: Boolean = false): PcPullRun? =
+        rpc.read<PullAnswer>(if (all) act("chat-pull-start", "chat" to chat, "all" to true) else act("chat-pull-start", "chat" to chat, "leave" to leave, "take" to take), null).pull
+    /** How it is going, or how the last one ended; [PcPullRun.idle] when the server knows of none (it restarted). */
+    suspend fun pullStatus(chat: String): PcPullRun = rpc.read<PullAnswer>(act("chat-pull-status", "chat" to chat), null).pull ?: PcPullRun(state = "idle")
+    /** Call it off while it is arriving. Throws when nothing is arriving any more ([pullStatus] says what became of it). */
+    suspend fun pullCancel(chat: String): PcPullRun? = rpc.read<PullAnswer>(act("chat-pull-cancel", "chat" to chat), null).pull
+
     companion object {
+        /** The handshake's name for look, choose, progress and cancel (src/client-version.js CAPABILITIES). */
+        const val PULL_CAPABILITY = "pc-pull"
+        fun pullSupported(capabilities: Set<String>): Boolean = PULL_CAPABILITY in capabilities
         /** An older server: no such action, or no workers route at all. */
         fun unsupported(e: ApiException): Boolean =
             e.message.startsWith("Unknown action", ignoreCase = true) || ((e.notFound || e.status == 405) && e.message.trim().trimEnd('.').equals("Not found", ignoreCase = true))

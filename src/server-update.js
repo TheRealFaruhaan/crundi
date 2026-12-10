@@ -43,6 +43,10 @@ let state = {
   error: '',
   applying: false,
   log: '',
+  // The last update that did not finish: { version, reason, at }, where reason
+  // is the whole sentence to show. Kept until the next one starts (or the
+  // server restarts), so Settings can say why.
+  failure: null,
 };
 let timer = null;
 
@@ -218,12 +222,113 @@ export function status() {
     checkedAt: state.checkedAt,
     error: state.error,
     applying: state.applying,
+    // Optional (capability 'update-failure'): why the last update did not
+    // finish. Clients show failure.reason as it is.
+    failure: state.failure,
     log: state.log.slice(-4000),
     blocker: available ? updateBlocker(latest) : '',
     channel: getChannel(),
     latestKind: latest ? (latest.prerelease ? 'dev' : 'production') : '',
     currentIsDev: /-/.test(current),
   };
+}
+
+// The unit is called crundi either way; which manager owns it depends on how
+// it was installed, so try the system one and fall back to the user one.
+const RESTART_CMD = 'systemctl restart crundi 2>/dev/null || systemctl --user restart crundi 2>/dev/null || echo "could not restart automatically - restart Crundi yourself"';
+
+/**
+ * The shell script that does an update: download, unpack, install, restart.
+ *
+ * install.sh loads the new native modules from the unpacked copy before it
+ * touches the install (and rebuilds one that does not load), so a release that
+ * cannot run on this system stops here with the old version still in place.
+ * Whatever stops the script, its EXIT trap writes a "=== failed while ..."
+ * line: failureFromLog() below turns that into the reason Settings shows.
+ */
+export function updateScript({ version, assetName, url, work, logFile, root, restartCmd = RESTART_CMD }) {
+  return `#!/bin/sh
+# Written by Crundi to update itself. Safe to delete.
+set -e
+exec >>"${logFile}" 2>&1
+echo "=== $(date -Iseconds) updating to ${version} ==="
+STAGE="starting"
+# On any failure: say where it stopped, and remove the download and its
+# unpacked copy (about 1 GB) instead of leaving them for the next start.
+trap 'code=$?; if [ "$code" -ne 0 ]; then echo "=== failed while $STAGE (exit $code) ==="; cd /; rm -rf "${work}"; fi' EXIT
+rm -rf "${work}"
+mkdir -p "${work}"
+cd "${work}"
+STAGE="downloading ${assetName}"
+echo "downloading ${assetName}"
+curl -fsSL -o pkg.tar.gz "${url}"
+STAGE="unpacking ${assetName}"
+tar xzf pkg.tar.gz
+cd crundi
+STAGE="installing"
+echo "installing into ${root}"
+# bash, NOT sh: install.sh uses 'set -o pipefail', which dash rejects
+# outright - and /bin/sh is dash on Debian and Ubuntu.
+bash scripts/install.sh --no-service --prefix "${root}"
+# The download and its unpacked copy (about 1 GB) are no longer needed.
+cd /
+rm -rf "${work}"
+STAGE="restarting"
+echo "restarting"
+${restartCmd}
+echo "=== done ==="
+`;
+}
+
+/**
+ * Why the last update in a log stopped, or '' when it did not (it finished, or
+ * is still running). Reads the part after the last "updating to" header: the
+ * stage from the script's "failed while" line, the reason from install.sh's
+ * own error (its "✗" lines) or, without one, the last thing printed.
+ */
+export function failureFromLog(text) {
+  const clean = String(text || '').replace(/\x1b\[[0-9;]*m/g, '').replace(/\r/g, '');
+  const lines = clean.split('\n');
+  let from = 0;
+  for (let i = 0; i < lines.length; i++) if (/^=== \S+ updating to .* ===$/.test(lines[i])) from = i + 1;
+  const run = lines.slice(from);
+  const end = run.findIndex(l => /^=== failed while .* \(exit \d+\) ===$/.test(l));
+  if (end < 0) return '';
+  const stage = run[end].match(/^=== failed while (.*) \(exit \d+\) ===$/)[1];
+  const before = run.slice(0, end);
+  let at = -1;
+  for (let i = 0; i < before.length; i++) if (/^\s*✗ /.test(before[i])) at = i;
+  const said = at >= 0
+    ? before.slice(at).join(' ').replace(/^\s*✗ /, '')
+    : (before.filter(l => l.trim()).pop() || '');
+  const reason = said.replace(/\s+/g, ' ').trim().slice(0, 900);
+  return `The update stopped while ${stage}` + (reason ? `: ${reason}` : '.');
+}
+
+/**
+ * The update script has ended and this server is still here to see it: either
+ * it failed, or it installed and could not restart the service. Both leave the
+ * old code running, and both must end "applying" so that another try is not
+ * refused with "An update is already running".
+ *
+ * `reason` is the whole sentence a client shows, as it is: the two cases need
+ * opposite openings ("was not installed" / "is installed, but"), and a client
+ * that added its own would be wrong for one of them.
+ */
+function updateEnded(version, code, signal) {
+  state.applying = false;
+  const reason = code === 0
+    ? `Version ${version} is installed, but Crundi could not restart itself. Restart it to finish the update.`
+    : notInstalled(version, failureFromLog(readLog())
+        || `The update stopped${signal ? ` (${signal})` : code == null ? '' : ` (exit ${code})`} before it finished. See update.log in the data folder.`);
+  state.failure = { version, reason, at: Date.now() };
+  state.log = reason;
+  console.warn(`[update] ${reason}`);
+}
+
+/** What a client shows for an update that did not go in. */
+function notInstalled(version, why) {
+  return `The update to ${version} was not installed. ${why}`;
 }
 
 /**
@@ -246,42 +351,38 @@ export async function apply() {
   const blocker = updateBlocker(latest);
   if (blocker) return { ok: false, error: blocker };
   if (state.applying) return { ok: false, error: 'An update is already running.' };
+  return startUpdate(latest);
+}
 
+/**
+ * Write the update script and start it. apply() is the way in; this is apart
+ * so a test can run a whole update against folders of its own (`root`, and a
+ * `restartCmd` that restarts nothing).
+ */
+export function startUpdate(latest, { root = ROOT, restartCmd = RESTART_CMD, onEnd = null } = {}) {
   const work = join(tmpdir(), `crundi-update-${latest.version}`);
   const logFile = join(config.dataDir, 'update.log');
-  const script = `#!/bin/sh
-# Written by Crundi to update itself. Safe to delete.
-set -e
-exec >>"${logFile}" 2>&1
-echo "=== $(date -Iseconds) updating to ${latest.version} ==="
-rm -rf "${work}"
-mkdir -p "${work}"
-cd "${work}"
-echo "downloading ${latest.asset.name}"
-curl -fsSL -o pkg.tar.gz "${latest.asset.browser_download_url}"
-tar xzf pkg.tar.gz
-cd crundi
-echo "installing into ${ROOT}"
-# bash, NOT sh: install.sh uses 'set -o pipefail', which dash rejects
-# outright - and /bin/sh is dash on Debian and Ubuntu.
-bash scripts/install.sh --no-service --prefix "${ROOT}"
-# The download and its unpacked copy (about 1 GB) are no longer needed.
-cd /
-rm -rf "${work}"
-echo "restarting"
-# The unit is called crundi either way; which manager owns it depends on how
-# it was installed, so try the system one and fall back to the user one.
-systemctl restart crundi 2>/dev/null || systemctl --user restart crundi 2>/dev/null || echo "could not restart automatically - restart Crundi yourself"
-echo "=== done ==="
-`;
+  const script = updateScript({
+    version: latest.version, assetName: latest.asset.name, url: latest.asset.browser_download_url,
+    work, logFile, root, restartCmd,
+  });
 
   try {
     mkdirSync(config.dataDir, { recursive: true });
     const path = join(config.dataDir, 'update.sh');
     writeFileSync(path, script, { mode: 0o700 });
     const child = spawn('/bin/sh', [path], { detached: true, stdio: 'ignore' });
+    // A successful update never gets here: the restart takes this process
+    // down first. So an exit this server sees is an update that did not land.
+    child.on('exit', (code, signal) => { updateEnded(latest.version, code, signal); if (onEnd) onEnd(code, signal); });
+    child.on('error', (err) => {
+      state.applying = false;
+      state.failure = { version: latest.version, reason: notInstalled(latest.version, `Could not start the update: ${err.message}`), at: Date.now() };
+      if (onEnd) onEnd(null, null);
+    });
     child.unref();
     state.applying = true;
+    state.failure = null;
     state.log = `Update to ${latest.version} started. The server will restart when it finishes.`;
     console.log(`[update] Applying ${latest.version} — log: ${logFile}`);
     return { ok: true, version: latest.version, logFile };
@@ -303,18 +404,34 @@ export function readLog() {
   }
 }
 
+// An update folder untouched for this long is a leftover. A real update is done
+// in minutes; what this sweep is for has been lying there for days.
+const LEFTOVER_AGE_MS = 60 * 60 * 1000;
+
 /**
  * Updates left behind by earlier versions of the script, which never removed
  * their download (about 1 GB each, one per update, in the temp folder).
- * Anything but an update running right now goes.
+ *
+ * The temp folder is shared, so a folder here may be an update that ANOTHER
+ * Crundi on this machine is running right now (state.applying only knows about
+ * this process). Two rules keep the sweep off those:
+ *   - a folder changed within the last hour is left alone;
+ *   - a dev instance sweeps nothing: it runs beside the live server, whose
+ *     folders these are, and never updates itself.
  */
 export function cleanLeftovers() {
   if (state.applying) return 0;
+  if (process.env.CRUNDI_DEV === '1') return 0;
   let n = 0;
   try {
     for (const name of readdirSync(tmpdir())) {
       if (!/^crundi-update-[0-9][0-9A-Za-z.+-]*$/.test(name)) continue;
-      try { rmSync(join(tmpdir(), name), { recursive: true, force: true }); n++; } catch { /* another user's, or busy */ }
+      const dir = join(tmpdir(), name);
+      try {
+        if (Date.now() - statSync(dir).mtimeMs < LEFTOVER_AGE_MS) continue;
+        rmSync(dir, { recursive: true, force: true });
+        n++;
+      } catch { /* another user's, or busy */ }
     }
   } catch { /* no temp folder to read */ }
   if (n) console.log(`[update] removed ${n} leftover update folder(s) from ${tmpdir()}`);

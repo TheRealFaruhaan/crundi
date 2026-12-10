@@ -13,12 +13,17 @@ import mv.obitech.crundi.ui.theme.CrundiType
 /** The models a chat can switch to, as the desktop's picker. */
 val MODELS = listOf("" to "Default", "opus" to "Opus", "sonnet" to "Sonnet", "haiku" to "Haiku")
 
-/** The body of the rename dialog (chats and terminals). */
+/**
+ * The body of the rename dialog (chats and terminals). [onLetClaude]: the
+ * title is held (the person typed it, or nobody knows who did), so "Let
+ * Claude name it" is offered under the box (TitleBy.kt).
+ */
 @Composable
-fun RenameCard(what: String, value: String, onValue: (String) -> Unit, onSave: () -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
+fun RenameCard(what: String, value: String, onValue: (String) -> Unit, onSave: () -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier, onLetClaude: (() -> Unit)? = null) {
     DialogCard("Rename $what", modifier, confirm = "Rename", onConfirm = onSave, onDismiss = onDismiss) {
         CrundiTextField(value, { onValue(it.take(80)) }, placeholder = "Name", modifier = Modifier.fillMaxWidth())
         Text("${value.length}/80", style = CrundiType.Meta, modifier = Modifier.align(Alignment.End))
+        onLetClaude?.let { LetClaudeName(it) }
     }
 }
 

@@ -18,7 +18,7 @@ import { tmpdir, homedir, hostname as osHostname } from 'os';
 import electronUpdater from 'electron-updater';
 import { createBrowserDrawer, isDrawerKey, PARTITIONS as DRAWER_PARTITIONS, partitionOf } from './browser-drawer.js';
 import { createDrawerNet } from './drawer-net.js';
-import { runMouse } from './browser-pointer.js';
+import { runMouse, runWheel } from './browser-pointer.js';
 import { createPasswordStore, safeStorageBackend } from './drawer-passwords.js';
 import { startNode as startHomepoolNode } from './homepool-node.js';
 const { autoUpdater } = electronUpdater;
@@ -2256,7 +2256,7 @@ function connectNativeHost() {
     // notification channel that an older app would silently drop.
     // name, clientKind and version: so a server with several PCs attached can
     // tell them apart (older servers ignore them).
-    try { ws.send(JSON.stringify({ type: 'register-native-host', capabilities: ['notify', 'browser-touch', 'browser-drawer', 'browser-mouse'], deviceId: hpDeviceId(), name: osHostname(), clientKind: 'electron', version: app.getVersion() })); }
+    try { ws.send(JSON.stringify({ type: 'register-native-host', capabilities: ['notify', 'browser-touch', 'browser-drawer', 'browser-mouse', 'browser-wheel'], deviceId: hpDeviceId(), name: osHostname(), clientKind: 'electron', version: app.getVersion() })); }
     catch (err) { appendLog(`[nativehost] register failed: ${err.message}`); }
   });
   ws.on('message', (raw, isBinary) => {
@@ -2605,6 +2605,41 @@ const browserIpcHandlers = {
     }
   },
 
+  // browser_scroll as a person's wheel: the ticks the server planned
+  // (src/browser-scroll.js), replayed as real wheel input at a point
+  // (runWheel). Through the debugger, like the mouse: CDP input is hit-tested
+  // by the browser, so the scroller under the pointer takes it. A server from
+  // before this never sends it (it uses browserScroll below).
+  async browserWheel(msg) {
+    const entry = browserEntry(msg.key);
+    if (!entry) return { ok: false, error: 'Browser not found' };
+    const wc = entry.win.webContents;
+    _attachDbg(wc);
+    entry.pointer = entry.pointer || {};
+    const show = isDrawerKey(msg.key) ? (p) => browserDrawer.cursor(msg.key, p) : null;
+    // A hidden window produces no frames, and a wheel's smooth scroll runs
+    // on frames: the same tiny screencast as for touch makes it render,
+    // through the ticks and a while after (the server waits for it to settle).
+    if (!entry.castHooked) {
+      entry.castHooked = true;
+      wc.debugger.on('message', (_e, method, params) => {
+        if (method === 'Page.screencastFrame') wc.debugger.sendCommand('Page.screencastFrameAck', { sessionId: params.sessionId }).catch(() => {});
+      });
+    }
+    clearTimeout(entry.castTimer);
+    try { await wc.debugger.sendCommand('Page.startScreencast', { format: 'jpeg', quality: 1, maxWidth: 40, maxHeight: 80 }); } catch { /* render as before */ }
+    try {
+      const r = await runWheel({ send: (m, p) => wc.debugger.sendCommand(m, p), state: entry.pointer, show, evalPage: (code) => wc.executeJavaScript(code), msg });
+      return { ok: true, url: wc.getURL(), ...r };
+    } catch (err) {
+      return { ok: false, error: err.message };
+    } finally {
+      entry.castTimer = setTimeout(() => {
+        if (!wc.isDestroyed()) wc.debugger.sendCommand('Page.stopScreencast').catch(() => {});
+      }, 2500);
+    }
+  },
+
   // Replays a gesture planned by the server (browser.js planTouch): a list of
   // CDP touch events, each followed by a wait. sendInputEvent has no touch
   // events, so this goes through the debugger, with touch emulation switched
@@ -2633,11 +2668,23 @@ const browserIpcHandlers = {
     const listeners = msg.listenersAt
       ? await touchListenersAt((m, p) => wc.debugger.sendCommand(m, p), msg.listenersAt.x, msg.listenersAt.y)
       : undefined;
+    const stepLimit = Number(msg.stepTimeout) > 0 ? Math.min(10000, Math.max(500, Number(msg.stepTimeout))) : 0;
     for (const st of msg.steps || []) {
-      await wc.debugger.sendCommand('Input.dispatchTouchEvent', {
+      const sent = wc.debugger.sendCommand('Input.dispatchTouchEvent', {
         type: st.type,
         touchPoints: (st.points || []).map((pt) => ({ x: pt.x, y: pt.y, id: pt.id })),
       });
+      // browser_touch's own gestures wait for the page as they always did. A
+      // scroll's swipe says how long a step may go unanswered
+      // (msg.stepTimeout): a page that navigates under it never answers the
+      // step on its way (the same in src/browser-headless.js).
+      if (!stepLimit) { await sent; if (st.wait > 0) await new Promise((r) => setTimeout(r, st.wait)); continue; }
+      sent.catch(() => { /* answered below, or too late to matter */ });
+      const done = await Promise.race([sent.then(() => true), new Promise((r) => setTimeout(() => r(false), stepLimit))]);
+      if (!done) {
+        if (!wc.isDestroyed()) wc.debugger.sendCommand('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] }).catch(() => {});
+        return { ok: false, error: 'The page stopped answering touch input in the middle of the gesture (it may have navigated).' };
+      }
       if (st.wait > 0) await new Promise((r) => setTimeout(r, st.wait));
     }
     entry.castTimer = setTimeout(() => {

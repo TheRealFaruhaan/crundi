@@ -374,6 +374,8 @@
     es.addEventListener('secret-requests', function () { loadAsks(); });
     // This chat's pre-authorised secrets, the moment they change.
     es.addEventListener('chat-secrets', function (e) { try { if (CS) CS.handleEvent(JSON.parse(e.data)); } catch (x) { /* a malformed frame must not stop the stream */ } });
+    // "Bring changes back", should the socket be away while it runs.
+    es.addEventListener('pc-pull', function (e) { try { var d = JSON.parse(e.data); if (PP && d && d.chat === sid) PP.handleEvent(d); } catch (x) { /* a malformed frame must not stop the stream */ } });
     // The whole workbench, every few seconds: what the server says this
     // chat is doing (Catching up). Read only while a turn shows at work.
     es.addEventListener('state', function (e) {
@@ -439,12 +441,17 @@
   var STATE_WORDS = { working: 'Working', 'needs-input': 'Needs you', waiting: 'Waiting', idle: 'Ready' };
   function paintHead() {
     $('cp-title').textContent = meta.title || 'Chat';
+    // A title the person typed is marked as theirs (Claude leaves it alone).
+    $('cp-by').hidden = meta.titleBy !== 'person';
     document.title = (meta.title || 'Chat') + ' · Crundi';
     var word = STATE_WORDS[meta.state] || '';
     // A chat on one of the owner's PCs says which, and when that PC is away.
-    var pc = meta.pc && meta.pc.name ? 'on ' + meta.pc.name + (meta.pc.online ? '' : ' · PC offline') : '';
+    // ...and while its changes are being brought back (pc.pulling: started here, on another page or on the phone).
+    // Said first, in few words: on a phone the line is cut at its end.
+    var pc = meta.pc && meta.pc.name ? (meta.pc.pulling ? 'bringing back from ' : 'on ') + meta.pc.name + (meta.pc.online ? '' : ' · PC offline') : '';
     $('cp-proj').textContent = [meta.project, pc, word].filter(Boolean).join(' · ');
     $('cp-proj').classList.toggle('pc-off', !!(meta.pc && !meta.pc.online));
+    paintPc();
     $('cp-dot').className = meta.state || '';
     var m = meta.mark;
     if (m) {
@@ -488,6 +495,10 @@
       var s = (d.sessions || []).filter(function (x) { return x.id === sid; })[0];
       if (!s) { note('Chat closed', 'This chat is no longer open on the server.', 'Open Crundi', function () { openMain('/'); }); return false; }
       meta.title = s.longTitle || s.title || 'Chat';
+      // Who named it ('person', 'auto', 'unknown' or ''; nothing on an older server).
+      meta.titleBy = s.titleBy || '';
+      // A collaborator's chat (theirs, or one the owner is looking at): Claude does not name those.
+      meta.collaborator = !!s.collaborator;
       meta.project = s.project || '';
       meta.state = s.status === 'exited' ? '' : (s.agentState || '');
       meta.mark = s.mark || null;
@@ -567,6 +578,8 @@
       var msg; try { msg = JSON.parse(e.data); } catch (err) { return; }
       if (!view || msg.id !== sid) return;
       heardAt = Date.now();
+      // "Bring changes back" from this chat's PC, as it goes and how it ended.
+      if (msg.type === 'pc-pull') { if (PP) PP.handleEvent(msg); return; }
       if (msg.type === 'ui-history') {
         view.applyHistory(msg.session);
         streamingNow = !!(msg.session && (msg.session.messages || []).slice(-6).some(function (m) { return m && m.streaming; }));
@@ -687,15 +700,60 @@
     menu.className = menu.className === 'on' ? '' : 'on';
     menu.querySelector('[data-do="stop"]').disabled = meta.state !== 'working';
     menu.querySelector('[data-do="plan"]').style.display = hasPlan ? '' : 'none';
+    paintAutoTitle();
+    // Whose the title is may have changed elsewhere (renamed on another page): asked afresh as the menu opens.
+    if (menu.className === 'on') loadMeta().then(paintAutoTitle);
   };
+  // "Let Claude name it": offered for a title that is held (the person typed
+  // it, or it comes from a save that does not say who did). Not in a
+  // collaborator's chat: Claude names no chat of theirs (the server refuses).
+  function paintAutoTitle() {
+    menu.querySelector('[data-do="autotitle"]').style.display = (meta.titleBy === 'person' || meta.titleBy === 'unknown') && !meta.collaborator ? '' : 'none';
+  }
+  function letClaudeNameIt() {
+    apiFetch('/api/ui-sessions/' + encodeURIComponent(sid) + '/auto-title', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (!d || d.ok === false) { toast((d && d.error) || 'Could not give the title back to Claude', 'error'); return; }
+        toast(d.when === 'now' ? 'Claude named it: ' + (d.long || d.title) : 'Claude will name it when its next turn ends');
+        loadMeta();
+      })
+      .catch(function () { toast('Could not give the title back to Claude', 'error'); });
+  }
   document.addEventListener('click', function () { menu.className = ''; });
   menu.onclick = function (e) {
     var act = e.target && e.target.getAttribute && e.target.getAttribute('data-do');
     if (act === 'open') openMain('/chat/' + encodeURIComponent(sid));
     if (act === 'plan' && view && view.togglePlan) view.togglePlan();
     if (act === 'rename') renameHere();
+    if (act === 'autotitle') letClaudeNameIt();
     if (act === 'secrets' && CS) CS.open(sid);
+    if (act === 'pull') openPull();
   };
+  // ─── Bring changes back from the PC this chat runs on ───
+  // The same dialog as the workbench's (crundi-pc-pull.js): what would come,
+  // what stays there, the transfer with Cancel, and where it went. "Open the
+  // folder" goes to the main page, which shows it in Files.
+  var PP = window.CrundiPcPull || null;
+  if (PP) {
+    PP.configure({
+      apiFetch: apiFetch, toast: toast,
+      openPlace: function (dest) { openMain('/#pc-open=' + encodeURIComponent(dest.project || meta.project || '') + '&path=' + encodeURIComponent(dest.path || '')); },
+    });
+  }
+  function openPull() { if (PP && meta.pc) PP.open(sid, { pcName: meta.pc.name || '' }); }
+  function paintPc() {
+    var on = !!(PP && meta.pc);
+    var b = $('cp-pc');
+    var busy = on && !!meta.pc.pulling;
+    b.className = 'cp-btn' + (on ? ' ok' : '') + (on && !meta.pc.online ? ' off' : '') + (busy ? ' busy' : '');
+    var label = busy ? 'Bringing changes back from ' + (meta.pc.name || 'the PC') + ': see how far it is' : on ? 'Bring changes back from ' + (meta.pc.name || 'the PC') : 'Bring changes back';
+    b.title = label; b.setAttribute('aria-label', label);
+    var item = menu.querySelector('[data-do="pull"]');
+    item.style.display = on ? '' : 'none';
+    item.textContent = label;
+  }
+  $('cp-pc').onclick = function (e) { e.stopPropagation(); openPull(); };
   // ─── Secrets pre-authorised for this chat ───
   // The lock in the header (wide) and the menu line (narrow) open the shared
   // dialog. Shown only when the server offers it.

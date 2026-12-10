@@ -232,7 +232,7 @@ export const TOOLS = [
   { name: 'browser_mouse', description: 'Real mouse input by viewport coordinate (CSS pixels): it is hit-tested like a person\'s mouse, so it reaches cross-site iframes (a CodePen preview, a payment form) that browser_click\'s selectors cannot. Actions: "move" (hover), "click", "double_click", "down" (press and hold), "up" (release, optionally at x,y), "drag" (press at x,y, move to toX,toY over duration ms, release). The pointer remembers where it is and which button is held, so down, move and up can be separate calls; moves while held send the whole path. In a drawer tab the person sees your cursor glide there, press and release; it hides by itself when you stop. Returns where the pointer is and the button still held.', inputSchema: { type: 'object', properties: { key: { type: 'string', description: 'Browser instance key' }, action: { type: 'string', enum: ['move', 'click', 'double_click', 'down', 'up', 'drag'], description: 'Default "click"' }, x: { type: 'number', description: 'X (every action; optional for up)' }, y: { type: 'number', description: 'Y (every action; optional for up)' }, toX: { type: 'number', description: 'drag: where to release, X' }, toY: { type: 'number', description: 'drag: where to release, Y' }, button: { type: 'string', enum: ['left', 'right', 'middle'], description: 'Default "left"' }, duration: { type: 'number', description: 'ms for the movement: drag default 500, move/click glide by distance; max 10000' } }, required: ['key'] } },
   { name: 'browser_touch', description: 'Touch gesture by viewport coordinate (CSS pixels), as a finger on a phone would: tap, double_tap, long_press, swipe or pinch. Swipe takes toX/toY, or direction ("up"/"down"/"left"/"right", where the finger travels: "up" scrolls content down) and distance (default 300). Pinch takes scale around x,y and sends the page two-finger touches; whether the browser itself zooms varies (the desktop app never page-zooms), so read the zoom in the report. The first touch turns on touch emulation; reload if the page detected touch support only at load. Pair with browser_resize to a phone size. Returns a report of what took the gesture: the element stack under the finger (overlays), touch-action along the path, every preventDefault / stopPropagation / setPointerCapture with the script line that made it, the touch and pointer listeners attached there, and what scrolled, moved or zoomed. Read report.summary first.', inputSchema: { type: 'object', properties: { key: { type: 'string', description: 'Browser instance key' }, action: { type: 'string', enum: ['tap', 'double_tap', 'long_press', 'swipe', 'pinch'], description: 'Default "tap"' }, x: { type: 'number', description: 'Start point X (pinch: centre)' }, y: { type: 'number', description: 'Start point Y (pinch: centre)' }, toX: { type: 'number', description: 'Swipe end X' }, toY: { type: 'number', description: 'Swipe end Y' }, direction: { type: 'string', enum: ['up', 'down', 'left', 'right'], description: 'Swipe direction instead of toX/toY' }, distance: { type: 'number', description: 'Swipe distance in px with direction (default 300)' }, duration: { type: 'number', description: 'ms. swipe default 300 (shorter flings), long_press 800, pinch 400; max 10000' }, scale: { type: 'number', description: 'Pinch scale factor' }, report: { type: 'boolean', description: 'Default true. false skips the capture report' } }, required: ['key', 'x', 'y'] } },
   { name: 'browser_resize', description: 'Change the browser viewport size (max 1920x1080).', inputSchema: { type: 'object', properties: { key: { type: 'string', description: 'Browser instance key' }, width: { type: 'number' }, height: { type: 'number' } }, required: ['key', 'width', 'height'] } },
-  { name: 'browser_scroll', description: 'Scroll the page or a specific element.', inputSchema: { type: 'object', properties: { key: { type: 'string', description: 'Browser instance key' }, x: { type: 'number' }, y: { type: 'number' }, selector: { type: 'string' } }, required: ['key'] } },
+  { name: 'browser_scroll', description: 'Scroll the page, or the element at selector, by y pixels down (negative: up) and x pixels right. It scrolls as a person does: mouse wheel ticks in steps (finger swipes on a tab that emulates touch), so sticky headers and other scroll-driven parts react, then waits for the page to settle. The answer says how far it really moved (moved), where it is now (position), and atTop / atBottom: when it is at the end, stop scrolling that way.', inputSchema: { type: 'object', properties: { key: { type: 'string', description: 'Browser instance key' }, x: { type: 'number', description: 'Pixels right (negative: left)' }, y: { type: 'number', description: 'Pixels down (negative: up)' }, selector: { type: 'string', description: 'Scroll this element instead of the page' } }, required: ['key'] } },
   { name: 'browser_wait', description: 'Wait for an element to appear in the page.', inputSchema: { type: 'object', properties: { key: { type: 'string', description: 'Browser instance key' }, selector: { type: 'string', description: 'CSS selector to wait for' }, timeout: { type: 'number', description: 'Max wait ms (default: 30000)' } }, required: ['key', 'selector'] } },
   { name: 'browser_console', description: 'Read (and optionally clear) captured console log entries.', inputSchema: { type: 'object', properties: { key: { type: 'string', description: 'Browser instance key' }, clear: { type: 'boolean' }, start: { type: 'number' }, end: { type: 'number' }, countOnly: { type: 'boolean' } }, required: ['key'] } },
   { name: 'browser_network', description: 'Record and inspect network calls. Actions: start, stop, log, clear.', inputSchema: { type: 'object', properties: { key: { type: 'string', description: 'Browser instance key' }, action: { type: 'string', description: '"start", "stop", "log", or "clear"' }, start: { type: 'number' }, end: { type: 'number' }, countOnly: { type: 'boolean' } }, required: ['key', 'action'] } },
@@ -674,6 +674,63 @@ export function listedTools({ scope: TOOL_SCOPE = '', inChat: IN_CHAT = false, i
  *        the bridge's environment (mcp-stdio.js: its own process.env; a chat on
  *        a PC: the same three, from the server's record of that chat)
  */
+// ─── Tools that READ a file the chat names by path ───
+//
+// A chat on this server names a file on this server's disk, and the tool opens
+// it here. A chat on a worker PC names a file on the PC, and the server opening
+// that path on its own disk finds nothing, or a different file that happens to
+// be there. So for a PC chat every path one of these tools is given is first
+// fetched from the PC (src/workers-chats.js asks the worker for exactly the
+// paths of that call, stores them in the chat's media area and rewrites the
+// arguments). This is the ONE list of those tools: a tool added here needs no
+// change in the worker, which only answers the server's request for a path its
+// own call names.
+//
+//   limit   which of the tools' own size limits applies; the numbers and the
+//           wording come from the tools' own modules (PC_LIMITS in
+//           workers-chats.js): the PC checks it BEFORE sending anything.
+//   folder  the path may be a folder (sent as a tar, unpacked beside it).
+//   empty   false: the tool itself refuses an empty file, so a PC's empty
+//           file is refused before the tool runs, named as the PC knows it.
+//   keep    what becomes of the copy on the server:
+//             'call'  the tool takes its own copy; ours goes when the call ends
+//             'chat'  the tool keeps a REFERENCE (show_file's download): it
+//                     lives with the chat's media and goes with it
+//             'link'  the tool hands out a link good for half an hour
+//                     (send_file_to_user): it goes a little after that
+//
+// Every tool here takes the path(s) the same way: `path` (one) and, for the
+// show_* tools, `paths` (strings or { path, caption }).
+export const PATH_TOOLS = Object.freeze({
+  show_image: Object.freeze({ limit: 'image', keep: 'call', empty: false }),
+  show_video: Object.freeze({ limit: 'video', keep: 'call', empty: false }),
+  show_audio: Object.freeze({ limit: 'audio', keep: 'call', empty: false }),
+  show_file: Object.freeze({ limit: 'file', keep: 'chat', empty: false }),
+  send_photo_to_user: Object.freeze({ limit: 'photo', keep: 'call', empty: false }),
+  send_file_to_user: Object.freeze({ limit: 'inbox', keep: 'link' }),
+  media_add_path: Object.freeze({ limit: 'media', keep: 'call' }),
+  skill_install: Object.freeze({ limit: 'skill', folder: true, keep: 'call' }),
+});
+
+/**
+ * The paths a call to one of PATH_TOOLS names, each with a way to put another
+ * path in its place: [{ path, set(newPath) }]. Empty for any other tool, and
+ * for a call that names none (skill_install with a url). `args` is changed by
+ * set(), nothing else.
+ */
+export function pathArgsOf(name, args) {
+  if (!Object.prototype.hasOwnProperty.call(PATH_TOOLS, name) || !args || typeof args !== 'object') return [];
+  const out = [];
+  if (typeof args.path === 'string' && args.path.trim()) out.push({ path: args.path, set: (v) => { args.path = v; } });
+  if (Array.isArray(args.paths)) {
+    args.paths.forEach((p, i) => {
+      if (typeof p === 'string' && p.trim()) out.push({ path: p, set: (v) => { args.paths[i] = v; } });
+      else if (p && typeof p === 'object' && typeof p.path === 'string' && p.path.trim()) out.push({ path: p.path, set: (v) => { p.path = v; } });
+    });
+  }
+  return out;
+}
+
 export function prepareToolArgs(name, args, env = {}) {
   const PROJECT = env.CRUNDI_PROJECT || '';
   if (ALIAS_TOOLS.has(name) && !args.alias) args.alias = PROJECT;

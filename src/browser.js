@@ -13,6 +13,7 @@
 import { findScript, pointScript, selectScript, pickerScript } from './browser-find.js';
 import * as headless from './browser-headless.js';
 import { planTouch, probeInstallScript, probeCollectScript, summarizeProbe } from './browser-touch.js';
+import { scrollWith, WHEEL_CAPABILITY } from './browser-scroll.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 const MAX_WIDTH = 1920;
@@ -890,15 +891,33 @@ export async function goForwardBrowser(key) {
   } catch (err) { return { ok: false, error: err.message }; }
 }
 
+// ─── Scroll ───
+//
+// As the input a person makes (browser-scroll.js): wheel ticks where the
+// host can send them, finger swipes on a tab that emulates touch, a stepped
+// scroll by script on a host with neither. It waits for the page to settle
+// and says how far it moved. Cru's browser_do scroll comes through here too.
+
+/** Can the backend this instance lives on replay wheel ticks (browserWheel)? */
+function wheelSupported(key) {
+  let backend = keyBackend.get(key);
+  if (!backend) backend = isDrawerKey(key) ? drawerBackend() : (hasNativeHost() ? null : 'headless');
+  if (backend === 'headless' || backend === 'parent') return true;
+  return hostSupports(WHEEL_CAPABILITY, backend);   // a remote app announces it
+}
+
 export async function scrollBrowser(key, { x, y, selector } = {}) {
   if (!browserBackendReady()) return { ok: false, error: backendUnavailableReason() };
   const inst = instFor(key);
   if (!inst) return { ok: false, error: `No browser found with key '${key}'.` };
   try {
-    const result = await sendIpc('browserScroll', { key, x, y, selector });
-    if (!result.ok) return { ok: false, error: result.error };
+    const r = await scrollWith({ send: (type, payload, ms) => sendIpc(type, payload, ms), can: { wheel: wheelSupported(key), touch: touchSupported(key) }, ipcTimeoutMs: IPC_TIMEOUT_MS }, key, { x, y, selector });
+    if (!r.ok) return { ok: false, error: r.error };
     resetIdleTimer(key);
-    return { ok: true };
+    // How it was delivered is not the caller's business: the answer is the
+    // same on every host.
+    const { input, ...out } = r;
+    return out;
   } catch (err) { return { ok: false, error: err.message }; }
 }
 

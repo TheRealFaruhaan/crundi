@@ -44,10 +44,24 @@ enum class AgentState(val wire: String) {
     val online: Boolean = false,
     val branch: String = "",
     val worktree: String = "",
+    /** A "bring back" is under way on the server (capability "pc-pull"): whoever opens the chat now shows it. */
+    val pulling: Boolean = false,
 ) {
     /** "on Studio PC", with "PC offline" while it is away (the web's term-pc-tag). */
     val badge: String get() = "on " + name.ifEmpty { "a PC" } + if (online) "" else " · PC offline"
 }
+
+/**
+ * POST /api/ui-sessions/<id>/auto-title and /api/terminals/<id>/auto-title
+ * ("Let Claude name it"): [at] "now" (named at once: [title], [long]) or
+ * "next-turn" (Claude names it when it next can).
+ */
+@Serializable data class AutoTitle(
+    @kotlinx.serialization.SerialName("when") val at: String = "",
+    val title: String = "",
+    val long: String = "",
+    val titleBy: String = "",
+)
 
 /** The PC to show for a chat: only when it runs on one ([where] "worker:<id>"); null otherwise. */
 fun chatPcOf(where: String, pc: ChatPc?): ChatPc? = if (where.isNotEmpty() && pc != null) pc else null
@@ -62,6 +76,13 @@ data class Pane(
     val project: String = "",
     val title: String = "",
     val longTitle: String = "",
+    /**
+     * Who gave the title (capability "title-by"): "person" (typed: Claude leaves
+     * it alone, and it is marked), "auto" (Claude's), "unknown" (from a save
+     * made before this was recorded: left alone too), "" (nobody yet, or an
+     * older server).
+     */
+    val titleBy: String = "",
     val order: Int = 0,
     val kind: String = "ui",
     /** "running", "exited", or "parked". */

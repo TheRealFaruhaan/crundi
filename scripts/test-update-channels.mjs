@@ -89,15 +89,36 @@ ok(su.getChannel() === 'production', 'switching back to production is stored');
 
 {
   // An update's download used to stay in the temp folder for good (about 1 GB each).
-  const { mkdirSync: mk, existsSync: ex, writeFileSync: wf } = await import('node:fs');
+  // The sweep that removes them runs at every start, in a temp folder shared
+  // with any other Crundi on the machine, so it must leave alone an update
+  // that one of those is running right now.
+  const { mkdirSync: mk, existsSync: ex, writeFileSync: wf, utimesSync: ut } = await import('node:fs');
   const { tmpdir: td } = await import('node:os');
   const { join: j } = await import('node:path');
-  const old = j(td(), 'crundi-update-0.0.0-test'), other = j(td(), 'crundi-update-notes');
-  mk(old, { recursive: true }); wf(j(old, 'pkg.tar.gz'), 'x'); mk(other, { recursive: true });
-  const n = su.cleanLeftovers();
-  ok(n >= 1 && !ex(old), 'leftover update downloads in the temp folder are removed');
+  // A temp folder of this test's own: the real one may hold a real update.
+  const saved = { TMPDIR: process.env.TMPDIR, TEMP: process.env.TEMP, TMP: process.env.TMP, CRUNDI_DEV: process.env.CRUNDI_DEV };
+  const sweep = j(dataDir, 'tmp');
+  mk(sweep, { recursive: true });
+  process.env.TMPDIR = process.env.TEMP = process.env.TMP = sweep;
+  delete process.env.CRUNDI_DEV;
+  ok(td() === sweep, 'the sweep is tried in a temp folder of the test\'s own');
+  const aged = (dir) => { const t = new Date(Date.now() - 2 * 60 * 60 * 1000); ut(dir, t, t); };
+  const old = j(td(), 'crundi-update-0.0.0-test'), running = j(td(), 'crundi-update-9.9.9-dev.1'), other = j(td(), 'crundi-update-notes');
+  mk(old); wf(j(old, 'pkg.tar.gz'), 'x'); aged(old);
+  mk(running); wf(j(running, 'pkg.tar.gz'), 'x');
+  mk(other); aged(other);
+  let n = su.cleanLeftovers();
+  ok(n === 1 && !ex(old), 'leftover update downloads in the temp folder are removed');
+  ok(ex(j(running, 'pkg.tar.gz')), 'an update folder changed within the last hour stays: another Crundi may be installing from it');
   ok(ex(other), 'only update folders: anything else named alike stays');
-  rmSync(other, { recursive: true, force: true });
+  aged(running);
+  process.env.CRUNDI_DEV = '1';
+  n = su.cleanLeftovers();
+  ok(n === 0 && ex(running), 'a dev Crundi sweeps nothing: the folders are the live server\'s');
+  delete process.env.CRUNDI_DEV;
+  n = su.cleanLeftovers();
+  ok(n === 1 && !ex(running), 'the live server does remove it once it is old');
+  for (const k of Object.keys(saved)) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; }
   const script = readFileSync(new URL('../src/server-update.js', import.meta.url), 'utf8');
   ok(/bash scripts\/install\.sh[\s\S]{0,200}rm -rf "\$\{work\}"/.test(script), 'the update script removes its own download once installed');
 }

@@ -53,3 +53,63 @@ export function cleanLongTitle(raw) {
   if (length > ACCEPT_LONG_TITLE) return { ok: false, error: `The long title is ${length} characters; the limit is ${MAX_LONG_TITLE}. Shorten it and call again.` };
   return { ok: true, title: t };
 }
+
+// ─── Who gave a chat or a terminal its title ───
+//
+// A title the person typed is theirs: no automatic path replaces it (Claude
+// naming its chat, the title that follows the work, Claude Code's own
+// session title on a terminal), until the person renames it again or says
+// "Let Claude name it". That has to hold after a restart, a park and a
+// resume too, so who named it is kept WITH the title wherever the title is
+// kept (the session, the pane record in panes.js, the lists the clients get).
+//
+//   'person'   typed by the person. Held, and marked as theirs in the clients.
+//   'auto'     given by Claude. Claude may change it again.
+//   'unknown'  restored from a save made before this was recorded: it cannot
+//              be told who typed it, so it is held like a person's (the safe
+//              side), without the mark.
+//   ''         nobody named it yet: a launch title, or one the caller gave
+//              without saying. Not held.
+export const TITLE_BY_PERSON = 'person';
+export const TITLE_BY_AUTO = 'auto';
+export const TITLE_BY_UNKNOWN = 'unknown';
+
+/** A who-named-it value as one of the four above (anything else is ''). */
+export function titleByOf(v) {
+  return v === TITLE_BY_PERSON || v === TITLE_BY_AUTO || v === TITLE_BY_UNKNOWN ? v : '';
+}
+
+/** Is a title with this who-named-it left alone by every automatic path? */
+export function titleHeld(by) {
+  return by === TITLE_BY_PERSON || by === TITLE_BY_UNKNOWN;
+}
+
+/**
+ * A title a chat or a terminal is launched with ("Chat", "Chat (skip
+ * perms)", "Chat (resumed)", "Terminal", "Shell"): nobody chose it, so it is
+ * never protected, whoever saved it and whenever.
+ */
+export function isLaunchTitle(title) {
+  return /^(chat|terminal|shell|claude)( \((skip perms|compacted|new|resumed)\))?$/i.test(String(title || '').trim());
+}
+
+/**
+ * Who named the title of a saved pane record. A record that says the person
+ * typed it is believed first, whatever the title reads: someone who names a
+ * chat "Chat" or a terminal "Shell" has named it. Otherwise a launch title
+ * is nobody's (never held, whoever saved it). A record made before this was
+ * recorded has no `titleBy`: its title is 'unknown' (held).
+ */
+export function restoredTitleBy(record) {
+  const r = record || {};
+  if (r.titleBy === TITLE_BY_PERSON) return TITLE_BY_PERSON;
+  if (isLaunchTitle(r.title)) return '';
+  if (typeof r.titleBy === 'string') return titleByOf(r.titleBy);
+  return TITLE_BY_UNKNOWN;
+}
+
+/** What an automatic rename is told when the title is held. `what`: "chat" or "terminal". */
+export function heldTitleError(what) {
+  return `The person named this ${what} themselves. Leave their title.`;
+}
+

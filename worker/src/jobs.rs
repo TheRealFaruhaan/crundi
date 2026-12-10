@@ -65,6 +65,9 @@ struct JobCell {
     tick: watch::Sender<u64>,
     cancel: watch::Sender<bool>,
     inbox: mpsc::UnboundedSender<Value>,
+    /// The folder the job has (the one it is being prepared in, then runs
+    /// in): the storage report calls that folder in use while the job lasts.
+    dir: Mutex<Option<PathBuf>>,
 }
 
 impl JobCell {
@@ -197,6 +200,12 @@ impl Jobs {
         v
     }
 
+    /// Jobs that are being prepared or run, each with the folder it has.
+    pub fn in_use(&self) -> Vec<(String, Option<PathBuf>)> {
+        let jobs = self.inner.jobs.lock().unwrap();
+        jobs.values().filter(|c| c.st.lock().unwrap().finished.is_none()).map(|c| (c.id.clone(), c.dir.lock().unwrap().clone())).collect()
+    }
+
     pub fn running(&self) -> Option<String> {
         let jobs = self.inner.jobs.lock().unwrap();
         jobs.values().find(|c| c.st.lock().unwrap().finished.is_none()).map(|c| c.id.clone())
@@ -322,6 +331,7 @@ impl Jobs {
             tick: watch::channel(0).0,
             cancel: watch::channel(false).0,
             inbox: inbox_tx,
+            dir: Mutex::new(None),
         });
         self.inner.jobs.lock().unwrap().insert(job.clone(), cell.clone());
         let inner = self.inner.clone();
@@ -495,6 +505,12 @@ async fn run_job(inner: Arc<Inner>, cell: Arc<JobCell>, spec: Value, mut inbox: 
     let mut cancel = cell.cancel.subscribe();
     let project = spec.get("project").and_then(Value::as_str).unwrap_or("").to_string();
     let source = spec.get("source").and_then(Value::as_str).unwrap_or("none").to_string();
+    // Its folder is taken from now on (see `in_use`), before a file is touched.
+    *cell.dir.lock().unwrap() = match (source.as_str(), project.is_empty()) {
+        ("git", false) => Some(inner.work_dir.join(&project)),
+        ("copy", false) => Some(inner.work_dir.join(format!("{project}@copy"))),
+        _ => None,
+    };
     status(&inner, &cell, "preparing", &source).await;
     let prepared = tokio::select! {
         r = prepare(&inner, &cell, &spec, &project, &source, &mut inbox) => r,
@@ -631,6 +647,10 @@ async fn prepare(
             }
             let dir = wd.join(format!("{project}@copy"));
             prepare_copy(&p, &dir, inbox).await?;
+            // The copy as the server just made it: what a job or a terminal
+            // writes here afterwards is told apart from it (storage.rs).
+            let (w, pr) = (wd.clone(), project.to_string());
+            let _ = tokio::task::spawn_blocking(move || crate::storage::note_jobs_copy(&w, &pr)).await;
             Ok(dir)
         }
         "none" | "" => {
@@ -710,6 +730,119 @@ async fn rev(p: &Prep<'_>, dir: &Path, r: &str) -> Option<String> {
         .map(|(_, s)| s)
 }
 
+/// Run git in `dir`, its output going to the log. Returns (ok, what git said on stderr).
+async fn git_said(p: &Prep<'_>, dir: &Path, args: &[&str]) -> Result<(bool, String)> {
+    (p.log)(format!("$ git {}\n", args.join(" ")).as_bytes());
+    let (ok, stdout, stderr) = git_raw(dir, args).await?;
+    (p.log)(&stdout);
+    (p.log)(&stderr);
+    Ok((ok, String::from_utf8_lossy(&stderr).into_owned()))
+}
+
+/// git's own words for an error message: its lines on one, without the
+/// "error:" / "fatal:" labels, cut to a length that fits a sentence.
+pub(crate) fn git_words(stderr: &str) -> String {
+    let mut out = String::new();
+    for line in stderr.lines() {
+        let l = line.trim();
+        let l = l.strip_prefix("error:").or_else(|| l.strip_prefix("fatal:")).unwrap_or(l).trim();
+        if l.is_empty() {
+            continue;
+        }
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(l);
+    }
+    if out.chars().count() > 300 {
+        out = out.chars().take(300).collect::<String>() + "...";
+    }
+    out
+}
+
+/// How many commits the PC names to the server for one bundle.
+const MAX_HAVES: usize = 64;
+
+/// The commits to name as `haves`, from `git for-each-ref` lines of
+/// "<refname> <sha>" (newest first): what came from GitHub first, then what
+/// earlier bundles brought, then the PC's own branches; each once, at most
+/// `cap`. The server leaves out of a bundle the ones it has too.
+pub(crate) fn pick_haves(lines: &str, cap: usize) -> Vec<String> {
+    let mut groups: [Vec<&str>; 3] = [Vec::new(), Vec::new(), Vec::new()];
+    for line in lines.lines() {
+        let mut it = line.split_whitespace();
+        let (Some(name), Some(sha)) = (it.next(), it.next()) else { continue };
+        if sha.len() != 40 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+            continue;
+        }
+        let g = if name.starts_with("refs/remotes/") {
+            0
+        } else if name.starts_with("refs/crundi-bundle/") {
+            1
+        } else {
+            2
+        };
+        groups[g].push(sha);
+    }
+    let mut out: Vec<String> = Vec::new();
+    for sha in groups.iter().flatten() {
+        if out.len() >= cap {
+            break;
+        }
+        if !out.iter().any(|x| x == sha) {
+            out.push((*sha).to_string());
+        }
+    }
+    out
+}
+
+/// Every commit this clone has a name for (see `pick_haves`).
+async fn known_tips(p: &Prep<'_>, dir: &Path) -> Vec<String> {
+    let args = ["for-each-ref", "--sort=-committerdate", "--format=%(refname) %(objectname)", "refs/remotes", "refs/crundi-bundle", "refs/heads"];
+    match git(p, dir, &args, true).await {
+        Ok((true, out)) => pick_haves(&out, MAX_HAVES),
+        _ => Vec::new(),
+    }
+}
+
+/// Receive the bundle the server sends and fetch it. `Ok(Err(why))`: it
+/// arrived and did not give the commit, in git's words (worth asking again
+/// for the full history); `Err`: it never arrived.
+async fn take_bundle(
+    p: &Prep<'_>,
+    dir: &Path,
+    commit: &str,
+    inbox: &mut mpsc::UnboundedReceiver<Value>,
+) -> Result<std::result::Result<(), String>> {
+    let path = p.tmp_dir.join(format!("{}.bundle", p.id));
+    let got = receive(inbox, &format!("{}.bundle", p.kind), &path).await;
+    let res = async {
+        got?;
+        let bp = path.to_string_lossy().into_owned();
+        let (ok, mut said) = git_said(p, dir, &["fetch", "-q", &bp, "+refs/*:refs/crundi-bundle/*"]).await?;
+        if !ok || !has_commit(p, dir, commit).await {
+            if let Ok((_, s)) = git_said(p, dir, &["fetch", "-q", &bp, commit]).await {
+                if said.trim().is_empty() {
+                    said = s;
+                }
+            }
+        }
+        if has_commit(p, dir, commit).await {
+            return Ok(Ok(()));
+        }
+        let short = &commit[..commit.len().min(12)];
+        let words = git_words(&said);
+        Ok(Err(if words.is_empty() {
+            format!("the server's bundle did not hold commit {short} (it held other commits)")
+        } else {
+            format!("the server's bundle did not give commit {short}: git said: {words}")
+        }))
+    }
+    .await;
+    let _ = std::fs::remove_file(&path);
+    res
+}
+
 /// What to offer the server as `have` for a bundle: the newer of
 /// `origin/<branch>` and `refs/crundi-bundle/heads/<branch>` (what an earlier
 /// bundle brought), so the server sends only commits the PC lacks.
@@ -761,6 +894,13 @@ async fn receive(inbox: &mut mpsc::UnboundedReceiver<Value>, kind: &str, path: &
             .ok_or_else(|| anyhow!("ended while waiting for {kind}"))?;
         if m.get("type").and_then(Value::as_str) != Some(kind) {
             continue;
+        }
+        // The server could not send it (a file it cannot read whole, a bundle
+        // it cannot make): its reason, now, where there used to be silence
+        // and then this side's 10-minute timeout. What came before this piece
+        // is not a whole anything, so it is never unpacked.
+        if let Some(e) = m.get("error").and_then(Value::as_str).map(str::trim).filter(|e| !e.is_empty()) {
+            bail!("the server could not send it: {e}");
         }
         let seq = m.get("seq").and_then(Value::as_u64).unwrap_or(expect);
         if seq != expect {
@@ -824,30 +964,80 @@ pub(crate) async fn ensure_commit(
     }
     if !has_commit(p, dir, &commit).await {
         let have = newest_have(p, dir, branch).await;
+        let haves = known_tips(p, dir).await;
         p.note(&format!("commit {commit} is not on origin; asking the server for a bundle"));
-        let mut need = p.msg("need");
-        need["kind"] = json!("bundle");
-        need["have"] = json!(have);
-        p.out.send(need).await;
-        let path = p.tmp_dir.join(format!("{}.bundle", p.id));
-        let got = receive(inbox, &format!("{}.bundle", p.kind), &path).await;
-        let res = async {
-            got?;
-            let bp = path.to_string_lossy().into_owned();
-            let (ok, _) = git(p, dir, &["fetch", "-q", &bp, "+refs/*:refs/crundi-bundle/*"], false).await?;
-            if !ok || !has_commit(p, dir, &commit).await {
-                let _ = git(p, dir, &["fetch", "-q", &bp, &commit], false).await;
+        // First for what this clone lacks, judged by what it says it has. If
+        // that bundle does not give the commit (it stood on something that is
+        // not here after all), once more for the whole history up to it.
+        let mut failed = String::new();
+        for full in [false, true] {
+            let mut need = p.msg("need");
+            need["kind"] = json!("bundle");
+            if full {
+                p.note(&format!("{failed}; asking the server for the full history"));
+                need["have"] = json!("");
+                need["full"] = json!(true);
+            } else {
+                // `have` is what a server from before `haves` reads.
+                need["have"] = json!(have);
+                need["haves"] = json!(haves);
             }
-            if !has_commit(p, dir, &commit).await {
-                bail!("the bundle did not hold commit {commit}");
+            p.out.send(need).await;
+            match take_bundle(p, dir, &commit, inbox).await? {
+                Ok(()) => {
+                    failed.clear();
+                    break;
+                }
+                Err(why) => failed = why,
             }
-            Ok(())
         }
-        .await;
-        let _ = std::fs::remove_file(&path);
-        res?;
+        if !failed.is_empty() {
+            bail!("{failed}");
+        }
+        // A bundle of a commit no branch points at comes under a temporary
+        // name. Keep one name for what the last bundle brought (named to the
+        // server next time), not one per bundle.
+        if let Ok((true, refs)) = git(p, dir, &["for-each-ref", "--format=%(refname)", "refs/crundi-bundle/crundi-tmp/"], true).await {
+            for r in refs.lines().filter(|r| !r.trim().is_empty()) {
+                let _ = git(p, dir, &["update-ref", "-d", r.trim()], true).await;
+            }
+        }
+        let _ = git(p, dir, &["update-ref", "refs/crundi-bundle/last", &commit], true).await;
     }
     Ok(commit)
+}
+
+/// What the last piece of a copy says the server left out, as one line for
+/// the log: `skipped: [{path, reason}]` (at most 200 of them) and
+/// `skippedCount` (all of them). None when nothing was left out.
+pub(crate) fn skipped_note(last: &Value) -> Option<String> {
+    let list = last.get("skipped").and_then(Value::as_array)?;
+    let named: Vec<String> = list
+        .iter()
+        .filter_map(|x| {
+            let path = x.get("path").and_then(Value::as_str)?.trim();
+            if path.is_empty() {
+                return None;
+            }
+            let reason = x.get("reason").and_then(Value::as_str).unwrap_or("").trim();
+            Some(if reason.is_empty() { path.to_string() } else { format!("{path} ({reason})") })
+        })
+        .collect();
+    if named.is_empty() {
+        return None;
+    }
+    let total = last.get("skippedCount").and_then(Value::as_u64).unwrap_or(0).max(named.len() as u64);
+    let shown = named.len().min(20);
+    let more = total - shown as u64;
+    let mut out = format!(
+        "the server did not copy {total} file{}: {}",
+        if total == 1 { "" } else { "s" },
+        named[..shown].join(", ")
+    );
+    if more > 0 {
+        out.push_str(&format!(" and {more} more"));
+    }
+    Some(out)
 }
 
 /// The copy source: send the manifest, receive the tar of changes and the removals.
@@ -864,6 +1054,10 @@ pub(crate) async fn prepare_copy(p: &Prep<'_>, dir: &Path, inbox: &mut mpsc::Unb
     let got = receive(inbox, &format!("{}.files", p.kind), &path).await;
     let res = async {
         let last = got?;
+        // Files the server left out (it could not read them): said in the log.
+        if let Some(note) = skipped_note(&last) {
+            p.note(&note);
+        }
         let removed: Vec<String> = last
             .get("removed")
             .and_then(Value::as_array)
@@ -1007,4 +1201,51 @@ async fn run_process(cell: &Arc<JobCell>, spec: &Value, cwd: &Path) -> Result<Ru
         _ => -1,
     };
     Ok(RunResult { code, signal, duration, timed_out, cancelled })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn git_words_are_one_line_without_labels() {
+        let said = "error: Repository lacks these prerequisite commits:\nerror: 317833ab6b7f0cdb0faae52b985a207718b2f859 \n\nfatal: bad object\n";
+        assert_eq!(
+            git_words(said),
+            "Repository lacks these prerequisite commits: 317833ab6b7f0cdb0faae52b985a207718b2f859 bad object"
+        );
+        assert_eq!(git_words("  \n"), "");
+        let long = git_words(&"x".repeat(1000));
+        assert!(long.ends_with("...") && long.chars().count() == 303, "{}", long.len());
+    }
+
+    #[test]
+    fn skipped_files_are_named_with_why() {
+        assert_eq!(skipped_note(&json!({"last": true, "removed": []})), None);
+        assert_eq!(skipped_note(&json!({"skipped": []})), None);
+        assert_eq!(skipped_note(&json!({"skipped": "nonsense"})), None);
+        let one = json!({"skipped": [{"path": "data/RustDesk.toml", "reason": "permission denied"}], "skippedCount": 1});
+        assert_eq!(skipped_note(&one).unwrap(), "the server did not copy 1 file: data/RustDesk.toml (permission denied)");
+        // No reason, a broken entry, and more left out than are listed.
+        let many = json!({"skipped": [{"path": "a", "reason": "permission denied"}, {"path": "b"}, {"reason": "x"}, 7, {"path": " "}], "skippedCount": 40});
+        assert_eq!(skipped_note(&many).unwrap(), "the server did not copy 40 files: a (permission denied), b and 38 more");
+        let long: Vec<Value> = (0..30).map(|i| json!({"path": format!("f{i}"), "reason": "no longer there"})).collect();
+        let note = skipped_note(&json!({ "skipped": long })).unwrap();
+        assert!(note.starts_with("the server did not copy 30 files: f0 (no longer there), ") && note.ends_with("f19 (no longer there) and 10 more"), "{note}");
+    }
+
+    #[test]
+    fn haves_are_github_first_once_each_and_capped() {
+        let a = "a".repeat(40);
+        let b = "b".repeat(40);
+        let c = "c".repeat(40);
+        let d = "d".repeat(40);
+        // As git lists them, newest first: the PC's own work on top.
+        let lines = format!(
+            "refs/heads/pc/c1 {d}\nrefs/crundi-bundle/heads/run {c}\nrefs/remotes/origin/HEAD {a}\nrefs/remotes/origin/dev {a}\nrefs/remotes/origin/old {b}\nrefs/heads/crundi/job {c}\nrefs/tags/x not-a-sha\n\nbroken\n"
+        );
+        assert_eq!(pick_haves(&lines, 64), vec![a.clone(), b.clone(), c.clone(), d.clone()]);
+        assert_eq!(pick_haves(&lines, 2), vec![a, b], "what came from GitHub is named before the PC's own branches");
+        assert!(pick_haves("", 64).is_empty());
+    }
 }
