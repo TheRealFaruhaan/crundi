@@ -209,6 +209,13 @@ Composer bar, in order: Attach · Permission mode pill · Model pill · Context 
 - A `--t2` tick marks 100k, where Crundi calls a chat long (`HEAVY_TOKENS` in `src/claude-ui.js`); cells past it are `--warn`. A chat is also long when last used 24 h or more ago (`HEAVY_AGE_HOURS`), and the note says so.
 - Long: note "A long conversation. Resuming reloads all of it on every turn. Compacting summarises it once, so later turns stay small." and Compact and resume is primary. Otherwise Resume is primary. Actions: Resume, Compact and resume, New session.
 
+### Project icon
+
+- Each project shows one picture wherever it appears (rail square, `crundi / Project ▾`, project lists, Cru's strands, the PC client), in this order: **the owner's own icon** if one is set; otherwise the icon **found in the project's folder** (`src/project-icon.js`); otherwise the two letters.
+- Set from the project's menu (right-click or long-press on its rail square, and `Project ▾`): **Icon…** opens a small sheet: the current picture at 64 with where it comes from in `--t2` ("Your own", "Found in assets/icon_512x512.png", "Letters"); **Upload an image** (PNG, JPEG, WebP, SVG or ICO, up to 2 MB, square-cropped in the preview: drag to place, pinch or scroll to zoom); **Replace** and **Remove yours** when one is set. Remove goes back to what is found in the folder, or the letters.
+- While the owner's own icon is set, the folder is not searched for that project at all; removing it searches again.
+- Kept in Crundi's own data (`project-icons/` in the data folder, the record with the project), never written into the project's folder: the project's own icon and logo files are never created, changed, moved or deleted. Removing a project removes its uploaded icon, not anything in its folder.
+
 ### Kanban, Factory
 
 - Kanban: Add task (primary small), Trash and History (ghost), Board / List right; column name + mono count; cards with title, 4-line body, subtasks under a hairline, meta row (done count, progress line, attachments). New cards go to Backlog.
