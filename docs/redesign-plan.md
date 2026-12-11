@@ -29,7 +29,7 @@ Spec: `docs/design-system.md`. Mockup: `mockups/workbench-alt-controls.html`. Th
 | Phase | Builds | Cards it closes |
 | --- | --- | --- |
 | 1. Foundations | Tokens with aliases, Geist bundled, shared prefixed components, living style page, Android theme | |
-| 2. Shell | Top bar (mark as Cru, jump search, pacing meters; on the phone the two meters stacked), rail, grouped tabs, panel headers, full screen, no bottom bar, phone shell, Android || Project icon: set your own (the folder is not searched while it is set; the project's files never touched) |
+| 2. Shell | Top bar (mark as Cru, jump search, pacing meters; on the phone the two meters stacked), rail, grouped tabs, panel headers, full screen, no bottom bar, phone shell, Android | Project icon: set your own (the folder is not searched while it is set; the project's files never touched) |
 | 3. Chat panel | Messages, tool rows, diffs, composer bar, header tools, phone sheet, compact chat page, Android | Chat icons · Homepool requests answered in the chat · Android: an upload error in a chat can't be closed |
 | 4. Sessions | Parked card, token gauge against the model's window, resume chooser restyled, Android | |
 | 5. Cru | The mark becomes Cru, Mini retired, floating and docked, side by side with the browser, segmented usage rings, Android | Cru: remember unsent input text · Cru: hide workings by default · Cru: improve animation performance |
