@@ -193,6 +193,7 @@ Composer bar, in order: Attach · Permission mode pill · Model pill · Context 
   - Several choices allowed: the keycaps become checkboxes and a primary "Send" pill joins Skip. Several questions: a mono "1 of 3" over the title, each answer moving to the next; Back on the left.
   - Answered: the card shrinks to one line (the question in `--t2`, the answer in `--t1`), so the transcript keeps the decision.
   - Same card on the compact chat page, in the Android app and in the PC client.
+- **Pull up for a side question** (`/btw`, "Ask on the side", capability `chat-aside`): on touch, at the end of the transcript, pulling up past the last message shows a hint under it: the side-chat icon in a ring that fills as you pull (`--accent`), and "Pull up for side chat" (13 `--t2`). Released past the threshold (about 72 px), the side-question sheet opens with its field focused; released short, it springs back. Works while Claude is working, which is when it is most useful. A light haptic tick when the ring is full (Android). Only when the server answers side questions; never on desktop, where /btw and the header menu do it.
 - Phone sheet ("…"): Text size, Secrets for this chat, Pin to the workbench, Full screen, Scheduled messages, Enter sends (off by default on phones), Close panel.
 
 ### Parked chat
