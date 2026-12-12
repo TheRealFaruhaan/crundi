@@ -1,0 +1,36 @@
+{
+  "steps": [
+    {
+      "id": "factory-departments",
+      "tag": "Factories",
+      "title": "Managers with their own departments",
+      "body": "In a factory's design, make anyone on the team a manager: they get a department, drawn as its own frame, with branches of work they run themselves and report back on when every branch is done. The top manager is now the Director, whose chat stays in the workbench. The Director can message anyone; a manager only its own department.",
+      "keys": [
+        { "keys": ["Factory", "a person", "Manager"], "text": "give them a department" },
+        { "keys": ["Add branch"], "text": "a line of work they run" }
+      ],
+      "art": "departments.html",
+      "artTitle": "Factory"
+    },
+    {
+      "id": "factory-branches-run",
+      "tag": "Factories",
+      "title": "Branches run side by side",
+      "body": "A manager sends its branches out at the same time, only the ones the work needs, and can send one out again as soon as it comes back while the others carry on. The run view shows where each branch is. A restart, a pause or a crash picks up exactly where it was.",
+      "art": "branches-run.html",
+      "artTitle": "Run"
+    },
+    {
+      "id": "pc-pull-preview",
+      "tag": "PC chats",
+      "title": "See what comes back from the PC first",
+      "body": "Bring changes back now shows what would come back from the PC before anything moves: the files and their total size, each with a tick, so a big file can stay on the PC. Then it shows progress with Cancel, carries on if you close it, and says where the changes went.",
+      "keys": [
+        { "keys": ["PC chat", "Bring changes back"], "text": "see the files, untick any" },
+        { "keys": ["Bring back"], "text": "with progress and Cancel" }
+      ],
+      "art": "pc-pull.html",
+      "artTitle": "Bring changes back"
+    }
+  ]
+}

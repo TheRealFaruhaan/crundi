@@ -61,6 +61,23 @@ app has been run on one.
   `docs/privacy.html`; it is live once that file is on `main`).
 - The steps to a public release are in `PLAY_RELEASE.md`, beside this file.
 
+## Release notes, 1.1.4-dev.2 (en-US)
+
+Version code 75. Internal track. Since 1.1.4-dev.1 (code 74): factory
+branches (Director, managers with departments, branches in the editor and
+the run view); Bring changes back from a PC with a preview, ticks, progress
+and Cancel; a typed chat title stays, "Let Claude name it"; the resume
+chooser shows each session's last title; PC chat fixes. Server 1.21.8-dev.12.
+
+```
+<en-US>
+- Factories: make someone a manager with their own department; branches run side by side.
+- Bring changes back from a PC: see the files and size first, leave big ones, watch progress.
+- A chat title you type stays; "Let Claude name it" gives it back to Claude.
+- The resume list shows each session's latest title.
+</en-US>
+```
+
 ## Release notes, 1.1.4-dev.1 (en-US)
 
 Version code 74. Internal track. Since 1.1.3 (code 73): Workers (your PCs

@@ -1,0 +1,36 @@
+<div class="wna a-ppl">
+  <div class="card">
+    <div class="hd"><b>Bring changes back</b><span class="sz">4 files, 212 MB</span></div>
+    <div class="f"><span class="cb on"></span><span class="nm">src/send.js</span><span class="k">12 KB</span></div>
+    <div class="f"><span class="cb on"></span><span class="nm">docs/api.md</span><span class="k">8 KB</span></div>
+    <div class="f big"><span class="cb on x"></span><span class="nm">recordings/demo.mp4</span><span class="k">211 MB</span></div>
+    <div class="f"><span class="cb on"></span><span class="nm">test/send.test.js</span><span class="k">5 KB</span></div>
+    <div class="ft"><span class="tot">Stays on the PC: demo.mp4</span><span class="bt">Bring back</span></div>
+    <div class="pg"><span class="pf"></span></div>
+    <div class="dn">The changes are back</div>
+  </div>
+  <style>
+    .a-ppl{position:absolute;inset:0;font-family:system-ui,sans-serif;color:var(--text-primary);font-size:13px}
+    .a-ppl .card{position:absolute;left:130px;top:40px;width:380px;height:300px;border:1px solid var(--border);border-radius:12px;background:var(--bg-card);padding:14px 16px;box-sizing:border-box}
+    .a-ppl .hd{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+    .a-ppl .sz{font-family:var(--mono);font-size:11px;color:var(--text-muted)}
+    .a-ppl .f{display:flex;align-items:center;gap:10px;height:32px;font-size:12px}
+    .a-ppl .nm{flex:1;font-family:var(--mono);color:var(--text-secondary)}
+    .a-ppl .k{font-family:var(--mono);font-size:11px;color:var(--text-muted)}
+    .a-ppl .big .k{color:var(--yellow)}
+    .a-ppl .cb{width:14px;height:14px;border-radius:4px;border:1px solid var(--accent);background:var(--accent)}
+    .a-ppl .x{animation:applX 10s infinite}
+    .a-ppl .ft{display:flex;justify-content:space-between;align-items:center;margin-top:12px}
+    .a-ppl .tot{font-size:11px;color:var(--text-muted);opacity:0;animation:applT 10s infinite}
+    .a-ppl .bt{padding:6px 14px;border-radius:6px;background:var(--accent);color:#fff;font-size:12px;animation:applB 10s infinite}
+    .a-ppl .pg{margin-top:14px;height:6px;border-radius:3px;background:var(--bg-secondary);overflow:hidden;opacity:0;animation:applP 10s infinite}
+    .a-ppl .pf{display:block;height:100%;background:var(--accent);animation:applF 10s infinite}
+    .a-ppl .dn{margin-top:8px;font-size:12px;color:var(--green);opacity:0;animation:applD 10s infinite}
+    @keyframes applX{0%,24%{background:var(--accent)}28%,100%{background:transparent}}
+    @keyframes applT{0%,26%{opacity:0}30%,96%{opacity:1}100%{opacity:0}}
+    @keyframes applB{0%,40%{filter:none}43%,46%{filter:brightness(.8)}48%,100%{filter:none}}
+    @keyframes applP{0%,46%{opacity:0}48%,96%{opacity:1}100%{opacity:0}}
+    @keyframes applF{0%,48%{width:0}74%,100%{width:100%}}
+    @keyframes applD{0%,74%{opacity:0}78%,96%{opacity:1}100%{opacity:0}}
+  </style>
+</div>

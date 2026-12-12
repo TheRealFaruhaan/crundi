@@ -1,0 +1,35 @@
+<div class="wna a-fdp">
+  <div class="dir"><span class="dot"></span><b>Director</b></div>
+  <svg class="ln" viewBox="0 0 640 400" width="640" height="400"><path d="M320 92V130M320 130H170V170M320 130H470V170" fill="none" stroke="var(--border)" stroke-width="1.5"/></svg>
+  <div class="dept d1"><span class="dl">Mobile department</span>
+    <div class="mg"><b>Mobile lead</b><span>Manager</span></div>
+    <div class="br b1">API</div><div class="br b2">UI</div>
+  </div>
+  <div class="dept d2"><span class="dl">Web department</span>
+    <div class="ag">Web agent</div><div class="ag a2">Web reviewer</div>
+  </div>
+  <div class="msg">Director: anyone</div>
+  <style>
+    .a-fdp{position:absolute;inset:0;font-family:system-ui,sans-serif;color:var(--text-primary);font-size:13px}
+    .a-fdp .ln{position:absolute;left:0;top:0}
+    .a-fdp .dir{position:absolute;left:250px;top:48px;width:140px;height:44px;display:flex;align-items:center;justify-content:center;gap:8px;border:1.5px solid var(--text-primary);border-radius:10px;background:var(--bg-card)}
+    .a-fdp .dot{width:8px;height:8px;border-radius:50%;background:var(--green)}
+    .a-fdp .dept{position:absolute;top:170px;width:250px;height:190px;border:1px dashed var(--border);border-radius:14px;background:var(--bg-secondary)}
+    .a-fdp .d1{left:45px;animation:afdpF 10s infinite}
+    .a-fdp .d2{left:345px}
+    .a-fdp .dl{position:absolute;left:12px;top:10px;font-size:11px;color:var(--text-muted)}
+    .a-fdp .mg{position:absolute;left:55px;top:36px;width:140px;height:42px;border:1.5px solid var(--accent);border-radius:10px;background:var(--bg-card);display:flex;flex-direction:column;align-items:center;justify-content:center;opacity:0;animation:afdpM 10s infinite}
+    .a-fdp .mg span{font-size:10px;color:var(--accent)}
+    .a-fdp .br{position:absolute;top:120px;width:90px;height:36px;border:1px dashed var(--accent);border-radius:8px;display:flex;align-items:center;justify-content:center;background:var(--bg-card);opacity:0}
+    .a-fdp .b1{left:25px;animation:afdpB 10s infinite}
+    .a-fdp .b2{left:135px;animation:afdpB2 10s infinite}
+    .a-fdp .ag{position:absolute;left:55px;top:50px;width:140px;height:36px;border:1px solid var(--border);border-radius:8px;display:flex;align-items:center;justify-content:center;background:var(--bg-card)}
+    .a-fdp .a2{top:110px}
+    .a-fdp .msg{position:absolute;left:420px;top:60px;padding:6px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg-card);font-size:11px;color:var(--text-secondary);opacity:0;animation:afdpS 10s infinite}
+    @keyframes afdpF{0%,10%{border-color:var(--border)}16%,100%{border-color:var(--accent)}}
+    @keyframes afdpM{0%,12%{opacity:0;transform:scale(.9)}20%,94%{opacity:1;transform:none}100%{opacity:0}}
+    @keyframes afdpB{0%,30%{opacity:0;transform:translateY(-8px)}38%,94%{opacity:1;transform:none}100%{opacity:0}}
+    @keyframes afdpB2{0%,40%{opacity:0;transform:translateY(-8px)}48%,94%{opacity:1;transform:none}100%{opacity:0}}
+    @keyframes afdpS{0%,60%{opacity:0}66%,90%{opacity:1}96%,100%{opacity:0}}
+  </style>
+</div>
