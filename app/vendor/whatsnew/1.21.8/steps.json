@@ -1,14 +1,340 @@
 {
   "steps": [
     {
+      "id": "native-pc-app",
+      "tag": "PC app",
+      "title": "A native PC app",
+      "body": "The PC app on Windows and Linux is now a native app instead of Electron, in both editions (Crundi and Crundi Client). Same layout and controls as before, much faster and lighter. It still runs the local server, the setup wizard, the tray, the PC worker, kid lock, Hey Cru, homepool and the browser drawer.",
+      "art": "native-pc-app.html",
+      "artTitle": "Crundi"
+    },
+    {
+      "id": "native-pc-app-carry-over",
+      "tag": "PC app",
+      "title": "Your install moves over by itself",
+      "body": "An installed Electron app updates itself into the native one. Your settings, sign-in, start at login and shortcuts come with it, so there is nothing to set up again.",
+      "art": "native-carry-over.html",
+      "artTitle": "Update"
+    },
+    {
+      "id": "workers-tab",
+      "tag": "Workers",
+      "title": "Your PCs, joined as workers",
+      "body": "The new Workers tab lists PCs and Linux servers joined to this server: what each has (CPU, memory, GPU, disk, the tools it found), whether it is online, and labels for choosing one by what it can do. Add one with a one-time code, pause it, or open a terminal on it to sign in to GitHub or install a tool.",
+      "keys": [
+        {
+          "keys": [
+            "Workers",
+            "Add a PC"
+          ],
+          "text": "a code for the crundi-worker program"
+        },
+        {
+          "keys": [
+            "A PC",
+            "Open a terminal"
+          ],
+          "text": "a shell on that PC"
+        }
+      ],
+      "art": "workers-tab.html",
+      "artTitle": "Workers"
+    },
+    {
+      "id": "worker-run",
+      "tag": "Workers",
+      "title": "Builds on your PC",
+      "body": "Chats can now run a command on one of your worker PCs: a release build, a render, anything too heavy for the server. The code comes from GitHub at the server's commit, or as a copy of the project with your unsaved changes; the output streams into the chat and the files it made come back. It runs at low priority, keeps build caches between runs, and carries on if the connection drops.",
+      "keys": [
+        {
+          "keys": [
+            "Ask a chat"
+          ],
+          "text": "\"build it on my PC\""
+        },
+        {
+          "keys": [
+            "Workers",
+            "A PC"
+          ],
+          "text": "Jobs: what ran, its log, Cancel"
+        }
+      ],
+      "art": "worker-run.html",
+      "artTitle": "Workers"
+    },
+    {
+      "id": "chat-on-pc",
+      "tag": "Workers",
+      "title": "Chats that run on your PC",
+      "body": "A new chat can run on one of your worker PCs instead of the server: Claude Code runs there, with that PC's own sign-in, and the chat shows here like any other, with every Crundi tool. Its changes come back to a branch on the server for you to merge. If the PC drops off, the chat waits and carries on when it is back.",
+      "keys": [
+        {
+          "keys": [
+            "New chat",
+            "Runs on"
+          ],
+          "text": "this server, or a PC"
+        },
+        {
+          "keys": [
+            "Chat header",
+            "on <PC>"
+          ],
+          "text": "bring its changes back"
+        }
+      ],
+      "art": "chat-on-pc.html",
+      "artTitle": "Chat"
+    },
+    {
+      "id": "job-card-live",
+      "tag": "Workers",
+      "title": "Watch a build on your PC",
+      "body": "When a chat runs a command on one of your PCs, a card in the chat shows it live: which PC, the output as it streams, Cancel, and the files that came back. The PC itself tells you when a job or a chat starts and ends.",
+      "art": "job-card.html",
+      "artTitle": "Chat"
+    },
+    {
+      "id": "terminal-on-pc",
+      "tag": "Workers",
+      "title": "Terminals and shells on your PC",
+      "body": "Runs on now sits at the top of a new pane and applies to all three: an Empty Shell, UI Mode and Terminal can each run on one of your worker PCs, in its own copy of the project. The pane shows which PC it is on, and that PC's changes come back to a branch here when you ask.",
+      "keys": [
+        {
+          "keys": [
+            "New pane",
+            "Runs on"
+          ],
+          "text": "this server, or a PC"
+        },
+        {
+          "keys": [
+            "Pane header",
+            "<PC>"
+          ],
+          "text": "bring its changes back"
+        }
+      ],
+      "art": "terminal-on-pc.html",
+      "artTitle": "Workbench"
+    },
+    {
+      "id": "pc-pull-preview",
+      "tag": "PC chats",
+      "title": "See what comes back from the PC first",
+      "body": "Bring changes back now shows what would come back from the PC before anything moves: the files and their total size, each with a tick, so a big file can stay on the PC. Then it shows progress with Cancel, carries on if you close it, and says where the changes went.",
+      "keys": [
+        {
+          "keys": [
+            "PC chat",
+            "Bring changes back"
+          ],
+          "text": "see the files, untick any"
+        },
+        {
+          "keys": [
+            "Bring back"
+          ],
+          "text": "with progress and Cancel"
+        }
+      ],
+      "art": "pc-pull.html",
+      "artTitle": "Bring changes back"
+    },
+    {
+      "id": "worker-good-guest",
+      "tag": "Workers",
+      "title": "Only when you are away",
+      "body": "Each PC in the Workers tab has two more settings: start jobs only after the PC has been idle for a while, and not while it runs on battery. Jobs already run at low priority, so the PC stays yours.",
+      "keys": [
+        {
+          "keys": [
+            "Workers",
+            "A PC"
+          ],
+          "text": "Not on battery, Only when I am away"
+        }
+      ],
+      "art": "good-guest.html",
+      "artTitle": "Workers"
+    },
+    {
+      "id": "worker-self-update",
+      "tag": "Workers",
+      "title": "Workers keep themselves up to date",
+      "body": "A worker running on its own (tray or headless) updates itself to this server's version when its PC is idle. The Workers tab shows each one's version, and whether it updates itself or with the PC app.",
+      "art": "worker-update.html",
+      "artTitle": "Workers"
+    },
+    {
+      "id": "factory-departments",
+      "tag": "Factories",
+      "title": "Managers with their own departments",
+      "body": "In a factory's design, make anyone on the team a manager: they get a department, drawn as its own frame, with branches of work they run themselves and report back on when every branch is done. The top manager is now the Director, whose chat stays in the workbench. The Director can message anyone; a manager only its own department.",
+      "keys": [
+        {
+          "keys": [
+            "Factory",
+            "a person",
+            "Manager"
+          ],
+          "text": "give them a department"
+        },
+        {
+          "keys": [
+            "Add branch"
+          ],
+          "text": "a line of work they run"
+        }
+      ],
+      "art": "departments.html",
+      "artTitle": "Factory"
+    },
+    {
+      "id": "factory-branches-run",
+      "tag": "Factories",
+      "title": "Branches run side by side",
+      "body": "A manager sends its branches out at the same time, only the ones the work needs, and can send one out again as soon as it comes back while the others carry on. The run view shows where each branch is. A restart, a pause or a crash picks up exactly where it was.",
+      "art": "branches-run.html",
+      "artTitle": "Run"
+    },
+    {
+      "id": "factory-on-pc",
+      "tag": "Factories",
+      "title": "Factory steps on a PC",
+      "body": "A person in a factory's team, or a single step, can run on one of your PCs: set Runs on in the Team panel or the step. If that PC goes offline, its steps wait (and a Manager on it pauses the run) and carry on when it is back; its work comes back before the step hands off.",
+      "keys": [
+        {
+          "keys": [
+            "Team",
+            "Runs on"
+          ],
+          "text": "a PC for that person"
+        }
+      ],
+      "art": "factory-on-pc.html",
+      "artTitle": "Factory"
+    },
+    {
+      "id": "factory-pc-away",
+      "tag": "Factories",
+      "title": "Move steps off a PC that went away",
+      "body": "When a PC holding a factory's steps stays offline (30 minutes by default, set per factory), you are told, and the run's Details offer Move to this server: those steps start again here from the run's worktree.",
+      "keys": [
+        {
+          "keys": [
+            "Factory settings",
+            "PC offline"
+          ],
+          "text": "how long to wait"
+        },
+        {
+          "keys": [
+            "Run",
+            "Move to this server"
+          ],
+          "text": "carry on without the PC"
+        }
+      ],
+      "art": "factory-pc-away.html",
+      "artTitle": "Factory"
+    },
+    {
+      "id": "factory-pace-limit",
+      "tag": "Factories",
+      "title": "Pause only when ahead of pace",
+      "body": "A factory's usage limit can now look at the clock. Turn on \"Pause only when ahead of pace\" and a run that reaches your line keeps going while its use of the window is behind the time passed in it, and pauses once it gets ahead. It always pauses at the ceiling you set, 100% unless you choose lower. Paused that way, it carries on after the reset, or sooner once it is as many points behind pace as you choose.",
+      "keys": [
+        {
+          "keys": [
+            "Factory settings"
+          ],
+          "text": "Usage: the switch, and the ceiling"
+        },
+        {
+          "keys": [
+            "Running run"
+          ],
+          "text": "Details: change it on that run only"
+        }
+      ],
+      "art": "factory-pace.html",
+      "artTitle": "Factory usage"
+    },
+    {
+      "id": "factory-run-limits",
+      "tag": "Factories",
+      "title": "Raise a running run's limits",
+      "body": "A running run's Details have a Run limits section: each loop with the rounds it has used and its limit, and the run's time and handoff limits. Raising one applies to that run only, at once, with no restart, and a run stopped at a limit carries on; the factory keeps its own. You can also ask the Manager to do it. On Android too.",
+      "keys": [
+        {
+          "keys": [
+            "Run",
+            "Details",
+            "Run limits"
+          ],
+          "text": "raise a loop, the time or handoffs"
+        },
+        {
+          "keys": [
+            "Apply to this run"
+          ],
+          "text": "this run only; the Manager is told"
+        }
+      ],
+      "art": "run-limits.html",
+      "artTitle": "Factory"
+    },
+    {
+      "id": "files-new-file",
+      "tag": "Files",
+      "title": "New files from the Files bar",
+      "body": "A + in the Files bar makes a new, empty file in the folder you are looking at: give it a name and it opens in the editor. A name that is already taken is refused, so nothing is overwritten.",
+      "keys": [
+        {
+          "keys": [
+            "Files",
+            "+"
+          ],
+          "text": "a new file here"
+        },
+        {
+          "keys": [
+            "Right-click",
+            "a folder"
+          ],
+          "text": "a new file inside it"
+        }
+      ],
+      "art": "new-file.html",
+      "artTitle": "Files"
+    },
+    {
       "id": "notes-nesting",
       "tag": "Notes",
       "title": "Lists inside lists",
       "body": "Bullets, numbered lists and to-dos now nest. Tab moves an item under the one above it, Shift+Tab brings it back out, and each level numbers itself. Copying or dragging the list keeps it nested in the Markdown.",
       "keys": [
-        { "keys": ["Tab"], "text": "on a list item: one level deeper" },
-        { "keys": ["Shift", "Tab"], "text": "one level out" },
-        { "keys": ["Enter"], "text": "on an empty nested item: one level out" }
+        {
+          "keys": [
+            "Tab"
+          ],
+          "text": "on a list item: one level deeper"
+        },
+        {
+          "keys": [
+            "Shift",
+            "Tab"
+          ],
+          "text": "one level out"
+        },
+        {
+          "keys": [
+            "Enter"
+          ],
+          "text": "on an empty nested item: one level out"
+        }
       ],
       "art": "notes-nesting.html",
       "artTitle": "Notes"
@@ -19,9 +345,28 @@
       "title": "Move blocks from the keyboard",
       "body": "With the caret in any block, or several blocks selected, move them up and down, duplicate them or delete them without reaching for the mouse.",
       "keys": [
-        { "keys": ["Alt", "↑ / ↓"], "text": "move the block, or the selection" },
-        { "keys": ["Ctrl", "D"], "text": "duplicate it" },
-        { "keys": ["Ctrl", "Shift", "K"], "text": "delete it" }
+        {
+          "keys": [
+            "Alt",
+            "↑ / ↓"
+          ],
+          "text": "move the block, or the selection"
+        },
+        {
+          "keys": [
+            "Ctrl",
+            "D"
+          ],
+          "text": "duplicate it"
+        },
+        {
+          "keys": [
+            "Ctrl",
+            "Shift",
+            "K"
+          ],
+          "text": "delete it"
+        }
       ],
       "art": "notes-block-keys.html",
       "artTitle": "Notes"

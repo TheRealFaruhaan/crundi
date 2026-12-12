@@ -61,6 +61,21 @@ app has been run on one.
   `docs/privacy.html`; it is live once that file is on `main`).
 - The steps to a public release are in `PLAY_RELEASE.md`, beside this file.
 
+## Release notes, 1.1.4 (en-US)
+
+Version code 76. Production (first on the Internal track, promoted to
+production later), since 1.1.3 (code 73): everything from 1.1.4-dev.1 to
+1.1.4-dev.2. Server 1.21.8.
+
+```
+<en-US>
+- Workers: run chats, terminals and builds on your own PCs, with live job cards.
+- Bring changes back from a PC: see the files and size first, leave big ones behind.
+- Factories: managers with their own departments; branches run side by side.
+- A chat title you type stays; the resume list shows each session's latest title.
+</en-US>
+```
+
 ## Release notes, 1.1.4-dev.2 (en-US)
 
 Version code 75. Internal track. Since 1.1.4-dev.1 (code 74): factory
