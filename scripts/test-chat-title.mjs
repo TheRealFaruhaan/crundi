@@ -408,10 +408,15 @@ if (!args.includes('stream-json')) {
 
     // ── A collaborator's chat is not named by Claude: nothing to give back to ──
     const cc = await S.ui.create('proj', { title: 'Chat', collaborator: { id: 'k1', key: 'ck_test', name: 'Sam', project: 'proj' }, cwd: join(tmp, 'projects', 'proj') });
+    if (!cc.ok && /sandbox is not ready/.test(cc.error || '')) {
+      // A collaborator's chat runs in a sandbox (bubblewrap, socat): not on this machine (Windows, a bare CI runner).
+      console.log('SKIP  a collaborator\'s chat: ' + cc.error + ' NOT verified here.');
+    } else {
     ok(cc.ok, 'a collaborator\'s chat', JSON.stringify(cc));
     S.ui.rename(cc.id, 'Their own name');
     const refused = await S.ui.letClaudeName(cc.id);
     ok(!refused.ok && /collaborator/.test(refused.error) && S.ui.meta(cc.id).titleBy === 'person' && S.ui.meta(cc.id).titleWanted === false && S.ui.meta(cc.id).title === 'Their own name', '"Let Claude name it" is refused for a collaborator\'s chat (the watcher never runs there): the title stays theirs, no promise is made', JSON.stringify(refused));
+    }
     await stop(S);
   }
 

@@ -507,7 +507,7 @@ try {
       ok(!!last && !last.error, 'a copy with a file the server cannot read still completes', JSON.stringify(last).slice(0, 300));
       const tf2 = tarOf(newer, J2, 'job.tar');
       const names = namesIn(tf2);
-      ok(names.join() === (canDeny ? 'big.bin,sub/b.txt' : 'big.bin,locked/in.txt,sub/b.txt'), 'the tar the PC gets is valid and holds the rest (not the unchanged file, not the unreadable ones)', names.join());
+      ok(names.join() === (canDeny ? 'big.bin,sub/b.txt' : 'big.bin,locked/in.txt,secret.toml,sub/b.txt'), 'the tar the PC gets is valid and holds the rest (not the unchanged file, not the unreadable ones)', names.join());
       const X2 = join(D, 'job-x'); mkdirSync(X2);
       execFileSync('tar', ['-xf', tf2, '-C', X2]);
       ok(sha(readFileSync(join(X2, 'big.bin'))) === sha(bigBytes), 'and the large file after them is whole');
