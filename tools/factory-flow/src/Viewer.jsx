@@ -1,9 +1,9 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { ReactFlow, ReactFlowProvider, Background, Controls, MiniMap, MarkerType, useReactFlow } from '@xyflow/react';
 import { reduce, asksOf } from '../../../src/factory-journal.js';
-import { rosterOf } from '../../../src/factory-engine.js';
-import { MANAGER_ID } from '../../../src/factory-model.js';
-import { toFlow } from './convert.js';
+import { rosterOf, branchesIn } from '../../../src/factory-engine.js';
+import { MANAGER_ID, shownName, shownLabel } from '../../../src/factory-model.js';
+import { toFlow, branchLines, branchStateText, permLine } from './convert.js';
 import { nodeTypes, edgeTypes } from './nodes.jsx';
 import { Icon } from './icons.jsx';
 import { Toggle } from './fields.jsx';
@@ -28,32 +28,33 @@ function describe(ev, names, nodes, edgesById = new Map()) {
   switch (ev.type) {
     case 'start': return { k: 'start', main: 'Started', sub: ev.task };
     case 'setup': return { k: ev.status === 'ok' ? 'info' : 'escalate', main: `Setup command ${ev.status === 'ok' ? 'ran' : 'failed'}`, sub: ev.command };
-    case 'begin': return { k: 'info', main: 'The Manager got the task' };
+    case 'begin': return { k: 'info', main: 'The Director got the task' };
     case 'handoff': {
       const p = ev.payload || {};
       if (p.finish) return { k: 'finish', main: `${who(ev.by)} finished`, sub: first(p.summary) };
       if (p.escalate) return { k: 'escalate', main: `${who(ev.by)} escalated`, sub: first(p.escalate) };
       return { k: 'handoff', main: `${who(ev.by)} handed off`, sub: first(p.summary) };
     }
-    case 'escalate': return { k: 'escalate', main: 'Sent to the Manager', sub: first(ev.reason) };
+    case 'escalate': return { k: 'escalate', main: 'Sent to the Director', sub: first(ev.reason) };
     case 'ask-reply': return { k: 'info', main: 'You replied', sub: ev.note || '' };
     case 'wait-done': return { k: ev.outcome === 'timeout' ? 'escalate' : 'info', main: `${nodes.get(ev.nodeId)?.label || 'Wait'}: ${ev.outcome === 'timeout' ? 'gave up waiting' : 'over'}`, sub: first(ev.detail) };
-    case 'perm-decided': return ev.by === 'manager' || ev.by === 'deny-list' || ev.by === 'gatekeeper' ? { k: ev.decision === 'allowed' ? 'info' : 'escalate', main: `${ev.employee}: ${ev.toolName} ${ev.decision === 'escalated' ? 'passed to the Manager' : ev.decision}${ev.by === 'deny-list' ? ' (never allowed)' : ev.decision === 'escalated' ? ' by the Gatekeeper' : ev.by === 'gatekeeper' ? ' by the Gatekeeper' : ' by the Manager'}`, sub: first(ev.reason || ev.input?.command || ev.input?.url || '') } : null;
+    case 'perm-decided': return permLine(ev, who);
     case 'secrets-unlocked': return { k: 'info', main: `Secrets unlocked for this run: ${(ev.secrets || []).map(x => x.name).join(', ')}`, sub: 'Kept in memory only, until the run ends' };
     case 'secret-used': {
-      const names = { manager: 'the Manager', gatekeeper: 'the Gatekeeper', person: 'you', crundi: 'Crundi' };
+      const names = { manager: 'the Director', gatekeeper: 'the Gatekeeper', person: 'you', crundi: 'Crundi' };
       const by = (ev.approvedBy || []).map(x => names[x] || x).join(', then ');
       return { k: ev.ok === false ? 'escalate' : 'info', main: `${ev.employee || who(ev.employeeId)} ${ev.ok === false ? 'was refused' : 'used'} the secret "${ev.secret}"`, sub: [ev.preauthorised ? 'Pre-authorised' : '', by ? (ev.ok === false ? 'Decided by ' : 'Approved by ') + by : ''].filter(Boolean).join(' · ') };
     }
-    case 'delegate': return { k: 'handoff', main: `The Manager handed ${who(ev.employeeId)} a job`, sub: first(ev.task) };
-    case 'manager-message': return { k: 'info', main: `The Manager ${ev.hold ? 'held' : ev.interrupt ? 'stopped and told' : 'told'} ${who(ev.employeeId)}`, sub: first(ev.text) };
-    case 'trigger-message': return { k: 'info', main: `Mid-run: trigger "${ev.name}" fired again; passed to the Manager`, sub: (ev.key ? '[' + ev.key + '] ' : '') + (ev.title || '') };
+    case 'delegate': return { k: 'handoff', main: `The Director handed ${who(ev.employeeId)} a job`, sub: first(ev.task) };
+    case 'step-failed': return { k: 'escalate', main: `${who(ev.employeeId)}'s turn failed`, sub: first(ev.reason) };
+    case 'manager-message': return { k: 'info', main: `${ev.by ? who(ev.by) : 'The Director'} ${ev.hold ? 'held' : ev.interrupt ? 'stopped and told' : 'told'} ${who(ev.employeeId)}`, sub: first(ev.text) };
+    case 'trigger-message': return { k: 'info', main: `Mid-run: trigger "${ev.name}" fired again; passed to the Director`, sub: (ev.key ? '[' + ev.key + '] ' : '') + (ev.title || '') };
     case 'team-mode': return { k: 'info', main: ev.mode === 'bypass' ? 'The team now runs with bypass' : 'The team asks again' };
-    case 'policy': return { k: 'info', main: 'The Manager set its permission policy', sub: first(ev.text) };
+    case 'policy': return { k: 'info', main: 'The Director set its permission policy', sub: first(ev.text) };
     case 'rule': return { k: 'info', main: 'Rule granted', sub: ev.rule };
     case 'retire': return { k: 'info', main: `${who(ev.employeeId)} stopped for now`, sub: 'Not needed by the current work; resumed with their memory if needed again.' };
-    case 'pause': return { k: 'escalate', main: (ev.by === 'usage' ? 'Paused: usage limit' : ev.by === 'manager' ? 'Paused by the Manager' : 'Paused') + (ev.mode === 'now' ? ', turns in progress stopped' : ''), sub: [ev.reason || '', ev.resumeOnReset ? 'Carries on by itself when the usage window resets' : ''].filter(Boolean).join(' · ') };
-    case 'hold': return { k: 'info', main: `${who(ev.employeeId)} woke by itself and was told to hold`, sub: ev.why === 'held' ? 'The Manager had told them to wait' : 'The run is paused' };
+    case 'pause': return { k: 'escalate', main: (ev.by === 'usage' ? 'Paused: usage limit' : ev.by === 'manager' ? 'Paused by the Director' : 'Paused') + (ev.mode === 'now' ? ', turns in progress stopped' : ''), sub: [ev.reason || '', ev.resumeOnReset ? 'Carries on by itself when the usage window resets' : ''].filter(Boolean).join(' · ') };
+    case 'hold': return { k: 'info', main: `${who(ev.employeeId)} woke by itself and was told to hold`, sub: ev.why === 'held' ? 'The Director had told them to wait' : 'The run is paused' };
     case 'resume': return { k: 'info', main: 'Resumed' };
     case 'cap': return { k: 'escalate', main: `Limit reached (${ev.which === 'maxMinutes' ? ev.limit + ' minutes' : ev.limit + ' handoffs'})` };
     case 'run-limits': {
@@ -62,7 +63,7 @@ function describe(ev, names, nodes, edgesById = new Map()) {
         ev.maxMinutes ? ev.maxMinutes + ' minutes' : '',
         ev.maxHandoffs ? ev.maxHandoffs + ' handoffs' : '',
       ].filter(Boolean);
-      return { k: 'info', main: ev.by === 'manager' ? 'The Manager changed the run\'s limits' : 'Run limits changed', sub: bits.join(' · ') };
+      return { k: 'info', main: ev.by === 'manager' ? 'The Director changed the run\'s limits' : 'Run limits changed', sub: bits.join(' · ') };
     }
     case 'crash': return { k: 'crash', main: 'Crashed', sub: ev.reason };
     case 'recover': return { k: 'info', main: 'Recovered', sub: ev.note || '' };
@@ -84,7 +85,7 @@ function describe(ev, names, nodes, edgesById = new Map()) {
 /** What a paused run says about itself: who paused it, and whether it carries on by itself. */
 function pausedText(p) {
   if (p.by === 'usage') return 'Paused: usage reached the limit set for this run; it carries on by itself after the window resets.';
-  const head = p.by === 'manager' ? 'Paused by the Manager' + (p.reason ? ': ' + p.reason : '') : 'Paused';
+  const head = p.by === 'manager' ? 'Paused by the Director' + (p.reason ? ': ' + p.reason : '') : 'Paused';
   return p.resumeOnReset ? head + '; it carries on by itself when the usage window resets.' : p.by === 'manager' && p.reason ? head : head + '.';
 }
 
@@ -146,7 +147,7 @@ function RunLimitsEditor({ loops, caps, busy, onSave }) {
         <label className="ff-field"><span className="ff-field-label">Time limit, minutes ({caps.usedMinutes} used)</span><input className="ff-input" type="number" min={caps.usedMinutes + 1} max={10080} value={v.maxMinutes} onChange={e => setV({ ...v, maxMinutes: Number(e.target.value) })} /></label>
         <label className="ff-field"><span className="ff-field-label">Handoff limit ({caps.handoffs} made)</span><input className="ff-input" type="number" min={caps.handoffs + 1} max={10000} value={v.maxHandoffs} onChange={e => setV({ ...v, maxHandoffs: Number(e.target.value) })} /></label>
       </div>
-      <p className="ff-hint">For this run only; the factory keeps its own. The Manager is told, and a run stopped at a limit carries on once the new one leaves room.</p>
+      <p className="ff-hint">For this run only; the factory keeps its own. The Director is told, and a run stopped at a limit carries on once the new one leaves room.</p>
       <div className="ff-btnrow"><button className="ff-btn primary" disabled={!!busy} onClick={save}>Apply to this run</button></div>
     </details>
   );
@@ -246,17 +247,29 @@ function Inner({ apiFetch, runId, subscribe, openChat, onClose, mode = 'full' })
   const rec = recs.current[n] || null;
   const prev = n > 0 ? recs.current[n - 1] : null;
   const f = rec?.state?.snapshot;
-  const names = useMemo(() => new Map((f?.roster || []).map(r => [r.id, r.name])), [f]);
+  const names = useMemo(() => new Map((f?.roster || []).map(r => [r.id, shownName(r)])), [f]);
   const nodesById = useMemo(() => new Map((f?.nodes || []).map(x => [x.id, x])), [f]);
 
   const flow = useMemo(() => {
     if (!rec) return { nodes: [], edges: [] };
-    const out = toFlow(f, { validation: NO_ISSUES, selection: sel ? { kind: 'node', id: sel } : null, run: rec.state, readOnly: true });
+    const out = toFlow(f, { validation: NO_ISSUES, selection: sel ? { kind: 'node', id: sel } : null, run: rec.state, readOnly: true, sizes });
+    // Each manager's branches as they stand at this point of the run: out
+    // (and on which round) or back, and returns it has not read yet.
+    const seats = new Map();
+    try { for (const b of branchesIn(rec.state)) seats.set(b.nodeId, b); } catch { /* a run from before branches */ }
     const visited = new Set(rec.state.history.filter(h => h.type === 'handoff').map(h => h.nodeId));
     const skillsAt = new Map();
     for (const h of rec.state.history) if (h.type === 'handoff' && h.skills) skillsAt.set(h.nodeId, [...new Set([...(skillsAt.get(h.nodeId) || []), ...h.skills])]);
     for (const node of out.nodes) {
+      if (node.type === 'frame') continue;
       const raw = node.data.node;
+      const seat = seats.get(node.id);
+      if (seat) {
+        // Where each branch that is out stands: the step(s) its work is at.
+        const at = (id) => [...new Set(rec.state.tokens.filter(t => t.branch && t.branch.home === node.id && t.branch.id === id).map(t => shownLabel(nodesById.get(t.nodeId)) || names.get(rosterOf(nodesById.get(t.nodeId))) || ''))].filter(Boolean).join(', ');
+        node.data.branches = seat.list.map(b => ({ id: b.id, name: b.name, out: b.out, round: b.round, stopped: !!b.stopped, escalated: !!b.escalated, at: b.out ? at(b.id) : '' }));
+        node.data.unread = seat.unread;
+      }
       node.data.visited = visited.has(node.id);
       node.data.skills = skillsAt.get(node.id) || [];
       const who = rosterOf(raw);
@@ -269,14 +282,14 @@ function Inner({ apiFetch, runId, subscribe, openChat, onClose, mode = 'full' })
       if (at == null && run && !['crashed', 'paused', 'stopped', 'finished'].includes(run.status)) {
         const tok = (run.tokens || []).find(t => t.nodeId === node.id && (t.status === 'work' || t.status === 'answer'));
         const emp = tok && run.employees?.[tok.employeeId];
-        if (tok) node.data.doing = { who: tok.employee || names.get(tok.employeeId) || '', text: emp?.activity?.text || (tok.status === 'answer' ? 'Deciding' : 'Starting'), state: emp?.activity?.state || '', chatId: emp?.chatId || '' };
-        // A job the Manager handed out belongs to no step: draw it on the
+        if (tok) node.data.doing = { who: names.get(tok.employeeId) || tok.employee || '', text: emp?.activity?.text || (tok.status === 'answer' ? 'Deciding' : 'Starting'), state: emp?.activity?.state || '', chatId: emp?.chatId || '' };
+        // A job the Director handed out belongs to no step: draw it on the
         // person's own step, which lights up as working.
         const who = rosterOf(raw);
         const job = !tok && who && (run.tokens || []).find(t => t.job && t.employeeId === who && t.status === 'work');
         if (job && !out.nodes.some(n2 => n2 !== node && n2.data.doing && n2.data.doing.job === job.id)) {
           const e = run.employees?.[who];
-          node.data.doing = { job: job.id, who: job.employee || names.get(who) || '', text: e?.activity?.text ? 'Job: ' + e.activity.text : 'Job: ' + first(job.job, 60), state: e?.activity?.state || '', chatId: e?.chatId || '' };
+          node.data.doing = { job: job.id, who: names.get(who) || job.employee || '', text: e?.activity?.text ? 'Job: ' + e.activity.text : 'Job: ' + first(job.job, 60), state: e?.activity?.state || '', chatId: e?.chatId || '' };
           node.data.tokens = [...node.data.tokens, { id: job.id, status: 'work' }];
         }
       }
@@ -290,12 +303,12 @@ function Inner({ apiFetch, runId, subscribe, openChat, onClose, mode = 'full' })
       e.data.pulse = fin ? finished && !prev?.state?.outcome : (rec.state.edgeCounts[e.id] || 0) > (before[e.id] || 0);
       if (fin && finished) e.data.used = 1;
     }
-    // A job the Manager handed out: a temporary line from the Manager straight
+    // A job the Director handed out: a temporary line from the Director straight
     // to the person, until it comes back.
     if (at == null && run) {
-      const mgrNode = out.nodes.find(n => n.data.node.type === 'manager');
+      const mgrNode = out.nodes.find(n => n.type !== 'frame' && n.data.node.type === 'manager' && !n.data.node.employeeId);
       for (const t of (run.tokens || []).filter(x => x.job && x.status === 'work')) {
-        const target = out.nodes.find(n => n.data.doing && n.data.doing.job === t.id) || out.nodes.find(n => n.data.node.type === 'employee' && n.data.node.employeeId === t.employeeId);
+        const target = out.nodes.find(n => n.data.doing && n.data.doing.job === t.id) || out.nodes.find(n => n.type !== 'frame' && n.data.node.employeeId === t.employeeId);
         if (!mgrNode || !target) continue;
         out.edges.push({
           id: 'job-' + t.id, source: mgrNode.id, sourceHandle: 'out', target: target.id, targetHandle: 'in',
@@ -306,16 +319,24 @@ function Inner({ apiFetch, runId, subscribe, openChat, onClose, mode = 'full' })
         });
       }
     }
-    for (const node of out.nodes) if (sizes[node.id]) node.measured = sizes[node.id];
+    for (const node of out.nodes) if (sizes[node.id] && node.type !== 'frame') node.measured = sizes[node.id];
     return out;
-  }, [rec, prev, f, sel, sizes, run, at, names]);
+  }, [rec, prev, f, sel, sizes, run, at, names, nodesById]);
   const onNodesChange = useCallback((changes) => {
-    const dims = changes.filter(c => c.type === 'dimensions' && c.dimensions);
+    const dims = changes.filter(c => c.type === 'dimensions' && c.dimensions && !String(c.id).startsWith('frame:'));
     if (dims.length) setSizes(p => { const next = { ...p }; for (const c of dims) next[c.id] = { width: c.dimensions.width, height: c.dimensions.height }; return next; });
   }, []);
 
   const edgesById = useMemo(() => new Map((f?.edges || []).map(x => [x.id, x])), [f]);
-  const timeline = useMemo(() => events.map((ev, i) => ({ i: i + 1, at: ev.at, ...(describe(ev, names, nodesById, edgesById) || {}) })).filter(x => x.main), [events, names, nodesById, edgesById]);
+  // One line per event, plus what the event did to the branches (a branch
+  // going out, coming back or escalating, its work merged into its manager's
+  // folder), worked out from the run before and after it.
+  const timeline = useMemo(() => events.flatMap((ev, i) => {
+    const extra = branchLines(ev, recs.current[i] || null, recs.current[i + 1] || null, f);
+    const own = describe(ev, names, nodesById, edgesById);
+    const keep = own && !((ev.type === 'effect-done' && extra.mergeLine) || (ev.type === 'escalate' && extra.quietEscalate)) ? [own] : [];
+    return [...keep, ...extra.lines].map((x, j) => ({ i: i + 1, key: (i + 1) + '.' + j, at: ev.at, ...x }));
+  }).filter(x => x.main), [events, names, nodesById, edgesById, f, n]);
 
   // Pause's choices (finish or stop now, carry on after the usage reset), only
   // when the server lists them in its handshake; otherwise a plain Pause.
@@ -346,7 +367,7 @@ function Inner({ apiFetch, runId, subscribe, openChat, onClose, mode = 'full' })
   // Follow the work: zoom to the steps where someone is working, and move
   // with it. Panning or zooming by hand stops following.
   const activeKey = at == null && run ? (run.tokens || []).map(t => t.nodeId && ['work', 'answer', 'ask', 'wait', 'join'].includes(t.status) ? t.nodeId
-    // a job the Manager handed out: the person's own step
+    // a job the Director handed out: the person's own step
     : t.job && t.status === 'work' ? (rec?.state?.snapshot?.nodes || []).find(n => n.type === 'employee' && n.employeeId === t.employeeId)?.id : null).filter(Boolean).sort().join(',') : '';
   useEffect(() => {
     if (!follow || !rec) return;
@@ -378,7 +399,7 @@ function Inner({ apiFetch, runId, subscribe, openChat, onClose, mode = 'full' })
   // Everyone at work right now, with what they are doing.
   const working = live && run && !['crashed', 'paused', 'stopped', 'finished'].includes(run.status) ? (run.tokens || []).filter(t => t.status === 'work' || t.status === 'answer').map(t => {
     const e = run.employees?.[t.employeeId] || {};
-    return { id: t.id, nodeId: t.nodeId, name: t.employee || names.get(t.employeeId) || 'Someone', what: e.held ? 'Held by the Manager' : t.job ? 'Job: ' + first(t.job, 50) : (e.activity?.text || (t.status === 'answer' ? 'Deciding' : 'Starting')), state: e.activity?.state || '', chatId: e.chatId || '', blocked: !!t.blocked };
+    return { id: t.id, nodeId: t.nodeId, name: names.get(t.employeeId) || t.employee || 'Someone', what: e.held ? 'Held by the Director' : t.job ? 'Job: ' + first(t.job, 50) : (e.activity?.text || (t.status === 'answer' ? 'Deciding' : 'Starting')), state: e.activity?.state || '', chatId: e.chatId || '', blocked: !!t.blocked };
   }) : [];
   const seats = live && run ? (run.waitingForSeat || []) : [];
   const strip = (working.length > 0 || seats.length > 0) && (
@@ -397,10 +418,10 @@ function Inner({ apiFetch, runId, subscribe, openChat, onClose, mode = 'full' })
   // What needs the person, said once, at the top, with the one action that answers it.
   const needs = live && run ? (
     run.status === 'crashed' ? { k: 'bad', text: 'It stopped: ' + (run.crash?.reason || 'it was interrupted') + '. Recover picks it up where it was.', act: ['Recover', () => act({ action: 'recover', note: '' }, 'recover')] }
-    : run.status === 'finishing' ? { k: 'you', text: 'Done. The result is in the Manager\'s chat: merge it, ask for changes, keep the branch or discard it.', act: run.managerChatId ? ['Open the result', () => openPerson(run.managerChatId, 'Manager')] : null }
+    : run.status === 'finishing' ? { k: 'you', text: 'Done. The result is in the Director\'s chat: merge it, ask for changes, keep the branch or discard it.', act: run.managerChatId ? ['Open the result', () => openPerson(run.managerChatId, 'Director')] : null }
     : run.capHit ? { k: 'you', text: 'It reached its limit (' + (run.capHit.which === 'maxMinutes' ? run.capHit.limit + ' minutes' : run.capHit.limit + ' handoffs') + ').', act: ['Let it carry on', () => act({ action: 'resume' }, 'resume')] }
     : (run.asks || []).length ? { k: 'you', text: 'A question for you: ' + run.asks[0].prompt, act: ['Answer', () => { setSel(null); setTab('run'); setDrawer(true); }] }
-    : run.waitingOn === 'manager' ? { k: 'you', text: 'The Manager is talking to you in its chat.', act: run.managerChatId ? ['Open its chat', () => openPerson(run.managerChatId, 'Manager')] : null }
+    : run.waitingOn === 'manager' ? { k: 'you', text: 'The Director is talking to you in its chat.', act: run.managerChatId ? ['Open its chat', () => openPerson(run.managerChatId, 'Director')] : null }
     : run.paused ? { k: 'info', text: pausedText(run.paused), act: ['Resume', () => act({ action: 'resume' }, 'resume')] }
     : null) : null;
   const needsBar = needs && (
@@ -417,6 +438,9 @@ function Inner({ apiFetch, runId, subscribe, openChat, onClose, mode = 'full' })
   ].filter(Boolean).join(' · ') : '';
 
   // ─── Side panel ───
+  // A manager's branches at the point shown, and the name of the branch a step's token is in.
+  const seatOf = (nodeId) => { try { return branchesIn(rec.state).find(b => b.nodeId === nodeId) || null; } catch { return null; } };
+  const branchName = (b) => ((nodesById.get(b.home)?.branches || []).find(x => x.id === b.id)?.name || b.id);
   const nodeInfo = () => {
     const node = nodesById.get(sel);
     if (!node) return null;
@@ -429,14 +453,16 @@ function Inner({ apiFetch, runId, subscribe, openChat, onClose, mode = 'full' })
       <div className="ff-pane">
         <div className="ff-pane-title">
           <button className="ff-iconbtn" title="Back" onClick={() => setSel(null)}><Icon name="back" size={15} /></button>
-          <span className="ff-kind">{node.label || person?.name || node.type}</span>
+          <span className="ff-kind">{shownLabel(node) || shownName(person) || node.type}</span>
         </div>
         <div className="ff-kv">
-          {person && <><span>Who</span><span>{person.name}{person.model ? ' · ' + person.model : ''}</span></>}
-          <span>Now</span><span>{tokens.length ? { work: 'working on it', answer: 'deciding', ask: 'waiting for your reply', join: 'waiting for the other branches', wait: 'waiting', finished: 'finished' }[tokens[0].status] : steps.length ? 'done' : 'not reached yet'}{who && rec.run.retired[who] ? ' · session stopped for now' : ''}</span>
+          {person && <><span>Who</span><span>{shownName(person)}{person.model ? ' · ' + person.model : ''}{person.role === 'manager' ? ' · manager of ' + (person.department || person.name) : ''}</span></>}
+          <span>Now</span><span>{tokens.length ? { work: 'working on it', answer: 'deciding', ask: 'waiting for your reply', join: 'waiting for the other branches', wait: 'waiting', idle: 'waiting for its branches', delegated: 'waiting on a job', finished: 'finished' }[tokens[0].status] : steps.length ? 'done' : 'not reached yet'}{who && rec.run.retired[who] ? ' · session stopped for now' : ''}</span>
           {steps.length > 0 && <><span>Visits</span><span>{steps.length}</span></>}
+          {seatOf(node.id) && <><span>Branches</span><span>{seatOf(node.id).list.map(b => `${b.name}: ${branchStateText(b)}`).join(' · ')}{seatOf(node.id).unread ? ` · ${seatOf(node.id).unread} to read` : ''}</span></>}
+          {tokens[0]?.branch && <><span>Branch</span><span>{branchName(tokens[0].branch)} · round {tokens[0].branch.round}</span></>}
         </div>
-        {chatId && (openChat || panel) && <button className="ff-btn primary" onClick={() => openPerson(chatId, person?.name || 'Chat')}><Icon name="ask" size={14} />Open {who === MANAGER_ID ? 'the Manager\'s' : 'their'} transcript</button>}
+        {chatId && (openChat || panel) && <button className="ff-btn primary" onClick={() => openPerson(chatId, person?.name || 'Chat')}><Icon name="ask" size={14} />Open {who === MANAGER_ID ? 'the Director\'s' : 'their'} transcript</button>}
         {!chatId && person && live && <p className="ff-hint">{who && rec.run.retired[who] ? 'Their session is stopped for now; it comes back with its memory when the work needs them.' : 'No live session right now.'}</p>}
         {steps.slice().reverse().map((h, i) => (
           <div key={i} className="ff-step">
@@ -461,8 +487,8 @@ function Inner({ apiFetch, runId, subscribe, openChat, onClose, mode = 'full' })
       </div>
       {live && run?.limits && <LimitsEditor limits={run.limits} busy={busy} onSave={(l) => act({ action: 'limits', limits: l }, 'limits')} />}
       {live && runLimitsOk && run?.caps && Array.isArray(run.loops) && ['starting', 'running', 'waiting', 'paused', 'crashed', 'finishing'].includes(run.status) && <RunLimitsEditor loops={run.loops} caps={run.caps} busy={busy} onSave={(b) => act({ action: 'runLimits', ...b }, 'runLimits')} />}
-      {live && run?.waitingOn === 'manager' && <p className="ff-hint">The Manager is talking to you in its chat.</p>}
-      {live && run?.managerChatId && openChat && <button className="ff-btn" onClick={() => openChat(run.managerChatId, 'Manager')}><Icon name="crown" size={14} />Open the Manager's chat</button>}
+      {live && run?.waitingOn === 'manager' && <p className="ff-hint">The Director is talking to you in its chat.</p>}
+      {live && run?.managerChatId && openChat && <button className="ff-btn" onClick={() => openChat(run.managerChatId, 'Director')}><Icon name="crown" size={14} />Open the Director's chat</button>}
       {asks.map(a => (
         <div key={a.tokenId} className="ff-actor">
           <div className="ff-actor-head"><Icon name="ask" size={14} />{a.prompt}</div>
@@ -498,7 +524,7 @@ function Inner({ apiFetch, runId, subscribe, openChat, onClose, mode = 'full' })
     <div className="ff-pane">
       <div className="ff-timeline">
         {timeline.slice().reverse().map(t => (
-          <div key={t.i} className={'ff-tl-item k-' + t.k + (t.i === n ? ' on' : '') + (t.i > n ? ' future' : '')} onClick={() => setAt(t.i === events.length ? null : t.i)}>
+          <div key={t.key || t.i} className={'ff-tl-item k-' + t.k + (t.i === n ? ' on' : '') + (t.i > n ? ' future' : '')} onClick={() => setAt(t.i === events.length ? null : t.i)}>
             <span className="ff-tl-time">{time(t.at)}</span>
             <div><div className="ff-tl-main">{t.main}</div>{t.sub && <div className="ff-tl-sub">{t.sub}</div>}</div>
           </div>
@@ -547,6 +573,8 @@ function Inner({ apiFetch, runId, subscribe, openChat, onClose, mode = 'full' })
           <ReactFlow nodes={flow.nodes} edges={flow.edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} onNodesChange={onNodesChange}
             nodesDraggable={false} nodesConnectable={false} elementsSelectable
             onNodeClick={(_, x) => {
+              // A department's name picks its manager.
+              if (x.type === 'frame') { setSel(x.data.managerNodeId); setTab('run'); if (panel) setDrawer(true); return; }
               const d = x.data?.doing;
               const who = rosterOf(x.data?.node);
               const chatId = d?.chatId || (live && run && who ? (who === MANAGER_ID ? run.managerChatId : run.employees?.[who]?.chatId) : '');
@@ -558,7 +586,7 @@ function Inner({ apiFetch, runId, subscribe, openChat, onClose, mode = 'full' })
             defaultEdgeOptions={{ markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16 } }}>
             <Background gap={16} size={1} />
             <Controls showInteractive={false} />
-            {!panel && <MiniMap pannable zoomable nodeColor={(x) => x.data?.tokens?.length ? '#10b981' : x.data?.visited ? '#2f6f5a' : '#4b4b70'} nodeStrokeWidth={0} maskColor="rgba(10,10,15,0.65)" />}
+            {!panel && <MiniMap pannable zoomable nodeColor={(x) => x.type === 'frame' ? 'rgba(99,102,241,0.10)' : x.data?.tokens?.length ? '#10b981' : x.data?.visited ? '#2f6f5a' : '#4b4b70'} nodeStrokeWidth={0} maskColor="rgba(10,10,15,0.65)" />}
           </ReactFlow>
         </div>
         {panel && chat && (

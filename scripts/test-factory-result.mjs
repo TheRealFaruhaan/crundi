@@ -7,8 +7,8 @@
  * refusing when uncommitted changes are in the way, reporting conflicts,
  * moving a branch that is not checked out) and undo (the parent goes back,
  * the work is kept on the run's branch, refusing when the parent moved on).
- * Through the runner: the result card in the Manager's chat; Merge, Undo,
- * Request changes (back to the Manager with the note, card updated in place
+ * Through the runner: the result card in the Director's chat; Merge, Undo,
+ * Request changes (back to the Director with the note, card updated in place
  * when it finishes again), Keep branch, Discard; auto-merge and its fallback
  * to asking after a conflict; preview services removed with the run; and the
  * close guard on a running factory's chats.
@@ -98,7 +98,7 @@ function repo(name) {
 function solo(settings = {}) {
   return {
     name: 'Solo', settings,
-    roster: [{ id: 'manager', name: 'Manager', persona: 'm' }, { id: 'dev', name: 'Developer', persona: 'd' }],
+    roster: [{ id: 'manager', name: 'Director', persona: 'm' }, { id: 'dev', name: 'Developer', persona: 'd' }],
     nodes: [{ id: 'start', type: 'start' }, { id: 'mgr', type: 'manager' }, { id: 'end', type: 'end' }, { id: 'dev', type: 'employee', employeeId: 'dev', label: 'Developer' }],
     edges: [{ source: 'start', target: 'mgr' }, { source: 'mgr', sourceHandle: 'finish', target: 'end' }, { source: 'mgr', target: 'dev' }, { source: 'dev', target: 'mgr', maxRounds: 5 }],
   };
@@ -134,22 +134,22 @@ const cardOf = (team) => team.of('manager')[0]?.cards?.[0];
   const r = runnerFor(team, dir, solo(), { services: { under: (root) => (root ? ['svc:preview'] : []), remove: (k) => removed.push(k) } });
   const st = await r.startRun({ project: 'merge', factoryId: 'x', task: 'Say hello' });
   const mgrChat = team.of('manager')[0].id;
-  ok(r.guardsChat(mgrChat) && r.guardsChat(mgrChat).id === st.run.id, 'guard: the Manager\'s chat is guarded while the run goes');
+  ok(r.guardsChat(mgrChat) && r.guardsChat(mgrChat).id === st.run.id, 'guard: the Director\'s chat is guarded while the run goes');
   const card = await until(() => cardOf(team));
-  ok(card && card.state === 'ask' && card.diff.count === 1 && card.diff.files[0].file === 'hello.txt' && /greeting/.test(card.summary), 'card: the result, with the Manager\'s summary and the diff, waits for a choice');
+  ok(card && card.state === 'ask' && card.diff.count === 1 && card.diff.files[0].file === 'hello.txt' && /greeting/.test(card.summary), 'card: the result, with the Director\'s summary and the diff, waits for a choice');
   ok(r.getRun(st.run.id).status === 'finishing' && r.activeRunFor('merge'), 'card: while it waits, the run still holds the project');
   const diff = await r.runDiff(st.run.id);
   ok(diff.ok && /hello\.txt/.test(diff.diff), 'diff: the full diff is available');
 
   const res = await r.finishAction(st.run.id, 'merge');
   ok(res.ok && r.getRun(st.run.id).status === 'finished' && !r.activeRunFor('merge'), 'merge: the run is finished and the project is free');
-  ok(sh(['log', '-1', '--format=%s', 'dev'], dir) === 'Add the greeting' && /Made by the Crundi factory "Solo"/.test(sh(['log', '-1', '--format=%b', 'dev'], dir)), 'merge: one commit on dev, its subject from the Manager\'s summary');
+  ok(sh(['log', '-1', '--format=%s', 'dev'], dir) === 'Add the greeting' && /Made by the Crundi factory "Solo"/.test(sh(['log', '-1', '--format=%b', 'dev'], dir)), 'merge: one commit on dev, its subject from the Director\'s summary');
   ok(existsSync(join(dir, 'hello.txt')), 'merge: the person\'s checkout has the result');
   ok(!existsSync(st.run.worktree) && !sh(['branch', '--list', st.run.branch], dir), 'merge: the worktree and the branch are cleaned up');
   ok(!existsSync(join(st.run.worktree, '..')), 'merge: the run\'s own folder goes too');
   ok(removed.includes('svc:preview'), 'merge: preview services started from the run are removed');
   ok(cardOf(team).state === 'merged' && cardOf(team).commit, 'merge: the same card now says it was merged, with the commit');
-  ok(!r.guardsChat(mgrChat), 'guard: once finished, the Manager\'s chat can be closed');
+  ok(!r.guardsChat(mgrChat), 'guard: once finished, the Director\'s chat can be closed');
   ok(!(await r.finishAction(st.run.id, 'merge')).ok, 'merge: a finished run cannot be merged twice');
 
   const un = await r.finishAction(st.run.id, 'undo');
@@ -166,10 +166,10 @@ const cardOf = (team) => team.of('manager')[0]?.cards?.[0];
   await until(() => cardOf(team));
   ok(!(await r.finishAction(st.run.id, 'changes', { note: ' ' })).ok, 'changes: a note is required');
   const res = await r.finishAction(st.run.id, 'changes', { note: 'Make it say hi instead' });
-  ok(res.ok && await until(() => /Make it say hi instead/.test(told)), 'changes: the Manager gets the person\'s note');
+  ok(res.ok && await until(() => /Make it say hi instead/.test(told)), 'changes: the Director gets the person\'s note');
   ok(cardOf(team).state === 'changes' || cardOf(team).state === 'ask', 'changes: the card shows the team is on it');
   const again = await until(() => r.getRun(st.run.id).status === 'finishing' && cardOf(team).state === 'ask');
-  ok(again && team.of('manager')[0].cards.length === 1, 'changes: when the Manager finishes again, the same card asks again (updated in place)');
+  ok(again && team.of('manager')[0].cards.length === 1, 'changes: when the Director finishes again, the same card asks again (updated in place)');
   const keep = await r.finishAction(st.run.id, 'keep');
   ok(keep.ok && r.getRun(st.run.id).status === 'finished' && !existsSync(st.run.worktree) && sh(['branch', '--list', st.run.branch], dir), 'keep: the worktree goes, the branch stays, nothing is merged');
   ok(!existsSync(join(dir, 'hello.txt')) && cardOf(team).state === 'kept', 'keep: dev is untouched and the card says kept');
@@ -195,7 +195,7 @@ const cardOf = (team) => team.of('manager')[0]?.cards?.[0];
   r.dispose();
 }
 {
-  // Auto mode, but dev moved on with a conflicting change: the Manager is sent
+  // Auto mode, but dev moved on with a conflicting change: the Director is sent
   // back once; when it still conflicts the card asks the person.
   const dir = repo('autoconf');
   writeFileSync(join(dir, 'hello.txt'), 'base\n'); sh(['add', '.'], dir); sh(['commit', '-q', '-m', 'base'], dir);
@@ -208,7 +208,7 @@ const cardOf = (team) => team.of('manager')[0]?.cards?.[0];
   await until(() => team.of('dev')[0]?.results?.length);
   writeFileSync(join(dir, 'hello.txt'), 'the person changed this\n'); sh(['commit', '-qam', 'person'], dir);
   const card = await until(() => cardOf(team)?.state === 'ask' && cardOf(team));
-  ok(/merge dev into your branch/.test(conflictMsg), 'auto conflict: the Manager is told to bring dev in and resolve it');
+  ok(/merge dev into your branch/.test(conflictMsg), 'auto conflict: the Director is told to bring dev in and resolve it');
   ok(card && /gave up/.test(card.error) && r.getRun(st.run.id).status === 'finishing', 'auto conflict: still conflicting, the person is asked');
   ok(readFileSync(join(dir, 'hello.txt'), 'utf-8') === 'the person changed this\n', 'auto conflict: dev is untouched');
   await r.stopRun(st.run.id);

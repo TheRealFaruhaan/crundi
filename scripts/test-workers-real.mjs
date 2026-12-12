@@ -105,6 +105,22 @@ rl.createInterface({ input: process.stdin }).on('line', async (line) => {
     out({ type: 'result', subtype: 'success', num_turns: 1, total_cost_usd: 0 });
     return;
   }
+  if (/fetch what the server has/.test(JSON.stringify(m))) {
+    // A file that is on the SERVER (a media item), and a widget whose files are written HERE.
+    fs.mkdirSync('.crundi/widgets/real-widget', { recursive: true });
+    fs.writeFileSync('.crundi/widgets/real-widget/index.html', '<b>written on the PC</b>');
+    const r = await mcpCalls([
+      { name: 'media_get', arguments: { id: 'm-real' } },
+      { name: 'media_list', arguments: {} },
+      { name: 'widget_render', arguments: { id: 'real-widget' } },
+    ]);
+    // What claude would do next: open the file at the path the answer gave, with its own file tools.
+    let read = '';
+    try { read = fs.readFileSync(JSON.parse(r[0]).item.path, 'utf8'); } catch (err) { read = 'COULD NOT READ: ' + err.message; }
+    out({ type: 'assistant', message: { id: 'a3', role: 'assistant', content: [{ type: 'text', text: 'fetched=' + JSON.stringify({ r, read }) }] }, parent_tool_use_id: null });
+    out({ type: 'result', subtype: 'success', num_turns: 1, total_cost_usd: 0 });
+    return;
+  }
   const r = await mcp();
   const tools = ((r[2] || {}).result || {}).tools || [];
   const text = (((r[3] || {}).result || {}).content || [])[0];
@@ -133,6 +149,11 @@ const { createWorkersService } = await import('../src/workers.js');
 const chatMedia = await import('../src/chat-media.js');
 
 const mcpCalls = [];
+// A file in the server's media store (several pieces long): what media_get names.
+const NOTE_TEXT = 'kept on the server\n' + 'n'.repeat(600_000);
+const serverNote = join(dir, 'data', 'media', 'ab', 'cd-server-note.txt');
+mkdirSync(dirname(serverNote), { recursive: true });
+writeFileSync(serverNote, NOTE_TEXT);
 let url = '';
 // "Bring changes back" as it goes (what the owner's screens are told).
 const pullEvents = [];
@@ -157,6 +178,19 @@ const server = createServer(async (req, res) => {
       for (const p of (Array.isArray(a.paths) ? a.paths : [])) items.push(typeof p === 'string' ? { path: p } : { path: String((p && p.path) || ''), caption: p && p.caption });
       let r; try { r = chatMedia.addMedia(String(a.sessionId || ''), body.tool.slice(5), items); } catch (err) { r = { ok: false, error: err.message }; }
       res.end(JSON.stringify(r.ok ? { ok: true, shown: r.items.length, items: r.items } : r));
+      return;
+    }
+    // media_get / media_list: an item whose file is in the server's media store (src/webapp.js gives its path there).
+    if (body.tool === 'media_get' || body.tool === 'media_list') {
+      const it = { id: 'm-real', originalName: 'server note.txt', mime: 'text/plain', size: statSync(serverNote).size, path: serverNote };
+      res.end(JSON.stringify(body.tool === 'media_get' ? { ok: true, item: it } : { ok: true, items: [it] }));
+      return;
+    }
+    // widget_render: what the tool was given as the PC's folder, and the widget's folder on the server (widget-api.js names it).
+    if (body.tool === 'widget_render') {
+      let saw = null;
+      try { saw = readFileSync(join(String((body.args || {}).pcSource || ''), 'index.html'), 'utf8'); } catch { /* none given */ }
+      res.end(JSON.stringify({ ok: true, sawFromPc: saw, sourceDir: join(realProj, '.crundi', 'widgets', 'real-widget') }));
       return;
     }
     res.end(JSON.stringify({ ok: true, board: 'stub', alias: body.args && body.args.alias }));
@@ -729,6 +763,51 @@ try {
       const bad = await cleanNow({ copies: ['chat:../../outside', '../proj', 'clone:..'], confirm: ['chat:../../outside', '../proj', 'clone:..'] });
       ok(bad.results.length === 3 && bad.results.every(x => x.refused === 'not-found') && existsSync(realProj), 'storage (real worker): an id that is not one of its copies is refused, whatever it looks like', JSON.stringify(bad));
       endChatFor = null;
+    }
+    // ── A tool's answer names a file on the server: the real worker takes it; a widget's folder comes up from the PC ──
+    {
+      const idle = () => until(() => { const x = svc.storage.status(s.id); return !(x.scan && x.scan.state === 'running') && !(x.clean && x.clean.state === 'running'); }, 60000);
+      const c6 = await ui.create('proj', { where: `worker:${s.id}`, sessionMode: 'new' });
+      ok(c6.ok && (svc.list().workers.find(v => v.id === s.id) || {}).online === true, 'given files (real worker): a chat starts on the PC', JSON.stringify(c6));
+      await until(() => ['running', 'ended'].includes(svc.chats.view(c6.id)?.state), 60000);
+      const before = mcpCalls.length;
+      ui.sendMessage(c6.id, 'fetch what the server has');
+      const said = await until(() => (ui.history(c6.id)?.messages || []).find(m => m.kind === 'assistant-text' && /^fetched=/.test(m.text)), 90000);
+      ok(!!said, 'given files (real worker): the PC\'s claude called the tools and got answers', JSON.stringify((ui.history(c6.id)?.messages || []).slice(-3)) + e.err.slice(-500));
+      if (said) {
+        const got = JSON.parse(said.text.slice(8));
+        const [mg, ml, wr] = got.r.map((t) => { try { return JSON.parse(t); } catch { return { text: t }; } });
+        const files = join(work, '.crundi-chats', `${c6.id}.files`);
+        const where = (mg.item && mg.item.path) || '';
+        ok(mg.ok && where.startsWith(files + '/') && where.endsWith('/server note.txt') && mg.item.onPc === 'Client PC' && !JSON.stringify(mg).includes(serverNote),
+          'media_get (real worker): the answer names the file on the PC, beside the chat\'s folder, and no path of the server\'s', JSON.stringify(mg));
+        ok(got.read === NOTE_TEXT && existsSync(where) && readFileSync(where, 'utf8') === NOTE_TEXT && !where.startsWith(join(work, `proj@${c6.id}`)),
+          'the PC\'s claude opened it there with its own file tools: the server\'s bytes, whole', String(got.read).slice(0, 80));
+        ok(ml.ok && ml.items.length === 1 && !('path' in ml.items[0]) && /media_get/.test(ml.note || ''), 'media_list (real worker): no path, and it says media_get brings one', JSON.stringify(ml));
+        const call = mcpCalls.slice(before).find(x => x.tool === 'widget_render');
+        ok(wr.ok && wr.sawFromPc === '<b>written on the PC</b>' && wr.sourceDir === '.crundi/widgets/real-widget' && call && String(call.args.pcSource).startsWith(join(dir, 'data', 'chat-media', c6.id, 'pc')) && !existsSync(call.args.pcSource),
+          'widget_render (real worker): the tool was given the folder the chat wrote on the PC, and the answer names that folder as the chat has it', JSON.stringify(wr) + ' ' + (call && call.args.pcSource));
+        // In the PC's storage figures with the chat's copy, never "work not brought back", and gone with the folder.
+        const gone = new Promise((r) => ui.on(c6.id, (ev) => { if (ev.type === 'exit') r(true); }));
+        ui.close(c6.id); await Promise.race([gone, sleep(15000)]);
+        await until(() => svc.chats.view(c6.id)?.state === 'ended', 15000);
+        const pulled = await svc.chats.pull(c6.id);
+        await idle();
+        const r1 = svc.act({ action: 'worker-storage', id: s.id });
+        const rep = await until(() => { const x = svc.storage.status(s.id); return x.scan && r1.scan && x.scan.req === r1.scan.req && x.scan.state !== 'running' ? x.report : null; }, 60000);
+        const row = rep && rep.copies.find(x => x.id === `chat:${c6.id}`);
+        ok(pulled.ok && row && row.given === NOTE_TEXT.length && row.bytes >= row.given && row.work === 'no',
+          'storage (real worker): what the server sent is counted with the chat\'s copy, and is not work that was not brought back', JSON.stringify({ pulled: pulled.ok, row }));
+        const wt = pulled.worktree || '';
+        ok(!!wt && existsSync(join(wt, '.crundi', 'widgets', 'real-widget', 'index.html')) && !existsSync(join(wt, 'server note.txt')) && !existsSync(join(wt, '.crundi-chats')),
+          'what came back with the chat\'s work is what the chat made (its widget), not the file the server sent it', wt);
+        await idle();
+        const r2 = await svc.act({ action: 'worker-storage-clean', id: s.id, copies: [`chat:${c6.id}`] });
+        const d = r2.ok ? await until(() => { const x = svc.storage.status(s.id); return x.clean && x.clean.req === r2.clean.req && x.clean.state !== 'running' ? x.clean : null; }, 60000) : null;
+        const res = d && d.results.find(x => x.id === `chat:${c6.id}`);
+        ok(res && res.ok && res.freed >= NOTE_TEXT.length && !existsSync(files) && !existsSync(join(work, `proj@${c6.id}`)), 'cleanup (real worker): the chat\'s folder goes without confirming, and what it was sent goes with it', JSON.stringify(res || r2));
+        await idle();
+      }
     }
     ui.closeAll();
 

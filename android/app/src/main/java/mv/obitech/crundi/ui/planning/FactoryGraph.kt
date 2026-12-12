@@ -79,7 +79,9 @@ internal data class NodeLook(val icon: String, val head: Color, val kind: String
 
 internal fun lookOf(type: String) = when (type) {
     "start" -> NodeLook("play", CrundiColors.Green, "Start")
-    "manager" -> NodeLook("crown", CrundiColors.Yellow, "Manager")
+    "manager" -> NodeLook("crown", CrundiColors.Yellow, "Director")
+    // A manager's own node (the Director's is the one above).
+    "manager:own" -> NodeLook("crown", CrundiColors.Yellow, "Manager")
     "employee" -> NodeLook("user", CrundiColors.TextSecondary, "Step")
     "decision" -> NodeLook("git-branch", CrundiColors.Sky, "Decision")
     "join" -> NodeLook("git-merge", CrundiColors.Sky, "Join")
@@ -88,6 +90,9 @@ internal fun lookOf(type: String) = when (type) {
     "end" -> NodeLook("flag", CrundiColors.Green, "End")
     else -> NodeLook("circle", CrundiColors.TextSecondary, type)
 }
+
+/** The look of a step: a manager's own node says Manager, the top one Director. */
+internal fun lookOf(n: FactoryNode) = lookOf(if (FactoryEdit.isManagerNode(n)) "manager:own" else n.type)
 
 /** A step's state in a run. */
 internal enum class NodeState { Idle, Visited, Active, Retired }
@@ -98,7 +103,7 @@ internal data class Doing(val who: String, val text: String, val state: String, 
 /**
  * What the run says about each step: tokens on it, visited, blocked, retired.
  * [live] (the workbench pane's live graph) adds who is at work there and
- * what they are doing, and draws a job the Manager handed out on that
+ * what they are doing, and draws a job the Director handed out on that
  * person's own step, as the web's viewer does.
  */
 internal class RunView(val run: FactoryRun?, val live: Boolean = false) {
@@ -110,10 +115,11 @@ internal class RunView(val run: FactoryRun?, val live: Boolean = false) {
     /** The run is moving (not crashed, paused, stopped or finished): there is live activity to show. */
     private val moving = live && run != null && run.status !in setOf("crashed", "paused", "stopped", "finished")
 
-    /** Jobs the Manager handed out, each drawn on the first step of its person (nodeId of that step to the token). */
+    /** Jobs the Director handed out, each drawn on the first step of its person (nodeId of that step to the token). */
     private val jobs: Map<String, mv.obitech.crundi.api.model.RunToken> = if (!moving) emptyMap() else buildMap {
         for (t in run!!.tokens.filter { it.job != null && it.status == "work" }) {
-            val at = run.snapshot?.nodes?.firstOrNull { it.type == "employee" && it.employeeId == t.employeeId && tokens(it.id).none { k -> k.status == "work" || k.status == "answer" } } ?: continue
+            // On that person's own step: an employee's, or a manager's node (a job may go to a manager too).
+            val at = run.snapshot?.nodes?.firstOrNull { (it.type == "employee" || FactoryEdit.isManagerNode(it)) && it.employeeId == t.employeeId && tokens(it.id).none { k -> k.status == "work" || k.status == "answer" } } ?: continue
             if (!containsKey(at.id)) put(at.id, t)
         }
     }
@@ -125,8 +131,10 @@ internal class RunView(val run: FactoryRun?, val live: Boolean = false) {
         val tok = tokens(n.id).firstOrNull { it.status == "work" || it.status == "answer" }
         if (tok != null) {
             val e = r.employees[tok.employeeId]
-            val chat = e?.chatId?.ifEmpty { null } ?: if (n.type == "manager") r.managerChatId else ""
-            val who = tok.employee.ifEmpty { e?.name ?: r.snapshot?.roster?.firstOrNull { it.id == tok.employeeId }?.name ?: if (n.type == "manager") "Manager" else "" }
+            // The Director's chat and name only for the Director's own node; a manager's node is its manager's.
+            val director = FactoryEdit.isDirectorNode(n)
+            val chat = e?.chatId?.ifEmpty { null } ?: if (director) r.managerChatId else ""
+            val who = tok.employee.ifEmpty { e?.name?.ifEmpty { null } ?: FactoryEdit.shownName(r.snapshot?.roster?.firstOrNull { it.id == tok.employeeId }).ifEmpty { if (director) "Director" else "" } }
             return Doing(who, e?.activity?.text?.ifEmpty { null } ?: if (tok.status == "answer") "Deciding" else "Starting", e?.activity?.state.orEmpty(), chat)
         }
         val job = jobs[n.id] ?: return null
@@ -169,6 +177,7 @@ internal class RunView(val run: FactoryRun?, val live: Boolean = false) {
             first.status == "wait" -> "waiting" to CrundiColors.Wait
             first.status == "join" -> "waiting" to CrundiColors.TextSecondary
             first.status == "answer" -> "deciding" to CrundiColors.Green
+            first.status == "idle" -> "waiting for its branches" to CrundiColors.Sky
             first.status == "finished" -> "finished" to CrundiColors.Green
             else -> "working" to CrundiColors.Green
         }
@@ -183,7 +192,8 @@ internal class RunView(val run: FactoryRun?, val live: Boolean = false) {
 internal fun handlesOf(n: FactoryNode, edges: List<FactoryEdge>): List<Pair<String, String>> {
     val used = edges.filter { it.source == n.id && it.kind != "note" }.map { it.sourceHandle }
     val base = when (n.type) {
-        "manager" -> listOf("out" to "", "finish" to "Finish")
+        // With branches, each is an output named after it; without, the one "out" as before.
+        "manager" -> FactoryEdit.branchesOf(n).let { b -> if (b.isEmpty()) listOf("out" to "", "finish" to "Finish") else b.map { it.id to it.name.ifEmpty { "Branch" } } + ("finish" to "Finish") }
         "decision" -> when (n.decision?.kind) {
             "yesno", null -> listOf("yes" to "Yes", "no" to "No")
             else -> n.decision?.options.orEmpty().map { it.id to it.label }
@@ -199,9 +209,12 @@ internal fun handlesOf(n: FactoryNode, edges: List<FactoryEdge>): List<Pair<Stri
 
 internal fun nodeBody(n: FactoryNode, f: Factory): String = when (n.type) {
     "start" -> "The task comes in"
-    "manager" -> "Leads the team, decides the end"
+    "manager" -> if (!FactoryEdit.isManagerNode(n)) "Leads the team, decides the end" else f.roster.firstOrNull { it.id == n.employeeId }?.let { m ->
+        val b = FactoryEdit.branchesOf(n).size
+        "Runs " + (m.department?.ifEmpty { null } ?: FactoryEdit.shownName(m).ifEmpty { "a department" }) + " · " + if (b == 0) "no branches yet" else "$b branch${if (b == 1) "" else "es"}"
+    } ?: "Nobody assigned"
     "employee" -> f.roster.firstOrNull { it.id == n.employeeId }?.let { m ->
-        listOf(m.name, m.model.ifEmpty { "default model" }, if (m.memory == "fresh") "fresh each time" else "keeps memory").joinToString(" · ")
+        listOf(FactoryEdit.shownName(m), m.model.ifEmpty { "default model" }, if (m.memory == "fresh") "fresh each time" else "keeps memory").joinToString(" · ")
     } ?: "Nobody assigned"
     "decision" -> n.decision?.let { d ->
         listOf(d.question.ifEmpty { null }, when (d.kind) { "yesno" -> "Yes / no"; "many" -> "Pick any"; else -> "Pick one" }).filterNotNull().joinToString(" — ")
@@ -216,7 +229,7 @@ internal fun nodeBody(n: FactoryNode, f: Factory): String = when (n.type) {
             else -> "For ${w.minutes.toInt()} min"
         }
     } ?: ""
-    "end" -> "The result, presented by the Manager"
+    "end" -> "The result, presented by the Director"
     else -> ""
 }
 
@@ -243,6 +256,17 @@ class GraphEdit(
     val focusKey: Int = 0,
 )
 
+/** How far "fit" zooms out or in so the whole factory is in view: never below [FIT_FLOOR], never above 1.2. */
+internal const val FIT_FLOOR = 0.1f
+/** A pinch: never further out than fit goes ([FIT_FLOOR]), so a view that opened fitted does not jump at the first touch. */
+internal fun pinchScale(scale: Float, zoom: Float): Float = (scale * zoom).coerceIn(FIT_FLOOR, 3f)
+
+/** The Zoom out button: one step out, down to the same floor (it never zooms in). */
+internal fun zoomOutScale(scale: Float): Float = (scale / 1.25f).coerceAtLeast(FIT_FLOOR)
+
+internal fun fitScale(boxW: Float, boxH: Float, contentW: Float, contentH: Float): Float =
+    if (contentW <= 0f || contentH <= 0f) 1f else min(boxW / contentW, boxH / contentH).coerceIn(FIT_FLOOR, 1.2f)
+
 /**
  * A factory's flow, drawn as the desktop's viewer: steps as cards where the
  * editor put them, flow edges from out handles at the bottom to the next
@@ -261,13 +285,22 @@ fun FactoryGraph(
     onManualMove: () -> Unit = {},
     /** The factory editor: move, connect, select connections ([GraphEdit]). */
     edit: GraphEdit? = null,
+    /** Open fitted to the whole factory (every frame in view) instead of full size on the step at work. */
+    overview: Boolean = false,
 ) {
     val view = remember(run, live) { RunView(run, live) }
     val nodes = factory.nodes
+    // Each manager's department, drawn as a frame behind its steps.
+    val deps = remember(factory.nodes, factory.edges) { FactoryEdit.departments(factory) }
     if (nodes.isEmpty()) { Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("This factory has no steps yet.", style = CrundiType.Small) }; return }
     // Kept by factory, not by version: an edit must not forget how tall the steps are.
     val heights = remember(factory.id) { mutableStateMapOf<String, Float>() }
-    val curMinX = nodes.minOf { it.position.x }.toFloat(); val curMinY = nodes.minOf { it.position.y }.toFloat()
+    fun w(n: FactoryNode) = if (n.type == "start" || n.type == "end") 170f else 220f
+    // Where everything lies as stored: the steps, and the frames round the departments (a frame reaches past
+    // its steps by its padding and its title), so a frame at the left or top edge is inside the canvas too.
+    val rawFrames = FactoryEdit.frameBoxes(deps) { id -> nodes.firstOrNull { it.id == id }?.let { n -> floatArrayOf(n.position.x.toFloat(), n.position.y.toFloat(), w(n), heights[id] ?: 80f) } }
+    val raw = FactoryEdit.extent(nodes.map { n -> floatArrayOf(n.position.x.toFloat(), n.position.y.toFloat(), w(n), heights[n.id] ?: 80f) }, rawFrames)
+    val curMinX = raw[0]; val curMinY = raw[1]
     // While editing the origin stays where it was when the factory opened, so
     // moving or adding a step never shifts everything else on screen.
     val origin = remember(factory.id, edit != null) { Offset(curMinX, curMinY) }
@@ -276,15 +309,19 @@ fun FactoryGraph(
     val pad = 28f
     /** The step being dragged, and how far (dp). */
     var drag by remember { mutableStateOf<Pair<String, Offset>?>(null) }
-    fun w(n: FactoryNode) = if (n.type == "start" || n.type == "end") 170f else 220f
     fun x(n: FactoryNode) = n.position.x.toFloat() - minX + pad + (drag?.takeIf { it.first == n.id }?.second?.x ?: 0f)
     fun y(n: FactoryNode) = n.position.y.toFloat() - minY + pad + (drag?.takeIf { it.first == n.id }?.second?.y ?: 0f)
     val byId = nodes.associateBy { it.id }
-    val width = nodes.maxOf { x(it) + w(it) } + pad + 40f
-    val height = nodes.maxOf { y(it) + (heights[it.id] ?: 80f) } + pad + 20f
+    // The canvas holds the steps and the frames as they are drawn now (a step being dragged moves its frame with it).
+    val drawn = FactoryEdit.extent(
+        nodes.map { floatArrayOf(x(it), y(it), w(it), heights[it.id] ?: 80f) },
+        FactoryEdit.frameBoxes(deps) { id -> byId[id]?.let { n -> floatArrayOf(x(n), y(n), w(n), heights[id] ?: 80f) } },
+    )
+    val width = drawn[2] + pad + 40f
+    val height = drawn[3] + pad + 20f
     // Left of and above the origin (only while editing): 0 in the viewer.
-    val left0 = min(0f, nodes.minOf { x(it) } - pad)
-    val top0 = min(0f, nodes.minOf { y(it) } - pad)
+    val left0 = min(0f, drawn[0] - pad)
+    val top0 = min(0f, drawn[1] - pad)
 
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
@@ -294,7 +331,8 @@ fun FactoryGraph(
     fun fit() {
         if (box.width == 0) return
         val cw = width - left0; val ch = height - top0
-        val s = min(box.width / (cw * density), box.height / (ch * density)).coerceIn(0.2f, 1.2f)
+        // One floor for the fit button and for a view that opens fitted, so a render shows what the app gives.
+        val s = fitScale(box.width.toFloat(), box.height.toFloat(), cw * density, ch * density)
         scale = s
         offset = Offset((box.width - cw * density * s) / 2f - left0 * density * s, max(0f, (box.height - ch * density * s) / 2f) - top0 * density * s)
     }
@@ -315,7 +353,7 @@ fun FactoryGraph(
         offset = Offset(box.width / 2f - cx, box.height * 0.4f - cy)
     }
     val measured = nodes.all { it.id in heights }
-    LaunchedEffect(box, measured) { if (!follow && !fitted && box.width > 0 && measured) { focus(); fitted = true } }
+    LaunchedEffect(box, measured) { if (!follow && !fitted && box.width > 0 && measured) { if (overview) fit() else focus(); fitted = true } }
 
     // The editor: where the middle of the screen is, and going to a step.
     if (edit != null) {
@@ -380,7 +418,7 @@ fun FactoryGraph(
             .pointerInput(Unit) {
                 detectTransformGestures { centroid, pan, zoom, _ ->
                     onManualMove()
-                    val ns = (scale * zoom).coerceIn(0.15f, 3f)
+                    val ns = pinchScale(scale, zoom)
                     offset = (offset - centroid) * (ns / scale) + centroid + pan
                     scale = ns
                 }
@@ -388,6 +426,10 @@ fun FactoryGraph(
     ) {
         Layout(
             content = {
+                // Frames first, outermost first: they lie under the steps. A tap on a frame's title goes to its manager.
+                for (d in deps.values.sortedBy { it.depth }) {
+                    Box(Modifier.layoutId("f:" + d.id)) { FrameCard(FactoryEdit.frameTitle(factory, d.id), d.depth) { onSelect(d.id) } }
+                }
                 for (n in nodes) {
                     Box(Modifier.layoutId(n.id).width(w(n).dp).onSizeChanged { heights[n.id] = it.height / density }) {
                         if (edit == null) StepCard(n, factory, view, n.id == selected) { onSelect(if (selected == n.id) null else n.id) }
@@ -462,9 +504,16 @@ fun FactoryGraph(
                     }
                 },
         ) { measurables, _ ->
-            val placeables = measurables.map { it.layoutId as String to it.measure(Constraints()) }
+            val placeables = measurables.filter { !(it.layoutId as String).startsWith("f:") }.map { it.layoutId as String to it.measure(Constraints()) }
             val hts = placeables.filter { byId.containsKey(it.first) }.associate { it.first to it.second.height / density }
+            // A frame is as big as what it holds, once the steps are measured.
+            val boxes = FactoryEdit.frameBoxes(deps) { id -> byId[id]?.let { n -> floatArrayOf(x(n), y(n), w(n), hts[id] ?: heights[id] ?: 80f) } }.associateBy { it.id }
+            val frames = measurables.filter { (it.layoutId as String).startsWith("f:") }.mapNotNull { m ->
+                val b = boxes[(m.layoutId as String).substring(2)] ?: return@mapNotNull null
+                b to m.measure(Constraints.fixed((b.w * density).toInt().coerceAtLeast(0), (b.h * density).toInt().coerceAtLeast(0)))
+            }
             layout((width * density).toInt(), (height * density).toInt()) {
+                for ((b, p) in frames) p.place((b.x * density).toInt(), (b.y * density).toInt())
                 for ((id, p) in placeables) {
                     if (id.startsWith("e:")) {
                         val e = factory.edges.firstOrNull { it.id == id.substring(2) } ?: continue
@@ -480,7 +529,7 @@ fun FactoryGraph(
         // Round-limit labels, over the edges (text cannot be drawn in drawBehind without a measurer).
         Column(Modifier.align(Alignment.BottomEnd).padding(10.dp).background(CrundiColors.BgSecondary, Dimens.Shape).border(Dimens.Hairline, CrundiColors.Border, Dimens.Shape)) {
             CrundiIconButton("plus", { onManualMove(); scale = (scale * 1.25f).coerceAtMost(3f) }, contentDescription = "Zoom in", touch = 40.dp)
-            CrundiIconButton("minus", { onManualMove(); scale = (scale / 1.25f).coerceAtLeast(0.15f) }, contentDescription = "Zoom out", touch = 40.dp)
+            CrundiIconButton("minus", { onManualMove(); scale = zoomOutScale(scale) }, contentDescription = "Zoom out", touch = 40.dp)
             CrundiIconButton("maximize", { onManualMove(); fit() }, contentDescription = "Fit to screen", touch = 40.dp)
             CrundiIconButton("pin", { onManualMove(); focus() }, contentDescription = if (run != null) "Go to the current step" else "Go to the start", touch = 40.dp)
         }
@@ -559,9 +608,25 @@ private fun Modifier.editGestures(key: String, onTap: () -> Unit, onLongPress: (
     }.semantics { onClick { tap(); true }; onLongClick { long(); true } }
 }
 
+/**
+ * A department's frame: a rounded outline behind its steps with the
+ * department's name and its manager on top. Only the title takes a tap (it
+ * goes to the manager); the rest lets the canvas be dragged through it.
+ */
+@Composable
+private fun FrameCard(title: String, depth: Int, onTitle: () -> Unit) {
+    val shape = RoundedCornerShape(14.dp)
+    Box(Modifier.fillMaxSize().clip(shape).background(CrundiColors.Yellow.copy(alpha = 0.03f + 0.015f * depth)).border(Dimens.Hairline, CrundiColors.Yellow.copy(alpha = 0.45f), shape)) {
+        Row(Modifier.padding(start = 10.dp, top = 5.dp).clip(RoundedCornerShape(6.dp)).clickable(onClick = onTitle).padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            CrundiIcon("crown", size = 11.dp, tint = CrundiColors.Yellow)
+            Text(title, style = CrundiType.Meta.copy(fontFamily = CrundiType.Sans, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = CrundiColors.Yellow), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
 @Composable
 private fun StepCard(n: FactoryNode, f: Factory, view: RunView, selected: Boolean, dim: Boolean = false, gestures: Modifier? = null, onClick: () -> Unit) {
-    val look = lookOf(n.type)
+    val look = lookOf(n)
     val state = view.state(n)
     val shape = RoundedCornerShape(10.dp)
     val border = when {
@@ -591,7 +656,10 @@ private fun StepCard(n: FactoryNode, f: Factory, view: RunView, selected: Boolea
                     CrundiIcon(look.icon, size = 14.dp, tint = look.head)
                     Text(look.kind.uppercase(), style = CrundiType.Meta.copy(fontFamily = CrundiType.Sans, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = look.head, letterSpacing = 0.5.sp))
                 }
-                Text(n.label.ifEmpty { look.kind }, style = CrundiType.Body.copy(fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, lineHeight = 17.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(
+                    FactoryEdit.shownLabel(n).ifEmpty { if (FactoryEdit.isManagerNode(n)) FactoryEdit.shownName(f.roster.firstOrNull { it.id == n.employeeId }).ifEmpty { look.kind } else look.kind },
+                    style = CrundiType.Body.copy(fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, lineHeight = 17.sp), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
                 val doing = view.doing(n)
                 if (doing != null) Row(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Pulse(doing.state == "working", Modifier.padding(top = 4.dp))
@@ -606,6 +674,9 @@ private fun StepCard(n: FactoryNode, f: Factory, view: RunView, selected: Boolea
                     val body = (if (state == NodeState.Active) view.lastSummary(n.id)?.take(110) else null) ?: nodeBody(n, f)
                     if (body.isNotEmpty()) Text(body, style = CrundiType.Small.copy(fontSize = 11.5.sp, lineHeight = 15.sp, color = CrundiColors.TextMuted), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
+                // In a run, a manager's node says where each of its branches stands.
+                val lines = view.run?.let { LiveRun.branchLines(it, n.id) }.orEmpty()
+                for (line in lines) Text(line, style = CrundiType.Meta.copy(fontFamily = CrundiType.Sans, fontSize = 10.5.sp, color = CrundiColors.Sky), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val skills = f.roster.firstOrNull { it.id == n.employeeId }?.skills.orEmpty()
                 if (skills.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     for (s in skills.take(3)) Text("/$s", style = CrundiType.Meta.copy(fontSize = 10.sp, color = CrundiColors.Green), modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(CrundiColors.GreenDim).padding(horizontal = 5.dp, vertical = 1.dp))
@@ -660,7 +731,7 @@ internal fun Pulse(busy: Boolean, modifier: Modifier = Modifier, blocked: Boolea
 fun runStatus(status: String, waitingOn: String): Pair<String, Color> {
     if (status == "running" && waitingOn.isNotEmpty()) return when (waitingOn) {
         "usage" -> "Paused: usage limit"; "paused" -> "Paused"; "cap" -> "Reached its limit"; "ask" -> "A question for you"
-        "manager" -> "The Manager is talking to you"; else -> waitingOn
+        "manager" -> "The Director is talking to you"; else -> waitingOn
     } to CrundiColors.Yellow
     return when (status) {
         "starting" -> "Starting" to CrundiColors.TextSecondary

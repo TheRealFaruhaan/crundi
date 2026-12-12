@@ -42,7 +42,7 @@ internal object FactorySecrets {
     /** Listed ids whose secret is gone (deleted on this machine). */
     fun missing(ids: List<String>, known: List<Secret>): List<String> = ids.filter { id -> known.none { it.id == id } }
 
-    const val HINT = "Their PINs are asked when you start a run and kept in memory for that run only, so it does not stop at every use. Values are never shown. The Manager and the Gatekeeper use them directly; anyone else asks them first. Any other secret asks you each time."
+    const val HINT = "Their PINs are asked when you start a run and kept in memory for that run only, so it does not stop at every use. Values are never shown. The Director and the Gatekeeper use them directly; anyone else asks them first. Any other secret asks you each time."
     const val PROMPT = "This factory may use this secret. Its PIN is kept in memory for this run only, so the team does not stop to ask; the value is never shown. Skip to be asked when it is first used."
     fun prompt(lock: String): String = if (SecretLocks.passphrase(lock)) PROMPT.replace("Its PIN", "Its passphrase") else PROMPT
 }

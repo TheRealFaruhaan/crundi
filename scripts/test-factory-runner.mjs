@@ -7,7 +7,7 @@
  * folder the message names, and calls the runner's handoff exactly as the
  * factory_handoff tool would. Covers: refusals at start, a full Standard run
  * with parallel branches merged into the run worktree, one run per project,
- * a merge conflict escalating to the Manager, parallel handoffs arriving at
+ * a merge conflict escalating to the Director, parallel handoffs arriving at
  * once, a stalled employee nudged then escalated, the handoff cap holding new
  * steps until resume, stop, and a restart bringing an unfinished run back as
  * crashed.
@@ -123,9 +123,9 @@ let fullRunId = '';
   ok(!second.ok && second.busy, 'run: a second run in the same project is refused');
 
   const fin = await until(() => r.getRun(fullRunId)?.status === 'finishing' && r.getRun(fullRunId));
-  ok(!!fin, 'run: reaches the end (Manager finished)' + (fin ? '' : ` — stuck at ${JSON.stringify(r.getRun(fullRunId)?.tokens)} ${r.getRun(fullRunId)?.error}`));
+  ok(!!fin, 'run: reaches the end (Director finished)' + (fin ? '' : ` — stuck at ${JSON.stringify(r.getRun(fullRunId)?.tokens)} ${r.getRun(fullRunId)?.error}`));
   if (fin) {
-    ok(fin.outcome.summary === 'Dark mode is in', 'run: the Manager\'s summary is the outcome');
+    ok(fin.outcome.summary === 'Dark mode is in', 'run: the Director\'s summary is the outcome');
     const main = fin.worktree;
     ok(existsSync(join(main, 'ui.txt')) && existsSync(join(main, 'api.txt')), 'join: both branches\' work is merged into the run worktree');
     ok(sh(['status', '--porcelain'], main) === '', 'commits: every step is committed');
@@ -136,10 +136,10 @@ let fullRunId = '';
     ok(!sh(['branch', '--list', 'factory/*--*'], repo), 'join: the branch branches are deleted');
     ok(sh(['status', '--porcelain'], repo) === '' && !existsSync(join(repo, 'ui.txt')), 'the project\'s own checkout is untouched');
     const uir = team.of('uir')[0];
-    ok(uir && /Check the toggle/.test(uir.msgs[0]), 'notes: the UI reviewer got the Manager\'s note');
+    ok(uir && /Check the toggle/.test(uir.msgs[0]), 'notes: the UI reviewer got the Director\'s note');
     ok(team.of('ber').length === 0, 'single pick: the backend reviewer was never started');
     ok(['fe', 'be', 'uir'].every(e => team.of(e).every(s => !s.alive)), 'finish: the employees\' sessions are closed');
-    ok(team.of('manager')[0].alive, 'finish: the Manager stays, to present the result');
+    ok(team.of('manager')[0].alive, 'finish: the Director stays, to present the result');
     const events = readFileSync(join(process.env.DATA_DIR, 'factory-runs', fullRunId, 'events.jsonl'), 'utf-8').trim().split('\n').map(l => JSON.parse(l));
     ok(events.filter(e => e.type === 'handoff').length >= 6 && events[0].type === 'start', 'persist: every handoff is in the journal');
     const res = team.of('fe')[0].results[0];
@@ -174,13 +174,13 @@ let fullRunId = '';
   const r = makeRunner(team, { app3: repo }, { std: standard() });
   const st = await r.startRun({ project: 'app3', factoryId: 'std', task: 'Conflict' });
   await until(() => escalation);
-  ok(/Merge conflict in shared\.txt/.test(escalation) && /branches are kept/.test(escalation), 'conflict: the Manager is told which file conflicts, and the branches are kept');
+  ok(/Merge conflict in shared\.txt/.test(escalation) && /branches are kept/.test(escalation), 'conflict: the Director is told which file conflicts, and the branches are kept');
   const run = r.getRun(st.run.id);
-  ok(run.tokens.length === 1 && run.tokens[0].employeeId === 'manager', 'conflict: control is with the Manager');
+  ok(run.tokens.length === 1 && run.tokens[0].employeeId === 'manager', 'conflict: control is with the Director');
   ok(readdirSync(join(run.worktree, '..')).length >= 2, 'conflict: the conflicting branch worktree is kept to resolve');
   const stop = await r.stopRun(st.run.id);
   ok(stop.ok && r.getRun(st.run.id).status === 'stopped' && !r.activeRunFor('app3'), 'stop: the run stops and frees the project');
-  ok(team.of('manager')[0].alive && ['fe', 'be'].every(e => team.of(e).every(s => !s.alive)), 'stop: employees are closed, the Manager\'s chat is left');
+  ok(team.of('manager')[0].alive && ['fe', 'be'].every(e => team.of(e).every(s => !s.alive)), 'stop: employees are closed, the Director\'s chat is left');
   r.dispose();
 }
 
@@ -202,7 +202,7 @@ let fullRunId = '';
   await until(() => escalation, 5000);
   const fe = team.of('fe')[0];
   ok(fe && fe.msgs.some(m => /without calling factory_handoff/.test(m)), 'stall: the employee is nudged once');
-  ok(/stopped twice without handing off/.test(escalation), 'stall: the second time, the Manager is told');
+  ok(/stopped twice without handing off/.test(escalation), 'stall: the second time, the Director is told');
   r.dispose();
 }
 
@@ -231,7 +231,7 @@ let fullRunId = '';
   const runs = r.listRuns();
   const capped = runs.find(x => x.project === 'app5');
   ok(capped && capped.status === 'crashed', 'restart: a run that was going comes back as crashed');
-  ok(runs.find(x => x.id === fullRunId)?.status === 'crashed', 'restart: a finishing run whose Manager is gone comes back crashed too');
+  ok(runs.find(x => x.id === fullRunId)?.status === 'crashed', 'restart: a finishing run whose Director is gone comes back crashed too');
   ok(runs.find(x => x.project === 'app3')?.status === 'stopped', 'restart: a stopped run stays stopped');
   ok(r.activeRunFor('app5'), 'restart: a crashed run still holds its project until recovered or stopped');
   r.dispose();

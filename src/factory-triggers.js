@@ -15,7 +15,7 @@
  * {{payload.some.path}} (alias {{body.…}}; arrays by index, alerts.0.labels or
  * alerts[0].labels), {{payload}} (all of it, clipped), {{headers.name}},
  * {{query.name}}. A placeholder the request does not have comes out empty and
- * is listed for the Manager; it never stops the run. The Manager always gets
+ * is listed for the Director; it never stops the run. The Director always gets
  * the whole request as well (a file in the change request).
  *
  * Webhooks may name an idempotency key ("{{payload.messageId}}"): a call whose
@@ -23,13 +23,13 @@
  *
  * One run per project still holds: a trigger that fires while a run is going
  * waits its turn (queued, started when the project is free), is skipped, or
- * (webhooks' default) is handed to the running run's Manager as a message,
+ * (webhooks' default) is handed to the running run's Director as a message,
  * marked as having arrived mid-run, when that run is of the same factory.
  *
  * A trigger may need cards: needsCards names a column of the project's board
  * ("todo"). When that column is empty it does not start a run, neither when
  * it fires nor when a queued firing comes up; it is noted as skipped. That is
- * what keeps a "next card" chain from waking a Manager with nothing to do.
+ * what keeps a "next card" chain from waking a Director with nothing to do.
  *
  * Stored in <dataDir>/factory-triggers.json. Pure apart from load/save.
  * Spec: specs/factory.md §4.9.
@@ -49,7 +49,7 @@ const SEEN_TTL_MS = 30 * 24 * 3600_000;      // and for how long
 const SIGNATURE_SKEW_MS = 5 * 60_000;        // a signed timestamp may be this old
 export const WEBHOOK_AUTH = ['key', 'signature'];
 export const IF_BUSY = ['queue', 'skip', 'manager'];
-// Never shown to the Manager or written to the run: they are credentials.
+// Never shown to the Director or written to the run: they are credentials.
 const SECRET_HEADERS = new Set(['authorization', 'cookie', 'x-crundi-key', 'proxy-authorization']);
 const hname = (v, d) => (/^[A-Za-z0-9-]{1,80}$/.test(str(v).trim()) ? str(v).trim().toLowerCase() : d);
 
@@ -215,7 +215,7 @@ export function verifyWebhook(t, { raw = '', headers = {}, key = '' }, now = Dat
 }
 
 /**
- * The whole call, for the Manager: method, headers (credentials taken out),
+ * The whole call, for the Director: method, headers (credentials taken out),
  * query (key taken out), and the body as it came.
  */
 export function requestRecord({ method = 'POST', headers = {}, query = {}, body = null, raw = '' }, extra = {}) {
@@ -227,7 +227,7 @@ export function requestRecord({ method = 'POST', headers = {}, query = {}, body 
   };
 }
 
-/** The markdown that tells the Manager how a run (or a message) came about. */
+/** The markdown that tells the Director how a run (or a message) came about. */
 export function requestContext(t, { cr, idem, file = '', request = null }) {
   const lines = [];
   if (t.kind !== 'webhook') return `Started by the trigger "${t.name}".`;
@@ -346,7 +346,7 @@ export function createTriggerDispatcher({ store, startRun, activeRunFor, tellRun
   }
   /**
    * A trigger fired. Runs it, or, when its project is busy: hands it to the
-   * running Manager (same factory, "manager"), queues it, or skips it.
+   * running Director (same factory, "manager"), queues it, or skips it.
    */
   async function fire(t, vars, { source, cardId = '', request = null, idem = '' }) {
     const cr = crFor(t, vars);
@@ -361,11 +361,11 @@ export function createTriggerDispatcher({ store, startRun, activeRunFor, tellRun
       if (t.ifBusy === 'manager' && tellRun && active.factoryId === t.factoryId) {
         const r = await tellRun(active.id, { trigger: t, cr, request, idem, source });
         if (r && r.ok) {
-          store.touch(t.id, x => { x.lastFired = new Date().toISOString(); record(x, { outcome: 'told the Manager', source, runId: active.id, title: cr.title, ...(idem ? { key: idem } : {}) }); });
+          store.touch(t.id, x => { x.lastFired = new Date().toISOString(); record(x, { outcome: 'told the Director', source, runId: active.id, title: cr.title, ...(idem ? { key: idem } : {}) }); });
           return { ok: true, told: true, runId: active.id };
         }
-        // The Manager cannot be reached (stopped, crashed): keep it for later.
-        store.touch(t.id, x => { x.lastFired = new Date().toISOString(); enqueue(x, { cr, source, cardId, request, idem }); record(x, { outcome: 'queued', source, title: cr.title, note: `Could not reach the running Manager: ${(r && r.error) || 'no answer'}.` }); });
+        // The Director cannot be reached (stopped, crashed): keep it for later.
+        store.touch(t.id, x => { x.lastFired = new Date().toISOString(); enqueue(x, { cr, source, cardId, request, idem }); record(x, { outcome: 'queued', source, title: cr.title, note: `Could not reach the running Director: ${(r && r.error) || 'no answer'}.` }); });
         return { ok: true, queued: true };
       }
       if (t.ifBusy === 'skip') {

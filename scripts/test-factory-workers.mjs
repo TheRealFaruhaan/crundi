@@ -7,7 +7,7 @@
  * makes the step wait (holding no seat) and start when it is back; a PC going
  * offline holds its steps, releases their seats and lets the rest go on; a
  * chat that ends while its PC is away is held, not escalated; the PC coming
- * back resumes them with a recovery message; the Manager on a PC pauses the
+ * back resumes them with a recovery message; the Director on a PC pauses the
  * run (by 'worker') and the run resumes with it; at handoff the PC's work is
  * pulled and committed before the handoff is accepted, and a failed pull
  * refuses it; factory_status and the summary say who runs where; without a
@@ -234,25 +234,25 @@ const alive = (team, emp) => team.of(emp).filter(s => s.alive).pop();
   await r.stopRun(st.run.id); r.dispose();
 }
 
-// ─── The Manager on a PC ───
+// ─── The Director on a PC ───
 {
   const W = fakeWorkers([{ id: 'w1', name: 'Desk', online: false }]);
   const { team, r } = setup('w5', { mgr: 'Desk', workers: W });
   const no = await r.startRun({ project: 'w5', factoryId: 'x', task: 'Do it' });
-  ok(!no.ok && /Desk/.test(no.error) && /offline/.test(no.error), 'Manager\'s PC offline at start: the run does not start, and says why');
+  ok(!no.ok && /Desk/.test(no.error) && /offline/.test(no.error), 'Director\'s PC offline at start: the run does not start, and says why');
   await W.set('w1', true);
   const st = await r.startRun({ project: 'w5', factoryId: 'x', task: 'Do it' });
-  ok(st.ok && team.of('manager')[0]?.where === 'worker:w1', 'the Manager runs on its PC');
+  ok(st.ok && team.of('manager')[0]?.where === 'worker:w1', 'the Director runs on its PC');
   await until(() => team.of('fe')[0]?.msgs.length && team.of('be')[0]?.msgs.length);
   await W.set('w1', false);
   let run = r.getRun(st.run.id);
-  ok(run.paused?.by === 'worker' && run.status === 'paused', 'Manager\'s PC offline: the whole run pauses, by worker');
+  ok(run.paused?.by === 'worker' && run.status === 'paused', 'Director\'s PC offline: the whole run pauses, by worker');
   const fh = await r.handoff(team.of('fe')[0].id, { summary: 'UI done' });
-  ok(fh.ok, 'paused for the Manager\'s PC: the team may still hand off');
+  ok(fh.ok, 'paused for the Director\'s PC: the team may still hand off');
   await W.set('w1', true);
   await until(() => !r.getRun(st.run.id).paused);
   run = r.getRun(st.run.id);
-  ok(!run.paused && run.status === 'running' && hist(r, st.run.id, 'worker-online').length === 1, 'Manager\'s PC back: the run resumes');
+  ok(!run.paused && run.status === 'running' && hist(r, st.run.id, 'worker-online').length === 1, 'Director\'s PC back: the run resumes');
   await r.stopRun(st.run.id); r.dispose();
 }
 
@@ -301,24 +301,24 @@ const alive = (team, emp) => team.of(emp).filter(s => s.alive).pop();
   await r.stopRun(st.run.id); r.dispose();
 }
 
-// ─── The Manager on a PC: before its step, its work comes back, and a copy left behind starts again from the run's head ───
+// ─── The Director on a PC: before its step, its work comes back, and a copy left behind starts again from the run's head ───
 {
   const W = fakeWorkers([{ id: 'w1', name: 'Desk' }]);
   const { team, r } = setup('w8', { mgr: 'Desk', workers: W });
   const st = await r.startRun({ project: 'w8', factoryId: 'x', task: 'Do it' });
   await until(() => team.of('fe')[0]?.msgs.length && team.of('be')[0]?.msgs.length);
   const m1 = team.of('manager')[0];
-  ok(m1.where === 'worker:w1' && team.of('manager').length === 1, 'the Manager runs on its PC (its first step did not restart it)');
+  ok(m1.where === 'worker:w1' && team.of('manager').length === 1, 'the Director runs on its PC (its first step did not restart it)');
   const fe = team.of('fe')[0];
   { const rn = r.getRun(st.run.id); const tk = rn.tokens.find(t => t.employeeId === 'fe' && t.status === 'work'); const wsDir = readdirSync(dirname(rn.worktree)).find(d => d === tk.ws || d.endsWith('-' + tk.ws)); writeFileSync(join(dirname(rn.worktree), wsDir, 'fe-work.txt'), 'made by the frontend dev'); }
   const fh = await r.handoff(fe.id, { summary: 'UI done' }); if (!fh.ok) console.log(JSON.stringify(fh)); ok(fh.ok, 'the team hands off on the server', JSON.stringify(fh));
   const pullsBefore = W.pulls.length;
-  ok((await r.handoff(team.of('be')[0].id, { summary: 'API done' })).ok, 'and again: the Manager is due a step');
+  ok((await r.handoff(team.of('be')[0].id, { summary: 'API done' })).ok, 'and again: the Director is due a step');
   const m2 = await until(() => team.of('manager').find(x => x.alive && x !== m1 && x.msgs.length));
   const p = W.pulls.slice(pullsBefore).find(x => x.chatId === m1.id);
-  ok(!!p && /^[0-9a-f]{40}$/.test(p.base), 'before the Manager\'s step its PC work is pulled into the run\'s worktree', JSON.stringify(W.pulls));
-  ok(m2 && m2.where === 'worker:w1' && m2.id !== m1.id && m2.resumeId === 'uuid-' + m1.id && !m1.alive, 'the run\'s branch moved on: the Manager\'s PC chat starts again from the run\'s head, a new chat, the conversation resumed', JSON.stringify(m2 && { where: m2.where, id: m2.id, resumeId: m2.resumeId }));
-  ok(hist(r, st.run.id, 'worker-resync').length === 1 && r.getRun(st.run.id).managerChatId === m2.id, 'event worker-resync; the run\'s Manager chat is the new one');
+  ok(!!p && /^[0-9a-f]{40}$/.test(p.base), 'before the Director\'s step its PC work is pulled into the run\'s worktree', JSON.stringify(W.pulls));
+  ok(m2 && m2.where === 'worker:w1' && m2.id !== m1.id && m2.resumeId === 'uuid-' + m1.id && !m1.alive, 'the run\'s branch moved on: the Director\'s PC chat starts again from the run\'s head, a new chat, the conversation resumed', JSON.stringify(m2 && { where: m2.where, id: m2.id, resumeId: m2.resumeId }));
+  ok(hist(r, st.run.id, 'worker-resync').length === 1 && r.getRun(st.run.id).managerChatId === m2.id, 'event worker-resync; the run\'s Director chat is the new one');
   await r.stopRun(st.run.id); r.dispose();
 }
 
@@ -334,7 +334,7 @@ for (const variant of ['in place', 'fails']) {
   { const rn = r.getRun(st.run.id); const tk = rn.tokens.find(t => t.employeeId === 'fe' && t.status === 'work'); const wsDir = readdirSync(dirname(rn.worktree)).find(d => d === tk.ws || d.endsWith('-' + tk.ws)); writeFileSync(join(dirname(rn.worktree), wsDir, 'fe-work.txt'), 'made by the frontend dev'); }
   ok((await r.handoff(team.of('fe')[0].id, { summary: 'UI done' })).ok, `${variant}: the team hands off on the server`);
   const syncsBefore = W.syncs.length;
-  ok((await r.handoff(team.of('be')[0].id, { summary: 'API done' })).ok, `${variant}: the Manager is due a step`);
+  ok((await r.handoff(team.of('be')[0].id, { summary: 'API done' })).ok, `${variant}: the Director is due a step`);
   if (variant === 'in place') {
     const msg = await until(() => /brought up to the run's head [0-9a-f]{12}/.test(last(m1)) && last(m1));
     const sy = W.syncs.slice(syncsBefore).find(x => x.chatId === m1.id);
@@ -352,7 +352,7 @@ for (const variant of ['in place', 'fails']) {
 
 // ─── A chat on a PC ends with a reason: the reason is the escalation ───
 // A PC could not prepare the step's folder (the run's commit was not on
-// GitHub and the bundle did not give it). The Manager was told only that the
+// GitHub and the bundle did not give it). The Director was told only that the
 // "session ended unexpectedly"; the PC's reason never left the workers code.
 {
   const PREP = 'preparing the folder failed: the server\'s bundle did not give commit d6281ed25add: git said: Repository lacks these prerequisite commits: 317833ab6b7f';
@@ -369,10 +369,10 @@ for (const variant of ['in place', 'fails']) {
   W.end(fe.id, `${PREP}\n$ git fetch -q /work/.crundi-chats/c1.bundle +refs/*:refs/crundi-bundle/*\nerror: Repository lacks these prerequisite commits:`, false);
   endChat(team, fe);
   let msg = await told(team, /Frontend dev/);
-  ok(!!msg && msg.includes(`Frontend dev's step could not start on Laptop: ${PREP}`), 'a PC that could not prepare the folder: the Manager is told that the step could not start there, and why', msg);
+  ok(!!msg && msg.includes(`Frontend dev's step could not start on Laptop: ${PREP}`), 'a PC that could not prepare the folder: the Director is told that the step could not start there, and why', msg);
   ok(!!msg && !/ended unexpectedly/.test(msg) && !/\$ git fetch/.test(msg), 'not "session ended unexpectedly", and without the PC\'s log tail');
   ok(hist(r, st.run.id, 'escalate').some(e => e.reason.includes('could not start on Laptop') && e.reason.includes('prerequisite commits')), 'the reason is in the run\'s history too');
-  ok(r.getRun(st.run.id).status !== 'crashed', 'the run is not crashed: it is the Manager\'s to sort out');
+  ok(r.getRun(st.run.id).status !== 'crashed', 'the run is not crashed: it is the Director\'s to sort out');
   await r.stopRun(st.run.id); r.dispose();
 
   // It was running, and the PC ended it with a reason.
@@ -408,11 +408,11 @@ for (const variant of ['in place', 'fails']) {
   ok(!!msg && /Backend dev's session ended unexpectedly in the middle of a step\./.test(msg), 'and a chat on this server is unchanged', msg);
   await r.stopRun(st.run.id); r.dispose();
 
-  // The Manager's own chat on a PC: the run stops, and says why.
+  // The Director's own chat on a PC: the run stops, and says why.
   W = fakeWorkers([{ id: 'w1', name: 'Laptop' }]);
   ({ team, r } = setup('w-mgr-refused', { mgr: 'laptop', workers: W }));
   st = await r.startRun({ project: 'w-mgr-refused', factoryId: 'x', task: 'Do it' });
-  // The Manager's PC chat may be started again from the run's head while the
+  // The Director's PC chat may be started again from the run's head while the
   // run sets off, and the end of a chat that was replaced is rightly ignored:
   // end whichever one is current until the run has noticed.
   let ended = 0;
@@ -423,8 +423,8 @@ for (const variant of ['in place', 'fails']) {
     if (m) { ended++; W.end(m.id, PREP, false); endChat(team, m); }
     return null;
   }, 8000);
-  ok(ended > 0 && !!crashed && String(crashed.error).includes('The Manager\'s chat ended on Laptop: preparing the folder failed') && String(crashed.error).includes('prerequisite commits'),
-    'the Manager\'s chat refused by its PC: the run stops with the PC\'s reason, not just "the Manager\'s chat ended"');
+  ok(ended > 0 && !!crashed && String(crashed.error).includes('The Director\'s chat ended on Laptop: preparing the folder failed') && String(crashed.error).includes('prerequisite commits'),
+    'the Director\'s chat refused by its PC: the run stops with the PC\'s reason, not just "the Director\'s chat ended"');
   await r.stopRun(st.run.id); r.dispose();
 
   // An older workers module without chatEnd: nothing breaks.

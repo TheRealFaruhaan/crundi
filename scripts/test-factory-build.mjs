@@ -29,7 +29,7 @@ ok(FACTORY_GUIDE.length > 3000 && /maxRounds/.test(FACTORY_GUIDE) && /factory_va
 const buildReview = {
   name: 'Build and review',
   roster: [
-    { id: 'manager', name: 'Manager', persona: 'Owns the CR.' },
+    { id: 'manager', name: 'Director', persona: 'Owns the CR.' },
     { id: 'dev', name: 'Developer', persona: 'Builds it.' },
     { id: 'rev', name: 'Reviewer', persona: 'Reviews it.', memory: 'fresh', tools: { deny: ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'] } },
   ],
@@ -52,7 +52,7 @@ ok(v.ok, 'guide shape "build and review" validates' + (v.ok ? '' : ': ' + v.erro
 // Parallel with a Join and a CI wait.
 const parallel = {
   name: 'Parallel',
-  roster: [{ id: 'manager', name: 'Manager' }, { id: 'fe', name: 'Frontend' }, { id: 'be', name: 'Backend' }],
+  roster: [{ id: 'manager', name: 'Director' }, { id: 'fe', name: 'Frontend' }, { id: 'be', name: 'Backend' }],
   nodes: [
     { id: 'start', type: 'start' }, { id: 'mgr', type: 'manager' }, { id: 'end', type: 'end' },
     { id: 'parts', type: 'decision', decision: { kind: 'many', question: 'Which parts?', options: [{ id: 'ui', label: 'UI' }, { id: 'api', label: 'API' }] } },

@@ -82,7 +82,7 @@ export function createPanes(o) {
 
   /** Is this live pane something we restore at all? */
   function restorableTerminal(m) { return !!(m && m.restorable); }
-  // A factory run's chats (its Manager and employees) belong to the runner: it
+  // A factory run's chats (its Director and employees) belong to the runner: it
   // keeps them awake while the run lasts and brings them back after a restart.
   function restorableChat(m) { return !!(m && !m.background && !m.collaborator && !m.factory); }
 

@@ -402,6 +402,21 @@ export function createWidgetApi({ broadcast, claudeUi, baseUrl, callTool, crundi
    * @returns {Promise<object|null>} a tool result, or null when not a widget tool
    */
   async function handleMcp(tool, a = {}) {
+    // What a chat on a worker PC brought with the call (its own folder of the
+    // widget, laid over the source first): said in the answer, whichever tool it was.
+    const pc = { from: null, came: false };
+    const r = await handleTool(tool, a, pc);
+    if (r && r.ok !== false && pc.from) {
+      if (pc.came) r.fromPc = pc.from.files;
+      // (Not a file this very call gave anew: the PC's copy went and the call's is there in its place.)
+      const anew = tool !== 'widget_open' ? [] : [a.html !== undefined ? 'index.html' : '', a.manifest ? 'widget.json' : '', ...Object.keys(a.fixtures && typeof a.fixtures === 'object' ? a.fixtures : {}).map((k) => `fixtures/${k}.json`)];
+      const gone = pc.from.removed.filter((f) => !anew.includes(f));
+      if (gone.length) r.removedWithPc = gone;
+    }
+    return r;
+  }
+
+  async function handleTool(tool, a, pc) {
     if (!tool.startsWith('widget_')) return null;
     const project = String(a.alias || '');
     const id = String(a.id || '').toLowerCase();
@@ -410,6 +425,18 @@ export function createWidgetApi({ broadcast, claudeUi, baseUrl, callTool, crundi
     const alias = (id && store.resolveScope(project, id)) || project;
 
     if (tool === 'widget_guide') return { ok: true, content: [{ type: 'text', text: await guide() }] };
+
+    // A chat on a worker PC edits the widget's folder on ITS disk: the server
+    // fetched it for this call (workers-chats.js, never from the chat's own
+    // arguments), and it is laid over the source here before anything reads it.
+    // (pcSource: where it was unpacked; pcGone: the PC has no such folder, which is
+    // the same as an empty one; pcBy: which chat, so only what IT brought before and
+    // no longer has is removed.)
+    if ((a.pcSource || a.pcGone) && store.validId(id) && (tool === 'widget_open' || store.get(alias, id))) {
+      const fromPc = store.mergeSourceFrom(alias, id, a.pcSource ? String(a.pcSource) : null, { by: typeof a.pcBy === 'string' ? a.pcBy : '' });
+      if (!fromPc.ok) return fromPc;
+      pc.from = fromPc; pc.came = !!a.pcSource;
+    }
 
     if (tool === 'widget_list') {
       return { ok: true, widgets: listFor(project).map((w) => ({ id: w.id, title: w.title, slot: w.slot, state: w.state, lifecycle: w.lifecycle, global: w.global || undefined, needsApproval: w.needsGrant || undefined, faults: w.faults || undefined })) };

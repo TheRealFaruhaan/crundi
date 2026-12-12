@@ -15,6 +15,7 @@
  *            that person is asked just the question(s)
  *   ask      at an Ask me node; waiting on the human
  *   join     parked at a Join until its sibling branches arrive
+ *   idle     a manager's seat, waiting while its branches are out
  *
  * Outside any fan-out there is exactly one token. A pick-many decision
  * replaces it with one token per picked branch (each in its own workspace when
@@ -33,15 +34,41 @@
  * ─── Ending ───
  *
  * A limited edge that has used its rounds is not followed: the token escalates
- * to the Manager instead. Crossing it again from a Manager handoff is allowed
- * once more; after that the path is closed and the Manager must Finish or talk
+ * to the Director instead. Crossing it again from a Director handoff is allowed
+ * once more; after that the path is closed and the Director must Finish or talk
  * to the person. Repeating the same answers on an unchanged tree three times
  * escalates too (no progress), and maxHandoffs stops the run for the human.
+ *
+ * ─── Managers and branches (docs/factory-branches.md) ───
+ *
+ * A manager node (the Director's, or a manager's own) with branches works
+ * differently from a node with the single "out":
+ *   - its token is its SEAT and stays on the node. A handoff with
+ *     send: [{ branch, message }] puts one new token on each named branch;
+ *     they run at the same time, each its own loop, and the seat goes idle.
+ *     Each round of a branch works in its own workspace, cut from its
+ *     manager's, exactly as the branches of a fan-out do: work going on at
+ *     the same time never shares a folder.
+ *   - a branch token that comes back to the node it left is consumed: its
+ *     workspace is merged into its manager's (a conflict is told to the
+ *     manager with the return; the branch is kept) and it becomes a RETURN. An idle seat is woken with it at once; a seat that is
+ *     busy (mid-turn, or waiting on a job) finds it in run.returns, in the
+ *     order the returns came, and gets the next one after its own handoff.
+ *     Returns live in the state, so they survive a restart and are delivered
+ *     once.
+ *   - finish is refused while a branch is out or a return is unread. The
+ *     Director's Finish ends the run; a manager's Finish follows its "finish"
+ *     edge to its own manager, where its seat token is that branch's return.
+ *   - an escalation inside a branch goes to the branch's own manager (the
+ *     nearest one), as a return marked as an escalation; a manager's own
+ *     escalation goes to its manager, and takes its department's work back.
+ * A node without branches is untouched by all this: a factory from before
+ * branches runs, and its journal replays, exactly as it did.
  *
  * Spec: specs/factory.md §2.4, §3 (runtime).
  */
 
-import { normalizeFactory, MANAGER_ID } from './factory-model.js';
+import { normalizeFactory, MANAGER_ID, branchesOf, rosterOfNode, branchTree, shownFactory } from './factory-model.js';
 
 const NO_PROGRESS_REPEATS = 3;
 const MANAGER_REOPEN_LIMIT = 2;
@@ -65,21 +92,20 @@ function index(f) {
       notesFrom.get(e.source).push(e);
     } else outEdge.set(e.source + '|' + e.sourceHandle, e);
   }
-  const manager = f.nodes.find(n => n.type === 'manager');
+  // The Director's node: the manager node that names nobody.
+  const manager = f.nodes.find(n => n.type === 'manager' && !n.employeeId) || f.nodes.find(n => n.type === 'manager');
   const joinOf = new Map(f.nodes.filter(n => n.type === 'join').map(n => [n.join.forkId, n]));
-  return { f, nodes, roster, outEdge, notesFrom, manager, joinOf };
+  let tree = null;
+  return { f, nodes, roster, outEdge, notesFrom, manager, joinOf, get tree() { return tree || (tree = branchTree(f)); } };
 }
 
 /** Roster id of the person at an agent node. */
 export function rosterOf(node) {
-  if (!node) return '';
-  if (node.type === 'manager') return MANAGER_ID;
-  if (node.type === 'employee') return node.employeeId;
-  return '';
+  return rosterOfNode(node);
 }
 
 function nameOf(ix, rosterId) {
-  return ix.roster.get(rosterId)?.name || (rosterId === MANAGER_ID ? 'Manager' : rosterId || 'someone');
+  return ix.roster.get(rosterId)?.name || (rosterId === MANAGER_ID ? 'Director' : rosterId || 'someone');
 }
 
 function nodeLabel(ix, node) {
@@ -105,11 +131,18 @@ function handleLabel(node, h) {
  * A new run, with its token at Start. Call start() to get the first effects.
  * The factory is snapshotted into the run: later edits never reach it.
  */
-export function createRun({ id, project, factory, task, now = '' }) {
-  const f = normalizeFactory(factory);
+export function createRun({ id, project, factory, task, now = '', v = 1 }) {
+  // v: the journal version the run was started under (factory-journal.js).
+  // From version 2 the run's own copy of the factory reads the old default
+  // words as today's (the top person "Manager", its node, the old default
+  // persona: shownFactory), so everyone in the run reads "Director"; the
+  // stored factory is not touched. A version 1 run is made exactly as it
+  // always was, and carries no v.
+  const f = v >= 2 ? shownFactory(normalizeFactory(factory)) : normalizeFactory(factory);
   const start = f.nodes.find(n => n.type === 'start');
   return {
     id,
+    ...(v >= 2 ? { v } : {}),
     project,
     task: text(task),
     snapshot: f,
@@ -132,14 +165,14 @@ export function createRun({ id, project, factory, task, now = '' }) {
   };
 }
 
-/** Move the token off Start: the Manager gets the task. */
+/** Move the token off Start: the Director gets the task. */
 export function start(run) {
   const r = clone(run);
   const ix = index(r.snapshot);
   const ctx = newCtx(r, ix, { from: null, summary: '', payload: {} });
   const t = r.tokens[0];
   const e = t && ix.outEdge.get(t.nodeId + '|out');
-  if (!e) return { ok: false, error: 'This factory has no way from Start to the Manager.' };
+  if (!e) return { ok: false, error: 'This factory has no way from Start to the Director.' };
   traverse(ctx, t, e, null);
   if (ctx.errors.length) return { ok: false, error: ctx.errors.join('\n') };
   r.status = 'running';
@@ -161,13 +194,18 @@ export function requirements(run, tokenId) {
   if (!t) return null;
   if (t.delegate) return { mode: 'delegate', who: t.delegate.employeeId, canFinish: false, route: null, noteTargets: [], task: t.delegate.task };
   const node = ix.nodes.get(t.nodeId);
-  if (t.status === 'work') {
+  // A manager waiting for its branches may still send another one out:
+  // what it could send is described the same way, marked as waiting.
+  const waiting = t.status === 'idle' && branchesOf(node).length > 0;
+  if (t.status === 'work' || waiting) {
     const who = rosterOf(node);
     const out = ix.outEdge.get(node.id + '|out');
     return {
       mode: 'work',
+      ...(waiting ? { waiting: true } : {}),
       who,
       canFinish: node.type === 'manager',
+      ...(branchesOf(node).length ? { branches: branchList(run, ix, t, node) } : {}),
       route: out ? describeEdge(run, ix, out, who, new Set()) : null,
       noteTargets: (ix.notesFrom.get(node.id) || []).map(e => ({
         key: e.target, edgeId: e.id, label: e.noteLabel || '', to: nameOf(ix, rosterOf(ix.nodes.get(e.target))),
@@ -178,6 +216,90 @@ export function requirements(run, tokenId) {
     return { mode: 'answer', who: t.answerer, canFinish: false, route: describeDecision(run, ix, node, t.answerer, new Set()), noteTargets: [] };
   }
   return null;
+}
+
+/**
+ * A manager's branches as it stands: which are out (and on which round),
+ * and how many returns wait to be read. Also for the run view.
+ */
+function branchList(run, ix, seat, node) {
+  const { out, unread } = branchState(run, node, seat.id);
+  return {
+    unread: unread.length,
+    list: branchesOf(node).map(b => {
+      const first = ix.outEdge.get(node.id + '|' + b.id);
+      const live = out.filter(x => x.branch.id === b.id);
+      return {
+        id: b.id,
+        name: b.name || b.id,
+        to: first ? nodeLabel(ix, ix.nodes.get(first.target)) : '',
+        out: live.length > 0,
+        round: (run.branchRounds || {})[node.id + '|' + b.id] || 0,
+        // Its last round was stopped (its manager escalated), not returned.
+        ...(!live.length && (run.branchStopped || {})[node.id + '|' + b.id] ? { stopped: true } : {}),
+        // Its last round ended with an escalation to this manager: it did not come back with its work done.
+        ...(!live.length && (run.branchEscalated || {})[node.id + '|' + b.id] ? { escalated: true } : {}),
+        requireNote: !!(first && first.requireNote),
+        noteLabel: first ? first.noteLabel || '' : '',
+        edgeId: first ? first.id : '',
+        // The decisions answered by whoever sends it out, as for any route.
+        route: first ? describeEdge(run, ix, first, rosterOf(node), new Set()) : null,
+      };
+    }),
+  };
+}
+
+/** Every manager seat in the run with its branches, for the run view and the prompts. */
+export function branchesIn(run) {
+  const ix = index(run.snapshot);
+  const out = [];
+  for (const t of run.tokens) {
+    const node = ix.nodes.get(t.nodeId);
+    if (t.delegate || !node || node.type !== 'manager' || !branchesOf(node).length) continue;
+    if (t.status !== 'work' && t.status !== 'idle' && t.status !== 'delegated' && t.status !== 'finished') continue;
+    out.push({ nodeId: node.id, rosterId: rosterOf(node), tokenId: t.id, status: t.status, ...branchList(run, ix, t, node) });
+  }
+  return out;
+}
+
+function branchState(r, node, seatId) {
+  return {
+    out: r.tokens.filter(x => x.branch && x.branch.home === node.id && x.branch.seat === seatId),
+    unread: (r.returns && r.returns[node.id]) || [],
+  };
+}
+
+/** What a handoff at a manager node with branches asks for: { sends } or { error }. */
+function checkBranchHandoff(r, ix, t, node, p, waiting = false) {
+  const all = branchesOf(node);
+  const { out, unread } = branchState(r, node, t.id);
+  const label = (b) => `"${b.name || b.id}"`;
+  const outIds = [...new Set(out.map(x => x.branch.id))];
+  const outNames = outIds.map(id => label(all.find(b => b.id === id) || { id })).join(', ');
+  const raws = Array.isArray(p.send) ? p.send : p.send == null || p.send === '' ? [] : [p.send];
+  if (p.finish) {
+    if (raws.length) return { error: 'Finish, or send branches out: not both in one handoff.' };
+    if (outIds.length) return { error: `You cannot finish while a branch is out: ${outNames}. Hand off with only a summary to wait for ${outIds.length === 1 ? 'it' : 'them'}, or message the people in ${outIds.length === 1 ? 'it' : 'them'} (factory_message).` };
+    if (unread.length) return { error: `${unread.length === 1 ? 'A branch has' : unread.length + ' branches have'} come back and you have not read ${unread.length === 1 ? 'it' : 'them'} yet (${unread.map(x => label(x)).join(', ')}). Hand off without finish to read ${unread.length === 1 ? 'it' : 'them'} first.` };
+    return { sends: [] };
+  }
+  const sends = [];
+  for (const raw of raws) {
+    const want = typeof raw === 'string' ? raw : raw && typeof raw === 'object' ? raw.branch : '';
+    const s = String(want || '').trim().toLowerCase();
+    const b = all.find(x => x.id.toLowerCase() === s) || all.find(x => (x.name || '').toLowerCase() === s);
+    if (!b) return { error: `"${want}" is not one of your branches. Your branches: ${all.map(label).join(', ')}.` };
+    if (unread.some(x => x.branch === b.id)) return { error: `The branch ${label(b)} has come back and you have not read its return yet. Hand off without sending it (only a summary, or other branches) to read it first.` };
+    if (outIds.includes(b.id)) return { error: `The branch ${label(b)} is still out. Wait for it to come back before sending it out again (hand off with only a summary to wait).` };
+    if (sends.some(x => x.branch.id === b.id)) return { error: `The branch ${label(b)} is named twice in send.` };
+    if (!ix.outEdge.get(node.id + '|' + b.id)) return { error: `The branch ${label(b)} leads nowhere in this factory.` };
+    sends.push({ branch: b, message: text(raw && typeof raw === 'object' ? raw.message : '').trim() });
+  }
+  if (!sends.length && waiting) return { error: `You are already waiting for ${outNames}; you are woken when one comes back. To start another branch meanwhile, name it in send.` };
+  if (!sends.length && !outIds.length && !unread.length) {
+    return { error: `None of your branches is out and nothing is waiting for you. Send one out (send: [{ branch, message }]; your branches: ${all.map(label).join(', ')}) or finish (finish: true).` };
+  }
+  return { sends };
 }
 
 function describeEdge(run, ix, e, who, seen) {
@@ -237,14 +359,21 @@ export function handoff(run, tokenId, payload, meta = {}) {
   const r = clone(run);
   const ix = index(r.snapshot);
   const t = r.tokens.find(x => x.id === tokenId);
-  if (!t || (t.status !== 'work' && t.status !== 'answer')) return { ok: false, error: 'There is nothing waiting on you right now.' };
+  // A manager waiting for its branches (idle) may still send another one
+  // out: the person asked it to, or a tick made it look. Nothing else.
+  const waiting = !!t && t.status === 'idle';
+  if (!t || (t.status !== 'work' && t.status !== 'answer' && !waiting)) return { ok: false, error: 'There is nothing waiting on you right now.' };
   const p = payload && typeof payload === 'object' ? payload : {};
   if (t.delegate) return finishDelegate(r, ix, t, p, meta);
   const node = ix.nodes.get(t.nodeId);
-  const who = t.status === 'work' ? rosterOf(node) : t.answerer;
-  // The Manager deciding, in either mode: it may reopen a used-up loop and
-  // cannot escalate to itself. Only a working Manager can finish.
+  const who = t.status === 'answer' ? t.answerer : rosterOf(node);
+  // The Director deciding, in either mode: it may reopen a used-up loop and
+  // cannot escalate to itself. Only a working Director can finish.
   const isManager = who === MANAGER_ID;
+  // At a manager node (the Director's or a manager's own), and whether it
+  // has branches: then its token is a seat that sends branches out.
+  const atManagerNode = (t.status === 'work' || waiting) && node.type === 'manager';
+  const branched = atManagerNode && branchesOf(node).length > 0;
   const summary = text(p.summary).trim();
   if (!summary && !p.escalate) return { ok: false, error: 'Write a short summary of what you did (summary).' };
   if (p.answers != null && (typeof p.answers !== 'object' || Array.isArray(p.answers))) return { ok: false, error: 'answers must be an object keyed by decision id.' };
@@ -253,9 +382,9 @@ export function handoff(run, tokenId, payload, meta = {}) {
   const from = { nodeId: node.id, rosterId: who, name: nameOf(ix, who), label: nodeLabel(ix, node) };
   const ctx = newCtx(r, ix, { from, summary, payload: p, isManager });
 
-  // Escalation: straight to the Manager, with the reason.
+  // Escalation: straight to the Director, with the reason.
   if (p.escalate) {
-    if (isManager) return { ok: false, error: 'You are the Manager; there is nobody to escalate to. Finish, or talk to the person in this chat.' };
+    if (isManager) return { ok: false, error: 'You are the Director; there is nobody to escalate to. Finish, or talk to the person in this chat.' };
     r.handoffs++;
     log(r, { type: 'escalate', nodeId: node.id, by: who, reason: text(p.escalate) });
     escalateToken(ctx, t, `${from.name} escalated: ${text(p.escalate)}`);
@@ -264,9 +393,21 @@ export function handoff(run, tokenId, payload, meta = {}) {
 
   // Unknown note keys are a mistake worth pointing out.
   const allowedNotes = new Set(r.snapshot.edges.filter(e => e.requireNote).map(e => e.id));
-  if (t.status === 'work') for (const e of ix.notesFrom.get(node.id) || []) { allowedNotes.add(e.id); allowedNotes.add(e.target); }
+  if (t.status === 'work' || waiting) for (const e of ix.notesFrom.get(node.id) || []) { allowedNotes.add(e.id); allowedNotes.add(e.target); }
   for (const k of Object.keys(p.notes || {})) {
     if (!allowedNotes.has(k)) return { ok: false, error: `notes.${k} is not a note you can leave here. Use the keys listed in your instructions.` };
+  }
+
+  // Branches: what is sent out, and whether a finish is allowed yet.
+  let sends = [];
+  if (branched) {
+    const pre = checkBranchHandoff(r, ix, t, node, p, waiting);
+    if (pre.error) return { ok: false, error: pre.error };
+    sends = pre.sends;
+  } else if ((Array.isArray(p.send) ? p.send.length : p.send) && ix.tree.uses) {
+    // (In a factory without managers or branches a stray field is ignored,
+    // as it always was: an old journal must replay as it did.)
+    return { ok: false, error: 'There are no branches to send out from here; leave send out.' };
   }
 
   // The review ledger: findings filed, fixed, verified, reopened.
@@ -277,7 +418,7 @@ export function handoff(run, tokenId, payload, meta = {}) {
   const capHandoffs = meta.caps?.maxHandoffs || r.snapshot.settings.caps.maxHandoffs;
 
   // No progress: same step, same answers, same tree, again and again.
-  if (t.status === 'work' && !isManager && meta.treeHash) {
+  if (t.status === 'work' && !isManager && !atManagerNode && meta.treeHash) {
     const fp = node.id + '|' + stable(p.answers || {}) + '|' + meta.treeHash;
     r.fingerprints[fp] = (r.fingerprints[fp] || 0) + 1;
     if (r.fingerprints[fp] >= NO_PROGRESS_REPEATS) {
@@ -288,7 +429,8 @@ export function handoff(run, tokenId, payload, meta = {}) {
     }
   }
 
-  log(r, { type: 'handoff', nodeId: node.id, by: who, mode: t.status, summary, answers: p.answers || {}, finish: !!p.finish });
+  log(r, { type: 'handoff', nodeId: node.id, by: who, mode: waiting ? 'work' : t.status, summary, answers: p.answers || {}, finish: !!p.finish, ...(sends.length ? { send: sends.map(s => s.branch.id) } : {}) });
+  if (atManagerNode) { delete t.woke; delete t.told; }
 
   if (isManager && t.status === 'work' && p.finish) {
     t.status = 'finished';
@@ -299,7 +441,22 @@ export function handoff(run, tokenId, payload, meta = {}) {
     return finishCtx(r, ctx);
   }
 
-  if (t.status === 'work') {
+  if (atManagerNode && p.finish) {
+    // A manager's Finish wakes its own manager: its seat goes back along
+    // "finish" and arrives there as that branch's return.
+    const fin = ix.outEdge.get(node.id + '|finish');
+    if (!fin) return { ok: false, error: 'Your Finish leads nowhere in this factory.' };
+    deliverNotes(ctx, t, node);
+    traverse(ctx, t, fin, who);
+  } else if (branched) {
+    deliverNotes(ctx, t, node);
+    // A branch may come straight back within this very handoff (nothing
+    // picked, a used-up limit): the seat is at work while it sends, so that
+    // return is queued and settleSeat below hands it over, never dropped.
+    t.status = 'work';
+    for (const s of sends) sendBranch(ctx, t, node, s, who);
+    if (!ctx.errors.length) settleSeat(ctx, t, node);
+  } else if (t.status === 'work') {
     deliverNotes(ctx, t, node);
     const out = ix.outEdge.get(node.id + '|out');
     if (!out) {
@@ -328,7 +485,7 @@ export function askReply(run, tokenId, replyId, note = '') {
   const node = ix.nodes.get(t.nodeId);
   const e = ix.outEdge.get(node.id + '|' + replyId);
   if (!e) return { ok: false, error: 'That is not one of the replies.' };
-  const ctx = newCtx(r, ix, { from: { nodeId: node.id, rosterId: '', name: 'You', label: nodeLabel(ix, node) }, summary: text(note), payload: {}, defaultNote: text(note) });
+  const ctx = newCtx(r, ix, { from: { nodeId: node.id, rosterId: '', name: 'You', label: nodeLabel(ix, node), via: nodeLabel(ix, node) }, summary: text(note), payload: {}, defaultNote: text(note) });
   log(r, { type: 'ask-reply', nodeId: node.id, reply: replyId, note: text(note) });
   traverse(ctx, t, e, null);
   if (ctx.errors.length) return { ok: false, error: ctx.errors.join('\n') };
@@ -356,7 +513,7 @@ export function waitDone(run, tokenId, outcome, detail = '') {
   const what = text(detail).trim();
   const line = `${label}: ${handle === 'timeout' ? 'gave up waiting' : 'the wait is over'}${what ? ` (${what})` : ''}.`;
   const msg = held.message ? `${line}\n\n${held.message}` : line;
-  const ctx = newCtx(r, ix, { from: held.from ? { nodeId: '', rosterId: '', name: held.from.name, label: held.from.label } : { nodeId: node.id, rosterId: '', name: label, label }, summary: held.summary || '', payload: {}, defaultNote: msg });
+  const ctx = newCtx(r, ix, { from: held.from ? { nodeId: '', rosterId: '', name: held.from.name, label: held.from.label, via: label } : { nodeId: node.id, rosterId: '', name: label, label, via: label }, summary: held.summary || '', payload: {}, defaultNote: msg });
   log(r, { type: 'wait-done', nodeId: node.id, outcome: handle === 'timeout' ? 'timeout' : 'done', detail: what });
   t.status = 'moving';
   traverse(ctx, t, e, null, msg);
@@ -365,7 +522,7 @@ export function waitDone(run, tokenId, outcome, detail = '') {
 }
 
 /**
- * Hand a token to the Manager with a reason: a stall, a merge conflict, a
+ * Hand a token to the Director with a reason: a stall, a merge conflict, a
  * crash the runner could not recover from. Aborts any fan-out it was in.
  */
 export function escalate(run, tokenId, reason) {
@@ -382,7 +539,7 @@ export function escalate(run, tokenId, reason) {
 
 /**
  * Take a finished run back to work: the person asked for changes, or the
- * result could not be merged as it is. The Manager gets the token again with
+ * result could not be merged as it is. The Director gets the token again with
  * the reason and carries on routing from there.
  */
 export function reopen(run, reason, { asMessage = true } = {}) {
@@ -406,7 +563,7 @@ export const RUN_ROUNDS_MAX = 1000;
  * The person changed a loop's limit for this run only: the run's own copy of
  * the flow (its snapshot) gets the new maxRounds. 0 means no limit. It may not
  * go below the rounds already used. A loop that is open again (no limit, or
- * rounds left) loses its exhausted count, so the Manager may route through it
+ * rounds left) loses its exhausted count, so the Director may route through it
  * again, and twice more when it runs out once more.
  */
 export function setLoopLimit(run, edgeId, maxRounds) {
@@ -460,9 +617,9 @@ export function personOf(run, t) {
 // ─── Delegation ───
 
 /**
- * The Manager hands a one-off job to someone on the team, outside the drawn
- * flow (resolve a conflict, check something, a small fix). The Manager's own
- * token waits; the job always comes back to the Manager, so it cannot break
+ * The Director hands a one-off job to someone on the team, outside the drawn
+ * flow (resolve a conflict, check something, a small fix). The Director's own
+ * token waits; the job always comes back to the Director, so it cannot break
  * the guarantee that the run ends, and it counts against the handoff cap.
  */
 export function delegate(run, tokenId, employeeId, task, meta = {}) {
@@ -470,20 +627,20 @@ export function delegate(run, tokenId, employeeId, task, meta = {}) {
   const ix = index(r.snapshot);
   const t = r.tokens.find(x => x.id === tokenId);
   if (!t || (t.status !== 'work' && t.status !== 'answer') || t.delegate) return { ok: false, error: 'You can only hand out a job while it is your turn.' };
-  if (personOf(r, t) !== MANAGER_ID) return { ok: false, error: 'Only the Manager hands out jobs.' };
+  if (personOf(r, t) !== MANAGER_ID) return { ok: false, error: 'Only the Director hands out jobs.' };
   const emp = ix.roster.get(employeeId) || [...ix.roster.values()].find(x => x.name.toLowerCase() === String(employeeId || '').trim().toLowerCase());
   if (!emp || emp.id === MANAGER_ID) return { ok: false, error: `Nobody called "${employeeId}" is on your team. The team: ${[...ix.roster.values()].filter(x => x.id !== MANAGER_ID).map(x => x.name).join(', ')}.` };
   const job = text(task).trim();
   if (!job) return { ok: false, error: 'Say what the job is.' };
   if (r.tokens.some(x => x.delegatedBy === t.id)) return { ok: false, error: 'You are already waiting on a job you handed out.' };
   r.handoffs++;
-  const ctx = newCtx(r, ix, { from: { nodeId: t.nodeId, rosterId: MANAGER_ID, name: nameOf(ix, MANAGER_ID), label: 'Manager' }, summary: '', payload: {} });
+  const ctx = newCtx(r, ix, { from: { nodeId: t.nodeId, rosterId: MANAGER_ID, name: nameOf(ix, MANAGER_ID), label: 'Director' }, summary: '', payload: {} });
   t.prevStatus = t.status;
   t.status = 'delegated';
   const d = { id: newId(r, 't'), nodeId: '', ws: t.ws, path: [], status: 'work', delegate: { employeeId: emp.id, task: job }, delegatedBy: t.id };
   r.tokens.push(d);
   log(r, { type: 'delegate', employeeId: emp.id, task: job });
-  ctx.effects.push({ type: 'activate', tokenId: d.id, nodeId: '', employeeId: emp.id, mode: 'delegate', ws: d.ws, context: { from: { name: nameOf(ix, MANAGER_ID), label: 'Manager' }, summary: '', message: job, notes: [], escalation: '' } });
+  ctx.effects.push({ type: 'activate', tokenId: d.id, nodeId: '', employeeId: emp.id, mode: 'delegate', ws: d.ws, context: { from: { name: nameOf(ix, MANAGER_ID), label: 'Director' }, summary: '', message: job, notes: [], escalation: '' } });
   const capHandoffs = meta.caps?.maxHandoffs || r.snapshot.settings.caps.maxHandoffs;
   if (r.handoffs >= capHandoffs) { r.status = 'waiting'; ctx.keepStatus = true; ctx.effects.push({ type: 'cap', which: 'maxHandoffs', limit: capHandoffs }); }
   return finishCtx(r, ctx);
@@ -499,7 +656,7 @@ function finishDelegate(r, ix, d, p, meta) {
   r.handoffs++;
   const m = r.tokens.find(x => x.id === d.delegatedBy);
   r.tokens = r.tokens.filter(x => x.id !== d.id);
-  const ctx = newCtx(r, ix, { from: { nodeId: '', rosterId: who, name, label: 'Job from the Manager' }, summary, payload: {} });
+  const ctx = newCtx(r, ix, { from: { nodeId: '', rosterId: who, name, label: 'Job from the Director' }, summary, payload: {} });
   log(r, { type: p.escalate ? 'delegate-escalated' : 'delegate-done', employeeId: who, summary: summary || text(p.escalate) });
   if (m) {
     m.status = m.prevStatus || 'work';
@@ -518,7 +675,7 @@ function finishDelegate(r, ix, d, p, meta) {
 // Findings live in the run, not in anyone's memory, so a fresh-eyes reviewer
 // checks last round's requests before raising new ones. Each has a status:
 // open → claimed (whoever fixed it says so) → closed (verified), or back to
-// open (reopened); the Manager may dismiss one. Blocking findings gate a
+// open (reopened); the Director may dismiss one. Blocking findings gate a
 // review decision; nits never block and end up as follow-ups.
 
 export function ledgerOf(r) {
@@ -535,7 +692,7 @@ function applyLedger(r, who, p) {
   for (const id of [...ids(p.done), ...ids(p.verified), ...ids(p.reopen), ...ids(p.dismiss)]) {
     if (!byId.has(id)) return `There is no finding ${id}. Findings still open: ${openList()}.`;
   }
-  if (ids(p.dismiss).length && who !== MANAGER_ID) return 'Only the Manager can dismiss a finding.';
+  if (ids(p.dismiss).length && who !== MANAGER_ID) return 'Only the Director can dismiss a finding.';
   const earlier = L.items.some(i => i.by === who);
   const fresh = [];
   for (const raw of list(p.findings)) {
@@ -605,6 +762,171 @@ function deliverNotes(ctx, t, node) {
   }
 }
 
+// ─── Branches ───
+
+/** Put a new token on one of a manager's branches: the next round of it. */
+function sendBranch(ctx, seat, node, s, who) {
+  const { r, ix } = ctx;
+  const key = node.id + '|' + s.branch.id;
+  if (!r.branchRounds) r.branchRounds = {};
+  const round = (r.branchRounds[key] = (r.branchRounds[key] || 0) + 1);
+  if (r.branchStopped) { delete r.branchStopped[key]; if (!Object.keys(r.branchStopped).length) delete r.branchStopped; }
+  if (r.branchEscalated) { delete r.branchEscalated[key]; if (!Object.keys(r.branchEscalated).length) delete r.branchEscalated; }
+  // A new round starts the branch's own loops afresh: its round limits and
+  // its no-progress counts are per round.
+  if (round > 1) {
+    // (a manager without branches inside it has its one "out" loop: that is this branch's too)
+    const inside = new Set();
+    const add = (homeId, branchId) => {
+      for (const id of ix.tree.managers.get(homeId)?.branches.find(b => b.id === branchId)?.nodes || []) {
+        if (inside.has(id)) continue;
+        inside.add(id);
+        const n = ix.nodes.get(id);
+        if (n && n.type === 'manager' && !branchesOf(n).length) add(id, 'out');
+      }
+    };
+    add(node.id, s.branch.id);
+    for (const e of r.snapshot.edges) if (inside.has(e.source)) { delete r.edgeCounts[e.id]; delete r.exhausted[e.id]; }
+    for (const k of Object.keys(r.fingerprints)) if (inside.has(k.split('|')[0])) delete r.fingerprints[k];
+  }
+  // Its own workspace for this round, cut from where its manager stands now
+  // (so it starts from everything that has come back so far).
+  const ws = newId(r, 'w');
+  const name = s.branch.name || s.branch.id;
+  r.workspaces[ws] = { id: ws, parent: seat.ws, name };
+  ctx.effects.push({ type: 'workspace', wsId: ws, parentWs: seat.ws, name });
+  const bt = { id: newId(r, 't'), nodeId: node.id, ws, path: [], status: 'moving', branch: { home: node.id, id: s.branch.id, round, seat: seat.id } };
+  r.tokens.push(bt);
+  log(r, { type: 'branch-out', nodeId: node.id, branch: s.branch.id, name, round, by: who, ...(s.message ? { message: s.message.slice(0, 300) } : {}) });
+  traverse(ctx, bt, ix.outEdge.get(key), who, s.message);
+}
+
+/** After a manager's own handoff: the next unread return, or wait. */
+function settleSeat(ctx, seat, node) {
+  const { r } = ctx;
+  const q = (r.returns && r.returns[node.id]) || [];
+  if (q.length) {
+    const ret = q.shift();
+    if (!q.length) delete r.returns[node.id];
+    if (!Object.keys(r.returns).length) delete r.returns;
+    wakeSeat(ctx, seat, node, ret);
+  } else {
+    seat.status = 'idle';
+  }
+}
+
+/**
+ * Wake a manager with one return. What it is woken with stays on the seat
+ * (woke) until its next handoff, so a restart can tell it again.
+ */
+function wakeSeat(ctx, seat, node, ret) {
+  const { r } = ctx;
+  const who = rosterOf(node);
+  seat.status = 'work';
+  // The notes waiting for the manager go with the return and stay with it
+  // on the seat: a restart before the wake was delivered tells them again.
+  const inbox = r.inbox[who] || [];
+  delete r.inbox[who];
+  seat.woke = inbox.length ? { ...ret, notes: inbox } : ret;
+  ctx.effects.push({ type: 'activate', tokenId: seat.id, nodeId: node.id, employeeId: who, mode: 'work', ws: seat.ws, context: wokeContext(seat.woke) });
+}
+
+/** The context a manager is woken with for a return (also rebuilt after a restart). */
+export function wokeContext(ret, notes = ret.notes || []) {
+  return {
+    from: ret.from || null,
+    summary: ret.summary || '',
+    message: ret.message || '',
+    notes,
+    escalation: ret.escalation || '',
+    returned: { branch: ret.branch, name: ret.name, round: ret.round },
+  };
+}
+
+/** A branch token is back at the node it left: it becomes a return for that manager. */
+function branchReturn(ctx, t, node, message, escalation = '') {
+  const { r } = ctx;
+  const b = branchesOf(node).find(x => x.id === t.branch.id);
+  const ret = {
+    branch: t.branch.id,
+    name: (b && b.name) || t.branch.id,
+    round: t.branch.round,
+    from: ctx.from ? { name: ctx.from.name, label: ctx.from.label } : null,
+    summary: ctx.summary || '',
+    message: message || t.carry || '',
+    escalation,
+  };
+  r.tokens = r.tokens.filter(x => x.id !== t.id);
+  log(r, { type: 'branch-back', nodeId: node.id, branch: t.branch.id, name: ret.name, round: t.branch.round, ...handedBack(ctx.from), ...(escalation ? { escalated: true, reason: String(escalation).slice(0, 300) } : {}) });
+  if (escalation) {
+    if (!r.branchEscalated) r.branchEscalated = {};
+    r.branchEscalated[node.id + '|' + t.branch.id] = t.branch.round;
+  }
+  const seat = r.tokens.find(x => x.id === t.branch.seat);
+  // Its work goes back into its manager's workspace before the manager is
+  // told. A conflict does not stop anything: the branch is kept and the
+  // manager reads about it with this return (a notice on its seat).
+  const into = seat ? seat.ws : (r.workspaces[t.ws] && r.workspaces[t.ws].parent) || 'main';
+  if (t.ws !== into && r.workspaces[t.ws]) {
+    ctx.effects.push({ type: 'merge', groupId: 'b' + t.id, into, from: [t.ws], contTokenId: t.branch.seat, abort: true, branch: { home: node.id, id: t.branch.id, name: ret.name, round: t.branch.round } });
+    delete r.workspaces[t.ws];
+  }
+  if (!seat) return; // its manager's own work was taken back meanwhile
+  if (seat.status === 'idle') return wakeSeat(ctx, seat, node, ret);
+  if (!r.returns) r.returns = {};
+  if (!r.returns[node.id]) r.returns[node.id] = [];
+  r.returns[node.id].push(ret);
+}
+
+/**
+ * Who a branch came back from, for its history line: a person who handed it
+ * back (from), or the Join, Wait or Ask me its flow ended in (after, that
+ * node's label). Never a made-up name such as "The branches".
+ */
+function handedBack(from) {
+  if (!from) return {};
+  if (from.rosterId) return { from: from.name };
+  const after = from.via || from.label || '';
+  return after ? { after } : {};
+}
+
+/**
+ * A manager is leaving its node early (it escalated, or was escalated): the
+ * work its department still has out is stopped, their code kept.
+ */
+function dropDepartment(ctx, seat, node, reason) {
+  const { r, ix } = ctx;
+  const gone = [];
+  const collect = (seatId) => {
+    for (const x of r.tokens) {
+      if (x.branch && x.branch.seat === seatId && !gone.includes(x)) { gone.push(x); collect(x.id); }
+    }
+  };
+  collect(seat.id);
+  // Those rounds were stopped, not returned: its manager is told so when it
+  // is sent out again (until the branch goes out the next time).
+  for (const x of gone) {
+    if (!r.branchStopped) r.branchStopped = {};
+    r.branchStopped[x.branch.home + '|' + x.branch.id] = x.branch.round;
+  }
+  const homes = new Set([node.id, ...gone.map(x => ix.nodes.get(x.nodeId)).filter(n => n && n.type === 'manager').map(n => n.id)]);
+  if (r.returns) {
+    for (const id of homes) delete r.returns[id];
+    if (!Object.keys(r.returns).length) delete r.returns;
+  }
+  if (!gone.length) return;
+  ctx.effects.push({ type: 'cancel', tokenIds: gone.map(x => x.id), reason });
+  // Everything they had in workspaces under this manager's comes back into
+  // it (kept, conflicts told to whoever hears the escalation), innermost first.
+  const under = (w) => { for (let x = r.workspaces[w]; x; x = r.workspaces[x.parent]) if (x.parent === seat.ws) return true; return false; };
+  const depth = (w) => { let d = 0; for (let x = r.workspaces[w]; x && x.parent; x = r.workspaces[x.parent]) d++; return d; };
+  const from = Object.keys(r.workspaces).filter(under).sort((a, b) => depth(b) - depth(a));
+  if (from.length) ctx.effects.push({ type: 'merge', groupId: 'd' + seat.id, into: seat.ws, from, contTokenId: (seat.branch && seat.branch.seat) || seat.id, abort: true, department: node.id });
+  for (const w of from) delete r.workspaces[w];
+  for (const gid of new Set(gone.flatMap(x => x.path))) delete r.groups[gid];
+  r.tokens = r.tokens.filter(x => !gone.includes(x));
+}
+
 function traverse(ctx, t, e, who, carryMsg = '') {
   if (ctx.errors.length) return;
   const { r, ix } = ctx;
@@ -620,7 +942,7 @@ function traverse(ctx, t, e, who, carryMsg = '') {
       }
       r.exhausted[e.id] = reopened + 1;
       if (ctx.isManager) {
-        // The Manager itself chose to go round again once more: allowed, counted.
+        // The Director itself chose to go round again once more: allowed, counted.
         r.edgeCounts[e.id] = used + 1;
       } else {
         log(r, { type: 'limit', edgeId: e.id });
@@ -649,9 +971,12 @@ function arrive(ctx, t, node, who, message) {
   const { r, ix } = ctx;
   if (!node) { ctx.errors.push('A route points at a node that does not exist.'); return; }
   t.nodeId = node.id;
+  delete t.told;
   switch (node.type) {
     case 'employee':
     case 'manager': {
+      // Back where it was sent from: that round of the branch is over.
+      if (node.type === 'manager' && t.branch && t.branch.home === node.id) return branchReturn(ctx, t, node, message);
       t.status = 'work';
       t.answerer = undefined;
       activate(ctx, t, node, 'work', { message });
@@ -685,7 +1010,7 @@ function arrive(ctx, t, node, who, message) {
       return;
     }
     default:
-      ctx.errors.push(`The route reached "${nodeLabel(ix, node)}", which cannot take control. (Only the Manager's Finish reaches End.)`);
+      ctx.errors.push(`The route reached "${nodeLabel(ix, node)}", which cannot take control. (Only the Director's Finish reaches End.)`);
   }
 }
 
@@ -767,6 +1092,7 @@ function fanOut(ctx, t, node, picks, who) {
       ctx.effects.push({ type: 'workspace', wsId: ws, parentWs: t.ws, name });
     }
     const child = { id: newId(r, 't'), nodeId: node.id, ws, path: [...t.path, gid], status: 'moving' };
+    if (t.branch) { child.branch = t.branch; group.branch = t.branch; }
     if (t.carry) child.carry = t.carry;
     r.tokens.push(child);
     group.branches.push({ tokenId: child.id, pick, ws, done: false, summary: '' });
@@ -799,17 +1125,24 @@ function handleJoin(ctx, t, join) {
   r.tokens = r.tokens.filter(x => !g.branches.some(br => br.tokenId === x.id));
   delete r.groups[gid];
   const cont = { id: newId(r, 't'), nodeId: join.id, ws: g.parentWs, path: g.parentPath.slice(), status: 'moving' };
+  if (g.branch) cont.branch = g.branch;
   r.tokens.push(cont);
   const from = [...new Set(g.branches.map(x => x.ws).filter(w => w !== g.parentWs))];
-  if (from.length) ctx.effects.push({ type: 'merge', groupId: gid, into: g.parentWs, from, contTokenId: cont.id });
+  const merge = from.length ? { type: 'merge', groupId: gid, into: g.parentWs, from, contTokenId: cont.id } : null;
+  if (merge) ctx.effects.push(merge);
   for (const w of from) delete r.workspaces[w];
   const joined = g.branches.map(x => x.summary).filter(Boolean).join('\n');
   log(r, { type: 'join', nodeId: join.id, group: gid });
   if (!out) { ctx.errors.push(`"${nodeLabel(ix, join)}" leads nowhere.`); return; }
   const saved = ctx.summary;
   ctx.summary = joined || saved;
-  ctx.from = { nodeId: join.id, rosterId: '', name: 'The branches', label: nodeLabel(ix, join) };
+  ctx.from = { nodeId: join.id, rosterId: '', name: 'The branches', label: nodeLabel(ix, join), via: nodeLabel(ix, join) };
   traverse(ctx, cont, out, null);
+  // The Join led straight back to the branch's manager in this very step, so
+  // the continuation is already consumed: a conflict in this merge is told
+  // to that manager with the return (a notice on its seat, the branch
+  // kept), not escalated on a token that is gone.
+  if (merge && cont.branch && !r.tokens.includes(cont)) { merge.contTokenId = cont.branch.seat; merge.abort = true; }
 }
 
 function escalateToken(ctx, t, reason) {
@@ -822,12 +1155,22 @@ function escalateToken(ctx, t, reason) {
     if (others.length) ctx.effects.push({ type: 'cancel', tokenIds: others.map(x => x.id), reason });
     const from = [...new Set([t.ws, ...others.map(x => x.ws)].filter(w => w !== outer.parentWs))];
     r.tokens = r.tokens.filter(x => !others.includes(x));
-    if (from.length) ctx.effects.push({ type: 'merge', groupId: outer.id, into: outer.parentWs, from, contTokenId: t.id, abort: true });
+    if (from.length) ctx.effects.push({ type: 'merge', groupId: outer.id, into: outer.parentWs, from, contTokenId: t.branch ? t.branch.seat : t.id, abort: true });
     for (const w of from) delete r.workspaces[w];
     for (const g of inGroup) delete r.groups[g];
     t.ws = outer.parentWs;
     t.path = outer.parentPath.slice();
   }
+  // In a branch: to the nearest manager, as that branch's return. A manager
+  // escalating from its own node takes its department's work back first.
+  // (Also a manager reached over a plain "out", under a Director without
+  // branches: its token carries no branch, but its department does.)
+  const own = ix.nodes.get(t.nodeId);
+  if (own && own.type === 'manager' && own.id !== ix.manager.id && branchesOf(own).length) dropDepartment(ctx, t, own, reason);
+  delete t.woke;
+  delete t.told;
+  const home = t.branch ? ix.nodes.get(t.branch.home) : null;
+  if (home) return branchReturn(ctx, t, home, '', reason);
   t.nodeId = ix.manager.id;
   t.status = 'work';
   t.answerer = undefined;
@@ -849,6 +1192,13 @@ function activate(ctx, t, node, mode, { message = '', escalation = '' } = {}) {
   delete t.carry;
   const inbox = mode === 'work' ? (r.inbox[who] || []) : [];
   if (mode === 'work') delete r.inbox[who];
+  const context = { ...baseContext(ctx, message || carried), notes: inbox, escalation };
+  // In a branch, what a step was given stays on its token until it moves
+  // on: a restart before the step was even delivered gives it again in full
+  // (what its manager sent it out with is nowhere else).
+  // From journal version 2 every step keeps it (a note or a message in
+  // flight when the process dies is not lost); a version 1 run folds as it did.
+  if (t.branch || r.v >= 2 || ctx.ix.tree.uses) t.told = context;
   ctx.effects.push({
     type: 'activate',
     tokenId: t.id,
@@ -856,6 +1206,6 @@ function activate(ctx, t, node, mode, { message = '', escalation = '' } = {}) {
     employeeId: who,
     mode,
     ws: t.ws,
-    context: { ...baseContext(ctx, message || carried), notes: inbox, escalation },
+    context,
   });
 }

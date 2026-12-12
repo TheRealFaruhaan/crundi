@@ -1210,7 +1210,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       try { return (skills.list().skills || []).filter(x => x.scope === 'global' || x.scope === 'synced' || x.scope === key).map(x => ({ name: x.name, description: x.description || '' })); }
       catch { return []; }
     },
-    // Preview services the Manager started from the run's worktree go with it.
+    // Preview services the Director started from the run's worktree go with it.
     services: {
       under: (root) => {
         const r = resolve(root) + sep;
@@ -1218,7 +1218,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       },
       remove: async (key) => { try { await deleteService(key); } catch { /* gone */ } setTimeout(broadcastState, 200); },
     },
-    // Filed under the Manager's chat on the phone (its bubble), and opening it.
+    // Filed under the Director's chat on the phone (its bubble), and opening it.
     notify: (kind, run, text) => {
       try {
         const id = run && run.managerChatId;
@@ -1602,7 +1602,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     // the copies follow the same rules as before.
     let kind = INBOX_EVENTS[key];
     if (kind === 'question' && meta.prompt) kind = 'permission';
-    // A factory run's news belongs to its project, not to its Manager's chat.
+    // A factory run's news belongs to its project, not to its Director's chat.
     const proj = String(meta.project || (meta.chat && meta.chat.project) || '').toLowerCase();
     const thread = key === 'factory' ? (proj ? 'project:' + proj : 'system') : '';
     const toInbox = (quiet) => ownerMsg.post({
@@ -1776,8 +1776,8 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
   }
   function tellPhonesState(term, state, prev) {
     if (term.kind !== 'ui' || term.collaborator || term.background) return;
-    // A factory's Manager: its live card speaks for the whole run, so the
-    // Manager going idle while its team works does not take the card down.
+    // A factory's Director: its live card speaks for the whole run, so the
+    // Director going idle while its team works does not take the card down.
     if (term.factory && term.factory.role === 'manager' && factoryRunner) {
       const run = factoryRunner.guardsChat(term.id);
       if (run) { tellPhonesFactory(run); return; }
@@ -1962,8 +1962,8 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
   }
 
   // ─── A factory run on the phone's live card ───
-  // The Manager's chat carries the card: working while anyone on the team is,
-  // "needs you" for a question, a limit, a crash, the result or the Manager
+  // The Director's chat carries the card: working while anyone on the team is,
+  // "needs you" for a question, a limit, a crash, the result or the Director
   // talking to you, waiting while paused, gone when the run ends. Titled with
   // who is on it, so a glance says what the factory is doing.
   const factoryLiveSent = new Map();   // run id -> last state|title told to phones
@@ -2220,7 +2220,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     // Chat sessions carry their own kind/agentState (derived from the message
     // stream), so they need no hook-state bookkeeping — only inclusion.
     // A factory's employees are not workbench panes: they are reached from the
-    // run's live graph. Its Manager is an ordinary chat and stays.
+    // run's live graph. Its Director is an ordinary chat and stays.
     const uiSessions = (claudeUi ? claudeUi.list() : []).filter(s => !s.factory || s.factory.role === 'manager');
     // Reconcile agent states against the live cells: drop states for cells that
     // are gone or no longer running (crash/force-close safety).
@@ -2563,7 +2563,8 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     const hint = (rec.payload && rec.payload.sessionId) || rec.sessionId || '';
     const sid = claudeUi.collaboratorSessionFor(rec.collabKey, hint, rec.project || '');
     if (!sid) return;
-    const sent = claudeUi.sendMessage(sid, text, { by: 'collaborator' });
+    // Posted by Crundi, not typed by anyone in that chat: marked as relayed.
+    const sent = claudeUi.sendMessage(sid, text, { by: 'collaborator', synthetic: true });
     if (!sent.ok) console.warn(`[crundi] Could not post the owner's answer to the chat: ${sent.error}`);
   }
 
@@ -3351,7 +3352,8 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
   const voiceActions = makeVoiceActionTools({
     browserDefs: cruBrowser.actions,
     chats: () => (claudeUi ? claudeUi.list() : []).filter(c => !c.collaborator),
-    sendMessage: (id, text) => claudeUi.sendMessage(id, text, { by: 'owner' }),
+    // Cru passing something on: relayed, not the person typing in that chat.
+    sendMessage: (id, text) => claudeUi.sendMessage(id, text, { by: 'owner', synthetic: true }),
     createChat: (alias, opts) => claudeUi.create(alias, opts),
     markStarted: cruMarkStarted,
     chatRead: (id) => cruChatReads.fresh(id),
@@ -3398,7 +3400,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       jobs: cruJobs, kanban,
       project: (alias) => { const p = allProjects().find(x => x.alias === String(alias || '').toLowerCase()); if (!p) throw new Error(`No project called "${alias}". Use list_projects.`); return p; },
       createChat: (alias, opts) => claudeUi.create(alias, opts),
-      sendMessage: (id, text) => claudeUi.sendMessage(id, text, { by: 'owner' }),
+      sendMessage: (id, text) => claudeUi.sendMessage(id, text, { by: 'owner', synthetic: true }),
       watch: (id, title, project, { follow = false } = {}) => voiceWatches.watch(id, title, project, { follow }),
       unwatch: (id) => voiceWatches.unwatch(id),
       chats: () => (claudeUi ? claudeUi.list() : []),
@@ -6696,7 +6698,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
 
       if (action === 'interrupt') return json(res, claudeUi.interrupt(sid));
       if (action === 'close') {
-        // A factory's chats live as long as its run: closing the Manager (or an
+        // A factory's chats live as long as its run: closing the Director (or an
         // employee) would end the run's work behind its back. Stop it first.
         const guard = factoryRunner && factoryRunner.guardsChat(sid);
         if (guard) return json(res, { ok: false, factoryGuard: true, runId: guard.id, error: `This chat belongs to the factory "${guard.factoryName}", which is still ${guard.status}. Stop the factory first.` }, 409);
@@ -8717,7 +8719,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         try { return json(res, await factoryRunner.handoff(String(sessionId || ''), payload)); }
         catch (err) { return json(res, { ok: false, error: err.message }); }
       }
-      // The Manager answering its team's permission requests.
+      // The Director answering its team's permission requests.
       if (body.tool === 'factory_permission') {
         if (!factoryRunner) return json(res, { ok: false, error: 'Factories are not available on this server.' });
         try { return json(res, await factoryRunner.answerPermissions(String(a.sessionId || ''), a.decisions, { rules: a.rules, policy: a.policy })); }
@@ -8743,7 +8745,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         try { return json(res, await factoryRunner.statusFor(String(a.sessionId || ''))); }
         catch (err) { return json(res, { ok: false, error: err.message }); }
       }
-      // The Manager handing someone a one-off job, or acting on the person's word about the result.
+      // The Director handing someone a one-off job, or acting on the person's word about the result.
       if (body.tool === 'factory_delegate' || body.tool === 'factory_result') {
         if (!factoryRunner) return json(res, { ok: false, error: 'Factories are not available on this server.' });
         try {
@@ -8783,7 +8785,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
               const project = String(a.project || a.alias || '');
               if (!project) return json(res, { ok: false, error: 'Which project? Give project (its alias).' });
               const r = await factoryRunner.startRun({ project, factoryId: a.factoryId, cr: { title: a.title, sections: a.sections || {} }, mergeMode: a.mergeMode });
-              return json(res, r.ok ? { ok: true, runId: r.run.id, managerChatId: r.run.managerChatId, note: 'Started. The person follows it in the project\'s Factory panel and the Manager\'s chat.' } : { ok: false, error: r.error, ...(r.field ? { field: r.field } : {}), ...(r.missingSkills ? { missingSkills: r.missingSkills } : {}) });
+              return json(res, r.ok ? { ok: true, runId: r.run.id, managerChatId: r.run.managerChatId, note: 'Started. The person follows it in the project\'s Factory panel and the Director\'s chat.' } : { ok: false, error: r.error, ...(r.field ? { field: r.field } : {}), ...(r.missingSkills ? { missingSkills: r.missingSkills } : {}) });
             }
             case 'factory_triggers': {
               if (a.action === 'list') return json(res, { ok: true, triggers: factoryTriggers.list(a.project || a.alias ? { project: a.project || a.alias } : {}).map(publicTrigger) });
@@ -9025,9 +9027,9 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         if (!command) return json(res, { ok: false, error: 'No command given.' });
 
         // From a factory run's chat, a secret on the factory's list that the
-        // person unlocked at the start runs without a PIN: for the Manager and
+        // person unlocked at the start runs without a PIN: for the Director and
         // the Gatekeeper at once, for anyone else once the Gatekeeper or the
-        // Manager approves. Anything else asks the person, as always.
+        // Director approves. Anything else asks the person, as always.
         const sid = String(a.sessionId || '');
         const auth = await authoriseSecretUse({
           runner: factoryRunner, chatId: sid, secret: { id: meta.meta.id, name: meta.meta.name },

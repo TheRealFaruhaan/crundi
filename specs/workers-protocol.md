@@ -779,9 +779,149 @@ the worker on <PC> to be updated: it cannot send files from the PC yet.", the
 tool is not run, and the server's file at that path is never used instead. A
 newer worker with an older server is asked nothing (the old behaviour).
 
-Not covered here (tools that hand BACK a path on the server, or work in the
-server's copy of the project): `media_list` / `media_get` (`path`),
-`worker_run` artifacts, the `widget_*` tools' source folder and file sources.
+Tools that hand BACK a path on the server, or work in the server's copy of
+the project, are the next part.
+
+## Files a tool gives a chat on a PC (caps `mcp-give`, `widget-files`)
+
+The other way round. The tool runs on the server, so an answer that names a
+file names one on the SERVER's disk, and the chat's own file tools run on the
+PC. Every answer to a chat on a PC goes through one function on the server
+(`resultForPc` in src/workers-chats.js), and none leaves it naming a place on
+the server:
+
+| Tool | Before | Now, in a chat on a PC |
+|---|---|---|
+| `media_get` | `item.path` in the server's media store | the file is sent to the PC; `item.path` is where it is THERE, `item.onPc` the PC's name. It cannot go (too large, no room, old worker): `{ ok: false, error }` in plain words, no path |
+| `media_list` | `items[].path`, each on the server | no `path`; `note` says `media_get` brings one file to this PC. Nothing is copied for a list |
+| `media_add_path` | `item.path` of the copy the server made | no `path` (the file on the PC stays where it is) |
+| `worker_run`, `worker_job` | `artifacts.path` (the server's `<job>.tar.gz`), `log` (a file on the server) | the artifacts file is sent to the PC and `artifacts.path` is where it is there (`artifacts.onPc`); when it cannot go the job's answer still stands, with `artifacts.notBrought` saying why and no path. `log` is left out (`tail`, and action `log`, give its text). The same for the job inside an answer (action `cancel` answers `{ ok, job }`) |
+| `skill_get`, `skill_list` | the skill's folder, the scopes' folders | left out (a skill's files are read with `skill_get` and a relative `path`, as before) |
+| `list_services` | `projectPath` of a stopped service | left out |
+| `widget_open`, `widget_get`, `widget_render`, `widget_scope` | read and wrote the server's `.crundi/widgets/<id>/`, and named it | the PC's `.crundi/widgets/<id>/` is brought up first (below); `sourceDir` and the texts name the folder as the chat has it; `next` says where to write the files on the PC and when they are used (nothing reloads on save there) |
+| `widget_set_data`, `widget_close`, `widget_rollback` | no path | as before; a rollback says the PC's own files are not rolled back |
+| any other | whatever its answer said | a path inside the chat's project is named relative to the chat's folder; a path in the server's data folder becomes "(a file on the server)" and the server logs which tool said it |
+
+Run on the server by design, and unchanged: `register_service` (its `cwd` and
+command are the server's), `secret_run`, `request_owner_command`,
+`schedule_add` / `schedule_update` (an action runs on the server), and
+`syntax_check`, which a chat on a PC is not offered.
+
+### A file sent to the PC (`mcp-give`)
+
+After the tool has run and before its answer is sent:
+
+1. The server checks the file's size against its own limit
+   (`PC_GIVE_LIMITS`: 2 GB for a media file and for a job's artifacts). Over
+   it: a plain error, and nothing is sent, not even an offer.
+2. `mcp.give { req, chat, id, slot, name, size }` (server -> worker): `req`
+   is the call's, `id` counts the files of one answer, `slot` is 16 hex
+   digits the server chose.
+3. `mcp.take { req, id, from }` (worker -> server): from which byte it wants
+   it (0, or what it already has of the same `slot`, `name` and `size`). Or
+   `mcp.take { req, id, error, detail }`: `not-waiting` (no call of that chat
+   is waiting on this `req`), `too-large` (over the worker's own 4 GB),
+   `no-room` (the disk would be left with under 256 MB), `bad-name`,
+   `unwritable`.
+4. `mcp.part { req, id, off, b64, last }` (server -> worker), 256 KB a piece.
+   A piece from further on than the next byte is answered with `mcp.take`
+   again; one the worker has is dropped. Every piece written is answered with
+   `mcp.got { req, id, received }` (worker -> server), and the server sends no
+   more than 4 MB past the last `received` (nor faster than the link takes
+   them): the PC's disk sets the pace, so a slow disk on a fast link never
+   has more than that of a file waiting in the worker's memory. The worker
+   writes off its async threads.
+5. `mcp.kept { req, id, path }` (worker -> server) when the last piece is in
+   and the length is what was said: `path` is the file on the PC. Or
+   `mcp.kept { req, id, error, detail }` (`incomplete`, `unwritable`).
+6. Only then is `mcp.result` sent, with that path in the answer.
+
+The worker answers for ONE thing only, as with `mcp.need`: a call its own
+relay is waiting on right now, for that chat. The file lands in
+`<workDir>/.crundi-chats/<chat>.files/<slot>/<name>`: beside the chat's
+folder, not in it, so it is never part of the chat's work (a pull does not
+bring it, a cleanup does not count it as work that was not brought back).
+`slot` must be hex and `name` is cut down to one plain file name on the
+worker, so whatever the server says the file is written in that folder. A
+file that is not whole when the call is answered is removed.
+
+A link that drops: the worker sends its unanswered `mcp.call` again with the
+same `req`; the tool is not run again; the server offers the same file again
+and the worker says from which byte. A file brought once to a chat on a PC is
+not SENT again while it is unchanged on the server, but the answer is never
+given from the server's memory: the file is offered again to the slot it went
+to, and a worker that still holds `<slot>/<name>` with that length answers
+`mcp.kept` at once. One that does not (the file was removed there, the chat
+came back on another PC) answers `mcp.take`, and it is sent anew. What the
+server remembers is the slot, by PC and chat. A file
+over 20 MB says how far it is in the chat ("Sending <name> to <PC>: x of y"),
+as one coming from a PC does. Nothing for 10 minutes: the call fails.
+
+In the storage report the files are counted with the chat's copy (`bytes`,
+`files`, and `given`: how much of it they are); they are removed with it. For
+a chat whose folder is already gone they are the line `temp:given`.
+
+### A widget's folder (`widget-files`)
+
+A widget's files are `.crundi/widgets/<id>/` at the top of the project. The
+chat edits that folder in ITS folder on the PC. Before `widget_open`,
+`widget_get`, `widget_render` or `widget_scope` runs, the server asks for it
+with `mcp.need { path: "[../]*.crundi/widgets/<id>", folder: true }`. No
+argument of the call spells that path out, so a worker with the cap answers
+it for a `widget_*` call whose `id` is that widget's, and for nothing else of
+such a call; the path must stay inside the work folder. What comes is laid
+over the server's source, at most 500 files and 20 MB: files replace files,
+and a file that chat brought before and no longer has is removed from the
+widget too (the answer names what went in `removedWithPc`). The rule for a
+removal is narrow, so that a widget never loses a file it was given:
+
+- The server keeps, beside the widget's state, what each chat's PC has
+  brought: by chat (and by the life of its folder there: a folder a cleanup
+  removed and the PC made again was not emptied by the chat), each path with
+  a hash of the file. The list is what that PC has NOW.
+- A file goes only when that chat brought it, the PC's folder no longer has
+  it, and the copy on the server is STILL the one it brought (the same
+  hash). A file the server was given since (the html of a call, a rollback,
+  the copy back from global) has another hash: it stays, and is off the list.
+- A folder that is not on the PC at all (`missing`) is the same as an empty
+  one: what that chat brought, and the server still has unchanged, goes, and
+  the answer says so. Another chat, whose PC never had the folder, removes
+  nothing.
+- What the server made itself (a starter, a manifest a call carried) and
+  what another chat brought is never removed that way.
+
+- `widget_open` that gives `html`, `manifest` or a fixture for a file the
+  PC's folder holds (`index.html`, `widget.json`, `fixtures/<name>.json`) is
+  refused with nothing changed: the folder is what the widget is built from
+  in that chat, and its file would replace what the call gave at the next
+  widget call. The answer says to edit the file there, or to remove it first.
+
+- The PC has no such folder (`missing`): the tool runs on what the call
+  carries and what the server has (less what that chat brought before, see
+  above), and says so.
+- The folder cannot be brought (too large, unreadable): the tool is NOT run,
+  never on the server's copy instead.
+- A file, sqlite or command source reads the server's project folder and
+  runs there, between calls too: the answer says so, and that pushed data
+  (`widget_set_data`) is what reaches a widget from a PC.
+- A global widget's files are in the server's own data, in no project
+  folder: the PC is not asked for a folder, none is laid over it, no folder is
+  named, and one note says so (it is changed by what a call carries).
+  `widget_scope` to global brings the PC's folder up once more for that call;
+  back to the project, the answer says the PC's files are laid over it again
+  at the next widget call.
+
+### Older on either side
+
+- A worker without `mcp-give`: `media_get` answers "media_get needs the worker
+  on <PC> to be updated: it cannot take files from the server yet. Nothing was
+  sent, and no path on the server is given in its place."; a job's answer says
+  the same in `artifacts.notBrought`. It is never sent `mcp.give`.
+- A worker without `widget-files`: nothing in the PC's folder is read; the
+  answer says the worker needs updating and that a widget is then what its
+  calls carry (`html`, `manifest`, `fixtures`, pushed data). No folder is named.
+- A newer worker with an older server is offered nothing and asked for no
+  widget folder: the old behaviour.
 
 ## Phase 5: factory steps on a PC
 
@@ -943,6 +1083,10 @@ comes from the server.
 | the jobs' copy of a project without git | `<project>@copy` | `jobs:<project>` |
 | a git chat's worktree | `<project>@<chat>` | `chat:<chat>` |
 | a copy chat's folder | `<project>@copy-<chat>` | `chat:<chat>` |
+
+Files the server sent a chat (cap `mcp-give`: `.crundi-chats/<chat>.files/`)
+are counted with that chat's copy and go with it; `given` on its row says how
+many of its bytes they are. They are never work.
 
 A top-level entry that is a link, or whose name is none of these, is not
 Crundi's: not listed, not measured, never removed. Update downloads are

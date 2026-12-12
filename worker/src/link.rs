@@ -33,7 +33,15 @@ use tokio_tungstenite::tungstenite::{self, client::IntoClientRequest, http::Head
 /// "storage": `storage.scan` answers with what Crundi keeps in the work
 /// folder (`storage.report`), `storage.clean` removes copies, caches and
 /// temporary files and answers item by item (storage.rs).
-pub const CAPS: &[&str] = &["info", "terminal", "pause", "jobs", "chats", "chat-sync", "source-errors", "mcp-files", "pull-preview", "storage"];
+/// "mcp-give": the other way round: a tool's answer names a file on the
+/// server (a media item, a job's artifacts), and this worker takes that file
+/// when the server offers it (`mcp.give` -> `mcp.take` -> `mcp.part`... ->
+/// `mcp.kept`, each piece written answered with `mcp.got`), into
+/// `.crundi-chats/<chat>.files/` (give.rs).
+/// "widget-files": for a widget_* call of a chat here, `mcp.need` is also
+/// answered for the folder of the widget the call names
+/// (`.crundi/widgets/<id>` in the project), which no argument spells out.
+pub const CAPS: &[&str] = &["info", "terminal", "pause", "jobs", "chats", "chat-sync", "source-errors", "mcp-files", "pull-preview", "storage", "mcp-give", "widget-files"];
 
 /// One storage scan or cleanup at a time (they walk the same folders).
 static STORAGE_BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);

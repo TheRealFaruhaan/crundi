@@ -5,7 +5,7 @@
  *
  *   holds     by CHAT id: the title the person typed for that chat. For
  *             whoever starts a chat again under the same id with a name of
- *             its own (a factory run restarting its Manager or an employee):
+ *             its own (a factory run restarting its Director or an employee):
  *             the typed title comes back with it. Read only for an id that is
  *             being created without saying who named it.
  *

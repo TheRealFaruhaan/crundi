@@ -252,8 +252,10 @@ data class ChatScheduleItem(
 
 /**
  * A step of a factory's flow. [type]: start, manager, employee, decision,
- * join, ask, wait, end. Out handles ([FactoryEdge.sourceHandle]): out for
- * start/employee/join; out and finish for manager; yes/no or option ids (and
+ * join, ask, wait, end. A node of type manager without [employeeId] is the
+ * Director's; with one it is that manager's own node. Out handles
+ * ([FactoryEdge.sourceHandle]): out for start/employee/join; out and finish
+ * for manager, or one per branch and finish when it has [branches]; yes/no or option ids (and
  * none) for decision; reply ids for ask; done/timeout or out for wait.
  */
 @Serializable
@@ -268,12 +270,23 @@ data class FactoryNode(
     val wait: FactoryWait? = null,
     val join: FactoryJoin? = null,
     /**
-     * Employee and Manager steps: the worker PC this step runs on, overriding
+     * Employee and Director steps: the worker PC this step runs on, overriding
      * its person's [FactoryMember.runsOn] ('' = as the person). Null when the
      * server never sent it (an older server): a save then leaves it out.
      */
     val runsOn: String? = null,
+    /**
+     * A manager node's branches ('factory-branches'): each is an output of the
+     * node ([FactoryEdge.sourceHandle] is its id) that starts a line of work
+     * ending back at the same node. The Director's node may have them too.
+     * Null when the node has none (the single "out" as before): a save then
+     * leaves the key out, or clears it where the server had it.
+     */
+    val branches: List<FactoryBranch>? = null,
 )
+
+/** One branch of a manager node: [id] is the node's output handle, [name] what the person calls it. */
+@Serializable data class FactoryBranch(val id: String, val name: String = "")
 
 /** [kind] flow or note (a note edge feeds a node's "notein"). [maxRounds] 0 = no limit. */
 @Serializable data class FactoryEdge(val id: String, val kind: String = "flow", val source: String = "", val sourceHandle: String = "out", val target: String = "", val requireNote: Boolean = false, val noteLabel: String = "", val maxRounds: Int = 0)
@@ -296,6 +309,13 @@ data class FactoryMember(
      * older server): a save then leaves it out.
      */
     val runsOn: String? = null,
+    /**
+     * "manager" for someone who runs a department with its own branches
+     * ('factory-branches'); null for everyone else, and never on the Director
+     * (the roster id "manager"). [department] is what their frame is called.
+     */
+    val role: String? = null,
+    val department: String? = null,
 )
 
 /** Claude Code tool rules for one person: always allowed, never allowed. */
@@ -318,7 +338,7 @@ data class FactorySettings(
     val managerRules: Boolean = true,
     val crTemplate: List<CrField> = emptyList(),
     val limits: FactoryLimits = FactoryLimits(),
-    /** The Manager's check-in, minutes (5 to 1440); 0: the Manager chooses. */
+    /** The Director's check-in, minutes (5 to 1440); 0: the Director chooses. */
     val tickMinutes: Int = 0,
     /**
      * Minutes a PC holding steps may be offline before the owner is told and
@@ -372,11 +392,13 @@ data class FactoryDetail(val factory: Factory, val validation: FactoryValidation
 
 @Serializable data class RunWait(val kind: String = "", val what: String = "", val startedAt: JsonElement? = null, val deadline: JsonElement? = null, val timeoutAt: JsonElement? = null, val tries: Int = 0, val last: String = "")
 
-/** Where the run is: one token per active branch of the flow. status: moving, work, answer, ask, wait, join, delegated, finished. */
+/** Where the run is: one token per active branch of the flow. status: moving, work, answer, ask, wait, join, delegated, finished, idle (a manager waiting for its branches). */
 @Serializable data class RunToken(
     val id: String, val nodeId: String = "", val label: String = "", val status: String = "", val employeeId: String = "", val employee: String = "", val blocked: Boolean = false, val wait: RunWait? = null,
-    /** A job the Manager handed out (factory_delegate): the task, on a token that belongs to no step. */
+    /** A job the Director handed out (factory_delegate): the task, on a token that belongs to no step. */
     val job: String? = null,
+    /** In one of a manager's branches ('factory-branches'): which, and its round. */
+    val branch: TokenBranch? = null,
 )
 
 /** What a person is doing this second, from their chat (servers from 1.21: the tool in flight, thinking, writing). state: working, idle, ... */
@@ -384,7 +406,7 @@ data class FactoryDetail(val factory: Factory, val validation: FactoryValidation
 
 @Serializable data class RunEmployee(
     val chatId: String = "", val busy: String? = null, val queued: Int = 0, val retired: Boolean = false, val name: String = "",
-    /** Held by the Manager (not handed new work for now). */
+    /** Held by the Director (not handed new work for now). */
     val held: Boolean = false,
     /** Missing from older servers: the live view then says "Starting" or "Deciding". */
     val activity: RunActivity? = null,
@@ -424,13 +446,32 @@ data class FactoryDetail(val factory: Factory, val validation: FactoryValidation
 
 @Serializable data class RunOutcome(val summary: String = "", val how: String = "", val commit: String = "")
 
-@Serializable data class RunHistoryItem(val seq: Int = 0, val type: String = "", val nodeId: String = "", val by: String = "", val summary: String = "", val answers: JsonElement? = null, val reply: String = "", val note: String = "", val outcome: String = "", val detail: String = "")
+@Serializable data class RunHistoryItem(val seq: Int = 0, val type: String = "", val nodeId: String = "", val by: String = "", val summary: String = "", val answers: JsonElement? = null, val reply: String = "", val note: String = "", val outcome: String = "", val detail: String = "",
+    /** branch-out, branch-back ('factory-branches'): the branch's id and [name], its [round], what it was sent out with ([message]), and for a return that was an escalation [escalated] with its [reason]. */
+    val branch: String = "", val name: String = "", val round: Int = 0, val message: String = "", val escalated: Boolean = false, val reason: String = "",
+    /** branch-back: who handed the branch back ([from], a name), or the Join it came back from ([after], its label). */
+    val from: String = "", val after: String = "",
+    /** Who a line is about when it is not the one who acted (retire, delegate: a roster id; secret-used: a name), and what (the job, the secret, a PC's name is [name]). */
+    val employeeId: String = "", val employee: String = "", val task: String = "", val secret: String = "",
+    /** secret-used: false when the use was refused (an older server sends none: it reads as used), who approved it, and whether it was pre-authorised. */
+    val ok: Boolean = true, val approvedBy: List<String> = emptyList(), val preauthorised: Boolean = false,
+    /** trigger-message: the request's [title] and its idempotency [key]. run-limits: what changed ([edges]: connection id to its new rounds, as a number or { from, to }; [maxMinutes]; [maxHandoffs]). */
+    val title: String = "", val key: String = "", val edges: JsonElement? = null, val maxMinutes: Int = 0, val maxHandoffs: Int = 0)
 
 /**
  * A factory run (GET /api/factory-runs, /get). status: starting, running,
  * waiting, paused, finishing, crashed, stopped, finished. waitingOn: usage,
  * paused, cap, ask, manager, or "".
  */
+/** Where a token is in a manager's branches: the manager node [home], the branch [id] and its [round]. */
+@Serializable data class TokenBranch(val home: String = "", val id: String = "", val round: Int = 0)
+
+/** One branch of a manager in a run: out (on [round]), or back; [stopped]: taken back when its manager escalated; [escalated]: its round ended by an escalation. */
+@Serializable data class RunBranchState(val id: String = "", val name: String = "", val out: Boolean = false, val round: Int = 0, val stopped: Boolean = false, val escalated: Boolean = false)
+
+/** A manager (or the Director) and its branches as they stand ('factory-branches'). status: work, idle (waiting for its branches), delegated, finished. */
+@Serializable data class RunBranches(val nodeId: String = "", val rosterId: String = "", val name: String = "", val status: String = "", val unread: Int = 0, val list: List<RunBranchState> = emptyList())
+
 @Serializable
 data class FactoryRun(
     val id: String,
@@ -455,6 +496,8 @@ data class FactoryRun(
     val asks: List<RunAsk> = emptyList(),
     val managerMode: String = "",
     val teamMode: String = "",
+    /** The factory has a Gatekeeper: it answers the team's permission requests first. */
+    val gatekeeper: Boolean = false,
     val permissions: List<RunPermission> = emptyList(),
     val outcome: RunOutcome? = null,
     val crash: JsonObject? = null,
@@ -463,6 +506,8 @@ data class FactoryRun(
     val error: String = "",
     val timeLeftMs: Long? = null,
     val waitingForSeat: List<RunSeat> = emptyList(),
+    /** Each manager's branches as they stand ('factory-branches'; an older server sends none). */
+    val branches: List<RunBranches> = emptyList(),
     /** PCs holding steps that are offline now (newer servers); each can be moved to this server. */
     val pcsAway: List<RunPcAway> = emptyList(),
     /** The run's loops, with their limits and use ('factory-run-limits'; an older server sends none). */
@@ -517,7 +562,7 @@ data class FactoryTrigger(
     val webhook: HookSettings? = null,
     val cr: TriggerCr = TriggerCr(),
     val mergeMode: String = "",
-    /** queue, skip, or manager (1.21.1: tell the running Manager, marked mid-run) */
+    /** queue, skip, or manager (1.21.1: tell the running Director, marked mid-run) */
     val ifBusy: String = "queue",
     /** A column that must hold a card for it to start a run ("" = always). Null: left as it is (servers before 'trigger-needs-cards' do not know it). */
     val needsCards: String? = null,

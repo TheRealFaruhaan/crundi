@@ -1,17 +1,17 @@
 /**
  * factory-permissions.js — what an employee may do without asking, what it
- * may never do, and how a request is put to the Manager. Pure.
+ * may never do, and how a request is put to the Director. Pure.
  *
  * An employee's permission request goes, in order:
  *   1. hardDeny()  — refused outright, in every mode, whoever would answer:
  *                    sudo, restarting or stopping Crundi, pushing or rewiring
  *                    remotes, binding the ports the server lives on, and
  *                    writing outside the run's own folders.
- *   2. run rules   — run-wide allow rules the Manager granted ("Bash(npm test:*)")
- *   3. the Manager — queued and asked in a batch; its answer is final.
+ *   2. run rules   — run-wide allow rules the Director granted ("Bash(npm test:*)")
+ *   3. the Director — queued and asked in a batch; its answer is final.
  *
  * The same deny list is also passed to every factory chat as
- * --disallowedTools (DENY_RULES), which is what holds for a Manager running
+ * --disallowedTools (DENY_RULES), which is what holds for a Director running
  * in bypass mode: a bypassed session never asks, so only rules apply to it.
  * Prefix rules cannot see every way of writing a command, so they are a
  * second line, not the only one.
@@ -29,7 +29,7 @@ export const RESERVED_PORTS = [80, 443, 8888, 22, 53];
 
 /**
  * Passed as --allowedTools to every factory chat. Calling an MCP tool needs
- * permission unless allowed (verified: a normal-mode Manager sat waiting on
+ * permission unless allowed (verified: a normal-mode Director sat waiting on
  * its own rename_chat), so the factory's own tools must never ask.
  */
 export const ALLOW_RULES = [
@@ -43,6 +43,11 @@ export const ALLOW_RULES = [
   'mcp__crundi__factory_tick',
   // Skills are part of how a factory is meant to work (spec §2.5).
   'Skill',
+  // Renaming and moving files is part of editing them. Claude Code 2.1.340
+  // asks before every mv even in accept-edits mode, which sent each rename
+  // to the Director; an employee works in the run's own folders, and the
+  // deny list and the write guard still hold.
+  'Bash(mv *)',
 ];
 
 /** Passed as --disallowedTools to every factory chat. */
@@ -145,7 +150,7 @@ export function ruleMatches(rule, req) {
   return value === r.spec;
 }
 
-/** A rule the Manager wants to grant: refuse ones that are too broad to be safe. */
+/** A rule the Director wants to grant: refuse ones that are too broad to be safe. */
 export function checkRule(text) {
   const r = parseRule(text);
   if (!r) return { ok: false, error: `"${text}" is not a rule. Write Tool or Tool(spec), for example Bash(npm test:*) or WebFetch(domain:docs.example.com).` };
@@ -155,7 +160,7 @@ export function checkRule(text) {
   return { ok: true, rule: r.text };
 }
 
-// ─── Putting requests to the Manager ───
+// ─── Putting requests to the Director ───
 
 const clip = (s, n) => { const t = String(s ?? ''); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
 
@@ -173,12 +178,12 @@ export function describeRequest(req) {
   return `use ${req.displayName || req.toolName} with ${shown}`;
 }
 
-/** The message carrying a batch of requests to the Manager. */
-export function batchMessage(items, { bypass = false, gatekeeper = false, escalated = false, rulesAllowed = true } = {}) {
+/** The message carrying a batch of requests to the Director. */
+export function batchMessage(items, { bypass = false, gatekeeper = false, escalated = false, rulesAllowed = true, passUp = '' } = {}) {
   const secretsOnly = items.length > 0 && items.every(it => it.kind === 'secret');
   if (secretsOnly) return secretBatchMessage(items, { gatekeeper, escalated });
   const lines = [gatekeeper
-    ? `[Factory] Permission request${items.length === 1 ? '' : 's'} for you to answer by the Manager's policy (factory_permission, mcp__crundi__factory_permission).`
+    ? `[Factory] Permission request${items.length === 1 ? '' : 's'} for you to answer by the Director's policy (factory_permission, mcp__crundi__factory_permission).`
     : `[Factory] Permission request${items.length === 1 ? '' : 's'} from your team${escalated ? ', passed on by the Gatekeeper' : ''}. Answer with factory_permission (mcp__crundi__factory_permission); your decision is final.`, ''];
   for (const it of items) {
     lines.push(`- ${it.id} · ${it.employee} wants to ${describeRequest(it)}`);
@@ -186,10 +191,12 @@ export function batchMessage(items, { bypass = false, gatekeeper = false, escala
     if (it.gateNote) lines.push(`    The Gatekeeper: ${clip(it.gateNote, 300)}`);
   }
   if (gatekeeper) {
-    lines.push('', 'For each: { id, allow: true|false, reason }, or { id, escalate: true, reason } to pass it to the Manager when unsure.');
+    lines.push('', 'For each: { id, allow: true|false, reason }, or { id, escalate: true, reason } to pass it to the Director when unsure.');
   } else {
     lines.push('', 'For each: { id, allow: true|false, reason }.');
-    if (rulesAllowed) lines.push('Add rule (for example "Bash(npm test:*)") to an allow so this person may do the same again without asking; add ruleFor: "everyone" to grant it to the whole team.');
+    // A manager answers for its own department and may pass a request up.
+    if (passUp) lines.push(`These come from your department. When one is not yours to decide, pass it up to ${passUp}: { id, escalate: true, reason }.`);
+    else if (rulesAllowed) lines.push('Add rule (for example "Bash(npm test:*)") to an allow so this person may do the same again without asking; add ruleFor: "everyone" to grant it to the whole team.');
     else lines.push('Standing rules are turned off for this factory: answer each request on its own.');
   }
   if (items.some(it => it.kind === 'secret')) lines.push('A request to use a secret is answered on its own: a rule never covers it.');
@@ -204,19 +211,19 @@ export function batchMessage(items, { bypass = false, gatekeeper = false, escala
  * secret is decided on its own.
  */
 export function secretBatchMessage(items, { gatekeeper = false, escalated = false } = {}) {
-  const lines = [`[Factory] Secret request${items.length === 1 ? '' : 's'} from your team${escalated ? ', passed on by the Gatekeeper' : ''}. Answer with factory_permission (mcp__crundi__factory_permission)${gatekeeper ? ' by the Manager\'s policy' : '; your decision is final'}.`, ''];
+  const lines = [`[Factory] Secret request${items.length === 1 ? '' : 's'} from your team${escalated ? ', passed on by the Gatekeeper' : ''}. Answer with factory_permission (mcp__crundi__factory_permission)${gatekeeper ? ' by the Director\'s policy' : '; your decision is final'}.`, ''];
   for (const it of items) {
     lines.push(`- ${it.id} · ${it.employee} wants to ${describeRequest(it)}`);
     if (it.gateNote) lines.push(`    The Gatekeeper: ${clip(it.gateNote, 300)}`);
   }
-  lines.push('', 'For each: { id, allow: true|false, reason }' + (gatekeeper ? ', or { id, escalate: true, reason } to pass it to the Manager when unsure.' : '.'));
+  lines.push('', 'For each: { id, allow: true|false, reason }' + (gatekeeper ? ', or { id, escalate: true, reason } to pass it to the Director when unsure.' : '.'));
   lines.push('Allow only a command the task needs, that uses the secret for what it is for and does not print, save or send it anywhere else. A rule cannot cover a secret: each use is answered on its own. If the person has not unlocked the secret for this run, they are asked for its PIN after you allow it.');
   lines.push('This is not a handoff: answer these, then carry on with whatever you were doing.');
   return lines.join('\n');
 }
 
-/** What the employee is told when the Manager (or the deny list) refuses. */
-export function denyMessage(reason, by = 'The Manager') {
+/** What the employee is told when the Director (or the deny list) refuses. */
+export function denyMessage(reason, by = 'The Director') {
   return `${by} denied this${reason ? `: ${reason}` : '.'} Find another way, or hand off with escalate if you cannot continue without it.`;
 }
 
@@ -284,19 +291,19 @@ export const GATEKEEPER_ID = '__gatekeeper';
 export function gatekeeperPrompt({ factory, task, project, policy, team }) {
   return [
     `[Crundi Factory "${factory.name}": you are the Gatekeeper]`,
-    `You answer the permission requests of an AI team working on one task in the project "${project}", on behalf of its Manager. The task: ${task}`,
+    `You answer the permission requests of an AI team working on one task in the project "${project}", on behalf of its Director. The task: ${task}`,
     '',
     'How this works:',
     '- Requests arrive as "[Factory] Permission request" messages with ids like p3. Answer every one with factory_permission (mcp__crundi__factory_permission): { id, allow, reason }.',
-    '- Follow the Manager\'s policy below. Allow what the task plainly needs and the policy covers; deny what is risky, destructive or off-task, with a reason the employee can act on.',
-    '- If you are unsure, or the policy does not cover it, pass it to the Manager: { id, escalate: true, reason }. Do not guess on anything that could do harm.',
+    '- Follow the Director\'s policy below. Allow what the task plainly needs and the policy covers; deny what is risky, destructive or off-task, with a reason the employee can act on.',
+    '- If you are unsure, or the policy does not cover it, pass it to the Director: { id, escalate: true, reason }. Do not guess on anything that could do harm.',
     '- You never do the work yourself and never change files.',
-    '- "[Factory] Secret request" messages ask to run a command with one of the factory\'s secrets (you see its name and the command, never the value). Allow only what the task needs and the policy covers; pass anything unclear to the Manager.',
+    '- "[Factory] Secret request" messages ask to run a command with one of the factory\'s secrets (you see its name and the command, never the value). Allow only what the task needs and the policy covers; pass anything unclear to the Director.',
     '- Some things are refused before they reach you: sudo, restarting Crundi, pushing or changing remotes, the server\'s ports, writing outside the run\'s folders.',
     '',
     'The team: ' + (team || []).map(r => r.name).join(', '),
     '',
-    'The Manager\'s policy:',
-    policy ? policy : '(none yet: allow ordinary development commands the task needs, such as running tests, building, reading files and installing the packages it asks for; pass anything else to the Manager)',
+    'The Director\'s policy:',
+    policy ? policy : '(none yet: allow ordinary development commands the task needs, such as running tests, building, reading files and installing the packages it asks for; pass anything else to the Director)',
   ].join('\n');
 }

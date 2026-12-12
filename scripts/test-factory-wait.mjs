@@ -35,9 +35,9 @@ function factory(wait) {
   return {
     name: 'With a wait',
     settings: { presets: [] },
-    roster: [{ id: 'manager', name: 'Manager', persona: 'x' }, { id: 'dev', name: 'Developer', persona: 'x' }],
+    roster: [{ id: 'manager', name: 'Director', persona: 'x' }, { id: 'dev', name: 'Developer', persona: 'x' }],
     nodes: [
-      { id: 'start', type: 'start' }, { id: 'mgr', type: 'manager', label: 'Manager' }, { id: 'end', type: 'end' },
+      { id: 'start', type: 'start' }, { id: 'mgr', type: 'manager', label: 'Director' }, { id: 'end', type: 'end' },
       { id: 'dev', type: 'employee', employeeId: 'dev', label: 'Developer' },
       { id: 'w', type: 'wait', label: 'CI green', wait },
     ],
@@ -105,7 +105,7 @@ function setup(name, f) {
     manager: async (msg) => {
       seen.push(msg);
       if (/the wait is over|gave up waiting/.test(msg)) return { payload: { summary: 'done', finish: true } };
-      if (/Your step: Manager/.test(msg)) return { payload: { summary: 'go' } };
+      if (/Your step: Director/.test(msg)) return { payload: { summary: 'go' } };
       return null;
     },
     dev: async () => ({ payload: { summary: 'pushed' } }),
@@ -120,7 +120,7 @@ function setup(name, f) {
   const { r, seen } = setup('w1', factory({ kind: 'command', command: 'test -f a.txt && echo all green', every: 15, timeout: 5 }));
   const st = await r.startRun({ project: 'w1', factoryId: 'x', task: 'go' });
   await until(() => r.getRun(st.run.id).status === 'finishing');
-  ok(r.getRun(st.run.id).status === 'finishing' && seen.some(m => /CI green: the wait is over \(the command succeeded after 1 try; it said: all green\)/.test(m)), 'command wait: run in the worktree, it succeeded, and the Manager was told what it said');
+  ok(r.getRun(st.run.id).status === 'finishing' && seen.some(m => /CI green: the wait is over \(the command succeeded after 1 try; it said: all green\)/.test(m)), 'command wait: run in the worktree, it succeeded, and the Director was told what it said');
   r.dispose();
 }
 {

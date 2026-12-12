@@ -1632,3 +1632,247 @@ async fn sync_of_an_unknown_or_copy_chat_says_so() {
     exit_of(&mut ws, "k2").await;
     t.quit().await;
 }
+
+// ---- a file a tool's answer names is given to this PC: mcp.give -> mcp.take -> mcp.part -> mcp.kept ----
+
+/// The next `mcp.take` or `mcp.kept` for `req`.
+async fn give_answer(ws: &mut Ws, req: &Value) -> Value {
+    loop {
+        let v = recv(ws).await;
+        if (v["type"] == "mcp.take" || v["type"] == "mcp.kept") && v["req"] == *req {
+            return v;
+        }
+    }
+}
+
+fn part(req: &Value, id: u64, data: &[u8], off: usize, len: usize) -> Value {
+    let end = (off + len).min(data.len());
+    json!({"type": "mcp.part", "req": req, "id": id, "off": off, "b64": B64.encode(&data[off..end]), "last": end == data.len()})
+}
+
+#[tokio::test]
+async fn a_file_the_server_gives_a_call_is_kept_beside_the_chats_folder() {
+    let mut t = start("mcpgive", Some(FAKE_CLAUDE)).await;
+    let (mut ws, hello) = t.connect(ok_settings()).await;
+    for cap in ["mcp-give", "widget-files"] {
+        assert!(hello["caps"].as_array().unwrap().iter().any(|c| c == cap), "{cap}: {hello}");
+    }
+    send(&mut ws, spawn_msg("f1", json!({}))).await;
+    recv_type(&mut ws, "chat.started").await;
+    let cfg: Value = serde_json::from_slice(&std::fs::read(t.dir.join("work/.crundi-chats/f1.mcp.json")).unwrap()).unwrap();
+    let args: Vec<String> = cfg["mcpServers"]["crundi"]["args"].as_array().unwrap().iter().map(|a| a.as_str().unwrap().to_string()).collect();
+    let mut m = Mcp::spawn(&args);
+    m.call(1, "initialize", json!({})).await;
+    let files = t.dir.join("work/.crundi-chats/f1.files");
+
+    // Nothing is taken on a bare offer: no call of this chat is waiting on that req.
+    send(&mut ws, json!({"type": "mcp.give", "req": "nobody", "chat": "f1", "id": 0, "slot": "0011223344556677", "name": "x.bin", "size": 3})).await;
+    let no = give_answer(&mut ws, &json!("nobody")).await;
+    assert_eq!((no["type"].as_str(), no["error"].as_str()), (Some("mcp.take"), Some("not-waiting")), "{no}");
+    assert!(!files.exists(), "nothing was made for it");
+
+    // What claude would call: a tool whose answer is a file on the server.
+    m.send(json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "media_get", "arguments": {"id": "m1"}}})).await;
+    let call = recv_type(&mut ws, "mcp.call").await;
+    assert_eq!(call["tool"], "media_get");
+    let req = call["req"].clone();
+    let data: Vec<u8> = (0..700_000u32).map(|i| (i % 249) as u8).collect();
+    let slot = "00aa11bb22cc33dd";
+    // The name the server gives is not trusted to be a name: it cannot leave the slot.
+    let offer = json!({"type": "mcp.give", "req": req, "chat": "f1", "id": 0, "slot": slot, "name": "../../../etc/report final.pdf", "size": data.len()});
+
+    // Another chat's name on the offer: not this call's.
+    let mut other = offer.clone();
+    other["chat"] = json!("someone-else");
+    send(&mut ws, other).await;
+    assert_eq!(give_answer(&mut ws, &req).await["error"], "not-waiting");
+
+    send(&mut ws, offer.clone()).await;
+    let take = give_answer(&mut ws, &req).await;
+    assert_eq!((take["type"].as_str(), take["from"].as_u64(), take["id"].as_u64()), (Some("mcp.take"), Some(0), Some(0)), "{take}");
+    let dir = files.join(slot);
+    assert!(dir.join("report final.pdf.part").is_file() && !dir.join("report final.pdf").exists());
+    assert!(!t.dir.join("etc").exists() && !t.dir.join("work/etc").exists(), "the name did not leave its folder");
+
+    // Pieces, in order; one from further on is answered with where this side is; one sent twice is dropped.
+    const PIECE: usize = 262_144;
+    send(&mut ws, part(&req, 0, &data, 0, PIECE)).await;
+    // Every piece written is told, so the server sends no further ahead than this disk writes.
+    let got = recv_type(&mut ws, "mcp.got").await;
+    assert_eq!((got["req"].clone(), got["id"].as_u64(), got["received"].as_u64()), (req.clone(), Some(0), Some(PIECE as u64)), "{got}");
+    send(&mut ws, part(&req, 0, &data, 2 * PIECE, PIECE)).await;
+    let gap = give_answer(&mut ws, &req).await;
+    assert_eq!((gap["type"].as_str(), gap["from"].as_u64()), (Some("mcp.take"), Some(PIECE as u64)), "{gap}");
+    send(&mut ws, part(&req, 0, &data, 0, PIECE)).await;
+
+    // The link drops while the file is on its way: the call is sent again on
+    // the new link, the same file is offered again, and this side says from
+    // which byte it wants it.
+    drop(ws);
+    let (mut ws, _) = t.connect(ok_settings()).await;
+    let again = recv_type(&mut ws, "mcp.call").await;
+    assert_eq!(again["req"], req, "the same call, not a second one");
+    send(&mut ws, offer.clone()).await;
+    let take = give_answer(&mut ws, &req).await;
+    assert_eq!((take["type"].as_str(), take["from"].as_u64()), (Some("mcp.take"), Some(PIECE as u64)), "a drop costs one piece, not the file: {take}");
+    send(&mut ws, part(&req, 0, &data, PIECE, PIECE)).await;
+    send(&mut ws, part(&req, 0, &data, 2 * PIECE, PIECE)).await;
+    let kept = give_answer(&mut ws, &req).await;
+    assert_eq!(kept["type"], "mcp.kept", "{kept}");
+    let path = PathBuf::from(kept["path"].as_str().unwrap());
+    assert_eq!(path, dir.join("report final.pdf"), "where it is on this PC: beside the chat's folder, under its own name");
+    assert!(path.is_absolute());
+    assert_eq!(std::fs::read(&path).unwrap(), data, "the pieces before and after the drop make the file");
+    assert!(!dir.join("report final.pdf.part").exists());
+    // Not in the chat's folder: it is not the chat's work.
+    assert!(!path.starts_with(t.dir.join("work/proj")));
+    // Offered once more (the server did not hear the answer): it is here, nothing is sent again.
+    send(&mut ws, offer.clone()).await;
+    let kept2 = give_answer(&mut ws, &req).await;
+    assert_eq!((kept2["type"].as_str(), kept2["path"].as_str()), (Some("mcp.kept"), kept["path"].as_str()), "{kept2}");
+
+    // A second file for the same call. Too large for this PC: refused before a byte, nothing made.
+    send(&mut ws, json!({"type": "mcp.give", "req": req, "chat": "f1", "id": 1, "slot": "ffeeddccbbaa9988", "name": "huge.bin", "size": 5u64 << 30})).await;
+    let no = give_answer(&mut ws, &req).await;
+    assert_eq!((no["type"].as_str(), no["error"].as_str(), no["id"].as_u64()), (Some("mcp.take"), Some("too-large"), Some(1)), "{no}");
+    assert!(!files.join("ffeeddccbbaa9988").exists());
+    // A slot that is not a slot (a path): refused.
+    send(&mut ws, json!({"type": "mcp.give", "req": req, "chat": "f1", "id": 2, "slot": "../../../../tmp/x", "name": "a.txt", "size": 1})).await;
+    assert_eq!(give_answer(&mut ws, &req).await["error"], "bad-name");
+    // One that ends shorter than was said: not kept, and nothing of it stays.
+    send(&mut ws, json!({"type": "mcp.give", "req": req, "chat": "f1", "id": 3, "slot": "1122334455667788", "name": "short.bin", "size": 10})).await;
+    assert_eq!(give_answer(&mut ws, &req).await["from"], 0);
+    send(&mut ws, json!({"type": "mcp.part", "req": req, "id": 3, "off": 0, "b64": B64.encode(b"12345"), "last": true})).await;
+    let bad = give_answer(&mut ws, &req).await;
+    assert_eq!((bad["type"].as_str(), bad["error"].as_str()), (Some("mcp.kept"), Some("incomplete")), "{bad}");
+    assert!(!files.join("1122334455667788").exists(), "the part and its slot are gone");
+    // One that is still arriving when the call is answered: the part does not stay.
+    send(&mut ws, json!({"type": "mcp.give", "req": req, "chat": "f1", "id": 4, "slot": "99aabbccddeeff00", "name": "half.bin", "size": 10})).await;
+    assert_eq!(give_answer(&mut ws, &req).await["from"], 0);
+    send(&mut ws, json!({"type": "mcp.part", "req": req, "id": 4, "off": 0, "b64": B64.encode(b"12345"), "last": false})).await;
+
+    // The answer ends the call; it names the file where it is HERE.
+    send(&mut ws, json!({"type": "mcp.result", "req": req, "result": {"ok": true, "item": {"id": "m1", "path": kept["path"]}}})).await;
+    let r = m.reply().await;
+    assert_eq!(r["id"], 2);
+    assert!(r["result"]["content"][0]["text"].as_str().unwrap().contains("f1.files"), "{r}");
+    for _ in 0..100 {
+        if !files.join("99aabbccddeeff00").exists() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(!files.join("99aabbccddeeff00").exists(), "a file that was not whole when the call was answered is removed");
+    assert_eq!(std::fs::read(&path).unwrap(), data, "the whole one stays after the call");
+    // After it, nothing more is taken for that call.
+    send(&mut ws, json!({"type": "mcp.give", "req": req, "chat": "f1", "id": 5, "slot": "0123456789abcdef", "name": "late.bin", "size": 1})).await;
+    assert_eq!(give_answer(&mut ws, &req).await["error"], "not-waiting");
+
+    // A later call is answered with the same file. The server offers it to the
+    // slot it went to: it is still here, whole, so nothing is sent again.
+    m.send(json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "media_get", "arguments": {"id": "m1"}}})).await;
+    let call = recv_type(&mut ws, "mcp.call").await;
+    let req2 = call["req"].clone();
+    assert_ne!(req2, req);
+    let mut offer2 = offer.clone();
+    offer2["req"] = req2.clone();
+    send(&mut ws, offer2.clone()).await;
+    let here = give_answer(&mut ws, &req2).await;
+    assert_eq!((here["type"].as_str(), here["path"].as_str()), (Some("mcp.kept"), kept["path"].as_str()), "it has the file: {here}");
+    // Another length under that name is not that file: it is wanted from the start.
+    let mut other_len = offer2.clone();
+    other_len["size"] = json!(data.len() - 1);
+    other_len["id"] = json!(7);
+    send(&mut ws, other_len).await;
+    let want = give_answer(&mut ws, &req2).await;
+    assert_eq!((want["type"].as_str(), want["from"].as_u64(), want["id"].as_u64()), (Some("mcp.take"), Some(0), Some(7)), "{want}");
+    // The file is removed here (by hand, or with the chat's folder): offered
+    // again, it is not "kept" on anyone's word: it is wanted, and comes anew.
+    std::fs::remove_file(&path).unwrap();
+    send(&mut ws, offer2.clone()).await;
+    let want = give_answer(&mut ws, &req2).await;
+    assert_eq!((want["type"].as_str(), want["from"].as_u64(), want["id"].as_u64()), (Some("mcp.take"), Some(0), Some(0)), "gone here, so it is sent again: {want}");
+    for off in [0, PIECE, 2 * PIECE] {
+        let mut p = part(&req, 0, &data, off, PIECE);
+        p["req"] = req2.clone();
+        send(&mut ws, p).await;
+    }
+    let again = give_answer(&mut ws, &req2).await;
+    assert_eq!((again["type"].as_str(), again["path"].as_str()), (Some("mcp.kept"), kept["path"].as_str()), "{again}");
+    assert_eq!(std::fs::read(&path).unwrap(), data);
+    send(&mut ws, json!({"type": "mcp.result", "req": req2, "result": {"ok": true}})).await;
+    assert_eq!(m.reply().await["id"], 3);
+
+    send(&mut ws, json!({"type": "chat.attach", "chat": "f1", "from": 0})).await;
+    send(&mut ws, json!({"type": "chat.kill", "chat": "f1"})).await;
+    exit_of(&mut ws, "f1").await;
+    t.quit().await;
+}
+
+#[tokio::test]
+async fn the_folder_of_the_widget_a_widget_call_names_is_sent_and_nothing_else() {
+    use crundi_worker::chats::{lexical, names_widget_folder};
+    // The rule, by itself.
+    assert!(names_widget_folder("widget_render", &json!({"id": "build-status"}), ".crundi/widgets/build-status"));
+    assert!(names_widget_folder("widget_open", &json!({"id": "Build-Status"}), "../../.crundi/widgets/build-status"));
+    for (tool, args, path) in [
+        ("show_file", json!({"id": "build-status"}), ".crundi/widgets/build-status"),
+        ("widget_render", json!({"id": "build-status"}), ".crundi/widgets/other"),
+        ("widget_render", json!({"id": "build-status"}), ".crundi/widgets"),
+        ("widget_render", json!({"id": "build-status"}), ".crundi/widgets/build-status/../../../.ssh"),
+        ("widget_render", json!({"id": "build-status"}), "/etc/.crundi/widgets/build-status"),
+        ("widget_render", json!({"id": "../../x"}), ".crundi/widgets/../../x"),
+        ("widget_render", json!({"id": ""}), ".crundi/widgets/"),
+        ("widget_render", json!({}), ".crundi/widgets/build-status"),
+    ] {
+        assert!(!names_widget_folder(tool, &args, path), "{tool} {args} {path}");
+    }
+    assert_eq!(lexical(Path::new("/a/b/../../c/./d")), PathBuf::from("/c/d"));
+
+    let mut t = start("widgetfiles", Some(FAKE_CLAUDE)).await;
+    let (mut ws, _) = t.connect(ok_settings()).await;
+    let proj = t.dir.join("work/proj");
+    std::fs::create_dir_all(proj.join(".crundi/widgets/build-status/fixtures")).unwrap();
+    std::fs::write(proj.join(".crundi/widgets/build-status/index.html"), "<b>made on the PC</b>").unwrap();
+    std::fs::write(proj.join(".crundi/widgets/build-status/fixtures/empty.json"), "{}").unwrap();
+    std::fs::create_dir_all(proj.join(".crundi/widgets/other")).unwrap();
+    std::fs::write(proj.join(".crundi/widgets/other/index.html"), "another widget").unwrap();
+    std::fs::write(proj.join("notes.txt"), "the chat's own").unwrap();
+    send(&mut ws, spawn_msg("f1", json!({}))).await;
+    recv_type(&mut ws, "chat.started").await;
+    let cfg: Value = serde_json::from_slice(&std::fs::read(t.dir.join("work/.crundi-chats/f1.mcp.json")).unwrap()).unwrap();
+    let args: Vec<String> = cfg["mcpServers"]["crundi"]["args"].as_array().unwrap().iter().map(|a| a.as_str().unwrap().to_string()).collect();
+    let mut m = Mcp::spawn(&args);
+    m.call(1, "initialize", json!({})).await;
+    m.send(json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "widget_render", "arguments": {"id": "build-status"}}})).await;
+    let call = recv_type(&mut ws, "mcp.call").await;
+    let req = call["req"].clone();
+    const MAX: u64 = 1_000_000;
+    // The widget's own folder: sent, as a tar of what is in it.
+    let (tar, _, last) = need(&mut ws, &req, 0, ".crundi/widgets/build-status", 0, MAX, json!({"folder": true, "folderMax": MAX})).await;
+    assert_eq!((last["folder"].as_bool(), last["name"].as_str()), (Some(true), Some("build-status")), "{last}");
+    let mut names: Vec<String> = tar::Archive::new(&tar[..]).entries().unwrap().map(|e| e.unwrap().path().unwrap().to_string_lossy().into_owned()).collect();
+    names.sort();
+    assert_eq!(names, ["fixtures/empty.json", "index.html"]);
+    // Another widget's folder, the folder above, a file of the chat's, and a way out of the work folder: never.
+    for path in [".crundi/widgets/other", ".crundi/widgets", ".crundi", "notes.txt", "../../../../../../.crundi/widgets/build-status"] {
+        let (bytes, _, no) = need(&mut ws, &req, 1, path, 0, MAX, json!({"folder": true, "folderMax": MAX})).await;
+        assert!(bytes.is_empty());
+        assert_eq!(no["error"], "not-named", "{path}: {no}");
+    }
+    // A widget that has no folder here: said so (the server then knows there is nothing to bring).
+    send(&mut ws, json!({"type": "mcp.result", "req": req, "result": {"ok": true}})).await;
+    m.reply().await;
+    m.send(json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "widget_open", "arguments": {"id": "brand-new"}}})).await;
+    let call = recv_type(&mut ws, "mcp.call").await;
+    let req = call["req"].clone();
+    let (_, _, no) = need(&mut ws, &req, 0, ".crundi/widgets/brand-new", 0, MAX, json!({"folder": true, "folderMax": MAX})).await;
+    assert_eq!(no["error"], "missing", "{no}");
+    send(&mut ws, json!({"type": "mcp.result", "req": req, "result": {"ok": true}})).await;
+    m.reply().await;
+
+    send(&mut ws, json!({"type": "chat.attach", "chat": "f1", "from": 0})).await;
+    send(&mut ws, json!({"type": "chat.kill", "chat": "f1"})).await;
+    exit_of(&mut ws, "f1").await;
+    t.quit().await;
+}

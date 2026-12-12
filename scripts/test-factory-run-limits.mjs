@@ -4,13 +4,13 @@
  *
  * Covers: the engine giving a loop a new limit in the run's own snapshot (not
  * below what it used, 0 for none, flow connections only) and clearing its
- * exhausted count; a run whose loop ran out and escalated to the Manager,
- * raised by the person: the Manager is told, routes through the loop again
+ * exhausted count; a run whose loop ran out and escalated to the Director,
+ * raised by the person: the Director is told, routes through the loop again
  * and the handoff goes through; replaying the journal gives the cached run,
  * also from a cache written before the change; a run held at its handoff cap
  * carrying on once the cap is raised; a run held at its time cap carrying on
  * once the time is raised, with the clock re-armed so the new limit holds it
- * again; validation; the Manager's factory_control run-limits.
+ * again; validation; the Director's factory_control run-limits.
  *
  * Run: node scripts/test-factory-run-limits.mjs
  */
@@ -55,7 +55,7 @@ function repo(name) {
   r = step(r, 'manager', { summary: 'plan', answers: { dPlan: 'yes' } }).run;
   const esc = step(r, 'planner', { summary: 'p4' }, { treeHash: 'h4' });
   r = esc.run;
-  ok(r.exhausted.e4 === 1 && /limit of 3 rounds/.test(esc.effects.find(e => e.type === 'activate')?.context?.escalation || ''), 'engine: the planner loop ran out and escalated to the Manager');
+  ok(r.exhausted.e4 === 1 && /limit of 3 rounds/.test(esc.effects.find(e => e.type === 'activate')?.context?.escalation || ''), 'engine: the planner loop ran out and escalated to the Director');
   ok(!E.setLoopLimit(r, 'e4', 2).ok, 'engine: a limit below the rounds used is refused');
   ok(!E.setLoopLimit(r, 'n1', 5).ok && !E.setLoopLimit(r, 'nope', 5).ok, 'engine: only the flow\'s own connections (not notes, not unknown ids)');
   ok(!E.setLoopLimit(r, 'e4', 2.5).ok && !E.setLoopLimit(r, 'e4', -1).ok && !E.setLoopLimit(r, 'e4', E.RUN_ROUNDS_MAX + 1).ok, 'engine: whole numbers from 0 up to the most only');
@@ -66,11 +66,11 @@ function repo(name) {
   ok(r.snapshot.edges.find(e => e.id === 'e4').maxRounds === 3, 'engine: the run it was given is untouched');
   let r2 = step(up.run, 'manager', { summary: 'plan more', answers: { dPlan: 'yes' } }).run;
   const through = step(r2, 'planner', { summary: 'p5' }, { treeHash: 'h5' });
-  ok(through.run.edgeCounts.e4 === 4 && !through.effects.find(e => e.type === 'activate')?.context?.escalation, 'engine: after raising, the planner\'s handoff goes through to the Manager');
+  ok(through.run.edgeCounts.e4 === 4 && !through.effects.find(e => e.type === 'activate')?.context?.escalation, 'engine: after raising, the planner\'s handoff goes through to the Director');
   const free = E.setLoopLimit(r, 'e4', 0);
   ok(free.ok && free.run.snapshot.edges.find(e => e.id === 'e4').maxRounds === 0, 'engine: 0 lifts the limit');
   const loops = E.loopsOf(free.run, ['e4']);
-  ok(loops.some(l => l.edgeId === 'e4' && l.maxRounds === 0 && l.used === 3 && l.from === 'Planner' && l.to === 'Manager'), 'engine: loopsOf lists a lifted loop it is asked about, with labels and use');
+  ok(loops.some(l => l.edgeId === 'e4' && l.maxRounds === 0 && l.used === 3 && l.from === 'Planner' && l.to === 'Director'), 'engine: loopsOf lists a lifted loop it is asked about, with labels and use');
   ok(!E.loopsOf(free.run).some(l => l.edgeId === 'e4') && E.loopsOf(r).some(l => l.edgeId === 'e22' && l.maxRounds === 3), 'engine: loopsOf lists every limited loop');
 }
 
@@ -137,7 +137,7 @@ function plannerBrains(o = {}) {
   team.setRunner(r);
   const s0 = await r.startRun({ project: 'loop', factoryId: 'x', task: 'Plan it' });
   const id = s0.run.id;
-  ok(await until(() => st.escalated === 1), 'run: the planner loop ran out after 3 rounds and escalated to the Manager');
+  ok(await until(() => st.escalated === 1), 'run: the planner loop ran out after 3 rounds and escalated to the Director');
   const before = r.getRun(id);
   const l4 = before.loops.find(l => l.edgeId === 'e4');
   ok(l4 && l4.used === 3 && l4.maxRounds === 3 && l4.reopened === 1, 'summary: loops show what each used and its limit');
@@ -155,9 +155,9 @@ function plannerBrains(o = {}) {
 
   const res = await r.setRunLimits(id, { edges: { e4: 5 } });
   ok(res.ok && res.run.loops.find(l => l.edgeId === 'e4').maxRounds === 5 && res.run.loops.find(l => l.edgeId === 'e4').reopened === 0, 'raise: the loop may go round 5 times, its exhausted count cleared');
-  ok(await until(() => st.told.length === 1), 'raise: the Manager is told in its chat');
-  ok(/"Planner" -> "Manager" \(e4\) may go round 5 times now/.test(st.told[0] || ''), 'raise: the note names the loop and the new limit');
-  ok(await until(() => r.getRun(id).status === 'finishing'), 'raise: the Manager routed through the loop, the handoff went through, and it finished');
+  ok(await until(() => st.told.length === 1), 'raise: the Director is told in its chat');
+  ok(/"Planner" -> "Director" \(e4\) may go round 5 times now/.test(st.told[0] || ''), 'raise: the note names the loop and the new limit');
+  ok(await until(() => r.getRun(id).status === 'finishing'), 'raise: the Director routed through the loop, the handoff went through, and it finished');
   const after = r.getRun(id);
   ok(after.loops.find(l => l.edgeId === 'e4').used === 4 && st.escalated === 1, 'raise: the loop counted one more round with no second escalation');
   ok(standard().edges.find(e => e.id === 'e4').maxRounds === 3, 'raise: the factory itself is not changed');
@@ -198,7 +198,7 @@ function plannerBrains(o = {}) {
   const res = await r.setRunLimits(id, { maxHandoffs: 40 });
   ok(res.ok && !res.run.capHit && res.run.caps.maxHandoffs === 40, 'handoffs: raised to 40, no longer held');
   ok(await until(() => r.getRun(id).status === 'finishing'), 'handoffs: the held step started and the run finished');
-  ok(/carries on now/.test(team.of('manager')[0].msgs.slice(n).join('\n')), 'handoffs: the Manager was told why it carries on');
+  ok(/carries on now/.test(team.of('manager')[0].msgs.slice(n).join('\n')), 'handoffs: the Director was told why it carries on');
   ok(same(J.replay(events(id)), cache(id).rec), 'handoffs: replay gives the cached run');
   await r.stopRun(id); r.dispose();
 }
@@ -227,7 +227,7 @@ function plannerBrains(o = {}) {
   await r.stopRun(id); r.dispose();
 }
 
-// ─── The Manager, on the person's word ───
+// ─── The Director, on the person's word ───
 {
   const dir = repo('mgr');
   const team = fakeTeam({ manager: async () => null });
@@ -241,11 +241,11 @@ function plannerBrains(o = {}) {
   ok(res.ok && /e22/.test(res.message) && /999 handoffs/.test(res.message), 'manager: run-limits changes the run and says what it is now');
   const run = r.getRun(id);
   ok(run.loops.find(l => l.edgeId === 'e22').maxRounds === 0 && run.caps.maxHandoffs === 999, 'manager: the loop has no limit and the cap is 999');
-  ok(events(id).some(e => e.type === 'run-limits' && e.by === 'manager'), 'manager: the event says the Manager did it');
+  ok(events(id).some(e => e.type === 'run-limits' && e.by === 'manager'), 'manager: the event says the Director did it');
   await sleep(50);
   ok(team.of('manager')[0].msgs.length === n, 'manager: it is not sent a note about its own change');
   const emp = team.of('manager')[0];
-  ok(!(await r.controlFromManager('not-a-chat', { action: 'run-limits', edges: { e22: 4 } })).ok, 'manager: only the Manager of a run');
+  ok(!(await r.controlFromManager('not-a-chat', { action: 'run-limits', edges: { e22: 4 } })).ok, 'manager: only the Director of a run');
   ok(!(await r.controlFromManager(emp.id, { action: 'run-limits', edges: { e22: -4 } })).ok, 'manager: validated like the person\'s');
   const st = await r.statusFor(emp.id);
   ok(st.ok !== false, 'manager: factory_status still answers');

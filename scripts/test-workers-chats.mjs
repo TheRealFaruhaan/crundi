@@ -117,8 +117,11 @@ const base = `http://127.0.0.1:${server.address().port}`;
 // pcFileProgress*: the chat says a file from a PC is on its way from 5 KB up, at every piece; 20 MB and once a second in real use.
 // pcLimitOverrides: a limit lowered for one check, so "just under the limit" needs no big files.)
 const pcLimitOverrides = {};
-svc = createWorkersService({ dataDir: join(dir, 'data'), serverVersion: 't', mcpApi: () => ({ url: base, key: INTERNAL }), jobsOptions: { copyProgressMs: 0, copyKeepaliveMs: 0 },
-  chatsOptions: { pcLinkKeepMs: 500, pcFileProgressMin: 5000, pcFileProgressMs: 0, pcLimitOverrides } });
+// (pcGiveOverrides: the most that is sent TO a PC in one file, lowered for one check.)
+const pcGiveOverrides = {};
+const svcLog = [];
+svc = createWorkersService({ dataDir: join(dir, 'data'), serverVersion: 't', log: (line) => { svcLog.push(String(line)); }, mcpApi: () => ({ url: base, key: INTERNAL }), jobsOptions: { copyProgressMs: 0, copyKeepaliveMs: 0 },
+  chatsOptions: { pcLinkKeepMs: 500, pcFileProgressMin: 5000, pcFileProgressMs: 0, pcLimitOverrides, pcGiveOverrides } });
 const ui = createClaudeUiSessions({ apiUrl: base, apiKey: INTERNAL });
 ui.setRemote({ launch: (w, o) => svc.chats.launch(w, o), status: (w, id) => svc.chats.status(w, id) });
 ui.onTurnEnd((id) => svc.chats.onTurnEnd(id));
@@ -830,8 +833,10 @@ function answerPull(w, chat, { patchText } = {}) {
     ok(r && r.ok && r.name === 'shot.png' && r.sha === sha(PNG_PC), 'send_photo_to_user: the PC\'s picture, by its own name', JSON.stringify(r));
     r = (await callFrom(pc, 'send_file_to_user', { path: reportPath })).result;
     ok(r && r.ok && r.name === 'Q3 report.txt' && r.sha === sha(REPORT), 'send_file_to_user: the PC\'s file, by its own name', JSON.stringify(r));
-    ok(existsSync(r.linkedPath) && slotsOf(F).length === 3, 'its copy stays for as long as the half-hour link it hands out');
-    ok(!!(await until(() => !existsSync(r.linkedPath), 4000)) && slotsOf(F).length === 2, 'and goes after that');
+    // (Where the copy is, is what the tool was given: its answer to a chat on a PC names no place on the server.)
+    const linked = seenByTools[seenByTools.length - 1].args.path;
+    ok(r.linkedPath === '(a file on the server)' && linked.startsWith(join(mediaDir, 'pc')) && existsSync(linked) && slotsOf(F).length === 3, 'its copy stays for as long as the half-hour link it hands out', JSON.stringify({ linked, said: r.linkedPath }));
+    ok(!!(await until(() => !existsSync(linked), 4000)) && slotsOf(F).length === 2, 'and goes after that');
     r = (await callFrom(pc, 'media_add_path', { path: reportPath })).result;
     ok(r && r.ok && r.item.originalName === 'Q3 report.txt' && r.sha === sha(REPORT), 'media_add_path: the PC\'s file in the media library, under its own name', JSON.stringify(r));
     ok(slotsOf(F).length === 2, 'nothing of those calls is left behind');
@@ -1226,6 +1231,546 @@ function answerPull(w, chat, { patchText } = {}) {
   await until(() => !svc.isOnline(k1.id));
   const r = await ui.create('proj', { where: `worker:${k1.id}` });
   ok(!r.ok && /offline/.test(r.error), 'an offline PC: refused', r.error);
+}
+
+// ─── What a tool's ANSWER names, for a chat on a PC ───
+// The tools run on the server, so an answer that names a file named one on the
+// SERVER's disk: media_get and media_list gave a path in the server's media
+// store, worker_run / worker_job the server's artifacts file and log, the
+// widget tools the server's .crundi/widgets/<id>/, skill_get and list_services
+// a folder there. The chat's own file tools run on the PC, where none of those
+// exist (or, worse, where something else is at that path). Now: a file the
+// chat is meant to open is SENT to the PC (worker cap "mcp-give") and the
+// answer names where it is there; a widget's folder is brought UP from the PC
+// before a widget tool reads it (cap "widget-files"); and no answer names a
+// place on the server.
+{
+  const { PC_GIVE_LIMITS, CAP_MCP_GIVE, CAP_WIDGET_FILES } = await import('../src/workers-chats.js');
+  const chatMedia = await import('../src/chat-media.js');
+  const mediaStore = await import('../src/media-store.js');
+  const widgetStore = await import('../src/widget-store.js');
+  const { writeTar } = await import('../src/tar-lite.js');
+  const { createHash } = await import('node:crypto');
+  const { readdirSync } = await import('node:fs');
+  const sha = (b) => createHash('sha256').update(b).digest('hex');
+  const dataDir = join(dir, 'data');
+  ok(CAP_MCP_GIVE === 'mcp-give' && CAP_WIDGET_FILES === 'widget-files' && PC_GIVE_LIMITS.media === chatMedia.LIMITS.file && PC_GIVE_LIMITS.artifacts === 2 * 1024 * 1024 * 1024,
+    'the two worker caps are named, and a file sent to a PC has a limit (a media file: what a chat may offer; artifacts: what a worker packs)');
+
+  // On the server: a media item of the project, the artifacts and the log of two jobs.
+  const REPORT_SERVER = Buffer.concat([Buffer.from('the report kept on the server\n'), Buffer.alloc(700_000, 0x41)]);   // three pieces
+  const upload = join(dir, 'upload-report.pdf');
+  writeFileSync(upload, REPORT_SERVER);
+  const added = mediaStore.addMediaFromPath({ path: upload, name: 'Q3 report.pdf', project: 'proj' });
+  const item = added.item;
+  const itemPath = mediaStore.mediaFilePath(item);
+  const small = mediaStore.addMediaFromPath({ path: join(proj, 'a.txt'), name: 'a.txt', project: 'proj' }).item;
+  mkdirSync(join(dataDir, 'workers', 'artifacts'), { recursive: true });
+  mkdirSync(join(dataDir, 'workers', 'jobs'), { recursive: true });
+  const ART = Buffer.concat([Buffer.from([0x1f, 0x8b, 8, 0]), Buffer.alloc(9000, 3)]);
+  const artPath = join(dataDir, 'workers', 'artifacts', 'j1.tar.gz');
+  writeFileSync(artPath, ART);
+  writeFileSync(join(dataDir, 'workers', 'artifacts', 'j2.tar.gz'), Buffer.alloc(5000, 4));
+  const jobView = (id, extra = {}) => ({ ok: true, job: id, worker: 'Big PC', state: 'done', running: false, exitCode: 0, logBytes: 120, log: join(dataDir, 'workers', 'jobs', `${id}.log`), tail: 'built ok\n',
+    artifacts: { path: join(dataDir, 'workers', 'artifacts', `${id}.tar.gz`), bytes: 9004, count: 2, expired: false }, notes: [], error: '', ...extra });
+  // What the real handlers answer (src/webapp.js, workers-jobs.js view, skills-store.js, widget-api.js): with the SERVER's paths.
+  const ran = [];
+  const widgetSeen = [];
+  pathToolStub = async (tool, a) => {
+    ran.push({ tool, args: JSON.parse(JSON.stringify(a)) });
+    const view = (it) => ({ id: it.id, originalName: it.originalName, mime: it.mime, size: it.size, path: mediaStore.mediaFilePath(it), link: null, linkStatus: 'none' });
+    if (tool === 'media_get') { const it = mediaStore.getMedia(a.id); return it ? { ok: true, item: view(it) } : { ok: false, error: 'Media not found in this project' }; }
+    if (tool === 'media_list') return { ok: true, items: mediaStore.listMedia({ project: 'proj' }).map(view) };
+    // (workers-jobs.js cancel(): the job is IN the answer, not the answer.)
+    if (tool === 'worker_job' && a.action === 'cancel') return { ok: true, job: jobView(String(a.job)) };
+    if (tool === 'worker_job') return a.job === 'jx' ? jobView('jx', { artifacts: { path: join(dataDir, 'workers', 'artifacts', 'jx.tar.gz'), bytes: 1, count: 1, expired: true } }) : a.job === 'j0' ? jobView('j0', { artifacts: null }) : jobView(String(a.job));
+    if (tool === 'skill_get') return { ok: true, name: 'pdf', scope: 'global', path: join(dir, 'home', '.claude', 'skills', 'pdf'), files: [{ path: 'SKILL.md', size: 10 }, { path: 'scripts/run.py', size: 20 }] };
+    if (tool === 'skill_list') return { ok: true, skills: [{ name: 'pdf', scope: 'global' }], scopes: [{ scope: 'global', path: join(dir, 'home', '.claude', 'skills') }, { scope: 'proj', path: join(proj, '.claude', 'skills') }] };
+    if (tool === 'list_services') return { ok: true, services: [{ key: 'proj::web', name: 'web', running: false, projectPath: proj, command: 'npm start' }] };
+    // A tool nobody has listed, that names places on the server in its answer and in an error.
+    if (tool === 'kanban_list') return { ok: true, where: join(proj, 'src', 'app.js'), spaced: join(dataDir, 'media', 'Q3 final report.pdf'), mine: join(proj, 'docs', 'my notes.md'), text: `See ${join(proj, 'docs', 'plan.md')}. The board is kept in ${join(dataDir, 'kanban', 'proj.json')}, and ${proj}-other is another folder.`, list: [join(dataDir, 'x', 'y.bin')] };
+    if (tool === 'kanban_get_task') return { ok: false, error: `Not a file: ${join(proj, 'missing.txt')} (looked in ${join(dataDir, 'media')})` };
+    if (tool.startsWith('widget_')) {
+      const id = String(a.id || '');
+      widgetSeen.push({ tool, id, pcSource: a.pcSource || '', pcGone: !!a.pcGone, pcBy: a.pcBy || '', had: a.pcSource && existsSync(a.pcSource) ? readdirSync(a.pcSource).sort() : null });
+      // As widget-api.js, on the real store: the widget is this project's, or global.
+      let alias = widgetStore.resolveScope('proj', id) || 'proj';
+      // The PC's folder (or its absence: the same as an empty one) is laid over the source first; then what the call carries.
+      let fromPc = null;
+      if ((a.pcSource || a.pcGone) && (tool === 'widget_open' || widgetStore.get(alias, id))) { fromPc = widgetStore.mergeSourceFrom(alias, id, a.pcSource || null, { by: a.pcBy }); if (!fromPc.ok) return fromPc; }
+      // (Said in the answer; a file this very call gave anew is not "removed".)
+      const anew = tool !== 'widget_open' ? [] : [a.html !== undefined ? 'index.html' : '', a.manifest ? 'widget.json' : '', ...Object.keys(a.fixtures && typeof a.fixtures === 'object' ? a.fixtures : {}).map((k) => `fixtures/${k}.json`)];
+      const withPc = (r) => { if (fromPc) { if (a.pcSource) r.fromPc = fromPc.files; const gone = fromPc.removed.filter((f) => !anew.includes(f)); if (gone.length) r.removedWithPc = gone; } return r; };
+      if (tool === 'widget_open') {
+        if (a.html !== undefined || a.manifest || a.fixtures) widgetStore.writeSource(alias, id, { html: a.html, manifest: a.manifest, fixtures: a.fixtures });
+        const u = widgetStore.upsert(alias, id, { title: a.title || id });
+        if (!u.ok) return u;
+      }
+      if (tool === 'widget_render') return withPc({ ok: true, content: [{ type: 'text', text: 'rendered 1 frame' }, { type: 'image', data: 'AAAA', mimeType: 'image/png' }] });
+      // (A rollback puts an earlier version's files back: the server writes them itself.)
+      if (tool === 'widget_rollback') { widgetStore.writeSource(alias, id, { html: '<b>rolled back to v1</b>' }); return { ok: true, version: 1 }; }
+      // A change of scope, for real (widget-store.js moveScope), answered in widget-api.js's own words: they name the server's folders.
+      if (tool === 'widget_scope') {
+        const to = a.global !== false ? widgetStore.GLOBAL : (widgetStore.homeAlias(alias, id) || 'proj');
+        const m = widgetStore.moveScope(alias, id, to);
+        if (!m.ok) return m;
+        return withPc(a.global !== false
+          ? { ok: true, id, scope: 'global', sourceDir: widgetStore.sourceDir(widgetStore.GLOBAL, id), leftInProject: widgetStore.sourceDir('proj', id), note: 'Now global: it shows in every project and is pinned. Its own folder was COPIED to sourceDir. The folder it came from (leftInProject) was left in place but is no longer read: edit files in sourceDir.' }
+          : { ok: true, id, scope: 'project', sourceDir: widgetStore.sourceDir('proj', id), note: 'Back in its project only. Its global folder was copied over the project\'s .crundi/widgets/' + id + ' folder, so that folder is current again and is what it reads.' });
+      }
+      const sourceDir = widgetStore.sourceDir(alias, id);
+      return withPc({ ok: true, id, title: id, state: 'open', sourceDir, sources: a.withSqlite ? { rows: { kind: 'sqlite', rev: 1 }, data: { kind: 'push', rev: 1 } } : { data: { kind: 'push', rev: 1 } },
+        // (As widget-api.js: one line when there is no index.html yet, the other when there is.)
+        next: [existsSync(join(sourceDir, 'index.html')) ? 'Edit the files in sourceDir; the widget reloads on save. Call widget_render to see it before you say it is done.' : `Write ${join(sourceDir, 'index.html')} (a body fragment: markup, <style>, <script>). It hot-reloads on save.`] });
+    }
+    return null;
+  };
+  const ranOf = (tool) => ran.filter(r => r.tool === tool);
+
+  // A PC that takes what it is given: its own disk (path -> bytes), and the folders it has.
+  const pcRoot = '/pc/work';
+  const pcDisk = new Map();
+  const pcFolders = new Map();    // path as the chat names it -> { tar: Buffer, name } | { error }
+  const FULL = ['info', 'terminal', 'pause', 'jobs', 'chats', 'source-errors', 'mcp-files', 'mcp-give', 'widget-files'];
+  function givePc(key, { caps = FULL, chats = [], mem = new Map(), behave = {}, folders = pcFolders } = {}) {
+    const w = fakeWorker(key, { caps, chats });
+    w.mem = mem; w.behave = behave; w.parts = 0; w.needs = [];
+    const say = (m) => { try { w.send(m); } catch { /* link gone */ } };
+    w.ws.on('message', (raw) => {
+      const m = JSON.parse(raw.toString());
+      // (A link that dropped hears nothing more.)
+      if (w.dead) return;
+      if (m.type === 'mcp.give') {
+        if (w.behave.refuse) return say({ type: 'mcp.take', req: m.req, id: m.id, error: w.behave.refuse, detail: w.behave.detail });
+        const k = `${m.req}:${m.id}`;
+        let st = mem.get(k);
+        // A file that slot already holds, whole (it was brought before): said at once, nothing is sent.
+        const there = `${pcRoot}/.crundi-chats/${m.chat}.files/${m.slot}/${m.name}`;
+        if (!st && pcDisk.has(there) && pcDisk.get(there).length === m.size) { w.hadIt = (w.hadIt || 0) + 1; return say({ type: 'mcp.kept', req: m.req, id: m.id, path: there }); }
+        if (!st || st.slot !== m.slot) { st = { chat: m.chat, slot: m.slot, name: m.name, size: m.size, chunks: [], received: 0, done: '' }; mem.set(k, st); }
+        return say(st.done ? { type: 'mcp.kept', req: m.req, id: m.id, path: st.done } : { type: 'mcp.take', req: m.req, id: m.id, from: st.received });
+      }
+      if (m.type === 'mcp.part') {
+        const st = mem.get(`${m.req}:${m.id}`);
+        if (!st || st.done) return;
+        if (m.off !== st.received) { if (m.off > st.received) say({ type: 'mcp.take', req: m.req, id: m.id, from: st.received }); return; }
+        const data = Buffer.from(m.b64, 'base64');
+        st.chunks.push(data); st.received += data.length; w.parts++;
+        if (w.behave.dropAfter && w.parts === w.behave.dropAfter) { w.dead = true; w.ws.terminate(); return; }
+        // What it has written so far (the server sends no further ahead of this than its window).
+        if (!m.last) { if (!w.behave.silent) say({ type: 'mcp.got', req: m.req, id: m.id, received: st.received }); return; }
+        if (st.received !== st.size) return say({ type: 'mcp.kept', req: m.req, id: m.id, error: 'incomplete', detail: `${st.received} of ${st.size} bytes` });
+        st.done = `${pcRoot}/.crundi-chats/${st.chat}.files/${st.slot}/${st.name}`;
+        pcDisk.set(st.done, Buffer.concat(st.chunks));
+        return say({ type: 'mcp.kept', req: m.req, id: m.id, path: st.done });
+      }
+      if (m.type === 'mcp.need') {
+        w.needs.push(m);
+        const f = folders.get(m.path);
+        if (!f) return say({ type: 'mcp.file', req: m.req, id: m.id, error: 'missing', resolved: `${pcRoot}/proj@x/${m.path}` });
+        if (f.error) return say({ type: 'mcp.file', req: m.req, id: m.id, error: f.error, size: f.size, folder: true, name: f.name, resolved: m.path });
+        if (!m.folder) return say({ type: 'mcp.file', req: m.req, id: m.id, error: 'folder', resolved: m.path });
+        return say({ type: 'mcp.file', req: m.req, id: m.id, off: 0, b64: f.tar.toString('base64'), last: true, size: f.tar.length, name: f.name, resolved: m.path, folder: true });
+      }
+    });
+    return w;
+  }
+  /** A folder as the PC has it, as the tar the worker would send. */
+  const tarOf = async (files) => {
+    const root = mkdtempSync(join(dir, 'pc-folder-'));
+    for (const [rel, text] of Object.entries(files)) { mkdirSync(join(root, rel, '..'), { recursive: true }); writeFileSync(join(root, rel), text); }
+    const parts = [];
+    await writeTar(root, Object.keys(files), (b) => { parts.push(Buffer.from(b)); });
+    return Buffer.concat(parts);
+  };
+  const noServerPath = (v) => { const t = JSON.stringify(v); return !t.includes(dataDir) && !t.includes(proj) && !t.includes(join(dir, 'home')); };
+
+  const kg = joinPc('Give PC', 'dev-give');
+  let pc = givePc(kg.key);
+  await pc.ready; await until(() => pc.of('welcome')[0]);
+  const G = (await ui.create('proj', { where: `worker:${kg.id}`, sessionMode: 'new' })).id;
+  await until(() => pc.of('chat.spawn', G)[0]);
+  pc.send({ type: 'chat.started', chat: G, pid: 601 });
+  await until(() => svc.chats.view(G)?.state === 'running');
+  let reqG = 0;
+  const callG = async (w, tool, args, { chat = G, req = `g${++reqG}`, ms = 15000 } = {}) => {
+    w.send({ type: 'mcp.call', chat, req, tool, args });
+    const r = await until(() => w.of('mcp.result').find(m => m.req === req), ms);
+    return { req, result: r ? r.result : null };
+  };
+  const slotsOfG = () => { try { return readdirSync(join(dataDir, 'chat-media', G, 'pc')); } catch { return []; } };
+  const seenG = [];
+  ui.on(G, (e) => {
+    if (e.type === 'entry' && e.entry.kind === 'notice') seenG.push({ id: e.entry.id, text: e.entry.text });
+    if (e.type === 'patch') seenG.push({ id: e.id, ...e.patch });
+  });
+
+  // ── media_get: the file is on the PC, and the answer names it there ──
+  {
+    const { result: r } = await callG(pc, 'media_get', { id: item.id });
+    const where = r && r.item && r.item.path;
+    const offer = pc.of('mcp.give')[0];
+    ok(r && r.ok && typeof where === 'string' && where.startsWith(`${pcRoot}/.crundi-chats/${G}.files/`) && where.endsWith('/Q3 report.pdf') && r.item.onPc === 'Give PC',
+      'media_get in a chat on a PC: the answer names the file where it is on that PC', JSON.stringify(r));
+    ok(pcDisk.has(where) && sha(pcDisk.get(where)) === sha(REPORT_SERVER), 'and the bytes there are the server\'s file');
+    ok(noServerPath(r) && where !== itemPath, 'no path on the server is in the answer');
+    // The decoy: nothing is made on the SERVER at the place the PC named (the server only passes the name on).
+    ok(!existsSync(where) && !existsSync(pcRoot), 'the server made nothing at that path on its own disk');
+    ok(offer && offer.chat === G && offer.size === REPORT_SERVER.length && offer.name === 'Q3 report.pdf' && /^[0-9a-f]{16}$/.test(offer.slot) && pc.parts === 3,
+      'the PC was offered the file with its size before a byte was sent, then got it in pieces', JSON.stringify(offer && { ...offer, parts: pc.parts }));
+    const line = seenG.filter(e => /^Sending Q3 report\.pdf to Give PC: /.test(e.text || ''));
+    ok(line.length >= 2 && / of 684 KB$/.test(line[0].text) && seenG.some(e => e.id === line[0].id && e.kind === 'gone'), 'a big one says in the chat how far it is, and the line goes when it is there', JSON.stringify(seenG.slice(0, 6)));
+    // Asked for again: the same copy, nothing sent twice.
+    const before = pc.of('mcp.give').length;
+    const { result: r2 } = await callG(pc, 'media_get', { id: item.id });
+    ok(r2 && r2.ok && r2.item.path === where && pc.parts === 3 && ranOf('media_get').length === 2, 'asked for again, the answer names the same copy and nothing is sent a second time', JSON.stringify(r2));
+    // ...but not on the server's own word: the PC was offered the slot it went to, and said it still has the file there.
+    const again = pc.of('mcp.give').slice(before);
+    ok(again.length === 1 && again[0].slot === offer.slot && again[0].size === REPORT_SERVER.length && pc.hadIt === 1, 'the PC is asked each time: the same slot is offered, and it answers that the file is there', JSON.stringify(again));
+    // The file is removed on the PC (by hand, or with the chat's folder): the next answer does not name a file that is not there.
+    pcDisk.delete(where);
+    const { result: r3 } = await callG(pc, 'media_get', { id: item.id });
+    ok(r3 && r3.ok && r3.item.path === where && pc.parts === 6 && pcDisk.has(where) && sha(pcDisk.get(where)) === sha(REPORT_SERVER), 'removed on the PC, it is sent again: the path the answer names is a file that is there', JSON.stringify({ r3, parts: pc.parts }));
+    pc.parts = 3;
+  }
+
+  // ── The PC's disk sets the pace: no further ahead of what it wrote than the window ──
+  {
+    const WINDOW = 4 * 1024 * 1024;
+    const bigFile = join(dir, 'upload-big.bin');
+    writeFileSync(bigFile, Buffer.alloc(7 * 1024 * 1024, 0x42));
+    const bigItem = mediaStore.addMediaFromPath({ path: bigFile, name: 'big.bin', project: 'proj' }).item;
+    // A PC that takes the pieces and does not say it wrote them (a disk that has stalled).
+    pc.behave.silent = true;
+    const partsBefore = pc.of('mcp.part').length;
+    const req = 'pace1';
+    pc.send({ type: 'mcp.call', chat: G, req, tool: 'media_get', args: { id: bigItem.id } });
+    await until(() => pc.of('mcp.part').filter(m => m.req === req).length >= WINDOW / 262144);
+    await sleep(400);
+    const sentSilent = pc.of('mcp.part').filter(m => m.req === req);
+    ok(sentSilent.length === WINDOW / 262144 && !pc.of('mcp.result').some(m => m.req === req), `a PC that does not say what it wrote is sent ${WINDOW / 1048576} MB and no more`, String(sentSilent.length));
+    // It writes again: the rest follows.
+    pc.behave.silent = false;
+    const st = pc.mem.get(`${req}:0`);
+    pc.send({ type: 'mcp.got', req, id: 0, received: st.received });
+    const done = await until(() => pc.of('mcp.result').find(m => m.req === req), 15000);
+    ok(done && done.result.ok && pcDisk.get(done.result.item.path).length === 7 * 1024 * 1024 && pc.of('mcp.part').length - partsBefore === 28, 'once it says so, the rest follows and the file is whole', JSON.stringify(done && done.result).slice(0, 200));
+    pc.parts = 3;
+  }
+
+  // ── media_list: no copies, no paths ──
+  {
+    const before = pc.of('mcp.give').length;
+    const { result: r } = await callG(pc, 'media_list', {});
+    ok(r && r.ok && r.items.length >= 2 && r.items.every(i => !('path' in i) && i.id && i.originalName) && /media_get/.test(r.note || '') && /Give PC/.test(r.note), 'media_list in a chat on a PC lists the items without a path, and says media_get brings one', JSON.stringify(r).slice(0, 400));
+    ok(pc.of('mcp.give').length === before && noServerPath(r), 'nothing is copied for a list, and no server path is in it');
+  }
+
+  // ── Over the limit: nothing is sent ──
+  {
+    pcGiveOverrides.media = 1000;
+    const before = pc.of('mcp.give').length;
+    const { result: r } = await callG(pc, 'media_get', { id: small.id });
+    const { result: big2 } = await callG(pc, 'media_get', { id: item.id });   // (brought before: still the copy it has)
+    delete pcGiveOverrides.media;
+    ok(small.size <= 1000 && r && r.ok && r.item.path.startsWith(pcRoot), 'under the limit it goes', JSON.stringify(r));
+    // A file over it that the PC does not have yet.
+    const huge = mediaStore.addMediaFromPath({ path: upload, name: 'second copy.pdf', project: 'proj' }).item;
+    pcGiveOverrides.media = 1000;
+    const b2 = pc.of('mcp.give').length;
+    const { result: no } = await callG(pc, 'media_get', { id: huge.id });
+    delete pcGiveOverrides.media;
+    ok(no && no.ok === false && /second copy\.pdf is 0\.7 MB; a file brought to a PC can be at most 0\.0 MB\. Nothing was sent\./.test(no.error) && pc.of('mcp.give').length === b2 && noServerPath(no) && Object.keys(no).join() === 'ok,error',
+      'over the limit: a plain error, checked on the server, and not a byte (nor an offer) is sent', JSON.stringify(no));
+    ok(big2 && big2.ok && pc.of('mcp.give').length >= before, 'what the PC already has is still named');
+  }
+
+  // ── The PC cannot take it ──
+  {
+    const again = mediaStore.addMediaFromPath({ path: upload, name: 'third.pdf', project: 'proj' }).item;
+    pc.behave.refuse = 'no-room'; pc.behave.detail = '1000000 bytes are needed, 5 are free';
+    const { result: no } = await callG(pc, 'media_get', { id: again.id });
+    pc.behave.refuse = '';
+    ok(no && no.ok === false && /Give PC has not enough room for third\.pdf \(0\.7 MB\): 1000000 bytes are needed, 5 are free/.test(no.error) && noServerPath(no) && pc.parts === 3 + 1, 'a PC without the room says so before anything is sent, and the chat is told in plain words', JSON.stringify(no));
+  }
+
+  // ── A job's artifacts and its log ──
+  {
+    const { result: r } = await callG(pc, 'worker_job', { job: 'j1' });
+    const where = r && r.artifacts && r.artifacts.path;
+    ok(r && r.ok && r.state === 'done' && r.tail === 'built ok\n' && typeof where === 'string' && where.startsWith(`${pcRoot}/.crundi-chats/${G}.files/`) && where.endsWith('/j1.tar.gz') && r.artifacts.onPc === 'Give PC' && r.artifacts.count === 2,
+      'worker_job in a chat on a PC: the artifacts are on that PC and the answer names them there', JSON.stringify(r));
+    ok(pcDisk.has(where) && sha(pcDisk.get(where)) === sha(ART) && !('log' in r) && /action "log"/.test(r.logNote || '') && noServerPath(r), 'the bytes are the server\'s; the log (a file on the server) is not named, its text is what the chat reads');
+    pcGiveOverrides.artifacts = 100;
+    const { result: over } = await callG(pc, 'worker_job', { job: 'j2' });
+    delete pcGiveOverrides.artifacts;
+    ok(over && over.ok && over.state === 'done' && !('path' in over.artifacts) && /at most/.test(over.artifacts.notBrought || '') && over.artifacts.count === 2 && noServerPath(over),
+      'artifacts over the limit: the job\'s state still stands, the files are not brought, and it says why (no path)', JSON.stringify(over));
+    // Cancelled: the answer holds the job in `job`. The same there: the artifacts on the PC, no log, nothing of the server's.
+    const leaksBefore = svcLog.filter(l => /named a place in the server's data folder/.test(l)).length;
+    const { result: can } = await callG(pc, 'worker_job', { job: 'j1', action: 'cancel' });
+    ok(can && can.ok && can.job && can.job.state === 'done' && can.job.artifacts.path === where && can.job.artifacts.onPc === 'Give PC' && !('log' in can.job) && /action "log"/.test(can.job.logNote || '') && noServerPath(can) && !JSON.stringify(can).includes('(a file on the server)'),
+      'worker_job cancel (the job is inside the answer): its artifacts are named on the PC, its log is left out, and nothing is put in their place', JSON.stringify(can));
+    ok(svcLog.filter(l => /named a place in the server's data folder/.test(l)).length === leaksBefore, '...and nothing is logged as a place of the server\'s that got out');
+    const { result: exp } = await callG(pc, 'worker_job', { job: 'jx' });
+    const { result: none } = await callG(pc, 'worker_job', { job: 'j0' });
+    ok(exp && exp.ok && exp.artifacts.expired === true && !('path' in exp.artifacts) && none && none.ok && none.artifacts === null && noServerPath(exp) && noServerPath(none), 'artifacts that are gone, or a job with none: nothing is sent and no path is named');
+  }
+
+  // ── Places on the server that are of no use on a PC ──
+  {
+    const { result: sg } = await callG(pc, 'skill_get', { name: 'pdf' });
+    const { result: sl } = await callG(pc, 'skill_list', {});
+    const { result: ls } = await callG(pc, 'list_services', {});
+    ok(sg && sg.ok && !('path' in sg) && sg.files.map(f => f.path).join() === 'SKILL.md,scripts/run.py' && /skill_get/.test(sg.note || '') && noServerPath(sg), 'skill_get: the skill\'s folder on the server is not named; its files (relative) still are', JSON.stringify(sg));
+    ok(sl && sl.ok && sl.scopes.every(x => !('path' in x) && x.scope) && noServerPath(sl), 'skill_list: no folder of the server\'s', JSON.stringify(sl));
+    ok(ls && ls.ok && ls.services[0].key === 'proj::web' && !('projectPath' in ls.services[0]) && noServerPath(ls), 'list_services: the service is listed, where it is kept on the server is not', JSON.stringify(ls));
+    // Any other tool: a path in the chat's project is named as the chat has it; one in the server's data is taken out.
+    const { result: any } = await callG(pc, 'kanban_list', {});
+    ok(any && any.where === 'src/app.js' && any.spaced === '(a file on the server)' && any.mine === 'docs/my notes.md' && /^See docs\/plan\.md\. The board is kept in \(a file on the server\), and /.test(any.text) && any.text.endsWith(`, and ${proj}-other is another folder.`) && any.list[0] === '(a file on the server)',
+      'any other tool: a path in the project is named as the chat has it (relative to its folder), one in the server\'s data folder is taken out', JSON.stringify(any));
+    const { result: err } = await callG(pc, 'kanban_get_task', {});
+    ok(err && err.ok === false && err.error === 'Not a file: missing.txt (looked in (a file on the server))' && noServerPath(err), 'an error that names such places is put the same way', JSON.stringify(err));
+  }
+
+  // ── A link that drops while a file is on its way to the PC ──
+  {
+    const fourth = mediaStore.addMediaFromPath({ path: upload, name: 'dropped.pdf', project: 'proj' }).item;
+    const mem = pc.mem;
+    pc.parts = 0; pc.behave.dropAfter = 1;
+    const req = 'drop1';
+    const ranBefore = ranOf('media_get').length;
+    pc.send({ type: 'mcp.call', chat: G, req, tool: 'media_get', args: { id: fourth.id } });
+    await until(() => pc.closed);
+    const half = mem.get(`${req}:0`);
+    ok(half && half.received === 262144 && !half.done, 'the link drops after the first piece');
+    // Back: the worker lists its chat, and sends the call it has no answer to again (the same req).
+    const pc2 = givePc(kg.key, { chats: [{ chat: G, running: true, outBytes: 0 }], mem });
+    await pc2.ready; await until(() => pc2.of('welcome')[0]);
+    pc2.send({ type: 'chat.attach', chat: G, from: 0 });
+    pc2.send({ type: 'mcp.call', chat: G, req, tool: 'media_get', args: { id: fourth.id } });
+    const done = await until(() => pc2.of('mcp.result').find(m => m.req === req), 15000);
+    const again = pc2.of('mcp.give').find(m => m.req === req);
+    ok(done && done.result.ok && pcDisk.has(done.result.item.path) && sha(pcDisk.get(done.result.item.path)) === sha(REPORT_SERVER), 'the file is whole on the PC after the link came back', JSON.stringify(done && done.result).slice(0, 300));
+    ok(again && again.slot === half.slot && pc2.of('mcp.part').filter(m => m.req === req)[0].off === 262144 && pc2.parts === 2, 'it was offered again and carried on from the byte the PC had: a drop costs one piece, not the file', JSON.stringify({ off: (pc2.of('mcp.part')[0] || {}).off, parts: pc2.parts }));
+    ok(ranOf('media_get').length === ranBefore + 1, 'the tool ran once, not again for the call sent a second time');
+    pc = pc2;
+  }
+
+  // ── Widgets: the PC's folder is what the chat edits ──
+  {
+    const wdir = widgetStore.sourceDir('proj', 'build-status');
+    ok(wdir === join(proj, '.crundi', 'widgets', 'build-status'), 'on the server a project widget\'s files are in the project\'s .crundi/widgets/<id>');
+    // Opened with what the call carries; the PC has no folder for it yet.
+    const { result: o } = await callG(pc, 'widget_open', { id: 'build-status', html: '<b>from the call</b>', manifest: { title: 'Build' }, pcSource: '/etc' });
+    const asked = pc.needs.at(-1);
+    ok(o && o.ok && o.sourceDir === '.crundi/widgets/build-status' && noServerPath(o),
+      'widget_open in a chat on a PC names the widget\'s folder as the chat has it, in its own project folder', JSON.stringify(o));
+    // What to do next, as it is on a PC: no "edit the files in sourceDir; the widget reloads on save".
+    ok(o.next.length === 1 && o.next[0] === 'Write the widget\'s files in .crundi/widgets/build-status/ on this PC: they are used at the next widget_open, widget_get or widget_render (nothing reloads on save here). Call widget_render to see it before you say it is done.',
+      'its "next" says what is true on a PC: where to write the files, and when they are used', JSON.stringify(o.next));
+    const { result: o0 } = await callG(pc, 'widget_open', { id: 'no-html-yet' });
+    ok(o0 && o0.ok && o0.next[0] === 'Write .crundi/widgets/no-html-yet/index.html (a body fragment: markup, <style>, <script>). On this PC; it is used at the next widget_open, widget_get or widget_render.' && noServerPath(o0),
+      '...and for a widget with no markup yet: write it on this PC, used at the next widget call (nothing "hot-reloads")', JSON.stringify(o0.next));
+    ok(asked && asked.path === '.crundi/widgets/build-status' && asked.folder === true && asked.chat === G && Array.isArray(o.onPc) && /there is no \.crundi\/widgets\/build-status on this PC yet/.test(o.onPc[0]),
+      'the PC was asked for that folder first; it has none, and the answer says so and what the widget is made of meanwhile', JSON.stringify({ asked, onPc: o.onPc }));
+    ok(widgetSeen.at(-1).pcSource === '', 'a chat cannot say where the "PC\'s folder" is: that is the server\'s to fetch');
+    ok(readFileSync(join(wdir, 'index.html'), 'utf8') === '<b>from the call</b>', '(the server now has what the call carried)');
+
+    // The chat writes its own files on the PC. The server's copy at the same place is the decoy.
+    pcFolders.set('.crundi/widgets/build-status', { name: 'build-status', tar: await tarOf({ 'index.html': '<b>made on the PC</b>', 'fixtures/empty.json': '{}' }) });
+    const { result: rr } = await callG(pc, 'widget_render', { id: 'build-status' });
+    const seen = widgetSeen.at(-1);
+    ok(rr && rr.ok && rr.content[1].type === 'image' && /the widget's files are the ones in \.crundi\/widgets\/build-status on this PC/.test(rr.content.at(-1).text) && noServerPath(rr),
+      'widget_render: the picture comes back, and the answer says whose files were drawn', JSON.stringify(rr).slice(0, 500));
+    ok(readFileSync(join(wdir, 'index.html'), 'utf8') === '<b>made on the PC</b>' && readFileSync(join(wdir, 'fixtures', 'empty.json'), 'utf8') === '{}',
+      'what was drawn is the PC\'s file: the server\'s own copy at that place was not the one used');
+    ok(JSON.parse(readFileSync(join(wdir, 'widget.json'), 'utf8')).title === 'Build', 'what only the server has (the manifest an earlier call carried) is left as it is');
+    ok(seen.pcSource.startsWith(join(dataDir, 'chat-media', G, 'pc')) && seen.had.join() === 'fixtures,index.html' && !existsSync(seen.pcSource), 'the tool was given the copy the server fetched, and the copy is gone afterwards', JSON.stringify(seen));
+    const { result: g1 } = await callG(pc, 'widget_get', { id: 'build-status', withSqlite: true });
+    ok(g1 && g1.ok && g1.fromPc === 2 && g1.sourceDir === '.crundi/widgets/build-status' && g1.onPc.some(t => /file, sqlite or command reads the SERVER's project folder/.test(t)) && noServerPath(g1),
+      'a source that reads a file or a database: the answer says it reads the server\'s project folder, not this PC\'s', JSON.stringify(g1.onPc));
+    // What a call carries for a file the PC's folder holds: refused, nothing changed, and said where to edit it.
+    // (It was applied on the server and then replaced by the PC's older file at the next widget call, with no word of it.)
+    {
+      const ws = widgetSeen.length;
+      const { result: no } = await callG(pc, 'widget_open', { id: 'build-status', html: '<b>inline v3</b>' });
+      ok(no && no.ok === false && /^widget_open was not run, and nothing was changed: it gave html, but \.crundi\/widgets\/build-status\/index\.html is on Give PC, and the files in that folder are what this widget is built from in this chat/.test(no.error) && /Edit that file on this PC and call widget_open without it, or remove it there first\.$/.test(no.error),
+        'widget_open with html while the PC\'s folder holds index.html: refused, and it says to edit the file on the PC', JSON.stringify(no));
+      ok(widgetSeen.length === ws && readFileSync(join(wdir, 'index.html'), 'utf8') === '<b>made on the PC</b>' && slotsOfG().length === 0 && noServerPath(no), '...the tool was not run, the widget is as it was, and the copy fetched for the check is gone');
+      const { result: no2 } = await callG(pc, 'widget_open', { id: 'build-status', fixtures: { empty: { a: 1 }, other: {} }, manifest: { title: 'B2' } });
+      ok(no2 && no2.ok === false && /it gave fixtures\.empty, but \.crundi\/widgets\/build-status\/fixtures\/empty\.json is on Give PC/.test(no2.error) && widgetSeen.length === ws, 'the same for a fixture the folder holds (the manifest and the other fixture, which it does not hold, are not what is refused)', JSON.stringify(no2));
+      // What the folder does NOT hold is taken from the call as before.
+      const { result: yes } = await callG(pc, 'widget_open', { id: 'build-status', manifest: { title: 'Build 2' } });
+      ok(yes && yes.ok && JSON.parse(readFileSync(join(wdir, 'widget.json'), 'utf8')).title === 'Build 2' && readFileSync(join(wdir, 'index.html'), 'utf8') === '<b>made on the PC</b>', 'a manifest in the call, while the PC\'s folder has none: applied', JSON.stringify(yes).slice(0, 200));
+    }
+    // A file the chat removes from its folder on the PC goes from the widget too; what the server made itself stays.
+    {
+      pcFolders.set('.crundi/widgets/build-status', { name: 'build-status', tar: await tarOf({ 'index.html': '<b>made on the PC</b>', 'fixtures/empty.json': '{}', 'extra.css': 'b{color:red}', 'img/logo.svg': '<svg/>' }) });
+      const { result: a1 } = await callG(pc, 'widget_get', { id: 'build-status' });
+      ok(a1 && a1.ok && a1.fromPc === 4 && !('removedWithPc' in a1) && existsSync(join(wdir, 'extra.css')) && existsSync(join(wdir, 'img', 'logo.svg')), 'files added on the PC are in the widget at the next widget call');
+      pcFolders.set('.crundi/widgets/build-status', { name: 'build-status', tar: await tarOf({ 'index.html': '<b>made on the PC</b>' }) });
+      const { result: a2 } = await callG(pc, 'widget_get', { id: 'build-status' });
+      ok(a2 && a2.ok && a2.fromPc === 1 && !existsSync(join(wdir, 'extra.css')) && !existsSync(join(wdir, 'img')) && !existsSync(join(wdir, 'fixtures', 'empty.json')) && existsSync(join(wdir, 'index.html')),
+        'files removed from the folder on the PC are removed from the widget on the server (and a folder that leaves empty)', JSON.stringify(a2));
+      ok(JSON.stringify([...a2.removedWithPc].sort()) === '["extra.css","fixtures/empty.json","img/logo.svg"]' && a2.onPc.some(t => /^Removed from the widget, because they are no longer in \.crundi\/widgets\/build-status on this PC: /.test(t)) && JSON.parse(readFileSync(join(wdir, 'widget.json'), 'utf8')).title === 'Build 2',
+        '...the answer says which, and what the server made itself (the manifest a call carried) is not touched', JSON.stringify(a2.onPc));
+      const { result: a3 } = await callG(pc, 'widget_get', { id: 'build-status' });
+      ok(a3 && a3.ok && !('removedWithPc' in a3), 'nothing is removed twice');
+    }
+    // The whole folder removed on the PC is the same as an emptied one: what this chat brought goes from the widget, and it is said.
+    {
+      const dirOf = (id) => widgetStore.sourceDir('proj', id);
+      pcFolders.set('.crundi/widgets/gone-folder', { name: 'gone-folder', tar: await tarOf({ 'index.html': '<b>PC v1</b>', 'a.css': 'b{}' }) });
+      const { result: g0 } = await callG(pc, 'widget_open', { id: 'gone-folder', manifest: { title: 'G' } });
+      ok(g0 && g0.ok && g0.fromPc === 2 && readFileSync(join(dirOf('gone-folder'), 'index.html'), 'utf8') === '<b>PC v1</b>' && widgetSeen.at(-1).pcBy === G, 'a widget built from the PC\'s folder (the tool is told which chat brought it)', JSON.stringify(g0).slice(0, 200));
+      pcFolders.delete('.crundi/widgets/gone-folder');
+      const { result: g1 } = await callG(pc, 'widget_get', { id: 'gone-folder' });
+      ok(g1 && g1.ok && widgetSeen.at(-1).pcGone === true && widgetSeen.at(-1).pcSource === '' && !existsSync(join(dirOf('gone-folder'), 'index.html')) && !existsSync(join(dirOf('gone-folder'), 'a.css')) && existsSync(join(dirOf('gone-folder'), 'widget.json')),
+        'the whole folder removed on the PC: what the PC brought is removed from the widget, as when the folder is emptied (what the server made stays)', JSON.stringify(g1).slice(0, 300));
+      ok(JSON.stringify([...(g1.removedWithPc || [])].sort()) === '["a.css","index.html"]' && !('fromPc' in g1) && g1.onPc.some(t => /there is no \.crundi\/widgets\/gone-folder on this PC any more, so the widget is what its calls carried/.test(t)) && g1.onPc.some(t => /^Removed from the widget, because they are no longer in \.crundi\/widgets\/gone-folder on this PC: /.test(t)),
+        '...and the answer says so: no folder on this PC any more, and which files went', JSON.stringify(g1.onPc));
+      const { result: g2 } = await callG(pc, 'widget_get', { id: 'gone-folder' });
+      ok(g2 && g2.ok && !('removedWithPc' in g2) && /on this PC yet/.test(g2.onPc[0]), 'nothing more is removed after that');
+
+      // A file is removed only while the server's copy is still the one the PC brought. Three ways it is not:
+      // (a) the folder was removed on the PC, then html was given in a call, then other files written on the PC.
+      pcFolders.set('.crundi/widgets/seq-a', { name: 'seq-a', tar: await tarOf({ 'index.html': '<b>PC first</b>' }) });
+      await callG(pc, 'widget_open', { id: 'seq-a' });
+      await callG(pc, 'widget_get', { id: 'seq-a' });
+      pcFolders.delete('.crundi/widgets/seq-a');
+      const { result: sa1 } = await callG(pc, 'widget_open', { id: 'seq-a', html: '<b>given in the call</b>' });
+      pcFolders.set('.crundi/widgets/seq-a', { name: 'seq-a', tar: await tarOf({ 'style.css': 'b{}' }) });
+      const { result: sa2 } = await callG(pc, 'widget_get', { id: 'seq-a' });
+      ok(sa1 && sa1.ok && !('removedWithPc' in sa1) && sa2 && sa2.ok && readFileSync(join(dirOf('seq-a'), 'index.html'), 'utf8') === '<b>given in the call</b>' && existsSync(join(dirOf('seq-a'), 'style.css')) && !('removedWithPc' in sa2),
+        '(a) folder removed on the PC, html given in a call, then only style.css written on the PC: the html the call gave stays', JSON.stringify({ sa1: sa1 && sa1.removedWithPc, sa2: sa2 && sa2.removedWithPc, has: existsSync(join(dirOf('seq-a'), 'index.html')) }));
+      // (b) a rollback, then index.html removed on the PC as the rollback's note says.
+      pcFolders.set('.crundi/widgets/seq-b', { name: 'seq-b', tar: await tarOf({ 'index.html': '<b>PC v2</b>', 'notes.txt': 'n' }) });
+      await callG(pc, 'widget_open', { id: 'seq-b' });
+      const { result: sb1 } = await callG(pc, 'widget_rollback', { id: 'seq-b', version: 1 });
+      pcFolders.set('.crundi/widgets/seq-b', { name: 'seq-b', tar: await tarOf({ 'notes.txt': 'n' }) });
+      const { result: sb2 } = await callG(pc, 'widget_get', { id: 'seq-b' });
+      ok(sb1 && sb1.ok && sb2 && sb2.ok && readFileSync(join(dirOf('seq-b'), 'index.html'), 'utf8') === '<b>rolled back to v1</b>' && !('removedWithPc' in sb2),
+        '(b) a rollback, then index.html removed on the PC as its note says: the rolled-back file stays', JSON.stringify(sb2).slice(0, 300));
+      // ...and the same when the whole folder is removed instead.
+      pcFolders.delete('.crundi/widgets/seq-b');
+      const { result: sb3 } = await callG(pc, 'widget_get', { id: 'seq-b' });
+      ok(sb3 && sb3.ok && readFileSync(join(dirOf('seq-b'), 'index.html'), 'utf8') === '<b>rolled back to v1</b>' && JSON.stringify(sb3.removedWithPc) === '["notes.txt"]', '...also when the whole folder is then removed there (only what is still the PC\'s copy goes)', JSON.stringify(sb3.removedWithPc));
+      // (c) made global, html given while global, put back in the project, then index.html removed on the PC as the note says.
+      pcFolders.set('.crundi/widgets/seq-c', { name: 'seq-c', tar: await tarOf({ 'index.html': '<b>PC old</b>', 'x.txt': 'x' }) });
+      await callG(pc, 'widget_open', { id: 'seq-c' });
+      const { result: sc1 } = await callG(pc, 'widget_scope', { id: 'seq-c', global: true });
+      const { result: sc2 } = await callG(pc, 'widget_open', { id: 'seq-c', html: '<b>newer, given while global</b>' });
+      const { result: sc3 } = await callG(pc, 'widget_scope', { id: 'seq-c', global: false });
+      ok(sc1 && sc1.ok && sc2 && sc2.ok && sc3 && sc3.ok && sc3.scope === 'project' && readFileSync(join(dirOf('seq-c'), 'index.html'), 'utf8') === '<b>newer, given while global</b>', '(the widget went global, was given new html there, and came back: the project\'s folder has the newer html)', JSON.stringify([sc1 && sc1.ok, sc2 && (sc2.ok || sc2.error), sc3 && (sc3.ok || sc3.error)]));
+      pcFolders.set('.crundi/widgets/seq-c', { name: 'seq-c', tar: await tarOf({ 'x.txt': 'x' }) });
+      const { result: sc4 } = await callG(pc, 'widget_get', { id: 'seq-c' });
+      ok(sc4 && sc4.ok && readFileSync(join(dirOf('seq-c'), 'index.html'), 'utf8') === '<b>newer, given while global</b>' && !('removedWithPc' in sc4),
+        '(c) then index.html removed on the PC as the note says: the newer html stays', JSON.stringify(sc4).slice(0, 300));
+
+      // Another chat, on another PC that has no such folder, only looks: nothing of what THIS chat brought is removed.
+      pcFolders.set('.crundi/widgets/shared-one', { name: 'shared-one', tar: await tarOf({ 'index.html': '<b>built by the first chat</b>', 'app.js': '1' }) });
+      await callG(pc, 'widget_open', { id: 'shared-one' });
+      const k2 = joinPc('Second PC', 'dev-second');
+      const pcB = givePc(k2.key, { folders: new Map() });
+      await pcB.ready; await until(() => pcB.of('welcome')[0]);
+      const H = (await ui.create('proj', { where: `worker:${k2.id}`, sessionMode: 'new' })).id;
+      await until(() => pcB.of('chat.spawn', H)[0]);
+      pcB.send({ type: 'chat.started', chat: H, pid: 603 });
+      await until(() => svc.chats.view(H)?.state === 'running');
+      const { result: other } = await callG(pcB, 'widget_get', { id: 'shared-one' }, { chat: H });
+      ok(other && other.ok && widgetSeen.at(-1).pcGone === true && widgetSeen.at(-1).pcBy === H && !('removedWithPc' in other) && readFileSync(join(dirOf('shared-one'), 'index.html'), 'utf8') === '<b>built by the first chat</b>' && existsSync(join(dirOf('shared-one'), 'app.js')),
+        'another chat whose PC has no such folder reads the widget: nothing the first chat brought is removed', JSON.stringify(other).slice(0, 300));
+      ui.close(H);
+      try { pcB.ws.close(); } catch { /* gone */ }
+    }
+    // Tools that read nothing of the folder do not fetch it.
+    const nb = pc.needs.length;
+    const { result: sd } = await callG(pc, 'widget_set_data', { id: 'build-status', value: 1 });
+    const { result: rb } = await callG(pc, 'widget_rollback', { id: 'build-status', version: 1 });
+    ok(sd && sd.ok && pc.needs.length === nb && rb && rb.ok && /Rolled back on the server\. If \.crundi\/widgets\/build-status on this PC still holds the newer files/.test((rb.onPc || []).join(' ')),
+      'pushed data needs no folder; a rollback says the PC\'s own files are not rolled back', JSON.stringify(rb));
+    // A folder too large for a widget: the tool is not run on the server's copy in its place.
+    pcFolders.set('.crundi/widgets/too-big', { error: 'too-large', size: 30 * 1048576, name: 'too-big' });
+    const wb = widgetSeen.length;
+    const { result: tb } = await callG(pc, 'widget_get', { id: 'too-big' });
+    ok(tb && tb.ok === false && /widget_get was not run: the widget's folder on Give PC could not be brought to the server\. .*30 MB; a widget's folder can be at most 20 MB/.test(tb.error) && widgetSeen.length === wb && noServerPath(tb),
+      'a folder on the PC that cannot be brought: the tool is not run (never on the server\'s copy instead), and says why', JSON.stringify(tb));
+    // A global widget: its files are in the server's own data, in no project folder. Nothing on the PC is read for
+    // it or laid over it, ONE note says so, and leaving its folder out is by design, not a leak to log.
+    {
+      ok(widgetStore.upsert(widgetStore.GLOBAL, 'everywhere', { title: 'Everywhere', slot: 'cell' }).ok && widgetStore.resolveScope('proj', 'everywhere') === widgetStore.GLOBAL, '(a global widget is on record)');
+      pcFolders.set('.crundi/widgets/everywhere', { name: 'everywhere', tar: await tarOf({ 'index.html': 'a folder of that name on the PC' }) });
+      const leaks = svcLog.filter(l => /named a place in the server's data folder/.test(l)).length;
+      const needsBefore = pc.needs.length;
+      const { result: gl } = await callG(pc, 'widget_get', { id: 'everywhere' });
+      ok(gl && gl.ok && !('sourceDir' in gl) && pc.needs.length === needsBefore && widgetSeen.at(-1).pcSource === '' && !('fromPc' in gl), 'a global widget: the PC is not asked for a folder, and none is laid over it', JSON.stringify(gl));
+      ok(gl.onPc.length === 1 && /^This widget is global: its files are kept on the server, in no project folder, and nothing on this PC is read for it \(not \.crundi\/widgets\/everywhere either\)\. From this chat it is changed by what a call carries/.test(gl.onPc[0]) && !/the widget's files are the ones in/.test(JSON.stringify(gl)) && gl.next[0].startsWith('Give its markup with widget_open html'),
+        '...one note says what is so, and what to do next agrees with it', JSON.stringify({ onPc: gl.onPc, next: gl.next }));
+      ok(noServerPath(gl) && !JSON.stringify(gl).includes('(a file on the server)') && svcLog.filter(l => /named a place in the server's data folder/.test(l)).length === leaks, '...no place of the server\'s is in it, and leaving its folder out is not logged as a leak');
+      // Made global from a PC chat: the PC's folder is brought up once more for that call, and not read after it.
+      const { result: sc } = await callG(pc, 'widget_scope', { id: 'build-status', global: true });
+      ok(sc && sc.ok && sc.scope === 'global' && !('sourceDir' in sc) && !('leftInProject' in sc) && !/sourceDir|leftInProject/.test(sc.note) && /^Now global: .* Its files were copied into Crundi's own data on the server \(with what was in \.crundi\/widgets\/build-status on this PC, brought up once more for this call\)/.test(sc.note)
+        && sc.onPc.length === 1 && /^This widget is global: /.test(sc.onPc[0]) && noServerPath(sc) && !JSON.stringify(sc).includes('(a file on the server)'),
+        'widget_scope to global from a PC chat: the tool\'s own note is put in the PC\'s terms and agrees with the one note beside it', JSON.stringify(sc));
+      // Back in its project: the folder on the PC counts again, and the answer says so.
+      const { result: sp } = await callG(pc, 'widget_scope', { id: 'build-status', global: false });
+      ok(sp && sp.ok && sp.scope === 'project' && sp.sourceDir === '.crundi/widgets/build-status' && /^Back in its project only: on the server/.test(sp.note) && sp.onPc.length === 1 && /are laid over the widget at the next widget_open, widget_get or widget_render/.test(sp.onPc[0]) && noServerPath(sp),
+        'widget_scope back to the project: the folder is named as the chat has it, and it says the PC\'s files are laid over it at the next widget call', JSON.stringify(sp));
+    }
+  }
+
+  // (The stub above answers in widget-api.js's and workers-jobs.js's own words and shapes: held to the sources, so a change there shows here.)
+  {
+    const api = readFileSync(new URL('../src/widget-api.js', import.meta.url), 'utf8');
+    const jobs = readFileSync(new URL('../src/workers-jobs.js', import.meta.url), 'utf8');
+    ok(api.includes("next.push('Edit the files in sourceDir; the widget reloads on save. Call widget_render to see it before you say it is done.')") && api.includes("(a body fragment: markup, <style>, <script>). It hot-reloads on save.`)")
+      && api.includes("store.mergeSourceFrom(alias, id, a.pcSource ? String(a.pcSource) : null, { by: typeof a.pcBy === 'string' ? a.pcBy : '' })") && api.includes('const gone = pc.from.removed.filter((f) => !anew.includes(f));') && api.includes('if (gone.length) r.removedWithPc = gone;') && api.includes('if (pc.came) r.fromPc = pc.from.files;') && /if \(FINISHED\.has\(j\.state\)\) return \{ ok: true, job: view\(j\) \};/.test(jobs) && /return \{ ok: true, job: view\(j\) \};\n  \}/.test(jobs),
+      'the widget tool\'s "next" lines, its laying of the PC\'s folder over the source, and the shape of a cancelled job are as the checks above take them to be');
+  }
+
+  // ── What the tools say of themselves in a chat on a PC ──
+  {
+    pc.send({ type: 'mcp.list', chat: G, req: 'tools1' });
+    const t = await until(() => pc.of('mcp.tools').find(m => m.req === 'tools1'));
+    const d = (n) => (t.tools.find(x => x.name === n) || {}).description || '';
+    ok(/brings a copy of that one file to this PC/.test(d('media_list')) && !/absolute on-disk path/.test(d('media_list')) && /where it is HERE/.test(d('media_get')) && /copy of the job's files on this PC/.test(d('worker_job')) && /on this PC/.test(d('widget_open')),
+      'the tool list of a chat on a PC says what the paths are there', d('media_list').slice(0, 200));
+    // widget_scope's own words speak of a "new sourceDir in the result": in a PC chat the answer has none.
+    ok(/^Make a widget global, or put a global one back in its project\./.test(d('widget_scope')) && !/sourceDir/.test(d('widget_scope')) && /nothing on this PC is read for the widget, no folder is named in the answer/.test(d('widget_scope')) && /are laid over it at the next widget_open, widget_get or widget_render/.test(d('widget_scope')),
+      'widget_scope says what is so in a chat on a PC: no sourceDir, nothing on the PC read once it is global', d('widget_scope'));
+    const plain = (await import('../src/mcp-tools.js')).listedTools({ inChat: true }).find(x => x.name === 'widget_scope');
+    ok(plain && /new sourceDir in the result/.test(plain.description), '(a chat on the server is still told of the new sourceDir, which it gets)');
+  }
+
+  // ── An older worker: plain words, nothing of the server's handed out ──
+  {
+    const ko = joinPc('Older PC', 'dev-older');
+    const older = givePc(ko.key, { caps: ['info', 'terminal', 'pause', 'jobs', 'chats', 'source-errors', 'mcp-files'] });
+    await older.ready; await until(() => older.of('welcome')[0]);
+    const O = (await ui.create('proj', { where: `worker:${ko.id}`, sessionMode: 'new' })).id;
+    await until(() => older.of('chat.spawn', O)[0]);
+    older.send({ type: 'chat.started', chat: O, pid: 602 });
+    await until(() => svc.chats.view(O)?.state === 'running');
+    const { result: mg } = await callG(older, 'media_get', { id: item.id }, { chat: O });
+    ok(mg && mg.ok === false && mg.error === 'media_get needs the worker on Older PC to be updated: it cannot take files from the server yet. Nothing was sent, and no path on the server is given in its place.' && noServerPath(mg),
+      'media_get with a worker from before this: it says the worker needs updating, and gives no path', JSON.stringify(mg));
+    const { result: ml } = await callG(older, 'media_list', {}, { chat: O });
+    const { result: wj } = await callG(older, 'worker_job', { job: 'j1' }, { chat: O });
+    ok(ml && ml.ok && ml.items.every(i => !('path' in i)) && wj && wj.ok && wj.state === 'done' && !('path' in wj.artifacts) && /needs the worker on Older PC to be updated/.test(wj.artifacts.notBrought) && !('log' in wj) && noServerPath(ml) && noServerPath(wj),
+      'media_list and worker_job there: answered, with no path of the server\'s', JSON.stringify(wj.artifacts));
+    const wn = older.needs.length;
+    const { result: wo } = await callG(older, 'widget_open', { id: 'older-one', html: '<i>x</i>' }, { chat: O });
+    ok(wo && wo.ok && !('sourceDir' in wo) && older.needs.length === wn && /its worker needs updating before files on this PC are used for a widget/.test(wo.onPc[0]) && /widget_open with html, manifest and fixtures/.test(wo.onPc[0]) && noServerPath(wo)
+      && wo.next[0] === 'Change it with widget_open (html, manifest, fixtures) and widget_set_data. Call widget_render to see it before you say it is done.',
+      'a widget there: no folder is named or fetched, and the answer says what does work (what a call carries, pushed data)', JSON.stringify(wo));
+    ok(older.of('mcp.give').length === 0, 'that worker is never sent the new messages');
+    ui.close(O);
+    try { older.ws.close(); } catch { /* gone */ }
+  }
+  ui.close(G);
+  try { pc.ws.close(); } catch { /* gone */ }
+  pathToolStub = null;
 }
 
 ui.closeAll();

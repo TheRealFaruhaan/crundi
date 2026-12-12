@@ -24,7 +24,7 @@ class FactoryLiveTest {
         assertEquals("working", w[0].state)
         assertEquals("c3", w[0].chatId)
         assertTrue(w[2].blocked)
-        // A job the Manager handed out says so, as the web's strip.
+        // A job the Director handed out says so, as the web's strip.
         assertEquals("Job: Move Downloads.kt onto the API client and drop we…", w[3].what)
         // Nobody is at work while it is crashed or paused.
         assertTrue(LiveRun.working(PlanningFakes.runCrashed).isEmpty())
@@ -49,7 +49,7 @@ class FactoryLiveTest {
     }
 
     @Test fun needsYouSaysOneThingWithItsButton() {
-        assertEquals(LiveRun.Needs(LiveRun.Tone.You, "The Manager is talking to you in its chat.", LiveRun.Act.OpenManager, "Open its chat"), LiveRun.needs(live))
+        assertEquals(LiveRun.Needs(LiveRun.Tone.You, "The Director is talking to you in its chat.", LiveRun.Act.OpenManager, "Open its chat"), LiveRun.needs(live))
         val crashed = LiveRun.needs(PlanningFakes.runCrashed)!!
         assertEquals(LiveRun.Act.Recover, crashed.act)
         assertEquals("It stopped: the server restarted mid-turn. Recover picks it up where it was.", crashed.text)
@@ -62,7 +62,7 @@ class FactoryLiveTest {
         assertEquals(LiveRun.Act.Answer, LiveRun.needs(ask)?.act)
         val usage = live.copy(waitingOn = "usage", paused = JsonObject(mapOf("by" to JsonPrimitive("usage"))))
         assertEquals(LiveRun.Act.Resume, LiveRun.needs(usage)?.act)
-        assertEquals("Paused by the Manager: waiting for CI", LiveRun.needs(live.copy(waitingOn = "paused", paused = JsonObject(mapOf("by" to JsonPrimitive("manager"), "reason" to JsonPrimitive("waiting for CI")))))?.text)
+        assertEquals("Paused by the Director: waiting for CI", LiveRun.needs(live.copy(waitingOn = "paused", paused = JsonObject(mapOf("by" to JsonPrimitive("manager"), "reason" to JsonPrimitive("waiting for CI")))))?.text)
         assertNull(LiveRun.needs(live.copy(waitingOn = "")))
     }
 
@@ -70,8 +70,8 @@ class FactoryLiveTest {
         fun p(vararg kv: Pair<String, Any>) = JsonObject(kv.associate { (k, v) -> k to (if (v is Boolean) JsonPrimitive(v) else JsonPrimitive(v.toString())) })
         assertEquals("Paused.", LiveRun.pausedText(p("by" to "person")))
         assertEquals("Paused; it carries on by itself when the usage window resets.", LiveRun.pausedText(p("by" to "person", "resumeOnReset" to true, "mode" to "now")))
-        assertEquals("Paused by the Manager.", LiveRun.pausedText(p("by" to "manager")))
-        assertEquals("Paused by the Manager: headroom; it carries on by itself when the usage window resets.", LiveRun.pausedText(p("by" to "manager", "reason" to "headroom", "resumeOnReset" to true)))
+        assertEquals("Paused by the Director.", LiveRun.pausedText(p("by" to "manager")))
+        assertEquals("Paused by the Director: headroom; it carries on by itself when the usage window resets.", LiveRun.pausedText(p("by" to "manager", "reason" to "headroom", "resumeOnReset" to true)))
         assertEquals("Paused: usage reached the limit set for this run; it carries on by itself after the window resets.", LiveRun.pausedText(p("by" to "usage")))
         assertEquals(LiveRun.pausedText(p("by" to "person", "resumeOnReset" to true)), LiveRun.needs(live.copy(waitingOn = "paused", paused = p("by" to "person", "resumeOnReset" to true)))?.text)
     }
@@ -89,7 +89,7 @@ class FactoryLiveTest {
         val old = CrundiJson.decodeFromString(FactoryRun.serializer(), """{"id":"r1","status":"running"}""")
         assertTrue(old.loops.isEmpty())
         assertNull(old.caps)
-        val r = CrundiJson.decodeFromString(FactoryRun.serializer(), """{"id":"r1","status":"waiting","loops":[{"edgeId":"e4","from":"Planner","to":"Manager","maxRounds":3,"used":3,"reopened":1},{"edgeId":"e22","from":"Approved?","to":"Which workers?","maxRounds":3,"used":0}],"caps":{"maxMinutes":240,"usedMinutes":61,"maxHandoffs":200,"handoffs":12}}""")
+        val r = CrundiJson.decodeFromString(FactoryRun.serializer(), """{"id":"r1","status":"waiting","loops":[{"edgeId":"e4","from":"Planner","to":"Director","maxRounds":3,"used":3,"reopened":1},{"edgeId":"e22","from":"Approved?","to":"Which workers?","maxRounds":3,"used":0}],"caps":{"maxMinutes":240,"usedMinutes":61,"maxHandoffs":200,"handoffs":12}}""")
         assertTrue(r.loops[0].usedUp)
         assertFalse(r.loops[1].usedUp)
         assertEquals("61 of 240 min · 12 of 200 handoffs · 2 loops, 1 used up", RunLimits.summary(r))
@@ -140,7 +140,7 @@ class FactoryLiveTest {
         assertEquals("Reading a.kt", r.employees["e"]?.activity?.text)
         assertTrue(r.employees["e"]!!.held)
         assertEquals("Tester", r.waitingForSeat[0].employee)
-        assertEquals("Held by the Manager", LiveRun.working(r)[0].what)
+        assertEquals("Held by the Director", LiveRun.working(r)[0].what)
         val old = CrundiJson.decodeFromString(FactoryRun.serializer(), """{"id":"r","status":"running","employees":{"e":{"chatId":"c"}}}""")
         assertNull(old.employees["e"]?.activity)
         assertTrue(old.waitingForSeat.isEmpty())

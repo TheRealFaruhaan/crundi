@@ -1993,9 +1993,9 @@
       // a machine with passwordless sudo, one approval is the whole machine.
       // The card still appears here so they can SEE what was asked and why
       // they are stuck, but the only button is the one that unsticks them.
-      // A factory employee's request goes to the run's Manager, who answers it.
+      // A factory employee's request goes to the run's Gatekeeper, nearest manager or Director, who answers it.
       if (e.escalated && e.routedTo === 'manager') {
-        box.appendChild(el('div', 'cc-ask-reason', 'Sent to the Manager of this factory, who decides. You will see the answer here.'));
+        box.appendChild(el('div', 'cc-ask-reason', 'Sent to whoever decides for this factory: its Gatekeeper first when it has one, else the manager of their department or the Director. You will see the answer here.'));
         return box;
       }
       if (e.escalated) {
@@ -2037,7 +2037,7 @@
 
     // ─── A factory's result ───
     //
-    // Posted by Crundi into the Manager's chat when the run finishes, and
+    // Posted by Crundi into the Director's chat when the run finishes, and
     // updated in place as the person decides. The buttons call the run's API;
     // the server patches this entry with the outcome, so every open copy of
     // the chat (desktop, phone) shows the same state.
@@ -2109,8 +2109,8 @@
         undone: 'Undone. ' + parent + ' is back where it was; the work is kept on <b>' + branch + '</b>.',
         kept: 'Kept on the branch <b>' + branch + '</b>. Nothing was merged.',
         discarded: 'Discarded. The worktree and branch are gone.',
-        conflict: 'Merging into ' + parent + ' conflicts. The Manager is bringing ' + parent + ' in and resolving it, then it will finish again.',
-        changes: 'Changes requested. The team is working on them; this card updates when the Manager finishes again.',
+        conflict: 'Merging into ' + parent + ' conflicts. The Director is bringing ' + parent + ' in and resolving it, then it will finish again.',
+        changes: 'Changes requested. The team is working on them; this card updates when the Director finishes again.',
         ask: (d.count || 0) === 0 ? 'The team made no changes, so there is nothing to merge. Ask for changes, or close the run.' : 'Look it over, then choose what happens to it.',
       }[e.state] || '';
       if (msg) box.appendChild(el('div', 'cc-ask-sub', msg));
@@ -2182,7 +2182,7 @@
         var ta = el('textarea', 'cc-fr-note');
         ta.placeholder = 'What should change?';
         ta.rows = 3;
-        var send = el('button', 'cc-btn primary', 'Send to the Manager');
+        var send = el('button', 'cc-btn primary', 'Send to the Director');
         send.addEventListener('click', function () {
           if (!ta.value.trim()) { ta.focus(); return; }
           act('changes', { note: ta.value }, send);

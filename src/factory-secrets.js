@@ -14,8 +14,8 @@
  * the process, and with the run (stop, finish, discard, a crash).
  *
  * Who may use a listed secret (decide()):
- *   - the Manager and the Gatekeeper: straight away when it is unlocked;
- *   - anyone else: asks the Gatekeeper (or the Manager when there is none),
+ *   - the Director and the Gatekeeper: straight away when it is unlocked;
+ *   - anyone else: asks the Gatekeeper (or the Director when there is none),
  *     like a permission request; once approved, an unlocked secret runs;
  *   - when it is not unlocked (a run started by a trigger, or after a crash
  *     or restart), the person is asked for the PIN as before, once, and it is
@@ -36,9 +36,9 @@ export const usesDirectly = (employeeId) => employeeId === MANAGER_ID || employe
  * What happens to one secret_run from a factory chat.
  * @returns {'person'|'direct'|'ask-team'}
  *   person    not on the list: the person's PIN, as outside a factory
- *   direct    the Manager or the Gatekeeper, on the list: no one else is asked
+ *   direct    the Director or the Gatekeeper, on the list: no one else is asked
  *             (the PIN is used if unlocked, else the person is asked once)
- *   ask-team  anyone else, on the list: the Gatekeeper or the Manager decides first
+ *   ask-team  anyone else, on the list: the Gatekeeper or the Director decides first
  */
 export function decide({ employeeId, listed }) {
   if (!listed) return 'person';
@@ -81,7 +81,7 @@ export function createSecretVault() {
 
 /** Who approved a use, for the journal and the timeline. */
 export function approverLabel(list) {
-  const names = { manager: 'the Manager', gatekeeper: 'the Gatekeeper', person: 'the person' };
+  const names = { manager: 'the Director', gatekeeper: 'the Gatekeeper', person: 'the person' };
   const a = (Array.isArray(list) ? list : []).map(x => names[x] || x).filter(Boolean);
   return a.length ? a.join(', then ') : 'nobody (pre-authorised)';
 }
@@ -92,9 +92,9 @@ export function approverLabel(list) {
  *
  *   - not a factory chat, or a secret not on the factory's list: the person
  *     approves with the PIN (askPerson), as always;
- *   - the Manager or the Gatekeeper, a listed secret: the unlocked PIN, else
+ *   - the Director or the Gatekeeper, a listed secret: the unlocked PIN, else
  *     the person once (the PIN is then kept for the run);
- *   - anyone else, a listed secret: the Gatekeeper or the Manager first
+ *   - anyone else, a listed secret: the Gatekeeper or the Director first
  *     (runner.askSecret); a refusal ends it; then as above.
  *
  * Every use from a factory chat is journaled (runner.secretUsed): the

@@ -3,11 +3,11 @@
  * test-factory-engine.mjs — src/factory-engine.js, walked through the Standard
  * factory (the design sketch) step by step.
  *
- * Covers: the Manager getting the task, decisions answered in one handoff
+ * Covers: the Director getting the task, decisions answered in one handoff
  * along a chain, parallel branches in their own workspaces, Joins merging,
  * decisions after a Join asked of their named answerer, note edges arriving in
  * an inbox, required notes on a route, pick-many reusing the last picks, loop
- * limits escalating to the Manager, the no-progress detector, escalation out
+ * limits escalating to the Director, the no-progress detector, escalation out
  * of a fan-out, the handoff cap, Ask me, and rejected handoffs leaving the
  * state untouched.
  *
@@ -37,17 +37,17 @@ function step(run, who, payload, meta) {
 
 // ─── Start ───
 let res = begin();
-ok(res.ok && acts(res).length === 1 && acts(res)[0].employeeId === 'manager' && acts(res)[0].mode === 'work', 'start: the Manager gets the task');
+ok(res.ok && acts(res).length === 1 && acts(res)[0].employeeId === 'manager' && acts(res)[0].mode === 'work', 'start: the Director gets the task');
 let run = res.run;
 ok(run.status === 'running' && run.tokens.length === 1, 'start: one token, running');
 
-// ─── Requirements for the Manager ───
+// ─── Requirements for the Director ───
 {
   const req = E.requirements(run, tokenOf(run, 'manager').id);
-  ok(req.canFinish && req.route.decision.id === 'dPlan', 'requirements: the Manager can finish, or answer "Needs plan?"');
+  ok(req.canFinish && req.route.decision.id === 'dPlan', 'requirements: the Director can finish, or answer "Needs plan?"');
   const no = req.route.decision.branches.find(b => b.answer === 'no');
-  ok(no.next.decision && no.next.decision.id === 'dWho', 'requirements: answering "no" leads to "Which workers?", also the Manager\'s');
-  ok(req.noteTargets.length === 2 && req.noteTargets.every(n => n.label === 'Instructions for reviewers'), 'requirements: the Manager may leave notes for both reviewers');
+  ok(no.next.decision && no.next.decision.id === 'dWho', 'requirements: answering "no" leads to "Which workers?", also the Director\'s');
+  ok(req.noteTargets.length === 2 && req.noteTargets.every(n => n.label === 'Instructions for reviewers'), 'requirements: the Director may leave notes for both reviewers');
 }
 
 // ─── Rejected handoffs change nothing ───
@@ -66,10 +66,10 @@ ok(run.status === 'running' && run.tokens.length === 1, 'start: one token, runni
 
 // ─── Planner loop ───
 res = step(run, 'manager', { summary: 'Needs a plan', answers: { dPlan: 'yes' } });
-ok(acts(res)[0].employeeId === 'planner' && acts(res)[0].context.summary === 'Needs a plan', 'plan: the Planner is activated with the Manager\'s summary');
+ok(acts(res)[0].employeeId === 'planner' && acts(res)[0].context.summary === 'Needs a plan', 'plan: the Planner is activated with the Director\'s summary');
 run = res.run;
 res = step(run, 'planner', { summary: 'Plan written' }, { treeHash: 'A' });
-ok(acts(res)[0].employeeId === 'manager' && run.edgeCounts.e4 === undefined && res.run.edgeCounts.e4 === 1, 'plan: back to the Manager, one round of the planner loop used');
+ok(acts(res)[0].employeeId === 'manager' && run.edgeCounts.e4 === undefined && res.run.edgeCounts.e4 === 1, 'plan: back to the Director, one round of the planner loop used');
 run = res.run;
 
 // ─── Fan-out to both devs, with notes for the reviewers ───
@@ -93,14 +93,14 @@ res = step(run, 'be', { summary: 'API done' }, { treeHash: 'C' });
   const m = res.effects.find(e => e.type === 'merge');
   ok(m && m.into === 'main' && m.from.length === 2, 'join: the last branch arriving merges both workspaces into main');
   const a = acts(res)[0];
-  ok(a && a.employeeId === 'manager' && a.mode === 'answer' && a.nodeId === 'dSec', 'join: "Security?" after the Join is asked of its named answerer, the Manager');
+  ok(a && a.employeeId === 'manager' && a.mode === 'answer' && a.nodeId === 'dSec', 'join: "Security?" after the Join is asked of its named answerer, the Director');
   ok(/UI done/.test(a.context.summary) && /API done/.test(a.context.summary), 'join: the answerer sees both branches\' summaries');
   ok(res.effects.indexOf(m) < res.effects.indexOf(a), 'join: merging happens before the next step');
 }
 run = res.run;
 ok(run.tokens.length === 1 && run.tokens[0].ws === 'main' && Object.keys(run.groups).length === 0, 'join: back to one token in main');
 
-// ─── Answer mode: a chain of the Manager's decisions in one go ───
+// ─── Answer mode: a chain of the Director's decisions in one go ───
 {
   const req = E.requirements(run, tokenOf(run, 'manager').id);
   ok(req.mode === 'answer' && req.route.decision.id === 'dSec', 'answer: requirements start at the decision itself');
@@ -116,7 +116,7 @@ run = res.run;
 ok(!run.inbox.uir, 'notes: the inbox is emptied once delivered');
 
 res = step(run, 'uir', { summary: 'Contrast too low' }, { treeHash: 'C' });
-ok(acts(res)[0].employeeId === 'manager' && acts(res)[0].nodeId === 'dOk' && !res.effects.some(e => e.type === 'merge'), 'review: "Approved?" goes to the Manager; nothing to merge for a single branch');
+ok(acts(res)[0].employeeId === 'manager' && acts(res)[0].nodeId === 'dOk' && !res.effects.some(e => e.type === 'merge'), 'review: "Approved?" goes to the Director; nothing to merge for a single branch');
 run = res.run;
 
 // ─── Required note on the way back; last picks reused ───
@@ -150,16 +150,16 @@ res = step(run, 'manager', { summary: 'again', answers: { dOk: 'no' }, notes: { 
 run = res.run;
 ok(run.edgeCounts.e22 === 3, 'limit: three rounds of the review loop used');
 run = reviewRound(run, 3);
-// The Manager answering "no" a 4th time crosses a used-up edge: allowed once more, counted.
+// The Director answering "no" a 4th time crosses a used-up edge: allowed once more, counted.
 res = step(run, 'manager', { summary: 'one more', answers: { dOk: 'no' }, notes: { e22: 'last try' } });
-ok(res.ok && res.run.exhausted.e22 === 1, 'limit: the Manager may reopen a used-up loop, and it is counted');
+ok(res.ok && res.run.exhausted.e22 === 1, 'limit: the Director may reopen a used-up loop, and it is counted');
 run = reviewRound(res.run, 4);
 res = step(run, 'manager', { summary: 'again', answers: { dOk: 'no' }, notes: { e22: 'x' } });
 run = reviewRound(res.run, 5);
 {
   const t = tokenOf(run, 'manager');
   const r2 = E.handoff(run, t.id, { summary: 'again', answers: { dOk: 'no' }, notes: { e22: 'x' } });
-  ok(!r2.ok && /closed/.test(r2.error), 'limit: after reopening twice the path is closed; the Manager must choose otherwise');
+  ok(!r2.ok && /closed/.test(r2.error), 'limit: after reopening twice the path is closed; the Director must choose otherwise');
 }
 
 // An employee hitting a used-up edge escalates instead.
@@ -172,7 +172,7 @@ run = reviewRound(res.run, 5);
   r = step(r, 'manager', { summary: 'plan', answers: { dPlan: 'yes' } }).run;
   const res4 = step(r, 'planner', { summary: 'p4' }, { treeHash: 'h4' });
   const a = acts(res4)[0];
-  ok(a.employeeId === 'manager' && /limit of 3 rounds/.test(a.context.escalation), 'limit: the Planner crossing a used-up loop escalates to the Manager with the reason');
+  ok(a.employeeId === 'manager' && /limit of 3 rounds/.test(a.context.escalation), 'limit: the Planner crossing a used-up loop escalates to the Director with the reason');
 }
 
 // ─── No progress ───
@@ -198,17 +198,17 @@ run = reviewRound(res.run, 5);
   const a = acts(res2)[0];
   ok(cancel && cancel.tokenIds.length === 1, 'escalate: the other branch is stopped');
   ok(merge && merge.abort && merge.into === 'main' && merge.from.length === 2, 'escalate: both branches\' work is merged back, not thrown away');
-  ok(a.employeeId === 'manager' && /API contract/.test(a.context.escalation) && a.ws === 'main', 'escalate: the Manager gets the reason, working in main');
+  ok(a.employeeId === 'manager' && /API contract/.test(a.context.escalation) && a.ws === 'main', 'escalate: the Director gets the reason, working in main');
   ok(res2.run.tokens.length === 1 && Object.keys(res2.run.groups).length === 0, 'escalate: back to one token, no open fan-out');
   const t = tokenOf(res2.run, 'manager');
-  ok(!E.handoff(res2.run, t.id, { escalate: 'x' }).ok, 'escalate: the Manager cannot escalate to itself');
+  ok(!E.handoff(res2.run, t.id, { escalate: 'x' }).ok, 'escalate: the Director cannot escalate to itself');
 }
 
 // ─── Finish ───
 {
   const r = begin().run;
   const fin = step(r, 'manager', { summary: 'Done: dark mode added', finish: true });
-  ok(fin.effects.some(e => e.type === 'finish' && /dark mode/.test(e.summary)) && fin.run.status === 'finishing', 'finish: the Manager finishes; the run moves to presenting');
+  ok(fin.effects.some(e => e.type === 'finish' && /dark mode/.test(e.summary)) && fin.run.status === 'finishing', 'finish: the Director finishes; the run moves to presenting');
 }
 
 // ─── Cap ───
@@ -235,7 +235,7 @@ run = reviewRound(res.run, 5);
   const reply = E.askReply(res3.run, ask.tokenId, 'more', 'Add a toggle in settings');
   const a2 = reply.ok && acts(reply)[0];
   ok(a2 && a2.employeeId === 'manager' && a2.mode === 'answer' && a2.nodeId === 'dWho' && a2.context.message === 'Add a toggle in settings',
-    'ask: after "More work", nobody is in front of "Which workers?", so the Manager is asked it, with your note');
+    'ask: after "More work", nobody is in front of "Which workers?", so the Director is asked it, with your note');
   ok(!E.askReply(res3.run, ask.tokenId, 'nope').ok, 'ask: an unknown reply is refused');
 }
 

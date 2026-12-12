@@ -49,6 +49,20 @@ class FactoryEditorScreens : ScreenshotTest() {
 
     private fun shot(name: String, st: FactoryEditorState) = shoot(name) { FactoryEditorScreen(Load.Ready(st)) }
 
+    /** The design's example: the Director with a Mobile branch run by a manager (its own frame) and a Web branch. */
+    private fun branched(branches: Boolean = true, setup: FactoryEditorState.() -> Unit = {}): FactoryEditorState {
+        val o = FakeApi.json("factory-branched")
+        val raw = o["factory"]!!.jsonObject
+        return FactoryEditorState(FactoryDetail(CrundiJson.decodeFromJsonElement<Factory>(raw), CrundiJson.decodeFromJsonElement(o["validation"]!!), raw), skills, branches = branches).apply(setup)
+    }
+    @Test fun branches() = shot("factories-editor-branches", branched())
+    @Test fun managerNode() = shot("factories-editor-manager-node", branched { select(EditSel.Node("lead")) })
+    @Test fun directorNode() = shot("factories-editor-director-node", branched { select(EditSel.Node("dir")) })
+    @Test fun managerPerson() = shot("factories-editor-manager-person", branched { tab = EditorTab.Team; rosterSel = "lead" })
+    @Test fun branchedTeam() = shot("factories-editor-branches-team", branched { tab = EditorTab.Team })
+    @Test fun makeManager() = shot("factories-editor-make-manager", branched { select(EditSel.Node("wa")) })
+    @Test fun noBranchesServer() = shot("factories-editor-branches-unsupported", branched(branches = false) { select(EditSel.Node("lead")) })
+
     @Test fun flow() = shot("factories-editor", editor())
     @Test fun add() = shot("factories-editor-add", editor { tab = EditorTab.Add })
     @Test fun step() = shot("factories-editor-step", editor { select(EditSel.Node("ok")) })

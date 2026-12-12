@@ -14,6 +14,10 @@
 //! and its own files are in `.crundi-chats/` and `.crundi-jobs/`. Anything
 //! else in the work folder is not Crundi's: not measured, never removed.
 //!
+//! The files the server sent a chat (give.rs: `.crundi-chats/<chat>.files/`)
+//! are counted with that chat's copy (`given` says how much of it they are)
+//! and go with it. They are never "work": they came from the server.
+//!
 //! A cleanup names copies by those ids, never by a path: the folder removed
 //! is always one this module found itself, directly in the work folder, and
 //! a symlink is removed as a link, never followed.
@@ -714,6 +718,7 @@ fn temp_lines(work_dir: &Path, copies: &[Copy], u: &InUse) -> Vec<(&'static str,
     let mut pieces = Vec::new();
     let mut spools = Vec::new();
     let mut records = Vec::new();
+    let mut given = Vec::new();
     let mut jobs = Vec::new();
     let has_copy = |chat: &str| copies.iter().any(|c| c.chat == chat);
     let busy_chat = |stem: &str| u.chats.iter().any(|c| stem == c || stem.starts_with(&format!("{c}-")) || stem.starts_with(&format!("{c}.")));
@@ -721,11 +726,18 @@ fn temp_lines(work_dir: &Path, copies: &[Copy], u: &InUse) -> Vec<(&'static str,
         for e in rd.flatten() {
             let path = e.path();
             let Ok(md) = std::fs::symlink_metadata(&path) else { continue };
+            let name = e.file_name().to_string_lossy().into_owned();
+            let stem = name.split('.').next().unwrap_or("").to_string();
+            // What the server sent a chat whose folder is gone (with a folder, it is counted with it).
+            if md.is_dir() && !is_link(&md) && name == format!("{stem}.files") {
+                if !busy_chat(&stem) && !has_copy(&stem) {
+                    given.push(path);
+                }
+                continue;
+            }
             if is_link(&md) || !md.is_file() {
                 continue;
             }
-            let name = e.file_name().to_string_lossy().into_owned();
-            let stem = name.split('.').next().unwrap_or("").to_string();
             if busy_chat(&stem) {
                 continue;
             }
@@ -766,12 +778,31 @@ fn temp_lines(work_dir: &Path, copies: &[Copy], u: &InUse) -> Vec<(&'static str,
         ("temp:pieces", "bundles and tars of pulls and uploads", pieces),
         ("temp:spools", "output spools and tool settings of chats that have ended", spools),
         ("temp:records", "records of chats whose folder is gone", records),
+        ("temp:given", "files the server sent to chats whose folder is gone", given),
         ("temp:jobs", "logs, results and received files of jobs that have ended", jobs),
     ]
 }
 
 fn sum_files(files: &[PathBuf]) -> (u64, u64) {
-    files.iter().filter_map(|p| std::fs::symlink_metadata(p).ok()).fold((0, 0), |(b, n), md| (b + md.len(), n + 1))
+    fn add(p: &Path, depth: u32, b: &mut u64, n: &mut u64) {
+        let Ok(md) = std::fs::symlink_metadata(p) else { return };
+        // A folder (what the server sent a chat): the files in it.
+        if md.is_dir() && !is_link(&md) {
+            if depth < 8 {
+                for e in std::fs::read_dir(p).into_iter().flatten().flatten() {
+                    add(&e.path(), depth + 1, b, n);
+                }
+            }
+            return;
+        }
+        *b += md.len();
+        *n += 1;
+    }
+    let (mut b, mut n) = (0, 0);
+    for p in files {
+        add(p, 0, &mut b, &mut n);
+    }
+    (b, n)
 }
 
 /// The storage report (see the module's head and specs/workers-protocol.md).
@@ -789,13 +820,18 @@ pub fn scan(work_dir: &Path, u: &InUse, limits: &Limits) -> Value {
         let (clearable, cache_dirs) = (size.cache_bytes, size.caches.clone());
         let (work, why, head) = work_of(work_dir, c, &size, &owned, cut);
         let used_at = if size.newest > 0 { size.newest } else { std::fs::metadata(&c.path).map(|m| mtime_ms(&m)).unwrap_or(0) };
-        total += size.bytes;
+        // What the server sent this chat is part of what the chat keeps here.
+        let (given, given_files) = if c.kind == "chat" { crate::give::measure(work_dir, &c.chat) } else { (0, 0) };
+        total += size.bytes + given;
         let mut row = json!({
             "id": c.id, "kind": c.kind, "project": c.project, "source": c.source,
             "folder": c.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
-            "bytes": size.bytes, "files": size.files, "cacheBytes": clearable, "caches": cache_dirs,
+            "bytes": size.bytes + given, "files": size.files + given_files, "cacheBytes": clearable, "caches": cache_dirs,
             "usedAt": used_at, "inUse": in_use(c, &all, u), "work": work,
         });
+        if given > 0 {
+            row["given"] = json!(given);
+        }
         if !c.chat.is_empty() {
             row["chat"] = json!(c.chat);
         }
@@ -1038,6 +1074,8 @@ fn forget_chat(work_dir: &Path, c: &Copy, out: &mut Removed) {
     for ext in ["json", "base.json", "pulled.json", "mcp.json"] {
         remove_tree(&chat_file(work_dir, &c.chat, ext), out);
     }
+    // What the server sent the chat goes with its folder.
+    remove_tree(&crate::give::files_dir(work_dir, &c.chat), out);
 }
 
 /// Carry out a cleanup. `req` (all optional):
@@ -1207,7 +1245,8 @@ pub fn clean(work_dir: &Path, in_use_now: &dyn Fn() -> InUse, req: &Value, each:
                 for f in files {
                     // Something under way may still be writing it.
                     let young = std::fs::symlink_metadata(&f).map(|m| now.saturating_sub(mtime_ms(&m)) < TEMP_MIN_AGE_MS).unwrap_or(true);
-                    if !young || id == "temp:records" {
+                    // (What the server sent a chat whose folder is gone: no chat is there to be given more.)
+                    if !young || id == "temp:records" || id == "temp:given" {
                         remove_tree(&f, &mut r);
                     }
                 }

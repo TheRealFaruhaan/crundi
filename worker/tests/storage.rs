@@ -714,3 +714,58 @@ mod over_the_link {
         assert_eq!(h.task.await.unwrap(), Outcome::Quit);
     }
 }
+
+// ---- what the server sent a chat (give.rs): counted with the chat's copy, never work, gone with it ----
+
+#[test]
+fn files_the_server_sent_a_chat_are_counted_with_its_copy_are_not_work_and_go_with_it() {
+    let fx = fixture("given");
+    let u = InUse::default();
+    // Both chats begin with nothing left to bring back.
+    note_state(&fx, "c1", 0);
+    note_state(&fx, "c2", 0);
+    let before = scan(&fx, &u);
+    let (b1, f1) = (copy(&before, "chat:c1")["bytes"].as_u64().unwrap(), copy(&before, "chat:c1")["files"].as_u64().unwrap());
+    assert_eq!(copy(&before, "chat:c1")["work"], "no", "{before}");
+    assert_eq!(copy(&before, "chat:c2")["work"], "no", "{before}");
+    assert!(copy(&before, "chat:c1").get("given").is_none());
+
+    // The server sends each chat a file (a media item, a job's artifacts): beside the chat's folder.
+    let g1 = crundi_worker::give::files_dir(&fx.work, "c1");
+    assert_eq!(g1, fx.work.join(".crundi-chats/c1.files"));
+    write(&g1.join("00aa11bb/report.pdf"), 9000);
+    write(&g1.join("22cc33dd/art.tar.gz"), 1000);
+    write(&crundi_worker::give::files_dir(&fx.work, "c2").join("44ee55ff/photo.png"), 2500);
+    // ...and one for a chat whose folder is gone already.
+    write(&crundi_worker::give::files_dir(&fx.work, "c7").join("66aa77bb/old.bin"), 400);
+
+    let after = scan(&fx, &u);
+    let c1 = copy(&after, "chat:c1");
+    // In the storage figures: part of what that chat keeps on this PC.
+    assert_eq!((c1["bytes"].as_u64(), c1["files"].as_u64(), c1["given"].as_u64()), (Some(b1 + 10_000), Some(f1 + 2), Some(10_000)), "{c1}");
+    assert_eq!(copy(&after, "chat:c2")["given"], 2500);
+    assert_eq!(after["total"].as_u64().unwrap(), before["total"].as_u64().unwrap() + 10_000 + 2500 + 400, "the total has them, the orphan too");
+    // Not work: nothing of it is "not brought back", for a git chat or a copy chat.
+    assert_eq!((c1["work"].as_str(), copy(&after, "chat:c2")["work"].as_str()), (Some("no"), Some("no")), "{after}");
+    assert_eq!(storage::state_of(&fx.work, "c1"), storage::state_of(&fx.work, "c1"));
+    let given_line = after["temp"].as_array().unwrap().iter().find(|t| t["id"] == "temp:given").expect("a line for chats whose folder is gone");
+    assert_eq!((given_line["bytes"].as_u64(), given_line["files"].as_u64()), (Some(400), Some(1)), "{given_line}");
+    // (The pieces line still counts files only: a folder is not a piece.)
+    assert_eq!(after["temp"].as_array().unwrap().iter().find(|t| t["id"] == "temp:pieces").unwrap()["bytes"], 700);
+
+    // "Everything finished": the chat's folder goes without anyone confirming, and what it was sent goes with it.
+    let r = clean(&fx, &u, json!({"stale": {"over": ["c1"]}}));
+    let done = r.iter().find(|x| x["id"] == "chat:c1").unwrap();
+    assert_eq!(done["ok"], true, "{done}");
+    assert!(done["freed"].as_u64().unwrap() >= b1 + 10_000, "what is freed counts the files it was sent: {done}");
+    assert!(!g1.exists() && !fx.work.join("alpha@c1").exists());
+    // The other chat's are untouched.
+    assert_eq!(std::fs::read(fx.work.join(".crundi-chats/c2.files/44ee55ff/photo.png")).unwrap().len(), 2500);
+    // The worker's own temporary files: the orphan's folder goes with them.
+    let r = clean(&fx, &u, json!({"caches": {"own": true}}));
+    let t = r.iter().find(|x| x["id"] == "temp:given").unwrap();
+    assert_eq!((t["ok"].as_bool(), t["freed"].as_u64()), (Some(true), Some(400)), "{t}");
+    assert!(!fx.work.join(".crundi-chats/c7.files").exists());
+    assert!(fx.work.join(".crundi-chats/c2.files").exists(), "a chat that still has its folder keeps what it was sent");
+    outside_untouched(&fx);
+}

@@ -12,7 +12,7 @@ import { rosterFromPersona } from './factory-personas.js';
 import { layoutFactory, normalizeFactory, MANAGER_ID } from './factory-model.js';
 
 const MANAGER = {
-  id: MANAGER_ID, name: 'Manager', model: '', effort: '', memory: 'keep', skills: [], presets: [], tools: { allow: [], deny: [] },
+  id: MANAGER_ID, name: 'Director', model: '', effort: '', memory: 'keep', skills: [], presets: [], tools: { allow: [], deny: [] },
   persona: 'You lead the team like a good engineering manager: you make sure the change request is understood before work starts (ask the person when it is not), give each person what they need, keep the work moving, and only finish when every "Done when" check is met and the reviewers are satisfied. When something goes wrong you decide; you do not do the work yourself.',
 };
 
@@ -21,7 +21,7 @@ const yesno = (id, label, question, extra = {}) => ({ id, type: 'decision', labe
 const many = (id, label, question, options, extra = {}) => ({ id, type: 'decision', label, decision: { kind: 'many', question, options, answeredBy: null, ...extra } });
 const join = (id, forkId, label) => ({ id, type: 'join', label, join: { forkId } });
 const ask = (id, label, prompt, replies) => ({ id, type: 'ask', label, ask: { prompt, replies } });
-const base = () => [{ id: 'start', type: 'start', label: 'Change request' }, { id: 'mgr', type: 'manager', label: 'Manager' }, { id: 'end', type: 'end', label: 'Result' }];
+const base = () => [{ id: 'start', type: 'start', label: 'Change request' }, { id: 'mgr', type: 'manager', label: 'Director' }, { id: 'end', type: 'end', label: 'Result' }];
 let ec = 0;
 const e = (source, target, extra = {}) => ({ id: 'e' + (++ec), source, target, sourceHandle: extra.h || 'out', ...(extra.max ? { maxRounds: extra.max } : {}), ...(extra.note ? { requireNote: true, noteLabel: extra.note } : {}) });
 const noteEdge = (id, source, target, label) => ({ id, kind: 'note', source, target, noteLabel: label });

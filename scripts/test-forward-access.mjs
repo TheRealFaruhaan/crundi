@@ -136,7 +136,7 @@ check('policy opens delete/tunnel routes and the delete tool (ownership enforced
     /r\.request\.kind === 'command' && r\.request\.payload\)[\s\S]{0,300}if \(!body\.approve\)[\s\S]{0,600}runOwnerCommand\(p\)/.test(web)
     && /delete env\[k\]/.test(web) && /OWNER_COMMAND_TIMEOUT_MS = 10 \* 60 \* 1000/.test(web));
   check('its output is posted into their chat, as the collaborator', /postToCollaboratorChat\(r\.request, text\);/.test(web)
-    && /function postToCollaboratorChat\(rec, text\)[\s\S]{0,500}claudeUi\.sendMessage\(sid, text, \{ by: 'collaborator' \}\)/.test(web));
+    && /function postToCollaboratorChat\(rec, text\)[\s\S]{0,500}claudeUi\.sendMessage\(sid, text, \{ by: 'collaborator', synthetic: true \}\)/.test(web));   // relayed by Crundi: marked so for Claude Code 2.1.332 and later
   check('forward, tunnel and merge answers reach their chat; declines too',
     /The owner approved publishing port/.test(web) && /The owner approved a public tunnel/.test(web)
     && /The owner merged/.test(web) && /\['service', 'forward', 'tunnel', 'merge'\]\.includes\(r\.request\.kind\)\) \{\s*postToCollaboratorChat/.test(web));

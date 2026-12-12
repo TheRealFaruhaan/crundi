@@ -435,7 +435,8 @@ function clip(s, n = 1500) {
 /**
  * Cards Cru may answer: a question, a permission or a plan, still pending,
  * and not routed elsewhere (a collaborator's escalation is the owner's to
- * decide in Crundi; a factory employee's goes to its Manager).
+ * decide in Crundi; a factory employee's goes to its manager: the nearest
+ * one, the Director when the factory has no departments).
  */
 export function answerable(p) {
   return !!p && (p.kind === 'question' || p.kind === 'permission') && (!p.status || p.status === 'pending') && !!p.requestId && !p.escalated;
@@ -464,7 +465,7 @@ function permissionAsks(p) {
 export function describePending(p) {
   if (!p) return null;
   const base = { requestId: String(p.requestId || ''), answerable: answerable(p) };
-  if (p.escalated) base.note = p.routedTo === 'manager' ? 'A factory employee\'s request: its Manager decides.' : 'A collaborator\'s request: the owner decides it in Crundi.';
+  if (p.escalated) base.note = p.routedTo === 'manager' ? 'A factory employee\'s request: its manager decides.' : 'A collaborator\'s request: the owner decides it in Crundi.';
   if (p.kind === 'question' || p.toolName === 'AskUserQuestion') {
     const qs = Array.isArray(p.input?.questions) ? p.input.questions : [];
     return {

@@ -107,7 +107,8 @@ export function createScheduleHooks({ dataDir, getSchedule, setRuntime = () => {
     const a = active.get(id);
     if (!a) return false;
     if (!a.chatId) { a.pending.push(text); return true; }   // the chat is still being opened
-    const r = claudeUi.sendMessage(a.chatId, text);
+    // What a webhook brought: relayed, not the person's own typing.
+    const r = claudeUi.sendMessage(a.chatId, text, { synthetic: true });
     return !(r && r.ok === false);
   }
 
@@ -171,7 +172,7 @@ export function createScheduleHooks({ dataDir, getSchedule, setRuntime = () => {
       prompt,
       onStarted: (chatId) => {
         entry.chatId = chatId;
-        for (const t of entry.pending.splice(0)) { try { claudeUi.sendMessage(chatId, t); } catch { /* best effort */ } }
+        for (const t of entry.pending.splice(0)) { try { claudeUi.sendMessage(chatId, t, { synthetic: true }); } catch { /* best effort */ } }
       },
     })).then((r) => {
       if (active.get(id) !== entry) return;

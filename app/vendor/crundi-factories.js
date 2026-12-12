@@ -153,7 +153,7 @@
   async function post(ctx, path, body) { var r = await ctx.apiFetch(path, { method: 'POST', body: JSON.stringify(body) }); return r.json(); }
 
   var STATUS = { starting: 'Starting', running: 'Running', waiting: 'Waiting on you', paused: 'Paused', crashed: 'Crashed', finishing: 'Done: your decision', finished: 'Finished', stopped: 'Stopped' };
-  var WAITING = { ask: 'A question for you', cap: 'Reached its limit', manager: 'The Manager is talking to you', paused: 'Paused', usage: 'Paused: usage limit' };
+  var WAITING = { ask: 'A question for you', cap: 'Reached its limit', manager: 'The Director is talking to you', paused: 'Paused', usage: 'Paused: usage limit' };
   function statusChip(run) {
     var label = STATUS[run.status] || run.status;
     if (run.status === 'running' && run.waitingOn) label = WAITING[run.waitingOn] || label;
@@ -192,7 +192,7 @@
   }
 
   // ─── A person's chat ───
-  // The Manager's chat is in the workbench: go there. An employee's chat is a
+  // The Director's chat is in the workbench: go there. An employee's chat is a
   // background chat, opened as the compact chat page beside whatever is open.
   function openChat(ctx, chatId, name) {
     if (!chatId) return;
@@ -361,7 +361,7 @@
 
     // The change request.
     var crBox = el('div', 'fx-cr');
-    crBox.appendChild(el('div', 'fx-cr-head', '<b>Change request</b><span>The Manager gets all of it; every step gets the title, goal and the checks for done, and can open the rest.</span>'));
+    crBox.appendChild(el('div', 'fx-cr-head', '<b>Change request</b><span>The Director gets all of it; every step gets the title, goal and the checks for done, and can open the rest.</span>'));
     var title = el('input', 'fx-input'); title.placeholder = 'One line: what should change';  title.maxLength = 120;
     crBox.appendChild(field('Title <i>required</i>', title));
     var secWrap = el('div', 'fx-list'); crBox.appendChild(secWrap);
@@ -561,7 +561,7 @@
   /** What a paused run says about itself: who paused it, and whether it carries on by itself. */
   function pausedText(p) {
     if (p.by === 'usage') return 'Paused: usage reached the limit set for this run; it carries on by itself after the window resets.';
-    var head = p.by === 'manager' ? 'Paused by the Manager' + (p.reason ? ': ' + p.reason : '') : 'Paused';
+    var head = p.by === 'manager' ? 'Paused by the Director' + (p.reason ? ': ' + p.reason : '') : 'Paused';
     return p.resumeOnReset ? head + '; it carries on by itself when the usage window resets.' : p.by === 'manager' && p.reason ? head : head + '.';
   }
 
@@ -594,7 +594,7 @@
       refresh();
     };
     var graph = btn('Live graph', 'primary', 'git-branch', ctx); graph.onclick = function () { ctx.openTab(run.id); }; wrap.appendChild(graph);
-    if (run.managerChatId) { var mc = btn('Manager\'s chat', '', 'message-square', ctx); mc.onclick = function () { openChat(ctx, run.managerChatId, 'Manager'); }; wrap.appendChild(mc); }
+    if (run.managerChatId) { var mc = btn('Director\'s chat', '', 'message-square', ctx); mc.onclick = function () { openChat(ctx, run.managerChatId, 'Director'); }; wrap.appendChild(mc); }
     if ((run.status === 'running' || run.status === 'waiting') && !run.paused) {
       var p = btn('Pause', 'ghost');
       p.onclick = async function () {
@@ -613,9 +613,31 @@
       wrap.appendChild(el('span', 'fx-pc-away', esc(a.worker + ' offline' + (a.overdue ? ' for over ' + a.minutes + ' min' : '') + ': ' + (a.employees || []).join(', ') + ' wait')));
     });
     if (['starting', 'running', 'waiting', 'paused', 'crashed', 'finishing'].indexOf(run.status) >= 0) {
-      var st = btn('Stop', 'ghost danger'); st.onclick = function () { act({ action: 'stop' }, 'Stop this factory? Its team stops and the Manager\'s chat stays as an ordinary chat. The worktree is kept (see Cleanup).'); }; wrap.appendChild(st);
+      var st = btn('Stop', 'ghost danger'); st.onclick = function () { act({ action: 'stop' }, 'Stop this factory? Its team stops and the Director\'s chat stays as an ordinary chat. The worktree is kept (see Cleanup).'); }; wrap.appendChild(st);
     }
     return wrap;
+  }
+
+  /** A manager's branch by where a token says it is: { name } or null (a server without branches sends none). */
+  function branchOf(run, at) {
+    var seat = (run.branches || []).filter(function (b) { return b.nodeId === at.home; })[0];
+    var hit = seat && (seat.list || []).filter(function (x) { return x.id === at.id; })[0];
+    return hit ? { name: hit.name || at.id, manager: seat.name } : null;
+  }
+
+  /** Each manager's branches as they stand: out (with the round) or back. Nothing for a run without branches. */
+  function runBranches(run) {
+    var seats = (run.branches || []).filter(function (b) { return (b.list || []).length; });
+    if (!seats.length) return null;
+    var box = el('div', 'fx-steps fx-branches');
+    seats.forEach(function (b) {
+      var parts = b.list.map(function (x) {
+        return esc(x.name) + ': ' + (x.out ? '<b>out</b>, round ' + x.round : x.stopped ? 'stopped in round ' + x.round : x.escalated ? 'escalated in round ' + x.round : x.round ? 'back, ' + x.round + (x.round === 1 ? ' round' : ' rounds') : 'not sent yet');
+      });
+      var state = b.status === 'idle' ? 'waiting' : b.status === 'work' ? 'deciding' : b.status === 'finished' ? 'finished' : b.status;
+      box.appendChild(el('div', 'fx-step', '<span class="fx-dot ' + (b.status === 'idle' ? 'join' : esc(b.status)) + '"></span><span><b>' + esc(b.name) + '</b> (' + esc(state) + (b.unread ? ', ' + b.unread + ' to read' : '') + ') · ' + parts.join(' · ') + '</span>'));
+    });
+    return box;
   }
 
   function runSteps(run) {
@@ -623,8 +645,12 @@
     (run.tokens || []).forEach(function (t) {
       var what = { work: 'working on', answer: 'deciding', ask: 'You are asked', join: 'waiting at', finished: 'finished', delegated: 'waiting for a job it handed out at' }[t.status] || t.status;
       var line = t.status === 'ask' ? 'You are asked a question' : t.status === 'join' ? 'A branch is waiting at ' + t.label : t.status === 'wait' ? 'Waiting at ' + t.label
-        : t.job ? (t.employee || 'Someone') + ' · a job from the Manager: ' + t.job.slice(0, 120)
+        : t.job ? (t.employee || 'Someone') + ' · a job from the Director: ' + t.job.slice(0, 120)
+        : t.status === 'idle' ? (t.employee || 'A manager') + ' · waiting for its branches'
         : (t.employee || 'Someone') + ' · ' + what + ' ' + t.label;
+      // In a branch (capability 'factory-branches'): which one, and its round.
+      var br = t.branch && branchOf(run, t.branch);
+      if (br) line += ' (' + br.name + ', round ' + t.branch.round + ')';
       if (t.blocked) line += ' (waiting for a permission answer)';
       box.appendChild(el('div', 'fx-step', '<span class="fx-dot ' + esc(t.status) + '"></span><span>' + esc(line) + '</span>'));
     });
@@ -704,6 +730,7 @@
           + (run.usage && run.usage.turns ? '<span>So far</span><span>' + esc((run.usage.costUsd ? '$' + run.usage.costUsd.toFixed(2) + ' · ' : '') + run.usage.turns + ' turns') + '</span>' : '');
         box.appendChild(kv);
         if (run.tokens && run.tokens.length) box.appendChild(runSteps(run));
+        var brs = runBranches(run); if (brs) box.appendChild(brs);
         if (run.findings && run.findings.length) box.appendChild(findingsView(run.findings));
         if (run.status === 'crashed') {
           box.appendChild(el('div', 'fx-warn', 'It stopped: ' + esc(run.crash && run.crash.reason || 'it was interrupted') + '. Recover picks it up where it was.'));
@@ -720,13 +747,13 @@
           q.appendChild(rb); box.appendChild(q);
         });
         (run.tokens || []).filter(function (t) { return t.wait; }).forEach(function (t) { box.appendChild(waitCard(ctx, run, t, function () { load(project); })); });
-        if (run.status === 'finishing') box.appendChild(el('div', 'fx-note', 'The team is done. The result is waiting for you in the Manager\'s chat: merge it, ask for changes, keep the branch, or discard it.'));
-        if (run.waitingOn === 'manager') box.appendChild(el('div', 'fx-note', 'The Manager is talking to you in its chat.'));
+        if (run.status === 'finishing') box.appendChild(el('div', 'fx-note', 'The team is done. The result is waiting for you in the Director\'s chat: merge it, ask for changes, keep the branch, or discard it.'));
+        if (run.waitingOn === 'manager') box.appendChild(el('div', 'fx-note', 'The Director is talking to you in its chat.'));
         if (run.paused) box.appendChild(el('div', 'fx-note', esc(pausedText(run.paused))));
         if (run.capHit) box.appendChild(el('div', 'fx-warn', 'It reached its limit (' + esc(run.capHit.which === 'maxMinutes' ? run.capHit.limit + ' minutes' : run.capHit.limit + ' handoffs') + ') and is waiting for you.'));
         box.appendChild(runControls(ctx, run, function () { load(project); }));
       } else {
-        box.appendChild(el('div', 'fx-note', 'A factory is a team of Claude employees, run by a Manager, that takes a large piece of work from start to finish in its own worktree. One runs at a time per project.'));
+        box.appendChild(el('div', 'fx-note', 'A factory is a team of Claude employees, run by a Director, that takes a large piece of work from start to finish in its own worktree. One runs at a time per project.'));
         var start = btn('Start a factory', 'primary', 'play', ctx);
         start.onclick = function () { startDialog(ctx, { project: project, onStarted: function () { load(project); } }); };
         box.appendChild(start);
@@ -827,7 +854,7 @@
     var title = el('input', 'fx-input'); title.value = cur.cr.title;
     var inputs = {};
     var mm = sel([['', 'As the factory says'], ['ask', 'Show me first, I decide'], ['auto', 'Merge automatically (with Undo)']], cur.mergeMode);
-    var busy = sel([['manager', 'Tell its Manager (a run of the same factory)'], ['queue', 'Wait its turn, then start'], ['skip', 'Skip it']], cur.ifBusy);
+    var busy = sel([['manager', 'Tell its Director (a run of the same factory)'], ['queue', 'Wait its turn, then start'], ['skip', 'Skip it']], cur.ifBusy);
     var row2 = el('div', 'fx-cr-row'); row2.appendChild(field('When the work is done', mm)); row2.appendChild(field('If a run is already going', busy)); b.appendChild(row2);
     // Only start when a column has a card: a "next card" chain stops when To do runs out.
     var needs = sel([['', 'Always']].concat(COLUMNS.map(function (c) { return [c[0], 'Only if ' + c[1] + ' has a card']; })), cur.needsCards || '');
@@ -869,7 +896,7 @@
       html += '<div class="fx-meta">Idempotency key: ' + (c.idem ? '<code>' + esc(c.idem) + '</code>' : '<i>none in this call' + (idemI.value.trim() ? ', so repeats cannot be told apart' : '') + '</i>') + '</div>';
       var miss = (c.missing || []).concat(c.idemMissing || []);
       if (miss.length) html += '<div class="fx-meta">Not in this payload (left empty, never an error): ' + miss.map(function (m) { return '<code>{{' + esc(m) + '}}</code>'; }).join(' ') + '</div>';
-      html += '<div class="fx-meta">The Manager also gets the whole request (headers, query, body) as a file.</div>';
+      html += '<div class="fx-meta">The Director also gets the whole request (headers, query, body) as a file.</div>';
       prevOut.appendChild(el('div', 'fx-note', html));
     }
     auth.onchange = renderWebhookSettings;
@@ -890,7 +917,7 @@
         kindBox.appendChild(field('On (none = every day)', dw));
       }
       if (kind.value === 'kanban') kindBox.appendChild(field('Column', col));
-      // New webhook triggers default to telling the running Manager.
+      // New webhook triggers default to telling the running Director.
       if (kind.value === 'webhook' && !t && busy.value === 'queue') busy.value = 'manager';
       renderWebhookSettings();
       renderCr();
@@ -902,7 +929,7 @@
       // Switched away from kanban: card placeholders would come out empty.
       if (kind.value !== 'kanban') { Object.keys(keep).forEach(function (k) { if (/\{\{\s*card\./.test(keep[k])) keep[k] = ''; }); if (/\{\{\s*card\./.test(title.value)) title.value = ''; }
       crBox.innerHTML = '';
-      crBox.appendChild(el('div', 'fx-cr-head', '<b>Change request</b><span>Filled in when it fires. Placeholders: ' + esc(placeholders()) + '. ' + (kind.value === 'webhook' ? 'Anything a call does not have comes out empty and never stops it; the Manager gets the full request as well.' : 'Only the title has to come out filled; the Manager asks you about anything missing.') + '</span>'));
+      crBox.appendChild(el('div', 'fx-cr-head', '<b>Change request</b><span>Filled in when it fires. Placeholders: ' + esc(placeholders()) + '. ' + (kind.value === 'webhook' ? 'Anything a call does not have comes out empty and never stops it; the Director gets the full request as well.' : 'Only the title has to come out filled; the Director asks you about anything missing.') + '</span>'));
       if (!title.value && kind.value === 'kanban') title.value = '{{card.title}}';
       crBox.appendChild(field('Title <i>required</i>', title));
       inputs = {};
@@ -1071,7 +1098,7 @@
       if (current !== 'library' || sub) return;
       body.innerHTML = '';
       var list = j.factories || [];
-      if (!list.length) body.appendChild(el('div', 'fx-empty', 'No factories of your own yet. A factory is a team: a Manager who owns the change request and employees with personas, wired together as a flow of steps and decisions. Start from one of the templates below, build your own with New factory, or ask any Claude chat to build one for you.'));
+      if (!list.length) body.appendChild(el('div', 'fx-empty', 'No factories of your own yet. A factory is a team: a Director who owns the change request and employees with personas, wired together as a flow of steps and decisions. Start from one of the templates below, build your own with New factory, or ask any Claude chat to build one for you.'));
       var grid = el('div', 'fx-grid');
       list.forEach(function (f) {
         var card = el('div', 'fx-card');
@@ -1112,7 +1139,7 @@
           card.appendChild(el('div', 'fx-card-head', '<span class="fx-card-name">' + esc(t.name) + '</span><span class="fx-chip">Template</span>'));
           card.appendChild(el('div', 'fx-card-desc', esc(t.goodFor)));
           card.appendChild(el('div', 'fx-meta', esc(t.description)));
-          card.appendChild(el('div', 'fx-meta', '<b>Team:</b> Manager, ' + esc(t.team.join(', '))));
+          card.appendChild(el('div', 'fx-meta', '<b>Team:</b> Director, ' + esc(t.team.join(', '))));
           var row = el('div', 'fx-row-btns');
           var use = btn('Use this', 'primary', 'copy', ctx);
           use.onclick = async function () {

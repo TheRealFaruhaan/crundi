@@ -9,13 +9,22 @@
 // Writes android/app/src/main/resources/mv/obitech/crundi/factory-editor-data.json,
 // and, for the Android tests, every provided template as the server hands it
 // out (android/app/src/test/resources/api/factory-template-<id>.json).
-// scripts/test-android-factory-data.mjs (npm run check) fails when the first
-// is out of step: run this again.
+// For the factory-branches tests it also writes two fixtures there:
+// factory-branched.json (the design's example, scripts/factory-fixtures.mjs
+// branched(), as the server lays it out) and factory-departments.json (a list
+// of factories, each with the departments the WEB editor works out for it,
+// tools/factory-flow/src/convert.js, and what it answers to "can this manager
+// be switched off"). The app's own departments() must give the same for every
+// one, so the web and the app cannot drift apart.
+// scripts/test-android-factory-data.mjs (npm run check) fails when any of
+// these files is out of step: run this again.
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PERSONAS, READ_ONLY } from '../../src/factory-personas.js';
-import { PERMISSION_PRESETS, DEFAULT_PRESETS, DEFAULT_MANAGER_PERSONA, validateFactory } from '../../src/factory-model.js';
+import { PERMISSION_PRESETS, DEFAULT_PRESETS, DEFAULT_MANAGER_PERSONA, validateFactory, layoutFactory, genId } from '../../src/factory-model.js';
+import * as Convert from '../../tools/factory-flow/src/convert.js';
+import { branched, standard } from '../../scripts/factory-fixtures.mjs';
 import { DEFAULT_CR_TEMPLATE, CR_LIMITS } from '../../src/factory-cr.js';
 import { factoryTemplates } from '../../src/factory-templates.js';
 
@@ -37,16 +46,123 @@ export function editorData() {
 
 export const text = (o) => JSON.stringify(o, null, 2) + '\n';
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  mkdirSync(dirname(DATA_PATH), { recursive: true });
-  writeFileSync(DATA_PATH, text(editorData()));
-  console.log('wrote', DATA_PATH);
-  const fixtures = join(here, '..', 'app', 'src', 'test', 'resources', 'api');
+const FIXTURES = join(here, '..', 'app', 'src', 'test', 'resources', 'api');
+const clone = (o) => JSON.parse(JSON.stringify(o));
+
+/** The design's example with a third level: a Backend chief with two branches inside the Backend branch. */
+function threeLevels() {
+  const f = branched();
+  f.roster.push({ id: 'chief', name: 'Backend chief', persona: 'Runs backend.', role: 'manager', department: 'Backend' }, { id: 'db', name: 'DB agent', persona: 'DB.' }, { id: 'cache', name: 'Cache agent', persona: 'Cache.' });
+  f.nodes.push({ id: 'chief', type: 'manager', employeeId: 'chief', label: 'Backend chief', branches: [{ id: 'store', name: 'Storage' }, { id: 'fast', name: 'Speed' }] }, { id: 'db', type: 'employee', employeeId: 'db', label: 'DB agent' }, { id: 'cache', type: 'employee', employeeId: 'cache', label: 'Cache agent' });
+  f.edges.find(e => e.id === 'eSync').target = 'chief';
+  f.edges = f.edges.filter(e => e.id !== 'eSyncJ');
+  f.nodes = f.nodes.filter(n => n.id !== 'sync'); f.roster = f.roster.filter(p => p.id !== 'sync');
+  f.edges.push({ id: 'eStore', source: 'chief', sourceHandle: 'store', target: 'db' }, { id: 'eDbBack', source: 'db', target: 'chief' }, { id: 'eFast', source: 'chief', sourceHandle: 'fast', target: 'cache' }, { id: 'eCacheBack', source: 'cache', target: 'chief' }, { id: 'eChiefFin', source: 'chief', sourceHandle: 'finish', target: 'jParts' });
+  return f;
+}
+
+/** A small factory of managers only: [people] are { id, name, branches? }, [edges] as [source, handle, target]. */
+function managersOnly(name, people, steps, edges) {
+  return {
+    name,
+    roster: [{ id: 'manager', name: 'Director', persona: 'Runs it.' }, ...people.map(p => ({ id: p.id, name: p.name, persona: p.name + '.', role: 'manager', department: p.name })), ...steps.map(id => ({ id, name: id.toUpperCase(), persona: id + '.' }))],
+    nodes: [{ id: 'start', type: 'start' }, { id: 'dir', type: 'manager', label: 'Director', branches: [{ id: 'm', name: 'Main' }] }, { id: 'end', type: 'end' },
+      ...people.map(p => ({ id: p.id, type: 'manager', employeeId: p.id, label: p.name, ...(p.branches ? { branches: p.branches } : {}) })),
+      ...steps.map(id => ({ id, type: 'employee', employeeId: id, label: id.toUpperCase() }))],
+    edges: [{ id: 'e_s', source: 'start', target: 'dir' }, { id: 'e_f', source: 'dir', sourceHandle: 'finish', target: 'end' }, ...edges.map(([source, sourceHandle, target], i) => ({ id: 'e' + i, source, sourceHandle, target }))],
+  };
+}
+
+/** The factories of factory-departments.json, each with what the web editor works out for it. */
+export function departmentCases() {
+  const cases = [];
+  const add = (name, f) => {
+    const deps = Convert.departments(f);
+    const departments = {};
+    for (const d of deps.values()) departments[d.id] = { own: [...d.own].sort(), inner: [...d.inner].sort(), parent: d.parent, depth: d.depth, members: [...d.members].sort() };
+    const cannotUnmanage = {};
+    for (const n of f.nodes) if (Convert.isManagerNode(n)) cannotUnmanage[n.employeeId] = Convert.cannotUnmanage(f, n.employeeId);
+    cases.push({ name, factory: f, departments, cannotUnmanage });
+  };
+  const example = () => layoutFactory(branched());
+  add('the example', example());
+  // Each of its people made a manager (the Team switch).
+  for (const p of branched().roster.filter(x => x.id !== 'manager' && x.role !== 'manager')) {
+    const f = example(); Convert.makeManager(f, p.id, genId);
+    add('the example, ' + p.name + ' made a manager', f);
+  }
+  add('three levels', layoutFactory(threeLevels()));
+  // A (no branches) -> X -> B -> Finish to A: A's loop holds another manager.
+  add('a manager without branches whose loop holds another manager', layoutFactory(managersOnly('Loop', [{ id: 'a', name: 'A' }, { id: 'b', name: 'B', branches: [{ id: 'w', name: 'Work' }] }], ['x', 'y'],
+    [['dir', 'm', 'a'], ['a', 'out', 'x'], ['x', 'out', 'b'], ['b', 'w', 'y'], ['y', 'out', 'b'], ['b', 'finish', 'a'], ['a', 'finish', 'dir']])));
+  // A branch wired into the manager above it.
+  const up = example(); Convert.makeManager(up, 'uia', genId);
+  up.nodes.find(n => n.id === 'uia').branches = [{ id: 'b1', name: 'Loop' }];
+  up.edges.push({ id: 'x1', kind: 'flow', source: 'uia', sourceHandle: 'b1', target: 'lead', requireNote: false, noteLabel: '', maxRounds: 0 });
+  add('a branch wired into the manager above it', up);
+  // Two managers wired at each other.
+  add('two managers wired at each other', layoutFactory(managersOnly('Ring', [{ id: 'a', name: 'A', branches: [{ id: 'ba', name: 'To B' }] }, { id: 'b', name: 'B', branches: [{ id: 'bb', name: 'To A' }] }], [],
+    [['dir', 'm', 'a'], ['a', 'ba', 'b'], ['b', 'bb', 'a'], ['a', 'finish', 'dir'], ['b', 'finish', 'a']])));
+  return cases;
+}
+
+/**
+ * Someone made a manager, and made an ordinary employee again: the factory
+ * before, who (and from which step, '' for the Team switch), and the factory
+ * the WEB editor gives after each (convert.js makeManager and unmakeManager;
+ * `unmade` is null where the web refuses the switch off). The app's
+ * FactoryEdit must give the very same factories: a connection that becomes
+ * the Finish keeps its round limit, and switching off brings everything back.
+ */
+export function makeCases() {
+  const out = [];
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  const add = (name, before, person, step = '') => {
+    const made = clone(before);
+    Convert.makeManager(made, person, genId, step);
+    let unmade = null;
+    if (!Convert.cannotUnmanage(made, person)) { unmade = clone(made); Convert.unmakeManager(unmade, person); }
+    out.push({ name, person, step, before, made, unmade });
+  };
+  const example = () => layoutFactory(branched());
+  // A step that hands straight on to its manager: the connection becomes its Finish.
+  add('the example, the UI reviewer (Team switch)', example(), 'uir');
+  add('the example, the UI reviewer (its step)', example(), 'uir', 'uir');
+  // The same with a round limit on that connection: the limit stays, both ways.
+  const limited = example(); limited.edges.find(e => e.id === 'eUiBack').maxRounds = 2;
+  add('a limited connection straight on to the manager', limited, 'uir');
+  // A factory without branches: the Planner hands straight back to the Director, with a limit of 3.
+  add('the standard factory, the Planner', layoutFactory(standard()), 'planner');
+  // A step that leads to a decision keeps its one way out.
+  add('the example, the Web reviewer', example(), 'wr');
+  add('the example, the API agent (leads to a Join)', example(), 'api', 'api');
+  // A step whose loop still holds steps: the web refuses the switch off.
+  add('the example, the Web agent (its loop holds steps)', example(), 'wa');
+  return out;
+}
+
+/** Every generated file: its path and its text. */
+export function generated() {
+  const out = [{ path: DATA_PATH, text: text(editorData()) }];
   for (const t of factoryTemplates()) {
     const { template: _t, goodFor: _g, ...def } = t;
     const factory = { ...def, id: 'fac_' + t.id.replace(/^tpl_/, ''), version: 3, createdAt: '2026-10-20T09:00:00.000Z', updatedAt: '2026-10-23T18:30:00.000Z' };
-    const file = join(fixtures, 'factory-template-' + t.id.replace(/^tpl_/, '') + '.json');
-    writeFileSync(file, text({ ok: true, factory, validation: validateFactory(factory) }));
-    console.log('wrote', file);
+    out.push({ path: join(FIXTURES, 'factory-template-' + t.id.replace(/^tpl_/, '') + '.json'), text: text({ ok: true, factory, validation: validateFactory(factory) }) });
+  }
+  const example = { ...layoutFactory(branched()), id: 'f_branched', name: 'Product team', version: 3 };
+  out.push({ path: join(FIXTURES, 'factory-branched.json'), text: text({ ok: true, factory: example, validation: validateFactory(example) }) });
+  out.push({ path: join(FIXTURES, 'factory-departments.json'), text: text({
+    _note: 'GENERATED by android/tools/gen-factory-data.mjs: factories with the departments the web editor (tools/factory-flow/src/convert.js) works out for each. Do not edit: run the script again.',
+    cases: departmentCases(),
+    makes: makeCases(),
+  }) });
+  return out;
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  for (const g of generated()) {
+    mkdirSync(dirname(g.path), { recursive: true });
+    writeFileSync(g.path, g.text);
+    console.log('wrote', g.path);
   }
 }

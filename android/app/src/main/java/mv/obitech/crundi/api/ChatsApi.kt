@@ -54,7 +54,7 @@ class ChatsApi internal constructor(private val rpc: Rpc) {
     /** Stop: interrupt the turn (the desktop asks for a second tap). */
     suspend fun stop(id: String) { rpc.post(at(id, "interrupt")) }
 
-    /** Close the chat (ends its Claude). A factory's Manager refuses (ApiException 409). */
+    /** Close the chat (ends its Claude). A factory's Director refuses (ApiException 409). */
     suspend fun close(id: String) { rpc.post(at(id, "close")) }
 
     /** A rename by the person: the title is theirs from then on (the server holds it against Claude's automatic titles). */

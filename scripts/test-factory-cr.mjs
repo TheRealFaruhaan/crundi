@@ -7,7 +7,7 @@
  * the CR as markdown (lists as checklists, attachments by path) and as the
  * brief every step carries; the runner writing CHANGE-REQUEST.md into the
  * shared folder with copies of the attachments; attachments only from the
- * project's upload folder; the Manager's first step getting the whole CR and
+ * project's upload folder; the Director's first step getting the whole CR and
  * an employee the brief; the CR surviving a replay of the journal.
  *
  * Run: node scripts/test-factory-cr.mjs
@@ -88,8 +88,8 @@ ok(copied !== shot && existsSync(copied) && readFileSync(copied, 'utf-8') === 'P
 
 await until(() => team.of('manager')[0]?.msgs.length);
 const m0 = team.of('manager')[0].msgs[0];
-ok(/The change request this run is for:/.test(m0) && /## Expected result\nA toggle in settings/.test(m0) && /- \[ \] Toggle persists/.test(m0) && /shot\.png/.test(m0), 'Manager: its first step has the whole CR, attachments included');
-ok(/change request \(CR\)/.test(team.of('manager')[0].systemPromptExtra) && /ask the person here before handing anything out/.test(team.of('manager')[0].systemPromptExtra), 'Manager: told to ask when the CR is unclear');
+ok(/The change request this run is for:/.test(m0) && /## Expected result\nA toggle in settings/.test(m0) && /- \[ \] Toggle persists/.test(m0) && /shot\.png/.test(m0), 'Director: its first step has the whole CR, attachments included');
+ok(/change request \(CR\)/.test(team.of('manager')[0].systemPromptExtra) && /ask the person here before handing anything out/.test(team.of('manager')[0].systemPromptExtra), 'Director: told to ask when the CR is unclear');
 await until(() => team.of('fe')[0]?.msgs.length);
 const e0 = team.of('fe')[0].msgs[0];
 ok(/The change request:\n  Dark mode\n  Goal: Night use/.test(e0) && /CHANGE-REQUEST\.md/.test(e0) && !/A toggle in settings/.test(e0), 'employee: the brief and where the full CR is');

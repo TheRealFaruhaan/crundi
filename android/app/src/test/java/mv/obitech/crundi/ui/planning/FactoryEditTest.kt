@@ -189,7 +189,7 @@ class FactoryEditTest {
         assertEquals("join", join.type); assertEquals(id, join.join!!.forkId); assertEquals(Position(96.0, 256.0), join.position)
         assertEquals(listOf("yes", "no"), FactoryEdit.outputsOf(FactoryEdit.addNode(f, "decision:yesno", Position()).let { (x, i) -> x.nodes.single { it.id == i } }))
         assertEquals(listOf("done", "timeout"), FactoryEdit.outputsOf(FactoryEdit.newNode("wait", Position())))
-        // Deleting the fork unlinks its Join; Start, the Manager and End stay.
+        // Deleting the fork unlinks its Join; Start, the Director and End stay.
         val h = FactoryEdit.deleteNodes(g, listOf(id, "start", "mgr", "end"))
         assertEquals("", h.nodes.single { it.id == join.id }.join!!.forkId)
         assertTrue(h.nodes.any { it.id == "start" } && h.nodes.any { it.id == "mgr" } && h.nodes.any { it.id == "end" })

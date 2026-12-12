@@ -204,6 +204,9 @@ struct Inner {
     /// Files being sent for a call (`mcp.need`), by req: the newest request's
     /// number. An older sender for the same call stops when it sees a newer one.
     sending: Mutex<HashMap<String, u64>>,
+    /// Files the server is giving a call (`mcp.give`), by req: where its
+    /// messages go, in the order they came. Dropped when the call is answered.
+    receiving: Mutex<HashMap<String, mpsc::UnboundedSender<Value>>>,
     /// A `chat.sync` running, by chat: where its `chat.bundle` (no `req`) goes.
     syncs: Mutex<HashMap<String, mpsc::UnboundedSender<Value>>>,
     /// Pulls the server called off (`chat.pullCancel`), by req: a pull that
@@ -244,6 +247,7 @@ impl Chats {
                 out: Outbox::default(),
                 pending: Default::default(),
                 sending: Default::default(),
+                receiving: Default::default(),
                 syncs: Default::default(),
                 pull_cancelled: Default::default(),
                 pull_sent: Default::default(),
@@ -442,10 +446,33 @@ impl Chats {
                 let v = v.clone();
                 tokio::spawn(async move { send_named_file(inner, v).await });
             }
+            // The server gives a file one of this PC's own tool calls is
+            // about to be answered with (give.rs). One task per call takes its
+            // messages in order.
+            "mcp.give" | "mcp.part" => {
+                let req = s(v, "req").to_string();
+                let tx = {
+                    let mut g = self.inner.receiving.lock().unwrap();
+                    match g.get(&req) {
+                        Some(tx) if !tx.is_closed() => Some(tx.clone()),
+                        _ if s(v, "type") == "mcp.give" => {
+                            let (tx, rx) = mpsc::unbounded_channel();
+                            g.insert(req.clone(), tx.clone());
+                            tokio::spawn(receive_given(self.inner.clone(), req.clone(), rx));
+                            Some(tx)
+                        }
+                        _ => None,
+                    }
+                };
+                if let Some(tx) = tx {
+                    let _ = tx.send(v.clone());
+                }
+            }
             "mcp.tools" | "mcp.result" => {
                 let req = s(v, "req");
                 let p = self.inner.pending.lock().unwrap().remove(req);
                 self.inner.sending.lock().unwrap().remove(req);
+                self.inner.receiving.lock().unwrap().remove(req);
                 if let Some(p) = p {
                     let answer = if s(v, "type") == "mcp.tools" {
                         json!({"tools": v.get("tools").cloned().unwrap_or(json!([]))})
@@ -1345,6 +1372,7 @@ async fn mcp_request(inner: &Inner, mut msg: Value) -> Result<Value, String> {
     }
     inner.pending.lock().unwrap().remove(&req);
     inner.sending.lock().unwrap().remove(&req);
+    inner.receiving.lock().unwrap().remove(&req);
     Err(NOT_REACHABLE.into())
 }
 
@@ -1382,6 +1410,43 @@ pub fn args_name_path(args: &Value, path: &str) -> bool {
         Value::Object(o) => o.values().any(|x| args_name_path(x, path)),
         _ => false,
     }
+}
+
+/// Is this the folder of the widget a `widget_*` call names? No argument
+/// spells that folder out: the call gives the widget's id, and its files are
+/// in `.crundi/widgets/<id>` at the top of the project, which is the folder
+/// claude runs in or some levels above it (`../`, when the chat runs in a
+/// sub-folder of the project). Nothing else is ever sent for such a call.
+pub fn names_widget_folder(tool: &str, args: &Value, path: &str) -> bool {
+    if !tool.starts_with("widget_") {
+        return false;
+    }
+    let Some(id) = args.get("id").and_then(Value::as_str) else { return false };
+    let id = id.to_ascii_lowercase();
+    let plain = !id.is_empty() && id.len() <= 40 && !id.starts_with('-') && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+    if !plain {
+        return false;
+    }
+    let mut rest = path;
+    while let Some(r) = rest.strip_prefix("../") {
+        rest = r;
+    }
+    rest == format!(".crundi/widgets/{id}")
+}
+
+/// A path with its `.` and `..` parts worked out, without asking the disk.
+pub fn lexical(p: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for c in p.components() {
+        match c {
+            std::path::Component::ParentDir => {
+                out.pop();
+            }
+            std::path::Component::CurDir => {}
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
 }
 
 /// Where a path a chat named is on this PC: as given when absolute, else in the chat's folder.
@@ -1498,12 +1563,18 @@ async fn send_named_file(inner: Arc<Inner>, v: Value) {
         m
     };
     // Only for a call this worker's own relay is making for that chat right
-    // now, and only a path that call names.
-    let active = {
+    // now, and only a path that call names: in its arguments, or (a widget
+    // tool) the folder of the widget it is about.
+    let (active, widget) = {
         let p = inner.pending.lock().unwrap();
-        p.get(&req)
-            .filter(|p| s(&p.msg, "type") == "mcp.call" && s(&p.msg, "chat") == chat && args_name_path(p.msg.get("args").unwrap_or(&Value::Null), &path))
-            .map(|p| p.active.clone())
+        match p.get(&req).filter(|p| s(&p.msg, "type") == "mcp.call" && s(&p.msg, "chat") == chat) {
+            Some(p) => {
+                let args = p.msg.get("args").unwrap_or(&Value::Null);
+                let widget = !args_name_path(args, &path) && names_widget_folder(s(&p.msg, "tool"), args, &path);
+                ((args_name_path(args, &path) || widget).then(|| p.active.clone()), widget)
+            }
+            None => (None, false),
+        }
     };
     let Some(active) = active else {
         inner.out.send(with(json!({"error": "not-named"}))).await;
@@ -1519,6 +1590,13 @@ async fn send_named_file(inner: Arc<Inner>, v: Value) {
     let mine = |inner: &Inner| inner.sending.lock().unwrap().get(&req).copied() == Some(turn) && inner.pending.lock().unwrap().contains_key(&req);
     let dir = inner.chats.lock().unwrap().get(&chat).and_then(|c| c.dir.lock().unwrap().clone()).unwrap_or_else(|| inner.work_dir.clone());
     let abs = resolve_named(&dir, &path);
+    // A widget's folder is found from the chat's folder, upwards: never out
+    // of the work folder, however many `..` the server wrote.
+    let abs = if widget { lexical(&abs) } else { abs };
+    if widget && !abs.starts_with(lexical(&inner.work_dir)) {
+        inner.out.send(with(json!({"error": "not-named"}))).await;
+        return;
+    }
     let resolved = abs.to_string_lossy().into_owned();
     let tar_at = inner.work_dir.join(".crundi-chats").join(format!("up-{}.tar", random_hex(8)));
     active.store(now_ms(), Ordering::SeqCst);
@@ -1592,6 +1670,145 @@ async fn send_named_file(inner: Arc<Inner>, v: Value) {
         if mine(&inner) {
             inner.out.send(with(json!({"error": "unreadable", "detail": io_words(&e), "resolved": resolved}))).await;
         }
+    }
+}
+
+// ---- a file a tool's answer names: mcp.give -> mcp.take -> mcp.part -> mcp.kept ----
+//
+// The other way round (give.rs): the file is on the server, and the chat here
+// is about to be told of it. `mcp.give {req, chat, id, slot, name, size}`
+// offers it; this side answers `mcp.take {req, id, from}` (the byte it has:
+// 0, or more when the same file is offered again after a dropped link) or
+// `mcp.take {req, id, error, detail}`: "not-waiting" (no call of that chat is
+// waiting on this req), "too-large", "no-room", "bad-name", "unwritable".
+// Then `mcp.part {req, id, off, b64, last}` pieces, in order; a piece from
+// further on than the next byte is answered with `mcp.take` again. When the
+// last is in and the length is what was said: `mcp.kept {req, id, path}`
+// (where it is on this PC), else `mcp.kept {req, id, error, detail}`.
+// A file that is not whole when the call is answered is removed.
+//
+// Every piece written is told: `mcp.got {req, id, received}`. The server
+// sends no more than a few megabytes past that, so what waits here (the
+// pieces queue for this task, and are written off the async threads) is
+// bounded by this disk's pace, not by the link's.
+//
+// A file the slot already holds whole (same name, same length: the server
+// offers one it brought before to the slot it went to) is answered with
+// `mcp.kept` at once, and nothing is sent.
+
+async fn receive_given(inner: Arc<Inner>, req: String, mut rx: mpsc::UnboundedReceiver<Value>) {
+    let mut recv: Option<(Value, crate::give::Recv)> = None;
+    while let Some(v) = rx.recv().await {
+        let id = v.get("id").cloned().unwrap_or(Value::Null);
+        let chat = s(&v, "chat").to_string();
+        let say = |kind: &str, extra: Value| {
+            let mut m = json!({"type": kind, "req": req, "id": id});
+            for (k, x) in extra.as_object().into_iter().flatten() {
+                m[k] = x.clone();
+            }
+            m
+        };
+        // Only for a call this worker's own relay is waiting on right now
+        // (of that chat, when the message says which).
+        let active = {
+            let p = inner.pending.lock().unwrap();
+            p.get(&req).filter(|p| s(&p.msg, "type") == "mcp.call" && (chat.is_empty() || s(&p.msg, "chat") == chat)).map(|p| (p.active.clone(), s(&p.msg, "chat").to_string()))
+        };
+        let Some((active, call_chat)) = active else {
+            if s(&v, "type") == "mcp.give" {
+                inner.out.send(say("mcp.take", json!({"error": "not-waiting"}))).await;
+            }
+            continue;
+        };
+        // A call that is being given a file is not timed out meanwhile.
+        active.store(now_ms(), Ordering::SeqCst);
+        if s(&v, "type") == "mcp.give" {
+            let (slot, name) = (s(&v, "slot").to_string(), s(&v, "name").to_string());
+            let size = v.get("size").and_then(Value::as_u64).unwrap_or(0);
+            // The same file again (the link dropped): from the byte this side has.
+            if let Some((had_id, r)) = recv.as_ref() {
+                if *had_id == id && r.same(&slot, &name, size) {
+                    let m = if r.whole() { say("mcp.kept", json!({"path": r.path().to_string_lossy()})) } else { say("mcp.take", json!({"from": r.received})) };
+                    inner.out.send(m).await;
+                    continue;
+                }
+            }
+            if let Some((_, mut old)) = recv.take() {
+                old.abandon();
+            }
+            // Brought before, and still here: nothing to send.
+            if let Some(p) = crate::give::have(&inner.work_dir, &call_chat, &slot, &name, size) {
+                inner.out.send(say("mcp.kept", json!({"path": p.to_string_lossy()}))).await;
+                continue;
+            }
+            // (A disk whose room cannot be told is not held against the file.)
+            let free = match crate::info::disk_bytes(&inner.work_dir) {
+                (0, 0) => u64::MAX,
+                (free, _) => free,
+            };
+            match crate::give::Recv::begin(&inner.work_dir, &call_chat, &slot, &name, size, free) {
+                Ok(r) => {
+                    recv = Some((id.clone(), r));
+                    inner.out.send(say("mcp.take", json!({"from": 0}))).await;
+                }
+                Err(no) => {
+                    let (word, detail) = no.words();
+                    inner.out.send(say("mcp.take", json!({"error": word, "detail": detail}))).await;
+                }
+            }
+            continue;
+        }
+        // A piece.
+        if recv.as_ref().map(|(had_id, _)| *had_id != id).unwrap_or(true) {
+            continue;
+        }
+        let Some((had_id, mut r)) = recv.take() else { continue };
+        let off = v.get("off").and_then(Value::as_u64).unwrap_or(u64::MAX);
+        let last = v.get("last").and_then(Value::as_bool).unwrap_or(false);
+        let b64 = s(&v, "b64").to_string();
+        // Decoded and written off the async threads (a slow disk must not hold the link's loop up).
+        let (mut r, done) = match tokio::task::spawn_blocking(move || {
+            let done = match B64.decode(&b64) {
+                Ok(data) => r.piece(off, &data, last),
+                Err(e) => Err(crate::give::GiveNo::Unwritable(format!("a piece that is not base64: {e}"))),
+            };
+            (r, done)
+        })
+        .await
+        {
+            Ok(x) => x,
+            // (The writing task itself failed: the file is given up, the call still gets its answer.)
+            Err(e) => {
+                inner.out.send(say("mcp.kept", json!({"error": "unwritable", "detail": e.to_string()}))).await;
+                continue;
+            }
+        };
+        match done {
+            Ok(crate::give::Piece::More) => {
+                inner.out.send(say("mcp.got", json!({"received": r.received}))).await;
+                recv = Some((had_id, r));
+            }
+            Ok(crate::give::Piece::Had) => {
+                recv = Some((had_id, r));
+            }
+            Ok(crate::give::Piece::Gap) => {
+                inner.out.send(say("mcp.take", json!({"from": r.received}))).await;
+                recv = Some((had_id, r));
+            }
+            Ok(crate::give::Piece::Whole) => {
+                inner.out.send(say("mcp.kept", json!({"path": r.path().to_string_lossy()}))).await;
+                recv = Some((had_id, r));
+            }
+            Err(no) => {
+                let (word, detail) = no.words();
+                r.abandon();
+                inner.out.send(say("mcp.kept", json!({"error": word, "detail": detail}))).await;
+            }
+        }
+    }
+    // The call is answered (or given up): what is not whole does not stay.
+    if let Some((_, mut r)) = recv {
+        r.abandon();
     }
 }
 

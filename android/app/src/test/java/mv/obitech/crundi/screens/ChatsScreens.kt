@@ -175,7 +175,7 @@ class ChatsScreens : ScreenshotTest() {
     @Test fun factoryResult() = snap("chats-chat-factory-result") {
         val card = ChatEntry.from(CrundiJson.parseToJsonElement(FACTORY_RESULT).jsonObject)
         val c = chat(0)
-        ChatScreen(ChatUi(c.copy(title = "Manager", messages = c.messages.take(4) + card, factory = mv.obitech.crundi.api.model.FactoryRole("run_mvhwe7gr9b668d", "manager"))), noChat)
+        ChatScreen(ChatUi(c.copy(title = "Director", messages = c.messages.take(4) + card, factory = mv.obitech.crundi.api.model.FactoryRole("run_mvhwe7gr9b668d", "manager"))), noChat)
     }
 
     @Test fun approvals() = snap("chats-approvals") {

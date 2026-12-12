@@ -337,7 +337,10 @@ export function collaboratorSettings(sandboxOpts = null) {
       // each tool to the caller's key (other projects 403, secrets 403,
       // register_service becomes an owner approval), so the prompt only ever
       // added a wait.
-      allow: [...COLLABORATOR_MCP_TOOLS].map(t => `mcp__crundi__${t}`),
+      // Also renames: Claude Code 2.1.340 asks before every mv even in
+      // accept-edits mode. A rename is an edit, and the sandbox keeps the
+      // shell inside the collaborator's own worktree.
+      allow: [...[...COLLABORATOR_MCP_TOOLS].map(t => `mcp__crundi__${t}`), 'Bash(mv *)'],
       deny: [
         // This box has passwordless sudo. Nothing else on the list matters if
         // this one is reachable.

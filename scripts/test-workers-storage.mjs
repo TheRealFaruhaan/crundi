@@ -335,6 +335,108 @@ try {
     ok(many.every(id => !!svc.chats.view(id).folderRemovedAt) && r.sent.known.length >= 56, 'and every one of their records is marked');
   }
 
+  // ── A chat's record is kept while its folder is still on its PC, however many newer chats there are ──
+  // The server kept the newest 200 records, whatever they were of. The folder
+  // of an older chat then had no record: "the server has no record of this
+  // chat", work unknown, never named by "everything finished", refused by
+  // "older than N days", gone only when confirmed by name. Those oldest
+  // folders are what a cleanup is mostly for.
+  {
+    const chatsFile = join(dir, 'data', 'workers', 'chats.json');
+    // (A save is written half a second after the change that asked for it.)
+    const saved = async () => { await sleep(900); return JSON.parse(readFileSync(chatsFile, 'utf8')).chats; };
+    const folderOf = (id) => ({ id: `chat:${id}`, kind: 'chat', chat: id, project: 'proj', source: 'git', folder: `proj@${id}`, bytes: 10, files: 1, cacheBytes: 0, caches: [], usedAt: 1, work: 'no' });
+    const run = async (ids, withFolder) => {
+      for (const [i, id] of ids.entries()) {
+        await svc.chats.launch(`worker:${kNew.id}`, { chatId: id, project: 'proj', cwd: proj });
+        pc.send({ type: 'chat.started', chat: id, pid: 1000 + i });
+        if (withFolder) pc.copies.push(folderOf(id));
+      }
+      await until(() => ids.every(id => svc.chats.view(id)?.state === 'running'));
+      for (const id of ids) pc.send({ type: 'chat.exit', chat: id, code: 0, signal: null });
+      await until(() => ids.every(id => svc.chats.view(id)?.state === 'ended'));
+    };
+    const noFolder = (c) => !!(c.folderRemovedAt || c.noFolderAt);
+    // The oldest: 24 chats whose folders stay on the PC, then one whose folder is gone.
+    const old = Array.from({ length: 24 }, (_, i) => 'a' + String(i).padStart(15, '0'));
+    const lost = 'b000000000000000';
+    await run(old, true);
+    await run([lost], false);
+    // Two that never got as far as running there: one left a folder behind (prepared, then claude did not start), one did not.
+    const half = 'd000000000000001', never = 'd000000000000002';
+    for (const id of [half, never]) {
+      await svc.chats.launch(`worker:${kNew.id}`, { chatId: id, project: 'proj', cwd: proj });
+      pc.send({ type: 'chat.refused', chat: id, error: 'claude did not start' });
+    }
+    await until(() => [half, never].every(id => svc.chats.view(id)?.state === 'ended'));
+    pc.copies.push(folderOf(half));
+    // Then 230 newer chats, each with no folder left (a full report of the PC does not list them).
+    const newer = Array.from({ length: 230 }, (_, i) => 'c' + String(i).padStart(15, '0'));
+    await run(newer, false);
+    const full = await scanAndWait();
+    // (Only those still on record can be marked: before, the oldest had been dropped by now, the ones with folders too.)
+    const onRecord = (id) => svc.chats.view(id);
+    ok(!!full && newer.filter(onRecord).length >= 200 && newer.filter(onRecord).every(id => !!onRecord(id).folderRemovedAt) && old.filter(onRecord).every(id => !onRecord(id).folderRemovedAt), 'a full report marks the chats it does not list, and leaves those whose folder it lists', JSON.stringify(full && full.scan));
+    const after = await saved();
+    const ids = new Set(after.map(c => c.chat));
+    const loose = after.filter(noFolder);
+    ok(after.length > 200 && old.every(id => ids.has(id)), `with more than 200 chats on record, the 24 oldest still have theirs: their folders are on the PC (${after.length} records)`, JSON.stringify({ records: after.length, kept: old.filter(id => ids.has(id)).length }));
+    ok(loose.length === 200 && !ids.has(lost) && newer.slice(0, 30).every(id => !ids.has(id)) && newer.slice(-200).every(id => ids.has(id)), 'the bound holds for the rest: the newest 200 records with no folder left stay, older ones go as before', JSON.stringify({ loose: loose.length, lost: ids.has(lost), firstNewer: ids.has(newer[0]) }));
+    const recHalf = after.find(c => c.chat === half), recNever = after.find(c => c.chat === never);
+    ok(!!recHalf && !recHalf.noFolderAt && !recHalf.folderRemovedAt && (!recNever || !!recNever.noFolderAt), 'a chat that never ran there: its record stays while the folder it left is on the PC, and is like any old record when it left none', JSON.stringify({ recHalf: recHalf && { noFolderAt: recHalf.noFolderAt }, recNever: recNever && { noFolderAt: recNever.noFolderAt } }));
+    console.log(`      (a record is about ${Math.round(JSON.stringify(after).length / after.length)} bytes in chats.json; ${after.length} records are ${Math.round(JSON.stringify(after, null, 1).length / 1024)} KB as written)`);
+    // The lists the screens show do not grow with it.
+    ok(svc.chats.list({ workerId: kNew.id }).length === 50 && svc.chats.all({ workerId: kNew.id }).length === after.filter(c => c.workerId === kNew.id).length, 'the list a screen shows is still the newest 50; only a cleanup reads them all');
+    // A reload: they are still there.
+    const again = make();
+    ok(old.every(id => { const v = again.chats.view(id); return !!v && v.state === 'ended' && !v.folderRemovedAt; }) && again.chats.view(lost) === null, 'after a restart of the server the old chats\' records are still there (and the one that was dropped is not back)');
+    again.dispose();
+    // The report knows them, so a cleanup may take them without anyone confirming by name.
+    const rows = (await scanAndWait()).report.copies;
+    ok(old.every(id => { const c = rows.find(x => x.id === `chat:${id}`); return c && c.known === true && c.work === 'no' && c.state !== 'unknown'; }), 'the report shows each of those old folders as a chat the server knows, with no work left');
+    // "Everything finished", with half of them on the PC...
+    const first = old.slice(0, 12), second = old.slice(12);
+    const aside = pc.copies.filter(c => second.includes(c.chat) || c.chat === half);
+    pc.copies = pc.copies.filter(c => !aside.includes(c));
+    const fin = await cleanAndWait({ stale: { finished: true } });
+    ok(first.every(id => fin.sent.stale.over.includes(id) && fin.sent.known.includes(id) && fin.by[`chat:${id}`] && fin.by[`chat:${id}`].ok) && (fin.sent.confirm || []).length === 0 && !pc.copies.some(c => first.includes(c.chat)),
+      '"everything finished" names the old chats and their folders go, with nothing confirmed by name', JSON.stringify({ over: first.filter(id => fin.sent.stale.over.includes(id)).length, refused: fin.results.filter(x => !x.ok).slice(0, 3) }));
+    // ...and "older than N days" with the other half.
+    pc.copies.push(...aside.filter(c => c.chat !== half));
+    const days = await cleanAndWait({ stale: { days: 30 } });
+    ok(days.sent.stale.days === 30 && !days.sent.stale.over && second.every(id => days.sent.known.includes(id) && days.by[`chat:${id}`] && days.by[`chat:${id}`].ok) && (days.sent.confirm || []).length === 0 && !days.results.some(x => x.refused === 'work-unknown'),
+      '"older than 30 days" takes the others the same way: known to the server, none refused as "work unknown"', JSON.stringify({ known: second.filter(id => days.sent.known.includes(id)).length, refused: days.results.filter(x => !x.ok).slice(0, 3) }));
+    // Their folders are gone now: their records are old records like any other, and go past the bound.
+    const later = await saved();
+    const laterIds = new Set(later.map(c => c.chat));
+    ok(later.filter(noFolder).length === 200 && old.every(id => !laterIds.has(id)), 'once their folders are gone, those records are past the bound and go', JSON.stringify({ loose: later.filter(noFolder).length, oldLeft: old.filter(id => laterIds.has(id)).length }));
+    // A folder whose record was dropped BEFORE this (the server cannot get it back): still "no record", still only by name.
+    pc.copies.push(folderOf(lost));
+    const un = (await scanAndWait()).report.copies.find(c => c.id === `chat:${lost}`);
+    const tryLost = await cleanAndWait({ stale: { finished: true } });
+    const byName = await cleanAndWait({ copies: [`chat:${lost}`], confirm: [`chat:${lost}`] });
+    ok(un && un.known === false && un.work === 'unknown' && !tryLost.sent.stale.over.includes(lost) && pc.copies.some(c => c.chat === lost) === false && byName.by[`chat:${lost}`].ok && !(tryLost.by[`chat:${lost}`] && tryLost.by[`chat:${lost}`].ok),
+      'a folder whose record was already dropped stays "work unknown": "everything finished" leaves it, and it goes only when confirmed by name', JSON.stringify({ un, tried: tryLost.by[`chat:${lost}`], byName: byName.by[`chat:${lost}`] }));
+    // A PC that is removed from the server: nothing can be asked of it again, so its chats' records are old records like any other.
+    const kGone = joinPc('Gone PC', 'dev-gone');
+    const gonePc = fakePc(kGone.key);
+    await gonePc.ready;
+    await until(() => gonePc.of('welcome')[0]);
+    const X = 'f000000000000001';
+    await svc.chats.launch(`worker:${kGone.id}`, { chatId: X, project: 'proj', cwd: proj });
+    gonePc.send({ type: 'chat.started', chat: X, pid: 5 });
+    await until(() => svc.chats.view(X)?.state === 'running');
+    gonePc.send({ type: 'chat.exit', chat: X, code: 0, signal: null });
+    await until(() => svc.chats.view(X)?.state === 'ended');
+    const withX = await saved();
+    await call({ action: 'remove', id: kGone.id });
+    svc.chats.folderRemoved(newer[229]);   // (any change: the records are written again)
+    const withoutPc = await saved();
+    ok(withX.length === later.length + 1 && withX.some(c => c.chat === X) && withoutPc.length === later.length && withoutPc.some(c => c.chat === X),
+      'a chat on a PC that is then removed from the server: its record no longer stands outside the bound (the newest 200 stay, it among them)', JSON.stringify({ before: later.length, withX: withX.length, after: withoutPc.length }));
+    try { gonePc.ws.close(); } catch { /* gone */ }
+  }
+
   // ── A cleanup whose answer is lost: the records follow from the next full report ──
   {
     const L = await chatOn(pc, kNew, 'proj', { source: 'git', bytes: 400 });

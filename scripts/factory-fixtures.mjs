@@ -10,7 +10,7 @@ export function standard() {
   return {
     name: 'Standard',
     roster: [
-      { id: 'manager', name: 'Manager', persona: 'Runs it.' },
+      { id: 'manager', name: 'Director', persona: 'Runs it.' },
       { id: 'planner', name: 'Planner', persona: 'Plans.' },
       { id: 'fe', name: 'Frontend dev', persona: 'UI.' },
       { id: 'be', name: 'Backend dev', persona: 'Server.' },
@@ -20,7 +20,7 @@ export function standard() {
     ],
     nodes: [
       { id: 'start', type: 'start' },
-      { id: 'mgr', type: 'manager', label: 'Manager' },
+      { id: 'mgr', type: 'manager', label: 'Director' },
       { id: 'end', type: 'end' },
       { id: 'dPlan', type: 'decision', label: 'Needs plan?', decision: { kind: 'yesno', question: 'Does it need a plan or a plan update?' } },
       { id: 'planner', type: 'employee', employeeId: 'planner', label: 'Planner' },
@@ -62,6 +62,69 @@ export function standard() {
       { id: 'e22', source: 'dOk', sourceHandle: 'no', target: 'dWho', maxRounds: 3, requireNote: true, noteLabel: 'What to change' },
       { id: 'n1', kind: 'note', source: 'mgr', target: 'uir', noteLabel: 'Instructions for reviewers' },
       { id: 'n2', kind: 'note', source: 'mgr', target: 'ber', noteLabel: 'Instructions for reviewers' },
+    ],
+  };
+}
+
+/**
+ * branched(): the example of docs/factory-branches.md. The Director has two
+ * branches. Mobile is run by the Mobile lead, a manager with a Backend
+ * branch (Which parts? fans out to API, Data and Sync, joined, back) and a
+ * UI branch (UI agent, UI reviewer, back). Web is the Director's own: Web
+ * agent, Web reviewer, Approved? (no: back to the Web agent, limited).
+ */
+export function branched() {
+  return {
+    name: 'Branched',
+    roster: [
+      { id: 'manager', name: 'Director', persona: 'Runs it.' },
+      { id: 'lead', name: 'Mobile lead', persona: 'Runs mobile.', role: 'manager', department: 'Mobile' },
+      { id: 'api', name: 'API agent', persona: 'API.' },
+      { id: 'data', name: 'Data agent', persona: 'Data.' },
+      { id: 'sync', name: 'Sync agent', persona: 'Sync.' },
+      { id: 'uia', name: 'UI agent', persona: 'UI.' },
+      { id: 'uir', name: 'UI reviewer', persona: 'Reviews UI.' },
+      { id: 'wa', name: 'Web agent', persona: 'Web.' },
+      { id: 'wr', name: 'Web reviewer', persona: 'Reviews web.' },
+    ],
+    nodes: [
+      { id: 'start', type: 'start' },
+      { id: 'dir', type: 'manager', label: 'Director', branches: [{ id: 'mobile', name: 'Mobile' }, { id: 'web', name: 'Web' }] },
+      { id: 'end', type: 'end' },
+      { id: 'lead', type: 'manager', employeeId: 'lead', label: 'Mobile lead', branches: [{ id: 'backend', name: 'Backend' }, { id: 'ui', name: 'UI' }] },
+      { id: 'dParts', type: 'decision', label: 'Which parts?', decision: { kind: 'many', question: 'Which parts are needed?', options: [{ id: 'api', label: 'API' }, { id: 'data', label: 'Data' }, { id: 'sync', label: 'Sync' }] } },
+      { id: 'api', type: 'employee', employeeId: 'api', label: 'API agent' },
+      { id: 'data', type: 'employee', employeeId: 'data', label: 'Data agent' },
+      { id: 'sync', type: 'employee', employeeId: 'sync', label: 'Sync agent' },
+      { id: 'jParts', type: 'join', label: 'Parts done', join: { forkId: 'dParts' } },
+      { id: 'uia', type: 'employee', employeeId: 'uia', label: 'UI agent' },
+      { id: 'uir', type: 'employee', employeeId: 'uir', label: 'UI reviewer' },
+      { id: 'wa', type: 'employee', employeeId: 'wa', label: 'Web agent' },
+      { id: 'wr', type: 'employee', employeeId: 'wr', label: 'Web reviewer' },
+      { id: 'dOk', type: 'decision', label: 'Approved?', decision: { kind: 'yesno', question: 'Is the web work approved?' } },
+    ],
+    edges: [
+      { id: 'e1', source: 'start', target: 'dir' },
+      { id: 'eFin', source: 'dir', sourceHandle: 'finish', target: 'end' },
+      { id: 'eMobile', source: 'dir', sourceHandle: 'mobile', target: 'lead' },
+      { id: 'eWeb', source: 'dir', sourceHandle: 'web', target: 'wa' },
+      { id: 'eLeadFin', source: 'lead', sourceHandle: 'finish', target: 'dir' },
+      { id: 'eBackend', source: 'lead', sourceHandle: 'backend', target: 'dParts' },
+      { id: 'eApi', source: 'dParts', sourceHandle: 'api', target: 'api' },
+      { id: 'eData', source: 'dParts', sourceHandle: 'data', target: 'data' },
+      { id: 'eSync', source: 'dParts', sourceHandle: 'sync', target: 'sync' },
+      { id: 'eNone', source: 'dParts', sourceHandle: 'none', target: 'jParts' },
+      { id: 'eApiJ', source: 'api', target: 'jParts' },
+      { id: 'eDataJ', source: 'data', target: 'jParts' },
+      { id: 'eSyncJ', source: 'sync', target: 'jParts' },
+      { id: 'eBackendBack', source: 'jParts', target: 'lead' },
+      { id: 'eUi', source: 'lead', sourceHandle: 'ui', target: 'uia' },
+      { id: 'eUiRev', source: 'uia', target: 'uir' },
+      { id: 'eUiBack', source: 'uir', target: 'lead' },
+      { id: 'eWebRev', source: 'wa', target: 'wr' },
+      { id: 'eWebOk', source: 'wr', target: 'dOk' },
+      { id: 'eWebNo', source: 'dOk', sourceHandle: 'no', target: 'wa', maxRounds: 2 },
+      { id: 'eWebBack', source: 'dOk', sourceHandle: 'yes', target: 'dir' },
     ],
   };
 }

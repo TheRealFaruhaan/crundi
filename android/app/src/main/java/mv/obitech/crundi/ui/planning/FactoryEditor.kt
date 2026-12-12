@@ -110,6 +110,8 @@ class FactoryEditorState(
     val secretList: List<mv.obitech.crundi.api.model.Secret>? = null,
     /** The owner's worker PCs, offered in the Runs on fields; null: none offered (not the owner, or an older server). */
     val workers: List<mv.obitech.crundi.api.model.Worker>? = null,
+    /** The server has managers and branches ('factory-branches'). Without it the role switch, the branches list and the manager picker are hidden; what a factory already has of them is kept. */
+    val branches: Boolean = true,
 ) {
     var factory by mutableStateOf(detail.factory)
         private set
@@ -195,7 +197,7 @@ class FactoryEditorState(
     fun startConnect(id: String, handle: String? = null) {
         val n = factory.nodes.firstOrNull { it.id == id } ?: return
         val outs = outputsFor(n)
-        if (outs.isEmpty()) { toast = "End leads nowhere: only the Manager's Finish reaches it."; return }
+        if (outs.isEmpty()) { toast = "End leads nowhere: only the Director's Finish reaches it."; return }
         val h = handle ?: outs.firstOrNull { o -> o != "note" && factory.edges.none { it.kind == "flow" && it.source == id && it.sourceHandle == o } } ?: outs.first()
         connect = id to h
         selection = EditSel.Node(id)
@@ -212,9 +214,28 @@ class FactoryEditorState(
         if (kind == "employee:") { rosterAddTo = id; rosterSel = null; tab = EditorTab.Team } else tab = EditorTab.Edit
     }
 
+    /** Remove someone from the team: asked first, unless they run a department that still holds branches or steps (then the reason is shown). */
+    fun askRemove(id: String) {
+        val why = FactoryEdit.cannotRemove(factory, id)
+        if (why.isNotEmpty()) toast = why else removing = id
+    }
+
+    /** A manager whose node was deleted gets one again, where the view is. */
+    fun placeManager(id: String) {
+        // In the middle of the view, as any step added from this panel ([add]).
+        mutate { FactoryEdit.makeManager(it, id, at = Position(centre.x - 110, centre.y - 40)) }
+        factory.nodes.firstOrNull { FactoryEdit.isManagerNode(it) && it.employeeId == id }?.let { selection = EditSel.Node(it.id) }
+        tab = EditorTab.Edit
+    }
+
     fun deleteSelected() {
         when (val s = selection) {
-            is EditSel.Node -> mutate { FactoryEdit.deleteNodes(it, listOf(s.id)) }
+            is EditSel.Node -> {
+                // A manager's node that still runs a department stays: say why, as its switch does.
+                val why = FactoryEdit.cannotDelete(factory, s.id)
+                if (why.isNotEmpty()) { toast = why; return }
+                mutate { FactoryEdit.deleteNodes(it, listOf(s.id)) }
+            }
             is EditSel.Edge -> mutate { FactoryEdit.deleteEdge(it, s.id) }
             null -> {}
         }
@@ -263,7 +284,8 @@ fun FactoryEditRoute(id: String, focus: String = "") {
             val skills = runCatching { api.factories.skills() }.getOrDefault(emptyList())
             val secretList = if (FactorySecrets.supported(services.shell.state.value.capabilities)) runCatching { api.secrets.list().secrets }.getOrNull() else null
             val workers = if (mv.obitech.crundi.api.WorkersApi.supported(services.shell.state.value.capabilities)) runCatching { api.workers.list().workers }.getOrNull() else null
-            Load.Ready(FactoryEditorState(d, skills, secretList = secretList, workers = workers).apply { focusOn(focus) })
+            val branches = FactoryEdit.branchesSupported(services.shell.state.value.capabilities)
+            Load.Ready(FactoryEditorState(d, skills, secretList = secretList, workers = workers, branches = branches).apply { focusOn(focus) })
         } catch (e: ApiException) { Load.Failed(errorText(e)) }
     }
     val st = load.valueOrNull
@@ -483,9 +505,12 @@ private val FLOW_ITEMS = listOf(
 
 @Composable
 private fun ColumnScope.AddPanel(st: FactoryEditorState) {
-    val people = st.factory.roster.filter { it.id != FactoryEdit.MANAGER_ID }
+    // A manager sits on its one node (made when the role is switched on): only the others add steps here.
+    val people = st.factory.roster.filter { it.id != FactoryEdit.MANAGER_ID && it.role != "manager" }
     Subtitle("People")
     for (r in people) AddRow("user", r.name.ifEmpty { "Unnamed" }) { st.add("employee:" + r.id) }
+    // A manager whose node was deleted is offered again, as its manager node.
+    if (st.branches) for (r in FactoryEdit.managersWithoutNode(st.factory)) AddRow("crown", r.name.ifEmpty { "Unnamed" }, hint = "Manager: placed as its manager node") { st.placeManager(r.id) }
     AddRow("plus", "Someone new", ghost = true) { st.add("employee:") }
     Subtitle("Flow")
     for ((k, icon, label) in FLOW_ITEMS) AddRow(icon, label, hint = when (k) { "decision:many" -> "Comes with its Join"; "wait" -> "A time, a command, a signal"; else -> null }) { st.add(k) }
@@ -535,16 +560,18 @@ private fun IssueList(issues: List<Pair<FactoryIssue, Boolean>>, onPick: ((Facto
 @Composable
 private fun ColumnScope.NodePanel(st: FactoryEditorState, node: FactoryNode) {
     val f = st.factory
-    val kind = FactoryEdit.KIND_LABEL[node.type] ?: node.type
+    val kind = FactoryEdit.kindWord(node)
     fun set(key: String = "", fn: (FactoryNode) -> FactoryNode) = st.mutate(key) { FactoryEdit.updateNode(it, node.id, fn) }
-    PanelTitle(kind, onDelete = if (node.type !in FactoryEdit.FIXED) ({ st.deleteSelected() }) else null)
+    PanelTitle(kind, onDelete = if (!FactoryEdit.isFixed(node)) ({ st.deleteSelected() }) else null)
     IssueList(st.issuesFor(node = node.id))
     Field("Label", "Shown on the canvas; also how the team refers to this step.") {
-        CrundiTextField(node.label, { v -> set("label:" + node.id) { it.copy(label = v.take(120)) } }, Modifier.fillMaxWidth(), placeholder = kind)
+        // Shown as it reads everywhere (an old "Manager" label says Director); what is typed is what is saved.
+        CrundiTextField(FactoryEdit.shownLabel(node), { v -> set("label:" + node.id) { it.copy(label = v.take(120)) } }, Modifier.fillMaxWidth(), placeholder = kind)
     }
     when (node.type) {
         "employee" -> {
-            val employees = f.roster.filter { it.id != FactoryEdit.MANAGER_ID }
+            // A manager sits on its own node, never on an ordinary step.
+            val employees = f.roster.filter { it.id != FactoryEdit.MANAGER_ID && (it.role != "manager" || it.id == node.employeeId) }
             Field("Who does this step") {
                 ChipRow(employees.map { it.id to it.name.ifEmpty { "Unnamed" } } + ("__new" to "+ Add someone to the team"), node.employeeId.orEmpty()) { v ->
                     if (v == "__new") { st.rosterAddTo = node.id; st.rosterSel = null; st.tab = EditorTab.Team } else set { it.copy(employeeId = v) }
@@ -555,15 +582,44 @@ private fun ColumnScope.NodePanel(st: FactoryEditorState, node: FactoryNode) {
                 RunsOnField("ro:" + node.id, node.runsOn.orEmpty(), st.workers, "As the person: " + who.ifEmpty { "this server" },
                     "Leave empty to run where the person runs (their Team setting). A worker PC's name runs this step there.") { v -> set("ro:" + node.id) { it.copy(runsOn = v.take(80)) } }
             }
-            if (!node.employeeId.isNullOrEmpty() && f.roster.any { it.id == node.employeeId }) CrundiButton("Edit their persona", { st.rosterSel = node.employeeId; st.tab = EditorTab.Team }, kind = ButtonKind.Ghost, icon = "user")
+            val person = f.roster.firstOrNull { it.id == node.employeeId }
+            if (person != null) CrundiButton("Edit their persona", { st.rosterSel = node.employeeId; st.tab = EditorTab.Team }, kind = ButtonKind.Ghost, icon = "user")
+            // The same switch as in the Team panel (one path: FactoryEdit.makeManager).
+            if (person != null && st.branches && person.role != "manager") {
+                CrundiButton("Make ${person.name.ifEmpty { "them" }} a manager", { st.mutate { FactoryEdit.makeManager(it, person.id, node.id) } }, kind = ButtonKind.Ghost, icon = "crown")
+                Hint("A manager runs a department with its own branches: this step becomes their node, with a frame round what they run.")
+            }
         }
-        "manager" -> {
+        "manager" -> if (FactoryEdit.isManagerNode(node)) {
+            val person = f.roster.firstOrNull { it.id == node.employeeId }
+            if (!st.branches) Hint("This server does not support managers and branches. What this factory has of them is kept as it is.")
+            if (st.branches) Field("Who manages here", "One person per manager node. Someone who already manages elsewhere is not offered.") {
+                ChipRow(FactoryEdit.managerCandidates(f, node.id).map { it.id to FactoryEdit.managerChoiceLabel(it) }, node.employeeId.orEmpty()) { v -> st.mutate { FactoryEdit.setManagerOf(it, node.id, v) } }
+            }
+            if (st.branches && person != null) Field("Department", "The name on its frame. Its branches start at this node and come back to it; only its Finish leaves the frame.") {
+                CrundiTextField(person.department.orEmpty(), { v -> st.mutate("dept:" + person.id) { FactoryEdit.updateMember(it, person.id) { m -> m.copy(department = v.take(80)) } } }, Modifier.fillMaxWidth(), placeholder = person.name)
+            }
+            if (st.branches) BranchList(st, node)
+            if (st.hasRunsOn) {
+                val who = person?.runsOn.orEmpty()
+                RunsOnField("ro:" + node.id, node.runsOn.orEmpty(), st.workers, "As the person: " + who.ifEmpty { "this server" },
+                    "Leave empty to run where the person runs (their Team setting).") { v -> set("ro:" + node.id) { it.copy(runsOn = v.take(80)) } }
+            }
+            if (person != null) CrundiButton("Edit their persona", { st.rosterSel = person.id; st.tab = EditorTab.Team }, kind = ButtonKind.Ghost, icon = "crown")
+            if (st.branches && person != null) {
+                val why = FactoryEdit.cannotUnmanage(f, person.id)
+                CrundiButton("Make ${person.name.ifEmpty { "them" }} an ordinary employee again", { st.mutate { FactoryEdit.unmakeManager(it, person.id) } }, kind = ButtonKind.Ghost, icon = "user", enabled = why.isEmpty())
+                if (why.isNotEmpty()) Hint(why)
+            }
+        } else {
+            if (st.branches) BranchList(st, node)
+            else if (FactoryEdit.branchesOf(node).isNotEmpty()) Hint("This server does not support managers and branches. What this factory has of them is kept as it is.")
             if (st.hasRunsOn) {
                 val who = f.roster.firstOrNull { it.id == FactoryEdit.MANAGER_ID }?.runsOn.orEmpty()
-                RunsOnField("ro:" + node.id, node.runsOn.orEmpty(), st.workers, "As the Manager: " + who.ifEmpty { "this server" },
-                    "Leave empty to run where the Manager runs (its Team setting).") { v -> set("ro:" + node.id) { it.copy(runsOn = v.take(80)) } }
+                RunsOnField("ro:" + node.id, node.runsOn.orEmpty(), st.workers, "As the Director: " + who.ifEmpty { "this server" },
+                    "Leave empty to run where the Director runs (its Team setting).") { v -> set("ro:" + node.id) { it.copy(runsOn = v.take(80)) } }
             }
-            CrundiButton("Edit the Manager's persona", { st.rosterSel = FactoryEdit.MANAGER_ID; st.tab = EditorTab.Team }, kind = ButtonKind.Ghost, icon = "crown")
+            CrundiButton("Edit the Director's persona", { st.rosterSel = FactoryEdit.MANAGER_ID; st.tab = EditorTab.Team }, kind = ButtonKind.Ghost, icon = "crown")
         }
         "decision" -> {
             val d = node.decision ?: mv.obitech.crundi.api.model.FactoryDecision()
@@ -583,7 +639,7 @@ private fun ColumnScope.NodePanel(st: FactoryEditorState, node: FactoryNode) {
                 if (d.review) Hint("\"No\" needs at least one open blocking finding saying what must change; \"yes\" needs none left open. Findings carry over between rounds, so reviewers check last round's requests first, and nits become follow-ups instead of blocking.")
             }
             Field("Who answers", "Usually whoever arrives here. After a Join or an Ask me, someone has to be named.") {
-                ChipRow(listOf("" to "Whoever arrives") + f.roster.map { it.id to it.name.ifEmpty { it.id } }, d.answeredBy.orEmpty()) { v -> set { it.copy(decision = d.copy(answeredBy = v.ifEmpty { null })) } }
+                ChipRow(listOf("" to "Whoever arrives") + f.roster.map { it.id to FactoryEdit.shownName(it).ifEmpty { it.id } }, d.answeredBy.orEmpty()) { v -> set { it.copy(decision = d.copy(answeredBy = v.ifEmpty { null })) } }
             }
         }
         "ask" -> {
@@ -605,8 +661,8 @@ private fun ColumnScope.NodePanel(st: FactoryEditorState, node: FactoryNode) {
                 ChipRow(forks.map { it.id to (it.label.ifEmpty { null } ?: it.decision?.question?.ifEmpty { null } ?: "Decision") }, node.join?.forkId.orEmpty()) { v -> set { it.copy(join = mv.obitech.crundi.api.model.FactoryJoin(v)) } }
             }
         }
-        "start" -> Hint("The task you give when starting the factory enters here and goes to the Manager.")
-        "end" -> Hint("Only the Manager's Finish reaches here. The Manager then presents the result and you decide whether to merge it.")
+        "start" -> Hint("The task you give when starting the factory enters here and goes to the Director.")
+        "end" -> Hint("Only the Director's Finish reaches here. The Director then presents the result and you decide whether to merge it.")
     }
     Connections(st, node)
 }
@@ -693,7 +749,7 @@ private fun ColumnScope.EdgePanel(st: FactoryEditorState, edge: FactoryEdge) {
         Hint("A note carries a message, not control: it waits in ${FactoryEdit.nodeName(f, dst)}'s inbox until the flow reaches them.")
         Field("What the note is for") { CrundiTextField(edge.noteLabel, { v -> set("nl:" + edge.id) { it.copy(noteLabel = v.take(500)) } }, Modifier.fillMaxWidth(), placeholder = "Instructions for reviewers") }
     } else {
-        Field("Round limit", "Set it on the connection that goes back round a loop. When it runs out, the Manager takes over. Empty means no limit.") {
+        Field("Round limit", "Set it on the connection that goes back round a loop. When it runs out, the Director takes over. Empty means no limit.") {
             NumField("mr:" + edge.id, edge.maxRounds, 0, 100, placeholder = "No limit") { v -> set("mr:" + edge.id) { it.copy(maxRounds = v) } }
         }
         Toggle(edge.requireNote, "Require a note on this route") { v -> set { it.copy(requireNote = v) } }
@@ -716,23 +772,23 @@ private fun ColumnScope.SettingsPanel(st: FactoryEditorState) {
         MentionChips(f.description, st)
     }
     if (st.has("crTemplate")) CrTemplateEditor(st)
-    Field("Manager's permissions", if (s.managerMode == "bypass") "The Manager runs unchecked and approves its team's requests itself. Choose this only if you trust it. Some things stay refused: sudo, restarting Crundi, pushing, the server's ports." else "The Manager's own actions ask you. It still decides its team's permission requests.") {
-        ChipRow(listOf("normal" to "Normal: ask me for the Manager's own actions", "bypass" to "Bypass: I trust the Manager"), s.managerMode) { v -> set { it.copy(managerMode = v) } }
+    Field("Director's permissions", if (s.managerMode == "bypass") "The Director runs unchecked and approves its team's requests itself. Choose this only if you trust it. Some things stay refused: sudo, restarting Crundi, pushing, the server's ports." else "The Director's own actions ask you. It still decides its team's permission requests.") {
+        ChipRow(listOf("normal" to "Normal: ask me for the Director's own actions", "bypass" to "Bypass: I trust the Director"), s.managerMode) { v -> set { it.copy(managerMode = v) } }
     }
     val teamBypass = st.has("teamMode") && s.teamMode == "bypass"
     if (st.has("teamMode")) {
         Field(
             "The team's permissions",
             if (s.teamMode == "bypass") "The team runs unchecked too: nobody asks for anything, which is fastest. The fixed refusals still apply, but nothing stops them writing outside their worktree, so only for projects you trust them with."
-            else if (s.gatekeeper.enabled) "Requests go to the Gatekeeper, which passes the unclear ones to the Manager." else "Requests go to the Manager, whose decision is final.",
+            else if (s.gatekeeper.enabled) "Requests go to the Gatekeeper, which passes the unclear ones to the Director." else "Requests go to the Director, whose decision is final.",
         ) {
-            ChipRow(listOf("ask" to "Ask the Manager" + if (s.gatekeeper.enabled) " (through the Gatekeeper)" else "", "bypass" to "Bypass too"), s.teamMode) { v -> set { it.copy(teamMode = v) } }
+            ChipRow(listOf("ask" to "Ask the Director" + if (s.gatekeeper.enabled) " (through the Gatekeeper)" else "", "bypass" to "Bypass too"), s.teamMode) { v -> set { it.copy(teamMode = v) } }
         }
         if (s.managerMode == "bypass" && s.teamMode != "bypass") Column(
             Modifier.fillMaxWidth().clip(Dimens.ShapeSm).background(CrundiColors.BgCard).border(Dimens.Hairline, CrundiColors.Yellow.copy(alpha = 0.5f), Dimens.ShapeSm).padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Text("You trust the Manager with bypass, and it would approve most of its team's requests anyway. Giving the team bypass too saves every one of those round trips.", style = CrundiType.Small.copy(color = CrundiColors.TextPrimary))
+            Text("You trust the Director with bypass, and it would approve most of its team's requests anyway. Giving the team bypass too saves every one of those round trips.", style = CrundiType.Small.copy(color = CrundiColors.TextPrimary))
             CrundiButton("Give the team bypass too", { set { it.copy(teamMode = "bypass") } })
         }
     }
@@ -744,13 +800,13 @@ private fun ColumnScope.SettingsPanel(st: FactoryEditorState) {
             LinesField("rules", s.rules) { v -> set("rules") { it.copy(rules = v) } }
         }
         if (st.has("managerRules")) {
-            Toggle(s.managerRules, "The Manager may set standing rules") { v -> set { it.copy(managerRules = v) } }
+            Toggle(s.managerRules, "The Director may set standing rules") { v -> set { it.copy(managerRules = v) } }
             Hint(if (s.managerRules) "So it is not asked the same thing again and again: a rule it grants applies to that person (or everyone, if it says so) for the rest of the run." else "It answers every request on its own.")
         }
         if (st.has("gatekeeper")) {
             Toggle(s.gatekeeper.enabled, "A Gatekeeper answers requests first") { v -> set { it.copy(gatekeeper = it.gatekeeper.copy(enabled = v)) } }
-            if (s.gatekeeper.enabled) Field("Gatekeeper model", "A small, cheap model is enough: it follows the Manager's policy and passes the unclear requests on, so the Manager's own conversation stays on the work.") {
-                ChipRow(listOf("haiku" to "Haiku", "sonnet" to "Sonnet", "opus" to "Opus"), s.gatekeeper.model) { v -> set { it.copy(gatekeeper = it.gatekeeper.copy(model = v)) } }
+            if (s.gatekeeper.enabled) Field("Gatekeeper model", "A small, cheap model is enough: it follows the Director's policy and passes the unclear requests on, so the Director's own conversation stays on the work.") {
+                ChipRow(FactoryEdit.modelOptions(s.gatekeeper.model, blank = false), s.gatekeeper.model) { v -> set { it.copy(gatekeeper = it.gatekeeper.copy(model = v)) } }
             }
         }
     }
@@ -776,11 +832,11 @@ private fun ColumnScope.SettingsPanel(st: FactoryEditorState) {
     }
     Hint("When a limit is reached the run waits for you; you can let it carry on.")
     if (st.has("tickMinutes")) Field(
-        "Manager check-in every (minutes)",
-        if (s.tickMinutes > 0) "A wake-up every ${s.tickMinutes} minutes, only while the Manager is idle; skipped otherwise. Each one is a short Manager turn."
-        else "Blank: the Manager chooses at the start of each run (5 minutes to 24 hours). A wake-up only while it is idle, so it can check on things.",
+        "Director check-in every (minutes)",
+        if (s.tickMinutes > 0) "A wake-up every ${s.tickMinutes} minutes, only while the Director is idle; skipped otherwise. Each one is a short Director turn."
+        else "Blank: the Director chooses at the start of each run (5 minutes to 24 hours). A wake-up only while it is idle, so it can check on things.",
     ) {
-        NumField("tick", s.tickMinutes, 0, 1440, placeholder = "The Manager chooses", blankZero = true) { v -> set("tick") { it.copy(tickMinutes = if (v > 0) v.coerceIn(5, 1440) else 0) } }
+        NumField("tick", s.tickMinutes, 0, 1440, placeholder = "The Director chooses", blankZero = true) { v -> set("tick") { it.copy(tickMinutes = if (v > 0) v.coerceIn(5, 1440) else 0) } }
     }
     if (st.has("workerOfflineMinutes")) {
         val off = s.workerOfflineMinutes ?: 30
@@ -831,7 +887,7 @@ private fun CrTemplateEditor(st: FactoryEditorState) {
             CrundiIcon(if (open) "chevron-up" else "chevron-down", size = 16.dp, tint = CrundiColors.TextSecondary)
         }
         if (open) Column(Modifier.padding(start = 10.dp, end = 10.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Hint("What the person fills in to start a run. The Manager gets all of it; every step gets the title, the goal and the \"done\" checks. The title and attachments are always there.")
+            Hint("What the person fills in to start a run. The Director gets all of it; every step gets the title, the goal and the \"done\" checks. The title and attachments are always there.")
             t.forEachIndexed { i, sec ->
                 Column(Modifier.fillMaxWidth().clip(Dimens.ShapeSm).background(CrundiColors.BgCard).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -870,9 +926,10 @@ private fun ColumnScope.TeamPanel(st: FactoryEditorState) {
                 Modifier.fillMaxWidth().clip(Dimens.ShapeSm).background(CrundiColors.BgCard).border(Dimens.Hairline, CrundiColors.Border, Dimens.ShapeSm).clickable { st.rosterSel = x.id }.padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                CrundiIcon(if (x.id == FactoryEdit.MANAGER_ID) "crown" else "user", size = 15.dp, tint = if (x.id == FactoryEdit.MANAGER_ID) CrundiColors.Yellow else CrundiColors.TextSecondary)
-                Text(x.name.ifEmpty { "Unnamed" }, style = CrundiType.Body.copy(fontWeight = FontWeight.Medium), modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text((if (x.id == FactoryEdit.MANAGER_ID) "Manager" else "$steps step${if (steps == 1) "" else "s"}") + (if (!x.runsOn.isNullOrEmpty()) " · on ${x.runsOn}" else "") + if (iss > 0) " · $iss to check" else "", style = CrundiType.Meta.copy(fontFamily = CrundiType.Sans, color = if (iss > 0) CrundiColors.Yellow else CrundiColors.TextMuted))
+                val leads = x.id == FactoryEdit.MANAGER_ID || x.role == "manager"
+                CrundiIcon(if (leads) "crown" else "user", size = 15.dp, tint = if (leads) CrundiColors.Yellow else CrundiColors.TextSecondary)
+                Text(FactoryEdit.shownName(x).ifEmpty { "Unnamed" }, style = CrundiType.Body.copy(fontWeight = FontWeight.Medium), modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text((if (x.id == FactoryEdit.MANAGER_ID) "Director" else if (x.role == "manager") FactoryEdit.managerLine(f, x) else "$steps step${if (steps == 1) "" else "s"}") + (if (!x.runsOn.isNullOrEmpty()) " · on ${x.runsOn}" else "") + if (iss > 0) " · $iss to check" else "", style = CrundiType.Meta.copy(fontFamily = CrundiType.Sans, color = if (iss > 0) CrundiColors.Yellow else CrundiColors.TextMuted))
             }
         }
         Subtitle(if (st.rosterAddTo != null) "Add someone for this step" else "Add someone")
@@ -885,17 +942,31 @@ private fun ColumnScope.TeamPanel(st: FactoryEditorState) {
     }
     val isManager = r.id == FactoryEdit.MANAGER_ID
     fun set(key: String = "", fn: (FactoryMember) -> FactoryMember) = st.mutate(key) { FactoryEdit.updateMember(it, r.id, fn) }
-    PanelTitle(if (isManager) "Manager" else "Employee", onDelete = if (!isManager) ({ st.removing = r.id }) else null, deleteLabel = "Remove from the team", onBack = { st.rosterSel = null; st.rosterAddTo = null })
+    PanelTitle(if (isManager) "Director" else if (r.role == "manager") "Manager" else "Employee", onDelete = if (!isManager) ({ st.askRemove(r.id) }) else null, deleteLabel = "Remove from the team", onBack = { st.rosterSel = null; st.rosterAddTo = null })
     IssueList(st.issuesFor(employee = r.id))
-    Field("Name") { CrundiTextField(r.name, { v -> set("rn:" + r.id) { it.copy(name = v.take(80)) } }, Modifier.fillMaxWidth()) }
+    // Shown as they read everywhere (an old "Manager" says Director); what is typed is what is saved.
+    Field("Name") { CrundiTextField(FactoryEdit.shownName(r), { v -> set("rn:" + r.id) { it.copy(name = v.take(80)) } }, Modifier.fillMaxWidth()) }
     Field("Persona", "Who they are and how they work. They read it and act as it says. /skill-name names a skill they should use.") {
-        CrundiTextField(r.persona, { v -> set("rp:" + r.id) { it.copy(persona = v) } }, Modifier.fillMaxWidth(), singleLine = false, minLines = 6, maxLines = 14)
+        CrundiTextField(if (isManager) FactoryEdit.shownPersona(r.persona) else r.persona, { v -> set("rp:" + r.id) { it.copy(persona = v) } }, Modifier.fillMaxWidth(), singleLine = false, minLines = 6, maxLines = 14)
         MentionChips(r.persona, st)
     }
-    Field("Model") { ChipRow(FactoryEdit.MODELS, r.model) { v -> set { it.copy(model = v) } } }
+    if (!isManager && st.branches) {
+        val why = if (r.role == "manager") FactoryEdit.cannotUnmanage(f, r.id) else ""
+        Toggle(r.role == "manager", "Manager: runs a department with its own branches") { on ->
+            if (on) st.mutate { FactoryEdit.makeManager(it, r.id) }
+            else if (why.isEmpty()) st.mutate { FactoryEdit.unmakeManager(it, r.id) }
+            else st.toast = why
+        }
+        if (why.isNotEmpty()) Hint("To switch the manager role off: $why")
+        if (r.role == "manager") Field("Department", "The name on its frame. Its branches start at this person's node and come back to it; only its Finish leaves the frame.") {
+            CrundiTextField(r.department.orEmpty(), { v -> set("dept:" + r.id) { it.copy(department = v.take(80)) } }, Modifier.fillMaxWidth(), placeholder = r.name)
+        }
+    } else if (!isManager && r.role == "manager") Hint("This server does not support managers and branches. This person's manager role is kept as it is.")
+    Field("Model") { ChipRow(FactoryEdit.modelOptions(r.model), r.model) { v -> set { it.copy(model = v) } } }
     Field("Effort") { ChipRow(FactoryEdit.EFFORTS, r.effort) { v -> set { it.copy(effort = v) } } }
     if (!isManager) {
-        Field("Memory", if (r.memory == "fresh") "A new session each time: useful for reviewers, who should look with fresh eyes." else "One session for the whole run: they remember earlier steps.") {
+        Field("Memory", (if (r.memory == "fresh") "A new session each time: useful for reviewers, who should look with fresh eyes." else "One session for the whole run: they remember earlier steps.") +
+            if (r.role == "manager") " " + FactoryEdit.MANAGER_MEMORY_NOTE else "") {
             ChipRow(listOf("keep" to "Keeps memory", "fresh" to "Fresh each time"), r.memory) { v -> set { it.copy(memory = v) } }
         }
         Toggle(FactoryEdit.canEditFiles(r), "Can edit files") { v -> set { FactoryEdit.setCanEditFiles(it, v) } }
@@ -1049,6 +1120,18 @@ private fun ChoiceList(items: List<Option>, min: Int, addLabel: String, onChange
             }
         }
         CrundiButton(addLabel, onAdd, kind = ButtonKind.Ghost, icon = "plus")
+    }
+}
+
+/** A manager node's branches (the Director's too): each a line of work that starts here and comes back here. */
+@Composable
+private fun ColumnScope.BranchList(st: FactoryEditorState, node: FactoryNode) {
+    val list = FactoryEdit.branchesOf(node)
+    Field("Branches", if (list.isEmpty()) "None yet: the step has its one way out, as before. With branches, each goes out on its own and they work at the same time."
+        else "Each starts at this node and comes back to it. They work at the same time, each its own loop; the Finish is refused while one is out.") {
+        ChoiceList(list.map { Option(it.id, it.name) }, 0, "Add a branch",
+            { items -> st.mutate("br:" + node.id) { f -> items.fold(f) { g, o -> FactoryEdit.renameBranch(g, node.id, o.id, o.label) } } },
+            onRemove = { b -> st.mutate { FactoryEdit.removeBranch(it, node.id, b) } }, onAdd = { st.mutate { FactoryEdit.addBranch(it, node.id) } })
     }
 }
 

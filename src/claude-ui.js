@@ -563,7 +563,7 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey,
   // carries it in its own record (panes.js), with who typed it. The store
   // has two more things. titleHolds, by chat id, is for whoever else starts a
   // chat again under the same id with a name of its own (a factory run
-  // restarting its Manager or an employee): the title the person typed for
+  // restarting its Director or an employee): the title the person typed for
   // that chat comes back with it; only ever read for an id that is being
   // created without saying who named it. And by Claude session id, what the
   // session chooser shows for a conversation: the title of the chat that
@@ -1435,6 +1435,9 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey,
       // file tools in it and the sandbox keeps the shell in it. In 'default'
       // mode every single edit was escalated to the owner (verified), which
       // left a collaborator unable to do anything on their own.
+      // (Renames are pre-allowed with the rest of their permissions, in
+      // collaboratorSettings: Claude Code 2.1.340 asks before every mv even
+      // in accept-edits mode.)
       args.push('--permission-mode', 'acceptEdits');
     }
     if (model) args.push('--model', String(model));
@@ -2566,11 +2569,29 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey,
     // we never observed is exactly the kind of lie that erodes trust in it.
     if (s.goal && s.goal.looping) { s.goal.looping = false; emitGoal(s); }
     if (typeof msg.total_cost_usd === 'number') s.totalCostUsd = msg.total_cost_usd;
+    // A turn can fail under the subtype "success" (Claude Code 2.1.337: a run
+    // ends with is_error: true when auto mode could not check an action). It
+    // is never shown as done: the entry goes out as an error with the reason,
+    // which every client already draws as a failed turn (subtype other than
+    // "success" with a text), older ones included.
+    const failedQuietly = !!msg.is_error && (!msg.subtype || msg.subtype === 'success');
+    const subtype = failedQuietly ? 'error' : (msg.subtype || 'success');
+    const reason = String(msg.result || '').trim();
+    // A bare error subtype is said in words, never shown raw.
+    const inWords = { error_during_execution: 'it was stopped or broke off before it finished', error_max_turns: 'it reached its turn limit', error_max_budget_usd: 'it reached its spending limit', error: 'it gave no reason' }[subtype]
+      || 'it ended with an error (' + String(subtype).replace(/^error_?/, '').replace(/_/g, ' ') + ')';
+    const text = failedQuietly ? 'This turn failed' + (reason ? ': ' + reason : ' and gave no reason.')
+      : subtype !== 'success' ? (reason || 'This turn failed: ' + inWords + '.') : '';
+    // For whoever watches the chat without reading it (a schedule, a factory).
+    s.lastTurnFailed = msg.is_error || subtype !== 'success' ? (reason || inWords) : '';
+    // A stop by the account's usage limit is not a failed turn in that sense:
+    // it has its own handling (the usage pause, the limit's reset), as before.
+    s.lastTurnLimited = !!s.lastTurnFailed && /usage limit|rate limit|limit reached|hit your (usage )?limit|out of (extra )?usage|reached your .{0,20}limit/i.test(reason);
     emitEntry(s, {
-      id: genId(), kind: 'result', subtype: msg.subtype || 'success',
+      id: genId(), kind: 'result', subtype,
       costUsd: msg.total_cost_usd || 0, durationMs: msg.duration_ms || 0,
       numTurns: msg.num_turns || 0, isError: !!msg.is_error,
-      text: msg.subtype && msg.subtype !== 'success' ? String(msg.result || msg.subtype) : '',
+      text,
     });
     // Background work is followed across turns: a message the owner sends
     // while a command runs must not make the chat read idle when its own turn
@@ -2600,9 +2621,9 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey,
   function onEscalation(cb) { escalateCb = cb; }
 
   /**
-   * Where a factory employee's permission requests go: its Manager decides,
+   * Where a factory employee's permission requests go: its Director decides,
    * through the factory runner. Set by webapp.js. The card still shows in the
-   * employee's chat, marked as waiting on the Manager, and is answered with
+   * employee's chat, marked as waiting on the Director, and is answered with
    * respond() like any other.
    */
   let factoryPermissionCb = null;
@@ -2712,7 +2733,7 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey,
       // ─── Factory employee ───
       // Nobody watches an employee's chat. A question for "the user" has no
       // one to answer it, so it is declined with what to do instead; a
-      // permission request goes to the run's Manager.
+      // permission request goes to the run's Director.
       if (s.factory && s.factory.role === 'employee' && factoryPermissionCb) {
         s.pending.set(requestId, { entry, request: req });
         if (isQuestion) {
@@ -2733,7 +2754,7 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey,
             input: req.input || {},
           });
         } catch (err) {
-          respond(s.id, { requestId, behavior: 'deny', message: `Could not reach the Manager: ${err.message}` });
+          respond(s.id, { requestId, behavior: 'deny', message: `Could not reach the Director: ${err.message}` });
         }
         return;
       }
@@ -3034,7 +3055,15 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey,
 
   // ─── Outbound actions ───
 
-  /** Send a user turn. */
+  /**
+   * Send a user turn.
+   * opts.synthetic: the text is relayed, not typed by the person (a factory
+   * manager's steering, Cru, a webhook, Crundi posting an answer). It goes
+   * out marked isSynthetic: true, so Claude Code 2.1.332 and later do not
+   * take a message that arrives mid-turn as the person's own word. The
+   * person's own typing is never marked. An older Claude Code ignores the
+   * field.
+   */
   function sendMessage(id, text, opts = {}) {
     const s = sessions.get(id);
     if (!s) return { ok: false, error: `No session "${id}"` };
@@ -3092,6 +3121,7 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey,
       session_id: s.sessionId || '',
       parent_tool_use_id: null,
       uuid,
+      ...(opts.synthetic ? { isSynthetic: true } : {}),
       message: { role: 'user', content: [{ type: 'text', text: wire }] },
     });
     if (!ok) return { ok: false, error: 'Failed to write to the session' };
@@ -3518,6 +3548,18 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey,
     return '';
   }
 
+  /** Why the chat's last turn failed ('' when it did not): the reason Claude Code gave with is_error. */
+  function lastTurnFailed(id) {
+    const s = sessions.get(id);
+    return (s && s.lastTurnFailed) || '';
+  }
+
+  /** Whether the chat's last turn was stopped by the account's usage limit (not a failure of the work). */
+  function lastTurnLimited(id) {
+    const s = sessions.get(id);
+    return !!(s && s.lastTurnLimited);
+  }
+
   /** Mark a session as an unattended job, or hand it back as an ordinary chat. */
   function setBackground(id, on) {
     const s = sessions.get(id);
@@ -3611,7 +3653,7 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey,
     onTitle(cb) { titleCb = typeof cb === 'function' ? cb : null; },
     sendMessage, cancelMessage, respond, pendingFor, answerClosed, interrupt, setPermissionMode, setModel,
     history, has, on, off, onAnyStateChange, onEscalation, onFactoryPermission, addCard, patchCard, setFirstChatHandler, onSessionGone, onChatEnded, onSuggestion, setBackground, closeCollaboratorSessions, lastTurnOutput, dismissAgents, dismissSuggestion, meta,
-    askAside, generateTitle, dismissRecap, onRecap, onTurnEnd, personText, isDifferentJob,
+    askAside, generateTitle, dismissRecap, onRecap, onTurnEnd, personText, isDifferentJob, lastTurnFailed, lastTurnLimited,
     onCollaboratorUsage, onPendingChange, onEscalationGone, allowHostForSession, collaboratorSessionFor,
     set apiUrl(v) { apiUrl = v; },
     get apiUrl() { return apiUrl; },

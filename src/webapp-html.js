@@ -782,8 +782,11 @@ export function getWebappHtml(botUsername, appVersion = '') {
        into a menu behind .term-more, which sits next to close. */
     .term-head-tools { display: contents; }
     /* The pane body is positioned and comes later, so it would paint over a
-       menu hanging below the header. Lift the header while its menu is open. */
-    .term-head.tools-open { position: relative; z-index: 6; }
+       menu hanging below the header. Lift the header while its menu is open:
+       above everything the body floats over its content (a terminal's Select
+       and scroll-to-bottom buttons are at 11; Select sat on top of the menu's
+       A+ at phone width and took its taps). */
+    .term-head.tools-open { position: relative; z-index: 12; }
     .term-more { display: none; align-items: center; font-size: 13px; padding: 3px 6px; }
     .term-full { display: inline-flex; align-items: center; font-size: 13px; padding: 3px 6px; }
     .term-cell.pane-full .term-full { color: var(--accent-hover); border-color: var(--accent); }
@@ -9391,7 +9394,7 @@ export function getWebappHtml(botUsername, appVersion = '') {
           ctag.textContent = whose;
           ctag.title = whose + '\\u2019s chat (outside collaborator). You can type here; it runs in their sandbox and counts toward their tokens.';
         }
-        // A factory's Manager: this chat is the run's control point, and it
+        // A factory's Director: this chat is the run's control point, and it
         // cannot be closed while the run is going.
         let ftag = el.querySelector('.term-factory-tag');
         const isFactory = !!(t.factory && t.factory.role === 'manager');
@@ -9399,7 +9402,7 @@ export function getWebappHtml(botUsername, appVersion = '') {
         else if (kindTag) {
           if (!ftag) { ftag = document.createElement('span'); ftag.className = 'term-factory-tag'; kindTag.before(ftag); }
           ftag.textContent = 'Factory';
-          ftag.title = 'The Manager of a factory run. It stays open while the run is going: stop the factory to close it.';
+          ftag.title = 'The Director of a factory run. It stays open while the run is going: stop the factory to close it.';
         }
         let ptag = el.querySelector('.term-plan-tag');
         const p = planTagFor(t);
@@ -14757,7 +14760,7 @@ export function getWebappHtml(botUsername, appVersion = '') {
         projects: () => (projects || []).map(p => ({ alias: p.alias, name: p.name || p.alias })),
         flowJs: FACTORY_FLOW_JS,
         flowCss: FACTORY_FLOW_CSS,
-        // The Manager's chat is a workbench chat: go to it rather than open a copy.
+        // The Director's chat is a workbench chat: go to it rather than open a copy.
         openManagerChat: (chatId) => {
           const t = terminals.find(x => x.id === chatId && x.kind === 'ui');
           if (!t) return false;

@@ -583,7 +583,7 @@
       if (msg.type === 'ui-history') {
         view.applyHistory(msg.session);
         streamingNow = !!(msg.session && (msg.session.messages || []).slice(-6).some(function (m) { return m && m.streaming; }));
-        // The Manager of a factory run: a way to its live graph.
+        // The Director of a factory run: a way to its live graph.
         var fb = $('cp-factory');
         // Not when shown inside the live graph itself (?in=graph): it is right there.
         if (fb && !/[?&]in=graph(&|$)/.test(location.search) && msg.session && msg.session.factory && msg.session.factory.runId) {

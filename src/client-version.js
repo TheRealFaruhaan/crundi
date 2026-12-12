@@ -369,6 +369,18 @@ export const CAPABILITIES = Object.freeze([
   // socket /api/homepool/node. A client shows Settings › Homepool and "Share
   // this connection" only when this is listed.
   'homepool',
+  // Managers, departments and branches in factories (docs/factory-branches.md).
+  // A definition may carry: on a roster entry role: 'manager' and department;
+  // on a node of type 'manager' employeeId (a manager's own node; the
+  // Director's has none) and branches: [{ id, name }], each an output handle
+  // of that node. A run's summary carries branches: [{ nodeId, rosterId,
+  // name, status, unread, list: [{ id, name, out, round }] }], a token may be
+  // 'idle' (a manager waiting for its branches) and carry branch: { home,
+  // id, round }, and factory_handoff takes send: [{ branch, message }]. All
+  // optional: a factory without them is stored and run exactly as before.
+  // An older server drops those fields when saving and runs no branches, so
+  // a client offers the manager role and branches only when this is listed.
+  'factory-branches',
 ]);
 
 const KINDS = new Set(Object.keys(MIN_CLIENT));

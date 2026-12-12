@@ -1,15 +1,15 @@
 #!/usr/bin/env node
 /**
  * test-factory-team.mjs — how the team is run: permissions without bothering
- * the Manager, the Gatekeeper, team bypass, what each step is told, branch
- * confinement, delegation and the Manager carrying out the person's decision.
+ * the Director, the Gatekeeper, team bypass, what each step is told, branch
+ * confinement, delegation and the Director carrying out the person's decision.
  *
  * Covers: rules granted from the start (presets, the project's own scripts,
- * hand-written rules) for everyone or for one person; the Manager granting
+ * hand-written rules) for everyone or for one person; the Director granting
  * rules up front, per person or for everyone, and setting a policy; the
- * factory turning the Manager's rules off; the Gatekeeper answering first on
+ * factory turning the Director's rules off; the Gatekeeper answering first on
  * its own model, unable to grant rules, passing what it is unsure of to the
- * Manager; a bypassed team; the run context in a step message (base commit,
+ * Director; a bypassed team; the run context in a step message (base commit,
  * the cd line, ports); a branch step refused when the run's main worktree was
  * touched; factory_delegate and factory_result through the runner.
  *
@@ -88,7 +88,7 @@ function setup(name, { factory, brains = {}, files = {} } = {}) {
 }
 const resp = (s, id) => s.responses.find(x => x.requestId === id);
 
-// ─── Per-person presets; the Manager's own rules and policy ───
+// ─── Per-person presets; the Director's own rules and policy ───
 {
   const f = standard();
   f.settings = { presets: ['git-read'], managerRules: true };
@@ -104,8 +104,8 @@ const resp = (s, id) => s.responses.find(x => x.requestId === id);
   ok(resp(fe, a)?.behavior === 'allow' && !batches.manager.length, 'preset: the frontend dev installs without asking');
   const b = team.ask(be.id, { toolName: 'Bash', input: { command: 'npm install pg' } });
   await until(() => batches.manager.length);
-  ok(!resp(be, b) && /Backend dev wants to run `npm install pg`/.test(batches.manager[0]), 'preset: the backend dev, without it, asks the Manager');
-  ok(/for everyone/.test(batches.manager[0]) || /ruleFor/.test(batches.manager[0]), 'batch: the Manager is told a rule can be for one person or everyone');
+  ok(!resp(be, b) && /Backend dev wants to run `npm install pg`/.test(batches.manager[0]), 'preset: the backend dev, without it, asks the Director');
+  ok(/for everyone/.test(batches.manager[0]) || /ruleFor/.test(batches.manager[0]), 'batch: the Director is told a rule can be for one person or everyone');
 
   // Up front, for one person, with a policy.
   const pre = await r.answerPermissions(mgr.id, [], { rules: [{ rule: 'Bash(ls:*)', employee: 'Backend dev' }, 'Bash(cat:*)', { rule: 'Bash(*)' }], policy: 'Allow reading; no network.' });
@@ -122,7 +122,7 @@ const resp = (s, id) => s.responses.find(x => x.requestId === id);
   r.dispose();
 }
 
-// ─── The factory turns the Manager's rules off ───
+// ─── The factory turns the Director's rules off ───
 {
   const f = standard(); f.settings = { presets: [], managerRules: false };
   const { team, r, batches } = setup('t2', { factory: f });
@@ -131,7 +131,7 @@ const resp = (s, id) => s.responses.find(x => x.requestId === id);
   const fe = team.of('fe')[0], mgr = team.of('manager')[0];
   team.ask(fe.id, { toolName: 'Bash', input: { command: 'npm test' } });
   await until(() => batches.manager.length);
-  ok(/turned off/.test(batches.manager[0]) && !/ruleFor/.test(batches.manager[0]), 'rules off: the Manager is not invited to grant rules');
+  ok(/turned off/.test(batches.manager[0]) && !/ruleFor/.test(batches.manager[0]), 'rules off: the Director is not invited to grant rules');
   const id = r.getRun(st.run.id).permissions[0].id;
   const res = await r.answerPermissions(mgr.id, [{ id, allow: true, rule: 'Bash(npm test:*)' }]);
   ok(!res.ok && /turned off/.test(res.error) && r.getRun(st.run.id).permissions.length === 1, 'rules off: a rule is refused and the request still waits');
@@ -155,7 +155,7 @@ const resp = (s, id) => s.responses.find(x => x.requestId === id);
   const gate = team.of('__gatekeeper')[0];
   ok(gate && gate.model === 'haiku' && /Gatekeeper/.test(gate.systemPromptExtra), 'gatekeeper: started on the chosen model, with its own instructions');
   ok(gate.disallowedTools.includes('Bash') && gate.disallowedTools.includes('Edit'), 'gatekeeper: it cannot run commands or edit');
-  ok(batches.gate.length === 1 && !batches.manager.length, 'gatekeeper: requests go to it, not the Manager');
+  ok(batches.gate.length === 1 && !batches.manager.length, 'gatekeeper: requests go to it, not the Director');
   const run = r.getRun(st.run.id);
   const [pa, pb] = [run.permissions.find(p => p.input.command === 'npm test').id, run.permissions.find(p => /curl/.test(p.input.command)).id];
   const noRule = await r.answerPermissions(gate.id, [{ id: pa, allow: true, rule: 'Bash(npm test:*)' }]);
@@ -163,9 +163,9 @@ const resp = (s, id) => s.responses.find(x => x.requestId === id);
   const g = await r.answerPermissions(gate.id, [{ id: pa, allow: true }, { id: pb, escalate: true, reason: 'Pipes a script into sh' }]);
   ok(g.ok && resp(fe, a)?.behavior === 'allow' && !resp(fe, b), 'gatekeeper: allows the plain one, holds the unsure one');
   await until(() => batches.manager.length);
-  ok(/curl/.test(batches.manager[0]) && !/wants to run `npm test/.test(batches.manager[0]) && /Gatekeeper/.test(batches.manager[0]), 'gatekeeper: the unsure one reaches the Manager, saying the Gatekeeper passed it on');
+  ok(/curl/.test(batches.manager[0]) && !/wants to run `npm test/.test(batches.manager[0]) && /Gatekeeper/.test(batches.manager[0]), 'gatekeeper: the unsure one reaches the Director, saying the Gatekeeper passed it on');
   const m = await r.answerPermissions(mgr.id, [{ id: pb, allow: false, reason: 'No' }]);
-  ok(m.ok && resp(fe, b)?.behavior === 'deny' && /No/.test(resp(fe, b).message), 'gatekeeper: the Manager\'s decision is final');
+  ok(m.ok && resp(fe, b)?.behavior === 'deny' && /No/.test(resp(fe, b).message), 'gatekeeper: the Director\'s decision is final');
   ok(r.getRun(st.run.id).gatekeeper?.enabled !== false, 'summary: says the Gatekeeper is on');
   await r.stopRun(st.run.id);
   r.dispose();
@@ -191,7 +191,7 @@ const resp = (s, id) => s.responses.find(x => x.requestId === id);
   const { team, r } = setup('t5', { factory: f });
   await r.startRun({ project: 't5', factoryId: 'x', task: 'Do it' });
   await until(() => team.of('fe')[0]);
-  ok(/team/i.test(team.of('manager')[0].systemPromptExtra) && /bypass/.test(team.of('manager')[0].systemPromptExtra), 'bypassed Manager: its prompt mentions giving the team bypass too');
+  ok(/team/i.test(team.of('manager')[0].systemPromptExtra) && /bypass/.test(team.of('manager')[0].systemPromptExtra), 'bypassed Director: its prompt mentions giving the team bypass too');
   r.dispose();
 }
 
@@ -241,12 +241,12 @@ const resp = (s, id) => s.responses.find(x => x.requestId === id);
   ok(d.ok && /Handed to Backend dev/.test(d.message), 'delegate: handed out');
   await until(() => r.getRun(st.run.id).status === 'finishing');
   ok(delegated && /Resolve the conflict/.test(delegated), 'delegate: the job reached the backend dev');
-  ok(r.getRun(st.run.id).status === 'finishing', 'delegate: the result came back and the Manager finished');
+  ok(r.getRun(st.run.id).status === 'finishing', 'delegate: the result came back and the Director finished');
   const status = await r.statusFor(mgr.id);
-  ok(status.ok && /Status of "Standard" \(finishing\)/.test(status.content[0].text) && /Recent handoffs:/.test(status.content[0].text) && /Spent so far/.test(status.content[0].text), 'status: the run in one block for the Manager');
+  ok(status.ok && /Status of "Standard" \(finishing\)/.test(status.content[0].text) && /Recent handoffs:/.test(status.content[0].text) && /Spent so far/.test(status.content[0].text), 'status: the run in one block for the Director');
   ok(!(await r.statusFor('nope')).ok, 'status: only from a chat in the run');
   const notMgr = await r.resultFromManager(team.of('be')[0].id, 'merge');
-  ok(!notMgr.ok, 'result: only the Manager');
+  ok(!notMgr.ok, 'result: only the Director');
   ok(!(await r.resultFromManager(mgr.id, 'push')).ok, 'result: only the known actions');
   const k = await r.resultFromManager(mgr.id, 'keep');
   ok(k.ok && /Kept/.test(k.message) && r.getRun(st.run.id).status === 'finished' && r.getRun(st.run.id).outcome?.how === 'kept', 'result: "keep it" in the chat keeps the branch');

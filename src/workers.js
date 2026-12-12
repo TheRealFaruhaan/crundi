@@ -435,7 +435,7 @@ export function createWorkersService({ dataDir, file, now = () => Date.now(), se
         if (m.type.startsWith('job.') && link.caps.includes('chats') && chats.isChatId(m.job)) { chats.onMessage(w, m); return; }
         if (m.type.startsWith('job.')) { jobs.onMessage(w, m); return; }
         if (m.type.startsWith('storage.') && link.caps.includes('storage')) { storage.onMessage(w, m); return; }
-        if ((m.type.startsWith('chat.') || m.type === 'mcp.list' || m.type === 'mcp.call' || m.type === 'mcp.file') && link.caps.includes('chats')) { chats.onMessage(w, m); return; }
+        if ((m.type.startsWith('chat.') || m.type === 'mcp.list' || m.type === 'mcp.call' || m.type === 'mcp.file' || m.type === 'mcp.take' || m.type === 'mcp.kept' || m.type === 'mcp.got') && link.caps.includes('chats')) { chats.onMessage(w, m); return; }
         return;   // newer worker, older server
     }
   }

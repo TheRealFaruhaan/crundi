@@ -125,9 +125,37 @@ export function saveFactory(id, definition, { baseVersion } = {}) {
   }
   const laid = needsLayout(definition) ? layoutFactory(definition) : definition;
   const next = normalizeFactory({ ...laid, id: cur.id, createdAt: cur.createdAt, version: cur.version });
+  // An app from before managers and branches does not know those fields and
+  // sends the factory back without them: saving that would destroy it.
+  const lost = lostBranches(cur, next);
+  if (lost) return { ok: false, needsBranches: true, error: `Not saved: this would remove ${lost}, while connections still depend on it. This factory uses managers and branches; nothing was changed. If you did not mean to remove it, update the app and try again.`, version: cur.version };
   stamp(next);
   writeOne(next);
   return { ok: true, factory: next, validation: validateFactory(next) };
+}
+
+/**
+ * What a save from an older app would destroy, in words, or '' when the save
+ * is a real edit. An older editor drops what it does not know (a manager's
+ * role and department, a manager node's person and its branches) and leaves
+ * the rest: so the giveaway is a node that had branches and has none now
+ * while connections still leave from those branches, or a manager's node
+ * that still is a manager node but names nobody. A person who removes a
+ * branch in today's editor removes its connection with it, and one who makes
+ * a manager an employee again changes the node, so neither is refused.
+ */
+function lostBranches(cur, next) {
+  const before = new Map((cur.nodes || []).map(n => [n.id, n]));
+  for (const n of next.nodes) {
+    const was = before.get(n.id);
+    if (!was || was.type !== 'manager' || n.type !== 'manager') continue;
+    const wasBranches = Array.isArray(was.branches) ? was.branches : [];
+    const has = new Set((Array.isArray(n.branches) ? n.branches : []).map(b => b.id));
+    const gone = wasBranches.filter(b => !has.has(b.id) && next.edges.some(e => e.kind !== 'note' && e.source === n.id && e.sourceHandle === b.id));
+    if (gone.length) return `the branch${gone.length === 1 ? '' : 'es'} ${gone.map(b => `"${b.name || b.id}"`).join(', ')} of "${was.label || 'a manager'}"`;
+    if (was.employeeId && !n.employeeId) return `the manager on "${was.label || 'a step'}"`;
+  }
+  return '';
 }
 
 /** Copy a factory under a new id and name. */

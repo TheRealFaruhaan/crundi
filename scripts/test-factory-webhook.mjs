@@ -2,7 +2,7 @@
 /**
  * test-factory-webhook.mjs — a factory started by a public webhook (an alert
  * from Grafana, a CI call): secured, read into the change request, never
- * processed twice, and handed to the running Manager when it arrives mid-run.
+ * processed twice, and handed to the running Director when it arrives mid-run.
  *
  * Covers: key in URL / header / Bearer; HMAC-SHA256 signatures (hex, sha256=,
  * base64, Grafana's "<timestamp>:<body>" with a freshness check); payload
@@ -10,8 +10,8 @@
  * title that comes out empty replaced, never a failure; the full request kept
  * with credentials taken out; idempotency keys (repeat ignored, a burst lets
  * one through, a failed start lets the retry through); mid-run delivery to
- * the Manager of the same factory, queueing for another factory or an
- * unreachable Manager; the change request's "How this started".
+ * the Director of the same factory, queueing for another factory or an
+ * unreachable Director; the change request's "How this started".
  *
  * Run: node scripts/test-factory-webhook.mjs
  */
@@ -78,7 +78,7 @@ const d = T.createTriggerDispatcher({
   tellRun: async (runId, x) => { if (tellFails) return { ok: false, error: 'not running' }; told.push({ runId, ...x }); return { ok: true }; },
 });
 const w = store.upsert({ name: 'Alerts', project: 'p', factoryId: 'f1', kind: 'webhook', webhook: { idempotency: '{{payload.messageId}}' }, cr: { title: 'Alert: {{payload.alerts.0.labels.alertname}}', sections: { goal: '{{payload.message}}' } } }).trigger;
-ok(w.ifBusy === 'manager', 'webhook triggers default to telling the running Manager');
+ok(w.ifBusy === 'manager', 'webhook triggers default to telling the running Director');
 const call = (body, extra = {}) => d.onWebhook(w.id, { key: w.webhook.key, body, raw: JSON.stringify(body), headers: { 'content-type': 'application/json' }, query: {}, ...extra });
 
 let r = await call({ ...alert, message: 'CPU 97% on web-1' });
@@ -87,7 +87,7 @@ ok(r.ok && s0.cr.title === 'Alert: HighCPU' && s0.cr.sections.goal === 'CPU 97% 
 ok(s0.files.length === 1 && s0.files[0].name === 'webhook-request.json' && JSON.parse(s0.files[0].content).body.messageId === 'm1', 'start: the full request goes with it as a file');
 ok(/Idempotency key: m1/.test(s0.cr.context) && /"message": "CPU 97% on web-1"/.test(s0.cr.context), 'start: "How this started" names the key and shows the body');
 const checked = checkCr(s0.cr, null, { lenient: true });
-ok(checked.ok && checked.cr.context && /## How this started/.test(crMarkdown(checked.cr, null)), 'cr: the context survives checking and reaches the Manager\'s first message');
+ok(checked.ok && checked.cr.context && /## How this started/.test(crMarkdown(checked.cr, null)), 'cr: the context survives checking and reaches the Director\'s first message');
 
 r = await call({ ...alert, message: 'again' });
 ok(r.ok && r.duplicate && started.length === 1 && store.get(w.id).history[0].outcome === 'duplicate', 'idempotency: a repeat is answered and not processed');
@@ -96,14 +96,14 @@ const burst = await Promise.all([1, 2, 3].map(() => call({ ...alert, messageId: 
 ok(burst.filter(x => x.duplicate).length === 2 && started.length === 2, 'idempotency: a burst of the same call lets one through');
 
 r = await call({ message: 'no id here', alerts: [] });
-ok(r.ok && started.length === 3 && /No idempotency key was found/.test(started.at(-1).cr.context), 'idempotency: a call without a key is still processed, and the Manager is told');
+ok(r.ok && started.length === 3 && /No idempotency key was found/.test(started.at(-1).cr.context), 'idempotency: a call without a key is still processed, and the Director is told');
 
-// Mid-run, same factory: the Manager hears about it.
+// Mid-run, same factory: the Director hears about it.
 active = { id: 'run_live', factoryId: 'f1' };
 r = await call({ ...alert, messageId: 'm3', message: 'still firing' });
-ok(r.ok && r.told && r.runId === 'run_live' && told.length === 1 && started.length === 3, 'mid-run: handed to the running Manager, not a new run');
+ok(r.ok && r.told && r.runId === 'run_live' && told.length === 1 && started.length === 3, 'mid-run: handed to the running Director, not a new run');
 ok(told[0].cr.sections.goal === 'still firing' && told[0].idem === 'm3' && told[0].request.body.messageId === 'm3', 'mid-run: with the filled request, its key and the full request');
-ok(store.get(w.id).history[0].outcome === 'told the Manager', 'mid-run: recorded');
+ok(store.get(w.id).history[0].outcome === 'told the Director', 'mid-run: recorded');
 r = await call({ ...alert, messageId: 'm3' });
 ok(r.duplicate && told.length === 1, 'mid-run: a repeat of it is still ignored');
 
@@ -111,10 +111,10 @@ ok(r.duplicate && told.length === 1, 'mid-run: a repeat of it is still ignored')
 active = { id: 'run_other', factoryId: 'f9' };
 r = await call({ ...alert, messageId: 'm4' });
 ok(r.ok && r.queued && told.length === 1 && store.get(w.id).queue.length === 1, 'another factory is running: queued, not sent to a stranger');
-// The Manager cannot be reached: queued too.
+// The Director cannot be reached: queued too.
 active = { id: 'run_live', factoryId: 'f1' }; tellFails = true;
 r = await call({ ...alert, messageId: 'm5' });
-ok(r.ok && r.queued && store.get(w.id).queue.length === 2 && /Could not reach/.test(store.get(w.id).history[0].note), 'Manager unreachable: queued, and says why');
+ok(r.ok && r.queued && store.get(w.id).queue.length === 2 && /Could not reach/.test(store.get(w.id).history[0].note), 'Director unreachable: queued, and says why');
 tellFails = false;
 // Free again: the queued ones start, with their requests.
 active = null;

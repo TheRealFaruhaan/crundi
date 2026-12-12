@@ -6,6 +6,7 @@ pub mod app;
 pub mod bring;
 pub mod chats;
 pub mod config;
+pub mod give;
 pub mod info;
 pub mod jobfiles;
 pub mod jobs;

@@ -405,7 +405,7 @@ export const TOOLS = [
   // ─── Building factories (any chat or terminal) ───
   {
     name: 'factory_guide',
-    description: 'How to write a Crundi factory (a reusable AI team for large pieces of work: a Manager, employees with personas, a flow of steps, decisions, joins, waits): the JSON format, the rules the validator enforces, and shapes that work. Read it before writing or changing a factory.',
+    description: 'How to write a Crundi factory (a reusable AI team for large pieces of work: a Director, employees with personas, a flow of steps, decisions, joins, waits): the JSON format, the rules the validator enforces, and shapes that work. Read it before writing or changing a factory.',
     inputSchema: { type: 'object', properties: {} },
   },
   {
@@ -445,7 +445,7 @@ export const TOOLS = [
   },
   {
     name: 'factory_triggers',
-    description: 'List, save or delete triggers that start a factory by themselves: schedule (at HH:MM on weekdays 0-6), kanban (a card enters a column: backlog, todo, in_progress, done), webhook (a public URL, e.g. for Grafana alerts or CI). The CR may use placeholders: {{date}}, {{time}}, {{card.title}}, {{card.description}}, {{card.todos}}; for webhooks {{payload.some.path}} (arrays by index: alerts.0.labels.alertname), {{payload}}, {{headers.name}}, {{query.name}}. Missing placeholders come out empty and never stop it; the Manager always gets the full request too. Webhook security: auth "key" (key in the URL, X-Crundi-Key or Bearer) or "signature" (HMAC-SHA256 of the body with the trigger\'s secret in signatureHeader; with timestampHeader, of "<ts>:<body>", which is Grafana\'s form). webhook.idempotency names the key that makes repeats ignored, e.g. "{{payload.groupKey}}". ifBusy: "manager" (default for webhooks: a call arriving during a run of the same factory goes to its Manager as a mid-run message), "queue" or "skip". needsCards: a column (e.g. "todo") that must hold a card for it to start a run; when it is empty the firing, or a queued one coming up, is skipped (use it for "next card" chains so they stop when To do runs out). Saving a webhook returns its URL and secret.',
+    description: 'List, save or delete triggers that start a factory by themselves: schedule (at HH:MM on weekdays 0-6), kanban (a card enters a column: backlog, todo, in_progress, done), webhook (a public URL, e.g. for Grafana alerts or CI). The CR may use placeholders: {{date}}, {{time}}, {{card.title}}, {{card.description}}, {{card.todos}}; for webhooks {{payload.some.path}} (arrays by index: alerts.0.labels.alertname), {{payload}}, {{headers.name}}, {{query.name}}. Missing placeholders come out empty and never stop it; the Director always gets the full request too. Webhook security: auth "key" (key in the URL, X-Crundi-Key or Bearer) or "signature" (HMAC-SHA256 of the body with the trigger\'s secret in signatureHeader; with timestampHeader, of "<ts>:<body>", which is Grafana\'s form). webhook.idempotency names the key that makes repeats ignored, e.g. "{{payload.groupKey}}". ifBusy: "manager" (default for webhooks: a call arriving during a run of the same factory goes to its Director as a mid-run message), "queue" or "skip". needsCards: a column (e.g. "todo") that must hold a card for it to start a run; when it is empty the firing, or a queued one coming up, is skipped (use it for "next card" chains so they stop when To do runs out). Saving a webhook returns its URL and secret.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -460,20 +460,21 @@ export const TOOLS = [
 
   {
     name: 'factory_handoff',
-    description: 'End your step in a Crundi factory run and hand the work on. Call it exactly once when your step is done, then stop. Give a summary, your answers to the decisions your step message lists (answers keyed by decision id), any notes it lists (notes keyed by the id it gives), finish: true if you are the Manager and the whole task is done, or escalate with a reason instead of everything else if you cannot do the step. If something is missing or wrong the call fails and says what; fix it and call again.',
+    description: 'End your step in a Crundi factory run and hand the work on. Call it exactly once when your step is done, then stop. Give a summary, your answers to the decisions your step message lists (answers keyed by decision id), any notes it lists (notes keyed by the id it gives), send (the Director, or a manager: the branches to send out now), finish: true if you are the Director and the whole task is done (or a manager, when the work of its department is done), or escalate with a reason instead of everything else if you cannot do the step. If something is missing or wrong the call fails and says what; fix it and call again.',
     inputSchema: {
       type: 'object',
       properties: {
         summary: { type: 'string', description: 'What you did or decided, in a few sentences' },
         answers: { type: 'object', description: 'Decision id -> answer: "yes"/"no", an option id, or a list of option ids for a pick-many ([] for none)', additionalProperties: true },
         notes: { type: 'object', description: 'Note id (as listed in your step) -> text', additionalProperties: { type: 'string' } },
-        finish: { type: 'boolean', description: 'Manager only: the whole task is done' },
-        escalate: { type: 'string', description: 'Instead of everything else: why you cannot do this step. The Manager picks it up.' },
+        send: { type: 'array', description: 'The Director or a manager with branches: the branches to send out now, each with what this round is for. They work at the same time; you are woken when each comes back. Leave it out to keep waiting for the ones that are out.', items: { type: 'object', properties: { branch: { type: 'string', description: 'The branch, by name or id' }, message: { type: 'string', description: 'What this round is for' } }, required: ['branch'] } },
+        finish: { type: 'boolean', description: 'The Director: the whole task is done. A manager: its department\'s work is done (it goes back to its own manager). Refused while a branch is out or a return is unread' },
+        escalate: { type: 'string', description: 'Instead of everything else: why you cannot do this step. Your manager picks it up (the nearest one; the Director when there are no departments).' },
         findings: { type: 'array', description: 'Review findings: problems to fix. blocking: must change before approval; otherwise a nit, kept as a follow-up. After your first review a new blocking finding needs a reason.', items: { type: 'object', properties: { text: { type: 'string' }, where: { type: 'string' }, blocking: { type: 'boolean' }, reason: { type: 'string' } }, required: ['text'] } },
         done: { type: 'array', items: { type: 'string' }, description: 'Ids of findings you fixed, e.g. ["F1"]' },
         verified: { type: 'array', items: { type: 'string' }, description: 'Ids of findings whose fix you checked' },
         reopen: { type: 'array', items: { type: 'string' }, description: 'Ids of findings that are not really fixed' },
-        dismiss: { type: 'array', items: { type: 'string' }, description: 'Manager only: findings to drop' },
+        dismiss: { type: 'array', items: { type: 'string' }, description: 'Director only: findings to drop' },
       },
     },
   },
@@ -484,33 +485,33 @@ export const TOOLS = [
   },
   {
     name: 'factory_control',
-    description: 'Manager of a Crundi factory run only: pause or resume the run (pause: nobody new starts a step, whoever is mid-turn finishes; mode "now" stops the turns in progress too, and they carry on at resume; resumeOnReset: true resumes it by itself once the usage window that is full now has reset), or change its usage limits: pauseAt5h and pauseAtWeek (pause when the 5-hour or weekly usage window reaches this %), maxParallel (at most this many people working at once, 0 for no limit), oneAtATimeAbove (one at a time above this % of the 5-hour window, 0 for off), paceOnly (true: reaching pauseAt pauses only when ahead of pace, the window\'s used % above the % of its time passed) paceCeiling (with paceOnly, always pause at this %, default 100) and paceResumeBehind (with paceOnly, a run paused for being ahead carries on before the reset once this many points behind pace; 0 waits for the reset). Or move-to-server: the steps a worker PC that went offline holds run on the Crundi server instead (worker: that PC\'s name, or all of them), from the run\'s worktree; only on the person\'s word. Or run-limits: raise this run\'s own limits (the factory is not changed): edges { connectionId: rounds } for a loop\'s limit (0: no limit; not below the rounds it has used; the ids are in factory_status under Loops used), maxMinutes (the run\'s whole time limit) and maxHandoffs (its whole handoff limit), each above what is used; a run held at a cap that now has room carries on. Only on the person\'s word. Do it when the person asks; give a reason, it is shown to them.',
+    description: 'Director of a Crundi factory run only: pause or resume the run (pause: nobody new starts a step, whoever is mid-turn finishes; mode "now" stops the turns in progress too, and they carry on at resume; resumeOnReset: true resumes it by itself once the usage window that is full now has reset), or change its usage limits: pauseAt5h and pauseAtWeek (pause when the 5-hour or weekly usage window reaches this %), maxParallel (at most this many people working at once, 0 for no limit), oneAtATimeAbove (one at a time above this % of the 5-hour window, 0 for off), paceOnly (true: reaching pauseAt pauses only when ahead of pace, the window\'s used % above the % of its time passed) paceCeiling (with paceOnly, always pause at this %, default 100) and paceResumeBehind (with paceOnly, a run paused for being ahead carries on before the reset once this many points behind pace; 0 waits for the reset). Or move-to-server: the steps a worker PC that went offline holds run on the Crundi server instead (worker: that PC\'s name, or all of them), from the run\'s worktree; only on the person\'s word. Or run-limits: raise this run\'s own limits (the factory is not changed): edges { connectionId: rounds } for a loop\'s limit (0: no limit; not below the rounds it has used; the ids are in factory_status under Loops used), maxMinutes (the run\'s whole time limit) and maxHandoffs (its whole handoff limit), each above what is used; a run held at a cap that now has room carries on. Only on the person\'s word. Do it when the person asks; give a reason, it is shown to them.',
     inputSchema: { type: 'object', properties: { action: { type: 'string', enum: ['pause', 'resume', 'limits', 'run-limits', 'move-to-server'] }, edges: { type: 'object', additionalProperties: { type: 'number' }, description: 'run-limits only: { connectionId: rounds } for loops, 0 for no limit.' }, maxMinutes: { type: 'number', description: 'run-limits only: the run\'s whole time limit, in minutes of work.' }, maxHandoffs: { type: 'number', description: 'run-limits only: the run\'s whole handoff limit.' }, worker: { type: 'string', description: 'move-to-server only: the offline PC (name or id); all of them when left out.' }, reason: { type: 'string' }, mode: { type: 'string', enum: ['finish', 'now'], description: 'pause only: "finish" (default) lets current steps finish their turn; "now" stops them now.' }, resumeOnReset: { type: 'boolean', description: 'pause only: carry on by itself when the usage window resets.' }, limits: { type: 'object', properties: { pauseAt5h: { type: 'number' }, pauseAtWeek: { type: 'number' }, maxParallel: { type: 'number' }, oneAtATimeAbove: { type: 'number' }, paceOnly: { type: 'boolean' }, paceCeiling: { type: 'number' }, paceResumeBehind: { type: 'number' } } } }, required: ['action'] },
   },
   {
     name: 'factory_message',
-    description: 'Manager of a Crundi factory run only: send a message into the chat of someone on your team who is working on a step right now (a correction, a heads-up, "stop and wait"), delivered as if typed into their chat. It does not end their step. interrupt: stop their current turn first so they read it now; hold: tell them to stop and wait until your next message. Only works while they hold a step; otherwise hand them a job with factory_delegate when it is your turn.',
+    description: 'The Director of a Crundi factory run, or a manager in it: send a message into the chat of someone who is working on a step right now. The Director may message anyone; a manager only people in its own department (nested departments included), anyone else is refused with the reason. For someone on your team who is working on a step right now (a correction, a heads-up, "stop and wait"), delivered as if typed into their chat. It does not end their step. interrupt: stop their current turn first so they read it now; hold: tell them to stop and wait until your next message. Only works while they hold a step, or, for a manager, while it waits for its branches (it is told, and may then send another branch out or go on waiting). Otherwise: the Director can hand them a job with factory_delegate when it is its turn; a manager says it in the message when it next sends that branch out.',
     inputSchema: { type: 'object', properties: { employee: { type: 'string', description: 'Their name (or roster id)' }, text: { type: 'string' }, interrupt: { type: 'boolean', description: 'Stop their current turn first (like the Stop button), so they read it now' }, hold: { type: 'boolean', description: 'Tell them to stop and wait until your next message; their idle step is not treated as stalled' } }, required: ['employee', 'text'] },
   },
   {
     name: 'factory_tick',
-    description: 'Manager of a Crundi factory run only: how often, in minutes (5 to 1440), you want a wake-up message while you are idle, so you can check on the run. Ticks are skipped when you are busy or the run is paused: a wake-up, not a guaranteed timer. Set it once at the start (longer for long, steady work); the person may have fixed it in the factory.',
+    description: 'Director of a Crundi factory run only: how often, in minutes (5 to 1440), you want a wake-up message while you are idle, so you can check on the run. Ticks are skipped when you are busy or the run is paused: a wake-up, not a guaranteed timer. Set it once at the start (longer for long, steady work); the person may have fixed it in the factory.',
     inputSchema: { type: 'object', properties: { minutes: { type: 'number' } }, required: ['minutes'] },
   },
   {
     name: 'factory_delegate',
-    description: 'Manager of a Crundi factory run only: hand someone on your team a one-off job outside the drawn flow (resolve a merge conflict, check something, make a small fix). Your own step waits; their result comes back to you as a message and then it is your turn again. Stop after calling it.',
+    description: 'Director of a Crundi factory run only: hand someone on your team a one-off job outside the drawn flow (resolve a merge conflict, check something, make a small fix). Your own step waits; their result comes back to you as a message and then it is your turn again. Stop after calling it.',
     inputSchema: { type: 'object', properties: { employee: { type: 'string', description: 'Their name (or roster id)' }, task: { type: 'string', description: 'The job: what to do and what done looks like' } }, required: ['employee', 'task'] },
   },
   {
     name: 'factory_result',
-    description: 'Manager of a Crundi factory run only: when the run is finished and the person tells you in the chat what to do with the result, do it: merge (one squash commit onto the parent branch), keep (keep the branch, merge nothing), discard, changes (reopen the run with their note), or undo (take back a merge). Only on the person\'s word.',
+    description: 'Director of a Crundi factory run only: when the run is finished and the person tells you in the chat what to do with the result, do it: merge (one squash commit onto the parent branch), keep (keep the branch, merge nothing), discard, changes (reopen the run with their note), or undo (take back a merge). Only on the person\'s word.',
     inputSchema: { type: 'object', properties: { action: { type: 'string', enum: ['merge', 'keep', 'discard', 'changes', 'undo'] }, note: { type: 'string', description: 'For changes: what they asked to change' } }, required: ['action'] },
   },
 
   {
     name: 'factory_permission',
-    description: 'For the Manager (or the Gatekeeper) of a Crundi factory run: answer the team\'s permission requests (they arrive as "[Factory] Permission request" messages with ids like p3). One decision per request. With an allow, rule (e.g. "Bash(npm test:*)") lets that person do the same again without asking; ruleFor: "everyone" grants it to the whole team. The Manager may also grant rules up front (rules) and set the policy the Gatekeeper follows (policy). The Gatekeeper may pass a request to the Manager with escalate: true. This is not a handoff: carry on afterwards.',
+    description: 'For the Director (or the Gatekeeper) of a Crundi factory run, and for a manager about its own department: answer the team\'s permission requests (they arrive as "[Factory] Permission request" messages with ids like p3). One decision per request. The Director only: with an allow, rule (e.g. "Bash(npm test:*)") lets that person do the same again without asking, and ruleFor: "everyone" grants it to the whole team; the Director may also grant rules up front (rules) and set the policy the Gatekeeper follows (policy). A manager and the Gatekeeper answer each request on its own (allow or deny), and may pass one up with escalate: true (the Gatekeeper to the Director, a manager to its own manager). This is not a handoff: carry on afterwards.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -522,15 +523,15 @@ export const TOOLS = [
               id: { type: 'string', description: 'The request id, e.g. p3' },
               allow: { type: 'boolean' },
               reason: { type: 'string', description: 'Why; the employee is told when you deny' },
-              rule: { type: 'string', description: 'Optional, with allow: a standing rule such as Bash(npm test:*), for this person' },
-              ruleFor: { type: 'string', description: 'Optional: "everyone", or a name, for whom the rule is (default: the person who asked)' },
-              escalate: { type: 'boolean', description: 'Gatekeeper only: pass this request to the Manager' },
+              rule: { type: 'string', description: 'Director only. Optional, with allow: a standing rule such as Bash(npm test:*), for this person. From a manager or the Gatekeeper it is refused' },
+              ruleFor: { type: 'string', description: 'Director only. Optional: "everyone", or a name, for whom the rule is (default: the person who asked)' },
+              escalate: { type: 'boolean', description: 'The Gatekeeper: pass this request to the Director. A manager: pass it up to its own manager' },
             },
             required: ['id'],
           },
         },
-        rules: { type: 'array', description: 'Manager only: rules granted up front, before anyone asks', items: { type: 'object', properties: { rule: { type: 'string' }, employee: { type: 'string', description: 'A name, or leave out for everyone' } }, required: ['rule'] } },
-        policy: { type: 'string', description: 'Manager only: what the Gatekeeper should allow, refuse and pass to you' },
+        rules: { type: 'array', description: 'Director only: rules granted up front, before anyone asks', items: { type: 'object', properties: { rule: { type: 'string' }, employee: { type: 'string', description: 'A name, or leave out for everyone' } }, required: ['rule'] } },
+        policy: { type: 'string', description: 'Director only: what the Gatekeeper should allow, refuse and pass to you' },
       },
     },
   },
@@ -733,6 +734,9 @@ export function pathArgsOf(name, args) {
 
 export function prepareToolArgs(name, args, env = {}) {
   const PROJECT = env.CRUNDI_PROJECT || '';
+  // Where the server unpacked a PC chat's widget folder: the server's own to
+  // say (workers-chats.js adds it after this), never a chat's argument.
+  delete args.pcSource; delete args.pcGone; delete args.pcBy;
   if (ALIAS_TOOLS.has(name) && !args.alias) args.alias = PROJECT;
   // A drawer tab belongs to one project: every browser call says which, from
   // this process's own project, never from the arguments.

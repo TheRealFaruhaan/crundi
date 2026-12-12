@@ -239,8 +239,11 @@ check('they cannot answer their own permission prompts',
 const allow = collaboratorSettings().permissions.allow || [];
 check('collaborator MCP tools are pre-allowed, so they do not each wait on the owner',
   [...COLLABORATOR_MCP_TOOLS].every(t => allow.includes(`mcp__crundi__${t}`)));
-check('nothing outside the collaborator tool set is pre-allowed',
-  allow.every(r => COLLABORATOR_MCP_TOOLS.has(r.replace(/^mcp__crundi__/, ''))));
+// The one thing pre-allowed that is not a tool of theirs: renames. Claude Code
+// 2.1.340 asks before every mv even in accept-edits mode; a rename is an edit,
+// and the sandbox keeps the shell inside their own worktree.
+check('nothing outside the collaborator tool set is pre-allowed, but renames (mv)',
+  allow.every(r => r === 'Bash(mv *)' || (r.startsWith('mcp__crundi__') && COLLABORATOR_MCP_TOOLS.has(r.slice('mcp__crundi__'.length)))) && allow.includes('Bash(mv *)'));
 check('the approvals inbox does not list an escalated chat card twice',
   /if \(p\.escalated\) continue;/.test(webapp));
 

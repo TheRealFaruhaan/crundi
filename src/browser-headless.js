@@ -22,6 +22,7 @@
 
 import { spawn } from 'child_process';
 import { existsSync, readFileSync, mkdtempSync, rmSync, readdirSync } from 'fs';
+import { sweepStaleProfiles, sweepLine, socketDirOf, removeSocketDir } from './browser-profile-sweep.js';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import os from 'os';
@@ -228,12 +229,22 @@ async function ensureBrowser() {
     const bin = findChrome();
     if (!bin) throw new Error('No Chrome found. Run the Crundi installer to provision one, or set CRUNDI_CHROME.');
 
+    // Profiles of browsers that are not running any more (a server that was
+    // killed leaves its own behind) go first: see browser-profile-sweep.js
+    // for what makes one stale. It never throws, and never takes long enough
+    // to matter beside starting Chrome.
+    lastSweepResult = sweepStaleProfiles({ ...(sweepClock ? { now: sweepClock() } : {}) });
+    { const line = sweepLine(lastSweepResult); if (line) console.log(line); }
     profileDir = mkdtempSync(join(os.tmpdir(), 'crundi-chrome-'));
     let proc = spawnChrome(bin, profileDir, false);
     let endpoint = await waitForEndpoint(profileDir, proc, LAUNCH_TIMEOUT_MS);
 
     if (!endpoint) {
+      // (What the first try left in the temp folder for its socket goes with it:
+      // the second makes its own, and nothing would point at the first's again.)
+      const firstSocket = socketDirOf(profileDir);
       try { proc.kill('SIGKILL'); } catch { /* already gone */ }
+      removeSocketDir(firstSocket);
       proc = spawnChrome(bin, profileDir, true);
       endpoint = await waitForEndpoint(profileDir, proc, LAUNCH_TIMEOUT_MS);
       if (!endpoint) {
@@ -297,6 +308,8 @@ export async function shutdown() {
   for (const key of [...pages.keys()]) { try { await closePage(key); } catch { /* going away anyway */ } }
   const proc = browserProc;
   const dir = profileDir;
+  // Chrome's own folder for its socket, beside the profile in the temp folder: it goes with the profile.
+  const socket = dir ? socketDirOf(dir) : '';
   try { browserWs?.close(); } catch { /* ignore */ }
   try { proc?.kill(); } catch { /* ignore */ }
   browserWs = null;
@@ -320,11 +333,35 @@ export async function shutdown() {
       if (!existsSync(dir)) break;
       await new Promise((r) => setTimeout(r, 150));
     }
+    removeSocketDir(socket);
   }
 }
 
 /** The running browser's profile folder ('' when none): for the tests, which check it is gone afterwards. */
 export function profilePath() { return profileDir; }
+
+// What the sweep before the last start of the browser did (null before the first).
+let lastSweepResult = null;
+export function lastSweep() { return lastSweepResult; }
+// Tests only: the clock the sweep goes by (a folder is stale only once it is old). null: the real one.
+let sweepClock = null;
+export function setSweepClock(fn) { sweepClock = typeof fn === 'function' ? fn : null; }
+
+/**
+ * On the server's way out: stop the browser and remove its profile, within
+ * `ms` at most (the server is exiting and must not hang on it). Without this
+ * every stop of a server whose browser was open left its profile in the temp
+ * folder. What a kill or a crash still leaves is taken by the sweep at the
+ * next start of a browser.
+ */
+export async function stopForExit(ms = 6000) {
+  if (!browserProc && !profileDir) return;
+  let timer = null;
+  try {
+    await Promise.race([shutdown(), new Promise((resolve) => { timer = setTimeout(resolve, ms); })]);
+  } catch { /* exiting anyway */ }
+  clearTimeout(timer);
+}
 
 // ─── Pages ───
 
