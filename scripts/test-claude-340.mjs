@@ -39,7 +39,7 @@ mkdirSync(process.env.DATA_DIR, { recursive: true });
 process.env.PROJECTS_DIR = join(tmp, 'projects');
 mkdirSync(join(tmp, 'projects', 'proj'), { recursive: true });
 writeFileSync(join(tmp, 'projects', 'proj', 'a.txt'), 'a\n');
-process.env.HOME = join(tmp, 'home');
+process.env.HOME = process.env.USERPROFILE = join(tmp, 'home');
 mkdirSync(join(tmp, 'home', '.local', 'bin'), { recursive: true });
 process.env.PATH = join(tmp, 'home', '.local', 'bin') + delimiter + process.env.PATH;
 process.env.FACTORY_WORKTREES_DIR = join(tmp, 'worktrees');

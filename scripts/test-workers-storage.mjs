@@ -32,7 +32,7 @@ try {
   mkdirSync(projects, { recursive: true });
   process.env.DATA_DIR = join(dir, 'data');
   process.env.PROJECTS_DIR = projects;
-  process.env.HOME = join(dir, 'home');
+  process.env.HOME = process.env.USERPROFILE = join(dir, 'home');
   mkdirSync(process.env.HOME, { recursive: true });
   const { createWorkersService } = await import('../src/workers.js');
   const { createClaudeUiSessions } = await import('../src/claude-ui.js');

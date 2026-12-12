@@ -33,7 +33,8 @@ process.env.PROJECTS_DIR = join(tmp, 'projects');
 const PROJ = join(tmp, 'projects', 'proj');
 mkdirSync(PROJ, { recursive: true });
 writeFileSync(join(PROJ, 'a.txt'), 'a\n');
-process.env.HOME = join(tmp, 'home');
+// os.homedir() reads HOME on Linux and macOS, USERPROFILE on Windows.
+process.env.HOME = process.env.USERPROFILE = join(tmp, 'home');
 mkdirSync(join(tmp, 'home', '.local', 'bin'), { recursive: true });
 process.env.PATH = join(tmp, 'home', '.local', 'bin') + delimiter + process.env.PATH;
 for (const k of ['CRUNDI_API_URL', 'CRUNDI_API_KEY', 'CRUNDI_UI_SESSION', 'CRUNDI_CHAT_ID', 'CRUNDI_TERMINAL_ID', 'CRUNDI_PROJECT']) delete process.env[k];
