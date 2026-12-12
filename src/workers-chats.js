@@ -19,7 +19,7 @@
  * Created by workers.js, which owns the link and hands every chat.* and mcp.*
  * message here.
  */
-import { mkdirSync, writeFileSync, readFileSync, renameSync, existsSync, unlinkSync, rmSync, openSync, writeSync, readSync, closeSync, readdirSync, statSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, renameSync, existsSync, unlinkSync, rmSync, openSync, writeSync, readSync, closeSync, readdirSync, statSync, realpathSync } from 'node:fs';
 import { join, relative, resolve as resolvePath, sep, dirname, basename, isAbsolute } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomBytes } from 'node:crypto';
@@ -358,7 +358,12 @@ export function createChats({
   async function sourceOf(cwd) {
     const top = (await git(['rev-parse', '--show-toplevel'], cwd)).out.trim();
     if (!top) return { source: 'copy', git: null, base: '', repoRoot: '', relCwd: '' };
-    const relCwd = relative(resolvePath(top), resolvePath(cwd)).split(sep).join('/');
+    // Both by their real names: on Windows git gives the long form of a path
+    // that may be named by its short one (C:\Users\RUNNER~1), and a plain
+    // relative() between the two climbs out of the repo.
+    const real = (p) => { try { return realpathSync.native(resolvePath(p)); } catch { return resolvePath(p); } };
+    let relCwd = relative(real(top), real(cwd)).split(sep).join('/');
+    if (relCwd === '..' || relCwd.startsWith('../') || isAbsolute(relCwd)) relCwd = '';
     const commit = (await git(['rev-parse', 'HEAD^{commit}'], cwd)).out.trim();
     const branch = (await git(['rev-parse', '--abbrev-ref', 'HEAD'], cwd)).out.trim();
     // The URL as configured (get-url would apply this server's own insteadOf rewrites).
