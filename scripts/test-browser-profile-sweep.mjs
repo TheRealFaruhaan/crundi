@@ -86,7 +86,7 @@ try {
     const mac = sweepStaleProfiles({ dir, now: later(), platform: 'darwin' });
     ok(win.removed.length === 0 && /Linux/.test(win.skipped || '') && mac.removed.length === 0 && existsSync(busy), 'on Windows and macOS the sweep does nothing', JSON.stringify([win, mac]));
     // A folder that cannot be read at all.
-    const none = sweepStaleProfiles({ dir: join(root, 'not-there'), now: later() });
+    const none = sweepStaleProfiles({ dir: join(root, 'not-there'), now: later(), platform: 'linux', inUse: () => '' });
     ok(none.removed.length === 0 && none.failed.length === 0 && /cannot read/.test(none.skipped || ''), 'a temp folder that cannot be read is no error', JSON.stringify(none));
   }
 
@@ -184,12 +184,13 @@ try {
   }
 
   // ─── A real Chrome: another Crundi's browser, running, then killed ───
-  process.env.TMPDIR = join(root, 'tmp');
+  // TMPDIR is what Node reads on Linux and macOS; TEMP and TMP on Windows.
+  process.env.TMPDIR = process.env.TEMP = process.env.TMP = join(root, 'tmp');
   mkdirSync(process.env.TMPDIR);
-  // (Not a check that may fail and go on: from here a browser is started, and its sweep must look nowhere else.)
-  if (tmpdir() !== process.env.TMPDIR || !tmpdir().startsWith(root + '/')) throw new Error(`the temp folder is ${tmpdir()}, not the test's own: stopping before any browser is started`);
   const headless = await import('../src/browser-headless.js');
   const chrome = process.platform === 'linux' ? headless.findChrome() : null;
+  // (Not a check that may fail and go on: from here a browser is started, and its sweep must look nowhere else.)
+  if (chrome && (tmpdir() !== process.env.TMPDIR || !tmpdir().startsWith(root + '/'))) throw new Error(`the temp folder is ${tmpdir()}, not the test's own: stopping before any browser is started`);
   if (!chrome) {
     console.log('SKIP  the parts with a real Chrome: no headless browser on this machine, or not Linux. NOT verified here.');
   } else {
