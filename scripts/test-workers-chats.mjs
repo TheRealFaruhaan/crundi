@@ -1722,8 +1722,8 @@ function answerPull(w, chat, { patchText } = {}) {
 
   // (The stub above answers in widget-api.js's and workers-jobs.js's own words and shapes: held to the sources, so a change there shows here.)
   {
-    const api = readFileSync(new URL('../src/widget-api.js', import.meta.url), 'utf8');
-    const jobs = readFileSync(new URL('../src/workers-jobs.js', import.meta.url), 'utf8');
+    const api = readFileSync(new URL('../src/widget-api.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+    const jobs = readFileSync(new URL('../src/workers-jobs.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n'); // a Windows checkout has CRLF
     ok(api.includes("next.push('Edit the files in sourceDir; the widget reloads on save. Call widget_render to see it before you say it is done.')") && api.includes("(a body fragment: markup, <style>, <script>). It hot-reloads on save.`)")
       && api.includes("store.mergeSourceFrom(alias, id, a.pcSource ? String(a.pcSource) : null, { by: typeof a.pcBy === 'string' ? a.pcBy : '' })") && api.includes('const gone = pc.from.removed.filter((f) => !anew.includes(f));') && api.includes('if (gone.length) r.removedWithPc = gone;') && api.includes('if (pc.came) r.fromPc = pc.from.files;') && /if \(FINISHED\.has\(j\.state\)\) return \{ ok: true, job: view\(j\) \};/.test(jobs) && /return \{ ok: true, job: view\(j\) \};\n  \}/.test(jobs),
       'the widget tool\'s "next" lines, its laying of the PC\'s folder over the source, and the shape of a cancelled job are as the checks above take them to be');
