@@ -119,7 +119,7 @@ fun PermissionCard(e: ChatEntry, actions: EntryActions, busy: Boolean = false) {
         AskPre(permissionInput(e))
         if (e.escalated) {
             val manager = (e.raw["routedTo"] as? JsonPrimitive)?.contentOrNull == "manager"
-            AskReason(if (manager) "Sent to the Manager of this factory, who decides. You will see the answer here." else "Sent to the project owner. You will see the answer here.")
+            AskReason(if (manager) "Sent to whoever decides for this factory: its Gatekeeper first when it has one, else the manager of their department or the Director. You will see the answer here." else "Sent to the project owner. You will see the answer here.")
             return@AskBox
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -300,7 +300,7 @@ private fun JsonObject.num(k: String) = (this[k] as? JsonPrimitive)?.let { it.lo
 private fun JsonObject.dbl(k: String) = (this[k] as? JsonPrimitive)?.doubleOrNull ?: 0.0
 
 /**
- * Posted into the Manager's chat when a run finishes and patched as the
+ * Posted into the Director's chat when a run finishes and patched as the
  * person decides: merge, request changes, keep, discard, undo.
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -355,8 +355,8 @@ fun FactoryResultCard(e: ChatEntry, actions: EntryActions, busy: Boolean = false
             "undone" -> "Undone. $parent is back where it was; the work is kept on $branch."
             "kept" -> "Kept on the branch $branch. Nothing was merged."
             "discarded" -> "Discarded. The worktree and branch are gone."
-            "conflict" -> "Merging into $parent conflicts. The Manager is bringing $parent in and resolving it, then it will finish again."
-            "changes" -> "Changes requested. The team is working on them; this card updates when the Manager finishes again."
+            "conflict" -> "Merging into $parent conflicts. The Director is bringing $parent in and resolving it, then it will finish again."
+            "changes" -> "Changes requested. The team is working on them; this card updates when the Director finishes again."
             "ask" -> if (count == 0) "The team made no changes, so there is nothing to merge. Ask for changes, or close the run." else "Look it over, then choose what happens to it."
             else -> ""
         }
@@ -402,7 +402,7 @@ fun FactoryResultCard(e: ChatEntry, actions: EntryActions, busy: Boolean = false
                 }
                 if (asking) Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     CrundiTextField(note, { note = it }, placeholder = "What should change?", singleLine = false, minLines = 3, modifier = Modifier.fillMaxWidth())
-                    CrundiButton("Send to the Manager", { if (note.isNotBlank()) actions.factory(e, "changes", note.trim()) }, kind = ButtonKind.Primary, enabled = !busy && note.isNotBlank())
+                    CrundiButton("Send to the Director", { if (note.isNotBlank()) actions.factory(e, "changes", note.trim()) }, kind = ButtonKind.Primary, enabled = !busy && note.isNotBlank())
                 }
             }
             "merged" -> CrundiButton("Undo", { actions.factory(e, "undo") }, enabled = !busy)

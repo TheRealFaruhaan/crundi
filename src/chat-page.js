@@ -44,11 +44,23 @@ button{font:inherit;color:inherit}
 #cp-lock b{position:absolute;top:4px;right:3px;min-width:14px;height:14px;border-radius:7px;background:var(--yellow);color:#000;font-size:10px;line-height:14px;font-weight:700}
 #cp-lock b:empty{display:none}
 @media (min-width:600px){#cp-lock.ok{display:inline-flex}#cp-menu [data-do="secrets"]{display:none!important}}
+/* A chat on a PC: "bring changes back" (crundi-pc-pull.js). In the header when
+   there is room, in the menu when there is not, as the lock is. */
+#cp-pc{display:none;color:var(--green)}
+#cp-pc.off{color:var(--text-muted)}
+#cp-pc.busy{opacity:.6;cursor:progress}
+@media (min-width:600px){#cp-pc.ok{display:inline-flex}#cp-menu [data-do="pull"]{display:none!important}}
 .cp-btn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 #cp-mark{width:38px;height:38px;flex:none;border-radius:12px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px;letter-spacing:.3px;color:#fff;background:var(--bg-tertiary)}
 #cp-mark img{width:100%;height:100%;object-fit:cover;border-radius:12px;display:block}
 #cp-names{flex:1;min-width:0;line-height:1.25}
-#cp-title{font-size:15px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#cp-title{font-size:15px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+/* Who named the chat (capability 'title-by'): a small pencil after a title the
+   person typed, which Claude leaves alone. "Let Claude name it" is in the menu. */
+#cp-trow{display:flex;align-items:center;gap:5px;min-width:0}
+#cp-by{flex:none;display:inline-flex;color:var(--text-muted)}
+#cp-by[hidden]{display:none}
+#cp-by svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 #cp-sub{font-size:12px;color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:6px}
 #cp-dot{width:7px;height:7px;border-radius:50%;background:var(--text-muted);flex:none}
 #cp-dot.working{background:var(--amber);animation:cp-pulse 1.2s ease-in-out infinite}
@@ -119,7 +131,8 @@ button{font:inherit;color:inherit}
   <div id="cp-head">
     <button class="cp-btn" id="cp-back" type="button" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></svg></button>
     <div id="cp-mark" aria-hidden="true"></div>
-    <div id="cp-names"><div id="cp-title">Crundi</div><div id="cp-sub"><span id="cp-dot"></span><span id="cp-proj"></span></div></div>
+    <div id="cp-names"><div id="cp-trow"><div id="cp-title">Crundi</div><span id="cp-by" hidden title="You named this. Claude will not rename it." aria-label="You named this. Claude will not rename it."><svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg></span></div><div id="cp-sub"><span id="cp-dot"></span><span id="cp-proj"></span></div></div>
+    <button class="cp-btn" id="cp-pc" type="button" aria-label="Bring changes back from the PC" title="Bring changes back from the PC"><svg viewBox="0 0 24 24"><line x1="22" y1="12" x2="2" y2="12"/><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><line x1="6" y1="16" x2="6.01" y2="16"/><line x1="10" y1="16" x2="10.01" y2="16"/></svg></button>
     <button class="cp-btn" id="cp-lock" type="button" aria-label="Secrets for this chat" title="Secrets for this chat"><svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><b></b></button>
     <button class="cp-btn" id="cp-more" type="button" aria-label="More" aria-haspopup="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="12" cy="19" r="1.4"/></svg></button>
   </div>
@@ -138,7 +151,9 @@ button{font:inherit;color:inherit}
 <div id="cp-menu" role="menu">
   <button type="button" data-do="plan" role="menuitem" style="display:none">Show the plan</button>
   <button type="button" data-do="rename" role="menuitem">Rename chat</button>
+  <button type="button" data-do="autotitle" role="menuitem" style="display:none">Let Claude name it</button>
   <button type="button" data-do="secrets" role="menuitem" style="display:none">Secrets for this chat</button>
+  <button type="button" data-do="pull" role="menuitem" style="display:none">Bring changes back</button>
   <button type="button" data-do="stop" role="menuitem">Stop Claude</button>
   <button type="button" data-do="open" role="menuitem">Open in Crundi</button>
 </div>
@@ -149,6 +164,7 @@ button{font:inherit;color:inherit}
 <script src="/vendor/crundi-widgets.js?v=${esc(tag('crundi-widgets.js'))}"></script>
 <script src="/vendor/crundi-secret-lock.js?v=${esc(tag('crundi-secret-lock.js'))}"></script>
 <script src="/vendor/crundi-chat-secrets.js?v=${esc(tag('crundi-chat-secrets.js'))}"></script>
+<script src="/vendor/crundi-pc-pull.js?v=${esc(tag('crundi-pc-pull.js'))}"></script>
 <script src="/vendor/crundi-chat-page.js?v=${esc(tag('crundi-chat-page.js'))}"></script>
 </body>
 </html>`;

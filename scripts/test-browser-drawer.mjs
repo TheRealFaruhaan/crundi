@@ -627,6 +627,27 @@ try {
   check('Cru clicks at a point too (browser_do click x,y: real mouse input), into the same iframe, and is told what is there', cm.ok !== false && ic2.result === '2' && cm.clicked && cm.clicked.tag === 'iframe', JSON.stringify(cm) + ' ' + JSON.stringify(ic2));
   await proj(() => browser.closeBrowser(fk));
 
+  // ── browser_scroll: a person's wheel, in steps (the app's runWheel), not one jump ──
+  const scTab = await proj(() => browser.openDrawerTab({ alias: 'proj', url: `http://127.0.0.1:${T}/page`, show: true }));
+  const scKey = scTab.key; await sleep(500);
+  await proj(() => browser.evalBrowser(scKey, `(function () { var f = document.createElement('div'); f.style.height = '4000px'; document.body.appendChild(f); window.__wh = []; window.__sc = []; var last = 0; addEventListener('wheel', function (e) { __wh.push(e.isTrusted ? e.deltaY : 0); }, { passive: true }); addEventListener('scroll', function () { __sc.push(scrollY - last); last = scrollY; }); return 'ok'; })()`));
+  const scr1 = await proj(() => browser.scrollBrowser(scKey, { y: 600 }));
+  const scrSeen = JSON.parse((await proj(() => browser.evalBrowser(scKey, 'JSON.stringify({ y: scrollY, wheel: __wh, scrolls: __sc })'))).result);
+  check('browser_scroll in a drawer tab: trusted wheel events, a notch each', scr1.ok && scrSeen.wheel.length >= 6 && scrSeen.wheel.every((d) => d > 0 && d <= 120), JSON.stringify(scr1) + ' ' + JSON.stringify(scrSeen));
+  check('...several scroll events (none the whole distance), and it ends where it was asked to', scrSeen.y === 600 && scrSeen.scrolls.length >= 3 && scrSeen.scrolls.every((d) => d < 600), JSON.stringify(scrSeen));
+  check('...the answer says how far it moved and where it is', scr1.moved && scr1.moved.y === 600 && scr1.position.y === 600 && scr1.atTop === false && scr1.atBottom === false && !('input' in scr1), JSON.stringify(scr1));
+  const scr2 = await cruTool('browser_do').run({ key: scKey, op: 'scroll', y: 100000 });
+  const scrEnd = await proj(() => browser.evalBrowser(scKey, 'String(Math.round(scrollY)) + "/" + String(document.documentElement.scrollHeight - innerHeight)'));
+  check('Cru scrolls the same way (browser_do scroll), and is told when the page is at its bottom', scr2.ok !== false && scr2.atBottom === true && /bottom/.test(scr2.note || '') && scrEnd.result.split('/')[0] === scrEnd.result.split('/')[1], JSON.stringify(scr2) + ' ' + JSON.stringify(scrEnd));
+  // Something on the page that takes the wheel (a map zooms with it): the app looks at what is under the pointer
+  // through the debugger before each tick, so it gets no wheel event at all.
+  await proj(() => browser.evalBrowser(scKey, `(function () { scrollTo(0, 0); var b = document.createElement('div'); b.id = 'wheeltaker'; b.style.cssText = 'position:absolute;left:0;right:0;top:' + Math.round(innerHeight * 0.3) + 'px;height:' + Math.round(innerHeight * 0.4) + 'px;background:#9bd'; document.body.appendChild(b); window.__took = 0; b.addEventListener('wheel', function (e) { e.preventDefault(); __took++; }, { passive: false }); return 'ok'; })()`));
+  await sleep(200);
+  const scr3 = await proj(() => browser.scrollBrowser(scKey, { y: 300 }));
+  const scrTook = await proj(() => browser.evalBrowser(scKey, 'String(__took) + "/" + String(Math.round(scrollY))'));
+  check('a block under the middle that listens for the wheel gets no wheel event; the page scrolls by what was asked', scr3.ok && scr3.moved && scr3.moved.y === 300 && scrTook.result === '0/300', JSON.stringify(scr3) + ' ' + JSON.stringify(scrTook));
+  await proj(() => browser.closeBrowser(scKey));
+
   // ── Native dropdowns (<select>): their list opens outside the page ──
   const fm = await proj(() => browser.openDrawerTab({ alias: 'proj', url: `http://127.0.0.1:${T}/form`, show: true }));
   const fmk = fm.key; await sleep(500);

@@ -6,9 +6,9 @@
  * Covers: findings filed with ids that carry over between rounds; "no" at a
  * review gate refused without an open blocking finding; "yes" refused while
  * one is open; fixes claimed, verified and reopened; a new blocking finding
- * after the first review needing a reason; only the Manager dismissing;
+ * after the first review needing a reason; only the Director dismissing;
  * approving closing what was claimed fixed; nits left as follow-ups; the
- * loop-limit escalation listing the findings; and the Manager handing an
+ * loop-limit escalation listing the findings; and the Director handing an
  * ad-hoc job to someone, which always comes back to it and counts as a
  * handoff.
  *
@@ -28,12 +28,12 @@ function factory() {
   return {
     name: 'Review loop',
     roster: [
-      { id: 'manager', name: 'Manager', persona: 'Runs it.' },
+      { id: 'manager', name: 'Director', persona: 'Runs it.' },
       { id: 'dev', name: 'Developer', persona: 'Builds.' },
       { id: 'rev', name: 'Reviewer', persona: 'Reviews.' },
     ],
     nodes: [
-      { id: 'start', type: 'start' }, { id: 'mgr', type: 'manager', label: 'Manager' }, { id: 'end', type: 'end' },
+      { id: 'start', type: 'start' }, { id: 'mgr', type: 'manager', label: 'Director' }, { id: 'end', type: 'end' },
       { id: 'dev', type: 'employee', employeeId: 'dev', label: 'Developer' },
       { id: 'rev', type: 'employee', employeeId: 'rev', label: 'Reviewer' },
       { id: 'dOk', type: 'decision', label: 'Approved?', decision: { kind: 'yesno', question: 'Approved?', review: true } },
@@ -73,7 +73,7 @@ ok(tok(run, 'dev'), 'gate: "no" with a blocking finding goes back to the develop
 bad = tryStep(run, 'dev', { summary: 'fixed', done: ['F9'] });
 ok(!bad.ok && /no finding F9/.test(bad.error) && /F1/.test(bad.error), 'ledger: an unknown id is refused, listing the open ones');
 bad = tryStep(run, 'dev', { summary: 'fixed', dismiss: ['F2'] });
-ok(!bad.ok && /Only the Manager/.test(bad.error), 'ledger: only the Manager dismisses');
+ok(!bad.ok && /Only the Director/.test(bad.error), 'ledger: only the Director dismisses');
 run = step(run, 'dev', { summary: 'fixed', done: ['f1'] });
 ok(E.ledgerOf(run).items[0].status === 'claimed' && E.ledgerOf(run).items[0].claimedBy === 'dev', 'ledger: "done" marks it claimed (ids are case-insensitive)');
 
@@ -93,11 +93,11 @@ run = step(run, 'rev', { summary: 'approved', answers: { dOk: 'yes' } });
 L = E.ledgerOf(run);
 ok(L.items[0].status === 'closed' && L.items[0].closedBy === 'rev', 'gate: approving closes what was claimed fixed');
 ok(L.items[1].status === 'open' && !L.items[1].blocking, 'ledger: the nit is still open (a follow-up)');
-ok(tok(run, 'manager'), 'gate: approved goes back to the Manager');
+ok(tok(run, 'manager'), 'gate: approved goes back to the Director');
 
-// The Manager dismisses the nit.
+// The Director dismisses the nit.
 run = step(run, 'manager', { summary: 'done', dismiss: ['F2'], finish: true });
-ok(E.ledgerOf(run).items[1].status === 'dismissed' && run.status === 'finishing', 'ledger: the Manager may dismiss a finding');
+ok(E.ledgerOf(run).items[1].status === 'dismissed' && run.status === 'finishing', 'ledger: the Director may dismiss a finding');
 
 // ─── Loop-limit escalation lists the findings ───
 {
@@ -123,15 +123,15 @@ ok(E.ledgerOf(run).items[1].status === 'dismissed' && run.status === 'finishing'
   const d = E.delegate(r, m.id, 'Developer', 'Resolve the conflict in theme.css');
   ok(d.ok && acts(d)[0].employeeId === 'dev' && acts(d)[0].mode === 'delegate' && acts(d)[0].context.message === 'Resolve the conflict in theme.css', 'delegate: the job goes to the developer, by name');
   r = d.run;
-  ok(r.handoffs === before + 1 && r.tokens.find(t => t.id === m.id).status === 'delegated', 'delegate: counted as a handoff; the Manager waits');
+  ok(r.handoffs === before + 1 && r.tokens.find(t => t.id === m.id).status === 'delegated', 'delegate: counted as a handoff; the Director waits');
   ok(!E.delegate(r, m.id, 'Reviewer', 'y').ok, 'delegate: one job at a time');
   const dt = tok(r, 'dev');
   ok(dt && dt.delegate && E.personOf(r, dt) === 'dev', 'delegate: the job is the developer\'s token');
-  ok(!E.delegate(r, dt.id, 'Reviewer', 'y').ok, 'delegate: only the Manager hands out jobs');
+  ok(!E.delegate(r, dt.id, 'Reviewer', 'y').ok, 'delegate: only the Director hands out jobs');
   const back = E.handoff(r, dt.id, { summary: 'Resolved, kept both rules' });
-  ok(back.ok && acts(back)[0].employeeId === 'manager' && /finished the job you handed out: Resolved/.test(acts(back)[0].context.message), 'delegate: it always comes back to the Manager, with the summary');
+  ok(back.ok && acts(back)[0].employeeId === 'manager' && /finished the job you handed out: Resolved/.test(acts(back)[0].context.message), 'delegate: it always comes back to the Director, with the summary');
   r = back.run;
-  ok(r.tokens.length === 1 && r.tokens[0].status === 'work' && !r.tokens.some(t => t.delegate), 'delegate: the Manager carries on where it was');
+  ok(r.tokens.length === 1 && r.tokens[0].status === 'work' && !r.tokens.some(t => t.delegate), 'delegate: the Director carries on where it was');
   const esc = E.delegate(r, tok(r, 'manager').id, 'Reviewer', 'Check it');
   const e2 = E.handoff(esc.run, tok(esc.run, 'rev').id, { escalate: 'No access' });
   ok(e2.ok && /could not do the job you handed out: No access/.test(acts(e2)[0].context.message), 'delegate: an escalated job comes back saying why');

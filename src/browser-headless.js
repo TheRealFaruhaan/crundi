@@ -22,6 +22,7 @@
 
 import { spawn } from 'child_process';
 import { existsSync, readFileSync, mkdtempSync, rmSync, readdirSync } from 'fs';
+import { sweepStaleProfiles, sweepLine, socketDirOf, removeSocketDir } from './browser-profile-sweep.js';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import os from 'os';
@@ -228,12 +229,22 @@ async function ensureBrowser() {
     const bin = findChrome();
     if (!bin) throw new Error('No Chrome found. Run the Crundi installer to provision one, or set CRUNDI_CHROME.');
 
+    // Profiles of browsers that are not running any more (a server that was
+    // killed leaves its own behind) go first: see browser-profile-sweep.js
+    // for what makes one stale. It never throws, and never takes long enough
+    // to matter beside starting Chrome.
+    lastSweepResult = sweepStaleProfiles({ ...(sweepClock ? { now: sweepClock() } : {}) });
+    { const line = sweepLine(lastSweepResult); if (line) console.log(line); }
     profileDir = mkdtempSync(join(os.tmpdir(), 'crundi-chrome-'));
     let proc = spawnChrome(bin, profileDir, false);
     let endpoint = await waitForEndpoint(profileDir, proc, LAUNCH_TIMEOUT_MS);
 
     if (!endpoint) {
+      // (What the first try left in the temp folder for its socket goes with it:
+      // the second makes its own, and nothing would point at the first's again.)
+      const firstSocket = socketDirOf(profileDir);
       try { proc.kill('SIGKILL'); } catch { /* already gone */ }
+      removeSocketDir(firstSocket);
       proc = spawnChrome(bin, profileDir, true);
       endpoint = await waitForEndpoint(profileDir, proc, LAUNCH_TIMEOUT_MS);
       if (!endpoint) {
@@ -295,14 +306,61 @@ export async function shutdown() {
   clearTimeout(idleTimer);
   idleTimer = null;
   for (const key of [...pages.keys()]) { try { await closePage(key); } catch { /* going away anyway */ } }
+  const proc = browserProc;
+  const dir = profileDir;
+  // Chrome's own folder for its socket, beside the profile in the temp folder: it goes with the profile.
+  const socket = dir ? socketDirOf(dir) : '';
   try { browserWs?.close(); } catch { /* ignore */ }
-  try { browserProc?.kill(); } catch { /* ignore */ }
+  try { proc?.kill(); } catch { /* ignore */ }
   browserWs = null;
   browserProc = null;
-  if (profileDir) {
-    try { rmSync(profileDir, { recursive: true, force: true }); } catch { /* tmp will get it */ }
-    profileDir = '';
+  profileDir = '';
+  if (dir) {
+    // The profile goes once the browser has: one that is still on its way
+    // out writes into the folder again, and a folder removed under it was
+    // left half there (crundi-chrome-* piling up in the temp folder).
+    if (proc && proc.exitCode === null && proc.signalCode === null) {
+      const gone = (ms) => new Promise((resolve) => {
+        const t = setTimeout(() => resolve(false), ms);
+        proc.once('exit', () => { clearTimeout(t); resolve(true); });
+      });
+      if (!(await gone(3000))) { try { proc.kill('SIGKILL'); } catch { /* already gone */ } await gone(1000); }
+    }
+    // Its helper processes (renderers, the crash handler) outlive it by a
+    // moment and may still write: removing is tried until the folder is gone.
+    for (let i = 0; i < 20; i++) {
+      try { rmSync(dir, { recursive: true, force: true }); } catch { /* something in it is still being written */ }
+      if (!existsSync(dir)) break;
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    removeSocketDir(socket);
   }
+}
+
+/** The running browser's profile folder ('' when none): for the tests, which check it is gone afterwards. */
+export function profilePath() { return profileDir; }
+
+// What the sweep before the last start of the browser did (null before the first).
+let lastSweepResult = null;
+export function lastSweep() { return lastSweepResult; }
+// Tests only: the clock the sweep goes by (a folder is stale only once it is old). null: the real one.
+let sweepClock = null;
+export function setSweepClock(fn) { sweepClock = typeof fn === 'function' ? fn : null; }
+
+/**
+ * On the server's way out: stop the browser and remove its profile, within
+ * `ms` at most (the server is exiting and must not hang on it). Without this
+ * every stop of a server whose browser was open left its profile in the temp
+ * folder. What a kill or a crash still leaves is taken by the sweep at the
+ * next start of a browser.
+ */
+export async function stopForExit(ms = 6000) {
+  if (!browserProc && !profileDir) return;
+  let timer = null;
+  try {
+    await Promise.race([shutdown(), new Promise((resolve) => { timer = setTimeout(resolve, ms); })]);
+  } catch { /* exiting anyway */ }
+  clearTimeout(timer);
 }
 
 // ─── Pages ───
@@ -633,6 +691,19 @@ const ops = {
     }
   },
 
+  // browser_scroll as a person's wheel: the ticks browser-scroll.js planned,
+  // replayed as trusted wheel input at a point (see headlessWheel).
+  async browserWheel(msg) {
+    const entry = page(msg.key);
+    if (!entry) return { ok: false, error: 'Browser not found' };
+    try {
+      const r = await headlessWheel((m, p) => cdpSend(m, p, entry.sessionId), entry.pointer || (entry.pointer = {}), msg, (code) => evaluate(entry, code, true));
+      return { ok: true, ...r };
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
+  },
+
   // Replays a gesture planned by browser.js (planTouch): a list of CDP touch
   // events, each followed by a wait. Touch emulation goes on first so the page
   // sees a touch device rather than touch events from a mouse-only one.
@@ -645,11 +716,24 @@ const ops = {
     }
     const send = (m, p) => cdpSend(m, p, entry.sessionId);
     const listeners = msg.listenersAt ? await touchListenersAt(send, msg.listenersAt.x, msg.listenersAt.y) : undefined;
+    const stepLimit = Number(msg.stepTimeout) > 0 ? Math.min(TOUCH_STEP_TIMEOUT_MAX_MS, Math.max(500, Number(msg.stepTimeout))) : 0;
     for (const st of msg.steps || []) {
-      await cdpSend('Input.dispatchTouchEvent', {
+      const sent = cdpSend('Input.dispatchTouchEvent', {
         type: st.type,
         touchPoints: (st.points || []).map((pt) => ({ x: pt.x, y: pt.y, id: pt.id })),
       }, entry.sessionId);
+      // browser_touch's own gestures wait for the page as they always did (a
+      // tap whose handler is busy for seconds is still a tap). A scroll's
+      // swipe says how long a step may go unanswered (msg.stepTimeout): a
+      // page that navigates under it never answers the step on its way, and
+      // the scroll would hang until the command timeout (30 s).
+      if (!stepLimit) { await sent; if (st.wait > 0) await new Promise((r) => setTimeout(r, st.wait)); continue; }
+      sent.catch(() => { /* answered below, or too late to matter */ });
+      const done = await Promise.race([sent.then(() => true), new Promise((r) => setTimeout(() => r(false), stepLimit))]);
+      if (!done) {
+        cdpSend('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] }, entry.sessionId).catch(() => { /* the finger is lifted when the page is back */ });
+        return { ok: false, error: 'The page stopped answering touch input in the middle of the gesture (it may have navigated).' };
+      }
       if (st.wait > 0) await new Promise((r) => setTimeout(r, st.wait));
     }
     return { ok: true, listeners };
@@ -843,6 +927,9 @@ export async function handle(msg) {
   }
 }
 
+// The most a caller may ask one touch step to wait (msg.stepTimeout, see browserTouch).
+const TOUCH_STEP_TIMEOUT_MAX_MS = 10000;
+
 // ─── browser_mouse (see browserMouse) ───
 const MOUSE_BUTTONS = { left: 1, right: 2, middle: 4 };
 const finiteOrNull = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
@@ -889,4 +976,109 @@ export async function headlessMouse(send, state, msg) {
     await release(1);
   }
   return { x: state.x, y: state.y, held: state.down || null };
+}
+
+// ─── browser_scroll's wheel (see browserWheel) ───
+// The same as the desktop app's runWheel (app/browser-pointer.js): the mouse
+// goes to the point, then each tick is one CDP mouseWheel event there, which
+// the browser hit-tests and delivers as a real wheel (isTrusted, the scroller
+// under the pointer takes it, the page's wheel and scroll listeners run).
+// msg: { x, y, ticks: [{ dx, dy, wait }], aim?, vet? }. The ticks are planned by
+// the server (browser-scroll.js), so their size and pace can change with no
+// host update. aim, when given, is the source of a page function (x, y) →
+// JSON point or null: asked before every tick, because what is under the
+// pointer changes as the page moves (a list that slides under it would take
+// the next tick). null stops the wheel there; the server sees how far it got.
+// { gone: true } stops it too: the page navigated, nothing more is sent.
+const WHEEL_MAX_TICKS = 60;
+const WHEEL_MAX_WAIT_MS = 500;
+// (The same in app/browser-pointer.js.) The aim's answer may carry `vet: [[x, y], ...]`
+// beside its point: "look at what is at these points, then ask again". Only
+// the debugger can list listeners, so the host does: it takes the elements
+// at those points from the page (msg.vet.stack), asks for each one's
+// listeners, tells the page where the wheel listeners that could cancel are
+// (msg.vet.mark), and asks the aim again with `true`. What it finds is a
+// hint for where to aim, no more. When the look cannot be done (no scripts
+// in the message, the debugger refuses) the tick goes to the point the
+// answer already gave: a host that cannot look loses nothing.
+const WHEEL_VET_ROUNDS = 8;
+const WHEEL_VET_POINTS = 300;
+export async function vetWheelPoints(send, points, vet) {
+  const GROUP = 'crundi-wheel';
+  const pts = [];
+  for (const pt of (Array.isArray(points) ? points : []).slice(0, WHEEL_VET_POINTS)) {
+    const px = Math.round(Number(pt && pt[0])), py = Math.round(Number(pt && pt[1]));
+    if (Number.isFinite(px) && Number.isFinite(py)) pts.push([px, py]);
+  }
+  if (!pts.length) return;
+  try {
+    const arr = await send('Runtime.evaluate', { objectGroup: GROUP, returnByValue: false, expression: `${vet.stack}(${JSON.stringify(pts)})` });
+    const id = arr && arr.result && arr.result.objectId;
+    if (!id) throw new Error('the page did not hand over what is at those points');
+    const props = await send('Runtime.getProperties', { objectId: id, ownProperties: true });
+    const items = ((props && props.result) || []).filter((p) => /^\d+$/.test(p.name) && p.value && p.value.objectId).sort((a, b) => a.name - b.name);
+    // One text per element: '' for no wheel listener that could cancel, else
+    // where those listeners are in the page's scripts (the same listener on
+    // another element gives the same text).
+    const sigs = await Promise.all(items.map(async (it) => {
+      try {
+        const res = await send('DOMDebugger.getEventListeners', { objectId: it.value.objectId });
+        const ls = ((res && res.listeners) || []).filter((l) => /^(wheel|mousewheel|DOMMouseScroll)$/.test(l.type) && !l.passive);
+        return ls.map((l) => `${l.scriptId || ''}:${l.lineNumber ?? ''}:${l.columnNumber ?? ''}`).sort().join('|');
+      } catch { return ''; }
+    }));
+    await send('Runtime.callFunctionOn', { objectId: id, functionDeclaration: vet.mark, arguments: [{ value: sigs }], returnByValue: true });
+  } finally {
+    Promise.resolve().then(() => send('Runtime.releaseObjectGroup', { objectGroup: GROUP })).catch(() => { /* nothing to release */ });
+  }
+}
+
+export async function headlessWheel(send, state, msg, evalPage = null) {
+  let x = finiteOrNull(msg.x), y = finiteOrNull(msg.y);
+  if (x == null || y == null) throw new Error('wheel needs x and y (where the pointer is)');
+  const ticks = Array.isArray(msg.ticks) ? msg.ticks.slice(0, WHEEL_MAX_TICKS) : [];
+  const aim = typeof msg.aim === 'string' && msg.aim && evalPage ? msg.aim : '';
+  const canVet = !!(msg.vet && typeof msg.vet.stack === 'string' && typeof msg.vet.mark === 'string');
+  const held = state.down ? { button: state.down, buttons: MOUSE_BUTTONS[state.down] } : { button: 'none', buttons: 0 };
+  const moveTo = async (px, py) => { await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: px, y: py, ...held }); state.x = px; state.y = py; };
+  let sent = 0, stopped = false, moved = false, gone = false, at = null;
+  let lastAt = 0, gap = 0, aimCost = 0;
+  for (const t of ticks) {
+    const dx = finiteOrNull(t && t.dx) ?? 0, dy = finiteOrNull(t && t.dy) ?? 0;
+    if (dx || dy) {
+      // Ticks are `wait` apart, and what aiming and looking take counts
+      // towards that. The waiting is done BEFORE the aim, though, by about
+      // what an aim takes: a point aimed at and then sent to 30 ms later may
+      // by then be on another page.
+      const early = lastAt + gap - Date.now() - aimCost;
+      if (early > 0) await new Promise((r) => setTimeout(r, early));
+      const aimedAt = Date.now();
+      if (aim) {
+        let p = null;
+        for (let round = 0; round <= WHEEL_VET_ROUNDS; round++) {
+          try { const v = await evalPage(`(${aim})(${x},${y}${round ? ',true' : ''})`); p = typeof v === 'string' ? JSON.parse(v) : v; } catch { p = null; }
+          if (!p || !Array.isArray(p.vet) || !canVet || round === WHEEL_VET_ROUNDS) break;
+          // A look that fails: the tick goes to the point this answer gave.
+          try { await vetWheelPoints(send, p.vet, msg.vet); } catch { break; }
+        }
+        if (p && p.gone) { gone = true; break; }
+        if (!p || finiteOrNull(p.x) == null || finiteOrNull(p.y) == null) { stopped = true; break; }
+        if (p.at && typeof p.at === 'object') at = p.at;
+        if (p.x !== x || p.y !== y) { x = Number(p.x); y = Number(p.y); moved = false; }
+      }
+      if (!moved) { await moveTo(x, y); moved = true; }
+      aimCost = Math.min(200, Math.round((aimCost + (Date.now() - aimedAt)) / 2));
+      const due = lastAt + gap - Date.now();
+      if (due > 0) await new Promise((r) => setTimeout(r, due));
+      await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: dx, deltaY: dy, ...held });
+      lastAt = Date.now();
+      sent++;
+    }
+    gap = Math.min(WHEEL_MAX_WAIT_MS, Math.max(0, finiteOrNull(t && t.wait) ?? 0));
+  }
+  const rest = lastAt + gap - Date.now();
+  if (sent && rest > 0) await new Promise((r) => setTimeout(r, rest));
+  // at: where the page said the scroller was at the last aim; gone: the
+  // page's scroll state was not there any more (it navigated).
+  return { x, y, ticks: sent, ...(stopped ? { stopped: true } : {}), ...(gone ? { stopped: true, gone: true } : {}), ...(at ? { at } : {}) };
 }

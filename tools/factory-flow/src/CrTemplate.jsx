@@ -17,7 +17,7 @@ export function CrTemplateEditor({ f, mutate }) {
   return (
     <details className="ff-more">
       <summary>Change request form</summary>
-      <p className="ff-hint">What the person fills in to start a run. The Manager gets all of it; every step gets the title, the goal and the "done" checks. The title and attachments are always there.</p>
+      <p className="ff-hint">What the person fills in to start a run. The Director gets all of it; every step gets the title, the goal and the "done" checks. The title and attachments are always there.</p>
       <div className="ff-cr-list">
         {t.map((s, i) => (
           <div className="ff-cr-sec" key={s.id}>

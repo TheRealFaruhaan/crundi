@@ -44,7 +44,7 @@
         {
           "id": "done",
           "label": "Done when",
-          "hint": "One check per line. The reviewers hold the work to these, and the Manager finishes only when they all pass.",
+          "hint": "One check per line. The reviewers hold the work to these, and the Director finishes only when they all pass.",
           "required": true,
           "list": true
         },
@@ -67,9 +67,13 @@
         "pauseAt5h": 100,
         "pauseAtWeek": 100,
         "maxParallel": 0,
-        "oneAtATimeAbove": 0
+        "oneAtATimeAbove": 0,
+        "paceOnly": false,
+        "paceCeiling": 100,
+        "paceResumeBehind": 0
       },
       "tickMinutes": 0,
+      "workerOfflineMinutes": 30,
       "secrets": [],
       "gatekeeper": {
         "enabled": false,
@@ -84,7 +88,7 @@
     "roster": [
       {
         "id": "manager",
-        "name": "Manager",
+        "name": "Director",
         "persona": "You lead the team like a good engineering manager: you make sure the change request is understood before work starts (ask the person when it is not), give each person what they need, keep the work moving, and only finish when every \"Done when\" check is met and the reviewers are satisfied. When something goes wrong you decide; you do not do the work yourself.",
         "model": "",
         "effort": "",
@@ -94,7 +98,8 @@
           "deny": []
         },
         "skills": [],
-        "presets": []
+        "presets": [],
+        "runsOn": ""
       },
       {
         "id": "des",
@@ -111,7 +116,8 @@
           "frontend-design",
           "logo-design"
         ],
-        "presets": []
+        "presets": [],
+        "runsOn": ""
       },
       {
         "id": "fe",
@@ -128,7 +134,8 @@
           "frontend-design",
           "crundi"
         ],
-        "presets": []
+        "presets": [],
+        "runsOn": ""
       },
       {
         "id": "uir",
@@ -150,7 +157,8 @@
           "frontend-design",
           "crundi"
         ],
-        "presets": []
+        "presets": [],
+        "runsOn": ""
       }
     ],
     "nodes": [
@@ -166,11 +174,12 @@
       {
         "id": "mgr",
         "type": "manager",
-        "label": "Manager",
+        "label": "Director",
         "position": {
           "x": -120,
           "y": 170
-        }
+        },
+        "runsOn": ""
       },
       {
         "id": "end",
@@ -189,7 +198,8 @@
           "x": -120,
           "y": 340
         },
-        "employeeId": "des"
+        "employeeId": "des",
+        "runsOn": ""
       },
       {
         "id": "fe",
@@ -199,7 +209,8 @@
           "x": -120,
           "y": 510
         },
-        "employeeId": "fe"
+        "employeeId": "fe",
+        "runsOn": ""
       },
       {
         "id": "uir",
@@ -209,7 +220,8 @@
           "x": -120,
           "y": 680
         },
-        "employeeId": "uir"
+        "employeeId": "uir",
+        "runsOn": ""
       },
       {
         "id": "ok",

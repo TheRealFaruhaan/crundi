@@ -82,6 +82,12 @@ class RunCallbacks(
     val onOpenChat: (String) -> Unit = {},
     val onDiff: () -> Unit = {},
     val onRetry: () -> Unit = {},
+    /** Move an offline PC's steps to this server ([FactoryRun.pcsAway], by worker id). */
+    val onMoveToServer: (String) -> Unit = {},
+    /** Offer to change this run's loop limits and caps (the server lists 'factory-run-limits'). */
+    val runLimits: Boolean = false,
+    /** This run's limits: loops by connection id (0 = no limit), and the time and handoff caps; only what changed. */
+    val onRunLimits: (edges: Map<String, Int>, maxMinutes: Int?, maxHandoffs: Int?) -> Unit = { _, _, _ -> },
 )
 
 enum class RunTab(val label: String) { Run("Run"), Timeline("Timeline") }
@@ -94,9 +100,10 @@ fun FactoryRunRoute(id: String, onAllRuns: (() -> Unit)? = null) {
     val actions = rememberActions { loader.refresh() }
     val shell by LocalAppServices.current.shell.state.collectAsStateWithLifecycle()
     val pauseOptions = PauseOptions.supported(shell.capabilities)
+    val runLimits = RunLimits.supported(shell.capabilities)
     // The desktop polls every 4 s while a run is open; events do most of it here, this is the safety net.
     LaunchedEffect(loader) { while (true) { delay(10_000); if (loader.load.valueOrNull?.active != false) loader.refresh() } }
-    val cb = remember(id, pauseOptions) {
+    val cb = remember(id, pauseOptions, runLimits) {
         RunCallbacks(
             onBack = { onAllRuns?.invoke() ?: nav.back() },
             onPause = { actions.run { api.factories.pause(id) } },
@@ -113,6 +120,9 @@ fun FactoryRunRoute(id: String, onAllRuns: (() -> Unit)? = null) {
             onOpenChat = { nav.chat(it) },
             onDiff = { nav.to(FactoryRoutes.diff(id)) },
             onRetry = { loader.refresh() },
+            onMoveToServer = { w -> actions.run { api.factories.moveToServer(id, w) } },
+            runLimits = runLimits,
+            onRunLimits = { e, m, h -> actions.run { api.factories.setRunLimits(id, e, m, h) } },
         )
     }
     Box(Modifier.fillMaxSize()) {
@@ -165,7 +175,7 @@ fun FactoryRunScreen(run: Load<FactoryRun>, cb: RunCallbacks = RunCallbacks(), i
         }
     }
     if (stopping) CrundiDialog(
-        "Stop this factory?", { stopping = false }, message = "Its team stops; the Manager's chat stays as an ordinary chat. The worktree is kept (see Cleanup).",
+        "Stop this factory?", { stopping = false }, message = "Its team stops; the Director's chat stays as an ordinary chat. The worktree is kept (see Cleanup).",
         confirm = "Stop", danger = true, onConfirm = { stopping = false; cb.onStop() },
     )
 }
@@ -178,6 +188,70 @@ private fun RunControls(r: FactoryRun, cb: RunCallbacks, onStop: () -> Unit) {
     else if (r.status in setOf("running", "waiting")) CrundiButton("Pause", { if (cb.pauseOptions) choosing = true else cb.onPause() }, icon = "pause")
     if (live) CrundiButton("Stop", onStop, kind = ButtonKind.Ghost, icon = "stop")
     if (choosing) PauseChoiceDialog({ choosing = false }) { now, reset -> choosing = false; cb.onPauseWith(now, reset) }
+}
+
+/** This run's own loop limits and caps can be changed only when the server lists it; an older one hides the card. */
+internal object RunLimits {
+    const val CAPABILITY = "factory-run-limits"
+    fun supported(capabilities: Set<String>): Boolean = CAPABILITY in capabilities
+
+    /** What [edges], [maxMinutes] and [maxHandoffs] change against [r]: only the values that differ. */
+    fun changes(r: FactoryRun, edges: Map<String, Int>, maxMinutes: Int, maxHandoffs: Int): Triple<Map<String, Int>, Int?, Int?> {
+        val e = r.loops.mapNotNull { l -> edges[l.edgeId]?.takeIf { it != l.maxRounds }?.let { l.edgeId to it } }.toMap()
+        val caps = r.caps ?: return Triple(e, null, null)
+        return Triple(e, maxMinutes.takeIf { it != caps.maxMinutes }, maxHandoffs.takeIf { it != caps.maxHandoffs })
+    }
+
+    fun summary(r: FactoryRun): String {
+        val c = r.caps ?: return ""
+        val full = r.loops.count { it.usedUp }
+        return "${c.usedMinutes} of ${c.maxMinutes} min · ${c.handoffs} of ${c.maxHandoffs} handoffs" +
+            if (r.loops.isEmpty()) "" else " · ${r.loops.size} loop${if (r.loops.size == 1) "" else "s"}" + if (full > 0) ", $full used up" else ""
+    }
+}
+
+/**
+ * This run's loop limits and caps, as the web's Run limits: each loop with
+ * what it used, the time and handoff limits; for this run only.
+ */
+@Composable
+internal fun RunLimitsCard(r: FactoryRun, cb: RunCallbacks) {
+    val caps = r.caps ?: return
+    var open by remember { mutableStateOf(false) }
+    val key = r.loops.joinToString { "${it.edgeId}:${it.maxRounds}" } + "|${caps.maxMinutes}|${caps.maxHandoffs}"
+    var edges by remember(key) { mutableStateOf(r.loops.associate { it.edgeId to it.maxRounds.toString() }) }
+    var minutes by remember(key) { mutableStateOf(caps.maxMinutes.toString()) }
+    var handoffs by remember(key) { mutableStateOf(caps.maxHandoffs.toString()) }
+    val digits = { v: String -> v.filter { it.isDigit() }.take(5) }
+    CrundiCard(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().clickable { open = !open }, verticalAlignment = Alignment.CenterVertically) {
+            CrundiIcon("sliders", size = 16.dp, tint = CrundiColors.TextSecondary)
+            Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                Text("Run limits", style = CrundiType.Body.copy(fontWeight = FontWeight.SemiBold))
+                Text(RunLimits.summary(r), style = CrundiType.Meta)
+            }
+            CrundiIcon(if (open) "chevron-up" else "chevron-down", size = 16.dp, tint = CrundiColors.TextSecondary)
+        }
+        if (open) Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (l in r.loops) {
+                Text("${l.from} \u2192 ${l.to}: ${l.used} used" + (if (l.usedUp) " (used up)" else "") + " · rounds, 0: no limit", style = CrundiType.Small)
+                CrundiTextField(edges[l.edgeId].orEmpty(), { v -> edges = edges + (l.edgeId to digits(v)) }, Modifier.width(120.dp), mono = true,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
+            }
+            Text("Time limit, minutes (${caps.usedMinutes} used)", style = CrundiType.Small)
+            CrundiTextField(minutes, { minutes = digits(it) }, Modifier.width(120.dp), mono = true,
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
+            Text("Handoff limit (${caps.handoffs} made)", style = CrundiType.Small)
+            CrundiTextField(handoffs, { handoffs = digits(it) }, Modifier.width(120.dp), mono = true,
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
+            Text("For this run only; the factory keeps its own. The Director is told, and a run stopped at a limit carries on once the new one leaves room.", style = CrundiType.Meta.copy(fontFamily = CrundiType.Sans))
+            CrundiButton("Apply to this run", {
+                val (e, m, h) = RunLimits.changes(r, edges.mapValues { it.value.toIntOrNull() ?: 0 }, minutes.toIntOrNull() ?: 0, handoffs.toIntOrNull() ?: 0)
+                if (e.isNotEmpty() || m != null || h != null) cb.onRunLimits(e, m, h)
+                open = false
+            }, kind = ButtonKind.Primary)
+        }
+    }
 }
 
 /** Pause's choices are offered only when the server lists them; an older one does a plain pause. */
@@ -230,12 +304,14 @@ internal fun ColumnScope.RunPane(r: FactoryRun, cb: RunCallbacks, now: Long, hin
     if (r.capHit != null) Panel("It reached its limit", CrundiColors.Yellow) {
         Text("It reached its limit (${r.capHit.str("reason") ?: r.capHit.str("kind") ?: "time or handoffs"}).", style = CrundiType.Small.copy(color = CrundiColors.TextPrimary))
         CrundiButton("Let it carry on", cb.onResume, kind = ButtonKind.Primary)
+        if (cb.runLimits && r.caps != null) Text("Or raise the limit for this run under Run limits.", style = CrundiType.Small)
     }
+    for (a in r.pcsAway) PcAwayCard(a, cb)
     for (a in r.asks) AskCard(a, cb)
     for (t in r.tokens.filter { it.wait != null }) WaitCard(t, cb, now)
     if (r.awaitingFinish || r.status == "finishing") FinishCard(r, cb)
     r.outcome?.takeIf { !it.how.isNullOrEmpty() }?.let { OutcomeCard(r, cb) }
-    for (p in r.permissions.filter { !it.sent }) Banner("${p.employee.ifEmpty { "Someone" }} asks to use ${p.toolName}. It went to the Manager of this factory.", Modifier.fillMaxWidth(), kind = BadgeKind.Warn, icon = "shield-alert")
+    for (p in r.permissions.filter { !it.sent }) Banner("${p.employee.ifEmpty { "Someone" }} asks to use ${p.toolName}. It went to ${LiveRun.deciderOf(r, p.employee)}.", Modifier.fillMaxWidth(), kind = BadgeKind.Warn, icon = "shield-alert")
 
     r.cr?.let { cr -> CrCard(cr) }
     val live = r.employees.values.count { it.busy != null }
@@ -246,18 +322,19 @@ internal fun ColumnScope.RunPane(r: FactoryRun, cb: RunCallbacks, now: Long, hin
     KV("Sessions", "$live live")
     KV("Spent", "${money(r.usage.costUsd)} · ${r.usage.turns} turns" + if (r.usage.chats > 0) " in ${r.usage.chats} chats" else "")
     if (r.createdAtMs > 0) KV("Running for", duration(now - r.createdAtMs))
+    if (cb.runLimits && r.active && r.caps != null) RunLimitsCard(r, cb)
     if (r.managerChatId.isNotEmpty()) {
-        Text("The Manager is talking to you in its chat.", style = CrundiType.Small)
-        CrundiButton("Open the Manager's chat", { cb.onOpenChat(r.managerChatId) }, icon = "crown")
+        Text("The Director is talking to you in its chat.", style = CrundiType.Small)
+        CrundiButton("Open the Director's chat", { cb.onOpenChat(r.managerChatId) }, icon = "crown")
     }
     if (r.findings.isNotEmpty()) Findings(r)
     if (r.active) {
         CrundiDivider()
         Text("Permissions", style = CrundiType.Heading)
-        Text("The Manager's own actions", style = CrundiType.Small)
-        ChipRow(listOf("normal" to "Ask me", "bypass" to "I trust the Manager"), r.managerMode.ifEmpty { "normal" }, onPick = cb.onManagerMode)
+        Text("The Director's own actions", style = CrundiType.Small)
+        ChipRow(listOf("normal" to "Ask me", "bypass" to "I trust the Director"), r.managerMode.ifEmpty { "normal" }, onPick = cb.onManagerMode)
         Text("The team's actions", style = CrundiType.Small)
-        ChipRow(listOf("ask" to "Ask the Manager", "bypass" to "Bypass too"), r.teamMode.ifEmpty { "ask" }, onPick = cb.onTeamMode)
+        ChipRow(listOf("ask" to "Ask the Director", "bypass" to "Bypass too"), r.teamMode.ifEmpty { "ask" }, onPick = cb.onTeamMode)
     }
     Text(hint, style = CrundiType.Meta.copy(fontFamily = CrundiType.Sans))
 }
@@ -270,6 +347,19 @@ private fun Panel(title: String, accent: androidx.compose.ui.graphics.Color, con
     ) {
         Text(title, style = CrundiType.Heading.copy(color = accent))
         content()
+    }
+}
+
+/** A PC holding steps is offline: who waits on it, and "Move to this server". */
+@Composable
+private fun PcAwayCard(a: mv.obitech.crundi.api.model.RunPcAway, cb: RunCallbacks) {
+    Panel("A PC is offline", if (a.overdue) CrundiColors.Red else CrundiColors.Yellow) {
+        val since = if (a.sinceMs > 0) java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(a.sinceMs))
+            else (a.since as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
+        val who = a.worker.ifEmpty { a.workerId.ifEmpty { "A PC" } }
+        Text("$who is offline" + (if (since.isNotEmpty()) " since $since" else "") + (if (a.employees.isNotEmpty()) ": " + a.employees.joinToString(", ") else ""),
+            style = CrundiType.Small.copy(color = CrundiColors.TextPrimary))
+        CrundiButton("Move to this server", { cb.onMoveToServer(a.workerId) }, kind = ButtonKind.Primary, icon = "server")
     }
 }
 
@@ -327,7 +417,7 @@ private fun FinishCard(r: FactoryRun, cb: RunCallbacks) {
         if (asking) {
             CrundiTextField(note, { note = it }, Modifier.fillMaxWidth(), placeholder = "What should change?", singleLine = false, minLines = 3)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                CrundiButton("Send to the Manager", { cb.onFinish("changes", note); asking = false }, kind = ButtonKind.Primary, enabled = note.isNotBlank())
+                CrundiButton("Send to the Director", { cb.onFinish("changes", note); asking = false }, kind = ButtonKind.Primary, enabled = note.isNotBlank())
                 CrundiButton("Cancel", { asking = false })
             }
         } else FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -408,33 +498,37 @@ internal fun ColumnScope.StepPane(r: FactoryRun, id: String, cb: RunCallbacks, t
     val tokens = view.tokens(id)
     val member = snap.roster.firstOrNull { it.id == n.employeeId }
     val emp = n.employeeId?.let { r.employees[it] }
-    val visits = r.history.filter { it.nodeId == id }
+    // Only handoffs count as visits and are listed (as on the web); what its branches did is in the timeline.
+    val visits = LiveRun.visits(r, id)
     Row(verticalAlignment = Alignment.CenterVertically) {
-        CrundiIcon(lookOf(n.type).icon, size = 16.dp, tint = lookOf(n.type).head)
-        Text(n.label.ifEmpty { lookOf(n.type).kind }, style = CrundiType.Heading, modifier = Modifier.weight(1f).padding(start = 8.dp))
+        CrundiIcon(lookOf(n).icon, size = 16.dp, tint = lookOf(n).head)
+        Text(FactoryEdit.nodeName(snap, n), style = CrundiType.Heading, modifier = Modifier.weight(1f).padding(start = 8.dp))
         CrundiButton("Whole run", onClose, kind = ButtonKind.Ghost)
     }
     val now = when {
         tokens.any { it.status == "ask" } -> "waiting for your reply"
         tokens.any { it.status == "join" } -> "waiting for the other branches"
         tokens.any { it.status == "wait" } -> "waiting"
+        tokens.any { it.status == "idle" } -> "waiting for its branches"
         tokens.any { it.status == "answer" } -> "deciding"
         tokens.any { it.status == "finished" } -> "finished"
         tokens.isNotEmpty() -> "working on it"
         visits.isNotEmpty() || view.visited(id) -> "done"
         else -> "not reached yet"
     } + if (emp?.retired == true) " · session stopped for now" else ""
-    KV("Who", when (n.type) { "manager" -> "The Manager"; "employee" -> member?.name ?: "Nobody assigned"; else -> lookOf(n.type).kind })
+    KV("Who", when { FactoryEdit.isDirectorNode(n) -> "The Director"; n.type == "employee" || n.type == "manager" -> member?.let { FactoryEdit.shownName(it) } ?: "Nobody assigned"; else -> lookOf(n.type).kind })
     KV("Now", now)
+    // A manager's node: where each of its branches stands. A step in a branch: which, and its round.
+    LiveRun.branchLines(r, id).takeIf { it.isNotEmpty() }?.let { KV("Branches", it.joinToString("\n")) }
+    tokens.firstNotNullOfOrNull { LiveRun.branchOf(r, it) }?.let { KV("Branch", it) }
     KV("Visits", visits.size.toString())
-    val chat = if (n.type == "manager") r.managerChatId else emp?.chatId.orEmpty()
-    val what = if (transcript) "transcript" else "chat"
-    if (chat.isNotEmpty()) CrundiButton(if (n.type == "manager") "Open the Manager's $what" else "Open their $what", { cb.onOpenChat(chat) }, icon = if (n.type == "manager") "crown" else "message-square")
+    // The Director's chat for the Director's node only; a manager's node opens that manager's own.
+    LiveRun.stepChat(r, n, if (transcript) "transcript" else "chat")?.let { c -> CrundiButton(c.label, { cb.onOpenChat(c.chatId) }, icon = c.icon) }
     for (t in tokens.filter { it.wait != null }) WaitCard(t, cb, System.currentTimeMillis())
     for (a in r.asks.filter { it.nodeId == id }) AskCard(a, cb)
     for (v in visits.reversed()) CrundiCard(Modifier.fillMaxWidth()) {
         Row {
-            Text("${v.by.ifEmpty { "Someone" }} · ${if (v.type == "handoff") "finished" else v.type}", style = CrundiType.Small.copy(color = CrundiColors.TextPrimary, fontWeight = FontWeight.Medium), modifier = Modifier.weight(1f))
+            Text("${LiveRun.person(r, v.by)} · finished", style = CrundiType.Small.copy(color = CrundiColors.TextPrimary, fontWeight = FontWeight.Medium), modifier = Modifier.weight(1f))
             Text("#${v.seq}", style = CrundiType.Meta)
         }
         if (v.summary.isNotBlank()) MarkdownText(v.summary, compact = true, modifier = Modifier.padding(top = 4.dp))
@@ -448,25 +542,15 @@ internal fun ColumnScope.StepPane(r: FactoryRun, id: String, cb: RunCallbacks, t
 @Composable
 internal fun Timeline(r: FactoryRun) {
     if (r.history.isEmpty()) { Text("Nothing has happened yet.", style = CrundiType.Small); return }
-    for (h in r.history.reversed()) {
-        val (line, color) = when (h.type) {
-            "start" -> "Started" to CrundiColors.TextPrimary
-            "handoff" -> "${h.by.ifEmpty { "Someone" }} handed off" to CrundiColors.TextPrimary
-            "finish" -> "${h.by.ifEmpty { "The Manager" }} finished" to CrundiColors.Green
-            "escalate" -> "${h.by.ifEmpty { "Someone" }} sent it to the Manager" to CrundiColors.Yellow
-            "crash" -> "It stopped" to CrundiColors.Yellow
-            "merged", "merge" -> "Merged" to CrundiColors.Green
-            "kept" -> "Kept on its branch" to CrundiColors.Green
-            "discarded" -> "Discarded" to CrundiColors.TextSecondary
-            "undone" -> "Merge undone" to CrundiColors.Yellow
-            "ask" -> "You answered: ${h.reply}" to CrundiColors.Ask
-            else -> (h.type.replaceFirstChar { it.uppercase() } + if (h.by.isNotEmpty()) " · ${h.by}" else "") to CrundiColors.TextPrimary
-        }
+    // Worded in LiveRun.timeline (people by name, escalations by where they went); the colours are the screen's.
+    for (h in LiveRun.timeline(r).reversed()) {
+        val line = h.text
+        val color = when (h.kind) { "good" -> CrundiColors.Green; "warn" -> CrundiColors.Yellow; "muted" -> CrundiColors.TextSecondary; "ask" -> CrundiColors.Ask; "branch" -> CrundiColors.Sky; else -> CrundiColors.TextPrimary }
         Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
             Text("#${h.seq}", style = CrundiType.Meta, modifier = Modifier.width(44.dp))
             Column(Modifier.weight(1f)) {
                 Text(line, style = CrundiType.Small.copy(color = color, fontWeight = FontWeight.Medium))
-                val sub = listOf(h.summary, h.note, h.detail).firstOrNull { it.isNotBlank() }
+                val sub = h.sub.ifEmpty { null }
                 if (sub != null) Text(sub, style = CrundiType.Small.copy(fontSize = 12.5.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }

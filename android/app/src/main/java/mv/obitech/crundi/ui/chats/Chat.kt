@@ -126,6 +126,8 @@ sealed interface ChatSheet {
     data class Video(val media: ChatMedia) : ChatSheet
     /** The secrets pre-authorised for this chat (ChatSecrets.kt). */
     data object Secrets : ChatSheet
+    /** "Bring changes back" from the PC this chat runs on: the look first, the bar, the result (PcPull.kt). */
+    data object Pull : ChatSheet
     /**
      * A question on the side (ChatSummaries.kt): being written until
      * [asked], then waiting, then its [answer] or why there is none ([error]).
@@ -188,7 +190,17 @@ data class ChatUi(
     val voice: ChatVoiceUi? = null,
     /** The mic's last levels, for the recording bar (ChatVoiceSession.levels). */
     val voiceLevels: kotlinx.coroutines.flow.StateFlow<List<Float>>? = null,
+    /** "Bring changes back" is on its way (a chat on a PC; the one-request way of an older server). */
+    val pulling: Boolean = false,
+    /** The server offers the look first, progress and Cancel (capability "pc-pull"): the button opens the sheet. */
+    val pullOk: Boolean = false,
+    /** The person typed this chat's title (TitleBy): a small pencil after it. */
+    val titleMine: Boolean = false,
+    /** The title is held, so the rename dialog offers "Let Claude name it". */
+    val titleOffer: Boolean = false,
 ) {
+    /** The PC this chat's Claude runs on, when it runs on one (null on older servers). */
+    val runsOn get() = chat.runsOn ?: pane?.runsOn
     /** Put to sleep (parked): the live state's row for it says so (ChatSleep). */
     val asleep get() = ChatSleep.asleep(pane)
     val title get() = pane?.label?.takeIf { it.isNotEmpty() } ?: chat.title.ifEmpty { "Chat" }
@@ -205,6 +217,8 @@ interface ChatActions : EntryActions, ComposerActions, ScheduleActions {
     fun setMode(mode: String) {}
     fun setModel(model: String) {}
     fun rename(title: String) {}
+    /** "Let Claude name it": the person gives the title back (TitleBy). */
+    fun letClaudeName() {}
     fun close() {}
     fun park() {}
     fun bubble() {}
@@ -216,6 +230,12 @@ interface ChatActions : EntryActions, ComposerActions, ScheduleActions {
     fun dismissRecap() {}
     /** Ask [question] on the side; the answer shows in the sheet. */
     fun askAside(question: String) {}
+    /**
+     * A chat on a PC: "Bring changes back". With "pc-pull" the sheet opens
+     * (what would come, then the bar, then where it went); on an older
+     * server it is one request (POST /api/workers chat-pull).
+     */
+    fun pullChanges() {}
 }
 
 private fun activity(c: ChatState): String? {
@@ -233,7 +253,7 @@ private fun activity(c: ChatState): String? {
  * text size (A-/A+) scales every word in it.
  */
 @Composable
-fun ChatScreen(ui: ChatUi, actions: ChatActions, modifier: Modifier = Modifier, secretsSheet: @Composable () -> Unit = {}) {
+fun ChatScreen(ui: ChatUi, actions: ChatActions, modifier: Modifier = Modifier, secretsSheet: @Composable () -> Unit = {}, pullSheet: @Composable () -> Unit = {}) {
     val c = ui.chat
     val pane = LocalPane.current
     val d = LocalDensity.current
@@ -271,6 +291,7 @@ fun ChatScreen(ui: ChatUi, actions: ChatActions, modifier: Modifier = Modifier, 
         if (!asleep) MiniChat(c.id, if (c.exited) "exited" else c.state.wire, ui.draft, ui.pending.map { it.text }, sugOn)
         Column(Modifier.fillMaxSize().imePadding()) {
             if (!ui.inPane) ChatHeader(ui, actions, wide)
+            ui.runsOn?.let { PcBar(it, ui.pulling, actions::pullChanges, sheet = ui.pullOk) }
             if (!asleep && !c.loaded) { LoadingState(Modifier.weight(1f), text = "Opening the chat"); return@Column }
             if (asleep) Box(Modifier.weight(1f).fillMaxWidth()) { SleepingChat(ui, actions) } else {
             val entries = c.visible
@@ -380,6 +401,7 @@ fun ChatScreen(ui: ChatUi, actions: ChatActions, modifier: Modifier = Modifier, 
             )
             else if (s is ChatSheet.Video) VideoViewer(s.media, onSave = { actions.media(s.media.copy(kind = "file-video")) }, onClose = { actions.sheet(null) })
             else if (s is ChatSheet.Secrets) SheetOverlay({ actions.sheet(null) }) { secretsSheet() }
+            else if (s is ChatSheet.Pull) SheetOverlay({ actions.sheet(null) }) { pullSheet() }
             else if (s is ChatSheet.Aside) SheetOverlay({ actions.sheet(null) }) { AsideSheet(s, actions) { actions.sheet(null) } }
             else SheetOverlay({ actions.sheet(null) }) { ChatSheetContent(s, ui, actions, wide) }
         }
@@ -422,7 +444,10 @@ private fun ChatHeader(ui: ChatUi, actions: ChatActions, wide: Boolean = false) 
             CrundiIconButton("arrow-left", actions::back, contentDescription = if (ui.isBubble) "Put the bubble away" else "Back")
             MarkTile(chatMark(project, ui.title), ui.projectIcon, 38.dp)
             Column(Modifier.weight(1f)) {
-                Text(ui.title, style = CrundiType.Body.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(ui.title, style = CrundiType.Body.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    if (ui.titleMine) TitleMark()
+                }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Dot(if (c.exited || ui.asleep) CrundiColors.TextMuted else c.state.dot().color, 7.dp)
                     Text(
@@ -442,6 +467,48 @@ private fun ChatHeader(ui: ChatUi, actions: ChatActions, wide: Boolean = false) 
             )
             if (ui.isBubble) CrundiIconButton("maximize", actions::openInMain, contentDescription = "Open in Crundi")
             CrundiIconButton("more", { actions.sheet(ChatSheet.Menu) }, contentDescription = "Chat actions")
+        }
+        Box(Modifier.fillMaxWidth().height(Dimens.Hairline).background(CrundiColors.BorderSubtle))
+    }
+}
+
+/**
+ * A chat whose Claude runs on a PC (the web's term-pc-tag): "on <PC>", "PC
+ * offline" while it is away (what is sent waits for it), the branch its
+ * changes last landed on, and "Bring changes back".
+ */
+@Composable
+internal fun PcBar(pc: mv.obitech.crundi.api.model.ChatPc, pulling: Boolean, onPull: () -> Unit, sheet: Boolean = false) {
+    // With the sheet ("pc-pull"), a pull under way on the server shows here
+    // whoever started it, and the button stays live: it opens the bar.
+    val busy = pulling || (sheet && pc.pulling)
+    val tint = if (pc.online) CrundiColors.Green else CrundiColors.TextMuted
+    val pill = RoundedCornerShape(99.dp)
+    Column(Modifier.fillMaxWidth().background(CrundiColors.BgSecondary)) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                Modifier.weight(1f, fill = false).clip(pill).border(Dimens.Hairline, if (pc.online) CrundiColors.Green else CrundiColors.Border, pill).padding(horizontal = 8.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                CrundiIcon("hard-drive", size = 12.dp, tint = tint)
+                Text(pc.badge, style = CrundiType.Small.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = tint), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (pc.branch.isNotEmpty()) Row(Modifier.weight(1f, fill = false), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                CrundiIcon("git-branch", size = 12.dp, tint = CrundiColors.TextMuted)
+                Text(pc.branch, style = CrundiType.Small.copy(fontSize = 11.sp, color = CrundiColors.TextSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Box(Modifier.weight(1f))
+            Row(
+                Modifier.clip(Dimens.ShapeSm).border(Dimens.Hairline, CrundiColors.Border, Dimens.ShapeSm)
+                    .clickable(enabled = sheet || !pulling, onClickLabel = if (sheet && busy) "See how far it is" else "Bring changes back", onClick = onPull).padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                if (busy) Spinner(10.dp) else CrundiIcon("download", size = 13.dp, tint = CrundiColors.AccentHover)
+                Text(if (sheet && busy) "Bringing back" else "Bring changes back", style = CrundiType.Small.copy(fontSize = 11.sp, color = if (busy && !sheet) CrundiColors.TextMuted else CrundiColors.TextPrimary), maxLines = 1)
+            }
         }
         Box(Modifier.fillMaxWidth().height(Dimens.Hairline).background(CrundiColors.BorderSubtle))
     }
@@ -530,7 +597,10 @@ private fun ChatSheetContent(s: ChatSheet, ui: ChatUi, a: ChatActions, wide: Boo
             }, CrundiColors.AccentHover, on = cur.contains(k)) { a.setModel(k); close() }
             if (cur.isNotEmpty()) Text("Now: $cur", style = CrundiType.Meta, modifier = Modifier.padding(10.dp))
         }
-        is ChatSheet.Rename -> RenameCard("chat", s.value, { a.sheet(ChatSheet.Rename(it)) }, onSave = { a.rename(s.value); close() }, onDismiss = close)
+        is ChatSheet.Rename -> RenameCard(
+            "chat", s.value, { a.sheet(ChatSheet.Rename(it)) }, onSave = { a.rename(s.value); close() }, onDismiss = close,
+            onLetClaude = if (ui.titleOffer) ({ close(); a.letClaudeName() }) else null,
+        )
         ChatSheet.Close -> DialogCard(
             "Close chat", message = "Its Claude ends now. The conversation stays on the server and can be resumed from a new chat.",
             confirm = "Close chat", danger = true, onConfirm = { close(); a.close() }, onDismiss = close,
@@ -569,6 +639,7 @@ private fun ChatSheetContent(s: ChatSheet, ui: ChatUi, a: ChatActions, wide: Boo
         }
         is ChatSheet.Video -> {}
         ChatSheet.Secrets -> {}
+        ChatSheet.Pull -> {}
         is ChatSheet.Aside -> {}
         is ChatSheet.Picture -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val img = rememberServerImage(s.media.path, 2048)
@@ -671,6 +742,9 @@ private fun ChatRouteAt(chatId: String, carry: ChatCarry, onMoved: (String, Chat
     val grants = rememberChatGrants(api, chatId, secretsOk)
     // Claude Code's own summaries (ChatSummaries.kt), on a server that makes them.
     val recapOk = ChatRecaps.supported(shellData.capabilities)
+    // "Bring changes back" with the look first, progress and Cancel: a server that lists it; else the one-request way.
+    val pullOk = mv.obitech.crundi.api.WorkersApi.pullSupported(shellData.capabilities)
+    val pullOpen = rememberPcPullOpen()
     val asideOk = ChatAside.supported(shellData.capabilities)
     LaunchedEffect(chatId, asideOk) {
         if (asideOk) ChatAsideBus.opens.collect { if (it == chatId) ui = ui.copy(sheet = ChatSheet.Aside()) }
@@ -718,7 +792,7 @@ private fun ChatRouteAt(chatId: String, carry: ChatCarry, onMoved: (String, Chat
         if (ok) voiceSession.toggle() else voiceSession.note("Voice input needs the microphone. Allow it in the phone's settings to use it.")
     }
     fun micAllowed() = androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
-    val view = ui.copy(chat = chat, pane = paneRow, inPane = inPane, projectIcon = shellData.projects.firstOrNull { it.alias == project }?.icon, panelDock = true, secretsOk = secretsOk, secretGrants = ChatSecretPreauth.active(grants, System.currentTimeMillis()).size, recapOk = recapOk, asideOk = asideOk, voice = voiceUi.takeIf { voiceShown }, voiceLevels = voiceSession.levels)
+    val view = ui.copy(chat = chat, pane = paneRow, inPane = inPane, projectIcon = shellData.projects.firstOrNull { it.alias == project }?.icon, panelDock = true, secretsOk = secretsOk, pullOk = pullOk, titleMine = TitleBy.marked(paneRow), titleOffer = TitleBy.offered(paneRow), secretGrants = ChatSecretPreauth.active(grants, System.currentTimeMillis()).size, recapOk = recapOk, asideOk = asideOk, voice = voiceUi.takeIf { voiceShown }, voiceLevels = voiceSession.levels)
     // A new chat (or one back under a new id) with nothing of its own takes the project's draft, unless another open chat has it.
     LaunchedEffect(project) { composer.attach(project, ui.draft)?.let { ui = ui.copy(draft = it) } }
 
@@ -998,6 +1072,20 @@ private fun ChatRouteAt(chatId: String, carry: ChatCarry, onMoved: (String, Chat
             }
         }
         override fun dismissSuggestion() { act { api.chats.dismissSuggestion(chatId) } }
+        override fun pullChanges() {
+            if (pullOk) { ui = ui.copy(sheet = ChatSheet.Pull, error = null); return }
+            if (ui.pulling) return
+            ui = ui.copy(pulling = true, error = null)
+            scope.launch {
+                ui = try {
+                    val r = api.workers.pullChat(chatId)
+                    ui.copy(pulling = false, notice = r.words)
+                } catch (e: Exception) {
+                    val m = errorText(e)
+                    ui.copy(pulling = false, error = if (m == mv.obitech.crundi.ui.components.ErrorWords.NOT_SUPPORTED) m else "Could not bring the changes back: $m")
+                }
+            }
+        }
         override fun dismissRecap() {
             val r = chat.recap ?: return
             ui = ui.copy(retiredRecap = r.key)
@@ -1017,7 +1105,14 @@ private fun ChatRouteAt(chatId: String, carry: ChatCarry, onMoved: (String, Chat
         override fun dismissAgents() { act { api.chats.dismissAgents(chatId, all = true) } }
         override fun setMode(mode: String) { act { api.chats.setPermissionMode(chatId, mode) } }
         override fun setModel(model: String) { act { api.chats.setModel(chatId, model) } }
-        override fun rename(title: String) { if (title.isNotBlank()) act { api.chats.rename(chatId, title.trim()) } }
+        // Sent as the person's: the server holds it against Claude's titles. Not sent when nothing was changed.
+        override fun rename(title: String) { TitleBy.toSend(view.title, title)?.let { t -> act { api.chats.rename(chatId, t) } } }
+        override fun letClaudeName() {
+            scope.launch {
+                ui = try { ui.copy(error = null, notice = TitleBy.words(api.chats.autoTitle(chatId), chat = true)) }
+                catch (e: Exception) { ui.copy(error = mv.obitech.crundi.ui.components.errorOrUnsupported(e)) }
+            }
+        }
         // A sleeping chat has no Claude to end: closing it forgets the parked pane, as the workbench does.
         override fun close() { act { if (view.asleep) api.terminals.discard(chatId) else api.chats.close(chatId); back() } }
         override fun park() { act { api.terminals.park(chatId); back() } }
@@ -1047,6 +1142,10 @@ private fun ChatRouteAt(chatId: String, carry: ChatCarry, onMoved: (String, Chat
             val run = (e.raw["runId"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: return
             act(e.id) { val d = api.factories.diff(run); ui = ui.copy(factoryDiffs = ui.factoryDiffs + (e.id to (d.diff + if (d.truncated) "\n… (cut short)" else ""))) }
         }
+        override fun cancelWorkerJob(e: ChatEntry) {
+            val job = e.workerJob.job.ifEmpty { return }
+            act(e.id) { api.workers.cancelJob(job) }
+        }
         override fun media(m: ChatMedia) {
             when {
                 m.kind == "image" -> ui = ui.copy(sheet = ChatSheet.Picture(m))
@@ -1068,7 +1167,12 @@ private fun ChatRouteAt(chatId: String, carry: ChatCarry, onMoved: (String, Chat
                 }
             }
         }
-    }, secretsSheet = { ChatSecretsRoute(api, chatId, grants) { ui = ui.copy(sheet = null) } })
+    }, secretsSheet = { ChatSecretsRoute(api, chatId, grants) { ui = ui.copy(sheet = null) } },
+        pullSheet = { PcPullRoute(api, chatId, view.runsOn?.name.orEmpty(), onOpen = pullOpen) { ui = ui.copy(sheet = null) } })
+    // The sheet is shut and a pull is going (hidden, or started on another screen): its end is said here.
+    PcPullFollow(api, chatId, on = pullOk && view.runsOn != null, pulling = view.runsOn?.pulling == true, pcName = view.runsOn?.name.orEmpty(), sheetOpen = ui.sheet is ChatSheet.Pull) { words, bad ->
+        ui = if (bad) ui.copy(error = words) else ui.copy(notice = words)
+    }
 }
 
 internal fun queryOf(path: String): Map<String, String?> = path.substringAfter('?', "").split('&').filter { it.isNotEmpty() }.associate {

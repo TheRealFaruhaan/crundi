@@ -6,8 +6,8 @@
  *
  * Covers: settings.secrets normalised to ids only (older factories have
  * none); PINs checked when a run starts, a wrong one refusing before anything
- * is made; the Manager using an unlocked secret at once; an employee's use
- * routed to the Manager, or to the Gatekeeper when there is one, as a
+ * is made; the Director using an unlocked secret at once; an employee's use
+ * routed to the Director, or to the Gatekeeper when there is one, as a
  * "[Factory] Secret request", and a refusal ending it; a rule never covering
  * a secret; a secret not on the list always going to the person; the fixed
  * deny list holding for a command run with a secret; stop, finish and discard
@@ -65,7 +65,7 @@ const secretOf = (id) => ({ id, name: meta(id).name });
   ok(!JSON.stringify(f).includes(VALUE2) && !JSON.stringify(f).includes(PIN2), 'model: a value or a PIN sent along is dropped');
   ok(Array.isArray(normalizeFactory({ name: 'old' }).settings.secrets) && normalizeFactory({ name: 'old' }).settings.secrets.length === 0, 'model: an older factory without the field has an empty list');
   ok(FS.normalizeSecretIds(Array.from({ length: 40 }, (_, i) => 'id' + i)).length === FS.MAX_SECRETS, 'model: the list is capped');
-  ok(FS.decide({ employeeId: 'manager', listed: true }) === 'direct' && FS.decide({ employeeId: P.GATEKEEPER_ID, listed: true }) === 'direct', 'decide: the Manager and the Gatekeeper use a listed secret directly');
+  ok(FS.decide({ employeeId: 'manager', listed: true }) === 'direct' && FS.decide({ employeeId: P.GATEKEEPER_ID, listed: true }) === 'direct', 'decide: the Director and the Gatekeeper use a listed secret directly');
   ok(FS.decide({ employeeId: 'dev', listed: true }) === 'ask-team' && FS.decide({ employeeId: 'manager', listed: false }) === 'person', 'decide: others ask the team; a secret not on the list goes to the person');
   const v = FS.createSecretVault(); v.remember('r', 's', '123456');
   ok(JSON.stringify({ v }) === '{"v":{}}', 'vault: it serialises to nothing, so a stray log cannot print a PIN');
@@ -74,13 +74,13 @@ const secretOf = (id) => ({ id, name: meta(id).name });
 function solo(settings = {}) {
   return {
     name: 'Solo', settings: { presets: [], ...settings },
-    roster: [{ id: 'manager', name: 'Manager', persona: 'm' }, { id: 'dev', name: 'Developer', persona: 'd' }],
+    roster: [{ id: 'manager', name: 'Director', persona: 'm' }, { id: 'dev', name: 'Developer', persona: 'd' }],
     nodes: [{ id: 'start', type: 'start' }, { id: 'mgr', type: 'manager' }, { id: 'end', type: 'end' }, { id: 'dev', type: 'employee', employeeId: 'dev', label: 'Developer' }],
     edges: [{ source: 'start', target: 'mgr' }, { source: 'mgr', sourceHandle: 'finish', target: 'end' }, { source: 'mgr', target: 'dev' }, { source: 'dev', target: 'mgr', maxRounds: 5 }],
   };
 }
 
-/** A Manager that hands to the Developer, who stays on its step (asking things). */
+/** A Director that hands to the Developer, who stays on its step (asking things). */
 function team({ asks, finishWith = null } = {}) {
   let rounds = 0;
   return fakeTeam({
@@ -130,7 +130,7 @@ function onDisk(runId) {
 }
 const leaks = (text) => [VALUE1, VALUE2, PIN1, PIN2].filter(x => text.includes(x));
 
-// ─── A run with the Manager, an employee and the person ───
+// ─── A run with the Director, an employee and the person ───
 let runId = '';
 {
   const dir = repo('p1');
@@ -149,20 +149,20 @@ let runId = '';
   await until(() => t.of('dev')[0]);
   const mgr = t.of('manager')[0], dev = t.of('dev')[0];
 
-  // The Manager, a listed and unlocked secret: runs at once.
+  // The Director, a listed and unlocked secret: runs at once.
   const m1 = await use(r, mgr.id, S1);
-  ok(m1.ok && m1.value === VALUE1 && m1.preauthorised && !m1.calls.length && !asks.manager.length, 'Manager: a pre-authorised secret runs without asking anyone');
+  ok(m1.ok && m1.value === VALUE1 && m1.preauthorised && !m1.calls.length && !asks.manager.length, 'Director: a pre-authorised secret runs without asking anyone');
 
-  // An employee: the Manager decides, then the unlocked PIN runs it.
+  // An employee: the Director decides, then the unlocked PIN runs it.
   const pending = use(r, dev.id, S1, { command: 'curl -H "Authorization: Bearer $SECRET" https://api.example.com' });
   await until(() => asks.manager.length);
-  ok(/^\[Factory\] Secret request/.test(asks.manager[0]) && /Developer wants to run `curl/.test(asks.manager[0]) && /"Deploy token"/.test(asks.manager[0]), 'employee: the Manager gets a "[Factory] Secret request" with the name and the command');
+  ok(/^\[Factory\] Secret request/.test(asks.manager[0]) && /Developer wants to run `curl/.test(asks.manager[0]) && /"Deploy token"/.test(asks.manager[0]), 'employee: the Director gets a "[Factory] Secret request" with the name and the command');
   ok(!leaks(asks.manager[0]).length, 'employee: ...never the value');
   const id1 = (asks.manager[0].match(/- (p\d+) ·/) || [])[1];
   const rulesBefore = r.getRun(runId).rules.length;
   const a1 = await r.answerPermissions(mgr.id, [{ id: id1, allow: true, rule: 'Bash(curl:*)' }]);
   const e1 = await pending;
-  ok(a1.ok && e1.ok && e1.value === VALUE1 && e1.preauthorised && JSON.stringify(e1.approvedBy) === '["manager"]' && !e1.calls.length, 'employee: approved by the Manager, the pre-authorised secret runs');
+  ok(a1.ok && e1.ok && e1.value === VALUE1 && e1.preauthorised && JSON.stringify(e1.approvedBy) === '["manager"]' && !e1.calls.length, 'employee: approved by the Director, the pre-authorised secret runs');
   ok(r.getRun(runId).rules.length === rulesBefore, 'employee: a rule never covers a secret');
 
   const pending2 = use(r, dev.id, S1);
@@ -174,7 +174,7 @@ let runId = '';
 
   // Not on the list: the person, whoever asks, and it is not remembered.
   const n1 = await use(r, mgr.id, S2, { person: personTypes(S2, PIN2) });
-  ok(n1.ok && n1.value === VALUE2 && !n1.preauthorised && n1.calls.length === 1 && n1.calls[0].keepPin === false, 'not listed: the Manager\'s use goes to the person');
+  ok(n1.ok && n1.value === VALUE2 && !n1.preauthorised && n1.calls.length === 1 && n1.calls[0].keepPin === false, 'not listed: the Director\'s use goes to the person');
   ok(!r.unlockedSecrets(runId).includes(S2), 'not listed: ...and its PIN is not kept');
   const before = asks.manager.length;
   const n2 = await use(r, dev.id, S2, { person: personTypes(S2, PIN2) });
@@ -191,8 +191,8 @@ let runId = '';
   // The journal: name, who, approver, pre-authorised. Never a value or a PIN.
   await sleep(30);
   const used = r.runEvents(runId).events.filter(e => e.type === 'secret-used');
-  ok(used.length >= 4 && used.some(e => e.secret === 'Deploy token' && e.employee === 'Manager' && e.preauthorised && !e.approvedBy.length), 'journal: the Manager\'s pre-authorised use is recorded');
-  ok(used.some(e => e.employee === 'Developer' && e.preauthorised && e.approvedBy[0] === 'manager'), 'journal: the employee\'s use, approved by the Manager');
+  ok(used.length >= 4 && used.some(e => e.secret === 'Deploy token' && e.employee === 'Director' && e.preauthorised && !e.approvedBy.length), 'journal: the Director\'s pre-authorised use is recorded');
+  ok(used.some(e => e.employee === 'Developer' && e.preauthorised && e.approvedBy[0] === 'manager'), 'journal: the employee\'s use, approved by the Director');
   ok(used.some(e => e.secret === 'Other token' && !e.preauthorised && e.approvedBy.includes('person')), 'journal: a use the person approved');
   ok(used.some(e => e.employee === 'Developer' && e.ok === false), 'journal: a refused use');
   ok(!leaks(onDisk(runId)).length, 'store: no value or PIN anywhere in the journal or the run store');
@@ -220,7 +220,7 @@ let runId = '';
   const dev = t.of('dev')[0];
   const pending = use(r, dev.id, S1);
   await until(() => asks.gate.length);
-  ok(asks.gate.length === 1 && !asks.manager.length && /Secret request/.test(asks.gate[0]), 'gatekeeper: an employee\'s secret request goes to the Gatekeeper, not the Manager');
+  ok(asks.gate.length === 1 && !asks.manager.length && /Secret request/.test(asks.gate[0]), 'gatekeeper: an employee\'s secret request goes to the Gatekeeper, not the Director');
   const gate = t.of(P.GATEKEEPER_ID)[0];
   const id = (asks.gate[0].match(/- (p\d+) ·/) || [])[1];
   await r.answerPermissions(gate.id, [{ id, allow: true, reason: 'The policy covers deploys' }]);
@@ -247,7 +247,7 @@ let runId = '';
   await until(() => asks.manager.length);
   await r.answerPermissions(mgr.id, [{ id: (asks.manager[0].match(/- (p\d+) ·/) || [])[1], allow: true }]);
   const e = await pending;
-  ok(e.ok && !e.preauthorised && e.calls.length === 1 && e.calls[0].keepPin && JSON.stringify(e.approvedBy) === '["manager","person"]', 'locked: approved by the Manager, then the person types the PIN');
+  ok(e.ok && !e.preauthorised && e.calls.length === 1 && e.calls[0].keepPin && JSON.stringify(e.approvedBy) === '["manager","person"]', 'locked: approved by the Director, then the person types the PIN');
   const m = await use(r, mgr.id, S1);
   ok(m.ok && m.preauthorised && !m.calls.length, 'locked: ...and from then on it is remembered');
   await r.stopRun(st.run.id);

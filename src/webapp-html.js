@@ -782,8 +782,11 @@ export function getWebappHtml(botUsername, appVersion = '') {
        into a menu behind .term-more, which sits next to close. */
     .term-head-tools { display: contents; }
     /* The pane body is positioned and comes later, so it would paint over a
-       menu hanging below the header. Lift the header while its menu is open. */
-    .term-head.tools-open { position: relative; z-index: 6; }
+       menu hanging below the header. Lift the header while its menu is open:
+       above everything the body floats over its content (a terminal's Select
+       and scroll-to-bottom buttons are at 11; Select sat on top of the menu's
+       A+ at phone width and took its taps). */
+    .term-head.tools-open { position: relative; z-index: 12; }
     .term-more { display: none; align-items: center; font-size: 13px; padding: 3px 6px; }
     .term-full { display: inline-flex; align-items: center; font-size: 13px; padding: 3px 6px; }
     .term-cell.pane-full .term-full { color: var(--accent-hover); border-color: var(--accent); }
@@ -871,6 +874,17 @@ export function getWebappHtml(botUsername, appVersion = '') {
     .term-font-btn:hover, .term-head-btn:hover { color: var(--text-primary); border-color: var(--accent); }
     /* A chat's pre-authorised secrets (app/vendor/crundi-chat-secrets.js): a
        lock in the header when wide, a line in the folded menu when narrow. */
+    /* Who named a pane (capability 'title-by'): a small pencil after a title the
+       person typed (Claude leaves it alone), and "Let Claude name it" among the
+       pane's tools, with its words where the tools fold into a menu. */
+    .tby-mark { flex: none; display: inline-flex; align-items: center; color: var(--text-muted); margin-left: -2px; cursor: default; }
+    .tby-mark .ic { width: 10px; height: 10px; }
+    .tby-mark[hidden] { display: none; }
+    .tby-let { display: inline-flex; align-items: center; gap: 4px; }
+    .tby-let .ic { width: 12px; height: 12px; }
+    .tby-let .tby-label { display: none; }
+    @container (max-width: 559px) { .tby-let .tby-label { display: inline; } }
+    @media (max-width: 768px) { .tby-let .tby-label { display: inline; } }
     .chat-secrets-btn { display: inline-flex; align-items: center; gap: 4px; }
     .chat-secrets-btn .ic { width: 12px; height: 12px; }
     .chat-secrets-btn.on { color: var(--yellow); border-color: var(--yellow); }
@@ -1236,6 +1250,41 @@ export function getWebappHtml(botUsername, appVersion = '') {
       max-width: 110px; overflow: hidden; text-overflow: ellipsis;
       color: var(--sky); border: 1px solid var(--sky); border-radius: 99px; padding: 1px 7px; margin-right: 4px;
     }
+    /* A chat whose claude runs on a worker PC: its name, "PC offline" when it is away; a click brings its changes back. */
+    .term-pc-tag {
+      flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 0.62rem; font-weight: 700; white-space: nowrap;
+      max-width: 170px; overflow: hidden; text-overflow: ellipsis; cursor: pointer; background: transparent;
+      color: var(--green); border: 1px solid var(--green); border-radius: 99px; padding: 1px 7px; margin-right: 4px;
+    }
+    .term-pc-tag .ic { width: 11px; height: 11px; flex: none; }
+    .term-pc-tag.off { color: var(--text-muted); border-color: var(--border); }
+    .term-pc-tag.busy { opacity: 0.6; cursor: progress; }
+    .term-pc-note { flex: 0 1 auto; min-width: 0; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.66rem; color: var(--text-muted); margin-right: 4px; }
+    /* Runs on: the launcher's first choice, above everything (applies to all
+       three). A pill group as wide as the launch rows; it wraps on a phone or
+       in a narrow cell. The chosen place carries the accent. */
+    .term-launch .tl-where { display: flex; flex-direction: column; gap: 6px; width: 300px; max-width: 100%; margin-bottom: 4px; }
+    .term-launch .tl-where[hidden] { display: none; }
+    .term-launch .tl-where-label { font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-muted); }
+    .term-launch .tl-places {
+      display: flex; flex-wrap: wrap; gap: 4px; padding: 3px;
+      border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-tertiary);
+    }
+    .term-launch .tl-places button.tl-place {
+      flex: 1 1 auto; min-width: 0; max-width: 100%; padding: 6px 10px; font-size: 12px; font-weight: 600;
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      border: 1px solid transparent; border-radius: calc(var(--radius-sm) - 2px);
+      background: transparent; color: var(--text-secondary);
+      transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+    .term-launch .tl-place .ic { width: 14px; height: 14px; flex: none; }
+    .term-launch .tl-place .tl-pname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+    .term-launch .tl-place .tl-pdot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); flex: none; }
+    .term-launch .tl-places button.tl-place:hover { color: var(--text-primary); background: var(--bg-secondary); }
+    .term-launch .tl-places button.tl-place.on { color: var(--text-primary); background: var(--accent-dim); border-color: var(--accent); }
+    .term-launch .tl-places button.tl-place.on .ic { color: var(--accent-hover); }
+    .term-launch .tl-where-hint { font-size: 11.5px; line-height: 1.4; color: var(--text-muted); }
+    .term-launch .tl-where-hint[hidden] { display: none; }
     .appr-acts button {
       flex: 1; border-radius: var(--radius-sm); border: 1px solid var(--border);
       background: var(--bg-primary); color: var(--text-secondary); cursor: pointer;
@@ -1906,6 +1955,20 @@ export function getWebappHtml(botUsername, appVersion = '') {
     #add-project-modal button:hover { background: var(--bg-hover); }
     #add-project-modal button.primary { background: var(--accent); border-color: var(--accent); }
     #add-project-modal button.primary:hover { background: var(--accent-hover); }
+
+    /* ─── An app signing in through this page (src/app-login.js) ───
+       Above the What's-new tour (5000): someone signing an app in came for this. */
+    #app-login-modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.7); z-index: 5100; align-items: center; justify-content: center; }
+    #app-login-modal.visible { display: flex; }
+    #app-login-modal .modal { background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius); padding: 28px; width: 90%; max-width: 400px; }
+    #app-login-modal h3 { margin-bottom: 10px; font-size: 1.1rem; }
+    #app-login-modal p { font-size: 0.85rem; color: var(--text-secondary); line-height: 1.5; margin-bottom: 14px; }
+    #app-login-modal .al-code { font-family: var(--mono); font-size: 1.4rem; letter-spacing: 0.3em; text-align: center; color: var(--text-primary); margin: 4px 0 18px; }
+    #app-login-modal .modal-buttons { display: flex; justify-content: flex-end; gap: 8px; }
+    #app-login-modal button { padding: 8px 18px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--bg-tertiary); color: var(--text-primary); cursor: pointer; font-size: 0.88rem; }
+    #app-login-modal button:hover { background: var(--bg-hover); }
+    #app-login-modal button.primary { background: var(--accent); border-color: var(--accent); }
+    #app-login-modal button.primary:hover { background: var(--accent-hover); }
 
     /* ─── Notification Toast ─── */
     /* Info messages come in at the top: at the bottom they sat on the message
@@ -3720,6 +3783,7 @@ export function getWebappHtml(botUsername, appVersion = '') {
           <button class="tab-btn" data-tab="services" title="Services"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="6" rx="1.5"/><rect x="2" y="13" width="20" height="6" rx="1.5"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="16" x2="6.01" y2="16"/></svg><span class="tab-label">Services</span></button>
           <button class="tab-btn" data-tab="docker" title="Docker"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.3 7 12 12 20.7 7"/><line x1="12" y1="22" x2="12" y2="12"/></svg><span class="tab-label">Docker</span></button>
           <button class="tab-btn" data-tab="homepool" title="Homepool: where traffic leaves from"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M9 16a4 4 0 0 1 6 0"/><path d="M11 19h2"/></svg><span class="tab-label">Homepool</span></button>
+          <button class="tab-btn" data-tab="workers" title="Workers: your PCs that do heavy work for this server"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/><path d="M7 9l2 2-2 2"/><path d="M12 13h4"/></svg><span class="tab-label">Workers</span></button>
           <button class="tab-btn" data-tab="browsers" title="Browsers"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg><span class="tab-label">Browsers</span></button>
           <button class="tab-btn" data-tab="info" title="Info"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="11" x2="12" y2="16"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg><span class="tab-label">Info</span></button>
           <button class="tab-btn" data-tab="secrets" title="Secrets"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><span class="tab-label">Secrets</span> <span class="secret-badge" id="secret-badge" style="display:none"></span></button>
@@ -3804,6 +3868,7 @@ export function getWebappHtml(botUsername, appVersion = '') {
         <div class="services-panel tab-panel" id="services-panel" data-panel="services"></div>
         <div class="tab-panel docker-tab" id="docker-panel" data-panel="docker"></div>
         <div class="tab-panel docker-tab" id="homepool-panel" data-panel="homepool"></div>
+        <div class="tab-panel docker-tab" id="workers-panel" data-panel="workers"></div>
         <div class="tab-panel factories-tab" id="factories-panel" data-panel="factories"></div>
         <div class="factory-panel tab-panel" id="factory-panel" data-panel="factory"></div>
         <div class="services-panel tab-panel" id="browsers-panel" data-panel="browsers"></div>
@@ -3836,6 +3901,18 @@ export function getWebappHtml(botUsername, appVersion = '') {
   </div>
 
   <!-- ─── Add Project Modal ─── -->
+  <div id="app-login-modal">
+    <div class="modal">
+      <h3 id="al-title">Sign in an app?</h3>
+      <p id="al-text"></p>
+      <div class="al-code" id="al-code"></div>
+      <div id="al-err" style="color:var(--red);font-size:0.8rem;margin-bottom:10px;"></div>
+      <div class="modal-buttons">
+        <button id="al-deny">Deny</button>
+        <button id="al-allow" class="primary">Allow</button>
+      </div>
+    </div>
+  </div>
   <div id="add-project-modal">
     <div class="modal">
       <h3>Add Project</h3>
@@ -4011,9 +4088,11 @@ export function getWebappHtml(botUsername, appVersion = '') {
   <script src="/vendor/claude-chat.js?v=${vendorTag('claude-chat.js')}"><\/script>
   <script src="/vendor/crundi-secret-lock.js?v=${vendorTag('crundi-secret-lock.js')}"><\/script>
   <script src="/vendor/crundi-chat-secrets.js?v=${vendorTag('crundi-chat-secrets.js')}"><\/script>
+  <script src="/vendor/crundi-pc-pull.js?v=${vendorTag('crundi-pc-pull.js')}"><\/script>
   <script src="/vendor/crundi-notes.js?v=${vendorTag('crundi-notes.js')}"><\/script>
   <script src="/vendor/crundi-docker.js?v=${vendorTag('crundi-docker.js')}"><\/script>
   <script src="/vendor/crundi-homepool.js?v=${vendorTag('crundi-homepool.js')}"><\/script>
+  <script src="/vendor/crundi-workers.js?v=${vendorTag('crundi-workers.js')}"><\/script>
   <script src="/vendor/crundi-browser-drawer.js?v=${vendorTag('crundi-browser-drawer.js')}"><\/script>
   <script src="/vendor/crundi-factories.js?v=${vendorTag('crundi-factories.js')}"><\/script>
   <script src="/vendor/crundi-widgets.js?v=${vendorTag('crundi-widgets.js')}"><\/script>
@@ -4602,7 +4681,15 @@ export function getWebappHtml(botUsername, appVersion = '') {
       if (u.available && u.notesUrl) {
         h += '<p style="font-size:0.72rem;margin-top:8px;"><a href="' + escHtml(u.notesUrl) + '" target="_blank" rel="noopener" style="color:var(--accent);">Release notes</a></p>';
       }
-      if (u.applying && log) {
+      // An update that did not finish: the server's sentence as it is (it
+      // says whether nothing was installed, or it was and needs a restart),
+      // with the log kept in view. The old version is still the one running.
+      const failed = !u.applying && u.failure && u.failure.reason;
+      if (failed) {
+        h += '<p style="font-size:0.72rem;color:var(--red, #ef4444);margin-top:10px;overflow-wrap:anywhere;">'
+          + escHtml(u.failure.reason) + '</p>';
+      }
+      if ((u.applying || failed) && log) {
         h += '<pre style="margin-top:10px;padding:8px;border-radius:6px;background:var(--bg-primary);border:1px solid var(--border);'
           + 'font-size:0.68rem;color:var(--text-muted);max-height:150px;overflow:auto;white-space:pre-wrap;">'
           + escHtml(log.slice(-1200)) + '</pre>';
@@ -5677,7 +5764,8 @@ export function getWebappHtml(botUsername, appVersion = '') {
       bg.title = 'Claude usage (real, account-wide)'
         + '\\nWeekly: ' + week + '%  (resets ' + rs(u.week) + ')'
         + '\\n5-hour: ' + five + '%  (resets ' + rs(u.fiveHour) + ')'
-        + (u.subscriptionType ? '\\nPlan: ' + u.subscriptionType : '');
+        + (u.subscriptionType ? '\\nPlan: ' + u.subscriptionType : '')
+        + (u.stale ? '\\nLast known' + (u.fromClaude ? ' (from Claude Code)' : '') + ': the live refresh failed (' + (u.error || '?') + ')' : '');
       tickResets(); // also fills the time bars from resets_at
     }
     const ubLast = {}; // last shown usage % per bar (to shine only on change)
@@ -5780,6 +5868,42 @@ export function getWebappHtml(botUsername, appVersion = '') {
         }
       } catch { /* an older client */ }
     }
+    // This PC as a worker (the PC client only): its switch and state.
+    let pcWorkerSubscribed = false;
+    function pcWorkerApply(s) {
+      const box = document.getElementById('pc-worker-on'), st = document.getElementById('pc-worker-status'), dir = document.getElementById('pc-worker-dir');
+      if (!box || !s) return;
+      box.checked = !!s.enabled;
+      box.disabled = !s.available && !s.enabled;
+      if (dir && document.activeElement !== dir) dir.value = s.workDir || '';
+      const words = { off: s.enabled ? 'Starting' : 'Off', starting: 'Starting', connecting: 'Connecting', online: 'Online', offline: 'Offline, retrying', paused: 'Paused', restarting: 'Restarting', refused: 'Removed by the server', replaced: 'Replaced by another copy', missing: 'Not in this build', error: 'Could not start', conflict: 'Another worker on this PC is connected' };
+      if (st) st.textContent = !s.available ? 'This build of the app has no worker program in it yet.' : (words[s.state] || s.state || '') + (s.detail ? ': ' + s.detail : '') + (s.job ? ' · running: ' + s.job.command : '');
+    }
+    async function showPcWorker() {
+      if (!window.api || !window.api.worker) return;
+      try {
+        pcWorkerApply(await window.api.worker.status());
+        if (!pcWorkerSubscribed && window.api.worker.onStatus) { pcWorkerSubscribed = true; window.api.worker.onStatus((x) => pcWorkerApply(x)); }
+      } catch { /* an older client */ }
+    }
+    async function pcWorkerToggle(on) {
+      const w = window.api && window.api.worker;
+      if (!w) return;
+      try {
+        if (!on) { await w.disable(); return showPcWorker(); }
+        const s = await w.status();
+        if (s.configured && s.server === location.origin) { await w.start(); return showPcWorker(); }
+        const r = await apiFetch('/api/workers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'join-self', name: s.name, deviceId: s.deviceId, kind: 'electron', version: s.version, os: s.os }) });
+        if (r.status === 404) throw new Error('This server does not support workers yet. Update the server to use them.');
+        const d = await r.json();
+        if (!r.ok || d.ok === false) throw new Error(d.error || 'Could not join');
+        const e = await w.enable({ server: location.origin, key: d.key, id: d.id, workDir: (document.getElementById('pc-worker-dir') || {}).value || '' });
+        if (!e.ok) throw new Error(e.error || 'Could not start');
+        toast('This PC is now a worker', 'success');
+      } catch (err) { toast(err.message, 'error'); }
+      showPcWorker();
+    }
+
     // Cru's settings, shared by every device (the server keeps them): the
     // brain, model, voice, how it listens, when the screen closes, spending,
     // keys, the conversation, the notebook, and the two brains compared.
@@ -7259,11 +7383,62 @@ export function getWebappHtml(botUsername, appVersion = '') {
       const b = document.getElementById('boot');
       if (b) b.classList.add('gone');
     }
+    // ─── An app signing in through this page (src/app-login.js) ───
+    // The native PC client opens <server>/?app=<id>. Kept across a sign-in
+    // provider's redirect, and taken out of the address bar.
+    (function () {
+      try {
+        var m = location.search.match(/[?&]app=([a-f0-9]{24})/);
+        if (m) { sessionStorage.setItem('crundi_app_login', m[1]); history.replaceState(null, '', location.pathname + location.hash); }
+      } catch (e) { /* no storage: the request just waits for another try */ }
+    })();
+    // Once signed in: "Sign in Crundi on <device>?", with the code to compare.
+    async function checkAppLogin() {
+      var id = null;
+      try { id = sessionStorage.getItem('crundi_app_login'); sessionStorage.removeItem('crundi_app_login'); } catch (e) { /* none */ }
+      if (!id || userRole === 'collaborator') return;
+      var r = null;
+      try { r = await (await apiFetch('/api/auth/app/info', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: id }) })).json(); } catch (e) { return; }
+      var modal = document.getElementById('app-login-modal');
+      var live = !!(r && r.ok);
+      var name = (live && r.device && r.device.name) || 'this computer';
+      document.getElementById('al-title').textContent = live ? 'Sign in Crundi on ' + name + '?' : 'Sign-in request';
+      document.getElementById('al-text').textContent = live
+        ? 'The Crundi app on ' + name + ' asked to sign in as you. Allow it only if you started this, and the code below matches the one the app shows.'
+        : ((r && r.error) || 'This sign-in request has expired.');
+      document.getElementById('al-code').textContent = live ? r.confirmCode : '';
+      document.getElementById('al-err').textContent = '';
+      var allow = document.getElementById('al-allow'), deny = document.getElementById('al-deny');
+      allow.style.display = live ? '' : 'none';
+      deny.textContent = live ? 'Deny' : 'Close';
+      var answer = async function (yes) {
+        if (!live) { modal.classList.remove('visible'); return; }
+        allow.disabled = deny.disabled = true;
+        try {
+          var a = await (await apiFetch('/api/auth/app/' + (yes ? 'approve' : 'deny'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: id }) })).json();
+          if (a && a.ok) {
+            modal.classList.remove('visible');
+            toast(yes ? 'Crundi on ' + name + ' is signed in. You can go back to the app.' : 'Sign-in denied', yes ? 'success' : '');
+          } else {
+            document.getElementById('al-err').textContent = (a && a.error) || 'That did not work.';
+          }
+        } catch (e) { document.getElementById('al-err').textContent = 'Could not reach the server.'; }
+        allow.disabled = deny.disabled = false;
+      };
+      allow.onclick = function () { answer(true); };
+      deny.onclick = function () { answer(false); };
+      modal.classList.add('visible');
+    }
+
     function showApp() {
       hideBoot();
       appReady = true;
+      // An app waiting to be signed in through this page.
+      setTimeout(checkAppLogin, 400);
       // The voice assistant's mic button: only once signed in, the owner's alone.
       setTimeout(attachVoice, 0);
+      // Arrived from the chat page's "Open the folder" after a pull from a PC: that folder, once the projects are known.
+      const pcOpen = pcPullFromHash();
       // Arrived from a factory link (the phone's chat page): open that run.
       const fxRun = (location.hash.match(/^#factory-run=([A-Za-z0-9_-]+)$/) || [])[1];
       if (fxRun) {
@@ -7274,7 +7449,7 @@ export function getWebappHtml(botUsername, appVersion = '') {
       $('#app').classList.add('visible');
       connectWS();
       loadProjectConfig();
-      loadProjects();
+      loadProjects().then(() => { if (pcOpen && userRole !== 'collaborator') openPcPullPlace(pcOpen); });
       // Don't wait for the first SSE push to learn what is running. Until it
       // arrives the workbench looks empty, and someone whose chat is already
       // open on the server starts a second one.
@@ -7567,6 +7742,105 @@ export function getWebappHtml(botUsername, appVersion = '') {
       };
     }
 
+    // ─── Runs on: a new chat on this server, or on one of the owner's PCs ───
+    // The PCs offered are the ones online, with chats allowed and claude
+    // installed (POST /api/workers chat-places). Owner only; an older server
+    // answers without places, and the choice simply never shows.
+    let chatPlaces = [];
+    let chatPlacesAt = 0;
+    let chatPlacesLoading = null;
+    const chatWhereByLid = {};
+    function loadChatPlaces(force) {
+      if (userRole === 'collaborator') return Promise.resolve([]);
+      if (!force && Date.now() - chatPlacesAt < 30000) return Promise.resolve(chatPlaces);
+      if (chatPlacesLoading) return chatPlacesLoading;
+      chatPlacesLoading = apiFetch('/api/workers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'chat-places' }) })
+        .then(r => r.json()).then(d => { chatPlaces = (d && d.ok && Array.isArray(d.places)) ? d.places : []; })
+        .catch(() => { chatPlaces = []; })
+        .then(() => { chatPlacesAt = Date.now(); chatPlacesLoading = null; document.querySelectorAll('.term-launch').forEach(fillRunsOnNow); return chatPlaces; });
+      return chatPlacesLoading;
+    }
+    function fillRunsOnNow(scope) {
+      const box = scope && scope.querySelector('.tl-where');
+      if (!box) return;
+      const lid = box.dataset.lid || '';
+      if (!chatPlaces.length) { box.hidden = true; box.innerHTML = ''; delete chatWhereByLid[lid]; return; }
+      const want = chatWhereByLid[lid] || '';
+      if (want && !chatPlaces.some(p => p.where === want)) delete chatWhereByLid[lid];
+      const cur = chatWhereByLid[lid] || '';
+      const pill = (where, icon, name, title, dot) => '<button type="button" class="tl-place' + (cur === where ? ' on' : '') + '" data-where="' + escHtml(where) + '"'
+        + ' aria-pressed="' + (cur === where ? 'true' : 'false') + '" title="' + escHtml(title) + '">'
+        + ic(icon) + '<span class="tl-pname">' + escHtml(name) + '</span>' + (dot ? '<span class="tl-pdot" aria-label="online"></span>' : '') + '</button>';
+      const picked = chatPlaces.find(p => p.where === cur);
+      box.innerHTML = '<div class="tl-where-label" id="tl-where-' + escHtml(lid) + '">Runs on</div>'
+        + '<div class="tl-places" role="group" aria-labelledby="tl-where-' + escHtml(lid) + '">'
+        + pill('', 'server', 'This server', 'Runs here, on the Crundi server', false)
+        + chatPlaces.map(p => pill(p.where, 'hard-drive', p.name, p.name + ' is online: runs there', true)).join('')
+        + '</div>'
+        + '<div class="tl-where-hint"' + (picked ? '' : ' hidden') + '>' + (picked
+          ? 'Runs on ' + escHtml(picked.name) + ': its own Claude, the project cloned there; changes come back to a branch here.'
+          : '') + '</div>';
+      box.hidden = false;
+      box.querySelectorAll('.tl-place').forEach((b) => b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        chatWhereByLid[lid] = b.dataset.where || '';
+        fillRunsOnNow(scope);
+      }));
+    }
+    function fillRunsOn(scope) {
+      fillRunsOnNow(scope);
+      loadChatPlaces(false).then(() => fillRunsOnNow(scope));
+    }
+    // "Bring changes back" from a chat or a terminal on a PC: look first (what
+    // would come, with sizes; untick what stays there), then the transfer in
+    // the background with a bar and Cancel, then where it went and a button
+    // that opens the place. app/vendor/crundi-pc-pull.js, shared with the
+    // compact chat page; the server says how it goes as {type:"pc-pull"}.
+    let pcPullReady = false;
+    function pcPullInit() {
+      const PP = window.CrundiPcPull;
+      if (!PP || pcPullReady) return PP || null;
+      pcPullReady = true;
+      PP.configure({ apiFetch, toast, openPlace: openPcPullPlace });
+      return PP;
+    }
+    /** Open where a pull put the files: that folder, in Files. */
+    async function openPcPullPlace(dest) {
+      if (!dest || !dest.path) return;
+      if (dest.project && dest.project !== currentProject) {
+        if (!projects.some(p => p.alias === dest.project)) return;
+        try { await selectProject(dest.project); } catch (err) { /* stays where it is */ }
+      }
+      if (!currentProject) return;
+      // One load, of that folder: the Files tab loads the folder it is told to
+      // be at when it is switched to. (Switching and then loading were two
+      // requests, and whichever answered last was shown.)
+      filesState.path = dest.path;
+      switchTab('files');
+    }
+    // Arrived from the compact chat page's "Open the folder" (#pc-open=<project>&path=<path>, each encoded):
+    // read (and taken off the address) at once, opened when the project list is here.
+    function pcPullFromHash() {
+      const m = String(location.hash || '').match(/^#pc-open=([^&]*)&path=(.+)$/);
+      if (!m) return null;
+      try { history.replaceState(null, '', location.pathname + location.search); } catch (err) { /* fine */ }
+      try { return { project: decodeURIComponent(m[1]), path: decodeURIComponent(m[2]) }; } catch (err) { return null; }
+    }
+    async function pullPcChat(tid, btn) {
+      const PP = pcPullInit();
+      const name = btn && btn.dataset.pc ? btn.dataset.pc : '';
+      if (PP) { PP.open(tid, { pcName: name }); return; }
+      // The dialog's script did not load: the old way, in one request.
+      if (btn) { if (btn.dataset.busy === '1') return; btn.dataset.busy = '1'; btn.classList.add('busy'); }
+      try {
+        const r = await apiFetch('/api/workers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'chat-pull', chat: tid }) });
+        const d = await r.json();
+        if (!d.ok) { toast(d.error || 'Could not bring the changes back', 'error'); return; }
+        toast('Changes brought back' + (d.branch ? ' on branch ' + d.branch : '') + (d.worktree ? ' (' + d.worktree + ')' : ''), 'success');
+      } catch (err) { toast('Could not bring the changes back: ' + err.message, 'error'); }
+      finally { if (btn) { delete btn.dataset.busy; btn.classList.remove('busy'); } }
+    }
+
     async function launchTerminal(mode, localId, resumeId, sessionMode, release) {
       const done = release || (() => {});
       if (!currentProject) { done(); return; }
@@ -7583,6 +7857,11 @@ export function getWebappHtml(botUsername, appVersion = '') {
         // permissions.defaultMode rather than forcing 'default' over it.
         const chatBody = { project: currentProject };
         if (chatSkip) { chatBody.skipPermissions = true; chatBody.title = 'Chat (skip perms)'; }
+        // Runs on a PC, when one was picked in this cell's launcher: a chat, a
+        // terminal or an empty shell alike.
+        const pickedWhere = localId ? (chatWhereByLid[localId] || '') : '';
+        const where = pickedWhere && chatPlaces.some(p => p.where === pickedWhere) ? pickedWhere : '';
+        if (isChat && where) chatBody.where = where;
         // Resuming replays a prior transcript into a fresh CLI process
         // (claude --resume <id>), so it must be decided at spawn time.
         if (isChat && sessionMode) {
@@ -7600,6 +7879,7 @@ export function getWebappHtml(botUsername, appVersion = '') {
             ? chatBody
             : Object.assign(
                 { project: currentProject, skipPermissions: skipPerms, shell: shellOnly },
+                where ? { where } : {},
                 // A shell-only cell runs no Claude, so a conversation id would
                 // mean nothing there.
                 (!shellOnly && sessionMode) ? { sessionMode, resumeId: resumeId || '' } : {})),
@@ -8214,6 +8494,10 @@ export function getWebappHtml(botUsername, appVersion = '') {
           + '<button class="term-head-btn term-close" data-action="term-close-pending" data-lid="' + d.localId + '" title="Remove">\\u00d7</button>';
         body.innerHTML = '<div class="term-launch">'
           + '<div class="icon">&gt;_</div>'
+          // Runs on: this server, or a PC that takes chats (filled in by
+          // fillRunsOn; hidden when there is none). At the very top: it is the
+          // first choice, and applies to Empty Shell, UI Mode and Terminal alike.
+          + '<div class="tl-where" data-lid="' + d.localId + '" hidden></div>'
           + '<button class="btn-shell" data-action="launch-terminal" data-mode="shell" data-lid="' + d.localId + '">Empty Shell</button>'
           + '<div class="term-agent-group">'
           + '<div class="term-agent-label">Claude</div>'
@@ -8237,6 +8521,7 @@ export function getWebappHtml(botUsername, appVersion = '') {
           + '</div>'
           + '</div>';
         peekShields(body);
+        fillRunsOn(body);
       } else if (d.type === 'parked') {
         el.dataset.tid = d.t.id;
         el.classList.add('parked-cell');
@@ -8714,6 +8999,7 @@ export function getWebappHtml(botUsername, appVersion = '') {
       return '<span class="term-drag" title="Drag to reorder">\u22ee\u22ee</span>'
         + '<span class="term-status-dot exited" title="Closed"></span>'
         + '<span class="term-title" title="' + escHtml(t.title || '') + '">' + escHtml(t.title || (kind === 'chat' ? 'Chat' : 'Terminal')) + '</span>'
+        + tbyMarkHtml(t)
         + '<span class="term-kind-tag">' + kind + '</span>'
         + '<span class="term-head-spacer"></span>'
         + pinBtnHtml()
@@ -8963,6 +9249,29 @@ export function getWebappHtml(botUsername, appVersion = '') {
       const CS = window.CrundiChatSecrets;
       return !!(CS && CS.isSupported() && userRole !== 'collaborator' && t && t.kind === 'ui' && !t.collaborator);
     }
+    // Who named a pane. The mark shows for a title the person typed; "Let Claude
+    // name it" is offered for one that is held (typed, or from a save that
+    // does not say who typed it), where there is a Claude to name it.
+    const TBY_MARK_TITLE = 'You named this. Claude will not rename it.';
+    function tbyMarked(t) { return !!t && t.titleBy === 'person'; }
+    function tbyOffered(t) { return !!t && (t.titleBy === 'person' || t.titleBy === 'unknown') && !t.shellOnly && t.kind !== 'parked' && userRole !== 'collaborator' && !t.collaborator; }
+    function tbyMarkHtml(t) { return '<span class="tby-mark" title="' + TBY_MARK_TITLE + '" aria-label="' + TBY_MARK_TITLE + '"' + (tbyMarked(t) ? '' : ' hidden') + '>' + ic('pencil') + '</span>'; }
+    function tbyBtnHtml(t) {
+      return '<button class="term-font-btn tby-let" data-action="title-auto" data-tid="' + t.id + '" title="Let Claude name it: you give this title back, and Claude names the pane again" aria-label="Let Claude name it"' + (tbyOffered(t) ? '' : ' style="display:none"') + '>'
+        + ic('zap') + '<span class="tby-label">Let Claude name it</span></button>';
+    }
+    async function letClaudeNameIt(id) {
+      const t = terminals.find(x => x.id === id);
+      try {
+        const r = await apiFetch(cellApiBase(id) + '/auto-title', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        const d = await r.json();
+        if (!d.ok) { toast(d.error || 'Could not give the title back to Claude', 'error'); return; }
+        if (t) { t.titleBy = d.titleBy || 'auto'; t.title = d.title || t.title; t.longTitle = d.long || ''; }
+        const cell = document.querySelector('#term-grid .term-cell[data-tid="' + id + '"]');
+        if (cell && t) updateCellHead(cell, t);
+        toast(d.when === 'now' ? 'Claude named it: ' + (d.long || d.title) : (t && t.kind === 'ui' ? 'Claude will name it when its next turn ends' : 'Claude will name it when Claude Code next shows a title'), 'success');
+      } catch (err) { toast('Could not give the title back to Claude: ' + err.message, 'error'); }
+    }
     function chatSecretsBtnHtml(t) {
       if (!window.CrundiChatSecrets || userRole === 'collaborator' || t.collaborator) return '';
       return '<button class="term-font-btn chat-secrets-btn" data-action="chat-secrets" data-tid="' + t.id + '" title="Secrets pre-authorised for this chat" aria-label="Secrets for this chat"' + (chatSecretsFor(t) ? '' : ' style="display:none"') + '>'
@@ -8996,10 +9305,11 @@ export function getWebappHtml(botUsername, appVersion = '') {
       const fontBtns = '<button class="term-font-btn" data-action="term-font" data-dir="-1" data-tid="' + t.id + '" title="Smaller text">A-</button>'
         + '<button class="term-font-btn" data-action="term-font-reset" data-tid="' + t.id + '" title="Reset text size">' + ic('rotate-ccw') + '</button>'
         + '<button class="term-font-btn" data-action="term-font" data-dir="1" data-tid="' + t.id + '" title="Larger text">A+</button>';
-      const controls = (isChat ? planTagHtml(t) + '<span class="term-kind-tag">chat</span>' + chatSecretsBtnHtml(t) + fontBtns + nativeChatBtns(t) : fontBtns) + pinBtnHtml();
+      const controls = (isChat ? planTagHtml(t) + '<span class="term-kind-tag">chat</span>' + chatSecretsBtnHtml(t) + tbyBtnHtml(t) + fontBtns + nativeChatBtns(t) : tbyBtnHtml(t) + fontBtns) + pinBtnHtml();
       return '<span class="term-drag" title="Drag to reorder">\\u22ee\\u22ee</span>'
         + '<span class="term-status-dot' + dotCls + '" title="' + (exited ? 'exited' : as) + '"></span>'
         + '<span class="term-title" data-action="term-rename" data-tid="' + t.id + '" title="Click to rename"' + (t.longTitle ? ' data-long="' + escHtml(t.longTitle) + '"' : '') + '>' + escHtml(t.title || (isChat ? 'Chat' : 'Terminal')) + '</span>'
+        + tbyMarkHtml(t)
         + badge
         + '<span class="term-head-spacer"></span>'
         + headTools(controls)
@@ -9015,6 +9325,10 @@ export function getWebappHtml(botUsername, appVersion = '') {
         const long = t.longTitle || '';
         if ((titleEl.dataset.long || '') !== long) { if (long) titleEl.dataset.long = long; else delete titleEl.dataset.long; }
       }
+      const tbyMark = el.querySelector('.tby-mark');
+      if (tbyMark) tbyMark.hidden = !tbyMarked(t);
+      const tbyBtn = el.querySelector('.tby-let');
+      if (tbyBtn) tbyBtn.style.display = tbyOffered(t) ? '' : 'none';
       const exited = t.status === 'exited';
       const as = exited ? '' : (t.agentState || 'idle');
       const dot = el.querySelector('.term-status-dot');
@@ -9035,6 +9349,35 @@ export function getWebappHtml(botUsername, appVersion = '') {
         if (!badge && titleEl) { badge = document.createElement('span'); titleEl.after(badge); }
         if (badge) { badge.className = 'term-agent-badge ' + want[0]; badge.textContent = want[1]; }
       }
+      // A chat or a terminal on one of the owner's PCs: its name, "PC offline"
+      // while it is away, and a click brings its changes back (the title says
+      // where). A chat's sits before its "chat" tag, a terminal's after its title.
+      {
+        let pctag = el.querySelector('.term-pc-tag');
+        const pcAnchor = el.querySelector('.term-kind-tag') || el.querySelector('.term-head-spacer');
+        const pc = t.pc && t.where ? t.pc : null;
+        if (!pc) { if (pctag) pctag.remove(); }
+        else if (pcAnchor) {
+          if (!pctag) { pctag = document.createElement('button'); pctag.dataset.action = 'chat-pc-pull'; pcAnchor.before(pctag); }
+          pctag.dataset.tid = t.id;
+          pctag.dataset.pc = pc.name || '';
+          // Busy while a pull is under way on the server (pc.pulling: started here, on another page or on the phone), and while the one-request fallback runs (data-busy).
+          pctag.className = 'term-pc-tag' + (pc.online ? '' : ' off') + (pc.pulling || pctag.dataset.busy === '1' ? ' busy' : '');
+          const label = (pc.name || 'PC') + (pc.online ? '' : ' \\u00b7 PC offline');
+          if (pctag.dataset.label !== label) { pctag.dataset.label = label; pctag.innerHTML = ic('hard-drive') + '<span>' + escHtml(label) + '</span>'; }
+          pctag.title = 'Runs on ' + (pc.name || 'a PC') + (pc.online ? '' : ' (offline: what you send waits for it)')
+            + (pc.pulling ? '. Bringing changes back now. Click: see how far it is' : '. Click: see what would come back, and bring it') + (pc.branch ? ' (branch ' + pc.branch + (pc.worktree ? ' in ' + pc.worktree : '') + ')' : '') + '.';
+        }
+        // What the PC said about a terminal (chat.notice): in its bar. A chat
+        // shows it as a line in the conversation instead.
+        let pnote = el.querySelector('.term-pc-note');
+        const note = pc && t.kind !== 'ui' ? (t.notice || '') : '';
+        if (!note) { if (pnote) pnote.remove(); }
+        else if (pctag) {
+          if (!pnote) { pnote = document.createElement('span'); pnote.className = 'term-pc-note'; pctag.after(pnote); }
+          if (pnote.textContent !== note) { pnote.textContent = note; pnote.title = note; }
+        }
+      }
       // Plan pill. Rebuilt in place rather than via headHtmlLive so a state
       // push does not wipe an in-progress rename or the armed close button.
       if (t.kind === 'ui') {
@@ -9051,7 +9394,7 @@ export function getWebappHtml(botUsername, appVersion = '') {
           ctag.textContent = whose;
           ctag.title = whose + '\\u2019s chat (outside collaborator). You can type here; it runs in their sandbox and counts toward their tokens.';
         }
-        // A factory's Manager: this chat is the run's control point, and it
+        // A factory's Director: this chat is the run's control point, and it
         // cannot be closed while the run is going.
         let ftag = el.querySelector('.term-factory-tag');
         const isFactory = !!(t.factory && t.factory.role === 'manager');
@@ -9059,7 +9402,7 @@ export function getWebappHtml(botUsername, appVersion = '') {
         else if (kindTag) {
           if (!ftag) { ftag = document.createElement('span'); ftag.className = 'term-factory-tag'; kindTag.before(ftag); }
           ftag.textContent = 'Factory';
-          ftag.title = 'The Manager of a factory run. It stays open while the run is going: stop the factory to close it.';
+          ftag.title = 'The Director of a factory run. It stays open while the run is going: stop the factory to close it.';
         }
         let ptag = el.querySelector('.term-plan-tag');
         const p = planTagFor(t);
@@ -9654,7 +9997,7 @@ export function getWebappHtml(botUsername, appVersion = '') {
         span.textContent = save ? val : cur;
         input.replaceWith(span);
         if (save && val !== cur) {
-          const tt = terminals.find(t => t.id === id); if (tt) { tt.title = val; tt.longTitle = ''; }
+          const tt = terminals.find(t => t.id === id); if (tt) { tt.title = val; tt.longTitle = ''; tt.titleBy = 'person'; updateCellHead(el, tt); }
           try { await apiFetch(cellApiBase(id) + '/rename', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: val }) }); } catch { /* ignore */ }
         }
       };
@@ -10427,6 +10770,13 @@ export function getWebappHtml(botUsername, appVersion = '') {
         if (typeof msg.type === 'string' && msg.type.indexOf('docker-') === 0 && window.CrundiDocker) {
           window.CrundiDocker.handleMessage(msg);
         }
+        if ((msg.type === 'workers' || (typeof msg.type === 'string' && msg.type.indexOf('worker-term-') === 0)) && window.CrundiWorkers) {
+          window.CrundiWorkers.handleMessage(msg);
+        }
+        // A PC came, went or changed its switches: the "Runs on" choice follows.
+        if (msg.type === 'workers') loadChatPlaces(true);
+        // "Bring changes back" from a PC, as it goes and how it ended.
+        if (msg.type === 'pc-pull' && pcPullInit()) window.CrundiPcPull.handleEvent(msg);
       };
 
       ws.onclose = () => {
@@ -10492,7 +10842,7 @@ export function getWebappHtml(botUsername, appVersion = '') {
      * that is the control — this exists so they are not shown doors that open
      * onto a 403.
      */
-    const COLLAB_HIDDEN_TABS = ['git', 'secrets', 'schedule', 'docker', 'homepool', 'info', 'settings', 'widgets', 'factories'];
+    const COLLAB_HIDDEN_TABS = ['git', 'secrets', 'schedule', 'docker', 'homepool', 'workers', 'info', 'settings', 'widgets', 'factories'];
     const COLLAB_HIDDEN_WB = ['git', 'factory'];
 
     function applyRoleToUi() {
@@ -11291,7 +11641,7 @@ export function getWebappHtml(botUsername, appVersion = '') {
     // machine- or app-level. The
     // rest are meaningless without a project, so they stay hidden rather than
     // being shown and then erroring.
-    const GLOBAL_TABS = ['media', 'mindmap', 'widgets', 'docker', 'homepool', 'info', 'secrets', 'settings'];
+    const GLOBAL_TABS = ['media', 'mindmap', 'widgets', 'docker', 'homepool', 'workers', 'info', 'secrets', 'settings'];
 
     function syncTabScope() {
       // Global panels (and their top bar chips) exist with or without a
@@ -11334,6 +11684,7 @@ export function getWebappHtml(botUsername, appVersion = '') {
       if (currentTab === 'widgets' && tab !== 'widgets' && window.CrundiWidgets) window.CrundiWidgets.unmountTab();
       if (currentTab === 'docker' && tab !== 'docker' && dockerView) dockerView.hide();
       if (currentTab === 'homepool' && tab !== 'homepool' && homepoolView) homepoolView.hide();
+      if (currentTab === 'workers' && tab !== 'workers' && workersView) workersView.hide();
       if (currentTab === 'factories' && tab !== 'factories' && factoriesView) factoriesView.hide();
       currentTab = tab;
       $$('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
@@ -11342,6 +11693,7 @@ export function getWebappHtml(botUsername, appVersion = '') {
       if (tab === 'services') loadServices();
       if (tab === 'docker') loadDockerTab();
       if (tab === 'homepool') loadHomepoolTab();
+      if (tab === 'workers') loadWorkersTab();
       if (tab === 'factories') loadFactoriesTab();
       if (tab === 'browsers') loadBrowsers();
       if (tab === 'git') loadGitInfo();
@@ -11862,12 +12214,16 @@ export function getWebappHtml(botUsername, appVersion = '') {
     let filesSearchResults = null; // null = not searching
     let _filesSearchTimer = null;
 
+    let filesLoadSeq = 0;
     async function loadFiles(dir) {
       if (!currentProject) return;
       const target = (dir !== undefined && dir !== null) ? dir : (filesState.path || '');
+      // Two loads under way (a tab switch and a folder asked for): the one asked for last is shown, whichever answers last.
+      const seq = ++filesLoadSeq;
       try {
         const res = await apiFetch('/api/files/list?project=' + encodeURIComponent(currentProject) + '&dir=' + encodeURIComponent(target));
         const data = await res.json();
+        if (seq !== filesLoadSeq) return;
         if (!data.ok) { $('#files-panel').innerHTML = '<div class="git-empty">' + escHtml(data.error || 'Failed') + '</div>'; return; }
         filesState = { path: data.path, root: data.root, parent: data.parent, inside: data.inside, entries: data.entries || [], crumbs: data.crumbs || [], localShell: data.localShell || null };
         filesSearchQuery = ''; filesSearchResults = null;
@@ -11918,6 +12274,7 @@ export function getWebappHtml(botUsername, appVersion = '') {
         actions += '<button class="files-act files-paste" data-action="files-paste" title="Paste ' + (n === 1 ? escHtml(filesBaseName(filesClip.paths[0])) : n + ' items') + ' into this folder (' + (filesClip.op === 'cut' ? 'move' : 'copy') + ')">' + ic('clipboard') + '</button>';
       }
       if (filesState.parent) actions += '<button class="files-act" data-action="files-nav" data-dir="' + escHtml(filesState.parent) + '" title="Up to parent folder">' + ic('arrow-up') + '</button>';
+      if (filesState.inside) actions += '<button class="files-act" data-action="files-new" title="New file" aria-label="New file">' + ic('plus') + '</button>';
       if (filesState.inside) actions += '<button class="files-act" data-action="files-upload" title="Upload to this folder">' + ic('upload') + '</button>';
       return '<div class="files-bc"><div class="files-crumbs">' + (crumbs || '<span>—</span>') + '</div><div class="files-bc-actions">' + actions + '</div></div>';
     }
@@ -12250,6 +12607,10 @@ export function getWebappHtml(botUsername, appVersion = '') {
       row.classList.add('sel');
       const items = [{ label: 'Open', icon: isDir ? 'folder' : 'file', run: () => fileRowOpen(row) }];
       if (!isDir && feIsSourcePreview(name)) items.push({ label: 'Edit the source', icon: 'pencil', run: () => feOpen(currentProject, p, { asSource: true }) });
+      // On a folder: inside it. On a file: beside it (a search lists files
+      // from other folders, so its own folder is taken from its path).
+      items.push('-');
+      items.push({ label: 'New file', icon: 'plus', run: () => filesNewFile(isDir ? p : (filesSearchResults ? filesParentOf(p) : filesState.path)) });
       // Only where this page is on the machine Crundi runs on (server decides).
       const sh = filesState.localShell;
       if (sh) {
@@ -12300,11 +12661,21 @@ export function getWebappHtml(botUsername, appVersion = '') {
     });
     document.addEventListener('contextmenu', (e) => {
       const row = e.target.closest && e.target.closest('.file-item[data-fpath]');
-      if (!row || row.dataset.fup) return;
+      if (!row) { if (e.target.closest && e.target.closest('#files-results')) openFilesSpaceMenu(e); return; }
+      if (row.dataset.fup) return;
       e.preventDefault();
       if (ctxMenuEl) return;   // a press-and-hold already opened it
       openFileMenu(row, e.clientX, e.clientY);
     });
+    /** Right-click on the list but not on a row: the folder being looked at. */
+    function openFilesSpaceMenu(e) {
+      if (!filesState.inside) return;
+      e.preventDefault();
+      if (ctxMenuEl) return;
+      const items = [{ label: 'New file', icon: 'plus', run: () => filesNewFile(filesState.path) }];
+      if (filesClipHere()) items.push('-', { label: 'Paste' + (filesClip.paths.length === 1 ? '' : ' ' + filesClip.paths.length + ' items') + ' here', icon: 'clipboard', run: () => filesPaste(filesState.path) });
+      openCtxMenu(e.clientX, e.clientY, items);
+    }
 
     // Links anywhere in the app: a chat reply, a note, a kanban card.
     //   Mouse: right-click gives Open / Copy link (the desktop app had no menu
@@ -12421,6 +12792,43 @@ export function getWebappHtml(botUsername, appVersion = '') {
         toast('Deleted ' + name, 'success');
         loadFiles();
       } catch (err) { toast('Delete failed: ' + err.message, 'error'); }
+    }
+
+    // ─── New file ───
+    // One name in a folder, not a path. Mirrored on the server, which also
+    // refuses a name that is already taken (it never overwrites).
+    function filesNewFileNameError(name) {
+      const bs = String.fromCharCode(92);
+      if (!name) return 'Enter a name';
+      if (name.indexOf('/') >= 0 || name.indexOf(bs) >= 0) return 'A name cannot contain / or ' + bs;
+      if (name === '.' || name === '..') return 'That name is not allowed';
+      return '';
+    }
+    function filesParentOf(p) {
+      const s = String(p || ''), i = Math.max(s.lastIndexOf('/'), s.lastIndexOf(String.fromCharCode(92)));
+      return i > 0 ? s.slice(0, i) : (i === 0 ? s.slice(0, 1) : filesState.path);
+    }
+    async function filesNewFile(dir) {
+      const raw = await askText({ title: 'New file', label: 'File name', okLabel: 'Create' });
+      if (raw === null || raw === undefined) return;
+      const name = String(raw).trim();
+      const bad = filesNewFileNameError(name);
+      if (bad) { toast('New file failed: ' + bad, 'error'); return; }
+      if (dir === filesState.path && (filesState.entries || []).some(en => en.name === name)) { toast('New file failed: \u201c' + name + '\u201d already exists', 'error'); return; }
+      try {
+        const res = await apiFetch('/api/files/create', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ project: currentProject, dir, name }),
+        });
+        let d = {};
+        try { d = await res.json(); } catch { /* not JSON */ }
+        if (res.status === 404 && d.error === 'Not found') { toast('New file is not supported by this server', 'error'); return; }
+        if (!d.ok) { toast('New file failed: ' + (d.error || 'unknown'), 'error'); return; }
+        toast('Created ' + name, 'success');
+        loadFiles();
+        feOpen(currentProject, d.path);
+      } catch (err) { toast('New file failed: ' + err.message, 'error'); }
     }
 
     function formatFileSize(bytes) {
@@ -14272,6 +14680,29 @@ export function getWebappHtml(botUsername, appVersion = '') {
       dockerView.show();
     }
 
+    // ─── Workers (app/vendor/crundi-workers.js, src/workers.js) ───
+    //
+    // The owner's PCs joined as workers: what each is, its switches, labels,
+    // and a terminal on it. Owner only (the routes refuse anyone else too).
+    let workersView = null;
+    function loadWorkersTab() {
+      if (!window.CrundiWorkers) { toast('The Workers view did not load. Reload the page.', 'error'); return; }
+      if (!workersView) {
+        workersView = window.CrundiWorkers.mount(document.getElementById('workers-panel'), {
+          apiFetch: apiFetch,
+          toast: toast,
+          icon: ic,
+          send: (m) => { if (ws && ws.readyState === 1) { ws.send(JSON.stringify(m)); return true; } return false; },
+          Terminal: window.Terminal,
+          FitAddon: window.FitAddon,
+          termTheme: TERM_THEME,
+          termFont: TERM_FONT_FAMILY,
+          serverUrl: () => location.origin,
+        });
+      }
+      workersView.show();
+    }
+
     // ─── Homepool (app/vendor/crundi-homepool.js) ───
     //
     // The shared exit: networks, nodes, who may leave through which, and the
@@ -14329,7 +14760,7 @@ export function getWebappHtml(botUsername, appVersion = '') {
         projects: () => (projects || []).map(p => ({ alias: p.alias, name: p.name || p.alias })),
         flowJs: FACTORY_FLOW_JS,
         flowCss: FACTORY_FLOW_CSS,
-        // The Manager's chat is a workbench chat: go to it rather than open a copy.
+        // The Director's chat is a workbench chat: go to it rather than open a copy.
         openManagerChat: (chatId) => {
           const t = terminals.find(x => x.id === chatId && x.kind === 'ui');
           if (!t) return false;
@@ -15646,6 +16077,10 @@ export function getWebappHtml(botUsername, appVersion = '') {
           + '<button data-action="voice-ptt-reset" style="' + btnStyle + '">Reset</button>'
           + '<span id="voice-ptt-status" style="font-size:0.78rem;color:var(--text-muted);"></span>'
           + '</div>'
+          // Mini, the chat mascot, on or off on this device (crundi-mini.js reads it).
+          + '<div style="display:flex;gap:8px;align-items:center;margin-top:12px;flex-wrap:wrap;">'
+          + '<label style="' + labelStyle + ';margin:0;display:flex;gap:8px;align-items:center;cursor:pointer;"><input type="checkbox" id="mini-on" data-action="mini-toggle"' + ((() => { try { return localStorage.getItem('crundi_mini_off') === '1'; } catch (e) { return false; } })() ? '' : ' checked') + '> Show Mini</label>'
+          + '<span style="font-size:0.78rem;color:var(--text-muted);">The little robot that keeps you company while you wait.</span></div>'
           // The PC client only (D40): its wake word, while the PC is on charge.
           // A client that can train it (vwCan) listens for "Hey Cru" only once
           // trained from the owner's voice; an older one still listens for
@@ -15656,6 +16091,18 @@ export function getWebappHtml(botUsername, appVersion = '') {
             + (vwCan() ? '<p id="voice-wake-hint" style="' + hintStyle + '">Train Hey Cru first: say it five times so it knows your voice.</p>'
               + '<div id="voice-wake-train"></div>' : '') : '')
           + '</div>' : '')
+          // The PC client only: this PC as a worker (app/main.js runs the
+          // bundled crundi-worker; src/workers.js on the server).
+          + (window.api && window.api.worker && userRole !== 'collaborator' ? '<div class="info-section"><h4>This PC as a worker</h4>'
+            + '<p style="' + hintStyle + ';margin-bottom:10px;">Lets this server use this PC for heavy work: builds, renders, and later whole chats. It shows in the Workers tab, with a terminal on this PC for you. Turn it off at any time.</p>'
+            + '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">'
+            + '<label style="' + labelStyle + ';margin:0;display:flex;gap:8px;align-items:center;cursor:pointer;"><input type="checkbox" id="pc-worker-on" data-action="pc-worker-toggle"> Use this PC as a worker</label>'
+            + '<span id="pc-worker-status" style="font-size:0.78rem;color:var(--text-muted);"></span></div>'
+            + '<div style="display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap;"><span style="' + labelStyle + ';margin:0;">Work folder</span>'
+            + '<input id="pc-worker-dir" style="flex:1;min-width:200px;font-family:var(--mono);font-size:0.78rem;padding:5px 8px;background:var(--bg-primary);border:1px solid var(--border);border-radius:6px;color:var(--text-primary);">'
+            + '<button data-action="pc-worker-dir" style="' + btnStyle + '">Save</button></div>'
+            + '<p style="' + hintStyle + ';margin-top:6px;">Where projects are cloned or copied for work on this PC.</p>'
+            + '</div>' : '')
           // Sign-in methods. At least one must stay on; the server refuses to
           // disable the last, so these toggles can fail and say why.
           + '<div class="info-section"><h4>Sign-in</h4>'
@@ -15812,6 +16259,7 @@ export function getWebappHtml(botUsername, appVersion = '') {
         panel.innerHTML = html;
         organizeSettings(panel);
         showVoiceWake();
+        showPcWorker();
         showVoiceServer();
         const pushHost = document.getElementById('phone-push');
         if (pushHost && window.CrundiPhone) window.CrundiPhone.renderPush(pushHost, { apiFetch, toast });
@@ -16271,6 +16719,7 @@ export function getWebappHtml(botUsername, appVersion = '') {
         case 'files-open': feOpen(currentProject, d.file); break;
         case 'files-edit': feOpen(currentProject, d.file, { asSource: true }); break;
         case 'files-upload': filesUpload(); break;
+        case 'files-new': filesNewFile(filesState.path); break;
         case 'files-paste': filesPaste(filesState.path); break;
         case 'files-download': filesDownload(d.file); break;
         case 'files-copy-path': filesCopyPath(d.file); break;
@@ -16299,6 +16748,12 @@ export function getWebappHtml(botUsername, appVersion = '') {
           e.stopPropagation();
           const cell = actionEl && actionEl.closest('.term-cell');
           if (cell) { closeHeadMenus(null); setPaneFull(cell, !cell.classList.contains('pane-full')); }
+          break;
+        }
+        case 'title-auto': {
+          e.stopPropagation();
+          closeHeadMenus(null);
+          if (d.tid) letClaudeNameIt(d.tid);
           break;
         }
         case 'chat-secrets': {
@@ -16340,6 +16795,13 @@ export function getWebappHtml(botUsername, appVersion = '') {
           });
           break;
         }
+        case 'pc-worker-toggle': pcWorkerToggle(!!(document.getElementById('pc-worker-on') || {}).checked); break;
+        case 'pc-worker-dir': {
+          const w = window.api && window.api.worker, v = ((document.getElementById('pc-worker-dir') || {}).value || '').trim();
+          if (!w || !v) break;
+          if (w.setDir) w.setDir(v).then((r) => { if (r && r.ok) toast('Saved', 'success'); else toast((r && r.error) || 'Could not save', 'error'); showPcWorker(); });
+          break;
+        }
         case 'voice-wake-toggle': {
           const on = !!(document.getElementById('voice-wake-on') || {}).checked;
           if (window.api && window.api.voiceWake) window.api.voiceWake.set(on).then(() => showVoiceWake());
@@ -16349,6 +16811,11 @@ export function getWebappHtml(botUsername, appVersion = '') {
         case 'voice-wake-rec': if (vwt.rec) vwFinish(); else vwRecord(); break;
         case 'voice-wake-cancel': vwt.msg = ''; vwStop(); break;
         case 'voice-wake-forget': vwForget(); break;
+        case 'mini-toggle': {
+          const on = !!(document.getElementById('mini-on') || {}).checked;
+          try { if (on) localStorage.removeItem('crundi_mini_off'); else localStorage.setItem('crundi_mini_off', '1'); } catch (err) { /* private mode */ }
+          break;
+        }
         case 'voice-ptt-reset': {
           const lbl = window.CrundiVoice && window.CrundiVoice.resetShortcut();
           const k = document.getElementById('voice-ptt-key'); if (k && lbl) k.textContent = lbl;
@@ -16435,6 +16902,11 @@ export function getWebappHtml(botUsername, appVersion = '') {
           e.stopPropagation();
           const view = chatViews.get(d.tid);
           if (view && view.togglePlan) view.togglePlan();
+          break;
+        }
+        case 'chat-pc-pull': {
+          e.stopPropagation();
+          if (d.tid) pullPcChat(d.tid, e.target.closest('.term-pc-tag'));
           break;
         }
         case 'term-font': if (d.tid) setTermFont(d.tid, parseInt(d.dir, 10) || 1); break;

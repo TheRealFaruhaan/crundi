@@ -14,7 +14,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createBrowserDrawer, isDrawerKey, partitionOf } from '../../app/browser-drawer.js';
 import { createDrawerNet } from '../../app/drawer-net.js';
-import { runMouse } from '../../app/browser-pointer.js';
+import { runMouse, runWheel } from '../../app/browser-pointer.js';
 import { createPasswordStore } from '../../app/drawer-passwords.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -77,6 +77,15 @@ const generic = {
       return { ok: true, url: wc.getURL(), ...r };
     } catch (err) { return { ok: false, error: err.message }; }
   },
+  async browserWheel(msg) {
+    const e = drawer.getEntry(msg.key); const wc = e.win.webContents;
+    try { wc.debugger.attach('1.3'); } catch (err) { if (!/already attached/i.test(err.message)) throw err; }
+    e.pointer = e.pointer || {};
+    try {
+      const r = await runWheel({ send: (m, p) => wc.debugger.sendCommand(m, p), state: e.pointer, show: (p) => drawer.cursor(msg.key, p), evalPage: (code) => wc.executeJavaScript(code), msg });
+      return { ok: true, url: wc.getURL(), ...r };
+    } catch (err) { return { ok: false, error: err.message }; }
+  },
   async browserFill(msg) {
     const e = drawer.getEntry(msg.key);
     await e.win.webContents.executeJavaScript(`(function(){ const el = document.querySelector(${JSON.stringify(msg.selector)}); if (!el) throw new Error('Element not found'); el.focus(); el.value = ${JSON.stringify(msg.value)}; el.dispatchEvent(new Event('input', {bubbles:true})); el.dispatchEvent(new Event('change', {bubbles:true})); })()`);
@@ -114,7 +123,7 @@ async function testCall(m) {
 
 function connect() {
   ws = new WS(SERVER.replace(/^http/, 'ws') + '/ws');
-  ws.on('open', () => ws.send(JSON.stringify({ type: 'register-native-host', capabilities: ['notify', 'browser-touch', 'browser-drawer', 'browser-mouse'], deviceId: process.env.DRAWER_DEVICE || '' })));
+  ws.on('open', () => ws.send(JSON.stringify({ type: 'register-native-host', capabilities: ['notify', 'browser-touch', 'browser-drawer', 'browser-mouse', 'browser-wheel'], deviceId: process.env.DRAWER_DEVICE || '' })));
   ws.on('message', (raw, isBinary) => {
     if (isBinary) { serverNet.handleFrame(raw); return; }
     const m = JSON.parse(raw.toString());

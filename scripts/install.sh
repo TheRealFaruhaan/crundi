@@ -131,69 +131,157 @@ say "Node $(node -v)"
 # node-pty has no prebuilt binary of its own, so it is normally compiled at
 # install time — which means a C++ toolchain on a machine that may not want one.
 # The release tarball avoids that entirely by shipping node_modules already
-# built on CI. Native code is tied to Node's ABI, so that is only usable if the
-# Node here matches the one it was built against.
+# built on CI.
+#
+# Whether those work HERE is only known by loading them. The Node ABI recorded
+# in .prebuilt used to be the whole test, and it is not enough: 1.21.8-dev.11
+# was built on a newer Ubuntu, its node-pty needed a newer glibc than this
+# system has, the ABI matched, and the update went in with no terminal able to
+# open. So the bundled modules are loaded with this Node, in the unpacked copy,
+# BEFORE anything in the prefix is touched. One that does not load is rebuilt
+# from source there and loaded again. If node-pty still will not load, or a
+# module that works in the installed version would be lost, this stops with the
+# install exactly as it was.
+
+# What a C++ build needs and this machine lacks; empty when it is all here.
+missing_toolchain() {
+  local m=""
+  command -v python3 >/dev/null 2>&1 || m="$m python3"
+  command -v make    >/dev/null 2>&1 || m="$m make"
+  { command -v c++ >/dev/null 2>&1 || command -v g++ >/dev/null 2>&1; } || m="$m g++"
+  printf '%s' "$m"
+}
+
+# Make sure there is a C++ toolchain, offering to install one. $1 says what
+# needs it. Dies when there is none and none can be installed.
+ensure_toolchain() {
+  local why="$1" MISSING PKG_CMD="" REPLY_OK=""
+  MISSING="$(missing_toolchain)"
+  [ -n "$MISSING" ] || return 0
+
+  # Work out how this machine installs things, and offer to do it. Asking
+  # first: this needs sudo, and running a package manager on someone's box
+  # without saying so is not on.
+  if   command -v apt-get >/dev/null 2>&1; then PKG_CMD="sudo apt-get update && sudo apt-get install -y python3 make g++"
+  elif command -v dnf     >/dev/null 2>&1; then PKG_CMD="sudo dnf install -y python3 make gcc-c++"
+  elif command -v yum     >/dev/null 2>&1; then PKG_CMD="sudo yum install -y python3 make gcc-c++"
+  elif command -v pacman  >/dev/null 2>&1; then PKG_CMD="sudo pacman -S --needed --noconfirm python make gcc"
+  elif command -v zypper  >/dev/null 2>&1; then PKG_CMD="sudo zypper install -y python3 make gcc-c++"
+  elif command -v apk     >/dev/null 2>&1; then PKG_CMD="sudo apk add python3 make g++"
+  fi
+
+  if [ -z "$PKG_CMD" ]; then
+    die "Missing build tools:${MISSING}
+   ${why}, and this machine has no
+   package manager I recognise. Install python3, make and a C++ compiler, then
+   run this again."
+  fi
+
+  warn "Missing build tools:${MISSING}"
+  say  "${why}."
+  say  "Proposed:  ${PKG_CMD}"
+  if [ "$ASSUME_YES" -eq 1 ]; then
+    REPLY_OK=y
+  elif [ -t 0 ]; then
+    printf '  Install them now? [y/N] '
+    read -r REPLY_OK </dev/tty || REPLY_OK=n
+  else
+    REPLY_OK=n
+  fi
+  case "${REPLY_OK:-n}" in
+    [yY]*)
+      say "Installing build tools"
+      eval "$PKG_CMD" || die "Installing the build tools failed. Run it by hand and try again."
+      ;;
+    *)
+      die "Cannot continue without a C++ toolchain (missing:${MISSING}).
+   ${why}. Either run:
+     ${PKG_CMD}
+   or use a release tarball whose modules load on this system."
+      ;;
+  esac
+}
+
+# The modules of a tree that do not load: "name<TAB>status<TAB>fatal|warn<TAB>why"
+# per line, nothing when all is well. $1 is the tree; with $2 (the install being
+# replaced) a module that works there and not in $1 is fatal too.
+native_problems() {
+  local out args=(--root "$1" --porcelain)
+  if [ -n "${2:-}" ] && [ -d "$2/node_modules" ]; then args+=(--installed "$2"); fi
+  out="$(node "$SRC/scripts/check-native.mjs" "${args[@]}" 2>/dev/null)" || true
+  # One line per module, always: without node-pty's the check itself did not
+  # run, and that must not read as "all of them load".
+  case $'\n'"$out" in
+    *$'\nnode-pty\t'*) ;;
+    *) die "Could not check the native modules in $1 (scripts/check-native.mjs did not run), so nothing was installed." ;;
+  esac
+  printf '%s\n' "$out" | awk -F'\t' '$2 != "ok" && !($2 == "absent" && $3 != "fatal")'
+}
+
 NODE_ABI="$(node -p 'process.versions.modules')"
 PREBUILT=0
 if [ -f "$SRC/.prebuilt" ] && [ -d "$SRC/node_modules" ]; then
   BUILT_ABI="$(cat "$SRC/.prebuilt" 2>/dev/null | tr -d '[:space:]')"
-  if [ "$BUILT_ABI" = "$NODE_ABI" ]; then
-    PREBUILT=1
-    say "Using the bundled prebuilt modules (Node ABI ${NODE_ABI}) — nothing to compile"
+  PREBUILT=1
+  if [ "$BUILT_ABI" != "$NODE_ABI" ]; then
+    warn "Bundled modules were built for Node ABI ${BUILT_ABI}, this Node is ${NODE_ABI}. Loading them will tell."
+  fi
+
+  PROBLEMS="$(native_problems "$SRC" "$PREFIX")"
+  if [ -n "$PROBLEMS" ]; then
+    REBUILD=""
+    MUST=""
+    while IFS=$'\t' read -r n_name n_status n_fatal n_why; do
+      [ -n "$n_name" ] || continue
+      warn "Bundled ${n_name} does not load with this Node: ${n_why}"
+      REBUILD="$REBUILD $n_name"
+      if [ "$n_fatal" = "fatal" ]; then MUST="$MUST $n_name"; fi
+    done <<<"$PROBLEMS"
+    # Only what the install cannot go without is worth asking for a compiler.
+    if [ -n "$MUST" ]; then
+      ensure_toolchain "The bundled${MUST} cannot be used on this system as shipped and must be rebuilt from source (nothing in ${PREFIX} has been changed)"
+    fi
+    if [ -z "$(missing_toolchain)" ]; then
+      # In the unpacked copy, not in the prefix: the install is not touched
+      # until the result has loaded.
+      say "Rebuilding${REBUILD} from source in ${SRC} — give it a minute"
+      NPM_LOG="$(mktemp)"
+      # shellcheck disable=SC2086
+      if ! ( cd "$SRC" && npm_config_onnxruntime_node_install_cuda=skip npm rebuild $REBUILD ) >"$NPM_LOG" 2>&1; then
+        warn "The rebuild failed. The last of the output:"
+        tail -25 "$NPM_LOG" >&2
+      fi
+      rm -f "$NPM_LOG"
+      PROBLEMS="$(native_problems "$SRC" "$PREFIX")"
+    fi
+
+    STOP=""
+    while IFS=$'\t' read -r n_name n_status n_fatal n_why; do
+      [ -n "$n_name" ] || continue
+      if [ "$n_fatal" = "fatal" ]; then
+        STOP="$STOP
+     ${n_name}: ${n_why}"
+      else
+        warn "${n_name} does not load here (${n_why}). The server runs without it and nothing that works today is lost, so carrying on."
+      fi
+    done <<<"$PROBLEMS"
+    if [ -n "$STOP" ]; then
+      die "Not installing: these native modules do not load on this system, and rebuilding them from source did not help:${STOP}
+   Nothing in ${PREFIX} was changed, so the version already installed keeps working."
+    fi
+    for n_name in $REBUILD; do
+      printf '%s\n' "$PROBLEMS" | awk -F'\t' -v n="$n_name" '$1 == n { found = 1 } END { exit !found }' \
+        || say "Rebuilt ${n_name} from source; it loads now"
+    done
+    # They are this Node's now.
+    printf '%s\n' "$NODE_ABI" > "$SRC/.prebuilt" 2>/dev/null || true
   else
-    warn "Bundled modules were built for Node ABI ${BUILT_ABI}, this Node is ${NODE_ABI}. Rebuilding from source."
+    say "Using the bundled prebuilt modules; they load here with this Node (ABI ${NODE_ABI}) — nothing to compile"
   fi
 fi
 
 if [ "$PREBUILT" -eq 0 ]; then
-  MISSING=""
-  command -v python3 >/dev/null 2>&1 || MISSING="$MISSING python3"
-  command -v make    >/dev/null 2>&1 || MISSING="$MISSING make"
-  { command -v c++ >/dev/null 2>&1 || command -v g++ >/dev/null 2>&1; } || MISSING="$MISSING g++"
-
-  if [ -n "$MISSING" ]; then
-    # Work out how this machine installs things, and offer to do it. Asking
-    # first: this needs sudo, and running a package manager on someone's box
-    # without saying so is not on.
-    PKG_CMD=""
-    if   command -v apt-get >/dev/null 2>&1; then PKG_CMD="sudo apt-get update && sudo apt-get install -y python3 make g++"
-    elif command -v dnf     >/dev/null 2>&1; then PKG_CMD="sudo dnf install -y python3 make gcc-c++"
-    elif command -v yum     >/dev/null 2>&1; then PKG_CMD="sudo yum install -y python3 make gcc-c++"
-    elif command -v pacman  >/dev/null 2>&1; then PKG_CMD="sudo pacman -S --needed --noconfirm python make gcc"
-    elif command -v zypper  >/dev/null 2>&1; then PKG_CMD="sudo zypper install -y python3 make gcc-c++"
-    elif command -v apk     >/dev/null 2>&1; then PKG_CMD="sudo apk add python3 make g++"
-    fi
-
-    if [ -z "$PKG_CMD" ]; then
-      die "Missing build tools:${MISSING}
-   Crundi compiles node-pty (the terminal backend), and this machine has no
-   package manager I recognise. Install python3, make and a C++ compiler, then
-   run this again."
-    fi
-
-    warn "Missing build tools:${MISSING}"
-    say  "These are needed to compile node-pty, the terminal backend."
-    say  "Proposed:  ${PKG_CMD}"
-    if [ "$ASSUME_YES" -eq 1 ]; then
-      REPLY_OK=y
-    elif [ -t 0 ]; then
-      printf '  Install them now? [y/N] '
-      read -r REPLY_OK </dev/tty || REPLY_OK=n
-    else
-      REPLY_OK=n
-    fi
-    case "${REPLY_OK:-n}" in
-      [yY]*)
-        say "Installing build tools"
-        eval "$PKG_CMD" || die "Installing the build tools failed. Run it by hand and try again."
-        ;;
-      *)
-        die "Cannot continue without a C++ toolchain. Either run:
-     ${PKG_CMD}
-   or use the release tarball, which ships them already compiled."
-        ;;
-    esac
-  fi
+  ensure_toolchain "Crundi compiles node-pty (the terminal backend) when it is installed from source"
   say "Build tools present"
 fi
 
@@ -254,15 +342,23 @@ if [ "$PREBUILT" -eq 1 ]; then
 else
 say "Installing dependencies (production only) — this compiles node-pty, so give it a minute"
 NPM_LOG="$(mktemp)"
-if ! ( cd "$PREFIX" && npm ci --omit=dev --no-audit --no-fund ) >"$NPM_LOG" 2>&1; then
+if ! ( cd "$PREFIX" && npm_config_onnxruntime_node_install_cuda=skip npm ci --omit=dev --no-audit --no-fund ) >"$NPM_LOG" 2>&1; then
   # ci insists the lockfile match exactly; fall back before giving up.
-  if ! ( cd "$PREFIX" && npm install --omit=dev --no-audit --no-fund ) >>"$NPM_LOG" 2>&1; then
+  if ! ( cd "$PREFIX" && npm_config_onnxruntime_node_install_cuda=skip npm install --omit=dev --no-audit --no-fund ) >>"$NPM_LOG" 2>&1; then
     warn "Dependency install failed. The last of the output:"
     tail -25 "$NPM_LOG" >&2
     die "Full log: ${NPM_LOG}"
   fi
 fi
 rm -f "$NPM_LOG"
+# Compiled a moment ago; a build that "worked" and does not load is no use.
+PROBLEMS="$(native_problems "$PREFIX")"
+while IFS=$'\t' read -r n_name n_status n_fatal n_why; do
+  [ -n "$n_name" ] || continue
+  [ "$n_fatal" = "fatal" ] && die "${n_name} was built but does not load: ${n_why}
+   Crundi cannot open a terminal without it. Fix the cause and run this again."
+  warn "${n_name} does not load (${n_why}); carrying on without it."
+done <<<"$PROBLEMS"
 fi
 
 # ─── Headless browser ───

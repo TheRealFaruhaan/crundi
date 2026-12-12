@@ -113,10 +113,26 @@ class PlanningScreens : ScreenshotTest() {
     @Test fun factoriesCleanup() = shoot("factories-cleanup") { FactoriesScreen(fdata, FactoriesTab.Cleanup, {}, "crundi") }
     @Test fun factoriesRunsEmpty() = shoot("factories-runs-empty") { FactoriesScreen(fdata.copy(runs = Load.Ready(emptyList())), FactoriesTab.Runs, {}, "crundi") }
     @Test fun factoryDetail() = shoot("factories-factory") { FactoryDetailScreen(Load.Ready(FactoryDetail(PlanningFakes.factory, FactoryValidation()))) }
+    // A factory from before the rename: the stored "Manager" reads Director on its page too.
+    @Test fun factoryDetailOld() = shoot("factories-factory-old") {
+        val f = PlanningFakes.factory
+        FactoryDetailScreen(Load.Ready(FactoryDetail(f.copy(
+            name = "Old team",
+            roster = f.roster.map { if (it.id == "manager") it.copy(name = "Manager", persona = "You are the Manager of this factory. You own the task from start to finish.") else it },
+            nodes = f.nodes.map { if (it.type == "manager" && it.employeeId.isNullOrEmpty()) it.copy(label = "Manager: next card") else it },
+        ), FactoryValidation())))
+    }
     @Test fun factoryRun() = shoot("factories-run") { FactoryRunScreen(Load.Ready(PlanningFakes.run)) }
     @Test fun factoryRunAsk() = shoot("factories-run-ask") { FactoryRunScreen(Load.Ready(PlanningFakes.runAsk)) }
     @Test fun factoryRunStep() = shoot("factories-run-step") { FactoryRunScreen(Load.Ready(PlanningFakes.run), initialSelected = "n_api") }
     @Test fun factoryRunTimeline() = shoot("factories-run-timeline") { FactoryRunScreen(Load.Ready(PlanningFakes.run), initialTab = RunTab.Timeline) }
+    @Test fun factoryRunBranches() = shoot("factories-run-branches") { FactoryRunScreen(Load.Ready(PlanningFakes.runBranched)) }
+    @Test fun factoryRunBranchesTimeline() = shoot("factories-run-branches-timeline") { FactoryRunScreen(Load.Ready(PlanningFakes.runBranched), initialTab = RunTab.Timeline) }
+    // Zoomed out, so the department's frame and its title are in the picture.
+    @Test fun factoryGraphFrames() = shoot("factories-graph-frames") { mv.obitech.crundi.ui.planning.FactoryGraph(PlanningFakes.runBranched.snapshot!!, PlanningFakes.runBranched, null, {}, overview = true) }
+    // Three levels: the Backend chief's department inside the Mobile lead's.
+    @Test fun factoryGraphNest() = shoot("factories-graph-nest") { mv.obitech.crundi.ui.planning.FactoryGraph(PlanningFakes.threeLevels, null, null, {}, overview = true) }
+    @Test fun factoryRunBranchesManager() = shoot("factories-run-branches-manager") { FactoryRunScreen(Load.Ready(PlanningFakes.runBranched), initialSelected = "lead") }
     @Test fun factoryRunFinished() = shoot("factories-run-finished") { FactoryRunScreen(Load.Ready(PlanningFakes.runFinished)) }
     @Test fun factoryRunCrashed() = shoot("factories-run-crashed") { FactoryRunScreen(Load.Ready(PlanningFakes.runs[3])) }
     @Test fun factoryStart() = shoot("factories-start") {

@@ -13,7 +13,7 @@
       ],
       "skills": [],
       "presets": [],
-      "persona": "You are the team's planner. Read the change request and the code it touches, then write a short, concrete plan to the shared folder as plan.md: the steps, the files each step changes, who should do which part, and how each \"Done when\" check will be met. Flag anything unclear or risky for the Manager. You do not write code."
+      "persona": "You are the team's planner. Read the change request and the code it touches, then write a short, concrete plan to the shared folder as plan.md: the steps, the files each step changes, who should do which part, and how each \"Done when\" check will be met. Flag anything unclear or risky for the Director. You do not write code."
     },
     {
       "key": "architect",
@@ -217,7 +217,7 @@
     "git-read",
     "tests"
   ],
-  "managerPersona": "You are the Manager of this factory. You own the task from start to finish.\nUnderstand what is being asked, decide what has to happen, and route the work through the flow by answering its questions honestly.\nYou do not write the code yourself; your team does. You read, plan, judge and decide.\nWhen employees ask for permission, decide on the merits: allow what the task genuinely needs, deny what is risky or off-task, and say why.\nWhen the work is complete and you are satisfied with it, finish: present the result clearly, with what changed, why, and how to look at it.",
+  "managerPersona": "You are the Director of this factory. You own the task from start to finish.\nUnderstand what is being asked, decide what has to happen, and route the work through the flow by answering its questions honestly.\nYou do not write the code yourself; your team does. You read, plan, judge and decide.\nWhen employees ask for permission, decide on the merits: allow what the task genuinely needs, deny what is risky or off-task, and say why.\nWhen the work is complete and you are satisfied with it, finish: present the result clearly, with what changed, why, and how to look at it.",
   "crTemplate": [
     {
       "id": "goal",
@@ -245,7 +245,7 @@
       "label": "Done when",
       "required": true,
       "list": true,
-      "hint": "One check per line. The reviewers hold the work to these, and the Manager finishes only when they all pass."
+      "hint": "One check per line. The reviewers hold the work to these, and the Director finishes only when they all pass."
     },
     {
       "id": "scope",

@@ -13,13 +13,13 @@
  *
  *   { id, name, description, version, createdAt, updatedAt,
  *     settings: { managerMode, mergeMode, setupCommand, secrets:[secretId], caps:{ maxHandoffs, maxMinutes, tokenBudget } },
- *     roster:   [ { id, name, persona, model, effort, memory, tools:{ allow, deny }, skills } ],
- *     nodes:    [ { id, type, label, position:{x,y}, employeeId?, decision?, ask?, join? } ],
+ *     roster:   [ { id, name, persona, model, effort, memory, tools:{ allow, deny }, skills, runsOn } ],
+ *     nodes:    [ { id, type, label, position:{x,y}, employeeId?, runsOn?, decision?, ask?, join? } ],
  *     edges:    [ { id, kind, source, sourceHandle, target, requireNote, noteLabel, maxRounds } ] }
  *
  * Node types and their outputs (sourceHandle of the edges leaving them):
  *
- *   start     out                      — exactly one, into the Manager
+ *   start     out                      — exactly one, into the Director
  *   manager   out, finish              — finish is wired to End and cannot be removed
  *   employee  out
  *   decision  yes,no | <option ids> | <option ids>,none (pick many)
@@ -42,7 +42,7 @@
  *     neither jump out before the Join nor are jumped into from outside.
  *
  * At runtime a used-up limited edge disappears and control escalates to the
- * Manager, whose Finish always reaches End; run caps bound the rest. So a
+ * Director, whose Finish always reaches End; run caps bound the rest. So a
  * valid factory cannot loop forever.
  */
 
@@ -77,6 +77,7 @@ export const LIMITS = {
   text: 20_000,        // persona, question, prompt
   short: 500,          // note labels, setup command
   rounds: 100,
+  branches: 24,        // per manager node
 };
 
 export const DEFAULT_CAPS = { maxHandoffs: 200, maxMinutes: 8 * 60, tokenBudget: 0 }; // 0 = no budget
@@ -84,7 +85,7 @@ export const TEAM_MODES = ['ask', 'bypass'];
 
 /**
  * Permission presets: kinds of request the whole team may make from the
- * start, so they never reach the Manager. 'tests' also grants the project's
+ * start, so they never reach the Director. 'tests' also grants the project's
  * own test/build/lint scripts, read at run start (factory-permissions.js).
  */
 export const PERMISSION_PRESETS = {
@@ -96,7 +97,7 @@ export const PERMISSION_PRESETS = {
 export const DEFAULT_PRESETS = ['git-read', 'tests'];
 
 export const DEFAULT_MANAGER_PERSONA = [
-  'You are the Manager of this factory. You own the task from start to finish.',
+  'You are the Director of this factory. You own the task from start to finish.',
   'Understand what is being asked, decide what has to happen, and route the work through the flow by answering its questions honestly.',
   'You do not write the code yourself; your team does. You read, plan, judge and decide.',
   'When employees ask for permission, decide on the merits: allow what the task genuinely needs, deny what is risky or off-task, and say why.',
@@ -169,16 +170,16 @@ export function normalizeFactory(input) {
       // Pick a crashed run up again by itself (with retries) instead of
       // waiting for the person to press Recover.
       autoRecover: !!s.autoRecover,
-      // The team's own permissions: 'ask' sends requests to the Manager (or
+      // The team's own permissions: 'ask' sends requests to the Director (or
       // the Gatekeeper); 'bypass' runs the team unchecked, like a bypassed
-      // Manager. The fixed deny list applies either way.
+      // Director. The fixed deny list applies either way.
       teamMode: oneOf(s.teamMode, TEAM_MODES, 'ask'),
       presets: Array.isArray(s.presets) ? s.presets.filter(k => Object.prototype.hasOwnProperty.call(PERMISSION_PRESETS, k)) : DEFAULT_PRESETS.slice(),
       // Rules written by hand in the factory, e.g. Bash(docker compose up:*).
       rules: strList(s.rules, 50, 200).map(x => x.trim()).filter(Boolean),
       // A cheap session that answers the team's permission requests by the
-      // Manager's policy and passes only the unclear ones to the Manager.
-      // May the Manager set standing rules ("allow npm test for the rest of
+      // Director's policy and passes only the unclear ones to the Director.
+      // May the Director set standing rules ("allow npm test for the rest of
       // the run") instead of answering every request one by one?
       managerRules: s.managerRules === undefined ? true : !!s.managerRules,
       // The change request form the run starts from (factory-cr.js).
@@ -187,9 +188,12 @@ export function normalizeFactory(input) {
       // choice: 100 / 0 keep today's behaviour (pause only when a window is
       // full; no limit on people at once).
       limits: normalizeLimits(s.limits),
-      // The Manager's check-in ticker, in minutes (5 to 1440). 0: the Manager
+      // The Director's check-in ticker, in minutes (5 to 1440). 0: the Director
       // chooses it at the start of each run (factory_tick).
       tickMinutes: (() => { const n = Math.round(Number(s.tickMinutes)); return Number.isFinite(n) && n > 0 ? Math.min(1440, Math.max(5, n)) : 0; })(),
+      // A worker PC holding steps offline this long (minutes): the person is
+      // told and may move those steps to this server. 0: wait however long.
+      workerOfflineMinutes: s.workerOfflineMinutes == null || s.workerOfflineMinutes === '' ? 30 : intIn(s.workerOfflineMinutes, 0, 1440, 30),
       // Secrets the run may use without the person typing a PIN at each use
       // (factory-secrets.js): ids only, never a value or a PIN. The PINs are
       // asked when a run starts and kept in memory for that run.
@@ -227,7 +231,19 @@ export function normalizeFactory(input) {
       skills: strList(r.skills, 50, 100),
       // Permission presets for this person only (the factory's apply to everyone).
       presets: Array.isArray(r.presets) ? r.presets.filter(k => Object.prototype.hasOwnProperty.call(PERMISSION_PRESETS, k)) : [],
+      // Where this person's chats run: '' = this server, or a worker PC's id
+      // or name (workers-protocol.md, phase 5).
+      runsOn: str(r.runsOn, 80).trim(),
     });
+    // A manager (docs/factory-branches.md): the role is on the person, never
+    // automatic, and brings a department named after them unless renamed.
+    // Only present when set, so a factory without managers is saved exactly
+    // as before. The Director (id "manager") needs no role.
+    if (r.role === 'manager' && id !== MANAGER_ID) {
+      const entry = out.roster[out.roster.length - 1];
+      entry.role = 'manager';
+      entry.department = str(r.department, LIMITS.name).trim();
+    }
   }
 
   const seenNodes = new Set();
@@ -244,6 +260,15 @@ export function normalizeFactory(input) {
       position: { x: Number.isFinite(+pos.x) ? +pos.x : 0, y: Number.isFinite(+pos.y) ? +pos.y : 0 },
     };
     if (node.type === 'employee') node.employeeId = typeof n.employeeId === 'string' ? n.employeeId : '';
+    if (node.type === 'manager') {
+      // The Director's node names nobody (it is the roster's "manager"); a
+      // manager's node names its person. Branches are the node's own outputs.
+      if (typeof n.employeeId === 'string' && n.employeeId && n.employeeId !== MANAGER_ID) node.employeeId = n.employeeId;
+      const branches = normalizeBranches(n.branches);
+      if (branches.length) node.branches = branches;
+    }
+    // A step's own PC, overriding its person's runsOn ('' = the person's).
+    if (node.type === 'employee' || node.type === 'manager') node.runsOn = str(n.runsOn, 80).trim();
     if (node.type === 'decision') {
       const d = n.decision && typeof n.decision === 'object' ? n.decision : {};
       node.decision = {
@@ -303,6 +328,20 @@ export function normalizeFactory(input) {
   return out;
 }
 
+/** A manager node's branches: [{ id, name }], ids usable as output handles. */
+function normalizeBranches(list) {
+  const seen = new Set();
+  const out = [];
+  for (const b of (Array.isArray(list) ? list : []).slice(0, LIMITS.branches)) {
+    if (!b || typeof b !== 'object') continue;
+    let id = typeof b.id === 'string' && ID_RE.test(b.id) && !RESERVED_HANDLES.has(b.id) ? b.id : genId('b_');
+    while (seen.has(id)) id = genId('b_');
+    seen.add(id);
+    out.push({ id, name: str(b.name, LIMITS.label).trim() });
+  }
+  return out;
+}
+
 function normalizeChoices(list) {
   const seen = new Set();
   const out = [];
@@ -318,12 +357,19 @@ function normalizeChoices(list) {
 
 // ─── Skeleton ───
 
-/** The smallest factory that validates: Start -> Manager -> (finish) End. */
+/** The smallest factory that validates: Start -> Director -> (finish) End. */
 /**
  * A run's usage limits, cleaned.
  *   pauseAt5h, pauseAtWeek  pause when the 5-hour / weekly window reaches this % (50-100)
  *   maxParallel             at most this many people working at once (0: no limit)
  *   oneAtATimeAbove         above this % of the 5-hour window, one at a time (0: off)
+ *   paceOnly                reaching pauseAt pauses only when ahead of pace: the
+ *                           window's used % above the % of its time passed (off:
+ *                           today's behaviour, pause as soon as it is reached)
+ *   paceCeiling             with paceOnly, always pause at this % (50-100, default 100)
+ *   paceResumeBehind        with paceOnly, a run paused for being ahead resumes before
+ *                           the reset once every window is this many points behind
+ *                           pace (1-50); 0 (default): it waits for the reset
  */
 export function normalizeLimits(l) {
   const x = l && typeof l === 'object' ? l : {};
@@ -334,16 +380,71 @@ export function normalizeLimits(l) {
     pauseAtWeek: pct(x.pauseAtWeek, 50, 100),
     maxParallel: Number.isFinite(n) && n > 0 ? Math.min(20, n) : 0,
     oneAtATimeAbove: pct(x.oneAtATimeAbove, 10, 0),
+    paceOnly: x.paceOnly === true,
+    paceCeiling: pct(x.paceCeiling, 50, 100),
+    paceResumeBehind: (() => { const r = Math.round(Number(x.paceResumeBehind)); return Number.isFinite(r) && r > 0 ? Math.min(50, r) : 0; })(),
   };
+}
+
+/** How long each usage window is, in ms. */
+export const USAGE_WINDOW_MS = { fiveHour: 5 * 3600e3, week: 7 * 86400e3 };
+
+/**
+ * The % of a usage window's time that has passed, from when it resets
+ * (null when that is not known).
+ */
+export function windowTimePct(w, kind, now = Date.now()) {
+  const len = USAGE_WINDOW_MS[kind];
+  const at = Date.parse(w?.resetsAt || '');
+  if (!len || !Number.isFinite(at)) return null;
+  return Math.min(100, Math.max(0, (1 - (at - now) / len) * 100));
+}
+
+/**
+ * Whether a usage window is over a run's line. Without paceOnly: at or past
+ * the pause line. With it: past the line and ahead of pace (used % above the
+ * % of time passed), or at the ceiling whatever the pace; past the line with
+ * no reset time to judge pace by, it pauses as before.
+ */
+export function usageOver(w, kind, limits, now = Date.now()) {
+  if (!w || !Number.isFinite(Number(w.utilization))) return false;
+  const L = normalizeLimits(limits);
+  const at = kind === 'week' ? L.pauseAtWeek : L.pauseAt5h;
+  const used = Number(w.utilization);
+  if (used < at) return false;
+  if (!L.paceOnly) return true;
+  if (used >= Math.max(at, L.paceCeiling)) return true;
+  const t = windowTimePct(w, kind, now);
+  return t === null ? true : used > t;
+}
+
+/**
+ * May a run paused by the usage limit resume before the reset? Only with
+ * paceOnly and paceResumeBehind set, and only when every window is either
+ * under its line or, below the ceiling, at least paceResumeBehind points
+ * behind pace. The gap between pausing (ahead of pace) and resuming (that far
+ * behind) is what keeps it from pausing and resuming on every reading.
+ */
+export function usageResumable(u, limits, now = Date.now()) {
+  const L = normalizeLimits(limits);
+  if (!L.paceOnly || !L.paceResumeBehind || !u) return false;
+  return [['fiveHour', u.fiveHour, L.pauseAt5h], ['week', u.week, L.pauseAtWeek]].every(([kind, w, at]) => {
+    if (!w || !Number.isFinite(Number(w.utilization))) return true;
+    const used = Number(w.utilization);
+    if (used < at) return true;
+    if (used >= Math.max(at, L.paceCeiling)) return false;
+    const t = windowTimePct(w, kind, now);
+    return t !== null && used <= t - L.paceResumeBehind;
+  });
 }
 
 export function skeletonFactory(name = 'New factory') {
   return normalizeFactory({
     name,
-    roster: [{ id: MANAGER_ID, name: 'Manager', persona: DEFAULT_MANAGER_PERSONA, memory: 'keep' }],
+    roster: [{ id: MANAGER_ID, name: 'Director', persona: DEFAULT_MANAGER_PERSONA, memory: 'keep' }],
     nodes: [
       { id: 'start', type: 'start', label: 'Task', position: { x: 0, y: 0 } },
-      { id: 'manager', type: 'manager', label: 'Manager', position: { x: 0, y: 120 } },
+      { id: 'manager', type: 'manager', label: 'Director', position: { x: 0, y: 120 } },
       { id: 'end', type: 'end', label: 'Result', position: { x: 0, y: 260 } },
     ],
     edges: [
@@ -359,7 +460,11 @@ export function skeletonFactory(name = 'New factory') {
 export function outputsOf(node) {
   switch (node?.type) {
     case 'start': case 'employee': case 'join': return ['out'];
-    case 'manager': return ['out', 'finish'];
+    case 'manager': {
+      // With branches, each is an output; without, the one "out" as before.
+      const b = branchesOf(node);
+      return b.length ? [...b.map(x => x.id), 'finish'] : ['out', 'finish'];
+    }
     case 'decision': {
       const d = node.decision || {};
       if (d.kind === 'yesno') return ['yes', 'no'];
@@ -372,9 +477,180 @@ export function outputsOf(node) {
   }
 }
 
-/** Which outputs must be wired. Manager's 'out' is optional (it may only Finish). */
+/** Which outputs must be wired. Director's 'out' is optional (it may only Finish). */
 export function requiredOutputsOf(node) {
-  return node?.type === 'manager' ? ['finish'] : outputsOf(node);
+  if (node?.type !== 'manager') return outputsOf(node);
+  return [...branchesOf(node).map(x => x.id), 'finish'];
+}
+
+// ─── Old defaults, read as today's word ───
+//
+// Until branches the top role was called the Manager, and every factory made
+// then stores that word: the top person's name "Manager", its node's label
+// "Manager" (or "Manager: something"), and a default persona that begins
+// "You are the Manager of this factory". Nothing stored is rewritten (and a
+// journal folds as it did); wherever one of these is SHOWN or put into a
+// message it is read through these, so a person reads "Director" everywhere.
+// A name the person chose themselves is kept as it is. One rule, used by the
+// server, the web editor (which bundles this file) and, in Kotlin, the app.
+
+/** The name to show for a roster entry. */
+export function shownName(person) {
+  if (!person) return '';
+  if (person.id === MANAGER_ID && (person.name || '').trim() === 'Manager') return 'Director';
+  return person.name || '';
+}
+
+/** The label to show for a node (only the Director's own node is ever changed). */
+export function shownLabel(node) {
+  const label = (node && node.label) || '';
+  if (!node || node.type !== 'manager' || node.employeeId) return label;
+  if (label.trim() === 'Manager') return 'Director';
+  const m = /^Manager(\s*:)/.exec(label);
+  return m ? 'Director' + label.slice('Manager'.length) : label;
+}
+
+/** A persona as shown or sent: the old default's opening sentence says Director. */
+export function shownPersona(text) {
+  const s = typeof text === 'string' ? text : '';
+  return s.startsWith('You are the Manager of this factory.') ? 'You are the Director of this factory.' + s.slice('You are the Manager of this factory.'.length) : s;
+}
+
+/** A factory as shown: the same definition with the old default words read as today's. Never saved over the stored one by the server. */
+export function shownFactory(f) {
+  if (!f || typeof f !== 'object') return f;
+  return {
+    ...f,
+    roster: Array.isArray(f.roster) ? f.roster.map(p => (p && p.id === MANAGER_ID ? { ...p, name: shownName(p), persona: shownPersona(p.persona) } : p)) : f.roster,
+    nodes: Array.isArray(f.nodes) ? f.nodes.map(n => (n && n.type === 'manager' && !n.employeeId && n.label !== shownLabel(n) ? { ...n, label: shownLabel(n) } : n)) : f.nodes,
+  };
+}
+
+/** A manager node's branches ([] for every other node, and for a node without any). */
+export function branchesOf(node) {
+  return node?.type === 'manager' && Array.isArray(node.branches) ? node.branches : [];
+}
+
+/** Roster id of the person at an agent node: the Director's node is "manager". */
+export function rosterOfNode(node) {
+  if (!node) return '';
+  if (node.type === 'manager') return node.employeeId || MANAGER_ID;
+  if (node.type === 'employee') return node.employeeId || '';
+  return '';
+}
+
+/**
+ * Who manages what (docs/factory-branches.md). Walks from the Director's
+ * node: each manager node's branches, the nodes in each, and the managers
+ * found inside them (their own branches are theirs, not their parent's).
+ * A node without branches has the single branch "out", so a factory from
+ * before branches is a Director with one branch holding everything.
+ *
+ *   uses        does this factory use managers or branches at all
+ *   director    the Director's node id ('' when there is none)
+ *   managers    Map nodeId -> { nodeId, rosterId, parent, parentBranch,
+ *               branches: [{ id, name, edgeId, nodes: [ids], closes }] }
+ *   nodeBranch  Map nodeId -> { home, id }: the branch a node sits in
+ *   problems    [{ code: 'branch-escapes' | 'branch-shared', home, branch, nodeId }]
+ */
+export function branchTree(f) {
+  const nodes = new Map(f.nodes.map(n => [n.id, n]));
+  const out = new Map();
+  for (const e of f.edges) {
+    if (e.kind !== 'flow' || !nodes.has(e.source) || !nodes.has(e.target)) continue;
+    if (!out.has(e.source)) out.set(e.source, []);
+    out.get(e.source).push(e);
+  }
+  const managers = new Map(), nodeBranch = new Map(), problems = [];
+  const director = f.nodes.find(n => n.type === 'manager' && !n.employeeId);
+  const uses = f.nodes.some(n => n.type === 'manager' && (n.employeeId || branchesOf(n).length));
+  if (!director) return { uses, director: '', managers, nodeBranch, problems };
+  managers.set(director.id, { nodeId: director.id, rosterId: MANAGER_ID, parent: null, parentBranch: '', branches: [] });
+  const queue = [director];
+  while (queue.length) {
+    const M = queue.shift();
+    const info = managers.get(M.id);
+    const list = branchesOf(M).length ? branchesOf(M) : [{ id: 'out', name: '' }];
+    for (const b of list) {
+      const first = (out.get(M.id) || []).find(e => e.sourceHandle === b.id);
+      const br = { id: b.id, name: b.name || '', edgeId: first ? first.id : '', nodes: [], closes: false };
+      info.branches.push(br);
+      if (!first) continue;
+      const seen = new Set(), stack = [first.target];
+      while (stack.length) {
+        const id = stack.pop();
+        if (id === M.id) { br.closes = true; continue; }
+        if (seen.has(id)) continue;
+        seen.add(id);
+        const n = nodes.get(id);
+        if (n.type === 'manager') {
+          if (managers.has(id)) { problems.push({ code: 'branch-escapes', home: M.id, branch: b.id, nodeId: id }); continue; }
+          managers.set(id, { nodeId: id, rosterId: rosterOfNode(n), parent: M.id, parentBranch: b.id, branches: [] });
+          nodeBranch.set(id, { home: M.id, id: b.id });
+          br.nodes.push(id);
+          queue.push(n);
+          // Its branches are its own; this branch goes on from its Finish.
+          for (const e of out.get(id) || []) if (e.sourceHandle === 'finish') stack.push(e.target);
+          continue;
+        }
+        if (n.type === 'end' || n.type === 'start') { problems.push({ code: 'branch-escapes', home: M.id, branch: b.id, nodeId: id }); continue; }
+        const at = nodeBranch.get(id);
+        if (at && (at.home !== M.id || at.id !== b.id)) { problems.push({ code: 'branch-shared', home: M.id, branch: b.id, nodeId: id, other: at }); continue; }
+        nodeBranch.set(id, { home: M.id, id: b.id });
+        br.nodes.push(id);
+        for (const e of out.get(id) || []) stack.push(e.target);
+      }
+    }
+  }
+  return { uses, director: director.id, managers, nodeBranch, problems };
+}
+
+/** The roster ids in a manager's department: its branches' people, nested departments included. */
+export function departmentOf(f, tree, managerNodeId) {
+  const nodes = new Map(f.nodes.map(n => [n.id, n]));
+  const people = new Set();
+  const walk = (id) => {
+    const m = tree.managers.get(id);
+    if (!m) return;
+    for (const b of m.branches) for (const nid of b.nodes) {
+      const n = nodes.get(nid);
+      const who = rosterOfNode(n);
+      if (who) people.add(who);
+      if (n.type === 'decision' && n.decision.answeredBy) people.add(n.decision.answeredBy);
+      if (n.type === 'manager') walk(nid);
+    }
+  };
+  walk(managerNodeId);
+  people.delete(tree.managers.get(managerNodeId)?.rosterId);
+  return people;
+}
+
+/**
+ * The node of the manager a person answers to ('' for the Director, who
+ * answers to the person): the nearest manager above them that has branches,
+ * which is where the engine takes their escalation. A manager without
+ * branches is passed over (it runs its one loop like any step).
+ */
+export function managerNodeOf(f, tree, rosterId) {
+  if (!rosterId || rosterId === MANAGER_ID) return '';
+  const nodes = new Map(f.nodes.map(n => [n.id, n]));
+  const up = (id) => {
+    while (id && id !== tree.director && !branchesOf(nodes.get(id)).length) id = tree.managers.get(id)?.parent || tree.director;
+    return id || tree.director;
+  };
+  for (const n of f.nodes) {
+    if (rosterOfNode(n) !== rosterId) continue;
+    if (n.type === 'manager') { const m = tree.managers.get(n.id); if (m) return m.parent ? up(m.parent) : ''; continue; }
+    const at = tree.nodeBranch.get(n.id);
+    if (at) return up(at.home);
+  }
+  return tree.director;
+}
+
+/** The manager node a person sits on, if they are the Director or a manager ('' otherwise). */
+export function ownManagerNode(f, rosterId) {
+  const n = f.nodes.find(x => x.type === 'manager' && rosterOfNode(x) === rosterId);
+  return n ? n.id : '';
 }
 
 /** Flow edges whose source and target both exist, as adjacency lists. */
@@ -476,8 +752,11 @@ export function forkRegion(f, graph, forkNode, joinId) {
  * Pass { skills: Set<string> } (the names known on this machine) to be warned
  * about mentioned skills that are not among them. Only a warning: factories
  * are global and a project may bring the skill itself.
+ * Pass { knownWorkers: [{ id, name }] | string[] } (the PCs this server knows)
+ * to be warned about a runsOn naming none of them. A warning, not an error:
+ * a PC may be away while the factory is edited.
  */
-export function validateFactory(input, { skills = null } = {}) {
+export function validateFactory(input, { skills = null, knownWorkers = null } = {}) {
   const f = normalizeFactory(input);
   const errors = [], warnings = [];
   const err = (code, message, fix, at = {}) => errors.push({ code, message, fix, ...at });
@@ -485,11 +764,14 @@ export function validateFactory(input, { skills = null } = {}) {
 
   const nodes = new Map(f.nodes.map(n => [n.id, n]));
   const roster = new Map(f.roster.map(r => [r.id, r]));
-  const label = n => (n ? (n.label || n.type) : '?');
+  // A node as a person reads it: its label as shown, else its person's name
+  // as shown, else the word for its kind (never the stored type or old word).
+  const KIND = { start: 'Start', end: 'End', employee: 'A step', decision: 'A decision', join: 'A Join', ask: 'An "Ask me"', wait: 'A Wait' };
+  const label = n => (n ? (shownLabel(n) || shownName(roster.get(rosterOfNode(n))) || (n.type === 'manager' ? (n.employeeId ? 'A manager' : 'The Director') : KIND[n.type] || n.type)) : '?');
 
   // ── Roster ──
   const managerEntry = roster.get(MANAGER_ID);
-  if (!managerEntry) err('roster-no-manager', 'The roster has no Manager.', 'Add the Manager back to the roster.');
+  if (!managerEntry) err('roster-no-manager', 'The roster has no Director.', 'Add the Director back to the roster.');
   const names = new Map();
   for (const r of f.roster) {
     if (!r.name) err('roster-unnamed', 'An employee has no name.', 'Give every employee a name.', { employeeId: r.id });
@@ -511,28 +793,48 @@ export function validateFactory(input, { skills = null } = {}) {
 
   // ── Nodes ──
   const byType = t => f.nodes.filter(n => n.type === t);
-  const starts = byType('start'), managers = byType('manager'), ends = byType('end');
+  // The Director's node is the one manager node naming nobody; the others are managers' nodes.
+  const starts = byType('start'), managers = byType('manager').filter(n => !n.employeeId), ends = byType('end');
   if (starts.length !== 1) err(starts.length ? 'start-many' : 'start-missing',
     starts.length ? 'There is more than one Start.' : 'There is no Start.',
-    starts.length ? 'Keep one Start and delete the others.' : 'Add a Start node and connect it to the Manager.',
+    starts.length ? 'Keep one Start and delete the others.' : 'Add a Start node and connect it to the Director.',
     starts.length > 1 ? { nodeIds: starts.map(n => n.id) } : {});
   if (managers.length !== 1) err(managers.length ? 'manager-many' : 'manager-missing',
-    managers.length ? 'There is more than one Manager node.' : 'There is no Manager node.',
-    managers.length ? 'A factory has exactly one Manager. Delete the extra ones.' : 'Add the Manager node.',
+    managers.length ? 'There is more than one Director node.' : 'There is no Director node.',
+    managers.length ? 'A factory has exactly one Director. Delete the extra ones.' : 'Add the Director node.',
     managers.length > 1 ? { nodeIds: managers.map(n => n.id) } : {});
   if (ends.length !== 1) err(ends.length ? 'end-many' : 'end-missing',
     ends.length ? 'There is more than one End.' : 'There is no End.',
-    ends.length ? 'Keep one End and delete the others.' : 'Add an End node and connect the Manager\'s Finish to it.',
+    ends.length ? 'Keep one End and delete the others.' : 'Add an End node and connect the Director\'s Finish to it.',
     ends.length > 1 ? { nodeIds: ends.map(n => n.id) } : {});
 
-  const usedEmployees = new Set();
+  const usedEmployees = new Set(), usedManagers = new Set();
   for (const n of f.nodes) {
     if (!NODE_TYPES.includes(n.type)) { err('node-unknown-type', `"${label(n)}" is not a known kind of node.`, 'Delete it and add the node again.', { nodeId: n.id }); continue; }
     if (n.type === 'employee') {
       const r = roster.get(n.employeeId);
       if (!n.employeeId || !r) err('employee-unassigned', `"${label(n)}" has no employee assigned.`, 'Pick someone from the roster for this node.', { nodeId: n.id });
-      else if (r.id === MANAGER_ID) err('employee-is-manager', `"${label(n)}" uses the Manager as an employee.`, 'Route to the Manager node instead, or pick another employee.', { nodeId: n.id });
-      else usedEmployees.add(r.id);
+      else if (r.id === MANAGER_ID) err('employee-is-manager', `"${label(n)}" uses the Director as an employee.`, 'Route to the Director node instead, or pick another employee.', { nodeId: n.id });
+      else {
+        usedEmployees.add(r.id);
+        if (r.role === 'manager') err('manager-on-step', `"${r.name}" is a manager but "${label(n)}" is an ordinary step.`, 'Make this step their manager node (so it can have branches), or switch their manager role off.', { nodeId: n.id, employeeId: r.id });
+      }
+    }
+    if (n.type === 'manager' && n.employeeId) {
+      const r = roster.get(n.employeeId);
+      if (!r) err('employee-unassigned', `"${label(n)}" has no employee assigned.`, 'Pick someone from the roster for this node.', { nodeId: n.id });
+      else {
+        if (usedManagers.has(r.id)) err('manager-node-many', `"${r.name}" has more than one manager node.`, 'A manager sits on one node; its branches start there. Delete the extra one.', { nodeId: n.id, employeeId: r.id });
+        usedManagers.add(r.id);
+        usedEmployees.add(r.id);
+        // The role cannot go while the node still runs a department.
+        if (r.role !== 'manager') err('manager-role-off', `"${r.name}" is not a manager any more, but "${label(n)}" still ${branchesOf(n).length ? 'has branches' : 'is a manager node'}.`, 'Remove its branches and make it an ordinary step first, or keep the manager role on.', { nodeId: n.id, employeeId: r.id });
+        if (!branchesOf(n).length) warn('manager-no-branches', `"${r.name}" is a manager with no branches.`, 'Add a branch for the work it runs, or make it an ordinary employee.', { nodeId: n.id, employeeId: r.id });
+        if (r.memory === 'fresh') warn('manager-fresh-memory', `"${r.name}" is a manager with Memory set to "fresh", so it forgets what its branches did between returns.`, 'Set its Memory to "keep".', { employeeId: r.id });
+      }
+    }
+    for (const b of branchesOf(n)) {
+      if (!b.name) err('branch-unnamed', `A branch of "${label(n)}" has no name.`, 'Name every branch.', { nodeId: n.id, handle: b.id });
     }
     if (n.type === 'decision') {
       const d = n.decision;
@@ -566,27 +868,32 @@ export function validateFactory(input, { skills = null } = {}) {
 
   // ── Edges ──
   const handleUse = new Map(); // "node|handle" -> [edges]
+  const noteEdges = [];
   for (const e of f.edges) {
     const s = nodes.get(e.source), t = nodes.get(e.target);
     if (!s || !t) { err('edge-dangling', 'A connection points at a node that no longer exists.', 'Delete the connection.', { edgeId: e.id }); continue; }
     if (e.kind === 'note') {
       if (!AGENT_TYPES.includes(s.type) || !AGENT_TYPES.includes(t.type))
-        err('note-not-agents', `A note from "${label(s)}" to "${label(t)}" must go between employees or the Manager.`, 'Connect notes only between people.', { edgeId: e.id });
+        err('note-not-agents', `A note from "${label(s)}" to "${label(t)}" must go between employees or the Director.`, 'Connect notes only between people.', { edgeId: e.id });
       if (e.source === e.target) err('note-self', `"${label(s)}" sends a note to itself.`, 'Delete the note.', { edgeId: e.id });
+      noteEdges.push(e);
       continue;
     }
-    if (t.type === 'start') err('edge-into-start', `"${label(s)}" connects back into Start.`, 'Route it to the Manager instead.', { edgeId: e.id });
+    if (t.type === 'start') err('edge-into-start', `"${label(s)}" connects back into Start.`, 'Route it to the Director instead.', { edgeId: e.id });
     if (s.type === 'end') { err('edge-out-of-end', 'End cannot lead anywhere.', 'Delete this connection.', { edgeId: e.id }); continue; }
     if (!outputsOf(s).includes(e.sourceHandle)) {
       err('edge-bad-handle', `A connection leaves "${label(s)}" from an output it does not have.`, 'Delete it and connect from one of the node\'s outputs.', { edgeId: e.id });
       continue;
     }
-    if (s.type === 'start' && t.type !== 'manager') err('start-not-manager', 'Start must lead to the Manager.', 'Connect Start to the Manager node.', { edgeId: e.id });
-    if (e.sourceHandle === 'finish' && t.type !== 'end') err('finish-not-end', 'The Manager\'s Finish must lead to End.', 'Connect Finish to End.', { edgeId: e.id });
+    if (s.type === 'start' && (t.type !== 'manager' || t.employeeId)) err('start-not-manager', 'Start must lead to the Director.', 'Connect Start to the Director node.', { edgeId: e.id });
+    if (e.sourceHandle === 'finish' && s.employeeId) {
+      // A manager finishes to its own manager; only the Director's Finish ends the run.
+      if (t.type !== 'manager') err('finish-not-parent', `The Finish of "${label(s)}" must go back to its own manager.`, 'Connect its Finish to the node of the manager (or the Director) whose branch it is in.', { edgeId: e.id });
+    } else if (e.sourceHandle === 'finish' && t.type !== 'end') err('finish-not-end', 'The Director\'s Finish must lead to End.', 'Connect Finish to End.', { edgeId: e.id });
     if (e.sourceHandle !== 'finish' && t.type === 'end' && s.type !== 'manager')
-      err('end-not-via-manager', `"${label(s)}" goes straight to End. The Manager always decides the end.`, 'Route it to the Manager; it finishes from there.', { edgeId: e.id });
-    if (e.sourceHandle === 'out' && s.type === 'manager' && t.type === 'end')
-      err('end-not-via-finish', 'The Manager reaches End through its Finish output only.', 'Delete this connection; Finish already goes to End.', { edgeId: e.id });
+      err('end-not-via-manager', `"${label(s)}" goes straight to End. The Director always decides the end.`, 'Route it to the Director; it finishes from there.', { edgeId: e.id });
+    if (e.sourceHandle !== 'finish' && s.type === 'manager' && t.type === 'end')
+      err('end-not-via-finish', 'The Director reaches End through its Finish output only.', 'Delete this connection; Finish already goes to End.', { edgeId: e.id });
     const k = e.source + '|' + e.sourceHandle;
     if (!handleUse.has(k)) handleUse.set(k, []);
     handleUse.get(k).push(e);
@@ -600,8 +907,10 @@ export function validateFactory(input, { skills = null } = {}) {
   for (const n of f.nodes) {
     for (const h of requiredOutputsOf(n)) {
       if (!handleUse.has(n.id + '|' + h)) {
-        const what = n.type === 'decision' ? `the answer "${handleLabel(n, h)}"` : n.type === 'ask' ? `the reply "${handleLabel(n, h)}"` : n.type === 'wait' && h !== 'out' ? `its "${handleLabel(n, h)}" route` : h === 'finish' ? 'its Finish' : 'its output';
-        err('output-unwired', `"${label(n)}" has nowhere to go for ${what}.`, 'Connect it to the next step.', { nodeId: n.id, handle: h });
+        const br = branchesOf(n).find(b => b.id === h);
+      if (br) { err('output-unwired', `The branch "${br.name || h}" of "${label(n)}" leads nowhere.`, 'Connect it to the first step of that branch.', { nodeId: n.id, handle: h }); continue; }
+      const what = n.type === 'decision' ? `the answer "${handleLabel(n, h)}"` : n.type === 'ask' ? `the reply "${handleLabel(n, h)}"` : n.type === 'wait' && h !== 'out' ? `its "${handleLabel(n, h)}" route` : h === 'finish' ? 'its Finish' : 'its output';
+        err('output-unwired', `"${label(n)}" has nowhere to go for ${what}.`, h === 'finish' && n.type === 'manager' ? (n.employeeId ? 'Connect its Finish to its own manager: the node of the manager (or the Director) whose branch it is in.' : 'Connect its Finish to End.') : 'Connect it to the next step.', { nodeId: n.id, handle: h });
       }
     }
   }
@@ -634,13 +943,17 @@ export function validateFactory(input, { skills = null } = {}) {
       }
       for (const id of stuck) {
         if (inLoop.has(id)) continue;
-        err('cannot-finish', `There is no way to finish from "${label(nodes.get(id))}".`, 'Connect it onward so the flow can get back to the Manager.', { nodeId: id });
+        err('cannot-finish', `There is no way to finish from "${label(nodes.get(id))}".`, 'Connect it onward so the flow can get back to the Director.', { nodeId: id });
       }
     }
   }
 
   // Every cycle must pass through a limited edge: drop them and nothing may loop.
-  const unlimited = flowGraph(f, { exclude: e => e.maxRounds > 0 });
+  // A branch is the exception: its manager decides each round (and cannot
+  // finish while it is out), so the way out of a manager node into a branch
+  // needs no limit. Loops inside the branch still do.
+  const isBranchEdge = e => branchesOf(nodes.get(e.source)).some(b => b.id === e.sourceHandle);
+  const unlimited = flowGraph(f, { exclude: e => e.maxRounds > 0 || isBranchEdge(e) });
   for (const c of cycles(unlimited)) {
     err('loop-no-limit', `The loop through ${c.map(id => `"${label(nodes.get(id))}"`).join(', ')} has no round limit.`,
       'Set a round limit on the connection that goes back round this loop.', { nodeIds: c });
@@ -704,12 +1017,94 @@ export function validateFactory(input, { skills = null } = {}) {
     }
   }
 
+  // ── Managers, departments and branches (docs/factory-branches.md) ──
+  // Only for a factory that uses them: one from before is a Director with a
+  // single branch and is judged exactly as it always was.
+  const tree = branchTree(f);
+  if (tree.uses && tree.director) {
+    const branchName = (home, id) => {
+      const b = branchesOf(nodes.get(home)).find(x => x.id === id);
+      return b ? (b.name || id) : label(nodes.get(home));
+    };
+    const seenProblem = new Set();
+    for (const p of tree.problems) {
+      const k = p.code + '|' + p.nodeId + '|' + p.home + '|' + p.branch;
+      if (seenProblem.has(k)) continue;
+      seenProblem.add(k);
+      const n = nodes.get(p.nodeId), home = nodes.get(p.home);
+      if (p.code === 'branch-shared') {
+        err('branch-shared', `"${label(n)}" is in two branches: "${branchName(p.other.home, p.other.id)}" and "${branchName(p.home, p.branch)}".`, 'A step belongs to one branch. Give each branch its own steps.', { nodeId: n.id });
+      } else {
+        err('branch-escapes', `The branch "${branchName(p.home, p.branch)}" of "${label(home)}" reaches "${label(n)}" instead of coming back to "${label(home)}".`, `A branch ends back at the node it started from. Route it to "${label(home)}".`, { nodeId: home.id, handle: p.branch });
+      }
+    }
+    for (const m of tree.managers.values()) {
+      const node = nodes.get(m.nodeId);
+      for (const b of m.branches) {
+        if (b.edgeId && !b.closes && branchesOf(node).length) err('branch-open', `The branch "${b.name || b.id}" of "${label(node)}" never comes back to it.`, `Connect the branch's last step back to "${label(node)}".`, { nodeId: node.id, handle: b.id });
+      }
+      if (m.parent) {
+        const fin = f.edges.find(e => e.kind === 'flow' && e.source === m.nodeId && e.sourceHandle === 'finish');
+        if (fin && nodes.get(fin.target)?.type === 'manager' && fin.target !== m.parent)
+          err('finish-not-parent', `The Finish of "${label(node)}" must go back to "${label(nodes.get(m.parent))}", whose branch it is in.`, `Connect its Finish to "${label(nodes.get(m.parent))}".`, { edgeId: fin.id });
+      }
+    }
+    // A manager's notes stay in its own department (the Director's go anywhere).
+    for (const e of noteEdges) {
+      const s = nodes.get(e.source), t = nodes.get(e.target);
+      if (!s || !t || s.type !== 'manager' || !s.employeeId || !tree.managers.has(s.id)) continue;
+      const to = rosterOfNode(t);
+      if (to && !departmentOf(f, tree, s.id).has(to))
+        err('note-outside-department', `"${label(s)}" leaves a note for "${label(t)}", who is not in its department.`, 'A manager\'s notes go to its own department (nested departments included). Send this one from the Director, or remove it.', { edgeId: e.id });
+    }
+    // An employee belongs to one branch only.
+    const where = new Map(); // rosterId -> Map(branch key -> name)
+    const put = (who, at) => {
+      if (!where.has(who)) where.set(who, new Map());
+      where.get(who).set(at.home + '|' + at.id, branchName(at.home, at.id));
+    };
+    for (const n of f.nodes) {
+      const who = rosterOfNode(n);
+      const at = tree.nodeBranch.get(n.id);
+      if (!at) continue;
+      if (who && who !== MANAGER_ID) put(who, at);
+      // Whoever is named to answer a decision works in its branch too,
+      // unless it is the branch's own manager or one above it.
+      const ans = n.type === 'decision' ? n.decision.answeredBy : '';
+      if (ans && ans !== MANAGER_ID) {
+        let above = false;
+        for (let id = at.home; id && !above; id = tree.managers.get(id)?.parent) above = tree.managers.get(id)?.rosterId === ans;
+        if (!above) put(ans, at);
+      }
+    }
+    for (const [who, at] of where) {
+      if (at.size < 2) continue;
+      const names = [...at.values()];
+      err('employee-two-branches', `"${roster.get(who)?.name || who}" works in two branches: "${names[0]}" and "${names[1]}". An employee belongs to one branch only.`, 'Use a different employee in one of them (a copy with its own name will do).', { employeeId: who });
+    }
+  }
+
   // ── Who answers each decision ──
   for (const n of f.nodes) {
     if (n.type !== 'decision' || n.decision.answeredBy) continue;
     const origins = answerOrigins(g, nodes, n.id);
     if (origins.has('?')) {
       err('decision-needs-answerer', `"${label(n)}" does not follow an employee, so nobody is there to answer it.`, 'Choose who answers this decision.', { nodeId: n.id });
+    }
+  }
+
+  if (knownWorkers) {
+    const known = new Set();
+    for (const w of knownWorkers) {
+      if (typeof w === 'string') known.add(w.toLowerCase());
+      else if (w && typeof w === 'object') { if (w.id) known.add(String(w.id).toLowerCase()); if (w.name) known.add(String(w.name).toLowerCase()); }
+    }
+    const unknownPc = v => v && !known.has(v.toLowerCase());
+    for (const r of f.roster) {
+      if (unknownPc(r.runsOn)) warn('worker-unknown', `"${r.name || 'An employee'}" runs on "${r.runsOn}", a PC this server does not know.`, 'Join that PC as a worker, fix the name, or clear "Runs on" to run on this server.', { employeeId: r.id, worker: r.runsOn });
+    }
+    for (const n of f.nodes) {
+      if (unknownPc(n.runsOn)) warn('worker-unknown', `"${label(n)}" runs on "${n.runsOn}", a PC this server does not know.`, 'Join that PC as a worker, fix the name, or clear "Runs on" to use the person\'s own setting.', { nodeId: n.id, worker: n.runsOn });
     }
   }
 
@@ -783,7 +1178,7 @@ export function needsLayout(input) {
 
 /**
  * The flow edges that read top to bottom: every flow edge except the ones
- * that go back up a loop (found walking from Start, so the Manager sits under
+ * that go back up a loop (found walking from Start, so the Director sits under
  * Start and a review's way back counts as the loop). [[source, target]].
  */
 export function layoutEdges(input) {
@@ -833,9 +1228,116 @@ export function layoutFactory(input) {
   const rows = new Map();
   for (const n of f.nodes) { const l = layer.get(n.id) || 0; if (!rows.has(l)) rows.set(l, []); rows.get(l).push(n.id); }
   const pos = new Map();
-  for (const [l, ids] of rows) {
-    const width = ids.length * W + (ids.length - 1) * GAP;
-    ids.forEach((id, i) => pos.set(id, { x: Math.round(-width / 2 + i * (W + GAP)), y: l * (H + GAP) }));
+  const tree = branchTree(f);
+  if (!tree.uses) {
+    for (const [l, ids] of rows) {
+      const width = ids.length * W + (ids.length - 1) * GAP;
+      ids.forEach((id, i) => pos.set(id, { x: Math.round(-width / 2 + i * (W + GAP)), y: l * (H + GAP) }));
+    }
+    return { ...f, nodes: f.nodes.map(n => ({ ...n, position: pos.get(n.id) || { x: 0, y: 0 } })) };
   }
+  // With managers and branches: each department is a band of columns of its
+  // own (its manager on top, its branches side by side under it, departments
+  // inside it nested the same way), with room left for the frame the editor
+  // draws round it: padding, a title, the lanes its returns run in, and the
+  // extra height where a frame starts or ends. So no step of another
+  // department ever lies inside a frame.
+  const byId = new Map(f.nodes.map(n => [n.id, n]));
+  const rowOf = (id) => layer.get(id) || 0;
+  // A manager's node (not the Director's) is a department; the Director's branches are plain bands.
+  const isDept = (id) => { const n = byId.get(id); return !!n && n.type === 'manager' && !!n.employeeId && tree.managers.has(id); };
+  const pathOf = (id, guard = 0) => {
+    if (guard > 60) return [];
+    const at = tree.nodeBranch.get(id);
+    const own = isDept(id) ? ['dept:' + id] : [];
+    if (!at) return own;
+    const home = at.home === tree.director ? [] : pathOf(at.home, guard + 1);
+    const branch = branchesOf(byId.get(at.home)).length || at.home !== tree.director ? [at.home + '|' + at.id] : [];
+    return [...home, ...branch, ...own];
+  };
+  const mk = (key) => ({ key, own: [], kids: new Map(), dept: key.startsWith('dept:') ? key.slice(5) : '' });
+  const root = mk('');
+  for (const n of f.nodes) {
+    let band = root;
+    for (const k of pathOf(n.id)) { if (!band.kids.has(k)) band.kids.set(k, mk(k)); band = band.kids.get(k); }
+    band.own.push(n.id);
+  }
+  // Each department: its rows, and how many of its returns need a lane.
+  const allOf = (band) => [...band.own, ...[...band.kids.values()].flatMap(allOf)];
+  const flowEdges = f.edges.filter(e => e.kind === 'flow' && byId.has(e.source) && byId.has(e.target));
+  const FR_PAD = 26, FR_HEAD = 30, FR_LANE = 24, FR_AIR = 14;
+  const starts = new Map(), ends = new Map();   // row -> how many nested frames start / end there
+  const frameOf = (band) => {
+    for (const k of band.kids.values()) frameOf(k);
+    if (!band.dept) return;
+    const ids = allOf(band), inside = new Set(ids);
+    band.top = Math.min(...ids.map(rowOf)); band.bottom = Math.max(...ids.map(rowOf));
+    band.lanes = flowEdges.filter(e => inside.has(e.source) && inside.has(e.target) && rowOf(e.target) < rowOf(e.source)).length;
+    band.padL = FR_PAD + FR_AIR; band.padR = FR_PAD + FR_AIR + (band.lanes ? 30 + band.lanes * FR_LANE : 0);
+  };
+  frameOf(root);
+  const depthAt = (band, row, which, d = 0) => {
+    let best = band.dept && band[which] === row ? d + 1 : 0;
+    for (const k of band.kids.values()) best = Math.max(best, depthAt(k, row, which, band.dept && band[which] === row ? d + 1 : d));
+    return best;
+  };
+  const lastRow = Math.max(0, ...[...layer.values()]);
+  const yOf = [0];
+  for (let l = 0; l <= lastRow; l++) {
+    starts.set(l, depthAt(root, l, 'top')); ends.set(l, depthAt(root, l, 'bottom'));
+  }
+  for (let l = 1; l <= lastRow; l++) yOf[l] = yOf[l - 1] + H + GAP + ends.get(l - 1) * (FR_PAD + 18 + FR_AIR) + starts.get(l) * (FR_PAD + FR_HEAD + FR_AIR);
+  // Widths: a band's own steps that share rows with the bands inside it stand
+  // in a column beside them; the rest are centred over the whole band.
+  const rowsOf = (ids) => { const m = new Map(); for (const id of ids) { const l = rowOf(id); if (!m.has(l)) m.set(l, []); m.get(l).push(id); } return m; };
+  const widest = (ids) => Math.max(0, ...[...rowsOf(ids).values()].map(x => x.length * W + (x.length - 1) * GAP));
+  const widthOf = (band) => {
+    const kids = [...band.kids.values()];
+    kids.forEach(widthOf);
+    const kidRows = new Set(kids.flatMap(k => allOf(k).map(rowOf)));
+    band.side = band.own.filter(id => kidRows.has(rowOf(id)));
+    band.free = band.own.filter(id => !kidRows.has(rowOf(id)));
+    band.sideW = band.side.length ? widest(band.side) + GAP * 2 : 0;
+    band.kidsW = kids.reduce((a, k) => a + k.width, 0) + Math.max(0, kids.length - 1) * GAP * 2;
+    band.inner = Math.max(band.sideW + band.kidsW, widest(band.free), W);
+    // The Director's own column (Start, the Director, End) is a corridor
+    // between its branches when any of them holds a department, so the line
+    // from its Finish down to End crosses no frame.
+    if (band === root && kids.some(hasDept)) {
+      band.corridor = Math.max(widest(band.free), W);
+      band.inner = band.sideW + band.kidsW + GAP * 2 + band.corridor;
+    }
+    return (band.width = band.inner + (band.dept ? band.padL + band.padR : 0));
+  };
+  const hasDept = (band) => !!band.dept || [...band.kids.values()].some(hasDept);
+  const place = (band, left) => {
+    const x0 = left + (band.dept ? band.padL : 0);
+    if (band.corridor) {
+      // Half of the branches on each side of the Director's own column.
+      const kids = [...band.kids.values()];
+      const half = Math.ceil(kids.length / 2);
+      let x = x0;
+      for (const [l, ids] of rowsOf(band.side)) ids.forEach((id, i) => pos.set(id, { x: Math.round(x + i * (W + GAP)), y: yOf[l] }));
+      x += band.sideW;
+      for (const k of kids.slice(0, half)) { place(k, x); x += k.width + GAP * 2; }
+      for (const [l, ids] of rowsOf(band.free)) {
+        const width = ids.length * W + (ids.length - 1) * GAP;
+        ids.forEach((id, i) => pos.set(id, { x: Math.round(x + (band.corridor - width) / 2 + i * (W + GAP)), y: yOf[l] }));
+      }
+      x += band.corridor + GAP * 2;
+      for (const k of kids.slice(half)) { place(k, x); x += k.width + GAP * 2; }
+      return;
+    }
+    for (const [l, ids] of rowsOf(band.free)) {
+      const width = ids.length * W + (ids.length - 1) * GAP;
+      ids.forEach((id, i) => pos.set(id, { x: Math.round(x0 + (band.inner - width) / 2 + i * (W + GAP)), y: yOf[l] }));
+    }
+    let x = x0 + (band.inner - band.sideW - band.kidsW) / 2;
+    for (const [l, ids] of rowsOf(band.side)) ids.forEach((id, i) => pos.set(id, { x: Math.round(x + i * (W + GAP)), y: yOf[l] }));
+    x += band.sideW;
+    for (const k of band.kids.values()) { place(k, x); x += k.width + GAP * 2; }
+  };
+  widthOf(root);
+  place(root, -root.width / 2);
   return { ...f, nodes: f.nodes.map(n => ({ ...n, position: pos.get(n.id) || { x: 0, y: 0 } })) };
 }

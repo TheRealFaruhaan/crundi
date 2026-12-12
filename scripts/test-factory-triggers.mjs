@@ -100,7 +100,7 @@ const fr = await d.runNow(f.id);
 ok(!fr.ok && store.get(f.id).history[0].outcome === 'failed' && store.get(f.id).history[0].note === 'nope', 'run now: a run that cannot start is recorded with why');
 ok(d.preview({ kind: 'kanban', cr: { title: '{{card.title}}!' } }, { card: { title: 'X' } }).title === 'X!', 'preview: the CR as it would come out');
 
-// Needs cards: a "next card" chain does not wake a Manager with nothing to do.
+// Needs cards: a "next card" chain does not wake a Director with nothing to do.
 {
   const st = T.createTriggerStore(mkdtempSync(join(tmpdir(), 'factory-trg-needs-')));
   const runs = [];

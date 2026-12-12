@@ -28,6 +28,8 @@ class ChatsApi internal constructor(private val rpc: Rpc) {
         "project" to o.project, "title" to o.title, "model" to o.model, "effort" to o.effort,
         "permissionMode" to o.permissionMode, "skipPermissions" to o.skipPermissions,
         "sessionMode" to o.sessionMode, "resumeId" to o.resumeId,
+        // Only when a PC was picked: an older server never sees the field.
+        "where" to o.where?.takeIf { it.isNotEmpty() },
     )), null)
 
     /** Is the conversation a new chat would continue heavy (big or old)? Offer "start fresh" if so. */
@@ -52,11 +54,13 @@ class ChatsApi internal constructor(private val rpc: Rpc) {
     /** Stop: interrupt the turn (the desktop asks for a second tap). */
     suspend fun stop(id: String) { rpc.post(at(id, "interrupt")) }
 
-    /** Close the chat (ends its Claude). A factory's Manager refuses (ApiException 409). */
+    /** Close the chat (ends its Claude). A factory's Director refuses (ApiException 409). */
     suspend fun close(id: String) { rpc.post(at(id, "close")) }
 
-    /** Rename. Answers the title the server kept. */
+    /** A rename by the person: the title is theirs from then on (the server holds it against Claude's automatic titles). */
     suspend fun rename(id: String, title: String): String = rpc.post(at(id, "rename"), mapOf("title" to title)).str("title") ?: title
+    /** "Let Claude name it" (capability "title-by"): the person gives the title back. */
+    suspend fun autoTitle(id: String): mv.obitech.crundi.api.model.AutoTitle = rpc.read(rpc.post(at(id, "auto-title")), null)
 
     /** Allow a permission request. [always]: true (write the CLI's rule), "session" (this chat only), or null. */
     suspend fun allow(id: String, requestId: String, always: Any? = null, updatedInput: JsonObject? = null) {
@@ -139,16 +143,21 @@ class TerminalsApi internal constructor(private val rpc: Rpc) {
     /**
      * Open a terminal. [shell] true for a plain shell, otherwise Claude
      * ([sessionMode] continue/new/resume, [model], [skipPermissions]).
+     * [where]: null for this server, "worker:<id>" for a PC (a shell there runs in the project's folder on that PC).
      */
-    suspend fun create(project: String, shell: Boolean = false, cols: Int = 80, rows: Int = 30, title: String? = null, command: String? = null, sessionMode: String? = null, resumeId: String? = null, model: String? = null, skipPermissions: Boolean? = null): Created =
+    suspend fun create(project: String, shell: Boolean = false, cols: Int = 80, rows: Int = 30, title: String? = null, command: String? = null, sessionMode: String? = null, resumeId: String? = null, model: String? = null, skipPermissions: Boolean? = null, where: String? = null): Created =
         rpc.read(rpc.post("/api/terminals/create", mapOf(
             "project" to project, "shell" to shell, "cols" to cols, "rows" to rows, "title" to title, "command" to command,
             "sessionMode" to sessionMode, "resumeId" to resumeId, "model" to model, "skipPermissions" to skipPermissions,
+            "where" to where?.takeIf { it.isNotEmpty() },
         )), null)
 
     suspend fun close(id: String) { rpc.post(at(id, "close")) }
     suspend fun resize(id: String, cols: Int, rows: Int) { rpc.post(at(id, "resize"), mapOf("cols" to cols, "rows" to rows)) }
+    /** A rename by the person: the title is theirs from then on (the server holds it against Claude's automatic titles). */
     suspend fun rename(id: String, title: String): String = rpc.post(at(id, "rename"), mapOf("title" to title)).str("title") ?: title
+    /** "Let Claude name it" (capability "title-by"): the person gives the title back. */
+    suspend fun autoTitle(id: String): mv.obitech.crundi.api.model.AutoTitle = rpc.read(rpc.post(at(id, "auto-title")), null)
     suspend fun reorder(project: String, order: List<String>) { rpc.post("/api/terminals/reorder", mapOf("project" to project, "order" to order)) }
 
     // ─── Parked panes (a chat or terminal put away, kept to resume) ───

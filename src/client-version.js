@@ -69,6 +69,9 @@ export const MIN_CLIENT = Object.freeze({
 export const CAPABILITIES = Object.freeze([
   'handshake',
   'pairing',
+  // An app may sign in through the browser: /api/auth/app/start, the web
+  // page's "Sign in … on this computer?", /api/auth/app/poll (src/app-login.js).
+  'app-login',
   'mobile-push',
   // The phone app may hold its page's login itself and renew it for every
   // page it shows (POST /api/pair/page-login gives it one), instead of
@@ -90,6 +93,13 @@ export const CAPABILITIES = Object.freeze([
   // server ignores both and does a plain pause, so clients offer the choices
   // only when this is listed.
   'factory-pause-options',
+  // Factory run limits: a run's summary carries loops ([{ edgeId, from, to,
+  // maxRounds, used, reopened }]) and caps ({ maxMinutes, usedMinutes,
+  // maxHandoffs, handoffs }), and POST /api/factory-runs action 'runLimits'
+  // { id, edges: { edgeId: rounds, 0 = no limit }, maxMinutes, maxHandoffs }
+  // changes them for that run only. An older server answers "Unknown factory
+  // run action", so clients show the editor only when this is listed.
+  'factory-run-limits',
   // Factory secrets: a factory lists secrets it may use (settings.secrets,
   // ids only); POST /api/factory-runs action 'start' takes secretPins
   // ({ secretId: PIN }, kept in memory for that run), and POST /api/secrets
@@ -108,6 +118,64 @@ export const CAPABILITIES = Object.freeze([
   // one skips it (and drops queued firings). An older server drops the field,
   // so clients offer it only when this is listed.
   'trigger-needs-cards',
+  // Factory usage pacing: settings.limits.paceOnly, paceCeiling and
+  // paceResumeBehind (pause only when ahead of pace; resume so many points
+  // behind). An older server drops them and pauses at the line as before;
+  // clients show the controls only when the factory's limits carry paceOnly.
+  'factory-pace-limits',
+  // Server self-update says why it stopped: GET /api/update/status's update
+  // carries failure ({ version, reason, at }, or null) after an update that
+  // did not finish (not installed, or installed and not restarted), until the
+  // next one starts. reason is the whole sentence: clients show it as it is.
+  // An older server has no such field; its clients show nothing for it.
+  'update-failure',
+  // More than one desktop app attached as a native host at once: each keeps
+  // its own pages, tunnel and homepool endpoint; new pages go to the one used
+  // last (register-native-host may carry name, clientKind and version; a
+  // native-host-active message marks it used). browser_open on
+  // "desktop:<device>" and browser_drawer_open device pick one. An older
+  // server keeps one host, the last to register.
+  'browser-hosts',
+  // Workers (src/workers.js, specs/workers-protocol.md): GET/POST /api/workers
+  // (list, join codes, rename, allow switches, pause, labels, revoke, remove,
+  // history), the {type:"workers"} push, and worker-term-* terminal messages
+  // on the UI websocket. Owner only.
+  'workers',
+  // Who gave a chat or a terminal its title. Every pane in the session and
+  // terminal lists and in the state push carries titleBy: 'person' (typed by
+  // the person: held, no automatic title replaces it, and clients mark it as
+  // theirs), 'auto' (Claude's), 'unknown' (from a save made before this was
+  // recorded: held, not marked) or '' (nobody named it yet). "Let Claude name
+  // it": POST /api/ui-sessions/<id>/auto-title and
+  // /api/terminals/<id>/auto-title clear the hold and answer
+  // { ok, when: 'now' | 'next-turn', title }. A rename from a client
+  // (.../rename { title }) is the person's, as before. An older server has
+  // neither the field nor the routes: clients then show no mark and no
+  // "Let Claude name it".
+  'title-by',
+  // "Bring changes back" from a chat on a PC, looked at first and in the
+  // background (specs/workers-protocol.md, "Bringing work back: look, choose,
+  // cancel"): POST /api/workers actions 'chat-pull-preview' (what would come:
+  // rows with size, large and cache marks, ticked as last chosen),
+  // 'chat-pull-start' { leave, take } or { all: true } (answers at once; a
+  // second start joins the running one), 'chat-pull-status' (how it is going,
+  // or how the last one ended) and 'chat-pull-cancel'; progress and the result
+  // as {type:"pc-pull", id, pull} on the UI websocket and the SSE event
+  // 'pc-pull' { chat, pull }. An older server has only 'chat-pull', which
+  // answers when the pull is over.
+  'pc-pull',
+  // What Crundi keeps on a worker PC, and cleaning it up. POST /api/workers
+  // (owner): 'worker-storage' { id } starts a scan of that PC and answers at
+  // once with the last report and its time; 'worker-storage-status' { id }
+  // says how a scan or cleanup is going, or how the last one ended;
+  // 'worker-storage-clean' { id, copies, confirm, stale, caches } removes
+  // copies, finished or stale ones, and caches (a copy in use, or with work
+  // that was not brought back, only when confirmed by name). The fresh
+  // report and a cleanup's results arrive as {type:"worker-storage", id,
+  // storage} on the UI websocket and the SSE event 'worker-storage'. The
+  // shapes are in specs/workers-protocol.md ("Storage"). A worker without
+  // the cap "storage" answers that the PC app needs an update.
+  'worker-storage',
   // Urgent alerts carry alertId; the phone reports what happened to one
   // (POST /api/alerts/answer: ringing with ringMs, attended, dismissed,
   // snoozed with minutes) and alert_user waits for it. An older server sends
@@ -301,6 +369,18 @@ export const CAPABILITIES = Object.freeze([
   // socket /api/homepool/node. A client shows Settings › Homepool and "Share
   // this connection" only when this is listed.
   'homepool',
+  // Managers, departments and branches in factories (docs/factory-branches.md).
+  // A definition may carry: on a roster entry role: 'manager' and department;
+  // on a node of type 'manager' employeeId (a manager's own node; the
+  // Director's has none) and branches: [{ id, name }], each an output handle
+  // of that node. A run's summary carries branches: [{ nodeId, rosterId,
+  // name, status, unread, list: [{ id, name, out, round }] }], a token may be
+  // 'idle' (a manager waiting for its branches) and carry branch: { home,
+  // id, round }, and factory_handoff takes send: [{ branch, message }]. All
+  // optional: a factory without them is stored and run exactly as before.
+  // An older server drops those fields when saving and runs no branches, so
+  // a client offers the manager role and branches only when this is listed.
+  'factory-branches',
 ]);
 
 const KINDS = new Set(Object.keys(MIN_CLIENT));

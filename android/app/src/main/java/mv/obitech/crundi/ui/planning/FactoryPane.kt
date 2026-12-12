@@ -122,13 +122,215 @@ internal object LiveRun {
         if (r.status in stopped) return emptyList()
         return r.tokens.filter { it.status == "work" || it.status == "answer" }.map { t ->
             val e = r.employees[t.employeeId]
-            val name = t.employee.ifEmpty { e?.name?.ifEmpty { null } ?: r.snapshot?.roster?.firstOrNull { it.id == t.employeeId }?.name ?: "Someone" }
+            val name = t.employee.ifEmpty { e?.name?.ifEmpty { null } ?: FactoryEdit.shownName(r.snapshot?.roster?.firstOrNull { it.id == t.employeeId }).ifEmpty { "Someone" } }
             val what = when {
-                e?.held == true -> "Held by the Manager"
+                e?.held == true -> "Held by the Director"
                 t.job != null -> "Job: " + first(t.job, 50)
                 else -> e?.activity?.text?.ifEmpty { null } ?: if (t.status == "answer") "Deciding" else "Starting"
-            }
+            } + (branchOf(r, t)?.let { " ($it)" } ?: "")
             Worker(t.id, t.nodeId, name, what, e?.activity?.state.orEmpty(), e?.chatId.orEmpty(), t.blocked)
+        }
+    }
+
+    // ─── Managers and their branches ('factory-branches'; an older server sends none of it) ───
+
+    /** Where one branch stands, as its manager's node says it (the web's branchStateText); [at]: the step(s) its work is at while it is out. */
+    fun branchLine(b: mv.obitech.crundi.api.model.RunBranchState, at: String = ""): String = when {
+        b.out -> "out, round ${b.round}" + if (at.isNotEmpty()) " · at $at" else ""
+        b.stopped -> "stopped in round ${b.round}"
+        b.escalated -> "escalated in round ${b.round}"
+        b.round > 0 -> "back (${b.round} round${if (b.round == 1) "" else "s"})"
+        else -> "not sent"
+    }
+
+    /** A manager's branches, one line each, then the returns it has not read yet. Empty for every other step. */
+    fun branchLines(r: FactoryRun, nodeId: String): List<String> {
+        val b = r.branches.firstOrNull { it.nodeId == nodeId } ?: return emptyList()
+        return b.list.map { "${it.name.ifEmpty { it.id }}: ${branchLine(it, if (it.out) branchAt(r, nodeId, it.id) else "")}" } +
+            if (b.unread > 0) listOf("${b.unread} return${if (b.unread == 1) "" else "s"} to read") else emptyList()
+    }
+
+    /** Where a branch that is out stands: the step(s) its tokens are at, by their shown label, else their person's name (the web's Viewer). */
+    fun branchAt(r: FactoryRun, home: String, branchId: String): String =
+        r.tokens.filter { it.branch?.home == home && it.branch.id == branchId }.mapNotNull { t ->
+            val n = r.snapshot?.nodes?.firstOrNull { it.id == t.nodeId }
+            FactoryEdit.shownLabel(n).ifEmpty { FactoryEdit.shownName(r.snapshot?.roster?.firstOrNull { it.id == FactoryEdit.rosterOfNode(n) }) }.ifEmpty { null }
+        }.distinct().joinToString(", ")
+
+    /**
+     * Whoever the server names by roster id (a history line's `by`), as the
+     * person reads them: their shown name ("manager" is the Director). A
+     * name, or anything that is no roster id, is said as it is.
+     */
+    fun person(r: FactoryRun, by: String, fallback: String = "Someone"): String {
+        if (by.isEmpty()) return fallback
+        r.snapshot?.roster?.firstOrNull { it.id == by }?.let { m -> FactoryEdit.shownName(m).ifEmpty { null }?.let { return it } }
+        r.employees[by]?.name?.ifEmpty { null }?.let { return it }
+        return if (by == FactoryEdit.MANAGER_ID) "Director" else by
+    }
+
+    /**
+     * Who answers for a person: the nearest manager above them that has
+     * branches, else the Director (the server's managerNodeOf). In words for
+     * "it went to …": "the Director of this factory" or "Mobile lead, their manager".
+     */
+    fun deciderOf(r: FactoryRun, employee: String): String {
+        // A Gatekeeper answers first, whoever asked (it passes on what it is unsure of).
+        if (r.gatekeeper || r.snapshot?.settings?.gatekeeper?.enabled == true) return "the Gatekeeper, which answers first"
+        val snap = r.snapshot ?: return "the Director of this factory"
+        val m = snap.roster.firstOrNull { it.id == employee } ?: snap.roster.firstOrNull { it.name == employee || FactoryEdit.shownName(it) == employee }
+        if (m == null || m.id == FactoryEdit.MANAGER_ID) return "the Director of this factory"
+        val deps = FactoryEdit.departments(snap)
+        val byId = snap.nodes.associateBy { it.id }
+        val node = snap.nodes.firstOrNull { FactoryEdit.rosterOfNode(it) == m.id } ?: return "the Director of this factory"
+        // Their own department does not count: a manager answers to the one above it.
+        var home = if (FactoryEdit.isManagerNode(node)) deps[node.id]?.parent.orEmpty() else FactoryEdit.homeOf(deps, node.id)
+        var guard = 0
+        while (home.isNotEmpty() && FactoryEdit.branchesOf(byId[home]).isEmpty() && guard++ < 64) home = deps[home]?.parent.orEmpty()
+        if (home.isEmpty()) return "the Director of this factory"
+        return FactoryEdit.shownName(snap.roster.firstOrNull { it.id == byId[home]?.employeeId }).ifEmpty { "their manager" }.let { if (it == "their manager") it else "$it, their manager" }
+    }
+
+    /** What happened at a step, newest last: the handoffs there (the web counts and lists only those). */
+    fun visits(r: FactoryRun, nodeId: String) = r.history.filter { it.nodeId == nodeId && it.type == "handoff" }
+
+    /** The chat a step's pane opens, and its button: the Director's for the Director's node, a manager's own for its node. */
+    data class StepChat(val chatId: String, val label: String, val icon: String)
+    fun stepChat(r: FactoryRun, n: mv.obitech.crundi.api.model.FactoryNode, what: String = "chat"): StepChat? {
+        if (FactoryEdit.isDirectorNode(n)) return r.managerChatId.takeIf { it.isNotEmpty() }?.let { StepChat(it, "Open the Director's $what", "crown") }
+        val chat = n.employeeId?.let { r.employees[it]?.chatId }.orEmpty()
+        if (chat.isEmpty()) return null
+        if (n.type != "manager") return StepChat(chat, "Open their $what", "message-square")
+        val name = FactoryEdit.shownName(r.snapshot?.roster?.firstOrNull { it.id == n.employeeId })
+        return StepChat(chat, if (name.isEmpty()) "Open their $what" else "Open $name's $what", "crown")
+    }
+
+    /** One line of the timeline: [kind] is plain, good, warn, muted, ask or branch (its colour); [sub] the detail under it. */
+    data class Line(val seq: Int, val text: String, val kind: String, val sub: String)
+
+    /**
+     * The run's history as the timeline says it, oldest first. People are
+     * named, never shown as roster ids; an escalation inside a department
+     * says who escalated, and the branch line after it says who it went to.
+     */
+    fun timeline(r: FactoryRun): List<Line> = r.history.mapIndexedNotNull { i, h ->
+        val next = r.history.getOrNull(i + 1)
+        val inDepartment = next != null && next.type == "branch-back" && next.escalated
+        val (text, kind) = when (h.type) {
+            "start" -> "Started" to "plain"
+            "handoff" -> "${person(r, h.by)} handed off" to "plain"
+            "finish" -> "${person(r, h.by, "The Director")} finished" to "good"
+            "escalate" -> when {
+                // One the engine raised itself (a step that failed twice, a round limit, no progress) has no person.
+                !inDepartment -> (if (h.by.isEmpty()) "Sent to the Director" else "${person(r, h.by)} sent it to the Director") to "warn"
+                h.by.isNotEmpty() -> "${person(r, h.by)} escalated" to "warn"
+                else -> return@mapIndexedNotNull null   // the branch line after it says it all
+            }
+            "crash" -> "It stopped" to "warn"
+            "merged", "merge" -> "Merged" to "good"
+            "kept" -> "Kept on its branch" to "good"
+            "discarded" -> "Discarded" to "muted"
+            "undone" -> "Merge undone" to "warn"
+            "ask" -> "You answered: ${h.reply}" to "ask"
+            // The web timeline's words (Viewer.jsx describe()), never the raw kind.
+            "ask-reply" -> "You replied" to "ask"
+            "wait-done" -> "${stepLabel(r, h.nodeId, "Wait")}: ${if (h.outcome == "timeout") "gave up waiting" else "over"}" to if (h.outcome == "timeout") "warn" else "plain"
+            "no-progress" -> "${person(r, h.by)} handed off three times with no change: sent to its manager" to "warn"
+            "limit" -> "A loop reached its round limit" to "warn"
+            "run-limits" -> (if (h.by == "manager") "The Director changed the run's limits" else "Run limits changed") to "plain"
+            "recover" -> "Recovered" to "plain"
+            "reopen" -> "Back to work" to "warn"
+            "retire" -> "${person(r, h.employeeId)} stopped for now" to "muted"
+            "delegate" -> "The Director handed ${person(r, h.employeeId)} a job" to "plain"
+            "delegate-done" -> "${person(r, h.employeeId)} finished the job it was handed" to "plain"
+            "delegate-escalated" -> "${person(r, h.employeeId)} could not do the job it was handed" to "warn"
+            "secret-used" -> "${h.employee.ifEmpty { "Someone" }} ${if (h.ok) "used" else "was refused"} the secret \"${h.secret}\"" to if (h.ok) "plain" else "warn"
+            "trigger-message" -> "Mid-run: trigger \"${h.name}\" fired again; passed to the Director" to "plain"
+            "worker-offline" -> "The PC ${h.name.ifEmpty { "of someone" }} went offline: its steps wait" to "warn"
+            "worker-online" -> "The PC ${h.name.ifEmpty { "of someone" }} is back" to "plain"
+            // A step whose turn ended with an error (Claude Code's is_error): who, and why.
+            "step-failed" -> "${person(r, h.by)}'s turn failed${if (h.reason.isNotBlank()) ": " + first(h.reason, 200) else ""}" to "warn"
+            "branch-out", "branch-back", "branch-merged", "department-merged", "join" -> (branchEvent(r, h) ?: h.type) to if (h.escalated) "warn" else "branch"
+            // A kind this app has no words for is left out, not printed as its raw name.
+            else -> return@mapIndexedNotNull null
+        }
+        Line(h.seq, text, kind, subOf(r, h))
+    }
+
+    /** The second line of a timeline entry, per kind, as the web timeline has it (Viewer.jsx describe()). */
+    private fun subOf(r: FactoryRun, h: mv.obitech.crundi.api.model.RunHistoryItem): String = when (h.type) {
+        "reopen", "crash" -> first(h.reason, 200)
+        "trigger-message" -> (if (h.key.isNotEmpty()) "[${h.key}] " else "") + h.title
+        "run-limits" -> limitsChanged(r, h)
+        "secret-used" -> {
+            val names = mapOf("manager" to "the Director", "gatekeeper" to "the Gatekeeper", "person" to "you", "crundi" to "Crundi")
+            val by = h.approvedBy.joinToString(", then ") { names[it] ?: it }
+            listOfNotNull(if (h.preauthorised) "Pre-authorised" else null, if (by.isNotEmpty()) (if (h.ok) "Approved by " else "Decided by ") + by else null).joinToString(" · ")
+        }
+        else -> listOf(h.summary, h.note, h.detail, h.task).firstOrNull { it.isNotBlank() }.orEmpty()
+    }
+
+    /** What a change of the run's limits changed: each loop with its new rounds, the minutes, the handoffs. */
+    private fun limitsChanged(r: FactoryRun, h: mv.obitech.crundi.api.model.RunHistoryItem): String {
+        val bits = mutableListOf<String>()
+        (h.edges as? kotlinx.serialization.json.JsonObject)?.forEach { (id, v) ->
+            // The history line has { from, to }; a bare number is read too.
+            val to = ((v as? kotlinx.serialization.json.JsonObject)?.get("to") as? JsonPrimitive ?: v as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull()?.toInt() ?: 0
+            val e = r.snapshot?.edges?.firstOrNull { it.id == id }
+            val name = if (e != null) "${stepLabel(r, e.source, e.source)} → ${stepLabel(r, e.target, e.target)}" else id
+            bits += "$name: ${if (to > 0) "$to rounds" else "no limit"}"
+        }
+        if (h.maxMinutes > 0) bits += "${h.maxMinutes} minutes"
+        if (h.maxHandoffs > 0) bits += "${h.maxHandoffs} handoffs"
+        return bits.joinToString(" · ")
+    }
+
+    /** A step's label as shown, for a history line that names a node. */
+    private fun stepLabel(r: FactoryRun, nodeId: String, fallback: String): String =
+        r.snapshot?.nodes?.firstOrNull { it.id == nodeId }?.let { FactoryEdit.shownLabel(it).ifEmpty { null } } ?: fallback
+
+    /** The branch a token is in, in words: "Mobile, round 1" (null when it is in none). */
+    fun branchOf(r: FactoryRun, t: mv.obitech.crundi.api.model.RunToken): String? {
+        val at = t.branch ?: return null
+        val name = r.branches.firstOrNull { it.nodeId == at.home }?.list?.firstOrNull { it.id == at.id }?.name?.ifEmpty { null }
+            ?: r.snapshot?.nodes?.firstOrNull { it.id == at.home }?.let { n -> FactoryEdit.branchesOf(n).firstOrNull { it.id == at.id }?.name?.ifEmpty { null } }
+            ?: at.id
+        return "$name, round ${at.round}"
+    }
+
+    /** A manager waiting for its branches, for the strip under those at work: "Mobile lead · waiting for its branches". */
+    fun waiting(r: FactoryRun): List<String> {
+        if (r.status in stopped) return emptyList()
+        return r.tokens.filter { it.status == "idle" }.map { t ->
+            val name = t.employee.ifEmpty { r.employees[t.employeeId]?.name?.ifEmpty { null } ?: FactoryEdit.shownName(r.snapshot?.roster?.firstOrNull { it.id == t.employeeId }).ifEmpty { "A manager" } }
+            "$name · waiting for its branches"
+        }
+    }
+
+    /** The name of whoever sits on a manager node, for the timeline. */
+    private fun managerAt(r: FactoryRun, nodeId: String): String {
+        val n = r.snapshot?.nodes?.firstOrNull { it.id == nodeId }
+        val who = FactoryEdit.shownName(r.snapshot?.roster?.firstOrNull { it.id == FactoryEdit.rosterOfNode(n) })
+        return who.ifEmpty { r.branches.firstOrNull { it.nodeId == nodeId }?.name?.ifEmpty { null } ?: if (n == null || FactoryEdit.isDirectorNode(n)) "the Director" else "its manager" }
+    }
+
+    /**
+     * The timeline's line for what branches do (the web's Viewer describe):
+     * a branch going out, coming back or escalating, and the parallel
+     * branches of a Join merging. Null for every other kind of entry.
+     */
+    fun branchEvent(r: FactoryRun, h: mv.obitech.crundi.api.model.RunHistoryItem): String? {
+        val name = h.name.ifEmpty { r.snapshot?.nodes?.firstOrNull { it.id == h.nodeId }?.let { n -> FactoryEdit.branchesOf(n).firstOrNull { it.id == h.branch }?.name?.ifEmpty { null } } ?: h.branch.ifEmpty { "A branch" } }
+        val manager = managerAt(r, h.nodeId)
+        return when (h.type) {
+            "branch-out" -> "$manager sent $name out (round ${h.round})" + if (h.message.isNotBlank()) ": " + first(h.message, 120) else ""
+            "branch-back" -> if (h.escalated) "$name escalated to $manager in round ${h.round}" + (if (h.reason.isNotBlank()) ": " + first(h.reason, 120) else "")
+                else "$name came back to $manager (round ${h.round})" + when { h.after.isNotBlank() -> " after ${h.after}"; h.from.isNotBlank() -> ", handed back by ${h.from}"; else -> "" }
+            // Its work going into its manager's folder (a merge that did not fit says so, with the files).
+            "branch-merged" -> if (h.escalated) "$name's work did not merge into $manager's folder: told to $manager" + (if (h.reason.isNotBlank()) " (" + first(h.reason, 120) + ")" else "") else "$name's work merged into $manager's folder (round ${h.round})"
+            "department-merged" -> "The work $manager's branches still had out was brought back into its folder" + if (h.escalated) ", with conflicts" else ""
+            "join" -> "Branches merged back together"
+            else -> null
         }
     }
 
@@ -137,7 +339,7 @@ internal object LiveRun {
     fun needs(r: FactoryRun): Needs? = when {
         r.status == "crashed" -> Needs(Tone.Bad, "It stopped: ${r.crash?.str("reason")?.ifEmpty { null } ?: "it was interrupted"}. Recover picks it up where it was.", Act.Recover, "Recover")
         r.status == "finishing" -> Needs(
-            Tone.You, "Done. The result is in the Manager's chat: merge it, ask for changes, keep the branch or discard it.",
+            Tone.You, "Done. The result is in the Director's chat: merge it, ask for changes, keep the branch or discard it.",
             if (r.managerChatId.isNotEmpty()) Act.OpenResult else null, "Open the result",
         )
         r.capHit != null -> {
@@ -145,7 +347,7 @@ internal object LiveRun {
             Needs(Tone.You, "It reached its limit ($limit ${if (num(r.capHit, "which") == "maxMinutes") "minutes" else "handoffs"}).", Act.CarryOn, "Let it carry on")
         }
         r.asks.isNotEmpty() -> Needs(Tone.You, "A question for you: " + r.asks[0].prompt.replace("**", ""), Act.Answer, "Answer")
-        r.waitingOn == "manager" -> Needs(Tone.You, "The Manager is talking to you in its chat.", if (r.managerChatId.isNotEmpty()) Act.OpenManager else null, "Open its chat")
+        r.waitingOn == "manager" -> Needs(Tone.You, "The Director is talking to you in its chat.", if (r.managerChatId.isNotEmpty()) Act.OpenManager else null, "Open its chat")
         r.paused != null -> Needs(Tone.Info, pausedText(r.paused), Act.Resume, "Resume")
         else -> null
     }
@@ -155,7 +357,7 @@ internal object LiveRun {
         val by = p.str("by")
         val reason = p.str("reason").orEmpty()
         if (by == "usage") return "Paused: usage reached the limit set for this run; it carries on by itself after the window resets."
-        val head = if (by == "manager") "Paused by the Manager" + if (reason.isNotEmpty()) ": $reason" else "" else "Paused"
+        val head = if (by == "manager") "Paused by the Director" + if (reason.isNotEmpty()) ": $reason" else "" else "Paused"
         val resets = (p["resumeOnReset"] as? JsonPrimitive)?.contentOrNull == "true"
         return when {
             resets -> "$head; it carries on by itself when the usage window resets."
@@ -187,16 +389,17 @@ internal object LiveRun {
 
     /**
      * Tapping a step: the chat of whoever is at work there, or of the step's
-     * person while their session is live (the Manager's for the Manager), as
+     * person while their session is live (the Director's for the Director), as
      * the web's onNodeClick in panel mode. Null: show the step's history.
      */
     fun chatAt(r: FactoryRun, nodeId: String): OpenChat? {
         val n = r.snapshot?.nodes?.firstOrNull { it.id == nodeId } ?: return null
         RunView(r, live = true).doing(n)?.let { d -> if (d.chatId.isNotEmpty()) return OpenChat(d.chatId, d.who.ifEmpty { "Chat" }) }
-        return when (n.type) {
-            "manager" -> r.managerChatId.takeIf { it.isNotEmpty() }?.let { OpenChat(it, "Manager") }
-            "employee" -> n.employeeId?.let { r.employees[it] }?.takeIf { it.chatId.isNotEmpty() }?.let { e ->
-                OpenChat(e.chatId, e.name.ifEmpty { r.snapshot.roster.firstOrNull { it.id == n.employeeId }?.name ?: "Chat" })
+        // The Director's chat only for the Director's own node: a manager's node opens that manager's chat, as any employee's does.
+        return when {
+            FactoryEdit.isDirectorNode(n) -> r.managerChatId.takeIf { it.isNotEmpty() }?.let { OpenChat(it, "Director") }
+            n.type == "employee" || n.type == "manager" -> n.employeeId?.let { r.employees[it] }?.takeIf { it.chatId.isNotEmpty() }?.let { e ->
+                OpenChat(e.chatId, FactoryEdit.shownName(r.snapshot.roster.firstOrNull { it.id == n.employeeId }).ifEmpty { e.name.ifEmpty { "Chat" } })
             }
             else -> null
         }
@@ -266,7 +469,8 @@ fun FactoryLiveRoute(id: String, onEnded: () -> Unit = {}) {
     LaunchedEffect(status) { if (status != null && status !in LIVE_STATUSES) ended() }
     val shell by LocalAppServices.current.shell.state.collectAsStateWithLifecycle()
     val pauseOptions = PauseOptions.supported(shell.capabilities)
-    val cb = remember(id, pauseOptions) {
+    val runLimits = RunLimits.supported(shell.capabilities)
+    val cb = remember(id, pauseOptions, runLimits) {
         RunCallbacks(
             onPause = { actions.run { api.factories.pause(id) } },
             onPauseWith = { now, reset -> actions.run { api.factories.pause(id, now, reset) } },
@@ -284,13 +488,16 @@ fun FactoryLiveRoute(id: String, onEnded: () -> Unit = {}) {
                 val r = loader.load.valueOrNull
                 val name = when {
                     r == null -> "Chat"
-                    chatId == r.managerChatId -> "Manager"
+                    chatId == r.managerChatId -> "Director"
                     else -> r.employees.values.firstOrNull { it.chatId == chatId }?.name?.ifEmpty { null } ?: "Chat"
                 }
                 state.chat = OpenChat(chatId, name)
             },
             onDiff = { nav.to(FactoryRoutes.diff(id)) },
             onRetry = { loader.refresh() },
+            onMoveToServer = { w -> actions.run { api.factories.moveToServer(id, w) } },
+            runLimits = runLimits,
+            onRunLimits = { e, m, h -> actions.run { api.factories.setRunLimits(id, e, m, h) } },
         )
     }
     Box(Modifier.fillMaxSize()) {
@@ -331,7 +538,7 @@ fun FactoryLiveScreen(
                         when (n.act) {
                             LiveRun.Act.Recover -> cb.onRecover("")
                             LiveRun.Act.CarryOn, LiveRun.Act.Resume -> cb.onResume()
-                            LiveRun.Act.OpenResult, LiveRun.Act.OpenManager -> state.chat = OpenChat(r.managerChatId, "Manager")
+                            LiveRun.Act.OpenResult, LiveRun.Act.OpenManager -> state.chat = OpenChat(r.managerChatId, "Director")
                             LiveRun.Act.Answer -> { state.selected = null; state.tab = RunTab.Run; state.drawer = true }
                             null -> Unit
                         }
@@ -368,7 +575,7 @@ fun FactoryLiveScreen(
         }
     }
     if (stopping) CrundiDialog(
-        "Stop this factory?", { stopping = false }, message = "Its team stops; the Manager's chat stays as an ordinary chat. The worktree is kept (see Cleanup).",
+        "Stop this factory?", { stopping = false }, message = "Its team stops; the Director's chat stays as an ordinary chat. The worktree is kept (see Cleanup).",
         confirm = "Stop", danger = true, onConfirm = { stopping = false; cb.onStop() },
     )
 }
@@ -453,7 +660,9 @@ private fun NeedsBar(n: LiveRun.Needs, enabled: Boolean, onAct: () -> Unit) {
 private fun WorkingStrip(r: FactoryRun, onOpen: (LiveRun.Worker) -> Unit) {
     val working = LiveRun.working(r)
     val seats = r.waitingForSeat
-    if (working.isEmpty() && seats.isEmpty()) return
+    // Managers waiting for their branches: named, so the strip never looks empty while their people work.
+    val waiting = LiveRun.waiting(r)
+    if (working.isEmpty() && seats.isEmpty() && waiting.isEmpty()) return
     val pill = RoundedCornerShape(50)
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         for (w in working) Row(
@@ -476,6 +685,13 @@ private fun WorkingStrip(r: FactoryRun, onOpen: (LiveRun.Worker) -> Unit) {
             Pulse(false)
             Text(s.employee.ifEmpty { "Someone" }, style = CrundiType.Small.copy(color = CrundiColors.TextPrimary, fontWeight = FontWeight.SemiBold), maxLines = 1, softWrap = false)
             Text("Waiting its turn", style = CrundiType.Small, maxLines = 1, softWrap = false)
+        }
+        for (line in waiting) Row(
+            Modifier.alpha(0.75f).clip(pill).border(Dimens.Hairline, CrundiColors.Border, pill).padding(start = 9.dp, end = 11.dp, top = 5.dp, bottom = 5.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            CrundiIcon("crown", size = 12.dp, tint = CrundiColors.Yellow)
+            Text(line, style = CrundiType.Small, maxLines = 1, softWrap = false)
         }
     }
     CrundiDivider()
@@ -525,7 +741,7 @@ fun FactoryPanelScreen(runs: List<FactoryRun>, triggers: Load<List<FactoryTrigge
     val past = runs.sortedByDescending { it.createdAtMs }.take(8)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
-            "A factory is a team of Claude employees, run by a Manager, that takes a large piece of work from start to finish in its own worktree. One runs at a time per project.",
+            "A factory is a team of Claude employees, run by a Director, that takes a large piece of work from start to finish in its own worktree. One runs at a time per project.",
             style = CrundiType.Small,
         )
         CrundiButton("Start a factory", cb.onStart, kind = ButtonKind.Primary, icon = "play")

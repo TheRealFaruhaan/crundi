@@ -3,7 +3,7 @@
  *
  * A run starts from a CR rather than a one-line task: a title plus sections
  * from the factory's CR template (goal, current situation, expected result,
- * "done when", out of scope, constraints), and attachments. The Manager gets
+ * "done when", out of scope, constraints), and attachments. The Director gets
  * the whole CR as its first message; every step carries a brief (title, goal,
  * done when) and the path of the full CR in the shared folder.
  *
@@ -22,7 +22,7 @@ export const DEFAULT_CR_TEMPLATE = [
   { id: 'expected', label: 'Expected result', required: true, list: false,
     hint: 'What it should do when finished: behaviour, screens, data, APIs. Concrete examples help.' },
   { id: 'done', label: 'Done when', required: true, list: true,
-    hint: 'One check per line. The reviewers hold the work to these, and the Manager finishes only when they all pass.' },
+    hint: 'One check per line. The reviewers hold the work to these, and the Director finishes only when they all pass.' },
   { id: 'scope', label: 'Out of scope', required: false, list: true,
     hint: 'What not to do or touch, one per line.' },
   { id: 'notes', label: 'Constraints and references', required: false, list: false,
@@ -56,7 +56,7 @@ const listItems = (v) => str(v).split('\n').map(x => x.replace(/^\s*(?:[-*•]|\
  * @param {object} cr        { title, sections: { id: text }, attachments: [{ path, name }] }
  * @param {Array}  template  normalizeTemplate(...)
  * @param {object} [o]      lenient: only the title is required (a trigger fills the CR
- *                          in; the Manager asks the person about what is missing)
+ *                          in; the Director asks the person about what is missing)
  * @returns {{ ok: true, cr } | { ok: false, error, field }}
  */
 export function checkCr(cr, template, { lenient = false } = {}) {
@@ -79,7 +79,7 @@ export function checkCr(cr, template, { lenient = false } = {}) {
 }
 
 /**
- * The whole CR as markdown: the file in the shared folder and the Manager's
+ * The whole CR as markdown: the file in the shared folder and the Director's
  * first message. Attachments are listed by the path they were copied to.
  */
 export function crMarkdown(cr, template) {

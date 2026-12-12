@@ -169,7 +169,11 @@ data class UpdateInfo(
     val current: String = "", val latest: String = "", val notesUrl: String = "", val available: Boolean = false, val checkedAt: Long = 0,
     val error: String = "", val applying: Boolean = false, val blocker: String = "", val channel: String = "production",
     val latestKind: String = "", val currentIsDev: Boolean = false,
+    /** Why the last update did not finish, until the next one starts (servers with the update-failure capability; null on older ones). Its reason is the whole sentence to show. */
+    val failure: UpdateFailure? = null,
 )
+
+@Serializable data class UpdateFailure(val version: String = "", val reason: String = "", val at: Long = 0)
 
 @Serializable data class UpdateStatus(val update: UpdateInfo = UpdateInfo(), val log: String = "", val canRestart: Boolean = false, val embedded: Boolean = false)
 

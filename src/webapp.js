@@ -42,7 +42,7 @@ import { claimedSessionIds } from './claude-sessions.js';
 import * as kanban from './kanban-store.js';
 import * as factoryStore from './factory-store.js';
 import { validateFactory } from './factory-model.js';
-import { createFactoryRunner, claudeUiAgents, factoryLiveCard } from './factory-runner.js';
+import { createFactoryRunner, claudeUiAgents, factoryLiveCard, UNFINISHED as FACTORY_UNFINISHED } from './factory-runner.js';
 import { authoriseSecretUse } from './factory-secrets.js';
 import { createChatSecretVault, grantChatSecrets, preauthorisedAsk, parseDuration, PREAUTH_PRESETS } from './chat-secrets.js';
 import * as factoryCleanup from './factory-cleanup.js';
@@ -79,6 +79,7 @@ import * as serverUpdate from './server-update.js';
 import * as whatsNew from './whatsnew.js';
 import * as clientVersion from './client-version.js';
 import { createPairing, pairingLink, cleanDevice } from './pairing.js';
+import { createAppLogins } from './app-login.js';
 import { gitLog, gitShow } from './git-log.js';
 import { toSvg as qrSvg } from './qr.js';
 import { toSvg as crundiCodeSvg, doneClass as crundiCodeDoneClass, DONE_MS as CRUNDI_CODE_DONE_MS } from './crundi-code.js';
@@ -98,6 +99,7 @@ import * as chatMedia from './chat-media.js';
 import * as voiceSettings from './voice/settings.js';
 import { makeTools as makeVoiceTools, pendingLine as cruPendingLine, answerable as cruAnswerable } from './voice/tools.js';
 import { createVoiceAgent } from './voice/agent.js';
+import { createWatchStore as createVoiceWatchStore } from './voice/watches.js';
 import { makeActionTools as makeVoiceActionTools, createPending as createVoicePending } from './voice/actions.js';
 import { makeCruBrowserTools } from './voice/browser-tools.js';
 import { gateBrowserCall } from './browser-gate.js';
@@ -135,6 +137,7 @@ import { isLocalDesktopRequest, fileManagerName, runShell } from './local-shell.
 import { transfer as transferFiles, listableDir } from './file-transfer.js';
 import { createTunnelEndpoint } from './net-tunnel.js';
 import { createHomepoolService, HOMEPOOL_MCP_TOOLS } from './homepool-service.js';
+import { createWorkersService } from './workers.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -373,6 +376,8 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
   const families = new Map();   // familyId -> { username, createdAt, lastSeenAt, userAgent, ip, device? }
   // One-time codes that let a phone become a signed-in device. See pairing.js.
   const pairing = createPairing();
+  // Apps signing in through the browser (src/app-login.js).
+  const appLogins = createAppLogins();
 
   /**
    * Would anything bring this process back if it stopped?
@@ -1021,6 +1026,97 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     send: (b) => browserMod.sendParentTunnel(b),
     connectVia: (spec) => homepool.browserConnect({ ...spec, deviceId: process.env.CRUNDI_DEVICE_ID || '' }),
   }));
+  // ─── Workers: PCs that join as workers (src/workers.js, specs/workers-protocol.md) ───
+  // Owner only. Every change is pushed to the owner's pages (SSE "workers",
+  // and {type:"workers"} on their websockets) so they refetch.
+  const ownerSockets = new Set();
+  // A job a chat started (worker_run) shows as a live card in that chat:
+  // job id -> { chatId, entryId, last, timer }. Updated at most once a second;
+  // its end at once.
+  const jobCards = new Map();
+  function jobCardView(id) {
+    const v = workers && workers.jobs.view(id, 4096);
+    return v ? { ...v, kind: 'worker-job' } : null;
+  }
+  function onJobUpdate(id, final) {
+    const c = jobCards.get(id);
+    if (!c || !claudeUi) return;
+    const put = () => {
+      c.timer = null; c.last = Date.now();
+      const v = jobCardView(id);
+      if (v) { const { kind, ...patch } = v; claudeUi.patchCard(c.chatId, c.entryId, patch); }
+      if (final) jobCards.delete(id);
+    };
+    if (final) { clearTimeout(c.timer); put(); return; }
+    if (c.timer) return;
+    c.timer = setTimeout(put, Math.max(0, 1000 - (Date.now() - (c.last || 0))));
+    c.timer.unref?.();
+  }
+  const workers = createWorkersService({
+    dataDir: config.dataDir,
+    serverVersion: APP_VERSION,
+    log: (m) => console.log(m),
+    onJob: (id, final) => onJobUpdate(id, final),
+    // "Bring changes back" from a chat on a PC, as it goes and when it ends:
+    // to every page and app of the owner (the chat page takes the one whose id
+    // is its chat). What a dropped request missed, chat-pull-status answers.
+    onPull: (chat, pull) => {
+      try { broadcastOwnerSSE('pc-pull', { chat, pull }); } catch { /* not up yet */ }
+      const text = JSON.stringify({ type: 'pc-pull', id: chat, pull });
+      for (const s of ownerSockets) { try { if (s.readyState === 1) s.send(text); } catch { /* closing */ } }
+    },
+    // What Crundi keeps on a PC (a fresh report, a cleanup moving on): to every
+    // page and app of the owner. What a dropped request missed,
+    // worker-storage-status answers.
+    onStorage: (id, storage) => {
+      try { broadcastOwnerSSE('worker-storage', { id, storage }); } catch { /* not up yet */ }
+      const text = JSON.stringify({ type: 'worker-storage', id, storage });
+      for (const s of ownerSockets) { try { if (s.readyState === 1) s.send(text); } catch { /* closing */ } }
+    },
+    // What the rest of the server knows of a chat (or Claude terminal) whose
+    // folder is on a PC: its title, whether it is open, parked or closed,
+    // and the factory run that holds it.
+    describeChat: (chat) => {
+      const m = (claudeUi && claudeUi.meta(chat)) || (claudeTerminals && claudeTerminals.meta(chat)) || null;
+      const parked = !m && panes.has(chat) ? panes.listParked().find(p => p.id === chat) : null;
+      const out = { title: (m && (m.longTitle || m.title)) || (parked && (parked.longTitle || parked.title)) || '', state: m ? 'running' : (parked ? 'parked' : 'closed') };
+      // A factory run's chat, open or not: a step that is parked or waits for
+      // its PC is started again under the same id, in the same folder there.
+      const f = m && m.factory && typeof m.factory === 'object' ? m.factory : null;
+      const held = f && f.runId ? f : (factoryRunner && factoryRunner.runOfChat ? factoryRunner.runOfChat(chat) : null);
+      if (held && held.runId) {
+        const run = factoryRunner && factoryRunner.getRun(held.runId);
+        out.factory = { run: held.runId, name: (run && run.cr && run.cr.title) || '', alive: !!(run && FACTORY_UNFINISHED.has(run.status)) };
+      }
+      return out;
+    },
+    // A cleanup the owner confirmed for a folder whose chat is running: the
+    // chat is closed here first, the same way its close button does.
+    endChat: async (chat) => {
+      if (claudeUi && claudeUi.meta(chat)) await claudeUi.close(chat);
+      else if (claudeTerminals && claudeTerminals.meta(chat)) await claudeTerminals.close(chat);
+      try { panes.forget(chat); } catch { /* not a pane */ }
+      broadcastState();
+    },
+    // A chat on a PC calls its tools here, as that chat (src/workers-chats.js).
+    mcpApi: () => ({ url: (claudeUi && claudeUi.apiUrl) || '', key: internalApiKey }),
+    onChange: () => {
+      try { broadcastOwnerSSE('workers', {}); } catch { /* not up yet */ }
+      for (const s of ownerSockets) { try { if (s.readyState === 1) s.send('{"type":"workers"}'); } catch { /* closing */ } }
+      // A chat on a PC shows when its PC comes and goes ("PC offline").
+      try { if (claudeUi?.remoteChanged?.()) broadcastState(); } catch { /* best effort */ }
+      // And a terminal on a PC, the same way.
+      try { if (claudeTerminals?.remoteChanged?.()) broadcastState(); } catch { /* best effort */ }
+    },
+  });
+  // Chats on a PC (where: 'worker:<id>'): claude-ui starts them through the
+  // worker launcher, and their work comes back at each turn end.
+  claudeUi?.setRemote?.({ launch: (where, o) => workers.chats.launch(where, o), status: (where, id) => workers.chats.status(where, id) });
+  claudeUi?.onTurnEnd?.((id) => workers.chats.onTurnEnd(id));
+  // Terminal mode on a PC (and an Empty Shell there): the same chats underneath,
+  // in a pseudo-terminal; brought back on demand only (chat-pull).
+  claudeTerminals?.setRemote?.({ launch: (where, o) => workers.chats.launchPty(where, o), status: (where, id) => workers.chats.status(where, id) });
+
   let homepoolStarted = false;
   function startHomepool() {
     if (homepoolStarted || process.env.HOMEPOOL_DISABLE === '1') return;
@@ -1100,6 +1196,8 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
   const factoryRunner = claudeUi ? createFactoryRunner({
     dataDir: config.dataDir,
     agents: claudeUiAgents(claudeUi, { dataDir: config.dataDir }),
+    // Steps on a PC (phase 5): pull a chat's work, find a PC, hear it come and go.
+    workersApi: workers.workersApi,
     getProject: (alias) => getProjectUnscoped(alias),
     getFactory: (id) => factoryStore.getFactory(id),
     // The factory's secrets: a PIN typed at the start is checked here and its
@@ -1112,7 +1210,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       try { return (skills.list().skills || []).filter(x => x.scope === 'global' || x.scope === 'synced' || x.scope === key).map(x => ({ name: x.name, description: x.description || '' })); }
       catch { return []; }
     },
-    // Preview services the Manager started from the run's worktree go with it.
+    // Preview services the Director started from the run's worktree go with it.
     services: {
       under: (root) => {
         const r = resolve(root) + sep;
@@ -1120,12 +1218,15 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       },
       remove: async (key) => { try { await deleteService(key); } catch { /* gone */ } setTimeout(broadcastState, 200); },
     },
-    // Filed under the Manager's chat on the phone (its bubble), and opening it.
+    // Filed under the Director's chat on the phone (its bubble), and opening it.
     notify: (kind, run, text) => {
       try {
         const id = run && run.managerChatId;
         const meta = id ? { url: `/chat/${id}`, title: `Factory: ${run.factoryName}`, chat: { id, title: `Factory: ${run.factoryName}`, project: run.project || '', mark: markOf(run.project || '', run.factoryName) } } : {};
         notifyEvent('factory', text, meta);
+        // A PC away too long holding a run's steps needs the owner's choice
+        // (move them here, or wait): in the inbox even with factory pings off.
+        if (kind === 'worker-away' && notifyPrefs.factory === 'never') ownerMsg.post({ kind: 'system', text, channelText: text, project: (run && run.project) || '', meta: { tag: 'factory-worker-away', ...(id ? { url: `/chat/${id}` } : {}) } });
       } catch { /* best effort */ }
       // A run started from a kanban card: the card follows the work.
       try {
@@ -1251,6 +1352,13 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     keepAwake: (id) => { try { return !!chatSchedule.hasPendingFor(id); } catch { return false; } },
   });
   panes.start();
+  // A pane's title, or who named it, changed (a rename by the person, an
+  // automatic title, "Let Claude name it"): its record is written down now,
+  // not at the next 30 s tick. A server killed three seconds after a rename
+  // came back with Claude's older title, free to be renamed again.
+  const saveTitles = () => { try { panes.snapshot(); } catch (err) { console.warn('[panes] could not save a title change:', err.message); } };
+  claudeUi?.onTitle?.(saveTitles);
+  claudeTerminals?.onTitle?.(saveTitles);
 
   // ─── Backups (backup.js) ───
   // Skills are files under the home directory and under each project; the store
@@ -1277,6 +1385,8 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
    * than canRestart(), which predates the desktop app's support for it.
    */
   function restartMode() {
+    // The native desktop client's own server (it restarts it on this message, as Electron does).
+    if (process.env.CRUNDI_NATIVE_RUN === '1' && typeof process.send === 'function') return 'desktop';
     if (process.env.INVOCATION_ID && !process.versions.electron) return 'systemd';
     if (process.env.ELECTRON_RUN && typeof process.send === 'function') return 'desktop';
     if (process.env.pm_id !== undefined) return 'pm2';
@@ -1492,7 +1602,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     // the copies follow the same rules as before.
     let kind = INBOX_EVENTS[key];
     if (kind === 'question' && meta.prompt) kind = 'permission';
-    // A factory run's news belongs to its project, not to its Manager's chat.
+    // A factory run's news belongs to its project, not to its Director's chat.
     const proj = String(meta.project || (meta.chat && meta.chat.project) || '').toLowerCase();
     const thread = key === 'factory' ? (proj ? 'project:' + proj : 'system') : '';
     const toInbox = (quiet) => ownerMsg.post({
@@ -1666,8 +1776,8 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
   }
   function tellPhonesState(term, state, prev) {
     if (term.kind !== 'ui' || term.collaborator || term.background) return;
-    // A factory's Manager: its live card speaks for the whole run, so the
-    // Manager going idle while its team works does not take the card down.
+    // A factory's Director: its live card speaks for the whole run, so the
+    // Director going idle while its team works does not take the card down.
     if (term.factory && term.factory.role === 'manager' && factoryRunner) {
       const run = factoryRunner.guardsChat(term.id);
       if (run) { tellPhonesFactory(run); return; }
@@ -1852,8 +1962,8 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
   }
 
   // ─── A factory run on the phone's live card ───
-  // The Manager's chat carries the card: working while anyone on the team is,
-  // "needs you" for a question, a limit, a crash, the result or the Manager
+  // The Director's chat carries the card: working while anyone on the team is,
+  // "needs you" for a question, a limit, a crash, the result or the Director
   // talking to you, waiting while paused, gone when the run ends. Titled with
   // who is on it, so a glance says what the factory is doing.
   const factoryLiveSent = new Map();   // run id -> last state|title told to phones
@@ -2110,7 +2220,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     // Chat sessions carry their own kind/agentState (derived from the message
     // stream), so they need no hook-state bookkeeping — only inclusion.
     // A factory's employees are not workbench panes: they are reached from the
-    // run's live graph. Its Manager is an ordinary chat and stays.
+    // run's live graph. Its Director is an ordinary chat and stays.
     const uiSessions = (claudeUi ? claudeUi.list() : []).filter(s => !s.factory || s.factory.role === 'manager');
     // Reconcile agent states against the live cells: drop states for cells that
     // are gone or no longer running (crash/force-close safety).
@@ -2152,7 +2262,8 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
   // ─── Chat titles (see chat-autotitle.js) ───
   const autoTitler = createAutoTitler({
     claudeBin: () => { try { return resolveClaudeBin(); } catch { return null; } },
-    currentTitle: (id) => { const m = claudeUi && claudeUi.meta(id); return m && !m.collaborator ? m.title : null; },
+    // Not a collaborator's chat, and not a title that is held: a person who names their chat "Chat" has named it.
+    currentTitle: (id) => { const m = claudeUi && claudeUi.meta(id); return m && !m.collaborator && !m.titleHeld ? m.title : null; },
     apply: (id, title, long) => claudeUi.rename(id, title, { auto: true, long: long || '' }),
     // Claude Code's own title, asked of the chat itself; the one-off model
     // call is the fallback when it gives none.
@@ -2161,6 +2272,10 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
   });
   // A Claude terminal pane takes the title Claude Code shows for its session.
   if (claudeTerminals && claudeTerminals.onAutoTitle) claudeTerminals.onAutoTitle(() => { broadcastState(); retitleLiveCards(); });
+  // A terminal on a PC: no hooks reach from there, so its state comes from its
+  // output (claude-terminals.js), and a notice from its PC shows in its bar.
+  if (claudeTerminals && claudeTerminals.onRemoteState) claudeTerminals.onRemoteState((id, state) => handleAgentState(id, state, Date.now()));
+  if (claudeTerminals && claudeTerminals.onMeta) claudeTerminals.onMeta(() => broadcastState());
   // Titles follow the work, mid-chat. At the end of a turn, in the
   // background (nothing waits for it), the chat is titled again from the
   // person's latest requests, and renamed only when its Claude Code judges
@@ -2168,14 +2283,29 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
   // version or a fix keeps the name. Checked only when they have said
   // something new with substance since the last check, and at most every
   // RETITLE_EVERY_MS per chat: the judging reads the whole conversation, so
-  // a long chat pays for each one in usage. Not over a title the person
-  // chose, and not a collaborator's chat.
+  // a long chat pays for each one in usage. Not over a title that is held
+  // (typed by the person, or restored from a save that did not say who typed
+  // it: chat-title.js), and not a collaborator's chat. A chat whose person
+  // said "Let Claude name it" (titleWanted) and could not be named at once
+  // is named here, at its next turn end: whatever the old title was, since
+  // it was not made from the work.
   const RETITLE_EVERY_MS = 10 * 60_000;
   const retitleSeen = new Map();   // chat id -> { at, said }
   const retitleLater = new Map();  // chat id -> timer for a check the window held back
   async function maybeRetitle(id) {
     const m = claudeUi.meta(id);
-    if (!m || m.collaborator || m.titleByUser || isDefaultTitle(m.title)) return;
+    if (!m || m.collaborator || m.titleHeld || isDefaultTitle(m.title)) return;
+    if (m.titleWanted) {
+      const all = claudeUi.personText(id, { all: true });
+      const t = all ? await claudeUi.generateTitle(id, all) : null;
+      const named = t ? titlesFromChat(t) : null;
+      const now = claudeUi.meta(id);
+      if (!named || !now || now.titleHeld || !now.titleWanted) return;
+      const r = claudeUi.rename(id, named.title, { auto: true, long: named.long });
+      console.log(`[retitle] (${id}) asked for by the person: "${m.title}" -> "${named.title}"${r && r.ok ? '' : ' refused'}`);
+      if (r && r.ok) { broadcastState(); retitleLiveCards(); }
+      return;
+    }
     const said = claudeUi.personText(id);
     if (!said) return;
     const last = retitleSeen.get(id);
@@ -2201,7 +2331,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     const job = await claudeUi.isDifferentJob(id, was, named.long || named.title);
     if (!job.different) return console.log(`[retitle] (${id}) kept "${m.title}": same job as "${named.title}" (${job.answer})`);
     const now = claudeUi.meta(id);
-    if (!now || now.titleByUser || now.title !== m.title) return;   // renamed meanwhile
+    if (!now || now.titleHeld || now.title !== m.title) return;   // renamed meanwhile
     const r = claudeUi.rename(id, named.title, { auto: true, long: named.long });
     console.log(`[retitle] (${id}) "${m.title}" -> "${named.title}"${r && r.ok ? '' : ' refused'}`);
     if (r && r.ok) { broadcastState(); retitleLiveCards(); }
@@ -2311,9 +2441,18 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
   // Always fetch (so the usage HISTORY / graph keeps updating even with no
   // viewer); getUsage is cached (~1 real Anthropic call per minute). Push to SSE
   // clients only when some are connected.
+  // A stale reading says so in words, for voice and the MCP tool.
+  function withUsageNote(u) {
+    if (!u || !u.stale) return u;
+    const why = `The live usage could not be read (${u.error || 'unavailable'})`;
+    return { ...u, note: u.fromClaude ? `${why}; these figures are from Claude Code's own report at ${u.fetchedAt}.` : `${why}; these are the last figures, from ${u.fetchedAt}.` };
+  }
   async function broadcastUsage(force = false) {
     try {
-      const u = await usage.getUsage({ force });
+      // The freshest known reading: a 429 pushes the last good one (marked
+      // stale, with its real time) rather than nothing, so a client that has
+      // just reconnected doesn't keep the figures it had hours ago.
+      const u = await usage.getUsageView({ force });
       // Owners only. This is the ACCOUNT's 5-hour and weekly usage, and it was
       // reaching collaborators' topbars too.
       if (sseClients.size) {
@@ -2424,7 +2563,8 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     const hint = (rec.payload && rec.payload.sessionId) || rec.sessionId || '';
     const sid = claudeUi.collaboratorSessionFor(rec.collabKey, hint, rec.project || '');
     if (!sid) return;
-    const sent = claudeUi.sendMessage(sid, text, { by: 'collaborator' });
+    // Posted by Crundi, not typed by anyone in that chat: marked as relayed.
+    const sent = claudeUi.sendMessage(sid, text, { by: 'collaborator', synthetic: true });
     if (!sent.ok) console.warn(`[crundi] Could not post the owner's answer to the chat: ${sent.error}`);
   }
 
@@ -2817,20 +2957,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     schedules: (project) => schedule.listSchedules(project),
     // Live when it can be had; otherwise the last good reading (what the top
     // bar shows), so a rate-limited usage API never leaves voice with nothing.
-    usage: async () => {
-      const live = await usage.getUsage();
-      if (live && live.ok) return live;
-      const last = usage.getLatestStored();
-      // Claude Code's own report (rate_limit_event) when it is newer than the last API reading.
-      const cc = usage.getLatestReading();
-      const lastAt = last.ok ? Date.parse(last.fetchedAt) || 0 : 0;
-      if (cc.at > lastAt && (cc.fiveHour || cc.week)) {
-        const pick = (w, old) => (w ? { utilization: w.utilization, resetsAt: w.resetsAt } : old || null);
-        const at = new Date(cc.at).toISOString();
-        return { ok: true, fromClaude: true, fetchedAt: at, fiveHour: pick(cc.fiveHour, last.fiveHour), week: pick(cc.week, last.week), note: `The usage API could not be read (${live?.error || 'unavailable'}); these figures are from Claude Code's own report at ${at}.` };
-      }
-      return last.ok ? { ...last, note: `The live usage could not be read (${live?.error || 'unavailable'}); these are the last figures, from ${last.fetchedAt}.` } : live;
-    },
+    usage: async () => withUsageNote(await usage.getUsageView()),
     secrets: () => secrets.listSecrets(),
     chats: () => (claudeUi ? claudeUi.list() : []).filter(c => !c.collaborator),
     // Parked (sleeping) chats: no process, so claudeUi does not list them.
@@ -2850,8 +2977,8 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
   const voicePending = createVoicePending();
   const voiceCtx = { pending: voicePending, locked: () => false, unrecognised: () => false, unattended: () => false, away: () => voiceSettings.getSettings().away || null };
   // Chats Cru reports on: those it set going (one turn), and those the owner
-  // asked it to follow (every turn). chat id -> { title, project, follow, told: Set of pending ids }
-  const voiceWatches = new Map();
+  // asked it to follow (every turn). Kept on disk (voice/watches.js), so a restart keeps a follow.
+  const voiceWatches = createVoiceWatchStore({ file: join(config.dataDir, 'voice-watches.json') });
   // Where a report can be said: open voice screens (their listen sockets), and
   // the PC app, whose connection is always open even with the dropdown shut.
   const voiceListeners = new Set();
@@ -2867,10 +2994,14 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
    * Crundi's inbox; and a phone notification, since the owner may not be at
    * the PC.
    *
-   * A report (a watched chat) is always told: when no screen is open the
-   * fixed [line] goes out without asking Cru. A wake-up (wake: a ticker or a
-   * trigger) always asks Cru, and Cru may say nothing: then nothing is said,
-   * kept or pushed. Answers { ok, quiet?, said?, busy? }.
+   * A report (a watched chat) always asks Cru too, whether or not a screen
+   * is open: Cru may act on it (relay between chats it follows, a job's next
+   * step), and its own words are said, or kept for the owner and pushed. Only
+   * when Cru can't answer does the fixed [line] go out instead, so a report
+   * is never lost. holdIfBusy: Cru still busy after the queue's wait gives
+   * { busy } back for the caller to try again, rather than the fixed line.
+   * A wake-up (wake: a ticker or a trigger) always asks Cru, and Cru may say
+   * nothing: then nothing is said, kept or pushed. Answers { ok, quiet?, said?, busy? }.
    */
   // Cru's messages nobody has read yet: counted until the owner opens Cru's chat view.
   const voiceUnread = (() => {
@@ -2884,7 +3015,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       get state() { return { count: st.count, latestAt: st.latestAt, line: st.line }; },
     };
   })();
-  async function cruDeliver({ note, wake = false, line = '', detail = '', chatId = '', project = '', chatTitle = '', needsOwner = false, tag = 'cru', url = '/' }) {
+  async function cruDeliver({ note, wake = false, line = '', detail = '', chatId = '', project = '', chatTitle = '', needsOwner = false, tag = 'cru', url = '/', holdIfBusy = false }) {
     let open = [...voiceListeners].filter(ws => ws.readyState === 1);
     let pcs = [...desktopSockets].filter(ws => ws.readyState === 1);
     let spoken = false;
@@ -2896,8 +3027,9 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       mobilePush.send(line, { title: 'Cru', url: '/?cru=chat', tag, cruChat: true, chatId: chatId || undefined }).catch(() => {});
       return { ok: true, said: 'push' };
     }
-    if (wake || open.length || pcs.length) {
+    { // Every report and wake-up asks Cru, a screen open or not.
       r = await voiceAgent.report(note, wake ? { wake: true } : {}).catch(() => null);
+      if (!wake && holdIfBusy && r && r.ok === false && r.error === 'busy') return { ok: false, busy: true, error: 'busy' };
       // It may have waited behind the owner's turn (brain.js queue): said where Cru is open now.
       open = [...voiceListeners].filter(ws => ws.readyState === 1);
       pcs = [...desktopSockets].filter(ws => ws.readyState === 1);
@@ -2920,8 +3052,9 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         for (const ws of pcs) { try { for (const b of before) ws.send(JSON.stringify({ type: 'voice-report', speak: b, show: '', chat: chatId, needsOwner })); ws.send(pcMsg); } catch { /* gone */ } spoken = true; }
       }
     }
-    // A wake-up's words are Cru's own.
-    if (wake) {
+    // Cru answered (a wake-up always has by here): the words are its own.
+    const answered = !!(r && r.ok && String(r.speak || r.show || '').trim());
+    if (answered) {
       const said = String(r.speak || r.show).replace(/\s+/g, ' ').trim();
       line = said.slice(0, 200);
       detail = r.speak ? String(r.show || '') : (said.length > 200 ? said : '');
@@ -2930,8 +3063,8 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     // not in the inbox; the Cru mark shows a dot until it is read.
     if (!spoken) {
       try {
-        // A wake-up's answer is already in the history (Cru said it); a report nobody heard yet is put there now.
-        if (!wake) voiceMemory.remember({ said: `[Report for the owner, not said by them] ${String(note || line).slice(0, 2000)}`, speak: line, show: detail || '', updates: r && Array.isArray(r.updates) && r.updates.length ? r.updates : null });
+        // Cru's answer is already in the history (its turn, onTurnDone); a report it couldn't take is put there now, in the fixed words.
+        if (!wake && !answered) voiceMemory.remember({ said: `[Report for the owner, not said by them] ${String(note || line).slice(0, 2000)}`, speak: line, show: detail || '', updates: r && Array.isArray(r.updates) && r.updates.length ? r.updates : null });
         voiceUnread.add(line);
       } catch (err) { console.warn('[voice] could not keep the report:', err.message); }
     }
@@ -2957,6 +3090,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
   }
   // A watched chat, only when it finishes its turn or needs the owner, never
   // at every step, so Cru doesn't chatter.
+  const VOICE_REPORT_TRIES = 6;
   async function voiceReport(id, w, what, { needsOwner = false, tries = 0, howTo = '' } = {}) {
     const name = `the "${w.title || 'untitled'}" chat in ${w.project}`;
     const last = lastSaidBy(id);
@@ -2970,20 +3104,21 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     const asWake = !!job && (!needsOwner || !!howTo);
     const r = await cruDeliver({
       note: `${name} ${what}.${last ? ` Its last message: "${last}"` : ''}${jobLine}${howTo}`,
-      ...(asWake ? { wake: true } : {}),
+      // The last try of a job's step is a plain report: told to the owner, never dropped.
+      ...(asWake && tries < VOICE_REPORT_TRIES ? { wake: true } : {}),
       line: `${(w.title || 'The chat')} in ${w.project} ${what}.`, detail: last,
       chatId: id, project: w.project || '', chatTitle: (term && (term.longTitle || term.title)) || w.title || '',
       needsOwner, tag: `voice-watch-${id}`, url: `/chat/${id}`,
+      // Still busy after the queue's wait (10 min): tried again below; the last try gives the fixed line.
+      holdIfBusy: tries < VOICE_REPORT_TRIES,
     });
-    // Cru was busy talking: a job's step is not lost, it is tried again shortly.
-    if (asWake && r && r.busy && tries < 6) setTimeout(() => { voiceReport(id, w, what, { needsOwner, howTo, tries: tries + 1 }).catch(() => {}); }, 20000).unref?.();
+    // Cru was busy: no report is lost, it is tried again shortly (a job's step and a followed chat's turn alike).
+    if (r && r.busy && tries < VOICE_REPORT_TRIES) setTimeout(() => { voiceReport(id, w, what, { needsOwner, howTo, tries: tries + 1 }).catch(() => {}); }, 20000).unref?.();
     return r;
   }
   if (claudeUi && claudeUi.onTurnEnd) claudeUi.onTurnEnd((id) => {
-    const w = voiceWatches.get(id);
+    const w = voiceWatches.turnEnded(id);
     if (!w) return;
-    if (!w.follow) voiceWatches.delete(id);
-    w.told = new Set();
     voiceReport(id, w, 'has finished its turn').catch(() => {});
   });
   // Waiting on the owner (a permission or a question): said once per card.
@@ -3056,6 +3191,15 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
   // rate_limit_event from any chat or Cru turn, which keeps coming while the
   // API answers 429. Pushed, not polled: a crossing wakes Cru at once.
   usage.onUsageReading((r) => { try { wakeEngine.usage(r); } catch (err) { console.warn('[voice] usage trigger check failed:', err.message); } });
+  // Claude Code's report reaches the meters too, so they move with every
+  // chat turn while the API is rate limited (at most every 15 s; an API
+  // reading is already being broadcast by whoever fetched it).
+  let ccUsagePushAt = 0;
+  usage.onUsageReading((r) => {
+    if (!r || r.source !== 'claude' || Date.now() - ccUsagePushAt < 15_000) return;
+    ccUsagePushAt = Date.now();
+    broadcastUsage();
+  });
   // What chats do, for the chat_finished / chat_waiting / collaborator triggers.
   const wakeTold = new Map();   // chat id -> pending card ids already told
   if (claudeUi && claudeUi.onTurnEnd) claudeUi.onTurnEnd((id) => {
@@ -3208,7 +3352,8 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
   const voiceActions = makeVoiceActionTools({
     browserDefs: cruBrowser.actions,
     chats: () => (claudeUi ? claudeUi.list() : []).filter(c => !c.collaborator),
-    sendMessage: (id, text) => claudeUi.sendMessage(id, text, { by: 'owner' }),
+    // Cru passing something on: relayed, not the person typing in that chat.
+    sendMessage: (id, text) => claudeUi.sendMessage(id, text, { by: 'owner', synthetic: true }),
     createChat: (alias, opts) => claudeUi.create(alias, opts),
     markStarted: cruMarkStarted,
     chatRead: (id) => cruChatReads.fresh(id),
@@ -3238,11 +3383,8 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     resumeChat: async (id) => { const r = await panes.resume(id, {}); broadcastState(); return r; },
     // A chat Cru set going (auto) is reported on for its turn; one the owner
     // asked to follow keeps being reported on. Auto never turns a follow off.
-    watch: (id, title, project, { follow = false, auto = false } = {}) => {
-      const was = voiceWatches.get(id);
-      voiceWatches.set(id, { title: title || was?.title || '', project, follow: follow || (auto && !!was?.follow), told: was?.told || new Set() });
-    },
-    unwatch: (id) => voiceWatches.delete(id),
+    watch: (id, title, project, { follow = false } = {}) => voiceWatches.watch(id, title, project, { follow }),
+    unwatch: (id) => voiceWatches.unwatch(id),
     listProjects: allProjects,
     projectsDir: () => getProjectMode().projectsDir || '',
     registerProject: (alias, path, name) => { const r = registerProject(alias, path, name, { create: true }); broadcastState(); return r; },
@@ -3258,9 +3400,9 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       jobs: cruJobs, kanban,
       project: (alias) => { const p = allProjects().find(x => x.alias === String(alias || '').toLowerCase()); if (!p) throw new Error(`No project called "${alias}". Use list_projects.`); return p; },
       createChat: (alias, opts) => claudeUi.create(alias, opts),
-      sendMessage: (id, text) => claudeUi.sendMessage(id, text, { by: 'owner' }),
-      watch: (id, title, project, { follow = false } = {}) => { const was = voiceWatches.get(id); voiceWatches.set(id, { title: title || was?.title || '', project, follow, told: was?.told || new Set() }); },
-      unwatch: (id) => voiceWatches.delete(id),
+      sendMessage: (id, text) => claudeUi.sendMessage(id, text, { by: 'owner', synthetic: true }),
+      watch: (id, title, project, { follow = false } = {}) => voiceWatches.watch(id, title, project, { follow }),
+      unwatch: (id) => voiceWatches.unwatch(id),
       chats: () => (claudeUi ? claudeUi.list() : []),
       log: (line) => cruLog.add(line),
     }),
@@ -3899,6 +4041,27 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     if (path === '/voice' && req.method === 'GET') {
       res.writeHead(302, { Location: '/' });
       res.end();
+      return;
+    }
+
+    // What's new: one step's animation as a page of its own (whatsnew.js
+    // artPage), what the native PC client's tour shows in its frame. Public
+    // like the vendor files: it is shipped content, the fragment the web tour
+    // inlines. Which steps someone is shown stays /api/whatsnew's (the owner's).
+    const wnPage = path.match(/^\/whatsnew\/([^/]+)\/([^/]+)$/);
+    if (wnPage && req.method === 'GET') {
+      const file = whatsNew.artFile(WHATSNEW_DIR, wnPage[1], wnPage[2]);
+      if (!file) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('Not found'); return; }
+      try {
+        const nonce = randomBytes(12).toString('base64');
+        const body = whatsNew.artPage(readFileSync(file, 'utf8'), { title: "What's new", nonce });
+        res.writeHead(200, {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Cache-Control': 'no-cache',
+          'Content-Security-Policy': `default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; script-src 'nonce-${nonce}'`,
+        });
+        res.end(body);
+      } catch { res.writeHead(500); res.end('Error reading file'); }
       return;
     }
 
@@ -4573,6 +4736,49 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       return json(res, { ok: true, username: who.username, ...paired, server: clientVersion.handshake(req, APP_VERSION).server });
     }
 
+    // ─── An app signing in through the browser (src/app-login.js) ───
+    // The native PC client opens this server's web page in the person's
+    // browser; they sign in there with any method this server offers and
+    // allow the app, which collects a device login of its own.
+    if (path === '/api/auth/app/start' && req.method === 'POST') {
+      let body = {};
+      try { body = JSON.parse(await readBody(req) || '{}'); } catch { /* defaults */ }
+      // The address the app reached this server at: known to work from there.
+      let base = '';
+      try { const u = new URL(String(body.origin || '')); if (/^https?:$/.test(u.protocol)) base = u.origin; } catch { /* below */ }
+      if (!base) {
+        const proto = String(req.headers['x-forwarded-proto'] || (req.socket.encrypted ? 'https' : 'http')).split(',')[0].trim();
+        base = proto + '://' + String(req.headers.host || 'localhost');
+      }
+      const started = appLogins.start(body.device);
+      if (!started) return json(res, { ok: false, error: 'Too many sign-ins waiting. Try again in a few minutes.' }, 429);
+      return json(res, { ok: true, url: base + '/?app=' + started.id, pollId: started.pollId, confirmCode: started.confirmCode, expiresIn: started.expiresIn });
+    }
+    if (path === '/api/auth/app/info' && req.method === 'POST') {
+      if (!validateToken(req)) return json(res, { error: 'Unauthorized' }, 401);
+      let body = {};
+      try { body = JSON.parse(await readBody(req) || '{}'); } catch { /* reads as gone */ }
+      const info = appLogins.info(body.id);
+      return json(res, info ? { ok: true, ...info } : { ok: false, error: 'This sign-in request has expired or was already answered.' });
+    }
+    if ((path === '/api/auth/app/approve' || path === '/api/auth/app/deny') && req.method === 'POST') {
+      const principal = validateToken(req);
+      if (!principal) return json(res, { error: 'Unauthorized' }, 401);
+      // Invitees use the web UI, not the client.
+      if (principal.collabKey) return json(res, { ok: false, error: 'Only the owner can sign an app in.' }, 403);
+      let body = {};
+      try { body = JSON.parse(await readBody(req) || '{}'); } catch { /* reads as gone */ }
+      const done = path.endsWith('/approve')
+        ? appLogins.approve(body.id, (device) => ({ username: principal.username, ...pairDevice({ username: principal.username, collabKey: '' }, device, req), server: clientVersion.handshake(req, APP_VERSION).server }))
+        : appLogins.deny(body.id);
+      return json(res, done ? { ok: true } : { ok: false, error: 'This sign-in request has expired or was already answered.' });
+    }
+    if (path === '/api/auth/app/poll' && req.method === 'POST') {
+      let body = {};
+      try { body = JSON.parse(await readBody(req) || '{}'); } catch { /* reads as expired */ }
+      return json(res, { ok: true, ...appLogins.poll(body.pollId) });
+    }
+
     // A page login for a paired phone, asked for by the phone itself.
     //
     // The app used to hand its page the page's login once, after which every
@@ -4643,6 +4849,8 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
 
     // The standalone homepool node's code: public, it is code and no data.
     if (homepool.handlePublic(req, res, path)) return;
+    // A PC joining as a worker with a one-time code (the code is the credential).
+    if (await workers.handlePublic(req, res, path)) return;
 
     // All other API routes require auth
     if (!path.startsWith('/api/')) return json(res, { error: 'Not found' }, 404);
@@ -4692,6 +4900,12 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
 
     // ─── Homepool (owner only; src/homepool-service.js) ───
     if (path.startsWith('/api/homepool') && await homepool.handleApi(req, res, path, {
+      principal, readBody, json,
+      isOwner: (p) => !!p && p.role === ROLE_OWNER && !isConfined(p),
+    })) return;
+
+    // ─── Workers (owner only; src/workers.js) ───
+    if (path === '/api/workers' && await workers.handleApi(req, res, path, {
       principal, readBody, json,
       isOwner: (p) => !!p && p.role === ROLE_OWNER && !isConfined(p),
     })) return;
@@ -5039,7 +5253,10 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       // With the skills every project can see, so the editor can flag the rest.
       let known = null;
       try { known = new Set((skills.list().skills || []).filter(x => x.scope === 'global' || x.scope === 'synced').map(x => x.name)); } catch { known = null; }
-      return json(res, { ok: true, factory: r.factory, validation: validateFactory(r.factory, { skills: known }) });
+      // And the worker PCs, so a "Runs on" naming none of them is flagged.
+      let knownWorkers = null;
+      try { knownWorkers = workers.list().workers.map(w => ({ id: w.id, name: w.name })); } catch { knownWorkers = null; }
+      return json(res, { ok: true, factory: r.factory, validation: validateFactory(r.factory, { skills: known, knownWorkers }) });
     }
     if (path === '/api/factories/export' && req.method === 'GET') {
       return json(res, factoryStore.exportFactory(url.searchParams.get('id')));
@@ -5152,6 +5369,11 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         case 'recover': result = await factoryRunner.recover(body.id, { note: body.note || '' }); break;
         case 'ask': result = await factoryRunner.askReply(body.id, body.tokenId, body.replyId, body.note || ''); break;
         case 'limits': result = await factoryRunner.setLimits(body.id, body.limits || {}); break;
+        // Capability 'factory-run-limits': this run's loop limits ({ edgeId: rounds, 0 = none })
+        // and caps (maxMinutes, maxHandoffs), raised without touching the factory.
+        case 'runLimits': result = await factoryRunner.setRunLimits(body.id, { edges: body.edges || null, maxMinutes: body.maxMinutes, maxHandoffs: body.maxHandoffs }); break;
+        // A PC holding steps stayed away: run them here instead (the run's Details).
+        case 'moveToServer': result = await factoryRunner.moveToServer(body.id, { worker: String(body.worker || '') }); break;
         case 'endWait': result = await factoryRunner.endWait(body.id, body.tokenId, { outcome: body.outcome, note: body.note || '' }); break;
         case 'managerMode': result = await factoryRunner.setManagerMode(body.id, body.mode); break;
         case 'teamMode': result = await factoryRunner.setTeamMode(body.id, body.mode); break;
@@ -5885,7 +6107,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
 
     if (path === '/api/usage' && req.method === 'GET') {
       const force = url.searchParams.get('force') === '1';
-      return json(res, await usage.getUsage({ force }));
+      return json(res, await usage.getUsageView({ force }));
     }
     // Last stored sample — instant, no network call (shown on load).
     if (path === '/api/usage/latest' && req.method === 'GET') {
@@ -6238,12 +6460,15 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       if (!body.project) return json(res, { ok: false, error: 'project is required' }, 400);
       // Only a parked pane coming back picks its own id and slot (panes.js).
       delete body.id; delete body.order;
+      // On a PC: the owner's only (as a chat there).
+      if (body.where && body.where !== 'server' && isConfined(principal)) return json(res, { ok: false, error: 'Terminals on a PC are the owner\'s only.' }, 403);
       const result = await claudeTerminals.create(body.project, body);
       // A terminal continues the same conversation somewhere we can't observe,
       // so the transcript we stored for UI replay is about to become a stale
       // prefix. Drop it — a later UI message rewrites it. Shell-only terminals
       // don't run Claude, so they leave it alone.
-      if (result?.ok && !body.shell && claudeUi?.clearHistory) claudeUi.clearHistory(body.project);
+      // (Not one on a PC: its conversation is the PC's, not this server's.)
+      if (result?.ok && !body.shell && !(body.where && body.where !== 'server') && claudeUi?.clearHistory) claudeUi.clearHistory(body.project);
       broadcastState();
       return json(res, result);
     }
@@ -6283,7 +6508,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       }
     }
 
-    const termMatch = path.match(/^\/api\/terminals\/([^/]+)\/(close|resize|rename)$/);
+    const termMatch = path.match(/^\/api\/terminals\/([^/]+)\/(close|resize|rename|auto-title)$/);
     if (termMatch && req.method === 'POST') {
       const termId = decodeURIComponent(termMatch[1]);
       const action = termMatch[2];
@@ -6300,10 +6525,22 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         const result = claudeTerminals.resize(termId, body.cols, body.rows);
         return json(res, result);
       }
+      // A rename from a client is the person's: the title is theirs from
+      // then on (no automatic path replaces it), and it has no long form.
       if (action === 'rename') {
         const body = JSON.parse(await readBody(req));
         const result = claudeTerminals.rename(termId, body.title);
         broadcastState();
+        return json(res, result);
+      }
+      // "Let Claude name it" (capability 'title-by'): the person gives the
+      // title back. Answers { ok, when: 'now' | 'next-turn', title }.
+      if (action === 'auto-title') {
+        // The owner's to give back: automatic titles are not made for a collaborator.
+        if (isConfined(principal)) return json(res, { ok: false, error: 'Only the owner can give a title back to Claude. Rename it instead.' }, 403);
+        const result = claudeTerminals.letClaudeName(termId);
+        broadcastState();
+        retitleLiveCards();
         return json(res, result);
       }
     }
@@ -6437,7 +6674,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       return json(res, result);
     }
 
-    const uiMatch = path.match(/^\/api\/ui-sessions\/([^/]+)\/(send|cancel-queued|respond|answer-closed|interrupt|close|rename|permission-mode|model|history|dismiss-agents|dismiss-suggestion|dismiss-recap|aside)$/);
+    const uiMatch = path.match(/^\/api\/ui-sessions\/([^/]+)\/(send|cancel-queued|respond|answer-closed|interrupt|close|rename|permission-mode|model|history|dismiss-agents|dismiss-suggestion|dismiss-recap|aside|auto-title)$/);
     if (uiMatch) {
       const sid = decodeURIComponent(uiMatch[1]);
       const action = uiMatch[2];
@@ -6461,7 +6698,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
 
       if (action === 'interrupt') return json(res, claudeUi.interrupt(sid));
       if (action === 'close') {
-        // A factory's chats live as long as its run: closing the Manager (or an
+        // A factory's chats live as long as its run: closing the Director (or an
         // employee) would end the run's work behind its back. Stop it first.
         const guard = factoryRunner && factoryRunner.guardsChat(sid);
         if (guard) return json(res, { ok: false, factoryGuard: true, runId: guard.id, error: `This chat belongs to the factory "${guard.factoryName}", which is still ${guard.status}. Stop the factory first.` }, 409);
@@ -6503,8 +6740,22 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       if (action === 'respond') return json(res, claudeUi.respond(sid, body));
       // Answering a question the CLI can no longer be told about directly.
       if (action === 'answer-closed') return json(res, claudeUi.answerClosed(sid, body));
+      // A rename from a client is the person's (see /api/terminals/<id>/rename).
       if (action === 'rename') {
         const result = claudeUi.rename(sid, body.title);
+        broadcastState();
+        retitleLiveCards();
+        return json(res, result);
+      }
+      // "Let Claude name it" (capability 'title-by'): the hold is cleared and
+      // Claude names the chat, at once when it can ({ when: 'now', title }),
+      // else when its next turn ends ({ when: 'next-turn' }).
+      if (action === 'auto-title') {
+        // Refused for a collaborator (and, in claude-ui, for any collaborator's
+        // chat): the namer and the title watcher never run for those, so
+        // "Claude will name it at its next turn" would not be true.
+        if (isConfined(principal)) return json(res, { ok: false, error: 'Only the owner can give a title back to Claude. Rename it instead.' }, 403);
+        const result = await claudeUi.letClaudeName(sid);
         broadcastState();
         retitleLiveCards();
         return json(res, result);
@@ -7808,6 +8059,33 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       } catch (err) { return json(res, { ok: false, error: err.message }); }
     }
 
+    // "New file": an empty file in a folder, never over one that is there.
+    // Its own route rather than a flag on /write, because an older server
+    // would ignore a flag and overwrite; here it answers 404 "Not found",
+    // which a client reads as "not supported by this server".
+    if (path === '/api/files/create' && req.method === 'POST') {
+      const body = JSON.parse(await readBody(req));
+      const project = getProject(body.project);
+      if (!project) return json(res, { ok: false, error: 'Project not found' }, 404);
+      const name = String(body.name ?? '');
+      if (!name.trim()) return json(res, { ok: false, error: 'Enter a name' }, 400);
+      if (name.includes('/') || name.includes('\\')) return json(res, { ok: false, error: 'A name cannot contain / or \\' }, 400);
+      if (name === '.' || name === '..' || name.includes('\0')) return json(res, { ok: false, error: 'That name is not allowed' }, 400);
+      const dir = resolveFsPath(project, body.dir || '', principal);
+      if (!isInsideRoot(principal, project, dir)) return json(res, { ok: false, error: 'Invalid path' }, 403);
+      try { if (!statSync(dir).isDirectory()) return json(res, { ok: false, error: 'Folder not found' }, 404); }
+      catch { return json(res, { ok: false, error: 'Folder not found' }, 404); }
+      const fullPath = join(dir, name);
+      if (!isInsideRoot(principal, project, fullPath)) return json(res, { ok: false, error: 'Invalid path' }, 403);
+      try {
+        writeFileSync(fullPath, '', { flag: 'wx' });   // wx: fails if anything is there
+        return json(res, { ok: true, path: fullPath });
+      } catch (err) {
+        if (err.code === 'EEXIST') return json(res, { ok: false, error: '“' + name + '” already exists' }, 409);
+        return json(res, { ok: false, error: err.message });
+      }
+    }
+
     if (path === '/api/files/download' && req.method === 'GET') {
       const alias = url.searchParams.get('project');
       const relFile = url.searchParams.get('file') || '';
@@ -8212,6 +8490,25 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       if (!body.tool) return json(res, { ok: false, error: 'Missing tool name' }, 400);
       const a = body.args = (body.args || {});
 
+      // Workers: the owner's chats only, never a collaborator's.
+      if (body.tool === 'worker_list' || body.tool === 'worker_run' || body.tool === 'worker_job') {
+        if (mcpCollabKey) return json(res, { ok: false, error: 'Workers are not available to collaborator chats.' }, 403);
+        if (body.tool === 'worker_list') return json(res, workers.mcpList());
+        if (body.tool === 'worker_job') return json(res, await workers.mcpJob(a));
+        const proj = a.alias ? getProjectUnscoped(String(a.alias)) : null;
+        if (!proj || !proj.path) return json(res, { ok: false, error: 'worker_run needs a chat in a project.' });
+        const chatId = String(a.sessionId || '');
+        // The card goes in as soon as the job has an id, before worker_run waits.
+        const onStarted = (jobId) => {
+          if (!chatId || !claudeUi || !claudeUi.has || !claudeUi.has(chatId)) return;
+          const v = jobCardView(jobId);
+          const r = v && claudeUi.addCard(chatId, v);
+          if (r && r.ok) jobCards.set(jobId, { chatId, entryId: r.entryId, last: 0, timer: null });
+        };
+        try { return json(res, await workers.mcpRun(a, { projectPath: proj.path, chatId, onStarted })); }
+        catch (err) { return json(res, { ok: false, error: err.message }); }
+      }
+
       // Homepool: the owner's chats only, each within the key the owner gave
       // it (or approved). Which chat is asking is proven by its chat token.
       if (HOMEPOOL_MCP_TOOLS.includes(body.tool)) {
@@ -8422,7 +8719,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         try { return json(res, await factoryRunner.handoff(String(sessionId || ''), payload)); }
         catch (err) { return json(res, { ok: false, error: err.message }); }
       }
-      // The Manager answering its team's permission requests.
+      // The Director answering its team's permission requests.
       if (body.tool === 'factory_permission') {
         if (!factoryRunner) return json(res, { ok: false, error: 'Factories are not available on this server.' });
         try { return json(res, await factoryRunner.answerPermissions(String(a.sessionId || ''), a.decisions, { rules: a.rules, policy: a.policy })); }
@@ -8440,7 +8737,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       }
       if (body.tool === 'factory_control') {
         if (!factoryRunner) return json(res, { ok: false, error: 'Factories are not available on this server.' });
-        try { return json(res, await factoryRunner.controlFromManager(String(a.sessionId || ''), { action: a.action, reason: a.reason || '', limits: a.limits || null, mode: a.mode === 'now' ? 'now' : '', resumeOnReset: !!a.resumeOnReset })); }
+        try { return json(res, await factoryRunner.controlFromManager(String(a.sessionId || ''), { action: a.action, reason: a.reason || '', limits: a.limits || null, mode: a.mode === 'now' ? 'now' : '', resumeOnReset: !!a.resumeOnReset, worker: String(a.worker || ''), edges: a.edges && typeof a.edges === 'object' ? a.edges : null, maxMinutes: a.maxMinutes, maxHandoffs: a.maxHandoffs })); }
         catch (err) { return json(res, { ok: false, error: err.message }); }
       }
       if (body.tool === 'factory_status') {
@@ -8448,7 +8745,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         try { return json(res, await factoryRunner.statusFor(String(a.sessionId || ''))); }
         catch (err) { return json(res, { ok: false, error: err.message }); }
       }
-      // The Manager handing someone a one-off job, or acting on the person's word about the result.
+      // The Director handing someone a one-off job, or acting on the person's word about the result.
       if (body.tool === 'factory_delegate' || body.tool === 'factory_result') {
         if (!factoryRunner) return json(res, { ok: false, error: 'Factories are not available on this server.' });
         try {
@@ -8472,7 +8769,9 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
             }
             case 'factory_validate': {
               if (!a.definition || typeof a.definition !== 'object') return json(res, { ok: false, error: 'Give the definition (see factory_guide).' });
-              const v = validateFactory(a.definition);
+              let knownWorkers = null;
+              try { knownWorkers = workers.list().workers.map(w => ({ id: w.id, name: w.name })); } catch { knownWorkers = null; }
+              const v = validateFactory(a.definition, { knownWorkers });
               return json(res, { ok: true, runnable: v.ok, errors: v.errors, warnings: v.warnings });
             }
             case 'factory_save': {
@@ -8486,7 +8785,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
               const project = String(a.project || a.alias || '');
               if (!project) return json(res, { ok: false, error: 'Which project? Give project (its alias).' });
               const r = await factoryRunner.startRun({ project, factoryId: a.factoryId, cr: { title: a.title, sections: a.sections || {} }, mergeMode: a.mergeMode });
-              return json(res, r.ok ? { ok: true, runId: r.run.id, managerChatId: r.run.managerChatId, note: 'Started. The person follows it in the project\'s Factory panel and the Manager\'s chat.' } : { ok: false, error: r.error, ...(r.field ? { field: r.field } : {}), ...(r.missingSkills ? { missingSkills: r.missingSkills } : {}) });
+              return json(res, r.ok ? { ok: true, runId: r.run.id, managerChatId: r.run.managerChatId, note: 'Started. The person follows it in the project\'s Factory panel and the Director\'s chat.' } : { ok: false, error: r.error, ...(r.field ? { field: r.field } : {}), ...(r.missingSkills ? { missingSkills: r.missingSkills } : {}) });
             }
             case 'factory_triggers': {
               if (a.action === 'list') return json(res, { ok: true, triggers: factoryTriggers.list(a.project || a.alias ? { project: a.project || a.alias } : {}).map(publicTrigger) });
@@ -8668,7 +8967,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
 
       // ─── Claude usage (real, account-wide limits) ───
       if (body.tool === 'get_usage') {
-        return json(res, await usage.getUsage({ force: !!a.force }));
+        return json(res, withUsageNote(await usage.getUsageView({ force: !!a.force })));
       }
 
       // ─── Secret search (no approval — metadata only, never the value) ───
@@ -8728,9 +9027,9 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         if (!command) return json(res, { ok: false, error: 'No command given.' });
 
         // From a factory run's chat, a secret on the factory's list that the
-        // person unlocked at the start runs without a PIN: for the Manager and
+        // person unlocked at the start runs without a PIN: for the Director and
         // the Gatekeeper at once, for anyone else once the Gatekeeper or the
-        // Manager approves. Anything else asks the person, as always.
+        // Director approves. Anything else asks the person, as always.
         const sid = String(a.sessionId || '');
         const auth = await authoriseSecretUse({
           runner: factoryRunner, chatId: sid, secret: { id: meta.meta.id, name: meta.meta.name },
@@ -8983,6 +9282,8 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
 
       // A homepool node (signed in with its node key, not a Crundi login).
       if (homepool.handleUpgrade(req, socket, head)) return;
+      // A worker's link (signed in with its worker key).
+      if (workers.handleUpgrade(req, socket, head)) return;
 
       const url = new URL(req.url, 'http://localhost');
       // Live speech to text (voice/stream.js): the owner only.
@@ -9058,6 +9359,10 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       // whole server log.
       const principal = req ? validateToken(req) : null;
       const confined = isConfined(principal);
+      // The owner's pages hear about workers changing, and may open a
+      // terminal on one of his PCs (relayed by src/workers.js).
+      const workerTerms = confined ? null : workers.uiTerminals((m) => { if (ws.readyState === 1) ws.send(JSON.stringify(m)); });
+      if (!confined) { ownerSockets.add(ws); ws.on('close', () => { ownerSockets.delete(ws); workerTerms.closeAll(); }); }
       // The owner's PC app: its connection is always open, so Cru can speak there unasked.
       if (!confined && req && clientVersion.identifyClient(req).kind === 'desktop') {
         desktopSockets.add(ws);
@@ -9134,6 +9439,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       // Set when this socket is acting as the server's native host (a desktop
       // app lending us its GUI for the browser panel).
       let detachHost = null;
+      let hostRec = null;   // { id, deviceId } of that host, once registered
       // Its browser tabs on this server's network: streams carried as binary
       // frames on this same socket (see net-tunnel.js). Exists only once the
       // app has registered as a native host, which a collaborator cannot.
@@ -9152,19 +9458,27 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         if (msg.type === 'register-native-host') {
           if (confined) return;                         // not a collaborator's to offer
           if (detachHost) return;                       // already registered
+          // One of possibly several desktop apps: each keeps its own pages,
+          // tunnel and homepool endpoint (all per socket, below).
+          hostRec = { deviceId: typeof msg.deviceId === 'string' ? msg.deviceId.slice(0, 80) : '' };
           detachHost = browserMod.setRemoteHost({
             send: (m) => { if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'native-host', payload: m })); },
             // What this app version can do. Absent from older clients, which is
             // exactly what it is here to tell us.
             capabilities: Array.isArray(msg.capabilities) ? msg.capabilities : [],
             // This app's device (as its homepool node knows it), if it says.
-            deviceId: typeof msg.deviceId === 'string' ? msg.deviceId.slice(0, 80) : '',
+            deviceId: hostRec.deviceId,
+            // Newer clients say who they are (all optional; older ones do not).
+            name: typeof msg.name === 'string' ? msg.name : '',
+            kind: typeof msg.clientKind === 'string' ? msg.clientKind : '',
+            version: typeof msg.version === 'string' ? msg.version : '',
           });
+          hostRec.id = detachHost.hostId || null;
           hostTunnel = createTunnelEndpoint({
             send: (b) => { if (ws.readyState === 1) ws.send(b, { binary: true }); },
             buffered: () => ws.bufferedAmount,
             // Drawer tabs on a homepool network: through the PC browser key.
-            connectVia: (spec) => homepool.browserConnect({ ...spec, deviceId: typeof msg.deviceId === 'string' ? msg.deviceId.slice(0, 80) : '' }),
+            connectVia: (spec) => homepool.browserConnect({ ...spec, deviceId: hostRec.deviceId }),
           });
           console.log('[crundi] Desktop app attached as native host');
           // features: what this server offers the app (absent on older servers).
@@ -9173,7 +9487,13 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         }
         // A reply coming back from that desktop app.
         if (msg.type === 'native-host-result') {
-          browserMod.handleHostMessage(msg.payload);
+          if (detachHost) browserMod.handleHostMessage(msg.payload, hostRec && hostRec.id);
+          return;
+        }
+        // The person brought this desktop app to the front: new pages go to it.
+        // Sent by newer clients only; with older ones the latest to connect wins.
+        if (msg.type === 'native-host-active') {
+          if (detachHost && hostRec && hostRec.id) browserMod.markHostUsed(hostRec.id);
           return;
         }
 
@@ -9230,6 +9550,14 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         // ─── Docker: live logs and a shell inside a container ───
         // Owner-only, like the routes: the daemon is shared and a shell in a
         // container is root on whatever it mounts.
+        // ─── A terminal on one of the owner's worker PCs ───
+        if (typeof msg.type === 'string' && msg.type.startsWith('worker-term-')) {
+          if (!workerTerms) return;
+          const op = msg.type.slice('worker-term-'.length);
+          if (['open', 'input', 'resize', 'close'].includes(op)) workerTerms[op](msg);
+          return;
+        }
+
         if (typeof msg.type === 'string' && msg.type.startsWith('docker-')) {
           if (confined) return;
           handleDockerMessage(msg);
@@ -9494,6 +9822,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       sseClients.clear();
       if (wss) { wss.close(); wss = null; }
       if (homepoolStarted) { try { homepool.stop(); } catch { /* shutting down anyway */ } homepoolStarted = false; }
+      try { workers.dispose(); } catch { /* shutting down anyway */ }
       stopTunnel(TUNNEL_KEY);
       if (server) { server.close(); server = null; }
       if (localServer) { try { localServer.close(); } catch { /* ignore */ } localServer = null; }

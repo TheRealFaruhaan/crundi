@@ -22,6 +22,8 @@
 
 import { readFileSync, writeFileSync, renameSync, existsSync } from 'fs';
 import { join } from 'path';
+import { restoredTitleBy } from './chat-title.js';
+import { chatTitleStore } from './chat-title-store.js';
 
 const SCREEN_MAX = 60_000;          // terminal scrollback kept for the preview
 const TICK_MS = 30_000;             // how often live panes are written down / idleness checked
@@ -44,8 +46,12 @@ export const DEFAULT_TIMEOUT_MIN = 60;
  */
 export function createPanes(o) {
   const FILE = join(o.dataDir, 'panes.json');
-  // id -> { id, project, kind: 'ui'|'terminal', title, order, sessionId, opts, status: 'live'|'parked',
-  //         parkedAt, reason: 'idle'|'restart', screen, cwd }
+  // id -> { id, project, kind: 'ui'|'terminal', title, titleBy, longTitle, order, sessionId, opts,
+  //         status: 'live'|'parked', parkedAt, reason: 'idle'|'restart', screen, cwd }
+  // titleBy: who gave the title (chat-title.js). It is saved with the title
+  // and handed back on resume, so a title the person typed is still theirs
+  // after a restart or a park. A record from before it was saved has none:
+  // restoredTitleBy() then holds the title as 'unknown'.
   let records = load();
   const idleSince = new Map();   // id -> ms since nothing has been going on in it
   let lastWritten = '';
@@ -76,11 +82,17 @@ export function createPanes(o) {
 
   /** Is this live pane something we restore at all? */
   function restorableTerminal(m) { return !!(m && m.restorable); }
-  // A factory run's chats (its Manager and employees) belong to the runner: it
+  // A factory run's chats (its Director and employees) belong to the runner: it
   // keeps them awake while the run lasts and brings them back after a restart.
   function restorableChat(m) { return !!(m && !m.background && !m.collaborator && !m.factory); }
 
-  /** Write down every live pane as it is now (status 'live'). */
+  /**
+   * Write down every live pane as it is now (status 'live'). On the tick, at
+   * a graceful stop, and whenever a pane's title or who named it changes
+   * (webapp.js wires the stores' onTitle to this): a server that is killed
+   * seconds after a rename must still come back with the title the person
+   * typed, and whose it is. Nothing is written when nothing changed.
+   */
   function snapshot() {
     const seen = new Set();
     for (const t of (o.claudeTerminals?.list() || [])) {
@@ -89,7 +101,7 @@ export function createPanes(o) {
       seen.add(m.id);
       const screen = (o.claudeTerminals.getScrollback(m.id) || '').slice(-SCREEN_MAX);
       records[m.id] = {
-        id: m.id, project: m.alias, kind: 'terminal', title: m.title, order: m.order,
+        id: m.id, project: m.alias, kind: 'terminal', title: m.title, titleBy: m.titleBy || '', longTitle: m.longTitle || '', order: m.order,
         sessionId: m.sessionId || '',
         opts: { shellOnly: !!m.shellOnly, skipPermissions: !!m.skipPermissions, model: m.model || '', effort: m.effort || '' },
         status: 'live', screen,
@@ -100,12 +112,16 @@ export function createPanes(o) {
       if (!restorableChat(m) || !m.running) continue;
       seen.add(m.id);
       records[m.id] = {
-        id: m.id, project: m.alias, kind: 'ui', title: m.title, order: m.order,
+        id: m.id, project: m.alias, kind: 'ui', title: m.title, titleBy: m.titleBy || '', longTitle: m.longTitle || '', order: m.order,
+        // The person said "Let Claude name it" and Claude has not named it yet: it still is to, after a restart too.
+        ...(m.titleWanted ? { titleWanted: true } : {}),
         sessionId: m.sessionId || '', cwd: m.cwd || '',
         opts: {
           model: m.model || '', effort: m.effort || '', skipPermissions: !!m.skipPermissions,
           // bypassPermissions only comes from the launch flag, which skipPermissions carries.
           permissionMode: m.permissionMode && m.permissionMode !== 'bypassPermissions' ? m.permissionMode : '',
+          // A chat on a PC comes back on the same PC.
+          ...(m.where ? { where: m.where } : {}),
         },
         status: 'live',
       };
@@ -127,6 +143,30 @@ export function createPanes(o) {
     }
     if (n) console.log(`[panes] ${n} pane(s) from before the restart are parked, ready to resume`);
     save();
+    seedTitles();
+  }
+
+  /**
+   * The session chooser labels a conversation with the title its chat last
+   * had (chat-title-store.js, by session id). A pane record already says
+   * that for its conversation: whatever the store has no entry for is
+   * written into it at start, so a store that is new or lost still names
+   * the parked panes' conversations. An entry that exists is left as it is.
+   * Not a plain shell, nor a pane on a PC (its conversations are there).
+   */
+  function seedTitles() {
+    try {
+      const list = [];
+      for (const r of Object.values(records)) {
+        if (!r || !r.sessionId || (r.opts && (r.opts.shellOnly || r.opts.where))) continue;
+        const project = o.getProject(r.project);
+        const cwd = r.cwd || (project && project.path) || '';
+        if (cwd) list.push({ chat: r.id, uuid: r.sessionId, cwd, title: r.title, long: r.longTitle || '', by: restoredTitleBy(r) });
+      }
+      if (list.length) chatTitleStore({ dataDir: o.dataDir }).seed(list);
+    } catch (err) {
+      console.warn('[panes] Could not note the saved panes\' titles for the session chooser:', err.message);
+    }
   }
 
   /** Park one live pane now. */
@@ -164,10 +204,13 @@ export function createPanes(o) {
     if (!r || r.status !== 'parked') return { ok: false, error: 'This pane is not parked' };
     if (!o.getProject(r.project)) return { ok: false, error: `Project "${r.project}" no longer exists` };
     let result;
+    // The title comes back as it was, with who gave it: whichever way the
+    // pane is resumed (as it is, compacted, or as a new conversation).
+    const titled = { title: r.title, titleBy: restoredTitleBy(r), longTitle: r.longTitle || '' };
     if (r.kind === 'terminal') {
       const shell = !!r.opts.shellOnly;
       result = await o.claudeTerminals.create(r.project, {
-        id: r.id, order: r.order, title: r.title, shell,
+        id: r.id, order: r.order, ...titled, shell,
         skipPermissions: !!r.opts.skipPermissions, model: r.opts.model || '', effort: r.opts.effort || '',
         // A shell has nothing to resume: a fresh one in the same folder.
         // A terminal cannot compact on resume (that is a chat feature); asking
@@ -177,10 +220,11 @@ export function createPanes(o) {
       });
     } else {
       result = await o.claudeUi.create(r.project, {
-        id: r.id, order: r.order, title: r.title, cwd: r.cwd || '',
+        id: r.id, order: r.order, ...titled, titleWanted: !!r.titleWanted, cwd: r.cwd || '',
         model: r.opts.model || '', effort: r.opts.effort || '',
         permissionMode: r.opts.permissionMode || '', skipPermissions: !!r.opts.skipPermissions,
         sessionMode: !r.sessionId || mode === 'new' ? 'new' : mode, resumeId: mode === 'new' ? '' : (r.sessionId || ''),
+        ...(r.opts.where ? { where: r.opts.where } : {}),
       });
     }
     if (!result || !result.ok) return result || { ok: false, error: 'Could not resume' };
@@ -203,7 +247,7 @@ export function createPanes(o) {
   /** Parked panes, shaped like the state broadcast's terminal entries. */
   function listParked() {
     return Object.values(records).filter(r => r.status === 'parked').map(r => ({
-      id: r.id, project: r.project, title: r.title, order: r.order,
+      id: r.id, project: r.project, title: r.title, titleBy: restoredTitleBy(r), longTitle: r.longTitle || '', order: r.order,
       kind: 'parked', paneKind: r.kind, shellOnly: !!(r.opts && r.opts.shellOnly),
       status: 'parked', agentState: null, parkedAt: r.parkedAt || 0, reason: r.reason || 'restart',
       hasSession: !!r.sessionId,

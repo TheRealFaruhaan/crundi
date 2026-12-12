@@ -28,7 +28,7 @@
 import { join, resolve as resolvePath, sep, dirname } from 'node:path';
 import {
   existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, readdirSync,
-  rmSync, statSync, realpathSync, cpSync,
+  rmSync, statSync, lstatSync, realpathSync, cpSync, copyFileSync,
 } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
 import { config } from './config.js';
@@ -40,6 +40,8 @@ export const GLOBAL = '_global';
 
 export const LIMITS = {
   html: 512 * 1024,          // index.html
+  pcFiles: 500,              // a widget's folder brought from a worker PC: files,
+  pcBytes: 20 * 1024 * 1024, // and their sum
   manifest: 64 * 1024,       // widget.json
   asset: 512 * 1024,         // one inlined image, script or stylesheet
   assetsTotal: 2 * 1024 * 1024,
@@ -201,6 +203,76 @@ export function readFixture(alias, id, name) {
   } catch (err) {
     return { ok: false, error: existsSync(file) ? `fixtures/${name}.json is not valid JSON: ${err.message}` : `No fixture "${name}" (have: ${listFixtures(alias, id).join(', ') || 'none'})` };
   }
+}
+
+/**
+ * A widget's folder as a chat on a worker PC has it, laid over the source
+ * here. The chat edits `.crundi/widgets/<id>/` on ITS disk; the server
+ * fetches that folder when a widget tool is called (workers-chats.js) and
+ * `from` is where it was unpacked, or null when the PC has no such folder
+ * (any more), which is the same as an empty one. Files there replace the
+ * ones here.
+ *
+ * A file that chat's PC brought before and no longer has is removed here
+ * too (the chat deleted it), but only while the copy here is still the one
+ * it brought. What each chat brought is kept beside the widget's state, by
+ * chat (`by`), with a hash of every file: a file the server was given
+ * since (the html of a call, a rollback, the copy back from global) has
+ * another hash, is the server's own now, and is never removed that way. Nor
+ * is a file another chat brought, nor one the server made itself (a
+ * starter, the manifest of a call). The list is what the PC has NOW, so
+ * nothing in it outlives the folder it came from.
+ *
+ * Only plain files, never a link, and only so many: a widget's folder is
+ * small. Returns { ok, dir, files, bytes, removed: [paths] }.
+ */
+export function mergeSourceFrom(alias, id, from, { by = '' } = {}) {
+  if (!validId(id)) return { ok: false, error: 'Missing widget id' };
+  const dir = sourceDir(alias, id);
+  const sha = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
+  let files = 0, bytes = 0;
+  const brought = new Map();   // path -> hash of what was copied
+  const walk = (src, dst, rel, depth) => {
+    for (const e of readdirSync(src, { withFileTypes: true })) {
+      if (e.isSymbolicLink()) continue;
+      const a = join(src, e.name), b = join(dst, e.name);
+      if (e.isDirectory()) { if (depth < 6) walk(a, b, rel + e.name + '/', depth + 1); continue; }
+      if (!e.isFile()) continue;
+      const size = statSync(a).size;
+      if (++files > LIMITS.pcFiles || (bytes += size) > LIMITS.pcBytes) throw new Error(`the folder on the PC is too large for a widget (over ${LIMITS.pcFiles} files or ${LIMITS.pcBytes / 1048576} MB)`);
+      ensureDir(dst);
+      copyFileSync(a, b);
+      brought.set(rel + e.name, sha(b));
+    }
+  };
+  if (from) { try { walk(from, dir, '', 0); } catch (err) { return { ok: false, error: `The widget's folder from the PC could not be used: ${err.message}` }; } }
+  const listFile = join(stateDir(alias, id), 'pc-files.json');
+  const saved = readJson(listFile, null);
+  const lists = saved && saved.v === 2 && saved.by && typeof saved.by === 'object' && !Array.isArray(saved.by) ? saved.by : {};
+  const key = String(by || '_').slice(0, 120);
+  const before = lists[key] && typeof lists[key] === 'object' ? lists[key] : {};
+  const removed = [];
+  for (const [rel, hash] of Object.entries(before)) {
+    if (!rel || brought.has(rel) || rel.startsWith('/') || rel.split('/').some((x) => !x || x === '.' || x === '..')) continue;
+    const f = join(dir, ...rel.split('/'));
+    try {
+      if (!lstatSync(f).isFile()) continue;
+      // Still the copy that PC brought? One the server was given since is not that chat's to remove.
+      if (sha(f) !== hash) continue;
+      rmSync(f);
+      removed.push(rel);
+      // (A folder it leaves empty goes too, up to the widget's own.)
+      for (let d = dirname(f); d !== dir && d.startsWith(dir + sep); d = dirname(d)) { if (readdirSync(d).length) break; rmSync(d, { recursive: true }); }
+    } catch { /* not there any more */ }
+  }
+  // What that PC has now, and nothing it had before.
+  delete lists[key];
+  if (brought.size) lists[key] = Object.fromEntries(brought);
+  for (const old of Object.keys(lists).slice(0, Math.max(0, Object.keys(lists).length - 20))) delete lists[old];
+  try {
+    if (Object.keys(lists).length || saved) { ensureDir(stateDir(alias, id)); writeJson(listFile, { v: 2, by: lists }); }
+  } catch { /* the next call lists them again */ }
+  return { ok: true, dir, files, bytes, removed };
 }
 
 /** Write source files on Claude's behalf (the inline `html` / `manifest` args). */

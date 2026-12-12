@@ -114,14 +114,23 @@ sees your cursor glide to each point, press and release; it hides by itself a
 moment after you stop, and stays while a button is held, so release it when
 you are done.
 
+Scroll: `browser_scroll` (`y` pixels down, negative up; `x` right; `selector`
+to scroll that element instead of the page). It scrolls the way a person does:
+mouse wheel ticks in steps over what is to scroll, or finger swipes on a tab
+that emulates touch, so sticky headers, bars that hide and lazy lists react,
+and it waits for the page to settle. The answer says how far it really moved
+(`moved`), where it is now (`position`) and `atTop` / `atBottom`: when it is at
+the end, stop scrolling that way.
+
 Touch: `browser_touch` (`x`, `y`, `action`: tap \| double_tap \| long_press \|
 swipe \| pinch). A swipe takes `toX`/`toY`, or `direction` (where the finger
 moves: `"up"` scrolls the content down) and `distance`; a short `duration`
 flings, a long one drags. A pinch takes `scale` around `x`,`y`. Use it for
 carousels, bottom sheets, pull-to-refresh, swipe-to-dismiss: anything that
-listens for touch or pointer events from a finger, which `browser_mouse` and
-`browser_scroll` never fire. Resize to a phone size first; the first touch
-turns on touch emulation, so reload if the page only checks for touch at load.
+listens for touch or pointer events from a finger, which `browser_mouse` never
+fires. Resize to a phone size first; the first touch turns on touch emulation
+(after it `browser_scroll` swipes too), so reload if the page only checks for
+touch at load.
 
 Every `browser_touch` returns a `report` of what took the gesture; read
 `report.summary` first. It names the element under the finger (and any overlay

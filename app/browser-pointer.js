@@ -140,3 +140,117 @@ export async function runMouse({ send, state, show = null, msg }) {
   }
   return { x: state.x, y: state.y, held: state.down || null };
 }
+
+// ─── browser_scroll's wheel ───
+// The server plans a scroll as wheel ticks (src/browser-scroll.js) and this
+// replays them as real input: the mouse goes to the point, then each tick is
+// one CDP mouseWheel event there, which the browser hit-tests and delivers
+// as a person's wheel (isTrusted; the scroller under the pointer takes it;
+// the page's wheel and scroll listeners run). The same as headlessWheel in
+// src/browser-headless.js.
+//   msg: { x, y, ticks: [{ dx, dy, wait }], aim?, vet? }
+//   evalPage(code) → Promise   runs a script in the page (for aim)
+// aim, when given, is the source of a page function (x, y) → JSON point or
+// null, asked before every tick: what is under the pointer changes as the
+// page moves (a list that slides under it would take the next tick). null
+// stops the wheel there; the server sees how far the page got. { gone: true }
+// stops it too: the page navigated, nothing more is sent.
+const WHEEL_MAX_TICKS = 60;
+const WHEEL_MAX_WAIT_MS = 500;
+// (The same in src/browser-headless.js.) The aim's answer may carry `vet: [[x, y], ...]`
+// beside its point: "look at what is at these points, then ask again". Only
+// the debugger can list listeners, so the host does: it takes the elements
+// at those points from the page (msg.vet.stack), asks for each one's
+// listeners, tells the page where the wheel listeners that could cancel are
+// (msg.vet.mark), and asks the aim again with `true`. What it finds is a
+// hint for where to aim, no more. When the look cannot be done (no scripts
+// in the message, the debugger refuses) the tick goes to the point the
+// answer already gave: a host that cannot look loses nothing.
+const WHEEL_VET_ROUNDS = 8;
+const WHEEL_VET_POINTS = 300;
+export async function vetWheelPoints(send, points, vet) {
+  const GROUP = 'crundi-wheel';
+  const pts = [];
+  for (const pt of (Array.isArray(points) ? points : []).slice(0, WHEEL_VET_POINTS)) {
+    const px = Math.round(Number(pt && pt[0])), py = Math.round(Number(pt && pt[1]));
+    if (Number.isFinite(px) && Number.isFinite(py)) pts.push([px, py]);
+  }
+  if (!pts.length) return;
+  try {
+    const arr = await send('Runtime.evaluate', { objectGroup: GROUP, returnByValue: false, expression: `${vet.stack}(${JSON.stringify(pts)})` });
+    const id = arr && arr.result && arr.result.objectId;
+    if (!id) throw new Error('the page did not hand over what is at those points');
+    const props = await send('Runtime.getProperties', { objectId: id, ownProperties: true });
+    const items = ((props && props.result) || []).filter((p) => /^\d+$/.test(p.name) && p.value && p.value.objectId).sort((a, b) => a.name - b.name);
+    // One text per element: '' for no wheel listener that could cancel, else
+    // where those listeners are in the page's scripts (the same listener on
+    // another element gives the same text).
+    const sigs = await Promise.all(items.map(async (it) => {
+      try {
+        const res = await send('DOMDebugger.getEventListeners', { objectId: it.value.objectId });
+        const ls = ((res && res.listeners) || []).filter((l) => /^(wheel|mousewheel|DOMMouseScroll)$/.test(l.type) && !l.passive);
+        return ls.map((l) => `${l.scriptId || ''}:${l.lineNumber ?? ''}:${l.columnNumber ?? ''}`).sort().join('|');
+      } catch { return ''; }
+    }));
+    await send('Runtime.callFunctionOn', { objectId: id, functionDeclaration: vet.mark, arguments: [{ value: sigs }], returnByValue: true });
+  } finally {
+    Promise.resolve().then(() => send('Runtime.releaseObjectGroup', { objectGroup: GROUP })).catch(() => { /* nothing to release */ });
+  }
+}
+
+export async function runWheel({ send, state, show = null, evalPage = null, msg }) {
+  let x = num(msg.x), y = num(msg.y);
+  if (x == null || y == null) throw new Error('wheel needs x and y (where the pointer is)');
+  const ticks = Array.isArray(msg.ticks) ? msg.ticks.slice(0, WHEEL_MAX_TICKS) : [];
+  const aim = typeof msg.aim === 'string' && msg.aim && evalPage ? msg.aim : '';
+  const canVet = !!(msg.vet && typeof msg.vet.stack === 'string' && typeof msg.vet.mark === 'string');
+  const draw = async (p) => { if (show) { try { await show(p); } catch { /* the cursor is only a picture */ } } };
+  const held = state.down ? { button: state.down, buttons: BUTTONS[state.down] } : { button: 'none', buttons: 0 };
+  const moveTo = async (px, py) => {
+    await draw({ x: px, y: py, pressed: !!state.down, ms: glideMs(state.x == null ? null : { x: state.x, y: state.y }, { x: px, y: py }) });
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: px, y: py, ...held });
+    state.x = px; state.y = py;
+  };
+  let sent = 0, stopped = false, there = false, gone = false, at = null;
+  let lastAt = 0, gap = 0, aimCost = 0;
+  try {
+    for (const t of ticks) {
+      const dx = num(t && t.dx) ?? 0, dy = num(t && t.dy) ?? 0;
+      if (dx || dy) {
+        // Ticks are `wait` apart, and what aiming and looking take counts
+        // towards that. The waiting is done BEFORE the aim, though, by about
+        // what an aim takes: a point aimed at and then sent to 30 ms later
+        // may by then be on another page.
+        await sleep(lastAt + gap - Date.now() - aimCost);
+        const aimedAt = Date.now();
+        if (aim) {
+          let p = null;
+          for (let round = 0; round <= WHEEL_VET_ROUNDS; round++) {
+            try { const v = await evalPage(`(${aim})(${x},${y}${round ? ',true' : ''})`); p = typeof v === 'string' ? JSON.parse(v) : v; } catch { p = null; }
+            if (!p || !Array.isArray(p.vet) || !canVet || round === WHEEL_VET_ROUNDS) break;
+            // A look that fails: the tick goes to the point this answer gave.
+            try { await vetWheelPoints(send, p.vet, msg.vet); } catch { break; }
+          }
+          if (p && p.gone) { gone = true; break; }
+          if (!p || num(p.x) == null || num(p.y) == null) { stopped = true; break; }
+          if (p.at && typeof p.at === 'object') at = p.at;
+          if (num(p.x) !== x || num(p.y) !== y) { x = num(p.x); y = num(p.y); there = false; }
+        }
+        if (!there) { await moveTo(x, y); there = true; }
+        aimCost = Math.min(200, Math.round((aimCost + (Date.now() - aimedAt)) / 2));
+        await sleep(lastAt + gap - Date.now());
+        await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: dx, deltaY: dy, ...held });
+        lastAt = Date.now();
+        sent++;
+      }
+      gap = clamp(num(t && t.wait) ?? 0, 0, WHEEL_MAX_WAIT_MS);
+    }
+    if (sent) await sleep(lastAt + gap - Date.now());
+  } finally {
+    if (there) await draw({ x: state.x, y: state.y, pressed: !!state.down, ms: 0, end: true });
+  }
+  // at: where the page said the scroller was at the last aim; gone: the
+  // page's scroll state was not there any more (it navigated).
+  return { x, y, ticks: sent, ...(stopped ? { stopped: true } : {}), ...(gone ? { stopped: true, gone: true } : {}), ...(at ? { at } : {}) };
+}
+

@@ -4,13 +4,13 @@
  *
  * Covers: effects written ahead, so a crash in the middle of a fan-out leaves
  * on disk exactly what was still to do; a restart bringing the run back as
- * crashed; recover() finishing the half-done work, relaunching the Manager on
+ * crashed; recover() finishing the half-done work, relaunching the Director on
  * its chat with an overview, and giving each interrupted employee a continue
  * prompt (reason, last handoff, worktree, the person's note); pause holding new
  * steps while handoffs still route; the usage limit pausing runs, the stall
  * watcher staying quiet meanwhile, and the run carrying on by itself after the
  * reset; and the reachability collector stopping employees the current loop
- * cannot reach, then resuming them with their memory when the Manager sends
+ * cannot reach, then resuming them with their memory when the Director sends
  * work their way again.
  *
  * Run: node scripts/test-factory-recovery.mjs
@@ -97,9 +97,9 @@ let crashedId = '';
   const rec = await r.recover(crashedId, { note: 'Keep the UI minimal' });
   ok(rec.ok, 'recover: succeeds' + (rec.ok ? '' : ': ' + rec.error));
   const mgr = team.of('manager')[0];
-  ok(mgr && mgr.id === 'c1', 'recover: the Manager is started again on its old chat id');
+  ok(mgr && mgr.id === 'c1', 'recover: the Director is started again on its old chat id');
   const overview = mgr.msgs.find(m => m.startsWith('[Factory] This run is being recovered'));
-  ok(overview && /Crundi restarted/.test(overview) && /Keep the UI minimal/.test(overview) && /Frontend dev: was working/.test(overview), 'recover: the Manager gets an overview with the reason, where everyone was, and the note');
+  ok(overview && /Crundi restarted/.test(overview) && /Keep the UI minimal/.test(overview) && /Frontend dev: was working/.test(overview), 'recover: the Director gets an overview with the reason, where everyone was, and the note');
   await until(() => team.of('fe')[0] && team.of('be')[0]);
   const fe = team.of('fe')[0];
   ok(fe && /You were interrupted: Crundi restarted/.test(fe.msgs[0]) && /Keep the UI minimal/.test(fe.msgs[0]) && /— The step, as it was given —/.test(fe.msgs[0]), 'recover: an interrupted employee gets the continue prompt, with the note, then its step');
@@ -132,7 +132,7 @@ let crashedId = '';
   await sleep(80);
   const run = r.getRun(st.run.id);
   ok(team.of('fe')[0].results[0].ok && run.status === 'paused', 'pause: the employee\'s handoff is still accepted and routed');
-  ok(mgr.msgs.length === before && run.tokens[0].employeeId === 'manager', 'pause: the next step (the Manager) is held, not started');
+  ok(mgr.msgs.length === before && run.tokens[0].employeeId === 'manager', 'pause: the next step (the Director) is held, not started');
   const res = await r.resume(st.run.id);
   ok(res.ok && await until(() => mgr.msgs.length > before), 'resume: the held step starts');
   await r.stopRun(st.run.id);
@@ -209,7 +209,7 @@ let crashedId = '';
   const r = createFactoryRunner({ dataDir: process.env.DATA_DIR, agents: team.agents, getProject: () => ({ path: repo('gc') }), getFactory: () => ({ factory: standard() }), settleMs: 10_000 });
   team.setRunner(r);
   const st = await r.startRun({ project: 'gc', factoryId: 'x', task: 'Collect' });
-  // While the devs work, the Planner (reachable only through the Manager) is stopped.
+  // While the devs work, the Planner (reachable only through the Director) is stopped.
   feSeen = await until(() => team.of('fe')[0]);
   const plannerChat = team.of('planner')[0];
   ok(plannerChat && await until(() => !plannerChat.alive), 'collector: the Planner is stopped once the work has moved past it');

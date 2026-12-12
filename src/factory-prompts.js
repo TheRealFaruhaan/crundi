@@ -9,11 +9,11 @@
  *     and exactly what the handoff must contain, as a tree of the questions
  *     that apply depending on the answers.
  *
- * Every factory message starts with "[Factory]" so the Manager, who also
+ * Every factory message starts with "[Factory]" so the Director, who also
  * talks to the person in the same chat, can tell the two apart.
  */
 
-import { MANAGER_ID } from './factory-model.js';
+import { MANAGER_ID, branchTree, branchesOf, departmentOf, managerNodeOf, rosterOfNode } from './factory-model.js';
 import { findMentions, skillLines } from './factory-skills.js';
 
 const TOOL = 'factory_handoff (mcp__crundi__factory_handoff)';
@@ -29,11 +29,17 @@ const TOOL = 'factory_handoff (mcp__crundi__factory_handoff)';
  */
 export function systemPromptFor({ factory, employee, project, paths, managerMode = 'normal', teamMode = 'ask', skills = new Map(), rules = [] }) {
   const isManager = employee.id === MANAGER_ID;
+  // Who this person answers to: the nearest manager, else the Director.
+  const tree = branchTree(factory);
+  const bossNode = factory.nodes.find(n => n.id === managerNodeOf(factory, tree, employee.id));
+  const bossId = bossNode ? rosterOfNode(bossNode) : MANAGER_ID;
+  const boss = bossId === MANAGER_ID ? 'the Director' : `${factory.roster.find(r => r.id === bossId)?.name || bossId} (your manager)`;
+  const Boss = boss.charAt(0).toUpperCase() + boss.slice(1);
   const persona = (employee.persona || '').trim();
   const lines = [];
   if (isManager) {
     lines.push(
-      `[Crundi Factory "${factory.name}": you are the Manager]`,
+      `[Crundi Factory "${factory.name}": you are the Director]`,
       `You lead a team of AI employees working on one task in the project "${project}". The person who started this run reads this chat and may talk to you here at any time.`,
     );
   } else {
@@ -92,7 +98,7 @@ export function systemPromptFor({ factory, employee, project, paths, managerMode
     lines.push(
       '- You are given one step at a time. Each step says what to do, what came before, and what you must decide at the end.',
       `- When the step is done, call ${TOOL} exactly once. That ends your step: stop there, with no further tool calls and no long reply.`,
-      `- If you cannot do the step (blocked, unclear, missing access, out of your depth), call ${TOOL} with escalate set to the reason instead. The Manager picks it up.`,
+      `- If you cannot do the step (blocked, unclear, missing access, out of your depth), call ${TOOL} with escalate set to the reason instead. ${Boss} picks it up.`,
       '- Nobody is watching your turn. Do not ask the person questions; escalate instead.',
       '- Work only in the folder the step names. The project\'s own checkout is off limits.',
       '- Do not commit, branch, merge, push or reset with git. Crundi commits your work when you hand off.',
@@ -100,7 +106,27 @@ export function systemPromptFor({ factory, employee, project, paths, managerMode
       '- The work is described by a change request (CR). Your step gives a brief of it and the path of the full CR; read the full one when your step needs more (attachments such as screenshots are listed in it). When you review, hold the work to its "Done when" checks.',
       '- Review findings live in the run, not in anyone\'s memory. When you review: list problems as findings ([{ text, where, blocking }]); blocking means it must change before approval, nits are kept as follow-ups. Check the findings already open before raising new ones. When you fix something: mark it with done: ["F1"]. When you check a fix: verified: ["F1"], or reopen: ["F1"] if it is not really fixed.',
       teamMode === 'bypass' ? '- You run with bypass permissions: nothing you do asks first. Stay inside the run\'s folders all the same.'
-        : rules.length ? `- You may do these without asking: ${rules.slice(0, 30).join(', ')}. Anything else that needs permission goes to the Manager${factory.settings.gatekeeper?.enabled ? ' (through the Gatekeeper)' : ''}.` : '',
+        : rules.length ? `- You may do these without asking: ${rules.slice(0, 30).join(', ')}. Anything else that needs permission goes to ${boss}${factory.settings.gatekeeper?.enabled ? ' (through the Gatekeeper)' : ''}.` : '',
+    );
+  }
+  // Managers and branches (docs/factory-branches.md): for the Director and
+  // for a manager, when their node has branches.
+  const own = factory.nodes.find(n => n.type === 'manager' && rosterOfNode(n) === employee.id);
+  if (own && branchesOf(own).length) {
+    const list = branchesOf(own).map(b => `"${b.name || b.id}"`).join(', ');
+    const dept = [...departmentOf(factory, tree, own.id)].map(id => factory.roster.find(r => r.id === id)?.name).filter(Boolean).join(', ');
+    lines.push(
+      '',
+      isManager ? 'Your branches:' : `You are a manager${employee.department ? ` (your department: ${employee.department})` : ''}. Your branches:`,
+      `- You run these branches: ${list}. Each is a line of work with its own people. Send one or more out with ${TOOL}: send: [{ branch: "<name>", message: "<what this round is for>" }]. Branches that are out work at the same time, each in its own loop.`,
+      '- Each round of a branch works in its own folder. When it comes back, its work is merged into yours (the one your steps name) before you are told, also while you are in the middle of a turn: commit nothing yourself, and do not leave half-made edits of your own in your folder while branches are out. A merge that does not fit is told to you with that return; the branch is kept.',
+      '- After sending, your turn is over and you wait. You are woken each time a branch comes back, one return at a time, in the order they came back, while the others keep working. Then send it out again for another round, send another branch, or hand off with only a summary to keep waiting.',
+      `- finish: true is refused while one of your branches is out or a return is unread. ${isManager ? 'Your Finish ends the run.' : `Your Finish goes to ${boss}, who is woken with your summary; only the Director\'s Finish ends the run.`}`,
+    );
+    if (!isManager) lines.push(
+      `- factory_message (mcp__crundi__factory_message): tell someone in your department who is working right now something they need to know. Your department: ${dept || 'nobody yet'}. Anyone outside it is refused; reach them through ${boss}.`,
+      `- Permission requests from your department come to you as "[Factory] Permission request" messages: answer with factory_permission (mcp__crundi__factory_permission), or pass one up with { id, escalate: true, reason } when it is not yours to decide.`,
+      `- If you escalate, it goes to ${boss}, and the work your branches still have out is stopped (their changes are kept).`,
     );
   }
   for (let i = lines.length - 1; i >= 0; i--) if (lines[i] === '' && lines[i - 1] === '') lines.splice(i, 1);
@@ -126,7 +152,7 @@ export function stepMessage({ run, effect, req, wsPath, notice = '', recovery = 
   const node = f.nodes.find(n => n.id === effect.nodeId);
   const c = effect.context || {};
   const lines = [];
-  const stepName = node ? (node.label || (node.type === 'manager' ? 'Manager' : node.type)) : 'step';
+  const stepName = node ? (node.label || (node.type === 'manager' ? 'Director' : node.type)) : 'step';
   if (recovery) {
     lines.push(`[Factory] You were interrupted: ${recovery.reason}`);
     lines.push(`You were on the step "${stepName}". Continue from where you stopped; the work you already did is still in the folder.`);
@@ -136,7 +162,7 @@ export function stepMessage({ run, effect, req, wsPath, notice = '', recovery = 
     if (recovery.note) lines.push('', 'A note from the person:', indent(recovery.note));
     lines.push('', '— The step, as it was given —', '');
   }
-  if (effect.mode === 'delegate') lines.push('[Factory] A job from the Manager, outside the usual flow');
+  if (effect.mode === 'delegate') lines.push('[Factory] A job from the Director, outside the usual flow');
   else if (effect.mode === 'answer') lines.push(`[Factory] A decision for you: ${node?.label || node?.decision?.question || ''}`.trim());
   else lines.push(`[Factory] Your step: ${stepName}`);
   if (cr && cr.full) lines.push('', 'The change request this run is for:', '', cr.text.trim(), '', '— End of the change request —');
@@ -151,6 +177,7 @@ export function stepMessage({ run, effect, req, wsPath, notice = '', recovery = 
     if (context.since) lines.push(`Since your last step (git diff ${String(context.since).slice(0, 12)}..HEAD):`, indent(context.sinceStat));
     if (context.shared && context.shared.length) lines.push('', 'In the team\'s shared folder: ' + context.shared.map(f => f.name).join(', '));
   }
+  if (c.returned) lines.push('', `Your branch "${c.returned.name}" has come back (round ${c.returned.round}).`);
   if (c.escalation) lines.push('', `Escalated to you: ${c.escalation}`);
   if (notice) lines.push('', notice);
   if (c.from && c.summary) lines.push('', `From ${c.from.name}${c.from.label && c.from.label !== c.from.name ? ` (${c.from.label})` : ''}:`, indent(c.summary));
@@ -160,7 +187,7 @@ export function stepMessage({ run, effect, req, wsPath, notice = '', recovery = 
     for (const n of c.notes) lines.push(`- From ${n.from}${n.label ? ` (${n.label})` : ''}: ${n.text}`);
   }
   if (effect.mode === 'answer') lines.push('', 'Nothing else is asked of you here: look at whatever you need to decide, then hand off with your answer(s).');
-  if (effect.mode === 'delegate') lines.push('', 'Do the job above, then hand off with a summary of what you did; it goes back to the Manager.');
+  if (effect.mode === 'delegate') lines.push('', 'Do the job above, then hand off with a summary of what you did; it goes back to the Director.');
   // The review ledger.
   const items = (context && context.ledger) || [];
   const live = items.filter(i => i.status === 'open' || i.status === 'claimed');
@@ -190,7 +217,21 @@ export function stepMessage({ run, effect, req, wsPath, notice = '', recovery = 
     lines.push('- notes (optional), delivered when the flow reaches them:');
     for (const n of req.noteTargets) lines.push(`    notes.${n.key}: for ${n.to}${n.label ? ` ("${n.label}")` : ''}`);
   }
-  if (req && req.canFinish) lines.push('- finish: true, instead of answers, when the whole task is done');
+  if (req && req.branches) {
+    const B = req.branches;
+    lines.push('- send: the branches to send out now, [{ branch: "<name>", message: "<what this round is for>" }]. Your branches:');
+    for (const b of B.list) lines.push(`    "${b.name}": ${b.out ? `out now (round ${b.round})` : b.stopped ? `stopped in round ${b.round} (it was taken back when you escalated; it did not come back)` : b.escalated ? `escalated in round ${b.round} (it did not come back with its work done)` : b.round ? `back (${b.round} round${b.round === 1 ? '' : 's'} so far)` : 'not sent yet'}${b.to ? `; starts at ${b.to}` : ''}${b.requireNote ? `; requires notes.${b.edgeId} ("${b.noteLabel || 'a note'}")` : ''}`);
+    const ask = B.list.filter(b => !b.out && b.route && b.route.decision);
+    if (ask.length) {
+      lines.push('- answers, for each branch you send out:');
+      for (const b of ask) { const tree = []; renderRoute(b.route, tree, '      ', false); lines.push(`    for "${b.name}":`, ...tree); }
+    }
+    if (B.list.some(b => b.out)) lines.push('- or only a summary, to keep waiting for the branches that are out');
+    if (B.unread) lines.push(`- ${B.unread === 1 ? 'one more return waits' : B.unread + ' more returns wait'} for you: the next comes right after this handoff`);
+    lines.push(req.who === MANAGER_ID
+      ? '- finish: true, instead of send, when the whole task is done (refused while a branch is out or a return is unread)'
+      : '- finish: true, instead of send, when your department\'s work is done: your summary goes back to your own manager (refused while a branch is out or a return is unread)');
+  } else if (req && req.canFinish) lines.push(req.who === MANAGER_ID ? '- finish: true, instead of answers, when the whole task is done' : '- finish: true, instead of answers, when your part is done: your summary goes back to your own manager');
   // Findings, for anyone: reviewers raise and verify them, fixers mark them done.
   const reviewGate = req && req.route && hasReview(req.route);
   if (reviewGate) lines.push('- this includes a review: answer "no" only with at least one open blocking finding (new, or reopened); answer "yes" only when no blocking finding is left open (approving also verifies what was marked fixed).');
@@ -205,7 +246,7 @@ export function stepMessage({ run, effect, req, wsPath, notice = '', recovery = 
 }
 
 /**
- * What the Manager is told first when a run is recovered: why it stopped,
+ * What the Director is told first when a run is recovered: why it stopped,
  * where everyone was, and what is in the worktree.
  */
 export function recoveryOverview({ run, reason, tokens, recent, dropped, status, diffStat, note, wasFinishing }) {
@@ -231,7 +272,9 @@ export function recoveryOverview({ run, reason, tokens, recent, dropped, status,
 }
 
 /** Sent once when an employee ends a turn without handing off. */
-export function nudgeMessage() {
+export function nudgeMessage(failed = '') {
+  // failed: the reason Claude Code gave when the turn ended with an error.
+  if (failed) return `[Factory] Your last turn ended with an error and the step is not done: ${failed}\nIf you can go on another way, do, and hand off with ${TOOL} when the step is done. If you cannot, hand off with escalate and this reason.`;
   return `[Factory] You ended your turn without calling ${TOOL}. If the step is done, hand off now. If you are stuck, hand off with escalate and the reason.`;
 }
 
@@ -295,6 +338,14 @@ function example(req) {
   const ex = { summary: '…' };
   const ans = {};
   let item = req.route;
+  // A manager with branches: send the first one that is not out.
+  if (req.branches) {
+    const b = req.branches.list.find(x => !x.out);
+    if (!b) return ex;
+    ex.send = [{ branch: b.name, message: '…' }];
+    if (b.requireNote) ex.notes = { [b.edgeId]: '…' };
+    item = b.route;
+  }
   while (item && item.decision) {
     const d = item.decision;
     const pick = d.kind === 'yesno' ? 'no' : d.kind === 'one' ? d.options[0]?.id : [d.options[0]?.id].filter(Boolean);
@@ -305,7 +356,7 @@ function example(req) {
     if (item && item.requireNote) { ex.notes = { ...(ex.notes || {}), [item.edgeId]: '…' }; }
   }
   if (Object.keys(ans).length) ex.answers = ans;
-  else if (req.canFinish && !req.route) ex.finish = true;
+  else if (req.canFinish && !req.route && !req.branches) ex.finish = true;
   return ex;
 }
 

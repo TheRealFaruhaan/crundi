@@ -184,9 +184,9 @@ object PlanningFakes {
         managerMode = "normal", teamMode = "ask",
         history = listOf(
             RunHistoryItem(1, "start"),
-            RunHistoryItem(2, "handoff", "n_lead", "Lead Android engineer", "Foundation is in place and builds: theme, icons, nav shell and the screenshot harness."),
-            RunHistoryItem(3, "handoff", "n_api", "API engineer", "API client done and wired; all four required Gradle tasks pass."),
-            RunHistoryItem(4, "handoff", "n_work", "Android dev: workspace", "Git, files and media are native; Downloads moved to the API client."),
+            RunHistoryItem(2, "handoff", "n_lead", "e_lead", "Foundation is in place and builds: theme, icons, nav shell and the screenshot harness."),
+            RunHistoryItem(3, "handoff", "n_api", "e_api", "API client done and wired; all four required Gradle tasks pass."),
+            RunHistoryItem(4, "handoff", "n_work", "e_work", "Git, files and media are native; Downloads moved to the API client."),
         ),
         snapshot = factory,
     )
@@ -200,13 +200,13 @@ object PlanningFakes {
     val runFinished = run.copy(
         status = "finished", tokens = emptyList(), waitingOn = "",
         outcome = RunOutcome("All five areas are native. **52 screens** have screenshot tests; the four Gradle tasks pass.", "", ""),
-        history = run.history + RunHistoryItem(5, "finish", "n_end", "Manager", "Ready for you."),
+        history = run.history + RunHistoryItem(5, "finish", "n_end", "manager", "Ready for you."),
     )
 
     /**
      * The live graph's run (the workbench pane): four people at work with what
-     * each is doing from their chat, one on a job the Manager handed out, one
-     * waiting on a permission, one waiting for a seat; and the Manager talking
+     * each is doing from their chat, one on a job the Director handed out, one
+     * waiting on a permission, one waiting for a seat; and the Director talking
      * to the person in its chat.
      */
     val runLive = run.copy(
@@ -215,7 +215,7 @@ object PlanningFakes {
             RunToken("tok1", "n_chats", "Chats", "work", "e_chats", "Android dev: chats"),
             RunToken("tok2", "n_plan", "Planning", "work", "e_plan", "Android dev: planning"),
             RunToken("tok3", "n_ops", "Operations", "work", "e_ops", "Android dev: operations", blocked = true),
-            RunToken("tok5", "", "Job from the Manager", "work", "e_work", "Android dev: workspace", job = "Move Downloads.kt onto the API client and drop webkit's CookieManager"),
+            RunToken("tok5", "", "Job from the Director", "work", "e_work", "Android dev: workspace", job = "Move Downloads.kt onto the API client and drop webkit's CookieManager"),
         ),
         employees = run.employees + mapOf(
             "e_chats" to RunEmployee("c3", "tok1", name = "Android dev: chats", activity = RunActivity("working", "Editing Composer.kt")),
@@ -225,6 +225,59 @@ object PlanningFakes {
         ),
         waitingForSeat = listOf(RunSeat("tok6", "e_test", "Tester")),
     )
+
+    /**
+     * The design's example mid-run (docs/factory-branches.md): the Director and
+     * the Mobile lead wait for their branches; Backend is out on its second
+     * round, UI has come back, Web is out.
+     */
+    val runBranched: FactoryRun by lazy {
+        val f: mv.obitech.crundi.api.model.Factory = mv.obitech.crundi.api.CrundiJson.decodeFromJsonElement(mv.obitech.crundi.api.model.Factory.serializer(), FakeApi.json("factory-branched")["factory"]!!)
+        FactoryRun(
+            "run_branched", "crundi", f.id, f.name, task = "Ship the product on mobile and web",
+            status = "running", createdAt = ts(40), updatedAt = ts(1), handoffs = 9,
+            branch = "factory/product-team-219169", parentBranch = "dev", managerChatId = "b2c3d4e5f6071829",
+            tokens = listOf(
+                RunToken("t0", "dir", "Director", "idle", "manager", "Director"),
+                RunToken("t3", "lead", "Mobile lead", "idle", "lead", "Mobile lead", branch = mv.obitech.crundi.api.model.TokenBranch("dir", "mobile", 1)),
+                RunToken("t5", "wa", "Web agent", "work", "wa", "Web agent", branch = mv.obitech.crundi.api.model.TokenBranch("dir", "web", 1)),
+                RunToken("t21", "sync", "Sync agent", "work", "sync", "Sync agent", branch = mv.obitech.crundi.api.model.TokenBranch("lead", "backend", 2)),
+            ),
+            employees = mapOf(
+                "manager" to RunEmployee("b2c3d4e5f6071829", null, name = "Director"), "lead" to RunEmployee("c2", null, name = "Mobile lead"),
+                "wa" to RunEmployee("c3", "t5", name = "Web agent", activity = RunActivity("working", "Editing site/index.html")),
+                "sync" to RunEmployee("c4", "t21", name = "Sync agent", activity = RunActivity("working", "Running npm test")),
+            ),
+            usage = RunUsage(2.1, 31, 6, 40 * 60_000L), managerMode = "normal", teamMode = "ask",
+            branches = listOf(
+                mv.obitech.crundi.api.model.RunBranches("dir", "manager", "Director", "idle", 0, listOf(mv.obitech.crundi.api.model.RunBranchState("mobile", "Mobile", true, 1), mv.obitech.crundi.api.model.RunBranchState("web", "Web", true, 1))),
+                mv.obitech.crundi.api.model.RunBranches("lead", "lead", "Mobile lead", "idle", 0, listOf(mv.obitech.crundi.api.model.RunBranchState("backend", "Backend", true, 2), mv.obitech.crundi.api.model.RunBranchState("ui", "UI", false, 1))),
+            ),
+            history = listOf(
+                RunHistoryItem(1, "start"),
+                // `by` is a roster id, as the server sends it: the screens name the person.
+                RunHistoryItem(2, "handoff", "dir", "manager", "Two tracks: mobile and web."),
+                RunHistoryItem(3, "branch-out", "dir", "manager", branch = "mobile", name = "Mobile", round = 1, message = "Build the app"),
+                RunHistoryItem(4, "branch-out", "dir", branch = "web", name = "Web", round = 1, message = "Build the site"),
+                RunHistoryItem(5, "handoff", "lead", "lead", "Backend first, then the screens."),
+                RunHistoryItem(6, "branch-out", "lead", "lead", branch = "backend", name = "Backend", round = 1, message = "API and data first"),
+                RunHistoryItem(7, "branch-out", "lead", branch = "ui", name = "UI", round = 1, message = "The screens"),
+                RunHistoryItem(12, "join", "jParts"),
+                RunHistoryItem(13, "branch-back", "lead", branch = "backend", name = "Backend", round = 1, after = "Parts done"),
+                RunHistoryItem(14, "handoff", "lead", "lead", "Backend again: sync is still missing."),
+                RunHistoryItem(15, "branch-out", "lead", branch = "backend", name = "Backend", round = 2, message = "Now sync"),
+                RunHistoryItem(17, "handoff", "uir", "uir", "The screens are fine."),
+                RunHistoryItem(18, "branch-back", "lead", branch = "ui", name = "UI", round = 1, from = "UI reviewer"),
+            ),
+            snapshot = f,
+        )
+    }
+
+    /** Three levels of managers (the shared fixture factory-departments.json, as the server lays it out). */
+    val threeLevels: mv.obitech.crundi.api.model.Factory by lazy {
+        val c = FakeApi.json("factory-departments")["cases"]!!.let { it as kotlinx.serialization.json.JsonArray }.first { (it as kotlinx.serialization.json.JsonObject)["name"].let { n -> (n as JsonPrimitive).content } == "three levels" } as kotlinx.serialization.json.JsonObject
+        mv.obitech.crundi.api.CrundiJson.decodeFromJsonElement(mv.obitech.crundi.api.model.Factory.serializer(), c["factory"]!!)
+    }
 
     val runCrashed = runLive.copy(status = "crashed", waitingOn = "", crash = kotlinx.serialization.json.JsonObject(mapOf("reason" to JsonPrimitive("the server restarted mid-turn"))))
 
@@ -250,7 +303,7 @@ object PlanningFakes {
         FactoryTrigger("trg_1b2c3d4e5f60", "Cards to the team", false, "crundi", "fac_fix", "kanban", kanban = TriggerKanban("todo"), cr = TriggerCr("{{card.title}}")),
         // As a server before 1.21.1 sends it: the key and nothing else.
         FactoryTrigger("trg_2c3d4e5f6071", "From GitHub issues", true, "crundi", "fac_fix", "webhook", webhook = HookSettings("k7Hq2pX9"), cr = TriggerCr("{{body.title}}")),
-        // And as 1.21.1 does: signed, with an idempotency key, telling the Manager.
+        // And as 1.21.1 does: signed, with an idempotency key, telling the Director.
         FactoryTrigger("trg_3d4e5f607182", "Grafana to the team", true, "crundi", "fac_fix", "webhook",
             webhook = HookSettings("k7Hq2pX9rT4u", "Z3JhZmFuYS1zaWduaW5nLXNlY3JldA", "signature", "x-grafana-alerting-signature", "x-grafana-alerting-signature-timestamp", "{{payload.groupKey}}"),
             cr = TriggerCr("Alert: {{payload.commonLabels.alertname}}", mapOf("goal" to "{{payload.message}}")), ifBusy = "manager", seenCount = 3),

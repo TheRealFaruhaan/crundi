@@ -128,6 +128,8 @@ fun PaneHeader(v: PaneView, actions: PaneActions, full: Boolean = false) {
                 modifier = Modifier.weight(1f, fill = false).clip(Dimens.ShapeSm)
                     .then(if (live) Modifier.clickable { actions.rename(v) } else Modifier).padding(horizontal = 4.dp, vertical = 2.dp),
             )
+            // The person typed this title: Claude leaves it alone (ui.chats.TitleBy).
+            if (mv.obitech.crundi.ui.chats.TitleBy.marked(v.pane)) mv.obitech.crundi.ui.chats.TitleMark()
             StateBadge(v)
             if (v.kind == PaneKind.Parked) KindTag(if (v.parkedAs == PaneKind.Chat) "chat" else "terminal")
         }

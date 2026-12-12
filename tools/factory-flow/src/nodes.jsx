@@ -1,10 +1,11 @@
 import { Handle, Position, BaseEdge, EdgeLabelRenderer, getBezierPath } from '@xyflow/react';
 import { Icon } from './icons.jsx';
-import { handleLabel, AGENTS } from './convert.js';
+import { branchesOf, shownName, shownLabel } from '../../../src/factory-model.js';
+import { handleLabel, AGENTS, isManagerNode, branchStateText } from './convert.js';
 
 const META = {
   start: { icon: 'play', kind: 'Start' },
-  manager: { icon: 'crown', kind: 'Manager' },
+  manager: { icon: 'crown', kind: 'Director' },
   employee: { icon: 'user', kind: 'Employee' },
   decision: { icon: 'branch', kind: 'Decision' },
   join: { icon: 'merge', kind: 'Join' },
@@ -28,14 +29,18 @@ function Badge({ issues }) {
 function Tokens({ tokens, blocked }) {
   if (!tokens.length) return null;
   const t = tokens[0];
-  const label = blocked ? 'needs permission' : { work: 'working', answer: 'deciding', ask: 'waiting on you', join: 'waiting', wait: 'waiting', delegated: 'waiting on a job', finished: 'finished' }[t.status] || t.status;
-  return <div className={'ff-token ' + (blocked ? 'blocked' : t.status)} title={blocked ? 'Waiting for the Manager (or the Gatekeeper) to answer a permission request' : ''}>{label}{tokens.length > 1 ? ' ×' + tokens.length : ''}</div>;
+  const label = blocked ? 'needs permission' : { work: 'working', answer: 'deciding', ask: 'waiting on you', join: 'waiting', wait: 'waiting', delegated: 'waiting on a job', idle: 'waiting for its branches', finished: 'finished' }[t.status] || t.status;
+  return <div className={'ff-token ' + (blocked ? 'blocked' : t.status)} title={blocked ? 'Waiting for its manager, the Director or the Gatekeeper to answer a permission request' : t.status === 'idle' ? 'A manager waits here while its branches are out; it is woken each time one comes back' : ''}>{label}{tokens.length > 1 ? ' ×' + tokens.length : ''}</div>;
 }
 
 function body(n, d) {
   switch (n.type) {
     case 'start': return 'The task comes in';
-    case 'manager': return d.employee?.model ? 'Model: ' + d.employee.model : 'Leads the team, decides the end';
+    case 'manager': {
+      if (!isManagerNode(n)) return d.employee?.model ? 'Model: ' + d.employee.model : 'Leads the team, decides the end';
+      const b = branchesOf(n).length;
+      return (d.employee ? 'Runs ' + (d.employee.department || d.employee.name || 'a department') : 'Nobody assigned') + ' · ' + (b ? b + (b === 1 ? ' branch' : ' branches') : 'no branches yet');
+    }
     case 'employee': return d.employee ? (d.employee.model ? d.employee.model + ' · ' : '') + (d.employee.memory === 'fresh' ? 'fresh each time' : 'keeps memory') : 'Nobody assigned';
     case 'decision': {
       const k = { yesno: 'Yes / no', one: 'Pick one', many: 'Pick any' }[n.decision.kind];
@@ -44,7 +49,7 @@ function body(n, d) {
     case 'join': return d.join ? 'Waits for the branches of ' + (d.join.label || 'its decision') : 'Choose which decision it joins';
     case 'ask': return n.ask.prompt || 'No question yet';
     case 'wait': return waitText(n.wait);
-    case 'end': return 'The result, presented by the Manager';
+    case 'end': return 'The result, presented by the Director';
     default: return '';
   }
 }
@@ -60,20 +65,21 @@ export function waitText(w) {
 }
 
 function title(n, d) {
-  if (n.label) return n.label;
+  if (n.label) return shownLabel(n);
   if (n.type === 'employee') return d.employee?.name || 'Employee';
-  if (n.type === 'manager') return d.employee?.name || 'Manager';
+  if (n.type === 'manager') return shownName(d.employee) || (isManagerNode(n) ? 'Manager' : 'Director');
   return META[n.type]?.kind || n.type;
 }
 
 export function FactoryNode({ data, selected }) {
   const n = data.node;
-  const m = META[n.type] || META.employee;
+  const m = isManagerNode(n) ? { icon: 'crown', kind: 'Manager' } : META[n.type] || META.employee;
   const outs = data.outputs;
   const errs = data.issues.some(i => i.level === 'error');
-  const active = data.tokens.length > 0;
+  // A manager waiting for its branches is there, but not at work.
+  const active = data.tokens.some(t => t.status !== 'idle');
   return (
-    <div className={['ff-node', 'ff-' + n.type, selected ? 'sel' : '', errs ? 'bad' : '', active ? 'active' : '', data.visited && !active ? 'visited' : '', data.retired ? 'retired' : ''].join(' ')}>
+    <div className={['ff-node', 'ff-' + n.type, isManagerNode(n) ? 'ff-dept-head' : '', selected ? 'sel' : '', errs ? 'bad' : '', active ? 'active' : '', data.visited && !active ? 'visited' : '', data.retired ? 'retired' : ''].join(' ')}>
       {n.type !== 'start' && <Handle type="target" position={Position.Top} id="in" className="ff-h-in" />}
       {AGENTS.has(n.type) && <Handle type="target" position={Position.Left} id="notein" className="ff-h-note" title="Notes arrive here" />}
       <Badge issues={data.issues} />
@@ -83,11 +89,19 @@ export function FactoryNode({ data, selected }) {
       {data.doing
         ? <div className={'ff-node-doing' + (data.doing.state === 'working' ? ' busy' : '')} title={data.doing.chatId ? 'Tap to read the transcript' : ''}><span className="ff-pulse" /><span><b>{data.doing.who}</b> {data.doing.text}</span></div>
         : <div className="ff-node-body">{data.live ? data.live : body(n, data)}</div>}
+      {data.branches && data.branches.length > 0 && (
+        <div className="ff-node-branches" title="This manager's branches right now">
+          {data.branches.map(b => (
+            <span key={b.id} className={b.out ? 'out' : b.stopped || b.escalated ? 'stopped' : b.round ? 'back' : ''}>{b.name}: {branchStateText(b)}</span>
+          ))}
+          {data.unread > 0 && <span className="unread">{data.unread} return{data.unread === 1 ? '' : 's'} to read</span>}
+        </div>
+      )}
       {data.skills && data.skills.length > 0 && <div className="ff-node-skills">{data.skills.map(k => <span key={k} title={'/' + k}>/{String(k).split(':').pop()}</span>)}</div>}
       {outs.length > 0 && (
         <div className="ff-outs">
           {outs.map((h) => (
-            <div key={h} className={'ff-out ' + (h === 'finish' ? 'finish' : '')}>
+            <div key={h} className={'ff-out ' + (h === 'finish' ? 'finish' : '') + (n.type === 'manager' && h !== 'finish' && h !== 'out' ? ' branch' : '')}>
               {handleLabel(n, h) && <span className="ff-out-label">{handleLabel(n, h)}</span>}
               <Handle type="source" position={Position.Bottom} id={h} className={'ff-h-out ' + (h === 'finish' ? 'finish' : '')} />
             </div>
@@ -99,7 +113,16 @@ export function FactoryNode({ data, selected }) {
   );
 }
 
-export const nodeTypes = Object.fromEntries(Object.keys(META).map(k => [k, FactoryNode]));
+/** A department: the frame behind a manager's node and the steps of its branches. Clicking its name picks the manager. */
+export function FrameNode({ data }) {
+  return (
+    <div className={'ff-frame d' + Math.min(data.depth, 3) + (data.bad ? ' bad' : '')}>
+      <div className="ff-frame-title" title="A department: its manager and the steps of its branches. Tap to edit it."><Icon name="crown" size={12} /><span>{data.title || data.name}</span></div>
+    </div>
+  );
+}
+
+export const nodeTypes = { ...Object.fromEntries(Object.keys(META).map(k => [k, FactoryNode])), frame: FrameNode };
 
 export function FactoryEdge(props) {
   const { id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data, selected, markerEnd } = props;

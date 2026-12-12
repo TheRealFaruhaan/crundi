@@ -106,6 +106,14 @@ data class TerminalUi(
     val upload: TermUpload? = null,
     /** The workbench is in swipe columns (lights Layout); null outside the workbench (no Layout button). */
     val columns: Boolean? = null,
+    /** The PC this terminal's Claude runs on (as a chat's); null when it runs here. */
+    val pc: mv.obitech.crundi.api.model.ChatPc? = null,
+    /** Bringing its changes back from the PC now (the one-request way of an older server). */
+    val pulling: Boolean = false,
+    /** The server offers the look first, progress and Cancel ("pc-pull"): the button opens the sheet, as a chat's. */
+    val pullOk: Boolean = false,
+    /** The last notice the PC sent about it. */
+    val notice: String = "",
 )
 
 /**
@@ -131,6 +139,7 @@ fun TerminalScreen(
     onAttach: (() -> Unit)? = null,
     onLayout: (() -> Unit)? = null,
     onSize: (Int, Int) -> Unit = { _, _ -> },
+    onPull: () -> Unit = {},
     radialAt: androidx.compose.ui.geometry.Offset? = null,
     startAtTop: Boolean = false,
     modifier: Modifier = Modifier,
@@ -142,6 +151,8 @@ fun TerminalScreen(
             CrundiIconButton("plus", { onFont(1) }, contentDescription = "Larger text", size = 16.dp)
             CrundiIconButton("pencil", onRename, contentDescription = "Rename terminal", size = 16.dp)
         }
+        ui.pc?.let { mv.obitech.crundi.ui.chats.PcBar(it, ui.pulling, onPull, sheet = ui.pullOk) }
+        if (ui.notice.isNotEmpty()) Banner(ui.notice, Modifier.fillMaxWidth().padding(8.dp))
         if (ui.exited != null) Banner("The process ended (code ${ui.exited}). Close this terminal or open a new one.", Modifier.fillMaxWidth().padding(8.dp), kind = BadgeKind.Warn, icon = "alert-triangle")
         else if (!ui.connected) Banner("Reconnecting to the server", Modifier.fillMaxWidth().padding(8.dp), kind = BadgeKind.Warn, icon = "refresh")
         val appCursor = emu.appCursorKeys
@@ -187,6 +198,12 @@ fun TerminalRoute(id: String) {
     var selecting by remember { mutableStateOf(false) }
     var upload by remember { mutableStateOf<TermUpload?>(null) }
     var renaming by remember { mutableStateOf(false) }
+    var pulling by remember { mutableStateOf(false) }
+    // "Bring changes back" as a chat's (ui.chats.PcPull): the sheet where the server offers it.
+    val shellData by services.shell.state.collectAsState()
+    val pullOk = mv.obitech.crundi.api.WorkersApi.pullSupported(shellData.capabilities)
+    var pullSheet by remember(id) { mutableStateOf(false) }
+    val pullOpen = mv.obitech.crundi.ui.chats.rememberPcPullOpen()
     val live by remember(api, id) { api.events.state.map { s -> s?.terminals?.firstOrNull { it.id == id } } }.collectAsState(initial = null)
     val status by remember(api) { api.socket.status }.collectAsState(initial = null)
     val project = live?.project ?: services.shell.state.collectAsState().value.currentProject
@@ -237,6 +254,7 @@ fun TerminalRoute(id: String) {
             connected = status != LiveStatus.Reconnecting && status != LiveStatus.Offline,
             tools = tools && !chatFocused, selecting = selecting, upload = upload,
             columns = if (pane != null && wb != null) wb.layout == WbLayout.Columns else null,
+            pc = live?.runsOn, pulling = pulling, pullOk = pullOk, notice = live?.notice.orEmpty(),
         ),
         emu, version,
         inPane = pane != null && !pane.full,
@@ -257,18 +275,56 @@ fun TerminalRoute(id: String) {
         onAttach = if (project != null) pick else null,
         onLayout = wb?.let { { it.toggleLayout() } },
         onSize = { c, r -> emu.resize(c, r); version = emu.version; stream.resize(c, r) },
+        onPull = {
+            // A terminal on a PC: bring its changes back, as a chat's. The sheet
+            // (look first, progress, Cancel) on a server with "pc-pull"; else
+            // the one request (POST /api/workers chat-pull).
+            if (pullOk) pullSheet = true
+            else if (!pulling) {
+                pulling = true
+                scope.launch {
+                    runCatching { api.workers.pullChat(id) }
+                        .onSuccess { toast(it.words) }
+                        .onFailure { e ->
+                            val m = errorText(e)
+                            toast(if (m == mv.obitech.crundi.ui.components.ErrorWords.NOT_SUPPORTED) m else "Could not bring the changes back: $m")
+                        }
+                    pulling = false
+                }
+            }
+        },
         modifier = Modifier.paneDropTarget("term:$id", DropKind.Terminal)
             .then(if (PaneDrop.hovered("term:$id")) Modifier.border(2.dp, CrundiColors.Accent) else Modifier),
     )
+    if (pullSheet) androidx.compose.ui.window.Dialog(onDismissRequest = { pullSheet = false }) {
+        androidx.compose.foundation.layout.Box(Modifier.padding(vertical = 16.dp)) {
+            mv.obitech.crundi.ui.chats.PcPullRoute(api, id, live?.runsOn?.name.orEmpty(), onOpen = pullOpen) { pullSheet = false }
+        }
+    }
+    // The sheet is shut and a pull is going: its end is said in a toast.
+    mv.obitech.crundi.ui.chats.PcPullFollow(api, id, on = pullOk && live?.runsOn != null, pulling = live?.runsOn?.pulling == true, pcName = live?.runsOn?.name.orEmpty(), sheetOpen = pullSheet) { words, _ -> toast(words) }
     if (renaming) {
         var name by remember { mutableStateOf(live?.title.orEmpty()) }
         CrundiDialog(
             "Rename terminal", onDismiss = { renaming = false }, confirm = "Rename",
             onConfirm = {
                 renaming = false
-                scope.launch { runCatching { api.terminals.rename(id, name.trim()) }.onFailure { toast("Could not rename it: " + errorText(it)) } }
+                // The person's rename: theirs from then on. Not sent when nothing was changed.
+                mv.obitech.crundi.ui.chats.TitleBy.toSend(live?.title.orEmpty(), name)?.let { t ->
+                    scope.launch { runCatching { api.terminals.rename(id, t) }.onFailure { toast("Could not rename it: " + errorText(it)) } }
+                }
             },
-        ) { CrundiTextField(name, { name = it }, placeholder = "Terminal", modifier = Modifier.fillMaxWidth()) }
+        ) {
+            CrundiTextField(name, { name = it.take(80) }, placeholder = "Terminal", modifier = Modifier.fillMaxWidth())
+            if (mv.obitech.crundi.ui.chats.TitleBy.offered(live)) mv.obitech.crundi.ui.chats.LetClaudeName {
+                renaming = false
+                scope.launch {
+                    runCatching { api.terminals.autoTitle(id) }
+                        .onSuccess { toast(mv.obitech.crundi.ui.chats.TitleBy.words(it, chat = false)) }
+                        .onFailure { toast("Could not give the title back to Claude: " + mv.obitech.crundi.ui.components.errorOrUnsupported(it)) }
+                }
+            }
+        }
     }
 }
 

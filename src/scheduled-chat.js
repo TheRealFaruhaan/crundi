@@ -113,6 +113,22 @@ export async function runScheduledChat({
     try { return claudeUi.lastTurnOutput(id) || ''; } catch { return ''; }
   })();
 
+  // A turn that ended with an error (Claude Code's is_error, e.g. auto mode
+  // could not check an action) did not finish the job: it is reported as
+  // failed, with the reason, never as done. Its chat is closed all the same
+  // (nothing in it waits for anyone, and a schedule that fails every time
+  // must not pile up open chats); the conversation can be resumed from the
+  // project's past sessions. A stop by the account's usage limit is not a
+  // failure of this kind: it goes the way it always did (reported with what
+  // the turn said, closed).
+  const limited = !!(claudeUi.lastTurnLimited && claudeUi.lastTurnLimited(id));
+  const failed = result.outcome === 'finished' && !limited && claudeUi.lastTurnFailed ? String(claudeUi.lastTurnFailed(id) || '') : '';
+  if (failed) {
+    try { await claudeUi.close(id); } catch { /* it may already be gone */ }
+    notify('failed', label, failed);
+    return { ok: false, outcome: 'failed', sessionId: id, output, error: failed };
+  }
+
   if (result.outcome === 'finished') {
     try { await claudeUi.close(id); } catch { /* it may already be gone */ }
     notify('finished', label, output);

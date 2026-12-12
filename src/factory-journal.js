@@ -32,7 +32,18 @@
 import * as Engine from './factory-engine.js';
 import { MANAGER_ID } from './factory-model.js';
 
-export const JOURNAL_VERSION = 1;
+/**
+ * 2: managers and branches (docs/factory-branches.md). What they add is
+ * folded by the same reduce(): which branches are out, the returns waiting
+ * for a manager and each branch's round live in the engine's state, changed
+ * only by events already here (handoff, escalate, ask-reply, wait-done…).
+ * A run's `start` event carries the version it was started under; one
+ * without it is version 1, from before branches, and replays as it always
+ * did: its factory is read by the rules of then (no managers' nodes, no
+ * branches), whatever fields it happens to carry. Caches (run.json) of an
+ * older version are rebuilt from the journal.
+ */
+export const JOURNAL_VERSION = 2;
 const LOG_MAX = 500;
 
 const clone = (o) => (typeof structuredClone === 'function' ? structuredClone(o) : JSON.parse(JSON.stringify(o)));
@@ -91,7 +102,8 @@ export function reduce(prev, ev) {
   const at = ev.at || '';
   switch (ev.type) {
     case 'start': {
-      rec.state = Engine.createRun({ id: ev.id, project: ev.project, factory: ev.factory, task: ev.task, now: at });
+      rec.state = Engine.createRun({ id: ev.id, project: ev.project, factory: (ev.v || 1) >= 2 ? ev.factory : beforeBranches(ev.factory), task: ev.task, now: at, v: ev.v || 1 });
+      if (ev.v) r.journal = ev.v;
       Object.assign(r, {
         factoryId: ev.factoryId || '', factoryVersion: ev.factoryVersion || 0,
         mergeMode: ev.mergeMode || rec.state.snapshot.settings.mergeMode,
@@ -195,6 +207,13 @@ export function reduce(prev, ev) {
           : { ...(r.ws[ef.parentWs] || r.ws.main), parent: ef.parentWs, shared: true };
       }
       if (ef.type === 'merge') {
+        // A branch's work going into its manager's folder (or a stopped
+        // department's coming back) is a line of the run's history too, so
+        // every client's timeline can say it (the app reads the history).
+        const conflicted = (res.conflicts || []).length > 0;
+        const files = (res.conflicts || []).map(c => (c.files || []).join(', ')).filter(Boolean).join('; ').slice(0, 300);
+        if (ef.branch) history(rec, { type: 'branch-merged', nodeId: ef.branch.home, branch: ef.branch.id, name: ef.branch.name, round: ef.branch.round, ...(conflicted ? { escalated: true, reason: files } : {}) });
+        else if (ef.department) history(rec, { type: 'department-merged', nodeId: ef.department, ...(conflicted ? { escalated: true, reason: files } : {}) });
         for (const w of res.merged || []) delete r.ws[w];
         for (const c of res.conflicts || []) if (r.ws[c.ws]) r.ws[c.ws].orphan = true;
         if ((res.conflicts || []).length) {
@@ -212,10 +231,16 @@ export function reduce(prev, ev) {
     case 'notice-clear':
       delete r.notices[ev.tokenId];
       break;
-    case 'session':
+    case 'session': {
       delete r.retired[ev.employeeId];
-      r.sessions[ev.employeeId] = { sessionUuid: ev.sessionUuid || r.sessions[ev.employeeId]?.sessionUuid || '', chatId: ev.chatId || r.sessions[ev.employeeId]?.chatId || '' };
+      // where: the worker PC the chat runs on ('' = this server); a session
+      // is only resumed on the machine that has it.
+      const prev = r.sessions[ev.employeeId] || {};
+      const where = ev.where !== undefined ? String(ev.where || '') : (prev.where || '');
+      const moved = where !== (prev.where || '');
+      r.sessions[ev.employeeId] = { sessionUuid: ev.sessionUuid || (moved ? '' : prev.sessionUuid) || '', chatId: ev.chatId || prev.chatId || '', where };
       break;
+    }
     case 'retire':
       r.retired[ev.employeeId] = true;
       if (ev.sessionUuid) r.sessions[ev.employeeId] = { ...(r.sessions[ev.employeeId] || {}), sessionUuid: ev.sessionUuid };
@@ -236,7 +261,7 @@ export function reduce(prev, ev) {
       r.perms.outstanding.push({ id: ev.id, employeeId: ev.employeeId, employee: ev.employee, toolName: ev.toolName, input: ev.input, at, ...(ev.kind ? { kind: ev.kind } : {}) });
       break;
     case 'perm-decided':
-      // Passed on by the Gatekeeper: still waiting, now on the Manager.
+      // Passed on by the Gatekeeper: still waiting, now on the Director.
       if (ev.decision !== 'escalated') r.perms.outstanding = r.perms.outstanding.filter(p => p.id !== ev.id);
       r.perms.log.push({ at, id: ev.id, employee: ev.employee, toolName: ev.toolName, input: ev.input, decision: ev.decision, by: ev.by, reason: ev.reason || '', rule: ev.rule || undefined, ...(ev.kind ? { kind: ev.kind } : {}) });
       if (r.perms.log.length > LOG_MAX) r.perms.log.splice(0, r.perms.log.length - LOG_MAX);
@@ -252,18 +277,23 @@ export function reduce(prev, ev) {
       r.secrets = r.secrets || { unlockedAtStart: [], log: [] };
       r.secrets.log = [...(r.secrets.log || []), { at, secretId: ev.secretId || '', secret: ev.secret || '', employeeId: ev.employeeId || '', employee: ev.employee || '', approvedBy: Array.isArray(ev.approvedBy) ? ev.approvedBy.slice() : [], preauthorised: !!ev.preauthorised, ok: ev.ok !== false }];
       if (r.secrets.log.length > LOG_MAX) r.secrets.log.splice(0, r.secrets.log.length - LOG_MAX);
-      history(rec, { type: 'secret-used', secret: ev.secret || '', employee: ev.employee || '', approvedBy: Array.isArray(ev.approvedBy) ? ev.approvedBy.slice() : [], preauthorised: !!ev.preauthorised });
+      history(rec, { type: 'secret-used', secret: ev.secret || '', employee: ev.employee || '', approvedBy: Array.isArray(ev.approvedBy) ? ev.approvedBy.slice() : [], preauthorised: !!ev.preauthorised, ...(ev.ok === false ? { ok: false } : {}) });   // ok: false only for a refused use
       break;
     case 'cap':
       r.capHit = { which: ev.which, limit: ev.limit, at };
       if (ev.which === 'maxMinutes') closeClock(r, at);
       break;
     case 'trigger-message':
-      // A trigger fired again mid-run and was passed to the Manager.
+      // A trigger fired again mid-run and was passed to the Director.
       history(rec, { type: 'trigger-message', name: ev.name || '', title: ev.title || '', key: ev.key || '' });
       break;
     case 'manager-message':
       // Told someone mid-step: shown on the timeline, changes no state.
+      break;
+    case 'step-failed':
+      // Someone's turn ended with an error (Claude Code's is_error): a line
+      // of the run's history, so every timeline shows it with the reason.
+      history(rec, { type: 'step-failed', by: ev.employeeId || '', reason: String(ev.reason || '').slice(0, 600) });
       break;
     case 'pause-until':
       // A pause waiting for the usage reset that was made with no usage
@@ -273,13 +303,30 @@ export function reduce(prev, ev) {
     case 'hold':
       // Someone's chat woke by itself while paused or held, and was told to hold.
       break;
+    case 'worker-offline':
+    case 'worker-online':
+    case 'worker-away':     // away past workerOfflineMinutes: the person was told
+    case 'worker-moved':    // the person moved the steps it held to this server
+    case 'worker-resync':   // someone's PC copy brought up to (inPlace) or started again from the run's head
+      // A worker PC that people of the run work on lost its link, or came
+      // back: their steps were held, or resumed (the runner's live state).
+      history(rec, {
+        type: ev.type, worker: ev.worker || '', name: ev.name || '', employees: Array.isArray(ev.employees) ? ev.employees.slice() : [],
+        // worker-resync: the commit they were brought to, and whether in place.
+        ...(ev.type === 'worker-resync' && ev.head ? { head: String(ev.head) } : {}),
+        ...(ev.type === 'worker-resync' && typeof ev.inPlace === 'boolean' ? { inPlace: ev.inPlace } : {}),
+      });
+      break;
     case 'tick':
-      // The Manager set its check-in ticker (when the factory leaves it open).
+      // The Director set its check-in ticker (when the factory leaves it open).
       r.tickMinutes = ev.minutes || 0;
       break;
     case 'limits':
       // Changed on a running run: overrides the factory's own.
       r.limits = ev.limits || null;
+      break;
+    case 'run-limits':
+      runLimits(rec, ev, at);
       break;
     case 'pause':
       // mode 'now': the turns in progress were stopped (stopped: who). With
@@ -287,6 +334,8 @@ export function reduce(prev, ev) {
       // full (windows, resetsAt) has reset, like a pause by the usage limit.
       r.paused = {
         by: ev.by || 'person', at, ...(ev.resetsAt ? { resetsAt: ev.resetsAt } : {}), ...(ev.reason ? { reason: ev.reason } : {}),
+        // by 'worker': the PC the Director runs on went offline.
+        ...(ev.worker ? { worker: ev.worker } : {}),
         ...(ev.mode === 'now' ? { mode: 'now', stopped: Array.isArray(ev.stopped) ? ev.stopped : [] } : {}),
         ...(ev.resumeOnReset ? { resumeOnReset: true, windows: Array.isArray(ev.windows) ? ev.windows : [] } : {}),
       };
@@ -360,6 +409,70 @@ export function reduce(prev, ev) {
   applyHolds(rec);
   if (rec.state) rec.state.updatedAt = at || rec.state.updatedAt;
   return rec;
+}
+
+/**
+ * 'run-limits': the person (or the Director on their word) changed this run's
+ * loop limits or caps. They go into the run's own snapshot, so the factory is
+ * untouched and the change replays with the journal. A cap given here is the
+ * run's whole limit from now on (what earlier "Let it carry on"s added is
+ * folded in). A run held at the cap that was raised carries on when the new
+ * limit leaves room.
+ *   { edges: { edgeId: maxRounds (0: no limit) }, maxMinutes?, maxHandoffs?, by }
+ */
+function runLimits(rec, ev, at) {
+  const s = rec.state, r = rec.run;
+  if (!s) return;
+  const done = { edges: {} };
+  for (const [id, n] of Object.entries(ev.edges && typeof ev.edges === 'object' ? ev.edges : {})) {
+    const res = Engine.setLoopLimit(s, id, n);
+    if (!res.ok) continue;
+    rec.state = res.run;
+    done.edges[id] = { from: res.before, to: Number(n) };
+  }
+  const st = rec.state, caps = st.snapshot.settings.caps;
+  const mm = Number(ev.maxMinutes), mh = Number(ev.maxHandoffs);
+  if (Number.isInteger(mm) && mm >= 1) {
+    done.maxMinutes = mm;
+    caps.maxMinutes = mm;
+    r.time.maxMinutes = mm;
+    r.capMinutesExtra = 0;
+  }
+  if (Number.isInteger(mh) && mh >= 1) {
+    done.maxHandoffs = mh;
+    caps.maxHandoffs = mh;
+    r.capExtra = 0;
+  }
+  const changed = { ...(r.runLimits || {}) };
+  changed.edges = { ...(changed.edges || {}) };
+  for (const [id, x] of Object.entries(done.edges)) changed.edges[id] = x.to;
+  if (done.maxMinutes) changed.maxMinutes = done.maxMinutes;
+  if (done.maxHandoffs) changed.maxHandoffs = done.maxHandoffs;
+  r.runLimits = changed;
+  // Held at a cap that now leaves room: carry on.
+  const hit = r.capHit;
+  const room = hit && (hit.which === 'maxMinutes' ? done.maxMinutes && timeLeft(rec, ms(at)) > 0
+    : hit.which === 'maxHandoffs' ? done.maxHandoffs && st.handoffs < done.maxHandoffs : false);
+  if (room) {
+    r.capHit = null;
+    if (st.status === 'waiting') {
+      st.status = st.tokens.some(t => ['work', 'answer', 'wait', 'delegated'].includes(t.status)) ? 'running'
+        : st.tokens.some(t => t.status === 'ask') ? 'waiting' : 'running';
+    }
+    if (!r.paused) openClock(r, at);
+  }
+  history(rec, { type: 'run-limits', by: ev.by || 'person', ...done, ...(room ? { released: hit.which } : {}) });
+}
+
+/** A factory as version 1 read it: the fields branches brought are not there. */
+function beforeBranches(factory) {
+  if (!factory || typeof factory !== 'object') return factory;
+  const strip = (o, keys) => { if (!o || typeof o !== 'object' || !keys.some(k => k in o)) return o; const c = { ...o }; for (const k of keys) delete c[k]; return c; };
+  return {
+    ...factory,
+    roster: Array.isArray(factory.roster) ? factory.roster.map(x => strip(x, ['role', 'department'])) : factory.roster,
+    nodes: Array.isArray(factory.nodes) ? factory.nodes.map(n => (n && n.type === 'manager' ? strip(n, ['employeeId', 'branches']) : n)) : factory.nodes,
+  };
 }
 
 function queue(rec, effects, at) {

@@ -21,6 +21,7 @@ import { createWebApp } from './webapp.js';
 import { createClaudeTerminals } from './claude-terminals.js';
 import { createClaudeUiSessions } from './claude-ui.js';
 import { killAllServices } from './services.js';
+import { stopForExit as stopHeadlessBrowser } from './browser-headless.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -307,6 +308,7 @@ try {
           const head = outcome === 'finished' ? `✅ "${label}" finished${proj}.`
             : outcome === 'needs-input' ? `⏳ "${label}" is waiting for you${proj} — the chat is still open.`
               : outcome === 'overran' ? `⌛ "${label}" is still running${proj} — left open.`
+                : outcome === 'failed' ? `"${label}" failed${proj}: its last turn ended with an error. Its chat was closed; the conversation can be resumed from the project's past sessions.`
                 : outcome === 'start-failed' || outcome === 'no-prompt'
                   ? `⚠️ "${label}" could not start${proj}.`
                   : `⚠️ "${label}" did not finish${proj} (${outcome}) — left open.`;
@@ -478,6 +480,10 @@ async function shutdown(signal) {
   // Close Claude terminals (node-pty sessions) and chat sessions
   claudeTerminals.closeAll();
   claudeUi.closeAll();
+
+  // The server's own browser, and with it its profile folder in the temp
+  // folder (bounded: a few seconds at most).
+  try { await stopHeadlessBrowser(); } catch { /* ignore */ }
 
   // Stop webapp
   webapp.stop();

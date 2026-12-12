@@ -39,7 +39,7 @@
 
 import { spawn } from 'child_process';
 import { EventEmitter } from 'events';
-import { existsSync, readdirSync, statSync, openSync, readSync, closeSync, mkdirSync, writeFileSync, readFileSync, renameSync, unlinkSync } from 'fs';
+import { existsSync, readdirSync, statSync, fstatSync, openSync, readSync, closeSync, mkdirSync, writeFileSync, readFileSync, renameSync, unlinkSync } from 'fs';
 import { join, delimiter, resolve as resolvePath } from 'path';
 import { homedir } from 'os';
 import { randomUUID } from 'crypto';
@@ -110,6 +110,9 @@ import { systemPromptArgs, collaboratorPromptLayer } from './system-prompt.js';
 import { attributionFor, attributionArgs } from './attribution.js';
 import { claimSession, releaseSession, isSessionClaimed } from './claude-sessions.js';
 import { chatToken } from './chat-token.js';
+import { TITLE_BY_PERSON, TITLE_BY_AUTO, titleByOf, titleHeld, heldTitleError, isLaunchTitle } from './chat-title.js';
+import { chatTitleStore } from './chat-title-store.js';
+import { titlesFromChat } from './chat-autotitle.js';
 
 const isWin = process.platform === 'win32';
 const MAX_MESSAGES = 2000;      // conversation entries kept per session
@@ -331,7 +334,7 @@ export function latestTranscript(projectPath) {
     if (!newest) return null;
     return {
       id: newest.id,
-      title: readTranscriptTitle(newest.full) || '(untitled session)',
+      title: sessionTitle(newest.id, newest.full),
       tokens: estimateTranscriptTokens(newest.full, newest.size),
       ageHours: (Date.now() - newest.mtime) / 3600000,
       sizeBytes: newest.size,
@@ -370,18 +373,19 @@ export function isHeavyResume(t) {
  * encoded by replacing every non-alphanumeric character with a dash. The file
  * name IS the session id that `--resume` takes.
  *
- * We read only the tail-relevant record types (`ai-title` for the generated
- * title, `last-prompt` as a fallback label) rather than parsing whole
- * transcripts, which can be tens of MB.
+ * Each is labelled with the title its chat last had in Crundi (see
+ * sessionTitle); only a conversation Crundi has no title for is labelled
+ * from its transcript, and of that only the record types that matter are
+ * read (`ai-title`, `last-prompt`, the first thing the person typed), not
+ * whole transcripts, which can be tens of MB.
  *
  * @returns {{ id, title, updatedAt, sizeBytes }[]} newest first
  */
 export function listResumable(projectPath, limit = 30) {
   try {
-    const encoded = resolvePath(projectPath).replace(/[^a-zA-Z0-9]/g, '-');
-    const dir = join(homedir(), '.claude', 'projects', encoded);
+    const dir = transcriptDir(projectPath);
     if (!existsSync(dir)) return [];
-    const files = readdirSync(dir)
+    const all = readdirSync(dir)
       .filter(f => f.endsWith('.jsonl'))
       .map(f => {
         const full = join(dir, f);
@@ -390,12 +394,14 @@ export function listResumable(projectPath, limit = 30) {
         return { id: f.slice(0, -6), full, mtime: st.mtimeMs, size: st.size };
       })
       .filter(Boolean)
-      .sort((a, b) => b.mtime - a.mtime)
-      .slice(0, limit);
+      .sort((a, b) => b.mtime - a.mtime);
+    // What is on record for a conversation whose transcript is gone, goes too.
+    try { chatTitleStore().prune(projectPath, new Set(all.map(f => f.id))); } catch { /* the list still stands */ }
+    const files = all.slice(0, limit);
 
     return files.map(f => ({
       id: f.id,
-      title: readTranscriptTitle(f.full) || '(untitled session)',
+      title: sessionTitle(f.id, f.full),
       updatedAt: new Date(f.mtime).toISOString(),
       sizeBytes: f.size,
       tokens: estimateTranscriptTokens(f.full, f.size),
@@ -407,16 +413,57 @@ export function listResumable(projectPath, limit = 30) {
 }
 
 /**
- * Best-effort title for a transcript. Reads at most the first ~256 KB — the
- * `ai-title` record is written early and rewritten as the session evolves, so
- * the head is enough for a picker label without paying for a huge file.
+ * What a conversation is called in the chooser. The title of the Crundi chat
+ * (or Claude terminal) that last used it, as it last read: the person's own
+ * title if they named it, else the automatic long title, else the short one
+ * (chat-title-store.js, kept by session id, so it is there after a restart
+ * and after the chat is closed). A conversation Crundi has nothing on is
+ * labelled from its transcript.
+ */
+function sessionTitle(id, file) {
+  let known = '';
+  try { known = chatTitleStore().labelOf(id); } catch { known = ''; }
+  return known || readTranscriptTitle(file) || '(untitled session)';
+}
+
+/** The summary Claude Code opens a continued conversation with: never a label. */
+const CONTINUATION_SUMMARY = /^This session is being continued from a previous conversation/i;
+
+/** A prompt as a label, or '' when the person did not type it. */
+function promptLabel(text) {
+  const t = String(text || '').replace(/^\u200b/, '').trim();
+  if (!t || CONTINUATION_SUMMARY.test(t)) return '';
+  // Slash-command plumbing, injected reminders, an interrupted turn's marker.
+  if (/^<(command-name|command-message|command-args|local-command-stdout|local-command-stderr|local-command-caveat|system-reminder|task-notification|user-prompt-submit-hook)>/.test(t) || /^Caveat: The messages below were generated by the user while running local commands/i.test(t) || /^\[Request interrupted by user/.test(t)) return '';
+  return t;
+}
+
+/** How much of a transcript is read for a label: this much of its head, and of its tail when the head says nothing. */
+const TITLE_READ_BYTES = 262144;
+
+/**
+ * Best-effort title for a transcript Crundi has no title for. Reads at most
+ * the first ~256 KB: the `ai-title` record is written early and rewritten as
+ * the session evolves, so the head is enough for a picker label without
+ * paying for a huge file. Claude Code's own title first; else the last
+ * prompt; else the first thing the person typed. Never the summary a
+ * continued conversation opens with, nor anything else the person did not
+ * type (command wrappers, system notes, a subagent's turns): those are
+ * skipped and the next real prompt is taken.
+ *
+ * A long conversation that was continued can open with nothing but the
+ * summary and tool results for more than that. Then, and only then, the last
+ * ~256 KB are read too (one bounded read from the end, never the whole file:
+ * transcripts reach tens of MB) for the newest title or `last-prompt` there.
  */
 function readTranscriptTitle(file) {
   let head = '';
+  let size = 0;
   try {
     const fd = openSync(file, 'r');
     try {
-      const buf = Buffer.alloc(262144);
+      size = fstatSync(fd).size;
+      const buf = Buffer.alloc(TITLE_READ_BYTES);
       const n = readSync(fd, buf, 0, buf.length, 0);
       head = buf.toString('utf8', 0, n);
     } finally { closeSync(fd); }
@@ -430,15 +477,45 @@ function readTranscriptTitle(file) {
     if (!line || (!line.includes('ai-title') && !line.includes('last-prompt') && !line.includes('"user"'))) continue;
     let o;
     try { o = JSON.parse(line); } catch { continue; }
-    if (o.type === 'ai-title' && o.aiTitle) return String(o.aiTitle).slice(0, 120);
-    if (!fallback && o.type === 'last-prompt' && o.lastPrompt) fallback = String(o.lastPrompt);
-    if (!fallback && o.type === 'user' && o.message) {
-      const c = o.message.content;
-      const t = typeof c === 'string' ? c : (Array.isArray(c) ? (c.find(b => b?.type === 'text') || {}).text : '');
-      if (t) fallback = String(t);
-    }
+    if (o.type === 'ai-title' && o.aiTitle && !CONTINUATION_SUMMARY.test(String(o.aiTitle).trim())) return String(o.aiTitle).replace(/\s+/g, ' ').trim().slice(0, 120);
+    if (!fallback && o.type === 'last-prompt' && o.lastPrompt) fallback = promptLabel(o.lastPrompt);
+    if (!fallback && o.type === 'user' && o.message && !o.isSidechain) fallback = promptLabel(transcriptUserText(o));
   }
+  // The head was not the whole file and gave nothing: ask its tail.
+  if (!fallback && size > TITLE_READ_BYTES) fallback = readTranscriptTailTitle(file, size);
   return fallback.replace(/\s+/g, ' ').trim().slice(0, 120);
+}
+
+/** The newest `ai-title`, else the newest `last-prompt` of the person's, in the last ~256 KB of a transcript. */
+function readTranscriptTailTitle(file, size) {
+  let tail = '';
+  try {
+    const fd = openSync(file, 'r');
+    try {
+      const buf = Buffer.alloc(TITLE_READ_BYTES);
+      const n = readSync(fd, buf, 0, buf.length, Math.max(0, size - buf.length));
+      tail = buf.toString('utf8', 0, n);
+    } finally { closeSync(fd); }
+  } catch { return ''; }
+  const lines = tail.split('\n');
+  lines.shift(); // the first line is probably cut mid-JSON
+  let prompt = '';
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i];
+    if (!line || (!line.includes('ai-title') && !line.includes('last-prompt'))) continue;
+    let o;
+    try { o = JSON.parse(line); } catch { continue; }
+    if (o.type === 'ai-title' && o.aiTitle && !CONTINUATION_SUMMARY.test(String(o.aiTitle).trim())) return String(o.aiTitle);
+    if (!prompt && o.type === 'last-prompt' && o.lastPrompt) prompt = promptLabel(o.lastPrompt);
+  }
+  return prompt;
+}
+
+/** What a chat on a PC is told about where it is. */
+function remotePromptLayer() {
+  return 'Where this chat runs: on one of the owner\'s own PCs, a Crundi worker, not on the Crundi server. Your files, shell and commands are that PC\'s, in its copy of the project. '
+    + 'The Crundi tools still work (they are run by the server for you). What you change here is brought back to the server at the end of each turn, '
+    + 'into a branch of its own that the owner merges; the server\'s own checkout is never touched.';
 }
 
 /** 16-char hex id, matching claude-terminals.js's scheme. */
@@ -457,13 +534,60 @@ const nextSeq = () => ++_seq;
  * Sessions are keyed by id and carry the same {alias,title,order} shape as
  * terminals, so webapp.js can merge both lists into one workbench grid.
  */
-export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey } = {}) {
+export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey, launchRemote: initLaunchRemote = null, remoteStatus: initRemoteStatus = null } = {}) {
   const sessions = new Map();
   let apiUrl = initApiUrl;
   let apiKey = initApiKey;
+  // Chats on a worker PC (where: 'worker:<id>', src/workers-chats.js): the
+  // launcher starts claude THERE and hands back a ChildProcess-like object
+  // (stdin, stdout, stderr, pid, kill, 'exit' / 'error'), so everything above
+  // the process is the same as for a chat here. remoteStatus(where) says
+  // what the UI shows: { name, online, branch? }.
+  let launchRemote = typeof initLaunchRemote === 'function' ? initLaunchRemote : null;
+  let remoteStatus = typeof initRemoteStatus === 'function' ? initRemoteStatus : null;
+  function whereOf(s) {
+    if (!s.where) return null;
+    let st = null;
+    try { st = remoteStatus ? remoteStatus(s.where, s.id) : null; } catch { st = null; }
+    // pulling: a "bring back" is under way on the server (workers-chats.js
+    // status()), whoever started it: a client that lists or opens the chat now
+    // shows it, and asks chat-pull-status for how far it is.
+    return { where: s.where, name: (st && st.name) || s.where.slice(7), online: !!(st && st.online), branch: (st && st.branch) || '', worktree: (st && st.worktree) || '', pulling: !!(st && st.pulling) };
+  }
   // Notified on every session's agent-state transition, so webapp.js can drive
   // the shared status dots / Telegram pings without polling.
   let stateChangeCb = null;
+
+  // ─── Titles kept outside a chat's own session (chat-title-store.js) ───
+  // A chat's title lives in its session; a pane that is parked or restored
+  // carries it in its own record (panes.js), with who typed it. The store
+  // has two more things. titleHolds, by chat id, is for whoever else starts a
+  // chat again under the same id with a name of its own (a factory run
+  // restarting its Director or an employee): the title the person typed for
+  // that chat comes back with it; only ever read for an id that is being
+  // created without saying who named it. And by Claude session id, what the
+  // session chooser shows for a conversation: the title of the chat that
+  // last used it (noteSession below).
+  const titles = chatTitleStore({ fresh: true });
+  const titleHolds = titles.holds;
+
+  /**
+   * This chat is on conversation s.sessionId and its title reads as it does:
+   * written down for the session chooser, under every session id the chat
+   * has used. Called when the title, who named it or the session id may have
+   * changed; the store writes nothing when nothing did. `from`: the id the
+   * chat came from, when it has just moved to a new one.
+   */
+  function noteSession(s, from = '') {
+    // A chat on a PC keeps its conversations there: this server lists none of them.
+    if (!s || !s.sessionId || s.where) return;
+    // A fork shows its parent's id until init gives it its own. The parent's
+    // conversation stays the title of the chat that is on it.
+    if (s.forking && s.sessionId === s.continueUuid) return;
+    try {
+      titles.note({ chat: s.id, uuid: s.sessionId, cwd: s.cwd, title: s.title, long: s.longTitle, by: s.titleBy, from });
+    } catch { /* a label for the chooser, never worth failing a chat for */ }
+  }
 
   /** Public listing, sorted by project then display order. */
   function list() {
@@ -474,6 +598,9 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey 
         project: s.alias,
         title: s.title,
         longTitle: s.longTitle || '',
+        // Who gave the title: 'person' (typed, held, marked in the clients),
+        // 'auto' (Claude), 'unknown' (from an older save: held), '' (nobody yet).
+        titleBy: s.titleBy || '',
         order: s.order,
         kind: 'ui',
         status: s.proc ? 'running' : 'exited',
@@ -495,6 +622,10 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey 
           ? { id: s.collaborator.id, name: s.collaborator.name || '', key: s.collaborator.key || '' }
           : null,
         factory: s.factory || null,
+        // Runs on a worker PC: '' here, else 'worker:<id>'; pc carries its
+        // name and whether it is connected ("PC offline" in the header).
+        where: s.where || '',
+        pc: whereOf(s),
       });
     }
     out.sort((a, b) => a.project === b.project ? (a.order - b.order) : a.project.localeCompare(b.project));
@@ -547,6 +678,9 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey 
    * sessions now get a file of their own.
    */
   function historyKeyFor(s) {
+    // A chat on a PC keeps its own copy: its conversation lives in the PC's
+    // transcripts, which this server cannot read.
+    if (s.where) return `${s.alias}@${s.where}`;
     return s.collaborator ? `${s.alias}@collab-${s.collaborator.id}` : s.alias;
   }
 
@@ -554,6 +688,10 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey 
     clearTimeout(s.persistTimer);
     s.persistTimer = null;
     if (!s.sessionId) return; // no conversation identity yet — nothing to pin it to
+    // The chooser's label for this conversation (a no-op when it is already
+    // written down; here so a chat whose transcript only appears with its
+    // first message is on record by then).
+    noteSession(s);
     // A freshly spawned session holds nothing but a startup notice. With one
     // file per project, writing that would wipe the transcript we are about to
     // replay, so hold off until there is something real to record.
@@ -653,7 +791,7 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey 
     // complete, so use it unless the stored copy genuinely has more; the stored
     // copy still wins when it does, since it also carries question cards and
     // subagent bubbles.
-    const fromTranscript = readTranscriptHistory(s.cwd, uuid, { maxMessages: PERSIST_MAX_MESSAGES, maxBytes: PERSIST_MAX_BYTES, genId });
+    const fromTranscript = s.where ? null : readTranscriptHistory(s.cwd, uuid, { maxMessages: PERSIST_MAX_MESSAGES, maxBytes: PERSIST_MAX_BYTES, genId });
     const talk = (x) => (x && x.messages ? x.messages.filter(m => m.kind === 'user' || m.kind === 'assistant-text' || m.kind === 'tool').length : 0);
     if (fromTranscript && talk(fromTranscript) > talk(d)) { d = fromTranscript; source = 'transcript'; }
     if (!d || !d.messages.length) return;
@@ -1129,9 +1267,20 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey 
     userLayers = true, systemPromptExtra = '', persistSession = true,
     collaborator = null,
     factory = null, addDirs = [], extraEnv = {}, allowedTools = [], disallowedTools = [], mcpConfigFile = '',
+    // 'worker:<id>' runs this chat's claude on that PC (src/workers-chats.js);
+    // '' (or 'server') here.
+    where = '',
     // A parked pane coming back: same id and order, so it keeps its place in
     // the workbench layout (which is keyed by id). Ignored if already taken.
     id: wantId = '', order: wantOrder = null,
+    // Who gave `title` (chat-title.js), and its long form: a pane coming back
+    // (panes.js) says, so a title the person typed is still theirs. Not said
+    // (undefined): nobody named it, unless this chat's id has a title the
+    // person typed on record (titleHolds below).
+    titleBy: givenTitleBy, longTitle: givenLongTitle = '',
+    // The person said "Let Claude name it" before the pane was put away, and
+    // Claude had not named it yet (panes.js keeps that too).
+    titleWanted: givenTitleWanted = false,
   } = {}) {
     const key = String(alias || '').toLowerCase();
     const project = getProject(key);
@@ -1142,15 +1291,22 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey 
     // .mcp.json giving it the Crundi tools has to be in the SAME folder or the
     // session comes up with none of them.
     const workdir = String(cwd || '').trim() || project.path;
+    // On a PC: its own claude, its own folder (a copy of this one, made by the
+    // worker), its own tool bridge. Owner chats only.
+    const whereStr = String(where || '').trim();
+    const remote = /^worker:[A-Za-z0-9_-]{1,40}$/.test(whereStr) ? whereStr : '';
+    if (whereStr && whereStr !== 'server' && !remote) return { ok: false, error: `Unknown place to run a chat: "${whereStr}"` };
+    if (remote && collaborator) return { ok: false, error: 'Chats on a PC are the owner\'s only.' };
+    if (remote && !launchRemote) return { ok: false, error: 'This server cannot run chats on a PC.' };
     // Refuse before spawning: the CLI exits 1 on this and the user would get a
     // chat cell that dies on arrival with no explanation.
-    if (skipPermissions) {
+    if (skipPermissions && !remote) {
       const blocked = skipPermissionsBlocker();
       if (blocked) return { ok: false, error: blocked };
     }
     if (!existsSync(workdir)) return { ok: false, error: `Folder does not exist: ${workdir}` };
 
-    const bin = resolveClaudeBin();
+    const bin = remote ? 'claude' : resolveClaudeBin();
     if (!bin) return { ok: false, error: 'Could not find the `claude` executable. Install Claude Code and make sure it is on your PATH.' };
 
     const args = [
@@ -1279,6 +1435,9 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey 
       // file tools in it and the sandbox keeps the shell in it. In 'default'
       // mode every single edit was escalated to the owner (verified), which
       // left a collaborator unable to do anything on their own.
+      // (Renames are pre-allowed with the rest of their permissions, in
+      // collaboratorSettings: Claude Code 2.1.340 asks before every mv even
+      // in accept-edits mode.)
       args.push('--permission-mode', 'acceptEdits');
     }
     if (model) args.push('--model', String(model));
@@ -1287,13 +1446,16 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey 
     // reachable, and the roster's tool rules apply. Never for a collaborator,
     // whose tool set is an exact allowlist decided above.
     if (!collaborator) {
-      for (const d of (Array.isArray(addDirs) ? addDirs : [])) if (d && existsSync(d)) args.push('--add-dir', String(d));
+      // These are this server's folders; a PC has none of them.
+      if (!remote) for (const d of (Array.isArray(addDirs) ? addDirs : [])) if (d && existsSync(d)) args.push('--add-dir', String(d));
       const allow = (Array.isArray(allowedTools) ? allowedTools : []).filter(Boolean).map(String);
       const deny = (Array.isArray(disallowedTools) ? disallowedTools : []).filter(Boolean).map(String);
       if (allow.length) args.push('--allowedTools', allow.join(','));
       if (deny.length) args.push('--disallowedTools', deny.join(','));
       // Commits and PRs say they were made with Crundi (see attribution.js).
-      args.push(...attributionArgs(workdir, config.dataDir));
+      // On a PC the settings go inline: the file is on this server.
+      if (remote) { const at = attributionFor(workdir); if (at) args.push('--settings', JSON.stringify({ attribution: at })); }
+      else args.push(...attributionArgs(workdir, config.dataDir));
     }
     // What this Claude is told about the machine it woke up on. Unattended runs
     // get Crundi's layer only — see system-prompt.js.
@@ -1308,7 +1470,7 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey 
           name: collaborator.name, project: collaborator.project,
           branch: collaborator.branch, root: workdir,
         })
-        : systemPromptExtra,
+        : [systemPromptExtra, remote ? remotePromptLayer(remote) : ''].filter(Boolean).join('\n\n'),
     }));
     // Same resume policy as terminal mode: only pass --continue when a prior
     // transcript exists, or the CLI exits immediately with "No conversation found".
@@ -1326,7 +1488,10 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey 
     // of them. The internal key reaches secret_get; theirs does not.
     // Collaborators get their config via --mcp-config above; nothing is written
     // into their worktree, so no key sits where their Claude or git can reach it.
-    if (!collaborator && mcpConfigFile && existsSync(mcpConfigFile)) {
+    // A chat on a PC gets its tools from the worker (its --mcp-config names the
+    // worker program, which relays them here): nothing is written for it.
+    if (remote) { /* see chat.spawn */ }
+    else if (!collaborator && mcpConfigFile && existsSync(mcpConfigFile)) {
       args.push('--mcp-config', String(mcpConfigFile));
     } else if (!collaborator) {
       try { writeMcpConfig(workdir, apiUrl, apiKey, key); } catch { /* non-fatal */ }
@@ -1347,7 +1512,16 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey 
     // does not replay and so has no continueUuid of its own.
     let attachedTo = '';
     let forking = false;
-    if ((sessionMode === 'resume' || compacting) && resumeId) {
+    // A chat on a PC cannot look at its transcripts: it continues only the
+    // conversation this server last kept for that PC and project, and only
+    // when asked to.
+    const remoteLast = remote && (sessionMode === 'continue' || compacting) && !resumeId ? loadPersisted(`${key}@${remote}`) : null;
+    if (remoteLast && remoteLast.uuid) {
+      args.push('--resume', String(remoteLast.uuid));
+      continueUuid = attachedTo = String(remoteLast.uuid);
+      if (isSessionClaimed(continueUuid)) forking = true;
+    } else if (remote && !((sessionMode === 'resume' || compacting) && resumeId)) { /* a new conversation */ }
+    else if ((sessionMode === 'resume' || compacting) && resumeId) {
       // Every chat launch now goes through the session chooser, so picking a
       // conversation IS how you continue one. It is replayed like --continue
       // was: from Crundi's stored copy when that is this conversation, else
@@ -1394,7 +1568,7 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey 
     // a throwaway dev session, and never what production does.
     let devMcpFile = null;
     // A factory chat brings its own config, already pointed at this instance.
-    if (!collaborator && !mcpConfigFile && process.env.CRUNDI_DEV === '1' && apiUrl) {
+    if (!collaborator && !remote && !mcpConfigFile && process.env.CRUNDI_DEV === '1' && apiUrl) {
       try {
         const devDir = join(config.dataDir, 'dev-mcp');
         mkdirSync(devDir, { recursive: true });
@@ -1413,7 +1587,27 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey 
     }
 
     let proc;
-    try {
+    if (remote) {
+      // The PC's process: its environment has the chat's id (its bridge says
+      // which chat it is) and never this server's API key or chat token; the
+      // worker's link carries the tool calls and the server adds them.
+      const resumeArg = args.indexOf('--resume');
+      try {
+        proc = await launchRemote(remote, {
+          args, cwd: workdir, chatId: id, project: key,
+          resumeSessionId: resumeArg >= 0 ? args[resumeArg + 1] : '',
+          factory: factory && typeof factory === 'object' ? { ...factory } : null,
+          env: {
+            CRUNDI_UI_SESSION: '1', ...SUMMARY_ENV, CRUNDI_CHAT_ID: id, CRUNDI_PROJECT: key,
+            ...(extraEnv && typeof extraEnv === 'object' ? extraEnv : {}),
+          },
+        });
+      } catch (err) {
+        return { ok: false, error: err && err.message ? err.message : String(err) };
+      }
+      if (!proc || !proc.stdout || !proc.stdin) return { ok: false, error: 'The PC could not start the chat.' };
+    }
+    else try {
       // A collaborator's Claude starts without Crundi's inherited capability
       // to bind low ports: bubblewrap refuses to run with capabilities it did
       // not get from setuid, and the sandbox would never start.
@@ -1444,10 +1638,29 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey 
     }
 
     const siblings = entriesForAlias(key);
+    // The title, and who gave it. A caller that says (a pane coming back)
+    // is believed. One that does not (a factory run starting its chat again
+    // under the same id, with the name the run gives it) gets the title the
+    // person typed for this chat, if they typed one: it is theirs until they
+    // change it, whoever rebuilds the chat.
+    const held = givenTitleBy === undefined ? titleHolds.get(id) : null;
+    // A conversation that is picked up again (from the chooser, by
+    // --continue, as a fork of one that is open elsewhere) comes with the
+    // title it is recorded with, its long form and who named it, in place of
+    // a launch title: the pane opens under the name its row in the chooser
+    // shows, and a title the person typed for it is still theirs (held), so
+    // Claude's next automatic title does not replace it. An automatic title
+    // comes back as automatic. A new conversation, one with nothing on
+    // record, and a caller that names the chat itself start as before.
+    const carried = !held && givenTitleBy === undefined && continueUuid && !remote && isLaunchTitle((title && String(title).trim()) || 'Chat')
+      ? titles.carried(continueUuid) : null;
     const s = {
       id,
       alias: key,
-      title: (title && String(title).trim()) || 'Chat',
+      title: held ? held.title : carried ? carried.title : ((title && String(title).trim()) || 'Chat'),
+      titleBy: held ? TITLE_BY_PERSON : carried ? carried.by : titleByOf(givenTitleBy),
+      longTitle: held ? '' : carried ? carried.long : (titleByOf(givenTitleBy) !== TITLE_BY_AUTO ? '' : String(givenLongTitle || '')),
+      titleWanted: !held && !carried && !!givenTitleWanted && !titleHeld(titleByOf(givenTitleBy)),
       order: Number.isFinite(wantOrder) ? wantOrder : (siblings.length ? Math.max(...siblings.map(x => x.order)) + 1 : 0),
       proc,
       emitter: new EventEmitter(),
@@ -1495,6 +1708,7 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey 
       onStateChange: stateChangeCb,
       totalCostUsd: 0,
       collabMcpFile: collabMcpFileForChat || devMcpFile || '',   // deleted when the chat closes
+      where: remote,   // 'worker:<id>' when claude runs on a PC
     };
     s.emitter.setMaxListeners(50);
     sessions.set(id, s);
@@ -1523,6 +1737,8 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey 
     proc.on('exit', (code) => {
       console.log(`[claude-ui] "${key}" (${id}) exited (code ${code})`);
       s.proc = null;
+      // A copy to a PC that was still being shown is over, one way or the other.
+      if (s.prepNotice) { patchEntry(s, s.prepNotice, { kind: 'gone', text: '' }); s.prepNotice = null; }
       // Fail-closed: nothing can answer a parked prompt once the CLI is gone.
       for (const [, p] of s.pending) patchEntry(s, p.entry, { status: 'cancelled' });
       s.pending.clear();
@@ -1542,7 +1758,42 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey 
     });
 
     proc.on('error', (err) => {
+      // A chat on a PC that never got as far as claude (its folder could not
+      // be made ready there): the error is what there is to read, not a
+      // "Starting Claude…" left standing above it.
+      if (remote && s.startupNotice) { patchEntry(s, s.startupNotice, { kind: 'gone', text: '' }); s.startupNotice = null; }
       emitEntry(s, { id: genId(), kind: 'error', text: `Process error: ${err.message}` });
+    });
+    // A chat on a PC: what the PC says that is not an error (chat.notice), e.g.
+    // "the PC did not have that conversation; starting fresh". A line in the
+    // chat, nothing more: the new conversation's own id arrives with init, and
+    // the chat carries on with it.
+    if (remote) proc.on('notice', (text) => {
+      // Started fresh there: init's new id is expected, not a sign the replay
+      // went to the wrong conversation (which would redo it and drop the copy).
+      s.continueUuid = '';
+      emitEntry(s, { id: genId(), kind: 'notice', text: `${whereOf(s)?.name || 'The PC'}: ${String(text || '').slice(0, 600)}` });
+    });
+    // A chat on a PC, while its folder is made ready there: how far the copy
+    // of the project is ("Copying the project to <PC>: 1,240 of 3,180 files,
+    // 120 of 297 MB"). ONE line, rewritten in place about once a second and
+    // taken away when the copy is over, like "Starting Claude…": a notice
+    // every client already draws, patches and hides, so nothing new to learn.
+    if (remote) proc.on('prep', (p) => {
+      if (p && p.text && !p.done) {
+        const text = String(p.text).slice(0, 300);
+        if (s.prepNotice) patchEntry(s, s.prepNotice, { text });
+        else s.prepNotice = emitEntry(s, { id: genId(), kind: 'notice', text });
+      } else if (s.prepNotice) {
+        patchEntry(s, s.prepNotice, { kind: 'gone', text: '' });
+        s.prepNotice = null;
+      }
+    });
+    // Something the server has to say about the chat's folder on the PC, as
+    // it is (the files a copy left out, each with why). A line that stays.
+    if (remote) proc.on('info', (text) => {
+      const t = String(text || '').slice(0, 2000).trim();
+      if (t) emitEntry(s, { id: genId(), kind: 'notice', text: t });
     });
 
     // Handshake. systemPrompt:[""] mirrors what the SDK sends for the default
@@ -1621,6 +1872,8 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey 
     // (which would discard the parent's stored copy).
     s.forking = forking;
     if (continueUuid) { s.continueUuid = continueUuid; s.sessionId = continueUuid; replayForContinue(s, continueUuid); }
+    // The conversation it picked up is this chat's now (not a fork's: see noteSession).
+    noteSession(s);
     // Claim what we believe we attached to, without waiting for system/init —
     // otherwise two launches a second apart both find the id unclaimed and
     // neither forks, which is the exact collision this is here to prevent.
@@ -1631,7 +1884,7 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey 
     // Fired as the first turn once the CLI reports ready (see handleControlResponse).
     if (compacting) s.pendingFirstMessage = '/compact';
 
-    console.log(`[claude-ui] Started chat "${s.title}" for "${key}" (${id}) in ${workdir}`);
+    console.log(`[claude-ui] Started chat "${s.title}" for "${key}" (${id}) in ${workdir}${remote ? ` on ${remote}` : ''}`);
     return { ok: true, id, project: key, title: s.title, order: s.order, kind: 'ui' };
   }
 
@@ -1697,6 +1950,10 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey 
       }
       const guessed = s.sessionId;
       s.sessionId = msg.session_id || s.sessionId;
+      // The chooser shows this chat's title for the conversation it is on: the
+      // id it came from (a resume the CLI gave a new id, a fork's parent) keeps
+      // its title and the new one takes it too.
+      noteSession(s, guessed && guessed !== s.sessionId ? guessed : '');
       // Pre-spawn we can only infer which conversation --continue lands on. If
       // it went elsewhere, redo the replay against the real uuid.
       if (s.continueUuid && guessed && s.sessionId !== guessed && !s.forking) {
@@ -2178,7 +2435,7 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey 
   const TX_OVERLAP_BYTES = 512;
   const TASK_DONE_RE = /<task-notification>[\s\S]{0,40}?<task-id>([a-z0-9]+)<\/task-id>/g;
   function finishedTasks(s) {
-    if (!s.sessionId || !s.cwd) return null;
+    if (!s.sessionId || !s.cwd || s.where) return null;   // a PC's transcript is not here
     const file = join(transcriptDir(s.cwd), s.sessionId + '.jsonl');
     let fd;
     try {
@@ -2312,11 +2569,29 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey 
     // we never observed is exactly the kind of lie that erodes trust in it.
     if (s.goal && s.goal.looping) { s.goal.looping = false; emitGoal(s); }
     if (typeof msg.total_cost_usd === 'number') s.totalCostUsd = msg.total_cost_usd;
+    // A turn can fail under the subtype "success" (Claude Code 2.1.337: a run
+    // ends with is_error: true when auto mode could not check an action). It
+    // is never shown as done: the entry goes out as an error with the reason,
+    // which every client already draws as a failed turn (subtype other than
+    // "success" with a text), older ones included.
+    const failedQuietly = !!msg.is_error && (!msg.subtype || msg.subtype === 'success');
+    const subtype = failedQuietly ? 'error' : (msg.subtype || 'success');
+    const reason = String(msg.result || '').trim();
+    // A bare error subtype is said in words, never shown raw.
+    const inWords = { error_during_execution: 'it was stopped or broke off before it finished', error_max_turns: 'it reached its turn limit', error_max_budget_usd: 'it reached its spending limit', error: 'it gave no reason' }[subtype]
+      || 'it ended with an error (' + String(subtype).replace(/^error_?/, '').replace(/_/g, ' ') + ')';
+    const text = failedQuietly ? 'This turn failed' + (reason ? ': ' + reason : ' and gave no reason.')
+      : subtype !== 'success' ? (reason || 'This turn failed: ' + inWords + '.') : '';
+    // For whoever watches the chat without reading it (a schedule, a factory).
+    s.lastTurnFailed = msg.is_error || subtype !== 'success' ? (reason || inWords) : '';
+    // A stop by the account's usage limit is not a failed turn in that sense:
+    // it has its own handling (the usage pause, the limit's reset), as before.
+    s.lastTurnLimited = !!s.lastTurnFailed && /usage limit|rate limit|limit reached|hit your (usage )?limit|out of (extra )?usage|reached your .{0,20}limit/i.test(reason);
     emitEntry(s, {
-      id: genId(), kind: 'result', subtype: msg.subtype || 'success',
+      id: genId(), kind: 'result', subtype,
       costUsd: msg.total_cost_usd || 0, durationMs: msg.duration_ms || 0,
       numTurns: msg.num_turns || 0, isError: !!msg.is_error,
-      text: msg.subtype && msg.subtype !== 'success' ? String(msg.result || msg.subtype) : '',
+      text,
     });
     // Background work is followed across turns: a message the owner sends
     // while a command runs must not make the chat read idle when its own turn
@@ -2346,9 +2621,9 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey 
   function onEscalation(cb) { escalateCb = cb; }
 
   /**
-   * Where a factory employee's permission requests go: its Manager decides,
+   * Where a factory employee's permission requests go: its Director decides,
    * through the factory runner. Set by webapp.js. The card still shows in the
-   * employee's chat, marked as waiting on the Manager, and is answered with
+   * employee's chat, marked as waiting on the Director, and is answered with
    * respond() like any other.
    */
   let factoryPermissionCb = null;
@@ -2458,7 +2733,7 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey 
       // ─── Factory employee ───
       // Nobody watches an employee's chat. A question for "the user" has no
       // one to answer it, so it is declined with what to do instead; a
-      // permission request goes to the run's Manager.
+      // permission request goes to the run's Director.
       if (s.factory && s.factory.role === 'employee' && factoryPermissionCb) {
         s.pending.set(requestId, { entry, request: req });
         if (isQuestion) {
@@ -2479,7 +2754,7 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey 
             input: req.input || {},
           });
         } catch (err) {
-          respond(s.id, { requestId, behavior: 'deny', message: `Could not reach the Manager: ${err.message}` });
+          respond(s.id, { requestId, behavior: 'deny', message: `Could not reach the Director: ${err.message}` });
         }
         return;
       }
@@ -2662,14 +2937,16 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey 
    * the work has to be free of it. Slash commands and Crundi's own posts
    * are left out too.
    */
-  function personText(id, { latest = 3, max = 2000 } = {}) {
+  function personText(id, { latest = 3, max = 2000, all: whole = false } = {}) {
     const s = sessions.get(id);
     if (!s) return '';
     // Only what was said since the chat got the name it has: what came
     // before is what that name was made from (or, in a continued chat, the
     // conversation it was opened on), and counting it pulled the new title
-    // back to the old work.
-    const from = Math.max(0, (s.titleMark || 0) - (s.dropped || 0));
+    // back to the old work. `all`: everything kept of the chat, for a title
+    // the person asked Claude for (the name it has was theirs, not made from
+    // anything said).
+    const from = whole ? 0 : Math.max(0, (s.titleMark || 0) - (s.dropped || 0));
     const all = s.messages.slice(from)
       .filter((e) => e.kind === 'user' && e.by !== 'system' && typeof e.text === 'string' && e.text.trim() && !e.text.trim().startsWith('/'))
       .map((e) => e.text.trim());
@@ -2778,7 +3055,15 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey 
 
   // ─── Outbound actions ───
 
-  /** Send a user turn. */
+  /**
+   * Send a user turn.
+   * opts.synthetic: the text is relayed, not typed by the person (a factory
+   * manager's steering, Cru, a webhook, Crundi posting an answer). It goes
+   * out marked isSynthetic: true, so Claude Code 2.1.332 and later do not
+   * take a message that arrives mid-turn as the person's own word. The
+   * person's own typing is never marked. An older Claude Code ignores the
+   * field.
+   */
   function sendMessage(id, text, opts = {}) {
     const s = sessions.get(id);
     if (!s) return { ok: false, error: `No session "${id}"` };
@@ -2836,6 +3121,7 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey 
       session_id: s.sessionId || '',
       parent_tool_use_id: null,
       uuid,
+      ...(opts.synthetic ? { isSynthetic: true } : {}),
       message: { role: 'user', content: [{ type: 'text', text: wire }] },
     });
     if (!ok) return { ok: false, error: 'Failed to write to the session' };
@@ -3113,15 +3399,63 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey 
   function rename(id, title, { auto = false, long = '' } = {}) {
     const s = sessions.get(id);
     if (!s) return { ok: false, error: `No session "${id}"` };
-    if (auto && s.titleByUser) return { ok: false, error: 'The person named this chat themselves. Leave their title.', keptTitle: s.title };
+    // Held: typed by the person, or restored from a save that did not say
+    // who typed it (chat-title.js). Refused in words Claude can act on.
+    if (auto && titleHeld(s.titleBy)) return { ok: false, error: heldTitleError('chat'), keptTitle: s.title };
     s.title = (title && String(title).trim()) || 'Chat';
     markTitled(s);
     // The long form belongs to the title it was given with. A title the
     // person typed has no long form: what they typed is shown everywhere.
     s.longTitle = auto ? String(long || '') : '';
-    if (!auto) s.titleByUser = true;
+    s.titleBy = auto ? TITLE_BY_AUTO : TITLE_BY_PERSON;
+    s.titleWanted = false;
+    if (auto) titleHolds.drop(id); else titleHolds.set(id, s.title);
     schedulePersist(s);
-    return { ok: true, title: s.title, ...(s.longTitle ? { long: s.longTitle } : {}) };
+    titleChanged(id);
+    return { ok: true, title: s.title, titleBy: s.titleBy, ...(s.longTitle ? { long: s.longTitle } : {}) };
+  }
+
+  // Told when a chat's title, or who named it, changes (a rename by anyone,
+  // "Let Claude name it"): webapp.js writes the pane records down at once, so
+  // the change survives a server that is killed before its next tick.
+  let titleCb = null;
+  function titleChanged(id) {
+    noteSession(sessions.get(id));
+    if (titleCb) { try { titleCb(id); } catch { /* the listener's problem */ } }
+  }
+
+  /**
+   * "Let Claude name it": the person gives the title back. The hold is
+   * cleared, and Claude names the chat again: at once when the chat is
+   * running and the person has said something to name it from (`when: 'now'`,
+   * with the new title), otherwise when its next turn ends (`'next-turn'`:
+   * titleWanted tells the title watcher not to keep the old name for being
+   * "the same job"). Until then the title stays as it reads.
+   */
+  async function letClaudeName(id) {
+    const s = sessions.get(id);
+    if (!s) return { ok: false, error: `No session "${id}"` };
+    // A collaborator's chat is never named automatically (the namer and the
+    // title watcher leave those alone): promising "at its next turn" would
+    // not be true, so the title stays whoever's it is.
+    if (s.collaborator) return { ok: false, error: 'A collaborator\'s chat is not named by Claude. Rename it instead.' };
+    s.titleBy = TITLE_BY_AUTO;
+    s.titleWanted = true;
+    titleHolds.drop(id);
+    schedulePersist(s);
+    titleChanged(id);
+    const said = personText(id, { all: true });
+    if (s.proc && said) {
+      let t = null;
+      try { t = await generateTitle(id, said, { timeoutMs: 20_000 }); } catch { t = null; }
+      const named = t ? titlesFromChat(t) : null;
+      // The person may have typed a title, or closed the chat, while it was thinking.
+      if (named && sessions.get(id) === s && s.titleWanted && !titleHeld(s.titleBy)) {
+        const r = rename(id, named.title, { auto: true, long: named.long });
+        if (r.ok) return { ok: true, when: 'now', title: s.title, titleBy: s.titleBy, ...(s.longTitle ? { long: s.longTitle } : {}) };
+      }
+    }
+    return { ok: true, when: 'next-turn', title: s.title, titleBy: s.titleBy };
   }
 
   function setOrder(alias, ids) {
@@ -3158,8 +3492,10 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey 
       id: s.id, alias: s.alias, title: s.title, order: s.order,
       sessionId: s.sessionId || '', model: s.model || '', effort: s.effort || '',
       permissionMode: s.permissionMode, skipPermissions: !!s.skipPermissions,
-      background: !!s.background, collaborator: !!s.collaborator, cwd: s.cwd || '', titleByUser: !!s.titleByUser, longTitle: s.longTitle || '',
-      factory: s.factory || null,
+      background: !!s.background, collaborator: !!s.collaborator, cwd: s.cwd || '', longTitle: s.longTitle || '',
+      // Who gave the title; held: no automatic path may change it; wanted: the person asked Claude to name it and it has not yet.
+      titleBy: s.titleBy || '', titleByUser: s.titleBy === TITLE_BY_PERSON, titleHeld: titleHeld(s.titleBy), titleWanted: !!s.titleWanted,
+      factory: s.factory || null, where: s.where || '', pc: whereOf(s),
       running: !!s.proc, state: s.state, busyTasks,
       pendingInjections: (s.pendingInjections || []).length,
       lastSendAt: s.lastSendAt || 0,
@@ -3170,7 +3506,7 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey 
   function snapshot(s) {
     return {
       id: s.id, project: s.alias, title: s.title, kind: 'ui',
-      factory: s.factory || null,
+      factory: s.factory || null, where: s.where || '', pc: whereOf(s),
       status: s.proc ? 'running' : 'exited',
       state: s.state, sessionId: s.sessionId, model: s.model,
       permissionMode: s.permissionMode, skipPermissions: !!s.skipPermissions,
@@ -3210,6 +3546,18 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey 
       }
     }
     return '';
+  }
+
+  /** Why the chat's last turn failed ('' when it did not): the reason Claude Code gave with is_error. */
+  function lastTurnFailed(id) {
+    const s = sessions.get(id);
+    return (s && s.lastTurnFailed) || '';
+  }
+
+  /** Whether the chat's last turn was stopped by the account's usage limit (not a failure of the work). */
+  function lastTurnLimited(id) {
+    const s = sessions.get(id);
+    return !!(s && s.lastTurnLimited);
   }
 
   /** Mark a session as an unattended job, or hand it back as an ordinary chat. */
@@ -3300,14 +3648,29 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey 
 
   return {
     voiceSay,
-    list, create, close, closeProject, closeAll, rename, setOrder, clearHistory,
+    list, create, close, closeProject, closeAll, rename, letClaudeName, setOrder, clearHistory,
+    /** A chat's title or who named it changed: cb(id). */
+    onTitle(cb) { titleCb = typeof cb === 'function' ? cb : null; },
     sendMessage, cancelMessage, respond, pendingFor, answerClosed, interrupt, setPermissionMode, setModel,
     history, has, on, off, onAnyStateChange, onEscalation, onFactoryPermission, addCard, patchCard, setFirstChatHandler, onSessionGone, onChatEnded, onSuggestion, setBackground, closeCollaboratorSessions, lastTurnOutput, dismissAgents, dismissSuggestion, meta,
-    askAside, generateTitle, dismissRecap, onRecap, onTurnEnd, personText, isDifferentJob,
+    askAside, generateTitle, dismissRecap, onRecap, onTurnEnd, personText, isDifferentJob, lastTurnFailed, lastTurnLimited,
     onCollaboratorUsage, onPendingChange, onEscalationGone, allowHostForSession, collaboratorSessionFor,
     set apiUrl(v) { apiUrl = v; },
     get apiUrl() { return apiUrl; },
     set apiKey(v) { apiKey = v; },
+    /** Chats on a worker PC: the launcher and the status the UI shows (src/workers-chats.js). */
+    setRemote({ launch, status } = {}) { if (typeof launch === 'function') launchRemote = launch; if (typeof status === 'function') remoteStatus = status; },
+    /** Tell the open chats on a PC that it came or went (the header's "PC offline"). */
+    remoteChanged(where) {
+      let n = 0;
+      for (const s of sessions.values()) {
+        if (!s.where || (where && s.where !== where)) continue;
+        const pc = whereOf(s); const k = JSON.stringify(pc);
+        if (k !== s.lastPc) { s.lastPc = k; n++; s.emitter.emit('event', { type: 'meta', pc }); }
+      }
+      return n;   // how many chats changed (the caller re-sends the chat list then)
+    },
+    sessionInfo(id) { const s = sessions.get(id); return s ? { id: s.id, project: s.alias, where: s.where || '', factory: s.factory || null, collaborator: !!s.collaborator, sessionId: s.sessionId || '', cwd: s.cwd, running: !!s.proc } : null; },
     get apiKey() { return apiKey; },
   };
 }

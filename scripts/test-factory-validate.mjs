@@ -36,7 +36,7 @@ const edge = (f, id) => f.edges.find(e => e.id === id);
 // ─── Valid factories ───
 
 const sk = m.validateFactory(m.skeletonFactory());
-ok(sk.ok && sk.errors.length === 0, 'the skeleton (Start -> Manager -> Finish -> End) is valid');
+ok(sk.ok && sk.errors.length === 0, 'the skeleton (Start -> Director -> Finish -> End) is valid');
 
 const std = m.validateFactory(standard());
 ok(std.ok, 'the Standard sketch is valid' + (std.ok ? '' : ': ' + codes(std).join(', ')));
@@ -44,12 +44,12 @@ ok(std.warnings.length === 0, 'the Standard sketch has no warnings' + (std.warni
 
 // ─── Always a way out ───
 
-ok(has(edit(f => dropEdge(f, 'eFin')), 'output-unwired'), 'the Manager without Finish is refused');
+ok(has(edit(f => dropEdge(f, 'eFin')), 'output-unwired'), 'the Director without Finish is refused');
 ok(has(edit(f => { f.nodes = f.nodes.filter(n => n.id !== 'end'); dropEdge(f, 'eFin'); }), 'end-missing'), 'no End is refused');
 ok(has(edit(f => { f.nodes.push({ id: 'end2', type: 'end' }); }), 'end-many'), 'two Ends are refused');
-ok(has(edit(f => { f.nodes.push({ id: 'mgr2', type: 'manager' }); }), 'manager-many'), 'two Manager nodes are refused');
+ok(has(edit(f => { f.nodes.push({ id: 'mgr2', type: 'manager' }); }), 'manager-many'), 'two Director nodes are refused');
 ok(has(edit(f => { f.nodes = f.nodes.filter(n => n.id !== 'start'); dropEdge(f, 'e1'); }), 'start-missing'), 'no Start is refused');
-ok(has(edit(f => { edge(f, 'e1').target = 'dPlan'; }), 'start-not-manager'), 'Start must lead to the Manager');
+ok(has(edit(f => { edge(f, 'e1').target = 'dPlan'; }), 'start-not-manager'), 'Start must lead to the Director');
 
 {
   const r = edit(f => { f.nodes.push({ id: 'orphan', type: 'employee', employeeId: 'fe' }); f.edges.push({ source: 'orphan', target: 'mgr' }); });
@@ -79,7 +79,7 @@ ok(has(edit(f => { edge(f, 'e1').target = 'dPlan'; }), 'start-not-manager'), 'St
   ok(r.errors.some(e => e.code === 'loop-no-exit' && e.nodeIds.includes('a') && e.nodeIds.includes('b')), 'a loop with no way out is flagged, naming its nodes');
   ok(!r.errors.some(e => e.code === 'cannot-finish' && (e.nodeId === 'a' || e.nodeId === 'b')), '...once, as a loop, not again node by node');
 }
-ok(has(edit(f => { edge(f, 'e19').target = 'end'; }), 'end-not-via-manager'), 'an employee cannot go straight to End; the Manager decides the end');
+ok(has(edit(f => { edge(f, 'e19').target = 'end'; }), 'end-not-via-manager'), 'an employee cannot go straight to End; the Director decides the end');
 ok(has(edit(f => { edge(f, 'eFin').target = 'dPlan'; }), 'finish-not-end'), 'Finish must lead to End');
 
 // ─── Decisions wired ───
@@ -91,7 +91,7 @@ ok(has(edit(f => { f.nodes.find(n => n.id === 'dWho').decision.options = [{ id: 
 ok(has(edit(f => { f.nodes.find(n => n.id === 'dPlan').decision.question = ' '; }), 'decision-no-question'), 'a decision without a question is refused');
 ok(has(edit(f => { f.edges.push({ source: 'fe', target: 'mgr' }); }), 'handle-many'), 'two connections on one output are refused (branching needs a Decision)');
 ok(has(edit(f => { f.nodes.find(n => n.id === 'dSec').decision.answeredBy = null; }), 'decision-needs-answerer'), 'a decision right after a Join must say who answers it');
-ok(!has(edit(f => { f.nodes.find(n => n.id === 'dPlan').decision.answeredBy = null; }), 'decision-needs-answerer'), 'a decision right after the Manager is answered by the Manager');
+ok(!has(edit(f => { f.nodes.find(n => n.id === 'dPlan').decision.answeredBy = null; }), 'decision-needs-answerer'), 'a decision right after the Director is answered by the Director');
 ok(has(edit(f => { f.nodes.find(n => n.id === 'dSec').decision.answeredBy = 'ghost'; }), 'decision-answerer-missing'), 'an answerer no longer on the roster is refused');
 
 {
@@ -109,7 +109,7 @@ ok(has(edit(f => { edge(f, 'e22').maxRounds = 0; }), 'loop-no-limit'), 'the revi
 ok(has(edit(f => { edge(f, 'e4').maxRounds = 0; }), 'loop-no-limit'), 'the planner loop without a round limit is refused');
 {
   const r = edit(f => { edge(f, 'e21').maxRounds = 0; });
-  ok(has(r, 'loop-no-limit'), 'the whole-flow loop back to the Manager without a limit is refused');
+  ok(has(r, 'loop-no-limit'), 'the whole-flow loop back to the Director without a limit is refused');
 }
 {
   const r = edit(f => { edge(f, 'e1').maxRounds = 2; });
@@ -131,7 +131,7 @@ ok(has(edit(f => { f.nodes.find(n => n.id === 'jDev').join.forkId = 'dPlan'; }),
   const r = edit(f => { f.nodes.find(n => n.id === 'jRev').join.forkId = 'dWho'; });
   ok(has(r, 'fork-no-join') && has(r, 'fork-many-joins'), 'two Joins on one fan-out (and none on the other) are refused');
 }
-ok(has(edit(f => { edge(f, 'e10').target = 'mgr'; }), 'fork-branch-escapes'), 'a branch that leaves for the Manager before its Join is refused');
+ok(has(edit(f => { edge(f, 'e10').target = 'mgr'; }), 'fork-branch-escapes'), 'a branch that leaves for the Director before its Join is refused');
 {
   const r = edit(f => { edge(f, 'e13').target = 'be'; });
   ok(has(r, 'fork-branch-entered'), 'jumping into a branch from outside its decision is refused');
@@ -145,10 +145,10 @@ ok(has(edit(f => { edge(f, 'e8').target = 'fe'; }), 'fork-none-into-branch'), '"
 
 // ─── Roster and edges ───
 
-ok(has(edit(f => { f.roster = f.roster.filter(r => r.id !== 'manager'); }), 'roster-no-manager'), 'a roster without the Manager is refused');
+ok(has(edit(f => { f.roster = f.roster.filter(r => r.id !== 'manager'); }), 'roster-no-manager'), 'a roster without the Director is refused');
 ok(has(edit(f => { f.roster.find(r => r.id === 'be').name = 'frontend DEV'; }), 'roster-duplicate-name'), 'two employees with the same name are refused');
 ok(has(edit(f => { f.nodes.find(n => n.id === 'fe').employeeId = 'nobody'; }), 'employee-unassigned'), 'an employee node with nobody assigned is refused');
-ok(has(edit(f => { f.nodes.find(n => n.id === 'fe').employeeId = 'manager'; }), 'employee-is-manager'), 'the Manager cannot be placed as an employee');
+ok(has(edit(f => { f.nodes.find(n => n.id === 'fe').employeeId = 'manager'; }), 'employee-is-manager'), 'the Director cannot be placed as an employee');
 ok(edit(f => { f.roster.push({ id: 'idle', name: 'Idle', persona: 'p' }); }).warnings.some(w => w.code === 'roster-unused'), 'an employee not in the flow is a warning');
 ok(has(edit(f => { f.edges.push({ kind: 'note', source: 'dPlan', target: 'fe' }); }), 'note-not-agents'), 'notes only go between people');
 ok(has(edit(f => { edge(f, 'e3').target = 'gone'; }), 'edge-dangling'), 'a connection to a deleted node is refused');

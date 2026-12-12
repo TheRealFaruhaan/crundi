@@ -295,7 +295,7 @@ fun ColumnScope.NewFactoryFields(form: NewFactoryForm, templates: List<FactoryTe
             }
         }
     }
-    choice("blank", "", "Blank", "Start, the Manager and End. Build the team and the flow yourself.")
+    choice("blank", "", "Blank", "Start, the Director and End. Build the team and the flow yourself.")
     if (templates.isNotEmpty()) { Text("Templates", style = CrundiType.Small.copy(color = CrundiColors.TextSecondary)); for (t in templates) choice("template", t.id, t.name, t.goodFor) }
     if (factories.isNotEmpty()) { Text("A copy of", style = CrundiType.Small.copy(color = CrundiColors.TextSecondary)); for (f in factories) choice("copy", f.id, f.name, f.description) }
     CrundiButton("Create and edit", { onCreate(NewFactory(form.name, form.from, form.id)) }, kind = ButtonKind.Primary, icon = "plus", modifier = Modifier.fillMaxWidth())
@@ -321,7 +321,7 @@ private fun LibraryTab(data: FactoriesData, cb: FactoriesCallbacks, now: Long, o
                 CrundiButton("Start one", { cb.onStart(null) }, icon = "play", enabled = l.value.any { it.runnable })
             }
             if (l.value.isEmpty()) Text(
-                "No factories of your own yet. A factory is a team: a Manager who owns the change request and employees with personas, wired together as a flow of steps and decisions. Start from one of the templates below, build your own with New factory, or ask any Claude chat to build one for you.",
+                "No factories of your own yet. A factory is a team: a Director who owns the change request and employees with personas, wired together as a flow of steps and decisions. Start from one of the templates below, build your own with New factory, or ask any Claude chat to build one for you.",
                 style = CrundiType.Small,
             )
             for (f in l.value) FactoryCard(f, cb, now, onDelete)
@@ -336,7 +336,7 @@ private fun LibraryTab(data: FactoriesData, cb: FactoriesCallbacks, now: Long, o
                     }
                     if (t.goodFor.isNotEmpty()) Text(t.goodFor, style = CrundiType.Small.copy(color = CrundiColors.TextPrimary), maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
                     if (t.description.isNotEmpty()) Text(t.description, style = CrundiType.Small, modifier = Modifier.padding(top = 4.dp))
-                    if (t.team.isNotEmpty()) Text("Team: Manager, " + t.team.joinToString(", "), style = CrundiType.Meta.copy(fontFamily = CrundiType.Sans), modifier = Modifier.padding(top = 4.dp))
+                    if (t.team.isNotEmpty()) Text("Team: Director, " + t.team.joinToString(", "), style = CrundiType.Meta.copy(fontFamily = CrundiType.Sans), modifier = Modifier.padding(top = 4.dp))
                     CrundiButton("Use this", { cb.onUseTemplate(t) }, kind = ButtonKind.Primary, icon = "copy", modifier = Modifier.padding(top = 8.dp))
                 }
             }
@@ -580,9 +580,10 @@ fun FactoryDetailScreen(
                     Text(d.value.factory.description.ifBlank { "No description." }, style = CrundiType.Small.copy(color = CrundiColors.TextPrimary))
                     val sel = d.value.factory.nodes.firstOrNull { it.id == selected }
                     if (sel != null) CrundiCard(Modifier.fillMaxWidth()) {
-                        Text(sel.label.ifEmpty { lookOf(sel.type).kind }, style = CrundiType.Heading)
+                        // As it reads on the canvas: an old "Manager" label says Director, and a manager's node is not headed "Director".
+                        Text(FactoryEdit.shownLabel(sel).ifEmpty { lookOf(sel).kind }, style = CrundiType.Heading)
                         Text(nodeBody(sel, d.value.factory), style = CrundiType.Small)
-                        d.value.factory.roster.firstOrNull { it.id == sel.employeeId }?.persona?.takeIf { it.isNotBlank() }?.let { Text(it, style = CrundiType.Small.copy(color = CrundiColors.TextPrimary), maxLines = 8, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp)) }
+                        d.value.factory.roster.firstOrNull { it.id == FactoryEdit.rosterOfNode(sel) }?.let { if (it.id == FactoryEdit.MANAGER_ID) FactoryEdit.shownPersona(it.persona) else it.persona }?.takeIf { it.isNotBlank() }?.let { Text(it, style = CrundiType.Small.copy(color = CrundiColors.TextPrimary), maxLines = 8, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp)) }
                     }
                     val issues = d.value.validation.errors.map { it to true } + d.value.validation.warnings.map { it to false }
                     if (issues.isNotEmpty()) {
@@ -594,9 +595,9 @@ fun FactoryDetailScreen(
                     for (m in d.value.factory.roster) Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(vertical = 4.dp)) {
                         CrundiIcon("user", size = 16.dp, tint = CrundiColors.TextSecondary, modifier = Modifier.padding(top = 2.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(m.name, style = CrundiType.Body.copy(fontWeight = FontWeight.Medium))
+                            Text(FactoryEdit.shownName(m), style = CrundiType.Body.copy(fontWeight = FontWeight.Medium))
                             Text(listOf(m.model.ifEmpty { "default model" }, m.effort.ifEmpty { null }, if (m.memory == "fresh") "fresh each time" else "keeps memory").filterNotNull().joinToString(" · "), style = CrundiType.Meta.copy(fontFamily = CrundiType.Sans))
-                            if (m.persona.isNotBlank()) Text(m.persona, style = CrundiType.Small, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                            if (m.persona.isNotBlank()) Text(if (m.id == FactoryEdit.MANAGER_ID) FactoryEdit.shownPersona(m.persona) else m.persona, style = CrundiType.Small, maxLines = 3, overflow = TextOverflow.Ellipsis)
                         }
                     }
                     Spacer(Modifier.height(24.dp))
@@ -705,7 +706,7 @@ fun StartRunScreen(
                 Spacer(Modifier.height(4.dp))
                 CrundiCard(Modifier.fillMaxWidth(), padding = 14.dp) {
                     Text("Change request", style = CrundiType.Heading)
-                    Text("The Manager gets all of it; every step gets the title, goal and the checks for done, and can open the rest.", style = CrundiType.Small, modifier = Modifier.padding(bottom = 6.dp))
+                    Text("The Director gets all of it; every step gets the title, goal and the checks for done, and can open the rest.", style = CrundiType.Small, modifier = Modifier.padding(bottom = 6.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         RequiredLabel("Title", true)
                         CrundiTextField(form.title, { form.title = it.take(120) }, Modifier.fillMaxWidth(), placeholder = "One line: what should change")
@@ -802,7 +803,7 @@ fun TriggerEditScreen(
     load: Load<Pair<FactoryTrigger, List<FactorySummary>>>,
     serverHost: String = "",
     message: String? = null,
-    /** The server has signed webhooks (Webhooks.supported, or the data shows it): Key or Signature, idempotency, Tell its Manager. */
+    /** The server has signed webhooks (Webhooks.supported, or the data shows it): Key or Signature, idempotency, Tell its Director. */
     hooks: Boolean = false,
     /** The server can hold a trigger back while a column is empty (NeedsCards.supported). */
     needsCards: Boolean = false,
@@ -833,7 +834,7 @@ fun TriggerEditScreen(
                 FieldLabel("Start when")
                 ChipRow(listOf("kanban" to "A kanban card enters a column", "schedule" to "A time of day", "webhook" to "A webhook is called"), t.kind) { k ->
                     t = t.copy(kind = k, schedule = t.schedule ?: TriggerSchedule().takeIf { k == "schedule" }, kanban = t.kanban ?: TriggerKanban("todo").takeIf { k == "kanban" })
-                    // New webhook triggers default to telling the running Manager, as on the web.
+                    // New webhook triggers default to telling the running Director, as on the web.
                     if (hooks && k == "webhook" && t.id.isEmpty() && t.ifBusy == "queue") t = t.copy(ifBusy = "manager")
                 }
                 when (t.kind) {
@@ -879,7 +880,7 @@ fun TriggerEditScreen(
                         // {{body.x}} is the old name; servers before 1.21.1 know only it.
                         "webhook" -> if (hooks) "{{payload.some.field}}, {{payload.alerts.0.labels.alertname}} (arrays by index), {{payload}} (all of it), {{headers.name}}, {{query.name}}, {{date}}" else "{{body.x}}, {{body}}, {{date}}"
                         else -> "{{date}}, {{time}}"
-                    } + if (hooks && t.kind == "webhook") ". Anything a call does not have comes out empty and never stops it; the Manager gets the full request as well." else ". Only the title has to come out filled.",
+                    } + if (hooks && t.kind == "webhook") ". Anything a call does not have comes out empty and never stops it; the Director gets the full request as well." else ". Only the title has to come out filled.",
                     style = CrundiType.Small,
                 )
                 FieldLabel("Title")
@@ -893,14 +894,14 @@ fun TriggerEditScreen(
                 ChipRow(listOf("" to "As the factory says", "ask" to "Show me first, I decide", "auto" to "Merge automatically (with Undo)"), t.mergeMode) { t = t.copy(mergeMode = it) }
                 FieldLabel("If a run is already going")
                 ChipRow(
-                    (if (hooks || t.ifBusy == "manager") listOf("manager" to "Tell its Manager (a run of the same factory)") else emptyList()) + listOf("queue" to "Wait its turn, then start", "skip" to "Skip it"),
+                    (if (hooks || t.ifBusy == "manager") listOf("manager" to "Tell its Director (a run of the same factory)") else emptyList()) + listOf("queue" to "Wait its turn, then start", "skip" to "Skip it"),
                     t.ifBusy,
                 ) { t = t.copy(ifBusy = it) }
                 if (needsCards) {
                     FieldLabel("Start a run")
                     ChipRow(listOf("" to "Always") + listOf("backlog", "todo", "in_progress", "done").map { it to "Only if ${kanbanTitle(it)} has a card" }, t.needsCards.orEmpty()) { t = t.copy(needsCards = it) }
                 }
-                if (t.ifBusy == "manager") Text("A call that arrives while a run of this factory is going goes to its Manager as a message, marked mid-run, with the whole request; it decides whether it needs acting on. A run of another factory: it waits its turn.", style = CrundiType.Small)
+                if (t.ifBusy == "manager") Text("A call that arrives while a run of this factory is going goes to its Director as a message, marked mid-run, with the whole request; it decides whether it needs acting on. A run of another factory: it waits its turn.", style = CrundiType.Small)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("On", style = CrundiType.Body, modifier = Modifier.weight(1f))
                     MiniToggle(t.enabled, { t = t.copy(enabled = !t.enabled) })

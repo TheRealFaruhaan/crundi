@@ -1,0 +1,140 @@
+package mv.obitech.crundi.screens
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import mv.obitech.crundi.api.model.ChatPc
+import mv.obitech.crundi.api.model.PcPullRun
+import mv.obitech.crundi.api.model.PullCommits
+import mv.obitech.crundi.api.model.PullDestination
+import mv.obitech.crundi.api.model.PullPreview
+import mv.obitech.crundi.api.model.PullResult
+import mv.obitech.crundi.api.model.PullRow
+import mv.obitech.crundi.ui.chats.ChatActions
+import mv.obitech.crundi.ui.chats.ChatScreen
+import mv.obitech.crundi.ui.chats.ChatUi
+import mv.obitech.crundi.ui.chats.PcPullActions
+import mv.obitech.crundi.ui.chats.PcPullCard
+import mv.obitech.crundi.ui.chats.PcPullUi
+import mv.obitech.crundi.ui.chats.PcPulls
+import mv.obitech.crundi.ui.chats.PullScreen
+import mv.obitech.crundi.ui.chats.SheetOverlay
+import org.junit.Test
+import org.robolectric.annotation.Config
+
+/**
+ * "Bring changes back" from a chat on a PC (capability "pc-pull"): the look
+ * first, the bar, and how it ended, as a sheet over the chat; on a narrow
+ * phone (360 dp), in a bubble's short window, and for an older worker.
+ */
+class PcPullScreens : ScreenshotTest() {
+    private val noChat = object : ChatActions {}
+    private val pane = FakeApi.state.chats("crundi").first()
+    private val pc = ChatPc(where = "worker:w1", name = "Studio PC", online = true, branch = "pc/studio-pc/d11dcb57")
+    private val branch = PullDestination(kind = "branch", branch = "pc/studio-pc/d11dcb57", path = "/home/crundi/.config/crundi/data/workers/worktrees/demo/d11dcb5751055e30", project = "demo")
+    private val folder = PullDestination(kind = "folder", rel = ".crundi/pc-changes/66f283511a8dff49/", path = "/home/crundi/projects/plain/.crundi/pc-changes/66f283511a8dff49", project = "plain")
+    private val rows = listOf(
+        PullRow("RELEASE.md", 16, "added"),
+        PullRow("build/installer.nsh", 36, "changed"),
+        PullRow("installers/setup-1.4.0.deb", 104857600, "added", large = true),
+        PullRow("old-notes.txt", 0, "removed"),
+        PullRow("renders/preview.bin", 3145728, "added"),
+        PullRow("src/app.js", 72, "changed"),
+        PullRow("web/node_modules/", 900, "added", dir = true, files = 300, cache = true, ticked = false),
+    )
+    private val preview = PullPreview(pc = "Studio PC", source = "git", commits = PullCommits(1, 329), rows = rows, destination = branch)
+    private val open = PcPullActions(onOpen = {})
+    private fun ui(screen: PullScreen, pcName: String = "Studio PC") = PcPullUi(pc = pcName, screen = screen)
+    private fun going(state: String, received: Long, total: Long, files: Int = 3, canCancel: Boolean = true) =
+        PullScreen.Going(PcPullRun(id = "u1", pc = "Studio PC", state = state, receivedBytes = received, totalBytes = total, files = files, canCancel = canCancel))
+
+    @Composable
+    private fun Over(content: @Composable () -> Unit) {
+        Box(Modifier.fillMaxSize()) {
+            ChatScreen(ChatUi(FakeApi.chat(0), pane = pane.copy(where = "worker:w1", pc = pc), pullOk = true), noChat)
+            SheetOverlay({}) { content() }
+        }
+    }
+
+    // The chat's bar: the button, and what it says while a pull is under way on the server.
+    @Test fun barOnTheChat() = shoot("chats-pc-pull-bar") {
+        ChatScreen(ChatUi(FakeApi.chat(0), pane = pane.copy(where = "worker:w1", pc = pc), pullOk = true), noChat)
+    }
+    @Test fun barWhileBringing() = shoot("chats-pc-pull-bar-going") {
+        ChatScreen(ChatUi(FakeApi.chat(0), pane = pane.copy(where = "worker:w1", pc = pc.copy(pulling = true)), pullOk = true), noChat)
+    }
+
+    @Test fun asking() = shoot("chats-pc-pull-asking") { Over { PcPullCard(ui(PullScreen.Asking), open) } }
+
+    @Test fun preview() = shoot("chats-pc-pull-preview") {
+        Over { PcPullCard(PcPulls.tick(ui(PullScreen.Preview(preview)), "installers/setup-1.4.0.deb", false), open) }
+    }
+
+    /** 360 dp wide: long names wrap, the marks and sizes stay on the row, nothing runs off. */
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    @Test fun previewNarrow() = shoot("chats-pc-pull-preview-360") {
+        val long = rows + listOf(
+            PullRow("docs/guides/getting-started-with-a-rather-long-folder-name/chapter-01-notes-about-everything.md", 10, "added"),
+            PullRow("packages/desktop-client/src/components/settings/AdvancedNetworkProxyConfigurationPanel.generated.tsx", 20971520, "changed", large = true),
+            PullRow("apps/mobile/android/app/build/intermediates/merged_native_libs/", 734003200, "added", dir = true, files = 1204, cache = true, ticked = false),
+        )
+        Over { PcPullCard(ui(PullScreen.Preview(preview.copy(rows = long.sortedBy { it.path }))), open) }
+    }
+
+    /** A bubble's short window and a long list: the list scrolls, the totals and the buttons stay on screen. */
+    @Test fun previewShortWindowLongList() = shoot("chats-pc-pull-preview-short") {
+        val many = (1..40).map { PullRow("docs/guides/chapter-%02d-notes.md".format(it), 10L * it, "added") } + rows
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            Box(Modifier.height(520.dp)) {
+                SheetOverlay({}) { PcPullCard(ui(PullScreen.Preview(preview.copy(rows = many.sortedBy { it.path }))), PcPullActions()) }
+            }
+        }
+    }
+
+    @Test fun nothing() = shoot("chats-pc-pull-nothing") { Over { PcPullCard(ui(PullScreen.Nothing), open) } }
+
+    @Test fun olderWorker() = shoot("chats-pc-pull-older-worker") {
+        Over { PcPullCard(ui(PullScreen.OldWorker("The PC app on Old Laptop needs an update to show what would come back and let you choose. You can still bring everything back.", branch.copy(branch = "pc/old-laptop/67ef19ca")), "Old Laptop"), open) }
+    }
+
+    @Test fun progress() = shoot("chats-pc-pull-progress") { Over { PcPullCard(ui(going("running", 1572864, 4054726)), open) } }
+
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    @Test fun progressNarrow() = shoot("chats-pc-pull-progress-360") { Over { PcPullCard(ui(going("running", 1572864, 4054726)), open) } }
+
+    /** An older worker does not say how much is coming: what has arrived, no total. */
+    @Test fun progressTotalUnknown() = shoot("chats-pc-pull-progress-unknown") {
+        Over { PcPullCard(ui(going("running", 524288, 0, files = -1), "Old Laptop"), open) }
+    }
+
+    /** All here, being put in place: Cancel is no longer offered. */
+    @Test fun applying() = shoot("chats-pc-pull-applying") { Over { PcPullCard(ui(going("applying", 4054726, 4054726, canCancel = false)), open) } }
+
+    /** The server is not answering just now: the bar stays, and says it waits. */
+    @Test fun waitingForTheServer() = shoot("chats-pc-pull-waiting") {
+        Over { PcPullCard(ui(going("running", 1572864, 4054726)).copy(waiting = true), open) }
+    }
+
+    @Test fun cancelled() = shoot("chats-pc-pull-cancelled") {
+        Over { PcPullCard(ui(PullScreen.Cancelled("Nothing was changed on the server; the work is still on Studio PC.")), open) }
+    }
+
+    @Test fun doneToABranch() = shoot("chats-pc-pull-done") {
+        Over { PcPullCard(ui(PullScreen.Done(PullResult(ok = true, text = "Brought back 1 commit, 4 files, 3.9 MB, to branch pc/studio-pc/d11dcb57.", leftText = "Left on Studio PC: 302 files, 100 MB.", destination = branch))), open) }
+    }
+
+    /** A project without git, in a bubble: no Files there, so the path is shown to copy. */
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    @Test fun doneToAFolderInABubble() = shoot("chats-pc-pull-done-folder-bubble") {
+        Over { PcPullCard(ui(PullScreen.Done(PullResult(ok = true, text = "Brought back 2 files, 34 B, to .crundi/pc-changes/66f283511a8dff49/.", leftText = "Left on Studio PC: 1 file.", destination = folder))), PcPullActions()) }
+    }
+
+    @Test fun serverRestarted() = shoot("chats-pc-pull-server-restarted") {
+        Over { PcPullCard(ui(PullScreen.Failed(PcPulls.lost("Studio PC", false))), open) }
+    }
+}

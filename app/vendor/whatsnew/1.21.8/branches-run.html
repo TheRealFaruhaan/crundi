@@ -1,0 +1,28 @@
+<div class="wna a-fbr">
+  <div class="mg"><span class="dot"></span><b>Mobile lead</b></div>
+  <div class="row r1"><span class="nm">API branch</span><span class="tr"><span class="fl f1"></span></span><span class="st s1">back</span><span class="st s1b">out again</span></div>
+  <div class="row r2"><span class="nm">UI branch</span><span class="tr"><span class="fl f2"></span></span><span class="st s2">back</span></div>
+  <div class="up">Reports up when both are back</div>
+  <style>
+    .a-fbr{position:absolute;inset:0;font-family:system-ui,sans-serif;color:var(--text-primary);font-size:13px}
+    .a-fbr .mg{position:absolute;left:60px;top:60px;width:160px;height:44px;display:flex;align-items:center;justify-content:center;gap:8px;border:1.5px solid var(--accent);border-radius:10px;background:var(--bg-card)}
+    .a-fbr .dot{width:8px;height:8px;border-radius:50%;background:var(--yellow);animation:afbrD 10s infinite}
+    .a-fbr .row{position:absolute;left:60px;width:520px;height:40px;display:flex;align-items:center;gap:12px}
+    .a-fbr .r1{top:150px}.a-fbr .r2{top:210px}
+    .a-fbr .nm{width:90px;color:var(--text-secondary);font-size:12px}
+    .a-fbr .tr{position:relative;flex:1;height:8px;border-radius:4px;background:var(--bg-secondary);border:1px solid var(--border);overflow:hidden}
+    .a-fbr .fl{position:absolute;left:0;top:0;bottom:0;background:var(--accent)}
+    .a-fbr .f1{animation:afbrF1 10s infinite}.a-fbr .f2{animation:afbrF2 10s infinite}
+    .a-fbr .st{width:70px;font-size:11px;color:var(--green);opacity:0}
+    .a-fbr .s1{animation:afbrS1 10s infinite}.a-fbr .s1b{position:absolute;right:0;color:var(--accent);animation:afbrS1b 10s infinite}
+    .a-fbr .s2{animation:afbrS2 10s infinite}
+    .a-fbr .up{position:absolute;left:60px;top:290px;padding:8px 12px;border-radius:10px;border:1px solid var(--border);background:var(--bg-card);color:var(--green);font-size:12px;opacity:0;animation:afbrU 10s infinite}
+    @keyframes afbrF1{0%{width:0}22%{width:100%}30%{width:100%}31%{width:0}58%{width:100%}100%{width:100%}}
+    @keyframes afbrF2{0%{width:0}60%{width:100%}100%{width:100%}}
+    @keyframes afbrS1{0%,22%{opacity:0}24%,29%{opacity:1}30%,58%{opacity:0}60%,96%{opacity:1}100%{opacity:0}}
+    @keyframes afbrS1b{0%,30%{opacity:0}32%,56%{opacity:1}58%,100%{opacity:0}}
+    @keyframes afbrS2{0%,60%{opacity:0}62%,96%{opacity:1}100%{opacity:0}}
+    @keyframes afbrD{0%,64%{background:var(--yellow)}68%,96%{background:var(--green)}100%{background:var(--yellow)}}
+    @keyframes afbrU{0%,66%{opacity:0;transform:translateY(6px)}72%,94%{opacity:1;transform:none}100%{opacity:0}}
+  </style>
+</div>

@@ -5,7 +5,7 @@
  * makes it happen. It owns:
  *
  *   - the run worktree and the branch worktrees (factory-git.js)
- *   - one chat per person: the Manager is an ordinary visible chat, employees
+ *   - one chat per person: the Director is an ordinary visible chat, employees
  *     are background chats kept out of the workbench (claude-ui.js, through
  *     the `agents` adapter so tests can stand in a fake team)
  *   - the factory_handoff and factory_permission tools
@@ -47,7 +47,7 @@ import { randomBytes, timingSafeEqual } from 'crypto';
 import { fileURLToPath } from 'url';
 import * as Engine from './factory-engine.js';
 import * as Git from './factory-git.js';
-import { validateFactory, normalizeFactory, normalizeLimits, MANAGER_ID, flowGraph, reachable } from './factory-model.js';
+import { validateFactory, normalizeFactory, normalizeLimits, usageOver, usageResumable, windowTimePct, MANAGER_ID, flowGraph, reachable, branchTree, departmentOf, managerNodeOf, ownManagerNode, rosterOfNode, shownFactory, shownName } from './factory-model.js';
 import { reduce, replay, asksOf, timeLeft, isHeld, UNFINISHED as UNFINISHED_SET, JOURNAL_VERSION } from './factory-journal.js';
 import { systemPromptFor, stepMessage, nudgeMessage, cancelMessage, recoveryOverview } from './factory-prompts.js';
 import { hardDeny, ruleMatches, checkRule, batchMessage, denyMessage, DENY_RULES, ALLOW_RULES, GATEKEEPER_ID, gatekeeperPrompt, startRules, scopedRules, rulesFor } from './factory-permissions.js';
@@ -83,15 +83,23 @@ const SECRET_ASK_MS = 10 * 60 * 1000;
  *        checks a secret's PIN (secrets-store.decryptSecret); the value it
  *        returns is dropped at once
  * @param {(id:string) => {id:string, name:string}|null} [o.secretMeta]  a secret's name
+ * @param {object} [o.workersApi]   worker PCs (workers-protocol.md, phase 5); absent: no PCs,
+ *        everyone runs on this server. { resolve(nameOrId) -> {id, name, online}|null,
+ *        isOnline(id) -> bool, onChange(cb(workerId, online)) -> unsubscribe,
+ *        pullChat(chatId, { base, intoWorktree, branch }) -> Promise<{ ok, head?, error? }>,
+ *        chatEnd?(chatId) -> { reason, started }|null (why a chat on a PC ended, when it said) }
  */
 export function createFactoryRunner({
   dataDir, agents, getProject, getFactory, git = Git, listSkills = () => [], services = null,
   notify = () => {}, onChange = () => {},
   unlockSecret = null, secretMeta = () => null,
-  secretAskMs = SECRET_ASK_MS,   // how long a secret request waits on the Manager or the Gatekeeper
+  workersApi = null,
+  secretAskMs = SECRET_ASK_MS,   // how long a secret request waits on the Director or the Gatekeeper
   settleMs = SETTLE_MS, setupTimeoutMs = SETUP_TIMEOUT_MS, permissionBatchMs = PERMISSION_BATCH_MS,
   autoRecoverDelays = AUTO_RECOVER_DELAYS,
+  onCommit = null,   // (runId, event, record) after each journaled event: tests compare the live run with a replay
   tickScale = 1,   // tests shrink the ticker's minutes
+  minuteMs = 60_000,   // tests shrink workerOfflineMinutes' minutes
   wokeGraceMs = WOKE_GRACE_MS,   // tests shorten it
   now = () => new Date().toISOString(),
 }) {
@@ -110,15 +118,28 @@ export function createFactoryRunner({
 
   if (typeof agents.onPermission === 'function') agents.onPermission((req) => onPermissionRequest(req));
 
+  /** A worker PC going away or coming back holds or resumes the steps on it. */
+  let unsubscribeWorkers = null;
+  if (workersApi && typeof workersApi.onChange === 'function') {
+    try {
+      unsubscribeWorkers = workersApi.onChange((workerId, online) => {
+        onWorkerChange(String(workerId || ''), !!online).catch(() => { /* best effort */ });
+      });
+    } catch { unsubscribeWorkers = null; }
+  }
+
   /**
    * Everything the runner says into a chat goes through here, so a turn that
    * starts with no message behind it (a background command finishing wakes
    * the CLI on its own) can be told apart from one it started. chatId -> ms.
    */
   const lastSent = new Map();
-  function sendTo(chatId, text) {
+  // opts.synthetic: relayed text that is not the task itself (a manager's
+  // steering, a trigger firing again): marked so for Claude Code, see
+  // claude-ui.js sendMessage.
+  function sendTo(chatId, text, opts = null) {
     lastSent.set(chatId, Date.now());
-    return agents.send(chatId, text);
+    return opts ? agents.send(chatId, text, opts) : agents.send(chatId, text);
   }
 
   // ─── Journal and cache ───
@@ -138,8 +159,31 @@ export function createFactoryRunner({
   const st = (entry) => entry.rec.state;
   const rr = (entry) => entry.rec.run;
 
+  // ─── Managers and departments (docs/factory-branches.md) ───
+  // A run's flow never changes shape while it runs, so who manages whom is
+  // worked out once per run.
+  const treeOf = (entry) => entry.tree || (entry.tree = branchTree(st(entry).snapshot));
+  /** The roster id of the manager a person answers to: the nearest one; the Director when there are no departments. */
+  function managerOfPerson(entry, employeeId) {
+    const f = st(entry).snapshot;
+    const tree = treeOf(entry);
+    if (!tree.uses || employeeId === MANAGER_ID) return MANAGER_ID;
+    const n = f.nodes.find(x => x.id === managerNodeOf(f, tree, employeeId));
+    return (n && rosterOfNode(n)) || MANAGER_ID;
+  }
+  /** The roster ids in a manager's department, nested ones included (everyone, for the Director). */
+  function departmentIds(entry, managerId) {
+    const f = st(entry).snapshot;
+    if (managerId === MANAGER_ID) return new Set(f.roster.filter(x => x.id !== MANAGER_ID).map(x => x.id));
+    const own = ownManagerNode(f, managerId);
+    return own ? departmentOf(f, treeOf(entry), own) : new Set();
+  }
+  const isManagerPerson = (entry, employeeId) => employeeId === MANAGER_ID || !!ownManagerNode(st(entry).snapshot, employeeId);
+
   /** Append an event (flushed to disk), fold it in, refresh the cache. */
   function commit(entry, ev) {
+    // halt() (tests): the process is dead from here; nothing more is written.
+    if (halted) throw new Error('factory runner halted');
     const e = { ...ev, at: ev.at || now() };
     const id = entry.rec?.state?.id || ev.id;
     mkdirSync(runDir(id), { recursive: true });
@@ -151,6 +195,7 @@ export function createFactoryRunner({
     const status = entry.rec?.state?.status;
     if (status && (!UNFINISHED.has(status) || status === 'crashed')) vault.forgetRun(id);
     writeCache(entry);
+    if (onCommit) { try { onCommit(id, e, entry.rec); } catch { /* an observer's problem */ } }
     return entry.rec;
   }
 
@@ -173,6 +218,14 @@ export function createFactoryRunner({
     }
     return out;
   }
+
+  /**
+   * For tests: the process dying at this instant. Nothing more is journaled
+   * (whatever was in flight ends at its next write); a new runner on the same
+   * data folder then finds the run exactly as a crash would have left it.
+   */
+  let halted = false;
+  function halt() { halted = true; dispose(); }
 
   /** At boot: every run, from its cache if whole and current, else by replay. */
   function load() {
@@ -210,8 +263,11 @@ export function createFactoryRunner({
 
   function summary(entry) {
     const s = st(entry), r = rr(entry), L = entry.live;
-    const nodes = new Map(s.snapshot.nodes.map(n => [n.id, n]));
-    const roster = new Map(s.snapshot.roster.map(x => [x.id, x]));
+    // Names and labels as shown: a run from before the rename (its journal
+    // folds with the words of then) still reads "Director" to the person.
+    const shown = shownFactory(s.snapshot);
+    const nodes = new Map(shown.nodes.map(n => [n.id, n]));
+    const roster = new Map(shown.roster.map(x => [x.id, x]));
     const asks = asksOf(entry.rec);
     return {
       id: s.id,
@@ -243,29 +299,42 @@ export function createFactoryRunner({
       policy: r.policy || '',
       dirtyAtStart: !!r.dirty,
       managerChatId: L.employees[MANAGER_ID]?.chatId || '',
+      // Managers and their branches as they stand (capability 'factory-branches'):
+      // [{ nodeId, rosterId, status, unread, list: [{ id, name, out, round }] }]; [] without branches.
+      branches: Engine.branchesIn(s).map(b => ({ nodeId: b.nodeId, rosterId: b.rosterId, name: roster.get(b.rosterId)?.name || b.rosterId, status: b.status, unread: b.unread, list: b.list.map(x => ({ id: x.id, name: x.name, out: x.out, round: x.round, ...(x.stopped ? { stopped: true } : {}), ...(x.escalated ? { escalated: true } : {}) })) })),
       tokens: s.tokens.map(t => {
         const n = nodes.get(t.nodeId);
         const who = Engine.personOf(s, t);
         const wp = t.status === 'wait' ? (r.waits || {})[t.id] : null;
         const wl = wp ? entry.waits[t.id] : null;
         return {
-          id: t.id, nodeId: t.nodeId, label: t.delegate ? 'Job from the Manager' : n?.label || n?.type || '', status: t.status, employeeId: who || '', employee: roster.get(who)?.name || '', ws: t.ws,
+          id: t.id, nodeId: t.nodeId, label: t.delegate ? 'Job from the Director' : n?.label || n?.type || '', status: t.status, employeeId: who || '', employee: roster.get(who)?.name || '', ws: t.ws,
           ...(t.delegate ? { job: t.delegate.task } : {}),
+          ...(t.branch ? { branch: { home: t.branch.home, id: t.branch.id, round: t.branch.round } } : {}),
           ...(who && (t.status === 'work' || t.status === 'answer') && L.permissions.some(p => p.employeeId === who) ? { blocked: true } : {}),
+          ...(who && L.employees[who]?.workerHeld && L.employees[who].busy === t.id ? { waitingForPc: L.employees[who].workerHeld.name } : {}),
           ...(wp ? { wait: { kind: wp.kind, what: n?.wait?.what || '', startedAt: wp.startedAt, deadline: wp.deadline, timeoutAt: wp.timeoutAt, tries: wl?.tries || 0, last: (wl?.last || '').slice(-300), ...(wp.key ? { signalPath: `/api/factory-hook/wait/${s.id}/${t.id}?key=${wp.key}` } : {}) } } : {}),
         };
       }),
-      employees: Object.fromEntries(s.snapshot.roster.map(x => {
+      employees: Object.fromEntries(shown.roster.map(x => {
         const e = L.employees[x.id] || {};
         let activity = null;
         if (e.chatId && agents.activity) { try { activity = agents.activity(e.chatId); } catch { activity = null; } }
-        return [x.id, { chatId: e.chatId || '', busy: e.busy || null, queued: (e.queue || []).length, retired: !!r.retired[x.id], name: x.name, ...(e.held ? { held: true } : {}), ...(activity ? { activity } : {}) }];
+        return [x.id, { chatId: e.chatId || '', busy: e.busy || null, queued: (e.queue || []).length, retired: !!r.retired[x.id], name: x.name, ...(e.held || e.workerHeld ? { held: true } : {}), ...(e.workerHeld ? { waitingForPc: e.workerHeld.name } : {}), ...(e.chatId && e.pc ? { pc: e.pc.name } : {}), ...(activity ? { activity } : {}) }];
       })),
       liveSessions: Object.values(L.employees).filter(e => e.chatId).length,
+      // Who runs on a worker PC, and whether that PC is online now.
+      onPcs: onPcsOf(entry),
+      // PCs this run waits for: since when, and whether past workerOfflineMinutes ("Move to this server").
+      pcsAway: pcsAwayOf(entry),
       usage: usageOf(r),
       limits: limitsOf(entry),
+      // The run's loops and caps as they stand (capability 'factory-run-limits':
+      // POST action 'runLimits' changes them for this run).
+      loops: loopsView(entry),
+      caps: capsView(entry),
       waitingForSeat: entry.live.seats.map(x => ({ tokenId: x.ef.tokenId, employeeId: x.ef.employeeId, employee: s.snapshot.roster.find(p => p.id === x.ef.employeeId)?.name || x.ef.employeeId })),
-      findings: Engine.ledgerOf(s).items.map(i => ({ id: i.id, text: i.text, where: i.where, blocking: i.blocking, status: i.status, by: roster.get(i.by)?.name || i.by, reopened: i.reopened || 0 })),
+      findings: Engine.ledgerOf(s).items.map(i => ({ id: i.id, text: i.text, where: i.where, blocking: i.blocking, status: i.status, by: shownName(roster.get(i.by)) || i.by, reopened: i.reopened || 0 })),
       asks,
       managerMode: r.managerMode,
       teamMode: r.teamMode || 'ask',
@@ -292,7 +361,7 @@ export function createFactoryRunner({
 
   function getRun(id) {
     const e = runs.get(id);
-    return e ? { ...summary(e), history: st(e).history.slice(-200), snapshot: st(e).snapshot, permissionLog: rr(e).perms.log.slice(-200) } : null;
+    return e ? { ...summary(e), history: st(e).history.slice(-200), snapshot: shownFactory(st(e).snapshot), permissionLog: rr(e).perms.log.slice(-200) } : null;
   }
 
   function activeRunFor(project) {
@@ -303,6 +372,24 @@ export function createFactoryRunner({
 
   /** Which run and person a chat belongs to, if any. */
   function chatInfo(chatId) { return chats.get(String(chatId || '')) || null; }
+
+  /**
+   * The run a chat belongs to even when the chat is not open: a step that is
+   * parked, or waits for its PC, still has its chat id on the run's record
+   * and is started again under it. Live chats first, then each run's
+   * recorded sessions. (The storage report of a PC asks this: a folder there
+   * is in use while the run that holds it is alive.)
+   */
+  function runOfChat(chatId) {
+    const id = String(chatId || '');
+    if (!id) return null;
+    const live = chats.get(id);
+    if (live) return { runId: live.runId, employeeId: live.employeeId };
+    for (const [runId, e] of runs) {
+      for (const [employeeId, s] of Object.entries(rr(e).sessions || {})) if (s && s.chatId === id) return { runId, employeeId };
+    }
+    return null;
+  }
 
   /** name -> description of the skills a project can see (cached per run). */
   function skillsOf(entry) {
@@ -407,7 +494,7 @@ export function createFactoryRunner({
 
       const entry = newEntry(null);
       commit(entry, {
-        type: 'start', id, project: key, factory, task: taskText, cr: crRec, trigger: trigger || null, factoryId, factoryVersion: got.factory.version,
+        type: 'start', v: JOURNAL_VERSION, id, project: key, factory, task: taskText, cr: crRec, trigger: trigger || null, factoryId, factoryVersion: got.factory.version,
         mergeMode: mergeMode === 'auto' || mergeMode === 'ask' ? mergeMode : '',
         wt: { repo: wt.repo, root: wt.root, path: wt.path, branch: wt.branch, parentBranch: wt.parentBranch, baseCommit: wt.baseCommit, dirty: wt.dirty },
         skillExcludes, missingSkills: missing,
@@ -427,10 +514,10 @@ export function createFactoryRunner({
         commit(entry, { type: 'setup', status: res.ok ? 'ok' : 'failed', code: res.code, command: setupCmd, output: res.output });
       }
 
-      // The Manager's chat exists from the start: it is where the person watches.
+      // The Director's chat exists from the start: it is where the person watches.
       const mgr = await ensureSession(entry, MANAGER_ID);
       if (!mgr.ok) {
-        entry.live.error = `Could not start the Manager: ${mgr.error}`;
+        entry.live.error = `Could not start the Director: ${mgr.error}`;
         commit(entry, { type: 'stop' });
         return { ok: false, error: entry.live.error };
       }
@@ -493,7 +580,308 @@ export function createFactoryRunner({
       tools: { allow: [], deny: ['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Bash'] }, skills: [] };
   }
 
-  async function ensureSession(entry, employeeId, { fresh = false, reuseId = '' } = {}) {
+  // ─── Steps on a worker PC (workers-protocol.md, phase 5) ───
+
+  const pcOnline = (id) => { try { return !!workersApi.isOnline(id); } catch { return false; } };
+  /**
+   * Why a chat on a PC ended, when the PC gave a reason: { reason, started },
+   * or null (not on a PC, or no reason given). The reason is its first line
+   * (a refusal carries the tail of the PC's log after it), cut to fit a sentence.
+   */
+  function pcEnd(where, chatId) {
+    if (!where || !workersApi || typeof workersApi.chatEnd !== 'function') return null;
+    let e = null;
+    try { e = workersApi.chatEnd(chatId); } catch { e = null; }
+    const line = String((e && e.reason) || '').split('\n').map(l => l.trim()).find(Boolean) || '';
+    if (!line) return null;
+    return { reason: line.length > 500 ? `${line.slice(0, 500)}…` : line, started: !!e.started };
+  }
+  const pcName = (id) => { let w = null; try { w = workersApi?.resolve(id); } catch { w = null; } return w?.name || id; };
+  const nameOf = (entry, employeeId) => shownName(st(entry).snapshot.roster.find(r => r.id === employeeId)) || employeeId;
+
+  /**
+   * Where a person's step runs: the step node's runsOn, else the person's.
+   * null: this server (no PCs, or nothing set). { unknown, want }: a PC this
+   * server does not know (it runs here instead). Else { id, name, online }.
+   */
+  function pcFor(entry, employeeId, nodeId = '') {
+    if (!workersApi || employeeId === GATEKEEPER_ID) return null;
+    // Moved to this server after its PC stayed away: here for the rest of the run.
+    if ((entry.live.moved && entry.live.moved.has(employeeId))
+      || st(entry).history.some(h => h.type === 'worker-moved' && (h.employees || []).includes(nameOf(entry, employeeId)))) return null;
+    const f = st(entry).snapshot;
+    const node = nodeId ? f.nodes.find(n => n.id === nodeId) : employeeId === MANAGER_ID ? f.nodes.find(n => n.type === 'manager' && !n.employeeId) : null;
+    // The node's own setting counts only on that person's own step (a job
+    // the Director hands out sits on the Director's node).
+    const own = node && ((node.type === 'employee' && node.employeeId === employeeId) || (node.type === 'manager' && rosterOfNode(node) === employeeId)) ? node.runsOn : '';
+    const want = String(own || f.roster.find(x => x.id === employeeId)?.runsOn || '').trim();
+    if (!want) return null;
+    let w = null;
+    try { w = workersApi.resolve(want); } catch { w = null; }
+    if (!w || !w.id) return { unknown: true, want };
+    return { id: String(w.id), name: w.name || want, online: pcOnline(String(w.id)) };
+  }
+
+  /** Who runs on a PC (by person, and steps that name their own), for the summary and factory_status. */
+  function onPcsOf(entry) {
+    if (!workersApi) return [];
+    const f = st(entry).snapshot, out = [], seen = new Set();
+    const add = (employeeId, pc, step = '') => {
+      if (!pc || pc.unknown) return;
+      const k = `${employeeId}|${pc.id}|${step}`;
+      if (seen.has(k)) return;
+      seen.add(k);
+      const e = entry.live.employees[employeeId];
+      out.push({ employee: nameOf(entry, employeeId), employeeId, worker: pc.name, workerId: pc.id, online: pc.online, ...(step ? { step } : {}), ...(e?.workerHeld?.worker === pc.id ? { held: true } : {}) });
+    };
+    for (const r of f.roster) {
+      const e = entry.live.employees[r.id];
+      if (e?.chatId && e.pc) add(r.id, { ...e.pc, online: pcOnline(e.pc.id) });
+      add(r.id, pcFor(entry, r.id));
+    }
+    for (const n of f.nodes) if (n.type === 'employee' && n.runsOn) add(n.employeeId, pcFor(entry, n.employeeId, n.id), n.label || n.employeeId);
+    return out;
+  }
+
+  /** The commit a folder is at ('' if it cannot be read). */
+  async function headOf(path) {
+    try { const h = await git.git(['rev-parse', 'HEAD'], path); return h.ok ? h.stdout.trim() : ''; } catch { return ''; }
+  }
+
+  /**
+   * Bring a PC chat's work into the server's worktree for a workspace: the
+   * PC's branch fetched onto the workspace's branch, its uncommitted work
+   * applied. The caller commits it.
+   */
+  async function bringBack(entry, chatId, wsId, base) {
+    const w = rr(entry).ws[wsId] || rr(entry).ws.main || {};
+    const intoWorktree = w.path || rr(entry).worktree;
+    const branch = w.branch || rr(entry).branch;
+    try {
+      const r = await workersApi.pullChat(chatId, { base: base || rr(entry).baseCommit || '', intoWorktree, branch });
+      return r && r.ok ? r : { ok: false, error: (r && r.error) || 'the PC did not answer' };
+    } catch (err) {
+      return { ok: false, error: err?.message || String(err) };
+    }
+  }
+
+  /** A step whose PC is offline when it should start: it waits, holding no seat. */
+  function holdForPc(entry, emp, ef, pc, recovery) {
+    emp.busy = ef.tokenId;
+    emp.nudged = false;
+    emp.workerHeld = { worker: pc.id, name: pc.name, pending: true, ef, recovery, since: now() };
+    entry.live.seats = entry.live.seats.filter(x => x.ef.tokenId !== ef.tokenId);
+    if (ef.employeeId === MANAGER_ID) pauseForPc(entry, pc);
+    armPcAway(entry, pc.id);
+    writeCache(entry);
+  }
+
+  // ─── A PC away too long (settings.workerOfflineMinutes) ───
+
+  /** How long a PC holding steps may be away before the person is told (0: wait forever). */
+  function pcAwayMs(entry) {
+    const n = Number(st(entry).snapshot.settings.workerOfflineMinutes);
+    return (Number.isFinite(n) && n >= 0 ? n : 30) * minuteMs;
+  }
+  /** A PC is away holding steps of this run: its clock starts (once). */
+  function armPcAway(entry, workerId) {
+    if (!workerId) return;
+    const A = entry.live.pcAway || (entry.live.pcAway = {});
+    if (A[workerId]) return;
+    A[workerId] = { since: now(), overdue: false };
+    const ms = pcAwayMs(entry);
+    if (ms <= 0) return;   // 0: wait for it however long
+    entry.timers['pcAway:' + workerId] = setTimeout(() => { pcOverdue(entry, workerId).catch(() => { /* best effort */ }); }, Math.min(ms, 2 ** 31 - 1));
+    entry.timers['pcAway:' + workerId].unref?.();
+  }
+  function clearPcAway(entry, workerId) {
+    clearTimeout(entry.timers['pcAway:' + workerId]);
+    delete entry.timers['pcAway:' + workerId];
+    if (entry.live.pcAway) delete entry.live.pcAway[workerId];
+  }
+  /** Who waits for a PC (held on it), by employee id. */
+  const heldOn = (entry, workerId) => Object.entries(entry.live.employees).filter(([, e]) => e.workerHeld && (!workerId || e.workerHeld.worker === workerId)).map(([id]) => id);
+  /** The PCs this run waits for, for the summary (and the Details' "Move to this server"). */
+  function pcsAwayOf(entry) {
+    return Object.entries(entry.live.pcAway || {}).map(([workerId, a]) => {
+      const who = heldOn(entry, workerId);
+      return who.length ? { workerId, worker: pcName(workerId), since: a.since, minutes: Math.round(pcAwayMs(entry) / minuteMs), overdue: !!a.overdue, employees: who.map(id => nameOf(entry, id)) } : null;
+    }).filter(Boolean);
+  }
+  /** The PC has been away that long: the person is told, and may move its steps here. */
+  function pcOverdue(entry, workerId) {
+    return locked(entry, async () => {
+      const a = entry.live.pcAway && entry.live.pcAway[workerId];
+      if (!a || !UNFINISHED.has(st(entry).status) || st(entry).status === 'crashed') return;
+      if (pcOnline(workerId)) { clearPcAway(entry, workerId); writeCache(entry); return; }
+      const who = heldOn(entry, workerId);
+      if (!who.length) { clearPcAway(entry, workerId); writeCache(entry); return; }
+      a.overdue = true;
+      const name = pcName(workerId);
+      const mins = Math.round(pcAwayMs(entry) / minuteMs);
+      commit(entry, { type: 'worker-away', worker: workerId, name, minutes: mins, employees: who.map(id => nameOf(entry, id)) });
+      notify('worker-away', summary(entry), `Factory "${st(entry).snapshot.name}": the PC ${name} has been offline for ${mins} minute${mins === 1 ? '' : 's'}; ${who.map(id => nameOf(entry, id)).join(', ')} wait${who.length === 1 ? 's' : ''} for it. Move ${who.length === 1 ? 'that step' : 'those steps'} to this server from the run's Details ("Move to this server"), or let it wait.`);
+    });
+  }
+
+  /**
+   * Move the steps a PC holds to this server ("Move to this server"): their
+   * chats there are given up (what they did since their last handoff stays on
+   * the PC), and each step starts again here, from the run's worktree, with a
+   * recovery prompt. Those people stay on this server for the rest of the run.
+   * workerId '' : every PC this run waits for.
+   */
+  async function moveToServer(runId, { worker: want = '' } = {}) {
+    const entry = runs.get(runId);
+    if (!entry) return { ok: false, error: 'Run not found.' };
+    if (!workersApi) return { ok: false, error: 'This run has no steps on a PC.' };
+    let workerId = String(want || '');
+    if (workerId) { let w = null; try { w = workersApi.resolve(workerId); } catch { w = null; } if (w && w.id) workerId = String(w.id); }
+    let resumeFor = '';
+    const r = await locked(entry, async () => {
+      if (!UNFINISHED.has(st(entry).status) || st(entry).status === 'crashed') return { ok: false, error: `The run is ${st(entry).status}.` };
+      const ids = new Set(heldOn(entry, workerId));
+      // The Director on that PC, away with the run paused for it, counts too.
+      const m = entry.live.employees[MANAGER_ID];
+      const p = rr(entry).paused;
+      if (m && m.where && (!workerId || m.where === workerId) && !pcOnline(m.where) && p && p.by === 'worker') ids.add(MANAGER_ID);
+      if (!ids.size) return { ok: false, error: workerId ? `Nothing in this run waits for ${pcName(workerId)}.` : 'Nothing in this run waits for a PC.' };
+      const pcs = new Set();
+      const moved = entry.live.moved || (entry.live.moved = new Set());
+      const starts = [];
+      for (const eid of ids) {
+        const emp = entry.live.employees[eid];
+        const pcId = emp.workerHeld?.worker || emp.where;
+        if (pcId) pcs.add(pcId);
+        const ef = emp.workerHeld?.ef || (emp.busy ? activationFor(entry, emp.busy) : null);
+        const recovery = emp.workerHeld?.pending ? emp.workerHeld.recovery : null;
+        moved.add(eid);
+        if (emp.chatId) {
+          const old = emp.chatId;
+          unwatch(entry, old); chats.delete(old); emp.chatId = '';
+          try { await agents.close(old); } catch { /* the PC is away */ }
+        }
+        emp.workerHeld = null; emp.where = ''; emp.pc = null; emp.pcChat = ''; emp.busy = null; emp.nudged = false;
+        // Their step starts again on this server (here, or on resume when the run was paused for
+        // the Director's PC): a failed turn on the PC is behind them. For every moved person, before any early return.
+        settleFailedTurn(entry, eid);
+        if (ef && activationFor(entry, ef.tokenId)) starts.push({ eid, emp, ef, recovery });
+      }
+      const names = [...pcs].map(pcName);
+      commit(entry, { type: 'worker-moved', worker: workerId || [...pcs].join(','), name: names.join(', '), employees: [...ids].map(id => nameOf(entry, id)) });
+      for (const id of pcs) clearPcAway(entry, id);
+      const why = `the PC you ran on (${names.join(', ') || 'a PC'}) stayed offline, so your step moved to the Crundi server. What you did there since your last handoff did not come back; the run's worktree has everything handed off so far`;
+      if (ids.has(MANAGER_ID) && p && p.by === 'worker') {
+        // The run was paused for the Director's PC: resume starts everyone again.
+        resumeFor = `the PC the Director ran on (${names.join(', ')}) stayed offline, so the Director moved to this server`;
+        const mgr = entry.live.employees[MANAGER_ID];
+        if (!mgr.chatId) { const sres = await ensureSession(entry, MANAGER_ID, { pc: null }); if (!sres.ok) return { ok: false, error: `Could not start the Director here: ${sres.error}` }; }
+        return { ok: true };
+      }
+      for (const x of starts) {
+        if (isHeld(entry.rec)) continue;   // resume() starts it
+        await startStep(entry, x.emp, x.ef, { recovery: x.recovery || await recoveryFor(entry, x.eid, x.ef, why, '') });
+      }
+      await drain(entry);
+      return { ok: true };
+    });
+    if (!r.ok) return r;
+    if (resumeFor) await resume(runId, { reason: resumeFor });
+    return { ok: true, run: summary(entry) };
+  }
+
+  /** The Director's PC is away: the whole run pauses until it is back. */
+  function pauseForPc(entry, pc) {
+    if (!['running', 'waiting'].includes(st(entry).status) || rr(entry).paused) return;
+    commit(entry, { type: 'pause', by: 'worker', worker: pc.id, reason: `the PC the Director runs on (${pc.name}) is offline` });
+    clearClock(entry);
+    notify('paused', summary(entry), `Factory "${st(entry).snapshot.name}" paused: the PC its Director runs on (${pc.name}) is offline. It carries on when the PC is back.`);
+  }
+
+  async function onWorkerChange(workerId, online) {
+    if (!workerId) return;
+    for (const entry of [...runs.values()]) {
+      if (!UNFINISHED.has(st(entry).status) || st(entry).status === 'crashed') continue;
+      if (online) await workerBack(entry, workerId);
+      else await workerGone(entry, workerId);
+    }
+  }
+
+  /**
+   * A PC went offline: the steps on it are held (seats released, never
+   * nudged or escalated), the rest of the run carries on. The Director on it
+   * pauses the run. Its chats may still be working there; they are told to
+   * carry on (or restarted with a recovery prompt) when it is back.
+   */
+  function workerGone(entry, workerId) {
+    return locked(entry, async () => {
+      if (!UNFINISHED.has(st(entry).status) || st(entry).status === 'crashed') return;
+      const held = [];
+      let manager = false;
+      for (const [eid, emp] of Object.entries(entry.live.employees)) {
+        if (eid === GATEKEEPER_ID || emp.where !== workerId || emp.workerHeld) continue;
+        if (eid === MANAGER_ID) {
+          if (!emp.chatId) continue;
+          manager = true;
+        } else if (!emp.busy) continue;
+        emp.workerHeld = { worker: workerId, name: pcName(workerId), pending: false, since: now() };
+        held.push(eid);
+      }
+      if (!held.length) return;
+      const name = pcName(workerId);
+      const names = held.map(id => nameOf(entry, id));
+      commit(entry, { type: 'worker-offline', worker: workerId, name, employees: names });
+      armPcAway(entry, workerId);
+      if (manager) pauseForPc(entry, { id: workerId, name });
+      else notify('worker-offline', summary(entry), `Factory "${st(entry).snapshot.name}": the PC ${name} went offline. ${names.join(', ')} wait${names.length === 1 ? 's' : ''} for it; the rest of the run carries on.`);
+      await releaseSeats(entry);
+    });
+  }
+
+  /** A PC is back: its held steps carry on (recovery prompt), and a run its Director's absence paused resumes. */
+  async function workerBack(entry, workerId) {
+    const name = pcName(workerId);
+    const why = `the PC you run on (${name}) went offline for a while and is back now`;
+    let resumeRun = false;
+    await locked(entry, async () => {
+      if (!UNFINISHED.has(st(entry).status) || st(entry).status === 'crashed') return;
+      clearPcAway(entry, workerId);
+      const back = Object.entries(entry.live.employees).filter(([, e]) => e.workerHeld?.worker === workerId);
+      const p = rr(entry).paused;
+      resumeRun = !!(p && p.by === 'worker' && p.worker === workerId);
+      if (!back.length && !resumeRun) return;
+      commit(entry, { type: 'worker-online', worker: workerId, name, employees: back.map(([id]) => nameOf(entry, id)) });
+      for (const [eid, emp] of back) {
+        const wh = emp.workerHeld;
+        emp.workerHeld = null;
+        const ef = wh.ef || (emp.busy ? activationFor(entry, emp.busy) : null);
+        // (Its step is gone meanwhile, or starts again below: a failed turn from before the PC went away is behind them.)
+        if (!ef || !activationFor(entry, ef.tokenId)) { if (!emp.busy || !ef || emp.busy === ef.tokenId) { emp.busy = null; settleFailedTurn(entry, eid); } continue; }
+        const alive = !!(emp.chatId && agents.isAlive(emp.chatId));
+        if (wh.pending || !alive) {
+          // Its chat ended while away: what it did there comes back first,
+          // then a new chat carries on from it (--resume on the PC).
+          if (!wh.pending && emp.pcChat) {
+            const got = await bringBack(entry, emp.pcChat, ef.ws, emp.pcBase);
+            if (got.ok) await git.commitAll(wsPath(entry, ef.ws), `factory: work brought back from ${name}`, excl(entry));
+            else entry.live.error = `Could not bring back ${nameOf(entry, eid)}'s work from ${name}: ${got.error}`;
+          }
+          emp.busy = null;
+          settleFailedTurn(entry, eid);
+          if (isHeld(entry.rec)) continue;   // resume() starts it
+          await startStep(entry, emp, ef, { recovery: wh.pending ? wh.recovery : await recoveryFor(entry, eid, ef, why, '') });
+          continue;
+        }
+        if (isHeld(entry.rec)) { if (eid !== MANAGER_ID) emp.pauseHeld = true; continue; }   // resume() tells them
+        if (agents.state(emp.chatId) === 'idle') await startStep(entry, emp, ef, { recovery: await recoveryFor(entry, eid, ef, why, '') });
+        else sendTo(emp.chatId, `[Factory] ${why[0].toUpperCase() + why.slice(1)}. Carry on with your step.`);
+      }
+      if (!resumeRun) await drain(entry);
+    });
+    if (resumeRun) await resume(st(entry).id, { reason: `the PC the Director runs on (${name}) went offline; it is back now` });
+  }
+
+  async function ensureSession(entry, employeeId, { fresh = false, reuseId = '', pc, cwd = '', step = '', relaunch = false, newChat = false } = {}) {
     const emp = empOf(entry, employeeId);
     const f = st(entry).snapshot;
     const isManager = employeeId === MANAGER_ID;
@@ -501,16 +889,23 @@ export function createFactoryRunner({
     // Bypass is a launch flag: a session started under the other team mode is
     // relaunched on its conversation the next time it is needed.
     const wantSkip = isManager ? rr(entry).managerMode === 'bypass' : !isGate && rr(entry).teamMode === 'bypass';
-    if (emp.chatId && !fresh && !reuseId && agents.isAlive(emp.chatId) && (isManager || emp.skip === wantSkip)) return { ok: true, chatId: emp.chatId };
+    // Where the chat runs: given by the step, else where it runs now, else
+    // the person's own setting. A PC it does not know: this server.
+    if (pc === undefined) pc = emp.chatId && agents.isAlive(emp.chatId) ? (emp.pc ? { ...emp.pc, online: pcOnline(emp.pc.id) } : null) : pcFor(entry, employeeId);
+    if (pc && pc.unknown) pc = null;
+    const where = pc ? pc.id : '';
+    if (emp.chatId && !fresh && !reuseId && !relaunch && agents.isAlive(emp.chatId) && (emp.where || '') === where && (isManager || emp.skip === wantSkip)) return { ok: true, chatId: emp.chatId };
+    if (pc && !pc.online) return { ok: false, offline: true, error: `the PC it runs on (${pc.name}) is offline` };
     if (emp.chatId) {
       const uuid = agents.sessionUuid(emp.chatId);
-      if (uuid && !fresh) commit(entry, { type: 'session', employeeId, chatId: emp.chatId, sessionUuid: uuid });
+      if (uuid && !fresh) commit(entry, { type: 'session', employeeId, chatId: emp.chatId, sessionUuid: uuid, where: emp.where || '' });
       unwatch(entry, emp.chatId); try { await agents.close(emp.chatId); } catch { /* gone */ } chats.delete(emp.chatId); emp.chatId = '';
     }
     const r = isGate ? gatekeeperEntry(f) : f.roster.find(x => x.id === employeeId);
     if (!r) return { ok: false, error: `Nobody called "${employeeId}" is on the roster.` };
     const known = rr(entry).sessions[employeeId] || {};
-    const resume = !fresh && r.memory === 'keep' && known.sessionUuid ? known.sessionUuid : '';
+    // A conversation is resumed only on the machine that holds it.
+    const resume = !fresh && r.memory === 'keep' && known.sessionUuid && (known.where || '') === where ? known.sessionUuid : '';
     const managerMode = rr(entry).managerMode;
     const res = await agents.spawn({
       project: st(entry).project,
@@ -518,8 +913,11 @@ export function createFactoryRunner({
       role: isManager ? 'manager' : 'employee',
       employeeId,
       title: isManager ? `Factory: ${f.name}` : `${r.name} · ${f.name}`,
-      cwd: rr(entry).worktree,
-      addDirs: [rr(entry).root, runDir(st(entry).id)].filter(Boolean),
+      // On a PC the chat works in its copy of this folder (the run's branch);
+      // the server's other folders do not exist there.
+      cwd: pc ? (cwd || rr(entry).worktree) : rr(entry).worktree,
+      addDirs: pc ? [] : [rr(entry).root, runDir(st(entry).id)].filter(Boolean),
+      ...(pc ? { where: `worker:${pc.id}` } : {}),
       systemPromptExtra: isGate
         ? gatekeeperPrompt({ factory: f, task: rr(entry).cr ? crBrief(rr(entry).cr, f.settings.crTemplate) : st(entry).task, project: st(entry).project, policy: rr(entry).policy, team: f.roster })
         : systemPromptFor({ factory: f, employee: r, project: st(entry).project, paths: paths(entry, employeeId), managerMode, teamMode: rr(entry).teamMode, skills: skillsOf(entry), rules: rulesFor(rr(entry).rules, employeeId) }),
@@ -528,26 +926,36 @@ export function createFactoryRunner({
       // (presets, the project's scripts, hand-written rules), never ask.
       allowedTools: [...r.tools.allow, ...ALLOW_RULES, ...(isGate ? [] : rulesFor(rr(entry).rules, employeeId))],
       // The fixed deny list rides on every chat: it is all that binds a
-      // Manager in bypass mode, which never asks.
+      // Director in bypass mode, which never asks.
       disallowedTools: [...r.tools.deny, ...DENY_RULES],
       // Employees: edits inside the run's folders are free (acceptEdits with
-      // --add-dir), anything else asks, and asking goes to the Manager.
-      // The Manager: bypass if the person chose it, else its own actions ask
+      // --add-dir), anything else asks, and asking goes to the Director.
+      // The Director: bypass if the person chose it, else its own actions ask
       // the person in its chat as usual.
       skipPermissions: wantSkip,
       permissionMode: isManager ? '' : 'acceptEdits',
       background: !isManager,
       resumeId: resume,
-      // The Manager keeps its chat id across relaunches and recoveries.
-      id: reuseId || (isManager ? known.chatId || '' : ''),
+      // The Director keeps its chat id across relaunches and recoveries.
+      // (A new one when its PC copy starts again from the run's head: the PC
+      // keeps a chat's branch for that chat's life.)
+      id: reuseId || (isManager && !newChat ? known.chatId || '' : ''),
     });
     if (!res.ok) return { ok: false, error: res.error || 'could not start' };
     emp.chatId = res.id;
     emp.skillsSeen = 0;
     emp.skip = wantSkip;
+    emp.where = where;
+    emp.pc = pc ? { id: pc.id, name: pc.name } : null;
+    if (pc) {
+      // The PC's branch for this chat starts here; its work comes back from here.
+      emp.pcChat = res.id;
+      emp.pcBase = await headOf(cwd || rr(entry).worktree);
+      emp.pcStep = step;
+    }
     chats.set(res.id, { runId: st(entry).id, employeeId });
     watch(entry, res.id, employeeId);
-    commit(entry, { type: 'session', employeeId, chatId: res.id, sessionUuid: resume || known.sessionUuid || '' });
+    commit(entry, { type: 'session', employeeId, chatId: res.id, sessionUuid: resume || ((known.where || '') === where ? known.sessionUuid : '') || '', where });
     return { ok: true, chatId: res.id };
   }
 
@@ -555,7 +963,7 @@ export function createFactoryRunner({
    * Watch a person's chat for the end of a turn. Idle has to hold for
    * settleMs (the CLI dips through idle between turns). Then: an employee who
    * still owes a handoff is nudged once and escalated the second time; the
-   * Manager is simply talking to the person.
+   * Director is simply talking to the person.
    */
   function watch(entry, chatId, employeeId) {
     let timer = null;
@@ -585,7 +993,7 @@ export function createFactoryRunner({
 
   /** The states a chat rests in between turns ('waiting': parked on a background command). */
   const RESTING = new Set(['idle', 'waiting']);
-  /** Did anyone (the runner, the Manager through it, or the person) send into this chat just now? */
+  /** Did anyone (the runner, the Director through it, or the person) send into this chat just now? */
   function sentRecently(chatId) {
     let person = 0;
     try { person = agents.sentAt ? Number(agents.sentAt(chatId)) || 0 : 0; } catch { /* unknown */ }
@@ -594,13 +1002,14 @@ export function createFactoryRunner({
 
   /**
    * Someone's chat started a turn on its own (a background build finishing)
-   * while they are meant to be still: the run is paused, or the Manager told
-   * them to wait. Told to hold, in the words of the Manager's hold, and
+   * while they are meant to be still: the run is paused, or the Director told
+   * them to wait. Told to hold, in the words of the Director's hold, and
    * stopped first so the message is read now rather than after more work.
    * onSettled leaves them alone afterwards (paused or held), so no stall
-   * nudge or escalation follows; resume() or the Manager lets them go on.
+   * nudge or escalation follows; resume() or the Director lets them go on.
    */
   function woke(entry, chatId, employeeId) {
+    if (entry.live.employees[employeeId]?.workerHeld) return;   // its PC is away; told when it is back
     if (!rr(entry).paused && !entry.live.employees[employeeId]?.held) return;   // the usual case: nothing to do
     return locked(entry, async () => {
       const emp = entry.live.employees[employeeId];
@@ -611,15 +1020,15 @@ export function createFactoryRunner({
       if (sentRecently(chatId)) return;   // something was sent while this waited for the lock
       if (agents.interrupt) { try { await agents.interrupt(chatId); } catch { /* it may have just ended */ } }
       if (paused) emp.pauseHeld = true;
-      const why = paused ? 'The run is paused' : 'The Manager told you to wait';
-      const sent = sendTo(chatId, `[Factory] ${why}, and your chat started a new turn on its own (a background command finishing, most likely). Your turn was stopped for this message.\n\n${holdText(paused ? 'the run is resumed' : 'the Manager tells you to carry on')}`);
+      const why = paused ? 'The run is paused' : 'The Director told you to wait';
+      const sent = sendTo(chatId, `[Factory] ${why}, and your chat started a new turn on its own (a background command finishing, most likely). Your turn was stopped for this message.\n\n${holdText(paused ? 'the run is resumed' : 'the Director tells you to carry on')}`);
       if (sent && sent.ok === false) return;
       commit(entry, { type: 'hold', employeeId, why: paused ? 'paused' : 'held' });
       writeCache(entry);
     });
   }
 
-  /** What a held employee is told: the Manager's hold, until whatever lets them go. */
+  /** What a held employee is told: the Director's hold, until whatever lets them go. */
   function holdText(until) {
     return `Stop where you are and wait. Do not hand off and do nothing else until ${until}; your work so far stays as it is.`;
   }
@@ -645,6 +1054,20 @@ export function createFactoryRunner({
     delete entry.watchers[chatId];
   }
 
+  /**
+   * The failed turn the run was showing is settled (that person handed off,
+   * their step was taken away, or the run finished): its text is cleared,
+   * but only if it is still what the run shows. Another error that replaced
+   * it meanwhile ("Could not message ...") stays as it is.
+   * who: only when the failed turn on record is that person's ('' = whoever's).
+   */
+  function settleFailedTurn(entry, who = '') {
+    if (!entry.live.errorBy || (who && entry.live.errorBy !== who)) return;
+    if (entry.live.error === entry.live.errorOwn) entry.live.error = '';
+    entry.live.errorBy = '';
+    entry.live.errorOwn = '';
+  }
+
   function onSettled(entry, chatId, employeeId) {
     return locked(entry, async () => {
       const emp = entry.live.employees[employeeId];
@@ -652,19 +1075,32 @@ export function createFactoryRunner({
       // Paused (by the person, or the usage limit cutting a turn short): a
       // stopped turn is expected. resume() picks them up.
       if (rr(entry).paused || st(entry).status === 'crashed') return;
+      // A turn that ended with an error (Claude Code's is_error: auto mode
+      // could not check an action, and the like) is a failed step, not a
+      // quiet stop: the run says so with the reason, and whoever is told
+      // next is told why.
+      const failed = agents.lastTurnFailed ? String(agents.lastTurnFailed(chatId) || '').slice(0, 600) : '';
+      const name = nameOf(entry, employeeId);
+      if (failed) {
+        // Shown on the run until that person hands off, and a line of its history for good.
+        entry.live.error = `${name}'s turn failed: ${failed}`;
+        entry.live.errorBy = employeeId;
+        entry.live.errorOwn = entry.live.error;   // the failed turn's own text: only that is cleared later, never another error that replaced it
+        commit(entry, { type: 'step-failed', employeeId, reason: failed });
+      }
       if (employeeId === MANAGER_ID) {
         entry.live.managerIdle = true;
         writeCache(entry);
         return;
       }
-      if (emp.held) return;   // told by the Manager to wait: idle on purpose
+      if (emp.held || emp.workerHeld) return;   // told by the Director to wait, or its PC is away: idle on purpose
       if (!emp.nudged) {
         emp.nudged = true;
-        sendTo(chatId, nudgeMessage());
+        sendTo(chatId, nudgeMessage(failed));
+        if (failed) writeCache(entry);
         return;
       }
-      const name = st(entry).snapshot.roster.find(r => r.id === employeeId)?.name || employeeId;
-      await escalateToken(entry, emp.busy, `${name} stopped twice without handing off.`, employeeId);
+      await escalateToken(entry, emp.busy, failed ? `${name}'s step failed twice. The last turn ended with an error: ${failed}` : `${name} stopped twice without handing off.`, employeeId);
     });
   }
 
@@ -677,16 +1113,39 @@ export function createFactoryRunner({
       if (!emp || emp.chatId !== chatId) return;
       emp.chatId = '';
       if (!UNFINISHED.has(st(entry).status) || st(entry).status === 'crashed') return;
+      // Ended because its PC went away: held until the PC is back, never a
+      // crash or an escalation.
+      if (emp.where && workersApi && (emp.workerHeld || !pcOnline(emp.where))) {
+        const pc = { id: emp.where, name: pcName(emp.where) };
+        // Its conversation is picked up again on the PC (--resume) when it is back.
+        let uuid = '';
+        try { uuid = agents.sessionUuid(chatId) || ''; } catch { uuid = ''; }
+        if (uuid) commit(entry, { type: 'session', employeeId, chatId, sessionUuid: uuid, where: emp.where });
+        if (!emp.workerHeld && (emp.busy || employeeId === MANAGER_ID)) emp.workerHeld = { worker: pc.id, name: pc.name, pending: false, since: now() };
+        if (emp.workerHeld) armPcAway(entry, pc.id);
+        if (employeeId === MANAGER_ID) pauseForPc(entry, pc);
+        writeCache(entry);
+        await releaseSeats(entry);
+        return;
+      }
+      // A chat on a PC that ended with a reason (the PC refused it, its folder
+      // could not be prepared): the reason is what there is to act on, so it
+      // goes where "ended unexpectedly" used to hide it.
+      const end = pcEnd(emp.where, chatId);
       if (employeeId === MANAGER_ID) {
-        entry.live.error = 'The Manager\'s chat ended.';
-        commit(entry, { type: 'crash', reason: 'the Manager\'s chat ended' });
-        notify('crashed', summary(entry), `Factory "${st(entry).snapshot.name}" stopped: the Manager's chat ended.`);
+        const why = end ? ` on ${pcName(emp.where)}: ${end.reason}` : '';
+        entry.live.error = `The Director's chat ended${why || '.'}`;
+        commit(entry, { type: 'crash', reason: `the Director's chat ended${why}` });
+        notify('crashed', summary(entry), `Factory "${st(entry).snapshot.name}" stopped: the Director's chat ended${why || '.'}`);
         scheduleAutoRecover(entry);
         return;
       }
       if (emp.busy) {
         const name = st(entry).snapshot.roster.find(r => r.id === employeeId)?.name || employeeId;
-        await escalateToken(entry, emp.busy, `${name}'s session ended unexpectedly in the middle of a step.`, employeeId);
+        const reason = !end ? `${name}'s session ended unexpectedly in the middle of a step.`
+          : end.started ? `${name}'s session on ${pcName(emp.where)} ended in the middle of a step: ${end.reason}`
+            : `${name}'s step could not start on ${pcName(emp.where)}: ${end.reason}`;
+        await escalateToken(entry, emp.busy, reason, employeeId);
       }
     });
   }
@@ -726,7 +1185,11 @@ export function createFactoryRunner({
         case 'workspace': result = await makeWorkspace(entry, ef); break;
         case 'merge': {
           result = await mergeWorkspaces(entry, ef);
-          if (result.conflicts.length && !ef.abort) after = () => escalateToken(entry, ef.contTokenId, result.reason);
+          // A conflict is never dropped: it goes to the continuation, or, if
+          // that token is gone meanwhile, to the Director's chat.
+          if (result.conflicts.length && !ef.abort) after = () => (st(entry).tokens.some(t => t.id === ef.contTokenId)
+            ? escalateToken(entry, ef.contTokenId, result.reason)
+            : tellDirector(entry, result.reason));
           break;
         }
         case 'cancel': await cancelTokens(entry, ef); break;
@@ -752,6 +1215,13 @@ export function createFactoryRunner({
   }
 
   async function startStep(entry, emp, ef, { recovery = null } = {}) {
+    // A step on a worker PC: offline, it waits for the PC (and holds no seat).
+    let pc = pcFor(entry, ef.employeeId, ef.nodeId);
+    if (pc && pc.unknown) {
+      entry.live.error = `${nameOf(entry, ef.employeeId)} runs on "${pc.want}", a PC this server does not know, so the step runs on this server.`;
+      pc = null;
+    }
+    if (pc && !pc.online) { holdForPc(entry, emp, ef, pc, recovery); return; }
     // The person's limit on people working at once: wait for a free seat.
     if (ef.employeeId !== MANAGER_ID && !emp.busy && seatsFull(entry)) {
       if (!entry.live.seats.some(x => x.ef.tokenId === ef.tokenId)) entry.live.seats.push({ ef, recovery });
@@ -760,7 +1230,37 @@ export function createFactoryRunner({
     }
     const r = st(entry).snapshot.roster.find(x => x.id === ef.employeeId);
     const fresh = !!(r && r.memory === 'fresh' && ef.employeeId !== MANAGER_ID && emp.chatId);
-    const s = await ensureSession(entry, ef.employeeId, { fresh });
+    // Anyone on a PC whose chat lives on there (the Director always; anyone a
+    // run hands steps to on one token) keeps its copy of the run's branch on
+    // the PC, which falls behind as others hand off. Before each step: their
+    // work comes back and is committed here, and if the run's branch has moved
+    // on from their copy, their folder on the PC is brought up to the run's
+    // head in place (build caches kept). An older worker that cannot do that:
+    // a fresh chat from the run's head (the conversation carries on with
+    // --resume). A chat that is not alive any more: a fresh one on a new step.
+    let relaunch = false, newChat = false, synced = null;
+    const livePc = !!(pc && emp.chatId && emp.where === pc.id && agents.isAlive(emp.chatId));
+    if (livePc && agents.state(emp.chatId) === 'idle') {
+      const behind = await pcBehind(entry, emp, ef, pc);
+      if (behind) {
+        const sy = typeof workersApi.syncChat === 'function'
+          ? await workersApi.syncChat(emp.chatId, { cwd: wsPath(entry, ef.ws) })
+          : { ok: false, unsupported: true, error: 'no syncChat' };
+        if (sy.ok) {
+          emp.pcBase = behind.head;
+          synced = { head: behind.head, stashed: !!sy.stashed };
+          commit(entry, { type: 'worker-resync', worker: pc.id, name: pc.name, employees: [nameOf(entry, ef.employeeId)], head: behind.head, inPlace: true });
+        } else {
+          if (!sy.unsupported) entry.live.error = `Could not bring ${nameOf(entry, ef.employeeId)}'s folder on ${pc.name} up to date (${sy.error}); starting a fresh chat there from the run's head.`;
+          relaunch = true; newChat = true;
+          commit(entry, { type: 'worker-resync', worker: pc.id, name: pc.name, employees: [nameOf(entry, ef.employeeId)], head: behind.head, inPlace: false });
+        }
+      }
+    } else if (pc && ef.employeeId !== MANAGER_ID && emp.chatId && emp.pcStep !== ef.tokenId) {
+      relaunch = true;
+    }
+    const s = await ensureSession(entry, ef.employeeId, { fresh, pc, cwd: wsPath(entry, ef.ws), step: ef.tokenId, relaunch, newChat });
+    if (!s.ok && s.offline && pc) { holdForPc(entry, emp, ef, pc, recovery); return; }
     if (!s.ok) {
       entry.live.error = s.error;
       if (ef.employeeId !== MANAGER_ID) await escalateToken(entry, ef.tokenId, `Could not start ${r?.name || ef.employeeId}: ${s.error}`);
@@ -776,9 +1276,28 @@ export function createFactoryRunner({
       context: await runContextFor(entry, ef),
       cr: crFor(entry, ef, !!recovery),
     });
-    const sent = sendTo(s.chatId, msg);
+    const syncedNote = synced ? ` Your folder there was just brought up to the run's head ${String(synced.head).slice(0, 12)}, so what the others committed since your last step is in it${synced.stashed ? ' (your uncommitted work had already been brought back here first; a backup is in git stash there)' : ''}.` : '';
+    const onPc = pc ? `\n\n[Factory] You run on the PC "${pc.name}", in a copy of the run's branch there: your current folder is your workspace, and paths above under ${wsPath(entry, ef.ws)} mean your current folder. The run's notes and shared folders are on the server and not reachable from this PC. Leave your work in your folder (committed or not); it is brought back to the server when you hand off.${syncedNote}` : '';
+    const sent = sendTo(s.chatId, msg + onPc);
     if (sent && sent.ok === false) entry.live.error = `Could not message ${r?.name || ef.employeeId}: ${sent.error}`;
     else if (notice) commit(entry, { type: 'notice-clear', tokenId: ef.tokenId });
+  }
+
+  /**
+   * The Director's PC work, brought into the run's worktree and committed.
+   * True when the run's head is no longer what its PC copy is at (someone
+   * handed off meanwhile, or its uncommitted work was committed here).
+   */
+  async function pcBehind(entry, emp, ef, pc) {
+    const ws = wsPath(entry, ef.ws);
+    const who = nameOf(entry, ef.employeeId);
+    const got = await bringBack(entry, emp.chatId, ef.ws, emp.pcBase);
+    if (!got.ok) { entry.live.error = `Could not bring back ${who}'s work from ${pc.name}: ${got.error}`; return null; }
+    try { await git.commitAll(ws, `factory: ${who}'s work brought back from ${pc.name}`, excl(entry)); } catch { /* nothing to commit */ }
+    const head = await headOf(ws);
+    const pcHead = got.head || emp.pcBase || '';
+    if (!head || head === pcHead) return null;
+    return { head };
   }
 
   // ─── Usage limits (the person's choice, per factory, changeable per run) ───
@@ -798,7 +1317,8 @@ export function createFactoryRunner({
   }
 
   function busyPeople(entry) {
-    return Object.entries(entry.live.employees).filter(([id, e]) => id !== MANAGER_ID && id !== GATEKEEPER_ID && e.busy).length;
+    // A step held for its PC holds no seat.
+    return Object.entries(entry.live.employees).filter(([id, e]) => id !== MANAGER_ID && id !== GATEKEEPER_ID && e.busy && !e.workerHeld).length;
   }
 
   function seatsFull(entry) { return busyPeople(entry) >= seatLimit(entry); }
@@ -815,7 +1335,7 @@ export function createFactoryRunner({
     writeCache(entry);
   }
 
-  /** Change a running run's limits (the Details drawer, or the Manager on the person's word). */
+  /** Change a running run's limits (the Details drawer, or the Director on the person's word). */
   async function setLimits(runId, limits) {
     const entry = runs.get(runId);
     if (!entry) return { ok: false, error: 'Run not found.' };
@@ -827,8 +1347,82 @@ export function createFactoryRunner({
     });
   }
 
+  /** The run's loops, as summary() and the Director's status show them. */
+  function loopsView(entry) {
+    return Engine.loopsOf(st(entry), Object.keys(rr(entry).runLimits?.edges || {}));
+  }
+
+  /** The run's caps in force: the time and handoff limits, and what is used. */
+  function capsView(entry) {
+    const r = rr(entry), s = st(entry);
+    const t = r.time;
+    const usedMs = t.activeMs + (t.since ? Math.max(0, Date.now() - Date.parse(t.since)) : 0);
+    return {
+      maxMinutes: t.maxMinutes + (r.capMinutesExtra || 0), usedMinutes: Math.floor(usedMs / 60_000),
+      maxHandoffs: s.snapshot.settings.caps.maxHandoffs + (r.capExtra || 0), handoffs: s.handoffs,
+    };
+  }
+
   /**
-   * The change request as a step carries it: in full for the Manager's first
+   * Raise (or lift) a running run's loop limits and caps, for this run only:
+   * edges { edgeId: maxRounds, 0 = no limit }, maxMinutes, maxHandoffs (the
+   * run's whole limit from now on). A loop may not go below the rounds it has
+   * used, a cap not below what is used. A run held at a cap that now has room
+   * carries on; the Director is told what changed. by: 'person' | 'manager'.
+   */
+  async function setRunLimits(runId, { edges = null, maxMinutes, maxHandoffs } = {}, { by = 'person' } = {}) {
+    const entry = runs.get(runId);
+    if (!entry) return { ok: false, error: 'Run not found.' };
+    return locked(entry, async () => {
+      const s = st(entry), r = rr(entry);
+      if (!UNFINISHED.has(s.status)) return { ok: false, error: 'This run has ended; there are no limits left to change.' };
+      if (edges != null && (typeof edges !== 'object' || Array.isArray(edges))) return { ok: false, error: 'edges must be an object: { connectionId: rounds }.' };
+      const ev = { type: 'run-limits', by: by === 'manager' ? 'manager' : 'person', edges: {} };
+      const lines = [];
+      const loops = new Map(Engine.loopsOf(s, Object.keys(edges || {}).filter(id => s.snapshot.edges.some(e => e.id === id))).map(l => [l.edgeId, l]));
+      for (const [id, raw] of Object.entries(edges || {})) {
+        const n = typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : raw;
+        const chk = Engine.setLoopLimit(s, id, n);
+        if (!chk.ok) return { ok: false, error: chk.error };
+        if (chk.before === n) continue;
+        ev.edges[id] = n;
+        const l = loops.get(id);
+        lines.push(`the loop "${l?.from || '?'}" -> "${l?.to || '?'}" (${id}) ${n === 0 ? 'has no limit now' : `may go round ${n} time${n === 1 ? '' : 's'} now`} (it has used ${chk.used}${chk.before ? ` of ${chk.before}` : ''})`);
+      }
+      const caps = capsView(entry);
+      const num = (v) => (v === undefined || v === null || v === '' ? null : Number(v));
+      const mm = num(maxMinutes), mh = num(maxHandoffs);
+      if (mm !== null) {
+        if (!Number.isInteger(mm) || mm < 1 || mm > 7 * 24 * 60) return { ok: false, error: 'maxMinutes is a whole number of minutes from 1 to 10080 (a week).' };
+        if (mm <= caps.usedMinutes) return { ok: false, error: `The run has already been at work for ${caps.usedMinutes} minutes; give it more than that.` };
+        if (mm !== caps.maxMinutes) { ev.maxMinutes = mm; lines.push(`the run's time limit is ${mm} minutes now (${caps.usedMinutes} used)`); }
+      }
+      if (mh !== null) {
+        if (!Number.isInteger(mh) || mh < 1 || mh > 10_000) return { ok: false, error: 'maxHandoffs is a whole number from 1 to 10000.' };
+        if (mh <= caps.handoffs) return { ok: false, error: `The run has already made ${caps.handoffs} handoffs; give it more than that.` };
+        if (mh !== caps.maxHandoffs) { ev.maxHandoffs = mh; lines.push(`the run may make ${mh} handoffs now (${caps.handoffs} made)`); }
+      }
+      if (!lines.length) return { ok: true, run: summary(entry), message: 'Nothing changed: those are the limits already.' };
+      const wasHeld = r.capHit;
+      commit(entry, ev);
+      startClock(entry);
+      const released = !!wasHeld && !rr(entry).capHit;
+      const who = ev.by === 'manager' ? 'On the person\'s word, you changed this run\'s limits' : 'The person changed this run\'s limits';
+      const note = `${who}: ${lines.join('; ')}.${released ? ' The run had stopped at its limit and carries on now.' : ''}`;
+      let told = new Set();
+      if (released && !rr(entry).paused) told = await wakeAfterHold(entry, note);
+      const mgr = entry.live.employees[MANAGER_ID];
+      if (ev.by === 'person' && !told.has(MANAGER_ID) && mgr?.chatId && agents.isAlive(mgr.chatId)) {
+        const route = Object.keys(ev.edges).length ? ' If you were waiting on a loop that had reached its limit, you can route through it again now.' : '';
+        sendTo(mgr.chatId, `[Factory] ${note}${route}`);
+      }
+      writeCache(entry);
+      return { ok: true, run: summary(entry), message: note };
+    });
+  }
+
+  /**
+   * The change request as a step carries it: in full for the Director's first
    * step (and after a recovery), as a brief with the file's path otherwise.
    */
   function crFor(entry, ef, recovering) {
@@ -893,6 +1487,14 @@ export function createFactoryRunner({
     return { path: r.path, branch: r.branch };
   }
 
+  /** Something that must not be lost and has nobody else to go to: into the Director's chat. */
+  async function tellDirector(entry, text) {
+    entry.live.error = String(text).split('\n')[0];
+    const m = await ensureSession(entry, MANAGER_ID);
+    if (m.ok) sendTo(m.chatId, '[Factory] ' + text);
+    writeCache(entry);
+  }
+
   async function mergeWorkspaces(entry, ef) {
     const ws = rr(entry).ws;
     const into = ws[ef.into] || ws.main;
@@ -922,6 +1524,10 @@ export function createFactoryRunner({
       emp.queue = (emp.queue || []).filter(q => !ids.has(q.tokenId));
       if (emp.busy && ids.has(emp.busy)) {
         emp.busy = null;
+        // Their step was taken from them (a fan-out stopped by someone else's
+        // escalation, a department's work taken back): a failed turn the run
+        // was showing for them is settled; its line stays in the history.
+        settleFailedTurn(entry, eid);
         dropPermissions(entry, (p) => p.chatId === emp.chatId, 'Your step was cancelled.');
         if (emp.chatId) {
           try { agents.interrupt(emp.chatId); } catch { /* not mid-turn */ }
@@ -933,8 +1539,10 @@ export function createFactoryRunner({
   }
 
   async function onFinish(entry, ef) {
+    // A finished run shows no failed turn of someone who never handed off again.
+    settleFailedTurn(entry);
     dropPermissions(entry, () => true, 'The run has finished.');
-    // The team is done; the Manager stays to present the result (card 5).
+    // The team is done; the Director stays to present the result (card 5).
     for (const [eid, emp] of Object.entries(entry.live.employees)) {
       if (eid === MANAGER_ID) { emp.busy = null; continue; }
       if (emp.chatId) { unwatch(entry, emp.chatId); chats.delete(emp.chatId); try { await agents.close(emp.chatId); } catch { /* gone */ } emp.chatId = ''; }
@@ -955,7 +1563,7 @@ export function createFactoryRunner({
     } catch { return { stat: '', files: [], added: 0, removed: 0 }; }
   }
 
-  /** The card in the Manager's chat: what was done, and the buttons. */
+  /** The card in the Director's chat: what was done, and the buttons. */
   async function present(entry, { state, error = '', diff = null } = {}) {
     const d = diff || await diffOf(entry);
     const card = {
@@ -966,7 +1574,7 @@ export function createFactoryRunner({
       commit: rr(entry).result.commit || '',
       auto: rr(entry).mergeMode === 'auto',
       diff: { added: d.added, removed: d.removed, count: d.files.length, files: d.files.slice(0, 40) },
-      // Review findings not dealt with: nits, and anything the Manager let through.
+      // Review findings not dealt with: nits, and anything the Director let through.
       followUps: Engine.ledgerOf(st(entry)).items.filter(i => i.status === 'open' || i.status === 'claimed').map(i => ({ id: i.id, text: i.text, where: i.where, blocking: i.blocking })),
       // What it took: measured from the run's own chats.
       usage: (() => { const u = usageOf(rr(entry)); return { costUsd: u.costUsd, turns: u.turns, chats: u.chats, activeMs: u.activeMs, handoffs: st(entry).handoffs }; })(),
@@ -1005,7 +1613,7 @@ export function createFactoryRunner({
   }
 
   /**
-   * Squash the run onto its parent branch. On a conflict the Manager is sent
+   * Squash the run onto its parent branch. On a conflict the Director is sent
    * back to bring the parent in and resolve it (automatic mode tries that
    * twice before asking the person); if the person's checkout is in the way,
    * the card says so and Merge can be pressed again.
@@ -1027,7 +1635,7 @@ export function createFactoryRunner({
         await present(entry, { state: 'ask', error: res.error + ' Automatic merging gave up; choose what to do.', diff });
         return { ok: false, error: res.error };
       }
-      // Ask mode: the Manager needs git to do this, which it is otherwise told not to touch.
+      // Ask mode: the Director needs git to do this, which it is otherwise told not to touch.
       commit(entry, { type: 'reopen', reason, asMessage: false, auto });
       await present(entry, { state: 'conflict', error: res.error, diff });
       await drain(entry);
@@ -1109,11 +1717,13 @@ export function createFactoryRunner({
       if (emp && emp.busy === tokenId) emp.busy = null;
     }
     commit(entry, { type: 'escalate', tokenId, reason });
+    // The step was taken from that person: the failed turn the run was showing for them is settled (its line stays in the history).
+    if (fromEmployee) settleFailedTurn(entry, fromEmployee);
     await drain(entry);
     if (fromEmployee) await dequeue(entry, fromEmployee);
   }
 
-  // ─── Permissions: employees ask, the Manager decides ───
+  // ─── Permissions: employees ask, the Director decides ───
 
   function answer(item, allow, message) {
     // A secret request (askSecret) is waited on by its secret_run call, not by a CLI.
@@ -1187,13 +1797,13 @@ export function createFactoryRunner({
     });
   }
 
-  /** Is this factory's Gatekeeper on? It answers first; the Manager gets what it passes on. */
+  /** Is this factory's Gatekeeper on? It answers first; the Director gets what it passes on. */
   const gatekeeperOn = (entry) => !!st(entry).snapshot.settings.gatekeeper?.enabled;
 
   /**
    * Requests are batched briefly, then sent in one message: to the Gatekeeper
    * when the factory has one (unless it already passed them on), else to the
-   * Manager.
+   * Director.
    */
   function scheduleDelivery(entry) {
     if (entry.timers.perm) return;
@@ -1213,13 +1823,31 @@ export function createFactoryRunner({
             for (const p of toGate) { p.escalated = true; toManager.push(p); }
           }
         }
-        if (toManager.length) {
-          const m = await ensureSession(entry, MANAGER_ID);
-          if (!m.ok) { dropPermissions(entry, (p) => toManager.includes(p), `the Manager is unavailable (${m.error})`); return; }
-          const sent = sendTo(m.chatId, batchMessage(toManager, { bypass: rr(entry).managerMode === 'bypass', escalated: gatekeeperOn(entry), rulesAllowed: st(entry).snapshot.settings.managerRules }));
-          if (sent && sent.ok === false) return scheduleDelivery(entry);
-          for (const p of toManager) p.sent = true;
+        // Each request goes to the nearest manager of whoever asked (the
+        // Director when there are no departments), and up from there when
+        // that manager passes it on or cannot be reached.
+        const byDecider = new Map();
+        for (const p of toManager) {
+          if (!p.decider) p.decider = managerOfPerson(entry, p.employeeId);
+          if (!byDecider.has(p.decider)) byDecider.set(p.decider, []);
+          byDecider.get(p.decider).push(p);
         }
+        let again = false;
+        for (const [decider, list] of byDecider) {
+          const m = await ensureSession(entry, decider);
+          if (!m.ok && decider !== MANAGER_ID) {
+            const up = managerOfPerson(entry, decider);
+            for (const p of list) { p.decider = up; p.passedBy = nameOf(entry, decider); }
+            again = true;
+            continue;
+          }
+          if (!m.ok) { dropPermissions(entry, (p) => list.includes(p), `the Director is unavailable (${m.error})`); continue; }
+          const top = decider === MANAGER_ID;
+          const sent = sendTo(m.chatId, batchMessage(list, { bypass: top && rr(entry).managerMode === 'bypass', escalated: gatekeeperOn(entry), rulesAllowed: top ? st(entry).snapshot.settings.managerRules : false, passUp: top ? '' : nameOf(entry, managerOfPerson(entry, decider)) }));
+          if (sent && sent.ok === false) { again = true; continue; }
+          for (const p of list) p.sent = true;
+        }
+        if (again) scheduleDelivery(entry);
         writeCache(entry);
       });
     }, permissionBatchMs);
@@ -1227,8 +1855,8 @@ export function createFactoryRunner({
   }
 
   /**
-   * factory_permission, from the Manager's chat (or the Gatekeeper's).
-   * decisions: [{ id, allow, reason, rule?, escalate? }]; the Manager may also
+   * factory_permission, from the Director's chat (or the Gatekeeper's).
+   * decisions: [{ id, allow, reason, rule?, escalate? }]; the Director may also
    * grant standing rules up front (rules) and set the policy the Gatekeeper
    * follows (policy), when the factory lets it set rules.
    */
@@ -1236,17 +1864,22 @@ export function createFactoryRunner({
     const info = chatInfo(chatId);
     if (!info) return { ok: false, error: 'This chat is not part of a factory run.' };
     const isGate = info.employeeId === GATEKEEPER_ID;
-    if (info.employeeId !== MANAGER_ID && !isGate) return { ok: false, error: 'Only the Manager answers permission requests.' };
     const entry = runs.get(info.runId);
     if (!entry) return { ok: false, error: 'That factory run no longer exists.' };
+    // The Director answers for everyone; a manager answers its own department's requests.
+    const isTop = info.employeeId === MANAGER_ID;
+    if (!isTop && !isGate && !isManagerPerson(entry, info.employeeId)) return { ok: false, error: 'Only the Director or a manager answers permission requests.' };
+    const myName = isTop ? 'The Director' : nameOf(entry, info.employeeId);
+    if (!isTop && !isGate && ((Array.isArray(rules) ? rules.length : rules) || policy != null)) return { ok: false, error: 'Standing rules and the policy are the Director\'s. Answer the requests sent to you one by one (decisions), or pass one up with { id, escalate: true, reason }.' };
     const list = Array.isArray(decisions) ? decisions : [];
     const pre = Array.isArray(rules) ? rules : rules ? [rules] : [];
     if (!list.length && !pre.length && policy == null) return { ok: false, error: 'Give decisions: a list of { id, allow, reason }' + (isGate ? '.' : ', or rules to grant up front, or a policy.') };
     return locked(entry, async () => {
-      const mayRule = !isGate && st(entry).snapshot.settings.managerRules !== false;
+      const mayRule = isTop && st(entry).snapshot.settings.managerRules !== false;
       const results = [];
       const errors = [];
       const newRules = [];
+      let passedUp = false;
       const roster = st(entry).snapshot.roster;
       const whoOf = (v) => {
         if (v == null || v === '' || v === '*' || String(v).toLowerCase() === 'everyone') return '*';
@@ -1266,7 +1899,7 @@ export function createFactoryRunner({
         commit(entry, { type: 'policy', text: String(policy) });
         results.push('Policy saved' + (gatekeeperOn(entry) ? ' and sent to the Gatekeeper.' : '.'));
         const g = entry.live.employees[GATEKEEPER_ID];
-        if (g && g.chatId) sendTo(g.chatId, '[Factory] The Manager updated the policy:\n' + String(policy).slice(0, 4000));
+        if (g && g.chatId) sendTo(g.chatId, '[Factory] The Director updated the policy:\n' + String(policy).slice(0, 4000));
       }
       for (const r of pre) {
         const text = typeof r === 'object' && r ? String(r.rule || '') : String(r);
@@ -1281,16 +1914,29 @@ export function createFactoryRunner({
         if (isGate && (d.escalate === true || d.escalate === 'true')) {
           item.escalated = true; item.sent = false; item.gateNote = reason;
           decided(entry, item, 'escalated', 'gatekeeper', { reason });
-          results.push(`${id}: passed to the Manager`);
+          results.push(`${id}: passed to the Director`);
           continue;
+        }
+        // A manager: only what was sent to it, and it may pass one up.
+        if (!isTop && !isGate) {
+          if (item.decider !== info.employeeId) { errors.push(`${id}: that request was not sent to you (it is ${nameOf(entry, item.decider || managerOfPerson(entry, item.employeeId))}'s to answer)`); continue; }
+          if (d.escalate === true || d.escalate === 'true') {
+            const up = managerOfPerson(entry, info.employeeId);
+            item.decider = up; item.sent = false; item.passedBy = myName; item.gateNote = reason ? `${myName}: ${reason}` : item.gateNote;
+            decided(entry, item, 'escalated', 'manager', { reason, decider: info.employeeId });
+            results.push(`${id}: passed up to ${nameOf(entry, up)}`);
+            passedUp = true;
+            continue;
+          }
+          if (d.rule) { errors.push(`${id}: standing rules are the Director's; allow or deny this request on its own`); continue; }
         }
         const allow = d.allow === true || d.allow === 'true';
         item.decidedBy = isGate ? 'gatekeeper' : 'manager';
         // A rule never covers a secret: each use is answered on its own.
         if (allow && d.rule && item.kind !== 'secret' && !grant(String(d.rule), id, d.ruleFor ? whoOf(d.ruleFor) : item.employeeId)) continue;
-        const delivered = answer(item, allow, allow ? undefined : denyMessage(reason, isGate ? 'The Gatekeeper' : 'The Manager'));
+        const delivered = answer(item, allow, allow ? undefined : denyMessage(reason, isGate ? 'The Gatekeeper' : myName));
         entry.live.permissions = entry.live.permissions.filter(p => p !== item);
-        decided(entry, item, allow ? 'allowed' : 'denied', isGate ? 'gatekeeper' : 'manager', { reason, ...(allow && d.rule && item.kind !== 'secret' ? { rule: d.rule } : {}) });
+        decided(entry, item, allow ? 'allowed' : 'denied', isGate ? 'gatekeeper' : 'manager', { reason, ...(allow && d.rule && item.kind !== 'secret' ? { rule: d.rule } : {}), ...(!isTop && !isGate ? { decider: info.employeeId } : {}) });
         results.push(`${id}: ${allow ? 'allowed' : 'denied'}${delivered ? '' : ' (that request was no longer waiting)'}`);
       }
       // A rule just granted answers anything else waiting that it covers.
@@ -1306,9 +1952,9 @@ export function createFactoryRunner({
           results.push(`${item.id}: allowed by your new rule ${rule}`);
         }
       }
-      if (entry.live.permissions.some(p => p.escalated && !p.sent)) scheduleDelivery(entry);
+      if (passedUp || entry.live.permissions.some(p => p.escalated && !p.sent)) scheduleDelivery(entry);
       writeCache(entry);
-      const left = entry.live.permissions.filter(p => !(isGate && p.escalated)).map(p => p.id);
+      const left = entry.live.permissions.filter(p => !(isGate && p.escalated) && (isTop || isGate || p.decider === info.employeeId)).map(p => p.id);
       return {
         ok: errors.length === 0 || results.length > 0,
         message: [...results, ...errors.map(e => 'not done: ' + e)].join('\n') + (left.length ? `\nStill waiting: ${left.join(', ')}` : '\nNothing else is waiting.'),
@@ -1318,8 +1964,8 @@ export function createFactoryRunner({
   }
 
   /**
-   * Switch the Manager between normal and bypass. Bypass can only be set when
-   * a CLI starts, so turning it on relaunches the Manager on the same
+   * Switch the Director between normal and bypass. Bypass can only be set when
+   * a CLI starts, so turning it on relaunches the Director on the same
    * conversation (--resume) under the same chat id; turning it off is live.
    */
   async function setManagerMode(runId, mode) {
@@ -1339,7 +1985,7 @@ export function createFactoryRunner({
         return { ok: true, run: summary(entry) };
       }
       if (emp.chatId && agents.isAlive(emp.chatId) && agents.state(emp.chatId) !== 'idle') {
-        return { ok: false, error: 'The Manager is in the middle of a turn. Switch to bypass when it has stopped.' };
+        return { ok: false, error: 'The Director is in the middle of a turn. Switch to bypass when it has stopped.' };
       }
       const sameId = emp.chatId;
       if (sameId) commit(entry, { type: 'session', employeeId: MANAGER_ID, chatId: sameId, sessionUuid: agents.sessionUuid(sameId) || '' });
@@ -1358,7 +2004,7 @@ export function createFactoryRunner({
    *
    * mode 'finish' (the default): employees finish the turn they are in and
    * their handoffs are routed. mode 'now': every turn in progress on a step
-   * is stopped as well, the Manager's too (unless it is the Manager pausing:
+   * is stopped as well, the Director's too (unless it is the Director pausing:
    * that turn is the one asking); the steps stay theirs and resume() tells
    * them to carry on. resumeOnReset: carry on by itself once the usage
    * window that was full when it paused has reset (watchUsage).
@@ -1386,12 +2032,12 @@ export function createFactoryRunner({
       }
       const later = resumeOnReset && by !== 'usage' ? ` It carries on by itself when the usage window resets${resetsAt ? ` (after ${resetsAt})` : ''}.` : '';
       if (by === 'usage') notify('paused', summary(entry), `Factory "${st(entry).snapshot.name}" paused: usage reached the limit you set.${resetsAt ? ` It carries on by itself after ${resetsAt}.` : ''}`);
-      if (by === 'manager') notify('paused', summary(entry), `Factory "${st(entry).snapshot.name}" paused by its Manager${reason ? `: ${reason}` : ''}.${later}`);
+      if (by === 'manager') notify('paused', summary(entry), `Factory "${st(entry).snapshot.name}" paused by its Director${reason ? `: ${reason}` : ''}.${later}`);
       return { ok: true, run: summary(entry) };
     });
   }
 
-  /** Who is mid-turn on a step right now (the Manager in any turn), for a pause that stops them. */
+  /** Who is mid-turn on a step right now (the Director in any turn), for a pause that stops them. */
   function midTurn(entry, by) {
     const out = [];
     for (const [eid, emp] of Object.entries(entry.live.employees)) {
@@ -1420,7 +2066,7 @@ export function createFactoryRunner({
     }
     if (!u || u.ok === false) return { windows: [], resetsAt: '' };
     const L = limitsOf(entry);
-    const full = [['fiveHour', u.fiveHour, L.pauseAt5h], ['week', u.week, L.pauseAtWeek]].filter(([, w, at]) => w && w.utilization >= at);
+    const full = [['fiveHour', u.fiveHour], ['week', u.week]].filter(([k, w]) => usageOver(w, k, L));
     if (!full.length) return { windows: [], resetsAt: u.fiveHour?.resetsAt || '' };
     return { windows: full.map(([k]) => k), resetsAt: full.map(([, w]) => w.resetsAt).filter(Boolean).sort().pop() || '' };
   }
@@ -1440,35 +2086,49 @@ export function createFactoryRunner({
       const p = r.paused;
       const stopped = new Set(p?.stopped || []);
       const base = reason || (p?.by === 'usage' ? 'the usage limit was reached; it has reset now'
-        : p?.resumeOnReset ? `${p.by === 'manager' ? 'the Manager' : 'the person'} paused the run until the usage window reset; it has reset now`
-        : p ? `${p.by === 'manager' ? 'the Manager' : 'the person'} paused the run; it is resumed now`
+        : p?.by === 'worker' ? 'the PC the Director runs on went offline; it is back now'
+        : p?.resumeOnReset ? `${p.by === 'manager' ? 'the Director' : 'the person'} paused the run until the usage window reset; it has reset now`
+        : p ? `${p.by === 'manager' ? 'the Director' : 'the person'} paused the run; it is resumed now`
         : 'the run reached a limit; the person let it carry on');
       commit(entry, { type: 'resume' });
       startClock(entry);
-      for (const [eid, emp] of Object.entries(entry.live.employees)) {
-        const held = emp.held || emp.pauseHeld;
-        const wasHeld = emp.held ? 'the Manager had told you to wait' : emp.pauseHeld ? 'you were told to hold while it was paused' : '';
-        emp.held = false; emp.pauseHeld = false;
-        const why = stopped.has(eid) ? `${base}. Your turn was stopped by the pause; pick up where you were`
-          : held ? `${base}. ${wasHeld[0].toUpperCase() + wasHeld.slice(1)}; you may carry on now` : base;
-        if (!emp.chatId || !agents.isAlive(emp.chatId)) continue;
-        const idle = agents.state(emp.chatId) === 'idle';
-        if (emp.busy && idle) {
-          const ef = activationFor(entry, emp.busy);
-          if (ef) await startStep(entry, emp, ef, { recovery: await recoveryFor(entry, eid, ef, why, '') });
-        } else if (held && emp.busy) {
-          // Still in a turn: the message waits for its next pause.
-          sendTo(emp.chatId, `[Factory] The run is resumed: ${why}. Carry on with your step.`);
-        } else if (eid === MANAGER_ID && stopped.has(eid)) {
-          sendTo(emp.chatId, `[Factory] The run is resumed: ${base}. The pause stopped your turn; carry on where you were.`);
-        }
-      }
-      // Steps nobody is working on: a recovery while paused leaves them for
-      // here (their chats ended with the restart), so start them now.
-      await startOrphanedSteps(entry, base);
-      await drain(entry);
+      await wakeAfterHold(entry, base, stopped);
       return { ok: true, run: summary(entry) };
     });
+  }
+
+  /**
+   * The run is no longer held (resumed, or the cap it stopped at was
+   * raised): whoever was stopped or told to hold carries on, with `base` as
+   * the reason, and steps nobody is working on start. The ids told are returned.
+   */
+  async function wakeAfterHold(entry, base, stopped = new Set()) {
+    const told = new Set();
+    for (const [eid, emp] of Object.entries(entry.live.employees)) {
+      const held = emp.held || emp.pauseHeld;
+      const wasHeld = emp.held ? 'the Director had told you to wait' : emp.pauseHeld ? 'you were told to hold while it was paused' : '';
+      emp.held = false; emp.pauseHeld = false;
+      const why = stopped.has(eid) ? `${base}. Your turn was stopped by the pause; pick up where you were`
+        : held ? `${base}. ${wasHeld[0].toUpperCase() + wasHeld.slice(1)}; you may carry on now` : base;
+      if (!emp.chatId || !agents.isAlive(emp.chatId)) continue;
+      const idle = agents.state(emp.chatId) === 'idle';
+      if (emp.busy && idle) {
+        const ef = activationFor(entry, emp.busy);
+        if (ef) { await startStep(entry, emp, ef, { recovery: await recoveryFor(entry, eid, ef, why, '') }); told.add(eid); }
+      } else if (held && emp.busy) {
+        // Still in a turn: the message waits for its next pause.
+        sendTo(emp.chatId, `[Factory] The run is resumed: ${why}. Carry on with your step.`);
+        told.add(eid);
+      } else if (eid === MANAGER_ID && stopped.has(eid)) {
+        sendTo(emp.chatId, `[Factory] The run is resumed: ${base}. The pause stopped your turn; carry on where you were.`);
+        told.add(eid);
+      }
+    }
+    // Steps nobody is working on: a recovery while paused leaves them for
+    // here (their chats ended with the restart), so start them now.
+    await startOrphanedSteps(entry, base);
+    await drain(entry);
+    return told;
   }
 
   /**
@@ -1513,13 +2173,13 @@ export function createFactoryRunner({
 
   function clearClock(entry) { clearTimeout(entry.timers.clock); clearTimeout(entry.timers.tick); }
 
-  // ─── The Manager's ticker ───
+  // ─── The Director's ticker ───
   //
-  // A wake-up, not a task: every N minutes, if the Manager is idle and the run
+  // A wake-up, not a task: every N minutes, if the Director is idle and the run
   // is going, it gets one short message so it can look around. Skipped
-  // entirely (nothing sent) while the Manager is busy, or the run is held.
+  // entirely (nothing sent) while the Director is busy, or the run is held.
 
-  const TICK_DEFAULT = 15;   // until the Manager sets it, when the factory leaves it open
+  const TICK_DEFAULT = 15;   // until the Director sets it, when the factory leaves it open
   function tickOf(entry) {
     const fixed = st(entry).snapshot.settings.tickMinutes || 0;
     return { minutes: fixed || rr(entry).tickMinutes || TICK_DEFAULT, fixed: !!fixed, chosen: !!(fixed || rr(entry).tickMinutes) };
@@ -1541,10 +2201,10 @@ export function createFactoryRunner({
     sendTo(m.chatId, `[Factory] Tick (every ${t.minutes} min). A wake-up, not a task: glance at the run only if something might be stuck or wrong (factory_status shows it in one block). Almost always nothing needs doing; then answer in a word, or not at all.${t.chosen ? '' : ' You have not set your ticker yet: choose how often you want these with factory_tick.'}`);
   }
 
-  /** factory_tick, from the Manager: how often it wants waking, when the factory leaves it open. */
+  /** factory_tick, from the Director: how often it wants waking, when the factory leaves it open. */
   async function tickFromManager(chatId, minutes) {
     const info = chatInfo(chatId);
-    if (!info || info.employeeId !== MANAGER_ID) return { ok: false, error: 'Only the Manager of a factory run can do this.' };
+    if (!info || info.employeeId !== MANAGER_ID) return { ok: false, error: 'Only the Director of a factory run can do this.' };
     const entry = runs.get(info.runId);
     if (!entry) return { ok: false, error: 'That factory run no longer exists.' };
     const n = Math.round(Number(minutes));
@@ -1586,7 +2246,7 @@ export function createFactoryRunner({
       for (const e of relevant) {
         // Each run's own thresholds: the person may keep headroom for themselves.
         const L = limitsOf(e);
-        const full = [[u.fiveHour, L.pauseAt5h], [u.week, L.pauseAtWeek]].filter(([w, at]) => w && w.utilization >= at).map(([w]) => w);
+        const full = [['fiveHour', u.fiveHour], ['week', u.week]].filter(([k, w]) => usageOver(w, k, L)).map(([, w]) => w);
         const resetsAt = full.map(w => w.resetsAt).filter(Boolean).sort().pop() || '';
         if (!full.length) await locked(e, () => releaseSeats(e));   // the one-at-a-time rule may have lifted
         // Paused to wait for the reset with no usage reading at the time (no
@@ -1605,12 +2265,17 @@ export function createFactoryRunner({
         if (full.length && !rr(e).paused && ['running', 'waiting'].includes(st(e).status)) {
           await pause(st(e).id, { by: 'usage', resetsAt });
         } else if (!full.length && waitsForReset(e)) {
-          // Past the reset recorded when it paused, and nothing over the line.
+          // Past the reset recorded when it paused, and nothing over the line;
+          // or, paused by the limit with a resume condition, far enough behind
+          // pace (usageResumable) to carry on before the reset.
           const at = Date.parse(rr(e).paused.resetsAt || '');
-          if (Number.isFinite(at) && Date.now() < at) continue;
           const byUsage = rr(e).paused.by === 'usage';
-          const res = await resume(st(e).id);
-          if (res.ok) notify('resumed', summary(e), `Factory "${st(e).snapshot.name}" carries on: the usage ${byUsage ? 'limit' : 'window'} has reset.`);
+          const early = Number.isFinite(at) && Date.now() < at;
+          if (early && !(byUsage && usageResumable(u, L))) continue;
+          const res = early
+            ? await resume(st(e).id, { reason: `usage is back ${L.paceResumeBehind} points behind pace, the condition the person set for carrying on before the reset` })
+            : await resume(st(e).id);
+          if (res.ok) notify('resumed', summary(e), early ? `Factory "${st(e).snapshot.name}" carries on: usage is ${L.paceResumeBehind} points behind pace.` : `Factory "${st(e).snapshot.name}" carries on: the usage ${byUsage ? 'limit' : 'window'} has reset.`);
         }
       }
     };
@@ -1630,7 +2295,14 @@ export function createFactoryRunner({
       type: 'activate', tokenId: t.id, nodeId: t.nodeId,
       employeeId: Engine.personOf(st(entry), t),
       mode: t.delegate ? 'delegate' : t.status, ws: t.ws,
-      context: { from: null, summary: '', message: t.delegate ? t.delegate.task : '', notes: [], escalation: '' },
+      // A manager woken by a branch's return is told that return again: it
+      // is on its seat until its next handoff, so it is never lost and never
+      // told as a second one.
+      // A step in a branch is given again as it was given (its manager's
+      // message with it), also when the restart came before it was delivered.
+      context: t.status === 'work' && t.woke ? Engine.wokeContext(t.woke)   // its notes are kept with it
+        : t.told ? t.told
+        : { from: null, summary: '', message: t.delegate ? t.delegate.task : '', notes: [], escalation: '' },
     };
   }
 
@@ -1644,7 +2316,7 @@ export function createFactoryRunner({
 
   /**
    * Pick a crashed run up again. Unfinished effects are completed (each is
-   * safe to repeat), the Manager is relaunched on its chat and conversation
+   * safe to repeat), the Director is relaunched on its chat and conversation
    * and given an overview, and everyone who was mid-step gets a continue
    * prompt: why it stopped, their last handoff, the worktree now, the note.
    */
@@ -1665,10 +2337,11 @@ export function createFactoryRunner({
 
     for (const emp of Object.values(entry.live.employees)) {
       if (emp.chatId) { unwatch(entry, emp.chatId); chats.delete(emp.chatId); }
-      emp.chatId = ''; emp.busy = null; emp.queue = []; emp.nudged = false;
+      emp.chatId = ''; emp.busy = null; emp.queue = []; emp.nudged = false; emp.workerHeld = null;
     }
     entry.live.permissions = [];
     entry.live.seats = [];   // rebuilt below from the tokens
+    settleFailedTurn(entry);   // every step is picked up again
     entry.live.error = '';
     entry.skills = null;   // skills may have been installed since
     const missingWs = Object.entries(r.ws).filter(([id, w]) => id !== 'main' && w.path && !existsSync(w.path)).map(([id]) => id);
@@ -1678,7 +2351,7 @@ export function createFactoryRunner({
     const m = await ensureSession(entry, MANAGER_ID);
     if (!m.ok) {
       commit(entry, { type: 'crash', reason });
-      return { ok: false, error: `Could not start the Manager again: ${m.error}` };
+      return { ok: false, error: `Could not start the Director again: ${m.error}` };
     }
 
     const roster = new Map(st(entry).snapshot.roster.map(x => [x.id, x.name]));
@@ -1689,6 +2362,7 @@ export function createFactoryRunner({
       if (t.status === 'ask') return { employee: '', what: `the person was asked: ${n?.ask?.prompt || ''}` };
       if (t.status === 'join') return { employee: '', what: `a branch was waiting at "${n?.label || 'Join'}"` };
       if (t.status === 'wait') return { employee: '', what: `the flow is waiting at "${n?.label || 'Wait'}" (it carries on by itself)` };
+      if (t.status === 'idle') return { employee: roster.get(Engine.rosterOf(n)), what: 'was waiting for its branches to come back' };
       return { employee: roster.get(Engine.rosterOf(n)), what: `was working on "${n?.label || n?.type}"` };
     };
     let w = { status: '', diffStat: '' };
@@ -1750,12 +2424,12 @@ export function createFactoryRunner({
    *
    * Roots are wherever the flow is (every token). Reachable is what flow
    * edges lead to from there, minus loops closed for good, and NOT onward
-   * through the Manager unless the Manager is the one acting. That boundary
-   * is what makes this worth having: Start only leads to the Manager, so
-   * everything in a valid factory is reachable from the Manager, and with the
-   * Manager always counted nobody would ever be collected. Employees inside
+   * through the Director unless the Director is the one acting. That boundary
+   * is what makes this worth having: Start only leads to the Director, so
+   * everything in a valid factory is reachable from the Director, and with the
+   * Director always counted nobody would ever be collected. Employees inside
    * the loop being worked (a review loop back to the devs) stay alive;
-   * someone only the Manager could send work to again is stopped until it does.
+   * someone only the Director could send work to again is stopped until it does.
    *
    * An employee is needed if any of its nodes is reachable, or it answers a
    * reachable decision. Collected sessions keep their conversation id, and
@@ -1767,7 +2441,7 @@ export function createFactoryRunner({
     const s = st(entry);
     const closed = (e) => e.maxRounds > 0 && (s.edgeCounts[e.id] || 0) >= e.maxRounds && (s.exhausted[e.id] || 0) >= 2;
     const g = flowGraph(f, { exclude: closed });
-    const managerNode = f.nodes.find(n => n.type === 'manager');
+    const managerNode = f.nodes.find(n => n.type === 'manager' && !n.employeeId) || f.nodes.find(n => n.type === 'manager');
     const managerActing = s.tokens.some(t => t.nodeId === managerNode?.id || (t.status === 'answer' && t.answerer === MANAGER_ID));
     const roots = s.tokens.map(t => t.nodeId).filter(Boolean);
     const seen = reachable(g, roots, managerActing ? {} : { stopAt: new Set([managerNode?.id]) });
@@ -1775,8 +2449,11 @@ export function createFactoryRunner({
     for (const n of f.nodes) {
       if (!seen.has(n.id)) continue;
       if (n.type === 'employee') needed.add(n.employeeId);
+      if (n.type === 'manager' && n.employeeId) needed.add(n.employeeId);
       if (n.type === 'decision' && n.decision.answeredBy) needed.add(n.decision.answeredBy);
     }
+    // A manager whose branches are out is waiting on its node: it stays.
+    for (const t of s.tokens) { const n = f.nodes.find(x => x.id === t.nodeId); if (n && n.type === 'manager' && n.employeeId) needed.add(n.employeeId); }
     for (const t of s.tokens) if (t.status === 'answer' && t.answerer) needed.add(t.answerer);
     for (const t of s.tokens) if (t.delegate) needed.add(t.delegate.employeeId);
     needed.add(GATEKEEPER_ID);
@@ -1936,23 +2613,40 @@ export function createFactoryRunner({
     return locked(entry, async () => {
       const emp = entry.live.employees[info.employeeId];
       if (!UNFINISHED.has(st(entry).status) || st(entry).status === 'crashed') return { ok: false, error: `The run is ${st(entry).status}; nothing is waiting on you.` };
-      // The Manager may be asked several things (answers from parallel
+      // The Director may be asked several things (answers from parallel
       // branches); the one it is on is emp.busy, else the oldest waiting.
       let tokenId = emp && emp.busy;
       if (!tokenId) tokenId = Engine.tokensFor(st(entry), info.employeeId)[0]?.id;
+      // A manager waiting for its branches: it may still send another one out.
+      if (!tokenId) tokenId = st(entry).tokens.find(t => t.status === 'idle' && Engine.personOf(st(entry), t) === info.employeeId)?.id;
       if (!tokenId) return { ok: false, error: 'Nothing is waiting on you right now. Stop here and wait.' };
       const tok = st(entry).tokens.find(t => t.id === tokenId);
       const node = st(entry).snapshot.nodes.find(n => n.id === tok?.nodeId);
       // Working in a branch: the run's main worktree must not have changed
       // (it was committed when the branches were made). Edits that landed
       // there by mistake would be merged as if they were someone else's.
+      // Not while someone else is at work in the main worktree itself (a
+      // manager woken while its branches are out, a job the Director handed
+      // out): then what is there is theirs, and nobody else is to be blamed
+      // for it, let alone told to undo it.
       const here = wsPath(entry, tok?.ws);
-      if (tok && here !== rr(entry).worktree && !payload?.escalate) {
+      const mainInUse = st(entry).tokens.some(t => t.id !== tokenId && wsPath(entry, t.ws) === rr(entry).worktree && (t.status === 'work' || t.status === 'answer' || t.status === 'delegated'));
+      if (tok && here !== rr(entry).worktree && !payload?.escalate && !mainInUse) {
         const stray = await git.git(['status', '--porcelain'], rr(entry).worktree);
         const files = stray.stdout.split('\n').map(l => l.slice(3).trim()).filter(f => f && !f.startsWith('.claude/skills') && !f.startsWith('.mcp.json'));
         if (files.length) {
           return { ok: false, error: `You changed files in the run's main worktree (${rr(entry).worktree}): ${files.slice(0, 8).join(', ')}${files.length > 8 ? '…' : ''}. Your workspace for this step is ${here}. Move those changes into your workspace, undo them in the main worktree (git -C ${rr(entry).worktree} checkout -- <file>, or delete new files), then hand off again.` };
         }
+      }
+      // On a PC: its work comes into the run's worktree first, so the handoff
+      // (and a join after it) never passes part-built work.
+      if (workersApi && emp?.where && emp.chatId === chatId) {
+        const got = await bringBack(entry, chatId, tok?.ws, emp.pcBase);
+        if (!got.ok && !payload?.escalate) {
+          return { ok: false, error: `Your work on the PC ${pcName(emp.where)} could not be brought back to the server, so the handoff was not accepted: ${got.error}. Keep your work in your folder and call factory_handoff again; if it keeps failing, escalate with this reason.` };
+        }
+        if (!got.ok) entry.live.error = `Could not bring back ${nameOf(entry, info.employeeId)}'s work from ${pcName(emp.where)}: ${got.error}`;
+        else if (got.head) emp.pcBase = got.head;
       }
       const subject = shortSubject(payload?.summary || payload?.escalate || '');
       const c = await git.commitAll(wsPath(entry, tok?.ws), `factory: ${node?.label || node?.type || 'step'}${subject ? ' — ' + subject : ''}`, excl(entry));
@@ -1974,9 +2668,24 @@ export function createFactoryRunner({
         ...(skills.length ? { skills } : {}),
       });
       if (emp && emp.busy === tokenId) emp.busy = null;
-      const where = describeWhere(entry, dry.effects);
+      // The failed turn the run was showing for this person is behind them.
+      settleFailedTurn(entry, info.employeeId);
+      if (emp && emp.workerHeld && !emp.busy) emp.workerHeld = null;   // it handed off, so its PC was there after all
+      let where = describeWhere(entry, dry.effects, info.employeeId);
+      // Back at its manager while that manager is busy: say so, rather than nothing.
+      if (!where && tok?.branch && !dry.run.tokens.some(t => t.id === tokenId) && info.employeeId !== MANAGER_ID) {
+        const home = st(entry).snapshot.nodes.find(n => n.id === tok.branch.home);
+        where = `${nameOf(entry, rosterOfNode(home))} reads it when its turn comes`;
+      }
       await drain(entry);
       await dequeue(entry, info.employeeId);
+      // A manager's Finish goes to its own manager; a manager whose branches are out waits.
+      if (payload?.finish && info.employeeId !== MANAGER_ID) {
+        return { ok: true, message: `Finished: your summary goes to ${nameOf(entry, managerOfPerson(entry, info.employeeId))}${where ? ' (' + where + ')' : ', who reads it when its turn comes'}. Your part is over. Stop here and wait; do not reply at length.` };
+      }
+      if (dry.run.tokens.some(t => t.id === tokenId && t.status === 'idle')) {
+        return { ok: true, message: `Handed off${where ? ': ' + where : ''}. You are now waiting for your branches: you are woken when one comes back. Stop here and wait; do not reply at length.` };
+      }
       if (payload?.finish) {
         return {
           ok: true,
@@ -1992,11 +2701,12 @@ export function createFactoryRunner({
     });
   }
 
-  function describeWhere(entry, effects) {
+  function describeWhere(entry, effects, self = '') {
     const roster = new Map(st(entry).snapshot.roster.map(r => [r.id, r.name]));
     const parts = [];
     for (const e of effects) {
-      if (e.type === 'activate') parts.push(e.mode === 'answer' ? `${roster.get(e.employeeId)} is asked to decide` : `${roster.get(e.employeeId)} takes over`);
+      if (e.type === 'activate' && self && e.employeeId === self && e.context && e.context.returned) parts.push(`the next return ("${e.context.returned.name}") comes to you now`);
+      else if (e.type === 'activate') parts.push(e.mode === 'answer' ? `${roster.get(e.employeeId)} is asked to decide` : `${roster.get(e.employeeId)} takes over`);
       if (e.type === 'ask') parts.push('the person is asked');
       if (e.type === 'wait') parts.push(`the flow waits at "${st(entry).snapshot.nodes.find(n => n.id === e.nodeId)?.label || 'Wait'}" and then carries on`);
       if (e.type === 'cap') parts.push('the run has reached its handoff limit and waits for the person');
@@ -2018,7 +2728,7 @@ export function createFactoryRunner({
   }
 
   /**
-   * Stop a run: every employee's session is closed, the Manager's chat is
+   * Stop a run: every employee's session is closed, the Director's chat is
    * left as an ordinary chat. The worktree is kept (cleanup decides).
    */
   async function stopRun(runId) {
@@ -2026,6 +2736,7 @@ export function createFactoryRunner({
     if (!entry) return { ok: false, error: 'Run not found.' };
     return locked(entry, async () => {
       if (!UNFINISHED.has(st(entry).status)) return { ok: false, error: `The run is already ${st(entry).status}.` };
+      settleFailedTurn(entry);   // every step ends with the run
       dropPermissions(entry, () => true, 'The run was stopped.');
       for (const [eid, emp] of Object.entries(entry.live.employees)) {
         if (emp.chatId) {
@@ -2033,7 +2744,7 @@ export function createFactoryRunner({
           chats.delete(emp.chatId);
           if (eid !== MANAGER_ID) { try { await agents.close(emp.chatId); } catch { /* gone */ } emp.chatId = ''; }
         }
-        emp.busy = null; emp.queue = [];
+        emp.busy = null; emp.queue = []; emp.workerHeld = null;
       }
       clearClock(entry);
       clearTimeout(entry.timers.auto);
@@ -2047,22 +2758,24 @@ export function createFactoryRunner({
   /** Stop timers (tests, shutdown). Runs stay on disk. */
   function dispose() {
     clearInterval(usageTimer);
+    if (unsubscribeWorkers) { try { unsubscribeWorkers(); } catch { /* gone */ } unsubscribeWorkers = null; }
     for (const e of runs.values()) {
       clearClock(e);
       clearTimeout(e.timers.perm);
       clearTimeout(e.timers.auto);
+      for (const k of Object.keys(e.timers)) if (k.startsWith('pcAway:')) clearTimeout(e.timers[k]);
       for (const id of Object.keys(e.waits)) clearWait(e, id);
       for (const id of Object.keys(e.watchers)) unwatch(e, id);
     }
   }
 
   /**
-   * factory_delegate, from the Manager's chat: a one-off job for someone on
-   * the team, outside the drawn flow. It comes back to the Manager.
+   * factory_delegate, from the Director's chat: a one-off job for someone on
+   * the team, outside the drawn flow. It comes back to the Director.
    */
   async function delegateJob(chatId, employee, task) {
     const info = chatInfo(chatId);
-    if (!info || info.employeeId !== MANAGER_ID) return { ok: false, error: 'Only the Manager of a factory run hands out jobs.' };
+    if (!info || info.employeeId !== MANAGER_ID) return { ok: false, error: 'Only the Director of a factory run hands out jobs.' };
     const entry = runs.get(info.runId);
     if (!entry) return { ok: false, error: 'That factory run no longer exists.' };
     return locked(entry, async () => {
@@ -2076,6 +2789,7 @@ export function createFactoryRunner({
       const job = dry.run.tokens.find(t => t.delegatedBy === tokenId);
       commit(entry, { type: 'delegate', tokenId, employeeId: job.delegate.employeeId, task: job.delegate.task });
       if (emp && emp.busy === tokenId) emp.busy = null;
+      settleFailedTurn(entry, info.employeeId);   // the Director acted: a failed turn of its own is behind it
       await drain(entry);
       const name = st(entry).snapshot.roster.find(r => r.id === job.delegate.employeeId)?.name;
       return { ok: true, message: `Handed to ${name}. Stop here and wait: their result comes back to you as a message, and then it is your turn again.` };
@@ -2083,12 +2797,12 @@ export function createFactoryRunner({
   }
 
   /**
-   * factory_result, from the Manager's chat: carry out the person's decision
+   * factory_result, from the Director's chat: carry out the person's decision
    * on the result when they gave it in the chat ("merge it").
    */
   async function resultFromManager(chatId, action, note = '') {
     const info = chatInfo(chatId);
-    if (!info || info.employeeId !== MANAGER_ID) return { ok: false, error: 'Only the Manager of a factory run can do this.' };
+    if (!info || info.employeeId !== MANAGER_ID) return { ok: false, error: 'Only the Director of a factory run can do this.' };
     const map = { merge: 'merge', keep: 'keep', discard: 'discard', changes: 'changes', reopen: 'changes', undo: 'undo' };
     const a = map[String(action || '').toLowerCase()];
     if (!a) return { ok: false, error: 'action is merge, keep, discard, changes or undo.' };
@@ -2100,7 +2814,7 @@ export function createFactoryRunner({
 
   /**
    * factory_status: where the run stands, in one block, for whoever in the
-   * run asks (the Manager after a long conversation or a compaction).
+   * run asks (the Director after a long conversation or a compaction).
    */
   async function statusFor(chatId) {
     const info = chatInfo(chatId);
@@ -2124,14 +2838,29 @@ export function createFactoryRunner({
         : t.status === 'join' ? `a branch waits at "${n?.label || 'Join'}"`
         : t.status === 'wait' ? `the flow waits at "${n?.label || 'Wait'}"`
         : t.status === 'delegated' ? 'you are waiting for a job you handed out'
+        : t.status === 'idle' ? `${who} is waiting for its branches`
         : t.status;
-      lines.push(`- ${what}${t.ws && t.ws !== 'main' ? ` (branch ${t.ws})` : ''}`);
+      const wh = entry.live.employees[Engine.personOf(s, t)]?.workerHeld;
+      const pcWait = wh && entry.live.employees[Engine.personOf(s, t)].busy === t.id ? ` (waiting for the PC ${wh.name}, which is offline)` : '';
+      lines.push(`- ${what}${t.ws && t.ws !== 'main' ? ` (branch ${t.ws})` : ''}${pcWait}`);
     }
     if (!s.tokens.length) lines.push('- nothing is moving');
-    const loops = f.edges.filter(e => e.maxRounds > 0 && (s.edgeCounts[e.id] || 0) > 0);
+    const seats = Engine.branchesIn(s);
+    if (seats.length) {
+      lines.push('', 'Branches:');
+      for (const b of seats) lines.push(`- ${names.get(b.rosterId) || b.rosterId}: ${b.list.map(x => `"${x.name}" ${x.out ? `out (round ${x.round})` : x.stopped ? `stopped in round ${x.round}` : x.escalated ? `escalated in round ${x.round}` : x.round ? `back (${x.round} round${x.round === 1 ? '' : 's'})` : 'not sent yet'}`).join(', ')}${b.unread ? `; ${b.unread} return${b.unread === 1 ? '' : 's'} not read yet` : ''}`);
+    }
+    const pcs = onPcsOf(entry);
+    if (pcs.length) {
+      lines.push('', 'Where people run (everyone else runs on this server):');
+      for (const p of pcs) lines.push(`- ${p.employee}${p.step ? ` for "${p.step}"` : ''}: on the PC ${p.worker}${p.online ? '' : ' (offline)'}`);
+      const off = [...new Set(pcs.filter(p => !p.online).map(p => p.worker))];
+      if (off.length) lines.push(`PCs offline: ${off.join(', ')}. Steps on them wait until they are back; the rest of the run carries on.`);
+    }
+    const loops = loopsView(entry).filter(l => l.used > 0);
     if (loops.length) {
-      lines.push('', 'Loops used:');
-      for (const e of loops) lines.push(`- "${nodes.get(e.source)?.label || e.source}" -> "${nodes.get(e.target)?.label || e.target}": ${s.edgeCounts[e.id]} of ${e.maxRounds}${s.exhausted[e.id] ? ` (reopened ${s.exhausted[e.id]}x)` : ''}`);
+      lines.push('', 'Loops used (the person can raise a limit for this run; on their word, factory_control run-limits with edges { id: rounds }):');
+      for (const l of loops) lines.push(`- "${l.from}" -> "${l.to}" (${l.edgeId}): ${l.used} of ${l.maxRounds || 'no limit'}${l.reopened ? ` (reopened ${l.reopened}x)` : ''}`);
     }
     const L = Engine.ledgerOf(s).items;
     if (L.length) {
@@ -2152,17 +2881,18 @@ export function createFactoryRunner({
     const Tk = tickOf(entry);
     lines.push(`Your ticker: every ${Tk.minutes} min${Tk.fixed ? ' (set by the person)' : Tk.chosen ? '' : ' (default; set it with factory_tick)'}, only when you are idle.`);
     const Lm = limitsOf(entry);
-    lines.push(`Usage limits the person set: pause at ${Lm.pauseAt5h}% of the 5-hour window and ${Lm.pauseAtWeek}% of the week${usageNow?.fiveHour ? ` (now ${Math.round(usageNow.fiveHour.utilization)}% and ${Math.round(usageNow.week?.utilization || 0)}%)` : ''}; ${Lm.maxParallel ? `at most ${Lm.maxParallel} at once` : 'no limit on people at once'}${Lm.oneAtATimeAbove ? `, one at a time above ${Lm.oneAtATimeAbove}%` : ''}.${entry.live.seats.length ? ` Waiting for a seat: ${entry.live.seats.length}.` : ''}`);
+    const pace = (w, k) => { const t = windowTimePct(w, k); return t === null ? '' : ` with ${Math.round(t)}% of its time passed`; };
+    lines.push(`Usage limits the person set: pause at ${Lm.pauseAt5h}% of the 5-hour window and ${Lm.pauseAtWeek}% of the week${Lm.paceOnly ? ` only when ahead of pace (used % above the % of the window's time passed), and always at ${Lm.paceCeiling}%${Lm.paceResumeBehind ? `; paused for that, it carries on once ${Lm.paceResumeBehind} points behind pace` : ''}` : ''}${usageNow?.fiveHour ? ` (now ${Math.round(usageNow.fiveHour.utilization)}%${Lm.paceOnly ? pace(usageNow.fiveHour, 'fiveHour') : ''} and ${Math.round(usageNow.week?.utilization || 0)}%${Lm.paceOnly ? pace(usageNow.week, 'week') : ''})` : ''}; ${Lm.maxParallel ? `at most ${Lm.maxParallel} at once` : 'no limit on people at once'}${Lm.oneAtATimeAbove ? `, one at a time above ${Lm.oneAtATimeAbove}%` : ''}.${entry.live.seats.length ? ` Waiting for a seat: ${entry.live.seats.length}.` : ''}`);
     return { ok: true, content: [{ type: 'text', text: lines.join('\n') }] };
   }
 
   /**
-   * factory_control, from the Manager's chat: pause or resume the run, or
+   * factory_control, from the Director's chat: pause or resume the run, or
    * change its usage limits, when the person asks (or to stay inside them).
    */
-  async function controlFromManager(chatId, { action, reason = '', limits = null, mode = '', resumeOnReset = false } = {}) {
+  async function controlFromManager(chatId, { action, reason = '', limits = null, mode = '', resumeOnReset = false, worker = '', edges = null, maxMinutes, maxHandoffs } = {}) {
     const info = chatInfo(chatId);
-    if (!info || info.employeeId !== MANAGER_ID) return { ok: false, error: 'Only the Manager of a factory run can do this.' };
+    if (!info || info.employeeId !== MANAGER_ID) return { ok: false, error: 'Only the Director of a factory run can do this.' };
     if (action === 'pause') {
       const now = mode === 'now';
       const r = await pause(info.runId, { by: 'manager', reason, mode: now ? 'now' : 'finish', resumeOnReset: !!resumeOnReset });
@@ -2175,18 +2905,29 @@ export function createFactoryRunner({
       };
     }
     if (action === 'resume') {
-      const r = await resume(info.runId, { reason: reason ? 'the Manager resumed it: ' + reason : '' });
+      const r = await resume(info.runId, { reason: reason ? 'the Director resumed it: ' + reason : '' });
       return r.ok ? { ok: true, message: 'Resumed.' } : r;
     }
     if (action === 'limits') {
       const r = await setLimits(info.runId, limits || {});
       return r.ok ? { ok: true, message: 'Limits now: ' + JSON.stringify(r.run.limits) } : r;
     }
-    return { ok: false, error: 'action is pause, resume or limits.' };
+    if (action === 'move-to-server') {
+      // On the person's word: the steps a PC that stayed away holds run here instead.
+      const r = await moveToServer(info.runId, { worker });
+      return r.ok ? { ok: true, message: 'Moved: those steps run on the Crundi server from the run\'s worktree now, and those people stay on the server for the rest of the run.' } : r;
+    }
+    if (action === 'run-limits') {
+      // On the person's word: this run's loop limits and caps (not the factory's).
+      const r = await setRunLimits(info.runId, { edges, maxMinutes, maxHandoffs }, { by: 'manager' });
+      if (!r.ok) return r;
+      return { ok: true, message: r.message + ' Loops now: ' + (r.run.loops.map(l => `${l.from} -> ${l.to} (${l.edgeId}) ${l.used} of ${l.maxRounds || 'no limit'}`).join('; ') || 'none') + `. Caps: ${r.run.caps.maxMinutes} minutes (${r.run.caps.usedMinutes} used), ${r.run.caps.maxHandoffs} handoffs (${r.run.caps.handoffs} made).` };
+    }
+    return { ok: false, error: 'action is pause, resume, limits, run-limits or move-to-server.' };
   }
 
   /**
-   * factory_message, from the Manager's chat: a message into the chat of
+   * factory_message, from the Director's chat: a message into the chat of
    * someone who is mid-step (a correction, a heads-up), delivered like the
    * person typing into it. Only while that person holds a step: otherwise
    * there is nobody to tell, and factory_delegate or the next step's notes
@@ -2194,20 +2935,43 @@ export function createFactoryRunner({
    */
   async function messageFromManager(chatId, employee, text, { interrupt = false, hold = false } = {}) {
     const info = chatInfo(chatId);
-    if (!info || info.employeeId !== MANAGER_ID) return { ok: false, error: 'Only the Manager of a factory run can do this.' };
-    const entry = runs.get(info.runId);
-    if (!entry) return { ok: false, error: 'That factory run no longer exists.' };
+    const entry = info && runs.get(info.runId);
+    if (info && !entry) return { ok: false, error: 'That factory run no longer exists.' };
+    // The Director messages anyone; a manager only its own department,
+    // nested departments included.
+    const top = !!info && info.employeeId === MANAGER_ID;
+    if (!info || (!top && !isManagerPerson(entry, info.employeeId))) return { ok: false, error: 'Only the Director or a manager of a factory run can do this.' };
     const body = String(text || '').trim().slice(0, 6000);
     if (!body) return { ok: false, error: 'Say what to tell them (text).' };
     return locked(entry, async () => {
       const roster = st(entry).snapshot.roster;
       const want = String(employee || '').trim().toLowerCase();
-      const r = roster.find(x => x.id !== MANAGER_ID && (x.id.toLowerCase() === want || x.name.toLowerCase() === want));
-      if (!r) return { ok: false, error: `Nobody called "${employee}" is on your team. The team: ${roster.filter(x => x.id !== MANAGER_ID).map(x => x.name).join(', ')}.` };
-      const emp = entry.live.employees[r.id];
+      const mine = departmentIds(entry, info.employeeId);
+      const mineNames = roster.filter(x => mine.has(x.id)).map(x => x.name).join(', ');
+      const r = roster.find(x => x.id !== MANAGER_ID && x.id !== info.employeeId && (x.id.toLowerCase() === want || x.name.toLowerCase() === want));
+      if (!r) return { ok: false, error: `Nobody called "${employee}" is on your team. The team: ${mineNames}.` };
+      if (!mine.has(r.id)) {
+        const dept = roster.find(x => x.id === info.employeeId)?.department || '';
+        return { ok: false, error: `${r.name} is not in your department${dept ? ` ("${dept}")` : ''}, so you cannot message them. You can message: ${mineNames || 'nobody yet'}. For anyone else, tell ${nameOf(entry, managerOfPerson(entry, info.employeeId))}: in your handoff, or by escalating.` };
+      }
+      const sender = top ? 'the Director' : nameOf(entry, info.employeeId);
+      let emp = entry.live.employees[r.id];
+      // A manager waiting for its branches holds its place: it can be told
+      // (it may then send another branch out, or go on waiting).
+      const waiting = st(entry).tokens.find(t => t.status === 'idle' && Engine.personOf(st(entry), t) === r.id);
+      if (waiting && !(emp && emp.busy)) {
+        const s = await ensureSession(entry, r.id);
+        if (!s.ok) return { ok: false, error: `Could not reach ${r.name}: ${s.error}` };
+        emp = entry.live.employees[r.id];
+        const sent = sendTo(emp.chatId, `[Factory] A message from ${sender} while you wait for your branches:\n\n${body}\n\nYou are still waiting. If this changes what you want, you may send another branch out now (factory_handoff with send); otherwise do nothing and you are woken when a branch comes back.`, { synthetic: true });
+        if (sent && sent.ok === false) return { ok: false, error: `Could not reach ${r.name}: ${sent.error}` };
+        commit(entry, { type: 'manager-message', employeeId: r.id, text: body, ...(top ? {} : { by: info.employeeId }), waiting: true });
+        writeCache(entry);
+        return { ok: true, message: `Told ${r.name}, who is waiting for its branches. It does not end their wait.` };
+      }
       if (!emp || !emp.busy || !emp.chatId || !agents.isAlive(emp.chatId)) {
-        const busy = Object.entries(entry.live.employees).filter(([id, e]) => id !== MANAGER_ID && e.busy && e.chatId).map(([id]) => roster.find(x => x.id === id)?.name).filter(Boolean);
-        return { ok: false, error: `${r.name} is not working on a step right now, so there is nobody to tell. Hand them a job with factory_delegate when it is your turn, or leave a note for their next step.${busy.length ? ` Working now: ${busy.join(', ')}.` : ''}` };
+        const busy = Object.entries(entry.live.employees).filter(([id, e]) => mine.has(id) && e.busy && e.chatId).map(([id]) => roster.find(x => x.id === id)?.name).filter(Boolean);
+        return { ok: false, error: `${r.name} is not working on a step right now, so there is nobody to tell. ${top ? 'Hand them a job with factory_delegate when it is your turn, or leave a note for their next step.' : 'If their branch is out, they are between steps: tell whoever is working in it now, or wait for it to come back. If it is back, say it in the message when you send it out again.'}${busy.length ? ` Working now: ${busy.join(', ')}.` : ''}` };
       }
       const t = st(entry).tokens.find(x => x.id === emp.busy);
       const node = st(entry).snapshot.nodes.find(n => n.id === t?.nodeId);
@@ -2218,11 +2982,11 @@ export function createFactoryRunner({
       const wasHeld = !!emp.held;
       emp.held = !!hold;
       const tail = hold
-        ? holdText('the Manager tells you to carry on')
+        ? holdText(`${sender} tells you to carry on`)
         : wasHeld ? 'You may carry on with your step now.' : 'Carry on with your step; this message does not end it.';
-      const sent = sendTo(emp.chatId, `[Factory] A message from the Manager${interrupt ? ' (your turn was stopped for it)' : ''} while you work on "${node?.label || (t?.delegate ? 'the job it gave you' : 'your step')}":\n\n${body}\n\n${tail}`);
+      const sent = sendTo(emp.chatId, `[Factory] A message from ${sender}${interrupt ? ' (your turn was stopped for it)' : ''} while you work on "${node?.label || (t?.delegate ? 'the job it gave you' : 'your step')}":\n\n${body}\n\n${tail}`, { synthetic: true });
       if (sent && sent.ok === false) { emp.held = wasHeld; return { ok: false, error: `Could not reach ${r.name}: ${sent.error}` }; }
-      commit(entry, { type: 'manager-message', employeeId: r.id, text: body, ...(interrupt ? { interrupt: true } : {}), ...(hold ? { hold: true } : {}) });
+      commit(entry, { type: 'manager-message', employeeId: r.id, text: body, ...(top ? {} : { by: info.employeeId }), ...(interrupt ? { interrupt: true } : {}), ...(hold ? { hold: true } : {}) });
       writeCache(entry);
       return { ok: true, message: hold ? `Told ${r.name} to wait. Send them another message (without hold) to let them carry on.` : `Told ${r.name}${interrupt ? ' (their turn was stopped first)' : ''}. It does not end their step.` };
     });
@@ -2230,16 +2994,16 @@ export function createFactoryRunner({
 
   /**
    * A trigger of this run's factory fired again while the run is going (a
-   * second alert, a repeat call): the Manager hears about it, marked as
+   * second alert, a repeat call): the Director hears about it, marked as
    * arriving mid-run, with the whole request in a file, and decides whether
-   * it changes anything. Queued behind the Manager's turn if it is busy.
+   * it changes anything. Queued behind the Director's turn if it is busy.
    */
   async function tellFromTrigger(runId, { trigger, cr, request = null, idem = '', source = '' } = {}) {
     const entry = runs.get(runId);
     if (!entry) return { ok: false, error: 'That run no longer exists.' };
     if (!UNFINISHED.has(st(entry).status)) return { ok: false, error: 'That run has finished.' };
     const m = entry.live.employees[MANAGER_ID];
-    if (!m || !m.chatId || !agents.isAlive(m.chatId)) return { ok: false, error: 'The Manager is not running.' };
+    if (!m || !m.chatId || !agents.isAlive(m.chatId)) return { ok: false, error: 'The Director is not running.' };
     return locked(entry, async () => {
       let file = '';
       if (request) {
@@ -2260,15 +3024,15 @@ export function createFactoryRunner({
         '',
         requestContext(trigger, { cr, idem, file, request }),
       ].join('\n');
-      const sent = sendTo(m.chatId, text.slice(0, 30000));
-      if (sent && sent.ok === false) return { ok: false, error: sent.error || 'Could not reach the Manager.' };
+      const sent = sendTo(m.chatId, text.slice(0, 30000), { synthetic: true });
+      if (sent && sent.ok === false) return { ok: false, error: sent.error || 'Could not reach the Director.' };
       commit(entry, { type: 'trigger-message', triggerId: trigger.id, name: trigger.name, title: cr.title, key: idem || '', file });
       writeCache(entry);
       return { ok: true };
     });
   }
 
-  /** Switch the team between asking (the Manager or Gatekeeper) and bypass. */
+  /** Switch the team between asking (the Director or Gatekeeper) and bypass. */
   async function setTeamMode(runId, mode) {
     const entry = runs.get(runId);
     if (!entry) return { ok: false, error: 'Run not found.' };
@@ -2329,7 +3093,7 @@ export function createFactoryRunner({
 
   /**
    * An employee wants to use a listed secret: put it to the Gatekeeper (or
-   * the Manager) as a "[Factory] Secret request", batched and answered like a
+   * the Director) as a "[Factory] Secret request", batched and answered like a
    * permission request. Resolves { allow, message, by }.
    */
   function askSecret(chatId, { secretId, secretName, command, envName = 'SECRET', reason = '' } = {}) {
@@ -2401,16 +3165,16 @@ export function createFactoryRunner({
   /** Which of a run's listed secrets are unlocked now (ids, never PINs). */
   function unlockedSecrets(runId) { return vault.unlocked(runId); }
 
-  return { load, startRun, tellFromTrigger, handoff, askReply, endWait, resume, pause, recover, stopRun, finishAction, runDiff, runEvents, guardsChat, delegateJob, resultFromManager, setTeamMode, statusFor, setLimits, controlFromManager, messageFromManager, tickFromManager, listRuns, getRun, activeRunFor, chatInfo, answerPermissions, setManagerMode, watchUsage, dispose, secretContext, askSecret, rememberSecret, forgetSecret, relockSecret, secretUsed, unlockedSecrets };
+  return { load, startRun, tellFromTrigger, handoff, askReply, endWait, resume, pause, recover, stopRun, finishAction, runDiff, runEvents, guardsChat, delegateJob, resultFromManager, setTeamMode, statusFor, setLimits, setRunLimits, controlFromManager, moveToServer, messageFromManager, tickFromManager, listRuns, getRun, activeRunFor, chatInfo, runOfChat, answerPermissions, setManagerMode, watchUsage, dispose, halt, secretContext, askSecret, rememberSecret, forgetSecret, relockSecret, secretUsed, unlockedSecrets };
 }
 
 /**
- * What the phone's live card says about a run, carried by the Manager's chat:
+ * What the phone's live card says about a run, carried by the Director's chat:
  * working while anyone on the team works, "needs you" for a question, a
- * limit, a crash, the result or the Manager talking to the person, waiting
+ * limit, a crash, the result or the Director talking to the person, waiting
  * while paused, idle (the card goes) once the run is over.
  * @param {object} run           a run summary (status, waitingOn, tokens, factoryName)
- * @param {string} managerState  the Manager chat's own state
+ * @param {string} managerState  the Director chat's own state
  */
 export function factoryLiveCard(run, managerState = 'idle') {
   const active = ['starting', 'running', 'waiting', 'paused', 'finishing', 'crashed'].includes(run.status);
@@ -2500,13 +3264,17 @@ export function claudeUiAgents(claudeUi, { dataDir }) {
         allowedTools: o.allowedTools,
         disallowedTools: o.disallowedTools,
         mcpConfigFile,
+        // 'worker:<id>': the chat runs on that PC (workers-chats.js).
+        ...(o.where ? { where: o.where } : {}),
       });
     },
-    send: (id, text) => claudeUi.sendMessage(id, text),
+    send: (id, text, opts) => claudeUi.sendMessage(id, text, opts && opts.synthetic ? { synthetic: true } : {}),
     close: (id) => claudeUi.close(id),
     interrupt: (id) => claudeUi.interrupt(id),
     isAlive: (id) => !!(claudeUi.has(id) && claudeUi.meta(id)?.running),
     sessionUuid: (id) => claudeUi.meta(id)?.sessionId || '',
+    // Why the chat's last turn failed ('' when it did not): Claude Code's is_error with its reason.
+    lastTurnFailed: (id) => (claudeUi.lastTurnFailed ? claudeUi.lastTurnFailed(id) : ''),
     state: (id) => claudeUi.meta(id)?.state || '',
     // When anyone (the runner or the person) last sent into the chat, in ms.
     sentAt: (id) => claudeUi.meta(id)?.lastSendAt || 0,

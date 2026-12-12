@@ -17,6 +17,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -66,6 +68,7 @@ enum class SettingsPage(val route: String, val title: String, val icon: String, 
     Config("settings/config", "Configuration", "settings", "Telegram, projects folder, port, tunnel", SettingsGroup.Server),
     Backup("settings/backup", "Backup and restore", "upload", "Encrypted backups to S3-compatible storage, and restoring them", SettingsGroup.Server),
     Homepool("settings/homepool", "Homepool", "network", "A shared exit through your home lines or the server: nodes, access, requests", SettingsGroup.Server),
+    Workers("settings/workers", "Workers", "server", "Your PCs working for this server: add one, switches, labels, a terminal", SettingsGroup.Server),
     Machine("settings/machine", "This machine", "hard-drive", "CPU, memory, disk, and space to reclaim", SettingsGroup.Server),
     Logs("settings/logs", "Server logs", "file-text", "What the server is saying, live", SettingsGroup.Server),
     Prompt("settings/prompt", "System prompt", "message-square", "Added to every chat and terminal Crundi starts", SettingsGroup.Claude),
@@ -89,9 +92,11 @@ enum class SettingsPage(val route: String, val title: String, val icon: String, 
  * [homepool]: the server has homepool (capability "homepool") and this is
  * its owner; without it the Homepool page is not listed. [homepoolStatus]:
  * this phone's node in one line ("Sharing this phone: Connected, 120 MB
- * today"), null when the phone is not a node.
+ * today"), null when the phone is not a node. [workers]: the server has
+ * workers (capability "workers") and this is its owner; without it the
+ * Workers page is not listed.
  */
-data class SettingsHome(val update: UpdateStatus? = null, val host: String = "", val appVersion: String = "", val homepool: Boolean = false, val homepoolStatus: String? = null)
+data class SettingsHome(val update: UpdateStatus? = null, val host: String = "", val appVersion: String = "", val homepool: Boolean = false, val homepoolStatus: String? = null, val workers: Boolean = false)
 
 @Composable
 fun SettingsRoute() {
@@ -106,8 +111,9 @@ fun SettingsRoute() {
     val role by app.api.events.state.collectAsStateWithLifecycle(initialValue = app.api.events.lastState)
     val node by mv.obitech.crundi.homepool.Homepool.snapshot.collectAsStateWithLifecycle()
     val homepool = mv.obitech.crundi.api.HomepoolApi.supported(shell.capabilities) && role?.role != "collaborator"
+    val workers = mv.obitech.crundi.api.WorkersApi.supported(shell.capabilities) && role?.role != "collaborator"
     SettingsScreen(
-        SettingsHome(update.value.valueOrNull, shell.serverHost, mv.obitech.crundi.BuildConfig.VERSION_NAME, homepool, homepoolStatusLine(node)), onPage = { nav.to(it.route) }, onAppSettings = host::openAppSettings,
+        SettingsHome(update.value.valueOrNull, shell.serverHost, mv.obitech.crundi.BuildConfig.VERSION_NAME, homepool, homepoolStatusLine(node), workers), onPage = { nav.to(it.route) }, onAppSettings = host::openAppSettings,
         // As the web's "Show it again": the latest edition, and nothing marked seen.
         onWhatsNew = tour?.let { t -> { scope.launch { if (!t.showAgain()) android.widget.Toast.makeText(ctx.applicationContext, "Nothing new to show for this version.", android.widget.Toast.LENGTH_SHORT).show() } } },
     )
@@ -121,7 +127,7 @@ fun SettingsScreen(home: SettingsHome, onPage: (SettingsPage) -> Unit = {}, onAp
             val u = home.update?.update
             if (u != null && u.available) Banner("Version ${u.latest} is available. Open Server and Claude Code to update.", Modifier.padding(horizontal = Dimens.ScreenPad, vertical = 6.dp).fillMaxWidth(), BadgeKind.Accent, "download")
             for (g in SettingsGroup.entries) Group(g.title) {
-                for (p in SettingsPage.entries.filter { it.group == g && (it != SettingsPage.Homepool || home.homepool) }) {
+                for (p in SettingsPage.entries.filter { it.group == g && (it != SettingsPage.Homepool || home.homepool) && (it != SettingsPage.Workers || home.workers) }) {
                     ListRow(
                         p.title, subtitle = if (p == SettingsPage.Server && u != null) "Version ${u.current}" + (if (u.available) " · ${u.latest} is available" else " · up to date")
                             else if (p == SettingsPage.Homepool && home.homepoolStatus != null) home.homepoolStatus else p.blurb,
@@ -183,18 +189,29 @@ class ServerPageEvents(
     val onBack: () -> Unit = {},
 )
 
+/** How often the Server page asks again while an update is running (the web page's interval). */
+private const val UPDATE_POLL_MS = 5_000L
+
 @Composable
 fun ServerPageRoute() {
     val api = LocalAppServices.current.api
     val nav = LocalNavigator.current
     val actions = rememberActions()
     var force by remember { mutableStateOf(false) }
-    val update = rememberLoad(force) { api.system.update(force) }
+    // Set by the reloads below: they ask for the status only, not for GitHub to be asked again each time.
+    val quiet = remember { booleanArrayOf(false) }
+    val update = rememberLoad(force) { api.system.update(force && !quiet[0]) }
     val claude = rememberLoad(force) { api.system.claude(force) }
+    // While an update runs the server restarts underneath: keep asking, as the web page does, so the
+    // new version, or why the update stopped, shows by itself. A failed answer keeps what was shown.
+    val applying = update.value.valueOrNull?.update?.applying == true
+    LaunchedEffect(applying) {
+        while (applying) { delay(UPDATE_POLL_MS); quiet[0] = true; update.reload() }
+    }
     ServerPageScreen(
         ServerPageState(update.value, claude.value, actions.busy, actions.note),
         ServerPageEvents(
-            onCheck = { if (force) { update.reload(); claude.reload() } else force = true },
+            onCheck = { quiet[0] = false; if (force) { update.reload(); claude.reload() } else force = true },
             onApply = { actions.run("apply", "Updating to ${update.value.valueOrNull?.update?.latest}", update::reload) { api.system.applyUpdate() } },
             onChannel = { c -> actions.run("channel", if (c == "dev") "Dev releases on" else "Production releases", update::reload) { api.system.setUpdateChannel(c) } },
             onRestart = { actions.run("restart", "Restarting…") { api.system.restart() } },
@@ -235,6 +252,11 @@ fun ServerPageScreen(state: ServerPageState, events: ServerPageEvents = ServerPa
                             style = CrundiType.Small.copy(color = if (u.available) CrundiColors.AccentHover else CrundiColors.TextSecondary),
                         )
                         if (u.blocker.isNotEmpty()) Text(u.blocker, style = CrundiType.Small.copy(color = CrundiColors.Yellow))
+                        // An update that did not finish: the server's sentence as it is (it says whether
+                        // nothing was installed, or it was and needs a restart). The old version is still running.
+                        u.failure?.takeIf { !u.applying && it.reason.isNotEmpty() }?.let { f ->
+                            Text(f.reason, style = CrundiType.Small.copy(color = CrundiColors.Red))
+                        }
                         @OptIn(ExperimentalLayoutApi::class)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             CrundiButton(if (u.available) "Check" else "Check now", events.onCheck, icon = "refresh")

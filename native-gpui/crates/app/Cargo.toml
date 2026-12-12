@@ -1,0 +1,44 @@
+[package]
+name = "crundi-app"
+description = "The native PC client: starts CEF and the window, registers every part, the test driver (thin)"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "crundi-gpui"
+path = "src/main.rs"
+
+[dependencies]
+gpui.workspace = true
+gpui_platform.workspace = true
+gpui-component.workspace = true
+gpui-kit-assets.workspace = true
+serde_json.workspace = true
+base64.workspace = true
+env_logger.workspace = true
+raw-window-handle = "0.6"
+# The window's icon (X11), from the app's PNG.
+image.workspace = true
+crundi-core.workspace = true
+crundi-theme.workspace = true
+crundi-widgets.workspace = true
+crundi-webview.workspace = true
+crundi-shell.workspace = true
+crundi-workbench.workspace = true
+crundi-chats.workspace = true
+crundi-workspace.workspace = true
+crundi-planning.workspace = true
+crundi-operations.workspace = true
+crundi-desktop.workspace = true
+
+# The .exe's icon on Windows (assets/icon.ico).
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
+[features]
+# GPUI's frame overlay (draw time per frame, frame pacing), shown with
+# CRUNDI_FRAME_STATS=1 (or =full). Off in normal builds: the profiler it
+# needs times every task.
+frame-stats = ["gpui/profiler"]

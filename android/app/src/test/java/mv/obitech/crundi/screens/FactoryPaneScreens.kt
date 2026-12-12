@@ -57,6 +57,9 @@ class FactoryPaneScreens : ScreenshotTest() {
 
     @Test fun running() = pane("factory-pane-running") { FactoryLiveScreen(Load.Ready(PlanningFakes.runLive), now = now) }
 
+    /** Managers and branches: both managers waiting, each branch out or back with its round, the Mobile department in its frame. */
+    @Test fun branched() = pane("factory-pane-branches") { FactoryLiveScreen(Load.Ready(PlanningFakes.runBranched), now = now) }
+
     @Test fun crashed() = pane("factory-pane-crashed") { FactoryLiveScreen(Load.Ready(PlanningFakes.runCrashed), now = now) }
 
     @Test fun question() = pane("factory-pane-question") {
