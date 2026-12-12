@@ -44,6 +44,8 @@ import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 
+// A file's text with Windows line endings made plain (git on Windows checks files out with CRLF).
+const text = (f) => readFileSync(f, 'utf-8').replace(/\r\n/g, '\n');
 const base = mkdtempSync(join(tmpdir(), 'factory-branches-'));
 process.env.DATA_DIR = join(base, 'data');
 process.env.FACTORY_WORKTREES_DIR = join(base, 'worktrees');
@@ -506,14 +508,14 @@ async function workspaces() {
   W.release('uia');
   await until(W, () => by(W, 'lead').length >= 2);
   await until(W, () => by(W, 'manager').length >= 3);
-  ok(readFileSync(join(main, 'same.txt'), 'utf-8') === 'from ui\n', 'workspaces: UI\'s work came back through the Mobile lead into the run\'s main folder');
+  ok(text(join(main, 'same.txt')) === 'from ui\n', 'workspaces: UI\'s work came back through the Mobile lead into the run\'s main folder');
   W.release('wa');
   await until(W, () => status(W) === 'finishing');
   const told = chat('manager').msgs.find(m => /Your branch "Web" has come back/.test(m)) || '';
   const hist = stateOf(W).history;
   ok(hist.some(h => h.type === 'branch-merged' && h.name === 'UI' && h.nodeId === 'lead' && !h.escalated) && hist.some(h => h.type === 'branch-merged' && h.name === 'Web' && h.nodeId === 'dir' && h.escalated === true), 'workspaces: the run\'s history says whose work went into whose folder, and which merge did not fit');
   ok(/failed/.test(told) && /same\.txt|conflict/i.test(told) && /kept/.test(told), 'workspaces: Web\'s conflicting work is not lost and not fatal: the Director is told of the conflict with the return');
-  ok(status(W) === 'finishing' && readFileSync(join(main, 'same.txt'), 'utf-8') === 'from ui\n', 'workspaces: the run goes on; the main folder is left whole');
+  ok(status(W) === 'finishing' && text(join(main, 'same.txt')) === 'from ui\n', 'workspaces: the run goes on; the main folder is left whole');
   replayEqualsLive(W, 'workspaces');
   W.r.dispose();
 }
@@ -538,7 +540,7 @@ async function strayFiles() {
   writeFileSync(join(main, 'DIRECTOR-NOTES.md'), 'my notes\n');
   h = await W.r.handoff(chat('data').id, { summary: 'data done' });
   ok(h.ok, 'stray files: the Director\'s own file in its folder, while it is at work there, does not stop a branch person\'s handoff' + (h.ok ? '' : ': ' + h.error));
-  ok(readFileSync(join(main, 'DIRECTOR-NOTES.md'), 'utf-8') === 'my notes\n', 'stray files: and the Director\'s file is left alone');
+  ok(text(join(main, 'DIRECTOR-NOTES.md')) === 'my notes\n', 'stray files: and the Director\'s file is left alone');
   kill(W);
 }
 
@@ -574,7 +576,7 @@ async function joinConflict() {
   ok(/Merging the parallel branches back together failed/.test(told) && /kept/.test(told) && /git merge/.test(told), 'join conflict: the Mobile lead reads of the conflict with Backend\'s return, and where the unmerged work is kept');
   const run = W.r.getRun(W.runId);
   ok(status(W) === 'finishing' && !/No such token/.test(JSON.stringify(run)) && !events(W).some(e => /No such token/.test(JSON.stringify(e))), 'join conflict: nothing is dropped and no error is left on the run');
-  ok(readFileSync(join(run.worktree, 'same.txt'), 'utf-8') === 'from api\n', 'join conflict: what did merge is in the run\'s folder');
+  ok(text(join(run.worktree, 'same.txt')) === 'from api\n', 'join conflict: what did merge is in the run\'s folder');
   replayEqualsLive(W, 'join conflict');
   W.r.dispose();
 }
