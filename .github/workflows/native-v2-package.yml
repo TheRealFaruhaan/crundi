@@ -14,6 +14,11 @@ on:
     branches: ['factory/replace-electron-with-the-native-client-*']
     paths: ['native-v2/**', 'worker/**', 'src/**', 'package.json', 'package-lock.json', '.github/workflows/native-v2-package.yml']
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'The release to attach the installers to (empty: build and test only)'
+        type: string
+        default: ''
   workflow_call:
     inputs:
       tag:
@@ -23,6 +28,11 @@ on:
 
 permissions:
   contents: write
+
+# The upgrade tests start from the last Electron release, named here: once a
+# native release is the latest, "latest" has no Electron installers to start from.
+env:
+  ELECTRON_TAG: v1.21.7
 
 jobs:
   windows:
@@ -106,7 +116,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/electron" --pattern 'Crundi-Setup-*.exe' --pattern 'Crundi-Client-Setup-*.exe'
+          gh release download "$ELECTRON_TAG" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/electron" --pattern 'Crundi-Setup-*.exe' --pattern 'Crundi-Client-Setup-*.exe'
           ls -la "$RUNNER_TEMP/electron"
 
       - name: Upgrade test (all-in-one)
@@ -190,7 +200,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           R="$RUNNER_TEMP/electron"
-          gh release download --repo "$GITHUB_REPOSITORY" --dir "$R" --pattern 'Crundi-*-linux-x64.deb'
+          gh release download "$ELECTRON_TAG" --repo "$GITHUB_REPOSITORY" --dir "$R" --pattern 'Crundi-*-linux-x64.deb'
           V=$(node -p "process.versions.node")
           curl -fsSL -o "$R/node-v$V-linux-x64.tar.xz" "https://nodejs.org/dist/v$V/node-v$V-linux-x64.tar.xz"
           ls -la "$R"
