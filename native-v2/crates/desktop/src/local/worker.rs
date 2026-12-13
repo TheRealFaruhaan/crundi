@@ -116,6 +116,7 @@ pub fn start() {
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(windows)] { use std::os::windows::process::CommandExt; cmd.creation_flags(0x0800_0000); }
     let mut child = match cmd.spawn() { Ok(c) => c, Err(e) => { set_state(json!({ "state": "error", "detail": e.to_string() })); return; } };
+    crundi_browser_link::proc::tie_to_app(&child, "worker");
     let run = with(|w| { w.run += 1; w.stopping = false; w.retry_at = None; w.run });
     if let Some(o) = child.stdout.take() { std::thread::spawn(move || for l in BufReader::new(o).lines() { let Ok(l) = l else { break }; post(run, Ev::Out(l)); }); }
     if let Some(e) = child.stderr.take() { std::thread::spawn(move || for l in BufReader::new(e).lines() { let Ok(l) = l else { break }; post(run, Ev::Err(l)); }); }

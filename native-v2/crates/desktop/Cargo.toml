@@ -18,6 +18,7 @@ crundi-theme.workspace = true
 crundi-widgets.workspace = true
 crundi-shell.workspace = true
 crundi-webview.workspace = true
+crundi-browser-link.workspace = true
 crundi-workbench.workspace = true
 crundi-chat.workspace = true
 crundi-workspace.workspace = true

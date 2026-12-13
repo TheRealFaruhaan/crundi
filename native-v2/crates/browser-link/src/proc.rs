@@ -84,6 +84,23 @@ fn spawn_os(mut cmd: Command) -> io::Result<Spawned> {
     Ok(Spawned { child, send: crate::ipc::pipe::sender(stdin), recv: crate::ipc::pipe::receiver(stdout) })
 }
 
+/// Put another child of the app in the app's job (the bundled server, the
+/// worker), so Windows ends it with the app however the app ends: a crash,
+/// a closed console, the updater replacing it. Elsewhere nothing to do (the
+/// caller stops it on quit as before).
+pub fn tie_to_app(child: &std::process::Child, what: &str) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawHandle;
+        let job = job();
+        if job.is_null() { return; }
+        let ok = unsafe { windows_sys::Win32::System::JobObjects::AssignProcessToJobObject(job, child.as_raw_handle() as _) };
+        if ok == 0 { eprintln!("[native] the {what} is not in the app's job: {}", io::Error::last_os_error()); }
+    }
+    #[cfg(not(windows))]
+    { let _ = (child, what); }
+}
+
 /// The app's job object (made once, kept open for the app's life: when the
 /// app ends, however it ends, Windows closes it and kills what is in it).
 #[cfg(windows)]

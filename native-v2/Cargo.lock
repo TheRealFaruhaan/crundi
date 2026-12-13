@@ -1936,6 +1936,7 @@ dependencies = [
  "bzip2 0.5.2",
  "chrono",
  "cpal",
+ "crundi-browser-link",
  "crundi-chat",
  "crundi-core",
  "crundi-operations",
