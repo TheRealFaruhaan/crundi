@@ -324,7 +324,7 @@ jobs:
     # Unsigned, like the installers.
     name: Worker (${{ matrix.label }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 55
     strategy:
       fail-fast: false
       matrix:
@@ -382,9 +382,9 @@ jobs:
         run: |
           TAG="${{ inputs.tag }}"
           [ -n "$TAG" ] || TAG="${GITHUB_REF_NAME}"
-          for attempt in $(seq 1 60); do
+          for attempt in $(seq 1 180); do  # up to 30 min: the Release tests take ~20
             gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 && break
-            [ "$attempt" -eq 60 ] && { echo "The release $TAG never appeared."; exit 1; }
+            [ "$attempt" -eq 180 ] && { echo "The release $TAG never appeared."; exit 1; }
             sleep 10
           done
           node scripts/release-upload.mjs --tag "$TAG" --repo "$GITHUB_REPOSITORY" --upload out/*
@@ -398,7 +398,7 @@ jobs:
     needs: [worker]
     if: startsWith(github.ref, 'refs/tags/v') || inputs.publish
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -442,9 +442,9 @@ jobs:
         run: |
           TAG="${{ inputs.tag }}"
           [ -n "$TAG" ] || TAG="${GITHUB_REF_NAME}"
-          for attempt in $(seq 1 60); do
+          for attempt in $(seq 1 180); do  # up to 30 min: the Release tests take ~20
             gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 && break
-            [ "$attempt" -eq 60 ] && { echo "The release $TAG never appeared."; exit 1; }
+            [ "$attempt" -eq 180 ] && { echo "The release $TAG never appeared."; exit 1; }
             sleep 10
           done
           # The .exe already went up from its own job; its signature goes now.
@@ -457,7 +457,7 @@ jobs:
     runs-on: ubuntu-latest
     # A job that hangs should die in minutes, not burn six hours of the
     # default. A test with an unbounded scan hung every Windows job here.
-    timeout-minutes: 25
+    timeout-minutes: 50
     steps:
       # Only for scripts/release-upload.mjs (the upload and its check).
       - uses: actions/checkout@v4
@@ -497,12 +497,12 @@ jobs:
           # won it, 1.9.4 lost and every upload failed with "release not found",
           # publishing a version with no Linux tarball and no client installer.
           # The updater then offers an update it cannot install.
-          for attempt in $(seq 1 60); do
+          for attempt in $(seq 1 180); do  # up to 30 min: the Release tests take ~20
             if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
               echo "release $TAG exists (after ${attempt} check(s))"
               break
             fi
-            if [ "$attempt" -eq 60 ]; then
+            if [ "$attempt" -eq 180 ]; then
               echo "The release $TAG never appeared — the Release workflow must have failed."
               exit 1
             fi
