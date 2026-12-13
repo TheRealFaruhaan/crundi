@@ -65,6 +65,8 @@ pub struct InfoView {
     sb_ok: bool,
     sb_problems: Vec<String>,
     sb_fix: bool,
+    /// False when the server cannot host collaborators at all (not Linux): no install hint then.
+    sb_supported: bool,
     people: Vec<Person>,
     picked: HashSet<String>,
     inv_name: String,
@@ -100,7 +102,7 @@ fn fresh(cx: &mut Context<InfoView>) -> InfoView {
     InfoView {
         shown: false, rendered: false, services: vec![], logs: vec![], logs_loading: true, page_list: ListState::new(0, ListAlignment::Top, T::INFO_LOGS_H), page_kinds: vec![], log_list: { let l = ListState::new(0, ListAlignment::Top, T::INFO_LOGS_H); l.set_follow_mode(FollowMode::Tail); l },
         facts: None, online: true, sys: None, maint: vec![], maint_state: "loading".into(), maint_busy: String::new(), armed: String::new(), arm_gen: 0,
-        collab_state: "loading".into(), sb_ok: false, sb_problems: vec![], sb_fix: false, people: vec![], picked: HashSet::new(),
+        collab_state: "loading".into(), sb_ok: false, sb_problems: vec![], sb_fix: false, sb_supported: true, people: vec![], picked: HashSet::new(),
         inv_name: String::new(), inv_tg: String::new(), inv_amount: "7".into(), inv_unit: 0, inv_limit: String::new(), inputs: None,
         tunnel: None, cred: None, git: None, copied: String::new(), poll: None, focus: cx.focus_handle(), dlg_scroll: ScrollHandle::new(), rows: None, slots: vec![], stale: false, stale_all: false, stale_kinds: vec![], log_rows: None, logs_moved: false,
     }
@@ -281,6 +283,7 @@ fn load_collab(cx: &mut App) {
         s.sb_ok = rules::ok(&sb);
         s.sb_problems = sb.get("problems").and_then(|x| x.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default();
         s.sb_fix = rules::flag(&sb, "canAutoFix");
+        s.sb_supported = sb.get("supported").and_then(|v| v.as_bool()) != Some(false);
         s.collab_state = "data".into();
     }));
 }
@@ -652,6 +655,7 @@ impl InfoView {
                 .child(div().text_size(T::TEXT_12).font_weight(T::W_SEMIBOLD).text_color(T::text()).child("Sandbox not set up. Invites are disabled and collaborator chats will not start until it is."))
                 .children(self.sb_problems.iter().map(|p| div().text_size(T::TEXT_12).text_color(T::text_secondary()).child(format!("•  {p}"))))
                 .child(if self.sb_fix { div().flex().child(w::button("sb-setup", "Set up sandbox").on_click(on("collab-sandbox-setup", String::new()))) }
+                    else if !self.sb_supported { div().text_size(T::TEXT_12).text_color(T::text_secondary()).child("Outside collaborators need Crundi running on Linux; this server cannot host them.") }
                     else { div().text_size(T::TEXT_12).text_color(T::text_secondary()).child("On the server run: sudo apt-get install -y bubblewrap socat") })
         });
         if self.people.is_empty() { d = d.part(|| quiet("Nobody outside has access right now.")); }

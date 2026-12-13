@@ -373,6 +373,7 @@ private fun SandboxNote(d: Collaborators, busy: Boolean, onSetup: () -> Unit) {
             Text("Sandbox not set up. Invites are disabled and collaborator chats will not start until it is.", style = CrundiType.Small.copy(color = CrundiColors.Yellow, fontWeight = FontWeight.SemiBold))
             for (p in sb.problems.ifEmpty { listOf("Could not check the sandbox") }) Text("• $p", style = CrundiType.Small)
             if (sb.canAutoFix) CrundiButton(if (busy) "Setting up…" else "Set up sandbox", onSetup, enabled = !busy, icon = "shield")
+            else if (!sb.supported) Text("Outside collaborators need Crundi running on Linux; this server cannot host them.", style = CrundiType.Small)
             else Text("On the server run: sudo apt-get install -y bubblewrap socat", style = CrundiType.Code.copy(fontSize = CrundiType.Small.fontSize))
         }
     }

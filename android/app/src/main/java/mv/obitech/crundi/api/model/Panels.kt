@@ -123,7 +123,7 @@ data class CollabInvite(
 )
 
 /** Can collaborators be given a sandboxed shell on this machine? */
-@Serializable data class SandboxStatus(val ok: Boolean = false, val supported: Boolean = false, val works: Boolean = false, val problems: List<String> = emptyList(), val canAutoFix: Boolean = false, val testError: String = "")
+@Serializable data class SandboxStatus(val ok: Boolean = false, val supported: Boolean = true, val works: Boolean = false, val problems: List<String> = emptyList(), val canAutoFix: Boolean = false, val testError: String = "")
 
 @Serializable data class Collaborators(val collaborators: List<CollabInvite> = emptyList(), val staleWorktrees: List<JsonElement> = emptyList(), val sandbox: SandboxStatus = SandboxStatus())
 

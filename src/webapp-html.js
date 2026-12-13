@@ -13662,7 +13662,9 @@ export function getWebappHtml(botUsername, appVersion = '') {
           + '<ul>' + (sb.problems || []).map(function (p) { return '<li>' + escHtml(p) + '</li>'; }).join('') + '</ul>'
           + (sb.canAutoFix
             ? '<button class="svc-btn" data-action="collab-sandbox-setup">Set up sandbox</button>'
-            : '<div>On the server run: <code>sudo apt-get install -y bubblewrap socat</code></div>')
+            : (sb.supported === false
+              ? '<div>Outside collaborators need Crundi running on Linux; this server cannot host them.</div>'
+              : '<div>On the server run: <code>sudo apt-get install -y bubblewrap socat</code></div>'))
           + '</div>';
       }
       if (!people.size) h += '<div class="sys-quiet">Nobody outside has access right now.</div>';

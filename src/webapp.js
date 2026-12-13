@@ -9746,32 +9746,51 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         // the same thing, which is both redundant and a wider door than the one
         // the user chose to open.
         console.log(`[webapp] Reachable at https://${config.tlsDomain} — not starting a tunnel`);
-      } else if (config.tunnelToken) {
-        const tunnelResult = startNamedTunnel(TUNNEL_KEY, config.tunnelToken, config.tunnelUrl);
-        if (!tunnelResult.ok) {
-          console.warn('[webapp] Named tunnel failed:', tunnelResult.error, '— running on localhost only');
-        } else {
-          try {
-            await waitForTunnel(TUNNEL_KEY, 30000);
-            tunnelUrl = config.tunnelUrl || null;
-            console.log(`[webapp] Named tunnel connected${tunnelUrl ? `: ${tunnelUrl}` : ''}`);
-          } catch (err) {
-            console.warn('[webapp] Named tunnel not ready:', err.message, '— running on localhost only');
-            stopTunnel(TUNNEL_KEY);
-          }
-        }
       } else {
-        const tunnelResult = startTunnel(TUNNEL_KEY, port);
-        if (!tunnelResult.ok) {
-          console.warn('[webapp] Tunnel failed:', tunnelResult.error, '— running on localhost only');
-        } else {
-          try {
-            tunnelUrl = await waitForTunnel(TUNNEL_KEY, 30000);
-            console.log(`[webapp] Tunnel ready: ${tunnelUrl}`);
-          } catch (err) {
-            console.warn('[webapp] Tunnel not ready:', err.message, '— running on localhost only');
-            stopTunnel(TUNNEL_KEY);
+        // A public tunnel to a server nobody has claimed yet would hand it to
+        // whoever opens the URL first (no sign-in method: the first visitor
+        // sets one up). So the tunnel waits until a sign-in method exists:
+        // set up locally (the PC app's window, localhost), it opens then.
+        const openTunnel = async () => {
+          if (config.tunnelToken) {
+            const tunnelResult = startNamedTunnel(TUNNEL_KEY, config.tunnelToken, config.tunnelUrl);
+            if (!tunnelResult.ok) {
+              console.warn('[webapp] Named tunnel failed:', tunnelResult.error, '— running on localhost only');
+            } else {
+              try {
+                await waitForTunnel(TUNNEL_KEY, 30000);
+                tunnelUrl = config.tunnelUrl || null;
+                console.log(`[webapp] Named tunnel connected${tunnelUrl ? `: ${tunnelUrl}` : ''}`);
+              } catch (err) {
+                console.warn('[webapp] Named tunnel not ready:', err.message, '— running on localhost only');
+                stopTunnel(TUNNEL_KEY);
+              }
+            }
+          } else {
+            const tunnelResult = startTunnel(TUNNEL_KEY, port);
+            if (!tunnelResult.ok) {
+              console.warn('[webapp] Tunnel failed:', tunnelResult.error, '— running on localhost only');
+            } else {
+              try {
+                tunnelUrl = await waitForTunnel(TUNNEL_KEY, 30000);
+                console.log(`[webapp] Tunnel ready: ${tunnelUrl}`);
+              } catch (err) {
+                console.warn('[webapp] Tunnel not ready:', err.message, '— running on localhost only');
+                stopTunnel(TUNNEL_KEY);
+              }
+            }
           }
+        };
+        if (!authConfig.isOpen()) await openTunnel();
+        else {
+          console.log('[webapp] Tunnel waits until a sign-in method is set up (an unclaimed server is not published)');
+          const wait = setInterval(() => {
+            if (authConfig.isOpen()) return;
+            clearInterval(wait);
+            console.log('[webapp] A sign-in method is set up: opening the tunnel');
+            openTunnel().catch((err) => console.warn('[webapp] Tunnel failed:', err.message));
+          }, 3000);
+          wait.unref?.();
         }
       }
 

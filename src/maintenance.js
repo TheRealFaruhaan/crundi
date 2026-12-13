@@ -74,16 +74,39 @@ async function dockerReclaimable(type) {
   return null;
 }
 
+/**
+ * Total bytes of a directory by walking it in Node (Windows, where a
+ * PowerShell Get-ChildItem -Recurse per folder took longer than the client
+ * waits). 0 when it does not exist; null past [budgetMs].
+ */
+async function walkSize(root, budgetMs = 20000) {
+  const { readdir, stat } = await import('node:fs/promises');
+  const end = Date.now() + budgetMs;
+  try { await stat(root); } catch { return 0; }
+  let total = 0;
+  const stack = [root];
+  while (stack.length) {
+    if (Date.now() > end) return null;
+    const dir = stack.pop();
+    let entries;
+    try { entries = await readdir(dir, { withFileTypes: true }); } catch { continue; }
+    const files = [];
+    for (const e of entries) {
+      const p = join(dir, e.name);
+      if (e.isDirectory()) stack.push(p);
+      else if (e.isFile()) files.push(p);
+    }
+    for (let i = 0; i < files.length; i += 64) {
+      const sizes = await Promise.all(files.slice(i, i + 64).map((f) => stat(f).then((x) => x.size, () => 0)));
+      for (const n of sizes) total += n;
+    }
+  }
+  return total;
+}
+
 /** Total bytes of a directory. Returns null when it cannot be measured. */
 async function dirSize(path, sudo) {
-  if (isWindows) {
-    const ps = 'if (Test-Path -LiteralPath "' + path + '") { (Get-ChildItem -LiteralPath "' + path
-      + '" -Recurse -File -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum } else { 0 }';
-    const r = await run('powershell', ['-NoProfile', '-Command', ps], 60000);
-    if (!r.ok) return null;
-    const n = parseInt(String(r.stdout).trim(), 10);
-    return Number.isFinite(n) ? n : 0;
-  }
+  if (isWindows) return walkSize(path);
   const args = sudo ? ['-n', 'du', '-sb', path] : ['-sb', path];
   const r = await run(sudo ? 'sudo' : 'du', args, 60000);
   if (!r.ok) return null;
@@ -308,7 +331,9 @@ export async function listTasks() {
     // A probe of null means "not on this machine" — no docker, no Go, no pip.
     // Those are dropped below rather than shown as a column of dead buttons.
     let bytes = null;
-    try { bytes = await t.probe(); } catch { bytes = null; }
+    // At most 25 s a probe: the client gives up on the whole list at 60 s, and
+    // one slow folder must not cost every other row (a slow probe is dropped).
+    try { bytes = await Promise.race([t.probe(), new Promise((r) => setTimeout(() => r(null), 25000).unref?.())]); } catch { bytes = null; }
     let details = [];
     if (t.details && bytes != null) {
       try { details = await t.details(); } catch { details = []; }

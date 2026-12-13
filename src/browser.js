@@ -404,7 +404,10 @@ if (typeof process.on === 'function') {
 
 function resetIdleTimer(key) {
   const inst = instFor(key);
-  if (!inst) return;
+  // Drawer tabs are the person's, never idle-closed (see the drawer section
+  // below). instFor gives them a throwaway record each call, so a timer here
+  // could never be cleared and closed the tab 10 minutes after any tool call.
+  if (!inst || inst.drawer) return;
   inst.lastActivityAt = Date.now();
   if (inst.idleTimer) clearTimeout(inst.idleTimer);
   inst.idleTimer = setTimeout(() => {
