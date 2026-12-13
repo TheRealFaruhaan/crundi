@@ -28,6 +28,23 @@ fn main() {
     crundi_webview::init_process();
     // The log: stderr and crundi.log in the config folder (Electron's), with the boot lines.
     crundi_shell::lifecycle::init_log("info,wgpu_core=warn,wgpu_hal=warn,naga=warn,zbus=off");
+    // A panic is written to crundi.log before the process ends: a windowed
+    // app on Windows has no console, so its message would otherwise be lost
+    // (only "exception 0xc0000409" in the Event Viewer).
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let at = info.location().map(|l| format!(" at {}:{}", l.file(), l.line())).unwrap_or_default();
+        let what = info.payload().downcast_ref::<&str>().map(|s| s.to_string())
+            .or_else(|| info.payload().downcast_ref::<String>().cloned()).unwrap_or_else(|| "(no message)".into());
+        let bt = std::backtrace::Backtrace::force_capture();
+        // Straight to the file, not through log_line's lock (the panic may be under it).
+        use std::io::Write as _;
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(crundi_shell::lifecycle::log_path()) {
+            let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+            let _ = writeln!(f, "[unix ms {ms}] [panic] {what}{at}\n{bt}");
+        }
+        default_hook(info);
+    }));
     // One copy at a time (requestSingleInstanceLock): a second launch shows the first's window and goes.
     if !crundi_shell::lifecycle::claim() {
         crundi_shell::lifecycle::log_line("[lifecycle] Another instance is running; showing it");

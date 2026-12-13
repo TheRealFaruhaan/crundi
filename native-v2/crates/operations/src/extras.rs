@@ -225,7 +225,8 @@ impl AddProject {
         let mk = |ph: &'static str, window: &mut Window, cx: &mut Context<Self>| cx.new(|cx| w::InputState::new(window, cx).placeholder(ph));
         let (name, alias, path, dname) = (mk("my-project", window, cx), mk("my-project", window, cx), mk("C:\\Projects\\my-project", window, cx), mk("My Project", window, cx));
         let subs = [&name, &alias, &path, &dname].into_iter().map(|i| cx.subscribe_in(i, window, |_, _, ev: &w::InputEvent, window, cx| {
-            if let w::InputEvent::PressEnter { .. } = ev { add(window, cx); }
+            // Deferred: add() reads and updates this dialog, which is mid-update here (GPUI panics).
+            if let w::InputEvent::PressEnter { .. } = ev { window.defer(cx, |window, cx| add(window, cx)); }
         })).collect();
         let first = if single { name.clone() } else { alias.clone() };
         first.update(cx, |s, cx| s.focus(window, cx));
@@ -250,8 +251,8 @@ impl Render for AddProject {
                 .child(label("PATH")).child(w::input(&self.path))
                 .child(label("DISPLAY NAME (OPTIONAL)")).child(w::input(&self.dname)))
             .child(div().flex().justify_end().gap(T::SP_10).pt(T::SP_16)
-                .child(w::button("ap-cancel", "Cancel").on_click(cx.listener(|_, _, window, cx| close_add(window, cx))))
-                .child(w::disabled(w::primary("ap-add", "Add"), self.busy).on_click(cx.listener(|_, _, window, cx| add(window, cx)))))
+                .child(w::button("ap-cancel", "Cancel").on_click(cx.listener(|_, _, window, cx| window.defer(cx, |window, cx| close_add(window, cx)))))
+                .child(w::disabled(w::primary("ap-add", "Add"), self.busy).on_click(cx.listener(|_, _, window, cx| window.defer(cx, |window, cx| add(window, cx))))))
             // The ask layer (the missing folder's confirm) over the dialog,
             // unless an operations tab draws it already.
     }
