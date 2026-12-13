@@ -1,0 +1,1530 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crundi, Factory redesign</title>
+<!-- States: #list, #editor, #run, #detail. Desktop 1920 x 947, phone 390 x 844. Mockup only, nothing is wired. -->
+<style>
+  @font-face { font-family: "Geist"; src: url(fonts/geist.woff2) format("woff2"); font-weight: 100 900; font-display: block; }
+  @font-face { font-family: "Geist Mono"; src: url(fonts/geist-mono.woff2) format("woff2"); font-weight: 100 900; font-display: block; }
+  :root {
+    --bg0: #0e0f11;  --bg1: #141518;  --bg2: #1a1b1f;  --bg3: #212226;
+    --line: rgba(230,232,238,.07);  --line-2: rgba(230,232,238,.12);
+    --t1: #e7e8eb;  --t2: #a2a4ac;  --t3: #6b6e77;
+    --accent: #8b8ef5;
+    --ok: #5fb98a;  --warn: #d6a24a;  --bad: #d0736c;  --warn-dim: rgba(214,162,74,.14);
+    --r-ctl: 8px;  --r-card: 12px;  --r-panel: 12px;  --r-sheet: 16px;
+    --shadow-float: 0 12px 32px rgba(0,0,0,.45);
+    --sans: "Geist", ui-sans-serif, system-ui, sans-serif;
+    --mono: "Geist Mono", ui-monospace, "Cascadia Code", monospace;
+    --ease: cubic-bezier(.2,.7,.2,1);  --t-fast: 120ms;  --t-enter: 180ms;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body { background: var(--bg0); color: var(--t1); font: 400 13px/1.5 var(--sans); -webkit-font-smoothing: antialiased; overflow: hidden; }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; text-align: left; }
+  .ic { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+  .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* ---------- shell: copied from workbench-alt-controls.html ---------- */
+  .app { display: grid; grid-template-columns: 56px 1fr; grid-template-rows: 44px 1fr; height: 100vh; }
+  .top { grid-column: 1 / -1; display: flex; align-items: center; gap: 16px; padding: 0 16px 0 0; border-bottom: 1px solid var(--line); }
+  .brand { width: 56px; display: grid; place-items: center; }
+  .cru-logo { position: relative; width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; }
+  .cru-logo:hover { background: var(--bg2); }
+  .crumb { display: flex; align-items: center; gap: 8px; }
+  .crumb .name { font-weight: 500; }
+  .crumb .sep { color: var(--t3); }
+  .proj { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border-radius: var(--r-ctl); }
+  .proj:hover { background: var(--bg2); }
+  .proj .ic { width: 14px; height: 14px; color: var(--t3); }
+  .search { margin-left: 16px; display: flex; align-items: center; gap: 8px; width: 320px; height: 28px; padding: 0 8px; border-radius: var(--r-ctl); background: var(--bg1); border: 1px solid var(--line); color: var(--t3); }
+  .search .ic { width: 14px; height: 14px; }
+  .kbd { margin-left: auto; font: 500 11px/1 var(--mono); color: var(--t3); padding: 3px 5px; border-radius: 4px; border: 1px solid var(--line-2); border-bottom-width: 2px; }
+  .spacer { flex: 1; }
+  .usage { display: flex; align-items: center; gap: 4px; }
+  .meter { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; border-radius: var(--r-ctl); color: var(--t3); font-size: 12px; }
+  .meter:hover { background: var(--bg2); }
+  .meter .mv { color: var(--t1); }
+  .meter .pv { white-space: nowrap; }
+  .meter .pv.ahead { color: #e39a3b; }
+  .meter .pv.under, .meter .rs { color: var(--t3); }
+  .meter .ms { display: none; }
+  .ptrack { position: relative; }
+  .ptrack .pace { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--t1); }
+  .ptrack.segs { display: flex; gap: 2px; }
+  .ptrack.segs[data-n="7"] { width: 112px; } .ptrack.segs[data-n="5"] { width: 80px; }
+  .ptrack.segs .sg { position: relative; flex: 1; height: 6px; border-radius: 2px; background: var(--bg3); overflow: hidden; }
+  .ptrack.segs .sg i { position: absolute; top: 0; bottom: 0; }
+  .ptrack.segs .sg .u { background: var(--t2); }
+  .conn { display: flex; align-items: center; gap: 8px; color: var(--t2); font-size: 12px; padding-left: 16px; border-left: 1px solid var(--line); }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); flex: none; }
+
+  .rail { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 0; border-right: 1px solid var(--line); }
+  .rp { position: relative; width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; font: 500 11px/1 var(--mono); color: var(--t2); background: var(--bg1); border: 1px solid var(--line); }
+  .rp:hover { background: var(--bg2); color: var(--t1); }
+  .rp.on { background: var(--bg3); color: var(--t1); border-color: var(--line-2); }
+  .rp.on::before { content: ""; position: absolute; left: -10px; top: 8px; bottom: 8px; width: 2px; border-radius: 2px; background: var(--t1); }
+  .rp .st { position: absolute; right: -2px; bottom: -2px; width: 8px; height: 8px; border-radius: 50%; border: 2px solid var(--bg0); }
+  .rp .st.run { background: var(--ok); } .rp .st.wait { background: var(--warn); }
+  .rail .grow { flex: 1; }
+  .rail .add { color: var(--t3); background: none; border-style: dashed; }
+  .inbox { position: relative; width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; color: var(--t2); }
+  .inbox .n { position: absolute; top: 2px; right: 0; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--t1); color: var(--bg0); font: 500 10px/16px var(--mono); text-align: center; }
+
+  .main { display: grid; grid-template-rows: 40px 1fr; min-width: 0; min-height: 0; }
+  .tabs { display: flex; align-items: center; gap: 2px; padding: 0 12px; border-bottom: 1px solid var(--line); overflow: hidden; }
+  .tab { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 10px; border-radius: var(--r-ctl); color: var(--t2); white-space: nowrap; }
+  .tab .ic { width: 15px; height: 15px; color: var(--t3); }
+  .tab:hover { background: var(--bg2); color: var(--t1); }
+  .tab.on { background: var(--bg3); color: var(--t1); box-shadow: inset 0 1px 0 rgba(255,255,255,.04); }
+  .tab.on .ic { color: var(--t1); }
+  .tab.plus { padding: 0 6px; color: var(--t3); }
+  .tabs .group-label { white-space: nowrap; margin-left: auto; padding: 0 8px 0 16px; color: var(--t3); font-size: 12px; border-left: 1px solid var(--line); height: 20px; display: flex; align-items: center; }
+
+  .panel { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg1); border: 1px solid var(--line); border-radius: var(--r-panel); overflow: hidden; }
+  .ph { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 8px 0 12px; border-bottom: 1px solid var(--line); flex: none; }
+  .ph > .ic { color: var(--t3); }
+  .ph .title { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ph .kind { color: var(--t3); font-size: 12px; }
+  .ph .tools { margin-left: auto; display: flex; align-items: center; gap: 2px; }
+  .ib { width: 28px; height: 28px; border-radius: var(--r-ctl); display: grid; place-items: center; color: var(--t3); transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
+  .ib:hover { background: var(--bg3); color: var(--t1); }
+  .ib .ic { width: 14px; height: 14px; }
+  .ib.sm { width: 24px; height: 24px; }
+  .ib.sm .ic { width: 13px; height: 13px; }
+
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 32px; padding: 0 12px; border-radius: var(--r-ctl); border: 1px solid var(--line-2); background: var(--bg2); color: var(--t1); font-weight: 500; white-space: nowrap; transition: background-color var(--t-fast) var(--ease); }
+  .btn:hover { background: var(--bg3); }
+  .btn:active { transform: scale(.98); }
+  .btn .ic { width: 14px; height: 14px; }
+  .btn.primary { background: var(--t1); color: var(--bg0); border-color: transparent; }
+  .btn.primary:hover { background: #fff; }
+  .btn.ghost { background: none; border-color: transparent; color: var(--t2); }
+  .btn.ghost:hover { background: var(--bg3); color: var(--t1); }
+  .btn.danger { color: #e0a19b; }
+  .btn.sm { height: 28px; padding: 0 10px; font-size: 12px; }
+  .btn.full { width: 100%; }
+  .seg { display: inline-flex; padding: 2px; gap: 2px; border-radius: var(--r-ctl); background: var(--bg0); border: 1px solid var(--line); }
+  .seg button { height: 24px; padding: 0 10px; border-radius: 6px; color: var(--t2); font-size: 12px; display: inline-flex; align-items: center; gap: 6px; }
+  .seg button.on { background: var(--bg3); color: var(--t1); }
+  .seg button .ic { width: 13px; height: 13px; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border-radius: 6px; background: var(--bg3); color: var(--t2); font-size: 12px; white-space: nowrap; }
+  .pill.sel { background: var(--bg2); border: 1px solid var(--line-2); color: var(--t1); }
+  .pill .ic { width: 12px; height: 12px; color: var(--t3); }
+  @keyframes live { 50% { opacity: .35; } }
+  .live { animation: live 1.6s var(--ease) infinite; }
+  .spin { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--line-2); border-top-color: var(--t1); animation: sp .9s linear infinite; flex: none; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .live, .spin { animation: none; } }
+
+  /* ---------- factory: shared pieces (prefix fx-) ---------- */
+  .fx-screen { display: none; min-height: 0; min-width: 0; }
+  .st-bench .fx-benchv, .st-list .fx-list, .st-editor .fx-editor, .st-run .fx-run, .st-detail .fx-detail { display: flex; }
+  .fx-dot { width: 6px; height: 6px; border-radius: 50%; flex: none; background: var(--t3); }
+  .fx-dot.ok { background: var(--ok); } .fx-dot.warn { background: var(--warn); } .fx-dot.bad { background: var(--bad); }
+  .fx-dot.done { background: var(--t3); }
+  .fx-dot.idle { background: none; box-shadow: inset 0 0 0 1.5px var(--t3); }
+  .fx-muted { color: var(--t3); }
+  .fx-t2 { color: var(--t2); }
+  .fx-h { display: flex; align-items: center; gap: 8px; color: var(--t2); font-size: 12px; margin: 0 0 8px; }
+  .fx-h .n { color: var(--t3); }
+  .fx-h .ic { width: 12px; height: 12px; color: var(--t3); }
+  .fx-h .r { margin-left: auto; }
+  .fx-lede { color: var(--t2); font-size: 12.5px; line-height: 1.6; max-width: 52ch; }
+
+  /* view bar: the factory's own header row under the tabs */
+  .fx-bar { display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 12px 0 16px; border-bottom: 1px solid var(--line); flex: none; }
+  .fx-bar .crumbs { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .fx-bar .crumbs .c1 { color: var(--t2); }
+  .fx-bar .crumbs .sep { color: var(--t3); }
+  .fx-bar .crumbs .c2 { font-weight: 500; white-space: nowrap; }
+  .fx-bar .crumbs .ic { width: 15px; height: 15px; color: var(--t3); }
+  .fx-bar .sp { flex: 1; }
+  .fx-bar .meta { display: flex; align-items: center; gap: 16px; color: var(--t3); font-size: 12px; white-space: nowrap; }
+  .fx-bar .meta b { font-weight: 400; color: var(--t1); }
+  .fx-bar .vsep { width: 1px; height: 20px; background: var(--line); }
+
+  /* ---------- 0. the workbench: the Factory panel beside the Director's chat ---------- */
+  .st-bench .fx-benchv { display: flex; flex-direction: column; }
+  .fx-bgrid { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, .9fr); gap: 8px; padding: 8px; }
+  .fx-bgrid .panel.focus { border-color: var(--line-2); }
+  .fx-bgrid .fx-chat { border: 0; background: none; flex: 1; }
+  .fx-bgrid .fx-chat > .ph { display: none; }
+  .fx-fp { flex: 1; min-height: 0; overflow: hidden; padding: 12px; }
+  .fx-fp .fx-pwait { margin-bottom: 12px; }
+  .fx-fp .fx-pwait .h, .fx-fp .fx-pwait .it b { font-size: 13px; }
+  .fx-fp .fx-pwait .it { min-height: 48px; }
+  .fx-fp .fx-pwait .it .btn { height: 28px; }
+  .fx-fp .fx-pstats b { font-size: 13px; }
+  .fx-fp .fx-tn { min-height: 44px; }
+  .fx-fp .fx-tn .nm { font-size: 13px; }
+  .fx-fp .fx-tn .sb { font-size: 12px; }
+  .fx-fhd { display: flex; align-items: center; gap: 8px; height: 32px; color: var(--t2); font-size: 12px; }
+  .fx-fhd .n { color: var(--t3); }
+  .fx-fhd .r { margin-left: auto; display: flex; gap: 2px; }
+  .fx-ffoot { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--line); flex: none; }
+  .fx-ffoot .sp { flex: 1; }
+  .fx-kb { padding: 12px; flex: 1; overflow: hidden; }
+  .fx-kb .card { background: var(--bg2); border: 1px solid var(--line); border-radius: var(--r-card); padding: 12px; margin-bottom: 8px; }
+  .fx-kb .card h4 { font-weight: 500; font-size: 13px; line-height: 1.45; margin-bottom: 4px; }
+  .fx-kb .card p { color: var(--t2); font-size: 12.5px; line-height: 1.55; }
+  .fx-kb .card .meta { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: var(--t3); font-size: 12px; }
+  .fx-kb .card .meta .run { color: var(--t2); }
+  .fx-kb .card .meta .run .fx-dot { display: inline-block; margin-right: 6px; vertical-align: 1px; }
+  .fx-kb .col-h { display: flex; align-items: baseline; gap: 8px; padding: 4px 4px 8px; font-weight: 500; }
+  .fx-kb .col-h .n { color: var(--t3); font-size: 12px; font-weight: 400; }
+
+  .fx-fcv { display: none; flex: 1; min-height: 0; flex-direction: column; }
+  .fx-fcv .fx-canvas { flex: 1; }
+  .fx-view button { gap: 6px; }
+  .st-bench:not(.st-canvas) .fx-view .v-tree, .st-canvas .fx-view .v-canvas { background: var(--bg3); color: var(--t1); }
+  .st-canvas .fx-bgrid { grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); }
+  .st-canvas .fx-bgrid > .panel:nth-child(3) { display: none; }
+  .st-canvas .fx-fp { display: none; }
+  .st-canvas .fx-fcv { display: flex; }
+  #stageBench { transform-origin: 0 0; }
+  #benchCanvasWrap .fx-zoom { top: 8px; bottom: auto; }
+  @media (max-width: 640px) { .fx-view { display: none; } }
+
+  /* ---------- 1. factories list ---------- */
+  .fx-list { flex-direction: column; }
+  .fx-list .fx-cols { flex: 1; min-height: 0; display: grid; grid-template-columns: 420px minmax(0, 1fr) 400px; gap: 8px; padding: 8px; }
+  .fx-list .panel .body { flex: 1; min-height: 0; overflow: hidden; padding: 16px; }
+  .fx-start .fx-lede { margin-bottom: 20px; }
+  .fx-field { margin-bottom: 16px; }
+  .fx-field > label { display: block; color: var(--t2); font-size: 12px; margin-bottom: 8px; }
+  .fx-field > label .fx-muted { margin-left: 4px; }
+  .fx-input { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 8px 0 12px; border-radius: var(--r-ctl); background: var(--bg2); border: 1px solid var(--line-2); }
+  .fx-input .ic { width: 14px; height: 14px; color: var(--t3); }
+  .fx-input .v { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fx-input .x { color: var(--t3); font-size: 12px; }
+  .fx-area { min-height: 132px; padding: 12px; border-radius: var(--r-card); background: var(--bg2); border: 1px solid var(--line-2); color: var(--t1); font-size: 12.5px; line-height: 1.6; }
+  .fx-area .fx-muted { display: block; margin-top: 8px; font-size: 12px; }
+  .fx-opts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 20px; }
+  .fx-opt { padding: 8px 12px; border-radius: var(--r-ctl); border: 1px solid var(--line); }
+  .fx-opt .k { color: var(--t3); font-size: 12px; }
+  .fx-opt .v { display: flex; align-items: center; gap: 6px; margin-top: 2px; }
+  .fx-opt .v .ic { width: 12px; height: 12px; color: var(--t3); margin-left: auto; }
+  .fx-check { display: flex; gap: 8px; align-items: flex-start; color: var(--t2); font-size: 12.5px; margin-bottom: 20px; }
+  .fx-box { width: 16px; height: 16px; border-radius: 4px; border: 1px solid var(--line-2); flex: none; margin-top: 2px; display: grid; place-items: center; }
+  .fx-box.on { background: var(--t1); border-color: var(--t1); color: var(--bg0); }
+  .fx-box .ic { width: 12px; height: 12px; stroke-width: 2; }
+  .fx-after { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--t3); font-size: 12px; line-height: 1.6; }
+  .fx-after .mono { color: var(--t2); }
+
+  .fx-saved { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 24px; }
+  .fx-fcard { padding: 12px; border-radius: var(--r-card); background: var(--bg2); border: 1px solid var(--line); }
+  .fx-fcard:hover { background: var(--bg3); }
+  .fx-fcard.sel { border-color: var(--line-2); box-shadow: inset 0 0 0 1px var(--accent); }
+  .fx-fcard .t { display: flex; align-items: center; gap: 8px; font-weight: 500; }
+  .fx-fcard .t .ic { width: 14px; height: 14px; color: var(--warn); }
+  .fx-fcard .t .e { margin-left: auto; }
+  .fx-fcard p { color: var(--t2); font-size: 12.5px; line-height: 1.55; margin: 4px 0 12px; }
+  .fx-fcard .m { display: flex; align-items: center; gap: 16px; color: var(--t3); font-size: 12px; }
+  .fx-fcard .m .mono { color: var(--t2); }
+  .fx-fcard .m .last { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
+  .fx-depts { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 12px; }
+  .fx-depts span { height: 22px; padding: 0 8px; border-radius: 6px; border: 1px dashed rgba(139,142,245,.4); color: var(--t2); font-size: 11.5px; display: inline-flex; align-items: center; }
+
+  .fx-runs { display: flex; flex-direction: column; }
+  .fx-rhead, .fx-run-row { display: grid; grid-template-columns: 16px 92px minmax(0, 1.3fr) minmax(0, 1.6fr) 104px 72px 72px 20px; align-items: center; gap: 12px; padding: 0 8px; }
+  .fx-rhead { height: 28px; color: var(--t3); font-size: 12px; border-bottom: 1px solid var(--line); }
+  .fx-rhead .r, .fx-run-row .r { text-align: right; }
+  .fx-run-row { height: 44px; border-radius: var(--r-ctl); color: var(--t2); font-size: 12.5px; }
+  .fx-run-row:hover { background: var(--bg2); }
+  .fx-run-row.cur { background: var(--bg2); }
+  .fx-run-row .id { color: var(--t3); font-size: 12px; }
+  .fx-run-row .f { color: var(--t1); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fx-run-row .w { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fx-run-row .w.warn { color: var(--warn); }
+  .fx-run-row .w.bad { color: #e0a19b; }
+  .fx-run-row .ic { width: 13px; height: 13px; color: var(--t3); }
+  .fx-run-row .mono { font-size: 12px; }
+
+  .fx-trig { display: flex; gap: 12px; padding: 12px; border-radius: var(--r-card); background: var(--bg2); border: 1px solid var(--line); margin-bottom: 8px; }
+  .fx-trig > .ic { width: 14px; height: 14px; color: var(--t3); margin-top: 3px; }
+  .fx-trig .t { font-weight: 500; }
+  .fx-trig .d { color: var(--t2); font-size: 12px; margin-top: 2px; }
+  .fx-trig .d .mono { color: var(--t2); }
+  .fx-trig .n { color: var(--t3); font-size: 12px; margin-top: 8px; display: flex; gap: 12px; }
+  .fx-trig .s { margin-left: auto; align-self: flex-start; font-size: 12px; color: var(--t2); display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .fx-trig.off .t, .fx-trig.off .d { color: var(--t3); }
+  .fx-week { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); }
+  .fx-week .k { color: var(--t3); font-size: 12px; }
+  .fx-week .v { font: 500 18px/1.3 var(--mono); margin-top: 2px; }
+
+  .fx-list .fx-cols { grid-template-columns: 400px minmax(0, 1fr) minmax(0, 1fr) !important; }
+  .fx-stack { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+  .fx-ltools { display: flex; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); flex: none; }
+  .fx-input.sm { height: 28px; flex: 1; font-size: 12.5px; }
+  .fx-flist, .fx-rlist { flex: 1; min-height: 0; overflow: hidden; padding: 4px; }
+  .fx-lfoot { display: flex; align-items: center; height: 32px; padding: 0 12px; border-top: 1px solid var(--line); color: var(--t3); font-size: 12px; flex: none; }
+  .fx-lfoot .sp { flex: 1; }
+  .fx-fr { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; padding: 6px 8px; min-height: 44px; border-radius: var(--r-ctl); }
+  .fx-fr:hover { background: var(--bg2); }
+  .fx-fr > .ic { width: 14px; height: 14px; color: var(--t3); }
+  .fx-fr .nm { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fx-fr .sb { color: var(--t3); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fx-fr .last { display: inline-flex; align-items: center; gap: 6px; color: var(--t3); font-size: 12px; white-space: nowrap; }
+  .fx-fr.sel { background: var(--bg2); box-shadow: inset 2px 0 0 var(--accent); align-items: start; }
+  .fx-fr.sel > .ic { color: var(--warn); margin-top: 2px; }
+  .fx-fr .more { grid-column: 2 / -1; }
+  .fx-fr .more p { color: var(--t2); font-size: 12.5px; line-height: 1.55; margin: 2px 0 8px; }
+  .fx-fr .more .fx-depts { margin-bottom: 8px; }
+  .fx-fr .more .acts { display: flex; gap: 8px; margin-bottom: 4px; }
+  .fx-rr { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; gap: 0 12px; padding: 6px 8px; min-height: 44px; border-radius: var(--r-ctl); }
+  .fx-rr:hover { background: var(--bg2); }
+  .fx-rr .nm { display: flex; gap: 8px; align-items: baseline; min-width: 0; }
+  .fx-rr .nm b { font-weight: 500; white-space: nowrap; }
+  .fx-rr .nm .mono { color: var(--t3); font-size: 12px; }
+  .fx-rr .sb { color: var(--t2); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fx-rr .sb.warn { color: var(--warn); } .fx-rr .sb.bad { color: #e0a19b; }
+  .fx-rr .rt { text-align: right; color: var(--t3); font-size: 12px; line-height: 1.5; white-space: nowrap; }
+  .fx-rr .rt .mono { color: var(--t2); }
+  .fx-rr > .ic { width: 14px; height: 14px; color: var(--t3); }
+  .fx-rr.off .nm b, .fx-rr.off .sb { color: var(--t3); }
+
+  /* ---------- 2/3. flow canvas, shared by the editor and the run view ---------- */
+  .fx-editor, .fx-run { flex-direction: column; }
+  .fx-work { flex: 1; min-height: 0; display: grid; }
+  .fx-editor .fx-work { grid-template-columns: 208px minmax(0, 1fr) 380px; }
+  .fx-run .fx-work { grid-template-columns: minmax(0, 1fr) 420px; }
+  .fx-canvas { position: relative; overflow: hidden; background: var(--bg0); }
+  .fx-stage { position: absolute; left: 0; top: 0; width: 1284px; height: 800px; }
+  .fx-run .fx-stage { left: 64px; top: 4px; transform: scale(.95); transform-origin: 0 0; }
+  .fx-msgs { mask-image: linear-gradient(to bottom, transparent 0, #000 48px); }
+  .fx-stage svg.fx-wires { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  .fx-wires .w { fill: none; stroke: #575a62; stroke-width: 1.5; }
+  .fx-wires .w.ret { stroke: var(--accent); }
+  .fx-wires .w.fin { stroke: var(--ok); }
+  .fx-wires .w.err { stroke: var(--bad); stroke-dasharray: 4 4; }
+  .fx-wires .w.dim { opacity: .35; }
+  .fx-wires .w.hot { stroke-width: 2; }
+  .fx-wires .fr { fill: rgba(139,142,245,.05); stroke: rgba(139,142,245,.5); stroke-width: 1.5; stroke-dasharray: 6 4; }
+  .fx-wires .fr.dir { fill: rgba(214,162,74,.025); stroke: rgba(214,162,74,.45); }
+  .fx-wires .fr.err { stroke: rgba(208,115,108,.6); }
+
+  .fx-node { position: absolute; display: flex; align-items: center; gap: 8px; padding: 0 10px; border-radius: 10px; background: var(--bg2); border: 1px solid var(--line-2); }
+  .fx-node > .ic { width: 14px; height: 14px; color: var(--t3); }
+  .fx-node .tx { min-width: 0; flex: 1; }
+  .fx-node .nm { font-weight: 500; font-size: 12.5px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fx-node .sb { color: var(--t3); font-size: 11.5px; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fx-node .rt { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 11px; color: var(--t3); }
+  .fx-node.director { border-color: rgba(214,162,74,.45); }
+  .fx-node.director > .ic, .fx-node.director .role { color: var(--warn); }
+  .fx-node.manager > .ic, .fx-node.manager .role { color: var(--accent); }
+  .fx-node .role { font-size: 11px; font-weight: 500; line-height: 1.2; }
+  .fx-node.decide { border-radius: 8px; background: var(--bg1); }
+  .fx-node.decide > .ic { width: 12px; height: 12px; }
+  .fx-node.decide .nm { font-weight: 400; color: var(--t2); }
+  .fx-node .lim { font: 500 11px/1 var(--mono); color: var(--t2); padding: 3px 5px; border-radius: 4px; border: 1px solid var(--line-2); white-space: nowrap; }
+  .fx-node.ask { border-style: dashed; }
+  .fx-node.result { background: var(--bg1); }
+  .fx-node.result > .ic { color: var(--ok); }
+  .fx-node.sel { box-shadow: 0 0 0 1px var(--bg0), 0 0 0 3px var(--accent); }
+  .fx-node.err { border-color: rgba(208,115,108,.7); }
+  .fx-node .port { position: absolute; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--ok); background: var(--bg0); }
+
+  .fx-tag { position: absolute; transform: translate(-50%, -50%); height: 20px; padding: 0 6px; border-radius: 6px; background: var(--bg0); border: 1px solid var(--line-2); color: var(--t2); font-size: 11px; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
+  .fx-tag.ret { color: var(--accent); border-color: rgba(139,142,245,.35); }
+  .fx-tag.fin { color: var(--ok); border-color: rgba(95,185,138,.35); }
+  .fx-tag .mono { color: var(--t3); }
+  .fx-tag .fx-dot { width: 5px; height: 5px; }
+  .fx-tag.unread { color: var(--t1); border-color: var(--accent); }
+  .fx-tag.unread::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+  .fx-note { position: absolute; font-size: 11.5px; line-height: 1.45; color: var(--t3); }
+  .fx-note b { font-weight: 400; color: var(--accent); }
+
+  .fx-ftitle { position: absolute; }
+  .fx-fcol { position: absolute; z-index: 2; color: var(--accent); }
+  .fx-fcol:hover { color: var(--t1); }
+  .fx-tn .tg { cursor: pointer; }
+  .fx-ftitle .t { font-size: 13px; font-weight: 600; color: var(--accent); line-height: 1.3; }
+  .fx-ftitle .d { font-size: 12px; color: var(--t3); }
+  .fx-ftitle.dir .t { color: var(--warn); }
+
+  .fx-issue { position: absolute; display: flex; gap: 6px; align-items: flex-start; padding: 6px 8px; border-radius: 8px; background: #1e1716; border: 1px solid rgba(208,115,108,.45); color: #e0a19b; font-size: 11.5px; line-height: 1.4; z-index: 2; }
+  .fx-issue .ic { width: 12px; height: 12px; margin-top: 2px; }
+  .fx-issue.warn { background: #1d1a14; border-color: rgba(214,162,74,.4); color: var(--warn); }
+
+  /* a department drawn closed: its frame, its manager, its branches as chips */
+  .fx-dept { position: absolute; padding: 12px 12px 12px 16px; border-radius: 16px; border: 1.5px dashed rgba(139,142,245,.5); background: rgba(139,142,245,.05); }
+  .fx-dept .h { display: flex; align-items: center; gap: 8px; }
+  .fx-dept .h .ic { width: 14px; height: 14px; color: var(--accent); }
+  .fx-dept .h .t { font-weight: 600; color: var(--accent); }
+  .fx-dept .h .d { color: var(--t3); font-size: 12px; }
+  .fx-dept .h .ib { margin-left: auto; }
+  .fx-dept .b { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+  .fx-dept .chip { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border-radius: 6px; background: var(--bg2); border: 1px solid var(--line); color: var(--t2); font-size: 12px; white-space: nowrap; }
+  .fx-dept .chip .ic { width: 12px; height: 12px; color: var(--t3); }
+  .fx-dept .fin { margin-left: auto; color: var(--ok); font-size: 11.5px; display: inline-flex; align-items: center; gap: 6px; }
+  .fx-dept .fin i { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--ok); }
+  .fx-dept .wl { display: flex; align-items: center; gap: 6px; color: var(--warn); font-size: 12px; }
+  .fx-dept .wl .ic { width: 12px; height: 12px; }
+  .fx-dept.warn { border-color: rgba(214,162,74,.55); }
+  .fx-dept.idle { opacity: .6; }
+
+  .fx-legend { position: absolute; padding: 12px 16px; border-radius: var(--r-card); background: var(--bg1); border: 1px solid var(--line); display: grid; grid-template-columns: 1fr; gap: 8px; font-size: 12px; color: var(--t2); }
+  .fx-legend span { display: flex; align-items: center; gap: 8px; }
+  .fx-legend i { width: 24px; height: 0; border-top: 1.5px solid #575a62; flex: none; }
+  .fx-legend i.ret { border-color: var(--accent); } .fx-legend i.fin { border-color: var(--ok); }
+  .fx-legend i.fr { height: 12px; border: 1.5px dashed rgba(139,142,245,.5); border-radius: 4px; background: rgba(139,142,245,.05); }
+  .fx-legend .kb { font: 500 11px/1 var(--mono); color: var(--t2); padding: 3px 5px; border-radius: 4px; border: 1px solid var(--line-2); }
+
+  .fx-zoom { position: absolute; right: 12px; bottom: 12px; display: flex; align-items: center; gap: 2px; padding: 2px; border-radius: var(--r-ctl); background: var(--bg1); border: 1px solid var(--line); }
+  .fx-zoom .mono { font-size: 12px; color: var(--t2); padding: 0 6px; }
+
+  /* palette */
+  .fx-pal { background: var(--bg1); border-right: 1px solid var(--line); padding: 12px 8px; overflow: hidden; }
+  .fx-pal .fx-h { padding: 0 8px; }
+  .fx-pi { display: flex; align-items: center; gap: 10px; width: 100%; height: 32px; padding: 0 8px; border-radius: var(--r-ctl); color: var(--t2); }
+  .fx-pi:hover { background: var(--bg2); color: var(--t1); }
+  .fx-pi .ic { width: 14px; height: 14px; color: var(--t3); }
+  .fx-pi .r { margin-left: auto; color: var(--t3); font-size: 11px; }
+  .fx-pi.off { color: var(--t3); }
+  .fx-pal .gap { height: 16px; }
+  .fx-grp { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; color: var(--t2); font-size: 12px; }
+  .fx-grp .ic { width: 12px; height: 12px; color: var(--t3); }
+  .fx-grp .n { margin-left: auto; color: var(--t3); }
+  .fx-grp.on { color: var(--t1); }
+  .fx-per { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px 0 28px; border-radius: var(--r-ctl); color: var(--t2); font-size: 12.5px; }
+  .fx-per .ic { width: 12px; height: 12px; color: var(--t3); }
+  .fx-per .ic.mg { color: var(--accent); }
+  .fx-per.sel { background: var(--bg3); color: var(--t1); }
+  .fx-per .e { margin-left: auto; width: 6px; height: 6px; border-radius: 50%; background: var(--bad); }
+
+  /* side panel: the selected node and its person */
+  .fx-side { background: var(--bg1); border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+  .fx-side .ph .role { color: var(--accent); font-size: 12px; display: inline-flex; align-items: center; gap: 4px; }
+  .fx-side .ph .role .ic { width: 12px; height: 12px; }
+  .fx-side .sbody { flex: 1; min-height: 0; overflow: hidden; padding: 12px 16px; }
+  .fx-side .fx-field { margin-bottom: 12px; }
+  .fx-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .fx-side .fx-field { margin-bottom: 16px; }
+  .fx-side .fx-input { height: 32px; font-size: 13px; }
+  .fx-side .fx-area { min-height: 0; font-size: 12.5px; padding: 8px 12px; color: var(--t2); }
+  .fx-side .hint { color: var(--t3); font-size: 12px; margin-top: 6px; line-height: 1.45; }
+  .fx-side .hint.ok { color: var(--t2); }
+  .fx-side .seg { width: 100%; }
+  .fx-side .seg button { flex: 1; justify-content: center; }
+  .fx-tools { display: flex; flex-wrap: wrap; gap: 6px; }
+  .fx-tools span { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border-radius: 6px; background: var(--bg2); border: 1px solid var(--line-2); color: var(--t1); font-size: 12px; }
+  .fx-tools span.off { border-style: dashed; color: var(--t3); background: none; border-color: var(--line-2); }
+  .fx-tools .ic { width: 12px; height: 12px; color: var(--t3); }
+  .fx-brs { border-top: 1px solid var(--line); }
+  .fx-br { display: flex; align-items: center; gap: 8px; height: 32px; border-bottom: 1px solid var(--line); font-size: 12.5px; color: var(--t2); }
+  .fx-br .ic { width: 13px; height: 13px; color: var(--t3); }
+  .fx-br b { font-weight: 500; color: var(--t1); }
+  .fx-br .r { margin-left: auto; color: var(--t3); font-size: 12px; }
+  .fx-br.err .r { color: #e0a19b; }
+  .fx-fin { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: var(--r-ctl); border: 1px solid rgba(95,185,138,.3); color: var(--t2); font-size: 12.5px; }
+  .fx-fin .ic { width: 13px; height: 13px; color: var(--ok); }
+  .fx-fin b { font-weight: 500; color: var(--t1); }
+
+  /* run view: state chip, the Director's chat, out-now card */
+  .fx-state { display: inline-flex; align-items: center; gap: 6px; color: var(--t2); font-size: 12px; }
+  .fx-chat { display: flex; flex-direction: column; min-height: 0; background: var(--bg1); border-left: 1px solid var(--line); }
+  .fx-busy { display: inline-flex; align-items: center; gap: 6px; color: var(--t2); font-size: 12px; margin-left: 4px; }
+  .fx-msgs { flex: 1; min-height: 0; overflow: hidden; padding: 16px; display: flex; flex-direction: column; gap: 12px; justify-content: flex-end; }
+  .fx-ai { line-height: 1.6; color: var(--t1); }
+  .fx-trun { display: flex; flex-direction: column; border-left: 1px solid var(--line-2); margin-left: 6px; }
+  .fx-trow { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px 0 12px; color: var(--t2); font-size: 12px; border-radius: 0 6px 6px 0; }
+  .fx-trow .ic { width: 13px; height: 13px; color: var(--t3); }
+  .fx-trow .tn { color: var(--t1); font-weight: 500; }
+  .fx-trow .ta { color: var(--t2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fx-trow .tr { margin-left: auto; color: var(--t3); white-space: nowrap; }
+  .fx-trow.running { background: var(--bg2); }
+  .add { color: var(--ok); } .del { color: #d0736c; }
+  .fx-perm { padding: 12px; border-radius: var(--r-card); background: var(--bg2); border: 1px solid var(--line-2); }
+  .fx-perm .h { display: flex; gap: 8px; align-items: center; font-weight: 500; }
+  .fx-perm .h .ic { width: 14px; height: 14px; color: var(--warn); }
+  .fx-perm .cmd { margin: 8px 0 6px; padding: 8px 10px; border-radius: 8px; background: var(--bg0); border: 1px solid var(--line); font-size: 12px; color: var(--t1); }
+  .fx-perm .why { color: var(--t2); font-size: 12px; margin-bottom: 12px; }
+  .fx-perm .acts { display: flex; gap: 8px; }
+  .fx-q { padding: 16px 16px 8px; border-radius: 16px; background: var(--bg2); border: 1px solid var(--line); }
+  .fx-q .from { display: flex; align-items: center; gap: 6px; color: var(--t3); font-size: 12px; margin-bottom: 4px; }
+  .fx-q .from .ic { width: 12px; height: 12px; }
+  .fx-q .qt { font-size: 18px; font-weight: 600; line-height: 1.35; margin-bottom: 8px; }
+  .fx-q .opt { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 8px 4px; border-top: 1px solid var(--line); }
+  .fx-q .opt:hover { background: var(--bg3); }
+  .fx-q .key { width: 32px; height: 32px; flex: none; border-radius: 8px; background: var(--bg3); color: var(--t2); font-size: 14px; display: grid; place-items: center; }
+  .fx-q .key .ic { width: 14px; height: 14px; }
+  .fx-q .opt b { display: block; font-size: 14px; font-weight: 500; }
+  .fx-q .opt em { display: block; font-style: normal; color: var(--t2); font-size: 12.5px; line-height: 1.45; }
+  .fx-q .opt.last { min-height: 48px; }
+  .fx-q .else { flex: 1; color: var(--t3); }
+  .fx-waits { display: flex; align-items: center; gap: 10px; padding: 8px 16px; color: var(--warn); font-size: 14px; font-weight: 500; border-top: 1px solid var(--line); flex: none; }
+  .fx-waits .mono { font-size: 13px; }
+  .fx-waits .ring { width: 14px; height: 14px; border-radius: 50%; border: 1px solid rgba(214,162,74,.5); display: grid; place-items: center; flex: none; }
+  .fx-waits .ring i { width: 6px; height: 6px; border-radius: 50%; background: var(--warn); }
+  .fx-comp { padding: 0 8px 8px; flex: none; }
+  .fx-pfield { border-radius: var(--r-card); background: var(--bg2); border: 1px solid var(--line-2); padding: 10px 6px 6px 12px; }
+  .fx-pfield .ptext { color: var(--t3); min-height: 32px; }
+  .fx-pfield .pbar { display: flex; align-items: center; gap: 6px; }
+  .fx-pfield .pbar .sp { flex: 1; }
+  .fx-pfield .send { width: 28px; height: 28px; border-radius: 7px; display: grid; place-items: center; background: var(--t1); color: var(--bg0); }
+  .fx-pfield .send .ic { width: 14px; height: 14px; }
+  .fx-out { position: absolute; padding: 12px 16px; border-radius: var(--r-card); background: var(--bg1); border: 1px solid var(--line-2); }
+  .fx-out .h { display: flex; align-items: center; gap: 8px; color: var(--t2); font-size: 12px; margin-bottom: 4px; }
+  .fx-out .h .mono { color: var(--t3); }
+  .fx-out .r { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; align-items: center; gap: 8px; height: 22px; font-size: 12px; color: var(--t2); }
+  .fx-out .r b { font-weight: 500; color: var(--t1); }
+  .fx-out .r .mono { color: var(--t3); }
+  .fx-out .r .warn { color: var(--warn); }
+  .fx-out .r .u { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+  .fx-out .sep { height: 1px; background: var(--line); margin: 4px 0 6px; }
+  .fx-out { padding: 8px 16px 10px; }
+
+  /* issues button in the bar */
+  .fx-issues { display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 10px; border-radius: var(--r-ctl); border: 1px solid var(--line-2); font-size: 12px; color: var(--t2); }
+  .fx-issues .b { color: #e0a19b; display: inline-flex; align-items: center; gap: 4px; }
+  .fx-issues .w { color: var(--warn); display: inline-flex; align-items: center; gap: 4px; }
+  .fx-issues .ic { width: 13px; height: 13px; }
+
+  /* ---------- 4. run detail ---------- */
+  .fx-detail { flex-direction: column; }
+  .fx-dcols { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr) 400px; gap: 8px; padding: 8px; }
+  .fx-detail .panel .body { flex: 1; min-height: 0; overflow: hidden; padding: 16px; }
+  .fx-tl { flex: 1; min-height: 0; overflow: hidden; padding: 8px 12px; }
+  .fx-ev { display: grid; grid-template-columns: 44px 20px minmax(0, 1fr); gap: 0 8px; position: relative; }
+  .fx-ev .tm { font: 12px/20px var(--mono); color: var(--t3); padding-top: 6px; text-align: right; }
+  .fx-ev .rl { position: relative; display: flex; justify-content: center; }
+  .fx-ev .rl::before { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 1px; background: var(--line-2); }
+  .fx-ev:first-child .rl::before { top: 14px; }
+  .fx-ev:last-child .rl::before { bottom: auto; height: 14px; }
+  .fx-ev .mk { position: relative; z-index: 1; margin-top: 8px; width: 16px; height: 16px; border-radius: 50%; background: var(--bg1); display: grid; place-items: center; color: var(--t3); }
+  .fx-ev .mk .ic { width: 12px; height: 12px; }
+  .fx-ev .mk.ret { color: var(--accent); } .fx-ev .mk.fin { color: var(--ok); } .fx-ev .mk.wait { color: var(--warn); }
+  .fx-ev .bd { padding: 6px 0 10px; min-width: 0; }
+  .fx-ev .who { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--t2); white-space: nowrap; }
+  .fx-ev .who b { font-weight: 500; color: var(--t1); }
+  .fx-ev .who .ar { color: var(--t3); }
+  .fx-ev .who .k { color: var(--t3); }
+  .fx-ev .who .k.ret { color: var(--accent); } .fx-ev .who .k.fin { color: var(--ok); } .fx-ev .who .k.wait { color: var(--warn); }
+  .fx-ev .tx { color: var(--t2); font-size: 12.5px; line-height: 1.5; margin-top: 2px; }
+  .fx-ev.now .tm { color: var(--t1); }
+  .fx-dhh { display: flex; align-items: flex-start; gap: 16px; margin-bottom: 16px; }
+  .fx-dhh .t { font-weight: 600; color: var(--accent); }
+  .fx-dhh .d { color: var(--t2); font-size: 12px; }
+  .fx-kv { margin-left: auto; display: flex; gap: 20px; }
+  .fx-kv div { display: flex; flex-direction: column; align-items: flex-end; }
+  .fx-kv span { color: var(--t3); font-size: 12px; }
+  .fx-kv b { font: 500 18px/1.3 var(--mono); }
+  .fx-kv i { font-style: normal; color: var(--t3); font-size: 11px; }
+  .fx-lanes { padding: 12px; border-radius: var(--r-card); background: var(--bg0); border: 1px solid var(--line); }
+  .fx-lane { display: grid; grid-template-columns: 84px minmax(0, 1fr); align-items: center; gap: 12px; height: 32px; }
+  .fx-lane > span { color: var(--t2); font-size: 12px; white-space: nowrap; }
+  .fx-lane > span.mg { color: var(--accent); }
+  .fx-track { position: relative; height: 32px; border-bottom: 1px solid var(--line); }
+  .fx-track i { position: absolute; top: 10px; height: 12px; border-radius: 3px; background: var(--bg3); border: 1px solid var(--line-2); }
+  .fx-track i.done { background: #3a3c42; border-color: transparent; }
+  .fx-track i.run { background: rgba(95,185,138,.35); border-color: var(--ok); }
+  .fx-track i.wait { background: rgba(214,162,74,.25); border-color: var(--warn); }
+  .fx-track i.lead { background: rgba(139,142,245,.3); border-color: rgba(139,142,245,.7); }
+  .fx-track em { position: absolute; top: -1px; font: 500 10.5px/1 var(--mono); font-style: normal; color: var(--t3); transform: translateX(4px); }
+  .fx-track b { position: absolute; top: 12px; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--bg0); }
+  .fx-track .no { position: absolute; top: 9px; width: 1px; height: 14px; background: #d0736c; }
+  .fx-axis { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 12px; margin-top: 6px; }
+  .fx-axis div { position: relative; height: 14px; }
+  .fx-axis span { position: absolute; transform: translateX(-50%); font: 11px var(--mono); color: var(--t3); }
+  .fx-axis .nw { color: var(--t1); }
+  .fx-nowline { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(231,232,235,.35); }
+  .fx-rounds { display: flex; flex-direction: column; }
+  .fx-rd { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; gap: 12px; padding: 10px 4px; border-top: 1px solid var(--line); align-items: start; }
+  .fx-rd > .fx-dot, .fx-rd > .u { margin-top: 6px; }
+  .fx-rd .u { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+  .fx-rd b { font-weight: 500; }
+  .fx-rd p { color: var(--t2); font-size: 12.5px; line-height: 1.5; margin-top: 2px; }
+  .fx-rd > span:last-child { color: var(--t3); font-size: 12px; white-space: nowrap; }
+  .fx-lims { display: flex; flex-direction: column; gap: 12px; }
+  .fx-lim { display: grid; grid-template-columns: 112px minmax(0, 1fr) 120px; align-items: center; gap: 12px; font-size: 12px; color: var(--t2); }
+  .fx-lim > .mono { text-align: right; color: var(--t3); }
+  .fx-lim > .mono b { font-weight: 500; color: var(--t1); }
+  .fx-bar2 { position: relative; height: 6px; border-radius: 3px; background: var(--bg3); display: flex; gap: 2px; }
+  .fx-bar2 > i { display: block; height: 100%; border-radius: 3px; background: var(--t2); }
+  .fx-bar2.seg3 { background: none; }
+  .fx-bar2.seg3 i { flex: 1; width: auto !important; background: var(--bg3); border-radius: 2px; }
+  .fx-bar2.seg3 i.on { background: var(--t3); }
+  .fx-bar2.seg3 i.cur { background: var(--t2); }
+  .fx-bar2 .mk { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--t1); }
+  .fx-big { display: flex; align-items: baseline; gap: 12px; margin-bottom: 12px; }
+  .fx-big b { font: 500 24px/1.2 var(--mono); }
+  .fx-big span { color: var(--t3); font-size: 12px; }
+  .fx-rank { display: grid; grid-template-columns: 112px minmax(0, 1fr) 56px; align-items: center; gap: 12px; height: 26px; font-size: 12.5px; color: var(--t2); }
+  .fx-rank .mono { text-align: right; color: var(--t1); font-size: 12px; }
+  .rb { height: 4px; border-radius: 2px; background: var(--bg3); } .rb i { display: block; height: 100%; border-radius: 2px; background: var(--t3); }
+  .fx-models { display: flex; gap: 16px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--t3); font-size: 12px; }
+  .fx-models b { font-weight: 500; color: var(--t1); margin-left: 4px; }
+  .fx-mg { display: grid; grid-template-columns: 12px minmax(0, 1fr); gap: 12px; margin-bottom: 12px; }
+  .fx-mg > .fx-dot { margin-top: 6px; }
+  .fx-mg b { font-weight: 500; }
+  .fx-mg p { color: var(--t2); font-size: 12.5px; line-height: 1.5; margin-top: 2px; }
+
+  /* ---------- 5. tree, waiting card, phone panel pieces (also used by the workbench panel) ---------- */
+    .fx-screen { flex: 1; }
+    .fx-pbody { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+    .fx-pph { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 4px 0 16px; border-bottom: 1px solid var(--line); flex: none; }
+    .fx-pph .ic { width: 18px; height: 18px; color: var(--t3); }
+    .fx-pph .title { font-weight: 500; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .fx-pph .k { color: var(--t3); font-size: 13px; white-space: nowrap; }
+    .fx-pph .tools { margin-left: auto; display: flex; }
+    .fx-pph .ib { width: 44px; height: 44px; }
+    .fx-pph .ib .ic { width: 18px; height: 18px; }
+    .fx-ps { flex: 1; min-height: 0; overflow: hidden; padding: 16px; }
+    .fx-ps .fx-lede { font-size: 14px; margin-bottom: 16px; }
+    .fx-ps .btn.primary { height: 44px; font-size: 15px; width: 100%; }
+    .fx-ps .btn.primary .ic { width: 16px; height: 16px; }
+    .fx-pg { display: flex; align-items: center; gap: 8px; height: 48px; margin-top: 8px; border-bottom: 1px solid var(--line); font-size: 15px; font-weight: 500; }
+    .fx-pg .ic { width: 16px; height: 16px; color: var(--t3); }
+    .fx-pg .n { color: var(--t3); font-weight: 400; font-size: 13px; }
+    .fx-pg .r { margin-left: auto; color: var(--t3); font-size: 13px; font-weight: 400; }
+    .fx-pr { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 56px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+    .fx-pr > .ic { width: 16px; height: 16px; color: var(--t3); }
+    .fx-pr .nm { font-size: 15px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .fx-pr .sb { color: var(--t2); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .fx-pr .sb.warn { color: var(--warn); }
+    .fx-pr .rt { color: var(--t3); font-size: 12px; text-align: right; white-space: nowrap; }
+    .fx-pr .rt .mono { color: var(--t2); }
+    .fx-pfilter { display: flex; align-items: center; gap: 8px; height: 40px; margin: 8px 0 4px; padding: 0 12px; border-radius: var(--r-ctl); background: var(--bg2); border: 1px solid var(--line-2); color: var(--t3); font-size: 14px; }
+    .fx-pfilter .ic { width: 16px; height: 16px; }
+    .fx-pmore { display: flex; align-items: center; justify-content: center; height: 44px; color: var(--t2); font-size: 14px; border-bottom: 1px solid var(--line); }
+
+    /* waiting for you */
+    .fx-pwait { border-radius: var(--r-card); background: var(--bg2); border: 1px solid rgba(214,162,74,.35); margin-bottom: 12px; }
+    .fx-pwait .h { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; color: var(--warn); font-weight: 500; font-size: 14px; border-bottom: 1px solid var(--line); }
+    .fx-pwait .h .mono { color: var(--t3); font-weight: 400; }
+    .fx-pwait .it { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 52px; padding: 6px 12px; }
+    .fx-pwait .it + .it { border-top: 1px solid var(--line); }
+    .fx-pwait .it > .ic { width: 16px; height: 16px; color: var(--warn); }
+    .fx-pwait .it b { display: block; font-weight: 500; font-size: 14px; }
+    .fx-pwait .it span { color: var(--t2); font-size: 13px; }
+    .fx-pwait .it .btn { height: 36px; }
+    .fx-pwait .it .chev { width: 16px; height: 16px; color: var(--t3); }
+    .fx-pstats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+    .fx-pstats div { padding: 8px 10px; border-radius: var(--r-ctl); border: 1px solid var(--line); }
+    .fx-pstats span { display: block; color: var(--t3); font-size: 12px; }
+    .fx-pstats b { font: 500 14px/1.4 var(--mono); }
+    .fx-pstats b i { font-style: normal; color: var(--t3); font-weight: 400; font-size: 12px; }
+
+    /* the tree */
+    .fx-tree { border-top: 1px solid var(--line); }
+    .fx-tn { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 48px; padding: 4px 0; border-bottom: 1px solid var(--line); position: relative; }
+    .fx-tn .tg { width: 20px; height: 20px; display: grid; place-items: center; color: var(--t3); }
+    .fx-tn .tg .ic { width: 16px; height: 16px; }
+    .fx-tn .nm { font-size: 14.5px; font-weight: 500; display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; }
+    .fx-tn .nm .ic { width: 14px; height: 14px; flex: none; }
+    .fx-tn .nm .k { color: var(--t3); font-weight: 400; font-size: 12.5px; }
+    .fx-tn .sb { color: var(--t2); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .fx-tn .sb.warn { color: var(--warn); }
+    .fx-tn .rt { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--t3); white-space: nowrap; }
+    .fx-tn .rt .mono { color: var(--t2); }
+    .fx-tn .rt .warn { color: var(--warn); }
+    .fx-tn.dir .nm .ic { color: var(--warn); }
+    .fx-tn.dept .nm { color: var(--accent); font-weight: 600; }
+    .fx-tn.dept .nm .ic { color: var(--accent); }
+    .fx-tn.mgr .nm .ic { color: var(--accent); }
+    .fx-tn.idle { opacity: .55; }
+    .fx-tn.l1 { padding-left: 16px; } .fx-tn.l2 { padding-left: 32px; } .fx-tn.l3 { padding-left: 48px; }
+    .fx-tn.l1::before, .fx-tn.l2::before, .fx-tn.l3::before { content: ""; position: absolute; top: 0; bottom: 0; width: 1px; background: var(--line-2); }
+    .fx-tn.l1::before { left: 9px; } .fx-tn.l2::before { left: 25px; } .fx-tn.l3::before { left: 41px; }
+    .fx-tn.l2.dframe, .fx-tn.l3.dframe { background: rgba(139,142,245,.04); }
+    .fx-tn .u { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+    .fx-tn .lim { font: 500 11px/1 var(--mono); color: var(--t2); padding: 3px 5px; border-radius: 4px; border: 1px solid var(--line-2); }
+    .fx-pdock { flex: none; display: flex; align-items: center; gap: 10px; height: 52px; margin: 0 8px 8px; padding: 0 6px 0 12px; border-radius: var(--r-card); background: var(--bg2); border: 1px solid var(--line-2); }
+    .fx-pdock > .ic { width: 16px; height: 16px; color: var(--warn); }
+    .fx-pdock .tx { flex: 1; min-width: 0; }
+    .fx-pdock b { display: block; font-size: 13px; font-weight: 500; }
+    .fx-pdock span { display: block; color: var(--t2); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .fx-pdock .btn { height: 40px; }
+
+    /* detail */
+    .fx-pseg { display: flex; margin-bottom: 12px; }
+    .fx-pseg .seg { width: 100%; } .fx-pseg .seg button { flex: 1; justify-content: center; height: 32px; font-size: 13px; }
+    .fx-psec { display: flex; align-items: center; gap: 8px; height: 44px; margin-top: 4px; font-size: 15px; font-weight: 500; }
+    .fx-psec .n { color: var(--t3); font-weight: 400; font-size: 13px; }
+    .fx-psec .r { margin-left: auto; color: var(--t2); font-size: 13px; font-weight: 400; display: inline-flex; align-items: center; gap: 4px; }
+    .fx-psec .r .ic { width: 14px; height: 14px; }
+    .fx-ps .fx-ev .tx, .fx-ps .fx-ev .who { font-size: 13.5px; }
+    .fx-ps .fx-ev .who { white-space: normal; flex-wrap: wrap; }
+    .fx-ps .fx-lane { grid-template-columns: 60px minmax(0, 1fr); gap: 8px; }
+    .fx-ps .fx-axis { grid-template-columns: 60px minmax(0, 1fr); gap: 8px; }
+    .fx-ps .fx-lanes { padding: 8px 10px; }
+    .mnav .n { font-family: var(--mono); }
+  
+  /* ---------- phone shell ---------- */
+  .mstrip, .mnav { display: none; }
+  @media (max-width: 640px) {
+    body { font-size: 14px; }
+    .app { grid-template-columns: 1fr; grid-template-rows: 48px 1fr 60px; }
+    .rail, .search, .tabs, .ctext { display: none; }
+    .top { gap: 6px; padding-right: 12px; }
+    .brand { width: 48px; }
+    .crumb { min-width: 0; }
+    .crumb .name, .crumb .sep { display: none; }
+    .conn { border: 0; padding: 0; flex: none; }
+    .usage { flex-direction: column; align-items: flex-end; gap: 2px; margin-left: auto; flex: none; }
+    .meter { height: 16px; padding: 0 4px; gap: 6px; font-size: 11px; }
+    .meter .ml, .meter .pv, .meter .rs { display: none; }
+    .meter .ms { display: inline; width: 16px; color: var(--t3); font: 500 10px var(--mono); }
+    .meter .mv { font-size: 10px; min-width: 24px; text-align: right; }
+    .meter:has(.pv.ahead) .mv { color: #e39a3b; }
+    .ptrack.segs[data-n="7"], .ptrack.segs[data-n="5"] { width: 72px; }
+    .ptrack.segs .sg { height: 5px; }
+    .ptrack .pace { top: -2px; bottom: -2px; }
+    .main { grid-template-rows: 44px 1fr; }
+    .mstrip { display: flex; gap: 6px; align-items: center; padding: 0 12px; overflow-x: auto; border-bottom: 1px solid var(--line); scrollbar-width: none; }
+    .mchip { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 8px; color: var(--t2); font-size: 13px; white-space: nowrap; }
+    .mchip.on { background: var(--bg3); color: var(--t1); }
+    .mnav { display: grid; grid-template-columns: repeat(5, 1fr); grid-column: 1 / -1; border-top: 1px solid var(--line); background: var(--bg1); padding-bottom: 4px; }
+    .mnav button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; color: var(--t3); font-size: 11px; }
+    .mnav button .ic { width: 20px; height: 20px; }
+    .mnav button.on { color: var(--t1); }
+    .mnav .n { position: absolute; top: 6px; left: calc(50% + 6px); min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--t1); color: var(--bg0); font-size: 10px; line-height: 16px; }
+    .dsk { display: none !important; }
+  }
+  @media (min-width: 641px) { .phn { display: none !important; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <!-- the workbench set (ICON_PATHS), stroke 1.5 -->
+  <symbol id="i-term" viewBox="0 0 24 24"><path d="m4 17 6-5-6-5"/><path d="M12 19h8"/></symbol>
+  <symbol id="i-git" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="8" r="2.5"/><path d="M6 8.5v7"/><path d="M18 10.5c0 4-6 3-11 6"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-kanban" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/></symbol>
+  <symbol id="i-note" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></symbol>
+  <symbol id="i-map" viewBox="0 0 24 24"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="m8.2 10.8 7.6-3.6M8.2 13.2l7.6 3.6"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="m21 16-5-5-9 9"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+  <symbol id="i-factory" viewBox="0 0 24 24"><path d="M3 20V10l6 3V10l6 3V6h6v14z"/><path d="M7 17h2M13 17h2"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-server" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="m3 11 9-7 9 7"/><path d="M5 10v10h14V10"/></symbol>
+  <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7L20 8.5"/><path d="M20 3v5.5h-5.5"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 17v5M9 3h6l-1 6 3 3v2H7v-2l3-3z"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-clip" viewBox="0 0 24 24"><path d="m21 11-8.5 8.5a5 5 0 0 1-7-7L14 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L15 7"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M3 13h5l1.5 3h5L16 13h5"/><path d="M5.5 5h13L21 13v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-6z"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
+  <symbol id="i-hist" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 8v4l3 2"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8.5 12 2.5 2.5 4.5-5"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M15 8l2 2"/></symbol>
+  <symbol id="i-max" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6z"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
+  <symbol id="i-tick" viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7"/></symbol>
+  <symbol id="i-cal" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></symbol>
+  <symbol id="i-min" viewBox="0 0 24 24"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></symbol>
+  <symbol id="i-dock" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></symbol>
+  <!-- factory additions, drawn to the same grid and stroke -->
+  <symbol id="i-crown" viewBox="0 0 24 24"><path d="M4 18h16M5 15 3.5 7l5 3.5L12 5l3.5 5.5 5-3.5L19 15z"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/></symbol>
+  <symbol id="i-branch" viewBox="0 0 24 24"><path d="M12 4v5M12 9c0 4-6 3-6 8M12 9c0 4 6 3 6 8"/><circle cx="12" cy="4" r="1.5"/><circle cx="6" cy="19" r="1.5"/><circle cx="18" cy="19" r="1.5"/></symbol>
+  <symbol id="i-decide" viewBox="0 0 24 24"><path d="m12 3 9 9-9 9-9-9z"/></symbol>
+  <symbol id="i-join" viewBox="0 0 24 24"><path d="M6 4c0 5 6 4 6 9v7M18 4c0 5-6 4-6 9"/></symbol>
+  <symbol id="i-ask" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01"/></symbol>
+  <symbol id="i-wait" viewBox="0 0 24 24"><path d="M7 3h10M7 21h10M8 3c0 5 8 6 8 9s-8 4-8 9M16 3c0 5-8 6-8 9"/></symbol>
+  <symbol id="i-flask" viewBox="0 0 24 24"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.8 3h10.4a2 2 0 0 0 1.8-3l-5-9V3M7.5 15h9"/></symbol>
+  <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
+  <symbol id="i-merge" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2.5"/><circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="12" r="2.5"/><path d="M6 7.5v9M6 7.5c0 4 4 4.5 9.5 4.5"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+  <symbol id="i-hook" viewBox="0 0 24 24"><path d="M10 14a4 4 0 1 1 3-6.6M14 10a4 4 0 1 1-3 6.6"/><path d="M8 8l-3-3M16 16l3 3"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4 2.5 20h19z"/><path d="M12 10v4M12 17h.01"/></symbol>
+  <symbol id="i-err" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5M12 16h.01"/></symbol>
+  <symbol id="i-tool" viewBox="0 0 24 24"><path d="M14.5 6.5a4 4 0 0 0 5 5L21 13l-8 8-3-3 8-8zM3 21l6-6"/><path d="M14.5 6.5 17 4l3 3-2.5 2.5"/></symbol>
+  <symbol id="i-brain" viewBox="0 0 24 24"><path d="M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 3 3h0a3 3 0 0 0 3-3V7a3 3 0 0 0-3-3zM15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-3 3h0a3 3 0 0 1-3-3"/></symbol>
+  <symbol id="i-coin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M14.5 9.5c-.4-.9-1.4-1.5-2.5-1.5-1.4 0-2.5.8-2.5 2s1 1.7 2.5 2 2.5.8 2.5 2-1.1 2-2.5 2c-1.1 0-2.1-.6-2.5-1.5M12 6.5V8M12 16v1.5"/></symbol>
+  <symbol id="i-zoomin" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4M8 11h6M11 8v6"/></symbol>
+  <symbol id="i-zoomout" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4M8 11h6"/></symbol>
+  <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><rect x="9" y="9" width="6" height="6" rx="1"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-4"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></symbol>
+</svg>
+
+<div class="app">
+  <header class="top">
+    <div class="brand"><button class="cru-logo" title="Cru: say Hey Cru, or tap" aria-label="Talk to Cru"><img src="logo-head.svg" alt="" width="26" height="26"></button></div>
+    <div class="crumb">
+      <span class="name">crundi</span><span class="sep">/</span>
+      <button class="proj">Crundi <svg class="ic"><use href="#i-down"/></svg></button>
+    </div>
+    <div class="search"><svg class="ic"><use href="#i-search"/></svg>Jump to a panel, card or chat<span class="kbd">Ctrl K</span></div>
+    <div class="spacer"></div>
+    <div class="usage">
+      <button class="meter" title="5-hour window: 41% used, 48% of the window gone, 7 points under pace. Resets in 2h 36m">
+        <span class="ml">5 hours</span><span class="ms">5h</span>
+        <span class="ptrack segs" data-n="5" data-use="41" data-pace="48"></span>
+        <span class="mv mono">41%</span><span class="pv under">7 under</span>
+      </button>
+      <button class="meter" title="Week: 70% used, 51% of the week gone, 19 points ahead of pace. Resets in 3d 10h">
+        <span class="ml">Week</span><span class="ms">Wk</span>
+        <span class="ptrack segs" data-n="7" data-use="70" data-pace="51"></span>
+        <span class="mv mono">70%</span><span class="pv ahead">19 ahead</span><span class="rs mono">3d 10h</span>
+      </button>
+    </div>
+    <div class="conn"><span class="dot"></span><span class="ctext">Connected</span></div>
+  </header>
+
+  <nav class="rail">
+    <button class="rp" title="Atlas">AT<span class="st run"></span></button>
+    <button class="rp" title="Bazaar">BA</button>
+    <button class="rp on" title="Crundi">CR<span class="st run"></span></button>
+    <button class="rp" title="Dhivo">DA<span class="st wait"></span></button>
+    <button class="rp" title="dhivo-socials">DS</button>
+    <button class="rp" title="Dev scripts">DV</button>
+    <button class="rp" title="Farhan">FA</button>
+    <button class="rp" title="Homelab">HO</button>
+    <button class="rp add" title="Add a project"><svg class="ic"><use href="#i-plus"/></svg></button>
+    <div class="grow"></div>
+    <button class="inbox" title="Inbox"><svg class="ic" style="width:18px;height:18px"><use href="#i-inbox"/></svg><span class="n">13</span></button>
+  </nav>
+
+  <div class="main">
+    <div class="tabs">
+      <button class="tab"><svg class="ic"><use href="#i-term"/></svg>Workbench</button>
+      <button class="tab plus" title="New panel"><svg class="ic"><use href="#i-plus"/></svg></button>
+      <button class="tab"><svg class="ic"><use href="#i-git"/></svg>Git</button>
+      <button class="tab"><svg class="ic"><use href="#i-folder"/></svg>Files</button>
+      <button class="tab"><svg class="ic"><use href="#i-kanban"/></svg>Kanban</button>
+      <button class="tab"><svg class="ic"><use href="#i-note"/></svg>Notes</button>
+      <button class="tab"><svg class="ic"><use href="#i-map"/></svg>Mindmap</button>
+      <button class="tab"><svg class="ic"><use href="#i-image"/></svg>Media</button>
+      <button class="tab"><svg class="ic"><use href="#i-grid"/></svg>Panels</button>
+      <button class="tab on"><svg class="ic"><use href="#i-factory"/></svg>Factories</button>
+      <button class="tab"><svg class="ic"><use href="#i-clock"/></svg>Schedule</button>
+      <span class="group-label">This server</span>
+      <button class="tab"><svg class="ic"><use href="#i-server"/></svg>Services</button>
+      <button class="tab"><svg class="ic"><use href="#i-box"/></svg>Docker</button>
+      <button class="tab"><svg class="ic"><use href="#i-home"/></svg>Homepool</button>
+      <button class="tab"><svg class="ic"><use href="#i-cpu"/></svg>Workers</button>
+      <button class="tab"><svg class="ic"><use href="#i-globe"/></svg>Browsers</button>
+      <button class="tab"><svg class="ic"><use href="#i-lock"/></svg>Secrets</button>
+      <button class="tab"><svg class="ic"><use href="#i-info"/></svg>Info</button>
+      <button class="tab"><svg class="ic"><use href="#i-gear"/></svg>Settings</button>
+    </div>
+    <div class="mstrip">
+      <button class="mchip">Kanban</button>
+      <button class="mchip on">Factories</button>
+      <button class="mchip"><span class="dot live"></span>Director, Crundi redesign</button>
+      <button class="mchip">Crundi wrap, wake</button>
+    </div>
+
+    <!-- ================= 0. Workbench: Factory panel + Director chat ================= -->
+    <section class="fx-screen fx-benchv" aria-label="Workbench">
+      <div class="fx-bgrid dsk">
+        <article class="panel">
+          <div class="ph"><svg class="ic"><use href="#i-factory"/></svg><span class="title">Factory</span><span class="kind">Crundi redesign, <span class="mono">r7</span></span><span class="fx-busy"><span class="dot live"></span><span class="mono">1:52:10</span></span>
+            <div class="tools"><div class="seg fx-view" role="tablist" aria-label="View"><button class="v-tree"><svg class="ic"><use href="#i-branch"/></svg>Tree</button><button class="v-canvas"><svg class="ic"><use href="#i-map"/></svg>Canvas</button></div><button class="ib" title="Open in Factories" aria-label="Open in Factories"><svg class="ic"><use href="#i-factory"/></svg></button><button class="ib" title="Pin" aria-label="Pin"><svg class="ic"><use href="#i-pin"/></svg></button><button class="ib" title="Full screen" aria-label="Full screen"><svg class="ic"><use href="#i-max"/></svg></button><button class="ib" title="Close" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div></div>
+          <div class="fx-fp" id="benchFactory"></div>
+          <div class="fx-fcv"><div class="fx-waits" style="border-top:0;border-bottom:1px solid var(--line)"><span class="ring"><i></i></span>Waiting for you: allow <span class="mono">pnpm build</span> and 1 more</div><div class="fx-canvas" id="benchCanvasWrap"><div class="fx-stage" id="stageBench"></div>
+            <div class="fx-zoom"><button class="ib sm" aria-label="Zoom out" title="Zoom out"><svg class="ic"><use href="#i-zoomout"/></svg></button><span class="mono" id="benchZoom">85%</span><button class="ib sm" aria-label="Zoom in" title="Zoom in"><svg class="ic"><use href="#i-zoomin"/></svg></button><button class="ib sm" aria-label="Fit to the panel" title="Fit to the panel"><svg class="ic"><use href="#i-fit"/></svg></button></div></div></div>
+          <div class="fx-ffoot"><button class="btn sm"><svg class="ic"><use href="#i-pause"/></svg>Pause</button><button class="btn sm ghost danger"><svg class="ic"><use href="#i-stop"/></svg>Stop</button><span class="sp"></span><button class="btn sm ghost"><svg class="ic"><use href="#i-hist"/></svg>Run detail</button></div>
+        </article>
+        <article class="panel focus">
+          <div class="ph"><svg class="ic" style="color:var(--warn)"><use href="#i-crown"/></svg><span class="title">Director</span><span class="kind">Crundi redesign, <span class="mono">r7</span></span><span class="fx-busy"><span class="dot live"></span><span class="mono">0:38</span></span>
+            <div class="tools"><button class="ib" title="Secrets for this chat" aria-label="Secrets for this chat"><svg class="ic"><use href="#i-key"/></svg></button><button class="ib" title="Pin" aria-label="Pin"><svg class="ic"><use href="#i-pin"/></svg></button><button class="ib" title="Full screen" aria-label="Full screen"><svg class="ic"><use href="#i-max"/></svg></button><button class="ib" title="Close" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div></div>
+          <div class="fx-chat" id="benchChat"></div>
+        </article>
+        <article class="panel">
+          <div class="ph"><svg class="ic"><use href="#i-kanban"/></svg><span class="title">Kanban</span><div class="tools"><button class="ib" title="Refresh" aria-label="Refresh"><svg class="ic"><use href="#i-refresh"/></svg></button><button class="ib" title="Pin" aria-label="Pin"><svg class="ic"><use href="#i-pin"/></svg></button><button class="ib" title="Close" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div></div>
+          <div class="fx-kb">
+            <div class="col-h">In progress<span class="n mono">2</span></div>
+            <div class="card"><h4>Redesign: phase 1 to 3</h4><p>Move the web app onto the new design system: tokens and Geist first, then the shell, the chat panel, Android and the native client.</p><div class="meta"><span class="run"><span class="fx-dot ok live"></span>Factory <span class="mono">r7</span>, phase <span class="mono">1</span> of <span class="mono">3</span></span><span style="margin-left:auto" class="mono">0/3</span></div></div>
+            <div class="card"><h4>Usage meters: pace word on the phone sheet</h4><p>The sheet shows both meters with their pace sentences and reset times.</p><div class="meta"><span class="mono">2/4</span></div></div>
+            <div class="col-h" style="margin-top:8px">Backlog<span class="n mono">19</span></div>
+            <div class="card"><h4>Factory: a department's Finish can continue into more steps of its parent's branch</h4><p>Allow Director → Web → Web lead → Finish → Test → Approved?, with the branch still closing at the parent.</p><div class="meta"><span class="mono">0/5</span></div></div>
+          </div>
+        </article>
+      </div>
+      <div class="phn fx-pbody" id="phoneBench"></div>
+    </section>
+
+    <!-- ================= 1. Factories list ================= -->
+    <section class="fx-screen fx-list" aria-label="Factories">
+      <div class="fx-bar dsk">
+        <div class="crumbs"><svg class="ic"><use href="#i-factory"/></svg><span class="c2">Factories</span></div>
+        <span class="fx-muted mono" style="font-size:12px">23</span>
+        <div class="sp"></div>
+        <button class="btn sm ghost"><svg class="ic"><use href="#i-hist"/></svg>All runs</button>
+        <button class="btn sm"><svg class="ic"><use href="#i-plus"/></svg>New factory</button>
+      </div>
+      <div class="fx-cols dsk">
+        <!-- start -->
+        <article class="panel fx-start">
+          <div class="ph"><svg class="ic"><use href="#i-play"/></svg><span class="title">Start a factory</span></div>
+          <div class="body">
+            <p class="fx-lede">A factory is a team you designed: a Director, its departments and their people. It takes one change request to a merged result in its own worktree.</p>
+            <div class="fx-field"><label>Factory</label>
+              <div class="fx-input"><svg class="ic" style="color:var(--warn)"><use href="#i-crown"/></svg><span class="v">Crundi redesign (Director)</span><span class="x">6 departments</span><svg class="ic"><use href="#i-down"/></svg></div></div>
+            <div class="fx-field"><label>Change request</label>
+              <div class="fx-area">Move the web app onto the new design system: tokens and Geist first, then the shell, the chat panel, Android and the native client. Keep every existing route working.<span class="fx-muted">From the kanban card "Redesign: phase 1 to 3"</span></div></div>
+            <div class="fx-opts">
+              <div class="fx-opt"><div class="k">Start from</div><div class="v mono">dev<svg class="ic"><use href="#i-down"/></svg></div></div>
+              <div class="fx-opt"><div class="k">Permissions</div><div class="v">Ask before edits<svg class="ic"><use href="#i-down"/></svg></div></div>
+            </div>
+            <div class="fx-check"><span class="fx-box on"><svg class="ic"><use href="#i-tick"/></svg></span>Recover by itself after a crash</div>
+            <button class="btn primary full"><svg class="ic"><use href="#i-play"/></svg>Start a factory</button>
+            <div class="fx-after">Runs in <span class="mono">factory/crundi-redesign-r8</span>. The Director's chat opens in the workbench; nothing merges into <span class="mono">dev</span> until you approve.</div>
+          </div>
+        </article>
+
+        <!-- saved factories: a list that scrolls on its own, built for dozens -->
+        <article class="panel">
+          <div class="ph"><svg class="ic"><use href="#i-factory"/></svg><span class="title">Saved factories</span><span class="kind mono">23</span></div>
+          <div class="fx-ltools">
+            <div class="fx-input sm"><svg class="ic"><use href="#i-search"/></svg><span class="v fx-muted">Filter by name, department or person</span></div>
+            <div class="seg"><button class="on">Last run</button><button>Name</button></div>
+          </div>
+          <div class="fx-flist" id="flist"></div>
+          <div class="fx-lfoot"><span><span class="mono">23</span> factories, <span class="mono">1</span> running</span><span class="sp"></span><span>Scroll for more</span></div>
+        </article>
+
+        <!-- runs on top, triggers under them -->
+        <div class="fx-stack">
+          <article class="panel" style="flex:1.35">
+            <div class="ph"><svg class="ic"><use href="#i-hist"/></svg><span class="title">Recent runs</span><span class="kind mono">48</span><div class="tools"><button class="btn sm ghost">All runs</button></div></div>
+            <div class="fx-rlist" id="rlist"></div>
+          </article>
+          <article class="panel" style="flex:1">
+            <div class="ph"><svg class="ic"><use href="#i-clock"/></svg><span class="title">Triggers</span><span class="kind mono">5</span><div class="tools"><button class="btn sm ghost"><svg class="ic"><use href="#i-plus"/></svg>Add trigger</button></div></div>
+            <div class="fx-rlist" id="tlist"></div>
+          </article>
+        </div>
+      </div>
+      <!-- phone list -->
+      <div class="phn fx-pbody" id="phoneList"></div>
+    </section>
+
+    <!-- ================= 2. Editor ================= -->
+    <section class="fx-screen fx-editor" aria-label="Factory editor">
+      <div class="fx-bar dsk">
+        <div class="crumbs"><svg class="ic"><use href="#i-factory"/></svg><span class="c1">Factories</span><span class="sep">/</span><span class="c2">Crundi redesign (Director)</span></div>
+        <div class="seg"><button class="on">Editor</button><button>Runs <span class="mono fx-muted">7</span></button></div>
+        <div class="sp"></div>
+        <span class="fx-muted" style="font-size:12px">Saved <span class="mono">21:14</span></span>
+        <div class="seg" title="Departments"><button><svg class="ic"><use href="#i-max"/></svg>Open all</button><button><svg class="ic"><use href="#i-min"/></svg>Close all</button></div>
+        <button class="fx-issues" title="Show every problem in the flow"><span class="b"><svg class="ic"><use href="#i-err"/></svg><span class="mono">2</span> errors</span><span class="w"><svg class="ic"><use href="#i-alert"/></svg><span class="mono">2</span> warnings</span></button>
+        <button class="ib" title="Undo" aria-label="Undo"><svg class="ic"><use href="#i-undo"/></svg></button>
+        <button class="btn sm">Save</button>
+        <button class="btn sm primary" title="Fix the 2 errors first"><svg class="ic"><use href="#i-play"/></svg>Start a factory</button>
+      </div>
+      <div class="fx-work dsk">
+        <aside class="fx-pal">
+          <div class="fx-h">Add to the flow</div>
+          <button class="fx-pi"><svg class="ic"><use href="#i-user"/></svg>Step</button>
+          <button class="fx-pi"><svg class="ic"><use href="#i-decide"/></svg>Decision</button>
+          <button class="fx-pi"><svg class="ic"><use href="#i-branch"/></svg>Branch<span class="r">Manager only</span></button>
+          <button class="fx-pi"><svg class="ic"><use href="#i-join"/></svg>Join</button>
+          <button class="fx-pi"><svg class="ic"><use href="#i-wait"/></svg>Wait</button>
+          <button class="fx-pi"><svg class="ic"><use href="#i-ask"/></svg>Ask me</button>
+          <button class="fx-pi"><svg class="ic"><use href="#i-note"/></svg>Note</button>
+          <div class="gap"></div>
+          <div class="fx-h">Team<span class="n mono">21</span></div>
+          <div class="fx-grp"><svg class="ic"><use href="#i-down"/></svg>Director's department<span class="n mono">3</span></div>
+          <div class="fx-per"><svg class="ic" style="color:var(--warn)"><use href="#i-crown"/></svg>Director</div>
+          <div class="fx-per"><svg class="ic"><use href="#i-user"/></svg>Spec writer</div>
+          <div class="fx-per"><svg class="ic"><use href="#i-user"/></svg>Web tester</div>
+          <div class="fx-grp"><svg class="ic"><use href="#i-right"/></svg>Design system<span class="n mono">3</span></div>
+          <div class="fx-grp on"><svg class="ic"><use href="#i-down"/></svg>Web shell<span class="n mono">5</span></div>
+          <div class="fx-per sel"><svg class="ic mg"><use href="#i-crown"/></svg>Web lead</div>
+          <div class="fx-per"><svg class="ic"><use href="#i-user"/></svg>Shell dev</div>
+          <div class="fx-per"><svg class="ic"><use href="#i-user"/></svg>Web reviewer</div>
+          <div class="fx-per"><svg class="ic"><use href="#i-user"/></svg>Panel dev<span class="e" title="In two branches"></span></div>
+          <div class="fx-per"><svg class="ic"><use href="#i-user"/></svg>Tokens dev</div>
+          <div class="fx-grp"><svg class="ic"><use href="#i-right"/></svg>Web chat<span class="n mono">3</span></div>
+          <div class="fx-grp"><svg class="ic"><use href="#i-right"/></svg>Android<span class="n mono">1</span></div>
+          <div class="fx-grp"><svg class="ic"><use href="#i-right"/></svg>Native client<span class="n mono">2</span></div>
+          <div class="fx-grp"><svg class="ic"><use href="#i-right"/></svg>UAT<span class="n mono">4</span></div>
+          <button class="fx-pi" style="margin-top:4px"><svg class="ic"><use href="#i-plus"/></svg>Add a person</button>
+        </aside>
+        <div class="fx-canvas"><div class="fx-stage" id="stageEdit"></div>
+          <div class="fx-zoom"><button class="ib sm" aria-label="Zoom out" title="Zoom out"><svg class="ic"><use href="#i-zoomout"/></svg></button><span class="mono">100%</span><button class="ib sm" aria-label="Zoom in" title="Zoom in"><svg class="ic"><use href="#i-zoomin"/></svg></button><button class="ib sm" aria-label="Fit to the window" title="Fit to the window"><svg class="ic"><use href="#i-fit"/></svg></button></div>
+        </div>
+        <aside class="fx-side">
+          <div class="ph"><svg class="ic" style="color:var(--accent)"><use href="#i-crown"/></svg><span class="title">Web lead</span><span class="role">Manager of Web shell</span><div class="tools"><button class="ib" title="Duplicate" aria-label="Duplicate"><svg class="ic"><use href="#i-copy"/></svg></button><button class="ib" title="Close" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div></div>
+          <div class="sbody">
+            <div class="fx-field"><label>Role</label>
+              <div class="seg"><button>Employee</button><button class="on"><svg class="ic"><use href="#i-crown"/></svg>Manager</button></div>
+              <div class="hint">Has its own department and branches. Switching back is refused while Web shell holds any.</div></div>
+            <div class="fx-row2">
+              <div class="fx-field"><label>Department</label><div class="fx-input"><span class="v">Web shell</span></div></div>
+              <div class="fx-field"><label>Reports to</label><div class="fx-input"><svg class="ic" style="color:var(--warn)"><use href="#i-crown"/></svg><span class="v">Director</span></div></div>
+            </div>
+            <div class="fx-field"><label>Persona</label>
+              <div class="fx-area">Owns the web shell: top bar, rail, tabs, panels. Reads every return before the next round; reports up when the shell matches the design system.</div></div>
+            <div class="fx-row2">
+              <div class="fx-field" style="margin-bottom:0"><label>Model</label><div class="fx-input"><span class="v">Opus 5.5, high</span><svg class="ic"><use href="#i-down"/></svg></div></div>
+              <div class="fx-field" style="margin-bottom:0"><label>Memory</label><div class="seg" style="height:32px"><button class="on">Keep</button><button>Fresh</button></div></div>
+            </div>
+            <div class="hint ok" style="margin:6px 0 12px">Keep is recommended for managers: it holds the context of the department.</div>
+            <div class="fx-field"><label>Tools</label>
+              <div class="fx-tools">
+                <span><svg class="ic"><use href="#i-folder"/></svg>Files</span>
+                <span><svg class="ic"><use href="#i-term"/></svg>Commands</span>
+                <span><svg class="ic"><use href="#i-globe"/></svg>Browser</span>
+                <span><svg class="ic"><use href="#i-chat"/></svg>Message its department</span>
+                <span class="off"><svg class="ic"><use href="#i-key"/></svg>Secrets</span>
+                <span class="off"><svg class="ic"><use href="#i-plus"/></svg>Add</span>
+              </div></div>
+            <div class="fx-field"><label>Branches <span class="fx-muted mono">3</span></label>
+              <div class="fx-brs">
+                <div class="fx-br"><svg class="ic"><use href="#i-branch"/></svg><b>Shell</b><span class="r">2 people, loop max <span class="mono">3</span></span></div>
+                <div class="fx-br err"><svg class="ic"><use href="#i-branch"/></svg><b>Panels</b><span class="r">Panel dev is in two branches</span></div>
+                <div class="fx-br"><svg class="ic"><use href="#i-branch"/></svg><b>Tokens</b><span class="r">1 person</span></div>
+              </div></div>
+            <div class="fx-field"><label>Finish goes to</label>
+              <div class="fx-fin"><svg class="ic"><use href="#i-flask"/></svg><span><b>Web tester</b>, then Approved? in the Director's branch</span></div>
+              <div class="hint">The branch carries on after the Finish and still ends at the Director.</div></div>
+          </div>
+        </aside>
+      </div>
+      <div class="phn fx-pbody" id="phoneEditor"></div>
+    </section>
+    <!-- ================= 3. Run view ================= -->
+    <section class="fx-screen fx-run" aria-label="Run">
+      <div class="fx-bar dsk">
+        <div class="crumbs"><svg class="ic"><use href="#i-factory"/></svg><span class="c1">Factories</span><span class="sep">/</span><span class="c1">Crundi redesign</span><span class="sep">/</span><span class="c2 mono">r7</span></div>
+        <span class="fx-state"><span class="fx-dot ok live"></span>Running</span>
+        <div class="seg"><button class="on">Live</button><button>Detail</button></div>
+        <div class="sp"></div>
+        <div class="seg" title="Departments"><button><svg class="ic"><use href="#i-max"/></svg>Open all</button><button><svg class="ic"><use href="#i-min"/></svg>Close all</button></div>
+        <span class="vsep"></span>
+        <div class="meta"><span>Phase <b class="mono">1</b> of <span class="mono">3</span></span><span class="vsep"></span><span><b class="mono" aria-live="polite">1:52:10</b> of <span class="mono">8:00:00</span></span><span>Handoffs <b class="mono">34</b> of <span class="mono">200</span></span><span><b class="mono">$18.40</b></span></div>
+        <span class="vsep"></span>
+        <button class="btn sm"><svg class="ic"><use href="#i-pause"/></svg>Pause</button>
+        <button class="btn sm ghost danger"><svg class="ic"><use href="#i-stop"/></svg>Stop</button>
+      </div>
+      <div class="fx-work dsk">
+        <div class="fx-canvas"><div class="fx-stage" id="stageRun"></div>
+          <div class="fx-zoom"><button class="ib sm" aria-label="Zoom out" title="Zoom out"><svg class="ic"><use href="#i-zoomout"/></svg></button><span class="mono">95%</span><button class="ib sm" aria-label="Zoom in" title="Zoom in"><svg class="ic"><use href="#i-zoomin"/></svg></button><button class="ib sm" aria-label="Fit to the window" title="Fit to the window"><svg class="ic"><use href="#i-fit"/></svg></button></div>
+        </div>
+        <aside class="fx-chat">
+          <div class="ph"><svg class="ic" style="color:var(--warn)"><use href="#i-crown"/></svg><span class="title">Director</span><span class="kind">Crundi redesign, <span class="mono">r7</span></span><span class="fx-busy"><span class="dot live"></span><span class="mono">0:38</span></span>
+            <div class="tools"><button class="ib" title="Open in the workbench" aria-label="Open in the workbench"><svg class="ic"><use href="#i-dock"/></svg></button><button class="ib" title="Close" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div></div>
+          <div class="fx-msgs">
+            <div class="fx-ai">Phase 1 is the foundation. Spec and Design system go out together; Web shell starts once the tokens are in.</div>
+            <div class="fx-trun">
+              <div class="fx-trow"><svg class="ic"><use href="#i-back"/></svg><span class="tn">Back</span><span class="ta">Spec</span><span class="tr mono">20:31</span></div>
+              <div class="fx-trow"><svg class="ic"><use href="#i-merge"/></svg><span class="tn">Merged</span><span class="ta">Design system into the run branch</span><span class="tr mono"><span class="add">+612</span> <span class="del">−204</span></span></div>
+            </div>
+            <div class="fx-ai">Design system is in. Sending Web shell out with the new tokens, and asking you the order for phase 2 meanwhile.</div>
+            <div class="fx-trun">
+              <div class="fx-trow"><svg class="ic"><use href="#i-branch"/></svg><span class="tn">Sent</span><span class="ta">Web shell, round 1</span><span class="tr mono">21:04</span></div>
+              <div class="fx-trow"><svg class="ic"><use href="#i-ask"/></svg><span class="tn">Sent</span><span class="ta">Owner, Ask me</span><span class="tr mono">21:24</span></div>
+              <div class="fx-trow running"><span class="spin"></span><span class="tn">Reading</span><span class="ta">Design system's Finish</span><span class="tr mono">0:38</span></div>
+            </div>
+
+            <div class="fx-perm" id="perm">
+              <div class="h"><svg class="ic"><use href="#i-shield"/></svg><span>Panel dev, in Web shell, wants to run a command</span></div>
+              <div class="cmd mono">pnpm build --filter web</div>
+              <div class="why">In <span class="mono">apps/web</span>. Passed up by Web lead, who cannot allow commands in this run.</div>
+              <div class="acts"><button class="btn sm">Allow once</button><button class="btn sm ghost">Allow for this run</button><button class="btn sm ghost danger">Deny</button></div>
+            </div>
+
+            <div class="fx-q" id="ask">
+              <div class="from"><svg class="ic"><use href="#i-ask"/></svg>Ask me, in the Owner branch</div>
+              <div class="qt">Which goes first in phase 2?</div>
+              <button class="opt"><span class="key mono">1</span><span><b>Web chat, then Android</b><em>Android reuses the question card and the composer once they exist</em></span></button>
+              <button class="opt"><span class="key mono">2</span><span><b>Android first</b><em>The phone app ships sooner; Web chat waits about a day</em></span></button>
+              <button class="opt"><span class="key mono">3</span><span><b>Both at once</b><em>Faster, but both change the shared tokens and may conflict</em></span></button>
+              <div class="opt last"><span class="key"><svg class="ic"><use href="#i-note"/></svg></span><span class="else">Something else</span><button class="pill">Skip</button></div>
+            </div>
+          </div>
+          <div class="fx-waits"><span class="ring"><i></i></span>Waiting for you: allow <span class="mono">pnpm build</span> and 1 more</div>
+          <div class="fx-comp">
+            <div class="fx-pfield">
+              <div class="ptext">Message the Director. It reads it after this step</div>
+              <div class="pbar"><button class="ib" title="Attach" aria-label="Attach"><svg class="ic"><use href="#i-clip"/></svg></button><span class="pill sel">Ask before edits<svg class="ic"><use href="#i-down"/></svg></span><span class="pill">Opus 5.5</span><span class="sp"></span><button class="ib" title="Voice" aria-label="Voice"><svg class="ic"><use href="#i-mic"/></svg></button><button class="send" title="Send" aria-label="Send"><svg class="ic"><use href="#i-send"/></svg></button></div>
+            </div>
+          </div>
+        </aside>
+      </div>
+      <div class="phn fx-pbody" id="phoneRun"></div>
+    </section>
+    <!-- ================= 4. Run detail ================= -->
+    <section class="fx-screen fx-detail" aria-label="Run detail">
+      <div class="fx-bar dsk">
+        <div class="crumbs"><svg class="ic"><use href="#i-factory"/></svg><span class="c1">Factories</span><span class="sep">/</span><span class="c1">Crundi redesign</span><span class="sep">/</span><span class="c2 mono">r7</span></div>
+        <span class="fx-state"><span class="fx-dot ok live"></span>Running</span>
+        <div class="seg"><button>Live</button><button class="on">Detail</button></div>
+        <div class="sp"></div>
+        <div class="meta"><span>Started <b class="mono">13 Dec 19:42</b> from the kanban card</span><span class="vsep"></span><span>Worktree <b class="mono">factory/crundi-redesign-r7</b></span></div>
+        <span class="vsep"></span>
+        <button class="btn sm"><svg class="ic"><use href="#i-pause"/></svg>Pause</button>
+        <button class="btn sm ghost danger"><svg class="ic"><use href="#i-stop"/></svg>Stop</button>
+      </div>
+      <div class="fx-dcols dsk">
+        <article class="panel">
+          <div class="ph"><svg class="ic"><use href="#i-hist"/></svg><span class="title">Handoffs</span><span class="kind mono">34</span>
+            <div class="tools"><div class="seg"><button class="on">All</button><button>Sent</button><button>Back</button><button>Needs you</button></div></div></div>
+          <div class="fx-tl" id="tl"></div>
+        </article>
+        <article class="panel">
+          <div class="ph"><svg class="ic" style="color:var(--accent)"><use href="#i-crown"/></svg><span class="title">Department history</span>
+            <div class="tools"><div class="fx-input sm" style="width:180px;flex:none"><span class="v">Web shell</span><svg class="ic"><use href="#i-down"/></svg></div></div></div>
+          <div class="body fx-dh">
+            <div class="fx-dhh"><div><div class="t">Web shell</div><div class="d">Web lead, out since <span class="mono">21:04</span>, round <span class="mono">1</span> of the Director's branch</div></div>
+              <div class="fx-kv"><div><span>Branches out</span><b class="mono">2</b><i class="mono">of 3</i></div><div><span>To read</span><b class="mono">1</b></div><div><span>Cost</span><b class="mono">$5.80</b></div></div></div>
+            <div class="fx-lanes" id="lanes"></div>
+            <div class="fx-h" style="margin-top:20px">Rounds<span class="n mono">5</span></div>
+            <div class="fx-rounds">
+              <div class="fx-rd"><span class="fx-dot ok live"></span><div><b>Shell, round <span class="mono">2</span></b><p>Web reviewer is checking the rail and the tab overflow against round 1's notes.</p></div><span class="mono">21:32, 20:12 so far</span></div>
+              <div class="fx-rd"><span class="fx-dot warn"></span><div><b>Panels, round <span class="mono">1</span></b><p>Panel dev waits for you to allow <span class="mono">pnpm build --filter web</span>.</p></div><span class="mono">21:06, 46:02</span></div>
+              <div class="fx-rd"><span class="u"></span><div><b>Tokens, round <span class="mono">1</span>, back</b><p>Old variable names kept as aliases; 0 widgets broken. Queued for Web lead, not read yet.</p></div><span class="mono">21:06, 32:00</span></div>
+              <div class="fx-rd"><span class="fx-dot done"></span><div><b>Shell, round <span class="mono">1</span>, back: Approved? no</b><p>Rail is 2 px off the grid at 1280 wide; the tabs do not fold into More at 1366.</p></div><span class="mono">21:06, 25:10</span></div>
+              <div class="fx-rd"><span class="fx-dot idle"></span><div><b>Web tester, after the Finish</b><p>Starts when Web lead finishes. A no sends Web shell a new round, up to <span class="mono">2</span>.</p></div><span>Not yet</span></div>
+            </div>
+          </div>
+        </article>
+        <div class="fx-stack">
+          <article class="panel" style="flex:none">
+            <div class="ph"><svg class="ic"><use href="#i-shield"/></svg><span class="title">Run limits</span><div class="tools"><button class="btn sm ghost">Change</button></div></div>
+            <div class="body fx-lims">
+              <div class="fx-lim"><span>Time</span><div class="fx-bar2"><i style="width:23%"></i></div><span class="mono"><b>1:52</b> of 8:00</span></div>
+              <div class="fx-lim"><span>Handoffs</span><div class="fx-bar2"><i style="width:17%"></i></div><span class="mono"><b>34</b> of 200</span></div>
+              <div class="fx-lim"><span>Shell loop</span><div class="fx-bar2 seg3"><i class="on"></i><i class="on cur"></i><i></i></div><span class="mono"><b>2</b> of 3</span></div>
+              <div class="fx-lim"><span>Web shell rounds</span><div class="fx-bar2 seg3 two"><i class="on cur"></i><i></i></div><span class="mono"><b>1</b> of 2</span></div>
+              <div class="fx-lim"><span>Week usage</span><div class="fx-bar2"><i style="width:70%"></i><b class="mk" style="left:90%"></b></div><span class="mono"><b>70%</b>, pause at 90</span></div>
+            </div>
+          </article>
+          <article class="panel" style="flex:none">
+            <div class="ph"><svg class="ic"><use href="#i-coin"/></svg><span class="title">Cost and usage</span></div>
+            <div class="body">
+              <div class="fx-big"><b class="mono">$18.40</b><span>so far, <span class="mono">6.1M</span> tokens, <span class="mono">82%</span> from cache</span></div>
+              <div class="fx-rank"><span>Design system</span><div class="rb"><i style="width:100%"></i></div><span class="mono">$6.90</span></div>
+              <div class="fx-rank"><span>Web shell</span><div class="rb"><i style="width:84%;background:var(--t2)"></i></div><span class="mono">$5.80</span></div>
+              <div class="fx-rank"><span>Director</span><div class="rb"><i style="width:45%"></i></div><span class="mono">$3.10</span></div>
+              <div class="fx-rank"><span>Spec</span><div class="rb"><i style="width:38%"></i></div><span class="mono">$2.60</span></div>
+              <div class="fx-models"><span>Opus 5.5 <b class="mono">78%</b></span><span>Sonnet 5.5 <b class="mono">22%</b></span></div>
+            </div>
+          </article>
+          <article class="panel" style="flex:1">
+            <div class="ph"><svg class="ic"><use href="#i-merge"/></svg><span class="title">Merge result</span></div>
+            <div class="body">
+              <div class="fx-mg"><span class="fx-dot ok"></span><div><b>Design system into the run branch</b><p><span class="mono">21:03</span>, clean, <span class="mono">18</span> files <span class="mono add">+612</span> <span class="mono del">−204</span>, tests <span class="mono">214</span> passed</p></div></div>
+              <div class="fx-mg"><span class="fx-dot idle"></span><div><b>Run branch into <span class="mono">dev</span></b><p>After the Director's Finish and your approval. <span class="mono">dev</span> is <span class="mono">3</span> commits ahead and rebases cleanly so far.</p></div></div>
+              <button class="btn sm ghost" style="margin-top:4px"><svg class="ic"><use href="#i-git"/></svg>Open the diff</button>
+            </div>
+          </article>
+        </div>
+      </div>
+      <div class="phn fx-pbody" id="phoneDetail"></div>
+    </section>
+  </div>
+
+  <nav class="mnav">
+    <button><svg class="ic"><use href="#i-term"/></svg>Workbench</button>
+    <button><svg class="ic"><use href="#i-kanban"/></svg>Kanban</button>
+    <button><svg class="ic"><use href="#i-git"/></svg>Git</button>
+    <button><svg class="ic"><use href="#i-inbox"/></svg>Inbox<span class="n mono">13</span></button>
+    <button class="on"><svg class="ic"><use href="#i-more"/></svg>More</button>
+  </nav>
+</div>
+
+<script>
+  const st = (location.hash.slice(1) || 'list').split(',').filter(Boolean);
+  st.forEach(c => document.body.classList.add('st-' + c));
+  window.addEventListener('hashchange', () => location.reload());
+
+  // ---------- the flow: one model, drawn as the editor or as the live run ----------
+  const I = (id, s) => '<svg class="ic"' + (s ? ' style="' + s + '"' : '') + '><use href="#i-' + id + '"/></svg>';
+  // Nodes. run: [state, right-hand text, sub override]. state: run | wait | done | idle | unread
+  const NODES = [
+    { id: 'dir', x: 560, y: 24, w: 200, h: 56, k: 'director', nm: 'Director', sb: 'Opus 5.5, keeps memory', run: ['run', '0:38', 'Reading a Finish'] },
+    { id: 'res', x: 392, y: 30, w: 128, h: 44, k: 'result', ic: 'flag', nm: 'Result', sb: 'Merge into dev', run: ['idle', '', 'After phase 3'] },
+    { id: 'wl', x: 180, y: 168, w: 200, h: 52, k: 'manager', nm: 'Web lead', sb: 'Opus 5.5, keeps memory', run: ['run', '1:06', '2 of 3 out, 1 unread'] },
+    { id: 'sd', x: 60, y: 288, w: 128, h: 44, nm: 'Shell dev', sb: 'Sonnet 5.5', run: ['done', '', 'Sent round 2'] },
+    { id: 'wr', x: 60, y: 352, w: 128, h: 44, nm: 'Web reviewer', sb: 'Opus 5.5', run: ['run', '4:12', 'reviewing'] },
+    { id: 'a1', x: 60, y: 416, w: 128, h: 32, k: 'decide', nm: 'Approved?', lim: 'max 3', rlim: '2 of 3' },
+    { id: 'pd', x: 216, y: 288, w: 128, h: 44, nm: 'Panel dev', sb: 'Sonnet 5.5', err: 1, run: ['wait', '12:40', 'needs you'] },
+    { id: 'td', x: 372, y: 288, w: 128, h: 44, nm: 'Tokens dev', sb: 'Sonnet 5.5', run: ['done', '', 'Back 21:38'] },
+    { id: 'wt', x: 548, y: 172, w: 128, h: 44, ic: 'flask', nm: 'Web tester', sb: 'Test step', run: ['idle', '', 'After Web shell'] },
+    { id: 'a2', x: 548, y: 244, w: 128, h: 32, k: 'decide', nm: 'Approved?', lim: 'max 2', rlim: '0 of 2' },
+    { id: 'qa', x: 52, y: 654, w: 168, h: 52, k: 'manager', nm: 'QA lead', sb: 'Opus 5.5, keeps memory', run: ['idle', '', 'Starts after Web shell'] },
+    { id: 'ts', x: 320, y: 612, w: 136, h: 40, nm: 'Tester', sb: 'Sonnet 5.5', run: ['idle'] },
+    { id: 'ur', x: 320, y: 660, w: 136, h: 40, nm: 'UI reviewer', sb: 'Opus 5.5', err: 1, run: ['idle'] },
+    { id: 'cr', x: 320, y: 708, w: 136, h: 40, nm: 'Code reviewer', sb: 'Opus 5.5', run: ['idle'] },
+    { id: 'sp', x: 812, y: 124, w: 160, h: 44, nm: 'Spec writer', sb: 'Opus 5.5', run: ['done', '', 'Back 20:31'] },
+    { id: 'ow', x: 812, y: 184, w: 240, h: 44, k: 'ask', ic: 'ask', nm: 'Ask me', sb: 'Order of phase 2', run: ['wait', '18:05', 'Waiting for your answer'] },
+  ];
+  // Wires: points, class. ret = returns to its manager (accent), fin = a manager's Finish (ok)
+  const WIRES = [
+    { p: [[600, 80], [600, 100], [280, 100], [280, 168]] },
+    { p: [[600, 100], [16, 100], [16, 680], [52, 680]], run: 'dim' },
+    { p: [[744, 80], [744, 606]], noarrow: 1 },
+    { p: [[744, 146], [812, 146]], run: 'dim' }, { p: [[744, 206], [812, 206]], run: 'hot' },
+    { p: [[744, 294], [812, 294]], run: 'dim' }, { p: [[744, 398], [812, 398]], run: 'dim' }, { p: [[744, 502], [812, 502]], run: 'dim' }, { p: [[744, 606], [812, 606]], run: 'dim' },
+    // Web shell
+    { p: [[280, 220], [280, 288]], run: 'hot' },
+    { p: [[280, 240], [124, 240], [124, 288]], run: 'hot' },
+    { p: [[280, 240], [436, 240], [436, 288]], run: 'dim' },
+    { p: [[124, 332], [124, 352]], run: 'hot' }, { p: [[124, 396], [124, 416]] },
+    { p: [[188, 432], [204, 432], [204, 310], [188, 310]], run: 'hot' },
+    { p: [[124, 448], [124, 476], [46, 476]], c: 'ret', noarrow: 1, run: 'dim' },
+    { p: [[280, 332], [280, 500], [46, 500]], c: 'ret', noarrow: 1, run: 'dim' },
+    { p: [[436, 332], [436, 524], [46, 524], [46, 194], [180, 194]], c: 'ret', run: 'hot' },
+    { p: [[380, 194], [548, 194]], c: 'fin', run: 'dim' },
+    { p: [[612, 216], [612, 244]], run: 'dim' },
+    { p: [[676, 260], [692, 260], [692, 80]], c: 'ret', run: 'dim' },
+    { p: [[548, 260], [536, 260], [536, 148], [340, 148], [340, 168]], run: 'dim' },
+    // UAT
+    { p: [[220, 680], [240, 680]], noarrow: 1, run: 'dim' },
+    { p: [[240, 632], [240, 728]], noarrow: 1, run: 'dim' },
+    { p: [[240, 632], [320, 632]], run: 'dim' }, { p: [[240, 680], [320, 680]], run: 'dim' }, { p: [[240, 728], [320, 728]], run: 'dim' },
+    { p: [[456, 632], [640, 632], [640, 768], [136, 768], [136, 706]], c: 'ret', run: 'dim' },
+    { p: [[456, 728], [640, 728]], c: 'ret', noarrow: 1, run: 'dim' },
+    { p: [[456, 680], [552, 680]], c: 'err', noarrow: 1, edit: 1 },
+    { p: [[136, 654], [136, 564], [704, 564], [704, 80]], c: 'fin', run: 'dim' },
+    // returns into the Director from the right
+    { p: [[972, 146], [1252, 146], [1252, 44], [760, 44]], c: 'ret', run: 'dim' },
+    { p: [[1052, 206], [1252, 206]], c: 'ret', noarrow: 1, run: 'dim' },
+    { p: [[1236, 294], [1264, 294]], c: 'fin', noarrow: 1, run: 'hot' },
+    { p: [[1236, 398], [1264, 398]], c: 'fin', noarrow: 1, run: 'dim' }, { p: [[1236, 502], [1264, 502]], c: 'fin', noarrow: 1, run: 'dim' },
+    { p: [[1236, 606], [1264, 606], [1264, 60], [760, 60]], c: 'fin', run: 'hot' },
+    { p: [[560, 52], [520, 52]], c: 'fin', run: 'dim' },
+  ];
+  const DEPTS = [
+    { y: 248, nm: 'Design system', lead: 'Design lead', ppl: 3, br: ['Tokens', 'Type', 'Icons'], run: ['done', 'Finished 21:02, read by the Director'] },
+    { y: 352, nm: 'Web chat', lead: 'Chat lead', ppl: 3, br: ['Transcript', 'Composer', 'Question card'], run: ['idle', 'Phase 2'] },
+    { y: 456, nm: 'Android', lead: 'Android lead', ppl: 1, br: [], warn: 'Android lead has no branches yet, so it can only report back', run: ['idle', 'Phase 2'] },
+    { y: 560, nm: 'Native client', lead: 'Native lead', ppl: 2, br: ['Shell', 'Chat'], warn: 'Native lead is set to Fresh. Keep is recommended for managers', run: ['idle', 'Phase 3'] },
+  ];
+
+  function rpath(p) {
+    let d = 'M' + p[0][0] + ' ' + p[0][1];
+    for (let i = 1; i < p.length - 1; i++) {
+      const [x0, y0] = p[i - 1], [x1, y1] = p[i], [x2, y2] = p[i + 1];
+      const l1 = Math.hypot(x1 - x0, y1 - y0), l2 = Math.hypot(x2 - x1, y2 - y1), r = Math.min(8, l1 / 2, l2 / 2);
+      const ax = x1 - (x1 - x0) / l1 * r, ay = y1 - (y1 - y0) / l1 * r, bx = x1 + (x2 - x1) / l2 * r, by = y1 + (y2 - y1) / l2 * r;
+      d += ' L' + ax + ' ' + ay + ' Q' + x1 + ' ' + y1 + ' ' + bx + ' ' + by;
+    }
+    const e = p[p.length - 1]; return d + ' L' + e[0] + ' ' + e[1];
+  }
+  const tag = (x, y, html, c) => '<span class="fx-tag ' + (c || '') + '" style="left:' + x + 'px;top:' + y + 'px">' + html + '</span>';
+  const stateDot = s => s === 'run' ? '<span class="fx-dot ok live"></span>' : s === 'wait' ? '<span class="fx-dot warn"></span>' : s === 'done' ? I('tick', 'width:12px;height:12px;color:var(--t3)') : '<span class="fx-dot idle"></span>';
+
+  function drawFlow(el, mode) {
+    const run = mode !== 'edit';
+    const col = { n: '#575a62', ret: '#8b8ef5', fin: '#5fb98a', err: '#d0736c' };
+    let s = '<svg class="fx-wires" viewBox="0 0 1284 800"><defs>';
+    for (const k in col) s += '<marker id="m-' + mode + '-' + k + '" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1 7 4 1 7" fill="none" stroke="' + col[k] + '" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker>';
+    s += '</defs>';
+    // frames: the Director's (the whole factory), Web shell, UAT
+    s += '<rect class="fr dir" x="8" y="8" width="1268" height="784" rx="16"/>';
+    s += '<rect class="fr" x="28" y="120" width="500" height="428" rx="16"/>';
+    s += '<rect class="fr' + (run ? '' : ' err') + '" x="28" y="576" width="648" height="208" rx="16"' + (run ? ' opacity=".6"' : '') + '/>';
+    WIRES.forEach(w => {
+      if (w.edit && run) return;
+      const c = w.c || 'n', cls = 'w' + (w.c ? ' ' + w.c : '') + (run && w.run ? ' ' + w.run : '');
+      s += '<path class="' + cls + '" d="' + rpath(w.p) + '"' + (w.noarrow ? '' : ' marker-end="url(#m-' + mode + '-' + c + ')"') + '/>';
+    });
+    if (!run) s += '<path d="M548 674l8 12M556 674l-8 12" stroke="#d0736c" stroke-width="1.5" stroke-linecap="round"/>';
+    s += '</svg>';
+
+    // frame titles
+    s += '<div class="fx-ftitle dir" style="left:24px;top:18px"><div class="t">Crundi redesign (Director)</div><div class="d">' + (run ? 'Phase 1 of 3: foundation' : 'The Director\'s department, the whole factory') + '</div></div>';
+    s += '<div class="fx-ftitle" style="left:44px;top:132px"><div class="t">Web shell</div><div class="d">' + (run ? 'Out, round 1' : 'Web lead, 3 branches, 5 people') + '</div></div>';
+    const colb = (x, y) => '<button class="ib sm fx-fcol" style="left:' + x + 'px;top:' + y + 'px" title="Close the department" aria-label="Close the department">' + I('min') + '</button>';
+    s += colb(492, 128) + colb(640, 584);
+    s += '<div class="fx-ftitle" style="left:44px;top:588px' + (run ? ';opacity:.6' : '') + '"><div class="t">UAT</div><div class="d">' + (run ? 'Not started, reviews phase 1' : 'QA lead reviews each phase, 4 people') + '</div></div>';
+
+    NODES.forEach(n => {
+      const r = n.run || [];
+      const cls = ['fx-node', n.k || 'emp'];
+      if (!run && n.id === 'wl') cls.push('sel');
+      if (!run && n.err) cls.push('err');
+      const icon = n.k === 'director' || n.k === 'manager' ? 'crown' : n.k === 'decide' ? 'decide' : (n.ic || 'user');
+      let idleOp = run && (r[0] === 'idle') ? ';opacity:.55' : '';
+      const tiny = run && n.w <= 136 && r[0];
+      let h = '<div class="' + cls.join(' ') + '" style="left:' + n.x + 'px;top:' + n.y + 'px;width:' + n.w + 'px;height:' + n.h + 'px' + idleOp + '">' + (tiny ? stateDot(r[0]) : I(icon));
+      if (n.k === 'decide') {
+        h += '<span class="tx"><span class="nm">' + n.nm + '</span></span>';
+      } else {
+        const role = n.k === 'director' ? '<div class="role">Director</div>' : n.k === 'manager' ? '<div class="role">Manager</div>' : '';
+        const small = n.w <= 136;
+        let sub = run && r[2] ? r[2] : n.sb;
+        if (run && small && r[1]) sub = '<span class="mono">' + r[1] + '</span> ' + sub;
+        h += '<span class="tx">' + role + '<div class="nm">' + (n.k === 'director' ? 'Crundi redesign' : n.nm) + '</div><div class="sb"' + (run && r[0] === 'wait' ? ' style="color:var(--warn)"' : '') + '>' + sub + '</div></span>';
+        if (run && r[0] && !tiny) h += '<span class="rt">' + stateDot(r[0]) + (r[1] && !small ? '<span class="mono" style="color:' + (r[0] === 'wait' ? 'var(--warn)' : 'var(--t2)') + '">' + r[1] + '</span>' : '') + '</span>';
+      }
+      if (n.k === 'director' || n.k === 'manager') h += '<span class="port" style="' + (n.id === 'dir' ? 'left:-5px;top:24px' : n.id === 'wl' ? 'right:-5px;top:22px' : 'left:80px;top:-5px') + '"></span>';
+      s += h + '</div>';
+    });
+
+    // branch labels and returns
+    if (!run) {
+      s += tag(124, 262, 'Shell') + tag(280, 262, 'Panels') + tag(436, 262, 'Tokens');
+      s += tag(84, 476, 'Shell back', 'ret') + tag(196, 500, 'Panels back', 'ret') + tag(356, 524, 'Tokens back', 'ret');
+      s += tag(464, 194, 'Finish', 'fin') + tag(420, 564, 'Finish', 'fin');
+      s += tag(280, 632, 'Test') + tag(280, 680, 'UI review') + tag(280, 728, 'Code review');
+      s += tag(560, 632, 'Test back', 'ret') + tag(560, 728, 'Code review back', 'ret');
+      s += tag(776, 146, 'Spec') + tag(776, 206, 'Owner');
+      s += tag(1112, 146, 'Spec back', 'ret') + tag(1152, 206, 'Owner back', 'ret');
+      s += tag(204, 372, 'no, <span class="mono" style="color:var(--t2)">max 3</span>') + tag(536, 222, 'no, <span class="mono" style="color:var(--t2)">max 2</span>');
+      s += '<div class="fx-note" style="left:548px;top:284px;width:176px"><b>yes:</b> back to the Director<br>no: Web shell, new round</div>';
+      // validation, in place
+      s += '<div class="fx-issue" style="left:240px;top:340px;width:128px">' + I('err') + '<span>Also in Web chat\'s Panels branch. A person works in one branch only</span></div>';
+      s += '<div class="fx-issue" style="left:468px;top:648px;width:164px">' + I('err') + '<span>UI review does not end back at QA lead</span></div>';
+    } else {
+      s += tag(124, 262, '<span class="fx-dot ok live"></span>Shell <span class="mono">r2</span>') + tag(280, 262, '<span class="fx-dot warn"></span>Panels <span class="mono">r1</span>') + tag(436, 262, 'Tokens back');
+      s += tag(312, 524, 'Tokens back, unread', 'unread');
+      s += tag(206, 372, '<span class="mono" style="color:var(--t1)">2</span><span class="mono">/3</span>') + tag(536, 222, 'no, <span class="mono">0</span> of <span class="mono">2</span>');
+      s += tag(776, 146, 'Spec') + tag(776, 206, '<span class="fx-dot warn"></span>Owner');
+      s += tag(1112, 146, 'Spec back, read', 'ret');
+      s += tag(1000, 52, 'Design system Finish, unread', 'unread');
+    }
+
+    // closed departments
+    DEPTS.forEach(d => {
+      const r = d.run, idle = run && r[0] === 'idle';
+      let h = '<div class="fx-dept' + (!run && d.warn ? ' warn' : '') + (idle ? ' idle' : '') + '" style="left:812px;top:' + d.y + 'px;width:424px;height:92px">';
+      h += '<div class="h">' + I('crown') + '<span class="t">' + d.nm + '</span><span class="d">' + d.lead + ', ' + d.ppl + (d.ppl === 1 ? ' person' : ' people') + '</span><button class="ib sm" title="Open the department" aria-label="Open the department">' + I('max') + '</button></div><div class="b">';
+      if (run) {
+        h += (r[0] === 'done' ? I('tick', 'width:12px;height:12px;color:var(--t3)') : '<span class="fx-dot idle"></span>') + '<span style="color:var(--t2);font-size:12px">' + r[1] + '</span>';
+      } else if (d.warn) h += '<span class="wl">' + I('alert') + d.warn + '</span>';
+      else h += d.br.map(b => '<span class="chip">' + I('branch') + b + '</span>').join('');
+      h += '<span class="fin"><i></i>Finish</span></div></div>';
+      s += h;
+    });
+
+    if (!run) {
+      s += '<div class="fx-legend" style="left:812px;top:672px;width:232px">' +
+        '<span><i></i>Sends work</span><span><i class="ret"></i>Returns to its manager</span>' +
+        '<span><i class="fin"></i>Finish, to the parent</span><span><span class="kb">max 3</span>Round limit</span></div>';
+    }
+    if (run) {
+      s += '<div class="fx-out" style="left:812px;top:660px;width:424px">' +
+        '<div class="h">Out now <span class="mono">3</span></div>' +
+        '<div class="r"><span class="fx-dot ok live"></span><span><b>Shell</b>, Web shell, round <span class="mono">2</span> of <span class="mono">3</span>: Web reviewer</span><span class="mono">4:12</span></div>' +
+        '<div class="r"><span class="fx-dot warn"></span><span><b>Panels</b>, Web shell: <span class="warn">Panel dev waits for a permission</span></span><span class="mono">12:40</span></div>' +
+        '<div class="r"><span class="fx-dot warn"></span><span><b>Owner</b>: <span class="warn">Ask me waits for your answer</span></span><span class="mono">18:05</span></div>' +
+        '<div class="sep"></div><div class="h">Returns to read <span class="mono">2</span></div>' +
+        '<div class="r"><span class="u"></span><span><b>Design system</b> Finish, read by the Director now</span><span class="mono">21:02</span></div>' +
+        '<div class="r"><span class="u"></span><span><b>Tokens</b> back, queued for Web lead</span><span class="mono">21:38</span></div></div>';
+    }
+    el.innerHTML = s;
+  }
+  drawFlow(document.getElementById('stageEdit'), 'edit');
+  const sr = document.getElementById('stageRun'); if (sr) drawFlow(sr, 'run');
+
+
+  // ---------- list data ----------
+  const FACT = [
+    ['Crundi redesign (Director)', '6 departments, 21 people', 'ok', 'Running r7', 1],
+    ['Dependency bumps', 'No departments, 4 people', 'bad', '13 Dec 03:10'],
+    ['Bug triage (Director)', '2 departments, 6 people', 'done', '12 Dec 02:00'],
+    ['Dhivo storefront fixes', '3 departments, 9 people', 'done', '12 Dec 14:31'],
+    ['Docs sweep', 'No departments, 2 people', 'done', '11 Dec 23:00'],
+    ['Release notes', 'No departments, 3 people', 'done', '9 Dec 18:20'],
+    ['Android release (Director)', '2 departments, 7 people', 'done', '8 Dec 16:05'],
+    ['Homepool soak test', 'No departments, 2 people', 'done', '7 Dec 04:00'],
+    ['Widget kit migration', '1 department, 5 people', 'done', '5 Dec 20:12'],
+    ['Native client port (Director)', '3 departments, 11 people', 'bad', '4 Dec 11:47'],
+    ['Security review', 'No departments, 3 people', 'done', '2 Dec 09:30'],
+    ['Translations, Dhivehi', 'No departments, 2 people', 'idle', 'Never run'],
+    ['Landing page refresh', '2 departments, 6 people', 'done', '28 Nov 15:02'],
+  ];
+  document.getElementById('flist').innerHTML = FACT.map(f => f[4]
+    ? '<div class="fx-fr sel">' + I('crown') + '<div><div class="nm">' + f[0] + '</div><div class="sb">' + f[1] + ', 2 direct branches</div></div><span class="last"><span class="fx-dot ok live"></span>Running, <span class="mono">r7</span></span>' +
+      '<div class="more"><p>Moves Crundi onto the new design system, department by department, with UAT reviewing each phase.</p><div class="fx-depts"><span>Design system</span><span>Web shell</span><span>Web chat</span><span>Android</span><span>Native client</span><span>UAT</span></div><div class="acts"><button class="btn sm">Edit</button><button class="btn sm ghost">Open run r7</button><button class="btn sm ghost">Duplicate</button></div></div></div>'
+    : '<div class="fx-fr">' + I('crown') + '<div><div class="nm">' + f[0] + '</div><div class="sb">' + f[1] + '</div></div><span class="last"><span class="fx-dot ' + f[2] + '"></span>' + (f[2] === 'idle' ? f[3] : '<span class="mono">' + f[3] + '</span>') + '</span></div>').join('');
+  const RUNS = [
+    ['ok live', 'Crundi redesign', 'r7', 'Phase 1 of 3, Web shell out, 2 waiting on you', 'warn', 'Today 19:42', '1:52:10', '$18.40'],
+    ['bad', 'Dependency bumps', 'r21', 'Failed at Test: vite 7 breaks the worker build', 'bad', 'Today 03:00', '0:10:44', '$1.10'],
+    ['done', 'Bug triage', 'r14', 'Merged into dev, 3 fixed, 1 written up', '', '12 Dec', '0:48:02', '$4.85'],
+    ['done', 'Dhivo storefront fixes', 'r3', 'Merged into main', '', '12 Dec', '1:04:51', '$7.12'],
+    ['done', 'Crundi redesign', 'r6', 'Stopped by you after phase 0', '', '11 Dec', '0:36:30', '$5.20'],
+    ['done', 'Docs sweep', 'r9', 'Merged into dev, 14 files', '', '11 Dec', '0:12:03', '$0.94'],
+    ['done', 'Release notes', 'r5', 'Merged, v2.14.0', '', '9 Dec', '0:06:12', '$0.62'],
+    ['done', 'Android release', 'r2', 'Merged, versionCode 61', '', '8 Dec', '0:41:20', '$3.80'],
+    ['done', 'Bug triage', 'r13', 'Merged into dev, 2 fixed', '', '8 Dec', '0:31:47', '$3.30'],
+  ];
+  document.getElementById('rlist').innerHTML = RUNS.map(r => '<div class="fx-rr"><span class="fx-dot ' + r[0] + '"></span><div><div class="nm"><b>' + r[1] + '</b><span class="mono">' + r[2] + '</span></div><div class="sb ' + r[4] + '">' + r[3] + '</div></div><div class="rt"><div class="mono">' + r[5] + '</div><div><span class="mono">' + r[6] + '</span>, <span class="mono">' + r[7] + '</span></div></div></div>').join('');
+  const TRIG = [
+    ['cal', 'Nightly at <span class="mono">02:00</span>', 'Bug triage on new issues', 'Next <span class="mono">02:00</span>', 'ok'],
+    ['kanban', 'Card moves to Ready', 'Crundi redesign, the card is the change request', 'Last <span class="mono">19:42</span>', 'ok'],
+    ['cal', 'Mondays at <span class="mono">09:00</span>', 'Docs sweep', 'Next <span class="mono">15 Dec</span>', 'ok'],
+    ['git', 'Tag pushed on main', 'Release notes', 'Last <span class="mono">9 Dec</span>', 'ok'],
+    ['hook', 'Webhook <span class="mono">/hooks/f/9f2c41</span>', 'Dependency bumps, paused after 2 failed runs', 'Paused', 'idle', 1],
+  ];
+  document.getElementById('tlist').innerHTML = TRIG.map(t => '<div class="fx-rr' + (t[5] ? ' off' : '') + '">' + I(t[0]) + '<div><div class="nm"><b>' + t[1] + '</b></div><div class="sb">' + t[2] + '</div></div><div class="rt" style="display:flex;align-items:center;gap:6px"><span class="fx-dot ' + t[4] + '"></span>' + t[3] + '</div></div>').join('');
+
+
+  // ---------- run detail data ----------
+  // [time, kind (send|ret|fin|wait|merge|start), who html, text, now?]
+  const EVENTS = [
+    ['21:40', 'wait', '<b>Panel dev</b><span class="ar">to</span><b>Web lead</b><span class="ar">to</span><b>you</b><span class="k wait">permission</span>', 'Wants to run <span class="mono">pnpm build --filter web</span>. Web lead cannot allow commands, so it came up.', 1],
+    ['21:38', 'ret', '<b>Tokens</b><span class="ar">to</span><b>Web lead</b><span class="k ret">back, unread</span>', 'Old variable names kept as aliases; checked 31 widgets, none broken.'],
+    ['21:32', 'send', '<b>Web lead</b><span class="ar">to</span><b>Shell</b><span class="k">round 2</span>', 'Fix the rail offset at 1280 and fold machine tools into More first.'],
+    ['21:31', 'ret', '<b>Shell</b><span class="ar">to</span><b>Web lead</b><span class="k ret">back, Approved? no</span>', 'Round 1 of 3. Web reviewer: rail 2 px off the grid, tabs do not fold at 1366.'],
+    ['21:24', 'wait', '<b>Director</b><span class="ar">to</span><b>you</b><span class="k wait">Ask me</span>', 'Which goes first in phase 2? Only the Owner branch waits.'],
+    ['21:06', 'send', '<b>Web lead</b><span class="ar">to</span><b>Shell, Panels, Tokens</b>', 'Three branches out at once.'],
+    ['21:04', 'send', '<b>Director</b><span class="ar">to</span><b>Web shell</b><span class="k">round 1</span>', 'Build the shell on the new tokens.'],
+    ['21:03', 'merge', '<b>Design system</b><span class="ar">into</span><b class="mono">run branch</b>', 'Clean, 18 files, tests 214 passed.'],
+    ['21:02', 'fin', '<b>Design lead</b><span class="ar">to</span><b>Director</b><span class="k fin">Finish</span>', 'Tokens with aliases, Geist bundled, 46 icons at stroke 1.5.'],
+    ['20:58', 'ret', '<b>Tokens</b><span class="ar">to</span><b>Design lead</b><span class="k ret">back, round 2</span>', 'Added the missing --warn-dim.'],
+    ['20:31', 'ret', '<b>Spec</b><span class="ar">to</span><b>Director</b><span class="k ret">back</span>', 'Phase plan: 3 phases, 41 acceptance checks.'],
+    ['19:44', 'send', '<b>Director</b><span class="ar">to</span><b>Spec, Design system</b>', 'Two branches out at once.'],
+    ['19:42', 'start', '<b>Run started</b>', 'From the card "Redesign: phase 1 to 3", worktree from <span class="mono">dev 4c1e9a2</span>.'],
+  ];
+  const evIc = { send: 'branch', ret: 'back', fin: 'flag', wait: 'ask', merge: 'merge', start: 'play' };
+  const tlHtml = EVENTS.map(e => '<div class="fx-ev' + (e[4] ? ' now' : '') + '"><span class="tm">' + e[0] + '</span><span class="rl"><span class="mk ' + e[1] + '">' + I(e[1] === 'wait' && e[2].includes('permission') ? 'shield' : evIc[e[1]]) + '</span></span><div class="bd"><div class="who">' + e[2] + '</div><div class="tx">' + e[3] + '</div></div></div>').join('');
+  document.getElementById('tl').innerHTML = tlHtml;
+  // lanes: 21:04 to now (21:52) is 0 to 100
+  const pc = m => (m / 48 * 100).toFixed(1) + '%';
+  const bar = (a, b, c) => '<i class="' + c + '" style="left:' + pc(a) + ';width:calc(' + pc(b - a) + ' - 2px)"></i>';
+  const lanesHtml =
+    '<div class="fx-lane"><span class="mg">Web lead</span><div class="fx-track">' + bar(0, 2, 'lead') + bar(27, 28.5, 'lead') + bar(46.9, 48, 'lead') + '</div></div>' +
+    '<div class="fx-lane"><span>Shell</span><div class="fx-track">' + bar(2, 27, 'done') + '<span class="no" style="left:' + pc(27) + '"></span><em style="left:' + pc(2) + '">r1</em>' + bar(28, 48, 'run') + '<em style="left:' + pc(28) + '">r2</em></div></div>' +
+    '<div class="fx-lane"><span>Panels</span><div class="fx-track">' + bar(2, 36, 'done') + '<em style="left:' + pc(2) + '">r1</em>' + bar(36, 48, 'wait') + '</div></div>' +
+    '<div class="fx-lane"><span>Tokens</span><div class="fx-track">' + bar(2, 34, 'done') + '<em style="left:' + pc(2) + '">r1</em><b style="left:' + pc(34) + '"></b></div></div>' +
+    '<div class="fx-axis"><i></i><div>' + ['21:10', '21:20', '21:30', '21:40'].map((t, i) => '<span style="left:' + pc(6 + i * 10) + '">' + t + '</span>').join('') + '<span class="nw" style="left:96%">now</span></div></div>';
+  document.getElementById('lanes').innerHTML = lanesHtml;
+
+
+  // ---------- phone ----------
+  const ph = (icon, title, k) => '<div class="fx-pph">' + icon + '<span class="title">' + title + '</span>' + (k || '') + '<div class="tools"><button class="ib" title="More" aria-label="More">' + I('more') + '</button><button class="ib" title="Close" aria-label="Close">' + I('x') + '</button></div></div>';
+  document.getElementById('phoneList').innerHTML = ph(I('factory'), 'Factories', '<span class="k mono">23</span>') +
+    '<div class="fx-ps"><p class="fx-lede">A team you designed takes one change request to a merged result in its own worktree.</p>' +
+    '<button class="btn primary">' + I('play') + 'Start a factory</button>' +
+    '<div class="fx-pg">' + I('down') + 'Running<span class="n mono">1</span></div>' +
+    '<div class="fx-pr"><span class="fx-dot ok live"></span><div><div class="nm">Crundi redesign <span class="mono fx-muted" style="font-weight:400;font-size:13px">r7</span></div><div class="sb warn">2 waiting on you, Web shell out</div></div><div class="rt"><div class="mono">1:52:10</div><div class="mono">$18.40</div></div></div>' +
+    '<div class="fx-pg">' + I('down') + 'Saved factories<span class="n mono">23</span><span class="r">Last run</span></div>' +
+    '<div class="fx-pfilter">' + I('search') + 'Filter factories</div>' +
+    FACT.slice(1, 5).map(f => '<div class="fx-pr">' + I('crown') + '<div><div class="nm">' + f[0] + '</div><div class="sb">' + f[1] + '</div></div><div class="rt"><span class="fx-dot ' + f[2] + '" style="display:inline-block;margin-right:6px"></span><span class="mono">' + f[3].replace(/ \d\d:\d\d$/, '') + '</span></div></div>').join('') +
+    '<div class="fx-pmore">Show all <span class="mono" style="margin-left:4px">23</span></div>' +
+    '<div class="fx-pg">' + I('right') + 'Earlier runs<span class="n mono">47</span></div>' +
+    '<div class="fx-pg">' + I('right') + 'Triggers<span class="n mono">5</span><span class="r">1 paused</span></div></div>';
+
+  const tn = (lvl, cls, tog, name, sub, rt, subCls) => '<div class="fx-tn l' + lvl + ' ' + (cls || '') + '"><span class="tg">' + tog + '</span><div style="min-width:0"><div class="nm">' + name + '</div>' + (sub ? '<div class="sb ' + (subCls || '') + '">' + sub + '</div>' : '') + '</div><div class="rt">' + (rt || '') + '</div></div>';
+  const live = '<span class="fx-dot ok live"></span>', amber = '<span class="fx-dot warn"></span>', hollow = '<span class="fx-dot idle"></span>', tick = I('tick', 'width:14px;height:14px;color:var(--t3)');
+  const open = I('down'), shut = I('right');
+  document.getElementById('phoneRun').innerHTML = ph(I('crown', 'color:var(--warn)'), 'Crundi redesign', '<span class="k mono">r7</span><span class="k" style="display:inline-flex;align-items:center;gap:6px;margin-left:4px"><span class="dot live"></span><span class="mono">1:52:10</span></span>') +
+    '<div class="fx-ps" style="padding-top:12px">' +
+    '<div class="fx-pseg"><div class="seg"><button class="on">Live</button><button>Detail</button></div></div>' +
+    '<div class="fx-pwait"><div class="h"><span class="fx-dot warn"></span>Waiting for you <span class="mono">2</span></div>' +
+      '<div class="it">' + I('shield') + '<div><b>Allow <span class="mono">pnpm build</span></b><span>Panel dev, Web shell</span></div><button class="btn sm">Allow once</button></div>' +
+      '<div class="it">' + I('ask') + '<div><b>Which goes first in phase 2?</b><span>Ask me, Owner branch, 3 choices</span></div>' + I('right', 'width:16px;height:16px;color:var(--t3)') + '</div></div>' +
+    '<div class="fx-tree">' +
+      tn(0, 'dir', open, I('crown') + 'Director', 'Reading Design system\'s Finish', live + '<span class="mono">0:38</span>') +
+      tn(1, '', '', I('branch', 'color:var(--t3)') + 'Spec', 'Back 20:31, read', tick) +
+      tn(1, '', '', I('branch', 'color:var(--t3)') + 'Owner', 'Ask me waits for your answer', amber + '<span class="mono warn">18:05</span>', 'warn') +
+      tn(1, 'dept', shut, I('crown') + 'Design system', 'Finished 21:02', tick) +
+      tn(1, 'dept', open, I('crown') + 'Web shell', '2 of 3 out, 1 to read', live) +
+      tn(2, 'mgr dframe', '', I('crown') + 'Web lead <span class="k">manager</span>', 'Mid-turn; Tokens back is queued', live + '<span class="mono">1:06</span>') +
+      tn(2, 'dframe', '', I('branch', 'color:var(--t3)') + 'Shell <span class="k">round <span class="mono">2</span> of <span class="mono">3</span></span>', 'Web reviewer, reviewing', live + '<span class="mono">4:12</span>') +
+      tn(2, 'dframe', '', I('branch', 'color:var(--t3)') + 'Panels <span class="k">round <span class="mono">1</span></span>', 'Panel dev waits for a permission', amber + '<span class="mono warn">12:40</span>', 'warn') +
+      tn(2, 'dframe', '', I('branch', 'color:var(--t3)') + 'Tokens <span class="k">back</span>', 'Queued for Web lead', '<span class="u"></span>Unread') +
+      tn(2, 'idle', '', I('flask', 'color:var(--t3)') + 'After Finish: Web tester', 'Then Approved?, a no sends a new round', '<span class="lim">max 2</span>') +
+      tn(1, 'dept idle', shut, I('crown') + 'UAT', 'Reviews phase 1 after Web shell', hollow) +
+      tn(1, 'dept idle', shut, I('crown') + 'Web chat', 'Phase 2', hollow) +
+      tn(1, 'dept idle', shut, I('crown') + 'Android', 'Phase 2', hollow) +
+    '</div></div>' +
+    '<div class="fx-pdock">' + I('crown') + '<div class="tx"><b>Director</b><span>Design system is in. Sending Web shell out…</span></div><button class="btn sm">' + I('chat') + 'Chat</button></div>';
+
+  document.getElementById('phoneDetail').innerHTML = ph(I('crown', 'color:var(--warn)'), 'Crundi redesign', '<span class="k mono">r7</span><span class="k" style="display:inline-flex;align-items:center;gap:6px;margin-left:4px"><span class="dot live"></span><span class="mono">1:52:10</span></span>') +
+    '<div class="fx-ps" style="padding-top:12px">' +
+    '<div class="fx-pseg"><div class="seg"><button>Live</button><button class="on">Detail</button></div></div>' +
+    '<div class="fx-pstats"><div><span>Time</span><b>1:52 <i>of 8:00</i></b></div><div><span>Handoffs</span><b>34 <i>of 200</i></b></div><div><span>Cost</span><b>$18.40</b></div></div>' +
+    '<div class="fx-psec">Department history<span class="r">Web shell' + I('down') + '</span></div>' +
+    '<div class="fx-lanes">' + lanesHtml + '</div>' +
+    '<div class="fx-psec">Handoffs<span class="n mono">34</span><span class="r">Needs you</span></div>' +
+    '<div class="fx-tl" style="padding:0">' + tlHtml + '</div></div>';
+
+  document.getElementById('phoneEditor').innerHTML = ph(I('factory'), 'Crundi redesign') + '<div class="fx-ps"><p class="fx-lede">The flow is edited on a wider screen. Here you can read it as a tree, change a person and fix the problems listed.</p></div>';
+
+
+
+  // ---------- 0. the workbench ----------
+  const benchTree =
+    '<div class="fx-tree">' +
+      tn(0, 'dir', open, I('crown') + 'Director', 'Reading Design system\'s Finish', live + '<span class="mono">0:38</span>') +
+      tn(1, '', '', I('branch', 'color:var(--t3)') + 'Spec', 'Back 20:31, read', tick) +
+      tn(1, '', '', I('branch', 'color:var(--t3)') + 'Owner', 'Ask me waits for your answer', amber + '<span class="mono warn">18:05</span>', 'warn') +
+      tn(1, 'dept', shut, I('crown') + 'Design system', 'Finished 21:02, merged', tick) +
+      tn(1, 'dept', open, I('crown') + 'Web shell', '2 of 3 out, 1 to read', live) +
+      tn(2, 'mgr dframe', '', I('crown') + 'Web lead <span class="k">manager</span>', 'Mid-turn; Tokens back is queued', live + '<span class="mono">1:06</span>') +
+      tn(2, 'dframe', '', I('branch', 'color:var(--t3)') + 'Shell <span class="k">round <span class="mono">2</span> of <span class="mono">3</span></span>', 'Web reviewer, reviewing', live + '<span class="mono">4:12</span>') +
+      tn(2, 'dframe', '', I('branch', 'color:var(--t3)') + 'Panels <span class="k">round <span class="mono">1</span></span>', 'Panel dev waits for a permission', amber + '<span class="mono warn">12:40</span>', 'warn') +
+      tn(2, 'dframe', '', I('branch', 'color:var(--t3)') + 'Tokens <span class="k">back</span>', 'Queued for Web lead', '<span class="u"></span>Unread') +
+      tn(2, 'idle', '', I('flask', 'color:var(--t3)') + 'After Finish: Web tester', 'Then Approved?, a no sends a new round', '<span class="lim">max 2</span>') +
+      tn(1, 'dept idle', shut, I('crown') + 'UAT', 'Reviews phase 1 after Web shell', hollow) +
+      tn(1, 'dept idle', shut, I('crown') + 'Web chat', 'Phase 2', hollow) +
+      tn(1, 'dept idle', shut, I('crown') + 'Android', 'Phase 2', hollow) +
+      tn(1, 'dept idle', shut, I('crown') + 'Native client', 'Phase 3', hollow) +
+    '</div>';
+  const benchWait = '<div class="fx-pwait"><div class="h"><span class="fx-dot warn"></span>Waiting for you <span class="mono">2</span></div>' +
+      '<div class="it">' + I('shield') + '<div><b>Allow <span class="mono">pnpm build</span></b><span>Panel dev, Web shell</span></div><button class="btn sm">Allow once</button></div>' +
+      '<div class="it">' + I('ask') + '<div><b>Which goes first in phase 2?</b><span>Ask me, Owner branch. Answer in the Director\'s chat</span></div>' + I('right', 'width:16px;height:16px;color:var(--t3)') + '</div></div>';
+  document.getElementById('benchFactory').innerHTML = benchWait +
+    '<div class="fx-pstats"><div><span>Phase</span><b>1 <i>of 3</i></b></div><div><span>Handoffs</span><b>34 <i>of 200</i></b></div><div><span>Cost</span><b>$18.40</b></div></div>' +
+    '<div class="fx-fhd">Departments and branches<span class="n mono">8</span><span class="r"><button class="ib sm" title="Open all" aria-label="Open all">' + I('max') + '</button><button class="ib sm" title="Close all" aria-label="Close all">' + I('min') + '</button></span></div>' + benchTree;
+  const chatSrc = document.querySelector('.fx-run .fx-chat');
+  document.getElementById('benchChat').innerHTML = chatSrc.innerHTML.replace(/ id="(perm|ask)"/g, '');
+  document.getElementById('phoneBench').innerHTML = ph(I('factory'), 'Factory', '<span class="k">Crundi redesign, <span class="mono">r7</span></span>') +
+    '<div class="fx-ps" style="padding-top:12px">' + benchWait + benchTree + '</div>' +
+    '<div class="fx-pdock">' + I('crown') + '<div class="tx"><b>Director</b><span>Design system is in. Sending Web shell out…</span></div><button class="btn sm">' + I('chat') + 'Chat</button></div>';
+  if (st.includes('bench')) {
+    document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.textContent.trim() === 'Workbench'));
+    document.querySelectorAll('.mnav button').forEach(b => b.classList.toggle('on', b.textContent.trim() === 'Workbench'));
+    document.querySelector('.mstrip').innerHTML = '<button class="mchip">Kanban</button><button class="mchip on"><span class="dot live"></span>Factory, r7</button><button class="mchip">Director</button><button class="mchip">Crundi wrap, wake</button>';
+  }
+
+
+  // Tree / Canvas in the Factory panel: the canvas is the run view's, fitted to the panel
+  const sb = document.getElementById('stageBench');
+  if (sb) {
+    drawFlow(sb, 'bench');
+    const fit = () => { const w = document.getElementById('benchCanvasWrap'); const k = Math.min((w.clientWidth - 24) / 1284, (w.clientHeight - 16) / 820); sb.style.transform = 'translate(12px, 8px) scale(' + k.toFixed(3) + ')'; document.getElementById('benchZoom').textContent = Math.round(k * 100) + '%'; };
+    fit(); window.addEventListener('resize', fit);
+  }
+  document.querySelectorAll('.fx-view button').forEach(b => b.addEventListener('click', () => {
+    location.hash = b.classList.contains('v-canvas') ? 'bench,canvas' : 'bench';
+  }));
+
+  document.querySelectorAll('.fx-tree').forEach(tree => tree.addEventListener('click', e => {
+    const row = e.target.closest('.fx-tn'); if (!row || !row.querySelector('.tg svg')) return;
+    const lvl = +row.className.match(/l(\d)/)[1]; const isOpen = row.dataset.shut !== '1';
+    row.dataset.shut = isOpen ? '1' : '0';
+    row.querySelector('.tg use').setAttribute('href', isOpen ? '#i-right' : '#i-down');
+    let n = row.nextElementSibling;
+    while (n && +n.className.match(/l(\d)/)[1] > lvl) { n.style.display = isOpen ? 'none' : ''; n = n.nextElementSibling; }
+  }));
+
+  // Segmented pacing meters, as in the workbench mockup.
+  document.querySelectorAll('.ptrack.segs').forEach(function (b) {
+    const n = +b.dataset.n, use = +b.dataset.use, pace = +b.dataset.pace;
+    const gap = use - pace, t = Math.max(0, Math.min(1, gap / 25));
+    const col = 'rgb(' + [245 + (208 - 245) * t, 158 + (115 - 158) * t, 11 + (108 - 11) * t].map(Math.round).join(',') + ')';
+    let h = '';
+    for (let i = 0; i < n; i++) {
+      const lo = i * 100 / n, hi = (i + 1) * 100 / n, w = v => Math.max(0, Math.min(100, (v - lo) / (hi - lo) * 100));
+      const u = w(Math.min(use, pace)), o = gap > 0 ? w(use) : 0;
+      h += '<span class="sg">' + (o > u ? '<i style="left:0;width:' + o + '%;background:' + col + '"></i>' : '') + '<i class="u" style="left:0;width:' + u + '%"></i></span>';
+    }
+    const si = Math.min(n - 1, Math.floor(pace * n / 100)), within = pace * n / 100 - si;
+    b.innerHTML = h + '<b class="pace" style="left:calc((100% - ' + (n - 1) * 2 + 'px) / ' + n + ' * ' + (si + within).toFixed(3) + ' + ' + si * 2 + 'px)"></b>';
+  });
+</script>
+</body>
+</html>
