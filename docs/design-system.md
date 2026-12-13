@@ -248,7 +248,7 @@ Sentence case, no trailing periods on labels, no exclamation marks, emoji or hyp
 
 Contrast: `--t1` on `--bg0` 15.7:1; `--t2` on `--bg1` 7.3:1; `--accent` on `--bg1` 6.3:1; `--warn` on `--bg2` 7.5:1; `--t3` on `--bg1` 3.6:1 (meta only). 2 px `--accent` focus ring via `:focus-visible`. Never colour alone. Every icon button has `title` and `aria-label`; toggles report state; menus use menu roles. Esc closes the top layer; Ctrl K jumps. Reduced motion stops loops and rises. Phone targets ≥ 44. Cru's state word and a chat's timer are `aria-live="polite"`.
 
-Before a screen ships: 4 px grid; only ramp colours on chrome; one primary; one icon set; sentence case; mono tabular figures; nested radii; works at 390 wide with a home in the "…" sheet; works on the compact chat page, Android and the native client; side panels side by side; focus ring and reduced motion.
+Before a screen ships, on every client (web, compact chat page, Android, PC client): the same layout, controls, wording and states as the mockup, compared side by side at desktop and phone width; graphically fast (60 frames a second while scrolling, opening and animating, nothing drawn while idle, animations capped and paused off screen, long lists virtualised). Then: 4 px grid; only ramp colours on chrome; one primary; one icon set; sentence case; mono tabular figures; nested radii; works at 390 wide with a home in the "…" sheet; works on the compact chat page, Android and the native client; side panels side by side; focus ring and reduced motion.
 
 ## Tokens and migration
 
