@@ -174,7 +174,7 @@ function boot(W) {
 /** The process dies now: nothing more is journaled, and its people are gone. */
 function kill(W) { W.halted = true; W.r.halt(); }
 
-async function until(W, fn, ms = 20000) {
+async function until(W, fn, ms = 60000) { // 60 s: a busy Windows CI runner took longer than 20 s (1.21.8, 1.21.9)
   const end = Date.now() + ms;
   while (Date.now() < end) { if (W.halted) return null; const v = await fn(); if (v) return v; await sleep(8); }
   return null;
