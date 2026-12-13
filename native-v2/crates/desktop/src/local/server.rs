@@ -155,6 +155,9 @@ pub fn spawn(sp: Spawn) {
             Ok(c) => c,
             Err(e) => { log(&format!("[electron] Spawn failed: {e}")); post(Ev::SpawnFailed(e.to_string())); return; }
         };
+        // Ends with the app on Windows, however the app ends (else it keeps the
+        // ports and the next start fails with EADDRINUSE).
+        crundi_browser_link::proc::tie_to_app(&child, "server");
         let pid = child.id();
         let writer = platform::after_spawn(ipc, pid);
         let exited = Arc::new((Mutex::new(false), Condvar::new()));
