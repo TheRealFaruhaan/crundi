@@ -37,7 +37,7 @@ impl BarPress {
         let d = e.position - from;
         if f32::from(d.x).abs() + f32::from(d.y).abs() >= 4. {
             self.0 = None;
-            window.start_window_move();
+            crate::winctl::start_move(window);
         }
     }
 }
@@ -168,7 +168,7 @@ impl Shell {
             .on_mouse_down(MouseButton::Left, cx.listener(|this, e: &MouseDownEvent, _, _| this.press.0 = (e.click_count == 1).then_some(e.position)))
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, window, _| this.press.drag(e, window)))
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, _| this.press.0 = None))
-            .on_click(|e, window, _| if e.click_count() == 2 { window.zoom_window(); })
+            .on_click(|e, window, _| if e.click_count() == 2 { crate::winctl::toggle_maximize(window); })
             .child(t.rows.clone().cached(s().absolute().inset_0()))
             .child(t.bar.clone().cached(s().flex_1().min_w_0().h_full()))
             .child(t.pill.clone().cached(s().flex_none().h_full().w(wp)))
@@ -574,7 +574,7 @@ impl Render for WinButtons {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         w::layer(measured("win", div().flex().items_center().gap(T::SP_12).pl(T::SP_12).pr(T::SP_4)
             .child(w::icon_button("win-min", IconName::Minus, "Minimize").on_click(|_, window, _| window.minimize_window()))
-            .child(w::icon_button("win-max", IconName::Square, "Maximize").on_click(|_, window, _| window.zoom_window()))
+            .child(w::icon_button("win-max", IconName::Square, "Maximize").on_click(|_, window, _| crate::winctl::toggle_maximize(window)))
             .child(w::icon_button("win-close", IconName::X, "Close").on_click(|_, window, cx| crate::close_window(window, cx)))))
     }
 }

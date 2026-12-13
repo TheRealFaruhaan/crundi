@@ -24,6 +24,7 @@ pub mod spots;
 pub mod usage;
 mod usage_rows;
 mod views;
+pub mod winctl;
 
 pub use nav::Nav;
 pub use projects::{Project, ProjectPicked, Projects};
