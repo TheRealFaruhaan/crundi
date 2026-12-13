@@ -8,6 +8,12 @@
 //!   ZED_MEASUREMENTS=1        gpui prints each drawn frame's duration on
 //!                             stderr ("frame duration: …"): tools/frames.mjs
 
+// A windowed app on Windows: no console opens beside it (release builds;
+// a debug build keeps its console for development). Everything printed also
+// goes to crundi.log, and a parent that pipes stdout/stderr (the test driver,
+// CI) still gets them.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod driver;
 #[cfg(feature = "frame-journal")]
 mod journal;
