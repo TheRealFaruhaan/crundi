@@ -54,6 +54,22 @@ const put = (from, to) => {
 put(join(bin, exe('crundi-v2')), join(out, exe(full ? 'crundi' : 'crundi-client')));
 put(join(bin, exe('crundi-browser-host')), join(out, exe('crundi-browser-host')));
 put(worker, join(out, exe('crundi-worker')));
+// Windows: Microsoft's C++ runtime beside the programs (app-local, as
+// Microsoft allows). The client, the browser host, the worker and the
+// bundled ONNX runtime link against it, and a fresh Windows has none:
+// without these the app would not start ("VCRUNTIME140_1.dll was not
+// found"). Taken from the build machine's Visual Studio redistributable
+// folder (or CRUNDI_VC_REDIST); a Windows stage without them fails.
+if (win) {
+  const crt = vcRuntimeDir();
+  if (!crt) { console.error('stage.mjs: the Visual C++ runtime (Microsoft.VC14*.CRT) was not found; set CRUNDI_VC_REDIST to its folder'); process.exit(1); }
+  const dlls = readdirSync(crt).filter((f) => /\.dll$/i.test(f));
+  for (const f of dlls) copyFileSync(join(crt, f), join(out, f));
+  for (const must of ['vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll']) {
+    if (!existsSync(join(out, must))) { console.error(`stage.mjs: ${must} is missing from the Visual C++ runtime at ${crt}`); process.exit(1); }
+  }
+  console.log(`stage.mjs: the Visual C++ runtime (${dlls.length} files) from ${crt}`);
+}
 // The release's version, for the client to report and the updater to compare.
 const version = (args.version || JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')).version).replace(/^v/, '');
 writeFileSync(join(out, 'version'), `${version}\n`);
@@ -109,3 +125,25 @@ if (full) {
   }
 }
 console.log(out);
+
+/** The x64 Visual C++ runtime folder (Microsoft.VC14x.CRT) of the newest Visual Studio, or ''. */
+function vcRuntimeDir() {
+  if (process.env.CRUNDI_VC_REDIST && existsSync(process.env.CRUNDI_VC_REDIST)) return process.env.CRUNDI_VC_REDIST;
+  const roots = [];
+  if (process.env.VCToolsRedistDir) roots.push(process.env.VCToolsRedistDir);
+  const vswhere = join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Microsoft Visual Studio', 'Installer', 'vswhere.exe');
+  if (existsSync(vswhere)) {
+    try {
+      const inst = execFileSync(vswhere, ['-latest', '-products', '*', '-property', 'installationPath'], { encoding: 'utf8' }).trim();
+      const base = join(inst, 'VC', 'Redist', 'MSVC');
+      if (inst && existsSync(base)) for (const v of readdirSync(base).sort().reverse()) roots.push(join(base, v));
+    } catch { /* no Visual Studio found */ }
+  }
+  for (const r of roots) {
+    const x64 = join(r, 'x64');
+    if (!existsSync(x64)) continue;
+    const crt = readdirSync(x64).filter((d) => /^Microsoft\.VC\d+\.CRT$/.test(d)).sort().reverse()[0];
+    if (crt) return join(x64, crt);
+  }
+  return '';
+}
