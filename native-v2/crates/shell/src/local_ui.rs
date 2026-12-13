@@ -23,6 +23,10 @@ pub struct LocalScreen {
     tunnel_token: Entity<w::InputState>,
     tunnel_url: Entity<w::InputState>,
     single: bool,
+    /// Telegram skipped on step 1: its two steps (username, Telegram login)
+    /// are passed over and nothing of it is required; the server then asks
+    /// for another sign-in on its first page.
+    no_telegram: bool,
     auto_update: bool,
     auto_launch: bool,
     /// The step whose first box takes the keys on the next frame.
@@ -41,7 +45,7 @@ impl LocalScreen {
             projects: inp(projects_ph, window, cx),
             tunnel_token: inp("eyJhIjoi...", window, cx),
             tunnel_url: inp("https://crundi.yourdomain.com", window, cx),
-            step: 1, single: true, auto_update: true, auto_launch: true, focus_step: Some(1),
+            step: 1, single: true, no_telegram: false, auto_update: true, auto_launch: true, focus_step: Some(1),
             _subs: vec![cx.observe(&local, |_: &mut Self, _, cx| cx.notify())],
             local,
         }
@@ -58,8 +62,8 @@ impl LocalScreen {
 
     /// validateSetupStep: the alert's words, or None.
     fn invalid(&self, n: usize, cx: &App) -> Option<&'static str> {
-        if n == 1 && Self::val(&self.token, cx).is_empty() { return Some("Paste your Telegram bot token to continue."); }
-        if n == 2 && Self::val(&self.username, cx).is_empty() { return Some("Enter your Telegram username to continue."); }
+        if n == 1 && !self.no_telegram && Self::val(&self.token, cx).is_empty() { return Some("Paste your Telegram bot token to continue, or press Skip Telegram."); }
+        if n == 2 && !self.no_telegram && Self::val(&self.username, cx).is_empty() { return Some("Enter your Telegram username to continue."); }
         if n == 3 && self.single && Self::val(&self.projects, cx).is_empty() { return Some("Choose your projects directory (or switch to Multiple folders)."); }
         None
     }
@@ -80,17 +84,45 @@ impl LocalScreen {
         // them from it; the alert gives them back to the box when it closes.
         if let Some(m) = self.invalid(self.step, cx) { self.focus_step = None; Self::alert(m, window, cx); return; }
         if self.step == SETUP_TOTAL { return self.save(false, window, cx); }
-        self.show_step(self.step + 1, cx);
+        self.show_step(self.after(self.step), cx);
     }
 
-    /// setupPrev.
-    pub fn back(&mut self, cx: &mut Context<Self>) { if self.step > 1 { self.show_step(self.step - 1, cx); } }
+    /// The step after [n]: the Telegram steps (2, 5) are passed over when it was skipped.
+    fn after(&self, n: usize) -> usize {
+        let mut m = n + 1;
+        while self.no_telegram && (m == 2 || m == 5) { m += 1; }
+        m
+    }
+
+    /// The step before [n], the same way.
+    fn before(&self, n: usize) -> usize {
+        let mut m = n.saturating_sub(1).max(1);
+        while self.no_telegram && (m == 2 || m == 5) && m > 1 { m -= 1; }
+        m
+    }
+
+    /// Skip Telegram (step 1): set up without it; the bot can be added later in Settings.
+    pub fn skip_telegram(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.no_telegram = true;
+        self.token.update(cx, |i, cx| i.set_value("", window, cx));
+        self.username.update(cx, |i, cx| i.set_value("", window, cx));
+        self.show_step(self.after(1), cx);
+    }
+
+    /// setupPrev. Back to step 1 brings Telegram back as a choice.
+    pub fn back(&mut self, cx: &mut Context<Self>) {
+        if self.step > 1 {
+            let to = self.before(self.step);
+            if to == 1 { self.no_telegram = false; }
+            self.show_step(to, cx);
+        }
+    }
 
     /// setupSkip: the tunnel dropped, on to the next step.
     pub fn skip(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.tunnel_token.update(cx, |i, cx| i.set_value("", window, cx));
         self.tunnel_url.update(cx, |i, cx| i.set_value("", window, cx));
-        self.show_step(self.step + 1, cx);
+        self.show_step(self.after(self.step), cx);
     }
 
     /// A click into the step's box.
@@ -120,7 +152,7 @@ impl LocalScreen {
                 tunnel_url: Self::val(&self.tunnel_url, cx),
                 auto_update: self.auto_update, auto_launch: self.auto_launch, restore: false,
             };
-            if s.bot_token.is_empty() || s.username.is_empty() { Self::alert("Bot token and username are required.", window, cx); return; }
+            if !self.no_telegram && (s.bot_token.is_empty() || s.username.is_empty()) { Self::alert("Bot token and username are required, or go back and press Skip Telegram.", window, cx); return; }
             if self.single && s.projects_dir.is_empty() { Self::alert("Projects directory is required for single folder mode.", window, cx); return; }
             s
         };
@@ -202,7 +234,8 @@ impl LocalScreen {
                     "Open the chat, press Start, then send /newbot.",
                     "Choose a name, then a username that ends in bot.",
                     "BotFather replies with a line \"Use this token to access the HTTP API:\" \u{2014} copy that token and paste it below."]))
-                .child(label("Telegram Bot Token")).child(w::input(&self.token)),
+                .child(label("Telegram Bot Token")).child(w::input(&self.token))
+                .child(hint("Telegram is optional: press Skip Telegram to set up without it. You sign in with another method the first time Crundi opens, and you can add the bot later in Settings.")),
             2 => div().child(num("Step 2 of 7")).child(h2("Your Telegram username")).child(howto(&[
                     "In Telegram, open Settings (desktop: \u{2630} menu \u{2192} Settings; phone: Settings tab, bottom-right).",
                     "Tap Edit profile \u{2192} Username and set one if you don't have it yet.",
@@ -262,6 +295,7 @@ impl LocalScreen {
             .child(w::disabled(w::ghost("setup-back", "Back"), n == 1).on_click(cx.listener(|this, _, _, cx| this.back(cx))))
             .child(div().flex_1())
             .when(n == SETUP_SKIPPABLE, |d| d.child(w::ghost("setup-skip", "Skip").on_click(cx.listener(|this, _, window, cx| this.skip(window, cx)))))
+            .when(n == 1, |d| d.child(w::ghost("setup-skip-telegram", "Skip Telegram").on_click(cx.listener(|this, _, window, cx| this.skip_telegram(window, cx)))))
             .child(w::primary("setup-next", if last { "Save & Start" } else { "Next" }).on_click(cx.listener(|this, _, window, cx| this.next(window, cx))));
         div().id("setup-card").w(T::DIALOG_W_XL).max_h(relative(0.92)).overflow_y_scroll().p(T::SP_24).rounded(T::R_CARD).border_1().border_color(T::border()).bg(T::bg_secondary())
             .child(dots).child(restore).child(body).child(nav)
