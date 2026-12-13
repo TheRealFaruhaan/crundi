@@ -123,6 +123,7 @@ if (full) {
     const f = join(server, p);
     if (!existsSync(f) || statSync(f).size === 0) { console.error(`stage.mjs: missing ${p}`); process.exit(1); }
   }
+  pruneModules(join(server, 'node_modules'), win ? 'win32' : process.platform, 'x64');
 }
 console.log(out);
 
@@ -146,4 +147,45 @@ function vcRuntimeDir() {
     if (crt) return join(x64, crt);
   }
   return '';
+}
+
+/**
+ * What an install never needs from node_modules (thousands of files that
+ * made the Windows install slow): other systems' native binaries
+ * (onnxruntime-node, node-pty prebuilds), and TypeScript types, source maps
+ * and readmes. Licences stay.
+ */
+export function pruneModules(nm, platform, arch) {
+  if (!existsSync(nm)) return;
+  let files = 0, bytes = 0;
+  const drop = (p) => { try { const st = statSync(p); if (st.isDirectory()) { const n = countTree(p); files += n.files; bytes += n.bytes; } else { files += 1; bytes += st.size; } rmSync(p, { recursive: true, force: true }); } catch { /* gone */ } };
+  // Other systems' and architectures' binaries.
+  const ort = join(nm, 'onnxruntime-node', 'bin', 'napi-v3');
+  if (existsSync(ort)) {
+    for (const os of readdirSync(ort)) {
+      if (os !== platform) { drop(join(ort, os)); continue; }
+      for (const a of readdirSync(join(ort, os))) if (a !== arch) drop(join(ort, os, a));
+    }
+  }
+  const pty = join(nm, 'node-pty', 'prebuilds');
+  if (existsSync(pty)) for (const d of readdirSync(pty)) if (d !== `${platform}-${arch}`) drop(join(pty, d));
+  // Types, source maps, readmes (licences kept).
+  const junk = (name) => /\.(d\.ts|d\.mts|d\.cts|map)$/i.test(name) || (/\.(md|markdown)$/i.test(name) && !/^licen[cs]e/i.test(name));
+  const walk = (dir) => {
+    let entries; try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      const p = join(dir, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (e.isFile() && junk(e.name)) drop(p);
+    }
+  };
+  walk(nm);
+  console.log(`stage.mjs: pruned ${files} files (${(bytes / 1048576).toFixed(0)} MB) from node_modules`);
+}
+
+function countTree(dir) {
+  let files = 0, bytes = 0;
+  const walk = (d) => { for (const e of readdirSync(d, { withFileTypes: true })) { const p = join(d, e.name); if (e.isDirectory()) walk(p); else { files += 1; try { bytes += statSync(p).size; } catch { /* gone */ } } } };
+  try { walk(dir); } catch { /* gone */ }
+  return { files, bytes };
 }
