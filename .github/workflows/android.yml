@@ -85,7 +85,7 @@ jobs:
     needs: build
     if: startsWith(github.ref, 'refs/tags/v') || inputs.tag != ''
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 50
     permissions:
       contents: write
     env:
@@ -155,12 +155,12 @@ jobs:
           [ -n "$TAG" ] || TAG="${GITHUB_REF_NAME}"
           # The Release workflow creates the release, from the same tag push
           # and in parallel with this. Wait for it rather than race it.
-          for attempt in $(seq 1 60); do
+          for attempt in $(seq 1 180); do  # up to 30 min: the Release tests take ~20
             if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
               echo "release $TAG exists (after ${attempt} check(s))"
               break
             fi
-            if [ "$attempt" -eq 60 ]; then
+            if [ "$attempt" -eq 180 ]; then
               echo "The release $TAG never appeared: the Release workflow must have failed."
               exit 1
             fi
@@ -189,7 +189,7 @@ jobs:
     needs: homepool-node-build
     if: startsWith(github.ref, 'refs/tags/v') || inputs.tag != ''
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 50
     permissions:
       contents: write
     env:
@@ -242,12 +242,12 @@ jobs:
         run: |
           TAG="${{ inputs.tag }}"
           [ -n "$TAG" ] || TAG="${GITHUB_REF_NAME}"
-          for attempt in $(seq 1 60); do
+          for attempt in $(seq 1 180); do  # up to 30 min: the Release tests take ~20
             if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
               echo "release $TAG exists (after ${attempt} check(s))"
               break
             fi
-            if [ "$attempt" -eq 60 ]; then
+            if [ "$attempt" -eq 180 ]; then
               echo "The release $TAG never appeared: the Release workflow must have failed."
               exit 1
             fi

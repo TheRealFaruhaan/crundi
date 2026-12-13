@@ -20,5 +20,9 @@ crundi-core.workspace = true
 crundi-theme.workspace = true
 crundi-widgets.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+raw-window-handle = "0.6"
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse"] }
+
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }

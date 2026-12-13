@@ -300,7 +300,10 @@ pub fn pump(cx: &mut gpui::App) {
 fn ready_now(_cx: &mut gpui::App) {
     let (port, key, restore) = server::with(|s| { s.status = "running"; let r = s.open_restore; s.open_restore = false; (s.port, s.key.clone(), r) });
     let Some(port) = port else { return };
-    let base = format!("http://localhost:{port}");
+    // 127.0.0.1, not localhost: the server listens on IPv4 (0.0.0.0), and on
+    // Windows "localhost" tries ::1 first, where each refused connection is
+    // retried for about 2 s before IPv4 is tried: every request was slow.
+    let base = format!("http://127.0.0.1:{port}");
     server::log(&format!("[lifecycle] Navigating to {base}"));
     // Electron loads the server's page, which asks /api/auth/methods first: a
     // server with no sign-in method yet shows its first-run setup page
