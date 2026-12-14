@@ -13,11 +13,12 @@
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 /**
- * @param {{ version: string, rootCss: string, tag: (file: string) => string }} o
+ * @param {{ version: string, rootCss: string, dsCss?: string, tag: (file: string) => string }} o
  *   rootCss is the main page's :root block, so both pages share one palette
- *   and a change to it reaches both.
+ *   and a change to it reaches both. dsCss is the design system's stylesheet
+ *   (src/design-system.js): inert until this page uses its classes.
  */
-export function getChatPageHtml({ version, rootCss, tag }) {
+export function getChatPageHtml({ version, rootCss, dsCss = '', tag }) {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -28,6 +29,7 @@ export function getChatPageHtml({ version, rootCss, tag }) {
 <link rel="icon" href="/assets/icon_32x32.png">
 <style>
 ${rootCss}
+${dsCss}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:var(--bg-primary);color:var(--text-primary);font-family:-apple-system,"Segoe UI",system-ui,sans-serif;-webkit-text-size-adjust:100%;overscroll-behavior:none}
 ::-webkit-scrollbar{width:6px;height:6px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px}::-webkit-scrollbar-thumb:hover{background:var(--text-muted)}

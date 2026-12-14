@@ -14,6 +14,7 @@ import { spawn } from 'node:child_process';
 import * as store from './widget-store.js';
 import { createWidgetSources } from './widget-sources.js';
 import { buildDoc, FRAMES, tokenList } from './widget-doc.js';
+import { DS_TOKEN_NAMES } from './design-system.js';
 import { renderWidget, describeRender, takeHarnessPage, renderSupported } from './widget-render.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -45,6 +46,16 @@ function fillArgs(value, params) {
   if (Array.isArray(value)) return value.map((v) => fillArgs(v, params));
   if (value && typeof value === 'object') { const o = {}; for (const [k, v] of Object.entries(value)) o[k] = fillArgs(v, params); return o; }
   return value;
+}
+
+/**
+ * The token lines the authoring guide lists: the app's tokens without its layout
+ * sizes, and without the design system's new names until the kit is restyled
+ * (phase 6). A widget written before then would mix the new surfaces into
+ * today's chrome; the frame still gets the values, so nothing breaks.
+ */
+export function guideTokenLines(tokens) {
+  return tokens.filter((t) => !/^--(sidebar|topbar)/.test(t.name) && !DS_TOKEN_NAMES.includes(t.name)).map((t) => `${t.name}: ${t.value}`).join('\n');
 }
 
 /**
@@ -365,7 +376,7 @@ export function createWidgetApi({ broadcast, claudeUi, baseUrl, callTool, crundi
       catch { guideCache = 'The widget guide is missing from this install.'; }
     }
     let tokens = '';
-    try { tokens = (await tokenList()).filter((t) => !/^--(sidebar|topbar)/.test(t.name)).map((t) => `${t.name}: ${t.value}`).join('\n'); } catch { /* guide still useful */ }
+    try { tokens = guideTokenLines(await tokenList()); } catch { /* guide still useful */ }
     return guideCache.replace('{{TOKENS}}', tokens).replace('{{FRAMES}}', Object.entries(FRAMES).map(([k, f]) => `- \`${k}\` ${f.width}×${f.height} — ${f.label}`).join('\n'));
   }
 

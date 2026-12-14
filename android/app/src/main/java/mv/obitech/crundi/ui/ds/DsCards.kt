@@ -1,0 +1,216 @@
+package mv.obitech.crundi.ui.ds
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.layout.layoutId
+import androidx.compose.ui.unit.Constraints
+import mv.obitech.crundi.ui.theme.DsColors
+import mv.obitech.crundi.ui.theme.DsDimens
+import mv.obitech.crundi.ui.theme.DsType
+
+/**
+ * A card: --bg2 with a faint hairline, radius 12, 12 of padding inside the
+ * hairline (13 from its edge to the text, as on the web). Put a DsCardTitle,
+ * a DsCardBody and a DsCardMeta in it, in that order, one under another. The
+ * card sets the gaps between them itself, as the web's rules do: 6 between a
+ * title and the body straight after it, 12 above a meta line, nothing else
+ * (a body with no title above it starts at the top). Anything else put in a
+ * card is stacked with no gap of the card's making. With `onClick` the whole
+ * card is the thing to touch: it presses to --bg3 and takes the focus
+ * outline.
+ */
+@Composable
+fun DsCard(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    enabled: Boolean = true,
+    interactionSource: MutableInteractionSource? = null,
+    content: @Composable () -> Unit,
+) {
+    val src = dsSource(interactionSource)
+    val pressed by src.collectIsPressedAsState()
+    val focused by src.collectIsFocusedAsState()
+    val able = dsEnabled(enabled)
+    val live = onClick != null && able
+    Layout(
+        content = content,
+        modifier = modifier
+            .alpha(dsFade(onClick == null || enabled))
+            .dsFocusRing(focused && live, DsDimens.ShapeCard)
+            .background(dsColor(if (pressed && live) DsColors.Pressed else DsColors.Bg2), DsDimens.ShapeCard)
+            .border(DsDimens.Hairline, DsColors.Line, DsDimens.ShapeCard)
+            .then(if (onClick != null) Modifier.clickable(interactionSource = src, indication = null, enabled = able, role = Role.Button, onClick = dsGuard(able, onClick)) else Modifier)
+            // The hairline lies outside the padding.
+            .padding(DsDimens.Hairline + DsDimens.CardPad),
+    ) { measurables, constraints ->
+        // One under another, each as wide as it wants up to the card's width. What is above a part decides its
+        // gap here, when the card is measured: nothing is kept between compositions, so a title that comes,
+        // goes or is swapped for another is right in the same frame.
+        var y = 0
+        var above: CardPart? = null
+        val placed = ArrayList<Pair<Placeable, Int>>(measurables.size)
+        for (m in measurables) {
+            val part = m.layoutId as? CardPart
+            y += when {
+                part == CardPart.Meta -> DsDimens.CardMetaGap.roundToPx()
+                part == CardPart.Body && above == CardPart.Title -> DsDimens.CardTitleGap.roundToPx()
+                else -> 0
+            }
+            val room = if (constraints.hasBoundedHeight) (constraints.maxHeight - y).coerceAtLeast(0) else Constraints.Infinity
+            val p = m.measure(Constraints(maxWidth = constraints.maxWidth, maxHeight = room))
+            placed += p to y
+            y += p.height
+            above = part
+        }
+        val width = (placed.maxOfOrNull { it.first.width } ?: 0).coerceIn(constraints.minWidth, constraints.maxWidth)
+        layout(width, y.coerceIn(constraints.minHeight, constraints.maxHeight)) {
+            for ((p, top) in placed) p.placeRelative(0, top)
+        }
+    }
+}
+
+/** What a part of a card is, told to the card that lays it out. */
+private enum class CardPart { Title, Body, Meta }
+
+/** A card's title: 13 / 500. In a DsCard a body straight after it sits 6 under it, a meta line 12. */
+@Composable
+fun DsCardTitle(text: String, modifier: Modifier = Modifier) {
+    Text(text, style = DsType.CardTitle, modifier = modifier.layoutId(CardPart.Title))
+}
+
+/** A card's text: 12.5 in --t2, four lines at most. In a DsCard it sits 6 under the title straight above it, and at the top without one. */
+@Composable
+fun DsCardBody(text: String, modifier: Modifier = Modifier) {
+    Text(text, style = DsType.Desc, maxLines = DsDimens.CardBodyLines, overflow = TextOverflow.Ellipsis, modifier = modifier.layoutId(CardPart.Body))
+}
+
+/**
+ * A card's last line: counts, a date, who (12 in --t3, 12 apart; in a DsCard,
+ * 12 under what is above it). Icons in it are 13 (DsDimens.IconRow) and take
+ * the line's colour.
+ */
+@Composable
+fun DsCardMeta(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
+    CompositionLocalProvider(LocalContentColor provides DsColors.T3, LocalTextStyle provides DsType.Meta) {
+        Row(
+            modifier.layoutId(CardPart.Meta),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(DsDimens.CardMetaGap),
+            content = content,
+        )
+    }
+}
+
+/**
+ * A row of a list (runs, triggers, secrets, tool calls): something first
+ * (`lead`: a DsStatusDot, or a DsIcon at 13), the name, an optional quieter
+ * `sub` after it on the same line, and a `value` in mono at the end. When the
+ * row is too narrow for all of it the sub line gives way first, then the name.
+ *
+ * 48 high on a phone, 32 on a wider screen, 28 with `small` on both, and
+ * taller only when the phone's font is larger. With
+ * `onClick` the row presses to --bg3 and takes the focus outline; `selected`
+ * keeps it on --bg3.
+ */
+@Composable
+fun DsRow(
+    name: String,
+    modifier: Modifier = Modifier,
+    lead: (@Composable () -> Unit)? = null,
+    sub: String? = null,
+    value: String? = null,
+    onClick: (() -> Unit)? = null,
+    selected: Boolean = false,
+    small: Boolean = false,
+    enabled: Boolean = true,
+    interactionSource: MutableInteractionSource? = null,
+) {
+    val src = dsSource(interactionSource)
+    val pressed by src.collectIsPressedAsState()
+    val focused by src.collectIsFocusedAsState()
+    val able = dsEnabled(enabled)
+    val live = onClick != null && able
+    val high = when {
+        small -> DsDimens.RowHSm
+        dsPhone() -> DsDimens.RowHPhone
+        else -> DsDimens.RowH
+    }
+    Row(
+        modifier
+            .alpha(dsFade(onClick == null || enabled))
+            .dsFocusRing(focused && live, DsDimens.ShapeCtl)
+            .fillMaxWidth()
+            .heightIn(min = high)
+            .background(dsColor(if (selected) DsColors.Selected else if (pressed && live) DsColors.Pressed else Color.Transparent), DsDimens.ShapeCtl)
+            .then(
+                when {
+                    onClick == null -> Modifier
+                    // A row that can be the selected one of its list says so.
+                    selected -> Modifier.selectable(selected = true, interactionSource = src, indication = null, enabled = able, role = Role.Button, onClick = dsGuard(able, onClick))
+                    else -> Modifier.clickable(interactionSource = src, indication = null, enabled = able, role = Role.Button, onClick = dsGuard(able, onClick))
+                },
+            )
+            .padding(horizontal = DsDimens.RowPadH),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(DsDimens.RowGap),
+    ) {
+        if (lead != null) CompositionLocalProvider(LocalContentColor provides DsColors.T3) { lead() }
+        NameAndSub(Modifier.weight(1f)) {
+            Text(name, style = DsType.Control, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (!sub.isNullOrEmpty()) Text(sub, style = DsType.Meta.copy(color = DsColors.T2), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (!value.isNullOrEmpty()) Text(value, style = DsType.Meta.merge(DsType.Figures), maxLines = 1, softWrap = false)
+    }
+}
+
+/**
+ * A row's name and the sub line after it, side by side in the space the row
+ * has left. When both do not fit, the sub line gives way first (it ends in an
+ * ellipsis, and goes altogether when nothing is left for it); only then is
+ * the name cut. The web's row does the same.
+ */
+@Composable
+private fun NameAndSub(modifier: Modifier, content: @Composable () -> Unit) {
+    Layout(content = content, modifier = modifier) { measurables, constraints ->
+        val gap = if (measurables.size > 1) DsDimens.RowGap.roundToPx() else 0
+        val wants = measurables.map { it.maxIntrinsicWidth(constraints.maxHeight) }
+        val total = wants.sum()
+        val room = if (constraints.hasBoundedWidth) (constraints.maxWidth - gap).coerceAtLeast(0) else total
+        val name = wants.first().coerceAtMost(room)
+        val widths = if (total <= room) wants else listOf(name) + wants.drop(1).map { (room - name).coerceAtLeast(0) }
+        val placeables = measurables.mapIndexed { i, m -> m.measure(Constraints(maxWidth = widths[i], maxHeight = constraints.maxHeight)) }
+        val height = (placeables.maxOfOrNull { it.height } ?: 0).coerceIn(constraints.minHeight, constraints.maxHeight)
+        layout(if (constraints.hasBoundedWidth) constraints.maxWidth else total + gap, height) {
+            var x = 0
+            for (p in placeables) {
+                p.placeRelative(x, (height - p.height) / 2)
+                x += p.width + gap
+            }
+        }
+    }
+}

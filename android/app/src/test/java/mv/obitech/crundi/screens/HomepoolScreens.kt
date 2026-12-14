@@ -24,7 +24,7 @@ import org.robolectric.annotation.Config
 /** Settings > Homepool: this phone sharing, each tab, the add-access form, a node key shown once, an older server, and the front page's line. */
 class HomepoolScreens : ScreenshotTest() {
     private val ov: HomepoolOverview = FakeApi.model("homepool")
-    private val now = (ov.networks.firstOrNull { it.pool != null }?.pool?.checkedAt ?: System.currentTimeMillis()) + 60_000
+    private val now = (ov.networks.firstOrNull { it.pool != null }?.pool?.checkedAt ?: FixedClock.NOW) + 60_000
     private val sharing = NodeSnapshot.EMPTY.copy(
         phase = NodePhase.CONNECTED, networkLabel = "Wi-Fi", publicIp = "203.0.113.40", connectedSince = now - 2 * 3_600_000L - 14 * 60_000L,
         configured = true, enabled = true, autoStart = true, mobileCapMb = 500, bytesToday = 126_000_000, mobileBytesToday = 4_200_000,

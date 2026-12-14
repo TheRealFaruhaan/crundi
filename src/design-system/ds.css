@@ -1,0 +1,475 @@
+/* Crundi design system: the scope and the shared components (docs/design-system.md).
+ *
+ * Everything here is inert on a page that does not use it: every selector starts
+ * with .ds or .ds-, keyframes are named ds-…, and there is no element, universal
+ * or page-level selector and no "important" flag. scripts/test-design-system.mjs
+ * holds that line.
+ *
+ * The scope: class "ds" on the root of a restyled surface, and on every floating
+ * layer a shared component opens. Inside it the old variable names resolve to
+ * the new palette; outside it nothing changes. Shared components (ds-…) are
+ * only used inside a scope. Phase 7 moves the scope's values to the page's own
+ * token block and deletes the class.
+ */
+
+/* ─── The scope ─────────────────────────────────────────────────────────── */
+
+.ds {
+  --accent: #8b8ef5;
+  --mono: "Geist Mono", ui-monospace, "Cascadia Code", monospace;
+  --bg-primary: var(--bg0);  --bg-secondary: var(--bg1);  --bg-tertiary: var(--bg2);  --bg-card: var(--bg2);  --bg-hover: var(--bg3);
+  --border: var(--line-2);  --border-subtle: var(--line);
+  --text-primary: var(--t1);  --text-secondary: var(--t2);  --text-muted: var(--t3);
+  --green: var(--ok);  --yellow: var(--warn);  --red: var(--bad);
+  --green-dim: var(--ok-dim);  --yellow-dim: var(--warn-dim);  --red-dim: var(--bad-dim);
+  --radius: var(--r-card);  --radius-sm: var(--r-ctl);
+  --shadow-sm: none;  --shadow-md: var(--shadow-float);  --shadow-lg: var(--shadow-float);
+  --ring: 0 0 0 2px var(--accent);  --glow: none;
+  font-family: var(--sans);  font-size: 13px;  line-height: 1.5;  color: var(--t1);
+  -webkit-font-smoothing: antialiased;
+}
+/* Selected text: the accent behind the characters at 30%, as Android's theme has it, not the browser's own blue. */
+.ds ::selection { background: rgba(139, 142, 245, .3); }
+/* The one icon set, at the system's stroke. ic() writes stroke-width="2"; a rule wins over the attribute. */
+.ds .ic { width: 1em; height: 1em; display: inline-block; vertical-align: -0.125em; flex-shrink: 0; pointer-events: none; stroke-width: 1.5; }
+@media (max-width: 640px) { .ds { font-size: 14px; line-height: 1.6; } }
+
+/* ─── Text helpers ──────────────────────────────────────────────────────── */
+
+.ds-mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.ds-t-label { font-size: 13px; line-height: 1.5; font-weight: 500; color: var(--t1); }
+.ds-t-desc { font-size: 12.5px; line-height: 1.55; font-weight: 400; color: var(--t2); }
+.ds-t-meta { font-size: 12px; line-height: 1.5; font-weight: 400; color: var(--t3); }
+.ds-t-small { font: 500 11px/1 var(--mono); color: var(--t3); }
+
+/* ─── Button ────────────────────────────────────────────────────────────── */
+
+.ds-btn {
+  position: relative; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: var(--s-2);
+  height: var(--h-ctl); margin: 0; padding: 0 var(--s-3);
+  border: 1px solid var(--line-2); border-radius: var(--r-ctl); background: var(--bg2); color: var(--t1);
+  font: 500 13px/1.5 var(--sans); white-space: nowrap; text-decoration: none; cursor: pointer; user-select: none;
+  -webkit-appearance: none; appearance: none; -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), opacity var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
+}
+.ds-btn > .ic { width: 14px; height: 14px; }
+.ds-btn--primary { background: var(--t1); color: var(--bg0); border-color: transparent; }
+.ds-btn--ghost { background: none; border-color: transparent; color: var(--t2); }
+.ds-btn--danger { color: var(--bad); }
+.ds-btn--sm { height: var(--h-sm); padding: 0 10px; font-size: 12px; }
+@media (hover: hover) {
+  .ds-btn:hover { background: var(--bg3); }
+  .ds-btn--primary:hover { background: #fff; }
+  .ds-btn--ghost:hover { background: var(--bg3); color: var(--t1); }
+}
+.ds-btn.is-hover { background: var(--bg3); }
+.ds-btn--primary.is-hover { background: #fff; }
+.ds-btn--ghost.is-hover { background: var(--bg3); color: var(--t1); }
+.ds-btn:focus-visible, .ds-btn.is-focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ds-btn:active, .ds-btn.is-active { transform: scale(.98); }
+.ds-btn:disabled, .ds-btn.is-disabled { opacity: .4; cursor: default; pointer-events: none; }
+.ds-btn[aria-busy="true"], .ds-btn.is-busy { cursor: default; pointer-events: none; }
+.ds-btn[aria-busy="true"] > .ic, .ds-btn.is-busy > .ic { display: none; }
+/* The spinner belongs to the busy state: one left in a button that is no longer busy does not show, so it cannot turn for good. */
+.ds-btn:not([aria-busy="true"]):not(.is-busy) > .ds-spin { display: none; }
+.ds-btn--primary .ds-spin { border-color: rgba(0,0,0,.2); border-top-color: var(--bg0); }
+
+/* ─── Icon button ───────────────────────────────────────────────────────── */
+
+.ds-ib {
+  position: relative; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: var(--h-sm); height: var(--h-sm); margin: 0; padding: 0;
+  border: 0; border-radius: var(--r-ctl); background: none; color: var(--t3);
+  font: 500 12px/1 var(--sans); cursor: pointer; user-select: none;
+  -webkit-appearance: none; appearance: none; -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease), opacity var(--t-fast) var(--ease);
+}
+.ds-ib > .ic { width: 14px; height: 14px; }
+.ds-ib--row { width: var(--h-pill); height: var(--h-pill); }
+.ds-ib--row > .ic { width: 13px; height: 13px; }
+.ds-ib--count { width: auto; padding: 0 var(--s-2); gap: var(--s-1); }
+.ds-ib__n { font-size: 12px; line-height: 1; color: var(--t2); }
+@media (hover: hover) { .ds-ib:hover { background: var(--bg3); color: var(--t1); } }
+.ds-ib.is-hover { background: var(--bg3); color: var(--t1); }
+.ds-ib:focus-visible, .ds-ib.is-focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ds-ib:active, .ds-ib.is-active { background: var(--bg3); }
+.ds-ib[aria-pressed="true"], .ds-ib.is-on { color: var(--t1); }
+.ds-ib[aria-expanded="true"], .ds-ib.is-open { background: var(--bg3); color: var(--t1); }
+.ds-ib:disabled, .ds-ib.is-disabled { opacity: .4; cursor: default; pointer-events: none; }
+
+/* ─── Split button ──────────────────────────────────────────────────────── */
+
+.ds-split { display: inline-flex; flex: none; border-radius: var(--r-ctl); }
+.ds-split__main, .ds-split__more {
+  position: relative; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center;
+  height: var(--h-sm); margin: 0; padding: 0; border: 0; background: var(--t1); color: var(--bg0);
+  cursor: pointer; -webkit-appearance: none; appearance: none; -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--t-fast) var(--ease), opacity var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
+}
+.ds-split__main { width: 28px; border-radius: var(--r-ctl) 0 0 var(--r-ctl); }
+.ds-split__main:only-child { border-radius: var(--r-ctl); }
+.ds-split__main > .ic { width: 14px; height: 14px; }
+.ds-split__more { width: 22px; border-left: 1px solid rgba(0,0,0,.15); border-radius: 0 var(--r-ctl) var(--r-ctl) 0; }
+.ds-split__more > .ic { width: 12px; height: 12px; }
+@media (hover: hover) { .ds-split__main:hover, .ds-split__more:hover { background: #fff; } }
+.ds-split__main.is-hover, .ds-split__more.is-hover { background: #fff; }
+.ds-split__main:focus-visible, .ds-split__main.is-focus, .ds-split__more:focus-visible, .ds-split__more.is-focus { outline: 2px solid var(--accent); outline-offset: 2px; z-index: 1; }
+.ds-split__main:active, .ds-split__main.is-active, .ds-split__more:active, .ds-split__more.is-active { transform: scale(.98); }
+.ds-split__more[aria-expanded="true"], .ds-split__more.is-open { background: #fff; }
+.ds-split__main:disabled, .ds-split__more:disabled, .ds-split.is-disabled { opacity: .4; cursor: default; pointer-events: none; }
+
+/* ─── Pill ──────────────────────────────────────────────────────────────── */
+
+.ds-pill {
+  position: relative; box-sizing: border-box; display: inline-flex; align-items: center; flex: none;
+  height: var(--h-pill); margin: 0; padding: 0 var(--s-2);
+  border: 0; border-radius: 6px; background: var(--bg3); color: var(--t2);
+  font: 400 12px/1 var(--sans); white-space: nowrap;
+}
+.ds-pill--mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.ds-pill--select {
+  gap: 6px; border: 1px solid var(--line-2); background: var(--bg2); color: var(--t1); font-weight: 500; cursor: pointer; user-select: none;
+  -webkit-appearance: none; appearance: none; -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--t-fast) var(--ease), opacity var(--t-fast) var(--ease);
+}
+.ds-pill--select > .ic { width: 13px; height: 13px; color: var(--t2); }
+.ds-pill--select > .ds-pill__chev { width: 12px; height: 12px; color: var(--t3); }
+@media (hover: hover) { .ds-pill--select:hover { background: var(--bg3); } }
+.ds-pill--select.is-hover { background: var(--bg3); }
+.ds-pill--select:focus-visible, .ds-pill--select.is-focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ds-pill--select:active, .ds-pill--select.is-active { background: var(--bg3); }
+.ds-pill--select[aria-expanded="true"], .ds-pill--select.is-open { background: var(--bg3); }
+.ds-pill--select:disabled, .ds-pill--select.is-disabled { opacity: .4; cursor: default; pointer-events: none; }
+
+/* ─── Segmented control ─────────────────────────────────────────────────── */
+
+.ds-seg { box-sizing: border-box; display: inline-flex; flex: none; gap: var(--s-05); padding: var(--s-05); border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--bg0); }
+.ds-seg__item {
+  position: relative; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center;
+  height: var(--h-pill); margin: 0; padding: 0 10px; border: 0; border-radius: 6px; background: none; color: var(--t2);
+  font: 400 12px/1 var(--sans); white-space: nowrap; cursor: pointer; user-select: none;
+  -webkit-appearance: none; appearance: none; -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease), opacity var(--t-fast) var(--ease);
+}
+.ds-seg__item[aria-checked="true"], .ds-seg__item.is-on { background: var(--bg3); color: var(--t1); }
+@media (hover: hover) { .ds-seg__item:hover { color: var(--t1); } }
+.ds-seg__item.is-hover { color: var(--t1); }
+.ds-seg__item:focus-visible, .ds-seg__item.is-focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ds-seg__item:active, .ds-seg__item.is-active { background: var(--bg3); }
+.ds-seg__item:disabled, .ds-seg__item.is-disabled { opacity: .4; cursor: default; pointer-events: none; }
+
+/* ─── Tab ───────────────────────────────────────────────────────────────── */
+
+.ds-tabs { display: flex; align-items: center; gap: var(--s-05); }
+.ds-tab {
+  position: relative; box-sizing: border-box; display: inline-flex; align-items: center; flex: none; gap: var(--s-2);
+  height: var(--h-sm); margin: 0; padding: 0 10px; border: 0; border-radius: var(--r-ctl); background: none; color: var(--t2);
+  font: 400 13px/1 var(--sans); white-space: nowrap; cursor: pointer; user-select: none;
+  -webkit-appearance: none; appearance: none; -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease), opacity var(--t-fast) var(--ease);
+}
+.ds-tab > .ic { width: 15px; height: 15px; color: var(--t3); transition: color var(--t-fast) var(--ease); }
+@media (hover: hover) { .ds-tab:hover { background: var(--bg2); color: var(--t1); } }
+.ds-tab.is-hover { background: var(--bg2); color: var(--t1); }
+.ds-tab[aria-selected="true"], .ds-tab.is-on { background: var(--bg3); color: var(--t1); box-shadow: inset 0 1px 0 rgba(255,255,255,.04); }
+.ds-tab[aria-selected="true"] > .ic, .ds-tab.is-on > .ic { color: var(--t1); }
+.ds-tab:focus-visible, .ds-tab.is-focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ds-tab:active, .ds-tab.is-active { background: var(--bg3); }
+.ds-tab:disabled, .ds-tab.is-disabled { opacity: .4; cursor: default; pointer-events: none; }
+
+/* ─── Text field ────────────────────────────────────────────────────────── */
+
+.ds-field {
+  position: relative; box-sizing: border-box; display: flex; align-items: center; gap: var(--s-2); height: var(--h-field); margin: 0; padding: 0 var(--s-3);
+  border: 1px solid var(--line-2); border-radius: var(--r-ctl); background: var(--bg2); color: var(--t3); cursor: text;
+  transition: border-color var(--t-fast) var(--ease), opacity var(--t-fast) var(--ease);
+}
+.ds-field > .ic { width: 14px; height: 14px; color: var(--t3); }
+.ds-field__input {
+  box-sizing: border-box; flex: 1; min-width: 0; height: 100%; margin: 0; padding: 0;
+  border: 0; outline: 0; background: none; color: var(--t1); font: 400 13px/1.5 var(--sans);
+  -webkit-appearance: none; appearance: none;
+}
+.ds-field__input::placeholder { color: var(--t3); opacity: 1; }
+/* Each :has() rule stands alone beside its class twin: an engine without :has() drops only that rule, never the twin. */
+.ds-field:has(.ds-field__input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ds-field.is-focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ds-field:has(.ds-field__input:disabled) { opacity: .4; cursor: default; pointer-events: none; }
+.ds-field.is-disabled { opacity: .4; cursor: default; pointer-events: none; }
+.ds-field:has(.ds-field__input[aria-invalid="true"]) { border-color: var(--bad); }
+.ds-field.is-invalid { border-color: var(--bad); }
+/* The box is faded once: a disabled tool inside a disabled field is not faded again (40%, not 16%),
+   whichever way the box and the tool are disabled, by the attribute or by the class. */
+.ds-field:has(.ds-field__input:disabled) :disabled { opacity: 1; }
+.ds-field:has(.ds-field__input:disabled) .is-disabled { opacity: 1; }
+.ds-field.is-disabled :disabled, .ds-field.is-disabled .is-disabled { opacity: 1; }
+
+/* ─── Composer field ────────────────────────────────────────────────────── */
+
+.ds-composer { box-sizing: border-box; padding: 10px 6px 6px var(--s-3); border: 1px solid var(--line-2); border-radius: 12px; background: var(--bg2); }
+.ds-composer__text {
+  box-sizing: border-box; display: block; width: 100%; min-height: 36px; max-height: 40vh; margin: 0; padding: 0; overflow: auto; resize: none;
+  border: 0; outline: 0; background: none; color: var(--t1); font: inherit;
+  -webkit-appearance: none; appearance: none;
+}
+.ds-composer__text::placeholder { color: var(--t3); opacity: 1; }
+.ds-composer__bar { display: flex; align-items: center; gap: 6px; }
+.ds-composer:has(.ds-composer__text:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ds-composer.is-focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ds-composer:has(.ds-composer__text:disabled) { opacity: .4; pointer-events: none; }
+.ds-composer.is-disabled { opacity: .4; pointer-events: none; }
+/* As for the field: the composer is faded once, its disabled tools are not faded again. */
+.ds-composer:has(.ds-composer__text:disabled) :disabled { opacity: 1; }
+.ds-composer:has(.ds-composer__text:disabled) .is-disabled { opacity: 1; }
+.ds-composer.is-disabled :disabled, .ds-composer.is-disabled .is-disabled { opacity: 1; }
+
+/* ─── Keycap ────────────────────────────────────────────────────────────── */
+
+.ds-kbd {
+  position: relative; box-sizing: border-box; display: inline-block; flex: none; margin: 0; padding: 3px 5px;
+  border: 1px solid var(--line-2); border-bottom-width: 2px; border-radius: 4px; background: none; color: var(--t3);
+  font: 500 11px/1 var(--mono); white-space: nowrap;
+}
+.ds-kbd:is(button) {
+  cursor: pointer; user-select: none; -webkit-appearance: none; appearance: none; -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--t-fast) var(--ease), opacity var(--t-fast) var(--ease);
+}
+@media (hover: hover) { .ds-kbd:is(button):hover { background: var(--bg3); } }
+.ds-kbd.is-hover { background: var(--bg3); }
+.ds-kbd:focus-visible, .ds-kbd.is-focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ds-kbd:is(button):active, .ds-kbd.is-active { background: var(--bg3); }
+.ds-kbd:disabled, .ds-kbd.is-disabled { opacity: .4; cursor: default; pointer-events: none; }
+
+/* ─── Menu ──────────────────────────────────────────────────────────────── */
+/* Floating layers, bottom to top: the scrim (1000), the sheet (1001), a menu (1002), so a menu opened from a sheet is over it.
+   A menu taller than the window scrolls inside itself, and holds the scroll at its end: the page under it does not move. */
+
+.ds-menu {
+  box-sizing: border-box; position: fixed; z-index: 1002; min-width: 240px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow-y: auto; overscroll-behavior: contain; margin: 0; padding: 6px;
+  border: 1px solid var(--line-2); border-radius: 12px; background: var(--bg2); box-shadow: var(--shadow-float);
+}
+.ds-menu[hidden] { display: none; }
+.ds-menu.is-open { animation: ds-rise var(--t-enter) var(--ease); }
+.ds-menu__title { padding: 6px var(--s-2) var(--s-05); font-size: 13px; line-height: 1.5; font-weight: 500; color: var(--t1); }
+.ds-menu__desc { padding: 0 var(--s-2) var(--s-2); font-size: 12px; line-height: 1.5; color: var(--t2); }
+.ds-menu__sep { height: 1px; margin: var(--s-1) 0; background: var(--line); }
+/* A closing line under a menu's items: what a choice costs, said before it is made. */
+.ds-menu__note { padding: 6px var(--s-2) var(--s-1); font-size: 12px; line-height: 1.5; color: var(--t2); }
+@keyframes ds-rise { from { opacity: 0; transform: translateY(4px); } }
+@keyframes ds-fade { from { opacity: 0; } }
+
+/* ─── Menu item ─────────────────────────────────────────────────────────── */
+/* Nested radii (inner = outer − padding): a menu is 12 with 6 padding, so its items are 6; a sheet is 16 with 8, so its rows are 8. */
+
+.ds-mi {
+  box-sizing: border-box; display: flex; align-items: flex-start; gap: 10px; width: 100%; margin: 0; padding: var(--s-2);
+  border: 0; border-radius: 6px; background: none; color: var(--t1); font: 400 13px/1.5 var(--sans); text-align: left; cursor: pointer;
+  -webkit-appearance: none; appearance: none; -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--t-fast) var(--ease);
+}
+.ds-mi > .ic { width: 16px; height: 16px; margin-top: var(--s-05); color: var(--t3); }
+.ds-mi > .ds-mi__tick { visibility: hidden; color: var(--t1); }
+.ds-mi__body { flex: 1; min-width: 0; }
+.ds-mi__title { display: block; font-size: 13px; line-height: 1.5; font-weight: 500; }
+.ds-mi__desc { display: block; margin-top: var(--s-05); font-size: 12px; line-height: 1.45; color: var(--t2); }
+.ds-mi__value { display: inline-flex; align-items: center; gap: var(--s-1); flex: none; margin-left: auto; font-size: 12px; line-height: 19.5px; color: var(--t3); white-space: nowrap; }
+.ds-mi__value .ic { width: 12px; height: 12px; }
+.ds-mi > .ds-kbd { margin-left: auto; margin-top: 1px; }
+@media (hover: hover) { .ds-mi:hover { background: var(--bg3); } }
+.ds-mi.is-hover { background: var(--bg3); }
+.ds-mi:focus-visible, .ds-mi.is-focus { background: var(--bg3); outline: 2px solid var(--accent); outline-offset: -2px; }
+.ds-mi:active, .ds-mi.is-active { background: var(--bg3); }
+/* Selected: the fill and the tick. An item that ends in a switch (ds-mi--switch, role menuitemcheckbox) is left
+   out: its switch says on or off, so it has no selected fill and no tick, and keeps its hover, focus and press fill. */
+.ds-mi[aria-checked="true"]:not(.ds-mi--switch), .ds-mi.is-on:not(.ds-mi--switch) { background: var(--bg3); }
+.ds-mi[aria-checked="true"]:not(.ds-mi--switch) > .ds-mi__tick, .ds-mi.is-on:not(.ds-mi--switch) > .ds-mi__tick { visibility: visible; }
+.ds-mi > .ds-switch { align-self: center; }
+/* Unavailable: it stays, greyed, still takes focus, and its description says why. */
+.ds-mi[aria-disabled="true"], .ds-mi.is-unavailable { background: none; color: var(--t3); cursor: default; }
+.ds-mi[aria-disabled="true"] .ds-mi__desc, .ds-mi.is-unavailable .ds-mi__desc { color: var(--t3); }
+.ds-mi[aria-disabled="true"]:focus-visible, .ds-mi.is-unavailable.is-focus { background: none; }
+
+/* ─── Bottom sheet ──────────────────────────────────────────────────────── */
+
+.ds-scrim { position: fixed; inset: 0; z-index: 1000; background: var(--scrim); touch-action: none; }
+.ds-scrim[hidden] { display: none; }
+.ds-scrim.is-open { animation: ds-fade var(--t-enter) var(--ease); }
+.ds-sheet {
+  box-sizing: border-box; position: fixed; left: 0; right: 0; bottom: 0; z-index: 1001; max-height: 88vh; overflow: auto; overscroll-behavior: contain; margin: 0;
+  padding: var(--s-2) var(--s-2) calc(var(--s-6) + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line-2); border-radius: var(--r-sheet) var(--r-sheet) 0 0; background: var(--bg2);
+}
+.ds-sheet[hidden] { display: none; }
+.ds-sheet.is-open { animation: ds-sheet-rise var(--t-enter) var(--ease); }
+@keyframes ds-sheet-rise { from { transform: translateY(100%); } }
+.ds-sheet__grab, .ds-sheet__title { touch-action: none; }
+.ds-sheet__grab { width: 36px; height: 4px; margin: 0 auto var(--s-2); border-radius: 2px; background: var(--line-2); }
+.ds-sheet__title { padding: var(--s-1) var(--s-3) var(--s-2); font-size: 13px; line-height: 1.5; color: var(--t2); }
+.ds-sheet__row {
+  position: relative; box-sizing: border-box; display: flex; align-items: center; gap: var(--s-3); width: 100%; min-height: var(--h-row); margin: 0; padding: 0 var(--s-3);
+  border: 0; border-radius: var(--r-ctl); background: none; color: var(--t1); font: 400 15px/1.6 var(--sans); text-align: left; cursor: pointer;
+  -webkit-appearance: none; appearance: none; -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--t-fast) var(--ease), opacity var(--t-fast) var(--ease);
+}
+.ds-sheet__row > .ic { width: 18px; height: 18px; color: var(--t2); }
+.ds-sheet__value { display: inline-flex; align-items: center; gap: var(--s-1); flex: none; margin-left: auto; color: var(--t3); }
+.ds-sheet__value .ic { width: 14px; height: 14px; }
+.ds-sheet__row > .ds-switch { margin-left: auto; }
+.ds-sheet__row--danger, .ds-sheet__row--danger > .ic { color: var(--bad); }
+@media (hover: hover) { .ds-sheet__row:hover { background: var(--bg3); } }
+.ds-sheet__row.is-hover { background: var(--bg3); }
+.ds-sheet__row:focus-visible, .ds-sheet__row.is-focus { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ds-sheet__row:active, .ds-sheet__row.is-active { background: var(--bg3); }
+.ds-sheet__row:disabled, .ds-sheet__row.is-disabled { opacity: .4; cursor: default; pointer-events: none; }
+
+/* ─── Switch ────────────────────────────────────────────────────────────── */
+
+.ds-switch {
+  position: relative; box-sizing: border-box; display: inline-block; flex: none; width: 36px; height: 22px; margin: 0; padding: 0;
+  border: 0; border-radius: 11px; background: var(--bg3); box-shadow: inset 0 0 0 1px var(--line-2); cursor: pointer;
+  -webkit-appearance: none; appearance: none; -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--t-fast) var(--ease), opacity var(--t-fast) var(--ease);
+}
+/* Off, the knob is --t3 on the edged --bg3 track, so the switch reads as a control on --bg1, on --bg2 and on a
+   hovered row. On, the track is --t1 with no edge and the knob --bg0. */
+.ds-switch__knob { position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--t3); transition: transform var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease); }
+.ds-switch[aria-checked="true"], .ds-switch.is-on { background: var(--t1); box-shadow: none; }
+.ds-switch[aria-checked="true"] > .ds-switch__knob, .ds-switch.is-on > .ds-switch__knob { transform: translateX(14px); background: var(--bg0); }
+/* Inside a sheet row or a menu item the row is the control (role switch or menuitemcheckbox) and the
+   switch is a drawn span that follows the row's state. */
+.ds-sheet__row[aria-checked="true"] > .ds-switch, .ds-mi[aria-checked="true"] > .ds-switch { background: var(--t1); box-shadow: none; }
+.ds-sheet__row[aria-checked="true"] > .ds-switch > .ds-switch__knob, .ds-mi[aria-checked="true"] > .ds-switch > .ds-switch__knob { transform: translateX(14px); background: var(--bg0); }
+.ds-switch:focus-visible, .ds-switch.is-focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ds-switch:disabled, .ds-switch.is-disabled { opacity: .4; cursor: default; pointer-events: none; }
+
+/* ─── Card ──────────────────────────────────────────────────────────────── */
+
+.ds-card {
+  box-sizing: border-box; display: block; margin: 0; padding: var(--s-3); border: 1px solid var(--line); border-radius: var(--r-card);
+  background: var(--bg2); color: var(--t1); font: inherit; text-align: left; text-decoration: none;
+}
+.ds-card--click {
+  width: 100%; cursor: pointer; -webkit-appearance: none; appearance: none; -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--t-fast) var(--ease);
+}
+/* The gaps are on what follows, never on the title, so no gap depends on two margins folding into one:
+   6 between the title and the body, 12 above the meta whatever stands over it (a title alone included). */
+.ds-card__title { display: block; margin: 0; font-size: 13px; line-height: 1.45; font-weight: 500; color: var(--t1); }
+.ds-card__body { margin: 0; font-size: 12.5px; line-height: 1.55; color: var(--t2); display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.ds-card__title + .ds-card__body { margin-top: 6px; }
+.ds-card__meta { display: flex; align-items: center; gap: var(--s-3); margin-top: var(--s-3); font-size: 12px; line-height: 1.5; color: var(--t3); }
+.ds-card__meta .ic { width: 13px; height: 13px; }
+.ds-card__stat { display: inline-flex; align-items: center; gap: var(--s-1); }
+@media (hover: hover) { .ds-card--click:hover { background: var(--bg3); } }
+.ds-card--click.is-hover { background: var(--bg3); }
+.ds-card--click:focus-visible, .ds-card--click.is-focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ds-card--click:active, .ds-card--click.is-active { background: var(--bg3); }
+
+/* ─── Row ───────────────────────────────────────────────────────────────── */
+
+.ds-row {
+  position: relative; box-sizing: border-box; display: flex; align-items: center; gap: var(--s-2); width: 100%;
+  height: var(--h-ctl); margin: 0; padding: 0 var(--s-2); border: 0; border-radius: var(--r-ctl); background: none; color: var(--t1);
+  font: inherit; font-size: 13px; text-align: left; text-decoration: none;
+}
+.ds-row--sm { height: var(--h-sm); }
+.ds-row > .ic { width: 13px; height: 13px; color: var(--t3); }
+.ds-row__name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--t1); }
+.ds-row__sub { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--t2); }
+.ds-row__value { flex: none; margin-left: auto; font-size: 12px; color: var(--t3); white-space: nowrap; }
+.ds-row--click {
+  cursor: pointer; -webkit-appearance: none; appearance: none; -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--t-fast) var(--ease);
+}
+@media (hover: hover) { .ds-row--click:hover { background: var(--bg2); } }
+.ds-row--click.is-hover { background: var(--bg2); }
+.ds-row--click:focus-visible, .ds-row--click.is-focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ds-row--click:active, .ds-row--click.is-active { background: var(--bg3); }
+.ds-row[aria-selected="true"], .ds-row.is-on { background: var(--bg3); }
+/* On the phone a row is 48 high; a small row keeps its 28 and takes the hit area below. */
+@media (max-width: 640px) { .ds-row { height: var(--h-row); } .ds-row--sm { height: var(--h-sm); } }
+
+/* ─── Status dot ────────────────────────────────────────────────────────── */
+
+.ds-dot { box-sizing: border-box; display: inline-block; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--t3); }
+.ds-dot--ok { background: var(--ok); }
+.ds-dot--warn { background: var(--warn); }
+.ds-dot--bad { background: var(--bad); }
+.ds-dot--idle { background: var(--t3); }
+.ds-dot--parked { background: none; border: 1.5px solid var(--t3); }
+.ds-dot--rail { width: 8px; height: 8px; box-shadow: 0 0 0 2px var(--bg0); }
+/* The system's two loops, this pulse and the spinner below, run for as long as they are drawn. So is-live and
+   ds-spin are on an element only while the state lasts (a chat working, a step running), a holder that hides
+   them uses display: none or hidden (visibility, opacity and transforms leave them running unseen), and a long
+   list that holds them draws only its visible rows (or has content-visibility: auto). */
+.ds-dot.is-live { animation: ds-live 1.6s var(--ease) infinite; }
+@keyframes ds-live { 50% { opacity: .35; } }
+
+/* ─── Count badge ───────────────────────────────────────────────────────── */
+
+.ds-count {
+  box-sizing: border-box; display: inline-block; flex: none; min-width: 16px; height: 16px; padding: 0 var(--s-1); border-radius: 8px;
+  background: var(--t1); color: var(--bg0); font: 500 10px/16px var(--mono); font-variant-numeric: tabular-nums; text-align: center;
+}
+
+/* ─── Spinner ───────────────────────────────────────────────────────────── */
+
+.ds-spin { box-sizing: border-box; display: inline-block; flex: none; width: 12px; height: 12px; border: 1.5px solid var(--line-2); border-top-color: var(--t1); border-radius: 50%; animation: ds-spin .9s linear infinite; }
+@keyframes ds-spin { to { transform: rotate(360deg); } }
+
+/* ─── Touch: controls keep their size and get a 44 px hit area ──────────── */
+/* 44 high always. Sideways a control narrower than 44 reaches --ds-reach on each side: 8 by default,
+   so a 28 control becomes 44. Where controls sit closer than 16 apart their container sets a smaller
+   reach (half its gap), so no area lies on a neighbour: segmented items and tabs grow up and down
+   only, the composer's tools reach 3. A row of small controls elsewhere does the same. Where
+   something to tap sits directly above a row of controls, the row sets --ds-area-top and
+   --ds-area-shift to 0 and the areas grow downwards only. */
+
+.ds-seg, .ds-tabs { --ds-reach: 0px; }
+/* The composer's tools sit directly under its text: their areas reach 3 sideways (half the gap) and grow
+   downwards only, so a tap on the last line of a draft is never a tap on Send. */
+.ds-composer__bar { --ds-reach: 3px; --ds-area-top: 0px; --ds-area-shift: 0px; }
+@media (pointer: coarse) {
+  .ds-btn::before, .ds-ib::before, .ds-pill--select::before, .ds-seg__item::before, .ds-tab::before, .ds-kbd:is(button)::before, .ds-row--click.ds-row--sm::before, .ds-switch::before {
+    content: ""; position: absolute; left: 50%; top: var(--ds-area-top, 50%); transform: translate(-50%, var(--ds-area-shift, -50%));
+    width: min(max(100%, 44px), calc(100% + 2 * var(--ds-reach, 8px))); height: max(100%, 44px);
+  }
+  /* The 24 row icon button reaches 10 where its container sets no reach, so it too is 44 wide. */
+  .ds-ib--row::before { width: min(max(100%, 44px), calc(100% + 2 * var(--ds-reach, 10px))); }
+  /* At a text field's end those 44 lie between the input and the field's edge, never on the input:
+     the field's 8 gap on one side, its 12 padding on the other. */
+  .ds-field > .ds-ib--row::before { left: calc(50% + 2px); }
+  /* A one-line menu item is 36 high: on touch every item is at least 44, a one-line title centred in it. */
+  .ds-mi { min-height: 44px; }
+  .ds-mi:not(:has(.ds-mi__desc)) { align-items: center; }
+  .ds-mi:not(:has(.ds-mi__desc)) > .ic, .ds-mi:not(:has(.ds-mi__desc)) > .ds-kbd { margin-top: 0; }
+  /* A switch drawn inside a sheet row or a menu item is not a control: the row is, and has the area. */
+  .ds-sheet__row > .ds-switch::before, .ds-mi > .ds-switch::before { content: none; }
+  /* A text field is 40 high: two strips, 2 above and 2 below the box, make it 44 without lying over
+     the input or a tool inside it. A tap on a strip lands in the input, as on any part of its label. */
+  .ds-field::before, .ds-field::after { content: ""; position: absolute; left: 0; right: 0; height: 2px; }
+  .ds-field::before { top: -3px; }
+  .ds-field::after { bottom: -3px; }
+  /* The two halves of a split button grow away from each other, never over one another. */
+  .ds-split__main::before, .ds-split__more::before { content: ""; position: absolute; top: var(--ds-area-top, 50%); height: 44px; transform: translateY(var(--ds-area-shift, -50%)); }
+  .ds-split__main::before { left: calc(-1 * var(--ds-reach, 8px)); right: 0; }
+  .ds-split__main:only-child::before { right: calc(-1 * var(--ds-reach, 8px)); }
+  .ds-split__more::before { left: 0; right: calc(-1 * var(--ds-reach, 8px)); }
+}
+
+/* ─── Reduced motion: loops stop, the press scale and the rises go (fades stay). ds-still shows the same without the setting. ─── */
+
+@media (prefers-reduced-motion: reduce) {
+  .ds-dot.is-live { animation: none; }
+  .ds-spin { animation: none; }
+  .ds-btn:active, .ds-btn.is-active { transform: none; }
+  .ds-split__main:active, .ds-split__main.is-active, .ds-split__more:active, .ds-split__more.is-active { transform: none; }
+  .ds-menu.is-open { animation-name: ds-fade; }
+  .ds-sheet.is-open { animation-name: ds-fade; }
+}
+.ds-still .ds-dot.is-live { animation: none; }
+.ds-still .ds-spin { animation: none; }
+.ds-still .ds-btn:active, .ds-still .ds-btn.is-active { transform: none; }
+.ds-still .ds-split__main:active, .ds-still .ds-split__main.is-active, .ds-still .ds-split__more:active, .ds-still .ds-split__more.is-active { transform: none; }
+.ds-still .ds-menu.is-open { animation-name: ds-fade; }
+.ds-still .ds-sheet.is-open { animation-name: ds-fade; }

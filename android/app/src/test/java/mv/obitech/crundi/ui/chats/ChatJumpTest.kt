@@ -49,6 +49,11 @@ class ChatJumpTest {
         return """{"type":"ui-history","id":"$chat","session":{"id":"$chat","project":"crundi","title":"Long chat","status":"running","state":"idle","messages":[$msgs],"agents":[]}}"""
     }
 
+    private companion object {
+        /** Real milliseconds the log may take to come over the socket before a test gives up. */
+        const val LOG_SHOWN_WITHIN_MS = 20_000L
+    }
+
     /** The room the chat has: made smaller, as the keyboard opening does. */
     private val room = androidx.compose.runtime.mutableStateOf(460)
 
@@ -64,8 +69,16 @@ class ChatJumpTest {
                 androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.height(room.value.dp)) { BubbleChat(chat) }
             } }
         }
+        // The chat's history comes over the socket, which the app opens on a thread of its own. Wait for
+        // what that brings (the log is on the screen: a node that can be scrolled to an index), not for a
+        // number of frames, which a busy machine can outrun.
+        compose.waitUntil(LOG_SHOWN_WITHIN_MS) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.onAllNodes(hasScrollToIndexAction()).fetchSemanticsNodes().isNotEmpty()
+        }
     }
 
+    /** Let what is already on the screen finish moving: 30 frames. Never used to wait for another thread (open() does that by its cause). */
     private fun settle() { repeat(30) { compose.mainClock.advanceTimeByFrame(); compose.waitForIdle() } }
     private fun jumpShown() = compose.onAllNodes(hasContentDescription("Go to the newest message")).fetchSemanticsNodes().isNotEmpty()
 

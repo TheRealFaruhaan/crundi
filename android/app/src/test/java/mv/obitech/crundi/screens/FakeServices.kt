@@ -1,7 +1,7 @@
 package mv.obitech.crundi.screens
 
 import mv.obitech.crundi.api.CrundiClient
-import mv.obitech.crundi.api.FakeTransport
+import mv.obitech.crundi.api.Transport
 import mv.obitech.crundi.ui.components.DotState
 import mv.obitech.crundi.ui.shell.AppServices
 import mv.obitech.crundi.ui.shell.Connection
@@ -33,9 +33,12 @@ object FakeServices {
         approvals = 2,
         usage = UsageGlance(
             weekUsed = 0.61f, weekElapsed = 0.70f, fiveHourUsed = 0.39f, fiveHourElapsed = 0.58f,
-            weekResetsAt = System.currentTimeMillis() + 2 * 86_400_000L + 3 * 3_600_000L,
-            fiveHourResetsAt = System.currentTimeMillis() + 2 * 3_600_000L + 61_000L,
-            fetchedAt = System.currentTimeMillis() - 2 * 60_000L,
+            // Each sits in the middle of what it reads as ("2d 2h", "1h 59m", "3m ago"), not on an edge: the
+            // clock the app reads moves a few seconds while a test draws, and that must not turn a digit.
+            // These three readings are the ones most of the pictures of record show.
+            weekResetsAt = FixedClock.NOW + 2 * 86_400_000L + 2 * 3_600_000L + 30 * 60_000L,
+            fiveHourResetsAt = FixedClock.NOW + 3_600_000L + 59 * 60_000L + 30_000L,
+            fetchedAt = FixedClock.NOW - 3 * 60_000L - 30_000L,
         ),
         tabBadges = mapOf("factories" to 1, "secrets" to 2, "settings" to -1),
         panels = 2,
@@ -45,7 +48,7 @@ object FakeServices {
      * Services over a server in memory: [FakeApi.transport] answers every
      * route with realistic data (see FakeApi), so a Route can be shot too.
      */
-    fun default(shell: ShellData = shellData, transport: FakeTransport = FakeApi.transport()): AppServices = object : AppServices {
+    fun default(shell: ShellData = shellData, transport: Transport = FakeApi.transport()): AppServices = object : AppServices {
         override val shell: ShellSource = StaticShellSource(shell)
         override val api: CrundiClient = CrundiClient(transport)
     }

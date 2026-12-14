@@ -1,0 +1,88 @@
+package mv.obitech.crundi.ui.theme
+
+import androidx.compose.ui.graphics.Color
+
+/**
+ * The design system's colours (docs/design-system.md, Foundations), one for
+ * one with the new CSS tokens in src/webapp-html.js. They sit beside
+ * CrundiColors until phase 7: a screen that has been restyled reads these
+ * inside DsTheme, every other screen keeps CrundiColors.
+ *
+ * Never a raw colour in a screen or a component: if one is missing, it is
+ * added here, so a design answer changes one line.
+ */
+object DsColors {
+    // Surfaces, from the page up to the raised and pressed layer.
+    val Bg0 = Color(0xFF0E0F11)        // --bg0: the page
+    val Bg1 = Color(0xFF141518)        // --bg1: panels
+    val Bg2 = Color(0xFF1A1B1F)        // --bg2: cards, controls, menus, sheets
+    val Bg3 = Color(0xFF212226)        // --bg3: pressed, selected, static pills
+
+    // Hairlines.
+    val Line = Color(0xFFE6E8EE).copy(alpha = .07f)    // --line
+    val Line2 = Color(0xFFE6E8EE).copy(alpha = .12f)   // --line-2: control borders
+
+    // Text.
+    val T1 = Color(0xFFE7E8EB)         // --t1: text, and the primary fill
+    val T2 = Color(0xFFA2A4AC)         // --t2: descriptions
+    val T3 = Color(0xFF6B6E77)         // --t3: meta, counts, idle icons, placeholders
+
+    /** --accent inside the design system: the focus ring and text selection only. */
+    val Accent = Color(0xFF8B8EF5)
+
+    // Status.
+    val Ok = Color(0xFF5FB98A)         // --ok
+    val Warn = Color(0xFFD6A24A)       // --warn
+    val Bad = Color(0xFFD0736C)        // --bad
+    val OkDim = Ok.copy(alpha = .14f)      // --ok-dim
+    val WarnDim = Warn.copy(alpha = .14f)  // --warn-dim
+    val BadDim = Bad.copy(alpha = .14f)    // --bad-dim
+
+    // The mark only.
+    val Brand1 = Color(0xFF818CF8)     // --brand-1
+    val Brand2 = Color(0xFF4F46E5)     // --brand-2
+    val BrandWarm = Color(0xFFFBBF24)  // --brand-warm
+
+    // Cru's field only.
+    val CruListen = Color(0xFF38BDF8)  // --cru-listen
+    val CruThink = Color(0xFFC084FC)   // --cru-think
+    val CruSpeak = Color(0xFF10B981)   // --cru-speak
+
+    /** --scrim: behind a bottom sheet. */
+    val Scrim = Color.Black.copy(alpha = .55f)
+
+    // ─── Component answers (the build spec's Q5). Each is one line to change. ───
+
+    /**
+     * The --bg3 fill of a control while it is pressed, and while the menu or sheet it opened is open. Not for a
+     * button or a half of the split button: those keep their fill when pressed and only shrink.
+     */
+    val Pressed = Bg3
+    /** The chosen one: a selected tab, segment, row or menu item. */
+    val Selected = Bg3
+    /** A static pill's fill. */
+    val PillFill = Bg3
+    /** A switch's track while it is off, with a hairline edge so it shows on --bg2; its knob then. */
+    val SwitchOff = Bg3
+    val SwitchOffEdge = Line2
+    val SwitchOffKnob = T3
+    /** A switch's track while it is on, and its knob then. */
+    val SwitchOn = T1
+    val SwitchOnKnob = Bg0
+    /** The split button's second half while its menu is open: #fff. (It is the web's hover fill of a primary; nothing takes it when pressed.) */
+    val PrimaryHover = Color(0xFFFFFFFF)
+    /** A danger button's label and icon: the default button with this colour, never a red fill. */
+    val DangerLabel = Bad
+    /** A sheet's destructive row: label and icon. */
+    val SheetDanger = Bad
+    /** The split button's divider between its halves: rgba(0,0,0,.15). */
+    val SplitDivider = Color.Black.copy(alpha = .15f)
+    /** The selected tab's inner top highlight: rgba(255,255,255,.04). */
+    val TabHighlight = Color.White.copy(alpha = .04f)
+    /** The spinner's ring inside a primary button: rgba(0,0,0,.2). */
+    val SpinTrackOnPrimary = Color.Black.copy(alpha = .2f)
+    /** Text selection behind the selected characters. */
+    val Selection = Accent.copy(alpha = .3f)
+    /** The floating shadow's colour: --shadow-float is rgba(0,0,0,.45). */
+    val Shadow = Color.Black.copy(alpha = .45f)
+}

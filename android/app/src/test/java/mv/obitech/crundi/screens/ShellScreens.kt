@@ -47,8 +47,9 @@ class ShellScreens : ScreenshotTest() {
     /** Every area through the real NavHost, as the person sees it after tapping its tab. */
     @Test
     fun everyArea() {
-        // The Workbench (the tab the app opens on) is shot live in WorkbenchScreens, so its panes have loaded.
-        for (a in Area.entries.filter { it.tab && it != Area.Workbench }) shoot("shell-${a.key}") {
+        // The Workbench (the tab the app opens on) is shot live in WorkbenchScreens, so its panes have loaded;
+        // the tabs that show what the live state says are drawn at rest in ShellLiveScreens.
+        for (a in Area.entries.filter { it.tab && it != Area.Workbench && it !in ShellLiveScreens.areas }) shoot("shell-${a.key}") {
             CrundiApp(services = FakeServices.default(), host = Host.None, openRoute = if (a == Area.Workbench) null else a.key)
         }
     }

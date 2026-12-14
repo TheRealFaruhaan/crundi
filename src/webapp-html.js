@@ -9,6 +9,7 @@
 import { statSync } from 'fs';
 import { join, dirname } from 'path';
 import { miniSvg, headSvg, wordSvg, BRAND_CSS } from './brand.js';
+import { DS_CSS } from './design-system.js';
 import { fileURLToPath } from 'url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -101,7 +102,22 @@ export function getWebappHtml(botUsername, appVersion = '') {
       --surface-hi: inset 0 1px 0 rgba(255,255,255,0.045);  /* top edge highlight */
       --ring: 0 0 0 3px rgba(99,102,241,0.28);               /* focus glow */
       --glow: 0 0 24px rgba(99,102,241,0.35);
+      /* ─── Design system (docs/design-system.md). New names only: every name above keeps its value until phase 7. ─── */
+      --bg0: #0e0f11;  --bg1: #141518;  --bg2: #1a1b1f;  --bg3: #212226;
+      --line: rgba(230,232,238,.07);  --line-2: rgba(230,232,238,.12);
+      --t1: #e7e8eb;  --t2: #a2a4ac;  --t3: #6b6e77;
+      --ok: #5fb98a;  --warn: #d6a24a;  --bad: #d0736c;
+      --ok-dim: rgba(95,185,138,.14);  --warn-dim: rgba(214,162,74,.14);  --bad-dim: rgba(208,115,108,.14);
+      --brand-1: #818cf8;  --brand-2: #4f46e5;  --brand-warm: #fbbf24;
+      --cru-listen: #38bdf8;  --cru-think: #c084fc;  --cru-speak: #10b981;
+      --r-ctl: 8px;  --r-card: 12px;  --r-panel: 12px;  --r-sheet: 16px;
+      --shadow-float: 0 12px 32px rgba(0,0,0,.45);  --scrim: rgba(0,0,0,.55);
+      --sans: "Geist", ui-sans-serif, system-ui, sans-serif;
+      --ease: cubic-bezier(.2,.7,.2,1);  --t-fast: 120ms;  --t-enter: 180ms;
+      --s-05: 2px;  --s-1: 4px;  --s-2: 8px;  --s-3: 12px;  --s-4: 16px;  --s-5: 20px;  --s-6: 24px;  --s-8: 32px;
+      --h-pill: 24px;  --h-sm: 28px;  --h-ctl: 32px;  --h-field: 40px;  --h-row: 48px;
     }
+${DS_CSS}
 
     body {
       font-family: -apple-system, "Segoe UI", system-ui, sans-serif;

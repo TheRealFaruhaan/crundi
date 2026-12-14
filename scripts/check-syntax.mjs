@@ -58,6 +58,7 @@ const files = [
   join(root, 'app', 'net-tunnel-client.js'),
   join(root, 'app', 'drawer-net.js'),
   join(root, 'app', 'vendor', 'crundi-factories.js'),
+  join(root, 'app', 'vendor', 'crundi-ds.js'),
 ];
 
 for (const f of files) {

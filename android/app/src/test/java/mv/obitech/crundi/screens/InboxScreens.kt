@@ -22,8 +22,16 @@ import androidx.compose.ui.unit.dp
 
 /** Crundi's inbox: the envelope in the drawer, the threads, a chat's thread, Crundi's own. */
 class InboxScreens : ScreenshotTest() {
-    private val now = System.currentTimeMillis()
+    private val now = FixedClock.NOW
     private val min = 60_000L
+
+    /**
+     * When a thread's messages were sent: a day before [now]. A message's stamp asks Java's own
+     * calendar whether it is from today (ui/inbox/Inbox.kt, stamp()), which no test can pin. A day
+     * back, a message is never from today on any day the tests run, so its stamp is always the
+     * full date and the picture is the same file every time.
+     */
+    private val sent = now - 24 * 60 * min
 
     private val threads = InboxThreadList().loaded(InboxThreads(listOf(
         InboxThread("chat:c1", "chat", "Ship the inbox", "crundi", "crundi", "c1", InboxLast("i7", now - 2 * min, "permission", "Allow Bash: npm run deploy?"), unread = 2, count = 9),
@@ -66,20 +74,20 @@ class InboxScreens : ScreenshotTest() {
 
     @Test fun chatThread() = shoot("inbox-thread-chat") {
         val items = listOf(
-            InboxItem("i7", now - 2 * min, "permission", "Allow Bash: npm run deploy?", "Claude wants to run `npm run deploy` in **crundi**. Answer it in the chat.", "crundi", "c1", "Ship the inbox", thread = "chat:c1"),
-            InboxItem("i6", now - 9 * min, "photo", "The drawer with the envelope", "", "crundi", "c1", "Ship the inbox", listOf(InboxMedia("/api/inbox/media/i6/drawer.png", "drawer.png", "image/png", 106_710)), thread = "chat:c1"),
-            InboxItem("i5", now - 31 * min, "file", "Release notes", "", "crundi", "c1", "Ship the inbox", listOf(InboxMedia("/api/inbox/media/i5/notes.md", "release-notes-1.22.md", "text/markdown", 4_812)), read = true, thread = "chat:c1"),
-            InboxItem("i3", now - 48 * min, "message", "Build finished", "All 787 tests pass.", "crundi", "c1", "Ship the inbox", read = true, thread = "chat:c1"),
+            InboxItem("i7", sent - 2 * min, "permission", "Allow Bash: npm run deploy?", "Claude wants to run `npm run deploy` in **crundi**. Answer it in the chat.", "crundi", "c1", "Ship the inbox", thread = "chat:c1"),
+            InboxItem("i6", sent - 9 * min, "photo", "The drawer with the envelope", "", "crundi", "c1", "Ship the inbox", listOf(InboxMedia("/api/inbox/media/i6/drawer.png", "drawer.png", "image/png", 106_710)), thread = "chat:c1"),
+            InboxItem("i5", sent - 31 * min, "file", "Release notes", "", "crundi", "c1", "Ship the inbox", listOf(InboxMedia("/api/inbox/media/i5/notes.md", "release-notes-1.22.md", "text/markdown", 4_812)), read = true, thread = "chat:c1"),
+            InboxItem("i3", sent - 48 * min, "message", "Build finished", "All 787 tests pass.", "crundi", "c1", "Ship the inbox", read = true, thread = "chat:c1"),
         )
         InboxThreadScreen(InboxThreadUi("chat:c1", threads.byKey("chat:c1"), InboxList().first(InboxPage(items, 2), limit = 30)))
     }
 
     @Test fun systemThread() = shoot("inbox-thread-system") {
         val items = listOf(
-            InboxItem("s5", now - 3 * 60 * min, "schedule", "Nightly backup", "Backed up 14 projects (2.1 GB) to the NAS.", thread = "system", read = true),
-            InboxItem("s4", now - 7 * 60 * min, "system", "Usage limit reset", "The 5-hour limit has reset. Paused chats can carry on.", thread = "system", read = true),
-            InboxItem("s3", now - 26 * 60 * min, "system", "Crundi 1.21.6 is out", "Update from Settings > Server when nothing is running.", thread = "system", read = true),
-            InboxItem("s2", now - 2 * 24 * 60 * min, "alert", "Disk almost full", "/home is at 91%. Media and old logs can be cleared in Settings > Machine.", thread = "system", read = true),
+            InboxItem("s5", sent - 3 * 60 * min, "schedule", "Nightly backup", "Backed up 14 projects (2.1 GB) to the NAS.", thread = "system", read = true),
+            InboxItem("s4", sent - 7 * 60 * min, "system", "Usage limit reset", "The 5-hour limit has reset. Paused chats can carry on.", thread = "system", read = true),
+            InboxItem("s3", sent - 26 * 60 * min, "system", "Crundi 1.21.6 is out", "Update from Settings > Server when nothing is running.", thread = "system", read = true),
+            InboxItem("s2", sent - 2 * 24 * 60 * min, "alert", "Disk almost full", "/home is at 91%. Media and old logs can be cleared in Settings > Machine.", thread = "system", read = true),
         )
         InboxThreadScreen(InboxThreadUi("system", threads.byKey("system"), InboxList().first(InboxPage(items, 0), limit = 30)))
     }

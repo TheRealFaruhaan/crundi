@@ -2,6 +2,23 @@
 
 29 Nov 2026. The working copy is the Claude doc "Crundi UI design system"; this file is its copy in the repo for the team and the factory. The mockup is `mockups/workbench-alt-controls.html` (add `#cru`, `#cruside,browser`, `#widgets`, `#perm`, `#secrets`, `#size`, `#later,typed`, `#voice,sched`, `#full` or `#sheet` at phone width to see each state).
 
+The current render is on a dev Crundi: `/dev/style/layout` is this layout on the real tokens, fonts and shared components (states `#waiting`, `#terminal`, `#factory`, `#wide` and `#agents`, and at phone width `#terminal,ring`, `#sheet` and `#model`), and `/dev/style` shows every token and shared component in each state. The layout page is frozen at phase 1 (owner, 14 Dec): it is a dev-only reference, in effect a mockup, not a spec; the real screens are built in phases 2 to 7 from this document and the approved specs, and the page gets no new state or content.
+
+## Rules for every phase
+
+The owner's, of 13 Dec, for every redesign phase, in his words:
+
+- Every client (web, compact chat page, Android, PC client) has the same features and shows them the same way.
+- The mockups are a visual reference only: some are stale and some leave features out. Never drop a feature because a mockup lacks it. This document wins over a mockup.
+- An existing feature stays even if neither the design system nor any mockup shows it. It just gets restyled to match.
+  - The list for this rule (not the owner's words): what was found so far of today's app that neither this document nor a mockup shows is in `docs/build/features-that-stay.md`, by screen and by the phase that rebuilds it. Each phase starts from that list for its screens and adds what it finds.
+- Phase 1: the Android theme and shared components match the web tokens and components exactly.
+- Graphically fast: 60 fps, nothing drawn while idle, capped animations. Nothing drawn while idle is a firm rule: when nothing changes on screen no client draws (no timer, loop or animation redrawing a still screen; animations stop when they end or go off screen), and review holds the code to it as a blocking finding, with no performance testing. The rest is kept in mind while building, never measured or blocking: the owner judges performance after the whole redesign.
+
+The same two rules, as the owner recorded them for the plan, are in `docs/redesign-plan.md` under "Two rules over every phase"; where the wording differs, that section is the fuller one. A mockup the owner approved as a spec (such as `mockups/factory-redesign.html` for the Factory screens) is part of the design system and wins for its screens.
+
+So the phase that rebuilds a screen starts from what that screen does today, not from its mockup: what today's screen has and this document does not yet show is still built, restyled, and written here when it is.
+
 ## Direction
 
 Crundi is a quiet graphite console where the chrome stays grey and colour is spent only on what needs a decision: a conversation's size, a run's result, a change in a diff.
@@ -83,7 +100,7 @@ The Crundi robot is the logo and is Cru: the same mark names the product, opens 
 | `--t1` | `#e7e8eb` | Primary text, and the primary button's fill |
 | `--t2` | `#a2a4ac` | Secondary text, descriptions |
 | `--t3` | `#6b6e77` | Muted: meta, counts, idle icons, placeholders |
-| `--accent` | `#8b8ef5` | Focus ring, the current selection. Never a button fill |
+| `--accent` | `#8b8ef5` | Focus ring, the current selection, and selected text (the accent at 30% behind the characters, on the web and Android). Never a button fill |
 | `--ok` | `#5fb98a` | Running, passed, added lines |
 | `--warn` | `#d6a24a` | Waiting, a long conversation |
 | `--bad` | `#d0736c` | Failed, removed lines, recording, destructive actions |
@@ -107,11 +124,11 @@ Hierarchy from size and colour, not weight; 600 is rare. Sentence case everywher
 
 ### Spacing, radii, elevation, icons, motion
 
-- 4 px grid: 4, 8, 12, 16, 20, 24, 32 (2 inside small controls). Panel gap 8; panel header 40; body padding 12 (chat 16); card padding 12; control heights 24 pill, 28 small button and icon button, 32 button, 40 composer; phone rows 48.
+- 4 px grid: 4, 8, 12, 16, 20, 24, 32 (2 inside small controls), as `--s-1` to `--s-8` and `--s-05`; the five control heights as `--h-pill`, `--h-sm`, `--h-ctl`, `--h-field`, `--h-row`. Panel gap 8; panel header 40; body padding 12 (chat 16); card padding 12; control heights 24 pill, 28 small button and icon button, 32 button, 40 composer; phone rows 48.
 - Radii: `--r-ctl` 8, `--r-card` 12, `--r-panel` 12, sheets 16 on top. Inner = outer − padding, never under 4. Round pills for toggles and counts only.
 - Elevation: surface steps `--bg0` to `--bg3` with hairlines. Floating layers get `0 12px 32px rgba(0,0,0,.45)`; phone sheets sit over `rgba(0,0,0,.55)`.
-- Icons: the existing `ic()` / `ICON_PATHS` set, stroke 1.5. 16 in tabs and buttons, 14 in icon buttons, 13 in rows, 18 to 20 on the phone. They take their text's colour.
-- Motion: one curve `cubic-bezier(.2,.7,.2,1)`; 120 ms feedback, 180 ms entering. Animate colour, background, opacity, transform only. Only live things loop (the working dot, a running spinner), and both stop under reduced motion.
+- Icons: the existing `ic()` / `ICON_PATHS` set, stroke 1.5. 14 in buttons and icon buttons, 15 in tabs, 13 in rows, 18 to 20 on the phone. They take their text's colour.
+- Motion: one curve `cubic-bezier(.2,.7,.2,1)`; 120 ms feedback, 180 ms entering. Animate colour, background, opacity, transform only. Only live things loop (the working dot, a running spinner), and both stop under reduced motion. The two loops run for as long as they are drawn, so they are on only while the state lasts (a chat working, a step or an agent running); a holder that hides them uses `display: none` or `hidden`, never visibility, opacity or a transform, which leave them running unseen; and a long list that holds them draws only its visible rows (or uses `content-visibility: auto`).
 
 ## Layout
 
@@ -129,38 +146,54 @@ There is **no global message bar** at the bottom: every chat panel, every termin
 
 ### Panels
 
-- Header 40: icon, title 500, kind in `--t3`, live state (working dot + mono timer), tools right in a fixed order: per-panel items (secrets, text size), pin, full screen, close. Under about 360 wide the tools fold into "…".
+- Header 40: icon, title 500, kind in `--t3`, live state (working dot + mono timer), tools right in a fixed order: per-panel items (in a chat: agents, background commands, secrets, text size), pin, full screen, close. Under about 360 wide the tools fold into "…"; the chat panel, which has more of them, folds earlier, by the next bullet.
+- **What the chat panel's header gives up, by the panel's width** (as built on `/dev/style/layout`, for the owner to confirm in phase 3), so the title keeps room (120) and the two counts of what is running, Agents and Background commands, never fold on the desktop. The numbers hold for a working chat with agents and commands both running (each count then carries its green dot). In this order:
+  - a panel under 591: Text size, Pin and Full screen go into a "…" (a menu of the same rows the phone's sheet has);
+  - a panel under 531: the chat's kind goes, ahead of the mockup's 520 (below), so the title keeps its 120 between the two;
+  - a panel under 496: the word "Working" goes; its dot and its timer stay;
+  - a panel under 439: Secrets goes into the "…" too;
+  - last, the title gives way with an ellipsis (a panel under 396).
+- **What a narrow panel folds** (taken from the mockup; drawn on `/dev/style/layout`, the full bar at `#wide`). Under 520 wide: the panel's kind, the composer's context meter and its send-key hint go, and the permission pill takes its short label. Under about 360: the header tools fold into "…" (the rule for panels with few tools; the chat panel's header folds earlier, by the bullet above).
+- **What the composer bar gives up, by the composer's own width**, so that Voice, Stop and Send never move (as built on `/dev/style/layout`, for the owner to confirm in phase 3). The rule is on the bar's room, not on the screen, so it is the same in a narrow panel and on a phone (where the composer is the screen less 16). The numbers hold for the widest model name of the plan ("Sonnet 5.5") with Stop showing, so the pills do not change when a chat starts working. In this order:
+  - composer under 588 (a panel under about 606): the send-key hint goes;
+  - a panel under 520 (the mockup's fold, above): the context meter goes and the permission pill takes its short label;
+  - composer under 367 (a phone under 383): the model pill reads its family alone ("Opus");
+  - composer under 345 (a phone under 361): the permission pill is its icon alone;
+  - composer under 318 (a phone under 334): the model pill loses its chevron;
+  - last, the model's name gives way with an ellipsis (no phone of 320 or more gets there).
 - Full screen hides the top bar, rail and tabs; the panel fills the window on `--bg0`; chat content centres in at most 820.
 
 ### Phone (under 640)
 
-Top bar 48 (mark, project, the two usage meters stacked, connection dot) · open-panels strip 44 (a chip per open panel) · one panel full width · bottom bar 60 (Workbench, Kanban, Git, Inbox, More). Panel tools become "…" + close; "…" opens the panel's sheet. The compact chat page (`/chat/<id>`) uses the chat panel pattern alone.
+Top bar 48 (mark, project, the two usage meters stacked, connection dot) · open-panels strip 44 (a chip per open panel) · one panel full width · bottom bar 60 (Workbench, Kanban, Git, Inbox, More). Panel tools become "…" + close; "…" opens the panel's sheet. Every control a panel has on the desktop has a home on the phone: in a chat, the model pill stays in the composer bar and opens the model sheet, and the context meter moves to the panel's sheet as its first row, with its figure (both for the owner to confirm in phase 3; drawn on `/dev/style/layout`, the panel's sheet at `#sheet` and the model sheet at `#model`). The phone's composer bar folds by the composer's own width, as a narrow panel's does (Panels, above): on a phone under 383 wide the model pill reads its family alone ("Opus"), under 361 the permission pill is its icon alone, under 334 the model pill loses its chevron; Voice, Stop and Send never move. The compact chat page (`/chat/<id>`) uses the chat panel pattern alone.
 
 ## Components
 
 | Component | Anatomy | States | Rules |
 | --- | --- | --- | --- |
-| Button | 32, 12 padding, radius 8, icon 14, label 13/500 | hover `--bg3`, press .98, disabled 40%, busy ("Resuming…") | primary (`--t1` fill, `--bg0` text), default (`--bg2` + `--line-2`), ghost, danger. One primary per view |
+| Button | 32, 12 padding, radius 8, icon 14, label 13/500 | hover `--bg3` (primary `#fff`), press .98, disabled 40%, busy ("Resuming…": a spinner takes the icon's place) | primary (`--t1` fill, `--bg0` text), default (`--bg2` + `--line-2`), ghost, danger. One primary per view. Danger is the default button with a `--bad` label and icon, never a red fill |
 | Small button | 28, 10 padding, 12/500 | as Button | Toolbars, menus, cards |
-| Icon button | 28 square (24 in rows), icon 14 | idle `--t3`, hover `--bg3`+`--t1`, on `--t1`, open `--bg3` | Always `title` and `aria-label` |
+| Icon button | 28 square (24 in rows), icon 14 (13 in the row one) | idle `--t3`, hover `--bg3`+`--t1`, on `--t1`, open `--bg3` | Always `title` and `aria-label` |
 | Icon button with count | Icon + mono count | as Icon button | Secrets (key + 2); hidden at 0 |
-| Split button | Send 28 + 22 chevron, one fill | halves hover alone | Chevron opens Send later |
+| Split button | Send 28 + 22 chevron, one fill, radius 8 | halves hover, focus and press alone | Chevron opens Send later. The plain half alone is Send where nothing can be sent later (a terminal) |
 | Pill | 24, radius 6, 12 | `--bg3`; selectable: `--line-2` + chevron | Model, permission mode ("Ask" on the phone) |
 | Segmented control | 2 px track on `--bg0`, items 24 | on `--bg3`+`--t1` | Two to four options |
 | Tab | 28, icon 15 + 8 | idle `--t2`, hover `--bg2`, on `--bg3` + inner top highlight | |
-| Text field / composer | 40; composer grows from 36, radius 12, `--bg2`+`--line-2` | focus: 2 px `--accent` ring, offset 2 | Placeholder says what happens |
+| Text field / composer | 40, radius 8; composer grows from 36 to 40% of the viewport, then scrolls, radius 12; both `--bg2`+`--line-2` | focus: 2 px `--accent` ring, offset 2, on the box; invalid: `--bad` border; disabled: the box at 40% once, its tools with it | Placeholder says what happens |
 | Keycap | Mono 11/500, radius 4, `--line-2`, 2 px bottom | clickable ones hover `--bg3` | Never decoration |
-| Menu / popover | `--bg2`, `--line-2`, radius 12, 6 padding, shadow, min 240 | 180 ms fade + 4 px rise | Optional title and one-line description |
-| Menu item | Tick column 16, title 13/500, description 12 `--t2`, keycap or value right | hover/selected `--bg3`; unavailable all `--t3` with the reason | Unavailable items stay and say why |
-| Bottom sheet | `--bg2`, top radius 16, grab 36×4, rows 48, icons 18 | over a scrim | Destructive row last, `--bad` |
-| Switch | 36×22, knob 16 | on `--t1`, off `--bg3` | Phone sheets and settings only |
-| Card | `--bg2`, `--line`, radius 12, 12 padding | hover `--bg3` if clickable | Title 13/500, body 12.5 `--t2` clamped to 4 lines, meta 12 `--t3` |
-| Row | dot or icon, name, mono value right | hover `--bg2` | Runs, triggers, secrets, tool calls |
+| Menu / popover | `--bg2`, `--line-2`, radius 12, 6 padding, shadow, min 240 | 180 ms fade + 4 px rise | Optional title and one-line description (no full stop on a single line; the same menu carries the same description wherever it opens); an optional closing line in `--t2` (what a choice costs) |
+| Menu item | Radius 6. Tick column 16 (every item of a menu has it, or none), title 13/500, description 12 `--t2`, keycap or value right; on touch at least 44 high | hover/selected `--bg3`; keyboard focus `--bg3` with the focus ring inside the item; unavailable all `--t3` with the reason | Unavailable items stay, take focus and say why |
+| Bottom sheet | `--bg2`, top radius 16, grab 36×4, rows 48 with radius 8, icons 18 | over a scrim (`--scrim`); rises from below in 180 ms; drags to close | Destructive row last, `--bad`. Drag: from the handle or the title, or from the rows when they are at their top; let go 80 down, or thrown down, it carries on down and off in 120 ms, its scrim fading, and is then hidden; thrown back up, or let go sooner, it returns in 120 ms (both at once under reduced motion). Closed by Esc, Back, the scrim or a choice it goes at once. The same numbers on the web and Android, with one difference: on the web a pull must start with the rows at their top (a pull that begins in scrolled rows scrolls them back and stops there), while on Android that pull carries on into the sheet |
+| Switch | 36×22, knob 16 | on: `--t1` track, `--bg0` knob; off: `--bg3` track with a 1 px `--line-2` edge, `--t3` knob | Phone sheets and settings only. Inside a sheet row or a menu item the row is the control and the switch is drawn |
+| Card | `--bg2`, `--line`, radius 12, 12 padding | hover `--bg3` if clickable | Title 13/500, body 12.5 `--t2` clamped to 4 lines, meta 12 `--t3`. 6 between the title and the body, 12 above the meta, and 12 between a title and a meta with no body between them |
+| Row | dot or icon, name, mono value right; 32 high, 28 small | hover `--bg2`, press and selected `--bg3` | Runs, triggers, secrets, tool calls. On the phone a row is 48; a small row stays 28 |
 | Token gauge | 40 cells across the chat's model window | fill `--t3`, past 100k `--warn` | See Parked chat |
-| Status dot | 6 (8 on the rail with a `--bg0` ring) | `--ok`, `--warn`, `--bad`, `--t3`, hollow parked | The signature |
+| Status dot | 6 (8 with a `--bg0` ring on the rail, and on the phone's "…" when a chat has agents or commands listed) | `--ok`, `--warn`, `--bad`, `--t3`, hollow parked; live (a slow pulse) while the thing itself is working: a working chat, a running agent or command | The signature |
 | Count badge | 16, `--t1` fill, mono 10 | | Inbox only |
 
-**Name every component's classes with a prefix** (as the widget kit does with `c-`). The mockup broke three times on reused names (`pbar`, `seg`).
+**Name every component's classes with a prefix** (as the widget kit does with `c-`). The mockup broke three times on reused names (`pbar`, `seg`). The shared components are `ds-…` (`src/design-system/ds.css`).
+
+For every control: pressed is scale .98 on buttons and on each half of the split button, and the `--bg3` fill on everything else. Hover styles apply only where there is a hover. On touch a control keeps its size and takes a hit area of at least 44 px; the 24 row icon button reaches 10 each side for it.
 
 ### Usage pacing
 
@@ -169,30 +202,59 @@ Top bar 48 (mark, project, the two usage meters stacked, connection dot) · open
 - **Over-pace colour** shades from amber `#f59e0b` just ahead to `--bad` at 25 points ahead.
 - **Pace word**: "19 ahead" in the over-pace colour; "13 under" or "on pace" in `--t3`.
 - **Phone.** In the top bar's free space between the project and the connection dot, the two meters stack: short mono labels ("5h", "Wk"), both tracks 72 wide so they line up, segments 5 high, the percentage in mono 10 (in the over-pace colour when ahead). The pace word and reset time are left out; tapping the meters opens a sheet with both full meters, the pace sentences, the reset times and the history chart.
-- No reset time known: no tick, no word, no colour. Hover gives the sentence ("Week: 70% used, 51% of the week gone, 19 points ahead of pace. Resets in 3d 10h"); click opens the usage history chart.
+- No reset time known: no tick, no word, no colour. Hover gives the sentence ("Week: 70% used, 51% of the week gone, 19 points ahead of pace. Resets in 3d 10h"); click opens the usage history chart. The two meters are one target (44 high on the phone).
 
 ## Patterns
 
 ### Chat panel
 
-Header tools: Secrets (key + count → popover "Secrets for this chat", a row per secret with remove, "Pre-authorise a secret"), Text size ("Aa" → A−, size, A+, Reset), Pin, Full screen, Close.
+Header tools: Agents and Background commands (each an icon button with a count, hidden at 0; see below), Secrets (key + count → popover "Secrets for this chat", a row per secret with remove, "Pre-authorise a secret"), Text size ("Aa" → A−, size, A+, Reset), Pin, Full screen, Close.
 
-Messages: yours right-aligned on `--bg3`, radius 12 with bottom-right 4, max 85%. Claude's as plain text. Tool calls one 28-high row each along a 1 px rule: icon, verb `--t1` 500, argument mono `--t2`, result mono `--t3` right ("4 files", "+18 −4"); a running step on `--bg2` with spinner and timer. Diffs on `--bg0`, radius 10, added on `--ok` 8%, removed on `--bad` 8%.
+Messages: yours right-aligned on `--bg3`, radius 12 with bottom-right 4, max 85%. Claude's as plain text. Tool calls one 28-high row each along a 1 px rule: icon, verb `--t1` 500, argument mono `--t2`, result mono `--t3` right ("4 files", "+18 −4"); a running step on `--bg2` with spinner and timer. Diffs on `--bg0`, radius 10, Geist Mono 12, added on `--ok` 8%, removed on `--bad` 8%.
 
 Composer bar, in order: Attach · Permission mode pill · Model pill · Context meter · spacer · send-key hint ("Enter sends", click for Ctrl+Enter) · Voice · Stop (while working) · Send split button.
 
-- Permission mode menu: Ask before edits, Accept edits, Plan (each with a description and a 1–3 keycap); Skip permissions greyed: "Nothing asks. Only when a chat starts, so this opens a new one".
+- Permission mode menu: six modes, each with its description and a 1 to 6 keycap. Five are Claude Code's own, in its order and its words; the sixth, "Don't ask", is one today's app has (`app/vendor/claude-chat.js`, Android's `Composer.kt`, and the server accepts it for a running chat), and it stays by the owner's rule that an existing feature stays:
+  - Manual: "Asks before edits and most commands"
+  - Accept edits: "Edits and deletes project files without asking"
+  - Plan: "Explores and presents a plan before editing"
+  - Auto: "Runs what it judges lower-risk, blocks the rest, rarely asks"
+  - Don't ask: "Never asks. Anything not already allowed is refused." (today's words)
+  - Bypass checks: "Claude never pauses, even for unsafe actions", set apart under a separator
+  - Bypass checks can be chosen in a running chat when the server started that chat with Claude Code's `--allow-dangerously-skip-permissions` (the flag that offers bypass without starting in it). Today `src/claude-ui.js` refuses the switch unless the chat was launched in bypass (near lines 1330 and 3335). On a server that cannot, the item stays in the list, greyed, with the reason ("This server cannot switch to it in a running chat"), as the menu item rule says.
+  - Open for phase 3, not decided: the pill's short label for Manual (this document says "Ask" today), and who is offered Bypass checks (the owner's own chats; not collaborators or factory employees unless he says so).
+- Model menu, after Claude's own Model sheet: a menu on desktop, a sheet on the phone, in this system's look (menu items, sheet rows and the switch; the ticked item is on `--bg3` with a tick, no coloured text):
+  - The models the plan supports, each with a one-line description, in Claude's order and words, the current one ticked: Opus 5.5 "For complex work and everyday tasks", Fable 5.2 "For your toughest challenges", Sonnet 5.5 "Most efficient for simpler tasks", Haiku 5.5 "Fastest for quick answers". A model the plan has is never shown as "not on this plan".
+  - Then, set apart, an **Effort** row showing the current level as its value with a chevron. It opens the five levels: low, medium, high, xhigh, max. Today Crundi sets effort only when a chat starts (`--effort` in `src/claude-ui.js`).
+  - Then an **Ultracode** row with a switch and the note "For big tasks. Not available on older models." On an older model the row is unavailable and says why.
+  - Effort and Ultracode apply at once when Claude Code allows the change in a running session; otherwise the row says it takes effect from a new start. To be checked against Claude Code in phase 3.
+  - Model, effort and Ultracode change per turn, never mid-turn (Anthropic's API reference). A change made while the chat is working applies from the next turn, and the row says so: "From the next turn".
+  - The menu says what a change costs before it is made. Changing the model re-reads the whole conversation once at full price, because the cache is kept per model. A plain effort change resets the conversation's cache as well, unless Claude Code changes effort by the per-message route; that, and what Ultracode does to the cache, are to be checked in phase 3. So under the list there is one `--t2` line, in the Writing section's manner, such as "Changing the model re-reads the whole conversation once (272.2k tokens)", shown only when the chat has a conversation to re-read. Auto-compact is not affected.
+  - **Auto-compact** is the owner's to set: Auto, or a window from 100k to 1M tokens (Claude Code's `--autocompact <auto|tokens>`; Crundi passes nothing today). In a running chat the choice changes the window at once, the same thing the `/autocompact` command does; the start-up option sets a new chat's default. Proposed placement, for the owner to confirm in phase 3: a default in Settings, and per chat a fourth row in this menu under Effort and Ultracode, "Auto-compact" with the size as its value.
+  - Open for phase 3: whether effort and Ultracode can change in a running session or need a new start, and the pill's text.
+- The context meter marks the point where auto-compact happens with a tick, as the token gauge does.
 - Send later: In 1 hour, Tonight, Tomorrow morning (times in mono), Pick a date and time. A waiting message shows above the field in a dashed row: clock, time, message, edit, cancel.
 - Voice: the field becomes a recorder (red dot, timer, waveform, Cancel, Done); Done puts the words in the field.
-- While working the placeholder reads "Queue a message, it goes in after this step".
+- While working the placeholder reads "Queue a message, it goes in after this step". An idle chat's reads "Message Claude", on the web and on Android (phase 1's wording, for the owner to confirm in phase 3).
 - **Question card** (a chat asking the owner, AskUserQuestion), in the transcript where the question was asked, not in a popup:
   - One `--bg2` card, radius 16, 1 px `--line`, padding 20. The question as its title: 20/600 `--t1` on desktop, 22 on the phone, wrapping freely.
   - Options as rows, a hairline between them, the whole row the tap target (min 56 high). Left: a number keycap (32 square, radius 8, `--bg3`, mono 14 `--t2`, vertically centred). Right: the label (16/500 `--t1`) over its description (14 `--t2`, wraps). A recommended option comes first, as Claude orders it; no badge.
   - Last row: a pencil keycap and an inline "Something else" field (typing in it answers in your own words, Enter sends), and a ghost pill "Skip" right.
+  - **A note with a choice**, kept from today (one note per question, the tool's `annotations[question].notes`). Every option row ends in a note button (the shared icon button, "Add a note to this choice"). It picks that choice if it is not picked, without sending, and opens a field under the option's description (the shared text field, "Note for Claude about this choice", with a small "Remove the note" button at its end). The note follows the selection: pick another choice and it moves there. While a choice is picked and not yet sent, a small primary "Send" joins Skip.
   - Desktop: keys 1–9 pick, Esc skips. Hover lifts a row to `--bg3`; the picked row stays on `--bg3` with a check in the keycap while it sends.
   - Several choices allowed: the keycaps become checkboxes and a primary "Send" pill joins Skip. Several questions: a mono "1 of 3" over the title, each answer moving to the next; Back on the left.
-  - Answered: the card shrinks to one line (the question in `--t2`, the answer in `--t1`), so the transcript keeps the decision.
+  - Answered: the card shrinks to one line (the question in `--t2`, the answer in `--t1`, then its note in `--t2`: "Note: for sorting"), so the transcript keeps the decision. When the line is too narrow the question and the note give way, never the answer.
   - Same card on the compact chat page, in the Android app and in the PC client.
+- **Agents and background commands** (the owner's ask of 13 Dec on seeing the layout preview; a proposal for him to confirm, built in phase 3). Today the chat floats two count badges over the conversation, one for subagents and one for background commands and Monitors. They move into the header as two icon buttons with a count, before Secrets: Agents (the set's `network` icon) and Background commands (the `terminal` icon). What they do is today's, carried over (`app/vendor/claude-chat.js`; the server's five minutes in `src/claude-ui.js`, held by `scripts/test-agent-dismiss.mjs`):
+  - Each counts what of its kind has not been put away, running or finished, and is hidden at 0. **Running or finished shows at a glance**, as today's badge shows it with a spinner or a green dot: the live green dot (the status dot with its pulse, as a working chat's) after the count while any of its kind is running; the count alone when all that are listed have finished. The tooltip gives the numbers ("4 agents, 2 running"). **One dot, the same meaning everywhere in this part**: live green is running, `--t3` is finished, `--bad` is failed, on the header, in the list and on the phone. (Today's badge is the other way round, a spinner while running and a green dot when all have finished; green for finished would make one colour mean two things beside the count's dot.)
+  - Each opens a popover titled Agents or Commands, with how many are running and how many finished under the title ("2 running, 1 finished") and "Dismiss all" at its head. The popover has the shared menu's look (surface, title, description, separator, closing line) but it is a **dialog, not a menu**: it holds buttons, Tab moves through it and the menu's arrow keys do not apply; it closes on Esc or a press outside.
+  - One row each, in two lines, as today's row: the status in a slot of its own, 12 wide, so the names start on one line (the live green dot while it runs, then the `--t3` dot when it has finished or the `--bad` dot when it failed); the name (13/500) over what today's row says under it (12 `--t2`: the agent's type and its current step, or how it ended and its tokens); the running time in mono and a chevron; and Dismiss (the row icon button) beside it. Radius 6, as a menu's item. The part that opens is one button and Dismiss another beside it, never one inside the other. Running ones first, then the most recently finished; a failed one counts among the finished in the line under the title, as today ("2 running, 2 finished"), and its second line says how it ended. The shared row has no two-line form yet: phase 3 adds it, on the web and on Android.
+  - A row opens that agent's transcript or that command's output. The opened view keeps today's header: the name, then one line with the agent's type, its current step or how it ended, the number of tools it has used ("14 tools") and its tokens, with the way back to the list ("‹ Agents") and Close. Dismiss takes one off the list and does not stop it; "Dismiss all" clears the open list only. Its row in the transcript stays, so the transcript or the output is still reachable.
+  - The server puts a finished or failed one away five minutes after it ends, and a running one never. The popover's closing line says so: "A finished agent leaves this list after 5 minutes. Its transcript stays on its Agent row in the chat." (for commands: "A finished command leaves this list after 5 minutes. Its output stays on its row in the chat. Dismissing one does not stop it.").
+  - With "What it waits on" (below): that line says what the chat itself has stopped for, and "Waiting for a background task: `npm run build`" stays that line's job. The two buttons show what is running whether or not the chat waits on it: a chat can be working, or idle, with agents and commands still going, and the green dot by the count is then the sign of it.
+  - **On the phone** the header has no room for two counts (they need about 110 px where 39 are free at 390, and the title would pay for them), so its "…" carries one mark while anything is listed: the status dot in its rail form (8, with a `--bg0` ring) at the button's corner, live green while an agent or a command is running, `--t3` when all that are listed have finished. The panel's sheet has the two rows with their counts after Context, each shown only when it has any, with the same live green dot by a count that has one running; a row opens its list as a sheet.
+  - New in the proposal, not in today's list: the running time (the server already keeps each one's start and end; today's row has the type, the step and the tokens).
+  - Left for the owner, each a difference from today that the proposal makes on purpose: the Agents icon (today's badge draws a small robot, which is not in the icon set); the order (today commands sit left of agents; the header reads Agents, then Background commands); the list's own Close button (gone: the popover closes on Esc or a press outside, the phone's sheet by its scrim or a drag); the one-shot pulse of a badge when one starts or finishes (not carried: the count and the dot change); and, on the phone, the two counts in the header in place of the word "Working" as the alternative to the one mark.
 - **What it waits on**: one line just above the composer, whenever the chat has stopped for something other than working, saying exactly what. The amber dot (the waiting signature) in a ring, the words in `--warn` 14/500, nothing else on the line. Tapping it goes to the thing itself. The words, from the chat's real state (never guessed):
   - "Waiting for you: allow `npm test`" (a permission; the tool and its argument, mono, cut to one line); "Waiting for your answer: Which should I do first?" (a question card); "Waiting for you to approve the plan" (plan mode). Tap: scrolls to the card.
   - "Waiting for you on your PC" (a prompt in a worker PC chat that can only be answered there); "Waiting for you in the terminal" (a terminal panel prompt). Tap: the PC or the panel.
@@ -200,13 +262,23 @@ Composer bar, in order: Attach · Permission mode pill · Model pill · Context 
   - Several at once: the one that needs the owner first, then "and 2 more".
   - It replaces "Working" while it lasts and goes the moment the wait ends. The same words are the chat's line in the chat list, the bubble and the notification, so they agree everywhere.
 - **Pull up for a side question** (`/btw`, "Ask on the side", capability `chat-aside`): on touch, at the end of the transcript, pulling up past the last message shows a hint under it: the side-chat icon in a ring that fills as you pull (`--accent`), and "Pull up for side chat" (13 `--t2`). Released past the threshold (about 72 px), the side-question sheet opens with its field focused; released short, it springs back. Works while Claude is working, which is when it is most useful. A light haptic tick when the ring is full (Android). Only when the server answers side questions; never on desktop, where /btw and the header menu do it.
-- Phone sheet ("…"): Text size, Secrets for this chat, Pin to the workbench, Full screen, Scheduled messages, Enter sends (off by default on phones), Close panel.
+- Phone sheet ("…"): Context (the meter with its figure, "136.0k of 1M"), Agents and Background commands (each with its count, shown only when it has any), Text size, Secrets for this chat, Pin to the workbench, Full screen, Scheduled messages, Enter sends (off by default on phones), Close panel. The Context row is the context meter's home on the phone, where the composer bar has no room for it; the model pill stays in the bar and opens the model sheet. Both for the owner to confirm in phase 3.
+
+### Terminal panel
+
+- Header as any panel: icon, title, kind "Terminal", then pin, full screen, close ("…" and close on the phone). The output is on `--bg0` in Geist Mono 12.
+- **Its own input** at the panel's foot, in the composer pattern: the field on top ("Type to this terminal"), the tools row under it. There is no shared bar under the workbench.
+- **Desktop web and the PC client**: the field, the hint "Ctrl Enter sends" (two keycaps), Attach, and Send as the split button's plain half. No key tools.
+- **Phones** get the key tools as well. A phone here is the web UI at phone width (the condition today's code uses: `isMobileTerm()` in `src/webapp-html.js`, 768 px wide or less) and the Android app. The foot is the same without the hint, plus:
+  - **Key tools**: a keyboard button at the left of the tools row opens a tray above the field with today's seventeen keys in their three groups: Esc, Tab, Shift Tab; Ctrl C, Ctrl Z, Ctrl A, Ctrl E, Ctrl D, Ctrl L, Space; Home, End, Up, Left, Enter, Right, Down. Keys are 32 high.
+  - **The hold ring**, kept from today: a long press on the terminal opens eight keys round the finger, 80 out: the arrows on the four sides, Esc, Tab, Ctrl C and Enter on the diagonals. Releasing over one sends it; releasing in the middle cancels. Slots are 48 square, radius 12, `--bg2` with `--line-2`, Geist Mono 11/500. The arrows are drawn with the icon set's arrow (turned), at the size of the keycap text they stand for: 11 in the ring, 12 in the key tray's 32-high keys; the slot under the finger takes the primary look (`--t1` fill, `--bg0` text) and grows to 1.2; the middle is a 36 dashed `--t3` circle. No accent fill.
+- Attach uploads to `crundi_attachments` and Send goes to this panel's terminal, as today.
 
 ### Parked chat
 
 - Transcript stays readable at 45% with a fade; no blur. In place of the composer one `--bg2` card: hollow dot, "Closed while idle" and when, Peek (ghost) right, then what Resume does.
 - **Token gauge**: bold mono count, "of 1M, Opus 5.5" right, 40 cells spanning the chat's context window. The window comes from the model named in the transcript's assistant records (e.g. `claude-opus-5-5`), looked up in a small table kept with the model list: 1M for current Opus, Sonnet, Haiku 5.5 and Fable, 200K for Haiku 4.5. Unknown model: one cell per 10k, no "of".
-- A `--t2` tick marks 100k, where Crundi calls a chat long (`HEAVY_TOKENS` in `src/claude-ui.js`); cells past it are `--warn`. A chat is also long when last used 24 h or more ago (`HEAVY_AGE_HOURS`), and the note says so.
+- A `--t2` tick marks 100k, where Crundi calls a chat long (`HEAVY_TOKENS` in `src/claude-ui.js`); cells past it are `--warn`. A second tick marks the point where auto-compact happens (the chat's auto-compact window, see Chat panel); phase 4 builds it. A chat is also long when last used 24 h or more ago (`HEAVY_AGE_HOURS`), and the note says so.
 - Long: note "A long conversation. Resuming reloads all of it on every turn. Compacting summarises it once, so later turns stay small." and Compact and resume is primary. Otherwise Resume is primary. Actions: Resume, Compact and resume, New session.
 
 ### Project icon
@@ -219,7 +291,7 @@ Composer bar, in order: Attach · Permission mode pill · Model pill · Context 
 ### Kanban, Factory
 
 - Kanban: Add task (primary small), Trash and History (ghost), Board / List right; column name + mono count; cards with title, 4-line body, subtasks under a hairline, meta row (done count, progress line, attachments). New cards go to Backlog.
-- Factory: a two-line explanation, "Start a factory" as the one full-width primary; Triggers and Earlier runs as collapsible groups; runs as rows with a status dot and mono date.
+- Factory panel while no factory runs (the approved spec below does not draw this panel, so it keeps this content in the spec's look): the spec's two-line explanation, "Start a factory" as the one full-width primary; Earlier runs above Triggers as collapsible groups, as the spec orders them; a run or a trigger is the spec's list row, two lines: a status dot or an icon, the name and the mono run id over one line of how it ended, the mono date over its time and cost at the right. A run that is over has the `--t3` dot and a failed one `--bad`; green is for what is running.
 - **Approved by the owner (13 Dec): `mockups/factory-redesign.html` is the spec for the Factory screens.** Unlike the older mockups it is current: where it and the lines below differ, it wins, and its new controls are part of the system:
   - Header bar per screen: breadcrumb (Factories / factory / run), Editor | Runs (count) or Live | Detail segmented, Saved time, Open all / Close all (department frames), errors and warnings as one pill, Save, Start a factory (the one primary).
   - Run header: run id and state dot, Phase n of m, elapsed against the time limit (mono), Handoffs n of max, cost, Pause, Stop.
@@ -228,6 +300,9 @@ Composer bar, in order: Attach · Permission mode pill · Model pill · Context 
   - Run view: the same canvas live (state dots, timers, "n of m out, k unread", round chips), an "Out now" and a "Returns to read" card, the Director's chat docked right with the permission card (Allow once, Allow for this run, Deny), the question card and the "Waiting for you" line.
   - Run detail: timeline of handoffs, a department's history, run limits, cost and usage, the merge result.
   - Workbench panel (`#bench`): a running factory as a panel with Tree | Canvas, a "Waiting for you" card, Phase, Handoffs and Cost tiles, Departments and branches as a collapsible tree (including "After Finish" steps), Pause, Stop, Run detail.
+    - Drawn on the real tokens and shared components in the layout preview, `/dev/style/layout#factory` (14 Dec), at 1920 and at 390; sizes as the spec has them: the waiting card's rows 48 (52 on the phone), tiles with 8 by 10 padding and a mono 13/500 figure, tree rows 44 (48 on the phone) with 16 of indent and one guide line a level, the foot's small buttons. On the phone the spec's panel is the run's name in the header, the waiting card, the tree and a dock to the Director's chat: it has no tiles, no Tree | Canvas and no Pause, Stop or Run detail, and where those live on a phone is phase 7's to settle (every client has the same features).
+    - A narrow panel (the spec gives no fold; proposed in the preview for phase 7): under 564 wide Open in Factories, Pin and Full screen go into a "…"; under 504 the timer goes and the live dot stays; under 447 Tree | Canvas keeps its two icons; under 370 the run's name truncates. The run's name stays where other panels' kind goes (under 520): it says which run this is.
+    - The shared components do not have every control the spec draws (a two-line row and the tree, a stat tile, a section head, a breadcrumb and others): the list, with the spec's sizes, is in `docs/build/redesign-1.md`, 6.2, for the owner to place in phase 1 or phase 7. Until then they are page-local in the preview.
   - Factory icon additions (crown, branch, join, decide, flag and the rest), drawn on the same grid and stroke as ICON_PATHS.
 - **Factory mockup: `mockups/factory-redesign.html`**, states by URL hash: `#list` (factories and runs), `#editor` (the flow canvas with department frames, a node and person side panel, validation in place, the legend), `#run` (live: branches out, rounds against limits, returns to read, the Director's chat docked with permission and Ask me cards), `#detail` (timeline, history, limits, cost, merge), `#bench` and `#bench,canvas` (a running factory as a workbench panel, Tree or Canvas, beside the Director's chat and other panels). Phone states fold the canvas into a collapsible tree of departments and branches. It shows a department's Finish continuing into a Test step (the card for that) and the Panels tab still under its old name (the widgets rename card applies).
 - Factory flow (editor and run view), with branches (`docs/factory-branches.md`):
@@ -251,7 +326,7 @@ Kit and guide changes (`src/widget-runtime/kit.css`, `GUIDE.md`, the crundi-widg
 
 ## Writing
 
-Sentence case, no trailing periods on labels, no exclamation marks, emoji or hype. Buttons say what they do and results echo them ("Compact and resume" → "Compacting…"). States say what and when ("Closed while idle, 3 days ago"). Warnings say why and what to do. Unavailable options say why. Counts are bare mono numbers ("Trash 12"). Tokens one decimal + k (272.2k); percentages whole; timers mono (0:42); 24-hour times. Errors say what failed and the next step, without apology. Cru's spoken voice is the one place with personality.
+Sentence case, no trailing periods on labels or on any single line (a menu's one-line description, a menu item's, a closing note); only text of two sentences or more keeps its full stops. No exclamation marks, emoji or hype. Buttons say what they do and results echo them ("Compact and resume" → "Compacting…"). States say what and when ("Closed while idle, 3 days ago"). Warnings say why and what to do. Unavailable options say why. Counts are bare mono numbers ("Trash 12"). Tokens one decimal + k (272.2k); percentages whole; timers mono (0:42); 24-hour times. Errors say what failed and the next step, without apology. Cru's spoken voice is the one place with personality.
 
 ## Accessibility and checklist
 
@@ -267,28 +342,74 @@ Before a screen ships, on every client (web, compact chat page, Android, PC clie
   --line: rgba(230,232,238,.07);  --line-2: rgba(230,232,238,.12);
   --t1: #e7e8eb;  --t2: #a2a4ac;  --t3: #6b6e77;
   --accent: #8b8ef5;
-  --ok: #5fb98a;  --warn: #d6a24a;  --bad: #d0736c;  --warn-dim: rgba(214,162,74,.14);
+  --ok: #5fb98a;  --warn: #d6a24a;  --bad: #d0736c;
+  --ok-dim: rgba(95,185,138,.14);  --warn-dim: rgba(214,162,74,.14);  --bad-dim: rgba(208,115,108,.14);
   --brand-1: #818cf8;  --brand-2: #4f46e5;  --brand-warm: #fbbf24;      /* the mark only */
   --cru-listen: #38bdf8;  --cru-think: #c084fc;  --cru-speak: #10b981; /* Cru's field only */
   --r-ctl: 8px;  --r-card: 12px;  --r-panel: 12px;  --r-sheet: 16px;
-  --shadow-float: 0 12px 32px rgba(0,0,0,.45);
+  --shadow-float: 0 12px 32px rgba(0,0,0,.45);  --scrim: rgba(0,0,0,.55);
   --sans: "Geist", ui-sans-serif, system-ui, sans-serif;
   --mono: "Geist Mono", ui-monospace, "Cascadia Code", monospace;
   --ease: cubic-bezier(.2,.7,.2,1);  --t-fast: 120ms;  --t-enter: 180ms;
+  --s-05: 2px;  --s-1: 4px;  --s-2: 8px;  --s-3: 12px;  --s-4: 16px;  --s-5: 20px;  --s-6: 24px;  --s-8: 32px;
+  --h-pill: 24px;  --h-sm: 28px;  --h-ctl: 32px;  --h-field: 40px;  --h-row: 48px;
 }
 ```
 
 | Current (`src/webapp-html.js`) | Becomes |
 | --- | --- |
-| `--bg-primary` / `--bg-secondary` / `--bg-tertiary`, `--bg-card` / `--bg-hover` | `--bg0` / `--bg1` / `--bg2` / `--bg3` |
+| `--bg-primary` / `--bg-secondary` / `--bg-tertiary`, `--bg-card` / `--bg-hover` | `--bg0` / `--bg1` / `--bg2` / `--bg3` (`--bg-tertiary` and `--bg-card` both become `--bg2`) |
 | `--border` / `--border-subtle` | `--line-2` / `--line` |
 | `--text-primary` / `-secondary` / `-muted` | `--t1` / `--t2` / `--t3` |
 | `--accent` `#6366f1` | `--accent` `#8b8ef5` (no longer a fill) |
-| `--accent-hover`, `--accent-dim`, `--accent-grad` | removed |
+| `--accent-hover`, `--accent-dim`, `--accent-grad`, `--surface-hi` | removed, no successor. Until each phase has taken its screen's reads out they keep their old value |
 | `--accent-deep`, `--amber` | `--brand-2`, `--brand-warm` (the mark only) |
-| `--green`, `--yellow`, `--red` (+ `-dim`) | `--ok`, `--warn`, `--bad` |
+| `--green`, `--yellow`, `--red` (+ `-dim`) | `--ok`, `--warn`, `--bad` (+ `--ok-dim`, `--warn-dim`, `--bad-dim`) |
 | `--sky` | `--cru-listen` |
 | `--radius` 10, `--radius-sm` 6 | `--r-card` 12, `--r-ctl` 8 |
-| `--shadow-sm/md/lg` | `--shadow-float` |
+| `--shadow-sm` | none: cards do not cast shadows |
+| `--shadow-md`, `--shadow-lg` | `--shadow-float` |
+| `--ring` | `0 0 0 2px var(--accent)`, then removed: focus is the 2 px outline |
+| `--glow` | none |
+| `--mono` (the Cascadia stack) | `--mono` (the Geist Mono stack) |
+| `--sidebar-width`, `--topbar-height` | the shell's own sizes, in phase 2 |
 
 Keep the old names as aliases during the move so nothing breaks mid-way; remove them once nothing reads them.
+
+### Phase 1 to 7 migration
+
+Two names in the block above already exist with other values (`--accent` is `#6366f1` today, `--mono` is the Cascadia stack), and pointing the old names at the new palette would repaint every screen at once. So the move is by scope, one screen at a time:
+
+- **On `:root`** every old name keeps its old value, untouched, until phase 7. The new names that collide with nothing (`--bg0` to `--bg3`, `--line`, `--line-2`, `--t1` to `--t3`, `--ok`, `--warn`, `--bad`, their three `-dim`, `--brand-*`, `--cru-*`, `--r-*`, `--shadow-float`, `--scrim`, `--sans`, `--ease`, `--t-fast`, `--t-enter`, `--s-*`, `--h-*`) are added beside them. The same `:root` block reaches the compact chat page and the widget frame, so they get the new names too and keep the old values.
+- **Inside the design-system scope** (class `ds` on the root of a restyled surface, and on every floating layer a shared component opens) `--accent` and `--mono` take their new values, and the old names become the aliases in the table above. The scope also sets Geist, 13 / 1.5 and `--t1` as the surface's text. Shared components (class prefix `ds-`) are only used inside the scope.
+- **Phase 1** puts the scope on the dev-only style page and nowhere else, so no screen changes. **Phases 2 to 7** put it on each screen they restyle and remove that screen's reads of the names that have no successor (`--accent-hover`, `--accent-dim`, `--accent-grad`, `--surface-hi`, `--ring`, `--glow`). **Phase 7** moves the scope's values into `:root`, deletes the old names and the scope class.
+- A guard in `npm run check` (`scripts/test-design-system.mjs`) fails if an old name's value on `:root` or the body font stack changes before phase 7.
+- Android moves the same way: `DsColors`, `DsType` and `DsDimens` sit beside `CrundiColors`, `CrundiType` and `Dimens`; a restyled screen switches to them, and phase 7 removes the old objects.
+
+The exact mechanism, every old variable's fate and the tests are in `docs/build/redesign-1.md`.
+
+## Decided in phase 1
+
+Where this document left something open, the build chose, on the tech lead's recommendation. Each choice is in one place in the code, so a different answer is a small change. They are also listed at the foot of `/dev/style`.
+
+| What | Decided | Where |
+| --- | --- | --- |
+| Extra tokens | Spacing `--s-05` to `--s-8`, control heights `--h-pill` to `--h-row`, `--scrim`, and `--ok-dim` and `--bad-dim` at the 14% of `--warn-dim` | the first token block of `src/webapp-html.js` |
+| Old names with no successor | `--accent-hover`, `--accent-dim`, `--accent-grad` and `--surface-hi` keep their old value inside the scope and each phase removes its screen's reads. `--ring` is `0 0 0 2px var(--accent)`; `--glow` and `--shadow-sm` are none; `--shadow-md` and `--shadow-lg` are `--shadow-float`. `--sidebar-width` and `--topbar-height` wait for phase 2 | the scope block of `src/design-system/ds.css` |
+| Five backgrounds into four | `--bg-primary` is `--bg0`, `--bg-secondary` `--bg1`, `--bg-tertiary` and `--bg-card` `--bg2`, `--bg-hover` `--bg3` | the same scope block |
+| The widget guide | The new names stay out of `widget_guide`'s token list until the kit is restyled in phase 6; the frame still gets their values | `guideTokenLines` in `src/widget-api.js` |
+| Component details | Danger button: the default button with a `--bad` label, never a red fill. Primary hover `#fff`. Pressed: scale .98 on buttons, the `--bg3` fill elsewhere. Text field radius 8, composer 12, split button 8. Nested radii: a menu item is 6 (a menu is 12 with 6 padding), a sheet row is 8 (a sheet is 16 with 8), on the web and Android. Row 32 high, 28 small; on the phone 48, and a small row stays 28. A sheet rises in 180 ms. Hover styles only where there is a hover. On touch a control keeps its size and takes a hit area 44 high; sideways a narrow control reaches 8, or half the gap where controls sit closer (segmented items and tabs grow up and down only), so no area lies on a neighbour; the 24 row icon button reaches 10 (at a text field's end its area lies between the input and the field's edge), and a menu item is at least 44 high. A disabled text field or composer is at 40% once, its tools with it. A sheet's destructive row is `--bad`. A menu item under keyboard focus shows `--bg3` and the focus ring inside it. A box round a text (field, composer) is ringed only when the text has focus. A sheet row or a menu item that ends in a switch is the switch: the whole row flips it. A busy button does nothing, by mouse or keyboard | each component in `src/design-system/ds.css` |
+| Focus ring | It stays `--accent`: 2 px, 2 px away, on keyboard focus only. The one place indigo shows on chrome. The owner asked why it has colour; unchanged unless he says otherwise | the `:focus-visible` rules in `src/design-system/ds.css` |
+| Icon sizes | 14 in buttons and icon buttons, 15 in tabs, 13 in rows and in the 24 row icon button, 18 in sheet rows, as the Components table and the mockup have them (the Foundations sentence said 16 for both and is corrected) | each component in `src/design-system/ds.css` |
+| The off switch (Director, 13 Dec) | Off, the `--bg3` track gains a 1 px `--line-2` edge and the knob is `--t3`; on is unchanged (`--t1` track, `--bg0` knob). The same for the switch drawn inside a sheet row or a menu item, and on Android. This document and the mockup drew a `--bg0` knob on a bare `--bg3` track, which is too faint for a control on `--bg2` and vanishes on a hovered row. The Director's reading of a gap, for the owner to overrule when he tries it | `.ds-switch` in `src/design-system/ds.css` |
+| Permission modes (owner, 13 Dec) | The menu shows six modes: Claude Code's five in its words (Manual, Accept edits, Plan, Auto, Bypass checks) and "Don't ask", which today's app has on the web and on Android. It was missing from the first decision and stays by the owner's rule that an existing feature stays even where no design shows it; it sits fifth, before the separator and Bypass checks, with keycaps 1 to 6. Bypass checks can be chosen in a running chat where the server allows it, and is greyed with the reason where it cannot. Who is offered Bypass checks is open for phase 3 | Chat panel, above. Phase 3 builds it; phase 1 only shows it as sample content on `/dev/style`: the menu with Bypass checks available, and a second one with it greyed |
+| Short pill label, idle placeholder (for the owner to confirm in phase 3) | The permission pill reads "Manual"; in a panel under 520 wide and on the phone it takes its short label, "Ask". An idle chat's composer says "Message Claude", on the web and on Android. Both are phase 1's wording on its samples, not the owner's yet | Chat panel, above; the samples on `/dev/style` and `/dev/style/layout`, and Android's `ds-fields` and `ds-pills-tabs` pictures |
+| Panel folds, phone homes (Director, 13 Dec; for the owner to confirm in phase 3) | A panel under 520 wide folds its kind, the context meter and the send-key hint, and the pill takes its short label: the mockup's fold, kept. On the phone the model pill stays in the composer bar and opens the model sheet; the context meter is a row with its figure in the panel's sheet; the composer bar folds by the composer's own width, with numbers that hold for the widest model name with Stop showing (under 588 the send-key hint; under 367 the model's family alone; under 345 the permission pill's icon alone; under 318 no chevron on the model pill; then an ellipsis), so Voice, Stop and Send never move. The two usage meters are one target | Panels, Phone and Chat panel, above; drawn on `/dev/style/layout` (`#wide`, `#sheet`) |
+| Sheet drag (Director, 13 Dec) | A sheet drags to close on the web as on Android, with the same numbers: 80 down or thrown down closes, and the sheet then carries on down and off in 120 ms before it is hidden; thrown back up, or less, returns in 120 ms; neither motion under reduced motion | `app/vendor/crundi-ds.js`; `DsBottomSheet` in `android/.../ui/ds/DsSheet.kt` |
+| A pull that starts in scrolled rows (Director, 13 Dec; for the owner to confirm when he tries it) | The one difference between the two sheets, left as it is: on the web a pull must start with the rows at their top, so a pull that begins in scrolled rows scrolls them back to the top and stops, and a second pull moves the sheet. On Android the same pull carries on into the sheet once the rows are at their top. The web's is what a browser's own scrolling gives; making them one is a small change on either side | the Bottom sheet row of Components, above; `dragMove` in `app/vendor/crundi-ds.js`; `onPostScroll` in `DsSheet.kt` |
+| All sixteen components on Android (Q6) | Android has every shared component of the Components table as a Compose component, not only those the first phases need, with the same values and a picture of each | `android/app/src/main/java/mv/obitech/crundi/ui/ds/`; `docs/build/redesign-1.md`, section 8.3 |
+| The compact chat page carries the whole stylesheet (Director) | From this phase on `/chat/<id>` includes the design system's stylesheet whole, though nothing on it uses the scope yet, so phase 3 finds one copy in place. Before compression the page goes from about 16 KB to about 52 KB at the end of phase 1 (15.8 KB to 46.9 KB when the Director chose it, before the full review's additions). Rounded on purpose: the stylesheet grows with every phase, and no test holds the figure | `getChatPageHtml` in `src/chat-page.js` (`dsCss`) |
+| Model menu (owner, 13 Dec) | After Claude's own Model sheet: the plan's models with their descriptions in Claude's order and words (Opus 5.5, Fable 5.2, Sonnet 5.5, Haiku 5.5), then an Effort row (low, medium, high, xhigh, max), then an Ultracode row with a switch. A menu on desktop, a sheet on the phone, in this system's look. Changes apply per turn ("From the next turn" while the chat works), and the menu states the cost of a model change before it is made (one `--t2` line with the tokens to re-read). Open: whether effort and Ultracode can change in a running session, what they do to the cache, and the pill's text | Chat panel, above. Phase 3 builds it and wires the phone's sheet. Phase 1 shows it as samples: the menu on `/dev/style`, whose live example is the desktop menu at any width (on a phone too), and the phone's sheet drawn on `/dev/style/layout` (`#model`). That drawing needs three parts the shared sheet does not have yet (a row with a description and a tick, a separator, a closing note; the menu has all three): they are page helpers in phase 1, and phase 3 adds them to the shared sheet on the web and on Android |
+| Auto-compact (owner, 13 Dec) | The owner sets the auto-compact window (Auto, or 100k to 1M tokens); in a running chat it changes at once, as `/autocompact` does. The token gauge and the composer's context meter mark the point with a tick. Proposed, to confirm when built: a default in Settings and a fourth row in the model menu | Chat panel and Parked chat, above. Phase 3 builds the menu, phase 4 the gauge. The tick is drawn on the context meter of `/dev/style/layout` (the composer bar at `#wide`, the Context row at `#sheet`): a sample window of 400k on a 1M model, the chat at 136.0k |
+| Agents and background commands (owner, 13 Dec; a proposal for him to confirm, built in phase 3) | The chat keeps its indication of agents and background commands. Today's two count badges over the conversation become two icon buttons with a count in the chat panel's header, before Secrets, each hidden at 0, with the live green dot by the count while any is running, and each opening a list in two-line rows: status (live green running, grey finished, red failed), name over what it is doing, running time, Dismiss; a row opens the transcript or the output; "Dismiss all"; put away five minutes after it ends, as today. On the phone the "…" carries one mark (live green while any runs, grey when all listed have finished) and the panel's sheet has the two rows. "Waiting for a background task" stays the job of the "What it waits on" line. With two more tools the header folds by the panel's width (Panels, above) | Chat panel and Panels, above; today's behaviour in `app/vendor/claude-chat.js` and `src/claude-ui.js` (`scripts/test-agent-dismiss.mjs`); drawn on `/dev/style/layout` (every state of the working chat, the list at `#agents`, the rows at `#sheet`) |
+| Question card note, terminal input (owner, 13 Dec) | The question card keeps today's note with a choice. A terminal panel has its own input: field, attach and Send on the desktop; phones add the key tools tray and the hold ring | Chat panel and Terminal panel, above; drawn on `/dev/style/layout` (`#waiting`, `#terminal`, `#terminal,ring`) |

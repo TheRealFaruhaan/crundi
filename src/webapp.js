@@ -88,6 +88,10 @@ import * as webPush from './web-push.js';
 import * as mobilePush from './mobile-push.js';
 import { createAlerter, describeAnswer } from './alert-user.js';
 import { getChatPageHtml } from './chat-page.js';
+import { DS_CSS, DS_FONT_DIR, DS_FONT_NAME } from './design-system.js';
+import { stylePageEnabled, iconPathsFromPage, getStylePageHtml } from './style-page.js';
+import { plainFile, sendFile } from './vendor-file.js';
+import { getLayoutPreviewHtml } from './style-layout.js';
 import { chatMark } from './project-mark.js';
 import { findProjectIcon, storedIcon, projectIconUrl, readProjectIcon } from './project-icon.js';
 import { createChatSchedule } from './chat-schedule.js';
@@ -297,7 +301,7 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   // Never cache live/dynamic endpoints.
-  if (/^\\/(api|ws|dl|vendor)\\b/.test(url.pathname) || url.pathname.startsWith('/auth/')) return;
+  if (/^\\/(api|ws|dl|vendor|dev)\\b/.test(url.pathname) || url.pathname.startsWith('/auth/')) return;
 
   if (req.mode === 'navigate') {
     // App shell: network-first, fall back to cached '/'.
@@ -482,10 +486,33 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       chatPageCache = getChatPageHtml({
         version: APP_VERSION,
         rootCss: root ? root[0] : '',
+        dsCss: DS_CSS,
         tag: (file) => { try { const st = statSync(join(VENDOR_DIR, file)); return Math.floor(st.mtimeMs).toString(36) + '-' + st.size.toString(36); } catch { return APP_VERSION; } },
       });
     }
     return chatPageCache;
+  }
+
+  // The design system's dev pages share the main page's first token block and
+  // its icon set, so they are built from the main page as the chat page is.
+  let devStyleCache = '';
+  function devStyleHtml() {
+    if (!devStyleCache) {
+      const root = /:root\s*\{[^}]*\}/.exec(htmlCache);
+      devStyleCache = getStylePageHtml({
+        rootCss: root ? root[0] : '', dsCss: DS_CSS, icons: iconPathsFromPage(htmlCache), version: APP_VERSION,
+        tag: (file) => { try { const st = statSync(join(VENDOR_DIR, file)); return Math.floor(st.mtimeMs).toString(36) + '-' + st.size.toString(36); } catch { return APP_VERSION; } },
+      });
+    }
+    return devStyleCache;
+  }
+  let devLayoutCache = '';
+  function devLayoutHtml() {
+    if (!devLayoutCache) {
+      const root = /:root\s*\{[^}]*\}/.exec(htmlCache);
+      devLayoutCache = getLayoutPreviewHtml({ rootCss: root ? root[0] : '', dsCss: DS_CSS, icons: iconPathsFromPage(htmlCache), version: APP_VERSION });
+    }
+    return devLayoutCache;
   }
 
   // ─── Auth: Telegram Login Widget ───
@@ -4065,25 +4092,55 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       return;
     }
 
+    // The design system's dev pages (src/style-page.js). Only on a dev Crundi:
+    // anywhere else the condition is false and the request falls through to
+    // the usual 404, as if these lines were not here. No sign-in: the pages
+    // are the same for everyone, hold nothing private and call no API.
+    if (stylePageEnabled() && path === '/dev/style' && req.method === 'GET') {
+      html(res, devStyleHtml());
+      return;
+    }
+    if (stylePageEnabled() && path === '/dev/style/layout' && req.method === 'GET') {
+      html(res, devLayoutHtml());
+      return;
+    }
+
+    // The design system's fonts (app/vendor/fonts): Geist and Geist Mono,
+    // served by Crundi, never a CDN. Public like the other vendor files (the
+    // sign-in screen will use them). Only .woff2 files: the licence and the
+    // readme beside them are not served.
+    const fontMatch = path.match(/^\/vendor\/fonts\/([^/]+)$/);
+    if (fontMatch && req.method === 'GET') {
+      const file = DS_FONT_NAME.test(fontMatch[1]) ? join(DS_FONT_DIR, fontMatch[1]) : '';
+      const st = file ? plainFile(file) : null;
+      if (!st) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('Not found'); return; }
+      res.writeHead(200, {
+        'Content-Type': 'font/woff2',
+        'Content-Length': st.size,
+        // The page's addresses carry ?v=<size and time>, so a changed file has a new one.
+        'Cache-Control': url.searchParams.has('v') ? 'public, max-age=31536000, immutable' : 'public, max-age=86400',
+      });
+      sendFile(file, res);
+      return;
+    }
+
     // Serve vendor files (xterm.js, addon-fit.js, xterm.css)
     const vendorMatch = path.match(/^\/vendor\/([a-z0-9._-]+)$/i);
     if (vendorMatch && req.method === 'GET') {
       const filename = vendorMatch[1];
       const filePath = join(VENDOR_DIR, filename);
-      if (!existsSync(filePath)) { res.writeHead(404); res.end('Not found'); return; }
+      // Only a plain file. A folder here (fonts, whatsnew) exists and has a size, but reading it
+      // fails, and an unheard read error stops the whole server (src/vendor-file.js).
+      const st = plainFile(filePath);
+      if (!st) { res.writeHead(404); res.end('Not found'); return; }
       const ext = filename.substring(filename.lastIndexOf('.'));
       const mime = VENDOR_MIME[ext] || 'application/octet-stream';
-      try {
-        const st = statSync(filePath);
-        res.writeHead(200, {
-          'Content-Type': mime,
-          'Content-Length': st.size,
-          'Cache-Control': 'public, max-age=86400',
-        });
-        createReadStream(filePath).pipe(res);
-      } catch {
-        res.writeHead(500); res.end('Error reading file');
-      }
+      res.writeHead(200, {
+        'Content-Type': mime,
+        'Content-Length': st.size,
+        'Cache-Control': 'public, max-age=86400',
+      });
+      sendFile(filePath, res);
       return;
     }
 
@@ -9702,6 +9759,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
           server.listen(listenPort, bindHost, () => {
             port = server.address().port;
             console.log(`[webapp] HTTP server on ${bindHost}:${port}`);
+            if (stylePageEnabled()) console.log(`[crundi] DEV mode: style page at http://127.0.0.1:${port}/dev/style`);
             resolve();
           });
           server.on('error', reject);
@@ -9867,7 +9925,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     setScheduleHooks(h) { scheduleHooks = h; },
 
     /** Regenerate the HTML cache with an updated bot username (call after bot.init). */
-    refreshHtml(botUsername) { htmlCache = getWebappHtml(botUsername, APP_VERSION); chatPageCache = ''; },
+    refreshHtml(botUsername) { htmlCache = getWebappHtml(botUsername, APP_VERSION); chatPageCache = ''; devStyleCache = ''; devLayoutCache = ''; },
 
     /** Broadcast state update to all connected SSE clients. */
     broadcastState,

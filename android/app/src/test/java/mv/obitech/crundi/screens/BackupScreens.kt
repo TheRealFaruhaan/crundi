@@ -17,7 +17,7 @@ import org.robolectric.annotation.Config
 
 /** Settings > Backup and restore (folded; storage open; a restore being confirmed), an older server, and signing this phone out. */
 class BackupScreens : ScreenshotTest() {
-    private val now = System.currentTimeMillis()
+    private val now = FixedClock.NOW
     private val status = BackupStatus(
         storage = BackupStorage("https://3f2a.r2.cloudflarestorage.com", "auto", "crundi-backups", "crundi/", "a1b2c3d4", hasSecret = true),
         hasPassphrase = true, schedule = BackupSchedule(true, "daily", "03:00"), keep = 14, configured = true,

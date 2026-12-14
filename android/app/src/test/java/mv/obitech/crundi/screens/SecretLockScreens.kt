@@ -101,7 +101,7 @@ class SecretLockScreens : ScreenshotTest() {
                         secrets = listOf(Secret("s4", "GITHUB_DEPLOY_TOKEN", lock = "passphrase"), Secret("s9", "AWS_ACCESS_KEY", needsUpgrade = true), Secret("s3", "OPENAI_KEY", lock = "passphrase")),
                         chosen = listOf("s4", "s9"), pins = mapOf("s4" to "correct horse", "s9" to "1357"),
                     ),
-                    System.currentTimeMillis(), ChatSecretsActions(),
+                    FixedClock.NOW, ChatSecretsActions(),
                 )
             }
         }

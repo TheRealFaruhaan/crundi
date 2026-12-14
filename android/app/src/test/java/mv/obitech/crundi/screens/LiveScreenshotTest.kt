@@ -1,63 +1,46 @@
 package mv.obitech.crundi.screens
 
-import androidx.activity.ComponentActivity
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalInspectionMode
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onRoot
-import com.github.takahirom.roborazzi.captureRoboImage
-import mv.obitech.crundi.ui.shell.AppServices
-import mv.obitech.crundi.ui.shell.Host
-import mv.obitech.crundi.ui.shell.LocalAppServices
-import mv.obitech.crundi.ui.shell.LocalHost
-import mv.obitech.crundi.ui.theme.CrundiColors
-import mv.obitech.crundi.ui.theme.CrundiTheme
-import mv.obitech.crundi.ui.workbench.LocalWorkbenchStore
-import mv.obitech.crundi.ui.workbench.WorkbenchStore
-import org.junit.Rule
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasText
+import mv.obitech.crundi.api.Transport
+import mv.obitech.crundi.ui.shell.ShellData
 
 /**
  * Screenshots of live screens: the real routes over the fake server
- * (FakeApi), given time for its answers to arrive before the picture is
- * taken. A route loads on a background dispatcher; shoot() captures as soon
- * as the first frame is idle, which is still the spinner. [shootLive] lets the
- * main looper and the background work settle first, so the workbench's panes
- * show their real content.
+ * (FakeApi). A route loads on a background dispatcher; shoot() captures as
+ * soon as the first frame is idle, which is still the spinner. [shootLive]
+ * takes the picture when the screen is at rest (RestingScreenshotTest): every
+ * question to the server answered and nothing still opening, so the
+ * workbench's panes show their real content and the workbench has every pane
+ * the server's answers give it.
+ *
+ * It used to wait a fixed 2.5 s instead, under a Compose rule of its own. In
+ * one full run workbench-pane-notes was drawn a pane short. That was not the
+ * wait being too short: under the rule the live state reached the workbench
+ * on a worker thread while the panels list reached it on the main thread, and
+ * now and then the two together lost the panel's pane for good. The at-rest
+ * rule runs the app's effects on the main thread (RestingScreenshotTest), and
+ * WorkbenchRestTest draws that screen a few hundred times to see it whole.
  */
-abstract class LiveScreenshotTest : ScreenshotTest() {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+abstract class LiveScreenshotTest : RestingScreenshotTest() {
+    /**
+     * A chat at work on the workbench shows a spinner for as long as it works,
+     * so a progress indicator is no sign of loading here. What is: the
+     * workbench before the server's first state, and a chat before its
+     * history, each of which says so in words (WorkbenchRoute, Chat).
+     */
+    override val stillLoading: SemanticsMatcher = hasText("Opening the workbench") or hasText("Opening the chat")
+    override val stillLoadingInWords = "\"Opening the workbench\" or \"Opening the chat\""
 
+    /** Draw `content` over a fake server showing `shell`, and save it once the screen is at rest. */
     fun shootLive(
         name: String,
-        services: AppServices = FakeServices.default(),
-        host: Host = Host.None,
-        store: WorkbenchStore = WorkbenchStore.memory(),
-        settleMs: Long = 2500,
+        shell: ShellData = FakeServices.shellData,
+        transport: Transport = FakeApi.transport(),
         content: @Composable () -> Unit,
     ) {
-        require(Regex("^[a-z0-9]+(-[a-z0-9]+)*$").matches(name)) { "Screenshot names are lower-case-with-dashes: $name" }
-        compose.setContent {
-            CrundiTheme {
-                CompositionLocalProvider(
-                    LocalAppServices provides services, LocalHost provides host,
-                    LocalInspectionMode provides true, LocalWorkbenchStore provides store,
-                ) {
-                    Box(Modifier.fillMaxSize().background(CrundiColors.BgPrimary)) { content() }
-                }
-            }
-        }
-        val end = System.currentTimeMillis() + settleMs
-        while (System.currentTimeMillis() < end) {
-            compose.waitForIdle()
-            Thread.sleep(40)
-            org.robolectric.shadows.ShadowLooper.idleMainLooper()
-        }
-        compose.waitForIdle()
-        compose.onRoot().captureRoboImage("build/outputs/screens/$name.png")
+        val server = CountingTransport(transport)
+        shootAtRest(name, FakeServices.default(shell, server), server, content)
     }
 }

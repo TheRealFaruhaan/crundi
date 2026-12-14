@@ -54,7 +54,7 @@ class BiometricPinsScreens : ScreenshotTest() {
             Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
                 ChatSecretsCard(
                     ChatSecretsForm(secrets = listOf(Secret("s1", "PLAY_UPLOAD_KEY"), Secret("s2", "GITHUB_TOKEN"), Secret("s3", "OPENAI_KEY")), chosen = listOf("s1", "s2"), pins = mapOf("s2" to "1234")),
-                    System.currentTimeMillis(), ChatSecretsActions(), savedPin = { it == "s1" || it == "s2" },
+                    FixedClock.NOW, ChatSecretsActions(), savedPin = { it == "s1" || it == "s2" },
                 )
             }
         }

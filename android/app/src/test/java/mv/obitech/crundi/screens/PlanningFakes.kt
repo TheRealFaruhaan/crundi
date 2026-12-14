@@ -18,7 +18,14 @@ import java.time.Instant
 
 /** Planning test data: fuller than the API fixtures, so the images look like a board in use. */
 object PlanningFakes {
-    val now: Instant = Instant.now()
+    /**
+     * 75 seconds before the fixed instant, so that nothing here sits on the edge of a minute. The app
+     * words times three ways: rounded to the nearest minute ("36m ago"), rounded down ("5h 1m") and
+     * rounded up ("in 48 min"). At 75 seconds each of them has 15 seconds or more to spare, while the
+     * clock the app reads moves a few seconds at most during a test. These are also the readings the
+     * pictures of record show.
+     */
+    val now: Instant = FixedClock.instant.minusSeconds(75)
     fun ago(minutes: Long): String = now.minusSeconds(minutes * 60).toString()
 
     private fun todo(id: String, text: String, done: Boolean = false, deleted: Boolean = false) = KanbanTodo(id, text, done, deleted)

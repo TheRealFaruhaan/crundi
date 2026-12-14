@@ -34,7 +34,7 @@ import org.robolectric.annotation.Config
 class ChatSecretsScreens : ScreenshotTest() {
     private val noChat = object : ChatActions {}
     private val pane = FakeApi.state.chats("crundi").first()
-    private val now = System.currentTimeMillis()
+    private val now = FixedClock.NOW
     private fun inMin(m: Long) = java.time.Instant.ofEpochMilli(now + m * 60_000).toString()
     private val grants = listOf(
         ChatSecretGrant("s1", "PLAY_UPLOAD_KEY", expiresAt = inMin(42)),

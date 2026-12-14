@@ -122,7 +122,10 @@ class ChatsScreens : ScreenshotTest() {
     private val levels = kotlinx.coroutines.flow.MutableStateFlow(listOf(0.05f, 0.1f, 0.3f, 0.55f, 0.4f, 0.7f, 0.85f, 0.6f, 0.35f, 0.5f, 0.75f, 0.9f, 0.65f, 0.4f, 0.2f, 0.45f, 0.7f, 0.55f, 0.3f, 0.6f, 0.8f, 0.5f, 0.25f, 0.4f, 0.65f, 0.45f, 0.2f, 0.1f))
     private fun recording(cancel: Float) = mv.obitech.crundi.ui.chats.ChatVoiceUi(
         mode = mv.obitech.crundi.ui.chats.ChatVoiceUi.Mode.Holding, interim = "and make the retry wait twice as long",
-        since = System.currentTimeMillis() - 7_400, cancelProgress = cancel,
+        // The timer reads whole seconds ("0:07"). Exactly 7 s before the fixed instant it is at the start of
+        // its second, with 970 ms before it turns: the app's clock is 30 ms on at the first composition.
+        // Each of these pictures is the first, and only, shoot() of its test.
+        since = FixedClock.NOW - 7_000, cancelProgress = cancel,
     )
 
     /** Push to talk, held: the recording bar in Send's place, Cancel at the far right, the mic a send button. */
