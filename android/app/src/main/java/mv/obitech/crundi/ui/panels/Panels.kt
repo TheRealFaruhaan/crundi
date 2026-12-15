@@ -1,5 +1,6 @@
 package mv.obitech.crundi.ui.panels
 
+import android.content.Context
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -7,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -28,7 +30,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -41,6 +42,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -71,6 +73,7 @@ import mv.obitech.crundi.ui.shell.LocalAppServices
 import mv.obitech.crundi.ui.theme.CrundiColors
 import mv.obitech.crundi.ui.theme.CrundiType
 import mv.obitech.crundi.ui.theme.Dimens
+import mv.obitech.crundi.ui.workbench.LocalWorkbench
 import mv.obitech.crundi.ui.workbench.WbCell
 
 /*
@@ -397,7 +400,7 @@ private fun HistoryPane(w: Widget, state: PanelsState, events: PanelsEvents) {
 // ─────────────────────────── Panel pane ───────────────────────────
 
 /** Which panel a Panel pane shows, kept on the phone by the pane's key (the cell holds none until one is picked). */
-private fun paneChoice(ctx: android.content.Context) = ctx.getSharedPreferences("crundi-panel-panes", android.content.Context.MODE_PRIVATE)
+private fun paneChoice(ctx: Context) = ctx.getSharedPreferences("crundi-panel-panes", Context.MODE_PRIVATE)
 
 /** A Panel pane. [cell].data: widgetId (empty: the picker). */
 @Composable
@@ -407,7 +410,7 @@ fun PanelPane(cell: WbCell?) {
     val project = currentPanelProject()
     val scope = rememberCoroutineScope()
     val key = cell?.key.orEmpty()
-    val workbench = mv.obitech.crundi.ui.workbench.LocalWorkbench.current
+    val workbench = LocalWorkbench.current
     var chosen by remember(key) { mutableStateOf(cell?.data?.get("widgetId")?.ifEmpty { null } ?: paneChoice(ctx).getString(key, null)) }
     val list = rememberPanelList(project)
     val id = chosen
@@ -474,7 +477,7 @@ fun WithPanelDock(chatId: String, modifier: Modifier = Modifier, content: @Compo
     val project = currentPanelProject()
     val list = rememberPanelList(project)
     val docked = list.value.valueOrNull.orEmpty().filter { it.chat == chatId && it.open && it.slot == "dock" }
-    androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier.fillMaxSize()) {
         val maxDock = maxHeight * 0.42f
         Column(Modifier.fillMaxSize()) {
             if (docked.isNotEmpty()) PanelDock(project, docked, maxDock)
@@ -485,7 +488,7 @@ fun WithPanelDock(chatId: String, modifier: Modifier = Modifier, content: @Compo
 
 /** The dock itself: one item per panel, each with its header (title, approve, collapse, more, close). */
 @Composable
-fun PanelDock(project: String, docked: List<Widget>, maxHeight: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier) {
+fun PanelDock(project: String, docked: List<Widget>, maxHeight: Dp, modifier: Modifier = Modifier) {
     val api = LocalAppServices.current.api
     val scope = rememberCoroutineScope()
     Column(modifier.fillMaxWidth().heightIn(max = maxHeight).background(CrundiColors.BgPrimary).verticalScroll(rememberScrollState())) {
@@ -533,13 +536,14 @@ fun DockHead(w: Widget, collapsed: Boolean, onToggle: () -> Unit = {}, onMore: (
  * For the shell: show it from ShellCallbacks.onPanels.
  */
 @Composable
-fun PanelChipsPopover(onDismiss: () -> Unit, onOpenTab: () -> Unit = {}) {
+fun PanelChipsPopover(onDismiss: () -> Unit, startOpen: String? = null, onOpenTab: () -> Unit = {}) {
     val api = LocalAppServices.current.api
     val project = currentPanelProject()
     val list = rememberPanelList(project)
     val chips = list.value.valueOrNull.orEmpty().filter { it.isChip }
     val values = rememberChipValues(project, chips)
-    var open by remember { mutableStateOf<String?>(null) }
+    // A chip of the top bar opens straight on its own panel ([startOpen]); "Widgets n" opens the list.
+    var open by remember(startOpen) { mutableStateOf(startOpen) }
     val scope = rememberCoroutineScope()
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         val w = chips.firstOrNull { it.id == open }

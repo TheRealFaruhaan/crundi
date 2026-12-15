@@ -1,5 +1,6 @@
 package mv.obitech.crundi.ui.workspace.media
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
@@ -9,13 +10,13 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import mv.obitech.crundi.ui.workbench.paneDragSource
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,7 +31,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -54,10 +54,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import mv.obitech.crundi.Downloads
+import mv.obitech.crundi.api.CrundiClient
 import mv.obitech.crundi.api.model.MediaItem
 import mv.obitech.crundi.api.rememberServerImage
 import mv.obitech.crundi.ui.components.ButtonKind
@@ -70,18 +73,18 @@ import mv.obitech.crundi.ui.components.EmptyState
 import mv.obitech.crundi.ui.components.ErrorState
 import mv.obitech.crundi.ui.components.LoadingState
 import mv.obitech.crundi.ui.components.TopBar
+import mv.obitech.crundi.ui.components.errorText
 import mv.obitech.crundi.ui.icons.CrundiIcon
 import mv.obitech.crundi.ui.nav.LocalNavigator
 import mv.obitech.crundi.ui.shell.LocalAppServices
 import mv.obitech.crundi.ui.theme.CrundiColors
 import mv.obitech.crundi.ui.theme.CrundiType
 import mv.obitech.crundi.ui.theme.Dimens
+import mv.obitech.crundi.ui.workbench.paneDragSource
 import mv.obitech.crundi.ui.workspace.WorkspaceRoutes
-import mv.obitech.crundi.ui.components.errorText
 import mv.obitech.crundi.ui.workspace.formatSize
 import mv.obitech.crundi.ui.workspace.rememberFilePicker
 import mv.obitech.crundi.ui.workspace.rememberToast
-import java.io.File
 
 /** The desktop's MEDIA_KIND_ICON. */
 fun mediaIcon(kind: String) = when (kind) {
@@ -147,7 +150,7 @@ fun MediaScreen(
             else -> LazyVerticalGrid(
                 GridCells.Adaptive(150.dp),
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
+                contentPadding = PaddingValues(12.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -222,7 +225,7 @@ fun MediaRoute() {
     val clipboard = LocalClipboardManager.current
     val toast = rememberToast()
     val scope = rememberCoroutineScope()
-    val project = services.shell.state.collectAsState().value.currentProject
+    val project = services.shell.state.collectAsStateWithLifecycle().value.currentProject
     var state by remember(project) { mutableStateOf(MediaState(project = project, thisProject = project != null)) }
     var reload by remember { mutableIntStateOf(0) }
     LaunchedEffect(project, state.kind, state.thisProject, reload) {
@@ -255,7 +258,7 @@ fun MediaRoute() {
     )
 }
 
-private suspend fun saveMedia(ctx: android.content.Context, m: MediaItem, api: mv.obitech.crundi.api.CrundiClient, toast: (String) -> Unit) {
+private suspend fun saveMedia(ctx: Context, m: MediaItem, api: CrundiClient, toast: (String) -> Unit) {
     runCatching { Downloads.save(ctx, m.originalName, m.mime) { sink -> api.media.download(m, sink) } }
         .onSuccess { toast("Saved ${it.name} to ${it.where}") }
         .onFailure { toast("Download failed: " + errorText(it)) }
@@ -343,7 +346,7 @@ private fun PdfPages(file: File) {
     when {
         failed != null -> ErrorState(failed!!)
         pages.value == null -> LoadingState(text = "Rendering pages")
-        else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             items(pages.value!!.size) { i -> Image(pages.value!![i].asImageBitmap(), contentDescription = "Page ${i + 1}", modifier = Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth) }
         }
     }

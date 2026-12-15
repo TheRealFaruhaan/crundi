@@ -79,6 +79,8 @@ object DsType {
      * (`DsType.Meta.merge(DsType.Figures)`).
      */
     val Figures = TextStyle(fontFamily = Mono, fontFeatureSettings = Tabular)
+    /** A panel's title on the phone (its header and the compact chat page's): 15 / 22.5, 500. */
+    val PhTitlePhone = Label.copy(fontSize = 15.sp, lineHeight = 22.5.sp)
     /** A row of a bottom sheet: 15 / 24. */
     val SheetRow = TextStyle(fontFamily = Sans, fontSize = 15.sp, lineHeight = 24.sp, fontWeight = FontWeight.Normal, color = DsColors.T1, lineHeightStyle = LineBox, platformStyle = NoFontPadding, textMotion = Linear)
 
@@ -94,4 +96,12 @@ object DsType {
     val CardTitle = TextStyle(fontFamily = Sans, fontSize = 13.sp, lineHeight = 18.85.sp, fontWeight = FontWeight.Medium, color = DsColors.T1, lineHeightStyle = LineBox, platformStyle = NoFontPadding, textMotion = Linear)
     /** The count badge: Geist Mono 10 / 16, 500, on the --t1 fill. */
     val Count = TextStyle(fontFamily = Mono, fontSize = 10.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, color = DsColors.Bg0, fontFeatureSettings = Tabular, lineHeightStyle = LineBox, platformStyle = NoFontPadding, textMotion = Linear)
+    /** A dialog's heading (the usage dialog's "Usage"): 15 / 1.4, 500. */
+    val DialogTitle = TextStyle(fontFamily = Sans, fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium, color = DsColors.T1, lineHeightStyle = LineBox, platformStyle = NoFontPadding, textMotion = Linear)
+    /** A chart's axis labels: 10, in the chart's axis colour. */
+    val ChartAxis = TextStyle(fontFamily = Sans, fontSize = 10.sp, lineHeight = 10.sp, fontWeight = FontWeight.Normal, color = DsColors.UsageChartAxis, lineHeightStyle = LineBox, platformStyle = NoFontPadding, textMotion = Linear)
+    /** The "now" mark's word over a chart: 9. */
+    val ChartNow = TextStyle(fontFamily = Sans, fontSize = 9.sp, lineHeight = 9.sp, fontWeight = FontWeight.Normal, color = DsColors.UsageChartNowText, lineHeightStyle = LineBox, platformStyle = NoFontPadding, textMotion = Linear)
+    /** The tag at a chart line's end ("Wk", "5h"): 11, 600, in the line's colour. */
+    val ChartTag = TextStyle(fontFamily = Sans, fontSize = 11.sp, lineHeight = 11.sp, fontWeight = FontWeight.SemiBold, color = DsColors.T1, lineHeightStyle = LineBox, platformStyle = NoFontPadding, textMotion = Linear)
 }

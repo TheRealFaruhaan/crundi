@@ -1,10 +1,11 @@
 package mv.obitech.crundi.ui.mini
 
+import android.content.SharedPreferences
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -24,6 +25,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -37,14 +39,15 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlin.math.min
-import kotlin.math.roundToInt
+import mv.obitech.crundi.ui.components.motionStill
 
 /*
  * Where Mini lives. [MiniStage] wraps a window's content and lays one layer
@@ -74,7 +77,7 @@ object MiniDirector {
 
 class MiniHost {
     /** Boxes in root pixels, keyed "id/what". `unclipped` keeps the chat's whole box too, for in-view checks. */
-    internal val rects = HashMap<String, androidx.compose.ui.geometry.Rect>()
+    internal val rects = HashMap<String, Rect>()
     internal var origin = Offset.Zero
     internal var density = 1f
     /** The layer's size, in dp. */
@@ -89,12 +92,14 @@ class MiniHost {
     internal val parked = LinkedHashMap<String, ParkedWatcher>()
     internal var running = true
     internal val wake = Channel<Unit>(Channel.CONFLATED)
+    /** The app came back on screen: the watchers' poll, paused while it was away, goes on. */
+    internal val resumed = Channel<Unit>(Channel.CONFLATED)
     internal var logoChain: Job? = null
     /** Mini's life in the top bar (Top.kt): fed by the top bar, ticked with the watchers. */
     internal val top = TopLife(this)
     /** The tab strip's scroll, so Mini can haul the tabs along (the update outing). */
-    internal var tabScroll: androidx.compose.foundation.ScrollState? = null
-    internal var prefs: android.content.SharedPreferences? = null
+    internal var tabScroll: ScrollState? = null
+    internal var prefs: SharedPreferences? = null
 
     init { fx.onAdd = { wake.trySend(Unit) } }
 
@@ -198,7 +203,7 @@ class MiniHost {
 
 /** Is motion turned off on this phone (or is this a preview)? Then Mini never appears. */
 @Composable
-private fun miniStill(): Boolean = mv.obitech.crundi.ui.components.motionStill()
+private fun miniStill(): Boolean = motionStill()
 
 /** A window's content with Mini's layer over it. */
 @Composable
@@ -219,7 +224,7 @@ private fun BoxScope.MiniLayer(host: MiniHost) {
     DisposableEffect(host, life) {
         val obs = LifecycleEventObserver { _, e ->
             if (e == Lifecycle.Event.ON_STOP) host.pause()
-            if (e == Lifecycle.Event.ON_START) host.running = true
+            if (e == Lifecycle.Event.ON_START) { host.running = true; host.resumed.trySend(Unit) }
         }
         life.addObserver(obs)
         onDispose { life.removeObserver(obs); host.pause() }
@@ -238,8 +243,16 @@ private fun BoxScope.MiniLayer(host: MiniHost) {
             }
         }
     }
-    // The watchers look at their chats a few times a second, as the web's do.
-    LaunchedEffect(host) { while (isActive) { delay(400); host.tick() } }
+    // The watchers look at their chats a few times a second, as the web's do, only while the app is on
+    // screen (it waits, asleep, while it is away). It draws nothing: an outing it starts is an actor, and
+    // only actors and effects drive the frame clock above. Mini stays as it is until phase 5 (Q6).
+    LaunchedEffect(host) {
+        while (isActive) {
+            if (!host.running) { host.resumed.receive(); continue }
+            delay(400)
+            host.tick()
+        }
+    }
 
     Canvas(Modifier.matchParentSize().onGloballyPositioned {
         host.origin = it.positionInRoot()
@@ -273,7 +286,7 @@ fun Modifier.miniTarget(id: String?, what: String): Modifier = if (id == null) t
         host.rects[key] = it.boundsInRoot()
         // The whole box, not cut to what is visible, to tell how much of it is on screen.
         val p = it.positionInRoot()
-        host.rects["$key+"] = androidx.compose.ui.geometry.Rect(p.x, p.y, p.x + it.size.width, p.y + it.size.height)
+        host.rects["$key+"] = Rect(p.x, p.y, p.x + it.size.width, p.y + it.size.height)
     }
 }
 

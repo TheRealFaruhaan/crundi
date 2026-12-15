@@ -119,7 +119,9 @@ fun DsButton(
  * sheet is open (the --bg3 fill and the icon in --t1). Pressed, it takes the
  * --bg3 fill and its icon keeps the colour it had. `count` makes it the icon
  * button with a count (the secrets key and "2", in Geist Mono 12 / 500): the
- * number shows from 1 up.
+ * number shows from 1 up. `text` draws a few letters in the icon's place
+ * (the web's .shl-ph__txt, 12 / 500: Text size's "Aa"), in the icon's colour;
+ * `icon` stays the button's icon where it becomes a row.
  */
 @Composable
 fun DsIconButton(
@@ -133,6 +135,7 @@ fun DsIconButton(
     count: Int? = null,
     enabled: Boolean = true,
     interactionSource: MutableInteractionSource? = null,
+    text: String? = null,
 ) {
     val src = dsSource(interactionSource)
     val pressed by src.collectIsPressedAsState()
@@ -159,7 +162,8 @@ fun DsIconButton(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(DsDimens.IbCountGap, Alignment.CenterHorizontally),
     ) {
-        DsIcon(icon, size = if (row) DsDimens.IbRowIcon else DsDimens.IconBtn, tint = dsColor(fg))
+        if (text != null) Text(text, style = DsType.LabelSm.copy(color = dsColor(fg)), maxLines = 1, softWrap = false)
+        else DsIcon(icon, size = if (row) DsDimens.IbRowIcon else DsDimens.IconBtn, tint = dsColor(fg))
         if (count != null && count > 0) {
             Text(count.toString(), style = DsType.LabelSm.merge(DsType.Figures).copy(color = DsColors.T2), maxLines = 1, softWrap = false)
         }
@@ -177,6 +181,8 @@ fun DsIconButton(
  * corners round: Send where there is nothing to choose (a terminal).
  *
  * `label` and `moreLabel` say what each half does, for a screen reader.
+ * `mainWidth` is the main half's width: 28 (DsDimens.SplitMainW) unless a
+ * place of the design widens it (the terminal input's Send: TinSendW, 32).
  */
 @Composable
 fun DsSplitButton(
@@ -192,12 +198,13 @@ fun DsSplitButton(
     moreEnabled: Boolean = true,
     interactionSource: MutableInteractionSource? = null,
     moreInteractionSource: MutableInteractionSource? = null,
+    mainWidth: Dp = DsDimens.SplitMainW,
 ) {
     val able = dsEnabled(enabled)
     // A second half is a button of its own: it has to say what it does.
     require(onMore == null || moreLabel != null) { "DsSplitButton with onMore needs moreLabel: what the second half does, for a screen reader" }
     Row(modifier.alpha(dsFade(enabled)), verticalAlignment = Alignment.CenterVertically) {
-        SplitHalf(icon, label, onMain, DsDimens.SplitMainW, DsDimens.IconBtn, if (onMore == null) DsDimens.ShapeCtl else DsDimens.ShapeSplitMain, held = false, enabled = able && mainEnabled, dim = enabled && !mainEnabled, divider = false, source = interactionSource)
+        SplitHalf(icon, label, onMain, mainWidth, DsDimens.IconBtn, if (onMore == null) DsDimens.ShapeCtl else DsDimens.ShapeSplitMain, held = false, enabled = able && mainEnabled, dim = enabled && !mainEnabled, divider = false, source = interactionSource)
         if (onMore != null) {
             SplitHalf("chevron-down", moreLabel.orEmpty(), onMore, DsDimens.SplitMoreW, DsDimens.SplitMoreIcon, DsDimens.ShapeSplitMore, held = open, enabled = able && moreEnabled, dim = enabled && !moreEnabled, divider = true, source = moreInteractionSource)
         }

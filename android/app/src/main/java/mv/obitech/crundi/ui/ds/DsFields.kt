@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.theme.DsDimens
@@ -121,12 +122,15 @@ fun DsComposerField(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     interactionSource: MutableInteractionSource? = null,
+    /** The text's least height, and its most as a share of the screen's height (the chat composer's by default). */
+    minText: Dp = DsDimens.ComposerMinText,
+    maxShare: Float = DsDimens.ComposerMaxShare,
     bar: @Composable RowScope.() -> Unit = {},
 ) {
     val src = dsSource(interactionSource)
     val focused by src.collectIsFocusedAsState()
     val able = dsEnabled(enabled)
-    val tallest = (LocalConfiguration.current.screenHeightDp * DsDimens.ComposerMaxShare).dp.coerceAtLeast(DsDimens.ComposerMinText)
+    val tallest = (LocalConfiguration.current.screenHeightDp * maxShare).dp.coerceAtLeast(minText)
     Column(
         modifier
             .alpha(dsFade(enabled))
@@ -146,7 +150,7 @@ fun DsComposerField(
             keyboardOptions = keyboardOptions,
             keyboardActions = keyboardActions,
             interactionSource = src,
-            modifier = Modifier.fillMaxWidth().heightIn(min = DsDimens.ComposerMinText, max = tallest),
+            modifier = Modifier.fillMaxWidth().heightIn(min = minText, max = tallest),
             decorationBox = { inner ->
                 Box {
                     if (value.isEmpty()) Text(placeholder, style = DsType.Body.copy(color = DsColors.T3), maxLines = 1)

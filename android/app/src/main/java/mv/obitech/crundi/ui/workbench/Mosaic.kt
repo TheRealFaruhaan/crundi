@@ -19,7 +19,8 @@ import org.json.JSONObject
 sealed interface Mosaic {
     val id: String
 
-    data class Leaf(override val id: String, val key: String?) : Mosaic
+    /** A slot. [pin]: pinned (Pin size and position), as the web's leaf.pin. */
+    data class Leaf(override val id: String, val key: String?, val pin: Pin? = null) : Mosaic
 
     data class Split(override val id: String, val dir: Dir, val kids: List<Mosaic>, val sizes: List<Float>) : Mosaic
 
@@ -28,7 +29,7 @@ sealed interface Mosaic {
 
     companion object {
         private var seq = 0L
-        fun newId(): String = "m" + java.lang.Long.toString(System.nanoTime(), 36) + (seq++).toString(36)
+        fun newId(): String = "m" + System.nanoTime().toString(36) + (seq++).toString(36)
         fun leaf(key: String? = null) = Leaf(newId(), key)
         fun split(dir: Dir, kids: List<Mosaic>) = Split(newId(), dir, kids, even(kids.size))
         fun even(n: Int) = List(n) { 100f / n }
@@ -46,15 +47,27 @@ sealed interface Mosaic {
             val kids = o.getJSONArray("kids").let { a -> List(a.length()) { read(a.getJSONObject(it)) } }
             val sizes = o.optJSONArray("sizes")?.let { a -> List(a.length()) { a.getDouble(it).toFloat() } }?.takeIf { it.size == kids.size } ?: even(kids.size)
             Split(o.optString("_id").ifEmpty { newId() }, if (o.optString("dir") == "col") Dir.Col else Dir.Row, kids, sizes)
-        } else Leaf(o.optString("_id").ifEmpty { newId() }, o.optString("key").ifEmpty { null })
+        } else Leaf(o.optString("_id").ifEmpty { newId() }, o.optString("key").ifEmpty { null }, o.optJSONObject("pin")?.let { p -> Pin(p.dim("w"), p.dim("h")) })
+
+        private fun JSONObject.dim(k: String): Float? = if (isNull(k)) null else optDouble(k).takeIf { !it.isNaN() }?.toFloat()
     }
 }
+
+/**
+ * A pinned pane (the web's leaf.pin {w, h}): its size in dp on each axis it
+ * holds, null where it flexes. Pinned on a tablet it keeps the size it had
+ * when pinned, and the dividers beside it do not move it; pinned on the phone
+ * (w and h null) it only keeps its place. Either way it is not moved or swapped.
+ */
+data class Pin(val w: Float? = null, val h: Float? = null)
 
 /** The web's JSON shape, so a layout reads the same everywhere. */
 fun Mosaic.toJson(): String = write(this).toString()
 
 private fun write(m: Mosaic): JSONObject = when (m) {
-    is Mosaic.Leaf -> JSONObject().put("t", "leaf").put("_id", m.id).put("key", m.key ?: JSONObject.NULL)
+    is Mosaic.Leaf -> JSONObject().put("t", "leaf").put("_id", m.id).put("key", m.key ?: JSONObject.NULL).also { o ->
+        m.pin?.let { p -> o.put("pin", JSONObject().put("w", p.w?.toDouble() ?: JSONObject.NULL).put("h", p.h?.toDouble() ?: JSONObject.NULL)) }
+    }
     is Mosaic.Split -> JSONObject().put("t", "split").put("_id", m.id).put("dir", if (m.dir == Mosaic.Dir.Col) "col" else "row")
         .put("sizes", JSONArray(m.sizes)).put("kids", JSONArray(m.kids.map { write(it) }))
 }
@@ -121,6 +134,9 @@ fun Mosaic.splitLeaf(leafId: String, dir: Mosaic.Dir): Mosaic {
     return map(leafId) { Mosaic.split(dir, listOf(it, fresh)) }
 }
 
+/** The drop key of an empty slot (its leaf's id after it): a held pane can land there, as on the web's empty leaf. */
+const val SLOT_DROP = "slot:"
+
 /** Put a pane into a slot: swap if the slot is taken, else move it (mosaicAssignToLeaf). */
 fun Mosaic.assign(leafId: String, key: String): Mosaic {
     val target = leaves().firstOrNull { it.id == leafId } ?: return this
@@ -156,3 +172,67 @@ fun Mosaic.columnOf(key: String): Int = when {
 
 /** The top-level columns: a row split's children, or the whole tree as one. */
 fun Mosaic.columns(): List<Mosaic> = if (this is Mosaic.Split && dir == Mosaic.Dir.Row) kids else listOf(this)
+
+/** Pin a leaf ([pin] non-null) or unpin it (null). */
+fun Mosaic.setPin(leafId: String, pin: Pin?): Mosaic = map(leafId) { (it as? Mosaic.Leaf)?.copy(pin = pin) ?: it }
+
+/** Each pinned pane's pin, by its key. */
+fun Mosaic.pins(): Map<String, Pin> = leaves().mapNotNull { l -> l.key?.let { k -> l.pin?.let { k to it } } }.toMap()
+
+/** The same tree with each pane's pin given back to the leaf it now sits in. */
+fun Mosaic.withPins(pins: Map<String, Pin>): Mosaic = when (this) {
+    is Mosaic.Leaf -> key?.let { pins[it] }?.let { copy(pin = it) } ?: this
+    is Mosaic.Split -> copy(kids = kids.map { it.withPins(pins) })
+}
+
+/**
+ * Share the width out again (the web's mosaicFitToScreen): every split back
+ * to even parts, all the way down. The layout keeps its shape, and a pinned
+ * pane keeps its size, because a pin is a size of its own, not a share.
+ */
+fun Mosaic.evenOut(): Mosaic = when (this) {
+    is Mosaic.Leaf -> this
+    is Mosaic.Split -> copy(kids = kids.map { it.evenOut() }, sizes = Mosaic.even(kids.size))
+}
+
+/**
+ * A layout preset (the web's mosaicApplyPreset): the panes [keys] in order
+ * into the preset's slots (a slot left over is an empty one, to launch into),
+ * then any beyond them as columns at the end. A pinned pane keeps its pin
+ * wherever it lands ([pins], by key).
+ */
+fun presetTree(p: WbPreset, keys: List<String>, pins: Map<String, Pin> = emptyMap()): Mosaic {
+    fun l(i: Int) = Mosaic.leaf(keys.getOrNull(i))
+    val row = Mosaic.Dir.Row
+    val col = Mosaic.Dir.Col
+    var t: Mosaic = when (p) {
+        WbPreset.TwoColumns -> Mosaic.split(row, listOf(l(0), l(1)))
+        WbPreset.ThreeColumns -> Mosaic.split(row, listOf(l(0), l(1), l(2)))
+        WbPreset.Cross -> Mosaic.split(row, listOf(Mosaic.split(col, listOf(l(0), l(2))), Mosaic.split(col, listOf(l(1), l(3)))))
+        WbPreset.LeftRightSplit -> Mosaic.split(row, listOf(l(0), Mosaic.split(col, listOf(l(1), l(2)))))
+        WbPreset.TopBottomSplit -> Mosaic.split(col, listOf(l(0), Mosaic.split(row, listOf(l(1), l(2)))))
+    }
+    for (k in keys) if (!t.hasKey(k)) t = t.addKey(k)
+    return t.withPins(pins)
+}
+
+/**
+ * The size a node keeps on each axis, in dp, or null where it flexes (the
+ * web's mosaicFixed): a pinned leaf fixes both of its sizes; a split is
+ * fixed along its own axis only when every part is (their sum and the
+ * [gutter]s between), and across it by its largest fixed part.
+ */
+fun Mosaic.fixed(gutter: Float): Pin = when (this) {
+    is Mosaic.Leaf -> pin ?: Pin()
+    is Mosaic.Split -> {
+        val fs = kids.map { it.fixed(gutter) }
+        val along: (Pin) -> Float? = if (dir == Mosaic.Dir.Row) { f -> f.w } else { f -> f.h }
+        val across: (Pin) -> Float? = if (dir == Mosaic.Dir.Row) { f -> f.h } else { f -> f.w }
+        val a = if (fs.all { along(it) != null }) fs.sumOf { along(it)!!.toDouble() }.toFloat() + gutter * (kids.size - 1) else null
+        val x = fs.mapNotNull(across).maxOrNull()
+        if (dir == Mosaic.Dir.Row) Pin(a, x) else Pin(x, a)
+    }
+}
+
+/** Does any pane in this node hold a pin? */
+fun Mosaic.hasPin(): Boolean = leaves().any { it.pin != null }

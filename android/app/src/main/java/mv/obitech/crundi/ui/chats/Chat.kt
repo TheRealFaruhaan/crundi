@@ -1,94 +1,125 @@
 package mv.obitech.crundi.ui.chats
 
-import mv.obitech.crundi.ui.workbench.DropKind
-import mv.obitech.crundi.ui.workbench.paneDropTarget
-import mv.obitech.crundi.ui.components.errorText
-
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
 import android.content.ContentValues
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.text.format.DateFormat
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.border
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.draw.clip
-import mv.obitech.crundi.ui.planning.dashedBorder
-import androidx.compose.foundation.layout.offset
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.sp
-import mv.obitech.crundi.ui.workbench.LocalPane
-import mv.obitech.crundi.ui.workbench.PaneView
-import mv.obitech.crundi.ui.workbench.ParkedBody
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.foundation.gestures.animateScrollBy
-import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
-import kotlin.reflect.KProperty
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import java.io.File
+import java.io.FileNotFoundException
+import java.io.IOException
+import java.io.OutputStream
+import java.net.URI
+import java.net.URLDecoder
+import java.time.Instant
+import java.util.Calendar
+import kotlin.reflect.KProperty
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonPrimitive
+import mv.obitech.crundi.Downloads
+import mv.obitech.crundi.MediaDownloads
 import mv.obitech.crundi.Pickers
 import mv.obitech.crundi.api.ApiRequest
 import mv.obitech.crundi.api.ChatWatchdog
 import mv.obitech.crundi.api.VoiceApi
+import mv.obitech.crundi.api.VoiceSettings
+import mv.obitech.crundi.api.WorkersApi
 import mv.obitech.crundi.api.model.AgentState
+import mv.obitech.crundi.api.model.ChatAgent
 import mv.obitech.crundi.api.model.ChatEntry
 import mv.obitech.crundi.api.model.ChatMedia
+import mv.obitech.crundi.api.model.ChatPc
+import mv.obitech.crundi.api.model.ChatScheduleItem
 import mv.obitech.crundi.api.model.ChatState
 import mv.obitech.crundi.api.model.ChatSuggestion
 import mv.obitech.crundi.api.model.Pane
@@ -96,20 +127,52 @@ import mv.obitech.crundi.api.model.PendingInjection
 import mv.obitech.crundi.api.rememberServerImage
 import mv.obitech.crundi.ui.components.BadgeKind
 import mv.obitech.crundi.ui.components.Banner
-import mv.obitech.crundi.ui.components.CrundiIconButton
+import mv.obitech.crundi.ui.components.ButtonKind
+import mv.obitech.crundi.ui.components.CrundiButton
+import mv.obitech.crundi.ui.components.CrundiDialog
 import mv.obitech.crundi.ui.components.DialogCard
+import mv.obitech.crundi.ui.components.ErrorWords
+import mv.obitech.crundi.ui.components.ListRow
 import mv.obitech.crundi.ui.components.LoadingState
+import mv.obitech.crundi.ui.components.LocalLinkTap
+import mv.obitech.crundi.ui.components.LocalPathTap
+import mv.obitech.crundi.ui.components.errorOrUnsupported
+import mv.obitech.crundi.ui.components.errorText
+import mv.obitech.crundi.ui.ds.DsDotKind
+import mv.obitech.crundi.ui.ds.DsIcon
+import mv.obitech.crundi.ui.ds.DsIconButton
+import mv.obitech.crundi.ui.ds.DsPicSize
+import mv.obitech.crundi.ui.ds.DsPlanPill
+import mv.obitech.crundi.ui.ds.DsPlanStatus
+import mv.obitech.crundi.ui.ds.DsProjectPicture
+import mv.obitech.crundi.ui.ds.DsStatusDot
+import mv.obitech.crundi.ui.ds.dsPlanStatus
+import mv.obitech.crundi.ui.ds.dsProjectLetters
 import mv.obitech.crundi.ui.icons.CrundiIcon
-import mv.obitech.crundi.ui.nav.LocalNavigator
 import mv.obitech.crundi.ui.mini.MiniChat
 import mv.obitech.crundi.ui.mini.miniActivity
 import mv.obitech.crundi.ui.mini.miniTarget
+import mv.obitech.crundi.ui.nav.LocalNavigator
+import mv.obitech.crundi.ui.panels.WithPanelDock
+import mv.obitech.crundi.ui.planning.FactoryRoutes
+import mv.obitech.crundi.ui.planning.dashedBorder
 import mv.obitech.crundi.ui.shell.ChatOnScreenEffect
 import mv.obitech.crundi.ui.shell.LocalAppServices
 import mv.obitech.crundi.ui.shell.LocalHost
 import mv.obitech.crundi.ui.theme.CrundiColors
 import mv.obitech.crundi.ui.theme.CrundiType
 import mv.obitech.crundi.ui.theme.Dimens
+import mv.obitech.crundi.ui.theme.DsColors
+import mv.obitech.crundi.ui.theme.DsDimens
+import mv.obitech.crundi.ui.theme.DsTheme
+import mv.obitech.crundi.ui.theme.DsType
+import mv.obitech.crundi.ui.workbench.DropKind
+import mv.obitech.crundi.ui.workbench.LocalPane
+import mv.obitech.crundi.ui.workbench.PaneDrop
+import mv.obitech.crundi.ui.workbench.PaneView
+import mv.obitech.crundi.ui.workbench.ParkedBody
+import mv.obitech.crundi.ui.workbench.paneDropTarget
+import mv.obitech.crundi.ui.workspace.files.FileViewDialog
 
 /** A sheet over the chat. */
 sealed interface ChatSheet {
@@ -128,11 +191,25 @@ sealed interface ChatSheet {
     data object Secrets : ChatSheet
     /** "Bring changes back" from the PC this chat runs on: the look first, the bar, the result (PcPull.kt). */
     data object Pull : ChatSheet
+    /** "Show the plan": the plan Claude wrote in plan mode, to read (the "…" sheet's first row, Q20). */
+    data object Plan : ChatSheet
     /**
      * A question on the side (ChatSummaries.kt): being written until
      * [asked], then waiting, then its [answer] or why there is none ([error]).
      */
     data class Aside(val question: String = "", val asked: Boolean = false, val answer: String? = null, val error: String? = null) : ChatSheet
+}
+
+/**
+ * "Show the plan" asked for from outside the chat: a workbench pane's plan
+ * pill or its "…" row, where the chat's own header is not drawn. The chat
+ * with that id opens its Plan sheet ([ChatSheet.Plan], the bubble's), as
+ * [ChatSecretsBus] does for secrets and [ChatAsideBus] for a side question.
+ */
+object ChatPlanBus {
+    private val flow = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val opens: SharedFlow<String> get() = flow
+    fun open(chatId: String) { flow.tryEmit(chatId) }
 }
 
 /** Everything the chat screen draws. */
@@ -189,7 +266,7 @@ data class ChatUi(
     /** The composer's mic and voice mode (ChatVoice); null hides the mic. */
     val voice: ChatVoiceUi? = null,
     /** The mic's last levels, for the recording bar (ChatVoiceSession.levels). */
-    val voiceLevels: kotlinx.coroutines.flow.StateFlow<List<Float>>? = null,
+    val voiceLevels: StateFlow<List<Float>>? = null,
     /** "Bring changes back" is on its way (a chat on a PC; the one-request way of an older server). */
     val pulling: Boolean = false,
     /** The server offers the look first, progress and Cancel (capability "pc-pull"): the button opens the sheet. */
@@ -236,6 +313,10 @@ interface ChatActions : EntryActions, ComposerActions, ScheduleActions {
      * server it is one request (POST /api/workers chat-pull).
      */
     fun pullChanges() {}
+    /** "Part of a factory · Open the live graph": the run [runId] this chat belongs to. */
+    fun openFactory(runId: String) {}
+    /** Stop Claude at once, without arming: the sheet's two taps were the asking. */
+    fun stopNow() {}
 }
 
 private fun activity(c: ChatState): String? {
@@ -263,26 +344,26 @@ fun ChatScreen(ui: ChatUi, actions: ChatActions, modifier: Modifier = Modifier, 
     var viewing by remember { mutableStateOf<String?>(null) }
     var linkMenu by remember { mutableStateOf<String?>(null) }
     CompositionLocalProvider(
-        LocalDensity provides Density(d.density, d.fontScale * (pane?.fontScale ?: 1f)),
-        mv.obitech.crundi.ui.components.LocalPathTap provides { p: String -> pathMenu = p },
-        mv.obitech.crundi.ui.components.LocalLinkTap provides { u: String -> linkMenu = u },
+        LocalDensity provides Density(d.density, d.fontScale * (pane?.fontScale ?: ChatTextSize.scale(LocalContext.current))),
+        LocalPathTap provides { p: String -> pathMenu = p },
+        LocalLinkTap provides { u: String -> linkMenu = u },
     ) {
     // A file (or folder) dragged here from Files: its reference goes into the
     // message box, as dropping it on a chat does on the web.
-    val draftNow = androidx.compose.runtime.rememberUpdatedState(ui.draft)
+    val draftNow = rememberUpdatedState(ui.draft)
     LaunchedEffect(c.id) {
-        mv.obitech.crundi.ui.workbench.PaneDrop.inserts.collect { ins ->
+        PaneDrop.inserts.collect { ins ->
             if (ins.key == "chat:" + c.id) { val d0 = draftNow.value; actions.draft(if (d0.isBlank()) ins.text + " " else d0.trimEnd() + " " + ins.text + " ") }
         }
     }
-    val dropHere = mv.obitech.crundi.ui.workbench.PaneDrop.hovered("chat:" + c.id)
+    val dropHere = PaneDrop.hovered("chat:" + c.id)
     BoxWithConstraints(
         modifier.fillMaxSize().background(CrundiColors.BgPrimary).miniTarget(c.id, "root").miniActivity(c.id)
             .paneDropTarget("chat:" + c.id, DropKind.Chat)
             .then(if (dropHere) Modifier.border(2.dp, CrundiColors.Accent) else Modifier),
     ) {
         val tall = maxHeight
-        // Room for the lock in the header; narrower, it is a line in the menu.
+        // Wide enough for the chat's sheets to stand at their own width.
         val wide = maxWidth >= 600.dp
         // Mini (ui.mini) watches this chat: its state, the box, what is queued, the suggestion.
         val sugOn = c.suggestion?.let { sug -> !ui.busy && !c.exited && sug.text.isNotBlank() && sug.uuid.ifEmpty { sug.text } != ui.retiredSuggestion } == true
@@ -290,8 +371,9 @@ fun ChatScreen(ui: ChatUi, actions: ChatActions, modifier: Modifier = Modifier, 
         // Asleep, Mini watches the sleeping view instead (ParkedBody's MiniParked).
         if (!asleep) MiniChat(c.id, if (c.exited) "exited" else c.state.wire, ui.draft, ui.pending.map { it.text }, sugOn)
         Column(Modifier.fillMaxSize().imePadding()) {
-            if (!ui.inPane) ChatHeader(ui, actions, wide)
-            ui.runsOn?.let { PcBar(it, ui.pulling, actions::pullChanges, sheet = ui.pullOk) }
+            if (!ui.inPane) ChatHeader(ui, actions)
+            // Full screen and in the bubble the PC is in the header's line and "Bring changes back" in its sheet (3.13).
+            if (ui.inPane) ui.runsOn?.let { PcBar(it, ui.pulling, actions::pullChanges, sheet = ui.pullOk) }
             if (!asleep && !c.loaded) { LoadingState(Modifier.weight(1f), text = "Opening the chat"); return@Column }
             if (asleep) Box(Modifier.weight(1f).fillMaxWidth()) { SleepingChat(ui, actions) } else {
             val entries = c.visible
@@ -316,12 +398,12 @@ fun ChatScreen(ui: ChatUi, actions: ChatActions, modifier: Modifier = Modifier, 
             // Back to the newest message (ChatJump.kt): shown well up the log, or
             // whenever the log has stopped following, with a dot once something
             // has come in below.
-            val jumpFar by remember(list) { androidx.compose.runtime.derivedStateOf { ChatJump.far(list.layoutInfo, density) } }
-            val jumpShown by remember(list) { androidx.compose.runtime.derivedStateOf { jumpFar || (!follow.following && !ChatJump.atEnd(list.layoutInfo, density)) } }
+            val jumpFar by remember(list) { derivedStateOf { ChatJump.far(list.layoutInfo, density) } }
+            val jumpShown by remember(list) { derivedStateOf { jumpFar || (!follow.following && !ChatJump.atEnd(list.layoutInfo, density)) } }
             var newBelow by remember { mutableStateOf(false) }
             var dockPx by remember { mutableStateOf(0) }
             LaunchedEffect(entries.size) { if (jumpShown) newBelow = true }
-            LaunchedEffect(list) { androidx.compose.runtime.snapshotFlow { ChatJump.atEnd(list.layoutInfo, density) }.collect { if (it) newBelow = false } }
+            LaunchedEffect(list) { snapshotFlow { ChatJump.atEnd(list.layoutInfo, density) }.collect { if (it) newBelow = false } }
             val jumpScope = rememberCoroutineScope()
             // New rows and a growing last one (a reply streaming in) keep the end in view, while following.
             LaunchedEffect(entries.size, lastLen, act, c.exited) {
@@ -389,7 +471,7 @@ fun ChatScreen(ui: ChatUi, actions: ChatActions, modifier: Modifier = Modifier, 
             Modifier.align(Alignment.BottomCenter).padding(8.dp).heightIn(max = tall * 0.82f),
         )
         pathMenu?.let { p -> PathMenu(p, c.project.ifEmpty { ui.pane?.project.orEmpty() }, onOpen = { viewing = it }) { pathMenu = null } }
-        viewing?.let { p -> mv.obitech.crundi.ui.workspace.files.FileViewDialog(p) { viewing = null } }
+        viewing?.let { p -> FileViewDialog(p) { viewing = null } }
         linkMenu?.let { u -> if (u.startsWith("code:")) CodeMenu(u.removePrefix("code:")) { linkMenu = null } else LinkMenu(u) { linkMenu = null } }
         ui.sheet?.let { s ->
             // A gallery of the chat's pictures (the owner, 11 Nov): swipe to the next or the one before.
@@ -402,7 +484,13 @@ fun ChatScreen(ui: ChatUi, actions: ChatActions, modifier: Modifier = Modifier, 
             else if (s is ChatSheet.Video) VideoViewer(s.media, onSave = { actions.media(s.media.copy(kind = "file-video")) }, onClose = { actions.sheet(null) })
             else if (s is ChatSheet.Secrets) SheetOverlay({ actions.sheet(null) }) { secretsSheet() }
             else if (s is ChatSheet.Pull) SheetOverlay({ actions.sheet(null) }) { pullSheet() }
-            else if (s is ChatSheet.Aside) SheetOverlay({ actions.sheet(null) }) { AsideSheet(s, actions) { actions.sheet(null) } }
+            else if (s is ChatSheet.Aside) AsideSheet(s, actions) { actions.sheet(null) }
+            else if (s is ChatSheet.Menu) {
+                // Outside a workbench pane the chat has its own text size (the pane's A−/A+ applies inside one).
+                val ctx = LocalContext.current
+                val text = if (LocalPane.current == null) ({ ChatTextSize.px(ctx) }) else null
+                ChatMenuOverlay(ui.title, chatMenuRows(ui, actions, text, if (text != null) ({ px: Int -> ChatTextSize.set(ctx, px) }) else null, pillShown = chatPillShown())) { actions.sheet(null) }
+            }
             else SheetOverlay({ actions.sheet(null) }) { ChatSheetContent(s, ui, actions, wide) }
         }
     }
@@ -428,48 +516,150 @@ private fun SleepingChat(ui: ChatUi, actions: ChatActions) {
 /** The chat's docked panels (ui.panels.WithPanelDock) when [on]; just the content otherwise (screenshots of the chat alone). */
 @Composable
 private fun DockedPanels(on: Boolean, chatId: String, content: @Composable () -> Unit) {
-    if (on) mv.obitech.crundi.ui.panels.WithPanelDock(chatId) { content() } else content()
+    if (on) WithPanelDock(chatId) { content() } else content()
 }
 
-/** The compact chat page's header (#cp-head): back, the tile, the title over a dot and the project, then the menu. */
+/**
+ * The compact chat page's header (#cp-head, build spec 3.13), full screen and
+ * in the bubble: 48 high, Back (in the bubble "Put the bubble away"), the
+ * project's picture at 24 (or its letters), the title in 15 / 500 with the
+ * pencil when the person named it, under it the state dot (Q4) and
+ * "project · PC · state" in 12 --t2; then "…" only. Everything else (the
+ * secrets, the PC's "Bring changes back", Open in Crundi) is a row of the "…"
+ * sheet. A factory's chat has "Part of a factory · Open the live graph" under it.
+ */
 @Composable
-private fun ChatHeader(ui: ChatUi, actions: ChatActions, wide: Boolean = false) {
+private fun ChatHeader(ui: ChatUi, actions: ChatActions) {
     val c = ui.chat
-    val project = c.project.ifEmpty { ui.pane?.project.orEmpty() }
-    Column(Modifier.fillMaxWidth().background(CrundiColors.BgSecondary)) {
-        Row(
-            Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 56.dp).padding(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            CrundiIconButton("arrow-left", actions::back, contentDescription = if (ui.isBubble) "Put the bubble away" else "Back")
-            MarkTile(chatMark(project, ui.title), ui.projectIcon, 38.dp)
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text(ui.title, style = CrundiType.Body.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    if (ui.titleMine) TitleMark()
+    // The project's display name (chat-project-name), the alias on an older server: the letters and the sub line say it.
+    val project = ui.pane?.projectName?.takeIf { it.isNotEmpty() } ?: c.project.ifEmpty { ui.pane?.project.orEmpty() }
+    val head = chatHead(c.state, c.exited, ui.asleep, ui.waking != null)
+    val run = (c.factory ?: ui.pane?.factory)?.runId?.takeIf { it.isNotEmpty() }
+    DsTheme {
+        Column(Modifier.fillMaxWidth().background(DsColors.Bg1)) {
+            Row(
+                Modifier.fillMaxWidth().statusBarsPadding().height(DsDimens.PhPhone).padding(horizontal = DsDimens.S1),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.PhGap),
+            ) {
+                DsIconButton("chevron-left", if (ui.isBubble) "Put the bubble away" else "Back", actions::back)
+                DsProjectPicture(ui.projectIcon, dsProjectLetters(project.ifEmpty { ui.title }), DsPicSize.S24, Modifier.padding(start = DsDimens.S05))
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S1)) {
+                        Text(
+                            ui.title, style = DsType.PhTitlePhone, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false).semantics { heading() },
+                        )
+                        if (ui.titleMine) DsIcon("pencil", size = DsDimens.IconRow, tint = DsColors.T3, contentDescription = "You named this. Claude will not rename it.")
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.ConnGap)) {
+                        // The live pulse only while it works (rule 2: nothing moves at rest).
+                        head.dot?.let { DsStatusDot(it, live = head.live, label = if (head.word.isEmpty()) "Idle" else null) }
+                        Text(chatSubLine(project, ui.runsOn, ui.pulling, head.word), style = DsType.Meta.copy(color = DsColors.T2), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                    }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Dot(if (c.exited || ui.asleep) CrundiColors.TextMuted else c.state.dot().color, 7.dp)
-                    Text(
-                        listOfNotNull(
-                            project.ifEmpty { null },
-                            if (ui.waking != null) "waking…" else if (ui.asleep) "asleep" else if (c.exited) "ended" else stateLine(c.state, false).takeIf { it != "idle" },
-                            c.factory?.role?.takeIf { it.isNotEmpty() }?.let { "factory " + it.lowercase() },
-                        ).joinToString(" · ").ifEmpty { "idle" },
-                        style = CrundiType.Small.copy(fontSize = 12.sp, color = CrundiColors.TextSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                // Wider than a phone the plan pill stands before "…" (the compact page's #cp-plan-slot, F334); a plan
+                // to read opens it. On a phone "Planning" is the sheet's first line and the plan its "Show the plan".
+                if (chatPillShown()) chatPlanState(ui)?.let { st -> DsPlanPill(st, { actions.sheet(ChatSheet.Plan) }) }
+                DsIconButton("more", "More", { actions.sheet(ChatSheet.Menu) }, open = ui.sheet == ChatSheet.Menu)
             }
-            if (ui.secretsOk && wide) CrundiIconButton(
-                "lock", { actions.sheet(ChatSheet.Secrets) },
-                contentDescription = if (ui.secretGrants > 0) "${ui.secretGrants} secret${if (ui.secretGrants == 1) "" else "s"} pre-authorised for this chat" else "Secrets for this chat",
-                tint = if (ui.secretGrants > 0) CrundiColors.Yellow else CrundiColors.TextSecondary,
-            )
-            if (ui.isBubble) CrundiIconButton("maximize", actions::openInMain, contentDescription = "Open in Crundi")
-            CrundiIconButton("more", { actions.sheet(ChatSheet.Menu) }, contentDescription = "Chat actions")
+            Box(Modifier.fillMaxWidth().height(DsDimens.Hairline).background(DsColors.Line))
+            if (run != null) FactoryLine { actions.openFactory(run) }
         }
-        Box(Modifier.fillMaxWidth().height(Dimens.Hairline).background(CrundiColors.BorderSubtle))
     }
+}
+
+/** What the header says of a chat's state: the dot (Q4; none once it has exited), whether it pulses, and the word (none when idle). */
+internal data class ChatHead(val dot: DsDotKind?, val live: Boolean, val word: String)
+
+internal fun chatHead(state: AgentState, exited: Boolean, asleep: Boolean, waking: Boolean): ChatHead = when {
+    waking -> ChatHead(DsDotKind.Parked, false, "Waking…")
+    asleep -> ChatHead(DsDotKind.Parked, false, "Asleep")
+    exited -> ChatHead(null, false, "Exited")
+    state == AgentState.Working -> ChatHead(DsDotKind.Ok, true, "Working")
+    state == AgentState.NeedsInput -> ChatHead(DsDotKind.Warn, false, "Needs input")
+    state == AgentState.Waiting -> ChatHead(DsDotKind.Warn, false, "Waiting")
+    else -> ChatHead(DsDotKind.Ok, false, "")
+}
+
+/** The header's second line (the web's #cp-proj): project, the PC ("on Studio PC", "PC offline", "bringing back from"), the state word. */
+internal fun chatSubLine(project: String, pc: ChatPc?, pulling: Boolean, word: String): String {
+    val onPc = pc?.let { (if (it.pulling || pulling) "bringing back from " else "on ") + it.name.ifEmpty { "a PC" } + if (it.online) "" else " · PC offline" }
+    return listOfNotNull(project.ifEmpty { null }, onPc, word.ifEmpty { null }).joinToString(" · ").ifEmpty { "Idle" }
+}
+
+/**
+ * What a failed chat action says: no live Claude is the idle line ([idle]); a route an older server does not have
+ * (a 404 or 405 "Not found", e.g. Put away's park) says the server does not support it yet; else errorText.
+ */
+internal fun actError(e: Throwable, idle: () -> String): String =
+    if (ChatSleep.noSession(e)) idle() else errorOrUnsupported(e)
+
+/** The "…" sheet's rows for this chat (Q20), each only where it applies. */
+internal fun chatMenuRows(
+    ui: ChatUi, a: ChatActions, textPx: (() -> Int)? = null, setTextPx: ((Int) -> Unit)? = null,
+    /** The header draws the plan pill (wider than a phone): then "Planning" needs no line in the sheet. */
+    pillShown: Boolean = false,
+): List<ChatMenuRow> = chatMenu(
+    ui.pane, ui.isBubble,
+    rename = { a.sheet(ChatSheet.Rename(ui.title)) },
+    bubble = a::bubble, park = a::park,
+    // Two taps in the sheet are the asking: no dialog after them.
+    close = a::close,
+    openInMain = a::openInMain,
+    // The sheet asked for the second tap, so it stops at once: it never touches the composer's own armed Stop.
+    stop = if (ui.busy && !ui.asleep) a::stopNow else null,
+    secrets = if (ui.secretsOk) ({ a.sheet(ChatSheet.Secrets) }) else null,
+    secretGrants = ui.secretGrants,
+    aside = if (ui.asideOk && !ui.asleep) ({ a.sheet(ChatSheet.Aside()) }) else null,
+    plan = if (ui.chat.plan?.text?.isNotBlank() == true) ({ a.sheet(ChatSheet.Plan) }) else null,
+    letClaude = if (ui.titleOffer && ui.pane?.collaborator == null) a::letClaudeName else null,
+    pull = if (ui.runsOn != null) a::pullChanges else null,
+    putBubbleAway = if (ui.isBubble) a::back else null,
+    // Outside a workbench pane the chat has its own text size (the pane's A−/A+ applies inside one).
+    textPx = textPx,
+    setTextPx = setTextPx,
+    planInfo = chatPlanState(ui)?.takeIf { it == DsPlanStatus.Planning && !pillShown }?.said,
+)
+
+/** The chat's plan state for its pill (the compact page's planTagFor): the plan's own status, else the pane's, then plan mode. */
+internal fun chatPlanState(ui: ChatUi): DsPlanStatus? =
+    dsPlanStatus(ui.chat.plan?.status?.ifEmpty { null } ?: ui.pane?.planStatus, ui.chat.permissionMode.ifEmpty { ui.pane?.permissionMode.orEmpty() })
+
+/** Wider than a phone the chat's header draws the plan pill (the compact page's from 641, F334). */
+@Composable
+internal fun chatPillShown(): Boolean = LocalConfiguration.current.screenWidthDp > DsDimens.PhoneMaxWidth.value
+
+/** The plan's state in words, under the sheet's title. */
+private fun planWords(status: String?): String? = when (status) {
+    "proposed" -> "Awaiting your approval"
+    "executing" -> "Approved, being carried out"
+    "rejected" -> "Sent back for revision"
+    else -> null
+}
+
+/** "Part of a factory · Open the live graph" (the web's #cp-factory): a row under the header, 36 high. */
+@Composable
+private fun FactoryLine(onOpen: () -> Unit) {
+    val src = remember { MutableInteractionSource() }
+    val pressed by src.collectIsPressedAsState()
+    Row(
+        Modifier.fillMaxWidth()
+            .background(if (pressed) DsColors.Bg2 else Color.Transparent)
+            .clickable(interactionSource = src, indication = null, role = Role.Button, onClickLabel = "Open the live graph", onClick = onOpen)
+            .heightIn(min = DsDimens.CpFactoryH)
+            .padding(horizontal = DsDimens.S3, vertical = DsDimens.S1),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2),
+    ) {
+        DsIcon("factory", size = DsDimens.IconRow, tint = DsColors.T3)
+        Text(
+            buildAnnotatedString {
+                append("Part of a factory · ")
+                withStyle(SpanStyle(color = DsColors.T1, fontWeight = FontWeight.Medium)) { append("Open the live graph") }
+            },
+            style = DsType.Desc, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+    }
+    Box(Modifier.fillMaxWidth().height(DsDimens.Hairline).background(DsColors.Line))
 }
 
 /**
@@ -478,7 +668,7 @@ private fun ChatHeader(ui: ChatUi, actions: ChatActions, wide: Boolean = false) 
  * changes last landed on, and "Bring changes back".
  */
 @Composable
-internal fun PcBar(pc: mv.obitech.crundi.api.model.ChatPc, pulling: Boolean, onPull: () -> Unit, sheet: Boolean = false) {
+internal fun PcBar(pc: ChatPc, pulling: Boolean, onPull: () -> Unit, sheet: Boolean = false) {
     // With the sheet ("pc-pull"), a pull under way on the server shows here
     // whoever started it, and the button stays live: it opens the bar.
     val busy = pulling || (sheet && pc.pulling)
@@ -539,7 +729,7 @@ private fun SuggestionBubble(text: String, onSend: () -> Unit, onDismiss: () -> 
 
 /** One of the floating pills over the log (.cc-agbadge): icon, count, a spinner while any runs, else a green dot. */
 @Composable
-private fun AgentBadge(icon: String, list: List<mv.obitech.crundi.api.model.ChatAgent>, one: String, many: String, onClick: () -> Unit) {
+private fun AgentBadge(icon: String, list: List<ChatAgent>, one: String, many: String, onClick: () -> Unit) {
     if (list.isEmpty()) return
     val running = list.count { it.running }
     val shape = RoundedCornerShape(99.dp)
@@ -571,18 +761,16 @@ fun SheetOverlay(onDismiss: () -> Unit, content: @Composable () -> Unit) {
 private fun ChatSheetContent(s: ChatSheet, ui: ChatUi, a: ChatActions, wide: Boolean = false) {
     val close = { a.sheet(null) }
     when (s) {
-        ChatSheet.Menu -> ActionSheetCard(ui.title, chatMenu(
-            ui.pane, ui.isBubble,
-            rename = { a.sheet(ChatSheet.Rename(ui.title)) },
-            bubble = a::bubble, park = a::park,
-            close = { a.sheet(ChatSheet.Close) },
-            openInMain = a::openInMain,
-            stop = if (ui.busy) ({ a.stop(); a.stop() }) else null,
-            // Narrow: the header has no room for the lock, so it is here.
-            secrets = if (ui.secretsOk && !wide) ({ a.sheet(ChatSheet.Secrets) }) else null,
-            secretGrants = ui.secretGrants,
-            aside = if (ui.asideOk && !ui.asleep) ({ a.sheet(ChatSheet.Aside()) }) else null,
-        ), onDismiss = close)
+        // Drawn as the design system's sheet (ChatMenuOverlay), never here.
+        ChatSheet.Menu -> {}
+        ChatSheet.Plan -> SheetCard("Plan", close) {
+            val plan = ui.chat.plan
+            planWords(plan?.status?.ifEmpty { null } ?: ui.pane?.planStatus)?.let { Text(it, style = DsType.Meta, modifier = Modifier.padding(horizontal = DsDimens.S2)) }
+            if (plan == null || plan.text.isBlank()) Text("There is no plan in this chat yet.", style = DsType.Desc, modifier = Modifier.padding(DsDimens.S2))
+            else LazyColumn(Modifier.heightIn(max = DsDimens.ChatSheetListMaxH).padding(DsDimens.S2)) {
+                item(key = "plan") { ChatEntryView(ChatEntry("plan", "assistant-text", text = plan.text), ui.chat.id, ui.open, a) }
+            }
+        }
         ChatSheet.Mode -> SheetCard("Permission mode", close) {
             val cur = ui.chat.permissionMode.ifEmpty { "default" }
             val modes = if (cur == "bypassPermissions") PERM_MODES + BYPASS_MODE else PERM_MODES
@@ -608,7 +796,7 @@ private fun ChatSheetContent(s: ChatSheet, ui: ChatUi, a: ChatActions, wide: Boo
         is ChatSheet.Agents -> SheetCard(if (s.kind == "task") "Background commands" else "Agents", close) {
             val agents = ui.chat.agents.values.filter { !it.dismissed && (it.kind == "task") == (s.kind == "task") }
             if (agents.isEmpty()) Text(if (s.kind == "task") "No background commands in this chat." else "No agents in this chat.", style = CrundiType.Small, modifier = Modifier.padding(10.dp))
-            Column(Modifier.heightIn(max = 420.dp).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
                 for (ag in agents) Row(
                     Modifier.fillMaxWidth().clickable { a.sheet(ChatSheet.Agent(ag.toolUseId)) }.padding(horizontal = 8.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp),
@@ -622,7 +810,7 @@ private fun ChatSheetContent(s: ChatSheet, ui: ChatUi, a: ChatActions, wide: Boo
                 }
             }
             if (agents.any { !it.running }) Row(Modifier.fillMaxWidth().padding(6.dp), horizontalArrangement = Arrangement.End) {
-                mv.obitech.crundi.ui.components.CrundiButton("Dismiss finished", { a.dismissAgents(); close() }, kind = mv.obitech.crundi.ui.components.ButtonKind.Ghost)
+                CrundiButton("Dismiss finished", { a.dismissAgents(); close() }, kind = ButtonKind.Ghost)
             }
         }
         is ChatSheet.Agent -> {
@@ -630,7 +818,7 @@ private fun ChatSheetContent(s: ChatSheet, ui: ChatUi, a: ChatActions, wide: Boo
             SheetCard(ag?.description?.ifEmpty { null } ?: ag?.subagentType ?: "Agent", close) {
                 if (ag == null) { Text("This agent has gone.", style = CrundiType.Small, modifier = Modifier.padding(10.dp)); return@SheetCard }
                 Text(listOfNotNull(ag.subagentType.ifEmpty { null }, ag.status.ifEmpty { null }, ag.doing.ifEmpty { null }).joinToString(" · "), style = CrundiType.Meta, modifier = Modifier.padding(horizontal = 8.dp))
-                LazyColumn(Modifier.heightIn(max = 520.dp).padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                LazyColumn(Modifier.heightIn(max = DsDimens.ChatSheetListMaxH).padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (ag.prompt.isNotEmpty()) item { ChatEntryView(ChatEntry("prompt", "user", text = truncate(ag.prompt, 1200)), ui.chat.id, ui.open, a) }
                     items(ag.messages, key = { "ag-" + it.id }) { e -> ChatEntryView(e, ui.chat.id, ui.open, a) }
                     if (ag.summary.isNotEmpty()) item { ChatEntryView(ChatEntry("summary", "assistant-text", text = ag.summary), ui.chat.id, ui.open, a) }
@@ -647,18 +835,18 @@ private fun ChatSheetContent(s: ChatSheet, ui: ChatUi, a: ChatActions, wide: Boo
             else CrundiIcon("image", size = 40.dp, tint = CrundiColors.TextMuted)
             if (s.media.caption.isNotEmpty()) Text(s.media.caption, style = CrundiType.Small.copy(color = CrundiColors.TextPrimary))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                mv.obitech.crundi.ui.components.CrundiButton("Save to Downloads", { a.media(s.media.copy(kind = "file-image")); close() }, icon = "download")
-                mv.obitech.crundi.ui.components.CrundiButton("Close", close)
+                CrundiButton("Save to Downloads", { a.media(s.media.copy(kind = "file-image")); close() }, icon = "download")
+                CrundiButton("Close", close)
             }
         }
     }
 }
 
 @Composable
-private fun OptionRow(icon: String, name: String, desc: String, tint: androidx.compose.ui.graphics.Color, on: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+private fun OptionRow(icon: String, name: String, desc: String, tint: Color, on: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 52.dp)
-            .background(if (on) CrundiColors.AccentDim else androidx.compose.ui.graphics.Color.Transparent, Dimens.ShapeSm)
+            .background(if (on) CrundiColors.AccentDim else Color.Transparent, Dimens.ShapeSm)
             .clickable(enabled = enabled, onClick = onClick).padding(10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -716,13 +904,13 @@ private fun ChatRouteAt(chatId: String, carry: ChatCarry, onMoved: (String, Chat
     val chat by remember(chatId) { api.chat(chatId).onEach { heardAt[0] = System.currentTimeMillis() } }.collectAsState(ChatState(chatId))
     val server by api.events.state.collectAsState(initial = api.events.lastState)
     val services = LocalAppServices.current
-    val shellData by services.shell.state.collectAsState()
+    val shellData by services.shell.state.collectAsStateWithLifecycle()
     val prefs = remember { ctx.getSharedPreferences("crundi_chat", Context.MODE_PRIVATE) }
     val inPane = LocalPane.current != null
     // The box's text is kept as it changes (ChatDrafts), so it survives the
     // chat being closed, the bubble folded or the app killed. Every change of
     // ui.draft goes through [DraftKept], wherever it comes from.
-    val drafts = remember(api) { ChatDrafts.of(ctx, runCatching { java.net.URI(api.transport.baseUrl).host }.getOrNull().orEmpty()) }
+    val drafts = remember(api) { ChatDrafts.of(ctx, runCatching { URI(api.transport.baseUrl).host }.getOrNull().orEmpty()) }
     val composer = remember(chatId) { drafts.Composer(chatId) }
     val uiState = remember(chatId) {
         val start = carry.draft.ifEmpty { composer.load() }
@@ -743,7 +931,7 @@ private fun ChatRouteAt(chatId: String, carry: ChatCarry, onMoved: (String, Chat
     // Claude Code's own summaries (ChatSummaries.kt), on a server that makes them.
     val recapOk = ChatRecaps.supported(shellData.capabilities)
     // "Bring changes back" with the look first, progress and Cancel: a server that lists it; else the one-request way.
-    val pullOk = mv.obitech.crundi.api.WorkersApi.pullSupported(shellData.capabilities)
+    val pullOk = WorkersApi.pullSupported(shellData.capabilities)
     val pullOpen = rememberPcPullOpen()
     val asideOk = ChatAside.supported(shellData.capabilities)
     LaunchedEffect(chatId, asideOk) {
@@ -753,10 +941,14 @@ private fun ChatRouteAt(chatId: String, carry: ChatCarry, onMoved: (String, Chat
     LaunchedEffect(chatId, secretsOk) {
         if (secretsOk) ChatSecretsBus.opens.collect { if (it == chatId) ui = ui.copy(sheet = ChatSheet.Secrets) }
     }
+    // The workbench pane's plan pill and its "Show the plan" row: the same Plan sheet the bubble's menu opens.
+    LaunchedEffect(chatId) {
+        ChatPlanBus.opens.collect { if (it == chatId) ui = ui.copy(sheet = ChatSheet.Plan) }
+    }
     // Voice mode (ChatVoice): on a server with chat voice and its voice assistant set up, in the owner's own chat.
     val voiceCollab = server?.role == "collaborator" || paneRow?.collaborator != null
     val voiceSupported = ChatVoice.supported(shellData.capabilities, voiceCollab)
-    var voiceSettings by remember(chatId) { mutableStateOf<mv.obitech.crundi.api.VoiceSettings?>(null) }
+    var voiceSettings by remember(chatId) { mutableStateOf<VoiceSettings?>(null) }
     LaunchedEffect(chatId, voiceSupported) {
         if (voiceSupported && voiceSettings == null) voiceSettings = runCatching { api.voice.settings() }.getOrNull()
     }
@@ -772,7 +964,7 @@ private fun ChatRouteAt(chatId: String, carry: ChatCarry, onMoved: (String, Chat
     DisposableEffect(voiceLifecycle, voiceSession) {
         val owner = voiceLifecycle
         // Behind Cru's own screen it pauses and goes on when back; behind anything else it ends (ChatVoice.handover).
-        val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+        val obs = LifecycleEventObserver { _, e ->
             if (e == Lifecycle.Event.ON_STOP) voiceSession.foreground(false)
             if (e == Lifecycle.Event.ON_START) voiceSession.foreground(true)
         }
@@ -791,7 +983,7 @@ private fun ChatRouteAt(chatId: String, carry: ChatCarry, onMoved: (String, Chat
     val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) voiceSession.toggle() else voiceSession.note("Voice input needs the microphone. Allow it in the phone's settings to use it.")
     }
-    fun micAllowed() = androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    fun micAllowed() = ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
     val view = ui.copy(chat = chat, pane = paneRow, inPane = inPane, projectIcon = shellData.projects.firstOrNull { it.alias == project }?.icon, panelDock = true, secretsOk = secretsOk, pullOk = pullOk, titleMine = TitleBy.marked(paneRow), titleOffer = TitleBy.offered(paneRow), secretGrants = ChatSecretPreauth.active(grants, System.currentTimeMillis()).size, recapOk = recapOk, asideOk = asideOk, voice = voiceUi.takeIf { voiceShown }, voiceLevels = voiceSession.levels)
     // A new chat (or one back under a new id) with nothing of its own takes the project's draft, unless another open chat has it.
     LaunchedEffect(project) { composer.attach(project, ui.draft)?.let { ui = ui.copy(draft = it) } }
@@ -886,12 +1078,12 @@ private fun ChatRouteAt(chatId: String, carry: ChatCarry, onMoved: (String, Chat
 
     fun act(entry: String? = null, block: suspend () -> Unit) = scope.launch {
         ui = ui.copy(error = null, busyEntries = if (entry != null) ui.busyEntries + entry else ui.busyEntries)
-        try { block() } catch (e: Exception) { ui = ui.copy(error = if (ChatSleep.noSession(e)) ChatSleep.idleError(paneRowNow()) else errorText(e)) }
+        try { block() } catch (e: Exception) { ui = ui.copy(error = actError(e) { ChatSleep.idleError(paneRowNow()) }) }
         if (entry != null) ui = ui.copy(busyEntries = ui.busyEntries - entry)
     }
 
     // Uploads attachments (picked, or pasted from the keyboard) and puts their paths in the draft.
-    val uploadUris: (List<android.net.Uri>) -> Unit = uploadUris@{ uris ->
+    val uploadUris: (List<Uri>) -> Unit = uploadUris@{ uris ->
         if (uris.isEmpty() || project.isEmpty()) return@uploadUris
         scope.launch {
             for (u in uris) {
@@ -901,7 +1093,7 @@ private fun ChatRouteAt(chatId: String, carry: ChatCarry, onMoved: (String, Chat
                     val att = api.chats.attach(project, name, size, progress = { sent, total ->
                         val f = if (total > 0) sent.toFloat() / total else 0f
                         ui = ui.copy(uploads = ui.uploads.map { if (it.name == name) it.copy(fraction = f) else it })
-                    }) { ctx.contentResolver.openInputStream(u) ?: throw java.io.FileNotFoundException(name) }
+                    }) { ctx.contentResolver.openInputStream(u) ?: throw FileNotFoundException(name) }
                     ui = ui.copy(draft = (ui.draft.trimEnd() + (if (ui.draft.isBlank()) "" else " ") + att.path + " "))
                 } catch (e: Exception) {
                     ui = ui.copy(error = "Could not upload $name: " + errorText(e))
@@ -953,7 +1145,7 @@ private fun ChatRouteAt(chatId: String, carry: ChatCarry, onMoved: (String, Chat
     sendSpoken[0] = { sendText(it, fromBox = false) }
 
     ChatScreen(view, object : ChatActions {
-        override fun pasteImages(uris: List<android.net.Uri>) = uploadUris(uris)
+        override fun pasteImages(uris: List<Uri>) = uploadUris(uris)
         override fun back() { if (host.isBubble) host.close() else nav.back() }
         override fun sheet(s: ChatSheet?) { ui = ui.copy(sheet = s) }
         override fun toggle(id: String) { ui = ui.copy(open = if (id in ui.open) ui.open - id else ui.open + id) }
@@ -986,6 +1178,9 @@ private fun ChatRouteAt(chatId: String, carry: ChatCarry, onMoved: (String, Chat
                 scope.launch { delay(3000); ui = ui.copy(stopArmed = false) }
                 return
             }
+            stopNow()
+        }
+        override fun stopNow() {
             ui = ui.copy(stopArmed = false)
             act { api.chats.stop(chatId) }
         }
@@ -1011,13 +1206,13 @@ private fun ChatRouteAt(chatId: String, carry: ChatCarry, onMoved: (String, Chat
             ui = ui.copy(schedule = ui.schedule.copy(trigger = trigger, note = null))
         }
         override fun schedulePickTime() {
-            val cal = java.util.Calendar.getInstance().apply { timeInMillis = ui.schedule.at }
-            android.app.DatePickerDialog(ctx, { _, y, m, day ->
-                android.app.TimePickerDialog(ctx, { _, h, min ->
-                    val c2 = java.util.Calendar.getInstance().apply { set(y, m, day, h, min, 0); set(java.util.Calendar.MILLISECOND, 0) }
+            val cal = Calendar.getInstance().apply { timeInMillis = ui.schedule.at }
+            DatePickerDialog(ctx, { _, y, m, day ->
+                TimePickerDialog(ctx, { _, h, min ->
+                    val c2 = Calendar.getInstance().apply { set(y, m, day, h, min, 0); set(Calendar.MILLISECOND, 0) }
                     ui = ui.copy(schedule = ui.schedule.copy(at = c2.timeInMillis, note = null))
-                }, cal.get(java.util.Calendar.HOUR_OF_DAY), cal.get(java.util.Calendar.MINUTE), android.text.format.DateFormat.is24HourFormat(ctx)).show()
-            }, cal.get(java.util.Calendar.YEAR), cal.get(java.util.Calendar.MONTH), cal.get(java.util.Calendar.DAY_OF_MONTH)).apply {
+                }, cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE), DateFormat.is24HourFormat(ctx)).show()
+            }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).apply {
                 datePicker.minDate = System.currentTimeMillis() - 60_000
             }.show()
         }
@@ -1030,7 +1225,7 @@ private fun ChatRouteAt(chatId: String, carry: ChatCarry, onMoved: (String, Chat
             ui = ui.copy(schedule = sc.copy(saving = true, note = null))
             scope.launch {
                 try {
-                    api.chats.schedule(project, text, sc.trigger, if (sc.trigger == "time") java.time.Instant.ofEpochMilli(sc.at).toString() else null)
+                    api.chats.schedule(project, text, sc.trigger, if (sc.trigger == "time") Instant.ofEpochMilli(sc.at).toString() else null)
                     // Queued now, so the box it came from is cleared: leaving it invites sending it twice.
                     if (ui.draft.trim() == text) ui = ui.copy(draft = "")
                     ui = ui.copy(schedule = ui.schedule.copy(text = "", saving = false, note = null))
@@ -1040,7 +1235,7 @@ private fun ChatRouteAt(chatId: String, carry: ChatCarry, onMoved: (String, Chat
                 }
             }
         }
-        override fun scheduleCancel(item: mv.obitech.crundi.api.model.ChatScheduleItem) {
+        override fun scheduleCancel(item: ChatScheduleItem) {
             ui = ui.copy(schedule = ui.schedule.copy(items = ui.schedule.items.filter { it.id != item.id }))
             scope.launch {
                 try { api.chats.unschedule(item.id) } catch (e: Exception) { ui = ui.copy(error = "Could not cancel it: " + errorText(e)) }
@@ -1082,7 +1277,7 @@ private fun ChatRouteAt(chatId: String, carry: ChatCarry, onMoved: (String, Chat
                     ui.copy(pulling = false, notice = r.words)
                 } catch (e: Exception) {
                     val m = errorText(e)
-                    ui.copy(pulling = false, error = if (m == mv.obitech.crundi.ui.components.ErrorWords.NOT_SUPPORTED) m else "Could not bring the changes back: $m")
+                    ui.copy(pulling = false, error = if (m == ErrorWords.NOT_SUPPORTED) m else "Could not bring the changes back: $m")
                 }
             }
         }
@@ -1110,7 +1305,7 @@ private fun ChatRouteAt(chatId: String, carry: ChatCarry, onMoved: (String, Chat
         override fun letClaudeName() {
             scope.launch {
                 ui = try { ui.copy(error = null, notice = TitleBy.words(api.chats.autoTitle(chatId), chat = true)) }
-                catch (e: Exception) { ui.copy(error = mv.obitech.crundi.ui.components.errorOrUnsupported(e)) }
+                catch (e: Exception) { ui.copy(error = errorOrUnsupported(e)) }
             }
         }
         // A sleeping chat has no Claude to end: closing it forgets the parked pane, as the workbench does.
@@ -1118,6 +1313,8 @@ private fun ChatRouteAt(chatId: String, carry: ChatCarry, onMoved: (String, Chat
         override fun park() { act { api.terminals.park(chatId); back() } }
         override fun bubble() { host.openBubble(chatId) }
         override fun openInMain() { host.openInMain("/chat/$chatId") }
+        // In the bubble the main window opens at Factories (it has no address for one run); in the app, the run itself.
+        override fun openFactory(runId: String) { if (host.isBubble) host.openInMain("/factories/run/" + runId) else nav.to(FactoryRoutes.run(runId)) }
         override fun allow(e: ChatEntry, always: Boolean) { act(e.id) { api.chats.allow(chatId, e.requestId, if (always) true else null) } }
         override fun deny(e: ChatEntry) { act(e.id) { api.chats.deny(chatId, e.requestId) } }
         override fun answer(e: ChatEntry, answers: Map<String, String>, notes: Map<String, String>) {
@@ -1135,11 +1332,11 @@ private fun ChatRouteAt(chatId: String, carry: ChatCarry, onMoved: (String, Chat
         override fun savedAnswer(e: ChatEntry) = drafts.loadAnswer(chatId, e.id)
         override fun keepAnswer(e: ChatEntry, picks: List<ChatDrafts.Pick>) = drafts.saveAnswer(chatId, e.id, picks)
         override fun factory(e: ChatEntry, choice: String, note: String?) {
-            val run = (e.raw["runId"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: return
+            val run = (e.raw["runId"] as? JsonPrimitive)?.content ?: return
             act(e.id) { api.factories.finish(run, choice, note) }
         }
         override fun factoryDiff(e: ChatEntry) {
-            val run = (e.raw["runId"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: return
+            val run = (e.raw["runId"] as? JsonPrimitive)?.content ?: return
             act(e.id) { val d = api.factories.diff(run); ui = ui.copy(factoryDiffs = ui.factoryDiffs + (e.id to (d.diff + if (d.truncated) "\n… (cut short)" else ""))) }
         }
         override fun cancelWorkerJob(e: ChatEntry) {
@@ -1156,14 +1353,14 @@ private fun ChatRouteAt(chatId: String, carry: ChatCarry, onMoved: (String, Chat
                     val name = m.filename.ifEmpty { m.path.substringAfter("name=", "file").substringBefore('&') }
                     // The file's card shows the progress, then where it went.
                     val key = m.path
-                    val dl = mv.obitech.crundi.MediaDownloads.states
-                    dl[key] = mv.obitech.crundi.MediaDownloads.State(0, m.size)
+                    val dl = MediaDownloads.states
+                    dl[key] = MediaDownloads.State(0, m.size)
                     try {
-                        val saved = mv.obitech.crundi.Downloads.save(ctx, name, size = m.size, onProgress = { n -> dl[key] = mv.obitech.crundi.MediaDownloads.State(n, m.size) }) { sink ->
+                        val saved = Downloads.save(ctx, name, size = m.size, onProgress = { n -> dl[key] = MediaDownloads.State(n, m.size) }) { sink ->
                             api.transport.download(ApiRequest("GET", m.path.substringBefore('?'), queryOf(m.path)), sink)
                         }
-                        dl[key] = mv.obitech.crundi.MediaDownloads.State(saved.size, saved.size, savedWhere = saved.where + "/" + saved.name)
-                    } catch (e: Exception) { dl[key] = mv.obitech.crundi.MediaDownloads.State(failed = true); throw e }
+                        dl[key] = MediaDownloads.State(saved.size, saved.size, savedWhere = saved.where + "/" + saved.name)
+                    } catch (e: Exception) { dl[key] = MediaDownloads.State(failed = true); throw e }
                 }
             }
         }
@@ -1176,7 +1373,7 @@ private fun ChatRouteAt(chatId: String, carry: ChatCarry, onMoved: (String, Chat
 }
 
 internal fun queryOf(path: String): Map<String, String?> = path.substringAfter('?', "").split('&').filter { it.isNotEmpty() }.associate {
-    java.net.URLDecoder.decode(it.substringBefore('='), "UTF-8") to java.net.URLDecoder.decode(it.substringAfter('=', ""), "UTF-8")
+    URLDecoder.decode(it.substringBefore('='), "UTF-8") to URLDecoder.decode(it.substringAfter('=', ""), "UTF-8")
 }
 
 private fun nameAndSize(ctx: Context, u: Uri): Pair<String, Long> {
@@ -1195,21 +1392,21 @@ private fun nameAndSize(ctx: Context, u: Uri): Pair<String, Long> {
 }
 
 /** Stream a download into the phone's Downloads. Answers the file's name. */
-private suspend fun saveToDownloads(ctx: Context, fallback: String, fetch: suspend (java.io.OutputStream) -> String?): String = withContext(Dispatchers.IO) {
-    val tmp = java.io.File.createTempFile("crundi-download", null, ctx.cacheDir)   // the prefix must be 3+ characters ("dl" threw)
+private suspend fun saveToDownloads(ctx: Context, fallback: String, fetch: suspend (OutputStream) -> String?): String = withContext(Dispatchers.IO) {
+    val tmp = File.createTempFile("crundi-download", null, ctx.cacheDir)   // the prefix must be 3+ characters ("dl" threw)
     try {
         val name = (tmp.outputStream().use { fetch(it) } ?: fallback).ifEmpty { fallback }.replace('/', '_')
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply { put(MediaStore.Downloads.DISPLAY_NAME, name); put(MediaStore.Downloads.IS_PENDING, 1) }
-            val uri = ctx.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: throw java.io.IOException("Downloads is not available")
+            val uri = ctx.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: throw IOException("Downloads is not available")
             ctx.contentResolver.openOutputStream(uri)?.use { out -> tmp.inputStream().use { it.copyTo(out) } }
             ctx.contentResolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
         } else {
             @Suppress("DEPRECATION")
-            val dir = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)
-            val target = (ctx.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS) ?: dir)
+            val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            val target = (ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: dir)
             target.mkdirs()
-            tmp.copyTo(java.io.File(target, name), overwrite = true)
+            tmp.copyTo(File(target, name), overwrite = true)
         }
         name
     } finally { tmp.delete() }
@@ -1218,26 +1415,26 @@ private suspend fun saveToDownloads(ctx: Context, fallback: String, fetch: suspe
 /** Open a path from the chat in the file viewer, or copy it. Relative paths are the project's. */
 @Composable
 private fun PathMenu(path: String, project: String, onOpen: (String) -> Unit, onDismiss: () -> Unit) {
-    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    val shell by mv.obitech.crundi.ui.shell.LocalAppServices.current.shell.state.collectAsState()
+    val clipboard = LocalClipboardManager.current
+    val ctx = LocalContext.current
+    val shell by LocalAppServices.current.shell.state.collectAsStateWithLifecycle()
     val root = shell.projects.firstOrNull { it.alias.equals(project, true) }?.path.orEmpty()
     val bare = path.replace(Regex(":\\d+(:\\d+)?$"), "")
     val full = if (bare.startsWith("/") || root.isEmpty()) bare else root.trimEnd('/') + "/" + bare.removePrefix("./")
-    mv.obitech.crundi.ui.components.CrundiDialog(bare.substringAfterLast('/').ifEmpty { bare }, onDismiss = onDismiss, dismiss = null) {
+    CrundiDialog(bare.substringAfterLast('/').ifEmpty { bare }, onDismiss = onDismiss, dismiss = null) {
         Column {
             // What Claude wrote, as it wrote it; the full path is only for opening.
-            Text(path, style = mv.obitech.crundi.ui.theme.CrundiType.Code.copy(color = CrundiColors.TextMuted), modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
+            Text(path, style = CrundiType.Code.copy(color = CrundiColors.TextMuted), modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
             // Over the chat, which stays as it is underneath.
-            mv.obitech.crundi.ui.components.ListRow("Open", icon = "file", onClick = { onDismiss(); onOpen(full) })
+            ListRow("Open", icon = "file", onClick = { onDismiss(); onOpen(full) })
             // Copy text: exactly what Claude wrote. Copy path: the full path worked out from it.
-            mv.obitech.crundi.ui.components.ListRow("Copy text", icon = "copy", onClick = {
-                clipboard.setText(androidx.compose.ui.text.AnnotatedString(path)); onDismiss()
-                android.widget.Toast.makeText(ctx, "Text copied", android.widget.Toast.LENGTH_SHORT).show()
+            ListRow("Copy text", icon = "copy", onClick = {
+                clipboard.setText(AnnotatedString(path)); onDismiss()
+                Toast.makeText(ctx, "Text copied", Toast.LENGTH_SHORT).show()
             })
-            if (full != path) mv.obitech.crundi.ui.components.ListRow("Copy path", icon = "copy", onClick = {
-                clipboard.setText(androidx.compose.ui.text.AnnotatedString(full)); onDismiss()
-                android.widget.Toast.makeText(ctx, "Path copied", android.widget.Toast.LENGTH_SHORT).show()
+            if (full != path) ListRow("Copy path", icon = "copy", onClick = {
+                clipboard.setText(AnnotatedString(full)); onDismiss()
+                Toast.makeText(ctx, "Path copied", Toast.LENGTH_SHORT).show()
             })
         }
     }
@@ -1246,17 +1443,17 @@ private fun PathMenu(path: String, project: String, onOpen: (String) -> Unit, on
 /** A link in the chat: open it, or copy it. */
 @Composable
 private fun LinkMenu(url: String, onDismiss: () -> Unit) {
-    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    val host = mv.obitech.crundi.ui.shell.LocalHost.current
-    val name = runCatching { java.net.URI(url).host }.getOrNull()?.removePrefix("www.") ?: "Link"
-    mv.obitech.crundi.ui.components.CrundiDialog(name, onDismiss = onDismiss, dismiss = null) {
+    val clipboard = LocalClipboardManager.current
+    val ctx = LocalContext.current
+    val host = LocalHost.current
+    val name = runCatching { URI(url).host }.getOrNull()?.removePrefix("www.") ?: "Link"
+    CrundiDialog(name, onDismiss = onDismiss, dismiss = null) {
         Column {
-            Text(url, style = mv.obitech.crundi.ui.theme.CrundiType.Code.copy(color = CrundiColors.TextMuted), maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
-            mv.obitech.crundi.ui.components.ListRow("Open", icon = "external-link", onClick = { onDismiss(); host.openExternal(url) })
-            mv.obitech.crundi.ui.components.ListRow("Copy link", icon = "copy", onClick = {
-                clipboard.setText(androidx.compose.ui.text.AnnotatedString(url)); onDismiss()
-                android.widget.Toast.makeText(ctx, "Link copied", android.widget.Toast.LENGTH_SHORT).show()
+            Text(url, style = CrundiType.Code.copy(color = CrundiColors.TextMuted), maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
+            ListRow("Open", icon = "external-link", onClick = { onDismiss(); host.openExternal(url) })
+            ListRow("Copy link", icon = "copy", onClick = {
+                clipboard.setText(AnnotatedString(url)); onDismiss()
+                Toast.makeText(ctx, "Link copied", Toast.LENGTH_SHORT).show()
             })
         }
     }
@@ -1265,14 +1462,14 @@ private fun LinkMenu(url: String, onDismiss: () -> Unit) {
 /** Code in Claude's text, tapped: copy it (the web shows a copy button by it). */
 @Composable
 private fun CodeMenu(code: String, onDismiss: () -> Unit) {
-    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    mv.obitech.crundi.ui.components.CrundiDialog("Code", onDismiss = onDismiss, dismiss = null) {
+    val clipboard = LocalClipboardManager.current
+    val ctx = LocalContext.current
+    CrundiDialog("Code", onDismiss = onDismiss, dismiss = null) {
         Column {
-            Text(code, style = mv.obitech.crundi.ui.theme.CrundiType.Code.copy(color = CrundiColors.TextPrimary), maxLines = 6, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp))
-            mv.obitech.crundi.ui.components.ListRow("Copy", icon = "copy", onClick = {
-                clipboard.setText(androidx.compose.ui.text.AnnotatedString(code)); onDismiss()
-                android.widget.Toast.makeText(ctx, "Copied", android.widget.Toast.LENGTH_SHORT).show()
+            Text(code, style = CrundiType.Code.copy(color = CrundiColors.TextPrimary), maxLines = 6, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp))
+            ListRow("Copy", icon = "copy", onClick = {
+                clipboard.setText(AnnotatedString(code)); onDismiss()
+                Toast.makeText(ctx, "Copied", Toast.LENGTH_SHORT).show()
             })
         }
     }

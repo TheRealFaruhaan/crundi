@@ -36,7 +36,7 @@ import * as claudeUpdate from './claude-update.js';
 import { registerService, listRegisteredForProject, updateRegistered, getRegistered, checkRegistration, listAllRegistered } from './service-registry.js';
 import { startTunnel, startNamedTunnel, stopTunnel, getTunnelInfo, getAllTunnelInfo, waitForTunnel } from './tunnel.js';
 import * as browserMod from './browser.js';
-import { listProjects, getProject as getProjectUnscoped, registerProject, removeProject, getProjectMode, importFromOldData, importServicesFromOldData, setProjectOrder, setProjectSystemPrompt, getProjectIconFile, setProjectIconFile } from './project-store.js';
+import { listProjects, getProject as getProjectUnscoped, registerProject, removeProject, getProjectMode, importFromOldData, importServicesFromOldData, setProjectOrder, setProjectSystemPrompt } from './project-store.js';
 import { globalPrompt, clampLayer, MAX_LAYER } from './system-prompt.js';
 import { claimedSessionIds } from './claude-sessions.js';
 import * as kanban from './kanban-store.js';
@@ -93,7 +93,11 @@ import { stylePageEnabled, iconPathsFromPage, getStylePageHtml } from './style-p
 import { plainFile, sendFile } from './vendor-file.js';
 import { getLayoutPreviewHtml } from './style-layout.js';
 import { chatMark } from './project-mark.js';
-import { findProjectIcon, storedIcon, projectIconUrl, readProjectIcon } from './project-icon.js';
+import { projectIconUrl } from './project-icon.js';
+import {
+  handleOwnIcon, serveProjectIcon, ownIconOf, lookForIcon as lookForProjectIcon, lookOnceForIcons as lookOnceForProjectIcons,
+  projectForClient, stripForCollaborator, removeOwnIconOf,
+} from './project-icon-routes.js';
 import { createChatSchedule } from './chat-schedule.js';
 import { createWidgetApi } from './widget-api.js';
 import { publicBaseUrl } from './public-url.js';
@@ -487,6 +491,8 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         version: APP_VERSION,
         rootCss: root ? root[0] : '',
         dsCss: DS_CSS,
+        // The main page's icon set, so the header and its "…" list draw the same flat icons.
+        icons: iconPathsFromPage(htmlCache),
         tag: (file) => { try { const st = statSync(join(VENDOR_DIR, file)); return Math.floor(st.mtimeMs).toString(36) + '-' + st.size.toString(36); } catch { return APP_VERSION; } },
       });
     }
@@ -1768,24 +1774,22 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
   // picture has been fetched, and for ever where it cannot be.
   function iconUrlOf(project) {
     if (!project) return '';
-    try { const p = getProjectUnscoped(project); return p && p.path ? projectIconUrl(p.alias || project, p.path, p.iconFile) : ''; } catch { return ''; }
+    try { const p = getProjectUnscoped(project); return p && p.path ? projectIconUrl(p.alias || project, p.path, p.iconFile, ownIconOf(p.alias || project, config.dataDir)) : ''; } catch { return ''; }
   }
   // Look in the project's folder for its icon and keep the full path of what
   // is found. Done each time a chat is opened there: that is when somebody is
   // working in the project, so it is when an icon is most likely to have been
-  // added or replaced, and it keeps the looking off every other path.
+  // added or replaced, and it keeps the looking off every other path. A
+  // project with its own icon (uploaded by the owner) is not looked in: its
+  // own comes first, so there is nothing to find (project-icon-routes.js).
+  const iconLookOpts = { getProject: (a) => getProjectUnscoped(a), dataDir: config.dataDir };
   function lookForIcon(project) {
-    try {
-      const p = project ? getProjectUnscoped(project) : null;
-      if (!p || !p.path) return;
-      const found = findProjectIcon(p.path);
-      if (setProjectIconFile(p.alias || project, found ? found.file : '')) broadcastState();
-    } catch { /* the letters are drawn */ }
+    try { if (lookForProjectIcon(project, iconLookOpts)) broadcastState(); } catch { /* the letters are drawn */ }
   }
   // A project nobody has opened a chat in since this was added has never been
   // looked at. Look once, so its icon does not wait for a chat.
   function lookOnceForIcons(list) {
-    for (const p of list) if (getProjectIconFile(p.alias) === undefined) { lookForIcon(p.alias); p.iconFile = getProjectIconFile(p.alias) || ''; }
+    try { if (lookOnceForProjectIcons(list, iconLookOpts)) broadcastState(); } catch { /* the letters are drawn */ }
     return list;
   }
   function markOf(project, title) {
@@ -2163,7 +2167,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       .filter(p => mine.has(String(p.alias || '').toLowerCase()))
       // Their checkout, not the original: every path the UI shows them should
       // be one they can actually reach.
-      .map(p => ({ ...p, path: principal.roots[String(p.alias || '').toLowerCase()] || p.path }));
+      .map(p => ({ ...stripForCollaborator(p), path: principal.roots[String(p.alias || '').toLowerCase()] || p.path }));
     return {
       ...state,
       role: ROLE_COLLABORATOR,
@@ -2228,7 +2232,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     // every state push replaced the page's list with one that had no icons,
     // and the sidebar went back to letters on a desktop, where it redraws
     // from these pushes. The icon's file path stays here.
-    const projects = lookOnceForIcons(listProjects()).map(({ iconFile, ...p }) => ({ ...p, icon: projectIconUrl(p.alias, p.path, iconFile) }));
+    const projects = lookOnceForIcons(listProjects()).map(p => projectForClient(p, config.dataDir));
     const services = getAllServiceStatus().map(s => ({
       key: s.key, name: s.name, alias: s.alias, command: s.command,
       projectPath: s.projectPath, status: s.status, pid: s.pid,
@@ -4026,7 +4030,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     if (req.method === 'OPTIONS') {
       res.writeHead(204, {
         'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
+        'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
         'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Crundi-Client, X-Crundi-Web',
       });
       res.end();
@@ -5168,31 +5172,24 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         const mine = listProjects()
           .filter(p => principal.projects.includes(String(p.alias || '').toLowerCase()))
           .map(p => ({ ...p, path: principal.roots[String(p.alias || '').toLowerCase()] || p.path }));
-        return json(res, { projects: lookOnceForIcons(mine).map(({ iconFile, ...p }) => ({ ...p, icon: projectIconUrl(p.alias, p.path, iconFile) })) });
+        return json(res, { projects: lookOnceForIcons(mine).map(p => projectForClient(p, config.dataDir, { confined: true })) });
       }
-      return json(res, { projects: lookOnceForIcons(listProjects()).map(({ iconFile, ...p }) => ({ ...p, icon: projectIconUrl(p.alias, p.path, iconFile) })) });
+      return json(res, { projects: lookOnceForIcons(listProjects()).map(p => projectForClient(p, config.dataDir)) });
     }
 
-    // The project's own icon, found in its folder (see project-icon.js). The
-    // address carries the file's time and size, so what is fetched under one
-    // address never changes and can be kept for good.
+    // The project's icon: your own (uploaded, kept in the data folder), else
+    // the one found in its folder (see project-icon.js), else 404 and the
+    // letters. The address carries the picture's version, so what is fetched
+    // under one address never changes and can be kept for good.
     if (path === '/api/project-icon' && req.method === 'GET') {
-      const p = getProject(url.searchParams.get('project') || '');
-      const icon = p && p.path ? storedIcon(getProjectUnscoped(p.alias)?.path || p.path, getProjectIconFile(p.alias)) : null;
-      if (!icon) { res.writeHead(404); res.end('Not found'); return; }
-      try {
-        const { body, type } = readProjectIcon(icon);
-        res.writeHead(200, {
-          'Content-Type': type,
-          'Content-Length': body.length,
-          'Cache-Control': 'private, max-age=31536000, immutable',
-          'X-Content-Type-Options': 'nosniff',
-          // A drawing is a document, and one opened by itself could run
-          // script as this site. It is only ever shown as a picture.
-          'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
-        });
-        res.end(body);
-      } catch { res.writeHead(404); res.end('Not found'); }
+      serveProjectIcon(req, res, url, { getProject, rootOf: (a) => getProjectUnscoped(a)?.path || '', dataDir: config.dataDir });
+      return;
+    }
+    // Your own icon for a project: PUT the picture's bytes to set or replace
+    // it, DELETE to remove it. Owner only (not in COLLABORATOR_ROUTES, and
+    // refused in the handler too). Capability 'project-icon-own'.
+    if (path === '/api/project-icon/own') {
+      await handleOwnIcon(req, res, url, { principal, dataDir: config.dataDir, getProject, broadcast: broadcastState });
       return;
     }
 
@@ -5242,6 +5239,10 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
 
       const removal = removeProject(alias);
       if (!removal.ok) return json(res, removal, 400);
+
+      // Its own icon goes with it: the file in Crundi's data folder and its
+      // record. Nothing in the project's folder is touched.
+      try { removeOwnIconOf(alias, config.dataDir); } catch { /* best effort */ }
 
       // Close any running Claude terminals / chat sessions for this project.
       if (claudeUi) {
@@ -6609,7 +6610,19 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       // `mark` is the chat's tile (project-mark.js): the project's colour,
       // the chat's initials. Worked out here so every client draws the same
       // one without carrying the recipe.
-      return json(res, { sessions: (claudeUi ? claudeUi.list() : []).map((s) => ({ ...s, mark: markOf(s.project, s.title) })) });
+      // projectName (capability 'chat-project-name'): the project's display name, so a client that shows one chat
+      // (the compact page) draws the project as the workbench does, its name and its letters. Looked up once per
+      // project per request.
+      const names = new Map();
+      const nameOf = (alias) => {
+        const k = String(alias || '').toLowerCase();
+        if (!names.has(k)) { let n = ''; try { const p = getProject(k); n = p ? String(p.name || '') : ''; } catch { n = ''; } names.set(k, n); }
+        return names.get(k);
+      };
+      return json(res, { sessions: (claudeUi ? claudeUi.list() : []).map((s) => {
+        const projectName = nameOf(s.project);
+        return projectName ? { ...s, mark: markOf(s.project, s.title), projectName } : { ...s, mark: markOf(s.project, s.title) };
+      }) });
     }
 
     // ─── Deferred chat messages ───

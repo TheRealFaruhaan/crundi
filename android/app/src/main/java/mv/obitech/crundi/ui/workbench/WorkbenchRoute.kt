@@ -1,36 +1,44 @@
 package mv.obitech.crundi.ui.workbench
 
 import android.widget.Toast
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
+import mv.obitech.crundi.ui.chats.LetClaudeName
+import mv.obitech.crundi.ui.chats.PcPullRoute
+import mv.obitech.crundi.ui.chats.TitleBy
+import mv.obitech.crundi.ui.chats.rememberPcPullOpen
 import mv.obitech.crundi.ui.components.CrundiDialog
 import mv.obitech.crundi.ui.components.CrundiTextField
-import mv.obitech.crundi.ui.shell.Area
-import mv.obitech.crundi.ui.shell.LocalAppServices
 import mv.obitech.crundi.ui.components.ErrorState
 import mv.obitech.crundi.ui.components.LoadingState
 import mv.obitech.crundi.ui.components.liveErrorText
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.collectAsState
+import mv.obitech.crundi.ui.shell.Area
+import mv.obitech.crundi.ui.shell.LocalAppServices
 
-/** The Workbench tab (Lead). */
-fun NavGraphBuilder.workbenchGraph() {
-    composable(Area.Workbench.key) { WorkbenchRoute() }
+/** The Workbench tab (Lead). [onAddProject]: the empty workbench's Add project. */
+fun NavGraphBuilder.workbenchGraph(onAddProject: () -> Unit = {}) {
+    composable(Area.Workbench.key) { WorkbenchRoute(onAddProject) }
 }
 
 /** The Workbench with live data: the current project's controller from [LocalWorkbench]. */
 @Composable
-fun WorkbenchRoute() {
+fun WorkbenchRoute(onAddProject: () -> Unit = {}) {
     val wb = LocalWorkbench.current ?: return
     val api = LocalAppServices.current.api
     // Nothing from the server yet: say so (loading, or why it is not coming) instead of an empty launcher.
@@ -43,16 +51,9 @@ fun WorkbenchRoute() {
         return
     }
     val ui = wb.ui()
-    val cols = ui.tree.columns()
-    val pager = rememberPagerState { cols.size }
-    // A pane was just added or asked for: bring its column into view.
-    LaunchedEffect(wb.reveal, cols.size) {
-        val k = wb.reveal ?: return@LaunchedEffect
-        val i = ui.tree.columnOf(k)
-        if (i >= 0 && i < pager.pageCount) pager.animateScrollToPage(i)
-        wb.reveal = null
-    }
-    WorkbenchScreen(ui, wb, pager = pager) { v -> PaneBody(v, wb) }
+    val pager = rememberPagerState { ui.tree.columns().size }
+    // A pane just added or asked for comes into view (its column, its place in the stack, its chip).
+    WorkbenchScreen(ui, wb, pager = pager, onAddProject = onAddProject, reveal = wb.reveal, onRevealed = { wb.reveal = null }) { v -> PaneBody(v, wb) }
 
     wb.renaming?.let { v ->
         var name by remember(v.key) { mutableStateOf(v.title) }
@@ -63,7 +64,17 @@ fun WorkbenchRoute() {
         ) {
             CrundiTextField(name, { name = it.take(80) }, placeholder = "Name", modifier = Modifier.fillMaxWidth())
             // A title that is held (typed by the person, or of unknown hand): it can be given back.
-            if (mv.obitech.crundi.ui.chats.TitleBy.offered(v.pane)) mv.obitech.crundi.ui.chats.LetClaudeName { wb.renaming = null; wb.letClaudeName(v) }
+            if (TitleBy.offered(v.pane)) LetClaudeName { wb.renaming = null; wb.letClaudeName(v) }
+        }
+    }
+    // "Bring changes back" from a pane's "…": the look first, progress and the result (ui.chats.PcPull), as a terminal's own.
+    wb.pulling?.let { v ->
+        val id = v.paneId
+        val pullOpen = rememberPcPullOpen()
+        if (id != null) Dialog(onDismissRequest = { wb.pulling = null }) {
+            Box(Modifier.padding(vertical = 16.dp)) {
+                PcPullRoute(api, id, v.pane?.runsOn?.name.orEmpty(), onOpen = pullOpen) { wb.pulling = null }
+            }
         }
     }
     wb.chooser?.let { c ->

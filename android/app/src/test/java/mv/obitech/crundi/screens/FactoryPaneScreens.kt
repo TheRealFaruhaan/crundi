@@ -1,26 +1,30 @@
 package mv.obitech.crundi.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import mv.obitech.crundi.api.model.RunCr
 import mv.obitech.crundi.ui.chats.ChatActions
 import mv.obitech.crundi.ui.chats.ChatScreen
 import mv.obitech.crundi.ui.chats.ChatUi
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.ui.unit.dp
 import mv.obitech.crundi.ui.components.DialogCard
 import mv.obitech.crundi.ui.planning.FactoryLiveScreen
-import mv.obitech.crundi.ui.planning.PauseChoiceBody
-import mv.obitech.crundi.ui.theme.CrundiColors
 import mv.obitech.crundi.ui.planning.FactoryPanelScreen
 import mv.obitech.crundi.ui.planning.LivePaneState
 import mv.obitech.crundi.ui.planning.Load
 import mv.obitech.crundi.ui.planning.OpenChat
 import mv.obitech.crundi.ui.planning.PaneScaled
+import mv.obitech.crundi.ui.planning.PauseChoiceBody
 import mv.obitech.crundi.ui.planning.RunTab
 import mv.obitech.crundi.ui.shell.Area
 import mv.obitech.crundi.ui.shell.ShellCallbacks
 import mv.obitech.crundi.ui.shell.ShellScaffold
+import mv.obitech.crundi.ui.theme.CrundiColors
 import mv.obitech.crundi.ui.workbench.Mosaic
 import mv.obitech.crundi.ui.workbench.PaneKind
 import mv.obitech.crundi.ui.workbench.PaneView
@@ -45,7 +49,7 @@ class FactoryPaneScreens : ScreenshotTest() {
     private fun pane(name: String, body: @Composable () -> Unit) = shoot(name) {
         val v = PaneView("w:cfactory", PaneKind.Factory, PaneKind.Factory.label, cell = WbCell("cfactory", PaneKind.Factory))
         val ui = WorkbenchUi("crundi", Mosaic.leaf(v.key), mapOf(v.key to v), focused = v.key)
-        ShellScaffold(FakeServices.shellData, Area.Workbench, true, ShellCallbacks(), drawerOpen = false, onDrawer = {}) {
+        ShellScaffold(FakeServices.shellData, Area.Workbench, true, ShellCallbacks()) {
             WorkbenchScreen(ui, WorkbenchActions.None) { PaneScaled { body() } }
         }
     }
@@ -87,7 +91,7 @@ class FactoryPaneScreens : ScreenshotTest() {
         val past = listOf(
             PlanningFakes.runs[2],
             PlanningFakes.runs[3].copy(id = "run_e", status = "stopped"),
-            PlanningFakes.runFinished.copy(id = "run_f", factoryName = "Android team", cr = mv.obitech.crundi.api.model.RunCr("Bubble page for chats")),
+            PlanningFakes.runFinished.copy(id = "run_f", factoryName = "Android team", cr = RunCr("Bubble page for chats")),
         )
         FactoryPanelScreen(past, Load.Ready(PlanningFakes.triggers), now = now, initialRunsOpen = true)
     }
@@ -95,9 +99,9 @@ class FactoryPaneScreens : ScreenshotTest() {
     /** Pause's choices (the server lists them): let the steps finish, or stop them now; carry on after the usage reset. */
     @Test fun pauseChoice() = pane("factory-pane-pause-choice") {
         FactoryLiveScreen(Load.Ready(PlanningFakes.runLive), now = now)
-        androidx.compose.foundation.layout.Box(
-            androidx.compose.ui.Modifier.fillMaxSize().background(CrundiColors.Scrim).padding(16.dp),
-            contentAlignment = androidx.compose.ui.Alignment.Center,
+        Box(
+            Modifier.fillMaxSize().background(CrundiColors.Scrim).padding(16.dp),
+            contentAlignment = Alignment.Center,
         ) {
             DialogCard("Pause this factory?", message = "Nobody new starts a step. Steps in progress can finish their turn, or stop now and carry on at Resume.") {
                 PauseChoiceBody(true, {}) { _, _ -> }

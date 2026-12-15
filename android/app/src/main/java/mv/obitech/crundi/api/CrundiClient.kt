@@ -1,24 +1,26 @@
 package mv.obitech.crundi.api
 
 import android.content.Context
+import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.runningFold
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import mv.obitech.crundi.Api
 import mv.obitech.crundi.Server
 import mv.obitech.crundi.api.model.ChatState
 import mv.obitech.crundi.api.model.ServerLog
-import java.util.UUID
 
 /**
  * The one client for one Crundi server: every HTTP call, the live event
@@ -84,6 +86,8 @@ class CrundiClient(val transport: Transport, scope: CoroutineScope = CoroutineSc
     val homepool = HomepoolApi(rpc)
     /** The owner's worker PCs (capability "workers"): Settings > Workers. Owner only. */
     val workers = WorkersApi(rpc)
+    /** A project's own icon (capability "project-icon-own"): upload, replace, remove. Owner only. */
+    val projectIcons = ProjectIconApi(rpc)
 
     /**
      * A chat, live: its whole conversation, then every change, as
@@ -121,7 +125,7 @@ class CrundiClient(val transport: Transport, scope: CoroutineScope = CoroutineSc
     fun workerTerminal(workerId: String, cols: Int = 80, rows: Int = 24) = WorkerTerminal(socket, workerId, cols, rows)
 
     /** Something about the workers changed (the UI websocket's `workers` push, or the same event on the event stream). */
-    fun workerChanges(): Flow<Unit> = kotlinx.coroutines.flow.merge(workerChanges(socket), events.changes("workers").map { })
+    fun workerChanges(): Flow<Unit> = merge(workerChanges(socket), events.changes("workers").map { })
 
     /** Live server log lines. */
     fun serverLogs(): Flow<ServerLog> = serverLogs(socket)
@@ -167,7 +171,7 @@ class CrundiClient(val transport: Transport, scope: CoroutineScope = CoroutineSc
 /** Presence over the socket: held while active, refreshed every minute. */
 private class Presence(private val socket: LiveSocket, private val scope: CoroutineScope) {
     private var release: (() -> Unit)? = null
-    private var timer: kotlinx.coroutines.Job? = null
+    private var timer: Job? = null
 
     @Synchronized
     fun set(active: Boolean, project: String?) {

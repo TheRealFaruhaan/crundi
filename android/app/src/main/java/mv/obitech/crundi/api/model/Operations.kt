@@ -175,6 +175,23 @@ data class UpdateInfo(
 
 @Serializable data class UpdateFailure(val version: String = "", val reason: String = "", val at: Long = 0)
 
+/**
+ * GET /api/status. Telegram is one optional channel: a server without a bot is not "offline" ([botConfigured]
+ * false and [botConnected] false); an older server leaves botConfigured out (read as configured, as the web does).
+ */
+@Serializable data class ServerStatus(
+    val uptime: String = "",
+    val totalServices: Int = 0,
+    val runningServices: Int = 0,
+    val projectCount: Int = 0,
+    val botConnected: Boolean = false,
+    val botUsername: String = "",
+    val botConfigured: Boolean? = null,
+) {
+    /** A bot is set up on this server (the web's !(botConfigured === false && !botConnected)). */
+    val telegramConfigured: Boolean get() = !(botConfigured == false && !botConnected)
+}
+
 @Serializable data class UpdateStatus(val update: UpdateInfo = UpdateInfo(), val log: String = "", val canRestart: Boolean = false, val embedded: Boolean = false)
 
 @Serializable data class ClaudeUpdate(val installed: String = "", val latest: String = "", val tested: String = "", val available: Boolean = false, val beyondTested: Boolean = false, val canUpdate: Boolean = false, val needsSudo: Boolean = false, val blocker: String = "", val applying: Boolean = false, val lastResult: JsonElement? = null, val checkedAt: Long = 0, val error: String = "")

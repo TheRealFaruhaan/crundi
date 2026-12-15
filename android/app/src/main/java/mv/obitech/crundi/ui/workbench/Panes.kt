@@ -46,13 +46,35 @@ data class WbCell(val id: String, val kind: PaneKind, val data: Map<String, Stri
     val key get() = "w:$id"
 }
 
-/** A terminal pane being made: the launcher (Empty Shell, Claude UI Mode, Terminal). */
+/** A terminal pane being made: the launcher (Empty shell, Claude UI mode, Terminal). */
 data class PendingCell(val id: String) {
     val key get() = "p:$id"
 }
 
-/** How the panes are laid out on a phone: swipe columns (the default), or stacked one above another. */
+/** How the panes are laid out on a phone: one at a time (Columns, the default: the strip and a swipe between columns), or all stacked one above another. */
 enum class WbLayout { Columns, Stack }
+
+/**
+ * The layout presets of the web's + menu (and the phone's Workbench sheet),
+ * in its order and words: how the panes are grouped into columns.
+ */
+enum class WbPreset(val label: String) {
+    TwoColumns("2 columns"),
+    ThreeColumns("3 columns"),
+    Cross("2\u00d72 cross"),
+    LeftRightSplit("Left + right split"),
+    TopBottomSplit("Top + bottom split"),
+    ;
+
+    /** The web's name for it (data-mlayout). */
+    val key: String get() = when (this) {
+        TwoColumns -> "cols2"
+        ThreeColumns -> "cols3"
+        Cross -> "cross4"
+        LeftRightSplit -> "left-right2"
+        TopBottomSplit -> "top-bottom2"
+    }
+}
 
 /** One pane as the frame draws it. Built from the server's pane, a WbCell, or a pending launcher. */
 data class PaneView(
@@ -122,6 +144,10 @@ class WorkbenchStore(private val prefs: SharedPreferences?, private val server: 
 
     fun pending(project: String): List<PendingCell> = get(k("pending", project))?.split(',')?.filter { it.isNotBlank() }?.map { PendingCell(it) }.orEmpty()
     fun setPending(project: String, p: List<PendingCell>) = put(k("pending", project), p.joinToString(",") { it.id }.ifEmpty { null })
+
+    /** The Claude mode this project launched last (the web's crundi_last_mode_<project>); an empty shell is not one. */
+    fun lastMode(project: String): LaunchMode? = get(k("lastmode", project))?.let { m -> LaunchMode.entries.firstOrNull { it.name == m } }
+    fun setLastMode(project: String, m: LaunchMode) { if (m != LaunchMode.Shell) put(k("lastmode", project), m.name) }
 
     fun fontScale(key: String): Float = get("wb.font.$server.$key")?.toFloatOrNull() ?: 1f
     fun setFontScale(key: String, s: Float) = put("wb.font.$server.$key", if (s == 1f) null else s.toString())

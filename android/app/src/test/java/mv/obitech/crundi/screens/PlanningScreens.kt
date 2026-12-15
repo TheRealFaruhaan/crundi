@@ -2,38 +2,39 @@ package mv.obitech.crundi.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import mv.obitech.crundi.ui.planning.KanbanCallbacks
-import mv.obitech.crundi.ui.planning.KanbanPopup
-import mv.obitech.crundi.ui.planning.KanbanScreen
-import mv.obitech.crundi.ui.planning.KanbanView
-import mv.obitech.crundi.ui.planning.Load
-import mv.obitech.crundi.ui.planning.TaskEditorCard
-import mv.obitech.crundi.ui.planning.WithProject
-import mv.obitech.crundi.ui.shell.Area
-import mv.obitech.crundi.ui.theme.CrundiColors
-import mv.obitech.crundi.ui.planning.MindMapScreen
-import mv.obitech.crundi.ui.planning.MindPopup
-import mv.obitech.crundi.ui.planning.NoteEditor
-import mv.obitech.crundi.ui.planning.NotePageScreen
-import mv.obitech.crundi.ui.planning.NotesListScreen
-import mv.obitech.crundi.ui.planning.IdeaEditCard
 import mv.obitech.crundi.api.model.FactoryDetail
 import mv.obitech.crundi.api.model.FactoryValidation
 import mv.obitech.crundi.api.model.RunPrecheck
 import mv.obitech.crundi.ui.planning.*
+import mv.obitech.crundi.ui.planning.FactoryGraph
+import mv.obitech.crundi.ui.planning.IdeaEditCard
+import mv.obitech.crundi.ui.planning.KanbanCallbacks
+import mv.obitech.crundi.ui.planning.KanbanScreen
+import mv.obitech.crundi.ui.planning.KanbanView
+import mv.obitech.crundi.ui.planning.Load
+import mv.obitech.crundi.ui.planning.MindMapScreen
+import mv.obitech.crundi.ui.planning.NoteEditor
+import mv.obitech.crundi.ui.planning.NotePageScreen
+import mv.obitech.crundi.ui.planning.NotesListScreen
+import mv.obitech.crundi.ui.planning.TaskEditorCard
+import mv.obitech.crundi.ui.planning.WithProject
+import mv.obitech.crundi.ui.shell.Area
 import mv.obitech.crundi.ui.shell.ShellCallbacks
 import mv.obitech.crundi.ui.shell.ShellScaffold
-import androidx.compose.runtime.Composable
+import mv.obitech.crundi.ui.theme.CrundiColors
+import mv.obitech.crundi.ui.workbench.Mosaic
+import mv.obitech.crundi.ui.workbench.PaneKind
 import mv.obitech.crundi.ui.workbench.PaneView
+import mv.obitech.crundi.ui.workbench.WbCell
 import mv.obitech.crundi.ui.workbench.WorkbenchActions
 import mv.obitech.crundi.ui.workbench.WorkbenchScreen
 import mv.obitech.crundi.ui.workbench.WorkbenchUi
-import mv.obitech.crundi.ui.workbench.Mosaic
-import mv.obitech.crundi.ui.workbench.PaneKind
-import mv.obitech.crundi.ui.workbench.WbCell
 import org.junit.Test
 
 /** Kanban, notes, mind map, schedules and factories at phone size. */
@@ -129,9 +130,9 @@ class PlanningScreens : ScreenshotTest() {
     @Test fun factoryRunBranches() = shoot("factories-run-branches") { FactoryRunScreen(Load.Ready(PlanningFakes.runBranched)) }
     @Test fun factoryRunBranchesTimeline() = shoot("factories-run-branches-timeline") { FactoryRunScreen(Load.Ready(PlanningFakes.runBranched), initialTab = RunTab.Timeline) }
     // Zoomed out, so the department's frame and its title are in the picture.
-    @Test fun factoryGraphFrames() = shoot("factories-graph-frames") { mv.obitech.crundi.ui.planning.FactoryGraph(PlanningFakes.runBranched.snapshot!!, PlanningFakes.runBranched, null, {}, overview = true) }
+    @Test fun factoryGraphFrames() = shoot("factories-graph-frames") { FactoryGraph(PlanningFakes.runBranched.snapshot!!, PlanningFakes.runBranched, null, {}, overview = true) }
     // Three levels: the Backend chief's department inside the Mobile lead's.
-    @Test fun factoryGraphNest() = shoot("factories-graph-nest") { mv.obitech.crundi.ui.planning.FactoryGraph(PlanningFakes.threeLevels, null, null, {}, overview = true) }
+    @Test fun factoryGraphNest() = shoot("factories-graph-nest") { FactoryGraph(PlanningFakes.threeLevels, null, null, {}, overview = true) }
     @Test fun factoryRunBranchesManager() = shoot("factories-run-branches-manager") { FactoryRunScreen(Load.Ready(PlanningFakes.runBranched), initialSelected = "lead") }
     @Test fun factoryRunFinished() = shoot("factories-run-finished") { FactoryRunScreen(Load.Ready(PlanningFakes.runFinished)) }
     @Test fun factoryRunCrashed() = shoot("factories-run-crashed") { FactoryRunScreen(Load.Ready(PlanningFakes.runs[3])) }
@@ -148,7 +149,7 @@ class PlanningScreens : ScreenshotTest() {
     @Test fun factoryTriggerWebhookSigned() = shoot("factories-trigger-webhook-signed") { TriggerEditScreen(Load.Ready(PlanningFakes.triggers[3] to PlanningFakes.summaries), "dev.faruhaan.com", hooks = true) }
 
     // ─── Sheets (drawn without their window) ───
-    private fun sheet(name: String, title: String, subtitle: String? = null, under: @androidx.compose.runtime.Composable () -> Unit, body: @androidx.compose.runtime.Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) = shoot(name) {
+    private fun sheet(name: String, title: String, subtitle: String? = null, under: @Composable () -> Unit, body: @Composable ColumnScope.() -> Unit) = shoot(name) {
         under()
         Box(Modifier.fillMaxSize().background(CrundiColors.Scrim)) { SheetCard(title, {}, Modifier.align(Alignment.BottomCenter), subtitle, content = body) }
     }
@@ -156,7 +157,7 @@ class PlanningScreens : ScreenshotTest() {
         TaskMenuItems(board.tasks[0], board.statuses, KanbanCallbacks(), {}, {}, {})
     }
     @Test fun mindmapDetails() = sheet("mindmap-idea", mm.nodes[0].text, under = { MindMapScreen(Load.Ready(mm), projects, "crundi") }) {
-        IdeaDetails(mm, mm.nodes[0], MindMapCallbacks(), {}, androidx.compose.runtime.mutableStateListOf())
+        IdeaDetails(mm, mm.nodes[0], MindMapCallbacks(), {}, mutableStateListOf())
     }
     @Test fun mindmapLink() = sheet("mindmap-link", "Scope to a project \u2014 or link a task", under = { MindMapScreen(Load.Ready(mm), projects, "crundi") }) {
         LinkPicker(mm, mm.nodes[8], projects, "crundi", mapOf("crundi" to Load.Ready(board)), MindMapCallbacks()) {}
@@ -166,7 +167,7 @@ class PlanningScreens : ScreenshotTest() {
     private fun pane(name: String, kind: PaneKind, title: String = kind.label, font: Float = 1f, body: @Composable () -> Unit) = shoot(name) {
         val v = PaneView("w:c" + kind.key, kind, title, cell = WbCell("c" + kind.key, kind))
         val ui = WorkbenchUi("crundi", Mosaic.leaf(v.key), mapOf(v.key to v), focused = v.key, fontScales = mapOf(v.key to font))
-        ShellScaffold(FakeServices.shellData, Area.Workbench, true, ShellCallbacks(), drawerOpen = false, onDrawer = {}) {
+        ShellScaffold(FakeServices.shellData, Area.Workbench, true, ShellCallbacks()) {
             WorkbenchScreen(ui, WorkbenchActions.None) { PaneScaled { body() } }
         }
     }

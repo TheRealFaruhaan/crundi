@@ -5,7 +5,7 @@
  * Also supports auto-discovery from PROJECTS_DIR.
  */
 
-import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync, copyFileSync } from 'fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync, copyFileSync, renameSync, rmSync } from 'fs';
 import { join } from 'path';
 import { config } from './config.js';
 
@@ -64,6 +64,62 @@ export function setProjectIconFile(alias, file) {
   return true;
 }
 
+/** Forget what was found for a project, so its folder is searched again. */
+export function clearProjectIconFile(alias) {
+  const key = String(alias || '').toLowerCase();
+  const icons = loadIcons();
+  if (!key || !(key in icons)) return false;
+  delete icons[key];
+  ensureDataDir();
+  try { writeFileSync(ICONS_FILE(), JSON.stringify(icons, null, 2), { mode: 0o600 }); } catch { /* searched again anyway, on the next look */ }
+  return true;
+}
+
+// Each project's own icon, uploaded by the owner: { file, type, size,
+// mtimeMs, sha1 }, the file a plain name in <dataDir>/project-icons/
+// (project-icon.js saveOwnIcon). A file of its own, not the found-icon cache
+// above: that one is a guess and is redone at will; this is the owner's
+// choice and stays until they remove it. Read once and kept, like the cache,
+// and read again if the data folder moves (as it does between tests).
+const OWN_ICONS_FILE = () => join(config.dataDir, 'project-icons-own.json');
+let ownCache = null, ownCacheFile = '';
+function loadOwnIcons() {
+  const file = OWN_ICONS_FILE();
+  if (ownCache && ownCacheFile === file) return ownCache;
+  ownCacheFile = file;
+  try { const o = existsSync(file) ? JSON.parse(readFileSync(file, 'utf-8')) : {}; ownCache = o && typeof o === 'object' && !Array.isArray(o) ? o : {}; } catch { ownCache = {}; }
+  return ownCache;
+}
+
+/** A project's own icon record, or undefined when it has none. */
+export function getOwnIcon(alias) {
+  const v = loadOwnIcons()[String(alias || '').toLowerCase()];
+  return v && typeof v === 'object' && typeof v.file === 'string' ? v : undefined;
+}
+
+/** Set (a record) or clear (null) a project's own icon. */
+export function setOwnIcon(alias, rec) {
+  const key = String(alias || '').toLowerCase();
+  if (!key) return false;
+  const own = loadOwnIcons();
+  if (!rec && !(key in own)) return false;
+  // The next record set, written whole (a temporary file, then renamed: a
+  // write cut short never leaves a torn file), and only then made the one
+  // in memory. A write that throws leaves both as they were.
+  const next = { ...own };
+  if (rec) next[key] = { file: rec.file, type: rec.type, size: rec.size, mtimeMs: rec.mtimeMs, sha1: rec.sha1 };
+  else delete next[key];
+  ensureDataDir();
+  const file = OWN_ICONS_FILE();
+  const tmp = file + '.' + process.pid + '.tmp';
+  try {
+    writeFileSync(tmp, JSON.stringify(next, null, 2), { mode: 0o600 });
+    renameSync(tmp, file);
+  } catch (e) { try { rmSync(tmp, { force: true }); } catch { /* gone */ } throw e; }
+  ownCache = next;
+  return true;
+}
+
 function load() {
   const file = FILE();
   if (!existsSync(file)) return {};
@@ -114,7 +170,7 @@ export function listProjects() {
   // to the end, alphabetically by name.
   const order = loadOrder();
   const rank = (a) => { const i = order.indexOf(a.alias); return i === -1 ? Infinity : i; };
-  for (const p of Object.values(result)) p.iconFile = getProjectIconFile(p.alias) || '';
+  for (const p of Object.values(result)) { p.iconFile = getProjectIconFile(p.alias) || ''; p.iconOwn = getOwnIcon(p.alias) || null; }
   return Object.values(result).sort((a, b) => {
     const d = rank(a) - rank(b);
     return d !== 0 ? d : String(a.name).localeCompare(String(b.name));
@@ -127,7 +183,7 @@ export function getProject(alias) {
 
   // Check registered first
   const map = load();
-  if (map[key]) return { ...normalize(key, map[key]), iconFile: getProjectIconFile(key) || '' };
+  if (map[key]) return { ...normalize(key, map[key]), iconFile: getProjectIconFile(key) || '', iconOwn: getOwnIcon(key) || null };
 
   // Check auto-discovered
   if (config.projectsDir && existsSync(config.projectsDir)) {
@@ -136,7 +192,7 @@ export function getProject(alias) {
         if (entry.toLowerCase() === key) {
           const fullPath = join(config.projectsDir, entry);
           if (statSync(fullPath).isDirectory()) {
-            return { alias: key, path: fullPath, name: entry, iconFile: getProjectIconFile(key) || '' };
+            return { alias: key, path: fullPath, name: entry, iconFile: getProjectIconFile(key) || '', iconOwn: getOwnIcon(key) || null };
           }
         }
       }

@@ -1,38 +1,68 @@
 package mv.obitech.crundi.ui.workspace.terminal
 
+import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
-import mv.obitech.crundi.ui.components.CrundiTextField
-import mv.obitech.crundi.ui.icons.CrundiIcon
-import mv.obitech.crundi.ui.theme.CrundiColors
-import mv.obitech.crundi.ui.theme.CrundiType
-import mv.obitech.crundi.ui.theme.Dimens
+import mv.obitech.crundi.ui.ds.DsIconButton
+import mv.obitech.crundi.ui.ds.DsKeyTray
+import mv.obitech.crundi.ui.ds.DsRingSlots
+import mv.obitech.crundi.ui.ds.DsSplitButton
+import mv.obitech.crundi.ui.ds.LocalDsEnabled
+import mv.obitech.crundi.ui.ds.dsFocusRing
+import mv.obitech.crundi.ui.ds.dsPhone
+import mv.obitech.crundi.ui.theme.DsColors
+import mv.obitech.crundi.ui.theme.DsDimens
+import mv.obitech.crundi.ui.theme.DsTheme
+import mv.obitech.crundi.ui.theme.DsType
 
 /** The keys of the web's term-key buttons, as bytes for the PTY (termSendKey's keyMap). */
 object TermKeyMap {
@@ -52,142 +82,202 @@ object TermKeyMap {
     }
 }
 
+/** What the hold ring's slot `slot` (an index of DsRingSlots) sends: its key name through TermKeyMap. */
+fun termRingBytes(slot: Int, appCursor: Boolean): String = TermKeyMap.bytes(DsRingSlots[slot].send, appCursor)
+
 /**
- * The keyboard tools panel (#term-tool-panel, mobile): Esc / Tab / Shift-Tab;
- * the Ctrl grid (C, Z, A, E, D, L, and Space across both columns); the d-pad
- * with Home, End and Enter; and Layout, which switches the workbench between
- * swipe columns and the stack. [onKey] gets the web's key names ([TermKeyMap]).
+ * What Send sends for the field's `text`: an empty Send is Enter; text goes
+ * as a whole line, several lines as one bracketed paste when the program
+ * asked for that (so the first newline does not run it).
  */
-@Composable
-fun TermToolPanel(onKey: (String) -> Unit, onLayout: (() -> Unit)?, columns: Boolean = true, modifier: Modifier = Modifier) {
-    Column(
-        modifier
-            .fillMaxWidth()
-            .shadow(12.dp, Dimens.Shape)
-            .background(CrundiColors.BgSecondary, Dimens.Shape)
-            .border(Dimens.Hairline, CrundiColors.Border, Dimens.Shape)
-            .padding(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                ToolKey("Esc", w = 52.dp) { onKey("Escape") }
-                ToolKey("Tab", w = 52.dp) { onKey("Tab") }
-                ToolKey("⇧Tab", w = 52.dp) { onKey("shift+tab") }
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                for (pair in listOf("c" to "z", "a" to "e", "d" to "l")) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    ToolKey("Ctrl+" + pair.first.uppercase(), w = 60.dp) { onKey("ctrl+" + pair.first) }
-                    ToolKey("Ctrl+" + pair.second.uppercase(), w = 60.dp) { onKey("ctrl+" + pair.second) }
-                }
-                ToolKey("Space", w = 124.dp) { onKey("Space") }
-            }
-            Spacer(Modifier.weight(1f))
-            // The d-pad: Home (two cells) End / . Up . / Left Enter Right / . Down .
-            val c = 48.dp
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { ToolKey("Home", w = c * 2 + 4.dp) { onKey("Home") }; ToolKey("End", w = c) { onKey("End") } }
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { Spacer(Modifier.width(c)); ToolKey("▲", w = c) { onKey("ArrowUp") } }
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    ToolKey("◀", w = c) { onKey("ArrowLeft") }
-                    ToolKey("Enter", w = c) { onKey("Enter") }
-                    ToolKey("▶", w = c) { onKey("ArrowRight") }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { Spacer(Modifier.width(c)); ToolKey("▼", w = c) { onKey("ArrowDown") } }
-            }
-        }
-        if (onLayout != null) ToolKey("Layout", icon = "columns", active = columns, modifier = Modifier.fillMaxWidth(), onClick = onLayout)
+fun termSubmitBytes(text: String, bracketedPaste: Boolean): String = when {
+    text.isEmpty() -> TermKeys.ENTER
+    bracketedPaste && text.contains('\n') -> "\u001b[200~$text\u001b[201~\r"
+    else -> text + TermKeys.ENTER
+}
+
+/**
+ * Whether the key tray is open: one setting for the device, as the web's
+ * crundi_term_keys, so opening it on one terminal opens it on every one.
+ * Kept in SharedPreferences and held in one state while the app runs.
+ */
+object TermTrayPref {
+    private const val FILE = "crundi.terminal"
+    private const val KEY = "keys.open"
+    private var held: MutableState<Boolean>? = null
+
+    private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+
+    /** The open state, read from the device's preferences the first time. */
+    fun state(ctx: Context): MutableState<Boolean> = held ?: mutableStateOf(prefs(ctx).getBoolean(KEY, false)).also { held = it }
+
+    fun set(ctx: Context, open: Boolean) {
+        state(ctx).value = open
+        prefs(ctx).edit().putBoolean(KEY, open).apply()
     }
 }
 
-/** One .term-tool-btn: 32 dp high, mono 11 sp bold, lit while it is on. */
-@Composable
-private fun ToolKey(label: String, w: Dp? = null, icon: String? = null, active: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Row(
-        modifier
-            .then(if (w != null) Modifier.width(w) else Modifier)
-            .height(32.dp)
-            .clip(Dimens.ShapeSm)
-            .background(if (active) CrundiColors.Accent else CrundiColors.BgPrimary)
-            .border(Dimens.Hairline, if (active) CrundiColors.Accent else CrundiColors.Border, Dimens.ShapeSm)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 5.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val c = if (active) Color.White else CrundiColors.TextPrimary
-        if (icon != null) { CrundiIcon(icon, size = 14.dp, tint = c); Spacer(Modifier.width(6.dp)) }
-        Text(label, style = CrundiType.Code.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = c), maxLines = 1)
-    }
-}
-
-/** A file going up from the input bar's paperclip (.term-upload). */
+/** A file going up from the foot's paperclip (the web's .term-upload). */
 data class TermUpload(val name: String, val done: Long, val total: Long)
 
+/** The field's text: Geist Mono 12 / 18, as the web's .shl-tin__text. */
+private val FieldText = DsType.Body.copy(fontFamily = DsType.Mono, fontSize = 12.sp, lineHeight = 18.sp)
+
+/** The field's least height (the web's min-height 20) and the room between it and the tools row. */
+private val FieldMin = DsDimens.S5
+private val FieldGap = DsDimens.S1
+
 /**
- * The terminal's input bar (#term-input-bar): the keyboard tools toggle, the
- * text box (grows up to five lines), attach (uploads to crundi_attachments
- * and puts the path into the text), and Send. Typed text goes as a whole
- * line on Send, as on the web; an empty Send is Enter.
+ * A terminal's own input, at its panel's foot (the build spec's 3.7, the
+ * web's .shl-tin), in the design system's look whatever theme is round it.
+ * From the top: the key tray while it is open (`toolsOpen`, the 17 keys in
+ * their three groups; `onKey` gets a key's name for TermKeyMap); the upload
+ * progress row while a file goes up (name, bar, percent); then the composer:
+ * the field ("Type to this terminal", Geist Mono 12, growing to
+ * `maxFieldHeight` and then scrolling) over the tools row: Key tools (the
+ * keyboard, lit while the tray is open), Attach (uploads to
+ * crundi_attachments; while a file goes up it waits), and Send as the split
+ * button's plain half. An empty Send is Enter (the caller's `onSend`).
+ *
+ * The phone's Enter key makes a new line in the field, as today; a hardware
+ * keyboard's Ctrl Enter sends, as the web's default New line key (Shift
+ * Enter) leaves it. `enabled = false` (the process ended) disables the whole
+ * foot at 40%.
+ *
+ * Android always has the key tools (Q1: they follow the device, and Android
+ * is a touch device at any width), so there is no "Ctrl Enter sends" hint.
+ * On the phone (a window 640 or less) the foot is on --bg0, as the
+ * frameless panel; in a framed panel on --bg1. A hairline on top either way.
  */
 @Composable
 fun TermInputBar(
     text: String,
     onText: (String) -> Unit,
     onSend: () -> Unit,
+    onKey: (String) -> Unit,
     toolsOpen: Boolean,
     onTools: () -> Unit,
     onAttach: (() -> Unit)?,
     upload: TermUpload? = null,
     enabled: Boolean = true,
+    maxFieldHeight: Dp = Dp.Unspecified,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier.fillMaxWidth().background(CrundiColors.BgSecondary)) {
-        Box(Modifier.fillMaxWidth().height(Dimens.Hairline).background(CrundiColors.Border))
-        if (upload != null) {
-            Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(upload.name, style = CrundiType.Small, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
-                val f = if (upload.total > 0) (upload.done.toFloat() / upload.total).coerceIn(0f, 1f) else 0f
-                Box(Modifier.width(90.dp).height(4.dp).clip(Dimens.ShapeSm).background(CrundiColors.BgTertiary)) {
-                    Box(Modifier.fillMaxWidth(f).height(4.dp).background(CrundiColors.Accent))
+    DsTheme {
+        val phone = dsPhone()
+        Column(
+            modifier
+                .fillMaxWidth()
+                .background(if (phone) DsColors.Bg0 else DsColors.Bg1)
+                .drawBehind { drawLine(DsColors.Line, Offset(0f, DsDimens.Hairline.toPx() / 2), Offset(size.width, DsDimens.Hairline.toPx() / 2), DsDimens.Hairline.toPx()) }
+                .padding(top = DsDimens.Hairline)
+                .alpha(if (enabled) 1f else DsDimens.DisabledAlpha),
+        ) {
+            CompositionLocalProvider(LocalDsEnabled provides enabled) {
+                // The tray's own padding (8) is the foot's: its keys line up with the composer under them.
+                if (toolsOpen) DsKeyTray(onKey = { if (enabled) onKey(it) })
+                Column(
+                    Modifier.padding(start = DsDimens.S2, end = DsDimens.S2, bottom = DsDimens.S2, top = if (toolsOpen) 0.dp else DsDimens.S2),
+                    verticalArrangement = Arrangement.spacedBy(DsDimens.S2),
+                ) {
+                    if (upload != null) UploadRow(upload)
+                    TermField(
+                        text, onText, onSend,
+                        enabled = enabled,
+                        maxHeight = maxFieldHeight,
+                    ) {
+                        DsIconButton("keyboard", "Key tools", onTools, on = toolsOpen, open = toolsOpen)
+                        if (onAttach != null) DsIconButton("paperclip", "Attach a file (uploads to crundi_attachments)", onAttach, enabled = upload == null)
+                        Spacer(Modifier.weight(1f))
+                        DsSplitButton("send", "Send to terminal", onSend, mainWidth = DsDimens.TinSendW)
+                    }
                 }
-                Text("${(f * 100).toInt()}%", style = CrundiType.Small.copy(color = CrundiColors.TextMuted))
             }
-        }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            BarButton("settings", "Keyboard tools", if (toolsOpen) BarLook.On else BarLook.Plain, onClick = onTools)
-            CrundiTextField(
-                text, onText,
-                placeholder = "Type here... (Send button)",
-                mono = true,
-                singleLine = false,
-                maxLines = 5,
-                modifier = Modifier.weight(1f),
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, autoCorrectEnabled = true, imeAction = ImeAction.Default),
-                keyboardActions = KeyboardActions.Default,
-            )
-            if (onAttach != null) BarButton("paperclip", "Attach a file", BarLook.Tertiary, enabled = upload == null, onClick = onAttach)
-            BarButton("send", "Send to terminal", BarLook.Accent, enabled = enabled, onClick = onSend)
         }
     }
 }
 
-private enum class BarLook { Plain, On, Tertiary, Accent }
-
-/** The bar's square 34 dp buttons (.term-tool-toggle, .term-attach-btn, .term-send-btn). */
+/** The upload progress row (the web's .term-upload): the name in 12 --t3, a 4 high bar twice its share, the percent in mono 12. */
 @Composable
-private fun BarButton(icon: String, label: String, look: BarLook, enabled: Boolean = true, onClick: () -> Unit) {
-    val bg = when (look) { BarLook.Plain -> CrundiColors.BgPrimary; BarLook.Tertiary -> CrundiColors.BgTertiary; BarLook.On, BarLook.Accent -> CrundiColors.Accent }
-    val border = when (look) { BarLook.On, BarLook.Accent -> CrundiColors.Accent; else -> CrundiColors.Border }
-    val tint = when (look) { BarLook.On, BarLook.Accent -> Color.White; else -> CrundiColors.TextSecondary }
-    Box(
+private fun UploadRow(u: TermUpload) {
+    val f = if (u.total > 0) (u.done.toFloat() / u.total).coerceIn(0f, 1f) else 0f
+    val pct = "${(f * 100).toInt()}%"
+    Row(
+        Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = "Uploading ${u.name}, $pct" },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(DsDimens.S2),
+    ) {
+        Text(u.name, style = DsType.Meta, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Box(Modifier.weight(2f).height(DsDimens.S1).clip(DsDimens.ShapeKbd).background(DsColors.Bg3)) {
+            Box(Modifier.fillMaxWidth(f).fillMaxHeight().background(DsColors.T2))
+        }
+        Text(pct, style = DsType.Meta.merge(DsType.Figures), textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.widthIn(min = DsDimens.S8))
+    }
+}
+
+/**
+ * The composer box of a terminal's foot (DsComposerField's look, the web's
+ * .shl-tin__box): radius 12 on --bg2 with a --line-2 hairline, padding 8 4 4
+ * 12; the mono field on top, 4 above the tools row. The field grows with its
+ * lines up to `maxHeight` (40% of the screen when not given), then scrolls.
+ * In focus the box takes the focus outline.
+ */
+@Composable
+private fun TermField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    onSend: () -> Unit,
+    enabled: Boolean,
+    maxHeight: Dp,
+    bar: @Composable RowScope.() -> Unit,
+) {
+    val src = remember { MutableInteractionSource() }
+    val focused by src.collectIsFocusedAsState()
+    val screen = (LocalConfiguration.current.screenHeightDp * DsDimens.ComposerMaxShare).dp
+    val tallest = (if (maxHeight.isSpecified) maxHeight else screen).coerceAtLeast(FieldMin)
+    Column(
         Modifier
-            .padding(bottom = 3.dp)
-            .size(38.dp)
-            .clip(Dimens.ShapeSm)
-            .background(if (enabled) bg else bg.copy(alpha = 0.5f))
-            .border(Dimens.Hairline, border, Dimens.ShapeSm)
-            .clickable(enabled = enabled, onClickLabel = label, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) { CrundiIcon(icon, size = 17.dp, tint = if (enabled) tint else tint.copy(alpha = 0.5f), contentDescription = label) }
+            .fillMaxWidth()
+            .dsFocusRing(focused && enabled, DsDimens.ShapeComposer)
+            .background(DsColors.Bg2, DsDimens.ShapeComposer)
+            .border(DsDimens.Hairline, DsColors.Line2, DsDimens.ShapeComposer)
+            // The hairline lies outside the padding, as on the web.
+            .padding(DsDimens.Hairline)
+            .padding(start = DsDimens.S3, top = DsDimens.S2, end = DsDimens.S1, bottom = DsDimens.S1),
+        verticalArrangement = Arrangement.spacedBy(FieldGap),
+    ) {
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            enabled = enabled,
+            textStyle = FieldText,
+            cursorBrush = SolidColor(DsColors.T1),
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, autoCorrectEnabled = true, imeAction = ImeAction.Default),
+            keyboardActions = KeyboardActions.Default,
+            interactionSource = src,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = FieldMin, max = tallest)
+                // A hardware keyboard's Ctrl Enter sends; Enter alone is a new line.
+                .onPreviewKeyEvent { e ->
+                    if (e.type == KeyEventType.KeyDown && (e.key == Key.Enter || e.key == Key.NumPadEnter) && (e.isCtrlPressed || e.isMetaPressed)) {
+                        if (enabled) onSend()
+                        true
+                    } else false
+                }
+                .semantics { contentDescription = "Type to this terminal" },
+            decorationBox = { inner ->
+                Box {
+                    if (value.isEmpty()) Text("Type to this terminal", style = FieldText.copy(color = DsColors.T3), maxLines = 1)
+                    inner()
+                }
+            },
+        )
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(DsDimens.ComposerBarGap),
+            content = bar,
+        )
+    }
 }

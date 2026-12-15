@@ -3,6 +3,7 @@ package mv.obitech.crundi.screens
 import androidx.compose.runtime.CompositionLocalProvider
 import mv.obitech.crundi.ui.shell.CrundiApp
 import mv.obitech.crundi.ui.shell.Host
+import mv.obitech.crundi.ui.shell.LocalAppServices
 import mv.obitech.crundi.ui.workbench.LocalWorkbenchStore
 import mv.obitech.crundi.ui.workbench.Mosaic
 import mv.obitech.crundi.ui.workbench.PaneKind
@@ -33,7 +34,7 @@ class WorkbenchScreens : LiveScreenshotTest() {
         val store = WorkbenchStore.memory().also(seed)
         shootLive(name, FakeServices.shellData.copy(currentProject = project)) {
             CompositionLocalProvider(LocalWorkbenchStore provides store) {
-                CrundiApp(services = mv.obitech.crundi.ui.shell.LocalAppServices.current, host = Host.None, addMenuOpenAtStart = addMenu)
+                CrundiApp(services = LocalAppServices.current, host = Host.None)
             }
         }
     }
@@ -83,6 +84,6 @@ class WorkbenchScreens : LiveScreenshotTest() {
     @Test fun shellWorkbench() = app("shell-workbench")
 
     @Test fun noProject() = shootLive("shell-no-project", FakeServices.shellData.copy(currentProject = null, projects = emptyList())) {
-        CrundiApp(services = mv.obitech.crundi.ui.shell.LocalAppServices.current, host = Host.None)
+        CrundiApp(services = LocalAppServices.current, host = Host.None)
     }
 }

@@ -1,9 +1,12 @@
 /**
  * crundi-chat-page.js — the compact chat at /chat/<id> (src/chat-page.js).
  *
- * One conversation, full height, with a small header: back, the project's
- * mark, the chat's title, the project under it, a menu. It is what a chat
- * bubble on a phone shows.
+ * One conversation, full height, with a small header in the design system's
+ * chat panel header pattern (ds-ph): back, the project's picture, the chat's
+ * title, the state and project under it, "…". It is what a chat bubble on a
+ * phone shows. The "…" list (Q20 of docs/build/redesign-2.md) is a sheet on
+ * a phone and a menu in a wider window, through the shared CrundiDS
+ * (crundi-ds.js), with each row shown only where it applies.
  *
  * The conversation itself is not drawn here. window.CrundiChat (claude-chat.js)
  * does that, exactly as it does in the workbench; this file is the host it
@@ -299,24 +302,28 @@
     if (sig === askShown) return;
     askShown = sig;
     host.textContent = '';
-    host.className = asks.length ? 'on' : '';
+    host.classList.toggle('on', asks.length > 0);
     asks.forEach(function (r) {
       var run = r.kind === 'run';
       var card = document.createElement('div'); card.className = 'cp-ask-card';
       var add = function (cls, text) { var n = document.createElement('div'); n.className = cls; n.textContent = text; card.appendChild(n); return n; };
-      add('cp-ask-head', (run ? 'Run a command with ' : 'Release ') + r.secretName);
-      if (r.reason) add('cp-ask-why', r.reason);
-      if (run) { add('cp-ask-cmd', r.command); add('cp-ask-why', 'The value is bound to $' + r.envName + ' and never shown to Claude.'); }
-      else add('cp-ask-why', 'Claude will be able to read this value.');
+      add('cp-ask-head ds-t-label', (run ? 'Run a command with ' : 'Release ') + r.secretName);
+      if (r.reason) add('ds-t-desc', r.reason);
+      if (run) { add('cp-ask-cmd', r.command); add('ds-t-desc', 'The value is bound to $' + r.envName + ' and never shown to Claude.'); }
+      else add('ds-t-desc', 'Claude will be able to read this value.');
       var row = document.createElement('div'); row.className = 'cp-ask-row';
-      var btn = function (text, cls, fn) { var b = document.createElement('button'); b.type = 'button'; b.textContent = text; if (cls) b.className = cls; b.onclick = fn; row.appendChild(b); return b; };
+      var btn = function (text, cls, fn) { var b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.className = 'ds-btn' + (cls === 'go' ? ' ds-btn--primary' : ''); b.onclick = fn; row.appendChild(b); return b; };
       if (askArmed === r.id) {
+        // The shared field (ds-field): its focus ring, colours and disabled look.
+        var pinBox = document.createElement('label'); pinBox.className = 'ds-field';
         var pin = document.createElement('input');
+        pin.className = 'ds-field__input cp-pin';
         pin.setAttribute('inputmode', 'numeric'); pin.setAttribute('maxlength', '6'); pin.setAttribute('autocomplete', 'off');
         pin.placeholder = 'PIN'; pin.setAttribute('aria-label', '6-digit PIN');
         var lock = r.lock === 'passphrase' && SL ? 'passphrase' : 'pin';
-        if (lock === 'passphrase') { SL.field(pin, 'passphrase', r.secretName); pin.className = 'pass'; }
-        row.appendChild(pin);
+        if (lock === 'passphrase') { SL.field(pin, 'passphrase', r.secretName); pin.className = 'ds-field__input'; }
+        pinBox.appendChild(pin);
+        row.appendChild(pinBox);
         var unlock = function () {
           var v = lock === 'passphrase' ? String(pin.value || '') : String(pin.value || '').trim();
           if (lock === 'passphrase' ? !SL.lockOk('passphrase', v) : !/^[0-9]{6}$/.test(v)) { askError = lock === 'passphrase' ? 'Enter the passphrase' : 'Enter a 6-digit PIN'; drawAsks(); return; }
@@ -343,7 +350,7 @@
       }
       card.appendChild(row);
       if (askArmed === r.id && canAllow(r)) card.appendChild(CS.allowRow(askAllow));
-      if (askArmed === r.id && askError) add('cp-ask-err', askError);
+      if (askArmed === r.id && askError) add('cp-ask-err ds-t-desc', askError);
       host.appendChild(card);
     });
   }
@@ -379,6 +386,8 @@
     // The whole workbench, every few seconds: what the server says this
     // chat is doing (Catching up). Read only while a turn shows at work.
     es.addEventListener('state', function (e) {
+      // Who is looking (the server sends it with every state): for the collaborator tag. Read until known.
+      if (!viewerRole) { try { var r = JSON.parse(e.data).role; if (r) { viewerRole = r === 'collaborator' ? 'collaborator' : 'owner'; paintHead(); } } catch (x) { /* next push */ } }
       if (meta.state !== 'working') { serverState = null; return; }
       try {
         var d = JSON.parse(e.data), t = null, list = (d && d.terminals) || [];
@@ -401,9 +410,10 @@
   function toast(msg, type) {
     var el = $('cp-toast');
     el.textContent = String(msg || '');
-    el.className = 'on' + (type === 'error' ? ' error' : '');
+    el.classList.add('on');
+    el.classList.toggle('error', type === 'error');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { el.className = ''; }, 3200);
+    toastTimer = setTimeout(function () { el.classList.remove('on'); }, 3200);
   }
   /** Cover the chat with a plain statement, and at most one thing to do about it. */
   function note(title, text, action, onAction) {
@@ -437,43 +447,112 @@
   }
 
   // ─── Header ───
-  var meta = { title: '', project: '', state: '' };
-  var STATE_WORDS = { working: 'Working', 'needs-input': 'Needs you', waiting: 'Waiting', idle: 'Ready' };
+  var meta = { title: '', project: '', state: '', exited: false };
+  // The state words of the panel header (Q12) and the dot of each state (Q4):
+  // needs input and waiting amber, working green with the live pulse (only
+  // while it works), idle green and still, an exited chat no dot.
+  var STATE_WORDS = { working: 'Working', 'needs-input': 'Needs input', waiting: 'Waiting' };
+  var STATE_DOTS = { working: 'ds-dot ds-dot--ok is-live', 'needs-input': 'ds-dot ds-dot--warn', waiting: 'ds-dot ds-dot--warn', idle: 'ds-dot ds-dot--ok' };
+  // A project's two letters, by the one rule every client draws a project's
+  // picture with (the workbench's projectInitials, src/webapp-html.js): the
+  // first letters of its first two words, or the first two of a one-word
+  // name ("Atlas" AT, "dhivo-socials" DS), from its display name.
+  function letters(name) {
+    var raw = String(name || '');
+    var parts = raw.split(/[\s_.\-]+/).filter(Boolean);
+    var ini = '';
+    if (parts.length >= 2) ini = (parts[0][0] || '') + (parts[1][0] || '');
+    else if (parts.length === 1) ini = parts[0].slice(0, 2);
+    ini = ini.replace(/[^A-Za-z0-9]/g, '');
+    if (ini.length < 2) {
+      var an = raw.replace(/[^A-Za-z0-9]/g, '');
+      if (an) ini = an.slice(0, 2);
+    }
+    return (ini || '?').toUpperCase();
+  }
+  // The project as people see it: its display name (projectName, capability
+  // 'chat-project-name'), else its alias on an older server.
+  function projectLabel() { return meta.projectName || meta.project || ''; }
+  function setText(el, t) { if (el.textContent !== t) el.textContent = t; }
+  // Who is looking: 'owner' or 'collaborator', from the server's state push (unknown until it comes).
+  var viewerRole = '';
+  // ─── The plan pill ───
+  // The same states and words as the workbench's chat header (planTagFor in
+  // src/webapp-html.js) and Android's DsPlanPill: Planning while Claude works
+  // one out (a plain pill), Plan with its state when there is one to read (a
+  // button that opens it). Drawn only when the state changes.
+  function planTagFor() {
+    var st = meta.planStatus || '';
+    if (st === 'proposed') return { cls: 'proposed', label: 'Plan', read: true, title: 'Plan awaiting your approval: click to read it' };
+    if (st === 'executing') return { cls: 'executing', label: 'Plan', read: true, title: 'Approved plan: click to read it' };
+    if (st === 'rejected') return { cls: 'rejected', label: 'Plan', read: true, title: 'Plan sent back for revision: click to read it' };
+    if (meta.permissionMode === 'plan') return { cls: 'planning', label: 'Planning', read: false, title: 'Plan mode: Claude is working one out' };
+    return null;
+  }
+  function paintPlan() {
+    var slot = $('cp-plan-slot'), p = planTagFor(), sig = p ? p.cls : '';
+    // Where the pill is not drawn (the phone's "…" sheet, the pill folded), Planning is the sheet's first line, in the
+    // pill's own words, as the workbench's sheet has it (F334); a plan to read has its "Show the plan" row instead.
+    var info = $('cp-plan-info'), say = p && !p.read ? p.title : '';
+    if (info) { if (info.textContent !== say) info.textContent = say; if (info.hidden !== !say) info.hidden = !say; }
+    if (slot.getAttribute('data-st') === sig) return;
+    slot.setAttribute('data-st', sig);
+    slot.textContent = '';
+    if (!p) return;
+    var pill = document.createElement(p.read ? 'button' : 'span');
+    if (p.read) { pill.type = 'button'; pill.setAttribute('aria-label', 'Show the plan'); pill.onclick = function (e) { e.stopPropagation(); if (view && view.togglePlan) view.togglePlan(); }; }
+    // A header tool (ds-ph__tool): shown wider than a phone, folded under 640 with the others, where the "…"
+    // sheet's "Show the plan" row stands for it, as on the workbench and Android.
+    pill.className = 'ds-pill ds-pill--plan is-' + p.cls + ' ds-ph__tool';
+    pill.title = p.title;
+    var dot = document.createElement('span'); dot.className = 'ds-dot'; dot.setAttribute('aria-hidden', 'true');
+    pill.appendChild(dot);
+    pill.appendChild(document.createTextNode(p.label));
+    slot.appendChild(pill);
+  }
   function paintHead() {
-    $('cp-title').textContent = meta.title || 'Chat';
+    var t = $('cp-title');
+    setText(t, meta.title || 'Chat');
+    t.title = meta.title || 'Chat';
     // A title the person typed is marked as theirs (Claude leaves it alone).
-    $('cp-by').hidden = meta.titleBy !== 'person';
+    $('cp-by').hidden = meta.titleBy !== 'person' || t.hidden;
     document.title = (meta.title || 'Chat') + ' · Crundi';
-    var word = STATE_WORDS[meta.state] || '';
+    setText($('cp-sheet-t'), meta.title || 'Chat');
+    var word = meta.exited ? 'Exited' : (STATE_WORDS[meta.state] || '');
     // A chat on one of the owner's PCs says which, and when that PC is away.
     // ...and while its changes are being brought back (pc.pulling: started here, on another page or on the phone).
     // Said first, in few words: on a phone the line is cut at its end.
     var pc = meta.pc && meta.pc.name ? (meta.pc.pulling ? 'bringing back from ' : 'on ') + meta.pc.name + (meta.pc.online ? '' : ' · PC offline') : '';
-    $('cp-proj').textContent = [meta.project, pc, word].filter(Boolean).join(' · ');
-    $('cp-proj').classList.toggle('pc-off', !!(meta.pc && !meta.pc.online));
+    // A collaborator's chat, seen by the owner: whose it is (a collaborator is shown only their own chats).
+    var whose = meta.collabName && viewerRole === 'owner' ? meta.collabName : '';
+    setText($('cp-proj'), [projectLabel(), whose, pc, word].filter(Boolean).join(' · '));
+    var projTip = whose ? whose + '\u2019s chat (outside collaborator). You can type here; it runs in their sandbox and counts toward their tokens.' : '';
+    if ($('cp-proj').title !== projTip) $('cp-proj').title = projTip;
+    paintPlan();
+    var dot = $('cp-dot'), dc = meta.exited ? '' : (STATE_DOTS[meta.state] || '');
+    if (dot.className !== (dc || 'ds-dot')) dot.className = dc || 'ds-dot';
+    dot.hidden = !dc;
     paintPc();
-    $('cp-dot').className = meta.state || '';
-    var m = meta.mark;
-    if (m) {
-      var mark = $('cp-mark'), pic = m.icon ? markIcon(m.icon) : '';
-      if (pic) {
-        // The project's own icon. Only touched when it is a different one:
-        // this runs on every change of state.
-        if (mark.getAttribute('data-icon') !== pic) {
-          mark.textContent = '';
-          var img = document.createElement('img');
-          img.alt = ''; img.src = pic;
-          mark.appendChild(img);
-          mark.setAttribute('data-icon', pic);
-          mark.style.background = 'var(--bg-primary)';
-        }
-      } else {
-        mark.removeAttribute('data-icon');
-        mark.textContent = m.initials;
-        mark.style.background = 'linear-gradient(135deg,' + m.color + ',' + m.colorDeep + ')';
-      }
-    }
+    paintMark();
+    paintRows();
     bridge('chatState', JSON.stringify({ id: sid, title: meta.title, project: meta.project, state: meta.state, mark: meta.mark || null }));
+  }
+  // The project's picture (ds-pic): its own icon or the one found in its
+  // folder, through the address the server gives (it changes with the
+  // picture), else its two letters. Only touched when it changes: this runs
+  // on every change of state.
+  function paintMark() {
+    var mark = $('cp-mark'), m = meta.mark || {};
+    var pic = m.icon ? markIcon(m.icon) : '';
+    var key = pic ? 'i:' + pic : 'l:' + letters(projectLabel());
+    if (mark.getAttribute('data-shown') === key) return;
+    mark.setAttribute('data-shown', key);
+    mark.textContent = '';
+    if (pic) {
+      var img = document.createElement('img');
+      img.className = 'ds-pic__img'; img.alt = ''; img.src = pic;
+      mark.appendChild(img);
+    } else mark.textContent = letters(projectLabel());
   }
   // The project's icon, fetched once per address as this page's login. The
   // address changes when the file does. Until it arrives, and for good if it
@@ -499,8 +578,15 @@
       meta.titleBy = s.titleBy || '';
       // A collaborator's chat (theirs, or one the owner is looking at): Claude does not name those.
       meta.collaborator = !!s.collaborator;
+      // Whose chat it is, for the owner looking at a collaborator's (the line under the title says so, as the
+      // workbench's header does); and the plan's state, for the pill.
+      meta.collabName = s.collaborator ? (s.collaborator.name || 'Collaborator') : '';
+      meta.planStatus = s.planStatus || '';
+      meta.permissionMode = s.permissionMode || '';
       meta.project = s.project || '';
-      meta.state = s.status === 'exited' ? '' : (s.agentState || '');
+      meta.projectName = s.projectName || '';
+      meta.exited = s.status === 'exited';
+      meta.state = meta.exited ? '' : (s.agentState || '');
       meta.mark = s.mark || null;
       meta.pc = s.where && s.pc ? s.pc : null;
       paintHead();
@@ -517,30 +603,41 @@
     if (active && view) bridge('seen', sid);
     wsSend({ type: 'presence', active: active, engaged: active, project: meta.project || '' });
   }
-  // The reconnecting line under the header (see #cp-conn in chat-page.js).
-  // 'on' shows it after a short wait, 'back' flashes green if it was showing.
-  var connShowing = false, connBackTimer = null;
+  // The reconnecting line at the header's foot (ds-reconn, see #cp-conn in
+  // chat-page.js). It waits a moment, so a blip shows nothing; then it sweeps
+  // amber while it tries (a live state: only while reconnecting), is a still
+  // red line while the device is offline, and is green once when it is back,
+  // fading in 1.6 s, then hidden. The words are for screen readers.
+  var connShowing = false, connPainted = false, connWait = null, connBackTimer = null;
+  function connSay(t) { var say = $('cp-conn-say'); if (say && say.textContent !== t) say.textContent = t; }
+  function connPaint() {
+    var el = $('cp-conn');
+    var offline = navigator.onLine === false;
+    el.className = 'ds-reconn ' + (offline ? 'is-off' : 'is-busy');
+    el.hidden = false;
+    connPainted = true;
+    connSay(offline ? 'This device is offline.' : 'Reconnecting');
+  }
   function connLine(state) {
     var el = $('cp-conn');
     if (!el) return;
-    var say = el.querySelector('span');
     clearTimeout(connBackTimer);
     if (state === 'on') {
-      var offline = navigator.onLine === false;
-      el.className = offline ? 'on offline' : 'on';
-      connShowing = true;
-      if (say) say.textContent = offline ? 'This device is offline.' : 'Reconnecting';
+      if (connPainted) { connPaint(); return; }
+      if (!connShowing) { connShowing = true; clearTimeout(connWait); connWait = setTimeout(connPaint, 1200); }
       return;
     }
-    // Shown only once the CSS delay has passed: a blip never painted it.
-    var painted = connShowing && getComputedStyle(el).opacity !== '0';
-    connShowing = false;
+    clearTimeout(connWait);
+    var painted = connPainted;
+    connShowing = false; connPainted = false;
     if (state === 'back' && painted) {
-      el.className = 'back';
-      if (say) say.textContent = 'Connected again.';
-      connBackTimer = setTimeout(function () { el.className = ''; }, 1700);
+      el.className = 'ds-reconn is-back';
+      el.hidden = false;
+      connSay('Connected again.');
+      connBackTimer = setTimeout(function () { el.hidden = true; el.className = 'ds-reconn'; }, 1700);
     } else {
-      el.className = '';
+      el.hidden = true;
+      el.className = 'ds-reconn';
     }
   }
   window.addEventListener('offline', function () { if (connShowing) connLine('on'); });
@@ -591,7 +688,8 @@
           fb.hidden = false;
           fb.onclick = function () { openMain('/#factory-run=' + encodeURIComponent(runId)); };
         }
-        if (msg.session) { meta.state = msg.session.status === 'exited' ? '' : (msg.session.state || ''); if (msg.session.title && !meta.title) meta.title = msg.session.title; if (msg.session.where && msg.session.pc) meta.pc = msg.session.pc; paintHead(); }
+        if (msg.session) { meta.factory = !!(msg.session.factory && msg.session.factory.runId); }
+        if (msg.session) { meta.exited = msg.session.status === 'exited'; meta.state = meta.exited ? '' : (msg.session.state || ''); if (msg.session.title && !meta.title) meta.title = msg.session.title; if (msg.session.where && msg.session.pc) meta.pc = msg.session.pc; paintHead(); }
       }
       if (msg.type === 'ui-event') {
         view.applyEvent(msg.event);
@@ -599,8 +697,8 @@
         if (ev.type === 'delta') streamingNow = true;
         else if (ev.type === 'patch' && ev.patch && ev.patch.streaming === false) streamingNow = false;
         else if (ev.type === 'state' && ev.state !== 'working') streamingNow = false;
-        if (ev.type === 'state' && typeof ev.state === 'string') { meta.state = ev.state; paintHead(); }
-        if (ev.type === 'exit') { meta.state = ''; paintHead(); }
+        if (ev.type === 'state' && typeof ev.state === 'string') { meta.state = ev.state; meta.exited = false; paintHead(); }
+        if (ev.type === 'exit') { meta.state = ''; meta.exited = true; paintHead(); }
         // A new title arrives as a change to the session's details; the list
         // has the whole of it, long form included.
         if (ev.type === 'meta' && ev.pc) { meta.pc = ev.pc; paintHead(); }
@@ -655,7 +753,8 @@
   }, 2000);
 
   // ─── Buttons ───
-  $('cp-back').onclick = function () {
+  var DS = window.CrundiDS || null;
+  function back() {
     // A file being shown is what is in front: back puts that away first.
     if (fileShown) { closeFile(); return; }
     if (bridge('close') !== undefined) return;
@@ -663,25 +762,39 @@
     // move the main page through its history instead.
     if (framed) { try { window.top.postMessage({ type: 'crundi-chat-close' }, location.origin); } catch (e) { /* fine */ } return; }
     if (history.length > 1) history.back(); else location.href = '/';
-  };
+  }
+  $('cp-back').onclick = back;
+  // In the phone app's bubble, Back puts the bubble away, and says so.
+  var inBubble = !!(native && typeof native.close === 'function');
+  if (inBubble) { $('cp-back').title = 'Put the bubble away'; $('cp-back').setAttribute('aria-label', 'Put the bubble away'); }
+
   // Renaming is done in the header itself: the title becomes a box to type
   // in. A dialog would be the obvious way, and a web view inside an app
   // shows none unless the app builds one, so the obvious way does nothing.
   function renameHere() {
     var t = $('cp-title');
-    if (t.querySelector('input')) return;
+    if (t.hidden) return;
+    // The shared field (ds-field) takes the title's place for as long as it
+    // is being typed in: its focus ring is drawn outside it, where the title
+    // (which cuts what overflows it) would hide it.
+    var field = document.createElement('label');
+    field.className = 'ds-field cp-rename';
     var box = document.createElement('input');
+    box.className = 'ds-field__input';
     box.value = meta.title || '';
     box.setAttribute('aria-label', 'Chat name');
     box.setAttribute('maxlength', '80');
-    box.style.cssText = 'width:100%;font:inherit;font-weight:650;color:var(--text-primary);background:var(--bg-primary);border:1px solid var(--accent);border-radius:6px;padding:2px 6px;';
-    t.textContent = '';
-    t.appendChild(box);
+    field.appendChild(box);
+    t.hidden = true;
+    $('cp-by').hidden = true;
+    t.parentNode.insertBefore(field, t);
     var done = false;
     var finish = function (save) {
       if (done) return;
       done = true;
       var next = String(box.value || '').trim();
+      field.remove();
+      t.hidden = false;
       paintHead();
       if (!save || !next || next === meta.title) return;
       apiFetch('/api/ui-sessions/' + encodeURIComponent(sid) + '/rename', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: next }) })
@@ -689,27 +802,141 @@
         .then(function (d) { if (d && d.ok === false) toast(d.error || 'Could not rename it', 'error'); else loadMeta(); })
         .catch(function () { toast('Could not rename it', 'error'); });
     };
-    box.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); finish(true); } if (e.key === 'Escape') finish(false); });
+    box.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); finish(true); } if (e.key === 'Escape') { e.stopPropagation(); finish(false); } });
     box.addEventListener('blur', function () { finish(true); });
     setTimeout(function () { try { box.focus(); box.select(); } catch (e) { /* not focusable yet */ } }, 30);
   }
 
-  var menu = $('cp-menu'), hasPlan = false;
+  // ─── What the server can do ───
+  // Asked once: 'chat-aside' (Ask on the side). An older server, or one
+  // that cannot be asked, has none, and the row is not shown.
+  var caps = null;
+  function loadCaps() {
+    return apiFetch('/api/handshake').then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+      caps = (d && d.server && d.server.capabilities) || [];
+      paintRows();
+    }).catch(function () { caps = []; });
+  }
+  function can(name) { return !!caps && caps.indexOf(name) >= 0; }
+
+  // ─── The "…" list ───
+  // One list (Q20), drawn twice by chat-page.js: #cp-sheet for a phone,
+  // #cp-menu wider. Each row is shown only where it applies. Secrets is a
+  // header button where there is room, so it is a row only where that
+  // button is folded away (the phone).
+  var hasPlan = false, parkOk = true;
+  // The one phone breakpoint (docs/build/redesign-2.md 2.1), written once: the
+  // stylesheet's rules are this query and its inverse, so no width (a zoomed
+  // page at 640.5) falls between them.
+  var PHONE_MQ = '(max-width: 640px)';
+  var phoneMq = window.matchMedia ? window.matchMedia(PHONE_MQ) : null;
+  function isWide() { return !!phoneMq && !phoneMq.matches; }
+  function rows(act) { return Array.prototype.slice.call(document.querySelectorAll('#cp-menu [data-do="' + act + '"], #cp-sheet [data-do="' + act + '"]')); }
+  function rowText(act, text) { rows(act).forEach(function (r) { var t = r.querySelector('.cp-row-t'); if (t && t.textContent !== text) t.textContent = text; }); }
+  function rowValue(act, text) { rows(act).forEach(function (r) { var v = r.querySelector('.cp-row-v'); if (v && v.textContent !== text) v.textContent = text; }); }
+  function showRow(act, on) { rows(act).forEach(function (r) { if (r.hidden === !!on) r.hidden = !on; }); var sep = document.querySelector('#cp-menu [data-sep="' + act + '"]'); if (sep) sep.hidden = !on; }
+  function folded(el) { return !el || el.hidden || getComputedStyle(el).display === 'none'; }
+  function paintRows() {
+    var running = !meta.exited;
+    showRow('plan', hasPlan);
+    showRow('rename', true);
+    // "Let Claude name it": offered for a title that is held (the person typed
+    // it, or it comes from a save that does not say who did). Not in a
+    // collaborator's chat: Claude names no chat of theirs (the server refuses).
+    showRow('autotitle', (meta.titleBy === 'person' || meta.titleBy === 'unknown') && !meta.collaborator);
+    var csOk = !!(CS && CS.isSupported());
+    showRow('secrets', csOk && folded($('cp-secrets')));
+    // Text size is a header button where there is room, and a row where it is folded away.
+    showRow('textsize', folded($('cp-font')));
+    showRow('pull', !!(PP && meta.pc));
+    showRow('aside', can('chat-aside') && running);
+    showRow('stop', meta.state === 'working');
+    showRow('open', true);
+    showRow('away', inBubble);
+    // Put away (park): end its Claude now and keep it to resume later. The
+    // owner's alone (a collaborator's chats are never parked, the server
+    // answers 403), and only for a chat with a Claude to end.
+    showRow('park', !meta.collaborator && running && parkOk);
+    // A factory's chat lives as long as its run: the server refuses to close it.
+    showRow('close', !meta.factory);
+  }
+  var listOpen = null;   // the element of the list that is open
+  function openList() {
+    paintRows();
+    disarm();
+    if (!DS) return;
+    if (isWide()) { listOpen = $('cp-menu'); DS.openMenu($('cp-more'), listOpen, { align: 'end' }); }
+    else { listOpen = $('cp-sheet'); DS.openSheet(listOpen); }
+    // Whose the title is may have changed elsewhere (renamed on another page): asked afresh as the list opens.
+    loadMeta();
+  }
+  function closeList() {
+    if (!DS || !listOpen) return;
+    if (listOpen.id === 'cp-menu') DS.closeMenu(); else DS.closeSheet();
+    listOpen = null;
+  }
   $('cp-more').onclick = function (e) {
     e.stopPropagation();
-    menu.className = menu.className === 'on' ? '' : 'on';
-    menu.querySelector('[data-do="stop"]').disabled = meta.state !== 'working';
-    menu.querySelector('[data-do="plan"]').style.display = hasPlan ? '' : 'none';
-    paintAutoTitle();
-    // Whose the title is may have changed elsewhere (renamed on another page): asked afresh as the menu opens.
-    if (menu.className === 'on') loadMeta().then(paintAutoTitle);
+    if (listOpen && !listOpen.hidden) { closeList(); return; }
+    openList();
   };
-  // "Let Claude name it": offered for a title that is held (the person typed
-  // it, or it comes from a save that does not say who did). Not in a
-  // collaborator's chat: Claude names no chat of theirs (the server refuses).
-  function paintAutoTitle() {
-    menu.querySelector('[data-do="autotitle"]').style.display = (meta.titleBy === 'person' || meta.titleBy === 'unknown') && !meta.collaborator ? '' : 'none';
+  // Stop and Close ask for a second press (3 s), as the workbench's close does.
+  // A sheet is touched ('Tap again'); the menu of a wider window is clicked.
+  // While armed the row is drawn armed (is-armed in ds.css: --bad on --bad-dim).
+  var armed = '', armTimer = 0;
+  var ARMED_WORDS = { stop: 'again to stop Claude', close: 'again to close the chat' };
+  var ROW_WORDS = { stop: 'Stop Claude', close: 'Close chat' };
+  function armLook(act, on) {
+    rows(act).forEach(function (r) {
+      var t = r.querySelector('.cp-row-t');
+      var inSheet = r.classList.contains('ds-sheet__row');
+      var words = on ? (inSheet ? 'Tap ' : 'Click ') + ARMED_WORDS[act] : ROW_WORDS[act];
+      if (t && t.textContent !== words) t.textContent = words;
+      r.classList.toggle('is-armed', on);
+    });
   }
+  function disarm() {
+    clearTimeout(armTimer);
+    if (!armed) return;
+    var was = armed; armed = '';
+    armLook(was, false);
+  }
+  function arm(act) {
+    disarm();
+    armed = act;
+    armLook(act, true);
+    armTimer = setTimeout(disarm, 3000);
+  }
+  function onRow(e) {
+    var row = e.target && e.target.closest ? e.target.closest('[data-do]') : null;
+    if (!row) return;
+    var act = row.getAttribute('data-do');
+    if (ROW_WORDS[act] && armed !== act) {
+      // The first tap: the list stays open (the menu would close on a chosen item).
+      e.stopPropagation();
+      arm(act);
+      return;
+    }
+    disarm();
+    closeList();
+    if (act === 'open') openMain('/chat/' + encodeURIComponent(sid));
+    if (act === 'plan' && view && view.togglePlan) view.togglePlan();
+    if (act === 'rename') renameHere();
+    if (act === 'autotitle') letClaudeNameIt();
+    if (act === 'secrets' && CS) CS.open(sid);
+    if (act === 'pull') openPull();
+    if (act === 'aside') openAside();
+    if (act === 'stop') stopClaude();
+    if (act === 'textsize') openFontSheet();
+    if (act === 'park') parkChat();
+    // Puts the bubble away, whatever is shown in it (Back puts a shown file away first).
+    if (act === 'away') bridge('close');
+    if (act === 'close') closeChat();
+  }
+  $('cp-menu').addEventListener('click', onRow);
+  $('cp-sheet').addEventListener('click', onRow);
+  if (phoneMq && phoneMq.addEventListener) phoneMq.addEventListener('change', function () { closeList(); paintRows(); });
+
   function letClaudeNameIt() {
     apiFetch('/api/ui-sessions/' + encodeURIComponent(sid) + '/auto-title', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
       .then(function (r) { return r.json(); })
@@ -720,20 +947,175 @@
       })
       .catch(function () { toast('Could not give the title back to Claude', 'error'); });
   }
-  document.addEventListener('click', function () { menu.className = ''; });
-  menu.onclick = function (e) {
-    var act = e.target && e.target.getAttribute && e.target.getAttribute('data-do');
-    if (act === 'open') openMain('/chat/' + encodeURIComponent(sid));
-    if (act === 'plan' && view && view.togglePlan) view.togglePlan();
-    if (act === 'rename') renameHere();
-    if (act === 'autotitle') letClaudeNameIt();
-    if (act === 'secrets' && CS) CS.open(sid);
-    if (act === 'pull') openPull();
+  function stopClaude() {
+    apiFetch('/api/ui-sessions/' + encodeURIComponent(sid) + '/interrupt', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+      .then(function (r) { return r.json(); })
+      .then(function (d) { if (d && d.ok === false) toast(d.error || 'Could not stop Claude', 'error'); else toast('Stopped'); })
+      .catch(function () { toast('Could not stop Claude', 'error'); });
+  }
+  // The chat has left this page (closed, or put away): in the app's bubble the
+  // bubble goes too; in the main page's frame its Close does; else the page says so.
+  function goneFromHere(title, text) {
+    if (bridge('close') !== undefined) return;
+    if (framed) { try { window.top.postMessage({ type: 'crundi-chat-close' }, location.origin); } catch (e) { /* fine */ } return; }
+    note(title, text, 'Open Crundi', function () { openMain('/'); });
+  }
+  function parkChat() {
+    apiFetch('/api/panes/' + encodeURIComponent(sid) + '/park', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+      .then(function (r) {
+        // An older server without the route: say so, and stop offering it.
+        if (r.status === 404 || r.status === 405) { parkOk = false; paintRows(); return { ok: false, error: 'This server does not support putting a chat away. Update the server to use it.' }; }
+        return r.json();
+      })
+      .then(function (d) {
+        if (!d || d.ok === false) { toast((d && d.error) || 'Could not put it away', 'error'); return; }
+        goneFromHere('Put away', 'This chat is put away. Resume it from Crundi.');
+      })
+      .catch(function () { toast('Could not put it away', 'error'); });
+  }
+  function closeChat() {
+    apiFetch('/api/ui-sessions/' + encodeURIComponent(sid) + '/close', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+      .then(function (r) { return r.json().then(function (d) { return { status: r.status, d: d }; }, function () { return { status: r.status, d: null }; }); })
+      .then(function (x) {
+        // Refused (a factory's chat while its run is going): say why, keep it.
+        if (x.status === 409 || (x.d && x.d.ok === false)) { toast((x.d && x.d.error) || 'This chat cannot be closed right now.', 'error'); return; }
+        goneFromHere('Chat closed', 'You closed this chat.');
+      })
+      .catch(function () { toast('Could not close the chat', 'error'); });
+  }
+
+  // ─── Text size (641 and wider: "Aa" in the header) ───
+  // The same size store as the workbench (crundi_term_font, per chat; a
+  // change also becomes the default for new chats), so a chat is the same
+  // size here and there. Chat text scales by --cc-fs, as in the workbench.
+  var FONT_BASE = 13;
+  function fontStore() { try { return JSON.parse(localStorage.getItem('crundi_term_font') || '{}') || {}; } catch (e) { return {}; } }
+  function fontNow() {
+    var px = Number(fontStore()[sid]);
+    if (!px) { try { px = Number((JSON.parse(localStorage.getItem('crundi_font_default') || '{}') || {}).chat); } catch (e) { px = 0; } }
+    return px >= 9 && px <= 24 ? px : FONT_BASE;
+  }
+  function applyFont(px) {
+    $('cp-chat').style.setProperty('--cc-fs', String(px / FONT_BASE));
+    setText($('cp-font-now'), px + ' px');
+    setText($('cp-font-sheet-t'), 'Text size · ' + px + ' px');
+    rowValue('textsize', px + ' px');
+    // A− and A+ say the size they give, as the workbench's menu does.
+    Array.prototype.forEach.call(document.querySelectorAll('[data-font] .cp-font-v'), function (v) {
+      var dir = Number(v.parentNode.getAttribute('data-font'));
+      setText(v, Math.max(9, Math.min(24, px + dir)) + ' px');
+    });
+  }
+  function setFont(dir) {
+    var px = dir === 0 ? FONT_BASE : Math.max(9, Math.min(24, fontNow() + (dir < 0 ? -1 : 1)));
+    try {
+      var all = fontStore(); all[sid] = px; localStorage.setItem('crundi_term_font', JSON.stringify(all));
+      var def = JSON.parse(localStorage.getItem('crundi_font_default') || '{}') || {}; def.chat = px; localStorage.setItem('crundi_font_default', JSON.stringify(def));
+    } catch (e) { /* this page still shows it */ }
+    applyFont(px);
+  }
+  applyFont(fontNow());
+  $('cp-font').onclick = function (e) {
+    e.stopPropagation();
+    if (!DS) return;
+    var m = $('cp-font-menu');
+    if (!m.hidden) { DS.closeMenu(); return; }
+    applyFont(fontNow());
+    DS.openMenu($('cp-font'), m, { align: 'end' });
   };
+  $('cp-font-menu').addEventListener('click', function (e) {
+    var b = e.target && e.target.closest ? e.target.closest('[data-font]') : null;
+    if (!b) return;
+    var dir = Number(b.getAttribute('data-font'));
+    setFont(dir);
+    // A− and A+ leave the menu open to be pressed again; Reset closes it.
+    if (dir !== 0) e.stopPropagation();
+  });
+  // On a phone, where "Aa" is folded away: the "…" list's Text size row
+  // opens the same three as a sheet.
+  function openFontSheet() { if (!DS) return; applyFont(fontNow()); DS.openSheet($('cp-font-sheet')); }
+  $('cp-font-sheet').addEventListener('click', function (e) {
+    var b = e.target && e.target.closest ? e.target.closest('[data-font]') : null;
+    if (!b) return;
+    var dir = Number(b.getAttribute('data-font'));
+    setFont(dir);
+    if (dir === 0 && DS) DS.closeSheet();
+  });
+
+  // ─── Ask on the side (capability 'chat-aside') ───
+  // A question answered from the conversation so far, without adding to it,
+  // even while Claude is working. The phone app's sheet, in the same words.
+  var aside = { q: '', asking: false, answer: null, error: null, seq: 0 };
+  function asideDraw(focus) {
+    var host = $('cp-aside-body');
+    host.textContent = '';
+    var el = function (tag, cls, text, parent) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; (parent || host).appendChild(n); return n; };
+    var button = function (label, cls, fn, parent) { var b = el('button', 'ds-btn' + (cls ? ' ' + cls : ''), label, parent); b.type = 'button'; b.onclick = fn; return b; };
+    if (!aside.asking && aside.answer === null && aside.error === null) {
+      el('div', 'cp-aside-why ds-t-desc', 'Ask about this chat without adding to it. It is answered from the conversation so far, even while Claude is working.');
+      // The shared composer field (ds-composer): its focus ring and colours.
+      var comp = el('div', 'ds-composer');
+      var box = el('textarea', 'ds-composer__text', null, comp); box.value = aside.q; box.placeholder = 'Your question'; box.maxLength = 2000; box.setAttribute('aria-label', 'Your question');
+      var row = el('div', 'cp-aside-row');
+      button('Close', 'ds-btn--ghost', function () { DS.closeSheet(); }, row);
+      var go = button('Ask', 'ds-btn--primary', function () { askAside(box.value); }, row);
+      go.disabled = !box.value.trim();
+      box.addEventListener('input', function () { aside.q = box.value; go.disabled = !box.value.trim(); });
+      box.addEventListener('keydown', function (e) { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && box.value.trim()) { e.preventDefault(); askAside(box.value); } });
+      if (focus) setTimeout(function () { try { box.focus(); } catch (e) { /* not yet */ } }, 30);
+      return;
+    }
+    el('div', 'cp-aside-q ds-t-desc', aside.q);
+    if (aside.error !== null) el('div', 'cp-aside-err ds-t-desc', aside.error);
+    else if (aside.answer === null) {
+      // The shared spinner while it is asked, as Android's sheet (F305); it turns only while this line shows.
+      var w = el('div', 'cp-aside-wait ds-t-meta');
+      el('span', 'ds-spin', null, w);
+      el('span', null, 'Asking… this can take a few seconds', w);
+    } else {
+      // The answer as Markdown, drawn by the chat's own safe renderer (claude-chat.js escapes everything first),
+      // as Claude's words in the chat and Android's sheet (F305); plain text where the renderer is missing.
+      var mdf = window.CrundiChat && typeof window.CrundiChat.md === 'function' ? window.CrundiChat.md : null;
+      var a = el('div', 'cp-aside-a' + (mdf ? ' ds-md' : ''), mdf ? null : aside.answer);
+      if (mdf) {
+        a.innerHTML = mdf(aside.answer);
+        // A file path is a button in the chat (it opens the file there); here it is only words, shown as code.
+        a.querySelectorAll('.cc-path').forEach(function (n) { n.classList.remove('cc-path'); n.removeAttribute('title'); n.removeAttribute('data-path'); n.classList.add('ds-md__path'); });
+      }
+    }
+    var foot = el('div', 'cp-aside-row');
+    el('span', 'cp-aside-note ds-t-meta', 'Not added to the conversation', foot);
+    if (aside.answer !== null || aside.error !== null) button('Ask another', 'ds-btn--ghost', function () { var keep = aside.error !== null ? aside.q : ''; aside = { q: keep, asking: false, answer: null, error: null, seq: aside.seq }; asideDraw(true); }, foot);
+    button('Close', '', function () { DS.closeSheet(); }, foot);
+  }
+  function openAside() {
+    if (!DS) return;
+    if (!aside.asking) aside = { q: aside.answer === null && aside.error === null ? aside.q : '', asking: false, answer: null, error: null, seq: aside.seq };
+    asideDraw(true);
+    DS.openSheet($('cp-aside'));
+  }
+  function askAside(q) {
+    q = String(q || '').trim();
+    if (!q) return;
+    var mine = ++aside.seq;
+    aside = { q: q, asking: true, answer: null, error: null, seq: mine };
+    asideDraw(false);
+    apiFetch('/api/ui-sessions/' + encodeURIComponent(sid) + '/aside', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question: q }) })
+      .then(function (r) { if (r.status === 404 || r.status === 405) return { ok: false, error: 'This server does not support side questions. Update the server to use it.' }; return r.json(); })
+      .then(function (d) {
+        if (aside.seq !== mine) return;
+        aside.asking = false;
+        if (d && d.ok && typeof d.answer === 'string') aside.answer = d.answer; else aside.error = (d && d.error) || 'No answer';
+        asideDraw(false);
+      })
+      .catch(function () { if (aside.seq !== mine) return; aside.asking = false; aside.error = 'Could not ask: check the connection and try again.'; asideDraw(false); });
+  }
+
   // ─── Bring changes back from the PC this chat runs on ───
   // The same dialog as the workbench's (crundi-pc-pull.js): what would come,
   // what stays there, the transfer with Cancel, and where it went. "Open the
-  // folder" goes to the main page, which shows it in Files.
+  // folder" goes to the main page, which shows it in Files. A row in the "…"
+  // list.
   var PP = window.CrundiPcPull || null;
   if (PP) {
     PP.configure({
@@ -744,32 +1126,28 @@
   function openPull() { if (PP && meta.pc) PP.open(sid, { pcName: meta.pc.name || '' }); }
   function paintPc() {
     var on = !!(PP && meta.pc);
-    var b = $('cp-pc');
     var busy = on && !!meta.pc.pulling;
-    b.className = 'cp-btn' + (on ? ' ok' : '') + (on && !meta.pc.online ? ' off' : '') + (busy ? ' busy' : '');
-    var label = busy ? 'Bringing changes back from ' + (meta.pc.name || 'the PC') + ': see how far it is' : on ? 'Bring changes back from ' + (meta.pc.name || 'the PC') : 'Bring changes back';
-    b.title = label; b.setAttribute('aria-label', label);
-    var item = menu.querySelector('[data-do="pull"]');
-    item.style.display = on ? '' : 'none';
-    item.textContent = label;
+    // While a pull is under way the row says so, and opens the dialog to see how far it is.
+    rowText('pull', busy ? 'Bringing changes back from ' + (meta.pc.name || 'the PC') + ': see how far it is' : on ? 'Bring changes back from ' + (meta.pc.name || 'the PC') : 'Bring changes back');
   }
-  $('cp-pc').onclick = function (e) { e.stopPropagation(); openPull(); };
   // ─── Secrets pre-authorised for this chat ───
-  // The lock in the header (wide) and the menu line (narrow) open the shared
-  // dialog. Shown only when the server offers it.
+  // The header's Secrets button (where there is room) and the list's row
+  // (where there is not) open the shared dialog. Shown only when the server
+  // offers it.
   function paintLock() {
     if (!CS) return;
     var ok = CS.isSupported();
     var n = ok ? CS.grants(sid).length : 0;
-    var lock = $('cp-lock');
-    lock.className = 'cp-btn' + (ok ? ' ok' : '') + (n ? ' on' : '');
-    lock.querySelector('b').textContent = n ? String(n) : '';
-    lock.title = n ? n + ' secret' + (n === 1 ? '' : 's') + ' pre-authorised for this chat' : 'Pre-authorise secrets for this chat';
-    var item = menu.querySelector('[data-do="secrets"]');
-    item.style.display = ok ? '' : 'none';
-    item.textContent = n ? 'Secrets for this chat (' + n + ')' : 'Secrets for this chat';
+    var lock = $('cp-secrets');
+    lock.hidden = !ok;
+    lock.classList.toggle('is-on', n > 0);
+    setText(lock.querySelector('.ds-ib__n'), n ? String(n) : '');
+    var label = n ? n + ' secret' + (n === 1 ? '' : 's') + ' pre-authorised for this chat' : 'Pre-authorise secrets for this chat';
+    lock.title = label; lock.setAttribute('aria-label', 'Secrets for this chat: ' + label);
+    rowValue('secrets', n ? String(n) : '');
+    paintRows();
   }
-  $('cp-lock').onclick = function (e) { e.stopPropagation(); if (CS) CS.open(sid); };
+  $('cp-secrets').onclick = function (e) { e.stopPropagation(); if (CS) CS.open(sid); };
   function startSecrets() {
     if (!CS) return;
     CS.configure({ apiFetch: apiFetch, toast: toast });
@@ -813,13 +1191,15 @@
           if (!patch) return;
           if (typeof patch.title === 'string' && patch.title) { meta.title = patch.title; paintHead(); }
           // Whether there is a plan to show. The workbench has a pill for it
-          // in the chat's header; here it is a line in the menu.
-          if ('plan' in patch) hasPlan = !!patch.plan;
+          // in the chat's header; here it is a row in the "…" list.
+          if ('plan' in patch) { hasPlan = !!patch.plan; meta.planStatus = patch.plan ? (patch.plan.status || '') : ''; paintRows(); paintPlan(); }
+          if (patch.permissionMode) { meta.permissionMode = patch.permissionMode; paintPlan(); }
         },
       });
       connect();
       listen();
       startSecrets();
+      loadCaps();
     });
   }
   start();

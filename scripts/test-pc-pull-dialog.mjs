@@ -223,7 +223,7 @@ async function openOn(statusAnswer) {
   ok(/pc\.pulling \? '\. Bringing changes back now\. Click: see how far it is'/.test(html), 'its title says a pull is under way and what a click does');
   ok(/\.term-pc-tag\.busy \{[^}]*opacity/.test(html), 'with the busy look the page already has');
   ok(/\(meta\.pc\.pulling \? 'bringing back from ' : 'on '\) \+ meta\.pc\.name/.test(pageJs), 'chat page: the line under the title says "bringing back from <PC>" (at any width, before what a phone cuts off)');
-  ok(/var busy = on && !!meta\.pc\.pulling;/.test(pageJs) && /\(busy \? ' busy' : ''\)/.test(pageJs) && /Bringing changes back from /.test(pageJs) && /#cp-pc\.busy\{/.test(page), 'chat page: the header button is busy and it and the menu line say so');
+  ok(/var busy = on && !!meta\.pc\.pulling;/.test(pageJs) && /rowText\('pull', busy \? 'Bringing changes back from ' \+ \(meta\.pc\.name \|\| 'the PC'\) \+ ': see how far it is'/.test(pageJs) && page.includes("act: 'pull'") && !page.includes('id="cp-pc"'), 'chat page: the "Bring changes back" row of the "…" list (phase 2: no header button) says a pull is under way, and opens the dialog to see how far it is');
 }
 
 console.log(failed ? `\n${failed} FAILED` : '\nall passed');

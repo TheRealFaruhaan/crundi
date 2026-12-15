@@ -68,7 +68,9 @@
     var st = document.createElement('style');
     st.id = 'cm-style';
     st.textContent = [
-      '.cm-top{position:fixed;left:0;top:0;right:0;overflow:hidden;pointer-events:none;z-index:2147483000}','.cm-top .cm{pointer-events:none;cursor:default}',
+      // Above the top bar and the rail (20, 40), under every scrim: a dialog's (210), a full-screen pane (390) and
+      // a sheet's (1000) dim Mini with the rest of the page (F173, F240).
+      '.cm-top{position:fixed;left:0;top:0;right:0;overflow:hidden;pointer-events:none;z-index:200}','.cm-top .cm{pointer-events:none;cursor:default}',
       '.cm-layer{position:absolute;left:0;top:0;right:0;bottom:0;overflow:hidden;pointer-events:none;z-index:16;contain:layout style}',
       '.cm{position:absolute;left:0;top:0;will-change:transform,opacity;pointer-events:auto;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}',
       '.cm svg{display:block;overflow:visible}',
@@ -204,6 +206,7 @@
 
   Actor.prototype.destroy = function () {
     this.dead = true; this.tok++;
+    if (this.dozeEnd) this.dozeEnd();
     this.waits.forEach(function (w) { w.rej(CANCEL); });
     this.waits = [];
     if (this.el.parentNode) this.el.parentNode.removeChild(this.el);
@@ -406,11 +409,23 @@
   // own clock and is dropped the moment a newer behaviour takes over.
   Actor.prototype.play = function (fn) {
     var a = this, tok = ++this.tok;
+    if (a.dozeEnd) a.dozeEnd();               // a newer behaviour wakes a dozing actor at once
     this.onArrive = null; this.onLand = null;
     function live() { if (a.dead || tok !== a.tok) throw CANCEL; }
     var api = {
       a: a,
       wait: function (ms) { live(); return new Promise(function (res, rej) { a.waits.push({ at: a.time + ms / 1000, tok: tok, res: res, rej: rej }); }); },
+      // Hold still for ms with nothing drawn: the actor is left out of the frame clock, which stops while every
+      // actor dozes (nothing is drawn on a still screen). A newer behaviour, or the actor going, ends it early.
+      // With no ms (or an endless one) it holds until then: something new has to happen for it to move again.
+      doze: function (ms) {
+        live();
+        return new Promise(function (res, rej) {
+          a.still = true;
+          var t = ms > 0 && isFinite(ms) ? setTimeout(function () { a.still = false; a.dozeEnd = null; startLoop(); if (a.dead || tok !== a.tok) rej(CANCEL); else res(); }, ms) : 0;
+          a.dozeEnd = function () { clearTimeout(t); a.still = false; a.dozeEnd = null; startLoop(); rej(CANCEL); };
+        });
+      },
       pose: function (o) { live(); for (var key in o) a.t[key] = o[key]; },
       rest: function (keep) { live(); for (var key in REST) if (key !== 'alpha' && key !== 'sit' && key !== 'grow' && key !== 'chute' && !(keep && keep[key])) a.t[key] = REST[key]; },
       walkTo: function (x, speed) {
@@ -458,8 +473,8 @@
     raf = 0;
     var dt = Math.min(0.05, (now - last) / 1000 || 0.016);
     last = now;
-    for (var i = ACTORS.length - 1; i >= 0; i--) ACTORS[i].step(dt);
-    if (ACTORS.length) raf = requestAnimationFrame(frame);
+    for (var i = ACTORS.length - 1; i >= 0; i--) if (!ACTORS[i].still) ACTORS[i].step(dt);
+    if (ACTORS.some(function (x) { return !x.still; })) raf = requestAnimationFrame(frame);
   }
   function startLoop() { if (!raf) { last = performance.now(); raf = requestAnimationFrame(frame); } }
 
@@ -666,6 +681,14 @@
     s.pose({ armR: 0, lean: 0, headRot: 0, eyeY: 0, turn: 0 }); await s.wait(300);
     await shrug(s);                                                           // no idea either
   }
+  // Rule 2 (F278, F291): a scene that would go on for as long as its reason lasts plays a few rounds, then settles
+  // into a still pose and dozes: no frame is drawn until something new happens (another message queued, the scene
+  // over, a new scene), which ends the doze at once. Walks in and out are finite and stay as they are until phase 5.
+  var ROUNDS = 6;
+  async function holdStill(s) {
+    await s.wait(900);              // the last pose eases in first: the doze holds it as it is
+    await s.doze();
+  }
   async function queueLoop(s, from, env) {
     var acts = [
       function () { return pace(s, 6, 33); },
@@ -680,7 +703,7 @@
       function () { return nagWorking(s, env); },
       function () { return checkBadge(s, env); }
     ];
-    for (;;) {
+    for (var round = 0; round < ROUNDS; round++) {
       var i = deal('queue', acts.length);
       // only what is actually on screen: otherwise deal again
       if (i === 9 && !(env && env.activity())) i = deal('queue', acts.length);
@@ -690,6 +713,8 @@
       s.rest();
       await s.wait(rnd(500, 1300));
     }
+    s.pose({ armL: 30, armR: 30, headRot: -6 });        // arms folded, waiting
+    await holdStill(s);
   }
 
   // Another message has landed on the pile under its feet.
@@ -732,7 +757,7 @@
     await s.wait(1300);
   }
   async function sitLoop(s, from) {
-    for (;;) {
+    for (var round = 0; round < ROUNDS; round++) {
       var r = deal('sit', 6);
       if (r === 0) { s.pose({ turn: 0.7, eyeY: 3, headRot: 7 }); await s.wait(1200); s.pose({ turn: 0, eyeY: 0, headRot: 0 }); }        // look at the suggestion beside it
       else if (r === 1) { s.pose({ armR: 62 }); for (var i = 0; i < 3; i++) { s.pose({ armR: 40, turn: 0.5, eyeY: 3 }); await s.wait(170); s.fx('ring', 84, 78); s.pose({ armR: 62 }); await s.wait(210); } s.pose({ armR: 10, turn: 0, eyeY: 0 }); }   // pat it: this one
@@ -742,6 +767,8 @@
       else { s.pose({ headRot: -10, eyeY: -3.5, eyeX: -2 }); await s.wait(1500); s.pose({ headRot: 0, eyeY: 0, eyeX: 0 }); }            // stare at the ceiling
       await s.wait(rnd(1400, 3000));
     }
+    s.pose({ swing: 0, turn: 0.4, eyeY: 2 });           // sits on, quiet, an eye on the suggestion
+    await holdStill(s);
   }
 
   // The seat has gone. Hang for a moment, fall, get up, leave.
@@ -860,7 +887,10 @@
     // Not for ever: while it sleeps here nobody else can have it, and the
     // logo's place in the top bar stays empty. After a couple of minutes it
     // wakes by itself, stretches, and goes home.
-    for (var z = 0; z < 80 + Math.floor(Math.random() * 40); z++) { s.fx('z', 66, 2, ';--dx:10px'); await s.wait(1500); }
+    // Three z's, then it sleeps on with nothing drawn (rule 2: no loop on a still screen), as long as before.
+    var naps = 80 + Math.floor(Math.random() * 40);
+    for (var z = 0; z < 3; z++) { s.fx('z', 66, 2, ';--dx:10px'); await s.wait(1500); }
+    await s.doze((naps - 3) * 1500);
     a.autoBlink = true;
     s.pose({ lid: 0.5, headRot: 0, headY: 0 }); await s.wait(600);
     s.pose({ lid: 0.75, armL: 152, armR: 152, headY: -2, sit: 0 }); await s.wait(1100);   // a stretch and a yawn
@@ -977,9 +1007,11 @@
   }
   // Something has it on edge and now the cursor is hanging about. Watch it:
   // look, look away, look again. If it will not leave, put some distance in.
+  // Bounded as the other scenes (rule 2, F317): six rounds of it at most, even with the pointer resting beside it;
+  // then it settles and the scene it broke off carries on (itself bounded).
   async function eyeIt(s, mouse) {
     var a = s.a, t0 = a.time, moves = 0;
-    for (;;) {
+    for (var round = 0; round < ROUNDS; round++) {
       var m = mouse(); if (!m || m.d > 125) break;
       var dir = m.x > a.x ? 1 : -1;
       s.pose({ lid: 0.42, turn: dir * 0.6, headRot: dir * 5, armL: -22, armR: -22, headY: 0 });     // stare at it
@@ -1131,11 +1163,25 @@
   var TOP = { busy: false, cut: null, next: { five: 0, week: 0, update: 0 }, seen: {}, timer: 0 };
   var UPDATE_EVERY = 4 * 3600000;                         // a reminder, not a nag
   function vis(n) { return n && n.offsetParent !== null ? n : null; }
-  function barEnd(id) {
-    var b = vis(document.getElementById(id)); if (!b || !b.parentNode) return null;
-    var r = b.getBoundingClientRect(), pr = b.parentNode.getBoundingClientRect();
-    if (pr.width < 40 || pr.height < 4) return null;
-    return { x: r.right, pct: r.width / pr.width * 100, top: pr.top, bottom: pr.bottom, left: pr.left, right: pr.right };
+
+  // The top bar's pacing meters (#shl-meters, phase 2): the end of meter i's used share on its track. The
+  // meters hold five hours first, then the week; a meter with no figure (no sample) gives nothing.
+  function meterEnd(i) {
+    var host = vis(document.getElementById('shl-meters')); if (!host) return null;
+    var m = host.querySelectorAll('.ds-meter')[i]; if (!m || m.hidden) return null;
+    var tr = m.querySelector('.ds-meter__track'), v = m.querySelector('.ds-meter__v');
+    var pct = parseFloat(v && v.textContent);
+    if (!tr || !isFinite(pct)) return null;
+    var r = tr.getBoundingClientRect(), hr = host.getBoundingClientRect();
+    if (r.width < 40) return null;
+    return { x: r.left + r.width * Math.min(100, pct) / 100, pct: pct, top: hr.top, bottom: hr.bottom, left: r.left, right: r.right };
+  }
+  // The Settings tab, or the More tab while Settings is folded into it.
+  function settingsTab() {
+    var t = document.querySelector('#tab-bar .tab-btn[data-tab="settings"]');
+    if (vis(t)) return t;
+    if (t && t.classList.contains('shl-folded')) return vis(document.getElementById('shl-tabs-more'));
+    return null;
   }
   // A project row in the sidebar that is waiting for an answer, on screen, on a
   // layout wide enough to have the sidebar beside the work (folded or not).
@@ -1152,10 +1198,10 @@
   function topRead() {
     var badge = document.getElementById('update-badge');
     return {
-      five: barEnd('fh-usage'), week: barEnd('wk-usage'),
+      five: meterEnd(0), week: meterEnd(1),
       update: !!(badge && badge.offsetParent !== null && badge.style.display !== 'none'),
       tabs: vis(document.getElementById('tab-bar')),
-      settings: vis(document.querySelector('#tab-bar .tab-btn[data-tab="settings"]')),
+      settings: settingsTab(),
       bell: vis(document.getElementById('approvals-btn')),
       project: waitingProject(),
       bells: parseInt((document.getElementById('approvals-count') || {}).textContent, 10) || 0
@@ -1500,7 +1546,7 @@
       }
       var want = spotX(rows[n]); if (Math.abs(want - a.x) > 4) await s.walkTo(want, 50);
     }
-    function target() { var b = boxOf(row); if (!b) return null; var d = row.querySelector('.dot'), db = d && d.offsetParent !== null ? d.getBoundingClientRect() : null; return db && db.width ? { x: db.left + db.width / 2, y: db.top + db.height / 2 } : { x: b.left + Math.min(20, b.width / 2), y: (b.top + b.bottom) / 2 }; }
+    function target() { var b = boxOf(row); if (!b) return null; var d = row.querySelector('.ds-rail__st, .dot'), db = d && d.offsetParent !== null ? d.getBoundingClientRect() : null; return db && db.width ? { x: db.left + db.width / 2, y: db.top + db.height / 2 } : { x: b.left + Math.min(20, b.width / 2), y: (b.top + b.bottom) / 2 }; }
     for (var m = 0; m < 2; m++) {
       s.pose({ turn: -0.6, armL: 98 }); await s.wait(320);
       for (var j = 0; j < 3; j++) { s.pose({ armL: 86 }); await s.wait(130); var t = target(); if (t) s.fxAt('ring', t.x, t.y); s.pose({ armL: 104 }); await s.wait(170); }
@@ -1706,13 +1752,15 @@
         a.surf = get.compactSurf;
         s.pose({ armL: 0, armR: 0 }); await s.wait(300);
         var c2 = get.compactSurf(); if (c2) await s.walkTo((c2.l + c2.r) / 2, 50);
-        for (;;) {
+        for (var round = 0; round < ROUNDS; round++) {
           await press(get.compact);
           s.pose({ armL: -60, armR: -60, headRot: 7, eyeY: -2 }); await s.wait(1300);     // please
           s.pose({ armL: 0, armR: 0, headRot: 0, eyeY: 0 });
           await s.wait(rnd(2500, 5000));
           if (Math.random() < 0.4) await watch(s);
         }
+        s.pose({ armL: 30, armR: 30, eyeY: 3 });          // stands by the button, waiting
+        await holdStill(s);
       }
     }
     // Nothing to worry about: keep it company. Point now and then, and in the
@@ -1726,7 +1774,9 @@
     s.pose({ lid: 0.5, headY: 2 }); await s.wait(900);
     a.autoBlink = false;
     s.pose({ lid: 0.94, headRot: 13, headY: 4, swing: 0 });
-    for (var z = 0; z < 60 + Math.floor(Math.random() * 40); z++) { s.fx('z', 66, 2, ';--dx:10px'); await s.wait(1500); }
+    var naps = 60 + Math.floor(Math.random() * 40);
+    for (var z = 0; z < 3; z++) { s.fx('z', 66, 2, ';--dx:10px'); await s.wait(1500); }
+    await s.doze((naps - 3) * 1500);
     a.autoBlink = true;
     s.pose({ lid: 0.5, headRot: 0, headY: 0, sit: 0 }); await s.wait(700);                // enough of that: home
     s.pose({ lid: 0 }); await s.wait(300);

@@ -9,7 +9,7 @@
 import { statSync } from 'fs';
 import { join, dirname } from 'path';
 import { miniSvg, headSvg, wordSvg, BRAND_CSS } from './brand.js';
-import { DS_CSS } from './design-system.js';
+import { DS_CSS, SHELL_CSS } from './design-system.js';
 import { fileURLToPath } from 'url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -118,6 +118,7 @@ export function getWebappHtml(botUsername, appVersion = '') {
       --h-pill: 24px;  --h-sm: 28px;  --h-ctl: 32px;  --h-field: 40px;  --h-row: 48px;
     }
 ${DS_CSS}
+${SHELL_CSS}
 
     body {
       font-family: -apple-system, "Segoe UI", system-ui, sans-serif;
@@ -154,32 +155,7 @@ ${DS_CSS}
     #boot .boot-note { font-family: var(--mono); font-size: 0.72rem; letter-spacing: 0.06em; color: var(--text-secondary); min-height: 1.2em; }
     @media (prefers-reduced-motion: reduce) { #boot { transition: none; } }
 
-    /* ─── Reconnecting ───
-       A thin line along the bottom edge of the top bar, with the status pill
-       saying what it is. Nothing is drawn over the page: what is on screen
-       stays readable and usable while the connection comes back. Amber and
-       moving while it tries, red and still when this device is offline, a
-       moment of green when it is back. */
-    #reconn-line {
-      position: absolute; left: 0; right: 0; bottom: 0; height: 2px; overflow: hidden;
-      pointer-events: none; opacity: 0; transition: opacity 0.3s ease; z-index: 2;
-    }
-    #reconn-line i {
-      position: absolute; top: 0; bottom: 0; left: -40%; width: 40%;
-      background: linear-gradient(90deg, transparent, var(--yellow), transparent);
-      animation: reconnSweep 1.4s ease-in-out infinite;
-    }
-    @keyframes reconnSweep { from { left: -40%; } to { left: 100%; } }
-    #reconn-line.on { opacity: 1; }
-    #reconn-line.offline i { left: 0; width: 100%; background: var(--red); opacity: 0.75; animation: none; }
-    #reconn-line.back { opacity: 1; animation: reconnBack 1.6s ease forwards; }
-    #reconn-line.back i { left: 0; width: 100%; background: var(--green); animation: none; }
-    @keyframes reconnBack { 0%, 50% { opacity: 1; } 100% { opacity: 0; } }
-    #reconn-say { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-    @media (prefers-reduced-motion: reduce) {
-      #reconn-line i { left: 0; width: 100%; animation: none; opacity: 0.8; }
-      #reconn-line.back { animation: none; opacity: 0; }
-    }
+    /* ─── Reconnecting ─── the line is ds-reconn in the top bar (src/design-system/shell.css). */
 
     /* ─── Login Screen ─── */
     #login-screen {
@@ -331,132 +307,7 @@ ${DS_CSS}
     }
     #app.visible { display: flex; }
 
-    /* ─── Top Bar ─── */
-    .topbar {
-      height: var(--topbar-height);
-      background: var(--bg-secondary);
-      border-bottom: 1px solid var(--border);
-      display: flex;
-      align-items: center;
-      padding: 0 16px;
-      gap: 12px;
-      flex-shrink: 0;
-      position: relative;
-      overflow: hidden;
-    }
-    /* Real Claude usage behind the topbar content, split into two stacked rows:
-       weekly (top) and 5-hour (bottom). Each row has two overlapping translucent
-       bars — usage % and time-to-reset % — plus dim trailing labels. */
-    .topbar .usage-bg { position: absolute; inset: 0; pointer-events: none; z-index: 0; display: flex; flex-direction: column; }
-    .topbar .urow { position: relative; flex: 1; overflow: hidden; }
-    .topbar .urow + .urow { border-top: 1px solid rgba(255,255,255,0.05); }
-    .topbar .ub {
-      position: absolute; left: 0; top: 0; bottom: 0; width: 0%;
-      transition: width 0.6s ease, background 0.4s ease;
-    }
-    .topbar .ub-time { background: rgba(125,170,255,0.16); }  /* time-to-reset (cool) */
-    .topbar .ub-usage { background: rgba(99,102,241,0.22); overflow: hidden; }  /* usage (recoloured by level in JS) */
-    /* The slice between where the window has got to and where usage has got to
-       — drawn only when usage is running ahead of the clock. The base bar keeps
-       its default colour throughout: at 95% used with 96% of the window gone
-       there is nothing wrong, and colouring that was the old bar's mistake. */
-    .topbar .ub-over {
-      position: absolute; top: 0; bottom: 0; left: 0; width: 0%;
-      transition: left 0.6s ease, width 0.6s ease, background 0.4s ease;
-      pointer-events: none;
-    }
-    /* a light streak sweeps across the usage bar when its value changes */
-    .topbar .ub-usage::after {
-      content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 55%;
-      background: linear-gradient(100deg, transparent, rgba(255,255,255,0.45), transparent);
-      transform: translateX(-180%); opacity: 0; pointer-events: none;
-    }
-    .topbar .ub-usage.shine::after { animation: ubShine 0.9s ease; }
-    @keyframes ubShine {
-      0% { transform: translateX(-180%); opacity: 0; }
-      12% { opacity: 1; } 88% { opacity: 1; }
-      100% { transform: translateX(300%); opacity: 0; }
-    }
-    @media (prefers-reduced-motion: reduce) { .topbar .ub-usage.shine::after { animation: none; } }
-    .topbar .ublabel {
-      position: absolute; left: 0; transform: translateX(6px);
-      font-size: 0.56rem; font-weight: 700; letter-spacing: 0.02em; white-space: nowrap;
-      transition: left 0.6s ease, right 0.6s ease, color 0.4s ease; font-variant-numeric: tabular-nums;
-    }
-    .topbar .ublabel-usage { top: 1px; color: var(--text-primary); opacity: 0.9; }
-    .topbar .ublabel-time { bottom: 1px; color: var(--text-secondary); opacity: 0.7; }
-    /* foreground content stays above the fills */
-    .topbar > *:not(.usage-bg) { position: relative; z-index: 2; }
-    .topbar .hamburger {
-      display: none;
-      background: none;
-      border: none;
-      color: var(--text-primary);
-      font-size: 1.4rem;
-      cursor: pointer;
-      padding: 4px 8px;
-      -webkit-app-region: no-drag;
-    }
-    .topbar .logo {
-      font-family: var(--mono);
-      font-weight: 700;
-      font-size: 1.02rem;
-      letter-spacing: 0.04em;
-      display: inline-flex;
-      align-items: center;
-      gap: 9px;
-    }
-    .topbar .logo .cb-headmark { width: 24px; height: 24px; flex: none; }
-    .topbar .logo .logo-text { display: inline-flex; color: var(--text-primary); }
-    .topbar .logo .cb-word { height: 15px; width: auto; transform: translateY(-1.5px); }
-    .topbar .separator {
-      color: var(--text-muted);
-    }
-    .topbar .project-name {
-      color: var(--text-secondary);
-      font-size: 0.9rem;
-    }
-    .topbar .spacer { flex: 1; }
-    .topbar .status-badge {
-      font-size: 0.75rem;
-      padding: 3px 10px;
-      border-radius: 12px;
-      font-family: var(--mono);
-      white-space: nowrap;
-      flex-shrink: 0;
-      -webkit-app-region: no-drag;
-    }
-    .topbar .status-badge.connected { background: var(--green-dim); color: var(--green); }
-    .topbar .status-badge.disconnected { background: var(--red-dim); color: var(--red); }
-    .topbar .status-badge.reconnecting { background: var(--yellow-dim); color: var(--yellow); }
-    .topbar .status-badge.offline { background: var(--red-dim); color: var(--red); }
-    .topbar .tunnel-url {
-      color: var(--text-muted);
-      font-size: 0.75rem;
-      font-family: var(--mono);
-      text-decoration: none;
-    }
-    .topbar .tunnel-url:hover { color: var(--text-secondary); }
-    .topbar .win-controls {
-      display: none;
-      gap: 2px;
-      margin-left: 8px;
-      -webkit-app-region: no-drag;
-    }
-    .topbar .win-controls button {
-      width: 36px;
-      height: 28px;
-      border: none;
-      background: transparent;
-      color: var(--text-secondary);
-      font-size: 1rem;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-    .topbar .win-controls button:hover { background: var(--bg-tertiary); color: var(--text-primary); }
-    .topbar .win-controls button.win-close:hover { background: #ef4444; color: white; }
+    /* ─── Top Bar ─── the shell's top bar is .shl-top (src/design-system/shell.css). */
 
     /* ─── Layout ─── */
     .main-layout {
@@ -465,162 +316,7 @@ ${DS_CSS}
       overflow: hidden;
     }
 
-    /* ─── Sidebar ─── */
-    .sidebar {
-      width: var(--sidebar-width);
-      background: var(--bg-secondary);
-      border-right: 1px solid var(--border);
-      display: flex;
-      flex-direction: column;
-      flex-shrink: 0;
-      overflow: hidden;
-      transition: width 0.22s cubic-bezier(0.4, 0, 0.2, 1);
-    }
-    .sidebar-header {
-      display: flex; align-items: center; justify-content: space-between; gap: 8px;
-      padding: 12px 16px;
-      font-size: 0.75rem;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      color: var(--text-muted);
-      border-bottom: 1px solid var(--border-subtle);
-    }
-    .sidebar-collapse {
-      display: none; align-items: center; justify-content: center;
-      width: 24px; height: 24px; flex-shrink: 0;
-      background: none; border: none; color: var(--text-muted); cursor: pointer;
-      border-radius: var(--radius-sm); transition: color 0.12s, background 0.12s;
-    }
-    .sidebar-collapse:hover { color: var(--text-primary); background: var(--bg-hover); }
-    .sidebar-collapse .ic { transition: transform 0.22s cubic-bezier(0.4, 0, 0.2, 1); }
-    /* Collapse control is desktop-only (mobile uses the overlay drawer). */
-    @media (min-width: 769px) { .sidebar-collapse { display: inline-flex; } }
-    /* ── Project initial-avatar (shown only in the collapsed rail) ── */
-    .sidebar-item .proj-initials {
-      display: none; width: 38px; height: 38px; border-radius: 50%;
-      align-items: center; justify-content: center; flex-shrink: 0;
-      background: var(--bg-tertiary); border: 1px solid var(--border);
-      color: var(--text-secondary); font-size: 0.74rem; font-weight: 700;
-      letter-spacing: 0.03em; font-family: var(--mono);
-      transition: border-color 0.14s, color 0.14s, box-shadow 0.14s, background 0.14s;
-    }
-    /* A project's own icon, where its folder has one: in the round tile of
-       the collapsed rail, and small beside the name otherwise. */
-    .sidebar-item .proj-initials.has-ico { background: var(--bg-primary); overflow: hidden; padding: 0; }
-    .sidebar-item .proj-initials img { width: 100%; height: 100%; object-fit: cover; display: block; }
-    .sidebar-item .proj-ico { width: 18px; height: 18px; border-radius: 5px; object-fit: cover; flex-shrink: 0; }
-    .sidebar.collapsed .sidebar-item .proj-ico { display: none; }
-    #current-project-ico { width: 18px; height: 18px; border-radius: 5px; object-fit: cover; flex-shrink: 0; display: none; }
-    #current-project-ico.on { display: inline-block; }
-    .sidebar-list {
-      flex: 1;
-      overflow-y: auto;
-      padding: 4px 8px;
-    }
-    .sidebar-item {
-      position: relative;
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      padding: 8px 12px;
-      border-radius: var(--radius-sm);
-      cursor: pointer;
-      font-size: 0.88rem;
-      color: var(--text-secondary);
-      transition: background 0.12s, color 0.12s;
-      user-select: none;
-    }
-    .sidebar-item:hover { background: var(--bg-hover); color: var(--text-primary); }
-    .sidebar-item.dragging { opacity: 0.4; }
-    /* drop indicator while reordering projects */
-    .proj-drop-line { height: 3px; margin: 1px 6px; border-radius: 2px; background: var(--accent); pointer-events: none; }
-    .sidebar-item.active { background: var(--accent-dim); color: var(--accent-hover); }
-    .sidebar-item.active::before {
-      content: ''; position: absolute; left: 0; top: 7px; bottom: 7px; width: 3px;
-      border-radius: 0 3px 3px 0; background: var(--accent-grad);
-    }
-    .sidebar-item .dot {
-      width: 8px; height: 8px;
-      border-radius: 50%;
-      background: var(--text-muted);
-      flex-shrink: 0;
-    }
-    .sidebar-item.active .dot { background: var(--green); }
-    /* Terminal-state indicator (precedence computed in JS): purple = a terminal
-       needs input, amber = a terminal is working, green = running/idle. */
-    .sidebar-item.ts-running .dot { background: var(--green); }
-    .sidebar-item.ts-working .dot { background: var(--yellow); box-shadow: 0 0 0 3px var(--yellow-dim, rgba(245,180,60,0.18)); }
-    .sidebar-item.ts-waiting .dot { background: var(--sky); box-shadow: 0 0 0 3px rgba(56,189,248,0.18); }
-    .sidebar-item.ts-input .dot { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-dim); }
-    .sidebar-item .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .sidebar-item .svc-heart { flex-shrink: 0; display: inline-flex; align-items: center; color: var(--text-muted); }
-    .sidebar-item .svc-heart .svc-ecg { display: block; }
-    .sidebar-item .svc-heart.live { color: var(--green); }
-    .sidebar-item .sched-mark { flex-shrink: 0; display: inline-flex; align-items: center; color: var(--text-muted); }
-    .sidebar-item.active .sched-mark { color: var(--accent-hover); }
-    /* live = the ECG trace sweeps across, like a monitor */
-    .sidebar-item .svc-heart.live .svc-ecg path { stroke-dasharray: 12 44; animation: ecgSweep 1.6s linear infinite; }
-    @keyframes ecgSweep { from { stroke-dashoffset: 56; } to { stroke-dashoffset: 0; } }
-    @media (prefers-reduced-motion: reduce) { .sidebar-item .svc-heart.live .svc-ecg path { animation: none; stroke-dasharray: none; } }
-    .sidebar-item .close-btn {
-      display: none;
-      background: none;
-      border: none;
-      color: var(--text-muted);
-      cursor: pointer;
-      font-size: 1rem;
-      padding: 0 4px;
-      line-height: 1;
-    }
-    .sidebar-item:hover .close-btn { display: block; }
-    .sidebar-item .close-btn:hover { color: var(--red); }
-    .sidebar-item .remove-btn {
-      display: none;
-      background: none;
-      border: none;
-      color: var(--text-muted);
-      cursor: pointer;
-      font-size: 0.85rem;
-      padding: 0 4px;
-      line-height: 1;
-    }
-    .sidebar-item:hover .remove-btn { display: block; }
-    .sidebar-item .remove-btn:hover { color: var(--red); }
-
-    .sidebar-footer {
-      padding: 8px;
-      border-top: 1px solid var(--border-subtle);
-    }
-    .sidebar-footer button {
-      width: 100%;
-      padding: 8px;
-      border-radius: var(--radius-sm);
-      border: 1px dashed var(--border);
-      background: transparent;
-      color: var(--text-muted);
-      cursor: pointer;
-      font-size: 0.85rem;
-      transition: all 0.15s;
-    }
-    .sidebar-footer button:hover {
-      border-color: var(--accent);
-      color: var(--accent);
-      background: var(--accent-dim);
-    }
-    .sidebar-footer .add-plus { font-weight: 700; }
-    /* The inbox: under "+ Add project", solid where that one is dashed. */
-    .sidebar-footer .inbox-btn {
-      margin-top: 8px; border-style: solid; border-color: var(--border-subtle);
-      display: flex; align-items: center; justify-content: center; gap: 8px; position: relative;
-    }
-    .sidebar-footer .inbox-btn .ic { width: 16px; height: 16px; }
-    .sidebar-footer .inbox-btn.has-unread { color: var(--text-primary); border-color: var(--accent); }
-    .inbox-badge {
-      min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
-      background: var(--accent); color: #fff; font-size: 0.68rem; font-weight: 700; line-height: 18px; text-align: center;
-    }
-    .sidebar.collapsed .sidebar-footer .inbox-badge { position: absolute; top: 2px; right: 6px; min-width: 16px; height: 16px; line-height: 16px; font-size: 0.6rem; padding: 0 4px; }
+    /* ─── Sidebar ─── the project rail is .shl-rail (src/design-system/shell.css). */
 
     /* ─── Inbox view: threads on the left, the open one as a conversation ─── */
     .inbox-panel { padding: 0; }
@@ -698,44 +394,6 @@ ${DS_CSS}
       .ibx-conv { padding: 12px 10px 20px; }
     }
 
-    /* ─── Collapsed sidebar rail (desktop) ───
-       A narrow rail of circular initial-avatars; each project's services ECG
-       "vital sign" tucks beneath its avatar. */
-    @media (min-width: 769px) {
-      .sidebar.collapsed { width: 60px; }
-      .sidebar.collapsed .sidebar-header { justify-content: center; padding: 12px 0; }
-      .sidebar.collapsed .sh-title { display: none; }
-      .sidebar.collapsed .sidebar-collapse .ic { transform: rotate(180deg); }
-      .sidebar.collapsed .sidebar-list { padding: 8px 0; }
-      .sidebar.collapsed .sidebar-item {
-        flex-direction: column; gap: 5px; padding: 8px 0; justify-content: center;
-      }
-      .sidebar.collapsed .sidebar-item .dot,
-      .sidebar.collapsed .sidebar-item .name,
-      .sidebar.collapsed .sidebar-item .remove-btn { display: none; }
-      .sidebar.collapsed .sidebar-item.active { background: transparent; }
-      .sidebar.collapsed .sidebar-item.active::before { display: none; }
-      .sidebar.collapsed .sidebar-item .proj-initials { display: flex; }
-      /* active = indigo ring + glow; the avatar IS the selection indicator now */
-      .sidebar.collapsed .sidebar-item.active .proj-initials {
-        border-color: var(--accent); color: #fff;
-        background: var(--accent-grad, var(--accent));
-        box-shadow: 0 0 0 1px var(--accent), 0 0 12px -2px var(--accent);
-      }
-      .sidebar.collapsed .sidebar-item:hover .proj-initials { border-color: var(--accent); color: var(--text-primary); }
-      .sidebar.collapsed .sidebar-item.active:hover .proj-initials { color: #fff; }
-      /* Collapsed-rail border reflects terminal state (overrides active ring). */
-      .sidebar.collapsed .sidebar-item.ts-running .proj-initials { border-color: var(--green); color: var(--text-primary); }
-      .sidebar.collapsed .sidebar-item.ts-working .proj-initials { border-color: var(--yellow); color: var(--text-primary); box-shadow: 0 0 10px -2px var(--yellow); }
-      .sidebar.collapsed .sidebar-item.ts-input .proj-initials { border-color: var(--accent); color: #fff; box-shadow: 0 0 12px -2px var(--accent); }
-      /* services heartbeat sits below the circle as a vital sign */
-      .sidebar.collapsed .sidebar-item .svc-heart { margin: 0; }
-      .sidebar.collapsed .sidebar-item .svc-heart .svc-ecg { width: 22px; height: 9px; }
-      .sidebar.collapsed .sidebar-footer { padding: 8px 6px; }
-      .sidebar.collapsed .sidebar-footer .add-label { display: none; }
-      .sidebar.collapsed .sidebar-footer button { padding: 8px 0; font-size: 1.05rem; }
-    }
-
     /* ─── Terminal Area ─── */
     .terminal-area {
       flex: 1;
@@ -759,128 +417,45 @@ ${DS_CSS}
       overflow-y: hidden;
       min-height: 0;
     }
+    /* The frame is ds-pn (--bg1, a hairline, radius 12; --line-2 when focused, no accent) on every cell. */
     .term-cell {
       flex: 1 1 0;
       min-width: 340px;
       display: flex;
       flex-direction: column;
       min-height: 0;
-      background: var(--bg-primary);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
       overflow: hidden;
     }
-    .term-cell.focused { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
     .term-cell.term-drop-hover { outline: 2px dashed var(--accent); outline-offset: -2px; }
     .file-item[data-drag-ref], .git-file[data-drag-ref], .kanban-todo[data-drag-ref], .media-card[data-drag-ref] { cursor: grab; }
     body.wb-drag-armed .term-cell[data-tid] { outline: 2px dashed var(--accent); outline-offset: -2px; }
-    .term-head {
+    /* The old header, until Web chat moves the live chat and terminal headers onto panelHeadHtml (then ds-ph). */
+    .term-head:not(.ds-ph) {
       display: flex; align-items: center; gap: 4px;
       padding: 3px 4px 3px 2px;
       background: var(--bg-secondary);
       border-bottom: 1px solid var(--border);
       flex-shrink: 0; user-select: none;
     }
-    .term-drag { cursor: grab; color: var(--text-muted); font-size: 12px; padding: 0 3px; line-height: 1; letter-spacing: -2px; }
-    .term-title {
-      font-size: 12px; font-weight: 600; color: var(--text-primary);
-      padding: 2px 6px; border-radius: var(--radius-sm); cursor: text;
-      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 160px;
-    }
-    .term-title:hover { background: var(--bg-tertiary); }
-    /* A title has two forms: short (20 characters, always fits) and long (50).
-       The header is a size container, so the long one takes over only where
-       this pane is wide enough to hold it; a narrow pane keeps the short one. The short text stays in the element (rename reads it); it is
-       hidden by size and the long form is drawn from the attribute. */
-    .term-head { container-type: inline-size; }
-    /* Secondary header buttons. Wide: in the header, as ever (display:contents
-       makes the wrapper vanish). Narrow pane, or any pane on a phone: folded
-       into a menu behind .term-more, which sits next to close. */
-    .term-head-tools { display: contents; }
-    /* The pane body is positioned and comes later, so it would paint over a
-       menu hanging below the header. Lift the header while its menu is open:
-       above everything the body floats over its content (a terminal's Select
-       and scroll-to-bottom buttons are at 11; Select sat on top of the menu's
-       A+ at phone width and took its taps). */
-    .term-head.tools-open { position: relative; z-index: 12; }
-    .term-more { display: none; align-items: center; font-size: 13px; padding: 3px 6px; }
-    .term-full { display: inline-flex; align-items: center; font-size: 13px; padding: 3px 6px; }
-    .term-cell.pane-full .term-full { color: var(--accent-hover); border-color: var(--accent); }
     .term-cell.pane-full {
       position: fixed !important; inset: 0 !important; z-index: 390;
       width: auto !important; height: auto !important; max-width: none !important; max-height: none !important;
       margin: 0 !important; border-radius: 0 !important; transform: none !important;
-      background: var(--bg-primary);
+      background: var(--bg0);
       padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
     }
+    /* A chat over the whole screen reads in a column of at most 820, centred (3.6; phase 3 refines it). */
+    .term-cell.pane-full .chat-mount { max-width: 820px; margin-inline: auto; }
     /* The strip beside a phone's camera hole is used by the header instead of
        being left empty above it: the title is at the left and the buttons at
        the right, and the hole falls in the gap between them. The header is at
        least as tall as the strip, so the conversation starts below the hole. */
     .term-cell.pane-full > .term-head { min-height: env(safe-area-inset-top); box-sizing: border-box; }
     /* Nothing to drag, split or close into while it covers the screen. */
-    .term-cell.pane-full .term-drag { display: none; }
     /* Nor the close button: too easy to hit where the full screen button was a moment ago. Leave full screen first. */
     .term-cell.pane-full .term-close { display: none; }
-    /* Split is offered in the menu only where the layout can be split and the
-       floating split buttons are not doing the job (a phone). */
-    .head-split { display: none; }
-    .head-split .lay-ic { width: 14px; height: 11px; display: block; }
-    @container (max-width: 559px) {
-        .term-head-tools {
-          display: none; position: absolute; top: calc(100% + 2px); right: 4px; z-index: 30;
-          flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px;
-          padding: 8px; max-width: calc(100% - 8px);
-          background: var(--bg-secondary); border: 1px solid var(--border);
-          border-radius: var(--radius-sm); box-shadow: var(--shadow-md);
-        }
-        .term-head.tools-open .term-head-tools { display: flex; }
-        .term-head.tools-open .term-more { color: var(--accent-hover); border-color: var(--accent); }
-        .term-more { display: inline-flex; }
-        /* With the buttons folded away the title can have the room. */
-        .term-title { max-width: none; flex: 0 1 auto; min-width: 0; }
-    }
-    @media (max-width: 768px) {
-        .term-head-tools {
-          display: none; position: absolute; top: calc(100% + 2px); right: 4px; z-index: 30;
-          flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px;
-          padding: 8px; max-width: calc(100% - 8px);
-          background: var(--bg-secondary); border: 1px solid var(--border);
-          border-radius: var(--radius-sm); box-shadow: var(--shadow-md);
-        }
-        .term-head.tools-open .term-head-tools { display: flex; }
-        .term-head.tools-open .term-more { color: var(--accent-hover); border-color: var(--accent); }
-        .term-more { display: inline-flex; }
-        /* With the buttons folded away the title can have the room. */
-        .term-title { max-width: none; flex: 0 1 auto; min-width: 0; }
-        .term-head-tools .term-font-btn, .term-head-tools .term-head-btn { min-height: 34px; min-width: 38px; padding: 6px 10px; font-size: 13px; }
-        .term-grid.mosaic.mobile .head-split { display: inline-flex; align-items: center; justify-content: center; }
-        /* They floated over the header, on top of the title and the buttons. */
-        .term-grid.mosaic.mobile .leaf-ctrls { display: none; }
-    }
-    /* Never on a phone, however the pane measures: the short one is the
-       phone's title. */
-    @media (min-width: 769px) {
-      @container (min-width: 560px) {
-        .term-title[data-long] { font-size: 0; max-width: min(440px, 62cqw); }
-        .term-title[data-long]::after { content: attr(data-long); font-size: 12px; }
-      }
-    }
-    .term-title-input {
-      font-size: 12px; font-weight: 600; font-family: inherit;
-      padding: 2px 6px; border-radius: var(--radius-sm);
-      border: 1px solid var(--accent); background: var(--bg-primary); color: var(--text-primary);
-      max-width: 160px; outline: none;
-    }
-    .term-status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); flex-shrink: 0; }
-    .term-status-dot.exited { background: var(--text-muted); }
-    .term-status-dot.working { background: var(--yellow); }
-    .term-status-dot.input { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-dim); }
-    .term-status-dot.waiting { background: var(--sky); }
-    .term-agent-badge { flex-shrink: 0; font-size: 0.6rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; padding: 1px 7px; border-radius: 999px; }
-    .term-agent-badge.working { background: var(--yellow-dim, rgba(245,180,60,0.16)); color: var(--yellow); }
-    .term-agent-badge.input { background: var(--accent-dim); color: var(--accent-hover); }
-    .term-agent-badge.waiting { background: rgba(56,189,248,0.16); color: var(--sky); }
+    /* On a phone the mosaic's floating split buttons sat over the header, on top of the title and the buttons. */
+    @media (max-width: 640px) { .term-grid.mosaic.mobile .leaf-ctrls { display: none; } }
     .term-head-spacer { flex: 1; }
     .term-font-btn, .term-head-btn {
       border: 1px solid var(--border); background: var(--bg-primary);
@@ -888,163 +463,41 @@ ${DS_CSS}
       font-size: 11px; line-height: 1; padding: 3px 6px; flex-shrink: 0;
     }
     .term-font-btn:hover, .term-head-btn:hover { color: var(--text-primary); border-color: var(--accent); }
-    /* A chat's pre-authorised secrets (app/vendor/crundi-chat-secrets.js): a
-       lock in the header when wide, a line in the folded menu when narrow. */
-    /* Who named a pane (capability 'title-by'): a small pencil after a title the
-       person typed (Claude leaves it alone), and "Let Claude name it" among the
-       pane's tools, with its words where the tools fold into a menu. */
-    .tby-mark { flex: none; display: inline-flex; align-items: center; color: var(--text-muted); margin-left: -2px; cursor: default; }
-    .tby-mark .ic { width: 10px; height: 10px; }
-    .tby-mark[hidden] { display: none; }
-    .tby-let { display: inline-flex; align-items: center; gap: 4px; }
-    .tby-let .ic { width: 12px; height: 12px; }
-    .tby-let .tby-label { display: none; }
-    @container (max-width: 559px) { .tby-let .tby-label { display: inline; } }
-    @media (max-width: 768px) { .tby-let .tby-label { display: inline; } }
-    .chat-secrets-btn { display: inline-flex; align-items: center; gap: 4px; }
-    .chat-secrets-btn .ic { width: 12px; height: 12px; }
-    .chat-secrets-btn.on { color: var(--yellow); border-color: var(--yellow); }
-    .chat-secrets-btn .csb-label { display: none; }
-    .chat-secrets-btn .csb-n:empty { display: none; }
-    @container (max-width: 559px) { .chat-secrets-btn .csb-label { display: inline; } }
-    @media (max-width: 768px) { .chat-secrets-btn .csb-label { display: inline; } }
-    .term-head-btn.term-close { font-size: 14px; padding: 1px 7px; }
-    .term-head-btn.term-close:hover { color: var(--red); border-color: var(--red); }
-    /* Armed state mirrors the chat Stop button: one click asks, the next acts. */
-    /* Upload progress in the terminal input bar. */
     .svc-pub-tag { flex: none; font-size: 0.66rem; text-transform: uppercase; letter-spacing: 0.04em;
       padding: 2px 6px; border-radius: 4px; background: var(--yellow-dim, rgba(234,179,8,0.15));
       color: var(--yellow, #eab308); }
     .svc-fwd-pub { display: flex; align-items: center; gap: 7px; flex-basis: 100%;
       margin-top: 6px; font-size: 0.74rem; color: var(--text-muted); cursor: pointer; }
     .svc-fwd-pub input { accent-color: var(--accent); margin: 0; }
-    .term-upload { display: none; align-items: center; gap: 8px; flex-basis: 100%; padding: 4px 2px 0; }
-    .term-upload.on { display: flex; }
-    .term-upload .tu-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis;
-      white-space: nowrap; font-size: 0.72rem; color: var(--text-muted); }
-    .term-upload .tu-bar { flex: 2; height: 4px; border-radius: 999px; background: var(--bg-tertiary); overflow: hidden; }
-    .term-upload .tu-fill { display: block; height: 100%; width: 0; background: var(--accent);
-      border-radius: 999px; transition: width .15s ease; }
-    .term-upload .tu-pct { flex: none; font-size: 0.72rem; color: var(--text-muted);
-      font-variant-numeric: tabular-nums; min-width: 34px; text-align: right; }
-    .term-head-btn.term-close.armed {
-      color: var(--red); border-color: var(--red); background: var(--red-dim);
-      font-size: 11px; padding: 1px 6px;
-    }
     .term-body { position: relative; flex: 1; padding: 4px; overflow: hidden; min-height: 0; }
     .term-mount { height: 100%; }
     .term-body .xterm { height: 100%; }
-    .term-launch {
-      display: flex; flex-direction: column; align-items: center; justify-content: center;
-      height: 100%; gap: 10px; color: var(--text-muted);
-    }
-    .term-launch .icon { font-size: 2.4rem; opacity: 0.3; }
-    .term-launch button { min-width: 190px; padding: 9px 24px; border-radius: var(--radius-sm); cursor: pointer; font-size: 14px; }
-    /* Outlined, not filled: keeps Terminal clearly available while letting the
-       UI Mode button above it own the visual hierarchy. */
-    .term-launch .btn-normal {
-      border: 1px solid rgba(99,102,241,0.55); background: rgba(99,102,241,0.10); color: var(--text-primary);
-      transition: border-color 0.15s ease, background 0.15s ease;
-    }
-    .term-launch .btn-normal:hover { border-color: var(--accent); background: var(--accent-dim); }
-    .term-launch .btn-skip { border: 1px solid var(--border); background: var(--bg-tertiary); color: var(--text-primary); }
-    .term-launch .btn-shell { border: 1px solid var(--border); background: transparent; color: var(--text-secondary); }
-    .term-launch .btn-shell:hover { color: var(--text-primary); border-color: var(--accent); }
-    /* UI (chat) mode: same weight as Normal Mode, distinguished by the gradient. */
-    /* UI Mode — the hero action. A live indigo gradient that drifts, a specular
-       sheen on hover, and a blinking block caret to keep it terminal-native
-       rather than generic. Its two siblings stay deliberately flat so this one
-       carries all the visual weight. */
-    .term-launch .btn-chat {
-      position: relative; overflow: hidden; isolation: isolate;
-      border: 1px solid rgba(129,140,248,0.85);
-      color: #fff; font-weight: 650; letter-spacing: 0.015em;
-      display: inline-flex; align-items: center; justify-content: center; gap: 9px;
-      background: linear-gradient(110deg, #4338ca 0%, #6366f1 26%, #a5b4fc 50%, #6366f1 74%, #4338ca 100%);
-      background-size: 260% 100%;
-      animation: chatDrift 9s linear infinite;
-      box-shadow: 0 6px 20px -6px rgba(99,102,241,0.75), inset 0 1px 0 rgba(255,255,255,0.28);
-      transition: transform 0.16s ease, box-shadow 0.22s ease;
-    }
-    @keyframes chatDrift { to { background-position: -260% 0; } }
-    /* Specular sweep: parked off-canvas, fires across on hover. */
-    .term-launch .btn-chat::before {
-      content: ''; position: absolute; top: -60%; bottom: -60%; width: 45%; left: -70%;
-      background: linear-gradient(90deg, transparent, rgba(255,255,255,0.42), transparent);
-      transform: skewX(-22deg); pointer-events: none; z-index: 1;
-    }
-    .term-launch .btn-chat:hover::before { animation: chatSheen 0.75s ease-out; }
-    @keyframes chatSheen { from { left: -70%; } to { left: 125%; } }
-    .term-launch .btn-chat:hover {
-      transform: translateY(-1px);
-      box-shadow: 0 10px 28px -6px rgba(99,102,241,0.95), 0 0 22px rgba(129,140,248,0.5), inset 0 1px 0 rgba(255,255,255,0.35);
-    }
-    .term-launch .btn-chat:active { transform: translateY(0); }
-    .term-launch .btn-chat .chat-caret {
-      font-family: var(--mono); font-size: 0.95em; line-height: 1;
-      opacity: 0.9; animation: chatBlink 1.15s steps(2, start) infinite;
-    }
-    @keyframes chatBlink { 0%, 55% { opacity: 0.95; } 56%, 100% { opacity: 0.15; } }
-    @media (prefers-reduced-motion: reduce) {
-      .term-launch .btn-chat { animation: none; background-position: 35% 0; }
-      .term-launch .btn-chat::before { display: none; }
-      .term-launch .btn-chat .chat-caret { animation: none; }
-    }
-    /* UI Mode's skip-permissions sibling: same relationship to UI Mode as
-       Terminal — Skip Permissions has to Terminal. */
-    .term-launch .btn-chat-skip {
-      border: 1px solid var(--border); background: var(--bg-tertiary);
-      color: var(--text-primary);
-    }
-    .term-launch .btn-chat-skip:hover { border-color: var(--accent); background: var(--accent-dim); }
-    /* ── Launch grid: [mode | skip-permissions] × 2 ──
-       The shield is icon-only at rest and widens to name itself; its row-mate
-       drops its label at the same time, so the row's total width is constant
-       and the two buttons trade space rather than reflowing the column. */
-    /* Explicit width, not 100%: the row's parent (.term-agent-group) is
-       shrink-to-fit, so a percentage would resolve against content and the row
-       would grow as the shield opens — the one thing this layout must not do. */
-    .term-launch .tl-row { display: flex; gap: 8px; width: 300px; max-width: 100%; }
-    .term-launch .tl-row button { min-width: 0; }
-    .term-launch .tl-main {
-      flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center;
-      overflow: hidden; padding-inline: 12px;
-    }
-    .term-launch .tl-shield {
-      flex: 0 0 auto; width: 44px; padding: 9px 0;
-      display: inline-flex; align-items: center; justify-content: center;
-      overflow: hidden; white-space: nowrap;
-      transition: width 0.3s cubic-bezier(0.4, 0, 0.2, 1), border-color 0.15s ease, background 0.15s ease;
-    }
-    .term-launch .tl-shield .ic { flex: none; }
-    .term-launch .tl-txt {
-      display: inline-block; overflow: hidden; white-space: nowrap; max-width: 200px;
-      margin-left: 8px;
-      transition: max-width 0.3s cubic-bezier(0.4, 0, 0.2, 1), margin-left 0.3s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.2s ease;
-    }
+    /* The launcher (Q24): today's layout and words in the shared buttons, inside the ds scope (term-launch carries
+       it), and nothing that moves on its own: the drift, the sheen, the blinking caret and the shields' first
+       reveal are gone. Two rows of [mode | skip-permissions]: the shield is icon-only at rest and names itself
+       on hover, while its row-mate gives up its label, so the row's width never changes. */
+    .term-launch { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s-3); height: 100%; color: var(--t3); }
+    .term-launch .ds-btn { min-width: 190px; }
+    .term-launch .term-agent-group { display: flex; flex-direction: column; align-items: center; gap: var(--s-2); margin-top: var(--s-1); padding: var(--s-4) var(--s-5); border: 1px solid var(--line); border-radius: var(--r-card); }
+    .term-launch .term-agent-label { font-size: 12px; line-height: 1.5; color: var(--t3); }
+    /* Explicit width, not 100%: the row's parent is shrink-to-fit, so a percentage would let the row grow as the
+       shield opens, the one thing this layout must not do. */
+    .term-launch .tl-row { display: flex; gap: var(--s-2); width: 300px; max-width: 100%; }
+    .term-launch .tl-row .ds-btn { min-width: 0; height: var(--h-field); gap: 0; }
+    .term-launch .tl-main { flex: 1 1 auto; overflow: hidden; }
+    .term-launch .tl-shield { flex: 0 0 auto; width: var(--h-field); padding: 0; overflow: hidden; transition: width var(--t-enter) var(--ease), background-color var(--t-fast) var(--ease); }
+    .term-launch .tl-txt { display: inline-block; overflow: hidden; white-space: nowrap; max-width: 200px; margin-left: var(--s-2); transition: max-width var(--t-enter) var(--ease), margin-left var(--t-enter) var(--ease), opacity var(--t-fast) var(--ease); }
     .term-launch .tl-shield .tl-txt { max-width: 0; margin-left: 0; opacity: 0; }
-    /* Open state — driven by hover on the shield, or by .tl-peek on first paint. */
-    .term-launch .tl-row.tl-peek .tl-shield,
-    .term-launch .tl-shield:hover { width: 172px; }
-    .term-launch .tl-row.tl-peek .tl-shield .tl-txt,
-    .term-launch .tl-shield:hover .tl-txt { max-width: 140px; margin-left: 7px; opacity: 1; }
-    .term-launch .tl-row.tl-peek .tl-main .tl-txt,
-    .term-launch .tl-row:has(.tl-shield:hover) .tl-main .tl-txt { max-width: 0; margin-left: 0; opacity: 0; }
-    /* Marks the mode this project launched last (tooltip explains the dot). */
-    .term-launch .tl-last { position: relative; }
-    .term-launch .tl-last::after {
-      content: ''; position: absolute; top: 5px; right: 6px; width: 5px; height: 5px;
-      border-radius: 50%; background: var(--accent-hover);
-      box-shadow: 0 0 0 2px var(--bg-secondary); pointer-events: none; z-index: 2;
+    @media (hover: hover) {
+      .term-launch .tl-shield:hover { width: 172px; }
+      .term-launch .tl-shield:hover .tl-txt { max-width: 140px; margin-left: var(--s-2); opacity: 1; }
+      .term-launch .tl-row:has(.tl-shield:hover) .tl-main .tl-txt { max-width: 0; margin-left: 0; opacity: 0; }
     }
-    @media (prefers-reduced-motion: reduce) {
-      .term-launch .tl-shield, .term-launch .tl-txt { transition: none; }
-    }
-    .term-launch .btn-chat-resume {
-      border: 1px solid var(--border); background: transparent;
-      color: var(--text-secondary); font-size: 12px; padding: 6px 14px; min-width: 0;
-    }
-    .term-launch .btn-chat-resume:hover { color: var(--text-primary); border-color: var(--accent); }
+    /* The mode this project launched last (its title says so). */
+    .term-launch .tl-last::after { content: ''; position: absolute; top: var(--s-1); right: var(--s-1); width: 6px; height: 6px; border-radius: 50%; background: var(--t2); pointer-events: none; }
+    .term-launch .ds-btn--primary.tl-last::after { background: var(--bg0); }
+    @media (prefers-reduced-motion: reduce) { .term-launch .tl-shield, .term-launch .tl-txt { transition: none; } }
+    .ds-still .term-launch .tl-shield, .ds-still .term-launch .tl-txt { transition: none; }
     /* Resume picker: prior Claude Code transcripts for this project. */
     .cr-list { display: flex; flex-direction: column; gap: 6px; max-height: 46vh; overflow-y: auto; }
     .cr-item {
@@ -1112,11 +565,6 @@ ${DS_CSS}
     /* Chat cells fill their body edge-to-edge (the renderer owns its own padding). */
     .term-cell[data-chat] .term-body { padding: 0; }
     .chat-mount { height: 100%; min-height: 0; }
-    .term-kind-tag {
-      font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.06em;
-      color: var(--accent-hover); border: 1px solid var(--border);
-      border-radius: 99px; padding: 1px 7px; font-weight: 700;
-    }
     /* The credentials handed over when access is created.
        A browser alert() cannot be selected on a phone and cannot be copied at
        all in some browsers — which made the one thing you have to pass on the
@@ -1203,53 +651,6 @@ ${DS_CSS}
     }
     .svc-btn.danger:hover { color: var(--red); border-color: var(--red); }
 
-    /* Topbar actions: approvals, and a collaborator's Push. Both sit beside the
-       connection badge so "something needs you" is in the same place as
-       "something is wrong", which is where the eye already goes. */
-    .topbar-act {
-      display: none; align-items: center; gap: 5px; position: relative;
-      background: var(--bg-secondary); border: 1px solid var(--border);
-      border-radius: 99px; color: var(--text-secondary); cursor: pointer;
-      font-size: 0.7rem; padding: 3px 9px; font-weight: 600; white-space: nowrap;
-      /* The desktop app makes the top bar a window-drag area, which eats
-         clicks on anything in it that does not opt out. */
-      -webkit-app-region: no-drag;
-    }
-    .topbar-act.on { display: inline-flex; }
-    .topbar-act:hover { color: var(--text-primary); border-color: var(--accent); }
-    .topbar-act .ic { width: 13px; height: 13px; }
-    .topbar-act.busy { opacity: 0.55; pointer-events: none; }
-    #approvals-btn.has { color: var(--yellow); border-color: var(--yellow); }
-    .appr-count {
-      background: var(--yellow); color: #1a1a1a; border-radius: 99px;
-      font-size: 0.62rem; padding: 0 5px; font-weight: 700; min-width: 15px; text-align: center;
-    }
-    .appr-panel {
-      position: fixed; top: calc(var(--topbar-height) + 4px); right: 8px; z-index: 400;
-      width: min(420px, calc(100vw - 16px)); max-height: 70vh; overflow-y: auto;
-      background: var(--bg-secondary); border: 1px solid var(--border);
-      border-radius: var(--radius-md); box-shadow: var(--shadow-md); padding: 6px; display: none;
-    }
-    .appr-panel.open { display: block; }
-    .appr-empty { color: var(--text-muted); font-size: 0.78rem; padding: 12px; text-align: center; }
-    .appr-item { border-bottom: 1px solid var(--border-subtle); padding: 9px 8px; }
-    .appr-item:last-child { border-bottom: none; }
-    .appr-head { display: flex; align-items: center; gap: 6px; margin-bottom: 3px; }
-    .appr-src {
-      font-size: 0.58rem; text-transform: uppercase; letter-spacing: 0.06em; font-weight: 700;
-      border-radius: 99px; padding: 1px 6px; border: 1px solid var(--border); color: var(--text-muted);
-    }
-    .appr-src.secret { color: var(--yellow); border-color: var(--yellow); }
-    .appr-src.collab { color: var(--sky); border-color: var(--sky); }
-    .appr-src.kid { color: var(--yellow); border-color: var(--yellow); }
-    .appr-src.chat { color: var(--accent-hover); border-color: var(--accent); }
-    .appr-title { flex: 1; font-size: 0.8rem; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; }
-    .appr-detail {
-      font-family: var(--mono); font-size: 0.68rem; color: var(--text-secondary);
-      white-space: pre-wrap; word-break: break-word; max-height: 140px; overflow-y: auto;
-      background: var(--bg-primary); border-radius: var(--radius-sm); padding: 5px 7px; margin: 4px 0;
-    }
-    .appr-acts { display: flex; gap: 6px; flex-wrap: wrap; }
     .collab-sites { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; font-size: 0.7rem; color: var(--text-muted); margin: -2px 0 5px; }
     .collab-site {
       display: inline-flex; align-items: center; gap: 3px; font-family: var(--mono); font-size: 0.66rem;
@@ -1257,67 +658,17 @@ ${DS_CSS}
     }
     .collab-site button { background: none; border: none; color: var(--text-muted); cursor: pointer; font-size: 0.8rem; line-height: 1; padding: 0 3px; }
     .collab-site button:hover { color: var(--red); }
-    .term-factory-tag {
-      flex: none; font-size: 0.62rem; font-weight: 700; letter-spacing: 0.02em; white-space: nowrap;
-      color: var(--accent); border: 1px solid var(--accent); border-radius: 99px; padding: 1px 7px; margin-right: 4px;
-    }
-    .term-collab-tag {
-      flex: none; font-size: 0.62rem; font-weight: 700; letter-spacing: 0.02em; white-space: nowrap;
-      max-width: 110px; overflow: hidden; text-overflow: ellipsis;
-      color: var(--sky); border: 1px solid var(--sky); border-radius: 99px; padding: 1px 7px; margin-right: 4px;
-    }
-    /* A chat whose claude runs on a worker PC: its name, "PC offline" when it is away; a click brings its changes back. */
-    .term-pc-tag {
-      flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 0.62rem; font-weight: 700; white-space: nowrap;
-      max-width: 170px; overflow: hidden; text-overflow: ellipsis; cursor: pointer; background: transparent;
-      color: var(--green); border: 1px solid var(--green); border-radius: 99px; padding: 1px 7px; margin-right: 4px;
-    }
-    .term-pc-tag .ic { width: 11px; height: 11px; flex: none; }
-    .term-pc-tag.off { color: var(--text-muted); border-color: var(--border); }
-    .term-pc-tag.busy { opacity: 0.6; cursor: progress; }
-    .term-pc-note { flex: 0 1 auto; min-width: 0; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.66rem; color: var(--text-muted); margin-right: 4px; }
-    /* Runs on: the launcher's first choice, above everything (applies to all
-       three). A pill group as wide as the launch rows; it wraps on a phone or
-       in a narrow cell. The chosen place carries the accent. */
-    .term-launch .tl-where { display: flex; flex-direction: column; gap: 6px; width: 300px; max-width: 100%; margin-bottom: 4px; }
+    /* Runs on: the launcher's first choice, above everything (it applies to all three). A ds-seg as wide as the
+       launch rows; it wraps in a narrow cell. */
+    .term-launch .tl-where { display: flex; flex-direction: column; gap: var(--s-2); width: 300px; max-width: 100%; margin-bottom: var(--s-1); }
     .term-launch .tl-where[hidden] { display: none; }
-    .term-launch .tl-where-label { font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-muted); }
-    .term-launch .tl-places {
-      display: flex; flex-wrap: wrap; gap: 4px; padding: 3px;
-      border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-tertiary);
-    }
-    .term-launch .tl-places button.tl-place {
-      flex: 1 1 auto; min-width: 0; max-width: 100%; padding: 6px 10px; font-size: 12px; font-weight: 600;
-      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-      border: 1px solid transparent; border-radius: calc(var(--radius-sm) - 2px);
-      background: transparent; color: var(--text-secondary);
-      transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
-    }
-    .term-launch .tl-place .ic { width: 14px; height: 14px; flex: none; }
-    .term-launch .tl-place .tl-pname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-    .term-launch .tl-place .tl-pdot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); flex: none; }
-    .term-launch .tl-places button.tl-place:hover { color: var(--text-primary); background: var(--bg-secondary); }
-    .term-launch .tl-places button.tl-place.on { color: var(--text-primary); background: var(--accent-dim); border-color: var(--accent); }
-    .term-launch .tl-places button.tl-place.on .ic { color: var(--accent-hover); }
-    .term-launch .tl-where-hint { font-size: 11.5px; line-height: 1.4; color: var(--text-muted); }
+    .term-launch .tl-where-label { font-size: 12px; line-height: 1.5; color: var(--t3); }
+    .term-launch .tl-places { display: flex; flex-wrap: wrap; width: 100%; }
+    .term-launch .tl-place { flex: 1 1 auto; min-width: 0; gap: 6px; }
+    .term-launch .tl-place .ic { width: 13px; height: 13px; flex: none; }
+    .term-launch .tl-place .tl-pname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .term-launch .tl-where-hint { font-size: 12px; line-height: 1.5; color: var(--t3); }
     .term-launch .tl-where-hint[hidden] { display: none; }
-    .appr-acts button {
-      flex: 1; border-radius: var(--radius-sm); border: 1px solid var(--border);
-      background: var(--bg-primary); color: var(--text-secondary); cursor: pointer;
-      font-size: 0.72rem; padding: 4px 8px;
-    }
-    .appr-acts button.yes:hover { color: var(--green); border-color: var(--green); }
-    .appr-acts button.no:hover { color: var(--red); border-color: var(--red); }
-    .appr-acts button.go:hover { color: var(--accent-hover); border-color: var(--accent); }
-    .appr-acts button.dismiss { flex: 0 0 auto; color: var(--text-muted); }
-    .appr-acts button.dismiss:hover { color: var(--text-primary); border-color: var(--text-muted); }
-    .appr-bar { display: flex; align-items: center; justify-content: space-between; padding: 2px 8px 6px; border-bottom: 1px solid var(--border-subtle); }
-    .appr-bar span { font-size: 0.72rem; color: var(--text-muted); }
-    .appr-bar button {
-      border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--bg-primary);
-      color: var(--text-secondary); cursor: pointer; font-size: 0.7rem; padding: 3px 9px;
-    }
-    .appr-bar button:hover { color: var(--red); border-color: var(--red); }
     /* Collaborator: everything the owner has that they must not. Hidden with a
        class rather than removed, so one place decides and nothing else has to
        remember. Presentation only — the server refuses these regardless. */
@@ -1331,85 +682,60 @@ ${DS_CSS}
     body.is-collab .term-launch [data-mode="chat-skip"],
     body.is-collab .term-launch [data-tl-row="2"] { display: none !important; }
 
-    /* Plan state, in the chat's title bar next to the "chat" tag. */
-    .term-plan-tag {
-      font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.06em;
-      border: 1px solid var(--border); border-radius: 99px; padding: 1px 7px;
-      font-weight: 700; color: var(--text-muted); white-space: nowrap;
-    }
-    .term-plan-tag[data-action] { cursor: pointer; }
-    .term-plan-tag.planning { color: var(--sky); border-color: var(--sky); }
-    .term-plan-tag.proposed { color: var(--yellow); border-color: var(--yellow); }
-    .term-plan-tag.executing { color: var(--green); border-color: var(--green); }
-    .term-plan-tag.rejected { color: var(--text-muted); }
-    .term-plan-tag[data-action]:hover { background: var(--bg-hover); }
-    /* Agent button group (Claude today; more agents can be added the same way). */
-    .term-launch .term-agent-group {
-      display: flex; flex-direction: column; align-items: center; gap: 10px;
-      border: 1px solid var(--border); border-radius: var(--radius);
-      padding: 16px 20px; margin-top: 4px;
-    }
-    .term-launch .term-agent-label {
-      font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em;
-      color: var(--text-muted); font-weight: 700;
-    }
     /* "+ new terminal" lives in the tab bar (next to the Terminal tab) to save
        space instead of floating over the terminals. */
-    .tab-add-term {
-      align-self: center; flex-shrink: 0; margin-right: 6px;
-      width: 24px; height: 24px; border-radius: var(--radius-sm);
-      border: 1px solid var(--border); background: var(--bg-tertiary); color: var(--text-secondary);
-      cursor: pointer; font-size: 17px; line-height: 1;
-      display: flex; align-items: center; justify-content: center;
-    }
-    .tab-add-term:hover { background: var(--accent); color: #fff; border-color: var(--accent); }
     .term-drop-line { width: 3px; align-self: stretch; background: var(--accent); border-radius: 2px; flex-shrink: 0; }
 
-    /* "+" dropdown: choose what to add to the workbench. */
-    .wb-add-menu {
-      position: fixed; z-index: 600; min-width: 150px;
-      background: var(--bg-secondary); border: 1px solid var(--border);
-      border-radius: var(--radius); padding: 5px;
-      box-shadow: 0 6px 22px rgba(0,0,0,0.55); flex-direction: column; gap: 2px;
+    /* ─── Live panel headers (phase 2, Web chat) ───
+       The chat and terminal headers are panelHeadHtml's (ds-ph, docs/build/redesign-2.md 3.6). What is theirs alone:
+       the kind's company (whose chat, Factory, the PC and its note), the long title, the rename field and the chat's
+       folds. The fold numbers are panel widths (Q13: 591, 531, 496, 439, 396); the header is the container and is 19
+       less than its panel (Design system README, 9), hence 572, 512, 477, 420, 377. Folded tools join the "…" as rows
+       (shlPanelMore reads what is hidden). */
+    /* No display here: ds.css's fold (under a panel of 520) and the phone hide the kind; this only lays out its parts. */
+    :where(.term-head.ds-ph) .ds-ph__kind:not([hidden]) { align-items: center; gap: var(--s-1); min-width: 0; }
+    @media (min-width: 641px) { @container ds-ph (min-width: 502px) { :where(.term-head.ds-ph) .ds-ph__kind { display: inline-flex; } } }
+    /* The phone's header is the title, the state, "…" and Close (3.6, as Android): the kind is not drawn there. */
+    @media (max-width: 640px) { :where(.term-head.ds-ph) .ds-ph__kind { display: none; } }
+    .term-head.ds-ph .ds-ph__kind > * + *::before { content: "\\00b7"; margin-right: var(--s-1); color: var(--t3); }
+    .term-collab-tag, .term-factory-tag { white-space: nowrap; color: var(--t2); }
+    .term-collab-tag { max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
+    /* The PC a chat or terminal runs on: its name (a click brings its changes back), dimmed while it is away. */
+    .term-pc-tag {
+      display: inline-flex; align-items: center; gap: var(--s-1); max-width: 170px; margin: 0; padding: 0; border: 0; border-radius: var(--r-ctl);
+      background: none; color: var(--t2); font: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;
     }
-    .wb-add-menu.visible { display: flex; }
-    .wb-add-menu button {
-      display: flex; align-items: center; gap: 9px; width: 100%;
-      padding: 8px 11px; border: none; background: none; cursor: pointer;
-      color: var(--text-primary); font-size: 0.86rem; border-radius: var(--radius-sm);
-      text-align: left;
+    .term-pc-tag .ic { width: 12px; height: 12px; flex: none; }
+    @media (hover: hover) { .term-pc-tag:hover { color: var(--t1); } }
+    .term-pc-tag:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .term-pc-tag.off { color: var(--t3); }
+    .term-pc-tag.busy { opacity: 0.6; cursor: progress; }
+    .term-pc-note { min-width: 0; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--t3); }
+    /* A title has two forms: short (20 characters) and long (50). Where the panel is 560 or wider (and never on a
+       phone) the long one is drawn from its attribute; the short text stays in the element (rename reads it). */
+    @media (min-width: 641px) {
+      @container ds-ph (min-width: 541px) {
+        .term-head .ds-ph__title[data-long] { font-size: 0; }
+        .term-head .ds-ph__title[data-long]::after { content: attr(data-long); font-size: 13px; }
+      }
     }
-    .wb-add-menu button:hover { background: var(--accent); color: #fff; }
-    .wb-add-menu button .ic { font-size: 1rem; color: var(--accent-hover); }
-    .wb-add-menu button:hover .ic { color: #fff; }
+    /* Renaming: the shared field in the title's place, at the header's small height. */
+    .term-head .shl-lh-rename { flex: 0 1 240px; min-width: 120px; height: var(--h-sm); }
+    /* The chat's folds (Q13). The title keeps its room by the tools folding first (it is the one item that shrinks);
+       a fixed 120 floor left a short title ("Chat") standing in an empty 120 box, so it is not written. */
+    @container ds-ph (max-width: 572px) { .term-cell[data-chat="1"] .shl-lh-font, .term-cell[data-chat="1"] .pane-pin, .term-cell[data-chat="1"] .term-full { display: none; } }
+    @container ds-ph (max-width: 512px) { .term-cell[data-chat="1"] .ds-ph__kind { display: none; } }
+    @container ds-ph (max-width: 477px) { .term-cell[data-chat="1"] .ds-ph__state .shl-ph__word { display: none; } }
+    @container ds-ph (max-width: 420px) { .term-cell[data-chat="1"] .chat-secrets-btn { display: none; } }
+
     /* ─── Interactive browser panel ─── */
-    /* "Layout" submenu flyout (desktop only) */
-    .wb-sub { position: relative; }
-    .wb-sub-caret { margin-left: auto; opacity: 0.55; }
-    /* Hidden with visibility, not display, so closing can wait a moment: the
-       pointer on its way to a lower item crosses the menu's padding, outside
-       both "Layout" and the submenu, and used to shut it before it got there. */
-    .wb-subitems {
-      display: flex; visibility: hidden; opacity: 0;
-      transition: opacity 0.1s ease 0.25s, visibility 0s linear 0.35s;
-      position: absolute; left: 100%; top: -5px; margin-left: 4px; min-width: 178px;
-      background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius);
-      padding: 5px; box-shadow: 0 6px 22px rgba(0,0,0,0.55); flex-direction: column; gap: 2px;
-    }
-    /* Bridges the 4px gap so moving straight across never leaves the menu. */
-    .wb-subitems::before { content: ''; position: absolute; top: 0; bottom: 0; left: -10px; width: 10px; }
-    .wb-sub:hover .wb-subitems, .wb-subitems:hover {
-      visibility: visible; opacity: 1; transition: opacity 0.1s ease, visibility 0s;
-    }
-    @media (prefers-reduced-motion: reduce) { .wb-subitems { transition: visibility 0s linear 0.35s; } }
-    @media (max-width: 768px) { .wb-sub { display: none; } }
-    .wb-subitems button .lay-ic { width: 22px; height: 16px; flex-shrink: 0; color: var(--accent-hover); }
-    .wb-subitems button:hover .lay-ic { color: #fff; }
 
     /* ─── Mosaic layout (desktop) ─── */
     /* Overflow-x:auto so that once panes hit their min-width the row scrolls
        horizontally instead of squashing further. */
     .term-grid.mosaic { display: flex; overflow-x: auto; overflow-y: hidden; padding: 6px; }
+    /* The phone shows one panel full width: no space round it (3.8). */
+    @media (max-width: 640px) { .term-grid.mosaic, .term-grid { padding: 0; gap: 0; } }
     /* The root node (leaf OR split) always grows to fill the grid — so a single
        panel takes the full width + height, never compact. */
     .term-grid.mosaic > .mosaic-leaf,
@@ -1435,19 +761,22 @@ ${DS_CSS}
     .term-grid.mosaic:not(.mobile) .mosaic-leaf { min-width: 340px; contain: inline-size; }
     .term-grid.mosaic:not(.mobile) .mosaic-split { min-width: min-content; }
     .mosaic-gutter { flex: 0 0 7px; position: relative; z-index: 3; touch-action: none; }
-    /* Parked pane: what it was, blurred, under a Resume button. The header
-       stays sharp and usable (move, pin, close). */
+    /* Parked pane: what it was, dimmed under a Resume button. The header stays sharp and usable (move, pin, close).
+       The dim is a --bg0 veil at the old brightness's level, not a filter: a blur over the whole panel is a heavy
+       effect over a large area (F287). */
     .parked-cell .term-body { position: relative; overflow: hidden; }
     .parked-cell .pk-view {
-      position: absolute; inset: 0; filter: blur(3px) saturate(0.7) brightness(0.55);
+      position: absolute; inset: 0;
       pointer-events: none; user-select: none; overflow: hidden;
     }
+    .parked-cell .pk-view::after { content: ''; position: absolute; inset: 0; background: var(--bg0); opacity: .45; pointer-events: none; }
+    .parked-cell.pk-peek .pk-view::after { content: none; }
     .parked-cell .pk-view .xterm { height: 100%; padding: 4px 6px; }
     .parked-cell .pk-go { display: flex; gap: 8px; align-items: center; justify-content: center; flex-wrap: wrap; }
     .parked-cell .pk-peek-btn { display: inline-flex; align-items: center; gap: 6px; }
     .parked-cell .pk-peek-btn .ic, .parked-cell .pk-unpeek .ic { width: 14px; height: 14px; }
     /* Peek: the parked chat read as it is, without resuming it. */
-    .parked-cell.pk-peek .pk-view { filter: none; pointer-events: auto; user-select: text; overflow: auto; }
+    .parked-cell.pk-peek .pk-view { pointer-events: auto; user-select: text; overflow: auto; }
     .parked-cell.pk-peek .pk-veil { display: none; }
     .parked-cell .pk-unpeek { display: none; }
     .parked-cell.pk-peek .pk-unpeek {
@@ -1489,7 +818,7 @@ ${DS_CSS}
     .parked-cell .pk-alt.quiet { background: transparent; border-color: transparent; color: var(--text-secondary); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
     .parked-cell .pk-alt.quiet:hover:not(:disabled) { color: var(--text-primary); border-color: transparent; }
     .parked-cell .pk-alt:disabled { opacity: 0.6; cursor: default; }
-    @media (max-width: 768px) { .parked-cell .pk-alt { min-height: 40px; padding: 8px 14px; } }
+    @media (max-width: 640px) { .parked-cell .pk-alt { min-height: 40px; padding: 8px 14px; } }
     /* The card has to fit panes of very different sizes: a tall desktop pane, a
        phone's short one, a sliver in a stacked layout. The veil is a size
        container and the card sheds what it can live without as the pane gets
@@ -1518,10 +847,9 @@ ${DS_CSS}
     .mosaic-split > .mosaic-gutter.locked { cursor: not-allowed; }
     .mosaic-gutter.locked::after { opacity: 0.4; }
     /* Pin button: desktop mosaic only, where sizes are pixels on screen. */
-    .pane-pin { display: none; }
-    .term-grid.mosaic:not(.mobile) .pane-pin { display: inline-flex; align-items: center; justify-content: center; }
+    .term-grid:not(.mosaic) .pane-pin.ds-ph__tool, .term-grid.mosaic.mobile .pane-pin.ds-ph__tool { display: none; }
     .pane-pin .ic { width: 13px; height: 13px; }
-    .term-cell.pinned .pane-pin { color: var(--accent-hover); border-color: var(--accent); background: var(--accent-dim); }
+    .term-cell.pinned .pane-pin.ds-ib { color: var(--t1); background: var(--bg3); }
     .term-cell.pinned .pane-pin .ic { transform: rotate(-30deg); }
     .mosaic-split.row > .mosaic-gutter { cursor: col-resize; }
     .mosaic-split.col > .mosaic-gutter { cursor: row-resize; }
@@ -1531,31 +859,16 @@ ${DS_CSS}
     .mosaic-gutter:hover::after, body.mosaic-resizing .mosaic-gutter::after { background: var(--accent); }
     .mosaic-empty {
       flex: 1 1 0; position: relative; margin: 3px; display: flex; flex-direction: column; gap: 10px;
-      align-items: center; justify-content: center; border: 2px dashed var(--border);
-      border-radius: var(--radius); color: var(--text-muted); font-size: 0.82rem;
+      align-items: center; justify-content: center; border: 1px dashed var(--line-2);
+      border-radius: var(--r-panel); color: var(--t3); font-size: 13px;
     }
-    .mosaic-empty.drop-hover { border-color: var(--accent); color: var(--accent-hover); background: var(--accent-dim); }
+    .mosaic-empty.drop-hover { border-color: var(--t2); color: var(--t1); background: var(--bg2); }
     /* Inline panel launcher inside an empty leaf. */
     .mosaic-empty .me-chips {
       display: flex; flex-wrap: wrap; gap: 6px; justify-content: center;
       max-width: 300px; margin-bottom: 2px;
     }
-    .mosaic-empty .me-chip {
-      display: inline-flex; align-items: center; gap: 5px;
-      padding: 5px 10px; border-radius: 999px; cursor: pointer; font-size: 11.5px;
-      border: 1px solid var(--border); background: var(--bg-primary); color: var(--text-secondary);
-      transition: border-color 0.14s ease, color 0.14s ease, background 0.14s ease;
-    }
-    .mosaic-empty .me-chip:hover { border-color: var(--accent); color: var(--text-primary); background: var(--accent-dim); }
-    .mosaic-empty .me-chip .ic { width: 13px; height: 13px; color: var(--accent-hover); }
     .mosaic-empty .me-acts { display: flex; gap: 6px; }
-    .mosaic-empty .me-acts button {
-      display: inline-flex; align-items: center; gap: 4px; padding: 5px 9px; cursor: pointer;
-      border: 1px solid var(--border); background: var(--bg-tertiary); color: var(--text-secondary);
-      border-radius: var(--radius-sm); font-size: 0.72rem;
-    }
-    .mosaic-empty .me-acts button:hover { border-color: var(--accent); color: var(--text-primary); }
-    .mosaic-empty .me-acts button .ic { width: 13px; height: 13px; }
     /* per-leaf split controls (hover) */
     .leaf-ctrls { position: absolute; top: 3px; left: 50%; transform: translateX(-50%); z-index: 6; display: flex; gap: 3px; opacity: 0; transition: opacity 0.12s; }
     .mosaic-leaf:hover .leaf-ctrls { opacity: 1; }
@@ -1578,7 +891,8 @@ ${DS_CSS}
     .term-grid.mosaic.mobile > .mosaic-leaf,
     .term-grid.mosaic.mobile > .mosaic-split { flex: 1 1 auto !important; min-width: 0; min-height: 0; }
     /* A top-level ROW split is the horizontal snap-scroller of full-width columns. */
-    .term-grid.mosaic.mobile > .mosaic-split.row { overflow-x: auto; scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch; }
+    .term-grid.mosaic.mobile > .mosaic-split.row { overflow-x: auto; scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+    .term-grid.mosaic.mobile > .mosaic-split.row::-webkit-scrollbar { display: none; }
     .term-grid.mosaic.mobile > .mosaic-split.row > .mosaic-leaf,
     .term-grid.mosaic.mobile > .mosaic-split.row > .mosaic-split {
       flex: 0 0 100% !important; min-width: 100%; scroll-snap-align: start;
@@ -1597,7 +911,6 @@ ${DS_CSS}
       display: flex !important; flex-direction: column;
       position: absolute; inset: 0; overflow: auto; -webkit-overflow-scrolling: touch;
     }
-    .wb-head-ic { display: inline-flex; align-items: center; color: var(--accent-hover); font-size: 13px; }
 
     .terminal-placeholder {
       display: flex;
@@ -1612,51 +925,7 @@ ${DS_CSS}
     .terminal-placeholder p { font-size: 0.95rem; }
     .terminal-placeholder .hint { font-size: 0.8rem; color: var(--text-muted); }
 
-    /* ─── Tab Bar ─── */
-    .tab-bar {
-      display: none;
-      background: var(--bg-secondary);
-      border-bottom: 1px solid var(--border);
-      padding: 0 12px;
-      gap: 0;
-      flex-shrink: 0;
-      overflow-x: auto;
-      -webkit-overflow-scrolling: touch;
-      scrollbar-width: none;
-    }
-    .tab-bar::-webkit-scrollbar { display: none; }
-    .tab-bar.visible { display: flex; }
-    .brd-toggle { margin-left: auto; position: sticky; right: 0; display: inline-flex; align-items: center; gap: 6px; padding: 10px 14px; white-space: nowrap; border: none; background: var(--bg-secondary); color: var(--text-muted); font-size: 0.82rem; font-weight: 500; cursor: pointer; flex: 0 0 auto; }
-    .brd-toggle:hover { color: var(--text-primary); }
-    .brd-toggle.active { color: var(--accent); }
-    .tab-btn {
-      position: relative;
-      display: inline-flex; align-items: center; gap: 6px;
-      padding: 10px 14px;
-      white-space: nowrap;
-      border: none;
-      background: none;
-      color: var(--text-muted);
-      font-size: 0.82rem;
-      font-weight: 500;
-      cursor: pointer;
-      transition: color 0.15s;
-    }
-    .tab-btn .ic { width: 15px; height: 15px; flex-shrink: 0; }
-    /* Mobile: icon-only tabs to fit the bar; labels hidden. */
-    @media (max-width: 768px) {
-      .tab-btn { padding: 10px 12px; gap: 0; }
-      .tab-btn .tab-label { display: none; }
-      .tab-btn .ic { width: 17px; height: 17px; }
-    }
-    .tab-btn::after {
-      content: ''; position: absolute; left: 50%; right: 50%; bottom: 0; height: 2px;
-      background: var(--accent-grad); border-radius: 2px 2px 0 0;
-      transition: left 0.22s cubic-bezier(0.22,1,0.36,1), right 0.22s cubic-bezier(0.22,1,0.36,1);
-    }
-    .tab-btn:hover { color: var(--text-primary); }
-    .tab-btn.active { color: var(--accent-hover); }
-    .tab-btn.active::after { left: 12px; right: 12px; }
+    /* ─── Tab Bar ─── the tabs are .shl-tabs (src/design-system/shell.css). */
 
     /* ─── Tab Panels ─── */
     .tab-panel { display: none; flex: 1; overflow: auto; }
@@ -2248,59 +1517,15 @@ ${DS_CSS}
     .fe-loading { flex: 1; display: flex; align-items: center; justify-content: center; color: var(--text-muted); font-size: 0.9rem; }
 
     /* ─── Mobile ─── */
+    /* The shell's phone form (the top bar, the project sheet, the bottom bar) is at 640, in src/design-system/shell.css.
+       What stays here is inside tabs, at 768 until the phase that restyles each screen (Q1). */
     @media (max-width: 768px) {
-      :root { --sidebar-width: 280px; }
-      .topbar .hamburger { display: block; }
-      .sidebar {
-        position: fixed;
-        left: 0; top: var(--topbar-height);
-        bottom: 0;
-        z-index: 500;
-        transform: translateX(-100%);
-        transition: transform 0.2s ease;
-        box-shadow: 4px 0 24px rgba(0,0,0,0.4);
-      }
-      .sidebar.open { transform: translateX(0); }
-      .sidebar-overlay {
-        display: none;
-        position: fixed; inset: 0;
-        top: var(--topbar-height);
-        background: rgba(0,0,0,0.4);
-        z-index: 499;
-      }
-      .sidebar-overlay.visible { display: block; }
-      .topbar .tunnel-url { display: none; }
-      /* Keep the topbar tidy on phones: shrink gaps, let the project name
-         truncate, and keep the usage meter compact so nothing gets clipped. */
-      .topbar { gap: 8px; padding: 0 10px; }
-      /* One line, always. Squeezed by chips it used to wrap into two rows of
-         two letters; it now ellipsises, and keeps enough width to be read. */
-      .topbar .project-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 56px; flex: 0 1 auto; }
-
-      .topbar .ublabel { font-size: 0.52rem; }
-      /* Reclaim width so badges never overflow: drop the wordmark text (icon
-         stays) and collapse the connection badge to just its status dot. */
-      .topbar .logo .logo-text { display: none; }
-      .topbar .status-badge.connected, .topbar .status-badge.disconnected,
-      .topbar .status-badge.reconnecting, .topbar .status-badge.offline {
-        font-size: 0; padding: 6px; gap: 0 !important; border-radius: 50%;
-      }
-      /* A collaborator's Push and Ask to merge carried text labels that ran
-         off the edge of a phone. Icon-only there, like approvals; the title
-         still names them. */
-      .topbar-act { padding: 6px; flex-shrink: 0; }
-      .topbar-act > span:not(.appr-count) { display: none; }
-      .topbar-act .ic { width: 15px; height: 15px; }
-      .tab-btn { padding: 8px 12px; font-size: 0.76rem; }
       .svc-card { padding: 12px; }
       .stat-strip { gap: 8px 12px; padding: 8px; }
       .stat-cell { flex: 1 1 100%; }
       .info-panel { padding: 12px; }
       .info-row { flex-direction: column; gap: 2px; }
       .info-row .value { text-align: left; max-width: 100%; }
-      /* Always show close/remove buttons on mobile (no hover) */
-      .sidebar-item .close-btn { display: block; }
-      .sidebar-item .remove-btn { display: block; }
       /* Terminal touch scrolling */
       .terminal-container .xterm .xterm-viewport { overflow-y: scroll !important; -webkit-overflow-scrolling: touch; touch-action: pan-y; }
       .terminal-container .xterm .xterm-screen { touch-action: pan-y; pointer-events: auto; }
@@ -2332,15 +1557,11 @@ ${DS_CSS}
       display: none;
     }
     .term-select-overlay.visible { display: block; }
-    .term-select-toggle {
-      display: none;
-      position: absolute; top: 8px; right: 8px; z-index: 11;
-      padding: 4px 10px; border-radius: var(--radius-sm);
-      border: 1px solid var(--border); background: var(--bg-secondary);
-      color: var(--text-secondary); cursor: pointer; font-size: 11px;
-    }
-    .term-select-toggle.active { background: var(--accent); color: #fff; border-color: var(--accent); }
-    @media (max-width: 768px) { .term-select-toggle { display: block; } }
+    /* Select (a ds-btn--sm) and Scroll to bottom (a ds-ib), over a terminal's output. Select is where the key
+       tools are (a phone or a touch screen), as the hold ring is. */
+    .term-select-toggle { display: none; position: absolute; top: 8px; right: 8px; z-index: 11; }
+    .term-select-toggle.active { background: var(--t1); color: var(--bg0); }
+    @media (max-width: 640px), (pointer: coarse) { .term-select-toggle { display: inline-flex; } }
     /* Segmented preference control (settings) — refined pill toggle. */
     .seg-pref { display: inline-flex; gap: 3px; padding: 3px; background: var(--bg-tertiary); border: 1px solid var(--border); border-radius: 8px; }
     .seg-pref button {
@@ -2401,133 +1622,17 @@ ${DS_CSS}
     .ntf-cell.on[data-val="away"] .ntf-lamp { background: var(--accent); box-shadow: 0 0 9px rgba(99, 102, 241, 0.6); }
     .ntf-cell.on[data-val="never"] .ntf-lamp { background: var(--text-muted); }
     @media (max-width: 768px) { .ntf-row { grid-template-columns: minmax(0, 1fr) repeat(3, 50px); } }
-    .term-scroll-bottom {
-      display: none;
-      position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 11;
-      width: 36px; height: 36px; border-radius: 50%;
-      border: 1px solid var(--border); background: var(--bg-secondary);
-      color: var(--text-secondary); cursor: pointer; font-size: 16px;
-      align-items: center; justify-content: center;
-      opacity: 0.85; box-shadow: 0 2px 8px rgba(0,0,0,0.4);
-    }
-    .term-scroll-bottom:hover { background: var(--bg-tertiary); color: var(--text-primary); }
-    .term-scroll-bottom.visible { display: flex; }
-    /* Mobile radial quick-tools overlay (long-press a terminal). */
-    .term-radial { position: fixed; inset: 0; z-index: 2000; pointer-events: none; }
-    .term-radial .rcenter {
-      position: fixed; width: 36px; height: 36px; border-radius: 50%;
-      border: 2px dashed var(--text-muted); background: rgba(10,10,15,0.35);
-    }
-    .term-radial .rslot {
-      position: fixed; width: 48px; height: 48px; border-radius: 50%;
-      display: flex; align-items: center; justify-content: center;
-      background: var(--bg-secondary); border: 1px solid var(--border);
-      color: var(--text-primary); font-size: 13px; font-weight: 700; font-family: var(--mono);
-      box-shadow: 0 3px 12px rgba(0,0,0,0.55); transition: transform 0.08s ease, background 0.08s ease;
-    }
-    .term-radial .rslot.active {
-      background: var(--accent); color: #fff; border-color: var(--accent); transform: scale(1.22);
-    }
-    /* Mobile: stack terminals vertically (like the kanban board) with a min
-       height and vertical scroll; a lone terminal still fills the space. */
-    @media (max-width: 768px) {
+    .term-scroll-bottom { display: none; position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 11; background: var(--bg2); border: 1px solid var(--line-2); }
+    .term-scroll-bottom.visible { display: inline-flex; }
+    /* Phone: the panels are stacked (All stacked) with a floor on their height; a lone one still fills the space.
+       One at a time is the mosaic's phone form (.term-grid.mosaic.mobile). */
+    @media (max-width: 640px) {
       .term-grid { flex-direction: column; overflow-x: hidden; overflow-y: auto; }
       /* flex-basis 0 (not auto) so cell height is driven by available space + the
          min-height floor, NOT by xterm content — otherwise bumping the font size
          makes the terminal taller and grows the whole container. */
       .term-cell { min-width: 0; min-height: 320px; flex: 1 0 0; }
       .term-drop-line { width: auto; height: 3px; }
-      /* The title was capped at 110px here to leave room for the header's
-         buttons. Those now fold into a menu on a phone, so the title takes
-         the space; only the rename box keeps a width. */
-      .term-title { max-width: none; flex: 0 1 auto; min-width: 0; }
-      .term-title-input { max-width: 200px; }
-    }
-    .term-input-bar {
-      display: flex; gap: 6px; padding: 6px 8px;
-      background: var(--bg-secondary); border-top: 1px solid var(--border);
-      align-items: flex-end;
-    }
-    .term-input {
-      flex: 1; resize: none; padding: 7px 10px; box-sizing: border-box;
-      min-height: 34px; max-height: 120px; overflow-y: auto;
-      border-radius: var(--radius-sm); border: 1px solid var(--border);
-      background: var(--bg-primary); color: var(--text-primary);
-      font-family: var(--mono); font-size: 13px; line-height: 1.4;
-      outline: none;
-    }
-    .term-input:focus { border-color: var(--accent); }
-    /* All bottom controls share one square footprint, bottom-aligned with the
-       input (which grows upward as you type). */
-    .term-send-btn, .term-attach-btn {
-      align-self: flex-end; width: 34px; height: 34px; padding: 0; flex-shrink: 0;
-      border-radius: var(--radius-sm); cursor: pointer;
-      display: flex; align-items: center; justify-content: center;
-    }
-    .term-send-btn .ic, .term-attach-btn .ic { width: 16px; height: 16px; }
-    .term-send-btn { border: 1px solid var(--accent); background: var(--accent); color: #fff; }
-    .term-send-btn:hover { background: var(--accent-hover); }
-    .term-attach-btn {
-      border: 1px solid var(--border); background: var(--bg-tertiary); color: var(--text-secondary);
-    }
-    .term-attach-btn:hover { color: var(--accent-hover); border-color: var(--accent); }
-    .term-attach-btn.busy { opacity: 0.6; pointer-events: none; }
-
-    /* ─── Tool Panel ─── */
-    .term-tool-toggle {
-      width: 34px; height: 34px; border-radius: var(--radius-sm);
-      border: 1px solid var(--border); background: var(--bg-primary);
-      color: var(--text-secondary); cursor: pointer; font-size: 16px;
-      display: flex; align-items: center; justify-content: center;
-      flex-shrink: 0;
-    }
-    .term-tool-toggle:hover, .term-tool-toggle.active { background: var(--accent); color: #fff; border-color: var(--accent); }
-    .term-tool-panel {
-      display: none;
-      background: var(--bg-secondary); border: 1px solid var(--border);
-      border-radius: var(--radius); padding: 10px;
-      box-shadow: 0 4px 16px rgba(0,0,0,0.5);
-      flex-direction: row; align-items: flex-start; justify-content: space-between;
-      gap: 14px; flex-wrap: wrap;
-    }
-    .term-tool-panel.visible { display: flex; }
-    .ttg { display: flex; gap: 5px; }
-    .ttg-left { flex-direction: column; }
-    .ttg-mid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; align-content: flex-start; }
-    .ttg-mid .span2 { grid-column: 1 / 3; }
-    .ttg-nav {
-      display: grid; grid-template-columns: repeat(3, minmax(40px, 1fr));
-      grid-auto-rows: 34px; gap: 5px; margin-left: auto;
-    }
-    .ttg-nav [data-key="Home"] { grid-area: 1 / 1 / 2 / 3; }
-    .ttg-nav [data-key="End"] { grid-area: 1 / 3 / 2 / 4; }
-    .ttg-nav [data-key="ArrowUp"] { grid-area: 2 / 2 / 3 / 3; }
-    .ttg-nav [data-key="ArrowLeft"] { grid-area: 3 / 1 / 4 / 2; }
-    .ttg-nav [data-key="Enter"] { grid-area: 3 / 2 / 4 / 3; }
-    .ttg-nav [data-key="ArrowRight"] { grid-area: 3 / 3 / 4 / 4; }
-    .ttg-nav [data-key="ArrowDown"] { grid-area: 4 / 2 / 5 / 3; }
-    .term-tool-btn {
-      min-width: 40px; height: 34px; border-radius: var(--radius-sm);
-      border: 1px solid var(--border); background: var(--bg-primary);
-      color: var(--text-primary); cursor: pointer;
-      font-family: var(--mono); font-size: 12px; font-weight: 600;
-      display: flex; align-items: center; justify-content: center;
-      padding: 0 10px; white-space: nowrap;
-    }
-    .term-tool-btn:active { background: var(--accent); color: #fff; border-color: var(--accent); }
-    #mobile-layout-toggle.active { background: var(--accent); color: #fff; border-color: var(--accent); }
-    /* The horizontal-layout toggle lives in the bottom tools menu, mobile only. */
-    .ttg-mobile-only { display: none; }
-    /* Mobile: compact the three groups (keys / ctrl grid / nav d-pad) so they
-       stay on one row instead of the nav cluster wrapping to a second line. */
-    @media (max-width: 768px) {
-      .term-tool-panel { gap: 8px; padding: 8px; flex-wrap: wrap; }
-      .ttg { gap: 4px; }
-      .ttg-mid { gap: 4px; }
-      .ttg-nav { grid-template-columns: repeat(3, minmax(32px, 1fr)); grid-auto-rows: 32px; gap: 4px; }
-      .term-tool-btn { min-width: 32px; height: 32px; padding: 0 5px; font-size: 11px; }
-      .ttg-mobile-only { display: flex; width: 100%; }
-      .ttg-mobile-only .term-tool-btn { width: 100%; }
     }
 
     /* ─── Kanban ─── */
@@ -3346,22 +2451,16 @@ ${DS_CSS}
     .mm-proj-flag { font-size: 0.74rem; color: var(--amber, #f59e0b); margin-left: 4px; }
 
     /* usage last-updated badge (click → history chart) */
-    .topbar .status-badge.usage-updated { background: rgba(148, 163, 184, 0.15); color: var(--text-secondary); cursor: pointer; }
-    .topbar .status-badge.usage-updated:hover { background: rgba(148, 163, 184, 0.22); color: var(--text-primary); }
     /* usage history chart modal */
     #usage-modal.visible .im-box { animation: ucBoxIn 0.26s cubic-bezier(0.22,1,0.36,1); }
     @keyframes ucBoxIn { from { opacity: 0; transform: translateY(10px) scale(0.985); } to { opacity: 1; transform: none; } }
     @media (prefers-reduced-motion: reduce) { #usage-modal.visible .im-box { animation: none; } }
     .uc-controls { display: flex; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
-    .uc-seg { display: flex; gap: 4px; background: var(--bg-tertiary); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 3px; }
-    #uc-ranges { flex: 1; }
-    .uc-seg button { flex: 1; border-radius: 5px; padding: 5px 10px; font-size: 0.78rem; cursor: pointer; border: none; background: transparent; color: var(--text-secondary); white-space: nowrap; }
-    .uc-seg button.active { background: var(--accent); color: #fff; }
     .uc-chart-wrap { position: relative; width: 100%; }
     .uc-chart { width: 100%; }
     .uc-svg { width: 100%; height: auto; display: block; touch-action: none; }
-    .uc-svg .uc-axis { fill: rgba(255,255,255,0.4); font-size: 10px; font-family: inherit; letter-spacing: 0.02em; }
-    .uc-svg .uc-now { fill: rgba(255,255,255,0.5); font-size: 9px; font-family: inherit; }
+    .uc-svg .uc-axis { fill: var(--t3); font-size: 12px; font-family: var(--mono); }
+    .uc-svg .uc-now { fill: var(--t2); font-size: 12px; font-family: var(--sans); }
     /* choreographed reveal: bands fade up, target fades, actual line draws in */
     @keyframes ucDraw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
     @keyframes ucFade { from { opacity: 0; } to { opacity: 1; } }
@@ -3375,10 +2474,8 @@ ${DS_CSS}
     }
     .uc-svg .uc-dot { fill: #fff; stroke: #7da2f0; stroke-width: 1.5; }
     .uc-svg .uc-dot.dim { fill: rgba(255,255,255,0.85); stroke: none; }
-    .uc-svg .uc-lbl-a { fill: #7da2f0; font-size: 11px; font-weight: 600; font-family: inherit; }
-    .uc-svg .uc-lbl-o { fill: rgba(255,255,255,0.85); font-size: 11px; font-weight: 600; font-family: inherit; }
-    .uc-toggle button { position: relative; }
-    .uc-toggle button.active::before { content: '✓ '; }
+    .uc-svg .uc-lbl-a { fill: #7da2f0; font-size: 12px; font-weight: 500; font-family: var(--sans); }
+    .uc-svg .uc-lbl-o { fill: var(--t1); font-size: 12px; font-weight: 500; font-family: var(--sans); }
     .uc-tip { position: absolute; display: none; pointer-events: none; background: var(--bg-primary); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 10px; font-size: 0.74rem; color: var(--text-secondary); box-shadow: 0 6px 20px rgba(0,0,0,0.5); z-index: 5; min-width: 150px; }
     .uc-tip .uc-tip-t { color: var(--text-primary); font-weight: 600; margin-bottom: 5px; }
     .uc-tip .uc-tip-row { display: flex; align-items: center; gap: 6px; }
@@ -3387,22 +2484,12 @@ ${DS_CSS}
     .uc-tip i { width: 14px; height: 6px; border-radius: 2px; display: inline-block; }
     .uc-tip .uc-tip-v { display: block; margin: 1px 0 6px 20px; }
     .uc-tip .uc-tip-v:last-child { margin-bottom: 0; }
-    .uc-legend { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 12px; font-size: 0.74rem; color: var(--text-secondary); }
+    .uc-legend { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 12px; font-size: 12px; color: var(--t2); }
     .uc-legend .uc-lg-group { display: inline-flex; align-items: center; gap: 5px; }
-    .uc-legend .uc-lg-group b { font-weight: 600; margin-right: 3px; }
+    .uc-legend .uc-lg-group b { font-weight: 500; margin-right: 3px; color: var(--t1); }
     .uc-legend i { width: 15px; height: 9px; border-radius: 3px; display: inline-block; }
     .uc-legend i.dash { height: 0; width: 15px; border-top: 2px dashed; background: none !important; border-radius: 0; }
     .uc-empty { padding: 60px 16px; text-align: center; color: var(--text-muted); font-size: 0.84rem; }
-    .uc-api { margin-top: 14px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-tertiary); }
-    .uc-api[hidden] { display: none; }
-    .uc-api-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 0.8rem; }
-    .uc-api-head b { font-weight: 600; color: var(--text-primary); }
-    .uc-api-amount { color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
-    .uc-api-bar { height: 6px; border-radius: 3px; background: var(--bg-primary); margin: 8px 0 6px; overflow: hidden; }
-    .uc-api-bar i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 3px; transition: width 0.3s; }
-    .uc-api.over .uc-api-bar i { background: var(--red); }
-    .uc-api-meta { font-size: 0.74rem; color: var(--text-muted); font-variant-numeric: tabular-nums; }
-    .uc-api-meta .uc-api-warn { color: var(--red); font-weight: 600; margin-left: 6px; }
 
     /* ─── Scrollbar ─── */
     ::-webkit-scrollbar { width: 6px; height: 6px; }
@@ -3411,9 +2498,6 @@ ${DS_CSS}
     ::-webkit-scrollbar-thumb:hover { background: var(--text-muted); }
 
     /* ─── UI polish pass (depth, signature accent, micro-interactions) ─── */
-    /* topbar lifts off the content with a soft shadow */
-    .topbar { box-shadow: 0 1px 0 rgba(255,255,255,0.03), 0 8px 22px rgba(0,0,0,0.28); }
-
     /* primary actions: signature indigo gradient + glow (overrides flat fills) */
     button.primary, .kanban-btn.primary {
       background: var(--accent-grad) !important; border-color: transparent !important; color: #fff;
@@ -3440,20 +2524,6 @@ ${DS_CSS}
 
     /* form fields: soft accent focus ring everywhere (xterm helper is offscreen) */
     input:focus, textarea:focus, select:focus { outline: none; box-shadow: var(--ring); border-color: var(--accent) !important; }
-
-    /* connection badge → live status dot */
-    .topbar .status-badge.connected, .topbar .status-badge.disconnected,
-    .topbar .status-badge.reconnecting, .topbar .status-badge.offline { display: inline-flex; align-items: center; gap: 6px; }
-    .topbar .status-badge.reconnecting::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--yellow); animation: reconnBlink 1.2s ease-in-out infinite; }
-    .topbar .status-badge.offline::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--red); }
-    @keyframes reconnBlink { 50% { opacity: 0.25; } }
-    .topbar .status-badge.connected::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--green); animation: connPulse 2.2s ease-out infinite; }
-    .topbar .status-badge.disconnected::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--red); opacity: 0.8; }
-    @keyframes connPulse {
-      0% { box-shadow: 0 0 0 0 rgba(16,185,129,0.5); }
-      70% { box-shadow: 0 0 0 6px rgba(16,185,129,0); }
-      100% { box-shadow: 0 0 0 0 rgba(16,185,129,0); }
-    }
 
     /* ─── Backup & restore ─── */
     .bk-status { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; margin-bottom: 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-primary); }
@@ -3585,7 +2655,6 @@ ${DS_CSS}
     .toast.success { border-left-color: var(--green); }
 
     @media (prefers-reduced-motion: reduce) {
-      .topbar .status-badge.connected::before, .topbar .status-badge.reconnecting::before { animation: none; }
       .svc-card, .info-section, .secret-item { transition: none; }
       .svc-card:hover, .info-section:hover, .secret-item:hover { transform: none; }
     }
@@ -3728,149 +2797,101 @@ ${DS_CSS}
   </div>
 
   <!-- ─── Main App ─── -->
-  <div id="app">
-    <div class="appr-panel" id="appr-panel"></div>
-    <div class="topbar" id="topbar">
-      <div class="usage-bg" id="usage-bg" title="Claude usage — loading…">
-        <div class="urow" id="row-week">
-          <div class="ub ub-time" id="wk-time"></div>
-          <div class="ub ub-usage" id="wk-usage"></div>
-          <div class="ub-over" id="wk-over"></div>
-          <div class="ublabel ublabel-usage" id="wk-usage-label"></div>
-          <div class="ublabel ublabel-time" id="wk-time-label"></div>
-        </div>
-        <div class="urow" id="row-5h">
-          <div class="ub ub-time" id="fh-time"></div>
-          <div class="ub ub-usage" id="fh-usage"></div>
-          <div class="ub-over" id="fh-over"></div>
-          <div class="ublabel ublabel-usage" id="fh-usage-label"></div>
-          <div class="ublabel ublabel-time" id="fh-time-label"></div>
-        </div>
+  <div id="app" class="shl-app">
+    <!-- ─── The shell: top bar (docs/build/redesign-2.md 3.1). Icons are drawn by shlPaintIcons at start-up. ─── -->
+    <header class="ds shl-top topbar" id="topbar">
+      <button type="button" class="shl-mark logo" id="shl-mark" data-action="voice-open" title="Cru: say Hey Cru, or tap" aria-label="Talk to Cru"><span class="shl-mark__in">${headSvg('tb', 'cb-idle')}</span><span class="shl-mark__un" aria-hidden="true"></span></button>
+      <div class="shl-where">
+        <span class="shl-word" id="shl-word">crundi</span><span class="shl-slash" aria-hidden="true">/</span>
+        <button type="button" class="shl-proj" id="shl-proj" data-action="shl-proj" aria-haspopup="menu" aria-expanded="false" title="Switch project"><span class="ds-pic ds-pic--16" id="shl-proj-pic" aria-hidden="true"></span><span class="shl-proj__n" id="current-project">No project</span><i data-ic="chevron-down"></i></button>
       </div>
-      <button class="hamburger" data-action="toggle-sidebar"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button>
-      <span class="logo">${headSvg('tb', 'cb-idle')}<span class="logo-text">${wordSvg()}</span></span>
-      <span class="separator">/</span>
-      <img id="current-project-ico" alt="">
-      <span class="project-name" id="current-project">No project</span>
-      <span class="spacer"></span>
-      <span class="wg-chips" id="wg-chips" style="display:none"></span>
-      <span class="status-badge usage-updated" id="usage-updated" title="Claude usage — click for history chart" style="display:none"></span>
-      <span class="status-badge disconnected" id="tg-badge" title="Telegram bot" style="display:none">tg: offline</span>
-      <button class="topbar-act" id="collab-push" data-action="collab-push" title="Push your branch so the owner can see it"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg><span>Push</span></button>
-      <button class="topbar-act" id="collab-merge" data-action="collab-merge" title="Ask the owner to merge your branch"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg><span>Ask to merge</span></button>
-      <button class="topbar-act" id="voice-btn" data-action="voice-open" title="Talk to Cru (voice assistant)" aria-label="Talk to Cru"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1"/><line x1="12" y1="18" x2="12" y2="22"/></svg></button>
-      <button class="topbar-act" id="approvals-btn" data-action="approvals-toggle" title="Things waiting on you"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="12" y1="8" x2="12" y2="12.5"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg><span class="appr-count" id="approvals-count">0</span></button>
-      <span class="status-badge disconnected" id="conn-badge">disconnected</span>
-      <div id="reconn-line" aria-hidden="true"><i></i></div>
-      <span id="reconn-say" role="status" aria-live="polite"></span>
-      <div class="win-controls" id="win-controls">
-        <button onclick="window.api?.minimize()" title="Minimize">&#x2013;</button>
-        <button onclick="window.api?.maximize()" title="Maximize">&#x25A1;</button>
-        <button class="win-close" onclick="window.api?.close()" title="Close">&#x2715;</button>
+      <button type="button" class="shl-search" id="shl-search" data-action="jump-open" title="Jump to a panel, card or chat"><i data-ic="search"></i><span class="shl-search__t">Jump to a panel, card or chat</span><kbd class="ds-kbd" id="shl-search-k">Ctrl K</kbd></button>
+      <span class="shl-fill" aria-hidden="true"></span>
+      <span class="wg-chips shl-chips" id="wg-chips" style="display:none"></span>
+      <button type="button" class="shl-chipfold" id="shl-chipfold" data-action="shl-chipfold" aria-haspopup="menu" aria-expanded="false" title="Widgets" hidden><span class="ds-dot ds-dot--idle" aria-hidden="true"></span><span class="shl-chipfold__l">Widgets</span><span class="shl-chipfold__n" id="shl-chipfold-n"></span></button>
+      <button type="button" class="ds-btn ds-btn--sm shl-collab" id="collab-push" data-action="collab-push" title="Push your branch so the owner can see it" hidden><i data-ic="upload"></i><span>Push</span></button>
+      <button type="button" class="ds-btn ds-btn--sm shl-collab" id="collab-merge" data-action="collab-merge" title="Ask the owner to merge your branch" hidden><i data-ic="git-branch"></i><span>Ask to merge</span></button>
+      <span class="shl-tg" id="tg-badge" title="The Telegram bot is set up but not connected" hidden>Telegram offline</span>
+      <button type="button" class="ds-ib ds-ib--count shl-appr" id="approvals-btn" data-action="approvals-toggle" title="Things waiting on you" aria-label="Things waiting on you" aria-haspopup="dialog" aria-expanded="false" hidden><i data-ic="shield"></i><span class="ds-ib__n" id="approvals-count">0</span></button>
+      <button type="button" class="ds-meters shl-meters" id="shl-meters" data-action="usage-open" aria-haspopup="dialog" title="Claude usage: loading"></button>
+      <span class="shl-sep" aria-hidden="true"></span>
+      <button type="button" class="ds-conn shl-conn" id="conn-badge" data-action="conn-open" aria-haspopup="dialog" aria-expanded="false" title="Connection"><span class="ds-dot ds-dot--warn" id="shl-conn-dot"></span><span class="ds-conn__t" id="shl-conn-t">Connecting</span></button>
+      <div class="shl-win" id="win-controls" style="display:none">
+        <button type="button" class="ds-ib" onclick="window.api?.minimize()" title="Minimize" aria-label="Minimize"><i data-ic="minus"></i></button>
+        <button type="button" class="ds-ib" onclick="window.api?.maximize()" title="Maximize" aria-label="Maximize"><i data-ic="square"></i></button>
+        <button type="button" class="ds-ib shl-win__x" onclick="window.api?.close()" title="Close" aria-label="Close"><i data-ic="x"></i></button>
       </div>
-    </div>
+      <div class="ds-reconn" id="reconn-line" aria-hidden="true" hidden></div>
+      <span class="shl-sr" id="reconn-say" role="status" aria-live="polite"></span>
+    </header>
+    <!-- Things waiting on you: a dialog under its button (desktop), a sheet on the phone. -->
+    <div class="ds shl-appr-panel appr-panel" id="appr-panel" role="dialog" aria-label="Things waiting on you" hidden></div>
     <div class="main-layout">
-      <div class="sidebar" id="sidebar">
-        <div class="sidebar-header">
-          <span class="sh-title">Projects</span>
-          <button class="sidebar-collapse" data-action="toggle-sidebar-collapse" title="Collapse panel"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="11 17 6 12 11 7"/><polyline points="18 17 13 12 18 7"/></svg></button>
+      <!-- ─── The rail (3.3): a picture per project; the names toggle widens it to a list ─── -->
+      <nav class="ds ds-rail shl-rail sidebar" id="sidebar" aria-label="Projects">
+        <div class="shl-rail__list" id="project-list"></div>
+        <button type="button" class="ds-rail__it ds-rail__add shl-rail__add" data-action="add-project" title="Add project" aria-label="Add project"><i data-ic="plus"></i><span class="shl-rail__name">Add project</span></button>
+        <div class="ds-rail__foot shl-rail__foot">
+          <button type="button" class="ds-ib" id="app-settings-btn" data-action="app-settings" title="Settings for the app on this phone" aria-label="App settings" style="display:none"><i data-ic="settings"></i></button>
+          <button type="button" class="ds-ib shl-names" id="shl-names" data-action="shl-names" title="Show project names" aria-label="Show project names" aria-pressed="false"><i data-ic="chevrons-left"></i></button>
+          <button type="button" class="ds-ib inbox-btn" id="inbox-btn" data-ibx="show" title="Inbox" aria-label="Inbox"><i data-ic="mail"></i><span class="ds-count inbox-badge" id="inbox-badge" style="display:none">0</span></button>
         </div>
-        <div class="sidebar-list" id="project-list"></div>
-        <div class="sidebar-footer">
-          <button data-action="app-settings" id="app-settings-btn" title="Settings for the app on this phone" style="display:none;margin-bottom:8px;"><span class="add-label">App settings</span></button>
-          <button data-action="add-project" title="Add project"><span class="add-plus">+</span><span class="add-label"> Add project</span></button>
-          <button type="button" class="inbox-btn" id="inbox-btn" data-ibx="show" title="Inbox" aria-label="Inbox"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><polyline points="22 6 12 13 2 6"/></svg><span class="add-label">Inbox</span><span class="inbox-badge" id="inbox-badge" style="display:none">0</span></button>
-        </div>
-      </div>
-      <div class="sidebar-overlay" id="sidebar-overlay" data-action="close-sidebar"></div>
+      </nav>
       <div class="terminal-area">
-        <div class="tab-bar" id="tab-bar">
-          <button class="tab-btn active" data-tab="workbench" title="Workbench"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg><span class="tab-label">Workbench</span></button>
-          <button class="tab-add-term" id="tab-add-term" data-action="wb-add-menu" title="Add to workbench" style="display:none;">+</button>
-          <button class="tab-btn" data-tab="git" title="Git"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg><span class="tab-label">Git</span></button>
-          <button class="tab-btn" data-tab="files" title="Files"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span class="tab-label">Files</span></button>
-          <button class="tab-btn" data-tab="kanban" title="Kanban"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></svg><span class="tab-label">Kanban</span></button>
-          <button class="tab-btn" data-tab="notes" title="Notes"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg><span class="tab-label">Notes</span></button>
-          <button class="tab-btn" data-tab="mindmap" title="Mindmap"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg><span class="tab-label">Mindmap</span></button>
-          <button class="tab-btn" data-tab="media" title="Media"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="3" width="14" height="14" rx="2"/><circle cx="11" cy="7.5" r="1.3"/><polyline points="21 13 17 9.5 9 17"/><path d="M3 7v12a2 2 0 0 0 2 2h12"/></svg><span class="tab-label">Media</span></button>
-          <button class="tab-btn" data-tab="widgets" title="Panels built by Claude"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span class="tab-label">Panels</span></button>
-          <button class="tab-btn" data-tab="factories" title="Factories: teams of Claude employees"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 20a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8l-7 5V8l-7 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M17 18h1"/><path d="M12 18h1"/><path d="M7 18h1"/></svg><span class="tab-label">Factories</span> <span class="secret-badge" id="factory-badge" style="display:none"></span></button>
-          <button class="tab-btn" data-tab="schedule" title="Schedule"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 16 14"/></svg><span class="tab-label">Schedule</span></button>
-          <button class="tab-btn" data-tab="services" title="Services"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="6" rx="1.5"/><rect x="2" y="13" width="20" height="6" rx="1.5"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="16" x2="6.01" y2="16"/></svg><span class="tab-label">Services</span></button>
-          <button class="tab-btn" data-tab="docker" title="Docker"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.3 7 12 12 20.7 7"/><line x1="12" y1="22" x2="12" y2="12"/></svg><span class="tab-label">Docker</span></button>
-          <button class="tab-btn" data-tab="homepool" title="Homepool: where traffic leaves from"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M9 16a4 4 0 0 1 6 0"/><path d="M11 19h2"/></svg><span class="tab-label">Homepool</span></button>
-          <button class="tab-btn" data-tab="workers" title="Workers: your PCs that do heavy work for this server"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/><path d="M7 9l2 2-2 2"/><path d="M12 13h4"/></svg><span class="tab-label">Workers</span></button>
-          <button class="tab-btn" data-tab="browsers" title="Browsers"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg><span class="tab-label">Browsers</span></button>
-          <button class="tab-btn" data-tab="info" title="Info"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="11" x2="12" y2="16"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg><span class="tab-label">Info</span></button>
-          <button class="tab-btn" data-tab="secrets" title="Secrets"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><span class="tab-label">Secrets</span> <span class="secret-badge" id="secret-badge" style="display:none"></span></button>
-          <button class="tab-btn" data-tab="settings" title="Settings"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span class="tab-label">Settings</span> <span class="update-badge" id="update-badge" style="display:none" title="Update available"></span></button>
-          <button class="brd-toggle" id="brd-toggle" type="button" title="Browser (desktop app)" style="display:none"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg><span class="tab-label">Browser</span></button>
+        <!-- ─── Tabs (3.5): the project's, then This server's; what does not fit folds into More ─── -->
+        <div class="ds ds-tabs shl-tabs tab-bar" id="tab-bar" role="tablist" aria-label="Tabs">
+          <button type="button" class="ds-tab tab-btn active" role="tab" aria-selected="true" data-tab="workbench" title="Workbench"><i data-ic="terminal"></i><span class="tab-label">Workbench</span></button>
+          <button type="button" class="ds-ib shl-tabs__add" id="tab-add-term" data-action="wb-add-menu" title="Add to the workbench" aria-label="Add to the workbench" aria-haspopup="menu" aria-expanded="false" style="display:none;"><i data-ic="plus"></i></button>
+          <button type="button" class="ds-tab tab-btn" role="tab" aria-selected="false" data-tab="git" data-grp="project" title="Git"><i data-ic="git-branch"></i><span class="tab-label">Git</span></button>
+          <button type="button" class="ds-tab tab-btn" role="tab" aria-selected="false" data-tab="files" data-grp="project" title="Files"><i data-ic="folder"></i><span class="tab-label">Files</span></button>
+          <button type="button" class="ds-tab tab-btn" role="tab" aria-selected="false" data-tab="kanban" data-grp="project" title="Kanban"><i data-ic="kanban"></i><span class="tab-label">Kanban</span></button>
+          <button type="button" class="ds-tab tab-btn" role="tab" aria-selected="false" data-tab="notes" data-grp="project" title="Notes"><i data-ic="note"></i><span class="tab-label">Notes</span></button>
+          <button type="button" class="ds-tab tab-btn" role="tab" aria-selected="false" data-tab="mindmap" data-grp="project" title="Mindmap"><i data-ic="mindmap"></i><span class="tab-label">Mindmap</span></button>
+          <button type="button" class="ds-tab tab-btn" role="tab" aria-selected="false" data-tab="media" data-grp="project" title="Media"><i data-ic="images"></i><span class="tab-label">Media</span></button>
+          <button type="button" class="ds-tab tab-btn" role="tab" aria-selected="false" data-tab="widgets" data-grp="project" title="Panels built by Claude"><i data-ic="panel"></i><span class="tab-label">Panels</span></button>
+          <button type="button" class="ds-tab tab-btn" role="tab" aria-selected="false" data-tab="factories" data-grp="project" title="Factories: teams of Claude employees"><i data-ic="factory"></i><span class="tab-label">Factories</span><span class="shl-tab__n" id="factory-badge" style="display:none"></span></button>
+          <button type="button" class="ds-tab tab-btn" role="tab" aria-selected="false" data-tab="schedule" data-grp="project" title="Schedule"><i data-ic="clock"></i><span class="tab-label">Schedule</span></button>
+          <span class="shl-tabs__grp" id="shl-tabs-grp" aria-hidden="true">This server</span>
+          <button type="button" class="ds-tab tab-btn" role="tab" aria-selected="false" data-tab="services" data-grp="server" title="Services"><i data-ic="server"></i><span class="tab-label">Services</span></button>
+          <button type="button" class="ds-tab tab-btn" role="tab" aria-selected="false" data-tab="docker" data-grp="server" title="Docker"><i data-ic="docker"></i><span class="tab-label">Docker</span></button>
+          <button type="button" class="ds-tab tab-btn" role="tab" aria-selected="false" data-tab="homepool" data-grp="server" title="Homepool: where traffic leaves from"><i data-ic="homepool"></i><span class="tab-label">Homepool</span></button>
+          <button type="button" class="ds-tab tab-btn" role="tab" aria-selected="false" data-tab="workers" data-grp="server" title="Workers: your PCs that do heavy work for this server"><i data-ic="workers"></i><span class="tab-label">Workers</span></button>
+          <button type="button" class="ds-tab tab-btn" role="tab" aria-selected="false" data-tab="browsers" data-grp="server" title="Browsers"><i data-ic="globe"></i><span class="tab-label">Browsers</span></button>
+          <button type="button" class="ds-tab tab-btn" role="tab" aria-selected="false" data-tab="info" data-grp="server" title="Info"><i data-ic="info"></i><span class="tab-label">Info</span></button>
+          <button type="button" class="ds-tab tab-btn" role="tab" aria-selected="false" data-tab="secrets" data-grp="server" title="Secrets"><i data-ic="lock"></i><span class="tab-label">Secrets</span><span class="shl-tab__n" id="secret-badge" style="display:none"></span></button>
+          <button type="button" class="ds-tab tab-btn" role="tab" aria-selected="false" data-tab="settings" data-grp="server" title="Settings"><i data-ic="settings"></i><span class="tab-label">Settings</span><span class="ds-dot ds-dot--ok shl-tab__dot" id="update-badge" style="display:none" title="Update available"></span></button>
+          <button type="button" class="ds-tab shl-tabs__more" id="shl-tabs-more" data-action="shl-tabs-more" aria-haspopup="menu" aria-expanded="false" title="More tabs" hidden><i data-ic="grid"></i><span>More</span><span class="ds-dot shl-tab__dot" id="shl-more-mark" hidden></span><i data-ic="chevron-down"></i></button>
+          <span class="shl-tabs__sp" aria-hidden="true"></span>
+          <button type="button" class="ds-tab brd-toggle" id="brd-toggle" title="Browser (desktop app)" style="display:none"><i data-ic="globe"></i><span class="tab-label">Browser</span></button>
         </div>
-        <div class="wb-add-menu" id="wb-add-menu" style="display:none;">
-          <button data-action="wb-add" data-kind="terminal"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg> Terminal</button>
-          <button data-action="wb-add" data-kind="files"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg> Files</button>
-          <button data-action="wb-add" data-kind="git"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg> Git</button>
-          <button data-action="wb-add" data-kind="kanban"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></svg> Kanban</button>
-          <button data-action="wb-add" data-kind="notes"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg> Notes</button>
-          <button data-action="wb-add" data-kind="mindmap"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg> Mindmap</button>
-          <button data-action="wb-add" data-kind="media"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="3" width="14" height="14" rx="2"/><circle cx="11" cy="7.5" r="1.3"/><polyline points="21 13 17 9.5 9 17"/><path d="M3 7v12a2 2 0 0 0 2 2h12"/></svg> Media</button>
-          <button data-action="wb-add" data-kind="factory" title="This project's factory run"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 20a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8l-7 5V8l-7 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M17 18h1"/><path d="M12 18h1"/><path d="M7 18h1"/></svg> Factory</button>
-          <button data-action="wb-add" data-kind="widget" title="Open a panel Claude built"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg> Panel</button>
-          <button data-action="wb-fit" title="Share the width out again so every pane fits the window (pinned panes keep their size)"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="7 8 3 12 7 16"/><polyline points="17 8 21 12 17 16"/><line x1="3" y1="12" x2="21" y2="12"/></svg> Fit to screen</button>
-          <div class="wb-sub" id="wb-layout-sub">
-            <button type="button"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="12" y1="3" x2="12" y2="21"/></svg> Layout <span class="wb-sub-caret">&#9656;</span></button>
-            <div class="wb-subitems">
-              <button data-action="wb-layout" data-mlayout="cols2"><svg class="lay-ic" viewBox="0 0 24 18" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="1" y="1" width="10" height="16" rx="1.5"/><rect x="13" y="1" width="10" height="16" rx="1.5"/></svg> 2 columns</button>
-              <button data-action="wb-layout" data-mlayout="cols3"><svg class="lay-ic" viewBox="0 0 24 18" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="1" y="1" width="6.3" height="16" rx="1.2"/><rect x="8.85" y="1" width="6.3" height="16" rx="1.2"/><rect x="16.7" y="1" width="6.3" height="16" rx="1.2"/></svg> 3 columns</button>
-              <button data-action="wb-layout" data-mlayout="cross4"><svg class="lay-ic" viewBox="0 0 24 18" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="1" y="1" width="10" height="7.5" rx="1.2"/><rect x="13" y="1" width="10" height="7.5" rx="1.2"/><rect x="1" y="9.5" width="10" height="7.5" rx="1.2"/><rect x="13" y="9.5" width="10" height="7.5" rx="1.2"/></svg> 2&#215;2 cross</button>
-              <button data-action="wb-layout" data-mlayout="left-right2"><svg class="lay-ic" viewBox="0 0 24 18" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="1" y="1" width="10" height="16" rx="1.2"/><rect x="13" y="1" width="10" height="7.5" rx="1.2"/><rect x="13" y="9.5" width="10" height="7.5" rx="1.2"/></svg> Left + right split</button>
-              <button data-action="wb-layout" data-mlayout="top-bottom2"><svg class="lay-ic" viewBox="0 0 24 18" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="1" y="1" width="22" height="7.5" rx="1.2"/><rect x="1" y="9.5" width="10" height="7.5" rx="1.2"/><rect x="13" y="9.5" width="10" height="7.5" rx="1.2"/></svg> Top + bottom split</button>
-            </div>
-          </div>
+        <!-- The + menu (3.12) and its Layout submenu: ds-menus, opened by CrundiDS.openMenu. -->
+        <div class="ds-menu shl-addmenu" id="wb-add-menu" role="menu" aria-label="Add to the workbench" hidden>
+          <button type="button" class="ds-mi" role="menuitem" data-action="wb-add" data-kind="terminal"><i data-ic="terminal"></i><span class="ds-mi__body"><span class="ds-mi__title">Terminal</span></span></button>
+          <button type="button" class="ds-mi" role="menuitem" data-action="wb-add" data-kind="files"><i data-ic="folder"></i><span class="ds-mi__body"><span class="ds-mi__title">Files</span></span></button>
+          <button type="button" class="ds-mi" role="menuitem" data-action="wb-add" data-kind="git"><i data-ic="git-branch"></i><span class="ds-mi__body"><span class="ds-mi__title">Git</span></span></button>
+          <button type="button" class="ds-mi" role="menuitem" data-action="wb-add" data-kind="kanban"><i data-ic="kanban"></i><span class="ds-mi__body"><span class="ds-mi__title">Kanban</span></span></button>
+          <button type="button" class="ds-mi" role="menuitem" data-action="wb-add" data-kind="notes"><i data-ic="note"></i><span class="ds-mi__body"><span class="ds-mi__title">Notes</span></span></button>
+          <button type="button" class="ds-mi" role="menuitem" data-action="wb-add" data-kind="mindmap"><i data-ic="mindmap"></i><span class="ds-mi__body"><span class="ds-mi__title">Mindmap</span></span></button>
+          <button type="button" class="ds-mi" role="menuitem" data-action="wb-add" data-kind="media"><i data-ic="images"></i><span class="ds-mi__body"><span class="ds-mi__title">Media</span></span></button>
+          <button type="button" class="ds-mi" role="menuitem" data-action="wb-add" data-kind="factory" title="This project's factory run"><i data-ic="factory"></i><span class="ds-mi__body"><span class="ds-mi__title">Factory</span></span></button>
+          <button type="button" class="ds-mi" role="menuitem" data-action="wb-add" data-kind="widget" title="Open a panel Claude built"><i data-ic="panel"></i><span class="ds-mi__body"><span class="ds-mi__title">Panel</span></span></button>
+          <div class="ds-menu__sep" role="separator"></div>
+          <button type="button" class="ds-mi" role="menuitem" data-action="wb-fit" title="Share the width out again so every pane fits the window (pinned panes keep their size)"><i data-ic="move"></i><span class="ds-mi__body"><span class="ds-mi__title">Share the width out again</span></span></button>
+          <button type="button" class="ds-mi" role="menuitem" data-action="wb-layout-menu" aria-haspopup="menu"><i data-ic="grid"></i><span class="ds-mi__body"><span class="ds-mi__title">Layout</span></span><span class="ds-mi__value"><i data-ic="chevron-right"></i></span></button>
+        </div>
+        <div class="ds-menu shl-laymenu" id="wb-layout-menu" role="menu" aria-label="Layout" hidden>
+          <button type="button" class="ds-mi" role="menuitem" data-action="wb-layout" data-mlayout="cols2"><svg class="lay-ic" viewBox="0 0 24 18" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="1" y="1" width="10" height="16" rx="1.5"/><rect x="13" y="1" width="10" height="16" rx="1.5"/></svg><span class="ds-mi__body"><span class="ds-mi__title">2 columns</span></span></button>
+          <button type="button" class="ds-mi" role="menuitem" data-action="wb-layout" data-mlayout="cols3"><svg class="lay-ic" viewBox="0 0 24 18" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="1" y="1" width="6.3" height="16" rx="1.2"/><rect x="8.85" y="1" width="6.3" height="16" rx="1.2"/><rect x="16.7" y="1" width="6.3" height="16" rx="1.2"/></svg><span class="ds-mi__body"><span class="ds-mi__title">3 columns</span></span></button>
+          <button type="button" class="ds-mi" role="menuitem" data-action="wb-layout" data-mlayout="cross4"><svg class="lay-ic" viewBox="0 0 24 18" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="1" y="1" width="10" height="7.5" rx="1.2"/><rect x="13" y="1" width="10" height="7.5" rx="1.2"/><rect x="1" y="9.5" width="10" height="7.5" rx="1.2"/><rect x="13" y="9.5" width="10" height="7.5" rx="1.2"/></svg><span class="ds-mi__body"><span class="ds-mi__title">2&#215;2 cross</span></span></button>
+          <button type="button" class="ds-mi" role="menuitem" data-action="wb-layout" data-mlayout="left-right2"><svg class="lay-ic" viewBox="0 0 24 18" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="1" y="1" width="10" height="16" rx="1.2"/><rect x="13" y="1" width="10" height="7.5" rx="1.2"/><rect x="13" y="9.5" width="10" height="7.5" rx="1.2"/></svg><span class="ds-mi__body"><span class="ds-mi__title">Left + right split</span></span></button>
+          <button type="button" class="ds-mi" role="menuitem" data-action="wb-layout" data-mlayout="top-bottom2"><svg class="lay-ic" viewBox="0 0 24 18" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="1" y="1" width="22" height="7.5" rx="1.2"/><rect x="1" y="9.5" width="10" height="7.5" rx="1.2"/><rect x="13" y="9.5" width="10" height="7.5" rx="1.2"/></svg><span class="ds-mi__body"><span class="ds-mi__title">Top + bottom split</span></span></button>
         </div>
         <div class="terminal-wrap tab-panel visible" data-panel="workbench">
-          <div class="terminal-placeholder" id="terminal-placeholder">
-            <div class="icon">&gt;_</div>
-            <p>Select a project to open the workbench</p>
-            <p class="hint">Or add a new project from the sidebar</p>
-          </div>
+          <!-- The phone's open-panels strip (3.8), on the Workbench only. -->
+          <div class="ds ds-strip shl-strip" id="shl-strip" role="tablist" aria-label="Open panels" hidden></div>
+          <div class="ds shl-empty terminal-placeholder" id="terminal-placeholder"></div>
           <div class="term-grid" id="term-grid" style="display:none;"></div>
-          <div class="term-tool-panel" id="term-tool-panel">
-            <div class="ttg ttg-left">
-              <button class="term-tool-btn" data-action="term-key" data-key="Escape">Esc</button>
-              <button class="term-tool-btn" data-action="term-key" data-key="Tab">Tab</button>
-              <button class="term-tool-btn" data-action="term-key" data-key="shift+tab" title="Shift+Tab">&#x21e7;Tab</button>
-            </div>
-            <div class="ttg ttg-mid">
-              <button class="term-tool-btn" data-action="term-key" data-key="ctrl+c">Ctrl+C</button>
-              <button class="term-tool-btn" data-action="term-key" data-key="ctrl+z">Ctrl+Z</button>
-              <button class="term-tool-btn" data-action="term-key" data-key="ctrl+a">Ctrl+A</button>
-              <button class="term-tool-btn" data-action="term-key" data-key="ctrl+e">Ctrl+E</button>
-              <button class="term-tool-btn" data-action="term-key" data-key="ctrl+d">Ctrl+D</button>
-              <button class="term-tool-btn" data-action="term-key" data-key="ctrl+l">Ctrl+L</button>
-              <button class="term-tool-btn span2" data-action="term-key" data-key="Space">Space</button>
-            </div>
-            <div class="ttg ttg-nav">
-              <button class="term-tool-btn" data-action="term-key" data-key="Home">Home</button>
-              <button class="term-tool-btn" data-action="term-key" data-key="End">End</button>
-              <button class="term-tool-btn" data-action="term-key" data-key="ArrowUp">&#9650;</button>
-              <button class="term-tool-btn" data-action="term-key" data-key="ArrowLeft">&#9664;</button>
-              <button class="term-tool-btn" data-action="term-key" data-key="Enter">Enter</button>
-              <button class="term-tool-btn" data-action="term-key" data-key="ArrowRight">&#9654;</button>
-              <button class="term-tool-btn" data-action="term-key" data-key="ArrowDown">&#9660;</button>
-            </div>
-            <div class="ttg ttg-mobile-only">
-              <button class="term-tool-btn span2" id="mobile-layout-toggle" data-action="toggle-mobile-layout" title="Toggle horizontal column layout"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width:14px;height:14px;vertical-align:-2px"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></svg> Layout</button>
-            </div>
-          </div>
-          <div class="term-input-bar" id="term-input-bar">
-            <button class="term-tool-toggle" id="term-tool-toggle" data-action="term-tool-toggle" title="Keyboard tools"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
-            <textarea id="term-input" class="term-input" rows="1" autocomplete="on" autocorrect="on" autocapitalize="sentences" spellcheck="true" placeholder="Type here... (Ctrl+Enter or Send button)"></textarea>
-            <button class="term-attach-btn" data-action="term-attach" title="Attach a file (uploads to crundi_attachments)"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></button>
-            <input type="file" id="term-attach-input" style="display:none">
-            <div class="term-upload" id="term-upload"><span class="tu-name"></span><span class="tu-bar"><span class="tu-fill"></span></span><span class="tu-pct"></span></div>
-            <button class="term-send-btn" data-action="term-send" title="Send to terminal" aria-label="Send"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg></button>
-          </div>
+          <input type="file" id="term-attach-input" hidden>
         </div>
         <div class="git-panel tab-panel" id="git-panel" data-panel="git"></div>
         <div class="files-panel tab-panel" id="files-panel" data-panel="files"></div>
@@ -3897,6 +2918,14 @@ ${DS_CSS}
       <div class="brd-split brd-closed" id="brd-split" title="Drag to resize; double-click to reset"></div>
       <aside class="brd brd-closed" id="brd" aria-label="Browser" aria-hidden="true"></aside>
     </div>
+    <!-- ─── The phone's bottom bar (3.8): Workbench, Kanban, Git, Inbox, More ─── -->
+    <nav class="ds ds-nav shl-nav" id="shl-nav" aria-label="Sections">
+      <button type="button" class="ds-nav__it" data-shl-nav="workbench" aria-current="page"><i data-ic="terminal"></i><span>Workbench</span></button>
+      <button type="button" class="ds-nav__it" data-shl-nav="kanban"><i data-ic="kanban"></i><span>Kanban</span></button>
+      <button type="button" class="ds-nav__it" data-shl-nav="git"><i data-ic="git-branch"></i><span>Git</span></button>
+      <button type="button" class="ds-nav__it" data-shl-nav="inbox"><i data-ic="mail"></i><span>Inbox</span><span class="ds-count ds-nav__n" id="shl-nav-inbox-n" hidden></span></button>
+      <button type="button" class="ds-nav__it" data-shl-nav="more" aria-haspopup="dialog"><i data-ic="grid"></i><span>More</span></button>
+    </nav>
   </div>
 
   <!-- ─── Schedule add/edit modal ─── -->
@@ -4061,35 +3090,43 @@ ${DS_CSS}
   </div>
 
   <!-- ─── Usage History Chart Modal ─── -->
-  <div class="input-modal" id="usage-modal">
-    <div class="im-box" style="max-width:680px">
-      <h3>Claude usage over time</h3>
-      <div class="uc-controls">
-        <div class="uc-seg uc-toggle" id="uc-metric" title="Toggle each independently">
-          <button data-metric="week" class="active">Weekly</button>
-          <button data-metric="five">5-hour</button>
+  <div class="input-modal shl-usage" id="usage-modal">
+    <div class="ds im-box shl-usage__box" role="dialog" aria-modal="true" aria-labelledby="shl-usage-h">
+      <div class="shl-usage__body" id="shl-usage-body">
+        <h3 class="shl-usage__h" id="shl-usage-h">Usage</h3>
+        <div class="shl-usage__meters" id="shl-usage-meters"></div>
+        <div class="uc-controls">
+          <span class="shl-usage__ctl"><span class="shl-usage__ctl-l" id="uc-metric-l">Window</span>
+          <div class="ds-seg uc-seg uc-toggle" id="uc-metric" role="group" aria-labelledby="uc-metric-l" title="Show each window's line, one or both">
+            <button type="button" class="ds-seg__item active" role="checkbox" aria-checked="true" data-metric="week">Week</button>
+            <button type="button" class="ds-seg__item" role="checkbox" aria-checked="false" data-metric="five">5 hours</button>
+          </div></span>
+          <span class="shl-usage__ctl"><span class="shl-usage__ctl-l" id="uc-ranges-l">Range</span>
+          <div class="ds-seg uc-seg" id="uc-ranges" role="radiogroup" aria-labelledby="uc-ranges-l" data-ds-roving>
+            <button type="button" class="ds-seg__item" role="radio" aria-checked="false" data-range="5h">5h</button>
+            <button type="button" class="ds-seg__item" role="radio" aria-checked="false" data-range="day">Day</button>
+            <button type="button" class="ds-seg__item active" role="radio" aria-checked="true" data-range="week">Week</button>
+            <button type="button" class="ds-seg__item" role="radio" aria-checked="false" data-range="month">Month</button>
+          </div></span>
         </div>
-        <div class="uc-seg" id="uc-ranges">
-          <button data-range="5h">5h</button>
-          <button data-range="day">Day</button>
-          <button data-range="week" class="active">Week</button>
-          <button data-range="month">Month</button>
+        <div class="uc-chart-wrap"><div class="uc-chart" id="uc-chart"></div><div class="uc-tip" id="uc-tip"></div></div>
+        <div class="uc-legend" id="uc-legend"></div>
+        <div class="shl-usage__models" id="shl-usage-models" hidden></div>
+        <div class="shl-spend" id="uc-api" hidden>
+          <div class="shl-spend__head"><span class="shl-spend__t ds-t-label">Claude API · voice assistant</span><span class="shl-spend__amt" id="uc-api-amount"></span></div>
+          <div class="shl-spend__bar"><i id="uc-api-fill"></i></div>
+          <div class="shl-spend__meta ds-t-meta" id="uc-api-meta"></div>
+          <div class="shl-spend__warn ds-t-meta" id="uc-api-warn" hidden></div>
+          <div class="shl-spend__meta ds-t-meta" id="uc-api-account" hidden></div>
+        </div>
+        <div class="shl-spend" id="uc-dg" hidden>
+          <div class="shl-spend__head"><span class="shl-spend__t ds-t-label">Deepgram · voice assistant</span><span class="shl-spend__amt" id="uc-dg-amount"></span></div>
+          <div class="shl-spend__bar"><i id="uc-dg-fill"></i></div>
+          <div class="shl-spend__meta ds-t-meta" id="uc-dg-meta"></div>
+          <div class="shl-spend__warn ds-t-meta" id="uc-dg-warn" hidden></div>
         </div>
       </div>
-      <div class="uc-chart-wrap"><div class="uc-chart" id="uc-chart"></div><div class="uc-tip" id="uc-tip"></div></div>
-      <div class="uc-legend" id="uc-legend"></div>
-      <div class="uc-api" id="uc-api" hidden>
-        <div class="uc-api-head"><b>Claude API · voice assistant</b><span class="uc-api-amount" id="uc-api-amount"></span></div>
-        <div class="uc-api-bar"><i id="uc-api-fill"></i></div>
-        <div class="uc-api-meta" id="uc-api-meta"></div>
-        <div class="uc-api-meta" id="uc-api-account" hidden></div>
-      </div>
-      <div class="uc-api" id="uc-dg" hidden>
-        <div class="uc-api-head"><b>Deepgram · voice assistant</b><span class="uc-api-amount" id="uc-dg-amount"></span></div>
-        <div class="uc-api-bar"><i id="uc-dg-fill"></i></div>
-        <div class="uc-api-meta" id="uc-dg-meta"></div>
-      </div>
-      <div class="im-buttons"><button id="uc-close">Close</button></div>
+      <div class="shl-usage__foot"><button type="button" class="ds-btn" id="uc-close">Close</button></div>
     </div>
   </div>
 
@@ -4115,7 +3152,18 @@ ${DS_CSS}
   <script src="/vendor/crundi-whatsnew.js?v=${vendorTag('crundi-whatsnew.js')}"><\/script>
   <script src="/vendor/crundi-voice.js?v=${vendorTag('crundi-voice.js')}"><\/script>
   <script src="/vendor/crundi-phone.js?v=${vendorTag('crundi-phone.js')}"><\/script>
+  <script src="/vendor/crundi-ds.js?v=${vendorTag('crundi-ds.js')}"><\/script>
   <script>
+    // ─── The shell's breakpoints (docs/build/redesign-2.md 2.1) ───
+    // One phone breakpoint for the whole shell, the design system's 640. The key tools and the hold ring follow
+    // the device instead: a phone, or any touch screen without a mouse (a tablet in the desktop shell needs them).
+    const PHONE_MQ = '(max-width: 640px)';
+    const KEYS_MQ = '(max-width: 640px), (pointer: coarse)';
+    const phoneMql = window.matchMedia(PHONE_MQ);
+    const keysMql = window.matchMedia(KEYS_MQ);
+    function isPhone() { return phoneMql.matches; }
+    function wantsKeyTools() { return keysMql.matches; }
+
   (function() {
     'use strict';
 
@@ -4911,6 +3959,28 @@ ${DS_CSS}
       'help-circle': '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
       mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1"/><line x1="12" y1="18" x2="12" y2="22"/>',
       network: '<rect x="9" y="2" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="16" y="16" width="6" height="6" rx="1"/><path d="M5 16v-3h14v3"/><line x1="12" y1="8" x2="12" y2="13"/>',
+      search: '<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>',
+      'chevron-down': '<polyline points="6 9 12 15 18 9"/>',
+      keyboard: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01"/><path d="M10 9h.01"/><path d="M14 9h.01"/><path d="M18 9h.01"/><path d="M6 12.5h.01"/><path d="M18 12.5h.01"/><path d="M10 12.5h.01"/><path d="M14 12.5h.01"/><path d="M7 16h10"/>',
+      key: '<circle cx="7.5" cy="15.5" r="5.5"/><path d="M21 2l-9.6 9.6"/><path d="M15.5 7.5l3 3L22 7l-3-3"/>',
+      shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
+      minimize: '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>',
+      homepool: '<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M9 16a4 4 0 0 1 6 0"/><path d="M11 19h2"/>',
+      workers: '<rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/><path d="M7 9l2 2-2 2"/><path d="M12 13h4"/>',
+      grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+      crop: '<path d="M6.13 1L6 16a2 2 0 0 0 2 2h15"/><path d="M1 6.13L16 6a2 2 0 0 1 2 2v15"/>',
+      'zoom-in': '<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/>',
+      'zoom-out': '<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="8" y1="11" x2="14" y2="11"/>',
+      move: '<polyline points="5 9 2 12 5 15"/><polyline points="9 5 12 2 15 5"/><polyline points="15 19 12 22 9 19"/><polyline points="19 9 22 12 19 15"/><line x1="2" y1="12" x2="22" y2="12"/><line x1="12" y1="2" x2="12" y2="22"/>',
+      'arrow-down': '<line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/>',
+      'arrow-left': '<line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/>',
+      minus: '<line x1="5" y1="12" x2="19" y2="12"/>',
+      heartbeat: '<path d="M1 12 H6.5 L8.3 8.8 L11 16 L13.3 10.5 L14.7 12 H23"/>',
+      // A panel's Split right and Split down (its "…" and an empty pane), the drawings Android's set has.
+      'split-right': '<rect x="3" y="4" width="18" height="16" rx="2"/><line x1="12" y1="4" x2="12" y2="20"/>',
+      'split-down': '<rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="12" x2="21" y2="12"/>',
+      // Text size (a chat's and the compact page's Text size row).
+      type: '<polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/>',
     };
     function ic(name) {
       const p = ICON_PATHS[name]; if (!p) return '';
@@ -5557,113 +4627,48 @@ ${DS_CSS}
 
     // ─── Show App ───
     // ─── Claude usage meter (real, account-wide) ───
+    // The pacing meters (docs/build/redesign-2.md 3.2, the rules in 2.7): five hours then the week, each a
+    // track of segments with a tick where the window has got to, the stretch past the tick in the over-pace
+    // colour. CrundiDS.meters draws them and writes only what changed. Nothing here runs on a clock: they are
+    // worked out again when a sample arrives (SSE, the start-up fetch, the 90 s poll), and the hover sentence's
+    // "Updated 2 minutes ago" is worked out when it is read, never ticking.
     let usageData = null;
     let usageUpdatedAt = 0; // epoch ms of the currently-shown sample
+    let usageStale = null;  // { error } while the last refresh failed after a good one
+    let usageNever = '';    // why there has never been a sample, when there has not
+    const USAGE_OFFLINE = 'The server cannot be reached. Check the connection and try again.';
     const MS_HOUR = 3600000, MS_DAY = 24 * MS_HOUR;
+    const PACE_WINDOWS = { five: 5 * MS_HOUR, week: 7 * MS_DAY };
 
-    function fmtAgo(ms) {
-      const s = Math.max(0, Math.floor((Date.now() - ms) / 1000));
-      if (s < 60) return 'just now';
-      const m = Math.floor(s / 60);
-      if (m < 60) return m + 'm ago';
-      const h = Math.floor(m / 60);
-      if (h < 24) return h + 'h ago';
-      return Math.floor(h / 24) + 'd ago';
+    function paceOf(win, windowMs, segments) {
+      return CrundiDS.pace({ used: win ? (Number(win.utilization) || 0) : 0, resetsAt: win ? win.resetsAt : null, windowMs, segments });
     }
-    function updateUsageBadge() {
-      const el = $('#usage-updated');
-      if (!el) return;
-      if (!usageUpdatedAt) { el.style.display = 'none'; return; }
-      el.style.display = '';
-      el.innerHTML = ic('bar-chart') + ' ' + escHtml(fmtAgo(usageUpdatedAt));
-      el.title = 'Claude usage updated ' + new Date(usageUpdatedAt).toLocaleString() + ' · click for history chart';
+    // A window the sample does not have is left out (null): its meter is drawn empty, with no percentage, never
+    // "0%" (design system README 14), and it is read as "unknown".
+    function usageWin(w) { return w && typeof w.utilization === 'number' ? w : null; }
+    function usagePair(u) {
+      return {
+        five: usageWin(u.fiveHour) ? { label: '5 hours', short: '5h', model: paceOf(u.fiveHour, PACE_WINDOWS.five, 5), showReset: false } : null,
+        week: usageWin(u.week) ? { label: 'Week', short: 'Wk', model: paceOf(u.week, PACE_WINDOWS.week, 7), showReset: true } : null,
+      };
     }
-
-    // Elapsed fraction (0-100) of a window, i.e. progress toward its reset.
-    function resetProgress(resetsAtISO, windowMs) {
-      if (!resetsAtISO) return null;
-      const end = new Date(resetsAtISO).getTime();
-      if (isNaN(end)) return null;
-      const start = end - windowMs;
-      return Math.max(0, Math.min(100, (Date.now() - start) / windowMs * 100));
-    }
-
-    function fmtRemaining(resetsAtISO) {
-      if (!resetsAtISO) return '—';
-      let ms = new Date(resetsAtISO).getTime() - Date.now();
-      if (isNaN(ms)) return '—';
-      if (ms < 0) ms = 0;
-      const d = Math.floor(ms / MS_DAY), h = Math.floor((ms % MS_DAY) / MS_HOUR), m = Math.floor((ms % MS_HOUR) / 60000);
-      if (d > 0) return d + 'd ' + h + 'h';
-      if (h > 0) return h + 'h ' + m + 'm';
-      return m + 'm';
-    }
-
-    // Advance the time-to-reset bars (driven by wall-clock, not just data refresh)
-    // ─── Over-pace highlight ───
-    //
-    // The bar used to recolour itself wholesale on absolute usage: amber at
-    // 70%, red at 90%. That reads the wrong thing. 90% used with 90% of the
-    // window gone is exactly on pace and fine; 40% used an hour into a week is
-    // not, and stayed calm indigo. What matters is the GAP between the two, so
-    // only the gap is coloured and the rest of the bar keeps its default.
-    //
-    // Amber shades into red as the gap widens — continuously rather than in
-    // steps, so a bar creeping past pace warms up instead of flipping. Matched
-    // to the usage chart's over-band, including the fade: faintest against the
-    // pace line, strongest at the leading edge, so intensity grows with
-    // distance from target exactly as it does there.
-    const UB_OVER_FROM = [245, 158, 11];   // amber — just ahead
-    const UB_OVER_TO = [239, 68, 68];      // red — well ahead
-    const UB_OVER_FULL = 25;               // gap, in points, at which it is fully red
-    function overPaceFill(gap) {
-      const t = Math.max(0, Math.min(1, gap / UB_OVER_FULL));
-      const c = UB_OVER_FROM.map((v, i) => Math.round(v + (UB_OVER_TO[i] - v) * t));
-      const rgb = c[0] + ',' + c[1] + ',' + c[2];
-      return 'linear-gradient(90deg, rgba(' + rgb + ',0.10) 0%, rgba(' + rgb + ',0.30) 45%, rgba(' + rgb + ',0.58) 100%)';
-    }
-    // Usage and the clock arrive from different places — usage on fetch, the
-    // window on a ticker — so both are remembered per row and the slice is
-    // repainted from whichever moved.
-    const ubState = { wk: {}, fh: {} };
-    function paintOverPace(row) {
-      const el = $('#' + row + '-over');
-      const st = ubState[row];
-      if (!el || !st) return;
-      const usage = Math.min(100, st.usage || 0);
-      const time = Math.min(100, st.time || 0);
-      const gap = usage - time;
-      // Behind pace, or exactly on it, is the ordinary case and gets no mark.
-      if (!(gap > 0) || st.time == null) { el.style.width = '0%'; return; }
-      el.style.left = time + '%';
-      el.style.width = gap + '%';
-      el.style.background = overPaceFill(gap);
-      el.title = 'Running ' + Math.round(gap) + ' points ahead of the window';
-    }
-    function tickResets() {
-      if (userRole === 'collaborator') { renderCollabBar(); return; }
-      if (!usageData || !usageData.ok) return;
-      const wk = usageData.week && usageData.week.resetsAt;
-      const fh = usageData.fiveHour && usageData.fiveHour.resetsAt;
-      setTimeBar('wk-time', 'wk-time-label', resetProgress(wk, 7 * MS_DAY), wk);
-      setTimeBar('fh-time', 'fh-time-label', resetProgress(fh, 5 * MS_HOUR), fh);
-    }
-    function setTimeBar(barId, labelId, pct, resetsAtISO) {
-      const bar = $('#' + barId), label = $('#' + labelId);
-      if (!bar) return;
-      const row = barId.split('-')[0];
-      if (pct == null) {
-        bar.style.width = '0%';
-        label.textContent = '';
-        // No clock means no pace to be ahead of; the slice must not linger.
-        if (ubState[row]) { ubState[row].time = null; paintOverPace(row); }
+    function drawMeters() {
+      const btn = document.getElementById('shl-meters');
+      if (!btn || !window.CrundiDS) return;
+      if (userRole === 'collaborator') { btn.hidden = true; renderCollabBar(); return; }
+      btn.hidden = false;
+      // The phone's stacked pair on the phone, and on a desktop whose row does not fit otherwise (shlTopFit, 3).
+      const compact = isPhone() || shlTopLevel >= 3;
+      // A side the sample lacks is drawn empty and read "unknown" by CrundiDS.meters itself (the one writer of
+      // the pair's title and label).
+      if (!usageData) {
+        CrundiDS.meters(btn, null, { compact, unavailable: true, reason: usageNever || 'no sample yet' });
         return;
       }
-      bar.style.width = pct + '%';
-      if (ubState[row]) { ubState[row].time = pct; paintOverPace(row); }
-      label.innerHTML = ic('clock') + ' ' + escHtml(fmtRemaining(resetsAtISO));
-      label.title = 'resets in ' + fmtRemaining(resetsAtISO);
-      placeUsageLabel(label, pct);
+      CrundiDS.meters(btn, usagePair(usageData), {
+        // Why it is stale: CrundiDS words it as one plain clause in the sentence (F284).
+        compact, stale: !!usageStale, error: usageStale ? usageStale.error : '', updatedAt: usageUpdatedAt,
+      });
     }
 
     async function loadUsage() {
@@ -5677,14 +4682,20 @@ ${DS_CSS}
       try {
         const res = await apiFetch('/api/usage');
         renderUsage(await res.json());
-      } catch { /* SSE will retry */ }
+      } catch {
+        // SSE will retry. With nothing to show yet, say why rather than 'loading' for ever (F348), in Android's
+        // words for a server that cannot be reached (ErrorWords.OFFLINE, F349).
+        if (!usageData && !usageNever) renderUsage({ ok: false, error: USAGE_OFFLINE });
+      }
     }
 
     // Periodic refresh that works even when SSE is down/backgrounded. Hits the
     // LIVE endpoint, which is server-cached for 60s — so this 90s poll causes at
     // most one real Anthropic call per minute (same rate as the SSE interval, no
-    // extra rate-limit risk, never forced).
+    // extra rate-limit risk, never forced). It fetches; the meters redraw only
+    // where a drawn value changed.
     async function pollStoredUsage() {
+      if (document.visibilityState === 'hidden') return;
       try {
         const res = await apiFetch('/api/usage');
         const d = await res.json();
@@ -5692,113 +4703,174 @@ ${DS_CSS}
       } catch { /* ignore */ }
     }
 
-    // Position a usage label relative to its fill's leading edge.
-    // ≤85%: just after the end, reading rightward. >85%: flip to right-aligned
-    // just inside the end, reading leftward — so it never overflows the topbar.
-    function placeUsageLabel(el, pct) {
-      if (pct > 85) {
-        el.style.left = 'auto';
-        el.style.right = (100 - pct) + '%';
-        el.style.transform = 'translateX(-6px)';
-      } else {
-        el.style.right = 'auto';
-        el.style.left = pct + '%';
-        el.style.transform = 'translateX(6px)';
-      }
-    }
-    // A collaborator's topbar shows THEIR limits, not the account's: one bar
-    // whose base layer is how much of their access window has gone, overlaid
-    // by how much of their token limit is spent (when they have one).
+    // A collaborator's top bar shows THEIR limits, not the account's: one meter, "Access", whose tick is how much
+    // of their access window has gone and whose fill is how much of their token limit is spent (3.2.4).
     function renderCollabBar() {
-      if (userRole !== 'collaborator' || !collabInfo) return;
-      const r5 = $('#row-5h'); if (r5) r5.style.display = 'none';
-      const badge = $('#usage-updated'); if (badge) badge.style.display = 'none';
+      const box = document.getElementById('shl-access');
+      if (userRole !== 'collaborator' || !collabInfo || !window.CrundiDS) { if (box) box.hidden = true; return; }
+      const meters = document.getElementById('shl-meters'); if (meters) meters.hidden = true;
       const modal = $('#usage-modal'); if (modal) modal.classList.remove('visible');
-      const over = $('#wk-over'); if (over) over.style.width = '0%';
+      let el = box;
+      if (!el) {
+        el = document.createElement('span');
+        el.id = 'shl-access';
+        el.className = 'ds-meters shl-meters shl-access';
+        el.setAttribute('role', 'img');
+        el.innerHTML = '<span class="ds-meter"></span>';
+        const at = document.getElementById('shl-meters');
+        if (at && at.parentNode) at.parentNode.insertBefore(el, at);
+      }
+      el.hidden = false;
+      // The stacked form on the phone, and at the top bar's third fold, as the usage meters (shlTopFit).
+      const compact = isPhone() || shlTopLevel >= 3;
+      if (el.classList.contains('ds-meters--compact') !== compact) el.classList.toggle('ds-meters--compact', compact);
       const invs = (collabInfo.invitations || []).slice().sort(function (a, b) { return (a.expiresAt || 0) - (b.expiresAt || 0); });
       const inv = invs[0] || {};
       const end = inv.expiresAt || collabInfo.expiresAt || 0;
       const start = inv.createdAt || 0;
-      const now = Date.now();
-      const tp = (end > start && start) ? Math.max(0, Math.min(100, (now - start) / (end - start) * 100)) : 0;
-      const tBar = $('#wk-time'), tLab = $('#wk-time-label');
-      if (tBar) tBar.style.width = tp + '%';
-      if (tLab) {
-        tLab.innerHTML = end ? ic('clock') + ' ' + escHtml(fmtRemaining(new Date(end).toISOString())) + ' left' : '';
-        tLab.title = end ? 'Your access ends ' + new Date(end).toLocaleString() : '';
-        placeUsageLabel(tLab, tp);
-      }
       const u = collabInfo.usage || null;
       const hasLimit = !!(u && u.limit);
       const up = hasLimit ? Math.min(100, Math.round(u.used / u.limit * 100)) : 0;
-      const uBar = $('#wk-usage'), uLab = $('#wk-usage-label');
-      if (uBar) {
-        uBar.style.width = up + '%';
-        uBar.style.background = up >= 100 ? 'rgba(239,68,68,0.38)' : up >= 80 ? 'rgba(234,179,8,0.30)' : 'rgba(99,102,241,0.22)';
-      }
-      if (uLab) {
-        uLab.textContent = hasLimit ? 'tokens ' + up + '%' : '';
-        uLab.title = hasLimit ? fmtTok(u.used) + ' of ' + fmtTok(u.limit) + ' tokens used' : '';
-        placeUsageLabel(uLab, up);
-      }
-      const bg = $('#usage-bg');
-      if (bg) {
-        bg.title = (end ? 'Access: ' + Math.round(tp) + '% of your time used, ends ' + new Date(end).toLocaleString() : 'Access')
-          + (hasLimit ? '\\nTokens: ' + fmtTok(u.used) + ' of ' + fmtTok(u.limit) + ' (' + up + '%)' : '\\nNo token limit');
-      }
+      const model = CrundiDS.pace({ used: up, resetsAt: end || null, windowMs: (end > start && start) ? end - start : 0, segments: 7 });
+      if (model.reset) model.reset = model.reset + ' left';
+      CrundiDS.meter(el.firstChild, { label: 'Access', short: 'Acc', model, showReset: true, empty: !hasLimit }, { compact });
+      const gone = model.known ? Math.round(model.gone) : null;
+      const sentence = (end ? 'Access: ' + (gone !== null ? gone + '% of your time used, ' : '') + 'ends ' + new Date(end).toLocaleString() : 'Access')
+        + '. ' + (hasLimit ? 'Tokens: ' + fmtTok(u.used) + ' of ' + fmtTok(u.limit) + ' (' + up + '%)' : 'No token limit');
+      if (el.title !== sentence) { el.title = sentence; el.setAttribute('aria-label', sentence); }
     }
 
     function renderUsage(u) {
       // The account's usage is not a collaborator's to see (the server no
       // longer sends it to them; this covers anything already in flight).
       if (userRole === 'collaborator') { renderCollabBar(); return; }
-      const bg = $('#usage-bg');
-      if (!bg) return;
-      const bars = ['wk-usage', 'fh-usage', 'wk-time', 'fh-time'];
-      const labels = ['wk-usage-label', 'fh-usage-label', 'wk-time-label', 'fh-time-label'];
       if (!u || !u.ok) {
-        // Transient failure (e.g. rate-limit 429): keep the last-known bars
-        // visible instead of blanking; only clear if we never had good data.
-        if (usageData && usageData.ok) {
-          bg.title = 'Claude usage (last known — refresh failed: ' + ((u && u.error) || '?') + ')';
-          return;
-        }
-        bars.forEach(i => { const e = $('#' + i); if (e) e.style.width = '0%'; });
-        labels.forEach(i => { const e = $('#' + i); if (e) e.textContent = ''; });
-        ['wk-over', 'fh-over'].forEach(i => { const e = $('#' + i); if (e) e.style.width = '0%'; });
-        bg.title = 'Claude usage unavailable: ' + ((u && u.error) || 'unknown');
+        // A failed refresh after a good one keeps the last sample, marked as the last known one (Q7);
+        // never having had one says why.
+        if (usageData && usageData.ok) usageStale = { error: (u && u.error) || '?' };
+        else usageNever = (u && u.error) || 'unknown';
+        drawMeters();
+        if (usageSheetShown()) drawUsageSheetMeters();
         return;
       }
       usageData = u;
       usageUpdatedAt = Date.parse(u.fetchedAt) || Date.now();
-      updateUsageBadge();
-      const five = u.fiveHour ? u.fiveHour.utilization : 0;
-      const week = u.week ? u.week.utilization : 0;
-      setUsageBar('wk-usage', 'wk-usage-label', week, 'wk');
-      setUsageBar('fh-usage', 'fh-usage-label', five, '5h');
-      const rs = (w) => (w && w.resetsAt) ? new Date(w.resetsAt).toLocaleString() : '—';
-      bg.title = 'Claude usage (real, account-wide)'
-        + '\\nWeekly: ' + week + '%  (resets ' + rs(u.week) + ')'
-        + '\\n5-hour: ' + five + '%  (resets ' + rs(u.fiveHour) + ')'
-        + (u.subscriptionType ? '\\nPlan: ' + u.subscriptionType : '')
-        + (u.stale ? '\\nLast known' + (u.fromClaude ? ' (from Claude Code)' : '') + ': the live refresh failed (' + (u.error || '?') + ')' : '');
-      tickResets(); // also fills the time bars from resets_at
+      usageStale = u.stale ? { error: u.error || '?' } : null;
+      drawMeters();
+      if (usageSheetShown()) drawUsageSheetMeters();
     }
-    const ubLast = {}; // last shown usage % per bar (to shine only on change)
-    function setUsageBar(barId, labelId, pct, tag) {
-      const bar = $('#' + barId), label = $('#' + labelId);
-      if (!bar) return;
-      bar.style.width = Math.min(100, pct) + '%';
-      // Default throughout — the only thing that earns a colour is the gap.
-      bar.style.background = 'rgba(99,102,241,0.22)';
-      const row = barId.split('-')[0];
-      if (ubState[row]) { ubState[row].usage = pct; paintOverPace(row); }
-      label.textContent = tag + ' ' + pct + '%';
-      placeUsageLabel(label, pct);
-      if (ubLast[barId] !== undefined && ubLast[barId] !== pct) {
-        bar.classList.remove('shine'); void bar.offsetWidth; bar.classList.add('shine'); // restart sweep
+
+    // The meters in the usage history (desktop dialog, phone sheet): each full meter with its sentence and its
+    // reset as a day and time, then Opus and Sonnet weekly where the server sends them (Q9a).
+    // "Sat 14:00": the day in words, the time on a 24-hour clock (F162), one format on every client.
+    function usageWhen(iso) {
+      const t = Date.parse(iso || '');
+      if (!isFinite(t)) return null;
+      const d = new Date(t);
+      return { day: d.toLocaleDateString(undefined, { weekday: 'short' }), time: String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') };
+    }
+    function usageMeterRow(host, key, label, win, windowMs, segs, opts) {
+      let row = host.querySelector('[data-um="' + key + '"]');
+      if (!row) {
+        row = document.createElement('div');
+        row.className = 'shl-um';
+        row.dataset.um = key;
+        row.innerHTML = '<span class="ds-meter"></span><div class="shl-um__s"></div><div class="shl-um__r"></div>';
+        host.appendChild(row);
       }
-      ubLast[barId] = pct;
+      const known = !!usageWin(win);
+      const model = paceOf(known ? win : null, windowMs, segs);
+      // A window with no sample: an empty track, no percentage, and the words say it is not known.
+      CrundiDS.meter(row.firstChild, { label, short: label, model, showReset: true, empty: !known });
+      const s = known ? CrundiDS.paceSentence(label, model, opts || {}) : label + ': not known yet';
+      row.firstChild.setAttribute('role', 'img');
+      const said = CrundiDS.meterLabel({ label, model, empty: !known });
+      if (row.firstChild.getAttribute('aria-label') !== said) row.firstChild.setAttribute('aria-label', said);
+      // "Resets in 4h 8m, Sat 14:00": the words in the sans, only the figures in mono.
+      const when = model.known ? usageWhen(win.resetsAt) : null;
+      const left = model.known ? (model.reset === '<1m' ? '' : model.reset) : '';
+      const r = model.known ? 'Resets in ' + (left || 'under a minute') + (when ? ', ' + when.day + ' ' + when.time : '') : '';
+      const sEl = row.children[1], rEl = row.children[2];
+      if (sEl.textContent !== s) sEl.textContent = s;
+      if (rEl.textContent !== r) {
+        const m = (t) => '<span class="shl-um__fig">' + escHtml(t) + '</span>';
+        rEl.innerHTML = !model.known ? '' : 'Resets in ' + (left ? m(left) : 'under a minute') + (when ? ', ' + escHtml(when.day) + ' ' + m(when.time) : '');
+      }
+      if (rEl.hidden !== !r) rEl.hidden = !r;
+    }
+    // The plan the server reports ('max', 'pro') in words, 'Max plan'; '' when it sends none (Android: usagePlanWords).
+    function usagePlanWords(type) {
+      const t = typeof type === 'string' ? type.trim() : '';
+      return t ? t.charAt(0).toUpperCase() + t.slice(1) + ' plan' : '';
+    }
+    function usageSheetShown() {
+      const m = $('#usage-modal'), sh = document.getElementById('shl-usage-sheet');
+      return !!((m && m.classList.contains('visible')) || (sh && !sh.hidden));
+    }
+    // Retry in the sheet's failed row: the usage, its history, the voice spend and the account, all again.
+    let usageRetrying = false;
+    async function usageRetry(btn) {
+      if (usageRetrying) return;
+      usageRetrying = true;
+      // Never disabled (a disabled button drops its focus, F347): the guard above holds a second press off, and
+      // aria-busy says it is loading.
+      if (btn) btn.setAttribute('aria-busy', 'true');
+      try {
+        await Promise.all([loadUsage(), loadUsageChart(usageChartRange), loadApiSpend()]);
+      } finally {
+        usageRetrying = false;
+        if (btn && btn.isConnected) btn.removeAttribute('aria-busy');
+        if (usageSheetShown()) drawUsageSheetMeters();
+      }
+    }
+    function drawUsageSheetMeters() {
+      const host = document.getElementById('shl-usage-meters');
+      if (!host || !window.CrundiDS) return;
+      // The first reading not here yet, and nothing has failed: loading, with no Retry (F348, Android's Load.Loading).
+      if (!usageData && !usageNever) {
+        const first = host.firstElementChild;
+        if (!first || !first.classList.contains('shl-um__load') || host.children.length !== 1) host.innerHTML = '<div class="shl-um__none shl-um__load">Claude usage: loading\u2026</div>';
+        return;
+      }
+      // Never a sample: why, in a row with Retry, which loads the whole sheet again (F345, as Android's sheet).
+      // The row is built once and only its words change, so a focused Retry keeps its focus.
+      if (!usageData) {
+        let fail = host.firstElementChild;
+        if (!fail || !fail.classList.contains('shl-um__fail') || host.children.length !== 1) {
+          host.innerHTML = '<div class="shl-um__fail"><span class="shl-um__none"></span><button type="button" class="ds-btn ds-btn--sm" data-action="usage-retry" data-keep="1">' + ic('refresh') + '<span>Retry</span></button></div>';
+          fail = host.firstElementChild;
+        }
+        const said = 'Usage unavailable' + (usageNever ? ': ' + usageNever : '');
+        if (fail.firstChild.textContent !== said) fail.firstChild.textContent = said;
+        return;
+      }
+      const load = host.querySelector('.shl-um__load'); if (load) load.remove();
+      const fail = host.querySelector('.shl-um__fail');
+      if (fail) {
+        // A Retry that worked goes with its row: its focus moves to the sheet's next control, not to the page.
+        const had = fail.contains(document.activeElement);
+        fail.remove();
+        if (had) { const next = document.querySelector('#uc-metric .ds-seg__item.active') || document.querySelector('#uc-metric .ds-seg__item'); if (next) next.focus({ preventScroll: true }); }
+      }
+      const last = { updatedAt: usageUpdatedAt, stale: !!usageStale, error: usageStale ? usageStale.error : '' };
+      usageMeterRow(host, 'five', '5 hours', usageData.fiveHour, PACE_WINDOWS.five, 5, {});
+      usageMeterRow(host, 'week', 'Week', usageData.week, PACE_WINDOWS.week, 7, last);
+      // The account's plan under the two meters, 'Max plan' (F345, Android's usagePlanWords); nothing without one.
+      const plan = usagePlanWords(usageData.subscriptionType);
+      let planEl = host.querySelector('.shl-um__plan');
+      if (!planEl) { planEl = document.createElement('div'); planEl.className = 'shl-um__plan ds-t-meta'; }
+      if (host.lastElementChild !== planEl) host.appendChild(planEl);
+      if (planEl.textContent !== plan) planEl.textContent = plan;
+      if (planEl.hidden !== !plan) planEl.hidden = !plan;
+      const models = document.getElementById('shl-usage-models');
+      if (models) {
+        const any = !!(usageData.weekOpus || usageData.weekSonnet);
+        models.hidden = !any;
+        if (usageData.weekOpus) usageMeterRow(models, 'opus', 'Week, Opus', usageData.weekOpus, PACE_WINDOWS.week, 7, { span: 'the week' });
+        else { const o = models.querySelector('[data-um="opus"]'); if (o) o.remove(); }
+        if (usageData.weekSonnet) usageMeterRow(models, 'sonnet', 'Week, Sonnet', usageData.weekSonnet, PACE_WINDOWS.week, 7, { span: 'the week' });
+        else { const o = models.querySelector('[data-um="sonnet"]'); if (o) o.remove(); }
+      }
     }
 
     // ─── Usage history chart (hand-drawn SVG: smooth monotone curves with a
@@ -5812,20 +4884,18 @@ ${DS_CSS}
     // over target = warm (warning), under target = cool (good).
     const UC_PAL = {
       week: {
-        key: 'week', name: 'Weekly', short: 'Wk', aKey: 'week', oKey: 'weekOpt',
+        key: 'week', name: 'Week', short: 'Wk', aKey: 'week', oKey: 'weekOpt',
         line: '#6366f1', target: 'rgba(129,140,248,0.8)',
-        over: 'rgba(239,68,68,0.42)', under: 'rgba(16,185,129,0.4)',
-        overGrad: ['rgba(239,68,68,0.5)', 'rgba(239,68,68,0.08)'],
+        under: 'rgba(16,185,129,0.4)',
         underGrad: ['rgba(16,185,129,0.46)', 'rgba(16,185,129,0.06)'],
-        overName: 'over (red)', underName: 'under (green)',
+        overName: 'over pace', underName: 'under pace',
       },
       five: {
-        key: 'five', name: '5-hour', short: '5h', aKey: 'five', oKey: 'fiveOpt',
+        key: 'five', name: '5 hours', short: '5h', aKey: 'five', oKey: 'fiveOpt',
         line: '#a78bfa', target: 'rgba(196,181,253,0.8)',
-        over: 'rgba(245,158,11,0.46)', under: 'rgba(56,189,248,0.42)',
-        overGrad: ['rgba(245,158,11,0.52)', 'rgba(245,158,11,0.08)'],
+        under: 'rgba(56,189,248,0.42)',
         underGrad: ['rgba(56,189,248,0.46)', 'rgba(56,189,248,0.06)'],
-        overName: 'over (amber)', underName: 'under (blue)',
+        overName: 'over pace', underName: 'under pace',
       },
     };
 
@@ -5835,16 +4905,18 @@ ${DS_CSS}
       if (userRole === 'collaborator' || !window.CrundiVoice) return;
       window.CrundiVoice.open(voiceOpts());
     }
-    // On a wide screen the mic button is a dropdown: click, hover, or hold
-    // Ctrl+Space (push to talk). Attached once the page knows the role.
+    // The mark in the top bar is Cru's button (Q6): on a wide screen a dropdown on click, hover, or holding
+    // Ctrl+Space (push to talk). Attached once the page knows the role; the owner's alone.
     let voiceAttached = false;
     function attachVoice() {
       if (voiceAttached || userRole === 'collaborator' || !window.CrundiVoice || !window.CrundiVoice.attach) return;
-      const b = document.getElementById('voice-btn');
+      const b = document.getElementById('shl-mark');
       if (!b) return;
-      b.classList.add('on');   // top-bar buttons show only when switched on; the owner's alone
       window.CrundiVoice.attach(b, voiceOpts);
+      // attach draws Cru's own icon into the button; the mark keeps the head, which Mini walks out of.
+      shlMarkHead(b);
       voiceAttached = true;
+      shlMarkLabel();
       // Kid mode on (started from another screen, or before this page loaded): the kid screen comes up.
       checkKidMode();
       // Unread messages from Cru, and a notification that asked for Cru's chat view (?cru=chat).
@@ -7069,11 +6141,28 @@ ${DS_CSS}
         replyMedia: (items) => ((widgetsReady || widgetsOn()) && window.CrundiWidgets.replyMedia ? window.CrundiWidgets.replyMedia('cru-voice', items) : null),
       });
     }
+    // The usage history (3.2.3): a dialog on the desktop, a sheet titled "Usage" on the phone, the same content
+    // (#shl-usage-body) moved into whichever is shown.
     function openUsageModal() {
       // The chart is the account's usage history. Collaborators get their own
       // bar and nothing else (the server refuses /api/usage to them as well).
       if (userRole === 'collaborator') return;
-      $('#usage-modal').classList.add('visible');
+      const body = document.getElementById('shl-usage-body');
+      if (isPhone()) {
+        const sh = shlSheet('shl-usage-sheet', 'Usage');
+        const slot = sh.querySelector('.shl-sheet__body');
+        if (body && body.parentNode !== slot) slot.appendChild(body);
+        drawUsageSheetMeters();
+        CrundiDS.openSheet(sh);
+        shlSheetTrigger(sh, document.getElementById('shl-meters'));
+      } else {
+        const box = document.querySelector('#usage-modal .shl-usage__box');
+        if (body && box && body.parentNode !== box) box.insertBefore(body, box.firstChild);
+        drawUsageSheetMeters();
+        $('#usage-modal').classList.add('visible');
+        const meters = document.getElementById('shl-meters'); if (meters) meters.setAttribute('aria-expanded', 'true');
+        const c = document.getElementById('uc-close'); if (c) c.focus();
+      }
       loadUsageChart(usageChartRange);
       loadApiSpend();
     }
@@ -7083,6 +6172,12 @@ ${DS_CSS}
     function fmtUsd(n) {
       const v = Number(n) || 0;
       return '$' + (v > 0 && v < 0.01 ? v.toFixed(4) : v.toFixed(2));
+    }
+    // A spend's day, 'Jan 1' (MMM d), the same in every browser as on Android (spendDay), whatever the locale (F339).
+    function spendDay(iso) {
+      const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ''));
+      if (!m) return String(iso || '');
+      return ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(m[2]) - 1] + ' ' + Number(m[3]);
     }
     async function loadApiSpend() {
       const box = $('#uc-api');
@@ -7094,7 +6189,7 @@ ${DS_CSS}
         const d = await r.json();
         if (!d || !d.ok || !d.spend) { box.hidden = true; return; }
         const sp = d.spend;
-        const day = (iso) => iso ? new Date(iso + 'T00:00:00Z').toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' }) : '';
+        const day = spendDay;
         // Claude and Deepgram bill apart: each its own month, bar and limit (D46).
         const bar = (fillId, used, limit) => { const pct = limit > 0 ? Math.min(100, (used / limit) * 100) : (used > 0 ? 100 : 0); $(fillId).style.width = pct.toFixed(1) + '%'; };
         const climit = Number(d.monthlyLimitUsd) || 0, cused = Number(sp.claudeUsd) || 0;
@@ -7104,17 +6199,15 @@ ${DS_CSS}
         bar('#uc-api-fill', cused, climit);
         const meta = $('#uc-api-meta');
         meta.textContent = turns + (turns === 1 ? ' request' : ' requests') + (d.nextReset ? ' · restarts ' + day(d.nextReset) : '');
-        if (d.limitReached) {
-          const w = document.createElement('span');
-          w.className = 'uc-api-warn';
-          w.textContent = 'Limit reached';
-          meta.appendChild(w);
-        }
+        // Past a limit, a line of its own under the meta, in --bad, in Android's words (F337).
+        const warn = (id, on, words) => { const w = $(id); if (!w) return; if (w.textContent !== (on ? words : '')) w.textContent = on ? words : ''; w.hidden = !on; };
+        warn('#uc-api-warn', !!d.limitReached, 'Limit reached: voice stops until it restarts');
         const dg = $('#uc-dg');
         if (dg) {
           $('#uc-dg-amount').textContent = fmtUsd(dused) + ' of ' + fmtUsd(dlimit);
           bar('#uc-dg-fill', dused, dlimit);
-          $('#uc-dg-meta').textContent = 'Listening and speaking' + (d.deepgramNextReset ? ' · restarts ' + day(d.deepgramNextReset) : '') + (d.deepgramLimitReached ? ' · limit reached: the phone voice takes over' : '');
+          $('#uc-dg-meta').textContent = 'Listening and speaking' + (d.deepgramNextReset ? ' · restarts ' + day(d.deepgramNextReset) : '');
+          warn('#uc-dg-warn', !!d.deepgramLimitReached, 'Limit reached: the phone\\'s own voice and recogniser take over');
           dg.classList.toggle('over', !!d.deepgramLimitReached);
           dg.hidden = false;
         }
@@ -7135,21 +6228,27 @@ ${DS_CSS}
         if (!r.ok) return;
         const a = await r.json();
         if (a && a.ok) {
-          const since = new Date(a.since).toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' });
+          const since = spendDay(a.since);
           el.textContent = 'Anthropic, whole account: ' + fmtUsd(a.totalUsd) + ' since ' + since;
         } else if (a && a.needsKey) {
-          el.textContent = 'To see the whole account as Anthropic reports it, add an Admin API key in Settings, Voice assistant.';
+          el.textContent = 'To see the whole account as Anthropic reports it, add an Admin API key in Settings, Voice assistant';
         } else {
           el.textContent = 'Anthropic account usage: ' + ((a && a.error) || 'unavailable');
         }
         el.hidden = false;
       } catch { /* leave it hidden */ }
     }
-    function closeUsageModal() { $('#usage-modal').classList.remove('visible'); }
+    function closeUsageModal() {
+      const m = $('#usage-modal');
+      if (!m || !m.classList.contains('visible')) return;
+      m.classList.remove('visible');
+      const meters = document.getElementById('shl-meters');
+      if (meters) { meters.setAttribute('aria-expanded', 'false'); meters.focus(); }
+    }
     async function loadUsageChart(range) {
       usageChartRange = range;
-      $$('#uc-ranges button').forEach(b => b.classList.toggle('active', b.dataset.range === range));
-      $$('#uc-metric button').forEach(b => b.classList.toggle('active', !!usageChartShow[b.dataset.metric]));
+      $$('#uc-ranges button').forEach(b => { const on = b.dataset.range === range; b.classList.toggle('active', on); b.setAttribute('aria-checked', on ? 'true' : 'false'); });
+      $$('#uc-metric button').forEach(b => { const on = !!usageChartShow[b.dataset.metric]; b.classList.toggle('active', on); b.setAttribute('aria-checked', on ? 'true' : 'false'); });
       $('#uc-chart').innerHTML = '<div class="uc-empty">Loading…</div>';
       try {
         const r = await apiFetch('/api/usage/history?range=' + encodeURIComponent(range));
@@ -7232,6 +6331,11 @@ ${DS_CSS}
 
     function renderUsageChart() {
       const host = $('#uc-chart'); if (!host) return;
+      // Drawn at the size it shows, one unit a pixel, so its words are 12 px at any width (the phone sheet scaled a
+      // 660-wide drawing down to 5 px words, F216). Drawn again when its width changes, never on a timer.
+      const hw = Math.round(host.clientWidth || 0);
+      if (hw >= 200) { UC.W = hw; UC.H = isPhone() ? 240 : 300; }
+      ucWatchSize(host);
       const { W, H, padL, padR, padT, padB } = UC;
       const spans = { '5h': 5 * MS_HOUR, day: MS_DAY, week: 7 * MS_DAY, month: 30 * MS_DAY };
       const span = spans[usageChartRange] || spans.week;
@@ -7252,7 +6356,7 @@ ${DS_CSS}
           + '<text x="' + x(now) + '" y="' + (padT + 9) + '" text-anchor="middle" class="uc-now">now</text>'
         : '';
 
-      $$('#uc-metric button').forEach(b => b.classList.toggle('active', !!usageChartShow[b.dataset.metric]));
+      $$('#uc-metric button').forEach(b => { const on = !!usageChartShow[b.dataset.metric]; b.classList.toggle('active', on); b.setAttribute('aria-checked', on ? 'true' : 'false'); });
 
       let grid = '';
       for (let v = 0; v <= 100; v += 25) {
@@ -7260,14 +6364,29 @@ ${DS_CSS}
         grid += '<line x1="' + padL + '" y1="' + yy + '" x2="' + (W - padR) + '" y2="' + yy + '" stroke="rgba(255,255,255,0.08)"/>';
         grid += '<text x="' + (padL - 6) + '" y="' + (yy + 3) + '" text-anchor="end" class="uc-axis">' + v + '%</text>';
       }
-      const fmtT = (t) => { const dt = new Date(t); return span <= MS_DAY ? dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : (dt.getMonth() + 1) + '/' + dt.getDate(); };
+      // A day or less: the time on a 24-hour clock, HH:mm, whatever the browser's locale (F335, as Android's chart).
+      const hhmm = (dt) => String(dt.getHours()).padStart(2, '0') + ':' + String(dt.getMinutes()).padStart(2, '0');
+      const fmtT = (t) => { const dt = new Date(t); return span <= MS_DAY ? hhmm(dt) : (dt.getMonth() + 1) + '/' + dt.getDate(); };
       let xlabels = '';
-      for (let i = 0; i <= 4; i++) { const t = t0 + span * i / 4; xlabels += '<text x="' + x(t) + '" y="' + (H - 8) + '" text-anchor="middle" class="uc-axis">' + fmtT(t) + '</text>'; }
+      const tick = (t) => { xlabels += '<text x="' + x(t) + '" y="' + (H - 8) + '" text-anchor="middle" class="uc-axis">' + fmtT(t) + '</text>'; };
+      if (span <= MS_DAY) { for (let i = 0; i <= 4; i++) tick(t0 + span * i / 4); }
+      else {
+        // Days on local midnights, as Android's chart (F283, F300): a midnight takes its date where its day number
+        // (local days since the epoch) is a multiple of the step, the step being the fewest days that are 48 wide.
+        // So every day, every other day, or fewer on a narrow Month; and the same days at every redraw.
+        const dayPx = (W - padL - padR) * MS_DAY / span;
+        const step = Math.max(1, Math.ceil(48 / dayPx));
+        const d = new Date(t0); d.setHours(0, 0, 0, 0); if (d.getTime() < t0) d.setDate(d.getDate() + 1);
+        for (; d.getTime() <= t1; d.setDate(d.getDate() + 1)) {
+          const dayNo = Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / MS_DAY);
+          if (dayNo % step === 0) tick(d.getTime());
+        }
+      }
 
       const enabled = ['week', 'five'].filter(m => usageChartShow[m]);
       const lg = $('#uc-legend');
       if (!enabled.length) {
-        host.innerHTML = '<div class="uc-empty">Enable “Weekly” or “5-hour” above to see the chart.</div>';
+        host.innerHTML = '<div class="uc-empty">Choose Week or 5 hours under Window to see the chart.</div>';
         if (lg) lg.innerHTML = '';
         return;
       }
@@ -7281,14 +6400,14 @@ ${DS_CSS}
         if (!layers) continue;
         bands += layers.band; lines += layers.lines; dotsLabels += layers.dotsLabel;
         activePals.push(pal);
-        legend += '<span class="uc-lg-group"><b style="color:' + pal.line + '">' + pal.name + '</b>'
+        legend += '<span class="uc-lg-group"><b>' + pal.name + '</b>'
           + '<i style="background:' + pal.line + '"></i>actual'
           + '<i class="dash" style="border-color:' + pal.target + '"></i>target'
           + '<i style="background:' + pal.under + '"></i>' + pal.underName
-          + '<i style="background:' + pal.over + '"></i>' + pal.overName + '</span>';
+          + '<i style="background:linear-gradient(90deg,' + ucOverColor(0.01) + ',' + ucOverColor(25) + ')"></i>' + pal.overName + '</span>';
       }
       if (!activePals.length) {
-        host.innerHTML = '<div class="uc-empty">No usage recorded in this range yet — the chart fills in as samples are collected.</div>';
+        host.innerHTML = '<div class="uc-empty">No usage recorded in this range yet. The chart fills in as samples come in.</div>';
         if (lg) lg.innerHTML = '';
         return;
       }
@@ -7297,10 +6416,11 @@ ${DS_CSS}
         + '" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="' + stops[0] + '"/><stop offset="1" stop-color="' + stops[1] + '"/></linearGradient>';
       let defs = '';
       for (const pal of activePals) {
-        defs += grad('uc-g-' + pal.key + '-under', pal.underGrad) + grad('uc-g-' + pal.key + '-over', pal.overGrad);
+        // Over pace: the ramp's far end (--bad) at the top, fading to its near end, as the meters colour it.
+        defs += grad('uc-g-' + pal.key + '-under', pal.underGrad) + grad('uc-g-' + pal.key + '-over', [ucAlpha(ucOverColor(25), 0.5), ucAlpha(ucOverColor(0.01), 0.1)]);
       }
       host.innerHTML =
-        '<svg viewBox="0 0 ' + W + ' ' + H + '" class="uc-svg" preserveAspectRatio="none">'
+        '<svg viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" class="uc-svg">'
         + '<defs>' + defs + '</defs>'
         + '<g>' + grid + xlabels + '</g>' + bands + lines + dotsLabels + nowMark
         + '<line id="uc-guide" x1="0" y1="' + padT + '" x2="0" y2="' + (H - padB) + '" stroke="rgba(255,255,255,0.25)" stroke-dasharray="3 3" style="display:none"/>'
@@ -7310,13 +6430,35 @@ ${DS_CSS}
       bindUsageHover(host, activePals, x, t0, span);
     }
 
+    let ucSizeObs = null;
+    function ucWatchSize(host) {
+      if (ucSizeObs || !window.ResizeObserver) return;
+      ucSizeObs = new ResizeObserver(() => {
+        const w = Math.round(host.clientWidth || 0);
+        if (w >= 200 && Math.abs(w - UC.W) > 4 && host.querySelector('.uc-svg')) renderUsageChart();
+      });
+      ucSizeObs.observe(host);
+    }
+    // The over-pace ramp (just ahead to --bad at 25 points) asked of the design system's own pace model, never a
+    // copy of its colours (F241): the colour a meter would take for this many points ahead.
+    function ucOverColor(gap) {
+      const now = Date.now();
+      const m = window.CrundiDS ? CrundiDS.pace({ used: 50 + Math.max(0.01, Math.min(50, gap)), resetsAt: now + 50000, windowMs: 100000, now, segments: 5 }) : null;
+      return (m && m.overColor) || 'var(--bad)';
+    }
+    // A colour of the ramp ('#rrggbb') at an alpha, for the chart's band.
+    function ucAlpha(hex, a) {
+      const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(String(hex || ''));
+      return m ? 'rgba(' + parseInt(m[1], 16) + ',' + parseInt(m[2], 16) + ',' + parseInt(m[3], 16) + ',' + a + ')' : hex;
+    }
     function bindUsageHover(host, pals, x, t0, span) {
       const svg = host.querySelector('.uc-svg');
       const guide = host.querySelector('#uc-guide');
       const tip = $('#uc-tip');
       if (!svg) return;
       const inRange = usageChartRecords.filter(r => r.at >= t0);
-      const fmtFull = (t) => { const dt = new Date(t); return span <= MS_DAY ? dt.toLocaleString([], { hour: '2-digit', minute: '2-digit' }) : dt.toLocaleDateString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }); };
+      // 24-hour times here too (F335).
+      const fmtFull = (t) => { const dt = new Date(t); return span <= MS_DAY ? dt.toLocaleString([], { hour: '2-digit', minute: '2-digit', hour12: false }) : dt.toLocaleDateString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }); };
       const onMove = (ev) => {
         const rect = svg.getBoundingClientRect();
         const relX = (ev.clientX - rect.left) / rect.width * UC.W;
@@ -7330,7 +6472,8 @@ ${DS_CSS}
           const a = best[pal.aKey], o = best[pal.oKey];
           if (a == null || o == null) continue;
           const over = a - o;
-          const verdict = over > 0 ? '<span style="color:#f87171">▲ ' + over + '% over</span>' : (over < 0 ? '<span style="color:#4ade80">▼ ' + (-over) + '% under</span>' : 'on pace');
+          // Ahead of pace takes the over-pace ramp (just ahead to --bad at 25 points), as the meters do.
+          const verdict = over > 0 ? '<span style="color:' + ucOverColor(over) + '">' + over + '% over pace</span>' : (over < 0 ? '<span style="color:var(--t2)">' + (-over) + '% under pace</span>' : 'on pace');
           rows += '<div class="uc-tip-row"><i style="background:' + pal.line + '"></i><span>' + pal.name + '</span><b>' + a + '%</b> <span class="uc-tip-tg">/ ' + o + '%</span></div>'
             + '<div class="uc-tip-v">' + verdict + '</div>';
         }
@@ -7348,9 +6491,8 @@ ${DS_CSS}
     }
 
     function setupUsageModal() {
-      const updated = $('#usage-updated'), bg = $('#usage-bg');
-      if (updated) updated.addEventListener('click', openUsageModal);
-      if (bg) bg.addEventListener('click', openUsageModal);
+      // The meters button opens it through the click switch (usage-open); Escape closes it.
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeUsageModal(); });
       $('#uc-close').addEventListener('click', closeUsageModal);
       $('#usage-modal').addEventListener('click', (e) => { if (e.target.id === 'usage-modal') closeUsageModal(); });
       $('#uc-ranges').addEventListener('click', (e) => { const b = e.target.closest('button[data-range]'); if (b) loadUsageChart(b.dataset.range); });
@@ -7397,7 +6539,12 @@ ${DS_CSS}
     function hideBoot() {
       clearTimeout(bootSlowTimer);
       const b = document.getElementById('boot');
-      if (b) b.classList.add('gone');
+      if (b) {
+        b.classList.add('gone');
+        // Once it has faded, out of the layout: hidden only by visibility, its robot went on blinking and waving
+        // behind the app for good (rule 2: nothing drawn while idle).
+        setTimeout(() => { if (b.classList.contains('gone')) b.style.display = 'none'; }, 320);
+      }
     }
     // ─── An app signing in through this page (src/app-login.js) ───
     // The native PC client opens <server>/?app=<id>. Kept across a sign-in
@@ -7446,9 +6593,279 @@ ${DS_CSS}
       modal.classList.add('visible');
     }
 
+    // ─── The top bar (docs/build/redesign-2.md 3.1, 3.11) ───
+    // Drawn from the static markup once; afterwards each part is written only when what it shows changes.
+    // Nothing here runs on a clock: the Telegram poll fetches every 15 s (as it did) and writes only a change.
+    function shlTopInit() {
+      shlPaintIcons(document.getElementById('app'));
+      const k = document.getElementById('shl-search-k');
+      if (k && /Mac|iPhone|iPad/.test(navigator.platform || '')) k.textContent = '\\u2318 K';
+      const word = document.getElementById('shl-word');
+      if (word) word.title = 'Crundi on ' + location.host;
+      shlWatchMark();
+      shlWatchChips();
+      shlWatchTopFit();
+      // The server's list, asked once at start, so menus rarely have to say 'Checking…' (they never wait for it).
+      shlCaps.ready();
+      shlWatchTabMarks();
+      // The tabs' widths are measured again once the web fonts have come (a cold load measures the fallback font).
+      if (document.fonts) {
+        if (document.fonts.ready) document.fonts.ready.then(() => shlTabsFit(true));
+        if (document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', () => shlTabsFit(true));
+      }
+      shlWatchGridScroll();
+      shlWatchKeyboard();
+      // "Updated 2 minutes ago" is worked out when it is read: on hover or focus of the meters, and on coming back
+      // to the page. Never on a clock.
+      const layItem = document.querySelector('#wb-add-menu [data-action="wb-layout-menu"]');
+      if (layItem) layItem.addEventListener('click', () => { openWbLayoutMenu.rect = layItem.getBoundingClientRect(); });
+      const mt = document.getElementById('shl-meters');
+      if (mt) { mt.addEventListener('pointerenter', drawMeters); mt.addEventListener('focus', drawMeters); }
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') drawMeters(); });
+      // Crossing the phone breakpoint switches the meters' form and the shell's phone parts.
+      const onBp = () => {
+        drawMeters(); renderCollabBar(); shlChipsFit(); shlPhoneSync(); shlTabsFit();
+        if (currentProject && currentTab === 'workbench') {
+          renderTermGrid();
+          // The strip and the body agree across the switch (F329): the phone shows the panel the strip marks as
+          // current (the one shown on the narrow desktop, or the focused one), once the new layout is drawn.
+          if (isPhone()) {
+            const key = shlShownKey || (focusedTermId ? 'live:' + focusedTermId : '');
+            if (key) requestAnimationFrame(() => { if (isPhone() && shlPanelEl(key)) shlShowCell(key); });
+          }
+        }
+      };
+      if (phoneMql.addEventListener) phoneMql.addEventListener('change', onBp); else if (phoneMql.addListener) phoneMql.addListener(onBp);
+      // The key tools follow the device: each terminal's foot is drawn again in its new form (the draft stays).
+      const onKeys = () => {
+        document.querySelectorAll('#term-grid .term-cell[data-ctype="live"]').forEach((cell) => {
+          const old = cell.querySelector(':scope > .shl-tin');
+          const t = terminals.find(x => x.id === cell.dataset.tid);
+          if (old && t) old.replaceWith(shlTermFoot(t));
+        });
+      };
+      if (keysMql.addEventListener) keysMql.addEventListener('change', onKeys); else if (keysMql.addListener) keysMql.addListener(onKeys);
+      drawMeters();
+      shlNamesApply();
+    }
+
+    // The mark is Cru's button (Q6). CrundiVoice.attach gives it Cru's dropdown, hover and push to talk, and
+    // draws Cru's own icon into it; the mark keeps the head (Mini walks out of it). Unheard reports: the sky dot,
+    // with the count in the tooltip and the label. Cru open: the mark is pressed.
+    function shlMarkHead(b) {
+      if (!b || b.querySelector('.shl-mark__in .cb-headmark')) return;
+      b.innerHTML = '<span class="shl-mark__in">' + SHL_HEAD + '</span><span class="shl-mark__un" aria-hidden="true"></span>';
+    }
+    let SHL_HEAD = '';
+    function shlMarkLabel() {
+      const b = document.getElementById('shl-mark'); if (!b || userRole === 'collaborator') return;
+      const n = window.CrundiVoice && voiceAttached ? (window.CrundiVoice.unread || 0) : 0;
+      const title = n ? 'Cru, ' + n + ' unheard' : 'Cru: say Hey Cru, or tap';
+      const label = n ? 'Talk to Cru, ' + n + ' unheard' : 'Talk to Cru';
+      if (b.title !== title) b.title = title;
+      if (b.getAttribute('aria-label') !== label) b.setAttribute('aria-label', label);
+    }
+    function shlWatchMark() {
+      const b = document.getElementById('shl-mark'); if (!b) return;
+      const head = b.querySelector('.shl-mark__in');
+      SHL_HEAD = head ? head.innerHTML : '';
+      if (window.MutationObserver) {
+        // crundi-voice.js writes its own title on the button when the unread count changes: ours goes back.
+        new MutationObserver(() => shlMarkLabel()).observe(b, { attributes: true, attributeFilter: ['title'] });
+        // Cru's screen is a layer on <body>: the mark is pressed while it is there.
+        new MutationObserver(() => {
+          const open = !!document.querySelector('body > .cv-ov');
+          if (b.classList.contains('is-open') !== open) b.classList.toggle('is-open', open);
+        }).observe(document.body, { childList: true });
+      }
+    }
+
+    // crundi / Project ▾: the name truncates first (P10); its picture is the project's own, or its letters.
+    function shlPicHtml(p, size) {
+      const src = p ? projIconSrc(p.icon) : '';
+      const cls = 'ds-pic ds-pic--' + size;
+      if (src) return '<span class="' + cls + '" aria-hidden="true"><img class="ds-pic__img" src="' + escHtml(src) + '" alt=""></span>';
+      return '<span class="' + cls + '" aria-hidden="true">' + escHtml(p ? projectInitials(p.name || p.alias) : '') + '</span>';
+    }
+    let shlFlashing = false;
+    function paintProjectIcon() {
+      const p = projects.find(x => x.alias === currentProject);
+      const pic = document.getElementById('shl-proj-pic');
+      if (pic) {
+        const html = p ? shlPicHtml(p, 16) : '';
+        if (pic.__html !== html) {
+          pic.__html = html;
+          if (!html) { pic.hidden = true; pic.innerHTML = ''; }
+          else { pic.hidden = false; const tmp = document.createElement('div'); tmp.innerHTML = html; pic.innerHTML = tmp.firstChild.innerHTML; }
+        }
+      }
+      const name = document.getElementById('current-project');
+      const want = p ? (p.name || p.alias) : (currentProject || 'No project');
+      if (name && !shlFlashing && name.textContent !== want) name.textContent = want;
+      const btn = document.getElementById('shl-proj');
+      // Written only when it changes (rule 2, F219), and not over the flash's own title.
+      const tip = p ? (p.name || p.alias) + ': switch project' : 'Choose a project';
+      if (btn && !shlFlashing && btn.title !== tip) btn.title = tip;
+    }
+    // A new message in the inbox shows its first line in place of the project's name for 3.5 s, once (Q9a).
+    let shlFlashTimer = null;
+    function shlFlash(item) {
+      const name = document.getElementById('current-project');
+      if (!name || !item) return;
+      const line = String(item.title || item.text || '').split(/\\r?\\n/)[0].trim();
+      if (!line) return;
+      clearTimeout(shlFlashTimer);
+      shlFlashing = true;
+      name.textContent = line;
+      name.classList.add('is-flash');
+      const btn = document.getElementById('shl-proj');
+      if (btn) btn.title = 'New message: open the Inbox';
+      shlFlashTimer = setTimeout(shlFlashEnd, 3500);
+    }
+    function shlFlashEnd() {
+      clearTimeout(shlFlashTimer);
+      if (!shlFlashing) return;
+      shlFlashing = false;
+      const name = document.getElementById('current-project');
+      if (name) name.classList.remove('is-flash');
+      paintProjectIcon();
+    }
+
+    // The connection dot (Q8): still, never pulsing; its word goes on the phone, and on a desktop by fit (shlTopFit, 4).
+    let shlConnState = '';
+    function shlSetConn(state, title) {
+      const b = document.getElementById('conn-badge'); if (!b) return;
+      const dot = document.getElementById('shl-conn-dot'), t = document.getElementById('shl-conn-t');
+      const word = state === 'ok' ? 'Connected' : state === 'warn' ? 'Reconnecting' : 'Offline';
+      if (shlConnState !== state) {
+        shlConnState = state;
+        if (dot) dot.className = 'ds-dot ds-dot--' + state;
+        if (t) t.textContent = word;
+      }
+      const tip = title || word;
+      if (b.title !== tip) b.title = tip;
+    }
+    // What the connection dot opens: the server this page is connected to, and Telegram's state.
+    function shlConnRows() {
+      const rows = [];
+      rows.push({ info: (shlConnState === 'ok' ? 'Connected to ' : shlConnState === 'warn' ? 'Reconnecting to ' : 'Not connected to ') + location.host });
+      if (shlTg.configured) rows.push({ info: shlTg.connected ? 'Telegram: @' + (shlTg.username || 'bot') : 'Telegram: offline' });
+      return rows;
+    }
+
+    // Telegram (Q8): the pill only while a bot is set up and offline. Polled as before, written only on a change.
+    const shlTg = { configured: false, connected: false, username: '', sig: '' };
+    // A collaborator has no reason to see the owner's Telegram bot: no pill, no line in the connection popover.
+    function shlTgForget() {
+      shlTg.sig = ''; shlTg.configured = false; shlTg.connected = false; shlTg.username = '';
+      const el = document.getElementById('tg-badge');
+      if (el && !el.hidden) el.hidden = true;
+      shlPhoneSync();
+    }
+    async function updateTgBadge() {
+      if (document.visibilityState === 'hidden' || userRole === 'collaborator') return;
+      try {
+        const r = await apiFetch('/api/status');
+        if (!r.ok) return;
+        const d = await r.json();
+        // The role may have been learnt while this was asked: a collaborator never sees the owner's bot (F222).
+        if (userRole === 'collaborator') { shlTgForget(); return; }
+        const configured = !(d.botConfigured === false && !d.botConnected);
+        const sig = configured + '|' + !!d.botConnected + '|' + (d.botUsername || '');
+        if (sig === shlTg.sig) return;
+        shlTg.sig = sig;
+        shlTg.configured = configured;
+        shlTg.connected = !!d.botConnected;
+        shlTg.username = d.botUsername || '';
+        const el = document.getElementById('tg-badge');
+        if (el) el.hidden = !(configured && !d.botConnected);
+        shlPhoneSync();
+      } catch { /* the next poll */ }
+    }
+
+    // Widget chips (Q23): all of them in the bar, until the top bar's first fold by fit (shlTopFit) puts them into
+    // one "Widgets n" chip that opens a menu of them; on the phone always. The chips themselves are crundi-widgets.js's; this only counts and folds them.
+    function shlChips() { const host = document.getElementById('wg-chips'); return host ? [...host.querySelectorAll('.wg-chip')] : []; }
+    function shlChipsFit() {
+      const host = document.getElementById('wg-chips'), fold = document.getElementById('shl-chipfold');
+      if (!host || !fold) return;
+      const chips = shlChips();
+      // All of them in the bar, unless the row does not fit (shlTopFit's first fold) or this is the phone.
+      const room = isPhone() || shlTopLevel >= 1 ? 0 : chips.length;
+      chips.forEach((c, i) => { const out = i >= room; if (c.classList.contains('shl-out') !== out) c.classList.toggle('shl-out', out); });
+      const folded = isPhone() ? 0 : Math.max(0, chips.length - room);
+      fold.hidden = !folded;
+      const n = document.getElementById('shl-chipfold-n');
+      const txt = folded ? String(folded) : '';
+      if (n && n.textContent !== txt) n.textContent = txt;
+      host.classList.toggle('shl-chips--all', room === 0);
+      shlPhoneSync();
+    }
+    function shlChipRows() {
+      return shlChips().map((c, i) => ({ icon: 'panel', title: c.getAttribute('aria-label') || c.title || 'Widget', act: 'shl-chip', data: { i } }));
+    }
+    function shlWatchChips() {
+      const host = document.getElementById('wg-chips'); if (!host) return;
+      if (window.MutationObserver) new MutationObserver(() => shlChipsFit()).observe(host, { childList: true });
+    }
+
+    // ─── The top bar's fold by fit (F236, F243: one rule for the web and Android) ───
+    // When the row does not fit, fold, in order and only as far as needed: 1 the widget chips into "Widgets n",
+    // 2 the meters' pace word and reset, 3 the meters into the stacked pair, 4 the connection's word, 5 the Telegram
+    // pill (the connection's popover still says 'Telegram: offline', F255), 6 a stale sample's 'last known' words,
+    // for the phone's dot (only if they truly cannot fit, F330). The project's
+    // name never goes under 36 (its place is held at 152 in shell.css), so a row too full overflows, and that
+    // overflow is what is measured. It runs when something in the bar or the window changes, never on a clock: a
+    // still screen is never measured or written (rule 2).
+    let shlTopLevel = 0, shlTopObs = null, shlTopPending = false;
+    function shlTopSet(top, L) {
+      const was = shlTopLevel;
+      for (let i = 1; i <= 6; i++) { const on = i <= L; if (top.classList.contains('shl-top--f' + i) !== on) top.classList.toggle('shl-top--f' + i, on); }
+      shlTopLevel = L;
+      if ((was >= 1) !== (L >= 1)) shlChipsFit();
+      // drawMeters draws the stacked pair, or a collaborator's Access meter in the same form (renderCollabBar).
+      if ((was >= 3) !== (L >= 3)) drawMeters();
+    }
+    function shlTopFit() {
+      const top = document.getElementById('topbar');
+      if (!top) return;
+      if (isPhone()) { if (shlTopLevel) shlTopSet(top, 0); }
+      else {
+        const conn = document.getElementById('conn-badge');
+        // The connection ends inside the bar's own right padding (8, as Android's), not merely inside the window:
+        // the row's last item can run into that padding before the bar itself overflows.
+        const edge = () => top.getBoundingClientRect().left + top.clientLeft + top.clientWidth - (parseFloat(getComputedStyle(top).paddingRight) || 0);
+        const fits = () => top.scrollWidth <= top.clientWidth + 1 && (!conn || conn.getBoundingClientRect().right <= Math.min(document.documentElement.clientWidth, edge()) + 0.5);
+        let L = shlTopLevel;
+        if (fits()) { while (L > 0) { shlTopSet(top, L - 1); if (fits()) L--; else { shlTopSet(top, L); break; } } }
+        else { while (L < 6 && !fits()) shlTopSet(top, ++L); }
+      }
+      // What this wrote (the folds, the chips, a redrawn pair) is not a change to answer.
+      if (shlTopObs) shlTopObs.takeRecords();
+    }
+    function shlTopFitSoon() {
+      if (shlTopPending) return;
+      shlTopPending = true;
+      requestAnimationFrame(() => { shlTopPending = false; shlTopFit(); });
+    }
+    function shlWatchTopFit() {
+      const top = document.getElementById('topbar');
+      if (!top || shlTopObs) return;
+      // Something in the bar came, went or changed its words (a chip, the approvals, the Telegram pill, the meters'
+      // figures, the connection, the name): fit again. Class changes are left out: the folds are classes.
+      if (window.MutationObserver) {
+        shlTopObs = new MutationObserver(shlTopFitSoon);
+        shlTopObs.observe(top, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'style'] });
+      }
+      window.addEventListener('resize', shlTopFitSoon);
+      if (document.fonts && document.fonts.ready) document.fonts.ready.then(shlTopFitSoon);
+      shlTopFit();
+    }
+
     function showApp() {
       hideBoot();
       appReady = true;
+      if (!showApp.shellReady) { showApp.shellReady = true; shlTopInit(); }
       // An app waiting to be signed in through this page.
       setTimeout(checkAppLogin, 400);
       // The voice assistant's mic button: only once signed in, the owner's alone.
@@ -7472,33 +6889,17 @@ ${DS_CSS}
       loadState();
       syncTabScope();
       setupTerminalArea();
-      updateMobileLayoutBtn();
       loadUsage();
       scheduleWhatsNew();
       // Electron: enable drag region and window controls
       if (window.api) {
         document.querySelector('.topbar').style.webkitAppRegion = 'drag';
         $('#win-controls').style.display = 'flex';
-        // Poll telegram status via server. Shown only where a bot is set up:
-        // Telegram is one optional channel, and its absence is not a fault.
-        async function updateTgBadge() {
-          try {
-            const r = await apiFetch('/api/status');
-            const d = await r.json();
-            const el = $('#tg-badge');
-            el.style.display = (d.botConfigured === false && !d.botConnected) ? 'none' : '';
-            if (d.botConnected) {
-              el.className = 'status-badge connected';
-              el.textContent = 'tg: @' + (d.botUsername || 'bot');
-            } else {
-              el.className = 'status-badge disconnected';
-              el.textContent = 'tg: offline';
-            }
-          } catch {}
-        }
-        updateTgBadge();
-        setInterval(updateTgBadge, 15000);
       }
+      // Telegram's state for the pill and the connection dot (Q8), on every client now. Shown only where a bot
+      // is set up: Telegram is one optional channel, and its absence is not a fault.
+      updateTgBadge();
+      if (!showApp.tgTimer) showApp.tgTimer = setInterval(updateTgBadge, 15000);
     }
 
     // ─── Project Config (mode) ───
@@ -7555,100 +6956,464 @@ ${DS_CSS}
     // does, so a new icon is simply a new entry. Until it has arrived, and
     // for good if it cannot be had, the project keeps its letters.
     const projIcons = new Map();
+    // A project's picture, from its address as soon as the project list has it (F331): the copy kept from an
+    // earlier visit first, so a cold load draws it at once (the address carries the file's version, ?v=, so a kept
+    // copy is never an old picture); otherwise it is fetched (signed in) and kept. Whatever is open then draws it:
+    // the rail, the top bar, an open switcher or project menu, the Icon… sheet. Nothing waits on the capabilities,
+    // which only decide whether Icon… is offered.
+    const PROJ_ICON_KEEP = 'crundi_pic:', PROJ_ICON_MAX = 150000;
+    function projIconKept(u) { try { return localStorage.getItem(PROJ_ICON_KEEP + u) || ''; } catch { return ''; } }
+    function projIconKeep(u, dataUrl) {
+      try {
+        if (!dataUrl || dataUrl.length > PROJ_ICON_MAX) return;
+        // At most 40 kept: the oldest go first (their keys are in the order kept).
+        const list = JSON.parse(localStorage.getItem(PROJ_ICON_KEEP + 'list') || '[]').filter(k => k !== u);
+        list.push(u);
+        while (list.length > 40) localStorage.removeItem(PROJ_ICON_KEEP + list.shift());
+        localStorage.setItem(PROJ_ICON_KEEP + u, dataUrl);
+        localStorage.setItem(PROJ_ICON_KEEP + 'list', JSON.stringify(list));
+      } catch { /* no room, or private mode: fetched again next time */ }
+    }
     function projIconSrc(u) {
       if (!u) return '';
       if (projIcons.has(u)) return projIcons.get(u) || '';
+      const kept = projIconKept(u);
+      if (kept) { projIcons.set(u, kept); return kept; }
       projIcons.set(u, '');
       apiFetch(u).then(r => (r && r.ok ? r.blob() : null)).then(b => {
         if (!b || !b.size) return;
         projIcons.set(u, URL.createObjectURL(b));
+        if (b.size <= PROJ_ICON_MAX * 0.7) { const fr = new FileReader(); fr.onload = () => projIconKeep(u, String(fr.result || '')); fr.readAsDataURL(b); }
         renderProjects();
         paintProjectIcon();
+        // Open menus and sheets that list projects draw the picture now, not the next time they open.
+        shlRedrawOpen();
+        // The Icon… sheet shows the picture as soon as it has come (not only the next time it opens).
+        const sh = document.getElementById('shl-icon');
+        if (sh && !sh.hidden && !shlIcon.file) shlIconDraw();
       }).catch(() => { /* the letters stay */ });
       return '';
     }
-    function paintProjectIcon() {
-      const img = $('#current-project-ico');
-      if (!img) return;
-      const p = projects.find(x => x.alias === currentProject);
-      const src = p ? projIconSrc(p.icon) : '';
-      if (src && img.getAttribute('src') !== src) img.src = src;
-      img.classList.toggle('on', !!src);
+    // ─── The rail (docs/build/redesign-2.md 3.3) ───
+    // A square per project, in the person's order: its picture or letters, and its status dot (Q4). The names
+    // toggle at the foot widens the rail into a 240 list (name, schedule mark, factory mark, services), kept
+    // per device. Same elements either way, so drag to reorder works on both.
+    function shlProjectFacts(p) {
+      const k = p.alias.toLowerCase();
+      const projTerms = terminals.filter(t => String(t.project || '').toLowerCase() === k);
+      const running = projTerms.filter(t => t.status === 'running' && t.kind !== 'parked');
+      let st = '';
+      if (running.some(t => t.agentState === 'needs-input')) st = 'input';
+      else if (running.some(t => t.agentState === 'working')) st = 'working';
+      else if (running.some(t => t.agentState === 'waiting')) st = 'waiting';
+      else if (running.length) st = 'running';
+      else if (projTerms.some(t => t.kind === 'parked')) st = 'parked';
+      const svcs = services.filter(s => String(s.alias || '').toLowerCase() === k);
+      const svcRun = svcs.filter(s => s.status === 'running').length;
+      const sched = scheduledProjects.includes(k);
+      const fr = factoryRuns.find(r => String(r.project || '').toLowerCase() === k);
+      const frNeeds = !!(fr && factoryNeedsYou(fr));
+      return { st, svcs: svcs.length, svcRun, sched, fr, frNeeds };
+    }
+    // Q4: needs input and waiting amber, working green and live, running green and still, parked hollow.
+    function shlDotCls(st) {
+      return st === 'input' || st === 'waiting' ? 'ds-dot--warn' : st === 'working' ? 'ds-dot--ok is-live' : st === 'running' ? 'ds-dot--ok' : st === 'parked' ? 'ds-dot--parked' : '';
+    }
+    function shlStateWord(st) {
+      return st === 'input' ? 'Needs input' : st === 'working' ? 'Working' : st === 'waiting' ? 'Waiting' : st === 'running' ? 'Running' : st === 'parked' ? 'Closed while idle' : '';
+    }
+    // "Atlas · 2 of 3 services running · Has scheduled tasks · Factory sprint: needs you", only the parts that apply.
+    function shlProjectLine(p, f, withName) {
+      const parts = [];
+      if (withName) parts.push(p.name || p.alias);
+      if (f.st && f.st !== 'running') parts.push(shlStateWord(f.st));
+      if (f.svcs) parts.push(f.svcRun ? f.svcRun + ' of ' + f.svcs + ' service' + (f.svcs === 1 ? '' : 's') + ' running' : f.svcs + ' service' + (f.svcs === 1 ? '' : 's') + ', all stopped');
+      if (f.sched) parts.push('Has scheduled tasks');
+      if (f.fr) parts.push('Factory ' + (f.fr.factoryName || '') + ': ' + (f.frNeeds ? 'needs you' : (f.fr.status || 'running')));
+      return parts.join(' \\u00b7 ');
+    }
+    function shlMarksHtml(f) {
+      let h = '';
+      if (f.sched) h += '<span class="shl-mk" title="Has scheduled tasks">' + ic('clock') + '</span>';
+      if (f.fr) h += '<span class="shl-mk' + (f.frNeeds ? ' shl-mk--warn' : '') + '" title="Factory ' + escHtml(f.fr.factoryName || '') + ': ' + escHtml(f.frNeeds ? 'needs you' : (f.fr.status || 'running')) + '">' + ic('factory') + '</span>';
+      if (f.svcs) h += '<span class="shl-mk shl-mk--svc' + (f.svcRun ? ' shl-mk--ok' : '') + '" title="' + (f.svcRun ? f.svcRun + ' of ' + f.svcs + ' services running' : f.svcs + ' services, all stopped') + '">' + ic('heartbeat') + '<span class="ds-mono">' + f.svcRun + '/' + f.svcs + '</span></span>';
+      return h;
     }
 
     function renderProjects() {
       paintProjectIcon();
       const list = $('#project-list');
+      if (!list) return;
+      // Rebuilt only when what it shows changed: a state push that changes nothing here leaves the DOM alone.
+      const rows = projects.map((p) => {
+        const f = shlProjectFacts(p);
+        return { p, f, sig: [p.alias, p.name, p.icon, projIconSrc(p.icon), currentProject === p.alias, f.st, f.svcs, f.svcRun, f.sched, f.fr ? f.fr.factoryName + f.fr.status : '', f.frNeeds].join('|') };
+      });
+      const wide = !!($('#sidebar') && $('#sidebar').classList.contains('shl-rail--wide'));
+      const sig = (wide ? 'w' : 'r') + rows.map(r => r.sig).join('\\u0001');
+      if (list.__sig === sig) { shlPhoneProjectsRefresh(); return; }
+      list.__sig = sig;
       list.innerHTML = '';
-      for (const p of projects) {
-        // Terminal-state precedence for this project's dot/border:
-        // needs-input (purple) > working (amber) > waiting (sky) > running/idle (green) > none.
-        const projTerms = terminals.filter(t => t.project === p.alias && t.status === 'running');
-        let ts = '';
-        if (projTerms.some(t => t.agentState === 'needs-input')) ts = 'ts-input';
-        else if (projTerms.some(t => t.agentState === 'working')) ts = 'ts-working';
-        else if (projTerms.some(t => t.agentState === 'waiting')) ts = 'ts-waiting';
-        else if (projTerms.length) ts = 'ts-running';
-        const isActive = currentProject === p.alias;
-        const item = document.createElement('div');
-        item.className = 'sidebar-item' + (isActive ? ' active' : '') + (ts ? ' ' + ts : '');
+      for (const { p, f } of rows) {
+        const on = currentProject === p.alias;
+        const item = document.createElement('button');
+        item.type = 'button';
+        // sidebar-item and ts-input stay as hooks: Mini looks for a project that needs an answer by them. The
+        // rail draws a square (ds-rail__it, picture 36); the wide list a row (ds-row, picture 24).
+        item.className = (wide ? 'ds-row ds-row--click shl-rail__row' : 'ds-rail__it') + ' shl-rail__it sidebar-item' + (on ? ' is-on active' : '') + (f.st === 'input' ? ' ts-input' : '');
+        if (on) item.setAttribute('aria-current', 'true');
         item.dataset.project = p.alias;
-        item.title = p.name || p.alias; // full name on hover (esp. when collapsed)
-        // Project removal is only offered in multi mode (manually-added
-        // projects). In single mode projects are auto-discovered folders and
-        // would just reappear, so we don't show a remove control.
-        const canRemove = projectMode === 'multi';
-        // Heartbeat for projects with registered services: alive (green pulse)
-        // if any are running, dim if all stopped, absent if none registered.
-        const svcs = services.filter(s => String(s.alias || '').toLowerCase() === p.alias.toLowerCase());
-        const runningCount = svcs.filter(s => s.status === 'running').length;
-        const heart = svcs.length
-          ? '<span class="svc-heart' + (runningCount ? ' live' : '') + '" title="' + (runningCount ? runningCount + ' of ' + svcs.length + ' service(s) running' : svcs.length + ' service(s), all stopped') + '">'
-            + '<svg class="svc-ecg" viewBox="0 0 26 12" width="20" height="11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M1 6 H7 L9 2.5 L12 10 L14.5 4 L16 6 H25"/></svg>'
-            + '</span>'
-          : '';
-        // Clock mark when the project has upcoming (enabled) scheduled tasks.
-        const hasSchedule = scheduledProjects.includes(p.alias.toLowerCase());
-        const sched = hasSchedule
-          ? '<span class="sched-mark" title="Has scheduled tasks">'
-            + '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 16 14"/></svg>'
-            + '</span>'
-          : '';
-        // A factory running in this project; amber when it needs you.
-        const fr = factoryRuns.find(r => String(r.project || '').toLowerCase() === p.alias.toLowerCase());
-        const frNeeds = fr && factoryNeedsYou(fr);
-        const fmark = fr
-          ? '<span class="fx-mark' + (frNeeds ? ' needs' : '') + '" title="Factory ' + escHtml(fr.factoryName) + ': ' + escHtml(frNeeds ? 'needs you' : fr.status) + '">' + ic('factory') + '</span>'
-          : '';
-        // Per-terminal close lives on each terminal's header now; the project
-        // row only shows a "has terminals" dot + the remove-project control.
-        const icoSrc = projIconSrc(p.icon);
-        item.innerHTML = (icoSrc
-            ? '<span class="proj-initials has-ico" aria-hidden="true"><img src="' + escHtml(icoSrc) + '" alt=""></span>'
-            : '<span class="proj-initials" aria-hidden="true">' + escHtml(projectInitials(p.name || p.alias)) + '</span>')
-          + '<span class="dot"></span>'
-          + (icoSrc ? '<img class="proj-ico" src="' + escHtml(icoSrc) + '" alt="">' : '')
-          + '<span class="name">' + escHtml(p.name || p.alias) + '</span>'
-          + sched
-          + fmark
-          + heart
-          + (canRemove ? '<button class="remove-btn" data-action="remove-project" data-project="' + escHtml(p.alias) + '" data-name="' + escHtml(p.name || p.alias) + '" title="Remove project (keeps files)">' + ic('trash') + '</button>' : '');
-        item.addEventListener('click', (e) => {
-          const act = e.target.dataset.action;
-          if (act === 'remove-project') return;
+        item.title = shlProjectLine(p, f, true);
+        item.setAttribute('aria-label', item.title);
+        const dot = shlDotCls(f.st);
+        const st = dot ? '<span class="ds-dot ds-dot--rail ds-rail__st ' + dot + '" aria-hidden="true"></span>' : '';
+        item.innerHTML = (wide ? '<span class="shl-rail__pw">' + shlPicHtml(p, 24) + st + '</span>' : shlPicHtml(p, 36) + st)
+          + '<span class="shl-rail__name">' + escHtml(p.name || p.alias) + '</span>'
+          + '<span class="shl-rail__marks">' + shlMarksHtml(f) + '</span>';
+        item.addEventListener('click', () => {
           // Ignore the click that trails a drag-reorder.
           if (Date.now() - _projDragEndAt < 300) return;
           selectProject(p.alias);
         });
-        makeDraggable(item, projectDragHandlers(p.alias));
+        const drag = makeDraggable(item, projectDragHandlers(p.alias));
+        // A right click, or a long press on a touch screen: the menu, unless the press has become a drag that
+        // moved; a drag held still is called off for the menu (F203).
+        item.addEventListener('contextmenu', (e) => {
+          e.preventDefault();
+          if (drag.dragging()) { if (drag.moved()) return; drag.cancel(); }
+          shlProjectMenu(item, p.alias, true);
+        });
         list.appendChild(item);
       }
+      shlPhoneProjectsRefresh();
+    }
+
+    // The project menu (from a rail square, right-click or long-press; and from Project ▾, which also lists
+    // every project, so the switcher is a switcher). Icon… is unavailable, saying why, on a server without
+    // 'project-icon-own'. Remove asks first.
+    let shlCapsP = null;
+    function shlCaps() {
+      // A failed fetch is "not known" (null), not "not supported": Icon… then stays unavailable with 'Checking what
+      // this server supports…', and the list is asked again the next time a menu is drawn (F182, F289).
+      if (!shlCapsP) shlCapsP = apiFetch('/api/handshake').then(r => r.json()).then(hs => (hs && hs.server && hs.server.capabilities) || []).catch(() => { shlCapsP = null; return null; });
+      return shlCapsP;
+    }
+    let shlCapsNow = null;
+    shlCaps.ready = () => shlCaps().then(c => { const first = !shlCapsNow && !!c; shlCapsNow = c; if (first) shlCapsRefresh(); return c; });
+    // The server's list has come: a menu or sheet open meanwhile draws its rows again where they hang on it (Icon…,
+    // Ask on the side), in place. Nothing waits for the list to open (F289).
+    function shlCapsRefresh() { shlRedrawOpen(); }
+    // Every open menu or sheet that can draw itself again does, in place (its rows changed: the capabilities came,
+    // a project's picture came).
+    function shlRedrawOpen() {
+      document.querySelectorAll('.shl-menu, .shl-sheet').forEach((el) => { if (!el.hidden && el.__shlRebuild) el.__shlRebuild(); });
+    }
+    function shlProjectRows(alias, fromRail) {
+      const p = projects.find(x => x.alias === alias);
+      if (!p) return [];
+      const rows = [];
+      if (fromRail) rows.push({ icon: 'folder', title: 'Open', act: 'shl-proj-open', data: { project: alias } });
+      if (userRole !== 'collaborator') {
+        // Unavailable while the server's list is not known yet, saying so, then offered or not (F182, as Android).
+        const known = !!shlCapsNow, can = known && shlCapsNow.indexOf('project-icon-own') >= 0;
+        if (!known) shlCaps.ready();
+        rows.push({ icon: 'image', title: 'Icon\\u2026', act: 'shl-icon', data: { project: alias }, unavailable: !can, reason: known ? 'This server does not support your own icons' : 'Checking what this server supports\\u2026' });
+        if (projectMode === 'multi') rows.push({ icon: 'trash', title: 'Remove project\\u2026', act: 'shl-proj-remove', data: { project: alias }, danger: true });
+      }
+      return rows;
+    }
+    function shlProjectMenu(trigger, alias, fromRail) {
+      const p = projects.find(x => x.alias === alias); if (!p) return;
+      const f = shlProjectFacts(p);
+      // Open at once: Icon… says 'Checking…' until the server's list comes, then its row is drawn again (F289).
+      shlOpenRows(trigger, 'shl-proj-menu', { title: p.name || p.alias, desc: shlProjectLine(p, f, false), rows: shlProjectRows(alias, fromRail), align: 'start', side: fromRail ? 'right' : '',
+        rebuild: () => ({ title: p.name || p.alias, desc: shlProjectLine(p, shlProjectFacts(p), false), rows: shlProjectRows(alias, fromRail), align: 'start', side: fromRail ? 'right' : '' }) });
+    }
+    // Project ▾: on the desktop the switcher menu; on the phone the project sheet (3.4).
+    function shlSwitcher(trigger) {
+      if (isPhone()) { shlPhoneProjects(); return; }
+      // Open at once, as the project menu (F289).
+      const build = () => {
+        const rows = projects.map((p) => {
+          const f = shlProjectFacts(p);
+          const dot = shlDotCls(f.st);
+          return { iconHtml: shlPicHtml(p, 16), title: p.name || p.alias, tip: p.name || p.alias, radio: currentProject === p.alias, act: 'shl-proj-open', data: { project: p.alias },
+            valueHtml: dot ? '<span class="ds-mi__value"><span class="ds-dot ' + dot + '"></span></span>' : '' };
+        });
+        const own = currentProject ? shlProjectRows(currentProject, false) : [];
+        if (own.length) rows.push({ sep: true }, ...own);
+        rows.push({ sep: true }, { icon: 'plus', title: 'Add project', act: 'add-project' });
+        const p = projects.find(x => x.alias === currentProject);
+        return { title: p ? p.name || p.alias : 'Projects', desc: p ? shlProjectLine(p, shlProjectFacts(p), false) : '', rows, label: 'Switch project' };
+      };
+      shlOpenRows(trigger, 'shl-switch-menu', Object.assign(build(), { rebuild: build }));
+    }
+    function shlRemoveProject(alias) {
+      const p = projects.find(x => x.alias === alias); if (!p) return;
+      const name = p.name || p.alias;
+      // Under what the menu was opened from: the rail's square, or Project ▾.
+      const at = shlOpenRows.lastTrigger && document.contains(shlOpenRows.lastTrigger) ? shlOpenRows.lastTrigger : document.getElementById('shl-proj');
+      shlOpenRows(at, 'shl-remove-ask', {
+        // A long name is cut, never the question (F227): the name alone truncates between "Remove" and "?".
+        sheet: isPhone(), title: 'Remove ' + name + '?', titleHtml: 'Remove <span class="shl-title__cut">' + escHtml(name) + '</span>?', desc: 'Its files stay where they are',
+        rows: [{ icon: 'trash', title: 'Remove', act: 'shl-proj-remove-yes', data: { project: alias }, danger: true }, { icon: 'x', title: 'Cancel', act: 'shl-close' }],
+        side: at && at.closest && at.closest('.shl-rail') ? 'right' : '',
+      });
+    }
+
+    // The phone's project sheet (3.4): full rows always, a grip on each to reorder, long-press for the project
+    // menu; then Add project and, in the app, App settings.
+    function shlPhoneProjectRow(p, f) {
+      const dot = shlDotCls(f.st);
+      const on = currentProject === p.alias;
+      return '<div class="shl-prow' + (on ? ' is-on' : '') + '" data-project="' + escHtml(p.alias) + '">'
+        + '<button type="button" class="ds-sheet__row shl-prow__go" data-action="shl-proj-open" data-project="' + escHtml(p.alias) + '" title="' + escHtml(shlProjectLine(p, f, true)) + '"' + (on ? ' aria-current="true"' : '') + '>'
+        + shlPicHtml(p, 24)
+        + '<span class="shl-row__t"><span class="shl-row__title">' + escHtml(p.name || p.alias) + '</span></span>'
+        + (dot ? '<span class="ds-dot ' + dot + '" aria-hidden="true"></span>' : '')
+        + '<span class="shl-rail__marks">' + shlMarksHtml(f) + '</span>'
+        + (on ? '<span class="ds-sheet__value">' + ic('check') + '</span>' : '')
+        + '</button>'
+        + '<button type="button" class="ds-ib ds-ib--row shl-prow__grip" title="Drag to reorder" aria-label="Drag to reorder">' + ic('menu') + '</button>'
+        + '</div>';
+    }
+    function shlPhoneProjectsHtml() {
+      let h = projects.map(p => shlPhoneProjectRow(p, shlProjectFacts(p))).join('');
+      h += '<div class="shl-sheet__sep" role="separator"></div>';
+      h += shlRowHtml({ icon: 'plus', title: 'Add project', act: 'add-project' }, true);
+      if (NATIVE_CAN.indexOf('settings') >= 0) h += shlRowHtml({ icon: 'settings', title: 'App settings', act: 'app-settings' }, true);
+      return h;
+    }
+    function shlPhoneProjects() {
+      const sh = shlSheet('shl-projects', 'Projects');
+      const body = sh.querySelector('.shl-sheet__body');
+      body.innerHTML = shlPhoneProjectsHtml();
+      shlWireProjectRows(body);
+      CrundiDS.openSheet(sh);
+    }
+    function shlPhoneProjectsRefresh() {
+      const sh = document.getElementById('shl-projects');
+      if (!sh || sh.hidden) return;
+      const body = sh.querySelector('.shl-sheet__body');
+      const html = shlPhoneProjectsHtml();
+      if (body.__html === html) return;
+      body.__html = html;
+      body.innerHTML = html;
+      shlWireProjectRows(body);
+    }
+    function shlWireProjectRows(body) {
+      body.querySelectorAll('.shl-prow').forEach((row) => {
+        const alias = row.dataset.project;
+        const grip = row.querySelector('.shl-prow__grip');
+        if (grip) {
+          makeDraggable(row, Object.assign({ handle: grip }, projectDragHandlers(alias, body)));
+          // A finger on the grip reorders the project; it must not also drag the sheet down to close it
+          // (crundi-ds.js listens for that on the document, so the touch stops here).
+          grip.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
+        }
+        // Long-press a row: the project menu, as a sheet.
+        const go = row.querySelector('.shl-prow__go');
+        let lp = null;
+        go.addEventListener('touchstart', () => { clearTimeout(lp); lp = setTimeout(() => { lp = 'fired'; const build = () => ({ sheet: true, title: projects.find(x => x.alias === alias)?.name || alias, rows: shlProjectRows(alias, false) }); shlOpenRows(go, 'shl-proj-menu', Object.assign(build(), { rebuild: build })); }, 450); }, { passive: true });
+        const cancel = () => { if (lp !== 'fired') clearTimeout(lp); };
+        go.addEventListener('touchmove', cancel, { passive: true });
+        go.addEventListener('touchend', (e) => { if (lp === 'fired') { e.preventDefault(); } lp = null; });
+        go.addEventListener('contextmenu', (e) => { e.preventDefault(); });
+      });
+    }
+
+    // The names toggle (Q3): the rail, or the 240 list; remembered per device.
+    const shlNamesMq = window.matchMedia('(min-width: 641px) and (max-width: 1023px)');
+    let shlNamesOver = false;
+    function shlNamesApply() {
+      const sb = $('#sidebar'); if (!sb) return;
+      // The old sidebar's choice, carried over once (F225): names shown there ('0', its default once toggled) is
+      // names shown here; collapsed ('1') is the rail. Someone who never touched it gets Q3's rail.
+      try {
+        if (localStorage.getItem('crundi_rail_names') === null) {
+          const old = localStorage.getItem('crundi_sidebar_collapsed');
+          if (old === '0' || old === '1') localStorage.setItem('crundi_rail_names', old === '0' ? '1' : '0');
+        }
+      } catch { /* private mode */ }
+      let wide = false;
+      try { wide = localStorage.getItem('crundi_rail_names') === '1'; } catch { /* private mode */ }
+      // From 641 to 1023 the list lies over the workbench (F224), so it is never opened by the remembered choice,
+      // which applies at 1024 and wider, as on Android (F252): it opens there only when asked, and goes on a press
+      // outside, Esc, or a project chosen (F239).
+      if (shlNamesMq.matches) wide = shlNamesOver;
+      if (sb.classList.contains('shl-rail--wide') !== wide) sb.classList.toggle('shl-rail--wide', wide);
+      renderProjects();
+      const b = $('#shl-names');
+      if (b) {
+        const t = wide ? 'Hide project names' : 'Show project names';
+        b.title = t; b.setAttribute('aria-label', t); b.setAttribute('aria-pressed', wide ? 'true' : 'false');
+      }
+    }
+    function shlNamesToggle() {
+      if (shlNamesMq.matches) { shlNamesOver = !shlNamesOver; shlNamesApply(); return; }
+      let wide = false;
+      try { wide = localStorage.getItem('crundi_rail_names') === '1'; } catch { /* private mode */ }
+      try { localStorage.setItem('crundi_rail_names', wide ? '0' : '1'); } catch { /* not kept */ }
+      shlNamesApply();
+      fitAllTerms();
+    }
+    // The overlay's way out: a press outside the rail, Esc, a project chosen (selectProject), or the window
+    // leaving 641 to 1023 (the remembered choice then applies again).
+    function shlNamesClose() { if (shlNamesOver) { shlNamesOver = false; shlNamesApply(); } }
+    document.addEventListener('pointerdown', (e) => { if (shlNamesOver && !(e.target && e.target.closest && e.target.closest('#sidebar'))) shlNamesClose(); }, true);
+    document.addEventListener('keydown', (e) => { if (shlNamesOver && e.key === 'Escape') shlNamesClose(); });
+    shlNamesMq.addEventListener('change', () => { shlNamesOver = false; shlNamesApply(); fitAllTerms(); });
+
+    // ─── Your own project icon: the Icon… sheet (3.10) ───
+    // A dialog on the desktop, a sheet on the phone: the picture at 64 and where it comes from, Upload (or
+    // Replace), then a square crop and Save; Remove yours when it is yours. The server is
+    // PUT / DELETE /api/project-icon/own?project=<alias> (2.6); an older one answers 404 or 405, which is said.
+    const shlIcon = { alias: '', crop: null, file: null, busy: false, err: '' };
+    function shlIconSource(p) {
+      if (!p) return 'Letters';
+      if (p.iconSource === 'own') return 'Your own';
+      if (p.iconSource === 'found' || (p.icon && !p.iconSource)) {
+        // Just after Remove yours, on a server whose reply did not say where: nothing until the state says (F204).
+        if (!p.iconFoundAt && p.__iconFoundWait) return '';
+        return p.iconFoundAt ? 'Found in ' + p.iconFoundAt : 'Found in the project folder';
+      }
+      return 'Letters';
+    }
+    // The source line, with a path in mono and the words in the sans (F159).
+    function shlIconSourceHtml(p) {
+      const s = shlIconSource(p);
+      const m = /^Found in (.+)$/.exec(s);
+      if (m && p && p.iconFoundAt) return 'Found in <span class="shl-icon__path">' + escHtml(m[1]) + '</span>';
+      return escHtml(s);
+    }
+    function shlIconOpen(alias) {
+      const p = projects.find(x => x.alias === alias); if (!p) return;
+      shlIcon.alias = alias; shlIcon.err = ''; shlIconDropCrop();
+      const sh = shlSheet('shl-icon', 'Icon for ' + (p.name || p.alias));
+      sh.classList.add('shl-sheet--dialog');
+      // However it closes (Esc, the scrim, Back, a drag), the crop and its listeners go with it.
+      if (!sh.__shlCropWatch && window.MutationObserver) {
+        sh.__shlCropWatch = true;
+        new MutationObserver(() => { if (sh.hidden) shlIconDropCrop(); }).observe(sh, { attributes: true, attributeFilter: ['hidden'] });
+      }
+      shlIconDraw();
+      CrundiDS.openSheet(sh);
+    }
+    function shlIconDropCrop() {
+      if (shlIcon.crop) { try { shlIcon.crop.destroy(); } catch { /* gone */ } }
+      shlIcon.crop = null; shlIcon.file = null;
+    }
+    function shlIconDraw() {
+      const sh = document.getElementById('shl-icon'); if (!sh) return;
+      const body = sh.querySelector('.shl-sheet__body');
+      const p = projects.find(x => x.alias === shlIcon.alias);
+      if (!p) { body.innerHTML = ''; return; }
+      const own = p.iconSource === 'own';
+      if (shlIcon.file) {
+        body.innerHTML = '<div class="shl-icon__step">' + ic('crop') + '<span>Crop to a square</span></div>'
+          + '<div class="ds-crop shl-icon__crop"><div class="ds-crop__stage"><div class="ds-crop__frame"></div></div>'
+          + '<div class="ds-crop__bar">' + ic('zoom-out') + '<input type="range" class="ds-crop__zoom" min="1" max="8" step="0.01" value="1" aria-label="Zoom">' + ic('zoom-in') + '</div>'
+          + '<div class="ds-crop__hint shl-icon__hint">' + ic('move') + '<span>Drag to place, pinch or scroll to zoom</span></div></div>'
+          + '<div class="shl-icon__acts shl-icon__acts--crop"><button type="button" class="ds-btn ds-btn--primary" data-action="shl-icon-save" data-keep="1"' + (shlIcon.busy ? ' aria-busy="true"' : '') + '>' + (shlIcon.busy ? '<span class="ds-spin"></span>Saving\\u2026' : ic('check') + 'Save') + '</button>'
+          + '<button type="button" class="ds-btn" data-action="shl-icon-cancel" data-keep="1">Cancel</button></div>'
+          + (shlIcon.err ? '<div class="shl-icon__err" role="alert">' + escHtml(shlIcon.err) + '</div>' : '');
+        const stage = body.querySelector('.ds-crop__stage');
+        shlIcon.crop = CrundiDS.crop(stage, shlIcon.file, { min: 32, out: 512 });
+        shlIcon.crop.ready.catch((e) => { shlIcon.err = (e && e.message) || 'That picture could not be read'; shlIconDropCrop(); shlIconDraw(); });
+        return;
+      }
+      body.innerHTML = '<div class="shl-icon__now">' + shlPicHtml(p, 64) + '<div class="shl-icon__src">' + shlIconSourceHtml(p) + '</div></div>'
+        + '<div class="shl-icon__acts"><button type="button" class="ds-btn" data-action="shl-icon-pick" data-keep="1">' + ic('upload') + (own ? 'Replace' : 'Upload an image') + '</button>'
+        + (own ? '<button type="button" class="ds-btn ds-btn--danger" data-action="shl-icon-remove" data-keep="1"' + (shlIcon.busy ? ' aria-busy="true"' : '') + '>' + (shlIcon.busy ? '<span class="ds-spin"></span>' : ic('trash')) + 'Remove yours</button>' : '') + '</div>'
+        + (shlIcon.err ? '<div class="shl-icon__err" role="alert">' + escHtml(shlIcon.err) + '</div>' : '')
+        // A way out a mouse can see (F158, F226): Done at the foot, as the phone's sheet closes by its own drag or Back.
+        + '<div class="shl-icon__foot"><button type="button" class="ds-btn ds-btn--ghost" data-action="shl-icon-done">Done</button></div>'
+        + '<input type="file" class="shl-icon__file" accept="image/png,image/jpeg,image/webp,image/svg+xml,image/x-icon,.ico" hidden>';
+      const input = body.querySelector('.shl-icon__file');
+      input.addEventListener('change', () => {
+        const f = input.files && input.files[0];
+        input.value = '';
+        if (!f) return;
+        if (f.size > 2 * 1024 * 1024) { shlIcon.err = 'The picture is over 2 MB'; shlIconDraw(); return; }
+        shlIcon.err = ''; shlIcon.file = f; shlIconDraw();
+      });
+    }
+    // An older server has no such route: a 405, or a 404 from the router itself ('Not found', or no error at all).
+    // This server's own 404s say what is wrong ('Unknown project') and are said as they are (F318, as Android's
+    // ProjectIconApi.missing).
+    async function shlIconNotSupported(r) {
+      if (r.status === 405) return true;
+      if (r.status !== 404) return false;
+      let d = null;
+      try { d = await r.clone().json(); } catch { d = null; }
+      return !d || !d.error || d.error === 'Not found';
+    }
+    async function shlIconSave() {
+      if (!shlIcon.crop || shlIcon.busy) return;
+      shlIcon.busy = true; shlIcon.err = '';
+      const btn = document.querySelector('#shl-icon [data-action="shl-icon-save"]');
+      if (btn) { btn.setAttribute('aria-busy', 'true'); btn.innerHTML = '<span class="ds-spin"></span>Saving\\u2026'; }
+      try {
+        // Untouched and already square: the file as it is, so an SVG or ICO stays itself (Q17).
+        const raw = shlIcon.crop.untouched() && shlIcon.file;
+        const blob = raw ? null : await shlIcon.crop.blob();
+        let body = blob, type = 'image/png';
+        if (raw) { body = shlIcon.file; type = shlIcon.file.type || 'application/octet-stream'; }
+        if (raw) {
+          // Square or not is the server's to say; a non-square original is cropped instead.
+          const sq = await new Promise((res) => { const im = new Image(); const u = URL.createObjectURL(shlIcon.file); im.onload = () => { URL.revokeObjectURL(u); res(Math.abs(im.naturalWidth - im.naturalHeight) <= 1); }; im.onerror = () => { URL.revokeObjectURL(u); res(true); }; im.src = u; });
+          if (!sq) { body = await shlIcon.crop.blob(); type = 'image/png'; }
+        }
+        const r = await apiFetch('/api/project-icon/own?project=' + encodeURIComponent(shlIcon.alias), { method: 'PUT', headers: { 'Content-Type': type }, body });
+        if (await shlIconNotSupported(r)) throw new Error('Your own icon is not supported by this server');
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok || !d.ok) throw new Error(d.error || (r.status === 413 ? 'The picture is over 2 MB' : 'The picture was not saved (' + r.status + ')'));
+        const p = projects.find(x => x.alias === shlIcon.alias);
+        if (p) { p.icon = d.icon || p.icon; p.iconSource = 'own'; delete p.iconFoundAt; }
+        shlIconDropCrop();
+        renderProjects();
+        shlIcon.busy = false;
+        shlIconDraw();
+      } catch (err) {
+        // The crop stays as it was placed: only the button and the words change.
+        shlIcon.busy = false;
+        shlIcon.err = err.message;
+        if (btn && btn.isConnected) { btn.removeAttribute('aria-busy'); btn.innerHTML = ic('check') + 'Save'; }
+        const body = document.querySelector('#shl-icon .shl-sheet__body');
+        if (body) {
+          let e = body.querySelector('.shl-icon__err');
+          if (!e) { e = document.createElement('div'); e.className = 'shl-icon__err'; e.setAttribute('role', 'alert'); body.appendChild(e); }
+          e.textContent = shlIcon.err;
+        }
+      }
+    }
+    async function shlIconRemove() {
+      if (shlIcon.busy) return;
+      shlIcon.busy = true; shlIcon.err = '';
+      shlIconDraw();
+      try {
+        const r = await apiFetch('/api/project-icon/own?project=' + encodeURIComponent(shlIcon.alias), { method: 'DELETE' });
+        if (await shlIconNotSupported(r)) throw new Error('Your own icon is not supported by this server');
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok || !d.ok) throw new Error(d.error || 'Your icon was not removed (' + r.status + ')');
+        const p = projects.find(x => x.alias === shlIcon.alias);
+        if (p) {
+          p.icon = d.icon || null; p.iconSource = d.iconSource || undefined; if (!d.iconSource) delete p.iconSource;
+          // Where the found picture is, when the reply says (F204); until the state says, the line stays empty.
+          if (d.iconFoundAt) { p.iconFoundAt = d.iconFoundAt; delete p.__iconFoundWait; }
+          else { delete p.iconFoundAt; p.__iconFoundWait = d.iconSource === 'found'; }
+        }
+        renderProjects();
+      } catch (err) { shlIcon.err = err.message; }
+      shlIcon.busy = false;
+      shlIconDraw();
     }
 
     // ─── Sidebar project reordering (drag to rearrange; persisted server-side) ──
+    // On the rail and its list (top to bottom), and in the phone's project sheet by each row's grip.
     let _projDropLine = null, _projDragEndAt = 0;
-    function projectReorderTarget(y, draggedAlias) {
-      const list = $('#project-list'); if (!list) return null;
+    function projectReorderTarget(y, draggedAlias, box) {
+      const list = box || $('#project-list'); if (!list) return null;
       const items = [...list.children].filter(c => c.dataset && c.dataset.project && c.dataset.project !== draggedAlias && c !== _projDropLine);
       for (let i = 0; i < items.length; i++) {
         const r = items[i].getBoundingClientRect();
@@ -7656,16 +7421,19 @@ ${DS_CSS}
       }
       return { index: items.length, before: null };
     }
-    function projectDragHandlers(alias) {
+    function projectDragHandlers(alias, box) {
       let target = null;
       return {
         onMove: (x, y) => {
-          const list = $('#project-list'); if (!list) return;
-          if (!_projDropLine) { _projDropLine = document.createElement('div'); _projDropLine.className = 'proj-drop-line'; }
-          target = projectReorderTarget(y, alias);
+          const list = box || $('#project-list'); if (!list) return;
+          if (!_projDropLine) { _projDropLine = document.createElement('div'); _projDropLine.className = 'shl-dropline'; }
+          target = projectReorderTarget(y, alias, list);
           if (!target) { if (_projDropLine.parentNode) _projDropLine.remove(); return; }
           if (target.before) list.insertBefore(_projDropLine, target.before);
-          else list.appendChild(_projDropLine);
+          else {
+            const after = [...list.children].filter(c => c.dataset && c.dataset.project).pop();
+            if (after) after.after(_projDropLine); else list.appendChild(_projDropLine);
+          }
         },
         onEnd: async (commit) => {
           if (_projDropLine && _projDropLine.parentNode) _projDropLine.remove();
@@ -7695,14 +7463,13 @@ ${DS_CSS}
       filesSearchQuery = ''; filesSearchResults = null;
       clearInterval(gitRefreshTimer);
       gitRefreshTimer = null;
-      const p = projects.find(x => x.alias === alias);
-      $('#current-project').textContent = p ? (p.name || p.alias) : alias;
+      paintProjectIcon();
+      shlNamesClose();
       // Switching project: save the outgoing workbench state and restore this
       // project's (open panels, ordering, placeholders) instead of wiping it.
       syncWbStateProject();
       focusedTermId = null;
       renderProjects();
-      closeSidebar();
       syncTabScope();
       switchTab('workbench');
       renderTermGrid();
@@ -7784,12 +7551,12 @@ ${DS_CSS}
       const want = chatWhereByLid[lid] || '';
       if (want && !chatPlaces.some(p => p.where === want)) delete chatWhereByLid[lid];
       const cur = chatWhereByLid[lid] || '';
-      const pill = (where, icon, name, title, dot) => '<button type="button" class="tl-place' + (cur === where ? ' on' : '') + '" data-where="' + escHtml(where) + '"'
-        + ' aria-pressed="' + (cur === where ? 'true' : 'false') + '" title="' + escHtml(title) + '">'
-        + ic(icon) + '<span class="tl-pname">' + escHtml(name) + '</span>' + (dot ? '<span class="tl-pdot" aria-label="online"></span>' : '') + '</button>';
+      const pill = (where, icon, name, title, dot) => '<button type="button" class="ds-seg__item tl-place" role="radio" data-where="' + escHtml(where) + '"'
+        + ' aria-checked="' + (cur === where ? 'true' : 'false') + '" title="' + escHtml(title) + '">'
+        + ic(icon) + '<span class="tl-pname">' + escHtml(name) + '</span>' + (dot ? '<span class="ds-dot ds-dot--ok" aria-label="online"></span>' : '') + '</button>';
       const picked = chatPlaces.find(p => p.where === cur);
       box.innerHTML = '<div class="tl-where-label" id="tl-where-' + escHtml(lid) + '">Runs on</div>'
-        + '<div class="tl-places" role="group" aria-labelledby="tl-where-' + escHtml(lid) + '">'
+        + '<div class="ds-seg tl-places" role="radiogroup" data-ds-roving aria-labelledby="tl-where-' + escHtml(lid) + '">'
         + pill('', 'server', 'This server', 'Runs here, on the Crundi server', false)
         + chatPlaces.map(p => pill(p.where, 'hard-drive', p.name, p.name + ' is online: runs there', true)).join('')
         + '</div>'
@@ -7933,8 +7700,8 @@ ${DS_CSS}
     let crLaunchMode = 'chat';
     let crOpening = false;
     const CR_MODE_LABEL = {
-      'chat': 'UI Mode', 'chat-skip': 'UI Mode \\u2014 Skip Permissions',
-      'normal': 'Terminal', 'skip': 'Terminal \\u2014 Skip Permissions',
+      'chat': 'UI mode', 'chat-skip': 'UI mode \\u2014 skip permissions',
+      'normal': 'Terminal', 'skip': 'Terminal \\u2014 skip permissions',
     };
     async function openSessionChooser(localId, mode, btn) {
       if (!currentProject) { toast('Select a project first', 'error'); return; }
@@ -8059,9 +7826,9 @@ ${DS_CSS}
     function disarmClose() {
       closeArmTid = null;
       clearTimeout(closeArmTimer); closeArmTimer = null;
-      document.querySelectorAll('.term-close.armed').forEach(b => {
-        b.classList.remove('armed');
-        b.innerHTML = '\u00d7';
+      document.querySelectorAll('.ds-ph__close.is-armed').forEach(b => {
+        b.classList.remove('is-armed');
+        b.innerHTML = ic('x');
         if (b.dataset.title0) b.title = b.dataset.title0;
       });
     }
@@ -8072,7 +7839,7 @@ ${DS_CSS}
       closeArmTid = id;
       if (btn) {
         btn.dataset.title0 = btn.title;
-        btn.classList.add('armed');
+        btn.classList.add('is-armed');
         btn.textContent = 'Sure?';
         btn.title = 'Click again to close';
       }
@@ -8098,8 +7865,8 @@ ${DS_CSS}
 
     // Remove a project reference (files on disk are kept). Stops + deletes its
     // services and closes its terminal server-side.
+    // Asked first by the project menu's Remove project… (shl-proj-remove, then shl-proj-remove-yes).
     async function removeProject(alias, name) {
-      if (!confirm('Remove "' + (name || alias) + '" from Crundi?\\n\\nThis only removes the project reference and its services — your files on disk are kept.')) return;
       try {
         const res = await apiFetch('/api/projects/' + encodeURIComponent(alias), { method: 'DELETE' });
         const data = await res.json();
@@ -8107,7 +7874,7 @@ ${DS_CSS}
         terminals = terminals.filter(t => t.project !== alias);
         if (currentProject === alias) {
           currentProject = null;
-          $('#current-project').textContent = 'No project';
+          paintProjectIcon();
           focusedTermId = null;
           syncTabScope();
           renderTermGrid();
@@ -8120,8 +7887,11 @@ ${DS_CSS}
     }
 
     // ─── Terminal grid (multiple Claude terminals per project) ───
+    // The output on --bg0, as Android's (F170): the canvas, the viewport under it and the panel's body are one colour.
+    // Read from the page's own token, not copied (F241); the stylesheet is in place before this script runs.
+    const TERM_BG = getComputedStyle(document.documentElement).getPropertyValue('--bg0').trim();
     const TERM_THEME = {
-      background: '#0a0a0f', foreground: '#e8e8f0', cursor: '#6366f1', cursorAccent: '#0a0a0f',
+      background: TERM_BG, foreground: '#e8e8f0', cursor: '#6366f1', cursorAccent: TERM_BG,
       selectionBackground: 'rgba(99, 102, 241, 0.3)',
       black: '#1a1a28', brightBlack: '#5a5a78', red: '#ef4444', brightRed: '#f87171',
       green: '#10b981', brightGreen: '#34d399', yellow: '#f59e0b', brightYellow: '#fbbf24',
@@ -8131,7 +7901,144 @@ ${DS_CSS}
     const TERM_FONT_FAMILY = '"Cascadia Code", "Fira Code", "JetBrains Mono", "Consolas", monospace';
 
     function genLocalId() { let s = 'p'; for (let i = 0; i < 12; i++) s += Math.floor(Math.random() * 16).toString(16); return s; }
-    function isMobileTerm() { return window.matchMedia('(max-width: 768px)').matches; }
+    // ─── Shell helpers: icons in the static markup, menus that are sheets on the phone ───
+    // The shell's static markup names its icons (an i element with data-ic); they are drawn once from the one set.
+    function shlPaintIcons(root) {
+      (root || document).querySelectorAll('i[data-ic]').forEach((n) => {
+        const html = ic(n.getAttribute('data-ic'));
+        if (html) n.outerHTML = html; else n.remove();
+      });
+    }
+    // A bottom sheet of the shell's, made once and kept on <body> (CrundiDS.openSheet moves it there anyway).
+    function shlSheet(id, title) {
+      let el = document.getElementById(id);
+      if (!el) {
+        el = document.createElement('div');
+        el.id = id;
+        el.className = 'ds ds-sheet shl-sheet';
+        el.setAttribute('role', 'dialog');
+        el.setAttribute('aria-modal', 'true');
+        el.hidden = true;
+        el.innerHTML = '<div class="ds-sheet__grab"></div><div class="ds-sheet__title"></div><div class="shl-sheet__body"></div>';
+        document.body.appendChild(el);
+      }
+      const t = el.querySelector('.ds-sheet__title');
+      if (t && t.textContent !== (title || '')) t.textContent = title || '';
+      if (t) t.hidden = !title;
+      el.setAttribute('aria-label', title || '');
+      return el;
+    }
+    function shlAttrs(data) {
+      let h = '';
+      for (const k in (data || {})) {
+        if (data[k] === undefined || data[k] === null || data[k] === false) continue;
+        h += ' data-' + k + '="' + escHtml(String(data[k])) + '"';
+      }
+      return h;
+    }
+    // One row model for a menu (desktop) and a sheet (phone): the same rows, in the same order, either way.
+    //   { icon | iconHtml, title, desc, value | valueHtml, mono (the value is a figure), act, data: {..}, danger, unavailable, reason,
+    //     check: true|false (a switch), radio: true|false (picked), tip, keep (the sheet stays open) }
+    //   { sep: true }   { group: 'This server' }   { info: 'a line of text' }
+    function shlRowHtml(r, sheet) {
+      if (r.sep) return sheet ? '<div class="shl-sheet__sep" role="separator"></div>' : '<div class="ds-menu__sep" role="separator"></div>';
+      if (r.group) return '<div class="' + (sheet ? 'shl-sheet__grp' : 'shl-menu__grp') + '">' + escHtml(r.group) + '</div>';
+      if (r.info) return '<div class="' + (sheet ? 'ds-sheet__info' : 'ds-menu__desc') + '">' + escHtml(r.info) + '</div>';
+      const data = Object.assign({}, r.data || {});
+      if (r.act) data.action = r.act;
+      if (r.keep) data.keep = '1';
+      const icon = r.iconHtml || (r.icon ? ic(r.icon) : '');
+      const sw = r.check !== undefined ? '<span class="ds-switch" aria-hidden="true"><span class="ds-switch__knob"></span></span>' : '';
+      const off = r.unavailable ? ' aria-disabled="true"' : '';
+      const tip = r.tip ? ' title="' + escHtml(r.tip) + '"' : '';
+      const desc = r.unavailable && r.reason ? r.reason : r.desc;
+      if (sheet) {
+        const role = r.check !== undefined ? ' role="switch" aria-checked="' + (r.check ? 'true' : 'false') + '"' : r.radio !== undefined ? ' aria-current="' + (r.radio ? 'true' : 'false') + '"' : '';
+        return '<button type="button" class="ds-sheet__row shl-row' + (r.danger ? ' ds-sheet__row--danger' : '') + (r.radio ? ' is-on' : '') + (r.unavailable ? ' is-unavailable' : '') + '"' + role + off + tip + shlAttrs(data) + '>'
+          + icon + '<span class="shl-row__t"><span class="shl-row__title">' + escHtml(r.title || '') + '</span>' + (desc ? '<span class="shl-row__desc">' + escHtml(desc) + '</span>' : '') + '</span>'
+          + (r.valueHtml || (r.value !== undefined && r.value !== '' ? '<span class="ds-sheet__value' + (r.mono ? ' ds-mono' : '') + '">' + escHtml(String(r.value)) + '</span>' : ''))
+          + (r.radio ? '<span class="ds-sheet__value">' + ic('check') + '</span>' : '') + sw + '</button>';
+      }
+      const role = r.check !== undefined ? 'menuitemcheckbox' : r.radio !== undefined ? 'menuitemradio' : 'menuitem';
+      const checked = r.check !== undefined ? ' aria-checked="' + (r.check ? 'true' : 'false') + '"' : r.radio !== undefined ? ' aria-checked="' + (r.radio ? 'true' : 'false') + '"' : '';
+      return '<button type="button" class="ds-mi' + (r.check !== undefined ? ' ds-mi--switch' : '') + (r.danger ? ' ds-mi--danger' : '') + '" role="' + role + '"' + checked + off + tip + shlAttrs(data) + '>'
+        + icon + '<span class="ds-mi__body"><span class="ds-mi__title">' + escHtml(r.title || '') + '</span>' + (desc ? '<span class="ds-mi__desc">' + escHtml(desc) + '</span>' : '') + '</span>'
+        + (r.valueHtml || (r.value !== undefined && r.value !== '' ? '<span class="ds-mi__value' + (r.mono ? ' ds-mono' : '') + '">' + escHtml(String(r.value)) + '</span>' : '')) + sw + '</button>';
+    }
+    // Opens the rows as a menu under the trigger (desktop) or as a sheet (phone; or o.sheet). A second press of
+    // the trigger closes the menu. The element is kept by id and redrawn each time.
+    function shlOpenRows(trigger, id, o) {
+      const sheet = !!(o.sheet || isPhone());
+      if (id !== 'shl-remove-ask') shlOpenRows.lastTrigger = trigger;
+      const want = sheet ? 'sheet' : 'menu';
+      let el = document.getElementById(id);
+      // refresh: the same layer drawn again in place, open as it is (a row that changed, F289).
+      if (o.refresh) { if (!el || el.hidden || el.dataset.shlAs !== want) return el; }
+      else if (el && !sheet && !el.hidden && el.classList.contains('is-open')) { CrundiDS.closeMenu(); return el; }
+      if (el && el.dataset.shlAs !== want) { el.remove(); el = null; }
+      if (!el) {
+        el = document.createElement('div');
+        el.id = id;
+        el.dataset.shlAs = want;
+        el.hidden = true;
+        el.className = sheet ? 'ds ds-sheet shl-sheet' : 'ds ds-menu shl-menu';
+        document.body.appendChild(el);
+      }
+      // A popover of information only (the connection) is a dialog, not a menu.
+      el.setAttribute('role', sheet || o.role === 'dialog' ? 'dialog' : 'menu');
+      if (sheet) el.setAttribute('aria-modal', 'true'); else el.removeAttribute('aria-modal');
+      if (o.cls) el.classList.add(o.cls);
+      el.setAttribute('aria-label', o.label || o.title || '');
+      // titleHtml: a title with a part marked to be the one that truncates (escaped by the caller).
+      const tHtml = o.titleHtml || escHtml(o.title || ''), tCls = o.titleHtml ? ' shl-title--cut' : '';
+      const head = sheet
+        ? '<div class="ds-sheet__grab"></div>' + (o.title ? '<div class="ds-sheet__title' + tCls + '">' + tHtml + '</div>' : '') + (o.desc ? '<div class="ds-sheet__info">' + escHtml(o.desc) + '</div>' : '')
+        : (o.title ? '<div class="ds-menu__title' + tCls + '">' + tHtml + '</div>' : '') + (o.desc ? '<div class="ds-menu__desc">' + escHtml(o.desc) + '</div>' : '');
+      // What had focus, by all its data (Move left and right share an action, folded tools differ only in their
+      // index, F308), so a redraw in place keeps it on the same row.
+      const rowKey = (n) => JSON.stringify(Object.keys(n.dataset).sort().map((k) => [k, n.dataset[k]]));
+      const had = o.refresh && el.contains(document.activeElement) && document.activeElement !== el ? document.activeElement : null;
+      const hadKey = had ? rowKey(had) : '';
+      el.innerHTML = head + (o.rows || []).map((r) => shlRowHtml(r, sheet)).join('');
+      // How to draw it again when what it shows changes while it is open (shlCapsRefresh).
+      el.__shlRebuild = o.rebuild ? () => shlOpenRows(trigger, id, Object.assign(o.rebuild(), { refresh: true, rebuild: o.rebuild })) : null;
+      if (o.refresh) {
+        // A menu that grew or shrank (a row came or went) is placed again by openMenu's own rule (F309).
+        if (!sheet) CrundiDS.placeMenu(trigger, el, { align: o.align || 'start', beside: o.side === 'right' && trigger ? (trigger.closest('.shl-rail') || true) : false });
+        if (had) { const again = [...el.querySelectorAll('[data-action]')].find((n) => rowKey(n) === hadKey); if (again) again.focus(); else el.focus(); }
+        return el;
+      }
+      // A sheet gives focus back to where focus was when it opened. A tap does not always focus its trigger
+      // (iOS Safari), and focus then sat in another panel (a terminal's input), which, focused again on close,
+      // switched the phone to that panel. So the trigger takes focus first.
+      if (sheet && trigger && trigger.focus && document.activeElement !== trigger && trigger.offsetParent !== null) { try { trigger.focus({ preventScroll: true }); } catch { /* not focusable */ } }
+      if (sheet) CrundiDS.openSheet(el);
+      // Beside its source, not over it (F167, F274): a rail item's menu opens past the rail itself (its 56, or the
+      // 240 list), 8 clear of it, its top on the item's: openMenu's beside, measured from the rail.
+      else CrundiDS.openMenu(trigger, el, { align: o.align || 'start', beside: o.side === 'right' && trigger ? (trigger.closest('.shl-rail') || true) : false });
+      el.querySelectorAll('.shl-title__cut').forEach(shlFitCut);
+      return el;
+    }
+    // A title's part that is cut to fit ('Remove <name>?'): cut by its letters, once, when it is shown, so its
+    // ellipsis ends the name and the '?' comes right after it. text-overflow left up to a letter's width of space
+    // between them (F285). The whole name stays in the element's title.
+    function shlFitCut(span) {
+      const full = span.dataset.full || span.textContent;
+      span.dataset.full = full;
+      span.textContent = full;
+      if (span.scrollWidth <= span.clientWidth + 0.5) { span.removeAttribute('title'); return; }
+      span.title = full;
+      // The room is what the full name was given; a shorter text would shrink the span with it.
+      const room = span.clientWidth;
+      let lo = 0, hi = full.length;
+      while (lo < hi) {
+        const mid = Math.ceil((lo + hi) / 2);
+        span.textContent = full.slice(0, mid).trimEnd() + '\u2026';
+        if (span.scrollWidth <= room + 0.5) lo = mid; else hi = mid - 1;
+      }
+      span.textContent = full.slice(0, lo).trimEnd() + '\u2026';
+    }
+
 
     function liveTermsForProject() {
       if (!currentProject) return [];
@@ -8232,19 +8139,25 @@ ${DS_CSS}
       // confirmation at all. Drop the arm with the DOM that showed it.
       disarmClose();
       const grid = $('#term-grid'); const ph = $('#terminal-placeholder');
-      const addBtn = $('#tab-add-term'); const bar = $('#term-input-bar');
+      const addBtn = $('#tab-add-term');
       if (!grid) return;
       if (!currentProject) {
         grid.style.display = 'none';
-        if (ph) { ph.style.display = ''; ph.innerHTML = '<div class="icon">&gt;_</div><p>Select a project to open the workbench</p><p class="hint">Or add a new project from the sidebar</p>'; }
+        // The empty workbench (3.12), in the system's look; the phone has its bottom bar under it.
+        if (ph) {
+          ph.style.display = '';
+          if (!ph.firstChild) ph.innerHTML = '<div class="shl-empty__ic">' + ic('terminal') + '</div>'
+            + '<div class="shl-empty__t">Select a project to open the workbench</div>'
+            + '<div class="shl-empty__s">Or add a new project</div>'
+            + '<button type="button" class="ds-btn" data-action="add-project">' + ic('plus') + 'Add project</button>';
+        }
         if (addBtn) addBtn.style.display = 'none';
-        if (bar) bar.style.display = 'none';
+        shlStripSync();
         return;
       }
       if (ph) ph.style.display = 'none';
       grid.style.display = '';
       if (addBtn) addBtn.style.display = '';
-      syncInputBar(); // hidden while a chat cell holds focus
 
       syncWbStateProject();
       applyWidgetPickSwaps();
@@ -8308,7 +8221,7 @@ ${DS_CSS}
       // via the bottom-tools toggle (otherwise the classic flat vertical stack).
       if (mosaicActive()) {
         grid.classList.add('mosaic');
-        grid.classList.toggle('mobile', isMobileTerm()); // mobile = fixed full-width snap columns, only rows resize
+        grid.classList.toggle('mobile', isPhone()); // mobile = fixed full-width snap columns, only rows resize
         arrangeMosaic(grid, desired, elByKey);
       } else {
         grid.classList.remove('mosaic', 'mobile');
@@ -8345,6 +8258,7 @@ ${DS_CSS}
       embedWbPanels();
       syncWidgetDocks();
       playCellMotion(cellsBefore);
+      shlStripSync();
       setTimeout(fitAllTerms, 30);
       // Once more when the motion has finished: a terminal fitted mid-flight
       // was measured while scaled.
@@ -8366,8 +8280,10 @@ ${DS_CSS}
           cell.classList.toggle('pinned', !!node.pin);
           const pb = cell.querySelector('.pane-pin');
           if (pb) pb.title = node.pin ? 'Unpin (size and position are locked)' : 'Pin size and position';
+          shlPinState(cell, !!node.pin);
           dom.appendChild(cell);
-          dom.insertAdjacentHTML('beforeend', leafCtrlsHtml(node._id));
+          // A header in the new look has Split in its "…"; the hovering split buttons stay for the old ones only.
+          if (!cell.querySelector(':scope > .term-head.ds-ph')) dom.insertAdjacentHTML('beforeend', leafCtrlsHtml(node._id));
         } else {
           dom.innerHTML = emptyLeafHtml(node._id);
         }
@@ -8409,7 +8325,7 @@ ${DS_CSS}
       return s;
     }
     // Pins only mean anything in the desktop mosaic; the phone layout is full-width columns.
-    function pinsOn() { return !isMobileTerm(); }
+    function pinsOn() { return !isPhone(); }
     // Fixed pixel size of a mosaic node, per axis, or null where it flexes.
     // A pinned leaf fixes both. A split is fixed along its own axis only when
     // every child is, and across it by its widest/tallest fixed child.
@@ -8426,17 +8342,22 @@ ${DS_CSS}
     }
     function mosaicHasPin(node) { return mosaicLeaves(node).some(l => !!l.pin); }
     // Toggle the pin on the pane the button sits in, capturing its size now.
+    // On a desktop it pins the size the pane has now. On the phone (the panel sheet's Pin row) it holds the
+    // pane's place: it cannot be moved or swapped, and its size stays whatever a desktop set.
     function togglePanePin(btn) {
-      const leafEl = btn.closest('.mosaic-leaf'); const tree = currentMosaic();
-      if (!leafEl || !tree || !mosaicDesktop()) return;
-      const leaf = mosaicLeafById(tree, leafEl.dataset.leafId); if (!leaf) return;
+      const cell = btn.closest('.term-cell'); const tree = currentMosaic();
+      if (!cell || !tree) return;
+      const leaf = mosaicLeaves(tree).find(l => l.key === cell.dataset.cellkey);
+      if (!leaf) return;
       if (leaf.pin) delete leaf.pin;
-      else {
-        const r = leafEl.getBoundingClientRect();
+      else if (mosaicDesktop()) {
+        const r = (btn.closest('.mosaic-leaf') || cell).getBoundingClientRect();
         leaf.pin = { w: Math.round(r.width), h: Math.round(r.height) };
-      }
+      } else leaf.pin = { w: null, h: null };
       setMosaic(tree);
       renderTermGrid();
+      cell.classList.toggle('pinned', !!leaf.pin);
+      shlPinState(cell, !!leaf.pin);
       setTimeout(fitAllTerms, 0);
     }
     // Plus-menu "Fit to screen": even out every split's free panes so the
@@ -8444,7 +8365,6 @@ ${DS_CSS}
     // if the panes' minimum widths still do not fit, the row scrolls and we
     // say so.
     function mosaicFitToScreen() {
-      if (!mosaicDesktop()) { toast('Fit to screen is available on desktop only', ''); return; }
       const tree = currentMosaic(); if (!tree) return;
       (function even(n) {
         if (n.t !== 'split') return;
@@ -8459,7 +8379,8 @@ ${DS_CSS}
         fitAllTerms();
        
         const g = document.getElementById('term-grid');
-        if (g && g.scrollWidth > g.clientWidth + 2) {
+        // On the phone the columns scroll sideways by design: nothing to warn about there.
+        if (g && !isPhone() && g.scrollWidth > g.clientWidth + 2) {
           toast(mosaicHasPin(tree) ? 'Does not fit: the pinned panes plus the others at their minimum width are wider than the window'
             : 'Does not fit: too many panes side by side for this window, even at their minimum width', 'error');
         }
@@ -8480,63 +8401,61 @@ ${DS_CSS}
       // in the workbench are omitted, since addWbPanel refuses duplicates.
       const open = new Set(wbCells.map(c => c.kind));
       const chip = (kind, icon, label) =>
-        '<button class="me-chip" data-action="wb-add" data-kind="' + kind + '" title="Add ' + label + '">'
+        '<button type="button" class="ds-btn ds-btn--sm me-chip" data-action="wb-add" data-kind="' + kind + '" title="Add ' + label + '">'
         + ic(icon) + '<span>' + label + '</span></button>';
       const chips = Object.keys(WB_KIND_META).filter(k => !open.has(k) || k === 'notes')
         .map(k => chip(k, WB_KIND_META[k].icon, WB_KIND_META[k].label)).join('');
-      return '<div class="mosaic-empty" data-leaf-drop="' + id + '">'
+      return '<div class="ds mosaic-empty" data-leaf-drop="' + id + '">'
         + '<div class="me-msg">Drop a panel here or launch a new one</div>'
         + '<div class="me-chips">' + chip('terminal', 'terminal', 'Terminal') + chips + (widgetsOn() ? chip('widget', 'panel', 'Panel') : '') + '</div>'
         + '<div class="me-acts">'
-        + '<button data-action="leaf-split" data-leaf="' + id + '|row" title="Split right">' + ic('plus') + 'Split &#9656;</button>'
-        + '<button data-action="leaf-split" data-leaf="' + id + '|col" title="Split down">' + ic('plus') + 'Split &#9662;</button>'
-        + '<button data-action="leaf-remove" data-leaf="' + id + '" title="Remove pane">' + ic('x') + '</button>'
+        + '<button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-action="leaf-split" data-leaf="' + id + '|row" title="Split right">' + ic('split-right') + 'Split right</button>'
+        + '<button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-action="leaf-split" data-leaf="' + id + '|col" title="Split down">' + ic('split-down') + 'Split down</button>'
+        + '<button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-action="leaf-remove" data-leaf="' + id + '" title="Remove pane">' + ic('x') + 'Remove pane</button>'
         + '</div></div>';
     }
 
     function buildCellEl(d) {
       const el = document.createElement('div');
-      el.className = 'term-cell' + (paneFull.key && d.key === paneFull.key ? ' pane-full' : '');   // a redraw keeps it full
+      // The frame is the design system's panel (ds-pn); its header becomes ds-ph once it is built by panelHeadHtml.
+      el.className = 'term-cell ds-pn shl-panel' + (paneFull.key && d.key === paneFull.key ? ' pane-full ds-pn--full' : '');   // a redraw keeps it full
       el.dataset.cellkey = d.key;
       el.dataset.ctype = d.type;
       const head = document.createElement('div'); head.className = 'term-head';
       const body = document.createElement('div'); body.className = 'term-body';
       if (d.type === 'pending') {
         el.dataset.lid = d.localId;
-        head.innerHTML = '<span class="term-drag" style="opacity:.25">\\u22ee\\u22ee</span>'
-          + '<span class="term-title">New terminal</span>'
-          + '<span class="term-head-spacer"></span>'
-          + pinBtnHtml()
-          + '<button class="term-head-btn term-close" data-action="term-close-pending" data-lid="' + d.localId + '" title="Remove">\\u00d7</button>';
-        body.innerHTML = '<div class="term-launch">'
-          + '<div class="icon">&gt;_</div>'
+        head.innerHTML = panelHeadHtml({ icon: 'plus', title: 'New panel', more: shlPaneMore(), pin: true, full: true,
+          close: { act: 'term-close-pending', data: { lid: d.localId }, label: 'Remove' } });
+        // The launcher (Q24): today's layout and words, in the shared button's look, and nothing moving on its own.
+        body.innerHTML = '<div class="ds term-launch shl-launch">'
+          + '<div class="shl-launch__ic">' + ic('terminal') + '</div>'
           // Runs on: this server, or a PC that takes chats (filled in by
           // fillRunsOn; hidden when there is none). At the very top: it is the
-          // first choice, and applies to Empty Shell, UI Mode and Terminal alike.
+          // first choice, and applies to Empty shell, UI mode and Terminal alike.
           + '<div class="tl-where" data-lid="' + d.localId + '" hidden></div>'
-          + '<button class="btn-shell" data-action="launch-terminal" data-mode="shell" data-lid="' + d.localId + '">Empty Shell</button>'
+          + '<button class="ds-btn btn-shell" data-action="launch-terminal" data-mode="shell" data-lid="' + d.localId + '">Empty shell</button>'
           + '<div class="term-agent-group">'
           + '<div class="term-agent-label">Claude</div>'
-          // Two rows of [mode | skip-permissions]. The shield peeks open to name
-          // itself on first paint and on hover; its row-mate gives up its label
-          // for the duration so the row's width never changes. See .tl-row CSS.
+          // Two rows of [mode | skip-permissions]. The shield names itself on hover; its row-mate gives up its
+          // label for the duration so the row's width never changes. See .tl-row CSS.
           + '<div class="tl-row" data-tl-row="1">'
-          + '<button class="btn-chat tl-main' + lastCls('chat') + '" data-action="launch-terminal" data-mode="chat" data-lid="' + d.localId + '">'
-          + '<span class="chat-caret">\\u258d</span><span class="tl-txt">UI Mode</span></button>'
-          + '<button class="btn-chat-skip tl-shield' + lastCls('chat-skip') + '" data-action="launch-terminal" data-mode="chat-skip" data-lid="' + d.localId + '"'
-          + ' title="UI Mode \\u2014 Skip Permissions" aria-label="UI Mode \\u2014 Skip Permissions">'
-          + ic('shield-alert') + '<span class="tl-txt">Skip Permissions</span></button>'
+          + '<button class="ds-btn ds-btn--primary btn-chat tl-main' + lastCls('chat') + '" data-action="launch-terminal" data-mode="chat" data-lid="' + d.localId + '">'
+          + ic('message-square') + '<span class="tl-txt">UI mode</span></button>'
+          + '<button class="ds-btn btn-chat-skip tl-shield' + lastCls('chat-skip') + '" data-action="launch-terminal" data-mode="chat-skip" data-lid="' + d.localId + '"'
+          + ' title="UI mode \\u2014 skip permissions" aria-label="UI mode \\u2014 skip permissions">'
+          + ic('shield') + '<span class="tl-txt">Skip permissions</span></button>'
           + '</div>'
           + '<div class="tl-row" data-tl-row="2">'
-          + '<button class="btn-normal tl-main' + lastCls('normal') + '" data-action="launch-terminal" data-mode="normal" data-lid="' + d.localId + '">'
+          + '<button class="ds-btn btn-normal tl-main' + lastCls('normal') + '" data-action="launch-terminal" data-mode="normal" data-lid="' + d.localId + '">'
           + ic('terminal') + '<span class="tl-txt">Terminal</span></button>'
-          + '<button class="btn-skip tl-shield' + lastCls('skip') + '" data-action="launch-terminal" data-mode="skip" data-lid="' + d.localId + '"'
-          + ' title="Terminal \\u2014 Skip Permissions" aria-label="Terminal \\u2014 Skip Permissions">'
-          + ic('shield-alert') + '<span class="tl-txt">Skip Permissions</span></button>'
+          + '<button class="ds-btn btn-skip tl-shield' + lastCls('skip') + '" data-action="launch-terminal" data-mode="skip" data-lid="' + d.localId + '"'
+          + ' title="Terminal \\u2014 skip permissions" aria-label="Terminal \\u2014 skip permissions">'
+          + ic('shield') + '<span class="tl-txt">Skip permissions</span></button>'
           + '</div>'
           + '</div>'
           + '</div>';
-        peekShields(body);
+        markLastUsed(body);
         fillRunsOn(body);
       } else if (d.type === 'parked') {
         el.dataset.tid = d.t.id;
@@ -8544,7 +8463,7 @@ ${DS_CSS}
         if (d.t.paneKind === 'ui') el.dataset.chat = '1';
         head.innerHTML = headHtmlParked(d.t);
         const when = d.t.parkedAt ? relTime(new Date(d.t.parkedAt).toISOString()) : '';
-        const why = d.t.reason === 'idle' ? 'Closed while idle' : d.t.reason === 'manual' ? 'Closed' : 'Closed when Crundi restarted';
+        const why = parkedWhy(d.t);
         const what = d.t.paneKind === 'ui'
           ? (d.t.hasSession ? 'Resume picks up this conversation.' : 'Resume starts a new conversation.')
           : d.t.shellOnly ? 'Resume opens a new shell in the same folder.'
@@ -8582,12 +8501,15 @@ ${DS_CSS}
         el.dataset.tid = d.t.id;
         head.innerHTML = headHtmlLive(d.t);
         body.innerHTML = '<div class="term-mount"></div>'
-          + '<button class="term-select-toggle" data-action="term-select" data-tid="' + d.t.id + '" title="Toggle text selection">Select</button>'
-          + '<button class="term-scroll-bottom" data-action="term-scroll-bottom" data-tid="' + d.t.id + '" title="Scroll to bottom">\\u2193</button>'
+          + '<button type="button" class="ds ds-btn ds-btn--sm term-select-toggle" data-action="term-select" data-tid="' + d.t.id + '" title="Toggle text selection">Select</button>'
+          + '<button type="button" class="ds ds-ib term-scroll-bottom" data-action="term-scroll-bottom" data-tid="' + d.t.id + '" title="Scroll to bottom" aria-label="Scroll to bottom">' + ic('arrow-down') + '</button>'
           + '<div class="term-select-overlay"></div>';
       }
+      shlHeadClass(head);
       el.appendChild(head);
       el.appendChild(body);
+      // A terminal's own input, at its foot (3.7): no shared bar under the workbench.
+      if (d.type === 'live') el.appendChild(shlTermFoot(d.t));
       if (d.type === 'chat') {
         // Clicking a chat cell focuses it, same as a terminal, so the shared
         // header controls and close button act on the right cell.
@@ -8610,26 +8532,19 @@ ${DS_CSS}
         });
       }
       if (d.type === 'live' || d.type === 'chat' || d.type === 'panel' || d.type === 'widget') {
-        // Drag the header to reorder (reuses the kanban drag controller).
+        // Drag the header to reorder (reuses the kanban drag controller): its icon is the handle, and its empty
+        // part works too; its buttons never start a drag.
         makeDraggable(el, Object.assign({ handle: head }, termDragHandlers(d.key)));
       }
       return el;
     }
 
-    // One-shot reveal: each shield opens far enough to name itself, then closes,
-    // so the icon is legible on first sight without a hover. Rows fire in order
-    // rather than together, so the eye follows one thing at a time.
     function lastCls(mode) { return lastLaunchMode() === mode ? ' tl-last' : ''; }
 
-    function peekShields(scope) {
+    // The mode this project used last says so in its title (its dot is drawn by CSS).
+    function markLastUsed(scope) {
       scope.querySelectorAll('.tl-last').forEach(b => {
         b.title = (b.title ? b.title + ' — ' : '') + 'Last used for this project';
-      });
-      if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-      scope.querySelectorAll('.tl-row').forEach((row, i) => {
-        const open = 300 + i * 1150;
-        setTimeout(() => row.classList.add('tl-peek'), open);
-        setTimeout(() => row.classList.remove('tl-peek'), open + 900);
       });
     }
 
@@ -8696,7 +8611,7 @@ ${DS_CSS}
         widgetsReady = true;
         window.CrundiWidgets.configure({
           apiFetch, toast,
-          isMobile: isMobileTerm,
+          isMobile: isPhone,
           // Chats on screen for this project: a docked panel needs its chat.
           liveChats: () => liveTermsForProject().filter(t => t.kind === 'ui').map(t => t.id),
           // The set of panel panes changed: the grid has to be rebuilt.
@@ -8732,12 +8647,8 @@ ${DS_CSS}
       renderTermGrid();
     }
     function headHtmlWidgetPick(cell) {
-      return '<span class="term-drag" title="Drag to reorder">\u22ee\u22ee</span>'
-        + '<span class="wb-head-ic">' + ic('panel') + '</span>'
-        + '<span class="term-title" style="cursor:default;">Panel</span>'
-        + '<span class="term-head-spacer"></span>'
-        + pinBtnHtml()
-        + '<button class="term-head-btn term-close" data-action="wb-close" data-wbid="' + cell.id + '" title="Close">\u00d7</button>';
+      return panelHeadHtml({ icon: 'grid', title: 'Choose a widget', more: shlPaneMore(), pin: true, full: true,
+        close: { act: 'wb-close', data: { wbid: cell.id }, label: 'Close panel' } });
     }
     function applyWidgetPickSwaps() {
       const ready = widgetCellIds();
@@ -8824,22 +8735,15 @@ ${DS_CSS}
       media: { icon: 'images', label: 'Media' },
       factory: { icon: 'factory', label: 'Factory' },
     };
-    // Pin toggle shared by every pane header. Which pane it acts on comes from
-    // the mosaic leaf it sits in, so the header needs no key of its own.
-    function pinBtnHtml() {
-      return '<button class="term-font-btn pane-pin" data-action="pane-pin" title="Pin size and position">' + ic('pin') + '</button>';
-    }
     function headHtmlNotes(cell) {
-      return '<span class="term-drag" title="Drag to reorder">\u22ee\u22ee</span>'
-        + '<span class="wb-head-ic">' + ic('note') + '</span>'
-        + '<span class="term-title" style="cursor:default;" data-nt-title="' + cell.id + '">' + escHtml(cell.pageId ? (cell.title || 'Untitled') : 'Notes') + '</span>'
-        + '<span class="term-head-spacer"></span>'
-        + headTools((cell.pageId ? '<button class="term-font-btn" data-action="notes-switch" data-wbid="' + cell.id + '" title="Pages: open another page here" aria-label="Pages">' + ic('pages') + '</button>' : '')
-        + '<button class="term-font-btn" data-action="notes-font" data-dir="-1" title="Smaller text (all notes)">A-</button>'
-        + '<button class="term-font-btn" data-action="notes-font" data-dir="0" title="Reset text size">' + ic('rotate-ccw') + '</button>'
-        + '<button class="term-font-btn" data-action="notes-font" data-dir="1" title="Larger text (all notes)">A+</button>'
-        + pinBtnHtml())
-        + '<button class="term-head-btn term-close" data-action="wb-close" data-wbid="' + cell.id + '" title="Close panel">\u00d7</button>';
+      const text = cell.pageId ? (cell.title || 'Untitled') : 'Notes';
+      const buttons = [];
+      if (cell.pageId) buttons.push({ icon: 'pages', label: 'Pages: open another page here', act: 'notes-switch', data: { wbid: cell.id } });
+      buttons.push({ icon: 'minus', html: '<span class="shl-ph__txt">A\u2212</span>', label: 'Smaller text (all notes)', act: 'notes-font', data: { dir: '-1' } });
+      buttons.push({ icon: 'rotate-ccw', label: 'Reset text size', act: 'notes-font', data: { dir: '0' } });
+      buttons.push({ icon: 'plus', html: '<span class="shl-ph__txt">A+</span>', label: 'Larger text (all notes)', act: 'notes-font', data: { dir: '1' } });
+      return panelHeadHtml({ icon: 'note', title: { html: '<span class="ds-ph__title" data-nt-title="' + cell.id + '">' + escHtml(text) + '</span>' },
+        buttons, more: shlPaneMore(), pin: true, full: true, close: { act: 'wb-close', data: { wbid: cell.id }, label: 'Close panel' } });
     }
 
     // ─── Notes (app/vendor/crundi-notes.js) ───
@@ -8974,14 +8878,11 @@ ${DS_CSS}
 
     function headHtmlPanel(cell) {
       const m = WB_KIND_META[cell.kind] || { icon: 'file', label: cell.kind };
-      return '<span class="term-drag" title="Drag to reorder">\\u22ee\\u22ee</span>'
-        + '<span class="wb-head-ic">' + ic(m.icon) + '</span>'
-        + '<span class="term-title" style="cursor:default;">' + escHtml(m.label) + '</span>'
-        + '<span class="term-head-spacer"></span>'
-        + (cell.kind === 'mindmap' ? '<button class="term-font-btn mm-help-head" data-action="mm-help" title="Mindmap shortcuts" aria-label="Mindmap shortcuts">?</button>' : '')
-        + '<button class="term-font-btn" data-action="wb-refresh" data-wbid="' + cell.id + '" title="Refresh">' + ic('refresh') + '</button>'
-        + pinBtnHtml()
-        + '<button class="term-head-btn term-close" data-action="wb-close" data-wbid="' + cell.id + '" title="Close panel">\\u00d7</button>';
+      const buttons = [];
+      if (cell.kind === 'mindmap') buttons.push({ icon: 'help-circle', html: '<span class="shl-ph__txt">?</span>', label: 'Mindmap shortcuts', act: 'mm-help', cls: 'mm-help-head' });
+      buttons.push({ icon: 'refresh', label: 'Refresh', act: 'wb-refresh', data: { wbid: cell.id } });
+      return panelHeadHtml({ icon: m.icon, title: m.label, buttons, more: shlPaneMore(), pin: true, full: true,
+        close: { act: 'wb-close', data: { wbid: cell.id }, label: 'Close panel' } });
     }
 
     /**
@@ -8993,33 +8894,33 @@ ${DS_CSS}
      */
     function planTagFor(t) {
       const st = t.planStatus || '';
-      if (st === 'proposed') return { cls: 'proposed', label: 'plan', read: true, title: 'Plan awaiting your approval \u2014 click to read it' };
-      if (st === 'executing') return { cls: 'executing', label: 'plan', read: true, title: 'Approved plan \u2014 click to read it' };
-      if (st === 'rejected') return { cls: 'rejected', label: 'plan', read: true, title: 'Plan sent back for revision \u2014 click to read it' };
-      if (t.permissionMode === 'plan') return { cls: 'planning', label: 'planning', read: false, title: 'Plan mode \u2014 Claude is working one out' };
+      if (st === 'proposed') return { cls: 'proposed', label: 'Plan', read: true, title: 'Plan awaiting your approval: click to read it' };
+      if (st === 'executing') return { cls: 'executing', label: 'Plan', read: true, title: 'Approved plan: click to read it' };
+      if (st === 'rejected') return { cls: 'rejected', label: 'Plan', read: true, title: 'Plan sent back for revision: click to read it' };
+      if (t.permissionMode === 'plan') return { cls: 'planning', label: 'Planning', read: false, title: 'Plan mode: Claude is working one out' };
       return null;
     }
 
+    // The plan pill (ds-pill--plan), first among a chat header's tools. A plan to read is a button that opens it
+    // (and a row, "Show the plan", where the header folds its tools away); "Planning" is a plain pill.
     function planTagHtml(t) {
       const p = planTagFor(t);
       if (!p) return '';
-      return '<span class="term-plan-tag ' + p.cls + '"'
-        + (p.read ? ' data-action="chat-plan" data-tid="' + t.id + '"' : '')
-        + ' title="' + p.title + '">' + p.label + '</span>';
+      const inner = '<span class="ds-dot" aria-hidden="true"></span>' + escHtml(p.label);
+      return p.read
+        ? '<button type="button" class="ds-pill ds-pill--plan is-' + p.cls + ' ds-ph__tool term-plan-tag" data-action="chat-plan" data-tid="' + t.id + '" data-ic="list" data-st="' + p.cls + '" title="' + escHtml(p.title) + '" aria-label="Show the plan">' + inner + '</button>'
+        : '<span class="ds-pill ds-pill--plan is-planning ds-ph__tool term-plan-tag" data-st="planning" title="' + escHtml(p.title) + '">' + inner + '</span>';
     }
 
     // A parked pane's header: the same frame, so it reads as the same pane, but
     // only what still applies to it — move, pin, close for good.
+    // Why a pane is parked, in the words its body uses.
+    function parkedWhy(t) { return t.reason === 'idle' ? 'Closed while idle' : t.reason === 'manual' ? 'Closed' : 'Closed when Crundi restarted'; }
     function headHtmlParked(t) {
-      const kind = t.paneKind === 'ui' ? 'chat' : t.shellOnly ? 'shell' : 'terminal';
-      return '<span class="term-drag" title="Drag to reorder">\u22ee\u22ee</span>'
-        + '<span class="term-status-dot exited" title="Closed"></span>'
-        + '<span class="term-title" title="' + escHtml(t.title || '') + '">' + escHtml(t.title || (kind === 'chat' ? 'Chat' : 'Terminal')) + '</span>'
-        + tbyMarkHtml(t)
-        + '<span class="term-kind-tag">' + kind + '</span>'
-        + '<span class="term-head-spacer"></span>'
-        + pinBtnHtml()
-        + '<button class="term-head-btn term-close" data-action="term-close" data-tid="' + t.id + '" title="Close this pane for good">\u00d7</button>';
+      const isChat = t.paneKind === 'ui';
+      return panelHeadHtml({ icon: isChat ? 'message-square' : 'terminal', title: { text: t.title || (isChat ? 'Chat' : 'Terminal'), tip: t.title || '', mark: tbyMarked(t) },
+        kind: parkedWhy(t), state: { st: 'parked', word: '' }, more: shlPaneMore(), pin: true, full: true,
+        close: { act: 'term-close', data: { tid: t.id }, label: 'Close this pane for good' } });
     }
 
     // What a parked pane shows behind its Resume button: the conversation, or
@@ -9112,24 +9013,219 @@ ${DS_CSS}
       }
     }
 
-    // A pane's secondary buttons (text size, pin, the kind tag, split). In a
-    // wide pane they sit in the header as before. In a narrow pane or on a
-    // phone they would crowd out the title, so CSS folds them into a menu
-    // behind one button next to close. Same markup either way.
-    function headTools(inner) {
-      const sr = '<svg class="lay-ic" viewBox="0 0 24 18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="1" y="1" width="22" height="16" rx="1.5"/><line x1="12" y1="1" x2="12" y2="17"/></svg>';
-      const sd = '<svg class="lay-ic" viewBox="0 0 24 18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="1" y="1" width="22" height="16" rx="1.5"/><line x1="1" y1="9" x2="23" y2="9"/></svg>';
-      return '<span class="term-head-tools">'
-        // Split lives here on a phone, in place of the two buttons that used
-        // to float over the header.
-        + '<button class="term-font-btn head-split" data-action="head-split" data-dir="row" title="Split right">' + sr + '</button>'
-        + '<button class="term-font-btn head-split" data-action="head-split" data-dir="col" title="Split down">' + sd + '</button>'
-        + inner
-        + '</span>'
-        // The pane over the whole screen (see setPaneFull). Always in the
-        // header, wide or folded, next to close.
-        + '<button class="term-head-btn term-full" data-action="pane-full" title="Full screen" aria-label="Full screen">' + ic('maximize') + '</button>'
-        + '<button class="term-head-btn term-more" data-action="head-more" title="More" aria-label="More" aria-haspopup="true">' + ic('more') + '</button>';
+    // ─── One panel header for every kind (docs/build/redesign-2.md 3.6, Q11) ───
+    //
+    // panelHeadHtml({ icon, title, kind, state, buttons, more, pin, full, close }) -> the inner markup of a
+    // panel's .term-head, which then carries "ds ds-ph" (shlHeadClass). The fixed order: icon (the drag
+    // handle), title, kind, state, then the tools: per-panel buttons, "…", Pin, Full screen, Close. Under a
+    // panel of 520 the kind goes, under 360 every ds-ph__tool joins the "…" (ds.css, by the header's own width);
+    // on the phone only "…" and Close stay, and "…" opens the panel's sheet.
+    //   icon: a name of the icon set.
+    //   title: a string, or { text, act, data, tip, long, cls, mark } (act: a click renames; mark: the pencil
+    //     "You named this" is shown; cls: extra classes, e.g. a hook a vendor file reads), or { html }.
+    //   kind: a string ("Chat", "Terminal"), or { html } (a PC's name after it).
+    //   state: { st: 'working'|'input'|'waiting'|'running'|'exited'|'parked', word } or null. No timer (Q12).
+    //   buttons: per-panel tools, each { icon | html, label, act, data, cls, pressed, hide } -> a ds-ib ds-ph__tool;
+    //     or { raw } for markup that is not a tool (the plan pill, a widget's slot).
+    //   more: rows for the "…" menu (Split, Move, Rename, ...), shlRowHtml's model. The cell they act on is
+    //     added when the menu opens.
+    //   pin, full: true to show them. close: { act, data, label, tip } (act empty: no Close).
+    // Web chat's live chat and terminal headers call this too (C2).
+    function panelHeadHtml(o) {
+      o = o || {};
+      const t = typeof o.title === 'string' ? { text: o.title } : (o.title || {});
+      let h = '<span class="ds-ph__ic" title="Drag to move" aria-hidden="true">' + ic(o.icon || 'square') + '</span>';
+      if (t.html) h += t.html;
+      else if (t.act) h += '<button type="button" class="ds-ph__title' + (t.cls ? ' ' + t.cls : '') + '"' + shlAttrs(Object.assign({ action: t.act }, t.data || {})) + ' title="' + escHtml(t.tip || 'Click to rename') + '"' + (t.long ? ' data-long="' + escHtml(t.long) + '"' : '') + '>' + escHtml(t.text || '') + '</button>';
+      else h += '<span class="ds-ph__title' + (t.cls ? ' ' + t.cls : '') + '"' + (t.tip ? ' title="' + escHtml(t.tip) + '"' : '') + '>' + escHtml(t.text || '') + '</span>';
+      if (t.mark !== undefined) h += '<span class="ds-ph__mark tby-mark" title="' + TBY_MARK_TITLE + '" aria-label="' + TBY_MARK_TITLE + '"' + (t.mark ? '' : ' hidden') + '>' + ic('pencil') + '</span>';
+      if (o.kind) h += '<span class="ds-ph__kind">' + (typeof o.kind === 'string' ? escHtml(o.kind) : (o.kind.html || '')) + '</span>';
+      if (o.state && o.state.st) h += phStateHtml(o.state);
+      h += '<span class="ds-ph__sp"></span><span class="ds-ph__tools">';
+      for (const b of (o.buttons || [])) {
+        // { raw } is markup that is not a tool; an empty one (no plan, no Secrets) draws nothing.
+        if ('raw' in b) { h += b.raw || ''; continue; }
+        h += '<button type="button" class="ds-ib ds-ph__tool' + (b.cls ? ' ' + b.cls : '') + '"' + shlAttrs(Object.assign({ action: b.act, ic: b.icon || '' }, b.data || {}))
+          + ' title="' + escHtml(b.label || '') + '" aria-label="' + escHtml(b.label || '') + '"' + (b.pressed !== undefined ? ' aria-pressed="' + (b.pressed ? 'true' : 'false') + '"' : '') + (b.hide ? ' hidden' : '') + '>'
+          + (b.html || ic(b.icon || 'square')) + '</button>';
+      }
+      h += '<button type="button" class="ds-ib ds-ph__fold" data-action="ph-more" title="More" aria-label="More" aria-haspopup="menu" aria-expanded="false" data-more="' + escHtml(JSON.stringify(o.more || [])) + '">' + ic('more') + '</button>';
+      if (o.pin) h += '<button type="button" class="ds-ib ds-ph__tool pane-pin" data-action="pane-pin" data-ic="pin" title="Pin size and position" aria-label="Pin size and position" aria-pressed="false">' + ic('pin') + '</button>';
+      if (o.full) h += '<button type="button" class="ds-ib ds-ph__tool term-full" data-action="pane-full" data-ic="maximize" title="Full screen" aria-label="Full screen">' + ic('maximize') + '</button>';
+      if (o.close && o.close.act) h += '<button type="button" class="ds-ib ds-ph__close term-close"' + shlAttrs(Object.assign({ action: o.close.act }, o.close.data || {})) + ' title="' + escHtml(o.close.tip || o.close.label || 'Close panel') + '" aria-label="' + escHtml(o.close.label || 'Close panel') + '">' + ic('x') + '</button>';
+      return h + '</span>';
+    }
+    // A header's state: Q4's dot and Q12's word. word: '' draws the dot alone (the kind already says it). It carries
+    // its signature (data-sig), so a live header redraws it only when it changes (updateCellHead).
+    function phStateHtml(state) {
+      const dot = state.st === 'exited' ? 'ds-dot--idle' : shlDotCls(state.st);
+      const word = state.word !== undefined ? state.word : (state.st === 'exited' ? 'Exited' : shlStateWord(state.st));
+      return '<span class="ds-ph__state" data-sig="' + escHtml(state.st + '|' + word) + '"' + (word ? '' : ' title="' + escHtml(shlStateWord(state.st)) + '"') + '><span class="ds-dot ' + dot + '" aria-hidden="true"></span>' + (word ? '<span class="shl-ph__word">' + escHtml(word) + '</span>' : '') + '</span>';
+    }
+    // The page's own header builder, for the vendor files that draw a header (crundi-widgets.js cellHeadHtml).
+    window.crundiPanelHead = panelHeadHtml;
+    // A header built by panelHeadHtml is in the system's look: the scope and the component on the header only.
+    function shlHeadClass(head) {
+      const on = !!head.querySelector(':scope > .ds-ph__tools');
+      head.classList.toggle('ds', on);
+      head.classList.toggle('ds-ph', on);
+    }
+    // What every panel's "…" holds besides its own (Q11): Split right, Split down, Move left, Move right.
+    function shlPaneMore(extra) {
+      return (extra || []).concat([
+        { icon: 'split-right', title: 'Split right', act: 'pane-split', data: { dir: 'row' } },
+        { icon: 'split-down', title: 'Split down', act: 'pane-split', data: { dir: 'col' } },
+        { icon: 'chevron-left', title: 'Move left', act: 'pane-move', data: { dir: '-1' } },
+        { icon: 'chevron-right', title: 'Move right', act: 'pane-move', data: { dir: '1' } },
+      ]);
+    }
+    // The "…" of a header: as a menu (desktop), or the panel's sheet (phone). Rows: the per-panel tools the
+    // header has folded away, then Pin and Full screen when folded, then the "…" items, and on the phone
+    // Close panel last.
+    // onlyRows: what it would show, not shown (to draw it again in place).
+    function shlPanelMore(btn, onlyRows) {
+      const head = btn.closest('.term-head'), cell = btn.closest('.term-cell');
+      if (!head || !cell) return null;
+      const key = cell.dataset.cellkey || '';
+      const phone = isPhone();
+      const rows = [];
+      const tools = [...head.querySelectorAll('.ds-ph__tool')];
+      tools.forEach((b, i) => {
+        if (b.hidden) return;
+        // Only buttons become rows: a widget's place picker folds away with the tools and is changed from the
+        // Panels tab, as it is on the phone.
+        if (b.tagName !== 'BUTTON') return;
+        if (!phone && getComputedStyle(b).display !== 'none') return;
+        // A tool may carry a plain label and a value (Secrets' count, Text size's size): a folded tool's row shows
+        // both, the value in mono, as the compact page's sheet does.
+        const label = b.dataset.label || b.getAttribute('aria-label') || b.title || '';
+        const value = b.dataset.value || '';
+        if (b.classList.contains('pane-pin')) {
+          rows.push({ icon: 'pin', title: phone ? 'Pin: keep its place' : 'Pin size and position', act: 'ph-do', data: { cellkey: key, i }, check: b.getAttribute('aria-pressed') === 'true', keep: false });
+          return;
+        }
+        rows.push({ icon: b.dataset.ic || 'square', title: label, act: 'ph-do', data: { cellkey: key, i }, value: value || undefined, mono: !!value });
+      });
+      // What the header's kind slot and plan state say, when they are folded away (the phone, a narrow panel):
+      // the PC a chat runs on (a row that opens Bring changes back, as the tag does) and its note, whose chat it
+      // is, that it is a factory's Director, and "Planning" before there is a plan to read.
+      const infos = [];
+      const kindEl = head.querySelector('.ds-ph__kind');
+      if (kindEl && (phone || getComputedStyle(kindEl).display === 'none')) {
+        const pc = kindEl.querySelector('.term-pc-tag');
+        if (pc && pc.textContent.trim()) infos.push({ icon: 'hard-drive', title: 'Runs on ' + pc.textContent.trim(), desc: pc.title || '', act: 'ph-kind', data: { cellkey: key, part: 'pc' } });
+        kindEl.querySelectorAll('.term-pc-note, .term-collab-tag, .term-factory-tag').forEach((n) => {
+          const t = (n.title || n.textContent || '').trim();
+          if (t) infos.push({ info: t });
+        });
+      }
+      const planning = head.querySelector('.term-plan-tag[data-st="planning"]');
+      if (planning && (phone || getComputedStyle(planning).display === 'none')) infos.push({ info: planning.title || 'Planning' });
+      if (infos.length) rows.unshift(...infos, ...(rows.length ? [{ sep: true }] : []));
+      let more = [];
+      try { more = JSON.parse(btn.dataset.more || '[]'); } catch { more = []; }
+      if (more.length && rows.length) rows.push({ sep: true });
+      for (const r of more) {
+        if (r.sep) { rows.push(r); continue; }
+        if (r.cap && !(shlCapsNow && shlCapsNow.indexOf(r.cap) >= 0)) continue;
+        const row = Object.assign({}, r, { data: Object.assign({}, r.data || {}, { cellkey: key }) });
+        if (r.act === 'pane-move') {
+          const dir = parseInt(r.data && r.data.dir, 10) || 1;
+          if (!shlPaneCanMove(key, dir)) { row.unavailable = true; row.reason = dir < 0 ? 'Nothing to its left' : 'Nothing to its right'; }
+        }
+        rows.push(row);
+      }
+      const close = head.querySelector('.ds-ph__close');
+      if (phone && close) {
+        rows.push({ sep: true });
+        rows.push({ icon: 'x', title: close.getAttribute('aria-label') || 'Close panel', act: 'ph-do', data: { cellkey: key, close: '1' }, danger: true, keep: true });
+      }
+      const title = (head.querySelector('.ds-ph__title') || {}).textContent || '';
+      const o = { title: phone ? title : '', rows, align: 'end', label: (title ? title + ': ' : '') + 'More' };
+      if (onlyRows) return o;
+      // A row may hang on a capability (Ask on the side): the menu opens at once without it, and is drawn again in
+      // place if the server's list comes while it is open (F289).
+      shlOpenRows(btn, 'shl-panel-menu', Object.assign(o, { rebuild: () => shlPanelMore(btn, true) || o }));
+      if (shlCapsNow === null && /"cap"/.test(btn.dataset.more || '')) shlCaps.ready();
+      return o;
+    }
+    // A row of the "…" that stands for a header tool: press the tool itself, so it acts in its own place.
+    function shlPanelDo(d, row) {
+      const cell = document.querySelector('#term-grid .term-cell[data-cellkey="' + CSS.escape(d.cellkey || '') + '"]');
+      if (!cell) return;
+      if (d.close) {
+        const c = cell.querySelector('.term-head .ds-ph__close');
+        if (!c) return;
+        // Chats and terminals close in two steps: the row says "Sure?" first (the sheet stays open).
+        if (c.dataset.action === 'term-close' && row) {
+          if (row.dataset.armed === '1') { CrundiDS.closeSheet(); c.click(); c.click(); return; }
+          row.dataset.armed = '1';
+          row.classList.add('is-armed');   // the shared armed look (ds.css, F99)
+          // Q20's words, as the compact chat page says them.
+          const t = row.querySelector('.shl-row__title'); if (t) t.textContent = cell.dataset.chat ? 'Tap again to close the chat' : 'Tap again to close the terminal';
+          setTimeout(() => { if (row.isConnected) { row.dataset.armed = ''; row.classList.remove('is-armed'); if (t) t.textContent = c.getAttribute('aria-label') || 'Close panel'; } }, CLOSE_ARM_MS);
+          return;
+        }
+        CrundiDS.closeSheet();
+        c.click();
+        return;
+      }
+      const tools = [...cell.querySelectorAll('.term-head .ds-ph__tool')];
+      const b = tools[parseInt(d.i, 10)];
+      if (!b) return;
+      b.click();
+      // A switch row (Pin) shows what it did: the menu or sheet stays open on it.
+      const role = row && row.getAttribute('role');
+      if (role === 'menuitemcheckbox' || role === 'switch') row.setAttribute('aria-checked', b.getAttribute('aria-pressed') === 'true' ? 'true' : 'false');
+    }
+    // The cell a "…" row acts on.
+    function shlCellOf(actionEl, d) {
+      const own = actionEl && actionEl.closest ? actionEl.closest('.term-cell') : null;
+      if (own) return own;
+      return d && d.cellkey ? document.querySelector('#term-grid .term-cell[data-cellkey="' + CSS.escape(d.cellkey) + '"]') : null;
+    }
+    function shlPaneSplit(cell, dir) {
+      const tree = currentMosaic();
+      const leaf = cell && cell.closest('.mosaic-leaf');
+      if (!tree || !leaf || !leaf.dataset.leafId) { toast('This layout cannot be split here', ''); return; }
+      setMosaic(mosaicSplitLeaf(tree, leaf.dataset.leafId, dir === 'col' ? 'col' : 'row'));
+      renderTermGrid();
+    }
+    // Move left / right (Q9a, from Android): the panel trades places with its neighbour in reading order.
+    // Whether there is a neighbour that way: an edge panel's other way stays in the menu, unavailable, saying why.
+    function shlPaneCanMove(key, dir) {
+      const tree = currentMosaic();
+      const keys = tree && mosaicActive() ? mosaicLeaves(tree).filter(l => l.key).map(l => l.key) : wbOrder;
+      const i = keys.indexOf(key), j = i + dir;
+      return i >= 0 && j >= 0 && j < keys.length;
+    }
+    function shlPaneMove(cell, dir) {
+      if (!cell) return;
+      const key = cell.dataset.cellkey;
+      const tree = currentMosaic();
+      if (tree && mosaicActive()) {
+        const leaves = mosaicLeaves(tree).filter(l => l.key);
+        const i = leaves.findIndex(l => l.key === key), j = i + dir;
+        if (i < 0 || j < 0 || j >= leaves.length) return;
+        if (leaves[i].pin || leaves[j].pin) { toast('A pinned pane stays where it is. Unpin it to move it.', ''); return; }
+        const k = leaves[i].key; leaves[i].key = leaves[j].key; leaves[j].key = k;
+        setMosaic(tree);
+        renderTermGrid();
+        return;
+      }
+      const i = wbOrder.indexOf(key), j = i + dir;
+      if (i < 0 || j < 0 || j >= wbOrder.length) return;
+      const k = wbOrder[i]; wbOrder[i] = wbOrder[j]; wbOrder[j] = k;
+      persistWbState();
+      renderTermGrid();
+    }
+    // Pin's pressed state follows the mosaic (arrangeMosaic sets it on each render).
+    function shlPinState(cell, pinned) {
+      const pb = cell.querySelector('.term-head .pane-pin');
+      if (!pb) return;
+      pb.setAttribute('aria-pressed', pinned ? 'true' : 'false');
+      pb.title = pinned ? 'Unpin (size and position are locked)' : 'Pin size and position';
+      pb.setAttribute('aria-label', pb.title);
     }
 
     // ─── One pane over the whole screen ───
@@ -9138,22 +9234,41 @@ ${DS_CSS}
     // hide every dialog, menu, message and enlarged picture, which live on the
     // page beside it, and would end whenever the layout redrew.
     const paneFull = { key: '', real: false };
+    function shlFullButton(cell, on) {
+      if (cell) cell.classList.toggle('ds-pn--full', !!on);
+      const head = cell && cell.querySelector('.term-head');
+      if (head) head.classList.toggle('ds-ph--full', !!on);
+      const b = cell && cell.querySelector('.term-head .term-full');
+      if (!b || !b.classList.contains('ds-ph__tool')) return;
+      const label = on ? 'Leave full screen' : 'Full screen';
+      b.innerHTML = ic(on ? 'minimize' : 'maximize');
+      b.dataset.ic = on ? 'minimize' : 'maximize';
+      b.title = label; b.setAttribute('aria-label', label);
+    }
+    // In the browser's own full screen the browser takes Esc to leave it, and the page never sees the key (F314).
+    // Where the Keyboard Lock API is (Chromium), Esc is asked for while the pane is full, so it reaches the page and
+    // one Esc does one thing there too (holding Esc still leaves full screen). Elsewhere it is the browser's: a
+    // limit written in redesign-2.md (as built).
+    function shlEscLock() { try { if (paneFull.key && navigator.keyboard && navigator.keyboard.lock) navigator.keyboard.lock(['Escape']).catch(() => {}); } catch { /* not offered */ } }
+    function shlEscUnlock() { try { if (navigator.keyboard && navigator.keyboard.unlock) navigator.keyboard.unlock(); } catch { /* not offered */ } }
     function setPaneFull(cell, on) {
-      document.querySelectorAll('.term-cell.pane-full').forEach(c => c.classList.remove('pane-full'));
+      document.querySelectorAll('.term-cell.pane-full').forEach(c => { c.classList.remove('pane-full'); shlFullButton(c, false); });
       const d = document, root = d.documentElement;
       if (on && cell) {
         paneFull.key = cell.dataset.cellkey || '';
         cell.classList.add('pane-full');
+        shlFullButton(cell, true);
         d.body.classList.add('has-pane-full');
         if (!window.api && !(d.fullscreenElement || d.webkitFullscreenElement)) {
           const req = root.requestFullscreen || root.webkitRequestFullscreen;
           // An iPhone has no full screen for a page: the pane still covers the app.
-          if (req) { try { const p = req.call(root); paneFull.real = true; if (p && p.catch) p.catch(() => { paneFull.real = false; }); } catch { paneFull.real = false; } }
+          if (req) { try { const p = req.call(root); paneFull.real = true; if (p && p.catch) p.catch(() => { paneFull.real = false; }); if (p && p.then) p.then(shlEscLock, () => {}); } catch { paneFull.real = false; } }
         }
       } else {
         paneFull.key = '';
         d.body.classList.remove('has-pane-full');
         const fs = d.fullscreenElement || d.webkitFullscreenElement;
+        shlEscUnlock();
         if (paneFull.real && fs === root) { try { (d.exitFullscreen || d.webkitExitFullscreen).call(d); } catch { /* already out */ } }
         paneFull.real = false;
       }
@@ -9164,14 +9279,29 @@ ${DS_CSS}
     const onPaneFullEnd = () => { if (paneFull.key && paneFull.real && !(document.fullscreenElement || document.webkitFullscreenElement)) setPaneFull(null, false); };
     document.addEventListener('fullscreenchange', onPaneFullEnd);
     document.addEventListener('webkitfullscreenchange', onPaneFullEnd);
-    function closeHeadMenus(except) {
-      document.querySelectorAll('.term-head.tools-open').forEach(h => { if (h !== except) h.classList.remove('tools-open'); });
-    }
-    document.addEventListener('click', (e) => {
-      // A tap anywhere else closes an open menu; taps inside it are the point.
-      if (e.target.closest && (e.target.closest('.term-head-tools') || e.target.closest('.term-more'))) return;
-      closeHeadMenus(null);
+    // Esc leaves it too, also where the browser's own full screen was refused or the page is embedded (spec 3.6,
+    // F172), but only an Esc nothing else used: one Esc does one thing (F271, F307, F311).
+    // - In the capture phase, before anything closes, it notes whether a layer of the page is open over the pane (a
+    //   menu, sheet, dialog, the jump list, the approvals panel) or the Esc is in a field that has its own (Rename) or
+    //   in a terminal (a key for the program there).
+    // - It decides once the key's whole dispatch is over (a task later): every listener, whenever it was added, has
+    //   had its turn then (the chat adds its voice listener on window when it mounts, after this one). It leaves full
+    //   screen only if none of that held and nothing used the Esc: the chat (claude-chat.js) marks every Esc it uses
+    //   with preventDefault (its slash list, its agent and task list, its mode dialog, voice mode or a hold), and the
+    //   shared menus stop theirs. One timer per Esc press, none at rest (rule 2).
+    window.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || !paneFull.key) return;
+      const t = e.target;
+      // (A link's context menu, the file editor and the media viewer can be opened from inside a full-screen chat,
+      // and close on Esc of their own, F316.)
+      const held = !!(document.querySelector('.ds-menu.is-open, .ds-sheet.is-open, .input-modal.visible, .modal.visible, .pin-modal.visible, #shl-jump.is-open, #appr-panel:not([hidden]), .ctx-menu, .fe-editor.visible, .media-lightbox.visible')
+        || (t && t.closest && t.closest('.xterm, .shl-lh-rename')));
+      if (held) return;
+      setTimeout(() => { if (paneFull.key && !e.defaultPrevented) setPaneFull(null, false); }, 0);
     }, true);
+    // The old header's folded tools menu is gone (every header is panelHeadHtml's): what still closes "a header
+    // menu" closes the shared one.
+    function closeHeadMenus() { if (window.CrundiDS) CrundiDS.closeMenu(); }
 
     // What the phone app round this page can do, if there is one: a list such
     // as "bubble,settings" from its bridge. Empty in a browser, where neither
@@ -9240,10 +9370,88 @@ ${DS_CSS}
       attempt();
       return true;
     };
-    function nativeChatBtns(t) {
-      let h = '';
-      if (NATIVE_CAN.indexOf('bubble') >= 0) h += '<button class="term-font-btn" data-action="chat-bubble" data-tid="' + t.id + '" title="Open this chat as a floating bubble">Bubble</button>';
-      return h;
+    // ─── Ask on the side (capability 'chat-aside') ───
+    // A question answered from the conversation so far, without adding to it, even while Claude is working: the
+    // compact page's sheet (crundi-chat-page.js), in the same words and states. A sheet on the phone, a centred
+    // dialog wider.
+    let shlAsideSt = { tid: '', q: '', asking: false, answer: null, error: null, seq: 0 };
+    function shlAsideDraw(focus) {
+      const sh = document.getElementById('shl-aside');
+      if (!sh) return;
+      const st = shlAsideSt;
+      const host = sh.querySelector('.shl-sheet__body');
+      host.textContent = '';
+      const el = (tag, cls, text, parent) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; (parent || host).appendChild(n); return n; };
+      const button = (label, cls, fn, parent) => { const b = el('button', 'ds-btn' + (cls ? ' ' + cls : ''), label, parent); b.type = 'button'; b.onclick = fn; return b; };
+      if (!st.asking && st.answer === null && st.error === null) {
+        el('div', 'shl-ask__why ds-t-desc', 'Ask about this chat without adding to it. It is answered from the conversation so far, even while Claude is working.');
+        const comp = el('div', 'ds-composer shl-ask__comp');
+        const box = el('textarea', 'ds-composer__text', null, comp);
+        box.value = st.q; box.placeholder = 'Your question'; box.maxLength = 2000; box.setAttribute('aria-label', 'Your question');
+        const row = el('div', 'shl-ask__row');
+        button('Close', 'ds-btn--ghost', () => CrundiDS.closeSheet(), row);
+        const go = button('Ask', 'ds-btn--primary', () => shlAsideAsk(box.value), row);
+        go.disabled = !box.value.trim();
+        box.addEventListener('input', () => { st.q = box.value; go.disabled = !box.value.trim(); });
+        box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && box.value.trim()) { e.preventDefault(); shlAsideAsk(box.value); } });
+        if (focus) requestAnimationFrame(() => { try { box.focus(); } catch { /* not yet */ } });
+        return;
+      }
+      el('div', 'shl-ask__q ds-t-desc', st.q);
+      if (st.error !== null) el('div', 'shl-ask__err ds-t-desc', st.error);
+      else if (st.answer === null) {
+        // The shared spinner while it is asked, as Android's sheet (F305); it turns only while this line shows.
+        const w = el('div', 'shl-ask__wait ds-t-meta');
+        el('span', 'ds-spin', null, w);
+        el('span', null, 'Asking\u2026 this can take a few seconds', w);
+      } else {
+        // The answer as Markdown, as the chat draws Claude's words (the chat's own safe renderer, which escapes
+        // everything first), where this page has it; as plain text otherwise (F305).
+        const md = window.CrundiChat && typeof window.CrundiChat.md === 'function' ? window.CrundiChat.md : null;
+        const a = el('div', 'shl-ask__a' + (md ? ' ds-md' : ''), md ? null : st.answer);
+        if (md) {
+          a.innerHTML = md(st.answer);
+          // A file path is a button in the chat (it opens the file there); here it is only words, shown as code.
+          a.querySelectorAll('.cc-path').forEach((n) => { n.classList.remove('cc-path'); n.removeAttribute('title'); n.removeAttribute('data-path'); n.classList.add('ds-md__path'); });
+        }
+      }
+      const foot = el('div', 'shl-ask__row');
+      el('span', 'shl-ask__note ds-t-meta', 'Not added to the conversation', foot);
+      if (st.answer !== null || st.error !== null) button('Ask another', 'ds-btn--ghost', () => { const keep = st.error !== null ? st.q : ''; shlAsideSt = { tid: st.tid, q: keep, asking: false, answer: null, error: null, seq: st.seq }; shlAsideDraw(true); }, foot);
+      button('Close', '', () => CrundiDS.closeSheet(), foot);
+    }
+    function shlAsideOpen(tid) {
+      if (!window.CrundiDS || !tid) return;
+      const t = terminals.find(x => x.id === tid);
+      const sh = shlSheet('shl-aside', 'Ask on the side');
+      sh.classList.add('shl-sheet--dialog', 'shl-ask');
+      const st = shlAsideSt;
+      // The same chat keeps a question being asked, or one typed and not asked; another chat starts clean.
+      if (st.tid !== tid) shlAsideSt = { tid, q: '', asking: false, answer: null, error: null, seq: st.seq + 1 };
+      else if (!st.asking) shlAsideSt = { tid, q: st.answer === null && st.error === null ? st.q : '', asking: false, answer: null, error: null, seq: st.seq };
+      sh.setAttribute('aria-label', 'Ask on the side' + (t && t.title ? ': ' + t.title : ''));
+      shlAsideDraw(true);
+      CrundiDS.openSheet(sh);
+    }
+    function shlAsideAsk(q) {
+      q = String(q || '').trim();
+      if (!q) return;
+      const tid = shlAsideSt.tid, mine = shlAsideSt.seq + 1;
+      shlAsideSt = { tid, q, asking: true, answer: null, error: null, seq: mine };
+      shlAsideDraw(false);
+      apiFetch('/api/ui-sessions/' + encodeURIComponent(tid) + '/aside', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question: q }) })
+        .then((r) => (r.status === 404 || r.status === 405) ? { ok: false, error: 'This server does not support side questions. Update the server to use it.' } : r.json())
+        .then((d) => {
+          if (shlAsideSt.seq !== mine) return;
+          shlAsideSt.asking = false;
+          if (d && d.ok && typeof d.answer === 'string') shlAsideSt.answer = d.answer; else shlAsideSt.error = (d && d.error) || 'No answer';
+          shlAsideDraw(false);
+        })
+        .catch(() => { if (shlAsideSt.seq !== mine) return; shlAsideSt.asking = false; shlAsideSt.error = 'Could not ask: check the connection and try again.'; shlAsideDraw(false); });
+    }
+    // Open as a bubble (the phone app, NATIVE_CAN 'bubble'): a row of the chat's "…" (liveMoreRows).
+    function nativeChatRows(t) {
+      return t.kind === 'ui' && NATIVE_CAN.indexOf('bubble') >= 0 ? [{ icon: 'layers', title: 'Open as a bubble', tip: 'Open this chat as a floating bubble', act: 'chat-bubble', data: { tid: t.id } }] : [];
     }
 
     // ─── Secrets pre-authorised for one chat ───
@@ -9271,11 +9479,6 @@ ${DS_CSS}
     const TBY_MARK_TITLE = 'You named this. Claude will not rename it.';
     function tbyMarked(t) { return !!t && t.titleBy === 'person'; }
     function tbyOffered(t) { return !!t && (t.titleBy === 'person' || t.titleBy === 'unknown') && !t.shellOnly && t.kind !== 'parked' && userRole !== 'collaborator' && !t.collaborator; }
-    function tbyMarkHtml(t) { return '<span class="tby-mark" title="' + TBY_MARK_TITLE + '" aria-label="' + TBY_MARK_TITLE + '"' + (tbyMarked(t) ? '' : ' hidden') + '>' + ic('pencil') + '</span>'; }
-    function tbyBtnHtml(t) {
-      return '<button class="term-font-btn tby-let" data-action="title-auto" data-tid="' + t.id + '" title="Let Claude name it: you give this title back, and Claude names the pane again" aria-label="Let Claude name it"' + (tbyOffered(t) ? '' : ' style="display:none"') + '>'
-        + ic('zap') + '<span class="tby-label">Let Claude name it</span></button>';
-    }
     async function letClaudeNameIt(id) {
       const t = terminals.find(x => x.id === id);
       try {
@@ -9288,105 +9491,143 @@ ${DS_CSS}
         toast(d.when === 'now' ? 'Claude named it: ' + (d.long || d.title) : (t && t.kind === 'ui' ? 'Claude will name it when its next turn ends' : 'Claude will name it when Claude Code next shows a title'), 'success');
       } catch (err) { toast('Could not give the title back to Claude: ' + err.message, 'error'); }
     }
+    // Secrets for this chat: a ds-ib with its count among the chat header's tools (a row, with the count, where the
+    // header folds it away). Hidden for a collaborator, and while the server does not offer it.
     function chatSecretsBtnHtml(t) {
       if (!window.CrundiChatSecrets || userRole === 'collaborator' || t.collaborator) return '';
-      return '<button class="term-font-btn chat-secrets-btn" data-action="chat-secrets" data-tid="' + t.id + '" title="Secrets pre-authorised for this chat" aria-label="Secrets for this chat"' + (chatSecretsFor(t) ? '' : ' style="display:none"') + '>'
-        + ic('lock') + '<span class="csb-n"></span><span class="csb-label">Secrets for this chat</span></button>';
+      return '<button type="button" class="ds-ib ds-ib--count ds-ph__tool chat-secrets-btn" data-action="chat-secrets" data-tid="' + t.id + '" data-ic="key" data-label="Secrets for this chat" data-value="" title="Secrets for this chat" aria-label="Secrets for this chat"' + (chatSecretsFor(t) ? '' : ' hidden') + '>'
+        + ic('key') + '<span class="ds-ib__n ds-mono"></span></button>';
     }
     function paintChatSecretBtns() {
       const CS = window.CrundiChatSecrets;
       document.querySelectorAll('.chat-secrets-btn').forEach((b) => {
         const t = terminals.find(x => x.id === b.dataset.tid);
         const on = chatSecretsFor(t);
-        b.style.display = on ? '' : 'none';
+        if (b.hidden === on) b.hidden = !on;
         if (!on) return;
         const n = CS.grants(b.dataset.tid).length;
-        b.classList.toggle('on', n > 0);
-        const cnt = b.querySelector('.csb-n');
-        if (cnt) cnt.textContent = n ? String(n) : '';
-        b.title = n ? n + ' secret' + (n === 1 ? '' : 's') + ' pre-authorised for this chat' : 'Pre-authorise secrets for this chat';
+        const cnt = b.querySelector('.ds-ib__n');
+        if (cnt && cnt.textContent !== (n ? String(n) : '')) cnt.textContent = n ? String(n) : '';
+        if (b.dataset.value !== (n ? String(n) : '')) b.dataset.value = n ? String(n) : '';
+        const label = n ? 'Secrets for this chat, ' + n : 'Secrets for this chat';
+        if (b.getAttribute('aria-label') !== label) { b.setAttribute('aria-label', label); b.title = n ? n + ' secret' + (n === 1 ? '' : 's') + ' pre-authorised for this chat' : 'Pre-authorise secrets for this chat'; }
       });
     }
 
+    // ─── The live chat and terminal headers (phase 2, Web chat: docs/build/redesign-2.md 3.6, Q11 to Q13) ───
+    // panelHeadHtml's one header: the kind's icon (the drag handle), the title (click to rename; the pencil when
+    // the person named it), the kind ("Chat" or "Terminal", with the PC, whose chat it is, "Factory"), the state
+    // (Q4's dot and Q12's word: Working, Needs input, Waiting, Exited; no timer), then the per-panel tools (a chat:
+    // the plan pill, Secrets, Text size; a terminal: Text size), "…" (Q11: Split right, Split down, Move left,
+    // Move right, Rename, Let Claude name it, Open as a bubble, Bring changes back), Pin, Full screen and the
+    // two-step Close. The chat folds by the design's numbers (Q13) in the Live panel headers block of the CSS.
+    function liveState(t) {
+      if (t.status === 'exited') return { st: 'exited', word: 'Exited' };
+      const as = t.agentState || 'idle';
+      if (as === 'working') return { st: 'working', word: 'Working' };
+      if (as === 'needs-input') return { st: 'input', word: 'Needs input' };
+      if (as === 'waiting') return { st: 'waiting', word: 'Waiting' };
+      return { st: 'running', word: '' };   // idle: the still green dot alone
+    }
+    function liveMoreRows(t) {
+      const rows = shlPaneMore();
+      rows.push({ sep: true });
+      rows.push({ icon: 'pencil', title: 'Rename', act: 'term-rename', data: { tid: t.id } });
+      if (tbyOffered(t)) rows.push({ icon: 'zap', title: 'Let Claude name it', tip: 'You give this title back, and Claude names it again', act: 'title-auto', data: { tid: t.id } });
+      for (const r of nativeChatRows(t)) rows.push(r);
+      const pc = t.pc && t.where ? t.pc : null;
+      if (pc) rows.push({ icon: 'download', title: pc.pulling ? 'Bringing changes back from ' + (pc.name || 'the PC') + ': see how far it is' : 'Bring changes back from ' + (pc.name || 'the PC'), act: 'chat-pc-pull', data: { tid: t.id } });
+      // Ask on the side, as Android's pane menu and the compact page have it: last of the chat's own rows, before
+      // Close. Only where the server lists 'chat-aside' (shlPanelMore drops a row whose cap is not listed).
+      if (t.kind === 'ui' && t.status !== 'exited') rows.push({ icon: 'message-square', title: 'Ask on the side', act: 'chat-aside', data: { tid: t.id }, cap: 'chat-aside' });
+      return rows;
+    }
+    function liveFontBtnHtml(t) {
+      // Its value is the pane's size, for its row where it folds; kept up to date by applyCellFont.
+      return '<button type="button" class="ds-ib ds-ph__tool shl-lh-font" data-action="lh-font" data-tid="' + t.id + '" data-ic="type" data-value="' + cellFont(t.id, t.kind === 'ui' ? 'chat' : 'term') + ' px" title="Text size" aria-label="Text size" aria-haspopup="menu" aria-expanded="false"><span class="shl-ph__txt">Aa</span></button>';
+    }
     function headHtmlLive(t) {
-      const exited = t.status === 'exited';
       const isChat = t.kind === 'ui';
-      const as = exited ? '' : (t.agentState || 'idle');
-      const dotCls = exited ? ' exited' : (as === 'working' ? ' working' : as === 'needs-input' ? ' input' : as === 'waiting' ? ' waiting' : '');
-      const badge = (!exited && as === 'working') ? '<span class="term-agent-badge working">working</span>'
-        : (!exited && as === 'needs-input') ? '<span class="term-agent-badge input">needs input</span>'
-        : (!exited && as === 'waiting') ? '<span class="term-agent-badge waiting">waiting</span>' : '';
-      // Both kinds get A-/reset/A+. A chat cell also carries a "chat" tag so the
-      // two kinds are distinguishable at a glance.
-      const fontBtns = '<button class="term-font-btn" data-action="term-font" data-dir="-1" data-tid="' + t.id + '" title="Smaller text">A-</button>'
-        + '<button class="term-font-btn" data-action="term-font-reset" data-tid="' + t.id + '" title="Reset text size">' + ic('rotate-ccw') + '</button>'
-        + '<button class="term-font-btn" data-action="term-font" data-dir="1" data-tid="' + t.id + '" title="Larger text">A+</button>';
-      const controls = (isChat ? planTagHtml(t) + '<span class="term-kind-tag">chat</span>' + chatSecretsBtnHtml(t) + tbyBtnHtml(t) + fontBtns + nativeChatBtns(t) : tbyBtnHtml(t) + fontBtns) + pinBtnHtml();
-      return '<span class="term-drag" title="Drag to reorder">\\u22ee\\u22ee</span>'
-        + '<span class="term-status-dot' + dotCls + '" title="' + (exited ? 'exited' : as) + '"></span>'
-        + '<span class="term-title" data-action="term-rename" data-tid="' + t.id + '" title="Click to rename"' + (t.longTitle ? ' data-long="' + escHtml(t.longTitle) + '"' : '') + '>' + escHtml(t.title || (isChat ? 'Chat' : 'Terminal')) + '</span>'
-        + tbyMarkHtml(t)
-        + badge
-        + '<span class="term-head-spacer"></span>'
-        + headTools(controls)
-        + '<button class="term-head-btn term-close" data-action="term-close" data-tid="' + t.id + '" title="' + (isChat ? 'Close chat' : 'Close terminal') + '">\\u00d7</button>';
+      const buttons = isChat
+        ? [{ raw: planTagHtml(t) }, { raw: chatSecretsBtnHtml(t) }, { raw: liveFontBtnHtml(t) }]
+        : [{ raw: liveFontBtnHtml(t) }];
+      return panelHeadHtml({
+        icon: isChat ? 'message-square' : 'terminal',
+        title: { text: t.title || (isChat ? 'Chat' : 'Terminal'), act: 'term-rename', data: { tid: t.id }, tip: 'Click to rename', long: t.longTitle || '', cls: 'term-title', mark: tbyMarked(t) },
+        kind: { html: '<span class="term-kind-tag">' + (isChat ? 'Chat' : 'Terminal') + '</span>' },
+        state: liveState(t),
+        buttons, more: liveMoreRows(t), pin: true, full: true,
+        close: { act: 'term-close', data: { tid: t.id }, label: isChat ? 'Close chat' : 'Close terminal' },
+      });
     }
 
     function updateCellHead(el, t) {
-      const titleEl = el.querySelector('.term-title');
-      if (titleEl && titleEl.tagName !== 'INPUT' && titleEl.textContent !== (t.title || 'Terminal')) titleEl.textContent = t.title || 'Terminal';
-      // The long form rides along as an attribute; CSS shows it in place of
-      // the short one when this header is wide enough (see .term-title[data-long]).
-      if (titleEl && titleEl.tagName !== 'INPUT') {
+      const head = el.querySelector(':scope > .term-head');
+      if (!head || !head.classList.contains('ds-ph')) return;
+      // The title, unless it is being renamed (hidden while its field is out).
+      const titleEl = head.querySelector('.ds-ph__title');
+      if (titleEl && !titleEl.hidden) {
+        const text = t.title || (t.kind === 'ui' ? 'Chat' : 'Terminal');
+        if (titleEl.textContent !== text) titleEl.textContent = text;
+        // The long form rides along as an attribute; CSS shows it where this header is wide enough.
         const long = t.longTitle || '';
         if ((titleEl.dataset.long || '') !== long) { if (long) titleEl.dataset.long = long; else delete titleEl.dataset.long; }
       }
-      const tbyMark = el.querySelector('.tby-mark');
-      if (tbyMark) tbyMark.hidden = !tbyMarked(t);
-      const tbyBtn = el.querySelector('.tby-let');
-      if (tbyBtn) tbyBtn.style.display = tbyOffered(t) ? '' : 'none';
-      const exited = t.status === 'exited';
-      const as = exited ? '' : (t.agentState || 'idle');
-      const dot = el.querySelector('.term-status-dot');
-      if (dot) {
-        dot.classList.toggle('exited', exited);
-        dot.classList.toggle('working', as === 'working');
-        dot.classList.toggle('input', as === 'needs-input');
-        dot.classList.toggle('waiting', as === 'waiting');
-        dot.title = exited ? 'exited' : as;
-      }
-      // Agent-state badge (working / needs input) next to the title.
-      let badge = el.querySelector('.term-agent-badge');
-      const want = (!exited && as === 'working') ? ['working', 'working']
-        : (!exited && as === 'needs-input') ? ['input', 'needs input']
-        : (!exited && as === 'waiting') ? ['waiting', 'waiting'] : null;
-      if (!want) { if (badge) badge.remove(); }
-      else {
-        if (!badge && titleEl) { badge = document.createElement('span'); titleEl.after(badge); }
-        if (badge) { badge.className = 'term-agent-badge ' + want[0]; badge.textContent = want[1]; }
-      }
-      // A chat or a terminal on one of the owner's PCs: its name, "PC offline"
-      // while it is away, and a click brings its changes back (the title says
-      // where). A chat's sits before its "chat" tag, a terminal's after its title.
-      {
-        let pctag = el.querySelector('.term-pc-tag');
-        const pcAnchor = el.querySelector('.term-kind-tag') || el.querySelector('.term-head-spacer');
+      const mark = head.querySelector('.ds-ph__mark');
+      if (mark && titleEl && !titleEl.hidden && mark.hidden === tbyMarked(t)) mark.hidden = !tbyMarked(t);
+      // Q4's dot and Q12's word, redrawn only when the state changes.
+      const ls = liveState(t);
+      const stEl = head.querySelector('.ds-ph__state');
+      if (stEl && stEl.dataset.sig !== ls.st + '|' + ls.word) stEl.outerHTML = phStateHtml(ls);
+      // The "…" rows that come and go (Let Claude name it, Bring changes back and its progress).
+      const fold = head.querySelector('.ds-ph__fold');
+      if (fold) { const m = JSON.stringify(liveMoreRows(t)); if (fold.dataset.more !== m) fold.dataset.more = m; }
+      // The kind: "Chat" or "Terminal", then whose chat it is, "Factory", the PC and what the PC said.
+      const kindEl = head.querySelector('.ds-ph__kind');
+      const kindTag = kindEl && kindEl.querySelector('.term-kind-tag');
+      if (kindTag) {
+        // A collaborator's chat, on the owner's screen: say whose it is. The owner can still type into it; what
+        // they send runs in the collaborator's sandbox and counts toward the collaborator's tokens.
+        let ctag = kindEl.querySelector('.term-collab-tag');
+        const whose = t.kind === 'ui' && userRole !== 'collaborator' && t.collaborator ? (t.collaborator.name || 'Collaborator') : '';
+        if (!whose) { if (ctag) ctag.remove(); }
+        else {
+          if (!ctag) { ctag = document.createElement('span'); ctag.className = 'term-collab-tag'; kindTag.after(ctag); }
+          if (ctag.textContent !== whose) ctag.textContent = whose;
+          // Each written only when it changed (rule 2: a state push every few seconds is mostly the same, F272, F290).
+          const ctip = whose + '’s chat (outside collaborator). You can type here; it runs in their sandbox and counts toward their tokens.';
+          if (ctag.title !== ctip) ctag.title = ctip;
+        }
+        // A factory's Director: this chat is the run's control point, and it cannot be closed while the run is going.
+        let ftag = kindEl.querySelector('.term-factory-tag');
+        const isFactory = t.kind === 'ui' && !!(t.factory && t.factory.role === 'manager');
+        if (!isFactory) { if (ftag) ftag.remove(); }
+        else if (!ftag) {
+          ftag = document.createElement('span'); ftag.className = 'term-factory-tag'; ftag.textContent = 'Factory';
+          ftag.title = 'The Director of a factory run. It stays open while the run is going: stop the factory to close it.';
+          (ctag || kindTag).after(ftag);
+        }
+        // A chat or a terminal on one of the owner's PCs: its name, "PC offline" while it is away, and a click
+        // brings its changes back (the title says where); also the "…" row "Bring changes back from <PC>".
+        let pctag = kindEl.querySelector('.term-pc-tag');
         const pc = t.pc && t.where ? t.pc : null;
         if (!pc) { if (pctag) pctag.remove(); }
-        else if (pcAnchor) {
-          if (!pctag) { pctag = document.createElement('button'); pctag.dataset.action = 'chat-pc-pull'; pcAnchor.before(pctag); }
-          pctag.dataset.tid = t.id;
-          pctag.dataset.pc = pc.name || '';
+        else {
+          if (!pctag) { pctag = document.createElement('button'); pctag.type = 'button'; pctag.dataset.action = 'chat-pc-pull'; (ftag || ctag || kindTag).after(pctag); }
+          // Each written only when it changed (rule 2, F272).
+          if (pctag.dataset.tid !== t.id) pctag.dataset.tid = t.id;
+          if (pctag.dataset.pc !== (pc.name || '')) pctag.dataset.pc = pc.name || '';
           // Busy while a pull is under way on the server (pc.pulling: started here, on another page or on the phone), and while the one-request fallback runs (data-busy).
-          pctag.className = 'term-pc-tag' + (pc.online ? '' : ' off') + (pc.pulling || pctag.dataset.busy === '1' ? ' busy' : '');
-          const label = (pc.name || 'PC') + (pc.online ? '' : ' \\u00b7 PC offline');
+          // (Written out in full where it is set: scripts/test-pc-pull-dialog.mjs reads this line.)
+          if (pctag.className !== 'term-pc-tag' + (pc.online ? '' : ' off') + (pc.pulling || pctag.dataset.busy === '1' ? ' busy' : '')) pctag.className = 'term-pc-tag' + (pc.online ? '' : ' off') + (pc.pulling || pctag.dataset.busy === '1' ? ' busy' : '');
+          const label = (pc.name || 'PC') + (pc.online ? '' : ' · PC offline');
           if (pctag.dataset.label !== label) { pctag.dataset.label = label; pctag.innerHTML = ic('hard-drive') + '<span>' + escHtml(label) + '</span>'; }
-          pctag.title = 'Runs on ' + (pc.name || 'a PC') + (pc.online ? '' : ' (offline: what you send waits for it)')
+          const ptip = 'Runs on ' + (pc.name || 'a PC') + (pc.online ? '' : ' (offline: what you send waits for it)')
             + (pc.pulling ? '. Bringing changes back now. Click: see how far it is' : '. Click: see what would come back, and bring it') + (pc.branch ? ' (branch ' + pc.branch + (pc.worktree ? ' in ' + pc.worktree : '') + ')' : '') + '.';
+          if (pctag.title !== ptip) pctag.title = ptip;
         }
-        // What the PC said about a terminal (chat.notice): in its bar. A chat
-        // shows it as a line in the conversation instead.
-        let pnote = el.querySelector('.term-pc-note');
+        // What the PC said about a terminal (chat.notice): after its name. A chat shows it as a line in the conversation instead.
+        let pnote = kindEl.querySelector('.term-pc-note');
         const note = pc && t.kind !== 'ui' ? (t.notice || '') : '';
         if (!note) { if (pnote) pnote.remove(); }
         else if (pctag) {
@@ -9394,43 +9635,56 @@ ${DS_CSS}
           if (pnote.textContent !== note) { pnote.textContent = note; pnote.title = note; }
         }
       }
-      // Plan pill. Rebuilt in place rather than via headHtmlLive so a state
-      // push does not wipe an in-progress rename or the armed close button.
       if (t.kind === 'ui') {
-        if (el.querySelector('.chat-secrets-btn')) paintChatSecretBtns();
-        const kindTag = el.querySelector('.term-kind-tag');
-        // A collaborator's chat, on the owner's screen: say whose it is. The
-        // owner can still type into it; what they send runs in the
-        // collaborator's sandbox and counts toward the collaborator's tokens.
-        let ctag = el.querySelector('.term-collab-tag');
-        const whose = userRole !== 'collaborator' && t.collaborator ? (t.collaborator.name || 'Collaborator') : '';
-        if (!whose) { if (ctag) ctag.remove(); }
-        else if (kindTag) {
-          if (!ctag) { ctag = document.createElement('span'); ctag.className = 'term-collab-tag'; kindTag.before(ctag); }
-          ctag.textContent = whose;
-          ctag.title = whose + '\\u2019s chat (outside collaborator). You can type here; it runs in their sandbox and counts toward their tokens.';
-        }
-        // A factory's Director: this chat is the run's control point, and it
-        // cannot be closed while the run is going.
-        let ftag = el.querySelector('.term-factory-tag');
-        const isFactory = !!(t.factory && t.factory.role === 'manager');
-        if (!isFactory) { if (ftag) ftag.remove(); }
-        else if (kindTag) {
-          if (!ftag) { ftag = document.createElement('span'); ftag.className = 'term-factory-tag'; kindTag.before(ftag); }
-          ftag.textContent = 'Factory';
-          ftag.title = 'The Director of a factory run. It stays open while the run is going: stop the factory to close it.';
-        }
-        let ptag = el.querySelector('.term-plan-tag');
+        if (head.querySelector('.chat-secrets-btn')) paintChatSecretBtns();
+        // The plan pill, swapped in place (not via headHtmlLive) so a state push never wipes a rename in progress or
+        // the armed close button.
+        const tools = head.querySelector('.ds-ph__tools');
+        const pill = tools && tools.querySelector('.term-plan-tag');
         const p = planTagFor(t);
-        if (!p) { if (ptag) ptag.remove(); }
-        else if (kindTag) {
-          if (!ptag) { ptag = document.createElement('span'); kindTag.before(ptag); }
-          ptag.className = 'term-plan-tag ' + p.cls;
-          ptag.textContent = p.label;
-          ptag.title = p.title;
-          if (p.read) { ptag.dataset.action = 'chat-plan'; ptag.dataset.tid = t.id; }
-          else { delete ptag.dataset.action; delete ptag.dataset.tid; }
+        if (tools && (pill ? pill.dataset.st : '') !== (p ? p.cls : '')) {
+          if (pill) pill.remove();
+          if (p) tools.insertAdjacentHTML('afterbegin', planTagHtml(t));
         }
+      }
+    }
+
+    // Text size ("Aa"): a menu of A−, A+ (each with the size it gives) and Reset, or the same as a sheet on the phone,
+    // where it is a row of the panel's sheet. The size is kept per pane (cellFont), as before.
+    function liveFontRows(tid) {
+      const isChat = chatViews.has(tid);
+      const base = isChat ? CHAT_FONT_BASE : TERM_FONT_BASE, lo = isChat ? 9 : 8, hi = isChat ? 24 : 28;
+      const cur = cellFont(tid, isChat ? 'chat' : 'term');
+      return { desc: cur + ' px', rows: [
+        { icon: 'minus', title: 'A−', tip: 'Smaller text', value: Math.max(lo, cur - 1) + ' px', mono: true, act: 'lh-font-set', data: { tid, dir: '-1' }, keep: true, unavailable: cur <= lo },
+        { icon: 'plus', title: 'A+', tip: 'Larger text', value: Math.min(hi, cur + 1) + ' px', mono: true, act: 'lh-font-set', data: { tid, dir: '1' }, keep: true, unavailable: cur >= hi },
+        { sep: true },
+        { icon: 'rotate-ccw', title: 'Reset to ' + base + ' px', act: 'lh-font-set', data: { tid, dir: '0' } },
+      ] };
+    }
+    function liveFontMenu(btn, tid) {
+      const head = btn && btn.closest('.term-head');
+      // Folded away, the button has no place on screen: the menu opens under "…" instead.
+      const trigger = btn && btn.offsetParent !== null ? btn : (head && head.querySelector('.ds-ph__fold')) || btn;
+      const f = liveFontRows(tid);
+      shlOpenRows(trigger, 'shl-lh-font-menu', { title: 'Text size', desc: f.desc, rows: f.rows, align: 'end', label: 'Text size' });
+    }
+    function liveFontSet(tid, dir) {
+      if (dir === 0) resetTermFont(tid); else setTermFont(tid, dir);
+      // The phone's sheet stays open on A− and A+: what it says is brought up to date in place.
+      const el = document.getElementById('shl-lh-font-menu');
+      if (!el || el.hidden || el.dataset.shlAs !== 'sheet') return;
+      const f = liveFontRows(tid);
+      const info = el.querySelector('.ds-sheet__info');
+      if (info) info.textContent = f.desc;
+      for (const r of f.rows) {
+        if (!r.act) continue;
+        const row = el.querySelector('[data-action="lh-font-set"][data-dir="' + r.data.dir + '"]');
+        if (!row) continue;
+        const v = row.querySelector('.ds-sheet__value');
+        if (v && r.value) v.textContent = r.value;
+        if (r.unavailable) row.setAttribute('aria-disabled', 'true'); else row.removeAttribute('aria-disabled');
+        row.classList.toggle('is-unavailable', !!r.unavailable);
       }
     }
 
@@ -9539,7 +9793,7 @@ ${DS_CSS}
         if (e.touches.length !== 1) { clearTimeout(lpTimer); lpTimer = null; return; }
         sx = tsx = e.touches[0].clientX; sy = tsy = e.touches[0].clientY; acc = 0; scrolling = false; radialActive = false;
         clearTimeout(lpTimer);
-        if (isMobileTerm()) lpTimer = setTimeout(() => { radialActive = true; focusTerm(t.id); openRadial(sx, sy, t.id); }, LP_MS);
+        if (wantsKeyTools()) lpTimer = setTimeout(() => { radialActive = true; focusTerm(t.id); openRadial(sx, sy, t.id); }, LP_MS);
       }, { passive: true });
       mount.addEventListener('touchmove', (e) => {
         if (e.touches.length !== 1) return;
@@ -9748,23 +10002,14 @@ ${DS_CSS}
     function saveMosaic() { try { localStorage.setItem('crundi_wb_mosaic', JSON.stringify(wbMosaicByProject)); } catch { /* ignore */ } }
     let _mosSeq = 0;
     function genMosId() { return 'm' + Date.now().toString(36) + (_mosSeq++).toString(36); }
-    function mosaicDesktop() { return !isMobileTerm(); }
+    function mosaicDesktop() { return !isPhone(); }
     // Global mobile preference: opt into the mosaic on phone-width screens (fixed
     // full-width snap columns, only rows resizable). Off by default → flat stack.
-    let mobileMosaic = false;
-    try { mobileMosaic = localStorage.getItem('crundi_mobile_mosaic') === '1'; } catch { mobileMosaic = false; }
+    // One at a time (the phone's columns, Q2) unless the person chose All stacked.
+    let mobileMosaic = true;
+    try { mobileMosaic = localStorage.getItem('crundi_mobile_mosaic') !== '0'; } catch { mobileMosaic = true; }
     // Mosaic is used on desktop always, and on mobile only when opted in.
-    function mosaicActive() { return !isMobileTerm() || mobileMosaic; }
-    function toggleMobileMosaic() {
-      mobileMosaic = !mobileMosaic;
-      try { localStorage.setItem('crundi_mobile_mosaic', mobileMosaic ? '1' : '0'); } catch { /* ignore */ }
-      updateMobileLayoutBtn();
-      renderTermGrid();
-    }
-    function updateMobileLayoutBtn() {
-      const b = document.getElementById('mobile-layout-toggle');
-      if (b) b.classList.toggle('active', mobileMosaic);
-    }
+    function mosaicActive() { return !isPhone() || mobileMosaic; }
     function currentMosaic() { return currentProject ? (wbMosaicByProject[currentProject] || null) : null; }
     function setMosaic(tree) { if (currentProject) { wbMosaicByProject[currentProject] = tree; saveMosaic(); } }
     function mosLeaf(key) { return { t: 'leaf', _id: genMosId(), key: key || null }; }
@@ -9870,7 +10115,6 @@ ${DS_CSS}
       return tree;
     }
     function mosaicApplyPreset(preset) {
-      if (!mosaicDesktop()) { toast('Layouts are available on desktop only', ''); return; }
       const keys = currentDesiredKeys();
       // A preset rearranges the slots; a pinned pane keeps its size wherever it lands.
       const pinsByKey = {};
@@ -9893,53 +10137,42 @@ ${DS_CSS}
       setMosaic(t);
       renderTermGrid();
     }
-    // The "+" dropdown by the Workbench tab.
+    // The "+" menu by the Workbench tab (3.12): a ds-menu; its Layout item opens the presets as a second menu.
     function toggleWbAddMenu() {
       const menu = $('#wb-add-menu'); const btn = $('#tab-add-term');
       if (!menu || !btn) return;
-      if (menu.classList.contains('visible')) { hideWbAddMenu(); return; }
-      const r = btn.getBoundingClientRect();
-      menu.style.top = (r.bottom + 4) + 'px';
-      menu.style.left = Math.max(6, Math.min(r.left, window.innerWidth - 166)) + 'px';
-      menu.style.display = 'flex';
-      menu.classList.add('visible');
-      setTimeout(() => document.addEventListener('click', wbAddMenuOutside, true), 0);
+      if (!menu.hidden && menu.classList.contains('is-open')) { CrundiDS.closeMenu(); return; }
+      menu.querySelectorAll('[data-kind="widget"]').forEach(b => { b.hidden = !widgetsOn(); });
+      CrundiDS.openMenu(btn, menu, { align: 'start' });
     }
-    function hideWbAddMenu() {
-      const menu = $('#wb-add-menu'); if (!menu) return;
-      menu.classList.remove('visible'); menu.style.display = 'none';
-      document.removeEventListener('click', wbAddMenuOutside, true);
-    }
-    function wbAddMenuOutside(e) {
-      const menu = $('#wb-add-menu');
-      if (menu && !menu.contains(e.target) && e.target.id !== 'tab-add-term') hideWbAddMenu();
+    function hideWbAddMenu() { const menu = $('#wb-add-menu'); if (menu && !menu.hidden) CrundiDS.closeMenu(); }
+    // The presets open as a second menu beside the Layout item (3.12). One menu shows at a time, so it is placed
+    // by an anchor where the item was, and the + menu makes way.
+    // Its trigger is the "+" (focus goes back there when it closes, and "+" says it is expanded); it is then
+    // moved beside the Layout item, whose place was taken as it was pressed (the + menu has closed since).
+    function openWbLayoutMenu() {
+      const menu = $('#wb-layout-menu'); const btn = $('#tab-add-term');
+      if (!menu || !btn) return;
+      CrundiDS.openMenu(btn, menu, { align: 'start' });
+      const r = openWbLayoutMenu.rect;
+      if (!r) return;
+      const vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight;
+      const w = menu.offsetWidth, h = menu.offsetHeight;
+      menu.style.left = Math.round(Math.max(8, Math.min(r.right + 4, vw - w - 8))) + 'px';
+      menu.style.top = Math.round(Math.max(8, Math.min(r.top - 8, vh - h - 8))) + 'px';
     }
 
     function focusTerm(id) {
       if (!id) return;
       if (focusedTermId !== id) { focusedTermId = id; updateFocusStyles(); }
+      // On a narrow desktop the strip's chip follows the panel being worked in.
+      if (shlNarrowOn && !isPhone() && shlShownKey !== 'live:' + id) { shlShownKey = 'live:' + id; shlStripSync(); }
     }
     function updateFocusStyles() {
       const grid = $('#term-grid'); if (!grid) return;
       // Cells may be nested inside mosaic leaves, so query deep (not just direct
       // children) for the terminal cells.
-      grid.querySelectorAll('.term-cell[data-tid]').forEach(ch => ch.classList.toggle('focused', ch.dataset.tid === focusedTermId));
-      syncInputBar();
-    }
-
-    // The shared bottom input bar types into the FOCUSED PTY terminal, so it is
-    // meaningless while a chat cell is focused — that cell has its own composer.
-    // Hide it then, so UI mode reads as a self-contained chat.
-    function syncInputBar() {
-      const bar = $('#term-input-bar');
-      if (!bar) return;
-      if (!currentProject || currentTab !== 'workbench') { bar.style.display = 'none'; return; }
-      const live = liveTermsForProject();
-      const focused = live.find(t => t.id === focusedTermId);
-      // No live cells at all → the launcher is showing; keep the bar available.
-      // Otherwise show it only when the focused cell is a real terminal.
-      const show = !live.length || (focused ? focused.kind !== 'ui' : live.some(t => t.kind !== 'ui'));
-      bar.style.display = show ? '' : 'none';
+      grid.querySelectorAll('.term-cell[data-tid]').forEach(ch => { const on = ch.dataset.tid === focusedTermId; ch.classList.toggle('focused', on); ch.classList.toggle('is-focus', on); });
     }
 
     function fitTerm(id) {
@@ -9968,6 +10201,8 @@ ${DS_CSS}
       fontDefaults[isChat ? 'chat' : 'term'] = px;
       localStorage.setItem('crundi_term_font', JSON.stringify(termFont));
       localStorage.setItem('crundi_font_default', JSON.stringify(fontDefaults));
+      const fontBtn = document.querySelector('#term-grid .term-cell[data-tid="' + id + '"] .shl-lh-font');
+      if (fontBtn) fontBtn.dataset.value = px + ' px';
       if (isChat) {
         const el = document.querySelector('.term-cell[data-tid="' + id + '"][data-chat="1"]');
         if (el) el.style.setProperty('--cc-fs', String(px / CHAT_FONT_BASE));
@@ -9989,35 +10224,43 @@ ${DS_CSS}
       applyCellFont(id, chatViews.has(id) ? CHAT_FONT_BASE : TERM_FONT_BASE);
     }
 
+    // Renaming a chat or a terminal: the shared field (ds-field) takes the title's place in the header while it is
+    // typed in (its focus ring is drawn outside it, where the title, which cuts what overflows it, would hide it).
     function renameTerminal(id) {
       const grid = $('#term-grid'); if (!grid) return;
       const el = grid.querySelector('.term-cell[data-tid="' + id + '"]');
       if (!el) return;
-      const titleEl = el.querySelector('.term-title');
-      if (!titleEl || titleEl.tagName === 'INPUT') return;
-      const cur = (terminals.find(t => t.id === id) || {}).title || 'Terminal';
+      const titleEl = el.querySelector('.term-head .ds-ph__title');
+      if (!titleEl || titleEl.hidden) return;
+      const t0 = terminals.find(t => t.id === id) || {};
+      const cur = t0.title || (t0.kind === 'ui' ? 'Chat' : 'Terminal');
+      const field = document.createElement('label');
+      field.className = 'ds-field shl-lh-rename';
       const input = document.createElement('input');
-      input.className = 'term-title-input';
+      input.className = 'ds-field__input';
       input.value = cur;
-      titleEl.replaceWith(input);
+      input.maxLength = 80;
+      input.setAttribute('aria-label', t0.kind === 'ui' ? 'Chat name' : 'Terminal name');
+      field.appendChild(input);
+      const mark = el.querySelector('.term-head .ds-ph__mark');
+      titleEl.hidden = true;
+      if (mark) mark.hidden = true;
+      titleEl.after(field);
       input.focus(); input.select();
       let done = false;
       const commit = async (save) => {
         if (done) return; done = true;
-        const val = (input.value || '').trim() || 'Terminal';
-        const span = document.createElement('span');
-        span.className = 'term-title';
-        span.dataset.action = 'term-rename';
-        span.dataset.tid = id;
-        span.title = 'Click to rename';
-        span.textContent = save ? val : cur;
-        input.replaceWith(span);
+        const val = (input.value || '').trim() || cur;
+        field.remove();
+        titleEl.hidden = false;
+        const tt = terminals.find(t => t.id === id);
+        if (save && val !== cur && tt) { tt.title = val; tt.longTitle = ''; tt.titleBy = 'person'; }
+        if (tt) updateCellHead(el, tt); else titleEl.textContent = cur;
         if (save && val !== cur) {
-          const tt = terminals.find(t => t.id === id); if (tt) { tt.title = val; tt.longTitle = ''; tt.titleBy = 'person'; updateCellHead(el, tt); }
           try { await apiFetch(cellApiBase(id) + '/rename', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: val }) }); } catch { /* ignore */ }
         }
       };
-      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); commit(true); } else if (e.key === 'Escape') { e.preventDefault(); commit(false); } });
+      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); commit(true); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); commit(false); } });
       input.addEventListener('blur', () => commit(true));
     }
 
@@ -10027,7 +10270,7 @@ ${DS_CSS}
     function termReorderTarget(x, y, draggedKey) {
       const grid = $('#term-grid'); if (!grid) return null;
       const cells = [...grid.children].filter(c => c.dataset.cellkey && c.dataset.cellkey !== draggedKey && c !== _termDropLine);
-      const mobile = isMobileTerm();
+      const mobile = isPhone();
       for (let i = 0; i < cells.length; i++) {
         const r = cells[i].getBoundingClientRect();
         const mid = mobile ? r.top + r.height / 2 : r.left + r.width / 2;
@@ -10041,7 +10284,7 @@ ${DS_CSS}
       const mosaicMode = () => currentMosaic() && mosaicDesktop();
       // On mobile mosaic, header-drag does nothing (drag-to-place is desktop-only,
       // and the flat reorder must not run against the mosaic skeleton).
-      const mobileMosaicOn = () => mosaicActive() && isMobileTerm();
+      const mobileMosaicOn = () => mosaicActive() && isPhone();
       const clearLeaf = () => { if (leafEl) { leafEl.classList.remove('drop-hover'); leafEl = null; } };
       return {
         onStart: () => { if (mosaicMode()) { document.body.classList.add('mosaic-cell-drag'); } },
@@ -10164,24 +10407,14 @@ ${DS_CSS}
 
     function setupTerminalArea() {
       setupMosaicResize();
-      const ta = document.getElementById('term-input');
-      if (ta) {
-        ta.addEventListener('paste', async (e) => {
-          if (!currentProject) return;
-          let imgFile = null;
-          const items = e.clipboardData?.items || [];
-          for (const item of items) { if (item.type && item.type.startsWith('image/')) { imgFile = item.getAsFile(); break; } }
-          if (!imgFile && e.clipboardData?.files?.length) { for (const f of e.clipboardData.files) { if (f.type && f.type.startsWith('image/')) { imgFile = f; break; } } }
-          if (imgFile) { e.preventDefault(); await uploadAttachment(imgFile); return; }
-          if (!e.clipboardData?.getData('text/plain') && window.api) {
-            e.preventDefault();
-            try {
-              const filePaths = await window.api.getClipboardFilePaths();
-              if (filePaths?.length) { insertIntoTermInput(filePaths.join(' ')); return; }
-              const image = await window.api.getClipboardImage();
-              if (image) { insertIntoTermInput(image.tmpPath); toast('Screenshot from clipboard: ' + image.name); }
-            } catch { /* ignore */ }
-          }
+      // The file picker of every terminal's Attach (one input on the page; termAttachFor says whose).
+      const attachInput = document.getElementById('term-attach-input');
+      if (attachInput && !attachInput._wired) {
+        attachInput._wired = true;
+        attachInput.addEventListener('change', (e) => {
+          const file = e.target.files && e.target.files[0];
+          if (file) uploadAttachment(file, termAttachFor);
+          e.target.value = ''; // allow re-selecting the same file
         });
       }
 
@@ -10223,13 +10456,13 @@ ${DS_CSS}
       // under a full-screen video crosses the breakpoint, and rebuilding the
       // grid moves the video's node, which throws the browser out of full
       // screen (and undoes the turn). The check waits until full screen ends.
-      let _wasMobile = isMobileTerm();
+      let _wasMobile = isPhone();
       const inFullScreen = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
       const onResized = () => {
         clearTimeout(resizeTimer);
         resizeTimer = setTimeout(() => {
           if (inFullScreen()) return;
-          const m = isMobileTerm();
+          const m = isPhone();
           if (m !== _wasMobile) { _wasMobile = m; if (currentProject && currentTab === 'workbench') renderTermGrid(); }
           fitAllTerms();
         }, 100);
@@ -10251,7 +10484,8 @@ ${DS_CSS}
         const syncViewport = () => {
           const app = document.getElementById('app');
           if (!app) return;
-          if (window.matchMedia('(max-width: 768px)').matches) {
+          // Wherever the key tools are (a phone, or a touch screen: an iPad mini held upright too).
+          if (wantsKeyTools()) {
             const h = vv.height + 'px';
             root.style.height = h;
             document.body.style.height = h;
@@ -10272,23 +10506,120 @@ ${DS_CSS}
       }
     }
 
+    // ─── A terminal's own input (docs/build/redesign-2.md 3.7) ───
+    // Each terminal panel has its field at its foot, in the composer pattern: the field on top, the tools row
+    // under it (Attach, the send hint on the desktop, Send). Where the key tools are wanted (a phone, or a
+    // touch screen) a keyboard button opens the tray of seventeen keys above the field, and a long press on the
+    // output opens the hold ring. Drafts are kept per terminal while the page lives.
+    const termDrafts = new Map();
+    let termKeysOpen = false;
+    try { termKeysOpen = localStorage.getItem('crundi_term_keys') === '1'; } catch { /* private mode */ }
+    let termAttachFor = null;
+    const TERM_KEY_GROUPS = [
+      [['Escape', 'Esc'], ['Tab', 'Tab'], ['shift+tab', 'Shift Tab']],
+      [['ctrl+c', 'Ctrl C'], ['ctrl+z', 'Ctrl Z'], ['ctrl+a', 'Ctrl A'], ['ctrl+e', 'Ctrl E'], ['ctrl+d', 'Ctrl D'], ['ctrl+l', 'Ctrl L'], ['Space', 'Space']],
+      [['Home', 'Home'], ['End', 'End'], ['ArrowUp', 'Up'], ['ArrowLeft', 'Left'], ['Enter', 'Enter'], ['ArrowRight', 'Right'], ['ArrowDown', 'Down']],
+    ];
+    // The arrows are the set's arrow-up, turned.
+    function termArrow(key) {
+      const turn = key === 'ArrowRight' ? ' ds-arw--r' : key === 'ArrowDown' ? ' ds-arw--d' : key === 'ArrowLeft' ? ' ds-arw--l' : '';
+      return '<span class="shl-arw' + turn + '">' + ic('arrow-up') + '</span>';
+    }
+    function termKeysHtml(tid) {
+      return TERM_KEY_GROUPS.map(g => '<div class="ds-keys__grp">' + g.map(([k, label]) => {
+        const arrow = /^Arrow/.test(k);
+        return '<button type="button" class="ds-kbd ds-kbd--key" data-action="term-key" data-key="' + k + '" data-tid="' + tid + '" title="' + label + '" aria-label="' + label + '">' + (arrow ? termArrow(k) : escHtml(label)) + '</button>';
+      }).join('') + '</div>').join('');
+    }
+    function termSendHint() {
+      return termNewlineKey === 'ctrl'
+        ? '<kbd class="ds-kbd">Enter</kbd> sends'
+        : '<kbd class="ds-kbd">Ctrl</kbd><kbd class="ds-kbd">Enter</kbd> sends';
+    }
+    function shlTermHints() { document.querySelectorAll('.shl-tin__hint').forEach(h => { h.innerHTML = termSendHint(); }); }
+    function termFootOf(tid) { return document.querySelector('#term-grid .shl-tin[data-tid="' + CSS.escape(String(tid || '')) + '"]'); }
+    function termFieldOf(tid) { const f = termFootOf(tid); return f ? f.querySelector('.shl-tin__text') : null; }
+    function termGrow(ta) {
+      const cell = ta.closest('.term-cell');
+      const max = cell ? Math.max(40, Math.round(cell.clientHeight * 0.4)) : 160;
+      ta.style.height = 'auto';
+      ta.style.height = Math.min(ta.scrollHeight, max) + 'px';
+    }
+    function shlTermFoot(t) {
+      const keys = wantsKeyTools();
+      const foot = document.createElement('div');
+      foot.className = 'ds shl-tin';
+      foot.dataset.tid = t.id;
+      foot.innerHTML = (keys ? '<div class="ds-keys shl-tin__keys"' + (termKeysOpen ? '' : ' hidden') + '>' + termKeysHtml(t.id) + '</div>' : '')
+        + '<div class="term-upload shl-tin__up"><span class="tu-name"></span><span class="tu-bar"><span class="tu-fill"></span></span><span class="tu-pct"></span></div>'
+        + '<div class="ds-composer shl-tin__box">'
+        + '<textarea class="ds-composer__text shl-tin__text" rows="1" placeholder="Type to this terminal" aria-label="Type to this terminal" autocomplete="on" autocorrect="on" autocapitalize="sentences" spellcheck="true"></textarea>'
+        + '<div class="ds-composer__bar">'
+        + (keys ? '<button type="button" class="ds-ib shl-tin__kb" data-action="term-keys" data-tid="' + t.id + '" title="Key tools" aria-label="Key tools" aria-expanded="' + (termKeysOpen ? 'true' : 'false') + '">' + ic('keyboard') + '</button>' : '')
+        + '<button type="button" class="ds-ib shl-tin__att term-attach-btn" data-action="term-attach" data-tid="' + t.id + '" title="Attach a file (uploads to crundi_attachments)" aria-label="Attach a file">' + ic('paperclip') + '</button>'
+        + '<span class="shl-tin__sp"></span>'
+        + (keys ? '' : '<span class="shl-tin__hint">' + termSendHint() + '</span>')
+        + '<span class="ds-split"><button type="button" class="ds-split__main" data-action="term-send" data-tid="' + t.id + '" title="Send to terminal" aria-label="Send to terminal">' + ic('send') + '</button></span>'
+        + '</div></div>';
+      const ta = foot.querySelector('.shl-tin__text');
+      ta.value = termDrafts.get(t.id) || '';
+      if (ta.value) requestAnimationFrame(() => termGrow(ta));
+      ta.addEventListener('input', () => { termDrafts.set(t.id, ta.value); termGrow(ta); });
+      ta.addEventListener('focus', () => { focusTerm(t.id); scrollFocusIntoView(foot); });
+      ta.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' || e.isComposing) return;
+        const mod = e.ctrlKey || e.metaKey;
+        // The Settings' New line key: Shift+Enter (the default) keeps Ctrl+Enter for Send; Ctrl+Enter makes it a
+        // new line, and Enter sends.
+        if (termNewlineKey === 'ctrl') {
+          if (mod) { e.preventDefault(); termInsertAtCaret(ta, String.fromCharCode(10)); return; }
+          if (!e.shiftKey && !e.altKey) { e.preventDefault(); termSendInput(t.id); }
+          return;
+        }
+        if (mod) { e.preventDefault(); termSendInput(t.id); }
+      });
+      ta.addEventListener('paste', async (e) => {
+        if (!currentProject) return;
+        let imgFile = null;
+        const items = e.clipboardData?.items || [];
+        for (const item of items) { if (item.type && item.type.startsWith('image/')) { imgFile = item.getAsFile(); break; } }
+        if (!imgFile && e.clipboardData?.files?.length) { for (const f of e.clipboardData.files) { if (f.type && f.type.startsWith('image/')) { imgFile = f; break; } } }
+        if (imgFile) { e.preventDefault(); await uploadAttachment(imgFile, t.id); return; }
+        if (!e.clipboardData?.getData('text/plain') && window.api) {
+          e.preventDefault();
+          try {
+            const filePaths = await window.api.getClipboardFilePaths();
+            if (filePaths?.length) { insertIntoTermInput(filePaths.join(' '), t.id); return; }
+            const image = await window.api.getClipboardImage();
+            if (image) { insertIntoTermInput(image.tmpPath, t.id); toast('Screenshot from clipboard: ' + image.name); }
+          } catch { /* ignore */ }
+        }
+      });
+      return foot;
+    }
+    function termInsertAtCaret(ta, text) {
+      const s = ta.selectionStart, e = ta.selectionEnd;
+      ta.value = ta.value.slice(0, s) + text + ta.value.slice(e);
+      try { ta.setSelectionRange(s + text.length, s + text.length); } catch { /* ignore */ }
+      ta.dispatchEvent(new Event('input'));
+    }
+    // The key tray's state is per device: one press opens it on every terminal.
+    function termToggleKeys() {
+      termKeysOpen = !termKeysOpen;
+      try { localStorage.setItem('crundi_term_keys', termKeysOpen ? '1' : '0'); } catch { /* not kept */ }
+      document.querySelectorAll('#term-grid .shl-tin__keys').forEach(k => { k.hidden = !termKeysOpen; });
+      document.querySelectorAll('#term-grid .shl-tin__kb').forEach(b => b.setAttribute('aria-expanded', termKeysOpen ? 'true' : 'false'));
+    }
+
     // Bring a freshly-focused field/terminal into view above the keyboard.
     function scrollFocusIntoView(el) {
-      if (!el || !window.matchMedia('(max-width: 768px)').matches) return;
+      if (!el || !isPhone()) return;
       setTimeout(() => { try { el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch { /* ignore */ } }, 250);
     }
 
-    function termToggleTools() {
-      const panel = document.getElementById('term-tool-panel');
-      const btn = document.getElementById('term-tool-toggle');
-      if (!panel) return;
-      panel.classList.toggle('visible');
-      if (btn) btn.classList.toggle('active', panel.classList.contains('visible'));
-      setTimeout(fitAllTerms, 50);
-    }
-
-    function termSendKey(key) {
-      if (!ws || ws.readyState !== 1 || !focusedTermId) return;
+    function termSendKey(key, tid) {
+      const id = tid || focusedTermId;
+      if (!ws || ws.readyState !== 1 || !id) return;
       const keyMap = {
         'Escape': '\\x1b',
         'Tab': '\\t',
@@ -10309,37 +10640,40 @@ ${DS_CSS}
         'Space': ' ',
       };
       const seq = keyMap[key];
-      if (seq) ws.send(JSON.stringify({ type: 'input', id: focusedTermId, data: seq }));
+      if (seq) ws.send(JSON.stringify({ type: 'input', id, data: seq }));
     }
 
     // ─── Mobile radial quick-tools overlay (long-press a terminal) ───
-    // Center is empty; cardinal slots are the arrow keys, diagonals are Esc / Tab
-    // / Ctrl+C / Enter. Release over a slot sends that key; release in the center
-    // (or off any slot) cancels.
+    // The hold ring (ds-ring): the arrows on the four sides, Esc, Tab, Ctrl C and Enter on the diagonals, 80 out
+    // from the finger. Release over a slot sends that key; release in the middle (or off any slot) cancels.
     let _radial = null;
     const RADIAL_SLOTS = [
-      { key: 'ArrowUp', html: '\\u25B2', ang: -90 },
-      { key: 'ArrowDown', html: '\\u25BC', ang: 90 },
-      { key: 'ArrowLeft', html: '\\u25C0', ang: 180 },
-      { key: 'ArrowRight', html: '\\u25B6', ang: 0 },
-      { key: 'Escape', html: 'Esc', ang: -135 },
-      { key: 'Tab', html: 'Tab', ang: -45 },
-      { key: 'ctrl+c', html: '^C', ang: 135 },
-      { key: 'Enter', html: '\\u23ce', ang: 45 },
+      { key: 'ArrowUp', ang: -90 },
+      { key: 'ArrowDown', ang: 90 },
+      { key: 'ArrowLeft', ang: 180 },
+      { key: 'ArrowRight', ang: 0 },
+      { key: 'Escape', text: 'Esc', ang: -135 },
+      { key: 'Tab', text: 'Tab', ang: -45 },
+      { key: 'ctrl+c', text: 'Ctrl C', ang: 135 },
+      { key: 'Enter', text: 'Enter', ang: 45 },
     ];
     function openRadial(x, y, termId) {
       closeRadial();
       const R = 80;
       const cx = Math.max(R + 26, Math.min(x, window.innerWidth - R - 26));
       const cy = Math.max(R + 26, Math.min(y, window.innerHeight - R - 26));
-      const el = document.createElement('div'); el.className = 'term-radial';
-      const center = document.createElement('div'); center.className = 'rcenter';
+      const el = document.createElement('div'); el.className = 'ds ds-ring is-open';
+      el.setAttribute('aria-hidden', 'true');
+      const center = document.createElement('div'); center.className = 'ds-ring__mid';
       center.style.left = (cx - 18) + 'px'; center.style.top = (cy - 18) + 'px';
       el.appendChild(center);
       const slots = RADIAL_SLOTS.map(s => {
         const a = s.ang * Math.PI / 180;
         const bx = cx + R * Math.cos(a), by = cy + R * Math.sin(a);
-        const b = document.createElement('div'); b.className = 'rslot'; b.innerHTML = s.html;
+        const b = document.createElement('div'); b.className = 'ds-ring__slot';
+        b.innerHTML = s.text ? escHtml(s.text) : termArrow(s.key);
+        // Every slot says its key, the arrows too (F229).
+        b.setAttribute('aria-label', s.text || ({ ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right' })[s.key] || s.key);
         b.style.left = (bx - 24) + 'px'; b.style.top = (by - 24) + 'px';
         el.appendChild(b);
         return { key: s.key, el: b, x: bx, y: by };
@@ -10360,42 +10694,42 @@ ${DS_CSS}
           if (d < best) { best = d; active = s; }
         }
       }
+      if (_radial.active === active) return;
       _radial.active = active;
-      for (const s of _radial.slots) s.el.classList.toggle('active', s === active);
+      for (const s of _radial.slots) s.el.classList.toggle('is-on', s === active);
     }
     function finishRadial() {
       if (!_radial) return;
       const a = _radial.active, tid = _radial.termId;
       closeRadial();
-      if (a && tid) { focusedTermId = tid; termSendKey(a.key); }
+      if (a && tid) { focusedTermId = tid; termSendKey(a.key, tid); }
     }
     function closeRadial() { if (_radial) { _radial.el.remove(); _radial = null; } }
 
-    function termSendInput() {
-      const ta = document.getElementById('term-input');
-      if (!ta || !ws || ws.readyState !== 1 || !focusedTermId) return;
-      const text = ta.value;
-      if (!text) return;
-      const tid = focusedTermId;
+    // Send: the field's text, then Enter as a write of its own. An empty Send sends Enter.
+    function termSendInput(tid) {
+      const id = tid || focusedTermId;
+      const ta = termFieldOf(id);
+      if (!ws || ws.readyState !== 1 || !id) return;
+      const text = ta ? ta.value : '';
       // Send the text first, then the Enter as a SEPARATE write. For a large or
       // multi-line chunk the agent TUI treats the burst as a paste and would
       // otherwise swallow a trailing CR into the pasted buffer instead of
       // submitting — so the carriage return must arrive on its own.
-      ws.send(JSON.stringify({ type: 'input', id: tid, data: text }));
+      if (text) ws.send(JSON.stringify({ type: 'input', id, data: text }));
       setTimeout(() => {
-        if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'input', id: tid, data: '\\r' }));
-      }, 60);
-      ta.value = '';
-      ta.style.height = 'auto';
-      const v = termViews.get(focusedTermId);
+        if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'input', id, data: '\\r' }));
+      }, text ? 60 : 0);
+      if (ta) { ta.value = ''; termDrafts.delete(id); ta.style.height = ''; }
+      const v = termViews.get(id);
       if (v) v.term.scrollToBottom();
     }
 
-    // Insert text at the caret in the terminal input (or append if not focused),
+    // Insert text at the caret in a terminal's field (the one named, else the focused terminal's, else the first),
     // padding with spaces so a path doesn't fuse onto adjacent words.
-    function insertIntoTermInput(text) {
-      const ta = document.getElementById('term-input');
-      if (!ta) return;
+    function insertIntoTermInput(text, tid) {
+      const ta = termFieldOf(tid || focusedTermId) || document.querySelector('#term-grid .shl-tin__text');
+      if (!ta) { toast('Open a terminal to send this to', ''); return; }
       const focused = document.activeElement === ta && typeof ta.selectionStart === 'number';
       const s = focused ? ta.selectionStart : ta.value.length;
       const e = focused ? ta.selectionEnd : ta.value.length;
@@ -10407,7 +10741,9 @@ ${DS_CSS}
       const pos = s + ins.length;
       ta.focus();
       try { ta.setSelectionRange(pos, pos); } catch { /* ignore */ }
-      ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 120) + 'px';
+      const foot = ta.closest('.shl-tin');
+      if (foot) termDrafts.set(foot.dataset.tid, ta.value);
+      termGrow(ta);
     }
 
     // ─── Drag a workbench-panel item onto a terminal / the input box ───
@@ -10425,7 +10761,8 @@ ${DS_CSS}
       }
       // A notes page takes text too; the caret follows the pointer there.
       if (el.closest('.nt-root') && window.CrundiNotes && window.CrundiNotes.dropPreview(x, y)) return { kind: 'notes', x, y };
-      if (el.closest('#term-input')) return { kind: 'input' };
+      const field = el.closest('.shl-tin__text');
+      if (field) { const f = field.closest('.shl-tin'); return { kind: 'input', tid: f ? f.dataset.tid : '' }; }
       // Cru's screen (voice and chat view): the reference goes to Cru (crundi-voice.js dropRef).
       if (el.closest('.cv-ov') && window.CrundiVoice && window.CrundiVoice.dropRef) return { kind: 'cru' };
       const cell = el.closest('.term-cell[data-tid]');
@@ -10462,7 +10799,7 @@ ${DS_CSS}
         updateFocusStyles();
         toast('Sent to terminal');
       } else {
-        insertIntoTermInput(ref); // already pads with spaces + focuses the input
+        insertIntoTermInput(ref, target.tid); // already pads with spaces + focuses the input
       }
     }
     // Pointer-based drag for panel rows (Files / Git / Kanban subtasks) so they
@@ -10541,8 +10878,9 @@ ${DS_CSS}
     });
 
     // Attach button → pick a file, upload to crundi_attachments, insert its path.
-    async function termAttachFile() {
+    async function termAttachFile(tid) {
       if (!currentProject) { toast('Select a project first', 'error'); return; }
+      termAttachFor = tid || focusedTermId;
       const input = document.getElementById('term-attach-input');
       if (input) input.click();
     }
@@ -10587,9 +10925,10 @@ ${DS_CSS}
       });
     }
 
-    /** Draw the input bar's upload progress. pct null hides it. */
-    function showTermUpload(name, pct) {
-      const row = document.getElementById('term-upload');
+    /** Draw a terminal field's upload progress, above the field. pct null hides it. */
+    function showTermUpload(name, pct, tid) {
+      const foot = termFootOf(tid || focusedTermId);
+      const row = foot ? foot.querySelector('.term-upload') : null;
       if (!row) return;
       if (pct === null) { row.classList.remove('on'); return; }
       row.classList.add('on');
@@ -10599,53 +10938,28 @@ ${DS_CSS}
       row.querySelector('.tu-pct').textContent = p >= 1 ? 'saving' : (p * 100).toFixed(0) + '%';
     }
 
-    async function uploadAttachment(file) {
+    async function uploadAttachment(file, tid) {
       if (!file || !currentProject) return;
-      const btn = document.querySelector('.term-attach-btn');
-      if (btn) btn.classList.add('busy');
+      tid = tid || focusedTermId;
+      const foot = termFootOf(tid);
+      const btn = foot ? foot.querySelector('.term-attach-btn') : null;
+      if (btn) btn.disabled = true;
       let name = file.name || ('image.' + ((file.type || 'image/png').split('/')[1] || 'png'));
-      showTermUpload(name, 0);
+      showTermUpload(name, 0, tid);
       try {
         const b64 = arrayBufferToBase64(await file.arrayBuffer());
         const d = await uploadWithProgress('/api/attachments/upload',
           { project: currentProject, name, data: b64 },
-          (p) => showTermUpload(name, p));
-        if (d.ok && d.path) { insertIntoTermInput(d.path); toast('Attached: ' + d.name); }
+          (p) => showTermUpload(name, p, tid));
+        if (d.ok && d.path) { insertIntoTermInput(d.path, tid); toast('Attached: ' + d.name); }
         else toast('Upload failed: ' + (d.error || '?'), 'error');
       } catch (err) { toast('Upload failed: ' + err.message, 'error'); }
       finally {
-        if (btn) btn.classList.remove('busy');
+        if (btn) btn.disabled = false;
         // Held briefly so a fast upload does not just flicker.
-        setTimeout(() => showTermUpload(name, null), 400);
+        setTimeout(() => showTermUpload(name, null, tid), 400);
       }
     }
-
-    // Auto-grow textarea + Ctrl+Enter to send
-    document.addEventListener('DOMContentLoaded', () => {
-      const ta = document.getElementById('term-input');
-      if (!ta) return;
-      // Shorter placeholder on phone-width screens (no Ctrl+Enter there).
-      const setInputPh = () => { ta.placeholder = window.innerWidth <= 768 ? 'Type here... (Press Send)' : 'Type here... (Ctrl+Enter or Send button)'; };
-      setInputPh();
-      window.addEventListener('resize', setInputPh);
-      ta.addEventListener('input', () => {
-        ta.style.height = 'auto';
-        ta.style.height = Math.min(ta.scrollHeight, 120) + 'px';
-      });
-      ta.addEventListener('focus', () => scrollFocusIntoView(document.getElementById('term-input-bar')));
-      ta.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-          e.preventDefault();
-          termSendInput();
-        }
-      });
-      const attachInput = document.getElementById('term-attach-input');
-      if (attachInput) attachInput.addEventListener('change', (e) => {
-        const file = e.target.files && e.target.files[0];
-        if (file) uploadAttachment(file);
-        e.target.value = ''; // allow re-selecting the same file
-      });
-    });
 
     // Back-compat alias: a few callers still say "fit the terminal".
     function fitTerminal() { fitAllTerms(); }
@@ -10683,17 +10997,22 @@ ${DS_CSS}
     // screen-reader text say more, since by then it is the network or the
     // server and not a blip.
     let reconnShowTimer = null, reconnSlowTimer = null, reconnBackTimer = null, reconnShown = false;
+    // The line is ds-reconn at the top bar's foot: a sweep while it tries (the one loop it has, and only while
+    // the state lasts), still red while this device is offline, green once when it is back, then hidden.
+    function reconnLine(cls) {
+      const line = $('#reconn-line');
+      if (!line) return;
+      const want = cls ? 'ds-reconn ' + cls : 'ds-reconn';
+      if (line.className !== want) line.className = want;
+      line.hidden = !cls;
+    }
     function reconnPaint(slow) {
       const offline = navigator.onLine === false;
-      const badge = $('#conn-badge'), line = $('#reconn-line'), say = $('#reconn-say');
+      const say = $('#reconn-say');
       const text = offline ? 'This device is offline.'
         : slow ? 'Still trying. Crundi may be restarting, or the network may be down.' : 'Reconnecting';
-      if (badge) {
-        badge.className = 'status-badge ' + (offline ? 'offline' : 'reconnecting');
-        badge.textContent = offline ? 'offline' : 'reconnecting';
-        badge.title = text;
-      }
-      if (line) line.className = offline ? 'on offline' : 'on';
+      shlSetConn(offline ? 'bad' : 'warn', text);
+      reconnLine(offline ? 'is-off' : 'is-busy');
       if (say && say.textContent !== text) say.textContent = text;
     }
     function reconnShow() {
@@ -10709,16 +11028,14 @@ ${DS_CSS}
     function reconnHide() {
       clearTimeout(reconnShowTimer); clearTimeout(reconnSlowTimer);
       reconnShowTimer = reconnSlowTimer = null;
-      const badge = $('#conn-badge'), line = $('#reconn-line'), say = $('#reconn-say');
-      if (badge) { badge.className = 'status-badge connected'; badge.textContent = 'connected'; badge.title = ''; }
+      const say = $('#reconn-say');
+      shlSetConn('ok', 'Connected to ' + location.host);
       if (!reconnShown) return;
       reconnShown = false;
-      // A moment of green, so the person who saw it go sees it come back.
-      if (line) {
-        line.className = 'back';
-        clearTimeout(reconnBackTimer);
-        reconnBackTimer = setTimeout(function () { line.className = ''; }, 1700);
-      }
+      // A moment of green, so the person who saw it go sees it come back; then the line is hidden.
+      reconnLine('is-back');
+      clearTimeout(reconnBackTimer);
+      reconnBackTimer = setTimeout(function () { reconnLine(''); }, 1700);
       if (say) say.textContent = 'Connected again.';
     }
     // Going offline or back online while the line is up changes what it says.
@@ -10864,7 +11181,7 @@ ${DS_CSS}
     function applyRoleToUi() {
       const collab = userRole === 'collaborator';
       document.body.classList.toggle('is-collab', collab);
-      { const vb = document.getElementById('voice-btn'); if (vb && collab) vb.classList.remove('on'); }
+      if (collab) shlTgForget();
       for (const b of $$('.tab-btn')) {
         const hide = collab && COLLAB_HIDDEN_TABS.indexOf(b.dataset.tab) >= 0;
         b.classList.toggle('collab-hide', hide);
@@ -10878,10 +11195,19 @@ ${DS_CSS}
       if (collab && COLLAB_HIDDEN_TABS.indexOf(currentTab) >= 0) switchTab('workbench');
       const push = document.getElementById('collab-push');
       const merge = document.getElementById('collab-merge');
-      if (push) push.classList.toggle('on', collab);
-      if (merge) merge.classList.toggle('on', collab);
+      if (push) push.hidden = !collab;
+      if (merge) merge.hidden = !collab;
       const appr = document.getElementById('approvals-btn');
-      if (appr && collab) appr.classList.remove('on');   // the inbox is the owner's
+      if (appr && collab) appr.hidden = true;   // the inbox is the owner's
+      // Cru is the owner's: for a collaborator the mark is the logo, not a button that does nothing.
+      const mark = document.getElementById('shl-mark');
+      if (mark) {
+        mark.classList.toggle('shl-mark--logo', collab);
+        if (collab) { mark.removeAttribute('data-action'); mark.setAttribute('role', 'img'); mark.tabIndex = -1; mark.title = 'Crundi'; mark.setAttribute('aria-label', 'Crundi'); }
+        else if (!mark.dataset.action) { mark.dataset.action = 'voice-open'; mark.removeAttribute('role'); mark.removeAttribute('tabindex'); shlMarkLabel(); }
+      }
+      shlTabsFit();
+      shlPhoneSync();
     }
 
     // ─── Crundi's inbox ───
@@ -10928,6 +11254,7 @@ ${DS_CSS}
         btn.title = ibx.unread ? 'Inbox: ' + ibx.unread + ' unread' : 'Inbox';
       }
       if (b) { b.textContent = ibx.unread > 99 ? '99+' : String(ibx.unread); b.style.display = ibx.unread > 0 ? '' : 'none'; }
+      shlInboxCount(ibx.supported && userRole !== 'collaborator' ? ibx.unread : 0);
       const sub = document.getElementById('ibx-sub');
       if (sub) sub.textContent = ibx.unread ? (ibx.unread + ' unread') : (ibx.threads.length ? 'All read' : '');
     }
@@ -11090,7 +11417,6 @@ ${DS_CSS}
       if (unread) ibxPost('/api/inbox/read', { thread: key }).then(() => ibxLoad()).catch(() => {});
     }
     function openInbox(itemId) {
-      if (typeof closeSidebar === 'function') closeSidebar();
       switchTab('inbox');
       ibxRender();
       ibxLoad().then(async () => {
@@ -11115,6 +11441,8 @@ ${DS_CSS}
     window.addEventListener('hashchange', ibxFromHash);
     function ibxOnEvent(d) {
       if (!d) return;
+      // A new message: its first line in the project name's place, once (Q9a).
+      if (d.item && userRole !== 'collaborator') shlFlash(d.item);
       if (typeof d.unread === 'number') { ibx.unread = d.unread; ibxBadge(); }
       // Coalesced: one answer can change several items at once.
       clearTimeout(ibx.timer);
@@ -11195,59 +11523,64 @@ ${DS_CSS}
       const n = approvalItems.length;
       // Hidden entirely at zero: a permanent icon that is usually grey teaches
       // you to stop looking at it.
-      btn.classList.toggle('on', n > 0 && userRole !== 'collaborator');
-      btn.classList.toggle('has', n > 0);
-      cnt.textContent = String(n);
-      if (!n) panel.classList.remove('open');
+      btn.hidden = !(n > 0 && userRole !== 'collaborator');
+      if (cnt.textContent !== String(n)) cnt.textContent = String(n);
+      btn.setAttribute('aria-label', n ? n + ' waiting on you' : 'Things waiting on you');
+      if (!n) shlApprClose();
+      shlPhoneSync();
       let h = '';
-      if (!n) h = '<div class="appr-empty">Nothing is waiting.</div>';
-      else h = '<div class="appr-bar"><span>' + n + ' waiting</span>'
-        + '<button data-action="appr-clear-all" title="Dismiss everything in this list">Clear all</button></div>';
+      // The rows in the system's look (F223): a pill for where it comes from, in sentence case, ds buttons.
+      const SRC = { secret: 'Secret', collab: 'Collaborator', kid: 'Kid mode', cru: 'Cru', chat: 'Chat' };
+      const B = (cls) => 'ds-btn ds-btn--sm' + (cls ? ' ' + cls : '');
+      if (!n) h = '<div class="shl-appr__empty">Nothing is waiting.</div>';
+      else h = '<div class="shl-appr__bar"><span>' + n + ' waiting</span>'
+        + '<button type="button" class="' + B('ds-btn--ghost') + '" data-action="appr-clear-all" title="Dismiss everything in this list">Clear all</button></div>';
       for (const it of approvalItems) {
         const who = it.name ? escHtml(it.name) + ' \u2014 ' : '';
-        h += '<div class="appr-item" data-appr="' + escHtml(it.id) + '">'
-          + '<div class="appr-head"><span class="appr-src ' + escHtml(it.source) + '">' + escHtml(it.source) + '</span>'
-          + '<span class="appr-title">' + who + escHtml(it.title || '') + '</span></div>';
-        if (it.project) h += '<div class="appr-detail" style="opacity:.7">' + escHtml(it.project) + '</div>';
-        if (it.detail) h += '<div class="appr-detail">' + escHtml(String(it.detail).slice(0, 1200)) + '</div>';
-        h += '<div class="appr-acts">';
+        const src = SRC[it.source] || String(it.source || '').replace(/^./, (c) => c.toUpperCase());
+        h += '<div class="shl-appr__it" data-appr="' + escHtml(it.id) + '">'
+          + '<div class="shl-appr__head"><span class="ds-pill shl-appr__src">' + escHtml(src) + '</span>'
+          + '<span class="shl-appr__t">' + who + escHtml(it.title || '') + '</span></div>';
+        if (it.project) h += '<div class="shl-appr__proj">' + escHtml(it.project) + '</div>';
+        if (it.detail) h += '<div class="shl-appr__detail">' + escHtml(String(it.detail).slice(0, 1200)) + '</div>';
+        h += '<div class="shl-appr__acts">';
         if (it.source === 'collab' && it.host) {
           // A website. Once is often not what you mean: allowing it for the
           // chat, or for this person from now on, saves the next wait.
-          h += '<button class="yes" data-action="appr-yes" data-id="' + escHtml(it.id) + '" title="Only this request">Allow once</button>'
-            + '<button class="yes" data-action="appr-yes-session" data-id="' + escHtml(it.id) + '" title="Until this chat closes">This session</button>'
-            + '<button class="yes" data-action="appr-yes-always" data-id="' + escHtml(it.id) + '" title="Add ' + escHtml(it.host) + ' to their allowed sites">Always</button>'
-            + '<button class="no" data-action="appr-no" data-id="' + escHtml(it.id) + '">Decline</button>';
+          h += '<button type="button" class="' + B() + '" data-action="appr-yes" data-id="' + escHtml(it.id) + '" title="Only this request">Allow once</button>'
+            + '<button type="button" class="' + B() + '" data-action="appr-yes-session" data-id="' + escHtml(it.id) + '" title="Until this chat closes">This session</button>'
+            + '<button type="button" class="' + B() + '" data-action="appr-yes-always" data-id="' + escHtml(it.id) + '" title="Add ' + escHtml(it.host) + ' to their allowed sites">Always</button>'
+            + '<button type="button" class="' + B() + '" data-action="appr-no" data-id="' + escHtml(it.id) + '">Decline</button>';
         } else if (it.source === 'collab' && it.kind === 'command') {
           // A command you asked for in a collaborator's chat. Runs outside the
           // sandbox; the output goes to their chat.
-          h += '<button class="yes" data-action="appr-yes" data-id="' + escHtml(it.id) + '" title="Runs outside the sandbox as the server user; the output goes to their chat">Run</button>'
-            + '<button class="no" data-action="appr-no" data-id="' + escHtml(it.id) + '">Decline</button>';
+          h += '<button type="button" class="' + B() + '" data-action="appr-yes" data-id="' + escHtml(it.id) + '" title="Runs outside the sandbox as the server user; the output goes to their chat">Run</button>'
+            + '<button type="button" class="' + B() + '" data-action="appr-no" data-id="' + escHtml(it.id) + '">Decline</button>';
         } else if (it.source === 'collab' && it.kind === 'tool') {
           // Any other permission from a collaborator's chat: once, or for the
           // rest of that chat (the CLI keeps the rule until the chat closes).
-          h += '<button class="yes" data-action="appr-yes" data-id="' + escHtml(it.id) + '" title="Only this request">Allow once</button>'
-            + '<button class="yes" data-action="appr-yes-session" data-id="' + escHtml(it.id) + '" title="Allow this kind of request until the chat closes">This session</button>'
-            + '<button class="no" data-action="appr-no" data-id="' + escHtml(it.id) + '">Decline</button>';
+          h += '<button type="button" class="' + B() + '" data-action="appr-yes" data-id="' + escHtml(it.id) + '" title="Only this request">Allow once</button>'
+            + '<button type="button" class="' + B() + '" data-action="appr-yes-session" data-id="' + escHtml(it.id) + '" title="Allow this kind of request until the chat closes">This session</button>'
+            + '<button type="button" class="' + B() + '" data-action="appr-no" data-id="' + escHtml(it.id) + '">Decline</button>';
         } else if (it.source === 'collab') {
-          h += '<button class="yes" data-action="appr-yes" data-id="' + escHtml(it.id) + '">Approve</button>'
-            + '<button class="no" data-action="appr-no" data-id="' + escHtml(it.id) + '">Decline</button>';
+          h += '<button type="button" class="' + B() + '" data-action="appr-yes" data-id="' + escHtml(it.id) + '">Approve</button>'
+            + '<button type="button" class="' + B() + '" data-action="appr-no" data-id="' + escHtml(it.id) + '">Decline</button>';
         } else if (it.source === 'kid' || it.source === 'cru') {
           // Kid Cru asking the parent, or Cru asking from a wake-up: each answer the question offers.
-          h += (it.choices || []).map(function (c) { return '<button class="' + (c.id === 'no' ? 'no' : 'yes') + '" data-action="' + (it.source === 'cru' ? 'appr-cru' : 'appr-kid') + '" data-id="' + escHtml(it.id) + '" data-choice="' + escHtml(c.id) + '">' + escHtml(c.label) + '</button>'; }).join('');
+          h += (it.choices || []).map(function (c) { return '<button type="button" class="' + B() + '" data-action="' + (it.source === 'cru' ? 'appr-cru' : 'appr-kid') + '" data-id="' + escHtml(it.id) + '" data-choice="' + escHtml(c.id) + '">' + escHtml(c.label) + '</button>'; }).join('');
         } else if (it.source === 'chat') {
           // Answered in the chat, where the full input and the always-allow
           // choice live. Duplicating that here would mean two half-answers.
-          h += '<button class="go" data-action="appr-goto" data-sid="' + escHtml(it.sessionId || '')
+          h += '<button type="button" class="' + B('ds-btn--primary') + '" data-action="appr-goto" data-sid="' + escHtml(it.sessionId || '')
             + '" data-proj="' + escHtml(it.project || '') + '">Open the chat</button>';
         } else {
-          h += '<button class="go" data-action="appr-goto-secrets">Open secrets</button>';
+          h += '<button type="button" class="' + B('ds-btn--primary') + '" data-action="appr-goto-secrets">Open secrets</button>';
         }
         // Everything can be dismissed. A chat card only leaves this list (it is
         // still answerable in its chat); anything that exists only here — a
         // secret request, a collaborator request — is declined, so nothing is
         // left waiting on an answer that can no longer be given.
-        h += '<button class="dismiss" data-action="appr-dismiss" data-id="' + escHtml(it.id) + '" data-src="' + escHtml(it.source) + '"'
+        h += '<button type="button" class="' + B('ds-btn--ghost') + '" data-action="appr-dismiss" data-id="' + escHtml(it.id) + '" data-src="' + escHtml(it.source) + '"'
           + ' title="' + (it.source === 'chat' ? 'Hide here; still answerable in the chat' : 'Decline and remove') + '">Dismiss</button>';
         h += '</div></div>';
       }
@@ -11287,12 +11620,105 @@ ${DS_CSS}
       } catch (e) { toast('That could not be applied', 'error'); }
     }
 
+    // The panel of things waiting on you: a dialog under its button on the desktop, a sheet on the phone.
+    // A trigger says whether its sheet is open (aria-expanded), whatever closes the sheet (a row, the scrim, Esc,
+    // a drag, Back): it watches the sheet's hidden attribute, set once per sheet.
+    function shlSheetTrigger(sheet, trigger) {
+      if (!sheet || !trigger) return;
+      trigger.setAttribute('aria-expanded', 'true');
+      if (sheet.__shlTrig) { sheet.__shlTrig.t = trigger; return; }
+      const box = sheet.__shlTrig = { t: trigger };
+      if (window.MutationObserver) new MutationObserver(() => { if (sheet.hidden && box.t) box.t.setAttribute('aria-expanded', 'false'); })
+        .observe(sheet, { attributes: true, attributeFilter: ['hidden'] });
+    }
+    // The panel of things waiting on you: a dialog under its button on the desktop (Esc closes it, focus goes in
+    // when it opens and back to the button when it closes), a sheet on the phone.
+    function shlApprOpen(trigger) {
+      const panel = document.getElementById('appr-panel');
+      const btn = document.getElementById('approvals-btn');
+      if (!panel) return;
+      if (isPhone()) {
+        const sh = shlSheet('shl-appr-sheet', 'Things waiting on you');
+        const slot = sh.querySelector('.shl-sheet__body');
+        if (panel.parentNode !== slot) slot.appendChild(panel);
+        panel.hidden = false;
+        CrundiDS.openSheet(sh);
+        if (btn && !btn.hidden) shlSheetTrigger(sh, btn);
+        return;
+      }
+      if (panel.parentNode !== document.body) document.body.appendChild(panel);
+      if (!panel.hidden) { shlApprClose(); return; }
+      panel.hidden = false;
+      const at = trigger || btn;
+      if (at) {
+        at.setAttribute('aria-expanded', 'true');
+        const r = at.getBoundingClientRect();
+        panel.style.top = Math.round(r.bottom + 4) + 'px';
+        panel.style.right = Math.max(8, Math.round(document.documentElement.clientWidth - r.right)) + 'px';
+      }
+      if (!panel.hasAttribute('tabindex')) panel.tabIndex = -1;
+      const first = panel.querySelector('button, [href], input, select, textarea');
+      (first || panel).focus();
+      document.addEventListener('pointerdown', shlApprOutside, true);
+      document.addEventListener('keydown', shlApprKey, true);
+    }
+    function shlApprKey(e) {
+      if (e.key !== 'Escape') return;
+      e.preventDefault(); e.stopPropagation();
+      shlApprClose(true);
+    }
+    function shlApprOutside(e) {
+      const panel = document.getElementById('appr-panel'), btn = document.getElementById('approvals-btn');
+      if (panel && panel.contains(e.target)) return;
+      if (btn && btn.contains(e.target)) return;
+      shlApprClose(false);
+    }
+    function shlApprClose(giveBack) {
+      document.removeEventListener('pointerdown', shlApprOutside, true);
+      document.removeEventListener('keydown', shlApprKey, true);
+      const panel = document.getElementById('appr-panel');
+      const btn = document.getElementById('approvals-btn');
+      if (btn) btn.setAttribute('aria-expanded', 'false');
+      const sh = document.getElementById('shl-appr-sheet');
+      if (sh && !sh.hidden) { CrundiDS.closeSheet(); return; }
+      if (!panel || panel.parentNode !== document.body || panel.hidden) return;
+      const inside = panel.contains(document.activeElement);
+      panel.hidden = true;
+      // Back to the button: by Esc, or when the focus was in the panel (its last item was just answered).
+      if (btn && !btn.hidden && (giveBack !== false || inside)) btn.focus();
+    }
+
     // ─── A collaborator's own actions ───
 
+    // Push and Ask to merge ask first in the system's dialog (a sheet on the phone), not the browser's prompt(),
+    // which blocked the page (F230). Ask to merge has a field for a note to the owner; it may stay empty.
+    function shlCollabAsk(kind, btn) {
+      if (!collabInfo || !window.CrundiDS) return;
+      const merge = kind === 'merge';
+      const sh = shlSheet('shl-collab-ask', merge ? 'Ask the owner to merge' : 'Push your branch');
+      sh.classList.add('shl-sheet--dialog', 'shl-ask');
+      const body = sh.querySelector('.shl-sheet__body');
+      body.innerHTML = '<div class="shl-ask__why ds-t-desc">' + (merge
+          ? 'The owner gets your request with your note, and merges your branch when it is ready.'
+          : 'Your branch goes up so the owner can see your work. Nothing is merged.') + '</div>'
+        + (merge ? '<div class="ds-composer shl-ask__comp"><textarea class="ds-composer__text" maxlength="2000" placeholder="Anything the owner should know before merging? (optional)" aria-label="A note for the owner"></textarea></div>' : '')
+        + '<div class="shl-ask__row"><button type="button" class="ds-btn ds-btn--ghost" data-action="shl-close">Cancel</button>'
+        + '<button type="button" class="ds-btn ds-btn--primary shl-ask__go">' + ic(merge ? 'git-branch' : 'upload') + (merge ? 'Ask to merge' : 'Push') + '</button></div>';
+      const go = body.querySelector('.shl-ask__go'), box = body.querySelector('textarea');
+      go.addEventListener('click', () => {
+        const note = box ? box.value : '';
+        CrundiDS.closeSheet();
+        if (merge) collabAskMerge(btn, note); else collabPush(btn);
+      });
+      if (box) box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); go.click(); } });
+      CrundiDS.openSheet(sh);
+      if (btn) shlSheetTrigger(sh, btn);
+      requestAnimationFrame(() => { try { (box || go).focus(); } catch { /* not yet */ } });
+    }
     async function collabPush(btn) {
       if (!collabInfo) return;
       const proj = (collabInfo.projects && collabInfo.projects[0]) || currentProject;
-      btn.classList.add('busy');
+      if (btn) btn.setAttribute('aria-busy', 'true');
       try {
         const r = await apiFetch('/api/collab/push', {
           method: 'POST', body: JSON.stringify({ project: currentProject || proj }),
@@ -11300,14 +11726,12 @@ ${DS_CSS}
         if (r.ok) toast('Pushed ' + r.branch, 'success');
         else toast(r.error || 'Push failed', 'error');
       } catch (e) { toast('Push failed', 'error'); }
-      btn.classList.remove('busy');
+      if (btn) btn.removeAttribute('aria-busy');
     }
 
-    async function collabAskMerge(btn) {
+    async function collabAskMerge(btn, msg) {
       if (!collabInfo) return;
-      const msg = prompt('Anything the owner should know before merging?') ;
-      if (msg === null) return;   // cancelled, as opposed to deliberately blank
-      btn.classList.add('busy');
+      if (btn) btn.setAttribute('aria-busy', 'true');
       try {
         const r = await apiFetch('/api/collab/request', {
           method: 'POST',
@@ -11316,7 +11740,7 @@ ${DS_CSS}
         if (r.ok) toast('Sent to the owner', 'success');
         else toast(r.error || 'Could not send that', 'error');
       } catch (e) { toast('Could not send that', 'error'); }
-      btn.classList.remove('busy');
+      if (btn) btn.removeAttribute('aria-busy');
     }
 
     function applyState(state) {
@@ -11341,6 +11765,8 @@ ${DS_CSS}
       renderProjects();
       // Status dots/badges update in place every push (cheap, no focus loss).
       updateLiveCellHeads();
+      // The phone's strip follows the same dots and titles (it compares before it writes).
+      shlStripSync();
       // Only rebuild the grid when the terminal SET/layout actually changes -
       // NOT for agent-status changes (working<->done), which are excluded from
       // the signature so a rebuild cannot re-parent cells and steal typing focus.
@@ -11489,36 +11915,18 @@ ${DS_CSS}
       window.addEventListener('pageshow', onResume); // bfcache restore
     }
 
-    // ─── Sidebar ───
-    function toggleSidebar() {
-      const sb = $('#sidebar');
-      const ov = $('#sidebar-overlay');
-      sb.classList.toggle('open');
-      ov.classList.toggle('visible');
-    }
 
-    function closeSidebar() {
-      $('#sidebar').classList.remove('open');
-      $('#sidebar-overlay').classList.remove('visible');
-    }
-
-    // Desktop: collapse the projects panel to a compact initial-avatar rail.
-    function toggleSidebarCollapse() {
-      const sb = $('#sidebar'); if (!sb) return;
-      const collapsed = sb.classList.toggle('collapsed');
-      const btn = $('.sidebar-collapse');
-      if (btn) btn.title = collapsed ? 'Expand panel' : 'Collapse panel';
-      try { localStorage.setItem('crundi_sidebar_collapsed', collapsed ? '1' : '0'); } catch { /* ignore */ }
-      // Terminals refit once the panel finishes its width transition.
-      setTimeout(fitAllTerms, 240);
-    }
-    function applyStoredSidebarCollapsed() {
-      const sb = $('#sidebar'); if (!sb) return;
-      let collapsed = false;
-      try { collapsed = localStorage.getItem('crundi_sidebar_collapsed') === '1'; } catch { /* ignore */ }
-      sb.classList.toggle('collapsed', collapsed);
-      const btn = $('.sidebar-collapse');
-      if (btn) btn.title = collapsed ? 'Expand panel' : 'Collapse panel';
+    // The back button (a phone's, or the browser's) closes the shell's top layer first: a menu, a sheet, the
+    // jump list, the usage history or the panel of things waiting on you.
+    function shlBackClose() {
+      if (shlJump && shlJump.isOpen && shlJump.isOpen()) { shlJump.close(); return true; }
+      if (document.querySelector('.ds-menu.is-open')) { CrundiDS.closeMenu(); return true; }
+      if (document.querySelector('.ds-sheet.is-open')) { CrundiDS.closeSheet(); return true; }
+      const ap = document.getElementById('appr-panel');
+      if (ap && !ap.hidden && ap.parentNode === document.body) { shlApprClose(); return true; }
+      const um = document.getElementById('usage-modal');
+      if (um && um.classList.contains('visible')) { closeUsageModal(); return true; }
+      return false;
     }
 
     // ─── Add Project Modal ───
@@ -11665,16 +12073,17 @@ ${DS_CSS}
       widgetsOn();
       const bar = $('#tab-bar');
       if (!bar) return;
-      bar.classList.add('visible');
       const global = !currentProject;
       bar.classList.toggle('global-only', global);
-      $$('.tab-btn').forEach(b => {
+      $$('#tab-bar .tab-btn').forEach(b => {
         const ok = !global || GLOBAL_TABS.indexOf(b.dataset.tab) >= 0;
         b.style.display = ok ? '' : 'none';
       });
       // Stranded on a tab that just became meaningless — fall back to Info,
       // which is the one that explains the state you are in.
       if (global && GLOBAL_TABS.indexOf(currentTab) < 0) switchTab('info');
+      shlTabsFit();
+      shlPhoneSync();
     }
 
     // Is the person typing in a field (Cru's box, a chat's composer, a form)?
@@ -11703,8 +12112,11 @@ ${DS_CSS}
       if (currentTab === 'workers' && tab !== 'workers' && workersView) workersView.hide();
       if (currentTab === 'factories' && tab !== 'factories' && factoriesView) factoriesView.hide();
       currentTab = tab;
-      $$('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+      $$('#tab-bar .tab-btn').forEach(b => { const on = b.dataset.tab === tab; b.classList.toggle('active', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
       $$('.tab-panel').forEach(p => p.classList.toggle('visible', p.dataset.panel === tab));
+      // The open tab never folds into More, and the phone's bottom bar and strip follow it.
+      shlTabsFit();
+      shlPhoneSync();
       if (tab === 'workbench') { renderTermGrid(); setTimeout(() => { fitAllTerms(); if (typingElsewhere()) return; const v = focusedTermId && termViews.get(focusedTermId); if (v) v.term.focus(); }, 30); }
       if (tab === 'services') loadServices();
       if (tab === 'docker') loadDockerTab();
@@ -11724,6 +12136,395 @@ ${DS_CSS}
       if (tab === 'info') renderInfo();
       if (tab === 'settings') renderSettings();
       ensureStatsPolling();
+    }
+
+    // While the on-screen keyboard is up (a field has focus on the phone) the bottom bar steps aside.
+    // The keyboard is taken to be up when the visual viewport is well short of the tallest it has been at this
+    // width (spec 3.8, as the keyboard room rule): a focused field alone (a terminal taking focus, a hardware
+    // keyboard) does not hide the bar, and the bar comes back as soon as the viewport does.
+    function shlWatchKeyboard() {
+      const vv = window.visualViewport;
+      const app = document.getElementById('app');
+      if (!vv || !app) return;
+      let baseW = 0, baseH = 0;
+      const check = () => {
+        const w = Math.round(vv.width);
+        if (w !== baseW) { baseW = w; baseH = vv.height; }
+        if (vv.height > baseH) baseH = vv.height;
+        const up = isPhone() && vv.height < baseH - 120;
+        if (app.classList.contains('shl-kb') !== up) app.classList.toggle('shl-kb', up);
+      };
+      vv.addEventListener('resize', check);
+      check();
+    }
+
+    // ─── Tabs fold into More (docs/build/redesign-2.md 3.5) ───
+    // When the tabs do not fit, This server's fold first from the right (Settings first), then the project's from
+    // the right (Schedule ... Git). Workbench, "+" and the open tab never fold (the open one keeps its place and
+    // the next one folds instead). Measured on a resize of the bar (one ResizeObserver) and when a tab's mark
+    // changes, never on a timer.
+    const SHL_FOLD_ORDER = ['settings', 'secrets', 'info', 'browsers', 'workers', 'homepool', 'docker', 'services',
+      'schedule', 'factories', 'widgets', 'media', 'mindmap', 'notes', 'kanban', 'files', 'git'];
+    let shlTabsRO = null;
+    function shlTabAvailable(b) {
+      if (!b || b.style.display === 'none') return false;
+      if (b.classList.contains('dk-absent')) return false;
+      if (b.classList.contains('collab-hide') && document.body.classList.contains('is-collab')) return false;
+      return true;
+    }
+    // Widths are measured once and cached (each tab, the group's label, More); a full measure only when a tab's
+    // mark changed (shlTabsFit(true)) or a tab has never been measured.
+    const shlTabW = {};
+    function shlTabsFit(full) {
+      const bar = $('#tab-bar'), more = $('#shl-tabs-more'), grp = $('#shl-tabs-grp');
+      if (!bar || !more) return;
+      if (!shlTabsRO && window.ResizeObserver) { shlTabsRO = new ResizeObserver(() => shlTabsFit()); shlTabsRO.observe(bar); }
+      const tabs = [...bar.querySelectorAll('.tab-btn[data-tab]')];
+      const setFold = (b, on) => { if (b.classList.contains('shl-folded') !== on) b.classList.toggle('shl-folded', on); };
+      const setHidden = (el, on) => { if (el && el.hidden !== on) el.hidden = on; };
+      if (isPhone() || bar.clientWidth === 0) { tabs.forEach(b => setFold(b, false)); setHidden(more, true); setHidden(grp, false); shlMoreMarks(); return; }
+      const avail = tabs.filter(shlTabAvailable);
+      const width = (el) => el.getBoundingClientRect().width + 2;      // 2: the bar's gap
+      if (full || avail.some(b => !shlTabW[b.dataset.tab]) || !shlTabW.__grp || !shlTabW.__more) {
+        tabs.forEach(b => setFold(b, false));
+        setHidden(grp, false); setHidden(more, false);
+        avail.forEach(b => { shlTabW[b.dataset.tab] = width(b); });
+        if (grp) shlTabW.__grp = width(grp);
+        shlTabW.__more = width(more);
+      }
+      // What never folds and is not a tab: "+" and the desktop app's Browser toggle, when they show.
+      const fixed = [...bar.children].filter(c => !c.classList.contains('tab-btn') && c !== grp && c !== more && !c.classList.contains('shl-tabs__sp') && c.offsetParent !== null)
+        .reduce((a, c) => a + width(c), 0);
+      const room = bar.clientWidth - 24;
+      const server = avail.filter(b => b.dataset.grp === 'server');
+      let used = fixed + avail.reduce((a, b) => a + shlTabW[b.dataset.tab], 0) + (server.length ? shlTabW.__grp || 0 : 0);
+      const folded = new Set();
+      if (used > room) {
+        used += shlTabW.__more;
+        let serverLeft = server.length;
+        for (const name of SHL_FOLD_ORDER) {
+          if (used <= room) break;
+          const b = avail.find(x => x.dataset.tab === name);
+          if (!b || b.dataset.tab === currentTab) continue;
+          folded.add(b);
+          used -= shlTabW[name];
+          // The group's label and divider go with the last of its tabs, and give their room back.
+          if (b.dataset.grp === 'server' && --serverLeft === 0) used -= shlTabW.__grp || 0;
+        }
+      }
+      tabs.forEach(b => setFold(b, folded.has(b)));
+      setHidden(more, !folded.size);
+      setHidden(grp, !server.some(b => !folded.has(b)));
+      // More stays inside the bar: if the bar still overflows (a width measured before a font or a mark settled),
+      // the next tab in the order folds too, until it fits. Each read follows the writes once; no timer.
+      for (const name of SHL_FOLD_ORDER) {
+        if (bar.scrollWidth <= bar.clientWidth + 1) break;
+        const b = avail.find(x => x.dataset.tab === name);
+        if (!b || folded.has(b) || b.dataset.tab === currentTab) continue;
+        folded.add(b);
+        setFold(b, true);
+        setHidden(more, false);
+        setHidden(grp, !server.some(x => !folded.has(x)));
+      }
+      shlMoreMarks();
+    }
+    // The More tab is pressed while the open tab is one of those it holds.
+    // It also carries a mark while a tab it holds has one (a count, or the update dot), so a folded mark is seen.
+    function shlMoreMarks() {
+      const more = $('#shl-tabs-more'); if (!more) return;
+      const b = document.querySelector('#tab-bar .tab-btn[data-tab="' + currentTab + '"]');
+      const inside = !!(b && b.classList.contains('shl-folded'));
+      if (more.classList.contains('is-on') !== inside) more.classList.toggle('is-on', inside);
+      if (more.getAttribute('aria-selected') !== String(inside)) more.setAttribute('aria-selected', inside ? 'true' : 'false');
+      const marks = [...document.querySelectorAll('#tab-bar .tab-btn.shl-folded')].filter(shlTabAvailable)
+        .map(t => ({ label: (t.querySelector('.tab-label') || {}).textContent || t.dataset.tab, m: shlTabMark(t) }))
+        .filter(x => x.m.value || x.m.valueHtml);
+      const dot = document.getElementById('shl-more-mark');
+      if (dot) {
+        const cls = marks.some(x => x.m.value) ? 'ds-dot ds-dot--warn shl-tab__dot' : 'ds-dot ds-dot--ok shl-tab__dot';
+        if (dot.className !== cls) dot.className = cls;
+        if (dot.hidden !== !marks.length) dot.hidden = !marks.length;
+      }
+      const title = 'More tabs' + (marks.length ? ': ' + marks.map(x => x.label + (x.m.value ? ' ' + x.m.value : ', update available')).join('; ') : '');
+      if (more.title !== title) { more.title = title; more.setAttribute('aria-label', title); }
+    }
+    function shlTabMark(b) {
+      const n = b.querySelector('.shl-tab__n');
+      if (n && n.style.display !== 'none' && n.textContent) return { value: n.textContent };
+      const dot = b.querySelector('.shl-tab__dot');
+      if (dot && dot.style.display !== 'none') return { valueHtml: '<span class="ds-mi__value"><span class="ds-dot ds-dot--ok" title="Update available"></span></span>' };
+      return {};
+    }
+    function shlTabRow(b) {
+      const label = (b.querySelector('.tab-label') || {}).textContent || b.dataset.tab;
+      const icon = b.querySelector('svg') ? b.querySelector('svg').outerHTML : '';
+      return Object.assign({ iconHtml: icon, title: label, act: 'shl-tab', data: { tab: b.dataset.tab }, radio: currentTab === b.dataset.tab, tip: b.title }, shlTabMark(b));
+    }
+    function shlTabsMoreMenu(trigger) {
+      const tabs = [...document.querySelectorAll('#tab-bar .tab-btn.shl-folded')].filter(shlTabAvailable);
+      const proj = tabs.filter(b => b.dataset.grp === 'project'), srv = tabs.filter(b => b.dataset.grp === 'server');
+      const rows = proj.map(shlTabRow);
+      if (srv.length) { if (rows.length) rows.push({ sep: true }); rows.push({ group: 'This server' }); rows.push(...srv.map(shlTabRow)); }
+      shlOpenRows(trigger, 'shl-more-menu', { rows, align: 'end', label: 'More tabs' });
+    }
+    // The tabs' marks (Factories' and Secrets' counts, Settings' update dot) change their width: fit again.
+    function shlWatchTabMarks() {
+      if (!window.MutationObserver) return;
+      const docker = document.querySelector('#tab-bar .tab-btn[data-tab="docker"]');
+      let dkWas = docker ? docker.classList.contains('dk-absent') : false;
+      // A mark's count or dot changes a tab's width: measure again. Docker's tab counts only when it comes or
+      // goes (dk-absent), not when the fit itself writes its classes. What the fit queues is taken away, so it
+      // never feeds itself.
+      const mo = new MutationObserver((recs) => {
+        const dk = docker ? docker.classList.contains('dk-absent') : false;
+        const marks = recs.some(r => r.target !== docker);
+        if (!marks && dk === dkWas) return;
+        dkWas = dk;
+        shlTabsFit(marks);
+        shlPhoneSync();
+        mo.takeRecords();
+      });
+      ['factory-badge', 'secret-badge', 'update-badge'].forEach(id => { const el = document.getElementById(id); if (el) mo.observe(el, { attributes: true, attributeFilter: ['style'], childList: true, characterData: true, subtree: true }); });
+      if (docker) mo.observe(docker, { attributes: true, attributeFilter: ['class'] });
+    }
+
+    // ─── The phone shell (docs/build/redesign-2.md 3.8) ───
+    // Under 640: the open-panels strip over the Workbench, one panel at a time (or all stacked), the bottom bar
+    // (Workbench, Kanban, Git, Inbox, More), the More sheet and the Workbench sheet. Each is drawn when what it
+    // shows changes (a tab, a panel, a count), never on a clock.
+    let shlInboxN = 0;
+    function shlInboxCount(n) {
+      shlInboxN = Math.max(0, Number(n) || 0);
+      const el = document.getElementById('shl-nav-inbox-n');
+      if (!el) return;
+      const t = shlInboxN > 99 ? '99+' : String(shlInboxN);
+      if (el.textContent !== t) el.textContent = t;
+      el.hidden = !shlInboxN;
+      const it = el.closest('.ds-nav__it');
+      if (it) it.setAttribute('aria-label', shlInboxN ? 'Inbox, ' + shlInboxN + ' unread' : 'Inbox');
+    }
+    function shlNavCurrent() {
+      return ['workbench', 'kanban', 'git', 'inbox'].indexOf(currentTab) >= 0 ? currentTab : 'more';
+    }
+    function shlPhoneSync() {
+      const nav = document.getElementById('shl-nav');
+      if (nav) {
+        const cur = shlNavCurrent();
+        nav.querySelectorAll('.ds-nav__it').forEach(b => {
+          const on = b.dataset.shlNav === cur;
+          if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+          // Only what this person has: a collaborator has no Git tab and no inbox (both the owner's).
+          const which = b.dataset.shlNav;
+          const tab = document.querySelector('#tab-bar .tab-btn[data-tab="' + which + '"]');
+          const off = which === 'inbox' ? (userRole === 'collaborator' || !ibx.supported)
+            : (which === 'git' || which === 'kanban') ? !!(tab && (tab.classList.contains('collab-hide') && document.body.classList.contains('is-collab'))) : false;
+          if (b.hidden !== off) b.hidden = off;
+        });
+      }
+      shlStripSync();
+      const more = document.getElementById('shl-more');
+      if (more && !more.hidden && more.classList.contains('is-open')) shlMoreDraw(more);
+    }
+    function shlNavGo(which) {
+      if (which === 'more') { shlMoreSheet(); return; }
+      if (which === 'inbox') { openInbox(''); return; }
+      const b = document.querySelector('#tab-bar .tab-btn[data-tab="' + which + '"]');
+      if (which !== 'workbench' && (!currentProject || !shlTabAvailable(b))) { shlPhoneProjects(); return; }
+      switchTab(which);
+    }
+
+    // The strip: a chip per open panel of this project, in layout order; the one shown is selected. Tapping a chip
+    // shows its panel (One at a time scrolls to its column; All stacked scrolls to it). At its end "…" opens
+    // the Workbench sheet.
+    function shlCellTitle(cell) {
+      const k = cell.dataset.cellkey || '';
+      if (k.indexOf('live:') === 0) {
+        const t = terminals.find(x => 'live:' + x.id === k);
+        return { title: (t && t.title) || (cell.dataset.chat ? 'Chat' : 'Terminal'), st: t ? (t.kind === 'parked' ? 'parked' : t.status === 'exited' ? '' : (t.agentState === 'needs-input' ? 'input' : t.agentState === 'working' ? 'working' : t.agentState === 'waiting' ? 'waiting' : 'running')) : '' };
+      }
+      const titleEl = cell.querySelector('.term-head .ds-ph__title, .term-head .term-title');
+      return { title: (titleEl && titleEl.textContent) || 'Panel', st: '' };
+    }
+    // The workbench's panels in layout order, each with its key: a panel's cell, and an empty pane of the mosaic
+    // (Split right or down makes one) as 'leaf:<id>', "Empty pane" in the strip (as its Remove pane says; "New panel"
+    // is a launcher's title), so it is never out of reach (F237, F251).
+    function shlPanelEls() {
+      const out = [];
+      document.querySelectorAll('#term-grid .term-cell[data-cellkey], #term-grid .mosaic-leaf[data-leaf-id]').forEach((el) => {
+        if (el.classList.contains('mosaic-leaf')) { if (!el.querySelector('.term-cell[data-cellkey]')) out.push({ key: 'leaf:' + el.dataset.leafId, el }); return; }
+        out.push({ key: el.dataset.cellkey, el });
+      });
+      return out;
+    }
+    function shlPanelEl(key) {
+      if (String(key).indexOf('leaf:') === 0) return document.querySelector('#term-grid .mosaic-leaf[data-leaf-id="' + CSS.escape(String(key).slice(5)) + '"]');
+      return document.querySelector('#term-grid .term-cell[data-cellkey="' + CSS.escape(String(key)) + '"]');
+    }
+    let shlShownKey = '';
+    // A narrow desktop (641 to 1024, F176, F224): the workbench never scrolls sideways and no panel is cut off. When
+    // its columns cannot each have 360, the columns that do not fit drop out of view, the shown panel's column
+    // always among those kept, and the open-panels strip lists every panel, so a dropped one is a tap away (its
+    // chip brings its column in). Wider than 1024 the mosaic is as it was; the phone has its own form.
+    const SHL_PANEL_MIN = 360, SHL_NARROW_MAX = 1024;
+    let shlNarrowFrom = 0, shlNarrowOn = false, shlNarrowKeys = null;
+    function shlNarrowFit() {
+      const grid = document.getElementById('term-grid');
+      if (!grid) return false;
+      const root = grid.firstElementChild;
+      const can = !isPhone() && window.innerWidth <= SHL_NARROW_MAX && currentTab === 'workbench' && grid.classList.contains('mosaic')
+        && !!root && root.classList.contains('mosaic-split') && root.classList.contains('row') && !document.body.classList.contains('has-pane-full');
+      const kids = root ? [...root.children] : [];
+      const cols = can ? kids.filter(c => !c.classList.contains('mosaic-gutter')) : [];
+      const n = Math.max(1, Math.floor((grid.clientWidth - 12 + 7) / (SHL_PANEL_MIN + 7)));
+      const drop = can && grid.clientWidth > 0 && cols.length > n;
+      // A panel just added is the one to show, as on the phone: it would otherwise open out of view.
+      const panels = shlPanelEls(), keys = panels.map(x => x.key);
+      if (shlNarrowKeys && can) { const fresh = keys.filter(k => !shlNarrowKeys.has(k)); if (fresh.length && fresh.length < keys.length) shlShownKey = fresh[fresh.length - 1]; }
+      shlNarrowKeys = new Set(keys);
+      if (drop) {
+        const keyOf = (c) => { const x = panels.find(pp => c.contains(pp.el)); return x ? x.key : ''; };
+        const shownEl = shlShownKey ? shlPanelEl(shlShownKey) : null;
+        let want = shownEl ? cols.findIndex(c => c.contains(shownEl)) : -1;
+        if (want < 0) { want = cols.findIndex(c => c.querySelector('.term-cell.focused')); if (want < 0) want = 0; shlShownKey = keyOf(cols[want]) || shlShownKey; }
+        let a = Math.max(0, Math.min(shlNarrowFrom, cols.length - n));
+        if (want < a) a = want; else if (want > a + n - 1) a = want - n + 1;
+        shlNarrowFrom = a;
+        cols.forEach((c, i) => { const off = i < a || i >= a + n; if (c.classList.contains('shl-dropped') !== off) c.classList.toggle('shl-dropped', off); });
+        // A divider shows only between two columns that are both in view.
+        let ci = -1;
+        kids.forEach((k) => {
+          if (!k.classList.contains('mosaic-gutter')) { ci++; return; }
+          const off = ci < a || ci + 1 > a + n - 1;
+          if (k.classList.contains('shl-dropped') !== off) k.classList.toggle('shl-dropped', off);
+        });
+      } else {
+        grid.querySelectorAll('.shl-dropped').forEach(el => el.classList.remove('shl-dropped'));
+      }
+      if (grid.classList.contains('shl-narrow') !== drop) grid.classList.toggle('shl-narrow', drop);
+      shlNarrowOn = drop;
+      if (!grid.__shlNarrowObs && window.ResizeObserver) {
+        // Told by the layout when the workbench changes width (a window, the names list): never on a timer.
+        let w = grid.clientWidth;
+        grid.__shlNarrowObs = new ResizeObserver(() => { if (Math.abs(grid.clientWidth - w) < 2) return; w = grid.clientWidth; shlStripSync(); });
+        grid.__shlNarrowObs.observe(grid);
+      }
+      return drop;
+    }
+    function shlStripSync() {
+      const strip = document.getElementById('shl-strip');
+      if (!strip) return;
+      const narrow = shlNarrowFit();
+      const show = (isPhone() || narrow) && !!currentProject && currentTab === 'workbench';
+      if (strip.hidden === show) strip.hidden = !show;
+      if (!show) return;
+      const panels = shlPanelEls();
+      if (!panels.some(x => x.key === shlShownKey)) shlShownKey = panels[0] ? panels[0].key : '';
+      const items = panels.map(x => x.el.classList.contains('mosaic-leaf') ? { key: x.key, title: 'Empty pane', st: '' } : Object.assign({ key: x.key }, shlCellTitle(x.el)));
+      const sig = items.map(i => i.key + '|' + i.title + '|' + i.st).join('\\u0001') + '|' + shlShownKey + '|' + (narrow ? 'n' : 'p');
+      if (strip.__sig === sig) return;
+      strip.__sig = sig;
+      strip.innerHTML = items.map(i => {
+        const dot = shlDotCls(i.st);
+        const on = i.key === shlShownKey;
+        return '<button type="button" class="ds-chip" role="tab" aria-selected="' + (on ? 'true' : 'false') + '" data-action="shl-chip-go" data-key="' + escHtml(i.key) + '" title="' + escHtml(i.title) + '">'
+          + (dot ? '<span class="ds-dot ds-chip__dot ' + dot + '" aria-hidden="true"></span>' : '') + '<span class="ds-chip__t">' + escHtml(i.title) + '</span></button>';
+      }).join('') + (narrow ? '' : '<span class="shl-strip__sp"></span><button type="button" class="ds-ib shl-strip__more" data-action="shl-wb-sheet" title="Workbench" aria-label="Workbench">' + ic('more') + '</button>');
+      // The selected chip is brought into view once, when it changes.
+      const sel = strip.querySelector('[aria-selected="true"]');
+      if (sel && sel.scrollIntoView) sel.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+    function shlShowCell(key) {
+      const cell = shlPanelEl(key);
+      if (!cell) return;
+      shlShownKey = key;
+      const col = cell.closest('#term-grid.mosaic.mobile > .mosaic-split > *') || cell.closest('.mosaic-leaf') || cell;
+      try { col.scrollIntoView({ block: 'nearest', inline: 'start' }); } catch { /* old engine */ }
+      if (!document.querySelector('#term-grid.mosaic')) { try { cell.scrollIntoView({ block: 'start' }); } catch { /* old engine */ } }
+      if (cell.dataset.tid) focusTerm(cell.dataset.tid);
+      shlStripSync();
+    }
+    // Swiping the panel sideways (One at a time) or scrolling the stack: the chip follows what is shown.
+    function shlWatchGridScroll() {
+      const grid = document.getElementById('term-grid');
+      if (!grid || grid._shlScroll) return;
+      grid._shlScroll = true;
+      let pending = false;
+      grid.addEventListener('scroll', (e) => {
+        // Only the workbench's own scrolling (the stack, or a row of columns): a transcript or a terminal scrolling
+        // inside a panel does not move which panel is shown (F201).
+        const t = e.target;
+        if (t !== grid && !(t && t.parentElement === grid)) return;
+        if (pending || !isPhone()) return;
+        pending = true;
+        requestAnimationFrame(() => {
+          pending = false;
+          const g = grid.getBoundingClientRect();
+          let best = null, bestD = Infinity;
+          for (const x of shlPanelEls()) {
+            const r = x.el.getBoundingClientRect();
+            if (r.width < 1 || r.height < 1) continue;
+            const d = Math.abs(r.left - g.left) + Math.abs(r.top - g.top);
+            if (d < bestD) { bestD = d; best = x; }
+          }
+          if (best && best.key !== shlShownKey) { shlShownKey = best.key; shlStripSync(); }
+        });
+      }, { passive: true, capture: true });
+    }
+
+    // The More sheet: Jump to…, the project's tools not in the bottom bar, This server's, then what applies.
+    function shlMoreSheet() {
+      const sh = shlSheet('shl-more', 'More');
+      shlMoreDraw(sh);
+      CrundiDS.openSheet(sh);
+    }
+    function shlMoreDraw(sh) {
+      const tab = (name) => document.querySelector('#tab-bar .tab-btn[data-tab="' + name + '"]');
+      const row = (name) => { const b = tab(name); return b && shlTabAvailable(b) ? shlTabRow(b) : null; };
+      const rows = [{ icon: 'search', title: 'Jump to\\u2026', act: 'jump-open' }];
+      const proj = ['files', 'notes', 'mindmap', 'media', 'widgets', 'factories', 'schedule'].map(row).filter(Boolean);
+      if (proj.length) rows.push({ sep: true }, ...proj);
+      const srv = ['services', 'docker', 'homepool', 'workers', 'browsers', 'info', 'secrets', 'settings'].map(row).filter(Boolean);
+      if (srv.length) rows.push({ group: 'This server' }, ...srv);
+      const chips = shlChipRows();
+      if (chips.length) rows.push({ group: 'Widgets' }, ...chips);
+      const extra = [];
+      const ab = document.getElementById('approvals-btn');
+      if (ab && !ab.hidden) extra.push({ icon: 'shield', title: 'Things waiting on you', act: 'approvals-toggle', value: (document.getElementById('approvals-count') || {}).textContent || '' });
+      if (userRole === 'collaborator') {
+        extra.push({ icon: 'upload', title: 'Push your branch', act: 'collab-push' });
+        extra.push({ icon: 'git-branch', title: 'Ask the owner to merge', act: 'collab-merge' });
+      }
+      if (shlTg.configured && !shlTg.connected) extra.push({ icon: 'send', title: 'Telegram offline', act: 'conn-open', desc: 'The bot is set up but not connected' });
+      if (userRole !== 'collaborator') extra.push({ icon: 'zap', title: 'What\\u2019s new', act: 'whats-new' });
+      if (extra.length) rows.push({ sep: true }, ...extra);
+      const body = sh.querySelector('.shl-sheet__body');
+      const html = rows.map(r => shlRowHtml(r, true)).join('');
+      if (body.__html !== html) { body.__html = html; body.innerHTML = html; }
+    }
+
+    // The Workbench sheet: add a panel, One at a time or All stacked (Q2), share the width out again, the presets.
+    function shlWbSheet() {
+      const sh = shlSheet('shl-wb', 'Workbench');
+      const kinds = [['terminal', 'terminal', 'Terminal'], ['files', 'folder', 'Files'], ['git', 'git-branch', 'Git'], ['kanban', 'kanban', 'Kanban'], ['notes', 'note', 'Notes'],
+        ['mindmap', 'mindmap', 'Mindmap'], ['media', 'images', 'Media'], ['factory', 'factory', 'Factory']];
+      if (widgetsOn()) kinds.push(['widget', 'panel', 'Panel']);
+      const collab = userRole === 'collaborator';
+      const rows = [{ group: 'Add a panel' }];
+      for (const [k, icn, label] of kinds) if (!(collab && COLLAB_HIDDEN_WB.indexOf(k) >= 0)) rows.push({ icon: icn, title: label, act: 'wb-add', data: { kind: k } });
+      rows.push({ group: 'Layout' });
+      rows.push({ icon: 'square', title: 'One at a time', act: 'shl-wb-layout', data: { v: 'cols' }, radio: mobileMosaic });
+      rows.push({ icon: 'layers', title: 'All stacked', act: 'shl-wb-layout', data: { v: 'stack' }, radio: !mobileMosaic });
+      rows.push({ icon: 'move', title: 'Share the width out again', act: 'wb-fit', tip: 'Share the space out again so every pane fits (pinned panes keep their size)' });
+      const presets = [['cols2', '2 columns'], ['cols3', '3 columns'], ['cross4', '2\\u00d72 cross'], ['left-right2', 'Left + right split'], ['top-bottom2', 'Top + bottom split']];
+      rows.push({ info: 'Layouts: how the panels are grouped into columns' });
+      for (const [v, label] of presets) rows.push({ iconHtml: (document.querySelector('#wb-layout-menu [data-mlayout="' + v + '"] .lay-ic') || {}).outerHTML || '', title: label, act: 'wb-layout', data: { mlayout: v } });
+      sh.querySelector('.shl-sheet__body').innerHTML = rows.map(r => shlRowHtml(r, true)).join('');
+      CrundiDS.openSheet(sh);
+    }
+    function shlSetPhoneLayout(cols) {
+      mobileMosaic = !!cols;
+      try { localStorage.setItem('crundi_mobile_mosaic', mobileMosaic ? '1' : '0'); } catch { /* ignore */ }
+      renderTermGrid();
     }
 
     // ─── Git Panel ───
@@ -12526,6 +13327,7 @@ ${DS_CSS}
     }
     /** Close the topmost thing that is open. True if something was. */
     function backCloseTop() {
+      if (shlBackClose()) return true;
       const zoom = document.querySelector('.wg-zoom');
       if (zoom) { if (zoom._close) zoom._close(); else zoom.remove(); return true; }
       if (ctxMenuEl) { closeCtxMenu(); return true; }
@@ -12538,8 +13340,6 @@ ${DS_CSS}
       const mmHelp = document.getElementById('mm-help-modal');
       if (mmHelp && mmHelp.classList.contains('visible')) { mmHelp.classList.remove('visible'); return true; }
       if (paneFull.key) { setPaneFull(null, false); return true; }
-      const sb = document.getElementById('sidebar');
-      if (sb && sb.classList.contains('open')) { closeSidebar(); return true; }
       return false;
     }
     window.addEventListener('popstate', () => {
@@ -14765,9 +15565,11 @@ ${DS_CSS}
       const b = document.getElementById('factory-badge');
       if (!b) return;
       const n = factoryRuns.filter(factoryNeedsYou).length;
-      b.textContent = n ? String(n) : '';
-      b.style.display = n ? '' : 'none';
-      b.title = n ? n + ' factory run' + (n === 1 ? '' : 's') + ' waiting for you' : '';
+      // Each on a change only: the state comes every few seconds and is mostly the same (rule 2, F219).
+      const text = n ? String(n) : '', show = n ? '' : 'none', tip = n ? n + ' factory run' + (n === 1 ? '' : 's') + ' waiting for you' : '';
+      if (b.textContent !== text) b.textContent = text;
+      if (b.style.display !== show) b.style.display = show;
+      if (b.title !== tip) b.title = tip;
     }
     function factoryCtx() {
       return {
@@ -16383,6 +17185,132 @@ ${DS_CSS}
       } catch (err) { toast('Failed to save notification setting: ' + err.message, 'error'); }
     }
 
+    // ─── Jump search (phase 2) ───
+    // Ctrl K (⌘ K on a Mac) anywhere, the top bar's search, or More › Jump to… (docs/build/redesign-2.md 3.9, Q5).
+    // One list, grouped: the open panels of this project, chats of every project (live, then parked), this
+    // project's Kanban cards (fetched once when it opens), projects, tabs. CrundiDS.jump keeps its keys; this
+    // gives it the items and goes where Enter says. An empty query shows the last five places gone to, then the
+    // open panels. No server change: it reads what the page has.
+    let shlJump = null;
+    let shlJumpCards = [];
+    let shlJumpRecent = [];
+    try { shlJumpRecent = JSON.parse(localStorage.getItem('crundi_jump_recent') || '[]') || []; } catch { shlJumpRecent = []; }
+    function shlJumpIcon(name) { const t = document.createElement('template'); t.innerHTML = ic(name); return t.content.firstChild; }
+    function shlJumpPic(p) { const t = document.createElement('template'); t.innerHTML = shlPicHtml(p, 16); return t.content.firstChild; }
+    function shlJumpItems() {
+      const out = [];
+      const cells = [...document.querySelectorAll('#term-grid .term-cell[data-cellkey]')];
+      const inGrid = new Set();
+      for (const c of cells) {
+        const k = c.dataset.cellkey;
+        const f = shlCellTitle(c);
+        // The kind as the header says it ("New panel" says nothing more), and the icon the header draws.
+        const kind = c.dataset.chat ? 'Chat' : c.dataset.ctype === 'live' ? 'Terminal' : c.dataset.ctype === 'pending' ? ''
+          : c.dataset.ctype === 'parked' ? parkedWhy(terminals.find(t => 'live:' + t.id === k) || {}) : (c.querySelector('.ds-ph__kind') || {}).textContent || 'Panel';
+        if (k.indexOf('live:') === 0) inGrid.add(k.slice(5));
+        const headIc = c.querySelector(':scope > .term-head .ds-ph__ic svg');
+        out.push({ group: 'Panels', id: 'p:' + k, key: k, title: f.title, meta: kind, icon: headIc || shlJumpIcon(c.dataset.chat ? 'message-square' : 'terminal'), hay: f.title + ' ' + kind });
+      }
+      const pname = (a) => { const p = projects.find(x => String(x.alias).toLowerCase() === String(a || '').toLowerCase()); return p ? (p.name || p.alias) : (a || ''); };
+      const chats = terminals.filter(t => !inGrid.has(t.id));
+      chats.sort((a, b) => (a.kind === 'parked') - (b.kind === 'parked'));
+      for (const t of chats) {
+        const isChat = t.kind === 'ui' || t.paneKind === 'ui';
+        const st = t.kind === 'parked' ? parkedWhy(t) : t.status === 'exited' ? 'Exited' : shlStateWord(t.agentState === 'needs-input' ? 'input' : t.agentState || 'running') || 'Idle';
+        const title = t.title || (isChat ? 'Chat' : 'Terminal');
+        out.push({ group: 'Chats', id: 'c:' + t.id, tid: t.id, title, meta: pname(t.project) + ' \\u00b7 ' + st, icon: shlJumpIcon(isChat ? 'message-square' : 'terminal'), hay: title + ' ' + pname(t.project) });
+      }
+      for (const c of shlJumpCards) out.push({ group: 'Cards', id: 'k:' + c.id, card: c.id, title: c.title || 'Untitled', meta: c.status || '', icon: shlJumpIcon('kanban'), hay: c.title || '' });
+      // A project draws its own picture, as everywhere else (ds-pic at 16: its icon, or its letters).
+      for (const p of projects) {
+        const src = projIconSrc(p.icon);
+        out.push({ group: 'Projects', id: 'j:' + p.alias, project: p.alias, title: p.name || p.alias, meta: currentProject === p.alias ? 'Open' : '',
+          pic: { icon: src || '', letters: projectInitials(p.name || p.alias) }, icon: shlJumpPic(p), hay: (p.name || '') + ' ' + p.alias });
+      }
+      document.querySelectorAll('#tab-bar .tab-btn[data-tab]').forEach((b) => {
+        if (!shlTabAvailable(b)) return;
+        const label = (b.querySelector('.tab-label') || {}).textContent || b.dataset.tab;
+        out.push({ group: 'Tabs', id: 't:' + b.dataset.tab, tab: b.dataset.tab, title: label, meta: b.dataset.grp === 'server' ? 'This server' : '', icon: b.querySelector('svg') || shlJumpIcon('grid'), hay: label });
+      });
+      return out;
+    }
+    function shlJumpEmpty() {
+      const all = shlJumpItems();
+      const byId = new Map(all.map(i => [i.id, i]));
+      const recent = shlJumpRecent.map(id => byId.get(id)).filter(Boolean).slice(0, 5).map(i => Object.assign({}, i, { group: 'Recent' }));
+      const seen = new Set(recent.map(i => i.id));
+      return recent.concat(all.filter(i => i.group === 'Panels' && !seen.has(i.id)));
+    }
+    function shlJumpGo(it) {
+      shlJumpRecent = [it.id].concat(shlJumpRecent.filter(x => x !== it.id)).slice(0, 5);
+      try { localStorage.setItem('crundi_jump_recent', JSON.stringify(shlJumpRecent)); } catch { /* not kept */ }
+      if (it.key) {
+        if (currentTab !== 'workbench') switchTab('workbench');
+        const cell = document.querySelector('#term-grid .term-cell[data-cellkey="' + CSS.escape(it.key) + '"]');
+        if (!cell) return;
+        // The phone, and a narrow desktop whose column may be out of view, bring its panel in as its chip does.
+        if (isPhone() || shlNarrowOn) shlShowCell(it.key);
+        else { try { cell.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch { /* old engine */ } }
+        if (cell.dataset.tid) { focusTerm(cell.dataset.tid); const v = chatViews.get(cell.dataset.tid) || termViews.get(cell.dataset.tid); if (v && v.focus) v.focus(); else if (v && v.term) v.term.focus(); }
+        return;
+      }
+      if (it.tid) { goToChat(it.tid); return; }
+      if (it.card) {
+        switchTab('kanban');
+        cruWaitFor(() => { const p = $('#kanban-panel'); return p && p.querySelector('.kanban-card[data-task="' + it.card + '"]'); }, 2500).then((card) => {
+          if (!card) return;
+          flashKanbanTarget({ type: 'task', taskId: it.card });
+          const eb = card.querySelector('[data-kact="edit-task"]'); if (eb) eb.click();
+        });
+        return;
+      }
+      if (it.project) { selectProject(it.project); return; }
+      if (it.tab) switchTab(it.tab);
+    }
+    function shlJumpOpen() {
+      let dlg = document.getElementById('shl-jump');
+      if (!dlg) {
+        dlg = document.createElement('div');
+        dlg.id = 'shl-jump';
+        dlg.className = 'ds ds-jump';
+        dlg.hidden = true;
+        dlg.setAttribute('aria-label', 'Jump to');
+        dlg.innerHTML = '<div class="ds-jump__bar">'
+          + '<button type="button" class="ds-ib ds-jump__back" data-ds-close aria-label="Back" title="Back">' + ic('arrow-left') + '</button>'
+          + '<label class="ds-field ds-jump__field">' + ic('search') + '<input class="ds-field__input" type="text" placeholder="Jump to a panel, card or chat" aria-label="Jump to a panel, card or chat"><kbd class="ds-kbd ds-jump__esc" data-ds-close>Esc</kbd></label>'
+          + '</div><div class="ds-jump__list"></div>';
+        document.body.appendChild(dlg);
+        // Matching (3.9): every word of the query, any case, in the title (or, for a chat, its project).
+        const match = (q) => { const w = String(q || '').toLowerCase().split(' ').filter(Boolean); return shlJumpItems().filter(it => { const hay = String(it.hay || it.title || '').toLowerCase(); return w.every(x => hay.indexOf(x) >= 0); }); };
+        shlJump = CrundiDS.jump(dlg, { items: match, empty: () => shlJumpEmpty(), onGo: shlJumpGo, limit: 8 });
+      }
+      CrundiDS.closeMenu();
+      CrundiDS.closeSheet();
+      shlJump.open();
+      // This project's cards, fetched once each time it opens; the list is redrawn when they arrive.
+      shlJumpCards = [];
+      if (currentProject && userRole !== 'collaborator') {
+        const proj = currentProject;
+        apiFetch('/api/kanban?project=' + encodeURIComponent(proj)).then(r => r.json()).then((d) => {
+          if (!d || !d.ok || !d.board || proj !== currentProject) return;
+          shlJumpCards = (d.board.tasks || []).map(t => ({ id: t.id, title: t.title, status: (KANBAN_STATUS_LABELS[t.status] || t.status || '') }));
+          if (!shlJump || !shlJump.isOpen()) return;
+          // The cards join the list where it is: the item under the keyboard stays the one chosen.
+          shlJump.refresh({ keep: true });
+        }).catch(() => { /* cards are left out */ });
+      }
+    }
+    // Ctrl K / ⌘ K anywhere opens it, also while the top bar's search is folded away.
+    document.addEventListener('keydown', (e) => {
+      // On a Mac only Cmd K, as its hint says: Ctrl K there is the system's delete to the end of the line (F195).
+      const shlMac = /Mac|iPhone|iPad/.test(navigator.platform || '');
+      if ((shlMac ? e.metaKey && !e.ctrlKey : e.ctrlKey) && !e.altKey && !e.shiftKey && (e.key === 'k' || e.key === 'K')) {
+        if (!appReady || !$('#app').classList.contains('visible')) return;
+        e.preventDefault();
+        if (shlJump && shlJump.isOpen()) shlJump.close(); else shlJumpOpen();
+      }
+    });
+
     // ─── Event Delegation ───
     document.addEventListener('click', (e) => {
       // File-editor window arrange controls (tile / grid / cascade)
@@ -16393,24 +17321,24 @@ ${DS_CSS}
       // data-tab too, and taking one for a project tab blanked the page.
       const tabEl = e.target.closest('.tab-btn[data-tab]');
       if (tabEl) { switchTab(tabEl.dataset.tab); return; }
+      // The phone's bottom bar.
+      const navEl = e.target.closest('[data-shl-nav]');
+      if (navEl) { shlNavGo(navEl.dataset.shlNav); return; }
       const actionEl = e.target.closest('[data-action]');
       const action = e.target.dataset.action || actionEl?.dataset.action;
       if (!action) return;
       const d = actionEl ? actionEl.dataset : e.target.dataset;
+      // An unavailable row stays, says why, and does nothing.
+      if (actionEl && actionEl.getAttribute('aria-disabled') === 'true') return;
+      // A row of one of the shell's sheets closes its sheet before it acts (so what it opens is not closed with
+      // it); a switch row, or one marked data-keep, keeps the sheet open.
+      if (actionEl && actionEl.closest('.ds-sheet.shl-sheet') && !d.keep && actionEl.getAttribute('role') !== 'switch') CrundiDS.closeSheet();
       switch (action) {
-        case 'toggle-sidebar': toggleSidebar(); break;
-        case 'toggle-sidebar-collapse': toggleSidebarCollapse(); break;
-        case 'close-sidebar': closeSidebar(); break;
-        case 'add-project': closeSidebar(); showAddModal(); break;
+        case 'add-project': showAddModal(); break;
         case 'modal-cancel': hideAddModal(); break;
         case 'modal-add': addProject(); break;
         case 'import-yes': doImport(); break;
         case 'import-skip': $('#import-dialog').classList.remove('visible'); break;
-        case 'remove-project': {
-          const project = d.project;
-          if (project) { e.stopPropagation(); removeProject(project, d.name); }
-          break;
-        }
         case 'svc-start': svcAction('start', d.key); break;
         case 'svc-stop': svcAction('stop', d.key); break;
         case 'svc-restart': svcAction('restart', d.key); break;
@@ -16427,6 +17355,7 @@ ${DS_CSS}
         case 'term-newline-key':
           setTermNewlineKey(d.val);
           $$('#set-newline-key button').forEach(b => b.classList.toggle('active', b.dataset.val === termNewlineKey));
+          shlTermHints();
           break;
         case 'svc-expose':
           if (d.mode === 'subdomain' || d.mode === 'path') beginExpose(d.key, parseInt(d.port || '0', 10), d.mode);
@@ -16744,11 +17673,10 @@ ${DS_CSS}
         case 'files-delete': filesDelete(d.file); break;
         case 'term-select': if (d.tid) termToggleSelect(d.tid); break;
         case 'term-scroll-bottom': { const v = d.tid && termViews.get(d.tid); if (v) v.term.scrollToBottom(); break; }
-        case 'term-send': termSendInput(); break;
-        case 'term-attach': termAttachFile(); break;
-        case 'term-tool-toggle': termToggleTools(); break;
-        case 'toggle-mobile-layout': toggleMobileMosaic(); break;
-        case 'term-key': termSendKey(d.key); break;
+        case 'term-send': termSendInput(d.tid); break;
+        case 'term-attach': termAttachFile(d.tid); break;
+        case 'term-keys': termToggleKeys(); break;
+        case 'term-key': termSendKey(d.key, d.tid); break;
         case 'term-add': addTerminalCell(); break;
         case 'wb-add-menu': e.stopPropagation(); toggleWbAddMenu(); break;
         // stopPropagation: these buttons now also live inside an empty mosaic
@@ -16756,6 +17684,7 @@ ${DS_CSS}
         case 'wb-add': { e.stopPropagation(); hideWbAddMenu(); if (d.kind === 'terminal') addTerminalCell(); else if (d.kind === 'widget') addWidgetPickCell(); else addWbPanel(d.kind); break; }
         case 'wb-layout': { hideWbAddMenu(); mosaicApplyPreset(d.mlayout); break; }
         case 'wb-fit': { hideWbAddMenu(); mosaicFitToScreen(); break; }
+        case 'wb-layout-menu': { e.stopPropagation(); openWbLayoutMenu(); break; }
         case 'notes-font': { setNotesFont(parseInt(d.dir, 10) || 0); break; }
         case 'notes-switch': { if (d.wbid) notesSwitchPage(d.wbid); break; }
         case 'pane-resume': { if (d.tid) resumePane(d.tid, actionEl, d.mode || 'resume'); break; }
@@ -16778,19 +17707,6 @@ ${DS_CSS}
           e.stopPropagation();
           closeHeadMenus(null);
           if (d.tid && window.CrundiChatSecrets) window.CrundiChatSecrets.open(d.tid);
-          break;
-        }
-        case 'head-more': {
-          e.stopPropagation();
-          const head = actionEl && actionEl.closest('.term-head');
-          if (head) { closeHeadMenus(head); head.classList.toggle('tools-open'); }
-          break;
-        }
-        case 'head-split': {
-          e.stopPropagation();
-          const leaf = actionEl && actionEl.closest('.mosaic-leaf');
-          closeHeadMenus(null);
-          if (leaf && leaf.dataset.leafId) { setMosaic(mosaicSplitLeaf(currentMosaic(), leaf.dataset.leafId, d.dir === 'col' ? 'col' : 'row')); renderTermGrid(); }
           break;
         }
         case 'leaf-split': { e.stopPropagation(); const [id, dir] = (d.leaf || '').split('|'); setMosaic(mosaicSplitLeaf(currentMosaic(), id, dir)); renderTermGrid(); break; }
@@ -16842,8 +17758,7 @@ ${DS_CSS}
         case 'voice-open': if (!(window.CrundiVoice && window.CrundiVoice.attach && voiceAttached)) openVoice(); break;
         case 'approvals-toggle': {
           e.stopPropagation();
-          const p = document.getElementById('appr-panel');
-          if (p) p.classList.toggle('open');
+          shlApprOpen(actionEl && actionEl.id === 'approvals-btn' ? actionEl : null);
           break;
         }
         case 'appr-dismiss': if (d.id) dismissApprovals([{ id: d.id, source: d.src || '' }]); break;
@@ -16863,7 +17778,7 @@ ${DS_CSS}
         case 'appr-goto': {
           // The card is answered where it has all its context. This just takes
           // you to it, and closes the panel so the chat is not behind it.
-          const p = document.getElementById('appr-panel'); if (p) p.classList.remove('open');
+          shlApprClose(false);
           if (d.sid) {
             // The chat is usually in ANOTHER project — that is the whole point
             // of the inbox. Without switching to it first, the cell simply does
@@ -16893,11 +17808,12 @@ ${DS_CSS}
           break;
         }
         case 'appr-goto-secrets': {
-          const p2 = document.getElementById('appr-panel'); if (p2) p2.classList.remove('open');
+          shlApprClose(false);
           switchTab('secrets');
           break;
         }
-        case 'collab-push': collabPush(e.target.closest('.topbar-act')); break;
+        case 'usage-retry': usageRetry(actionEl); break;
+        case 'collab-push': shlCollabAsk('push', actionEl); break;
         case 'collab-create': collabCreate(); break;
         case 'collab-sandbox-setup': collabSandboxSetup(e.target.closest('button')); break;
         case 'collab-domain-remove':
@@ -16908,7 +17824,7 @@ ${DS_CSS}
         case 'collab-reissue': case 'collab-remove': case 'collab-merge-owner':
           if (d.id) collabAction(d.action, d.id);
           break;
-        case 'collab-merge': collabAskMerge(e.target.closest('.topbar-act')); break;
+        case 'collab-merge': shlCollabAsk('merge', actionEl); break;
         case 'app-settings':
           try { window.CrundiNative.openSettings(); } catch (err) { toast('This app has no settings screen', 'error'); }
           break;
@@ -16916,6 +17832,7 @@ ${DS_CSS}
           try { window.CrundiNative.openBubble(String(d.tid)); } catch (err) { toast('This app cannot open a bubble', 'error'); }
           closeHeadMenus(null);
           break;
+        case 'chat-aside': shlAsideOpen(String(d.tid || '')); break;
         case 'chat-plan': {
           e.stopPropagation();
           const view = chatViews.get(d.tid);
@@ -16924,11 +17841,10 @@ ${DS_CSS}
         }
         case 'chat-pc-pull': {
           e.stopPropagation();
-          if (d.tid) pullPcChat(d.tid, e.target.closest('.term-pc-tag'));
+          // From the PC's name in the header, or from the "…" row (the name is then found in the same header).
+          if (d.tid) pullPcChat(d.tid, e.target.closest('.term-pc-tag') || document.querySelector('#term-grid .term-cell[data-tid="' + CSS.escape(d.tid) + '"] .term-pc-tag'));
           break;
         }
-        case 'term-font': if (d.tid) setTermFont(d.tid, parseInt(d.dir, 10) || 1); break;
-        case 'term-font-reset': if (d.tid) resetTermFont(d.tid); break;
         case 'launch-terminal': {
           const btn = e.target.closest('[data-action="launch-terminal"]');
           // An empty shell runs no Claude, so there is no conversation to choose.
@@ -16979,6 +17895,50 @@ ${DS_CSS}
           launchTerminal(mode, lid, d.sid, d.how === 'compact' ? 'compact' : 'resume', rel);
           break;
         }
+        // ─── The shell (phase 2, Web shell): top bar, rail, tabs, panel headers, phone shell ───
+        // While a new message shows in the name's place, a tap on it opens the Inbox (as the phone app does).
+        case 'shl-proj': if (shlFlashing) { shlFlashEnd(); openInbox(''); } else shlSwitcher(actionEl); break;
+        case 'shl-proj-open': if (d.project) selectProject(d.project); break;
+        case 'shl-proj-remove': if (d.project) shlRemoveProject(d.project); break;
+        case 'shl-proj-remove-yes': {
+          const p = projects.find(x => x.alias === d.project);
+          if (p) removeProject(p.alias, p.name || p.alias);
+          break;
+        }
+        case 'shl-close': CrundiDS.closeMenu(); CrundiDS.closeSheet(); break;
+        case 'shl-names': shlNamesToggle(); break;
+        case 'shl-icon': if (d.project) shlIconOpen(d.project); break;
+        case 'shl-icon-pick': { const f = document.querySelector('#shl-icon .shl-icon__file'); if (f) f.click(); break; }
+        case 'shl-icon-save': shlIconSave(); break;
+        case 'shl-icon-cancel': shlIconDropCrop(); shlIcon.err = ''; shlIconDraw(); break;
+        case 'shl-icon-done': CrundiDS.closeSheet(); break;
+        case 'shl-icon-remove': shlIconRemove(); break;
+        case 'jump-open': shlJumpOpen(); break;
+        case 'usage-open': openUsageModal(); break;
+        case 'conn-open': shlOpenRows(document.getElementById('conn-badge'), 'shl-conn-menu', { title: 'Connection', rows: shlConnRows(), align: 'end', role: 'dialog' }); break;
+        case 'shl-chipfold': shlOpenRows(actionEl, 'shl-chip-menu', { title: 'Widgets', rows: shlChipRows(), align: 'end' }); break;
+        case 'shl-chip': { const c = shlChips()[parseInt(d.i, 10)]; if (c) c.click(); break; }
+        case 'shl-tabs-more': shlTabsMoreMenu(actionEl); break;
+        case 'shl-tab': if (d.tab) switchTab(d.tab); break;
+        case 'shl-chip-go': if (d.key) shlShowCell(d.key); break;
+        case 'shl-wb-sheet': shlWbSheet(); break;
+        case 'shl-wb-layout': shlSetPhoneLayout(d.v === 'cols'); break;
+        case 'ph-more': e.stopPropagation(); shlPanelMore(actionEl); break;
+        case 'ph-do': shlPanelDo(d, actionEl); break;
+        // A row for a part of the header's kind slot (the PC tag): press that part.
+        case 'ph-kind': {
+          const cell = document.querySelector('#term-grid .term-cell[data-cellkey="' + CSS.escape(d.cellkey || '') + '"]');
+          const part = cell && d.part === 'pc' ? cell.querySelector('.term-head .term-pc-tag') : null;
+          if (part) part.click();
+          break;
+        }
+        case 'pane-split': shlPaneSplit(shlCellOf(actionEl, d), d.dir); break;
+        case 'pane-move': shlPaneMove(shlCellOf(actionEl, d), parseInt(d.dir, 10) || 1); break;
+        // Web chat (phase 2): the live chat and terminal headers' new cases go in this block.
+        // Text size: "Aa" opens its menu (a sheet on the phone); a row sets the size.
+        case 'lh-font': e.stopPropagation(); if (d.tid) liveFontMenu(actionEl, d.tid); break;
+        case 'lh-font-set': if (d.tid) liveFontSet(d.tid, parseInt(d.dir, 10) || 0); break;
+        // (end of the Web chat block)
       }
     });
 
@@ -17391,18 +18351,21 @@ ${DS_CSS}
     function makeDraggable(el, h) {
       const trigger = h.handle || el;
       const THRESH = 6, HOLD = 320;
-      let armed = false, dragging = false, sx = 0, sy = 0, holdTimer = null, clone = null, cdx = 0, cdy = 0;
+      let armed = false, dragging = false, sx = 0, sy = 0, holdTimer = null, clone = null, cdx = 0, cdy = 0, bx = 0, by = 0, wandered = false;
       // Buttons/fields never start a drag. A parent can also pass
       // h.interactiveSelector to exclude its own draggable children (e.g. a
       // kanban card excludes its subtask rows, which have their own drag).
       const sel = 'button, input, select, textarea, a, label' + (h.interactiveSelector ? ', ' + h.interactiveSelector : '');
-      const interactive = (t) => t && t.closest && t.closest(sel);
+      // A press on the trigger itself starts a drag even when the trigger is a button (a project in the rail,
+      // the project sheet's grip); a button or field inside it does not.
+      const interactive = (t) => { const hit = t && t.closest && t.closest(sel); return !!hit && hit !== trigger && hit !== el && !hit.contains(trigger); };
       function begin(x, y) {
         const r = el.getBoundingClientRect();
         clone = el.cloneNode(true);
         clone.classList.add('drag-clone');
         Object.assign(clone.style, { position: 'fixed', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', margin: '0', pointerEvents: 'none', zIndex: '9999', opacity: '0.92', transform: 'rotate(1.5deg)' });
         cdx = r.left - x; cdy = r.top - y;
+        bx = x; by = y; wandered = false;
         document.body.appendChild(clone);
         dragging = true;
         el.classList.add('dragging');
@@ -17410,7 +18373,7 @@ ${DS_CSS}
         h.onStart && h.onStart();
         move(x, y);
       }
-      function move(x, y) { if (clone) { clone.style.left = (x + cdx) + 'px'; clone.style.top = (y + cdy) + 'px'; } wbAutoScroll(x, y); h.onMove && h.onMove(x, y); }
+      function move(x, y) { if (!wandered && (Math.abs(x - bx) > THRESH || Math.abs(y - by) > THRESH)) wandered = true; if (clone) { clone.style.left = (x + cdx) + 'px'; clone.style.top = (y + cdy) + 'px'; } wbAutoScroll(x, y); h.onMove && h.onMove(x, y); }
       function finish(commit) {
         wbAutoScrollStop();
         if (clone) { clone.remove(); clone = null; }
@@ -17432,6 +18395,9 @@ ${DS_CSS}
       trigger.addEventListener('touchmove', onTM, { passive: false });
       trigger.addEventListener('touchend', onTE);
       trigger.addEventListener('touchcancel', onTE);
+      // For a trigger that also has a menu on a long press (a rail square, F203): a drag that has not moved yet
+      // can be called off, so a long press opens the menu or drags, never both.
+      return { dragging: () => dragging, moved: () => wandered, cancel: () => { if (dragging || armed) finish(false); } };
     }
 
     // ─── Kanban drag (reorder within + across columns) ───
@@ -19713,9 +20679,7 @@ ${DS_CSS}
     setupUsageModal();
     setupReconnectHandlers();
     setupScheduleHandlers();
-    applyStoredSidebarCollapsed();
-    setInterval(tickResets, 30000); // advance the time-to-reset lines on wall-clock
-    setInterval(updateUsageBadge, 30000); // refresh "updated Xm ago"
+    // The meters have no clock of their own (rule 2): they redraw when a sample arrives, this poll included.
     setInterval(pollStoredUsage, 90000);  // periodic check against the stored sample
     $('#pin-submit-btn').addEventListener('click', submitPin);
     $('#pin-cancel-btn').addEventListener('click', closePinModal);

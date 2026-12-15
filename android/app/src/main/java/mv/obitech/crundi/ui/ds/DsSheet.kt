@@ -62,12 +62,14 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Velocity
@@ -81,6 +83,27 @@ import mv.obitech.crundi.ui.theme.DsDimens
 import mv.obitech.crundi.ui.theme.DsMotion
 import mv.obitech.crundi.ui.theme.DsTouchArea
 import mv.obitech.crundi.ui.theme.DsType
+
+/** The sheet's grab handle, for tests to find (a card on a wider screen has none). */
+const val DS_SHEET_GRAB = "ds-sheet-grab"
+
+/**
+ * Draws [content] at the window level, over the whole app, as the web's sheets sit over the whole window
+ * (F324): a window of its own, not dimmed by the platform (the content brings its own scrim), with the
+ * design system's touch area. Under inspection (the screenshots) it draws in place, where a picture sees it.
+ */
+@Composable
+fun DsWindowLayer(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    if (LocalInspectionMode.current) {
+        content()
+        return
+    }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+        SideEffect { window?.setDimAmount(0f) }
+        DsTouchArea { content() }
+    }
+}
 
 /**
  * A bottom sheet over a scrim: the phone's home for a menu's choices and a
@@ -252,11 +275,13 @@ private class SheetLeaving {
 fun DsSheetSurface(
     modifier: Modifier = Modifier,
     title: String? = null,
+    /** The grab handle; false for a sheet that floats as a card on a wider screen (the compact page's #cp-aside). */
+    grab: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
-) = SheetBody(title, insets = false, modifier = modifier, content = content)
+) = SheetBody(title, insets = false, modifier = modifier, grab = grab, content = content)
 
 @Composable
-private fun SheetBody(title: String?, insets: Boolean, modifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
+private fun SheetBody(title: String?, insets: Boolean, modifier: Modifier, grab: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
     Column(
         modifier
             .fillMaxWidth()
@@ -281,8 +306,9 @@ private fun SheetBody(title: String?, insets: Boolean, modifier: Modifier, conte
             // The hairline along the top takes 1 of height, as the web's border does: the padding starts under it.
             .padding(PaddingValues(start = DsDimens.SheetPad, top = DsDimens.Hairline + DsDimens.SheetPad, end = DsDimens.SheetPad, bottom = DsDimens.SheetPadBottom)),
     ) {
-        Box(
+        if (grab) Box(
             Modifier
+                .testTag(DS_SHEET_GRAB)
                 .align(Alignment.CenterHorizontally)
                 .padding(bottom = DsDimens.S2)
                 .size(DsDimens.SheetGrabW, DsDimens.SheetGrabH)
@@ -309,6 +335,18 @@ private fun SheetBody(title: String?, insets: Boolean, modifier: Modifier, conte
  * writes the value in Geist Mono with tabular figures (a count). `danger`
  * is the destructive row, label and icon in --bad: it goes last.
  *
+ * `description` is a second line under the label (the web's shl-row__desc):
+ * 12 / 1.45 in --t2, and the row grows to fit it.
+ *
+ * `armed` is a row waiting for its second tap (Close chat, Stop Claude: the
+ * web's .ds-sheet__row.is-armed): --bad text and icon on --bad-dim. The
+ * screen changes its words and disarms it after its time.
+ *
+ * `unavailable` is a row that cannot be used now (the web's
+ * shl-row.is-unavailable): its label, icon and description in --t3, a tap
+ * does nothing, and a screen reader hears it is disabled. Unlike `enabled =
+ * false` it is not faded: its description can say why.
+ *
  * `checked` makes the row a switch: true or false is its state, the row draws
  * the switch at its end, a touch anywhere on it calls `onClick` (the screen
  * flips the state), and a screen reader is told "switch, on" or "off". Leave
@@ -326,6 +364,9 @@ fun DsSheetRow(
     chevron: Boolean = false,
     mono: Boolean = false,
     enabled: Boolean = true,
+    description: String? = null,
+    armed: Boolean = false,
+    unavailable: Boolean = false,
     interactionSource: MutableInteractionSource? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
@@ -333,10 +374,26 @@ fun DsSheetRow(
     val pressed by src.collectIsPressedAsState()
     val focused by src.collectIsFocusedAsState()
     val able = dsEnabled(enabled)
+    val acts = able && !unavailable
     val act = if (checked != null) {
-        Modifier.toggleable(value = checked, interactionSource = src, indication = null, enabled = able, role = Role.Switch, onValueChange = { if (able) onClick() })
+        Modifier.toggleable(value = checked, interactionSource = src, indication = null, enabled = able, role = Role.Switch, onValueChange = { if (acts) onClick() })
     } else {
-        Modifier.clickable(interactionSource = src, indication = null, enabled = able, role = Role.Button, onClick = dsGuard(able, onClick))
+        Modifier.clickable(interactionSource = src, indication = null, enabled = able, role = Role.Button, onClick = dsGuard(acts, onClick))
+    }
+    val fill = when {
+        armed -> DsColors.BadDim
+        pressed && acts -> DsColors.Pressed
+        else -> Color.Transparent
+    }
+    val fg = when {
+        unavailable -> DsColors.T3
+        armed || danger -> DsColors.SheetDanger
+        else -> DsColors.T1
+    }
+    val iconTint = when {
+        unavailable -> DsColors.T3
+        armed || danger -> DsColors.SheetDanger
+        else -> DsColors.T2
     }
     Row(
         modifier
@@ -345,14 +402,22 @@ fun DsSheetRow(
             .dsFocusRing(focused && able, DsDimens.ShapeSheetRow, inside = true)
             .fillMaxWidth()
             .heightIn(min = DsDimens.HRow)
-            .background(dsColor(if (pressed && able) DsColors.Pressed else Color.Transparent), DsDimens.ShapeSheetRow)
+            .background(dsColor(fill), DsDimens.ShapeSheetRow)
             .then(act)
+            .then(if (unavailable) Modifier.semantics { disabled() } else Modifier)
             .padding(horizontal = DsDimens.SheetRowPadH),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(DsDimens.SheetRowGap),
     ) {
-        if (icon != null) DsIcon(icon, size = DsDimens.IconSheet, tint = if (danger) DsColors.SheetDanger else DsColors.T2)
-        Text(label, style = DsType.SheetRow.copy(color = if (danger) DsColors.SheetDanger else DsColors.T1), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        if (icon != null) DsIcon(icon, size = DsDimens.IconSheet, tint = iconTint)
+        if (description == null) {
+            Text(label, style = DsType.SheetRow.copy(color = fg), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        } else {
+            Column(Modifier.weight(1f)) {
+                Text(label, style = DsType.SheetRow.copy(color = fg), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(description, style = DsType.MenuDesc.copy(color = if (unavailable) DsColors.T3 else DsColors.T2))
+            }
+        }
         if (value != null || chevron) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S1)) {
                 if (value != null) Text(value, style = (if (mono) DsType.SheetRow.merge(DsType.Figures) else DsType.SheetRow).copy(color = DsColors.T3), maxLines = 1, softWrap = false)
@@ -362,5 +427,41 @@ fun DsSheetRow(
         if (trailing != null) trailing()
         // The row is the control and says the state; the switch only draws it.
         if (checked != null) DsSwitch(checked, null, label)
+    }
+}
+
+/**
+ * A group's heading inside a sheet (the web's .shl-sheet__grp): 12 / 1.5 in
+ * --t3, 12 above and 4 below, lined up with the rows' icons. It is a heading
+ * for a screen reader, and nothing presses it.
+ */
+@Composable
+fun DsSheetGroup(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        style = DsType.Meta,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(PaddingValues(start = DsDimens.SheetRowPadH, end = DsDimens.SheetRowPadH, top = DsDimens.S3, bottom = DsDimens.S1))
+            .semantics { heading() },
+    )
+}
+
+/**
+ * A line of information inside a sheet, not a row to press (the web's
+ * .shl-sheet__info): 13 / 1.5 in --t2, 4 above and 8 below, lined up with the
+ * rows' icons. `trailing` sits at its end (a value, a small button).
+ */
+@Composable
+fun DsSheetInfo(text: String, modifier: Modifier = Modifier, trailing: (@Composable () -> Unit)? = null) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .padding(PaddingValues(start = DsDimens.SheetRowPadH, end = DsDimens.SheetRowPadH, top = DsDimens.S1, bottom = DsDimens.S2)),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(DsDimens.S2),
+    ) {
+        Text(text, style = DsType.Control.copy(color = DsColors.T2), modifier = Modifier.weight(1f))
+        if (trailing != null) trailing()
     }
 }

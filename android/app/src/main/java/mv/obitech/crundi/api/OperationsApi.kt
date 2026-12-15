@@ -1,10 +1,9 @@
 package mv.obitech.crundi.api
 
-import mv.obitech.crundi.api.model.ChatSecretGrant
-
 import kotlinx.serialization.json.JsonObject
 import mv.obitech.crundi.api.model.ApprovalItem
 import mv.obitech.crundi.api.model.Approvals
+import mv.obitech.crundi.api.model.ChatSecretGrant
 import mv.obitech.crundi.api.model.ClaudeUpdate
 import mv.obitech.crundi.api.model.Container
 import mv.obitech.crundi.api.model.ContainerDetail
@@ -31,11 +30,13 @@ import mv.obitech.crundi.api.model.Registered
 import mv.obitech.crundi.api.model.Secrets
 import mv.obitech.crundi.api.model.ServerLog
 import mv.obitech.crundi.api.model.ServerSettings
+import mv.obitech.crundi.api.model.ServerStatus
 import mv.obitech.crundi.api.model.Service
 import mv.obitech.crundi.api.model.SettingsChange
 import mv.obitech.crundi.api.model.SettingsSaved
 import mv.obitech.crundi.api.model.Stats
 import mv.obitech.crundi.api.model.TunnelResult
+import mv.obitech.crundi.api.model.Tunnels
 import mv.obitech.crundi.api.model.UpdateStatus
 import mv.obitech.crundi.api.model.Usage
 import mv.obitech.crundi.api.model.UsagePoint
@@ -62,7 +63,7 @@ class ServicesApi internal constructor(private val rpc: Rpc) {
     /** Exposure on the server's tunnel: [port] to expose, [enabled] on/off (port 0 turns it off). */
     suspend fun setTunnel(key: String, enabled: Boolean, port: Int? = null): TunnelResult = rpc.read(rpc.post(at(key, "tunnel"), mapOf("enabled" to enabled, "port" to port)), null)
     /** The server's own tunnel and each service's (GET /api/tunnel): the Info tab's Tunnel section. */
-    suspend fun tunnels(): mv.obitech.crundi.api.model.Tunnels = rpc.read(rpc.get("/api/tunnel"), null)
+    suspend fun tunnels(): Tunnels = rpc.read(rpc.get("/api/tunnel"), null)
 }
 
 /** Forwards: a port on this machine reached at a subdomain or /tunnel/<name>/. */
@@ -180,6 +181,8 @@ class UsageApi internal constructor(private val rpc: Rpc) {
 /** The server itself: settings, notifications, updates, logs, machine stats, sign-ins. */
 class SystemApi internal constructor(private val rpc: Rpc) {
     suspend fun settings(): ServerSettings = rpc.read(rpc.get("/api/settings"), null)
+    /** GET /api/status: uptime, counts and the Telegram bot's state (the connection sheet and the "Telegram offline" pill, Q8). */
+    suspend fun status(): ServerStatus = rpc.read(rpc.get("/api/status"), null)
     suspend fun saveSettings(c: SettingsChange): SettingsSaved = rpc.read(rpc.post("/api/settings", mapOf(
         "settings" to c.env, "chatId" to c.chatId, "limitWarmup" to c.limitWarmup, "notifyPrefs" to c.notifyPrefs,
         "autoParkMinutes" to c.autoParkMinutes, "systemPrompt" to c.systemPrompt,

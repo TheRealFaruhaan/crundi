@@ -68,3 +68,9 @@ export const DS_COMPONENT_CSS = readFileSync(join(here, 'design-system', 'ds.css
 
 /** The whole thing: font faces, then the scope and the components. */
 export const DS_CSS = fontFaceCss() + '\n' + DS_COMPONENT_CSS;
+
+/**
+ * The shell's own stylesheet (src/design-system/shell.css: shl-… classes), as it is on disk with Unix
+ * line endings. Only the main page carries it, once, directly after DS_CSS (docs/build/redesign-2.md, Q15).
+ */
+export const SHELL_CSS = readFileSync(join(here, 'design-system', 'shell.css'), 'utf8').replace(/\r\n/g, '\n');

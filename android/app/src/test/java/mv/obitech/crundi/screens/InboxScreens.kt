@@ -1,5 +1,9 @@
 package mv.obitech.crundi.screens
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import mv.obitech.crundi.api.InboxItem
 import mv.obitech.crundi.api.InboxLast
 import mv.obitech.crundi.api.InboxList
@@ -14,11 +18,10 @@ import mv.obitech.crundi.ui.inbox.InboxThreadUi
 import mv.obitech.crundi.ui.inbox.InboxThreadsScreen
 import mv.obitech.crundi.ui.inbox.InboxThreadsUi
 import mv.obitech.crundi.ui.shell.Area
+import mv.obitech.crundi.ui.shell.NewMessageFlash
 import mv.obitech.crundi.ui.shell.ShellCallbacks
 import mv.obitech.crundi.ui.shell.ShellScaffold
 import org.junit.Test
-import androidx.compose.foundation.layout.padding
-import androidx.compose.ui.unit.dp
 
 /** Crundi's inbox: the envelope in the drawer, the threads, a chat's thread, Crundi's own. */
 class InboxScreens : ScreenshotTest() {
@@ -42,30 +45,28 @@ class InboxScreens : ScreenshotTest() {
         InboxThread("chat:c4", "chat", "Kitchen lights automation", "home-automation", "home-automation", "c4", InboxLast("i1", now - 3 * 24 * 60 * min, "question", "", "Which room should the motion sensor control?"), count = 6),
     ), unread = 3))
 
-    @Test fun drawer() = shoot("inbox-drawer") {
+    /** The desktop shell (a tablet): Inbox with its count at the rail's foot. */
+    @Test @org.robolectric.annotation.Config(qualifiers = "+w1000dp-h800dp") fun drawer() = shoot("inbox-rail") {
         ShellScaffold(
             data = FakeServices.shellData.copy(capabilities = setOf("inbox"), inboxUnread = 3),
             current = Area.Workbench,
             showChrome = true,
             callbacks = ShellCallbacks(),
-            drawerOpen = true,
-            onDrawer = {},
         ) { EmptyState("terminal", "Workbench") }
     }
 
-    @Test fun topBarDot() = shoot("inbox-topbar-dot") {
+    /** The phone: Inbox with its count in the bottom bar. */
+    @Test fun topBarDot() = shoot("inbox-bottom-bar") {
         ShellScaffold(
             data = FakeServices.shellData.copy(capabilities = setOf("inbox"), inboxUnread = 3),
             current = Area.Workbench,
             showChrome = true,
             callbacks = ShellCallbacks(),
-            drawerOpen = false,
-            onDrawer = {},
         ) { EmptyState("terminal", "Workbench") }
     }
 
     @Test fun topBarFlash() = shoot("inbox-topbar-flash") {
-        androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.padding(16.dp)) { mv.obitech.crundi.ui.shell.NewMessageFlash {} }
+        Box(Modifier.padding(16.dp)) { NewMessageFlash(onInbox = {}, line = "Your invoice for October is ready") }
     }
 
     @Test fun threadList() = shoot("inbox-threads") { InboxThreadsScreen(InboxThreadsUi(threads)) }

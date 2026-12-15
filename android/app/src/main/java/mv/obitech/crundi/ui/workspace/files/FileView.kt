@@ -1,6 +1,5 @@
 package mv.obitech.crundi.ui.workspace.files
 
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -11,11 +10,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -24,7 +22,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -40,8 +37,15 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.net.URLEncoder
 import kotlinx.coroutines.launch
 import mv.obitech.crundi.Downloads
 import mv.obitech.crundi.api.rememberServerImage
@@ -54,14 +58,13 @@ import mv.obitech.crundi.ui.components.ErrorState
 import mv.obitech.crundi.ui.components.Highlighter
 import mv.obitech.crundi.ui.components.LoadingState
 import mv.obitech.crundi.ui.components.TopBar
+import mv.obitech.crundi.ui.components.errorText
 import mv.obitech.crundi.ui.nav.LocalNavigator
 import mv.obitech.crundi.ui.shell.LocalAppServices
 import mv.obitech.crundi.ui.theme.CrundiColors
 import mv.obitech.crundi.ui.theme.CrundiType
-import mv.obitech.crundi.ui.components.errorText
 import mv.obitech.crundi.ui.workspace.formatSize
 import mv.obitech.crundi.ui.workspace.rememberToast
-import java.net.URLEncoder
 
 /** What a file screen is showing. */
 sealed interface FileBody {
@@ -146,7 +149,7 @@ fun FileViewScreen(
 @Composable
 private fun CodeView(text: String, language: String?) {
     val colour = text.length < 400_000
-    val styled = remember(text, language, colour) { if (colour) Highlighter.highlight(text, language) else androidx.compose.ui.text.AnnotatedString(text) }
+    val styled = remember(text, language, colour) { if (colour) Highlighter.highlight(text, language) else AnnotatedString(text) }
     val lines = remember(text) { text.count { it == '\n' } + 1 }
     val digits = lines.toString().length
     val numbers = remember(lines) { (1..lines).joinToString("\n") }
@@ -168,10 +171,10 @@ private fun CodeView(text: String, language: String?) {
 private fun Editor(draft: String, onDraft: (String) -> Unit, language: String?) {
     val colour = draft.length < 200_000
     val transform = remember(language, colour) {
-        androidx.compose.ui.text.input.VisualTransformation { t ->
-            androidx.compose.ui.text.input.TransformedText(
+        VisualTransformation { t ->
+            TransformedText(
                 if (colour) Highlighter.highlight(t.text, language) else t,
-                androidx.compose.ui.text.input.OffsetMapping.Identity,
+                OffsetMapping.Identity,
             )
         }
     }
@@ -218,7 +221,7 @@ fun FileViewRoute(path: String, onClose: (() -> Unit)? = null) {
     val ctx = LocalContext.current
     val toast = rememberToast()
     val scope = rememberCoroutineScope()
-    val shell by services.shell.state.collectAsState()
+    val shell by services.shell.state.collectAsStateWithLifecycle()
     val project = shell.currentProject
     var state by remember(path) { mutableStateOf(FileViewState(path, project)) }
     var reload by remember { mutableIntStateOf(0) }
@@ -279,10 +282,10 @@ fun FileViewRoute(path: String, onClose: (() -> Unit)? = null) {
  * own: opening a file from a chat or a workbench pane left the workbench
  * behind (the chat closed and loaded again on the way back).
  */
-@androidx.compose.runtime.Composable
+@Composable
 fun FileViewDialog(path: String, onClose: () -> Unit) {
-    androidx.compose.ui.window.Dialog(onClose, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().background(mv.obitech.crundi.ui.theme.CrundiColors.BgPrimary).safeDrawingPadding()) {
+    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Box(Modifier.fillMaxSize().background(CrundiColors.BgPrimary).safeDrawingPadding()) {
             FileViewRoute(path, onClose)
         }
     }

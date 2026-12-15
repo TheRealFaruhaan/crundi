@@ -1,6 +1,11 @@
 package mv.obitech.crundi.ui
 
+import java.io.File
+import mv.obitech.crundi.api.ApiException
+import mv.obitech.crundi.api.LiveStatus
+import mv.obitech.crundi.ui.components.ErrorWords
 import mv.obitech.crundi.ui.components.Markdown
+import mv.obitech.crundi.ui.components.liveErrorText
 import mv.obitech.crundi.ui.icons.IconPaths
 import mv.obitech.crundi.ui.nav.DeepLinks
 import mv.obitech.crundi.ui.nav.Routes
@@ -9,7 +14,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
 
 class FoundationTest {
     /** The icons are the desktop's: every ICON_PATHS name is here, with the same shapes. Run tools/gen-icons.mjs if this fails. */
@@ -23,6 +27,12 @@ class FoundationTest {
         assertTrue("ICON_PATHS not read", desk.size > 40)
         assertEquals("IconPaths.kt is out of date: run node android/tools/gen-icons.mjs", desk, IconPaths.desktop)
         for (n in desk) assertTrue("no shapes for $n", IconPaths.all[n].orEmpty().isNotEmpty())
+        // icons-extra.json holds only what ICON_PATHS lacks: once the set has a name, it goes from the extras (F185).
+        val extra = File("../tools/icons-extra.json")
+        assertTrue("android/tools/icons-extra.json not found", extra.exists())
+        val extras = Regex("^\\s*\"([A-Za-z0-9_-]+)\"\\s*:", RegexOption.MULTILINE).findAll(extra.readText()).map { it.groupValues[1] }.toSet() - "_note"
+        assertTrue("icons-extra.json not read", extras.size > 5)
+        assertEquals("in both ICON_PATHS and icons-extra.json: remove them from icons-extra.json", emptySet<String>(), extras intersect desk)
     }
 
     @Test
@@ -61,13 +71,13 @@ class FoundationTest {
     /** F13: a server answering with an error is not "cannot be reached"; only a real network failure is. */
     @Test
     fun liveErrorWording() {
-        val st = mv.obitech.crundi.api.LiveStatus.Reconnecting
-        assertEquals(mv.obitech.crundi.ui.components.ErrorWords.OFFLINE, mv.obitech.crundi.ui.components.liveErrorText(st))
-        assertEquals(mv.obitech.crundi.ui.components.ErrorWords.OFFLINE, mv.obitech.crundi.ui.components.liveErrorText(st, mv.obitech.crundi.api.ApiException(0, "Could not reach x")))
+        val st = LiveStatus.Reconnecting
+        assertEquals(ErrorWords.OFFLINE, liveErrorText(st))
+        assertEquals(ErrorWords.OFFLINE, liveErrorText(st, ApiException(0, "Could not reach x")))
         assertEquals(
             "The server ran into a problem (Internal server error). Try again in a moment.",
-            mv.obitech.crundi.ui.components.liveErrorText(mv.obitech.crundi.api.LiveStatus.Offline, mv.obitech.crundi.api.ApiException(500, "Internal server error")),
+            liveErrorText(LiveStatus.Offline, ApiException(500, "Internal server error")),
         )
-        assertNull(mv.obitech.crundi.ui.components.liveErrorText(mv.obitech.crundi.api.LiveStatus.Connected, mv.obitech.crundi.api.ApiException(500, "x")))
+        assertNull(liveErrorText(LiveStatus.Connected, ApiException(500, "x")))
     }
 }

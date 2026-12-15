@@ -1,0 +1,30 @@
+<div class="wna a-pic">
+  <div class="rail"><span class="sq l">AT</span><span class="sq">BE</span><span class="sq">CW</span></div>
+  <div class="dlg">
+    <div class="h">Icon for Atlas</div>
+    <div class="stage"><div class="img"></div><div class="fr"></div></div>
+    <div class="zm"><span class="tr"><b></b></span></div>
+    <div class="bt">Save</div>
+  </div>
+  <style>
+    .a-pic{position:absolute;inset:0;font-family:system-ui,sans-serif;color:var(--text-primary);font-size:13px;background:var(--bg-primary)}
+    .a-pic .rail{position:absolute;left:0;top:0;bottom:0;width:70px;border-right:1px solid var(--border);display:flex;flex-direction:column;align-items:center;gap:8px;padding-top:24px}
+    .a-pic .sq{width:40px;height:40px;border-radius:11px;border:1px solid var(--border);background:var(--bg-card);display:flex;align-items:center;justify-content:center;font-family:var(--mono);font-size:11px;color:var(--text-secondary)}
+    .a-pic .l{background:radial-gradient(circle at 55% 50%,var(--accent) 0 30%,var(--accent-dim) 31% 52%,var(--bg-secondary) 53%);color:transparent;animation:apiL 6s both;background-size:cover}
+    .a-pic .dlg{position:absolute;left:190px;top:40px;width:300px;padding:14px;border:1px solid var(--border);border-radius:12px;background:var(--bg-card);opacity:1;animation:apiD 6s both}
+    .a-pic .h{font-weight:500;margin-bottom:10px}
+    .a-pic .stage{position:relative;width:200px;height:200px;margin:0 auto;border-radius:10px;overflow:hidden;background:var(--bg-primary)}
+    .a-pic .img{position:absolute;left:-40px;top:-30px;width:280px;height:260px;background:radial-gradient(circle at 55% 50%,var(--accent) 0 26%,var(--accent-dim) 27% 46%,var(--bg-secondary) 47%);transform:translate(-14px,-6px) scale(1.12);animation:apiM 6s ease both}
+    .a-pic .fr{position:absolute;inset:20px;border:1px solid var(--border);box-shadow:0 0 0 200px rgba(0,0,0,.5)}
+    .a-pic .zm{margin:12px auto 0;width:200px}
+    .a-pic .tr{position:relative;display:block;height:4px;border-radius:2px;background:var(--border)}
+    .a-pic .tr b{position:absolute;top:-6px;width:14px;height:14px;border-radius:50%;background:var(--text-primary);left:40px;animation:apiZ 6s ease both}
+    .a-pic .bt{margin:12px 0 0 auto;width:max-content;padding:6px 14px;border-radius:8px;background:var(--text-primary);color:var(--bg-primary);font-weight:500}
+    @keyframes apiD{0%,10%{opacity:0}20%,100%{opacity:1}}
+    @keyframes apiM{0%,30%{transform:none}55%,100%{transform:translate(-14px,-6px) scale(1.12)}}
+    @keyframes apiZ{0%,30%{left:0}55%,100%{left:40px}}
+    @keyframes apiL{0%,70%{background:var(--bg-card);color:var(--text-secondary)}82%,100%{background:radial-gradient(circle at 55% 50%,var(--accent) 0 30%,var(--accent-dim) 31% 52%,var(--bg-secondary) 53%);color:transparent}}
+    /* Plays once and stays on its last frame; with reduced motion it starts there. */
+    @media (prefers-reduced-motion:reduce){.a-pic .l,.a-pic .dlg,.a-pic .img,.a-pic .tr b{animation:none}}
+  </style>
+</div>

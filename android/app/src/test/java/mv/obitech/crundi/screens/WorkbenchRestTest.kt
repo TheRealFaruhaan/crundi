@@ -4,6 +4,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.test.core.app.ActivityScenario
+import java.io.File
+import mv.obitech.crundi.ui.countCode
+import mv.obitech.crundi.ui.hasCode
 import mv.obitech.crundi.ui.shell.CrundiApp
 import mv.obitech.crundi.ui.shell.Host
 import mv.obitech.crundi.ui.shell.LocalAppServices
@@ -13,6 +16,7 @@ import mv.obitech.crundi.ui.workbench.PaneKind
 import mv.obitech.crundi.ui.workbench.WbCell
 import mv.obitech.crundi.ui.workbench.WorkbenchStore
 import mv.obitech.crundi.ui.workbench.columns
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -28,6 +32,11 @@ import org.junit.Test
  * value (the Compose test rule's own way), the workbench took those two in at
  * the same moment on two threads about once in a hundred goes, and then the
  * panel's pane was lost for good: at rest by every sign, and a pane short.
+ *
+ * Phase 2's workbench (the strip, the panel headers, the sheets, the
+ * launcher) draws nothing while idle: [theWorkbenchDrawsNothingAtRest] reads
+ * its source, as DsShellAtRestTest does the shell components', since under
+ * the test rule an endless animation is paused by the rule itself.
  */
 class WorkbenchRestTest : LiveScreenshotTest() {
     @Test
@@ -56,6 +65,31 @@ class WorkbenchRestTest : LiveScreenshotTest() {
             }
         }
         assertTrue("at rest with other than its four panes in ${short.size} of $GOES goes ($short)", short.isEmpty())
+    }
+
+    @Test
+    fun theWorkbenchDrawsNothingAtRest() {
+        val dir = listOf("src/main/java/mv/obitech/crundi/ui/workbench", "app/src/main/java/mv/obitech/crundi/ui/workbench").map(::File).first { it.isDirectory }
+        // What draws the workbench, with CRLF made LF (a Windows checkout).
+        val src = listOf("Workbench.kt", "PaneFrame.kt", "Launchers.kt").associateWith { File(dir, it).readText().replace("\r\n", "\n") }
+        for ((name, text) in src) {
+            for (b in listOf("rememberInfiniteTransition", "infiniteRepeatable")) assertFalse("$name has an endless animation ($b): nothing moves on a still screen", text.contains(b))
+            // Written in two halves so FixedClockTest, which looks for the clock in the tests, does not take these words for a use.
+            for (b in listOf("System." + "current" + "TimeMillis", "System" + "Clock", "Instant" + ".now", "withFrameNanos", "withFrameMillis", "postDelayed")) assertFalse("$name reads the clock ($b): the workbench redraws only when its data changes", text.contains(b))
+        }
+        val wb = src.getValue("Workbench.kt")
+        // Full screen grows once each way, at once when motion is still; a new split slides in once, and not when still.
+        assertTrue(wb.hasCode("if (still) fullProg.snapTo(1f) else fullProg.animateTo(1f"))
+        assertTrue(wb.hasCode("seen.add(s.id) && !still"))
+        // The strip's chip and the stack scroll at once when motion is still.
+        assertTrue(wb.hasCode("if (still) stackScroll.scrollTo(") && wb.hasCode("if (still) pager.scrollToPage("))
+        // No more than two loops: the touch watcher (it waits for a finger, drawing nothing) and the held item's
+        // slide at a screen edge, which is composed only while something is held.
+        assertTrue("a new endless loop in Workbench.kt", wb.countCode("while (true)") <= 2)
+        assertTrue(wb.hasCode("PaneDrop.text ?: return"))
+        // The launcher's UI mode no longer drifts or blinks.
+        val launchers = src.getValue("Launchers.kt")
+        assertFalse(launchers.contains("rememberHeroMotion") || launchers.contains("caretAlpha"))
     }
 
     private companion object {

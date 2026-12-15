@@ -14,8 +14,8 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,8 +33,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -54,10 +54,10 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.toggleableState
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
@@ -251,6 +251,13 @@ fun DsMenuSeparator(modifier: Modifier = Modifier) {
  * nothing, and can still be reached with a keyboard or a screen reader so
  * its description can say why. In focus it takes the outline and no fill. Like every other item, it takes focus only
  * from a keyboard or a D-pad, never from a touch.
+ *
+ * `danger` is a destructive item (Remove, Close chat: the web's
+ * .ds-mi--danger): its title in --bad, on the usual fills.
+ *
+ * `armed` is an item waiting for its second press (Close chat, Stop Claude:
+ * the web's .ds-mi.is-armed): its title in --bad on --bad-dim. The screen
+ * changes its words and disarms it after its time.
  */
 @Composable
 fun DsMenuItem(
@@ -263,6 +270,12 @@ fun DsMenuItem(
     tick: Boolean = true,
     keycap: String? = null,
     unavailable: Boolean = false,
+    danger: Boolean = false,
+    armed: Boolean = false,
+    /** The row's icon, first (the web's .ds-mi > .ic): 16 in --t3, --bad on a danger or armed row. */
+    icon: String? = null,
+    /** What stands first in place of [icon]: a project's picture, a layout's drawing. */
+    leading: (@Composable () -> Unit)? = null,
     interactionSource: MutableInteractionSource? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
@@ -275,6 +288,7 @@ fun DsMenuItem(
     // Under keyboard focus an item takes the pressed fill and the focus outline, drawn in its outer 2.
     // An unavailable item in focus takes the outline alone: the fill would say it can be chosen.
     val fill = when {
+        armed -> DsColors.BadDim
         selected == true && checked == null -> DsColors.Selected
         unavailable -> Color.Transparent
         focused || pressed -> DsColors.Pressed
@@ -308,8 +322,15 @@ fun DsMenuItem(
                 if (selected == true && checked == null) DsIcon("check", size = DsDimens.MiTick, tint = if (unavailable) DsColors.T3 else DsColors.T1)
             }
         }
+        if (leading != null) Box(Modifier.padding(top = if (description == null) 0.dp else DsDimens.S05)) { leading() }
+        else if (icon != null) DsIcon(
+            icon,
+            Modifier.padding(top = if (description == null) 0.dp else DsDimens.S05),
+            size = DsDimens.Icon,
+            tint = if ((armed || danger) && !unavailable) DsColors.Bad else DsColors.T3,
+        )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(DsDimens.S05)) {
-            Text(title, style = DsType.Label.copy(color = if (unavailable) DsColors.T3 else DsColors.T1))
+            Text(title, style = DsType.Label.copy(color = when { unavailable -> DsColors.T3; armed || danger -> DsColors.Bad; else -> DsColors.T1 }))
             if (description != null) Text(description, style = DsType.MenuDesc.copy(color = if (unavailable) DsColors.T3 else DsColors.T2))
         }
         // The item is the control and says the state; the switch only draws it, in the middle of the item's height.

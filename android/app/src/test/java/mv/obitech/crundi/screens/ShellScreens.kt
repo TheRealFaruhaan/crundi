@@ -13,8 +13,8 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import mv.obitech.crundi.ui.components.Banner
 import mv.obitech.crundi.ui.components.BadgeKind
+import mv.obitech.crundi.ui.components.Banner
 import mv.obitech.crundi.ui.components.ButtonKind
 import mv.obitech.crundi.ui.components.CodeBlock
 import mv.obitech.crundi.ui.components.CrundiButton
@@ -24,6 +24,7 @@ import mv.obitech.crundi.ui.components.CrundiSwitchRow
 import mv.obitech.crundi.ui.components.CrundiTextField
 import mv.obitech.crundi.ui.components.DialogCard
 import mv.obitech.crundi.ui.components.DotState
+import mv.obitech.crundi.ui.components.EmptyState
 import mv.obitech.crundi.ui.components.ListRow
 import mv.obitech.crundi.ui.components.MarkdownText
 import mv.obitech.crundi.ui.components.PanelHeader
@@ -36,8 +37,9 @@ import mv.obitech.crundi.ui.icons.CrundiIcons
 import mv.obitech.crundi.ui.shell.Area
 import mv.obitech.crundi.ui.shell.CrundiApp
 import mv.obitech.crundi.ui.shell.Host
+import mv.obitech.crundi.ui.shell.ShellCallbacks
 import mv.obitech.crundi.ui.shell.ShellScaffold
-import mv.obitech.crundi.ui.components.EmptyState
+import mv.obitech.crundi.ui.shell.ShellSheet
 import mv.obitech.crundi.ui.theme.CrundiColors
 import mv.obitech.crundi.ui.theme.CrundiType
 import org.junit.Test
@@ -54,15 +56,15 @@ class ShellScreens : ScreenshotTest() {
         }
     }
 
+    /** The phone's project sheet, where today's drawer was (the phase 2 shell's own pictures are in Shell2Screens). */
     @Test
     fun drawer() = shoot("shell-drawer") {
         ShellScaffold(
             data = FakeServices.shellData,
             current = Area.Workbench,
             showChrome = true,
-            callbacks = mv.obitech.crundi.ui.shell.ShellCallbacks(),
-            drawerOpen = true,
-            onDrawer = {},
+            callbacks = ShellCallbacks(),
+            startSheet = ShellSheet.Projects,
         ) { EmptyState("terminal", "Workbench") }
     }
 

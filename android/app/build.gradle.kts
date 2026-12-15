@@ -137,6 +137,10 @@ android {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
             it.maxHeapSize = "1g"
+            // A fresh test JVM every 50 test classes: Robolectric's drawn pictures pile up in one JVM, and the
+            // suite outgrew 1 GB (phase 2 added the shell's phone and tablet pictures). This keeps memory flat on
+            // a shared machine instead of asking for a bigger heap.
+            it.forkEvery = 50
             // Screenshot tests always record (write the PNG), never compare:
             // there is no golden set to compare with, the images are for people.
             it.systemProperty("roborazzi.test.record", "true")

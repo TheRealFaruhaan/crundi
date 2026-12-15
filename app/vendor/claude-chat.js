@@ -1102,7 +1102,9 @@
     }
     var modeModal = null;
     function closeModeModal() { if (modeModal) { modeModal.remove(); modeModal = null; document.removeEventListener('keydown', modeModalKey, true); } }
-    function modeModalKey(e) { if (e.key === 'Escape') { e.stopPropagation(); closeModeModal(); } }
+    // An Esc the chat uses is marked as used (preventDefault), so the page around it leaves it be: one Esc does one
+    // thing (a full-screen pane leaves full screen only on an Esc nothing used).
+    function modeModalKey(e) { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeModeModal(); } }
     function openModeModal() {
       closeModeModal();
       var back = el('div', 'cc-modal-back');
@@ -3507,6 +3509,7 @@
       if (e.key !== 'Escape' || !(vc.on || vc.ptt)) return;
       var a = document.activeElement;
       if (a && a !== document.body && !root.contains(a)) return;
+      e.preventDefault();                       // used: the page around it leaves this Esc be
       if (vc.ptt) { vc.press = null; pttCancel(); } else voiceStop();
     }
     window.addEventListener('keydown', onVoiceKey);
@@ -4074,7 +4077,7 @@
           hideSlash();
           return;
         }
-        if (ev.key === 'Escape') { hideSlash(); return; }
+        if (ev.key === 'Escape') { ev.preventDefault(); hideSlash(); return; }
       }
       // Up arrow on the input's top line takes back what is waiting to go —
       // the same as clicking the drawer. Anywhere lower it moves the caret as
@@ -4592,7 +4595,7 @@
       body.addEventListener('keydown', function (ev) {
         if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.classList.contains('cc-agrow')) { ev.preventDefault(); act(ev); }
       });
-      agentList.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') { ev.stopPropagation(); closeAgentList(); k.badge.focus(); } });
+      agentList.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); closeAgentList(); k.badge.focus(); } });
       agentList.appendChild(head);
       agentList.appendChild(body);
       agentList.appendChild(el('div', 'cc-aglist-foot', k.foot));
@@ -5195,6 +5198,8 @@
 
   window.CrundiChat = {
     mount: mount, _voice: voiceLogic,
+    /** The chat's own safe Markdown (everything escaped first), for words shown beside a chat: Ask on the side. */
+    md: md,
     /** A chat has the microphone (voice mode, a hold): Cru's "Hey Cru" listener leaves it alone. */
     get voiceActive() { return voiceViews.some(function (v) { return v.active(); }); },
   };

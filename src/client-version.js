@@ -381,6 +381,23 @@ export const CAPABILITIES = Object.freeze([
   // An older server drops those fields when saving and runs no branches, so
   // a client offers the manager role and branches only when this is listed.
   'factory-branches',
+  // A project's own icon, uploaded by the owner (src/project-icon-routes.js):
+  // PUT /api/project-icon/own?project=<alias> with the picture's bytes (PNG,
+  // JPEG, WebP, SVG or ICO, square, 2 MB at most; 413 past it, 400 with the
+  // reason, 403 for a collaborator, 404 for an unknown project) →
+  // { ok, icon, iconSource: 'own' }; DELETE the same address → { ok, icon:
+  // url | null, iconSource: 'found' | null }. Projects in GET /api/projects
+  // and the state may carry iconSource ('own' | 'found') and, for the owner,
+  // iconFoundAt (the found file's path inside the project). The picture is
+  // fetched through the same GET /api/project-icon address as before, so an
+  // older client shows it with no change. A client offers "Icon…" only when
+  // this is listed; otherwise it says the server does not support it.
+  'project-icon-own',
+  // Each chat in GET /api/ui-sessions may carry projectName, its project's
+  // display name (absent where the project is unknown). The compact chat page
+  // shows it and draws the project's letters from it, as the workbench does;
+  // without it (an older server) it falls back to the alias.
+  'chat-project-name',
 ]);
 
 const KINDS = new Set(Object.keys(MIN_CLIENT));

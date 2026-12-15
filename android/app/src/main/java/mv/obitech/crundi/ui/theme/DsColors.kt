@@ -43,7 +43,7 @@ object DsColors {
     val Brand2 = Color(0xFF4F46E5)     // --brand-2
     val BrandWarm = Color(0xFFFBBF24)  // --brand-warm
 
-    // Cru's field only.
+    // Cru's field only (and CruListen as the plan pill's planning dot, the old --sky's successor: PlanPlanning).
     val CruListen = Color(0xFF38BDF8)  // --cru-listen
     val CruThink = Color(0xFFC084FC)   // --cru-think
     val CruSpeak = Color(0xFF10B981)   // --cru-speak
@@ -60,6 +60,18 @@ object DsColors {
     val Pressed = Bg3
     /** The chosen one: a selected tab, segment, row or menu item. */
     val Selected = Bg3
+    /** A pacing meter's segment, under its fill: --bg3. */
+    val MeterTrack = Bg3
+    /**
+     * The plan pill's dot, by the plan's state (the web's ds-pill--plan.is-*): waiting on you --warn, carried out
+     * --ok, sent back --t3, being worked out --cru-listen (the successor of today's --sky).
+     */
+    val PlanProposed = Warn
+    val PlanExecuting = Ok
+    val PlanRejected = T3
+    val PlanPlanning = CruListen
+    /** A range's track (the crop's zoom): --bg3. */
+    val RangeTrack = Bg3
     /** A static pill's fill. */
     val PillFill = Bg3
     /** A switch's track while it is off, with a hairline edge so it shows on --bg2; its knob then. */
@@ -85,4 +97,32 @@ object DsColors {
     val Selection = Accent.copy(alpha = .3f)
     /** The floating shadow's colour: --shadow-float is rgba(0,0,0,.45). */
     val Shadow = Color.Black.copy(alpha = .45f)
+
+    // ─── The usage history chart (the web's UC_PAL; meters sheet, 3.2.3). Each metric its own colours, so the
+    // two never mix: over the target is warm, under it cool. The band's fill runs from the first colour at the
+    // top to the second at the bottom; the legend's swatch is the third. ───
+    val UsageWeekLine = Color(0xFF6366F1)
+    val UsageWeekTarget = Color(0xFF818CF8).copy(alpha = .8f)
+    val UsageWeekUnderTop = Color(0xFF10B981).copy(alpha = .46f)
+    val UsageWeekUnderBottom = Color(0xFF10B981).copy(alpha = .06f)
+    val UsageWeekUnder = Color(0xFF10B981).copy(alpha = .4f)
+    val UsageFiveLine = Color(0xFFA78BFA)
+    val UsageFiveTarget = Color(0xFFC4B5FD).copy(alpha = .8f)
+    val UsageFiveUnderTop = Color(0xFF38BDF8).copy(alpha = .46f)
+    val UsageFiveUnderBottom = Color(0xFF38BDF8).copy(alpha = .06f)
+    val UsageFiveUnder = Color(0xFF38BDF8).copy(alpha = .42f)
+    /**
+     * Over the target, both metrics take the over-pace ramp (F162), never a saturated red: each stretch of the
+     * band in Pacing.overColor of how far over it is (#f59e0b just over, --bad at 25 points and past), fading from
+     * this alpha at the top to the next at the bottom. The legend's over swatch is the ramp itself.
+     */
+    const val UsageOverTopAlpha = .5f
+    const val UsageOverBottomAlpha = .08f
+    val UsageOverFrom = Color(0xFFF59E0B)
+    val UsageOverTo = Bad
+    /** The chart's grid (rgba(255,255,255,.08)), its axis text (.4), the "now" line (.32) and its word (.5). */
+    val UsageChartGrid = Color.White.copy(alpha = .08f)
+    val UsageChartAxis = Color.White.copy(alpha = .4f)
+    val UsageChartNow = Color.White.copy(alpha = .32f)
+    val UsageChartNowText = Color.White.copy(alpha = .5f)
 }

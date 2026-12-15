@@ -1,17 +1,10 @@
 package mv.obitech.crundi.ui.workspace.files
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.foundation.border
-import androidx.compose.ui.draw.shadow
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,10 +13,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
@@ -32,6 +27,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -40,12 +36,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import mv.obitech.crundi.Downloads
 import mv.obitech.crundi.api.model.FileSearch
@@ -60,14 +68,17 @@ import mv.obitech.crundi.ui.components.EmptyState
 import mv.obitech.crundi.ui.components.ErrorState
 import mv.obitech.crundi.ui.components.ListRow
 import mv.obitech.crundi.ui.components.LoadingState
+import mv.obitech.crundi.ui.components.errorText
+import mv.obitech.crundi.ui.components.routeMissing
+import mv.obitech.crundi.ui.icons.CrundiIcon
 import mv.obitech.crundi.ui.nav.LocalNavigator
 import mv.obitech.crundi.ui.shell.LocalAppServices
 import mv.obitech.crundi.ui.theme.CrundiColors
 import mv.obitech.crundi.ui.theme.CrundiType
 import mv.obitech.crundi.ui.theme.Dimens
+import mv.obitech.crundi.ui.workbench.LocalPane
+import mv.obitech.crundi.ui.workbench.PaneDrop
 import mv.obitech.crundi.ui.workspace.WorkspaceRoutes
-import mv.obitech.crundi.ui.components.errorText
-import mv.obitech.crundi.ui.components.routeMissing
 import mv.obitech.crundi.ui.workspace.formatSize
 import mv.obitech.crundi.ui.workspace.rememberFilePicker
 import mv.obitech.crundi.ui.workspace.rememberToast
@@ -152,26 +163,26 @@ fun FilesScreen(
     val listState = rememberLazyListState()
     // Hold a row and drag it onto a folder, as on the desktop. Folder rows
     // say where they are; the held row follows the finger as a ghost.
-    val folders = remember { androidx.compose.runtime.mutableStateMapOf<String, androidx.compose.ui.geometry.Rect>() }
+    val folders = remember { mutableStateMapOf<String, Rect>() }
     var dragging by remember { mutableStateOf<FileItem?>(null) }
-    var finger by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
-    var listTopLeft by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    var finger by remember { mutableStateOf(Offset.Zero) }
+    var listTopLeft by remember { mutableStateOf(Offset.Zero) }
     var dropOn by remember { mutableStateOf<Pair<FileItem, FileItem>?>(null) }   // item, folder
-    fun folderAt(at: androidx.compose.ui.geometry.Offset): String? = folders.entries.firstOrNull { it.value.contains(at) }?.key
+    fun folderAt(at: Offset): String? = folders.entries.firstOrNull { it.value.contains(at) }?.key
     val drag = FileDrag(
         onStart = { item, at ->
             dragging = item; finger = at
             // Also droppable on a chat, in this pane's neighbours: its path, as the web's drag ref.
-            mv.obitech.crundi.ui.workbench.PaneDrop.start(if (item.isDir) "folder" else "file", item.path, item.name, at)
+            PaneDrop.start(if (item.isDir) "folder" else "file", item.path, item.name, at)
         },
-        onMove = { at -> finger = at; mv.obitech.crundi.ui.workbench.PaneDrop.finger = at },
+        onMove = { at -> finger = at; PaneDrop.finger = at },
         onEnd = { item, drop ->
             val target = folderAt(finger)
             dragging = null
             val onFolder = drop && target != null && target != item.path
             // A chat under the finger takes it; otherwise a folder here does.
-            if (!drop || onFolder) mv.obitech.crundi.ui.workbench.PaneDrop.cancel()
-            else if (mv.obitech.crundi.ui.workbench.PaneDrop.drop()) return@FileDrag
+            if (!drop || onFolder) PaneDrop.cancel()
+            else if (PaneDrop.drop()) return@FileDrag
             if (onFolder && target != null) {
                 val f = state.items.firstOrNull { it.path == target } ?: state.folder?.parent?.takeIf { it == target }?.let { FileItem("..", it, true) }
                 if (f != null) dropOn = item to f
@@ -233,9 +244,9 @@ fun FilesScreen(
               }
               // The held row, under the finger.
               // In a pane the workbench draws the held item over every pane.
-              if (mv.obitech.crundi.ui.workbench.LocalPane.current == null) dragging?.let { d ->
+              if (LocalPane.current == null) dragging?.let { d ->
                   Row(
-                      Modifier.offset { androidx.compose.ui.unit.IntOffset((finger.x - listTopLeft.x - 40.dp.toPx()).toInt(), (finger.y - listTopLeft.y - 28.dp.toPx()).toInt()) }
+                      Modifier.offset { IntOffset((finger.x - listTopLeft.x - 40.dp.toPx()).toInt(), (finger.y - listTopLeft.y - 28.dp.toPx()).toInt()) }
                           .shadow(8.dp, Dimens.ShapeSm).background(CrundiColors.BgTertiary, Dimens.ShapeSm).border(Dimens.Hairline, CrundiColors.Accent, Dimens.ShapeSm)
                           .padding(horizontal = 12.dp, vertical = 8.dp),
                       verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -314,21 +325,21 @@ private fun Breadcrumb(state: FilesState, onFolder: (String?) -> Unit, onUp: () 
 
 /** What a row needs to be held and dragged, and to take a drop if it is a folder. */
 class FileDrag(
-    val onStart: (FileItem, androidx.compose.ui.geometry.Offset) -> Unit,
-    val onMove: (androidx.compose.ui.geometry.Offset) -> Unit,
+    val onStart: (FileItem, Offset) -> Unit,
+    val onMove: (Offset) -> Unit,
     /** Let go: [drop] false when it was a hold without a drag, or was cancelled. */
     val onEnd: (FileItem, Boolean) -> Unit,
     /** Held and let go without moving: the row's menu, as a long press elsewhere. */
     val onHold: (FileItem) -> Unit,
-    val folders: MutableMap<String, androidx.compose.ui.geometry.Rect>,
+    val folders: MutableMap<String, Rect>,
 )
 
-private fun Modifier.androidx_onPlaced(at: (androidx.compose.ui.geometry.Offset) -> Unit) =
+private fun Modifier.androidx_onPlaced(at: (Offset) -> Unit) =
     this.then(Modifier.onGloballyPositioned { at(it.positionInWindow()) })
 
 @Composable
 private fun FileRow(item: FileItem, cut: Boolean, onOpen: () -> Unit, onMore: (() -> Unit)?, drag: FileDrag? = null, target: Boolean = false, lifted: Boolean = false, draggable: Boolean = true) {
-    var origin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    var origin by remember { mutableStateOf(Offset.Zero) }
     var moved by remember { mutableStateOf(false) }
     val dragMod = if (drag == null) Modifier else Modifier
         .onGloballyPositioned { c ->
@@ -345,12 +356,12 @@ private fun FileRow(item: FileItem, cut: Boolean, onOpen: () -> Unit, onMore: ((
         })
     Row(
         Modifier.fillMaxWidth().then(dragMod).alpha(if (cut || lifted) 0.45f else 1f)
-            .background(if (target) CrundiColors.AccentDim else androidx.compose.ui.graphics.Color.Transparent)
+            .background(if (target) CrundiColors.AccentDim else Color.Transparent)
             .clickable(onClick = onOpen).padding(start = 12.dp, end = 0.dp).height(Dimens.Touch),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        if (item.name == "..") Box(Modifier.width(22.dp), contentAlignment = Alignment.Center) { mv.obitech.crundi.ui.icons.CrundiIcon("arrow-up", size = 16.dp, tint = CrundiColors.TextMuted) }
+        if (item.name == "..") Box(Modifier.width(22.dp), contentAlignment = Alignment.Center) { CrundiIcon("arrow-up", size = 16.dp, tint = CrundiColors.TextMuted) }
         else FileMark(item.name, item.isDir)
         Column(Modifier.weight(1f)) {
             Text(item.name, style = CrundiType.Code, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -381,7 +392,7 @@ fun FileMenu(item: FileItem, clip: FileClip?, onDismiss: () -> Unit, onAction: (
             if (!item.isDir) ListRow("Download", icon = "download", onClick = { onAction(FileAction.Download(item)) })
             CrundiDivider(Modifier.padding(vertical = 4.dp))
             Row(Modifier.fillMaxWidth().clickable { onAction(FileAction.Delete(item)) }.padding(horizontal = Dimens.RowPadH, vertical = Dimens.RowPadV), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                mv.obitech.crundi.ui.icons.CrundiIcon("trash", size = Dimens.Icon, tint = CrundiColors.Red)
+                CrundiIcon("trash", size = Dimens.Icon, tint = CrundiColors.Red)
                 Text("Delete", style = CrundiType.Body.copy(color = CrundiColors.Red))
             }
         }
@@ -395,8 +406,8 @@ fun FileMenu(item: FileItem, clip: FileClip?, onDismiss: () -> Unit, onAction: (
  * server lists any folder for the owner.
  */
 object FilesOpen {
-    private val want = kotlinx.coroutines.flow.MutableStateFlow<Pair<String, String>?>(null)
-    val wanted: kotlinx.coroutines.flow.StateFlow<Pair<String, String>?> get() = want
+    private val want = MutableStateFlow<Pair<String, String>?>(null)
+    val wanted: StateFlow<Pair<String, String>?> get() = want
     fun open(project: String, dir: String) { if (project.isNotEmpty() && dir.isNotEmpty()) want.value = project to dir }
     /** The folder asked for in [project], taken (the next call gives null). */
     fun take(project: String?): String? {
@@ -416,7 +427,7 @@ fun FilesRoute() {
     val clipboard = LocalClipboardManager.current
     val toast = rememberToast()
     val scope = rememberCoroutineScope()
-    val shell by services.shell.state.collectAsState()
+    val shell by services.shell.state.collectAsStateWithLifecycle()
     val project = shell.currentProject
     var dir by rememberSaveable(project) { mutableStateOf<String?>(null) }
     // Asked to open at a folder (FilesOpen): go there.
@@ -424,7 +435,7 @@ fun FilesRoute() {
     LaunchedEffect(project, wanted) { FilesOpen.take(project)?.let { dir = it } }
     var state by remember(project) { mutableStateOf(FilesState(project = project, loading = true)) }
     var reload by remember { mutableIntStateOf(0) }
-    val inPane = mv.obitech.crundi.ui.workbench.LocalPane.current != null
+    val inPane = LocalPane.current != null
     var viewing by remember { mutableStateOf<String?>(null) }
     viewing?.let { p -> FileViewDialog(p) { viewing = null } }
 

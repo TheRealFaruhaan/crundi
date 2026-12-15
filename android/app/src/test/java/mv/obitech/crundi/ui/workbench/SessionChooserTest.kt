@@ -1,5 +1,6 @@
 package mv.obitech.crundi.ui.workbench
 
+import java.time.Instant
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -21,7 +22,7 @@ import org.junit.Test
 
 /** The session chooser formats and behaves as the web's (openSessionChooser, renderChatResume, launchTerminal). */
 class SessionChooserTest {
-    private val now = java.time.Instant.parse("2026-10-21T12:00:00Z").toEpochMilli()
+    private val now = Instant.parse("2026-10-21T12:00:00Z").toEpochMilli()
 
     @Test fun size() {
         assertEquals("142.0k tokens", sessionSize(ResumableSession("a", tokens = 142_000)))
@@ -70,8 +71,8 @@ class SessionChooserTest {
     }
 
     @Test fun labels() {
-        assertEquals("UI Mode", LaunchMode.Chat.chooserLabel)
-        assertEquals("Terminal — Skip Permissions", LaunchMode.TerminalSkip.chooserLabel)
+        assertEquals("UI mode", LaunchMode.Chat.chooserLabel)
+        assertEquals("Terminal — skip permissions", LaunchMode.TerminalSkip.chooserLabel)
     }
 
     // ─── The controller, over the fake server ───

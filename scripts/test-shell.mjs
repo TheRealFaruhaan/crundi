@@ -1,0 +1,338 @@
+#!/usr/bin/env node
+// T14: the shell of the main page (docs/build/redesign-2.md 8.1), held in the page as it is served and in the
+// shell's stylesheet. A static check, as scripts/test-design-system.mjs is: the behaviour is the browser
+// check's (scripts/ui-self-check.mjs) and the reviewer's.
+//
+// It holds: the old shared input bar, its tool panel, the mic button and the hamburger are gone; crundi-ds.js is
+// loaded once; the phone breakpoint is 640 and no shell section of the page has a 768 rule; src/design-system/
+// shell.css stays inside its own names, with no loop, no :root and no "important"; the 30 s usage timers are
+// gone; every tab of today is in the tab bar and in the phone's More sheet; the bottom bar has its five items in
+// order; the project menu offers Icon… and Remove project; the icon set has the names the shell draws; the
+// fixes of UAT round 1 are in place; and CrundiDS.crop, run on a stand-in page, crops the square it shows.
+//
+// Windows-safe: every file is read with CR LF turned into LF before anything is compared; nothing is written.
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const read = (p) => readFileSync(join(ROOT, p), 'utf8').replace(/\r\n/g, '\n');
+let failed = 0, passed = 0;
+function ok(cond, what, detail) {
+  if (cond) { passed++; console.log('  PASS  ' + what); }
+  else { failed++; console.log('  FAIL  ' + what + (detail ? '\n        ' + detail : '')); }
+}
+
+const { getWebappHtml } = await import(pathToFileURL(join(ROOT, 'src', 'webapp-html.js')).href);
+const page = getWebappHtml({}).replace(/\r\n/g, '\n');
+const src = read('src/webapp-html.js');
+const shell = read('src/design-system/shell.css');
+
+// ─── What went ───
+ok(!/id="term-input-bar"/.test(page), 'the shared input bar under the workbench is gone (#term-input-bar)');
+ok(!/id="term-tool-panel"/.test(page), 'its tool panel is gone (#term-tool-panel)');
+ok(!/id="voice-btn"/.test(page), 'the mic button is gone: the mark is Cru\'s button (#voice-btn)');
+ok(!/class="[^"]*\bhamburger\b/.test(page), 'the hamburger and the overlay drawer are gone (.hamburger)');
+ok(!/id="sidebar-overlay"/.test(page), 'the drawer\'s overlay is gone (#sidebar-overlay)');
+ok(/<button[^>]*class="shl-mark logo"[^>]*data-action="voice-open"/.test(page), 'the mark opens Cru, and keeps the hook Mini finds it by (.topbar .logo)');
+
+// ─── crundi-ds.js, once ───
+const dsTags = page.match(/<script src="\/vendor\/crundi-ds\.js\?v=[^"]*"><\/script>/g) || [];
+ok(dsTags.length === 1, 'crundi-ds.js is loaded once', String(dsTags.length));
+ok(page.indexOf('/vendor/crundi-ds.js') < page.indexOf('<script>\n'), 'and before the page\'s own script');
+
+// ─── One phone breakpoint ───
+ok(/PHONE_MQ\s*=\s*'\(max-width: 640px\)'/.test(page), 'PHONE_MQ is (max-width: 640px)');
+ok(/const KEYS_MQ = '\(max-width: 640px\), \(pointer: coarse\)';/.test(page), 'the key tools follow the device: 640 or a coarse pointer');
+ok(!/isMobileTerm/.test(src), 'isMobileTerm() is replaced by isPhone() and wantsKeyTools()');
+// The shell's sections of the page, from each marker to the next marker comment.
+function section(text, marker) {
+  const a = text.indexOf(marker);
+  if (a < 0) return null;
+  const rest = text.slice(a + marker.length);
+  const m = rest.search(/\n {4}(\/\* ─── |\/\/ ─── )/);
+  return m < 0 ? rest : rest.slice(0, m);
+}
+const SHELL_SECTIONS = ['/* ─── Top Bar', '/* ─── Sidebar', '/* ─── Tab Bar', '/* ─── Terminal Area ─── */', '/* ─── Mosaic layout (desktop) ─── */',
+  '// ─── The top bar (docs/build/redesign-2.md 3.1, 3.11) ───', '// ─── The rail (docs/build/redesign-2.md 3.3) ───',
+  '// ─── Tabs fold into More', '// ─── The phone shell', '// ─── One panel header for every kind', '// ─── A terminal\'s own input',
+  '// ─── Jump search (phase 2) ───', '// ─── Claude usage meter (real, account-wide) ───'];
+for (const m of SHELL_SECTIONS) {
+  const body = section(page, m);
+  ok(body !== null, 'the shell section "' + m.replace(/^\/[*/] ─── /, '').slice(0, 48) + '" is in the page');
+  if (body !== null) ok(!/max-width:\s*768px|min-width:\s*769px/.test(body), '  and it has no 768 rule');
+}
+ok(!/768px/.test(shell), 'shell.css has no 768 rule');
+
+// ─── shell.css keeps to itself ───
+const css = shell.replace(/\/\*[\s\S]*?\*\//g, '');
+const selectors = [];
+css.replace(/(^|[{}])\s*([^{}@]+?)\s*\{/g, (all, p, sel) => { if (!/^(from|to|\d+%)/.test(sel.trim())) sel.split(',').forEach((x) => selectors.push(x.trim())); return all; });
+const stray = selectors.filter((x) => x && !/^\.(shl-|ds)/.test(x));
+ok(selectors.length > 50 && !stray.length, 'every selector in shell.css starts with .shl- or .ds', stray.slice(0, 6).join(' | '));
+ok(!/infinite/.test(css), 'shell.css has no infinite animation');
+ok(!/:root/.test(css), 'shell.css has no :root');
+ok(!/!important/.test(css), 'shell.css has no "important"');
+ok(!/--topbar-height|--sidebar-width/.test(css), 'shell.css reads the shell\'s own sizes, never --topbar-height or --sidebar-width');
+ok(page.indexOf(shell.slice(0, 80)) > 0 && page.split(shell.slice(0, 80)).length === 2, 'shell.css is in the page once');
+
+// ─── Nothing drawn while idle ───
+ok(!/setInterval\(tickResets/.test(page), 'no 30 s timer moves the reset lines (setInterval(tickResets)');
+ok(!/setInterval\(updateUsageBadge/.test(page), 'no 30 s timer redraws the "updated" badge (setInterval(updateUsageBadge)');
+ok(!/id="usage-updated"/.test(page), 'the "updated" badge is gone (Q7)');
+for (const m of ['// ─── The top bar (docs/build/redesign-2.md 3.1, 3.11) ───', '// ─── The rail (docs/build/redesign-2.md 3.3) ───', '// ─── Tabs fold into More',
+  '// ─── The phone shell', '// ─── One panel header for every kind', '// ─── A terminal\'s own input', '// ─── Jump search (phase 2) ───', '// ─── Claude usage meter (real, account-wide) ───']) {
+  const body = section(page, m) || '';
+  // The Telegram poll stays as it was (it fetches; the pill is written only on a change, 2.7/section 5).
+  ok(!/setInterval\((?!updateTgBadge, 15000)|requestAnimationFrame\(\s*function\s+\w+[\s\S]{0,200}requestAnimationFrame/.test(body), '"' + m.replace(/^\/\/ ─── /, '').slice(0, 40) + '" runs no interval or frame loop');
+}
+
+// ─── Tabs: every one of today's, in the bar and in More ───
+const TABS = ['workbench', 'git', 'files', 'kanban', 'notes', 'mindmap', 'media', 'widgets', 'factories', 'schedule',
+  'services', 'docker', 'homepool', 'workers', 'browsers', 'info', 'secrets', 'settings'];
+const bar = (page.match(/<div class="ds ds-tabs shl-tabs tab-bar" id="tab-bar"[\s\S]*?\n {8}<\/div>/) || [''])[0];
+const inBar = [...bar.matchAll(/data-tab="([a-z]+)"/g)].map((m) => m[1]);
+ok(TABS.every((t) => inBar.includes(t)) && inBar.length === TABS.length, 'the tab bar has all 18 of today\'s tabs', inBar.join(' '));
+ok(inBar.join(' ') === TABS.join(' '), 'in the order: Workbench, the project\'s, then This server\'s');
+ok(/class="shl-tabs__grp"[^>]*>This server</.test(bar), 'with "This server" between the two groups');
+ok(/id="shl-tabs-more"/.test(bar) && /id="brd-toggle"/.test(bar), 'More, and the desktop app\'s Browser toggle at the end');
+const moreDraw = section(page, '// ─── The phone shell') || '';
+const moreTabs = [...(moreDraw.match(/function shlMoreDraw[\s\S]*?\n {4}\}/) || [''])[0].matchAll(/'([a-z]+)'/g)].map((m) => m[1]);
+const navOrder = [...page.matchAll(/data-shl-nav="([a-z]+)"/g)].map((m) => m[1]);
+const inPhone = new Set(moreTabs.concat(navOrder));
+ok(TABS.every((t) => inPhone.has(t)), 'on the phone every tab is in the bottom bar or the More sheet', TABS.filter((t) => !inPhone.has(t)).join(' '));
+ok(/title: 'Jump to\\u2026', act: 'jump-open'/.test(moreDraw), 'the More sheet starts with "Jump to…"');
+
+// ─── The bottom bar ───
+ok(navOrder.join(' ') === 'workbench kanban git inbox more', 'the bottom bar: Workbench, Kanban, Git, Inbox, More, in that order', navOrder.join(' '));
+ok(/id="shl-nav-inbox-n"/.test(page), 'Inbox carries its count');
+
+// ─── The project menu ───
+const rail = (section(page, '// ─── The rail (docs/build/redesign-2.md 3.3) ───') || '') + (section(page, '// ─── Your own project icon') || '');
+ok(/title: 'Icon\\u2026', act: 'shl-icon'/.test(rail), 'the project menu has Icon…');
+ok(rail.includes('unavailable: !can') && rail.includes('This server does not support your own icons'), 'Icon… stays, unavailable with the reason, on a server without project-icon-own');
+ok(/title: 'Remove project\\u2026', act: 'shl-proj-remove'/.test(rail), 'the project menu has Remove project…');
+ok(/makeDraggable\(row, Object\.assign\(\{ handle: grip \}, projectDragHandlers\(alias, body\)\)\);\s*\/\/[^\n]*\n(\s*\/\/[^\n]*\n)*\s*grip\.addEventListener\('touchstart', \(e\) => e\.stopPropagation\(\), \{ passive: true \}\);/.test(rail),
+  'the project sheet\'s grip reorders by drag and keeps its touch from the sheet\'s own drag-to-close');
+ok(/const interactive = \(t\) => \{ const hit = t && t\.closest && t\.closest\(sel\); return !!hit && hit !== trigger && hit !== el/.test(page),
+  'a drag may start on a trigger that is itself a button (a rail square, a grip)');
+ok(/\/api\/project-icon\/own\?project=/.test(rail) && /method: 'PUT'/.test(rail) && /method: 'DELETE'/.test(rail), 'Icon… uploads with PUT and removes with DELETE on /api/project-icon/own');
+ok(rail.includes('r.status === 405') && rail.includes("d.error === 'Not found'") && rail.includes('await shlIconNotSupported(r)'), 'a missing route (405, or the router\'s 404) says it is not supported by this server; this server\'s own 404 is said as it is (F318)');
+
+// ─── The icon set has what the shell draws ───
+const icons = (src.match(/const ICON_PATHS = \{[\s\S]*?\n {4}\};/) || [''])[0];
+const NEED = ['split-right', 'split-down', 'type', 'search', 'chevron-down', 'keyboard', 'key', 'shield', 'minimize', 'homepool', 'workers', 'grid', 'crop', 'zoom-in', 'zoom-out', 'move', 'arrow-down', 'arrow-left', 'minus', 'heartbeat'];
+const missing = NEED.filter((n) => !new RegExp("['\"]?" + n + "['\"]?\\s*:").test(icons));
+ok(!missing.length, 'ICON_PATHS has the names of 2.3', missing.join(' '));
+const used = new Set([...page.matchAll(/data-ic="([a-z0-9-]+)"/g)].map((m) => m[1]));
+const unknown = [...used].filter((n) => !new RegExp("['\"]?" + n + "['\"]?\\s*:").test(icons));
+ok(!unknown.length, 'every icon the shell\'s markup names is in the set', unknown.join(' '));
+ok(!/<svg class="ic"/.test(bar), 'the tab bar draws its icons from the set, no inline drawings');
+
+// ─── panelHeadHtml, for Web chat ───
+ok(/function panelHeadHtml\(o\)/.test(page) && /data-action="ph-more"/.test(page), 'panelHeadHtml({ icon, title, kind, state, buttons, more, pin, full, close }) is there, with its "…"');
+ok(/\/\/ Web chat \(phase 2\)/.test(page), 'the click switch keeps a marked block for Web chat');
+
+// ─── UAT round 1 ───
+// Key words only, not whole lines (F242): a rule is found by a part of its selector and a part of its body, a
+// function by its name, and what it does by the words it must contain.
+const has = (text, ...parts) => parts.every((x) => text.includes(x));
+const cssRule = (css, sel, body) => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].some((m) => m[1].includes(sel) && m[2].replace(/\s+/g, ' ').includes(body));
+// A function's text, up to the next function at its level.
+const fnBody = (name) => { const i = src.indexOf('function ' + name + '('); if (i < 0) return ''; const j = src.indexOf('\n    function ', i + 10); return src.slice(i, j < 0 ? i + 4000 : j); };
+ok(has(src, "title: 'Ask on the side'", "act: 'chat-aside'", "cap: 'chat-aside'") && /case 'chat-aside':\s*shlAsideOpen/.test(src), 'a chat panel\'s "…" offers Ask on the side where the server lists chat-aside (F150, F212)');
+ok(has(src, "'Nothing to its left'", "'Nothing to its right'") && has(fnBody('shlPaneCanMove'), 'mosaicLeaves'), 'an edge panel\'s other Move is unavailable, saying why (F164)');
+ok(has(fnBody('shlNarrowFit'), 'shl-dropped', 'shl-narrow') && /SHL_PANEL_MIN\s*=\s*360/.test(src) && cssRule(shell, '.shl-dropped', 'display: none') && cssRule(shell, '.shl-narrow', 'overflow-x: hidden'),
+  'a narrow desktop drops the columns that cannot have 360 into the strip, and never scrolls sideways (F176)');
+ok(has(fnBody('shlPanelEls'), 'mosaic-leaf', "'leaf:'") && has(fnBody('shlStripSync'), 'shlPanelEls', "'Empty pane'"), 'an empty pane (Split right) is a panel of the strip, "Empty pane", and is brought into view (F237, F251)');
+ok(cssRule(shell, '.shl-rail--wide', 'margin-right') && cssRule(shell, '.shl-rail--wide', '240px') && has(fnBody('shlNamesApply'), 'shlNamesMq', 'shlNamesOver') && /pointerdown[\s\S]{0,200}shlNamesClose/.test(src),
+  'under 1024 the names list lies over the workbench, opens only when asked, and closes outside, on Esc, on a project (F224, F239)');
+ok(!src.includes("prompt('Anything the owner should know") && /function shlCollabAsk\(/.test(src), 'Push and Ask to merge ask in the system\'s dialog, not prompt() (F230)');
+ok(!/case 'term-font':|case 'remove-project':|function toggleMobileMosaic|function closeSidebar/.test(src), 'the old shell\'s dead cases and functions are gone (F190)');
+ok(!/wg-chip-toggle|term-head-btn term-close/.test(read('app/vendor/crundi-widgets.js')), 'the widgets\' old phone chip popover and fallback header are gone (F191, F192)');
+ok(/metaKey/.test(src.slice(src.indexOf('const shlMac'), src.indexOf('const shlMac') + 200)), 'on a Mac only Cmd K opens the jump list (F195)');
+ok(cssRule(shell, '.xterm-viewport', 'var(--bg0)') && /getPropertyValue\('--bg0'\)/.test(src) && !/background: '#0e0f11'/.test(src), 'a terminal\'s output is on --bg0, read from the token, to its full height (F170, F241)');
+ok(!/208,\s*115,\s*108|245,\s*158,\s*11|#f59e0b,var\(--bad\)/.test(fnBody('renderUsageChart') + fnBody('ucOverColor') + (src.match(/const UC_PAL = \{[\s\S]*?\n {4}\};/) || [''])[0]), 'the chart\'s over-pace colours come from the design system, not copied (F241)');
+ok(!/class="(?:[^"]*\s)?lh-(font|rename)\b/.test(page) && !src.includes("'ds-field lh-rename'"), 'the live header\'s classes carry the shl- prefix (F200)');
+ok(src.includes('Checking what this server supports'), 'Icon… waits, unavailable, while the server\'s list is not known (F182)');
+ok(has(fnBody('shlTopFit'), 'shlTopSet', 'scrollWidth', 'takeRecords') && !/setInterval|setTimeout/.test(fnBody('shlTopFit')) && cssRule(shell, '.shl-top--f2', 'display: none') && cssRule(shell, '.shl-top--f4 .ds-conn__t', 'display: none') && cssRule(shell, '.shl-top--f5 .shl-tg', 'display: none') && /\b5\b/.test(fnBody('shlTopFit')) && cssRule(shell, '.shl-where', 'min-width: 152px') && /shlTopLevel >= 3/.test(fnBody('drawMeters')) && /shlTopLevel >= 1/.test(fnBody('shlChipsFit')),
+  'the top bar folds by fit, in order (chips, pace word and reset, the stacked pair, the connection\'s word, the Telegram pill), never on a clock, and the name keeps its place (F236, F243, F255; the layout itself: scripts/shell-check.mjs)');
+
+// ─── UAT round 2 ───
+ok(!/shlCaps\.ready\(\)\.then/.test(fnBody('shlProjectMenu') + fnBody('shlSwitcher') + fnBody('shlPanelMore')) && has(fnBody('shlProjectMenu'), 'rebuild') && has(fnBody('shlSwitcher'), 'rebuild') && has(fnBody('shlCapsRefresh'), 'shlRedrawOpen') && has(fnBody('shlRedrawOpen'), '__shlRebuild') && has(fnBody('shlOpenRows'), 'refresh', '__shlRebuild'),
+  'the project menus and the panel\'s "…" open at once, and draw their rows again in place when the server\'s list comes (F289)');
+ok(has(fnBody('shlFitCut'), 'scrollWidth', 'room') && cssRule(shell, '.shl-title__cut', 'max-width'), 'a cut title ends its name in an ellipsis with the "?" right after it (F285)');
+ok(!src.includes("desc: 'Its files stay where they are.'") && src.includes("desc: 'Its files stay where they are'"), 'the Remove confirm\'s one-line description has no full stop (F292)');
+ok(!/'Answered from this chat without adding to it'/.test(src) && src.includes("'shl-ask__why ds-t-desc'"), 'Ask on the side is one row with no subtitle, its explanation in --t2 (ds-t-desc) (F280)');
+ok(has(fnBody('renderUsageChart'), 'setHours(0, 0, 0, 0)', 'Math.ceil(48 / dayPx)', '% step === 0') && src.includes('No usage recorded in this range yet. The chart fills in as samples come in.'), 'the chart\'s days fall on local midnights, and the empty chart says so plainly (F283, F284)');
+ok(!/filter:\s*blur/.test(src.slice(src.indexOf('.parked-cell .pk-view {'), src.indexOf('.parked-cell .pk-view {') + 400)) && /\.pk-view::after[^}]*var\(--bg0\)/.test(src), 'a parked panel is dimmed by a --bg0 veil, not blurred (F287)');
+ok(cssRule(shell, '.shl-icon__path', 'var(--t2)'), 'the found picture\'s path is mono in --t2 (F286)');
+{
+  const mini = read('app/vendor/crundi-mini.js');
+  ok(!/for \(;;\)\s*\{\s*(var i = deal\('queue'|var r = deal\('sit'|await press\(get\.compact\)|var m = mouse\(\))/.test(mini) && /async function eyeIt[\s\S]{0,300}round < ROUNDS/.test(mini) && /holdStill/.test(mini) && !/barEnd\(/.test(mini), 'Mini\'s endless scenes play a few rounds, then hold still with nothing drawn; eyeing the pointer included; its old top bar fallbacks are gone (F278, F291, F276, F317)');
+}
+
+// ─── UAT round 3 ───
+ok(has(fnBody('projIconSrc'), 'projIconKept(u)', 'shlRedrawOpen()') && has(fnBody('projIconKeep'), 'localStorage.setItem') && !/shlCaps/.test(fnBody('projIconSrc')), 'a project\'s picture is drawn from its address at once (a kept copy, or when it comes, open menus too), never waiting on the capabilities (F331)');
+ok(/\b6\b/.test(fnBody('shlTopFit')) && cssRule(shell, ':not(.shl-top--f6) .ds-meters--compact.is-stale > .ds-meter__stale', 'position: static'), '\'last known\' stays in words beside the stacked pair at every desktop width, folding to the dot only last (F330)');
+
+ok(src.includes("'Not added to the conversation'") && src.includes("this can take a few seconds'") && !src.includes("Not added to the conversation.'") && read('app/vendor/crundi-chat-page.js').includes("'Not added to the conversation'"), 'Ask on the side\'s one-line notes have no full stop, on both pages (F332)');
+ok(!/\.uc-api/.test(src) && src.includes('class="shl-spend"') && cssRule(shell, '.shl-spend', 'var(--line-2)') && cssRule(shell, '.shl-spend__amt', 'var(--mono)') && src.includes('shl-spend__meta ds-t-meta'), 'the voice spend blocks are built from tokens, as Android\'s (F333)');
+ok(has(fnBody('renderUsageChart'), 'getHours()', "padStart(2, '0')") && !/toLocaleTimeString\(\[\], \{ hour: '2-digit', minute: '2-digit' \}\)/.test(fnBody('renderUsageChart')) && fnBody('bindUsageHover').includes('hour12: false'), 'the chart\'s times are 24-hour, HH:mm (F335)');
+ok(has(fnBody('shlIconNotSupported'), "r.status === 405", "'Not found'"), 'a 404 is not supported only from the router; this server\'s own error is said (F318)');
+
+ok(src.includes('id="uc-api-warn"') && src.includes('id="uc-dg-warn"') && src.includes("'Limit reached: voice stops until it restarts'") && src.includes('recogniser take over') && !src.includes('limit reached: the phone voice') && cssRule(shell, '.shl-spend__warn', 'var(--bad)') && !cssRule(shell, '.shl-spend__warn', '6px'),
+  'past a limit, each spend block has its own warning line in --bad, in Android\'s words (F337)');
+ok(has(fnBody('spendDay'), "'Jan'", "'Dec'") && !/toLocaleDateString\(undefined, \{ day: 'numeric', month: 'short'/.test(src) && fnBody('loadAccountUsage').includes('spendDay(a.since)'), 'spend dates are MMM d, as Android, in every browser (F339)');
+ok(!/Voice assistant\.'/.test(src), 'the account line has no full stop (F341)');
+ok(!/shl-sheet__info/.test(src + shell) && cssRule(read('src/design-system/ds.css'), '.ds-sheet__info', 'var(--t2)') && read('src/chat-page.js').includes('class="ds-sheet__info" id="cp-plan-info"'), 'a sheet\'s info line is one shared ds-sheet__info on both pages (F340)');
+
+// ─── UAT round 4, parity with Android ───
+{
+  // F345: the plan under the meters ('Max plan', nothing without one) and Retry on the failed row.
+  const words = new Function(fnBody('usagePlanWords') + '; return usagePlanWords;')();
+  ok(words('max') === 'Max plan' && words(' pro ') === 'Pro plan' && words('') === '' && words('  ') === '' && words(null) === '' && words(undefined) === '',
+    'the plan is \'<type, first letter capitalised> plan\', nothing when the type is missing or blank (F345, Android\'s usagePlanWords)');
+  const draw = fnBody('drawUsageSheetMeters');
+  ok(has(draw, 'shl-um__plan ds-t-meta', 'usagePlanWords(usageData.subscriptionType)', 'shl-um__fail', 'data-action="usage-retry" data-keep="1"', "ic('refresh')", 'ds-btn ds-btn--sm', "'Usage unavailable'"),
+    'the sheet shows the plan as a 12 --t3 meta line under the meters, and the failed state is a row with a small Retry and the refresh icon, which keeps the phone\'s sheet open (F345)');
+  ok(has(fnBody('usageRetry'), 'loadUsage()', 'loadUsageChart(usageChartRange)', 'loadApiSpend()') && src.includes("case 'usage-retry': usageRetry(actionEl)") && fnBody('loadApiSpend').includes('loadAccountUsage(d)'),
+    'Retry loads the usage, its history, the voice spend and the account again (F345)');
+  ok(!/\.disabled\b/.test(fnBody('usageRetry')) && has(fnBody('usageRetry'), 'usageRetrying', "'aria-busy'"), 'Retry is never disabled, so a focused Retry keeps its focus; a guard and aria-busy hold a second press off (F347)');
+  ok(has(draw, 'if (!usageData && !usageNever)', "'<div class=\"shl-um__none shl-um__load\">Claude usage: loading\\u2026</div>'") && draw.indexOf('shl-um__load') < draw.indexOf('shl-um__fail') && /shl-um__load">[^<]*<\/div>';\s*return;/.test(draw),
+    'before the first reading, the sheet says \'Claude usage: loading\u2026\' with no Retry, as Android\'s Load.Loading; the failed row only once it has failed (F348)');
+  {
+    // F349: a first fetch that cannot reach the server says so in Android's words (ErrorWords.OFFLINE), the same string.
+    const kt = read('android/app/src/main/java/mv/obitech/crundi/ui/components/ErrorText.kt');
+    const android = (kt.match(/const val OFFLINE = "([^"]*)"/) || [])[1];
+    const web = (src.match(/const USAGE_OFFLINE = '([^']*)';/) || [])[1];
+    ok(!!android && web === android && /renderUsage\(\{ ok: false, error: USAGE_OFFLINE \}\)/.test(fnBody('loadUsage')) && !src.includes("'could not reach this server'"),
+      'a server that cannot be reached reads as Android\'s ErrorWords.OFFLINE, word for word (F349)', JSON.stringify({ android, web }));
+  }
+  ok(has(draw, 'fail.contains(document.activeElement)', '#uc-metric'), 'a Retry that worked hands its focus to the sheet\'s next control, never to the page (F347)');
+  ok(/if \(usageSheetShown\(\)\) drawUsageSheetMeters\(\);\s*return;/.test(fnBody('renderUsage')), 'a failed reading redraws an open sheet too, so a failed Retry says why again (F345)');
+  ok(cssRule(shell, '.shl-um__fail', 'display: flex') && cssRule(shell, '.shl-um__plan[hidden]', 'display: none'), 'the failed row and the plan line are laid out in shell.css');
+  // F330: the words sit 16 after the stacked pair, the dot-only connection is a 28 square as Android's, and the fit
+  // keeps the bar's right padding.
+  const ds = read('src/design-system/ds.css');
+  ok(cssRule(shell, ':not(.shl-top--f6) .ds-meters--compact.is-stale', 'column-gap: var(--s-4)'), '\'last known\' sits 16 after the stacked pair, as Android\'s MetersGap (F330)');
+  ok(cssRule(ds, '.ds-conn', 'min-width: var(--h-sm)') && cssRule(ds, '.ds-conn', 'justify-content: center'), 'the connection is at least a 28 square, its dot centred, as Android\'s DsConnection (F330)');
+  ok(has(fnBody('shlTopFit'), 'paddingRight', 'edge()'), 'the fold keeps the top bar\'s own right padding: the connection never runs into it (F330)');
+}
+
+// ─── Review round 13 ───
+{
+  // F271, F307, F311: the capture phase notes what holds this Esc; the bubble phase leaves full screen only when
+  // nothing did and nothing used it, deciding once the whole dispatch is over (a listener the chat adds later, on
+  // window, has had its turn then); the chat marks every Esc it uses.
+  const i = src.indexOf("if (e.key !== 'Escape' || !paneFull.key) return;");
+  const esc = i < 0 ? '' : src.slice(i, src.indexOf('}, true);', i));
+  const chat = read('app/vendor/claude-chat.js');
+  const used = (re) => re.test(chat);
+  ok(esc && has(esc, '.xterm', '.shl-lh-rename', '.ds-menu.is-open', '.ctx-menu', '.fe-editor.visible', '.media-lightbox.visible', 'e.defaultPrevented') && /setTimeout\(\(\) => \{ if \(paneFull\.key && !e\.defaultPrevented\)/.test(esc)
+    && used(/if \(ev\.key === 'Escape'\) \{ ev\.preventDefault\(\); hideSlash\(\)/) && used(/agentList\.addEventListener\('keydown'[^\n]*Escape'\) \{ ev\.preventDefault\(\)/)
+    && used(/function modeModalKey\(e\) \{ if \(e\.key === 'Escape'\) \{ e\.preventDefault\(\)/) && /function onVoiceKey[\s\S]{0,400}e\.preventDefault\(\)/.test(chat),
+    'Esc in a full-screen pane leaves it only when nothing used it, decided after the whole dispatch: Rename, a terminal, an open layer, and the chat\'s slash list, agent and task list, mode dialog and voice mode, a link\'s menu, the file editor and the media viewer keep their Esc (F271, F307, F311, F316)');
+  ok(has(fnBody('shlEscLock'), "navigator.keyboard.lock(['Escape'])") && has(fnBody('setPaneFull'), 'shlEscUnlock', 'shlEscLock'), 'in the browser\'s own full screen Esc is asked for (Keyboard Lock) so it reaches the page, and given back on leaving (F314)');
+  ok(src.includes("'shl-ask__why ds-t-desc'") && src.includes("'shl-ask__q ds-t-desc'") && src.includes("'shl-ask__wait ds-t-meta'") && src.includes("'shl-ask__note ds-t-meta'") && src.includes("'shl-ask__err ds-t-desc'") && !cssRule(shell, '.shl-ask__why', 'font-size') && !cssRule(shell, '.shl-ask__err', 'font-size') && cssRule(shell, '.shl-ask__err', 'var(--bad)'), 'the workbench Ask sheet uses the type styles, as the compact page, its error line too (F313, F315)');
+}
+{ const ds = read('src/design-system/ds.css'); const cp = read('src/chat-page.js');
+ok(cssRule(ds, '.ds-md :where(blockquote)', 'var(--line-2)') && cssRule(ds, '.ds-md :where(h1', '14px') && cssRule(ds, '.ds-md :where(a)', 'var(--accent)') && cssRule(ds, '.ds-md :where(hr)', 'var(--line)')
+  && !/is-md/.test(shell) && !/is-md/.test(cp) && src.includes("'shl-ask__a' + (md ? ' ds-md' : '')") && read('app/vendor/crundi-chat-page.js').includes("'cp-aside-a' + (mdf ? ' ds-md' : '')")
+  && has(fnBody('shlAsideDraw'), 'ds-spin', 'CrundiChat.md', "classList.remove('cc-path')") && /md: md,/.test(read('app/vendor/claude-chat.js')),
+  'Ask on the side spins while asking, and draws the answer with the chat\'s Markdown in the one shared ds-md, on both pages, a file path as plain code (F305, F312, F321)'); }
+ok(has(fnBody('shlOpenRows'), 'rowKey', 'Object.keys(n.dataset)', 'CrundiDS.placeMenu') && /placeMenu: function/.test(read('app/vendor/crundi-ds.js')),
+  'a menu drawn again in place keeps focus on the same row by all its data, and is placed again (F308, F309)');
+
+// ─── The crop (CrundiDS.crop), run on a small stand-in page (F211, F193) ───
+// The crop's sums need only boxes: a stage and its frame with the sizes the stylesheet gives them (240 square,
+// the frame 16 in with a 1 border), a picture of a known size, and a canvas that writes down what it was asked
+// to draw. Whatever the crop sends is then checked for the square it takes from the picture.
+{
+  const vm = await import('node:vm');
+  const handlers = (el) => { el.on = {}; el.addEventListener = (t, f) => { el.on[t] = f; }; el.removeEventListener = (t) => { delete el.on[t]; }; return el; };
+  function fake(tag) {
+    const el = handlers({ tagName: tag.toUpperCase(), className: '', style: {}, children: [], attrs: {}, clientLeft: 0, clientTop: 0 });
+    el.classList = { add() {}, remove() {}, contains: () => false };
+    el.appendChild = (c) => { el.children.push(c); c.parentNode = el; return c; };
+    el.insertBefore = (c) => { el.children.unshift(c); c.parentNode = el; return c; };
+    el.querySelector = (sel) => el.children.find((c) => ('.' + c.className.split(' ').join('.')).includes(sel)) || null;
+    el.closest = () => null;
+    el.hasAttribute = (n) => n in el.attrs; el.getAttribute = (n) => el.attrs[n] ?? null; el.setAttribute = (n, v) => { el.attrs[n] = String(v); };
+    el.setPointerCapture = () => {};
+    el.rect = { left: 0, top: 0, width: 0, height: 0 };
+    el.getBoundingClientRect = () => el.rect;
+    if (tag === 'canvas') {
+      el.calls = [];
+      el.getContext = () => ({ drawImage: (...a) => el.calls.push(a) });
+      el.toBlob = (cb) => cb({ canvas: el });
+      fake.lastCanvas = el;
+    }
+    if (tag === 'img') {
+      Object.defineProperty(el, 'src', { set(v) { el._src = v; queueMicrotask(() => { el.naturalWidth = fake.pic[0]; el.naturalHeight = fake.pic[1]; el.onload && el.onload(); }); }, get() { return el._src; } });
+    }
+    return el;
+  }
+  const document = handlers({ createElement: fake, documentElement: { contains: () => true } });
+  const win = { document, URL: { createObjectURL: () => 'blob:x', revokeObjectURL() {} }, getComputedStyle: () => ({}), matchMedia: () => ({ matches: false, addEventListener() {} }) };
+  win.window = handlers(win);
+  vm.createContext(win);
+  vm.runInContext(read('app/vendor/crundi-ds.js'), win);
+  const DS = win.CrundiDS;
+  // stage w × h at (100, 50); its frame 16 in on each side, with a 1 px border.
+  function stageOf(w, h) {
+    const stage = fake('div');
+    stage.rect = { left: 100, top: 50, width: w, height: h };
+    const frame = fake('div'); frame.className = 'ds-crop__frame'; frame.clientLeft = 1; frame.clientTop = 1;
+    frame.rect = { left: 116, top: 66, width: w - 32, height: h - 32 };
+    // The crop measures by layout: the frame's place in the stage and its size inside its border.
+    frame.offsetLeft = 16; frame.offsetTop = 16; frame.clientWidth = w - 34; frame.clientHeight = h - 34;
+    stage.appendChild(frame);
+    return stage;
+  }
+  const file = { name: 'pic.png' };
+  const pick = async (pic, w, h, act) => {
+    fake.pic = pic; fake.lastCanvas = null;
+    const c = DS.crop(stageOf(w, h), file, { out: 512 });
+    await c.ready;
+    if (act) act(c);
+    return { c, out: await c.blob() };
+  };
+  // A 300 × 200 picture saved as it came: the whole height, centred across, a 200 square, no empty band.
+  {
+    const { out } = await pick([300, 200], 240, 240);
+    const cv = out && out.canvas, call = cv && cv.calls[0];
+    const [, sx, sy, sw, sh] = call || [];
+    ok(cv && cv.width === 200 && cv.height === 200, 'a 300 by 200 picture saved untouched makes a 200 by 200 icon', cv ? cv.width + 'x' + cv.height : 'no canvas');
+    ok(call && Math.abs(sy) < 0.01 && Math.abs(sh - 200) < 0.01 && Math.abs(sx - 50) < 0.01 && Math.abs(sw - 200) < 0.01,
+      'it takes the full 200 high from the top, centred across: no transparent band (F211)', call ? [sx, sy, sw, sh].map((v) => +v.toFixed(2)).join(', ') : '');
+  }
+  // A stage squeezed narrower than it is high: the crop still stays inside the picture.
+  {
+    const { out } = await pick([300, 200], 220, 240);
+    const call = out && out.canvas && out.canvas.calls[0];
+    const [, sx, sy, sw, sh] = call || [];
+    ok(call && sy >= -0.01 && sy + sh <= 200.01 && sx >= -0.01 && sx + sw <= 300.01 && Math.abs(sw - sh) < 0.01,
+      'a frame that is not square still crops a square inside the picture', call ? [sx, sy, sw, sh].map((v) => +v.toFixed(2)).join(', ') : '');
+  }
+  // A square picture at 1x cannot move: a drag or an arrow key held straight back leaves the file as it is (F193).
+  {
+    fake.pic = [200, 200];
+    const stage = stageOf(240, 240);
+    const c = DS.crop(stage, file, {});
+    await c.ready;
+    stage.on.pointerdown({ pointerId: 1, pointerType: 'mouse', button: 0, clientX: 150, clientY: 150, preventDefault() {} });
+    stage.on.pointermove({ pointerId: 1, clientX: 160, clientY: 155 });
+    stage.on.pointerup({ pointerId: 1 });
+    stage.on.keydown({ key: 'ArrowLeft', shiftKey: false, preventDefault() {} });
+    ok(c.untouched() && (await c.blob()) === file, 'a square picture dragged or nudged at 1x is held back and goes as its own file (F193)');
+    c.zoom(1.5);
+    stage.on.pointerdown({ pointerId: 2, pointerType: 'mouse', button: 0, clientX: 150, clientY: 150, preventDefault() {} });
+    stage.on.pointermove({ pointerId: 2, clientX: 160, clientY: 150 });
+    const b = await c.blob();
+    ok(!c.untouched() && b !== file && b.canvas, 'zoomed in, the same picture really moves and is cropped');
+  }
+}
+
+console.log('\n' + (failed ? failed + ' of ' + (passed + failed) + ' shell checks failed.' : 'All ' + passed + ' shell checks passed.'));
+process.exit(failed ? 1 : 0);

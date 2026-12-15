@@ -3,7 +3,6 @@ package mv.obitech.crundi.screens
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,11 +60,16 @@ class PcPullScreens : ScreenshotTest() {
         }
     }
 
-    // The chat's bar: the button, and what it says while a pull is under way on the server.
+    // The chat's bar in a workbench pane: the button, and what it says while a pull is under way on the server.
+    // Full screen and in the bubble the PC is in the header's line and "Bring changes back" in its "…" sheet (3.13).
     @Test fun barOnTheChat() = shoot("chats-pc-pull-bar") {
-        ChatScreen(ChatUi(FakeApi.chat(0), pane = pane.copy(where = "worker:w1", pc = pc), pullOk = true), noChat)
+        ChatScreen(ChatUi(FakeApi.chat(0), pane = pane.copy(where = "worker:w1", pc = pc), pullOk = true, inPane = true), noChat)
     }
     @Test fun barWhileBringing() = shoot("chats-pc-pull-bar-going") {
+        ChatScreen(ChatUi(FakeApi.chat(0), pane = pane.copy(where = "worker:w1", pc = pc.copy(pulling = true)), pullOk = true, inPane = true), noChat)
+    }
+    /** Full screen: "on Studio PC" and "bringing back from Studio PC" in the header's line. */
+    @Test fun headerWhileBringing() = shoot("chats-pc-pull-header-going") {
         ChatScreen(ChatUi(FakeApi.chat(0), pane = pane.copy(where = "worker:w1", pc = pc.copy(pulling = true)), pullOk = true), noChat)
     }
 

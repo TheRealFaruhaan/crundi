@@ -5,14 +5,12 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -26,8 +24,11 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import mv.obitech.crundi.ui.components.motionStill
 
 /** How the mark moves (src/brand.js BRAND_CSS): .cb-idle, .cb-intro, .cb-load. */
 enum class MarkMotion {
@@ -39,6 +40,8 @@ enum class MarkMotion {
     Load,
     /** A chat is working: it nods, the tip pulses, it blinks more often (the web's cb-load, on the head). */
     Working,
+    /** Still: the shell's mark at rest (redesign phase 2, section 5: nothing drawn while idle). */
+    Still,
 }
 
 /**
@@ -49,8 +52,8 @@ enum class MarkMotion {
  */
 @Composable
 fun RobotHead(modifier: Modifier = Modifier, size: Dp = 24.dp, motion: MarkMotion = MarkMotion.Idle) {
-    val still = mv.obitech.crundi.ui.components.motionStill()
-    if (still) { Canvas(modifier.size(size)) { drawHead(1f, 1f) }; return }
+    val still = motionStill()
+    if (still || motion == MarkMotion.Still) { Canvas(modifier.size(size)) { drawHead(1f, 1f) }; return }
 
     // Driven step by step rather than as an infinite transition from 1 to 1:
     // that one never ran, and the head sat still. cb-blink: open, shut for a
@@ -78,7 +81,7 @@ fun RobotHead(modifier: Modifier = Modifier, size: Dp = 24.dp, motion: MarkMotio
     // cb-pulse 1.2s and cb-nod 1.2s while busy.
     val tip by loop.animateFloat(1f, 0.7f, infiniteRepeatable(tween(600, easing = LinearEasing), RepeatMode.Reverse), label = "pulse")
     val nod by loop.animateFloat(0f, -3f, infiniteRepeatable(tween(600), RepeatMode.Reverse), label = "nod")
-    val unit = with(androidx.compose.ui.platform.LocalDensity.current) { size.toPx() } / 96f
+    val unit = with(LocalDensity.current) { size.toPx() } / 96f
     Canvas(
         modifier.size(size).graphicsLayer {
             compositingStrategy = CompositingStrategy.Offscreen

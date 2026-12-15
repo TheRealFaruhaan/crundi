@@ -1,8 +1,11 @@
 package mv.obitech.crundi.ui.shell
 
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import mv.obitech.crundi.api.CrundiClient
+import mv.obitech.crundi.api.InboxApi
 import mv.obitech.crundi.ui.components.DotState
 
 /** The live connection to the server, as the desktop's status badge says it. */
@@ -21,7 +24,7 @@ data class ProjectSummary(
     val state: DotState = DotState.Idle,
     /** Server path of its icon (/api/project-icon?...), or null. */
     val icon: String? = null,
-    /** A service of this project is running: the sidebar's heartbeat, moving. */
+    /** A service of this project is running: the heartbeat mark in --ok (still: it never moves). */
     val liveService: Boolean = false,
     /** It has a service, running or not: the heartbeat, still. */
     val hasService: Boolean = false,
@@ -29,6 +32,17 @@ data class ProjectSummary(
     val scheduled: Boolean = false,
     /** Its factory run: null, running (green) or waiting on the person (yellow). */
     val factory: FactoryMark? = null,
+    /** Its services: how many there are and how many run ("2 of 3 services running"). */
+    val servicesRunning: Int = 0,
+    val servicesTotal: Int = 0,
+    /** Where its picture comes from: "own", "found", or null for the letters (Icon…). */
+    val iconSource: String? = null,
+    /** A found icon's path inside the project ("assets/icon.png"). */
+    val iconFoundAt: String? = null,
+    /** Registered (it can be removed); an auto-discovered project cannot. */
+    val registered: Boolean = true,
+    /** Has only parked chats and nothing live: its rail dot is hollow (Q4). */
+    val parkedOnly: Boolean = false,
 ) {
     /** The two letters of the collapsed sidebar's round tile. */
     val initials: String get() = name.split(Regex("[^A-Za-z0-9]+")).filter { it.isNotEmpty() }.let { w ->
@@ -51,9 +65,20 @@ data class UsageGlance(
     /** When each window resets (epoch ms, 0 = unknown): the time labels ("2h 1m"). */
     val weekResetsAt: Long = 0,
     val fiveHourResetsAt: Long = 0,
-    /** When the server last read usage (epoch ms, 0 = unknown): the "2m ago" badge. */
+    /** When the server last read usage (epoch ms, 0 = unknown): "Updated 2 minutes ago" in the sentence and the sheet. */
     val fetchedAt: Long = 0,
+    /** When this sample reached the phone (epoch ms): the meters' pace is worked out at this instant, never on a clock (rule 2). */
+    val arrivedAt: Long = 0,
+    /** The last refresh failed and this is the last known sample (Q7): "last known", and why in [error]. */
+    val stale: Boolean = false,
+    val error: String = "",
+    /** Which windows the server sent: a missing one is drawn empty, "unknown" (never 0%). */
+    val hasWeek: Boolean = true,
+    val hasFiveHour: Boolean = true,
 )
+
+/** The Telegram bot as /api/status says it (Q8): shown only while [configured]; "Telegram offline" while not [connected]. */
+data class TelegramState(val configured: Boolean, val connected: Boolean, val username: String = "")
 
 /** Everything the shell (top bar, tabs, project drawer) shows. */
 data class ShellData(
@@ -67,19 +92,23 @@ data class ShellData(
     val usage: UsageGlance? = null,
     /** Counts on tabs, by area key: factories waiting on the person, secret requests; -1 is a dot (settings: an update). */
     val tabBadges: Map<String, Int> = emptyMap(),
-    /** Panels (widget chips) Claude has put in the top bar: the Panels button's count. */
-    val panels: Int = 0,
-    /** Some chat or terminal is working right now: the robot in the top bar shows it. */
-    val working: Boolean = false,
+    /** The widget chips themselves, in the server's order (Q23): the top bar shows them, More lists them. */
+    val chips: List<ShellChip> = emptyList(),
     /** What the server said of itself in its handshake ("" and empty until known): for hiding what an older server cannot do. */
     val serverVersion: String = "",
     val capabilities: Set<String> = emptySet(),
-    /** Unread items in Crundi's inbox: the drawer's envelope badge. */
+    /** Unread items in Crundi's inbox: the bottom bar's and the rail's Inbox count. */
     val inboxUnread: Int = 0,
+    /** The newest inbox message's first line, once one has come while the app is open: the name's flash says it. */
+    val inboxLatest: String? = null,
+    /** The Telegram bot, null until known or for a collaborator. */
+    val telegram: TelegramState? = null,
+    /** The projects are registered by hand (multi mode): Remove project is offered (the web's canRemove). */
+    val multiProject: Boolean = true,
 ) {
     val project: ProjectSummary? get() = projects.firstOrNull { it.alias == currentProject }
     /** The server has an inbox (capability "inbox"): the drawer shows its envelope. */
-    val hasInbox: Boolean get() = mv.obitech.crundi.api.InboxApi.supported(capabilities)
+    val hasInbox: Boolean get() = InboxApi.supported(capabilities)
 }
 
 /**
@@ -109,7 +138,15 @@ class StaticShellSource(initial: ShellData) : ShellSource {
  */
 interface AppServices {
     val shell: ShellSource
-    val api: mv.obitech.crundi.api.CrundiClient
+    val api: CrundiClient
 }
 
 val LocalAppServices = staticCompositionLocalOf<AppServices> { error("CrundiTheme content needs LocalAppServices (see AppGraph)") }
+
+/**
+ * A widget chip in the top bar (Q23, the web's wg-chip in the shell's look): the panel's [title] (its name
+ * in More and to a screen reader), the chip's own [label] and its live [value] (mono), and [approve] while
+ * the panel waits for the person's approval.
+ */
+@Immutable
+data class ShellChip(val id: String, val title: String, val label: String = title, val value: String = "", val approve: Boolean = false)

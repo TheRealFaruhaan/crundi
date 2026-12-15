@@ -1,5 +1,6 @@
 package mv.obitech.crundi.api.model
 
+import java.time.Instant
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -14,7 +15,7 @@ fun timeMs(el: JsonElement?): Long {
     p.longOrNull?.let { return if (it in 1..999_999_999_999) it * 1000 else it }
     p.doubleOrNull?.let { return it.toLong() }
     val s = p.contentOrNull ?: return 0
-    return runCatching { java.time.Instant.parse(s).toEpochMilli() }.getOrDefault(0)
+    return runCatching { Instant.parse(s).toEpochMilli() }.getOrDefault(0)
 }
 
 /** One project (GET /api/projects, and state.projects). [alias] is its key everywhere. */
@@ -27,6 +28,13 @@ data class Project(
     val icon: String = "",
     /** Present for registered projects (may be ""), absent for auto-discovered ones. */
     val systemPrompt: String? = null,
+    /**
+     * Where [icon] comes from (capability "project-icon-own"): "own" (the owner uploaded it), "found" (found in the
+     * project's folder), absent for the letters. Owner only; an older server never sends it.
+     */
+    val iconSource: String? = null,
+    /** For a found icon, its path inside the project, forward slashes ("assets/icon.png"): the Icon… sheet's source line. */
+    val iconFoundAt: String? = null,
 ) {
     val label get() = name.ifEmpty { alias }
     /** Registered (can be removed and given a prompt); auto-discovered ones cannot be removed. */
@@ -111,7 +119,7 @@ data class ServerState(
 
 /** One usage window: percent used and when it resets. */
 @Serializable data class UsageWindow(val utilization: Int = 0, val resetsAt: String? = null) {
-    val resetsAtMs get() = resetsAt?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() } ?: 0L
+    val resetsAtMs get() = resetsAt?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() } ?: 0L
 }
 
 /** The account's Claude usage (SSE `usage`, GET /api/usage). Owner only. */

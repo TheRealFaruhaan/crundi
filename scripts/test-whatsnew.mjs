@@ -79,6 +79,21 @@ ok(R.every((e) => e.steps.every((s) => s.page && artFile(realDir, e.version, s.p
 const newest = R.length ? R[R.length - 1].version : '';
 ok(!!newest && (compareVersions(newest, pkg) <= 0 || isPrerelease(pkg)), `the newest edition (${newest || 'none found'}) is not ahead of the package version (${pkg})`);
 
+// ─── The steps waiting for their version (whatsnew/next): nothing drawn while idle ───
+// Rule 2 holds in the tour too: each animation plays once (or a fixed number of times), stays on its last
+// frame, and does not move at all under reduced motion. Earlier editions are left as they are.
+{
+  const nextDir = join(realDir, 'next');
+  let arts = [];
+  try { arts = readdirSync(nextDir).filter((n) => n.endsWith('.html')).map((n) => [n, readFileSync(join(nextDir, n), 'utf8').replace(/\r\n/g, '\n')]); } catch { arts = []; }
+  if (arts.length) {
+    const looping = arts.filter(([, a]) => /\binfinite\b/.test(a)).map(([n]) => n);
+    ok(!looping.length, 'the steps in whatsnew/next play once and stop: no infinite animation', looping.join(', '));
+    const still = arts.filter(([, a]) => !/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[^}]*animation:\s*none/.test(a)).map(([n]) => n);
+    ok(!still.length, 'and each has a reduced-motion form with no motion at all', still.join(', '));
+  }
+}
+
 try { rmSync(t, { recursive: true, force: true }); } catch { /* leave it */ }
 console.log(failed ? `\n${failed} FAILED` : '\nAll whats-new checks passed.');
 process.exit(failed ? 1 : 0);

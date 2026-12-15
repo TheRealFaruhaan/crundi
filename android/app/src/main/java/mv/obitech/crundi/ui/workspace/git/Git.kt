@@ -17,7 +17,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -34,11 +33,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import mv.obitech.crundi.api.model.GitFile
-import mv.obitech.crundi.ui.workbench.paneDragSource
 import mv.obitech.crundi.api.model.GitStatus
 import mv.obitech.crundi.ui.components.ButtonKind
 import mv.obitech.crundi.ui.components.CrundiButton
@@ -48,14 +47,15 @@ import mv.obitech.crundi.ui.components.CrundiIconButton
 import mv.obitech.crundi.ui.components.CrundiTextField
 import mv.obitech.crundi.ui.components.EmptyState
 import mv.obitech.crundi.ui.components.LoadingState
+import mv.obitech.crundi.ui.components.errorText
 import mv.obitech.crundi.ui.icons.CrundiIcon
 import mv.obitech.crundi.ui.nav.LocalNavigator
 import mv.obitech.crundi.ui.shell.LocalAppServices
 import mv.obitech.crundi.ui.theme.CrundiColors
 import mv.obitech.crundi.ui.theme.CrundiType
 import mv.obitech.crundi.ui.theme.Dimens
+import mv.obitech.crundi.ui.workbench.paneDragSource
 import mv.obitech.crundi.ui.workspace.WorkspaceRoutes
-import mv.obitech.crundi.ui.components.errorText
 import mv.obitech.crundi.ui.workspace.rememberToast
 
 /** What the Git tab is doing right now (one thing at a time, as the desktop's buttons). */
@@ -229,7 +229,7 @@ fun GitRoute() {
     val nav = LocalNavigator.current
     val toast = rememberToast()
     val scope = rememberCoroutineScope()
-    val shell by services.shell.state.collectAsState()
+    val shell by services.shell.state.collectAsStateWithLifecycle()
     val project = shell.currentProject
     var state by remember(project) { mutableStateOf(GitState(project = project)) }
     var reload by remember { mutableIntStateOf(0) }

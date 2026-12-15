@@ -9,6 +9,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
+import java.time.Instant
 import mv.obitech.crundi.api.model.ChatSecretGrant
 import mv.obitech.crundi.api.model.Secret
 import mv.obitech.crundi.api.model.SecretRequest
@@ -19,6 +20,7 @@ import mv.obitech.crundi.ui.chats.ChatSecretsCard
 import mv.obitech.crundi.ui.chats.ChatSecretsForm
 import mv.obitech.crundi.ui.chats.ChatSheet
 import mv.obitech.crundi.ui.chats.ChatUi
+import mv.obitech.crundi.ui.chats.SheetOverlay
 import mv.obitech.crundi.ui.operations.SecretPromptDock
 import mv.obitech.crundi.ui.operations.SecretPromptState
 import mv.obitech.crundi.ui.shell.Host
@@ -35,7 +37,7 @@ class ChatSecretsScreens : ScreenshotTest() {
     private val noChat = object : ChatActions {}
     private val pane = FakeApi.state.chats("crundi").first()
     private val now = FixedClock.NOW
-    private fun inMin(m: Long) = java.time.Instant.ofEpochMilli(now + m * 60_000).toString()
+    private fun inMin(m: Long) = Instant.ofEpochMilli(now + m * 60_000).toString()
     private val grants = listOf(
         ChatSecretGrant("s1", "PLAY_UPLOAD_KEY", expiresAt = inMin(42)),
         ChatSecretGrant("s2", "GITHUB_TOKEN", untilChatEnds = true),
@@ -66,7 +68,7 @@ class ChatSecretsScreens : ScreenshotTest() {
         val many = (1..9).map { Secret(id = "m$it", name = "Secret number $it with a long name") }
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             Box(Modifier.height(560.dp)) {
-                mv.obitech.crundi.ui.chats.SheetOverlay({}) {
+                SheetOverlay({}) {
                     ChatSecretsCard(ChatSecretsForm(secrets = many, chosen = listOf("m2", "m3"), pins = mapOf("m2" to "123456", "m3" to "654321"), duration = "1h"), now, ChatSecretsActions())
                 }
             }
@@ -87,10 +89,10 @@ class ChatSecretsScreens : ScreenshotTest() {
         ChatScreen(ChatUi(FakeApi.chat(0), pane = pane, secretsOk = true, secretGrants = 2, sheet = ChatSheet.Menu), noChat)
     }
 
-    // A tablet: the lock in the header, yellow while anything is pre-authorised.
+    // A tablet: the header has no lock any more (3.13); Secrets is a row of the "…" sheet, with its count.
     @Config(qualifiers = RobolectricDeviceQualifiers.MediumTablet)
-    @Test fun lockInTheHeader() = shoot("chats-secrets-lock-wide") {
-        ChatScreen(ChatUi(FakeApi.chat(0), pane = pane, secretsOk = true, secretGrants = 2), noChat)
+    @Test fun menuOnATablet() = shoot("chats-secrets-menu-wide") {
+        ChatScreen(ChatUi(FakeApi.chat(0), pane = pane, secretsOk = true, secretGrants = 2, sheet = ChatSheet.Menu), noChat)
     }
 
     @Test fun allowOnThePinPrompt() = shoot("secrets-request-allow", host = object : Host { override val isBubble = true }) {

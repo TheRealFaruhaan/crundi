@@ -1,5 +1,33 @@
 package mv.obitech.crundi.screens
 
+import android.content.Context
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.time.Instant
+import java.util.Locale
+import mv.obitech.crundi.api.CrundiClient
+import mv.obitech.crundi.api.LiveShellSource
+import mv.obitech.crundi.api.model.AgentState
+import mv.obitech.crundi.api.model.BrowserPlaces
+import mv.obitech.crundi.api.model.Crumb
+import mv.obitech.crundi.api.model.FileEntry
 import mv.obitech.crundi.api.model.FileSearch
 import mv.obitech.crundi.api.model.Folder
 import mv.obitech.crundi.api.model.GitCommit
@@ -7,11 +35,29 @@ import mv.obitech.crundi.api.model.GitCommitDetail
 import mv.obitech.crundi.api.model.GitCommitFile
 import mv.obitech.crundi.api.model.GitStatus
 import mv.obitech.crundi.api.model.MediaItem
-import mv.obitech.crundi.api.model.Pane
+import mv.obitech.crundi.api.model.MediaLink
+import mv.obitech.crundi.api.model.ServerBrowser
+import mv.obitech.crundi.api.model.ServerBrowsers
+import mv.obitech.crundi.ui.browser.BrowserScreen
+import mv.obitech.crundi.ui.browser.BrowserUi
+import mv.obitech.crundi.ui.browser.BrzDevice
+import mv.obitech.crundi.ui.browser.ServerBrowsersScreen
+import mv.obitech.crundi.ui.browser.ServerBrowsersState
+import mv.obitech.crundi.ui.browser.Shot
+import mv.obitech.crundi.ui.browser.brzFit
 import mv.obitech.crundi.ui.components.DotState
+import mv.obitech.crundi.ui.shell.AppServices
 import mv.obitech.crundi.ui.shell.Area
 import mv.obitech.crundi.ui.shell.CrundiApp
 import mv.obitech.crundi.ui.shell.Host
+import mv.obitech.crundi.ui.shell.StaticShellSource
+import mv.obitech.crundi.ui.theme.CrundiColors
+import mv.obitech.crundi.ui.theme.CrundiType
+import mv.obitech.crundi.ui.workbench.PaneActions
+import mv.obitech.crundi.ui.workbench.PaneFrame
+import mv.obitech.crundi.ui.workbench.PaneKind
+import mv.obitech.crundi.ui.workbench.PaneView
+import mv.obitech.crundi.ui.workbench.WbCell
 import mv.obitech.crundi.ui.workspace.files.FileBody
 import mv.obitech.crundi.ui.workspace.files.FileClip
 import mv.obitech.crundi.ui.workspace.files.FileItem
@@ -35,47 +81,10 @@ import mv.obitech.crundi.ui.workspace.media.MediaState
 import mv.obitech.crundi.ui.workspace.media.MediaViewScreen
 import mv.obitech.crundi.ui.workspace.media.MediaViewState
 import mv.obitech.crundi.ui.workspace.terminal.TermEmulator
+import mv.obitech.crundi.ui.workspace.terminal.TermUpload
 import mv.obitech.crundi.ui.workspace.terminal.TerminalScreen
 import mv.obitech.crundi.ui.workspace.terminal.TerminalUi
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import mv.obitech.crundi.api.model.AgentState
-import mv.obitech.crundi.api.model.BrowserPlaces
-import mv.obitech.crundi.api.model.ServerBrowser
-import mv.obitech.crundi.api.model.ServerBrowsers
-import mv.obitech.crundi.ui.browser.BrowserScreen
-import mv.obitech.crundi.ui.browser.BrowserUi
-import mv.obitech.crundi.ui.browser.BrzDevice
-import mv.obitech.crundi.ui.browser.ServerBrowsersScreen
-import mv.obitech.crundi.ui.browser.ServerBrowsersState
-import mv.obitech.crundi.ui.browser.Shot
-import mv.obitech.crundi.ui.browser.brzFit
-import mv.obitech.crundi.ui.theme.CrundiColors
-import mv.obitech.crundi.ui.theme.CrundiType
-import mv.obitech.crundi.ui.workbench.PaneActions
-import mv.obitech.crundi.ui.workbench.PaneFrame
-import mv.obitech.crundi.ui.workbench.PaneKind
-import mv.obitech.crundi.ui.workbench.PaneView
-import mv.obitech.crundi.ui.workbench.WbCell
-import mv.obitech.crundi.ui.workspace.terminal.TermUpload
 import org.junit.Test
-import java.time.Instant
 
 /** Terminals, Files, Git and Media at phone size, in the states that matter. */
 class WorkspaceScreens : ScreenshotTest() {
@@ -137,17 +146,17 @@ class WorkspaceScreens : ScreenshotTest() {
 
     @Test fun terminalPane() {
         val e = shellSession()
-        shoot("terminals-pane") { InPane { TerminalScreen(TerminalUi("Shell", input = "git log --oneline -5", columns = true), e, e.version, inPane = true, onSelect = {}, onAttach = {}) } }
+        shoot("terminals-pane") { InPane { TerminalScreen(TerminalUi("Shell", input = "git log --oneline -5"), e, e.version, inPane = true, onSelect = {}, onAttach = {}) } }
     }
 
     @Test fun terminalPaneTools() {
         val e = shellSession()
-        shoot("terminals-pane-keys") { InPane { TerminalScreen(TerminalUi("Shell", tools = true, columns = true), e, e.version, inPane = true, onAttach = {}, onLayout = {}) } }
+        shoot("terminals-pane-keys") { InPane { TerminalScreen(TerminalUi("Shell", tools = true), e, e.version, inPane = true, onAttach = {}) } }
     }
 
     @Test fun terminalPaneRadial() {
         val e = shellSession()
-        shoot("terminals-pane-radial") { InPane { TerminalScreen(TerminalUi("Shell"), e, e.version, inPane = true, onAttach = {}, radialAt = Offset(560f, 900f)) } }
+        shoot("terminals-pane-radial") { InPane { TerminalScreen(TerminalUi("Shell"), e, e.version, inPane = true, onAttach = {}, ringAt = Offset(560f, 900f), ringOn = 5) } }
     }
 
     @Test fun terminalPaneSelect() {
@@ -171,7 +180,7 @@ class WorkspaceScreens : ScreenshotTest() {
     /** A stand-in for the WebView: a page at the device's size, scaled and centred as the real one is. */
     @Composable
     private fun FakePage(dev: BrzDevice) {
-        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
             val (scale, left, top) = brzFit(dev, maxWidth.value, maxHeight.value)
             val w = if (dev.responsive) maxWidth else (dev.w * scale).dp
             val h = if (dev.responsive) maxHeight else (dev.h * scale).dp
@@ -233,19 +242,19 @@ class WorkspaceScreens : ScreenshotTest() {
     private val folder: Folder get() = FakeApi.model("files-list")
     private val androidFolder = Folder(
         entries = listOf(
-            mv.obitech.crundi.api.model.FileEntry("app", "dir", 0, "/home/crundi/projects/crundi/android/app"),
-            mv.obitech.crundi.api.model.FileEntry("gradle", "dir", 0, "/home/crundi/projects/crundi/android/gradle"),
-            mv.obitech.crundi.api.model.FileEntry("tools", "dir", 0, "/home/crundi/projects/crundi/android/tools"),
-            mv.obitech.crundi.api.model.FileEntry(".gitignore", "file", 118, "/home/crundi/projects/crundi/android/.gitignore"),
-            mv.obitech.crundi.api.model.FileEntry("build.gradle.kts", "file", 812, "/home/crundi/projects/crundi/android/build.gradle.kts"),
-            mv.obitech.crundi.api.model.FileEntry("gradle.properties", "file", 1290, "/home/crundi/projects/crundi/android/gradle.properties"),
-            mv.obitech.crundi.api.model.FileEntry("gradlew", "file", 8762, "/home/crundi/projects/crundi/android/gradlew"),
-            mv.obitech.crundi.api.model.FileEntry("README.md", "file", 3420, "/home/crundi/projects/crundi/android/README.md"),
-            mv.obitech.crundi.api.model.FileEntry("release-key.png", "file", 233901, "/home/crundi/projects/crundi/android/release-key.png"),
-            mv.obitech.crundi.api.model.FileEntry("settings.gradle.kts", "file", 402, "/home/crundi/projects/crundi/android/settings.gradle.kts"),
-            mv.obitech.crundi.api.model.FileEntry("crundi-1.0.2.apk", "file", 14_820_113, "/home/crundi/projects/crundi/android/crundi-1.0.2.apk"),
+            FileEntry("app", "dir", 0, "/home/crundi/projects/crundi/android/app"),
+            FileEntry("gradle", "dir", 0, "/home/crundi/projects/crundi/android/gradle"),
+            FileEntry("tools", "dir", 0, "/home/crundi/projects/crundi/android/tools"),
+            FileEntry(".gitignore", "file", 118, "/home/crundi/projects/crundi/android/.gitignore"),
+            FileEntry("build.gradle.kts", "file", 812, "/home/crundi/projects/crundi/android/build.gradle.kts"),
+            FileEntry("gradle.properties", "file", 1290, "/home/crundi/projects/crundi/android/gradle.properties"),
+            FileEntry("gradlew", "file", 8762, "/home/crundi/projects/crundi/android/gradlew"),
+            FileEntry("README.md", "file", 3420, "/home/crundi/projects/crundi/android/README.md"),
+            FileEntry("release-key.png", "file", 233901, "/home/crundi/projects/crundi/android/release-key.png"),
+            FileEntry("settings.gradle.kts", "file", 402, "/home/crundi/projects/crundi/android/settings.gradle.kts"),
+            FileEntry("crundi-1.0.2.apk", "file", 14_820_113, "/home/crundi/projects/crundi/android/crundi-1.0.2.apk"),
         ),
-        crumbs = listOf(mv.obitech.crundi.api.model.Crumb("crundi", "/home/crundi/projects/crundi"), mv.obitech.crundi.api.model.Crumb("android", "/home/crundi/projects/crundi/android")),
+        crumbs = listOf(Crumb("crundi", "/home/crundi/projects/crundi"), Crumb("android", "/home/crundi/projects/crundi/android")),
         path = "/home/crundi/projects/crundi/android", root = "/home/crundi/projects/crundi", parent = "/home/crundi/projects/crundi",
     )
 
@@ -257,14 +266,14 @@ class WorkspaceScreens : ScreenshotTest() {
     @Test fun filesMenu() = shoot("files-menu") {
         FilesScreen(FilesState("crundi", androidFolder, clip = FileClip(listOf("/home/crundi/projects/crundi/README.md"), copy = true)), menuFor = FileItem("app", "/home/crundi/projects/crundi/android/app", true))
     }
-    @Test fun filesEmpty() = shoot("files-empty") { FilesScreen(FilesState("crundi", Folder(path = "/home/crundi/projects/crundi/tmp", root = "/home/crundi/projects/crundi", parent = "/home/crundi/projects/crundi", crumbs = listOf(mv.obitech.crundi.api.model.Crumb("crundi", "/home/crundi/projects/crundi"), mv.obitech.crundi.api.model.Crumb("tmp", "/home/crundi/projects/crundi/tmp"))))) }
+    @Test fun filesEmpty() = shoot("files-empty") { FilesScreen(FilesState("crundi", Folder(path = "/home/crundi/projects/crundi/tmp", root = "/home/crundi/projects/crundi", parent = "/home/crundi/projects/crundi", crumbs = listOf(Crumb("crundi", "/home/crundi/projects/crundi"), Crumb("tmp", "/home/crundi/projects/crundi/tmp"))))) }
     @Test fun filesError() = shoot("files-error") { FilesScreen(FilesState("crundi", error = "The server cannot be reached. Check the connection and try again.")) }
     @Test fun filesNoProject() = shoot("files-no-project") { FilesScreen(FilesState(null)) }
 
     private val kotlinSource = """
         package mv.obitech.crundi.ui.workspace
 
-        import java.util.Locale
+        import Locale
 
         /**
          * "0 B", "8.0 KB", "2.3 MB", as the desktop's Files tab.
@@ -312,11 +321,11 @@ class WorkspaceScreens : ScreenshotTest() {
         @@ -1,9 +1,10 @@
          package mv.obitech.crundi
 
-        +import mv.obitech.crundi.api.CrundiClient
-         import android.content.Context
-         import mv.obitech.crundi.ui.shell.AppServices
-        -import mv.obitech.crundi.ui.shell.StaticShellSource
-        +import mv.obitech.crundi.api.LiveShellSource
+        +import CrundiClient
+         import Context
+         import AppServices
+        -import StaticShellSource
+        +import LiveShellSource
 
          /** Builds the services for one paired server. */
          object AppGraph {
@@ -366,8 +375,8 @@ class WorkspaceScreens : ScreenshotTest() {
     private val media: List<MediaItem>
         get() = FakeApi.model<List<MediaItem>>("media-list", "items") + listOf(
             MediaItem("6b5c4d3e2f1a0b9c", "standup-2026-10-20.m4a", "audio/mp4", ".m4a", 1_920_331, "audio", "crundi", "crundi", null, "none", null, "2026-10-20T08:00:00.000Z", "/m/6b.m4a"),
-            MediaItem("7c6d5e4f3a2b1c0d", "pairing-flow.mp4", "video/mp4", ".mp4", 8_302_114, "video", "crundi", "crundi", mv.obitech.crundi.api.model.MediaLink("node", nodeId = "n1"), "alive", "Pairing by QR", "2026-10-19T11:00:00.000Z", "/m/7c.mp4"),
-            MediaItem("8d7e6f5a4b3c2d1e", "backup-2026-09.tar.gz", "application/gzip", ".gz", 48_022_114, "other", null, null, mv.obitech.crundi.api.model.MediaLink("task", taskId = "t9"), "deleted", "Old backup task", "2026-09-30T23:00:00.000Z", "/m/8d.gz"),
+            MediaItem("7c6d5e4f3a2b1c0d", "pairing-flow.mp4", "video/mp4", ".mp4", 8_302_114, "video", "crundi", "crundi", MediaLink("node", nodeId = "n1"), "alive", "Pairing by QR", "2026-10-19T11:00:00.000Z", "/m/7c.mp4"),
+            MediaItem("8d7e6f5a4b3c2d1e", "backup-2026-09.tar.gz", "application/gzip", ".gz", 48_022_114, "other", null, null, MediaLink("task", taskId = "t9"), "deleted", "Old backup task", "2026-09-30T23:00:00.000Z", "/m/8d.gz"),
         )
 
     @Test fun mediaGrid() = shoot("media-grid") { MediaScreen(MediaState("crundi", media)) }

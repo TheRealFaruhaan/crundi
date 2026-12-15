@@ -81,6 +81,11 @@ Tabs and workbench
 - Refresh on panels other than widgets; Mindmap's "?" for its shortcuts; the Notes header (Pages, text size).
 - The empty workbench ("Select a project to open the workbench").
 
+Found in redesign phase 2 (Tech lead, 14 Dec; their places are in `docs/build/redesign-2.md`, section 4)
+
+- Android: the new-inbox-message flash in the project name (3.5 s); Move left and Move right in a pane's menu; the Opus and Sonnet weekly cards on the Usage screen; the Browser pane kind; "Connect to another server"; the double back to exit.
+- Web: a collaborator's access meter in the top bar (the share of their access window gone and of their token limit used); the browser drawer toggle at the tab bar's end (desktop app); the Settings' New line key applying to the terminal input; dropping a file row or a panel item onto the terminal input to insert its path; the usage "updated" time and the "last known" state (web and Android).
+
 ## Kanban and Factory (phase 7)
 
 - The Factory panel of a running factory, on a phone: Pause, Stop and Run detail, the run's Phase, Handoffs and Cost, and the flow view (Canvas). The approved spec's phone panel (`mockups/factory-redesign.html`, `#bench` at phone width) shows none of them, and the layout preview's `#factory` at 390 follows it. Every client has the same features, so phase 7 gives them a home on the phone (the panel's "…" sheet is the likely one).

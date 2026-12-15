@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import mv.obitech.crundi.api.model.ClaudeUpdate
 import mv.obitech.crundi.api.model.Container
 import mv.obitech.crundi.api.model.ContainerDetail
 import mv.obitech.crundi.api.model.DockerDisk
@@ -33,8 +34,6 @@ import mv.obitech.crundi.api.model.ServiceStats
 import mv.obitech.crundi.api.model.Stats
 import mv.obitech.crundi.api.model.UpdateStatus
 import mv.obitech.crundi.api.model.Usage
-import mv.obitech.crundi.api.model.UsagePoint
-import mv.obitech.crundi.api.model.ClaudeUpdate
 import mv.obitech.crundi.ui.components.DialogCard
 import mv.obitech.crundi.ui.operations.AddForwardForm
 import mv.obitech.crundi.ui.operations.AddSecretForm
@@ -77,8 +76,6 @@ import mv.obitech.crundi.ui.operations.SettingsHome
 import mv.obitech.crundi.ui.operations.SettingsScreen
 import mv.obitech.crundi.ui.operations.ShellView
 import mv.obitech.crundi.ui.operations.StatSample
-import mv.obitech.crundi.ui.operations.UsageScreen
-import mv.obitech.crundi.ui.operations.UsageState
 import mv.obitech.crundi.ui.theme.CrundiColors
 import org.junit.Test
 
@@ -250,24 +247,6 @@ class OperationsScreens : ScreenshotTest() {
     }
 
     @Test fun secretsAdd() = shoot("secrets-add") { InDialog { DialogCard("Add a secret", dismiss = null) { AddSecretForm({}, { _, _, _, _ -> }) } } }
-
-    // ─── Usage ───
-
-    private val usage: Usage = FakeApi.model("usage")
-    private val history: List<UsagePoint> = run {
-        // A week of samples every 2 hours, climbing through the window, the 5-hour one resetting.
-        val weekReset = "2026-10-24T08:00:00.000Z"
-        val start = now - 4 * 24 * 3_600_000L
-        (0..48).map { i ->
-            val at = start + i * 7_200_000L
-            val fiveStart = at - at % 18_000_000L
-            UsagePoint(at, five = ((at - fiveStart) / 180_000L).toInt().coerceAtMost(95), week = 4 + i * 42 / 48, fiveReset = java.time.Instant.ofEpochMilli(fiveStart + 18_000_000L).toString(), weekReset = weekReset)
-        }
-    }
-
-    @Test fun usageWeek() = shoot("usage-week") { UsageScreen(UsageState(Load.Ready(usage), Load.Ready(history), now = now)) }
-    @Test fun usageBoth() = shoot("usage-both") { UsageScreen(UsageState(Load.Ready(usage.copy(fiveHour = usage.fiveHour?.copy(utilization = 88))), Load.Ready(history), showFive = true, now = now)) }
-    @Test fun usageCollaborator() = shoot("usage-collaborator") { UsageScreen(UsageState(Load.Ready(null), Load.Ready(emptyList()), now = now)) }
 
     // ─── Settings ───
 

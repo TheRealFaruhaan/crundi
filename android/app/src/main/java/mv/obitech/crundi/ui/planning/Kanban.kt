@@ -41,18 +41,24 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -75,11 +81,14 @@ import mv.obitech.crundi.ui.components.LoadingState
 import mv.obitech.crundi.ui.components.SectionHeader
 import mv.obitech.crundi.ui.icons.CrundiIcon
 import mv.obitech.crundi.ui.nav.LocalNavigator
+import mv.obitech.crundi.ui.planning.Load
 import mv.obitech.crundi.ui.shell.Area
 import mv.obitech.crundi.ui.shell.LocalAppServices
 import mv.obitech.crundi.ui.theme.CrundiColors
 import mv.obitech.crundi.ui.theme.CrundiType
 import mv.obitech.crundi.ui.theme.Dimens
+import mv.obitech.crundi.ui.workbench.LocalPane
+import mv.obitech.crundi.ui.workbench.PaneDrop
 
 /** The desktop's three views of the board. */
 enum class KanbanView { Board, Trash, History }
@@ -122,6 +131,14 @@ sealed interface KanbanPopup {
 
 @Composable
 fun KanbanRoute() = WithProject(Area.Kanban) { project -> KanbanProjectRoute(project) }
+
+/**
+ * A card to open when the board next shows (the shell's jump list, 3.9): the board opens it once, then clears
+ * this. Null: nothing asked.
+ */
+object KanbanOpen {
+    var taskId by mutableStateOf<String?>(null)
+}
 
 @Composable
 private fun KanbanProjectRoute(project: String) {
@@ -189,13 +206,20 @@ private fun KanbanBoard.withTodo(taskId: String, todoId: String, f: (KanbanTodo)
 
 @Composable
 fun KanbanScreen(
-    board: mv.obitech.crundi.ui.planning.Load<KanbanBoard>,
+    board: Load<KanbanBoard>,
     view: KanbanView,
     onView: (KanbanView) -> Unit,
     cb: KanbanCallbacks = KanbanCallbacks(),
     initialPopup: KanbanPopup? = null,
 ) {
     var popup by remember { mutableStateOf(initialPopup) }
+    // A card asked for from elsewhere (the jump list): open it once the board has it.
+    val asked = KanbanOpen.taskId
+    LaunchedEffect(asked, board.valueOrNull) {
+        val t = asked?.let { id -> board.valueOrNull?.tasks?.firstOrNull { it.id == id } } ?: return@LaunchedEffect
+        popup = KanbanPopup.EditTask(t)
+        KanbanOpen.taskId = null
+    }
     Column(Modifier.fillMaxSize()) {
         val b = board.valueOrNull
         KanbanToolbar(view, b?.deletedTasks?.size ?: 0, onView, onAdd = { popup = KanbanPopup.AddTask("todo") })
@@ -283,7 +307,7 @@ class KanbanDrag {
     fun target(board: KanbanBoard): Pair<String, Int>? {
         val t = task ?: return null
         // Over a chat, terminal or notes page in another pane: it goes there, not into a column.
-        if (mv.obitech.crundi.ui.workbench.PaneDrop.target() != null) return null
+        if (PaneDrop.target() != null) return null
         if (columns.isEmpty()) return null
         val col = columns.entries.firstOrNull { it.value.contains(pointer) }?.key
             ?: columns.entries.minByOrNull { e -> kotlin.math.abs(e.value.center.y - pointer.y) }?.key ?: return null
@@ -357,8 +381,8 @@ private fun KanbanColumn(
 ) {
     val over = target?.first == status
     // In a workbench pane a held card or subtask can also go to a chat, terminal or notes page.
-    val inPane = mv.obitech.crundi.ui.workbench.LocalPane.current != null
-    val paneDrop = mv.obitech.crundi.ui.workbench.PaneDrop
+    val inPane = LocalPane.current != null
+    val paneDrop = PaneDrop
     val border = when { over -> CrundiColors.Accent; other -> CrundiColors.Yellow; else -> CrundiColors.Border }
     DisposableEffect(status) { onDispose { drag.columns.remove(status) } }
     Column(
@@ -453,10 +477,10 @@ private fun AddTaskSlot(onClick: () -> Unit) {
 }
 
 /** A dashed 1px outline, as the desktop's "add" slots. */
-fun Modifier.dashedBorder(color: Color, radius: androidx.compose.ui.unit.Dp, width: androidx.compose.ui.unit.Dp = 1.dp, dash: Float = 6f) = this.then(
+fun Modifier.dashedBorder(color: Color, radius: Dp, width: Dp = 1.dp, dash: Float = 6f) = this.then(
     Modifier.drawBehind {
-        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(dash * density, dash * density / 1.5f)))
-        drawRoundRect(color, style = stroke, cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius.toPx()))
+        val stroke = Stroke(width.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash * density, dash * density / 1.5f)))
+        drawRoundRect(color, style = stroke, cornerRadius = CornerRadius(radius.toPx()))
     },
 )
 
@@ -560,7 +584,7 @@ private fun TodoRow(todo: KanbanTodo, onToggle: () -> Unit, onMore: () -> Unit, 
 
 /** The desktop's checkbox: 16dp, 1.5dp #4a4a68 border, radius 4; checked = accent with a white tick. */
 @Composable
-fun PlanningCheckbox(checked: Boolean, onToggle: () -> Unit, size: androidx.compose.ui.unit.Dp = 16.dp) {
+fun PlanningCheckbox(checked: Boolean, onToggle: () -> Unit, size: Dp = 16.dp) {
     val shape = RoundedCornerShape(4.dp)
     Box(
         Modifier
@@ -651,10 +675,10 @@ private fun KanbanTrash(board: KanbanBoard, cb: KanbanCallbacks) {
         for ((t, d) in deletedTodos) {
             Row(Modifier.fillMaxWidth().padding(horizontal = Dimens.ScreenPad, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    androidx.compose.ui.text.buildAnnotatedString {
+                    buildAnnotatedString {
                         append(d.text)
-                        pushStyle(androidx.compose.ui.text.SpanStyle(color = CrundiColors.TextMuted)); append(" in "); pop()
-                        pushStyle(androidx.compose.ui.text.SpanStyle(color = CrundiColors.TextSecondary)); append(t.title); pop()
+                        pushStyle(SpanStyle(color = CrundiColors.TextMuted)); append(" in "); pop()
+                        pushStyle(SpanStyle(color = CrundiColors.TextSecondary)); append(t.title); pop()
                     },
                     style = CrundiType.Body, modifier = Modifier.weight(1f),
                 )

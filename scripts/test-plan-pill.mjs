@@ -114,7 +114,7 @@ check('chat view exposes togglePlan', /togglePlan: togglePlan,/.test(chat));
 check('host passes onChatMeta into the chat', /onChatMeta: \(patch\) => applyChatMeta\(t\.id, patch\)/.test(html));
 check('host patches the cached record and redraws the head',
   /function applyChatMeta\(tid, patch\)[\s\S]{0,700}?updateCellHead\(el, rec\)/.test(html));
-check('updateCellHead maintains the pill in place', /term-plan-tag[\s\S]{0,600}?kindTag\.before\(ptag\)/.test(html));
+check('updateCellHead maintains the pill in place', /term-plan-tag[\s\S]{0,400}?tools\.insertAdjacentHTML\('afterbegin', planTagHtml\(t\)\)/.test(html));
 
 // ── The click ─────────────────────────────────────────────────────────────
 check('the pill emits a chat-plan action', /data-action="chat-plan"/.test(html));

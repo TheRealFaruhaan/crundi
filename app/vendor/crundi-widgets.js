@@ -215,15 +215,8 @@
       '.wg-chip{display:inline-flex;align-items:center;gap:6px;max-width:220px;padding:3px 9px;border-radius:99px;border:1px solid var(--border);background:var(--bg-tertiary);color:var(--text-primary);font-size:11.5px;cursor:pointer;white-space:nowrap}',
       '.wg-chip:hover{border-color:var(--accent)}',
       '.wg-chip-plain{display:inline-flex;align-items:center;gap:6px;min-width:0}',
-      // Its name, for the phone's list, where a face alone would not say whose it is.
+      // Its name: kept on the chip for whoever lists it; the chip in the bar says it by its face or label.
       '.wg-chip-name{display:none}',
-      // The phone's one button for all chips (see the phone rules below).
-      '.wg-chip-toggle{display:none;align-items:center;gap:5px;flex-shrink:0;position:relative;z-index:2;height:28px;padding:0 9px;border-radius:99px;border:1px solid var(--border);background:var(--bg-tertiary);color:var(--accent-hover);font-size:12px;font-weight:650;cursor:pointer;-webkit-app-region:no-drag}',
-      '.wg-chip-toggle.on{border-color:var(--accent)}',
-      '.wg-chip-toggle[hidden]{display:none!important}',
-      '.wg-chip-toggle b{color:var(--text-primary);font-variant-numeric:tabular-nums}',
-      // One panel: no count, so nothing may hold a gap open beside the icon.
-      '.wg-chip-toggle b:empty{display:none}',
       // A live chip: the panel's own face, in a frame the pointer passes through
       // so the whole chip is still one button.
       '.wg-chip.live{padding:0 9px;height:26px;max-width:none}',
@@ -270,32 +263,19 @@
       '.wg-btn{min-height:40px;padding:8px 12px}',
       '.wg-ibtn{padding:10px}',
       '.wg-select{min-height:36px;font-size:13px;max-width:124px}',
-      // A phone header has no room for it; the Panels tab moves a panel.
-      '.term-cell[data-wgid] [data-wg-slot]{display:none}',
       '.wg-dock{max-height:42%}',
-      // Anchored to the TOP on a phone, never the bottom. A sheet pinned to
-      // bottom:0 sits on the layout viewport, which on Android Chrome runs
-      // under the browser's own bars: its last rows were cut off. svh is the
-      // viewport with those bars showing, so this always fits.
-      '.wg-pop{top:calc(var(--topbar-height) + 52px);right:8px;left:8px;bottom:auto;width:auto;height:min(68svh,560px)}',
       '.wg-picker-list .wg-tab-item{width:100%;max-width:none}',
       '.wg-chip{max-width:140px}.wg-chip .l{display:none}',
-      // On a phone the bar has no room for chips at all. There is one button
-      // in the bar instead, and the SAME chips become the rows of a list that
-      // drops from it. They are hidden with visibility, never display: a live
-      // chip is a running frame (a timer, a meter) and has to keep running,
-      // and keep being measured, while the list is closed.
-      '.topbar>.wg-chips{position:fixed;top:calc(var(--topbar-height) + 6px);left:8px;right:8px;max-width:none;max-height:min(62svh,420px);flex-direction:column;align-items:stretch;gap:4px;padding:8px;overflow-x:hidden;overflow-y:auto;background:var(--bg-secondary);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow-lg);z-index:940;visibility:hidden;opacity:0;pointer-events:none;transform:translateY(-6px);transition:opacity .14s ease,transform .14s ease,visibility 0s linear .14s}',
-      '.topbar>.wg-chips.open{visibility:visible;opacity:1;pointer-events:auto;transform:none;transition:opacity .14s ease,transform .14s ease}',
-      '.topbar>.wg-chips::before{content:"Panels";font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--text-secondary);padding:2px 6px 6px}',
-      '.wg-chips>.wg-chip,.wg-chips>.wg-chip.live{max-width:none;width:100%;height:auto;min-height:46px;padding:6px 12px;border-radius:10px;justify-content:flex-start;gap:10px;background:var(--bg-primary)}',
-      '.wg-chips>.wg-chip .wg-chip-name{display:inline;flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;text-align:left;font-size:13px;color:var(--text-primary)}',
-      '.wg-chips>.wg-chip.live .wg-chip-plain{display:none}',
-      '.wg-chips>.wg-chip .wg-chip-plain .l{display:none}',
-      '.wg-chips>.wg-chip .wg-chip-plain .ic{display:none}',
-      '.wg-chips>.wg-chip .wg-chip-plain .v{color:var(--text-secondary)}',
-      '.wg-chip-toggle{display:inline-flex}',
       '.wg-shot img{height:180px}',
+      '}',
+      // The shell's phone (640, Q1): the header has no room for where a panel lives (the Panels tab moves it), and a
+      // chip's panel opens under the top bar, anchored to its top, never the bottom: a sheet pinned to bottom:0 sits
+      // on the layout viewport, which on Android Chrome runs under the browser's own bars. The bar's 48 is read from
+      // --topbar-height, on :root, which reaches a popover appended to the body (.shl-app's --shl-top does not,
+      // F275). The chips themselves fold into the shell's own list (shell.css), not into a list of this file's.
+      '@media (max-width:640px){',
+      '.term-cell[data-wgid] [data-wg-slot]{display:none}',
+      '.wg-pop{top:calc(var(--topbar-height) + 8px);right:8px;left:8px;bottom:auto;width:auto;height:min(68svh,560px)}',
       '}'
     ].join('\n');
     document.head.appendChild(s);
@@ -567,15 +547,25 @@
 
   function cellHeadHtml(id) {
     var w = byId(id) || { title: id };
-    return '<span class="term-drag" title="Drag to reorder">⋮⋮</span>'
-      + '<span class="wb-head-ic">' + IC.panel + '</span>'
-      + '<span class="term-title" style="cursor:default;">' + esc(w.title || id) + '</span>'
-      + (w.needsGrant ? '<span class="wg-badge warn" title="Waiting for your approval">approve</span>' : '')
-      + '<span class="term-head-spacer"></span>'
-      + '<span data-wg-slot="' + esc(id) + '"></span>'
-      + '<button class="term-font-btn" data-action="widget-reload" data-wgid="' + esc(id) + '" title="Reload">' + IC.refresh + '</button>'
-      + '<button class="term-font-btn pane-pin" data-action="pane-pin" title="Pin size and position">' + IC.pin + '</button>'
-      + '<button class="term-head-btn term-close" data-action="widget-close" data-wgid="' + esc(id) + '" title="Close panel">×</button>';
+    // The page's shared panel header (docs/build/redesign-2.md 3.6; the main page always sets it): icon, title, the
+    // "Widget" kind, then Reload, "…" (split, move), Pin, Full screen and Close. The title keeps term-title and
+    // the approval badge its place after it, so refreshCellHead finds both as before.
+    return window.crundiPanelHead({
+      icon: 'grid',
+      title: { html: '<span class="ds-ph__title term-title">' + esc(w.title || id) + '</span>'
+        + (w.needsGrant ? '<span class="wg-badge warn" title="Waiting for your approval">approve</span>' : '') },
+      kind: 'Widget',
+      // The slot (where the panel lives) is a header tool too, so under 360 it goes with the others.
+      buttons: [{ raw: '<span class="ds-ph__tool shl-ph__slot" data-wg-slot="' + esc(id) + '"></span>' }, { icon: 'refresh', label: 'Reload', act: 'widget-reload', data: { wgid: id } }],
+      more: [
+        { icon: 'split-right', title: 'Split right', act: 'pane-split', data: { dir: 'row' } },
+        { icon: 'split-down', title: 'Split down', act: 'pane-split', data: { dir: 'col' } },
+        { icon: 'chevron-left', title: 'Move left', act: 'pane-move', data: { dir: '-1' } },
+        { icon: 'chevron-right', title: 'Move right', act: 'pane-move', data: { dir: '1' } },
+      ],
+      pin: true, full: true,
+      close: { act: 'widget-close', data: { wgid: id }, label: 'Close panel' },
+    });
   }
 
   /** Bring a pane's header up to date without rebuilding it. */
@@ -1320,38 +1310,6 @@
   }
 
   var chipNodes = {};   // id -> { el, view, live, sig }
-  var chipToggle = null;
-
-  /** Open or close the phone's list of chips. */
-  function setChipList(open) {
-    if (!chipEl) return;
-    chipEl.classList.toggle('open', !!open);
-    if (chipToggle) { chipToggle.classList.toggle('on', !!open); chipToggle.setAttribute('aria-expanded', open ? 'true' : 'false'); }
-  }
-
-  /** The phone's single top bar button, shown only when there is a chip to list. */
-  function syncChipToggle(count) {
-    if (!chipEl || !chipEl.parentElement) return;
-    if (!chipToggle) {
-      chipToggle = el('button', 'wg-chip-toggle', IC.panel + '<b></b>');
-      chipToggle.type = 'button';
-      chipToggle.title = 'Panels';
-      chipToggle.setAttribute('aria-label', 'Panels');
-      chipToggle.setAttribute('aria-haspopup', 'true');
-      chipToggle.addEventListener('click', function (e) { e.stopPropagation(); setChipList(!chipEl.classList.contains('open')); });
-      chipEl.parentElement.insertBefore(chipToggle, chipEl);
-      // A tap anywhere else puts the list away.
-      document.addEventListener('click', function (e) {
-        if (!chipEl.classList.contains('open')) return;
-        if (e.target.closest && (e.target.closest('.wg-chips') || e.target.closest('.wg-chip-toggle'))) return;
-        setChipList(false);
-      }, true);
-    }
-    chipToggle.hidden = !count;
-    chipToggle.querySelector('b').textContent = count > 1 ? String(count) : '';
-    if (!count) setChipList(false);
-  }
-
   function dropChip(id) {
     var c = chipNodes[id]; if (!c) return;
     if (c.view) { try { c.view.destroy(); } catch (e) { /* ignore */ } }
@@ -1367,7 +1325,6 @@
     if (!chipEl) return;
     var list = widgets.filter(function (w) { return placeOf(w) === 'chip'; });
     chipEl.style.display = list.length ? '' : 'none';
-    syncChipToggle(list.length);
     var want = {};
     list.forEach(function (w) { want[w.id] = 1; });
     Object.keys(chipNodes).forEach(function (id) { if (!want[id]) dropChip(id); });
@@ -1380,7 +1337,7 @@
       if (!c) {
         var b = el('button', 'wg-chip' + (live ? ' live' : ''));
         b.appendChild(el('span', 'wg-chip-name'));
-        b.addEventListener('click', function () { setChipList(false); openPop(w.id); });
+        b.addEventListener('click', function () { openPop(w.id); });
         c = chipNodes[w.id] = { el: b, view: null, live: live, sig: '' };
         if (live) {
           var holder = el('span', 'wg-chip-face');

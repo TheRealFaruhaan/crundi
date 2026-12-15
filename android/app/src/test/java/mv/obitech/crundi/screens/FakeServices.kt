@@ -5,10 +5,13 @@ import mv.obitech.crundi.api.Transport
 import mv.obitech.crundi.ui.components.DotState
 import mv.obitech.crundi.ui.shell.AppServices
 import mv.obitech.crundi.ui.shell.Connection
+import mv.obitech.crundi.ui.shell.FactoryMark
 import mv.obitech.crundi.ui.shell.ProjectSummary
+import mv.obitech.crundi.ui.shell.ShellChip
 import mv.obitech.crundi.ui.shell.ShellData
 import mv.obitech.crundi.ui.shell.ShellSource
 import mv.obitech.crundi.ui.shell.StaticShellSource
+import mv.obitech.crundi.ui.shell.TelegramState
 import mv.obitech.crundi.ui.shell.UsageGlance
 
 /**
@@ -17,10 +20,10 @@ import mv.obitech.crundi.ui.shell.UsageGlance
  */
 object FakeServices {
     val projects = listOf(
-        ProjectSummary("crundi", "crundi", "/home/crundi/projects/crundi", DotState.Working, liveService = true, hasService = true, scheduled = true, factory = mv.obitech.crundi.ui.shell.FactoryMark.Running),
-        ProjectSummary("dhivo-socials", "dhivo-socials", "/home/crundi/projects/dhivo-socials", DotState.Running, hasService = true, factory = mv.obitech.crundi.ui.shell.FactoryMark.Needs),
+        ProjectSummary("crundi", "crundi", "/home/crundi/projects/crundi", DotState.Working, liveService = true, hasService = true, scheduled = true, factory = FactoryMark.Running, servicesRunning = 2, servicesTotal = 3, iconSource = "found", iconFoundAt = "assets/icon.png"),
+        ProjectSummary("dhivo-socials", "dhivo-socials", "/home/crundi/projects/dhivo-socials", DotState.Running, hasService = true, factory = FactoryMark.Needs, servicesRunning = 0, servicesTotal = 1),
         ProjectSummary("faruhaan.com", "faruhaan.com", "/home/crundi/projects/faruhaan.com", DotState.NeedsInput),
-        ProjectSummary("ledger", "ledger", "/home/crundi/projects/ledger", DotState.Idle),
+        ProjectSummary("ledger", "ledger", "/home/crundi/projects/ledger", DotState.Idle, parkedOnly = true),
         ProjectSummary("home-automation", "home-automation", "/home/crundi/projects/home-automation", DotState.Waiting),
     )
 
@@ -39,9 +42,19 @@ object FakeServices {
             weekResetsAt = FixedClock.NOW + 2 * 86_400_000L + 2 * 3_600_000L + 30 * 60_000L,
             fiveHourResetsAt = FixedClock.NOW + 3_600_000L + 59 * 60_000L + 30_000L,
             fetchedAt = FixedClock.NOW - 3 * 60_000L - 30_000L,
+            // The meters' pace is worked out at the sample's arrival (rule 2): the fixed instant.
+            arrivedAt = FixedClock.NOW,
         ),
+        telegram = TelegramState(configured = true, connected = true, username = "crundi_bot"),
         tabBadges = mapOf("factories" to 1, "secrets" to 2, "settings" to -1),
-        panels = 2,
+        // A server that has said what it can do (its handshake): the inbox and a project's own icon.
+        serverVersion = "1.30.0",
+        capabilities = setOf("inbox", "project-icon-own"),
+        inboxUnread = 3,
+        chips = listOf(
+            ShellChip("test-count", "Test count", "Tests", "412 / 412"),
+            ShellChip("build", "Build status", "Build", "green"),
+        ),
     )
 
     /**

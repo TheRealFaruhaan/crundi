@@ -33,29 +33,29 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.github.takahirom.roborazzi.captureRoboImage
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import mv.obitech.crundi.ui.ds.DsButton
 import mv.obitech.crundi.ui.ds.DsButtonVariant
 import mv.obitech.crundi.ui.ds.DsCard
 import mv.obitech.crundi.ui.ds.DsCardBody
-import mv.obitech.crundi.ui.ds.dsFloatShadow
 import mv.obitech.crundi.ui.ds.DsCardMeta
 import mv.obitech.crundi.ui.ds.DsCardTitle
 import mv.obitech.crundi.ui.ds.DsComposerField
@@ -81,6 +81,7 @@ import mv.obitech.crundi.ui.ds.DsSwitch
 import mv.obitech.crundi.ui.ds.DsTab
 import mv.obitech.crundi.ui.ds.DsTabs
 import mv.obitech.crundi.ui.ds.DsTextField
+import mv.obitech.crundi.ui.ds.dsFloatShadow
 import mv.obitech.crundi.ui.icons.CrundiIcon
 import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.theme.DsDimens
@@ -89,7 +90,6 @@ import mv.obitech.crundi.ui.theme.DsTheme
 import mv.obitech.crundi.ui.theme.DsType
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlin.math.roundToInt
 
 /**
  * The design system on the phone: every token and every shared component, in
@@ -652,6 +652,16 @@ class DsScreens : ScreenshotTest() {
     }
 
     @Test
+    fun menuItemsDanger() = shootDs("ds-menu-items-danger", "Menu item: destructive and armed", "DsMenuItem with danger (--bad) and armed (--bad on --bad-dim, waiting for its second press)") {
+        Group("Destructive, and armed (waiting for the second press)") {
+            Half("destructive") { DsMenuItem("Close chat", {}, tick = false, danger = true) }
+            Half("destructive, pressed") { DsMenuItem("Close chat", {}, tick = false, danger = true, interactionSource = held(Press)) }
+            Half("armed") { DsMenuItem("Click again to close the chat", {}, tick = false, armed = true) }
+            Half("armed, focus") { DsMenuItem("Click again to close the chat", {}, tick = false, armed = true, interactionSource = held(Focus)) }
+        }
+    }
+
+    @Test
     fun menuSwitch() = shootDs("ds-menu-switch", "Menu item that ends in a switch", "DsMenuItem with checked: the item is the switch. No tick, no selected fill") {
         Group("With a switch, off") {
             Half("rest") { DsMenuItem("Ultracode", {}, description = "For big tasks", checked = false) }
@@ -709,6 +719,7 @@ class DsScreens : ScreenshotTest() {
         SheetRowStates("Row") { able, src -> DsSheetRow("maximize", "Full screen", {}, enabled = able, interactionSource = src) }
         SheetRowStates("With a value") { able, src -> DsSheetRow("clock", "Scheduled", {}, value = "1", mono = true, chevron = true, enabled = able, interactionSource = src) }
         SheetRowStates("Destructive") { able, src -> DsSheetRow("x", "Close panel", {}, danger = true, enabled = able, interactionSource = src) }
+        SheetRowStates("Armed: waiting for the second tap") { able, src -> DsSheetRow("x", "Tap again to close the chat", {}, danger = true, armed = true, enabled = able, interactionSource = src) }
     }
 
     @Test

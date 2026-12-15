@@ -35,7 +35,7 @@ process.on('exit', () => { try { rmSync(sandbox, { recursive: true, force: true 
 
 const { getWebappHtml } = await import('../src/webapp-html.js');
 const { getChatPageHtml } = await import('../src/chat-page.js');
-const { DS_CSS, DS_COMPONENT_CSS, DS_TOKEN_NAMES, DS_FONT_FILES, DS_FONT_DIR, DS_FONT_NAME, fontFaceCss } = await import('../src/design-system.js');
+const { DS_CSS, DS_COMPONENT_CSS, SHELL_CSS, DS_TOKEN_NAMES, DS_FONT_FILES, DS_FONT_DIR, DS_FONT_NAME, fontFaceCss } = await import('../src/design-system.js');
 const { stylePageEnabled, getStylePageHtml, iconPathsFromPage, readTokens, scopeBlock } = await import('../src/style-page.js');
 const { getLayoutPreviewHtml } = await import('../src/style-layout.js');
 const { tokenList } = await import('../src/widget-doc.js');
@@ -105,7 +105,7 @@ const CLASSES = [
   'ds-btn', 'ds-btn--primary', 'ds-btn--ghost', 'ds-btn--danger', 'ds-btn--sm',
   'ds-ib', 'ds-ib--row', 'ds-ib--count', 'ds-ib__n',
   'ds-split', 'ds-split__main', 'ds-split__more',
-  'ds-pill', 'ds-pill--select', 'ds-pill__chev', 'ds-pill--mono',
+  'ds-pill', 'ds-pill--select', 'ds-pill__chev', 'ds-pill--mono', 'ds-pill--plan',
   'ds-seg', 'ds-seg__item', 'ds-tabs', 'ds-tab',
   'ds-field', 'ds-field__input', 'ds-composer', 'ds-composer__text', 'ds-composer__bar',
   'ds-kbd',
@@ -119,11 +119,37 @@ const CLASSES = [
   'ds-count', 'ds-spin',
   'ds-mono', 'ds-t-label', 'ds-t-desc', 'ds-t-meta', 'ds-t-small',
 ];
+// T13. Phase 2's shell components (docs/build/redesign-2.md, 2.4). The style page shows them from part D4 on.
+const SHELL_CLASSES = [
+  'ds-meters', 'ds-meters--compact', 'ds-meters__none', 'ds-meter', 'ds-meter--compact', 'ds-meter__l', 'ds-meter__s', 'ds-meter__track', 'ds-meter__track--5',
+  'ds-meter__seg', 'ds-meter__fill', 'ds-meter__over', 'ds-meter__tick', 'ds-meter__v', 'ds-meter__p', 'ds-meter__r', 'ds-meter__stale',
+  'ds-ph', 'ds-ph--full', 'ds-ph__ic', 'ds-ph__title', 'ds-ph__mark', 'ds-ph__kind', 'ds-ph__state', 'ds-ph__sp', 'ds-ph__tools', 'ds-ph__tool', 'ds-ph__fold', 'ds-ph__close',
+  'ds-pn', 'ds-pn--full',
+  'ds-strip', 'ds-chip', 'ds-chip__dot', 'ds-chip__t',
+  'ds-nav', 'ds-nav__it', 'ds-nav__n',
+  'ds-rail', 'ds-rail__it', 'ds-rail__st', 'ds-rail__add', 'ds-rail__foot',
+  'ds-pic', 'ds-pic--16', 'ds-pic--24', 'ds-pic--36', 'ds-pic--64', 'ds-pic__img',
+  'ds-jump', 'ds-jump__bar', 'ds-jump__back', 'ds-jump__field', 'ds-jump__esc', 'ds-jump__list', 'ds-jump__group', 'ds-jump__it', 'ds-jump__t', 'ds-jump__meta', 'ds-jump__empty',
+  'ds-keys', 'ds-keys__grp', 'ds-kbd--key', 'ds-arw--r', 'ds-arw--d', 'ds-arw--l',
+  'ds-ring', 'ds-ring__slot', 'ds-ring__mid',
+  'ds-crop', 'ds-crop__stage', 'ds-crop__img', 'ds-crop__frame', 'ds-crop__bar', 'ds-crop__zoom', 'ds-crop__hint',
+  'ds-conn', 'ds-conn__t',
+  'ds-reconn',
+  // Claude's words as Markdown outside a chat (Ask on the side, F321).
+  'ds-md', 'ds-md__path',
+  // A sheet's info line, shared by the workbench and the compact page (F340).
+  'ds-sheet__info',
+  // A destructive menu item, the twin of ds-sheet__row--danger (F99, phase 2).
+  'ds-mi--danger',
+];
+// The icons the shell draws that the set did not have (2.3).
+const SHELL_ICONS = ['search', 'chevron-down', 'keyboard', 'key', 'shield', 'minimize', 'homepool', 'workers', 'grid', 'crop', 'zoom-in', 'zoom-out', 'move', 'arrow-down', 'arrow-left', 'minus', 'heartbeat'];
 // class -> the states its row of the table names. h hover, f focus, a pressed, d disabled.
 const STATES = {
   'ds-btn': 'hfad', 'ds-ib': 'hfad', 'ds-split__main': 'hfad', 'ds-split__more': 'hfad', 'ds-pill--select': 'hfad',
   'ds-seg__item': 'hfad', 'ds-tab': 'hfad', 'ds-kbd': 'hfad', 'ds-mi': 'hfa', 'ds-sheet__row': 'hfad',
   'ds-card--click': 'hfa', 'ds-row--click': 'hfa', 'ds-switch': 'fd', 'ds-field': 'fd', 'ds-composer': 'fd',
+  'ds-pill--plan': 'hfa', 'ds-meters': 'hfa', 'ds-rail__it': 'hfa', 'ds-chip': 'hfad', 'ds-nav__it': 'hfa', 'ds-conn': 'hfa', 'ds-crop__zoom': 'fd',
 };
 
 // ─── A small reader of CSS: rules, and the at-rules round them ──────────
@@ -249,8 +275,11 @@ const webappJs = read('src', 'webapp.js');
   ok(frames.length > 0 && frames.every((a) => /^@keyframes ds-[a-z-]+$/.test(a)), 'T6  keyframes are named ds-…');
 
   const bad = [];
+  // The one rule that is not a class: hidden means hidden on any element with a class token starting with ds- (T13).
+  const HIDDEN = ['[class^="ds-"][hidden]', '[class*=" ds-"][hidden]'];
   for (const r of flatRules(rules)) {
     if (r.prelude.startsWith('@')) continue;       // keyframes: their "selectors" are steps
+    if (r.inside.length === 0 && JSON.stringify(splitSelectors(r.prelude)) === JSON.stringify(HIDDEN) && /^\s*display:\s*none;\s*$/.test(r.body)) continue;
     for (const sel of splitSelectors(r.prelude)) {
       if (!/^\.ds(?![A-Za-z0-9_])/.test(sel) && !/^\.ds-/.test(sel)) bad.push(sel + ' (does not start with .ds or .ds-)');
       else if (compounds(sel).some((c) => !c.startsWith('.') && !c.startsWith(':'))) bad.push(sel + ' (a bare element)');
@@ -268,7 +297,8 @@ const webappJs = read('src', 'webapp.js');
   ok(chatWithout.includes('--accent: #6366f1') && !chatWithout.includes('undefined') && !chatWithout.includes('.ds-btn'), 'T7  and still works without the stylesheet');
   ok(chatWith.replace(DS_CSS, '') === chatWithout, 'T7  with it or without it the page\'s own CSS is the same, byte for byte: the stylesheet is the only difference');
   ok(/<style>\n:root \{[^}]*\}\n@font-face/.test(chatWith), 'T7  the stylesheet sits right after the token block, before the page\'s own rules');
-  ok((chatWith.match(/<script /g) || []).length === (chatWithout.match(/<script /g) || []).length && !chatWith.includes('crundi-ds.js'), 'T7  the compact chat page loads no new script');
+  // Phase 2 gives the compact chat page the shared script (P10, part C3): once, and the stylesheet is still the only difference the scope makes.
+  ok((chatWith.match(/<script /g) || []).length === (chatWithout.match(/<script /g) || []).length && (chatWith.match(/\/vendor\/crundi-ds\.js/g) || []).length <= 1, 'T7  the compact chat page loads the same scripts with or without the stylesheet, and the shared script at most once');
 
   const tokens = await tokenList();
   const byName = Object.fromEntries(tokens.map((t) => [t.name, t.value]));
@@ -382,9 +412,11 @@ const webappJs = read('src', 'webapp.js');
 // ─── T11: every component, every state, and the style page shows them ───
 {
   const css = noComments(DS_COMPONENT_CSS);
-  const missing = CLASSES.filter((c) => !new RegExp('\\.' + c + '(?![A-Za-z0-9_-])').test(css));
-  ok(missing.length === 0, `T11 the stylesheet defines every class of the components table (${CLASSES.length})` + (missing.length ? ': ' + missing.join(', ') : ''));
-  const unknown = [...new Set([...css.matchAll(/\.(ds-[a-z0-9_-]+)/g)].map((m) => m[1]))].filter((c) => !CLASSES.includes(c) && c !== 'ds-still');
+  const missing = [...CLASSES, ...SHELL_CLASSES].filter((c) => !new RegExp('\\.' + c + '(?![A-Za-z0-9_-])').test(css));
+  ok(/\.ds-mi--danger, \.ds-mi--danger > \.ic \{ color: var\(--bad\); \}/.test(css) && /\.ds-mi\.is-armed, \.ds-sheet__row\.is-armed \{ background: var\(--bad-dim\); color: var\(--bad\); \}/.test(css),
+    'T13 a menu item can be destructive (ds-mi--danger), and an item or a sheet row armed for its second press (is-armed) is --bad on --bad-dim (F99)');
+  ok(missing.length === 0, `T11 the stylesheet defines every class of the components tables (${CLASSES.length} of phase 1, ${SHELL_CLASSES.length} of the shell)` + (missing.length ? ': ' + missing.join(', ') : ''));
+  const unknown = [...new Set([...css.matchAll(/\.(ds-[a-z0-9_-]+)/g)].map((m) => m[1]))].filter((c) => !CLASSES.includes(c) && !SHELL_CLASSES.includes(c) && c !== 'ds-still');
   ok(unknown.length === 0, 'T11 and no ds- class the table does not have' + (unknown.length ? ': ' + unknown.join(', ') : ''));
 
   const has = (re) => re.test(css);
@@ -460,8 +492,13 @@ const webappJs = read('src', 'webapp.js');
   const body = stylePage.slice(stylePage.indexOf('<body'));
   const tokensMissing = [...Object.keys(NEW), '--accent', '--mono'].filter((n) => !new RegExp(n.replace(/[-]/g, '\\-') + '(?![A-Za-z0-9-])').test(body));
   ok(tokensMissing.length === 0, 'T11 the style page shows every token by name' + (tokensMissing.length ? ': ' + tokensMissing.join(', ') : ''));
-  const used = CLASSES.filter((c) => !new RegExp('class="[^"]*(?<![A-Za-z0-9_-])' + c + '(?![A-Za-z0-9_-])[^"]*"').test(body));
-  ok(used.length === 0, 'T11 uses every component class' + (used.length ? ': ' + used.join(', ') : ''));
+  const used = [...CLASSES, ...SHELL_CLASSES].filter((c) => !new RegExp('class="[^"]*(?<![A-Za-z0-9_-])' + c + '(?![A-Za-z0-9_-])[^"]*"').test(body));
+  ok(used.length === 0, 'T11 uses every component class, phase 1\'s and the shell\'s' + (used.length ? ': ' + used.join(', ') : ''));
+  // The shell's section (part D4): its meters are CrundiDS.meters' own drawing (run on the server at 14 Dec 12:00), never a copy.
+  ok(/id="shell"/.test(body) && body.includes('title="5 hours: 3% used, 16% of the window gone, 13 points under pace. Resets in 4h 12m\nWeek: 70% used, 51% of the week gone, 19 points ahead of pace. Resets in 3d 10h. Updated 2 minutes ago"')
+    && body.includes('aria-label="Usage: 5 hours 3%, 13 under pace, week 70%, 19 ahead of pace"') && /class="ds-meter__tick" style="left: calc\(\(100% - 12px\) \/ 7 \* 3\.57 \+ 6px\)"/.test(body)
+    && /id="decided-2"/.test(body),
+    'T13 the style page has a Shell section whose meters are drawn by CrundiDS.meters itself, and a Decided in phase 2 list');
   ok(['is-hover', 'is-focus', 'is-active', 'is-disabled', 'is-open', 'is-on', 'is-unavailable', 'is-live', 'ds-still'].every((s) => new RegExp('class="[^"]*\\b' + s + '\\b').test(body))
     && ['disabled', 'aria-busy="true"', 'aria-pressed="true"', 'aria-expanded="true"', 'aria-checked="true"', 'aria-selected="true"', 'aria-disabled="true"', 'aria-invalid="true"'].every((a) => body.includes(a)),
     'T11 and draws every forced state and every real one');
@@ -472,8 +509,11 @@ const webappJs = read('src', 'webapp.js');
   ok(!/\son[a-z]+="/.test(body), 'T11 and no inline handler');
   ok(/<body class="ds dsp"/.test(stylePage) && /<body class="ds dsp-lay"/.test(layoutPage), 'T11 both dev pages carry the scope on their body');
   const vendor = read('app', 'vendor', 'crundi-ds.js');
-  ok(/window\.CrundiDS = \{/.test(vendor) && ['openMenu', 'closeMenu', 'openSheet', 'closeSheet', 'roving'].every((f) => new RegExp(f + ':').test(vendor)) && !/innerHTML|fetch\(|XMLHttpRequest|WebSocket/.test(vendor),
-    'T11 the shared script offers its five calls and writes no HTML and reaches no network');
+  ok(/window\.CrundiDS = \{/.test(vendor) && ['openMenu', 'closeMenu', 'openSheet', 'closeSheet', 'roving', 'pace', 'paceSentence', 'resetText', 'meter', 'meters', 'crop', 'jump'].every((f) => new RegExp('\\b' + f + ': ' + f + '\\b|\\b' + f + ': function').test(vendor)) && !/innerHTML|outerHTML|insertAdjacentHTML|DOMParser|fetch\(|XMLHttpRequest|WebSocket/.test(vendor),
+    'T11 the shared script offers its calls (phase 1\'s five, the shell\'s seven) and writes no HTML and reaches no network');
+  ok(!/setInterval\s*\(|requestAnimationFrame\s*\(/.test(vendor), 'T13 the shared script runs on no clock: no setInterval, no frame loop');
+  ok(/refresh:\s*function\s*\(\s*\w+\s*\)/.test(vendor) && /\.keep\b/.test(vendor) && /select:\s*function\s*\(\s*\w+\s*\)/.test(vendor),
+    'T13 the jump list has a real API to keep the chosen item across a redraw (refresh({ keep: true })) and to choose one by id (select(id))');
   ok(read('scripts', 'check-syntax.mjs').includes("'crundi-ds.js'"), 'T11 and is in the syntax check');
   ok(decl('.ds-btn:not([aria-busy="true"]):not(.is-busy) > .ds-spin', 'display') === 'none', 'T11 a spinner left in a button that is no longer busy does not show: the loop is tied to the busy state');
   ok(decl('.ds-card__title', 'margin') === '0' && decl('.ds-card__title + .ds-card__body', 'margin-top') === '6px' && decl('.ds-card__meta', 'margin-top') === 'var(--s-3)',
@@ -523,11 +563,169 @@ const webappJs = read('src', 'webapp.js');
     && /var ease = RETURN_MS \+ 'ms var\(--ease/.test(vendor) && /\{ slideOff\(d\.layer\); return; \}/.test(vendor),
     'T11 a sheet dragged shut slides off in the same 120 ms before it is hidden, and closes at once under reduced motion');
   // On the style page: rows and items are real controls, and nothing is disabled by a class alone while it can still take focus.
-  ok(!/<div class="ds-(mi|sheet__row)\b/.test(body) && /<button type="button" class="ds-sheet__row" role="switch" aria-checked="true"/.test(body) && /<button type="button" class="ds-mi ds-mi--switch" role="menuitemcheckbox"/.test(body),
+  // (A jump list's items are options of a listbox, not menu items: they are the one ds-mi that is not a button.)
+  ok(!/<div class="ds-(mi(?! ds-jump__it\b)|sheet__row)\b/.test(body) && /<button type="button" class="ds-sheet__row" role="switch" aria-checked="true"/.test(body) && /<button type="button" class="ds-mi ds-mi--switch" role="menuitemcheckbox"/.test(body),
     'T11 a sheet row or a menu item that ends in a switch is a button that is the switch');
   const classOnly = [...body.matchAll(/<(button|a|label|div|span)\b[^>]*class="[^"]*\bis-disabled\b[^"]*"[^>]*>/g)].map((m) => m[0]).filter((t) => !/\sdisabled(\s|>|=)/.test(t) && !/tabindex="-1"/.test(t));
   ok(classOnly.length === 0, 'T11 nothing on the style page is disabled by class alone and still in the tab order' + (classOnly.length ? ': ' + classOnly[0].slice(0, 120) : ''));
   ok(/class="ds-split__main" title="Send" aria-label="Send" disabled>/.test(body) && /class="ds-split__more"[^>]*aria-label="Send later" disabled>/.test(body), 'T11 a disabled split button carries the attribute on each half');
+}
+
+// ─── T13: the shell's components (phase 2) ──────────────────────────────
+{
+  const css = noComments(DS_COMPONENT_CSS);
+  const rules = parseCss(DS_COMPONENT_CSS);
+  const flat = flatRules(rules);
+  const decl = (sel, prop, inside = null) => {
+    const r = flat.find((x) => (inside ? x.inside.some((a) => inside.test(a)) : x.inside.length === 0) && splitSelectors(x.prelude).includes(sel) && new RegExp('(^|[;\\s])' + prop + '\\s*:').test(x.body));
+    const m = r && new RegExp('(?:^|[;\\s])' + prop + '\\s*:\\s*([^;]+)').exec(r.body);
+    return m ? m[1].trim() : '';
+  };
+
+  // Every infinite animation, and where it is: the live dot, the busy spinner and the reconnect sweep, nothing else.
+  const loops = flat.filter((r) => !r.prelude.startsWith('@') && /animation[^;]*\binfinite\b/.test(r.body)).map((r) => r.prelude);
+  ok(loops.length === 3 && loops.includes('.ds-dot.is-live') && loops.includes('.ds-spin') && loops.includes('.ds-reconn.is-busy::before'),
+    'T13 the only endless animations are the live dot, the spinner and the reconnect sweep, each on a state class' + (loops.length !== 3 ? ': ' + loops.join(' | ') : ''));
+  const reduced = rules.find((r) => /^@media\s*\(prefers-reduced-motion:\s*reduce\)$/.test(r.prelude));
+  const rsel = reduced ? reduced.rules.flatMap((r) => splitSelectors(r.prelude)) : [];
+  ok(['.ds-reconn.is-busy::before', '.ds-ring.is-open', '.ds-ring__slot', '.ds-jump.is-open'].every((s) => rsel.includes(s)) && /\.ds-reconn\.is-busy::before \{ animation: none; width: 100%; \}/.test(reduced.body),
+    'T13 under reduced motion the sweep is a still --warn line, the hold ring opens and closes at once, the jump list fades');
+
+  // The numbers of 2.4 that Android draws too.
+  ok(['.ds-meters:hover', '.ds-meters.is-hover', '.ds-meters:active', '.ds-meters[aria-expanded="true"]'].every((sel) => (decl(sel, 'background') || decl(sel, 'background', /hover: hover/)) === 'var(--bg2)') && decl('.ds-meter__seg', 'background') === 'var(--bg3)',
+    'T13 the meters never sit on --bg3, the colour of their empty segments: hover, pressed and open are --bg2');
+  ok(decl('.ds-meters:active', 'transform') === 'scale(.98)' && decl('.ds-meters[aria-expanded="true"]', 'box-shadow') === 'inset 0 0 0 1px var(--line-2)' && rsel.includes('.ds-meters:active'),
+    'T13 so a pressed meter shrinks to .98 (not under reduced motion) and an open one has an inset --line-2 ring: each reads apart from hover');
+  ok(decl('.ds-meters', 'height') === 'var(--h-sm)' && decl('.ds-meters--compact', 'height') === '44px' && decl('.ds-meters--compact', 'gap') === 'var(--s-05)', 'T13 the meters are one target, 28 high, 44 on the phone with the two stacked 2 apart');
+  ok(decl('.ds-meter__track', 'width') === '112px' && decl('.ds-meter__track--5', 'width') === '80px' && decl('.ds-meter__track', 'gap') === 'var(--s-05)' && decl('.ds-meter__seg', 'height') === '6px' && decl('.ds-meter__seg', 'border-radius') === '2px' && decl('.ds-meter__seg', 'background') === 'var(--bg3)',
+    'T13 a track is 112 (7 segments) or 80 (5), its segments 6 high, radius 2, 2 apart, on --bg3');
+  ok(decl('.ds-meter__fill', 'background') === 'var(--t2)' && decl('.ds-meter__tick', 'width') === '2px' && decl('.ds-meter__tick', 'height') === '12px' && decl('.ds-meter__tick', 'background') === 'var(--t1)' && decl('.ds-meter__tick', 'margin-left') === '-1px',
+    'T13 the fill is --t2, the tick 2 × 12 --t1 centred on its point');
+  ok(decl('.ds-meter--compact .ds-meter__track', 'width') === '72px' && decl('.ds-meter--compact .ds-meter__seg', 'height') === '5px' && decl('.ds-meter--compact .ds-meter__tick', 'height') === '9px' && /10px/.test(decl('.ds-meter__s', 'font')) && decl('.ds-meter--compact .ds-meter__v', 'font-size') === '10px',
+    'T13 compact: tracks 72 so they line up, segments 5 high, tick 9, labels and percentages mono 10');
+  ok(decl('.ds-ph', 'height') === '40px' && decl('.ds-ph', 'padding') === '0 var(--s-1) 0 var(--s-3)' && decl('.ds-ph', 'gap') === 'var(--s-2)' && decl('.ds-ph__tools', '--ds-reach') === '1px' && decl('.ds-ph__tools', 'gap') === 'var(--s-05)'
+    && decl('.ds-ph', 'height', /max-width: 640px/) === 'var(--h-row)' && decl('.ds-ph__title', 'font-size', /max-width: 640px/) === '15px',
+    'T13 a panel header is 40 (48 on the phone, title 15), padding 0 4 0 12, gap 8; its tools 2 apart reach 1, so no touch area lies on a neighbour');
+  // The folds are panel widths (Android measures the panel). The query sees the header's content box: the panel less its two
+  // 1 px borders and the header's side padding. Worked out from the rules themselves, so a padding change that would move the
+  // folds fails here: a panel of 519 folds and one of 520 does not; 359 and 360 likewise.
+  const px = (v) => ({ 'var(--s-1)': 4, 'var(--s-2)': 8, 'var(--s-3)': 12, '0': 0 })[v] ?? parseFloat(v);
+  const pad = decl('.ds-ph', 'padding').split(/\s+/);
+  const border = parseFloat(decl('.ds-pn', 'border'));
+  const less = 2 * border + px(pad[1]) + px(pad[3]);
+  const foldAt = (cls) => { const r = flat.find((x) => x.inside.some((a) => /^@container ds-ph \(max-width: \d+px\)$/.test(a)) && new RegExp('\\.' + cls + '(?![\\w-])').test(x.prelude)); return r ? Number(/max-width: (\d+)px/.exec(r.inside.find((a) => a.startsWith('@container')))[1]) : NaN; };
+  const folds = (cls, panel) => panel - less <= foldAt(cls);
+  ok(decl('.ds-ph', 'container') === 'ds-ph / inline-size' && less === 18 && folds('ds-ph__kind', 519) && !folds('ds-ph__kind', 520) && folds('ds-ph__tool', 359) && !folds('ds-ph__tool', 360),
+    `T13 a header folds by the panel's width, never the window's: the kind under a panel of 520, the tools under 360 (queries ${foldAt('ds-ph__kind')} and ${foldAt('ds-ph__tool')} on a content box ${less} less than the panel)`);
+  ok(decl('.ds-pn', 'border-radius') === 'var(--r-panel)' && decl('.ds-pn', 'border') === '1px solid var(--line)' && decl('.ds-pn.is-focus', 'border-color') === 'var(--line-2)' && decl('.ds-pn', 'background', /max-width: 640px/) === 'var(--bg0)' && !/container/.test(flat.filter((r) => r.prelude === '.ds-pn').map((r) => r.body).join('')),
+    'T13 a panel frame is --bg1 with a --line hairline, --line-2 when focused, frameless --bg0 on the phone, and holds no containment (fixed layers in a panel\'s body stay the window\'s)');
+  ok(decl('.ds-strip', 'height') === '44px' && decl('.ds-strip', 'gap') === '6px' && decl('.ds-strip', '--ds-reach') === '3px' && decl('.ds-chip', 'height') === 'var(--h-ctl)' && decl('.ds-chip', 'max-width') === '180px' && decl('.ds-chip', 'border-radius') === 'var(--r-ctl)',
+    'T13 the strip is 44 with chips 32 high, 6 apart (reach 3), at most 180 wide, radius 8');
+  ok(decl('.ds-nav', 'height') === 'calc(60px + env(safe-area-inset-bottom))' && decl('.ds-nav__it > .ic', 'width') === '20px' && /11px/.test(decl('.ds-nav__it', 'font')) && decl('.ds-nav__it', 'gap') === 'var(--s-1)',
+    'T13 the bottom bar is 60 above the safe area: icon 20, label 11, 4 between');
+  ok(decl('.ds-rail', 'width') === '56px' && decl('.ds-rail', 'gap') === 'var(--s-1)' && decl('.ds-rail__it', 'width') === '36px' && decl('.ds-rail__it', 'border-radius') === '10px' && decl('.ds-rail__it > .ds-pic', 'width') === '34px' && decl('.ds-rail__it > .ds-pic', 'border-radius') === '9px'
+    && decl('.ds-rail__it.is-on::after, .ds-rail__it[aria-current="true"]::after'.split(', ')[0], 'height') === '20px',
+    'T13 the rail is 56 with 36 items 4 apart, radius 10, the picture 34 (radius 9) inside, the selected bar 2 × 20');
+  ok(['16px|4px', '24px|6px', '36px|10px', '64px|16px'].every((p) => { const [w, r] = p.split('|'); return decl('.ds-pic--' + parseInt(w, 10), 'width') === w && decl('.ds-pic--' + parseInt(w, 10), 'border-radius') === r; }) && decl('.ds-pic', 'background') === 'var(--bg2)' && /var\(--mono\)/.test(decl('.ds-pic', 'font')),
+    'T13 a project picture is 16, 24, 36 or 64 (radius 4, 6, 10, 16); its letters mono on --bg2');
+  ok(decl('.ds-jump', 'top', /max-width: 640px/) === '0' && decl('.ds-jump', 'bottom', /max-width: 640px/) === '0' && /100dvh/.test(flat.filter((r) => r.inside.some((a) => /max-width: 640px/.test(a)) && r.prelude === '.ds-jump').map((r) => r.body).join(''))
+    && decl('.ds-jump__list', 'max-height', /max-width: 640px/) === 'none' && /safe-area-inset-top/.test(decl('.ds-jump', 'padding', /max-width: 640px/)) && /safe-area-inset-bottom/.test(decl('.ds-jump', 'padding', /max-width: 640px/))
+    && decl('.ds-jump.is-open', 'animation-name', /max-width: 640px/) === 'ds-sheet-rise' && rsel.includes('.ds-jump.is-open'),
+    'T13 on the phone the jump list is a sheet the full height of the screen (dvh), inside the safe areas, its list uncapped; it rises as a sheet, and fades under reduced motion');
+  ok(decl('.ds-jump__back', 'display') === 'none' && decl('.ds-jump__back', 'display', /max-width: 640px/) === 'inline-flex' && decl('.ds-jump__esc', 'display', /max-width: 640px/) === 'none'
+    && decl('.ds-jump', 'border-radius', /max-width: 640px/) === '0' && /data-ds-close/.test(read('app', 'vendor', 'crundi-ds.js')) && /ds-jump__back/.test(read('app', 'vendor', 'crundi-ds.js')),
+    'T13 the phone\'s jump sheet can be closed: a Back button (ds-jump__back, data-ds-close) shows only under 640, the Esc keycap hides there, and the full-height sheet is square at the top');
+  ok(decl('.ds-jump', 'width') === '560px' && decl('.ds-jump', 'max-width') === 'calc(100vw - 32px)' && decl('.ds-jump', 'top') === '56px' && decl('.ds-jump__list', 'max-height') === '60vh' && decl('.ds-jump', 'border-radius') === '12px',
+    'T13 the jump list is a 560 dialog 12 under the 44 top bar, its list at most 60vh');
+  ok(decl('.ds-keys', 'gap') === 'var(--s-3)' && decl('.ds-keys__grp', 'gap') === '6px' && decl('.ds-keys', '--ds-reach') === '3px' && decl('.ds-kbd--key', 'height') === 'var(--h-ctl)',
+    'T13 the key tray: keys 32 high, 6 apart in a group, 12 between groups across and down (a wrapped group still reads as one), reach 3');
+  ok(decl('.ds-ring__slot', 'width') === '48px' && decl('.ds-ring__slot', 'border-radius') === '12px' && decl('.ds-ring__slot.is-on', 'transform') === 'scale(1.2)' && decl('.ds-ring__mid', 'width') === '36px' && /dashed var\(--t3\)/.test(decl('.ds-ring__mid', 'border')),
+    'T13 the hold ring: 48 slots, radius 12, the one under the finger at 1.2, a 36 dashed middle');
+  ok(decl('.ds-pill--plan.is-planning > .ds-dot', 'background') === 'var(--cru-listen)' && decl('.ds-pill--plan.is-proposed > .ds-dot', 'background') === 'var(--warn)'
+    && decl('.ds-pill--plan.is-executing > .ds-dot', 'background') === 'var(--ok)' && decl('.ds-pill--plan.is-rejected > .ds-dot', 'background') === 'var(--t3)',
+    'T13 the plan pill\'s dot keeps today\'s four colours as tokens: planning sky (--cru-listen), proposed --warn, executing --ok, rejected --t3');
+  {
+    const plans = [...stylePage.slice(stylePage.indexOf('<body')).matchAll(/<(button|span)\b[^>]*class="ds-pill ds-pill--plan (is-[a-z]+)[^"]*"[^>]*>(?:<span class="ds-dot"[^>]*><\/span>)([^<]*)<\/\1>/g)].map((m) => m[2] + ':' + m[1] + ':' + m[3]);
+    ok(['is-planning:span:Planning', 'is-proposed:button:Plan', 'is-executing:button:Plan', 'is-rejected:button:Plan'].every((x) => plans.includes(x)) && !plans.some((x) => /^is-planning:button/.test(x)),
+      'T13 the style page draws the four: "Planning", a plain pill, and "Plan" as a button for proposed, executing and rejected' + (plans.length ? '' : ': none found'));
+  }
+  ok(decl('.ds-crop__zoom', 'height') === 'var(--h-pill)' && decl('.ds-crop__zoom:disabled', 'opacity') === '.4', 'T13 the crop\'s zoom range is 24 high (44 on touch, below), at 40% when disabled');
+  ok(decl('.ds-rail__st', 'box-shadow') === '0 0 0 2px var(--bg1)', 'T13 a rail item\'s status dot is ringed in the rail\'s --bg1, no dark halo');
+  ok(decl('.ds-crop__stage', 'aspect-ratio') === '1 / 1' && decl('.ds-crop__stage', 'height') === 'auto' && decl('.ds-crop__stage', 'max-width') === '100%' && decl('.ds-crop__stage', 'aspect-ratio', /max-width: 640px/) === '1 / 1',
+    'T13 the crop stage is square at every width (aspect-ratio 1 / 1, height auto): a narrow column shrinks it both ways, never one (F235)');
+  ok(decl('.ds-crop__stage', 'width') === '240px' && decl('.ds-crop__stage', 'touch-action') === 'none' && /var\(--scrim\)/.test(decl('.ds-crop__frame', 'box-shadow')), 'T13 the crop stage is 240, takes the finger, and dims outside its frame with --scrim');
+  ok(decl('.ds-conn .ds-dot', 'animation') === 'none' && flat.some((r) => r.inside.includes('@media (max-width: 739px)') && r.prelude === '.ds-conn__t'), 'T13 the connection dot never pulses, and its word goes under 740 (739 or less, as the meter labels)');
+  ok(decl('.ds-reconn', 'height') === '2px' && decl('.ds-reconn.is-off', 'background') === 'var(--bad)' && decl('.ds-reconn.is-back', 'background') === 'var(--ok)' && decl('.ds-reconn.is-busy::before', 'width') === '30%' && /forwards/.test(decl('.ds-reconn.is-back', 'animation')),
+    'T13 the reconnect line is 2 high: a 30% sweep while reconnecting, still --bad offline, --ok fading once when back');
+  const coarse = rules.find((r) => /^@media\s*\(pointer:\s*coarse\)$/.test(r.prelude));
+  const csel = coarse ? coarse.rules.flatMap((r) => splitSelectors(r.prelude)) : [];
+  ok(['.ds-meters::before', '.ds-chip::before', '.ds-conn::before', '.ds-rail__it::before', '.ds-keys .ds-kbd--key::before'].every((s) => csel.includes(s)), 'T13 on touch the meters, chips, connection, rail items and keys have their 44 areas, rail items and keys kept off their neighbours');
+  ok(coarse && coarse.rules.some((r) => r.prelude === '.ds-crop__zoom' && /height:\s*44px/.test(r.body)), 'T13 on touch the crop\'s zoom range is 44 high itself (a range takes no ::before)');
+
+  // Hidden means hidden: one rule, last in the file, at 0,2,0, covering every ds- class; no rule that sets a display
+  // (other than none) on a ds- element is more specific than it, so none can win over it.
+  const spec = (sel) => {
+    let t = sel.replace(/:where\([^()]*\)/g, '');
+    let prev;
+    do { prev = t; t = t.replace(/:(?:is|not|has)\(([^()]*)\)/g, ' $1'); } while (t !== prev);
+    const b = (t.match(/\.[A-Za-z0-9_-]+/g) || []).length + (t.match(/\[[^\]]*\]/g) || []).length + (t.match(/(?<!:):(?!:)[A-Za-z-]+/g) || []).length;
+    const c = (t.replace(/\[[^\]]*\]|\.[A-Za-z0-9_-]+|::?[A-Za-z-]+/g, ' ').match(/[A-Za-z][A-Za-z0-9-]*/g) || []).length;
+    return [b, c];
+  };
+  const styleRules = flat.filter((r) => !r.prelude.startsWith('@') && !r.inside.some((a) => a.startsWith('@keyframes')));
+  const last = styleRules[styleRules.length - 1];
+  const hiddenOk = last && last.inside.length === 0 && last.prelude === '[class^="ds-"][hidden], [class*=" ds-"][hidden]' && /display:\s*none/.test(last.body);
+  const outrank = styleRules.filter((r) => /(?:^|[;\s])display:\s*(?!none)[a-z-]+/.test(r.body))
+    .flatMap((r) => splitSelectors(r.prelude)).filter((sel) => { const [b, c] = spec(sel.replace(/::[a-z-]+$/, '')); return b > 2 || (b === 2 && c > 0); });
+  const shown = [...new Set(styleRules.filter((r) => /(?:^|[;\s])display:\s*(?!none)[a-z-]+/.test(r.body)).flatMap((r) => [...r.prelude.matchAll(/\.(ds-[a-z0-9_-]+)/g)].map((m) => m[1])))];
+  ok(hiddenOk && outrank.length === 0 && shown.length > 40,
+    `T13 hidden means hidden: one rule last in the file covers every ds- class (${shown.length} of them set a display), and no display rule outranks it` + (outrank.length ? ': ' + outrank.join(' | ') : ''));
+  ok(spec('.ds-meter--compact .ds-meter__s').join() === '2,0' && spec('.ds-kbd:is(button)').join() === '1,1' && spec('[class^="ds-"][hidden]').join() === '2,0', 'T13 (the specificity the row above counts: 2,0 for two classes, 1,1 for a class and an element)');
+
+  // UAT round 1 (F156, F165, F166, F174, F175, F155, F194, F167).
+  ok(decl('.ds-jump__it', 'min-height', /max-width: 640px/) === '44px' && decl('.ds-jump__t', 'font-size', /max-width: 640px/) === '14px',
+    'T13 phone jump rows are at least 44 high, the title at 14 (on touch every ds-mi is 44 already)');
+  ok(decl('.ds-mi__value', 'min-height') === '19.5px' && decl('.ds-mi__value', 'line-height') === '19.5px',
+    'T13 an item\'s value or submenu chevron stands in a box as high as the title\'s line, so it is centred on it');
+  ok(decl('.ds-pic', 'box-shadow') === 'inset 0 0 0 1px var(--line)' && decl('.ds-pic:has(> .ds-pic__img)', 'box-shadow') === 'none' && decl('.ds-rail__it > .ds-pic', 'box-shadow') === 'none',
+    'T13 a letters tile has a --line hairline, so it shows on --bg2 menus and sheets; a picture, and a rail item\'s own tile, have none');
+  ok(['.ds-menu:focus', '.ds-sheet:focus', '.ds-jump:focus'].every((sel) => decl(sel, 'outline') === 'none'), 'T13 a menu, sheet or jump dialog holding focus itself draws no ring');
+  ok(decl('.ds-jump__it > .ic', 'width') === '16px' && decl('.ds-jump__it > .ic', 'height') === '16px', 'T13 a jump row\'s icon sits in a 16 box, as a project\'s picture, so every title starts on one line (F288)');
+  {
+    // Key tokens only, so a reformat or a rename of a local does not fail these (the behaviour is checked in a
+    // browser in the review; see docs/build/redesign-2.md, As built: UAT round 1).
+    const v = read('app', 'vendor', 'crundi-ds.js');
+    const fn = (name) => { const i = v.indexOf('function ' + name + '('); return i < 0 ? '' : v.slice(i, v.indexOf('\n  }\n', i)); };
+    const om = fn('openMenu'), os = fn('openSheet'), fi = fn('focusInto');
+    ok(/focusInto\(\s*menu\b/.test(om) && /focusInto\(\s*sheet\b/.test(os) && /\.keyboard\b/.test(fi) && /\.focus\(/.test(fi) && /tabindex/.test(fi)
+      && /'keydown'[\s\S]{0,80}=\s*true/.test(v) && /'pointerdown'[\s\S]{0,80}=\s*false/.test(v),
+      'T13 a menu or sheet opened by a pointer or a tap puts focus on itself (no ring on the first item); from the keyboard the first item takes it');
+    const jp = fn('jump');
+    ok(/dialog\.addEventListener\(\s*'keydown'/.test(jp) && !/field\.addEventListener\(\s*'keydown'/.test(jp) && /tabindex/.test(jp),
+      'T13 the jump list\'s keys are the dialog\'s: Esc closes it wherever focus is inside');
+    ok(/\.pic\b/.test(jp) && jp.includes('ds-pic ds-pic--16') && /'error'/.test(jp), 'T13 a jump item can carry a project\'s picture (pic: { icon, letters }) as ds-pic--16, the letters standing in when the picture fails');
+    ok(/\bbeside\b/.test(fn('place')) && /\bbeside\b/.test(om), 'T13 a menu can open beside its trigger (beside: true), as a rail item\'s project menu');
+  }
+  {
+    const page = stylePage.slice(stylePage.indexOf('id="c-meters"'), stylePage.indexOf('id="c-panel"'));
+    const row = page.slice(page.indexOf('Under an hour'), page.indexOf('No reset known'));
+    ok(/class="ds-meter__r">42m<\/span>/.test(row), 'T13 /dev/style draws the "Under an hour" meter with its reset, 42m');
+    const jumpSec = stylePage.slice(stylePage.indexOf('id="c-jump"'));
+    ok(/class="ds-pic ds-pic--16" aria-hidden="true">RE<\/span>/.test(jumpSec) && /class="ds-pic ds-pic--16" aria-hidden="true"><img class="ds-pic__img" alt="" src="\/assets\/icon_128x128\.png">/.test(jumpSec),
+      'T13 /dev/style\'s jump list draws projects by their own picture or letters');
+  }
+
+  // The shell's stylesheet and icons (part D2).
+  ok(main.includes(DS_CSS + '\n' + SHELL_CSS) && main.split(SHELL_CSS).length === 2 && !chatWith.includes('.shl-'), 'T13 the main page carries the shell\'s stylesheet once, right after the design system\'s; the compact chat page does not');
+  const shell = noComments(SHELL_CSS);
+  const shellBad = flatRules(parseCss(SHELL_CSS)).filter((r) => !r.prelude.startsWith('@')).flatMap((r) => splitSelectors(r.prelude)).filter((sel) => !/^\.(shl-|ds(?![A-Za-z0-9_]))/.test(sel));
+  ok(shellBad.length === 0 && !shell.includes(':root') && !shell.includes('!important') && !/\binfinite\b/.test(shell) && !/--(topbar-height|sidebar-width)/.test(shell),
+    'T13 shell.css: selectors start with .shl- or .ds, no :root, no important flag, no endless animation, no old layout sizes' + (shellBad.length ? ': ' + shellBad.slice(0, 4).join(' | ') : ''));
+  const lacking = SHELL_ICONS.filter((n) => !icons[n]);
+  ok(lacking.length === 0, 'T13 ICON_PATHS has every icon the shell draws (2.3)' + (lacking.length ? ': ' + lacking.join(', ') : ''));
+  const extra = JSON.parse(read('android', 'tools', 'icons-extra.json'));
+  const differ = SHELL_ICONS.filter((n) => extra[n] && extra[n] !== icons[n] && n !== 'heartbeat');
+  ok(differ.length === 0, 'T13 and draws them as Android\'s extra set did, so the two clients keep one drawing' + (differ.length ? ': ' + differ.join(', ') : ''));
 }
 
 // ─── T12: the picture comparison ────────────────────────────────────────

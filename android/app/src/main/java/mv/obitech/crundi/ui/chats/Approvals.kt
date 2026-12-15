@@ -27,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,18 +40,25 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import mv.obitech.crundi.api.model.ApprovalChoice
 import mv.obitech.crundi.api.model.ApprovalItem
 import mv.obitech.crundi.api.model.Approvals
 import mv.obitech.crundi.ui.components.BadgeKind
 import mv.obitech.crundi.ui.components.Banner
+import mv.obitech.crundi.ui.components.CrundiDivider
 import mv.obitech.crundi.ui.components.TopBar
 import mv.obitech.crundi.ui.components.errorText
+import mv.obitech.crundi.ui.ds.DsBottomSheet
+import mv.obitech.crundi.ui.ds.dsPhone
 import mv.obitech.crundi.ui.nav.LocalNavigator
 import mv.obitech.crundi.ui.shell.Area
 import mv.obitech.crundi.ui.shell.LocalAppServices
 import mv.obitech.crundi.ui.theme.CrundiColors
 import mv.obitech.crundi.ui.theme.CrundiType
 import mv.obitech.crundi.ui.theme.Dimens
+import mv.obitech.crundi.ui.theme.DsColors
+import mv.obitech.crundi.ui.theme.DsDimens
+import mv.obitech.crundi.ui.theme.DsTheme
 
 data class ApprovalsState(
     val approvals: Approvals = Approvals(),
@@ -82,13 +90,21 @@ interface ApprovalsActions {
  */
 @Composable
 fun ApprovalsDropdown(state: ApprovalsState, actions: ApprovalsActions, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
+    // The phone: a sheet titled as the button says (redesign phase 2, 3.11). The list inside keeps its look until its phase.
+    if (dsPhone()) {
+        DsTheme {
+            DsBottomSheet(onDismiss = onDismiss, title = "Things waiting on you") { ApprovalsList(state, actions) }
+        }
+        return
+    }
     BackHandler(onBack = onDismiss)
+    // The desktop shell: a panel in the menu's look (--bg2, --line-2, radius 12, the floating shadow) under the top bar's right.
     BoxWithConstraints(modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null, onClick = onDismiss)) {
-        val shape = RoundedCornerShape(10.dp)
+        val shape = DsDimens.ShapeMenu
         Column(
             Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 8.dp, start = 8.dp)
                 .widthIn(max = 420.dp).fillMaxWidth().heightIn(max = maxHeight * 0.7f)
-                .shadow(12.dp, shape).clip(shape).background(CrundiColors.BgSecondary).border(Dimens.Hairline, CrundiColors.Border, shape)
+                .shadow(12.dp, shape).clip(shape).background(DsColors.Bg2).border(Dimens.Hairline, DsColors.Line2, shape)
                 .clickable(remember { MutableInteractionSource() }, null) {}
                 .verticalScroll(rememberScrollState()).padding(6.dp),
         ) { ApprovalsList(state, actions) }
@@ -117,7 +133,7 @@ private fun ApprovalsList(state: ApprovalsState, a: ApprovalsActions) {
         Text("${items.size} waiting", style = CrundiType.Meta.copy(fontFamily = CrundiType.Sans, fontSize = 11.5.sp), modifier = Modifier.weight(1f))
         SmallAct("Clear all", CrundiColors.TextSecondary, onClick = a::clearAll)
     }
-    mv.obitech.crundi.ui.components.CrundiDivider()
+    CrundiDivider()
     items.forEachIndexed { i, it ->
         val busy = it.id in state.busy
         Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 9.dp)) {
@@ -156,14 +172,14 @@ private fun ApprovalsList(state: ApprovalsState, a: ApprovalsActions) {
                     // Kid Cru asking the parent: each answer the question offers (Allow once, Always allow, No…).
                     it.source == "kid" -> {
                         val item = it
-                        for (c in item.choices.ifEmpty { listOf(mv.obitech.crundi.api.model.ApprovalChoice("yes", "OK"), mv.obitech.crundi.api.model.ApprovalChoice("no", "No")) }) {
+                        for (c in item.choices.ifEmpty { listOf(ApprovalChoice("yes", "OK"), ApprovalChoice("no", "No")) }) {
                             SmallAct(c.label.ifEmpty { c.id }, if (c.id == "no") CrundiColors.Red else CrundiColors.Green, busy) { a.answerKid(item, c.id) }
                         }
                     }
                     // Cru asking before it acts on its own: Approve or Decline.
                     it.source == "cru" -> {
                         val item = it
-                        for (c in item.choices.ifEmpty { listOf(mv.obitech.crundi.api.model.ApprovalChoice("yes", "Approve"), mv.obitech.crundi.api.model.ApprovalChoice("no", "Decline")) }) {
+                        for (c in item.choices.ifEmpty { listOf(ApprovalChoice("yes", "Approve"), ApprovalChoice("no", "Decline")) }) {
                             SmallAct(c.label.ifEmpty { c.id }, if (c.id == "no") CrundiColors.Red else CrundiColors.Green, busy) { a.answerCru(item, c.id) }
                         }
                     }
@@ -172,7 +188,7 @@ private fun ApprovalsList(state: ApprovalsState, a: ApprovalsActions) {
                 SmallAct("Dismiss", CrundiColors.TextMuted, busy, grow = false) { a.dismiss(it) }
             }
         }
-        if (i < items.lastIndex) mv.obitech.crundi.ui.components.CrundiDivider()
+        if (i < items.lastIndex) CrundiDivider()
     }
 }
 
@@ -215,8 +231,8 @@ private fun rememberApprovals(onLeave: () -> Unit): Pair<ApprovalsState, Approva
     val nav = LocalNavigator.current
     val api = LocalAppServices.current.api
     val approvals by api.events.approvals.collectAsState(Approvals())
-    val latest by androidx.compose.runtime.rememberUpdatedState(approvals)
-    val leave by androidx.compose.runtime.rememberUpdatedState(onLeave)
+    val latest by rememberUpdatedState(approvals)
+    val leave by rememberUpdatedState(onLeave)
     var st by remember { mutableStateOf(ApprovalsState()) }
     val scope = rememberCoroutineScope()
     fun act(id: String?, block: suspend () -> Unit) {

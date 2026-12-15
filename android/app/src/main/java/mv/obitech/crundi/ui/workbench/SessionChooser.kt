@@ -20,17 +20,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import java.text.DateFormat
+import java.time.Instant
+import java.util.Date
+import java.util.Locale
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.roundToLong
 import mv.obitech.crundi.api.model.NewChat
 import mv.obitech.crundi.api.model.ResumableSession
 import mv.obitech.crundi.ui.components.DialogCard
 import mv.obitech.crundi.ui.theme.CrundiColors
 import mv.obitech.crundi.ui.theme.CrundiType
 import mv.obitech.crundi.ui.theme.Dimens
-import java.text.DateFormat
-import java.util.Date
-import kotlin.math.floor
-import kotlin.math.max
-import kotlin.math.roundToLong
 
 /*
  * Choosing a conversation (the web's openSessionChooser / renderChatResume /
@@ -58,21 +60,21 @@ val LaunchMode.isChat get() = this == LaunchMode.Chat || this == LaunchMode.Chat
 
 /** The chooser's name for each mode (the web's CR_MODE_LABEL). */
 val LaunchMode.chooserLabel get() = when (this) {
-    LaunchMode.Chat -> "UI Mode"
-    LaunchMode.ChatSkip -> "UI Mode — Skip Permissions"
+    LaunchMode.Chat -> "UI mode"
+    LaunchMode.ChatSkip -> "UI mode — skip permissions"
     LaunchMode.Terminal -> "Terminal"
-    LaunchMode.TerminalSkip -> "Terminal — Skip Permissions"
+    LaunchMode.TerminalSkip -> "Terminal — skip permissions"
     LaunchMode.Shell -> label
 }
 
 /** "142.0k tokens", or the file's size when the tokens are not known. */
 fun sessionSize(s: ResumableSession): String =
-    if (s.tokens != 0L) "%.1fk tokens".format(java.util.Locale.ROOT, s.tokens / 1000.0)
+    if (s.tokens != 0L) "%.1fk tokens".format(Locale.ROOT, s.tokens / 1000.0)
     else "${max(1L, (s.sizeBytes / 1024.0).roundToLong())} KB"
 
 /** How long ago, as the web's relTime: just now, 5m ago, 3h ago, 2d ago, then the date. */
 fun relTime(iso: String, now: Long = System.currentTimeMillis()): String {
-    val t = runCatching { java.time.Instant.parse(iso).toEpochMilli() }.getOrNull() ?: return ""
+    val t = runCatching { Instant.parse(iso).toEpochMilli() }.getOrNull() ?: return ""
     if (t == 0L) return ""
     val s = max(0.0, (now - t) / 1000.0)
     return when {

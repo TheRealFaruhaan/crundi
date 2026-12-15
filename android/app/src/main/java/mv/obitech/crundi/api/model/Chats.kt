@@ -1,5 +1,8 @@
 package mv.obitech.crundi.api.model
 
+import java.net.URI
+import java.net.URLEncoder
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -57,7 +60,7 @@ enum class AgentState(val wire: String) {
  * "next-turn" (Claude names it when it next can).
  */
 @Serializable data class AutoTitle(
-    @kotlinx.serialization.SerialName("when") val at: String = "",
+    @SerialName("when") val at: String = "",
     val title: String = "",
     val long: String = "",
     val titleBy: String = "",
@@ -74,6 +77,8 @@ fun chatPcOf(where: String, pc: ChatPc?): ChatPc? = if (where.isNotEmpty() && pc
 data class Pane(
     val id: String,
     val project: String = "",
+    /** The project's display name (capability "chat-project-name"); an older server leaves it out and the alias stands in. */
+    val projectName: String = "",
     val title: String = "",
     val longTitle: String = "",
     /**
@@ -465,8 +470,8 @@ object ChatMediaParser {
      * (session "cru-voice"). Anything that does not look like ours is left out.
      */
     fun parseItems(chatId: String, items: JsonArray): List<ChatMedia> {
-        val sid = java.net.URLEncoder.encode(chatId, "UTF-8")
-        fun media(name: String) = "/api/chat-media?session=$sid&name=${java.net.URLEncoder.encode(name, "UTF-8")}"
+        val sid = URLEncoder.encode(chatId, "UTF-8")
+        fun media(name: String) = "/api/chat-media?session=$sid&name=${URLEncoder.encode(name, "UTF-8")}"
         return items.mapNotNull { el ->
             val i = el as? JsonObject ?: return@mapNotNull null
             fun s(k: String) = (i[k] as? JsonPrimitive)?.contentOrNull ?: ""
@@ -488,7 +493,7 @@ object ChatMediaParser {
                     if (s("name").isNotEmpty()) {
                         if (!EMBED.matches(s("name"))) null else e.copy(path = media(s("name")), openUrl = open)
                     } else {
-                        val src = s("src").takeIf { it.startsWith("https://") && runCatching { java.net.URI(it).host }.getOrNull() != null }
+                        val src = s("src").takeIf { it.startsWith("https://") && runCatching { URI(it).host }.getOrNull() != null }
                         if (src == null) null else e.copy(src = src, openUrl = open)
                     }
                 }

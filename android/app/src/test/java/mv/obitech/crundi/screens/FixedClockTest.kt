@@ -1,12 +1,15 @@
 package mv.obitech.crundi.screens
 
 import android.os.SystemClock
-import mv.obitech.crundi.ui.shell.fmtAgo
+import java.io.File
+import java.time.ZoneId
+import java.util.Calendar
+import java.util.Date
+import java.util.TimeZone
+import mv.obitech.crundi.ui.planning.ago
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
-import java.util.TimeZone
 
 /**
  * The fixed instant holds: in a screenshot class the app's own code reads
@@ -15,8 +18,8 @@ import java.util.TimeZone
  * one zone on any machine, and no screenshot's test data reads the wall clock.
  */
 class FixedClockTest : ScreenshotTest() {
-    /** What the app's code takes for "now": fmtAgo's default argument is the system clock, read inside the app's class. */
-    private fun agoByTheApp(ms: Long) = fmtAgo(ms)
+    /** What the app's code takes for "now": the lists' ago() reads the system clock in its default argument, inside the app's class. */
+    private fun agoByTheApp(ms: Long) = ago(ms)
 
     @Test
     fun theAppsCodeReadsTheFixedInstant() {
@@ -26,7 +29,7 @@ class FixedClockTest : ScreenshotTest() {
         assertEquals("3d ago", agoByTheApp(FixedClock.NOW - 3 * 86_400_000L - 30_000))
         // The wall clock is somewhere else: past the fixed instant, and moving.
         assertTrue(FixedClock.realMillis() - FixedClock.NOW > 60_000L)
-        assertEquals(agoByTheApp(FixedClock.NOW - 5 * 60_000L), fmtAgo(FixedClock.NOW - 5 * 60_000L, FixedClock.NOW))
+        assertEquals(agoByTheApp(FixedClock.NOW - 5 * 60_000L), ago(FixedClock.NOW - 5 * 60_000L, FixedClock.NOW))
     }
 
     /** Each test starts at the fixed instant again, whatever ran before it, and real time passing does not move it. */
@@ -35,7 +38,7 @@ class FixedClockTest : ScreenshotTest() {
         assertEquals(FixedClock.NOW, SystemClock.uptimeMillis())
         Thread.sleep(50)
         assertEquals(FixedClock.NOW, SystemClock.uptimeMillis())
-        assertEquals("just now", agoByTheApp(FixedClock.NOW - 59_000))
+        assertEquals("just now", agoByTheApp(FixedClock.NOW - 30_000))
     }
 
     /**
@@ -70,15 +73,15 @@ class FixedClockTest : ScreenshotTest() {
     @Test
     fun theWallClockCheckSeesEveryWayOfAsking() {
         val reads = listOf(
-            "val d = java.util.Date()", "x = Date()", "f(a, Date())", "Date( )",
+            "val d = Date()", "x = Date()", "f(a, Date())", "Date( )",
             "System.currentTimeMillis()", "System.nanoTime()", "SystemClock.elapsedRealtime()", "SystemClock.uptimeMillis()",
             "Instant.now()", "Instant::now", "list.map(LocalDate::now)", "LocalDate.now()", "LocalTime.now()", "LocalDateTime.now(zone)", "ZonedDateTime.now(ZoneId.of(\"UTC\"))", "OffsetDateTime.now()", "Year.now()",
-            "Calendar.getInstance()", "Calendar.getInstance(TimeZone.getDefault())", "java.util.Calendar.getInstance(Locale.US)", "GregorianCalendar()", "GregorianCalendar(zone)",
+            "Calendar.getInstance()", "Calendar.getInstance(TimeZone.getDefault())", "Calendar.getInstance(Locale.US)", "GregorianCalendar()", "GregorianCalendar(zone)",
             "Clock.systemUTC()", "Clock.systemDefaultZone().millis()", "kotlin.system.measureTimeMillis { }", "TimeSource.Monotonic.markNow()",
         )
         for (r in reads) assertTrue("not caught: $r", WallClockReads.any { it.second.containsMatchIn(r) })
         val fine = listOf(
-            "FixedClock.NOW - 7_000", "FixedClock.instant.minusSeconds(75)", "PlanningFakes.now", "now - 2 * min", "Date(1792322400000L)", "java.util.Date(at)",
+            "FixedClock.NOW - 7_000", "FixedClock.instant.minusSeconds(75)", "PlanningFakes.now", "now - 2 * min", "Date(1792322400000L)", "Date(at)",
             "Instant.ofEpochMilli(now)", "FixedClock.realMillis()", "private val now = FixedClock.NOW", "snowfall()", "Calendar.MONDAY",
         )
         for (r in fine) assertTrue("wrongly caught: $r", WallClockReads.none { it.second.containsMatchIn(r) })
@@ -88,7 +91,7 @@ class FixedClockTest : ScreenshotTest() {
     @Test
     fun timesOfDayAreWrittenInOneZone() {
         assertEquals(FixedClock.zone, TimeZone.getDefault())
-        assertEquals("Indian/Maldives", java.time.ZoneId.systemDefault().id)
+        assertEquals("Indian/Maldives", ZoneId.systemDefault().id)
     }
 
     /**
@@ -112,7 +115,7 @@ class FixedClockTest : ScreenshotTest() {
             TimeZone.setDefault(elsewhere)
             atTheFixedInstant()
             assertEquals("the zone was not pinned", FixedClock.zone, TimeZone.getDefault())
-            assertEquals("Indian/Maldives", java.time.ZoneId.systemDefault().id)
+            assertEquals("Indian/Maldives", ZoneId.systemDefault().id)
             backToThePhonesOwn()
             assertEquals("the machine's zone was not given back", elsewhere, TimeZone.getDefault())
             // And again, as the next test would: the first round left nothing behind.

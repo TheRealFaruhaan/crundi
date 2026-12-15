@@ -12,13 +12,51 @@
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+// The "…" list (docs/build/redesign-2.md, Q20 and 3.6 as built): one list for
+// this page and the phone app's bubble, in the order the workbench's chat sheet
+// draws the rows they share (plan, Secrets, Text size, Rename, Let Claude name
+// it, Bring changes back, ..., Close chat), each row shown only where it applies (the page's script
+// decides). The same rows are drawn twice from this one list: as sheet rows
+// for a phone (ds-sheet) and as menu items for a wider window (ds-menu).
+// "two" rows ask for a second tap; "danger" rows are drawn in --bad.
+const ROWS = [
+  { act: 'plan', icon: 'list', label: 'Show the plan' },
+  { act: 'secrets', icon: 'key', label: 'Secrets for this chat', value: true },
+  // 'type' (Feather's "T") is the Text size icon; until the one set has it, the
+  // row falls back to the next name the set does have.
+  { act: 'textsize', icon: ['type', 'file-text'], label: 'Text size', value: true },
+  { act: 'rename', icon: 'pencil', label: 'Rename' },
+  { act: 'autotitle', icon: 'zap', label: 'Let Claude name it' },
+  { act: 'pull', icon: 'download', label: 'Bring changes back' },
+  { act: 'aside', icon: 'message-square', label: 'Ask on the side' },
+  { act: 'stop', icon: 'stop', label: 'Stop Claude', two: true },
+  { act: 'open', icon: 'external-link', label: 'Open in Crundi' },
+  { act: 'away', icon: 'minimize', label: 'Put the bubble away' },
+  { act: 'park', icon: 'archive', label: 'Put away' },
+  { act: 'close', icon: 'x', label: 'Close chat', two: true, danger: true },
+];
+export const CHAT_PAGE_ROWS = Object.freeze(ROWS.map((r) => r.act));
+
 /**
- * @param {{ version: string, rootCss: string, dsCss?: string, tag: (file: string) => string }} o
+ * @param {{ version: string, rootCss: string, dsCss?: string, icons?: Record<string, string>, tag: (file: string) => string }} o
  *   rootCss is the main page's :root block, so both pages share one palette
  *   and a change to it reaches both. dsCss is the design system's stylesheet
- *   (src/design-system.js): inert until this page uses its classes.
+ *   (src/design-system.js). icons is the main page's icon set (ICON_PATHS, by
+ *   style-page.js iconPathsFromPage), so this page draws the same flat icons.
  */
-export function getChatPageHtml({ version, rootCss, dsCss = '', tag }) {
+export function getChatPageHtml({ version, rootCss, dsCss = '', icons = {}, tag }) {
+  // An icon from the set, as the main page's ic() writes it. A name the set
+  // lacks draws nothing (never a stand-in character).
+  const I = (names) => {
+    const name = [].concat(names).find((n) => icons && Object.prototype.hasOwnProperty.call(icons, n)) || '';
+    const p = name ? icons[name] : '';
+    return p ? '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + p + '</svg>' : '';
+  };
+  const sheetRows = ROWS.map((r) => '<button type="button" class="ds-sheet__row' + (r.danger ? ' ds-sheet__row--danger' : '') + '" data-do="' + r.act + '" hidden>'
+    + I(r.icon) + '<span class="cp-row-t">' + esc(r.label) + '</span>' + (r.value ? '<span class="ds-sheet__value"><span class="ds-mono cp-row-v"></span></span>' : '') + '</button>').join('');
+  const menuItems = ROWS.map((r) => (r.danger ? '<div class="ds-menu__sep" role="separator" data-sep="' + r.act + '" hidden></div>' : '')
+    + '<button type="button" class="ds-mi' + (r.danger ? ' ds-mi--danger' : '') + '" role="menuitem" data-do="' + r.act + '" hidden>'
+    + I(r.icon) + '<span class="ds-mi__body"><span class="ds-mi__title cp-row-t">' + esc(r.label) + '</span></span>' + (r.value ? '<span class="ds-mi__value ds-mono cp-row-v"></span>' : '') + '</button>').join('');
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -35,40 +73,57 @@ html,body{margin:0;height:100%;background:var(--bg-primary);color:var(--text-pri
 ::-webkit-scrollbar{width:6px;height:6px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px}::-webkit-scrollbar-thumb:hover{background:var(--text-muted)}
 button{font:inherit;color:inherit}
 #cp{display:flex;flex-direction:column;height:100dvh;min-height:0}
-#cp-factory{display:block;width:100%;text-align:left;padding:7px 12px;background:rgba(99,102,241,.12);color:var(--text-secondary);border:0;border-bottom:1px solid var(--border-subtle);font:inherit;font-size:.82rem;cursor:pointer;flex:none}#cp-factory b{color:var(--accent-hover,#818cf8);font-weight:600}#cp-factory[hidden]{display:none}
-#cp-head{display:flex;align-items:center;gap:10px;padding:calc(8px + env(safe-area-inset-top)) 10px 8px;background:var(--bg-secondary);border-bottom:1px solid var(--border-subtle);flex:none}
-.cp-btn{width:38px;height:38px;flex:none;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:50%;background:transparent;cursor:pointer;color:var(--text-secondary)}
-.cp-btn:active{background:var(--bg-hover)}
-/* Secrets pre-authorised for this chat (crundi-chat-secrets.js): a lock in
-   the header when there is room, a line in the menu when there is not. */
-#cp-lock{display:none;position:relative}
-#cp-lock.on{color:var(--yellow)}
-#cp-lock b{position:absolute;top:4px;right:3px;min-width:14px;height:14px;border-radius:7px;background:var(--yellow);color:#000;font-size:10px;line-height:14px;font-weight:700}
-#cp-lock b:empty{display:none}
-@media (min-width:600px){#cp-lock.ok{display:inline-flex}#cp-menu [data-do="secrets"]{display:none!important}}
-/* A chat on a PC: "bring changes back" (crundi-pc-pull.js). In the header when
-   there is room, in the menu when there is not, as the lock is. */
-#cp-pc{display:none;color:var(--green)}
-#cp-pc.off{color:var(--text-muted)}
-#cp-pc.busy{opacity:.6;cursor:progress}
-@media (min-width:600px){#cp-pc.ok{display:inline-flex}#cp-menu [data-do="pull"]{display:none!important}}
-.cp-btn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-#cp-mark{width:38px;height:38px;flex:none;border-radius:12px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px;letter-spacing:.3px;color:#fff;background:var(--bg-tertiary)}
-#cp-mark img{width:100%;height:100%;object-fit:cover;border-radius:12px;display:block}
-#cp-names{flex:1;min-width:0;line-height:1.25}
-#cp-title{font-size:15px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-/* Who named the chat (capability 'title-by'): a small pencil after a title the
-   person typed, which Claude leaves alone. "Let Claude name it" is in the menu. */
-#cp-trow{display:flex;align-items:center;gap:5px;min-width:0}
-#cp-by{flex:none;display:inline-flex;color:var(--text-muted)}
-#cp-by[hidden]{display:none}
-#cp-by svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-#cp-sub{font-size:12px;color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:6px}
-#cp-dot{width:7px;height:7px;border-radius:50%;background:var(--text-muted);flex:none}
-#cp-dot.working{background:var(--amber);animation:cp-pulse 1.2s ease-in-out infinite}
-#cp-dot.needs-input{background:var(--accent-hover)}
-#cp-dot.idle{background:var(--green)}
-@keyframes cp-pulse{50%{opacity:.35}}
+/* ─── The header: the chat panel header pattern (ds-ph), phase 2 ───
+   Phone: 48 high, Back, the project's picture, the title with the pencil
+   mark and under it the state dot, project, PC and state word, then "…".
+   Wider than a phone (not (max-width: 640px): a desktop browser on /chat/<id>): 40 high, the line under
+   the title moves beside it, and Secrets and Text size are buttons (the
+   ds-ph__tool class: the shared stylesheet folds them away under 640, and
+   the "…" list then shows Secrets as a row). The reconnecting line is the
+   shared ds-reconn at the header's foot. */
+#cp-head{height:calc(var(--h-row) + env(safe-area-inset-top));padding:env(safe-area-inset-top) var(--s-1) 0 var(--s-1);background:var(--bg1)}
+#cp-head .cp-names{flex:1 1 0;min-width:0;display:flex;flex-direction:column;justify-content:center;gap:0}
+#cp-head .cp-trow{display:flex;align-items:center;gap:var(--s-1);min-width:0}
+/* The line under the title is the meta role (12/1.5, --t2), so the pair centres in the 48 header. */
+#cp-sub{display:flex;align-items:center;gap:var(--s-2);min-width:0;font-size:12px;line-height:1.5;color:var(--t2)}
+#cp-proj{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#cp-mark{margin-left:var(--s-05)}
+/* Renaming: the shared field takes the title's place, at the header's small height. */
+#cp-head .cp-rename{flex:1 1 auto;min-width:0;height:var(--h-sm)}
+#cp-head .cp-live{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+#cp-font{width:auto;padding:0 var(--s-2)}
+/* Wider than a phone: the inverse of the one phone query, (max-width: 640px) (PHONE_MQ in the page's script). */
+@media not all and (max-width:640px){
+  #cp-head{height:calc(40px + env(safe-area-inset-top))}
+  #cp-head .cp-names{flex-direction:row;align-items:center;justify-content:flex-start;gap:var(--s-2)}
+  /* The title gives way last: the state line shrinks (and cuts) first. */
+  #cp-head .cp-trow{flex:0 1 auto;min-width:0}
+  #cp-sub{flex:0 100 auto}
+}
+/* The "…" list: a sheet on the phone, a menu wider. Its title is the chat's.
+   Destructive rows are ds-sheet__row--danger and ds-mi--danger; a row armed
+   for its second press is is-armed (both in ds.css). */
+#cp-sheet .ds-sheet__title,#cp-font-sheet .ds-sheet__title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Ask on the side: a sheet of its own; on a desktop at most 520 wide, centred without a transform (the sheet rises by one). */
+#cp-aside .cp-aside-why{padding:0 var(--s-3) var(--s-2);color:var(--t2)}
+/* The plan pill (ds-pill--plan), first among the header's tools. It is a ds-ph__tool, so it folds with them under 640
+   (as on the workbench and Android), where the "…" sheet's "Show the plan" row stands for it. */
+#cp-plan-slot{display:contents}
+/* Planning, where the pill is folded (the phone's sheet): the shared ds-sheet__info line, its words the pill's (F334, F340). */
+#cp-plan-info[hidden]{display:none}
+#cp-aside .ds-composer{margin:0 var(--s-3)}
+#cp-aside .ds-composer__text{min-height:calc(var(--s-6) * 3);max-height:30vh}
+#cp-aside .cp-aside-q{margin:0 var(--s-3);padding-bottom:var(--s-2);border-bottom:1px solid var(--line);font-style:italic;white-space:pre-wrap;word-break:break-word;max-height:20vh;overflow:auto}
+#cp-aside .cp-aside-a{margin:var(--s-2) var(--s-3) 0;max-height:46vh;overflow:auto;font-size:14px;line-height:1.6;color:var(--t1);word-break:break-word;user-select:text}
+#cp-aside .cp-aside-a:not(.ds-md){white-space:pre-wrap}
+#cp-aside .cp-aside-wait{display:flex;align-items:center;gap:var(--s-2);margin:var(--s-2) var(--s-3) 0}
+#cp-aside .cp-aside-err{margin:var(--s-2) var(--s-3) 0;padding:var(--s-2);border-radius:var(--r-ctl);background:var(--bad-dim);color:var(--bad)}
+#cp-aside .cp-aside-row{display:flex;align-items:center;justify-content:flex-end;gap:var(--s-2);padding:var(--s-3) var(--s-3) 0}
+#cp-aside .cp-aside-note{flex:1;min-width:0}
+@media not all and (max-width:640px){#cp-aside{left:0;right:0;margin-inline:auto;width:min(520px,calc(100vw - var(--s-6) * 2));border:1px solid var(--line-2);bottom:var(--s-4);border-radius:var(--r-sheet)}#cp-aside .ds-sheet__grab{display:none}}
+/* Part of a factory: a row under the header that opens the live graph. */
+#cp-factory.ds-row{height:auto;min-height:var(--h-ctl);border-radius:0;padding:var(--s-1) var(--s-3);border-bottom:1px solid var(--line);color:var(--t2);flex:none}
+#cp-factory b{color:var(--t1);font-weight:500}
 /* A column, so a panel docked to this chat can sit above the conversation
    (crundi-widgets.js puts it there), exactly as it does in the workbench. */
 #cp-body{flex:1;min-height:0;position:relative;display:flex;flex-direction:column}
@@ -89,58 +144,40 @@ button{font:inherit;color:inherit}
 #cp-file-body .msg{padding:28px;text-align:center;color:var(--text-secondary);font-size:13px;line-height:1.5}
 #cp-note b{color:var(--text-primary);font-size:16px;font-weight:650}
 #cp-note button{padding:9px 18px;border-radius:8px;border:1px solid var(--accent);background:var(--accent);color:#fff;cursor:pointer}
-#cp-menu{position:absolute;right:8px;top:calc(52px + env(safe-area-inset-top));z-index:30;display:none;min-width:190px;padding:6px;background:var(--bg-tertiary);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow-md)}
-#cp-menu.on{display:block}
-#cp-menu button{display:block;width:100%;padding:10px 12px;border:0;border-radius:var(--radius-sm);background:transparent;text-align:left;font-size:14px;cursor:pointer}
-#cp-menu button:active{background:var(--bg-hover)}
-#cp-menu button[disabled]{color:var(--text-muted);cursor:default}
-#cp-toast{position:fixed;left:50%;bottom:calc(86px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:40;max-width:86vw;padding:9px 14px;border-radius:8px;background:var(--bg-tertiary);border:1px solid var(--border);font-size:13px;opacity:0;pointer-events:none;transition:opacity .2s}
+#cp-toast{position:fixed;left:50%;bottom:calc(86px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:1003;max-width:86vw;padding:var(--s-2) var(--s-3);border-radius:var(--r-ctl);background:var(--bg2);border:1px solid var(--line-2);color:var(--t1);font-size:13px;opacity:0;pointer-events:none;transition:opacity .2s}
 #cp-toast.on{opacity:1}
-#cp-toast.error{border-color:var(--red)}
+#cp-toast.error{border-color:var(--bad)}
+@media (prefers-reduced-motion:reduce){#cp-toast{transition:none}}
 /* A secret Claude is asking for. It sits over the top of the chat, where it
    cannot be missed: an unanswered one times out and fails the work. */
-#cp-ask{flex:none;display:none;flex-direction:column;gap:8px;padding:10px;background:var(--bg-secondary);border-bottom:1px solid var(--border);max-height:60vh;overflow:auto}
+#cp-ask{flex:none;display:none;flex-direction:column;gap:var(--s-2);padding:var(--s-2);background:var(--bg1);border-bottom:1px solid var(--line);max-height:60vh;overflow:auto}
 #cp-ask.on{display:flex}
-.cp-ask-card{border:1px solid var(--yellow);background:var(--yellow-dim);border-radius:var(--radius);padding:12px}
-.cp-ask-head{font-weight:650;font-size:14px}
-.cp-ask-why{font-size:12.5px;color:var(--text-secondary);margin-top:4px;line-height:1.4}
-.cp-ask-cmd{font-family:var(--mono);font-size:12px;background:var(--bg-primary);border:1px solid var(--border);border-radius:var(--radius-sm);padding:8px;margin-top:8px;white-space:pre-wrap;word-break:break-word;max-height:28vh;overflow:auto}
-.cp-ask-row{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
-.cp-ask-row button{padding:9px 16px;border-radius:8px;border:1px solid var(--border);background:var(--bg-tertiary);cursor:pointer;font-size:14px}
-.cp-ask-row button.go{background:var(--accent);border-color:var(--accent);color:#fff}
-.cp-ask-row input{flex:1;min-width:110px;padding:9px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg-primary);color:var(--text-primary);font:inherit;font-size:16px;letter-spacing:3px}
-.cp-ask-row input.pass{letter-spacing:normal}
-.cp-ask-err{color:var(--red);font-size:12.5px;margin-top:6px}
-/* Reconnecting: a thin line under the header, as on the main page. Waits a
-   moment so a blip shows nothing; amber and moving while it tries, red when
-   the device is offline, a moment of green when it is back. The words are for
-   screen readers. */
-#cp-conn{position:relative;height:2px;margin-top:-2px;overflow:hidden;flex:none;opacity:0;pointer-events:none;z-index:2}
-#cp-conn i{position:absolute;top:0;bottom:0;left:-40%;width:40%;background:linear-gradient(90deg,transparent,#f59e0b,transparent);animation:cp-sweep 1.4s ease-in-out infinite}
-#cp-conn span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-#cp-conn.on{animation:cp-connin .3s ease 1.2s both}
-#cp-conn.offline i{left:0;width:100%;background:#ef4444;opacity:.75;animation:none}
-#cp-conn.back{opacity:1;animation:cp-connback 1.6s ease forwards}
-#cp-conn.back i{left:0;width:100%;background:#10b981;animation:none}
-@keyframes cp-sweep{from{left:-40%}to{left:100%}}
-@keyframes cp-connin{from{opacity:0}to{opacity:1}}
-@keyframes cp-connback{0%,50%{opacity:1}100%{opacity:0}}
-@media (prefers-reduced-motion:reduce){#cp-dot.working{animation:none}#cp-conn i{left:0;width:100%;animation:none;opacity:.8}#cp-conn.back{animation:none;opacity:0}}
+.cp-ask-card{border:1px solid var(--warn);background:var(--warn-dim);border-radius:var(--r-card);padding:var(--s-3)}
+.cp-ask-card .ds-t-desc{margin-top:var(--s-1)}
+.cp-ask-cmd{font-family:var(--mono);font-size:12px;background:var(--bg0);border:1px solid var(--line-2);border-radius:var(--r-ctl);padding:var(--s-2);margin-top:var(--s-2);white-space:pre-wrap;word-break:break-word;max-height:28vh;overflow:auto}
+.cp-ask-row{display:flex;gap:var(--s-2);margin-top:var(--s-3);flex-wrap:wrap}
+.cp-ask-row .ds-field{flex:1;min-width:112px;height:var(--h-ctl)}
+/* A PIN reads as six spaced digits; a passphrase as typed. */
+.cp-ask-row .cp-pin{letter-spacing:3px}
+.cp-ask-err{color:var(--bad);margin-top:var(--s-2)}
 </style>
 </head>
 <body data-version="${esc(version)}">
 <div id="cp">
-  <div id="cp-head">
-    <button class="cp-btn" id="cp-back" type="button" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></svg></button>
-    <div id="cp-mark" aria-hidden="true"></div>
-    <div id="cp-names"><div id="cp-trow"><div id="cp-title">Crundi</div><span id="cp-by" hidden title="You named this. Claude will not rename it." aria-label="You named this. Claude will not rename it."><svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg></span></div><div id="cp-sub"><span id="cp-dot"></span><span id="cp-proj"></span></div></div>
-    <button class="cp-btn" id="cp-pc" type="button" aria-label="Bring changes back from the PC" title="Bring changes back from the PC"><svg viewBox="0 0 24 24"><line x1="22" y1="12" x2="2" y2="12"/><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><line x1="6" y1="16" x2="6.01" y2="16"/><line x1="10" y1="16" x2="10.01" y2="16"/></svg></button>
-    <button class="cp-btn" id="cp-lock" type="button" aria-label="Secrets for this chat" title="Secrets for this chat"><svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><b></b></button>
-    <button class="cp-btn" id="cp-more" type="button" aria-label="More" aria-haspopup="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="12" cy="19" r="1.4"/></svg></button>
+  <div id="cp-head" class="ds ds-ph shl-cph">
+    <button class="ds-ib" id="cp-back" type="button" aria-label="Back" title="Back">${I('chevron-left')}</button>
+    <span id="cp-mark" class="ds-pic ds-pic--24" aria-hidden="true"></span>
+    <div class="cp-names"><div class="cp-trow"><span id="cp-title" class="ds-ph__title">Crundi</span><span id="cp-by" class="ds-ph__mark" hidden title="You named this. Claude will not rename it." aria-label="You named this. Claude will not rename it.">${I('pencil')}</span></div><div id="cp-sub"><span id="cp-dot" class="ds-dot" hidden></span><span id="cp-proj"></span></div></div>
+    <div class="ds-ph__tools">
+      <span id="cp-plan-slot"></span>
+      <button class="ds-ib ds-ib--count ds-ph__tool" id="cp-secrets" type="button" aria-label="Secrets for this chat" title="Secrets for this chat" hidden>${I('key')}<span class="ds-ib__n"></span></button>
+      <button class="ds-ib ds-ph__tool" id="cp-font" type="button" aria-label="Text size" title="Text size" aria-haspopup="menu" aria-expanded="false">Aa</button>
+      <button class="ds-ib ds-ph__fold" id="cp-more" type="button" aria-label="More" title="More" aria-haspopup="true" aria-expanded="false">${I('more')}</button>
+    </div>
+    <div id="cp-conn" class="ds-reconn" hidden></div><span class="cp-live" id="cp-conn-say" role="status" aria-live="polite"></span>
   </div>
-  <div id="cp-conn"><i></i><span role="status" aria-live="polite"></span></div>
-  <div id="cp-ask" role="alert"></div>
-  <button id="cp-factory" type="button" hidden>Part of a factory · <b>Open the live graph</b></button>
+  <div id="cp-ask" class="ds" role="alert"></div>
+  <button id="cp-factory" class="ds ds-row ds-row--click" type="button" hidden>${I('factory')}<span class="ds-t-desc">Part of a factory · <b>Open the live graph</b></span></button>
   <div id="cp-body">
     <div id="cp-chat" class="chat-mount"></div>
     <div id="cp-note" role="status"></div>
@@ -150,16 +187,13 @@ button{font:inherit;color:inherit}
     </div>
   </div>
 </div>
-<div id="cp-menu" role="menu">
-  <button type="button" data-do="plan" role="menuitem" style="display:none">Show the plan</button>
-  <button type="button" data-do="rename" role="menuitem">Rename chat</button>
-  <button type="button" data-do="autotitle" role="menuitem" style="display:none">Let Claude name it</button>
-  <button type="button" data-do="secrets" role="menuitem" style="display:none">Secrets for this chat</button>
-  <button type="button" data-do="pull" role="menuitem" style="display:none">Bring changes back</button>
-  <button type="button" data-do="stop" role="menuitem">Stop Claude</button>
-  <button type="button" data-do="open" role="menuitem">Open in Crundi</button>
-</div>
-<div id="cp-toast" role="status"></div>
+<div id="cp-menu" class="ds ds-menu" role="menu" aria-label="Chat" hidden>${menuItems}</div>
+<div id="cp-sheet" class="ds ds-sheet" role="dialog" aria-modal="true" aria-labelledby="cp-sheet-t" hidden><div class="ds-sheet__grab"></div><div class="ds-sheet__title" id="cp-sheet-t">Chat</div><div class="ds-sheet__info" id="cp-plan-info" hidden></div>${sheetRows}</div>
+<div id="cp-font-menu" class="ds ds-menu" role="menu" aria-label="Text size" hidden><div class="ds-menu__title">Text size</div><div class="ds-menu__desc" id="cp-font-now">13 px</div><button type="button" class="ds-mi" role="menuitem" data-font="-1" title="Smaller text">${I('minus')}<span class="ds-mi__body"><span class="ds-mi__title">A−</span></span><span class="ds-mi__value ds-mono cp-font-v"></span></button><button type="button" class="ds-mi" role="menuitem" data-font="1" title="Larger text">${I('plus')}<span class="ds-mi__body"><span class="ds-mi__title">A+</span></span><span class="ds-mi__value ds-mono cp-font-v"></span></button><div class="ds-menu__sep" role="separator"></div><button type="button" class="ds-mi" role="menuitem" data-font="0">${I('rotate-ccw')}<span class="ds-mi__body"><span class="ds-mi__title">Reset to 13 px</span></span></button></div>
+<div id="cp-font-sheet" class="ds ds-sheet" role="dialog" aria-modal="true" aria-labelledby="cp-font-sheet-t" hidden><div class="ds-sheet__grab"></div><div class="ds-sheet__title" id="cp-font-sheet-t">Text size · 13 px</div><button type="button" class="ds-sheet__row" data-font="-1" title="Smaller text">${I('minus')}<span>A−</span><span class="ds-sheet__value ds-mono cp-font-v"></span></button><button type="button" class="ds-sheet__row" data-font="1" title="Larger text">${I('plus')}<span>A+</span><span class="ds-sheet__value ds-mono cp-font-v"></span></button><button type="button" class="ds-sheet__row" data-font="0">${I('rotate-ccw')}<span>Reset to 13 px</span></button></div>
+<div id="cp-aside" class="ds ds-sheet" role="dialog" aria-modal="true" aria-labelledby="cp-aside-t" hidden><div class="ds-sheet__grab"></div><div class="ds-sheet__title" id="cp-aside-t">Ask on the side</div><div id="cp-aside-body"></div></div>
+<div id="cp-toast" class="ds" role="status"></div>
+<script src="/vendor/crundi-ds.js?v=${esc(tag('crundi-ds.js'))}"></script>
 <script src="/vendor/crundi-mini.js?v=${esc(tag('crundi-mini.js'))}"></script>
 <script src="/vendor/crundi-voice.js?v=${esc(tag('crundi-voice.js'))}"></script>
 <script src="/vendor/claude-chat.js?v=${esc(tag('claude-chat.js'))}"></script>

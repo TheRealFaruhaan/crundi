@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,7 +21,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -36,6 +36,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import mv.obitech.crundi.api.model.BrowserPlaces
@@ -136,7 +137,7 @@ fun ServerBrowsersScreen(
 ) {
     var picking by remember { mutableStateOf(pickingDevice) }
     var closing by remember { mutableStateOf<ServerBrowser?>(null) }
-    LazyColumn(Modifier.fillMaxSize().background(CrundiColors.BgPrimary), contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyColumn(Modifier.fillMaxSize().background(CrundiColors.BgPrimary), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item("toolbar") {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -253,7 +254,7 @@ fun BrowsersRoute() {
     val api = services.api
     val toast = rememberToast()
     val scope = rememberCoroutineScope()
-    val shell by services.shell.state.collectAsState()
+    val shell by services.shell.state.collectAsStateWithLifecycle()
     val project = shell.currentProject
     var state by remember(project) { mutableStateOf(ServerBrowsersState(project)) }
     var reload by remember { mutableIntStateOf(0) }

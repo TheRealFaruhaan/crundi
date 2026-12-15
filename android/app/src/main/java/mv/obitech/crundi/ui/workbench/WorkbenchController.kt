@@ -1,6 +1,5 @@
 package mv.obitech.crundi.ui.workbench
 
-import mv.obitech.crundi.api.str
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
@@ -13,8 +12,16 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import mv.obitech.crundi.api.CrundiClient
+import mv.obitech.crundi.api.model.ChatPlace
+import mv.obitech.crundi.api.model.Pane
+import mv.obitech.crundi.api.model.ResumableSession
 import mv.obitech.crundi.api.model.ServerState
+import mv.obitech.crundi.api.model.Widget
+import mv.obitech.crundi.api.str
+import mv.obitech.crundi.ui.chats.ChatPlanBus
+import mv.obitech.crundi.ui.chats.TitleBy
 import mv.obitech.crundi.ui.components.errorText
+import mv.obitech.crundi.ui.panels.placeOf
 import mv.obitech.crundi.ui.shell.Host
 
 /**
@@ -36,7 +43,9 @@ class WorkbenchController(
     var tree by mutableStateOf(project?.let { store.tree(it) } ?: Mosaic.leaf(null)); private set
     var cells by mutableStateOf(project?.let { store.cells(it) }.orEmpty()); private set
     var pending by mutableStateOf(project?.let { store.pending(it) }.orEmpty()); private set
-    var layout by mutableStateOf(store.layout); private set
+    @set:JvmName("putLayout") var layout by mutableStateOf(store.layout); private set
+    /** The Claude mode this project launched last, marked in the launcher with a dot (the web's .tl-last). */
+    var lastMode by mutableStateOf(project?.let { store.lastMode(it) }); private set
     /** The first pane state has arrived: until then the route shows loading (or why it is not coming), not an empty launcher. */
     var loaded by mutableStateOf(false); private set
     var focused by mutableStateOf<String?>(null); private set
@@ -57,11 +66,13 @@ class WorkbenchController(
     val resumingMode = mutableStateMapOf<String, String>()
     /** Bumped to reload a panel (the header's Refresh). */
     val refreshes = mutableStateMapOf<String, Int>()
+    /** A chat or terminal on a PC whose "Bring changes back" sheet is open (the route shows it). */
+    var pulling by mutableStateOf<PaneView?>(null)
 
     // State, so a pane changing on the server (put to sleep, resumed) redraws the
     // workbench by itself; as a plain field it showed only after something else
     // changed, e.g. pressing Resume a second time.
-    private var serverPanes by mutableStateOf<List<mv.obitech.crundi.api.model.Pane>>(emptyList())
+    private var serverPanes by mutableStateOf<List<Pane>>(emptyList())
     /** Panes just made here, kept in the layout until the server lists them. */
     private val grace = HashMap<String, Long>()
 
@@ -76,8 +87,8 @@ class WorkbenchController(
     private var widgetCells by mutableStateOf<List<WbCell>>(emptyList())
     private var lastState: ServerState? = null
 
-    fun setWidgets(list: List<mv.obitech.crundi.api.model.Widget>) {
-        widgetCells = list.filter { mv.obitech.crundi.ui.panels.placeOf(it) == "cell" }
+    fun setWidgets(list: List<Widget>) {
+        widgetCells = list.filter { placeOf(it) == "cell" }
             .map { WbCell("widget-" + it.id, PaneKind.Panel, mapOf("widgetId" to it.id, "title" to it.title.ifEmpty { "Panel" })) }
         sync(lastState)
     }
@@ -145,16 +156,37 @@ class WorkbenchController(
         reveal = key
     }
 
-    /** Share the width out again: every pane its own column, in order (the add menu's Fit). */
-    fun fit() {
-        tree = Mosaic.default(tree.keys())
+    /** The "+" menu's and the Workbench sheet's Add a panel. */
+    override fun addPanel(kind: PaneKind) = add(kind)
+
+    /**
+     * Share the width out again (the + menu's and the Workbench sheet's, the
+     * web's mosaicFitToScreen): every split back to even parts. The layout
+     * keeps its shape and a pinned pane keeps its size.
+     */
+    override fun fit() {
+        tree = tree.evenOut()
         save()
     }
 
-    fun toggleLayout() {
-        layout = if (layout == WbLayout.Columns) WbLayout.Stack else WbLayout.Columns
-        store.layout = layout
+    /** A layout preset (Q9b): the panes in layout order into its slots, pins kept, as the web's mosaicApplyPreset. */
+    override fun preset(p: WbPreset) {
+        if (project == null) return
+        tree = presetTree(p, tree.keys(), tree.pins())
+        save()
+        focused?.let { reveal = it }
     }
+
+    /** One at a time (Columns) or All stacked (Stack), the phone's choice, kept for every project. */
+    override fun setLayout(l: WbLayout) {
+        layout = l
+        store.layout = l
+    }
+
+    fun toggleLayout() = setLayout(if (layout == WbLayout.Columns) WbLayout.Stack else WbLayout.Columns)
+
+    /** Is this pane pinned? */
+    fun pinned(key: String): Boolean = tree.leafOf(key)?.pin != null
 
     // ─── Runs on: a new chat on this server, or on one of the owner's PCs ───
 
@@ -163,7 +195,7 @@ class WorkbenchController(
      * chats allowed, claude there). Empty hides the launcher's "Runs on"
      * choice: none can take a chat, a collaborator, or an older server.
      */
-    var chatPlaces by mutableStateOf<List<mv.obitech.crundi.api.model.ChatPlace>>(emptyList()); private set
+    var chatPlaces by mutableStateOf<List<ChatPlace>>(emptyList()); private set
     private var placesAt = 0L
     private var placesLoading = false
     /** Each launcher's pick: "" this server, else "worker:<id>". */
@@ -218,7 +250,7 @@ class WorkbenchController(
         launching[pendingKey] = true
         launchErrors.remove(pendingKey)
         scope.launch {
-            var list = emptyList<mv.obitech.crundi.api.model.ResumableSession>()
+            var list = emptyList<ResumableSession>()
             var failed: String? = null
             try { list = a.chats.resumable(p) } catch (e: Exception) { failed = errorText(e) }
             launching.remove(pendingKey)
@@ -231,7 +263,7 @@ class WorkbenchController(
     fun chooseNew() { val c = chooser ?: return; chooser = null; launch(c.pendingKey, c.mode, "new", null) }
 
     /** A conversation picked: a heavy one in UI Mode asks how first; a terminal resumes it directly (its CLI asks its own question). */
-    fun choosePick(s: mv.obitech.crundi.api.model.ResumableSession) {
+    fun choosePick(s: ResumableSession) {
         val c = chooser ?: return
         if (c.mode.isChat && s.heavy) { chooser = c.copy(heavy = s); return }
         chooser = null
@@ -239,7 +271,7 @@ class WorkbenchController(
     }
 
     /** The heavy choice: [how] compact or resume, of the conversation that was picked. */
-    fun chooseResume(s: mv.obitech.crundi.api.model.ResumableSession, how: String) {
+    fun chooseResume(s: ResumableSession, how: String) {
         val c = chooser ?: return
         chooser = null
         launch(c.pendingKey, c.mode, if (how == "compact") "compact" else "resume", s.id)
@@ -259,6 +291,8 @@ class WorkbenchController(
     fun launch(pendingKey: String, mode: LaunchMode, sessionMode: String? = null, resumeId: String? = null) {
         val p = project ?: return
         val a = api ?: return
+        // The launcher marks it next time (the web's rememberLaunchMode, at the launch).
+        if (mode != LaunchMode.Shell) { store.setLastMode(p, mode); lastMode = mode }
         launching[pendingKey] = true
         launchErrors.remove(pendingKey)
         scope.launch {
@@ -303,17 +337,17 @@ class WorkbenchController(
     /** A rename by the person: theirs from then on. Not sent when nothing was changed (TitleBy.toSend). */
     fun applyRename(v: PaneView, title: String) {
         val id = v.paneId ?: return
-        val t = mv.obitech.crundi.ui.chats.TitleBy.toSend(v.title, title) ?: return
+        val t = TitleBy.toSend(v.title, title) ?: return
         act("Rename failed") { if (v.kind == PaneKind.Chat) api?.chats?.rename(id, t) else api?.terminals?.rename(id, t) }
     }
 
     /** "Let Claude name it": the person gives the pane's title back. */
-    fun letClaudeName(v: PaneView) {
+    override fun letClaudeName(v: PaneView) {
         val id = v.paneId ?: return
         val chat = v.kind == PaneKind.Chat
         act("Could not give the title back to Claude") {
             val a = if (chat) api?.chats?.autoTitle(id) else api?.terminals?.autoTitle(id)
-            if (a != null) notice = mv.obitech.crundi.ui.chats.TitleBy.words(a, chat)
+            if (a != null) notice = TitleBy.words(a, chat)
         }
     }
 
@@ -353,8 +387,10 @@ class WorkbenchController(
     }
 
     override fun font(v: PaneView, delta: Int) {
+        // In whole px from the web's 13 base, as the web's A− and A+ step it: 13 px is a scale of 1.
         val now = fontScales[v.key] ?: 1f
-        val next = if (delta == 0) 1f else (now + 0.1f * delta).coerceIn(0.7f, 1.6f)
+        val px = Math.round(now * PaneTextPx.BASE)
+        val next = if (delta == 0) 1f else (px + delta).coerceIn(PaneTextPx.MIN, PaneTextPx.MAX) / PaneTextPx.BASE.toFloat()
         if (next == 1f) fontScales.remove(v.key) else fontScales[v.key] = next
         store.setFontScale(v.key, next)
     }
@@ -366,7 +402,63 @@ class WorkbenchController(
         tree = tree.splitLeaf(l.id, dir); save()
     }
 
-    override fun move(v: PaneView, by: Int) { tree = tree.moveColumn(v.key, by); save(); reveal = v.key }
+    /** A move needs a column on that side: an edge pane, or one alone, has none (its row says why). */
+    override fun canMove(v: PaneView, by: Int): Boolean {
+        val i = tree.columnOf(v.key)
+        return i >= 0 && (i + by) in tree.columns().indices
+    }
+
+    override fun move(v: PaneView, by: Int) {
+        // A pinned pane stays where it is, and so does what is next to it (the web's shlPaneMove).
+        val cols = tree.columns()
+        val i = tree.columnOf(v.key)
+        val j = i + by
+        if (i >= 0 && j in cols.indices && (cols[i].hasPin() || cols[j].hasPin())) { notice = PINNED_STAYS; return }
+        tree = tree.moveColumn(v.key, by); save(); reveal = v.key
+    }
+
+    /**
+     * Pin size and position, or unpin. [size] is the pane's size now on a
+     * tablet; on the phone it is null and the pin only keeps the pane's place.
+     */
+    override fun pin(v: PaneView, size: Pin?) {
+        val l = tree.leafOf(v.key) ?: return
+        tree = tree.setPin(l.id, if (l.pin != null) null else (size ?: Pin()))
+        save()
+    }
+
+    /** Drag to reorder: the pane trades places with the one at [onto]. Pinned panes stay where they are. */
+    override fun dropOn(v: PaneView, onto: String) {
+        // Onto an empty slot: the pane moves there and its old place closes up (mosaicAssignToLeaf).
+        if (onto.startsWith(SLOT_DROP)) {
+            val from = tree.leafOf(v.key) ?: return
+            if (from.pin != null) { notice = PINNED_STAYS; return }
+            tree = tree.assign(onto.removePrefix(SLOT_DROP), v.key); save(); focused = v.key
+            return
+        }
+        val from = tree.leafOf(v.key) ?: return
+        val to = tree.leafOf(onto) ?: return
+        if (from.id == to.id) return
+        if (from.pin != null || to.pin != null) { notice = PINNED_STAYS; return }
+        tree = tree.assign(to.id, v.key); save(); focused = v.key
+    }
+
+    /** A Notes pane back to its list of pages (the header's Pages). */
+    override fun pages(v: PaneView) { setCellData(v.key, "pageId" to null, "title" to null) }
+
+    /** "Bring changes back" from the PC a chat or terminal runs on: the route opens its sheet. */
+    override fun bringBack(v: PaneView) { if (v.pane?.runsOn != null) pulling = v }
+
+    /**
+     * The plan pill and "Show the plan" (the web's chat-plan): the chat comes
+     * into view and into use, and the chat in that pane opens its Plan sheet,
+     * the same the bubble's menu opens (ChatPlanBus).
+     */
+    override fun plan(v: PaneView) {
+        focused = v.key
+        reveal = v.key
+        if (v.kind == PaneKind.Chat) v.paneId?.let { ChatPlanBus.open(it) }
+    }
 
     override fun refresh(v: PaneView) { refreshes[v.key] = (refreshes[v.key] ?: 0) + 1 }
 
@@ -400,6 +492,9 @@ class WorkbenchController(
     override fun resize(splitId: String, sizes: List<Float>) { tree = tree.resize(splitId, sizes); save() }
 }
 
+/** What a refused move or drag says. */
+private const val PINNED_STAYS = "A pinned pane stays where it is. Unpin it to move it."
+
 val LocalWorkbench = compositionLocalOf<WorkbenchController?> { null }
 
 /** The workbench of the current project, kept in step with the live state. */
@@ -416,4 +511,11 @@ fun rememberWorkbench(api: CrundiClient?, project: String?, store: WorkbenchStor
         api.events.changes("widget").collect { ev -> if (ev.data.str("kind") !in setOf("data", "store", "render")) load() }
     }
     return wb
+}
+
+/** A pane's text size in px, as the web's: 13 by default, 9 to 21 (a scale of 0.7 to 1.6 over the phone's font, as before). */
+object PaneTextPx {
+    const val BASE = 13
+    const val MIN = 9
+    const val MAX = 21
 }

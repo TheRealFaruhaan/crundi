@@ -1,0 +1,27 @@
+{ "steps": [
+  {
+    "id": "shell-meters",
+    "tag": "Workbench",
+    "title": "A calmer frame, and usage you can pace",
+    "body": "The top bar, the project rail, the tabs and every panel's header are new. Usage now shows two meters, five hours and the week, with a tick where the window has got to: the stretch past it turns amber when you are ahead of pace. Hover for the details, click for the history. On a phone the panels sit one at a time under a strip of chips, with a bar at the bottom.",
+    "art": "shell-meters.html",
+    "artTitle": "Crundi"
+  },
+  {
+    "id": "jump-search",
+    "tag": "Workbench",
+    "title": "Jump anywhere with Ctrl K",
+    "body": "Press Ctrl K (or use the search in the top bar) and type: open panels, chats in every project, this project's Kanban cards, projects and tabs, in one list. Enter goes there. On a phone it is the first row of More.",
+    "keys": [ { "keys": ["Ctrl", "K"], "text": "jump to a panel, card or chat" }, { "keys": ["Enter"], "text": "go there" }, { "keys": ["Esc"], "text": "close" } ],
+    "art": "jump-search.html",
+    "artTitle": "Jump to"
+  },
+  {
+    "id": "project-icon-own",
+    "tag": "Projects",
+    "title": "Give a project its own icon",
+    "body": "Right-click a project in the rail, long-press it in the project sheet on a phone, or open Project in the top bar, and choose Icon. Upload a picture, place it in the square, and it shows everywhere the project does. Nothing is written into the project's folder; Remove yours brings back the one found there, or the letters.",
+    "art": "project-icon.html",
+    "artTitle": "Icon for Atlas"
+  }
+] }

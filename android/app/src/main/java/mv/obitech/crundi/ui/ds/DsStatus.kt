@@ -65,7 +65,8 @@ enum class DsDotKind {
  * pass `live` only for what is on the screen and working.
  *
  * `label` is what a screen reader says ("Running"). Leave it null when words
- * beside the dot say the same.
+ * beside the dot say the same. `ring` is the rail form's ring: the colour of
+ * what the dot sits on (--bg0 by default; the project rail's is --bg1).
  */
 @Composable
 fun DsStatusDot(
@@ -74,6 +75,7 @@ fun DsStatusDot(
     rail: Boolean = false,
     live: Boolean = false,
     label: String? = null,
+    ring: Color = DsColors.Bg0,
 ) {
     val colour = when (kind) {
         DsDotKind.Ok -> DsColors.Ok
@@ -99,7 +101,7 @@ fun DsStatusDot(
             else Modifier.background(colour, CircleShape),
         )
     if (rail) {
-        Box(modifier.then(said).background(DsColors.Bg0, CircleShape).padding(DsDimens.DotRailRing)) { Box(dot) }
+        Box(modifier.then(said).background(ring, CircleShape).padding(DsDimens.DotRailRing)) { Box(dot) }
     } else {
         Box(modifier.then(said).then(dot))
     }

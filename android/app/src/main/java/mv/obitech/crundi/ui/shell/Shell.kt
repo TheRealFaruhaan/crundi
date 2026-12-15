@@ -1,710 +1,1382 @@
 package mv.obitech.crundi.ui.shell
 
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.ui.graphics.Brush
-import mv.obitech.crundi.ui.mini.miniLogo
-import mv.obitech.crundi.ui.mini.miniTarget
-
+import android.content.Context
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.togetherWith
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 import mv.obitech.crundi.R
-import mv.obitech.crundi.ui.components.CrundiDivider
-import mv.obitech.crundi.ui.components.CrundiIconButton
-import mv.obitech.crundi.ui.components.ListRow
-import mv.obitech.crundi.ui.components.SectionHeader
-import mv.obitech.crundi.ui.components.StateDot
-import mv.obitech.crundi.ui.icons.CrundiIcon
-import mv.obitech.crundi.ui.theme.CrundiColors
-import mv.obitech.crundi.ui.theme.CrundiType
-import mv.obitech.crundi.ui.theme.Dimens
-import mv.obitech.crundi.ui.workbench.MenuItem
+import mv.obitech.crundi.ui.components.DotState
+import mv.obitech.crundi.ui.ds.DsBottomNav
+import mv.obitech.crundi.ui.ds.DsBottomSheet
+import mv.obitech.crundi.ui.ds.DsConnState
+import mv.obitech.crundi.ui.ds.DsConnection
+import mv.obitech.crundi.ui.ds.DsDotKind
+import mv.obitech.crundi.ui.ds.DsIcon
+import mv.obitech.crundi.ui.ds.DsIconButton
+import mv.obitech.crundi.ui.ds.DsKeycap
+import mv.obitech.crundi.ui.ds.DsMenu
+import mv.obitech.crundi.ui.ds.DsMenuItem
+import mv.obitech.crundi.ui.ds.DsMenuSeparator
+import mv.obitech.crundi.ui.ds.DsMeterData
+import mv.obitech.crundi.ui.ds.DsMeterKind
+import mv.obitech.crundi.ui.ds.DsMeters
+import mv.obitech.crundi.ui.ds.DsNavItem
+import mv.obitech.crundi.ui.ds.DsPanelState
+import mv.obitech.crundi.ui.ds.DsPicSize
+import mv.obitech.crundi.ui.ds.DsProjectPicture
+import mv.obitech.crundi.ui.ds.DsRail
+import mv.obitech.crundi.ui.ds.DsRailAdd
+import mv.obitech.crundi.ui.ds.DsRailFootButton
+import mv.obitech.crundi.ui.ds.DsRailItem
+import mv.obitech.crundi.ui.ds.DsReconnect
+import mv.obitech.crundi.ui.ds.DsReconnectLine
+import mv.obitech.crundi.ui.ds.DsSheetGroup
+import mv.obitech.crundi.ui.ds.DsSheetInfo
+import mv.obitech.crundi.ui.ds.DsSheetRow
+import mv.obitech.crundi.ui.ds.DsStatusDot
+import mv.obitech.crundi.ui.ds.DsTab
+import mv.obitech.crundi.ui.ds.Pacing
+import mv.obitech.crundi.ui.ds.dsPhone
+import mv.obitech.crundi.ui.ds.dsProjectLetters
+import mv.obitech.crundi.ui.mini.MiniTop
+import mv.obitech.crundi.ui.mini.miniLogo
+import mv.obitech.crundi.ui.mini.miniTarget
+import mv.obitech.crundi.ui.nav.Routes
+import mv.obitech.crundi.ui.theme.DsColors
+import mv.obitech.crundi.ui.theme.DsDimens
+import mv.obitech.crundi.ui.theme.DsTheme
+import mv.obitech.crundi.ui.theme.DsType
 import mv.obitech.crundi.ui.workbench.PaneKind
-import mv.obitech.crundi.ui.workbench.WbLayout
+import mv.obitech.crundi.ui.workbench.WbPreset
+import mv.obitech.crundi.ui.workbench.WbPresetIcon
+import mv.obitech.crundi.voice.CruUnread
 
-/** The Crundi mark as a still picture (the drawable), for large places. The top bar uses [RobotHead]. */
+/*
+ * The shell (redesign phase 2, docs/build/redesign-2.md section 3): the frame round every screen, in the design
+ * system's look, the same as the web's at the same width. A window under 641 dp is the phone (Q1): a 48 top bar,
+ * the screen, and the bottom bar (Workbench, Kanban, Git, Inbox, More). 641 and wider is the desktop shell (Q22):
+ * a 44 top bar over the project rail, the grouped tabs with More, and the screen. The workbench draws its own
+ * open-panels strip on the phone (ui.workbench).
+ *
+ * Only the shell's own pieces sit in DsTheme; a screen keeps its theme until its phase (Q14). Nothing here reads
+ * the clock or runs a loop at rest (rule 2): the meters are worked out at a usage sample's arrival, the reconnect
+ * line moves only while reconnecting.
+ */
+
+/** The Crundi mark as a still picture (the drawable), for large places. The top bar draws [RobotHead]. */
 @Composable
-fun CrundiMark(modifier: Modifier = Modifier, size: androidx.compose.ui.unit.Dp = 24.dp) {
+fun CrundiMark(modifier: Modifier = Modifier, size: Dp = 24.dp) {
     Image(painterResource(R.drawable.ic_logo), contentDescription = "Crundi", modifier = modifier.size(size))
 }
 
-/** What the shell's controls do. Everything defaults to nothing (tests). */
+/** What the shell's controls do. Everything defaults to nothing (tests and previews). */
 class ShellCallbacks(
     val onArea: (Area) -> Unit = {},
+    /** A tab that is not an area's front page (Homepool, Workers: Settings pages on Android, Q9d). */
+    val onRoute: (String) -> Unit = {},
     val onProject: (String) -> Unit = {},
     val onApprovals: () -> Unit = {},
+    /** The usage meters: the meters sheet (phone) or dialog (tablet) with the history chart. */
     val onUsage: () -> Unit = {},
-    /** The mic: the voice assistant's screen. Null hides it (a server without the assistant). */
+    /** The mark: Cru (VoiceActivity). Null when the server has no voice assistant: the mark is then a plain logo. */
     val onVoice: (() -> Unit)? = null,
-    val onPanels: () -> Unit = {},
+    /** A widget chip (Q23): its panel, as the web's chip opens it. */
+    val onChip: (String) -> Unit = {},
     val onAddProject: () -> Unit = {},
     val onAppSettings: () -> Unit = {},
-    /** The envelope beside App settings: Crundi's inbox (shown only when the server has one). */
     val onInbox: () -> Unit = {},
     val onPairAnother: () -> Unit = {},
-    /** The "+" beside the Workbench tab. */
+    /** The jump list (Ctrl K, the top bar's search, More › Jump to…). */
+    val onJump: () -> Unit = {},
+    /** What's new, shown again (More). */
+    val onWhatsNew: () -> Unit = {},
+    /** The project menu's Icon…: the Icon… sheet for that project. */
+    val onProjectIcon: (String) -> Unit = {},
+    /** The project menu's Remove project…, once confirmed. */
+    val onRemoveProject: (String) -> Unit = {},
+    /** The projects in their new order, after a drag. */
+    val onReorder: (List<String>) -> Unit = {},
+    /** Goes up when a new order could not be saved: the lists drop the order they were dragged into and show the server's again. */
+    val reorderReset: Int = 0,
+    /** The tab bar's "+" (desktop shell): a pane kind, Share the width out again, a layout preset. */
     val onAdd: (PaneKind) -> Unit = {},
     val onFit: () -> Unit = {},
-    val onToggleLayout: () -> Unit = {},
-    val layout: WbLayout = WbLayout.Columns,
+    val onPreset: (WbPreset) -> Unit = {},
 )
 
+/** A sheet or menu of the shell's own, open at the start (screenshot tests) or by a tap. */
+enum class ShellSheet { Projects, ProjectMenu, Switcher, More, Connection }
+
+/** Which project the project menu is about, and whether it came from the rail (it then offers "Open"). */
+private data class MenuFor(val alias: String, val fromRail: Boolean)
+
 /**
- * The frame round the app, as the mobile web: the top bar, the icon tab strip
- * (on an area's front page), and the projects drawer sliding in from the left
- * under the top bar. Stateless apart from the add menu, so a screenshot test
- * can draw it; [drawerOpen] is hoisted for back handling.
+ * The frame round the app. [current] is the route's area and [route] the route itself (Homepool and Workers
+ * are routes of their own); [showChrome] is false on a screen's inner pages, which draw their own bar.
+ * Stateless apart from its sheets, so a screenshot test can draw it; [startSheet] opens one at the start.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ShellScaffold(
     data: ShellData,
     current: Area?,
     showChrome: Boolean,
     callbacks: ShellCallbacks,
-    drawerOpen: Boolean,
-    onDrawer: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
-    addMenuOpen: Boolean = false,
-    /** Drawn over the content under the top bar, like the drawer: the approvals dropdown. */
+    route: String? = current?.key,
+    startSheet: ShellSheet? = null,
+    startMenuFor: String? = null,
+    /** Drawn over the content (the approvals list, kid mode's card). */
     overlay: @Composable () -> Unit = {},
     content: @Composable () -> Unit,
 ) {
-    BackHandler(enabled = drawerOpen) { onDrawer(false) }
-    // A pane full screen: the top bar and tabs slide away and the status bar
-    // goes, and the pane grows into the room (the workbench keeps it alive,
-    // so a chat does not load again).
-    // The status bar stays: full screen is inside the app now, and hiding it
-    // only left an empty band where it had been.
+    val phone = dsPhone()
+    var sheet by remember { mutableStateOf(startSheet) }
+    var menuFor by remember { mutableStateOf(startMenuFor?.let { MenuFor(it, fromRail = false) }) }
+    // Remove project's question: on the phone a sheet; on the desktop shell a menu under what opened it (the rail's square or Project ▾).
+    var removing by remember { mutableStateOf<ProjectSummary?>(null) }
+    var removingFromRail by remember { mutableStateOf(false) }
+    val removeNow: (ProjectSummary) -> Unit = { p -> removing = null; callbacks.onRemoveProject(p.alias) }
+    // The rail's names (Q3), two states as the web's (F239, F247): from 1024 wide, the choice remembered on this
+    // device, the list in the rail's place; under 1024, a list over the workbench that is never saved, closes on a
+    // tap outside, on Back and once a project is chosen, and closes whenever the width crosses 1024.
+    val prefs = LocalContext.current.getSharedPreferences("shell", Context.MODE_PRIVATE)
+    val namesInline = LocalConfiguration.current.screenWidthDp >= NAMES_INLINE_FROM
+    var namesKept by remember { mutableStateOf(prefs.getBoolean("names", false)) }
+    var namesOver by remember { mutableStateOf(false) }
+    LaunchedEffect(namesInline) { namesOver = false }
+    val toggleNames = {
+        if (namesInline) { namesKept = !namesKept; prefs.edit().putBoolean("names", namesKept).apply() }
+        else namesOver = !namesOver
+    }
+    BackHandler(enabled = sheet != null) { sheet = null }
     val paneFull = FullScreen.pane != null
-    Column(modifier.fillMaxSize().background(CrundiColors.BgPrimary)) {
-        androidx.compose.animation.AnimatedVisibility(showChrome && !paneFull, enter = androidx.compose.animation.expandVertically() + fadeIn(), exit = androidx.compose.animation.shrinkVertically() + fadeOut()) {
-            ShellTopBar(data, onMenu = { onDrawer(!drawerOpen) }, callbacks = callbacks)
-        }
-        Box(Modifier.fillMaxWidth().weight(1f)) {
+    val chrome = showChrome && !paneFull
+    val tab = ShellTabs.of(route) ?: current?.let { a -> ShellTabs.all.firstOrNull { it.area == a } }
+    val openTab: (ShellTab) -> Unit = { t -> if (t.area != null) callbacks.onArea(t.area) else callbacks.onRoute(t.target) }
+    val openMenu: (String, Boolean) -> Unit = { alias, fromRail -> menuFor = MenuFor(alias, fromRail); sheet = ShellSheet.ProjectMenu }
+
+    // Mini's life up here (ui.mini Top.kt): the limits, what is waiting, an update. Mini stays until phase 5.
+    MiniTop(data.usage?.fiveHourUsed, data.usage?.weekUsed, data.approvals, data.tabBadges[Area.Settings.key] == -1)
+
+    Box(modifier.fillMaxSize().background(DsColors.Bg0)) {
+        if (phone) {
             Column(Modifier.fillMaxSize()) {
-                androidx.compose.animation.AnimatedVisibility(showChrome && !paneFull, enter = androidx.compose.animation.expandVertically() + fadeIn(), exit = androidx.compose.animation.shrinkVertically() + fadeOut()) {
-                    AreaTabs(current, data, callbacks, addMenuOpen)
+                if (chrome) DsTheme {
+                    PhoneTopBar(data, callbacks, onSwitcher = { sheet = ShellSheet.Projects }, onConnection = { sheet = ShellSheet.Connection })
                 }
-                Box(Modifier.fillMaxWidth().weight(1f)) { content() }
+                Box(Modifier.fillMaxWidth().weight(1f)) { content(); overlay() }
+                // The bottom bar goes while the keyboard is up (the web's keyboard room rule) and in full screen.
+                if (chrome && !WindowInsets.isImeVisible) DsTheme {
+                    PhoneBottomBar(data, tab, route, openTab, callbacks, onMore = { sheet = ShellSheet.More })
+                }
             }
-            // The drawer and its dim overlay start under the top bar, as on the web.
-            androidx.compose.animation.AnimatedVisibility(drawerOpen, enter = fadeIn(), exit = fadeOut()) {
-                Box(Modifier.fillMaxSize().background(Color(0x66000000)).clickable(remember { MutableInteractionSource() }, null) { onDrawer(false) })
-            }
-            androidx.compose.animation.AnimatedVisibility(drawerOpen, enter = slideInHorizontally { -it }, exit = slideOutHorizontally { -it }) {
-                ProjectDrawer(
-                    data,
-                    onProject = { onDrawer(false); callbacks.onProject(it) },
-                    onAddProject = { onDrawer(false); callbacks.onAddProject() },
-                    onAppSettings = { onDrawer(false); callbacks.onAppSettings() },
-                    onPairAnother = { onDrawer(false); callbacks.onPairAnother() },
-                    onInbox = { onDrawer(false); callbacks.onInbox() },
-                )
-            }
-            overlay()
-        }
-    }
-}
-
-// ─── Top bar ───
-
-/**
- * The mobile web's top bar: menu, the animated head, "/", the project's icon
- * and name, then the usage badge ("2m ago", opens the history chart), Panels
- * with its count, the approvals shield with its yellow count, and the
- * connection as a coloured dot. Usage is drawn behind it in two rows.
- */
-@Composable
-fun ShellTopBar(data: ShellData, onMenu: () -> Unit, callbacks: ShellCallbacks, modifier: Modifier = Modifier) {
-    // Mini's life up here (ui.mini Top.kt): the limits, what is waiting, an update.
-    mv.obitech.crundi.ui.mini.MiniTop(data.usage?.fiveHourUsed, data.usage?.weekUsed, data.approvals, data.tabBadges[Area.Settings.key] == -1)
-    Column(modifier.fillMaxWidth().background(CrundiColors.BgSecondary)) {
-        Box(Modifier.fillMaxWidth().height(Dimens.TopBarHeight)) {
-            data.usage?.let { UsageBackdrop(it, Modifier.clickable(onClick = callbacks.onUsage)) }
-            ReconnectLine(data.connection, Modifier.align(Alignment.BottomStart))
-            TopBarRow(
-                Modifier.fillMaxSize().padding(start = 2.dp, end = 10.dp),
-                left = {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        // A dot on the menu while the inbox has anything unread (the envelope is in the drawer).
-                        Box {
-                            CrundiIconButton("menu", onMenu, contentDescription = if (data.hasInbox && data.inboxUnread > 0) "Projects, ${data.inboxUnread} unread in the inbox" else "Projects", tint = CrundiColors.TextPrimary, size = 22.dp)
-                            if (data.hasInbox && data.inboxUnread > 0) Box(
-                                Modifier.align(Alignment.TopEnd).padding(top = 9.dp, end = 7.dp).size(8.dp)
-                                    .clip(androidx.compose.foundation.shape.CircleShape).background(CrundiColors.Red),
-                            )
+        } else {
+            Column(Modifier.fillMaxSize()) {
+                if (chrome) DsTheme {
+                    DesktopTopBar(data, callbacks, switcherOpen = sheet == ShellSheet.Switcher, onSwitcher = { sheet = ShellSheet.Switcher }, onConnection = { sheet = ShellSheet.Connection }, connectionOpen = sheet == ShellSheet.Connection, onCloseConnection = { sheet = null }) {
+                        // The switcher's menu: every project as a choice, then the current one's Icon… and Remove, and Add project.
+                        DsMenu(sheet == ShellSheet.Switcher, { sheet = null }, title = data.project?.name ?: "Projects", description = data.project?.let { projectMarksLine(it) }) {
+                            SwitcherItems(data, callbacks, onClose = { sheet = null }, onRemove = { removingFromRail = false; removing = it })
                         }
-                        // Mini (ui.mini) comes out of this head and goes back into it; while it is out the spot is empty.
-                        RobotHead(Modifier.miniLogo(), size = 24.dp, motion = when {
-                            data.connection != Connection.Connected -> MarkMotion.Load
-                            data.working -> MarkMotion.Working
-                            else -> MarkMotion.Intro
-                        })
-                        Text("/", style = CrundiType.Body.copy(color = CrundiColors.TextMuted))
-                        // The project's icon, or its initials on its own colour (the web's mark).
-                        data.project?.let { mv.obitech.crundi.ui.chats.MarkTile(mv.obitech.crundi.ui.chats.projectMark(it.name), it.icon, 18.dp) }
+                        removing?.takeIf { !removingFromRail }?.let { p -> RemoveProjectAsk(p, open = true, onCancel = { removing = null }, onRemove = { removeNow(p) }) }
                     }
-                },
-                name = {
-                    // A new inbox message: the title area says so for a few
-                    // seconds (slides in, pulses), then gives the name back.
-                    // The dot on the menu stays until it is read.
-                    var lastUnread by remember { mutableStateOf(data.inboxUnread) }
-                    var flashAt by remember { mutableStateOf(0L) }
-                    LaunchedEffect(data.inboxUnread) {
-                        if (data.hasInbox && data.inboxUnread > lastUnread) flashAt = System.currentTimeMillis()
-                        lastUnread = data.inboxUnread
+                }
+                Row(Modifier.fillMaxWidth().weight(1f)) {
+                    if (chrome) DsTheme { ShellRail(data, callbacks, onMenu = { openMenu(it, true) }, menuFor = menuFor?.alias.takeIf { sheet == ShellSheet.ProjectMenu }, onCloseMenu = { sheet = null }, onRemove = { removingFromRail = true; removing = it }, asking = removing?.alias.takeIf { removingFromRail }, onCancelRemove = { removing = null }, onRemoveNow = removeNow, wide = namesKept && namesInline, toggle = toggleNames) }
+                    Column(Modifier.weight(1f).fillMaxHeight()) {
+                        if (chrome) DsTheme { ShellTabsBar(data, tab, openTab, callbacks) }
+                        Box(Modifier.fillMaxWidth().weight(1f)) { content(); overlay() }
                     }
-                    var flashing by remember { mutableStateOf(false) }
-                    LaunchedEffect(flashAt) {
-                        if (flashAt == 0L) return@LaunchedEffect
-                        flashing = true
-                        kotlinx.coroutines.delay(3500)
-                        flashing = false
-                    }
-                    androidx.compose.animation.AnimatedContent(
-                        targetState = flashing,
-                        transitionSpec = {
-                            (androidx.compose.animation.slideInVertically { it } + androidx.compose.animation.fadeIn())
-                                .togetherWith(androidx.compose.animation.slideOutVertically { -it } + androidx.compose.animation.fadeOut())
-                        },
-                        label = "inbox-flash",
-                    ) { now ->
-                        if (now) NewMessageFlash(callbacks.onInbox)
-                        else Text(
-                            data.project?.name ?: "No project",
-                            style = CrundiType.Body.copy(color = CrundiColors.TextSecondary),
-                            maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false,
-                            modifier = Modifier.clickable(onClick = onMenu),
-                        )
-                    }
-                },
-                right = { compact -> TopBarRight(data, callbacks, compact) },
+                }
+            }
+        }
+
+        // Under 1024 the names list lies over the workbench, below the top bar.
+        if (!phone && chrome && namesOver && !namesInline) DsTheme {
+            BackHandler { namesOver = false }
+            val catch = remember { MutableInteractionSource() }
+            Box(Modifier.fillMaxSize().padding(top = DsDimens.TopBar).clickable(interactionSource = catch, indication = null, onClickLabel = "Hide project names") { namesOver = false })
+            ExpandedNames(
+                data, callbacks, onMenu = { openMenu(it, true) }, menuFor = menuFor?.alias.takeIf { sheet == ShellSheet.ProjectMenu }, onCloseMenu = { sheet = null },
+                onRemove = { removingFromRail = true; removing = it }, asking = removing?.alias.takeIf { removingFromRail }, onCancelRemove = { removing = null }, onRemoveNow = removeNow,
+                toggle = toggleNames, onProject = { namesOver = false; callbacks.onProject(it) },
+                modifier = Modifier.padding(top = DsDimens.TopBar),
             )
         }
-        CrundiDivider(strong = true)
+
+        // The phone's sheets (the desktop shell's menus are anchored where they open, above).
+        if (phone) DsTheme {
+            when (sheet) {
+                ShellSheet.Projects -> ProjectsSheet(data, callbacks, onDismiss = { sheet = null }, onMenu = { openMenu(it, false) })
+                ShellSheet.ProjectMenu -> menuFor?.let { m ->
+                    data.projects.firstOrNull { it.alias == m.alias }?.let { p ->
+                        DsBottomSheet(onDismiss = { sheet = null }, title = p.name) {
+                            ProjectMenuRows(p, data, sheetRows = true, fromRail = false, callbacks = callbacks, onClose = { sheet = null }, onRemove = { removing = it })
+                        }
+                    }
+                }
+                ShellSheet.More -> MoreSheet(data, openTab, callbacks, onDismiss = { sheet = null }, onConnection = { sheet = ShellSheet.Connection })
+                ShellSheet.Connection -> ConnectionSheet(data, onDismiss = { sheet = null })
+                else -> Unit
+            }
+        }
+        if (phone) removing?.let { p -> DsTheme { RemoveProjectSheet(p, onCancel = { removing = null }, onRemove = { removeNow(p) }) } }
     }
 }
 
-/** The right of the top bar: the usage badge ("2m ago", or its icon alone when [compact]), Panels, approvals, the connection dot. */
+// ─── Top bars ───
+
+/**
+ * The phone's top bar (3.8), 48: the mark, "crundi /" (from 380 wide), Project ▾ (the project sheet), the two
+ * meters stacked, Things waiting on you (while any), and the connection dot without its word. The reconnect
+ * line at its foot.
+ */
 @Composable
-private fun TopBarRight(data: ShellData, callbacks: ShellCallbacks, compact: Boolean) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        data.usage?.takeIf { it.fetchedAt > 0 }?.let { u ->
-            Row(
-                Modifier.clip(RoundedCornerShape(12.dp)).background(Color(0x26949FB8)).clickable(onClickLabel = "Usage, updated " + fmtAgo(u.fetchedAt), onClick = callbacks.onUsage)
-                    .padding(horizontal = if (compact) 6.dp else 9.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                CrundiIcon("bar-chart", size = 13.dp, tint = CrundiColors.TextSecondary)
-                if (!compact) Text(fmtAgo(u.fetchedAt), style = CrundiType.Badge.copy(fontSize = 11.sp), maxLines = 1)
-            }
+private fun PhoneTopBar(data: ShellData, callbacks: ShellCallbacks, onSwitcher: () -> Unit, onConnection: () -> Unit) {
+    val width = LocalConfiguration.current.screenWidthDp
+    Box(Modifier.fillMaxWidth().height(DsDimens.TopBarPhone).background(DsColors.Bg0).hairlineBelow()) {
+        Row(Modifier.fillMaxSize().padding(end = DsDimens.S1), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.width(DsDimens.TopBarPhone), contentAlignment = Alignment.Center) { ShellMark(callbacks.onVoice) }
+            if (width >= WORDMARK_FROM) Wordmark()
+            // The name takes all the room the bar leaves and truncates last (P10).
+            Box(Modifier.weight(1f)) { ProjectSwitcher(data, onSwitcher, phone = true, onInbox = callbacks.onInbox) }
+            // The phone's stacked pair: short labels, no word or reset (3.8).
+            Meters(data, callbacks.onUsage, compact = true, word = false, short = true, staleWords = false)
+            if (data.approvals > 0) DsIconButton("shield", "Things waiting on you", callbacks.onApprovals, count = data.approvals, modifier = Modifier.miniTarget("top", "bell"))
+            DsConnection(connState(data.connection), onConnection, word = false)
         }
-        // The voice assistant, one tap away (as the web's top-bar mic).
-        callbacks.onVoice?.let { open ->
-            // Cru's mark, bare: no outline, no background.
-            Box(
-                Modifier.height(32.dp).clip(Dimens.ShapeSm).clickable(onClickLabel = "Talk to Cru", onClick = open)
-                    .semantics { contentDescription = "Talk to Cru" }.padding(horizontal = 2.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                mv.obitech.crundi.voice.CruIcon(24.dp)
-                // Cru said something nobody heard: a red dot until the chat view is opened.
-                val unread by mv.obitech.crundi.voice.CruUnread.count.collectAsState()
-                if (unread > 0) Box(Modifier.align(Alignment.TopEnd).size(8.dp).clip(CircleShape).background(CrundiColors.Red).semantics { contentDescription = "Cru has $unread unheard" })
-            }
-        }
-        if (data.panels > 0) TopBarAct("panel", "Panels", data.panels.toString(), false, callbacks.onPanels)
-        if (data.approvals > 0) TopBarAct("shield-alert", "Things waiting on you", data.approvals.toString(), true, callbacks.onApprovals, Modifier.miniTarget("top", "bell"))
-        ConnectionDot(data.connection)
+        ShellReconnect(data.connection, Modifier.align(Alignment.BottomStart))
     }
 }
 
 /**
- * The top bar's row, laid out as the web's mobile bar is: the left group, the
- * project name, the right group at the end. The name keeps 56dp (the web's
- * min-width), or all of itself when that is shorter, and ellipsises only past
- * that; when the right group would squeeze it below that, the right group's
- * compact form (the usage badge as its icon alone) is used instead.
+ * The desktop shell's top bar (3.1), 44: the mark over the rail, "crundi / Project ▾", the jump search (from
+ * 1180 wide), the widget chips, Telegram offline, Things waiting on you, the meters and the connection after a
+ * hairline. Only the search goes by the window's width (under 1180). Everything else stays while it fits, and
+ * when the row does not fit beside the name's least it folds by fit, in one order for both clients (F243, F246):
+ * (a) the chips into "Widgets n", (b) the meters' pace word and reset ("last known" stays in words), (c) the
+ * phone's stacked pair ("last known" still in words after it), (d) the connection's word, (e) the Telegram pill
+ * (its menu still says it), and last of all (f) a stale sample's "last known" into the dot (F330). The name
+ * keeps its least with its chevron; nothing is placed past the window's edge or over the name.
  */
 @Composable
-private fun TopBarRow(modifier: Modifier, left: @Composable () -> Unit, name: @Composable () -> Unit, right: @Composable (Boolean) -> Unit) {
-    Layout(
-        contents = listOf(left, name, { right(false) }, { right(true) }),
-        modifier = modifier,
-    ) { (l, n, rFull, rCompact), c ->
-        val gap = 8.dp.roundToPx()
-        val loose = Constraints(maxHeight = c.maxHeight)
-        val lp = l.first().measure(loose)
-        val full = rFull.first().measure(loose)
-        val compact = rCompact.first().measure(loose)
-        val nameWant = n.first().maxIntrinsicWidth(c.maxHeight)
-        val need = minOf(nameWant, 56.dp.roundToPx())
-        val roomFor = { r: androidx.compose.ui.layout.Placeable -> c.maxWidth - lp.width - gap - gap - r.width }
-        val rp = if (roomFor(full) >= need) full else compact
-        val nameW = minOf(nameWant, roomFor(rp)).coerceAtLeast(minOf(need, maxOf(0, c.maxWidth - lp.width - gap)))
-        val np = n.first().measure(Constraints(minWidth = 0, maxWidth = nameW.coerceAtLeast(0), maxHeight = c.maxHeight))
-        layout(c.maxWidth, c.maxHeight) {
-            val cy = { h: Int -> (c.maxHeight - h) / 2 }
-            lp.place(0, cy(lp.height))
-            np.place(lp.width + gap, cy(np.height))
-            rp.place(c.maxWidth - rp.width, cy(rp.height))
+private fun DesktopTopBar(
+    data: ShellData,
+    callbacks: ShellCallbacks,
+    switcherOpen: Boolean,
+    onSwitcher: () -> Unit,
+    onConnection: () -> Unit,
+    connectionOpen: Boolean,
+    onCloseConnection: () -> Unit,
+    switcherMenu: @Composable () -> Unit,
+) {
+    val width = LocalConfiguration.current.screenWidthDp
+    Box(Modifier.fillMaxWidth().height(DsDimens.TopBar).background(DsColors.Bg0).hairlineBelow()) {
+        // The right side folds by fit only, the one rule both clients follow (F243, F246; the web's shlTopFit):
+        // every chip, the pace word and reset, the full labels and the connection's word stay while they fit. Only
+        // the search goes by the window's width (under 1180).
+        SubcomposeLayout(Modifier.fillMaxSize().padding(end = DsDimens.S2)) { c ->
+            val gap = DsDimens.S2.roundToPx()
+            val loose = Constraints(maxHeight = c.maxHeight)
+            val left = subcompose("left") {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
+                    Box(Modifier.width(DsDimens.Rail), contentAlignment = Alignment.Center) { ShellMark(callbacks.onVoice) }
+                    Wordmark()
+                }
+            }.first().measure(loose)
+            // The connection is measured both ways (with its word, the dot alone) by plain probes, and composed for
+            // real once, with its menu, in the form chosen (F183).
+            val connWord = subcompose("conn-word") { ConnEnd(data, word = true) }.first().measure(loose).width
+            val connDot = subcompose("conn-dot") { ConnEnd(data, word = false) }.first().measure(loose).width
+            val nameM = subcompose("name") {
+                Box {
+                    ProjectSwitcher(data, onSwitcher, open = switcherOpen, phone = false, onInbox = callbacks.onInbox)
+                    switcherMenu()
+                }
+            }.first()
+            val nameWant = nameM.maxIntrinsicWidth(c.maxHeight)
+            val keep = minOf(nameWant, NAME_KEEP.roundToPx())
+            // All of it while it fits; when it does not fit beside the name's least, it folds in one order, only as
+            // far as needed (F243, the Director's rule): (a) every widget chip into "Widgets n", (b) the meters' pace
+            // word and reset ("last known" stays in words), (c) the phone's stacked pair ("last known" still in words
+            // after it), (d) the connection's word (the dot stays), (e) the Telegram pill, and only then (f) "last
+            // known" into the stale dot. Nothing is ever placed past the window's edge.
+            val all = data.chips.size
+            val forms = listOf(
+                TopRest(all, true, stacked = false, connWord = true),
+                TopRest(0, true, stacked = false, connWord = true),
+                TopRest(0, false, stacked = false, connWord = true),
+                TopRest(0, false, stacked = true, connWord = true),
+                TopRest(0, false, stacked = true, connWord = false),
+                // Past the rule's last step only with the Telegram pill up: the pill goes (the connection's menu says it).
+                TopRest(0, false, stacked = true, connWord = false, telegram = false),
+                // Last of all, only when even that does not fit, a stale sample's "last known" gives way to the dot (F330).
+                TopRest(0, false, stacked = true, connWord = false, telegram = false, staleWords = false),
+            ).distinct()
+            var rest: Placeable? = null
+            var form = forms.last()
+            for ((i, f) in forms.withIndex()) {
+                val p = subcompose("rest-$i") {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
+                        if (data.chips.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(DsDimens.S1 + DsDimens.S05)) {
+                            for (ch in data.chips.take(f.chips)) TopChip(ch) { callbacks.onChip(ch.id) }
+                        }
+                        if (data.chips.size > f.chips) ChipFold(data.chips, data.chips.size - f.chips, callbacks.onChip)
+                        if (f.telegram) data.telegram?.takeIf { it.configured && !it.connected }?.let { TelegramPill() }
+                        if (data.approvals > 0) DsIconButton("shield", "Things waiting on you", callbacks.onApprovals, count = data.approvals, modifier = Modifier.miniTarget("top", "bell"))
+                        Meters(data, callbacks.onUsage, compact = f.stacked, word = f.word, short = false, staleWords = f.staleWords)
+                    }
+                }.first().measure(loose)
+                rest = p; form = f
+                val connW = if (f.connWord) connWord else connDot
+                if (c.maxWidth - left.width - p.width - connW - 3 * gap >= keep) break
+            }
+            val chosen = form
+            val conn = subcompose("conn") {
+                Box {
+                    ConnEnd(data, word = chosen.connWord, onClick = onConnection, open = connectionOpen)
+                    DsMenu(connectionOpen, onCloseConnection, title = "Connection", description = listOfNotNull(connWords(data), telegramLine(data)).joinToString("\n"), alignEnd = true) {}
+                }
+            }.first().measure(loose)
+            val restP = rest!!
+            val rightW = restP.width + gap + conn.width
+            val room = (c.maxWidth - left.width - rightW - 2 * gap).coerceAtLeast(0)
+            // From 1180 the jump search sits after the name (the web's .shl-search: 160 to 320, S4 before it). It
+            // shows while the name keeps its least (picture, a few letters, the caret) beside it.
+            val searchGap = DsDimens.S4.roundToPx()
+            val searchNeed = SEARCH_MIN.roundToPx() + searchGap
+            val withSearch = width >= SEARCH_FROM && room >= keep + searchNeed
+            // The name takes the room left and truncates, never below its least (the web's .shl-proj__n min-width).
+            // Past the last fold (only a very full bar at 641) the name gives up its least rather than lie under the right side.
+            val nameW = maxOf(minOf(keep, room), if (withSearch) minOf(nameWant, room - searchNeed) else minOf(nameWant, room))
+            val name = nameM.measure(Constraints(maxWidth = nameW, maxHeight = c.maxHeight))
+            val searchW = if (withSearch) minOf(SEARCH_MAX.roundToPx(), room - name.width - searchGap) else 0
+            val jump = if (withSearch) subcompose("search") { JumpSearch(callbacks.onJump, Modifier) }.first()
+                .measure(Constraints.fixed(searchW, c.maxHeight).copy(minHeight = 0)) else null
+            layout(c.maxWidth, c.maxHeight) {
+                fun cy(h: Int) = (c.maxHeight - h) / 2
+                left.place(0, cy(left.height))
+                name.place(left.width + gap, cy(name.height))
+                jump?.place(left.width + gap + name.width + searchGap, cy(jump.height))
+                // The connection at the bar's end; the rest just before it.
+                conn.place(c.maxWidth - conn.width, cy(conn.height))
+                restP.place(c.maxWidth - conn.width - gap - restP.width, cy(restP.height))
+            }
         }
+        ShellReconnect(data.connection, Modifier.align(Alignment.BottomStart))
     }
 }
 
-/** A project's own icon (from the server), small and rounded. */
+/** "crundi" in 13 / 500, then "/" in --t3. Its server is said in the connection sheet. */
 @Composable
-fun ProjectIcon(path: String, size: androidx.compose.ui.unit.Dp) {
-    val img = mv.obitech.crundi.api.rememberServerImage(path, 96)
-    if (img != null) Image(img, contentDescription = null, modifier = Modifier.size(size).clip(RoundedCornerShape(5.dp)))
+private fun Wordmark() {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S1 + DsDimens.S05)) {
+        Text("crundi", style = DsType.Label, maxLines = 1, softWrap = false)
+        Text("/", style = DsType.Label.copy(color = DsColors.T3), maxLines = 1, softWrap = false)
+    }
 }
 
-/** .topbar-act: a small bordered button with an icon and a count (approvals: yellow). */
+/**
+ * The mark (Brand and Cru): the still Crundi head, 26 in a 36 target, opening Cru. A 6 sky dot at its top
+ * right, ringed in --bg0, while Cru has something unheard; the count is in its label ("Cru, 2 unheard"). With
+ * no voice assistant on the server it is the logo alone. Mini still walks out of it (miniLogo) until phase 5.
+ * Still at rest: no blink loop (section 5).
+ */
 @Composable
-private fun TopBarAct(icon: String, description: String, count: String, warn: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val c = if (warn) CrundiColors.Yellow else CrundiColors.TextSecondary
-    Row(
-        modifier.clip(Dimens.ShapeSm).border(Dimens.Hairline, if (warn) CrundiColors.Yellow else CrundiColors.Border, Dimens.ShapeSm)
-            .clickable(onClickLabel = description, onClick = onClick).padding(horizontal = 6.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
+private fun ShellMark(onVoice: (() -> Unit)?) {
+    val unread by CruUnread.count.collectAsState()
+    val label = if (unread > 0) "Cru, $unread unheard" else "Talk to Cru"
+    val src = remember { MutableInteractionSource() }
+    val pressed by src.collectIsPressedAsState()
+    val focused by src.collectIsFocusedAsState()
+    Box(
+        Modifier
+            .size(MARK_TARGET)
+            .background(if (pressed) DsColors.Pressed else Color.Transparent, DsDimens.ShapeCtl)
+            .then(
+                if (onVoice != null) Modifier.clickable(interactionSource = src, indication = null, role = Role.Button, onClickLabel = label, onClick = onVoice)
+                    .semantics { contentDescription = label }
+                else Modifier.semantics { contentDescription = "Crundi" },
+            ),
+        contentAlignment = Alignment.Center,
     ) {
-        CrundiIcon(icon, size = 15.dp, tint = c, contentDescription = description)
-        Text(
-            count, style = CrundiType.Meta.copy(fontFamily = CrundiType.Sans, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = if (warn) Color(0xFF1A1A1A) else CrundiColors.TextPrimary),
-            modifier = Modifier.clip(RoundedCornerShape(99.dp)).background(if (warn) CrundiColors.Yellow else CrundiColors.BgTertiary).padding(horizontal = 5.dp),
+        RobotHead(Modifier.miniLogo(), size = MARK_HEAD, motion = MarkMotion.Still)
+        if (unread > 0 && onVoice != null) Box(
+            Modifier.align(Alignment.TopEnd).offset(x = -DsDimens.S1, y = DsDimens.S1)
+                .size(DsDimens.Dot + DsDimens.S05 * 2).background(DsColors.Bg0, CircleShape).padding(DsDimens.S05)
+                .background(DsColors.CruListen, CircleShape),
         )
+        if (focused) Box(Modifier.matchParentSizeRing())
     }
 }
 
-/** The connection badge collapsed to its dot, as on a phone. */
+private fun Modifier.matchParentSizeRing(): Modifier = this.fillMaxSize().drawBehind {
+    drawRoundRect(DsColors.Accent, style = Stroke(DsDimens.FocusWidth.toPx()), cornerRadius = CornerRadius(DsDimens.RCtl.toPx()))
+}
+
+/**
+ * Project ▾: the picture at 16, the name (truncating, never under 36, P10) and a chevron. A new inbox message
+ * puts its first line in the name's place for 3.5 s, once (no pulse, no loop), and a tap then opens the
+ * Inbox (3.1, Q9a; as the web's).
+ */
 @Composable
-fun ConnectionDot(c: Connection) {
-    val (fg, bg) = when (c) {
-        Connection.Connected -> CrundiColors.Green to CrundiColors.GreenDim
-        Connection.Reconnecting -> CrundiColors.Yellow to CrundiColors.YellowDim
-        else -> CrundiColors.Red to CrundiColors.RedDim
+private fun ProjectSwitcher(data: ShellData, onClick: () -> Unit, modifier: Modifier = Modifier, open: Boolean = false, phone: Boolean, onInbox: () -> Unit = {}) {
+    var lastUnread by remember { mutableStateOf(data.inboxUnread) }
+    var flashAt by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(data.inboxUnread) {
+        if (data.hasInbox && data.inboxUnread > lastUnread) flashAt = System.nanoTime()
+        lastUnread = data.inboxUnread
     }
-    Box(Modifier.size(22.dp).clip(CircleShape).background(bg), contentAlignment = Alignment.Center) {
-        Box(Modifier.size(10.dp).clip(CircleShape).background(fg))
+    var flashing by remember { mutableStateOf(false) }
+    LaunchedEffect(flashAt) {
+        if (flashAt == 0L) return@LaunchedEffect
+        flashing = true
+        delay(FLASH_MS)
+        flashing = false
+    }
+    if (flashing) { NewMessageFlash(onInbox = onInbox, line = data.inboxLatest); return }
+    val src = remember { MutableInteractionSource() }
+    val pressed by src.collectIsPressedAsState()
+    val p = data.project
+    Row(
+        modifier
+            .heightIn(min = DsDimens.HSm)
+            .background(if (pressed || open) DsColors.Pressed else Color.Transparent, DsDimens.ShapeCtl)
+            .clickable(interactionSource = src, indication = null, role = Role.Button, onClickLabel = if (phone) "Projects" else "Switch project", onClick = onClick)
+            .padding(horizontal = DsDimens.S1 + DsDimens.S05),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(DsDimens.S1 + DsDimens.S05),
+    ) {
+        if (p != null) DsProjectPicture(p.icon, dsProjectLetters(p.name), DsPicSize.S16)
+        Text(
+            p?.name ?: "No project",
+            style = DsType.Label.copy(color = if (p == null) DsColors.T2 else DsColors.T1),
+            maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false).widthIn(min = NAME_MIN),
+        )
+        DsIcon("chevron-down", Modifier.testTag("shl-proj-chevron"), size = DsDimens.IconBtn, tint = DsColors.T3)
+    }
+}
+
+/** The jump search (desktop, from 1180): a 28 field-like button, `search`, the hint, and "Ctrl K". */
+@Composable
+private fun JumpSearch(onJump: () -> Unit, modifier: Modifier) {
+    val src = remember { MutableInteractionSource() }
+    val pressed by src.collectIsPressedAsState()
+    Row(
+        modifier
+            .heightIn(min = DsDimens.HSm)
+            .background(if (pressed) DsColors.Pressed else DsColors.Bg1, DsDimens.ShapeCtl)
+            .border1()
+            .clickable(interactionSource = src, indication = null, role = Role.Button, onClickLabel = "Jump to", onClick = onJump)
+            .padding(horizontal = DsDimens.S2),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(DsDimens.S2),
+    ) {
+        DsIcon("search", size = DsDimens.IconBtn, tint = DsColors.T3)
+        Text("Jump to a panel, card or chat", style = DsType.Meta, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        DsKeycap("Ctrl K")
+    }
+}
+
+private fun Modifier.border1(): Modifier = this.then(Modifier.drawBehind {
+    val w = DsDimens.Hairline.toPx()
+    drawRoundRect(DsColors.Line, topLeft = Offset(w / 2, w / 2), size = Size(size.width - w, size.height - w), cornerRadius = CornerRadius(DsDimens.RCtl.toPx()), style = Stroke(w))
+})
+
+/** A form of the desktop top bar's right side: how many chips show, the meters' word, the stacked pair, the connection's word, the Telegram pill. */
+private data class TopRest(val chips: Int, val word: Boolean, val stacked: Boolean, val connWord: Boolean, val telegram: Boolean = true, val staleWords: Boolean = true)
+
+/** The bar's end: a hairline, then the connection's dot and (when [word]) its word. */
+@Composable
+private fun ConnEnd(data: ShellData, word: Boolean, onClick: () -> Unit = {}, open: Boolean = false) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
+        Box(Modifier.width(DsDimens.Hairline).height(DsDimens.S5).background(DsColors.Line))
+        DsConnection(connState(data.connection), onClick, word = word, open = open)
     }
 }
 
 /**
- * The usage rows behind the top bar, as the desktop draws them: weekly on top,
- * five-hour below; in each, time gone by (cool) under usage (accent, yellow
- * when ahead of the clock, red near the limit), and their labels at the bars'
- * edges ("wk 61%", the clock and "2h 1m").
+ * A widget chip in the top bar (Q23, the shell's .wg-chip): 28 high, a hairline round it, the panel icon and
+ * the chip's label in --t3, its value in mono --t1, "approve" while the panel waits for the person; at most
+ * 260 wide. A tap opens its panel.
  */
 @Composable
-private fun UsageBackdrop(u: UsageGlance, modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
-            UsageBar(u.weekUsed, u.weekElapsed, Modifier.weight(1f).miniTarget("top", "week"))
-            Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0x0DFFFFFF)))
-            UsageBar(u.fiveHourUsed, u.fiveHourElapsed, Modifier.weight(1f).miniTarget("top", "five"))
-        }
-        // The labels sit in the 10dp bands along the bar's top and bottom
-        // edges. Every chip, the name and the buttons are at most 26dp tall
-        // and centred, so nothing in the bar can reach those bands: the
-        // labels never cover a chip or the project name.
-        UsageLabels("wk", u.weekUsed, u.weekElapsed, u.weekResetsAt, Modifier.align(Alignment.TopStart).padding(top = 0.5.dp))
-        UsageLabels("5h", u.fiveHourUsed, u.fiveHourElapsed, u.fiveHourResetsAt, Modifier.align(Alignment.BottomStart).padding(bottom = 0.5.dp))
+private fun TopChip(c: ShellChip, onClick: () -> Unit) {
+    val src = remember { MutableInteractionSource() }
+    val pressed by src.collectIsPressedAsState()
+    Row(
+        Modifier.widthIn(max = DsDimens.TopChipMaxW).heightIn(min = DsDimens.HSm).background(if (pressed) DsColors.Bg2 else Color.Transparent, DsDimens.ShapeCtl).border1()
+            .clickable(interactionSource = src, indication = null, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = listOf(c.title, c.value).filter { it.isNotEmpty() }.joinToString(": ") + if (c.approve) " (waiting for your approval)" else "" }
+            .padding(horizontal = DsDimens.S3),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(DsDimens.S1 + DsDimens.S05),
+    ) {
+        DsIcon("panel", size = DsDimens.IconRow, tint = DsColors.T3)
+        Text(c.label, style = DsType.Meta, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        if (c.value.isNotEmpty()) Text(c.value, style = DsType.Meta.merge(DsType.Figures).copy(color = DsColors.T1), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+        if (c.approve) Text("approve", style = DsType.Pill.copy(color = DsColors.Warn), maxLines = 1, softWrap = false)
     }
 }
 
-/** One usage row's bars: time gone by (cool) under usage (accent, yellow when ahead of the clock, red near the limit). */
+/** The chips the top bar has no room for, folded into one (Q23, .shl-chipfold): an idle dot, "Widgets", how many; it opens a menu of them. */
 @Composable
-private fun UsageBar(used: Float, elapsed: Float, modifier: Modifier) {
-    val usedC = used.coerceIn(0f, 1f); val timeC = elapsed.coerceIn(0f, 1f)
-    Box(modifier.fillMaxWidth().drawBehind {
-        drawRect(Color(0x297DAAFF), size = Size(size.width * timeC, size.height))
-        // Usage keeps one colour throughout, as on the web: nothing is wrong
-        // at 95% used with 96% of the window gone. Only the slice where usage
-        // runs ahead of the clock is marked, a gradient from faint to strong,
-        // amber when just ahead turning red by 25 points ahead (overPaceFill).
-        drawRect(Color(0x386366F1), size = Size(size.width * usedC, size.height))
-        val gap = usedC - timeC
-        if (gap > 0f) {
-            val t = (gap * 100f / 25f).coerceIn(0f, 1f)
-            val c = Color(
-                red = (245 + (239 - 245) * t) / 255f, green = (158 + (68 - 158) * t) / 255f, blue = (11 + (68 - 11) * t) / 255f,
+private fun ChipFold(chips: List<ShellChip>, folded: Int, onChip: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val src = remember { MutableInteractionSource() }
+    val pressed by src.collectIsPressedAsState()
+    Box {
+        Row(
+            Modifier.heightIn(min = DsDimens.HSm).background(if (open) DsColors.Bg3 else if (pressed) DsColors.Bg2 else Color.Transparent, DsDimens.ShapeCtl).border1()
+                .clickable(interactionSource = src, indication = null, role = Role.Button, onClickLabel = "Widgets", onClick = { open = true })
+                .padding(horizontal = DsDimens.S3),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(DsDimens.S1 + DsDimens.S05),
+        ) {
+            DsStatusDot(DsDotKind.Idle)
+            Text("Widgets", style = DsType.Meta, maxLines = 1, softWrap = false)
+            Text(folded.toString(), style = DsType.Meta.merge(DsType.Figures).copy(color = DsColors.T1), maxLines = 1, softWrap = false)
+        }
+        DsMenu(open, { open = false }, title = "Widgets", alignEnd = true) {
+            for (c in chips) DsMenuItem(c.title, { open = false; onChip(c.id) }, tick = false, icon = "panel")
+        }
+    }
+}
+
+/** "Telegram offline" (Q8): a --warn pill, only while a bot is set up and not connected. */
+@Composable
+private fun TelegramPill() {
+    Box(
+        Modifier.heightIn(min = DsDimens.HPill).background(DsColors.WarnDim, DsDimens.ShapePill).padding(horizontal = DsDimens.PillPadH)
+            .semantics { contentDescription = "Telegram offline" },
+        contentAlignment = Alignment.Center,
+    ) { Text("Telegram offline", style = DsType.Pill.copy(color = DsColors.Warn), maxLines = 1, softWrap = false) }
+}
+
+/** The two meters, worked out at the sample's arrival (rule 2), with the top bar's folds. */
+@Composable
+private fun Meters(data: ShellData, onUsage: () -> Unit, compact: Boolean, word: Boolean, short: Boolean, staleWords: Boolean) {
+    val u = data.usage
+    val (five, week) = meterData(u)
+    DsMeters(
+        five, week, onUsage,
+        modifier = Modifier.miniTarget("top", "week"),
+        compact = compact,
+        short = short,
+        word = word,
+        reset = word,
+        weekRemaining = u?.let { Pacing.remaining(it.weekResetsAt, it.arrivedAt) }.orEmpty(),
+        stale = u?.stale == true,
+        staleWords = staleWords,
+        reason = if (u == null) "no usage has come from the server yet" else null,
+    )
+}
+
+/** The two meters' data from the glance: a window the server did not send is null (drawn empty, "unknown"). */
+fun meterData(u: UsageGlance?): Pair<DsMeterData?, DsMeterData?> {
+    if (u == null) return null to null
+    val five = if (u.hasFiveHour) DsMeterData(DsMeterKind.FiveHours, Pacing.pace(u.fiveHourUsed * 100.0, u.fiveHourResetsAt, Pacing.FIVE_HOURS_MS, u.arrivedAt)) else null
+    val week = if (u.hasWeek) DsMeterData(DsMeterKind.Week, Pacing.pace(u.weekUsed * 100.0, u.weekResetsAt, Pacing.WEEK_MS, u.arrivedAt)) else null
+    return five to week
+}
+
+private fun connState(c: Connection): DsConnState = when (c) {
+    Connection.Connected -> DsConnState.Connected
+    Connection.Reconnecting -> DsConnState.Reconnecting
+    Connection.Offline, Connection.Disconnected -> DsConnState.Offline
+}
+
+/** "Connected to dev.faruhaan.com", or how it is not (the web's shlConnRows). */
+internal fun connWords(data: ShellData): String = when (data.connection) {
+    Connection.Connected -> "Connected to " + data.serverHost
+    Connection.Reconnecting -> "Reconnecting to " + data.serverHost
+    else -> "Not connected to " + data.serverHost
+}
+
+/** "Telegram: @bot" (its name, or "bot") or "Telegram: offline", only while a bot is set up (Q8, the web's shlConnRows). */
+internal fun telegramLine(data: ShellData): String? = data.telegram?.takeIf { it.configured }?.let { t ->
+    if (t.connected) "Telegram: @" + t.username.ifEmpty { "bot" } else "Telegram: offline"
+}
+
+/** The connection sheet (phone), "Connection": the same two lines as the desktop's popover, as lines to read, not rows to press. */
+@Composable
+private fun ConnectionSheet(data: ShellData, onDismiss: () -> Unit) {
+    DsBottomSheet(onDismiss = onDismiss, title = "Connection") {
+        DsSheetInfo(connWords(data))
+        telegramLine(data)?.let { DsSheetInfo(it) }
+    }
+}
+
+/**
+ * The reconnect line (3.11) at the top bar's foot, with today's words and timings: nothing for the first 1.2 s
+ * of a drop (a blip shows nothing), then "Reconnecting" sweeping, "Still trying. Crundi may be restarting, or the
+ * network may be down." 9 s later, still red "This device is offline." when the phone has no network, and once
+ * back "Connected again." in green for 1.7 s, then nothing.
+ */
+@Composable
+private fun ShellReconnect(connection: Connection, modifier: Modifier) {
+    var shown by remember { mutableStateOf<DsReconnect>(DsReconnect.Hidden) }
+    var words by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(connection) {
+        if (connection == Connection.Connected) {
+            if (shown != DsReconnect.Hidden) {
+                shown = DsReconnect.Back; words = "Connected again."
+                delay(BACK_MS)
+                shown = DsReconnect.Hidden; words = null
+            }
+        } else {
+            if (shown == DsReconnect.Hidden || shown == DsReconnect.Back) delay(SHOW_AFTER_MS)
+            if (connection == Connection.Offline) { shown = DsReconnect.Off; words = "This device is offline." }
+            else {
+                shown = DsReconnect.Busy; words = "Reconnecting"
+                delay(SLOW_AFTER_MS)
+                words = "Still trying. Crundi may be restarting, or the network may be down."
+            }
+        }
+    }
+    DsReconnectLine(shown, modifier, words)
+}
+
+// ─── Project rail and its expanded list (desktop shell) ───
+
+/**
+ * The rail (3.3): a square per project in the person's order (picture or letters, the status dot by Q4), the
+ * add square, and at the foot App settings, the names toggle and Inbox with its count. Long press opens the
+ * project menu. The names toggle widens it to the 240 list (Q3), remembered on this device; the list's rows
+ * carry the marks and a grip to drag them into a new order.
+ */
+@Composable
+private fun ShellRail(
+    data: ShellData,
+    callbacks: ShellCallbacks,
+    onMenu: (String) -> Unit,
+    menuFor: String?,
+    onCloseMenu: () -> Unit,
+    onRemove: (ProjectSummary) -> Unit,
+    asking: String? = null,
+    onCancelRemove: () -> Unit = {},
+    onRemoveNow: (ProjectSummary) -> Unit = {},
+    /** The names list in the rail's place (from 1024; under it the list overlays the workbench, drawn by the scaffold). */
+    wide: Boolean = false,
+    toggle: () -> Unit = {},
+) {
+    if (wide) {
+        ExpandedNames(data, callbacks, onMenu, menuFor, onCloseMenu, onRemove, asking, onCancelRemove, onRemoveNow, toggle, onProject = callbacks.onProject)
+        return
+    }
+    DsRail(foot = {
+        DsRailFootButton("settings", "App settings", callbacks.onAppSettings)
+        DsRailFootButton("chevrons-left", "Show project names", toggle, iconModifier = Modifier.rotate(180f))
+        if (data.hasInbox) DsRailFootButton("mail", "Inbox", callbacks.onInbox, count = data.inboxUnread)
+    }) {
+        // Hold a square and move to drag it into a new order (3.3): it follows the finger and a 2 --t1 line shows
+        // where it will land; let go to put it there. A hold without moving opens its menu, as before.
+        // One order for the rail's life (a gesture under way keeps reading this same state), set from the
+        // server's list whenever it changes, or a new order could not be saved, while nothing is held (F178).
+        var order by remember { mutableStateOf(data.projects) }
+        var held by remember { mutableStateOf<String?>(null) }
+        val serverOrder by rememberUpdatedState(data.projects)
+        LaunchedEffect(data.projects, callbacks.reorderReset) { if (held == null) order = data.projects }
+        var moving by remember { mutableStateOf(false) }
+        var dy by remember { mutableFloatStateOf(0f) }
+        val density = LocalDensity.current
+        val pitch = with(density) { (DsDimens.RailItem + DsDimens.RailGap).toPx() }
+        val from = order.indexOfFirst { it.alias == held }
+        val to = if (moving && from >= 0) railDropAt(from, dy, pitch, order.size) else -1
+        for ((i, p) in order.withIndex()) Box(
+            Modifier
+                .zIndex(if (p.alias == held) 1f else 0f)
+                .graphicsLayer { translationY = if (moving && p.alias == held) dy else 0f; shadowElevation = if (moving && p.alias == held) 8f else 0f }
+                .drawBehind {
+                    // The drop line, in the gap on the side the square will land.
+                    if (to >= 0 && to != from && i == to) {
+                        val gap = DsDimens.RailGap.toPx()
+                        val y = if (to < from) -gap / 2 else size.height + gap / 2
+                        val inset = DsDimens.S2.toPx()
+                        drawLine(DsColors.T1, Offset(inset, y), Offset(size.width - inset, y), DsDimens.DropLine.toPx())
+                    }
+                }
+                .holdToDrag(
+                    p.alias,
+                    onHold = { held = p.alias; moving = false; dy = 0f },
+                    onMove = { d -> moving = true; dy += d },
+                    onDrop = {
+                        val i0 = order.indexOfFirst { it.alias == held }
+                        if (!moving) { held = null; onMenu(p.alias) }
+                        else {
+                            val j = if (i0 >= 0) railDropAt(i0, dy, pitch, order.size) else i0
+                            if (i0 >= 0 && j != i0) {
+                                order = order.toMutableList().apply { add(j, removeAt(i0)) }
+                                callbacks.onReorder(order.map { it.alias })
+                            }
+                            held = null; moving = false; dy = 0f
+                        }
+                    },
+                    onCancel = { held = null; moving = false; dy = 0f; order = serverOrder },
+                )
+                .semantics { onLongClick(label = "Project menu") { onMenu(p.alias); true } },
+        ) {
+            DsRailItem(
+                dsProjectLetters(p.name), projectSentence(p), p.alias == data.currentProject,
+                onClick = { callbacks.onProject(p.alias) },
+                icon = p.icon, dot = projectDot(p),
             )
-            val x0 = size.width * timeC; val x1 = size.width * usedC
-            drawRect(
-                Brush.horizontalGradient(0f to c.copy(alpha = 0.10f), 0.45f to c.copy(alpha = 0.30f), 1f to c.copy(alpha = 0.58f), startX = x0, endX = x1),
-                topLeft = Offset(x0, 0f), size = Size(x1 - x0, size.height),
-            )
+            ProjectMenu(p, data, menuFor == p.alias, fromRail = true, callbacks, onCloseMenu, onRemove)
+            RemoveProjectAsk(p, asking == p.alias, onCancelRemove) { onRemoveNow(p) }
+        }
+        DsRailAdd(callbacks.onAddProject)
+    }
+}
+
+/**
+ * The rail widened to its names (Q3): the 240 list with the marks and the grips, then the foot (Add project,
+ * App settings, Hide project names, Inbox). In the rail's place from 1024 wide; under it, over the workbench.
+ */
+@Composable
+private fun ExpandedNames(
+    data: ShellData,
+    callbacks: ShellCallbacks,
+    onMenu: (String) -> Unit,
+    menuFor: String?,
+    onCloseMenu: () -> Unit,
+    onRemove: (ProjectSummary) -> Unit,
+    asking: String?,
+    onCancelRemove: () -> Unit,
+    onRemoveNow: (ProjectSummary) -> Unit,
+    toggle: () -> Unit,
+    onProject: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier.width(DsDimens.RailExpanded).fillMaxHeight().background(DsColors.Bg1).hairlineRight().padding(vertical = DsDimens.RailPadV)) {
+        ReorderList(data.projects, rowHeight = DsDimens.RailRow, onReorder = callbacks.onReorder, reset = callbacks.reorderReset, modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = DsDimens.S2)) { p, grip ->
+            Box {
+                ProjectRow(p, p.alias == data.currentProject, small = true, grip = grip, onClick = { onProject(p.alias) }, onLongClick = { onMenu(p.alias) })
+                ProjectMenu(p, data, menuFor == p.alias, fromRail = true, callbacks, onCloseMenu, onRemove)
+                RemoveProjectAsk(p, asking == p.alias, onCancelRemove) { onRemoveNow(p) }
+            }
+        }
+        Row(Modifier.padding(start = DsDimens.S2, top = DsDimens.S2), horizontalArrangement = Arrangement.spacedBy(DsDimens.S1)) {
+            DsRailAdd(callbacks.onAddProject)
+            DsRailFootButton("settings", "App settings", callbacks.onAppSettings)
+            DsRailFootButton("chevrons-left", "Hide project names", toggle)
+            if (data.hasInbox) DsRailFootButton("mail", "Inbox", callbacks.onInbox, count = data.inboxUnread)
+        }
+    }
+}
+
+/** Where a square dragged [dy] from place [from] lands, among [size], at [pitch] apart: to the nearest place. */
+internal fun railDropAt(from: Int, dy: Float, pitch: Float, size: Int): Int =
+    if (size <= 0 || pitch <= 0f) from else (from + (dy / pitch).roundToInt()).coerceIn(0, size - 1)
+
+/**
+ * Hold, then move: a drag that starts only after a long press. A tap, or a move past the slop before the
+ * hold, is left to what is underneath (the square's tap, the rail's scroll). Once held, every move is this
+ * gesture's: [onMove] gets each step past the slop, and [onDrop] is called on letting go (with no move, it is
+ * the hold alone). Nothing runs between gestures.
+ */
+private fun Modifier.holdToDrag(key: Any, onHold: () -> Unit, onMove: (Float) -> Unit, onDrop: () -> Unit, onCancel: () -> Unit): Modifier = composed {
+    // The gesture is keyed on the row alone and runs on; it calls what the last composition gave it (F178).
+    val hold by rememberUpdatedState(onHold)
+    val move by rememberUpdatedState(onMove)
+    val drop by rememberUpdatedState(onDrop)
+    val cancel by rememberUpdatedState(onCancel)
+    holdToDragOn(key, { hold() }, { move(it) }, { drop() }, { cancel() })
+}
+
+private fun Modifier.holdToDragOn(key: Any, onHold: () -> Unit, onMove: (Float) -> Unit, onDrop: () -> Unit, onCancel: () -> Unit): Modifier = pointerInput(key) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        val slop = viewConfiguration.touchSlop
+        var early = false
+        // Each pass waits for the finger's next event (no clock): until it lifts, moves away, or the hold is reached.
+        val waited = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+            while (!early) {
+                val c = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id }
+                if (c == null || !c.pressed || (c.position - down.position).getDistance() > slop) early = true
+            }
+        }
+        if (early || waited != null) return@awaitEachGesture
+        onHold()
+        var total = 0f
+        var moving = false
+        var over = false
+        while (!over) {
+            val c = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id }
+            if (c == null) { onCancel(); over = true; continue }
+            val step = c.positionChange().y
+            c.consume()
+            if (!c.pressed) { onDrop(); over = true; continue }
+            total += step
+            if (!moving && kotlin.math.abs(total) > slop) { moving = true; onMove(total) }
+            else if (moving && step != 0f) onMove(step)
+        }
+    }
+}
+
+/** The project menu (3.3) as a floating menu, anchored where it was opened. */
+@Composable
+private fun ProjectMenu(p: ProjectSummary, data: ShellData, open: Boolean, fromRail: Boolean, callbacks: ShellCallbacks, onClose: () -> Unit, onRemove: (ProjectSummary) -> Unit) {
+    DsMenu(open, onClose, title = p.name, description = projectMarksLine(p)) {
+        ProjectMenuRows(p, data, sheetRows = false, fromRail = fromRail, callbacks = callbacks, onClose = onClose, onRemove = onRemove)
+    }
+}
+
+/**
+ * The project menu's items: Open (from the rail), Icon… (unavailable with the reason on a server without your
+ * own icons), Remove project… (multi mode and a registered project, as the web's canRemove). As a menu on the
+ * desktop shell, as sheet rows on the phone.
+ */
+@Composable
+internal fun ProjectMenuRows(p: ProjectSummary, data: ShellData, sheetRows: Boolean, fromRail: Boolean, callbacks: ShellCallbacks, onClose: () -> Unit, onRemove: (ProjectSummary) -> Unit) {
+    // Icon… only once the server's capabilities are known (F182, both clients): until then it waits, saying so.
+    val icon = iconSupport(data)
+    val iconOk = icon == IconSupport.Yes
+    val iconWhy = when (icon) { IconSupport.Yes -> null; IconSupport.Checking -> ICON_CHECKING; IconSupport.No -> ICON_UNSUPPORTED }
+    val canRemove = data.multiProject && p.registered
+    if (sheetRows) {
+        DsSheetRow("image", "Icon…", { onClose(); callbacks.onProjectIcon(p.alias) }, unavailable = !iconOk, description = iconWhy)
+        if (canRemove) DsSheetRow("trash", "Remove project…", { onClose(); onRemove(p) }, danger = true)
+    } else {
+        if (fromRail && p.alias != data.currentProject) DsMenuItem("Open", { onClose(); callbacks.onProject(p.alias) }, tick = false, icon = "folder")
+        DsMenuItem("Icon…", { onClose(); callbacks.onProjectIcon(p.alias) }, tick = false, unavailable = !iconOk, description = iconWhy, icon = "image")
+        if (canRemove) DsMenuItem("Remove project…", { onClose(); onRemove(p) }, tick = false, danger = true, icon = "trash")
+    }
+}
+
+/** The desktop switcher's items: every project as a choice (picture, name, dot), then the current one's own items, Add project. */
+@Composable
+internal fun SwitcherItems(data: ShellData, callbacks: ShellCallbacks, onClose: () -> Unit, onRemove: (ProjectSummary) -> Unit) {
+    // As the web's shlSwitcher: the project's picture first, its name, its dot at the end; the open one filled.
+    for (p in data.projects) DsMenuItem(
+        p.name, { onClose(); callbacks.onProject(p.alias) }, selected = p.alias == data.currentProject, tick = false,
+        leading = { DsProjectPicture(p.icon, dsProjectLetters(p.name), DsPicSize.S16) },
+        trailing = projectDot(p)?.let { d -> @Composable { DsStatusDot(d.dot, live = d.live) } },
+    )
+    data.project?.let {
+        DsMenuSeparator()
+        ProjectMenuRows(it, data, sheetRows = false, fromRail = false, callbacks = callbacks, onClose = onClose, onRemove = onRemove)
+    }
+    DsMenuSeparator()
+    DsMenuItem("Add project", { onClose(); callbacks.onAddProject() }, tick = false, icon = "plus")
+    // Android only: a phone or tablet can pair with another Crundi (a browser has one server).
+    DsMenuItem("Connect to another server", { onClose(); callbacks.onPairAnother() }, tick = false, icon = "link")
+}
+
+/** Remove project's question, as the web's shlRemoveProject: "Remove Atlas?", "Its files stay where they are.", then Remove and Cancel. */
+private const val REMOVE_SAYS = "Its files stay where they are."
+
+/** The question on the desktop shell: a menu under what opened it. */
+@Composable
+private fun RemoveProjectAsk(p: ProjectSummary, open: Boolean, onCancel: () -> Unit, onRemove: () -> Unit) {
+    DsMenu(open, onCancel, title = "Remove ${p.name}?", description = REMOVE_SAYS) {
+        DsMenuItem("Remove", onRemove, tick = false, danger = true, icon = "trash")
+        DsMenuItem("Cancel", onCancel, tick = false, icon = "x")
+    }
+}
+
+/** The question on the phone: a sheet with Remove (danger) and Cancel. */
+@Composable
+private fun RemoveProjectSheet(p: ProjectSummary, onCancel: () -> Unit, onRemove: () -> Unit) {
+    DsBottomSheet(onDismiss = onCancel, title = "Remove ${p.name}?") {
+        DsSheetInfo(REMOVE_SAYS)
+        DsSheetRow("trash", "Remove", onRemove, danger = true)
+        DsSheetRow("x", "Cancel", onCancel)
+    }
+}
+
+// ─── The phone's project sheet ───
+
+/**
+ * The project sheet (3.4): a 48 row per project (picture, name, dot, the marks; the chosen one on --bg3 with a
+ * tick), each with a grip to drag it into a new order; long press opens its menu. Then Add project, App settings
+ * and Connect to another server.
+ */
+@Composable
+private fun ProjectsSheet(data: ShellData, callbacks: ShellCallbacks, onDismiss: () -> Unit, onMenu: (String) -> Unit) {
+    DsBottomSheet(onDismiss = onDismiss, title = "Projects") {
+        if (data.projects.isEmpty()) Text("No projects yet. Add one below, or ask Claude in a chat.", style = DsType.Desc, modifier = Modifier.padding(DsDimens.S3))
+        ReorderList(data.projects, rowHeight = DsDimens.HRow, onReorder = callbacks.onReorder, reset = callbacks.reorderReset) { p, grip ->
+            ProjectRow(p, p.alias == data.currentProject, small = false, grip = grip, onClick = { onDismiss(); callbacks.onProject(p.alias) }, onLongClick = { onMenu(p.alias) })
+        }
+        DsMenuSeparator()
+        DsSheetRow("plus", "Add project", { onDismiss(); callbacks.onAddProject() })
+        DsSheetRow("settings", "App settings", { onDismiss(); callbacks.onAppSettings() })
+        DsSheetRow("link", "Connect to another server", { onDismiss(); callbacks.onPairAnother() })
+    }
+}
+
+/**
+ * A project's row in the sheet (48) and the expanded list (36): picture, name (truncating), status dot, the
+ * marks (clock for scheduled tasks; factory --warn when it needs you, --t3 running; heartbeat with "2/3" in
+ * --ok while a service runs, --t3 when all are stopped, still), a tick when chosen, and the drag grip.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ProjectRow(p: ProjectSummary, selected: Boolean, small: Boolean, grip: Modifier, onClick: () -> Unit, onLongClick: () -> Unit) {
+    val src = remember { MutableInteractionSource() }
+    val pressed by src.collectIsPressedAsState()
+    // The grip stands outside the row's press: a long press on the row opens its menu, a drag on the grip moves
+    // it, and one gesture never does both (F203).
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = if (small) DsDimens.RailRow else DsDimens.HRow)
+            .background(if (selected || pressed) DsColors.Selected else Color.Transparent, DsDimens.ShapeSheetRow),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            Modifier
+                .weight(1f)
+                .heightIn(min = if (small) DsDimens.RailRow else DsDimens.HRow)
+                .combinedClickable(interactionSource = src, indication = null, role = Role.Button, onLongClick = onLongClick, onLongClickLabel = "Project menu", onClick = onClick)
+                .semantics { contentDescription = projectSentence(p) }
+                .padding(start = DsDimens.S2),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(DsDimens.S2),
+        ) {
+            DsProjectPicture(p.icon, dsProjectLetters(p.name), DsPicSize.S24)
+            Text(p.name, style = if (small) DsType.Label else DsType.SheetRow, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            projectDot(p)?.let { DsStatusDot(it.dot, live = it.live) }
+            ProjectMarks(p)
+            if (selected) DsIcon("check", size = DsDimens.IconRow, tint = DsColors.T1)
+        }
+        Box(grip.padding(horizontal = DsDimens.S1).size(DsDimens.IbRow).semantics { contentDescription = "Drag to reorder" }, contentAlignment = Alignment.Center) {
+            DsIcon("menu", size = DsDimens.IbRowIcon, tint = DsColors.T3)
+        }
+    }
+}
+
+/** The marks of a project: scheduled tasks, its factory, its services (still: never the old sweep). */
+@Composable
+private fun ProjectMarks(p: ProjectSummary) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S1 + DsDimens.S05)) {
+        if (p.scheduled) DsIcon("clock", size = DsDimens.IconRow, tint = DsColors.T3, contentDescription = "Has scheduled tasks")
+        p.factory?.let { DsIcon("factory", size = DsDimens.IconRow, tint = if (it == FactoryMark.Needs) DsColors.Warn else DsColors.T3, contentDescription = if (it == FactoryMark.Needs) "A factory needs you" else "A factory is running") }
+        if (p.hasService) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S05)) {
+            val tint = if (p.liveService) DsColors.Ok else DsColors.T3
+            DsIcon("heartbeat", size = DsDimens.IconRow, tint = tint)
+            Text("${p.servicesRunning}/${p.servicesTotal}", style = DsType.Meta.merge(DsType.Figures).copy(color = tint), maxLines = 1)
+        }
+    }
+}
+
+/**
+ * A list whose rows can be dragged by their grip into a new order. The row moves under the finger, swapping
+ * with its neighbour past half a row; letting go calls [onReorder] with the new order of aliases (unchanged
+ * when nothing moved). Nothing moves on its own.
+ */
+@Composable
+private fun ReorderList(
+    projects: List<ProjectSummary>,
+    rowHeight: Dp,
+    onReorder: (List<String>) -> Unit,
+    modifier: Modifier = Modifier,
+    reset: Int = 0,
+    row: @Composable (ProjectSummary, Modifier) -> Unit,
+) {
+    // One order for the list's life (the running gesture keeps this same state), set from [projects] when it
+    // changes, or [reset] goes up, while no row is held (F178).
+    var order by remember { mutableStateOf(projects) }
+    var dragging by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(projects, reset) { if (dragging == null) order = projects }
+    var dy by remember { mutableFloatStateOf(0f) }
+    val rowPx = with(LocalDensity.current) { rowHeight.toPx() }
+    // The gesture outlives the swaps it makes: it is keyed on the row alone, and reads the order, the list it
+    // started from and the callback as they are now (a key on the order would restart it at the first swap).
+    val before by rememberUpdatedState(projects)
+    val reorder by rememberUpdatedState(onReorder)
+    Column(modifier) {
+        for (p in order) key(p.alias) {
+            val grip = Modifier.pointerInput(p.alias) {
+                detectDragGestures(
+                    onDragStart = { dragging = p.alias; dy = 0f },
+                    onDragEnd = {
+                        dragging = null; dy = 0f
+                        val now = order.map { it.alias }
+                        if (now != before.map { it.alias }) reorder(now)
+                    },
+                    onDragCancel = { dragging = null; dy = 0f; order = before },
+                ) { change, drag ->
+                    change.consume()
+                    dy += drag.y
+                    val i = order.indexOfFirst { it.alias == p.alias }
+                    val j = when {
+                        dy > rowPx / 2 && i < order.lastIndex -> i + 1
+                        dy < -rowPx / 2 && i > 0 -> i - 1
+                        else -> i
+                    }
+                    if (j != i) {
+                        order = order.toMutableList().apply { add(j, removeAt(i)) }
+                        dy -= (j - i) * rowPx
+                    }
+                }
+            }
+            val lifted = dragging == p.alias
+            Box(Modifier.graphicsLayer { translationY = if (lifted) dy else 0f; shadowElevation = if (lifted) 8f else 0f }) { row(p, grip) }
+        }
+    }
+}
+
+/** The dot of a project by Q4: needs input and waiting --warn, working --ok and live, running --ok, parked only hollow, else none. */
+fun projectDot(p: ProjectSummary): DsPanelState? = when {
+    p.state == DotState.NeedsInput -> DsPanelState(DsDotKind.Warn, "Needs input")
+    p.state == DotState.Working -> DsPanelState(DsDotKind.Ok, "Working", live = true)
+    p.state == DotState.Waiting -> DsPanelState(DsDotKind.Warn, "Waiting")
+    p.state == DotState.Running -> DsPanelState(DsDotKind.Ok, "Running")
+    p.state == DotState.Error -> DsPanelState(DsDotKind.Bad, "Failed")
+    p.parkedOnly -> DsPanelState(DsDotKind.Parked, "Closed while idle")
+    else -> null
+}
+
+/** "2 of 3 services running · Has scheduled tasks · A factory needs you": the marks in words (the menu's description). */
+fun projectMarksLine(p: ProjectSummary): String? = listOfNotNull(
+    if (p.hasService) "${p.servicesRunning} of ${p.servicesTotal} services running" else null,
+    if (p.scheduled) "Has scheduled tasks" else null,
+    p.factory?.let { if (it == FactoryMark.Needs) "A factory needs you" else "A factory is running" },
+).joinToString(" · ").ifEmpty { null }
+
+/** "Atlas · 2 of 3 services running · Has scheduled tasks": the rail square's tooltip and label. */
+fun projectSentence(p: ProjectSummary): String = listOfNotNull(p.name, projectDot(p)?.word, projectMarksLine(p)).joinToString(" · ")
+
+// ─── Tabs (desktop shell) ───
+
+/**
+ * The grouped tabs (3.5), 40: Workbench, "+", the project's tools, then a divider and "This server" and the
+ * machine tools. When they do not fit, the machine tools fold into More first, from the right, then the project
+ * tools; Workbench, "+" and the current tab never fold. Measured in one layout pass (no timer, no second frame).
+ */
+@Composable
+private fun ShellTabsBar(data: ShellData, current: ShellTab?, onTab: (ShellTab) -> Unit, callbacks: ShellCallbacks) {
+    val tabs = ShellTabs.shown(data.currentProject != null)
+    var moreOpen by remember { mutableStateOf(false) }
+    var addOpen by remember { mutableStateOf(false) }
+    var layoutOpen by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxWidth().height(DsDimens.Tabs).background(DsColors.Bg0).hairlineBelow().padding(horizontal = DsDimens.S3), contentAlignment = Alignment.CenterStart) {
+        SubcomposeLayout(Modifier.fillMaxWidth()) { c ->
+            val loose = Constraints(maxHeight = c.maxHeight)
+            val gap = DsDimens.TabsGap.roundToPx()
+            fun tabNode(t: ShellTab) = subcompose("tab-" + t.key) { TabWithMark(t, data, t.key == current?.key) { onTab(t) } }.first().measure(loose)
+            val measured = tabs.associateWith { tabNode(it) }
+            val plus = if (data.currentProject != null) subcompose("plus") {
+                Box {
+                    DsIconButton("plus", "Add to the workbench", { addOpen = true }, open = addOpen)
+                    AddMenu(addOpen, { addOpen = false }, callbacks, onLayout = { addOpen = false; layoutOpen = true })
+                    LayoutMenu(layoutOpen, { layoutOpen = false }, callbacks)
+                }
+            }.first().measure(loose) else null
+            val label = subcompose("server-label") { ServerLabel() }.first().measure(loose)
+            val moreProbe = subcompose("more-probe") { DsTab("More", false, {}, icon = "grid", chevron = true) }.first().measure(loose)
+            // Fold from the right: machine tools first (Settings … Services), then project tools (Schedule … Git).
+            val foldOrder = tabs.filter { it.group == TabGroup.Server }.reversed() + tabs.filter { it.group == TabGroup.Project && it.key != ShellTabs.Workbench.key }.reversed()
+            val folded = LinkedHashSet<ShellTab>()
+            fun widthNow(): Int {
+                val shown = tabs.filter { it !in folded }
+                val serverShown = shown.any { it.group == TabGroup.Server }
+                var w = shown.sumOf { measured.getValue(it).width } + gap * shown.size + (plus?.width ?: 0) + gap
+                if (serverShown) w += label.width + gap
+                if (folded.isNotEmpty()) w += moreProbe.width + gap
+                return w
+            }
+            for (t in foldOrder) {
+                if (widthNow() <= c.maxWidth) break
+                if (t.key == current?.key) continue
+                folded += t
+            }
+            val more = if (folded.isNotEmpty()) subcompose("more") {
+                // As the web's shlMoreMarks (F244): a dot while a folded tab has a mark (--warn for a count, --ok for
+                // Settings' update), its words listing them; and More is the current tab when the open one is inside it.
+                val (dot, said) = moreMarks(tabs.filter { it in folded }, data)
+                Box {
+                    DsTab(
+                        "More", moreOpen || current in folded, { moreOpen = true },
+                        Modifier.semantics { contentDescription = said },
+                        icon = "grid", chevron = true, dot = dot,
+                    )
+                    DsMenu(moreOpen, { moreOpen = false }, alignEnd = true) {
+                        val proj = tabs.filter { it in folded && it.group == TabGroup.Project }
+                        val srv = tabs.filter { it in folded && it.group == TabGroup.Server }
+                        for (t in proj) MoreMenuItem(t, data) { moreOpen = false; onTab(t) }
+                        if (proj.isNotEmpty() && srv.isNotEmpty()) DsMenuSeparator()
+                        if (srv.isNotEmpty()) Text("This server", style = DsType.Meta, modifier = Modifier.padding(horizontal = DsDimens.S2, vertical = DsDimens.S1))
+                        for (t in srv) MoreMenuItem(t, data) { moreOpen = false; onTab(t) }
+                    }
+                }
+            }.first().measure(loose) else null
+            layout(c.maxWidth, c.maxHeight) {
+                var x = 0
+                fun put(p: Placeable) { p.place(x, (c.maxHeight - p.height) / 2); x += p.width + gap }
+                var serverStarted = false
+                for (t in tabs) {
+                    if (t in folded) continue
+                    if (t.group == TabGroup.Server && !serverStarted) { serverStarted = true; put(label) }
+                    put(measured.getValue(t))
+                    if (t.key == ShellTabs.Workbench.key && plus != null) put(plus)
+                }
+                more?.let { put(it) }
+            }
+        }
+    }
+}
+
+/** A tab with its mark: Factories' and Secrets' counts in mono --t3 after the label, Settings' update as a 6 --ok dot. */
+@Composable
+private fun TabWithMark(t: ShellTab, data: ShellData, selected: Boolean, onClick: () -> Unit) {
+    val mark = ShellTabs.mark(t, data)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        DsTab(t.label, selected, onClick, icon = t.icon, modifier = Modifier.miniTarget("top", "tab-" + t.key))
+        if (mark > 0) Text(mark.toString(), style = DsType.Meta.merge(DsType.Figures), modifier = Modifier.padding(start = DsDimens.S05))
+        if (mark < 0) Box(Modifier.padding(start = DsDimens.S05).size(DsDimens.Dot).background(DsColors.Ok, CircleShape).semantics { contentDescription = "Update available" })
+    }
+}
+
+/**
+ * The tab bar's More mark (the web's shlMoreMarks): --warn while a folded tab has a count, --ok when only Settings'
+ * update dot is folded, none otherwise; and its words, "More tabs: Secrets 2; Settings, update available".
+ */
+internal fun moreMarks(folded: List<ShellTab>, data: ShellData): Pair<DsDotKind?, String> {
+    val marks = folded.map { it to ShellTabs.mark(it, data) }.filter { it.second != 0 }
+    val dot = when {
+        marks.isEmpty() -> null
+        marks.any { it.second > 0 } -> DsDotKind.Warn
+        else -> DsDotKind.Ok
+    }
+    val said = "More tabs" + if (marks.isEmpty()) "" else ": " + marks.joinToString("; ") { (t, m) -> t.label + if (m > 0) " $m" else ", update available" }
+    return dot to said
+}
+
+@Composable
+private fun MoreMenuItem(t: ShellTab, data: ShellData, onClick: () -> Unit) {
+    val mark = ShellTabs.mark(t, data)
+    DsMenuItem(t.label, onClick, tick = false, icon = t.icon, trailing = when {
+        mark > 0 -> ({ Text(mark.toString(), style = DsType.Meta.merge(DsType.Figures)) })
+        mark < 0 -> ({ Box(Modifier.size(DsDimens.Dot).background(DsColors.Ok, CircleShape)) })
+        else -> null
+    })
+}
+
+/** The divider and "This server" (12 --t3) before the machine tools. */
+@Composable
+private fun ServerLabel() {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
+        Box(Modifier.width(DsDimens.Hairline).height(DsDimens.S5).background(DsColors.Line))
+        Text("This server", style = DsType.Meta, maxLines = 1, softWrap = false)
+    }
+}
+
+/** The "+" menu (3.12): every pane kind, then Share the width out again, then Layout (the presets, a menu of its own). */
+@Composable
+private fun AddMenu(open: Boolean, onClose: () -> Unit, callbacks: ShellCallbacks, onLayout: () -> Unit) {
+    DsMenu(open, onClose) {
+        for (k in PaneKind.addable) DsMenuItem(k.label, { onClose(); callbacks.onAdd(k) }, tick = false, icon = k.icon)
+        DsMenuSeparator()
+        DsMenuItem("Share the width out again", { onClose(); callbacks.onFit() }, tick = false, description = "Give every panel the same room", icon = "move")
+        DsMenuItem("Layout", onLayout, tick = false, icon = "grid", trailing = { DsIcon("chevron-right", size = DsDimens.MiValueChevron, tint = DsColors.T3) })
+    }
+}
+
+/** The five layout presets (Q9b). */
+@Composable
+private fun LayoutMenu(open: Boolean, onClose: () -> Unit, callbacks: ShellCallbacks) {
+    DsMenu(open, onClose, title = "Layout") {
+        for (p in WbPreset.entries) DsMenuItem(p.label, { onClose(); callbacks.onPreset(p) }, tick = false, leading = { WbPresetIcon(p) })
+    }
+}
+
+// ─── The phone's bottom bar and More ───
+
+/** The bottom bar (3.8): Workbench, Kanban, Git, Inbox (count), More. Each opens that tab; More opens its sheet. */
+@Composable
+private fun PhoneBottomBar(data: ShellData, current: ShellTab?, route: String?, onTab: (ShellTab) -> Unit, callbacks: ShellCallbacks, onMore: () -> Unit) {
+    val inInbox = route?.startsWith(Routes.INBOX) == true
+    val items = listOf(
+        DsNavItem(ShellTabs.Workbench.key, "terminal", "Workbench"),
+        DsNavItem(ShellTabs.Kanban.key, "kanban", "Kanban"),
+        DsNavItem(ShellTabs.Git.key, "git-branch", "Git"),
+        DsNavItem("inbox", "mail", "Inbox", if (data.hasInbox) data.inboxUnread else 0),
+        DsNavItem("more", "grid", "More"),
+    )
+    val now = when {
+        inInbox -> "inbox"
+        current?.key in ShellTabs.inBottomBar -> current?.key
+        current != null -> "more"
+        else -> null
+    }
+    DsBottomNav(items, now, { key ->
+        when (key) {
+            "inbox" -> callbacks.onInbox()
+            "more" -> onMore()
+            else -> ShellTabs.all.firstOrNull { it.key == key }?.let(onTab)
         }
     })
 }
 
 /**
- * A row's two labels in its band: "wk 61%" at the usage bar's edge and the
- * clock with the time to reset at the time bar's edge (placeUsageLabel: past
- * the middle just inside the end, otherwise just after it). When the two
- * would touch, the reset time moves to the far side of the usage label.
+ * The More sheet (3.8, the web's shlMoreDraw): Jump to… first; a line; the project's tools not in the bar;
+ * "This server" and the machine tools, each with its mark; "Widgets" and each widget chip (Q23); then, after
+ * a line and when they apply, Things waiting on you, Telegram offline (it opens the connection sheet), and
+ * What's new.
  */
 @Composable
-private fun UsageLabels(name: String, used: Float, elapsed: Float, resetsAt: Long, modifier: Modifier) {
-    val label = CrundiType.Meta.copy(fontFamily = CrundiType.Sans, fontSize = 8.5.sp, fontWeight = FontWeight.Bold, lineHeight = 10.sp)
-    Layout(
-        content = {
-            Text("$name ${(used * 100).toInt()}%", style = label.copy(color = CrundiColors.TextPrimary.copy(alpha = 0.9f)), maxLines = 1)
-            if (resetsAt > 0) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                CrundiIcon("clock", size = 8.dp, tint = CrundiColors.TextSecondary.copy(alpha = 0.7f))
-                Text(fmtRemaining(resetsAt), style = label.copy(color = CrundiColors.TextSecondary.copy(alpha = 0.7f)), maxLines = 1)
-            }
-        },
-        modifier = modifier.fillMaxWidth(),
-    ) { m, c ->
-        val gap = 6.dp.roundToPx()
-        val w = c.maxWidth
-        fun at(pct: Float, width: Int): Int {
-            val edge = (w * pct.coerceIn(0f, 1f)).toInt()
-            return (if (pct > 0.5f) edge - gap - width else edge + gap).coerceIn(0, (w - width).coerceAtLeast(0))
-        }
-        val up = m[0].measure(Constraints())
-        val tp = m.getOrNull(1)?.measure(Constraints())
-        val ux = at(used, up.width)
-        var tx = tp?.let { at(elapsed, it.width) } ?: 0
-        if (tp != null && tx < ux + up.width + gap && tx + tp.width + gap > ux) {
-            // Overlap: put the reset time after the usage label, or before it if there is no room after.
-            tx = if (ux + up.width + gap + tp.width <= w) ux + up.width + gap else (ux - gap - tp.width).coerceAtLeast(0)
-        }
-        val h = maxOf(up.height, tp?.height ?: 0)
-        layout(w, h) {
-            up.place(ux, (h - up.height) / 2)
-            tp?.place(tx, (h - tp.height) / 2)
-        }
-    }
-}
-
-fun fmtAgo(ms: Long, now: Long = System.currentTimeMillis()): String {
-    val s = ((now - ms) / 1000).coerceAtLeast(0)
-    if (s < 60) return "just now"
-    val m = s / 60; if (m < 60) return "${m}m ago"
-    val h = m / 60; if (h < 24) return "${h}h ago"
-    return "${h / 24}d ago"
-}
-
-fun fmtRemaining(resetsAt: Long, now: Long = System.currentTimeMillis()): String {
-    if (resetsAt <= 0) return "—"
-    val ms = (resetsAt - now).coerceAtLeast(0)
-    val d = ms / 86_400_000; val h = ms % 86_400_000 / 3_600_000; val m = ms % 3_600_000 / 60_000
-    return when { d > 0 -> "${d}d ${h}h"; h > 0 -> "${h}h ${m}m"; else -> "${m}m" }
-}
-
-// ─── Tab strip ───
-
-/**
- * The tab strip: icons only, scrolling sideways, the current one in accent
- * with the gradient line under it and brought into view; "+" beside the
- * Workbench opens the add menu; red counts on Factories and Secrets, a green
- * dot on Settings for an update. With no project, only the global tabs.
- */
-@Composable
-fun AreaTabs(current: Area?, data: ShellData, callbacks: ShellCallbacks, addMenuOpen: Boolean = false, modifier: Modifier = Modifier) {
-    val scroll = rememberScrollState()
-    val spans = remember { mutableStateMapOf<Area, IntArray>() }
-    var viewport by remember { mutableIntStateOf(0) }
-    var placed by remember { mutableStateOf(false) }
-    val span = current?.let { spans[it] }
-    LaunchedEffect(current, span?.get(0), span?.get(1), viewport) {
-        if (span == null || viewport == 0) return@LaunchedEffect
-        val target = (span[0] + span[1] / 2 - viewport / 2).coerceIn(0, scroll.maxValue)
-        if (placed) scroll.animateScrollTo(target) else { scroll.scrollTo(target); placed = true }
-    }
-    var menu by remember(addMenuOpen) { mutableStateOf(addMenuOpen) }
-    val hasProject = data.currentProject != null
-    // Mini may haul the tabs along to show Settings (ui.mini Top.kt, the update outing).
-    mv.obitech.crundi.ui.mini.MiniTabScroll(scroll)
-    Column(modifier.fillMaxWidth().background(CrundiColors.BgSecondary)) {
-        Row(
-            Modifier.fillMaxWidth().height(Dimens.TabBarHeight).onSizeChanged { viewport = it.width }.miniTarget("top", "tabs").horizontalScroll(scroll).padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            for (a in Area.tabs(hasProject)) {
-                val on = a == current
-                val fg = if (on) CrundiColors.AccentHover else CrundiColors.TextMuted
-                Box(
-                    Modifier.fillMaxHeight()
-                        .onGloballyPositioned { c -> spans[a] = intArrayOf(c.positionInParent().x.toInt(), c.size.width) }
-                        .miniTarget("top", "tab-" + a.key)
-                        .clickable(onClickLabel = a.label) { callbacks.onArea(a) }
-                        .drawBehind {
-                            if (on) {
-                                val inset = 10.dp.toPx()
-                                drawRoundRect(CrundiColors.AccentGrad, Offset(inset, size.height - 2.dp.toPx()), Size(size.width - 2 * inset, 2.dp.toPx()), CornerRadius(2.dp.toPx()))
-                            }
-                        }
-                        .padding(horizontal = 13.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CrundiIcon(a.icon, size = 18.dp, tint = fg, contentDescription = a.label)
-                    val badge = data.tabBadges[a.key]
-                    if (badge != null && badge != 0) {
-                        if (badge < 0) Box(Modifier.align(Alignment.Center).offset(x = 9.dp, y = (-9).dp).size(8.dp).clip(CircleShape).background(CrundiColors.Green))
-                        else Text(
-                            if (badge > 99) "99+" else badge.toString(),
-                            style = CrundiType.Meta.copy(fontFamily = CrundiType.Sans, fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color.White, lineHeight = 12.sp),
-                            modifier = Modifier.align(Alignment.Center).offset(x = 11.dp, y = (-9).dp).clip(RoundedCornerShape(8.dp)).background(CrundiColors.Red).padding(horizontal = 4.dp),
-                        )
-                    }
-                }
-                if (a == Area.Workbench) Box {
-                    Box(
-                        Modifier.padding(horizontal = 4.dp).size(34.dp).clip(Dimens.ShapeSm).background(CrundiColors.BgTertiary)
-                            .border(Dimens.Hairline, if (menu) CrundiColors.Accent else CrundiColors.Border, Dimens.ShapeSm)
-                            .clickable(onClickLabel = "Add to the workbench") { menu = true },
-                        contentAlignment = Alignment.Center,
-                    ) { CrundiIcon("plus", size = 18.dp, tint = CrundiColors.TextSecondary, contentDescription = "Add to the workbench") }
-                    DropdownMenu(
-                        menu, { menu = false },
-                        containerColor = CrundiColors.BgSecondary, shape = Dimens.Shape,
-                        border = androidx.compose.foundation.BorderStroke(Dimens.Hairline, CrundiColors.Border),
-                    ) { AddMenuBody(callbacks) { menu = false } }
-                }
-            }
-        }
-        CrundiDivider(strong = true)
-    }
-}
-
-/** The "+" menu by the Workbench tab (#wb-add-menu): every kind of pane, Fit to screen, and the layout (columns or stack). */
-@Composable
-fun AddMenuBody(callbacks: ShellCallbacks, onDone: () -> Unit = {}) {
-    Column(Modifier.widthIn(min = 200.dp).padding(4.dp)) {
-        for (k in PaneKind.addable) MenuItem(k.icon, k.label) { onDone(); callbacks.onAdd(k) }
-        CrundiDivider(Modifier.padding(vertical = 4.dp))
-        MenuItem("maximize", "Fit to screen") { onDone(); callbacks.onFit() }
-        MenuItem(
-            if (callbacks.layout == WbLayout.Columns) "rows" else "columns",
-            if (callbacks.layout == WbLayout.Columns) "Layout: stack the panes" else "Layout: swipe between columns",
-        ) { onDone(); callbacks.onToggleLayout() }
-    }
-}
-
-// ─── Projects drawer ───
-
-/**
- * The sidebar as a drawer (280dp, from the left, under the top bar): each
- * project with its icon or initials, state dot, name, the services
- * heartbeat, the schedule clock and the factory mark; then "Add project",
- * "App settings" (with the inbox's envelope and its unread count beside it,
- * when the server has an inbox) and "Connect to another server".
- */
-@Composable
-fun ProjectDrawer(
-    data: ShellData,
-    onProject: (String) -> Unit,
-    onAddProject: () -> Unit,
-    onAppSettings: () -> Unit,
-    onPairAnother: () -> Unit,
-    modifier: Modifier = Modifier,
-    onInbox: () -> Unit = {},
-) {
-    Column(
-        modifier.width(280.dp).fillMaxHeight().background(CrundiColors.BgSecondary)
-            .drawBehind { drawLine(CrundiColors.Border, Offset(size.width, 0f), Offset(size.width, size.height), 1.dp.toPx()) },
-    ) {
-        SectionHeader("Projects", trailing = { Text(data.serverHost, style = CrundiType.Meta, maxLines = 1, overflow = TextOverflow.Ellipsis) })
-        CrundiDivider()
-        LazyColumn(Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 4.dp)) {
-            items(data.projects, key = { it.alias }) { p -> ProjectRow(p, p.alias == data.currentProject) { onProject(p.alias) } }
-            if (data.projects.isEmpty()) item {
-                Text("No projects yet. Add one below, or ask Claude in a chat.", style = CrundiType.Small, modifier = Modifier.padding(12.dp))
-            }
-        }
-        Column(Modifier.drawBehind { drawLine(CrundiColors.BorderSubtle, Offset.Zero, Offset(size.width, 0f), 1.dp.toPx()) }.padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                DashedButton("smartphone", "App settings", onAppSettings, Modifier.weight(1f))
-                if (data.hasInbox) InboxButton(data.inboxUnread, onInbox)
-            }
-            DashedButton("plus", "Add project", onAddProject)
-            DashedButton("link", "Connect to another server", onPairAnother)
-        }
+private fun MoreSheet(data: ShellData, onTab: (ShellTab) -> Unit, callbacks: ShellCallbacks, onDismiss: () -> Unit, onConnection: () -> Unit) {
+    DsBottomSheet(onDismiss = onDismiss, title = "More") {
+        DsSheetRow("search", "Jump to\u2026", { onDismiss(); callbacks.onJump() })
+        val tabs = ShellTabs.more(data.currentProject != null)
+        val project = tabs.filter { it.group == TabGroup.Project }
+        if (project.isNotEmpty()) DsMenuSeparator()
+        for (t in project) MoreRow(t, data) { onDismiss(); onTab(t) }
+        val server = tabs.filter { it.group == TabGroup.Server }
+        if (server.isNotEmpty()) DsSheetGroup("This server")
+        for (t in server) MoreRow(t, data) { onDismiss(); onTab(t) }
+        if (data.chips.isNotEmpty()) DsSheetGroup("Widgets")
+        for (c in data.chips) DsSheetRow("panel", c.title, { onDismiss(); callbacks.onChip(c.id) })
+        DsMenuSeparator()
+        if (data.approvals > 0) DsSheetRow("shield", "Things waiting on you", { onDismiss(); callbacks.onApprovals() }, value = data.approvals.toString(), mono = true)
+        if (data.telegram?.let { it.configured && !it.connected } == true) DsSheetRow("send", "Telegram offline", onConnection, description = "The bot is set up but not connected")
+        DsSheetRow("zap", "What\u2019s new", { onDismiss(); callbacks.onWhatsNew() })
     }
 }
 
 @Composable
-private fun ProjectRow(p: ProjectSummary, active: Boolean, onClick: () -> Unit) {
-    ListRow(
-        title = p.name,
-        active = active,
-        leading = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                mv.obitech.crundi.ui.chats.MarkTile(mv.obitech.crundi.ui.chats.projectMark(p.name), p.icon, 22.dp)
-                StateDot(p.state)
-            }
-        },
-        trailing = {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (p.hasService) CrundiIcon("heartbeat", size = 16.dp, tint = if (p.liveService) CrundiColors.Green else CrundiColors.TextMuted, contentDescription = if (p.liveService) "A service is running" else "Services stopped")
-                if (p.scheduled) CrundiIcon("clock", size = 14.dp, tint = if (active) CrundiColors.AccentHover else CrundiColors.TextMuted, contentDescription = "Scheduled")
-                p.factory?.let { CrundiIcon("factory", size = 14.dp, tint = if (it == FactoryMark.Needs) CrundiColors.Yellow else CrundiColors.Green, contentDescription = "Factory run") }
-            }
-        },
-        onClick = onClick,
-    )
+private fun MoreRow(t: ShellTab, data: ShellData, onClick: () -> Unit) {
+    val mark = ShellTabs.mark(t, data)
+    DsSheetRow(t.icon, t.label, onClick, value = if (mark > 0) mark.toString() else null, mono = true, trailing = if (mark < 0) ({ DsStatusDot(DsDotKind.Ok, label = "Update available") }) else null)
 }
 
-/** .sidebar-footer button: dashed, muted, full width. */
-@Composable
-private fun DashedButton(icon: String, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Row(
-        modifier.fillMaxWidth().clip(Dimens.ShapeSm).drawBehind {
-            drawRoundRect(CrundiColors.Border, style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()))), cornerRadius = CornerRadius(Dimens.RadiusSm.toPx()))
-        }.clickable(onClick = onClick).padding(10.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-    ) {
-        CrundiIcon(icon, size = 15.dp, tint = CrundiColors.TextMuted)
-        Text(label, style = CrundiType.Small.copy(color = CrundiColors.TextMuted))
-    }
-}
+// ─── Kept from today ───
 
-/** The top bar's "New message", for a few seconds after one arrives: the envelope and a gentle pulse; tap opens the inbox. */
-@Composable
-internal fun NewMessageFlash(onInbox: () -> Unit) {
-    // Still in previews and screenshot tests: an endless animation never lets Robolectric go idle.
-    val still = androidx.compose.ui.platform.LocalInspectionMode.current
-    val glow = if (still) 0.6f else {
-        val pulse = androidx.compose.animation.core.rememberInfiniteTransition(label = "inbox-pulse")
-        pulse.animateFloat(
-            initialValue = 0.25f, targetValue = 0.7f,
-            animationSpec = androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(700), androidx.compose.animation.core.RepeatMode.Reverse),
-            label = "inbox-glow",
-        ).value
-    }
-    Row(
-        Modifier.clip(RoundedCornerShape(12.dp)).background(CrundiColors.Accent.copy(alpha = glow * 0.45f))
-            .clickable(onClickLabel = "Open the inbox", onClick = onInbox).padding(horizontal = 8.dp, vertical = 3.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        CrundiIcon("mail", size = 14.dp, tint = CrundiColors.TextPrimary)
-        Text("New message", style = CrundiType.Body.copy(color = CrundiColors.TextPrimary), maxLines = 1, softWrap = false)
-    }
-}
-
-/** The drawer's envelope: Crundi's inbox, with its unread count in a red badge on the corner. */
-@Composable
-private fun InboxButton(unread: Int, onClick: () -> Unit) {
-    val label = if (unread > 0) "Inbox, $unread unread" else "Inbox"
-    Box(
-        Modifier.width(52.dp).fillMaxHeight().clip(Dimens.ShapeSm).drawBehind {
-            drawRoundRect(CrundiColors.Border, style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()))), cornerRadius = CornerRadius(Dimens.RadiusSm.toPx()))
-        }.clickable(onClickLabel = label, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        CrundiIcon("mail", size = 17.dp, tint = if (unread > 0) CrundiColors.TextPrimary else CrundiColors.TextMuted, contentDescription = label)
-        if (unread > 0) Text(
-            if (unread > 99) "99+" else unread.toString(),
-            style = CrundiType.Meta.copy(fontFamily = CrundiType.Sans, fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color.White, lineHeight = 12.sp),
-            modifier = Modifier.align(Alignment.Center).offset(x = 11.dp, y = (-9).dp).clip(RoundedCornerShape(8.dp)).background(CrundiColors.Red).padding(horizontal = 4.dp),
-        )
-    }
-}
-
-/** Which workbench pane is full screen, if any: the shell hides its chrome for it. */
+/** Which workbench pane is full screen, if any: the shell hides all its chrome for it. */
 object FullScreen {
-    var pane by androidx.compose.runtime.mutableStateOf<String?>(null)
+    var pane by mutableStateOf<String?>(null)
 }
 
-/**
- * The web's #reconn-line: a thin line along the bottom of the top bar, amber
- * and sweeping while the app reconnects, red and still when offline, a moment
- * of green when it is back. It waits 1.2 s first, so a blip shows nothing.
- */
+/** The name's place for a moment after a new inbox message: the envelope and its first line ("New message" when unknown); still, no pulse. */
 @Composable
-private fun ReconnectLine(connection: Connection, modifier: Modifier = Modifier) {
-    var shown by remember { mutableStateOf<Connection?>(null) }
-    var back by remember { mutableStateOf(false) }
-    androidx.compose.runtime.LaunchedEffect(connection) {
-        if (connection == Connection.Connected) {
-            if (shown != null) { shown = null; back = true; kotlinx.coroutines.delay(1600); back = false }
-        } else {
-            back = false
-            if (shown == null) kotlinx.coroutines.delay(1200)
-            shown = connection
-        }
-    }
-    val alpha by androidx.compose.animation.core.animateFloatAsState(if (shown != null || back) 1f else 0f, androidx.compose.animation.core.tween(if (back) 900 else 300), label = "reconn")
-    if (alpha <= 0f) return
-    val sweep = androidx.compose.animation.core.rememberInfiniteTransition(label = "reconn-sweep")
-    val x by sweep.animateFloat(-0.4f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1400, easing = androidx.compose.animation.core.FastOutSlowInEasing)), label = "x")
-    androidx.compose.foundation.Canvas(modifier.fillMaxWidth().height(2.dp)) {
-        when {
-            back -> drawRect(CrundiColors.Green.copy(alpha = alpha))
-            shown == Connection.Offline -> drawRect(CrundiColors.Red.copy(alpha = 0.75f * alpha))
-            else -> {
-                val w = size.width * 0.4f; val left = size.width * x
-                drawRect(
-                    Brush.horizontalGradient(listOf(Color.Transparent, CrundiColors.Yellow.copy(alpha = alpha), Color.Transparent), startX = left, endX = left + w),
-                    topLeft = Offset(left, 0f), size = Size(w, size.height),
-                )
-            }
-        }
+internal fun NewMessageFlash(onInbox: () -> Unit, line: String? = null) {
+    Row(
+        Modifier.heightIn(min = DsDimens.HSm).background(DsColors.Bg2, DsDimens.ShapeCtl).clickable(onClickLabel = "Open the inbox", onClick = onInbox).padding(horizontal = DsDimens.S2),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S1 + DsDimens.S05),
+    ) {
+        DsIcon("mail", size = DsDimens.IconBtn, tint = DsColors.T1)
+        Text(line?.takeIf { it.isNotBlank() } ?: "New message", style = DsType.Label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
     }
 }
+
+private fun Modifier.hairlineBelow(): Modifier = drawBehind {
+    val y = size.height - DsDimens.Hairline.toPx() / 2
+    drawLine(DsColors.Line, Offset(0f, y), Offset(size.width, y), DsDimens.Hairline.toPx())
+}
+
+private fun Modifier.hairlineRight(): Modifier = drawBehind {
+    val x = size.width - DsDimens.Hairline.toPx() / 2
+    drawLine(DsColors.Line, Offset(x, 0f), Offset(x, size.height), DsDimens.Hairline.toPx())
+}
+
+private val MARK_TARGET = 36.dp
+private val MARK_HEAD = 26.dp
+private val NAME_MIN = 36.dp
+/**
+ * The project switcher at its least, from its own parts (F268): its padding and gaps (four of 6), the 16 picture,
+ * 36 of name (the web's .shl-proj__n min-width) and the 14 chevron, 90 in all.
+ */
+private val NAME_KEEP = (DsDimens.S1 + DsDimens.S05) * 4 + DsDimens.Pic16 + NAME_MIN + DsDimens.IconBtn
+/** The jump search's width in the top bar (the web's .shl-search: flex 0 1 320, min 160). */
+private val SEARCH_MIN = 160.dp
+private val SEARCH_MAX = 320.dp
+/** From this window width (dp) the desktop top bar has the jump search (3.1); the rest of the bar folds by fit. */
+private const val SEARCH_FROM = 1180
+/** From this width (dp) the names list takes the rail's place; under it, it lies over the workbench (F239). */
+private const val NAMES_INLINE_FROM = 1024
+private const val WORDMARK_FROM = 380
+private const val FLASH_MS = 3_500L
+private const val SHOW_AFTER_MS = 1_200L
+private const val SLOW_AFTER_MS = 9_000L
+private const val BACK_MS = 1_700L
+const val ICON_CAP = "project-icon-own"
+/** Icon…'s reason while the server's capabilities are not known yet (F182). */
+const val ICON_CHECKING = "Checking what this server supports\u2026"
+
+/** Whether the server takes a project's own icon: not known yet (no handshake word), yes, or no. */
+enum class IconSupport { Checking, Yes, No }
+
+/** [IconSupport] from what the handshake said: nothing yet is Checking; then project-icon-own listed or not. */
+fun iconSupport(d: ShellData): IconSupport = when {
+    ICON_CAP in d.capabilities -> IconSupport.Yes
+    d.serverVersion.isEmpty() && d.capabilities.isEmpty() -> IconSupport.Checking
+    else -> IconSupport.No
+}
+const val ICON_UNSUPPORTED = "This server does not support your own icons"

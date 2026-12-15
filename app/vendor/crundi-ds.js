@@ -6,9 +6,26 @@
 // opens, closes, places and moves focus. No dependencies, no network, and no
 // outside text is ever written as HTML.
 //
-//   CrundiDS.openMenu(trigger, menu, { align: 'start' | 'end' })   CrundiDS.closeMenu()
-//   CrundiDS.openSheet(sheet)                                      CrundiDS.closeSheet()
+//   CrundiDS.openMenu(trigger, menu, { align: 'start' | 'end', beside, keyboard })   CrundiDS.closeMenu()
+//   CrundiDS.placeMenu(trigger, menu, { align, beside })   an open menu placed again by the same rule (its rows changed)
+//   CrundiDS.openSheet(sheet, { keyboard })                                           CrundiDS.closeSheet()
+//     beside: the menu opens to the side of its trigger (its right, or its left where there is no room), top to top,
+//     as a popover beside a rail item; otherwise under it (or over it where there is no room). beside may be an
+//     element the trigger sits in (the rail): the menu then clears that element's side by 8, still top to top
+//     with the trigger, so it never covers the trigger's neighbours.
+//     keyboard: whether it was opened from the keyboard. Left out, the last input decides (a key, or a pointer).
+//     Opened from the keyboard, focus goes to the first item and its ring shows; opened by a pointer or a tap, focus
+//     goes to the menu or sheet itself, which draws no ring, and Down (or Tab in a sheet) reaches the first item.
 //   CrundiDS.roving(group)        Left, Right, Home, End among a ds-seg's or ds-tabs' items
+//
+// Phase 2, the shell's pieces (each explained where it is defined below):
+//   CrundiDS.pace(…)  CrundiDS.paceSentence(…)  CrundiDS.resetText(ms)   the usage pacing model, pure
+//   CrundiDS.plainReason(error)                                          a server's error as a plain clause (Android: Pacing.refreshReason)
+//   CrundiDS.meter(el, …)  CrundiDS.meters(button, …)                    draw the pacing meters
+//   CrundiDS.meterLabel({ label, model, empty })                         one meter in short, "5 hours unknown" when empty
+//   CrundiDS.crop(stage, fileOrUrl, …)                                    a square crop, for a project's icon
+//   CrundiDS.jump(dialog, …)                                              the keys of the jump list (Ctrl K)
+// None of them runs on a clock: no interval, no frame loop. They draw when they are called or handle an event.
 //
 // Declarative, for simple screens and the style page:
 //   data-ds-menu="<id>"   on a trigger: a click opens or closes that menu
@@ -125,12 +142,20 @@
 
   function menuItems(menu) { return list(menu, '.ds-mi'); }
 
-  function place(trigger, menu, align) {
+  function place(trigger, menu, align, beside) {
     menu.style.left = '0px';
     menu.style.top = '0px';
     var r = trigger.getBoundingClientRect();
     var w = menu.offsetWidth, h = menu.offsetHeight;
     var vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight;
+    if (beside) {
+      // Beside the trigger (or the element it sits in), top to top: to its right, or its left where there is no room.
+      var b = beside.getBoundingClientRect ? beside.getBoundingClientRect() : r, g = b === r ? GAP : MARGIN;
+      var side = b.right + g + w + MARGIN <= vw ? b.right + g : b.left - g - w;
+      menu.style.left = Math.round(Math.max(MARGIN, Math.min(side, vw - w - MARGIN))) + 'px';
+      menu.style.top = Math.round(Math.max(MARGIN, Math.min(r.top, vh - h - MARGIN))) + 'px';
+      return;
+    }
     var left = align === 'end' ? r.right - w : r.left;
     left = Math.max(MARGIN, Math.min(left, vw - w - MARGIN));
     var below = r.bottom + GAP, above = r.top - GAP - h;
@@ -141,19 +166,33 @@
     menu.style.top = Math.round(topPx) + 'px';
   }
 
+  // How the last thing was opened: from the keyboard (a key went down since the last press of a pointer) or not.
+  var byKeys = false;
+  document.addEventListener('keydown', function () { byKeys = true; }, true);
+  document.addEventListener('pointerdown', function () { byKeys = false; }, true);
+
+  // Focus into a layer that just opened. From the keyboard the first item takes it, with its ring; by a pointer or a
+  // tap the layer itself does (tabindex -1, no ring), so nothing looks chosen that the person did not choose.
+  function focusInto(layerEl, first, opts) {
+    var keyboard = opts && typeof opts.keyboard === 'boolean' ? opts.keyboard : byKeys;
+    if (keyboard && first) { first.focus(); return; }
+    if (!layerEl.hasAttribute('tabindex')) layerEl.setAttribute('tabindex', '-1');
+    layerEl.focus({ preventScroll: true });
+  }
+
   function openMenu(trigger, menu, opts) {
     if (!trigger || !menu) return;
     closeMenu(false);                       // one menu at a time
     toBody(menu);
     menu.hidden = false;
-    place(trigger, menu, opts && opts.align);
+    place(trigger, menu, opts && opts.align, opts && opts.beside);
     menu.classList.add('is-open');
     trigger.setAttribute('aria-expanded', 'true');
     layers.push({ kind: 'menu', el: menu, trigger: trigger, back: trigger });
     watching();
     var items = menuItems(menu);
     var first = items.filter(function (it) { return !unavailable(it); })[0] || items[0];
-    if (first) first.focus();
+    focusInto(menu, first, opts);
   }
 
   function closeMenu(back) {
@@ -184,7 +223,7 @@
     });
   }
 
-  function openSheet(sheet) {
+  function openSheet(sheet, opts) {
     if (!sheet) return;
     // Where focus goes when the sheet closes: where it is now. Opened from a menu's item, or from
     // another sheet's row, that place is hidden by then, so it is the menu's trigger, or where the
@@ -219,8 +258,7 @@
     layers.push({ kind: 'sheet', el: sheet, scrim: scrim, made: scrim.hasAttribute('data-ds-made'), back: back, held: held });
     watching();
     listenMoves(true);
-    var first = focusable(sheet)[0];
-    if (first) first.focus();
+    focusInto(sheet, focusable(sheet)[0], opts);
   }
 
   function closeSheet(back) {
@@ -419,7 +457,7 @@
       var f = focusable(layer.el);
       if (!f.length) { e.preventDefault(); return; }
       var first = f[0], last = f[f.length - 1], a = document.activeElement;
-      if (e.shiftKey && (a === first || !layer.el.contains(a))) { e.preventDefault(); last.focus(); }
+      if (e.shiftKey && (a === first || a === layer.el || !layer.el.contains(a))) { e.preventDefault(); last.focus(); }
       else if (!e.shiftKey && (a === last || !layer.el.contains(a))) { e.preventDefault(); first.focus(); }
       return;
     }
@@ -516,11 +554,777 @@
   }, true);
   window.addEventListener('resize', function () { closeMenu(); });
 
+
+  // ─── Usage pacing (docs/build/redesign-2.md, 2.7; Android: ui/ds/Pacing.kt; both held to scripts/fixtures/usage-pace.json) ───
+  //
+  //   CrundiDS.pace({ used, resetsAt, windowMs, now, segments })
+  //     -> { known, past, used, gone, gap, tick: { seg, at } | null, over, ahead, word, overColor, reset, segs: [{ fill, over }] }
+  //   used is the server's utilization (held to 0..100); resetsAt ms or an ISO time; known only while the reset is
+  //   still to come. gone = the share of the window already gone; gap = used - gone. over: there is a stretch past
+  //   the tick to colour (gap > 0); ahead: the word says so (gap rounds to 1 or more). Pure: nothing is read but
+  //   what it is given (now defaults to the clock only when left out).
+  //
+  //   CrundiDS.paceSentence(name, model, { updatedAt, stale, error, now, span }) -> the hover sentence.
+  //   CrundiDS.meter(el, { label, short, model, showReset }, { compact }) draws one meter in el.
+  //   CrundiDS.meters(button, { five, week }, { compact, stale, unavailable, reason, updatedAt, error, now }) the pair.
+  //   Both write only what changed since they last drew. Nothing here runs on a clock: the screen calls them
+  //   when a usage sample arrives.
+
+  var OVER_FROM = [245, 158, 11];      // #f59e0b, just ahead
+  var OVER_TO = [208, 115, 108];       // #d0736c (--bad), 25 points ahead and past
+  var OVER_FULL = 25;
+  var MS_MIN = 60000, MS_HOUR = 3600000, MS_DAY = 86400000;
+
+  function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+  function toMs(t) {
+    if (t === null || t === undefined || t === '') return null;
+    var n = typeof t === 'number' ? t : Date.parse(t);
+    return isFinite(n) ? n : null;
+  }
+  function overColor(gap) {
+    var t = clamp(gap / OVER_FULL, 0, 1);
+    return '#' + OVER_FROM.map(function (v, i) {
+      var c = Math.round(v + (OVER_TO[i] - v) * t);
+      return (c < 16 ? '0' : '') + c.toString(16);
+    }).join('');
+  }
+  // What is left of a window: "3d 10h" over a day, "4h 12m" over an hour, "42m" under it, "<1m" in its last minute.
+  function resetText(ms) {
+    if (!(ms > 0)) return '';
+    if (ms < MS_MIN) return '<1m';
+    var d = Math.floor(ms / MS_DAY), h = Math.floor((ms % MS_DAY) / MS_HOUR), m = Math.floor((ms % MS_HOUR) / MS_MIN);
+    if (d > 0) return d + 'd ' + h + 'h';
+    if (h > 0) return h + 'h ' + m + 'm';
+    return m + 'm';
+  }
+
+  function pace(o) {
+    o = o || {};
+    var n = o.segments > 0 ? Math.floor(o.segments) : 7;
+    var now = typeof o.now === 'number' ? o.now : Date.now();
+    var used = Number(o.used);
+    var u = clamp(isFinite(used) ? used : 0, 0, 100);
+    var resetsAt = toMs(o.resetsAt);
+    var win = Number(o.windowMs);
+    var known = resetsAt !== null && win > 0 && resetsAt > now;
+    var m = { known: known, past: resetsAt !== null && resetsAt <= now, used: u, gone: null, gap: null, tick: null,
+      over: false, ahead: false, word: '', overColor: null, reset: '', segs: [] };
+    var neutral = u;
+    if (known) {
+      var gone = clamp((now - (resetsAt - win)) / win * 100, 0, 100);
+      var gap = u - gone;
+      var si = Math.min(n - 1, Math.floor(gone * n / 100));
+      var r = Math.round(gap);
+      m.gone = gone;
+      m.gap = gap;
+      m.tick = { seg: si, at: gone * n / 100 - si };
+      m.over = gap > 0;
+      m.ahead = r >= 1;
+      m.word = r >= 1 ? r + ' ahead' : r <= -1 ? (-r) + ' under' : 'on pace';
+      m.overColor = m.over ? overColor(gap) : null;
+      m.reset = resetText(resetsAt - now);
+      neutral = Math.min(u, gone);
+    }
+    for (var i = 0; i < n; i++) {
+      var lo = i * 100 / n, hi = (i + 1) * 100 / n;
+      var f = clamp((neutral - lo) / (hi - lo), 0, 1);
+      var w = m.over ? clamp((u - lo) / (hi - lo), 0, 1) - f : 0;
+      m.segs.push({ fill: f, over: w });
+    }
+    return m;
+  }
+
+  function plural(k, one) { return k + ' ' + one + (k === 1 ? '' : 's'); }
+  function agoText(ms) {
+    var s = Math.max(0, Math.floor(ms / 1000));
+    if (s < 60) return 'Updated just now';
+    var mins = Math.floor(s / 60);
+    if (mins < 60) return 'Updated ' + plural(mins, 'minute') + ' ago';
+    var h = Math.floor(mins / 60);
+    if (h < 24) return 'Updated ' + plural(h, 'hour') + ' ago';
+    return 'Updated ' + plural(Math.floor(h / 24), 'day') + ' ago';
+  }
+
+  // "Week: 70% used, 51% of the week gone, 19 points ahead of pace. Resets in 3d 10h", then, when given, when
+  // the sample was taken (worked out now, never ticking) and why it is only the last known one.
+  // Why the sample is only the last known one, as one plain clause with no full stop (F284, F293, F301):
+  // 'Last known: the live refresh failed', then the reason, when there is one, as plainReason words it.
+  function staleWords(opts) {
+    var why = plainReason(opts.error);
+    return 'Last known: the live refresh failed' + (why ? ', ' + why : '');
+  }
+  // A server's raw error as a lower-case plain clause, word for word as Android's Pacing.refreshReason: anything in
+  // brackets goes (nested too), a dash between words becomes a comma, the end's stop goes, a bare status is
+  // 'status 429', and the first letter is lowered unless the first word is a name ('Claude', 'OAuth').
+  // 'Not signed in to Claude (no OAuth token found)' gives 'not signed in to Claude'.
+  function plainReason(err) {
+    var raw = String(err == null ? '' : err).trim();
+    if (!raw) return '';
+    if (/^not signed in to claude/i.test(raw)) return 'not signed in to Claude';
+    var r = raw, next;
+    for (;;) { next = r.replace(/\s*\([^()]*\)/g, ''); if (next === r) break; r = next; }
+    r = r.replace(/\s+[—–-]\s+/g, ', ').trim().replace(/[.;:, ]+$/, '');
+    if (!r) return '';
+    if (/^\d+$/.test(r)) return 'status ' + r;
+    var first = r.split(' ')[0];
+    var keep = first === 'Claude' || (first.length > 1 && /[A-Z]/.test(first.slice(1)));
+    return keep ? r : r.charAt(0).toLowerCase() + r.slice(1);
+  }
+  function paceSentence(name, model, opts) {
+    opts = opts || {};
+    var p = model || pace({});
+    var span = opts.span || (name === 'Week' ? 'the week' : 'the window');
+    var parts = [];
+    if (p.known) {
+      var r = Math.round(p.gap);
+      var said = r >= 1 ? plural(r, 'point') + ' ahead of pace' : r <= -1 ? plural(-r, 'point') + ' under pace' : 'on pace';
+      parts.push(name + ': ' + Math.round(p.used) + '% used, ' + Math.round(p.gone) + '% of ' + span + ' gone, ' + said);
+      parts.push(p.reset === '<1m' ? 'Resets in under a minute' : 'Resets in ' + p.reset);
+    } else {
+      parts.push(name + ': ' + Math.round(p.used) + '% used');
+      parts.push(p.past ? 'It has reset since this sample' : 'When it resets is not known');
+    }
+    var at = toMs(opts.updatedAt);
+    if (at !== null) parts.push(agoText((typeof opts.now === 'number' ? opts.now : Date.now()) - at));
+    if (opts.stale) parts.push(staleWords(opts));
+    return parts.join('. ');
+  }
+
+  // ─── Drawing a meter: built once, then only what changed is written ───
+
+  function make(tag, cls, parent) {
+    var el = document.createElement(tag);
+    if (cls) el.className = cls;
+    if (parent) parent.appendChild(el);
+    return el;
+  }
+  // One property of one node, written only when it differs from what this script last wrote there.
+  function put(node, key, value, write) {
+    var seen = node.__dsPut || (node.__dsPut = {});
+    if (seen[key] === value) return;
+    seen[key] = value;
+    write(value);
+  }
+  function putText(node, text) { put(node, 'text', text, function (v) { node.textContent = v; }); }
+  function putStyle(node, prop, value) { put(node, 's:' + prop, value, function (v) { node.style[prop] = v; }); }
+  function putHidden(node, hide) { put(node, 'hidden', !!hide, function (v) { node.hidden = v; }); }
+  function putClass(node, cls, on) { put(node, 'c:' + cls, !!on, function (v) { node.classList.toggle(cls, v); }); }
+
+  function meterParts(el, n, compact) {
+    var k = el.__dsMeter;
+    if (k && k.n === n && k.compact === !!compact) return k;
+    while (el.firstChild) el.removeChild(el.firstChild);
+    el.className = 'ds-meter' + (compact ? ' ds-meter--compact' : '');
+    k = { n: n, compact: !!compact, segs: [] };
+    k.l = make('span', 'ds-meter__l', el);
+    k.s = make('span', 'ds-meter__s', el);
+    k.track = make('span', 'ds-meter__track' + (n === 5 ? ' ds-meter__track--5' : ''), el);
+    k.track.setAttribute('aria-hidden', 'true');
+    for (var i = 0; i < n; i++) {
+      var seg = make('span', 'ds-meter__seg', k.track);
+      k.segs.push({ fill: make('span', 'ds-meter__fill', seg), over: make('span', 'ds-meter__over', seg) });
+    }
+    k.tick = make('span', 'ds-meter__tick', k.track);
+    k.v = make('span', 'ds-meter__v', el);
+    k.p = make('span', 'ds-meter__p', el);
+    k.r = make('span', 'ds-meter__r', el);
+    el.__dsMeter = k;
+    return k;
+  }
+  function pct(f) { return (Math.round(f * 10000) / 100) + '%'; }
+
+  function meter(el, m, opts) {
+    if (!el) return;
+    m = m || {};
+    var model = m.model || pace({});
+    var n = model.segs.length || 7;
+    var compact = !!(opts && opts.compact);
+    var k = meterParts(el, n, compact);
+    putText(k.l, m.label || '');
+    putText(k.s, m.short || '');
+    for (var i = 0; i < n; i++) {
+      var s = model.segs[i], d = k.segs[i];
+      putStyle(d.fill, 'width', pct(s.fill));
+      putStyle(d.over, 'left', pct(s.fill));
+      putStyle(d.over, 'width', pct(s.over));
+      putStyle(d.over, 'background', s.over > 0 && model.overColor ? model.overColor : '');
+    }
+    putHidden(k.tick, !model.tick);
+    if (model.tick) {
+      var at = Math.round((model.tick.seg + model.tick.at) * 10000) / 10000;
+      putStyle(k.tick, 'left', 'calc((100% - ' + (n - 1) * 2 + 'px) / ' + n + ' * ' + at + ' + ' + model.tick.seg * 2 + 'px)');
+    }
+    // No sample at all (m.empty): the track is empty and there is no figure; unknown usage is not 0%.
+    putText(k.v, m.empty ? '' : Math.round(model.used) + '%');
+    putStyle(k.v, 'color', compact && model.ahead && !m.empty ? model.overColor : '');
+    putText(k.p, model.word);
+    putHidden(k.p, !model.word);
+    putStyle(k.p, 'color', model.ahead ? model.overColor : '');
+    putText(k.r, model.reset);
+    putHidden(k.r, !(m.showReset && model.reset));
+  }
+
+  function lower(name) { return name ? name.charAt(0).toLowerCase() + name.slice(1) : ''; }
+  // One meter in short, for a label: "week 70%, 19 ahead of pace", or "5 hours unknown" for a side the sample
+  // does not have (m.empty), never "0%". Exported as meterLabel.
+  function spoken(m) {
+    if (m.empty) return lower(m.label) + ' unknown';
+    var p = m.model;
+    var r = p.known ? Math.round(p.gap) : 0;
+    var word = !p.known ? '' : r >= 1 ? ', ' + r + ' ahead of pace' : r <= -1 ? ', ' + (-r) + ' under pace' : ', on pace';
+    return lower(m.label) + ' ' + Math.round(p.used) + '%' + word;
+  }
+
+  function sideSentence(m, opts) {
+    if (!m.empty) return paceSentence(m.label, m.model, opts);
+    var parts = [m.label + ': not known yet'];
+    var at = toMs(opts.updatedAt);
+    if (at !== null) parts.push(agoText((typeof opts.now === 'number' ? opts.now : Date.now()) - at));
+    if (opts.stale) parts.push(staleWords(opts));
+    return parts.join('. ');
+  }
+
+  // The pair, one button: five hours, then the week. Its title is both sentences (when the sample was taken and
+  // why it is stale said once, at the end); its label says the same in short.
+  function meters(btn, pair, opts) {
+    if (!btn) return;
+    opts = opts || {};
+    pair = pair || {};
+    var compact = !!opts.compact;
+    var k = btn.__dsMeters;
+    if (!k) {
+      while (btn.firstChild) btn.removeChild(btn.firstChild);
+      k = btn.__dsMeters = {
+        five: make('span', 'ds-meter', btn), week: make('span', 'ds-meter', btn),
+        stale: make('span', 'ds-meter__stale', btn), none: make('span', 'ds-meters__none', btn),
+      };
+      k.stale.textContent = 'last known';
+      k.none.textContent = 'Usage unavailable';
+    }
+    putClass(btn, 'ds-meters', true);
+    putClass(btn, 'ds-meters--compact', compact);
+    putClass(btn, 'is-stale', !!opts.stale && !opts.unavailable);
+    // Never a sample: words on the desktop, two empty tracks on the phone.
+    var empty = !!opts.unavailable;
+    var five = empty || !pair.five ? { label: '5 hours', short: '5h', model: pace({ segments: 5 }), empty: true } : pair.five;
+    var week = empty || !pair.week ? { label: 'Week', short: 'Wk', model: pace({ segments: 7 }), empty: true } : pair.week;
+    putHidden(k.none, !(empty && !compact));
+    putHidden(k.five, empty && !compact);
+    putHidden(k.week, empty && !compact);
+    meter(k.five, five, { compact: compact });
+    meter(k.week, week, { compact: compact });
+    var title, label;
+    if (empty) {
+      // Never a sample: the label is the words the desktop shows, with the reason (as Android's dsMetersLabel).
+      title = opts.reason ? 'Usage unavailable: ' + opts.reason : 'Usage unavailable';
+      label = title;
+    } else {
+      var last = { updatedAt: opts.updatedAt, stale: opts.stale, error: opts.error, now: opts.now };
+      // A side the sample does not have says so: "5 hours: not known yet", never "0% used".
+      title = sideSentence(five, { now: opts.now }) + '\n' + sideSentence(week, last);
+      label = 'Usage: ' + spoken(five) + ', ' + spoken(week) + (opts.stale ? ', last known' : '');
+    }
+    put(btn, 'title', title, function (v) { btn.title = v; });
+    put(btn, 'label', label, function (v) { btn.setAttribute('aria-label', v); });
+  }
+
+  // ─── Crop view: a square crop of a picture, for a project's own icon ───
+  //
+  //   var c = CrundiDS.crop(stage, fileOrUrl, { min: 32, out: 512, onChange })
+  //   c.ready -> Promise (the picture loaded, or failed: rejected with the reason)
+  //   c.blob() -> Promise<Blob>   c.untouched() -> boolean   c.zoom(z)   c.destroy()
+  //
+  // The stage is a .ds-crop__stage holding a .ds-crop__frame (made here if missing); the range is the
+  // .ds-crop__zoom in the same .ds-crop. Drag moves, pinch, the wheel and the range zoom (1x to 8x), and the
+  // picture always covers the frame. Moves are drawn in the handlers: no frame loop, nothing between moves.
+  // The listeners live as long as the crop does; destroy() takes them away and lets go of the file.
+
+  var ZOOM_MAX = 8;
+
+  function crop(stage, src, opts) {
+    opts = opts || {};
+    var min = opts.min > 0 ? opts.min : 32, out = opts.out > 0 ? opts.out : 512;
+    var root = stage.closest ? stage.closest('.ds-crop') : null;
+    var range = root ? root.querySelector('.ds-crop__zoom') : null;
+    var frame = stage.querySelector('.ds-crop__frame') || make('div', 'ds-crop__frame', stage);
+    var img = stage.querySelector('.ds-crop__img');
+    if (!img) { img = make('img', 'ds-crop__img'); stage.insertBefore(img, frame); }
+    img.alt = '';
+    img.draggable = false;
+    if (!stage.hasAttribute('tabindex')) stage.tabIndex = 0;
+    if (!stage.getAttribute('aria-label')) stage.setAttribute('aria-label', 'Picture to crop: arrow keys move it, plus and minus zoom');
+    var file = typeof src === 'string' ? null : src;
+    var url = file ? URL.createObjectURL(file) : src;
+    var st = { nw: 0, nh: 0, cover: 1, z: 1, x: 0, y: 0, touched: false, gone: false };
+    var pointers = {};
+
+    // The frame's square, inside its border, in the stage's own coordinates (where the picture's translate is
+    // counted from: the stage's padding box). Measured by layout (offset and client sizes), so a transform on an
+    // opening dialog cannot skew it (F235). A frame that is not square (a stage squeezed narrower than it is high)
+    // gives its largest centred square, so the crop is always the square the picture is held to cover, never a band
+    // of nothing under it (F211). sx, sy: where the stage's padding box is on screen, for the pointer's sums.
+    function box() {
+      var s = stage.getBoundingClientRect();
+      var w = frame.clientWidth, h = frame.clientHeight, side = Math.min(w, h);
+      return {
+        sx: s.left + (stage.clientLeft || 0), sy: s.top + (stage.clientTop || 0),
+        fx: frame.offsetLeft + (frame.clientLeft || 0) + (w - side) / 2,
+        fy: frame.offsetTop + (frame.clientTop || 0) + (h - side) / 2,
+        fw: side,
+      };
+    }
+    function scale() { return st.cover * st.z; }
+    function hold() {
+      var b = box(), S = scale();
+      st.x = Math.min(b.fx, Math.max(b.fx + b.fw - st.nw * S, st.x));
+      st.y = Math.min(b.fy, Math.max(b.fy + b.fw - st.nh * S, st.y));
+    }
+    function draw() {
+      var S = scale();
+      img.style.width = (st.nw * S) + 'px';
+      img.style.height = (st.nh * S) + 'px';
+      img.style.transform = 'translate(' + st.x + 'px, ' + st.y + 'px)';
+      if (range && Number(range.value) !== st.z) range.value = String(Math.round(st.z * 100) / 100);
+    }
+    function changed() { st.touched = true; if (opts.onChange) opts.onChange(); }
+    // A move counts only when the picture really moved: one held straight back (a square at 1x cannot move) leaves
+    // it untouched, so its file still goes as it is (F193).
+    function moved(x0, y0) { return Math.abs(st.x - x0) > 0.01 || Math.abs(st.y - y0) > 0.01; }
+    // Zoom to z with the point (px, py) of the stage staying where it is.
+    function zoomAt(z, px, py) {
+      if (!seen) return;
+      z = clamp(z, 1, ZOOM_MAX);
+      if (z === st.z) return;
+      var before = scale();
+      st.z = z;
+      var after = scale();
+      st.x = px - (px - st.x) * after / before;
+      st.y = py - (py - st.y) * after / before;
+      hold();
+      draw();
+      changed();
+    }
+    function centre() { var b = box(); return [b.fx + b.fw / 2, b.fy + b.fw / 2]; }
+
+    function down(e) {
+      if (st.gone || !seen || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
+      if (stage.setPointerCapture) { try { stage.setPointerCapture(e.pointerId); } catch (err) { /* the pointer is already gone */ } }
+      stage.classList.add('is-active');
+      e.preventDefault();
+    }
+    function move(e) {
+      var p = pointers[e.pointerId];
+      if (!p) return;
+      var ids = Object.keys(pointers);
+      if (ids.length === 1) {
+        var x0 = st.x, y0 = st.y;
+        st.x += e.clientX - p.x;
+        st.y += e.clientY - p.y;
+        p.x = e.clientX; p.y = e.clientY;
+        hold();
+        if (moved(x0, y0)) { draw(); changed(); }
+        return;
+      }
+      // Two fingers: the zoom follows their distance, round the point between them.
+      var other = pointers[ids[0] === String(e.pointerId) ? ids[1] : ids[0]];
+      var d0 = Math.hypot(p.x - other.x, p.y - other.y);
+      p.x = e.clientX; p.y = e.clientY;
+      var d1 = Math.hypot(p.x - other.x, p.y - other.y);
+      if (d0 > 0) {
+        var b = box();
+        zoomAt(st.z * d1 / d0, (p.x + other.x) / 2 - b.sx, (p.y + other.y) / 2 - b.sy);
+      }
+    }
+    function up(e) {
+      delete pointers[e.pointerId];
+      if (!Object.keys(pointers).length) stage.classList.remove('is-active');
+    }
+    function wheel(e) {
+      if (!seen) return;
+      e.preventDefault();
+      var b = box();
+      zoomAt(st.z * Math.exp(-e.deltaY * 0.002), e.clientX - b.sx, e.clientY - b.sy);
+    }
+    function key(e) {
+      if (!seen) return;
+      var step = e.shiftKey ? 16 : 4, c = centre(), x0 = st.x, y0 = st.y;
+      if (e.key === 'ArrowLeft') st.x -= step;
+      else if (e.key === 'ArrowRight') st.x += step;
+      else if (e.key === 'ArrowUp') st.y -= step;
+      else if (e.key === 'ArrowDown') st.y += step;
+      else if (e.key === '+' || e.key === '=') { e.preventDefault(); zoomAt(st.z * 1.1, c[0], c[1]); return; }
+      else if (e.key === '-') { e.preventDefault(); zoomAt(st.z / 1.1, c[0], c[1]); return; }
+      else return;
+      e.preventDefault();
+      hold();
+      if (moved(x0, y0)) { draw(); changed(); }
+    }
+    function slide() { var c = centre(); zoomAt(Number(range.value) || 1, c[0], c[1]); }
+    // The stage can change size (a window crossing the phone width, a sheet that grows): the same part of the
+    // picture stays in the frame, at the same zoom. Told by a ResizeObserver, never measured on a timer.
+    var seen = null;
+    function resized() {
+      if (!st.nw) return;
+      if (!seen) { layout(); return; }             // loaded while the stage had no size: lay it out now
+      var b = box();
+      if (!(b.fw > 0)) return;                      // hidden again: keep the place it had
+
+      if (b.fw === seen.fw && b.fx === seen.fx && b.fy === seen.fy) return;
+      var k = b.fw / seen.fw;
+      st.cover = b.fw / Math.min(st.nw, st.nh);
+      st.x = b.fx + (st.x - seen.fx) * k;
+      st.y = b.fy + (st.y - seen.fy) * k;
+      seen = b;
+      hold();
+      draw();
+    }
+    var watcher = window.ResizeObserver ? new window.ResizeObserver(resized) : null;
+    if (watcher) watcher.observe(stage);
+
+    stage.addEventListener('pointerdown', down);
+    stage.addEventListener('pointermove', move);
+    stage.addEventListener('pointerup', up);
+    stage.addEventListener('pointercancel', up);
+    stage.addEventListener('wheel', wheel, { passive: false });
+    stage.addEventListener('keydown', key);
+    if (range) {
+      range.min = '1'; range.max = String(ZOOM_MAX); range.step = '0.01'; range.value = '1';
+      range.addEventListener('input', slide);
+    }
+
+    // The first lay-out: the picture covers the frame, centred. A stage with no size yet (in a sheet that
+    // is still hidden) waits for the ResizeObserver to say it has one; ready waits with it.
+    var laidOut = null;
+    function layout() {
+      var b = box();
+      if (!(b.fw > 0)) return;
+      st.cover = b.fw / Math.min(st.nw, st.nh);
+      st.z = 1;
+      st.x = b.fx + (b.fw - st.nw * st.cover) / 2;
+      st.y = b.fy + (b.fw - st.nh * st.cover) / 2;
+      seen = b;
+      draw();
+      if (laidOut) { laidOut(); laidOut = null; }
+    }
+    var ready = new Promise(function (resolve, reject) {
+      img.onload = function () {
+        if (st.gone) return;
+        // An SVG with no size of its own is drawn at the output size.
+        st.nw = img.naturalWidth || out;
+        st.nh = img.naturalHeight || out;
+        laidOut = resolve;
+        layout();
+      };
+      img.onerror = function () { reject(new Error('This picture could not be read')); };
+    });
+    img.src = url;
+
+    function blob() {
+      return ready.then(function () {
+        // Square and left as it was: the file goes as it is, so an SVG or an ICO stays itself.
+        if (file && !st.touched && st.nw === st.nh) return file;
+        var b = box(), S = scale();
+        if (!(b.fw > 0)) b = seen;                  // hidden since: the crop it had when last seen
+        var side = b.fw / S;
+        var size = Math.max(min, Math.min(out, Math.round(side)));
+        var canvas = document.createElement('canvas');
+        canvas.width = size; canvas.height = size;
+        var g = canvas.getContext('2d');
+        g.imageSmoothingQuality = 'high';
+        g.drawImage(img, (b.fx - st.x) / S, (b.fy - st.y) / S, side, side, 0, 0, size, size);
+        return new Promise(function (resolve, reject) {
+          canvas.toBlob(function (bl) { if (bl) resolve(bl); else reject(new Error('The crop could not be made')); }, 'image/png');
+        });
+      });
+    }
+
+    function destroy() {
+      if (st.gone) return;
+      st.gone = true;
+      stage.removeEventListener('pointerdown', down);
+      stage.removeEventListener('pointermove', move);
+      stage.removeEventListener('pointerup', up);
+      stage.removeEventListener('pointercancel', up);
+      stage.removeEventListener('wheel', wheel, { passive: false });
+      stage.removeEventListener('keydown', key);
+      if (range) range.removeEventListener('input', slide);
+      if (watcher) watcher.disconnect();
+      img.onload = img.onerror = null;
+      if (file) URL.revokeObjectURL(url);
+      pointers = {};
+    }
+
+    return {
+      ready: ready,
+      blob: blob,
+      untouched: function () { return !st.touched; },
+      zoom: function (z) { var c = centre(); zoomAt(z, c[0], c[1]); },
+      destroy: destroy,
+    };
+  }
+
+  // ─── Jump list: the keys of Ctrl K's list ───
+  //
+  //   var j = CrundiDS.jump(dialog, { items, empty, onGo, limit: 8 })
+  //   j.open()  j.close()  j.refresh()  j.isOpen()  j.destroy()
+  //   j.refresh({ keep: true })   draw again (new items arrived) and keep the item under the keyboard where it is
+  //   j.select(id)                put the keyboard on the item whose id is id; false when it is not shown
+  //
+  // dialog: a .ds-jump holding a .ds-jump__bar and a .ds-jump__list. The bar holds the phone's Back
+  //   (button.ds-ib.ds-jump__back data-ds-close, arrow-left, "Back": shown only under 640, where there is no Esc key
+  //   and the sheet fills the screen) and the .ds-jump__field (its input is the query; its kbd.ds-kbd.ds-jump__esc
+  //   data-ds-close "Esc" keycap is hidden under 640).
+  // items: an array, or a function (query) -> array, of { group, title, meta, icon (a Node, cloned), pic, hay, id, ... };
+  //   pic: { icon, letters } draws a project's picture (ds-pic--16) in place of the icon: its icon URL, or the letters;
+  //   with an array the filter is here: every word of the query in the item's hay (or title), any case.
+  // empty: what an empty query shows (an array, or a function returning one); items when left out.
+  // onGo(item): Enter or a click. The list closes first, and focus goes back where it was.
+  // Anything inside marked data-ds-close closes it: the phone's Back and the Esc keycap carry it.
+  // Groups keep the order they first come in; each shows at most `limit`, then a "Show N more" item.
+  // Up and Down move, Enter goes, Esc closes, a press outside closes. Listeners are on only while it is open.
+
+  function jump(dialog, opts) {
+    opts = opts || {};
+    var field = dialog.querySelector('.ds-jump__field input, input.ds-field__input, input');
+    var listEl = dialog.querySelector('.ds-jump__list');
+    var limit = opts.limit > 0 ? opts.limit : 8;
+    var open = false, back = null, shown = [], active = -1, wide = {}, seq = 0;
+    var idBase = 'ds-jump-' + Math.random().toString(36).slice(2, 8);
+
+    dialog.setAttribute('role', 'dialog');
+    if (!dialog.getAttribute('aria-label')) dialog.setAttribute('aria-label', 'Jump to');
+    // A press on a part of it that takes no focus of its own keeps focus in the dialog, not on the page behind.
+    if (!dialog.hasAttribute('tabindex')) dialog.setAttribute('tabindex', '-1');
+    listEl.setAttribute('role', 'listbox');
+    listEl.id = listEl.id || idBase + '-list';
+    field.setAttribute('role', 'combobox');
+    field.setAttribute('aria-controls', listEl.id);
+    field.setAttribute('aria-expanded', 'false');
+    field.setAttribute('aria-autocomplete', 'list');
+    field.autocomplete = 'off';
+    field.spellcheck = false;
+
+    function words(q) { return q.toLowerCase().split(/\s+/).filter(Boolean); }
+    function source(q) {
+      var src = !q && opts.empty ? opts.empty : opts.items;
+      var list = typeof src === 'function' ? src(q) : src;
+      list = Array.isArray(list) ? list : [];
+      if (!q || typeof opts.items === 'function') return list;
+      var w = words(q);
+      return list.filter(function (it) {
+        var hay = String(it.hay || it.title || '').toLowerCase();
+        return w.every(function (x) { return hay.indexOf(x) >= 0; });
+      });
+    }
+
+    function setActive(i) {
+      var opts2 = listEl.querySelectorAll('.ds-jump__it');
+      if (!opts2.length) { active = -1; field.removeAttribute('aria-activedescendant'); return; }
+      active = (i + opts2.length) % opts2.length;
+      for (var k = 0; k < opts2.length; k++) opts2[k].setAttribute('aria-selected', k === active ? 'true' : 'false');
+      var el = opts2[active];
+      field.setAttribute('aria-activedescendant', el.id);
+      if (el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
+    }
+
+    function render() {
+      var q = field.value.trim();
+      var got = source(q);
+      while (listEl.firstChild) listEl.removeChild(listEl.firstChild);
+      shown = [];
+      seq = 0;
+      if (!got.length) {
+        var none = make('div', 'ds-jump__empty', listEl);
+        none.textContent = q ? 'Nothing matches “' + q + '”' : 'Nothing to jump to yet';
+        setActive(-1);
+        return;
+      }
+      var order = [], groups = {};
+      got.forEach(function (it) {
+        var g = it.group || '';
+        if (!groups[g]) { groups[g] = []; order.push(g); }
+        groups[g].push(it);
+      });
+      // Each group is a role=group inside the listbox, named by its heading, so a screen reader says which
+      // group an option is in.
+      order.forEach(function (g, gi) {
+        var all = groups[g];
+        var holder = listEl;
+        if (g) {
+          holder = make('div', '', listEl);
+          holder.setAttribute('role', 'group');
+          var head = make('div', 'ds-jump__group', holder);
+          head.textContent = g;
+          head.id = idBase + '-g' + gi;
+          holder.setAttribute('aria-labelledby', head.id);
+        }
+        var cut = wide[g] ? all.length : Math.min(all.length, limit);
+        for (var i = 0; i < cut; i++) item(all[i], holder);
+        if (all.length > cut) item({ more: g, title: 'Show ' + (all.length - cut) + ' more' }, holder);
+      });
+      setActive(0);
+    }
+
+    function item(it, parent) {
+      var el = make('div', 'ds-mi ds-jump__it', parent || listEl);
+      el.id = idBase + '-o' + (seq++);
+      el.setAttribute('role', 'option');
+      el.setAttribute('aria-selected', 'false');
+      if (it.pic) el.appendChild(picture(it.pic));
+      else if (it.icon && it.icon.cloneNode) el.appendChild(it.icon.cloneNode(true));
+      var t = make('span', 'ds-jump__t', el);
+      t.textContent = it.title || '';
+      if (it.meta) { var m = make('span', 'ds-jump__meta', el); m.textContent = it.meta; }
+      el.__dsJump = it;
+      shown.push(it);
+    }
+
+    // A project's own picture in place of the group's icon: ds-pic--16 with its icon (a URL), or its two letters,
+    // which also stand in when the picture cannot be loaded.
+    function picture(pic) {
+      var p = make('span', 'ds-pic ds-pic--16');
+      p.setAttribute('aria-hidden', 'true');
+      var letters = String(pic.letters || '');
+      if (pic.icon) {
+        var im = make('img', 'ds-pic__img', p);
+        im.setAttribute('alt', '');
+        im.setAttribute('src', String(pic.icon));
+        im.addEventListener('error', function () { if (im.parentNode) im.parentNode.removeChild(im); p.textContent = letters; });
+      } else p.textContent = letters;
+      return p;
+    }
+
+    function go(it) {
+      if (!it) return;
+      if (it.more !== undefined) {
+        wide[it.more] = true;
+        var keep = active;
+        render();
+        setActive(keep);
+        field.focus();
+        return;
+      }
+      close();
+      if (opts.onGo) opts.onGo(it);
+    }
+
+    function onKey(e) {
+      if (e.key === 'ArrowDown') { e.preventDefault(); setActive(active + 1); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); setActive(active - 1); }
+      else if (e.key === 'Enter') {
+        e.preventDefault();
+        var el = listEl.querySelectorAll('.ds-jump__it')[active];
+        if (el) go(el.__dsJump);
+      } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
+      else if (e.key === 'Tab') e.preventDefault();      // the field is the one place keys go while it is open
+    }
+    // The keys are the dialog's, so Esc closes it wherever focus is inside (the field, Back, a heading clicked).
+    function onInput() { wide = {}; render(); }
+    // A click on an item goes there; one on anything marked data-ds-close (the phone's Back, the Esc keycap) closes.
+    function onClick(e) {
+      var t = e.target && e.target.closest ? e.target : null;
+      if (!t) return;
+      var el = t.closest('.ds-jump__it');
+      if (el && listEl.contains(el)) { go(el.__dsJump); return; }
+      var shut = t.closest('[data-ds-close]');
+      if (shut && dialog.contains(shut)) { close(); return; }
+      // A click on a heading or the list's empty part leaves the keys in the field, where typing goes on.
+      if (open && !t.closest('button, a, input, textarea, select')) field.focus({ preventScroll: true });
+    }
+    // The pointer over an item makes it the one Enter takes, as the arrow keys do (no scrolling: it is in view).
+    function onMove(e) {
+      var el = e.target && e.target.closest ? e.target.closest('.ds-jump__it') : null;
+      if (!el || !listEl.contains(el)) return;
+      var all = Array.prototype.slice.call(listEl.querySelectorAll('.ds-jump__it'));
+      var i = all.indexOf(el);
+      if (i === active) return;
+      active = i;
+      all.forEach(function (o, k) { o.setAttribute('aria-selected', k === i ? 'true' : 'false'); });
+      field.setAttribute('aria-activedescendant', el.id);
+    }
+    function onOutside(e) { if (!dialog.contains(e.target)) close(false); }
+
+    function openIt() {
+      if (open) { field.focus(); field.select(); return; }
+      open = true;
+      back = document.activeElement;
+      if (dialog.parentNode !== document.body) document.body.appendChild(dialog);
+      dialog.classList.add('ds');
+      dialog.setAttribute('aria-modal', 'true');       // the keys stay in its field while it is open
+      dialog.hidden = false;
+      dialog.classList.add('is-open');
+      field.setAttribute('aria-expanded', 'true');
+      field.value = '';
+      wide = {};
+      render();
+      dialog.addEventListener('keydown', onKey);
+      field.addEventListener('input', onInput);
+      dialog.addEventListener('click', onClick);
+      listEl.addEventListener('pointermove', onMove);
+      document.addEventListener('pointerdown', onOutside, true);
+      field.focus();
+    }
+    function close(giveBackFocus) {
+      if (!open) return;
+      open = false;
+      dialog.classList.remove('is-open');
+      dialog.removeAttribute('aria-modal');
+      dialog.hidden = true;
+      field.setAttribute('aria-expanded', 'false');
+      field.removeAttribute('aria-activedescendant');
+      dialog.removeEventListener('keydown', onKey);
+      field.removeEventListener('input', onInput);
+      dialog.removeEventListener('click', onClick);
+      listEl.removeEventListener('pointermove', onMove);
+      document.removeEventListener('pointerdown', onOutside, true);
+      if (giveBackFocus !== false && back && document.contains(back) && back.focus) back.focus();
+      back = null;
+    }
+
+    // Which item is which across a redraw: its id when it has one, else its group and title.
+    function keyOf(it) {
+      if (!it) return null;
+      if (it.id !== undefined && it.id !== null) return 'id:' + it.id;
+      return (it.more !== undefined ? 'more:' + it.more : 'g:' + (it.group || '')) + '|' + (it.title || '');
+    }
+    function selectWhere(test) {
+      var all = listEl.querySelectorAll('.ds-jump__it');
+      for (var i = 0; i < all.length; i++) if (test(all[i].__dsJump)) { setActive(i); return true; }
+      return false;
+    }
+
+    return {
+      open: openIt,
+      close: function () { close(); },
+      refresh: function (o) {
+        if (!open) return;
+        var el = listEl.querySelectorAll('.ds-jump__it')[active];
+        var k = o && o.keep && el ? keyOf(el.__dsJump) : null;
+        render();
+        if (k) selectWhere(function (it) { return keyOf(it) === k; });
+      },
+      select: function (id) { return open ? selectWhere(function (it) { return !!it && it.id === id; }) : false; },
+      isOpen: function () { return open; },
+      destroy: function () { close(false); },
+    };
+  }
+
   window.CrundiDS = {
     openMenu: openMenu,
     closeMenu: function () { closeMenu(); },
+    placeMenu: function (trigger, menu, opts) { if (trigger && menu && !menu.hidden) place(trigger, menu, opts && opts.align, opts && opts.beside); },
     openSheet: openSheet,
     closeSheet: function () { closeSheet(); },
     roving: roving,
+    pace: pace,
+    paceSentence: paceSentence,
+    plainReason: plainReason,
+    resetText: resetText,
+    meter: meter,
+    meters: meters,
+    meterLabel: spoken,
+    crop: crop,
+    jump: jump,
   };
 })();

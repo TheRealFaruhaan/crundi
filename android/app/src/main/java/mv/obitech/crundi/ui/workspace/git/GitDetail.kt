@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -22,7 +21,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -31,9 +29,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.time.Instant
 import kotlinx.coroutines.launch
 import mv.obitech.crundi.api.model.GitCommit
 import mv.obitech.crundi.api.model.GitCommitDetail
@@ -48,16 +49,16 @@ import mv.obitech.crundi.ui.components.LoadingState
 import mv.obitech.crundi.ui.components.SectionHeader
 import mv.obitech.crundi.ui.components.StatusBadge
 import mv.obitech.crundi.ui.components.TopBar
+import mv.obitech.crundi.ui.components.errorText
+import mv.obitech.crundi.ui.icons.CrundiIcon
 import mv.obitech.crundi.ui.nav.LocalNavigator
 import mv.obitech.crundi.ui.shell.LocalAppServices
 import mv.obitech.crundi.ui.theme.CrundiColors
 import mv.obitech.crundi.ui.theme.CrundiType
 import mv.obitech.crundi.ui.theme.Dimens
 import mv.obitech.crundi.ui.workspace.WorkspaceRoutes
-import mv.obitech.crundi.ui.components.errorText
 import mv.obitech.crundi.ui.workspace.relativeTime
 import mv.obitech.crundi.ui.workspace.rememberToast
-import java.time.Instant
 
 // ─── One file's diff ───
 
@@ -115,7 +116,7 @@ fun DiffRoute(file: String, staged: Boolean) {
     val nav = LocalNavigator.current
     val toast = rememberToast()
     val scope = rememberCoroutineScope()
-    val project = services.shell.state.collectAsState().value.currentProject
+    val project = services.shell.state.collectAsStateWithLifecycle().value.currentProject
     var state by remember(file, staged) { mutableStateOf(DiffState(file, staged)) }
     LaunchedEffect(file, staged, project) {
         val p = project ?: return@LaunchedEffect
@@ -183,7 +184,7 @@ fun HistoryScreen(state: HistoryState, modifier: Modifier = Modifier, onBack: ()
 @Composable
 private fun CommitRow(c: GitCommit, now: Instant, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.padding(top = 3.dp)) { mv.obitech.crundi.ui.icons.CrundiIcon("git-commit", size = Dimens.IconSm, tint = if (c.parents.size > 1) CrundiColors.Sky else CrundiColors.TextMuted) }
+        Box(Modifier.padding(top = 3.dp)) { CrundiIcon("git-commit", size = Dimens.IconSm, tint = if (c.parents.size > 1) CrundiColors.Sky else CrundiColors.TextMuted) }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(c.subject.ifEmpty { "(no message)" }, style = CrundiType.Body, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -205,7 +206,7 @@ fun HistoryRoute() {
     val api = services.api
     val nav = LocalNavigator.current
     val scope = rememberCoroutineScope()
-    val project = services.shell.state.collectAsState().value.currentProject
+    val project = services.shell.state.collectAsStateWithLifecycle().value.currentProject
     var state by remember(project) { mutableStateOf(HistoryState()) }
     var reload by remember { mutableIntStateOf(0) }
     LaunchedEffect(project, reload) {
@@ -294,7 +295,7 @@ fun CommitRoute(hash: String) {
     val services = LocalAppServices.current
     val api = services.api
     val nav = LocalNavigator.current
-    val project = services.shell.state.collectAsState().value.currentProject
+    val project = services.shell.state.collectAsStateWithLifecycle().value.currentProject
     var state by remember(hash) { mutableStateOf(CommitState(hash)) }
     LaunchedEffect(hash, project) {
         val p = project ?: return@LaunchedEffect
