@@ -480,7 +480,9 @@ if (!args.includes('stream-json')) { process.stdin.resume(); setInterval(() => {
   const sizes = readdirSync(join(root, 'skills')).map(d => join(root, 'skills', d, 'SKILL.md')).filter(f => existsSync(f)).map(f => { const t = readFileSync(f, 'utf8'); const m = /^---\n([\s\S]*?)\n---/.exec(t); return m ? Buffer.byteLength(m[1]) : 0; });
   ok(sizes.length > 0 && Math.max(...sizes) < 8 * 1024, `skills: the largest frontmatter of the ${sizes.length} shipped skills is ${Math.max(...sizes)} bytes, far below 64 KB`);
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
-  ok(pkg.claudeTestedVersion === '2.1.340', 'pin: package.json says the tested Claude Code is 2.1.340', pkg.claudeTestedVersion);
+  // 2.1.340's changes are what this file holds Crundi to; a later tested version keeps them.
+  const atLeast = (v, min) => { const a = String(v || '').split('.').map(Number), b = min.split('.').map(Number); for (let i = 0; i < 3; i++) { if ((a[i] || 0) !== b[i]) return (a[i] || 0) > b[i]; } return true; };
+  ok(atLeast(pkg.claudeTestedVersion, '2.1.340'), 'pin: package.json says the tested Claude Code is 2.1.340 or later', pkg.claudeTestedVersion);
 }
 
 console.log(failed ? `\n${failed} FAILED` : '\nall passed');
