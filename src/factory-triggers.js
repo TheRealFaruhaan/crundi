@@ -336,7 +336,7 @@ export function createTriggerStore(dataDir) {
  * @param {(project:string) => object|null} o.activeRunFor
  * @param {(msg:string, trigger:object, result:object) => void} [o.notify]
  */
-export function createTriggerDispatcher({ store, startRun, activeRunFor, tellRun = null, cardsIn = null, notify = () => {} }) {
+export function createTriggerDispatcher({ store, startRun, activeRunFor, tellRun = null, cardsIn = null, cardStatus = null, notify = () => {} }) {
   /** Why it should not start now (the column it needs is empty), or ''. */
   function lacking(t) {
     if (!t.needsCards || !cardsIn) return '';
@@ -401,6 +401,17 @@ export function createTriggerDispatcher({ store, startRun, activeRunFor, tellRun
         if (!t.enabled || !(t.queue || []).length || activeRunFor(t.project)) continue;
         const next = t.queue[0];
         store.touch(t.id, x => { x.queue = x.queue.slice(1); });
+        // A card firing waits in the queue: if the card has since left the
+        // column (moved back, deleted), the owner no longer wants it run.
+        if (next.cardId && t.kind === 'kanban' && cardStatus) {
+          let now = t.kanban.status;
+          try { now = cardStatus(t.project, next.cardId); } catch { now = t.kanban.status; }
+          if (now !== t.kanban.status) {
+            const col = COLUMN_TITLES[t.kanban.status] || t.kanban.status;
+            store.touch(t.id, x => { record(x, { outcome: 'skipped', source: next.source + ' (queued)', title: next.cr && next.cr.title, note: now ? `The card left ${col} while it waited.` : 'The card was deleted while it waited.' }); });
+            continue;
+          }
+        }
         const why = lacking(t);
         if (why) {
           // Nothing to do: drop the rest too, they would find the same.

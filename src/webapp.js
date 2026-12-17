@@ -1339,6 +1339,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     activeRunFor: (p) => factoryRunner.activeRunFor(p),
     tellRun: (runId, x) => factoryRunner.tellFromTrigger(runId, x),
     cardsIn: (p, column) => kanban.getColumn(p, column).tasks.length,
+    cardStatus: (p, id) => { const r = kanban.getTask(p, id); return r.ok && !r.task.deleted ? r.task.status : ''; },
     notify: (text) => { try { notifyEvent('factory', text, {}); } catch { /* best effort */ } },
   }) : null;
   if (triggerDispatch) {
@@ -9049,7 +9050,11 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
             if (r.ok) r.tasks.forEach(t => { t.mindmapCount = mindmap.getNodesForTask(alias, t.id).length; });
             break;
           }
-          case 'kanban_add_task': r = kanban.addTask(alias, { title: a.title, description: a.description, status: a.status, todos: a.todos }); break;
+          case 'kanban_add_task': {
+            const c = kanban.checkAddArgs(a);
+            r = c.ok ? kanban.addTask(alias, c.task) : c;
+            break;
+          }
           case 'kanban_update_task': r = kanban.updateTask(alias, a.taskId, { title: a.title, description: a.description, status: a.status }); break;
           case 'kanban_move_task':
             r = kanban.moveTask(alias, a.taskId, a.status, a.index);

@@ -163,7 +163,7 @@ Statuses: `backlog`, `todo`, `in_progress`, `done`.
 | `kanban_list_column` | Cheapest read — summaries for one column |
 | `kanban_get_task` | One task in full, with linked mindmap nodes |
 | `kanban_list` | Whole board; can be large |
-| `kanban_add_task` | `title`, `description?`, `status?`, `todos?` |
+| `kanban_add_task` | `title`, `description?`, `status?` (column; default backlog, other fields refused), `todos?` |
 | `kanban_update_task` / `kanban_move_task` | Move columns; `index` reorders within one |
 | `kanban_add_todo` / `kanban_update_todo` | Checklist items |
 | `kanban_delete_task` / `kanban_delete_todo` | Soft delete — recoverable |
