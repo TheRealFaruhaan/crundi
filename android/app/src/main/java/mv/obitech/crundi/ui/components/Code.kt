@@ -1,5 +1,15 @@
 package mv.obitech.crundi.ui.components
 
+import mv.obitech.crundi.ui.theme.DsDimens
+import mv.obitech.crundi.ui.theme.DsChatLog
+import mv.obitech.crundi.ui.ds.dsFloatShadow
+import mv.obitech.crundi.ui.ds.DsIconButton
+import kotlinx.coroutines.delay
+import androidx.compose.ui.platform.testTag
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.foundation.background
@@ -25,6 +35,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import mv.obitech.crundi.ui.theme.CrundiColors
+import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.theme.CrundiType
 import mv.obitech.crundi.ui.theme.Dimens
 
@@ -108,6 +119,17 @@ object Highlighter {
 val InlineCodeStyle = SpanStyle(fontFamily = CrundiType.Mono, background = CrundiColors.BgTertiary, color = CrundiColors.AccentHover)
 
 /**
+ * The fill code takes where a screen sets one (the chat: the web's --cc-code,
+ * --bg1 on a phone and --bg0 in a panel); null keeps the look above. Inline
+ * code then takes the fill alone, in the text's own colour, as the web's.
+ */
+val LocalCodeFill = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.ui.graphics.Color?> { null }
+
+/** The inline code style where it is drawn: [InlineCodeStyle], or the screen's code fill. */
+@Composable
+fun inlineCodeStyle(): SpanStyle = LocalCodeFill.current?.let { SpanStyle(fontFamily = CrundiType.Mono, background = it) } ?: InlineCodeStyle
+
+/**
  * A block of code: --bg-primary, 1px border, radius 6, scrolls sideways
  * rather than wrapping, selectable. The language (if any) and a copy button
  * sit in a thin header.
@@ -116,10 +138,12 @@ val InlineCodeStyle = SpanStyle(fontFamily = CrundiType.Mono, background = Crund
 fun CodeBlock(code: String, modifier: Modifier = Modifier, language: String? = null, highlight: Boolean = true, showHeader: Boolean = true) {
     val text = remember(code, language, highlight) { if (highlight) Highlighter.highlight(code, language) else AnnotatedString(code) }
     val clipboard = LocalClipboardManager.current
+    // In the chat (its code fill given): the web's block, with or without a language (owner, issue 14).
+    LocalCodeFill.current?.let { fill -> ChatCodeBlock(text, fill, modifier) { clipboard.setText(AnnotatedString(code)) }; return }
     Column(
         modifier
             .fillMaxWidth()
-            .background(CrundiColors.BgPrimary, Dimens.ShapeSm)
+            .background(LocalCodeFill.current ?: CrundiColors.BgPrimary, Dimens.ShapeSm)
             .border(Dimens.Hairline, CrundiColors.Border, Dimens.ShapeSm),
     ) {
         if (showHeader) {
@@ -132,8 +156,40 @@ fun CodeBlock(code: String, modifier: Modifier = Modifier, language: String? = n
             }
             CrundiDivider()
         }
-        Box(Modifier.horizontalScroll(rememberScrollState()).padding(10.dp)) {
+        Box(Modifier.ownScrollBox().horizontalScroll(rememberScrollState()).padding(10.dp)) {
             SelectionContainer { Text(text, style = CrundiType.Code, softWrap = false) }
         }
     }
 }
+
+/**
+ * A code block in the chat, as the web's (.cc-assistant pre and its
+ * cc-copyhint; issue 14): no header band and no language line, whether it has
+ * a language or not; the code on the chat's code [fill] (Bg1 on a phone, Bg0
+ * in a panel), radius 8, padding 8 12, mono 12, scrolling sideways on its
+ * own. Copy sits over its top right corner, 6 in: a 24 button on --bg2 with a
+ * --line-2 hairline whose icon turns to a tick for a moment once copied.
+ */
+@Composable
+private fun ChatCodeBlock(text: AnnotatedString, fill: Color, modifier: Modifier, onCopy: () -> Unit) {
+    Box(modifier.fillMaxWidth().clip(DsChatLog.CodeShape).background(fill, DsChatLog.CodeShape)) {
+        Box(Modifier.ownScrollBox().horizontalScroll(rememberScrollState()).padding(horizontal = DsChatLog.CodePadH, vertical = DsChatLog.CodePadV)) {
+            SelectionContainer { Text(text, style = DsChatLog.CodeText, softWrap = false) }
+        }
+        var copied by remember { mutableStateOf(false) }
+        // Back to the copy icon after a moment; nothing runs until it is pressed.
+        LaunchedEffect(copied) { if (copied) { delay(COPIED_MS); copied = false } }
+        Box(
+            Modifier.align(Alignment.TopEnd).padding(DsChatLog.CodeCopyInset)
+                .dsFloatShadow(DsDimens.RCtl)
+                .background(DsColors.Bg2, DsDimens.ShapeCtl)
+                .border(DsDimens.Hairline, DsColors.Line2, DsDimens.ShapeCtl),
+        ) {
+            DsIconButton(if (copied) "check" else "copy", if (copied) "Copied" else "Copy code", { onCopy(); copied = true }, Modifier.testTag("code-copy"), row = true)
+        }
+    }
+}
+
+/** How long Copy shows its tick. */
+private const val COPIED_MS = 1500L
+

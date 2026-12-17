@@ -53,7 +53,7 @@ class BiometricPinsScreens : ScreenshotTest() {
             ChatScreen(ChatUi(FakeApi.chat(0), pane = pane, secretsOk = true), noChat)
             Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
                 ChatSecretsCard(
-                    ChatSecretsForm(secrets = listOf(Secret("s1", "PLAY_UPLOAD_KEY"), Secret("s2", "GITHUB_TOKEN"), Secret("s3", "OPENAI_KEY")), chosen = listOf("s1", "s2"), pins = mapOf("s2" to "1234")),
+                    ChatSecretsForm(secrets = listOf(Secret("s1", "PLAY_UPLOAD_KEY"), Secret("s2", "GITHUB_TOKEN"), Secret("s3", "OPENAI_KEY")), chosen = listOf("s1", "s2"), pins = mapOf("s2" to "1234"), adding = true),
                     FixedClock.NOW, ChatSecretsActions(), savedPin = { it == "s1" || it == "s2" },
                 )
             }

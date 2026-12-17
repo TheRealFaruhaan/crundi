@@ -1,43 +1,26 @@
 package mv.obitech.crundi.ui.ds
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.flow.first
 import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.theme.DsDimens
-import mv.obitech.crundi.ui.theme.DsType
-
-/** One chip of the open-panels strip: a panel's title, and its dot for a chat or a terminal. */
-@Immutable
-data class DsChipData(val key: String, val title: String, val dot: DsPanelState? = null)
 
 /**
  * The phone's open-panels strip (the web's ds-strip): 44 high, padding 0 12,
@@ -85,45 +68,9 @@ fun DsStrip(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             itemsIndexed(chips, key = { _, c -> c.key }) { i, c ->
-                DsChip(c.title, selected = i == selected, onClick = { onSelect(i) }, dot = c.dot)
+                DsChip(c.title, selected = i == selected, onClick = { onSelect(i) }, dot = c.dot, icon = c.icon)
             }
         }
         Box(Modifier.padding(end = DsDimens.S1)) { end() }
-    }
-}
-
-/**
- * A chip (the web's ds-chip): 32 high, padding 0 12, radius 8, the title in
- * 13 --t2 up to 180 wide with an ellipsis, an optional dot first. Selected:
- * --bg3 and --t1. Pressed: --bg3.
- */
-@Composable
-fun DsChip(
-    title: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    dot: DsPanelState? = null,
-    enabled: Boolean = true,
-    interactionSource: MutableInteractionSource? = null,
-) {
-    val src = dsSource(interactionSource)
-    val pressed by src.collectIsPressedAsState()
-    val focused by src.collectIsFocusedAsState()
-    val able = dsEnabled(enabled)
-    val fill = dsColor(if (selected || (pressed && able)) DsColors.Selected else Color.Transparent)
-    Row(
-        modifier
-            .dsFocusRing(focused && able, DsDimens.ShapeChip)
-            .heightIn(min = DsDimens.ChipH)
-            .widthIn(max = DsDimens.ChipMaxW)
-            .background(fill, DsDimens.ShapeChip)
-            .selectable(selected = selected, interactionSource = src, indication = null, enabled = able, role = Role.Tab, onClick = dsGuard(able, onClick))
-            .padding(horizontal = DsDimens.ChipPadH),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(DsDimens.ChipDotGap),
-    ) {
-        if (dot != null) DsStatusDot(dot.dot, live = dot.live, label = dot.word)
-        Text(title, style = DsType.Control.copy(color = if (selected) DsColors.T1 else DsColors.T2), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
     }
 }

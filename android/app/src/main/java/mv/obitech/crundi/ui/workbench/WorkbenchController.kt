@@ -443,6 +443,20 @@ class WorkbenchController(
         tree = tree.assign(to.id, v.key); save(); focused = v.key
     }
 
+    /** The phone strip's drag (Issue 5d): [key]'s pane takes [onto]'s place in layout order, kept with the layout. */
+    override fun reorder(key: String, onto: String) {
+        fun leafId(k: String) = if (k.startsWith(SLOT_DROP)) k.removePrefix(SLOT_DROP) else tree.leafOf(k)?.id
+        val from = leafId(key) ?: return
+        val to = leafId(onto) ?: return
+        if (from == to) return
+        val leaves = tree.leaves()
+        if (leaves.any { (it.id == from || it.id == to) && it.pin != null }) { notice = PINNED_STAYS; return }
+        val next = tree.moveInOrder(from, to)
+        if (next == tree) return
+        tree = next; save()
+        if (!key.startsWith(SLOT_DROP)) focused = key
+    }
+
     /** A Notes pane back to its list of pages (the header's Pages). */
     override fun pages(v: PaneView) { setCellData(v.key, "pageId" to null, "title" to null) }
 

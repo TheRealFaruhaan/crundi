@@ -224,7 +224,12 @@ data class ChatScheduleItem(
     val firedAt: Long = 0,
     val error: String = "",
     val nextFireAt: Long? = null,
+    /** The chat that sends it (id, conversation, title); null for the project's own, or from an older server. */
+    val chat: ChatScheduleChat? = null,
 )
+
+/** The chat a scheduled message belongs to: its [id], the Claude conversation it carries on, and its title then. */
+@Serializable data class ChatScheduleChat(val id: String = "", val conversation: String = "", val title: String = "")
 
 @Serializable data class ChatSchedule(val items: List<ChatScheduleItem> = emptyList(), val recent: List<ChatScheduleItem> = emptyList(), val limitWarmup: Boolean = false)
 

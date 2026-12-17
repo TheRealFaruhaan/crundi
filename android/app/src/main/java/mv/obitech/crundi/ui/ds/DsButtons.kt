@@ -8,6 +8,7 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -122,6 +123,12 @@ fun DsButton(
  * number shows from 1 up. `text` draws a few letters in the icon's place
  * (the web's .shl-ph__txt, 12 / 500: Text size's "Aa"), in the icon's colour;
  * `icon` stays the button's icon where it becomes a row.
+ *
+ * `live` draws the live green dot after the count while what it counts runs
+ * (the chat header's Agents and Background commands, build spec 3, 3.7.2).
+ * `mark` is one 8 dot with a --bg0 ring at the button's top end corner (the
+ * phone's "…" with agents: live green while any runs, grey when all have
+ * finished, O3e); `markLive` pulses it. Both stand still at rest.
  */
 @Composable
 fun DsIconButton(
@@ -136,7 +143,17 @@ fun DsIconButton(
     enabled: Boolean = true,
     interactionSource: MutableInteractionSource? = null,
     text: String? = null,
+    live: Boolean = false,
+    mark: DsDotKind? = null,
+    markLive: Boolean = false,
 ) {
+    if (mark != null) {
+        Box(modifier) {
+            DsIconButton(icon, label, onClick, Modifier, row, on, open, count, enabled, interactionSource, text, live)
+            DsStatusDot(mark, Modifier.align(Alignment.TopEnd).offset(x = DsDimens.DotRailRing, y = -DsDimens.DotRailRing), rail = true, live = markLive)
+        }
+        return
+    }
     val src = dsSource(interactionSource)
     val pressed by src.collectIsPressedAsState()
     val focused by src.collectIsFocusedAsState()
@@ -166,6 +183,7 @@ fun DsIconButton(
         else DsIcon(icon, size = if (row) DsDimens.IbRowIcon else DsDimens.IconBtn, tint = dsColor(fg))
         if (count != null && count > 0) {
             Text(count.toString(), style = DsType.LabelSm.merge(DsType.Figures).copy(color = DsColors.T2), maxLines = 1, softWrap = false)
+            if (live) DsStatusDot(DsDotKind.Ok, live = true)
         }
     }
 }

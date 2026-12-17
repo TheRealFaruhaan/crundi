@@ -20,6 +20,7 @@ import mv.obitech.crundi.ui.workbench.LocalWorkbench
 import mv.obitech.crundi.ui.workbench.PaneKind
 import mv.obitech.crundi.ui.workbench.PaneView
 import mv.obitech.crundi.ui.workbench.paneHead
+import mv.obitech.crundi.ui.workbench.paneIcon
 import mv.obitech.crundi.ui.workbench.parkedWhy
 
 /*
@@ -119,7 +120,8 @@ internal fun jumpGroups(
         .map { t ->
             val isChat = t.isChat || t.paneKind == "ui"
             val title = t.label.ifEmpty { if (isChat) "Chat" else "Terminal" }
-            DsJumpItem("chat:" + t.id, if (isChat) "message-square" else "terminal", title, projectName(t.project) + " \u00b7 " + jumpWord(t), match = title + " " + projectName(t.project))
+            // Its own icon before the title when it has one (3.13), else its kind's.
+            DsJumpItem("chat:" + t.id, paneIcon(t, if (isChat) "message-square" else "terminal"), title, projectName(t.project) + " \u00b7 " + jumpWord(t), match = title + " " + projectName(t.project))
         }
     val projectItems = projects.map { p -> DsJumpItem("project:" + p.alias, "folder", p.name, if (p.alias == current) "Open" else "", match = p.name + " " + p.alias, picture = p.icon, letters = dsProjectLetters(p.name)) }
     val tabItems = tabs.map { t -> DsJumpItem("tab:" + t.key, t.icon, t.label, if (t.group == TabGroup.Server) "This server" else "", match = t.label) }

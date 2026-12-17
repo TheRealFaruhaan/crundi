@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -12,6 +13,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.SpanStyle
@@ -33,6 +35,8 @@ import mv.obitech.crundi.ui.components.DialogCard
 import mv.obitech.crundi.ui.theme.CrundiColors
 import mv.obitech.crundi.ui.theme.CrundiType
 import mv.obitech.crundi.ui.theme.Dimens
+import mv.obitech.crundi.ui.theme.DsDimens
+import mv.obitech.crundi.ui.ds.DsChatIcon
 
 /*
  * Choosing a conversation (the web's openSessionChooser / renderChatResume /
@@ -58,12 +62,10 @@ val ResumableSession.heavy get() = tokens >= HEAVY_TOKENS
 
 val LaunchMode.isChat get() = this == LaunchMode.Chat || this == LaunchMode.ChatSkip
 
-/** The chooser's name for each mode (the web's CR_MODE_LABEL). */
+/** The chooser's name for each mode (the web's CR_MODE_LABEL): a skip mode remembered from before reads as its plain twin (3.12). */
 val LaunchMode.chooserLabel get() = when (this) {
-    LaunchMode.Chat -> "UI mode"
-    LaunchMode.ChatSkip -> "UI mode — skip permissions"
-    LaunchMode.Terminal -> "Terminal"
-    LaunchMode.TerminalSkip -> "Terminal — skip permissions"
+    LaunchMode.Chat, LaunchMode.ChatSkip -> "Chat"
+    LaunchMode.Terminal, LaunchMode.TerminalSkip -> "Terminal"
     LaunchMode.Shell -> label
 }
 
@@ -141,7 +143,11 @@ fun SessionChooserCard(
                 }
                 if (c.failed != null) Text("Could not load earlier conversations: " + c.failed, style = CrundiType.Small.copy(color = CrundiColors.TextMuted), modifier = Modifier.padding(vertical = 8.dp, horizontal = 2.dp))
                 for (s in c.list) ChooserItem({ onPick(s) }) {
-                    Text(s.title, style = ItemTitle)
+                    // The icon of the chat that last had it, before the title (3.13).
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S1)) {
+                        DsChatIcon(s.icon, size = DsDimens.ChatIconSm, tint = CrundiColors.TextPrimary)
+                        Text(s.title, style = ItemTitle)
+                    }
                     Text(buildAnnotatedString {
                         append(sessionMeta(s, now))
                         if (s.heavy) { append(" · "); withStyle(SpanStyle(color = CrundiColors.Yellow, fontWeight = FontWeight.Bold)) { append("heavy") } }

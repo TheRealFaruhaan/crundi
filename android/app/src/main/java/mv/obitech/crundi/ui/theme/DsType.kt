@@ -104,4 +104,13 @@ object DsType {
     val ChartNow = TextStyle(fontFamily = Sans, fontSize = 9.sp, lineHeight = 9.sp, fontWeight = FontWeight.Normal, color = DsColors.UsageChartNowText, lineHeightStyle = LineBox, platformStyle = NoFontPadding, textMotion = Linear)
     /** The tag at a chart line's end ("Wk", "5h"): 11, 600, in the line's colour. */
     val ChartTag = TextStyle(fontFamily = Sans, fontSize = 11.sp, lineHeight = 11.sp, fontWeight = FontWeight.SemiBold, color = DsColors.T1, lineHeightStyle = LineBox, platformStyle = NoFontPadding, textMotion = Linear)
+
+    // ─── The chat panel's shared pieces (phase 3). ───
+
+    /** The wait line's words: 14 / 21, 500, in --warn. */
+    val Wait = TextStyle(fontFamily = Sans, fontSize = 14.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium, color = DsColors.Warn, lineHeightStyle = LineBox, platformStyle = NoFontPadding, textMotion = Linear)
+    /** A two-line sheet row's title: 14 / 21, 500. */
+    val SheetRow2 = TextStyle(fontFamily = Sans, fontSize = 14.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium, color = DsColors.T1, lineHeightStyle = LineBox, platformStyle = NoFontPadding, textMotion = Linear)
+    /** The pull hint's words and what the recorder heard: 13 / 19.5 in --t2. */
+    val Hint = Control.copy(color = DsColors.T2)
 }

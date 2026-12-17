@@ -99,6 +99,19 @@ fun DsMenu(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     if (!expanded) return
+    DsFloatingLayer(onDismiss, alignEnd) { inner -> DsMenuPanel(modifier.then(inner), title, description, note, content) }
+}
+
+/**
+ * The floating layer under a menu and a popover: a window of its own by the
+ * control that opened it (under it, or above when there is no room, 8 from
+ * the screen's edges), the 180 ms fade and 4 rise (the fade alone under
+ * reduced motion), the shadow's room round the panel, a touch outside or Back
+ * closing it, and focus to its first control when opened with a keyboard or a
+ * D-pad. [panel] draws the panel with the modifier it is given.
+ */
+@Composable
+internal fun DsFloatingLayer(onDismiss: () -> Unit, alignEnd: Boolean, panel: @Composable (Modifier) -> Unit) {
     val density = LocalDensity.current
     // The shadow needs room inside the popup's own window, or the window cuts it off: its blur, and how far down it lies.
     val room = DsDimens.FloatShadowBlur + DsDimens.FloatShadowY
@@ -108,8 +121,8 @@ fun DsMenu(
         with(density) { MenuPosition(DsDimens.MenuMargin.roundToPx(), DsDimens.S1.roundToPx(), used, alignEnd) }
     }
     val still = motionStill()
-    val shown = remember { Animatable(0f) }
     val inspect = LocalInspectionMode.current
+    val shown = remember { Animatable(if (inspect) 1f else 0f) }
     LaunchedEffect(Unit) { if (inspect) shown.snapTo(1f) else shown.animateTo(1f, tween(DsMotion.Enter, easing = DsMotion.Ease)) }
     val first = remember { FocusRequester() }
     // Not clipped to the screen: the window is the panel and the shadow's room, and the room may lie past an edge.
@@ -120,7 +133,7 @@ fun DsMenu(
         // The popup is a window of its own: the smallest touch area is set again inside it.
         DsTouchArea {
             Layout(
-                content = { DsMenuPanel(modifier.focusRequester(first).focusGroup().pointerInput(Unit) { detectTapGestures { } }, title, description, note, content) },
+                content = { panel(Modifier.focusRequester(first).focusGroup().pointerInput(Unit) { detectTapGestures { } }) },
                 modifier = Modifier
                     .pointerInput(Unit) { detectTapGestures { onDismiss() } }
                     // The fading layer holds the shadow's room as well as the panel: a layer that is not yet whole is
@@ -199,13 +212,30 @@ fun DsMenuPanel(
             Text(title, style = DsType.Label, modifier = Modifier.padding(PaddingValues(start = DsDimens.S2, end = DsDimens.S2, top = DsDimens.MenuPad, bottom = DsDimens.S05)).semantics { heading() })
         }
         if (description != null) {
-            Text(description, style = DsType.Meta.copy(color = DsColors.T2), modifier = Modifier.padding(PaddingValues(start = DsDimens.S2, end = DsDimens.S2, bottom = DsDimens.S2)))
+            Text(description, style = DsType.Meta.copy(color = DsColors.T2), modifier = Modifier.dsNoWiden().padding(PaddingValues(start = DsDimens.S2, end = DsDimens.S2, bottom = DsDimens.S2)))
         }
         content()
         if (note != null) {
-            Text(note, style = DsType.Meta.copy(color = DsColors.T2), modifier = Modifier.padding(PaddingValues(start = DsDimens.S2, end = DsDimens.S2, top = DsDimens.MenuPad, bottom = DsDimens.S1)))
+            // The note wraps to the items' width: it never widens the menu (a long one made a tablet's model menu 520 wide).
+            Text(note, style = DsType.Meta.copy(color = DsColors.T2), modifier = Modifier.dsNoWiden().padding(PaddingValues(start = DsDimens.S2, end = DsDimens.S2, top = DsDimens.MenuPad, bottom = DsDimens.S1)))
         }
     }
+}
+
+/**
+ * A menu's or popover's words that wrap to the width its rows give it and
+ * never ask for more: no intrinsic width, so a panel sized to its widest row
+ * (IntrinsicSize.Max) is not widened by a long description or note.
+ */
+internal fun Modifier.dsNoWiden(): Modifier = this.then(DsNoWiden)
+
+private object DsNoWiden : androidx.compose.ui.layout.LayoutModifier {
+    override fun androidx.compose.ui.layout.MeasureScope.measure(measurable: androidx.compose.ui.layout.Measurable, constraints: androidx.compose.ui.unit.Constraints): androidx.compose.ui.layout.MeasureResult {
+        val p = measurable.measure(constraints)
+        return layout(p.width, p.height) { p.place(0, 0) }
+    }
+    override fun androidx.compose.ui.layout.IntrinsicMeasureScope.minIntrinsicWidth(measurable: androidx.compose.ui.layout.IntrinsicMeasurable, height: Int) = 0
+    override fun androidx.compose.ui.layout.IntrinsicMeasureScope.maxIntrinsicWidth(measurable: androidx.compose.ui.layout.IntrinsicMeasurable, height: Int) = 0
 }
 
 /** DsMenuPanel with its closing note in plain words. */
@@ -277,6 +307,10 @@ fun DsMenuItem(
     /** What stands first in place of [icon]: a project's picture, a layout's drawing. */
     leading: (@Composable () -> Unit)? = null,
     interactionSource: MutableInteractionSource? = null,
+    /** The title is a figure (an auto-compact size, "200k"): Geist Mono with tabular figures, at the title's weight. */
+    monoTitle: Boolean = false,
+    /** The tick at the item's end instead of its start (the permission modes, issue 2): its icon leads, the tick's space is kept at the end. */
+    tickAtEnd: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     // An item ends in one thing: its switch, a key's name, or what the screen puts there.
@@ -317,11 +351,12 @@ fun DsMenuItem(
         verticalAlignment = if (description == null) Alignment.CenterVertically else Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(DsDimens.MiGap),
     ) {
-        if (tick) {
+        val tickBox: @Composable () -> Unit = {
             Box(Modifier.padding(top = if (description == null) 0.dp else DsDimens.S05).width(DsDimens.MiTick).height(DsDimens.MiTick)) {
                 if (selected == true && checked == null) DsIcon("check", size = DsDimens.MiTick, tint = if (unavailable) DsColors.T3 else DsColors.T1)
             }
         }
+        if (tick && !tickAtEnd) tickBox()
         if (leading != null) Box(Modifier.padding(top = if (description == null) 0.dp else DsDimens.S05)) { leading() }
         else if (icon != null) DsIcon(
             icon,
@@ -330,13 +365,14 @@ fun DsMenuItem(
             tint = if ((armed || danger) && !unavailable) DsColors.Bad else DsColors.T3,
         )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(DsDimens.S05)) {
-            Text(title, style = DsType.Label.copy(color = when { unavailable -> DsColors.T3; armed || danger -> DsColors.Bad; else -> DsColors.T1 }))
+            Text(title, style = (if (monoTitle) DsType.Label.merge(DsType.Figures) else DsType.Label).copy(color = when { unavailable -> DsColors.T3; armed || danger -> DsColors.Bad; else -> DsColors.T1 }))
             if (description != null) Text(description, style = DsType.MenuDesc.copy(color = if (unavailable) DsColors.T3 else DsColors.T2))
         }
         // The item is the control and says the state; the switch only draws it, in the middle of the item's height.
         if (checked != null) DsSwitch(checked, null, title, Modifier.align(Alignment.CenterVertically))
         else if (keycap != null) DsKeycap(keycap, Modifier.padding(top = if (description == null) 0.dp else DsDimens.MiKeycapDown))
         else if (trailing != null) trailing()
+        if (tick && tickAtEnd) tickBox()
     }
 }
 

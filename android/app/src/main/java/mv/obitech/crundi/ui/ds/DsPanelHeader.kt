@@ -39,10 +39,12 @@ import mv.obitech.crundi.ui.theme.DsType
 /**
  * A panel's live state in its header: the dot and the word ("Working", "Needs
  * input", "Waiting", "Exited"). No word draws the dot alone (an idle chat:
- * Q12); [say] is then what the dot says to a screen reader.
+ * Q12); [say] is then what the dot says to a screen reader. [since] (ms, the
+ * server's workingSince) draws the timer after the word ("Working 0:42",
+ * build spec 3, D15): it stays when the word folds away; 0 draws none.
  */
 @Immutable
-data class DsPanelState(val dot: DsDotKind, val word: String? = null, val live: Boolean = false, val say: String? = null)
+data class DsPanelState(val dot: DsDotKind, val word: String? = null, val live: Boolean = false, val say: String? = null, val since: Long = 0)
 
 /**
  * What a panel's header gives up at its own width (the build spec's 3.6, the
@@ -109,7 +111,8 @@ data class DsPanelFold(
  *
  * In full screen (`full = true`) Full screen reads "Leave full screen" and
  * Close is hidden. `closeArmed` is the first press of a two-step close: Close
- * then reads "Sure?" in --bad (the caller disarms after 3 s).
+ * then reads "Sure?" in --bad (DsArmedClose; the caller disarms after 3 s).
+ * [closeLabel] is what Close is called, as the web's header ("Close chat").
  *
  * The phone's header (`phone`) is 48 with the title at 15 / 500, and only "…"
  * and Close: "…" opens the panel's sheet with everything else as rows.
@@ -138,6 +141,8 @@ fun DsPanelHeader(
     onFull: (() -> Unit)? = null,
     onClose: (() -> Unit)? = null,
     closeArmed: Boolean = false,
+    /** What Close is called (the web's ds-ph__close label: "Close chat", "Close terminal", "Close panel"). */
+    closeLabel: String = "Close",
     phone: Boolean = dsPhone(),
     frame: Dp = if (phone) 0.dp else DsDimens.Hairline * 2,
     tools: @Composable RowScope.(DsPanelFold) -> Unit = {},
@@ -184,19 +189,20 @@ fun DsPanelHeader(
                             )
                             .semantics { heading() },
                     )
-                    if (named) DsIcon("pencil", size = DsDimens.IconRow, tint = DsColors.T3, contentDescription = "You named this")
+                    if (named) DsIcon("pencil", size = DsDimens.NamedMark, tint = DsColors.T3, contentDescription = "You named this")
                 }
                 if (kind != null && fold.kind) Text(kind, style = DsType.Meta, maxLines = 1, softWrap = false)
                 if (state != null) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.ConnGap)) {
                         DsStatusDot(state.dot, live = state.live, label = if (state.word == null || !fold.word) state.word ?: state.say else null)
                         if (state.word != null && fold.word) Text(state.word, style = DsType.Meta.copy(color = DsColors.T2), maxLines = 1, softWrap = false)
+                        if (state.since > 0) DsWorkTimer(state.since)
                     }
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.PhToolsGap)) {
                 if (!phone && fold.tools) tools(fold)
-                DsIconButton("more", if (phone) "Panel options" else "More", onMore, open = moreOpen)
+                DsIconButton("more", "More", onMore, open = moreOpen)
                 if (!phone && fold.pinFull) {
                     if (onPin != null) DsIconButton("pin", "Pin size and position", onPin, on = pinned == true)
                     if (onFull != null) {
@@ -205,33 +211,11 @@ fun DsPanelHeader(
                     }
                 }
                 if (onClose != null && full != true) {
-                    if (closeArmed) ArmedClose(onClose)
-                    else DsIconButton("x", "Close", onClose)
+                    if (closeArmed) DsArmedClose(onClose, "$closeLabel, sure?")
+                    else DsIconButton("x", closeLabel, onClose)
                 }
             }
         }
-    }
-}
-
-/**
- * Close, pressed once (the web's .ds-ph__close.is-armed): the icon button widened to its word, 28 high, padding 0
- * 8, radius 8, "Sure?" in 12 / 500 --bad on --bad-dim, no border. A second press closes; the caller disarms after 3 s.
- */
-@Composable
-private fun ArmedClose(onClose: () -> Unit) {
-    val src = remember { MutableInteractionSource() }
-    val focused by src.collectIsFocusedAsState()
-    Box(
-        Modifier
-            .dsFocusRing(focused, DsDimens.ShapeCtl)
-            .heightIn(min = DsDimens.HSm)
-            .background(DsColors.BadDim, DsDimens.ShapeCtl)
-            .clickable(interactionSource = src, indication = null, role = Role.Button, onClick = onClose)
-            .semantics { contentDescription = "Close, sure?" }
-            .padding(horizontal = DsDimens.S2),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text("Sure?", style = DsType.LabelSm.copy(color = DsColors.Bad), maxLines = 1, softWrap = false)
     }
 }
 

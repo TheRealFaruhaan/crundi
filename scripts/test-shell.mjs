@@ -145,6 +145,96 @@ ok(has(src, "'Nothing to its left'", "'Nothing to its right'") && has(fnBody('sh
 ok(has(fnBody('shlNarrowFit'), 'shl-dropped', 'shl-narrow') && /SHL_PANEL_MIN\s*=\s*360/.test(src) && cssRule(shell, '.shl-dropped', 'display: none') && cssRule(shell, '.shl-narrow', 'overflow-x: hidden'),
   'a narrow desktop drops the columns that cannot have 360 into the strip, and never scrolls sideways (F176)');
 ok(has(fnBody('shlPanelEls'), 'mosaic-leaf', "'leaf:'") && has(fnBody('shlStripSync'), 'shlPanelEls', "'Empty pane'"), 'an empty pane (Split right) is a panel of the strip, "Empty pane", and is brought into view (F237, F251)');
+// The owner's try, issue 5: the phone strip carries the shown panel's "…" and close, no header row, no swipe.
+{
+  const dsCss = read('src/design-system/ds.css');
+  const strip = fnBody('shlStripSync');
+  ok(has(strip, 'ds-chip--tools', "data-action=\"shl-chip-more\"", 'shlChipTools(', 'isPhone()') && has(fnBody('shlChipTools'), "'[data-action=\"ph-more\"]'", '.ds-ph__close', "'leaf-remove'"),
+    'on the phone the shown chip carries its panel\'s "…" and close (the header\'s own), an empty pane\'s its Remove pane (owner\'s try, issue 5)');
+  ok(has(fnBody('shlChipMore'), 'shlPanelMore(more)') && has(fnBody('shlChipClose'), "'term-close'", 'CLOSE_ARM_MS', 'c.click(); c.click();') && /case 'shl-chip-more':/.test(src) && /case 'shl-chip-close':/.test(src),
+    'the chip\'s "…" opens the panel\'s own menu, and its close asks "Sure?" for a chat or terminal as the header\'s does');
+  ok(has(strip, 'i.word || i.title', 'ds-chip__time', 'data-since') && has(fnBody('shlCellTitle'), 'liveState(t)', "ls.st === 'input' || ls.st === 'waiting'", "ls.st === 'working'"),
+    'the shown chip says "Needs input" or "Waiting" in place of its title, and a working panel\'s timer after it (D15)');
+  ok(has(fnBody('chatClockTick'), "'#shl-strip .ds-chip__time[data-since]'", 'offsetParent === null'),
+    'the chip\'s timer is written by the one shared clock, only while it is shown (no timer of its own)');
+  ok(/@media \(max-width: 640px\) \{[\s\S]*\.shl-panel\.shl-alone:not\(\.pane-full\):not\(:has\(\.shl-lh-rename\)\) > \.term-head \{ display: none; \}/.test(shell),
+    'under 641 a panel alone on screen has no header row; one in full screen or being renamed keeps it');
+  ok(/grid\.classList\.toggle\('shl-one', isPhone\(\)\)/.test(src) && /grid\.classList\.remove\('mosaic', 'mobile', 'shl-one'\)/.test(src)
+    && has(fnBody('shlMarkAlone'), "contains('row')", 'all.length', 'phone && n === 1') && /SHL_PANES = '\.term-cell\[data-cellkey\], \.mosaic-leaf:not\(:has\(\.term-cell\)\)'/.test(src),
+    'alone means the only panel of its column (One at a time) or of the stack (All stacked), as Android\'s Mosaic.phoneAlone');
+  ok(has(strip, 'shlMarkAlone()', "isPhone() && !!shownEl && shownEl.classList.contains('shl-alone')"),
+    'two or more panels on screen at once (a stack of several, a column split top and bottom) keep their headers and the chips stay plain (owner, 17 Dec)');
+  ok(has(strip, "i.mark && !i.word", 'ds-chip__mark', 'TBY_MARK_TITLE') && has(fnBody('shlCellTitle'), 'mark: tbyMarked(t)'),
+    'the shown chip carries the header\'s "You named this" pencil after its title, gone with the title while the word shows');
+  ok(/\.term-grid\.mosaic\.mobile > \.mosaic-split\.row \{ overflow-x: hidden;/.test(src) && !/\.term-grid\.mosaic\.mobile > \.mosaic-split\.row \{ overflow-x: auto/.test(src),
+    'a finger no longer swipes between the phone\'s panels: a chip switches');
+  ok(has(fnBody('shlWireStripDrag'), 'makeDraggable(chip', 'shlPaneOrder(keys, key)') && has(fnBody('shlPaneOrder'), 'mosaicLeaves', 'shlOrderStep(leaves, keys, key)', "'pinned'", 'persistWbState()'),
+    'a long press on a chip drags it to reorder, kept as Move left and right keep the order');
+  {
+    // F104: as Android's Mosaic.moveInOrder, a pinned pane is stepped over; dragging it, or onto it, changes nothing.
+    const step = new Function(fnBody('shlOrderStep') + '\nreturn shlOrderStep;')();
+    const L = (pins) => ['a', 'b', 'c', 'd'].map((k) => ({ key: k, pin: pins.includes(k) }));
+    ok(JSON.stringify(step(L(['b']), ['b', 'c', 'a', 'd'], 'a')) === JSON.stringify(['c', 'b', 'a', 'd']),
+      'F104: dragging a past a pinned b to c\'s place: b keeps its pane and is stepped over (c b a d)', JSON.stringify(step(L(['b']), ['b', 'c', 'a', 'd'], 'a')));
+    ok(step(L(['b']), ['a', 'c', 'b', 'd'], 'b') === 'pinned' && step(L(['c']), ['b', 'c', 'a', 'd'], 'a') === 'pinned',
+      'F104: dragging a pinned pane, or dropping onto one, is refused');
+    ok(JSON.stringify(step(L([]), ['b', 'c', 'a', 'd'], 'a')) === JSON.stringify(['b', 'c', 'a', 'd']) && step(L([]), ['a', 'b', 'c', 'd'], 'a') === null,
+      'with nothing pinned the strip\'s order is the layout\'s; letting go where it was moves nothing');
+  }
+  ok(/SHL_DWELL_MS = 600/.test(src) && has(fnBody('wbAutoScroll'), 'shlDwellAt(x, y)') && has(fnBody('wbAutoScrollStop'), 'shlDwellStop()') && /if \(e\.type === 'dragover'\) \{ shlDwellAt\(e\.clientX, e\.clientY\); shlStripEdgeScroll/.test(src),
+    'anything dragged (a chip, a card, a file) and held 600 ms over another chip shows that panel');
+  {
+    // Issue 13 (owner's second try): a file, card or reference dragged from one panel and held over another panel's
+    // chip survives the switch and drops into the panel now shown. On the web the drag is held above the panels:
+    // the ghost is on the page's body, the finger's moves and its lift are heard on the row it started on (a touch
+    // keeps its first target, wherever that has scrolled to), and the dwell only shows the panel, never ends the drag.
+    const drag = fnBody('makeDraggable');
+    ok(has(drag, 'document.body.appendChild(clone)', "trigger.addEventListener('touchmove', onTM", "trigger.addEventListener('touchend', onTE", "document.addEventListener('mousemove', onMM)")
+      && !/finish|cancel|wbAutoScrollStop/.test(fnBody('shlDwellAt')) && !/renderTermGrid/.test(fnBody('shlShowCell')),
+      'Issue 13: a drag held over a chip lives on through the switch (ghost on the body, moves on the row it began on; the dwell only shows the panel)');
+    // The drop lands in the chat now shown: its composer takes the reference ("Added to chat"); a parked pane, which
+    // runs nothing, says to resume it first instead of sending it nowhere as "Sent to terminal".
+    const cellOf = (cls, tid) => ({ classList: { contains: (c) => cls.split(' ').includes(c) }, dataset: { tid } });
+    const at = (cell) => ({ closest: (sel) => (sel === '.term-cell[data-tid]' ? cell : null) });
+    const dropAt = (cell) => new Function('document', 'window', fnBody('wbDropTargetAt') + '\nreturn wbDropTargetAt(10, 10, null);')({ elementFromPoint: () => at(cell) }, {});
+    ok(JSON.stringify(dropAt(cellOf('term-cell shl-panel', 'c1'))) === JSON.stringify({ kind: 'term', id: 'c1' })
+      && JSON.stringify(dropAt(cellOf('term-cell shl-panel parked-cell', 'p1'))) === JSON.stringify({ kind: 'parked', id: 'p1' }),
+      'Issue 13: over a chat its cell is the target; over a parked pane the target says it is parked');
+    const said = [], put = [], sent = [];
+    const says = (/const DROP_PARKED_SAYS = '([^']+)';/.exec(src) || [])[1] || '';
+    const insert = new Function('chatViews', 'toast', 'updateFocusStyles', 'ws', 'termViews', 'insertIntoTermInput', 'window', 'focusedTermId', 'DROP_PARKED_SAYS',
+      fnBody('insertRefToTarget') + '\nreturn insertRefToTarget;')(new Map([['c1', { insertText: (t) => put.push(t) }]]), (m) => said.push(m), () => {},
+      { readyState: 1, send: (m) => sent.push(m) }, new Map(), () => {}, {}, '', says);
+    insert({ kind: 'term', id: 'c1' }, '[File Path: /p/a.txt]');
+    insert({ kind: 'parked', id: 'p1' }, '[File Path: /p/b.txt]');
+    ok(put.join() === '[File Path: /p/a.txt]' && !sent.length && said[0] === 'Added to chat' && /^Resume this pane first/.test(said[1] || ''),
+      'Issue 13: dropped on the chat it is added to its composer; dropped on a parked pane nothing is sent and it says to resume first', JSON.stringify({ put, said, sent }));
+    ok(/toggle\('wb-drag-armed', !!target && target\.kind !== 'parked'\)/.test(src), 'a parked pane is not shown as a place to drop');
+    // F133: a file from outside the page (an OS drag) dropped on a parked pane is refused the same way: no upload,
+    // the same words, and no drop look while it is over the pane. Peeking, the chat view takes the drop itself.
+    const parkedAt = new Function(fnBody('dropParkedAt') + '\nreturn dropParkedAt;')();
+    const inCell = (cls) => { const cell = { classList: { contains: (c) => cls.split(' ').includes(c) } }; return { cell, el: { closest: (sel) => (sel === '.term-cell.parked-cell[data-tid]' && cls.split(' ').includes('parked-cell') ? cell : null) } }; };
+    const pk = inCell('term-cell parked-cell'), peek = inCell('term-cell parked-cell pk-peek'), live = inCell('term-cell');
+    ok(parkedAt(pk.el) === pk.cell && parkedAt(peek.el) === null && parkedAt(live.el) === null && parkedAt(null) === null,
+      'F133: a parked pane is where an outside file is refused; a peeked one and a live one are not');
+    const wrapDrop = src.slice(src.indexOf("wrap.addEventListener('drop'"), src.indexOf("wrap.addEventListener('drop'") + 2400);
+    const wrapOver = src.slice(src.indexOf("wrap.addEventListener('dragover'"), src.indexOf("wrap.addEventListener('dragleave'"));
+    ok(/if \(dropParkedAt\(e\.target\)\) \{ toast\(DROP_PARKED_SAYS, ''\); return; \}/.test(wrapDrop) && wrapDrop.indexOf('dropParkedAt(e.target)') < wrapDrop.indexOf('uploadAttachment(')
+      && wrapDrop.indexOf('dropParkedAt(e.target)') < wrapDrop.indexOf('insertIntoTermInput(') && has(wrapOver, 'dropParkedAt(e.target)', "parked ? '' : '2px solid var(--accent)'")
+      && has(fnBody('insertRefToTarget'), 'toast(DROP_PARKED_SAYS'),
+      'F133: dropped from outside on a parked pane, nothing is uploaded or inserted, it says "' + says + '", and no outline shows over it');
+  }
+  ok(has(fnBody('wbScrollTick'), 'shlStripEdgeScroll(_wbPtr.x, _wbPtr.y, WB_SPEED)') && !/setInterval\(/.test(fnBody('shlStripEdgeScroll') + fnBody('shlDwellAt')),
+    'the strip scrolls near its ends only while a drag lasts (the drag\'s own frame, or each dragover)');
+  ok(cssRule(dsCss, '.ds-chip--tools', 'max-width: 260px') && cssRule(dsCss, '.ds-chip__x.is-armed', 'var(--bad-dim)') && cssRule(dsCss, '.ds-chip__time', 'var(--mono)') && cssRule(dsCss, '.ds-chip.dragging', 'opacity: .4'),
+    'the shown chip, its armed close, its timer and a lifted chip are the design system\'s (ds.css)');
+  ok(cssRule(dsCss, '.ds-strip', 'scroll-padding-inline: var(--s-3)') && has(strip, "sel.scrollIntoView({ block: 'nearest', inline: 'nearest' })"),
+    'F117: a chip scrolled into view keeps the strip\'s 12 at either end (scroll-padding-inline)');
+  const stylePage = read('src/style-page.js');
+  ok(/row2s\(\{ title: 'Manual', desc: 'Asks before edits and most commands', on: true, icon: 'shield' \}\)/.test(stylePage) && /title: 'Use as default for new chats', desc: 'New chats start in Manual', role: 'menuitemcheckbox', icon: 'star'/.test(stylePage)
+    && /\(icon \? I\('check', 'ds-sheet__tick'\) : ''\)/.test(stylePage),
+    'F115: /dev/style\'s mode sheet leads each row with its mode\'s icon, ends it with the tick, and gives Use as default the star (Issue 2)');
+}
 ok(cssRule(shell, '.shl-rail--wide', 'margin-right') && cssRule(shell, '.shl-rail--wide', '240px') && has(fnBody('shlNamesApply'), 'shlNamesMq', 'shlNamesOver') && /pointerdown[\s\S]{0,200}shlNamesClose/.test(src),
   'under 1024 the names list lies over the workbench, opens only when asked, and closes outside, on Esc, on a project (F224, F239)');
 ok(!src.includes("prompt('Anything the owner should know") && /function shlCollabAsk\(/.test(src), 'Push and Ask to merge ask in the system\'s dialog, not prompt() (F230)');
@@ -230,7 +320,8 @@ ok(!/shl-sheet__info/.test(src + shell) && cssRule(read('src/design-system/ds.cs
   const chat = read('app/vendor/claude-chat.js');
   const used = (re) => re.test(chat);
   ok(esc && has(esc, '.xterm', '.shl-lh-rename', '.ds-menu.is-open', '.ctx-menu', '.fe-editor.visible', '.media-lightbox.visible', 'e.defaultPrevented') && /setTimeout\(\(\) => \{ if \(paneFull\.key && !e\.defaultPrevented\)/.test(esc)
-    && used(/if \(ev\.key === 'Escape'\) \{ ev\.preventDefault\(\); hideSlash\(\)/) && used(/agentList\.addEventListener\('keydown'[^\n]*Escape'\) \{ ev\.preventDefault\(\)/)
+    && used(/if \(ev\.key === 'Escape'\) \{ ev\.preventDefault\(\); hideSlash\(\)/) && used(/agentPanel\.addEventListener\('keydown', function \(ev\) \{\s*if \(ev\.key === 'Escape'\) \{ ev\.preventDefault\(\)/)
+    && /if \(e\.key === 'Escape'\) \{\s*if \(closeTop\(\)\) \{ e\.preventDefault\(\)/.test(read('app/vendor/crundi-ds.js'))
     && used(/function modeModalKey\(e\) \{ if \(e\.key === 'Escape'\) \{ e\.preventDefault\(\)/) && /function onVoiceKey[\s\S]{0,400}e\.preventDefault\(\)/.test(chat),
     'Esc in a full-screen pane leaves it only when nothing used it, decided after the whole dispatch: Rename, a terminal, an open layer, and the chat\'s slash list, agent and task list, mode dialog and voice mode, a link\'s menu, the file editor and the media viewer keep their Esc (F271, F307, F311, F316)');
   ok(has(fnBody('shlEscLock'), "navigator.keyboard.lock(['Escape'])") && has(fnBody('setPaneFull'), 'shlEscUnlock', 'shlEscLock'), 'in the browser\'s own full screen Esc is asked for (Keyboard Lock) so it reaches the page, and given back on leaving (F314)');

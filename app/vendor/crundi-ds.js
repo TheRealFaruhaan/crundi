@@ -25,11 +25,22 @@
 //   CrundiDS.meterLabel({ label, model, empty })                         one meter in short, "5 hours unknown" when empty
 //   CrundiDS.crop(stage, fileOrUrl, …)                                    a square crop, for a project's icon
 //   CrundiDS.jump(dialog, …)                                              the keys of the jump list (Ctrl K)
+//
+// Phase 3, the chat panel's pieces (docs/build/redesign-3.md, 1.1):
+//   CrundiDS.openPop(trigger, pop, { align, beside, keyboard, sheet })  CrundiDS.closePop()  CrundiDS.popOpen(pop)
+//                                                                        a popover dialog; a bottom sheet on a phone
+//   CrundiDS.ctx(el, { tokens, window, compactAt, long })               draw the context meter
+//   CrundiDS.ic(name, cls)  CrundiDS.chatIcon({ name, color }, size)    an icon of the set, a chat's own icon (markup)
+//   CrundiDS.pullHint()                                                  the pull hint's markup
+//   CrundiDS.dayLabel(at, now)  CrundiDS.lineDiff(a, b, { max })  CrundiDS.uploadError(name, err)
+//                                                                        pure, each held to a fixture Android shares
+//   An alert line (ds-alert) goes with a sideways drag of a finger: its Dismiss is pressed.
 // None of them runs on a clock: no interval, no frame loop. They draw when they are called or handle an event.
 //
 // Declarative, for simple screens and the style page:
 //   data-ds-menu="<id>"   on a trigger: a click opens or closes that menu
 //   data-ds-sheet="<id>"  on a trigger: a click opens that sheet
+//   data-ds-pop="<id>"    on a trigger: a click opens or closes that popover
 //   data-ds-roving        on a ds-seg or ds-tabs: the arrow keys move focus
 //   data-ds-demo          on a ds-seg, ds-tabs or ds-menu, on a ds-switch, or on a sheet row or menu item that
 //                         is a switch: a click also flips what is selected or switched (the style page's
@@ -269,6 +280,7 @@
     drop(layer);
     layer.el.classList.remove('is-open');
     layer.el.hidden = true;
+    if (layer.trigger) layer.trigger.setAttribute('aria-expanded', 'false');   // a popover opened as a sheet
     release(layer);                       // also stops its timer and clears what a drag or a slide left on it
     if (back !== false) giveBack(layer);
   }
@@ -279,6 +291,8 @@
   // the handle and the title, which always move the sheet, or 'rows' for the rest, which move it only
   // from the top of their scroll and only downwards (anything else is the rows' own scrolling).
   var drag = null;
+  // Where a sheet is taken by its top: the handle, the title, and a popover-as-sheet's title.
+  var GRAB = '.ds-sheet__grab, .ds-sheet__title, .ds-pop--sheet .ds-pop__title';
 
   function still(el) {
     return !!(el.closest('.ds-still') || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches));
@@ -287,7 +301,7 @@
   function dragStart(target, x, y, id) {
     var layer = top();
     if (!layer || layer.kind !== 'sheet' || layer.leaving || !target || !target.closest || !layer.el.contains(target)) return null;
-    var grab = target.closest('.ds-sheet__grab, .ds-sheet__title');
+    var grab = target.closest(GRAB);
     drag = { layer: layer, id: id, zone: grab ? 'grab' : 'rows', x: x, y: y, on: false, dy: 0, pts: [{ y: y, t: Date.now() }] };
     return drag;
   }
@@ -380,7 +394,7 @@
   // A mouse or a pen moves the sheet from its handle or title only; over the rows it selects and scrolls as usual.
   document.addEventListener('pointerdown', function (e) {
     if (e.pointerType === 'touch' || e.button !== 0) return;
-    var t = e.target && e.target.closest ? e.target.closest('.ds-sheet__grab, .ds-sheet__title') : null;
+    var t = e.target && e.target.closest ? e.target.closest(GRAB) : null;
     if (!t || !dragStart(t, e.clientX, e.clientY, 'mouse')) return;
     e.preventDefault();
   });
@@ -396,7 +410,7 @@
   function closeTop() {
     var layer = top();
     if (!layer) return false;
-    if (layer.kind === 'menu') closeMenu(); else closeSheet();
+    if (layer.kind === 'menu') closeMenu(); else if (layer.kind === 'pop') closePop(); else closeSheet();
     return true;
   }
 
@@ -452,8 +466,8 @@
       if (to) { e.preventDefault(); to.focus(); }
       return;
     }
-    if (layer && layer.kind === 'sheet' && e.key === 'Tab') {
-      // Tab stays inside the sheet.
+    if (layer && (layer.kind === 'sheet' || layer.kind === 'pop') && e.key === 'Tab') {
+      // Tab stays inside the sheet, or the popover.
       var f = focusable(layer.el);
       if (!f.length) { e.preventDefault(); return; }
       var first = f[0], last = f[f.length - 1], a = document.activeElement;
@@ -482,7 +496,7 @@
   document.addEventListener('click', function (e) {
     var t = e.target && e.target.closest ? e.target : null;
     if (!t) return;
-    var mi = t.closest('.ds-mi');
+    var mi = t.closest('.ds-mi, .ds-sheet__row');
     var busy = t.closest('.ds-btn[aria-busy="true"], .ds-btn.is-busy');
     if ((mi && unavailable(mi)) || busy) { e.preventDefault(); e.stopImmediatePropagation(); }
   }, true);
@@ -505,6 +519,13 @@
       if (sheet) openSheet(sheet);
       return;
     }
+    var popTrigger = t.closest('[data-ds-pop]');
+    if (popTrigger) {
+      var pop = document.getElementById(popTrigger.getAttribute('data-ds-pop'));
+      if (pop && popOpen(pop)) closePop();
+      else if (pop) openPop(popTrigger, pop, { align: popTrigger.getAttribute('data-ds-align') || 'end' });
+      return;
+    }
 
     // The style page's examples: a click flips what is selected.
     var demo = t.closest('[data-ds-demo]');
@@ -514,6 +535,8 @@
       var sw = toggle && demo.contains(toggle) ? toggle : null;
       var item = t.closest(ITEMS);
       var mi = t.closest('.ds-mi');
+      var dismiss = t.closest('.ds-alert__x');
+      if (dismiss && demo.contains(dismiss)) { dismiss.closest('.ds-alert').hidden = true; return; }
       if (sw) sw.setAttribute('aria-checked', sw.getAttribute('aria-checked') === 'true' ? 'false' : 'true');
       else if (item && demo.contains(item)) {
         var attr = item.hasAttribute('aria-selected') ? 'aria-selected' : 'aria-checked';
@@ -542,6 +565,15 @@
     closeMenu();
   }, true);
 
+  // A press outside an open popover closes it: outside the popover, its trigger, and anything opened over it (a menu).
+  document.addEventListener('pointerdown', function (e) {
+    var layer = find('pop');
+    if (!layer) return;
+    for (var i = layers.indexOf(layer); i < layers.length; i++) if (layers[i].el.contains(e.target)) return;
+    if (layer.trigger && layer.trigger.contains(e.target)) return;
+    closePop();
+  }, true);
+
   // The page moved under the menu, or the window changed: the menu is no longer where its trigger is.
   // Only a scroll that moves the trigger counts (the document's, or that of something the trigger is
   // inside): a transcript scrolling by itself elsewhere on the screen leaves the menu open.
@@ -551,8 +583,15 @@
     var t = e.target;
     var moved = t === document || t === window || (t && t.nodeType === 1 && layer.trigger && t.contains(layer.trigger));
     if (moved) closeMenu();
+    // A popover holds a form at times (Secrets): it follows its trigger instead of closing.
+    var pop = find('pop');
+    if (pop && pop.trigger && (t === document || t === window || (t && t.nodeType === 1 && t.contains(pop.trigger)))) place(pop.trigger, pop.el, pop.align, pop.beside);
   }, true);
-  window.addEventListener('resize', function () { closeMenu(); });
+  window.addEventListener('resize', function () {
+    closeMenu();
+    var pop = find('pop');
+    if (pop && pop.trigger && inPage(pop.trigger)) place(pop.trigger, pop.el, pop.align, pop.beside);
+  });
 
 
   // ─── Usage pacing (docs/build/redesign-2.md, 2.7; Android: ui/ds/Pacing.kt; both held to scripts/fixtures/usage-pace.json) ───
@@ -1310,6 +1349,355 @@
     };
   }
 
+  // ═══ Phase 3: the chat panel's shared pieces (docs/build/redesign-3.md, 1.1) ═══
+
+  // ─── Icons from the one set ───
+  //
+  //   CrundiDS.ic(name, cls) -> the same markup as the page's own ic(): '' for a name the set does not have.
+  //   The set is window.CRUNDI_ICONS, which /vendor/crundi-icons.js sets from the page's ICON_PATHS, so a vendor
+  //   script draws the icons the page draws. A string to put in markup: nothing is written here.
+
+  function ic(name, cls) {
+    var set = window.CRUNDI_ICONS;
+    var p = set && Object.prototype.hasOwnProperty.call(set, name) ? set[name] : '';
+    if (!p || typeof p !== 'string') return '';
+    var extra = cls ? String(cls).replace(/[^\w -]/g, '').trim() : '';
+    return '<svg class="ic' + (extra ? ' ' + extra : '') + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + p + '</svg>';
+  }
+
+  // ─── A chat's own icon (I4) ───
+  //
+  //   CrundiDS.chatIcon({ name, color }, size) -> '<span class="ds-chic ds-chic--15">…</span>', or '' when the chat has
+  //   no icon (or one the set does not draw). size 13, 15 (the default) or 20. The icon is in the text's own colour;
+  //   a colour is drawn only when it is one of the six tints (O8), by its name or its value.
+
+  var TINTS = { indigo: '#8b8ef5', sky: '#38bdf8', violet: '#c084fc', teal: '#2dd4bf', rose: '#f472b6', slate: '#a2a4ac' };
+  function tintOf(color) {
+    var c = String(color || '').toLowerCase();
+    if (!c) return '';
+    if (Object.prototype.hasOwnProperty.call(TINTS, c)) return c;
+    for (var k in TINTS) if (TINTS[k] === c) return k;
+    return '';
+  }
+  function chatIcon(icon, size) {
+    if (!icon || !icon.name) return '';
+    var svg = ic(icon.name);
+    if (!svg) return '';
+    var sz = size === 13 || size === 20 ? size : 15;
+    var tint = tintOf(icon.color);
+    return '<span class="ds-chic ds-chic--' + sz + (tint ? ' ds-chic--' + tint : '') + '">' + svg + '</span>';
+  }
+
+  // ─── Day markers (D17; Android: ChatDays.label; both held to scripts/fixtures/chat-days.json) ───
+  //
+  //   CrundiDS.dayLabel(atMs, nowMs) -> the marker before the first message of a local day: "Today", "Yesterday",
+  //   the weekday within six days ("Monday"), else "Mon 14 Dec", or "14 Dec 2025" when not this year. Days are
+  //   counted between the two local midnights, so a message at 23:59 yesterday is "Yesterday" at 00:01. A time
+  //   after now on a later day reads as a date. '' for a time that is not one. Pure: now is the clock only when
+  //   left out.
+
+  var DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function dayLabel(atMs, nowMs) {
+    var a = toMs(atMs), n = nowMs === undefined || nowMs === null ? Date.now() : toMs(nowMs);
+    if (a === null || n === null) return '';
+    var at = new Date(a), now = new Date(n);
+    var a0 = new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime();
+    var n0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    var days = Math.round((n0 - a0) / MS_DAY);           // round: a day across a clock change is 23 or 25 hours
+    if (days === 0) return 'Today';
+    if (days === 1) return 'Yesterday';
+    if (days > 1 && days < 7) return DAY_NAMES[at.getDay()];
+    if (at.getFullYear() !== now.getFullYear()) return at.getDate() + ' ' + MONTHS[at.getMonth()] + ' ' + at.getFullYear();
+    return DAY_NAMES[at.getDay()].slice(0, 3) + ' ' + at.getDate() + ' ' + MONTHS[at.getMonth()];
+  }
+
+  // ─── A line diff (D22; Android: ChatDiff.lines; both held to scripts/fixtures/chat-diff.json) ───
+  //
+  //   CrundiDS.lineDiff(a, b, { max }) -> { lines: [{ k, t }], add, del, total, more }
+  //   k is ' ' (the same), '-' (only in a) or '+' (only in b); t the line without its end. Line ends are \n, \r\n or
+  //   \r; one at the very end makes no empty last line; '' is no lines (a Write's a). The common head and tail are
+  //   the same lines; between them the longest common subsequence of whole lines, walked from the start: on a tie a
+  //   removal comes before an addition. Where the part between is over a million cells (its two lengths multiplied)
+  //   it is all removed, then all added. add and del count the whole diff; lines holds the first max of it (400 by
+  //   default; Infinity for all), more how many are left out.
+
+  var DIFF_CELLS = 1000000;
+  function diffLines(s) {
+    s = String(s === null || s === undefined ? '' : s).replace(/\r\n?/g, '\n');
+    if (!s) return [];
+    var l = s.split('\n');
+    if (l[l.length - 1] === '') l.pop();
+    return l;
+  }
+  function lineDiff(a, b, opts) {
+    var max = opts && opts.max !== undefined && opts.max !== null ? Number(opts.max) : 400;
+    if (!(max >= 0)) max = 400;
+    var A = diffLines(a), B = diffLines(b), out = [], i, j;
+    var head = 0;
+    while (head < A.length && head < B.length && A[head] === B[head]) head++;
+    var tail = 0;
+    while (tail < A.length - head && tail < B.length - head && A[A.length - 1 - tail] === B[B.length - 1 - tail]) tail++;
+    for (i = 0; i < head; i++) out.push({ k: ' ', t: A[i] });
+    var x = A.slice(head, A.length - tail), y = B.slice(head, B.length - tail);
+    var n = x.length, m = y.length;
+    i = 0; j = 0;
+    if (n && m && n * m <= DIFF_CELLS) {
+      // L[i][j]: the longest common run of x[i..] and y[j..], one flat table (n + 1) × (m + 1).
+      var w = m + 1, L = new Uint32Array((n + 1) * w);
+      for (var r = n - 1; r >= 0; r--) {
+        for (var c = m - 1; c >= 0; c--) {
+          L[r * w + c] = x[r] === y[c] ? L[(r + 1) * w + c + 1] + 1 : Math.max(L[(r + 1) * w + c], L[r * w + c + 1]);
+        }
+      }
+      while (i < n && j < m) {
+        if (x[i] === y[j]) { out.push({ k: ' ', t: x[i] }); i++; j++; }
+        else if (L[(i + 1) * w + j] >= L[i * w + j + 1]) { out.push({ k: '-', t: x[i] }); i++; }
+        else { out.push({ k: '+', t: y[j] }); j++; }
+      }
+    }
+    for (; i < n; i++) out.push({ k: '-', t: x[i] });
+    for (; j < m; j++) out.push({ k: '+', t: y[j] });
+    for (i = A.length - tail; i < A.length; i++) out.push({ k: ' ', t: A[i] });
+    var add = 0, del = 0;
+    for (i = 0; i < out.length; i++) { if (out[i].k === '+') add++; else if (out[i].k === '-') del++; }
+    var shown = out.length > max ? out.slice(0, max) : out;
+    return { lines: shown, add: add, del: del, total: out.length, more: out.length - shown.length };
+  }
+
+  // ─── An upload that failed, in one line (3.3.6, U3; Android: UploadWords.line; both held to scripts/fixtures/upload-error.json) ───
+  //
+  //   CrundiDS.uploadError(name, err) -> "Could not upload Screenshot.jpg: <why>", the reason said once.
+  //   err: an HTTP status (a number), the server's message (a string), an Error (a TypeError is a fetch that never
+  //   reached the server), or { status, message | error, offline, code: 'no-project' }. In this order: no project;
+  //   no connection; 5xx; 413; 401 or 403; else the server's own message, its first sentence, without its full stop,
+  //   any "Could not upload …:" or "Upload failed:" it starts with taken off so the reason is not said twice.
+
+  var NO_CONNECTION = /failed to fetch|networkerror|network error|network request failed|load failed|err_internet_disconnected|err_network|offline|timed out|timeout/i;
+  function firstSentence(s) {
+    s = String(s || '').replace(/\s+/g, ' ').trim();
+    var m = /^(.*?[.!?])(?:\s|$)/.exec(s);
+    return (m ? m[1] : s).replace(/[.]+$/, '').trim();
+  }
+  function uploadError(name, err) {
+    var who = name ? String(name) : 'the file';
+    var head = 'Could not upload ' + who + ': ';
+    var e = err;
+    if (typeof e === 'number') e = { status: e };
+    else if (typeof e === 'string') e = { message: e };
+    else if (!e || typeof e !== 'object') e = {};
+    var status = Number(e.status) || 0;
+    var msg = String(e.message || e.error || '');
+    if (e.code === 'no-project' || e.noProject) return head + 'this chat has no project';
+    // The server answered (a status, or an answer's body: { ok: false }): never "cannot be reached" then (F47).
+    var answered = status > 0 || e.ok === false || !!e.answered;
+    if (e.offline || (!answered && (e.name === 'TypeError' || NO_CONNECTION.test(msg) || !msg))) return head + 'the server cannot be reached. Check the connection and try again';
+    if (status >= 500) return head + 'the server had a problem (' + status + '). Try again';
+    if (status === 413) return head + 'the file is too large for the server';
+    if (status === 401 || status === 403) return head + 'you are signed out. Sign in again';
+    var said = msg;
+    for (var k = 0; k < 3; k++) said = said.replace(/^\s*(?:could not upload[^:]*:|upload failed:?|error:)\s*/i, '');
+    said = firstSentence(said);
+    if (!said) return head + 'the server refused it' + (status ? ' (' + status + ')' : '');
+    if (/^[A-Z][a-z]/.test(said)) said = said.charAt(0).toLowerCase() + said.slice(1);
+    return head + said;
+  }
+
+  // ─── The context meter (3.6; Android: DsContextMeter) ───
+  //
+  //   CrundiDS.ctx(el, { tokens, window, compactAt, long }) draws the meter in el (ds-ctx): a bar filled to
+  //   tokens / window (--warn past 100k), a tick at compactAt, and the figure, "136.0k", or "136.0k of 1M" with long
+  //   (a sheet row). Its title and label: "Context: 136.0k of 1M, auto-compact at 400k". No window known: the figure
+  //   alone. tokens null or left out: the meter is hidden. Built once, then it writes only what changed.
+
+  var HEAVY_TOKENS = 100000;
+  // A count: "850", "136.0k", "1.2M" (Android's DsContext.used, the same cut-offs).
+  function tokText(n) {
+    n = Math.max(0, Math.round(Number(n) || 0));
+    if (n < 1000) return String(n);
+    if (n < 1000000) return (n / 1000).toFixed(1) + 'k';
+    return (n / 1000000).toFixed(1) + 'M';
+  }
+  // A size or a point: "1M", "1.5M", "400k", "200k" (Android's DsContext.size: whole thousands, one decimal of millions).
+  function tokRound(n) {
+    n = Math.max(0, Math.round(Number(n) || 0));
+    if (n >= 1000000) { var mm = Math.round(n / 100000) / 10; return (mm % 1 ? mm.toFixed(1) : String(mm)) + 'M'; }
+    if (n >= 1000) return Math.round(n / 1000) + 'k';
+    return String(n);
+  }
+  function ctx(el, o) {
+    if (!el) return;
+    o = o || {};
+    var long = !!o.long;
+    var k = el.__dsCtx;
+    if (!k || k.long !== long) {
+      while (el.firstChild) el.removeChild(el.firstChild);
+      el.className = 'ds-ctx' + (long ? ' ds-ctx--long' : '');
+      el.setAttribute('role', 'img');
+      k = { long: long };
+      k.bar = make('span', 'ds-ctx__bar', el);
+      k.bar.setAttribute('aria-hidden', 'true');
+      k.fill = make('span', 'ds-ctx__fill', k.bar);
+      k.tick = make('span', 'ds-ctx__tick', k.bar);
+      k.v = make('span', 'ds-ctx__v', el);
+      k.v.setAttribute('aria-hidden', 'true');
+      el.__dsPut = {};
+      el.__dsCtx = k;
+    }
+    var none = o.tokens === null || o.tokens === undefined || !isFinite(Number(o.tokens));
+    putHidden(el, none);
+    if (none) return;
+    var tokens = Math.max(0, Number(o.tokens)), win = Number(o.window) || 0, at = Number(o.compactAt) || 0;
+    var known = win > 0;
+    var marked = known && at > 0 && at <= win;
+    putHidden(k.bar, !known);
+    putStyle(k.fill, 'width', known ? pct(Math.min(1, tokens / win)) : '0%');
+    putHidden(k.tick, !marked);
+    putStyle(k.tick, 'left', marked ? pct(at / win) : '0%');
+    putClass(el, 'is-heavy', tokens > HEAVY_TOKENS);
+    putText(k.v, tokText(tokens) + (long && known ? ' of ' + tokRound(win) : ''));
+    var title = 'Context: ' + tokText(tokens) + (known ? ' of ' + tokRound(win) : '') + (marked ? ', auto-compact at ' + tokRound(at) : '');
+    put(el, 'title', title, function (t) { el.setAttribute('title', t); el.setAttribute('aria-label', t); });
+  }
+
+  // ─── The pull hint's markup (3.10) ───
+  //
+  //   CrundiDS.pullHint() -> the ds-pull markup. The screen sets --ds-pull (0 to 1) on it from the finger's position.
+
+  function pullHint() {
+    return '<div class="ds-pull" aria-hidden="true"><span class="ds-pull__ring">'
+      + '<svg class="ds-pull__arcs" viewBox="0 0 20 20" aria-hidden="true"><circle class="ds-pull__trk" cx="10" cy="10" r="9"/><circle class="ds-pull__arc" cx="10" cy="10" r="9" pathLength="1"/></svg>'
+      + ic('aside') + '</span><span class="ds-pull__t">Pull up for side chat</span></div>';
+  }
+
+  // ─── Popover dialogs ───
+  //
+  //   CrundiDS.openPop(trigger, pop, { align: 'start' | 'end', beside, keyboard, sheet })   CrundiDS.closePop()
+  //   CrundiDS.popOpen(pop) -> whether that popover is open (a trigger that toggles asks first).
+  //   Placed as a menu is, under its trigger (align end: their right edges meet). On a phone (under 641 wide), or
+  //   with sheet: true, it opens as a bottom sheet with the same parts (ds-pop--sheet): its scrim, its drag to close
+  //   and its focus are the sheet's. Focus: from the keyboard to its first control, by a pointer to the popover
+  //   itself (no ring). Tab stays inside, the arrow keys are left alone; Esc or a press outside closes it and focus
+  //   goes back to the trigger. Opening one closes another, and an open menu.
+
+  function onPhone() { return !!(window.matchMedia && window.matchMedia('(max-width: 640px)').matches); }
+
+  function openPop(trigger, pop, opts) {
+    if (!pop) return;
+    opts = opts || {};
+    var open = find('pop');
+    if (open && open.el === pop) { place(trigger || open.trigger, pop, open.align, open.beside); return; }
+    closeMenu(false);
+    closePop(false);
+    if (!pop.getAttribute('role')) pop.setAttribute('role', 'dialog');
+    var asSheet = typeof opts.sheet === 'boolean' ? opts.sheet : onPhone();
+    pop.classList.toggle('ds-pop--sheet', asSheet);
+    if (asSheet) {
+      pop.style.left = '';
+      pop.style.top = '';
+      openSheet(pop, opts);
+      var sheet = find('sheet');
+      if (sheet && sheet.el === pop) {
+        sheet.pop = true;
+        sheet.trigger = trigger || null;
+        if (trigger) { sheet.back = trigger; trigger.setAttribute('aria-expanded', 'true'); }
+      }
+      return;
+    }
+    toBody(pop);
+    pop.hidden = false;
+    var align = opts.align || 'end';
+    place(trigger, pop, align, opts.beside);
+    pop.classList.add('is-open');
+    if (trigger) trigger.setAttribute('aria-expanded', 'true');
+    layers.push({ kind: 'pop', el: pop, trigger: trigger || null, back: trigger || null, align: align, beside: opts.beside });
+    watching();
+    focusInto(pop, focusable(pop)[0], opts);
+  }
+
+  function closePop(back) {
+    var layer = find('pop');
+    if (layer) {
+      if (find('menu') && layers.indexOf(find('menu')) > layers.indexOf(layer)) closeMenu(false);
+      drop(layer);
+      layer.el.classList.remove('is-open');
+      layer.el.hidden = true;
+      if (layer.trigger) layer.trigger.setAttribute('aria-expanded', 'false');
+      if (back !== false) giveBack(layer);
+      return;
+    }
+    var sheet = find('sheet');
+    if (sheet && sheet.pop) closeSheet(back);
+  }
+
+  function popOpen(pop) {
+    prune();
+    for (var i = 0; i < layers.length; i++) if (layers[i].el === pop && (layers[i].kind === 'pop' || layers[i].pop)) return true;
+    return false;
+  }
+
+  // ─── The alert line goes with a sideways drag of a finger (3.3.6) ───
+  //
+  // Over 80 px it is dismissed: its own Dismiss (ds-alert__x) is pressed, so the screen that owns it does what
+  // Dismiss does. Let go sooner it returns in 120 ms (at once under reduced motion). A drag that starts on one of
+  // its buttons, or goes up or down first, is left to the page. Listened to only while a finger is on one.
+
+  var SWIPE_AT = 80;
+  var swipe = null;
+  function swipeReset(el, eased) {
+    el.style.transition = eased ? 'transform ' + RETURN_MS + 'ms var(--ease, cubic-bezier(.2, .7, .2, 1)), opacity ' + RETURN_MS + 'ms var(--ease, cubic-bezier(.2, .7, .2, 1))' : '';
+    el.style.transform = '';
+    el.style.opacity = '';
+    if (eased) window.setTimeout(function () { el.style.transition = ''; }, RETURN_MS + 40);
+  }
+  function swipeListen(on) {
+    document[on ? 'addEventListener' : 'removeEventListener']('pointermove', swipeMove);
+    document[on ? 'addEventListener' : 'removeEventListener']('pointerup', swipeUp);
+    document[on ? 'addEventListener' : 'removeEventListener']('pointercancel', swipeCancel);
+  }
+  function swipeMove(e) {
+    if (!swipe || e.pointerId !== swipe.id) return;
+    var dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
+    if (!swipe.on) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      if (Math.abs(dy) >= Math.abs(dx)) { swipeCancel(e); return; }
+      swipe.on = true;
+      swipe.el.style.transition = 'none';
+    }
+    swipe.dx = dx;
+    swipe.el.style.transform = 'translateX(' + Math.round(dx) + 'px)';
+    swipe.el.style.opacity = String(Math.max(0.3, 1 - Math.abs(dx) / 240));
+  }
+  function swipeUp(e) {
+    if (!swipe || e.pointerId !== swipe.id) return;
+    var s = swipe;
+    swipe = null;
+    swipeListen(false);
+    if (!s.on) return;
+    if (Math.abs(s.dx) > SWIPE_AT) {
+      swipeReset(s.el, false);
+      var x = s.el.querySelector('.ds-alert__x');
+      if (x) x.click(); else s.el.hidden = true;
+      return;
+    }
+    swipeReset(s.el, !still(s.el));
+  }
+  function swipeCancel(e) {
+    if (!swipe || (e && e.pointerId !== swipe.id)) return;
+    var s = swipe;
+    swipe = null;
+    swipeListen(false);
+    if (s.on) swipeReset(s.el, !still(s.el));
+  }
+  document.addEventListener('pointerdown', function (e) {
+    if (e.pointerType !== 'touch' || swipe) return;
+    var t = e.target && e.target.closest ? e.target : null;
+    var el = t ? t.closest('.ds-alert') : null;
+    if (!el || t.closest('button, a, input, textarea, select')) return;
+    swipe = { el: el, id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, on: false };
+    swipeListen(true);
+  });
+
   window.CrundiDS = {
     openMenu: openMenu,
     closeMenu: function () { closeMenu(); },
@@ -1326,5 +1714,17 @@
     meterLabel: spoken,
     crop: crop,
     jump: jump,
+    ic: ic,
+    chatIcon: chatIcon,
+    dayLabel: dayLabel,
+    lineDiff: lineDiff,
+    uploadError: uploadError,
+    ctx: ctx,
+    // The meter's figures, for a row that writes them as words ("136.0k of 1M"): used(tokens), size(window).
+    ctxFigures: { used: tokText, size: tokRound },
+    pullHint: pullHint,
+    openPop: openPop,
+    closePop: function () { closePop(); },
+    popOpen: popOpen,
   };
 })();

@@ -128,7 +128,7 @@ object Markdown {
     private val TEXT_PATH = Regex("^/(?:[\\w.@+~%,=-]+/)+[\\w.@+~%,=-]+(?::\\d+(?::\\d+)?)?")
 
     /** Inline marks to styled text. [onPath]: file paths become tappable (code spans that are paths, and absolute paths in the text). */
-    fun inline(src: String, base: SpanStyle = SpanStyle(), onPath: ((String) -> Unit)? = null, onLink: ((String) -> Unit)? = null): AnnotatedString = buildAnnotatedString {
+    fun inline(src: String, base: SpanStyle = SpanStyle(), onPath: ((String) -> Unit)? = null, onLink: ((String) -> Unit)? = null, code: SpanStyle = InlineCodeStyle): AnnotatedString = buildAnnotatedString {
         // A link opens directly, or (in a chat) asks first: open or copy.
         fun link(url: String, text: String) {
             val style = TextLinkStyles(SpanStyle(color = CrundiColors.AccentHover, textDecoration = TextDecoration.Underline))
@@ -144,25 +144,25 @@ object Markdown {
                 c == '`' -> {
                     val e = src.indexOf('`', i + 1)
                     if (e > i) {
-                        val code = src.substring(i + 1, e)
-                        if (onPath != null && looksLikePath(code)) withLink(LinkAnnotation.Clickable("path:$code", PATH_STYLE) { onPath(code) }) { withStyle(InlineCodeStyle) { append(" " + code + " ") } }
+                        val span = src.substring(i + 1, e)
+                        if (onPath != null && looksLikePath(span)) withLink(LinkAnnotation.Clickable("path:$span", PATH_STYLE) { onPath(span) }) { withStyle(code) { append(" " + span + " ") } }
                         // Other code: copyable on a tap where a chat offers it (the web's copy button on a code span).
-                        else if (onLink != null) withLink(LinkAnnotation.Clickable("code:$code") { onLink("code:" + code) }) { withStyle(InlineCodeStyle) { append(" " + code + " ") } }
-                        else withStyle(InlineCodeStyle) { append(" " + code + " ") }
+                        else if (onLink != null) withLink(LinkAnnotation.Clickable("code:$span") { onLink("code:" + span) }) { withStyle(code) { append(" " + span + " ") } }
+                        else withStyle(code) { append(" " + span + " ") }
                         i = e + 1
                     } else { append(c); i++ }
                 }
                 src.startsWith("**", i) || src.startsWith("__", i) -> {
                     val tok = src.substring(i, i + 2); val e = closing(tok, i + 2)
-                    if (e != null) { withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(inline(src.substring(i + 2, e), onPath = onPath, onLink = onLink)) }; i = e + 2 } else { append(tok); i += 2 }
+                    if (e != null) { withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(inline(src.substring(i + 2, e), onPath = onPath, onLink = onLink, code = code)) }; i = e + 2 } else { append(tok); i += 2 }
                 }
                 src.startsWith("~~", i) -> {
                     val e = closing("~~", i + 2)
-                    if (e != null) { withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { append(inline(src.substring(i + 2, e))) }; i = e + 2 } else { append("~~"); i += 2 }
+                    if (e != null) { withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { append(inline(src.substring(i + 2, e), code = code)) }; i = e + 2 } else { append("~~"); i += 2 }
                 }
                 (c == '*' || c == '_') && i + 1 < n && !src[i + 1].isWhitespace() && (i == 0 || !src[i - 1].isLetterOrDigit()) -> {
                     val e = closing(c.toString(), i + 1)
-                    if (e != null && !src[e - 1].isWhitespace()) { withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(inline(src.substring(i + 1, e))) }; i = e + 1 } else { append(c); i++ }
+                    if (e != null && !src[e - 1].isWhitespace()) { withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(inline(src.substring(i + 1, e), code = code)) }; i = e + 1 } else { append(c); i++ }
                 }
                 c == '[' -> {
                     val m = Regex("^\\[([^\\]]+)]\\(([^)\\s]+)\\)").find(src.substring(i))
@@ -213,13 +213,13 @@ private fun MarkdownBlock(b: Markdown.Block) {
     val onLink = LocalLinkTap.current
     when (b) {
         is Markdown.Heading -> Text(
-            Markdown.inline(b.text, onPath = onPath, onLink = onLink),
+            Markdown.inline(b.text, onPath = onPath, onLink = onLink, code = inlineCodeStyle()),
             style = CrundiType.Heading.copy(fontSize = when (b.level) { 1 -> 19.sp; 2 -> 17.sp; 3 -> 15.sp; else -> 14.sp }),
         )
-        is Markdown.Paragraph -> Text(Markdown.inline(b.text, onPath = onPath, onLink = onLink), style = CrundiType.Body)
+        is Markdown.Paragraph -> Text(Markdown.inline(b.text, onPath = onPath, onLink = onLink, code = inlineCodeStyle()), style = CrundiType.Body)
         is Markdown.Quote -> Row(Modifier.height(IntrinsicSize.Min)) {
             Box(Modifier.width(3.dp).fillMaxHeight().background(CrundiColors.Border))
-            Text(Markdown.inline(b.text, onPath = onPath, onLink = onLink), style = CrundiType.Body.copy(color = CrundiColors.TextSecondary), modifier = Modifier.padding(start = 10.dp))
+            Text(Markdown.inline(b.text, onPath = onPath, onLink = onLink, code = inlineCodeStyle()), style = CrundiType.Body.copy(color = CrundiColors.TextSecondary), modifier = Modifier.padding(start = 10.dp))
         }
         is Markdown.Fence -> CodeBlock(b.code, language = b.language)
         is Markdown.Rule -> CrundiDivider(strong = true)
@@ -232,7 +232,7 @@ private fun MarkdownBlock(b: Markdown.Block) {
                         style = CrundiType.Body.copy(color = CrundiColors.TextSecondary),
                         modifier = Modifier.widthIn(min = 18.dp),
                     )
-                    Text(Markdown.inline(text, onPath = onPath, onLink = onLink), style = CrundiType.Body, modifier = Modifier.padding(start = 6.dp))
+                    Text(Markdown.inline(text, onPath = onPath, onLink = onLink, code = inlineCodeStyle()), style = CrundiType.Body, modifier = Modifier.padding(start = 6.dp))
                 }
             }
         }
@@ -283,7 +283,7 @@ private fun MarkdownTable(rows: List<List<String>>, onPath: ((String) -> Unit)?,
             }, contentDescription = "Copy table", size = 14.dp, touch = 32.dp, tint = if (copied) CrundiColors.Green else CrundiColors.TextMuted)
         }
         Box(Modifier.fillMaxWidth().height(Dimens.Hairline).background(CrundiColors.Border))
-        Box(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState())) {
+        Box(Modifier.ownScrollBox().horizontalScroll(androidx.compose.foundation.rememberScrollState())) {
             // Columns as wide as their widest cell, up to a limit, then wrapping.
             androidx.compose.ui.layout.Layout(
                 content = {
@@ -291,7 +291,7 @@ private fun MarkdownTable(rows: List<List<String>>, onPath: ((String) -> Unit)?,
                         for (c in 0 until cols) {
                             val cell = row.getOrNull(c).orEmpty()
                             Text(
-                                Markdown.inline(cell, onPath = onPath, onLink = onLink),
+                                Markdown.inline(cell, onPath = onPath, onLink = onLink, code = inlineCodeStyle()),
                                 style = CrundiType.Body.copy(fontWeight = if (r == 0) FontWeight.SemiBold else null),
                                 modifier = Modifier.background(if (r == 0) CrundiColors.BgTertiary else androidx.compose.ui.graphics.Color.Transparent)
                                     .border(androidx.compose.ui.unit.Dp.Hairline, CrundiColors.Border.copy(alpha = 0.6f)).padding(horizontal = 10.dp, vertical = 6.dp),

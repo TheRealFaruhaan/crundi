@@ -1,0 +1,48 @@
+<div class="wna a-c3p">
+  <div class="pn">
+    <div class="hd"><span class="dt"></span><span class="tt">Fix the login redirect</span><span class="st">Working</span></div>
+    <div class="lg">
+      <div class="dy">Today</div>
+      <div class="me">Why does the login page loop on Safari?</div>
+      <div class="cl">The redirect keeps the old cookie. I will clear it before it sends you on.</div>
+      <div class="tr t1"><span class="ti"></span><b>Read</b><span class="ar">src/auth/login.js</span><span class="rs">212 lines</span></div>
+      <div class="tr t2"><span class="ti"></span><b>Edit</b><span class="ar">src/auth/login.js</span><span class="rs"><i class="ad">+3</i> <i class="rm">&minus;1</i></span></div>
+      <div class="df"><div class="dl c">  const next = params.get('next')</div><div class="dl r">&minus; redirect(next)</div><div class="dl a">+ clearCookie('sid')</div><div class="dl a">+ redirect(next)</div></div>
+    </div>
+    <div class="cp"><div class="fd">Message Claude</div><div class="br"><span class="pl">Manual</span><span class="pl">Opus 5.5</span><span class="cx"><u></u></span><span class="sp"></span><span class="sd"></span></div></div>
+  </div>
+  <style>
+    .a-c3p{position:absolute;inset:0;font-family:system-ui,sans-serif;color:var(--text-primary);font-size:12px;background:var(--bg-primary)}
+    .a-c3p .pn{position:absolute;left:120px;top:16px;width:400px;height:368px;border:1px solid var(--border);border-radius:12px;background:var(--bg-secondary);overflow:hidden}
+    .a-c3p .hd{display:flex;align-items:center;gap:8px;height:36px;padding:0 12px;border-bottom:1px solid var(--border)}
+    .a-c3p .dt{width:6px;height:6px;border-radius:50%;background:var(--green)}
+    .a-c3p .tt{font-weight:500}
+    .a-c3p .st{margin-left:auto;color:var(--text-secondary)}
+    .a-c3p .lg{padding:8px 14px;display:flex;flex-direction:column;gap:8px}
+    .a-c3p .dy{align-self:center;font-family:var(--mono);font-size:11px;color:var(--text-muted)}
+    .a-c3p .me{align-self:flex-end;max-width:80%;padding:6px 10px;border-radius:12px 12px 4px 12px;background:var(--bg-hover)}
+    .a-c3p .cl{line-height:1.5}
+    .a-c3p .tr{display:flex;align-items:center;gap:6px;height:24px;padding-left:10px;border-left:1px solid var(--border)}
+    .a-c3p .ti{width:9px;height:9px;border:1.5px solid var(--text-muted);border-radius:2px}
+    .a-c3p .ar{font-family:var(--mono);color:var(--text-secondary)}
+    .a-c3p .rs{margin-left:auto;font-family:var(--mono);color:var(--text-muted)}
+    .a-c3p .ad{font-style:normal;color:var(--green)}.a-c3p .rm{font-style:normal;color:var(--red)}
+    .a-c3p .df{border:1px solid var(--border);border-radius:8px;background:var(--bg-primary);font-family:var(--mono);font-size:11px;overflow:hidden}
+    .a-c3p .dl{padding:2px 8px;white-space:pre;color:var(--text-secondary)}
+    .a-c3p .dl.a{background:var(--green-dim);color:var(--green)}.a-c3p .dl.r{background:var(--red-dim);color:var(--red)}
+    .a-c3p .cp{position:absolute;left:8px;right:8px;bottom:8px;padding:8px;border:1px solid var(--border);border-radius:12px;background:var(--bg-tertiary)}
+    .a-c3p .fd{color:var(--text-muted);height:22px}
+    .a-c3p .br{display:flex;align-items:center;gap:6px}
+    .a-c3p .pl{padding:2px 8px;border:1px solid var(--border);border-radius:6px}
+    .a-c3p .cx{position:relative;width:40px;height:4px;border-radius:2px;background:var(--bg-hover)}.a-c3p .cx u{position:absolute;left:0;top:0;bottom:0;width:30%;border-radius:2px;background:var(--text-secondary)}
+    .a-c3p .sp{flex:1}
+    .a-c3p .sd{width:44px;height:24px;border-radius:8px;background:var(--text-primary)}
+    .a-c3p .t1,.a-c3p .t2,.a-c3p .df{opacity:1;animation:ac3pIn 6s both}
+    .a-c3p .t2{animation-name:ac3pIn2}.a-c3p .df{animation-name:ac3pIn3}
+    @keyframes ac3pIn{0%,20%{opacity:0;transform:translateY(4px)}30%,100%{opacity:1;transform:none}}
+    @keyframes ac3pIn2{0%,40%{opacity:0;transform:translateY(4px)}50%,100%{opacity:1;transform:none}}
+    @keyframes ac3pIn3{0%,55%{opacity:0;transform:translateY(4px)}68%,100%{opacity:1;transform:none}}
+    /* Plays once and stays on its last frame; with reduced motion it starts there. */
+    @media (prefers-reduced-motion:reduce){.a-c3p .t1,.a-c3p .t2,.a-c3p .df{animation:none}}
+  </style>
+</div>

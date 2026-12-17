@@ -71,8 +71,10 @@ class SessionChooserTest {
     }
 
     @Test fun labels() {
-        assertEquals("UI mode", LaunchMode.Chat.chooserLabel)
-        assertEquals("Terminal — skip permissions", LaunchMode.TerminalSkip.chooserLabel)
+        assertEquals("Chat", LaunchMode.Chat.chooserLabel)
+        // A skip mode remembered from before reads as its plain twin (build spec 3, 3.12).
+        assertEquals("Chat", LaunchMode.ChatSkip.chooserLabel)
+        assertEquals("Terminal", LaunchMode.TerminalSkip.chooserLabel)
     }
 
     // ─── The controller, over the fake server ───

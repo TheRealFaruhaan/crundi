@@ -1,7 +1,21 @@
 package mv.obitech.crundi.ui.chats
 
-import android.app.DatePickerDialog
-import android.app.TimePickerDialog
+import androidx.compose.runtime.mutableIntStateOf
+import mv.obitech.crundi.ui.components.LocalCodeFill
+import mv.obitech.crundi.ui.ds.dsPhone
+import mv.obitech.crundi.ui.components.LocalOwnScrollGuard
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.testTag
+import mv.obitech.crundi.api.model.ChatWaitingOn
+import mv.obitech.crundi.ui.ds.DsPullHint
+import mv.obitech.crundi.ui.ds.DsWaitLine
+import mv.obitech.crundi.ui.ds.DsAlertLine
+import mv.obitech.crundi.ui.ds.DsPopover
+import mv.obitech.crundi.ui.ds.DsButton
+import mv.obitech.crundi.ui.ds.DsWorkTimer
+import mv.obitech.crundi.ui.ds.DsChatIcon
+import mv.obitech.crundi.ui.ds.DsMenu
+import mv.obitech.crundi.ui.ds.DsMenuItem
 import android.content.ContentValues
 import android.content.Context
 import android.content.pm.PackageManager
@@ -10,7 +24,6 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
-import android.text.format.DateFormat
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -28,6 +41,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
@@ -87,13 +101,10 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import java.io.File
-import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.OutputStream
 import java.net.URI
 import java.net.URLDecoder
-import java.time.Instant
-import java.util.Calendar
 import kotlin.reflect.KProperty
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -111,6 +122,7 @@ import mv.obitech.crundi.MediaDownloads
 import mv.obitech.crundi.Pickers
 import mv.obitech.crundi.api.ApiRequest
 import mv.obitech.crundi.api.ChatWatchdog
+import mv.obitech.crundi.api.ChatsApi
 import mv.obitech.crundi.api.VoiceApi
 import mv.obitech.crundi.api.VoiceSettings
 import mv.obitech.crundi.api.WorkersApi
@@ -119,9 +131,7 @@ import mv.obitech.crundi.api.model.ChatAgent
 import mv.obitech.crundi.api.model.ChatEntry
 import mv.obitech.crundi.api.model.ChatMedia
 import mv.obitech.crundi.api.model.ChatPc
-import mv.obitech.crundi.api.model.ChatScheduleItem
 import mv.obitech.crundi.api.model.ChatState
-import mv.obitech.crundi.api.model.ChatSuggestion
 import mv.obitech.crundi.api.model.Pane
 import mv.obitech.crundi.api.model.PendingInjection
 import mv.obitech.crundi.api.rememberServerImage
@@ -162,6 +172,7 @@ import mv.obitech.crundi.ui.shell.LocalHost
 import mv.obitech.crundi.ui.theme.CrundiColors
 import mv.obitech.crundi.ui.theme.CrundiType
 import mv.obitech.crundi.ui.theme.Dimens
+import mv.obitech.crundi.ui.theme.DsChatLog
 import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.theme.DsDimens
 import mv.obitech.crundi.ui.theme.DsTheme
@@ -198,6 +209,8 @@ sealed interface ChatSheet {
      * [asked], then waiting, then its [answer] or why there is none ([error]).
      */
     data class Aside(val question: String = "", val asked: Boolean = false, val answer: String? = null, val error: String? = null) : ChatSheet
+    /** "Icon…" (3.13): the chat icon picker (ChatIconSheet.kt). */
+    data object Icon : ChatSheet
 }
 
 /**
@@ -243,8 +256,10 @@ data class ChatUi(
     val isBubble: Boolean = false,
     /** Inside a Workbench pane: the pane's frame draws the header, so this leaves its own out. */
     val inPane: Boolean = false,
-    /** The composer's clock and its panel. */
+    /** The project's scheduled messages and their list. */
     val schedule: ScheduleUi = ScheduleUi(),
+    /** The composer's own: its menus, the upload that failed, what its menus loaded (Composer.kt). */
+    val composer: ComposerUi = ComposerUi(),
     /** The keyboard's Enter sends (true) or makes a new line. */
     val enterSends: Boolean = true,
     /** The project's own icon (/api/project-icon?..), for the header's tile. */
@@ -275,6 +290,8 @@ data class ChatUi(
     val titleMine: Boolean = false,
     /** The title is held, so the rename dialog offers "Let Claude name it". */
     val titleOffer: Boolean = false,
+    /** The server keeps chat icons (capability "chat-icons"): "…" offers Icon…. */
+    val iconsOk: Boolean = false,
 ) {
     /** The PC this chat's Claude runs on, when it runs on one (null on older servers). */
     val runsOn get() = chat.runsOn ?: pane?.runsOn
@@ -285,6 +302,10 @@ data class ChatUi(
     val busy get() = chat.state == AgentState.Working || pending.isNotEmpty()
     /** The recap card's recap, when there is one to show. */
     val recap get() = ChatRecaps.shown(chat.recap, recapOk, retiredRecap)
+    /** The chat's own icon (3.13), from its live state or its row in the list. */
+    val icon get() = chat.icon ?: pane?.icon
+    /** What it waits on (3.2.6), while it is awake and has not ended. */
+    val waitingOn get() = chat.waitingOn?.takeIf { !chat.exited && !asleep }
 }
 
 /** Everything the chat screen can be asked to do. */
@@ -317,13 +338,15 @@ interface ChatActions : EntryActions, ComposerActions, ScheduleActions {
     fun openFactory(runId: String) {}
     /** Stop Claude at once, without arming: the sheet's two taps were the asking. */
     fun stopNow() {}
-}
-
-private fun activity(c: ChatState): String? {
-    if (c.state != AgentState.Working) return null
-    val last = c.visible.lastOrNull() ?: return "Working"
-    if (last.streaming || (last.kind == "tool" && last.status == "running")) return null
-    return when (last.kind) { "user" -> "Thinking"; "tool" -> "Working"; else -> "Working" }
+    /** Put these agents or commands away (a row's Dismiss, or "Dismiss all" of one list; 3.7.2). */
+    fun dismissAgents(ids: List<String>) {}
+    /** The alert line over the composer closed (its x, or a swipe). */
+    /** The "…" info row (D10): copy the session id. */
+    fun copySessionId() {}
+    /** What it waits on, pressed (3.2.6), where the target is outside the chat: a PC's row in Workers, the usage meters. */
+    fun openWaiting(w: ChatWaitingOn) {}
+    /** The goal bar's Clear: "/goal clear", sent as Send sends (queued while it works). */
+    fun clearGoal() {}
 }
 
 /**
@@ -357,9 +380,14 @@ fun ChatScreen(ui: ChatUi, actions: ChatActions, modifier: Modifier = Modifier, 
         }
     }
     val dropHere = PaneDrop.hovered("chat:" + c.id)
+    // The web's .cc-root (issue 9): a phone, or the chat on its own, is --bg0 with its code on --bg1; a panel on a
+    // wider screen is --bg1 with its code on --bg0.
+    val panel = ui.inPane && !dsPhone()
+    CompositionLocalProvider(LocalCodeFill provides chatCodeFill(panel)) {
     BoxWithConstraints(
-        modifier.fillMaxSize().background(CrundiColors.BgPrimary).miniTarget(c.id, "root").miniActivity(c.id)
-            .paneDropTarget("chat:" + c.id, DropKind.Chat)
+        modifier.fillMaxSize().background(chatGround(panel)).miniTarget(c.id, "root").miniActivity(c.id)
+            // Asleep, it runs nothing: a drop is refused, as on a parked pane (DropKind.Parked).
+            .paneDropTarget("chat:" + c.id, if (ui.asleep) DropKind.Parked else DropKind.Chat)
             .then(if (dropHere) Modifier.border(2.dp, CrundiColors.Accent) else Modifier),
     ) {
         val tall = maxHeight
@@ -368,107 +396,72 @@ fun ChatScreen(ui: ChatUi, actions: ChatActions, modifier: Modifier = Modifier, 
         // Mini (ui.mini) watches this chat: its state, the box, what is queued, the suggestion.
         val sugOn = c.suggestion?.let { sug -> !ui.busy && !c.exited && sug.text.isNotBlank() && sug.uuid.ifEmpty { sug.text } != ui.retiredSuggestion } == true
         val asleep = ui.asleep
+        val logControl = remember(c.id) { ChatLogControl() }
         // Asleep, Mini watches the sleeping view instead (ParkedBody's MiniParked).
         if (!asleep) MiniChat(c.id, if (c.exited) "exited" else c.state.wire, ui.draft, ui.pending.map { it.text }, sugOn)
         Column(Modifier.fillMaxSize().imePadding()) {
-            if (!ui.inPane) ChatHeader(ui, actions)
-            // Full screen and in the bubble the PC is in the header's line and "Bring changes back" in its sheet (3.13).
-            if (ui.inPane) ui.runsOn?.let { PcBar(it, ui.pulling, actions::pullChanges, sheet = ui.pullOk) }
+            if (!ui.inPane) ChatHeader(ui, actions, secretsSheet)
+            // The PC is in the header's kind and the sheet's info row, "Bring changes back" in "…", everywhere (D23).
             if (!asleep && !c.loaded) { LoadingState(Modifier.weight(1f), text = "Opening the chat"); return@Column }
             if (asleep) Box(Modifier.weight(1f).fillMaxWidth()) { SleepingChat(ui, actions) } else {
-            val entries = c.visible
-            val act = activity(c)
-            val list = rememberLazyListState(initialFirstVisibleItemIndex = (entries.size + 1).coerceAtLeast(0))
-            val lastLen = entries.lastOrNull()?.let { it.text.length + it.status.length } ?: 0
-            val density = LocalDensity.current.density
-            // Following the end (ChatFollow in ChatJump.kt): only while the
-            // reader is at the bottom. Scrolling up stops it, so a reply being
-            // written never drags them back down; the bottom, the arrow or a
-            // send starts it again.
-            val follow = rememberChatFollow(list, density)
-            suspend fun toEnd(animate: Boolean) = follow.toEnd(list, animate)
-            // The keyboard opening keeps the newest message in view (ChatJump.kt).
-            KeepBottomInView(list, follow) { toEnd(animate = false) }
-            // Sending goes to the bottom, wherever the log was, and follows the reply.
-            LaunchedEffect(ui.sentSeq) {
-                if (ui.sentSeq == 0) return@LaunchedEffect
-                follow.jumped()
-                toEnd(animate = true)
-            }
-            // Back to the newest message (ChatJump.kt): shown well up the log, or
-            // whenever the log has stopped following, with a dot once something
-            // has come in below.
-            val jumpFar by remember(list) { derivedStateOf { ChatJump.far(list.layoutInfo, density) } }
-            val jumpShown by remember(list) { derivedStateOf { jumpFar || (!follow.following && !ChatJump.atEnd(list.layoutInfo, density)) } }
-            var newBelow by remember { mutableStateOf(false) }
-            var dockPx by remember { mutableStateOf(0) }
-            LaunchedEffect(entries.size) { if (jumpShown) newBelow = true }
-            LaunchedEffect(list) { snapshotFlow { ChatJump.atEnd(list.layoutInfo, density) }.collect { if (it) newBelow = false } }
-            val jumpScope = rememberCoroutineScope()
-            // New rows and a growing last one (a reply streaming in) keep the end in view, while following.
-            LaunchedEffect(entries.size, lastLen, act, c.exited) {
-                if (follow.shouldFollow) toEnd(animate = false)
-            }
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-              // Panels Claude docked to this chat sit above the conversation, at most 42% of it (ui.panels).
-              DockedPanels(ui.panelDock, c.id) {
-              Box(Modifier.fillMaxSize()) {
-                LazyColumn(
-                    Modifier.fillMaxSize(), state = list,
-                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 48.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    // A batch of tool calls Claude Code has labelled folds into one row (ChatSummaries.kt).
-                    items(foldToolBatches(entries, c.agents), key = { it.key }) { r ->
-                        when (r) {
-                            is ChatRow.One -> ChatEntryView(r.entry, c.id, ui.open, actions, c.agents, ui.busyEntries, ui.factoryDiffs)
-                            is ChatRow.Batch -> ToolBatchRow(r, c.id, ui.open, actions, c.agents, ui.busyEntries)
+                // Pull up past the last message for a side question (3.10): on a server with chat-aside.
+                val pull = rememberChatPullUp(enabled = ui.asideOk && !c.exited) { actions.sheet(ChatSheet.Aside()) }
+                // The band over the log's foot (owner, issue 11 reopened; as the web's): the recap, the goal and the
+                // suggestion lie over the transcript, which runs on to the composer behind and beside them. Each card
+                // has its own fill, the band none, and a tap beside them reaches the log. The log gets the band's
+                // measured height as room at its end, so its last message scrolls clear; measured only when its size
+                // changes (nothing redrawn while idle). The wait line stays in flow, the composer's top line.
+                val sug = c.suggestion?.takeIf { sugOn }
+                val recap = ui.recap
+                val bandOn = sug != null || recap != null || c.goal != null
+                var bandPx by remember { mutableIntStateOf(0) }
+                val band = if (!bandOn) 0.dp else with(LocalDensity.current) { bandPx.toDp() }
+                Box(Modifier.weight(1f).fillMaxWidth().chatPullWatch(pull).testTag("chat-log-area")) {
+                    CompositionLocalProvider(LocalOwnScrollGuard provides pull) {
+                        Column(Modifier.fillMaxSize()) { ChatLog(ui, actions, logControl, listModifier = Modifier.nestedScroll(pull), bottomRoom = band) }
+                    }
+                    // In the composer's column (at most 820, its margins): recap, goal, suggestion, as the web's cc-above.
+                    if (bandOn) Column(
+                        Modifier.align(Alignment.BottomCenter).widthIn(max = DsChatLog.MaxW).fillMaxWidth()
+                            .onSizeChanged { bandPx = it.height }.testTag("chat-band"),
+                    ) {
+                        // Where the chat stands, for someone coming back to it; the composer's margins and width (issue 3).
+                        recap?.let { r -> RecapCard(r, actions::dismissRecap, Modifier.padding(horizontal = DsDimens.S2, vertical = DsDimens.S1).testTag("chat-recap")) }
+                        // The goal (/goal, 3.1); nothing without one.
+                        ChatGoalBar(c.goal, onClear = actions::clearGoal, Modifier.padding(horizontal = DsDimens.S2, vertical = DsDimens.S1))
+                        // The suggested next message (3.1; the web's cc-above__sug), at the right like a message of yours;
+                        // only the chip has a fill (issues 4b and 11).
+                        if (sug != null) Box(
+                            Modifier.fillMaxWidth().padding(horizontal = DsDimens.S2).padding(bottom = DsDimens.S1).testTag("chat-sug"),
+                            contentAlignment = Alignment.CenterEnd,
+                        ) {
+                            DsTheme { SuggestionBubble(sug.text, { actions.useSuggestion(sug) }, actions::dismissSuggestion, Modifier.miniTarget(c.id, "sug")) }
                         }
                     }
-                    if (act != null) item(key = "~activity") { Box(Modifier.miniTarget(c.id, "activity")) { ActivityRow(act) } }
-                    if (c.exited) item(key = "~ended") {
-                        Banner("This chat's Claude has ended" + (c.exitCode?.takeIf { it != 0 }?.let { " (code $it)" } ?: "") + ". Put it away and resume it from the Workbench, or start a new chat.", kind = BadgeKind.Neutral, icon = "info")
-                    }
+                    // Under the last message, in the log's own bottom room, over the band (never over the chip);
+                    // drawn from the finger's pull only.
+                    val ring = LocalChatPullPreview.current ?: pull.progress
+                    if (ring > 0f) DsTheme { DsPullHint(ring, Modifier.align(Alignment.BottomCenter).padding(bottom = band).testTag("chat-pull")) }
                 }
-                // Background commands and subagents, each a pill with a count (.cc-agbadges).
-                val shown = c.agents.values.filter { !it.dismissed }
-                // The floating dock (.cc-agdock): the badges, then the suggested
-                // next message, at the right like a message of yours would be.
-                Column(Modifier.align(Alignment.BottomEnd).padding(start = 40.dp, end = 10.dp, bottom = 8.dp).onSizeChanged { dockPx = it.height }, horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(Modifier.miniTarget(c.id, "badges"), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        AgentBadge("terminal", shown.filter { it.kind == "task" }, "background command", "background commands", actions::tasks)
-                        AgentBadge("layers", shown.filter { it.kind != "task" }, "agent", "agents", actions::agents)
-                    }
-                    val sug = c.suggestion
-                    if (sug != null && sugOn) SuggestionBubble(sug.text, { actions.useSuggestion(sug) }, actions::dismissSuggestion, Modifier.miniTarget(c.id, "sug"))
+            }
+            // Under the log, in the transcript's own column: at most 820, centred in a wide pane (F26, as the web's full
+            // screen and the compact page), so the wait line and the box stand under the messages they belong to.
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) { Column(Modifier.widthIn(max = DsChatLog.MaxW).fillMaxWidth()) {
+            // What it waits on (3.2.6), the composer's width, just above it: a press goes to it.
+            ui.waitingOn?.let { w ->
+                DsTheme {
+                    // Its ring on the message text's left edge (16), inside the field's (8): owner, issue 6; the web's cc-wait.
+                    DsWaitLine(w.line, { chatGoWaiting(w, actions, logControl) }, Modifier.padding(horizontal = DsChatLog.Pad).testTag("chat-wait"))
                 }
-                JumpToNewest(jumpShown, newBelow, {
-                    newBelow = false
-                    follow.jumped()
-                    jumpScope.launch { toEnd(animate = true) }
-                // Above the suggested reply, which runs across the dock; beside the badges alone it fits.
-                }, Modifier.align(Alignment.BottomCenter).padding(bottom = if (sugOn) with(LocalDensity.current) { dockPx.toDp() } + 16.dp else 8.dp))
-              }
-              }
             }
-            }
-            // Where the chat stands, for someone coming back to it, just over the box.
-            if (!asleep) ui.recap?.let { r -> RecapCard(r, actions::dismissRecap, Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) }
-            if (ui.error != null) Banner(ui.error, Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), kind = BadgeKind.Bad, icon = "alert-triangle")
             if (ui.notice != null) Banner(ui.notice, Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), kind = BadgeKind.Good, icon = "check")
-            Composer(
-                ui.draft, actions,
-                busy = ui.busy && !asleep, ended = c.exited && !asleep, canSend = ui.waking == null, stopArmed = ui.stopArmed,
-                mode = c.permissionMode.ifEmpty { if (c.skipPermissions) "bypassPermissions" else "default" },
-                model = c.model, stateWords = stateLine(c.state, c.exited, asleep, ui.waking != null), cost = c.totalCostUsd,
-                commands = ChatAside.commands(c.slashCommands, ui.asideOk), pending = ui.pending, suggestion = c.suggestion, uploads = ui.uploads,
-                scheduled = ui.schedule.items.size, scheduleOpen = ui.schedule.open, onSchedule = actions::schedule,
-                enterSends = ui.enterSends, miniId = c.id, voice = ui.voice.takeIf { !asleep }, voiceLevels = ui.voiceLevels,
-            )
+            // The composer, its alert line (ui.error and a failed upload) and its menus (Composer.kt).
+            ChatComposer(ui, actions)
+            } }
         }
         if (ui.schedule.open && c.loaded) SchedulePanel(
             ui.schedule, actions,
-            Modifier.align(Alignment.BottomCenter).padding(8.dp).heightIn(max = tall * 0.82f),
+            Modifier.align(Alignment.BottomCenter).padding(8.dp).heightIn(max = tall * 0.82f), all = ui.composer.all,
         )
         pathMenu?.let { p -> PathMenu(p, c.project.ifEmpty { ui.pane?.project.orEmpty() }, onOpen = { viewing = it }) { pathMenu = null } }
         viewing?.let { p -> FileViewDialog(p) { viewing = null } }
@@ -482,20 +475,36 @@ fun ChatScreen(ui: ChatUi, actions: ChatActions, modifier: Modifier = Modifier, 
                 gallery = remember(c.visible, c.id) { c.visible.filter { it.status == "done" }.flatMap { it.media(c.id) }.filter { it.kind == "image" && it.path != null } },
             )
             else if (s is ChatSheet.Video) VideoViewer(s.media, onSave = { actions.media(s.media.copy(kind = "file-video")) }, onClose = { actions.sheet(null) })
-            else if (s is ChatSheet.Secrets) SheetOverlay({ actions.sheet(null) }) { secretsSheet() }
+            // The header's key button holds its popover; elsewhere (the phone, a pane) it opens here (a sheet on a phone).
+            else if (s is ChatSheet.Secrets) { if (ui.inPane || !chatToolsShown()) secretsSheet() }
             else if (s is ChatSheet.Pull) SheetOverlay({ actions.sheet(null) }) { pullSheet() }
+            else if (s == ChatSheet.Plan) ChatPlanPanel(ui, actions) { actions.sheet(null) }
             else if (s is ChatSheet.Aside) AsideSheet(s, actions) { actions.sheet(null) }
+            else if (s == ChatSheet.Icon) ChatIconPicker(c.id, ui.icon, onDismiss = { actions.sheet(null) })
+            // The header's buttons draw their own popover; elsewhere (the phone, a pane's sheet) the list is a sheet here.
+            else if (s is ChatSheet.Agents) { if (ui.inPane || !chatToolsShown()) DsTheme { ChatAgentsSheet(s.kind, ui, actions) } }
+            else if (s is ChatSheet.Agent) DsTheme {
+                val ag = c.agents[s.toolUseId]
+                ChatAgentView(ag, c.id, ui.open, actions, onBack = { actions.sheet(ChatSheet.Agents(ag?.kind ?: ChatAgentsList.AGENT)) }, onClose = { actions.sheet(null) })
+            }
             else if (s is ChatSheet.Menu) {
                 // Outside a workbench pane the chat has its own text size (the pane's A−/A+ applies inside one).
                 val ctx = LocalContext.current
                 val text = if (LocalPane.current == null) ({ ChatTextSize.px(ctx) }) else null
-                ChatMenuOverlay(ui.title, chatMenuRows(ui, actions, text, if (text != null) ({ px: Int -> ChatTextSize.set(ctx, px) }) else null, pillShown = chatPillShown())) { actions.sheet(null) }
+                ChatMenuOverlay(ui.title, chatMenuRows(ui, actions, text, if (text != null) ({ px: Int -> ChatTextSize.set(ctx, px) }) else null, pillShown = chatPillShown(), toolsShown = !ui.inPane && chatToolsShown())) { actions.sheet(null) }
             }
             else SheetOverlay({ actions.sheet(null) }) { ChatSheetContent(s, ui, actions, wide) }
         }
     }
     }
+    }
 }
+
+/** The chat's ground (issue 9, the web's .cc-root): --bg1 in a panel on a wider screen, else --bg0. */
+internal fun chatGround(panel: Boolean) = if (panel) DsColors.Bg1 else DsColors.Bg0
+
+/** Code in the chat (the web's --cc-code): the other of the two, so it stands out from the ground. */
+internal fun chatCodeFill(panel: Boolean) = if (panel) DsColors.Bg0 else DsColors.Bg1
 
 /**
  * A sleeping chat: the workbench's own sleeping view (ParkedBody: a still copy
@@ -513,12 +522,6 @@ private fun SleepingChat(ui: ChatUi, actions: ChatActions) {
     })
 }
 
-/** The chat's docked panels (ui.panels.WithPanelDock) when [on]; just the content otherwise (screenshots of the chat alone). */
-@Composable
-private fun DockedPanels(on: Boolean, chatId: String, content: @Composable () -> Unit) {
-    if (on) WithPanelDock(chatId) { content() } else content()
-}
-
 /**
  * The compact chat page's header (#cp-head, build spec 3.13), full screen and
  * in the bubble: 48 high, Back (in the bubble "Put the bubble away"), the
@@ -529,12 +532,14 @@ private fun DockedPanels(on: Boolean, chatId: String, content: @Composable () ->
  * sheet. A factory's chat has "Part of a factory · Open the live graph" under it.
  */
 @Composable
-private fun ChatHeader(ui: ChatUi, actions: ChatActions) {
+private fun ChatHeader(ui: ChatUi, actions: ChatActions, secretsSheet: @Composable () -> Unit = {}) {
     val c = ui.chat
     // The project's display name (chat-project-name), the alias on an older server: the letters and the sub line say it.
     val project = ui.pane?.projectName?.takeIf { it.isNotEmpty() } ?: c.project.ifEmpty { ui.pane?.project.orEmpty() }
-    val head = chatHead(c.state, c.exited, ui.asleep, ui.waking != null)
+    val head = chatHead(c.state, c.exited, ui.asleep, ui.waking != null, waiting = ui.waitingOn)
     val run = (c.factory ?: ui.pane?.factory)?.runId?.takeIf { it.isNotEmpty() }
+    // From 641 the header carries the tools (3.9: Agents, Commands, Secrets, Aa, "…"); on the phone "…" alone, with the agents' mark.
+    val wide = chatToolsShown()
     DsTheme {
         Column(Modifier.fillMaxWidth().background(DsColors.Bg1)) {
             Row(
@@ -545,6 +550,8 @@ private fun ChatHeader(ui: ChatUi, actions: ChatActions) {
                 DsProjectPicture(ui.projectIcon, dsProjectLetters(project.ifEmpty { ui.title }), DsPicSize.S24, Modifier.padding(start = DsDimens.S05))
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S1)) {
+                        // The chat's own icon before its title (3.13), in the title's colour.
+                        DsChatIcon(ui.icon, size = DsDimens.ChatIconHead, tint = DsColors.T1)
                         Text(
                             ui.title, style = DsType.PhTitlePhone, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false).semantics { heading() },
@@ -554,13 +561,36 @@ private fun ChatHeader(ui: ChatUi, actions: ChatActions) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.ConnGap)) {
                         // The live pulse only while it works (rule 2: nothing moves at rest).
                         head.dot?.let { DsStatusDot(it, live = head.live, label = if (head.word.isEmpty()) "Idle" else null) }
-                        Text(chatSubLine(project, ui.runsOn, ui.pulling, head.word), style = DsType.Meta.copy(color = DsColors.T2), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            chatSubLine(project, ui.runsOn, ui.pulling, head.word), style = DsType.Meta.copy(color = DsColors.T2),
+                            maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                        )
+                        // "Working 0:42" (D15): the timer only while it works and this header shows; none while it waits.
+                        if (head.timer && c.workingSince > 0) DsWorkTimer(c.workingSince)
                     }
                 }
-                // Wider than a phone the plan pill stands before "…" (the compact page's #cp-plan-slot, F334); a plan
+                // Wider than a phone the plan pill stands before the tools (the compact page's #cp-plan-slot, F334); a plan
                 // to read opens it. On a phone "Planning" is the sheet's first line and the plan its "Show the plan".
                 if (chatPillShown()) chatPlanState(ui)?.let { st -> DsPlanPill(st, { actions.sheet(ChatSheet.Plan) }) }
-                DsIconButton("more", "More", { actions.sheet(ChatSheet.Menu) }, open = ui.sheet == ChatSheet.Menu)
+                if (wide) Row(Modifier.miniTarget(c.id, "badges"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.PhToolsGap)) {
+                    for (kind in listOf(ChatAgentsList.AGENT, ChatAgentsList.TASK)) Box {
+                        val open = ui.sheet == ChatSheet.Agents(kind)
+                        ChatAgentsButton(kind, c.agents, open, { actions.sheet(if (open) null else ChatSheet.Agents(kind)) })
+                        if (open) ChatAgentsSheet(kind, ui, actions)
+                    }
+                    if (ui.secretsOk) Box {
+                        val open = ui.sheet == ChatSheet.Secrets
+                        DsIconButton("key", "Secrets for this chat", { actions.sheet(if (open) null else ChatSheet.Secrets) }, count = ui.secretGrants, open = open)
+                        if (open) secretsSheet()
+                    }
+                    if (!ui.inPane) ChatTextSizeButton()
+                }
+                DsIconButton(
+                    "more", "More", { actions.sheet(ChatSheet.Menu) }, open = ui.sheet == ChatSheet.Menu,
+                    // On the phone one mark says agents are on show (O3e): live green while any runs, grey when all have finished.
+                    mark = if (wide) null else ChatAgentsList.mark(c.agents),
+                    markLive = !wide && ChatAgentsList.mark(c.agents) == DsDotKind.Ok,
+                )
             }
             Box(Modifier.fillMaxWidth().height(DsDimens.Hairline).background(DsColors.Line))
             if (run != null) FactoryLine { actions.openFactory(run) }
@@ -568,14 +598,63 @@ private fun ChatHeader(ui: ChatUi, actions: ChatActions) {
     }
 }
 
-/** What the header says of a chat's state: the dot (Q4; none once it has exited), whether it pulses, and the word (none when idle). */
-internal data class ChatHead(val dot: DsDotKind?, val live: Boolean, val word: String)
+/** The list of one kind (3.7.2): a popover under its header button, or a sheet on the phone and from a sheet's row. */
+@Composable
+internal fun ChatAgentsSheet(kind: String, ui: ChatUi, actions: ChatActions) {
+    val agents = ui.chat.agents
+    ChatAgentsPopover(
+        kind, agents,
+        onOpenAgent = { actions.sheet(ChatSheet.Agent(it)) },
+        onDismiss = { actions.dismissAgents(listOf(it)) },
+        onDismissAll = { actions.dismissAgents(ChatAgentsList.shown(agents, kind).map { it.toolUseId }) },
+        onClose = { actions.sheet(null) },
+    )
+}
 
-internal fun chatHead(state: AgentState, exited: Boolean, asleep: Boolean, waking: Boolean): ChatHead = when {
+/** The chat's Text size outside a pane ("Aa", 3.7.4): A− Smaller, A+ Larger, Reset, with the size now as its description. */
+@Composable
+private fun ChatTextSizeButton() {
+    val ctx = LocalContext.current
+    var open by remember { mutableStateOf(false) }
+    Box {
+        DsIconButton("type", "Text size", { open = !open }, open = open, text = "Aa")
+        DsMenu(expanded = open, onDismiss = { open = false }, title = "Text size", description = "${ChatTextSize.px(ctx)} px", alignEnd = true) {
+            DsMenuItem("A\u2212 Smaller", { ChatTextSize.set(ctx, ChatTextSize.px(ctx) - 1) }, tick = false, icon = "minus")
+            DsMenuItem("A+ Larger", { ChatTextSize.set(ctx, ChatTextSize.px(ctx) + 1) }, tick = false, icon = "plus")
+            DsMenuItem("Reset to ${ChatTextSize.BASE} px", { ChatTextSize.set(ctx, ChatTextSize.BASE); open = false }, tick = false, icon = "rotate-ccw")
+        }
+    }
+}
+
+/** Where a press on the wait line goes (3.2.6): the card in the log, the plan, the Commands list; the rest leave the chat. */
+internal fun chatGoWaiting(w: ChatWaitingOn, actions: ChatActions, log: ChatLogControl) {
+    val id = w.entryId
+    when {
+        id.isNotEmpty() -> log.goTo(id)
+        w.plan -> actions.sheet(ChatSheet.Plan)
+        w.kind == "task" -> actions.sheet(ChatSheet.Agents(ChatAgentsList.TASK))
+        else -> actions.openWaiting(w)
+    }
+}
+
+/** The header's tools stand in it (3.9: from 641); under that they are rows of "…". */
+@Composable
+internal fun chatToolsShown(): Boolean = LocalConfiguration.current.screenWidthDp > DsDimens.PhoneMaxWidth.value
+
+/**
+ * What the header says of a chat's state: the dot (Q4; none once it has exited), whether it pulses, the word
+ * (none when idle), and whether the working timer follows it (D15). While it waits on something (3.2.6) the word
+ * is "Needs input" when the wait is on the owner and "Waiting" on a background task or the usage limit
+ * (ChatWaitingOn.stateWord), and no timer runs.
+ */
+internal data class ChatHead(val dot: DsDotKind?, val live: Boolean, val word: String, val timer: Boolean = false)
+
+internal fun chatHead(state: AgentState, exited: Boolean, asleep: Boolean, waking: Boolean, waiting: ChatWaitingOn? = null): ChatHead = when {
     waking -> ChatHead(DsDotKind.Parked, false, "Waking…")
     asleep -> ChatHead(DsDotKind.Parked, false, "Asleep")
     exited -> ChatHead(null, false, "Exited")
-    state == AgentState.Working -> ChatHead(DsDotKind.Ok, true, "Working")
+    waiting != null -> ChatHead(DsDotKind.Warn, false, waiting.stateWord)
+    state == AgentState.Working -> ChatHead(DsDotKind.Ok, true, "Working", timer = true)
     state == AgentState.NeedsInput -> ChatHead(DsDotKind.Warn, false, "Needs input")
     state == AgentState.Waiting -> ChatHead(DsDotKind.Warn, false, "Waiting")
     else -> ChatHead(DsDotKind.Ok, false, "")
@@ -599,6 +678,8 @@ internal fun chatMenuRows(
     ui: ChatUi, a: ChatActions, textPx: (() -> Int)? = null, setTextPx: ((Int) -> Unit)? = null,
     /** The header draws the plan pill (wider than a phone): then "Planning" needs no line in the sheet. */
     pillShown: Boolean = false,
+    /** The header carries its tools (from 641, 3.9): Context, Agents, Commands, Secrets and Text size are not rows then. */
+    toolsShown: Boolean = false,
 ): List<ChatMenuRow> = chatMenu(
     ui.pane, ui.isBubble,
     rename = { a.sheet(ChatSheet.Rename(ui.title)) },
@@ -608,7 +689,7 @@ internal fun chatMenuRows(
     openInMain = a::openInMain,
     // The sheet asked for the second tap, so it stops at once: it never touches the composer's own armed Stop.
     stop = if (ui.busy && !ui.asleep) a::stopNow else null,
-    secrets = if (ui.secretsOk) ({ a.sheet(ChatSheet.Secrets) }) else null,
+    secrets = if (ui.secretsOk && !toolsShown) ({ a.sheet(ChatSheet.Secrets) }) else null,
     secretGrants = ui.secretGrants,
     aside = if (ui.asideOk && !ui.asleep) ({ a.sheet(ChatSheet.Aside()) }) else null,
     plan = if (ui.chat.plan?.text?.isNotBlank() == true) ({ a.sheet(ChatSheet.Plan) }) else null,
@@ -616,10 +697,61 @@ internal fun chatMenuRows(
     pull = if (ui.runsOn != null) a::pullChanges else null,
     putBubbleAway = if (ui.isBubble) a::back else null,
     // Outside a workbench pane the chat has its own text size (the pane's A−/A+ applies inside one).
-    textPx = textPx,
+    textPx = textPx.takeIf { !toolsShown },
     setTextPx = setTextPx,
     planInfo = chatPlanState(ui)?.takeIf { it == DsPlanStatus.Planning && !pillShown }?.said,
+    runsOn = ui.runsOn?.let(::chatRunsOnLine),
+    context = ui.chat.context.takeIf { !toolsShown && !ui.asleep },
+    agents = ({ a.sheet(ChatSheet.Agents(ChatAgentsList.AGENT)) }).takeIf { !toolsShown },
+    agentsCount = ChatAgentsList.shown(ui.chat.agents, ChatAgentsList.AGENT).size,
+    agentsRunning = ChatAgentsList.shown(ui.chat.agents, ChatAgentsList.AGENT).any(ChatAgentsList::running),
+    tasks = ({ a.sheet(ChatSheet.Agents(ChatAgentsList.TASK)) }).takeIf { !toolsShown },
+    tasksCount = ChatAgentsList.shown(ui.chat.agents, ChatAgentsList.TASK).size,
+    tasksRunning = ChatAgentsList.shown(ui.chat.agents, ChatAgentsList.TASK).any(ChatAgentsList::running),
+    scheduled = if (ui.asleep) null else a::schedule,
+    scheduledCount = ui.schedule.items.size,
+    enterSends = ui.enterSends.takeIf { !ui.asleep },
+    toggleEnter = a::toggleEnter,
+    session = ui.chat.sessionId.takeIf { it.isNotEmpty() }?.take(8),
+    sessionCost = chatCostWords(ui.chat.totalCostUsd),
+    copySession = a::copySessionId,
+    icon = if (ui.iconsOk) ({ a.sheet(ChatSheet.Icon) }) else null,
 )
+
+/** Whether Enter sends: as the person set it ("send" / "newline"), else off on a phone and on wider (3.8). */
+internal fun enterSendsPref(saved: String?, phone: Boolean): Boolean = when (saved) {
+    "send" -> true
+    "newline" -> false
+    else -> !phone
+}
+
+/** The PC a chat runs on, for the sheet's info line (D23): "Runs on Studio PC · branch crundi/chat-1a2b", "· PC offline". */
+internal fun chatRunsOnLine(pc: ChatPc): String = buildString {
+    append("Runs on ").append(pc.name.ifEmpty { "a PC" })
+    if (!pc.online) append(" \u00B7 PC offline")
+    if (pc.branch.isNotEmpty()) append(" \u00B7 branch ").append(pc.branch)
+}
+
+/** The cost so far, under the sheet's Copy session id (3.8): "$0.4210 so far"; null before there is any. */
+internal fun chatCostWords(cost: Double): String? =
+    if (cost > 0) "$" + String.format(java.util.Locale.ROOT, "%.4f", cost) + " so far" else null
+
+/** What Enter sends' row says under it: one line on every client and width, whatever the switch (agreed-chat-sheet-rows.md, F71). */
+internal const val ENTER_SENDS_WORDS = "When off, Enter makes a new line"
+
+/**
+ * Whether the composer of a chat [width] wide has folded its send-key toggle away (under 588 of the composer, 3.7.6):
+ * then "…" carries Enter sends. The composer stands in the chat's 820 column less its 8 each side and its hairlines.
+ */
+internal fun chatSendKeysFolded(width: androidx.compose.ui.unit.Dp): Boolean =
+    !ComposerFolds(minOf(width, DsChatLog.MaxW) - DsDimens.S2 * 2 - DsDimens.Hairline * 2).sendKeys
+
+/** The D10 info row's words: the session id's first 8 and the cost so far ("1a2b3c4d · $0.4210"); null without a session. */
+internal fun chatSessionWords(sessionId: String, cost: Double): String? {
+    if (sessionId.isEmpty()) return null
+    val id = sessionId.take(8)
+    return if (cost > 0) id + " \u00B7 $" + String.format(java.util.Locale.ROOT, "%.4f", cost) else id
+}
 
 /** The chat's plan state for its pill (the compact page's planTagFor): the plan's own status, else the pane's, then plan mode. */
 internal fun chatPlanState(ui: ChatUi): DsPlanStatus? =
@@ -629,7 +761,27 @@ internal fun chatPlanState(ui: ChatUi): DsPlanStatus? =
 @Composable
 internal fun chatPillShown(): Boolean = LocalConfiguration.current.screenWidthDp > DsDimens.PhoneMaxWidth.value
 
-/** The plan's state in words, under the sheet's title. */
+/**
+ * The plan panel (3.2.8), from the plan pill: a popover over the log, a sheet
+ * on a phone. "Plan", the state in words, the plan as Markdown, Close.
+ */
+@Composable
+internal fun ChatPlanPanel(ui: ChatUi, a: ChatActions, onClose: () -> Unit) {
+    val plan = ui.chat.plan
+    DsTheme {
+        DsPopover(true, onClose, "Plan", Modifier.testTag("chat-plan"), description = planWords(plan?.status?.ifEmpty { null } ?: ui.pane?.planStatus)) {
+            if (plan == null || plan.text.isBlank()) Text("There is no plan in this chat yet.", style = DsType.Desc, modifier = Modifier.padding(DsDimens.S2))
+            else Column(Modifier.heightIn(max = DsDimens.ChatSheetListMaxH).verticalScroll(rememberScrollState()).padding(horizontal = DsDimens.S2)) {
+                ChatEntryView(ChatEntry("plan", "assistant-text", text = plan.text), ui.chat.id, ui.open, a)
+            }
+            Row(Modifier.fillMaxWidth().padding(DsDimens.S2), horizontalArrangement = Arrangement.End) {
+                DsButton("Close", onClose, small = true)
+            }
+        }
+    }
+}
+
+/** The plan's state in words, under the panel's title. */
 private fun planWords(status: String?): String? = when (status) {
     "proposed" -> "Awaiting your approval"
     "executing" -> "Approved, being carried out"
@@ -704,47 +856,6 @@ internal fun PcBar(pc: ChatPc, pulling: Boolean, onPull: () -> Unit, sheet: Bool
     }
 }
 
-/** The suggested next message (.cc-sug-row): "Suggested, tap to send", then a dashed bubble; a tap sends it, the x drops it. */
-@Composable
-private fun SuggestionBubble(text: String, onSend: () -> Unit, onDismiss: () -> Unit, mini: Modifier = Modifier) {
-    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text("Suggested, tap to send", style = ChatType.Small.copy(fontSize = 10.5.sp, color = CrundiColors.TextMuted),
-            modifier = Modifier.padding(end = 4.dp).clip(RoundedCornerShape(4.dp)).background(CrundiColors.BgPrimary).padding(horizontal = 4.dp))
-        val shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp, bottomEnd = 3.dp, bottomStart = 12.dp)
-        // The text and its x side by side, centred: the x sat in a box taller
-        // than a line, so the bubble had an empty band under the words.
-        Row(
-            mini.shadow(6.dp, shape).clip(shape).background(CrundiColors.BgSecondary)
-                .dashedBorder(CrundiColors.Accent.copy(alpha = 0.55f), 12.dp, 1.dp, 4f)
-                .clickable(onClickLabel = "Send it", onClick = onSend).padding(start = 11.dp, top = 5.dp, bottom = 5.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(text, style = ChatType.Small.copy(color = CrundiColors.TextSecondary), modifier = Modifier.weight(1f, fill = false))
-            Box(Modifier.padding(start = 4.dp).size(22.dp).clip(RoundedCornerShape(6.dp)).clickable(onClickLabel = "Dismiss suggestion", onClick = onDismiss), contentAlignment = Alignment.Center) {
-                CrundiIcon("x", size = 12.dp, tint = CrundiColors.TextMuted)
-            }
-        }
-    }
-}
-
-/** One of the floating pills over the log (.cc-agbadge): icon, count, a spinner while any runs, else a green dot. */
-@Composable
-private fun AgentBadge(icon: String, list: List<ChatAgent>, one: String, many: String, onClick: () -> Unit) {
-    if (list.isEmpty()) return
-    val running = list.count { it.running }
-    val shape = RoundedCornerShape(99.dp)
-    Row(
-        Modifier.heightIn(min = 32.dp).shadow(6.dp, shape).clip(shape).background(CrundiColors.BgSecondary).border(Dimens.Hairline, CrundiColors.Border, shape)
-            .clickable(onClickLabel = "${list.size} " + (if (list.size == 1) one else many) + if (running > 0) ", $running running" else ", all finished", onClick = onClick)
-            .padding(start = 9.dp, end = 11.dp, top = 4.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        CrundiIcon(icon, size = 15.dp, tint = if (running > 0) CrundiColors.AccentHover else CrundiColors.TextSecondary)
-        Text("${list.size}", style = CrundiType.Code.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = CrundiColors.TextPrimary))
-        if (running > 0) Spinner(10.dp) else Dot(CrundiColors.Green)
-    }
-}
-
 /** A sheet drawn over the screen (in the window, so screenshots see it). */
 @Composable
 fun SheetOverlay(onDismiss: () -> Unit, content: @Composable () -> Unit) {
@@ -763,28 +874,11 @@ private fun ChatSheetContent(s: ChatSheet, ui: ChatUi, a: ChatActions, wide: Boo
     when (s) {
         // Drawn as the design system's sheet (ChatMenuOverlay), never here.
         ChatSheet.Menu -> {}
-        ChatSheet.Plan -> SheetCard("Plan", close) {
-            val plan = ui.chat.plan
-            planWords(plan?.status?.ifEmpty { null } ?: ui.pane?.planStatus)?.let { Text(it, style = DsType.Meta, modifier = Modifier.padding(horizontal = DsDimens.S2)) }
-            if (plan == null || plan.text.isBlank()) Text("There is no plan in this chat yet.", style = DsType.Desc, modifier = Modifier.padding(DsDimens.S2))
-            else LazyColumn(Modifier.heightIn(max = DsDimens.ChatSheetListMaxH).padding(DsDimens.S2)) {
-                item(key = "plan") { ChatEntryView(ChatEntry("plan", "assistant-text", text = plan.text), ui.chat.id, ui.open, a) }
-            }
-        }
-        ChatSheet.Mode -> SheetCard("Permission mode", close) {
-            val cur = ui.chat.permissionMode.ifEmpty { "default" }
-            val modes = if (cur == "bypassPermissions") PERM_MODES + BYPASS_MODE else PERM_MODES
-            for (m in modes) OptionRow(m.icon, m.name, m.desc, m.color, on = m.key == cur, enabled = m.key != "bypassPermissions") { a.setMode(m.key); close() }
-        }
-        ChatSheet.Model -> SheetCard("Model", close) {
-            val cur = ui.chat.model
-            for ((k, l) in MODELS.drop(1)) OptionRow("zap", l, when (k) {
-                "opus" -> "The most capable, for hard and long work."
-                "sonnet" -> "Fast and strong, for most work."
-                else -> "The quickest, for small things."
-            }, CrundiColors.AccentHover, on = cur.contains(k)) { a.setModel(k); close() }
-            if (cur.isNotEmpty()) Text("Now: $cur", style = CrundiType.Meta, modifier = Modifier.padding(10.dp))
-        }
+        // Drawn in ChatScreen (ChatPlanPanel).
+        ChatSheet.Plan -> {}
+        // The composer's two sheets (ComposerSheets.kt).
+        ChatSheet.Mode -> ModeSheet(ui, a, close)
+        ChatSheet.Model -> ModelSheet(ui, a, close)
         is ChatSheet.Rename -> RenameCard(
             "chat", s.value, { a.sheet(ChatSheet.Rename(it)) }, onSave = { a.rename(s.value); close() }, onDismiss = close,
             onLetClaude = if (ui.titleOffer) ({ close(); a.letClaudeName() }) else null,
@@ -793,42 +887,14 @@ private fun ChatSheetContent(s: ChatSheet, ui: ChatUi, a: ChatActions, wide: Boo
             "Close chat", message = "Its Claude ends now. The conversation stays on the server and can be resumed from a new chat.",
             confirm = "Close chat", danger = true, onConfirm = { close(); a.close() }, onDismiss = close,
         )
-        is ChatSheet.Agents -> SheetCard(if (s.kind == "task") "Background commands" else "Agents", close) {
-            val agents = ui.chat.agents.values.filter { !it.dismissed && (it.kind == "task") == (s.kind == "task") }
-            if (agents.isEmpty()) Text(if (s.kind == "task") "No background commands in this chat." else "No agents in this chat.", style = CrundiType.Small, modifier = Modifier.padding(10.dp))
-            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                for (ag in agents) Row(
-                    Modifier.fillMaxWidth().clickable { a.sheet(ChatSheet.Agent(ag.toolUseId)) }.padding(horizontal = 8.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp),
-                ) {
-                    if (ag.running) Spinner(10.dp) else Dot(if (ag.status == "failed") CrundiColors.Red else CrundiColors.Green)
-                    Column(Modifier.weight(1f)) {
-                        Text(ag.description.ifEmpty { ag.subagentType.ifEmpty { "Agent" } }, style = CrundiType.Body.copy(color = if (ag.running) CrundiColors.TextPrimary else CrundiColors.TextSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(listOfNotNull(ag.subagentType.takeIf { it.isNotEmpty() }, ag.doing.ifEmpty { ag.status }.takeIf { it.isNotEmpty() }, "${ag.count} steps").joinToString(" · "), style = CrundiType.Meta, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    CrundiIcon("chevron-right", size = 14.dp, tint = CrundiColors.TextMuted)
-                }
-            }
-            if (agents.any { !it.running }) Row(Modifier.fillMaxWidth().padding(6.dp), horizontalArrangement = Arrangement.End) {
-                CrundiButton("Dismiss finished", { a.dismissAgents(); close() }, kind = ButtonKind.Ghost)
-            }
-        }
-        is ChatSheet.Agent -> {
-            val ag = ui.chat.agents[s.toolUseId]
-            SheetCard(ag?.description?.ifEmpty { null } ?: ag?.subagentType ?: "Agent", close) {
-                if (ag == null) { Text("This agent has gone.", style = CrundiType.Small, modifier = Modifier.padding(10.dp)); return@SheetCard }
-                Text(listOfNotNull(ag.subagentType.ifEmpty { null }, ag.status.ifEmpty { null }, ag.doing.ifEmpty { null }).joinToString(" · "), style = CrundiType.Meta, modifier = Modifier.padding(horizontal = 8.dp))
-                LazyColumn(Modifier.heightIn(max = DsDimens.ChatSheetListMaxH).padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (ag.prompt.isNotEmpty()) item { ChatEntryView(ChatEntry("prompt", "user", text = truncate(ag.prompt, 1200)), ui.chat.id, ui.open, a) }
-                    items(ag.messages, key = { "ag-" + it.id }) { e -> ChatEntryView(e, ui.chat.id, ui.open, a) }
-                    if (ag.summary.isNotEmpty()) item { ChatEntryView(ChatEntry("summary", "assistant-text", text = ag.summary), ui.chat.id, ui.open, a) }
-                }
-            }
-        }
+        // The lists and an agent's view are drawn in ChatScreen (ChatAgents.kt).
+        is ChatSheet.Agents -> {}
+        is ChatSheet.Agent -> {}
         is ChatSheet.Video -> {}
         ChatSheet.Secrets -> {}
         ChatSheet.Pull -> {}
         is ChatSheet.Aside -> {}
+        ChatSheet.Icon -> {}
         is ChatSheet.Picture -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val img = rememberServerImage(s.media.path, 2048)
             if (img != null) Image(img, contentDescription = s.media.caption.ifEmpty { "Image" }, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth())
@@ -839,23 +905,6 @@ private fun ChatSheetContent(s: ChatSheet, ui: ChatUi, a: ChatActions, wide: Boo
                 CrundiButton("Close", close)
             }
         }
-    }
-}
-
-@Composable
-private fun OptionRow(icon: String, name: String, desc: String, tint: Color, on: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 52.dp)
-            .background(if (on) CrundiColors.AccentDim else Color.Transparent, Dimens.ShapeSm)
-            .clickable(enabled = enabled, onClick = onClick).padding(10.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Box(Modifier.size(32.dp).background(CrundiColors.BgPrimary, Dimens.ShapeSm), contentAlignment = Alignment.Center) { CrundiIcon(icon, size = 16.dp, tint = tint) }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(name, style = CrundiType.Body.copy(fontWeight = FontWeight.SemiBold))
-            Text(desc, style = CrundiType.Small.copy(fontSize = CrundiType.Meta.fontSize, lineHeight = CrundiType.Meta.lineHeight))
-        }
-        if (on) CrundiIcon("check", size = 16.dp, tint = CrundiColors.AccentHover)
     }
 }
 
@@ -881,7 +930,7 @@ fun ChatRoute(chatId: String) {
 }
 
 /** The route's state, with every change of the box's text kept in [ChatDrafts] the moment it is made. */
-private class DraftKept(private val state: MutableState<ChatUi>, private val composer: ChatDrafts.Composer) {
+internal class DraftKept(private val state: MutableState<ChatUi>, private val composer: ChatDrafts.Composer) {
     operator fun getValue(thisRef: Any?, property: KProperty<*>): ChatUi = state.value
     operator fun setValue(thisRef: Any?, property: KProperty<*>, value: ChatUi) {
         if (value.draft != state.value.draft) composer.save(value.draft)
@@ -912,10 +961,12 @@ private fun ChatRouteAt(chatId: String, carry: ChatCarry, onMoved: (String, Chat
     // ui.draft goes through [DraftKept], wherever it comes from.
     val drafts = remember(api) { ChatDrafts.of(ctx, runCatching { URI(api.transport.baseUrl).host }.getOrNull().orEmpty()) }
     val composer = remember(chatId) { drafts.Composer(chatId) }
+    // Enter sends: off by default on a phone, where Enter is the keyboard's new line (3.8); on by default wider.
+    val phoneWide = LocalConfiguration.current.screenWidthDp <= DsDimens.PhoneMaxWidth.value
     val uiState = remember(chatId) {
         val start = carry.draft.ifEmpty { composer.load() }
         if (carry.draft.isNotEmpty()) composer.save(carry.draft)
-        mutableStateOf(ChatUi(ChatState(chatId), isBubble = host.isBubble, enterSends = prefs.getString("enter", "send") != "newline", draft = start, error = carry.error))
+        mutableStateOf(ChatUi(ChatState(chatId), isBubble = host.isBubble, enterSends = enterSendsPref(prefs.getString("enter", null), phoneWide), draft = start, error = carry.error))
     }
     val kept = remember(chatId) { DraftKept(uiState, composer) }
     var ui by kept
@@ -934,6 +985,7 @@ private fun ChatRouteAt(chatId: String, carry: ChatCarry, onMoved: (String, Chat
     val pullOk = WorkersApi.pullSupported(shellData.capabilities)
     val pullOpen = rememberPcPullOpen()
     val asideOk = ChatAside.supported(shellData.capabilities)
+    val iconsOk = ChatsApi.Caps.ICONS in shellData.capabilities
     LaunchedEffect(chatId, asideOk) {
         if (asideOk) ChatAsideBus.opens.collect { if (it == chatId) ui = ui.copy(sheet = ChatSheet.Aside()) }
     }
@@ -945,6 +997,19 @@ private fun ChatRouteAt(chatId: String, carry: ChatCarry, onMoved: (String, Chat
     LaunchedEffect(chatId) {
         ChatPlanBus.opens.collect { if (it == chatId) ui = ui.copy(sheet = ChatSheet.Plan) }
     }
+    // A pane's header or sheet asking for one of this chat's sheets (its Agents, Commands, an agent's view).
+    LaunchedEffect(chatId) {
+        ChatSheetBus.opens.collect { (id, s) -> if (id == chatId) ui = ui.copy(sheet = s) }
+    }
+    // The rest a pane's sheet asks of it (Scheduled messages, Enter sends, Copy session id): the same as this chat's own rows.
+    val askNow = remember(chatId) { arrayOfNulls<(ChatAsk) -> Unit>(1) }
+    LaunchedEffect(chatId) {
+        ChatAskBus.asks.collect { (id, what) -> if (id == chatId) askNow[0]?.invoke(what) }
+    }
+    // What a header drawn outside the chat reads (a workbench pane's frame: ChatHeads), written when it changed.
+    val facts = ChatHeadFacts(chat.agents, chat.context, chat.sessionId, chat.totalCostUsd, ui.schedule.items.size, ui.enterSends)
+    LaunchedEffect(chatId, facts) { ChatHeads.put(chatId, facts) }
+    DisposableEffect(chatId) { onDispose { ChatHeads.drop(chatId) } }
     // Voice mode (ChatVoice): on a server with chat voice and its voice assistant set up, in the owner's own chat.
     val voiceCollab = server?.role == "collaborator" || paneRow?.collaborator != null
     val voiceSupported = ChatVoice.supported(shellData.capabilities, voiceCollab)
@@ -984,12 +1049,12 @@ private fun ChatRouteAt(chatId: String, carry: ChatCarry, onMoved: (String, Chat
         if (ok) voiceSession.toggle() else voiceSession.note("Voice input needs the microphone. Allow it in the phone's settings to use it.")
     }
     fun micAllowed() = ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-    val view = ui.copy(chat = chat, pane = paneRow, inPane = inPane, projectIcon = shellData.projects.firstOrNull { it.alias == project }?.icon, panelDock = true, secretsOk = secretsOk, pullOk = pullOk, titleMine = TitleBy.marked(paneRow), titleOffer = TitleBy.offered(paneRow), secretGrants = ChatSecretPreauth.active(grants, System.currentTimeMillis()).size, recapOk = recapOk, asideOk = asideOk, voice = voiceUi.takeIf { voiceShown }, voiceLevels = voiceSession.levels)
+    val view = ui.copy(chat = chat, pane = paneRow, inPane = inPane, projectIcon = shellData.projects.firstOrNull { it.alias == project }?.icon, panelDock = true, secretsOk = secretsOk, pullOk = pullOk, titleMine = TitleBy.marked(paneRow), titleOffer = TitleBy.offered(paneRow), secretGrants = ChatSecretPreauth.active(grants, System.currentTimeMillis()).size, recapOk = recapOk, asideOk = asideOk, iconsOk = iconsOk, voice = voiceUi.takeIf { voiceShown }, voiceLevels = voiceSession.levels)
     // A new chat (or one back under a new id) with nothing of its own takes the project's draft, unless another open chat has it.
     LaunchedEffect(project) { composer.attach(project, ui.draft)?.let { ui = ui.copy(draft = it) } }
 
     // The clock's list: loaded with the chat, again when a turn ends (turn-end
-    // items go then), and every minute while the chat is on screen.
+    // items go then), when the server says it changed, and every minute while the chat is on screen.
     suspend fun loadSchedule() {
         if (project.isEmpty()) return
         try {
@@ -1002,6 +1067,8 @@ private fun ChatRouteAt(chatId: String, carry: ChatCarry, onMoved: (String, Chat
     LaunchedEffect(project, chat.state) {
         while (true) { loadSchedule(); delay(60_000) }
     }
+    // And at once when the server says the list changed (the stream's "schedule" event, 3.5); the poll stays.
+    LaunchedEffect(chat.scheduleSeq) { if (chat.scheduleSeq > 0) loadSchedule() }
 
     // Mid-turn sends leave once the turn ends or the server lists them.
     // Also the moment Claude takes one: it shows in the log as your message,
@@ -1082,191 +1149,41 @@ private fun ChatRouteAt(chatId: String, carry: ChatCarry, onMoved: (String, Chat
         if (entry != null) ui = ui.copy(busyEntries = ui.busyEntries - entry)
     }
 
-    // Uploads attachments (picked, or pasted from the keyboard) and puts their paths in the draft.
-    val uploadUris: (List<Uri>) -> Unit = uploadUris@{ uris ->
-        if (uris.isEmpty() || project.isEmpty()) return@uploadUris
+    // The answer lands in the sheet only if that question's sheet is still open; it is kept nowhere else.
+    fun askAsideNow(question: String) {
+        val q = question.trim()
+        if (q.isEmpty()) return
+        val asking = ChatSheet.Aside(question = q, asked = true)
+        ui = ui.copy(sheet = asking)
         scope.launch {
-            for (u in uris) {
-                val (name, size) = withContext(Dispatchers.IO) { nameAndSize(ctx, u) }
-                ui = ui.copy(uploads = ui.uploads + UploadUi(name, 0f))
-                try {
-                    val att = api.chats.attach(project, name, size, progress = { sent, total ->
-                        val f = if (total > 0) sent.toFloat() / total else 0f
-                        ui = ui.copy(uploads = ui.uploads.map { if (it.name == name) it.copy(fraction = f) else it })
-                    }) { ctx.contentResolver.openInputStream(u) ?: throw FileNotFoundException(name) }
-                    ui = ui.copy(draft = (ui.draft.trimEnd() + (if (ui.draft.isBlank()) "" else " ") + att.path + " "))
-                } catch (e: Exception) {
-                    ui = ui.copy(error = "Could not upload $name: " + errorText(e))
-                }
-                ui = ui.copy(uploads = ui.uploads.filter { it.name != name })
-            }
+            val done = try { asking.copy(answer = api.chats.aside(chatId, q)) } catch (e: Exception) { asking.copy(error = errorText(e)) }
+            if (ui.sheet == asking) ui = ui.copy(sheet = done)
         }
     }
+
+    // The composer's half of the actions (ComposerWiring.kt). Made each time, as the actions object below is.
+    val wiringNow = remember(chatId) { arrayOfNulls<ComposerWiring>(1) }
+    val wiring = ComposerWiring(
+        kept, ctx, api, scope, chatId, project, { chat }, view, prefs, voiceSession, askMic,
+        micAllowedNow = { micAllowed() }, paneRowNowOf = { paneRowNow() }, wakeChatOf = { m, t, k -> wakeChat(m, t, k) },
+        actOf = { e, b -> act(e, b) }, loadScheduleOf = { loadSchedule() }, askAsideOf = { q -> askAsideNow(q) },
+    ).also { wiringNow[0] = it }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
         Pickers.active = false
-        uploadUris(uris)
+        wiringNow[0]?.uploadUris?.invoke(uris)
     }
+    wiring.picker = picker
+    sendSpoken[0] = { wiring.sendText(it, fromBox = false) }
 
-    /**
-     * A message to the chat, the way Send sends one: [fromBox] when it is the
-     * box's text (cleared now, put back if it does not go); a spoken one
-     * (ChatVoice) leaves the box alone, and if it does not go it is put in
-     * the box, so nothing said is lost.
-     */
-    fun sendText(text: String, fromBox: Boolean) {
-        if (text.isEmpty() || ui.waking != null) { if (!fromBox && text.isNotEmpty()) ui = ui.copy(draft = (ui.draft.trimEnd() + "\n" + text).trim()); return }
-        // Asleep: wake it, then send. The text stays in the box meanwhile.
-        if (ChatSleep.asleep(paneRowNow())) {
-            // Spoken: in the box meanwhile when it is empty (cleared once it has gone), else it goes as it is.
-            if (!fromBox && ui.draft.isBlank()) ui = ui.copy(draft = text)
-            wakeChat("resume", text, known = true); return
-        }
-        val wasBusy = ui.copy(chat = chat).busy
-        // Taken before the send: Claude can read it before the send has even answered.
-        val seenBefore = chat.messages.filter { it.kind == "user" && it.text.trim() == text.trim() }.mapTo(HashSet()) { it.id }
-        // The recap goes as a message does (the server clears it too, and says so a moment later).
-        ui = ui.copy(draft = if (fromBox) "" else ui.draft, stopArmed = false, sentSeq = ui.sentSeq + 1, retiredSuggestion = chat.suggestion?.let { it.uuid.ifEmpty { it.text } } ?: ui.retiredSuggestion, retiredRecap = chat.recap?.key ?: ui.retiredRecap)
-        scope.launch {
-            try {
-                val r = api.chats.send(chatId, text)
-                if (r.injected || wasBusy) ui = ui.copy(
-                    localPending = ui.localPending + PendingInjection(text, r.uuid, if (r.uuid.isNotEmpty()) "queued" else "sent"),
-                    localSentAt = ui.localSentAt + (text to seenBefore),
-                )
-            } catch (e: Exception) {
-                ui = ui.copy(draft = if (fromBox) text else (ui.draft.trimEnd() + "\n" + text).trim())
-                // Put to sleep a moment ago (the state has not said so yet), or
-                // gone: never the server's raw "No session". Wake it and try again.
-                if (ChatSleep.noSession(e)) wakeChat("resume", text, known = ChatSleep.asleep(paneRowNow()))
-                else ui = ui.copy(error = "The message did not go: " + errorText(e))
-            }
-        }
-    }
-    sendSpoken[0] = { sendText(it, fromBox = false) }
-
-    ChatScreen(view, object : ChatActions {
-        override fun pasteImages(uris: List<Uri>) = uploadUris(uris)
+    val chatActions = object : ChatActions, ComposerActions by wiring, ScheduleActions by wiring {
+        override fun setMode(mode: String) = wiring.setMode(mode)
+        override fun setModel(model: String) = wiring.setModel(model)
+        override fun stopNow() = wiring.stopNow()
         override fun back() { if (host.isBubble) host.close() else nav.back() }
         override fun sheet(s: ChatSheet?) { ui = ui.copy(sheet = s) }
         override fun toggle(id: String) { ui = ui.copy(open = if (id in ui.open) ui.open - id else ui.open + id) }
-        override fun draft(text: String) { ui = ui.copy(draft = text) }
-        override fun send() {
-            val text = ui.draft.trim()
-            if (text.isEmpty() || ui.waking != null) return
-            // "/btw ..." is a question on the side, as in Claude Code, not a message (a server without them gets it as typed).
-            ChatAside.question(text, view.asideOk)?.let { q ->
-                ui = ui.copy(draft = "")
-                if (q.isEmpty()) ui = ui.copy(sheet = ChatSheet.Aside()) else askAside(q)
-                return
-            }
-            sendText(text, fromBox = true)
-        }
-        override fun voicePress() { if (micAllowed()) voiceSession.press() else askMic.launch(android.Manifest.permission.RECORD_AUDIO) }
-        override fun voiceHold() = voiceSession.hold()
-        // A tap on the mic in voice mode with nothing heard yet sends what is typed, if anything.
-        override fun voiceRelease(heldMs: Long, overCancel: Boolean) { if (!voiceSession.release(heldMs, overCancel) && ui.draft.isNotBlank()) send() }
-        override fun voiceDrag(progress: Float) = voiceSession.drag(progress)
-        override fun voiceSendNow() { if (!voiceSession.sendNow() && ui.draft.isNotBlank()) send() }
-        override fun voiceCancel() = voiceSession.cancel()
-        override fun voiceOff() = voiceSession.stop()
-        override fun voiceSwitch(yes: Boolean) = voiceSession.switchAnswer(yes)
-        override fun voiceToggle() { if (micAllowed()) voiceSession.toggle() else askMic.launch(android.Manifest.permission.RECORD_AUDIO) }
         override fun wake(mode: String) = wakeChat(mode, null, known = true)
-        override fun stop() {
-            if (!ui.stopArmed) {
-                ui = ui.copy(stopArmed = true)
-                scope.launch { delay(3000); ui = ui.copy(stopArmed = false) }
-                return
-            }
-            stopNow()
-        }
-        override fun stopNow() {
-            ui = ui.copy(stopArmed = false)
-            act { api.chats.stop(chatId) }
-        }
-        override fun attach() { Pickers.active = true; picker.launch("*/*") }
-        override fun toggleEnter() {
-            val sends = !ui.enterSends
-            prefs.edit().putString("enter", if (sends) "send" else "newline").apply()
-            ui = ui.copy(enterSends = sends)
-        }
-        override fun schedule() {
-            if (ui.schedule.open) { scheduleClose(); return }
-            // Opens with what is in the box already copied in: write it, then decide it goes later.
-            ui = ui.copy(schedule = ui.schedule.copy(open = true, text = ui.draft, note = null, at = ScheduleUi.soonest()))
-            scope.launch { loadSchedule() }
-        }
-        override fun scheduleClose() { ui = ui.copy(schedule = ui.schedule.copy(open = false, note = null)) }
-        override fun scheduleText(text: String) { ui = ui.copy(schedule = ui.schedule.copy(text = text.take(20_000), note = null)) }
-        override fun scheduleTrigger(trigger: String) {
-            if (trigger == "limit-reset" && !ui.schedule.limitWarmup) {
-                ui = ui.copy(schedule = ui.schedule.copy(note = "Turn on the limit warmer in Settings to use this: it is what notices the window rolling over."))
-                return
-            }
-            ui = ui.copy(schedule = ui.schedule.copy(trigger = trigger, note = null))
-        }
-        override fun schedulePickTime() {
-            val cal = Calendar.getInstance().apply { timeInMillis = ui.schedule.at }
-            DatePickerDialog(ctx, { _, y, m, day ->
-                TimePickerDialog(ctx, { _, h, min ->
-                    val c2 = Calendar.getInstance().apply { set(y, m, day, h, min, 0); set(Calendar.MILLISECOND, 0) }
-                    ui = ui.copy(schedule = ui.schedule.copy(at = c2.timeInMillis, note = null))
-                }, cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE), DateFormat.is24HourFormat(ctx)).show()
-            }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).apply {
-                datePicker.minDate = System.currentTimeMillis() - 60_000
-            }.show()
-        }
-        override fun scheduleSave() {
-            val sc = ui.schedule
-            val text = sc.text.trim()
-            if (text.isEmpty()) { ui = ui.copy(schedule = sc.copy(note = "Write a message first.")); return }
-            if (project.isEmpty()) { ui = ui.copy(schedule = sc.copy(note = "This chat has no project to schedule for.")); return }
-            if (sc.trigger == "time" && sc.at <= System.currentTimeMillis()) { ui = ui.copy(schedule = sc.copy(note = "Pick a time that has not passed yet.")); return }
-            ui = ui.copy(schedule = sc.copy(saving = true, note = null))
-            scope.launch {
-                try {
-                    api.chats.schedule(project, text, sc.trigger, if (sc.trigger == "time") Instant.ofEpochMilli(sc.at).toString() else null)
-                    // Queued now, so the box it came from is cleared: leaving it invites sending it twice.
-                    if (ui.draft.trim() == text) ui = ui.copy(draft = "")
-                    ui = ui.copy(schedule = ui.schedule.copy(text = "", saving = false, note = null))
-                    loadSchedule()
-                } catch (e: Exception) {
-                    ui = ui.copy(schedule = ui.schedule.copy(saving = false, note = "Could not schedule that: " + errorText(e)))
-                }
-            }
-        }
-        override fun scheduleCancel(item: ChatScheduleItem) {
-            ui = ui.copy(schedule = ui.schedule.copy(items = ui.schedule.items.filter { it.id != item.id }))
-            scope.launch {
-                try { api.chats.unschedule(item.id) } catch (e: Exception) { ui = ui.copy(error = "Could not cancel it: " + errorText(e)) }
-                loadSchedule()
-            }
-        }
-        override fun modeSheet() { ui = ui.copy(sheet = ChatSheet.Mode) }
-        override fun modelSheet() { ui = ui.copy(sheet = ChatSheet.Model) }
-        override fun agents() { ui = ui.copy(sheet = ChatSheet.Agents("agent")) }
-        override fun tasks() { ui = ui.copy(sheet = ChatSheet.Agents("task")) }
         override fun openAgent(toolUseId: String) { ui = ui.copy(sheet = ChatSheet.Agent(toolUseId)) }
-        override fun recall(p: PendingInjection) {
-            act {
-                if (api.chats.recall(chatId, p.uuid)) ui = ui.copy(draft = (p.text + if (ui.draft.isBlank()) "" else "\n" + ui.draft), localPending = ui.localPending.filter { it.uuid != p.uuid })
-                else ui = ui.copy(notice = "Claude already has it")
-            }
-        }
-        // A tap sends it as written (the web's sendSuggestion), whatever is in the box.
-        override fun useSuggestion(s: ChatSuggestion) {
-            val text = s.text.trim()
-            if (text.isEmpty() || view.busy) return
-            ui = ui.copy(retiredSuggestion = s.uuid.ifEmpty { s.text }, sentSeq = ui.sentSeq + 1, retiredRecap = chat.recap?.key ?: ui.retiredRecap)
-            scope.launch {
-                try { api.chats.send(chatId, text) } catch (e: Exception) {
-                    ui = ui.copy(draft = text)
-                    if (ChatSleep.noSession(e)) wakeChat("resume", text, known = ChatSleep.asleep(paneRowNow()))
-                    else ui = ui.copy(error = "The message did not go: " + errorText(e))
-                }
-            }
-        }
-        override fun dismissSuggestion() { act { api.chats.dismissSuggestion(chatId) } }
         override fun pullChanges() {
             if (pullOk) { ui = ui.copy(sheet = ChatSheet.Pull, error = null); return }
             if (ui.pulling) return
@@ -1286,20 +1203,21 @@ private fun ChatRouteAt(chatId: String, carry: ChatCarry, onMoved: (String, Chat
             ui = ui.copy(retiredRecap = r.key)
             act { api.chats.dismissRecap(chatId) }
         }
-        // The answer lands in the sheet only if that question's sheet is still open; it is kept nowhere else.
-        override fun askAside(question: String) {
-            val q = question.trim()
-            if (q.isEmpty()) return
-            val asking = ChatSheet.Aside(question = q, asked = true)
-            ui = ui.copy(sheet = asking)
-            scope.launch {
-                val done = try { asking.copy(answer = api.chats.aside(chatId, q)) } catch (e: Exception) { asking.copy(error = errorText(e)) }
-                if (ui.sheet == asking) ui = ui.copy(sheet = done)
+        override fun askAside(question: String) = askAsideNow(question)
+        override fun dismissAgents() { act { api.chats.dismissAgents(chatId, all = true) } }
+        override fun dismissAgents(ids: List<String>) { if (ids.isNotEmpty()) act { api.chats.dismissAgents(chatId, ids) } }
+        override fun copySessionId() {
+            val id = chat.sessionId.ifEmpty { return }
+            (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager)?.setPrimaryClip(android.content.ClipData.newPlainText("Session id", id))
+            ui = ui.copy(notice = "Session id copied")
+        }
+        override fun clearGoal() = wiring.sendText("/goal clear", fromBox = false)
+        override fun openWaiting(w: ChatWaitingOn) {
+            when {
+                w.kind == "limit" -> if (host.isBubble) host.openInMain("/?tab=usage") else nav.area(mv.obitech.crundi.ui.shell.Area.Usage)
+                w.pc.isNotEmpty() -> if (host.isBubble) host.openInMain("/" + mv.obitech.crundi.ui.operations.WorkerRoutes.worker(w.pc)) else nav.to(mv.obitech.crundi.ui.operations.WorkerRoutes.worker(w.pc))
             }
         }
-        override fun dismissAgents() { act { api.chats.dismissAgents(chatId, all = true) } }
-        override fun setMode(mode: String) { act { api.chats.setPermissionMode(chatId, mode) } }
-        override fun setModel(model: String) { act { api.chats.setModel(chatId, model) } }
         // Sent as the person's: the server holds it against Claude's titles. Not sent when nothing was changed.
         override fun rename(title: String) { TitleBy.toSend(view.title, title)?.let { t -> act { api.chats.rename(chatId, t) } } }
         override fun letClaudeName() {
@@ -1364,7 +1282,15 @@ private fun ChatRouteAt(chatId: String, carry: ChatCarry, onMoved: (String, Chat
                 }
             }
         }
-    }, secretsSheet = { ChatSecretsRoute(api, chatId, grants) { ui = ui.copy(sheet = null) } },
+    }
+    askNow[0] = { what ->
+        when (what) {
+            ChatAsk.Schedule -> chatActions.schedule()
+            ChatAsk.ToggleEnter -> chatActions.toggleEnter()
+            ChatAsk.CopySession -> chatActions.copySessionId()
+        }
+    }
+    ChatScreen(view, chatActions, secretsSheet = { ChatSecretsRoute(api, chatId, grants) { ui = ui.copy(sheet = null) } },
         pullSheet = { PcPullRoute(api, chatId, view.runsOn?.name.orEmpty(), onOpen = pullOpen) { ui = ui.copy(sheet = null) } })
     // The sheet is shut and a pull is going (hidden, or started on another screen): its end is said here.
     PcPullFollow(api, chatId, on = pullOk && view.runsOn != null, pulling = view.runsOn?.pulling == true, pcName = view.runsOn?.name.orEmpty(), sheetOpen = ui.sheet is ChatSheet.Pull) { words, bad ->
@@ -1376,7 +1302,7 @@ internal fun queryOf(path: String): Map<String, String?> = path.substringAfter('
     URLDecoder.decode(it.substringBefore('='), "UTF-8") to URLDecoder.decode(it.substringAfter('=', ""), "UTF-8")
 }
 
-private fun nameAndSize(ctx: Context, u: Uri): Pair<String, Long> {
+internal fun nameAndSize(ctx: Context, u: Uri): Pair<String, Long> {
     var name = u.lastPathSegment?.substringAfterLast('/') ?: "file"
     var size = -1L
     runCatching {

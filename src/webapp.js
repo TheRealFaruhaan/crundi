@@ -88,7 +88,7 @@ import * as webPush from './web-push.js';
 import * as mobilePush from './mobile-push.js';
 import { createAlerter, describeAnswer } from './alert-user.js';
 import { getChatPageHtml } from './chat-page.js';
-import { DS_CSS, DS_FONT_DIR, DS_FONT_NAME } from './design-system.js';
+import { DS_CSS, DS_FONT_DIR, DS_FONT_NAME, CHAT_CSS, iconsScript } from './design-system.js';
 import { stylePageEnabled, iconPathsFromPage, getStylePageHtml } from './style-page.js';
 import { plainFile, sendFile } from './vendor-file.js';
 import { getLayoutPreviewHtml } from './style-layout.js';
@@ -101,7 +101,8 @@ import {
 import { createChatSchedule } from './chat-schedule.js';
 import { createWidgetApi } from './widget-api.js';
 import { publicBaseUrl } from './public-url.js';
-import { cleanAutoTitle, cleanLongTitle } from './chat-title.js';
+import { cleanAutoTitle, cleanLongTitle, chatIconStore } from './chat-title.js';
+import { chatTitleStore } from './chat-title-store.js';
 import { createAutoTitler, titlesFromChat, isDefaultTitle } from './chat-autotitle.js';
 import * as chatMedia from './chat-media.js';
 import * as voiceSettings from './voice/settings.js';
@@ -146,6 +147,8 @@ import { transfer as transferFiles, listableDir } from './file-transfer.js';
 import { createTunnelEndpoint } from './net-tunnel.js';
 import { createHomepoolService, HOMEPOOL_MCP_TOOLS } from './homepool-service.js';
 import { createWorkersService } from './workers.js';
+import { chatDefaults } from './chat-defaults.js';
+import { modelStore } from './chat-models.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -491,12 +494,28 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         version: APP_VERSION,
         rootCss: root ? root[0] : '',
         dsCss: DS_CSS,
+        // The chat's own stylesheet (src/design-system/chat-*.css), which the chat body no longer injects.
+        chatCss: CHAT_CSS,
         // The main page's icon set, so the header and its "…" list draw the same flat icons.
         icons: iconPathsFromPage(htmlCache),
-        tag: (file) => { try { const st = statSync(join(VENDOR_DIR, file)); return Math.floor(st.mtimeMs).toString(36) + '-' + st.size.toString(36); } catch { return APP_VERSION; } },
+        tag: (file) => {
+          if (file === 'crundi-icons.js') return iconsJs().tag;
+          try { const st = statSync(join(VENDOR_DIR, file)); return Math.floor(st.mtimeMs).toString(36) + '-' + st.size.toString(36); } catch { return APP_VERSION; }
+        },
       });
     }
     return chatPageCache;
+  }
+
+  // /vendor/crundi-icons.js (src/design-system.js iconsScript): the main page's icon set as a script, built
+  // once per page build and named by a hash of what it holds.
+  let iconsJsCache = null;
+  function iconsJs() {
+    if (!iconsJsCache || iconsJsCache.from !== htmlCache) {
+      const body = iconsScript(iconPathsFromPage(htmlCache));
+      iconsJsCache = { from: htmlCache, body, tag: createHash('sha256').update(body).digest('hex').slice(0, 12) };
+    }
+    return iconsJsCache;
   }
 
   // The design system's dev pages share the main page's first token block and
@@ -1047,11 +1066,25 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     dataDir: config.dataDir,
     basePort: Number(process.env.HOMEPOOL_PORT) || (process.env.CRUNDI_DEV === '1' ? 7580 : 7480),
     publicUrl: () => publicBaseUrl({ tunnelUrl, tlsMode: config.tlsMode, tlsDomain: config.tlsDomain, tlsPort: config.tlsPort, port }) || '',
-    notifyOwner: ({ title, body, chat }) => ownerMsg.tell({ kind: 'alert', title, text: body, chat: chat && chat.id ? chat : null, meta: { url: '/#homepool' } }),
+    notifyOwner: ({ title, body, chat }) => {
+      // A chat waiting on this request: the channels get the needs-input line in the chat's own words
+      // (waitingOn, 'chat-waiting-on'), then the details; the inbox keeps the title and the details.
+      let w = null, t = null;
+      try { t = chat && chat.id && claudeUi ? claudeUi.list().find((x) => x.id === chat.id) : null; w = t && t.waitingOn && t.waitingOn.kind === 'homepool' && t.waitingOn.words ? t.waitingOn : null; } catch { /* no chat: the alert as it was */ }
+      const head = w ? `⏳ ${t.title || 'Claude'}${t.project ? ` (${t.project})` : ''}: ${w.words}` : '';
+      return ownerMsg.tell({ kind: 'alert', title, text: body, chat: chat && chat.id ? chat : null, ...(head ? { channelText: head + '\n' + body } : {}), meta: { url: '/#homepool', ...(w ? { waitingOn: w } : {}) } });
+    },
     chatInfo: (id) => {
       const t = claudeUi ? claudeUi.list().find((x) => x.id === id) : null;
       return t ? { title: t.longTitle || t.title || '', project: t.project || '' } : null;
     },
+  });
+  // A homepool request from a chat is a card in that chat (capability
+  // 'homepool-in-chat'): added when asked, patched when decided, wherever it
+  // was decided; and an item in the approvals inbox while it waits.
+  homepool.store.onChange((r) => {
+    try { if (claudeUi && r && r.chatId && claudeUi.has(r.chatId)) claudeUi.emitHomepool(r.chatId, homepool.chatEntryOf(r)); } catch { /* the request still stands in Homepool */ }
+    try { broadcastApprovals(); } catch { /* the inbox follows on its next change */ }
   });
   // With an Electron parent (the all-in-one install), its browser drawer's
   // homepool tabs reach us over IPC rather than a websocket.
@@ -1166,6 +1199,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
   // Last event timestamp applied per terminal, so out-of-order hook deliveries
   // (independent short-lived processes under load) can't let a stale state win.
   const agentStateTs = new Map();
+  const termWorkingSince = new Map();   // Claude terminal id -> when it last started working (the state's workingSince)
   // Per-event Telegram notification policy: 'always' | 'away' | 'never'.
   //   always → notify on every occurrence
   //   away   → notify only when no client is focused (see anyClientPresent)
@@ -1817,13 +1851,31 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     const active = state === 'working' || state === 'needs-input' || state === 'waiting';
     if (active && !workingSince.has(term.id)) workingSince.set(term.id, Date.now());
     const since = workingSince.get(term.id) || Date.now();
-    const chat = { id: term.id, title: term.longTitle || term.title || 'Chat', project: term.project || '', mark: markOf(term.project || '', term.title) };
+    const chat = liveChatOf(term);
     if (active) onLiveCard.set(term.id, chat); else { workingSince.delete(term.id); onLiveCard.delete(term.id); }
-    sendState(chat, state, since);
+    sendState(chat, cardState(state, chat.waitingOn), since);
   }
-  // A chat renamed while it is on a card: the card was drawn with the old
-  // name and is redrawn only when the state changes, which for a chat that
-  // works for hours is not soon. Tell the phones again, same state, new name.
+  // The chat as a live card shows it. Optional fields, absent when there is
+  // nothing (an older phone ignores them): icon, the chat's own { name, color }
+  // ('chat-icons'); waitingOn, what it waits on in the chat's own words
+  // ('chat-waiting-on'; the card's line ends with them).
+  function liveChatOf(t) {
+    return {
+      id: t.id, title: t.longTitle || t.title || 'Chat', project: t.project || '', mark: markOf(t.project || '', t.title),
+      ...(t.icon ? { icon: t.icon } : {}),
+      ...(t.waitingOn && t.waitingOn.words ? { waitingOn: t.waitingOn } : {}),
+    };
+  }
+  // A chat that works but cannot go on without the owner (a homepool request
+  // waiting for him, a PC that needs someone at it) is shown as needing him,
+  // as the chat's own header shows the wait line in place of "Working".
+  function cardState(state, w) {
+    return state === 'working' && w && (w.kind === 'homepool' || w.kind === 'pc') ? 'needs-input' : state;
+  }
+  // A chat renamed, given an icon or waiting on something new while it is on
+  // a card: the card was drawn with the old one and is redrawn only when the
+  // state changes, which for a chat that works for hours is not soon. Tell the
+  // phones again with what changed.
   function retitleLiveCards() {
     if (!onLiveCard.size || !claudeUi) return;
     let sessions = [];
@@ -1831,12 +1883,11 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     for (const [id, chat] of onLiveCard) {
       const t = sessions.find((x) => x.id === id);
       if (!t) continue;
-      const title = t.longTitle || t.title || 'Chat';
-      if (title === chat.title) continue;
-      const next = { ...chat, title, mark: markOf(t.project || chat.project || '', t.title) };
+      const next = liveChatOf({ ...t, project: t.project || chat.project });
+      if (JSON.stringify(next) === JSON.stringify(chat)) continue;
       onLiveCard.set(id, next);
       const state = agentStates.get(id);
-      if (state === 'working' || state === 'needs-input' || state === 'waiting') sendState(next, state, workingSince.get(id) || Date.now());
+      if (state === 'working' || state === 'needs-input' || state === 'waiting') sendState(next, cardState(state, next.waitingOn), workingSince.get(id) || Date.now());
     }
   }
   // A chat closed while it was on a card never reports "idle": it is simply
@@ -1864,6 +1915,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     if (ts) agentStateTs.set(tid, ts);
     const prev = agentStates.get(tid);
     agentStates.set(tid, state);
+    if (term.kind !== 'ui') { if (state !== 'working') termWorkingSince.delete(tid); else if (prev !== 'working') termWorkingSince.set(tid, ts || Date.now()); }
     if (state === 'working' || state === 'needs-input') limitWarmer.markActivity();
     tellPhonesState(term, state, prev);
     // 'waiting' (turn over, parked on a background trigger) is still a turn
@@ -1891,9 +1943,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       // Which chat this is about, for a channel that can do something with
       // it: the phone app files the notification under that chat's bubble and
       // opens /chat/<id> from it. Only chats have that page; a terminal does not.
-      const chat = term.kind === 'ui'
-        ? { id: term.id, title: term.longTitle || term.title || 'Chat', project: term.project || '', mark: markOf(term.project || '', term.title) }
-        : null;
+      const chat = term.kind === 'ui' ? liveChatOf(term) : null;
       const about = chat ? { chat, url: `/chat/${term.id}` } : {};
       // One permission request waiting: say what it is, so a phone can offer
       // Approve and Deny on the notification. With more than one the answer
@@ -1902,7 +1952,9 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         const asks = claudeUi.pendingFor(term.id);
         if (asks.length === 1) about.prompt = asks[0];
       }
-      if (cur === 'needs-input') notifyEvent('needsInput', `⏳ ${name} needs your input${proj}.`, about);
+      // What it waits on, in the same words the chat shows (capability 'chat-waiting-on').
+      const w = term.waitingOn && term.waitingOn.words ? term.waitingOn : null;
+      if (cur === 'needs-input') notifyEvent('needsInput', w ? `⏳ ${name}${proj}: ${w.words}` : `⏳ ${name} needs your input${proj}.`, w ? { ...about, waitingOn: w } : about);
       else {
         const fin = finishedMessage(term, name, proj);
         notifyEvent('finished', fin.text, { markdown: fin.markdown, ...about });
@@ -1953,6 +2005,14 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     // onLimitReset(); the schedule's own detection is just the backstop for the
     // warmer being off or broken.
     warmerActive: () => !!(limitWarmer.status && limitWarmer.status().enabled),
+  });
+
+  // A scheduled message added, cancelled, sent or dropped: the owner's pages (the project's list) and every
+  // live chat of that project (its composer's rows) hear of it at once (capability 'chat-schedule-events').
+  chatSchedule.onChange((changed) => {
+    const c = changed && typeof changed === 'object' ? changed : { projects: [], chats: [] };
+    try { broadcastOwnerSSE('chat-schedule', { projects: c.projects || [], chats: c.chats || [] }); } catch { /* no page */ }
+    try { if (claudeUi && claudeUi.emitSchedule) claudeUi.emitSchedule(c); } catch { /* a chat gone */ }
   });
 
   // Chat sessions push their agent state as it changes. These arrive in-order
@@ -2263,10 +2323,12 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       ...liveTerms.map(t => ({
         ...t, kind: 'terminal',
         agentState: t.status === 'running' ? (agentStates.get(t.id) || 'idle') : null,
+        // Since when it works (capability 'chat-working-since'), from the hooks' reports.
+        workingSince: t.status === 'running' && agentStates.get(t.id) === 'working' ? (termWorkingSince.get(t.id) || 0) : 0,
       })),
       ...uiSessions,
-      // Parked panes keep their id, so the layout keeps their slot.
-      ...panes.listParked(),
+      // Parked panes keep their id, so the layout keeps their slot (and their icon).
+      ...panes.listParked().map((p) => { const i = chatIconStore(config.dataDir).get(p.id); return i ? { ...p, icon: i } : p; }),
     ];
     // Project aliases that have at least one enabled schedule (for the sidebar
     // "upcoming schedule" clock indicator).
@@ -2303,6 +2365,8 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
   });
   // A Claude terminal pane takes the title Claude Code shows for its session.
   if (claudeTerminals && claudeTerminals.onAutoTitle) claudeTerminals.onAutoTitle(() => { broadcastState(); retitleLiveCards(); });
+  // What a chat waits on changed (a homepool request, a PC, a question answered): its live card says so.
+  if (claudeUi && claudeUi.onWaitingChange) claudeUi.onWaitingChange(() => { try { retitleLiveCards(); } catch { /* the next change tells it */ } });
   // A terminal on a PC: no hooks reach from there, so its state comes from its
   // output (claude-terminals.js), and a notice from its PC shows in its bar.
   if (claudeTerminals && claudeTerminals.onRemoteState) claudeTerminals.onRemoteState((id, state) => handleAgentState(id, state, Date.now()));
@@ -2675,7 +2739,15 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     // Cru asking from an unattended turn (capability 'voice-away'): answered with POST /api/voice/ask.
     let cruItems = [];
     try { cruItems = cruAsks.pending().map((a) => ({ id: a.id, source: 'cru', kind: a.tool, title: a.title, detail: a.detail || '', choices: a.choices, createdAt: a.createdAt })); } catch { cruItems = []; }
-    const items = [...secrets, ...chat, ...collab, ...kidItems, ...cruItems].sort((a, b) => a.createdAt - b.createdAt);
+    // A chat's homepool request (capability 'homepool-in-chat'): approved with no changes, or refused, here.
+    let hpItems = [];
+    try {
+      hpItems = homepool.store.requests().filter((r) => r.status === 'pending').map((r) => {
+        const t = r.chatId && claudeUi ? claudeUi.list().find((x) => x.id === r.chatId) : null;
+        return { id: r.id, source: 'homepool', sessionId: r.chatId || '', title: `Homepool: access for ${(t && (t.longTitle || t.title)) || 'a chat'}`, detail: r.reason || '', project: r.project || '', kind: r.kind, createdAt: r.createdAt || 0 };
+      });
+    } catch { hpItems = []; }
+    const items = [...secrets, ...chat, ...collab, ...kidItems, ...cruItems, ...hpItems].sort((a, b) => a.createdAt - b.createdAt);
     return { items, count: items.length };
   }
   const dismissedChatCards = new Set();
@@ -4125,6 +4197,18 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         'Cache-Control': url.searchParams.has('v') ? 'public, max-age=31536000, immutable' : 'public, max-age=86400',
       });
       sendFile(file, res);
+      return;
+    }
+
+    // The icon set as a script (iconsJs above). Public like the other vendor files.
+    if (path === '/vendor/crundi-icons.js' && req.method === 'GET') {
+      const js = iconsJs();
+      res.writeHead(200, {
+        'Content-Type': 'application/javascript; charset=utf-8',
+        'Content-Length': Buffer.byteLength(js.body),
+        'Cache-Control': 'public, max-age=86400',
+      });
+      res.end(js.body);
       return;
     }
 
@@ -6385,6 +6469,8 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
           if (src === 'chat') { dismissedChatCards.add(id); done++; continue; }
           if (src === 'kid') { if (kidAsks.answer(id, 'no')) done++; continue; }
           if (src === 'cru') { if (cruAsks.answer(id, 'no')) done++; continue; }
+          // Dismissing a homepool request refuses it (nothing else could answer it from here).
+          if (src === 'homepool') { try { homepool.store.decideRequest(id, { approve: false, by: 'approvals' }); done++; } catch { /* already decided */ } continue; }
           if (src === 'secret') {
             const entry = pendingSecretRequests.get(id);
             if (entry) { entry.reject('The owner dismissed this secret access request.'); done++; }
@@ -6395,6 +6481,14 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         }
         broadcastApprovals();
         return json(res, { ok: true, dismissed: done });
+      }
+      // A chat's homepool request: approved as asked, or refused.
+      if (body.source === 'homepool') {
+        try {
+          const d = homepool.store.decideRequest(String(body.id || ''), { approve: !!body.approve, by: 'approvals' });
+          if (d.key) homepool.engine.keyChanged(d.key.id);
+          return json(res, { ok: true, request: d.request });
+        } catch (err) { return json(res, { ok: false, error: err.message }, 409); }
       }
       // A website request approved beyond "once": remember the host BEFORE
       // answering, so a retry in the same turn already goes straight through.
@@ -6566,7 +6660,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       }
     }
 
-    const termMatch = path.match(/^\/api\/terminals\/([^/]+)\/(close|resize|rename|auto-title)$/);
+    const termMatch = path.match(/^\/api\/terminals\/([^/]+)\/(close|resize|rename|auto-title|icon)$/);
     if (termMatch && req.method === 'POST') {
       const termId = decodeURIComponent(termMatch[1]);
       const action = termMatch[2];
@@ -6593,6 +6687,15 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       }
       // "Let Claude name it" (capability 'title-by'): the person gives the
       // title back. Answers { ok, when: 'now' | 'next-turn', title }.
+      // The terminal's icon (capability 'chat-icons'): { name, color }, name '' clears it.
+      if (action === 'icon') {
+        if (isConfined(principal)) return json(res, { ok: false, error: 'Only the owner can change this' }, 403);
+        let body = {};
+        try { body = JSON.parse(await readBody(req) || '{}'); } catch { return json(res, { ok: false, error: 'Bad JSON' }, 400); }
+        const { status, ...out } = claudeTerminals.setIcon(termId, body) || {};
+        if (out.ok) broadcastState();
+        return json(res, out, status || 200);
+      }
       if (action === 'auto-title') {
         // The owner's to give back: automatic titles are not made for a collaborator.
         if (isConfined(principal)) return json(res, { ok: false, error: 'Only the owner can give a title back to Claude. Rename it instead.' }, 403);
@@ -6606,6 +6709,24 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     // ─── Claude UI (chat) sessions ───
     // The chat counterpart to /api/terminals. Same {project,title,order} shape,
     // but the conversation itself streams over the WebSocket rather than bytes.
+    // ─── What new chats start with (capability 'chat-defaults') ───
+    if (path === '/api/chat-defaults' && (req.method === 'GET' || req.method === 'POST')) {
+      if (isConfined(principal)) return json(res, { ok: false, error: 'Only the owner can change this' }, 403);
+      const store = chatDefaults(config.dataDir);
+      if (req.method === 'GET') return json(res, { ok: true, ...store.get() });
+      let body = {};
+      try { body = JSON.parse(await readBody(req) || '{}'); } catch { return json(res, { ok: false, error: 'Bad JSON' }, 400); }
+      const result = store.set(body);
+      if (!result.ok) return json(res, result, 400);
+      broadcastOwnerSSE('chat-defaults', store.get());
+      return json(res, result);
+    }
+    // The models a chat can switch to (capability 'chat-models').
+    if (path === '/api/chat-models' && req.method === 'GET') {
+      const l = claudeUi && claudeUi.modelsList ? claudeUi.modelsList() : modelStore(config.dataDir).list();
+      return json(res, { ok: true, models: l.models, source: l.source });
+    }
+
     if (path === '/api/ui-sessions' && req.method === 'GET') {
       // `mark` is the chat's tile (project-mark.js): the project's colour,
       // the chat's initials. Worked out here so every client draws the same
@@ -6671,7 +6792,11 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       // one of those is allowed — it forks rather than fights — but the picker
       // should say so before the user picks it, not after.
       const claimed = claimedSessionIds();
-      const sessions = listResumable(project.path).map(x => ({ ...x, inUse: claimed.has(x.id) }));
+      // Each row with the icon of the chat or terminal that last had it (capability 'chat-icons').
+      const titleRecs = chatTitleStore();
+      const iconStore = chatIconStore(config.dataDir);
+      const iconOfRow = (uuid) => { try { const e = titleRecs.session(uuid); const i = e && e.chat ? iconStore.get(e.chat) : null; return i ? { icon: i } : {}; } catch { return {}; } };
+      const sessions = listResumable(project.path).map(x => ({ ...x, inUse: claimed.has(x.id), ...iconOfRow(x.id) }));
       return json(res, { ok: true, sessions });
     }
 
@@ -6744,7 +6869,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       return json(res, result);
     }
 
-    const uiMatch = path.match(/^\/api\/ui-sessions\/([^/]+)\/(send|cancel-queued|respond|answer-closed|interrupt|close|rename|permission-mode|model|history|dismiss-agents|dismiss-suggestion|dismiss-recap|aside|auto-title)$/);
+    const uiMatch = path.match(/^\/api\/ui-sessions\/([^/]+)\/(send|cancel-queued|respond|answer-closed|interrupt|close|rename|permission-mode|model|effort|ultracode|autocompact|icon|history|dismiss-agents|dismiss-suggestion|dismiss-recap|aside|auto-title)$/);
     if (uiMatch) {
       const sid = decodeURIComponent(uiMatch[1]);
       const action = uiMatch[2];
@@ -6831,14 +6956,36 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         return json(res, result);
       }
       if (action === 'permission-mode') {
-        const result = claudeUi.setPermissionMode(sid, body.mode);
+        // Who asks: only the owner can put a collaborator's chat in Bypass checks (O7).
+        const result = claudeUi.setPermissionMode(sid, body.mode, { by: isConfined(principal) ? 'collaborator' : 'owner' });
         broadcastState();
-        return json(res, result);
+        const { status, ...out } = result || {};
+        return json(res, out, status || 200);
       }
       if (action === 'model') {
         const result = claudeUi.setModel(sid, body.model);
         broadcastState();
         return json(res, result);
+      }
+      // The chat's icon (capability 'chat-icons'): the owner's, or a
+      // collaborator's on their own chat only.
+      if (action === 'icon') {
+        if (isConfined(principal)) {
+          const sess = claudeUi.list().find(x => x.id === sid);
+          if (!sess || !sess.collaborator || sess.collaborator.key !== principal.collabKey) return json(res, { ok: false, error: 'Only the owner can change this' }, 403);
+        }
+        const { status, ...out } = claudeUi.setIcon(sid, body) || {};
+        if (out.ok) { broadcastState(); retitleLiveCards(); }
+        return json(res, out, status || 200);
+      }
+      // Capabilities 'chat-effort', 'chat-ultracode', 'chat-autocompact'.
+      if (action === 'effort' || action === 'ultracode' || action === 'autocompact') {
+        const result = action === 'effort' ? await claudeUi.setEffort(sid, body.effort)
+          : action === 'ultracode' ? await claudeUi.setUltracode(sid, !!body.on)
+            : claudeUi.setAutocompact(sid, body.window === undefined ? body.autocompact : body.window);
+        if (action === 'autocompact' && result && result.ok) { try { panes.snapshot(); } catch { /* the pane record follows at its next snapshot */ } }
+        const { status, ...out } = result || {};
+        return json(res, out, status || 200);
       }
     }
 
@@ -7635,7 +7782,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       for (const [id, chat] of onLiveCard) {
         const state = agentStates.get(id);
         if (state !== 'working' && state !== 'needs-input' && state !== 'waiting') continue;
-        states.push({ state, since: workingSince.get(id) || 0, chat });
+        states.push({ state: cardState(state, chat.waitingOn), since: workingSince.get(id) || 0, chat });
       }
       return json(res, { ok: true, at: Date.now(), states });
     }
@@ -9607,9 +9754,14 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
           if (!ownsUiSession(sid)) return;
           // Replay the conversation so a reconnecting client re-renders it, and
           // so any prompt parked while the client was away is re-armed.
-          const h = claudeUi.history(sid);
+          // A collaborator's own view of their chat: Bypass checks is there,
+          // greyed with why (O7); only the owner can switch it on (403).
+          const forViewer = (o) => (confined && o && o.bypass && o.bypass.ok ? { ...o, bypass: { ok: false, why: 'Only the owner can turn this on' } } : o);
+          const h = forViewer(claudeUi.history(sid));
           if (h) ws.send(JSON.stringify({ type: 'ui-history', id: sid, session: h }));
           const handler = (ev) => {
+            if (ev && ev.type === 'history' && ev.session) ev = { ...ev, session: forViewer(ev.session) };
+            else ev = forViewer(ev);
             if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'ui-event', id: sid, event: ev }));
           };
           uiSubs.set(sid, handler);

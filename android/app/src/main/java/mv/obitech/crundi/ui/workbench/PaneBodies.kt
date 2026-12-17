@@ -1,13 +1,11 @@
 package mv.obitech.crundi.ui.workbench
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChanged
 import mv.obitech.crundi.ui.browser.BrowserPane
 import mv.obitech.crundi.ui.chats.ChatRoute
 import mv.obitech.crundi.ui.chats.ParkedChatPreview
@@ -29,26 +27,21 @@ import mv.obitech.crundi.ui.workspace.terminal.TerminalRoute
 @Composable
 fun PaneBody(v: PaneView, wb: WorkbenchController) {
     key(wb.refreshes[v.key] ?: 0) {
-      // A browser, a panel or a terminal is an Android view inside the pane:
-      // it gets the touch but does not mark it used, so the row of columns
-      // took every sideways drag and you could not pan or select in it.
-      // Here those drags are marked used once the view has had them, and the
-      // columns are swiped from the pane's header or another pane instead.
-      // The browser and panels hold their own touches at the view (ClaimTouchesFrame);
-      // marking them used here as well reached those views as cancelled.
-      val owns = v.kind == PaneKind.Terminal
-      Box(if (owns) Modifier.keepTouches() else Modifier) {
+      PaneBodyBox {
         when (v.kind) {
             PaneKind.Chat -> ChatRoute(v.paneId!!)                                          // ui.chats
             PaneKind.Terminal -> TerminalRoute(v.paneId!!)                                  // ui.workspace
-            PaneKind.Parked -> ParkedBody(v, { mode -> wb.resume(v, mode) }, busy = wb.resuming[v.key] == true, busyMode = wb.resumingMode[v.key] ?: "resume", preview = {
+            // A parked pane runs nothing: a drop there is refused with "Resume this pane first" (DropKind.Parked).
+            PaneKind.Parked -> Box(Modifier.fillMaxSize().paneDropTarget("parked:" + v.key, DropKind.Parked)) {
+              ParkedBody(v, { mode -> wb.resume(v, mode) }, busy = wb.resuming[v.key] == true, busyMode = wb.resumingMode[v.key] ?: "resume", preview = {
                 val id = v.paneId
                 when {
                     id == null -> GhostLines()
                     v.parkedAs == PaneKind.Chat -> ParkedChatPreview(id, peek = it) { wb.resume(v, "resume") }   // ui.chats
                     else -> TerminalPreview(id)                          // ui.workspace
                 }
-            }) // Lead
+              })
+            } // Lead
             PaneKind.Pending -> {
                 LaunchedEffect(v.key) { wb.watchChatPlaces() }
                 TerminalLauncher(
@@ -71,14 +64,13 @@ fun PaneBody(v: PaneView, wb: WorkbenchController) {
     }
 }
 
-/** Mark every move inside as used after the children have seen it, so a parent's swipe never starts here. */
-private fun Modifier.keepTouches(): Modifier = this.then(
-    Modifier.pointerInput(Unit) {
-        awaitPointerEventScope {
-            while (true) {
-                val e = awaitPointerEvent(PointerEventPass.Main)
-                for (c in e.changes) if (c.positionChanged()) c.consume()
-            }
-        }
-    },
-)
+/**
+ * What every pane's body sits in (PaneBody's, and the tests' through it). Nothing here takes a touch from the
+ * pane's content (Issue 10): a wrapper that marked every move used, even a finger's tremble, cancelled the taps
+ * inside a terminal (its input, Select, the key tray, Send), for a tap is dropped when anything marks its pointer
+ * used. Sideways swiping between panels is gone (Issue 5c), so nothing above needs keeping out.
+ */
+@Composable
+fun PaneBodyBox(content: @Composable () -> Unit) {
+    Box { content() }
+}

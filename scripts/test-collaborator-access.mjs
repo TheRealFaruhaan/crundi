@@ -114,6 +114,11 @@ const ALLOWED = [
   ['GET', '/api/kanban'], ['POST', '/api/kanban'], ['GET', '/api/mindmap'],
   ['POST', '/api/ui-sessions/create'], ['POST', '/api/ui-sessions/abc/send'],
   ['GET', '/api/ui-sessions/preflight'],
+  // Their own chat's effort, ultracode, auto-compact and icon, and the model
+  // list it switches between (the route scopes the chat to their projects).
+  ['POST', '/api/ui-sessions/abc/effort'], ['POST', '/api/ui-sessions/abc/ultracode'],
+  ['POST', '/api/ui-sessions/abc/autocompact'], ['POST', '/api/ui-sessions/abc/icon'],
+  ['GET', '/api/chat-models'],
   ['GET', '/api/services'], ['POST', '/api/services'],
   ['GET', '/api/browsers'],
 ];
@@ -165,6 +170,8 @@ check('state is filtered per principal before it is sent',
   /function filterStateFor\(principal, state\)[\s\S]{0,2000}?scheduled: \[\]/.test(webapp));
 check('the websocket refuses terminal traffic',
   /confined && \(msg\.type === 'subscribe'[\s\S]{0,160}?return;/.test(webapp));
+check('a chat route scopes the chat to the collaborator\'s projects before effort, ultracode, auto-compact and icon',
+  /if \(isConfined\(principal\)\) \{\s*const sess = claudeUi\.list\(\)\.find\(x => x\.id === sid\);\s*if \(!sess \|\| !principal\.projects\.includes[\s\S]{0,6000}?action === 'icon'[\s\S]{0,800}?action === 'effort' \|\| action === 'ultracode' \|\| action === 'autocompact'/.test(webapp));
 check('the websocket checks chat ownership before replaying a transcript',
   /if \(!ownsUiSession\(sid\)\) return;/.test(webapp));
 check('the server log is owner-only',
@@ -203,7 +210,9 @@ check('their chat gets settings it cannot override',
   // commit attribution) can loosen the sandbox or permissions.
   /args\.push\('--settings', JSON\.stringify\(\{[^]{0,300}?\.\.\.collaboratorSettings\(\{[^]{0,600}?\}\),\s*\}\)\);/.test(ui));
 check('their chat cannot be launched with skip-permissions',
-  /if \(skipPermissions && !collaborator\)/.test(ui));
+  // The rule is chat-defaults.js launchPermissionArgs (only the allow flag for a collaborator, O7); claude-ui uses it.
+  /if \(skipPermissions && !collaborator\) return \['--dangerously-skip-permissions'\];/.test(readFileSync(join(root, 'src', 'chat-defaults.js'), 'utf8'))
+    && /args\.push\(\.\.\.launchPermissionArgs\(\{ blocked: bypassBlocked, skipPermissions, collaborator: !!collaborator \}\)\);/.test(ui));
 check('their chat gets its own MCP key, not the internal one',
   /CRUNDI_API_KEY: collaborator\.apiKey \|\| ''/.test(ui));
 // --strict-mcp-config ALONE loads zero servers: it means "only what

@@ -424,9 +424,12 @@ private fun NameDialog(title: String, placeholder: String, initial: String, conf
 
 private fun kindWord(kind: String) = when (kind) { "chat" -> "chat"; "project" -> "project"; else -> "software" }
 
+/** A chat by its title, or by its id where the server does not know it (an ended chat, an older server). */
+private fun chatName(title: String, id: String): String = if (title.isNotEmpty()) "“$title”" else id
+
 /** Who a key is for, in words. */
 fun keyWho(k: HpKey): String = when (k.kind) {
-    "chat" -> "One chat: ${k.chatId}" + if (k.project.isNotEmpty()) " in ${k.project}" else ""
+    "chat" -> "One chat: ${chatName(k.chatTitle, k.chatId)}" + if (k.project.isNotEmpty()) " in ${k.project}" else ""
     "project" -> "Every chat of ${k.project}"
     else -> "Software login: user ${k.id}"
 }
@@ -647,6 +650,7 @@ private fun KeyFormDialog(title: String, confirm: String, initial: HpKeyInput, o
 private fun askWords(r: HpRequest) = when (r.kind) {
     "software" -> "a software key \"${r.name.ifEmpty { "software" }}\""
     "project" -> "access for every chat of its project"
+    "browser" -> "browsing through the PC browser's homepool tabs"
     else -> "access for this chat"
 }
 
@@ -664,6 +668,18 @@ private fun RequestsSection(ov: HomepoolOverview, state: HomepoolState, events: 
     }
 }
 
+/**
+ * Where and when a request was answered (capability "homepool-in-chat"): in its
+ * chat, here, or in "Things waiting on you"; the web's Settings says the same.
+ * A request answered on an older server says only when.
+ */
+internal fun answeredWhere(r: HpRequest, now: Long): String {
+    if (r.pending) return ""
+    val where = when (r.decidedBy) { "chat" -> " in the chat"; "settings" -> " here"; "approvals" -> " in Things waiting on you"; else -> "" }
+    if (where.isEmpty() && r.decidedAt <= 0) return ""
+    return " · " + (if (r.status == "approved") "approved" else "refused") + where + (if (r.decidedAt > 0) " " + Fmt.ago(r.decidedAt, now) else "")
+}
+
 @Composable
 private fun RequestCard(r: HpRequest, ov: HomepoolOverview, state: HomepoolState, events: HomepoolEvents, onChange: () -> Unit) {
     val busy = state.busy == r.id
@@ -675,7 +691,7 @@ private fun RequestCard(r: HpRequest, ov: HomepoolOverview, state: HomepoolState
         }
         Text("Asks for ${askWords(r)} through ${r.networks.joinToString(", ") { ov.networkName(it) }}.", style = CrundiType.Body)
         if (r.reason.isNotEmpty()) Text("Why: ${r.reason}", style = CrundiType.Small)
-        Text("Chat ${r.chatId} · asked ${Fmt.ago(r.createdAt, state.now)}" + if (!r.pending && r.decidedAt > 0) " · decided ${Fmt.ago(r.decidedAt, state.now)}" else "", style = CrundiType.Meta)
+        Text((if (r.chatTitle.isNotEmpty()) "From ${chatName(r.chatTitle, r.chatId)}" else "Chat ${r.chatId}") + " · asked ${Fmt.ago(r.createdAt, state.now)}" + answeredWhere(r, state.now), style = CrundiType.Meta)
         if (r.pending) {
             @OptIn(ExperimentalLayoutApi::class)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

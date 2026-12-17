@@ -15,10 +15,12 @@ import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const chat = readFileSync(join(root, 'app', 'vendor', 'claude-chat.js'), 'utf8').replace(/\r\n/g, '\n');
+// The chat's styles moved into the design system (src/design-system/chat-*.css).
+const chatCss = readFileSync(join(root, 'src', 'design-system', 'chat-log.css'), 'utf8').replace(/\r\n/g, '\n');
 let failed = 0;
 const ok = (cond, name) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${name}`); if (!cond) failed++; };
 
-ok(/html\.cc-selecting \*:not\(\.cc-sel-path\):not\(\.cc-sel-host\):not\(\.cc-sel-host \*\)\{-webkit-user-select:none!important;user-select:none!important\}/.test(chat),
+ok(/html\.cc-selecting \*:not\(\.cc-sel-path\):not\(\.cc-sel-host\):not\(\.cc-sel-host \*\)\{-webkit-user-select:none!important;user-select:none!important\}/.test(chatCss),
   'while a chat holds the selection, the rest of the page is unselectable');
 ok(/n\.classList\.add\('cc-sel-path'\)/.test(chat) && /top\.classList\.add\('cc-selecting'\)/.test(chat),
   'the log\'s ancestors are exempted, or the log would inherit the ban');

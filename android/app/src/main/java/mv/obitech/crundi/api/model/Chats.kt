@@ -11,6 +11,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.longOrNull
 import mv.obitech.crundi.api.CrundiJson
@@ -66,6 +67,97 @@ enum class AgentState(val wire: String) {
     val titleBy: String = "",
 )
 
+/**
+ * Whether a running chat can be switched into Bypass checks (capability
+ * "chat-launch-bypass"): [ok], or not and [why] in the server's words
+ * ("Claude Code refuses it while Crundi runs as root", "Only the owner can
+ * turn this on"). Absent on an older server.
+ */
+@Serializable data class ChatBypass(val ok: Boolean = false, val why: String = "")
+
+/**
+ * How full a chat's context is (capability "chat-context"): [tokens] used,
+ * the model's [window], and where Claude Code compacts ([compactAt]). 0 is
+ * not known (no window: the meter shows the figure alone).
+ */
+@Serializable data class ChatContext(val tokens: Long = 0, val window: Long = 0, val compactAt: Long = 0)
+
+/**
+ * What a chat waits on (capability "chat-waiting-on"; src/chat-waiting.js):
+ * [kind] permission, question, plan, homepool, pc, task or limit; [words]
+ * as the server says them, with a command or path between backticks;
+ * [target] where a press goes; [more] how many others wait besides.
+ */
+@Serializable data class ChatWaitingOn(
+    val kind: String = "",
+    val words: String = "",
+    val target: JsonObject = JsonObject(emptyMap()),
+    val more: Int = 0,
+) {
+    private fun s(k: String) = (target[k] as? JsonPrimitive)?.contentOrNull.orEmpty()
+    /** The card it waits on (permission, question, homepool). */
+    val entryId: String get() = s("entryId")
+    /** The plan waits for approval. */
+    val plan: Boolean get() = (target["plan"] as? JsonPrimitive)?.booleanOrNull == true
+    /** The PC it waits on ("worker:<id>" or the worker's id). */
+    val pc: String get() = s("pc")
+    /** The background command it waits on. */
+    val taskId: String get() = s("taskId")
+    /** When the usage limit resets, epoch ms; 0 when not given. */
+    val resetsAt: Long get() = (target["resetsAt"] as? JsonPrimitive)?.let { it.longOrNull ?: it.doubleOrNull?.toLong() } ?: 0L
+    /** The line as shown: the words, then "and 2 more" when others wait too. */
+    val line: String get() = if (more > 0) "$words and $more more" else words
+    /** It waits on the owner (a permission, a question, the plan, homepool, the PC, a terminal), not on a background task or the usage limit. */
+    val onYou: Boolean get() = kind != "task" && kind != "limit"
+    /** The header's state word while it lasts, phase 2's words with no timer: "Needs input" when it waits on the owner, else "Waiting". */
+    val stateWord: String get() = if (onYou) "Needs input" else "Waiting"
+}
+
+/** A chat's or terminal's icon (capability "chat-icons"): one of ChatIcons' names, and a colour name or "" for the text's own. */
+@Serializable data class ChatIcon(val name: String = "", val color: String = "")
+
+/** One model the model menu offers (GET /api/chat-models, capability "chat-models"). */
+@Serializable data class ChatModel(
+    /** The alias Crundi sends ("opus", "fable"). */
+    val id: String = "",
+    /** The full id ("claude-opus-5-5"): a chat's modelId is matched against this, never by a part of it. */
+    val full: String = "",
+    val name: String = "",
+    val description: String = "",
+    /** The effort levels it takes, from low to max. */
+    val efforts: List<String> = emptyList(),
+    /** Its context window in tokens; 0 when not known. */
+    val window: Long = 0,
+)
+
+/** GET /api/chat-models: the plan's models, from Claude Code itself ("claude") or Crundi's table until a chat has started ("fallback"). */
+@Serializable data class ChatModels(val models: List<ChatModel> = emptyList(), val source: String = "")
+
+/**
+ * The defaults for new chats (GET and POST /api/chat-defaults, capability
+ * "chat-defaults", the owner's only): [permissionMode] "" for Claude Code's
+ * own setting, else a mode; [autocompact] "" for Auto unless set, "auto", or
+ * a size in tokens as a number's digits ("400000").
+ */
+data class ChatDefaults(val permissionMode: String = "", val autocompact: String = "")
+
+/**
+ * What a setting change answered (effort, Ultracode, auto-compact, model):
+ * the [value] now in force, [nextTurn] when a turn is running and it applies
+ * from the next one, and [from] "next-start" for auto-compact, which takes
+ * effect when the chat next starts.
+ */
+data class ChatSettingChange(val value: String = "", val nextTurn: Boolean = false, val from: String = "")
+
+/**
+ * The words of the chat's auto-compact choice: "" or "auto" and a size in
+ * tokens are what the server sends (a number or "auto"); kept here as text.
+ */
+internal fun autocompactOf(el: JsonElement?): String = when (val p = el as? JsonPrimitive) {
+    null -> ""
+    else -> if (p.isString) p.contentOrNull.orEmpty() else (p.longOrNull ?: p.doubleOrNull?.toLong())?.toString().orEmpty()
+}
+
 /** The PC to show for a chat: only when it runs on one ([where] "worker:<id>"); null otherwise. */
 fun chatPcOf(where: String, pc: ChatPc?): ChatPc? = if (where.isNotEmpty() && pc != null) pc else null
 
@@ -118,6 +210,12 @@ data class Pane(
     val hasSession: Boolean = false,
     val tokens: Long = 0,
     val heavy: Boolean = false,
+    /** When the chat last started working, epoch ms; 0 when it is not working, or on a server without "chat-working-since". */
+    val workingSince: Long = 0,
+    /** What the chat waits on (capability "chat-waiting-on"); null when nothing, or on an older server. */
+    val waitingOn: ChatWaitingOn? = null,
+    /** The chat's or terminal's icon (capability "chat-icons"); null when it has none. */
+    val icon: ChatIcon? = null,
 ) {
     val isChat get() = kind == "ui"
     val isTerminal get() = kind == "terminal"
@@ -134,7 +232,8 @@ data class Pane(
 @Serializable data class Created(val id: String, val project: String = "", val title: String = "", val order: Int = 0, val kind: String = "", val forked: Boolean = false)
 
 /** A conversation on disk that a chat can resume (GET /api/ui-sessions/resumable). */
-@Serializable data class ResumableSession(val id: String, val title: String = "", val updatedAt: String = "", val sizeBytes: Long = 0, val tokens: Long = 0, val ageHours: Double = 0.0, val inUse: Boolean = false)
+/** A conversation the chooser offers again; [icon] the icon of the chat that last had it ("chat-icons"; null when none). */
+@Serializable data class ResumableSession(val id: String, val title: String = "", val updatedAt: String = "", val sizeBytes: Long = 0, val tokens: Long = 0, val ageHours: Double = 0.0, val inUse: Boolean = false, val icon: ChatIcon? = null)
 
 /** GET /api/ui-sessions/preflight: is the conversation a new chat would continue a heavy one? */
 @Serializable data class ChatPreflight(val latest: ResumableSession? = null, val heavy: Boolean = false)
@@ -258,9 +357,14 @@ data class ChatEntry(
      */
     val group: String = "",
     val groupSummary: String = "",
+    /** When it happened, epoch ms (capability "chat-times"); 0 from an older server, which then shows no day markers. */
+    val at: Long = 0,
     val raw: JsonObject = JsonObject(emptyMap()),
 ) {
     val isPending get() = (kind == "permission" || kind == "question") && status == "pending"
+
+    /** A homepool request's card (kind "homepool", capability "homepool-in-chat"); null for any other kind. */
+    val homepool: ChatHomepoolRequest? get() = if (kind == "homepool") ChatHomepoolRequest.of(raw) else null
 
     /** The questions of a question entry (AskUserQuestion's input). */
     val questions: List<Question>
@@ -304,7 +408,58 @@ data class ChatEntry(
                 escalated = b("escalated"), answeredInput = o["answeredInput"] as? JsonObject,
                 subtype = s("subtype"), costUsd = d("costUsd"), durationMs = l("durationMs"), numTurns = l("numTurns").toInt(),
                 group = s("group"), groupSummary = s("groupSummary"),
+                at = l("at"),
                 raw = o,
+            )
+        }
+    }
+}
+
+/**
+ * A homepool request answered in the chat (an entry of kind "homepool",
+ * src/webapp.js emitHomepool; capability "homepool-in-chat"): what was asked
+ * ([kind] chat, project, software or browser, its [name], the [networks] it
+ * asked for, the [reason]), the owner's networks to choose from
+ * ([choices]), and once decided, [status] approved or refused, [by] where
+ * (chat, settings, approvals) and the limits it was approved with.
+ */
+data class ChatHomepoolRequest(
+    val requestId: String = "",
+    val kind: String = "",
+    val name: String = "",
+    val networks: List<String> = emptyList(),
+    val reason: String = "",
+    val project: String = "",
+    /** The networks the owner can pick from: id to name. */
+    val choices: List<Pair<String, String>> = emptyList(),
+    /** pending, approved or refused. */
+    val status: String = "pending",
+    /** Where it was decided: chat, settings or approvals; "" while pending. */
+    val by: String = "",
+    val keyNetworks: List<String> = emptyList(),
+    /** Epoch ms; 0 never (or not decided). */
+    val expiresAt: Long = 0,
+    val dailyCapMb: Int = 0,
+    val fallbackToServer: Boolean = false,
+) {
+    val pending: Boolean get() = status == "pending"
+
+    companion object {
+        fun of(o: JsonObject): ChatHomepoolRequest {
+            fun s(k: String, from: JsonObject? = o) = (from?.get(k) as? JsonPrimitive)?.contentOrNull.orEmpty()
+            fun ids(el: JsonElement?) = (el as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
+            val req = o["req"] as? JsonObject
+            val decided = o["decided"] as? JsonObject
+            val key = decided?.get("key") as? JsonObject
+            return ChatHomepoolRequest(
+                requestId = s("requestId"), kind = s("kind", req), name = s("name", req), networks = ids(req?.get("networks")),
+                reason = s("reason", req), project = s("project", req),
+                choices = (o["networks"] as? JsonArray)?.mapNotNull { n -> (n as? JsonObject)?.let { s("id", it) to s("name", it) }?.takeIf { it.first.isNotEmpty() } }.orEmpty(),
+                status = s("status").ifEmpty { "pending" }, by = s("by", decided),
+                keyNetworks = ids(key?.get("networks")),
+                expiresAt = (key?.get("expiresAt") as? JsonPrimitive)?.let { it.longOrNull ?: it.doubleOrNull?.toLong() } ?: 0L,
+                dailyCapMb = (key?.get("dailyCapMb") as? JsonPrimitive)?.let { it.intOrNull ?: it.doubleOrNull?.toInt() } ?: 0,
+                fallbackToServer = (key?.get("fallbackToServer") as? JsonPrimitive)?.booleanOrNull ?: false,
             )
         }
     }
@@ -426,6 +581,30 @@ data class ChatState(
      * in voice mode plays the ones it has not played yet.
      */
     val voiceSays: List<VoiceSay> = emptyList(),
+    // ─── Phase 3 (build spec 3, section 2): each null or empty from a server without its capability. ───
+    /** Whether Bypass checks can be chosen in this chat ("chat-launch-bypass"). */
+    val bypass: ChatBypass? = null,
+    /** The model's full id from Claude Code's init ("claude-opus-5-5"); the model menu ticks by it. */
+    val modelId: String = "",
+    /** The effort in force (low, medium, high, xhigh, max; "chat-effort"). */
+    val effort: String = "",
+    /** Claude Code sends the effort per turn, so a change keeps the cache; false after it says it no longer does; null not known. */
+    val perTurnEffort: Boolean? = null,
+    /** Ultracode on ("chat-ultracode"), and whether the model offers it at all (null: not known). */
+    val ultracode: Boolean = false,
+    val ultracodeAvailable: Boolean? = null,
+    /** The chat's own auto-compact choice ("chat-autocompact"): "" the default, "auto", or a size in tokens. */
+    val autocompact: String = "",
+    /** How full the context is ("chat-context"). */
+    val context: ChatContext? = null,
+    /** When the chat started working, epoch ms; 0 when it is not working or not known ("chat-working-since"). */
+    val workingSince: Long = 0,
+    /** What it waits on ("chat-waiting-on"), worked out by the server only. */
+    val waitingOn: ChatWaitingOn? = null,
+    /** How many times the stream has said the project's scheduled messages changed ("chat-schedule-events"); the list reloads on each. */
+    val scheduleSeq: Int = 0,
+    /** Its icon ("chat-icons"). */
+    val icon: ChatIcon? = null,
 ) {
     val busy get() = state == AgentState.Working || pendingInjections.isNotEmpty()
     /** The PC this chat runs on, when it runs on one. */

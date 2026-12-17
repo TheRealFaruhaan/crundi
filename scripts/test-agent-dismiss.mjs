@@ -136,20 +136,24 @@ ok(/cancelAutoDismiss\(s, id\)/.test(ui), 'dismissing by hand cancels the countd
 ok(/s\.agentTimers\.values\(\)\) clearTimeout\(t\)/.test(ui), 'closing a chat clears its countdowns');
 ok(/a\.endedAt = toMs\(patch\.end_time\)/.test(ui), 'end times from the CLI are normalised');
 
-// ─── The client: one badge per kind ───
+// ─── The client: the header's two buttons and their lists (docs/build/redesign-3.md 3.7.2) ───
 const chat = read('app', 'vendor', 'claude-chat.js');
+const regionA = chat.slice(chat.indexOf('// ═══ Region A'), chat.indexOf('// ═══ End of the regions'));
 ok(!/cc-bub\b|drawBubble|trimDock/.test(chat), 'the per-item pills are gone');
+ok(!/cc-agbadge|agentDock|badgeEvent|dockLayout/.test(chat), 'and so are the badges over the conversation: the counts are the header\'s');
 ok(/function kindOf\(m\) \{ return m\.kind === 'task' \? 'task' : 'agent'; \}/.test(chat), 'commands and agents are told apart');
 const shown = chat.slice(chat.indexOf('function shownOf(kind)'), chat.indexOf('function shownOf(kind)') + 220);
-ok(/kindOf\(rec\.meta\) === kind && !rec\.dismissed/.test(shown), 'a badge counts what is undismissed, of its own kind only', shown);
-ok(/badgeRow\.appendChild\(taskBadge\);\s*badgeRow\.appendChild\(agentBadge\);/.test(chat), 'the commands badge sits in the same row as the agents badge');
-ok(/function syncBadge\(\)[\s\S]{0,300}shownOf\(kind\)/.test(chat) && /function paintAgentList\(\)[\s\S]{0,200}shownOf\(listKind\)/.test(chat), 'a badge and its list draw from the same set');
-ok(/badgeEvent\(kind, 'add'\)/.test(chat) && /badgeEvent\(kind, 'done'\)/.test(chat), 'each badge animates when one of its kind is added and when one finishes');
-ok(/if \(!agentsLive\) return;/.test(chat), 'but not while a stored conversation is being replayed');
-ok(/prefers-reduced-motion: reduce\)\{\.cc-agbadge\.ev-add,\.cc-agbadge\.ev-done\{animation:none\}/.test(chat), 'and not for someone who has asked for reduced motion');
-ok(/toggleAgentPanel\(row\.dataset\.id, true\)/.test(chat), 'a row in a list opens that agent\'s transcript or that command\'s output');
+ok(/kindOf\(rec\.meta\) === kind && !rec\.dismissed/.test(shown), 'a count is what is undismissed, of its own kind only', shown);
+ok(/function kindSummary\(kind\) \{\s*var shown = shownOf\(kind\);/.test(regionA) && /function paintAgentList\(\)[\s\S]{0,200}shownOf\(agPopKind\)/.test(regionA), 'a header count and its list draw from the same set');
+ok(/opts\.onAgents\(s\)/.test(regionA) && /if \(sig !== agSig\)/.test(regionA), 'the host hears of a change in a count or a running state, and only then');
+ok(/openAgents: openAgentList/.test(chat) && /agentsSummary: agentsSummary/.test(chat), 'the view opens a list from a header button and says what to count');
+ok(!/setInterval/.test(regionA) && /function agTick\(on\)[\s\S]{0,200}if \(!on \|\| !agPopKind/.test(regionA), 'the running times tick only while a list is open and one of its rows runs');
+ok(/toggleAgentPanel\(id, true\)/.test(regionA), 'a row in a list opens that agent\'s transcript or that command\'s output');
 ok(/if \(meta\.dismissed\) rec\.dismissed = true;/.test(chat), 'a dismissal made by the server is honoured');
 ok(/function dismissAllShown\(kind\)[\s\S]{0,120}shownOf\(kind\)/.test(chat) && !/all: true/.test(chat), 'Dismiss all clears the open list only, not the other kind');
+ok(/A finished agent leaves this list after 5 minutes\. Its transcript stays on its Agent row in the chat\./.test(regionA) && /A finished command leaves this list after 5 minutes\. Its output stays on its row in the chat\. Dismissing one does not stop it\./.test(regionA), 'each list\'s closing line says the server\'s five minutes');
+const chatCss = read('src', 'design-system', 'chat-agents.css');
+ok(!/infinite/.test(chatCss) && /prefers-reduced-motion:reduce\)\{\.cc-agpanel\{animation:ds-fade/.test(chatCss), 'the transcript\'s panel rises once (a fade for someone who asked for reduced motion), nothing loops');
 
 console.log(failed ? `\n${failed} agent check(s) failed` : '\nAll agent dismiss checks passed');
 process.exit(failed ? 1 : 0);

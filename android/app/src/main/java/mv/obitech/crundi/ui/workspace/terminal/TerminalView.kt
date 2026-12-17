@@ -59,10 +59,11 @@ import mv.obitech.crundi.ui.theme.DsTheme
 
 /**
  * The desktop's xterm theme (TERM_THEME in src/webapp-html.js), one for one.
- * Only terminals use these: everything else draws with CrundiColors.
+ * Only terminals use these: everything else draws with CrundiColors. The
+ * background is the web's TERM_BG, the system's --bg0 (Issue 9).
  */
 object TermPalette {
-    val Background = CrundiColors.BgPrimary
+    val Background = DsColors.Bg0
     val Foreground = CrundiColors.TextPrimary
     val Cursor = CrundiColors.Accent
     val Selection = Color(0x4D6366F1)

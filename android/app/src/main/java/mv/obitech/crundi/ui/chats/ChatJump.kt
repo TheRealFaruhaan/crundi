@@ -1,23 +1,19 @@
 package mv.obitech.crundi.ui.chats
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.keyframes
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.gestures.animateScrollBy
@@ -37,14 +33,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
-import mv.obitech.crundi.ui.icons.CrundiIcon
 import mv.obitech.crundi.ui.components.motionStill
-import mv.obitech.crundi.ui.theme.CrundiColors
-import mv.obitech.crundi.ui.theme.Dimens
+import mv.obitech.crundi.ui.ds.DsIcon
+import mv.obitech.crundi.ui.ds.dsFloatShadow
+import mv.obitech.crundi.ui.theme.DsChatLog
+import mv.obitech.crundi.ui.theme.DsColors
+import mv.obitech.crundi.ui.theme.DsDimens
+import mv.obitech.crundi.ui.theme.DsMotion
 
 /**
  * Back to the newest message, as on the web (.cc-jump): a round arrow at the
@@ -77,6 +75,26 @@ object ChatJump {
      */
     fun position(info: LazyListLayoutInfo): Pair<Int, Int> =
         info.visibleItemsInfo.firstOrNull()?.let { it.index to it.offset } ?: (-1 to 0)
+
+    /**
+     * How far the list can still scroll forward, in pixels, when its last row
+     * is on screen (its end past the content area, which stops [afterContentPadding]
+     * short of the viewport's end); null while rows after the visible ones remain.
+     */
+    fun leftToScroll(info: LazyListLayoutInfo): Int? {
+        val last = info.visibleItemsInfo.lastOrNull() ?: return 0
+        if (last.index < info.totalItemsCount - 1) return null
+        return (last.offset + last.size - (info.viewportEndOffset - info.afterContentPadding)).coerceAtLeast(0)
+    }
+
+    /**
+     * The room at the log's end grew by [grew] (the suggestion's band coming,
+     * issue 11): was the reader at the very end before it (within [slackPx],
+     * the web's 2 px), so the log moves up with it? A reader scrolled up even
+     * a little stays where they are (the web's stickBottom / overSize).
+     */
+    fun wasAtEndBefore(info: LazyListLayoutInfo, grew: Int, slackPx: Int): Boolean =
+        leftToScroll(info)?.let { it - grew <= slackPx } == true
 
     /** Close enough to the end that whatever came in has been seen. */
     fun atEnd(info: LazyListLayoutInfo, density: Float): Boolean = distanceBelow(info) < (60 * density).toInt()
@@ -189,31 +207,42 @@ fun KeepBottomInView(list: LazyListState, follow: ChatFollow, toEnd: suspend () 
     }
 }
 
+/**
+ * Go to the newest (build spec 3, 3.1): a 32 round button (arrow-down) at the
+ * log's bottom right, 12 in, with a 6 --accent dot once something new came in
+ * below. Its nudge runs three times when something new arrives, then it is
+ * still (D18); the dot stays. None under reduced motion.
+ */
 @Composable
 fun JumpToNewest(visible: Boolean, newBelow: Boolean, onJump: () -> Unit, modifier: Modifier = Modifier) {
     AnimatedVisibility(
         visible, modifier,
-        enter = fadeIn() + slideInVertically(spring(dampingRatio = 0.6f, stiffness = 500f)) { it / 2 } + scaleIn(initialScale = 0.85f),
-        exit = fadeOut() + slideOutVertically { it / 3 } + scaleOut(targetScale = 0.85f),
+        enter = fadeIn(tween(DsMotion.Fast)) + scaleIn(tween(DsMotion.Fast), initialScale = 0.85f),
+        exit = fadeOut(tween(DsMotion.Fast)) + scaleOut(tween(DsMotion.Fast), targetScale = 0.85f),
     ) {
         val still = motionStill()
-        // The nudge only runs while there is something new and motion is allowed.
-        val nudge = if (newBelow && !still) {
-            val t = rememberInfiniteTransition(label = "jump")
-            t.animateFloat(0f, 0f, infiniteRepeatable(keyframes {
-                durationMillis = 1600
-                0f at 0; 0f at 880; 3f at 1120 using FastOutSlowInEasing; -1f at 1360; 0f at 1600
-            }, RepeatMode.Restart), label = "nudge").value
-        } else 0f
-        Box(
-            Modifier.size(40.dp).shadow(6.dp, CircleShape).clip(CircleShape).background(CrundiColors.BgSecondary)
-                .border(Dimens.Hairline, if (newBelow) CrundiColors.Accent else CrundiColors.Border, CircleShape)
-                .clickable(onClickLabel = "Go to the newest message", onClick = onJump)
-                .semantics { contentDescription = "Go to the newest message" },
-            contentAlignment = Alignment.Center,
-        ) {
-            CrundiIcon("arrow-down", size = 18.dp, tint = CrundiColors.TextPrimary, modifier = Modifier.offset(y = nudge.dp))
-            if (newBelow) Box(Modifier.align(Alignment.TopEnd).offset(x = (-1).dp, y = 1.dp).size(10.dp).clip(CircleShape).background(CrundiColors.Accent).border(2.dp, CrundiColors.BgPrimary, CircleShape))
+        val nudge = remember { Animatable(0f) }
+        LaunchedEffect(newBelow, still) {
+            if (!newBelow || still) { nudge.snapTo(0f); return@LaunchedEffect }
+            repeat(DsChatLog.JUMP_NUDGES) {
+                nudge.animateTo(0f, keyframes {
+                    durationMillis = DsChatLog.JUMP_NUDGE_MS
+                    0f at 0; 0f at 880; 3f at 1120 using FastOutSlowInEasing; -1f at 1360; 0f at 1600
+                })
+            }
+        }
+        Box(Modifier.size(DsChatLog.Jump)) {
+            Box(
+                Modifier.fillMaxSize().dsFloatShadow(DsChatLog.Jump / 2).clip(CircleShape).background(DsColors.Bg2)
+                    .border(DsDimens.Hairline, DsColors.Line2, CircleShape)
+                    .clickable(onClickLabel = "Go to the newest message", onClick = onJump)
+                    .semantics { contentDescription = "Go to the newest message" },
+                contentAlignment = Alignment.Center,
+            ) {
+                DsIcon("arrow-down", Modifier.graphicsLayer { translationY = nudge.value * density }, size = DsChatLog.JumpIcon, tint = DsColors.T1)
+            }
+            // The dot on its corner, outside the round clip.
+            if (newBelow) Box(Modifier.align(Alignment.TopEnd).size(DsChatLog.JumpDot).clip(CircleShape).background(DsColors.Accent))
         }
     }
 }

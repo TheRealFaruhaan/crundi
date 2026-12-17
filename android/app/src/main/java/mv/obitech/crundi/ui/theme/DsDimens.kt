@@ -296,6 +296,7 @@ object DsDimens {
     val CpFactoryH = 36.dp
     /** A chat's Plan and agent sheets: their list scrolls past this height. */
     val ChatSheetListMaxH = 520.dp
+    val SecretsListMaxH = 264.dp    // the secrets to tick in "Secrets for this chat" (3.7.3): about five, then it scrolls
     val RPanelFrame = RPanel
 
     // Open-panels strip and its chips.
@@ -307,6 +308,18 @@ object DsDimens {
     /** A widget chip in the top bar (Q23, the shell's .wg-chip max-width). */
     val TopChipMaxW = 260.dp
     val ChipDotGap = 6.dp
+    /** The phone's shown chip with its tools (the web's .ds-chip--tools): at most 260 wide, 4 on its right. */
+    val ChipToolsMaxW = 260.dp
+    val ChipToolsPadEnd = 4.dp
+    /** The "You named this" pencil after a title (header and chip: the web's .ds-chip__mark, 12). */
+    val NamedMark = 12.dp
+    /** How near the strip's ends a held chip or file scrolls it (the web's SHL_STRIP_EDGE). */
+    val StripEdge = 40.dp
+    /** A chip lifted to reorder leaves its place at .4 (.ds-chip.dragging); the copy under the finger (makeDraggable's
+     *  clone, .drag-clone) is at .92, turned 1.5 degrees, with the float shadow. */
+    const val DraggingAlpha = .4f
+    const val DragCloneAlpha = .92f
+    const val DragCloneTilt = 1.5f
     val RChip = RCtl
 
     // Bottom bar.
@@ -415,4 +428,83 @@ object DsDimens {
     val ShapeRailPic = RoundedCornerShape(RRailPic)
     val ShapeRingSlot = RoundedCornerShape(RRingSlot)
     val ShapeJump = RoundedCornerShape(RMenu)
+
+    // ─── The chat panel's shared pieces (phase 3; build spec 3, 1.1). The web's ds.css has the same numbers. ───
+
+    // Two-line row (ds-row--2): 48 high, 56 on the phone, radius 6, padding 0 8, a 12 status slot, a 13 chevron.
+    val Row2H = HRow
+    val Row2HPhone = 56.dp
+    val RRow2 = 6.dp
+    val Row2PadH = 8.dp
+    val Row2Status = 12.dp
+    val Row2Chevron = 13.dp
+    // Sheet row with a description and a tick (ds-sheet__row--2): 56 high, a 16 tick column with a 14 check.
+    val SheetRow2H = 56.dp
+    val SheetTick = 16.dp
+    val SheetTickIcon = 14.dp
+    /** Above and below a two-line row's text, inside its 56: a description of two lines still fits. */
+    val SheetRow2PadV = 6.dp
+    /** A sheet's separator (ds-sheet__sep): 1 of --line, 4 above and below. */
+    val SheetSepV = S1
+    /** A sheet's closing note (ds-sheet__note): 12 above, 4 below. */
+    val SheetNoteTop = S3
+    val SheetNoteBottom = S1
+    // Popover dialog (ds-pop): the menu's surface, 240 to 392 wide.
+    val PopMinW = MenuMinW
+    val PopMaxW = 392.dp
+    val RPop = RMenu
+    val PopPad = MenuPad
+    // Context meter (ds-ctx): a 40 by 4 bar (48 in a sheet row), radius 2, the auto-compact tick 2 by 10, 6 to the figure.
+    val CtxBarW = 40.dp
+    val CtxBarWLong = 48.dp
+    val CtxBarH = 4.dp
+    val RCtxBar = 2.dp
+    val CtxTickW = 2.dp
+    val CtxTickH = 10.dp
+    val CtxGap = 6.dp
+    /** Past this many tokens the bar's fill turns --warn (the server's HEAVY_TOKENS, as the resume gauge). */
+    const val CtxHeavyTokens = 100_000L
+    // Send-key toggle (ds-keys-tg): 28 high, padding 0 8, its keycaps and word 4 apart.
+    val KeysTgPadH = 8.dp
+    val KeysTgGap = 4.dp
+    // Wait line (ds-wait): 28 high, a 6 dot in a 16 ring, 8 to the words.
+    val WaitH = HSm
+    val WaitRing = 16.dp
+    val WaitDot = Dot
+    val WaitRingStroke = Hairline
+    val WaitGap = 8.dp
+    // Alert line (ds-alert): padding 6 8, radius 8, a 14 icon, 8 apart; dragged sideways past 80 it goes.
+    val AlertPadH = 8.dp
+    val AlertPadV = 6.dp
+    val RAlert = RCtl
+    val AlertIcon = 14.dp
+    val AlertGap = 8.dp
+    val AlertSwipe = 80.dp
+    // Pull hint (ds-pull): 40 high, a 20 ring (stroke 2) with a 12 icon, 8 to the words; released past 112 it opens (owner, issue 8: drag distance only, the open height is unchanged).
+    val PullH = HField
+    val PullRing = 20.dp
+    val PullRingStroke = 2.dp
+    val PullIcon = 12.dp
+    val PullGap = 8.dp
+    val PullThreshold = 112.dp
+    // A pan counts as sideways (never the pull) past this and at least as much across as up (the web's 8 px dead zone).
+    val PullSidewaysSlop = 8.dp
+    // Recorder (ds-rec): 40 high in the field's place, an 8 dot, five bars 2 wide and 4 to 16 high, 2 apart.
+    val RecH = HField
+    val RecDot = 8.dp
+    val RecBarW = 2.dp
+    val RecBarMin = 4.dp
+    val RecBarMax = 16.dp
+    val RecBarGap = 2.dp
+    val RecGap = 8.dp
+    const val RecBars = 5
+    // Chat icon (ds-chic): 13 in lists and the strip, 15 in a header, 20 in the picker.
+    val ChatIconSm = 13.dp
+    val ChatIconHead = 15.dp
+    val ChatIconLg = 20.dp
+
+    val ShapeRow2 = RoundedCornerShape(RRow2)
+    val ShapePop = RoundedCornerShape(RPop)
+    val ShapeCtxBar = RoundedCornerShape(RCtxBar)
+    val ShapeAlert = RoundedCornerShape(RAlert)
 }

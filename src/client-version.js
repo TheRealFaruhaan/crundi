@@ -398,6 +398,114 @@ export const CAPABILITIES = Object.freeze([
   // shows it and draws the project's letters from it, as the workbench does;
   // without it (an older server) it falls back to the alias.
   'chat-project-name',
+  // Every chat is launched with --allow-dangerously-skip-permissions (unless
+  // Claude Code refuses it, as root), so Bypass checks can be switched on in a
+  // running chat. The snapshot, meta() and GET /api/ui-sessions carry bypass:
+  // { ok: true } | { ok: false, why } (the words to grey the item with). POST
+  // .../permission-mode { mode: 'bypassPermissions' } in a collaborator's chat
+  // by the collaborator: 403 "Only the owner can turn this on". Without it
+  // (an older server) a client says "This server cannot switch to it in a
+  // running chat".
+  'chat-launch-bypass',
+  // GET /api/chat-defaults → { ok, permissionMode, autocompact }; POST the
+  // same with either field → the record (owner only, 403 for a collaborator;
+  // 400 for a value it does not take). permissionMode: '' (Claude Code's own
+  // setting) or default | acceptEdits | plan | auto | dontAsk |
+  // bypassPermissions; autocompact: '' | 'auto' | 100000..1000000. An SSE
+  // 'chat-defaults' event carries the record when it changes. A create with no
+  // permissionMode takes the default (not a collaborator's, a factory's or a
+  // scheduled job's chat), so an older client's launcher gets it too.
+  'chat-defaults',
+  // GET /api/chat-models → { ok, models: [{ id, full, name, description,
+  // efforts, window }], source: 'claude' | 'fallback' }: the account's models
+  // from Claude Code's initialize answer (default and older ones left out),
+  // or the fallback four before any chat has started.
+  'chat-models',
+  // POST /api/ui-sessions/<id>/effort { effort: low|medium|high|xhigh|max }
+  // → { ok, effort, nextTurn? } (400 for another value; nextTurn: true when a
+  // turn is running, Claude Code applies it from its next request). Chats
+  // carry effort and perTurnEffort (true: an effort change keeps the prompt
+  // cache; false after Claude Code fell back) in the snapshot and meta events.
+  // POST .../model answers nextTurn too while working.
+  'chat-effort',
+  // POST /api/ui-sessions/<id>/ultracode { on } → { ok, ultracode,
+  // ultracodeAvailable, nextTurn? }; 409 "Not available on this model" when
+  // the model has none. Chats carry ultracode and ultracodeAvailable (asked
+  // again after a model change). Measured on 2.1.347: switching it keeps the
+  // prompt cache (docs/build/redesign-3.md, 2.7).
+  'chat-ultracode',
+  // POST /api/ui-sessions/<id>/autocompact { window: 'auto' | '' |
+  // 100000..1000000 } → { ok, autocompact, from: 'next-start' }: kept with the
+  // chat (and its parked pane) and given as --autocompact when it next
+  // starts. Crundi never sends /autocompact (it would change the person's
+  // own Claude Code settings for every session). Chats carry autocompact.
+  'chat-autocompact',
+  // Chats carry modelId (the resolved model) and context: { tokens, window,
+  // compactAt } (compactAt: where Claude Code compacts), in the snapshot and
+  // a meta event when it changes; asked after start, each turn's result, a
+  // compaction and a model change, never mid-turn or on a timer.
+  'chat-context',
+  // The state event is { type: 'state', state, since }; snapshot, meta() and
+  // each chat of GET /api/ui-sessions (and the SSE state) carry workingSince
+  // (ms, 0 unless working): the header's "Working 0:42" counts from it.
+  'chat-working-since',
+  // waitingOn: null | { kind, words, code, target, more } in the snapshot, a
+  // meta event when it changes, and each chat of GET /api/ui-sessions: what
+  // the chat has stopped for, in the design's words (src/chat-waiting.js;
+  // kinds permission, question, plan, homepool, pc, task, limit). code is the
+  // end of words a client sets in mono. The needs-input notification says the
+  // same words.
+  'chat-waiting-on',
+  // Every entry carries at (ms): live entries when emitted, history from the
+  // transcript's timestamps, subagents' entries too. The clients' day
+  // markers; history without it (an older server) has no markers.
+  'chat-times',
+  // POST /api/ui-sessions/<id>/icon and /api/terminals/<id>/icon { name,
+  // color } → { ok, icon } (name one of the picker's ids, '' clears it; color
+  // '' as O8 decided; 400 for an unknown one; a collaborator only on their own
+  // chat, 403 otherwise). icon: { name, color } (absent when none) on chats
+  // and terminals in GET /api/ui-sessions, the SSE state (parked panes too),
+  // the snapshot, meta events and the rows of /api/ui-sessions/resumable.
+  // Kept by chat id: a restart, a park and a resume keep it; Claude's renames
+  // never touch it.
+  'chat-icons',
+  // A homepool request made from a chat is an entry in it: { kind:
+  // 'homepool', requestId, req: { kind, name, networks, reason, project },
+  // networks: [{ id, name }], status: 'pending' | 'approved' | 'refused',
+  // decided?: { by: 'chat' | 'settings' | 'approvals', key } }, patched when
+  // decided wherever. POST /api/homepool { action: 'request-decide', by:
+  // 'chat' } records where. GET /api/approvals lists pending ones as source
+  // 'homepool' (sessionId, title, detail); POST /api/approvals { source:
+  // 'homepool', id, approve } decides them, a dismiss refuses. The chat's
+  // waitingOn says "Waiting for you: homepool access".
+  'homepool-in-chat',
+  // A scheduled message added, cancelled, sent or dropped is announced: an SSE
+  // event 'chat-schedule' { projects, chats } to the owner's pages, and a
+  // { type: 'schedule', mine } event in the stream of every live chat of that
+  // project (mine: one of its own changed). A client refreshes its rows on it;
+  // an older server sends neither, so a client also reloads after its own
+  // actions and when a turn ends, as before.
+  'chat-schedule-events',
+  // An ended chat's snapshot carries exitCode (a number, or null when the
+  // process gave none), so the transcript says "This chat's Claude has ended
+  // (code 1)" after a reload as well as on the exit event's own code.
+  'chat-exit-code',
+  // The phones' live cards (the silent 'state' push and GET
+  // /api/push/mobile/states) carry the chat's own icon (chat.icon: { name,
+  // color }) and what it waits on (chat.waitingOn, as the chat has it), both
+  // absent when there is none; a change of either sends the card again. A
+  // working chat waiting on the owner (homepool, a PC) is sent as needs-input.
+  'live-card-waiting-on',
+  // A chat's title changing (a rename by anyone, a title Claude gave it, or
+  // one given back) is also a { type: 'meta', title, titleBy, long? } event in
+  // that chat's stream, so a page showing only this chat follows it; an older
+  // server sends none and the page keeps the title it loaded with.
+  'chat-rename-meta',
+  // GET /api/homepool names the chat of each request, and of each key for
+  // one chat, as chatTitle (its long title, else its title), while the server
+  // knows that chat; absent otherwise. Settings › Homepool shows it in place
+  // of the chat's id; an older server has no chatTitle and the id stays.
+  'homepool-chat-title',
 ]);
 
 const KINDS = new Set(Object.keys(MIN_CLIENT));

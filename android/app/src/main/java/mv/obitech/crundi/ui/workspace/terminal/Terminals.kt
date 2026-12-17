@@ -56,6 +56,7 @@ import mv.obitech.crundi.ui.components.errorText
 import mv.obitech.crundi.ui.nav.LocalNavigator
 import mv.obitech.crundi.ui.shell.LocalAppServices
 import mv.obitech.crundi.ui.theme.CrundiColors
+import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.theme.DsDimens
 import mv.obitech.crundi.ui.workbench.DropKind
 import mv.obitech.crundi.ui.workbench.LocalPane
@@ -140,7 +141,8 @@ fun TerminalScreen(
     startAtTop: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier.fillMaxSize().background(CrundiColors.BgPrimary).then(if (inPane) Modifier else Modifier.imePadding())) {
+    // On --bg0, the web's terminal (its TERM_BG): the output and, on the phone, the input at its foot (Issue 9).
+    Column(modifier.fillMaxSize().background(DsColors.Bg0).then(if (inPane) Modifier else Modifier.imePadding())) {
         if (!inPane) TopBar(ui.title, subtitle = ui.subtitle, onBack = onBack) {
             StateDot(ui.dot)
             CrundiIconButton("minus", { onFont(-1) }, contentDescription = "Smaller text", size = 16.dp)

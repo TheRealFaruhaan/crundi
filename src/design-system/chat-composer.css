@@ -1,0 +1,135 @@
+/* The chat panel's composer (docs/build/redesign-3.md, 3.3 to 3.6): what waits above the field, the field in a
+   ds-composer, its bar, the recorder, and the composer's menus. Region C of app/vendor/claude-chat.js. Joined
+   after chat-log.css in CHAT_CSS (src/design-system.js). The shared parts (ds-composer, ds-pill, ds-ib, ds-split,
+   ds-ctx, ds-keys-tg, ds-rec, ds-alert, ds-menu, ds-sheet, ds-pop, ds-row) are ds.css's; this file only places
+   them and draws the composer's own pieces, on the tokens. Nothing here runs on a clock: no endless animation. */
+.cc-composer{flex:none;min-width:0;padding:0 var(--s-2) var(--s-2);background:none}
+/* hidden means hidden, also on the shared pieces that set their own display */
+.cc-composer [hidden],.cc-choices [hidden]{display:none!important}
+/* In any panel wider than the column (the compact page, a full-screen panel, a wide workbench panel): what waits
+   above the field (the wait line among it) and the composer stand in the log's centred column of 820
+   (chat-log.css), the field's edges on the text's (F26). */
+.cc-root>.cc-above,.cc-root>.cc-composer{box-sizing:border-box;width:100%;max-width:calc(820px + var(--s-2) * 2);margin-left:auto;margin-right:auto}
+
+/* ─── Above the field, in this order: queue, scheduled rows, voice line, uploads, alert line (3.3.1) ─── */
+.cc-above{display:flex;flex-direction:column;min-width:0}
+/* each shown piece keeps 4 from the next and from the field; a hidden one takes no room */
+.cc-above>*{margin-bottom:var(--s-1)}
+.cc-queues,.cc-srows,.cc-ups{display:flex;flex-direction:column;gap:var(--s-1);min-width:0}
+.cc-queues:empty{display:none}
+
+/* The queue drawer (3.3.4): --bg2 rows, radius 8. */
+.cc-queue{box-sizing:border-box;min-width:0;padding:var(--s-2) var(--s-3);border-radius:var(--r-ctl);background:var(--bg2);color:var(--t2);cursor:pointer}
+@media (hover:hover){.cc-queue:hover{background:var(--bg3)}}
+.cc-queue:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.cc-queue-head{font-size:12px;line-height:1.5;color:var(--t3)}
+.cc-queue-head b{font-weight:500;color:var(--t1)}
+.cc-queue-body{margin-top:var(--s-1);white-space:pre-wrap;overflow-wrap:anywhere;font-size:calc(12.5px*var(--cc-fs,1));line-height:1.5;color:var(--t2);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;line-clamp:4;overflow:hidden}
+.cc-queue-hint{margin-top:var(--s-1);font-size:12px;line-height:1.5;color:var(--t3)}
+.cc-queue.sent{cursor:default}
+.cc-queue.sent.recallable{cursor:pointer}
+.cc-queue.sent .cc-queue-head b{color:var(--t2)}
+.cc-queue[aria-disabled="true"]{cursor:default}
+
+/* Scheduled rows (3.5, D9): dashed, 32 high, radius 8. */
+.cc-srow{box-sizing:border-box;display:flex;align-items:center;gap:var(--s-2);min-width:0;height:32px;padding:0 var(--s-1) 0 var(--s-3);border:1px dashed var(--line-2);border-radius:var(--r-ctl);color:var(--t2)}
+.cc-srow>.ic{flex:none;width:13px;height:13px;color:var(--t3)}
+.cc-srow__when{flex:none;font-size:12px;color:var(--t2);white-space:nowrap}
+.cc-srow__t{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;color:var(--t2)}
+.cc-srow>.ds-ib{flex:none}
+.cc-srow__more{align-self:flex-start;margin:0 0 0 var(--s-2);padding:0 var(--s-1);border:0;border-radius:var(--r-ctl);background:none;color:var(--t2);font:inherit;font-size:12px;line-height:24px;cursor:pointer}
+@media (hover:hover){.cc-srow__more:hover{color:var(--t1)}}
+.cc-srow__more:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* The voice line (3.3.5): what is heard live, a notice, or "Switch to this chat?". The dot is still. */
+.cc-vline{display:none;align-items:center;gap:var(--s-2);min-width:0;min-height:24px;font-size:12.5px;color:var(--t2)}
+.cc-vline.on{display:flex}
+.cc-vline-dot{flex:none;background:var(--cru-listen,var(--accent))}
+.cc-vline.speaking .cc-vline-dot{background:var(--t2)}
+.cc-vline.note .cc-vline-dot,.cc-vline.ask .cc-vline-dot{background:var(--warn)}
+.cc-vline.err{color:var(--bad)}
+.cc-vline.err .cc-vline-dot{display:none}
+.cc-vline-t{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cc-vline-t.idle{color:var(--t3)}
+.cc-vline-ask{display:none;flex:none;gap:var(--s-1)}
+.cc-vline.ask .cc-vline-ask{display:inline-flex}
+
+/* Upload progress (3.3.6): name, a bar 4 high (the meter's track), percent mono. */
+.cc-up{display:flex;align-items:center;gap:var(--s-2);min-width:0;height:24px;padding:0 var(--s-3)}
+.cc-up__name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--t2)}
+.cc-up__bar{position:relative;flex:2 1 0;min-width:40px;height:4px;border-radius:2px;background:var(--bg3);overflow:hidden}
+.cc-up__fill{position:absolute;top:0;bottom:0;left:0;width:0;border-radius:2px;background:var(--t2)}
+.cc-up__pct{flex:none;min-width:4ch;text-align:right;font:400 12px/1 var(--mono);font-variant-numeric:tabular-nums;color:var(--t3)}
+.cc-alert{min-width:0}
+
+/* ─── The field and its bar (3.3.1) ─── */
+.cc-wrap{position:relative;min-width:0}
+.cc-inrow{padding:var(--s-2)}
+.cc-input{min-height:36px;font-size:calc(13px*var(--cc-fs,1));line-height:1.5}
+.cc-input:disabled{cursor:default}
+@media (max-width:640px){.cc-input{font-size:calc(15px*var(--cc-fs,1))}}
+.cc-bar{gap:var(--s-1);min-width:0;margin-top:var(--s-1)}
+.cc-grow{flex:1 1 0;min-width:0}
+
+/* The permission pill: icon, label (its short label under a composer of 502, as the context meter folds, and on
+   the phone), chevron. Bypass is --bad. */
+.cc-mode{flex:none}
+.cc-mode.is-bypass>.ic:first-child{color:var(--bad)}
+.cc-pill-s{display:none}
+@container cc-bar (max-width:483px){.cc-pill-l{display:none}.cc-pill-s{display:inline}}
+@media (max-width:640px){.cc-pill-l{display:none}.cc-pill-s{display:inline}}
+/* The model pill gives way last: its name ends in an ellipsis. */
+.cc-model{flex:0 1 auto;min-width:36px}
+.cc-mn{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* The phone's homes: the context meter is a row in the panel's sheet, the send-key toggle a row too. */
+@media (max-width:640px){.cc-bar>.ds-ctx,.cc-bar>.ds-keys-tg{display:none}}
+/* Folds by the composer's own width (1.3; ds.css folds the toggle under 588 and the meter under 502): the model's
+   family alone under 367, the permission pill's icon alone under 345, the model pill's chevron under 318. The
+   query sees the composer's content box (18 narrower), so each is written as C - 19, as in ds.css. */
+@container cc-bar (max-width:348px){.cc-mv{display:none}}
+@container cc-bar (max-width:326px){.cc-mode .cc-pill-l,.cc-mode .cc-pill-s{display:none!important}}
+@container cc-bar (max-width:299px){.cc-model>.ds-pill__chev{display:none}}
+
+/* Stop: the first press arms it for 3 s, "Sure?" on --bad-dim (the shared armed look). */
+.cc-stop.is-armed{width:auto;padding:0 var(--s-2);background:var(--bad-dim);color:var(--bad);font:500 12px/1 var(--sans)}
+/* Send's spoken name, under its icon (Region K writes it as before) */
+.cc-send{position:relative}
+.cc-send__say{position:absolute;inset:0;opacity:0;overflow:hidden;pointer-events:none;font-size:0}
+
+/* ─── The recorder (3.3.5): in the field's place while voice listens ─── */
+.cc-inrow.is-rec{padding-top:var(--s-1)}
+/* The heard words follow the bars (as Android draws them): the box is as wide as the words, up to the room left,
+   and a longer line is cut from its start (packed to the end, it overflows at the start). Cancel and Done stay
+   at the right edge. */
+.cc-recbox .ds-rec__words{flex:0 1 auto}
+.cc-recbox .ds-rec__words>span{flex:none;white-space:nowrap}
+.cc-recbox .cc-rec__x{margin-left:auto}
+.cc-recbox .ds-rec__words.is-idle{color:var(--t3)}
+.cc-recbox.is-cancel .ds-rec__bar{background:var(--bad)}
+.cc-rec__x.is-hover{background:var(--bad-dim);color:var(--bad)}
+.cc-mic{touch-action:none;-webkit-user-select:none;user-select:none}
+
+/* ─── The slash list (3.3.3): a ds-menu above the field ─── */
+.cc-slash{position:absolute;top:auto;bottom:100%;left:0;right:0;width:auto;max-width:none;max-height:240px;margin-bottom:var(--s-1);overflow-y:auto;z-index:20}
+.cc-slash__it .ds-mi__title{font-family:var(--mono)}
+
+/* ─── The composer's menus and sheets (3.4 to 3.6) ─── */
+.cc-tick0{flex:none;width:16px}
+/* A sheet's title and its one-line description are one group, as the menu's are (F23): nothing between them. */
+.cc-choices>.ds-sheet__title.cc-ch__tt{padding-bottom:0}
+.cc-choices>.ds-sheet__title+.ds-sheet__info{padding-top:0}
+.cc-ch__t{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cc-choices .ds-sheet__row>.ds-switch,.cc-choices .ds-mi>.ds-switch{flex:none;align-self:center}
+
+/* "Pick a date and time" (3.5) */
+.cc-pick__body{display:flex;flex-direction:column;gap:var(--s-2)}
+.cc-pick__acts{display:flex;justify-content:flex-end;gap:var(--s-2);margin-top:var(--s-1)}
+.cc-pick__why{min-height:0;font-size:12px;line-height:1.5;color:var(--bad)}
+.cc-pick__why:empty{display:none}
+/* Scheduled messages, the project's list (3.5) */
+.cc-slist__body{max-height:min(420px,60vh);overflow-y:auto}
+.cc-slist__main{cursor:default}
+/* Pick a date and time: the field's own leading icon is the one icon (the browser's picker opens on a press). */
+.cc-pick__d::-webkit-calendar-picker-indicator{display:none}
+/* The list's time: words in the body face, its figures mono (ds-mono inside), as the rows above the field. */
+.cc-slist__time{font-family:var(--sans)}

@@ -217,7 +217,7 @@ class DsShellComponentsTest {
             }
         }
         compose.onNodeWithTag("head").assertHeightIsEqualTo(DsDimens.PhPhone)
-        compose.onNodeWithContentDescription("Panel options").assertIsDisplayed()
+        compose.onNodeWithContentDescription("More").assertIsDisplayed()
         compose.onNodeWithContentDescription("Close").assertIsDisplayed()
         compose.onAllNodesWithContentDescription("Pin size and position").assertCountEquals(0)
         compose.onAllNodesWithContentDescription("Full screen").assertCountEquals(0)

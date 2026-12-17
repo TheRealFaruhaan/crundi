@@ -55,10 +55,12 @@ class Shell2BubbleScreens : ScreenshotTest() {
 
     @Test fun theSheetIsQ20sOneList() {
         var px = 13
-        assertEquals(
-            listOf("Show the plan", "Secrets for this chat", "Text size", "Rename", "Let Claude name it", "Bring changes back", "Ask on the side", "Stop Claude", "Open in Crundi", "Put the bubble away", "Put away", "Close chat"),
-            chatMenuRows(everything(), noChat, { px }, { px = it }).map { it.label },
-        )
+        val q20 = listOf("Show the plan", "Secrets for this chat", "Text size", "Rename", "Let Claude name it", "Bring changes back", "Ask on the side", "Stop Claude", "Open in Crundi", "Put the bubble away", "Put away", "Close chat")
+        val all = chatMenuRows(everything(), noChat, { px }, { px = it }).map { it.label }
+        assertEquals(q20, all.filter { it in q20 })
+        // Build spec 3's 3.8 adds Scheduled messages and Enter sends between Text size and Rename.
+        assertEquals(listOf("Text size", "Scheduled messages", "Enter sends", "Rename"), all.filter { it in setOf("Text size", "Scheduled messages", "Enter sends", "Rename") })
+        assertEquals(all.indexOf("Text size") + 1, all.indexOf("Scheduled messages"))
         // Text size, as the compact page's: "13 px", opening A− Smaller, A+ Larger, Reset to 13 px.
         val size = chatMenuRows(everything(), noChat, { px }, { px = it }).first { it.label == "Text size" }
         assertEquals("13 px", size.value)

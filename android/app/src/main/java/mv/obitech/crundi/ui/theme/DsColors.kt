@@ -125,4 +125,29 @@ object DsColors {
     val UsageChartAxis = Color.White.copy(alpha = .4f)
     val UsageChartNow = Color.White.copy(alpha = .32f)
     val UsageChartNowText = Color.White.copy(alpha = .5f)
+
+    // ─── The chat panel's shared pieces (phase 3; build spec 3, 1.1). ───
+
+    /** The context meter: its track --bg3, its fill --t2 (--warn past CtxHeavyTokens), the auto-compact tick --t2, the figure --t3. */
+    val CtxTrack = Bg3
+    val CtxFill = T2
+    val CtxHeavy = Warn
+    val CtxTick = T2
+    /** The wait line: a --warn dot in a ring of --warn at 40%, the words in --warn. */
+    val WaitRing = Warn.copy(alpha = .4f)
+    /** The pull hint's ring: drawn in --accent over a --line-2 track. */
+    val PullRing = Accent
+    val PullTrack = Line2
+    /**
+     * A chat icon's tints (build spec 3, O8), only if the owner takes them; with none chosen the icon is in the
+     * text's own colour. None of these is a status colour.
+     */
+    val ChatTints: Map<String, Color> = mapOf(
+        "indigo" to Color(0xFF8B8EF5),
+        "sky" to Color(0xFF38BDF8),
+        "violet" to Color(0xFFC084FC),
+        "teal" to Color(0xFF2DD4BF),
+        "rose" to Color(0xFFF472B6),
+        "slate" to Color(0xFFA2A4AC),
+    )
 }

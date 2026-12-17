@@ -105,7 +105,7 @@
   function ago(t) { return t ? dur(Date.now() - t) + ' ago' : 'never'; }
   function day(t) { try { return new Date(t).toLocaleString(); } catch (e) { return ''; } }
 
-  var KIND = { chat: 'Chat', project: 'Project', software: 'Software' };
+  var KIND = { chat: 'Chat', project: 'Project', software: 'Software', browser: 'Browsing' };
 
   function mount(el, opts) {
     if (!document.getElementById(STYLE_ID)) {
@@ -287,7 +287,7 @@
     }
 
     function whoOf(k) {
-      if (k.kind === 'chat') return 'chat ' + esc(String(k.chatId).slice(0, 8)) + (k.project ? ' in ' + esc(k.project) : '');
+      if (k.kind === 'chat') return chatName(k, true) + (k.project ? ' in ' + esc(k.project) : '');
       if (k.kind === 'project') return 'every chat of ' + esc(k.project);
       return 'software';
     }
@@ -329,6 +329,19 @@
 
     function code(s) { return '<div class="hp-code">' + esc(s) + '</div><div class="hp-btns" style="margin-top:0"><button class="hp-btn" data-hp="copy" data-text="' + esc(s) + '">' + icon('copy') + 'Copy</button></div>'; }
 
+    // Where a request was answered (capability 'homepool-in-chat'): its card in the chat, here, or the list of
+    // things waiting on you. A request answered before the server kept that says only when.
+    var ANSWERED_IN = { chat: 'in the chat', settings: 'here', approvals: 'in Things waiting on you' };
+    function answeredWhere(r) {
+      var where = ANSWERED_IN[r.decidedBy] || '';
+      if (!where && !r.decidedAt) return '';
+      return '. ' + (r.status === 'approved' ? 'Approved' : 'Refused') + (where ? ' ' + where : '') + (r.decidedAt ? ', ' + ago(r.decidedAt) : '');
+    }
+
+    // A chat by its title ('homepool-chat-title', F72), or by its id where the server does not know it (an ended
+    // chat, an older server).
+    function chatName(x, bare) { return x.chatTitle ? (bare ? '' : 'the chat ') + '\u201c' + esc(x.chatTitle) + '\u201d' : 'chat ' + esc(String(x.chatId || '').slice(0, 8)); }
+
     function renderRequests(d) {
       var rs = d.requests || [];
       if (!rs.length) return '<div class="hp-quiet">No requests. A chat asks with the MCP tool homepool_request, and nothing is made until you approve it here.</div>';
@@ -337,7 +350,8 @@
         var nets = (r.networks || []).map(function (n) { return '<span class="hp-chip">' + esc(netName(n)) + '</span>'; }).join(' ');
         return '<div class="hp-card' + (pend ? '' : ' hp-dim') + '"><div class="hd"><span class="t">' + esc(KIND[r.kind] || r.kind) + (r.name ? ' "' + esc(r.name) + '"' : '') + '</span>' + nets
           + '<span class="hp-chip' + (pend ? ' warn' : r.status === 'approved' ? ' ok' : ' bad') + '">' + esc(r.status) + '</span></div>'
-          + '<div class="bd"><div class="meta" style="font-size:.76rem;line-height:1.55">From chat ' + esc(String(r.chatId).slice(0, 8)) + (r.project ? ' in ' + esc(r.project) : '') + ', ' + ago(r.createdAt) + '</div>'
+          + '<div class="bd"><div class="meta" style="font-size:.76rem;line-height:1.55">From ' + chatName(r) + (r.project ? ' in ' + esc(r.project) : '') + ', ' + ago(r.createdAt)
+          + (pend ? '' : answeredWhere(r)) + '</div>'
           + (r.reason ? '<div style="font-size:.82rem;margin:6px 0;line-height:1.5">' + esc(r.reason) + '</div>' : '')
           + (pend ? '<div class="hp-btns"><button class="hp-btn primary" data-hp="req-approve" data-id="' + esc(r.id) + '">' + icon('check') + 'Approve</button>'
             + '<button class="hp-btn" data-hp="req-change" data-id="' + esc(r.id) + '">Change and approve</button>'

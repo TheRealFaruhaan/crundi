@@ -57,7 +57,7 @@ class ChatSecretsScreens : ScreenshotTest() {
     @Test fun dialog() = shoot("chats-secrets-dialog") {
         Over {
             ChatSecretsCard(
-                ChatSecretsForm(grants = grants, secrets = secrets, chosen = listOf("s3"), pins = mapOf("s3" to "4829"), duration = "8h"),
+                ChatSecretsForm(grants = grants, secrets = secrets, chosen = listOf("s3"), pins = mapOf("s3" to "4829"), duration = "8h", adding = true),
                 now, ChatSecretsActions(),
             )
         }
@@ -69,7 +69,7 @@ class ChatSecretsScreens : ScreenshotTest() {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             Box(Modifier.height(560.dp)) {
                 SheetOverlay({}) {
-                    ChatSecretsCard(ChatSecretsForm(secrets = many, chosen = listOf("m2", "m3"), pins = mapOf("m2" to "123456", "m3" to "654321"), duration = "1h"), now, ChatSecretsActions())
+                    ChatSecretsCard(ChatSecretsForm(secrets = many, chosen = listOf("m2", "m3"), pins = mapOf("m2" to "123456", "m3" to "654321"), duration = "1h", adding = true), now, ChatSecretsActions())
                 }
             }
         }
@@ -78,7 +78,7 @@ class ChatSecretsScreens : ScreenshotTest() {
     @Test fun dialogWrongPin() = shoot("chats-secrets-dialog-wrong-pin") {
         Over {
             ChatSecretsCard(
-                ChatSecretsForm(secrets = secrets, chosen = listOf("s3", "s4"), pins = mapOf("s4" to "120394"), bad = "s3", duration = "chat", error = "CLOUDFLARE_API_TOKEN: Incorrect PIN"),
+                ChatSecretsForm(secrets = secrets, chosen = listOf("s3", "s4"), pins = mapOf("s4" to "120394"), bad = "s3", duration = "chat", error = "CLOUDFLARE_API_TOKEN: Incorrect PIN", adding = true),
                 now, ChatSecretsActions(),
             )
         }

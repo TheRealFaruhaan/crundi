@@ -92,6 +92,26 @@ class WorkbenchRestTest : LiveScreenshotTest() {
         assertFalse(launchers.contains("rememberHeroMotion") || launchers.contains("caretAlpha"))
     }
 
+    /**
+     * The chat at rest (build spec 3, 3.11): no endless animation in its header, sheet, lists or log; the
+     * header's timer ticks only while it is composed (a working chat whose header shows) and stands still
+     * in a picture; an agent's running time ticks only while its row runs and is drawn; the secrets'
+     * times are worked out when they open, with no refresh loop; the pull hint is drawn from the finger only.
+     */
+    @Test
+    fun theChatDrawsNothingAtRest() {
+        val root = listOf("src/main/java/mv/obitech/crundi/ui", "app/src/main/java/mv/obitech/crundi/ui").map(::File).first { it.isDirectory }
+        val read = { name: String -> File(root, name).readText().replace("\r\n", "\n") }
+        val chat = listOf("chats/Chat.kt", "chats/ChatAgents.kt", "chats/ChatSecrets.kt", "chats/ChatPull.kt", "chats/ChatMenu.kt", "chats/ChatHeads.kt", "ds/DsChat.kt").associateWith(read)
+        for ((name, text) in chat) for (b in listOf("rememberInfiniteTransition", "infiniteRepeatable")) assertFalse("$name has an endless animation ($b)", text.contains(b))
+        assertFalse("the secrets refresh themselves while open", chat.getValue("chats/ChatSecrets.kt").contains("while (true)"))
+        assertTrue(chat.getValue("chats/ChatAgents.kt").hasCode("if (run && !LocalInspectionMode.current) LaunchedEffect(a.toolUseId)"))
+        assertTrue(chat.getValue("chats/Chat.kt").hasCode("if (head.timer && c.workingSince > 0) DsWorkTimer(c.workingSince)"))
+        assertTrue(chat.getValue("chats/Chat.kt").hasCode("val ring = LocalChatPullPreview.current ?: pull.progress") && chat.getValue("chats/Chat.kt").hasCode("if (ring > 0f)"))
+        assertTrue(chat.getValue("ds/DsChat.kt").hasCode("if (!LocalInspectionMode.current) {"))
+        assertTrue(chat.getValue("chats/ChatPull.kt").hasCode("if (still()) pulled = 0f"))
+    }
+
     private companion object {
         /** About one go in a hundred lost a pane: this many goes miss that less than one time in seven. */
         const val GOES = 200

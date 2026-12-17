@@ -59,7 +59,7 @@ class ChatPaneScreens : ScreenshotTest() {
     @Test fun scheduleClosed() = still("chats-schedule-closed") { InPane(ChatUi(FakeApi.chat(0), pane = pane, schedule = ScheduleUi(loaded = true))) }
 
     @Test fun scheduleOpen() = still("chats-schedule-open") {
-        InPane(ChatUi(FakeApi.chat(0), pane = pane, draft = "Run the tests again", schedule = ScheduleUi(open = true, loaded = true, text = "Run the tests again", items = queued)))
+        InPane(ChatUi(FakeApi.chat(0), pane = pane, draft = "Run the tests again", schedule = ScheduleUi(open = true, loaded = true, items = queued)))
     }
 
     @Test fun scheduleQueued() = still("chats-schedule-queued") { InPane(ChatUi(FakeApi.chat(0), pane = pane, schedule = ScheduleUi(loaded = true, items = queued))) }

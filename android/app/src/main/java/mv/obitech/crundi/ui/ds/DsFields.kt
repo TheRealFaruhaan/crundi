@@ -1,5 +1,12 @@
 package mv.obitech.crundi.ui.ds
 
+import android.net.Uri
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.content.MediaType
+import androidx.compose.foundation.content.consume
+import androidx.compose.foundation.content.contentReceiver
+import androidx.compose.foundation.content.hasMediaType
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -16,6 +23,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.KeyboardActionHandler
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -128,19 +137,9 @@ fun DsComposerField(
     bar: @Composable RowScope.() -> Unit = {},
 ) {
     val src = dsSource(interactionSource)
-    val focused by src.collectIsFocusedAsState()
     val able = dsEnabled(enabled)
     val tallest = (LocalConfiguration.current.screenHeightDp * maxShare).dp.coerceAtLeast(minText)
-    Column(
-        modifier
-            .alpha(dsFade(enabled))
-            .dsFocusRing(focused && able, DsDimens.ShapeComposer)
-            .background(DsColors.Bg2, DsDimens.ShapeComposer)
-            .border(DsDimens.Hairline, DsColors.Line2, DsDimens.ShapeComposer)
-            // The hairline lies outside the padding on all four sides, as on the web.
-            .padding(DsDimens.Hairline)
-            .padding(PaddingValues(start = DsDimens.ComposerPadStart, top = DsDimens.ComposerPadTop, end = DsDimens.ComposerPadEnd, bottom = DsDimens.ComposerPadBottom)),
-    ) {
+    ComposerBox(modifier, src, enabled, bar) {
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
@@ -158,6 +157,76 @@ fun DsComposerField(
                 }
             },
         )
+    }
+}
+
+/**
+ * The composer over a [TextFieldState] (the chat's box): the same look as the
+ * other, and it can take pictures (build spec 3, 3.3.2): `onImages` gets the
+ * addresses of pictures the keyboard puts in (its picture or GIF picker) or a
+ * paste brings, to upload as attachments. Null takes none. Only a field over a
+ * state can be offered them by the keyboard. `onKeyboardAction` is the
+ * keyboard's action key (Send, when Enter sends).
+ */
+@Composable
+fun DsComposerField(
+    state: TextFieldState,
+    modifier: Modifier = Modifier,
+    placeholder: String = "",
+    enabled: Boolean = true,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    onKeyboardAction: KeyboardActionHandler? = null,
+    interactionSource: MutableInteractionSource? = null,
+    minText: Dp = DsDimens.ComposerMinText,
+    maxShare: Float = DsDimens.ComposerMaxShare,
+    onImages: ((List<Uri>) -> Unit)? = null,
+    /** Drawn in the field's place while it is given (the recorder, 3.3.5): the box and its bar stay where they are. */
+    inPlace: (@Composable () -> Unit)? = null,
+    bar: @Composable RowScope.() -> Unit = {},
+) {
+    val src = dsSource(interactionSource)
+    val able = dsEnabled(enabled)
+    val tallest = (LocalConfiguration.current.screenHeightDp * maxShare).dp.coerceAtLeast(minText)
+    ComposerBox(modifier, src, enabled, bar) {
+        if (inPlace != null) {
+            Box(Modifier.fillMaxWidth().heightIn(min = maxOf(minText, DsDimens.RecH)), contentAlignment = Alignment.CenterStart) { inPlace() }
+            return@ComposerBox
+        }
+        BasicTextField(
+            state = state,
+            enabled = able,
+            textStyle = DsType.Body,
+            cursorBrush = SolidColor(DsColors.T1),
+            keyboardOptions = keyboardOptions,
+            onKeyboardAction = onKeyboardAction,
+            interactionSource = src,
+            modifier = Modifier.fillMaxWidth().heightIn(min = minText, max = tallest).then(if (onImages != null) Modifier.dsImageReceiver(onImages) else Modifier),
+            decorator = { inner ->
+                Box {
+                    if (state.text.isEmpty()) Text(placeholder, style = DsType.Body.copy(color = DsColors.T3), maxLines = 1)
+                    inner()
+                }
+            },
+        )
+    }
+}
+
+/** The composer's box round its field, and the tools row under it. */
+@Composable
+private fun ComposerBox(modifier: Modifier, src: MutableInteractionSource, enabled: Boolean, bar: @Composable RowScope.() -> Unit, field: @Composable () -> Unit) {
+    val focused by src.collectIsFocusedAsState()
+    val able = dsEnabled(enabled)
+    Column(
+        modifier
+            .alpha(dsFade(enabled))
+            .dsFocusRing(focused && able, DsDimens.ShapeComposer)
+            .background(DsColors.Bg2, DsDimens.ShapeComposer)
+            .border(DsDimens.Hairline, DsColors.Line2, DsDimens.ShapeComposer)
+            // The hairline lies outside the padding on all four sides, as on the web.
+            .padding(DsDimens.Hairline)
+            .padding(PaddingValues(start = DsDimens.ComposerPadStart, top = DsDimens.ComposerPadTop, end = DsDimens.ComposerPadEnd, bottom = DsDimens.ComposerPadBottom)),
+    ) {
+        field()
         CompositionLocalProvider(LocalDsEnabled provides able) {
             Row(
                 Modifier.fillMaxWidth(),
@@ -166,5 +235,19 @@ fun DsComposerField(
                 content = bar,
             )
         }
+    }
+}
+
+/** Takes pictures the keyboard puts in (or a paste) and hands their addresses to [onImages]; anything else goes on as text. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Modifier.dsImageReceiver(onImages: (List<Uri>) -> Unit): Modifier {
+    val take by rememberUpdatedState(onImages)
+    return contentReceiver { content ->
+        if (!content.hasMediaType(MediaType.Image)) return@contentReceiver content
+        val got = ArrayList<Uri>()
+        val rest = content.consume { item -> item.uri?.let { got += it; true } ?: false }
+        if (got.isNotEmpty()) take(got)
+        rest
     }
 }

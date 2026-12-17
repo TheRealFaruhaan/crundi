@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -81,14 +80,14 @@ fun bytes(n: Long): String = when {
 
 fun tokens(n: Long): String = if (n >= 1000) "%.1fk".format(n / 1000.0) else n.toString()
 
-/** The chat's little spinner (.cc-spin). */
+/**
+ * The chat's little spinner: the design system's (DsSpinner) at [size]. It
+ * turns only while it is drawn, which is only while what it waits on lasts,
+ * and is still under reduced motion and in pictures.
+ */
 @Composable
 fun Spinner(size: Dp = 10.dp) {
-    // Still in inspection mode (screenshot tests): a spinning one never lets Robolectric go idle.
-    if (androidx.compose.ui.platform.LocalInspectionMode.current)
-        CircularProgressIndicator(progress = { 0.3f }, color = CrundiColors.Accent, trackColor = CrundiColors.Border, strokeWidth = 1.5.dp, modifier = Modifier.size(size))
-    else
-        CircularProgressIndicator(color = CrundiColors.Accent, trackColor = CrundiColors.Border, strokeWidth = 1.5.dp, modifier = Modifier.size(size))
+    mv.obitech.crundi.ui.ds.DsSpinner(Modifier.size(size))
 }
 
 /** A filled dot, as .cc-dot-ok / .cc-dot-err. */

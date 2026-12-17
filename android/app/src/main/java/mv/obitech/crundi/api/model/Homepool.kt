@@ -97,6 +97,8 @@ data class HpKey(
     val kind: String = "software",
     val name: String = "",
     val chatId: String = "",
+    /** The chat's title while the server knows it (capability "homepool-chat-title"); "" otherwise. */
+    val chatTitle: String = "",
     val project: String = "",
     val networks: List<String> = emptyList(),
     val fallbackToServer: Boolean = false,
@@ -126,6 +128,8 @@ data class HpRequest(
     val id: String,
     val status: String = "pending",
     val chatId: String = "",
+    /** The chat's title while the server knows it (capability "homepool-chat-title"); "" otherwise. */
+    val chatTitle: String = "",
     val project: String = "",
     val kind: String = "chat",
     val name: String = "",
@@ -134,6 +138,8 @@ data class HpRequest(
     val createdAt: Long = 0,
     val decidedAt: Long = 0,
     val keyId: String = "",
+    /** Where it was answered (capability "homepool-in-chat"): chat, settings or approvals; "" while pending or from an older server. */
+    val decidedBy: String = "",
 ) {
     val pending: Boolean get() = status == "pending"
 }

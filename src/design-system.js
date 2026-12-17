@@ -74,3 +74,28 @@ export const DS_CSS = fontFaceCss() + '\n' + DS_COMPONENT_CSS;
  * line endings. Only the main page carries it, once, directly after DS_CSS (docs/build/redesign-2.md, Q15).
  */
 export const SHELL_CSS = readFileSync(join(here, 'design-system', 'shell.css'), 'utf8').replace(/\r\n/g, '\n');
+
+/** The chat's three stylesheets, in the order they are joined (docs/build/redesign-3.md, D1). */
+export const CHAT_CSS_FILES = Object.freeze(['chat-log.css', 'chat-composer.css', 'chat-agents.css']);
+
+/**
+ * The chat panel's stylesheet (cc-… classes): the transcript and cards, the composer, the agents and commands,
+ * each file as it is on disk with Unix line endings. It used to be a string array injected by
+ * app/vendor/claude-chat.js at mount time; now every page that mounts the chat carries it in its own <style>:
+ * the main page directly after SHELL_CSS, the compact chat page after DS_CSS.
+ */
+export const CHAT_CSS = CHAT_CSS_FILES.map((f) => readFileSync(join(here, 'design-system', f), 'utf8').replace(/\r\n/g, '\n')).join('\n');
+
+/**
+ * /vendor/crundi-icons.js: the one icon set (the main page's ICON_PATHS, read out by style-page.js
+ * iconPathsFromPage) as a script that sets window.CRUNDI_ICONS, so a vendor script (the chat body,
+ * crundi-ds.js's ic()) draws the same flat icons as the page. Both pages load it before crundi-ds.js
+ * (docs/build/redesign-3.md, D3). Built once per page build; the names and paths are plain strings.
+ * @param {Record<string, string>} icons name -> the SVG's inner markup
+ */
+export function iconsScript(icons) {
+  const sorted = {};
+  for (const k of Object.keys(icons || {}).sort()) sorted[k] = String(icons[k]);
+  return '/* The flat icon set (ICON_PATHS of the main page), served by Crundi as /vendor/crundi-icons.js. */\n'
+    + 'window.CRUNDI_ICONS = ' + JSON.stringify(sorted) + ';\n';
+}

@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.theme.DsDimens
@@ -69,14 +70,22 @@ val DsKeyGroups: List<List<DsKey>> = listOf(
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun DsKeyTray(onKey: (String) -> Unit, modifier: Modifier = Modifier, groups: List<List<DsKey>> = DsKeyGroups) {
+fun DsKeyTray(
+    onKey: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    groups: List<List<DsKey>> = DsKeyGroups,
+    /** The tray's own padding: 8, or none inside a terminal's foot, whose 8 it sits in (the web's .shl-tin__keys). */
+    padding: Dp = DsDimens.KeyTrayPad,
+    /** Each group on rows of its own (a terminal's foot on the phone: the web's .ds-keys__grp at 100% under 641). */
+    groupRows: Boolean = false,
+) {
     FlowRow(
-        modifier.fillMaxWidth().background(DsColors.Bg1).padding(DsDimens.KeyTrayPad),
+        modifier.fillMaxWidth().background(DsColors.Bg1).padding(padding),
         horizontalArrangement = Arrangement.spacedBy(DsDimens.KeyGroupGap),
         verticalArrangement = Arrangement.spacedBy(DsDimens.KeyGroupGap),
     ) {
         for (g in groups) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(DsDimens.KeyGap), verticalArrangement = Arrangement.spacedBy(DsDimens.KeyGap)) {
+            FlowRow(if (groupRows) Modifier.fillMaxWidth() else Modifier, horizontalArrangement = Arrangement.spacedBy(DsDimens.KeyGap), verticalArrangement = Arrangement.spacedBy(DsDimens.KeyGap)) {
                 for (k in g) DsTrayKey(k, { onKey(k.send) })
             }
         }

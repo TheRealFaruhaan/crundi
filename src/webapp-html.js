@@ -9,7 +9,7 @@
 import { statSync } from 'fs';
 import { join, dirname } from 'path';
 import { miniSvg, headSvg, wordSvg, BRAND_CSS } from './brand.js';
-import { DS_CSS, SHELL_CSS } from './design-system.js';
+import { DS_CSS, SHELL_CSS, CHAT_CSS } from './design-system.js';
 import { fileURLToPath } from 'url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -119,6 +119,7 @@ export function getWebappHtml(botUsername, appVersion = '') {
     }
 ${DS_CSS}
 ${SHELL_CSS}
+${CHAT_CSS}
 
     body {
       font-family: -apple-system, "Segoe UI", system-ui, sans-serif;
@@ -472,32 +473,24 @@ ${SHELL_CSS}
     .term-body { position: relative; flex: 1; padding: 4px; overflow: hidden; min-height: 0; }
     .term-mount { height: 100%; }
     .term-body .xterm { height: 100%; }
-    /* The launcher (Q24): today's layout and words in the shared buttons, inside the ds scope (term-launch carries
-       it), and nothing that moves on its own: the drift, the sheen, the blinking caret and the shields' first
-       reveal are gone. Two rows of [mode | skip-permissions]: the shield is icon-only at rest and names itself
-       on hover, while its row-mate gives up its label, so the row's width never changes. */
+    /* The launcher (Q24, phase 3's 3.12): the shared buttons inside the ds scope (term-launch carries it), and
+       nothing that moves on its own. Empty shell, then "Claude": Chat (primary) and Terminal side by side, one button
+       per mode (the skip-permissions shields are gone: every Claude starts able to switch to Bypass checks), and
+       under them, 12 --t3, the mode a new one starts in (Settings › Chats). */
     .term-launch { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s-3); height: 100%; color: var(--t3); }
     .term-launch .ds-btn { min-width: 190px; }
     .term-launch .term-agent-group { display: flex; flex-direction: column; align-items: center; gap: var(--s-2); margin-top: var(--s-1); padding: var(--s-4) var(--s-5); border: 1px solid var(--line); border-radius: var(--r-card); }
     .term-launch .term-agent-label { font-size: 12px; line-height: 1.5; color: var(--t3); }
-    /* Explicit width, not 100%: the row's parent is shrink-to-fit, so a percentage would let the row grow as the
-       shield opens, the one thing this layout must not do. */
+    /* Explicit width, not 100%: the row's parent is shrink-to-fit. The two buttons share it evenly. */
     .term-launch .tl-row { display: flex; gap: var(--s-2); width: 300px; max-width: 100%; }
-    .term-launch .tl-row .ds-btn { min-width: 0; height: var(--h-field); gap: 0; }
-    .term-launch .tl-main { flex: 1 1 auto; overflow: hidden; }
-    .term-launch .tl-shield { flex: 0 0 auto; width: var(--h-field); padding: 0; overflow: hidden; transition: width var(--t-enter) var(--ease), background-color var(--t-fast) var(--ease); }
-    .term-launch .tl-txt { display: inline-block; overflow: hidden; white-space: nowrap; max-width: 200px; margin-left: var(--s-2); transition: max-width var(--t-enter) var(--ease), margin-left var(--t-enter) var(--ease), opacity var(--t-fast) var(--ease); }
-    .term-launch .tl-shield .tl-txt { max-width: 0; margin-left: 0; opacity: 0; }
-    @media (hover: hover) {
-      .term-launch .tl-shield:hover { width: 172px; }
-      .term-launch .tl-shield:hover .tl-txt { max-width: 140px; margin-left: var(--s-2); opacity: 1; }
-      .term-launch .tl-row:has(.tl-shield:hover) .tl-main .tl-txt { max-width: 0; margin-left: 0; opacity: 0; }
-    }
+    .term-launch .tl-row .ds-btn { min-width: 0; height: var(--h-field); }
+    .term-launch .tl-main { flex: 1 1 0; overflow: hidden; }
+    .term-launch .tl-txt { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .term-launch .tl-starts { max-width: 300px; font-size: 12px; line-height: 1.5; color: var(--t3); text-align: center; }
+    .term-launch .tl-starts[hidden] { display: none; }
     /* The mode this project launched last (its title says so). */
     .term-launch .tl-last::after { content: ''; position: absolute; top: var(--s-1); right: var(--s-1); width: 6px; height: 6px; border-radius: 50%; background: var(--t2); pointer-events: none; }
     .term-launch .ds-btn--primary.tl-last::after { background: var(--bg0); }
-    @media (prefers-reduced-motion: reduce) { .term-launch .tl-shield, .term-launch .tl-txt { transition: none; } }
-    .ds-still .term-launch .tl-shield, .ds-still .term-launch .tl-txt { transition: none; }
     /* Resume picker: prior Claude Code transcripts for this project. */
     .cr-list { display: flex; flex-direction: column; gap: 6px; max-height: 46vh; overflow-y: auto; }
     .cr-item {
@@ -507,6 +500,7 @@ ${SHELL_CSS}
     }
     .cr-item:hover { border-color: var(--accent); background: var(--accent-dim); }
     .cr-title { font-size: 0.86rem; font-weight: 600; }
+    .cr-title > .ds-chic { margin-right: var(--s-1); vertical-align: -2px; }
     .cr-meta { font-size: 0.72rem; color: var(--text-muted); font-family: var(--mono); }
     .cr-empty { color: var(--text-muted); font-size: 0.85rem; padding: 10px 2px; }
     .cr-new { border-color: var(--accent); }
@@ -673,14 +667,10 @@ ${SHELL_CSS}
        class rather than removed, so one place decides and nothing else has to
        remember. Presentation only — the server refuses these regardless. */
     body.is-collab .collab-hide { display: none !important; }
-    /* A collaborator's only way into the CLI is UI Mode. The shell and terminal
-       launchers hit routes that refuse them, and the skip-permissions shields
-       are ignored server-side — offering either is offering a dead end. */
+    /* A collaborator's only way into the CLI is Chat. The shell and terminal
+       launchers hit routes that refuse them: offering them is offering a dead end. */
     body.is-collab .term-launch .btn-shell,
-    body.is-collab .term-launch [data-mode="normal"],
-    body.is-collab .term-launch [data-mode="skip"],
-    body.is-collab .term-launch [data-mode="chat-skip"],
-    body.is-collab .term-launch [data-tl-row="2"] { display: none !important; }
+    body.is-collab .term-launch [data-mode="normal"] { display: none !important; }
 
     /* "+ new terminal" lives in the tab bar (next to the Terminal tab) to save
        space instead of floating over the terminals. */
@@ -727,6 +717,9 @@ ${SHELL_CSS}
     @container ds-ph (max-width: 512px) { .term-cell[data-chat="1"] .ds-ph__kind { display: none; } }
     @container ds-ph (max-width: 477px) { .term-cell[data-chat="1"] .ds-ph__state .shl-ph__word { display: none; } }
     @container ds-ph (max-width: 420px) { .term-cell[data-chat="1"] .chat-secrets-btn { display: none; } }
+    /* Last, under a panel of 396, the title gives way with an ellipsis (the design's fifth fold, Panels): it is the one
+       item that shrinks, and here it may shrink to nothing but its ellipsis; Agents and Background commands stay. */
+    @container ds-ph (max-width: 377px) { .term-cell[data-chat="1"] .ds-ph__title { flex: 0 1 auto; min-width: 1.5em; overflow: hidden; text-overflow: ellipsis; } }
 
     /* ─── Interactive browser panel ─── */
 
@@ -891,7 +884,8 @@ ${SHELL_CSS}
     .term-grid.mosaic.mobile > .mosaic-leaf,
     .term-grid.mosaic.mobile > .mosaic-split { flex: 1 1 auto !important; min-width: 0; min-height: 0; }
     /* A top-level ROW split is the horizontal snap-scroller of full-width columns. */
-    .term-grid.mosaic.mobile > .mosaic-split.row { overflow-x: auto; scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+    /* No finger swipes between them (owner's try, issue 5): a strip chip brings its column in (shlShowCell). */
+    .term-grid.mosaic.mobile > .mosaic-split.row { overflow-x: hidden; scroll-snap-type: x mandatory; scrollbar-width: none; }
     .term-grid.mosaic.mobile > .mosaic-split.row::-webkit-scrollbar { display: none; }
     .term-grid.mosaic.mobile > .mosaic-split.row > .mosaic-leaf,
     .term-grid.mosaic.mobile > .mosaic-split.row > .mosaic-split {
@@ -3139,6 +3133,8 @@ ${SHELL_CSS}
   <script src="/vendor/codemirror.js?v=${vendorTag('codemirror.js')}"><\/script>
   <script src="/vendor/crundi-mini.js?v=${vendorTag('crundi-mini.js')}"><\/script>
   <script src="/vendor/claude-chat.js?v=${vendorTag('claude-chat.js')}"><\/script>
+  <script src="/vendor/crundi-chat-icons.js?v=${vendorTag('crundi-chat-icons.js')}"><\/script>
+  <script src="/vendor/crundi-chat-homepool.js?v=${vendorTag('crundi-chat-homepool.js')}"><\/script>
   <script src="/vendor/crundi-secret-lock.js?v=${vendorTag('crundi-secret-lock.js')}"><\/script>
   <script src="/vendor/crundi-chat-secrets.js?v=${vendorTag('crundi-chat-secrets.js')}"><\/script>
   <script src="/vendor/crundi-pc-pull.js?v=${vendorTag('crundi-pc-pull.js')}"><\/script>
@@ -3152,6 +3148,7 @@ ${SHELL_CSS}
   <script src="/vendor/crundi-whatsnew.js?v=${vendorTag('crundi-whatsnew.js')}"><\/script>
   <script src="/vendor/crundi-voice.js?v=${vendorTag('crundi-voice.js')}"><\/script>
   <script src="/vendor/crundi-phone.js?v=${vendorTag('crundi-phone.js')}"><\/script>
+  <script src="/vendor/crundi-icons.js?v=${vendorTag('crundi-icons.js')}"><\/script>
   <script src="/vendor/crundi-ds.js?v=${vendorTag('crundi-ds.js')}"><\/script>
   <script>
     // ─── The shell's breakpoints (docs/build/redesign-2.md 2.1) ───
@@ -3898,6 +3895,7 @@ ${SHELL_CSS}
       square: '<rect x="4" y="4" width="16" height="16" rx="2"/>',
       factory: '<path d="M2 20a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8l-7 5V8l-7 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M17 18h1"/><path d="M12 18h1"/><path d="M7 18h1"/>',
       'message-square': '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+      'message-circle': '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.6A8 8 0 1 1 21 12z"/>',
       eye: '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><path d="M9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0Z"/>',
       'eye-off': '<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><path d="M1 1L23 23"/>',
       scissors: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/>',
@@ -3981,6 +3979,38 @@ ${SHELL_CSS}
       'split-down': '<rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="12" x2="21" y2="12"/>',
       // Text size (a chat's and the compact page's Text size row).
       type: '<polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/>',
+      // Phase 3, the chat panel (docs/build/redesign-3.md, 1.2). Where Android's extra set already drew one, the same drawing.
+      aside: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.6A8 8 0 1 1 21 12z"/>',
+      'alert-triangle': '<path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
+      circle: '<circle cx="12" cy="12" r="9"/>',
+      'check-square': '<polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>',
+      slash: '<circle cx="12" cy="12" r="9"/><line x1="5.6" y1="5.6" x2="18.4" y2="18.4"/>',
+      'corner-down-left': '<polyline points="9 10 4 15 9 20"/><path d="M20 4v7a4 4 0 0 1-4 4H4"/>',
+      'chevron-up': '<polyline points="18 15 12 9 6 15"/>',
+      code: '<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>',
+      // The chat icons' picker (Work, Topics, Status): the ones the set did not have.
+      bug: '<path d="M8 2l1.88 1.88"/><path d="M14.12 3.88L16 2"/><path d="M9 7.13v-1a3 3 0 1 1 6 0v1"/><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6"/><path d="M12 20v-9"/><path d="M6.53 9C4.6 8.8 3 7.1 3 5"/><path d="M6 13H2"/><path d="M3 21c0-2.1 1.7-3.9 3.8-4"/><path d="M20.97 5c0 2.1-1.6 3.8-3.5 4"/><path d="M22 13h-4"/><path d="M17.2 17c2.1.1 3.8 1.9 3.8 4"/>',
+      rocket: '<path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/><path d="M12 15l-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0"/><path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"/>',
+      flask: '<path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.8 3h10.4a2 2 0 0 0 1.8-3l-5-9V3M7.5 15h9"/>',
+      book: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',
+      'pen-tool': '<path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><path d="M2 2l7.59 7.59"/><circle cx="11" cy="11" r="2"/>',
+      database: '<path d="M3 5a9 3 0 1 0 18 0a9 3 0 1 0-18 0"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/>',
+      tag: '<path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/>',
+      cpu: '<rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/><line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/><line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/>',
+      cloud: '<path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/>',
+      package: '<line x1="16.5" y1="9.4" x2="7.5" y2="4.21"/><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/>',
+      tool: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>',
+      lightbulb: '<path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/>',
+      'dollar-sign': '<line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>',
+      'shopping-bag': '<path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/>',
+      home: '<path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>',
+      heart: '<path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>',
+      smile: '<circle cx="12" cy="12" r="9"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/>',
+      gamepad: '<line x1="6" y1="11" x2="10" y2="11"/><line x1="8" y1="9" x2="8" y2="13"/><line x1="15" y1="12" x2="15.01" y2="12"/><line x1="18" y1="10" x2="18.01" y2="10"/><path d="M17.32 5H6.68a4 4 0 0 0-3.98 3.59C2.6 9.42 2 14.46 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.41-1.41A2 2 0 0 1 9.83 16h4.34a2 2 0 0 1 1.41.59L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.55-.6-6.58-.69-7.26A4 4 0 0 0 17.32 5z"/>',
+      calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>',
+      users: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+      star: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>',
+      flag: '<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/>',
     };
     function ic(name) {
       const p = ICON_PATHS[name]; if (!p) return '';
@@ -7481,12 +7511,15 @@ ${SHELL_CSS}
     // 'chat' (Claude driven over stream-json, rendered as a UI chat).
     // Which launcher button this project used last, so the next visit can lead
     // with it. 'shell' is deliberately not recorded — it is not a Claude mode.
+    // Phase 3 (3.12): one button per mode. A mode remembered from the shields ('chat-skip', 'skip') reads as its
+    // button's (Chat, Terminal), and an older launch call that still names one starts that button's mode.
     const LAUNCH_MODES = ['chat', 'chat-skip', 'normal', 'skip'];
+    function launchModeOf(m) { return m === 'chat-skip' ? 'chat' : m === 'skip' ? 'normal' : m; }
     function lastLaunchKey() { return 'crundi_last_mode_' + (currentProject || ''); }
     function lastLaunchMode() {
       try {
         const m = localStorage.getItem(lastLaunchKey());
-        return LAUNCH_MODES.indexOf(m) >= 0 ? m : '';
+        return LAUNCH_MODES.indexOf(m) >= 0 ? launchModeOf(m) : '';
       } catch { return ''; }
     }
     function rememberLaunchMode(mode) {
@@ -7524,6 +7557,39 @@ ${SHELL_CSS}
         siblings.forEach(b => { b.disabled = false; });
       };
     }
+
+    // ─── What new chats start with (capability 'chat-defaults', 3.12, D6) ───
+    // The stored default, asked once and again after a minute or a change in Settings › Chats. It answers
+    // { ok, permissionMode, autocompact }; { unsupported } where the server has no such route (404 or 405: an older
+    // one); { error } for anything else (a 500, a dropped connection), which is asked again next time (F42).
+    const CHAT_MODE_WORDS = { default: 'Manual', acceptEdits: 'Accept edits', plan: 'Plan', auto: 'Auto', dontAsk: 'Don’t ask', bypassPermissions: 'Bypass checks' };
+    let chatDefaultsAsk = null, chatDefaultsAt = 0;
+    function chatDefaultsGet(fresh) {
+      if (chatDefaultsAsk && !fresh && Date.now() - chatDefaultsAt < 60000) return chatDefaultsAsk;
+      chatDefaultsAt = Date.now();
+      chatDefaultsAsk = apiFetch('/api/chat-defaults')
+        .then((r) => {
+          if (r.status === 404 || r.status === 405) return { unsupported: true };
+          return r.json().catch(() => null).then((d) => (r.ok && d && d.ok ? { ok: true, permissionMode: d.permissionMode || '', autocompact: d.autocompact || '' } : { error: (d && d.error) || 'Could not load it' }));
+        })
+        .catch(() => ({ error: 'Could not load it' }))
+        .then((d) => { if (!d.ok) chatDefaultsAt = 0; return d; });
+      return chatDefaultsAsk;
+    }
+    function chatStartsWords(d) {
+      return d.permissionMode && CHAT_MODE_WORDS[d.permissionMode] ? 'Starts in ' + CHAT_MODE_WORDS[d.permissionMode] : 'Starts with Claude Code’s own setting';
+    }
+    function fillStarts(scope) {
+      const el = scope && scope.querySelector('.tl-starts');
+      if (!el || userRole === 'collaborator') return;
+      chatDefaultsGet(false).then((d) => {
+        if (!el.isConnected) return;
+        const say = d.ok ? chatStartsWords(d) : '';
+        if (el.textContent !== say) el.textContent = say;
+        if (el.hidden !== !say) el.hidden = !say;
+      });
+    }
+    function fillStartsAll() { document.querySelectorAll('#term-grid .term-launch').forEach((x) => fillStarts(x)); }
 
     // ─── Runs on: a new chat on this server, or on one of the owner's PCs ───
     // The PCs offered are the ones online, with chats allowed and claude
@@ -7627,19 +7693,15 @@ ${SHELL_CSS}
     async function launchTerminal(mode, localId, resumeId, sessionMode, release) {
       const done = release || (() => {});
       if (!currentProject) { done(); return; }
+      mode = launchModeOf(mode);
       rememberLaunchMode(mode);
-      // bypassPermissions cannot be switched on after launch (the CLI rejects it
-      // unless started with --dangerously-skip-permissions), so chat gets the
-      // same normal/skip split as terminal mode.
-      const isChat = mode === 'chat' || mode === 'chat-skip';
-      const chatSkip = mode === 'chat-skip';
-      const skipPerms = mode === 'skip';
+      // Phase 3 (3.12, D6): no permissionMode and no skipPermissions. The server starts every Claude able to
+      // switch to Bypass checks later (--allow-dangerously-skip-permissions) and in the default of Settings ›
+      // Chats, or, with none set, in Claude Code's own permissions.defaultMode.
+      const isChat = mode === 'chat';
       const shellOnly = mode === 'shell';
       try {
-        // No permissionMode: let the CLI apply the user's own
-        // permissions.defaultMode rather than forcing 'default' over it.
         const chatBody = { project: currentProject };
-        if (chatSkip) { chatBody.skipPermissions = true; chatBody.title = 'Chat (skip perms)'; }
         // Runs on a PC, when one was picked in this cell's launcher: a chat, a
         // terminal or an empty shell alike.
         const pickedWhere = localId ? (chatWhereByLid[localId] || '') : '';
@@ -7661,7 +7723,7 @@ ${SHELL_CSS}
           body: JSON.stringify(isChat
             ? chatBody
             : Object.assign(
-                { project: currentProject, skipPermissions: skipPerms, shell: shellOnly },
+                { project: currentProject, shell: shellOnly },
                 where ? { where } : {},
                 // A shell-only cell runs no Claude, so a conversation id would
                 // mean nothing there.
@@ -7700,8 +7762,8 @@ ${SHELL_CSS}
     let crLaunchMode = 'chat';
     let crOpening = false;
     const CR_MODE_LABEL = {
-      'chat': 'UI mode', 'chat-skip': 'UI mode \\u2014 skip permissions',
-      'normal': 'Terminal', 'skip': 'Terminal \\u2014 skip permissions',
+      'chat': 'Chat', 'chat-skip': 'Chat',
+      'normal': 'Terminal', 'skip': 'Terminal',
     };
     async function openSessionChooser(localId, mode, btn) {
       if (!currentProject) { toast('Select a project first', 'error'); return; }
@@ -7738,7 +7800,7 @@ ${SHELL_CSS}
       if (failed) h += '<div class="cr-empty">Could not load earlier conversations: ' + escHtml(failed) + '</div>';
       h += crList.map(s =>
         '<button class="cr-item" data-action="chat-resume-pick" data-sid="' + escHtml(s.id) + '">'
-        + '<span class="cr-title">' + escHtml(s.title) + '</span>'
+        + '<span class="cr-title">' + chatIconHtml(s, 13) + escHtml(s.title) + '</span>'
         + '<span class="cr-meta">' + escHtml(s.id.slice(0, 8)) + ' \\u00b7 ' + escHtml(relTime(s.updatedAt))
         + ' \\u00b7 ' + (s.tokens ? (s.tokens / 1000).toFixed(1) + 'k tokens' : Math.max(1, Math.round(s.sizeBytes / 1024)) + ' KB')
         + (s.tokens >= 100000 ? ' \\u00b7 <b style="color:var(--yellow)">heavy</b>' : '')
@@ -7938,7 +8000,7 @@ ${SHELL_CSS}
     }
     // One row model for a menu (desktop) and a sheet (phone): the same rows, in the same order, either way.
     //   { icon | iconHtml, title, desc, value | valueHtml, mono (the value is a figure), act, data: {..}, danger, unavailable, reason,
-    //     check: true|false (a switch), radio: true|false (picked), tip, keep (the sheet stays open) }
+    //     check: true|false (a switch), radio: true|false (picked; tick: its icon is the tick column), monoTitle (a figure: 200k), tip, keep (the sheet stays open) }
     //   { sep: true }   { group: 'This server' }   { info: 'a line of text' }
     function shlRowHtml(r, sheet) {
       if (r.sep) return sheet ? '<div class="shl-sheet__sep" role="separator"></div>' : '<div class="ds-menu__sep" role="separator"></div>';
@@ -7951,18 +8013,19 @@ ${SHELL_CSS}
       const sw = r.check !== undefined ? '<span class="ds-switch" aria-hidden="true"><span class="ds-switch__knob"></span></span>' : '';
       const off = r.unavailable ? ' aria-disabled="true"' : '';
       const tip = r.tip ? ' title="' + escHtml(r.tip) + '"' : '';
-      const desc = r.unavailable && r.reason ? r.reason : r.desc;
+      // descHtml: a second line with a figure in mono ("$0.4210 so far"), escaped by the caller.
+      const descH = r.unavailable && r.reason ? escHtml(r.reason) : r.descHtml ? r.descHtml : r.desc ? escHtml(r.desc) : '';
       if (sheet) {
         const role = r.check !== undefined ? ' role="switch" aria-checked="' + (r.check ? 'true' : 'false') + '"' : r.radio !== undefined ? ' aria-current="' + (r.radio ? 'true' : 'false') + '"' : '';
         return '<button type="button" class="ds-sheet__row shl-row' + (r.danger ? ' ds-sheet__row--danger' : '') + (r.radio ? ' is-on' : '') + (r.unavailable ? ' is-unavailable' : '') + '"' + role + off + tip + shlAttrs(data) + '>'
-          + icon + '<span class="shl-row__t"><span class="shl-row__title">' + escHtml(r.title || '') + '</span>' + (desc ? '<span class="shl-row__desc">' + escHtml(desc) + '</span>' : '') + '</span>'
+          + icon + '<span class="shl-row__t"><span class="shl-row__title' + (r.monoTitle ? ' ds-mono' : '') + '">' + escHtml(r.title || '') + '</span>' + (descH ? '<span class="shl-row__desc">' + descH + '</span>' : '') + '</span>'
           + (r.valueHtml || (r.value !== undefined && r.value !== '' ? '<span class="ds-sheet__value' + (r.mono ? ' ds-mono' : '') + '">' + escHtml(String(r.value)) + '</span>' : ''))
-          + (r.radio ? '<span class="ds-sheet__value">' + ic('check') + '</span>' : '') + sw + '</button>';
+          + (r.radio && !r.tick ? '<span class="ds-sheet__value">' + ic('check') + '</span>' : '') + sw + '</button>';
       }
       const role = r.check !== undefined ? 'menuitemcheckbox' : r.radio !== undefined ? 'menuitemradio' : 'menuitem';
       const checked = r.check !== undefined ? ' aria-checked="' + (r.check ? 'true' : 'false') + '"' : r.radio !== undefined ? ' aria-checked="' + (r.radio ? 'true' : 'false') + '"' : '';
       return '<button type="button" class="ds-mi' + (r.check !== undefined ? ' ds-mi--switch' : '') + (r.danger ? ' ds-mi--danger' : '') + '" role="' + role + '"' + checked + off + tip + shlAttrs(data) + '>'
-        + icon + '<span class="ds-mi__body"><span class="ds-mi__title">' + escHtml(r.title || '') + '</span>' + (desc ? '<span class="ds-mi__desc">' + escHtml(desc) + '</span>' : '') + '</span>'
+        + icon + '<span class="ds-mi__body"><span class="ds-mi__title' + (r.monoTitle ? ' ds-mono' : '') + '">' + escHtml(r.title || '') + '</span>' + (descH ? '<span class="ds-mi__desc">' + descH + '</span>' : '') + '</span>'
         + (r.valueHtml || (r.value !== undefined && r.value !== '' ? '<span class="ds-mi__value' + (r.mono ? ' ds-mono' : '') + '">' + escHtml(String(r.value)) + '</span>' : '')) + sw + '</button>';
     }
     // Opens the rows as a menu under the trigger (desktop) or as a sheet (phone; or o.sheet). A second press of
@@ -8222,9 +8285,12 @@ ${SHELL_CSS}
       if (mosaicActive()) {
         grid.classList.add('mosaic');
         grid.classList.toggle('mobile', isPhone()); // mobile = fixed full-width snap columns, only rows resize
+        // One at a time on the phone: its panels have no header row, the shown chip carries their tools (shell.css).
+        grid.classList.toggle('shl-one', isPhone());
         arrangeMosaic(grid, desired, elByKey);
       } else {
-        grid.classList.remove('mosaic', 'mobile');
+        // All stacked keeps every panel's header (owner, 17 Dec).
+        grid.classList.remove('mosaic', 'mobile', 'shl-one');
         // replaceChildren moves the cells in order and drops any leftover mosaic
         // skeleton from a previous desktop render.
         grid.replaceChildren(...desired.map(d => elByKey[d.key]));
@@ -8437,26 +8503,20 @@ ${SHELL_CSS}
           + '<button class="ds-btn btn-shell" data-action="launch-terminal" data-mode="shell" data-lid="' + d.localId + '">Empty shell</button>'
           + '<div class="term-agent-group">'
           + '<div class="term-agent-label">Claude</div>'
-          // Two rows of [mode | skip-permissions]. The shield names itself on hover; its row-mate gives up its
-          // label for the duration so the row's width never changes. See .tl-row CSS.
-          + '<div class="tl-row" data-tl-row="1">'
+          // One button per mode (3.12): Chat (Claude in the chat panel) and Terminal (Claude in a terminal).
+          + '<div class="tl-row">'
           + '<button class="ds-btn ds-btn--primary btn-chat tl-main' + lastCls('chat') + '" data-action="launch-terminal" data-mode="chat" data-lid="' + d.localId + '">'
-          + ic('message-square') + '<span class="tl-txt">UI mode</span></button>'
-          + '<button class="ds-btn btn-chat-skip tl-shield' + lastCls('chat-skip') + '" data-action="launch-terminal" data-mode="chat-skip" data-lid="' + d.localId + '"'
-          + ' title="UI mode \\u2014 skip permissions" aria-label="UI mode \\u2014 skip permissions">'
-          + ic('shield') + '<span class="tl-txt">Skip permissions</span></button>'
-          + '</div>'
-          + '<div class="tl-row" data-tl-row="2">'
+          + ic('message-square') + '<span class="tl-txt">Chat</span></button>'
           + '<button class="ds-btn btn-normal tl-main' + lastCls('normal') + '" data-action="launch-terminal" data-mode="normal" data-lid="' + d.localId + '">'
           + ic('terminal') + '<span class="tl-txt">Terminal</span></button>'
-          + '<button class="ds-btn btn-skip tl-shield' + lastCls('skip') + '" data-action="launch-terminal" data-mode="skip" data-lid="' + d.localId + '"'
-          + ' title="Terminal \\u2014 skip permissions" aria-label="Terminal \\u2014 skip permissions">'
-          + ic('shield') + '<span class="tl-txt">Skip permissions</span></button>'
           + '</div>'
+          // The mode a new one starts in (Settings › Chats), filled in by fillStarts; hidden on a server without it.
+          + '<div class="tl-starts" hidden></div>'
           + '</div>'
           + '</div>';
         markLastUsed(body);
         fillRunsOn(body);
+        fillStarts(body);
       } else if (d.type === 'parked') {
         el.dataset.tid = d.t.id;
         el.classList.add('parked-cell');
@@ -8594,11 +8654,18 @@ ${SHELL_CSS}
         toast,
         wsSend: (obj) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); },
         onChatMeta: (patch) => applyChatMeta(t.id, patch),
+        // Phase 3 (1.4): what the header shows of this chat, each when it changes.
+        onAgents: (s) => { chatLiveOf(t.id).agents = s; chatAgPaint(chatHeadOf(t.id), t.id); },
+        onState: (x) => { const lv = chatLiveOf(t.id); lv.state = x && x.state || ''; lv.since = x && x.state === 'working' ? Number(x.since) || 0 : 0; chatRepaint(t.id); },
+        onWaiting: (w) => { chatLiveOf(t.id).waiting = w || null; chatRepaint(t.id); },
+        onWaitingOpen: (w) => chatWaitOpen(t.id, w),
+        openAside: () => shlAsideOpen(t.id),
         openPath: (p) => openPathFromChat(t.project, p),
         toolExtra: (entry) => widgetToolExtra(t, entry),
       });
       chatViews.set(t.id, view);
       cellEl.style.setProperty('--cc-fs', String(cellFont(t.id, 'chat') / CHAT_FONT_BASE));
+      chatAgPaint(cellEl.querySelector(':scope > .term-head'), t.id);
     }
 
     // ─── Panels Claude builds (app/vendor/crundi-widgets.js) ───
@@ -8787,7 +8854,7 @@ ${SHELL_CSS}
         onMove: (x, y) => {
           if (local && local.preview(x, y)) target = { kind: 'local' };
           else target = wbDropTargetAt(x, y);
-          document.body.classList.toggle('wb-drag-armed', !!target);
+          document.body.classList.toggle('wb-drag-armed', !!target && target.kind !== 'parked');
         },
         onEnd: (commit) => {
           document.body.classList.remove('wb-drag-armed');
@@ -8918,7 +8985,7 @@ ${SHELL_CSS}
     function parkedWhy(t) { return t.reason === 'idle' ? 'Closed while idle' : t.reason === 'manual' ? 'Closed' : 'Closed when Crundi restarted'; }
     function headHtmlParked(t) {
       const isChat = t.paneKind === 'ui';
-      return panelHeadHtml({ icon: isChat ? 'message-square' : 'terminal', title: { text: t.title || (isChat ? 'Chat' : 'Terminal'), tip: t.title || '', mark: tbyMarked(t) },
+      return panelHeadHtml({ icon: isChat ? 'message-square' : 'terminal', iconHtml: chatIconHtml(t, 15), iconSig: chatIconSig(t), title: { text: t.title || (isChat ? 'Chat' : 'Terminal'), tip: t.title || '', mark: tbyMarked(t) },
         kind: parkedWhy(t), state: { st: 'parked', word: '' }, more: shlPaneMore(), pin: true, full: true,
         close: { act: 'term-close', data: { tid: t.id }, label: 'Close this pane for good' } });
     }
@@ -9034,7 +9101,7 @@ ${SHELL_CSS}
     function panelHeadHtml(o) {
       o = o || {};
       const t = typeof o.title === 'string' ? { text: o.title } : (o.title || {});
-      let h = '<span class="ds-ph__ic" title="Drag to move" aria-hidden="true">' + ic(o.icon || 'square') + '</span>';
+      let h = '<span class="ds-ph__ic" title="Drag to move" aria-hidden="true"' + (o.iconSig !== undefined ? ' data-sig="' + escHtml(o.iconSig) + '"' : '') + '>' + (o.iconHtml || ic(o.icon || 'square')) + '</span>';
       if (t.html) h += t.html;
       else if (t.act) h += '<button type="button" class="ds-ph__title' + (t.cls ? ' ' + t.cls : '') + '"' + shlAttrs(Object.assign({ action: t.act }, t.data || {})) + ' title="' + escHtml(t.tip || 'Click to rename') + '"' + (t.long ? ' data-long="' + escHtml(t.long) + '"' : '') + '>' + escHtml(t.text || '') + '</button>';
       else h += '<span class="ds-ph__title' + (t.cls ? ' ' + t.cls : '') + '"' + (t.tip ? ' title="' + escHtml(t.tip) + '"' : '') + '>' + escHtml(t.text || '') + '</span>';
@@ -9060,7 +9127,16 @@ ${SHELL_CSS}
     function phStateHtml(state) {
       const dot = state.st === 'exited' ? 'ds-dot--idle' : shlDotCls(state.st);
       const word = state.word !== undefined ? state.word : (state.st === 'exited' ? 'Exited' : shlStateWord(state.st));
-      return '<span class="ds-ph__state" data-sig="' + escHtml(state.st + '|' + word) + '"' + (word ? '' : ' title="' + escHtml(shlStateWord(state.st)) + '"') + '><span class="ds-dot ' + dot + '" aria-hidden="true"></span>' + (word ? '<span class="shl-ph__word">' + escHtml(word) + '</span>' : '') + '</span>';
+      // Phase 3 (D15): a working chat's timer, mono, after the word ("Working 0:42"); the figures are not read out as
+      // they change (aria-live off). The shared timer (chatClockTick) writes it once a second while it is shown.
+      const since = Number(state.since) || 0;
+      const tip = state.tip || (word ? '' : shlStateWord(state.st));
+      return '<span class="ds-ph__state" data-sig="' + escHtml(phStateSig(state)) + '"' + (since ? ' data-since="' + since + '"' : '') + (tip ? ' title="' + escHtml(tip) + '"' : '') + '><span class="ds-dot ' + dot + '" aria-hidden="true"></span>' + (word ? '<span class="shl-ph__word">' + escHtml(word) + '</span>' : '')
+        + (since ? '<span class="shl-ph__time ds-mono" aria-live="off">' + chatClock(Date.now() - since) + '</span>' : '') + '</span>';
+    }
+    function phStateSig(state) {
+      const word = state.word !== undefined ? state.word : (state.st === 'exited' ? 'Exited' : shlStateWord(state.st));
+      return state.st + '|' + word + '|' + (Number(state.since) || 0) + '|' + (state.tip || '');
     }
     // The page's own header builder, for the vendor files that draw a header (crundi-widgets.js cellHeadHtml).
     window.crundiPanelHead = panelHeadHtml;
@@ -9121,13 +9197,31 @@ ${SHELL_CSS}
       }
       const planning = head.querySelector('.term-plan-tag[data-st="planning"]');
       if (planning && (phone || getComputedStyle(planning).display === 'none')) infos.push({ info: planning.title || 'Planning' });
+      // A chat's own rows (phase 3, 3.7.6 and 3.8). On the phone Context and the two counts before the folded tools,
+      // then Scheduled messages and Enter sends, Copy session id, the "…" items, Stop Claude and Put away, and Close
+      // last. On a desktop the session row first, Enter sends with the folded tools, and Scheduled messages after
+      // phase 2's items (and Icon…).
+      const own = cell.dataset.chat === '1' ? chatOwnRows(cell, phone) : null;
+      let ownAfter = [];
+      if (own) {
+        rows.unshift(...own.top);
+        if (phone) rows.push(...own.mid, ...own.sid);
+        else { rows.push(...own.mid.filter((r) => r.act !== 'chat-sched'), ...own.sid); ownAfter = own.mid.filter((r) => r.act === 'chat-sched'); }
+        infos.unshift(...own.info);
+      }
       if (infos.length) rows.unshift(...infos, ...(rows.length ? [{ sep: true }] : []));
       let more = [];
       try { more = JSON.parse(btn.dataset.more || '[]'); } catch { more = []; }
       if (more.length && rows.length) rows.push({ sep: true });
-      for (const r of more) {
+      for (let r of more) {
         if (r.sep) { rows.push(r); continue; }
-        if (r.cap && !(shlCapsNow && shlCapsNow.indexOf(r.cap) >= 0)) continue;
+        // A row whose capability the server lacks is left out; one marked capOff stays, unavailable, saying why
+        // (as the model, mode and Settings rows do, F69), once the server's list is known.
+        if (r.cap && !(shlCapsNow && shlCapsNow.indexOf(r.cap) >= 0)) {
+          if (!(r.capOff && shlCapsNow)) continue;
+          r = Object.assign({}, r, { unavailable: true, reason: 'This server does not support it' });
+        }
+        if (r.need === 'icons' && !(window.CrundiChatIcons && typeof window.CrundiChatIcons.open === 'function')) continue;
         const row = Object.assign({}, r, { data: Object.assign({}, r.data || {}, { cellkey: key }) });
         if (r.act === 'pane-move') {
           const dir = parseInt(r.data && r.data.dir, 10) || 1;
@@ -9135,6 +9229,8 @@ ${SHELL_CSS}
         }
         rows.push(row);
       }
+      if (ownAfter.length) rows.push(...ownAfter);
+      if (own && own.end.length) rows.push(...(rows.length ? [{ sep: true }] : []), ...own.end);
       const close = head.querySelector('.ds-ph__close');
       if (phone && close) {
         rows.push({ sep: true });
@@ -9451,7 +9547,7 @@ ${SHELL_CSS}
     }
     // Open as a bubble (the phone app, NATIVE_CAN 'bubble'): a row of the chat's "…" (liveMoreRows).
     function nativeChatRows(t) {
-      return t.kind === 'ui' && NATIVE_CAN.indexOf('bubble') >= 0 ? [{ icon: 'layers', title: 'Open as a bubble', tip: 'Open this chat as a floating bubble', act: 'chat-bubble', data: { tid: t.id } }] : [];
+      return t.kind === 'ui' && NATIVE_CAN.indexOf('bubble') >= 0 ? [{ icon: 'message-circle', title: 'Open as a bubble', tip: 'Open this chat as a floating bubble', act: 'chat-bubble', data: { tid: t.id } }] : [];
     }
 
     // ─── Secrets pre-authorised for one chat ───
@@ -9521,10 +9617,28 @@ ${SHELL_CSS}
     // the plan pill, Secrets, Text size; a terminal: Text size), "…" (Q11: Split right, Split down, Move left,
     // Move right, Rename, Let Claude name it, Open as a bubble, Bring changes back), Pin, Full screen and the
     // two-step Close. The chat folds by the design's numbers (Q13) in the Live panel headers block of the CSS.
+    // What a chat waits on, as a header state (D14, D15): "Needs input" when it waits on the owner (a permission, a
+    // question, the plan, homepool, the PC), "Waiting" on a background task or the usage limit; the --warn dot in
+    // both, no timer, the wait's words as the tooltip. Android's ChatWaitingOn.stateWord says the same.
+    function chatWaitState(w) {
+      const onYou = w.kind !== 'task' && w.kind !== 'limit';
+      return { st: onYou ? 'input' : 'waiting', word: onYou ? 'Needs input' : 'Waiting', tip: chatWaitWords(w) };
+    }
+    function chatWaitOf(t) {
+      const lv = t && t.kind === 'ui' ? chatLive.get(t.id) : null;
+      const w = lv && lv.waiting !== undefined ? lv.waiting : ((t && t.waitingOn) || null);
+      return t && t.kind === 'ui' && t.status !== 'exited' && w && w.words ? w : null;
+    }
     function liveState(t) {
       if (t.status === 'exited') return { st: 'exited', word: 'Exited' };
-      const as = t.agentState || 'idle';
-      if (as === 'working') return { st: 'working', word: 'Working' };
+      let as = t.agentState || 'idle';
+      // Phase 3: a chat's own view says first whether it works (its events come before the state push), since when
+      // (D15's timer) and what it waits on (chatWaitState).
+      const lv = t.kind === 'ui' ? chatLive.get(t.id) : null;
+      if (lv && lv.state) as = lv.state === 'working' ? 'working' : (as === 'working' ? 'idle' : as);
+      const w = chatWaitOf(t);
+      if (w) return chatWaitState(w);
+      if (as === 'working') return { st: 'working', word: 'Working', since: (lv && lv.since) || Number(t.workingSince) || 0 };
       if (as === 'needs-input') return { st: 'input', word: 'Needs input' };
       if (as === 'waiting') return { st: 'waiting', word: 'Waiting' };
       return { st: 'running', word: '' };   // idle: the still green dot alone
@@ -9534,6 +9648,9 @@ ${SHELL_CSS}
       rows.push({ sep: true });
       rows.push({ icon: 'pencil', title: 'Rename', act: 'term-rename', data: { tid: t.id } });
       if (tbyOffered(t)) rows.push({ icon: 'zap', title: 'Let Claude name it', tip: 'You give this title back, and Claude names it again', act: 'title-auto', data: { tid: t.id } });
+      // The icon of a chat or a Claude terminal (3.13): part X's picker (window.CrundiChatIcons), only where the
+      // server lists 'chat-icons'; without the picker the row is left out.
+      if ((t.kind === 'ui' ? (userRole !== 'collaborator' || t.collaborator) : !t.shellOnly)) rows.push({ icon: 'smile', title: 'Icon…', tip: t.kind === 'ui' ? 'Choose this chat\u2019s icon' : 'Choose this terminal\u2019s icon', act: 'chat-icon', data: { tid: t.id }, need: 'icons', cap: 'chat-icons', capOff: true });
       for (const r of nativeChatRows(t)) rows.push(r);
       const pc = t.pc && t.where ? t.pc : null;
       if (pc) rows.push({ icon: 'download', title: pc.pulling ? 'Bringing changes back from ' + (pc.name || 'the PC') + ': see how far it is' : 'Bring changes back from ' + (pc.name || 'the PC'), act: 'chat-pc-pull', data: { tid: t.id } });
@@ -9546,13 +9663,248 @@ ${SHELL_CSS}
       // Its value is the pane's size, for its row where it folds; kept up to date by applyCellFont.
       return '<button type="button" class="ds-ib ds-ph__tool shl-lh-font" data-action="lh-font" data-tid="' + t.id + '" data-ic="type" data-value="' + cellFont(t.id, t.kind === 'ui' ? 'chat' : 'term') + ' px" title="Text size" aria-label="Text size" aria-haspopup="menu" aria-expanded="false"><span class="shl-ph__txt">Aa</span></button>';
     }
+    // ─── Phase 3: what a chat tells its header (docs/build/redesign-3.md 3.7, 3.8) ───
+    // A mounted chat says what it has of agents and background commands (onAgents), whether it works and since when
+    // (onState), and what it waits on (onWaiting); the page's socket hands over its session id and its cost (D10).
+    // Kept here per chat, so a header drawn again draws the same.
+    const chatLive = new Map();
+    function chatLiveOf(tid) {
+      let v = chatLive.get(tid);
+      if (!v) { v = { agents: null, state: '', since: 0, waiting: undefined, sid: '', cost: 0 }; chatLive.set(tid, v); }
+      return v;
+    }
+    // Agents, then Background commands (O3b): two icon buttons with a count, hidden at 0, the live green dot after
+    // the count while one of its kind runs. They never fold on a desktop; on the phone the "…" carries one mark.
+    const AG_KINDS = [
+      { kind: 'agent', part: 'agents', icon: 'network', name: 'Agents', row: 'Agents' },
+      { kind: 'task', part: 'tasks', icon: 'terminal', name: 'Background commands', row: 'Background commands' },
+    ];
+    function chatAgBtnHtml(t, k) {
+      const lv = chatLive.get(t.id), p = lv && lv.agents ? lv.agents[k.part] : null, n = p ? p.n : 0;
+      return '<button type="button" class="ds-ib ds-ib--count shl-ph-ag" data-action="chat-agents" data-tid="' + escHtml(t.id) + '" data-kind="' + k.kind + '" aria-haspopup="dialog" aria-expanded="false"'
+        + ' title="' + escHtml(n ? p.label : k.name) + '" aria-label="' + escHtml(k.name + (n ? ': ' + p.label : '')) + '"' + (n ? '' : ' hidden') + '>'
+        + ic(k.icon) + '<span class="ds-ib__n ds-mono">' + (n ? n : '') + '</span><span class="ds-dot ds-dot--ok is-live" aria-hidden="true"' + (p && p.running ? '' : ' hidden') + '></span></button>';
+    }
+    // The two buttons and the phone's mark, each written only when it changed (rule 2).
+    function chatAgPaint(head, tid) {
+      if (!head) return;
+      const lv = chatLive.get(tid), s = lv ? lv.agents : null;
+      for (const k of AG_KINDS) {
+        const b = head.querySelector('.shl-ph-ag[data-kind="' + k.kind + '"]');
+        if (!b) continue;
+        const p = s ? s[k.part] : null, n = p ? p.n : 0;
+        if (b.hidden !== !n) b.hidden = !n;
+        const num = b.querySelector('.ds-ib__n');
+        if (num && num.textContent !== (n ? String(n) : '')) num.textContent = n ? String(n) : '';
+        const dot = b.querySelector('.ds-dot'), run = !!(p && p.running);
+        if (dot && dot.hidden === run) dot.hidden = !run;
+        const tip = n ? p.label : k.name;
+        if (b.title !== tip) b.title = tip;
+        const al = k.name + (n ? ': ' + p.label : '');
+        if (b.getAttribute('aria-label') !== al) b.setAttribute('aria-label', al);
+      }
+      // O3e: on the phone the "…" carries one mark, live green while any runs, --t3 when all listed have finished.
+      const fold = head.querySelector('.ds-ph__fold');
+      if (!fold) return;
+      const any = !!s && s.agents.n + s.tasks.n > 0, live = !!s && s.agents.running + s.tasks.running > 0;
+      let mk = fold.querySelector('.shl-ph__mk');
+      if (!mk && !any) return;
+      if (!mk) { mk = document.createElement('span'); mk.setAttribute('aria-hidden', 'true'); fold.appendChild(mk); }
+      const c = 'ds-dot ds-dot--rail shl-ph__mk ' + (live ? 'ds-dot--ok is-live' : 'ds-dot--idle');
+      if (mk.className !== c) mk.className = c;
+      if (mk.hidden === any) mk.hidden = !any;
+      const fl = 'More' + (live ? ', agents or commands running' : any ? ', agents or commands finished' : '');
+      if (fold.getAttribute('aria-label') !== fl) fold.setAttribute('aria-label', fl);
+    }
+    function chatHeadOf(tid) {
+      const grid = document.getElementById('term-grid');
+      const cell = grid && grid.querySelector('[data-cellkey="live:' + CSS.escape(tid) + '"]');
+      return cell ? cell.querySelector(':scope > .term-head') : null;
+    }
+    function chatRepaint(tid) {
+      const t = terminals.find((x) => x.id === tid);
+      const grid = document.getElementById('term-grid');
+      const cell = grid && grid.querySelector('[data-cellkey="live:' + CSS.escape(tid) + '"]');
+      if (t && cell) updateCellHead(cell, t);
+      // The phone strip's chip says the same state (drawn only when its signature changed).
+      shlStripSync();
+      chatClockTick();
+    }
+    // What it waits on, as the header's tooltip says it (the words are the server's, 2.4).
+    function chatWaitWords(w) { return w && w.words ? w.words + (w.more ? ' and ' + w.more + ' more' : '') : ''; }
+    // A press on the wait line that points outside the log (3.2.6): a background task opens the Commands list, the
+    // usage limit the usage meters, a prompt on a PC the Workers tab. (A card in the log the chat finds itself.)
+    // Where a chat's popover (Agents, Commands, Secrets) opens: its own header button when that shows, else the
+    // header's "…" when that shows (the tool folded into it), else nothing: a bottom sheet (the phone).
+    function chatPopTrigger(tid, own) {
+      if (own && own.offsetParent !== null) return own;
+      const cell = document.querySelector('#term-grid .term-cell[data-cellkey="live:' + CSS.escape(tid) + '"]');
+      const fold = cell && !isPhone() ? cell.querySelector(':scope > .term-head .ds-ph__fold') : null;
+      return fold && fold.offsetParent !== null ? fold : null;
+    }
+    function chatWaitOpen(tid, w) {
+      if (!w) return;
+      const view = chatViews.get(tid);
+      if (w.kind === 'task' && view && view.openAgents) {
+        const h = chatHeadOf(tid), b = h && h.querySelector('.shl-ph-ag[data-kind="task"]');
+        view.openAgents('task', chatPopTrigger(tid, b));
+        return;
+      }
+      if (w.kind === 'limit') { openUsageModal(); return; }
+      if (w.kind === 'pc') switchTab('workers');
+    }
+
+    // ─── The header's timer (D15): "Working 0:42" ───
+    // One shared timer for every chat and terminal header, once a second, running only while a header that is shown
+    // (its panel on screen, the page in front) counts a working chat. A header that comes back into view (another
+    // tab, a panel shown again) starts it again through the observer; nothing runs while all are still.
+    function chatClock(ms) {
+      const s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60;
+      return (h ? h + ':' + (m < 10 ? '0' : '') + m : String(m)) + ':' + (x < 10 ? '0' : '') + x;
+    }
+    let chatClockTimer = 0;
+    function chatClockTick() {
+      clearTimeout(chatClockTimer);
+      chatClockTimer = 0;
+      if (document.visibilityState === 'hidden') return;
+      const now = Date.now();
+      let any = false;
+      document.querySelectorAll('#term-grid .term-head .ds-ph__state[data-since]').forEach((st) => {
+        const since = Number(st.dataset.since) || 0;
+        if (!since || st.offsetParent === null) return;   // a hidden panel or tab is not drawn
+        any = true;
+        const tm = st.querySelector('.shl-ph__time'), txt = chatClock(now - since);
+        if (tm && tm.textContent !== txt) tm.textContent = txt;
+      });
+      // The phone's shown chip says it too, as its header does not show there (owner's try, issue 5).
+      document.querySelectorAll('#shl-strip .ds-chip__time[data-since]').forEach((tm) => {
+        const since = Number(tm.dataset.since) || 0;
+        if (!since || tm.offsetParent === null) return;
+        any = true;
+        const txt = chatClock(now - since);
+        if (tm.textContent !== txt) tm.textContent = txt;
+      });
+      if (any) chatClockTimer = setTimeout(chatClockTick, 1000 - (Date.now() % 1000) + 5);
+    }
+    const chatClockSeen = window.IntersectionObserver ? new IntersectionObserver((list) => { if (list.some((x) => x.isIntersecting)) chatClockTick(); }) : null;
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'hidden') chatClockTick(); });
+
+    // ─── The chat's own rows in its "…" (3.7.6) and the phone's sheet (3.8) ───
+    // Worked out as the menu opens, from the chat itself: the session id and cost (D10), Context (the phone), Agents
+    // and Background commands (the phone), Scheduled messages, Enter sends (the phone, or where the bar folded its
+    // hint), Stop Claude while it works, Put away. shlPanelMore puts them in 3.8's order.
+    function chatCtxHtml(c) {
+      const span = document.createElement('span');
+      if (window.CrundiDS && CrundiDS.ctx) CrundiDS.ctx(span, { tokens: c.tokens, window: c.window, compactAt: c.compactAt, long: true });
+      return '<span class="ds-sheet__value">' + span.outerHTML + '</span>';
+    }
+    function chatSidShort(sid) { return String(sid || '').slice(0, 8); }
+    function chatCostText(cost) { return cost > 0 ? '$' + Number(cost).toFixed(4) : ''; }
+    const CHAT_ENTER_DESC = 'When off, Enter makes a new line';
+    function chatOwnRows(cell, phone) {
+      const tid = cell.dataset.tid || '';
+      const t = terminals.find((x) => x.id === tid);
+      const view = chatViews.get(tid);
+      const lv = chatLive.get(tid) || {};
+      const out = { info: [], top: [], mid: [], sid: [], end: [] };
+      if (!t) return out;
+      const running = t.status !== 'exited';
+      // D10: the desktop menu's info row "Session 1a2b3c4d · $0.4210" heads it; the phone's sheet has "Copy session
+      // id" after Enter sends instead (3.8): the id mono on the right, the cost as its second line, as the compact
+      // page and Android draw it (shared/agreed-chat-sheet-rows.md). A press copies the id either way.
+      if (lv.sid) {
+        const cost = chatCostText(lv.cost);
+        if (phone) out.sid.push({ icon: 'copy', title: 'Copy session id', descHtml: cost ? '<span class="ds-mono">' + escHtml(cost) + '</span> so far' : '', value: chatSidShort(lv.sid), mono: true, act: 'chat-sid', data: { tid } });
+        else out.info.push({ icon: 'copy', title: 'Session ' + chatSidShort(lv.sid) + (cost ? ' · ' + cost : ''), tip: 'Copy the session id', act: 'chat-sid', data: { tid } });
+      }
+      // Context: in the phone's sheet, and in a desktop menu once the composer's meter has folded (a panel under
+      // 520, F75), so a narrow panel still shows how full it is.
+      const meter = cell.querySelector('.ds-composer__bar > .ds-ctx');
+      if (view && view.context && (phone || (meter && !meter.hidden && getComputedStyle(meter).display === 'none'))) {
+        const c = view.context();
+        if (c && (c.tokens > 0 || c.window > 0)) out.top.push({ icon: 'layers', title: 'Context', valueHtml: chatCtxHtml(c), act: 'chat-ctx', data: { tid }, keep: true });
+      }
+      if (phone && lv.agents) {
+        for (const k of AG_KINDS) {
+          const p = lv.agents[k.part];
+          if (!p || !p.n) continue;
+          out.top.push({ icon: k.icon, title: k.row, valueHtml: '<span class="ds-sheet__value"><span class="ds-mono">' + p.n + '</span>' + (p.running ? '<span class="ds-dot ds-dot--ok is-live" role="img" aria-label="' + p.running + ' running"></span>' : '') + '</span>', tip: p.label, act: 'chat-agents', data: { tid, kind: k.kind } });
+        }
+      }
+      if (view && view.openScheduled) {
+        const n = view.scheduledCount ? view.scheduledCount() : 0;
+        out.mid.push({ icon: 'clock', title: 'Scheduled messages', value: n ? String(n) : '', mono: true, act: 'chat-sched', data: { tid } });
+      }
+      const keys = cell.querySelector('.ds-keys-tg');
+      if (view && view.enterSends && running && (phone || (keys && getComputedStyle(keys).display === 'none'))) {
+        // One description on every client and width, true on a phone too (shared/agreed-chat-sheet-rows.md).
+        out.mid.push({ icon: 'corner-down-left', title: 'Enter sends', desc: CHAT_ENTER_DESC, act: 'chat-enter', data: { tid }, check: !!view.enterSends(), keep: true });
+      }
+      if (running && (lv.state === 'working' || t.agentState === 'working')) out.end.push({ icon: 'stop', title: 'Stop Claude', tip: 'Stop this turn (press twice)', act: 'chat-stop', data: { tid }, keep: true });
+      if (running && userRole !== 'collaborator' && !t.collaborator && !(t.factory && t.factory.role === 'manager')) out.end.push({ icon: 'archive', title: 'Put away', tip: 'End its Claude now and keep it to resume later', act: 'chat-park', data: { tid } });
+      return out;
+    }
+    // A two-press row (Stop Claude): the first press arms it for 3 s, the second acts.
+    function chatArm(row, words, then) {
+      if (!row) { then(); return; }
+      if (row.dataset.armed === '1') { row.dataset.armed = ''; row.classList.remove('is-armed'); then(); return; }
+      const t = row.querySelector('.shl-row__title, .ds-mi__title');
+      const was = t ? t.textContent : '';
+      row.dataset.armed = '1';
+      row.classList.add('is-armed');
+      if (t) t.textContent = (row.classList.contains('ds-sheet__row') ? 'Tap ' : 'Click ') + words;
+      setTimeout(() => { if (row.isConnected && row.dataset.armed === '1') { row.dataset.armed = ''; row.classList.remove('is-armed'); if (t) t.textContent = was; } }, CLOSE_ARM_MS);
+    }
+    async function chatStop(tid) {
+      try {
+        const r = await apiFetch('/api/ui-sessions/' + encodeURIComponent(tid) + '/interrupt', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        const d = await r.json().catch(() => ({}));
+        if (d && d.ok === false) toast(d.error || 'Could not stop Claude', 'error'); else toast('Stopped');
+      } catch { toast('Could not stop Claude', 'error'); }
+    }
+    async function chatPark(tid) {
+      try {
+        const r = await apiFetch('/api/panes/' + encodeURIComponent(tid) + '/park', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        if (r.status === 404 || r.status === 405) { toast('This server does not support putting a chat away. Update the server to use it.', 'error'); return; }
+        const d = await r.json().catch(() => ({}));
+        if (!d || d.ok === false) toast((d && d.error) || 'Could not put it away', 'error'); else toast('Put away. Resume it from the workbench.');
+      } catch { toast('Could not put it away', 'error'); }
+    }
+    // The socket's frames for a chat, read for what the "…" info row says (D10): its session id and its cost.
+    function chatLiveFromWs(tid, session, ev) {
+      const lv = chatLiveOf(tid);
+      if (session) {
+        if (session.sessionId) lv.sid = session.sessionId;
+        if (typeof session.totalCostUsd === 'number') lv.cost = session.totalCostUsd;
+        if (session.waitingOn !== undefined && lv.waiting === undefined) lv.waiting = session.waitingOn || null;
+      }
+      if (ev) {
+        if (ev.type === 'init' && ev.sessionId) lv.sid = ev.sessionId;
+        if (ev.type === 'meta' && typeof ev.totalCostUsd === 'number') lv.cost = ev.totalCostUsd;
+        // A new icon picked here or elsewhere shows at once, before the next state push carries it.
+        if (ev.type === 'meta' && ev.icon !== undefined) {
+          const t = terminals.find(x => x.id === tid);
+          if (t && chatIconSig(t) !== chatIconSig({ icon: ev.icon })) { t.icon = ev.icon && ev.icon.name ? ev.icon : undefined; const cell = document.querySelector('#term-grid .term-cell[data-cellkey="live:' + CSS.escape(tid) + '"]'); if (cell) updateCellHead(cell, t); if (typeof shlStripSync === 'function') shlStripSync(); }
+        }
+      }
+    }
+
+    // A chat's own icon (3.13, capability 'chat-icons'): drawn before its title wherever the title shows, at 15 in a
+    // header and 13 in the strip and the jump list; '' when it has none, so the kind's icon stays.
+    function chatIconHtml(t, size) {
+      const icon = t && t.icon;
+      return icon && icon.name && window.CrundiDS && CrundiDS.chatIcon ? CrundiDS.chatIcon(icon, size || 15) : '';
+    }
+    function chatIconSig(t) { const i = t && t.icon; return i && i.name ? i.name + '/' + (i.color || '') : ''; }
+    function chatIconEl(t, size) { const h = chatIconHtml(t, size); if (!h) return null; const tp = document.createElement('template'); tp.innerHTML = h; return tp.content.firstChild; }
+
     function headHtmlLive(t) {
       const isChat = t.kind === 'ui';
       const buttons = isChat
-        ? [{ raw: planTagHtml(t) }, { raw: chatSecretsBtnHtml(t) }, { raw: liveFontBtnHtml(t) }]
+        ? [{ raw: planTagHtml(t) }, { raw: chatAgBtnHtml(t, AG_KINDS[0]) }, { raw: chatAgBtnHtml(t, AG_KINDS[1]) }, { raw: chatSecretsBtnHtml(t) }, { raw: liveFontBtnHtml(t) }]
         : [{ raw: liveFontBtnHtml(t) }];
       return panelHeadHtml({
-        icon: isChat ? 'message-square' : 'terminal',
+        icon: isChat ? 'message-square' : 'terminal', iconHtml: chatIconHtml(t, 15), iconSig: chatIconSig(t),
         title: { text: t.title || (isChat ? 'Chat' : 'Terminal'), act: 'term-rename', data: { tid: t.id }, tip: 'Click to rename', long: t.longTitle || '', cls: 'term-title', mark: tbyMarked(t) },
         kind: { html: '<span class="term-kind-tag">' + (isChat ? 'Chat' : 'Terminal') + '</span>' },
         state: liveState(t),
@@ -9575,10 +9927,13 @@ ${SHELL_CSS}
       }
       const mark = head.querySelector('.ds-ph__mark');
       if (mark && titleEl && !titleEl.hidden && mark.hidden === tbyMarked(t)) mark.hidden = !tbyMarked(t);
+      // The chat's icon, redrawn only when it changes (a pick on another screen arrives with the state).
+      const icEl = head.querySelector('.ds-ph__ic');
+      if (icEl && icEl.dataset.sig !== undefined && icEl.dataset.sig !== chatIconSig(t)) { icEl.dataset.sig = chatIconSig(t); icEl.innerHTML = chatIconHtml(t, 15) || ic(t.kind === 'ui' ? 'message-square' : 'terminal'); }
       // Q4's dot and Q12's word, redrawn only when the state changes.
       const ls = liveState(t);
       const stEl = head.querySelector('.ds-ph__state');
-      if (stEl && stEl.dataset.sig !== ls.st + '|' + ls.word) stEl.outerHTML = phStateHtml(ls);
+      if (stEl && stEl.dataset.sig !== phStateSig(ls)) stEl.outerHTML = phStateHtml(ls);
       // The "…" rows that come and go (Let Claude name it, Bring changes back and its progress).
       const fold = head.querySelector('.ds-ph__fold');
       if (fold) { const m = JSON.stringify(liveMoreRows(t)); if (fold.dataset.more !== m) fold.dataset.more = m; }
@@ -9636,6 +9991,8 @@ ${SHELL_CSS}
         }
       }
       if (t.kind === 'ui') {
+        chatAgPaint(head, t.id);
+        if (chatClockSeen) chatClockSeen.observe(head);
         if (head.querySelector('.chat-secrets-btn')) paintChatSecretBtns();
         // The plan pill, swapped in place (not via headHtmlLive) so a state push never wipes a rename in progress or
         // the armed close button.
@@ -9853,6 +10210,9 @@ ${SHELL_CSS}
       if (tid && chatViews.has(tid)) {
         try { chatViews.get(tid).destroy(); } catch { /* ignore */ }
         chatViews.delete(tid);
+        chatLive.delete(tid);
+        const ch = cellEl.querySelector(':scope > .term-head');
+        if (ch && chatClockSeen) chatClockSeen.unobserve(ch);
       }
       // Panel cell: park any relocated tab-panel back to its tab slot first so we
       // don't delete the real panel node along with the cell.
@@ -10422,13 +10782,19 @@ ${SHELL_CSS}
       if (wrap) {
         wrap.addEventListener('dragover', (e) => {
           if (!currentProject) return;
-          e.preventDefault(); e.dataTransfer.dropEffect = 'copy';
-          wrap.style.outline = '2px solid var(--accent)'; wrap.style.outlineOffset = '-2px';
+          e.preventDefault();
+          // Over a parked pane no drop look: a drop there is refused (dropParkedAt), as an in-page drag is.
+          const parked = !!dropParkedAt(e.target);
+          e.dataTransfer.dropEffect = 'copy';
+          wrap.style.outline = parked ? '' : '2px solid var(--accent)'; wrap.style.outlineOffset = parked ? '' : '-2px';
         });
         wrap.addEventListener('dragleave', () => { wrap.style.outline = ''; wrap.style.outlineOffset = ''; });
         wrap.addEventListener('drop', async (e) => {
           e.preventDefault(); wrap.style.outline = ''; wrap.style.outlineOffset = '';
           if (!currentProject) return;
+          // A parked pane runs nothing: a file or text from outside the page is neither uploaded nor put anywhere
+          // (it used to be uploaded into no visible input, "Attached: name"), it says to resume first (F133).
+          if (dropParkedAt(e.target)) { toast(DROP_PARKED_SAYS, ''); return; }
           const files = e.dataTransfer?.files;
           if (files && files.length > 0) {
             const paths = [];
@@ -10748,6 +11114,12 @@ ${SHELL_CSS}
 
     // ─── Drag a workbench-panel item onto a terminal / the input box ───
     // Returns where a screen point lands: a specific terminal, the input, or null.
+    // A parked pane that is not being peeked (peeking, the chat view takes a drop itself and resumes the chat).
+    const DROP_PARKED_SAYS = 'Resume this pane first, then drop it in';
+    function dropParkedAt(el) {
+      const cell = el && el.closest ? el.closest('.term-cell.parked-cell[data-tid]') : null;
+      return cell && !cell.classList.contains('pk-peek') ? cell : null;
+    }
     function wbDropTargetAt(x, y, dragEl) {
       const el = document.elementFromPoint(x, y);
       if (!el || !el.closest) return null;
@@ -10766,12 +11138,16 @@ ${SHELL_CSS}
       // Cru's screen (voice and chat view): the reference goes to Cru (crundi-voice.js dropRef).
       if (el.closest('.cv-ov') && window.CrundiVoice && window.CrundiVoice.dropRef) return { kind: 'cru' };
       const cell = el.closest('.term-cell[data-tid]');
+      // A parked pane runs nothing: what is dropped there would go nowhere (it used to be sent as terminal input and
+      // lost, with "Sent to terminal"), so it says to resume first and the dragged thing stays where it was.
+      if (cell && cell.classList.contains('parked-cell')) return { kind: 'parked', id: cell.dataset.tid };
       if (cell) return { kind: 'term', id: cell.dataset.tid };
       return null;
     }
     function insertRefToTarget(target, ref) {
       if (!ref || !target) return;
       if (target.kind === 'cru') { if (window.CrundiVoice.dropRef(ref)) toast('Added for Cru'); return; }
+      if (target.kind === 'parked') { toast(DROP_PARKED_SAYS, ''); return; }
       if (target.kind === 'notes') {
         if (window.CrundiNotes && window.CrundiNotes.dropText(target.x, target.y, ref)) toast('Added to the note');
         return;
@@ -10815,7 +11191,7 @@ ${SHELL_CSS}
         onMove: (x, y) => {
           lastXY = [x, y];
           if (!first) first = [x, y]; else if (Math.abs(x - first[0]) > 10 || Math.abs(y - first[1]) > 10) moved = true;
-          target = wbDropTargetAt(x, y, el); document.body.classList.toggle('wb-drag-armed', !!target);
+          target = wbDropTargetAt(x, y, el); document.body.classList.toggle('wb-drag-armed', !!target && target.kind !== 'parked');
           document.querySelectorAll('.files-drop-into').forEach(n => { if (!target || n !== target.el) n.classList.remove('files-drop-into'); });
           if (target && target.kind === 'folder') target.el.classList.add('files-drop-into');
         },
@@ -10910,14 +11286,15 @@ ${SHELL_CSS}
         // as sent rather than leaving the bar stuck just short of full.
         xhr.upload.onload = () => { if (onProgress) onProgress(1); };
         xhr.onload = () => {
-          try { resolve(JSON.parse(xhr.responseText)); }
-          catch {
-            // Not JSON, so not this server's own answer: something between
-            // here and it (a proxy, a firewall) answered instead. Say what
-            // came back, or "bad response" is all anyone has to go on.
-            const said = String(xhr.responseText || '').replace(/<[^>]*>/g, ' ').split(' ').filter(Boolean).join(' ').slice(0, 80);
-            reject(new Error('The upload was answered with HTTP ' + xhr.status + (said ? ' (' + said + ')' : ', and nothing else') + ', not by Crundi. Something between this device and the server may have blocked it.'));
-          }
+          // A refusal in JSON keeps its HTTP status beside what it said, so the upload's alert words it right (U3).
+          let d;
+          try { d = JSON.parse(xhr.responseText); } catch { d = undefined; }
+          if (d !== undefined) { if (xhr.status >= 400 && d && typeof d === 'object') { d.ok = false; if (!d.status) d.status = xhr.status; } resolve(d); return; }
+          // Not JSON, so not this server's own answer: something between
+          // here and it (a proxy, a firewall) answered instead. Say what
+          // came back, or "bad response" is all anyone has to go on.
+          const said = String(xhr.responseText || '').replace(/<[^>]*>/g, ' ').split(' ').filter(Boolean).join(' ').slice(0, 80);
+          reject(new Error('The upload was answered with HTTP ' + xhr.status + (said ? ' (' + said + ')' : ', and nothing else') + ', not by Crundi. Something between this device and the server may have blocked it.'));
         };
         xhr.onerror = () => reject(new Error('Network error'));
         xhr.onabort = () => reject(new Error('Upload cancelled'));
@@ -11082,11 +11459,11 @@ ${SHELL_CSS}
         }
         if (msg.type === 'ui-history' && msg.id) {
           const c = chatViews.get(msg.id);
-          if (c) c.applyHistory(msg.session);
+          if (c) { chatLiveFromWs(msg.id, msg.session, null); c.applyHistory(msg.session); }
         }
         if (msg.type === 'ui-event' && msg.id) {
           const c = chatViews.get(msg.id);
-          if (c) c.applyEvent(msg.event);
+          if (c) { chatLiveFromWs(msg.id, null, msg.event); c.applyEvent(msg.event); }
         }
         if (msg.type === 'server-log') {
           appendServerLog(msg);
@@ -11513,6 +11890,9 @@ ${SHELL_CSS}
     // Secrets, chat permission cards and collaborator requests in one list. It
     // deliberately does not replace any of them: a chat card still works in
     // the chat, which is why "Open" here jumps to it rather than answering.
+    // A chat's homepool request (capability 'homepool-in-chat') is the one chat
+    // item answered here too: as asked, or refused; its limits are set on its
+    // card in the chat, which "Open the chat" goes to.
     let approvalItems = [];
 
     function renderApprovals() {
@@ -11530,7 +11910,7 @@ ${SHELL_CSS}
       shlPhoneSync();
       let h = '';
       // The rows in the system's look (F223): a pill for where it comes from, in sentence case, ds buttons.
-      const SRC = { secret: 'Secret', collab: 'Collaborator', kid: 'Kid mode', cru: 'Cru', chat: 'Chat' };
+      const SRC = { secret: 'Secret', collab: 'Collaborator', kid: 'Kid mode', cru: 'Cru', chat: 'Chat', homepool: 'Homepool' };
       const B = (cls) => 'ds-btn ds-btn--sm' + (cls ? ' ' + cls : '');
       if (!n) h = '<div class="shl-appr__empty">Nothing is waiting.</div>';
       else h = '<div class="shl-appr__bar"><span>' + n + ' waiting</span>'
@@ -11568,6 +11948,13 @@ ${SHELL_CSS}
         } else if (it.source === 'kid' || it.source === 'cru') {
           // Kid Cru asking the parent, or Cru asking from a wake-up: each answer the question offers.
           h += (it.choices || []).map(function (c) { return '<button type="button" class="' + B() + '" data-action="' + (it.source === 'cru' ? 'appr-cru' : 'appr-kid') + '" data-id="' + escHtml(it.id) + '" data-choice="' + escHtml(c.id) + '">' + escHtml(c.label) + '</button>'; }).join('');
+        } else if (it.source === 'homepool') {
+          h += '<button type="button" class="' + B('ds-btn--primary') + '" data-action="appr-goto" data-sid="' + escHtml(it.sessionId || '')
+            + '" data-proj="' + escHtml(it.project || '') + '" title="Its card in the chat sets the networks, the expiry and a daily cap">Open the chat</button>'
+            + '<button type="button" class="' + B() + '" data-action="appr-yes" data-id="' + escHtml(it.id) + '" title="As the chat asked: its networks, no expiry, no cap">Approve</button>'
+            + '<button type="button" class="' + B() + '" data-action="appr-no" data-id="' + escHtml(it.id) + '">Refuse</button>';
+          h += '</div></div>';
+          continue;
         } else if (it.source === 'chat') {
           // Answered in the chat, where the full input and the always-allow
           // choice live. Duplicating that here would mean two half-answers.
@@ -11602,10 +11989,14 @@ ${SHELL_CSS}
     }
 
     async function decideApproval(id, approve, scope) {
+      // A homepool request is decided by its source; the others by their id alone, as before.
+      const item = approvalItems.find(function (x) { return x.id === id; });
+      const hp = !!(item && item.source === 'homepool');
       try {
         const r = await apiFetch('/api/approvals', {
-          method: 'POST', body: JSON.stringify({ id, approve, scope: scope || 'once' }),
+          method: 'POST', body: JSON.stringify(hp ? { id, approve, source: 'homepool' } : { id, approve, scope: scope || 'once' }),
         }).then(x => x.json());
+        if (hp) { toast(!r.ok ? (r.error || 'That could not be applied') : approve ? 'Homepool access approved' : 'Homepool request refused', r.ok ? 'success' : 'error'); return; }
         if (!r.ok) toast(r.error || 'That could not be applied', 'error');
         else if (r.merge && !r.merge.ok) toast(r.merge.error || 'The merge failed', 'error');
         else if (r.merge) toast('Merged ' + r.merge.merged + ' into ' + r.merge.into, 'success');
@@ -11833,6 +12224,8 @@ ${SHELL_CSS}
         } catch { /* ignore */ }
       });
       es.addEventListener('schedule', () => { if (currentTab === 'schedule') loadSchedules(); });
+      // A scheduled message was added, edited, cancelled or sent: {projects, chats}. The open chats hear it on their own stream; an open Scheduled messages list (claude-chat.js, Region C) listens here, as it does in a chat whose Claude has ended.
+      es.addEventListener('chat-schedule', (e) => { let d = {}; try { d = JSON.parse(e.data || '{}'); } catch (err) { /* ignore */ } try { window.dispatchEvent(new CustomEvent('crundi-chat-schedule', { detail: d })); } catch (err) { /* old browser */ } });
       es.addEventListener('voice-wakeups', () => { if (document.getElementById('vs-wake')) vsLoadWakeups(); });
       // Kid mode switched on or off anywhere: the kid screen follows.
       es.addEventListener('pc-lock', (e) => { try { const st = JSON.parse(e.data || '{}'); applyPcLock(st); if (document.getElementById('vs-pin')) vsLoadPin(); } catch (err) { /* ignore */ } });
@@ -11909,10 +12302,29 @@ ${SHELL_CSS}
         else if (currentTab === 'services') loadServices();
       }, 400);
     }
+    // L3 (docs/build/redesign-3.md 3.11.1): the device changed network (Wi-Fi to mobile data and back, or came back
+    // online). The open socket was made on the old network and is dead without knowing it, so what a reply still had
+    // to say, and the turn's end, would go nowhere until something noticed. A new socket at once (it re-subscribes
+    // every panel, which replays each), at most once a second, as the compact page's netChanged does. The one
+    // exception to "never touch a live socket" above: on a new network a live-looking socket is not.
+    let netChangedAt = 0;
+    function netChanged() {
+      if (!token || clientRefused || Date.now() - netChangedAt < 1000) return;
+      netChangedAt = Date.now();
+      connectWS();
+      if (!sseHealthy()) connectSSE();
+    }
     function setupReconnectHandlers() {
       document.addEventListener('visibilitychange', onResume);
+      window.addEventListener('online', netChanged); // a network again: a new socket on it (L3)
       window.addEventListener('online', onResume); // network returned → reconnect if dropped
       window.addEventListener('pageshow', onResume); // bfcache restore
+      // Only a change of kind (wifi, cellular): the event also fires when just its speed estimate moves.
+      try {
+        const nc = navigator.connection;
+        let ncType = nc && nc.type;
+        if (nc && nc.addEventListener) nc.addEventListener('change', () => { if (nc.type !== ncType) { ncType = nc.type; netChanged(); } });
+      } catch { /* not offered */ }
     }
 
 
@@ -12097,6 +12509,9 @@ ${SHELL_CSS}
       return a.tagName === 'INPUT' && !/^(button|submit|reset|checkbox|radio|range|color|file|image|hidden)$/i.test(a.type || '');
     }
     function switchTab(tab) {
+      // A panel's menu or popover (a chat's "…", Agents, Secrets) belongs to the tab being left: it closes with it,
+      // never staying over the next one (F70).
+      if (tab !== currentTab && window.CrundiDS) { try { CrundiDS.closeMenu(false); if (CrundiDS.closePop) CrundiDS.closePop(false); } catch { /* none open */ } }
       // Leaving the Secrets tab — forget any revealed values for safety.
       if (currentTab === 'secrets' && tab !== 'secrets') {
         for (const k in revealedSecrets) delete revealedSecrets[k];
@@ -12340,7 +12755,15 @@ ${SHELL_CSS}
       const k = cell.dataset.cellkey || '';
       if (k.indexOf('live:') === 0) {
         const t = terminals.find(x => 'live:' + x.id === k);
-        return { title: (t && t.title) || (cell.dataset.chat ? 'Chat' : 'Terminal'), st: t ? (t.kind === 'parked' ? 'parked' : t.status === 'exited' ? '' : (t.agentState === 'needs-input' ? 'input' : t.agentState === 'working' ? 'working' : t.agentState === 'waiting' ? 'waiting' : 'running')) : '' };
+        // A chat that waits says so as its header does (chatWaitState), with the wait's words in the chip's tooltip.
+        const ws = chatWaitOf(t) ? chatWaitState(chatWaitOf(t)) : null;
+        const title = (t && t.title) || (cell.dataset.chat ? 'Chat' : 'Terminal');
+        // The shown chip says the header's state (owner's try, issue 5): "Needs input" or "Waiting" in place of the
+        // title while it shows, and a working panel's timer (D15) after the title.
+        const ls = t && t.kind !== 'parked' ? liveState(t) : null;
+        const word = ls && (ls.st === 'input' || ls.st === 'waiting') ? ls.word : '';
+        const since = ls && ls.st === 'working' ? Number(ls.since) || 0 : 0;
+        return { title, word, since, mark: tbyMarked(t), tip: ws ? title + ' \\u00b7 ' + ws.tip : '', chic: chatIconSig(t), chicHtml: chatIconHtml(t, 13), st: t ? (t.kind === 'parked' ? 'parked' : t.status === 'exited' ? '' : ws ? ws.st : (t.agentState === 'needs-input' ? 'input' : t.agentState === 'working' ? 'working' : t.agentState === 'waiting' ? 'waiting' : 'running')) : '' };
       }
       const titleEl = cell.querySelector('.term-head .ds-ph__title, .term-head .term-title');
       return { title: (titleEl && titleEl.textContent) || 'Panel', st: '' };
@@ -12361,6 +12784,12 @@ ${SHELL_CSS}
       return document.querySelector('#term-grid .term-cell[data-cellkey="' + CSS.escape(String(key)) + '"]');
     }
     let shlShownKey = '';
+    // The shown chip's close asking "Sure?" (shlChipClose), a chip being dragged (shlWireStripDrag), and a dragged
+    // thing held over a chip (shlDwellAt).
+    const shlChipArm = { key: '', timer: 0 };
+    const shlChipDrag = { key: '', at: 0, place: null };
+    const SHL_DWELL_MS = 600, SHL_STRIP_EDGE = 40;
+    const shlDwell = { key: '', timer: 0, from: '' };
     // A narrow desktop (641 to 1024, F176, F224): the workbench never scrolls sideways and no panel is cut off. When
     // its columns cannot each have 360, the columns that do not fit drop out of view, the shown panel's column
     // always among those kept, and the open-panels strip lists every panel, so a dropped one is a tap away (its
@@ -12413,25 +12842,263 @@ ${SHELL_CSS}
     function shlStripSync() {
       const strip = document.getElementById('shl-strip');
       if (!strip) return;
+      // A chip being dragged keeps the strip as it is until it is let go (shlChipDragEnd draws it again).
+      if (shlChipDrag.key) return;
       const narrow = shlNarrowFit();
       const show = (isPhone() || narrow) && !!currentProject && currentTab === 'workbench';
-      if (strip.hidden === show) strip.hidden = !show;
+      // Shown again (back from another tab): the shown chip's timer carries on, as it stopped while hidden.
+      if (strip.hidden === show) { strip.hidden = !show; if (show && strip.querySelector('.ds-chip__time')) chatClockTick(); }
       if (!show) return;
       const panels = shlPanelEls();
+      // On the phone a panel added here is the one shown (a finger no longer swipes to it): a new panel or launcher
+      // ('pend:', 'panel:'), and what a shown launcher turned into, its chat or terminal, which the server's list
+      // brings just before or just after the launcher goes (within 15 s). One that came from elsewhere does not move
+      // the view.
+      const keysNow = panels.map(x => x.key), prev = strip.__keys, now = Date.now();
+      const seen = strip.__seen || (strip.__seen = new Map());
+      strip.__keys = keysNow;
+      if (isPhone() && prev && prev.length) {
+        const fresh = keysNow.filter(k => prev.indexOf(k) < 0);
+        fresh.forEach(k => seen.set(k, now));
+        if (keysNow.indexOf(shlShownKey) < 0 && String(shlShownKey).indexOf('pend:') === 0) strip.__launched = now;
+        const launched = now - (strip.__launched || 0) < 15000;
+        const recent = launched ? keysNow.filter(k => k.indexOf('live:') === 0 && now - (seen.get(k) || 0) < 15000) : [];
+        const pick = fresh.filter(k => k.indexOf('pend:') === 0 || k.indexOf('panel:') === 0).pop() || recent.pop();
+        if (pick && fresh.length < keysNow.length) { if (pick.indexOf('live:') === 0) strip.__launched = 0; shlShowCell(pick); return; }
+      }
+      for (const [k, t] of seen) if (now - t > 15000) seen.delete(k);
       if (!panels.some(x => x.key === shlShownKey)) shlShownKey = panels[0] ? panels[0].key : '';
       const items = panels.map(x => x.el.classList.contains('mosaic-leaf') ? { key: x.key, title: 'Empty pane', st: '' } : Object.assign({ key: x.key }, shlCellTitle(x.el)));
-      const sig = items.map(i => i.key + '|' + i.title + '|' + i.st).join('\\u0001') + '|' + shlShownKey + '|' + (narrow ? 'n' : 'p');
+      // On the phone a panel alone on screen has no header row (owner's try, issue 5): the shown panel's chip carries
+      // its "…" and its close, and says its state. Two or more on screen at once (a stack of several, a column split
+      // top and bottom) keep their headers and the chips stay plain (owner, 17 Dec); so does a narrow desktop.
+      shlMarkAlone();
+      const shownEl = shlPanelEl(shlShownKey);
+      // One at a time: a redraw (a split, a move, a panel closed) may leave the row of columns elsewhere; a finger
+      // cannot swipe it back, so the shown panel's column is brought in again, at once, only when it is out of place.
+      if (isPhone() && mosaicActive() && shownEl) {
+        const row = document.querySelector('#term-grid.mosaic.mobile > .mosaic-split.row');
+        const col = row ? [...row.children].find(c => c.contains(shownEl)) : null;
+        if (col && Math.abs(col.getBoundingClientRect().left - row.getBoundingClientRect().left) > 1) row.scrollLeft += col.getBoundingClientRect().left - row.getBoundingClientRect().left;
+      }
+      const tools = isPhone() && !!shownEl && shownEl.classList.contains('shl-alone');
+      const shown = items.find(i => i.key === shlShownKey);
+      if (tools && shown) Object.assign(shown, shlChipTools(shown.key));
+      const sig = items.map(i => i.key + '|' + i.title + '|' + i.st + '|' + (i.chic || '') + '|' + (i.tip || '')).join('\\u0001') + '|' + shlShownKey + '|' + (narrow ? 'n' : 'p')
+        + (tools && shown ? '|' + (shown.word || '') + '|' + (shown.since || 0) + '|' + (shown.mark ? 'k' : '') + '|' + (shown.more ? 'm' : '') + '|' + (shown.close ? shown.close.label + shown.close.act : '') + '|' + (shlChipArm.key === shown.key ? 'armed' : '') : '');
       if (strip.__sig === sig) return;
       strip.__sig = sig;
+      let timer = false;
       strip.innerHTML = items.map(i => {
         const dot = shlDotCls(i.st);
         const on = i.key === shlShownKey;
-        return '<button type="button" class="ds-chip" role="tab" aria-selected="' + (on ? 'true' : 'false') + '" data-action="shl-chip-go" data-key="' + escHtml(i.key) + '" title="' + escHtml(i.title) + '">'
-          + (dot ? '<span class="ds-dot ds-chip__dot ' + dot + '" aria-hidden="true"></span>' : '') + '<span class="ds-chip__t">' + escHtml(i.title) + '</span></button>';
+        const lead = (dot ? '<span class="ds-dot ds-chip__dot ' + dot + '" aria-hidden="true"></span>' : '') + (i.chicHtml || '');
+        if (!(tools && on)) {
+          return '<button type="button" class="ds-chip" role="tab" aria-selected="' + (on ? 'true' : 'false') + '" data-action="shl-chip-go" data-key="' + escHtml(i.key) + '" title="' + escHtml(i.tip || i.title) + '">'
+            + lead + '<span class="ds-chip__t">' + escHtml(i.title) + '</span></button>';
+        }
+        // The shown chip: a tab holding two buttons, so it is not a button itself.
+        if (i.since) timer = true;
+        const armed = shlChipArm.key === i.key;
+        const x = i.close;
+        return '<div class="ds-chip ds-chip--tools" role="tab" tabindex="0" aria-selected="true" data-action="shl-chip-go" data-key="' + escHtml(i.key) + '" title="' + escHtml(i.tip || i.title) + '">'
+          + lead + '<span class="ds-chip__t">' + escHtml(i.word || i.title) + '</span>'
+          // "You named this": the header's pencil, after the title (it goes with the title while the word shows).
+          + (i.mark && !i.word ? '<span class="ds-chip__mark" title="' + TBY_MARK_TITLE + '" aria-label="' + TBY_MARK_TITLE + '">' + ic('pencil') + '</span>' : '')
+          + (i.since ? '<span class="ds-chip__time" data-since="' + i.since + '" aria-live="off">' + chatClock(Date.now() - i.since) + '</span>' : '')
+          + '<span class="ds-chip__tools">'
+          + (i.more ? '<button type="button" class="ds-ib ds-ib--row ds-chip__ib" data-action="shl-chip-more" data-key="' + escHtml(i.key) + '" title="More" aria-label="More" aria-haspopup="dialog">' + ic('more') + '</button>' : '')
+          + (x ? '<button type="button" class="ds-ib ds-ib--row ds-chip__ib ds-chip__x' + (armed ? ' is-armed' : '') + '" data-action="' + x.act + '" data-key="' + escHtml(i.key) + '"' + (x.leaf ? ' data-leaf="' + escHtml(x.leaf) + '"' : '')
+            + ' title="' + escHtml(armed ? 'Tap again to close' : x.label) + '" aria-label="' + escHtml(x.label) + '">' + (armed ? 'Sure?' : ic('x')) + '</button>' : '')
+          + '</span></div>';
       }).join('') + (narrow ? '' : '<span class="shl-strip__sp"></span><button type="button" class="ds-ib shl-strip__more" data-action="shl-wb-sheet" title="Workbench" aria-label="Workbench">' + ic('more') + '</button>');
+      shlWireStripDrag(strip);
+      if (timer) chatClockTick();
       // The selected chip is brought into view once, when it changes.
       const sel = strip.querySelector('[aria-selected="true"]');
       if (sel && sel.scrollIntoView) sel.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+    // Which panel is alone on the phone's screen (as Android's Mosaic.phoneAlone): One at a time, the only panel of
+    // its column (not one of a column split top and bottom); All stacked, the only panel of the stack. Only an alone
+    // panel loses its header row (shell.css, .shl-alone) and gives the chip its tools.
+    const SHL_PANES = '.term-cell[data-cellkey], .mosaic-leaf:not(:has(.term-cell))';
+    function shlMarkAlone() {
+      const grid = document.getElementById('term-grid');
+      if (!grid) return;
+      const phone = isPhone(), one = grid.classList.contains('shl-one');
+      const root = grid.firstElementChild;
+      const all = grid.querySelectorAll(SHL_PANES);
+      all.forEach((cell) => {
+        let n = all.length;
+        if (one && root) {
+          const col = root.classList.contains('mosaic-split') && root.classList.contains('row') ? [...root.children].find(c => c.contains(cell)) : root;
+          n = col ? col.querySelectorAll(SHL_PANES).length : 0;
+        }
+        const on = phone && n === 1;
+        if (cell.classList.contains('shl-alone') !== on) cell.classList.toggle('shl-alone', on);
+      });
+    }
+    // What the shown chip carries: the panel header's "…" and close (the same menu and the same close), or for an
+    // empty pane its Remove pane.
+    function shlChipTools(key) {
+      if (String(key).indexOf('leaf:') === 0) return { more: false, close: { act: 'leaf-remove', leaf: String(key).slice(5), label: 'Remove pane' } };
+      const cell = shlPanelEl(key);
+      const head = cell && cell.querySelector(':scope > .term-head');
+      const more = !!(head && head.querySelector('[data-action="ph-more"]'));
+      const c = head && head.querySelector('.ds-ph__close');
+      return { more, close: c && !c.hidden ? { act: 'shl-chip-close', label: c.getAttribute('aria-label') || 'Close panel' } : null };
+    }
+    // The chip's "…": the panel's own menu (shlPanelMore, a sheet on the phone), focus coming back to the chip.
+    function shlChipMore(key, btn) {
+      const cell = shlPanelEl(key);
+      const more = cell && cell.querySelector(':scope > .term-head [data-action="ph-more"]');
+      if (!more) return;
+      shlPanelMore(more);
+      if (btn) shlOpenRows.lastTrigger = btn;
+    }
+    // The chip's close: the header's own. A chat or a terminal asks once, "Sure?" on the chip's close for 3 s,
+    // as the header's close does (CLOSE_ARM_MS); any other panel closes at once.
+    function shlChipDisarm() {
+      clearTimeout(shlChipArm.timer); shlChipArm.timer = 0;
+      if (!shlChipArm.key) return;
+      shlChipArm.key = '';
+      shlStripSync();
+    }
+    function shlChipClose(key) {
+      const cell = shlPanelEl(key);
+      const c = cell && cell.querySelector(':scope > .term-head .ds-ph__close');
+      if (!c) return;
+      if (c.dataset.action === 'term-close') {
+        if (shlChipArm.key === key) { shlChipDisarm(); c.click(); c.click(); return; }
+        clearTimeout(shlChipArm.timer);
+        shlChipArm.key = key;
+        shlChipArm.timer = setTimeout(shlChipDisarm, CLOSE_ARM_MS);
+        shlStripSync();
+        return;
+      }
+      c.click();
+    }
+    // Long-press a chip (or drag it with a mouse) to put its panel elsewhere in the order: the chips make room as it
+    // passes them, and letting go keeps the order as Move left and right do (the layout, or the stack's order).
+    // makeDraggable is the page's one drag: its clone follows the finger, and it scrolls what it is near.
+    function shlWireStripDrag(strip) {
+      strip.querySelectorAll('.ds-chip[data-key]').forEach((chip) => {
+        const key = chip.dataset.key;
+        if (key.indexOf('leaf:') === 0) return;   // an empty pane is not in the order
+        chip.addEventListener('contextmenu', (e) => { if (e.pointerType !== 'mouse') e.preventDefault(); });
+        // The chip goes before the first chip whose middle is right of the finger.
+        const place = (x) => {
+          const others = [...strip.querySelectorAll('.ds-chip[data-key]')].filter(c => c !== chip);
+          let before = null;
+          for (const o of others) { const r = o.getBoundingClientRect(); if (x < r.left + r.width / 2) { before = o; break; } }
+          const want = before || strip.querySelector('.shl-strip__sp');
+          if (want ? chip.nextElementSibling !== want : chip !== strip.lastElementChild) strip.insertBefore(chip, want);
+        };
+        makeDraggable(chip, {
+          // place again when the strip scrolls under a finger held at its end (shlStripEdgeScroll).
+          onStart: () => { shlChipDrag.key = key; shlChipDrag.place = place; shlDwell.from = key; },
+          onMove: place,
+          onEnd: (commit) => {
+            const keys = [...strip.querySelectorAll('.ds-chip[data-key]')].map(c => c.dataset.key).filter(k => k.indexOf('leaf:') !== 0);
+            shlChipDrag.key = ''; shlChipDrag.place = null; shlChipDrag.at = Date.now();
+            shlDwell.from = '';
+            strip.__sig = '';
+            if (!commit || !shlPaneOrder(keys, key)) shlStripSync();
+          },
+        });
+      });
+    }
+    // Put the dragged panel where it was let go (keys: the strip's order after the drag). In the layout it takes the
+    // place of the panel that was there and the panels between shift one place towards where it was, as Android's
+    // Mosaic.moveInOrder: a pinned pane keeps its panel and is stepped over (F104); dragging a pinned pane, or onto
+    // one, changes nothing and says why. In the stack the order is the strip's. False when nothing changed.
+    // The keys the panes hold after [key] is let go where the strip shows it (leaves: [{ key, pin }] in layout order):
+    // null when nothing moves, 'pinned' when a pinned pane is dragged or dropped onto.
+    function shlOrderStep(leaves, keys, key) {
+      const from = leaves.find(l => l.key === key), to = leaves[keys.indexOf(key)];
+      if (!from || !to || from === to) return null;
+      if (from.pin || to.pin) return 'pinned';
+      const free = leaves.filter(l => !l.pin);
+      const order = free.map(l => l.key);
+      order.splice(free.indexOf(from), 1);
+      order.splice(free.indexOf(to), 0, key);
+      let n = 0;
+      return leaves.map(l => l.pin ? l.key : order[n++]);
+    }
+    function shlPaneOrder(keys, key) {
+      const tree = currentMosaic();
+      if (tree && mosaicActive()) {
+        const leaves = mosaicLeaves(tree).filter(l => l.key);
+        const have = leaves.map(l => l.key);
+        if (have.length !== keys.length || keys.some(k => have.indexOf(k) < 0) || have.join('\\u0001') === keys.join('\\u0001')) return false;
+        const next = shlOrderStep(leaves, keys, key);
+        if (next === 'pinned') { toast('A pinned pane stays where it is. Unpin it to move it.', ''); return false; }
+        if (!next) return false;
+        leaves.forEach((l, n) => { l.key = next[n]; });
+        setMosaic(tree);
+        renderTermGrid();
+        return true;
+      }
+      const at = wbOrder.map((k, n) => keys.indexOf(k) >= 0 ? n : -1).filter(n => n >= 0);
+      if (at.length !== keys.length) return false;
+      const next = wbOrder.slice();
+      at.forEach((n, m) => { next[n] = keys[m]; });
+      if (next.join('\\u0001') === wbOrder.join('\\u0001')) return false;
+      wbOrder = next;
+      persistWbState();
+      renderTermGrid();
+      return true;
+    }
+    // Holding something dragged (a chip, a file, a card, a reference) over another chip for a moment (600 ms) shows
+    // that panel, so it can be dropped there; near the strip's ends the strip scrolls (wbScrollTick, while a drag
+    // lasts and only then). A file from outside does the same through the page's dragover.
+    function shlDwellAt(x, y) {
+      const strip = document.getElementById('shl-strip');
+      let key = '';
+      if (strip && !strip.hidden) {
+        const r = strip.getBoundingClientRect();
+        if (y >= r.top && y <= r.bottom && x >= r.left && x <= r.right) {
+          const hit = [...strip.querySelectorAll('.ds-chip[data-key]')].find((c) => { const b = c.getBoundingClientRect(); return x >= b.left && x <= b.right; });
+          key = hit ? hit.dataset.key : '';
+        }
+      }
+      if (key === shlDwell.from || key === shlShownKey) key = '';
+      if (key === shlDwell.key) return;
+      shlDwellPaint(shlDwell.key, false);
+      clearTimeout(shlDwell.timer); shlDwell.timer = 0;
+      shlDwell.key = key;
+      if (!key) return;
+      shlDwellPaint(key, true);
+      shlDwell.timer = setTimeout(() => {
+        const k = shlDwell.key; shlDwell.key = ''; shlDwell.timer = 0;
+        shlDwellPaint(k, false);
+        if (k && shlPanelEl(k)) { shlShowCell(k); if (shlChipDrag.key) shlStripMark(k); }
+      }, SHL_DWELL_MS);
+    }
+    function shlDwellStop() { shlDwellAt(-1, -1); }
+    // The chip held over shows it is about to open (the pressed look); a chip being dragged keeps the strip as it
+    // is, so the one shown is marked in place.
+    function shlDwellPaint(key, on) {
+      const c = key ? document.querySelector('#shl-strip .ds-chip[data-key="' + CSS.escape(key) + '"]') : null;
+      if (c && c.classList.contains('is-active') !== on) c.classList.toggle('is-active', on);
+    }
+    function shlStripMark(key) {
+      document.querySelectorAll('#shl-strip .ds-chip[data-key]').forEach((c) => { const on = c.dataset.key === key; if ((c.getAttribute('aria-selected') === 'true') !== on) c.setAttribute('aria-selected', on ? 'true' : 'false'); });
+    }
+    // The strip's own scrolling near its ends while something is dragged over it: faster nearer the end.
+    function shlStripEdgeScroll(x, y, step) {
+      const strip = document.getElementById('shl-strip');
+      if (!strip || strip.hidden || strip.scrollWidth <= strip.clientWidth + 2) return false;
+      const r = strip.getBoundingClientRect();
+      if (y < r.top || y > r.bottom) return false;
+      const was = strip.scrollLeft;
+      if (x > r.right - SHL_STRIP_EDGE) strip.scrollLeft += step * Math.min(1, (x - (r.right - SHL_STRIP_EDGE)) / SHL_STRIP_EDGE);
+      else if (x < r.left + SHL_STRIP_EDGE) strip.scrollLeft -= step * Math.min(1, ((r.left + SHL_STRIP_EDGE) - x) / SHL_STRIP_EDGE);
+      if (strip.scrollLeft !== was) {
+        if (shlChipDrag.place) shlChipDrag.place(x);
+        shlDwellAt(x, y);
+      }
+      return true;
     }
     function shlShowCell(key) {
       const cell = shlPanelEl(key);
@@ -12443,18 +13110,30 @@ ${SHELL_CSS}
       if (cell.dataset.tid) focusTerm(cell.dataset.tid);
       shlStripSync();
     }
-    // Swiping the panel sideways (One at a time) or scrolling the stack: the chip follows what is shown.
+    // Scrolling the stack (All stacked): the chip follows what is shown. One at a time has no swiping between panels
+    // (owner's try, issue 5), so its columns move only when a chip or a redraw brings one in.
     function shlWatchGridScroll() {
       const grid = document.getElementById('term-grid');
       if (!grid || grid._shlScroll) return;
       grid._shlScroll = true;
+      // On the phone a touch in a panel makes it the shown one (the other half of a split column, a panel in the
+      // stack), so the chip's "…" and close are that panel's.
+      grid.addEventListener('pointerdown', (e) => {
+        if (!isPhone() || !e.target || !e.target.closest) return;
+        const cell = e.target.closest('.term-cell[data-cellkey]');
+        const leaf = cell ? null : e.target.closest('.mosaic-leaf[data-leaf-id]');
+        const key = cell ? cell.dataset.cellkey : leaf && !leaf.querySelector('.term-cell') ? 'leaf:' + leaf.dataset.leafId : '';
+        if (key && key !== shlShownKey) { shlShownKey = key; shlStripSync(); }
+      }, { passive: true, capture: true });
       let pending = false;
       grid.addEventListener('scroll', (e) => {
         // Only the workbench's own scrolling (the stack, or a row of columns): a transcript or a terminal scrolling
         // inside a panel does not move which panel is shown (F201).
         const t = e.target;
         if (t !== grid && !(t && t.parentElement === grid)) return;
-        if (pending || !isPhone()) return;
+        // One at a time: only this page scrolls the columns (a chip, a redraw), and it has set the shown panel
+        // already; a reading mid-motion (playCellMotion) would pick the wrong one.
+        if (pending || !isPhone() || grid.classList.contains('shl-one')) return;
         pending = true;
         requestAnimationFrame(() => {
           pending = false;
@@ -13294,11 +13973,14 @@ ${SHELL_CSS}
     // drop a file except its message box. While a file is over the window
     // the frames stop taking the pointer, and whatever is behind them does.
     let fileDragT = 0;
-    const fileDragOff = () => { clearTimeout(fileDragT); document.body.classList.remove('file-dragging'); };
+    const fileDragOff = () => { clearTimeout(fileDragT); document.body.classList.remove('file-dragging'); shlDwellStop(); };
     const fileDragOn = (e) => {
       const t = e.dataTransfer && e.dataTransfer.types;
       if (!t || !Array.prototype.includes.call(t, 'Files')) return;
       document.body.classList.add('file-dragging');
+      // Held over a strip chip it opens that panel; near the strip's ends the strip scrolls (each dragover, which
+      // the browser sends while the file is held, so nothing runs once it is gone).
+      if (e.type === 'dragover') { shlDwellAt(e.clientX, e.clientY); shlStripEdgeScroll(e.clientX, e.clientY, 12); }
       clearTimeout(fileDragT);
       fileDragT = setTimeout(fileDragOff, 700);       // no more drag events: it left the window, or ended
     };
@@ -16558,6 +17240,7 @@ ${SHELL_CSS}
       ['Notifications', ['Notification Channels', 'Notification Settings']],
       ['Access', ['Sign-in', 'Phone app', 'Session']],
       ['This server', ['Configuration', 'Terminal', 'Backup & restore']],
+      ['Chats', ['New chats']],
     ];
     const settingsOpen = new Set();
     function organizeSettings(panel) {
@@ -16567,6 +17250,8 @@ ${SHELL_CSS}
         if (h) byTitle.set(h.textContent.trim(), sec);
       }
       const fold = (sec, title) => {
+        // A flat section (Settings › Chats' two rows) is not folded: its rows show under the group's name.
+        if (sec.dataset.flat === '1') { const fh = sec.querySelector(':scope > h4'); if (fh) fh.remove(); return; }
         const h = sec.querySelector(':scope > h4');
         const body = document.createElement('div');
         body.className = 'set-body';
@@ -17074,6 +17759,7 @@ ${SHELL_CSS}
           + '<button type="button" class="svc-btn" id="sess-toggle" data-action="sess-toggle">Show</button></div>'
           + '<div id="sess-body" style="display:none"></div>'
           + '</div>';
+        if (userRole !== 'collaborator') html += settingsChatsHtml();
 
         vwStyles = { btn: btnStyle, subtle: btnSubtleStyle, hint: hintStyle, label: labelStyle };
         panel.innerHTML = html;
@@ -17087,6 +17773,7 @@ ${SHELL_CSS}
         renderBackupSection();
         renderServerUpdate();
         renderClaudeUpdate();
+        settingsChatsFill();
         const ap = document.getElementById('set-autopark');
         if (ap) ap.addEventListener('change', async () => {
           const n = Math.round(Number(ap.value));
@@ -17185,6 +17872,95 @@ ${SHELL_CSS}
       } catch (err) { toast('Failed to save notification setting: ' + err.message, 'error'); }
     }
 
+    // ─── Settings › Chats (phase 3) ───
+    // What a new chat starts with (3.12, D6, O5): its permission mode and its auto-compact window, kept on the
+    // server (/api/chat-defaults) so every client, the launcher and an older client's launch agree. Owner only.
+    // Two rows, as Android's Settings › Chats has them (F5): the title, its explanation under it, the value on the
+    // right; a press opens the choices (a menu, a sheet on the phone), each with its description. Unavailable, a row
+    // stays greyed and says why in Android's words; a failed load says so, with Retry.
+    const CHAT_DEFAULT_MODES = [
+      ['', 'Claude Code’s own setting', 'As Claude Code’s permissions.defaultMode says'],
+      ['default', 'Manual', 'Asks before edits and most commands'],
+      ['acceptEdits', 'Accept edits', 'Edits and deletes project files without asking'],
+      ['plan', 'Plan', 'Explores and presents a plan before editing'],
+      ['auto', 'Auto', 'Runs what it judges lower-risk, blocks the rest, rarely asks'],
+      ['dontAsk', 'Don’t ask', 'Never asks. Anything not already allowed is refused.'],
+      ['bypassPermissions', 'Bypass checks', 'Claude never pauses, even for unsafe actions'],
+    ];
+    const CHAT_DEFAULT_COMPACT = [['', 'Auto', 'As Claude Code decides for the model'], ['200000', '200k'], ['300000', '300k'], ['400000', '400k'], ['600000', '600k'], ['800000', '800k'], ['1000000', '1M']];
+    const CHAT_DEFAULT_ROWS = {
+      mode: { icon: 'shield', title: 'Permission mode for new chats', opts: CHAT_DEFAULT_MODES, desc: 'A new chat or Claude terminal starts in this mode. Every one can still switch to Bypass checks later, in its own mode menu.' },
+      compact: { icon: 'layers', title: 'Auto-compact for new chats', opts: CHAT_DEFAULT_COMPACT, desc: 'How full the context gets before Claude Code compacts it. A chat can change its own in the model menu, from its next start.', note: 'Takes effect when a chat starts. Each chat can choose its own in its model menu.' },
+    };
+    let chatDefaultsNow = null;   // what the server said last: { ok, permissionMode, autocompact } | { unsupported } | { error }
+    function chatDefaultValue(which, d) { return which === 'mode' ? (d.permissionMode || '') : (d.autocompact && d.autocompact !== 'auto' ? String(d.autocompact) : ''); }
+    function settingsChatsRow(which) {
+      const r = CHAT_DEFAULT_ROWS[which];
+      return '<button type="button" class="ds-sheet__row ds-sheet__row--2 shl-chats__row" id="set-chat-' + which + '" data-action="set-chat-default" data-which="' + which + '" aria-haspopup="menu" aria-disabled="true">'
+        + ic(r.icon) + '<span class="ds-sheet__body"><span>' + escHtml(r.title) + '</span><span class="ds-sheet__desc" id="set-chat-' + which + '-desc">' + escHtml(r.desc) + '</span></span>'
+        + '<span class="ds-sheet__value" id="set-chat-' + which + '-v">Loading…</span>' + ic('chevron-right') + '</button>';
+    }
+    function settingsChatsHtml() {
+      return '<div class="info-section shl-chats" id="chats-section" data-flat="1"><h4>New chats</h4><div class="ds shl-chats__list">'
+        + settingsChatsRow('mode') + settingsChatsRow('compact')
+        + '<div class="shl-chats__err" id="set-chat-err" hidden><span>Could not load it</span><button type="button" class="ds-btn ds-btn--sm" data-action="set-chat-retry">Retry</button></div>'
+        + '</div></div>';
+    }
+    function settingsChatsPaint() {
+      const d = chatDefaultsNow;
+      for (const which of ['mode', 'compact']) {
+        const row = document.getElementById('set-chat-' + which);
+        if (!row) return;
+        const r = CHAT_DEFAULT_ROWS[which];
+        const why = d && d.unavailable ? d.unavailable : d && d.unsupported ? 'This server does not support it' : '';
+        const off = !d || !d.ok;
+        if ((row.getAttribute('aria-disabled') === 'true') !== off) row.setAttribute('aria-disabled', off ? 'true' : 'false');
+        row.classList.toggle('is-unavailable', !!why);
+        const desc = document.getElementById('set-chat-' + which + '-desc');
+        const say = why || r.desc;
+        if (desc && desc.textContent !== say) desc.textContent = say;
+        const v = document.getElementById('set-chat-' + which + '-v');
+        const val = d && d.ok ? ((r.opts.find((o) => o[0] === chatDefaultValue(which, d)) || r.opts[0])[1]) : !d ? 'Loading…' : '';
+        if (v && v.textContent !== val) v.textContent = val;
+        // A size is a figure (200k): mono, as everywhere a size is shown.
+        if (v) v.classList.toggle('ds-mono', which === 'compact' && !!(d && d.ok && chatDefaultValue(which, d)));
+      }
+      const err = document.getElementById('set-chat-err');
+      if (err) err.hidden = !(d && d.error);
+    }
+    async function settingsChatsFill() {
+      if (!document.getElementById('set-chat-mode')) return;
+      chatDefaultsNow = null;
+      settingsChatsPaint();
+      chatDefaultsNow = await chatDefaultsGet(true);
+      settingsChatsPaint();
+    }
+    function settingsChatsOpen(row) {
+      const which = row.dataset.which, r = CHAT_DEFAULT_ROWS[which], d = chatDefaultsNow;
+      if (!r || !d || !d.ok) return;
+      const now = chatDefaultValue(which, d);
+      // The tick column (the chat's own mode and model menus have it): the chosen one ticked, the rest in line.
+      const tick = ic('check').replace('class="ic"', 'class="ic ' + (isPhone() ? 'ds-sheet__tick' : 'ds-mi__tick') + '"');
+      const rows = r.opts.map((o) => ({ iconHtml: tick, tick: true, title: o[1], monoTitle: which === 'compact' && !!o[0], desc: o[2] || '', radio: o[0] === now, act: 'set-chat-pick', data: { which, v: o[0] } }));
+      if (r.note) rows.push({ info: r.note });
+      shlOpenRows(row, 'set-chat-choice', { title: r.title, rows, align: 'end' });
+    }
+    async function settingsChatsPick(which, v) {
+      const r = CHAT_DEFAULT_ROWS[which];
+      const body = which === 'mode' ? { permissionMode: v } : { autocompact: v ? Number(v) : '' };
+      try {
+        const res = await apiFetch('/api/chat-defaults', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        if (res.status === 404 || res.status === 405) throw new Error('This server does not support it');
+        const x = await res.json().catch(() => null);
+        if (!x || x.ok === false) throw new Error((x && x.error) || 'Could not save it');
+        chatDefaultsNow = await chatDefaultsGet(true);
+        settingsChatsPaint();
+        fillStartsAll();
+        const name = (r.opts.find((o) => o[0] === v) || r.opts[0])[1];
+        toast('New chats: ' + (which === 'mode' ? (v ? 'start in ' + name : 'start with Claude Code’s own setting') : 'auto-compact ' + name), 'success');
+      } catch (err) { toast(err.message, 'error'); }
+    }
+
     // ─── Jump search (phase 2) ───
     // Ctrl K (⌘ K on a Mac) anywhere, the top bar's search, or More › Jump to… (docs/build/redesign-2.md 3.9, Q5).
     // One list, grouped: the open panels of this project, chats of every project (live, then parked), this
@@ -17208,7 +17984,8 @@ ${SHELL_CSS}
         const kind = c.dataset.chat ? 'Chat' : c.dataset.ctype === 'live' ? 'Terminal' : c.dataset.ctype === 'pending' ? ''
           : c.dataset.ctype === 'parked' ? parkedWhy(terminals.find(t => 'live:' + t.id === k) || {}) : (c.querySelector('.ds-ph__kind') || {}).textContent || 'Panel';
         if (k.indexOf('live:') === 0) inGrid.add(k.slice(5));
-        const headIc = c.querySelector(':scope > .term-head .ds-ph__ic svg');
+        const ct = k.indexOf('live:') === 0 ? terminals.find(t => 'live:' + t.id === k) : null;
+        const headIc = chatIconEl(ct, 13) || c.querySelector(':scope > .term-head .ds-ph__ic svg');
         out.push({ group: 'Panels', id: 'p:' + k, key: k, title: f.title, meta: kind, icon: headIc || shlJumpIcon(c.dataset.chat ? 'message-square' : 'terminal'), hay: f.title + ' ' + kind });
       }
       const pname = (a) => { const p = projects.find(x => String(x.alias).toLowerCase() === String(a || '').toLowerCase()); return p ? (p.name || p.alias) : (a || ''); };
@@ -17218,7 +17995,7 @@ ${SHELL_CSS}
         const isChat = t.kind === 'ui' || t.paneKind === 'ui';
         const st = t.kind === 'parked' ? parkedWhy(t) : t.status === 'exited' ? 'Exited' : shlStateWord(t.agentState === 'needs-input' ? 'input' : t.agentState || 'running') || 'Idle';
         const title = t.title || (isChat ? 'Chat' : 'Terminal');
-        out.push({ group: 'Chats', id: 'c:' + t.id, tid: t.id, title, meta: pname(t.project) + ' \\u00b7 ' + st, icon: shlJumpIcon(isChat ? 'message-square' : 'terminal'), hay: title + ' ' + pname(t.project) });
+        out.push({ group: 'Chats', id: 'c:' + t.id, tid: t.id, title, meta: pname(t.project) + ' \\u00b7 ' + st, icon: chatIconEl(t, 13) || shlJumpIcon(isChat ? 'message-square' : 'terminal'), hay: title + ' ' + pname(t.project) });
       }
       for (const c of shlJumpCards) out.push({ group: 'Cards', id: 'k:' + c.id, card: c.id, title: c.title || 'Untitled', meta: c.status || '', icon: shlJumpIcon('kanban'), hay: c.title || '' });
       // A project draws its own picture, as everywhere else (ds-pic at 16: its icon, or its letters).
@@ -17706,7 +18483,10 @@ ${SHELL_CSS}
         case 'chat-secrets': {
           e.stopPropagation();
           closeHeadMenus(null);
-          if (d.tid && window.CrundiChatSecrets) window.CrundiChatSecrets.open(d.tid);
+          if (d.tid && window.CrundiChatSecrets) {
+            // Under the header's key where it shows; folded into the "…", under the "…" (a sheet on the phone).
+            window.CrundiChatSecrets.open(d.tid, { trigger: chatPopTrigger(d.tid, actionEl && actionEl.classList.contains('chat-secrets-btn') ? actionEl : null) });
+          }
           break;
         }
         case 'leaf-split': { e.stopPropagation(); const [id, dir] = (d.leaf || '').split('|'); setMosaic(mosaicSplitLeaf(currentMosaic(), id, dir)); renderTermGrid(); break; }
@@ -17920,7 +18700,9 @@ ${SHELL_CSS}
         case 'shl-chip': { const c = shlChips()[parseInt(d.i, 10)]; if (c) c.click(); break; }
         case 'shl-tabs-more': shlTabsMoreMenu(actionEl); break;
         case 'shl-tab': if (d.tab) switchTab(d.tab); break;
-        case 'shl-chip-go': if (d.key) shlShowCell(d.key); break;
+        case 'shl-chip-go': if (d.key && Date.now() - shlChipDrag.at > 400) shlShowCell(d.key); break;
+        case 'shl-chip-more': e.stopPropagation(); if (d.key) shlChipMore(d.key, actionEl); break;
+        case 'shl-chip-close': e.stopPropagation(); if (d.key) shlChipClose(d.key); break;
         case 'shl-wb-sheet': shlWbSheet(); break;
         case 'shl-wb-layout': shlSetPhoneLayout(d.v === 'cols'); break;
         case 'ph-more': e.stopPropagation(); shlPanelMore(actionEl); break;
@@ -17938,6 +18720,46 @@ ${SHELL_CSS}
         // Text size: "Aa" opens its menu (a sheet on the phone); a row sets the size.
         case 'lh-font': e.stopPropagation(); if (d.tid) liveFontMenu(actionEl, d.tid); break;
         case 'lh-font-set': if (d.tid) liveFontSet(d.tid, parseInt(d.dir, 10) || 0); break;
+        // Phase 3 (3.7, 3.8): the counts' lists, the chat's own "…" rows.
+        case 'chat-agents': {
+          e.stopPropagation();
+          const view = chatViews.get(d.tid);
+          if (!view || !view.openAgents) break;
+          // From a header button, under it; from the "…", under the "…"; from the phone's sheet, a sheet of its own.
+          const fromRow = !actionEl.classList.contains('shl-ph-ag');
+          if (fromRow) { try { CrundiDS.closeSheet(false); CrundiDS.closeMenu(false); } catch { /* none open */ } }
+          view.openAgents(d.kind === 'task' ? 'task' : 'agent', chatPopTrigger(d.tid, fromRow ? null : actionEl));
+          break;
+        }
+        case 'chat-ctx': break;   // Context is a row of information (3.8)
+        case 'chat-sched': {
+          const view = chatViews.get(d.tid);
+          if (!view || !view.openScheduled) break;
+          const fold = chatHeadOf(d.tid) && chatHeadOf(d.tid).querySelector('.ds-ph__fold');
+          setTimeout(() => view.openScheduled(fold && fold.offsetParent !== null && !isPhone() ? fold : null), 0);
+          break;
+        }
+        case 'chat-enter': {
+          const view = chatViews.get(d.tid);
+          if (!view || !view.setEnterSends) break;
+          view.setEnterSends(!view.enterSends());
+          const on = view.enterSends();
+          actionEl.setAttribute('aria-checked', on ? 'true' : 'false');
+          break;
+        }
+        case 'set-chat-default': settingsChatsOpen(actionEl); break;
+        case 'set-chat-pick': try { CrundiDS.closeSheet(); CrundiDS.closeMenu(); } catch { /* closed */ } settingsChatsPick(d.which, d.v || ''); break;
+        case 'set-chat-retry': settingsChatsFill(); break;
+        case 'chat-sid': { const lv = chatLive.get(d.tid); if (lv && lv.sid) copyText(lv.sid, 'Session id copied'); break; }
+        case 'chat-icon': {
+          const t = terminals.find((x) => x.id === d.tid);
+          const fold = chatHeadOf(d.tid) && chatHeadOf(d.tid).querySelector('.ds-ph__fold');
+          const iconOpts = { apiFetch, toast, kind: t && t.kind !== 'ui' ? 'terminal' : 'chat' };
+          if (window.CrundiChatIcons && window.CrundiChatIcons.open) setTimeout(() => window.CrundiChatIcons.open(d.tid, fold && fold.offsetParent !== null ? fold : null, (t && t.icon) || null, iconOpts), 0);
+          break;
+        }
+        case 'chat-stop': e.stopPropagation(); chatArm(actionEl, 'again to stop Claude', () => { try { CrundiDS.closeSheet(); CrundiDS.closeMenu(); } catch { /* fine */ } chatStop(d.tid); }); break;
+        case 'chat-park': if (d.tid) chatPark(d.tid); break;
         // (end of the Web chat block)
       }
     });
@@ -18310,6 +19132,8 @@ ${SHELL_CSS}
     function wbScrollTick() {
       _wbScrollRAF = _wbPtr.active ? requestAnimationFrame(wbScrollTick) : null;
       if (!_wbPtr.active) return;
+      // Over the open-panels strip: the strip scrolls near its ends, and nothing behind it does.
+      if (shlStripEdgeScroll(_wbPtr.x, _wbPtr.y, WB_SPEED)) return;
       const s = wbDragScroller(_wbPtr.x, _wbPtr.y);
       if (!s) return;
       const r = s.el.getBoundingClientRect(), x = _wbPtr.x, y = _wbPtr.y;
@@ -18337,8 +19161,10 @@ ${SHELL_CSS}
     function wbAutoScroll(x, y) {
       _wbPtr.x = x; _wbPtr.y = y; _wbPtr.active = true;
       if (_wbScrollRAF == null) _wbScrollRAF = requestAnimationFrame(wbScrollTick);
+      shlDwellAt(x, y);
     }
     function wbAutoScrollStop() {
+      shlDwellStop();
       _wbPtr.active = false; _wbSnapUntil = 0;
       if (_wbScrollRAF != null) { cancelAnimationFrame(_wbScrollRAF); _wbScrollRAF = null; }
     }

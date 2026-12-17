@@ -11,7 +11,7 @@
  * Run: node scripts/test-chat-page.mjs
  */
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getChatPageHtml, CHAT_PAGE_ROWS } from '../src/chat-page.js';
@@ -64,16 +64,28 @@ const html = getChatPageHtml({ version: '1.20.0-dev.1', rootCss, icons, tag: (f)
 ok(html.startsWith('<!DOCTYPE html>') && html.includes('data-version="1.20.0-dev.1"'), 'the page says which server version built it');
 ok(html.includes('--bg-primary: #0a0a0f') && html.includes('--accent: #6366f1'), 'it carries the main page\'s palette, taken from the main page');
 const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
-ok(scripts.length === 9 && scripts.every((m) => /\bsrc="\/vendor\/[a-z-]+\.js\?v=tag-[a-z-]+\.js"/.test(m[1]) && m[2] === ''), 'every script is a file, with a version on its address; none is written into the page');
+ok(scripts.length === 12 && scripts.every((m) => /\bsrc="\/vendor\/[a-z-]+\.js\?v=tag-[a-z-]+\.js"/.test(m[1]) && m[2] === ''), 'every script is a file, with a version on its address; none is written into the page');
 ok(html.indexOf('claude-chat.js') < html.indexOf('crundi-chat-page.js'), 'the chat component loads before the page that hosts it');
 ok(!/\son[a-z]+=/.test(html.replace(/<style>[\s\S]*?<\/style>/, '')), 'and no handler is written into the markup');
 for (const id of ['cp-head', 'cp-back', 'cp-mark', 'cp-title', 'cp-by', 'cp-sub', 'cp-dot', 'cp-proj', 'cp-more', 'cp-conn', 'cp-chat', 'cp-note', 'cp-menu', 'cp-sheet', 'cp-font', 'cp-font-menu', 'cp-aside', 'cp-ask', 'cp-factory']) ok(html.includes(`id="${id}"`), 'the page has its ' + id);
-ok(getChatPageHtml({ version: '"><script>x</script>', rootCss: '', tag: () => '"><b>' }).match(/<script\b/g).length === 9, 'nothing passed in can add markup');
+ok(getChatPageHtml({ version: '"><script>x</script>', rootCss: '', tag: () => '"><b>' }).match(/<script\b/g).length === 12, 'nothing passed in can add markup');
 // "Bring changes back" for a chat on a PC: the shared dialog, loaded before the page's own script.
 ok(html.indexOf('crundi-pc-pull.js') > 0 && html.indexOf('crundi-pc-pull.js') < html.indexOf('crundi-chat-page.js') && !html.includes('id="cp-pc"') && html.includes('data-do="pull"'), 'a chat on a PC has "bring changes back": a row of the "…" list (no longer a header button), the shared dialog');
 
 // ─── Phase 2: the shell's look (docs/build/redesign-2.md 3.13, Q19, Q20, P10) ───
-ok(/<script src="\/vendor\/crundi-ds\.js\?v=[^"]+"><\/script>/.test(scripts[0][0]) && html.split('/vendor/crundi-ds.js').length === 2, 'the shared components (crundi-ds.js) load once, first');
+ok(/<script src="\/vendor\/crundi-ds\.js\?v=[^"]+"><\/script>/.test(scripts[1][0]) && html.split('/vendor/crundi-ds.js').length === 2, 'the shared components (crundi-ds.js) load once, right after the icon set');
+// ─── Phase 3, S0: the chat's scripts and stylesheet (docs/build/redesign-3.md D1, D3, 1.5) ───
+{
+  const names = scripts.map((m) => /\/vendor\/([a-z-]+\.js)/.exec(m[1])[1]);
+  const want = ['crundi-icons.js', 'crundi-ds.js', 'crundi-mini.js', 'crundi-voice.js', 'claude-chat.js', 'crundi-chat-icons.js', 'crundi-chat-homepool.js',
+    'crundi-widgets.js', 'crundi-secret-lock.js', 'crundi-chat-secrets.js', 'crundi-pc-pull.js', 'crundi-chat-page.js'];
+  ok(JSON.stringify(names) === JSON.stringify(want), 'the scripts load in this order: the icon set, crundi-ds, …, the chat, its icon picker and homepool card, …, the page (' + names.join(', ') + ')');
+  const withCss = getChatPageHtml({ version: '1', rootCss, chatCss: '.cc-root{--probe:1}', icons, tag: (f) => 'tag-' + f });
+  const style = withCss.slice(withCss.indexOf('<style>'), withCss.indexOf('</style>'));
+  ok(style.includes('.cc-root{--probe:1}'), 'the chat\'s stylesheet (chatCss) is in the page\'s <style>: the chat body no longer injects it');
+  const { CHAT_CSS } = await import('../src/design-system.js');
+  ok(CHAT_CSS.includes('.cc-root{') && CHAT_CSS.includes('.cc-composer{') && CHAT_CSS.includes('.cc-agpanel{'), 'CHAT_CSS holds the transcript, the composer and the agents');
+}
 const head = html.slice(html.indexOf('<div id="cp-head"'), html.indexOf('<div id="cp-ask"'));
 ok(/<div id="cp-head" class="ds ds-ph shl-cph">/.test(head), 'the header carries the ds scope and the panel header pattern');
 ok(!/id="cp-body"[^>]*class="[^"]*\bds\b/.test(html) && !/id="cp-chat"[^>]*class="[^"]*\bds\b/.test(html), 'the chat body is not under the scope (phase 3 restyles it)');
@@ -83,13 +95,15 @@ ok(/class="ds-ib ds-ib--count ds-ph__tool" id="cp-secrets"/.test(head) && /class
 ok(/<div class="ds-ph__tools">/.test(head), 'the header\'s small controls sit in ds-ph__tools, which sets their touch reach (P10: 2 apart, reach 1)');
 ok(/id="cp-conn" class="ds-reconn" hidden/.test(head), 'the reconnecting line is the shared ds-reconn, at the header\'s foot');
 ok(head.includes('<svg class="ic"') && !html.includes('M19 12H5M11 6l-6 6 6 6') && !/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(html), 'icons come from the one set, and there is no emoji');
-ok(JSON.stringify(CHAT_PAGE_ROWS) === JSON.stringify(['plan', 'secrets', 'textsize', 'rename', 'autotitle', 'pull', 'aside', 'stop', 'open', 'away', 'park', 'close']), 'the "…" list is Q20\'s rows in the one order (3.6 as built): the rows the workbench\'s chat sheet shares come in its order, Close chat last');
+ok(JSON.stringify(CHAT_PAGE_ROWS) === JSON.stringify(['sidinfo', 'ctx', 'agents', 'tasks', 'plan', 'secrets', 'textsize', 'sched', 'enter', 'sid', 'rename', 'autotitle', 'icon', 'pull', 'aside', 'stop', 'open', 'away', 'park', 'close']), 'the "…" list is 3.8\'s rows in the one order: the D10 info row (the wider menu), Context, Agents, Background commands, the plan, Secrets, Text size, Scheduled messages, Enter sends, Copy session id, Rename, Let Claude name it, Icon…, …, Close chat last');
+ok(/id="cp-ag-agent" data-kind="agent"/.test(head) && /id="cp-ag-task" data-kind="task"/.test(head) && head.indexOf('cp-plan-slot') < head.indexOf('cp-ag-agent') && head.indexOf('cp-ag-task') < head.indexOf('id="cp-secrets"') && /class="ds-ib ds-ib--count ds-ph__tool cp-ag"/.test(head), 'the header\'s tools in 3.7.1\'s order: the plan pill, Agents, Background commands (counts, folded under 640), Secrets, Text size, "…"');
+ok(/id="cp-mk" class="ds-dot ds-dot--rail cp-mk"/.test(head) && /id="cp-time" class="cp-time ds-mono" aria-live="off"/.test(head) && /id="cp-chic"/.test(head), 'the phone\'s one mark on "…" (O3e), the working timer (D15) and the chat\'s icon (3.13) are in the header');
 const sheetPart = html.slice(html.indexOf('<div id="cp-sheet"'), html.indexOf('<div id="cp-font-menu"'));
 ok(!html.includes('.shl-') && !html.includes('outline:0') && !/<input[^>]*style=/.test(html), 'the page\'s own styles use no shell (shl-) selectors and remove no focus ring');
 const menuPart = html.slice(html.indexOf('<div id="cp-menu"'), html.indexOf('<div id="cp-sheet"'));
 ok(/class="ds ds-sheet" role="dialog" aria-modal="true"/.test(sheetPart) && /class="ds ds-menu" role="menu"/.test(menuPart), 'the list is a ds-sheet on a phone and a ds-menu wider');
 for (const act of CHAT_PAGE_ROWS) {
-  ok(new RegExp('<button type="button" class="ds-sheet__row[^"]*" data-do="' + act + '" hidden>').test(sheetPart) && new RegExp('<button type="button" class="ds-mi[^"]*" role="menuitem" data-do="' + act + '" hidden>').test(menuPart), `the row "${act}" is in both, hidden until it applies`);
+  ok(new RegExp('<button type="button" class="ds-sheet__row[^"]*"(?: role="switch" aria-checked="false")? data-do="' + act + '" hidden>').test(sheetPart) && new RegExp('<button type="button" class="ds-mi[^"]*" role="menuitem(?:checkbox" aria-checked="false)?" data-do="' + act + '" hidden>').test(menuPart), `the row "${act}" is in both, hidden until it applies`);
 }
 ok(/class="ds-sheet__row ds-sheet__row--danger" data-do="close"/.test(sheetPart) && /class="ds-mi ds-mi--danger" role="menuitem" data-do="close"/.test(menuPart) && !html.includes('cp-mi--danger'), 'Close chat is drawn as destructive, with the shared classes (no page one-off)');
 const pageCss = html.slice(html.indexOf('*{box-sizing:border-box}'), html.indexOf('</style>'));
@@ -101,14 +115,15 @@ ok(html.includes('id="cp-secrets"') && html.includes('data-do="secrets"'), 'a Se
 
 // ─── Its script ───
 const js = readFileSync(join(root, 'app', 'vendor', 'crundi-chat-page.js'), 'utf8').replace(/\r\n/g, '\n');
-ok(/addEventListener\('chat-secrets'/.test(js) && /CS\.allowRow\(askAllow\)/.test(js) && /body\.allowForChat = allow/.test(js) && /CS\.open\(sid\)/.test(js), 'the page hears this chat\'s grants, offers "Allow for this chat" on the PIN prompt, and opens the dialog');
+ok(/addEventListener\('chat-secrets'/.test(js) && /CS\.allowRow\(askAllow\)/.test(js) && /body\.allowForChat = allow/.test(js) && /CS\.open\(sid, \{ trigger: \$\('cp-secrets'\) \}\)/.test(js), 'the page hears this chat\'s grants, offers "Allow for this chat" on the PIN prompt, and opens the dialog');
 ok(/function canAllow\(r\) \{ return !!\(CS && CS\.isSupported\(\)/.test(js) && /CS\.supported\(\)\.then/.test(js), 'only when the server offers it');
 ok(js.includes("window.CrundiChat.mount($('cp-chat')") && js.includes("type: 'presence'"), 'the script mounts the same chat component the workbench uses, and reports presence');
 ok(js.includes("opts.headers['X-Crundi-Web'] = VERSION") && js.includes('res.status === 426'), 'it sends its version and handles being refused for it');
 ok(/'crundi_token'/.test(js) && /'crundi_refresh'/.test(js), 'it uses the main page\'s sign-in, so a signed-in browser is signed in here');
 for (const fn of ['session', 'saveSession', 'close', 'openMain', 'chatState']) ok(js.includes(`bridge('${fn}'`), `the app's bridge is asked for ${fn} by name, and is optional`);
 // The one markup write is Ask on the side's answer, through the chat's own renderer, which escapes everything first (F305).
-ok(!/innerHTML\s*=\s*[^'"]/.test(js.replace(/el\.textContent = ''/g, '').replace("a.innerHTML = mdf(aside.answer)", '')), 'nothing from the server is written as markup, but through the chat\'s escaping Markdown');
+// The chat's icon is CrundiDS.chatIcon's markup, drawn from the icon set by a name it knows (never the server's text).
+ok(!/innerHTML\s*=\s*[^'"]/.test(js.replace(/el\.textContent = ''/g, '').replace("a.innerHTML = mdf(aside.answer)", '').replace("el.innerHTML = key && window.CrundiDS && window.CrundiDS.chatIcon ? window.CrundiDS.chatIcon(i, 15) : ''", '')), 'nothing from the server is written as markup, but through the chat\'s escaping Markdown');
 ok(js.includes("window.CrundiChat.md") && js.includes("a.innerHTML = mdf(aside.answer)") && /md: md,/.test(readFileSync(join(root, 'app', 'vendor', 'claude-chat.js'), 'utf8')) && js.includes("el('span', 'ds-spin', null, w)"), 'Ask on the side shows the ds spinner while asking and the answer as Markdown, as Android does (F305)');
 
 // ─── Wired in ───
@@ -127,7 +142,7 @@ ok(/if \(ROW_WORDS\[act\] && armed !== act\) \{[\s\S]{0,160}arm\(act\);/.test(js
 ok(js.includes("showRow('away', inBubble)") && js.includes("showRow('secrets', csOk && folded($('cp-secrets')))"), 'Put the bubble away only in the app\'s bubble; Secrets a row only where its header button is folded away');
 ok(js.includes("if (act === 'away') bridge('close');"), 'Put the bubble away puts the bubble away, even with a file shown (Back puts the file away first)');
 ok(js.includes("showRow('textsize', folded($('cp-font')))") && html.includes('id="cp-font-sheet"') && /id="cp-font-sheet"[\s\S]*data-font="-1"[\s\S]*data-font="1"[\s\S]*data-font="0"/.test(html) && js.includes("rowValue('textsize', px + ' px')"), 'Text size is a row where its header button is folded away (the phone), with the size, opening A−, A+ and Reset as a sheet');
-ok(js.includes("showRow('park', !meta.collaborator && running && parkOk)") && js.includes("'/api/panes/' + encodeURIComponent(sid) + '/park'") && /r\.status === 404 \|\| r\.status === 405\) \{ parkOk = false;/.test(js) && js.includes("goneFromHere('Put away', 'This chat is put away. Resume it from Crundi.')"), 'Put away (park) is offered to the owner for a running chat, says when the server lacks it, and leaves the page as Close does');
+ok(js.includes("showRow('park', !meta.collaborator && !meta.factoryManager && running && parkOk)") && js.includes("'/api/panes/' + encodeURIComponent(sid) + '/park'") && /r\.status === 404 \|\| r\.status === 405\) \{ parkOk = false;/.test(js) && js.includes("goneFromHere('Put away', 'This chat is put away. Resume it from Crundi.')"), 'Put away (park) is offered to the owner for a running chat, says when the server lacks it, and leaves the page as Close does');
 ok(js.includes("r.classList.toggle('is-armed', on);"), 'a row armed for its second press takes the shared is-armed look');
 ok(/var words = on \? \(inSheet \? 'Tap ' : 'Click '\) \+ ARMED_WORDS\[act\] : ROW_WORDS\[act\];/.test(js), 'the second press says "Tap again" in the sheet and "Click again" in the menu');
 ok(js.includes("pinBox.className = 'ds-field'") && js.includes("pin.className = 'ds-field__input cp-pin'") && js.includes("field.className = 'ds-field cp-rename'") && js.includes("el('textarea', 'ds-composer__text', null, comp)"), 'the PIN, rename and question boxes are the shared field and composer, with the system\'s focus ring');
@@ -177,6 +192,13 @@ ok(main.includes('window.crundiOpenChat = (sid) =>') && /if \(!done && \+\+tries
 
 // The phone app's two extras in a chat's menu.
 ok(main.includes("title: 'Open as a bubble'") && main.includes("act: 'chat-bubble'") && main.includes("case 'chat-bubble':"), 'a chat\'s "…" can offer Open as a bubble, and it is wired');
+{
+  // Its own icon, not the Context row's layers (F90): message-circle, drawn with Android's path (IconPaths.kt).
+  const kt = existsSync(join(root, 'android/app/src/main/java/mv/obitech/crundi/ui/icons/IconPaths.kt')) ? readFileSync(join(root, 'android/app/src/main/java/mv/obitech/crundi/ui/icons/IconPaths.kt'), 'utf8') : '';
+  const ktPath = (kt.match(/"message-circle" to listOf\("([^"]+)"\)/) || [])[1] || '';
+  const webPath = (main.match(/'message-circle': '<path d="([^"]+)"\/>'/) || [])[1] || '';
+  ok(main.includes("[{ icon: 'message-circle', title: 'Open as a bubble',") && webPath && (!kt || webPath === ktPath), 'Open as a bubble has the message-circle icon, the same path as Android\'s', webPath + ' / ' + ktPath);
+}
 ok(/t\.kind === 'ui' && NATIVE_CAN\.indexOf\('bubble'\) >= 0 \? \[/.test(main) && main.includes('window.CrundiNative.can'), 'but only where the app round the page says it can: in a browser it is not drawn');
 ok(!/chat-pip|openPip|cp-pip|crundiSetPip/.test(main + html + js), 'the floating window is gone: bubbles are the one way a chat floats');
 // A reply that ended while the page was away (card 0983dd82: stopped mid-sentence, "working" for ever).
@@ -187,13 +209,20 @@ ok(/if \(meta\.state !== 'working'\) \{ disagreeSince = 0; return; \}/.test(js) 
 ok(/if \(!view \|\| msg\.id !== sid\) return;\s*heardAt = Date\.now\(\);/.test(js), 'anything for the chat counts as hearing from it');
 ok(/if \(streamingNow && quiet >= \(!caughtUpAt \|\| heardAt > caughtUpAt \? 15000 : 30000\)\) \{ catchUp\(\); return; \}/.test(js) && /if \(ev\.type === 'delta'\) streamingNow = true;/.test(js), 'a reply that stops mid-word for fifteen seconds gets a new socket, which replays the conversation');
 ok(/addEventListener\('online', function \(\) \{[^}]*netChanged\(\); \}\)/.test(js) && /if \(nc\.type !== ncType\) \{ ncType = nc\.type; netChanged\(\); \}/.test(js) && /function netChanged\(\) \{[^}]*connect\(\);/.test(js), 'a network change (back online, Wi-Fi to mobile data) gets a new socket at once');
+// L3 (3.11.1): the main page has the same handling: online or a change of network kind → a new socket, at most once a second.
+{
+  const mainSrc = readFileSync(join(root, 'src', 'webapp-html.js'), 'utf8').replace(/\r\n/g, '\n');
+  ok(/function netChanged\(\) \{\n\s*if \(!token \|\| clientRefused \|\| Date\.now\(\) - netChangedAt < 1000\) return;\n\s*netChangedAt = Date\.now\(\);\n\s*connectWS\(\);/.test(mainSrc)
+    && /window\.addEventListener\('online', netChanged\);/.test(mainSrc) && /if \(nc\.type !== ncType\) \{ ncType = nc\.type; netChanged\(\); \}/.test(mainSrc),
+    'the main page: back online or Wi-Fi to mobile data gets a new socket at once, at most once a second (L3)');
+}
 
 // ─── The live chat and terminal headers (phase 2, C2: docs/build/redesign-2.md 3.6, Q11 to Q13) ───
 {
   const fnOf = (name) => { const i = main.indexOf('function ' + name + '('); return i < 0 ? '' : main.slice(i, main.indexOf('\n    }\n', i) + 6); };
   const live = fnOf('headHtmlLive');
   ok(/return panelHeadHtml\(\{/.test(live) && live.includes("icon: isChat ? 'message-square' : 'terminal'") && live.includes("act: 'term-rename'") && live.includes("mark: tbyMarked(t)"), 'the live headers are panelHeadHtml\'s: the kind\'s icon, the title that renames, the pencil mark');
-  ok(live.includes("[{ raw: planTagHtml(t) }, { raw: chatSecretsBtnHtml(t) }, { raw: liveFontBtnHtml(t) }]") && live.includes(": [{ raw: liveFontBtnHtml(t) }]") && live.includes('pin: true, full: true') && live.includes("close: { act: 'term-close'"), 'the fixed tool order: a chat\'s plan pill, Secrets, Text size (a terminal\'s Text size), then "…", Pin, Full screen, Close');
+  ok(live.includes("[{ raw: planTagHtml(t) }, { raw: chatAgBtnHtml(t, AG_KINDS[0]) }, { raw: chatAgBtnHtml(t, AG_KINDS[1]) }, { raw: chatSecretsBtnHtml(t) }, { raw: liveFontBtnHtml(t) }]") && live.includes(": [{ raw: liveFontBtnHtml(t) }]") && live.includes('pin: true, full: true') && live.includes("close: { act: 'term-close'"), 'the fixed tool order (3.7.1): a chat\'s plan pill, Agents, Background commands, Secrets, Text size (a terminal\'s Text size), then "…", Pin, Full screen, Close');
   const more = fnOf('liveMoreRows');
   ok(more.includes('const rows = shlPaneMore();') && more.indexOf("title: 'Rename'") < more.indexOf("title: 'Let Claude name it'") && more.includes('nativeChatRows(t)') && more.includes("'Bring changes back from '"), 'the "…" (Q11): Split right, Split down, Move left, Move right, Rename, Let Claude name it, Open as a bubble, Bring changes back');
   const st = fnOf('liveState');
@@ -212,12 +241,12 @@ ok(/addEventListener\('online', function \(\) \{[^}]*netChanged\(\); \}\)/.test(
     const { getWebappHtml } = await import('../src/webapp-html.js');
     const page = getWebappHtml('', 'test');
     const pick = (name) => { const i = page.indexOf('function ' + name + '('); if (i < 0) throw new Error('no ' + name); return page.slice(i, page.indexOf('\n    }\n', i) + 6); };
-    const names = ['escHtml', 'shlAttrs', 'shlDotCls', 'shlStateWord', 'phStateHtml', 'panelHeadHtml', 'shlPaneMore', 'tbyMarked', 'tbyOffered', 'nativeChatRows', 'chatSecretsFor', 'chatSecretsBtnHtml', 'planTagFor', 'planTagHtml', 'liveState', 'liveMoreRows', 'liveFontBtnHtml', 'headHtmlLive'];
+    const names = ['escHtml', 'shlAttrs', 'shlDotCls', 'shlStateWord', 'phStateSig', 'phStateHtml', 'panelHeadHtml', 'shlPaneMore', 'tbyMarked', 'tbyOffered', 'nativeChatRows', 'chatSecretsFor', 'chatSecretsBtnHtml', 'planTagFor', 'planTagHtml', 'chatWaitWords', 'chatWaitState', 'chatWaitOf', 'liveState', 'liveMoreRows', 'liveFontBtnHtml', 'chatIconHtml', 'chatIconSig', 'chatAgBtnHtml', 'headHtmlLive'];
     let render = null;
     try {
       const src = names.map(pick).join('\n');
       // eslint-disable-next-line no-new-func
-      render = new Function('window', 'userRole', 'NATIVE_CAN', 'TBY_MARK_TITLE', 'ic', 'cellFont', src + '\nreturn headHtmlLive;')({}, 'collaborator', [], 'You named this', (n) => '<svg data-ic="' + n + '"></svg>', (id, kind) => (kind === 'chat' ? 13 : 14));
+      render = new Function('window', 'userRole', 'NATIVE_CAN', 'TBY_MARK_TITLE', 'ic', 'cellFont', 'chatLive', 'AG_KINDS', src + '\nreturn headHtmlLive;')({}, 'collaborator', [], 'You named this', (n) => '<svg data-ic="' + n + '"></svg>', (id, kind) => (kind === 'chat' ? 13 : 14), new Map(), [{ kind: 'agent', part: 'agents', icon: 'network', name: 'Agents' }, { kind: 'task', part: 'tasks', icon: 'terminal', name: 'Background commands' }]);
     } catch (e) { ok(false, 'the live header can be rendered from the page\'s functions: ' + e.message); }
     if (render) {
       for (const [what, t] of [['a chat', { id: 'abc', kind: 'ui', title: 'Chat', agentState: 'idle' }], ['a terminal', { id: 'def', kind: 'pty', title: 'Shell', status: 'exited' }]]) {
@@ -227,7 +256,7 @@ ok(/addEventListener\('online', function \(\) \{[^}]*netChanged\(\); \}\)/.test(
           `${what} with no plan and no Secrets has no tool without a name, and no stand-in square (F112)`);
       }
       ok(/class="ds-ib ds-ph__tool shl-lh-font"[^>]*data-value="13 px"/.test(render({ id: 'x', kind: 'ui', title: 'Chat', agentState: 'idle' })) && /data-value="14 px"/.test(render({ id: 'y', kind: 'pty', title: 'Shell' })), 'Text size carries the pane\'s size, for its row where it folds (F124)');
-      ok(/data-sig="running\|"/.test(render({ id: 'x', kind: 'ui', title: 'Chat', agentState: 'idle' })) && /data-sig="working\|Working"/.test(render({ id: 'x', kind: 'ui', title: 'Chat', agentState: 'working' })), 'one state builder (phStateHtml) writes the signature a live header compares (F120)');
+      ok(/data-sig="running\|\|0\|"/.test(render({ id: 'x', kind: 'ui', title: 'Chat', agentState: 'idle' })) && /data-sig="working\|Working\|0\|"/.test(render({ id: 'x', kind: 'ui', title: 'Chat', agentState: 'working' })), 'one state builder (phStateHtml) writes the signature a live header compares (F120)');
     }
   }
   ok(/:where\(\.term-head\.ds-ph\) \.ds-ph__kind:not\(\[hidden\]\) \{ align-items/.test(block) && !/\.term-head\.ds-ph \.ds-ph__kind \{ display/.test(main) && /@media \(max-width: 640px\) \{ :where\(\.term-head\.ds-ph\) \.ds-ph__kind \{ display: none; \} \}/.test(block), 'the kind folds as every header\'s does (under a panel of 520, and on the phone): the live block sets no display that outranks it (F113)');

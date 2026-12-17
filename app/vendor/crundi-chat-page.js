@@ -159,11 +159,12 @@
       xhr.upload.onprogress = function (ev) { if (ev.lengthComputable && onProgress) onProgress(ev.loaded / ev.total); };
       xhr.upload.onload = function () { if (onProgress) onProgress(1); };
       xhr.onload = function () {
-        try { resolve(JSON.parse(xhr.responseText)); } catch (e) {
-          // Not JSON, so something between here and the server answered instead.
-          var said = String(xhr.responseText || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
-          reject(new Error('The upload was answered with HTTP ' + xhr.status + (said ? ' (' + said + ')' : ', and nothing else') + ', not by Crundi. Something between this device and the server may have blocked it.'));
-        }
+        // A refusal in JSON keeps its HTTP status beside what it said, so the upload's alert words it right (U3).
+        var d; try { d = JSON.parse(xhr.responseText); } catch (e) { d = undefined; }
+        if (d !== undefined) { if (xhr.status >= 400 && d && typeof d === 'object') { d.ok = false; if (!d.status) d.status = xhr.status; } resolve(d); return; }
+        // Not JSON, so something between here and the server answered instead.
+        var said = String(xhr.responseText || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+        reject(new Error('The upload was answered with HTTP ' + xhr.status + (said ? ' (' + said + ')' : ', and nothing else') + ', not by Crundi. Something between this device and the server may have blocked it.'));
       };
       xhr.onerror = function () { reject(new Error('Network error')); };
       xhr.onabort = function () { reject(new Error('Upload cancelled')); };
@@ -447,7 +448,9 @@
   }
 
   // ─── Header ───
-  var meta = { title: '', project: '', state: '', exited: false };
+  // Phase 3: icon (the chat's own, 3.13), since (when the turn at work began, D15), waiting (what it waits on, 3.2.6),
+  // agents (the view's counts, 3.7.2), sid and cost (the D10 row), each from the view, the socket or the list.
+  var meta = { title: '', project: '', state: '', exited: false, icon: null, since: 0, waiting: null, agents: null, sid: '', cost: 0 };
   // The state words of the panel header (Q12) and the dot of each state (Q4):
   // needs input and waiting amber, working green with the live pulse (only
   // while it works), idle green and still, an exited chat no dot.
@@ -518,7 +521,12 @@
     $('cp-by').hidden = meta.titleBy !== 'person' || t.hidden;
     document.title = (meta.title || 'Chat') + ' · Crundi';
     setText($('cp-sheet-t'), meta.title || 'Chat');
-    var word = meta.exited ? 'Exited' : (STATE_WORDS[meta.state] || '');
+    // What it waits on (from the server, never guessed), as the workbench's header says it (D14, D15): "Needs input"
+    // when it waits on the owner (a permission, a question, the plan, homepool, the PC), "Waiting" on a background
+    // task or the usage limit; the --warn dot in both, no timer, the wait's words as the line's tip.
+    var waiting = !meta.exited && meta.waiting && meta.waiting.words ? meta.waiting : null;
+    var shown = waiting ? (waiting.kind === 'task' || waiting.kind === 'limit' ? 'waiting' : 'needs-input') : meta.state;
+    var word = meta.exited ? 'Exited' : (STATE_WORDS[shown] || '');
     // A chat on one of the owner's PCs says which, and when that PC is away.
     // ...and while its changes are being brought back (pc.pulling: started here, on another page or on the phone).
     // Said first, in few words: on a phone the line is cut at its end.
@@ -529,13 +537,76 @@
     var projTip = whose ? whose + '\u2019s chat (outside collaborator). You can type here; it runs in their sandbox and counts toward their tokens.' : '';
     if ($('cp-proj').title !== projTip) $('cp-proj').title = projTip;
     paintPlan();
-    var dot = $('cp-dot'), dc = meta.exited ? '' : (STATE_DOTS[meta.state] || '');
+    var subTip = waiting ? String(waiting.words) + (waiting.more ? ' and ' + waiting.more + ' more' : '') : '';
+    if ($('cp-sub').title !== subTip) $('cp-sub').title = subTip;
+    paintChic();
+    paintClock();
+    var dot = $('cp-dot'), dc = meta.exited ? '' : (STATE_DOTS[shown] || '');
     if (dot.className !== (dc || 'ds-dot')) dot.className = dc || 'ds-dot';
     dot.hidden = !dc;
     paintPc();
     paintMark();
     paintRows();
     bridge('chatState', JSON.stringify({ id: sid, title: meta.title, project: meta.project, state: meta.state, mark: meta.mark || null }));
+  }
+  // The chat's own icon before its title (15; capability 'chat-icons'), drawn only when it changes.
+  function paintChic() {
+    var el = $('cp-chic'), i = meta.icon, key = i && i.name ? i.name + '/' + (i.color || '') : '';
+    if (el.getAttribute('data-k') === key) return;
+    el.setAttribute('data-k', key);
+    el.innerHTML = key && window.CrundiDS && window.CrundiDS.chatIcon ? window.CrundiDS.chatIcon(i, 15) : '';
+    el.hidden = !el.innerHTML;
+  }
+  // The working timer after the state's word (D15): "0:42", "1:02:05". One timeout, a second at a time, only while
+  // the chat works, waits on nothing and the page is shown; it stops the moment any of those ends (rule 2).
+  var clockTimer = 0;
+  function clockText(ms) {
+    var t = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, x = t % 60;
+    return (h ? h + ':' + (m < 10 ? '0' : '') + m : String(m)) + ':' + (x < 10 ? '0' : '') + x;
+  }
+  function paintClock() {
+    clearTimeout(clockTimer);
+    clockTimer = 0;
+    var el = $('cp-time');
+    var on = !meta.exited && meta.state === 'working' && !meta.waiting && meta.since > 0;
+    if (el.hidden === on) el.hidden = !on;
+    if (!on || document.visibilityState === 'hidden') return;
+    setText(el, clockText(Date.now() - meta.since));
+    clockTimer = setTimeout(paintClock, 1000 - (Date.now() % 1000) + 5);
+  }
+  document.addEventListener('visibilitychange', paintClock);
+  // The header's Agents and Background commands (3.7.2) and the phone's one mark on "…" (O3e), each written only
+  // when it changed; the view calls this when a count or a running state changes, never on a timer.
+  var AG = [{ kind: 'agent', part: 'agents', name: 'Agents' }, { kind: 'task', part: 'tasks', name: 'Background commands' }];
+  function paintAgents() {
+    var s = meta.agents;
+    AG.forEach(function (k) {
+      var b = $('cp-ag-' + k.kind), p = s ? s[k.part] : null, n = p ? p.n : 0;
+      if (b.hidden !== !n) b.hidden = !n;
+      setText(b.querySelector('.ds-ib__n'), n ? String(n) : '');
+      var dot = b.querySelector('.ds-dot'), run = !!(p && p.running);
+      if (dot.hidden === run) dot.hidden = !run;
+      var tip = n ? p.label : k.name;
+      if (b.title !== tip) b.title = tip;
+      var al = k.name + (n ? ': ' + p.label : '');
+      if (b.getAttribute('aria-label') !== al) b.setAttribute('aria-label', al);
+    });
+    var mk = $('cp-mk'), any = !!s && s.agents.n + s.tasks.n > 0, live = !!s && s.agents.running + s.tasks.running > 0;
+    var c = 'ds-dot ds-dot--rail cp-mk ' + (live ? 'ds-dot--ok is-live' : 'ds-dot--idle');
+    if (mk.className !== c) mk.className = c;
+    if (mk.hidden === any) mk.hidden = !any;
+    var fl = 'More' + (live ? ', agents or commands running' : any ? ', agents or commands finished' : '');
+    if ($('cp-more').getAttribute('aria-label') !== fl) $('cp-more').setAttribute('aria-label', fl);
+    paintRows();
+  }
+  AG.forEach(function (k) {
+    $('cp-ag-' + k.kind).onclick = function (e) { e.stopPropagation(); if (view && view.openAgents) view.openAgents(k.kind, $('cp-ag-' + k.kind)); };
+  });
+  // Where a wait points (3.2.6): the Background commands list here; the limits and the PCs are the main page's.
+  function waitOpen(w) {
+    if (!w) return;
+    if (w.kind === 'task' && view && view.openAgents) { var b = $('cp-ag-task'); view.openAgents('task', b && b.offsetParent !== null ? b : null); return; }
+    if (w.kind === 'limit' || w.kind === 'pc') openMain('/');
   }
   // The project's picture (ds-pic): its own icon or the one found in its
   // folder, through the address the server gives (it changes with the
@@ -589,6 +660,9 @@
       meta.state = meta.exited ? '' : (s.agentState || '');
       meta.mark = s.mark || null;
       meta.pc = s.where && s.pc ? s.pc : null;
+      meta.icon = s.icon && s.icon.name ? s.icon : null;
+      if (meta.state === 'working' && s.workingSince && !meta.since) meta.since = Number(s.workingSince) || 0;
+      if (s.waitingOn !== undefined) meta.waiting = s.waitingOn || null;
       paintHead();
       return true;
     }).catch(function () { return false; });
@@ -688,7 +762,17 @@
           fb.hidden = false;
           fb.onclick = function () { openMain('/#factory-run=' + encodeURIComponent(runId)); };
         }
-        if (msg.session) { meta.factory = !!(msg.session.factory && msg.session.factory.runId); }
+        if (msg.session) {
+          meta.factory = !!(msg.session.factory && msg.session.factory.runId);
+          // A factory's manager (its Director) is never put away, as on the workbench.
+          meta.factoryManager = meta.factory && msg.session.factory.role === 'manager';
+        }
+        // The D10 row's session id and cost, and the chat's icon.
+        if (msg.session) {
+          if (msg.session.sessionId) meta.sid = msg.session.sessionId;
+          if (typeof msg.session.totalCostUsd === 'number') meta.cost = msg.session.totalCostUsd;
+          if (msg.session.icon !== undefined) meta.icon = msg.session.icon && msg.session.icon.name ? msg.session.icon : null;
+        }
         if (msg.session) { meta.exited = msg.session.status === 'exited'; meta.state = meta.exited ? '' : (msg.session.state || ''); if (msg.session.title && !meta.title) meta.title = msg.session.title; if (msg.session.where && msg.session.pc) meta.pc = msg.session.pc; paintHead(); }
       }
       if (msg.type === 'ui-event') {
@@ -701,6 +785,16 @@
         if (ev.type === 'exit') { meta.state = ''; meta.exited = true; paintHead(); }
         // A new title arrives as a change to the session's details; the list
         // has the whole of it, long form included.
+        if (ev.type === 'init' && ev.sessionId) meta.sid = ev.sessionId;
+        if (ev.type === 'meta' && typeof ev.totalCostUsd === 'number') meta.cost = ev.totalCostUsd;
+        if (ev.type === 'meta' && ev.icon !== undefined) { meta.icon = ev.icon && ev.icon.name ? ev.icon : null; paintChic(); }
+        // A rename made anywhere (the workbench, Android, Claude naming it) reaches the header and the tab's title at
+        // once (F78); who gave it, when the event says.
+        if (ev.type === 'meta' && typeof ev.title === 'string' && ev.title && ev.title !== meta.title) {
+          meta.title = ev.title;
+          if (typeof ev.titleBy === 'string') meta.titleBy = ev.titleBy;
+          paintHead();
+        }
         if (ev.type === 'meta' && ev.pc) { meta.pc = ev.pc; paintHead(); }
         else if (ev.type === 'meta') loadMeta();
       }
@@ -834,10 +928,79 @@
   function rows(act) { return Array.prototype.slice.call(document.querySelectorAll('#cp-menu [data-do="' + act + '"], #cp-sheet [data-do="' + act + '"]')); }
   function rowText(act, text) { rows(act).forEach(function (r) { var t = r.querySelector('.cp-row-t'); if (t && t.textContent !== text) t.textContent = text; }); }
   function rowValue(act, text) { rows(act).forEach(function (r) { var v = r.querySelector('.cp-row-v'); if (v && v.textContent !== text) v.textContent = text; }); }
+  // A row's second line (a sheet row's or a menu item's description): hidden when empty, written only when changed.
+  function rowDesc(act, text) { rows(act).forEach(function (r) { var d = r.querySelector('.cp-row-d'); if (!d) return; if (d.textContent !== text) d.textContent = text; if (d.hidden === !!text) d.hidden = !text; }); }
+  // The session row's second line: the cost in mono, then "so far" (a figure in mono, words in Geist).
+  function rowCost(act, cost) {
+    rows(act).forEach(function (r) {
+      var d = r.querySelector('.cp-row-d');
+      if (!d || d.getAttribute('data-cost') === cost) return;
+      d.setAttribute('data-cost', cost);
+      while (d.firstChild) d.removeChild(d.firstChild);
+      if (cost) { var m = document.createElement('span'); m.className = 'ds-mono'; m.textContent = cost; d.appendChild(m); d.appendChild(document.createTextNode(' so far')); }
+      d.hidden = !cost;
+    });
+  }
   function showRow(act, on) { rows(act).forEach(function (r) { if (r.hidden === !!on) r.hidden = !on; }); var sep = document.querySelector('#cp-menu [data-sep="' + act + '"]'); if (sep) sep.hidden = !on; }
   function folded(el) { return !el || el.hidden || getComputedStyle(el).display === 'none'; }
+  function sidShort() { return String(meta.sid || '').slice(0, 8); }
+  function costText() { return meta.cost > 0 ? '$' + Number(meta.cost).toFixed(4) : ''; }
+  // A row's live dot after its figure (Agents and Background commands while one runs).
+  function rowDot(act, on) {
+    rows(act).forEach(function (r) {
+      var d = r.querySelector('.cp-row-dot');
+      if (!d && !on) return;
+      if (!d) { d = document.createElement('span'); d.className = 'ds-dot ds-dot--ok is-live cp-row-dot'; d.setAttribute('aria-hidden', 'true'); (r.querySelector('.ds-sheet__value') || r).appendChild(d); }
+      if (d.hidden === !!on) d.hidden = !on;
+    });
+  }
   function paintRows() {
     var running = !meta.exited;
+    var wide = isWide();
+    // D10: the wider menu opens with "Session 1a2b3c4d · $0.4210"; the phone's sheet has "Copy session id".
+    var cost = costText();
+    showRow('sidinfo', wide && !!meta.sid);
+    // The sheet's row: the id mono on the right, the cost as its second line (shared/agreed-chat-sheet-rows.md).
+    if (meta.sid) { rowText('sidinfo', 'Session ' + sidShort() + (cost ? ' · ' + cost : '')); rowValue('sid', sidShort()); rowCost('sid', cost); }
+    showRow('sid', !wide && !!meta.sid);
+    // Context: the phone's home of the meter (the bar has no room for it there), and the wider menu's once the
+    // composer's meter has folded (a page under 520, F75); a row of information (3.8).
+    var c = (!wide || folded(document.querySelector('#cp-chat .ds-composer__bar > .ds-ctx'))) && view && view.context ? view.context() : null;
+    var ctxOn = !!c && (c.tokens > 0 || c.window > 0);
+    showRow('ctx', ctxOn);
+    // The meter is its own child of the value: CrundiDS.ctx owns that element's class, so the value keeps cp-row-v and
+    // is found again on every later paint (F36).
+    if (ctxOn && window.CrundiDS && window.CrundiDS.ctx) rows('ctx').forEach(function (r) {
+      var v = r.querySelector('.cp-row-v');
+      if (!v) return;
+      var m = v.firstElementChild;
+      if (!m) { m = document.createElement('span'); v.appendChild(m); }
+      window.CrundiDS.ctx(m, { tokens: c.tokens, window: c.window, compactAt: c.compactAt, long: true });
+    });
+    // Agents and Background commands: rows where their header buttons are folded (the phone), when there are any.
+    AG.forEach(function (k) {
+      var p = meta.agents ? meta.agents[k.part] : null, n = p ? p.n : 0;
+      var on = n > 0 && folded($('cp-ag-' + k.kind)) && !wide;
+      var act = k.kind === 'agent' ? 'agents' : 'tasks';
+      showRow(act, on);
+      if (on) { rowValue(act, String(n)); rowDot(act, !!p.running); }
+    });
+    var sched = !!(view && view.openScheduled);
+    showRow('sched', sched);
+    if (sched) { var sn = view.scheduledCount ? view.scheduledCount() : 0; rowValue('sched', sn ? String(sn) : ''); }
+    // Enter sends: on the phone, or where the bar folded its keys hint (3.7.6).
+    var keys = document.querySelector('#cp-chat .ds-keys-tg');
+    var enterOn = !!(view && view.enterSends && view.setEnterSends) && running && (!wide || folded(keys));
+    showRow('enter', enterOn);
+    if (enterOn) { var es = view.enterSends() ? 'true' : 'false'; rows('enter').forEach(function (r) { if (r.getAttribute('aria-checked') !== es) r.setAttribute('aria-checked', es); }); }
+    // Icon…: on a server without chat icons it stays, unavailable, and says why (F69), once its list is known.
+    var iconOn = !!caps && !!(window.CrundiChatIcons && typeof window.CrundiChatIcons.open === 'function');
+    showRow('icon', iconOn);
+    if (iconOn) {
+      var iconOff = !can('chat-icons');
+      rows('icon').forEach(function (r) { if ((r.getAttribute('aria-disabled') === 'true') !== iconOff) { if (iconOff) r.setAttribute('aria-disabled', 'true'); else r.removeAttribute('aria-disabled'); } r.classList.toggle('is-unavailable', iconOff); });
+      rowDesc('icon', iconOff ? 'This server does not support it' : '');
+    }
     showRow('plan', hasPlan);
     showRow('rename', true);
     // "Let Claude name it": offered for a title that is held (the person typed
@@ -856,7 +1019,7 @@
     // Put away (park): end its Claude now and keep it to resume later. The
     // owner's alone (a collaborator's chats are never parked, the server
     // answers 403), and only for a chat with a Claude to end.
-    showRow('park', !meta.collaborator && running && parkOk);
+    showRow('park', !meta.collaborator && !meta.factoryManager && running && parkOk);
     // A factory's chat lives as long as its run: the server refuses to close it.
     showRow('close', !meta.factory);
   }
@@ -911,19 +1074,29 @@
     var row = e.target && e.target.closest ? e.target.closest('[data-do]') : null;
     if (!row) return;
     var act = row.getAttribute('data-do');
+    // An unavailable row (Icon… on an older server) stays and says why; a press does nothing.
+    if (row.getAttribute('aria-disabled') === 'true') { e.stopPropagation(); return; }
     if (ROW_WORDS[act] && armed !== act) {
       // The first tap: the list stays open (the menu would close on a chosen item).
       e.stopPropagation();
       arm(act);
       return;
     }
+    // Context is information, and Enter sends a switch: the list stays open for both.
+    if (act === 'ctx') { e.stopPropagation(); return; }
+    if (act === 'enter') { e.stopPropagation(); if (view && view.setEnterSends) { view.setEnterSends(!view.enterSends()); paintRows(); } return; }
     disarm();
+    var from = isWide() ? $('cp-more') : null;
     closeList();
+    if (act === 'sidinfo' || act === 'sid') copyText(meta.sid, 'Session id copied');
+    if ((act === 'agents' || act === 'tasks') && view && view.openAgents) view.openAgents(act === 'agents' ? 'agent' : 'task', null);
+    if (act === 'sched' && view && view.openScheduled) setTimeout(function () { view.openScheduled(from); }, 0);
+    if (act === 'icon' && window.CrundiChatIcons && window.CrundiChatIcons.open) setTimeout(function () { window.CrundiChatIcons.open(sid, from, meta.icon || null, { apiFetch: apiFetch, toast: toast }); }, 0);
     if (act === 'open') openMain('/chat/' + encodeURIComponent(sid));
     if (act === 'plan' && view && view.togglePlan) view.togglePlan();
     if (act === 'rename') renameHere();
     if (act === 'autotitle') letClaudeNameIt();
-    if (act === 'secrets' && CS) CS.open(sid);
+    if (act === 'secrets' && CS) CS.open(sid, { trigger: $('cp-secrets') });
     if (act === 'pull') openPull();
     if (act === 'aside') openAside();
     if (act === 'stop') stopClaude();
@@ -937,6 +1110,21 @@
   $('cp-sheet').addEventListener('click', onRow);
   if (phoneMq && phoneMq.addEventListener) phoneMq.addEventListener('change', function () { closeList(); paintRows(); });
 
+  // Copies, and says so; where the browser will not (no clipboard), the words to select by hand.
+  function copyText(text, said) {
+    if (!text) return;
+    var done = function () { toast(said || 'Copied'); };
+    var fallback = function () {
+      var ta = document.createElement('textarea');
+      ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      var ok = false; try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+      ta.remove();
+      if (ok) done(); else toast('Could not copy: ' + text, 'error');
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, fallback);
+    else fallback();
+  }
   function letClaudeNameIt() {
     apiFetch('/api/ui-sessions/' + encodeURIComponent(sid) + '/auto-title', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
       .then(function (r) { return r.json(); })
@@ -1147,7 +1335,7 @@
     rowValue('secrets', n ? String(n) : '');
     paintRows();
   }
-  $('cp-secrets').onclick = function (e) { e.stopPropagation(); if (CS) CS.open(sid); };
+  $('cp-secrets').onclick = function (e) { e.stopPropagation(); if (CS) CS.open(sid, { trigger: $('cp-secrets') }); };
   function startSecrets() {
     if (!CS) return;
     CS.configure({ apiFetch: apiFetch, toast: toast });
@@ -1179,6 +1367,8 @@
       view = window.CrundiChat.mount($('cp-chat'), {
         sessionId: sid,
         project: meta.project,
+        // The chat is the page here: the full-screen log (--bg0, a centred column).
+        full: true,
         apiFetch: apiFetch,
         apiUpload: apiUpload,
         // For the voice input's own socket (/api/voice/listen).
@@ -1187,6 +1377,17 @@
         wsSend: wsSend,
         toolExtra: toolExtra,
         openPath: openPath,
+        // Phase 3 (1.4): what the header shows, each when it changes (never on a timer).
+        onAgents: function (sum) { meta.agents = sum || null; paintAgents(); },
+        onState: function (x) {
+          if (!x || typeof x.state !== 'string') return;
+          meta.since = x.state === 'working' ? Number(x.since) || meta.since || 0 : 0;
+          if (x.state !== meta.state && !meta.exited) { meta.state = x.state; paintHead(); } else paintClock();
+        },
+        // What the chat waits on (from the server, never guessed): the header's state follows it, drawn when it changes.
+        onWaiting: function (w) { var was = meta.waiting ? JSON.stringify(meta.waiting) : ''; meta.waiting = w || null; if (was !== (meta.waiting ? JSON.stringify(meta.waiting) : '')) paintHead(); },
+        onWaitingOpen: waitOpen,
+        openAside: function () { openAside(); },
         onChatMeta: function (patch) {
           if (!patch) return;
           if (typeof patch.title === 'string' && patch.title) { meta.title = patch.title; paintHead(); }

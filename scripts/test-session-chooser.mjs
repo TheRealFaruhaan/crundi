@@ -53,8 +53,10 @@ for (const gone of ['launchChatWithPreflight', 'showResumeChoice', 'openChatResu
 }
 
 // ── The chooser ───────────────────────────────────────────────────────────
-check('it keeps the pressed mode, including skip permissions', /crLaunchMode = CR_MODE_LABEL\[mode\] \? mode : 'chat';/.test(html)
-  && /'chat-skip': 'UI mode/.test(html) && /'skip': 'Terminal/.test(html));
+// Phase 3 (3.12): one button per mode; a mode remembered from the old shields reads as its button's.
+check('it keeps the pressed mode (an old skip-permissions one as its button\'s)', /crLaunchMode = CR_MODE_LABEL\[mode\] \? mode : 'chat';/.test(html)
+  && /'chat': 'Chat', 'chat-skip': 'Chat'/.test(html) && /'normal': 'Terminal', 'skip': 'Terminal'/.test(html) && /function launchModeOf\(m\) \{ return m === 'chat-skip' \? 'chat' : m === 'skip' \? 'normal' : m; \}/.test(html));
+check('a launch sends no permission mode and no skipPermissions (the server applies the default, D6)', !/skipPermissions: skipPerms/.test(html) && !/chatBody\.skipPermissions = true/.test(html) && /\{ project: currentProject, shell: shellOnly \}/.test(html));
 check('New session is offered first', /let h = '<button class="cr-item cr-new" data-action="cr-new">'/.test(html));
 check('New session starts fresh', /case 'cr-new': \{[\s\S]{0,260}?launchTerminal\(mode, lid, '', 'new', rel\);/.test(html));
 check('with nothing to resume it starts new instead of asking', /!crList\.length\) \{[\s\S]{0,160}?launchTerminal\(crLaunchMode, localId, '', 'new', rel\)/.test(html));

@@ -174,10 +174,16 @@ fun TermInputBar(
                 .alpha(if (enabled) 1f else DsDimens.DisabledAlpha),
         ) {
             CompositionLocalProvider(LocalDsEnabled provides enabled) {
-                // The tray's own padding (8) is the foot's: its keys line up with the composer under them.
-                if (toolsOpen) DsKeyTray(onKey = { if (enabled) onKey(it) })
+                // The tray sits in the foot's 8 as a --bg1 block of its own, 8 over the composer (the web's
+                // .shl-tin__keys): on the phone's --bg0 foot it reads as a card, and each group takes rows of its own.
+                if (toolsOpen) DsKeyTray(
+                    onKey = { if (enabled) onKey(it) },
+                    modifier = Modifier.padding(start = DsDimens.S2, end = DsDimens.S2, top = DsDimens.S2),
+                    padding = 0.dp,
+                    groupRows = phone,
+                )
                 Column(
-                    Modifier.padding(start = DsDimens.S2, end = DsDimens.S2, bottom = DsDimens.S2, top = if (toolsOpen) 0.dp else DsDimens.S2),
+                    Modifier.padding(DsDimens.S2),
                     verticalArrangement = Arrangement.spacedBy(DsDimens.S2),
                 ) {
                     if (upload != null) UploadRow(upload)

@@ -1,5 +1,9 @@
 package mv.obitech.crundi.ui.ds
 
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -62,13 +66,19 @@ fun DsPill(text: String, modifier: Modifier = Modifier, mono: Boolean = false) {
  */
 @Composable
 fun DsSelectPill(
-    text: String,
+    text: String?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     icon: String? = null,
     open: Boolean = false,
     enabled: Boolean = true,
     interactionSource: MutableInteractionSource? = null,
+    /** The icon's colour (a permission mode's own: Bypass in --bad). */
+    iconTint: Color = DsColors.T2,
+    /** The chevron; false where the pill has folded it away (the composer under 318). */
+    chevron: Boolean = true,
+    /** What a screen reader says for it, when the words shown are short or gone (the icon alone). */
+    label: String? = null,
 ) {
     val src = dsSource(interactionSource)
     val pressed by src.collectIsPressedAsState()
@@ -83,14 +93,15 @@ fun DsSelectPill(
             .background(dsColor(if (down || open) DsColors.Pressed else DsColors.Bg2), DsDimens.ShapePill)
             .border(DsDimens.Hairline, DsColors.Line2, DsDimens.ShapePill)
             .clickable(interactionSource = src, indication = null, enabled = able, role = Role.DropdownList, onClick = dsGuard(able, onClick))
+            .then(if (label != null) Modifier.clearAndSetSemantics { contentDescription = label; role = Role.DropdownList; if (!able) disabled(); onClick { if (able) onClick(); able } } else Modifier)
             // The hairline lies outside the padding, as on the web.
             .padding(horizontal = DsDimens.Hairline + DsDimens.PillPadH),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(DsDimens.PillGap),
     ) {
-        if (icon != null) DsIcon(icon, size = DsDimens.IconRow, tint = DsColors.T2)
-        Text(text, style = DsType.Pill.copy(color = DsColors.T1, fontWeight = FontWeight.Medium), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-        DsIcon("chevron-down", size = DsDimens.PillChevron, tint = DsColors.T3)
+        if (icon != null) DsIcon(icon, size = DsDimens.IconRow, tint = iconTint)
+        if (text != null) Text(text, style = DsType.Pill.copy(color = DsColors.T1, fontWeight = FontWeight.Medium), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        if (chevron) DsIcon("chevron-down", size = DsDimens.PillChevron, tint = DsColors.T3)
     }
 }
 

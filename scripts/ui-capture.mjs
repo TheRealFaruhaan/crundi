@@ -191,6 +191,8 @@ async function serve(o) {
     HOMEPOOL_DISABLE: '1',
   };
   for (const k of ['SystemRoot', 'TEMP', 'TMP', 'TMPDIR']) if (process.env[k]) env[k] = process.env[k];
+  // For trying the cards above the composer: a quick idle recap, and what the fake Claude answers it with.
+  for (const k of ['CRUNDI_RECAP_IDLE_MS', 'FAKE_SIDE_ANSWER', 'FAKE_HOLD_MS', 'FAKE_PER_TURN_EFFORT']) if (process.env[k]) env[k] = process.env[k];
   const child = spawn('bash', [join(ROOT, 'scripts', 'dev-isolated.sh')], { cwd: ROOT, env, stdio: 'inherit' });
   writeFileSync(join(dir, '.ui-capture-serve.json'), JSON.stringify({ pid: child.pid, port, startedAt: Date.now() }) + '\n');
   console.log('[ui-capture] dev Crundi PID ' + child.pid + ' on http://127.0.0.1:' + port + ' (stop it with: kill ' + child.pid + ')');

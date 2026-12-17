@@ -1,0 +1,388 @@
+{
+  "_note": "Line diffs of an Edit's old_string against its new_string (docs/build/redesign-3.md, D22). Read by scripts/test-chat-shared.mjs against CrundiDS.lineDiff(a, b, { max }) and by Android's ChatDiffTest against ChatDiff.lines; android/app/src/test/resources/chat-diff.json is a copy, byte for byte. Lines end at \\n, \\r\\n or \\r; an end at the very end makes no empty line; \"\" is no lines. The common head and tail are kept; between them the longest common subsequence of whole lines, a table L[i][j] of the rest of each, walked from the start: equal lines are kept, else a removal when L[i+1][j] >= L[i][j+1], else an addition. Where the part between is over 1,000,000 cells (its lengths multiplied) it is all removed, then all added. k is \" \", \"-\" or \"+\"; add and del count the whole diff; lines are the first max (400 when max is left out); more = total - lines.",
+  "cases": [
+    {
+      "name": "the same",
+      "a": "a\nb\nc\n",
+      "b": "a\nb\nc\n",
+      "lines": [
+        {
+          "k": " ",
+          "t": "a"
+        },
+        {
+          "k": " ",
+          "t": "b"
+        },
+        {
+          "k": " ",
+          "t": "c"
+        }
+      ],
+      "add": 0,
+      "del": 0,
+      "total": 3,
+      "more": 0
+    },
+    {
+      "name": "a Write: all added",
+      "a": "",
+      "b": "line one\nline two\n",
+      "lines": [
+        {
+          "k": "+",
+          "t": "line one"
+        },
+        {
+          "k": "+",
+          "t": "line two"
+        }
+      ],
+      "add": 2,
+      "del": 0,
+      "total": 2,
+      "more": 0
+    },
+    {
+      "name": "all removed",
+      "a": "x\ny",
+      "b": "",
+      "lines": [
+        {
+          "k": "-",
+          "t": "x"
+        },
+        {
+          "k": "-",
+          "t": "y"
+        }
+      ],
+      "add": 0,
+      "del": 2,
+      "total": 2,
+      "more": 0
+    },
+    {
+      "name": "both empty",
+      "a": "",
+      "b": "",
+      "lines": [],
+      "add": 0,
+      "del": 0,
+      "total": 0,
+      "more": 0
+    },
+    {
+      "name": "one line changed",
+      "a": "a\nb\nc",
+      "b": "a\nB\nc",
+      "lines": [
+        {
+          "k": " ",
+          "t": "a"
+        },
+        {
+          "k": "-",
+          "t": "b"
+        },
+        {
+          "k": "+",
+          "t": "B"
+        },
+        {
+          "k": " ",
+          "t": "c"
+        }
+      ],
+      "add": 1,
+      "del": 1,
+      "total": 4,
+      "more": 0
+    },
+    {
+      "name": "a line added",
+      "a": "a\nc",
+      "b": "a\nb\nc",
+      "lines": [
+        {
+          "k": " ",
+          "t": "a"
+        },
+        {
+          "k": "+",
+          "t": "b"
+        },
+        {
+          "k": " ",
+          "t": "c"
+        }
+      ],
+      "add": 1,
+      "del": 0,
+      "total": 3,
+      "more": 0
+    },
+    {
+      "name": "a line removed",
+      "a": "a\nb\nc",
+      "b": "a\nc",
+      "lines": [
+        {
+          "k": " ",
+          "t": "a"
+        },
+        {
+          "k": "-",
+          "t": "b"
+        },
+        {
+          "k": " ",
+          "t": "c"
+        }
+      ],
+      "add": 0,
+      "del": 1,
+      "total": 3,
+      "more": 0
+    },
+    {
+      "name": "line ends: CRLF against LF, and a last line end",
+      "a": "a\r\nb\r\n",
+      "b": "a\nb\nc\n",
+      "lines": [
+        {
+          "k": " ",
+          "t": "a"
+        },
+        {
+          "k": " ",
+          "t": "b"
+        },
+        {
+          "k": "+",
+          "t": "c"
+        }
+      ],
+      "add": 1,
+      "del": 0,
+      "total": 3,
+      "more": 0
+    },
+    {
+      "name": "a lone CR",
+      "a": "a\rb",
+      "b": "a\nb",
+      "lines": [
+        {
+          "k": " ",
+          "t": "a"
+        },
+        {
+          "k": " ",
+          "t": "b"
+        }
+      ],
+      "add": 0,
+      "del": 0,
+      "total": 2,
+      "more": 0
+    },
+    {
+      "name": "two swapped: removal first on a tie",
+      "a": "x\ny",
+      "b": "y\nx",
+      "lines": [
+        {
+          "k": "-",
+          "t": "x"
+        },
+        {
+          "k": " ",
+          "t": "y"
+        },
+        {
+          "k": "+",
+          "t": "x"
+        }
+      ],
+      "add": 1,
+      "del": 1,
+      "total": 3,
+      "more": 0
+    },
+    {
+      "name": "a blank line removed",
+      "a": "a\n\nb",
+      "b": "a\nb",
+      "lines": [
+        {
+          "k": " ",
+          "t": "a"
+        },
+        {
+          "k": "-",
+          "t": ""
+        },
+        {
+          "k": " ",
+          "t": "b"
+        }
+      ],
+      "add": 0,
+      "del": 1,
+      "total": 3,
+      "more": 0
+    },
+    {
+      "name": "two hunks",
+      "a": "function f() {\n  const a = 1;\n  return a;\n}\n\nfunction g() {\n  return 2;\n}\n",
+      "b": "function f() {\n  const a = 2;\n  return a;\n}\n\nfunction g() {\n  log();\n  return 2;\n}\n",
+      "lines": [
+        {
+          "k": " ",
+          "t": "function f() {"
+        },
+        {
+          "k": "-",
+          "t": "  const a = 1;"
+        },
+        {
+          "k": "+",
+          "t": "  const a = 2;"
+        },
+        {
+          "k": " ",
+          "t": "  return a;"
+        },
+        {
+          "k": " ",
+          "t": "}"
+        },
+        {
+          "k": " ",
+          "t": ""
+        },
+        {
+          "k": " ",
+          "t": "function g() {"
+        },
+        {
+          "k": "+",
+          "t": "  log();"
+        },
+        {
+          "k": " ",
+          "t": "  return 2;"
+        },
+        {
+          "k": " ",
+          "t": "}"
+        }
+      ],
+      "add": 2,
+      "del": 1,
+      "total": 10,
+      "more": 0
+    },
+    {
+      "name": "repeated lines",
+      "a": "a\na\nb\na",
+      "b": "a\nb\na\na",
+      "lines": [
+        {
+          "k": " ",
+          "t": "a"
+        },
+        {
+          "k": "-",
+          "t": "a"
+        },
+        {
+          "k": " ",
+          "t": "b"
+        },
+        {
+          "k": "+",
+          "t": "a"
+        },
+        {
+          "k": " ",
+          "t": "a"
+        }
+      ],
+      "add": 1,
+      "del": 1,
+      "total": 5,
+      "more": 0
+    },
+    {
+      "name": "indentation counts",
+      "a": "  x\n",
+      "b": "    x\n",
+      "lines": [
+        {
+          "k": "-",
+          "t": "  x"
+        },
+        {
+          "k": "+",
+          "t": "    x"
+        }
+      ],
+      "add": 1,
+      "del": 1,
+      "total": 2,
+      "more": 0
+    },
+    {
+      "name": "cut at max",
+      "a": "",
+      "b": "n0\nn1\nn2\nn3\nn4\nn5\nn6\nn7\nn8\nn9",
+      "max": 4,
+      "lines": [
+        {
+          "k": "+",
+          "t": "n0"
+        },
+        {
+          "k": "+",
+          "t": "n1"
+        },
+        {
+          "k": "+",
+          "t": "n2"
+        },
+        {
+          "k": "+",
+          "t": "n3"
+        }
+      ],
+      "add": 10,
+      "del": 0,
+      "total": 10,
+      "more": 6
+    },
+    {
+      "name": "max 0: counts only",
+      "a": "a\nb",
+      "b": "b\nc",
+      "max": 0,
+      "lines": [],
+      "add": 1,
+      "del": 1,
+      "total": 3,
+      "more": 3
+    },
+    {
+      "name": "over a million cells: all removed, then all added",
+      "a": "a0\na1\na2\na3\na4\na5\na6\na7\na8\na9\na10\na11\na12\na13\na14\na15\na16\na17\na18\na19\na20\na21\na22\na23\na24\na25\na26\na27\na28\na29\na30\na31\na32\na33\na34\na35\na36\na37\na38\na39\na40\na41\na42\na43\na44\na45\na46\na47\na48\na49\na50\na51\na52\na53\na54\na55\na56\na57\na58\na59\na60\na61\na62\na63\na64\na65\na66\na67\na68\na69\na70\na71\na72\na73\na74\na75\na76\na77\na78\na79\na80\na81\na82\na83\na84\na85\na86\na87\na88\na89\na90\na91\na92\na93\na94\na95\na96\na97\na98\na99\na100\na101\na102\na103\na104\na105\na106\na107\na108\na109\na110\na111\na112\na113\na114\na115\na116\na117\na118\na119\na120\na121\na122\na123\na124\na125\na126\na127\na128\na129\na130\na131\na132\na133\na134\na135\na136\na137\na138\na139\na140\na141\na142\na143\na144\na145\na146\na147\na148\na149\na150\na151\na152\na153\na154\na155\na156\na157\na158\na159\na160\na161\na162\na163\na164\na165\na166\na167\na168\na169\na170\na171\na172\na173\na174\na175\na176\na177\na178\na179\na180\na181\na182\na183\na184\na185\na186\na187\na188\na189\na190\na191\na192\na193\na194\na195\na196\na197\na198\na199\na200\na201\na202\na203\na204\na205\na206\na207\na208\na209\na210\na211\na212\na213\na214\na215\na216\na217\na218\na219\na220\na221\na222\na223\na224\na225\na226\na227\na228\na229\na230\na231\na232\na233\na234\na235\na236\na237\na238\na239\na240\na241\na242\na243\na244\na245\na246\na247\na248\na249\na250\na251\na252\na253\na254\na255\na256\na257\na258\na259\na260\na261\na262\na263\na264\na265\na266\na267\na268\na269\na270\na271\na272\na273\na274\na275\na276\na277\na278\na279\na280\na281\na282\na283\na284\na285\na286\na287\na288\na289\na290\na291\na292\na293\na294\na295\na296\na297\na298\na299\na300\na301\na302\na303\na304\na305\na306\na307\na308\na309\na310\na311\na312\na313\na314\na315\na316\na317\na318\na319\na320\na321\na322\na323\na324\na325\na326\na327\na328\na329\na330\na331\na332\na333\na334\na335\na336\na337\na338\na339\na340\na341\na342\na343\na344\na345\na346\na347\na348\na349\na350\na351\na352\na353\na354\na355\na356\na357\na358\na359\na360\na361\na362\na363\na364\na365\na366\na367\na368\na369\na370\na371\na372\na373\na374\na375\na376\na377\na378\na379\na380\na381\na382\na383\na384\na385\na386\na387\na388\na389\na390\na391\na392\na393\na394\na395\na396\na397\na398\na399\na400\na401\na402\na403\na404\na405\na406\na407\na408\na409\na410\na411\na412\na413\na414\na415\na416\na417\na418\na419\na420\na421\na422\na423\na424\na425\na426\na427\na428\na429\na430\na431\na432\na433\na434\na435\na436\na437\na438\na439\na440\na441\na442\na443\na444\na445\na446\na447\na448\na449\na450\na451\na452\na453\na454\na455\na456\na457\na458\na459\na460\na461\na462\na463\na464\na465\na466\na467\na468\na469\na470\na471\na472\na473\na474\na475\na476\na477\na478\na479\na480\na481\na482\na483\na484\na485\na486\na487\na488\na489\na490\na491\na492\na493\na494\na495\na496\na497\na498\na499\nsame\nc0\nc1\nc2\nc3\nc4\nc5\nc6\nc7\nc8\nc9\nc10\nc11\nc12\nc13\nc14\nc15\nc16\nc17\nc18\nc19\nc20\nc21\nc22\nc23\nc24\nc25\nc26\nc27\nc28\nc29\nc30\nc31\nc32\nc33\nc34\nc35\nc36\nc37\nc38\nc39\nc40\nc41\nc42\nc43\nc44\nc45\nc46\nc47\nc48\nc49\nc50\nc51\nc52\nc53\nc54\nc55\nc56\nc57\nc58\nc59\nc60\nc61\nc62\nc63\nc64\nc65\nc66\nc67\nc68\nc69\nc70\nc71\nc72\nc73\nc74\nc75\nc76\nc77\nc78\nc79\nc80\nc81\nc82\nc83\nc84\nc85\nc86\nc87\nc88\nc89\nc90\nc91\nc92\nc93\nc94\nc95\nc96\nc97\nc98\nc99\nc100\nc101\nc102\nc103\nc104\nc105\nc106\nc107\nc108\nc109\nc110\nc111\nc112\nc113\nc114\nc115\nc116\nc117\nc118\nc119\nc120\nc121\nc122\nc123\nc124\nc125\nc126\nc127\nc128\nc129\nc130\nc131\nc132\nc133\nc134\nc135\nc136\nc137\nc138\nc139\nc140\nc141\nc142\nc143\nc144\nc145\nc146\nc147\nc148\nc149\nc150\nc151\nc152\nc153\nc154\nc155\nc156\nc157\nc158\nc159\nc160\nc161\nc162\nc163\nc164\nc165\nc166\nc167\nc168\nc169\nc170\nc171\nc172\nc173\nc174\nc175\nc176\nc177\nc178\nc179\nc180\nc181\nc182\nc183\nc184\nc185\nc186\nc187\nc188\nc189\nc190\nc191\nc192\nc193\nc194\nc195\nc196\nc197\nc198\nc199\nc200\nc201\nc202\nc203\nc204\nc205\nc206\nc207\nc208\nc209\nc210\nc211\nc212\nc213\nc214\nc215\nc216\nc217\nc218\nc219\nc220\nc221\nc222\nc223\nc224\nc225\nc226\nc227\nc228\nc229\nc230\nc231\nc232\nc233\nc234\nc235\nc236\nc237\nc238\nc239\nc240\nc241\nc242\nc243\nc244\nc245\nc246\nc247\nc248\nc249\nc250\nc251\nc252\nc253\nc254\nc255\nc256\nc257\nc258\nc259\nc260\nc261\nc262\nc263\nc264\nc265\nc266\nc267\nc268\nc269\nc270\nc271\nc272\nc273\nc274\nc275\nc276\nc277\nc278\nc279\nc280\nc281\nc282\nc283\nc284\nc285\nc286\nc287\nc288\nc289\nc290\nc291\nc292\nc293\nc294\nc295\nc296\nc297\nc298\nc299\nc300\nc301\nc302\nc303\nc304\nc305\nc306\nc307\nc308\nc309\nc310\nc311\nc312\nc313\nc314\nc315\nc316\nc317\nc318\nc319\nc320\nc321\nc322\nc323\nc324\nc325\nc326\nc327\nc328\nc329\nc330\nc331\nc332\nc333\nc334\nc335\nc336\nc337\nc338\nc339\nc340\nc341\nc342\nc343\nc344\nc345\nc346\nc347\nc348\nc349\nc350\nc351\nc352\nc353\nc354\nc355\nc356\nc357\nc358\nc359\nc360\nc361\nc362\nc363\nc364\nc365\nc366\nc367\nc368\nc369\nc370\nc371\nc372\nc373\nc374\nc375\nc376\nc377\nc378\nc379\nc380\nc381\nc382\nc383\nc384\nc385\nc386\nc387\nc388\nc389\nc390\nc391\nc392\nc393\nc394\nc395\nc396\nc397\nc398\nc399\nc400\nc401\nc402\nc403\nc404\nc405\nc406\nc407\nc408\nc409\nc410\nc411\nc412\nc413\nc414\nc415\nc416\nc417\nc418\nc419\nc420\nc421\nc422\nc423\nc424\nc425\nc426\nc427\nc428\nc429\nc430\nc431\nc432\nc433\nc434\nc435\nc436\nc437\nc438\nc439\nc440\nc441\nc442\nc443\nc444\nc445\nc446\nc447\nc448\nc449\nc450\nc451\nc452\nc453\nc454\nc455\nc456\nc457\nc458\nc459\nc460\nc461\nc462\nc463\nc464\nc465\nc466\nc467\nc468\nc469\nc470\nc471\nc472\nc473\nc474\nc475\nc476\nc477\nc478\nc479\nc480\nc481\nc482\nc483\nc484\nc485\nc486\nc487\nc488\nc489\nc490\nc491\nc492\nc493\nc494\nc495\nc496\nc497\nc498\nc499",
+      "b": "b0\nb1\nb2\nb3\nb4\nb5\nb6\nb7\nb8\nb9\nb10\nb11\nb12\nb13\nb14\nb15\nb16\nb17\nb18\nb19\nb20\nb21\nb22\nb23\nb24\nb25\nb26\nb27\nb28\nb29\nb30\nb31\nb32\nb33\nb34\nb35\nb36\nb37\nb38\nb39\nb40\nb41\nb42\nb43\nb44\nb45\nb46\nb47\nb48\nb49\nb50\nb51\nb52\nb53\nb54\nb55\nb56\nb57\nb58\nb59\nb60\nb61\nb62\nb63\nb64\nb65\nb66\nb67\nb68\nb69\nb70\nb71\nb72\nb73\nb74\nb75\nb76\nb77\nb78\nb79\nb80\nb81\nb82\nb83\nb84\nb85\nb86\nb87\nb88\nb89\nb90\nb91\nb92\nb93\nb94\nb95\nb96\nb97\nb98\nb99\nb100\nb101\nb102\nb103\nb104\nb105\nb106\nb107\nb108\nb109\nb110\nb111\nb112\nb113\nb114\nb115\nb116\nb117\nb118\nb119\nb120\nb121\nb122\nb123\nb124\nb125\nb126\nb127\nb128\nb129\nb130\nb131\nb132\nb133\nb134\nb135\nb136\nb137\nb138\nb139\nb140\nb141\nb142\nb143\nb144\nb145\nb146\nb147\nb148\nb149\nb150\nb151\nb152\nb153\nb154\nb155\nb156\nb157\nb158\nb159\nb160\nb161\nb162\nb163\nb164\nb165\nb166\nb167\nb168\nb169\nb170\nb171\nb172\nb173\nb174\nb175\nb176\nb177\nb178\nb179\nb180\nb181\nb182\nb183\nb184\nb185\nb186\nb187\nb188\nb189\nb190\nb191\nb192\nb193\nb194\nb195\nb196\nb197\nb198\nb199\nb200\nb201\nb202\nb203\nb204\nb205\nb206\nb207\nb208\nb209\nb210\nb211\nb212\nb213\nb214\nb215\nb216\nb217\nb218\nb219\nb220\nb221\nb222\nb223\nb224\nb225\nb226\nb227\nb228\nb229\nb230\nb231\nb232\nb233\nb234\nb235\nb236\nb237\nb238\nb239\nb240\nb241\nb242\nb243\nb244\nb245\nb246\nb247\nb248\nb249\nb250\nb251\nb252\nb253\nb254\nb255\nb256\nb257\nb258\nb259\nb260\nb261\nb262\nb263\nb264\nb265\nb266\nb267\nb268\nb269\nb270\nb271\nb272\nb273\nb274\nb275\nb276\nb277\nb278\nb279\nb280\nb281\nb282\nb283\nb284\nb285\nb286\nb287\nb288\nb289\nb290\nb291\nb292\nb293\nb294\nb295\nb296\nb297\nb298\nb299\nb300\nb301\nb302\nb303\nb304\nb305\nb306\nb307\nb308\nb309\nb310\nb311\nb312\nb313\nb314\nb315\nb316\nb317\nb318\nb319\nb320\nb321\nb322\nb323\nb324\nb325\nb326\nb327\nb328\nb329\nb330\nb331\nb332\nb333\nb334\nb335\nb336\nb337\nb338\nb339\nb340\nb341\nb342\nb343\nb344\nb345\nb346\nb347\nb348\nb349\nb350\nb351\nb352\nb353\nb354\nb355\nb356\nb357\nb358\nb359\nb360\nb361\nb362\nb363\nb364\nb365\nb366\nb367\nb368\nb369\nb370\nb371\nb372\nb373\nb374\nb375\nb376\nb377\nb378\nb379\nb380\nb381\nb382\nb383\nb384\nb385\nb386\nb387\nb388\nb389\nb390\nb391\nb392\nb393\nb394\nb395\nb396\nb397\nb398\nb399\nb400\nb401\nb402\nb403\nb404\nb405\nb406\nb407\nb408\nb409\nb410\nb411\nb412\nb413\nb414\nb415\nb416\nb417\nb418\nb419\nb420\nb421\nb422\nb423\nb424\nb425\nb426\nb427\nb428\nb429\nb430\nb431\nb432\nb433\nb434\nb435\nb436\nb437\nb438\nb439\nb440\nb441\nb442\nb443\nb444\nb445\nb446\nb447\nb448\nb449\nb450\nb451\nb452\nb453\nb454\nb455\nb456\nb457\nb458\nb459\nb460\nb461\nb462\nb463\nb464\nb465\nb466\nb467\nb468\nb469\nb470\nb471\nb472\nb473\nb474\nb475\nb476\nb477\nb478\nb479\nb480\nb481\nb482\nb483\nb484\nb485\nb486\nb487\nb488\nb489\nb490\nb491\nb492\nb493\nb494\nb495\nb496\nb497\nb498\nb499\nsame\nd0\nd1\nd2\nd3\nd4\nd5\nd6\nd7\nd8\nd9\nd10\nd11\nd12\nd13\nd14\nd15\nd16\nd17\nd18\nd19\nd20\nd21\nd22\nd23\nd24\nd25\nd26\nd27\nd28\nd29\nd30\nd31\nd32\nd33\nd34\nd35\nd36\nd37\nd38\nd39\nd40\nd41\nd42\nd43\nd44\nd45\nd46\nd47\nd48\nd49\nd50\nd51\nd52\nd53\nd54\nd55\nd56\nd57\nd58\nd59\nd60\nd61\nd62\nd63\nd64\nd65\nd66\nd67\nd68\nd69\nd70\nd71\nd72\nd73\nd74\nd75\nd76\nd77\nd78\nd79\nd80\nd81\nd82\nd83\nd84\nd85\nd86\nd87\nd88\nd89\nd90\nd91\nd92\nd93\nd94\nd95\nd96\nd97\nd98\nd99\nd100\nd101\nd102\nd103\nd104\nd105\nd106\nd107\nd108\nd109\nd110\nd111\nd112\nd113\nd114\nd115\nd116\nd117\nd118\nd119\nd120\nd121\nd122\nd123\nd124\nd125\nd126\nd127\nd128\nd129\nd130\nd131\nd132\nd133\nd134\nd135\nd136\nd137\nd138\nd139\nd140\nd141\nd142\nd143\nd144\nd145\nd146\nd147\nd148\nd149\nd150\nd151\nd152\nd153\nd154\nd155\nd156\nd157\nd158\nd159\nd160\nd161\nd162\nd163\nd164\nd165\nd166\nd167\nd168\nd169\nd170\nd171\nd172\nd173\nd174\nd175\nd176\nd177\nd178\nd179\nd180\nd181\nd182\nd183\nd184\nd185\nd186\nd187\nd188\nd189\nd190\nd191\nd192\nd193\nd194\nd195\nd196\nd197\nd198\nd199\nd200\nd201\nd202\nd203\nd204\nd205\nd206\nd207\nd208\nd209\nd210\nd211\nd212\nd213\nd214\nd215\nd216\nd217\nd218\nd219\nd220\nd221\nd222\nd223\nd224\nd225\nd226\nd227\nd228\nd229\nd230\nd231\nd232\nd233\nd234\nd235\nd236\nd237\nd238\nd239\nd240\nd241\nd242\nd243\nd244\nd245\nd246\nd247\nd248\nd249\nd250\nd251\nd252\nd253\nd254\nd255\nd256\nd257\nd258\nd259\nd260\nd261\nd262\nd263\nd264\nd265\nd266\nd267\nd268\nd269\nd270\nd271\nd272\nd273\nd274\nd275\nd276\nd277\nd278\nd279\nd280\nd281\nd282\nd283\nd284\nd285\nd286\nd287\nd288\nd289\nd290\nd291\nd292\nd293\nd294\nd295\nd296\nd297\nd298\nd299\nd300\nd301\nd302\nd303\nd304\nd305\nd306\nd307\nd308\nd309\nd310\nd311\nd312\nd313\nd314\nd315\nd316\nd317\nd318\nd319\nd320\nd321\nd322\nd323\nd324\nd325\nd326\nd327\nd328\nd329\nd330\nd331\nd332\nd333\nd334\nd335\nd336\nd337\nd338\nd339\nd340\nd341\nd342\nd343\nd344\nd345\nd346\nd347\nd348\nd349\nd350\nd351\nd352\nd353\nd354\nd355\nd356\nd357\nd358\nd359\nd360\nd361\nd362\nd363\nd364\nd365\nd366\nd367\nd368\nd369\nd370\nd371\nd372\nd373\nd374\nd375\nd376\nd377\nd378\nd379\nd380\nd381\nd382\nd383\nd384\nd385\nd386\nd387\nd388\nd389\nd390\nd391\nd392\nd393\nd394\nd395\nd396\nd397\nd398\nd399\nd400\nd401\nd402\nd403\nd404\nd405\nd406\nd407\nd408\nd409\nd410\nd411\nd412\nd413\nd414\nd415\nd416\nd417\nd418\nd419\nd420\nd421\nd422\nd423\nd424\nd425\nd426\nd427\nd428\nd429\nd430\nd431\nd432\nd433\nd434\nd435\nd436\nd437\nd438\nd439\nd440\nd441\nd442\nd443\nd444\nd445\nd446\nd447\nd448\nd449\nd450\nd451\nd452\nd453\nd454\nd455\nd456\nd457\nd458\nd459\nd460\nd461\nd462\nd463\nd464\nd465\nd466\nd467\nd468\nd469\nd470\nd471\nd472\nd473\nd474\nd475\nd476\nd477\nd478\nd479\nd480\nd481\nd482\nd483\nd484\nd485\nd486\nd487\nd488\nd489\nd490\nd491\nd492\nd493\nd494\nd495\nd496\nd497\nd498",
+      "max": 0,
+      "lines": [],
+      "add": 1000,
+      "del": 1001,
+      "total": 2001,
+      "more": 2001
+    }
+  ]
+}

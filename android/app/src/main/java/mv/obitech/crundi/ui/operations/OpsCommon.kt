@@ -242,7 +242,7 @@ fun IconDisc(icon: String, tint: Color, bg: Color, modifier: Modifier = Modifier
 
 /** A titled group of fields inside a scrolling settings-like screen. */
 @Composable
-fun Group(title: String, modifier: Modifier = Modifier, detail: String? = null, content: @Composable () -> Unit) {
+fun Group(title: String, modifier: Modifier = Modifier, detail: String? = null, flat: Boolean = false, content: @Composable () -> Unit) {
     Column(modifier.fillMaxWidth().padding(horizontal = Dimens.ScreenPad, vertical = 8.dp)) {
         Text(title.uppercase(), style = CrundiType.Section, modifier = Modifier.padding(bottom = 4.dp))
         if (detail != null) Text(detail, style = CrundiType.Small, modifier = Modifier.padding(bottom = 8.dp))
@@ -252,8 +252,9 @@ fun Group(title: String, modifier: Modifier = Modifier, detail: String? = null, 
                 .clip(Dimens.Shape)
                 .background(CrundiColors.BgSecondary)
                 .border(Dimens.Hairline, CrundiColors.Border, Dimens.Shape)
-                .padding(Dimens.S3),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                // [flat]: rows that carry their own padding (sheet rows), 4 round them and none between (the web's data-flat).
+                .padding(if (flat) Dimens.S1 else Dimens.S3),
+            verticalArrangement = Arrangement.spacedBy(if (flat) 0.dp else 8.dp),
         ) { content() }
     }
 }

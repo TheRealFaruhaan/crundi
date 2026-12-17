@@ -111,7 +111,7 @@ const CLASSES = [
   'ds-kbd',
   'ds-menu', 'ds-menu__title', 'ds-menu__desc', 'ds-menu__sep', 'ds-menu__note',
   'ds-mi', 'ds-mi--switch', 'ds-mi__tick', 'ds-mi__body', 'ds-mi__title', 'ds-mi__desc', 'ds-mi__value',
-  'ds-scrim', 'ds-sheet', 'ds-sheet__grab', 'ds-sheet__title', 'ds-sheet__row', 'ds-sheet__row--danger', 'ds-sheet__value',
+  'ds-scrim', 'ds-sheet', 'ds-sheet__grab', 'ds-sheet__title', 'ds-sheet__row', 'ds-sheet__row--danger', 'ds-sheet__row--switch', 'ds-sheet__value',
   'ds-switch', 'ds-switch__knob',
   'ds-card', 'ds-card--click', 'ds-card__title', 'ds-card__body', 'ds-card__meta', 'ds-card__stat',
   'ds-row', 'ds-row--click', 'ds-row--sm', 'ds-row__name', 'ds-row__sub', 'ds-row__value',
@@ -125,7 +125,7 @@ const SHELL_CLASSES = [
   'ds-meter__seg', 'ds-meter__fill', 'ds-meter__over', 'ds-meter__tick', 'ds-meter__v', 'ds-meter__p', 'ds-meter__r', 'ds-meter__stale',
   'ds-ph', 'ds-ph--full', 'ds-ph__ic', 'ds-ph__title', 'ds-ph__mark', 'ds-ph__kind', 'ds-ph__state', 'ds-ph__sp', 'ds-ph__tools', 'ds-ph__tool', 'ds-ph__fold', 'ds-ph__close',
   'ds-pn', 'ds-pn--full',
-  'ds-strip', 'ds-chip', 'ds-chip__dot', 'ds-chip__t',
+  'ds-strip', 'ds-chip', 'ds-chip__dot', 'ds-chip__t', 'ds-chip--tools', 'ds-chip__mark', 'ds-chip__time', 'ds-chip__tools', 'ds-chip__x',
   'ds-nav', 'ds-nav__it', 'ds-nav__n',
   'ds-rail', 'ds-rail__it', 'ds-rail__st', 'ds-rail__add', 'ds-rail__foot',
   'ds-pic', 'ds-pic--16', 'ds-pic--24', 'ds-pic--36', 'ds-pic--64', 'ds-pic__img',
@@ -142,6 +142,21 @@ const SHELL_CLASSES = [
   // A destructive menu item, the twin of ds-sheet__row--danger (F99, phase 2).
   'ds-mi--danger',
 ];
+// T14. Phase 3's chat components (docs/build/redesign-3.md, 1.1). The style page shows them in its Chat section.
+const CHAT_CLASSES = [
+  'ds-row--2', 'ds-row__main', 'ds-row__st', 'ds-row__time', 'ds-row__chev',
+  'ds-sheet__row--2', 'ds-sheet__body', 'ds-sheet__desc', 'ds-sheet__tick', 'ds-sheet__sep', 'ds-sheet__grp', 'ds-sheet__note',
+  // A plain sheet row's title over a second line (Enter sends, Copy session id; fix round 1, F3).
+  'ds-sheet__t', 'ds-sheet__sub',
+  'ds-pop', 'ds-pop--sheet', 'ds-pop__head', 'ds-pop__title', 'ds-pop__desc', 'ds-pop__act', 'ds-pop__body', 'ds-pop__note',
+  'ds-ctx', 'ds-ctx--long', 'ds-ctx__bar', 'ds-ctx__fill', 'ds-ctx__tick', 'ds-ctx__v',
+  'ds-keys-tg',
+  'ds-wait', 'ds-wait__ring', 'ds-wait__words',
+  'ds-alert', 'ds-alert__ic', 'ds-alert__t', 'ds-alert__act', 'ds-alert__x',
+  'ds-pull', 'ds-pull__ring', 'ds-pull__arcs', 'ds-pull__trk', 'ds-pull__arc', 'ds-pull__t',
+  'ds-rec', 'ds-rec__dot', 'ds-rec__t', 'ds-rec__wave', 'ds-rec__bar', 'ds-rec__words',
+  'ds-chic', 'ds-chic--13', 'ds-chic--15', 'ds-chic--20', 'ds-chic--indigo', 'ds-chic--sky', 'ds-chic--violet', 'ds-chic--teal', 'ds-chic--rose', 'ds-chic--slate',
+];
 // The icons the shell draws that the set did not have (2.3).
 const SHELL_ICONS = ['search', 'chevron-down', 'keyboard', 'key', 'shield', 'minimize', 'homepool', 'workers', 'grid', 'crop', 'zoom-in', 'zoom-out', 'move', 'arrow-down', 'arrow-left', 'minus', 'heartbeat'];
 // class -> the states its row of the table names. h hover, f focus, a pressed, d disabled.
@@ -149,7 +164,7 @@ const STATES = {
   'ds-btn': 'hfad', 'ds-ib': 'hfad', 'ds-split__main': 'hfad', 'ds-split__more': 'hfad', 'ds-pill--select': 'hfad',
   'ds-seg__item': 'hfad', 'ds-tab': 'hfad', 'ds-kbd': 'hfad', 'ds-mi': 'hfa', 'ds-sheet__row': 'hfad',
   'ds-card--click': 'hfa', 'ds-row--click': 'hfa', 'ds-switch': 'fd', 'ds-field': 'fd', 'ds-composer': 'fd',
-  'ds-pill--plan': 'hfa', 'ds-meters': 'hfa', 'ds-rail__it': 'hfa', 'ds-chip': 'hfad', 'ds-nav__it': 'hfa', 'ds-conn': 'hfa', 'ds-crop__zoom': 'fd',
+  'ds-pill--plan': 'hfa', 'ds-meters': 'hfa', 'ds-row__main': 'hfa', 'ds-keys-tg': 'hfad', 'ds-wait': 'hfa', 'ds-rail__it': 'hfa', 'ds-chip': 'hfad', 'ds-nav__it': 'hfa', 'ds-conn': 'hfa', 'ds-crop__zoom': 'fd',
 };
 
 // ─── A small reader of CSS: rules, and the at-rules round them ──────────
@@ -412,11 +427,11 @@ const webappJs = read('src', 'webapp.js');
 // ─── T11: every component, every state, and the style page shows them ───
 {
   const css = noComments(DS_COMPONENT_CSS);
-  const missing = [...CLASSES, ...SHELL_CLASSES].filter((c) => !new RegExp('\\.' + c + '(?![A-Za-z0-9_-])').test(css));
+  const missing = [...CLASSES, ...SHELL_CLASSES, ...CHAT_CLASSES].filter((c) => !new RegExp('\\.' + c + '(?![A-Za-z0-9_-])').test(css));
   ok(/\.ds-mi--danger, \.ds-mi--danger > \.ic \{ color: var\(--bad\); \}/.test(css) && /\.ds-mi\.is-armed, \.ds-sheet__row\.is-armed \{ background: var\(--bad-dim\); color: var\(--bad\); \}/.test(css),
     'T13 a menu item can be destructive (ds-mi--danger), and an item or a sheet row armed for its second press (is-armed) is --bad on --bad-dim (F99)');
-  ok(missing.length === 0, `T11 the stylesheet defines every class of the components tables (${CLASSES.length} of phase 1, ${SHELL_CLASSES.length} of the shell)` + (missing.length ? ': ' + missing.join(', ') : ''));
-  const unknown = [...new Set([...css.matchAll(/\.(ds-[a-z0-9_-]+)/g)].map((m) => m[1]))].filter((c) => !CLASSES.includes(c) && !SHELL_CLASSES.includes(c) && c !== 'ds-still');
+  ok(missing.length === 0, `T11 the stylesheet defines every class of the components tables (${CLASSES.length} of phase 1, ${SHELL_CLASSES.length} of the shell, ${CHAT_CLASSES.length} of the chat)` + (missing.length ? ': ' + missing.join(', ') : ''));
+  const unknown = [...new Set([...css.matchAll(/\.(ds-[a-z0-9_-]+)/g)].map((m) => m[1]))].filter((c) => !CLASSES.includes(c) && !SHELL_CLASSES.includes(c) && !CHAT_CLASSES.includes(c) && c !== 'ds-still');
   ok(unknown.length === 0, 'T11 and no ds- class the table does not have' + (unknown.length ? ': ' + unknown.join(', ') : ''));
 
   const has = (re) => re.test(css);
@@ -492,8 +507,8 @@ const webappJs = read('src', 'webapp.js');
   const body = stylePage.slice(stylePage.indexOf('<body'));
   const tokensMissing = [...Object.keys(NEW), '--accent', '--mono'].filter((n) => !new RegExp(n.replace(/[-]/g, '\\-') + '(?![A-Za-z0-9-])').test(body));
   ok(tokensMissing.length === 0, 'T11 the style page shows every token by name' + (tokensMissing.length ? ': ' + tokensMissing.join(', ') : ''));
-  const used = [...CLASSES, ...SHELL_CLASSES].filter((c) => !new RegExp('class="[^"]*(?<![A-Za-z0-9_-])' + c + '(?![A-Za-z0-9_-])[^"]*"').test(body));
-  ok(used.length === 0, 'T11 uses every component class, phase 1\'s and the shell\'s' + (used.length ? ': ' + used.join(', ') : ''));
+  const used = [...CLASSES, ...SHELL_CLASSES, ...CHAT_CLASSES].filter((c) => !new RegExp('class="[^"]*(?<![A-Za-z0-9_-])' + c + '(?![A-Za-z0-9_-])[^"]*"').test(body));
+  ok(used.length === 0, 'T11 uses every component class, phase 1\'s, the shell\'s and the chat\'s' + (used.length ? ': ' + used.join(', ') : ''));
   // The shell's section (part D4): its meters are CrundiDS.meters' own drawing (run on the server at 14 Dec 12:00), never a copy.
   ok(/id="shell"/.test(body) && body.includes('title="5 hours: 3% used, 16% of the window gone, 13 points under pace. Resets in 4h 12m\nWeek: 70% used, 51% of the week gone, 19 points ahead of pace. Resets in 3d 10h. Updated 2 minutes ago"')
     && body.includes('aria-label="Usage: 5 hours 3%, 13 under pace, week 70%, 19 ahead of pace"') && /class="ds-meter__tick" style="left: calc\(\(100% - 12px\) \/ 7 \* 3\.57 \+ 6px\)"/.test(body)
@@ -564,7 +579,7 @@ const webappJs = read('src', 'webapp.js');
     'T11 a sheet dragged shut slides off in the same 120 ms before it is hidden, and closes at once under reduced motion');
   // On the style page: rows and items are real controls, and nothing is disabled by a class alone while it can still take focus.
   // (A jump list's items are options of a listbox, not menu items: they are the one ds-mi that is not a button.)
-  ok(!/<div class="ds-(mi(?! ds-jump__it\b)|sheet__row)\b/.test(body) && /<button type="button" class="ds-sheet__row" role="switch" aria-checked="true"/.test(body) && /<button type="button" class="ds-mi ds-mi--switch" role="menuitemcheckbox"/.test(body),
+  ok(!/<div class="ds-(mi(?! ds-jump__it\b)|sheet__row)\b/.test(body) && /<button type="button" class="ds-sheet__row ds-sheet__row--switch" role="switch" aria-checked="true"/.test(body) && /<button type="button" class="ds-mi ds-mi--switch" role="menuitemcheckbox"/.test(body),
     'T11 a sheet row or a menu item that ends in a switch is a button that is the switch');
   const classOnly = [...body.matchAll(/<(button|a|label|div|span)\b[^>]*class="[^"]*\bis-disabled\b[^"]*"[^>]*>/g)].map((m) => m[0]).filter((t) => !/\sdisabled(\s|>|=)/.test(t) && !/tabindex="-1"/.test(t));
   ok(classOnly.length === 0, 'T11 nothing on the style page is disabled by class alone and still in the tab order' + (classOnly.length ? ': ' + classOnly[0].slice(0, 120) : ''));
@@ -726,6 +741,95 @@ const webappJs = read('src', 'webapp.js');
   const extra = JSON.parse(read('android', 'tools', 'icons-extra.json'));
   const differ = SHELL_ICONS.filter((n) => extra[n] && extra[n] !== icons[n] && n !== 'heartbeat');
   ok(differ.length === 0, 'T13 and draws them as Android\'s extra set did, so the two clients keep one drawing' + (differ.length ? ': ' + differ.join(', ') : ''));
+}
+
+// ─── T14: the chat panel's components (phase 3) ─────────────────────────
+{
+  const rules = parseCss(DS_COMPONENT_CSS);
+  const flat = flatRules(rules);
+  const decl = (sel, prop, inside = null) => {
+    const r = flat.find((x) => (inside ? x.inside.some((a) => inside.test(a)) : x.inside.length === 0) && splitSelectors(x.prelude).includes(sel) && new RegExp('(^|[;\\s])' + prop + '\\s*:').test(x.body));
+    const m = r && new RegExp('(?:^|[;\\s])' + prop + '\\s*:\\s*([^;]+)').exec(r.body);
+    return m ? m[1].trim() : '';
+  };
+  const phone = /max-width:\s*640px/;
+
+  ok(decl('.ds-row--2', 'height') === '48px' && decl('.ds-row--2', 'height', phone) === '56px' && decl('.ds-row__main', 'border-radius') === '6px' && decl('.ds-row__main', 'padding') === '0 var(--s-2)'
+    && decl('.ds-row__main', 'grid-template-columns') === '12px minmax(0, 1fr) auto auto' && decl('.ds-row__st', 'width') === '12px' && decl('.ds-row__main > .ds-row__name', 'font-weight') === '500'
+    && /12px\/1\.5 var\(--mono\)/.test(decl('.ds-row__time', 'font')) && decl('.ds-row__time', 'color') === 'var(--t2)' && decl('.ds-row__main > .ds-row__chev', 'width') === '13px' && decl('.ds-row__main > .ds-row__chev', 'color') === 'var(--t3)'
+    && decl('.ds-row__main:hover', 'background', /hover: hover/) === 'var(--bg3)',
+    'T14 the two-line row: 48 high (56 on the phone), radius 6, padding 0 8, a 12 status slot, the name 500 over the sub, the time mono 12 --t2, a 13 --t3 chevron, --bg3 on the open part only');
+  ok(decl('.ds-sheet__row--2', 'min-height') === '56px' && decl('.ds-sheet__body', 'font-size') === '14px' && decl('.ds-sheet__body', 'font-weight') === '500'
+    && decl('.ds-sheet__desc', 'font-size') === '12.5px' && decl('.ds-sheet__desc', 'color') === 'var(--t2)' && decl('.ds-sheet__desc', '-webkit-line-clamp') === '2'
+    && decl('.ds-sheet__row > .ds-sheet__tick', 'width') === '14px' && decl('.ds-sheet__row > .ds-sheet__tick', 'visibility') === 'hidden'
+    && decl('.ds-sheet__row[aria-checked="true"] > .ds-sheet__tick', 'visibility') === 'visible' && decl('.ds-sheet__row[aria-disabled="true"]', 'color') === 'var(--t3)',
+    'T14 a sheet row with a description: 56, the title 14/500 over 12.5 --t2 (two lines), the 14 tick in its 16 column shown when checked, greyed when unavailable');
+  const shellFlat = flatRules(parseCss(SHELL_CSS));
+  const shellDecl = (sel, prop) => { const r = shellFlat.find((x) => splitSelectors(x.prelude).includes(sel) && new RegExp('(^|[;\\s])' + prop + '\\s*:').test(x.body)); const m = r && new RegExp('(?:^|[;\\s])' + prop + '\\s*:\\s*([^;]+)').exec(r.body); return m ? m[1].trim() : ''; };
+  ok(decl('.ds-sheet__sep', 'height') === '1px' && decl('.ds-sheet__sep', 'margin') === 'var(--s-1) 0' && decl('.ds-sheet__sep', 'background') === 'var(--line)'
+    && decl('.ds-sheet__grp', 'font-size') === '12px' && decl('.ds-sheet__grp', 'color') === 'var(--t3)' && decl('.ds-sheet__note', 'font-size') === '12.5px' && decl('.ds-sheet__note', 'color') === 'var(--t2)'
+    && ['margin', 'height', 'background'].every((p) => shellDecl('.shl-sheet__sep', p) === decl('.ds-sheet__sep', p)) && ['padding', 'font-size', 'color'].every((p) => shellDecl('.shl-sheet__grp', p) === decl('.ds-sheet__grp', p)),
+    'T14 the sheet\'s separator, group label and closing note; the shell\'s shl-sheet__sep and __grp are their aliases, the same values');
+  ok(decl('.ds-pop', 'border-radius') === '12px' && decl('.ds-pop', 'padding') === '6px' && decl('.ds-pop', 'min-width') === '240px' && decl('.ds-pop', 'max-width') === 'min(392px, calc(100vw - 16px))'
+    && decl('.ds-pop', 'background') === 'var(--bg2)' && decl('.ds-pop', 'border') === '1px solid var(--line-2)' && decl('.ds-pop', 'box-shadow') === 'var(--shadow-float)'
+    && decl('.ds-pop', 'z-index') === decl('.ds-menu', 'z-index') && decl('.ds-pop.is-open', 'animation') === 'ds-rise var(--t-enter) var(--ease)'
+    && decl('.ds-pop--sheet', 'border-radius') === 'var(--r-sheet) var(--r-sheet) 0 0' && decl('.ds-pop--sheet', 'z-index') === decl('.ds-sheet', 'z-index') && decl('.ds-pop--sheet.is-open', 'animation-name') === 'ds-sheet-rise',
+    'T14 the popover: the menu\'s surface (--bg2, --line-2, radius 12, 6 padding, the shadow, min 240, max 392), its rise; on a phone the sheet\'s place, radius and rise');
+  ok(decl('.ds-ctx__bar', 'width') === '40px' && decl('.ds-ctx__bar', 'height') === '4px' && decl('.ds-ctx__bar', 'border-radius') === '2px' && decl('.ds-ctx__bar', 'background') === 'var(--bg3)'
+    && decl('.ds-ctx--long > .ds-ctx__bar', 'width') === '48px' && decl('.ds-ctx__fill', 'background') === 'var(--t2)' && decl('.ds-ctx.is-heavy .ds-ctx__fill', 'background') === 'var(--warn)'
+    && decl('.ds-ctx__tick', 'width') === '2px' && decl('.ds-ctx__tick', 'height') === '10px' && decl('.ds-ctx__tick', 'background') === 'var(--t2)' && /12px\/1 var\(--mono\)/.test(decl('.ds-ctx', 'font')) && decl('.ds-ctx', 'color') === 'var(--t3)',
+    'T14 the context meter: a 40 × 4 bar (48 long) on --bg3, the fill --t2 (--warn past 100k), a 2 × 10 --t2 tick, mono 12 --t3');
+  ok(decl('.ds-keys-tg', 'height') === 'var(--h-sm)' && decl('.ds-keys-tg', 'padding') === '0 var(--s-2)' && /12px\/1 var\(--sans\)/.test(decl('.ds-keys-tg', 'font')) && decl('.ds-keys-tg', 'color') === 'var(--t3)'
+    && decl('.ds-keys-tg:hover', 'background', /hover: hover/) === 'var(--bg3)',
+    'T14 the send-key toggle: 28 high, padding 0 8, 12 --t3, --bg3 on hover');
+  ok(decl('.ds-wait', 'height') === 'var(--h-sm)' && decl('.ds-wait', 'width') === '100%' && decl('.ds-wait', 'background') === 'none' && decl('.ds-wait', 'color') === 'var(--warn)' && /^500 14px/.test(decl('.ds-wait', 'font'))
+    && decl('.ds-wait__ring', 'width') === '16px' && /color-mix\(in srgb, var\(--warn\) 40%, transparent\)/.test(decl('.ds-wait__ring', 'border')) && decl('.ds-wait__words', 'text-overflow') === 'ellipsis'
+    && decl('.ds-wait:hover .ds-wait__words', 'text-decoration', /hover: hover/) === 'underline',
+    'T14 the wait line: the composer\'s width, 28 high, no fill, a 16 ring of --warn at 40%, 14/500 --warn on one line, underlined on hover');
+  ok(decl('.ds-alert', 'background') === 'var(--bad-dim)' && decl('.ds-alert', 'border-radius') === 'var(--r-ctl)' && decl('.ds-alert', 'padding') === '6px var(--s-2)' && decl('.ds-alert', 'touch-action') === 'pan-y'
+    && decl('.ds-alert > .ds-alert__ic', 'width') === '14px' && decl('.ds-alert > .ds-alert__ic', 'color') === 'var(--bad)' && decl('.ds-alert__t', 'font-size') === '12.5px' && decl('.ds-alert__t', '-webkit-line-clamp') === '2',
+    'T14 the alert line: --bad-dim, radius 8, padding 6 8, a 14 --bad triangle, 12.5 words on two lines at most; a sideways drag is the page\'s to see (pan-y)');
+  ok(decl('.ds-pull', 'height') === '40px' && decl('.ds-pull__ring', 'width') === '20px' && decl('.ds-pull__ring > .ic', 'width') === '12px' && decl('.ds-pull__arc', 'stroke') === 'var(--accent)'
+    && decl('.ds-pull__arc', 'stroke-dashoffset') === 'calc(1 - var(--ds-pull))' && decl('.ds-pull__t', 'color') === 'var(--t2)',
+    'T14 the pull hint: 40 high, a 20 ring round a 12 icon, its arc --accent drawn to --ds-pull');
+  ok(decl('.ds-rec', 'height') === '40px' && decl('.ds-rec__dot', 'width') === '8px' && decl('.ds-rec__dot', 'background') === 'var(--bad)' && !/animation/.test(flat.filter((r) => /\.ds-rec(?![\w-]*onn)/.test(r.prelude)).map((r) => r.body).join(''))
+    && decl('.ds-rec__bar', 'width') === '2px' && decl('.ds-rec__bar', 'height') === '16px' && decl('.ds-rec__bar', 'transform') === 'scaleY(var(--ds-lv, .25))' && decl('.ds-rec__words', 'color') === 'var(--t2)',
+    'T14 the recorder: 40 high, a still 8 --bad dot, bars 2 wide from 4 to 16 by the level (no animation of its own)');
+  ok(decl('.ds-chic--13', 'width') === '13px' && decl('.ds-chic--15', 'width') === '15px' && decl('.ds-chic--20', 'width') === '20px' && decl('.ds-chic', 'color') === 'inherit',
+    'T14 a chat icon is 13, 15 or 20, in the text\'s own colour');
+  const contRules = rules.filter((r) => /^@container cc-bar/.test(r.prelude));
+  ok(decl('.ds-composer', 'container') === 'cc-bar / inline-size'
+    && contRules.some((r) => /\(max-width: 569px\)/.test(r.prelude) && /\.ds-composer__bar > \.ds-keys-tg \{ display: none; \}/.test(r.body))
+    && contRules.some((r) => /\(max-width: 483px\)/.test(r.prelude) && /\.ds-composer__bar > \.ds-ctx \{ display: none; \}/.test(r.body)),
+    'T14 the composer is the container its bar folds against: under 588 the send-key toggle goes, under 502 the context meter (each C − 19: the query measures the content box, 18 narrower, F1)');
+  const coarse = rules.find((r) => /^@media\s*\(pointer:\s*coarse\)$/.test(r.prelude));
+  ok(!!coarse && /\.ds-keys-tg::before/.test(coarse.body) && /\.ds-wait::before/.test(coarse.body), 'T14 on touch the send-key toggle and the wait line take a 44 high area');
+
+  // The chat's own stylesheets (part S0 moves them out of claude-chat.js): they add no endless animation of their own.
+  // Today's loops in them are listed by name, for W1 and W3 to remove (D16, D18, 2.8); the list only shrinks.
+  const CHAT_CSS_FILES = ['chat-log.css', 'chat-composer.css', 'chat-agents.css'].filter((n) => existsSync(join(root, 'src', 'design-system', n)));
+  const TODAYS_CHAT_LOOPS = ['cc-blink', 'cc-shimmer', 'cc-spin', 'cc-jump-nudge', 'cc-mic-pulse', 'cc-rec-blink'];
+  const chatLoops = CHAT_CSS_FILES.flatMap((n) => flatRules(parseCss(read('src', 'design-system', n))).filter((r) => !r.prelude.startsWith('@') && /animation[^;]*\binfinite\b/.test(r.body))
+    .map((r) => (/animation[^;]*?\b((?:cc|ds)-[\w-]+)/.exec(r.body) || [])[1] || r.prelude));
+  const newLoops = chatLoops.filter((x) => !TODAYS_CHAT_LOOPS.includes(x) && x !== 'ds-live' && x !== 'ds-spin');
+  ok(newLoops.length === 0, 'T14 the chat\'s stylesheets add no endless animation but the live dot and the spinner'
+    + (CHAT_CSS_FILES.length ? ' (' + CHAT_CSS_FILES.length + ' files; today\'s still to go: ' + ([...new Set(chatLoops.filter((x) => TODAYS_CHAT_LOOPS.includes(x)))].join(', ') || 'none') + ')' : ' (not moved out of claude-chat.js yet)')
+    + (newLoops.length ? ': ' + newLoops.join(', ') : ''));
+
+  const vendor = read('app', 'vendor', 'crundi-ds.js');
+  ok(['ic', 'chatIcon', 'dayLabel', 'lineDiff', 'uploadError', 'ctx', 'pullHint', 'openPop', 'closePop', 'popOpen'].every((f) => new RegExp('\\b' + f + ': ' + f + '\\b|\\b' + f + ': function').test(vendor))
+    && /data-ds-pop/.test(vendor) && !/setInterval\s*\(|requestAnimationFrame\s*\(/.test(vendor),
+    'T14 the shared script offers phase 3\'s calls (and data-ds-pop), still on no clock');
+  // The pure ones against their fixtures, in a script of their own, as Android's tests read the same files.
+  const shared = spawnSync(process.execPath, [join(root, 'scripts', 'test-chat-shared.mjs')], { encoding: 'utf8' });
+  if (shared.status !== 0) process.stdout.write(shared.stdout + shared.stderr);
+  ok(shared.status === 0, 'T14 scripts/test-chat-shared.mjs passes: dayLabel, lineDiff and uploadError against their fixtures, the icons, the meter and the popover');
+
+  // The style page's Chat section.
+  const body = stylePage.slice(stylePage.indexOf('<body'));
+  ok(/id="chat"/.test(body) && ['c-row2', 'c-pop', 'c-sheetrow2', 'c-ctx', 'c-keys', 'c-wait', 'c-alert', 'c-pull', 'c-rec', 'c-chic'].every((id) => body.includes('id="' + id + '"'))
+    && body.includes('title="Context: 136.0k of 1M, auto-compact at 400k"') && /data-ds-pop="dsp-pop-agents"/.test(body) && /<div class="ds ds-pop" role="dialog" id="dsp-pop-agents"/.test(body),
+    'T14 the style page has a Chat section with every new component, its meters drawn by CrundiDS.ctx, and a live popover');
 }
 
 // ─── T12: the picture comparison ────────────────────────────────────────

@@ -242,7 +242,8 @@
 .shl-addmenu, .shl-laymenu { min-width: 240px; }
 
 .shl-sheet__body { display: flex; flex-direction: column; }
-.shl-sheet__sep { height: 1px; margin: var(--s-1) var(--s-3); background: var(--line); }
+/* Aliases of ds-sheet__sep and ds-sheet__grp (ds.css, phase 3), the same values, kept for the shell's markup until phase 7. */
+.shl-sheet__sep { height: 1px; margin: var(--s-1) 0; background: var(--line); }
 .shl-sheet__grp { padding: var(--s-3) var(--s-3) var(--s-1); font-size: 12px; line-height: 1.5; color: var(--t3); }
 .shl-row__t { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
 .shl-row__title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -270,7 +271,7 @@
 .shl-ask__why { padding: 0 var(--s-3) var(--s-2); }
 .shl-ask__comp { margin: 0 var(--s-3); }
 .shl-ask .ds-composer__text { min-height: calc(var(--s-6) * 3); max-height: 30vh; }
-.shl-ask__q { margin: 0 var(--s-3); padding-bottom: var(--s-2); border-bottom: 1px solid var(--line); max-height: 20vh; overflow: auto; font-style: italic; white-space: pre-wrap; word-break: break-word; }
+.shl-ask__q { margin: 0 var(--s-3); padding-bottom: var(--s-2); border-bottom: 1px solid var(--line); max-height: 20vh; overflow: auto; color: var(--t2); white-space: pre-wrap; word-break: break-word; }
 .shl-ask__a { margin: var(--s-2) var(--s-3) 0; max-height: 46vh; overflow: auto; font-size: 14px; line-height: 1.6; color: var(--t1); word-break: break-word; user-select: text; -webkit-user-select: text; }
 /* A plain answer keeps its line breaks; a Markdown one is the shared ds-md (ds.css, F321). */
 .shl-ask__a:not(.ds-md) { white-space: pre-wrap; }
@@ -301,6 +302,18 @@
 .shl-panel > .ds-ph .ds-ph__close.is-armed { font: 500 12px/1 var(--sans); }
 .shl-ph__txt { font: 500 12px/1 var(--sans); }
 .shl-ph__word { white-space: nowrap; }
+/* Phase 3, the chat header (docs/build/redesign-3.md 3.7): Agents and Background commands (ds-ib--count, the live
+   green dot after the count while one of its kind runs), the working timer after the state's word (D15), and on the
+   phone the one mark on "…" (O3e: the rail dot, live green while any runs, --t3 when all listed have finished). The
+   two counts never fold on a desktop; on the phone they are the sheet's rows. */
+.shl-ph-ag[hidden], .shl-ph-ag > .ds-dot[hidden] { display: none; }
+.shl-ph__time { font: 400 12px/1.5 var(--mono); font-variant-numeric: tabular-nums; color: var(--t2); }
+.ds-ph__fold { position: relative; }
+.shl-ph__mk { position: absolute; top: var(--s-1); right: var(--s-1); display: none; pointer-events: none; }
+@media (max-width: 640px) {
+  .shl-ph-ag { display: none; }
+  .shl-ph__mk:not([hidden]) { display: block; }
+}
 @media (max-width: 640px) {
   .shl-panel.term-cell { min-width: 0; }
   .shl-panel > .ds-ph .ds-ph__title { font-size: 15px; }
@@ -363,6 +376,11 @@
   .shl-top .shl-conn { order: 2; }
   /* All stacked: one panel under the other, a hairline between. */
   .shl-panel + .shl-panel { border-top: 1px solid var(--line); }
+  /* A panel alone on screen (owner's try, issue 5; .shl-alone, shlMarkAlone): no header row, the shown panel's strip
+     chip carries its "…" and close and says its state. A panel in full screen keeps its header (its way back), as
+     does one being renamed (the field). Two or more on screen at once keep their headers and the chips stay plain
+     (owner, 17 Dec): a stack of several, a column split top and bottom. */
+  .shl-panel.shl-alone:not(.pane-full):not(:has(.shl-lh-rename)) > .term-head { display: none; }
 }
 
 /* The project sheet's rows (3.4): the row, then its grip. */
@@ -447,3 +465,14 @@
 
 /* The page's old focus glow on every field (input:focus) stays off the shell's fields: their box shows the focus. */
 .ds-jump .ds-field__input:focus, .shl-tin .shl-tin__text:focus { box-shadow: none; outline: none; }
+
+/* ─── Settings › Chats (phase 3, 3.12): what new chats start with ─── */
+/* Two rows, as Android's (F5): the shared sheet row with a description (ds-sheet__row--2), the value and a chevron at
+   its end; the explanation is not cut (it is the setting's help). In the settings' card, 4 inside it. */
+.shl-chats.info-section { padding: var(--s-1); }
+.shl-chats__list { display: flex; flex-direction: column; }
+.shl-chats__row .ds-sheet__desc { display: block; -webkit-line-clamp: none; }
+.shl-chats__row .ds-sheet__value { flex: none; max-width: 36%; font-size: 13px; line-height: 1.4; color: var(--t2); text-align: right; }
+.shl-chats__row > .ic:last-child { width: 14px; height: 14px; color: var(--t3); }
+.shl-chats__err { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-3); font-size: 13px; color: var(--t2); }
+.shl-chats__err[hidden] { display: none; }

@@ -59,6 +59,8 @@ const files = [
   join(root, 'app', 'drawer-net.js'),
   join(root, 'app', 'vendor', 'crundi-factories.js'),
   join(root, 'app', 'vendor', 'crundi-ds.js'),
+  join(root, 'app', 'vendor', 'crundi-chat-icons.js'),
+  join(root, 'app', 'vendor', 'crundi-chat-homepool.js'),
 ];
 
 for (const f of files) {

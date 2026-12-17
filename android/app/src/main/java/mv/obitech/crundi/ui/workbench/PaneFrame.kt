@@ -1,5 +1,25 @@
 package mv.obitech.crundi.ui.workbench
 
+import mv.obitech.crundi.ui.chats.ChatHeads
+import mv.obitech.crundi.ui.chats.ChatSheetBus
+import mv.obitech.crundi.ui.chats.ChatSheet
+import mv.obitech.crundi.ui.chats.ChatAskBus
+import mv.obitech.crundi.ui.chats.ChatAsk
+import mv.obitech.crundi.ui.chats.ChatAgentsList
+import mv.obitech.crundi.ui.chats.ChatAgentsButton
+import mv.obitech.crundi.ui.chats.ChatAgentsPopover
+import mv.obitech.crundi.ui.chats.ChatIcons
+import mv.obitech.crundi.ui.chats.ChatIconPicker
+import mv.obitech.crundi.ui.chats.chatRunsOnLine
+import mv.obitech.crundi.ui.chats.chatCostWords
+import mv.obitech.crundi.ui.chats.chatSendKeysFolded
+import mv.obitech.crundi.ui.chats.chatSessionWords
+import mv.obitech.crundi.ui.chats.ENTER_SENDS_WORDS
+import mv.obitech.crundi.ui.ds.DsContextMeter
+import mv.obitech.crundi.ui.ds.DsStatusDot
+import mv.obitech.crundi.api.model.Pane
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import mv.obitech.crundi.api.WorkersApi
+import mv.obitech.crundi.api.ChatsApi
 import mv.obitech.crundi.api.model.AgentState
 import mv.obitech.crundi.api.model.ChatPc
 import mv.obitech.crundi.ui.chats.ChatAside
@@ -125,8 +146,11 @@ fun paneState(v: PaneView): DsPanelState? = when {
     v.kind == PaneKind.Parked -> DsPanelState(DsDotKind.Parked)
     v.kind != PaneKind.Chat && v.kind != PaneKind.Terminal -> null
     v.exited -> DsPanelState(DsDotKind.Idle, "Exited")
+    // What it waits on (3.2.6), no timer while it lasts: "Needs input" when on the owner, "Waiting" on a task or the limit.
+    v.kind == PaneKind.Chat && v.pane?.waitingOn != null -> DsPanelState(DsDotKind.Warn, v.pane?.waitingOn?.stateWord ?: "Waiting")
     v.state == AgentState.NeedsInput -> DsPanelState(DsDotKind.Warn, "Needs input")
-    v.state == AgentState.Working -> DsPanelState(DsDotKind.Ok, "Working", live = true)
+    // "Working 0:42" (D15): the timer from the server's workingSince, when it sends one.
+    v.state == AgentState.Working -> DsPanelState(DsDotKind.Ok, "Working", live = true, since = v.pane?.workingSince ?: 0)
     v.state == AgentState.Waiting -> DsPanelState(DsDotKind.Warn, "Waiting")
     // Idle: the still green dot alone, no word (Q12, the web's liveState).
     else -> DsPanelState(DsDotKind.Ok, null, say = "Running")
@@ -151,14 +175,19 @@ fun paneHead(v: PaneView, owner: Boolean = true): PaneHead {
         }
     }.joinToString(" · ")
     return when (v.kind) {
-        PaneKind.Chat -> PaneHead("message-square", v.title, onPc("Chat"), paneState(v), "Close chat", true)
-        PaneKind.Terminal -> PaneHead("terminal", v.title, onPc("Terminal"), paneState(v), "Close terminal", true)
-        PaneKind.Parked -> PaneHead(if (v.parkedAs == PaneKind.Chat) "message-square" else "terminal", v.title, parkedWhy(v.pane?.reason), paneState(v), "Close this pane for good", true)
+        // The chat's own icon in the icon slot when it has one (3.13), else its kind's.
+        PaneKind.Chat -> PaneHead(paneIcon(p, "message-square"), v.title, onPc("Chat"), paneState(v), "Close chat", true)
+        PaneKind.Terminal -> PaneHead(paneIcon(p, "terminal"), v.title, onPc("Terminal"), paneState(v), "Close terminal", true)
+        // Parked, it keeps its icon (3.13: the parked panel's header too).
+        PaneKind.Parked -> PaneHead(paneIcon(p, if (v.parkedAs == PaneKind.Chat) "message-square" else "terminal"), v.title, parkedWhy(v.pane?.reason), paneState(v), "Close this pane for good", true)
         PaneKind.Pending -> PaneHead("plus", "New panel", null, null, "Remove", false)
         PaneKind.Panel -> PaneHead("grid", v.title, "Widget", null, "Close panel", false)
         else -> PaneHead(v.kind.icon, v.title, null, null, "Close panel", false)
     }
 }
+
+/** A chat's or terminal's icon (3.13) when it has one the set draws, else [kind]'s own. */
+internal fun paneIcon(p: Pane?, kind: String): String = p?.icon?.name?.takeIf { ChatIcons.known(it) } ?: kind
 
 /**
  * One pane in the design system's panel (DsPanelFrame): --bg1 with a hairline
@@ -180,6 +209,8 @@ fun PaneFrame(
     pinned: Boolean = false,
     fontScale: Float = 1f,
     iconModifier: Modifier = Modifier,
+    /** Draw the header row: the phone's workbench leaves it out (Issue 5), its strip's active chip carries "…" and Close. */
+    header: Boolean = true,
     body: @Composable ColumnScope.() -> Unit,
 ) {
     val phone = dsPhone()
@@ -187,7 +218,7 @@ fun PaneFrame(
     val density = LocalDensity.current
     val inner: @Composable () -> Unit = {
         Column(Modifier.fillMaxSize()) {
-            DsTheme {
+            if (header) DsTheme {
                 PaneHeader(
                     v, actions, full = full, pinned = pinned, phone = phone, iconModifier = iconModifier, fontScale = fontScale,
                     // On a tablet the pin keeps the size the pane has now; on the phone only its place.
@@ -228,11 +259,11 @@ fun PaneHeader(
     val owner = LocalAppServices.current.api.events.lastState?.role != "collaborator"
     val head = paneHead(v, owner)
     val x = rememberPaneExtras(v)
-    var armed by remember(v.key) { mutableStateOf(false) }
-    LaunchedEffect(armed) { if (armed) { delay(CLOSE_ARM_MS); armed = false } }
+    val (armed, close) = rememberPaneClose(v, actions)
     var menu by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf(false) }
-    var help by remember { mutableStateOf(false) }
+    // The mind map's shortcuts and Icon… (the chat icon picker, 3.13), opened from a button, "…" or the sheet.
+    val opens = remember(v.key) { PaneOpens() }
     // Text size opened from its folded row in "…": its menu opens where "…" was (the web's liveFontMenu).
     var fontMenu by remember { mutableStateOf(false) }
     var widthPx by remember { mutableIntStateOf(0) }
@@ -256,25 +287,80 @@ fun PaneHeader(
             onPin = { actions.pin(v, sizeNow()) },
             full = full,
             onFull = { actions.full(v, !full) },
-            onClose = { if (head.closeTwoStep && !armed) armed = true else { armed = false; actions.close(v) } },
+            onClose = close,
             closeArmed = armed,
+            closeLabel = head.closeLabel,
             phone = phone,
             frame = frame,
-        ) { fold -> PaneTools(v, actions, fold, x, fontScale) { help = true } }
+        ) { fold -> PaneTools(v, actions, fold, x, fontScale) { opens.help = true } }
         if (menu) {
-            val fold = DsPanelFold.of(with(density) { widthPx.toDp() } + frame, chat = v.kind == PaneKind.Chat)
+            val paneW = with(density) { widthPx.toDp() } + frame
+            val fold = DsPanelFold.of(paneW, chat = v.kind == PaneKind.Chat)
             DsMenu(expanded = true, onDismiss = { menu = false }, alignEnd = true) {
-                PaneMenuItems(v, actions, fold, x, pinned, full, fontScale, onHelp = { help = true }, onTextSize = { fontMenu = true }, sizeNow = sizeNow) { menu = false }
+                PaneMenuItems(v, actions, fold, x, pinned, full, fontScale, onHelp = { opens.help = true }, onTextSize = { fontMenu = true }, sizeNow = sizeNow, onIcon = { opens.iconPick = true }, paneWidth = paneW) { menu = false }
             }
         }
         DsMenu(expanded = fontMenu, onDismiss = { fontMenu = false }, title = "Text size", description = percent(fontScale), alignEnd = true) {
             TextSizeMenuItems(fontScale, { actions.font(v, it) }) { fontMenu = false }
         }
     }
-    if (sheet) DsBottomSheet(onDismiss = { sheet = false }, title = head.title) {
-        PaneSheetRowsOf(v, actions, x, pinned, full, fontScale, onHelp = { help = true }) { sheet = false }
+    // The phone's sheet, and what the menu, the sheet and the buttons open: the strip's chip uses the same (PaneSheetHost).
+    PaneSheet(v, actions, x, head.title, sheet, { sheet = false }, pinned, full, fontScale, opens)
+}
+
+/** What a pane's rows and buttons open that stays open after the sheet or menu shuts: the mind map's shortcuts, Icon…. */
+private class PaneOpens {
+    var help by mutableStateOf(false)
+    var iconPick by mutableStateOf(false)
+}
+
+/**
+ * A pane's sheet without its header (the phone's strip, Issue 5a): the same sheet the header's "…" opens on the
+ * phone, with everything as rows, and what its rows open (the mind map's shortcuts, the icon picker), which stay
+ * open after the sheet shuts. [open] shows the sheet; [onDismiss] is told when it shuts.
+ */
+@Composable
+fun PaneSheetHost(
+    v: PaneView,
+    actions: PaneActions,
+    open: Boolean,
+    onDismiss: () -> Unit,
+    pinned: Boolean = false,
+    full: Boolean = false,
+    fontScale: Float = 1f,
+) {
+    val owner = LocalAppServices.current.api.events.lastState?.role != "collaborator"
+    PaneSheet(v, actions, rememberPaneExtras(v), paneHead(v, owner).title, open, onDismiss, pinned, full, fontScale, remember(v.key) { PaneOpens() })
+}
+
+/** The one place a pane's sheet is hosted, for the header's "…" and for the strip chip's (so the two cannot drift). */
+@Composable
+private fun PaneSheet(
+    v: PaneView,
+    actions: PaneActions,
+    x: PaneExtras,
+    title: String,
+    open: Boolean,
+    onDismiss: () -> Unit,
+    pinned: Boolean,
+    full: Boolean,
+    fontScale: Float,
+    opens: PaneOpens,
+) {
+    if (open) DsBottomSheet(onDismiss = onDismiss, title = title) {
+        PaneSheetRowsOf(v, actions, x, pinned, full, fontScale, onHelp = { opens.help = true }, onIcon = { opens.iconPick = true }, done = onDismiss)
     }
-    if (help) MindmapHelp { help = false }
+    if (opens.help) MindmapHelp { opens.help = false }
+    if (opens.iconPick) v.paneId?.let { id -> ChatIconPicker(id, v.pane?.icon, onDismiss = { opens.iconPick = false }, terminal = v.kind == PaneKind.Terminal) }
+}
+
+/** A Close that takes two presses for a chat, a terminal or a parked pane (the header's): armed for 3 s after the first. */
+@Composable
+fun rememberPaneClose(v: PaneView, actions: PaneActions): Pair<Boolean, () -> Unit> {
+    val twoStep = paneHead(v).closeTwoStep
+    var armed by remember(v.key) { mutableStateOf(false) }
+    LaunchedEffect(armed) { if (armed) { delay(CLOSE_ARM_MS); armed = false } }
+    return armed to { if (twoStep && !armed) armed = true else { armed = false; actions.close(v) } }
 }
 
 /** What a chat's or terminal's header offers beyond the basics, from the server's capabilities. */
@@ -288,6 +374,8 @@ private data class PaneExtras(
     val aside: Boolean = false,
     /** Bring changes back (a pane on a PC, a server with the look-first sheet). */
     val pull: Boolean = false,
+    /** Icon… (3.13): the server keeps chat and terminal icons ("chat-icons"). */
+    val icons: Boolean = false,
 ) {
     companion object { val None = PaneExtras() }
 }
@@ -309,6 +397,7 @@ private fun rememberPaneExtras(v: PaneView): PaneExtras {
         secretCount = count,
         aside = chat && id != null && ChatAside.supported(caps),
         pull = id != null && p?.runsOn != null && WorkersApi.pullSupported(caps),
+        icons = id != null && ChatsApi.Caps.ICONS in caps,
     )
 }
 
@@ -325,6 +414,8 @@ private fun RowScope.PaneTools(v: PaneView, actions: PaneActions, fold: DsPanelF
         PaneKind.Chat -> {
             x.plan?.let { DsPlanPill(it, { actions.plan(v) }, Modifier.padding(end = DsDimens.S1)) }
             val id = v.paneId
+            // Agents, then Background commands (3.7.2, O3b): never folded on a wider screen.
+            if (id != null) PaneAgentsButtons(id)
             if (x.secrets && fold.secrets && id != null) {
                 DsIconButton("key", "Secrets for this chat", { ChatSecretsBus.open(id) }, count = x.secretCount)
             }
@@ -403,16 +494,17 @@ internal fun layoutRows(v: PaneView, actions: PaneActions): List<MoreRow> = list
 )
 
 /**
- * A chat's or terminal's own rows: Rename, Let Claude name it, Open as a bubble, Bring changes back, Ask on the side.
+ * A chat's or terminal's own rows: Rename, Let Claude name it, Icon… ([onIcon], 3.13), Open as a bubble, Bring changes back, Ask on the side.
  * Bring changes back names the PC, as the web's liveMoreRows: "Bring changes back from Studio PC" ("the PC" when it
  * has no name), and while a pull runs "Bringing changes back from Studio PC: see how far it is".
  */
-private fun ownRows(v: PaneView, actions: PaneActions, x: PaneExtras): List<MoreRow> = buildList {
+private fun ownRows(v: PaneView, actions: PaneActions, x: PaneExtras, onIcon: () -> Unit): List<MoreRow> = buildList {
     if (v.kind != PaneKind.Chat && v.kind != PaneKind.Terminal) return@buildList
     add(MoreRow("pencil", "Rename") { actions.rename(v) })
     if (TitleBy.offered(v.pane)) add(MoreRow("zap", "Let Claude name it") { actions.letClaudeName(v) })
     val id = v.paneId
-    if (v.kind == PaneKind.Chat && id != null) add(MoreRow("layers", "Open as a bubble") { actions.bubble(v) })
+    if (x.icons && id != null) add(MoreRow("smile", "Icon\u2026", act = onIcon))
+    if (v.kind == PaneKind.Chat && id != null) add(MoreRow("message-circle", "Open as a bubble") { actions.bubble(v) })
     val pc = v.pane?.runsOn
     if (x.pull && pc != null) add(MoreRow("download", bringBackWords(pc)) { actions.bringBack(v) })
     if (x.aside && id != null) add(MoreRow("message-square", "Ask on the side") { ChatAsideBus.open(id) })
@@ -441,6 +533,9 @@ private fun ColumnScope.PaneMenuItems(
     onHelp: () -> Unit,
     onTextSize: () -> Unit,
     sizeNow: () -> Pin?,
+    onIcon: () -> Unit = {},
+    /** The pane's width: under it the composer may have folded its send-key toggle away (then Enter sends is a row here). */
+    paneWidth: Dp = 1000.dp,
     done: () -> Unit,
 ) {
     fun go(act: () -> Unit): () -> Unit = { done(); act() }
@@ -452,6 +547,14 @@ private fun ColumnScope.PaneMenuItems(
         DsSheetInfo(x.plan.said)
         DsMenuSeparator()
     }
+    // D10: a chat's session and its cost at the top of its menu; pressing it copies the id.
+    val heads = if (v.kind == PaneKind.Chat) ChatHeads.of(id) else null
+    val session = if (id != null) heads?.let { f -> chatSessionWords(f.sessionId, f.cost) } else null
+    if (id != null && session != null) DsSheetInfo("Session $session", onClick = go { ChatAskBus.ask(id, ChatAsk.CopySession) })
+    // D23: the PC it runs on and its branch, an information line, under the session (3.7.6).
+    val runsOn = if (v.kind == PaneKind.Chat) v.pane?.runsOn else null
+    runsOn?.let { pc -> DsSheetInfo(chatRunsOnLine(pc)) }
+    if (session != null || runsOn != null) DsMenuSeparator()
     val foldedSecrets = x.secrets && !fold.secrets && id != null
     // Is anything of the header's own in here (then a line parts it from Split and Move)?
     val folded = !fold.pinFull || when (v.kind) {
@@ -487,9 +590,15 @@ private fun ColumnScope.PaneMenuItems(
         DsMenuItem("Pin size and position", { actions.pin(v, sizeNow()) }, checked = pinned, tick = false, icon = "pin")
         DsMenuItem(if (full) "Leave full screen" else "Full screen", go { actions.full(v, !full) }, tick = false, icon = if (full) "minimize" else "maximize")
     }
-    if (folded) DsMenuSeparator()
+    // Enter sends (3.7.6), while the composer has folded its send-key toggle away (under 588 of the composer).
+    if (id != null && heads != null && chatSendKeysFolded(paneWidth)) {
+        DsMenuItem("Enter sends", { ChatAskBus.ask(id, ChatAsk.ToggleEnter) }, checked = heads.enterSends, tick = false, icon = "corner-down-left", description = ENTER_SENDS_WORDS)
+    }
+    // Scheduled messages (D9): the project's list, from the open chat.
+    if (id != null && heads != null) DsMenuItem("Scheduled messages", go { ChatAskBus.ask(id, ChatAsk.Schedule) }, tick = false, icon = "clock", trailing = heads.scheduled.takeIf { it > 0 }?.let { n -> @Composable { DsMenuValue(n.toString(), mono = true) } })
+    if (folded || heads != null) DsMenuSeparator()
     for (r in layoutRows(v, actions)) DsMenuItem(r.title, go(r.act), tick = false, icon = r.icon, unavailable = r.why != null, description = r.why)
-    val own = ownRows(v, actions, x)
+    val own = ownRows(v, actions, x, onIcon)
     if (own.isNotEmpty()) DsMenuSeparator()
     for (r in own) DsMenuItem(r.title, go(r.act), tick = false, icon = r.icon)
 }
@@ -522,7 +631,7 @@ fun ColumnScope.PaneSheetRows(
     fontScale: Float = 1f,
     onHelp: () -> Unit = {},
     done: () -> Unit = {},
-) = PaneSheetRowsOf(v, actions, rememberPaneExtras(v), pinned, full, fontScale, onHelp, done)
+) = PaneSheetRowsOf(v, actions, rememberPaneExtras(v), pinned, full, fontScale, onHelp, done = done)
 
 @Composable
 private fun ColumnScope.PaneSheetRowsOf(
@@ -533,6 +642,7 @@ private fun ColumnScope.PaneSheetRowsOf(
     full: Boolean,
     fontScale: Float,
     onHelp: () -> Unit,
+    onIcon: () -> Unit = {},
     done: () -> Unit,
 ) {
     val head = paneHead(v)
@@ -556,7 +666,25 @@ private fun ColumnScope.PaneSheetRowsOf(
                 DsSheetInfo(x.plan.said)
                 DsMenuSeparator()
             }
-            // The header's own tools in its order (the web's C2): the plan pill (a row only where it reads the plan), Secrets, Text size.
+            // Build spec 3's 3.8 order: information (the PC it runs on), Context, Agents, Background commands, the plan,
+            // Secrets, Text size, then Pin and Full screen (below), Scheduled messages, Enter sends, Copy session id.
+            val facts = ChatHeads.of(id)
+            v.pane?.runsOn?.let { pc ->
+                DsSheetInfo(chatRunsOnLine(pc))
+                DsMenuSeparator()
+            }
+            // Context (O4): a row of information with the web's icon; a tap opens nothing.
+            facts?.context?.takeIf { it.tokens > 0 }?.let { c -> DsSheetRow("layers", "Context", {}, trailing = { DsContextMeter(c.tokens, c.window, c.compactAt, long = true) }) }
+            if (id != null && facts != null) for (kind in listOf(ChatAgentsList.AGENT, ChatAgentsList.TASK)) {
+                val list = ChatAgentsList.shown(facts.agents, kind)
+                if (list.isEmpty()) continue
+                val run = list.any(ChatAgentsList::running)
+                DsSheetRow(
+                    if (kind == ChatAgentsList.TASK) "terminal" else "network", if (kind == ChatAgentsList.TASK) "Background commands" else "Agents",
+                    go { ChatSheetBus.open(id, ChatSheet.Agents(kind)) }, value = list.size.toString(), mono = true,
+                    trailing = if (run) (@Composable { DsStatusDot(DsDotKind.Ok, live = true) }) else null,
+                )
+            }
             if (x.plan?.opens == true) DsSheetRow("list", "Show the plan", go { actions.plan(v) })
             if (x.secrets && id != null) DsSheetRow("key", "Secrets for this chat", go { ChatSecretsBus.open(id) }, value = x.secretCount.takeIf { it > 0 }?.toString(), mono = true)
             TextSizeSheetRow(fontScale) { sizing = true }
@@ -576,11 +704,20 @@ private fun ColumnScope.PaneSheetRowsOf(
     }
     // Then Pin and Full screen, then Q11's items (Split, Move; a chat's or terminal's Rename and the rest), as the web's (C2).
     PinFullRows(v, actions, pinned, full, done)
+    // A chat's own rows after them (3.8): Scheduled messages and Enter sends, from the open chat.
+    val chatId = v.paneId
+    val facts = if (v.kind == PaneKind.Chat) ChatHeads.of(chatId) else null
+    if (chatId != null && facts != null) {
+        DsSheetRow("clock", "Scheduled messages", go { ChatAskBus.ask(chatId, ChatAsk.Schedule) }, value = facts.scheduled.takeIf { it > 0 }?.toString(), mono = true)
+        DsSheetRow("corner-down-left", "Enter sends", { ChatAskBus.ask(chatId, ChatAsk.ToggleEnter) }, checked = facts.enterSends, description = ENTER_SENDS_WORDS)
+        // The session (3.8, after Enter sends): the id at its end in mono, the cost so far under it; a press copies the id.
+        if (facts.sessionId.isNotEmpty()) DsSheetRow("copy", "Copy session id", go { ChatAskBus.ask(chatId, ChatAsk.CopySession) }, value = facts.sessionId.take(8), mono = true, description = chatCostWords(facts.cost), descriptionFigures = true)
+    }
     DsMenuSeparator()
     for (r in layoutRows(v, actions)) DsSheetRow(r.icon, r.title, go(r.act), unavailable = r.why != null, description = r.why)
     if (live) {
         DsMenuSeparator()
-        for (r in ownRows(v, actions, x)) DsSheetRow(r.icon, r.title, go(r.act))
+        for (r in ownRows(v, actions, x, onIcon)) DsSheetRow(r.icon, r.title, go(r.act))
     }
     if (!full) {
         var armed by remember(v.key) { mutableStateOf(false) }
@@ -625,7 +762,7 @@ fun PaneMenuBody(v: PaneView, actions: PaneActions, onDismiss: () -> Unit = {}, 
     val x = rememberPaneExtras(v)
     DsTheme {
         DsMenuPanel {
-            PaneMenuItems(v, actions, DsPanelFold.of(width, chat = v.kind == PaneKind.Chat), x, pinned, full, fontScale, onHelp = {}, onTextSize = {}, sizeNow = { null }, done = onDismiss)
+            PaneMenuItems(v, actions, DsPanelFold.of(width, chat = v.kind == PaneKind.Chat), x, pinned, full, fontScale, onHelp = {}, onTextSize = {}, sizeNow = { null }, paneWidth = width, done = onDismiss)
         }
     }
 }
@@ -665,3 +802,27 @@ val MindmapShortcuts: List<Pair<String, String>> = listOf(
     "Pinch" to "Zooms the map in and out; drag the empty map to move around it.",
 )
 
+
+/**
+ * A chat pane's Agents and Background commands (3.7.2): each a count button with the live dot while any runs,
+ * opening its list as a popover under it. The list's rows open the agent's view in the chat; Dismiss and
+ * Dismiss all go to the server. What it counts comes from the open chat (ChatHeads).
+ */
+@Composable
+private fun PaneAgentsButtons(chatId: String) {
+    val facts = ChatHeads.of(chatId) ?: return
+    val api = LocalAppServices.current.api
+    val scope = rememberCoroutineScope()
+    var open by remember(chatId) { mutableStateOf<String?>(null) }
+    fun dismiss(ids: List<String>) { if (ids.isNotEmpty()) scope.launch { runCatching { api.chats.dismissAgents(chatId, ids) } } }
+    for (kind in listOf(ChatAgentsList.AGENT, ChatAgentsList.TASK)) Box {
+        ChatAgentsButton(kind, facts.agents, open == kind, { open = if (open == kind) null else kind })
+        if (open == kind) ChatAgentsPopover(
+            kind, facts.agents,
+            onOpenAgent = { open = null; ChatSheetBus.open(chatId, ChatSheet.Agent(it)) },
+            onDismiss = { dismiss(listOf(it)) },
+            onDismissAll = { dismiss(ChatAgentsList.shown(facts.agents, kind).map { it.toolUseId }) },
+            onClose = { open = null },
+        )
+    }
+}

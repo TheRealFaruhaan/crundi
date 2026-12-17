@@ -12,21 +12,29 @@
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-// The "…" list (docs/build/redesign-2.md, Q20 and 3.6 as built): one list for
-// this page and the phone app's bubble, in the order the workbench's chat sheet
-// draws the rows they share (plan, Secrets, Text size, Rename, Let Claude name
-// it, Bring changes back, ..., Close chat), each row shown only where it applies (the page's script
-// decides). The same rows are drawn twice from this one list: as sheet rows
-// for a phone (ds-sheet) and as menu items for a wider window (ds-menu).
-// "two" rows ask for a second tap; "danger" rows are drawn in --bad.
+// The "…" list (docs/build/redesign-3.md 3.8, after phase 2's Q20): one order for this page, the phone app's bubble
+// and the workbench's chat sheet, each row shown only where it applies (the page's script decides). The same rows are
+// drawn twice from this one list: as sheet rows for a phone (ds-sheet) and as menu items for a wider window (ds-menu).
+// Pin and Full screen are the workbench's alone. "sidinfo" is the D10 info row that opens the wider menu ("Session
+// 1a2b3c4d · $0.42"); the phone's sheet has it as "Copy session id" after Enter sends (3.8). "two" rows ask for a
+// second tap; "danger" rows are drawn in --bad; "value" rows end in a figure; "sw" rows end in a switch; a "desc" row has
+// a second line (fixed words, or '' for one the script writes: the session's cost, why a row is unavailable).
 const ROWS = [
+  { act: 'sidinfo', icon: 'copy', label: 'Session', info: true },
+  { act: 'ctx', icon: 'layers', label: 'Context', value: true },
+  { act: 'agents', icon: 'network', label: 'Agents', value: true },
+  { act: 'tasks', icon: 'terminal', label: 'Background commands', value: true },
   { act: 'plan', icon: 'list', label: 'Show the plan' },
   { act: 'secrets', icon: 'key', label: 'Secrets for this chat', value: true },
   // 'type' (Feather's "T") is the Text size icon; until the one set has it, the
   // row falls back to the next name the set does have.
   { act: 'textsize', icon: ['type', 'file-text'], label: 'Text size', value: true },
+  { act: 'sched', icon: 'clock', label: 'Scheduled messages', value: true },
+  { act: 'enter', icon: 'corner-down-left', label: 'Enter sends', sw: true, desc: 'When off, Enter makes a new line' },
+  { act: 'sid', icon: 'copy', label: 'Copy session id', value: true, desc: '' },
   { act: 'rename', icon: 'pencil', label: 'Rename' },
   { act: 'autotitle', icon: 'zap', label: 'Let Claude name it' },
+  { act: 'icon', icon: 'smile', label: 'Icon…', desc: '' },
   { act: 'pull', icon: 'download', label: 'Bring changes back' },
   { act: 'aside', icon: 'message-square', label: 'Ask on the side' },
   { act: 'stop', icon: 'stop', label: 'Stop Claude', two: true },
@@ -38,13 +46,14 @@ const ROWS = [
 export const CHAT_PAGE_ROWS = Object.freeze(ROWS.map((r) => r.act));
 
 /**
- * @param {{ version: string, rootCss: string, dsCss?: string, icons?: Record<string, string>, tag: (file: string) => string }} o
+ * @param {{ version: string, rootCss: string, dsCss?: string, chatCss?: string, icons?: Record<string, string>, tag: (file: string) => string }} o
  *   rootCss is the main page's :root block, so both pages share one palette
  *   and a change to it reaches both. dsCss is the design system's stylesheet
- *   (src/design-system.js). icons is the main page's icon set (ICON_PATHS, by
+ *   (src/design-system.js), chatCss the chat's own (CHAT_CSS there: the chat body
+ *   no longer injects it). icons is the main page's icon set (ICON_PATHS, by
  *   style-page.js iconPathsFromPage), so this page draws the same flat icons.
  */
-export function getChatPageHtml({ version, rootCss, dsCss = '', icons = {}, tag }) {
+export function getChatPageHtml({ version, rootCss, dsCss = '', chatCss = '', icons = {}, tag }) {
   // An icon from the set, as the main page's ic() writes it. A name the set
   // lacks draws nothing (never a stand-in character).
   const I = (names) => {
@@ -52,11 +61,21 @@ export function getChatPageHtml({ version, rootCss, dsCss = '', icons = {}, tag 
     const p = name ? icons[name] : '';
     return p ? '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + p + '</svg>' : '';
   };
-  const sheetRows = ROWS.map((r) => '<button type="button" class="ds-sheet__row' + (r.danger ? ' ds-sheet__row--danger' : '') + '" data-do="' + r.act + '" hidden>'
-    + I(r.icon) + '<span class="cp-row-t">' + esc(r.label) + '</span>' + (r.value ? '<span class="ds-sheet__value"><span class="ds-mono cp-row-v"></span></span>' : '') + '</button>').join('');
-  const menuItems = ROWS.map((r) => (r.danger ? '<div class="ds-menu__sep" role="separator" data-sep="' + r.act + '" hidden></div>' : '')
-    + '<button type="button" class="ds-mi' + (r.danger ? ' ds-mi--danger' : '') + '" role="menuitem" data-do="' + r.act + '" hidden>'
-    + I(r.icon) + '<span class="ds-mi__body"><span class="ds-mi__title cp-row-t">' + esc(r.label) + '</span></span>' + (r.value ? '<span class="ds-mi__value ds-mono cp-row-v"></span>' : '') + '</button>').join('');
+  const SW = '<span class="ds-switch" aria-hidden="true"><span class="ds-switch__knob"></span></span>';
+  const D = (r, cls) => '<span class="' + cls + ' cp-row-d"' + (r.desc ? '' : ' hidden') + '>' + esc(r.desc) + '</span>';
+  const sheetRows = ROWS.map((r) => '<button type="button" class="ds-sheet__row' + (r.danger ? ' ds-sheet__row--danger' : '') + '"' + (r.sw ? ' role="switch" aria-checked="false"' : '') + ' data-do="' + r.act + '" hidden>'
+    + I(r.icon) + (r.desc !== undefined ? '<span class="ds-sheet__t"><span class="cp-row-t">' + esc(r.label) + '</span>' + D(r, 'ds-sheet__sub') + '</span>' : '<span class="cp-row-t">' + esc(r.label) + '</span>') + (r.value ? '<span class="ds-sheet__value"><span class="ds-mono cp-row-v"></span></span>' : '') + (r.sw ? SW : '') + '</button>').join('');
+  // The wider menu is the workbench's desktop "…" (3.7.6): Scheduled messages after the chat's own items (Ask on the
+  // side), the rest in the sheet's order.
+  const MENU_ROWS = ROWS.filter((r) => r.act !== 'sched');
+  MENU_ROWS.splice(MENU_ROWS.findIndex((r) => r.act === 'aside') + 1, 0, ROWS.find((r) => r.act === 'sched'));
+  const menuItems = MENU_ROWS.map((r) => (r.danger ? '<div class="ds-menu__sep" role="separator" data-sep="' + r.act + '" hidden></div>' : '')
+    + '<button type="button" class="ds-mi' + (r.danger ? ' ds-mi--danger' : '') + (r.sw ? ' ds-mi--switch' : '') + (r.info ? ' cp-mi-info' : '') + '" role="' + (r.sw ? 'menuitemcheckbox" aria-checked="false' : 'menuitem') + '" data-do="' + r.act + '" hidden>'
+    + I(r.icon) + '<span class="ds-mi__body"><span class="ds-mi__title cp-row-t">' + esc(r.label) + '</span>' + (r.desc !== undefined ? D(r, 'ds-mi__desc') : '') + '</span>' + (r.value ? '<span class="ds-mi__value ds-mono cp-row-v"></span>' : '') + (r.sw ? SW : '') + '</button>'
+    + (r.info ? '<div class="ds-menu__sep" role="separator" data-sep="' + r.act + '" hidden></div>' : '')).join('');
+  // The header's Agents and Background commands (3.7.2): a count, hidden at 0, and the live dot while one runs.
+  const agBtn = (kind, icon, name) => '<button class="ds-ib ds-ib--count ds-ph__tool cp-ag" id="cp-ag-' + kind + '" data-kind="' + kind + '" type="button" aria-label="' + name + '" title="' + name + '" aria-haspopup="dialog" aria-expanded="false" hidden>'
+    + I(icon) + '<span class="ds-ib__n ds-mono"></span><span class="ds-dot ds-dot--ok is-live" aria-hidden="true" hidden></span></button>';
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -68,6 +87,7 @@ export function getChatPageHtml({ version, rootCss, dsCss = '', icons = {}, tag 
 <style>
 ${rootCss}
 ${dsCss}
+${chatCss}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:var(--bg-primary);color:var(--text-primary);font-family:-apple-system,"Segoe UI",system-ui,sans-serif;-webkit-text-size-adjust:100%;overscroll-behavior:none}
 ::-webkit-scrollbar{width:6px;height:6px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px}::-webkit-scrollbar-thumb:hover{background:var(--text-muted)}
@@ -92,6 +112,18 @@ button{font:inherit;color:inherit}
 #cp-head .cp-rename{flex:1 1 auto;min-width:0;height:var(--h-sm)}
 #cp-head .cp-live{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 #cp-font{width:auto;padding:0 var(--s-2)}
+/* Phase 3 (3.7, 3.9): the chat's icon before its title (15), the working timer after the state's word (mono 12
+   --t2, D15), the two counts (ds-ph__tool: folded under 640 with the others, the sheet has their rows), and on the
+   phone the one mark on "…" (O3e: the rail dot, live while any runs, --t3 when all listed have finished). */
+#cp-chic{display:inline-flex;flex:none;color:var(--t2)}
+#cp-chic[hidden],#cp-time[hidden],.cp-ag[hidden],.cp-ag>.ds-dot[hidden]{display:none}
+#cp-time{flex:none;font-size:12px;line-height:1.5;font-variant-numeric:tabular-nums;color:var(--t2)}
+#cp-more{position:relative}
+#cp-mk{position:absolute;top:var(--s-1);right:var(--s-1);pointer-events:none}
+@media not all and (max-width:640px){#cp-mk{display:none}}
+/* The D10 info row at the top of the wider menu: the session's id and cost, a press copies the id. */
+#cp-menu .cp-mi-info .ds-mi__title{font-family:var(--mono);font-size:12px;color:var(--t2)}
+#cp-menu [data-do="ctx"] .ds-mi__value,#cp-sheet [data-do="ctx"] .cp-row-v{display:inline-flex}
 /* Wider than a phone: the inverse of the one phone query, (max-width: 640px) (PHONE_MQ in the page's script). */
 @media not all and (max-width:640px){
   #cp-head{height:calc(40px + env(safe-area-inset-top))}
@@ -113,7 +145,7 @@ button{font:inherit;color:inherit}
 #cp-plan-info[hidden]{display:none}
 #cp-aside .ds-composer{margin:0 var(--s-3)}
 #cp-aside .ds-composer__text{min-height:calc(var(--s-6) * 3);max-height:30vh}
-#cp-aside .cp-aside-q{margin:0 var(--s-3);padding-bottom:var(--s-2);border-bottom:1px solid var(--line);font-style:italic;white-space:pre-wrap;word-break:break-word;max-height:20vh;overflow:auto}
+#cp-aside .cp-aside-q{margin:0 var(--s-3);padding-bottom:var(--s-2);border-bottom:1px solid var(--line);color:var(--t2);white-space:pre-wrap;word-break:break-word;max-height:20vh;overflow:auto}
 #cp-aside .cp-aside-a{margin:var(--s-2) var(--s-3) 0;max-height:46vh;overflow:auto;font-size:14px;line-height:1.6;color:var(--t1);word-break:break-word;user-select:text}
 #cp-aside .cp-aside-a:not(.ds-md){white-space:pre-wrap}
 #cp-aside .cp-aside-wait{display:flex;align-items:center;gap:var(--s-2);margin:var(--s-2) var(--s-3) 0}
@@ -167,12 +199,14 @@ button{font:inherit;color:inherit}
   <div id="cp-head" class="ds ds-ph shl-cph">
     <button class="ds-ib" id="cp-back" type="button" aria-label="Back" title="Back">${I('chevron-left')}</button>
     <span id="cp-mark" class="ds-pic ds-pic--24" aria-hidden="true"></span>
-    <div class="cp-names"><div class="cp-trow"><span id="cp-title" class="ds-ph__title">Crundi</span><span id="cp-by" class="ds-ph__mark" hidden title="You named this. Claude will not rename it." aria-label="You named this. Claude will not rename it.">${I('pencil')}</span></div><div id="cp-sub"><span id="cp-dot" class="ds-dot" hidden></span><span id="cp-proj"></span></div></div>
+    <div class="cp-names"><div class="cp-trow"><span id="cp-chic" class="cp-chic" aria-hidden="true" hidden></span><span id="cp-title" class="ds-ph__title">Crundi</span><span id="cp-by" class="ds-ph__mark" hidden title="You named this. Claude will not rename it." aria-label="You named this. Claude will not rename it.">${I('pencil')}</span></div><div id="cp-sub"><span id="cp-dot" class="ds-dot" hidden></span><span id="cp-proj"></span><span id="cp-time" class="cp-time ds-mono" aria-live="off" hidden></span></div></div>
     <div class="ds-ph__tools">
       <span id="cp-plan-slot"></span>
+      ${agBtn('agent', 'network', 'Agents')}
+      ${agBtn('task', 'terminal', 'Background commands')}
       <button class="ds-ib ds-ib--count ds-ph__tool" id="cp-secrets" type="button" aria-label="Secrets for this chat" title="Secrets for this chat" hidden>${I('key')}<span class="ds-ib__n"></span></button>
       <button class="ds-ib ds-ph__tool" id="cp-font" type="button" aria-label="Text size" title="Text size" aria-haspopup="menu" aria-expanded="false">Aa</button>
-      <button class="ds-ib ds-ph__fold" id="cp-more" type="button" aria-label="More" title="More" aria-haspopup="true" aria-expanded="false">${I('more')}</button>
+      <button class="ds-ib ds-ph__fold" id="cp-more" type="button" aria-label="More" title="More" aria-haspopup="true" aria-expanded="false">${I('more')}<span id="cp-mk" class="ds-dot ds-dot--rail cp-mk" aria-hidden="true" hidden></span></button>
     </div>
     <div id="cp-conn" class="ds-reconn" hidden></div><span class="cp-live" id="cp-conn-say" role="status" aria-live="polite"></span>
   </div>
@@ -193,10 +227,13 @@ button{font:inherit;color:inherit}
 <div id="cp-font-sheet" class="ds ds-sheet" role="dialog" aria-modal="true" aria-labelledby="cp-font-sheet-t" hidden><div class="ds-sheet__grab"></div><div class="ds-sheet__title" id="cp-font-sheet-t">Text size · 13 px</div><button type="button" class="ds-sheet__row" data-font="-1" title="Smaller text">${I('minus')}<span>A−</span><span class="ds-sheet__value ds-mono cp-font-v"></span></button><button type="button" class="ds-sheet__row" data-font="1" title="Larger text">${I('plus')}<span>A+</span><span class="ds-sheet__value ds-mono cp-font-v"></span></button><button type="button" class="ds-sheet__row" data-font="0">${I('rotate-ccw')}<span>Reset to 13 px</span></button></div>
 <div id="cp-aside" class="ds ds-sheet" role="dialog" aria-modal="true" aria-labelledby="cp-aside-t" hidden><div class="ds-sheet__grab"></div><div class="ds-sheet__title" id="cp-aside-t">Ask on the side</div><div id="cp-aside-body"></div></div>
 <div id="cp-toast" class="ds" role="status"></div>
+<script src="/vendor/crundi-icons.js?v=${esc(tag('crundi-icons.js'))}"></script>
 <script src="/vendor/crundi-ds.js?v=${esc(tag('crundi-ds.js'))}"></script>
 <script src="/vendor/crundi-mini.js?v=${esc(tag('crundi-mini.js'))}"></script>
 <script src="/vendor/crundi-voice.js?v=${esc(tag('crundi-voice.js'))}"></script>
 <script src="/vendor/claude-chat.js?v=${esc(tag('claude-chat.js'))}"></script>
+<script src="/vendor/crundi-chat-icons.js?v=${esc(tag('crundi-chat-icons.js'))}"></script>
+<script src="/vendor/crundi-chat-homepool.js?v=${esc(tag('crundi-chat-homepool.js'))}"></script>
 <script src="/vendor/crundi-widgets.js?v=${esc(tag('crundi-widgets.js'))}"></script>
 <script src="/vendor/crundi-secret-lock.js?v=${esc(tag('crundi-secret-lock.js'))}"></script>
 <script src="/vendor/crundi-chat-secrets.js?v=${esc(tag('crundi-chat-secrets.js'))}"></script>

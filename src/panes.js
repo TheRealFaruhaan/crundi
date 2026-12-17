@@ -118,8 +118,11 @@ export function createPanes(o) {
         sessionId: m.sessionId || '', cwd: m.cwd || '',
         opts: {
           model: m.model || '', effort: m.effort || '', skipPermissions: !!m.skipPermissions,
-          // bypassPermissions only comes from the launch flag, which skipPermissions carries.
-          permissionMode: m.permissionMode && m.permissionMode !== 'bypassPermissions' ? m.permissionMode : '',
+          // bypassPermissions comes back only where the chat could be put in it
+          // (launched with the allow flag; skipPermissions carries the old way).
+          permissionMode: m.permissionMode && (m.permissionMode !== 'bypassPermissions' || (m.bypass && m.bypass.ok && !m.skipPermissions)) ? m.permissionMode : '',
+          // The chat's auto-compact window, given at its next launch ('' Claude Code's own).
+          ...(m.autocompact !== undefined ? { autocompact: m.autocompact } : {}),
           // A chat on a PC comes back on the same PC.
           ...(m.where ? { where: m.where } : {}),
         },
@@ -223,6 +226,8 @@ export function createPanes(o) {
         id: r.id, order: r.order, ...titled, titleWanted: !!r.titleWanted, cwd: r.cwd || '',
         model: r.opts.model || '', effort: r.opts.effort || '',
         permissionMode: r.opts.permissionMode || '', skipPermissions: !!r.opts.skipPermissions,
+        // An older record has none: the default for new chats then.
+        ...(r.opts.autocompact !== undefined ? { autocompact: r.opts.autocompact } : {}),
         sessionMode: !r.sessionId || mode === 'new' ? 'new' : mode, resumeId: mode === 'new' ? '' : (r.sessionId || ''),
         ...(r.opts.where ? { where: r.opts.where } : {}),
       });

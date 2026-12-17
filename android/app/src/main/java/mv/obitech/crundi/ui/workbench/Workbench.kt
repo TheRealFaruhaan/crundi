@@ -86,6 +86,8 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import mv.obitech.crundi.ui.components.motionStill
+import mv.obitech.crundi.ui.chats.ChatIcons
+import mv.obitech.crundi.ui.chats.TitleBy
 import mv.obitech.crundi.ui.ds.DsBottomSheet
 import mv.obitech.crundi.ui.ds.DsButton
 import mv.obitech.crundi.ui.ds.DsChipData
@@ -131,6 +133,11 @@ interface WorkbenchActions : PaneActions {
     fun preset(p: WbPreset) {}
     /** The phone's One at a time (Columns) or All stacked (Stack). */
     fun setLayout(l: WbLayout) {}
+    /**
+     * The phone strip's drag (Issue 5d): the chip [key] let go on chip [onto] (strip keys: a pane's key, or an empty
+     * pane's SLOT_DROP + leaf id) takes its place, the others shifting; kept with the layout.
+     */
+    fun reorder(key: String, onto: String) {}
     object None : WorkbenchActions
 }
 
@@ -143,18 +150,25 @@ private const val NARROW_PAD = 12f
 private const val NARROW_GAP = 7f
 /** An empty pane's chip (F251, as the web's): it matches the slot's "Remove pane". */
 const val EMPTY_PANE = "Empty pane"
+/** An empty pane's Remove pane, in its body and on its chip. */
+const val REMOVE_PANE = "Remove pane"
 
 /**
  * The Workbench tab: the project's panes.
  *
- * On the phone (dsPhone) the open-panels strip is on top: a chip per pane in
- * layout order, the one shown selected, and at its end "…" for the Workbench
- * sheet (add a panel, One at a time or All stacked, share the width out
- * again, the layout presets). One at a time (Columns) shows a column at a
- * time, full width and frameless; swiping moves to the next column and the
- * chip follows; a column split top and bottom shows both its panes. All
- * stacked (Stack) puts every pane one above another, and a chip scrolls to
- * its pane.
+ * On the phone (dsPhone) the open-panels strip is on top (PhoneStrip): a
+ * chip per pane in layout order, the one shown active, and at its end "…"
+ * for the Workbench sheet (add a panel, One at a time or All stacked, share
+ * the width out again, the layout presets). A pane shown alone has no header
+ * row there (Issue 5): the active chip carries the state word, the "You
+ * named this" pencil, "…" (the pane's sheet) and Close. With two or more on
+ * screen at once (All stacked, a split column) the panes keep their headers
+ * and the chips are plain (phoneAlone). A long press drags a chip to reorder. One at a time
+ * (Columns) shows a column at a time, full width and frameless; a chip
+ * brings its column (there is no sideways swipe); a column split top and
+ * bottom shows both its panes, and touching one makes its chip the active
+ * one. All stacked (Stack) puts every pane one above another, and a chip
+ * scrolls to its pane.
  *
  * On a tablet the whole layout is side by side, each pane in its frame, 8
  * apart; a pinned pane keeps its size and the dividers beside it stay, and a
@@ -190,6 +204,8 @@ fun WorkbenchScreen(
     // with everything in it, instead of being built again; a chat was
     // "Opening the chat" all over after every split.
     val movables = remember { HashMap<String, @Composable (PaneView, WorkbenchUi, Int, @Composable (PaneView) -> Unit) -> Unit>() }
+    // The pane last asked for on the phone (a chip, a touch in it, one just added): its chip is the active one.
+    var shown by remember { mutableStateOf<String?>(null) }
     movables.keys.retainAll(ui.panes.keys)
     // flags: 1 = in use, 2 = full screen, 4 = pinned. The same content goes
     // full screen and back, so nothing in it is built again.
@@ -197,10 +213,16 @@ fun WorkbenchScreen(
         val m = movables.getOrPut(v.key) {
             movableContentOf { pv: PaneView, u: WorkbenchUi, fl: Int, b: @Composable (PaneView) -> Unit ->
                 val isFull = fl and 2 != 0
+                // On the phone a panel shown alone has no header row (Issue 5a): the strip's active chip carries "…"
+                // and Close. Two or more on screen at once (All stacked, a split column) keep theirs (the owner's
+                // ruling). Full screen keeps it.
+                val phoneNow = dsPhone()
+                val alone = u.tree.leafOf(pv.key)?.let { u.tree.phoneAlone(u.layout, it.id) } ?: true
                 PaneFrame(
-                    pv, actions, Modifier.fillMaxSize().focusOnTouch { actions.focus(pv) },
+                    pv, actions, Modifier.fillMaxSize().focusOnTouch { shown = pv.key; actions.focus(pv) },
                     focused = fl and 1 != 0, full = isFull, pinned = fl and 4 != 0, fontScale = u.fontScales[pv.key] ?: 1f,
                     iconModifier = if (isFull) Modifier else Modifier.moveHandle(pv, actions),
+                    header = !phoneNow || isFull || !alone,
                 ) { PaneContent(pv, u, full = isFull, b) }
             }
         }
@@ -234,13 +256,14 @@ fun WorkbenchScreen(
     // Every panel in layout order, an empty pane too (its slot's key, F250): the strip lists them all.
     fun stripKey(l: Mosaic.Leaf): String? = if (l.key == null) SLOT_DROP + l.id else l.key.takeIf { it in ui.panes }
     val order = leaves.mapNotNull(::stripKey)
-    var shown by remember { mutableStateOf<String?>(null) }
     // The narrow tablet fit's first column kept, and the strip's keys last time (plain holders: read, never drawn).
     val narrowFrom = remember { IntArray(1) }
     val lastOrder = remember { arrayOfNulls<Set<String>>(1) }
     val stackScroll = rememberScrollState()
     val geom = remember { StackGeom() }
     var sheet by remember { mutableStateOf(false) }
+    // The shown panel's sheet, opened from its chip's "…" on the phone (by its key).
+    var paneSheet by remember { mutableStateOf<String?>(null) }
     val stackAt by remember(geom, stackScroll) { derivedStateOf { if (geom.each > 0) (stackScroll.value + geom.each / 2) / geom.each else 0 } }
     // The chip selected: the pane last asked for while it is in view, else the first pane in view.
     val asked = shown
@@ -285,7 +308,8 @@ fun WorkbenchScreen(
         LocalLeafRects provides leafRects,
         LocalPaneMove provides (if (phone) null else move),
     ) {
-        BoxWithConstraints(modifier.fillMaxSize().background(DsColors.Bg0).onGloballyPositioned { rootRect = it.boundsInWindow() }) {
+        // paneDropKeeper: a file or card held from a pane stays held when its pane leaves the screen (Issue 13).
+        BoxWithConstraints(modifier.fillMaxSize().background(DsColors.Bg0).onGloballyPositioned { rootRect = it.boundsInWindow() }.paneDropKeeper()) {
             // The narrow tablet fit (F256, the web's shlNarrowFit): up to 1024 wide, when the root row's columns
             // cannot each have 360, only floor((w - 12 + 7) / 367) of them (at least one) are in view, the shown
             // panel's always among them, and the strip lists every panel to bring the others in. Not in full screen.
@@ -316,15 +340,46 @@ fun WorkbenchScreen(
             val narrowSelected = if (keep == null || rootRow == null) null else
                 shown?.takeIf { k -> rootRow.kids.withIndex().any { (i, col) -> i in keep && col.leaves().any { stripKey(it) == k } } }
                     ?: rootRow.kids.getOrNull(keep.first)?.leaves()?.firstNotNullOfOrNull(::stripKey)
+            // A chip per panel in layout order (an empty pane's says so): the phone's strip and the narrow tablet's.
+            val chips = if (phone || narrow) order.map { k -> ui.panes[k]?.let { v -> DsChipData(k, paneHead(v).title, chipDot(v), v.pane?.icon?.takeIf { ChatIcons.known(it.name) }) } ?: DsChipData(k, EMPTY_PANE, null) } else emptyList()
             Column(Modifier.fillMaxSize()) {
-                if (phone || narrow) DsTheme {
-                    val chosen = if (phone) selectedKey else narrowSelected
+                if (phone) DsTheme {
+                    // The active chip carries the panel's tools only while it is shown alone; with two or more on
+                    // screen they keep their headers and every chip is plain (the owner's ruling, Issue 5).
+                    val activeView = selectedKey?.let { ui.panes[it] }
+                        ?.takeIf { av -> ui.tree.leafOf(av.key)?.let { ui.tree.phoneAlone(ui.layout, it.id) } ?: true }
+                    // An empty pane shown alone: its chip carries Remove pane, as its body does (the web's leaf-remove).
+                    val emptyAlone = selectedKey?.takeIf { it.startsWith(SLOT_DROP) }?.removePrefix(SLOT_DROP)
+                        ?.takeIf { id -> ui.tree.leaves().size > 1 && ui.tree.phoneAlone(ui.layout, id) }
+                    val active = when {
+                        activeView != null -> {
+                            val av = activeView
+                            val (armed, close) = rememberPaneClose(av, actions)
+                            StripActive(paneState(av), { paneSheet = av.key }, paneSheet == av.key, close, armed, named = TitleBy.marked(av.pane), closeLabel = paneHead(av).closeLabel)
+                        }
+                        emptyAlone != null -> StripActive(null, null, false, { actions.removeSlot(emptyAlone) }, false, closeLabel = REMOVE_PANE)
+                        else -> null
+                    }
+                    PhoneStrip(
+                        chips = chips,
+                        selected = selectedKey?.let { order.indexOf(it) } ?: -1,
+                        onSelect = { i -> order.getOrNull(i)?.let { k -> show(k); ui.panes[k]?.let { v -> actions.focus(v) } } },
+                        onReorder = { k, onto -> actions.reorder(k, onto); shown = k },
+                        active = active,
+                        end = { DsIconButton("more", "Workbench", { sheet = true }, open = sheet) },
+                    )
+                    // Its sheet (and what its rows open) stays composed with the active chip, as the header's did.
+                    if (activeView != null) PaneSheetHost(
+                        activeView, actions, open = paneSheet == activeView.key, onDismiss = { paneSheet = null },
+                        pinned = ui.tree.leafOf(activeView.key)?.pin != null, fontScale = ui.fontScales[activeView.key] ?: 1f,
+                    )
+                } else if (narrow) DsTheme {
+                    val chosen = narrowSelected
                     DsStrip(
-                        chips = order.map { k -> ui.panes[k]?.let { v -> DsChipData(k, paneHead(v).title, chipDot(v)) } ?: DsChipData(k, EMPTY_PANE, null) },
+                        chips = chips,
                         selected = chosen?.let { order.indexOf(it) } ?: -1,
                         onSelect = { i -> order.getOrNull(i)?.let { k -> show(k); ui.panes[k]?.let { v -> actions.focus(v) } } },
-                        // The Workbench sheet's "…" on the phone only: the narrow tablet strip is the chips alone (the web's).
-                        end = { if (phone) DsIconButton("more", "Workbench", { sheet = true }, open = sheet) },
+                        // The narrow tablet strip is the chips alone (the web's): its panels keep their headers (Issue 5e).
                     )
                 }
                 Box(Modifier.fillMaxWidth().weight(1f)) {
@@ -340,7 +395,9 @@ fun WorkbenchScreen(
                         // column's own id: splitting a pane makes the column a new
                         // split with a new id, and the pager then threw the page
                         // away and built the chat in it again.
-                        else -> HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { i -> cols.getOrNull(i)?.let { c -> c.leaves().firstNotNullOfOrNull { it.key } ?: c.id } ?: i }) { i ->
+                        // No sideways swipe between panels (Issue 5c): a chip shows its panel. So nothing in a panel has
+                        // its touches taken by the row of columns.
+                        else -> HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = false, beyondViewportPageCount = 1, key = { i -> cols.getOrNull(i)?.let { c -> c.leaves().firstNotNullOfOrNull { it.key } ?: c.id } ?: i }) { i ->
                             Box(Modifier.fillMaxSize()) { cols.getOrNull(i)?.let { MosaicNode(it, ui, actions, open, body) } }
                         }
                     }
@@ -379,6 +436,16 @@ fun WorkbenchScreen(
             DsBottomSheet(onDismiss = { sheet = false }, title = "Workbench") { WorkbenchSheetRows(ui.layout, actions) { sheet = false } }
         }
     }
+}
+
+/**
+ * On the phone, whether leaf [leafId]'s panel is the only one on screen (the owner's ruling on Issue 5): One at a
+ * time with its column a single panel. All stacked with two or more panels, or a column split top and bottom, shows
+ * two or more at once, and those keep their header rows. A leaf not in the tree counts as alone.
+ */
+fun Mosaic.phoneAlone(layout: WbLayout, leafId: String): Boolean = when (layout) {
+    WbLayout.Stack -> leaves().size <= 1
+    WbLayout.Columns -> columns().firstOrNull { col -> col.leaves().any { it.id == leafId } }?.leaves()?.size?.let { it <= 1 } ?: true
 }
 
 /**

@@ -1,0 +1,89 @@
+{
+  "_note": "Day markers before the first message of each local day (docs/build/redesign-3.md, D17). Read by scripts/test-chat-shared.mjs against CrundiDS.dayLabel(at, now) and by Android's ChatDaysTest against ChatDays.label(at, now); android/app/src/test/resources/chat-days.json is a copy, byte for byte. now and at are local times, \"YYYY-MM-DD HH:MM\" in the zone the test runs in, so the cases hold in every zone. Days are counted between the two local midnights: 0 \"Today\", 1 \"Yesterday\", 2 to 6 the weekday, else \"Mon 14 Dec\", or \"14 Dec 2025\" when the year is not now's; a later day reads as a date. A time that is not one gives \"\".",
+  "cases": [
+    {
+      "name": "earlier today",
+      "now": "2026-12-16 10:00",
+      "at": "2026-12-16 00:05",
+      "label": "Today"
+    },
+    {
+      "name": "this minute",
+      "now": "2026-12-16 10:00",
+      "at": "2026-12-16 10:00",
+      "label": "Today"
+    },
+    {
+      "name": "later today",
+      "now": "2026-12-16 10:00",
+      "at": "2026-12-16 21:30",
+      "label": "Today"
+    },
+    {
+      "name": "yesterday",
+      "now": "2026-12-16 10:00",
+      "at": "2026-12-15 09:00",
+      "label": "Yesterday"
+    },
+    {
+      "name": "yesterday at 23:59, a minute after midnight",
+      "now": "2026-12-17 00:01",
+      "at": "2026-12-16 23:59",
+      "label": "Yesterday"
+    },
+    {
+      "name": "two days ago",
+      "now": "2026-12-16 10:00",
+      "at": "2026-12-14 18:00",
+      "label": "Monday"
+    },
+    {
+      "name": "six days ago",
+      "now": "2026-12-16 10:00",
+      "at": "2026-12-10 08:00",
+      "label": "Thursday"
+    },
+    {
+      "name": "seven days ago",
+      "now": "2026-12-16 10:00",
+      "at": "2026-12-09 23:00",
+      "label": "Wed 9 Dec"
+    },
+    {
+      "name": "earlier this year",
+      "now": "2026-12-16 10:00",
+      "at": "2026-01-03 12:00",
+      "label": "Sat 3 Jan"
+    },
+    {
+      "name": "last year",
+      "now": "2026-12-16 10:00",
+      "at": "2025-12-14 12:00",
+      "label": "14 Dec 2025"
+    },
+    {
+      "name": "within six days across the new year",
+      "now": "2027-01-02 10:00",
+      "at": "2026-12-31 16:00",
+      "label": "Thursday"
+    },
+    {
+      "name": "over six days across the new year",
+      "now": "2027-01-10 10:00",
+      "at": "2026-12-31 16:00",
+      "label": "31 Dec 2026"
+    },
+    {
+      "name": "a later day",
+      "now": "2026-12-16 10:00",
+      "at": "2026-12-18 09:00",
+      "label": "Fri 18 Dec"
+    },
+    {
+      "name": "the first of the month",
+      "now": "2026-12-16 10:00",
+      "at": "2026-12-01 09:00",
+      "label": "Tue 1 Dec"
+    }
+  ]
+}

@@ -29,8 +29,12 @@ class DsShellAtRestTest {
 
     @Test
     fun noShellComponentReadsTheClockOrLoops() {
-        val banned = listOf("System.currentTimeMillis", "SystemClock", "Instant.now", "withFrameNanos", "withFrameMillis", "while (true) { delay", "Timer(", "postDelayed", "repeatOnLifecycle")
+        val banned = listOf("System.currentTimeMillis", "SystemClock", "Instant.now", "withFrameNanos", "withFrameMillis", "while (true) { delay", "Timer()", "fixedRateTimer", "postDelayed", "repeatOnLifecycle")
         for ((name, text) in shell) for (b in banned) assertFalse("$name uses $b: the shell redraws only when its data changes", text.hasCode(b))
+        // The one clock in a panel header is the working timer (build spec 3, D15): drawn only while a chat works (since > 0).
+        val header = shell.getValue("DsPanelHeader.kt")
+        assertEquals(1, header.countCode("DsWorkTimer("))
+        assertTrue(header.hasCode("if (state.since > 0) DsWorkTimer(state.since)"))
     }
 
     @Test

@@ -68,6 +68,6 @@ class Uat1WorkbenchTest {
     }
 
     @Test fun theLauncherIsInSentenceCase() {
-        assertEquals(listOf("Empty shell", "Claude UI mode", "Claude UI mode, skip permissions", "Terminal", "Terminal, skip permissions"), LaunchMode.entries.map { it.label })
+        assertEquals(listOf("Empty shell", "Chat", "Chat, skip permissions", "Terminal", "Terminal, skip permissions"), LaunchMode.entries.map { it.label })
     }
 }

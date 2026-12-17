@@ -32,7 +32,18 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import mv.obitech.crundi.api.model.ChatDefaults
 import mv.obitech.crundi.api.model.ClaudeUpdate
+import mv.obitech.crundi.ui.ds.DsBottomSheet
+import mv.obitech.crundi.ui.ds.DsButton
+import mv.obitech.crundi.ui.ds.DsIcon
+import mv.obitech.crundi.ui.theme.DsColors
+import mv.obitech.crundi.ui.theme.DsDimens
+import mv.obitech.crundi.ui.theme.DsType
+import androidx.compose.foundation.layout.widthIn
+import mv.obitech.crundi.ui.ds.DsSheetNote
+import mv.obitech.crundi.ui.ds.DsSheetRow
+import mv.obitech.crundi.ui.theme.DsTheme
 import mv.obitech.crundi.api.model.NotifyChannel
 import mv.obitech.crundi.api.model.ServerSettings
 import mv.obitech.crundi.api.model.SettingsChange
@@ -96,7 +107,46 @@ enum class SettingsPage(val route: String, val title: String, val icon: String, 
  * workers (capability "workers") and this is its owner; without it the
  * Workers page is not listed.
  */
-data class SettingsHome(val update: UpdateStatus? = null, val host: String = "", val appVersion: String = "", val homepool: Boolean = false, val homepoolStatus: String? = null, val workers: Boolean = false)
+data class SettingsHome(val update: UpdateStatus? = null, val host: String = "", val appVersion: String = "", val homepool: Boolean = false, val homepoolStatus: String? = null, val workers: Boolean = false, val chats: SettingsChats = SettingsChats())
+
+/**
+ * Settings › Chats (build spec 3, 3.12; O5): the defaults for new chats,
+ * on /api/chat-defaults. [supported]: the server has "chat-defaults";
+ * [owner]: not a collaborator (the defaults are the owner's); [defaults]
+ * once loaded; [missing]: the server answered the route with 404 or 405 (an
+ * older one); [failed]: the load failed otherwise (a 500, no connection),
+ * said with Retry. Nothing is claimed until the defaults are known.
+ */
+data class SettingsChats(
+    val supported: Boolean = false,
+    val owner: Boolean = true,
+    val defaults: ChatDefaults? = null,
+    val missing: Boolean = false,
+    val failed: Boolean = false,
+) {
+    /** Why the two rows cannot be changed, or null. */
+    val unavailable: String? get() = when {
+        !supported || missing -> "This server does not support it"
+        !owner -> "Only the owner can set this"
+        else -> null
+    }
+}
+
+/** The web's explanations under the two rows (webapp-html.js, Settings › Chats), word for word. */
+object ChatsSettingsWords {
+    const val MODE = "Permission mode for new chats"
+    const val MODE_DESC = "A new chat or Claude terminal starts in this mode. Every one can still switch to Bypass checks later, in its own mode menu."
+    const val COMPACT = "Auto-compact for new chats"
+    const val COMPACT_DESC = "How full the context gets before Claude Code compacts it. A chat can change its own in the model menu, from its next start."
+    const val COMPACT_NOTE = "Takes effect when a chat starts. Each chat can choose its own in its model menu."
+    const val FAILED = "Could not load it"
+}
+
+/** The choices of "Permission mode for new chats": Claude Code's own setting (""), then the six modes. */
+val NEW_CHAT_MODES: List<Pair<String, String>> = listOf("" to "Claude Code's own setting") + mv.obitech.crundi.ui.chats.ALL_MODES.map { it.key to it.name }
+
+/** The default mode in words ("Manual"; "Claude Code's own setting" when none). */
+fun newChatModeWords(mode: String): String = NEW_CHAT_MODES.firstOrNull { it.first == mode }?.second ?: mv.obitech.crundi.ui.chats.permMode(mode).name
 
 @Composable
 fun SettingsRoute() {
@@ -112,15 +162,39 @@ fun SettingsRoute() {
     val node by mv.obitech.crundi.homepool.Homepool.snapshot.collectAsStateWithLifecycle()
     val homepool = mv.obitech.crundi.api.HomepoolApi.supported(shell.capabilities) && role?.role != "collaborator"
     val workers = mv.obitech.crundi.api.WorkersApi.supported(shell.capabilities) && role?.role != "collaborator"
+    // Settings › Chats: the defaults for new chats, the owner's, on a server that keeps them.
+    val chatDefaultsOk = mv.obitech.crundi.api.ChatsApi.Caps.DEFAULTS in shell.capabilities
+    val owner = role?.role != "collaborator"
+    var chatDefaults by remember { mutableStateOf<ChatDefaults?>(null) }
+    // How the last load ended: null while it runs (or before), "missing" for a 404 or 405, "failed" for anything else.
+    var chatLoad by remember { mutableStateOf<String?>(null) }
+    var chatLoadSeq by remember { mutableStateOf(0) }
+    LaunchedEffect(chatDefaultsOk, owner, chatLoadSeq) {
+        if (!chatDefaultsOk || !owner) return@LaunchedEffect
+        chatLoad = null
+        try { chatDefaults = app.api.chats.defaults() }
+        catch (e: Exception) { chatLoad = if (mv.obitech.crundi.ui.components.routeMissing(e)) "missing" else "failed" }
+    }
+    fun saveDefaults(mode: String?, autocompact: String?) {
+        scope.launch {
+            try { chatDefaults = app.api.chats.setDefaults(permissionMode = mode, autocompact = autocompact) }
+            catch (e: Exception) { android.widget.Toast.makeText(ctx.applicationContext, mv.obitech.crundi.ui.components.errorOrUnsupported(e), android.widget.Toast.LENGTH_SHORT).show() }
+        }
+    }
     SettingsScreen(
-        SettingsHome(update.value.valueOrNull, shell.serverHost, mv.obitech.crundi.BuildConfig.VERSION_NAME, homepool, homepoolStatusLine(node), workers), onPage = { nav.to(it.route) }, onAppSettings = host::openAppSettings,
+        SettingsHome(update.value.valueOrNull, shell.serverHost, mv.obitech.crundi.BuildConfig.VERSION_NAME, homepool, homepoolStatusLine(node), workers, SettingsChats(chatDefaultsOk, owner, chatDefaults, missing = chatLoad == "missing", failed = chatLoad == "failed")),
+        onPage = { nav.to(it.route) }, onAppSettings = host::openAppSettings,
+        onChatMode = { saveDefaults(it, null) }, onChatAutocompact = { saveDefaults(null, it) }, onChatRetry = { chatLoadSeq++ },
         // As the web's "Show it again": the latest edition, and nothing marked seen.
         onWhatsNew = tour?.let { t -> { scope.launch { if (!t.showAgain()) android.widget.Toast.makeText(ctx.applicationContext, "Nothing new to show for this version.", android.widget.Toast.LENGTH_SHORT).show() } } },
     )
 }
 
 @Composable
-fun SettingsScreen(home: SettingsHome, onPage: (SettingsPage) -> Unit = {}, onAppSettings: () -> Unit = {}, onWhatsNew: (() -> Unit)? = null) {
+fun SettingsScreen(
+    home: SettingsHome, onPage: (SettingsPage) -> Unit = {}, onAppSettings: () -> Unit = {}, onWhatsNew: (() -> Unit)? = null,
+    onChatMode: (String) -> Unit = {}, onChatAutocompact: (String) -> Unit = {}, onChatRetry: () -> Unit = {},
+) {
     Column(Modifier.fillMaxSize()) {
         PanelHeader("Settings", meta = home.host.takeIf { it.isNotEmpty() }?.let { "Server $it" })
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
@@ -150,8 +224,86 @@ fun SettingsScreen(home: SettingsHome, onPage: (SettingsPage) -> Unit = {}, onAp
                     trailing = { CrundiIcon("chevron-right", size = Dimens.IconSm, tint = CrundiColors.TextMuted) },
                 )
             }
+            ChatsGroup(home.chats, onChatMode, onChatAutocompact, onChatRetry)
         }
     }
+}
+
+/**
+ * Settings › Chats, the last group, as the web draws it (F5): two rows,
+ * "Permission mode for new chats" and "Auto-compact for new chats", each
+ * with its icon, the web's explanation under the title, the value on the
+ * right (a size in mono) and a chevron; a press opens the choices in a
+ * sheet, the chosen one ticked. Unavailable, a row is greyed and says why
+ * in place of its explanation; a failed load says "Could not load it" with
+ * Retry; while loading the value reads "Loading…".
+ */
+@Composable
+internal fun ChatsGroup(c: SettingsChats, onMode: (String) -> Unit, onAutocompact: (String) -> Unit, onRetry: () -> Unit = {}) {
+    var open by remember { mutableStateOf<String?>(null) }
+    val why = c.unavailable
+    val d = c.defaults
+    val compactSet = d != null && d.autocompact.isNotEmpty() && d.autocompact != "auto"
+    Group("Chats", flat = true) {
+        DsTheme {
+            androidx.compose.foundation.layout.BoxWithConstraints {
+                // The value takes at most a little over a third of the row, as the web's (max-width 36%), and wraps.
+                val valueMax = maxWidth * 0.36f
+                Column {
+                    ChatsDefaultRow(
+                        "shield", ChatsSettingsWords.MODE, why ?: ChatsSettingsWords.MODE_DESC, why != null,
+                        value = when { why != null || c.failed -> ""; d == null -> "Loading…"; else -> newChatModeWords(d.permissionMode) },
+                        mono = false, valueMax = valueMax, enabled = why == null && d != null,
+                    ) { open = "mode" }
+                    ChatsDefaultRow(
+                        "layers", ChatsSettingsWords.COMPACT, why ?: ChatsSettingsWords.COMPACT_DESC, why != null,
+                        value = when { why != null || c.failed -> ""; d == null -> "Loading…"; else -> mv.obitech.crundi.ui.chats.ModelWords.autocompact(d.autocompact) },
+                        mono = compactSet, valueMax = valueMax, enabled = why == null && d != null,
+                    ) { open = "autocompact" }
+                    if (why == null && c.failed) Row(
+                        Modifier.fillMaxWidth().padding(horizontal = DsDimens.S3, vertical = DsDimens.S2),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2),
+                    ) {
+                        Text(ChatsSettingsWords.FAILED, style = DsType.Control.copy(color = DsColors.T2))
+                        DsButton("Retry", onRetry, small = true)
+                    }
+                }
+            }
+        }
+    }
+    if (d == null) return
+    when (open) {
+        "mode" -> DsTheme {
+            DsBottomSheet(onDismiss = { open = null }, title = ChatsSettingsWords.MODE) {
+                for ((key, name) in NEW_CHAT_MODES) DsSheetRow(null, name, { open = null; onMode(key) }, ticked = d.permissionMode == key,
+                    description = if (key.isEmpty()) "As Claude Code’s permissions.defaultMode says" else mv.obitech.crundi.ui.chats.permMode(key).desc)
+            }
+        }
+        "autocompact" -> DsTheme {
+            DsBottomSheet(onDismiss = { open = null }, title = ChatsSettingsWords.COMPACT) {
+                DsSheetRow(null, "Auto", { open = null; onAutocompact("auto") }, ticked = !compactSet, description = "As Claude Code decides for the model")
+                for (n in mv.obitech.crundi.api.ChatsApi.AUTOCOMPACT_SIZES) DsSheetRow(null, mv.obitech.crundi.ui.ds.DsContext.size(n), { open = null; onAutocompact(n.toString()) }, ticked = d.autocompact == n.toString(), monoTitle = true)
+                DsSheetNote(ChatsSettingsWords.COMPACT_NOTE)
+            }
+        }
+    }
+}
+
+/** One row of Settings › Chats: the sheet row anatomy (icon, title, its explanation), the value at the end (wrapping, at most [valueMax]) and a chevron. */
+@Composable
+private fun ChatsDefaultRow(icon: String, title: String, description: String, unavailable: Boolean, value: String, mono: Boolean, valueMax: androidx.compose.ui.unit.Dp, enabled: Boolean, onClick: () -> Unit) {
+    DsSheetRow(
+        icon, title, onClick, description = description, unavailable = unavailable || !enabled, wrap = true,
+        trailing = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S1)) {
+                if (value.isNotEmpty()) Text(
+                    value, style = (if (mono) DsType.Control.merge(DsType.Figures) else DsType.Control).copy(color = if (unavailable) DsColors.T3 else DsColors.T2, textAlign = androidx.compose.ui.text.style.TextAlign.End),
+                    modifier = Modifier.widthIn(max = valueMax),
+                )
+                DsIcon("chevron-right", size = DsDimens.SheetValueChevron, tint = DsColors.T3)
+            }
+        },
+    )
 }
 
 /** A settings detail page: its own top bar with Back, the note, and a scrolling body. */

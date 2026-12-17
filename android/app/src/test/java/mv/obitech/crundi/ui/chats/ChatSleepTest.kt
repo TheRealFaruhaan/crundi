@@ -2,7 +2,6 @@ package mv.obitech.crundi.ui.chats
 
 import kotlinx.coroutines.test.runTest
 import mv.obitech.crundi.api.ApiException
-import mv.obitech.crundi.api.model.AgentState
 import mv.obitech.crundi.api.model.Pane
 import mv.obitech.crundi.api.model.SendResult
 import org.junit.Assert.assertEquals
@@ -37,13 +36,6 @@ class ChatSleepTest {
         assertFalse(ChatSleep.up(listOf(liveChat.copy(status = "exited")), id))
         assertFalse(ChatSleep.up(listOf(liveChat), "another"))
         assertFalse(ChatSleep.up(null, id))
-    }
-
-    @Test fun footerAndHeaderSayAsleepNotIdle() {
-        assertEquals("asleep", stateLine(AgentState.Idle, exited = false, asleep = true))
-        assertEquals("asleep", stateLine(AgentState.Idle, exited = true, asleep = true))
-        assertEquals("waking…", stateLine(AgentState.Idle, exited = false, asleep = true, waking = true))
-        assertEquals("idle", stateLine(AgentState.Idle, exited = false))
     }
 
     @Test fun theMenuOffersNoPutAwayOrRenameWhileAsleep() {

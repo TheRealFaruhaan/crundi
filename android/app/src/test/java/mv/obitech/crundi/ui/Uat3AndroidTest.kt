@@ -145,7 +145,7 @@ class Uat3AndroidTest {
     @Test fun theLauncherMarksTheLastUsedMode() {
         inApp { DsTheme { TerminalLauncher({}, last = LaunchMode.Chat) } }
         fun said(label: String) = compose.onNode(hasText(label) and hasClickAction()).fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription)
-        assertEquals(LAST_USED, said("UI mode"))
+        assertEquals(LAST_USED, said("Chat"))
         assertNull(said("Terminal"))
         assertNull(said("Empty shell"))
     }

@@ -44,6 +44,31 @@ Cards in the transcript
 - "Bring changes back" from a chat on a PC: the look first (file by file, sizes, tick boxes), then the pull; on the workbench and on the compact chat page (UAT).
 - The factory result card: summary, changed files, the full diff, Merge, Request changes, Keep branch, Discard, Send to the Director, Undo.
 
+Found in redesign phase 3 (Tech lead, 16 Dec; their places are in `docs/build/redesign-3.md`, section 4)
+
+- Transcript: a selection stays inside the conversation (Select All picks the log, not the page); the scroll position kept when a panel moves; following the bottom with the phone's keyboard; the "Thought for ~12k tokens" chip and a thinking block folding itself 5 s after it ends; a tool's result cut at 6000 characters; subagent rows never folded into a group; media kept in view while its group is folded; "Starting Claude…"; the exited notice and the disabled composer ("Session ended").
+- Media in the chat: pictures that enlarge with previous and next; video (Android rotates it full screen); one sound at a time; a file's Download (Android saves it to Downloads); a live frame with "Open on YouTube" (the provider's name).
+- Long press on touch: Open and Copy for a path, a link and a code block (Android today; the web gains it).
+- Questions: the orphaned question ("This question outlived the session that asked it…") answered as a message; half-made answers kept per chat and restored; Skip sends Claude Code's own deny words.
+- Permissions: "Allow always" only when Claude Code offers suggestions; the escalation words (to the factory's Gatekeeper, or "Sent to the project owner").
+- Composer: drafts per chat and per project, carried across a wake (Android adopts a project draft into a new chat); a dropped local path is inserted on the same machine and uploaded otherwise; a picture pasted from the phone's keyboard; ↑ on the top line takes back the queued message; "Claude already has it" when a take-back was too late; "Shown trimmed" on a long queued message.
+- Voice: the mic shared between chats (one listens at a time); paused while Cru listens; "Cru is listening. Switch to this chat?" with Switch and Not now; spoken replies in voice mode; the "voice input:" prefix on what was spoken.
+- Schedule: a new time defaults to 30 minutes ahead; the "next" mark on the first; the notes when a time is past or the limit warmer is off; the count on Android's schedule button (9+), now on the rows and the sheet row.
+- Agents and commands: a dismissed agent kept for 90 days on the server; the agent's own transcript view; "Dismissing one does not stop it".
+- Android: an asleep chat and "waking…", a send that wakes it; the chat watchdog that resyncs a stale socket; the factory line ("Part of a factory · Open the live graph", also on the compact page); the PC bar (its PC and branch, Bring changes back) inside a pane.
+- Compact page: the secret asks bar (`#cp-ask`).
+- The session id (copy) and the chat's total cost; Mini in the chat (`CrundiMini.attach`, Android `MiniChat`).
+
+Client differences found in phase 3 (each a finding; section 4 of `redesign-3.md` closes it)
+
+- The web and compact page have no model menu (a label only); Android has one.
+- Android has no goal bar (it draws only the "Goal not yet met" entries) and no "Compacting the conversation…" row.
+- Android lists Bypass only when it is the current mode and never lets you choose it; the web offers it only in a chat started with Skip permissions.
+- An upload error is a toast on the web and the compact page, and a banner on Android that cannot be closed.
+- Android dismisses agents all at once only; the web per row too.
+- Android's PC bar exists only there.
+- The chat's cost on the web is set from history only and never follows a turn.
+
 ## Terminal panel (phases 2 and 3)
 
 - Rename, split, drag to reorder and the two-step Close, as on the chat's header.
@@ -51,7 +76,7 @@ Cards in the transcript
 - Upload progress.
 - On a phone: the "Select" switch for selecting text, and "Scroll to bottom".
 - On a phone: the switch for the column layout of the workbench (it sits among today's keys).
-- The launcher of a new pane: Empty shell; Claude in UI mode or in a terminal, each with Skip permissions; Runs on (this server or a PC).
+- The launcher of a new pane: Empty shell; Claude as a Chat or in a Terminal, each starting in the default permission mode set in Settings › Chats (phase 3, 3.12: the Skip permissions halves were removed on every client by the owner's decision of 15 Dec; Bypass checks stays in each chat's mode menu and as a default); Runs on (this server or a PC).
 - In Settings, restyled with Settings in phase 7: Terminal, New line key (Shift+Enter or Ctrl+Enter) (UAT).
 
 Not a gap: the key tools on the desktop are left out by the owner's decision of 13 Dec.

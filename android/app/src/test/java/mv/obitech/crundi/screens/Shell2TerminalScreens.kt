@@ -63,7 +63,8 @@ class Shell2TerminalScreens : ScreenshotTest() {
         Box(Modifier.fillMaxSize().background(DsColors.Bg0).then(if (phone) Modifier else Modifier.padding(DsDimens.S2))) {
             DsPanelFrame(Modifier.fillMaxSize(), focused = true, phone = phone) {
                 Column(Modifier.fillMaxSize()) {
-                    DsTheme {
+                    // The phone's workbench has no header row (Issue 5): the strip's active chip carries "…" and Close.
+                    if (!phone) DsTheme {
                         DsPanelHeader(
                             "terminal", "Shell",
                             kind = "Terminal",

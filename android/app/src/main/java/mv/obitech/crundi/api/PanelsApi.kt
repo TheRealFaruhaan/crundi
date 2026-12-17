@@ -104,6 +104,9 @@ class BrowsersApi internal constructor(private val rpc: Rpc) {
 class CollaboratorsApi internal constructor(private val rpc: Rpc) {
     suspend fun list(): Collaborators = rpc.read(rpc.get("/api/collaborators"), null)
 
+    /** A collaborator takes back an approval they are waiting on ("Carry on without this"): POST /api/collab/cancel. */
+    suspend fun cancelApproval(approvalId: String) { rpc.post("/api/collab/cancel", mapOf("id" to approvalId)) }
+
     private suspend fun act(action: String, vararg f: Pair<String, Any?>) = rpc.post("/api/collaborators", mapOf("action" to action, *f), slow = true)
 
     /**

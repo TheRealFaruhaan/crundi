@@ -46,6 +46,41 @@ class HomepoolApi internal constructor(private val rpc: Rpc) {
     suspend fun decide(id: String, approve: Boolean, changes: HpKeyInput? = null) =
         act("request-decide", "id" to id, "approve" to approve, "changes" to (changes?.toChanges() ?: emptyMap<String, Any?>()))
 
+    /**
+     * Decide a request from its card in the chat (capability "homepool-in-chat"):
+     * only the limits the card offers go with it, as Settings' "Change and
+     * approve" sets them ([networks], [expiresAt] epoch ms or null for never,
+     * [dailyCapMb] 0 for none, [fallbackToServer]); for the browser kind [scope]
+     * "chat" or "project". Refusing sends none.
+     */
+    suspend fun decideFromChat(
+        id: String,
+        approve: Boolean,
+        networks: List<String>? = null,
+        expiresAt: Long? = null,
+        dailyCapMb: Int = 0,
+        fallbackToServer: Boolean = false,
+        scope: String? = null,
+    ): HpAnswer {
+        val changes = if (!approve) emptyMap() else buildMap<String, Any?> {
+            if (networks != null) put("networks", networks)
+            put("expiresAt", expiresAt)
+            put("dailyCapMb", dailyCapMb)
+            put("fallbackToServer", fallbackToServer)
+            if (scope != null) put("scope", scope)
+        }
+        // by "chat": the answered line says it was answered here, not in Settings.
+        return act("request-decide", "id" to id, "approve" to approve, "changes" to changes, "by" to "chat")
+    }
+
+    /**
+     * Decide a chat's request from "Things waiting on you" (capability
+     * "homepool-in-chat"): approved as asked, or refused.
+     */
+    suspend fun decideFromApprovals(id: String, approve: Boolean) {
+        rpc.post("/api/approvals", mapOf("source" to "homepool", "id" to id, "approve" to approve))
+    }
+
     // ── settings ──
     /** The bridge to the standalone homepool relay (the "pool" network) on or off. */
     suspend fun setPoolBridge(enabled: Boolean) = act("settings", "settings" to mapOf("poolBridge" to mapOf("enabled" to enabled)))

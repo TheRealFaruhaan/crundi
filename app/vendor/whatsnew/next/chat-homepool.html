@@ -1,0 +1,29 @@
+<div class="wna a-c3h">
+  <div class="cd">
+    <div class="hp">Homepool</div>
+    <div class="tt">This chat asks for access</div>
+    <div class="why">To read the public posts as a visitor from home would.</div>
+    <div class="lb">Networks</div>
+    <div class="sg"><i>This server</i><i class="on">Home Wi-Fi</i><i>Standalone homepool</i></div>
+    <div class="lb">Expires</div>
+    <div class="pl">In 7 days</div>
+    <div class="bt"><i class="p">Approve</i><i>Refuse</i></div>
+  </div>
+  <div class="dn">Homepool access approved, through Home Wi-Fi, until Thu 14:00</div>
+  <style>
+    .a-c3h{position:absolute;inset:0;font-family:system-ui,sans-serif;color:var(--text-primary);font-size:12px;background:var(--bg-primary)}
+    .a-c3h .cd{position:absolute;left:140px;top:24px;width:360px;display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--bg-tertiary);opacity:.45;animation:ac3hC 6s both}
+    .a-c3h .hp{color:var(--text-muted)}.a-c3h .tt{font-weight:500;font-size:13px}.a-c3h .why{color:var(--text-secondary)}
+    .a-c3h .lb{margin-top:4px;color:var(--text-muted)}
+    .a-c3h .sg{display:flex;gap:2px;padding:2px;border:1px solid var(--border);border-radius:8px;background:var(--bg-primary)}
+    .a-c3h .sg i{font-style:normal;padding:3px 8px;border-radius:6px;color:var(--text-secondary)}
+    .a-c3h .sg i.on{background:var(--bg-hover);color:var(--text-primary)}
+    .a-c3h .pl{padding:3px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg-secondary)}
+    .a-c3h .bt{display:flex;gap:6px;margin-top:6px}.a-c3h .bt i{font-style:normal;padding:4px 12px;border:1px solid var(--border);border-radius:8px}.a-c3h .bt i.p{background:var(--text-primary);color:var(--bg-primary)}
+    .a-c3h .dn{position:absolute;left:140px;top:320px;width:360px;padding:10px 12px;border:1px solid var(--border);border-radius:12px;background:var(--bg-tertiary);color:var(--text-secondary);opacity:1;animation:ac3hD 6s both}
+    @keyframes ac3hC{0%,62%{opacity:1}72%,100%{opacity:.45}}
+    @keyframes ac3hD{0%,66%{opacity:0;transform:translateY(4px)}76%,100%{opacity:1;transform:none}}
+    /* Plays once and stays on its last frame; with reduced motion it starts there. */
+    @media (prefers-reduced-motion:reduce){.a-c3h .cd,.a-c3h .dn{animation:none}}
+  </style>
+</div>

@@ -25,6 +25,8 @@ const win = {};
 vm.runInNewContext(read('app', 'vendor', 'claude-chat.js'), { window: win });
 const V = win.CrundiChat && win.CrundiChat._voice;
 const cc = read('app', 'vendor', 'claude-chat.js');
+// The chat's styles moved into the design system (src/design-system/chat-*.css).
+const ccCss = read('src', 'design-system', 'chat-composer.css');
 ok(!!V && typeof win.CrundiChat.mount === 'function', 'the component loads with its voice rules beside mount');
 
 // ─── Tap or hold ───
@@ -41,9 +43,14 @@ ok(V.recording({ sending: true }) && !V.recording({}), 'a hold let go stays reco
 ok(V.transcript(['Open the readme.', 'Then run the tests.'], 'and push') === 'Open the readme. Then run the tests. and push', 'the box shows every phrase of this recording, then the one in progress');
 ok(V.transcript([], '') === '' && V.transcript(null, 'so far') === 'so far', 'empty until something is heard (the box then says Listening…)');
 ok(V.status({}) === 'Listening' && V.status({ sending: true }) === 'Sending' && V.status({ playing: true }) === 'Speaking' && V.status({ playing: true, paused: true }) === 'Paused', 'Send\'s place shows only a short status beside the dot, time and level');
-ok(/function boxOn\(\)[\s\S]{0,200}draft: input\.value[\s\S]{0,120}input\.readOnly = true/.test(cc) && /function boxOff\(\)[\s\S]{0,300}input\.value = b\.draft/.test(cc), 'the box is read-only while it shows the transcript, and the typed draft comes back after');
-ok(/function doSend\(\) \{\s*\/\/[^\n]*\n\s*if \(vc && vc\.box\) return;/.test(cc) && /function saveDraft\(\) \{\s*if \(vc && vc\.box\) return;/.test(cc), 'the transcript is never sent by Enter nor saved as the draft');
-ok(cc.includes("input.placeholder = 'Listening…'") && cc.includes('input.scrollTop = input.scrollHeight'), 'it says Listening… when empty and follows the newest words');
+// The recorder (docs/build/redesign-3.md, 3.3.5, O9): ds-rec in the field's place; the typed draft stays in the
+// hidden field, untouched, and the words heard so far show in the recorder.
+const recPaint = (cc.replace(/\r\n/g, '\n').match(/function recPaint\(\) \{[\s\S]*?\n    \}\n/) || [''])[0];   // CRLF on Windows
+ok(/recBox\.hidden = !rec;\s*input\.hidden = rec;/.test(recPaint) && !/input\.value\s*=/.test(recPaint), 'the recorder takes the field\'s place while it records, and the typed draft stays in the field, untouched');
+ok(/function doSend\(\) \{\s*\/\/[^\n]*\n\s*if \(vc && vc\.recAt\) return;/.test(cc), 'the words heard are never sent by Enter while recording (Done puts them in the field first)');
+ok(/var show = said \|\| status \+ '\\u2026';/.test(recPaint) && /\.ds-rec__words \{[^}]*justify-content: flex-end/.test(read('src', 'design-system', 'ds.css')), 'it says Listening… when nothing is heard yet and keeps the newest words in view');
+ok(/function voiceDone\(\) \{[\s\S]{0,400}voiceStop\(\);[\s\S]{0,300}input\.value = cur \? cur/.test(cc) && /recDone\.addEventListener\('click', voiceDone\)/.test(cc), 'Done stops listening and leaves the words in the field (O9)');
+ok(!/requestAnimationFrame/.test(cc.slice(cc.indexOf('// ═══ Region C'), cc.indexOf('// ═══ Region A'))), 'the recorder draws only when the time or the level changes: no frame loop');
 
 // ─── Replies wait for the owner, and pause when he talks over them ───
 const T0 = 1_900_000_000_000;
@@ -127,9 +134,9 @@ ok(/case 'voice-say': onVoiceSay\(ev\)/.test(cc), 'the view takes voice-say even
 ok(cc.includes("'Voice input (tap: voice mode, hold: push to talk)'"), 'the mic has its accessible label');
 ok(/\/api\/voice\/listen\?encoding=linear16&sample_rate=16000&token=/.test(cc), 'it listens as Cru\'s screen does: 16 kHz PCM');
 ok(cc.includes("micSend({ type: 'stop' })") && cc.includes("type: p ? 'pause' : 'resume'"), 'push to talk ends with stop; Claude\'s voice pauses the listening');
-ok(cc.includes("'Cancel voice input: drop what was heard'") && cc.includes("setPointerCapture(e.pointerId)") && cc.includes("micBtn.addEventListener('pointermove'"), 'cancel has its label; a hold is followed by pointer capture so a slide onto cancel is seen');
+ok(cc.includes("title=\"Cancel: drop what was heard (when holding, slide here and let go)\"") && cc.includes("setPointerCapture(e.pointerId)") && cc.includes("micBtn.addEventListener('pointermove'"), 'cancel has its label; a hold is followed by pointer capture so a slide onto cancel is seen');
 ok(/function pttCancel\(\)[\s\S]{0,200}voiceCancelWords\(\)/.test(cc) && /function voiceCancelWords\(\)\s*\{\s*micSend\(\{ type: 'discard' \}\)/.test(cc), 'cancelling tells the server to discard what it heard');
-ok(/'\.cc-recording \.cc-sendbtn\{display:none!important\}'/.test(cc) && /'\.cc-rec\{display:none;/.test(cc) && /'\.cc-rec-x\{display:none;/.test(cc), 'not recording: Send shows and the recording parts are hidden');
+ok(/^\.cc-composer \[hidden\][^{]*\{display:none!important\}/m.test(ccCss) && /recBox\.hidden = true;/.test(cc) && !/cc-mic-pulse|cc-rec-blink/.test(ccCss), 'not recording: the field shows and the recorder is hidden; nothing pulses or blinks');
 ok(/typeof opts\.token === 'function'/.test(cc), 'an older host (no token) gets no mic, and no error');
 ok(!/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(cc.slice(cc.indexOf('// ─── Voice mode ───'), cc.indexOf('// ─── Claude\'s voice ───'))), 'flat icons, no emoji');
 const wb = read('src', 'webapp-html.js');

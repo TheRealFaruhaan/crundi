@@ -2,8 +2,7 @@ package mv.obitech.crundi.ui.chats
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.performSemanticsAction
@@ -53,7 +52,8 @@ class RecapDismissTest {
 
     private fun shows(text: String) = compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
     private fun settle() { repeat(20) { compose.mainClock.advanceTimeByFrame(); compose.waitForIdle() } }
-    private val closeRecap = SemanticsMatcher("clicks to close the recap") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "Close the recap" }
+    // The recap's x (DsIconButton "Dismiss", 3.1).
+    private val closeRecap = hasContentDescription("Dismiss")
 
     @Test fun theXClosesTheRecapAndTellsTheServer() {
         val t = FakeApi.transport()

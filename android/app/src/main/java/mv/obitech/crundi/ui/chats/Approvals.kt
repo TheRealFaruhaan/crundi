@@ -1,5 +1,6 @@
 package mv.obitech.crundi.ui.chats
 
+import mv.obitech.crundi.ui.components.ownScrollBox
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -49,6 +50,8 @@ import mv.obitech.crundi.ui.components.CrundiDivider
 import mv.obitech.crundi.ui.components.TopBar
 import mv.obitech.crundi.ui.components.errorText
 import mv.obitech.crundi.ui.ds.DsBottomSheet
+import mv.obitech.crundi.ui.ds.DsButton
+import mv.obitech.crundi.ui.ds.DsButtonVariant
 import mv.obitech.crundi.ui.ds.dsPhone
 import mv.obitech.crundi.ui.nav.LocalNavigator
 import mv.obitech.crundi.ui.shell.Area
@@ -59,6 +62,7 @@ import mv.obitech.crundi.ui.theme.Dimens
 import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.theme.DsDimens
 import mv.obitech.crundi.ui.theme.DsTheme
+import mv.obitech.crundi.ui.theme.DsType
 
 data class ApprovalsState(
     val approvals: Approvals = Approvals(),
@@ -78,6 +82,11 @@ interface ApprovalsActions {
     fun answerKid(item: ApprovalItem, choice: String) {}
     /** Cru asking before it acts on its own (source "cru", capability "voice-away"): "yes" or "no". */
     fun answerCru(item: ApprovalItem, choice: String) {}
+    /**
+     * A chat's homepool request (source "homepool", capability "homepool-in-chat"):
+     * approved as asked, or refused. Its limits are set on its card in the chat ([openChat]).
+     */
+    fun decideHomepool(item: ApprovalItem, approve: Boolean) {}
     /** Off the list: a chat card stays answerable in its chat; anything else is declined. */
     fun dismiss(item: ApprovalItem) {}
     fun clearAll() {}
@@ -106,7 +115,7 @@ fun ApprovalsDropdown(state: ApprovalsState, actions: ApprovalsActions, onDismis
                 .widthIn(max = 420.dp).fillMaxWidth().heightIn(max = maxHeight * 0.7f)
                 .shadow(12.dp, shape).clip(shape).background(DsColors.Bg2).border(Dimens.Hairline, DsColors.Line2, shape)
                 .clickable(remember { MutableInteractionSource() }, null) {}
-                .verticalScroll(rememberScrollState()).padding(6.dp),
+                .ownScrollBox().verticalScroll(rememberScrollState()).padding(6.dp),
         ) { ApprovalsList(state, actions) }
     }
 }
@@ -144,9 +153,10 @@ private fun ApprovalsList(state: ApprovalsState, a: ApprovalsActions) {
                     style = CrundiType.Small.copy(fontSize = 13.sp, color = CrundiColors.TextPrimary), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
                 )
             }
-            if (it.project.isNotEmpty()) Detail(it.project, faded = true)
+            // Words in Geist (a project's name, a reason); only a command, which is code, in mono.
+            if (it.project.isNotEmpty()) Detail(it.project, faded = true, code = false)
             val detail = it.command.ifEmpty { it.detail }
-            if (detail.isNotEmpty()) Detail(detail.take(1200))
+            if (detail.isNotEmpty()) Detail(detail.take(1200), code = it.command.isNotEmpty() || (it.source == "collab" && it.kind == "command"))
             FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 when {
                     it.source == "collab" && it.host.isNotEmpty() -> {
@@ -168,7 +178,24 @@ private fun ApprovalsList(state: ApprovalsState, a: ApprovalsActions) {
                         SmallAct("Approve", CrundiColors.Green, busy) { a.decide(it, true) }
                         SmallAct("Decline", CrundiColors.Red, busy) { a.decide(it, false) }
                     }
-                    it.source == "chat" -> SmallAct("Open the chat", CrundiColors.AccentHover) { a.openChat(it) }
+                    // A chat's card is answered in its chat: Open the chat default small, Dismiss ghost (the homepool item's anatomy, F91).
+                    it.source == "chat" -> {
+                        val item = it
+                        DsTheme {
+                            DsButton("Open the chat", { a.openChat(item) }, small = true)
+                            DsButton("Dismiss", { a.dismiss(item) }, variant = DsButtonVariant.Ghost, small = true, enabled = !busy)
+                        }
+                    }
+                    // A homepool request: its card in the chat sets the limits; here it is approved as asked, or refused.
+                    // The design system's buttons (phase 3, 3.14): Approve primary, Refuse default, Open the chat ghost; never a coloured fill or outline.
+                    it.source == "homepool" -> {
+                        val item = it
+                        DsTheme {
+                            DsButton("Approve", { a.decideHomepool(item, true) }, variant = DsButtonVariant.Primary, small = true, enabled = !busy)
+                            DsButton("Refuse", { a.decideHomepool(item, false) }, small = true, enabled = !busy)
+                            DsButton("Open the chat", { a.openChat(item) }, variant = DsButtonVariant.Ghost, small = true)
+                        }
+                    }
                     // Kid Cru asking the parent: each answer the question offers (Allow once, Always allow, No…).
                     it.source == "kid" -> {
                         val item = it
@@ -185,32 +212,37 @@ private fun ApprovalsList(state: ApprovalsState, a: ApprovalsActions) {
                     }
                     else -> SmallAct("Open secrets", CrundiColors.AccentHover) { a.openSecrets() }
                 }
-                SmallAct("Dismiss", CrundiColors.TextMuted, busy, grow = false) { a.dismiss(it) }
+                // A homepool request's Refuse is its dismissal: no second button for it. A chat's has its own above.
+                if (it.source != "homepool" && it.source != "chat") SmallAct("Dismiss", CrundiColors.TextMuted, busy, grow = false) { a.dismiss(it) }
             }
         }
         if (i < items.lastIndex) CrundiDivider()
     }
 }
 
-/** .appr-src: chat (accent), secret (yellow), collab (sky). */
+/** .appr-src: chat (accent), secret (yellow), collab (sky), homepool (as chat: it comes from one). */
 @Composable
 private fun SourcePill(source: String) {
-    val c = when (source) { "secret" -> CrundiColors.Yellow; "collab" -> CrundiColors.Sky; "chat" -> CrundiColors.AccentHover; "kid" -> CrundiColors.Ask; "cru" -> CrundiColors.AccentHover; else -> CrundiColors.TextMuted }
-    val b = when (source) { "secret" -> CrundiColors.Yellow; "collab" -> CrundiColors.Sky; "chat" -> CrundiColors.Accent; "kid" -> CrundiColors.Ask; "cru" -> CrundiColors.AccentHover; else -> CrundiColors.Border }
+    // A homepool request is drawn in the design system's way (3.14): its kind in sentence case, 12 --t3, no chip.
+    // A chat's card the same way (F91): "Chat".
+    if (source == "homepool" || source == "chat") { DsTheme { Text(if (source == "chat") "Chat" else "Homepool", style = DsType.Meta, maxLines = 1) }; return }
+    val c = when (source) { "secret" -> CrundiColors.Yellow; "collab" -> CrundiColors.Sky; "chat", "homepool" -> CrundiColors.AccentHover; "kid" -> CrundiColors.Ask; "cru" -> CrundiColors.AccentHover; else -> CrundiColors.TextMuted }
+    val b = when (source) { "secret" -> CrundiColors.Yellow; "collab" -> CrundiColors.Sky; "chat", "homepool" -> CrundiColors.Accent; "kid" -> CrundiColors.Ask; "cru" -> CrundiColors.AccentHover; else -> CrundiColors.Border }
     Text(
         source.uppercase(), style = CrundiType.Meta.copy(fontFamily = CrundiType.Sans, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp, color = c),
         modifier = Modifier.clip(RoundedCornerShape(99.dp)).border(Dimens.Hairline, b, RoundedCornerShape(99.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
     )
 }
 
-/** .appr-detail: the request in monospace on the darker ground. */
+/** .appr-detail: the request on the darker ground; [code] (a command) in monospace, words in Geist. */
 @Composable
-private fun Detail(text: String, faded: Boolean = false) {
+private fun Detail(text: String, faded: Boolean = false, code: Boolean = true) {
     Box(
         Modifier.fillMaxWidth().padding(vertical = 4.dp).heightIn(max = 140.dp).clip(Dimens.ShapeSm).background(CrundiColors.BgPrimary)
-            .verticalScroll(rememberScrollState()).padding(horizontal = 7.dp, vertical = 5.dp),
+            .ownScrollBox().verticalScroll(rememberScrollState()).padding(horizontal = 7.dp, vertical = 5.dp),
     ) {
-        Text(text, style = CrundiType.Code.copy(fontSize = 11.sp, color = CrundiColors.TextSecondary.copy(alpha = if (faded) 0.7f else 1f)))
+        val ink = CrundiColors.TextSecondary.copy(alpha = if (faded) 0.7f else 1f)
+        Text(text, style = if (code) CrundiType.Code.copy(fontSize = 11.sp, color = ink) else DsType.Desc.copy(color = ink))
     }
 }
 
@@ -250,6 +282,7 @@ private fun rememberApprovals(onLeave: () -> Unit): Pair<ApprovalsState, Approva
             override fun decide(item: ApprovalItem, approve: Boolean, scope: String) = act(item.id) { api.approvals.decide(item.id, approve, scope) }
             override fun answerKid(item: ApprovalItem, choice: String) = act(item.id) { api.kid.answer(item.id, choice) }
             override fun answerCru(item: ApprovalItem, choice: String) = act(item.id) { api.voice.ask(item.id, choice) }
+            override fun decideHomepool(item: ApprovalItem, approve: Boolean) = act(item.id) { api.homepool.decideFromApprovals(item.id, approve) }
             override fun dismiss(item: ApprovalItem) = act(item.id) { api.approvals.dismiss(listOf(item)) }
             override fun clearAll() = act(null) { api.approvals.dismiss(latest.items) }
         }

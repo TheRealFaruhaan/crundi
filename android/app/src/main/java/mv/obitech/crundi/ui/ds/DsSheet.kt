@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -72,7 +73,11 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
@@ -124,11 +129,15 @@ fun DsBottomSheet(
     modifier: Modifier = Modifier,
     title: String? = null,
     closeLabel: String = "Close",
+    /** One line under the title, no gap between them (at most 4): the two read as one group, as a menu's do. */
+    description: String? = null,
+    /** Something at the title's end, on its line ("Dismiss all", "Revoke all"). */
+    headAction: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val still = motionStill()
     val inspect = LocalInspectionMode.current
-    val shown = remember { Animatable(0f) }
+    val shown = remember { Animatable(if (inspect) 1f else 0f) }
     LaunchedEffect(Unit) { if (inspect) shown.snapTo(1f) else shown.animateTo(1f, tween(DsMotion.Enter, easing = DsMotion.Ease)) }
     var dragged by remember { mutableFloatStateOf(0f) }
     val scope = rememberCoroutineScope()
@@ -197,10 +206,8 @@ fun DsBottomSheet(
             }
         }
     }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        // The sheet has its own scrim: the dialog window's dimming would darken it twice.
-        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
-        SideEffect { window?.setDimAmount(0f) }
+    // Under inspection (the screenshots) it draws in place, where a picture sees it, as DsWindowLayer does.
+    DsSheetWindow(onDismiss, inspect) {
         // The dialog is a window of its own: the smallest touch area is set again inside it.
         DsTouchArea {
             // The empty pointerInput is a place in the path of every touch on the sheet that stands still.
@@ -220,6 +227,8 @@ fun DsBottomSheet(
                 )
                 SheetBody(
                     title = title,
+                    description = description,
+                    headAction = headAction,
                     insets = true,
                     modifier = modifier
                         .align(Alignment.BottomCenter)
@@ -254,6 +263,21 @@ fun DsBottomSheet(
  */
 internal fun dsSheetScrimAlpha(shown: Float, gone: Float): Float = shown * (1f - gone.coerceIn(0f, 1f))
 
+/** A sheet's own window (a dialog with no dimming: the sheet has its own scrim), or in place under inspection. */
+@Composable
+private fun DsSheetWindow(onDismiss: () -> Unit, inPlace: Boolean, content: @Composable () -> Unit) {
+    if (inPlace) {
+        content()
+        return
+    }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        // The sheet has its own scrim: the dialog window's dimming would darken it twice.
+        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+        SideEffect { window?.setDimAmount(0f) }
+        content()
+    }
+}
+
 /** Whether a finger (a touch or a stylus, never a mouse) is down on a sheet just now. Read as a drag arrives, so it need not be state. */
 private class FingerOnSheet {
     var down = false
@@ -277,11 +301,21 @@ fun DsSheetSurface(
     title: String? = null,
     /** The grab handle; false for a sheet that floats as a card on a wider screen (the compact page's #cp-aside). */
     grab: Boolean = true,
+    description: String? = null,
+    headAction: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
-) = SheetBody(title, insets = false, modifier = modifier, grab = grab, content = content)
+) = SheetBody(title, insets = false, modifier = modifier, grab = grab, description = description, headAction = headAction, content = content)
 
 @Composable
-private fun SheetBody(title: String?, insets: Boolean, modifier: Modifier, grab: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
+private fun SheetBody(
+    title: String?,
+    insets: Boolean,
+    modifier: Modifier,
+    grab: Boolean = true,
+    description: String? = null,
+    headAction: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     Column(
         modifier
             .fillMaxWidth()
@@ -314,15 +348,7 @@ private fun SheetBody(title: String?, insets: Boolean, modifier: Modifier, grab:
                 .size(DsDimens.SheetGrabW, DsDimens.SheetGrabH)
                 .background(DsColors.Line2, RoundedCornerShape(DsDimens.SheetGrabH / 2)),
         )
-        if (title != null) {
-            Text(
-                title,
-                style = DsType.Control.copy(color = DsColors.T2),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(PaddingValues(start = DsDimens.SheetRowPadH, end = DsDimens.SheetRowPadH, top = DsDimens.S1, bottom = DsDimens.S2)).semantics { heading() },
-            )
-        }
+        if (title != null) DsSheetHead(title, description, headAction)
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), content = content)
     }
 }
@@ -351,6 +377,13 @@ private fun SheetBody(title: String?, insets: Boolean, modifier: Modifier, grab:
  * the switch at its end, a touch anywhere on it calls `onClick` (the screen
  * flips the state), and a screen reader is told "switch, on" or "off". Leave
  * it null for a row that does something or opens something.
+ *
+ * `ticked` makes the row one of a set of choices, as a menu's items are (the
+ * web's ds-sheet__row with ds-sheet__tick): a 16 column first, with a 14
+ * check in --t1 on the chosen row (on --bg3), empty on the others, so titles
+ * line up; give it to every row of the sheet or to none. Such a row is the
+ * two-line row (ds-sheet__row--2): its title 14 / 500, its description 12.5
+ * in --t2 on up to two lines, 56 high with a description and 48 without.
  */
 @Composable
 fun DsSheetRow(
@@ -367,9 +400,24 @@ fun DsSheetRow(
     description: String? = null,
     armed: Boolean = false,
     unavailable: Boolean = false,
+    ticked: Boolean? = null,
     interactionSource: MutableInteractionSource? = null,
+    /** The label is a figure (an auto-compact size, "200k"): Geist Mono with tabular figures, at the label's weight. */
+    monoTitle: Boolean = false,
+    /** A switch (or a row that does something) among ticked choices (Ultracode in the model sheet): the tick's space kept empty, so its label lines up with theirs. */
+    tickSpace: Boolean = false,
+    /** The two-line anatomy (the web's .ds-sheet__row--2) without a tick, its title wrapping to two lines and its description in full: a settings row with a long explanation (Settings › Chats). */
+    wrap: Boolean = false,
+    /** The description holds a figure ("$0.4210 so far"): the figures in mono, the words in Geist (dsFigures). */
+    descriptionFigures: Boolean = false,
+    /** The tick at the row's end instead of its start (the permission modes, issue 2): its icon leads, the tick's space is kept at the end. */
+    tickAtEnd: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
 ) {
+    val desc: AnnotatedString? = description?.let { if (descriptionFigures) dsFigures(it) else AnnotatedString(it) }
+    require(ticked == null || checked == null) { "DsSheetRow is a choice (ticked) or a switch (checked), not both" }
+    val inSet = ticked != null || tickSpace
+    val two = inSet || wrap
     val src = dsSource(interactionSource)
     val pressed by src.collectIsPressedAsState()
     val focused by src.collectIsFocusedAsState()
@@ -377,11 +425,14 @@ fun DsSheetRow(
     val acts = able && !unavailable
     val act = if (checked != null) {
         Modifier.toggleable(value = checked, interactionSource = src, indication = null, enabled = able, role = Role.Switch, onValueChange = { if (acts) onClick() })
+    } else if (ticked != null) {
+        Modifier.selectable(selected = ticked, interactionSource = src, indication = null, enabled = able, role = Role.RadioButton, onClick = dsGuard(acts, onClick))
     } else {
         Modifier.clickable(interactionSource = src, indication = null, enabled = able, role = Role.Button, onClick = dsGuard(acts, onClick))
     }
     val fill = when {
         armed -> DsColors.BadDim
+        ticked == true -> DsColors.Selected
         pressed && acts -> DsColors.Pressed
         else -> Color.Transparent
     }
@@ -401,7 +452,7 @@ fun DsSheetRow(
             // In the row's own outer 2: rows lie against each other, and an outline round the outside would lie over the next one.
             .dsFocusRing(focused && able, DsDimens.ShapeSheetRow, inside = true)
             .fillMaxWidth()
-            .heightIn(min = DsDimens.HRow)
+            .heightIn(min = if (two && description != null) DsDimens.SheetRow2H else DsDimens.HRow)
             .background(dsColor(fill), DsDimens.ShapeSheetRow)
             .then(act)
             .then(if (unavailable) Modifier.semantics { disabled() } else Modifier)
@@ -409,13 +460,24 @@ fun DsSheetRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(DsDimens.SheetRowGap),
     ) {
+        val tickBox: @Composable () -> Unit = {
+            Box(Modifier.size(DsDimens.SheetTick), contentAlignment = Alignment.Center) {
+                if (ticked == true) DsIcon("check", size = DsDimens.SheetTickIcon, tint = if (unavailable) DsColors.T3 else DsColors.T1)
+            }
+        }
+        if (inSet && !tickAtEnd) tickBox()
         if (icon != null) DsIcon(icon, size = DsDimens.IconSheet, tint = iconTint)
-        if (description == null) {
-            Text(label, style = DsType.SheetRow.copy(color = fg), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        if (two) {
+            Column(Modifier.weight(1f).padding(vertical = DsDimens.SheetRow2PadV)) {
+                Text(label, style = (if (monoTitle) DsType.SheetRow2.merge(DsType.Figures) else DsType.SheetRow2).copy(color = fg), maxLines = if (wrap) 2 else 1, overflow = TextOverflow.Ellipsis)
+                if (desc != null) Text(desc, style = DsType.Desc.copy(color = if (unavailable) DsColors.T3 else DsColors.T2), maxLines = if (wrap) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
+            }
+        } else if (description == null) {
+            Text(label, style = (if (monoTitle) DsType.SheetRow.merge(DsType.Figures) else DsType.SheetRow).copy(color = fg), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         } else {
             Column(Modifier.weight(1f)) {
-                Text(label, style = DsType.SheetRow.copy(color = fg), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(description, style = DsType.MenuDesc.copy(color = if (unavailable) DsColors.T3 else DsColors.T2))
+                Text(label, style = (if (monoTitle) DsType.SheetRow.merge(DsType.Figures) else DsType.SheetRow).copy(color = fg), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(desc!!, style = DsType.MenuDesc.copy(color = if (unavailable) DsColors.T3 else DsColors.T2))
             }
         }
         if (value != null || chevron) {
@@ -427,6 +489,7 @@ fun DsSheetRow(
         if (trailing != null) trailing()
         // The row is the control and says the state; the switch only draws it.
         if (checked != null) DsSwitch(checked, null, label)
+        if (inSet && tickAtEnd) tickBox()
     }
 }
 
@@ -453,10 +516,12 @@ fun DsSheetGroup(text: String, modifier: Modifier = Modifier) {
  * rows' icons. `trailing` sits at its end (a value, a small button).
  */
 @Composable
-fun DsSheetInfo(text: String, modifier: Modifier = Modifier, trailing: (@Composable () -> Unit)? = null) {
+fun DsSheetInfo(text: String, modifier: Modifier = Modifier, trailing: (@Composable () -> Unit)? = null, onClick: (() -> Unit)? = null) {
     Row(
         modifier
             .fillMaxWidth()
+            // A line of information that does one thing when pressed (D10: the session line copies its id).
+            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
             .padding(PaddingValues(start = DsDimens.SheetRowPadH, end = DsDimens.SheetRowPadH, top = DsDimens.S1, bottom = DsDimens.S2)),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(DsDimens.S2),
@@ -465,3 +530,51 @@ fun DsSheetInfo(text: String, modifier: Modifier = Modifier, trailing: (@Composa
         if (trailing != null) trailing()
     }
 }
+
+/**
+ * A sheet's head: the title (13 in --t2) with [headAction] at the end of its
+ * line ("Dismiss all"), and its [description] straight under the title (12 in
+ * --t2, nothing between them) in the same column, so title and description
+ * read as one group, as a menu's head does, however tall the action is; 8
+ * below the group before the rows.
+ */
+@Composable
+internal fun DsSheetHead(title: String, description: String? = null, headAction: (@Composable () -> Unit)? = null) {
+    Row(
+        Modifier.fillMaxWidth().padding(PaddingValues(start = DsDimens.SheetRowPadH, end = if (headAction != null) DsDimens.S1 else DsDimens.SheetRowPadH, top = DsDimens.S1, bottom = DsDimens.S2)),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(DsDimens.S2),
+    ) {
+        Column(Modifier.weight(1f).then(if (headAction != null) Modifier.heightIn(min = DsDimens.HSm) else Modifier), verticalArrangement = if (description == null) Arrangement.Center else Arrangement.Top) {
+            Text(
+                title,
+                style = DsType.Control.copy(color = DsColors.T2),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.semantics { heading() },
+            )
+            if (description != null) Text(description, style = DsType.Meta.copy(color = DsColors.T2), modifier = Modifier.fillMaxWidth().testTag(DS_SHEET_DESC))
+        }
+        if (headAction != null) headAction()
+    }
+}
+
+/** A sheet's description line under its title (tests measure the gap). */
+const val DS_SHEET_DESC = "ds-sheet-desc"
+
+/**
+ * [text] with its figures ("$0.4210", "12", "1.5k") in Geist Mono with
+ * tabular figures and its words left in Geist: the rule for a line that
+ * mixes them (figures in mono, words in Geist).
+ */
+fun dsFigures(text: String): AnnotatedString = buildAnnotatedString {
+    var at = 0
+    for (m in FIGURES.findAll(text)) {
+        append(text.substring(at, m.range.first))
+        withStyle(DsType.Figures.toSpanStyle()) { append(m.value) }
+        at = m.range.last + 1
+    }
+    append(text.substring(at))
+}
+
+private val FIGURES = Regex("""[$]?\d[\d.,:]*[kKM%]?""")

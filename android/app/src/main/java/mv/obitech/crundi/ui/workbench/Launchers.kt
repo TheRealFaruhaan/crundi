@@ -4,9 +4,6 @@ import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -43,13 +40,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import mv.obitech.crundi.api.ChatsApi
 import mv.obitech.crundi.api.model.ChatPlace
+import mv.obitech.crundi.ui.shell.LocalAppServices
 import mv.obitech.crundi.ui.components.ButtonKind
 import mv.obitech.crundi.ui.components.CrundiButton
 import mv.obitech.crundi.ui.ds.DsButton
@@ -57,7 +56,6 @@ import mv.obitech.crundi.ui.ds.DsButtonVariant
 import mv.obitech.crundi.ui.ds.DsChip
 import mv.obitech.crundi.ui.ds.DsIcon
 import mv.obitech.crundi.ui.ds.DsSegmented
-import mv.obitech.crundi.ui.ds.dsFocusRing
 import mv.obitech.crundi.ui.icons.CrundiIcon
 import mv.obitech.crundi.ui.mini.MiniParked
 import mv.obitech.crundi.ui.mini.miniActivity
@@ -69,13 +67,42 @@ import mv.obitech.crundi.ui.theme.DsDimens
 import mv.obitech.crundi.ui.theme.DsTheme
 import mv.obitech.crundi.ui.theme.DsType
 
-/** How a new terminal pane starts (the web's launch-terminal modes). */
+/**
+ * How a new terminal pane starts (the web's launch-terminal modes). The
+ * launcher offers Empty shell, Chat and Terminal (build spec 3, 3.12): every
+ * chat and Claude terminal starts in the default mode for new chats, with
+ * Bypass checks a switch away. The two skip modes are only ever a mode
+ * remembered from before, and read as Chat and Terminal.
+ */
 enum class LaunchMode(val label: String) {
     Shell("Empty shell"),
-    Chat("Claude UI mode"),
-    ChatSkip("Claude UI mode, skip permissions"),
+    Chat("Chat"),
+    ChatSkip("Chat, skip permissions"),
     Terminal("Terminal"),
     TerminalSkip("Terminal, skip permissions"),
+}
+
+/** "Starts in Manual" under the launcher's Chat and Terminal: the stored default ([mode] "" for none, null not known). */
+fun launchStartsIn(mode: String?): String? = when {
+    mode == null -> null
+    mode.isEmpty() -> "Starts with Claude Code's own setting"
+    else -> "Starts in " + mv.obitech.crundi.ui.chats.permMode(mode).name
+}
+
+/**
+ * The default mode for new chats, for the launcher's line: "" for Claude
+ * Code's own setting (also on a server without "chat-defaults", which starts
+ * every chat that way), null while not known (loading, or a collaborator,
+ * whose chats start as the owner set).
+ */
+@Composable
+fun rememberLaunchDefault(): String? {
+    val services = LocalAppServices.current
+    val shell by services.shell.state.collectAsStateWithLifecycle()
+    val ok = ChatsApi.Caps.DEFAULTS in shell.capabilities
+    var mode by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(ok) { mode = if (ok) runCatching { services.api.chats.defaults().permissionMode }.getOrNull() else "" }
+    return mode
 }
 
 /**
@@ -125,7 +152,7 @@ fun EmptySlot(open: Set<PaneKind>, onLaunch: (PaneKind) -> Unit, onSplit: (Mosai
                     ) {
                         DsButton("Split right", { onSplit(Mosaic.Dir.Row) }, variant = DsButtonVariant.Ghost, small = true, icon = "split-right")
                         DsButton("Split down", { onSplit(Mosaic.Dir.Col) }, variant = DsButtonVariant.Ghost, small = true, icon = "split-down")
-                        if (onRemove != null) DsButton("Remove pane", onRemove, variant = DsButtonVariant.Ghost, small = true, icon = "x")
+                        if (onRemove != null) DsButton(REMOVE_PANE, onRemove, variant = DsButtonVariant.Ghost, small = true, icon = "x")
                     }
                 }
             }
@@ -134,16 +161,16 @@ fun EmptySlot(open: Set<PaneKind>, onLaunch: (PaneKind) -> Unit, onSplit: (Mosai
 }
 
 /**
- * A new terminal pane (the web's term-launch, 3.12 and Q24): Empty shell,
- * then Claude in UI mode or as a Terminal, each with its Skip Permissions
- * shield beside it, in the shared buttons' look: UI mode the primary, the
- * rest default buttons, the shields default buttons with the `shield` icon.
- * Nothing on it moves on its own (the UI mode hero's endless drift and caret
- * are gone). With a PC that can take chats ([places]), "Runs on" at the very
- * top picks where all three run (Empty shell, UI mode, Terminal): this
- * server, or that PC ([where] "worker:<id>"). The two Claude rows sit in a
- * card with "Claude" inside it (the web's term-agent-group, F282): a --line
- * hairline, radius 12, 16 by 20 inside, 8 between.
+ * A new terminal pane (the web's term-launch, 3.12 of phase 2 and of build
+ * spec 3): Empty shell, then Claude as a Chat (the primary) or a Terminal,
+ * in the shared buttons' look, and under them which mode they start in
+ * ([startsIn], the default for new chats). Nothing on it moves on its own.
+ * With a PC that can take chats ([places]), "Runs on" at the very top picks
+ * where all three run: this server, or that PC ([where] "worker:<id>"). The
+ * two Claude buttons sit in a card with "Claude" inside it (the web's
+ * term-agent-group): a --line hairline, radius 12, 16 by 20 inside, 8
+ * between. [last] marks the mode this project launched last (a skip mode
+ * remembered from before marks its plain twin).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -151,6 +178,7 @@ fun TerminalLauncher(
     onPick: (LaunchMode) -> Unit, busy: Boolean = false, error: String? = null,
     places: List<ChatPlace> = emptyList(), where: String = "", onWhere: (String) -> Unit = {},
     last: LaunchMode? = null,
+    startsIn: String? = rememberLaunchDefault(),
 ) {
     DsTheme {
         Box(Modifier.fillMaxSize().padding(DsDimens.S4), contentAlignment = Alignment.Center) {
@@ -187,13 +215,10 @@ fun TerminalLauncher(
                 ) {
                     Text("Claude", style = DsType.Meta.copy(color = DsColors.T3))
                     Row(horizontalArrangement = Arrangement.spacedBy(DsDimens.S2), modifier = Modifier.fillMaxWidth()) {
-                        DsButton("UI mode", { onPick(LaunchMode.Chat) }, Modifier.weight(1f).height(DsDimens.HField).lastUsed(last == LaunchMode.Chat, primary = true), variant = DsButtonVariant.Primary, icon = "message-square", enabled = !busy)
-                        SkipButton("UI mode, skip permissions", !busy, last == LaunchMode.ChatSkip) { onPick(LaunchMode.ChatSkip) }
+                        DsButton("Chat", { onPick(LaunchMode.Chat) }, Modifier.weight(1f).height(DsDimens.HField).lastUsed(last == LaunchMode.Chat || last == LaunchMode.ChatSkip, primary = true), variant = DsButtonVariant.Primary, icon = "message-square", enabled = !busy)
+                        DsButton("Terminal", { onPick(LaunchMode.Terminal) }, Modifier.weight(1f).height(DsDimens.HField).lastUsed(last == LaunchMode.Terminal || last == LaunchMode.TerminalSkip), icon = "terminal", enabled = !busy)
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(DsDimens.S2), modifier = Modifier.fillMaxWidth()) {
-                        DsButton("Terminal", { onPick(LaunchMode.Terminal) }, Modifier.weight(1f).height(DsDimens.HField).lastUsed(last == LaunchMode.Terminal), icon = "terminal", enabled = !busy)
-                        SkipButton("Terminal, skip permissions", !busy, last == LaunchMode.TerminalSkip) { onPick(LaunchMode.TerminalSkip) }
-                    }
+                    launchStartsIn(startsIn)?.let { Text(it, style = DsType.Meta, textAlign = TextAlign.Center) }
                 }
                 if (error != null) Text(error, style = DsType.Desc.copy(color = DsColors.Bad), textAlign = TextAlign.Center)
             }
@@ -224,31 +249,6 @@ private fun Modifier.lastUsed(on: Boolean, primary: Boolean = false): Modifier =
         val inset = DsDimens.S1.toPx()
         drawCircle(if (primary) DsColors.Bg0 else DsColors.T2, r, Offset(size.width - inset - r, inset + r))
     }
-
-/**
- * A Skip Permissions half: a default button holding only the `shield`, as
- * tall as its row (40) and 44 wide; [label] says what it starts. Pressed it
- * takes the --bg3 fill, as the shared buttons do on a finger.
- */
-@Composable
-private fun SkipButton(label: String, enabled: Boolean, last: Boolean, onClick: () -> Unit) {
-    val src = remember { MutableInteractionSource() }
-    val pressed by src.collectIsPressedAsState()
-    val focused by src.collectIsFocusedAsState()
-    Box(
-        Modifier
-            .dsFocusRing(focused && enabled, DsDimens.ShapeCtl)
-            .size(DsDimens.Touch, DsDimens.HField)
-            .background(if (pressed && enabled) DsColors.Pressed else DsColors.Bg2, DsDimens.ShapeCtl)
-            .border(DsDimens.Hairline, DsColors.Line2, DsDimens.ShapeCtl)
-            .clickable(interactionSource = src, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = label }
-            .lastUsed(last),
-        contentAlignment = Alignment.Center,
-    ) {
-        DsIcon("shield", size = DsDimens.BtnIcon, tint = if (enabled) DsColors.T1 else DsColors.T3)
-    }
-}
 
 /**
  * A parked pane (closed when Crundi restarted, or put away): a blurred copy

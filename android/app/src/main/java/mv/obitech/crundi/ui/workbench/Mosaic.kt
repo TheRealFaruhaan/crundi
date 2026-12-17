@@ -150,6 +150,26 @@ fun Mosaic.assign(leafId: String, key: String): Mosaic {
     return map(target.id) { (it as Mosaic.Leaf).copy(key = key) }.map(source.id) { (it as Mosaic.Leaf).copy(key = null) }.collapse(source.id)
 }
 
+/**
+ * The phone strip's reorder (Issue 5d): the pane in leaf [fromLeafId] goes to leaf [toLeafId]'s place in layout
+ * order and the panes between shift one place towards where it was, so the strip reads as dragged. The layout's
+ * shape stays; only which pane sits in which leaf changes. Pinned leaves keep their panes and are stepped over;
+ * moving a pinned pane, or onto a pinned leaf, changes nothing.
+ */
+fun Mosaic.moveInOrder(fromLeafId: String, toLeafId: String): Mosaic {
+    val all = leaves()
+    val from = all.firstOrNull { it.id == fromLeafId } ?: return this
+    val to = all.firstOrNull { it.id == toLeafId } ?: return this
+    if (from.id == to.id || from.pin != null || to.pin != null) return this
+    val free = all.filter { it.pin == null }
+    val keys = free.map { it.key }.toMutableList()
+    val k = keys.removeAt(free.indexOf(from))
+    keys.add(free.indexOf(to), k)
+    var t = this
+    free.forEachIndexed { i, l -> if (l.key != keys[i]) t = t.map(l.id) { (it as Mosaic.Leaf).copy(key = keys[i]) } }
+    return t
+}
+
 /** Swap a pane with its neighbour in the top-level row (move a column left or right). */
 fun Mosaic.moveColumn(key: String, by: Int): Mosaic {
     if (this !is Mosaic.Split || dir != Mosaic.Dir.Row) return this

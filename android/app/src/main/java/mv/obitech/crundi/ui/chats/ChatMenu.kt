@@ -36,6 +36,8 @@ import mv.obitech.crundi.api.model.Pane
 import mv.obitech.crundi.ui.components.CrundiTextField
 import mv.obitech.crundi.ui.components.DialogCard
 import mv.obitech.crundi.ui.ds.DsMenuSeparator
+import mv.obitech.crundi.ui.ds.DsContextMeter
+import mv.obitech.crundi.ui.ds.DsStatusDot
 import mv.obitech.crundi.ui.ds.DsSheetInfo
 import mv.obitech.crundi.ui.ds.DsSheetRow
 import mv.obitech.crundi.ui.ds.DsSheetSurface
@@ -81,6 +83,19 @@ data class ChatMenuRow(
     val stay: Boolean = false,
     /** A line of information, not a row to press (the web's .shl-sheet__info): "Planning" where no pill says it. */
     val info: Boolean = false,
+    /** The Context row (O4): the meter and "136.0k of 1M"; a row of information that opens nothing. */
+    val meter: mv.obitech.crundi.api.model.ChatContext? = null,
+    /** A switch row (Enter sends): its state; a tap flips it and the sheet stays. */
+    val switch: Boolean? = null,
+    /** A status dot after the value (Agents, Background commands: live green while any runs). */
+    val dot: mv.obitech.crundi.ui.ds.DsDotKind? = null,
+    val dotLive: Boolean = false,
+    /** An information row that does something when pressed (D10's session line copies the id). */
+    val press: Boolean = false,
+    /** A second line drawn under the label in the sheet (Enter sends' keys, the session's cost). */
+    val line2: String? = null,
+    /** The second line holds a figure (the cost so far): the figure in mono, the words in Geist. */
+    val line2Figures: Boolean = false,
     val onClick: () -> Unit,
 )
 
@@ -113,12 +128,13 @@ object ChatTextSize {
 /**
  * The actions of a chat's "…" sheet, in the bubble and full screen: one list
  * with the compact chat page (Q20), each row only where it applies, in this
- * order: "Planning" in the pill's words where no pill is drawn ([planInfo], a line
- * of information, then a line), Show the plan, Secrets for this chat (count), Text size (outside a
- * pane), Rename, Let Claude name it, Open as a bubble (not in the bubble),
- * Bring changes back, Ask on the side, Stop Claude (two taps), Open in Crundi
- * (the bubble only), Put the bubble away (the bubble only), Put away (end its
- * Claude, keep it to resume), Close chat (two taps, last, --bad).
+ * order (build spec 3, 3.8): information first (the PC it runs on and its branch, "Planning" in the
+ * pill's words where no pill is drawn), then Context, Agents, Background commands, Show the plan,
+ * Secrets for this chat (count), Text size (outside a pane), Scheduled messages (count), Enter
+ * sends (a switch, its keys under it), Copy session id (the id, the cost so far under it), Rename, Let Claude name it, Icon…, Open as a bubble (not in
+ * the bubble), Bring changes back, Ask on the side, Stop Claude (two taps), Open in Crundi (the
+ * bubble only), Put the bubble away (the bubble only), Put away (end its Claude, keep it to
+ * resume), Close chat (two taps, last, --bad).
  */
 fun chatMenu(
     c: Pane?,
@@ -141,12 +157,41 @@ fun chatMenu(
     setTextPx: ((Int) -> Unit)? = null,
     /** What the folded plan pill says while Claude works a plan out (F334), first, as the web's info row. */
     planInfo: String? = null,
+    /** The PC it runs on and its branch, an info line (D23): "Runs on Studio PC · branch crundi/chat-1a2b". */
+    runsOn: String? = null,
+    /** The Context row (O4), on the phone: the chat's context, null when not known. */
+    context: mv.obitech.crundi.api.model.ChatContext? = null,
+    /** Agents and Background commands (3.7.2): what opens each list, its count and its dot. */
+    agents: (() -> Unit)? = null,
+    agentsCount: Int = 0,
+    agentsRunning: Boolean = false,
+    tasks: (() -> Unit)? = null,
+    tasksCount: Int = 0,
+    tasksRunning: Boolean = false,
+    /** Scheduled messages (3.5, D9): the project's list, and how many wait. */
+    scheduled: (() -> Unit)? = null,
+    scheduledCount: Int = 0,
+    /** Enter sends (3.8): the switch's state, and what flips it; null leaves the row out. */
+    enterSends: Boolean? = null,
+    toggleEnter: () -> Unit = {},
+    /** Copy session id (3.8, after Enter sends): the id's first 8 at its end in mono, [sessionCost] under it. */
+    session: String? = null,
+    sessionCost: String? = null,
+    copySession: (() -> Unit)? = null,
+    /** "Icon…" (3.13): the chat icon picker. */
+    icon: (() -> Unit)? = null,
 ): List<ChatMenuRow> = buildList {
     // Asleep there is no Claude to rename or put away; it can still be closed for good.
     val asleep = ChatSleep.asleep(c)
     // One order for every client (the web's C2, the compact page's ROWS): the header's own tools (the plan,
     // Secrets, Text size), then Q11's (Rename, Let Claude name it, Open as a bubble, Bring changes back), then the rest, Close last.
+    // Information first (Runs on, Planning), then build spec 3's 3.8 order.
+    runsOn?.let { add(ChatMenuRow(it, "", info = true) {}) }
     planInfo?.let { add(ChatMenuRow(it, "", info = true) {}) }
+    context?.takeIf { it.tokens > 0 }?.let { add(ChatMenuRow("Context", "layers", meter = it) {}) }
+    val dotOf = { running: Boolean -> if (running) mv.obitech.crundi.ui.ds.DsDotKind.Ok else null }
+    if (agentsCount > 0) agents?.let { add(ChatMenuRow("Agents", "network", value = agentsCount.toString(), dot = dotOf(agentsRunning), dotLive = agentsRunning, onClick = it)) }
+    if (tasksCount > 0) tasks?.let { add(ChatMenuRow("Background commands", "terminal", value = tasksCount.toString(), dot = dotOf(tasksRunning), dotLive = tasksRunning, onClick = it)) }
     plan?.let { add(ChatMenuRow("Show the plan", "list", onClick = it)) }
     // The header has no lock any more: the secrets are always a row here (ChatSecrets.kt).
     secrets?.let {
@@ -168,10 +213,15 @@ fun chatMenu(
             )
         }) {})
     }
+    scheduled?.let { add(ChatMenuRow("Scheduled messages", "clock", value = scheduledCount.takeIf { n -> n > 0 }?.toString(), onClick = it)) }
+    enterSends?.let { on -> add(ChatMenuRow("Enter sends", "corner-down-left", switch = on, stay = true, line2 = ENTER_SENDS_WORDS, onClick = toggleEnter)) }
+    // The sheet's session row (3.8, as the web's phone sheet and the compact page): pressing it copies the id.
+    if (session != null && copySession != null) add(ChatMenuRow("Copy session id", "copy", value = session, line2 = sessionCost, line2Figures = true, onClick = copySession))
     if (!asleep) add(ChatMenuRow("Rename", "pencil", onClick = rename))
     // The title is held (TitleBy): give it back to Claude.
     if (!asleep) letClaude?.let { add(ChatMenuRow("Let Claude name it", "zap", detail = "Claude names it again as the chat goes on", onClick = it)) }
-    if (!inBubble) add(ChatMenuRow("Open as a bubble", "layers", detail = "Keep it floating over other apps", onClick = bubble))
+    if (!asleep) icon?.let { add(ChatMenuRow("Icon\u2026", "smile", onClick = it)) }
+    if (!inBubble) add(ChatMenuRow("Open as a bubble", "message-circle", detail = "Keep it floating over other apps", onClick = bubble))
     // A chat on a PC: its changes, brought back to the server (PcPull.kt).
     pull?.let { add(ChatMenuRow("Bring changes back", "download", detail = "From the PC this chat runs on", onClick = it)) }
     // A question answered from the conversation without adding to it (ChatSummaries.kt).
@@ -208,9 +258,14 @@ fun ChatMenuSheet(title: String, rows: List<ChatMenuRow>, onDismiss: () -> Unit,
             DsSheetSurface(title = shownTitle) {
                 for ((i, r) in shownRows.withIndex()) {
                     if (r.info) {
-                        // A line of information, then a line parting it from the rows (the web's infos and sep).
-                        DsSheetInfo(r.label)
-                        if (i < shownRows.lastIndex) DsMenuSeparator()
+                        // Lines of information, then one line parting them from the rows (the web's infos and sep).
+                        DsSheetInfo(r.label, onClick = if (r.press) ({ r.onClick(); onDismiss() }) else null)
+                        if (i < shownRows.lastIndex && !shownRows[i + 1].info) DsMenuSeparator()
+                        continue
+                    }
+                    if (r.meter != null) {
+                        // Context (O4): a row of information with its icon and figure; a tap opens nothing and the sheet stays.
+                        DsSheetRow(r.icon, r.label, {}, trailing = { DsContextMeter(r.meter.tokens, r.meter.window, r.meter.compactAt, long = true) })
                         continue
                     }
                     val on = r.armed != null && armed == r.label
@@ -220,6 +275,7 @@ fun ChatMenuSheet(title: String, rows: List<ChatMenuRow>, onDismiss: () -> Unit,
                         onClick = {
                             when {
                                 r.sub != null -> subOf = r.label
+                                r.switch != null -> r.onClick()
                                 r.stay -> r.onClick()
                                 r.armed != null && !on -> armed = r.label
                                 else -> { armed = null; onDismiss(); r.onClick() }
@@ -227,7 +283,11 @@ fun ChatMenuSheet(title: String, rows: List<ChatMenuRow>, onDismiss: () -> Unit,
                         },
                         value = r.value,
                         mono = r.value != null,
+                        description = r.line2,
+                        descriptionFigures = r.line2Figures,
                         danger = r.danger,
+                        checked = r.switch,
+                        trailing = r.dot?.let { k -> @Composable { DsStatusDot(k, live = r.dotLive) } },
                         // Waiting for its second tap: the shared armed look (--bad on --bad-dim).
                         armed = on,
                     )

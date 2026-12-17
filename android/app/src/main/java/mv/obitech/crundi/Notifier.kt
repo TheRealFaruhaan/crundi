@@ -28,18 +28,23 @@ import androidx.compose.ui.graphics.toArgb
 import org.json.JSONObject
 
 /** One chat, as much of it as a notification or a bubble needs. */
-class ChatRef(val serverId: String, val id: String, val title: String, val project: String, val initials: String, val color: String, val colorDeep: String, val icon: String = "") {
+class ChatRef(val serverId: String, val id: String, val title: String, val project: String, val initials: String, val color: String, val colorDeep: String, val icon: String = "", val chatIcon: String = "", val words: String = "") {
     /** Android's name for this conversation: the same wherever it is mentioned, or its bubble and its notifications will not find each other. */
     val key: String get() = "chat:$serverId:$id"
     val notificationId: Int get() = key.hashCode()
 
     companion object {
+        /** The chat's own icon's name (3.13: `chat.icon.name`, capability "chat-icons"), one the set draws; "" when none or an older server's. */
+        fun chatIconOf(chat: JSONObject): String =
+            chat.optJSONObject("icon")?.optString("name")?.takeIf { mv.obitech.crundi.ui.chats.ChatIcons.known(it) }.orEmpty()
+
         fun from(serverId: String, chat: JSONObject): ChatRef {
             val mark = chat.optJSONObject("mark")
             return ChatRef(
                 serverId, chat.optString("id"), chat.optString("title", "Chat").ifEmpty { "Chat" }, chat.optString("project"),
                 mark?.optString("initials")?.ifEmpty { null } ?: "C", mark?.optString("color")?.ifEmpty { null } ?: "#6366f1", mark?.optString("colorDeep")?.ifEmpty { null } ?: "#4f46e5",
                 mark?.optString("icon").orEmpty(),
+                chatIconOf(chat),
             )
         }
     }
@@ -157,7 +162,7 @@ object Notifier {
         val at = payload.optLong("at", System.currentTimeMillis())
         val chatJson = payload.optJSONObject("chat")?.takeIf { it.optString("id").isNotEmpty() }
         val chatId = chatJson?.optString("id").orEmpty()
-        val url = if (payload.optBoolean("cruChat")) mv.obitech.crundi.voice.CruUnread.CHAT_PATH else if (chatId.isNotEmpty()) "/chat/$chatId" else inboxPath(payload) ?: payload.optString("url", "/").let { if (it.startsWith("/") && !it.startsWith("//")) it else "/" }
+        val url = homepoolTarget(payload) ?: if (payload.optBoolean("cruChat")) mv.obitech.crundi.voice.CruUnread.CHAT_PATH else if (chatId.isNotEmpty()) "/chat/$chatId" else inboxPath(payload) ?: payload.optString("url", "/").let { if (it.startsWith("/") && !it.startsWith("//")) it else "/" }
         // Its own notification each time: one that only updated an earlier
         // alert still in the shade would buzz but never open full screen
         // (Android opens that only for a notification that is new).
@@ -241,6 +246,19 @@ object Notifier {
         if (d.rings && alertId.isNotEmpty()) AlertAnswers.report(ctx, server.id, alertId, "ringing", ringMs = ringMs)
     }
 
+    /**
+     * Where a notification about a chat's homepool request goes (the server
+     * sends it with the url "/#homepool" and the asking chat): that chat, where
+     * the request's card waits at the end of the conversation to be answered
+     * (capability "homepool-in-chat"). Without a chat (an older server's), the
+     * Settings › Homepool. Null for any other notification.
+     */
+    fun homepoolTarget(payload: JSONObject): String? {
+        if (!payload.optString("url").startsWith("/#homepool")) return null
+        val chat = payload.optJSONObject("chat")?.optString("id").orEmpty()
+        return if (Regex("^[A-Za-z0-9_-]{1,80}$").matches(chat)) "/chat/$chat" else "/settings/homepool"
+    }
+
     /** The ring time ran out with nobody answering: a quiet notice it was missed, which opens the chat. */
     fun alertMissed(ctx: Context, serverId: String, id: Int, title: String, where: String, url: String) {
         post(
@@ -257,8 +275,10 @@ object Notifier {
     /** The chat's mark as a picture: its initials on its project's colour. */
     fun markBitmap(ctx: Context, chat: ChatRef, adaptive: Boolean): Bitmap {
         val size = Ui.dp(ctx, 108)
-        // The project's own icon where it has one and the phone has it kept;
-        // the letters on the project's colour otherwise.
+        // The chat's own icon (3.13) where it has one, beside its title in the bubble and the conversation: the flat
+        // icon in white on the project's colour. Else the project's own icon where it has one and the phone has it
+        // kept; the letters on the project's colour otherwise.
+        chatIconBitmap(chat, size, adaptive)?.let { return it }
         Icons.cached(ctx, chat.serverId, chat.icon)?.let { icon -> runCatching { Icons.head(icon, size, adaptive) }.getOrNull()?.let { return it } }
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
@@ -275,6 +295,30 @@ object Notifier {
             textSize = size * (if (adaptive) 0.26f else 0.36f) * (if (chat.initials.length > 1) 1f else 1.15f)
         }
         c.drawText(chat.initials, size / 2f, size / 2f - (text.descent() + text.ascent()) / 2f, text)
+        return bmp
+    }
+
+    /** The chat's flat icon (ChatRef.chatIcon, one of IconPaths') drawn white on the project's colour; null without one. */
+    internal fun chatIconBitmap(chat: ChatRef, size: Int, adaptive: Boolean): Bitmap? {
+        val paths = chat.chatIcon.takeIf { it.isNotEmpty() }?.let { mv.obitech.crundi.ui.icons.IconPaths.all[it] } ?: return null
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val a = runCatching { Color.parseColor(chat.color) }.getOrDefault(0xFF6366F1.toInt())
+        val b = runCatching { Color.parseColor(chat.colorDeep) }.getOrDefault(0xFF4F46E5.toInt())
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = LinearGradient(0f, 0f, size.toFloat(), size.toFloat(), a, b, Shader.TileMode.CLAMP) }
+        if (adaptive) c.drawRect(0f, 0f, size.toFloat(), size.toFloat(), fill) else c.drawCircle(size / 2f, size / 2f, size / 2f, fill)
+        // The icon's 24 grid: half the picture (a third in an adaptive one, which the launcher cuts to its middle), centred.
+        val glyph = size * (if (adaptive) 0.34f else 0.5f)
+        val k = glyph / 24f
+        val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE; style = Paint.Style.STROKE; strokeWidth = 2f
+            strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+        }
+        c.save()
+        c.translate((size - glyph) / 2f, (size - glyph) / 2f)
+        c.scale(k, k)
+        for (d in paths) runCatching { androidx.core.graphics.PathParser.createPathFromPathData(d) }.getOrNull()?.let { c.drawPath(it, stroke) }
+        c.restore()
         return bmp
     }
 
@@ -738,7 +782,8 @@ object Notifier {
         }
         val who = person(ctx, chat)
         val style = NotificationCompat.MessagingStyle(me()).setConversationTitle(chat.title)
-        style.addMessage(if (chat.project.isNotEmpty()) "Open in ${chat.project}" else "Open", System.currentTimeMillis(), who)
+        // What it waits on in the chat's own words (the live card's, `waitingOn`), else where it opens.
+        style.addMessage(chat.words.ifEmpty { if (chat.project.isNotEmpty()) "Open in ${chat.project}" else "Open" }, System.currentTimeMillis(), who)
         val b = chatBuilder(ctx, chat, style, who).setOnlyAlertOnce(true).setSilent(true)
         val target = PendingIntent.getActivity(ctx, chat.notificationId, chatIntent(ctx, chat), flags(true))
         b.setBubbleMetadata(

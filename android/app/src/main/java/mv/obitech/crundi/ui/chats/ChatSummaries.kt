@@ -9,9 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -42,13 +40,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import mv.obitech.crundi.api.model.ChatAgent
@@ -62,10 +57,10 @@ import mv.obitech.crundi.ui.ds.DsComposerField
 import mv.obitech.crundi.ui.ds.DsSheetSurface
 import mv.obitech.crundi.ui.ds.DsSpinner
 import mv.obitech.crundi.ui.ds.DsWindowLayer
-import mv.obitech.crundi.ui.icons.CrundiIcon
-import mv.obitech.crundi.ui.theme.CrundiColors
-import mv.obitech.crundi.ui.theme.CrundiType
-import mv.obitech.crundi.ui.theme.Dimens
+import mv.obitech.crundi.ui.ds.DsIcon
+import mv.obitech.crundi.ui.ds.DsIconButton
+import mv.obitech.crundi.ui.theme.DsChatLog
+import androidx.compose.ui.draw.rotate
 import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.theme.DsDimens
 import mv.obitech.crundi.ui.theme.DsTheme
@@ -182,70 +177,54 @@ fun foldToolBatches(entries: List<ChatEntry>, agents: Map<String, ChatAgent> = e
 }
 
 /**
- * A batch of tool calls as one row: its label and how many calls, folded;
- * a tap shows each call's own row under it. What Claude showed (show_image
- * and the like) stays in sight while folded.
+ * A batch of tool calls as one row of the run (3.1): a chevron (turned when
+ * open), Claude Code's label for it, "6 tools" at the right; the spinner while
+ * one runs. A press shows each call's own row under it. What Claude showed
+ * (show_image and the like) stays in sight while folded.
  */
 @Composable
 fun ToolBatchRow(b: ChatRow.Batch, chatId: String, open: Set<String>, actions: EntryActions, agents: Map<String, ChatAgent> = emptyMap(), busy: Set<String> = emptySet()) {
     val isOpen = b.key in open
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(
-            Modifier.fillMaxWidth().clip(Dimens.ShapeSm).background(CrundiColors.BgSecondary).border(Dimens.Hairline, CrundiColors.BorderSubtle, Dimens.ShapeSm)
-                .clickable(onClickLabel = if (isOpen) "Fold the calls" else "Show each call") { actions.toggle(b.key) }
-                .padding(horizontal = 9.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp),
-        ) {
-            Box(Modifier.size(10.dp), contentAlignment = Alignment.Center) {
-                when {
-                    b.running -> Spinner(9.dp)
-                    b.failed -> Dot(CrundiColors.Red)
-                    else -> Dot(CrundiColors.Green)
-                }
-            }
-            // The label gives way to the count, which is always seen.
-            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text(b.summary, style = ChatType.Small.copy(color = CrundiColors.TextPrimary), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                Text("· ${b.entries.size}", style = CrundiType.Code.copy(fontSize = 11.5.sp, color = CrundiColors.TextMuted), maxLines = 1)
-            }
-            CrundiIcon(if (isOpen) "chevron-down" else "chevron-right", size = 12.dp, tint = CrundiColors.TextMuted)
-        }
-        if (isOpen) Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-            // A rule down the left says these calls belong to the row above.
-            Box(Modifier.padding(start = 4.dp, end = 8.dp).width(2.dp).fillMaxHeight().background(CrundiColors.BorderSubtle))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxWidth()) {
+        // No rail and no indent (owner, issue 7): the chevron on the message text's edge, as "Bash denied".
+        Column(Modifier.fillMaxWidth().testTag("tool-group")) {
+            RunRow(
+                b.summary, "", b.running, onClick = { actions.toggle(b.key) }, clickLabel = if (isOpen) "Fold the calls" else "Show each call",
+                lead = { if (b.running) RowSpinner() else DsIcon("chevron-right", Modifier.rotate(if (isOpen) 90f else 0f), size = DsDimens.IconRow, tint = if (b.failed) DsColors.Bad else DsColors.T3) },
+                end = { Text(b.entries.size.let { "$it " + if (it == 1) "tool" else "tools" }, style = DsChatLog.Result, maxLines = 1) },
+            )
+            // The calls under it, each a row of the run, on the same edge (the web's open cc-tgroup).
+            if (isOpen) Column(Modifier.fillMaxWidth()) {
                 for (e in b.entries) key(e.id) { ChatEntryView(e, chatId, open, actions, agents, busy) }
             }
-        } else for (e in b.entries) {
+        }
+        if (!isOpen) for (e in b.entries) {
             val media = if (e.status == "done") e.media(chatId) else emptyList()
-            if (media.isNotEmpty()) MediaGroup(media, actions)
+            if (media.isNotEmpty()) MediaGroup(media, actions, Modifier.padding(top = DsDimens.S2))
         }
     }
 }
 
 /**
- * The recap card above the composer: where the chat stands, for someone
- * coming back to it. In the suggestion bubble's family (BgSecondary, a
- * small caption), but full width, as it is about the whole chat.
+ * The recap card above the composer (3.1): a ds-card (--bg2, a --line edge,
+ * radius 12, padding 12): `clock` 13, "While you were away" or "Where this
+ * chat stands" 12 --t3, the text 12.5 --t2 scrolling past 120, x "Dismiss".
  */
 @Composable
 fun RecapCard(recap: ChatRecap, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(10.dp)
     Row(
-        modifier.fillMaxWidth().clip(shape).background(CrundiColors.BgSecondary)
-            .border(Dimens.Hairline, CrundiColors.Accent.copy(alpha = 0.45f), shape)
-            .padding(start = 11.dp, top = 7.dp, bottom = 8.dp, end = 4.dp),
-        verticalAlignment = Alignment.Top,
+        modifier.fillMaxWidth().clip(DsDimens.ShapeCard).background(DsColors.Bg2)
+            .border(DsDimens.Hairline, DsColors.Line, DsDimens.ShapeCard)
+            .padding(start = DsChatLog.CardPad, top = DsChatLog.CardPad, bottom = DsChatLog.CardPad, end = DsDimens.S1),
+        verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2),
     ) {
-        CrundiIcon("clock", size = 13.dp, tint = CrundiColors.AccentHover, modifier = Modifier.padding(top = 2.dp, end = 8.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(recap.caption, style = ChatType.Small.copy(fontSize = 10.5.sp, color = CrundiColors.TextMuted, fontWeight = FontWeight.SemiBold))
+        DsIcon("clock", Modifier.padding(top = 3.dp), size = DsDimens.IconRow, tint = DsColors.T3)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(DsDimens.S05)) {
+            Text(recap.caption, style = DsType.Meta)
             // A recap is a sentence or two; a long one scrolls rather than pushing the box off screen.
-            Text(recap.text, style = ChatType.Small.copy(color = CrundiColors.TextPrimary), modifier = Modifier.heightIn(max = 120.dp).verticalScroll(rememberScrollState()))
+            Text(recap.text, style = DsType.Desc, modifier = Modifier.heightIn(max = DsChatLog.RecapMaxH).verticalScroll(rememberScrollState()))
         }
-        Box(Modifier.padding(start = 4.dp).size(26.dp).clip(RoundedCornerShape(6.dp)).clickable(onClickLabel = "Close the recap", onClick = onDismiss), contentAlignment = Alignment.Center) {
-            CrundiIcon("x", size = 12.dp, tint = CrundiColors.TextMuted)
-        }
+        DsIconButton("x", "Dismiss", onDismiss, row = true)
     }
 }
 
@@ -323,7 +302,7 @@ private fun ColumnScope.AsideBody(s: ChatSheet.Aside, actions: ChatActions, onDi
             val y = size.height - DsDimens.Hairline.toPx() / 2
             drawLine(DsColors.Line, Offset(0f, y), Offset(size.width, y), DsDimens.Hairline.toPx())
         }.padding(bottom = DsDimens.S2).heightIn(max = questionMax).verticalScroll(rememberScrollState()),
-    ) { Text(s.question, style = DsType.Desc.copy(fontStyle = FontStyle.Italic)) }
+    ) { Text(s.question, style = DsType.Desc) }   // --t2, never italic (the design has none)
     when {
         s.error != null -> Text(
             s.error, style = DsType.Desc.copy(color = DsColors.Bad),

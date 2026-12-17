@@ -336,6 +336,8 @@
 /* A line of what is so, under the title or first in the list (a project's state, Planning where the pill is folded):
    the title's look, one class for every page (F340). */
 .ds-sheet__info { padding: var(--s-1) var(--s-3) var(--s-2); font-size: 13px; line-height: 1.5; color: var(--t2); }
+/* A title and its one-line description are one group: 4 apart at most, as a menu's title and description (F23). */
+.ds-sheet__title + .ds-sheet__info { margin-top: calc(var(--s-1) * -1); padding-top: 0; }
 .ds-sheet__row {
   position: relative; box-sizing: border-box; display: flex; align-items: center; gap: var(--s-3); width: 100%; min-height: var(--h-row); margin: 0; padding: 0 var(--s-3);
   border: 0; border-radius: var(--r-ctl); background: none; color: var(--t1); font: 400 15px/1.6 var(--sans); text-align: left; cursor: pointer;
@@ -343,6 +345,11 @@
   transition: background-color var(--t-fast) var(--ease), opacity var(--t-fast) var(--ease);
 }
 .ds-sheet__row > .ic { width: 18px; height: 18px; color: var(--t2); }
+/* A plain row's title over a second line (Enter sends' description, Copy session id's cost, why a row is unavailable):
+   12/1.45 --t2 under the 15 title, the same on the workbench's sheets (shl-row__t and shl-row__desc, its aliases). */
+.ds-sheet__t { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
+.ds-sheet__sub { font-size: 12px; line-height: 1.45; color: var(--t2); }
+.ds-sheet__row[aria-disabled="true"] .ds-sheet__sub, .ds-sheet__row.is-unavailable .ds-sheet__sub { color: var(--t3); }
 .ds-sheet__value { display: inline-flex; align-items: center; gap: var(--s-1); flex: none; margin-left: auto; color: var(--t3); }
 .ds-sheet__value .ic { width: 14px; height: 14px; }
 .ds-sheet__row > .ds-switch { margin-left: auto; }
@@ -598,6 +605,8 @@
 .ds-strip {
   box-sizing: border-box; display: flex; align-items: center; flex: none; gap: 6px; height: 44px; margin: 0; padding: 0 var(--s-3);
   overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none; border-bottom: 1px solid var(--line);
+  /* A chip scrolled into view (the shown one, a new panel, an armed close) keeps the strip's 12 at either end (F117). */
+  scroll-padding-inline: var(--s-3);
   --ds-reach: 3px;
 }
 .ds-strip::-webkit-scrollbar { display: none; }
@@ -616,6 +625,21 @@
 .ds-chip:active, .ds-chip.is-active { background: var(--bg3); }
 .ds-chip[aria-selected="true"], .ds-chip.is-on { background: var(--bg3); color: var(--t1); }
 .ds-chip:disabled, .ds-chip.is-disabled { opacity: .4; cursor: default; pointer-events: none; }
+/* The phone's shown chip (owner's try, issue 5) carries its panel's "…" and close, 24 (ds-ib--row) and 2 apart at
+   its end, its right padding 4, at most 260. "Needs input" or "Waiting" takes the title's place and its style
+   (.ds-chip__t, 13 --t1 on the shown chip), not the header's 12 --t2 state style (UAT ruling (b), F105). After its
+   title the header's "You named this" pencil (12, --t3) when the person named it, then a working panel's timer, 12
+   mono. The close asks once ("Sure?" in --bad, 3 s, as ds-ph__close). A chip lifted to reorder leaves its place
+   at .4. */
+.ds-chip--tools { max-width: 260px; padding-right: var(--s-1); cursor: default; }
+.ds-chip__mark { display: inline-flex; flex: none; width: 12px; height: 12px; color: var(--t3); }
+.ds-chip__mark > .ic { width: 12px; height: 12px; }
+.ds-chip__time { flex: none; font: 400 12px/1 var(--mono); color: var(--t2); }
+.ds-chip__tools { display: inline-flex; align-items: center; flex: none; gap: var(--s-05); --ds-reach: 1px; }
+.ds-chip__x.is-armed { width: auto; padding: 0 var(--s-2); background: var(--bad-dim); color: var(--bad); }
+.ds-chip.dragging { opacity: .4; }
+/* What the finger carries (makeDraggable's clone) has the selected chip's fill, so it reads over the strip. */
+.ds-chip.drag-clone { background: var(--bg3); color: var(--t1); }
 
 /* ─── Bottom bar ────────────────────────────────────────────────────────── */
 
@@ -799,6 +823,217 @@
 @keyframes ds-sweep { from { transform: translateX(-100%); } to { transform: translateX(334%); } }
 @keyframes ds-out { to { opacity: 0; } }
 
+/* ═══ Phase 3: the chat panel's shared components (docs/build/redesign-3.md, 1.1) ═══ */
+
+/* ─── Two-line row ──────────────────────────────────────────────────────── */
+/* A row of a list in a popover or a sheet (an agent, a background command). The part that opens is one button, a
+   grid: the status slot (12, a ds-dot), the name (13/500) over what it is doing (12 --t2), each one line with an
+   ellipsis, the time (mono 12 --t2) and chevron-right (13 --t3) centred on both lines. Its own action (Dismiss) is
+   a 24 row icon button beside it, never inside it. 48 high, 56 on the phone; only the open part hovers.
+   Markup: div.ds-row.ds-row--2 > (button.ds-row__main > (span.ds-row__st > .ds-dot, span.ds-row__name,
+   span.ds-row__sub, span.ds-row__time, svg.ic.ds-row__chev), button.ds-ib.ds-ib--row). */
+
+.ds-row--2 { height: 48px; padding: 0 var(--s-1) 0 0; gap: var(--s-1); border-radius: 6px; }
+.ds-row__main {
+  position: relative; box-sizing: border-box; display: grid; grid-template-columns: 12px minmax(0, 1fr) auto auto; grid-template-rows: auto auto;
+  align-content: center; align-items: center; column-gap: var(--s-2); flex: 1 1 auto; min-width: 0; height: 100%; margin: 0; padding: 0 var(--s-2);
+  border: 0; border-radius: 6px; background: none; color: var(--t1); font: 400 13px/1.5 var(--sans); text-align: left; cursor: pointer;
+  -webkit-appearance: none; appearance: none; -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--t-fast) var(--ease);
+}
+.ds-row__st { display: inline-flex; align-items: center; justify-content: center; width: 12px; grid-column: 1; grid-row: 1 / 3; }
+.ds-row__main > .ds-row__name { grid-column: 2; grid-row: 1; font-weight: 500; line-height: 1.5; }
+.ds-row__main > .ds-row__sub { grid-column: 2; grid-row: 2; line-height: 1.5; }
+.ds-row__time { grid-column: 3; grid-row: 1 / 3; font: 400 12px/1.5 var(--mono); font-variant-numeric: tabular-nums; color: var(--t2); white-space: nowrap; }
+.ds-row__main > .ds-row__chev { grid-column: 4; grid-row: 1 / 3; width: 13px; height: 13px; color: var(--t3); }
+@media (hover: hover) { .ds-row__main:hover { background: var(--bg3); } }
+.ds-row__main.is-hover { background: var(--bg3); }
+.ds-row__main:focus-visible, .ds-row__main.is-focus { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ds-row__main:active, .ds-row__main.is-active { background: var(--bg3); }
+
+/* ─── Sheet row with a description and a tick; separator, group label, closing note ─── */
+/* A sheet that chooses one thing (the permission mode, the model) draws the menu's items as sheet rows: a 16
+   tick column on every row or on none, the title 14/500 over its description (12.5 --t2, two lines at most),
+   56 high with a description, 48 without. An unavailable row stays, greyed, takes focus and says why.
+   Markup: button.ds-sheet__row.ds-sheet__row--2[role=menuitemradio][aria-checked] > (svg.ic.ds-sheet__tick,
+   span.ds-sheet__body > (span, span.ds-sheet__desc), an optional value). A row with its own icon (the permission
+   mode's, and "Use as default for new chats" with the star; owner's try, Issue 2) leads with that icon and ends with
+   the tick: (svg.ic, span.ds-sheet__body, svg.ic.ds-sheet__tick). The separator, the group label and the
+   closing note line up with the rows' icons, 12 in (Android's DsSheetGroup and the shell's sheets have it so). */
+
+.ds-sheet__row--2 { min-height: 56px; padding-top: 6px; padding-bottom: 6px; }
+.ds-sheet__body { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; font-size: 14px; line-height: 1.45; font-weight: 500; }
+.ds-sheet__desc {
+  display: -webkit-box; margin-top: var(--s-05); overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  font-size: 12.5px; line-height: 1.45; font-weight: 400; color: var(--t2);
+}
+.ds-sheet__row > .ds-sheet__tick { width: 14px; height: 14px; margin: 0 1px; color: var(--t1); visibility: hidden; }
+.ds-sheet__row[aria-checked="true"] > .ds-sheet__tick, .ds-sheet__row.is-on > .ds-sheet__tick { visibility: visible; }
+/* The ticked row is on --bg3 with its tick, as the menu's item and Android's row (design-system.md, Menu item). A row
+   that ends in a switch (role switch, or ds-sheet__row--switch, the twin of ds-mi--switch) says on or off with the
+   switch alone; a ticked checkbox row fills like any other. */
+.ds-sheet__row[aria-checked="true"]:not([role="switch"]):not(.ds-sheet__row--switch) { background: var(--bg3); }
+.ds-sheet__row[aria-disabled="true"], .ds-sheet__row.is-unavailable { background: none; color: var(--t3); cursor: default; }
+.ds-sheet__row[aria-disabled="true"] .ds-sheet__desc, .ds-sheet__row.is-unavailable .ds-sheet__desc { color: var(--t3); }
+.ds-sheet__sep { height: 1px; margin: var(--s-1) 0; background: var(--line); }
+.ds-sheet__grp { padding: var(--s-3) var(--s-3) var(--s-1); font-size: 12px; line-height: 1.5; color: var(--t3); }
+.ds-sheet__note { padding: var(--s-3) var(--s-3) var(--s-1); font-size: 12.5px; line-height: 1.55; color: var(--t2); }
+
+/* ─── Popover dialog ────────────────────────────────────────────────────── */
+/* The menu's surface, for a list that holds buttons (Agents, Commands, Secrets for this chat): a dialog, not a
+   menu. Tab moves through it and stays in it, the arrow keys do nothing; Esc or a press outside closes it and
+   focus goes back to its trigger. CrundiDS.openPop places it under its trigger (or over it where there is no
+   room); on a phone it opens as a bottom sheet with the same parts (ds-pop--sheet, a handle drawn above them).
+   Markup: div.ds-pop[role=dialog][aria-labelledby] > (div.ds-pop__head > (div.ds-pop__title, div.ds-pop__desc,
+   button.ds-btn.ds-btn--ghost.ds-btn--sm.ds-pop__act), div.ds-pop__body, div.ds-menu__sep, div.ds-pop__note). */
+
+.ds-pop {
+  box-sizing: border-box; position: fixed; z-index: 1002; width: max-content; min-width: 240px; max-width: min(392px, calc(100vw - 16px)); max-height: calc(100vh - 16px);
+  overflow-y: auto; overscroll-behavior: contain; margin: 0; padding: 6px;
+  border: 1px solid var(--line-2); border-radius: 12px; background: var(--bg2); box-shadow: var(--shadow-float); color: var(--t1); text-align: left;
+}
+.ds-pop:focus { outline: none; }
+.ds-pop.is-open { animation: ds-rise var(--t-enter) var(--ease); }
+.ds-pop__head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; column-gap: var(--s-2); }
+.ds-pop__title { grid-column: 1; margin: 0; padding: 6px var(--s-2) var(--s-05); font-size: 13px; line-height: 1.5; font-weight: 500; color: var(--t1); }
+.ds-pop__desc { grid-column: 1; margin: 0; padding: 0 var(--s-2) var(--s-2); font-size: 12px; line-height: 1.5; color: var(--t2); }
+.ds-pop__act { grid-column: 2; grid-row: 1 / span 2; margin-top: var(--s-05); }
+.ds-pop__body { min-width: 0; }
+.ds-pop__note { margin: 0; padding: 6px var(--s-2) var(--s-1); font-size: 12px; line-height: 1.5; color: var(--t2); }
+/* The phone's form: the sheet's place, size and rise, its handle drawn above the head. */
+.ds-pop--sheet {
+  left: 0; right: 0; top: auto; bottom: 0; z-index: 1001; width: auto; min-width: 0; max-width: none; max-height: 88vh;
+  padding: var(--s-2) var(--s-2) calc(var(--s-6) + env(safe-area-inset-bottom));
+  border-width: 1px 0 0; border-radius: var(--r-sheet) var(--r-sheet) 0 0; box-shadow: none;
+}
+/* A popover that sets its own width (the chat icon picker's 392) still spans the phone as a sheet (F68). */
+.ds-pop.ds-pop--sheet { width: auto; min-width: 0; max-width: none; }
+.ds-pop--sheet::before { content: ""; display: block; width: 36px; height: 4px; margin: 0 auto var(--s-2); border-radius: 2px; background: var(--line-2); }
+.ds-pop--sheet.is-open { animation-name: ds-sheet-rise; }
+.ds-pop--sheet .ds-pop__title { touch-action: none; }
+
+/* ─── Context meter ─────────────────────────────────────────────────────── */
+/* Drawn by CrundiDS.ctx, which writes only what changed. A 40 × 4 bar (48 in a sheet row, ds-ctx--long) on --bg3,
+   the fill --t2 (--warn past 100k, is-heavy, as the token gauge), a 2 × 10 tick at the auto-compact point, then the
+   value in mono 12 --t3: "136.0k" (a sheet row: "136.0k of 1M"). No window known: the value alone. */
+
+.ds-ctx { display: inline-flex; align-items: center; flex: none; gap: 6px; height: var(--h-sm); color: var(--t3); font: 400 12px/1 var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ds-ctx__bar { position: relative; display: block; flex: none; width: 40px; height: 4px; border-radius: 2px; background: var(--bg3); }
+.ds-ctx--long > .ds-ctx__bar { width: 48px; }
+.ds-ctx__fill { position: absolute; top: 0; bottom: 0; left: 0; width: 0; border-radius: 2px; background: var(--t2); }
+.ds-ctx.is-heavy .ds-ctx__fill { background: var(--warn); }
+.ds-ctx__tick { position: absolute; top: -3px; width: 2px; height: 10px; margin-left: -1px; border-radius: 1px; background: var(--t2); }
+.ds-ctx__v { color: var(--t3); }
+
+/* ─── Send-key toggle ───────────────────────────────────────────────────── */
+/* "Enter sends" or "Ctrl Enter sends" ("⌘ Enter" on a Mac): keycaps and a word, one button that switches the two,
+   aria-pressed. 28 high, 12 --t3. */
+
+.ds-keys-tg {
+  position: relative; box-sizing: border-box; display: inline-flex; align-items: center; flex: none; gap: 6px; height: var(--h-sm); margin: 0; padding: 0 var(--s-2);
+  border: 0; border-radius: var(--r-ctl); background: none; color: var(--t3); font: 400 12px/1 var(--sans); white-space: nowrap; cursor: pointer; user-select: none;
+  -webkit-appearance: none; appearance: none; -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease), opacity var(--t-fast) var(--ease);
+}
+.ds-keys-tg > .ds-kbd + .ds-kbd { margin-left: -2px; }
+@media (hover: hover) { .ds-keys-tg:hover { background: var(--bg3); color: var(--t2); } }
+.ds-keys-tg.is-hover { background: var(--bg3); color: var(--t2); }
+.ds-keys-tg:focus-visible, .ds-keys-tg.is-focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ds-keys-tg:active, .ds-keys-tg.is-active { background: var(--bg3); }
+.ds-keys-tg:disabled, .ds-keys-tg.is-disabled { opacity: .4; cursor: default; pointer-events: none; }
+
+/* ─── Wait line ─────────────────────────────────────────────────────────── */
+/* What the chat waits on, just above the composer: a button the composer's width, 28 high, no fill. The --warn
+   dot (6) in a 16 ring of --warn at 40%, the words 14/500 --warn on one line with an ellipsis; a command or a time
+   in them is code, in Geist Mono. Its hover is an underline. */
+
+.ds-wait {
+  position: relative; box-sizing: border-box; display: flex; align-items: center; gap: var(--s-2); width: 100%; min-width: 0; height: var(--h-sm); margin: 0; padding: 0 var(--s-1);
+  border: 0; border-radius: var(--r-ctl); background: none; color: var(--warn); font: 500 14px/1.5 var(--sans); text-align: left; cursor: pointer;
+  -webkit-appearance: none; appearance: none; -webkit-tap-highlight-color: transparent;
+}
+.ds-wait__ring { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; flex: none; width: 16px; height: 16px; border: 1.5px solid color-mix(in srgb, var(--warn) 40%, transparent); border-radius: 50%; }
+.ds-wait__words { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-underline-offset: 3px; }
+.ds-wait__words :where(code) { font: 500 13px/1 var(--mono); }
+@media (hover: hover) { .ds-wait:hover .ds-wait__words { text-decoration: underline; } }
+.ds-wait.is-hover .ds-wait__words { text-decoration: underline; }
+.ds-wait:focus-visible, .ds-wait.is-focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ds-wait:active .ds-wait__words, .ds-wait.is-active .ds-wait__words { text-decoration: underline; }
+
+/* ─── Alert line ────────────────────────────────────────────────────────── */
+/* One row above the field (an upload that failed, a message that did not go): alert-triangle 14 --bad, the words
+   12.5 --t1 (two lines at most), an optional small button (Retry), then Dismiss, a 24 row icon button; --bad-dim,
+   radius 8, role alert. A sideways drag of a finger over 80 px dismisses it (CrundiDS presses its ds-alert__x).
+   Markup: div.ds-alert[role=alert] > (svg.ic.ds-alert__ic, span.ds-alert__t, button.ds-btn.ds-btn--sm.ds-alert__act,
+   button.ds-ib.ds-ib--row.ds-alert__x). */
+
+.ds-alert {
+  position: relative; box-sizing: border-box; display: flex; align-items: center; gap: var(--s-2); min-width: 0; margin: 0; padding: 6px var(--s-2);
+  border-radius: var(--r-ctl); background: var(--bad-dim); color: var(--t1); touch-action: pan-y;
+}
+.ds-alert > .ds-alert__ic { width: 14px; height: 14px; color: var(--bad); }
+.ds-alert__t {
+  display: -webkit-box; flex: 1 1 auto; min-width: 0; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere;
+  font-size: 12.5px; line-height: 1.45; color: var(--t1);
+}
+.ds-alert__act { flex: none; }
+.ds-alert > .ds-alert__x { color: var(--t2); }
+
+/* ─── Pull hint ─────────────────────────────────────────────────────────── */
+/* Under the last message while a finger pulls past it: a 20 ring round the aside icon (12), its arc --accent drawn
+   to --ds-pull (0 to 1, set from the finger only: nothing runs on a clock), and "Pull up for side chat" 13 --t2.
+   CrundiDS.pullHint() gives the markup. */
+
+.ds-pull { --ds-pull: 0; display: flex; align-items: center; justify-content: center; gap: var(--s-2); height: 40px; color: var(--t2); font-size: 13px; line-height: 1.5; }
+.ds-pull__ring { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; width: 20px; height: 20px; color: var(--t2); }
+.ds-pull__ring > .ic { width: 12px; height: 12px; }
+.ds-pull__arcs { position: absolute; top: 0; left: 0; width: 20px; height: 20px; fill: none; stroke-width: 1.5; transform: rotate(-90deg); }
+.ds-pull__trk { stroke: var(--line-2); }
+.ds-pull__arc { stroke: var(--accent); stroke-linecap: round; stroke-dasharray: 1 1; stroke-dashoffset: calc(1 - var(--ds-pull)); }
+.ds-pull__t { color: var(--t2); }
+
+/* ─── Recorder ──────────────────────────────────────────────────────────── */
+/* In the field's place while the voice recorder listens, 40 high: a still 8 --bad dot, the time (mono 12 --t1,
+   m:ss), five bars 2 wide drawn from 4 to 16 high by --ds-lv (0.25 to 1, set on a level change only), what was
+   heard so far (13 --t2, one line, its end in view), then Cancel (ghost small) and Done (default small).
+   Markup: div.ds-rec > (span.ds-rec__dot, span.ds-rec__t, span.ds-rec__wave > span.ds-rec__bar × 5,
+   span.ds-rec__words, the two buttons). */
+
+.ds-rec { display: flex; align-items: center; gap: var(--s-2); min-width: 0; height: 40px; }
+.ds-rec__dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--bad); }
+.ds-rec__t { flex: none; min-width: 4ch; font: 400 12px/1 var(--mono); font-variant-numeric: tabular-nums; color: var(--t1); }
+.ds-rec__wave { display: inline-flex; align-items: center; flex: none; gap: var(--s-05); height: 16px; }
+.ds-rec__bar { display: block; width: 2px; height: 16px; border-radius: 1px; background: var(--t2); transform: scaleY(var(--ds-lv, .25)); }
+.ds-rec__words { display: flex; justify-content: flex-end; flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; font-size: 13px; line-height: 1.5; color: var(--t2); }
+.ds-rec > .ds-btn { flex: none; }
+
+/* ─── Chat icon ─────────────────────────────────────────────────────────── */
+/* CrundiDS.chatIcon: the chat's own icon before its title, 13 (a strip chip, the jump list), 15 (a panel header),
+   20; in the text's own colour. The six tints are for a colour choice the owner has not taken (O8). */
+
+.ds-chic { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 15px; height: 15px; color: inherit; }
+.ds-chic > .ic { width: 100%; height: 100%; vertical-align: 0; }
+.ds-chic--13 { width: 13px; height: 13px; }
+.ds-chic--15 { width: 15px; height: 15px; }
+.ds-chic--20 { width: 20px; height: 20px; }
+.ds-chic--indigo { color: #8b8ef5; }
+.ds-chic--sky { color: #38bdf8; }
+.ds-chic--violet { color: #c084fc; }
+.ds-chic--teal { color: #2dd4bf; }
+.ds-chic--rose { color: #f472b6; }
+.ds-chic--slate { color: #a2a4ac; }
+
+/* ─── What a composer bar gives up, by the composer's own width ─────────── */
+/* The composer is the container its bar folds against (redesign-3.md, 1.3), as the header is: under a composer of
+   588 the send-key toggle goes, under 502 (a panel under 520) the context meter. The chat's own pieces (the pills'
+   short labels) fold in the chat's stylesheet by the same container. Voice, Stop and Send never move.
+   A container query measures the content box: the composer less its 1 borders and 8 padding, 18 narrower. So each
+   width C is written C − 19 (as the header's ds-ph folds subtract its padding): under 588 is (max-width: 569px). */
+
+.ds-composer { container: cc-bar / inline-size; }
+@container cc-bar (max-width: 569px) { .ds-composer__bar > .ds-keys-tg { display: none; } }
+@container cc-bar (max-width: 483px) { .ds-composer__bar > .ds-ctx { display: none; } }
+
 /* ─── Phone (under 640): panels lose their frame, headers are 48 with a 15 title, and every tool but "…" and Close
    is in the panel's sheet ─── */
 
@@ -807,6 +1042,8 @@
   .ds-ph { height: var(--h-row); }
   .ds-ph__title { font-size: 15px; }
   .ds-ph__tool { display: none; }
+  /* A two-line row is 56 on the phone. */
+  .ds-row--2 { height: 56px; }
 }
 
 /* ─── Touch: controls keep their size and get a 44 px hit area ──────────── */
@@ -823,7 +1060,7 @@
 .ds-composer__bar { --ds-reach: 3px; --ds-area-top: 0px; --ds-area-shift: 0px; }
 @media (pointer: coarse) {
   .ds-btn::before, .ds-ib::before, .ds-pill--select::before, .ds-pill--plan:is(button)::before, .ds-seg__item::before, .ds-tab::before, .ds-kbd:is(button)::before, .ds-row--click.ds-row--sm::before, .ds-switch::before,
-  .ds-meters::before, .ds-chip::before, .ds-conn::before {
+  .ds-meters::before, .ds-chip::before, .ds-conn::before, .ds-keys-tg::before, .ds-wait::before {
     content: ""; position: absolute; left: 50%; top: var(--ds-area-top, 50%); transform: translate(-50%, var(--ds-area-shift, -50%));
     width: min(max(100%, 44px), calc(100% + 2 * var(--ds-reach, 8px))); height: max(100%, 44px);
   }
@@ -871,6 +1108,8 @@
   .ds-ring.is-open { animation: none; }
   .ds-ring__slot { transition: none; }
   .ds-reconn.is-busy::before { animation: none; width: 100%; }
+  .ds-pop.is-open { animation-name: ds-fade; }
+  .ds-pop--sheet.is-open { animation-name: ds-fade; }
 }
 .ds-still .ds-dot.is-live { animation: none; }
 .ds-still .ds-spin { animation: none; }
@@ -883,6 +1122,8 @@
 .ds-still .ds-ring.is-open { animation: none; }
 .ds-still .ds-ring__slot { transition: none; }
 .ds-still .ds-reconn.is-busy::before { animation: none; width: 100%; }
+.ds-still .ds-pop.is-open { animation-name: ds-fade; }
+.ds-still .ds-pop--sheet.is-open { animation-name: ds-fade; }
 
 /* ─── Hidden means hidden ───────────────────────────────────────────────── */
 /* Most components set their own display, which outranks the browser's own [hidden] rule, so the hidden attribute

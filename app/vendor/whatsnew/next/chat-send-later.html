@@ -1,0 +1,38 @@
+<div class="wna a-c3l">
+  <div class="mn">
+    <div class="h">Send later</div>
+    <div class="i hl"><span>In 1 hour</span><span class="t">16:42</span></div>
+    <div class="i"><span>Tonight</span><span class="t">22:00</span></div>
+    <div class="i"><span>Tomorrow morning</span><span class="t">09:00</span></div>
+    <div class="i"><span>Pick a date and time&hellip;</span></div>
+    <div class="s"></div>
+    <div class="i"><span>When this turn ends</span></div>
+    <div class="i"><span>When the usage limit resets</span></div>
+  </div>
+  <div class="cp">
+    <div class="rw"><span class="ck"></span><span class="t">16:42</span><span class="x">Run the full test suite again</span></div>
+    <div class="fd">Message Claude</div>
+    <div class="br"><span class="sp"></span><span class="sd"><u></u><b></b></span></div>
+  </div>
+  <style>
+    .a-c3l{position:absolute;inset:0;font-family:system-ui,sans-serif;color:var(--text-primary);font-size:12px;background:var(--bg-primary)}
+    .a-c3l .mn{position:absolute;right:110px;top:14px;width:240px;padding:6px;border:1px solid var(--border);border-radius:12px;background:var(--bg-tertiary);opacity:1;animation:ac3lM 6s both}
+    .a-c3l .h{font-weight:500;padding:4px 8px 4px}
+    .a-c3l .i{display:flex;justify-content:space-between;padding:6px 8px;border-radius:6px}
+    .a-c3l .hl{animation:ac3lH 6s both}
+    .a-c3l .t{font-family:var(--mono);color:var(--text-muted)}
+    .a-c3l .s{height:1px;margin:3px 0;background:var(--border)}
+    .a-c3l .cp{position:absolute;left:110px;right:110px;bottom:20px;padding:8px;border:1px solid var(--border);border-radius:12px;background:var(--bg-tertiary)}
+    .a-c3l .rw{display:flex;align-items:center;gap:8px;height:28px;padding:0 8px;margin-bottom:6px;border:1px dashed var(--border);border-radius:8px;opacity:1;animation:ac3lR 6s both}
+    .a-c3l .ck{width:10px;height:10px;border:1.5px solid var(--text-muted);border-radius:50%}
+    .a-c3l .x{color:var(--text-secondary)}
+    .a-c3l .fd{height:22px;color:var(--text-muted)}
+    .a-c3l .br{display:flex}.a-c3l .sp{flex:1}
+    .a-c3l .sd{display:flex;width:56px;height:26px;border-radius:8px;overflow:hidden;background:var(--text-primary)}.a-c3l .sd u{flex:1}.a-c3l .sd b{width:18px;border-left:1px solid rgba(0,0,0,.2)}
+    @keyframes ac3lM{0%,8%{opacity:0;transform:translateY(4px)}16%,100%{opacity:1;transform:none}}
+    @keyframes ac3lH{0%,40%{background:transparent}48%,100%{background:var(--bg-hover)}}
+    @keyframes ac3lR{0%,66%{opacity:0}76%,100%{opacity:1}}
+    /* Plays once and stays on its last frame; with reduced motion it starts there. */
+    @media (prefers-reduced-motion:reduce){.a-c3l .mn,.a-c3l .hl,.a-c3l .rw{animation:none}}
+  </style>
+</div>

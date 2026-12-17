@@ -217,6 +217,8 @@ class SecretLockTest {
         compose.setContent {
             CrundiTheme { CompositionLocalProvider(LocalAppServices provides services(t, setOf("chat-secret-preauth")), LocalPinKeeper provides k) { ChatSecretsRoute(CrundiClient(t), "c1", emptyList()) {} } }
         }
+        // The popover lists what is pre-authorised; "Pre-authorise a secret" opens the form in it (3.7.3).
+        compose.onNodeWithText("Pre-authorise a secret").performClick()
         compose.waitUntil(5000) { compose.onAllNodesWithText("DEPLOY").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("DEPLOY").performClick()
         compose.waitUntil(5000) { compose.onAllNodes(hasTestTag("pin-fingerprint")).fetchSemanticsNodes().isNotEmpty() }

@@ -73,13 +73,7 @@ class ChatsScreens : ScreenshotTest() {
         ChatScreen(ChatUi(chat(0), draft = "/"), noChat)
     }
 
-    @Test fun chatMode() = snap("chats-chat-mode") {
-        ChatScreen(ChatUi(chat(0), sheet = ChatSheet.Mode), noChat)
-    }
-
-    @Test fun chatModel() = snap("chats-chat-model") {
-        ChatScreen(ChatUi(chat(0), sheet = ChatSheet.Model), noChat)
-    }
+    // The permission mode and the model are the composer's menus now: ComposerScreens (chat3-modes, chat3-model).
 
     @Test fun chatMenu() = snap("chats-chat-menu") {
         ChatScreen(ChatUi(chat(0), pane = state.chats("crundi").first(), sheet = ChatSheet.Menu), noChat)

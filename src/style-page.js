@@ -282,14 +282,17 @@ const pageMath = Object.create(Math);
 pageMath.random = () => { seed += 1; return (seed * 0.6180339887498949) % 1; };
 
 let sharedScript = null;
-/** CrundiDS as the page would have it, loaded once into a stand-in page. */
-function crundiDS() {
-  if (sharedScript) return sharedScript;
+let sharedWindow = null;
+/** CrundiDS as the page would have it, loaded once into a stand-in page. icons: the set it draws from (window.CRUNDI_ICONS). */
+function crundiDS(icons) {
+  if (sharedScript) { if (icons) sharedWindow.CRUNDI_ICONS = icons; return sharedScript; }
   const doc = { addEventListener() {}, removeEventListener() {}, createElement: (t) => new StyleNode(t), documentElement: new StyleNode('html'), body: new StyleNode('body') };
   const win = { addEventListener() {}, removeEventListener() {}, matchMedia: () => ({ matches: false }), setTimeout: () => 0, clearTimeout() {} };
   const file = join(dirname(fileURLToPath(import.meta.url)), '..', 'app', 'vendor', 'crundi-ds.js');
-  vm.runInContext(readFileSync(file, 'utf8'), vm.createContext({ window: win, document: doc, Date, Math: pageMath, Number, String, Array, Object, Promise, isFinite }), { filename: 'crundi-ds.js' });
+  vm.runInContext(readFileSync(file, 'utf8'), vm.createContext({ window: win, document: doc, Date, Math: pageMath, Number, String, Array, Object, Promise, isFinite, Uint32Array }), { filename: 'crundi-ds.js' });
   sharedScript = win.CrundiDS;
+  sharedWindow = win;
+  if (icons) win.CRUNDI_ICONS = icons;
   return sharedScript;
 }
 
@@ -411,14 +414,15 @@ export function getStylePageHtml({ rootCss, dsCss, icons, tag, version = '' }) {
     '<label class="' + cls('ds-field', state) + '">' + (ic ? I(ic) : '')
     + '<input class="ds-field__input" type="text"' + attr({ value: value || false, placeholder, 'aria-label': label, disabled, 'aria-invalid': invalid ? 'true' : false }) + '>'
     + (tool ? ib('x', 'Clear', { row: true, disabled }) : '') + (key ? kbd(key) : '') + '</label>';
-  // The bar as the document orders it, without the context meter and the send-key hint (phase 3's own pieces).
+  // The bar as the document orders it: Attach, the two pills, the context meter, then the send-key toggle, Voice and Send.
+  // What it gives up by its own width is ds.css's and this page's (the composer is the container, cc-bar).
   // menus: the two pills open their menus (the live example); elsewhere they are specimens.
   const composer = ({ state = '', disabled = false, placeholder = 'Message Claude', menus = false } = {}) =>
     '<div class="' + cls('ds-composer', state) + '"><textarea class="ds-composer__text" rows="1"' + attr({ placeholder, 'aria-label': 'Message', disabled }) + '></textarea>'
     + '<div class="ds-composer__bar">' + ib('paperclip', 'Attach', { disabled })
     + selPill('Manual', { disabled, short: 'Ask', more: { title: 'Permission mode', 'aria-label': 'Permission mode: Manual', ...(menus ? { 'data-ds-menu': 'dsp-menu-perm' } : {}) } })
     + selPill('Opus', { disabled, ic: '', ver: '5.5', more: { title: 'Model', 'aria-label': 'Model: Opus 5.5', ...(menus ? { 'data-ds-menu': 'dsp-menu-model' } : {}) } })
-    + '<span class="dsp-grow"></span>' + ib('mic', 'Voice input', { disabled }) + split({ disabled }) + '</div></div>';
+    + ctxHtml(CTX) + '<span class="dsp-grow"></span>' + keysTg({ disabled }) + ib('mic', 'Voice input', { disabled }) + split({ disabled }) + '</div></div>';
   const kbd = (t, { button = false, state = '', disabled = false } = {}) =>
     button ? '<button type="button" class="' + cls('ds-kbd', state) + '"' + attr({ disabled }) + '>' + esc(t) + '</button>' : '<kbd class="ds-kbd">' + esc(t) + '</kbd>';
   const drawnSwitch = '<span class="ds-switch" aria-hidden="true"><span class="ds-switch__knob"></span></span>';
@@ -442,7 +446,7 @@ export function getStylePageHtml({ rootCss, dsCss, icons, tag, version = '' }) {
     + mi({ title: 'Bypass checks', desc: bypassOff ? 'This server cannot switch to it in a running chat' : 'Claude never pauses, even for unsafe actions', right: kbd('6'), role: 'menuitemradio', off: bypassOff, state: states.f });
   // A menu's one-line description has no full stop, like every single line of the interface; the same menu
   // carries the same title and description wherever it is drawn (in place, live, still).
-  const PERM = { label: 'Permission mode', title: 'Permission mode', desc: 'What Claude may do without asking' };
+  const PERM = { label: 'Permission mode', title: 'Permission mode', desc: 'How Claude asks before it acts' };
   const LATER = { label: 'Send later', title: 'Send later', desc: 'The message waits above the field until then' };
   // The model menu, after Claude's own Model sheet (docs/design-system.md, Chat panel): the plan's models in
   // Claude's order and words, then Effort with its level, then Ultracode with a switch. A sample: phase 3 builds it.
@@ -454,6 +458,7 @@ export function getStylePageHtml({ rootCss, dsCss, icons, tag, version = '' }) {
     + '<div class="ds-menu__sep" role="separator"></div>'
     + mi({ title: 'Effort', right: '<span class="ds-mi__value">High' + I('chevron-right') + '</span>' })
     + mi({ title: 'Ultracode', desc: 'For big tasks. Not available on older models.', sw: false })
+    + mi({ title: 'Auto-compact', desc: 'From the next start', right: '<span class="ds-mi__value">Auto' + I('chevron-right') + '</span>' })
     // What a change costs, said before it is made; shown only when the chat has a conversation to re-read.
     + '<div class="ds-menu__sep" role="separator"></div><div class="ds-menu__note">Changing the model re-reads the whole conversation once (<span class="ds-mono">272.2k</span> tokens)</div>';
   // No item of this menu can be ticked, so none has the tick column or a lead icon: the titles line up.
@@ -470,7 +475,7 @@ export function getStylePageHtml({ rootCss, dsCss, icons, tag, version = '' }) {
     '<button type="button" class="' + cls('ds-switch', state) + '" role="switch"' + attr({ 'aria-checked': on ? 'true' : 'false', 'aria-label': label, disabled, 'data-ds-demo': demo ? true : false }) + '><span class="ds-switch__knob"></span></button>';
   // on: true or false makes the row a switch: the row is the control and the switch in it is drawn.
   const sheetRow = (ic, label, { right = '', danger = false, state = '', disabled = false, on = null, demo = false } = {}) =>
-    '<button type="button" class="' + cls('ds-sheet__row', danger && 'ds-sheet__row--danger', state) + '"' + attr({ disabled, role: on === null ? false : 'switch', 'aria-checked': on === null ? false : (on ? 'true' : 'false'), 'data-ds-demo': demo ? true : false }) + '>'
+    '<button type="button" class="' + cls('ds-sheet__row', danger && 'ds-sheet__row--danger', on !== null && 'ds-sheet__row--switch', state) + '"' + attr({ disabled, role: on === null ? false : 'switch', 'aria-checked': on === null ? false : (on ? 'true' : 'false'), 'data-ds-demo': demo ? true : false }) + '>'
     + I(ic) + '<span>' + esc(label) + '</span>' + (on === null ? right : drawnSwitch) + '</button>';
   const sheetValue = (t, go = true) => '<span class="ds-sheet__value">' + (t ? '<span class="ds-mono">' + esc(t) + '</span>' : '') + (go ? I('chevron-right') : '') + '</span>';
   const sheet = ({ id = '', floating = false } = {}) =>
@@ -479,6 +484,8 @@ export function getStylePageHtml({ rootCss, dsCss, icons, tag, version = '' }) {
     + '<div class="ds-sheet__grab"></div><div class="ds-sheet__title" id="' + esc((id || 'dsp-sheet-static') + '-t') + '">Crundi wrap, wake</div><div class="ds-sheet__info">Runs on this server</div>'
     + sheetRow('key', 'Secrets for this chat', { right: sheetValue('2') })
     + sheetRow('pin', 'Pin to the workbench', { on: true, demo: true })
+    // A plain row with a second line (ds-sheet__t, __sub): the chat's "Copy session id" with its cost (phase 3).
+    + '<button type="button" class="ds-sheet__row">' + I('copy') + '<span class="ds-sheet__t"><span>Copy session id</span><span class="ds-sheet__sub">$0.4210 so far</span></span>' + sheetValue('5eed0000', false) + '</button>'
     + sheetRow('maximize', 'Full screen')
     + sheetRow('clock', 'Scheduled messages', { right: sheetValue('1') })
     + sheetRow('x', 'Close panel', { danger: true })
@@ -562,6 +569,14 @@ export function getStylePageHtml({ rootCss, dsCss, icons, tag, version = '' }) {
   const chip = (title, { dotKind = '', on = false, state = '', disabled = false } = {}) =>
     '<button type="button" class="' + cls('ds-chip', state) + '" role="tab"' + attr({ 'aria-selected': on ? 'true' : 'false', disabled }) + '>'
     + (dotKind ? '<span class="' + cls('ds-dot', 'ds-dot--' + dotKind, 'ds-chip__dot') + '" aria-hidden="true"></span>' : '') + '<span class="ds-chip__t">' + esc(title) + '</span></button>';
+  // The phone's shown chip (owner's try, phase 3): its panel's "…" and close at its end; a word or a timer.
+  const toolChip = (title, { dotKind = '', word = '', time = '', armed = false, mark = false } = {}) =>
+    '<div class="ds-chip ds-chip--tools" role="tab" tabindex="0" aria-selected="true" title="' + esc(title) + '">'
+    + (dotKind ? '<span class="' + cls('ds-dot', 'ds-dot--' + dotKind, 'ds-chip__dot') + '" aria-hidden="true"></span>' : '') + '<span class="ds-chip__t">' + esc(word || title) + '</span>'
+    + (mark && !word ? '<span class="ds-chip__mark" title="You named this. Claude will not rename it." aria-label="You named this. Claude will not rename it.">' + I('pencil') + '</span>' : '')
+    + (time ? '<span class="ds-chip__time" aria-live="off">' + esc(time) + '</span>' : '')
+    + '<span class="ds-chip__tools"><button type="button" class="ds-ib ds-ib--row ds-chip__ib" title="More" aria-label="More">' + I('more') + '</button>'
+    + '<button type="button" class="' + cls('ds-ib', 'ds-ib--row', 'ds-chip__ib', 'ds-chip__x', armed ? 'is-armed' : '') + '" title="' + (armed ? 'Tap again to close' : 'Close chat') + '" aria-label="Close chat">' + (armed ? 'Sure?' : I('x')) + '</button></span></div>';
   const strip = (inner, label = 'Open panels') => '<div class="ds-strip" role="tablist" aria-label="' + esc(label) + '">' + inner + '</div>';
   const navIt = (ic0, label, { current = false, count = '', state = '' } = {}) =>
     '<button type="button" class="' + cls('ds-nav__it', state) + '"' + attr({ 'aria-current': current ? 'page' : false }) + '>' + I(ic0) + esc(label)
@@ -671,12 +686,14 @@ export function getStylePageHtml({ rootCss, dsCss, icons, tag, version = '' }) {
       + '<p class="dsp-note">Today\'s words and colours: planning sky (--cru-listen, the old --sky\'s successor) while Claude works one out; then Plan, proposed --warn, executing --ok, sent back --t3. A plan to read is a button that opens it.</p>'
       + live('Live: "Aa" opens the text size, "…" the panel\'s menu; Tab reaches every tool', panel(560, ph({ ...TERM, tools: [textSize('dsp-menu-size')], foldMenu: 'dsp-menu-panel' }))), { wide: true, id: 'c-panel' }),
 
-    block('Open-panels strip and chip', 'ds-strip; ds-chip, __dot, __t', 'The phone\'s strip, 44, under the top bar: a chip per open panel, 32 high, at most 180 wide, the shown one selected. It scrolls sideways with no scrollbar.',
+    block('Open-panels strip and chip', 'ds-strip; ds-chip, --tools, __dot, __t, __mark, __time, __tools, __x', 'The phone\'s strip, 44, under the top bar: a chip per open panel, 32 high, at most 180 wide, the shown one selected. It scrolls sideways with no scrollbar.',
       grid(['Rest', 'Hover', 'Focus', 'Pressed', 'Selected', 'Disabled'], [
         ['With dot', chip('npm run dev', { dotKind: 'idle' }), chip('npm run dev', { dotKind: 'idle', state: S.hover }), chip('npm run dev', { dotKind: 'idle', state: S.focus }), chip('npm run dev', { dotKind: 'idle', state: S.active }), chip('npm run dev', { dotKind: 'idle', on: true }), chip('npm run dev', { dotKind: 'idle', disabled: true })],
         ['Title only', chip('Files'), chip('Files', { state: S.hover }), chip('Files', { state: S.focus }), chip('Files', { state: S.active }), chip('Files', { on: true }), chip('Files', { disabled: true })],
         ['Long title', chip('Fix the reconnect loop in the relay', { dotKind: 'ok', on: true })],
+        ['Shown, phone', toolChip('Fix the parser', { dotKind: 'ok', time: '0:42', mark: true }), toolChip('Fix the parser', { dotKind: 'warn', word: 'Needs input' }), toolChip('Fix the parser', { dotKind: 'ok', armed: true })],
       ], 88)
+      + '<p class="dsp-note">On the phone, when its panel is alone on screen (the only one of its column, or of the stack), the shown chip carries its panel\'s "…" and close (that panel has no header row) and the header\'s "You named this" pencil; two or more on screen at once keep their headers and plain chips: "Needs input" or "Waiting" in place of its title while it waits, a working panel\'s timer after it, the close asking "Sure?" for 3 s. A long press lifts a chip to reorder (its place at .4); anything held 600 ms over another chip shows that panel.</p>'
       + live('Live: more chips than fit, at a phone\'s width', '<div class="dsp-w390 dsp-box">' + strip(chip('Fix the reconnect loop', { dotKind: 'ok', on: true }) + chip('npm run dev', { dotKind: 'idle' }) + chip('Files') + chip('Kanban') + chip('Notes') + chip('Git')) + '</div>'), { wide: true, id: 'c-strip' }),
 
     block('Bottom bar', 'ds-nav, __it, __n', 'The phone\'s bar, 60 above the safe area: five equal items, icon 20 over an 11 label; the current one --t1; the Inbox count at its icon\'s top right.',
@@ -728,9 +745,135 @@ export function getStylePageHtml({ rootCss, dsCss, icons, tag, version = '' }) {
     block('Markdown words', 'ds-md, __path', 'Claude\'s words drawn as Markdown outside a chat: Ask on the side\'s answer, on the workbench and the compact page alike (CrundiChat.md, then ds-md). A file path is plain code here (it opens nothing outside the chat).',
       '<div class="ds-md" style="max-width:520px;font-size:14px;line-height:1.6;color:var(--t1)"><h3>The plan</h3><p>It is answered from the conversation so far, with <code>git status</code> and a <a href="#c-md">link</a>.</p><ul><li>One point</li><li>Another, in <span class="ds-md__path">src/webapp.js</span></li></ul><blockquote>A quoted line</blockquote><hr><pre><code>npm run check</code></pre></div>', { wide: true, id: 'c-md' }),
   ].join('\n      ');
+  // ─── Phase 3: the chat panel's components (docs/build/redesign-3.md, 1.1) ───
+  // Drawn as the screens draw them; the context meter, the chat icons and the pull hint by CrundiDS itself.
+  const DS3 = crundiDS(icons);
+  const ctxHtml = (o) => { const el = new StyleNode('span'); DS3.ctx(el, o); return el.html(); };
+  const CTX = { tokens: 136000, window: 1000000, compactAt: 400000 };
+  // A two-line row: the open part (status, name over what it is doing, time, chevron) and its own Dismiss beside it.
+  const row2 = ({ st = 'ok', label = 'Running', name, sub, time, state = '', dismiss = true, live = false } = {}) =>
+    '<div class="ds-row ds-row--2"><button type="button" class="' + cls('ds-row__main', state) + '"><span class="ds-row__st">' + dot(st, { label, live }) + '</span>'
+    + '<span class="ds-row__name">' + esc(name) + '</span><span class="ds-row__sub">' + esc(sub) + '</span><span class="ds-row__time">' + esc(time) + '</span>' + I('chevron-right', 'ds-row__chev') + '</button>'
+    + (dismiss ? ib('x', 'Dismiss', { row: true }) : '') + '</div>';
+  const AGENTS = [
+    { st: 'ok', label: 'Running', name: 'Find where titles are saved', sub: 'Explore · Read src/sessions/titles.js', time: '0:38' },
+    { st: 'ok', label: 'Running', name: 'Check the PC client', sub: 'general-purpose · Grep longTitle', time: '0:21' },
+    { st: 'idle', label: 'Finished', name: 'List the tests on titles', sub: 'Explore · finished · 12.4k tokens', time: '1:12' },
+    { st: 'bad', label: 'Failed', name: 'Run the PC client\'s tests', sub: 'general-purpose · failed · 9.8k tokens', time: '0:54' },
+  ];
+  // The Agents popover: a dialog with the menu's surface, its head action, two-line rows and a closing line.
+  const agentsPop = ({ id = 'dsp-pop-static', floating = false, sheet: asSheet = false, live = false } = {}) =>
+    '<div class="' + cls(floating && 'ds', 'ds-pop', asSheet && 'ds-pop--sheet', !floating && 'is-open') + '" role="dialog"' + attr({ id: floating ? id : false, 'aria-labelledby': id + '-t', hidden: floating }) + '>'
+    + '<div class="ds-pop__head"><div class="ds-pop__title" id="' + esc(id + '-t') + '">Agents</div><div class="ds-pop__desc">2 running, 2 finished</div>'
+    + '<button type="button" class="ds-btn ds-btn--ghost ds-btn--sm ds-pop__act">Dismiss all</button></div>'
+    + '<div class="ds-pop__body">' + AGENTS.map((a) => row2({ ...a, live: live && a.st === 'ok' })).join('') + '</div>'
+    + '<div class="ds-menu__sep" role="separator"></div><div class="ds-pop__note">A finished agent leaves this list after 5 minutes. Its transcript stays on its Agent row in the chat.</div></div>';
+  const agentsBtn = (extra = {}) => '<button type="button" class="ds-ib ds-ib--count" aria-haspopup="dialog" aria-expanded="false" title="4 agents, 2 running" aria-label="Agents: 4, 2 running"' + attr(extra) + '>'
+    + I('network') + '<span class="ds-ib__n ds-mono">4</span>' + dot('ok') + '</button>';
+  // A sheet row with a description and the tick column (the permission mode and model sheets on a phone). With an
+  // icon (the permission mode's rows, Issue 2 of the owner's try) the icon leads and the tick ends the row.
+  const row2s = ({ title, desc = '', on = false, off = false, state = '', role = 'menuitemradio', right = '', icon = '' } = {}) =>
+    '<button type="button" class="' + cls('ds-sheet__row', desc && 'ds-sheet__row--2', state) + '"' + attr({ role, 'aria-checked': role !== 'menuitem' ? (on ? 'true' : 'false') : false, 'aria-disabled': off ? 'true' : false }) + '>'
+    + (icon ? I(icon) : I('check', 'ds-sheet__tick')) + '<span class="ds-sheet__body"><span>' + esc(title) + '</span>' + (desc ? '<span class="ds-sheet__desc">' + esc(desc) + '</span>' : '') + '</span>' + right
+    + (icon ? I('check', 'ds-sheet__tick') : '') + '</button>';
+  const modeSheet = ({ id = 'dsp-sheet-mode', floating = false } = {}) =>
+    '<div class="' + cls(floating ? 'ds ds-scrim' : 'ds-scrim is-open') + '"' + attr({ hidden: floating }) + '></div>'
+    + '<div class="' + cls(floating ? 'ds ds-sheet' : 'ds-sheet is-open') + '" role="dialog" aria-modal="true"' + attr({ id: floating ? id : false, 'aria-labelledby': id + '-t', hidden: floating }) + '>'
+    + '<div class="ds-sheet__grab"></div><div class="ds-sheet__title" id="' + esc(id + '-t') + '">Permission mode</div><div class="ds-sheet__info">How Claude asks before it acts</div>'
+    + '<div role="menu" aria-label="Permission mode"' + attr({ 'data-ds-demo': floating }) + '>'
+    + row2s({ title: 'Manual', desc: 'Asks before edits and most commands', on: true, icon: 'shield' })
+    + row2s({ title: 'Accept edits', desc: 'Edits and deletes project files without asking', icon: 'pencil' })
+    + row2s({ title: 'Plan', desc: 'Explores and presents a plan before editing', icon: 'list' })
+    + row2s({ title: 'Auto', desc: 'Runs what it judges lower-risk, blocks the rest, rarely asks', icon: 'zap' })
+    + row2s({ title: 'Don\'t ask', desc: 'Never asks. Anything not already allowed is refused.', icon: 'slash' })
+    + '<div class="ds-sheet__sep" role="separator"></div>'
+    + row2s({ title: 'Bypass checks', desc: 'Claude Code refuses it while Crundi runs as root', off: true, icon: 'shield-alert' })
+    + '<div class="ds-sheet__sep" role="separator"></div>'
+    + row2s({ title: 'Use as default for new chats', desc: 'New chats start in Manual', role: 'menuitemcheckbox', icon: 'star' })
+    + '</div><div class="ds-sheet__note">The mode changes at once, also while Claude works.</div></div>';
+  const keysTg = ({ keys = ['Enter'], state = '', disabled = false, pressed = true } = {}) =>
+    '<button type="button" class="' + cls('ds-keys-tg', state) + '"' + attr({ 'aria-pressed': pressed ? 'true' : 'false', title: pressed ? 'Click for Ctrl Enter' : 'Click for Enter', disabled }) + '>'
+    + keys.map((k) => '<kbd class="ds-kbd">' + esc(k) + '</kbd>').join('') + 'sends</button>';
+  const wait = (words, { state = '' } = {}) =>
+    '<button type="button" class="' + cls('ds-wait', state) + '"><span class="ds-wait__ring">' + dot('warn') + '</span><span class="ds-wait__words">' + words + '</span></button>';
+  const alertLine = ({ text, retry = true, demo = false } = {}) =>
+    '<div class="ds-alert" role="alert"' + attr({ 'data-ds-demo': demo }) + '>' + I('alert-triangle', 'ds-alert__ic') + '<span class="ds-alert__t">' + esc(text) + '</span>'
+    + (retry ? '<button type="button" class="ds-btn ds-btn--sm ds-alert__act">Retry</button>' : '')
+    + '<button type="button" class="ds-ib ds-ib--row ds-alert__x" title="Dismiss" aria-label="Dismiss">' + I('x') + '</button></div>';
+  const pull = (p) => DS3.pullHint().replace('class="ds-pull"', 'class="ds-pull" style="--ds-pull: ' + p + '"');
+  const rec = ({ t = '0:07', levels = [0.4, 0.9, 0.6, 1, 0.5], words = 'Make the jump list remember the last' } = {}) =>
+    '<div class="ds-composer"><div class="ds-rec"><span class="ds-rec__dot" aria-hidden="true"></span><span class="ds-rec__t">' + esc(t) + '</span>'
+    + '<span class="ds-rec__wave" aria-hidden="true">' + levels.map((l) => '<span class="ds-rec__bar" style="--ds-lv: ' + l + '"></span>').join('') + '</span>'
+    + '<span class="ds-rec__words">' + esc(words) + '</span>' + btn('Cancel', { v: 'ghost', sm: true }) + btn('Done', { sm: true }) + '</div></div>';
+  const chatHead = (name, title) => '<div class="ds-ph"><span class="ds-ph__ic" title="Drag to move">' + DS3.chatIcon({ name }, 15) + '</span><button type="button" class="ds-ph__title" title="Rename">' + esc(title) + '</button>'
+    + '<span class="ds-ph__kind">Chat</span><span class="ds-ph__state">' + dot('ok') + 'Working <span class="ds-mono">0:42</span></span><span class="ds-ph__sp"></span></div>';
+
+  const chatBlocks = [
+    block('Two-line row', 'ds-row--2, ds-row__main, __st, __name, __sub, __time, __chev', 'A list\'s row in a popover or a sheet: one button opens it (status, name over what it is doing, time, chevron), and its own Dismiss sits beside it. 48 high, 56 on the phone; only the open part hovers.',
+      grid(['Rest', 'Hover', 'Focus', 'Pressed'], [
+        ['Running', ...['', S.hover, S.focus, S.active].map((st) => '<span class="dsp-w320">' + row2({ ...AGENTS[0], state: st }) + '</span>')],
+        ['Finished', '<span class="dsp-w320">' + row2(AGENTS[2]) + '</span>'],
+        ['Failed', '<span class="dsp-w320">' + row2(AGENTS[3]) + '</span>'],
+        ['No action', '<span class="dsp-w320">' + row2({ ...AGENTS[2], dismiss: false }) + '</span>'],
+      ], 72), { wide: true, id: 'c-row2' }),
+    block('Popover', 'ds-pop, __head, __title, __desc, __act, __body, __note; ds-pop--sheet', 'A dialog with the menu\'s surface, for a list of buttons (Agents, Commands, Secrets for this chat). Tab moves through it and stays in it; Esc or a press outside closes it and focus goes back to the button. On a phone the same parts open as a bottom sheet.',
+      '<div class="dsp-pairrow"><div class="dsp-static" inert>' + agentsPop() + '</div>'
+      + '<div class="dsp-frame" inert><div class="dsp-frame__bg">On a phone it is a sheet: the same head, rows and closing line, over the scrim.</div><div class="ds-scrim is-open"></div>' + agentsPop({ id: 'dsp-pop-phone', sheet: true }) + '</div></div>'
+      + live('Live: the header\'s Agents button opens it (a sheet at this page\'s phone width)', agentsBtn({ 'data-ds-pop': 'dsp-pop-agents' })), { wide: true, id: 'c-pop' }),
+    block('Sheet row with a description, and the sheet\'s separator, group label and closing note', 'ds-sheet__row--2, __body, __desc, __tick; ds-sheet__sep, __grp, __note', 'The menu\'s items on a phone: a 16 tick column on every row or none, title 14/500 over its description (two lines at most), 56 high. The permission mode\'s rows lead with the mode\'s icon and end with the tick, and Use as default for new chats has the star (owner\'s try, Issue 2). An unavailable row stays, takes focus and says why.',
+      '<div class="dsp-pairrow"><div class="dsp-frame dsp-frame--tall" inert><div class="dsp-frame__bg">The composer\'s permission pill opens this sheet on a phone.</div>' + modeSheet() + '</div>'
+      + '<div class="dsp-fill">' + grid(['Rest', 'Hover or pressed', 'Focus', 'Selected', 'Unavailable'], [
+        ['Row', ...['', S.hover, S.focus].map((st) => '<span class="dsp-w280">' + row2s({ title: 'Accept edits', desc: 'Edits and deletes project files without asking', state: st, icon: 'pencil' }) + '</span>'),
+          '<span class="dsp-w280">' + row2s({ title: 'Manual', desc: 'Asks before edits and most commands', on: true, icon: 'shield' }) + '</span>',
+          '<span class="dsp-w280">' + row2s({ title: 'Bypass checks', desc: 'This server cannot switch to it in a running chat', off: true, icon: 'shield-alert' }) + '</span>'],
+        ['Use as default', '<span class="dsp-w280">' + row2s({ title: 'Use as default for new chats', desc: 'New chats start as Claude Code\'s own setting', role: 'menuitemcheckbox', icon: 'star' }) + '</span>', '', '', '<span class="dsp-w280">' + row2s({ title: 'Use as default for new chats', desc: 'New chats start in Manual', role: 'menuitemcheckbox', icon: 'star', on: true }) + '</span>'],
+        ['No description', '<span class="dsp-w280">' + row2s({ title: 'High' }) + '</span>', '', '', '<span class="dsp-w280">' + row2s({ title: 'Extra high', on: true }) + '</span>'],
+        ['Group label', '<span class="dsp-w280 dsp-surf2 dsp-col"><span class="ds-sheet__grp">This chat</span></span>'],
+        ['Closing note', '<span class="dsp-w280 dsp-surf2 dsp-col"><span class="ds-sheet__sep" role="separator"></span><span class="ds-sheet__note">Changing the model re-reads the whole conversation once (<span class="ds-mono">272.2k</span> tokens)</span></span>'],
+      ], 96) + '</div></div>'
+      + live('Live: the permission mode sheet; Tab stays inside, Esc or the scrim closes it', '<button type="button" class="ds-btn" data-ds-sheet="dsp-sheet-mode">' + I('shield') + 'Permission mode</button>'), { wide: true, id: 'c-sheetrow2' }),
+    block('Context meter', 'ds-ctx, --long, __bar, __fill, __tick, __v', 'Drawn by CrundiDS.ctx (here on the server). 40 × 4, the fill --t2, --warn past 100k, a tick at the auto-compact point; mono 12 --t3. In the phone sheet\'s Context row it is 48 and says the window too.',
+      grid(['In the composer bar', 'Its title'], [
+        ['Under 100k', ctxHtml({ tokens: 84200, window: 1000000, compactAt: 400000 }), '<span class="ds-t-meta">Context: 84.2k of 1M, auto-compact at 400k</span>'],
+        ['Past 100k', ctxHtml(CTX), '<span class="ds-t-meta">Context: 136.0k of 1M, auto-compact at 400k</span>'],
+        ['Near the window', ctxHtml({ tokens: 181500, window: 200000, compactAt: 167000 }), '<span class="ds-t-meta">Context: 181.5k of 200k, auto-compact at 167k</span>'],
+        ['No auto-compact point', ctxHtml({ tokens: 52300, window: 1000000 }), '<span class="ds-t-meta">Context: 52.3k of 1M</span>'],
+        ['No window known', ctxHtml({ tokens: 52300 }), '<span class="ds-t-meta">Context: 52.3k</span>'],
+        ['In a sheet row', '<span class="dsp-w280 dsp-surf2 dsp-col"><span class="ds-sheet__row" role="note">' + I('layers') + '<span>Context</span><span class="ds-sheet__value">' + ctxHtml({ ...CTX, long: true }) + '</span></span></span>'],
+      ], 128), { id: 'c-ctx' }),
+    block('Send-key toggle', 'ds-keys-tg', 'Keycaps and "sends": one button that switches Enter and Ctrl Enter (⌘ Enter on a Mac). 28 high, 12 --t3. It leaves a composer under 588 wide; then the "…" menu has it.',
+      grid(['Rest', 'Hover', 'Focus', 'Pressed', 'Disabled'], [
+        ['Enter', ...['', S.hover, S.focus, S.active].map((st) => keysTg({ state: st })), keysTg({ disabled: true })],
+        ['Ctrl Enter', ...['', S.hover, S.focus, S.active].map((st) => keysTg({ keys: ['Ctrl', 'Enter'], pressed: false, state: st })), keysTg({ keys: ['Ctrl', 'Enter'], pressed: false, disabled: true })],
+        ['On a Mac', keysTg({ keys: ['⌘', 'Enter'], pressed: false })],
+      ], 80) + live('Live', keysTg() + keysTg({ keys: ['Ctrl', 'Enter'], pressed: false })), { id: 'c-keys' }),
+    block('Wait line', 'ds-wait, __ring, __words', 'What the chat waits on, just above the composer, in the server\'s words. The amber dot in a ring, 14/500 --warn, one line; a press goes to the thing itself.',
+      grid(['Rest', 'Hover', 'Focus'], [
+        ['Permission', ...['', S.hover, S.focus].map((st) => '<span class="dsp-w320">' + wait('Waiting for you: allow <code>npm test</code>', { state: st }) + '</span>')],
+        ['Question', '<span class="dsp-w320">' + wait('Waiting for your answer: Which should I do first?') + '</span>'],
+        ['And more', '<span class="dsp-w320">' + wait('Waiting for you to approve the plan and 2 more') + '</span>'],
+        ['Too long', '<span class="dsp-w320">' + wait('Waiting for a background task: <code>npm run build -- --watch --mode production</code>') + '</span>'],
+        ['Limit', '<span class="dsp-w320">' + wait('Waiting for the usage limit: resumes at <code>14:00</code>') + '</span>'],
+      ], 80), { id: 'c-wait' }),
+    block('Alert line', 'ds-alert, __ic, __t, __act, __x', 'One row above the field: an upload that failed (with Retry), a message that did not go. Two lines at most. Dismiss, or a sideways drag of a finger over 80 px, puts it away.',
+      '<div class="dsp-col dsp-w400" inert>'
+      + alertLine({ text: 'Could not upload Screenshot.jpg: the server had a problem (520). Try again' })
+      + alertLine({ text: 'The message did not go: the server cannot be reached', retry: false })
+      + alertLine({ text: 'Could not upload Screenshot from the phone, 16 December 2026 at 09.41.22.jpg: the server cannot be reached. Check the connection and try again' })
+      + '</div>' + live('Live: Dismiss, or drag it sideways with a finger', '<span class="dsp-w400">' + alertLine({ text: 'Could not upload notes.txt: you are signed out. Sign in again', retry: false, demo: true }) + '</span>'), { id: 'c-alert' }),
+    block('Pull hint', 'ds-pull, __ring, __arcs, __trk, __arc, __t', 'Under the last message while a finger pulls up past it, on touch only: the ring fills with the pull (--ds-pull, 0 to 1) and opens the side question at 72 px. Drawn from the finger, never on a clock. CrundiDS.pullHint() gives the markup.',
+      grid(['Start', 'A third', 'Two thirds', 'Full'], [['Pull', pull(0), pull(0.33), pull(0.67), pull(1)]], 48), { id: 'c-pull' }),
+    block('Recorder', 'ds-rec, __dot, __t, __wave, __bar, __words', 'The field while voice listens: a still red dot, the time, five bars moved by the level (only when it changes), what was heard so far with its end in view, Cancel and Done. Done leaves the words in the field.',
+      '<div class="dsp-col dsp-w400" inert>' + rec() + rec({ t: '0:31', levels: [0.25, 0.25, 0.25, 0.25, 0.25], words: '' }) + rec({ t: '1:04', words: 'and when it opens again it should pick the same chat as before, not the first one in the list' }) + '</div>'
+      + '<p class="dsp-note">Speaking; silent (the bars rest at 4); a long take, its end in view.</p>', { id: 'c-rec' }),
+    block('Chat icon', 'ds-chic, --13, --15, --20; --indigo, --sky, --violet, --teal, --rose, --slate', 'Drawn by CrundiDS.chatIcon: a chat\'s own icon before its title, in the text\'s colour. 13 in a strip chip and the jump list, 15 in a panel header, 20 in the picker.',
+      grid(['13', '15', '20'], ['rocket', 'bug', 'flask', 'database', 'lightbulb', 'gamepad'].map((n) => [n, DS3.chatIcon({ name: n }, 13), DS3.chatIcon({ name: n }, 15), DS3.chatIcon({ name: n }, 20)]), 72)
+      + '<h3 class="dsp-sub">With its title</h3><div class="dsp-col" inert>' + panel(520, chatHead('rocket', 'Ship the 4.2 release')) + '<div class="dsp-w390 dsp-box">' + strip(chip('Ship the 4.2 release', { dotKind: 'ok', on: true }).replace('<span class="ds-chip__t">', DS3.chatIcon({ name: 'rocket' }, 13) + '<span class="ds-chip__t">') + chip('Fix the parser', { dotKind: 'warn' }).replace('<span class="ds-chip__t">', DS3.chatIcon({ name: 'bug' }, 13) + '<span class="ds-chip__t">')) + '</div></div>'
+      + '<h3 class="dsp-sub">Tints, only if colours are chosen (O8)</h3><div class="dsp-dots">' + ['indigo', 'sky', 'violet', 'teal', 'rose', 'slate'].map((c) => '<span class="dsp-dotl">' + DS3.chatIcon({ name: 'star', color: c }, 20) + c + '</span>').join('') + '</div>', { wide: true, id: 'c-chic' }),
+  ].join('\n      ');
   const sections = [
     ['colour', 'Colour'], ['type', 'Type'], ['spacing', 'Spacing'], ['radii', 'Radii'], ['elevation', 'Elevation'], ['motion', 'Motion'],
-    ['icons', 'Icons'], ['components', 'Components'], ['shell', 'Shell components'], ['reduced-motion', 'Reduced motion'], ['old-names', 'Old names in the scope'], ['decided', 'Decided in phase 1'], ['decided-2', 'Decided in phase 2'],
+    ['icons', 'Icons'], ['components', 'Components'], ['shell', 'Shell components'], ['chat', 'Chat components'], ['reduced-motion', 'Reduced motion'], ['old-names', 'Old names in the scope'], ['decided', 'Decided in phase 1'], ['decided-2', 'Decided in phase 2'],
   ];
 
   return `<!DOCTYPE html>
@@ -844,10 +987,14 @@ html { scrollbar-color: var(--bg3) var(--bg0); }
 /* the model pill is the one piece of the bar that may shrink: its name gives way with an ellipsis, last of all */
 .dsp-mp { flex: 0 1 auto; min-width: 36px; }
 .dsp-mn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dsp-static .ds-menu { position: static; display: inline-block; vertical-align: top; }
+.dsp-static .ds-menu, .dsp-static .ds-pop { position: static; display: inline-block; vertical-align: top; }
+.dsp-static .ds-pop { max-width: 100%; }
 .dsp-menus { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
 .dsp-frame { position: relative; width: 390px; max-width: 100%; height: 440px; border: 1px solid var(--line); border-radius: var(--r-panel); overflow: hidden; background: var(--bg0); }
-.dsp-frame .ds-scrim, .dsp-frame .ds-sheet { position: absolute; }
+.dsp-frame .ds-scrim, .dsp-frame .ds-sheet, .dsp-frame .ds-pop--sheet { position: absolute; }
+.dsp-frame--tall { height: 640px; }
+.dsp-col { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+.dsp-w640 { width: 640px; max-width: 100%; }
 .dsp-frame__bg { padding: 16px; color: var(--t2); font-size: 14px; line-height: 1.6; }
 .dsp-pairrow { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
 .dsp-pairrow > * { min-width: 0; max-width: 100%; }
@@ -858,7 +1005,7 @@ html { scrollbar-color: var(--bg3) var(--bg0); }
 .dsp-railsq { position: relative; display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: var(--bg1); border: 1px solid var(--line); font: 500 11px/1 var(--mono); color: var(--t2); }
 .dsp-railsq .ds-dot { position: absolute; right: -2px; bottom: -2px; }
 .dsp-dots--rail { margin-top: 16px; }
-.dsp-dotl .ic { width: 18px; height: 18px; color: var(--t2); }
+.dsp-dotl > .ic { width: 18px; height: 18px; color: var(--t2); }
 /* old names */
 .dsp-tablewrap { overflow-x: auto; }
 .dsp-table { width: 100%; min-width: 720px; border-collapse: collapse; font-size: 12px; }
@@ -1072,7 +1219,8 @@ html { scrollbar-color: var(--bg3) var(--bg0); }
         ['With a keycap', '<span class="dsp-w220">' + field({ ic: 'search', placeholder: 'Jump to', label: 'Jump to', key: 'Ctrl K' }) + '</span>', '', '<span class="dsp-w220">' + field({ ic: 'search', placeholder: 'Jump to', label: 'Jump to', key: 'Ctrl K', state: S.focus }) + '</span>'],
       ]) + live('Live: Tab from the text to its tool moves the ring from the box to the tool', '<span class="dsp-w320">' + field() + '</span><span class="dsp-w320">' + field({ tool: true, value: 'restart', label: 'Search again' }) + '</span>'), { wide: true, id: 'c-field' })}
 
-      ${block('Composer field', 'ds-composer, __text, __bar', 'Grows from 36 with its content up to 40% of the viewport, then scrolls. The bar holds the tools; phase 3 fills it. Disabled, the whole box is at 40% once, its tools with it.', grid(['Rest', 'Focus', 'Disabled'], [
+      ${block('Composer field', 'ds-composer, __text, __bar', 'Grows from 36 with its content up to 40% of the viewport, then scrolls. The bar holds the tools and gives some up by its own width: under 588 the send-key toggle, under 502 the context meter. Disabled, the whole box is at 40% once, its tools with it.', grid(['Rest', 'Focus', 'Disabled'], [
+        ['Wide', '<span class="dsp-w640 dsp-bleed">' + composer() + '</span>'],
         ['Chat', '<span class="dsp-w400 dsp-bleed">' + composer() + '</span>', '<span class="dsp-w400 dsp-bleed">' + composer({ state: S.focus }) + '</span>', '<span class="dsp-w400 dsp-bleed">' + composer({ disabled: true }) + '</span>'],
       ], 56) + live('Live: the pills open the permission mode and the model menu', '<span class="dsp-wfit dsp-bleed">' + composer({ menus: true }) + '</span>'), { wide: true, id: 'c-composer' })}
 
@@ -1091,7 +1239,7 @@ html { scrollbar-color: var(--bg3) var(--bg0); }
         '<div class="dsp-static dsp-menus" inert>'
         + menu(permItems(), PERM)
         + menu(laterItems(), LATER)
-        + menu(modelItems(), { label: 'Model', title: 'Model' })
+        + menu(modelItems(), { label: 'Model', title: 'Model', desc: 'Now: Opus 5.5, high effort' })
         + '</div>'
         + '<h3 class="dsp-sub">Item states</h3>'
         + grid(['Rest', 'Hover', 'Focus', 'Pressed', 'Selected', 'Unavailable'], [
@@ -1149,6 +1297,14 @@ html { scrollbar-color: var(--bg3) var(--bg0); }
     </div>
   </section>
 
+  <section class="dsp-sec" id="chat">
+    <h2>Chat components</h2>
+    <p class="dsp-lead">What the chat panel adds (phase 3): the two-line row, the popover, the sheet row with a description, the context meter, the send-key toggle, the wait line, the alert line, the pull hint, the recorder and the chat icon. The same numbers are Android's (ui/ds). At this page's phone width each shows its phone form.</p>
+    <div class="dsp-blocks">
+      ${chatBlocks}
+    </div>
+  </section>
+
   <section class="dsp-sec" id="reduced-motion">
     <h2>Reduced motion</h2>
     <p class="dsp-lead">Under the system's reduced-motion setting loops stop and rises go; fades and the switch's slide stay. Shown here with the class <span class="dsp-code">ds-still</span>, which does the same without the setting.</p>
@@ -1183,9 +1339,11 @@ html { scrollbar-color: var(--bg3) var(--bg0); }
 </main>
 ${menu(permItems(), { ...PERM, id: 'dsp-menu-perm', floating: true, demo: true })}
 ${menu(permItems({ bypassOff: true }), { ...PERM, id: 'dsp-menu-perm-off', floating: true, demo: true })}
-${menu(modelItems(), { id: 'dsp-menu-model', label: 'Model', title: 'Model', floating: true, demo: true })}
+${menu(modelItems(), { id: 'dsp-menu-model', label: 'Model', title: 'Model', desc: 'Now: Opus 5.5, high effort', floating: true, demo: true })}
 ${menu(laterItems(), { ...LATER, id: 'dsp-menu-later', floating: true })}
 ${sheet({ id: 'dsp-sheet', floating: true })}
+${agentsPop({ id: 'dsp-pop-agents', floating: true, live: true })}
+${modeSheet({ floating: true })}
 ${menu(mi({ title: 'A−', tick: false, right: '<span class="ds-mi__value ds-mono">12 px</span>' }) + mi({ title: 'A+', tick: false, right: '<span class="ds-mi__value ds-mono">14 px</span>' }) + '<div class="ds-menu__sep" role="separator"></div>' + mi({ title: 'Reset to 13 px', tick: false }), { id: 'dsp-menu-size', label: 'Text size', title: 'Text size', desc: '13 px', floating: true })}
 ${menu(mi({ title: 'Split right', tick: false }) + mi({ title: 'Split down', tick: false }) + mi({ title: 'Move left', tick: false }) + mi({ title: 'Move right', tick: false }) + '<div class="ds-menu__sep" role="separator"></div>' + mi({ title: 'Rename', tick: false }) + mi({ title: 'Let Claude name it', tick: false }) + '<div class="ds-menu__sep" role="separator"></div>' + mi({ title: 'Close terminal', tick: false, danger: true }), { id: 'dsp-menu-panel', label: 'Panel', title: 'npm run dev', floating: true })}
 <script src="/vendor/crundi-ds.js?v=${esc(tag('crundi-ds.js'))}"></script>
