@@ -45,7 +45,7 @@ Spec: `docs/design-system.md`. Mockup: `mockups/workbench-alt-controls.html`. Th
 
 Its own project once the redesign ships, not a phase of it (owner, 18 Dec): an editor in the PC client built from RSCode, with Crundi's compact layout beside it and Claude aware of the code you are looking at. Requirements: `docs/code-mode.md`; mockup: `mockups/code-mode.html`. It starts with a test build of the PC client on gpui-fast.
 
-Its later part, Cru on the PC (owner, 18 Dec): Cru sees the PC's screen, points, clicks and types, answers at once and speaks up on its own, after OpenAI's Skydive, with Freefall's MIT Rust clients for Windows and Linux as the bridge. PC client and PC install only. Requirements and research: `docs/cru-pc.md`.
+Its later part, Cru on the PC (owner, 18 Dec): Cru sees the PC's screen, points, clicks and types, answers at once and speaks up on its own, after OpenAI's Skydive, with Freefall's MIT Rust clients for Windows and Linux as the bridge. PC client and PC install only. Proactive like Claude Duet: a small gate model runs often and wakes the large one only when needed; a server-side prototype (shadow mode first) comes before the build. Requirements and research: `docs/cru-pc.md`.
 
 ## Two rules over every phase (owner, 13 Dec)
 

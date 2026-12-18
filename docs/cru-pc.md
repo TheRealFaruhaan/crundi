@@ -1,6 +1,6 @@
 # Cru on the PC
 
-Cru sees the PC's screen, points, clicks and types, answers at once, and speaks up on its own. It follows OpenAI's Skydive (14 Dec 2026: voice and live screen video in the ChatGPT Mac app, acting in real time) and borrows from the open-source clones of it.
+Cru sees the PC's screen, points, clicks and types, answers at once, and speaks up on its own, like Claude Duet. It follows OpenAI's Skydive (14 Dec 2026: voice and live screen video in the ChatGPT Mac app, acting in real time) and borrows from the open-source clones of it.
 
 **When:** after the redesign ships, as a later part of the same project as Code mode (`docs/code-mode.md`), not a redesign phase (owner, 18 Dec).
 
@@ -71,11 +71,52 @@ What makes them feel instant is not one fast model but layers, each skipping the
 - **Live:** an option in Settings, never the default, because it would send the screen and voice to Google or OpenAI.
 - Every action logs its timings, so speed can be measured.
 
-### Proactive
-- **Screen triggers:** new kinds of trigger in `wakeups.js` ("an error dialog appears", "this window finishes", "the build turns red").
-  - They are only watched while opted in.
-  - They run on cheap local checks, not a model on every frame.
-- **Offers, not actions:** when Cru notices something on its own, it says so and offers to help. Acting on what it noticed is an unattended turn and is approved as one.
+### Proactive, like Claude Duet (owner, 18 Dec)
+
+Claude Duet (out of preview 10 Dec 2026) messages you first, in one thread. It checks connected tools through the day and does routine steps (reading, searching, drafting) itself. It asks before sensitive ones (sending, paying). It flags what is urgent and lets the rest wait, and it uses the plan's limits, so it checks every few hours rather than constantly. Cru should feel the same, but react in seconds, because it lives on this machine and hears Crundi's events directly.
+
+**Three tiers, each waking the next only when it must:**
+
+| Tier | Runs | Cost | Decides |
+|---|---|---|---|
+| **0. Rules** | on every event | free, no model | Drops noise: duplicates, things the owner just saw or did, quiet hours, cooldowns, `wakeups.js` limits. Batches a burst into one digest. |
+| **1. Gate** (small model) | often: each digest, and a slow heartbeat (for example every 15 min) | cheap | Answers one bounded question with a fixed shape: `{ wake: bool, urgency: now\|soon\|digest, why, ask }`. It never acts and never writes to the owner. |
+| **2. Cru** (the large model, the existing brain) | only when the gate says wake | full | Does the work (reads, checks, drafts, fixes within what is allowed) and gives the owner the result in Cru's thread. `now` also rings (alert_user), `soon` notifies, and `digest` waits for the next brief. |
+
+- **What the gate sees:** a short text digest, never raw frames.
+  - Crundi's events: chats finishing or stuck, factory runs, services down, usage, inbox, kanban, schedules, CI.
+  - Cru's notes about the owner: what he cares about, what he has dismissed before.
+  - With Cru on the PC: the active app and window title, and text from the accessibility tree ("an error dialog says …"), produced by cheap local checks.
+- **Which small model:** Haiku 5.5 on Cru's API key is the default, at about $0.10 per million input tokens with the prompt cached. It is metered, so it does not eat the subscription's limits the way Duet does.
+  - A local model can be tried in the prototype too (for example a small Qwen through llama.cpp).
+  - The server (6 cores, no GPU, about 4 GB free) can only take a tiny one. On the PC it could be larger.
+  - Pick by the prototype's numbers, not by guess.
+- **It learns from the owner:** each proactive message has Useful, Not now and Stop these. These answers go to the gate as examples and to `wakeups.js` as cooldowns. Cru's daily reflection (`reflect.js`) tunes what it watches.
+- **Rules that stay:**
+  - Routine steps happen without asking: reading, searching, checking, drafting.
+  - Anything that changes something on its own goes through `autonomy.js`: approved on the phone unless ticked.
+  - The `wakeups.js` budget caps the large model's wake-ups per hour.
+
+**Screen triggers on the PC:** new kinds in `wakeups.js` ("an error dialog appears", "this window finishes", "the build turns red").
+- They are watched only while opted in.
+- They are found by local checks, not by a model on every frame, and they feed tier 0 like any other event.
+
+### Prototype first (owner, 18 Dec)
+
+Before any of the above is built, build a prototype of the proactive tiers on the server, with no PC parts:
+
+1. **A tap on Crundi's events:** the same events the SSE stream sends. They feed tier 0, and its digests are kept in a log.
+2. **The gate:** Haiku, plus one local model, run side by side on the same digests.
+3. **Shadow mode** first, for a few days:
+   - The gate's decisions are logged, and nothing wakes Cru.
+   - A small page lists each digest with what each model decided and why. The owner marks each one right or wrong.
+4. **Then live:** a "wake" from the gate starts a real Cru turn, which posts in Cru's thread with Useful, Not now and Stop these.
+5. **Measure:**
+   - how often the gate wakes Cru, and how often the owner agreed;
+   - the gate's time and cost per day;
+   - the large model's wake-ups per day.
+
+The prototype decides the gate model, the heartbeat and the digest shape before the real build.
 
 ### For chats too
 - **Tools for chats:** the same bridge becomes MCP tools (`pc_look`, `pc_find`, `pc_act`, `pc_point`), passing through the same gate and modes. They sit alongside the existing `capture_*` tools.
@@ -97,3 +138,5 @@ What makes them feel instant is not one fast model but layers, each skipping the
 - Should Live (Gemini or OpenAI realtime) be offered at all, given that everything else is Claude and Deepgram?
 - Should speech to text stay on Deepgram, or should a local model (Whisper or Parakeet) run on the PC for the reflex path?
 - Should Background, rather than Guide, be the default mode once trusted?
+- Should the gate's heartbeat also run while the owner is away (as Duet does), or only while a Crundi client is open?
+- Will Duet's sources (email, calendar) come in? They need connectors that Crundi does not have today.
