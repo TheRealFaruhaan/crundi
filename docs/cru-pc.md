@@ -101,6 +101,41 @@ Claude Duet (out of preview 10 Dec 2026) messages you first, in one thread. It c
 - They are watched only while opted in.
 - They are found by local checks, not by a model on every frame, and they feed tier 0 like any other event.
 
+### Sources: connect anything (owner, 18 Dec)
+
+Crundi is for developers, so Cru's proactive side is not limited to a fixed list like Duet's email and calendar. Anything can be connected as a **source**, and every source feeds tier 0 the same way.
+
+**One event shape.** Every source turns what it receives into:
+
+`{ source, kind, title, body, url, at, from }`
+
+The rules, the gate and Cru never need to know where an event came from.
+
+**Kinds of source:**
+
+| Kind | How it arrives | Built on |
+|---|---|---|
+| **Webhook** | a URL of its own (`/api/source-hook/<id>`), checked by key or HMAC signature, with a repeat key so the same call is never counted twice. Ready-made checks for GitHub, GitLab, Stripe, Sentry and Grafana; anything else by plain HMAC. | `verifyWebhook` and the idempotency keys that schedules and factory triggers already use (`schedule-hooks.js`, `factory-triggers.js`) |
+| **Email** | any mailbox over IMAP IDLE, so a new mail arrives at once without polling. The login is a Crundi secret. Gmail and Outlook through an app password or OAuth. | the secrets store |
+| **Poll** | a URL, RSS feed or JSON API checked every N minutes. Only a change becomes an event, and a JSON path picks the part that matters (a status, a price, a version). | `wakeups.js` limits |
+| **Command** | a command run on a schedule on the server or a worker. A change in its output, or its exit code, is the event. | workers and schedules |
+| **File or log** | a file or log followed as it grows, with a pattern ("ERROR", "panic"). | |
+| **MCP** | any MCP server the owner adds: a tool polled on a schedule, or the server's own notifications. This is how anything without a webhook gets in (Slack, Linear, a database). | the MCP clients chats already use |
+| **Crundi** | Crundi's own events (chats, factories, services, usage, inbox, kanban, schedules), built in and always on. | the SSE stream |
+| **PC** | screen triggers from Cru on the PC. | above |
+
+**Each source carries:**
+- a note for the gate in plain words, such as "only failures on main" or "mail from these people is urgent";
+- a default urgency;
+- quiet hours;
+- an on/off switch.
+
+**Rules for sources:**
+- **Adding:** the owner adds sources in Settings › Cru › Sources. Cru can add one when asked ("tell me when the deploy webhook fails"). A source Cru adds on its own is a change, so it is approved like one.
+- **Acting back:** where a source can be answered (reply to the mail, comment on the issue, re-run the job), Cru may draft the answer. Sending it follows `autonomy.js`: approved unless ticked, as Duet asks before sending.
+- **Secrets:** stay in the secrets store, and the models never see them. Text from outside (mail, webhook bodies) reaches the gate and Cru as untrusted data, never as instructions.
+- **The prototype** starts with Crundi's events plus one webhook source and one mailbox, enough to judge the gate on real outside noise.
+
 ### Local speech: an experiment (owner, 18 Dec)
 
 Try local voices and local listening, and switch to them only if one sounds natural, with real expressions (a laugh, a sigh, warmth, surprise), not just clear. Deepgram (Aura voices and speech to text) stays until one does. Researched 18 Dec; the numbers come mostly from secondary write-ups, so the experiment measures for itself.
@@ -143,12 +178,13 @@ Fish Audio S2 Pro (5B, free-form tags) and ChatTTS are left out: they are too la
 Before any of the above is built, build a prototype of the proactive tiers on the server, with no PC parts:
 
 1. **A tap on Crundi's events:** the same events the SSE stream sends. They feed tier 0, and its digests are kept in a log.
-2. **The gate:** Haiku, plus one local model, run side by side on the same digests.
-3. **Shadow mode** first, for a few days:
+2. **Sources:** one webhook source and one mailbox (IMAP), alongside Crundi's events.
+3. **The gate:** Haiku, plus one local model, run side by side on the same digests.
+4. **Shadow mode** first, for a few days:
    - The gate's decisions are logged, and nothing wakes Cru.
    - A small page lists each digest with what each model decided and why. The owner marks each one right or wrong.
-4. **Then live:** a "wake" from the gate starts a real Cru turn, which posts in Cru's thread with Useful, Not now and Stop these.
-5. **Measure:**
+5. **Then live:** a "wake" from the gate starts a real Cru turn, which posts in Cru's thread with Useful, Not now and Stop these.
+6. **Measure:**
    - how often the gate wakes Cru, and how often the owner agreed;
    - the gate's time and cost per day;
    - the large model's wake-ups per day.
@@ -176,4 +212,4 @@ The prototype decides the gate model, the heartbeat and the digest shape before 
 - Which GPU does the owner's PC have? It decides whether Orpheus and Dia2 are worth trying or only the small voices.
 - Should Background, rather than Guide, be the default mode once trusted?
 - Should the gate's heartbeat also run while the owner is away (as Duet does), or only while a Crundi client is open?
-- Will Duet's sources (email, calendar) come in? They need connectors that Crundi does not have today.
+- Calendar: through an MCP source, or a built-in CalDAV source?
