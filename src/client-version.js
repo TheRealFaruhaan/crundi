@@ -435,10 +435,12 @@ export const CAPABILITIES = Object.freeze([
   // prompt cache (docs/build/redesign-3.md, 2.7).
   'chat-ultracode',
   // POST /api/ui-sessions/<id>/autocompact { window: 'auto' | '' |
-  // 100000..1000000 } → { ok, autocompact, from: 'next-start' }: kept with the
-  // chat (and its parked pane) and given as --autocompact when it next
-  // starts. Crundi never sends /autocompact (it would change the person's
-  // own Claude Code settings for every session). Chats carry autocompact.
+  // 100000..1000000 } → { ok, autocompact, from: 'next-start' }: the choice is
+  // stored with the chat (and its parked pane). Since phase 4 nothing launches
+  // with it (no chat or terminal gets --autocompact; the window is Claude
+  // Code's own setting): a phase 4 client sends live: true instead
+  // ('chat-autocompact-live'). Owner only since phase 4 (403 "Only the owner
+  // can change this"). Chats carry autocompact.
   'chat-autocompact',
   // Chats carry modelId (the resolved model) and context: { tokens, window,
   // compactAt } (compactAt: where Claude Code compacts), in the snapshot and
@@ -501,6 +503,36 @@ export const CAPABILITIES = Object.freeze([
   // that chat's stream, so a page showing only this chat follows it; an older
   // server sends none and the page keeps the title it loaded with.
   'chat-rename-meta',
+  // Phase 4 (docs/build/redesign-4.md, 2.6). Parked rows (the state's
+  // terminals, kind 'parked') carry gauge: { tokens, model, modelName, window,
+  // compactAt, lastUsedAt } (window 0: the model is not known; compactAt 0:
+  // no auto-compact tick) and long: { tokens } (over 100k; size only, the
+  // owner's O2), for a chat or Claude terminal with a conversation; tokens
+  // and heavy stay as before. /api/ui-sessions/resumable rows carry model,
+  // modelName, window, compactAt, lastUsedAt and long. GET /api/panes/<id> →
+  // { ok, pane: <the parked row, with icon> }, 404 "This pane is not parked".
+  'parked-gauge',
+  // POST /api/ui-sessions/<id>/autocompact { window: 'auto' | 100000..1000000,
+  // live: true } sends Claude Code's /autocompact to the chat: it applies at
+  // once and becomes Claude Code's setting for every chat and terminal of that
+  // model. Idle → { ok, autocompact, from: 'now', said, context } (said:
+  // Claude Code's words, also one notice entry in the chat, live and from
+  // history, command: 'autocompact'); working → { ok, autocompact,
+  // from: 'turn-end' } and sent when the turn ends (the last pick wins).
+  // 403 for a collaborator; 409 when CLAUDE_CODE_AUTO_COMPACT_WINDOW is set.
+  // context also carries max (the window in force), source ('settings',
+  // 'env', or 'model-default' for Auto, Claude Code's 'experiment' included)
+  // and raisedFrom (when Claude Code raised this conversation's window).
+  'chat-autocompact-live',
+  // GET /api/claude-autocompact → { ok, models: [{ id, full, name, window,
+  // value: 'auto' | n, from: 'model' | 'all' | 'none' }], env: n | null,
+  // sizes } (Claude Code's saved window per model; env: the server's
+  // CLAUDE_CODE_AUTO_COMPACT_WINDOW, which then wins); POST { model, value }
+  // saves it as /autocompact would and answers the same. Owner only (403
+  // "Only the owner can set this"); a settings file that is not valid JSON
+  // → 409 { ok: false, invalid: true, error }. SSE 'claude-autocompact' with
+  // the same answer after any change (Settings, or a chat's /autocompact).
+  'claude-autocompact-settings',
   // GET /api/homepool names the chat of each request, and of each key for
   // one chat, as chatTitle (its long title, else its title), while the server
   // knows that chat; absent otherwise. Settings › Homepool shows it in place

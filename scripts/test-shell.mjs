@@ -255,7 +255,8 @@ ok(has(fnBody('shlFitCut'), 'scrollWidth', 'room') && cssRule(shell, '.shl-title
 ok(!src.includes("desc: 'Its files stay where they are.'") && src.includes("desc: 'Its files stay where they are'"), 'the Remove confirm\'s one-line description has no full stop (F292)');
 ok(!/'Answered from this chat without adding to it'/.test(src) && src.includes("'shl-ask__why ds-t-desc'"), 'Ask on the side is one row with no subtitle, its explanation in --t2 (ds-t-desc) (F280)');
 ok(has(fnBody('renderUsageChart'), 'setHours(0, 0, 0, 0)', 'Math.ceil(48 / dayPx)', '% step === 0') && src.includes('No usage recorded in this range yet. The chart fills in as samples come in.'), 'the chart\'s days fall on local midnights, and the empty chart says so plainly (F283, F284)');
-ok(!/filter:\s*blur/.test(src.slice(src.indexOf('.parked-cell .pk-view {'), src.indexOf('.parked-cell .pk-view {') + 400)) && /\.pk-view::after[^}]*var\(--bg0\)/.test(src), 'a parked panel is dimmed by a --bg0 veil, not blurred (F287)');
+ok(!/blur\(/.test(src.slice(src.indexOf('/* Parked pane (phase 4'), src.indexOf('/* A divider next to a pinned pane'))) && src.includes('<div class="pk-view ds-pk-log">') && /\.ds-pk-host:not\(\.is-peek\) > \.ds-pk-log \{[^}]*opacity: \.45;/.test(read('src/design-system/ds.css')),
+  'a parked panel\'s transcript is at 45% with a fade (ds-pk-log), never blurred (F287, phase 4)');
 ok(cssRule(shell, '.shl-icon__path', 'var(--t2)'), 'the found picture\'s path is mono in --t2 (F286)');
 {
   const mini = read('app/vendor/crundi-mini.js');

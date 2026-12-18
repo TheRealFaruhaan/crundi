@@ -57,10 +57,10 @@ for (const gone of ['launchChatWithPreflight', 'showResumeChoice', 'openChatResu
 check('it keeps the pressed mode (an old skip-permissions one as its button\'s)', /crLaunchMode = CR_MODE_LABEL\[mode\] \? mode : 'chat';/.test(html)
   && /'chat': 'Chat', 'chat-skip': 'Chat'/.test(html) && /'normal': 'Terminal', 'skip': 'Terminal'/.test(html) && /function launchModeOf\(m\) \{ return m === 'chat-skip' \? 'chat' : m === 'skip' \? 'normal' : m; \}/.test(html));
 check('a launch sends no permission mode and no skipPermissions (the server applies the default, D6)', !/skipPermissions: skipPerms/.test(html) && !/chatBody\.skipPermissions = true/.test(html) && /\{ project: currentProject, shell: shellOnly \}/.test(html));
-check('New session is offered first', /let h = '<button class="cr-item cr-new" data-action="cr-new">'/.test(html));
+check('New session is offered first', /<div class="shl-cr__list">'\s*\+ crRow\(\{ act: 'cr-new', icon: ic\('plus'\), name: 'New session', sub: 'Start a fresh conversation' \}\)/.test(html));
 check('New session starts fresh', /case 'cr-new': \{[\s\S]{0,260}?launchTerminal\(mode, lid, '', 'new', rel\);/.test(html));
 check('with nothing to resume it starts new instead of asking', /!crList\.length\) \{[\s\S]{0,160}?launchTerminal\(crLaunchMode, localId, '', 'new', rel\)/.test(html));
-check('an open conversation is labelled as opening a copy', /s\.inUse \? .{0,80}open elsewhere/.test(html));
+check('an open conversation is labelled as opening a copy', /s\.inUse \? .{0,80}Open elsewhere, opens a copy/.test(html));
 check('picking a conversation resumes that one', /launchTerminal\(mode, lid, s\.id, 'resume', rel\);/.test(html));
 check('a heavy one in UI Mode offers compact or full — for the PICKED id',
   /data-how="compact" data-sid="' \+ escHtml\(s\.id\)/.test(html)

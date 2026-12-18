@@ -65,6 +65,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -72,6 +73,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
@@ -106,6 +110,7 @@ import java.io.OutputStream
 import java.net.URI
 import java.net.URLDecoder
 import kotlin.reflect.KProperty
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -182,6 +187,11 @@ import mv.obitech.crundi.ui.workbench.LocalPane
 import mv.obitech.crundi.ui.workbench.PaneDrop
 import mv.obitech.crundi.ui.workbench.PaneView
 import mv.obitech.crundi.ui.workbench.ParkedBody
+import mv.obitech.crundi.ui.workbench.LocalPaneResume
+import mv.obitech.crundi.ui.workbench.PaneCarry
+import mv.obitech.crundi.ui.ds.DsPeekStrip
+import mv.obitech.crundi.ui.ds.ParkedCardModel
+import mv.obitech.crundi.ui.ds.ParkedMode
 import mv.obitech.crundi.ui.workbench.paneDropTarget
 import mv.obitech.crundi.ui.workspace.files.FileViewDialog
 
@@ -374,9 +384,22 @@ fun ChatScreen(ui: ChatUi, actions: ChatActions, modifier: Modifier = Modifier, 
     // A file (or folder) dragged here from Files: its reference goes into the
     // message box, as dropping it on a chat does on the web.
     val draftNow = rememberUpdatedState(ui.draft)
+    // Peek (build spec 4, O4 and O7): the parked card gives way to the conversation, the peek strip and the
+    // composer, whose send wakes the chat and then sends. Off again once the chat is awake.
+    var peekOn by rememberSaveable(c.id) { mutableStateOf(false) }
+    LaunchedEffect(ui.asleep) { if (!ui.asleep) peekOn = false }
+    val peeking = ui.asleep && peekOn
+    val asleepNow = rememberUpdatedState(ui.asleep)
+    val composerFocus = remember(c.id) { FocusRequester() }
+    LaunchedEffect(peeking) { if (peeking) runCatching { composerFocus.requestFocus() } }
     LaunchedEffect(c.id) {
         PaneDrop.inserts.collect { ins ->
-            if (ins.key == "chat:" + c.id) { val d0 = draftNow.value; actions.draft(if (d0.isBlank()) ins.text + " " else d0.trimEnd() + " " + ins.text + " ") }
+            if (ins.key == "chat:" + c.id) {
+                val d0 = draftNow.value
+                actions.draft(if (d0.isBlank()) ins.text + " " else d0.trimEnd() + " " + ins.text + " ")
+                // Dropped on a peeked chat: it is resumed, the drop waiting in the box (as the web's).
+                if (asleepNow.value) actions.wake(ParkedMode.RESUME)
+            }
         }
     }
     val dropHere = PaneDrop.hovered("chat:" + c.id)
@@ -386,8 +409,9 @@ fun ChatScreen(ui: ChatUi, actions: ChatActions, modifier: Modifier = Modifier, 
     CompositionLocalProvider(LocalCodeFill provides chatCodeFill(panel)) {
     BoxWithConstraints(
         modifier.fillMaxSize().background(chatGround(panel)).miniTarget(c.id, "root").miniActivity(c.id)
-            // Asleep, it runs nothing: a drop is refused, as on a parked pane (DropKind.Parked).
-            .paneDropTarget("chat:" + c.id, if (ui.asleep) DropKind.Parked else DropKind.Chat)
+            // Asleep, it runs nothing: a drop is refused, as on a parked pane (DropKind.Parked); while peeking it
+            // takes it, resuming the chat with the drop in the box.
+            .paneDropTarget("chat:" + c.id, if (ui.asleep && !peeking) DropKind.Parked else DropKind.Chat)
             .then(if (dropHere) Modifier.border(2.dp, CrundiColors.Accent) else Modifier),
     ) {
         val tall = maxHeight
@@ -403,7 +427,7 @@ fun ChatScreen(ui: ChatUi, actions: ChatActions, modifier: Modifier = Modifier, 
             if (!ui.inPane) ChatHeader(ui, actions, secretsSheet)
             // The PC is in the header's kind and the sheet's info row, "Bring changes back" in "…", everywhere (D23).
             if (!asleep && !c.loaded) { LoadingState(Modifier.weight(1f), text = "Opening the chat"); return@Column }
-            if (asleep) Box(Modifier.weight(1f).fillMaxWidth()) { SleepingChat(ui, actions) } else {
+            if (asleep) Box(Modifier.weight(1f).fillMaxWidth()) { SleepingChat(ui, actions, peeking) { peekOn = it } } else {
                 // Pull up past the last message for a side question (3.10): on a server with chat-aside.
                 val pull = rememberChatPullUp(enabled = ui.asideOk && !c.exited) { actions.sheet(ChatSheet.Aside()) }
                 // The band over the log's foot (owner, issue 11 reopened; as the web's): the recap, the goal and the
@@ -446,7 +470,8 @@ fun ChatScreen(ui: ChatUi, actions: ChatActions, modifier: Modifier = Modifier, 
             }
             // Under the log, in the transcript's own column: at most 820, centred in a wide pane (F26, as the web's full
             // screen and the compact page), so the wait line and the box stand under the messages they belong to.
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) { Column(Modifier.widthIn(max = DsChatLog.MaxW).fillMaxWidth()) {
+            // Asleep, the parked card stands in the composer's place (O4) until Peek brings the composer back.
+            if (!asleep || peeking) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) { Column(Modifier.widthIn(max = DsChatLog.MaxW).fillMaxWidth()) {
             // What it waits on (3.2.6), the composer's width, just above it: a press goes to it.
             ui.waitingOn?.let { w ->
                 DsTheme {
@@ -456,7 +481,9 @@ fun ChatScreen(ui: ChatUi, actions: ChatActions, modifier: Modifier = Modifier, 
             }
             if (ui.notice != null) Banner(ui.notice, Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), kind = BadgeKind.Good, icon = "check")
             // The composer, its alert line (ui.error and a failed upload) and its menus (Composer.kt).
-            ChatComposer(ui, actions)
+            // Peeking, the box takes the focus (O7) and its model pill names the parked conversation's model
+            // (the row's gauge) while the chat itself is not running to say it.
+            ChatComposer(if (peeking) peekComposerUi(ui) else ui, actions, Modifier.focusRequester(composerFocus).focusGroup())
             } }
         }
         if (ui.schedule.open && c.loaded) SchedulePanel(
@@ -500,6 +527,17 @@ fun ChatScreen(ui: ChatUi, actions: ChatActions, modifier: Modifier = Modifier, 
     }
 }
 
+/** The chat as the peek composer shows it: with no model of its own yet, the parked row's (its gauge's). */
+internal fun peekComposerUi(ui: ChatUi): ChatUi {
+    val c = ui.chat
+    if (c.model.isNotEmpty() || c.modelId.isNotEmpty()) return ui
+    val g = ui.pane?.gauge
+    val id = g?.model.orEmpty().ifEmpty { ui.pane?.model.orEmpty() }
+    val name = g?.modelName.orEmpty()
+    if (id.isEmpty() && name.isEmpty()) return ui
+    return ui.copy(chat = c.copy(model = name.ifEmpty { id }, modelId = id))
+}
+
 /** The chat's ground (issue 9, the web's .cc-root): --bg1 in a panel on a wider screen, else --bg0. */
 internal fun chatGround(panel: Boolean) = if (panel) DsColors.Bg1 else DsColors.Bg0
 
@@ -507,19 +545,34 @@ internal fun chatGround(panel: Boolean) = if (panel) DsColors.Bg1 else DsColors.
 internal fun chatCodeFill(panel: Boolean) = if (panel) DsColors.Bg0 else DsColors.Bg1
 
 /**
- * A sleeping chat: the workbench's own sleeping view (ParkedBody: a still copy
- * of the conversation, Resume, and New session when there is one to leave),
- * built from the same live-state row. The copy is what this screen already
- * holds when it was open as the chat went to sleep, or else the server's
- * preview of the parked chat.
+ * A sleeping chat (build spec 4, 3.1 and 3.2): what it showed at 45% with the parked card at its foot in the
+ * composer's place (ParkedBody), the same on the chat screen, in the bubble and in a workbench pane. The copy is
+ * what this screen already holds when it was open as the chat went to sleep, or else the server's preview of
+ * the parked chat. [peek]: the conversation at full, readable and scrollable, with the peek strip under it; the
+ * composer under that is the screen's own (ChatScreen), whose send wakes the chat and then sends. Answering a
+ * card in the peeked conversation wakes it too, where it is asked again.
  */
 @Composable
-private fun SleepingChat(ui: ChatUi, actions: ChatActions) {
+private fun SleepingChat(ui: ChatUi, actions: ChatActions, peek: Boolean, onPeek: (Boolean) -> Unit) {
     val row = ui.pane ?: return
     val shown = ui.chat.visible
-    ParkedBody(PaneView.ofPane(row), actions::wake, busy = ui.waking != null, busyMode = ui.waking ?: "resume", preview = {
-        if (ui.chat.loaded && shown.isNotEmpty()) { if (it) ParkedChatPeek(shown) { actions.wake("resume") } else ParkedChatCopy(shown) } else ParkedChatPreview(row.id, peek = it) { actions.wake("resume") }
-    })
+    val copy = ui.chat.loaded && shown.isNotEmpty()
+    if (peek) {
+        val at = remember(row.id, row.parkedAt) { System.currentTimeMillis() }
+        Column(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                if (copy) ParkedChatPeek(shown) { actions.wake(ParkedMode.RESUME) } else ParkedChatPreview(row.id, peek = true) { actions.wake(ParkedMode.RESUME) }
+            }
+            DsTheme {
+                DsPeekStrip(remember(row, at) { ParkedCardModel.of(row, at).strip }, { onPeek(false) }, Modifier.testTag("chat-peek-strip"))
+            }
+        }
+        return
+    }
+    ParkedBody(
+        row, actions::wake, busy = ui.waking, error = ui.error, onDismissError = actions::alertDismiss, onPeek = { onPeek(true) },
+        preview = { if (copy) ParkedChatCopy(shown) else ParkedChatPreview(row.id) },
+    )
 }
 
 /**
@@ -536,7 +589,7 @@ private fun ChatHeader(ui: ChatUi, actions: ChatActions, secretsSheet: @Composab
     val c = ui.chat
     // The project's display name (chat-project-name), the alias on an older server: the letters and the sub line say it.
     val project = ui.pane?.projectName?.takeIf { it.isNotEmpty() } ?: c.project.ifEmpty { ui.pane?.project.orEmpty() }
-    val head = chatHead(c.state, c.exited, ui.asleep, ui.waking != null, waiting = ui.waitingOn)
+    val head = chatHead(c.state, c.exited, ui.asleep, ui.waking != null, waiting = ui.waitingOn, wakeMode = ui.waking.orEmpty(), why = ParkedCardModel.why(ui.pane?.reason))
     val run = (c.factory ?: ui.pane?.factory)?.runId?.takeIf { it.isNotEmpty() }
     // From 641 the header carries the tools (3.9: Agents, Commands, Secrets, Aa, "…"); on the phone "…" alone, with the agents' mark.
     val wide = chatToolsShown()
@@ -649,9 +702,15 @@ internal fun chatToolsShown(): Boolean = LocalConfiguration.current.screenWidthD
  */
 internal data class ChatHead(val dot: DsDotKind?, val live: Boolean, val word: String, val timer: Boolean = false)
 
-internal fun chatHead(state: AgentState, exited: Boolean, asleep: Boolean, waking: Boolean, waiting: ChatWaitingOn? = null): ChatHead = when {
-    waking -> ChatHead(DsDotKind.Parked, false, "Waking…")
-    asleep -> ChatHead(DsDotKind.Parked, false, "Asleep")
+internal fun chatHead(
+    state: AgentState, exited: Boolean, asleep: Boolean, waking: Boolean, waiting: ChatWaitingOn? = null,
+    /** While waking, the mode it is coming back in: its button's echo is the word (O5). */
+    wakeMode: String = ParkedMode.RESUME,
+    /** Asleep, why it closed is the word (O5): "Closed while idle". */
+    why: String = ParkedCardModel.why(null),
+): ChatHead = when {
+    waking -> ChatHead(DsDotKind.Parked, false, ParkedMode.echo(wakeMode))
+    asleep -> ChatHead(DsDotKind.Parked, false, why)
     exited -> ChatHead(null, false, "Exited")
     waiting != null -> ChatHead(DsDotKind.Warn, false, waiting.stateWord)
     state == AgentState.Working -> ChatHead(DsDotKind.Ok, true, "Working", timer = true)
@@ -963,9 +1022,15 @@ private fun ChatRouteAt(chatId: String, carry: ChatCarry, onMoved: (String, Chat
     val composer = remember(chatId) { drafts.Composer(chatId) }
     // Enter sends: off by default on a phone, where Enter is the keyboard's new line (3.8); on by default wider.
     val phoneWide = LocalConfiguration.current.screenWidthDp <= DsDimens.PhoneMaxWidth.value
+    // In a workbench pane the workbench resumes it (LocalPaneResume), so it keeps its slot under another id; what
+    // the screen of the old id still had to do there (its box, a Peek send) comes to this one (known f).
+    val paneResume = LocalPaneResume.current
+    val paneCarry = remember(chatId) { paneResume?.take?.invoke(chatId) }
     val uiState = remember(chatId) {
-        val start = carry.draft.ifEmpty { composer.load() }
-        if (carry.draft.isNotEmpty()) composer.save(carry.draft)
+        val carried = carry.draft.ifEmpty { paneCarry?.draft.orEmpty() }
+        val start = carried.ifEmpty { composer.load() }
+        if (carried.isNotEmpty()) composer.save(carried)
+        if (paneCarry != null && paneCarry.from != chatId) drafts.Composer(paneCarry.from).forget()
         mutableStateOf(ChatUi(ChatState(chatId), isBubble = host.isBubble, enterSends = enterSendsPref(prefs.getString("enter", null), phoneWide), draft = start, error = carry.error))
     }
     val kept = remember(chatId) { DraftKept(uiState, composer) }
@@ -1116,9 +1181,17 @@ private fun ChatRouteAt(chatId: String, carry: ChatCarry, onMoved: (String, Chat
     // state lists it as running again and its stream is caught up (its
     // Claude was closed, and the server dropped this screen's listener with
     // it), and only then send. The text stays in the box until it has gone.
-    val wakeServer = remember(chatId) {
+    // In a workbench pane the workbench resumes it (paneResume), so it keeps its slot under another id: the box
+    // and the message go with the resume, for the screen of the new id to send ([paneCarry]).
+    fun wakeServer(carry: PaneCarry? = null) =
         object : ChatSleep.Server {
-            override suspend fun resume(id: String, mode: String) = api.terminals.resume(id, mode)
+            override suspend fun resume(id: String, mode: String): String {
+                val pr = paneResume ?: return api.terminals.resume(id, mode)
+                val now = pr.resume(id, mode, carry).ifEmpty { id }
+                // Handed over: the screen of the new id sends it; this one, leaving with the old id, stops here.
+                if (now != id && carry != null) throw CancellationException("Carried to $now")
+                return now
+            }
             override suspend fun awaitUp(id: String, timeoutMs: Long): Boolean {
                 val up = withTimeoutOrNull(timeoutMs) { api.events.state.first { ChatSleep.up(it?.terminals, id) } } != null
                 if (up) api.resyncChat(id)
@@ -1126,19 +1199,31 @@ private fun ChatRouteAt(chatId: String, carry: ChatCarry, onMoved: (String, Chat
             }
             override suspend fun send(id: String, text: String) = api.chats.send(id, text)
         }
+    // What to do with how a wake or a carried send ended.
+    fun woke(r: ChatSleep.Outcome, text: String?) {
+        // The box is cleared only once the message is really sent, and only of that message.
+        if (r is ChatSleep.Outcome.Sent) ui = ui.copy(
+            draft = if (ui.draft.trim() == text) "" else ui.draft, sentSeq = ui.sentSeq + 1,
+            retiredSuggestion = chat.suggestion?.let { it.uuid.ifEmpty { it.text } } ?: ui.retiredSuggestion,
+            retiredRecap = chat.recap?.key ?: ui.retiredRecap,
+        )
+        if (r is ChatSleep.Outcome.Failed) ui = ui.copy(error = r.message)
+    }
+    // Come back under this id in a pane, with the old screen's message still to send: send it here once it is up.
+    LaunchedEffect(chatId) {
+        val c = paneCarry ?: return@LaunchedEffect
+        if (c.send == null) return@LaunchedEffect
+        ui = ui.copy(waking = c.mode, error = null)
+        val r = try { ChatSleep.deliver(wakeServer(), chatId, c.send) } finally { ui = ui.copy(waking = null) }
+        woke(r, c.send)
     }
     fun wakeChat(mode: String, text: String?, known: Boolean) {
         if (ui.waking != null) return
         ui = ui.copy(waking = mode, error = null, stopArmed = false)
+        val carry = PaneCarry(ui.draft, text, mode, chatId)
         scope.launch {
-            val r = try { ChatSleep.wake(wakeServer, chatId, text, mode, known) } finally { ui = ui.copy(waking = null) }
-            // The box is cleared only once the message is really sent, and only of that message.
-            if (r is ChatSleep.Outcome.Sent) ui = ui.copy(
-                draft = if (ui.draft.trim() == text) "" else ui.draft, sentSeq = ui.sentSeq + 1,
-                retiredSuggestion = chat.suggestion?.let { it.uuid.ifEmpty { it.text } } ?: ui.retiredSuggestion,
-                retiredRecap = chat.recap?.key ?: ui.retiredRecap,
-            )
-            if (r is ChatSleep.Outcome.Failed) ui = ui.copy(error = r.message)
+            val r = try { ChatSleep.wake(wakeServer(carry), chatId, text, mode, known) } finally { ui = ui.copy(waking = null) }
+            woke(r, text)
             if (r.id != chatId) { composer.forget(); onMoved(r.id, ChatCarry(ui.draft, ui.error)) }
         }
     }

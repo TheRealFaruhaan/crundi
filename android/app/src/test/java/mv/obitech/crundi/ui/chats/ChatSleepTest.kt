@@ -173,4 +173,28 @@ class ChatSleepTest {
         assertEquals(ChatSleep.Outcome.Woken(id), ChatSleep.wake(s, id, null, mode = "new"))
         assertEquals(listOf("resume $id new", "up $id"), s.calls)
     }
+
+    // ─── Phase 4: the parked copy stands still, and the header says why (O5) ───
+
+    @Test fun theParkedCopyRunsNothing() {
+        val entries = listOf(
+            mv.obitech.crundi.api.model.ChatEntry("t1", "tool", name = "Task", status = "running"),
+            mv.obitech.crundi.api.model.ChatEntry("a1", "assistant", text = "half a sente", streaming = true),
+            mv.obitech.crundi.api.model.ChatEntry("g1", "gone"),
+            mv.obitech.crundi.api.model.ChatEntry("t2", "tool", name = "Read", status = "done"),
+        )
+        val still = parkedStill(entries)
+        assertEquals(listOf("t1", "a1", "t2"), still.map { it.id })
+        assertTrue(still.none { it.status == "running" || it.streaming })
+        assertEquals("unanswered", still[0].status)
+        assertEquals("done", still[2].status)
+    }
+
+    @Test fun theHeaderNoLongerSaysAsleep() {
+        val head = chatHead(mv.obitech.crundi.api.model.AgentState.Idle, exited = false, asleep = true, waking = false, why = mv.obitech.crundi.ui.ds.ParkedCardModel.why(parkedChat.reason))
+        assertEquals("Closed while idle", head.word)
+        assertEquals("Compacting…", chatHead(mv.obitech.crundi.api.model.AgentState.Idle, exited = false, asleep = true, waking = true, wakeMode = "compact").word)
+        // Its failure words are kept.
+        assertTrue(ChatSleep.WAKE_FAILED.startsWith("This chat is asleep and could not be woken"))
+    }
 }

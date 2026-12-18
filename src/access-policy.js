@@ -115,7 +115,8 @@ const COLLABORATOR_ROUTES = [
   // describes the caller's own worktree. Refused, the launcher silently fell
   // back to a plain launch and a collaborator never saw the resume choice.
   ['GET', '/api/ui-sessions/preflight'],
-  [/^(GET|POST)$/, /^\/api\/ui-sessions\/[^/]+\/(send|cancel-queued|respond|answer-closed|interrupt|close|rename|model|effort|ultracode|autocompact|icon|history|dismiss-agents)$/],
+  // Not autocompact since phase 4: it changes the owner's own Claude Code settings (docs/build/redesign-4.md, 2.4).
+  [/^(GET|POST)$/, /^\/api\/ui-sessions\/[^/]+\/(send|cancel-queued|respond|answer-closed|interrupt|close|rename|model|effort|ultracode|icon|history|dismiss-agents)$/],
   // The models a chat can switch to: a list of names, nothing of the machine's.
   ['GET', '/api/chat-models'],
 

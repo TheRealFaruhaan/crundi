@@ -15,7 +15,10 @@
  *     with no mode, not to a factory chat or a scheduled job, nor over a mode
  *     the create names; Bypass as the default launches with the allow flag and
  *     --permission-mode bypassPermissions;
- *   - the default auto-compact window given as --autocompact.
+ *   - no --autocompact on any launch since phase 4 (docs/build/redesign-4.md,
+ *     2.3): a new chat, a resumed one, Compact and resume, a Claude terminal,
+ *     a pane brought back, with or without a stored default or per-chat
+ *     value; CLAUDE_CODE_AUTO_COMPACT_WINDOW never in a spawned env.
  * The stand-in is a POSIX script: on Windows the launches are skipped, and said.
  *
  * Run: node scripts/test-chat-launch.mjs
@@ -36,6 +39,7 @@ process.env.PROJECTS_DIR = join(tmp, 'projects');
 mkdirSync(join(tmp, 'projects', 'proj'), { recursive: true });
 process.env.HOME = process.env.USERPROFILE = join(tmp, 'home');
 mkdirSync(join(tmp, 'home'), { recursive: true });
+delete process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW;
 for (const k of ['CRUNDI_API_URL', 'CRUNDI_API_KEY', 'CRUNDI_UI_SESSION', 'CRUNDI_CHAT_ID', 'CRUNDI_TERMINAL_ID', 'CRUNDI_PROJECT', 'CRUNDI_DEV', 'IS_SANDBOX']) delete process.env[k];
 process.on('exit', () => { try { rmSync(tmp, { recursive: true, force: true }); } catch { /* leave it */ } });
 
@@ -121,7 +125,7 @@ if (process.platform === 'win32') {
   // The default for new chats.
   ({ c, args } = await start({}));
   ok(flagOf(args, '--permission-mode') === 'plan', 'default: a create with no mode launches in the default (plan)', JSON.stringify(args));
-  ok(flagOf(args, '--autocompact') === '400000' && ui.meta(c.id).autocompact === 400000, 'default: and with the default auto-compact window');
+  ok(!args.includes('--autocompact') && ui.meta(c.id).autocompact === 400000, 'autocompact: a stored default is no launch flag (phase 4); the meta keeps it for an older client', JSON.stringify(args));
   ui.close(c.id);
   ({ c, args } = await start({ permissionMode: 'acceptEdits' }));
   ok(flagOf(args, '--permission-mode') === 'acceptEdits', 'default: a mode the create names wins');
@@ -131,6 +135,15 @@ if (process.platform === 'win32') {
   ui.close(c.id);
   ({ c, args } = await start({ autocompact: '' }));
   ok(!args.includes('--autocompact'), 'autocompact: a chat whose own choice is Claude Code\'s window ("") gets no flag');
+  ui.close(c.id);
+  ({ c, args } = await start({ autocompact: 300000 }));
+  ok(!args.includes('--autocompact'), 'autocompact: nor a chat given its own window', JSON.stringify(args));
+  ui.close(c.id);
+  ({ c, args } = await start({ autocompact: 250000, sessionMode: 'resume', resumeId: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee' }));
+  ok(c.ok && args.includes('--resume') && !args.includes('--autocompact'), 'autocompact: nor a resumed chat with a stored window', JSON.stringify(args));
+  ui.close(c.id);
+  ({ c, args } = await start({ autocompact: 'auto', sessionMode: 'compact', resumeId: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee' }));
+  ok(c.ok && !args.includes('--autocompact'), 'autocompact: nor Compact and resume', JSON.stringify(args));
   ui.close(c.id);
   defaults.set({ permissionMode: 'bypassPermissions', autocompact: '' });
   ({ c, args } = await start({}));
@@ -146,14 +159,14 @@ if (process.platform === 'win32') {
   await until(() => fake.allLaunches().length > n);
   let targs = fake.allLaunches().at(-1) || [];
   ok(t.ok && targs.includes('--allow-dangerously-skip-permissions'), 'terminal: a Claude terminal gets the allow flag (Bypass through its own mode cycle)', JSON.stringify(targs));
-  ok(flagOf(targs, '--permission-mode') === 'acceptEdits' && flagOf(targs, '--autocompact') === '300000', 'terminal: and the default mode and window when it names none');
+  ok(flagOf(targs, '--permission-mode') === 'acceptEdits' && !targs.includes('--autocompact'), 'terminal: and the default mode when it names none, never --autocompact (phase 4)', JSON.stringify(targs));
   terms.closeAll();
   await sleep(150);
   n = fake.allLaunches().length;
   const tm = await terms.create('proj', { title: 'Plan', sessionMode: 'new', permissionMode: 'plan' });
   await until(() => fake.allLaunches().length > n);
   targs = fake.allLaunches().at(-1) || [];
-  ok(tm.ok && flagOf(targs, '--permission-mode') === 'plan' && flagOf(targs, '--autocompact') === '300000', 'terminal: a launch that names a mode still gets the default window (it names none)', JSON.stringify(targs));
+  ok(tm.ok && flagOf(targs, '--permission-mode') === 'plan' && !targs.includes('--autocompact'), 'terminal: a launch that names a mode, no --autocompact either', JSON.stringify(targs));
   terms.closeAll();
   await sleep(150);
   n = fake.allLaunches().length;
@@ -187,8 +200,22 @@ if (process.platform === 'win32') {
   ok(s.bypass.ok, 'unflagged: (control) a fresh chat is flagged');
   ui.close(c.id);
 
+  ok(fake.allLaunches().every((a) => !a.includes('--autocompact')), 'autocompact: no launch of this test had --autocompact');
+  ok(fake.envs().length > 0 && fake.envs().every((e) => e.acw === null), 'autocompact: CLAUDE_CODE_AUTO_COMPACT_WINDOW in no spawned env', JSON.stringify(fake.envs().slice(0, 3)));
+
   ui.closeAll();
   await sleep(150);
+}
+
+// ─── A pane brought back, and the env variable (source) ───
+{
+  const panesSrc = read('src', 'panes.js');
+  const resumeBody = panesSrc.slice(panesSrc.indexOf('async function resume('), panesSrc.indexOf('function forget('));
+  ok(resumeBody.length > 100 && !/autocompact:/.test(resumeBody), 'autocompact: a parked pane brought back is not handed its stored window (2.3)');
+  const uiSrc = read('src', 'claude-ui.js');
+  const termSrc = read('src', 'claude-terminals.js');
+  ok(!/autocompactArgs\(/.test(uiSrc) && !/autocompactArgs\(/.test(termSrc), 'autocompact: neither launcher builds the flag');
+  ok(!/CLAUDE_CODE_AUTO_COMPACT_WINDOW\s*[:=]/.test(uiSrc + termSrc + read('src', 'webapp.js')), 'autocompact: Crundi never sets CLAUDE_CODE_AUTO_COMPACT_WINDOW');
 }
 
 // ─── Collaborator chats (the rule, without a sandbox) ───

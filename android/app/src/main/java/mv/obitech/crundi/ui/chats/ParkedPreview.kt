@@ -1,6 +1,5 @@
 package mv.obitech.crundi.ui.chats
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,14 +17,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import mv.obitech.crundi.api.model.ChatEntry
 import mv.obitech.crundi.ui.shell.LocalAppServices
-import mv.obitech.crundi.ui.theme.CrundiColors
 import mv.obitech.crundi.ui.workbench.GhostLines
 
 /**
- * What a parked chat last showed, drawn under the Resume veil (.parked-cell):
- * its last messages from /api/panes/<id>/preview, bottom-aligned as the chat
- * was. Nothing in it can be tapped. Until it loads, or when the server has no
- * copy, the grey lines stand in.
+ * What a parked chat last showed, behind the parked card at 45% with a fade
+ * (ParkedBody; no blur, no veil): its last messages from
+ * /api/panes/<id>/preview, bottom-aligned as the chat was. Nothing in it can
+ * be tapped. Until it loads, or when the server has no copy, the still grey
+ * lines stand in.
  */
 @Composable
 fun ParkedChatPreview(paneId: String, peek: Boolean = false, onResume: () -> Unit = {}) {
@@ -37,10 +36,11 @@ fun ParkedChatPreview(paneId: String, peek: Boolean = false, onResume: () -> Uni
 }
 
 /**
- * Peek (the parked view's button): the whole conversation, readable and
- * scrollable, newest at the bottom, without resuming the chat. Answering a
- * question or a permission in it resumes the chat (it is asked again there);
- * a reply goes through the reply box, which resumes it too.
+ * Peek (the parked card's button): the whole conversation at full strength,
+ * readable and scrollable, newest at the bottom, without resuming the chat.
+ * Answering a question or a permission in it resumes the chat (it is asked
+ * again there); a reply goes through the composer under the peek strip,
+ * which resumes it too.
  */
 @Composable
 fun ParkedChatPeek(messages: List<ChatEntry>, onResume: () -> Unit) {
@@ -55,11 +55,11 @@ fun ParkedChatPeek(messages: List<ChatEntry>, onResume: () -> Unit) {
             override fun factory(e: ChatEntry, choice: String, note: String?) = onResume()
         }
     }
-    val shown = messages.filter { it.kind != "gone" }
+    val shown = remember(messages) { parkedStill(messages) }
     androidx.compose.foundation.lazy.LazyColumn(
-        Modifier.fillMaxSize().background(CrundiColors.BgPrimary),
+        Modifier.fillMaxSize(),
         reverseLayout = true,
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 12.dp, end = 12.dp, top = 56.dp, bottom = 72.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         items(shown.size) { i -> val e = shown[shown.size - 1 - i]; ChatEntryView(e, "", open, acts) }
@@ -69,9 +69,22 @@ fun ParkedChatPeek(messages: List<ChatEntry>, onResume: () -> Unit) {
 /** The still copy itself (pure, for screenshots). */
 @Composable
 fun ParkedChatCopy(messages: List<ChatEntry>) {
-    Box(Modifier.fillMaxSize().background(CrundiColors.BgPrimary), contentAlignment = Alignment.BottomStart) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomStart) {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            for (e in messages.filter { it.kind != "gone" }.takeLast(8)) ChatEntryView(e, "", emptySet(), object : EntryActions {})
+            for (e in remember(messages) { parkedStill(messages).takeLast(8) }) ChatEntryView(e, "", emptySet(), object : EntryActions {})
         }
     }
 }
+
+/**
+ * The entries of a parked chat as they stand: nothing in it runs, so a tool caught running when it was closed
+ * reads as unanswered and nothing streams (no spinner, no ticking time on a still screen). The gone are left out.
+ */
+internal fun parkedStill(messages: List<ChatEntry>): List<ChatEntry> = messages.mapNotNull { e ->
+    when {
+        e.kind == "gone" -> null
+        e.status == "running" || e.streaming -> e.copy(status = if (e.status == "running") "unanswered" else e.status, streaming = false)
+        else -> e
+    }
+}
+

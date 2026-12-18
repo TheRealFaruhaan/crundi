@@ -154,5 +154,11 @@ ok(page.includes("APP_LOGIN) await apiFetch('/api/session-check')") && chatPage.
 ok(!/setTimeout\(function \(\) \{ if \(!stopped\) refreshSession\(\)/.test(chatPage) && !/retry % 3 === 0\) refreshSession\(\)/.test(chatPage), 'the bubble page does not renew on every reconnect');
 ok(/path === '\/api\/session-check'[\s\S]{0,120}validateToken\(req\)/.test(server), 'the check is a plain yes or no on the token');
 
+// ─── Phase 4's capabilities (docs/build/redesign-4.md, 2.1) ───
+for (const name of ['parked-gauge', 'chat-autocompact-live', 'claude-autocompact-settings']) {
+  ok(cv.CAPABILITIES.includes(name), 'capability ' + name + ' is listed');
+}
+ok(cv.CAPABILITIES.indexOf('parked-gauge') > cv.CAPABILITIES.indexOf('chat-rename-meta'), 'phase 4\'s names come after chat-rename-meta');
+
 console.log(failed ? `\n${failed} FAILED` : '\nAll passed');
 process.exit(failed ? 1 : 0);

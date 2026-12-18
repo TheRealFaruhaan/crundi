@@ -116,7 +116,7 @@ button{font:inherit;color:inherit}
    --t2, D15), the two counts (ds-ph__tool: folded under 640 with the others, the sheet has their rows), and on the
    phone the one mark on "…" (O3e: the rail dot, live while any runs, --t3 when all listed have finished). */
 #cp-chic{display:inline-flex;flex:none;color:var(--t2)}
-#cp-chic[hidden],#cp-time[hidden],.cp-ag[hidden],.cp-ag>.ds-dot[hidden]{display:none}
+#cp-mark[hidden],#cp-chic[hidden],#cp-time[hidden],.cp-ag[hidden],.cp-ag>.ds-dot[hidden]{display:none}
 #cp-time{flex:none;font-size:12px;line-height:1.5;font-variant-numeric:tabular-nums;color:var(--t2)}
 #cp-more{position:relative}
 #cp-mk{position:absolute;top:var(--s-1);right:var(--s-1);pointer-events:none}
@@ -160,6 +160,11 @@ button{font:inherit;color:inherit}
    (crundi-widgets.js puts it there), exactly as it does in the workbench. */
 #cp-body{flex:1;min-height:0;position:relative;display:flex;flex-direction:column}
 #cp-chat{flex:1 1 0;min-height:0;min-width:0;position:relative}
+/* A parked chat (redesign-4.md 3.2): #cp-body is the card's host (ds-pk-host), #cp-chat its transcript (ds-pk-log), and
+   #cp-pk the shared parked card (ds-pk) in the composer's place; the peek strip (ds-pk-strip) sits above the chat
+   body's composer while peeking. All their looks are the design system's (ds.css); here only where they hide. */
+#cp-pk[hidden],#cp-pk-strip[hidden]{display:none}
+#cp-pk.ds-pk{margin-bottom:calc(var(--s-2) + env(safe-area-inset-bottom))}
 /* Every icon in the app is an inline SVG sized by this one rule. The main
    page has it; without it here a panel's icon filled the whole bubble. */
 .ic{width:1em;height:1em;display:inline-block;vertical-align:-0.125em;flex-shrink:0;pointer-events:none}
@@ -175,7 +180,6 @@ button{font:inherit;color:inherit}
 #cp-file-body img{display:block;max-width:100%;margin:12px auto;background:repeating-conic-gradient(var(--bg-secondary) 0 25%,var(--bg-card) 0 50%) 0 0/16px 16px}
 #cp-file-body .msg{padding:28px;text-align:center;color:var(--text-secondary);font-size:13px;line-height:1.5}
 #cp-note b{color:var(--text-primary);font-size:16px;font-weight:650}
-#cp-note button{padding:9px 18px;border-radius:8px;border:1px solid var(--accent);background:var(--accent);color:#fff;cursor:pointer}
 #cp-toast{position:fixed;left:50%;bottom:calc(86px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:1003;max-width:86vw;padding:var(--s-2) var(--s-3);border-radius:var(--r-ctl);background:var(--bg2);border:1px solid var(--line-2);color:var(--t1);font-size:13px;opacity:0;pointer-events:none;transition:opacity .2s}
 #cp-toast.on{opacity:1}
 #cp-toast.error{border-color:var(--bad)}
@@ -214,6 +218,7 @@ button{font:inherit;color:inherit}
   <button id="cp-factory" class="ds ds-row ds-row--click" type="button" hidden>${I('factory')}<span class="ds-t-desc">Part of a factory · <b>Open the live graph</b></span></button>
   <div id="cp-body">
     <div id="cp-chat" class="chat-mount"></div>
+    <div id="cp-pk" hidden></div>
     <div id="cp-note" role="status"></div>
     <div id="cp-file" role="dialog" aria-label="File">
       <div id="cp-file-head"><span id="cp-file-name"></span><button type="button" id="cp-file-save">Download</button><button type="button" id="cp-file-close">Close</button></div>

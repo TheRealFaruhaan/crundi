@@ -389,6 +389,15 @@
     es.addEventListener('state', function (e) {
       // Who is looking (the server sends it with every state): for the collaborator tag. Read until known.
       if (!viewerRole) { try { var r = JSON.parse(e.data).role; if (r) { viewerRole = r === 'collaborator' ? 'collaborator' : 'owner'; paintHead(); } } catch (x) { /* next push */ } }
+      if (pk) { parkedFromState(e.data); return; }
+      // Put away from elsewhere (the workbench, idle parking): the server lists it parked; the card shows in place
+      // (3.2), whether or not this page heard the chat's exit first.
+      if (view && !ownPark && !stopped && e.data.indexOf('"parked"') >= 0) {
+        try {
+          var dp = JSON.parse(e.data), lp = (dp && dp.terminals) || [];
+          for (var j = 0; j < lp.length; j++) if (lp[j] && lp[j].id === sid && lp[j].kind === 'parked') { afterExit(); return; }
+        } catch (x) { /* a malformed frame must not stop the stream */ }
+      }
       if (meta.state !== 'working') { serverState = null; return; }
       try {
         var d = JSON.parse(e.data), t = null, list = (d && d.terminals) || [];
@@ -423,8 +432,11 @@
     el.textContent = '';
     var b = document.createElement('b'); b.textContent = title; el.appendChild(b);
     var p = document.createElement('div'); p.textContent = text; el.appendChild(p);
-    if (action) { var btn = document.createElement('button'); btn.type = 'button'; btn.textContent = action; btn.onclick = onAction; el.appendChild(btn); }
+    if (action) { var btn = document.createElement('button'); btn.type = 'button'; btn.className = 'ds-btn ds-btn--primary'; btn.textContent = action; btn.onclick = onAction; el.appendChild(btn); }
     el.className = 'on';
+    // A note about no chat in particular: no project tile beside the header's words (it would be an empty one).
+    var mk = $('cp-mark');
+    if (mk && !mk.textContent && !mk.firstChild) mk.hidden = true;
     connLine('');
   }
   function onRefused(body) {
@@ -526,7 +538,7 @@
     // task or the usage limit; the --warn dot in both, no timer, the wait's words as the line's tip.
     var waiting = !meta.exited && meta.waiting && meta.waiting.words ? meta.waiting : null;
     var shown = waiting ? (waiting.kind === 'task' || waiting.kind === 'limit' ? 'waiting' : 'needs-input') : meta.state;
-    var word = meta.exited ? 'Exited' : (STATE_WORDS[shown] || '');
+    var word = pk ? pkWord() : meta.exited ? 'Exited' : (STATE_WORDS[shown] || '');
     // A chat on one of the owner's PCs says which, and when that PC is away.
     // ...and while its changes are being brought back (pc.pulling: started here, on another page or on the phone).
     // Said first, in few words: on a phone the line is cut at its end.
@@ -541,7 +553,7 @@
     if ($('cp-sub').title !== subTip) $('cp-sub').title = subTip;
     paintChic();
     paintClock();
-    var dot = $('cp-dot'), dc = meta.exited ? '' : (STATE_DOTS[shown] || '');
+    var dot = $('cp-dot'), dc = pk ? 'ds-dot ds-dot--parked' : meta.exited ? '' : (STATE_DOTS[shown] || '');
     if (dot.className !== (dc || 'ds-dot')) dot.className = dc || 'ds-dot';
     dot.hidden = !dc;
     paintPc();
@@ -643,7 +655,17 @@
     return apiFetch('/api/ui-sessions').then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
       if (!d) return false;
       var s = (d.sessions || []).filter(function (x) { return x.id === sid; })[0];
-      if (!s) { note('Chat closed', 'This chat is no longer open on the server.', 'Open Crundi', function () { openMain('/'); }); return false; }
+      // Not running: parked (put away, closed while idle, or by a restart) shows the parked card (redesign-4.md 3.2,
+      // D8); anything else, or a server without GET /api/panes/<id>, today's "Chat closed".
+      if (!s) {
+        return loadParked().then(function (pane) {
+          if (!pane) { note('Chat closed', 'This chat is no longer open on the server.', 'Open Crundi', function () { openMain('/'); }); return false; }
+          parkedMeta(pane);
+          return 'parked';
+        });
+      }
+      // Running again (resumed here, or from another page) while the card shows: back to the live chat in place.
+      if (pk) { goLive(sid); return false; }
       meta.title = s.longTitle || s.title || 'Chat';
       // Who named it ('person', 'auto', 'unknown' or ''; nothing on an older server).
       meta.titleBy = s.titleBy || '';
@@ -733,7 +755,7 @@
 
   function connect() {
     clearTimeout(retryTimer);
-    if (stopped) return;
+    if (stopped || pk) return;
     if (ws) { ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null; try { ws.close(); } catch (e) { /* ignore */ } }
     var url = (location.protocol === 'https:' ? 'wss:' : 'ws:') + '//' + location.host + '/ws?token=' + encodeURIComponent(token) + (VERSION ? '&web=' + encodeURIComponent(VERSION) : '');
     ws = new WebSocket(url);
@@ -782,7 +804,7 @@
         else if (ev.type === 'patch' && ev.patch && ev.patch.streaming === false) streamingNow = false;
         else if (ev.type === 'state' && ev.state !== 'working') streamingNow = false;
         if (ev.type === 'state' && typeof ev.state === 'string') { meta.state = ev.state; meta.exited = false; paintHead(); }
-        if (ev.type === 'exit') { meta.state = ''; meta.exited = true; paintHead(); }
+        if (ev.type === 'exit') { meta.state = ''; meta.exited = true; paintHead(); afterExit(); }
         // A new title arrives as a change to the session's details; the list
         // has the whole of it, long form included.
         if (ev.type === 'init' && ev.sessionId) meta.sid = ev.sessionId;
@@ -800,7 +822,7 @@
       }
     };
     ws.onclose = function () {
-      if (stopped) return;
+      if (stopped || pk) return;
       connLine('on');
       retry++;
       // A socket is checked at connect only, and an access token lasts fifteen
@@ -955,6 +977,9 @@
     });
   }
   function paintRows() {
+    // Parked: only what applies to a chat with nothing running (redesign-4.md 3.2): Text size, Open in Crundi, Put the
+    // bubble away, and Close for good.
+    if (pk) { allRows().forEach(function (a) { showRow(a, a === 'open' || a === 'close' ? !meta.factory : a === 'away' ? inBubble : a === 'textsize' ? folded($('cp-font')) : false); }); return; }
     var running = !meta.exited;
     var wide = isWide();
     // D10: the wider menu opens with "Session 1a2b3c4d · $0.4210"; the phone's sheet has "Copy session id".
@@ -1149,6 +1174,7 @@
     note(title, text, 'Open Crundi', function () { openMain('/'); });
   }
   function parkChat() {
+    ownPark = true;
     apiFetch('/api/panes/' + encodeURIComponent(sid) + '/park', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
       .then(function (r) {
         // An older server without the route: say so, and stop offering it.
@@ -1156,12 +1182,20 @@
         return r.json();
       })
       .then(function (d) {
-        if (!d || d.ok === false) { toast((d && d.error) || 'Could not put it away', 'error'); return; }
+        if (!d || d.ok === false) { ownPark = false; toast((d && d.error) || 'Could not put it away', 'error'); return; }
         goneFromHere('Put away', 'This chat is put away. Resume it from Crundi.');
       })
-      .catch(function () { toast('Could not put it away', 'error'); });
+      .catch(function () { ownPark = false; toast('Could not put it away', 'error'); });
   }
   function closeChat() {
+    // A parked chat is closed for good (the workbench's "Close this pane for good"): its record goes.
+    if (pk) {
+      apiFetch('/api/panes/' + encodeURIComponent(sid) + '/discard', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+        .then(function (r) { return r.json(); })
+        .then(function (d) { if (d && d.ok === false) { toast(d.error || 'Could not close the chat', 'error'); return; } goneFromHere('Chat closed', 'You closed this chat.'); })
+        .catch(function () { toast('Could not close the chat', 'error'); });
+      return;
+    }
     apiFetch('/api/ui-sessions/' + encodeURIComponent(sid) + '/close', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
       .then(function (r) { return r.json().then(function (d) { return { status: r.status, d: d }; }, function () { return { status: r.status, d: null }; }); })
       .then(function (x) {
@@ -1337,12 +1371,232 @@
   }
   $('cp-secrets').onclick = function (e) { e.stopPropagation(); if (CS) CS.open(sid, { trigger: $('cp-secrets') }); };
   function startSecrets() {
-    if (!CS) return;
+    if (!CS || secretsStarted) return;
+    secretsStarted = true;
     CS.configure({ apiFetch: apiFetch, toast: toast });
     CS.onChange(function (which) { if (!which || which === sid) paintLock(); });
     CS.supported().then(function (yes) { if (yes) CS.load(sid); paintLock(); drawAsksAgain(); });
   }
   function drawAsksAgain() { askShown = ''; drawAsks(); }
+  // ─── A parked chat (redesign-4.md 3.2, D8; capability 'parked-gauge') ───
+  // The chat is not running here: put away, closed while idle, or by a restart. The page shows the parked card in the
+  // composer's place over the transcript at 45% (GET /api/panes/<id>, the transcript from /api/panes/<id>/preview drawn
+  // by the chat body), drawn by the shared CrundiDS.parkedModel / parkedCard / peekStrip, as the workbench and Android
+  // draw it. Resume, Compact and resume and New session post /api/panes/<id>/resume; the same id comes back live in
+  // place, another id is the page of that chat. Peek shows the transcript whole with the chat body's own composer
+  // under the peek strip: anything that would change the chat resumes it first, then goes. Nothing ticks: the card's
+  // "when" words are worked out when it is drawn (on each event), never on a timer.
+  var pk = null;            // { row, busy, error, peek, view } while the card shows
+  var ownPark = false;      // this page's own Put away: today's behaviour (the bubble goes, or the note)
+  var secretsStarted = false;
+  var ROWS_ALL = null;
+  function allRows() {
+    if (!ROWS_ALL) {
+      ROWS_ALL = [];
+      Array.prototype.forEach.call(document.querySelectorAll('#cp-sheet [data-do], #cp-menu [data-do]'), function (r) {
+        var a = r.getAttribute('data-do');
+        if (ROWS_ALL.indexOf(a) < 0) ROWS_ALL.push(a);
+      });
+    }
+    return ROWS_ALL;
+  }
+  function loadParked() {
+    // Only a pane's id can be parked; an older server has no such route (404 or 405): today's note then.
+    if (!/^[0-9a-f]{16}$/.test(sid)) return Promise.resolve(null);
+    return apiFetch('/api/panes/' + encodeURIComponent(sid)).then(function (r) { return r.status === 200 ? r.json() : null; })
+      .then(function (d) { return d && d.ok && d.pane && d.pane.paneKind === 'ui' ? d.pane : null; })
+      .catch(function () { return null; });
+  }
+  function parkedMeta(pane) {
+    if (!pk) pk = { row: pane, busy: '', error: '', peek: false, view: null };
+    else pk.row = pane;
+    meta.title = pane.longTitle || pane.title || meta.title || 'Chat';
+    meta.titleBy = pane.titleBy || '';
+    meta.project = pane.project || meta.project || '';
+    if (pane.projectName) meta.projectName = pane.projectName;
+    meta.icon = pane.icon && pane.icon.name ? pane.icon : meta.icon;
+    meta.state = ''; meta.exited = false; meta.since = 0; meta.waiting = null; meta.agents = null;
+    paintHead();
+    paintAgents();
+  }
+  var PK_ECHO = { resume: 'Resuming…', compact: 'Compacting…', 'new': 'Starting…' };
+  function pkModel() {
+    var m = DS && DS.parkedModel ? DS.parkedModel(pk.row, Date.now()) : null;
+    if (!m) return null;
+    m.busy = pk.busy || '';
+    m.error = pk.error || '';
+    return m;
+  }
+  // The header's state words: why it closed (O5), or while it comes back the pressed button's echo.
+  function pkWord() {
+    if (pk.busy) return PK_ECHO[pk.busy] || '';
+    var m = pkModel();
+    return m ? m.why : 'Parked';
+  }
+  function pkDraw() {
+    if (!pk || !DS || !DS.parkedCard) return;
+    var m = pkModel();
+    if (!m) return;
+    DS.parkedCard($('cp-pk'), m, { act: pkAct, peek: function () { pkPeek(true); }, dismiss: function () { pk.error = ''; } });
+    var strip = pkStrip();
+    if (strip && DS.peekStrip) DS.peekStrip(strip, m, { hide: function () { pkPeek(false); } });
+  }
+  // The strip goes above the chat body's composer, in its column.
+  function pkStrip() {
+    var el = $('cp-pk-strip');
+    var comp = document.querySelector('#cp-chat .cc-composer');
+    if (!el && comp && comp.parentNode) {
+      el = document.createElement('div');
+      el.id = 'cp-pk-strip';
+      comp.parentNode.insertBefore(el, comp);
+    }
+    if (el) el.hidden = !(pk && pk.peek);
+    return el;
+  }
+  function showParked() {
+    if (!pk || stopped) return;
+    var host = $('cp-body');
+    host.classList.add('ds-pk-host');
+    $('cp-chat').classList.add('ds-pk-log');
+    $('cp-pk').hidden = false;
+    pkDraw();
+    if (pk.view) return;
+    var mine = pk;
+    apiFetch('/api/panes/' + encodeURIComponent(sid) + '/preview').then(function (r) { return r.json(); }).then(function (d) {
+      if (pk !== mine || !d || !d.ok || mine.view) return;
+      // The chat body fed the stored transcript and never connected (the workbench's parked mount). Its draft is kept
+      // by this same id, so what was typed shows when peeking.
+      // The same options as the live chat's: while parked its calls go through peekFetch and nothing reaches the
+      // socket; once the chat runs again this same view is the live one (goLive), so the transcript stays (F59).
+      mine.view = window.CrundiChat.mount($('cp-chat'), chatOpts());
+      mine.messages = d.messages || [];
+      mine.view.applyHistory(pkSnap('parked'));
+      pkDraw();
+    }).catch(function () { /* the card stands without the transcript behind it */ });
+  }
+  // Peeking: the transcript whole and the composer, which needs a running snapshot to take typing; Hide puts the card back.
+  function pkPeek(on) {
+    if (!pk || !pk.view) { if (pk) { pk.peek = false; } return; }
+    if (pk.peek === on) return;
+    pk.peek = on;
+    $('cp-body').classList.toggle('is-peek', on);
+    pk.view.applyHistory(pkSnap(on ? 'running' : 'parked'));
+    pkDraw();
+    // O7: Peek and Hide move focus to the composer and back to Peek; after a pointer, with no ring.
+    var quiet = Date.now() - pointerAt < 800;
+    var to = on ? document.querySelector('#cp-chat .cc-composer textarea') : $('cp-pk').querySelector('[data-pk="peek"]');
+    if (to) { try { to.focus({ preventScroll: true, focusVisible: !quiet }); } catch (e) { /* not focusable */ } }
+  }
+  var pointerAt = 0;
+  document.addEventListener('pointerdown', function () { pointerAt = Date.now(); }, true);
+  // What the chat body is fed while parked: the stored transcript, and the model the card knows (F33), so the peek
+  // composer's model pill names it.
+  function pkSnap(status) {
+    var g = (pk && pk.row && pk.row.gauge) || {};
+    return { status: status, state: 'idle', messages: (pk && pk.messages) || [], model: g.model || '' };
+  }
+  // While peeking, anything that would change the chat resumes it first, then goes. Reads of the server's own
+  // lists (the handshake's capabilities, the models, the defaults) go to the server, as live: the chat body keeps
+  // them for its whole life, and this view becomes the live chat (goLive). Reads about this chat come back empty:
+  // nothing runs to answer them.
+  function peekFetch(path, init) {
+    var changes = init && init.method && String(init.method).toUpperCase() !== 'GET';
+    if (!changes) return String(path).indexOf('/' + sid) >= 0 ? Promise.resolve(new Response('{}')) : apiFetch(path, init);
+    if (!pk || !pk.peek) return Promise.resolve(new Response('{}'));
+    return pkResume('resume').then(function (d) {
+      if (!d || !d.ok) throw new Error((d && d.error) || 'Could not resume');
+      var next = d.id && d.id !== sid ? String(path).split('/' + sid + '/').join('/' + d.id + '/') : path;
+      return apiFetch(next, init).then(function (res) { goLive(d.id || sid); return res; }, function (e) { goLive(d.id || sid); throw e; });
+    });
+  }
+  function pkResume(mode) {
+    pk.busy = mode; pk.error = '';
+    paintHead(); pkDraw();
+    return apiFetch('/api/panes/' + encodeURIComponent(sid) + '/resume', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: mode }) })
+      .then(function (r) {
+        if (r.status === 404 || r.status === 405) return { ok: false, error: 'This server does not support it' };
+        return r.json().catch(function () { return { ok: false, error: 'The server answered with something unreadable' }; });
+      }, function () { return { ok: false, error: 'Could not resume: the server cannot be reached. Check the connection and try again' }; })
+      .then(function (d) {
+        if (!d || !d.ok) { if (pk) { pk.busy = ''; pk.error = (d && d.error) || 'Could not resume'; paintHead(); pkDraw(); } }
+        return d;
+      });
+  }
+  function pkAct(mode) {
+    if (!pk || pk.busy) return;
+    pkResume(mode).then(function (d) { if (d && d.ok) goLive(d.id || sid); });
+  }
+  // Back to the live chat: the same id in place, another id (the old one was taken) the page of that chat.
+  function goLive(id) {
+    if (id && id !== sid) { location.replace('/chat/' + encodeURIComponent(id) + location.search); return; }
+    if (!pk) return;
+    var old = pk;
+    pk = null;
+    // The transcript stays where it is: the peek view becomes the live chat, and the socket's history replaces it.
+    var keep = old.view || null;
+    var host = $('cp-body');
+    host.classList.remove('ds-pk-host', 'is-peek');
+    $('cp-chat').classList.remove('ds-pk-log');
+    if (!keep) $('cp-chat').textContent = '';
+    var strip = $('cp-pk-strip');
+    if (strip) strip.remove();
+    var card = $('cp-pk');
+    card.hidden = true;
+    card.textContent = '';
+    card.className = '';
+    card.__dsPk = null;
+    meta.exited = false;
+    loadMeta().then(function (found) {
+      if (found === true && !stopped) { mountLive(keep); return; }
+      try { if (keep) keep.destroy(); } catch (e) { /* gone */ }
+    });
+  }
+  // A chat that ends while shown here: put away from another device, or parked for idleness, it shows the card in
+  // place. This page's own Put away keeps today's behaviour (parkChat).
+  var exitLoading = false;
+  function afterExit() {
+    if (ownPark || pk || exitLoading) return;
+    exitLoading = true;
+    loadParked().then(function (pane) {
+      exitLoading = false;
+      if (!pane || ownPark || pk || stopped) return;
+      try { if (view) view.destroy(); } catch (e) { /* gone */ }
+      view = null;
+      if (ws) { ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null; try { ws.close(); } catch (e) { /* closed */ } ws = null; }
+      clearTimeout(retryTimer);
+      $('cp-chat').textContent = '';
+      connLine('');
+      parkedMeta(pane);
+      showParked();
+    });
+  }
+  // The state stream while parked: the row as the server has it now (a Settings change moves the gauge's tick), or
+  // the chat running again (resumed from another page or device).
+  function parkedFromState(data) {
+    var d; try { d = JSON.parse(data); } catch (x) { return; }
+    var list = (d && d.terminals) || [], t = null;
+    for (var i = 0; i < list.length; i++) if (list[i] && list[i].id === sid) { t = list[i]; break; }
+    if (!pk || pk.busy) return;
+    // Closed for good elsewhere (its record went): the page says so, as for a chat that is no longer open.
+    if (!t) { closedForGood(); return; }
+    if (t.kind !== 'parked') { goLive(sid); return; }
+    var was = JSON.stringify(pk.row), now = JSON.stringify(Object.assign({}, t, { icon: t.icon || pk.row.icon }));
+    if (was === now) return;
+    pk.row = JSON.parse(now);
+    parkedMeta(pk.row);
+    pkDraw();
+  }
+
+  function closedForGood() {
+    var old = pk;
+    pk = null;
+    try { if (old && old.view) old.view.destroy(); } catch (e) { /* gone */ }
+    // The header no longer says parked: the chat has ended.
+    meta.exited = true; meta.state = '';
+    paintHead();
+    note('Chat closed', 'This chat is no longer open on the server.', 'Open Crundi', function () { openMain('/'); });
+  }
+
   // ─── Start ───
   function start() {
     if (!sid || !/^[A-Za-z0-9_-]{1,80}$/.test(sid)) { note('Not a chat', 'This address does not name a chat.', 'Open Crundi', function () { openMain('/'); }); return; }
@@ -1355,6 +1609,51 @@
       : (token ? Promise.resolve(true) : refreshSession());
     ready.then(function () { return loadMeta(); }).then(function (found) {
       if (!found || stopped) return;
+      if (found === 'parked') { listen(); loadCaps(); showParked(); return; }
+      mountLive();
+    });
+  }
+  // The chat body's options, live or parked: while the card shows (pk) its requests go through peekFetch, nothing
+  // goes to the socket, and what it reports does not move the header.
+  function chatOpts() {
+    var live = function (fn) { return function () { if (!pk) return fn.apply(null, arguments); }; };
+    return {
+      sessionId: sid,
+      project: meta.project,
+      // The chat is the page here: the full-screen log (--bg0, a centred column).
+      full: true,
+      apiFetch: function (path, init) { return pk ? peekFetch(path, init) : apiFetch(path, init); },
+      apiUpload: function () { return apiUpload.apply(null, arguments); },
+      // For the voice input's own socket (/api/voice/listen); in Peek what is said goes out as a message, which resumes the chat first.
+      token: function () { return token; },
+      toast: toast,
+      wsSend: function (obj) { if (!pk) wsSend(obj); },
+      toolExtra: toolExtra,
+      openPath: openPath,
+      // Phase 3 (1.4): what the header shows, each when it changes (never on a timer).
+      onAgents: live(function (sum) { meta.agents = sum || null; paintAgents(); }),
+      onState: live(function (x) {
+        if (!x || typeof x.state !== 'string') return;
+        meta.since = x.state === 'working' ? Number(x.since) || meta.since || 0 : 0;
+        if (x.state !== meta.state && !meta.exited) { meta.state = x.state; paintHead(); } else paintClock();
+      }),
+      // What the chat waits on (from the server, never guessed): the header's state follows it, drawn when it changes.
+      onWaiting: live(function (w) { var was = meta.waiting ? JSON.stringify(meta.waiting) : ''; meta.waiting = w || null; if (was !== (meta.waiting ? JSON.stringify(meta.waiting) : '')) paintHead(); }),
+      onWaitingOpen: live(waitOpen),
+      openAside: live(function () { openAside(); }),
+      onChatMeta: live(function (patch) {
+        if (!patch) return;
+        if (typeof patch.title === 'string' && patch.title) { meta.title = patch.title; paintHead(); }
+        // Whether there is a plan to show. The workbench has a pill for it
+        // in the chat's header; here it is a row in the "…" list.
+        if ('plan' in patch) { hasPlan = !!patch.plan; meta.planStatus = patch.plan ? (patch.plan.status || '') : ''; paintRows(); paintPlan(); }
+        if (patch.permissionMode) { meta.permissionMode = patch.permissionMode; paintPlan(); }
+      }),
+    };
+  }
+  // existing: the peek view, kept as the live chat when it comes back in place (goLive).
+  function mountLive(existing) {
+    {
       if (window.CrundiWidgets) {
         window.CrundiWidgets.configure({
           apiFetch: apiFetch, toast: toast, isMobile: function () { return true; },
@@ -1364,44 +1663,12 @@
         });
         try { Promise.resolve(window.CrundiWidgets.setProject(meta.project || '')).then(dock); } catch (e) { /* panels then simply do not draw */ }
       }
-      view = window.CrundiChat.mount($('cp-chat'), {
-        sessionId: sid,
-        project: meta.project,
-        // The chat is the page here: the full-screen log (--bg0, a centred column).
-        full: true,
-        apiFetch: apiFetch,
-        apiUpload: apiUpload,
-        // For the voice input's own socket (/api/voice/listen).
-        token: function () { return token; },
-        toast: toast,
-        wsSend: wsSend,
-        toolExtra: toolExtra,
-        openPath: openPath,
-        // Phase 3 (1.4): what the header shows, each when it changes (never on a timer).
-        onAgents: function (sum) { meta.agents = sum || null; paintAgents(); },
-        onState: function (x) {
-          if (!x || typeof x.state !== 'string') return;
-          meta.since = x.state === 'working' ? Number(x.since) || meta.since || 0 : 0;
-          if (x.state !== meta.state && !meta.exited) { meta.state = x.state; paintHead(); } else paintClock();
-        },
-        // What the chat waits on (from the server, never guessed): the header's state follows it, drawn when it changes.
-        onWaiting: function (w) { var was = meta.waiting ? JSON.stringify(meta.waiting) : ''; meta.waiting = w || null; if (was !== (meta.waiting ? JSON.stringify(meta.waiting) : '')) paintHead(); },
-        onWaitingOpen: waitOpen,
-        openAside: function () { openAside(); },
-        onChatMeta: function (patch) {
-          if (!patch) return;
-          if (typeof patch.title === 'string' && patch.title) { meta.title = patch.title; paintHead(); }
-          // Whether there is a plan to show. The workbench has a pill for it
-          // in the chat's header; here it is a row in the "…" list.
-          if ('plan' in patch) { hasPlan = !!patch.plan; meta.planStatus = patch.plan ? (patch.plan.status || '') : ''; paintRows(); paintPlan(); }
-          if (patch.permissionMode) { meta.permissionMode = patch.permissionMode; paintPlan(); }
-        },
-      });
+      view = existing || window.CrundiChat.mount($('cp-chat'), chatOpts());
       connect();
       listen();
       startSecrets();
       loadCaps();
-    });
+    }
   }
   start();
 })();

@@ -311,6 +311,34 @@ ok(/#cp-sub\{[^}]*font-size:12px;line-height:1\.5;color:var\(--t2\)/.test(html),
   ok(/var whose = [^;]*meta\.collabName[^;]*viewerRole === 'owner'/.test(js) && /\[projectLabel\(\), whose, pc, word\]/.test(js), 'a collaborator\'s chat seen by the owner says whose it is, under the title (F279)');
   ok(html.includes('id="cp-aside-t">Ask on the side</div>') && !html.includes('>On the side<') && /#cp-aside \.cp-aside-why\{[^}]*color:var\(--t2\)/.test(html) && /\{ act: 'aside', icon: 'message-square', label: 'Ask on the side' \}/.test(readFileSync(join(root, 'src', 'chat-page.js'), 'utf8').replace(/\r\n/g, '\n')), 'one "Ask on the side": the row (no subtitle), the sheet\'s title, and its explanation in --t2 (F280)');
 }
+// ─── A parked chat (docs/build/redesign-4.md 3.2, D8; capability 'parked-gauge') ───
+{
+  const js = readFileSync(join(root, 'app', 'vendor', 'crundi-chat-page.js'), 'utf8').replace(/\r\n/g, '\n');
+  const page = getChatPageHtml({ version: 't', rootCss: '', tag: () => 't' });
+  ok(/if \(!s\) \{\s*return loadParked\(\)\.then\(function \(pane\) \{\s*if \(!pane\) \{ note\('Chat closed', 'This chat is no longer open on the server\.'/.test(js), 'not among the running chats: GET /api/panes/<id> is asked, and "Chat closed" is kept for a 404 (or an older server)');
+  ok(js.includes("apiFetch('/api/panes/' + encodeURIComponent(sid)).then(function (r) { return r.status === 200 ? r.json() : null; })"), 'the parked row comes from GET /api/panes/<id>; anything but 200 is not parked');
+  ok(js.includes("'/api/panes/' + encodeURIComponent(sid) + '/preview'") && /mine\.view\.applyHistory\(pkSnap\('parked'\)\)/.test(js), 'the transcript comes from /api/panes/<id>/preview, drawn by the chat body');
+  ok(/DS\.parkedModel\(pk\.row, Date\.now\(\)\)/.test(js) && /DS\.parkedCard\(\$\('cp-pk'\), m,/.test(js) && /DS\.peekStrip\(strip, m,/.test(js), 'the card, its words and the peek strip are the shared CrundiDS builders (one look on every client)');
+  ok(/host\.classList\.add\('ds-pk-host'\)/.test(js) && /\$\('cp-chat'\)\.classList\.add\('ds-pk-log'\)/.test(js) && page.includes('<div id="cp-pk" hidden></div>'), 'the body is the card\'s host and the chat its transcript at 45% (the design system\'s classes)');
+  ok(/'\/api\/panes\/' \+ encodeURIComponent\(sid\) \+ '\/resume', \{ method: 'POST'.{0,80}body: JSON\.stringify\(\{ mode: mode \}\)/.test(js), 'Resume, Compact and resume and New session post /api/panes/<id>/resume with their mode');
+  ok(/if \(id && id !== sid\) \{ location\.replace\('\/chat\/' \+ encodeURIComponent\(id\)/.test(js), 'a resume under another id opens that chat\'s page (D8); the same id comes back live in place');
+  ok(/function afterExit\(\) \{\s*if \(ownPark \|\| pk \|\| exitLoading\) return;/.test(js) && /if \(ev\.type === 'exit'\) \{[^}]*afterExit\(\); \}/.test(js) && /function parkChat\(\) \{\s*ownPark = true;/.test(js), 'a chat put away elsewhere (or parked for idleness) shows the card in place; this page\'s own Put away keeps today\'s behaviour');
+  ok(/if \(t\.kind !== 'parked'\) \{ goLive\(sid\); return; \}/.test(js), 'resumed from another page: back to the live chat in place');
+  ok(/var changes = init && init\.method && String\(init\.method\)\.toUpperCase\(\) !== 'GET';/.test(js) && /return pkResume\('resume'\)\.then/.test(js), 'peeking: anything that changes the chat resumes it first, then goes');
+  ok(/'\/api\/panes\/' \+ encodeURIComponent\(sid\) \+ '\/discard'/.test(js), 'Close on a parked chat closes it for good');
+  ok(!/setInterval|requestAnimationFrame/.test(js.slice(js.indexOf('// ─── A parked chat'), js.indexOf('// ─── Start ───'))), 'nothing in the parked view ticks (no timer, no animation frame)');
+  // Round 2 (UAT findings).
+  ok(/if \(view && !ownPark && !stopped && e\.data\.indexOf\('"parked"'\) >= 0\) \{[\s\S]{0,300}?lp\[j\]\.id === sid && lp\[j\]\.kind === 'parked'\) \{ afterExit\(\); return; \}/.test(js), 'F51: a chat the state stream lists as parked turns into the card in place, exit heard or not');
+  ok(/if \(!t\) \{ closedForGood\(\); return; \}/.test(js) && /function closedForGood\(\) \{[\s\S]{0,400}?note\('Chat closed', 'This chat is no longer open on the server\.'/.test(js), 'F11: a parked chat closed for good elsewhere says "Chat closed"');
+  ok(/var to = on \? document\.querySelector\('#cp-chat \.cc-composer textarea'\) : \$\('cp-pk'\)\.querySelector\('\[data-pk="peek"\]'\);/.test(js) && /focusVisible: !quiet/.test(js), 'F10/F35: Peek focuses the composer, Hide goes back to Peek; after a pointer, no ring');
+  ok(/function pkSnap\(status\) \{[\s\S]{0,200}?model: g\.model \|\| ''/.test(js), 'F33: the peek composer\'s model pill is seeded from the parked row\'s gauge');
+  ok(/mine\.view = window\.CrundiChat\.mount\(\$\('cp-chat'\), chatOpts\(\)\);/.test(js) && /mountLive\(keep\)/.test(js) && /view = existing \|\| window\.CrundiChat\.mount\(\$\('cp-chat'\), chatOpts\(\)\);/.test(js), 'F59: the peek view becomes the live chat, so the transcript stays during a send');
+  ok(/if \(!changes\) return String\(path\)\.indexOf\('\/' \+ sid\) >= 0 \? Promise\.resolve\(new Response\('\{\}'\)\) : apiFetch\(path, init\);/.test(js), 'parked: the server\'s own lists (capabilities, models) are read for real, so the view that becomes live has them');
+  ok(/wsSend: function \(obj\) \{ if \(!pk\) wsSend\(obj\); \}/.test(js) && /apiFetch: function \(path, init\) \{ return pk \? peekFetch\(path, init\) : apiFetch\(path, init\); \}/.test(js), 'F59: while parked the view reaches no socket, and its requests go through peekFetch');
+  ok(/btn\.className = 'ds-btn ds-btn--primary';/.test(js) && !/#cp-note button\{/.test(page), 'F46: the note\'s button is the design system\'s primary button, no accent fill');
+  ok(/if \(mk && !mk\.textContent && !mk\.firstChild\) mk\.hidden = true;/.test(js) && page.includes('#cp-mark[hidden]'), 'F46: no empty project tile beside a note');
+}
+
 const check = readFileSync(join(root, 'scripts', 'check-syntax.mjs'), 'utf8').replace(/\r\n/g, '\n');
 ok(check.includes("'crundi-chat-page.js'"), 'the page\'s script is in the syntax check');
 

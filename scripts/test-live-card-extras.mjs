@@ -72,7 +72,7 @@ ok(/return isHomepoolCall\(e\) && !!waitingOn && waitingOn\.kind === 'homepool';
 ok(/if \(state !== 'working' \|\| waitingOn\) \{\n\s+if \(activityNode\)/.test(chat), 'no "Working…" row while the wait line says what it waits on');
 ok(/homepool_\(request\|browser\)\$\/\.test\(String\(name \|\| ''\)\)\) return truncate\(input\.reason/.test(chat), 'its row says why it is asked, not the raw input');
 const cp = read('app/vendor/crundi-chat-page.js');
-ok(/var shown = waiting \? \(waiting\.kind === 'task' \|\| waiting\.kind === 'limit' \? 'waiting' : 'needs-input'\) : meta\.state;/.test(cp) && /STATE_DOTS\[shown\]/.test(cp) && /onWaiting: function \(w\)/.test(cp)
+ok(/var shown = waiting \? \(waiting\.kind === 'task' \|\| waiting\.kind === 'limit' \? 'waiting' : 'needs-input'\) : meta\.state;/.test(cp) && /STATE_DOTS\[shown\]/.test(cp) && /onWaiting: (?:live\()?function \(w\)/.test(cp)
   && /const onYou = w\.kind !== 'task' && w\.kind !== 'limit';\s*return \{ st: onYou \? 'input' : 'waiting', word: onYou \? 'Needs input' : 'Waiting', tip: chatWaitWords\(w\) \};/.test(read('src/webapp-html.js'))
   && /if \(w\) return chatWaitState\(w\);/.test(read('src/webapp-html.js')),
   'the compact page\'s header and the workbench\'s panel header say Needs input while the chat waits on you, Waiting on a background task or the usage limit (F2, F30), as Android\'s stateWord does');

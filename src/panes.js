@@ -24,6 +24,7 @@ import { readFileSync, writeFileSync, renameSync, existsSync } from 'fs';
 import { join } from 'path';
 import { restoredTitleBy } from './chat-title.js';
 import { chatTitleStore } from './chat-title-store.js';
+import { gaugeOf, longOf } from './claude-ui.js';
 
 const SCREEN_MAX = 60_000;          // terminal scrollback kept for the preview
 const TICK_MS = 30_000;             // how often live panes are written down / idleness checked
@@ -38,7 +39,8 @@ export const DEFAULT_TIMEOUT_MIN = 60;
  * @param {(cwd:string, uuid:string, opts:object) => any} o.readTranscriptHistory
  * @param {(alias:string) => any} o.getProject
  * @param {() => number} o.timeoutMinutes     current setting (0 = off)
- * @param {(cwd:string, sessionId:string) => ({tokens:number, heavy:boolean}|null)} [o.sessionWeight]  how much a conversation would load on resume
+ * @param {(cwd:string, sessionId:string) => ({tokens:number, heavy:boolean, model?:string, mtimeMs?:number}|null)} [o.sessionWeight]  how much a conversation would load on resume, and on which model
+ * @param {(stats:{tokens:number, model:string}, mtimeMs:number) => object} [o.gaugeOf]  the gauge of a weighed conversation (claude-ui gaugeOf; a test may give its own)
  * @param {(ms:number, project:string) => boolean} o.awayFor  true if nobody has been at THAT PROJECT for ms
  * @param {(id:string) => string} o.terminalState  hook-reported state of a terminal
  * @param {() => void} o.onChange             broadcast state after a park / resume
@@ -226,8 +228,8 @@ export function createPanes(o) {
         id: r.id, order: r.order, ...titled, titleWanted: !!r.titleWanted, cwd: r.cwd || '',
         model: r.opts.model || '', effort: r.opts.effort || '',
         permissionMode: r.opts.permissionMode || '', skipPermissions: !!r.opts.skipPermissions,
-        // An older record has none: the default for new chats then.
-        ...(r.opts.autocompact !== undefined ? { autocompact: r.opts.autocompact } : {}),
+        // r.opts.autocompact (a phase 3 record) is not handed on: since phase 4 nothing launches with
+        // --autocompact; the window is Claude Code's own setting (docs/build/redesign-4.md, 2.3).
         sessionMode: !r.sessionId || mode === 'new' ? 'new' : mode, resumeId: mode === 'new' ? '' : (r.sessionId || ''),
         ...(r.opts.where ? { where: r.opts.where } : {}),
       });
@@ -257,8 +259,33 @@ export function createPanes(o) {
       status: 'parked', agentState: null, parkedAt: r.parkedAt || 0, reason: r.reason || 'restart',
       hasSession: !!r.sessionId,
       // How much a resume would load, so the pane can warn before it is done.
-      ...weightOf(r),
+      ...weightRow(r),
+      // The parked card's gauge (capability 'parked-gauge', docs/build/redesign-4.md 2.6).
+      ...gaugeFields(r),
     }));
+  }
+
+  /**
+   * gauge and long for a parked row. The transcript part comes from weightOf's cache; where it will
+   * compact is worked out now (Claude Code's saved window is read through an mtime cache), so a change
+   * in Settings or a /autocompact elsewhere shows at the next broadcast without reading the transcript.
+   */
+  function gaugeFields(r) {
+    const w = weightOf(r);
+    if (!w || w.tokens === undefined || w.mtimeMs === undefined) return {};
+    let g;
+    try { g = (o.gaugeOf || gaugeOf)({ tokens: w.tokens || 0, model: w.model || '' }, w.mtimeMs); } catch { return {}; }
+    if (!g) return {};
+    return {
+      gauge: { tokens: g.tokens, model: g.model, modelName: g.modelName, window: g.window, compactAt: g.compactAt, lastUsedAt: g.lastUsedAt },
+      long: longOf(g.tokens),
+    };
+  }
+
+  /** tokens and heavy on the row, as before phase 4 (older clients read them). */
+  function weightRow(r) {
+    const w = weightOf(r);
+    return w && w.tokens !== undefined ? { tokens: w.tokens, heavy: !!w.heavy } : {};
   }
 
   // A parked conversation does not change, so it is weighed once. Listing is
@@ -273,7 +300,7 @@ export function createPanes(o) {
         const project = o.getProject(r.project);
         w = o.sessionWeight(r.cwd || (project && project.path) || '', r.sessionId);
       } catch { w = null; }
-      weights.set(k, w ? { tokens: w.tokens || 0, heavy: !!w.heavy } : {});
+      weights.set(k, w ? { tokens: w.tokens || 0, heavy: !!w.heavy, ...(w.mtimeMs !== undefined ? { model: w.model || '', mtimeMs: w.mtimeMs } : {}) } : {});
       if (weights.size > 500) weights.delete(weights.keys().next().value);
     }
     return weights.get(k);

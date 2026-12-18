@@ -6,8 +6,10 @@
 //
 //   permissionMode  '' (Claude Code's own setting, permissions.defaultMode: today's behaviour), or one of
 //                   default (Manual), acceptEdits, plan, auto, dontAsk, bypassPermissions
-//   autocompact     '' or 'auto' (Claude Code's own window), or a token count (100000 to 1000000): the
-//                   auto-compact window a new chat is launched with (--autocompact)
+//   autocompact     '' or 'auto' (Claude Code's own window), or a token count (100000 to 1000000). Kept
+//                   readable and stored for a phase 3 client; since phase 4 nothing launches with it: the
+//                   window is Claude Code's own setting per model (claude-settings.js, GET/POST
+//                   /api/claude-autocompact; docs/build/redesign-4.md, 2.3 and D2)
 
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, chmodSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -43,7 +45,10 @@ export function normalAutocompact(v) {
   return n;
 }
 
-/** The launch flag for an auto-compact choice, or [] for none. */
+/**
+ * The launch flag for an auto-compact choice, or [] for none. Unused for launches since phase 4 (2.3);
+ * kept for the tests and anything that still wants the flag's shape (phase 7's factory employees).
+ */
 export function autocompactArgs(v) {
   const a = normalAutocompact(v);
   if (a === '' || a === null) return [];

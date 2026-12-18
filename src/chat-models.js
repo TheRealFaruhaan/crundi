@@ -46,6 +46,38 @@ export function windowOf(modelId) {
   return 0;
 }
 
+/**
+ * A model's name as people read it, with its version ("Opus 5.5"), whatever the list's source: worked out
+ * from the full id first (`claude-haiku-4-5-20251001` is "Haiku 4.5", `claude-fable-5-2` "Fable 5.2"; an
+ * alias goes through the list's `full`), so Claude Code's own list, whose names are bare ("Opus"), does not
+ * drop the version. Else the list's name when it carries one, else the description's leading name
+ * ("Opus 5.5 · ..."), else the list's bare name, else ''. Phase 4 (docs/build/redesign-4.md, 2.2): the
+ * parked card's gauge, the chooser's rows and Settings' per-model rows.
+ * @param {string} modelId
+ * @param {Array<{id:string, full?:string, name?:string, description?:string}>} [list]
+ */
+export function nameOf(modelId, list) {
+  const id = String(modelId || '').trim();
+  if (!id || id === '<synthetic>') return '';
+  const src = Array.isArray(list) && list.length ? list : FALLBACK_MODELS;
+  const known = src.find((m) => m && (m.full === id || m.id === id))
+    || FALLBACK_MODELS.find((m) => m.full === id || m.id === id);
+  const fromId = (x) => {
+    const m = /^claude-(opus|sonnet|haiku|fable)-(\d+)(?:-(\d{1,2}))?(?:-\d{6,})?(?:\[1m\])?$/i.exec(String(x || ''));
+    if (!m) return '';
+    const fam = m[1].charAt(0).toUpperCase() + m[1].slice(1).toLowerCase();
+    return fam + ' ' + m[2] + (m[3] !== undefined ? '.' + m[3] : '');
+  };
+  const byId = fromId(id) || (known ? fromId(known.full) : '');
+  if (byId) return byId;
+  if (!known) return '';
+  const name = String(known.name || '');
+  if (/\d/.test(name)) return name;
+  const lead = /^((?:Opus|Sonnet|Haiku|Fable)\s+\d+(?:\.\d+)?)\b/i.exec(String(known.description || ''));
+  if (lead) return lead[1];
+  return name;
+}
+
 /** "claude-opus-5-5" from an alias the list knows, else the id as given. */
 function fullOf(id, list) {
   const m = (list || []).find((x) => x.id === id);
@@ -99,12 +131,25 @@ export function modelsFromInit(models) {
 export function createModelStore({ file }) {
   let models = null;     // the latest list from Claude Code, or null (then the fallback)
   let savedAt = 0;
+  // What Claude Code said about each model's auto-compaction (phase 4, 2.2 and 2.8 item 9), by full id:
+  // { buffer: the autocompact buffer, autoMax: the window Auto uses, at: when last changed }.
+  let limits = {};
   try {
     if (existsSync(file)) {
       const d = JSON.parse(readFileSync(file, 'utf8'));
       if (d && Array.isArray(d.models) && d.models.length) { models = d.models; savedAt = Number(d.savedAt) || 0; }
+      if (d && d.limits && typeof d.limits === 'object' && !Array.isArray(d.limits)) limits = d.limits;
     }
   } catch { models = null; }
+
+  function write() {
+    try {
+      mkdirSync(dirname(file), { recursive: true });
+      const tmp = file + '.tmp';
+      writeFileSync(tmp, JSON.stringify({ savedAt, models, limits }, null, 2), { mode: 0o600 });
+      renameSync(tmp, file);
+    } catch { /* the list still serves from memory */ }
+  }
 
   const listeners = new Set();
   return {
@@ -113,7 +158,8 @@ export function createModelStore({ file }) {
       // fableFirst again: a list saved by an older server is in Claude Code's own order.
       const src = fableFirst(models && models.length ? models : FALLBACK_MODELS);
       return {
-        models: src.map((m) => ({ ...m, efforts: [...(m.efforts || [])], window: windowOf(m.full) || windowOf(m.id) })),
+        // The versioned name ("Opus 5.5") whatever the list's source: Claude Code's own names are bare ("Opus").
+        models: src.map((m) => ({ ...m, name: nameOf(m.full || m.id, src) || m.name, efforts: [...(m.efforts || [])], window: windowOf(m.full) || windowOf(m.id) })),
         source: models && models.length ? 'claude' : 'fallback',
         savedAt,
       };
@@ -135,16 +181,52 @@ export function createModelStore({ file }) {
       if (models && JSON.stringify(models) === JSON.stringify(next)) return false;
       models = next;
       savedAt = Date.now();
-      try {
-        mkdirSync(dirname(file), { recursive: true });
-        const tmp = file + '.tmp';
-        writeFileSync(tmp, JSON.stringify({ savedAt, models }, null, 2), { mode: 0o600 });
-        renameSync(tmp, file);
-      } catch { /* the list still serves from memory */ }
+      write();
       for (const cb of listeners) { try { cb(this.list()); } catch { /* a listener's problem */ } }
       return true;
     },
     onChange(cb) { if (typeof cb === 'function') listeners.add(cb); return () => listeners.delete(cb); },
+    /** "Opus 5.5" for a model id (see nameOf), by this server's list. */
+    nameOf(id) { return nameOf(id, models && models.length ? models : FALLBACK_MODELS); },
+    /** What has been learnt of a model's auto-compaction, or null. */
+    limitsOf(full) { const k = String(full || ''); return limits[k] ? { ...limits[k] } : null; },
+    /**
+     * Learn a model's autocompact buffer and Auto window from a get_context_usage answer (2.2).
+     * Written to disk only when a value changes.
+     * @param {string} full
+     * @param {{buffer?:number, autoMax?:number}} o
+     * @returns {boolean} whether anything changed
+     */
+    noteLimits(full, o = {}) {
+      const k = String(full || '').trim();
+      if (!k || k === '<synthetic>') return false;
+      const cur = limits[k] || {};
+      const next = { ...cur };
+      const b = Number(o.buffer), a = Number(o.autoMax);
+      if (Number.isFinite(b) && b > 0) next.buffer = Math.round(b);
+      if (Number.isFinite(a) && a > 0) next.autoMax = Math.round(a);
+      if (next.buffer === cur.buffer && next.autoMax === cur.autoMax) return false;
+      next.at = Date.now();
+      limits = { ...limits, [k]: next };
+      write();
+      return true;
+    },
+    /**
+     * Where a conversation on this model compacts (D6): its window (the saved size, capped at the model's
+     * window, or Auto's learnt window when the saved value is Auto) less the model's buffer. 0 when either
+     * part is not known.
+     * @param {string} full
+     * @param {'auto'|number|null|undefined} saved
+     */
+    pointOf(full, saved) {
+      const k = String(full || '');
+      // By its full id; an alias ('opus') finds the full one through the list.
+      const l = limits[k] || limits[this.fullOf(k)] || {};
+      const win = windowOf(k) || windowOf(this.fullOf(k));
+      const W = typeof saved === 'number' && saved > 0 ? (win ? Math.min(saved, win) : saved) : (Number(l.autoMax) || 0);
+      const buffer = Number(l.buffer) || 0;
+      return W && buffer ? Math.max(0, W - buffer) : 0;
+    },
   };
 }
 
@@ -154,3 +236,5 @@ export function modelStore(dataDir) {
   if (!shared) shared = createModelStore({ file: join(dataDir, 'chat-models.json') });
   return shared;
 }
+/** The store modelStore() made, or null before the server made one (a test without a data folder). */
+export function currentModelStore() { return shared; }

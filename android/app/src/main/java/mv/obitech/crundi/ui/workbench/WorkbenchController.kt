@@ -10,6 +10,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import mv.obitech.crundi.api.CrundiClient
 import mv.obitech.crundi.api.model.ChatPlace
@@ -64,6 +66,8 @@ class WorkbenchController(
     val resuming = mutableStateMapOf<String, Boolean>()
     /** Which way each is coming back (resume, compact, new), for the button's label. */
     val resumingMode = mutableStateMapOf<String, String>()
+    /** Why a pane's resume failed, in the server's words: the parked card's alert line (build spec 4, 1.2). */
+    val resumeErrors = mutableStateMapOf<String, String>()
     /** Bumped to reload a panel (the header's Refresh). */
     val refreshes = mutableStateMapOf<String, Int>()
     /** A chat or terminal on a PC whose "Bring changes back" sheet is open (the route shows it). */
@@ -237,7 +241,8 @@ class WorkbenchController(
     /**
      * A launcher's button. An empty shell starts at once; every Claude mode
      * asks which conversation first (the web's openSessionChooser): the list
-     * loads while the launcher shows busy; with nothing earlier to pick it
+     * loads while the launcher shows busy (the dialog opens on "Loading earlier conversations" if it takes
+     * longer than 250 ms); with nothing earlier to pick it
      * starts a new one without asking; if the list fails, the dialog still
      * offers New session and says why.
      */
@@ -250,11 +255,22 @@ class WorkbenchController(
         launching[pendingKey] = true
         launchErrors.remove(pendingKey)
         scope.launch {
+            // Shown at once only when the list is slow to come (250 ms): then the rows' place says it is loading.
+            var shown = false
+            val slow = launch {
+                delay(CHOOSER_SLOW_MS)
+                shown = true
+                chooser = SessionChooser(pendingKey, mode, emptyList(), loading = true)
+            }
             var list = emptyList<ResumableSession>()
             var failed: String? = null
-            try { list = a.chats.resumable(p) } catch (e: Exception) { failed = errorText(e) }
+            try { list = a.chats.resumable(p) } catch (e: CancellationException) { throw e } catch (e: Exception) { failed = errorText(e) }
+            slow.cancel()
             launching.remove(pendingKey)
-            if (failed == null && list.isEmpty()) launch(pendingKey, mode, "new", null)
+            // Closed while it loaded: nothing more to do.
+            if (shown && chooser?.pendingKey != pendingKey) return@launch
+            // Nothing earlier to pick: the dialog would hold a single row.
+            if (failed == null && list.isEmpty()) { chooser = null; launch(pendingKey, mode, "new", null) }
             else chooser = SessionChooser(pendingKey, mode, list, failed)
         }
     }
@@ -477,23 +493,44 @@ class WorkbenchController(
     override fun refresh(v: PaneView) { refreshes[v.key] = (refreshes[v.key] ?: 0) + 1 }
 
     override fun resume(v: PaneView, mode: String) {
-        val id = v.paneId ?: return
+        if (v.paneId == null || resuming[v.key] == true) return
         resuming[v.key] = true
         resumingMode[v.key] = mode
+        resumeErrors.remove(v.key)
         scope.launch {
             try {
-                val newId = api?.terminals?.resume(id, mode) ?: return@launch
-                val newKey = "t:$newId"
-                if (newKey != v.key) {
-                    grace[newKey] = System.currentTimeMillis()
-                    tree = tree.leafOf(v.key)?.let { l -> tree.assign(l.id, newKey) } ?: tree
-                    save()
-                }
-            } catch (e: Exception) {
-                notice = "Could not resume it: " + errorText(e)
+                resumeNow(v, mode)
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                resumeErrors[v.key] = "Could not resume it: " + errorText(e)
             } finally { resuming.remove(v.key); resumingMode.remove(v.key) }
         }
     }
+
+    /**
+     * Bring the parked pane [v] back ([mode] resume, compact, new) and answer the id it came back under. When
+     * that is another id (its own was taken), the slot is handed to the new pane, so it comes back in place.
+     * Throws what the server said. A chat in a pane resumes through this too (LocalPaneResume).
+     */
+    suspend fun resumeNow(v: PaneView, mode: String, carry: PaneCarry? = null): String {
+        val id = v.paneId ?: error("No pane to resume")
+        val a = api ?: error("Not connected")
+        val newId = a.terminals.resume(id, mode).ifEmpty { id }
+        val newKey = "t:$newId"
+        if (newKey != v.key) {
+            // The screen that asked goes with the old key: what it still had to do waits for the new one (known f).
+            if (carry != null) carries[newId] = carry
+            grace[newKey] = System.currentTimeMillis()
+            tree = tree.leafOf(v.key)?.let { l -> tree.assign(l.id, newKey) } ?: tree
+            save()
+        }
+        return newId
+    }
+
+    // What a chat resumed under another id still owes it, by the new id; taken once by its screen. Never drawn.
+    private val carries = mutableMapOf<String, PaneCarry>()
+
+    /** The [PaneCarry] left for the chat [id], once. */
+    fun takeCarry(id: String): PaneCarry? = carries.remove(id)
 
     // ─── WorkbenchActions ───
 

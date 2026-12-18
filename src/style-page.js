@@ -286,7 +286,7 @@ let sharedWindow = null;
 /** CrundiDS as the page would have it, loaded once into a stand-in page. icons: the set it draws from (window.CRUNDI_ICONS). */
 function crundiDS(icons) {
   if (sharedScript) { if (icons) sharedWindow.CRUNDI_ICONS = icons; return sharedScript; }
-  const doc = { addEventListener() {}, removeEventListener() {}, createElement: (t) => new StyleNode(t), documentElement: new StyleNode('html'), body: new StyleNode('body') };
+  const doc = { addEventListener() {}, removeEventListener() {}, createElement: (t) => new StyleNode(t), createElementNS: (ns, t) => new StyleNode(t), documentElement: new StyleNode('html'), body: new StyleNode('body') };
   const win = { addEventListener() {}, removeEventListener() {}, matchMedia: () => ({ matches: false }), setTimeout: () => 0, clearTimeout() {} };
   const file = join(dirname(fileURLToPath(import.meta.url)), '..', 'app', 'vendor', 'crundi-ds.js');
   vm.runInContext(readFileSync(file, 'utf8'), vm.createContext({ window: win, document: doc, Date, Math: pageMath, Number, String, Array, Object, Promise, isFinite, Uint32Array }), { filename: 'crundi-ds.js' });
@@ -871,9 +871,62 @@ export function getStylePageHtml({ rootCss, dsCss, icons, tag, version = '' }) {
       + '<h3 class="dsp-sub">With its title</h3><div class="dsp-col" inert>' + panel(520, chatHead('rocket', 'Ship the 4.2 release')) + '<div class="dsp-w390 dsp-box">' + strip(chip('Ship the 4.2 release', { dotKind: 'ok', on: true }).replace('<span class="ds-chip__t">', DS3.chatIcon({ name: 'rocket' }, 13) + '<span class="ds-chip__t">') + chip('Fix the parser', { dotKind: 'warn' }).replace('<span class="ds-chip__t">', DS3.chatIcon({ name: 'bug' }, 13) + '<span class="ds-chip__t">')) + '</div></div>'
       + '<h3 class="dsp-sub">Tints, only if colours are chosen (O8)</h3><div class="dsp-dots">' + ['indigo', 'sky', 'violet', 'teal', 'rose', 'slate'].map((c) => '<span class="dsp-dotl">' + DS3.chatIcon({ name: 'star', color: c }, 20) + c + '</span>').join('') + '</div>', { wide: true, id: 'c-chic' }),
   ].join('\n      ');
+
+  // ─── Phase 4: sessions (docs/build/redesign-4.md, 1.1 and 1.2) ───
+  // The gauge, the parked card and the peek strip are CrundiDS' own drawing (here on the server, at 18 Dec 12:00).
+  const PK_NOW = Date.UTC(2026, 11, 18, 12, 0, 0);
+  const gaugeHtml = (o) => { const el = new StyleNode('div'); DS3.gauge(el, o); return el.html(); };
+  const pkCard = (row, extra = {}) => { const el = new StyleNode('div'); DS3.parkedCard(el, { ...DS3.parkedModel(row, PK_NOW), ...extra }, {}); return el.html(); };
+  const pkStrip = (row) => { const el = new StyleNode('div'); DS3.peekStrip(el, DS3.parkedModel(row, PK_NOW), {}); return el.html(); };
+  const PK_LINES = ['Moved the parser\'s tests next to the module and ran them: 214 passed.', 'The reconnect loop now backs off from 1 s to 30 s and resets after a clean minute.', 'Next: the drawer\'s passwords, then the release notes.'];
+  const pkLog = (peek = false) => '<div class="ds-pk-log">' + PK_LINES.concat(PK_LINES).map((t) => '<p class="dsp-pkmsg">' + esc(t) + '</p>').join('') + (peek ? '' : '') + '</div>';
+  const pkPane = (h, card, { peek = false, w = 0 } = {}) => '<div class="dsp-pkpane" style="height: ' + h + 'px' + (w ? '; width: ' + w + 'px; max-width: 100%' : '') + '"><div class="' + cls('ds-pk-host', peek && 'is-peek') + '">' + pkLog(peek) + card + '</div></div>';
+  const PKH = 18 * 3600000;
+  const G_OPUS = { model: 'claude-opus-5-5', modelName: 'Opus 5.5', window: 1000000, compactAt: 367000, lastUsedAt: PK_NOW - PKH };
+  const PK_ROWS = {
+    short: { paneKind: 'ui', hasSession: true, reason: 'idle', parkedAt: PK_NOW - 3 * 3600000, gauge: { ...G_OPUS, tokens: 42300 }, long: { tokens: false, age: false }, heavy: false, tokens: 42300 },
+    long: { paneKind: 'ui', hasSession: true, reason: 'idle', parkedAt: PK_NOW - 30 * 3600000, gauge: { ...G_OPUS, tokens: 123900 }, long: { tokens: true, age: true }, heavy: true, tokens: 123900 },
+    unknown: { paneKind: 'ui', hasSession: true, reason: 'restart', parkedAt: PK_NOW - 3 * 86400000, gauge: { tokens: 123900, model: '', modelName: '', window: 0, compactAt: 0 }, long: { tokens: true, age: true }, heavy: true, tokens: 123900 },
+    terminal: { paneKind: 'terminal', hasSession: true, reason: 'manual', parkedAt: PK_NOW - 5 * 60000, gauge: { model: 'claude-haiku-4-5-20251001', modelName: 'Haiku 4.5', window: 200000, compactAt: 167000, tokens: 181500 }, long: { tokens: true, age: false }, heavy: true, tokens: 181500 },
+    shell: { paneKind: 'terminal', shellOnly: true, hasSession: false, reason: 'idle', parkedAt: PK_NOW - 9 * 86400000 },
+    fresh: { paneKind: 'ui', hasSession: false, reason: 'manual', parkedAt: PK_NOW - 20000 },
+  };
+  const sessionBlocks = [
+    block('Token gauge', 'ds-gauge, --free, --row, __head, __n, __u, __of, __cells, __cell, __tick, __tick--ac', 'Drawn by CrundiDS.gauge (here on the server). 40 cells across the chat\'s own model window, 10 high, 2 apart: filled --t3, past 100k --warn. A --t2 tick at 100k and a --t1 tick at the auto-compact point (O1), told apart by the title. No window known: one cell per 10k, wrapping, no limit.',
+      '<div class="dsp-col dsp-w400">'
+      + [['Empty', { tokens: 0, window: 1000000, compactAt: 367000, modelName: 'Opus 5.5' }],
+        ['Short', { tokens: 42300, window: 1000000, compactAt: 367000, modelName: 'Opus 5.5' }],
+        ['Exactly 100k', { tokens: 100000, window: 1000000, compactAt: 367000, modelName: 'Opus 5.5' }],
+        ['Long', { tokens: 123900, window: 1000000, compactAt: 367000, modelName: 'Opus 5.5' }],
+        ['Small window', { tokens: 181500, window: 200000, compactAt: 167000, modelName: 'Haiku 4.5' }],
+        ['Over the window', { tokens: 1240000, window: 1000000, compactAt: 967000, modelName: 'Opus 5.5' }],
+        ['No point known', { tokens: 52300, window: 1000000, modelName: 'Sonnet 5.5' }],
+        ['Unknown model, 9k', { tokens: 9000 }],
+        ['Unknown model, 123.9k', { tokens: 123900 }],
+        ['Unknown model, 1.2M', { tokens: 1200000 }],
+      ].map(([l, o]) => '<p class="dsp-cap">' + esc(l) + '</p>' + gaugeHtml(o)).join('')
+      + '<p class="dsp-cap">Row form (the chooser\'s long step lays the figure out itself)</p>' + gaugeHtml({ tokens: 123900, window: 1000000, compactAt: 367000, modelName: 'Opus 5.5', mode: 'row' })
+      + '</div>', { id: 'c-gauge' }),
+    block('Parked card', 'ds-pk, __head, __why, __when, __peek, __what, __gauge, __note, __lead, __rest, __acts, __bt, __alert; ds-pk-host, ds-pk-log', 'Drawn by CrundiDS.parkedCard from CrundiDS.parkedModel(row). In the composer\'s place and column at the foot of a parked pane; the transcript above at 45%, its last 48 fading to the panel, no blur. Resume, then Compact and resume, then New session; Compact and resume is primary when the chat is long (over 100k). Never indigo.',
+      '<div class="dsp-col" inert>'
+      + '<p class="dsp-cap">A short chat: Resume primary</p>' + pkPane(420, pkCard(PK_ROWS.short))
+      + '<p class="dsp-cap">A long chat: Compact and resume primary, the note</p>' + pkPane(460, pkCard(PK_ROWS.long))
+      + '<p class="dsp-cap">Unknown model: one cell per 10k, no "of"</p>' + pkPane(460, pkCard(PK_ROWS.unknown))
+      + '<p class="dsp-cap">A Claude terminal (it cannot compact on resume), Haiku 4.5\'s 200k window</p>' + pkPane(420, pkCard(PK_ROWS.terminal))
+      + '<p class="dsp-cap">A shell, and a chat with no conversation yet: Resume alone</p>' + pkPane(340, pkCard(PK_ROWS.shell)) + pkPane(340, pkCard(PK_ROWS.fresh))
+      + '<p class="dsp-cap">Busy: the pressed button\'s spinner and echo, the others dead</p>' + pkPane(460, pkCard(PK_ROWS.long, { busy: 'compact' }))
+      + '<p class="dsp-cap">Failed: the buttons back, the server\'s words in the alert line</p>' + pkPane(520, pkCard(PK_ROWS.long, { error: 'Could not resume: the conversation file is gone' }))
+      + '<p class="dsp-cap">A pane under 330 high: what Resume does goes, the note keeps its first words</p>' + pkPane(300, pkCard(PK_ROWS.long))
+      + '<p class="dsp-cap">Under 210: the gauge loses its head, the note goes</p>' + pkPane(190, pkCard(PK_ROWS.long))
+      + '<p class="dsp-cap">Under 210 and narrow: the card scrolls rather than cut anything</p>' + pkPane(150, pkCard(PK_ROWS.long), { w: 360 })
+      + '</div>', { wide: true, id: 'c-parked' }),
+    block('Peek strip', 'ds-pk-strip, __t, __hint, __hide', 'While peeking, one 32-high strip above the chat\'s own composer, in its column: the hollow dot, why and when, "Sending resumes it", and Hide back to the parked card. The transcript is whole and scrollable; a send resumes the chat, then goes. Drawn by CrundiDS.peekStrip.',
+      '<div class="dsp-col" inert>' + '<div class="dsp-pkpane" style="height: 260px"><div class="ds-pk-host is-peek">' + pkLog(true) + pkStrip(PK_ROWS.long) + '<div class="dsp-pkcomp ds-composer"><span class="ds-t-meta">Message Claude</span></div>' + pkCard(PK_ROWS.long) + '</div></div>'
+      + '<div class="dsp-w390 dsp-box">' + pkStrip(PK_ROWS.short) + '</div></div>', { wide: true, id: 'c-pkstrip' }),
+  ].join('\n      ');
   const sections = [
     ['colour', 'Colour'], ['type', 'Type'], ['spacing', 'Spacing'], ['radii', 'Radii'], ['elevation', 'Elevation'], ['motion', 'Motion'],
-    ['icons', 'Icons'], ['components', 'Components'], ['shell', 'Shell components'], ['chat', 'Chat components'], ['reduced-motion', 'Reduced motion'], ['old-names', 'Old names in the scope'], ['decided', 'Decided in phase 1'], ['decided-2', 'Decided in phase 2'],
+    ['icons', 'Icons'], ['components', 'Components'], ['shell', 'Shell components'], ['chat', 'Chat components'], ['sessions', 'Sessions'], ['reduced-motion', 'Reduced motion'], ['old-names', 'Old names in the scope'], ['decided', 'Decided in phase 1'], ['decided-2', 'Decided in phase 2'],
   ];
 
   return `<!DOCTYPE html>
@@ -976,7 +1029,6 @@ html { scrollbar-color: var(--bg3) var(--bg0); }
 .dsp-w220 { width: 220px; max-width: 100%; }
 .dsp-w280 { width: 280px; max-width: 100%; }
 .dsp-w320 { width: 320px; max-width: 100%; }
-.dsp-w400 { width: 400px; max-width: 100%; }
 .dsp-live { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
 .dsp-live__l { flex-basis: 100%; font-size: 12px; color: var(--t3); }
 .dsp-live > * { max-width: 100%; }
@@ -1024,6 +1076,13 @@ html { scrollbar-color: var(--bg3) var(--bg0); }
 .dsp-cap:first-child { margin-top: 0; }
 .dsp-pnw { max-width: 100%; }
 .dsp-pnbody { height: 40px; }
+/* sessions: a parked pane's body at a given height, its transcript a few plain lines */
+.dsp-pkpane { width: 100%; max-width: 720px; border: 1px solid var(--line); border-radius: var(--r-panel); overflow: hidden; background: var(--bg1); }
+.dsp-pkpane > .ds-pk-host { height: 100%; }
+.dsp-pkpane .ds-pk-log { padding: 12px 16px; }
+.dsp-pkmsg { margin: 0 0 12px; font-size: 13px; line-height: 1.5; color: var(--t1); }
+.dsp-pkcomp { flex: none; display: flex; align-items: center; width: calc(100% - 16px); max-width: 820px; height: 44px; margin: 0 auto 8px; padding: 0 12px; }
+.dsp-w400 { width: 400px; max-width: 100%; }
 .dsp-w390 { width: 390px; max-width: 100%; }
 .dsp-box { border: 1px solid var(--line); border-radius: var(--r-card); overflow: hidden; background: var(--bg0); }
 .dsp-navit { display: inline-flex; width: 78px; height: 60px; border: 1px solid var(--line); border-radius: var(--r-ctl); overflow: hidden; background: var(--bg1); }
@@ -1302,6 +1361,14 @@ html { scrollbar-color: var(--bg3) var(--bg0); }
     <p class="dsp-lead">What the chat panel adds (phase 3): the two-line row, the popover, the sheet row with a description, the context meter, the send-key toggle, the wait line, the alert line, the pull hint, the recorder and the chat icon. The same numbers are Android's (ui/ds). At this page's phone width each shows its phone form.</p>
     <div class="dsp-blocks">
       ${chatBlocks}
+    </div>
+  </section>
+
+  <section class="dsp-sec" id="sessions">
+    <h2>Sessions</h2>
+    <p class="dsp-lead">How a chat rests and comes back (phase 4): the token gauge, the parked card at the foot of a parked pane, and the peek strip. The same numbers are Android's (ui/ds, DsGauge and DsParked), held to the same fixtures. Nothing here moves but a pressed button's spinner.</p>
+    <div class="dsp-blocks">
+      ${sessionBlocks}
     </div>
   </section>
 

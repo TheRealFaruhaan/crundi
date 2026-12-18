@@ -100,6 +100,10 @@ const FORBIDDEN = [
   ['POST', '/api/git/discard'], ['POST', '/api/git/stageHunk'],
   // Their chat must not be switchable into a mode that drops the checks.
   ['POST', '/api/ui-sessions/abc/permission-mode'],
+  // Auto-compact changes the owner's own Claude Code settings since phase 4
+  // (docs/build/redesign-4.md, 2.4 and 2.5).
+  ['POST', '/api/ui-sessions/abc/autocompact'],
+  ['GET', '/api/claude-autocompact'], ['POST', '/api/claude-autocompact'],
 ];
 for (const [m, p] of FORBIDDEN) {
   check(`refused: ${m} ${p}`, !mayAccess(collab, m, p));
@@ -114,10 +118,10 @@ const ALLOWED = [
   ['GET', '/api/kanban'], ['POST', '/api/kanban'], ['GET', '/api/mindmap'],
   ['POST', '/api/ui-sessions/create'], ['POST', '/api/ui-sessions/abc/send'],
   ['GET', '/api/ui-sessions/preflight'],
-  // Their own chat's effort, ultracode, auto-compact and icon, and the model
-  // list it switches between (the route scopes the chat to their projects).
+  // Their own chat's effort, ultracode and icon, and the model list it
+  // switches between (the route scopes the chat to their projects).
   ['POST', '/api/ui-sessions/abc/effort'], ['POST', '/api/ui-sessions/abc/ultracode'],
-  ['POST', '/api/ui-sessions/abc/autocompact'], ['POST', '/api/ui-sessions/abc/icon'],
+  ['POST', '/api/ui-sessions/abc/icon'],
   ['GET', '/api/chat-models'],
   ['GET', '/api/services'], ['POST', '/api/services'],
   ['GET', '/api/browsers'],

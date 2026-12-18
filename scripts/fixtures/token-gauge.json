@@ -1,0 +1,385 @@
+{
+  "_note": "The token gauge (docs/build/redesign-4.md, 1.1). Read by scripts/test-parked-shared.mjs against CrundiDS.gaugeModel(in) and by Android's DsGaugeTest against DsGauge.cells(...); android/app/src/test/resources/token-gauge.json is a copy, byte for byte. in: tokens, window (0: unknown), compactAt (0: none), modelName. out: free (no window), cells (how many are drawn), on (filled, from the first), warn (the last of the filled that are warn), tick100 and tickAc (shares of the cells' width, four decimals, null when not drawn), head (the count), of (right of the head, \"\" when nothing), sentence (title and label). A known window: 40 cells, cell i spans [i·W/40, (i+1)·W/40), on when tokens > i·W/40, warn when on and (i+1)·W/40 > 100000; tick100 = 100000/W when 100000 <= W; tickAc = compactAt/W when 0 < compactAt <= W. No window: ceil(tokens/10000) cells (at least 1), all on when tokens > 0, warn past the tenth, tick100 0.25 (after the tenth cell of a row of 40), no tickAc.",
+  "cases": [
+    {
+      "name": "no tokens yet",
+      "in": {
+        "tokens": 0,
+        "window": 1000000,
+        "compactAt": 367000,
+        "modelName": "Opus 5.5"
+      },
+      "out": {
+        "free": false,
+        "cells": 40,
+        "on": 0,
+        "warn": 0,
+        "tick100": 0.1,
+        "tickAc": 0.367,
+        "head": "0",
+        "of": "of 1M, Opus 5.5",
+        "sentence": "0 tokens of 1M, Opus 5.5. Long from 100k. Auto-compact at 367k"
+      }
+    },
+    {
+      "name": "a short chat",
+      "in": {
+        "tokens": 42300,
+        "window": 1000000,
+        "compactAt": 367000,
+        "modelName": "Opus 5.5"
+      },
+      "out": {
+        "free": false,
+        "cells": 40,
+        "on": 2,
+        "warn": 0,
+        "tick100": 0.1,
+        "tickAc": 0.367,
+        "head": "42.3k",
+        "of": "of 1M, Opus 5.5",
+        "sentence": "42.3k tokens of 1M, Opus 5.5. Long from 100k. Auto-compact at 367k"
+      }
+    },
+    {
+      "name": "exactly 100k: long, but no cell ends past 100k",
+      "in": {
+        "tokens": 100000,
+        "window": 1000000,
+        "compactAt": 367000,
+        "modelName": "Opus 5.5"
+      },
+      "out": {
+        "free": false,
+        "cells": 40,
+        "on": 4,
+        "warn": 0,
+        "tick100": 0.1,
+        "tickAc": 0.367,
+        "head": "100.0k",
+        "of": "of 1M, Opus 5.5",
+        "sentence": "100.0k tokens of 1M, Opus 5.5. Long from 100k. Auto-compact at 367k"
+      }
+    },
+    {
+      "name": "just past 100k",
+      "in": {
+        "tokens": 100001,
+        "window": 1000000,
+        "compactAt": 367000,
+        "modelName": "Opus 5.5"
+      },
+      "out": {
+        "free": false,
+        "cells": 40,
+        "on": 5,
+        "warn": 1,
+        "tick100": 0.1,
+        "tickAc": 0.367,
+        "head": "100.0k",
+        "of": "of 1M, Opus 5.5",
+        "sentence": "100.0k tokens of 1M, Opus 5.5. Long from 100k. Auto-compact at 367k"
+      }
+    },
+    {
+      "name": "123.9k of 1M, Opus 5.5",
+      "in": {
+        "tokens": 123900,
+        "window": 1000000,
+        "compactAt": 367000,
+        "modelName": "Opus 5.5"
+      },
+      "out": {
+        "free": false,
+        "cells": 40,
+        "on": 5,
+        "warn": 1,
+        "tick100": 0.1,
+        "tickAc": 0.367,
+        "head": "123.9k",
+        "of": "of 1M, Opus 5.5",
+        "sentence": "123.9k tokens of 1M, Opus 5.5. Long from 100k. Auto-compact at 367k"
+      }
+    },
+    {
+      "name": "180k of 200k, Haiku 4.5",
+      "in": {
+        "tokens": 180000,
+        "window": 200000,
+        "compactAt": 167000,
+        "modelName": "Haiku 4.5"
+      },
+      "out": {
+        "free": false,
+        "cells": 40,
+        "on": 36,
+        "warn": 16,
+        "tick100": 0.5,
+        "tickAc": 0.835,
+        "head": "180.0k",
+        "of": "of 200k, Haiku 4.5",
+        "sentence": "180.0k tokens of 200k, Haiku 4.5. Long from 100k. Auto-compact at 167k"
+      }
+    },
+    {
+      "name": "over the window: all 40 filled",
+      "in": {
+        "tokens": 1240000,
+        "window": 1000000,
+        "compactAt": 967000,
+        "modelName": "Opus 5.5"
+      },
+      "out": {
+        "free": false,
+        "cells": 40,
+        "on": 40,
+        "warn": 36,
+        "tick100": 0.1,
+        "tickAc": 0.967,
+        "head": "1.2M",
+        "of": "of 1M, Opus 5.5",
+        "sentence": "1.2M tokens of 1M, Opus 5.5. Long from 100k. Auto-compact at 967k"
+      }
+    },
+    {
+      "name": "a known window with no model name",
+      "in": {
+        "tokens": 52300,
+        "window": 1000000,
+        "compactAt": 0,
+        "modelName": ""
+      },
+      "out": {
+        "free": false,
+        "cells": 40,
+        "on": 3,
+        "warn": 0,
+        "tick100": 0.1,
+        "tickAc": null,
+        "head": "52.3k",
+        "of": "of 1M",
+        "sentence": "52.3k tokens of 1M. Long from 100k"
+      }
+    },
+    {
+      "name": "the auto-compact point over the window: no second tick",
+      "in": {
+        "tokens": 52300,
+        "window": 200000,
+        "compactAt": 400000,
+        "modelName": "Haiku 4.5"
+      },
+      "out": {
+        "free": false,
+        "cells": 40,
+        "on": 11,
+        "warn": 0,
+        "tick100": 0.5,
+        "tickAc": null,
+        "head": "52.3k",
+        "of": "of 200k, Haiku 4.5",
+        "sentence": "52.3k tokens of 200k, Haiku 4.5. Long from 100k"
+      }
+    },
+    {
+      "name": "the auto-compact point exactly at the window",
+      "in": {
+        "tokens": 52300,
+        "window": 200000,
+        "compactAt": 200000,
+        "modelName": "Haiku 4.5"
+      },
+      "out": {
+        "free": false,
+        "cells": 40,
+        "on": 11,
+        "warn": 0,
+        "tick100": 0.5,
+        "tickAc": 1,
+        "head": "52.3k",
+        "of": "of 200k, Haiku 4.5",
+        "sentence": "52.3k tokens of 200k, Haiku 4.5. Long from 100k. Auto-compact at 200k"
+      }
+    },
+    {
+      "name": "a window under 100k: no 100k tick, nothing warn",
+      "in": {
+        "tokens": 90000,
+        "window": 64000,
+        "compactAt": 50000,
+        "modelName": "Test"
+      },
+      "out": {
+        "free": false,
+        "cells": 40,
+        "on": 40,
+        "warn": 0,
+        "tick100": null,
+        "tickAc": 0.7813,
+        "head": "90.0k",
+        "of": "of 64k, Test",
+        "sentence": "90.0k tokens of 64k, Test. Auto-compact at 50k"
+      }
+    },
+    {
+      "name": "under a thousand: the bare number",
+      "in": {
+        "tokens": 850,
+        "window": 1000000,
+        "compactAt": 367000,
+        "modelName": "Opus 5.5"
+      },
+      "out": {
+        "free": false,
+        "cells": 40,
+        "on": 1,
+        "warn": 0,
+        "tick100": 0.1,
+        "tickAc": 0.367,
+        "head": "850",
+        "of": "of 1M, Opus 5.5",
+        "sentence": "850 tokens of 1M, Opus 5.5. Long from 100k. Auto-compact at 367k"
+      }
+    },
+    {
+      "name": "a million and more: 1.2M",
+      "in": {
+        "tokens": 1200000,
+        "window": 1000000,
+        "compactAt": 0,
+        "modelName": "Opus 5.5"
+      },
+      "out": {
+        "free": false,
+        "cells": 40,
+        "on": 40,
+        "warn": 36,
+        "tick100": 0.1,
+        "tickAc": null,
+        "head": "1.2M",
+        "of": "of 1M, Opus 5.5",
+        "sentence": "1.2M tokens of 1M, Opus 5.5. Long from 100k"
+      }
+    },
+    {
+      "name": "unknown model, 9k: one cell",
+      "in": {
+        "tokens": 9000,
+        "window": 0,
+        "compactAt": 0,
+        "modelName": ""
+      },
+      "out": {
+        "free": true,
+        "cells": 1,
+        "on": 1,
+        "warn": 0,
+        "tick100": 0.25,
+        "tickAc": null,
+        "head": "9.0k",
+        "of": "",
+        "sentence": "9.0k tokens. Long from 100k"
+      }
+    },
+    {
+      "name": "unknown model, nothing: one empty cell",
+      "in": {
+        "tokens": 0,
+        "window": 0,
+        "compactAt": 0,
+        "modelName": ""
+      },
+      "out": {
+        "free": true,
+        "cells": 1,
+        "on": 0,
+        "warn": 0,
+        "tick100": 0.25,
+        "tickAc": null,
+        "head": "0",
+        "of": "",
+        "sentence": "0 tokens. Long from 100k"
+      }
+    },
+    {
+      "name": "unknown model, exactly 100k: ten cells, none warn",
+      "in": {
+        "tokens": 100000,
+        "window": 0,
+        "compactAt": 0,
+        "modelName": ""
+      },
+      "out": {
+        "free": true,
+        "cells": 10,
+        "on": 10,
+        "warn": 0,
+        "tick100": 0.25,
+        "tickAc": null,
+        "head": "100.0k",
+        "of": "",
+        "sentence": "100.0k tokens. Long from 100k"
+      }
+    },
+    {
+      "name": "unknown model, 123.9k: 13 cells, 3 warn",
+      "in": {
+        "tokens": 123900,
+        "window": 0,
+        "compactAt": 367000,
+        "modelName": ""
+      },
+      "out": {
+        "free": true,
+        "cells": 13,
+        "on": 13,
+        "warn": 3,
+        "tick100": 0.25,
+        "tickAc": null,
+        "head": "123.9k",
+        "of": "",
+        "sentence": "123.9k tokens. Long from 100k"
+      }
+    },
+    {
+      "name": "unknown model, 1.2M: 120 cells over three rows",
+      "in": {
+        "tokens": 1200000,
+        "window": 0,
+        "compactAt": 0,
+        "modelName": ""
+      },
+      "out": {
+        "free": true,
+        "cells": 120,
+        "on": 120,
+        "warn": 110,
+        "tick100": 0.25,
+        "tickAc": null,
+        "head": "1.2M",
+        "of": "",
+        "sentence": "1.2M tokens. Long from 100k"
+      }
+    },
+    {
+      "name": "a name but no window",
+      "in": {
+        "tokens": 123900,
+        "window": 0,
+        "compactAt": 0,
+        "modelName": "Opus 9"
+      },
+      "out": {
+        "free": true,
+        "cells": 13,
+        "on": 13,
+        "warn": 3,
+        "tick100": 0.25,
+        "tickAc": null,
+        "head": "123.9k",
+        "of": "Opus 9",
+        "sentence": "123.9k tokens, Opus 9. Long from 100k"
+      }
+    }
+  ]
+}

@@ -33,7 +33,20 @@ import mv.obitech.crundi.api.SocketConnection
 import mv.obitech.crundi.api.SocketListener
 import mv.obitech.crundi.api.SseFrame
 import mv.obitech.crundi.api.Transport
+import mv.obitech.crundi.api.model.Pane
+import mv.obitech.crundi.api.model.ParkedGauge
+import mv.obitech.crundi.api.model.ResumableSession
+import mv.obitech.crundi.ui.chats.ChatActions
+import mv.obitech.crundi.ui.chats.ChatScreen
+import mv.obitech.crundi.ui.chats.ChatUi
+import mv.obitech.crundi.ui.shell.Host
+import mv.obitech.crundi.ui.workbench.GhostLines
+import mv.obitech.crundi.ui.workbench.LaunchMode
+import mv.obitech.crundi.ui.workbench.ParkedBody
+import mv.obitech.crundi.ui.workbench.SessionChooser
+import mv.obitech.crundi.ui.workbench.SessionChooserCard
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -195,6 +208,56 @@ class AtRestTest : RestingScreenshotTest() {
             } catch (e: IllegalStateException) {
                 assertTrue(e.message, e.message.orEmpty().contains("asked 1, answered 0"))
             }
+        }
+    }
+
+    // ─── Phase 4's still screens (build spec 4): nothing in them moves or asks again once they are drawn ───
+
+    private val parkedRow = Pane(
+        "p1", "crundi", title = "Retry the uploads", kind = "parked", status = "parked", paneKind = "ui", reason = "idle",
+        parkedAt = FixedClock.NOW - 3 * 3_600_000L, hasSession = true, tokens = 123_900, heavy = true,
+        gauge = ParkedGauge(123_900, "claude-opus-5-5", "Opus 5.5", 1_000_000, 367_000),
+    )
+
+    private fun atRest(what: String, content: @Composable () -> Unit, then: () -> Unit) {
+        val server = CountingTransport(FakeApi.transport())
+        ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+            scenario.onActivity { it.setContent { Frame(FakeServices.default(transport = server), Host.None, content) } }
+            val found = waitUntilAtRest(what, server)
+            assertEquals("every question answered", found.asked, found.answered)
+            assertFalse("no progress indicator at rest", found.loading)
+            then()
+        }
+    }
+
+    /** A parked pane: the card, the gauge, the transcript at 45%; nothing ticks. */
+    @Test
+    fun aParkedPaneComesToRest() {
+        atRest("a parked pane", { ParkedBody(parkedRow, {}, now = FixedClock.NOW) { GhostLines() } }) {
+            compose.onNodeWithText("Closed while idle").assertIsDisplayed()
+            compose.onNodeWithText("Compact and resume").assertIsDisplayed()
+        }
+    }
+
+    /** The chat screen asleep: the card in the composer's place. */
+    @Test
+    fun theChatScreenAsleepComesToRest() {
+        val c = FakeApi.chat(0)
+        atRest("the chat screen asleep", { ChatScreen(ChatUi(c, pane = parkedRow.copy(id = c.id)), object : ChatActions {}) }) {
+            compose.onNodeWithText("Peek").assertIsDisplayed()
+        }
+    }
+
+    /** The resume chooser, its rows and their meters. */
+    @Test
+    fun theChooserComesToRest() {
+        val list = listOf(
+            ResumableSession("1a2b3c4d-5e6f", "Retry the uploads", updatedAt = "2026-12-12T08:15:00.000Z", tokens = 123_900, modelName = "Opus 5.5", window = 1_000_000, compactAt = 367_000),
+            ResumableSession("9f8e7d6c-5b4a", "March billing", updatedAt = "2026-12-12T05:00:00.000Z", tokens = 38_000, inUse = true),
+        )
+        atRest("the resume chooser", { SessionChooserCard(SessionChooser("p:n1", LaunchMode.Chat, list), now = FixedClock.NOW) }) {
+            compose.onNodeWithText("Earlier in this project").assertIsDisplayed()
+            compose.onNodeWithText("Open elsewhere, opens a copy", substring = true).assertIsDisplayed()
         }
     }
 

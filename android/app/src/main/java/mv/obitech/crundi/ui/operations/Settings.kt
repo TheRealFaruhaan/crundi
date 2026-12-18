@@ -33,6 +33,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import mv.obitech.crundi.api.model.ChatDefaults
+import mv.obitech.crundi.api.model.ClaudeAutocompact
+import mv.obitech.crundi.api.model.ClaudeAutocompactModel
 import mv.obitech.crundi.api.model.ClaudeUpdate
 import mv.obitech.crundi.ui.ds.DsBottomSheet
 import mv.obitech.crundi.ui.ds.DsButton
@@ -123,11 +125,30 @@ data class SettingsChats(
     val defaults: ChatDefaults? = null,
     val missing: Boolean = false,
     val failed: Boolean = false,
+    /** The server has "claude-autocompact-settings" (build spec 4, O6): the Auto-compact row is Claude Code's own setting, per model. */
+    val claudeSupported: Boolean = false,
+    /** GET /api/claude-autocompact once loaded. */
+    val claude: ClaudeAutocompact? = null,
+    /** How its load ended: null while it runs (or done), "missing" (404 or 405: today's row stays), "failed" (Retry), "invalid" (the settings file is not valid JSON). */
+    val claudeLoad: String? = null,
+    /** A refused change, in the server's words: the alert line under the rows. */
+    val claudeError: String? = null,
 ) {
     /** Why the two rows cannot be changed, or null. */
     val unavailable: String? get() = when {
         !supported || missing -> "This server does not support it"
         !owner -> "Only the owner can set this"
+        else -> null
+    }
+
+    /** The Auto-compact row is the per-model list of Claude Code's own setting (not today's default for new chats). */
+    val perModel: Boolean get() = claudeSupported && claudeLoad != "missing"
+
+    /** Why the per-model row cannot be changed, or null. */
+    val claudeUnavailable: String? get() = when {
+        !owner -> "Only the owner can set this"
+        claudeLoad == "invalid" -> ChatsSettingsWords.INVALID
+        claude?.env != null -> ChatsSettingsWords.ENV
         else -> null
     }
 }
@@ -140,6 +161,43 @@ object ChatsSettingsWords {
     const val COMPACT_DESC = "How full the context gets before Claude Code compacts it. A chat can change its own in the model menu, from its next start."
     const val COMPACT_NOTE = "Takes effect when a chat starts. Each chat can choose its own in its model menu."
     const val FAILED = "Could not load it"
+    // Build spec 4, O6: Claude Code's own setting, per model.
+    const val CLAUDE = "Auto-compact"
+    // The web's words to the letter (webapp-html.js settingsAc*), its typographic apostrophe included; two sentences keep their full stops (F45).
+    const val CLAUDE_DESC = "Claude Code’s setting for each model. Every chat and terminal of that model uses it."
+    const val CLAUDE_SHEET_DESC = "Claude Code’s setting for each model"
+    const val CLAUDE_NOTE = "Saved in Claude Code’s settings on the server. A running chat takes a change from its model menu at once."
+
+    /** A model's sizes' description: "Claude Code’s setting for every Opus 5.5 chat". */
+    fun modelDesc(name: String) = "Claude Code’s setting for every $name chat"
+    const val ENV = "Set on the server by CLAUDE_CODE_AUTO_COMPACT_WINDOW"
+    const val INVALID = "Claude Code’s settings file is not valid JSON. Fix it on the server first."
+
+    /** The row's value: "Auto" when every model is Auto, else "Set for 2 models". */
+    fun claudeValue(c: ClaudeAutocompact): String {
+        val set = c.models.count { !it.auto }
+        return when (set) { 0 -> "Auto"; 1 -> "Set for 1 model"; else -> "Set for $set models" }
+    }
+
+    /** A model's sizes: Auto, then D13's sizes (the server's list when it gives one) not over its window, its own size put in its place. */
+    fun sizes(m: ClaudeAutocompactModel, offered: List<Long>): List<Long> {
+        val all = offered.ifEmpty { mv.obitech.crundi.api.ChatsApi.AUTOCOMPACT_SIZES }.filter { m.window <= 0 || it <= m.window }
+        val n = m.value.toLongOrNull()?.takeIf { it > 0 } ?: return all
+        return if (n in all) all else (all + n).sorted()
+    }
+
+    /** The toast after a change: "Opus 5.5: auto-compact at 400k", "Opus 5.5: auto-compact Auto". */
+    fun saved(name: String, value: String): String {
+        val n = value.toLongOrNull()?.takeIf { it > 0 }
+        return "$name: auto-compact " + if (n != null) "at " + mv.obitech.crundi.ui.ds.DsContext.size(n) else "Auto"
+    }
+
+    /** How a load of /api/claude-autocompact ended in an error: "missing", "invalid" or "failed". */
+    fun loadError(e: Throwable): String = when {
+        mv.obitech.crundi.ui.components.routeMissing(e) -> "missing"
+        e.message.orEmpty().contains("not valid JSON", ignoreCase = true) -> "invalid"
+        else -> "failed"
+    }
 }
 
 /** The choices of "Permission mode for new chats": Claude Code's own setting (""), then the six modes. */
@@ -175,6 +233,35 @@ fun SettingsRoute() {
         try { chatDefaults = app.api.chats.defaults() }
         catch (e: Exception) { chatLoad = if (mv.obitech.crundi.ui.components.routeMissing(e)) "missing" else "failed" }
     }
+    // Settings › Chats' Auto-compact (build spec 4, O6): Claude Code's own setting per model, on a server that has it.
+    val claudeOk = mv.obitech.crundi.api.ChatsApi.Caps.CLAUDE_AUTOCOMPACT in shell.capabilities
+    var claude by remember { mutableStateOf<mv.obitech.crundi.api.model.ClaudeAutocompact?>(null) }
+    var claudeLoad by remember { mutableStateOf<String?>(null) }
+    var claudeError by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(claudeOk, owner, chatLoadSeq) {
+        if (!claudeOk || !owner) return@LaunchedEffect
+        claudeLoad = null
+        try { claude = app.api.chats.claudeAutocompact() }
+        catch (e: Exception) { claudeLoad = ChatsSettingsWords.loadError(e) }
+    }
+    // Changed on another client (the SSE event "claude-autocompact"): read it again.
+    LaunchedEffect(claudeOk, owner) {
+        if (!claudeOk || !owner) return@LaunchedEffect
+        app.api.events.changes("claude-autocompact").collect {
+            try { claude = app.api.chats.claudeAutocompact(); claudeLoad = null } catch (e: Exception) { claudeLoad = ChatsSettingsWords.loadError(e) }
+        }
+    }
+    fun saveClaude(m: mv.obitech.crundi.api.model.ClaudeAutocompactModel, value: String) {
+        scope.launch {
+            claudeError = null
+            try {
+                claude = app.api.chats.setClaudeAutocompact(m.full, value)
+                android.widget.Toast.makeText(ctx.applicationContext, ChatsSettingsWords.saved(m.name.ifEmpty { mv.obitech.crundi.ui.chats.ModelWords.pretty(m.full) }, value), android.widget.Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                claudeError = if (ChatsSettingsWords.loadError(e) == "invalid") ChatsSettingsWords.INVALID else mv.obitech.crundi.ui.components.errorOrUnsupported(e)
+            }
+        }
+    }
     fun saveDefaults(mode: String?, autocompact: String?) {
         scope.launch {
             try { chatDefaults = app.api.chats.setDefaults(permissionMode = mode, autocompact = autocompact) }
@@ -182,9 +269,13 @@ fun SettingsRoute() {
         }
     }
     SettingsScreen(
-        SettingsHome(update.value.valueOrNull, shell.serverHost, mv.obitech.crundi.BuildConfig.VERSION_NAME, homepool, homepoolStatusLine(node), workers, SettingsChats(chatDefaultsOk, owner, chatDefaults, missing = chatLoad == "missing", failed = chatLoad == "failed")),
+        SettingsHome(update.value.valueOrNull, shell.serverHost, mv.obitech.crundi.BuildConfig.VERSION_NAME, homepool, homepoolStatusLine(node), workers, SettingsChats(
+            chatDefaultsOk, owner, chatDefaults, missing = chatLoad == "missing", failed = chatLoad == "failed",
+            claudeSupported = claudeOk, claude = claude, claudeLoad = claudeLoad, claudeError = claudeError,
+        )),
         onPage = { nav.to(it.route) }, onAppSettings = host::openAppSettings,
         onChatMode = { saveDefaults(it, null) }, onChatAutocompact = { saveDefaults(null, it) }, onChatRetry = { chatLoadSeq++ },
+        onClaudeAutocompact = ::saveClaude, onClaudeErrorDismiss = { claudeError = null },
         // As the web's "Show it again": the latest edition, and nothing marked seen.
         onWhatsNew = tour?.let { t -> { scope.launch { if (!t.showAgain()) android.widget.Toast.makeText(ctx.applicationContext, "Nothing new to show for this version.", android.widget.Toast.LENGTH_SHORT).show() } } },
     )
@@ -194,6 +285,7 @@ fun SettingsRoute() {
 fun SettingsScreen(
     home: SettingsHome, onPage: (SettingsPage) -> Unit = {}, onAppSettings: () -> Unit = {}, onWhatsNew: (() -> Unit)? = null,
     onChatMode: (String) -> Unit = {}, onChatAutocompact: (String) -> Unit = {}, onChatRetry: () -> Unit = {},
+    onClaudeAutocompact: (ClaudeAutocompactModel, String) -> Unit = { _, _ -> }, onClaudeErrorDismiss: () -> Unit = {},
 ) {
     Column(Modifier.fillMaxSize()) {
         PanelHeader("Settings", meta = home.host.takeIf { it.isNotEmpty() }?.let { "Server $it" })
@@ -224,26 +316,40 @@ fun SettingsScreen(
                     trailing = { CrundiIcon("chevron-right", size = Dimens.IconSm, tint = CrundiColors.TextMuted) },
                 )
             }
-            ChatsGroup(home.chats, onChatMode, onChatAutocompact, onChatRetry)
+            ChatsGroup(home.chats, onChatMode, onChatAutocompact, onChatRetry, onClaudeAutocompact, onClaudeErrorDismiss)
         }
     }
 }
 
 /**
  * Settings › Chats, the last group, as the web draws it (F5): two rows,
- * "Permission mode for new chats" and "Auto-compact for new chats", each
- * with its icon, the web's explanation under the title, the value on the
- * right (a size in mono) and a chevron; a press opens the choices in a
- * sheet, the chosen one ticked. Unavailable, a row is greyed and says why
- * in place of its explanation; a failed load says "Could not load it" with
- * Retry; while loading the value reads "Loading…".
+ * "Permission mode for new chats" and "Auto-compact", each with its icon,
+ * the web's explanation under the title, the value on the right (a size in
+ * mono) and a chevron; a press opens the choices in a sheet, the chosen one
+ * ticked. Unavailable, a row is greyed and says why in place of its
+ * explanation; a failed load says "Could not load it" with Retry; while
+ * loading the value reads "Loading…".
+ *
+ * On a server with "claude-autocompact-settings" (build spec 4, O6) the
+ * Auto-compact row is Claude Code's own setting for each model: "Auto"
+ * or "Set for 2 models", its sheet the plan's models with their values, a
+ * model's chevron opening its sizes in place. An older server keeps phase
+ * 3's "Auto-compact for new chats" on /api/chat-defaults. [openAt] opens a
+ * sheet drawn in place ("mode", "autocompact", "claude", or "claude:<full>"
+ * for a model's sizes): the pictures.
  */
 @Composable
-internal fun ChatsGroup(c: SettingsChats, onMode: (String) -> Unit, onAutocompact: (String) -> Unit, onRetry: () -> Unit = {}) {
-    var open by remember { mutableStateOf<String?>(null) }
+internal fun ChatsGroup(
+    c: SettingsChats, onMode: (String) -> Unit, onAutocompact: (String) -> Unit, onRetry: () -> Unit = {},
+    onClaude: (ClaudeAutocompactModel, String) -> Unit = { _, _ -> }, onClaudeErrorDismiss: () -> Unit = {},
+    openAt: String? = null,
+) {
+    var open by remember { mutableStateOf(openAt) }
     val why = c.unavailable
     val d = c.defaults
     val compactSet = d != null && d.autocompact.isNotEmpty() && d.autocompact != "auto"
+    val cWhy = c.claudeUnavailable
+    val cl = c.claude
     Group("Chats", flat = true) {
         DsTheme {
             androidx.compose.foundation.layout.BoxWithConstraints {
@@ -255,38 +361,73 @@ internal fun ChatsGroup(c: SettingsChats, onMode: (String) -> Unit, onAutocompac
                         value = when { why != null || c.failed -> ""; d == null -> "Loading…"; else -> newChatModeWords(d.permissionMode) },
                         mono = false, valueMax = valueMax, enabled = why == null && d != null,
                     ) { open = "mode" }
-                    ChatsDefaultRow(
+                    if (c.perModel) ChatsDefaultRow(
+                        "layers", ChatsSettingsWords.CLAUDE, cWhy ?: ChatsSettingsWords.CLAUDE_DESC, cWhy != null,
+                        value = when { cWhy != null || c.claudeLoad == "failed" -> ""; cl == null -> "Loading…"; else -> ChatsSettingsWords.claudeValue(cl) },
+                        mono = false, valueMax = valueMax, enabled = cWhy == null && cl != null,
+                    ) { open = "claude" }
+                    else ChatsDefaultRow(
                         "layers", ChatsSettingsWords.COMPACT, why ?: ChatsSettingsWords.COMPACT_DESC, why != null,
                         value = when { why != null || c.failed -> ""; d == null -> "Loading…"; else -> mv.obitech.crundi.ui.chats.ModelWords.autocompact(d.autocompact) },
                         mono = compactSet, valueMax = valueMax, enabled = why == null && d != null,
                     ) { open = "autocompact" }
-                    if (why == null && c.failed) Row(
+                    val failed = (why == null && c.failed) || (c.perModel && cWhy == null && c.claudeLoad == "failed")
+                    if (failed) Row(
                         Modifier.fillMaxWidth().padding(horizontal = DsDimens.S3, vertical = DsDimens.S2),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2),
                     ) {
                         Text(ChatsSettingsWords.FAILED, style = DsType.Control.copy(color = DsColors.T2))
                         DsButton("Retry", onRetry, small = true)
                     }
+                    if (c.perModel && c.claudeError != null) mv.obitech.crundi.ui.ds.DsAlertLine(
+                        c.claudeError, onClaudeErrorDismiss, Modifier.padding(horizontal = DsDimens.S3, vertical = DsDimens.S2),
+                    )
                 }
             }
         }
     }
-    if (d == null) return
-    when (open) {
-        "mode" -> DsTheme {
-            DsBottomSheet(onDismiss = { open = null }, title = ChatsSettingsWords.MODE) {
-                for ((key, name) in NEW_CHAT_MODES) DsSheetRow(null, name, { open = null; onMode(key) }, ticked = d.permissionMode == key,
-                    description = if (key.isEmpty()) "As Claude Code’s permissions.defaultMode says" else mv.obitech.crundi.ui.chats.permMode(key).desc)
-            }
+    val inPlace = openAt != null
+    val o = open ?: return
+    when {
+        o == "mode" && d != null -> ChatsSheet(inPlace, { open = null }, ChatsSettingsWords.MODE) {
+            for ((key, name) in NEW_CHAT_MODES) DsSheetRow(null, name, { open = null; onMode(key) }, ticked = d.permissionMode == key,
+                description = if (key.isEmpty()) "As Claude Code’s permissions.defaultMode says" else mv.obitech.crundi.ui.chats.permMode(key).desc)
         }
-        "autocompact" -> DsTheme {
-            DsBottomSheet(onDismiss = { open = null }, title = ChatsSettingsWords.COMPACT) {
-                DsSheetRow(null, "Auto", { open = null; onAutocompact("auto") }, ticked = !compactSet, description = "As Claude Code decides for the model")
-                for (n in mv.obitech.crundi.api.ChatsApi.AUTOCOMPACT_SIZES) DsSheetRow(null, mv.obitech.crundi.ui.ds.DsContext.size(n), { open = null; onAutocompact(n.toString()) }, ticked = d.autocompact == n.toString(), monoTitle = true)
-                DsSheetNote(ChatsSettingsWords.COMPACT_NOTE)
+        o == "autocompact" && d != null -> ChatsSheet(inPlace, { open = null }, ChatsSettingsWords.COMPACT) {
+            DsSheetRow(null, "Auto", { open = null; onAutocompact("auto") }, ticked = !compactSet, description = "As Claude Code decides for the model")
+            for (n in mv.obitech.crundi.api.ChatsApi.AUTOCOMPACT_SIZES) DsSheetRow(null, mv.obitech.crundi.ui.ds.DsContext.size(n), { open = null; onAutocompact(n.toString()) }, ticked = d.autocompact == n.toString(), monoTitle = true)
+            DsSheetNote(ChatsSettingsWords.COMPACT_NOTE)
+        }
+        (o == "claude" || o.startsWith("claude:")) && cl != null -> {
+            val m = if (o == "claude") null else cl.models.firstOrNull { it.full == o.removePrefix("claude:") }
+            fun nameOf(x: ClaudeAutocompactModel) = x.name.ifEmpty { mv.obitech.crundi.ui.chats.ModelWords.pretty(x.full) }
+            // One sheet: a model's sizes open in its place with "‹ Auto-compact" first (F26/F43), as the web's list.
+            ChatsSheet(inPlace, { open = null }, ChatsSettingsWords.CLAUDE, if (m == null) ChatsSettingsWords.CLAUDE_SHEET_DESC else ChatsSettingsWords.modelDesc(nameOf(m))) {
+                if (m == null) {
+                    for (x in cl.models) DsSheetRow(
+                        null, nameOf(x), { open = "claude:" + x.full },
+                        value = mv.obitech.crundi.ui.chats.ModelWords.autocompact(x.value), mono = !x.auto, chevron = true,
+                    )
+                } else {
+                    DsSheetRow("chevron-left", ChatsSettingsWords.CLAUDE, { open = "claude" })
+                    mv.obitech.crundi.ui.ds.DsSheetSeparator()
+                    DsSheetRow(null, "Auto", { open = null; onClaude(m, "auto") }, ticked = m.auto)
+                    for (n in ChatsSettingsWords.sizes(m, cl.sizes)) DsSheetRow(
+                        null, mv.obitech.crundi.ui.ds.DsContext.size(n), { open = null; onClaude(m, n.toString()) }, ticked = m.value == n.toString(), monoTitle = true,
+                    )
+                }
+                mv.obitech.crundi.ui.ds.DsSheetSeparator()
+                DsSheetNote(ChatsSettingsWords.CLAUDE_NOTE)
             }
         }
     }
+}
+
+/** A sheet of Settings › Chats: a bottom sheet, or drawn where it stands ([inPlace], the pictures). */
+@Composable
+private fun ChatsSheet(inPlace: Boolean, onDismiss: () -> Unit, title: String, description: String? = null, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) = DsTheme {
+    if (inPlace) mv.obitech.crundi.ui.ds.DsSheetSurface(title = title, description = description, content = content)
+    else DsBottomSheet(onDismiss = onDismiss, title = title, description = description, content = content)
 }
 
 /** One row of Settings › Chats: the sheet row anatomy (icon, title, its explanation), the value at the end (wrapping, at most [valueMax]) and a chevron. */

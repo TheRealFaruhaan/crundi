@@ -13,6 +13,7 @@ import mv.obitech.crundi.api.model.Pane
 import mv.obitech.crundi.api.model.ResumableSession
 import mv.obitech.crundi.api.model.SendResult
 import mv.obitech.crundi.api.model.ChatSettingChange
+import mv.obitech.crundi.api.model.ClaudeAutocompact
 import mv.obitech.crundi.api.model.autocompactOf
 import java.io.InputStream
 
@@ -123,13 +124,31 @@ class ChatsApi internal constructor(private val rpc: Rpc) {
 
     /**
      * The chat's auto-compact window (capability [Caps.AUTOCOMPACT]): "auto" or
-     * a size in tokens (100000 to 1000000). It takes effect when the chat next
-     * starts ([ChatSettingChange.from] "next-start"); Crundi never sends /autocompact.
+     * a size in tokens (100000 to 1000000). Without [live] (or on a server
+     * without [Caps.AUTOCOMPACT_LIVE]) it is stored for the chat and answers
+     * [ChatSettingChange.from] "next-start". With [live] (build spec 4, 2.4)
+     * the server sends Claude Code's /autocompact to the chat: "now" with
+     * Claude Code's reply in [ChatSettingChange.said], or "turn-end" while a
+     * turn runs. It becomes Claude Code's setting for the chat's model; the
+     * owner's only (403 "Only the owner can change this"), 409 when the
+     * server's CLAUDE_CODE_AUTO_COMPACT_WINDOW wins.
      */
-    suspend fun setAutocompact(id: String, window: String): ChatSettingChange {
-        val o = rpc.post(at(id, "autocompact"), mapOf("window" to (window.toLongOrNull() ?: window)))
-        return ChatSettingChange(autocompactOf(o["autocompact"]).ifEmpty { window }, false, o.str("from") ?: "next-start")
+    suspend fun setAutocompact(id: String, window: String, live: Boolean = false): ChatSettingChange {
+        val body = mapOf("window" to (window.toLongOrNull() ?: window), "live" to (if (live) true else null))
+        val o = rpc.post(at(id, "autocompact"), body)
+        return ChatSettingChange(autocompactOf(o["autocompact"]).ifEmpty { window }, false, o.str("from") ?: "next-start", o.str("said").orEmpty())
     }
+
+    /**
+     * Claude Code's saved auto-compact window for each of the plan's models
+     * (capability [Caps.CLAUDE_AUTOCOMPACT]; the owner's only). A settings file
+     * that is not valid JSON is an [ApiException] with the server's words.
+     */
+    suspend fun claudeAutocompact(): ClaudeAutocompact = ClaudeAutocompact.from(rpc.get(CLAUDE_AUTOCOMPACT))
+
+    /** Save [value] ("auto" or a size's digits) as Claude Code's auto-compact window for the model [full]. Answers the list now. */
+    suspend fun setClaudeAutocompact(full: String, value: String): ClaudeAutocompact =
+        ClaudeAutocompact.from(rpc.post(CLAUDE_AUTOCOMPACT, mapOf("model" to full, "value" to (value.toLongOrNull() ?: value))))
 
     /** The chat's icon (capability [Caps.ICONS]): a ChatIcons name, or "" for none; [color] "" for the text's own. */
     suspend fun setIcon(id: String, name: String, color: String = "") { rpc.post(at(id, "icon"), mapOf("name" to name, "color" to color)) }
@@ -154,6 +173,10 @@ class ChatsApi internal constructor(private val rpc: Rpc) {
         const val EFFORT = "chat-effort"
         const val ULTRACODE = "chat-ultracode"
         const val AUTOCOMPACT = "chat-autocompact"
+        /** Build spec 4, 2.1: the model menu's pick applies at once through /autocompact; context carries max, source, raisedFrom. */
+        const val AUTOCOMPACT_LIVE = "chat-autocompact-live"
+        /** Build spec 4, 2.1: GET and POST /api/claude-autocompact and the SSE event "claude-autocompact". */
+        const val CLAUDE_AUTOCOMPACT = "claude-autocompact-settings"
         const val CONTEXT = "chat-context"
         const val WORKING_SINCE = "chat-working-since"
         const val WAITING_ON = "chat-waiting-on"
@@ -164,6 +187,7 @@ class ChatsApi internal constructor(private val rpc: Rpc) {
 
     companion object {
         const val DEFAULTS = "/api/chat-defaults"
+        const val CLAUDE_AUTOCOMPACT = "/api/claude-autocompact"
         /** The effort levels, in order (build spec 3, D12 names them Low, Medium, High, Extra high, Max). */
         val EFFORTS = listOf("low", "medium", "high", "xhigh", "max")
         /** The auto-compact sizes the menu offers after Auto (D13), in tokens; only those not over the model's window are shown. */

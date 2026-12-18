@@ -265,7 +265,7 @@ fun ChatMenuSheet(title: String, rows: List<ChatMenuRow>, onDismiss: () -> Unit,
                     }
                     if (r.meter != null) {
                         // Context (O4): a row of information with its icon and figure; a tap opens nothing and the sheet stays.
-                        DsSheetRow(r.icon, r.label, {}, trailing = { DsContextMeter(r.meter.tokens, r.meter.window, r.meter.compactAt, long = true) })
+                        DsSheetRow(r.icon, r.label, {}, trailing = { DsContextMeter(r.meter.tokens, r.meter.window, r.meter.compactAt, long = true, raisedFrom = r.meter.raisedFrom) })
                         continue
                     }
                     val on = r.armed != null && armed == r.label

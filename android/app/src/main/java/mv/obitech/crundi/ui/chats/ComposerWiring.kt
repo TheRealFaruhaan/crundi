@@ -24,6 +24,7 @@ import mv.obitech.crundi.api.model.ChatState
 import mv.obitech.crundi.api.model.ChatSuggestion
 import mv.obitech.crundi.api.model.Pane
 import mv.obitech.crundi.api.model.PendingInjection
+import mv.obitech.crundi.api.model.SendResult
 import mv.obitech.crundi.ui.components.errorOrUnsupported
 import mv.obitech.crundi.ui.components.errorText
 
@@ -138,16 +139,23 @@ internal class ComposerWiring(
                 if (replaced != null) { runCatching { api.chats.unschedule(replaced.id) }; loadSchedule(); loadMine() }
                 // A message that went clears the alert line (3.3.6).
                 if (ui.error != null || ui.composer.failed != null) ui = UploadAlert.cleared(ui)
-                if (r.injected || wasBusy) ui = ui.copy(
+                // A typed /autocompact the server ran itself (r.command) is no message: no "Sending" row; its notice comes by the stream.
+                if (r.waits(wasBusy)) ui = ui.copy(
                     localPending = ui.localPending + PendingInjection(text, r.uuid, if (r.uuid.isNotEmpty()) "queued" else "sent"),
                     localSentAt = ui.localSentAt + (text to seenBefore),
                 )
+                // Typed during a turn, the server holds it (F73): the held row, and the model row's held size with
+                // "From the end of this turn", both until the command's meta comes or the chat exits.
+                if (r.held) composer { HeldCommand.held(it, r, text, chat.autocompactSeq) }
             } catch (e: Exception) {
                 // Back in the box, before whatever is there now (a draft the edit kept aside, words typed meanwhile); a spoken one after it.
                 ui = ui.copy(draft = if (fromBox) (text + "\n" + ui.draft.trim()).trim() else (ui.draft.trimEnd() + "\n" + text).trim())
                 // Put to sleep a moment ago (the state has not said so yet), or
                 // gone: never the server's raw "No session". Wake it and try again.
-                if (ChatSleep.noSession(e)) wakeChat("resume", text, known = ChatSleep.asleep(paneRowNow()))
+                val refused = HeldCommand.refusal(e)
+                // A refused command (a typed /autocompact the chat's Claude Code cannot take, F74): the server's words as they are.
+                if (refused != null) ui = ui.copy(error = refused)
+                else if (ChatSleep.noSession(e)) wakeChat("resume", text, known = ChatSleep.asleep(paneRowNow()))
                 else ui = ui.copy(error = "The message did not go: " + errorText(e))
             }
         }
@@ -302,6 +310,7 @@ internal class ComposerWiring(
     // ─── The menus (3.4 to 3.6) ───
 
     override fun composerStart(caps: Set<String>, owner: Boolean) {
+        this.caps = caps
         scope.launch {
             if (ChatsApi.Caps.MODELS in caps && ui.composer.models == null) runCatching { api.chats.models() }.onSuccess { m -> composer { it.copy(models = m.models) } }
             if (ChatsApi.Caps.DEFAULTS in caps && owner && ui.composer.defaults == null) loadDefaults()
@@ -351,10 +360,18 @@ internal class ComposerWiring(
         }
     }
 
+    /** The server's capabilities as the composer last started with them (composerStart). */
+    private var caps: Set<String> = emptySet()
+
+    // Build spec 4, 3.5 and D4: on a server with "chat-autocompact-live" the pick goes at once through Claude Code's
+    // /autocompact (its reply is the notice; the notice row arrives in the log), or is held until the turn ends, the
+    // row saying "From the end of this turn" until the chat's next meta. An older server stores it for the next start.
     override fun chooseAutocompact(window: String) {
+        val live = ChatsApi.Caps.AUTOCOMPACT_LIVE in caps
         act {
-            val r = api.chats.setAutocompact(chatId, window)
-            ui = ui.copy(notice = "Auto-compact " + ModelWords.autocompact(r.value) + " from the next start")
+            val r = api.chats.setAutocompact(chatId, window, live = live)
+            if (r.from == "turn-end") composer { it.copy(pendingAutocompact = r.value, pendingAutocompactSeq = chat.autocompactSeq) }
+            ui = ui.copy(notice = AutocompactWords.answered(r))
         }
     }
 
@@ -434,5 +451,23 @@ internal object ScheduledEdit {
             draft = if (kept.isNotEmpty() && ui.draft.isBlank()) kept else ui.draft,
             composer = ui.composer.copy(editing = null, editDraft = ""),
         )
+    }
+}
+
+/** A typed /autocompact the server held or refused (build spec 4, 2.4; F73, F74): what the composer keeps of it. */
+internal object HeldCommand {
+    /** The composer once the server holds [r] for the turn's end: its row ([typed] as sent when the answer has no text) and the row's held size. */
+    fun held(c: ComposerUi, r: SendResult, typed: String, seq: Int): ComposerUi {
+        val v = r.heldValue
+        val held = c.copy(held = r.text.ifEmpty { typed }, heldSeq = seq)
+        return if (v.isEmpty()) held else held.copy(pendingAutocompact = v, pendingAutocompactSeq = seq)
+    }
+
+    /** A refused command's own words ({ ok:false, error, command }), shown as they are; null for any other failure (an older server sends no command). */
+    fun refusal(e: Throwable): String? {
+        val body = (e as? mv.obitech.crundi.api.ApiException)?.body ?: return null
+        val cmd = (body["command"] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
+        if (cmd.isEmpty()) return null
+        return e.message.trim().ifEmpty { null }
     }
 }

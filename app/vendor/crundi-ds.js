@@ -35,6 +35,11 @@
 //   CrundiDS.dayLabel(at, now)  CrundiDS.lineDiff(a, b, { max })  CrundiDS.uploadError(name, err)
 //                                                                        pure, each held to a fixture Android shares
 //   An alert line (ds-alert) goes with a sideways drag of a finger: its Dismiss is pressed.
+//
+// Phase 4, sessions (docs/build/redesign-4.md, 1.1 and 1.2):
+//   CrundiDS.gaugeModel(o)  CrundiDS.gauge(el, { tokens, window, compactAt, modelName, mode })   the token gauge
+//   CrundiDS.parkedModel(row, now)  CrundiDS.parkedCard(el, model, on)  CrundiDS.peekStrip(el, model, on)
+//                                                                        the parked card, its words, the peek strip
 // None of them runs on a clock: no interval, no frame loop. They draw when they are called or handle an event.
 //
 // Declarative, for simple screens and the style page:
@@ -1560,6 +1565,323 @@
     put(el, 'title', title, function (t) { el.setAttribute('title', t); el.setAttribute('aria-label', t); });
   }
 
+  // ─── Token gauge (redesign-4.md 1.1; Android: DsGauge; both held to scripts/fixtures/token-gauge.json) ───
+  //
+  //   CrundiDS.gaugeModel({ tokens, window, compactAt, modelName }) -> { free, cells, on, warn, tick100, tickAc, head, of, sentence }
+  //   Pure. A known window: 40 cells across it; cell i spans [i·W/40, (i+1)·W/40), is on when tokens pass its start and
+  //   warn when on and its end is past 100k (HEAVY_TOKENS). tick100 and tickAc are shares of the cells' width (four
+  //   decimals), null when not drawn: 100k when it is inside the window, the auto-compact point when 0 < it <= W.
+  //   No window (free): one cell per 10k, at least one, as wide as a cell of the 40, wrapping with no limit; warn past
+  //   the tenth; the 100k tick after the tenth (0.25 of the row); no auto-compact tick.
+  //   head "123.9k" (the meter's figure); of "of 1M, Opus 5.5", "of 1M" with no name, the name alone with no window;
+  //   sentence "123.9k tokens of 1M, Opus 5.5. Long from 100k. Auto-compact at 367k" (parts left out when not drawn).
+  //
+  //   CrundiDS.gauge(el, { tokens, window, compactAt, modelName, mode }) draws it in el (ds-gauge): mode 'row' leaves
+  //   the head out (the caller shows the figure). Built once per number of cells, then only what changed is written.
+  //   Nothing in it moves.
+
+  var GAUGE_CELLS = 40, FREE_CELL = 10000;
+  function share(x) { return Math.round(x * 10000) / 10000; }
+  function gaugeModel(o) {
+    o = o || {};
+    var tokens = Math.max(0, Math.round(Number(o.tokens) || 0));
+    var W = Math.max(0, Math.round(Number(o.window) || 0)), at = Math.max(0, Math.round(Number(o.compactAt) || 0));
+    var name = o.modelName ? String(o.modelName) : '';
+    var m = { free: !(W > 0), cells: 0, on: 0, warn: 0, tick100: null, tickAc: null, head: tokText(tokens), of: '', sentence: '' };
+    var i;
+    if (!m.free) {
+      m.cells = GAUGE_CELLS;
+      for (i = 0; i < GAUGE_CELLS; i++) {
+        if (tokens * GAUGE_CELLS > i * W) { m.on++; if ((i + 1) * W > GAUGE_CELLS * HEAVY_TOKENS) m.warn++; }
+      }
+      if (HEAVY_TOKENS <= W) m.tick100 = share(HEAVY_TOKENS / W);
+      if (at > 0 && at <= W) m.tickAc = share(at / W);
+      m.of = 'of ' + tokRound(W) + (name ? ', ' + name : '');
+    } else {
+      m.cells = Math.max(1, Math.ceil(tokens / FREE_CELL));
+      m.on = tokens > 0 ? m.cells : 0;
+      m.warn = Math.max(0, m.on - HEAVY_TOKENS / FREE_CELL);
+      m.tick100 = share(HEAVY_TOKENS / FREE_CELL / GAUGE_CELLS);
+      m.of = name;
+    }
+    var parts = [m.head + ' tokens' + (m.free ? (name ? ', ' + name : '') : ' ' + m.of)];
+    if (m.tick100 !== null) parts.push('Long from ' + tokRound(HEAVY_TOKENS));
+    if (m.tickAc !== null) parts.push('Auto-compact at ' + tokRound(at));
+    m.sentence = parts.join('. ');
+    return m;
+  }
+  function gauge(el, o) {
+    if (!el) return;
+    o = o || {};
+    var m = gaugeModel(o);
+    var row = o.mode === 'row';
+    var k = el.__dsGauge;
+    if (!k || k.row !== row || k.n !== m.cells) {
+      while (el.firstChild) el.removeChild(el.firstChild);
+      el.__dsPut = {};
+      el.setAttribute('role', 'img');
+      k = { row: row, n: m.cells, cells: [] };
+      if (!row) {
+        k.head = make('span', 'ds-gauge__head', el);
+        k.head.setAttribute('aria-hidden', 'true');
+        k.n1 = make('span', 'ds-gauge__n', k.head);
+        k.u = make('span', 'ds-gauge__u', k.head);
+        k.u.textContent = 'tokens';
+        k.of = make('span', 'ds-gauge__of', k.head);
+      }
+      k.box = make('span', 'ds-gauge__cells', el);
+      k.box.setAttribute('aria-hidden', 'true');
+      for (var i = 0; i < m.cells; i++) k.cells.push(make('span', 'ds-gauge__cell', k.box));
+      k.t100 = make('span', 'ds-gauge__tick', k.box);
+      k.tac = make('span', 'ds-gauge__tick ds-gauge__tick--ac', k.box);
+      el.__dsGauge = k;
+    }
+    putClass(el, 'ds-gauge', true);
+    putClass(el, 'ds-gauge--free', m.free);
+    putClass(el, 'ds-gauge--row', row);
+    if (!row) { putText(k.n1, m.head); putText(k.of, m.of); putHidden(k.of, !m.of); }
+    for (var c = 0; c < k.cells.length; c++) {
+      putClass(k.cells[c], 'is-on', c < m.on);
+      putClass(k.cells[c], 'is-warn', c < m.on && (m.free ? c >= HEAVY_TOKENS / FREE_CELL : c >= m.on - m.warn));
+    }
+    putHidden(k.t100, m.tick100 === null);
+    putStyle(k.t100, 'left', m.tick100 === null ? '0%' : pct(m.tick100));
+    putHidden(k.tac, m.tickAc === null);
+    putStyle(k.tac, 'left', m.tickAc === null ? '0%' : pct(m.tickAc));
+    put(el, 'title', m.sentence, function (t) { el.setAttribute('title', t); el.setAttribute('aria-label', t); });
+  }
+
+  // ─── Parked card (redesign-4.md 1.2; Android: ParkedCardModel, DsParkedCard; held to scripts/fixtures/parked-card.json) ───
+  //
+  //   CrundiDS.parkedModel(row, nowMs) -> { kind, why, when, what, gauge, long, lead, note, primary, actions, peek, strip }
+  //   Pure, from a parked row of the state broadcast (or GET /api/panes/<id>). kind 'chat', 'terminal' or 'shell';
+  //   why: "Closed while idle", "Closed", "Closed when Crundi restarted"; when: "just now", "5 minutes ago",
+  //   "3 hours ago", "yesterday", "3 days ago", then "14 Dec" ("14 Dec 2025" another year), worked out when drawn;
+  //   what: what Resume does, one line. gauge { tokens, window, compactAt, modelName } from the row's gauge (an older
+  //   server: its tokens alone, so no window), null for a shell or with no conversation. long 'tokens' or '' (size
+  //   only, O2: the row's long.tokens, else heavy, else past 100k); lead "A long conversation", note the rest of it.
+  //   primary 'compact' for a long chat, else 'resume'; actions: a chat with a conversation resume, compact, new; a
+  //   Claude terminal with one resume, new; else resume. peek: a chat with a conversation. strip: the peek strip's words.
+  //
+  //   CrundiDS.parkedCard(el, model, on) draws the card in el (ds-card ds-pk). model may also carry busy ('resume',
+  //   'compact' or 'new': that button shows the spinner and its echo, the others are dead) and error (the server's
+  //   words in the alert line under the buttons). on: { act(mode, button), peek(button), dismiss() }. Redrawn with
+  //   the same model it writes nothing. Mini's hooks stay on it (D9): the card is also pk-veil, Resume pk-resume,
+  //   Compact and resume pk-alt with data-mode="compact".
+  //   CrundiDS.peekStrip(el, model, on) the strip above the composer while peeking: { hide(button) }.
+
+  var PK_WHY = { idle: 'Closed while idle', manual: 'Closed' };
+  var PK_LABEL = { resume: 'Resume', compact: 'Compact and resume', 'new': 'New session' };
+  var PK_BUSY = { resume: 'Resuming…', compact: 'Compacting…', 'new': 'Starting…' };
+  var PK_LEAD = 'A long conversation';
+  var PK_NOTE_CHAT = '. Resuming reloads all of it on every turn. Compacting summarises it once, so later turns stay small.';
+  var PK_NOTE_TERM = '. Resuming reloads all of it on every turn.';
+  function agoWords(atMs, nowMs) {
+    var a = toMs(atMs), n = nowMs === undefined || nowMs === null ? Date.now() : toMs(nowMs);
+    if (!a || n === null) return '';
+    var ms = n - a;
+    if (ms < MS_MIN) return 'just now';
+    if (ms < MS_HOUR) return plural(Math.floor(ms / MS_MIN), 'minute') + ' ago';
+    if (ms < MS_DAY) return plural(Math.floor(ms / MS_HOUR), 'hour') + ' ago';
+    var at = new Date(a), now = new Date(n);
+    var days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() - new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime()) / MS_DAY);
+    if (days <= 1) return 'yesterday';
+    if (days < 7) return days + ' days ago';
+    return at.getDate() + ' ' + MONTHS[at.getMonth()] + (at.getFullYear() !== now.getFullYear() ? ' ' + at.getFullYear() : '');
+  }
+  function parkedModel(row, nowMs) {
+    row = row || {};
+    var kind = row.paneKind === 'ui' ? 'chat' : row.shellOnly ? 'shell' : 'terminal';
+    var conv = kind !== 'shell' && !!row.hasSession;
+    var m = { kind: kind, why: PK_WHY[row.reason] || 'Closed when Crundi restarted', when: agoWords(row.parkedAt, nowMs), what: '', gauge: null, long: '', lead: '', note: '', primary: 'resume', actions: ['resume'], peek: false, strip: '' };
+    m.what = kind === 'chat' ? (conv ? 'Resume picks up this conversation' : 'Resume starts a new conversation')
+      : kind === 'shell' ? 'Resume opens a new shell in the same folder'
+      : (conv ? 'Resume picks up this conversation in the terminal' : 'Resume starts a new Claude session');
+    var g = row.gauge;
+    if (conv && g && typeof g === 'object' && isFinite(Number(g.tokens))) {
+      m.gauge = { tokens: Math.max(0, Math.round(Number(g.tokens))), window: Math.max(0, Math.round(Number(g.window) || 0)), compactAt: Math.max(0, Math.round(Number(g.compactAt) || 0)), modelName: g.modelName ? String(g.modelName) : '' };
+    } else if (conv && Number(row.tokens) > 0) {
+      m.gauge = { tokens: Math.round(Number(row.tokens)), window: 0, compactAt: 0, modelName: '' };
+    }
+    var long = conv && (row.long && typeof row.long === 'object' ? !!row.long.tokens : row.heavy !== undefined ? !!row.heavy : !!(m.gauge && m.gauge.tokens > HEAVY_TOKENS));
+    if (long) {
+      m.long = 'tokens';
+      m.lead = PK_LEAD;
+      m.note = kind === 'chat' ? PK_NOTE_CHAT : PK_NOTE_TERM;
+    }
+    if (conv && kind === 'chat') { m.actions = ['resume', 'compact', 'new']; m.peek = true; if (long) m.primary = 'compact'; }
+    else if (conv) m.actions = ['resume', 'new'];
+    m.strip = m.why + (m.when ? ' · ' + m.when : '');
+    return m;
+  }
+  // An icon of the set as nodes (this script writes no HTML): the set's markup is flat, self-closing shapes.
+  var SVG_NS = 'http://www.w3.org/2000/svg';
+  var SVG_ATTRS = { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' };
+  function icInto(parent, name, cls) {
+    var set = window.CRUNDI_ICONS;
+    var p = set && Object.prototype.hasOwnProperty.call(set, name) ? set[name] : '';
+    if (!p || typeof p !== 'string' || !document.createElementNS) return;
+    var svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('class', 'ic' + (cls ? ' ' + cls : ''));
+    for (var a in SVG_ATTRS) svg.setAttribute(a, SVG_ATTRS[a]);
+    var shape = /<([a-zA-Z]+)((?:\s+[a-zA-Z][a-zA-Z0-9:-]*="[^"]*")*)\s*\/?>/g, attr = /([a-zA-Z][a-zA-Z0-9:-]*)="([^"]*)"/g, m, n;
+    while ((m = shape.exec(p))) {
+      var node = document.createElementNS(SVG_NS, m[1]);
+      attr.lastIndex = 0;
+      while ((n = attr.exec(m[2]))) node.setAttribute(n[1], n[2]);
+      svg.appendChild(node);
+    }
+    parent.appendChild(svg);
+  }
+  function pkButton(parent, act, cls, label, icon, title) {
+    var b = make('button', 'ds-btn ds-btn--sm' + (cls ? ' ' + cls : ''), parent);
+    b.setAttribute('type', 'button');
+    b.setAttribute('data-pk', act);
+    if (title) b.setAttribute('title', title);
+    if (icon) icInto(b, icon);
+    var sp = make('span', 'ds-spin', b);
+    sp.setAttribute('aria-hidden', 'true');
+    var t = make('span', 'ds-pk__bt', b);
+    t.textContent = label;
+    return { b: b, t: t };
+  }
+  function pkClick(e) {
+    var host = this, k = host.__dsPk;
+    var t = e.target && e.target.closest ? e.target.closest('[data-pk]') : null;
+    if (!k || !t || !host.contains(t) || t.disabled || t.getAttribute('aria-busy') === 'true') return;
+    var act = t.getAttribute('data-pk'), on = k.on || {};
+    if (act === 'peek') { if (on.peek) on.peek(t); return; }
+    if (act === 'hide') { if (on.hide) on.hide(t); return; }
+    if (act === 'dismiss') { putHidden(k.alert, true); if (on.dismiss) on.dismiss(); return; }
+    if (on.act) on.act(act, t);
+  }
+  function listenOnce(el, key) {
+    if (el[key]) return;
+    el[key] = true;
+    el.addEventListener('click', pkClick);
+  }
+  function parkedCard(el, model, on) {
+    if (!el || !model) return;
+    var m = model;
+    var shape = [m.kind, m.peek, m.actions.join(','), m.primary, !!m.gauge, !!m.long].join('|');
+    var k = el.__dsPk;
+    if (!k || k.shape !== shape) {
+      if (k && k.ro) k.ro.disconnect();
+      // Its own children only: the root is also Mini's pk-veil, whose layer (cm-layer) stays through a rebuild.
+      var own = k && k.own ? k.own : [];
+      for (var o = 0; o < own.length; o++) if (own[o].parentNode === el) el.removeChild(own[o]);
+      if (!k) for (var f = el.firstChild; f; f = el.firstChild) el.removeChild(f);
+      el.__dsPut = {};
+      // In the design system's scope wherever it is drawn (its figures in Geist Mono, not the page's older --mono).
+      var cls = ['ds', 'ds-card', 'ds-pk', 'pk-veil'];
+      for (var c = 0; c < cls.length; c++) if (!el.classList.contains(cls[c])) el.classList.toggle(cls[c], true);
+      el.setAttribute('role', 'group');
+      k = { shape: shape, btn: {}, own: [] };
+      var head = make('div', 'ds-pk__head', el);
+      var dot = make('span', 'ds-dot ds-dot--parked', head);
+      dot.setAttribute('aria-hidden', 'true');
+      k.why = make('span', 'ds-pk__why', head);
+      // The when shows whole or not at all (its box is one line high and its words wrap out of sight), never cut.
+      var whenBox = make('span', 'ds-pk__when', head);
+      k.whenBox = whenBox;
+      k.when = make('span', 'ds-pk__when-t', whenBox);
+      if (m.peek) k.peek = pkButton(head, 'peek', 'ds-btn--ghost ds-pk__peek', 'Peek', 'eye', 'Read the conversation without resuming it');
+      k.what = make('div', 'ds-pk__what', el);
+      if (m.gauge) k.gauge = make('div', 'ds-pk__gauge', el);
+      if (m.long) {
+        k.note = make('div', 'ds-pk__note', el);
+        k.lead = make('span', 'ds-pk__lead', k.note);
+        k.rest = make('span', 'ds-pk__rest', k.note);
+      }
+      var acts = make('div', 'ds-pk__acts', el);
+      for (var i = 0; i < m.actions.length; i++) {
+        var a = m.actions[i];
+        if (a === 'new') continue;
+        var primary = a === m.primary;
+        k.btn[a] = pkButton(acts, a, (primary ? 'ds-btn--primary ' : '') + (a === 'resume' ? 'pk-resume' : 'pk-alt'), PK_LABEL[a], a === 'resume' ? 'play' : '', '');
+        if (a !== 'resume') k.btn[a].b.setAttribute('data-mode', a);
+      }
+      if (m.actions.indexOf('new') >= 0) {
+        // Under 210 high it is the plus alone (D11, ds.css), so its title and name say it.
+        k.btn['new'] = pkButton(acts, 'new', 'ds-btn--ghost ds-pk__new pk-alt', PK_LABEL['new'], 'plus', PK_LABEL['new']);
+        k.btn['new'].b.setAttribute('data-mode', 'new');
+        k.btn['new'].b.setAttribute('aria-label', PK_LABEL['new']);
+      }
+      k.alert = make('div', 'ds-alert ds-pk__alert', el);
+      k.alert.setAttribute('role', 'alert');
+      icInto(k.alert, 'alert-triangle', 'ds-alert__ic');
+      k.alertT = make('span', 'ds-alert__t', k.alert);
+      var x = make('button', 'ds-ib ds-ib--row ds-alert__x', k.alert);
+      x.setAttribute('type', 'button');
+      x.setAttribute('data-pk', 'dismiss');
+      x.setAttribute('title', 'Dismiss');
+      x.setAttribute('aria-label', 'Dismiss');
+      icInto(x, 'x');
+      // What this drew at the root (not what Mini put there), for the next rebuild.
+      k.own = [head, k.what, k.gauge, k.note, acts, k.alert].filter(function (x) { return !!x; });
+      // New session (a ghost) that starts a row, wrapped under Resume, lines its plus up with the card's content
+      // edge (owner, 18 Dec): is-lead, set from the layout when the buttons' box changes size (a ResizeObserver,
+      // never a timer), shifts it by its padding with the same margin given back on the right, so the row it fits
+      // on never changes.
+      if (k.btn['new'] && window.ResizeObserver) {
+        k.ro = new window.ResizeObserver(function () { pkLead(k); });
+        k.ro.observe(acts);
+      }
+      el.__dsPk = k;
+      listenOnce(el, '__dsPkOn');
+    }
+    k.on = on || {};
+    put(el, 'label', m.why, function (t) { el.setAttribute('aria-label', 'Parked: ' + t); });
+    putText(k.why, m.why);
+    // The why's tooltip carries the when too, always: where the when gives way (a narrow card) it stays reachable.
+    put(k.why, 'title', m.why + (m.when ? ', ' + m.when : ''), function (t) { k.why.setAttribute('title', t); });
+    putText(k.when, m.when);
+    putHidden(k.whenBox, !m.when);
+    putText(k.what, m.what);
+    if (k.gauge) gauge(k.gauge, m.gauge);
+    if (k.note) { putText(k.lead, m.lead); putText(k.rest, m.note); }
+    var busy = m.busy && k.btn[m.busy] ? m.busy : '';
+    for (var a2 in k.btn) {
+      if (!Object.prototype.hasOwnProperty.call(k.btn, a2)) continue;
+      var bb = k.btn[a2], pressed = busy === a2;
+      putText(bb.t, pressed ? PK_BUSY[a2] : PK_LABEL[a2]);
+      put(bb.b, 'busy', pressed, function (v) { if (v) this.setAttribute('aria-busy', 'true'); else this.removeAttribute('aria-busy'); }.bind(bb.b));
+      put(bb.b, 'dis', !!busy && !pressed, function (v) { if (v) this.setAttribute('disabled', ''); else this.removeAttribute('disabled'); }.bind(bb.b));
+    }
+    if (k.peek) put(k.peek.b, 'dis', !!busy, function (v) { if (v) this.setAttribute('disabled', ''); else this.removeAttribute('disabled'); }.bind(k.peek.b));
+    var err = !busy && m.error ? String(m.error) : '';
+    putText(k.alertT, err);
+    putHidden(k.alert, !err);
+  }
+  function pkLead(k) {
+    var n = k.btn['new'] ? k.btn['new'].b : null, p = n ? n.previousElementSibling : null;
+    if (!n || !n.isConnected) return;
+    putClass(n, 'is-lead', !!p && n.offsetTop > p.offsetTop + 2);
+  }
+  function peekStrip(el, model, on) {
+    if (!el || !model) return;
+    var k = el.__dsPkStrip;
+    if (!k) {
+      while (el.firstChild) el.removeChild(el.firstChild);
+      el.__dsPut = {};
+      el.className = 'ds ds-pk-strip';
+      el.setAttribute('role', 'status');
+      k = {};
+      var dot = make('span', 'ds-dot ds-dot--parked', el);
+      dot.setAttribute('aria-hidden', 'true');
+      k.t = make('span', 'ds-pk-strip__t', el);
+      // The hint gives way first and whole: its box is one line high and the words wrap out of sight when short of room.
+      k.hint = make('span', 'ds-pk-strip__hint', el);
+      make('span', 'ds-pk-strip__hint-t', k.hint).textContent = 'Sending resumes it';
+      k.hide = pkButton(el, 'hide', 'ds-btn--ghost ds-pk-strip__hide', 'Hide', 'eye-off', 'Back to the parked card');
+      el.__dsPkStrip = k;
+      el.__dsPk = { on: {} };
+      listenOnce(el, '__dsPkOn');
+    }
+    el.__dsPk.on = on || {};
+    putText(k.t, model.strip || model.why || '');
+  }
+
   // ─── The pull hint's markup (3.10) ───
   //
   //   CrundiDS.pullHint() -> the ds-pull markup. The screen sets --ds-pull (0 to 1) on it from the finger's position.
@@ -1726,5 +2048,12 @@
     openPop: openPop,
     closePop: function () { closePop(); },
     popOpen: popOpen,
+    gauge: gauge,
+    gaugeModel: gaugeModel,
+    parkedModel: parkedModel,
+    parkedCard: parkedCard,
+    peekStrip: peekStrip,
+    // The parked card's words, for a screen that draws them elsewhere (the chooser's long step): labels and echoes.
+    parkedWords: { label: PK_LABEL, busy: PK_BUSY, lead: PK_LEAD, note: PK_NOTE_CHAT },
   };
 })();

@@ -208,6 +208,12 @@ data class ComposerUi(
     val mine: List<Scheduled> = emptyList(),
     /** The project's list with each message's chat, for the Scheduled messages list. */
     val all: List<Scheduled>? = null,
+    /** An auto-compact pick the server answered "turn-end" for, and the chat's autocompactSeq then (AutocompactWords.pending). */
+    val pendingAutocompact: String = "",
+    val pendingAutocompactSeq: Int = 0,
+    /** A typed /autocompact the server holds for the turn's end ("/autocompact 500k"), and the chat's autocompactSeq then (AutocompactWords.held). */
+    val held: String = "",
+    val heldSeq: Int = 0,
 )
 
 /** A file going up to the server for the message, keyed by its own [id] (two files may share a name). */
@@ -281,7 +287,7 @@ interface ComposerActions {
     fun chooseModel(id: String) {}
     fun chooseEffort(level: String) {}
     fun chooseUltracode(on: Boolean) {}
-    /** "auto" or a size in tokens: from the next start. */
+    /** "auto" or a size in tokens: at once through /autocompact on a server with "chat-autocompact-live", else from the next start. */
     fun chooseAutocompact(window: String) {}
     /** Send later: the box's text, at one of the menu's times. */
     fun sendLater(choice: SendLaterChoice) {}
@@ -317,6 +323,10 @@ data class ComposerInfo(
     val ultracodeAvailable: Boolean? = null,
     val autocompact: String = "",
     val context: ChatContext? = null,
+    /** An auto-compact pick held until the running turn ends (build spec 4, D4): "auto" or a size's digits, "" none. */
+    val pendingAutocompact: String = "",
+    /** The chat's Claude has ended (not asleep): the live Auto-compact row says so. */
+    val ended: Boolean = false,
     /** Send later's "When the usage limit resets" needs the limit warmer on. */
     val limitWarmup: Boolean = true,
 ) {
@@ -345,12 +355,13 @@ fun ChatComposer(ui: ChatUi, actions: ChatActions, modifier: Modifier = Modifier
         model = c.model, modelId = c.modelId, models = ui.composer.models,
         effort = c.effort, perTurnEffort = c.perTurnEffort, ultracode = c.ultracode, ultracodeAvailable = c.ultracodeAvailable,
         autocompact = c.autocompact, context = c.context, limitWarmup = ui.schedule.limitWarmup,
+        pendingAutocompact = AutocompactWords.pending(c, ui.composer), ended = c.exited && !asleep,
     )
     Composer(
         ui.draft, actions, modifier,
         info = info,
         busy = ui.busy && !asleep, ended = c.exited && !asleep, canSend = ui.waking == null, stopArmed = ui.stopArmed,
-        commands = ChatAside.commands(c.slashCommands, ui.asideOk), pending = ui.pending, uploads = ui.uploads,
+        commands = ChatAside.commands(c.slashCommands, ui.asideOk), pending = ui.pending, held = AutocompactWords.held(c, ui.composer), uploads = ui.uploads,
         alert = ui.composer.failed?.line ?: ui.error, retry = ui.composer.failed != null && ui.composer.failed.uri != null,
         scheduled = ui.composer.mine, menu = ui.composer.menu, editing = ui.composer.editing != null,
         enterSends = ui.enterSends, miniId = c.id, voice = ui.voice.takeIf { !asleep }, voiceLevels = ui.voiceLevels,
@@ -381,6 +392,8 @@ fun Composer(
     stopArmed: Boolean = false,
     commands: List<SlashCommand> = emptyList(),
     pending: List<PendingInjection> = emptyList(),
+    /** A typed /autocompact held for the turn's end ("/autocompact 500k"), "" none: one row in the queued style (HeldRow). */
+    held: String = "",
     uploads: List<UploadUi> = emptyList(),
     /** The alert line's words (an upload that failed, a message that did not go), or null. */
     alert: String? = null,
@@ -409,6 +422,7 @@ fun Composer(
             verticalArrangement = Arrangement.spacedBy(DsDimens.S1),
         ) {
             for ((i, p) in pending.withIndex()) QueueRow(p, if (i == 0) Modifier.miniTarget(miniId, "queue") else Modifier) { actions.recall(p) }
+            if (held.isNotEmpty()) HeldRow(held)
             ScheduledRows(scheduled, onEdit = { actions.editScheduled(it.item) }, onCancel = { onScheduledCancel(it.item) }, onMore = onScheduledList)
             if (voice != null && voice.askSwitch) SwitchPrompt(actions)
             if (voice != null) VoiceLine(voice)
@@ -458,7 +472,7 @@ private fun ComposerBox(
                 ModelMenu(menu, info, busy, actions, close)
             }
             val ctx = info.context
-            if (folds.context && ctx != null && (ctx.tokens > 0 || ctx.window > 0)) DsContextMeter(ctx.tokens, ctx.window, ctx.compactAt)
+            if (folds.context && ctx != null && (ctx.tokens > 0 || ctx.window > 0)) DsContextMeter(ctx.tokens, ctx.window, ctx.compactAt, raisedFrom = ctx.raisedFrom)
         }
         if (folds.sendKeys) DsSendKeyToggle(enterSends, actions::toggleEnter)
         if (voice != null) MicButton(voice, actions, enabled = !ended, geo)
@@ -473,7 +487,8 @@ private fun ComposerBox(
                 modifier = Modifier.miniTarget(miniId, "send"),
                 open = menu == ComposerMenu.SendLater,
                 enabled = !ended,
-                mainEnabled = canSend && draft.isNotBlank(),
+                // One off-white fill even with nothing written, as the web's (OWNER-2): Send with an empty box does nothing (actions.send).
+                mainEnabled = canSend,
             )
             SendLaterMenu(menu == ComposerMenu.SendLater, draft, info.limitWarmup, editing, actions, close)
         }
@@ -724,6 +739,33 @@ private fun QueueRow(p: PendingInjection, mini: Modifier = Modifier, onRecall: (
         Text(p.text, style = DsType.Desc, maxLines = 4, overflow = TextOverflow.Ellipsis, onTextLayout = { if (it.hasVisualOverflow != trimmed) trimmed = it.hasVisualOverflow })
         Text(queueHint(p.state, trimmed), style = DsType.Meta)
     }
+}
+
+/**
+ * A typed /autocompact the server holds for the turn's end (the web's held drawer, F73): the queue row's look,
+ * handed over (it cannot be taken back: the server has it). "Held · until this turn ends", the command as typed,
+ * "Auto-compact, from the end of this turn". It goes when the command's meta comes or the chat ends.
+ */
+@Composable
+private fun HeldRow(text: String) {
+    Column(
+        Modifier.fillMaxWidth().background(DsColors.Bg2, DsDimens.ShapeCtl)
+            .semantics(mergeDescendants = true) { stateDescription = HeldWords.TITLE }
+            .padding(horizontal = DsDimens.S3, vertical = DsDimens.S2),
+        verticalArrangement = Arrangement.spacedBy(DsDimens.S05),
+    ) {
+        Text(HeldWords.HEAD, style = DsType.Meta, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, style = DsType.Desc, maxLines = 4, overflow = TextOverflow.Ellipsis)
+        Text(HeldWords.HINT, style = DsType.Meta)
+    }
+}
+
+/** The held row's words, the web's (claude-chat.js renderHeld). */
+object HeldWords {
+    const val HEAD = "Held · until this turn ends"
+    const val HINT = "Auto-compact, from the end of this turn"
+    /** The web's title on the row. */
+    const val TITLE = "Claude Code applies it when this turn ends"
 }
 
 /**

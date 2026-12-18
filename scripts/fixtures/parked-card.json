@@ -1,0 +1,704 @@
+{
+  "_note": "The parked card's model (docs/build/redesign-4.md, 1.2; O2 size only, O5). Read by scripts/test-parked-shared.mjs against CrundiDS.parkedModel(row, now) and by Android's ParkedCardModelTest against ParkedCardModel.of(pane, now); android/app/src/test/resources/parked-card.json is a copy, byte for byte. now and row.parkedAt are local times, \"YYYY-MM-DD HH:MM\" (or \":SS\" more) in the zone the test runs in; parkedAt 0 is unknown. out: kind (chat, terminal, shell), why, when (just now under a minute; minutes, hours under a day; then by local days: yesterday, n days ago up to 6, else \"14 Dec\", \"14 Dec 2025\" another year), what, gauge ({ tokens, window, compactAt, modelName } or null), long (\"tokens\" or \"\"), lead and note (the note's first words, in --warn, and the rest), primary, actions (in their order; New session drawn last, ghost), peek, strip (the peek strip's words).",
+  "now": "2026-12-18 12:00",
+  "cases": [
+    {
+      "name": "a short chat, closed while idle",
+      "row": {
+        "paneKind": "ui",
+        "hasSession": true,
+        "reason": "idle",
+        "parkedAt": "2026-12-18 09:00",
+        "gauge": {
+          "model": "claude-opus-5-5",
+          "modelName": "Opus 5.5",
+          "window": 1000000,
+          "compactAt": 367000,
+          "tokens": 42300
+        },
+        "long": {
+          "tokens": false,
+          "age": false
+        },
+        "heavy": false,
+        "tokens": 42300
+      },
+      "out": {
+        "kind": "chat",
+        "why": "Closed while idle",
+        "when": "3 hours ago",
+        "what": "Resume picks up this conversation",
+        "gauge": {
+          "tokens": 42300,
+          "window": 1000000,
+          "compactAt": 367000,
+          "modelName": "Opus 5.5"
+        },
+        "long": "",
+        "lead": "",
+        "note": "",
+        "primary": "resume",
+        "actions": [
+          "resume",
+          "compact",
+          "new"
+        ],
+        "peek": true,
+        "strip": "Closed while idle · 3 hours ago"
+      }
+    },
+    {
+      "name": "a long chat: Compact and resume primary",
+      "row": {
+        "paneKind": "ui",
+        "hasSession": true,
+        "reason": "idle",
+        "parkedAt": "2026-12-17 08:00",
+        "gauge": {
+          "model": "claude-opus-5-5",
+          "modelName": "Opus 5.5",
+          "window": 1000000,
+          "compactAt": 367000,
+          "tokens": 123900
+        },
+        "long": {
+          "tokens": true,
+          "age": true
+        },
+        "heavy": true,
+        "tokens": 123900
+      },
+      "out": {
+        "kind": "chat",
+        "why": "Closed while idle",
+        "when": "yesterday",
+        "what": "Resume picks up this conversation",
+        "gauge": {
+          "tokens": 123900,
+          "window": 1000000,
+          "compactAt": 367000,
+          "modelName": "Opus 5.5"
+        },
+        "long": "tokens",
+        "lead": "A long conversation",
+        "note": ". Resuming reloads all of it on every turn. Compacting summarises it once, so later turns stay small.",
+        "primary": "compact",
+        "actions": [
+          "resume",
+          "compact",
+          "new"
+        ],
+        "peek": true,
+        "strip": "Closed while idle · yesterday"
+      }
+    },
+    {
+      "name": "old but short: age never makes it long (O2)",
+      "row": {
+        "paneKind": "ui",
+        "hasSession": true,
+        "reason": "manual",
+        "parkedAt": "2026-12-15 12:00",
+        "gauge": {
+          "model": "claude-opus-5-5",
+          "modelName": "Opus 5.5",
+          "window": 1000000,
+          "compactAt": 367000,
+          "tokens": 42300
+        },
+        "long": {
+          "tokens": false,
+          "age": true
+        },
+        "heavy": false,
+        "tokens": 42300
+      },
+      "out": {
+        "kind": "chat",
+        "why": "Closed",
+        "when": "3 days ago",
+        "what": "Resume picks up this conversation",
+        "gauge": {
+          "tokens": 42300,
+          "window": 1000000,
+          "compactAt": 367000,
+          "modelName": "Opus 5.5"
+        },
+        "long": "",
+        "lead": "",
+        "note": "",
+        "primary": "resume",
+        "actions": [
+          "resume",
+          "compact",
+          "new"
+        ],
+        "peek": true,
+        "strip": "Closed · 3 days ago"
+      }
+    },
+    {
+      "name": "closed when Crundi restarted, unknown model",
+      "row": {
+        "paneKind": "ui",
+        "hasSession": true,
+        "reason": "restart",
+        "parkedAt": "2026-12-18 11:55",
+        "gauge": {
+          "tokens": 123900,
+          "model": "",
+          "modelName": "",
+          "window": 0,
+          "compactAt": 0
+        },
+        "long": {
+          "tokens": true,
+          "age": false
+        },
+        "heavy": true,
+        "tokens": 123900
+      },
+      "out": {
+        "kind": "chat",
+        "why": "Closed when Crundi restarted",
+        "when": "5 minutes ago",
+        "what": "Resume picks up this conversation",
+        "gauge": {
+          "tokens": 123900,
+          "window": 0,
+          "compactAt": 0,
+          "modelName": ""
+        },
+        "long": "tokens",
+        "lead": "A long conversation",
+        "note": ". Resuming reloads all of it on every turn. Compacting summarises it once, so later turns stay small.",
+        "primary": "compact",
+        "actions": [
+          "resume",
+          "compact",
+          "new"
+        ],
+        "peek": true,
+        "strip": "Closed when Crundi restarted · 5 minutes ago"
+      }
+    },
+    {
+      "name": "no reason given: a restart",
+      "row": {
+        "paneKind": "ui",
+        "hasSession": true,
+        "parkedAt": "2026-12-18 11:59",
+        "gauge": {
+          "model": "claude-opus-5-5",
+          "modelName": "Opus 5.5",
+          "window": 1000000,
+          "compactAt": 367000,
+          "tokens": 5000
+        },
+        "long": {
+          "tokens": false,
+          "age": false
+        }
+      },
+      "out": {
+        "kind": "chat",
+        "why": "Closed when Crundi restarted",
+        "when": "1 minute ago",
+        "what": "Resume picks up this conversation",
+        "gauge": {
+          "tokens": 5000,
+          "window": 1000000,
+          "compactAt": 367000,
+          "modelName": "Opus 5.5"
+        },
+        "long": "",
+        "lead": "",
+        "note": "",
+        "primary": "resume",
+        "actions": [
+          "resume",
+          "compact",
+          "new"
+        ],
+        "peek": true,
+        "strip": "Closed when Crundi restarted · 1 minute ago"
+      }
+    },
+    {
+      "name": "a chat with no conversation yet",
+      "row": {
+        "paneKind": "ui",
+        "hasSession": false,
+        "reason": "manual",
+        "parkedAt": "2026-12-18 11:59:30"
+      },
+      "out": {
+        "kind": "chat",
+        "why": "Closed",
+        "when": "just now",
+        "what": "Resume starts a new conversation",
+        "gauge": null,
+        "long": "",
+        "lead": "",
+        "note": "",
+        "primary": "resume",
+        "actions": [
+          "resume"
+        ],
+        "peek": false,
+        "strip": "Closed · just now"
+      }
+    },
+    {
+      "name": "a Claude terminal with a long conversation: no compact",
+      "row": {
+        "paneKind": "terminal",
+        "hasSession": true,
+        "reason": "manual",
+        "parkedAt": "2026-12-18 11:55",
+        "gauge": {
+          "model": "claude-haiku-4-5-20251001",
+          "modelName": "Haiku 4.5",
+          "window": 200000,
+          "compactAt": 167000,
+          "tokens": 181500
+        },
+        "long": {
+          "tokens": true,
+          "age": false
+        },
+        "heavy": true,
+        "tokens": 181500
+      },
+      "out": {
+        "kind": "terminal",
+        "why": "Closed",
+        "when": "5 minutes ago",
+        "what": "Resume picks up this conversation in the terminal",
+        "gauge": {
+          "tokens": 181500,
+          "window": 200000,
+          "compactAt": 167000,
+          "modelName": "Haiku 4.5"
+        },
+        "long": "tokens",
+        "lead": "A long conversation",
+        "note": ". Resuming reloads all of it on every turn.",
+        "primary": "resume",
+        "actions": [
+          "resume",
+          "new"
+        ],
+        "peek": false,
+        "strip": "Closed · 5 minutes ago"
+      }
+    },
+    {
+      "name": "a Claude terminal with a short one",
+      "row": {
+        "paneKind": "terminal",
+        "hasSession": true,
+        "reason": "idle",
+        "parkedAt": "2026-12-16 12:00",
+        "gauge": {
+          "model": "claude-opus-5-5",
+          "modelName": "Opus 5.5",
+          "window": 1000000,
+          "compactAt": 367000,
+          "tokens": 20000
+        },
+        "long": {
+          "tokens": false,
+          "age": true
+        },
+        "heavy": false,
+        "tokens": 20000
+      },
+      "out": {
+        "kind": "terminal",
+        "why": "Closed while idle",
+        "when": "2 days ago",
+        "what": "Resume picks up this conversation in the terminal",
+        "gauge": {
+          "tokens": 20000,
+          "window": 1000000,
+          "compactAt": 367000,
+          "modelName": "Opus 5.5"
+        },
+        "long": "",
+        "lead": "",
+        "note": "",
+        "primary": "resume",
+        "actions": [
+          "resume",
+          "new"
+        ],
+        "peek": false,
+        "strip": "Closed while idle · 2 days ago"
+      }
+    },
+    {
+      "name": "a Claude terminal with none",
+      "row": {
+        "paneKind": "terminal",
+        "hasSession": false,
+        "reason": "restart",
+        "parkedAt": "2026-12-10 12:00"
+      },
+      "out": {
+        "kind": "terminal",
+        "why": "Closed when Crundi restarted",
+        "when": "10 Dec",
+        "what": "Resume starts a new Claude session",
+        "gauge": null,
+        "long": "",
+        "lead": "",
+        "note": "",
+        "primary": "resume",
+        "actions": [
+          "resume"
+        ],
+        "peek": false,
+        "strip": "Closed when Crundi restarted · 10 Dec"
+      }
+    },
+    {
+      "name": "a shell: no gauge even with tokens",
+      "row": {
+        "paneKind": "terminal",
+        "shellOnly": true,
+        "hasSession": true,
+        "reason": "idle",
+        "parkedAt": "2025-12-14 12:00",
+        "tokens": 500000,
+        "heavy": true
+      },
+      "out": {
+        "kind": "shell",
+        "why": "Closed while idle",
+        "when": "14 Dec 2025",
+        "what": "Resume opens a new shell in the same folder",
+        "gauge": null,
+        "long": "",
+        "lead": "",
+        "note": "",
+        "primary": "resume",
+        "actions": [
+          "resume"
+        ],
+        "peek": false,
+        "strip": "Closed while idle · 14 Dec 2025"
+      }
+    },
+    {
+      "name": "an older server: tokens and heavy, no gauge or long",
+      "row": {
+        "paneKind": "ui",
+        "hasSession": true,
+        "reason": "idle",
+        "parkedAt": "2026-12-18 10:00",
+        "tokens": 150000,
+        "heavy": true
+      },
+      "out": {
+        "kind": "chat",
+        "why": "Closed while idle",
+        "when": "2 hours ago",
+        "what": "Resume picks up this conversation",
+        "gauge": {
+          "tokens": 150000,
+          "window": 0,
+          "compactAt": 0,
+          "modelName": ""
+        },
+        "long": "tokens",
+        "lead": "A long conversation",
+        "note": ". Resuming reloads all of it on every turn. Compacting summarises it once, so later turns stay small.",
+        "primary": "compact",
+        "actions": [
+          "resume",
+          "compact",
+          "new"
+        ],
+        "peek": true,
+        "strip": "Closed while idle · 2 hours ago"
+      }
+    },
+    {
+      "name": "an older server, short",
+      "row": {
+        "paneKind": "ui",
+        "hasSession": true,
+        "reason": "idle",
+        "parkedAt": "2026-12-18 10:00",
+        "tokens": 30000,
+        "heavy": false
+      },
+      "out": {
+        "kind": "chat",
+        "why": "Closed while idle",
+        "when": "2 hours ago",
+        "what": "Resume picks up this conversation",
+        "gauge": {
+          "tokens": 30000,
+          "window": 0,
+          "compactAt": 0,
+          "modelName": ""
+        },
+        "long": "",
+        "lead": "",
+        "note": "",
+        "primary": "resume",
+        "actions": [
+          "resume",
+          "compact",
+          "new"
+        ],
+        "peek": true,
+        "strip": "Closed while idle · 2 hours ago"
+      }
+    },
+    {
+      "name": "an older server with no weight at all",
+      "row": {
+        "paneKind": "ui",
+        "hasSession": true,
+        "reason": "idle",
+        "parkedAt": "2026-12-18 10:00"
+      },
+      "out": {
+        "kind": "chat",
+        "why": "Closed while idle",
+        "when": "2 hours ago",
+        "what": "Resume picks up this conversation",
+        "gauge": null,
+        "long": "",
+        "lead": "",
+        "note": "",
+        "primary": "resume",
+        "actions": [
+          "resume",
+          "compact",
+          "new"
+        ],
+        "peek": true,
+        "strip": "Closed while idle · 2 hours ago"
+      }
+    },
+    {
+      "name": "never parked at a known time",
+      "row": {
+        "paneKind": "ui",
+        "hasSession": true,
+        "reason": "idle",
+        "parkedAt": 0,
+        "gauge": {
+          "model": "claude-opus-5-5",
+          "modelName": "Opus 5.5",
+          "window": 1000000,
+          "compactAt": 367000,
+          "tokens": 1000
+        },
+        "long": {
+          "tokens": false,
+          "age": false
+        }
+      },
+      "out": {
+        "kind": "chat",
+        "why": "Closed while idle",
+        "when": "",
+        "what": "Resume picks up this conversation",
+        "gauge": {
+          "tokens": 1000,
+          "window": 1000000,
+          "compactAt": 367000,
+          "modelName": "Opus 5.5"
+        },
+        "long": "",
+        "lead": "",
+        "note": "",
+        "primary": "resume",
+        "actions": [
+          "resume",
+          "compact",
+          "new"
+        ],
+        "peek": true,
+        "strip": "Closed while idle"
+      }
+    },
+    {
+      "name": "a minute ago",
+      "row": {
+        "paneKind": "ui",
+        "hasSession": true,
+        "reason": "idle",
+        "parkedAt": "2026-12-18 11:59",
+        "gauge": {
+          "model": "claude-opus-5-5",
+          "modelName": "Opus 5.5",
+          "window": 1000000,
+          "compactAt": 367000,
+          "tokens": 1000
+        },
+        "long": {
+          "tokens": false,
+          "age": false
+        }
+      },
+      "out": {
+        "kind": "chat",
+        "why": "Closed while idle",
+        "when": "1 minute ago",
+        "what": "Resume picks up this conversation",
+        "gauge": {
+          "tokens": 1000,
+          "window": 1000000,
+          "compactAt": 367000,
+          "modelName": "Opus 5.5"
+        },
+        "long": "",
+        "lead": "",
+        "note": "",
+        "primary": "resume",
+        "actions": [
+          "resume",
+          "compact",
+          "new"
+        ],
+        "peek": true,
+        "strip": "Closed while idle · 1 minute ago"
+      }
+    },
+    {
+      "name": "an hour ago",
+      "row": {
+        "paneKind": "ui",
+        "hasSession": true,
+        "reason": "idle",
+        "parkedAt": "2026-12-18 11:00",
+        "gauge": {
+          "model": "claude-opus-5-5",
+          "modelName": "Opus 5.5",
+          "window": 1000000,
+          "compactAt": 367000,
+          "tokens": 1000
+        },
+        "long": {
+          "tokens": false,
+          "age": false
+        }
+      },
+      "out": {
+        "kind": "chat",
+        "why": "Closed while idle",
+        "when": "1 hour ago",
+        "what": "Resume picks up this conversation",
+        "gauge": {
+          "tokens": 1000,
+          "window": 1000000,
+          "compactAt": 367000,
+          "modelName": "Opus 5.5"
+        },
+        "long": "",
+        "lead": "",
+        "note": "",
+        "primary": "resume",
+        "actions": [
+          "resume",
+          "compact",
+          "new"
+        ],
+        "peek": true,
+        "strip": "Closed while idle · 1 hour ago"
+      }
+    },
+    {
+      "name": "late last night, under a day ago: hours, not yesterday",
+      "row": {
+        "paneKind": "ui",
+        "hasSession": true,
+        "reason": "idle",
+        "parkedAt": "2026-12-17 23:00",
+        "gauge": {
+          "model": "claude-opus-5-5",
+          "modelName": "Opus 5.5",
+          "window": 1000000,
+          "compactAt": 367000,
+          "tokens": 1000
+        },
+        "long": {
+          "tokens": false,
+          "age": false
+        }
+      },
+      "out": {
+        "kind": "chat",
+        "why": "Closed while idle",
+        "when": "13 hours ago",
+        "what": "Resume picks up this conversation",
+        "gauge": {
+          "tokens": 1000,
+          "window": 1000000,
+          "compactAt": 367000,
+          "modelName": "Opus 5.5"
+        },
+        "long": "",
+        "lead": "",
+        "note": "",
+        "primary": "resume",
+        "actions": [
+          "resume",
+          "compact",
+          "new"
+        ],
+        "peek": true,
+        "strip": "Closed while idle · 13 hours ago"
+      }
+    },
+    {
+      "name": "a week ago: the date",
+      "row": {
+        "paneKind": "ui",
+        "hasSession": true,
+        "reason": "idle",
+        "parkedAt": "2026-12-11 12:00",
+        "gauge": {
+          "model": "claude-opus-5-5",
+          "modelName": "Opus 5.5",
+          "window": 1000000,
+          "compactAt": 367000,
+          "tokens": 1000
+        },
+        "long": {
+          "tokens": false,
+          "age": false
+        }
+      },
+      "out": {
+        "kind": "chat",
+        "why": "Closed while idle",
+        "when": "11 Dec",
+        "what": "Resume picks up this conversation",
+        "gauge": {
+          "tokens": 1000,
+          "window": 1000000,
+          "compactAt": 367000,
+          "modelName": "Opus 5.5"
+        },
+        "long": "",
+        "lead": "",
+        "note": "",
+        "primary": "resume",
+        "actions": [
+          "resume",
+          "compact",
+          "new"
+        ],
+        "peek": true,
+        "strip": "Closed while idle · 11 Dec"
+      }
+    }
+  ]
+}

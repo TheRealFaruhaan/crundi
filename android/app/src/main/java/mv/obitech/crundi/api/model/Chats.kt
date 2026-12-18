@@ -6,6 +6,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -79,8 +80,22 @@ enum class AgentState(val wire: String) {
  * How full a chat's context is (capability "chat-context"): [tokens] used,
  * the model's [window], and where Claude Code compacts ([compactAt]). 0 is
  * not known (no window: the meter shows the figure alone).
+ *
+ * With "chat-autocompact-live" (build spec 4, 2.4) also the auto-compact
+ * window Claude Code runs with ([max], its maxTokens), where that comes from
+ * ([source]: "model-default" is Auto, "settings" a saved size, "env" the
+ * server's CLAUDE_CODE_AUTO_COMPACT_WINDOW, or what Claude Code says), and
+ * [raisedFrom], the window Claude Code raised this conversation's from by
+ * itself (0: it did not). Absent from an older server: 0 and "".
  */
-@Serializable data class ChatContext(val tokens: Long = 0, val window: Long = 0, val compactAt: Long = 0)
+@Serializable data class ChatContext(
+    val tokens: Long = 0,
+    val window: Long = 0,
+    val compactAt: Long = 0,
+    val max: Long = 0,
+    val source: String = "",
+    val raisedFrom: Long = 0,
+)
 
 /**
  * What a chat waits on (capability "chat-waiting-on"; src/chat-waiting.js):
@@ -145,9 +160,11 @@ data class ChatDefaults(val permissionMode: String = "", val autocompact: String
  * What a setting change answered (effort, Ultracode, auto-compact, model):
  * the [value] now in force, [nextTurn] when a turn is running and it applies
  * from the next one, and [from] "next-start" for auto-compact, which takes
- * effect when the chat next starts.
+ * effect when the chat next starts. A live auto-compact pick (build spec 4,
+ * 2.4) answers [from] "now" with Claude Code's reply in [said], or
+ * "turn-end" when it is held until the running turn ends.
  */
-data class ChatSettingChange(val value: String = "", val nextTurn: Boolean = false, val from: String = "")
+data class ChatSettingChange(val value: String = "", val nextTurn: Boolean = false, val from: String = "", val said: String = "")
 
 /**
  * The words of the chat's auto-compact choice: "" or "auto" and a size in
@@ -156,6 +173,54 @@ data class ChatSettingChange(val value: String = "", val nextTurn: Boolean = fal
 internal fun autocompactOf(el: JsonElement?): String = when (val p = el as? JsonPrimitive) {
     null -> ""
     else -> if (p.isString) p.contentOrNull.orEmpty() else (p.longOrNull ?: p.doubleOrNull?.toLong())?.toString().orEmpty()
+}
+
+/**
+ * One model's auto-compact window as Claude Code has it saved (GET and POST
+ * /api/claude-autocompact, capability "claude-autocompact-settings", the
+ * owner's only; build spec 4, 2.5): [full] its id ("claude-opus-5-5"),
+ * [name] "Opus 5.5", its context [window] (0 not known), [value] "auto" or a
+ * size in tokens as digits, and [from] where that comes from ("model" its
+ * own, "all" the top-level setting, "none" nothing saved: Auto).
+ */
+data class ClaudeAutocompactModel(
+    val id: String = "",
+    val full: String = "",
+    val name: String = "",
+    val window: Long = 0,
+    val value: String = "auto",
+    val from: String = "none",
+) {
+    val auto: Boolean get() = value.isEmpty() || value == "auto"
+}
+
+/**
+ * Claude Code's saved auto-compact windows: the plan's [models] (Fable
+ * first), [env] the server's CLAUDE_CODE_AUTO_COMPACT_WINDOW when set (it
+ * wins over every saved value), and the [sizes] offered after Auto.
+ */
+data class ClaudeAutocompact(
+    val models: List<ClaudeAutocompactModel> = emptyList(),
+    val env: Long? = null,
+    val sizes: List<Long> = emptyList(),
+) {
+    companion object {
+        fun from(o: JsonObject): ClaudeAutocompact {
+            fun JsonObject.s(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull.orEmpty()
+            fun JsonObject.n(k: String) = (this[k] as? JsonPrimitive)?.let { it.longOrNull ?: it.doubleOrNull?.toLong() }
+            val models = (o["models"] as? JsonArray)?.mapNotNull { el ->
+                val m = el as? JsonObject ?: return@mapNotNull null
+                val full = m.s("full").ifEmpty { m.s("id") }
+                if (full.isEmpty()) return@mapNotNull null
+                ClaudeAutocompactModel(
+                    id = m.s("id"), full = full, name = m.s("name"), window = m.n("window") ?: 0L,
+                    value = autocompactOf(m["value"]).ifEmpty { "auto" }, from = m.s("from").ifEmpty { "none" },
+                )
+            }.orEmpty()
+            val sizes = (o["sizes"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.let { p -> p.longOrNull ?: p.doubleOrNull?.toLong() } }.orEmpty()
+            return ClaudeAutocompact(models, o.n("env")?.takeIf { it > 0 }, sizes)
+        }
+    }
 }
 
 /** The PC to show for a chat: only when it runs on one ([where] "worker:<id>"); null otherwise. */
@@ -210,6 +275,15 @@ data class Pane(
     val hasSession: Boolean = false,
     val tokens: Long = 0,
     val heavy: Boolean = false,
+    /**
+     * The parked card's token gauge (capability "parked-gauge"): the conversation's tokens against its own
+     * model's window and Claude Code's auto-compact point. Null for a shell, a pane with no conversation, or
+     * an older server: the card then draws a gauge with no window from [tokens] (none when they are 0), and is
+     * long by [heavy] (ParkedCardModel.of).
+     */
+    val gauge: ParkedGauge? = null,
+    /** Why it is long ("parked-gauge"): `{ tokens: bool, age: bool }`; read through [longByTokens]. Kept loose so another shape never breaks the row. */
+    val long: JsonElement? = null,
     /** When the chat last started working, epoch ms; 0 when it is not working, or on a server without "chat-working-since". */
     val workingSince: Long = 0,
     /** What the chat waits on (capability "chat-waiting-on"); null when nothing, or on an older server. */
@@ -226,6 +300,31 @@ data class Pane(
     val pendingEntries: List<ChatEntry> get() = pending.map { ChatEntry.from(it) }
     /** The PC this chat runs on, when it runs on one. */
     val runsOn: ChatPc? get() = chatPcOf(where, pc)
+    /**
+     * A parked conversation is long by its size alone (the owner's O2, 18 Dec): the server's `long.tokens`, or
+     * [heavy] on a server without "parked-gauge". Age never makes it long.
+     */
+    val longByTokens: Boolean get() = longTokensOf(long) ?: heavy
+}
+
+/** A parked pane's gauge (the row's `gauge`, "parked-gauge"): [window] and [compactAt] 0 when not known. */
+@Serializable
+data class ParkedGauge(
+    val tokens: Long = 0,
+    /** The model the transcript names ("claude-opus-5-5"); "" when it names none. */
+    val model: String = "",
+    /** Its name as the model menu writes it ("Opus 5.5"); "" when unknown. */
+    val modelName: String = "",
+    val window: Long = 0,
+    val compactAt: Long = 0,
+)
+
+/** `long.tokens` of a parked or resumable row, whatever shape it came in (an object, or a bare true or false); null when absent. */
+internal fun longTokensOf(el: JsonElement?): Boolean? = when (el) {
+    null, JsonNull -> null
+    is JsonObject -> (el["tokens"] as? JsonPrimitive)?.booleanOrNull
+    is JsonPrimitive -> el.booleanOrNull
+    else -> null
 }
 
 /** POST /api/ui-sessions/create and /api/terminals/create answers. */
@@ -233,7 +332,16 @@ data class Pane(
 
 /** A conversation on disk that a chat can resume (GET /api/ui-sessions/resumable). */
 /** A conversation the chooser offers again; [icon] the icon of the chat that last had it ("chat-icons"; null when none). */
-@Serializable data class ResumableSession(val id: String, val title: String = "", val updatedAt: String = "", val sizeBytes: Long = 0, val tokens: Long = 0, val ageHours: Double = 0.0, val inUse: Boolean = false, val icon: ChatIcon? = null)
+@Serializable data class ResumableSession(
+    val id: String, val title: String = "", val updatedAt: String = "", val sizeBytes: Long = 0, val tokens: Long = 0, val ageHours: Double = 0.0, val inUse: Boolean = false, val icon: ChatIcon? = null,
+    /** From the transcript ("parked-gauge"): the model it names, its name, its window, Claude Code's auto-compact point; "" and 0 when unknown or on an older server. */
+    val model: String = "",
+    val modelName: String = "",
+    val window: Long = 0,
+    val compactAt: Long = 0,
+    /** Long by its size (`long.tokens`); null on an older server, which is then long from HEAVY_TOKENS. */
+    val long: JsonElement? = null,
+)
 
 /** GET /api/ui-sessions/preflight: is the conversation a new chat would continue a heavy one? */
 @Serializable data class ChatPreflight(val latest: ResumableSession? = null, val heavy: Boolean = false)
@@ -275,8 +383,32 @@ data class NewChat(
 /** A message sent mid-turn, not yet taken by Claude. state: sent, queued (can be recalled), started. */
 @Serializable data class PendingInjection(val text: String = "", val uuid: String = "", val state: String = "sent")
 
-/** What a send answered: [injected] means it went in mid-turn and shows later (see [PendingInjection]). */
-@Serializable data class SendResult(val injected: Boolean = false, val uuid: String = "")
+/**
+ * What a send answered: [injected] means it went in mid-turn and shows later (see [PendingInjection]). [command]
+ * names an internal command the server ran instead of sending the text ("autocompact": a typed /autocompact, build
+ * spec 4, 2.4): no message goes to Claude, so nothing waits in the drawer; its notice comes through the stream. ""
+ * for a message, and from an older server.
+ */
+@Serializable data class SendResult(
+    val injected: Boolean = false,
+    val uuid: String = "",
+    val command: String = "",
+    /** A typed /autocompact sent during a turn: "turn-end", the server holds it until the turn ends (F73); else "now" or "". */
+    val from: String = "",
+    /** The size a held /autocompact sets ("auto" or its count; "" when the server could not read it). */
+    val autocompact: JsonElement? = null,
+    /** The command as typed ("/autocompact 500k"), for the held row. */
+    val text: String = "",
+) {
+    /** Whether the sent text waits in the drawer as "Sending" until Claude takes it: a message sent mid-turn, never an internal command. */
+    fun waits(wasBusy: Boolean): Boolean = command.isEmpty() && (injected || wasBusy)
+
+    /** A typed /autocompact held for the turn's end: shown as "Held · until this turn ends" until it goes (build spec 4, F73). */
+    val held: Boolean get() = command == "autocompact" && from == "turn-end"
+
+    /** The held size, as the model row reads a pick: "auto", a count, or "". */
+    val heldValue: String get() = autocompactOf(autocompact)
+}
 
 /** One option of a question (AskUserQuestion). */
 @Serializable data class QuestionOption(val label: String = "", val description: String = "")
@@ -597,6 +729,19 @@ data class ChatState(
     val autocompact: String = "",
     /** How full the context is ("chat-context"). */
     val context: ChatContext? = null,
+    /**
+     * An auto-compact pick the server holds until the running turn ends
+     * ("chat-autocompact-live", D4): "auto" or a size's digits, "" none. Read
+     * from the session or a meta event when the server names it.
+     */
+    val pendingAutocompact: String = "",
+    /**
+     * Counts the meta events that carry a live auto-compact change (one
+     * naming both autocompact and context: the command's own) and the chat's
+     * exit: a pick this screen holds as "From the end of this turn" lasts
+     * until it moves (AutocompactWords.pending).
+     */
+    val autocompactSeq: Int = 0,
     /** When the chat started working, epoch ms; 0 when it is not working or not known ("chat-working-since"). */
     val workingSince: Long = 0,
     /** What it waits on ("chat-waiting-on"), worked out by the server only. */

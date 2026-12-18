@@ -374,8 +374,12 @@ private data class PaneExtras(
     val aside: Boolean = false,
     /** Bring changes back (a pane on a PC, a server with the look-first sheet). */
     val pull: Boolean = false,
-    /** Icon… (3.13): the server keeps chat and terminal icons ("chat-icons"). */
-    val icons: Boolean = false,
+    /**
+     * Icon… (3.13), on the web's conditions (liveMoreRows, shlPanelMore): null when the row is left out (a
+     * collaborator's view of a chat not theirs, a plain shell, or the server's list not known yet), "" when offered,
+     * else why it is unavailable ("This server does not support it": the server lacks "chat-icons").
+     */
+    val icon: String? = null,
 ) {
     companion object { val None = PaneExtras() }
 }
@@ -397,7 +401,7 @@ private fun rememberPaneExtras(v: PaneView): PaneExtras {
         secretCount = count,
         aside = chat && id != null && ChatAside.supported(caps),
         pull = id != null && p?.runsOn != null && WorkersApi.pullSupported(caps),
-        icons = id != null && ChatsApi.Caps.ICONS in caps,
+        icon = if (id == null) null else iconRow(v, services.api.events.lastState?.role != "collaborator", caps),
     )
 }
 
@@ -503,17 +507,119 @@ private fun ownRows(v: PaneView, actions: PaneActions, x: PaneExtras, onIcon: ()
     add(MoreRow("pencil", "Rename") { actions.rename(v) })
     if (TitleBy.offered(v.pane)) add(MoreRow("zap", "Let Claude name it") { actions.letClaudeName(v) })
     val id = v.paneId
-    if (x.icons && id != null) add(MoreRow("smile", "Icon\u2026", act = onIcon))
+    if (x.icon != null && id != null) add(MoreRow("smile", "Icon\u2026", why = x.icon.ifEmpty { null }, act = onIcon))
     if (v.kind == PaneKind.Chat && id != null) add(MoreRow("message-circle", "Open as a bubble") { actions.bubble(v) })
     val pc = v.pane?.runsOn
     if (x.pull && pc != null) add(MoreRow("download", bringBackWords(pc)) { actions.bringBack(v) })
-    if (x.aside && id != null) add(MoreRow("message-square", "Ask on the side") { ChatAsideBus.open(id) })
+    // Only while the chat runs, as the web's liveMoreRows.
+    if (x.aside && id != null && !v.exited) add(MoreRow("message-square", "Ask on the side") { ChatAsideBus.open(id) })
 }
+
+/**
+ * Icon… on the web's conditions (liveMoreRows, shlPanelMore's capOff): a chat's for anyone but a collaborator, and
+ * for a collaborator on their own chat; a terminal's unless it is a plain shell. Left out (null) until the server's
+ * list is known, then offered ("") where it lists "chat-icons", else unavailable, saying why.
+ */
+internal fun iconRow(v: PaneView, owner: Boolean, caps: Set<String>): String? {
+    val p = v.pane
+    val offered = when (v.kind) {
+        PaneKind.Chat -> owner || p?.collaborator != null
+        PaneKind.Terminal -> p?.shellOnly != true
+        else -> false
+    }
+    if (!offered || caps.isEmpty()) return null
+    return if (ChatsApi.Caps.ICONS in caps) "" else ICON_UNSUPPORTED
+}
+
+internal const val ICON_UNSUPPORTED = "This server does not support it"
 
 /** The workbench's Bring changes back row, in the web's words (liveMoreRows). */
 internal fun bringBackWords(pc: ChatPc): String {
     val name = pc.name.ifEmpty { "the PC" }
     return if (pc.pulling) "Bringing changes back from $name: see how far it is" else "Bring changes back from $name"
+}
+
+/** A chat pane's last rows before Close (the web's chatOwnRows end, OWNER-1): Stop Claude while it works, then Put away. */
+internal enum class ChatEndRow { Stop, PutAway }
+
+/**
+ * Which of [ChatEndRow] a chat pane offers, on the web's conditions: both only while its Claude runs; Stop Claude
+ * while it works; Put away for the owner, never on a collaborator's chat or a factory's manager.
+ */
+internal fun chatEndRows(v: PaneView, owner: Boolean): List<ChatEndRow> {
+    val p = v.pane
+    if (v.kind != PaneKind.Chat || p == null || v.exited || p.status == "exited") return emptyList()
+    return buildList {
+        if (v.state == AgentState.Working || p.state == AgentState.Working) add(ChatEndRow.Stop)
+        if (owner && p.collaborator == null && p.factory?.role != "manager") add(ChatEndRow.PutAway)
+    }
+}
+
+/** The web's words for the two rows (webapp-html.js chatOwnRows, chatStop, chatPark). */
+internal object PaneChatWords {
+    const val STOP = "Stop Claude"
+    const val STOP_AGAIN = "Tap again to stop Claude"
+    const val STOPPED = "Stopped"
+    const val STOP_FAILED = "Could not stop Claude"
+    const val PUT_AWAY = "Put away"
+    const val PUT_AWAY_DONE = "Put away. Resume it from the workbench."
+    const val PUT_AWAY_FAILED = "Could not put it away"
+    const val PUT_AWAY_UNSUPPORTED = "This server does not support putting a chat away. Update the server to use it."
+
+    /** What a failed Stop Claude says: the server's own words when it refused (the web's d.error), else "Could not stop Claude". */
+    fun stopError(e: Throwable): String =
+        if (e is mv.obitech.crundi.api.ApiException && e.message.isNotBlank() && !e.offline) e.message.trim() else STOP_FAILED
+
+    /** What a failed Put away says: an older server's missing route, else the server's words. */
+    fun putAwayError(e: Throwable): String = when {
+        mv.obitech.crundi.ui.components.routeMissing(e) -> PUT_AWAY_UNSUPPORTED
+        e is mv.obitech.crundi.api.ApiException && e.message.isNotBlank() && !e.offline -> e.message.trim()
+        else -> PUT_AWAY_FAILED
+    }
+}
+
+/** Stop Claude and Put away, sent from a pane's "…" with a toast for what came of it, as the web's chatStop and chatPark. */
+@Composable
+private fun rememberChatEndOps(): Pair<(String) -> Unit, (String) -> Unit> {
+    val api = LocalAppServices.current.api
+    val scope = rememberCoroutineScope()
+    val ctx = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    fun toast(t: String) = android.widget.Toast.makeText(ctx, t, android.widget.Toast.LENGTH_SHORT).show()
+    return remember(api, scope) {
+        val stop: (String) -> Unit = { id -> scope.launch { toast(try { api.chats.stop(id); PaneChatWords.STOPPED } catch (e: Exception) { PaneChatWords.stopError(e) }) } }
+        val park: (String) -> Unit = { id -> scope.launch { toast(try { api.terminals.park(id); PaneChatWords.PUT_AWAY_DONE } catch (e: Exception) { PaneChatWords.putAwayError(e) }) } }
+        stop to park
+    }
+}
+
+/** Whoever looks is the owner (not a collaborator): Put away is theirs. */
+@Composable
+private fun paneOwner(): Boolean = LocalAppServices.current.api.events.lastState?.role != "collaborator"
+
+/**
+ * The two rows, a menu's items or a sheet's rows ([sheet]): Stop Claude takes two presses (armed 3 s, "Tap again to
+ * stop Claude", the menu staying open on it), Put away one. [done] closes the menu or sheet.
+ */
+@Composable
+private fun ChatEndRows(v: PaneView, sheet: Boolean, done: () -> Unit) {
+    val id = v.paneId ?: return
+    val rows = chatEndRows(v, paneOwner())
+    if (rows.isEmpty()) return
+    val (stop, park) = rememberChatEndOps()
+    var armed by remember(v.key) { mutableStateOf(false) }
+    LaunchedEffect(armed) { if (armed) { delay(CLOSE_ARM_MS); armed = false } }
+    DsMenuSeparator()
+    for (r in rows) when (r) {
+        ChatEndRow.Stop -> {
+            val press = { if (!armed) armed = true else { armed = false; done(); stop(id) } }
+            val words = if (armed) PaneChatWords.STOP_AGAIN else PaneChatWords.STOP
+            if (sheet) DsSheetRow("stop", words, press, armed = armed) else DsMenuItem(words, press, tick = false, icon = "stop", armed = armed)
+        }
+        ChatEndRow.PutAway -> {
+            val press = { done(); park(id) }
+            if (sheet) DsSheetRow("archive", PaneChatWords.PUT_AWAY, press) else DsMenuItem(PaneChatWords.PUT_AWAY, press, tick = false, icon = "archive")
+        }
+    }
 }
 
 /**
@@ -594,13 +700,16 @@ private fun ColumnScope.PaneMenuItems(
     if (id != null && heads != null && chatSendKeysFolded(paneWidth)) {
         DsMenuItem("Enter sends", { ChatAskBus.ask(id, ChatAsk.ToggleEnter) }, checked = heads.enterSends, tick = false, icon = "corner-down-left", description = ENTER_SENDS_WORDS)
     }
-    // Scheduled messages (D9): the project's list, from the open chat.
-    if (id != null && heads != null) DsMenuItem("Scheduled messages", go { ChatAskBus.ask(id, ChatAsk.Schedule) }, tick = false, icon = "clock", trailing = heads.scheduled.takeIf { it > 0 }?.let { n -> @Composable { DsMenuValue(n.toString(), mono = true) } })
-    if (folded || heads != null) DsMenuSeparator()
+    val enterRow = id != null && heads != null && chatSendKeysFolded(paneWidth)
+    if (folded || enterRow) DsMenuSeparator()
     for (r in layoutRows(v, actions)) DsMenuItem(r.title, go(r.act), tick = false, icon = r.icon, unavailable = r.why != null, description = r.why)
     val own = ownRows(v, actions, x, onIcon)
     if (own.isNotEmpty()) DsMenuSeparator()
-    for (r in own) DsMenuItem(r.title, go(r.act), tick = false, icon = r.icon)
+    for (r in own) DsMenuItem(r.title, go(r.act), tick = false, icon = r.icon, unavailable = r.why != null, description = r.why)
+    // Scheduled messages (D9) after the chat's own rows, as the web's desktop menu has it (its ownAfter): the project's list, from the open chat.
+    if (id != null && heads != null) DsMenuItem("Scheduled messages", go { ChatAskBus.ask(id, ChatAsk.Schedule) }, tick = false, icon = "clock", trailing = heads.scheduled.takeIf { it > 0 }?.let { n -> @Composable { DsMenuValue(n.toString(), mono = true) } })
+    // Then Stop Claude and Put away (OWNER-1).
+    ChatEndRows(v, sheet = false, done = done)
 }
 
 /**
@@ -674,7 +783,7 @@ private fun ColumnScope.PaneSheetRowsOf(
                 DsMenuSeparator()
             }
             // Context (O4): a row of information with the web's icon; a tap opens nothing.
-            facts?.context?.takeIf { it.tokens > 0 }?.let { c -> DsSheetRow("layers", "Context", {}, trailing = { DsContextMeter(c.tokens, c.window, c.compactAt, long = true) }) }
+            facts?.context?.takeIf { it.tokens > 0 }?.let { c -> DsSheetRow("layers", "Context", {}, trailing = { DsContextMeter(c.tokens, c.window, c.compactAt, long = true, raisedFrom = c.raisedFrom) }) }
             if (id != null && facts != null) for (kind in listOf(ChatAgentsList.AGENT, ChatAgentsList.TASK)) {
                 val list = ChatAgentsList.shown(facts.agents, kind)
                 if (list.isEmpty()) continue
@@ -717,8 +826,10 @@ private fun ColumnScope.PaneSheetRowsOf(
     for (r in layoutRows(v, actions)) DsSheetRow(r.icon, r.title, go(r.act), unavailable = r.why != null, description = r.why)
     if (live) {
         DsMenuSeparator()
-        for (r in ownRows(v, actions, x, onIcon)) DsSheetRow(r.icon, r.title, go(r.act))
+        for (r in ownRows(v, actions, x, onIcon)) DsSheetRow(r.icon, r.title, go(r.act), unavailable = r.why != null, description = r.why)
     }
+    // Stop Claude and Put away, before Close (OWNER-1, the web's chatOwnRows end): also from the phone strip's chip.
+    ChatEndRows(v, sheet = true, done = done)
     if (!full) {
         var armed by remember(v.key) { mutableStateOf(false) }
         LaunchedEffect(armed) { if (armed) { delay(CLOSE_ARM_MS); armed = false } }

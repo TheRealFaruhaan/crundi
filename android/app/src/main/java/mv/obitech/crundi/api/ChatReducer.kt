@@ -80,6 +80,13 @@ object ChatReducer {
             ultracodeAvailable = if (has("ultracodeAvailable")) bool("ultracodeAvailable") else ultracodeAvailable,
             autocompact = if (has("autocompact")) autocompactOf(o["autocompact"]) else autocompact,
             context = if (has("context")) decode<ChatContext>(o["context"]) else context,
+            pendingAutocompact = when {
+                o.containsKey("pendingAutocompact") -> autocompactOf(o["pendingAutocompact"])
+                whole -> ""
+                // A live change applied (build spec 4, 2.4: meta { context, autocompact } after /autocompact): nothing waits any more.
+                o.containsKey("autocompact") && o.containsKey("context") -> ""
+                else -> pendingAutocompact
+            },
             workingSince = if (has("workingSince")) timeOf(o["workingSince"]) else workingSince,
             waitingOn = if (has("waitingOn")) decode<ChatWaitingOn>(o["waitingOn"])?.takeIf { it.words.isNotEmpty() } else waitingOn,
             icon = if (has("icon")) decode<ChatIcon>(o["icon"])?.takeIf { it.name.isNotEmpty() } else icon,
@@ -136,8 +143,13 @@ object ChatReducer {
                 }
                 s.copy(state = state, status = if (s.status == "exited") "running" else s.status, workingSince = since)
             }
-            "exit" -> s.copy(status = "exited", state = AgentState.Exited, workingSince = 0L, exitCode = (ev["code"] as? JsonPrimitive)?.intOrNull ?: 0)
+            // A chat that exits drops an auto-compact pick held for the end of its turn (D4).
+            "exit" -> s.copy(status = "exited", state = AgentState.Exited, workingSince = 0L, exitCode = (ev["code"] as? JsonPrimitive)?.intOrNull ?: 0,
+                pendingAutocompact = "", autocompactSeq = s.autocompactSeq + 1)
             "meta" -> s.copy(
+                // The held pick applied: the command's own meta carries both the window and the context (a turn's own
+                // context reading carries the context alone), as the web's acPending clears (F25).
+                autocompactSeq = if (ev.containsKey("autocompact") && ev.containsKey("context")) s.autocompactSeq + 1 else s.autocompactSeq,
                 permissionMode = str("permissionMode") ?: s.permissionMode,
                 model = str("model") ?: s.model,
                 plan = if (ev.containsKey("plan")) plan(ev["plan"]) else s.plan,

@@ -111,6 +111,47 @@ Found in redesign phase 2 (Tech lead, 14 Dec; their places are in `docs/build/re
 - Android: the new-inbox-message flash in the project name (3.5 s); Move left and Move right in a pane's menu; the Opus and Sonnet weekly cards on the Usage screen; the Browser pane kind; "Connect to another server"; the double back to exit.
 - Web: a collaborator's access meter in the top bar (the share of their access window gone and of their token limit used); the browser drawer toggle at the tab bar's end (desktop app); the Settings' New line key applying to the terminal input; dropping a file row or a panel item onto the terminal input to insert its path; the usage "updated" time and the "last known" state (web and Android).
 
+## Sessions and parked chat (phase 4)
+
+Found by the Tech lead, 18 Dec, from today's code on every client; their places are in `docs/build/redesign-4.md`, section 4.
+
+Parked pane and asleep chat
+
+- A parked pane keeps its id, slot, title and who named it, icon, permission mode, model, effort and PC, and comes back in place (or under another id when its own is taken, and the screen follows it).
+- Parked by idleness (Settings' auto-park minutes, only while nobody is at that project), by hand ("Put away", the chat's "…" and the compact page), or by a restart; a scheduled message keeps a chat awake, and wakes a parked one to deliver.
+- Why and when it closed: "Closed while idle", "Closed", "Closed when Crundi restarted", and how long ago; what Resume does ("Resume picks up this conversation", "Resume opens a new shell in the same folder" and the others).
+- Resume, Compact and resume, New session (the old conversation stays and the chooser offers it), each echoing itself while it works ("Resuming…", "Compacting…", "Starting…") with the other buttons dead until the answer.
+- The long warning with the tokens, in two lengths by the pane's height; the card fits panes of any height and scrolls rather than cut Resume off.
+- Peek: the conversation read without resuming it; anything done in it (a reply, an answer, a permission) resumes the chat first; the draft shows there.
+- Put away in a pane's "…" on every client (the workbench pane, the compact chat page, Android's pane and chat screen, the PC client): it parks the pane by hand, and the card says "Closed".
+- A parked terminal shows its last screen; a shell resumes as a new shell.
+- Android: the asleep chat on the chat screen and the bubble, a send that wakes it and then sends, with its failure words ("This chat is asleep and could not be woken: …", "it did not start in time"); "Waking…".
+- The header of a parked pane: the hollow dot, why as the kind, Close for good in two presses, Pin, Full screen, move.
+- A drop on a parked pane is refused: "Resume this pane first, then drop it in" (while peeking, the chat takes it and resumes).
+- Parked chats in the jump list after the live ones, with why; the phone strip's chip with the hollow dot.
+- Mini on a parked pane: it stands on Resume, or frets over a long conversation (web `crundi-mini.js`, Android `MiniParked`), until phase 5.
+- Cru's voice tools list and resume parked chats.
+
+Resume chooser
+
+- Every Claude launch asks first: New session, or an earlier conversation of the project; with none earlier, it launches at once.
+- Each row: the chat's icon, its last title (Stage A), the short id, how long ago, its tokens (or its size in KB), the long mark, and "open elsewhere, opens a copy" (the server forks it).
+- A long conversation in Chat mode asks first: compact it, or load all of it, or go back; Terminal mode resumes at once (the CLI asks its own question).
+- A failed load says why and still offers New session; the pressed button's spinner; one launch at a time.
+
+Auto-compact and the context
+
+- The model menu's Auto-compact row, Settings › Chats' auto-compact row, and the context meter's tick at the compaction point (phase 3), on every client where they apply.
+
+Client differences found in phase 4 (each a finding; section 4 of `redesign-4.md` closes it)
+
+- The compact chat page has no parked card: a parked chat reads "Chat closed: This chat is no longer open on the server".
+- Android's parked body uses other words ("Put away to resume later", "The conversation is kept. Resume starts its Claude again where it left off") and no "when"; the web's says why and when.
+- Android's chat screen and bubble say "Asleep" and "Waking…"; the panes say why it closed.
+- Android's Peek has a "Reply to resume the chat" pill; the web's peek has the chat's own composer.
+- Android blurs the parked copy under a 72% veil; the web dims it with no blur.
+- Compact and resume is offered only for a long chat on both; the design offers it on every parked chat.
+
 ## Kanban and Factory (phase 7)
 
 - The Factory panel of a running factory, on a phone: Pause, Stop and Run detail, the run's Phase, Handoffs and Cost, and the flow view (Canvas). The approved spec's phone panel (`mockups/factory-redesign.html`, `#bench` at phone width) shows none of them, and the layout preview's `#factory` at 390 follows it. Every client has the same features, so phase 7 gives them a home on the phone (the panel's "…" sheet is the likely one).

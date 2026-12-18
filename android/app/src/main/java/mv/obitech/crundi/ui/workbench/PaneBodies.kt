@@ -3,8 +3,10 @@ package mv.obitech.crundi.ui.workbench
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import mv.obitech.crundi.ui.browser.BrowserPane
 import mv.obitech.crundi.ui.chats.ChatRoute
@@ -28,19 +30,31 @@ import mv.obitech.crundi.ui.workspace.terminal.TerminalRoute
 fun PaneBody(v: PaneView, wb: WorkbenchController) {
     key(wb.refreshes[v.key] ?: 0) {
       PaneBodyBox {
-        when (v.kind) {
-            PaneKind.Chat -> ChatRoute(v.paneId!!)                                          // ui.chats
+        // A chat, and a parked chat with a conversation, are the chat screen at one place in the composition: the
+        // parked one draws its card there (SleepingChat), Peek shows its composer, and a send from Peek that wakes
+        // it carries on as the pane turns back into a live chat. Its resume goes through the workbench (resumeNow),
+        // which keeps the slot if it comes back under another id.
+        val chatId = v.paneId?.takeIf { v.kind == PaneKind.Chat || (v.kind == PaneKind.Parked && v.parkedAs == PaneKind.Chat && v.pane?.hasSession == true) }
+        if (chatId != null) {
+            val resumeIn = remember(wb, v) { PaneResume({ _, mode, carry -> wb.resumeNow(v, mode, carry) }, wb::takeCarry) }
+            CompositionLocalProvider(LocalPaneResume provides resumeIn) { ChatRoute(chatId) }                // ui.chats
+        } else when (v.kind) {
+            PaneKind.Chat -> {}
             PaneKind.Terminal -> TerminalRoute(v.paneId!!)                                  // ui.workspace
             // A parked pane runs nothing: a drop there is refused with "Resume this pane first" (DropKind.Parked).
             PaneKind.Parked -> Box(Modifier.fillMaxSize().paneDropTarget("parked:" + v.key, DropKind.Parked)) {
-              ParkedBody(v, { mode -> wb.resume(v, mode) }, busy = wb.resuming[v.key] == true, busyMode = wb.resumingMode[v.key] ?: "resume", preview = {
-                val id = v.paneId
-                when {
-                    id == null -> GhostLines()
-                    v.parkedAs == PaneKind.Chat -> ParkedChatPreview(id, peek = it) { wb.resume(v, "resume") }   // ui.chats
-                    else -> TerminalPreview(id)                          // ui.workspace
-                }
-              })
+              ParkedBody(
+                v.pane, { mode -> wb.resume(v, mode) }, busy = wb.resumingMode[v.key], error = wb.resumeErrors[v.key],
+                onDismissError = { wb.resumeErrors.remove(v.key) },
+                preview = {
+                  val id = v.paneId
+                  when {
+                      id == null -> GhostLines()
+                      v.parkedAs == PaneKind.Chat -> ParkedChatPreview(id)   // ui.chats
+                      else -> TerminalPreview(id)                          // ui.workspace
+                  }
+                },
+              )
             } // Lead
             PaneKind.Pending -> {
                 LaunchedEffect(v.key) { wb.watchChatPlaces() }

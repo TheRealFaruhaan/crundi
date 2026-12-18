@@ -143,8 +143,9 @@ const wb = read('src', 'webapp-html.js');
 const mountAt = wb.indexOf('const view = window.CrundiChat.mount(mountEl, {');
 ok(mountAt > 0 && /token: \(\) => token,/.test(wb.slice(mountAt, mountAt + 1200)), 'the workbench hands its chats the token');
 const page = read('app', 'vendor', 'crundi-chat-page.js');
-const pageAt = page.indexOf("view = window.CrundiChat.mount($('cp-chat'), {");
-ok(pageAt > 0 && /token: function \(\) \{ return token; \},/.test(page.slice(pageAt, pageAt + 800)), 'so does the compact chat page');
+// The compact page's chat body takes its options from chatOpts() (live, and the parked view that becomes live).
+const pageAt = page.indexOf('function chatOpts() {');
+ok(pageAt > 0 && /token: function \(\) \{ return token; \},/.test(page.slice(pageAt, pageAt + 1200)) && /window\.CrundiChat\.mount\(\$\('cp-chat'\), chatOpts\(\)\)/.test(page), 'so does the compact chat page');
 
 // ─── Sharing the microphone with Cru, and with other chats ───
 ok(V.startChoice({ cruOpen: true }) === 'ask' && V.startChoice({ cruOpen: false }) === 'start', 'voice mode while Cru\'s screen is open asks first ("Cru is listening. Switch to this chat?")');

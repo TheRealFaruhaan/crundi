@@ -451,11 +451,15 @@ await stop(S);
   const web = read('src/webapp.js');
   ok(/const sessions = listResumable\(project\.path\)\.map\(x => \(\{ \.\.\.x, inUse: claimed\.has\(x\.id\)(?:, \.\.\.iconOfRow\(x\.id\))? \}\)\);/.test(web), 'GET /api/ui-sessions/resumable: `title` carries the label, the answer\'s shape is unchanged (an optional `icon` aside, chat-icons)');
   const html = read('src/webapp-html.js');
-  ok(/'<span class="cr-title">' \+ chatIconHtml\(s, 13\) \+ escHtml\(s\.title\) \+ '<\/span>'/.test(html), 'web: the chooser shows the server\'s title as it is (after the chat\'s icon, 3.13)');
-  const crTitle = (html.match(/\.cr-title \{[^}]*\}/) || [''])[0];
-  ok(!!crTitle && !/nowrap|ellipsis|overflow/.test(crTitle), 'web: a long title wraps, it is not cut to one line', crTitle);
+  // Phase 4 (3.4): the chooser's rows are the shared two-line row; the chat's icon in its status slot, then the title.
+  ok(/icon: chatIconHtml\(s, 13\) \|\| ic\('message-square'\), name: escHtml\(s\.title \|\| 'Untitled conversation'\)/.test(html)
+    && /'<span class="ds-row__st">' \+ o\.icon \+ '<\/span><span class="ds-row__name">' \+ o\.name \+ '<\/span>/.test(html), 'web: the chooser shows the server\'s title as it is (after the chat\'s icon, 3.13)');
+  const shellCss = read('src/design-system/shell.css').replace(/\r\n/g, '\n');
+  const crTitle = (shellCss.match(/\.shl-cr__row \.ds-row__name \{[^}]*\}/) || [''])[0];
+  ok(!!crTitle && /white-space: normal/.test(crTitle) && !/ellipsis|nowrap/.test(crTitle) && /\.shl-cr__row\.ds-row--2 \{ height: auto;/.test(shellCss), 'web: a long title wraps, it is not cut to one line', crTitle);
   const kt = read('android/app/src/main/java/mv/obitech/crundi/ui/workbench/SessionChooser.kt');
-  ok(/Text\(s\.title, style = ItemTitle\)/.test(kt), 'Android: the chooser shows the server\'s title as it is, with no line limit');
+  ok(/fun chooserTitle\(s: ResumableSession\): String = s\.title\.ifBlank \{ "Untitled conversation" \}/.test(kt)
+    && /chooserTitle\(s\), \{ onPick\(s\) \}[^\n]*\n\s*nameMaxLines = Int\.MAX_VALUE/.test(kt), 'Android: the chooser shows the server\'s title as it is, with no line limit');
   const terms = read('src/claude-terminals.js');
   ok(/noteSession\(entry, from\);/.test(terms) && /if \(forking\) entry\.forkedFrom = attachedTo; else noteSession\(entry\);/.test(terms), 'a terminal notes its conversation at launch and when its hooks report a new id');
 }

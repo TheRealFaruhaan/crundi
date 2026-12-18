@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -24,6 +25,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -58,6 +60,10 @@ enum class DsButtonVariant {
  *
  * Every kind has a hairline round it, clear on the primary and the ghost, and
  * the hairline lies outside the padding as on the web: 1 + 12 before the label.
+ *
+ * `hint` is what the web puts in the button's title (what pressing it does, at more length than the label): a
+ * screen reader says it as the press's action. `iconOnly` draws the icon alone in a square as high as the
+ * button (a short pane's "New session"), the label then its content description.
  */
 @Composable
 fun DsButton(
@@ -70,11 +76,15 @@ fun DsButton(
     busy: Boolean = false,
     enabled: Boolean = true,
     interactionSource: MutableInteractionSource? = null,
+    hint: String? = null,
+    iconOnly: Boolean = false,
 ) {
     val src = dsSource(interactionSource)
     val pressed by src.collectIsPressedAsState()
     val focused by src.collectIsFocusedAsState()
     val live = dsEnabled(enabled) && !busy
+    val bare = iconOnly && icon != null
+    val side = if (small) DsDimens.HSm else DsDimens.HCtl
     val down = pressed && live
     val fill = when (variant) {
         DsButtonVariant.Primary -> DsColors.T1
@@ -93,21 +103,30 @@ fun DsButton(
             .then(dsPressScale(down))
             .alpha(dsFade(enabled))
             .dsFocusRing(focused && live, DsDimens.ShapeCtl)
-            .heightIn(min = if (small) DsDimens.HSm else DsDimens.HCtl)
+            .heightIn(min = side)
+            .then(if (bare) Modifier.widthIn(min = side) else Modifier)
             .background(fill, DsDimens.ShapeCtl)
             .then(if (outlined) Modifier.border(DsDimens.Hairline, DsColors.Line2, DsDimens.ShapeCtl) else Modifier)
-            .clickable(interactionSource = src, indication = null, enabled = live, role = Role.Button, onClick = dsGuard(live, onClick))
+            .clickable(interactionSource = src, indication = null, enabled = live, onClickLabel = hint, role = Role.Button, onClick = dsGuard(live, onClick))
+            .then(if (bare) Modifier.semantics { contentDescription = text } else Modifier)
             // The hairline (clear on a primary and a ghost) lies outside the padding.
-            .padding(horizontal = DsDimens.Hairline + if (small) DsDimens.BtnPadHSm else DsDimens.BtnPadH),
+            .padding(horizontal = if (bare) (side - DsDimens.BtnIcon) / 2 else DsDimens.Hairline + if (small) DsDimens.BtnPadHSm else DsDimens.BtnPadH),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(DsDimens.BtnGap, Alignment.CenterHorizontally),
     ) {
         if (busy) DsSpinner(onPrimary = variant == DsButtonVariant.Primary)
         else if (icon != null) DsIcon(icon, size = DsDimens.BtnIcon, tint = fg)
         // A label never breaks: a row that cannot fit its buttons wraps the buttons, not their words.
-        Text(text, style = (if (small) DsType.LabelSm else DsType.Label).copy(color = fg), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+        if (!bare) Text(text, style = (if (small) DsType.LabelSm else DsType.Label).copy(color = fg), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
     }
 }
+
+/**
+ * How far a ghost button stands out past its own start: its hairline and padding. A ghost that starts a row of
+ * the card's content is drawn this far back, so its icon lines up with the content's edge (owner, 13 Dec); its
+ * press fill and touch area reach out into the margin.
+ */
+fun dsGhostLead(small: Boolean = true): Dp = DsDimens.Hairline + if (small) DsDimens.BtnPadHSm else DsDimens.BtnPadH
 
 /**
  * An icon on its own as a button: 28 square (24 with `row`, for a row's
@@ -264,5 +283,54 @@ private fun SplitHalf(
         contentAlignment = Alignment.Center,
     ) {
         DsIcon(icon, size = iconSize, tint = DsColors.Bg0)
+    }
+}
+
+/**
+ * A row of buttons that wraps (the web's flex-wrap with a gap, ds-pk__acts): each line's buttons [gap] apart,
+ * the lines [gap] apart, centred in their line. A button whose [ghosts] entry is true and that starts a line is
+ * drawn [dsGhostLead] back, so its icon stands on the content's edge as the line above's first border does.
+ * [wrap] false keeps them on one line (a tiny pane).
+ */
+@Composable
+fun DsButtonFlow(
+    modifier: Modifier = Modifier,
+    ghosts: List<Boolean> = emptyList(),
+    gap: Dp = DsDimens.S2,
+    wrap: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    Layout(content, modifier) { measurables, constraints ->
+        val g = gap.roundToPx()
+        val lead = dsGhostLead().roundToPx()
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val ps = measurables.map { it.measure(loose) }
+        val max = if (constraints.hasBoundedWidth) constraints.maxWidth else Int.MAX_VALUE
+        // Lines: the children's x in each, and the line's height.
+        val lines = mutableListOf<MutableList<Int>>()
+        val xs = IntArray(ps.size)
+        var x = 0
+        for (i in ps.indices) {
+            val back = if (ghosts.getOrElse(i) { false }) lead else 0
+            val start = lines.isEmpty() || (wrap && x + g + ps[i].width > max)
+            if (start) {
+                lines.add(mutableListOf())
+                xs[i] = -back
+            } else {
+                xs[i] = x + g
+            }
+            lines.last().add(i)
+            x = xs[i] + ps[i].width
+        }
+        val heights = lines.map { l -> l.maxOf { ps[it].height } }
+        val width = lines.maxOfOrNull { l -> xs[l.last()] + ps[l.last()].width }?.coerceIn(constraints.minWidth, max) ?: constraints.minWidth
+        val height = (heights.sum() + g * (lines.size - 1).coerceAtLeast(0)).coerceAtLeast(constraints.minHeight)
+        layout(width, height) {
+            var y = 0
+            lines.forEachIndexed { n, l ->
+                for (i in l) ps[i].placeRelative(xs[i], y + (heights[n] - ps[i].height) / 2)
+                y += heights[n] + g
+            }
+        }
     }
 }

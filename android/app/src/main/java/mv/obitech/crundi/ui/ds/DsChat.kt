@@ -109,6 +109,16 @@ fun DsRow2(
     action: (@Composable () -> Unit)? = null,
     opens: Boolean = true,
     subMono: Boolean = false,
+    /** After the sub line, in 12 --t2 sans ("Open elsewhere, opens a copy" in the resume chooser). */
+    subTail: String? = null,
+    /** How many lines the name may take (1: one line and an ellipsis; the resume chooser lets a long title wrap). */
+    nameMaxLines: Int = 1,
+    /** At the end, before the chevron, in the part that opens (the resume chooser's context meter). */
+    trailing: (@Composable () -> Unit)? = null,
+    /** Before [sub], in mono, then " · " (the resume chooser's short id: the id alone is mono). */
+    subMonoLead: String? = null,
+    /** The chevron at the end of a row that opens (the resume chooser's rows have none). */
+    chevron: Boolean = true,
 ) {
     val src = dsSource(interactionSource)
     val pressed by src.collectIsPressedAsState()
@@ -129,11 +139,27 @@ fun DsRow2(
         ) {
             Box(Modifier.width(DsDimens.Row2Status), contentAlignment = Alignment.Center) { if (status != null) status() }
             Column(Modifier.weight(1f)) {
-                Text(name, style = DsType.Label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (!sub.isNullOrEmpty()) Text(sub, style = if (subMono) DsType.Meta.merge(DsType.Figures) else DsType.Meta.copy(color = DsColors.T2), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(name, style = DsType.Label, maxLines = nameMaxLines, overflow = TextOverflow.Ellipsis)
+                if (!sub.isNullOrEmpty() && subTail.isNullOrEmpty() && subMonoLead.isNullOrEmpty()) Text(sub, style = if (subMono) DsType.Meta.merge(DsType.Figures) else DsType.Meta.copy(color = DsColors.T2), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                else if (!subTail.isNullOrEmpty() || !subMonoLead.isNullOrEmpty()) Text(
+                    buildAnnotatedString {
+                        val sans = DsType.Meta.copy(color = DsColors.T2).toSpanStyle()
+                        val parts = mutableListOf<Pair<String, SpanStyle>>()
+                        if (!subMonoLead.isNullOrEmpty()) parts += subMonoLead to DsType.Meta.merge(DsType.Figures).copy(color = DsColors.T2).toSpanStyle()
+                        if (!sub.isNullOrEmpty()) parts += sub to (if (subMono) DsType.Meta.merge(DsType.Figures) else DsType.Meta.copy(color = DsColors.T2)).toSpanStyle()
+                        if (!subTail.isNullOrEmpty()) parts += subTail to sans
+                        parts.forEachIndexed { i, (t, st) ->
+                            if (i > 0) withStyle(sans) { append(" · ") }
+                            withStyle(st) { append(t) }
+                        }
+                    },
+                    // Two lines at most, so the tail is never the part cut off.
+                    style = DsType.Meta, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
             }
+            if (trailing != null) trailing()
             if (!time.isNullOrEmpty()) Text(time, style = DsType.Meta.merge(DsType.Figures).copy(color = DsColors.T2), maxLines = 1, softWrap = false)
-            if (opens) DsIcon("chevron-right", size = DsDimens.Row2Chevron, tint = DsColors.T3)
+            if (opens && chevron) DsIcon("chevron-right", size = DsDimens.Row2Chevron, tint = DsColors.T3)
         }
         if (action != null) action()
     }
@@ -267,9 +293,13 @@ object DsContext {
         else -> n.coerceAtLeast(0).toString()
     }
 
-    /** What the meter says to a screen reader and as its title: "Context: 136.0k of 1M, auto-compact at 400k". */
-    fun title(tokens: Long, window: Long, compactAt: Long): String =
-        "Context: " + used(tokens) + (if (window > 0) " of " + size(window) else "") + (if (compactAt > 0) ", auto-compact at " + size(compactAt) else "")
+    /**
+     * What the meter says to a screen reader and as its title: "Context: 136.0k of 1M, auto-compact at 400k",
+     * then ", raised by Claude Code from 200k" when Claude Code raised the window itself ([raisedFrom], build spec 4, 3.3).
+     */
+    fun title(tokens: Long, window: Long, compactAt: Long, raisedFrom: Long = 0): String =
+        "Context: " + used(tokens) + (if (window > 0) " of " + size(window) else "") + (if (compactAt > 0) ", auto-compact at " + size(compactAt) else "") +
+            (if (raisedFrom > 0) ", raised by Claude Code from " + size(raisedFrom) else "")
 
     /** The figure beside the bar: "136.0k", or in a sheet row "136.0k of 1M". */
     fun value(tokens: Long, window: Long, long: Boolean): String = used(tokens) + if (long && window > 0) " of " + size(window) else ""
@@ -279,13 +309,14 @@ object DsContext {
  * How full a chat's context is (the web's ds-ctx): a 40 by 4 bar (48 with
  * [long], the phone sheet's Context row) on --bg3, filled in --t2 to
  * [tokens] of [window] (--warn past 100k, as the resume gauge), a 2 by 10
- * tick at [compactAt] where Claude Code compacts, and the figure in mono 12
+ * tick at [compactAt] where Claude Code compacts (the live point, after every
+ * /autocompact; [raisedFrom] adds to the title), and the figure in mono 12
  * --t3 ("136.0k"; with [long] "136.0k of 1M"). No window known: the bar is
- * left out and the figure shows alone.
+ * left out and the figure shows alone, in --warn with [warnFigure] (a long row of the resume chooser).
  */
 @Composable
-fun DsContextMeter(tokens: Long, window: Long, compactAt: Long, modifier: Modifier = Modifier, long: Boolean = false) {
-    val title = DsContext.title(tokens, window, compactAt)
+fun DsContextMeter(tokens: Long, window: Long, compactAt: Long, modifier: Modifier = Modifier, long: Boolean = false, raisedFrom: Long = 0, warnFigure: Boolean = false) {
+    val title = DsContext.title(tokens, window, compactAt, raisedFrom)
     Row(
         modifier.clearAndSetSemantics { contentDescription = title },
         verticalAlignment = Alignment.CenterVertically,
@@ -308,7 +339,9 @@ fun DsContextMeter(tokens: Long, window: Long, compactAt: Long, modifier: Modifi
                 }
             }
         }
-        Text(DsContext.value(tokens, window, long), style = DsType.Meta.merge(DsType.Figures), maxLines = 1, softWrap = false)
+        // No window to draw the bar against: a long one ([warnFigure]) says so with its figure in --warn.
+        val figure = DsType.Meta.merge(DsType.Figures).let { if (warnFigure && window <= 0) it.copy(color = DsColors.Warn) else it }
+        Text(DsContext.value(tokens, window, long), style = figure, maxLines = 1, softWrap = false)
     }
 }
 

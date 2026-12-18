@@ -491,32 +491,7 @@ ${CHAT_CSS}
     /* The mode this project launched last (its title says so). */
     .term-launch .tl-last::after { content: ''; position: absolute; top: var(--s-1); right: var(--s-1); width: 6px; height: 6px; border-radius: 50%; background: var(--t2); pointer-events: none; }
     .term-launch .ds-btn--primary.tl-last::after { background: var(--bg0); }
-    /* Resume picker: prior Claude Code transcripts for this project. */
-    .cr-list { display: flex; flex-direction: column; gap: 6px; max-height: 46vh; overflow-y: auto; }
-    .cr-item {
-      display: flex; flex-direction: column; gap: 2px; text-align: left; width: 100%;
-      padding: 9px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm);
-      background: var(--bg-primary); color: var(--text-primary); cursor: pointer;
-    }
-    .cr-item:hover { border-color: var(--accent); background: var(--accent-dim); }
-    .cr-title { font-size: 0.86rem; font-weight: 600; }
-    .cr-title > .ds-chic { margin-right: var(--s-1); vertical-align: -2px; }
-    .cr-meta { font-size: 0.72rem; color: var(--text-muted); font-family: var(--mono); }
-    .cr-empty { color: var(--text-muted); font-size: 0.85rem; padding: 10px 2px; }
-    .cr-new { border-color: var(--accent); }
-    .cr-new .cr-title { color: var(--accent-hover); }
-    .cr-intro { font-size: 0.8rem; color: var(--text-secondary); line-height: 1.5; padding: 2px 2px 6px; }
-    /* Chat / terminal switch above the conversation list. Sticky so it stays
-       reachable while scrolling a long list of transcripts. */
-    .cr-modes { display: flex; gap: 6px; position: sticky; top: 0; z-index: 1;
-      background: var(--bg-secondary); padding-bottom: 6px; }
-    .cr-mode { flex: 1; padding: 7px 10px; border-radius: 6px; cursor: pointer;
-      border: 1px solid var(--border); background: var(--bg-tertiary);
-      color: var(--text-secondary); font-size: 0.78rem; font-weight: 600; }
-    .cr-mode:hover { border-color: var(--accent); }
-    .cr-mode.on { border-color: var(--accent); background: var(--accent-dim); color: var(--text-primary); }
-    /* Resume-cost choice shown in the placeholder cell before any process spawns. */
-    .cr-choice { gap: 7px !important; padding: 0 18px; text-align: center; }
+    /* The resume chooser is the shell's (shl-cr in shell.css, phase 4). What stays here is the launch's own busy look. */
     /* Launching: the pressed button gets a spinner, the rest grey out. */
     .cr-choice button:disabled { cursor: default; }
     button:disabled:not(.cr-busy) { cursor: default; }
@@ -535,26 +510,6 @@ ${CHAT_CSS}
     @keyframes crSpin { to { transform: rotate(360deg); } }
     @media (prefers-reduced-motion: reduce) {
       button.cr-busy::after { animation-duration: 2s; }
-    }
-    .cr-choice-title { font-size: 0.95rem; font-weight: 650; color: var(--text-primary); }
-    .cr-choice-sub { font-size: 0.85rem; color: var(--text-secondary); max-width: 420px; }
-    .cr-choice-meta { font-family: var(--mono); font-size: 0.76rem; color: var(--yellow); }
-    .cr-choice-note { font-size: 0.76rem; color: var(--text-muted); max-width: 430px; margin-bottom: 4px; line-height: 1.5; }
-    #chat-resume-modal {
-      display: none; position: fixed; inset: 0;
-      background: rgba(0,0,0,0.7); z-index: 900;
-      align-items: center; justify-content: center;
-    }
-    #chat-resume-modal.visible { display: flex; }
-    #chat-resume-modal .modal {
-      background: var(--bg-secondary); border: 1px solid var(--border);
-      border-radius: var(--radius); padding: 22px; width: 92%; max-width: 560px;
-    }
-    #chat-resume-modal h3 { margin-bottom: 14px; font-size: 1.05rem; }
-    #chat-resume-modal .modal-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
-    #chat-resume-modal .modal-buttons button {
-      padding: 8px 16px; border-radius: var(--radius-sm); border: 1px solid var(--border);
-      background: var(--bg-tertiary); color: var(--text-primary); cursor: pointer; font-size: 0.86rem;
     }
     /* Chat cells fill their body edge-to-edge (the renderer owns its own padding). */
     .term-cell[data-chat] .term-body { padding: 0; }
@@ -754,88 +709,18 @@ ${CHAT_CSS}
     .term-grid.mosaic:not(.mobile) .mosaic-leaf { min-width: 340px; contain: inline-size; }
     .term-grid.mosaic:not(.mobile) .mosaic-split { min-width: min-content; }
     .mosaic-gutter { flex: 0 0 7px; position: relative; z-index: 3; touch-action: none; }
-    /* Parked pane: what it was, dimmed under a Resume button. The header stays sharp and usable (move, pin, close).
-       The dim is a --bg0 veil at the old brightness's level, not a filter: a blur over the whole panel is a heavy
-       effect over a large area (F287). */
-    .parked-cell .term-body { position: relative; overflow: hidden; }
-    .parked-cell .pk-view {
-      position: absolute; inset: 0;
-      pointer-events: none; user-select: none; overflow: hidden;
-    }
-    .parked-cell .pk-view::after { content: ''; position: absolute; inset: 0; background: var(--bg0); opacity: .45; pointer-events: none; }
-    .parked-cell.pk-peek .pk-view::after { content: none; }
+    /* Parked pane (phase 4, docs/build/redesign-4.md 3.1). The body is the parked card's host (ds-pk-host, ds.css):
+       the transcript, or the terminal's last screen, above at 45% with its fade (ds-pk-log: no blur, no filter), the
+       parked card (CrundiDS.parkedCard) in the composer's place. Peeking (pk-peek on the cell, is-peek on the body) the
+       transcript is whole, selectable and scrollable, and the chat's own composer shows under the peek strip.
+       Until the copy comes (or with none) a few still ghost lines stand in. Nothing here moves. */
+    .parked-cell .term-body.ds-pk-host { display: flex; flex-direction: column; position: relative; overflow: hidden; padding: 0; }
     .parked-cell .pk-view .xterm { height: 100%; padding: 4px 6px; }
-    .parked-cell .pk-go { display: flex; gap: 8px; align-items: center; justify-content: center; flex-wrap: wrap; }
-    .parked-cell .pk-peek-btn { display: inline-flex; align-items: center; gap: 6px; }
-    .parked-cell .pk-peek-btn .ic, .parked-cell .pk-unpeek .ic { width: 14px; height: 14px; }
-    /* Peek: the parked chat read as it is, without resuming it. */
-    .parked-cell.pk-peek .pk-view { pointer-events: auto; user-select: text; overflow: auto; }
-    .parked-cell.pk-peek .pk-veil { display: none; }
-    .parked-cell .pk-unpeek { display: none; }
-    .parked-cell.pk-peek .pk-unpeek {
-      display: inline-flex; align-items: center; gap: 6px; position: absolute; top: 10px; right: 12px; z-index: 5;
-      padding: 7px 12px; border-radius: 16px; border: 1px solid var(--accent); background: var(--bg-card); color: var(--text-primary);
-      font: 600 0.78rem system-ui, sans-serif; cursor: pointer; box-shadow: 0 6px 18px rgba(0,0,0,.45);
-    }
-    .parked-cell.pk-peek .pk-unpeek:hover { background: var(--accent-dim); }
-    .parked-cell .pk-veil {
-      position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
-      background: radial-gradient(ellipse at center, rgba(10,10,15,0.55) 0%, rgba(10,10,15,0.15) 70%);
-    }
-    .parked-cell .pk-card { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; padding: 16px; max-width: 280px; }
-    .parked-cell .pk-resume {
-      display: inline-flex; align-items: center; gap: 8px; padding: 10px 22px; border-radius: 999px; cursor: pointer;
-      border: 1px solid var(--accent); background: var(--accent); color: #fff; font-size: 0.9rem; font-weight: 600;
-      box-shadow: var(--glow); transition: background 0.14s ease, transform 0.14s ease;
-    }
-    .parked-cell .pk-resume .ic { width: 14px; height: 14px; fill: currentColor; }
-    .parked-cell .pk-resume:hover:not(:disabled) { background: var(--accent-hover); }
-    .parked-cell .pk-resume:active:not(:disabled) { transform: scale(0.98); }
-    .parked-cell .pk-resume:disabled { opacity: 0.7; cursor: default; }
-    .parked-cell .pk-resume:focus-visible { outline: none; box-shadow: var(--ring); }
-    .parked-cell .pk-why { font-size: 0.78rem; color: var(--text-primary); }
-    .parked-cell .pk-what { font-size: 0.72rem; color: var(--text-secondary); }
-    .parked-cell .pk-warn {
-      display: flex; align-items: flex-start; gap: 7px; text-align: left; margin-top: 4px;
-      padding: 8px 10px; border-radius: var(--radius-sm); font-size: 0.72rem; line-height: 1.4;
-      background: var(--yellow-dim); color: var(--text-primary); border: 1px solid rgba(245,158,11,0.35);
-    }
-    .parked-cell .pk-warn .ic { color: var(--yellow); flex-shrink: 0; margin-top: 2px; font-size: 13px; }
-    .parked-cell .pk-warn b { color: var(--yellow); font-variant-numeric: tabular-nums; }
-    .parked-cell .pk-more { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 2px; }
-    .parked-cell .pk-alt {
-      min-height: 30px; padding: 5px 12px; border-radius: 999px; cursor: pointer; font-size: 0.76rem; font-weight: 600;
-      border: 1px solid var(--border); background: var(--bg-tertiary); color: var(--text-primary);
-    }
-    .parked-cell .pk-alt:hover:not(:disabled) { border-color: var(--accent); }
-    .parked-cell .pk-alt.quiet { background: transparent; border-color: transparent; color: var(--text-secondary); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
-    .parked-cell .pk-alt.quiet:hover:not(:disabled) { color: var(--text-primary); border-color: transparent; }
-    .parked-cell .pk-alt:disabled { opacity: 0.6; cursor: default; }
-    @media (max-width: 640px) { .parked-cell .pk-alt { min-height: 40px; padding: 8px 14px; } }
-    /* The card has to fit panes of very different sizes: a tall desktop pane, a
-       phone's short one, a sliver in a stacked layout. The veil is a size
-       container and the card sheds what it can live without as the pane gets
-       shorter. Whatever is left can always be scrolled to: margin:auto centres
-       the card but, unlike align-items, keeps its top reachable when it is
-       taller than the pane (the buttons used to be cut off, Resume included). */
-    .parked-cell .pk-veil { container-type: size; overflow-y: auto; align-items: flex-start; }
-    .parked-cell .pk-card { margin: auto; max-width: min(100%, 330px); }
-    .parked-cell .pk-warn-short { display: none; }
-    @container (max-height: 330px) {
-      .parked-cell .pk-card { gap: 6px; padding: 10px 12px; }
-      .parked-cell .pk-what { display: none; }
-      .parked-cell .pk-warn { padding: 4px 10px; border-radius: 999px; align-items: center; margin-top: 2px; }
-      .parked-cell .pk-warn .ic { margin-top: 0; }
-      .parked-cell .pk-warn-long { display: none; }
-      .parked-cell .pk-warn-short { display: inline; }
-    }
-    @container (max-height: 210px) {
-      .parked-cell .pk-card { flex-direction: row; flex-wrap: wrap; justify-content: center; align-items: center; max-width: 100%; gap: 6px; padding: 8px; }
-      .parked-cell .pk-why { display: none; }
-      .parked-cell .pk-resume { padding: 7px 16px; font-size: 0.82rem; box-shadow: none; }
-      .parked-cell .pk-warn-short { display: none; }
-      .parked-cell .pk-more { margin-top: 0; }
-    }
+    .parked-cell.pk-peek .pk-view { user-select: text; }
+    .parked-cell .pk-ghost { display: flex; flex-direction: column; gap: var(--s-3); max-width: 820px; margin: 0 auto; padding: var(--s-4); }
+    .parked-cell .pk-ghost > i { display: block; width: 92%; height: 10px; border-radius: 5px; background: var(--bg3); }
+    .parked-cell .pk-ghost > i:nth-child(2n) { width: 64%; }
+    .parked-cell .pk-ghost > i:nth-child(3n) { width: 78%; }
     /* A divider next to a pinned pane does not move it. */
     .mosaic-split > .mosaic-gutter.locked { cursor: not-allowed; }
     .mosaic-gutter.locked::after { opacity: 0.4; }
@@ -2973,17 +2858,6 @@ ${CHAT_CSS}
       <div class="modal-buttons">
         <button data-action="modal-cancel">Cancel</button>
         <button data-action="modal-add" class="primary">Add</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- ─── Resume Claude conversation Modal ─── -->
-  <div id="chat-resume-modal">
-    <div class="modal">
-      <h3 id="cr-heading">Open a session</h3>
-      <div id="cr-body" class="cr-list"></div>
-      <div class="modal-buttons">
-        <button data-action="chat-resume-cancel">Cancel</button>
       </div>
     </div>
   </div>
@@ -7745,26 +7619,49 @@ ${CHAT_CSS}
       }
     }
 
-    // Resume picker: lists this project's prior Claude Code transcripts (read
-    // from ~/.claude/projects) so a new chat cell can attach to one. /continue
-    // and /resume are CLI START-UP flags, not runtime slash commands — they can
-    // only be applied when the session is spawned, which is what this does.
-    let crPendingLid = null;
-    let crList = [];
-    // ─── Choosing a conversation ───
+    // ─── Choosing a conversation (phase 4, docs/build/redesign-4.md 3.4) ───
     //
     // Every Claude launch asks first: a new session, or an earlier one in this
-    // project. The mode is whichever button was pressed, so chat-or-terminal and
-    // skip-permissions survive the choice rather than being guessed afterwards.
-    // A conversation already open elsewhere still opens: the server passes
-    // --fork-session, so it arrives as a copy and neither cell overwrites the
-    // other's turns.
+    // project. The mode is whichever button was pressed, so chat-or-terminal
+    // survives the choice rather than being guessed afterwards. A conversation
+    // already open elsewhere still opens: the server passes --fork-session, so
+    // it arrives as a copy and neither cell overwrites the other's turns.
+    // Prior transcripts come from ~/.claude/projects; /continue and /resume are
+    // start-up flags, applied when the session is spawned, which is what this does.
+    //
+    // The shell's sheet, a dialog on the desktop (centred, 560) and a bottom sheet on the phone: New session, then
+    // "Earlier in this project", one two-line row each (icon, last title, "1a2b3c4d · 3h ago · Opus 5.5", the
+    // context meter right, --warn when long). Up and Down move, Enter opens, Esc closes and gives focus back. A long
+    // conversation in chat mode goes to the long step: its gauge against its model, the parked card's note,
+    // Compact and resume (primary), then Resume. A terminal resumes at once: the CLI asks its own question.
+    let crPendingLid = null;
+    let crList = [];
     let crLaunchMode = 'chat';
     let crOpening = false;
+    let crState = { loading: false, failed: '', step: '' };
     const CR_MODE_LABEL = {
       'chat': 'Chat', 'chat-skip': 'Chat',
       'normal': 'Terminal', 'skip': 'Terminal',
     };
+    function crIsLong(s) { return !!s && (s.long && typeof s.long === 'object' ? !!s.long.tokens : (s.tokens || 0) > 100000); }
+    function crSheet() {
+      const sh = shlSheet('shl-cr', 'Open ' + CR_MODE_LABEL[crLaunchMode]);
+      if (!sh.classList.contains('shl-cr')) {
+        sh.classList.add('shl-sheet--dialog', 'shl-cr');
+        sh.addEventListener('keydown', crKeys);
+      }
+      return sh;
+    }
+    function crOpenNow() { const sh = document.getElementById('shl-cr'); return !!sh && !sh.hidden; }
+    // Up and Down among the rows (and the long step's buttons); the sheet's own keys do Tab and Esc.
+    function crKeys(e) {
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      const rows = [...e.currentTarget.querySelectorAll('.shl-cr__list button:not([disabled])')];
+      if (!rows.length) return;
+      e.preventDefault();
+      const at = rows.indexOf(document.activeElement);
+      rows[e.key === 'ArrowDown' ? (at < 0 ? 0 : (at + 1) % rows.length) : (at < 0 ? rows.length - 1 : (at - 1 + rows.length) % rows.length)].focus();
+    }
     async function openSessionChooser(localId, mode, btn) {
       if (!currentProject) { toast('Select a project first', 'error'); return; }
       if (crOpening) return;
@@ -7772,64 +7669,105 @@ ${CHAT_CSS}
       crPendingLid = localId || null;
       crLaunchMode = CR_MODE_LABEL[mode] ? mode : 'chat';
       crList = [];
+      crState = { loading: true, failed: '', step: '' };
+      // Shown at once only when the list is slow to come: then the rows' place says it is loading.
+      let shown = false;
+      const slow = setTimeout(() => { if (crState.loading) { shown = true; crShow(); } }, 250);
       let failed = '';
       try {
         const r = await apiFetch('/api/ui-sessions/resumable?project=' + encodeURIComponent(currentProject));
-        const d = await r.json();
-        crList = (d && d.sessions) || [];
+        const d = await r.json().catch(() => null);
+        // A refusal (an error status, or no list in the answer) is the failed state, never "nothing earlier".
+        if (!r.ok || !d || !Array.isArray(d.sessions)) failed = (d && d.error) || ('the server answered ' + r.status);
+        else crList = d.sessions;
       } catch (err) { failed = (err && err.message) || 'unknown error'; }
+      clearTimeout(slow);
       crOpening = false;
+      crState = { loading: false, failed, step: '' };
+      // Closed while it loaded: nothing more to do.
+      if (shown && !crOpenNow()) { crPendingLid = null; return; }
       // Nothing earlier to pick: the dialog would hold a single button.
       if (!failed && !crList.length) {
+        if (shown) CrundiDS.closeSheet();
         const rel = beginLaunch(btn, localId);
         if (rel) launchTerminal(crLaunchMode, localId, '', 'new', rel);
         crPendingLid = null;
         return;
       }
-      const h = $('#cr-heading');
-      if (h) h.textContent = 'Open ' + CR_MODE_LABEL[crLaunchMode];
-      $('#chat-resume-modal').classList.add('visible');
-      renderChatResume(failed);
+      if (shown) crDraw(); else crShow();
     }
-    function renderChatResume(failed) {
-      const body = $('#cr-body');
-      if (!body) return;
-      let h = '<button class="cr-item cr-new" data-action="cr-new">'
-        + '<span class="cr-title">New session</span>'
-        + '<span class="cr-meta">Start a fresh conversation</span></button>';
-      if (failed) h += '<div class="cr-empty">Could not load earlier conversations: ' + escHtml(failed) + '</div>';
-      h += crList.map(s =>
-        '<button class="cr-item" data-action="chat-resume-pick" data-sid="' + escHtml(s.id) + '">'
-        + '<span class="cr-title">' + chatIconHtml(s, 13) + escHtml(s.title) + '</span>'
-        + '<span class="cr-meta">' + escHtml(s.id.slice(0, 8)) + ' \\u00b7 ' + escHtml(relTime(s.updatedAt))
-        + ' \\u00b7 ' + (s.tokens ? (s.tokens / 1000).toFixed(1) + 'k tokens' : Math.max(1, Math.round(s.sizeBytes / 1024)) + ' KB')
-        + (s.tokens >= 100000 ? ' \\u00b7 <b style="color:var(--yellow)">heavy</b>' : '')
-        + (s.inUse ? ' \\u00b7 <b style="color:var(--accent)">open elsewhere \\u2014 opens a copy</b>' : '')
-        + '</span></button>').join('');
-      body.innerHTML = h;
+    function crShow() {
+      const sh = crSheet();
+      crDraw();
+      CrundiDS.openSheet(sh);
     }
-    // A heavy conversation in UI Mode resends its whole transcript on every
-    // turn, and the CLI's own "resume from a summary" prompt does not exist over
-    // stream-json. Offer compacting first. Both options resume the conversation
-    // that was PICKED, never "whichever is newest".
-    function renderHeavyChoice(s) {
-      const body = $('#cr-body');
-      if (!body) return;
-      body.innerHTML = '<div class="cr-intro"><b>' + escHtml(s.title) + '</b><br>'
-        + escHtml((s.tokens / 1000).toFixed(1) + 'k tokens') + ' \\u2014 continuing loads all of it into every turn. '
-        + 'Compacting loads it once, then summarises it so later turns stay small.'
-        + (s.inUse ? '<br><b style="color:var(--accent)">It is open elsewhere, so this opens a copy.</b>' : '')
-        + '</div>'
-        + '<button class="cr-item cr-new" data-action="cr-resume" data-how="compact" data-sid="' + escHtml(s.id) + '">'
-        + '<span class="cr-title">Compact first (recommended)</span></button>'
-        + '<button class="cr-item" data-action="cr-resume" data-how="resume" data-sid="' + escHtml(s.id) + '">'
-        + '<span class="cr-title">Load the full conversation</span></button>'
-        + '<button class="cr-item" data-action="cr-back"><span class="cr-meta">\\u2190 Back to the list</span></button>';
+    function crRow(o) {
+      return '<div class="ds-row ds-row--2 shl-cr__row"><button type="button" class="ds-row__main" data-action="' + o.act + '" data-keep="1"' + (o.sid ? ' data-sid="' + escHtml(o.sid) + '"' : '') + '>'
+        + '<span class="ds-row__st">' + o.icon + '</span><span class="ds-row__name">' + o.name + '</span><span class="ds-row__sub">' + o.sub + '</span>'
+        + (o.right ? '<span class="ds-row__time">' + o.right + '</span>' : '') + '</button></div>';
+    }
+    function crSessionRow(s, i) {
+      const sub = '<span class="ds-mono">' + escHtml(String(s.id || '').slice(0, 8)) + '</span> \\u00b7 ' + escHtml(crWhen(s.updatedAt || s.lastUsedAt))
+        + (s.modelName ? ' \\u00b7 ' + escHtml(s.modelName) : '')
+        + (s.inUse ? '<span class="shl-cr__copy"> \\u00b7 Open elsewhere, opens a copy</span>' : '');
+      const right = s.tokens ? '<span class="ds-ctx" data-cr-ctx="' + i + '"></span>' : '<span class="ds-mono">' + Math.max(1, Math.round((s.sizeBytes || 0) / 1024)) + ' KB</span>';
+      return crRow({ act: 'chat-resume-pick', sid: s.id, icon: chatIconHtml(s, 13) || ic('message-square'), name: escHtml(s.title || 'Untitled conversation'), sub, right });
+    }
+    function crDraw() {
+      const sh = document.getElementById('shl-cr');
+      if (!sh) return;
+      shlSheet('shl-cr', 'Open ' + CR_MODE_LABEL[crLaunchMode]);
+      const body = sh.querySelector('.shl-sheet__body');
+      const x = '<button type="button" class="ds-ib shl-cr__x" data-action="chat-resume-cancel" data-keep="1" title="Close" aria-label="Close">' + ic('x') + '</button>';
+      const step = crState.step ? crList.find((s) => s.id === crState.step) : null;
+      if (step) { crDrawLong(body, x, step); return; }
+      let h = x + '<p class="shl-cr__desc">A new conversation, or an earlier one from this project</p><div class="shl-cr__list">'
+        + crRow({ act: 'cr-new', icon: ic('plus'), name: 'New session', sub: 'Start a fresh conversation' });
+      if (crState.loading) h += '<div class="shl-cr__wait" role="status"><span class="ds-spin" aria-hidden="true"></span>Loading earlier conversations</div>';
+      else if (crState.failed) h += '<div class="shl-cr__wait" role="alert">Could not load earlier conversations: ' + escHtml(crState.failed) + '</div>';
+      else h += '<div class="ds-sheet__grp">Earlier in this project</div>' + crList.slice(0, 30).map(crSessionRow).join('');
+      body.innerHTML = h + '</div>';
+      // The context meter of each row (O3): the figure, the tick at the auto-compact point, --warn past 100k.
+      body.querySelectorAll('[data-cr-ctx]').forEach((el) => {
+        const s = crList[Number(el.dataset.crCtx)];
+        if (s) CrundiDS.ctx(el, { tokens: s.tokens, window: s.window || 0, compactAt: s.compactAt || 0 });
+      });
+    }
+    // The long step: the same choices as the parked card, in the card's words.
+    function crDrawLong(body, x, s) {
+      const W = CrundiDS.parkedWords;
+      body.innerHTML = x + '<div class="shl-cr__step"><div class="shl-cr__list">'
+        + '<button type="button" class="ds-btn ds-btn--ghost ds-btn--sm shl-cr__back" data-action="cr-back" data-keep="1" title="Back to the list">' + ic('arrow-left') + 'Back to the list</button>'
+        + '<div class="shl-cr__title">' + (chatIconHtml(s, 13) || '') + '<span>' + escHtml(s.title || 'Untitled conversation') + '</span></div>'
+        + '<div class="shl-cr__gauge"></div>'
+        + '<div class="ds-pk__note shl-cr__note"><span class="ds-pk__lead">' + escHtml(W.lead) + '</span>' + escHtml(W.note) + '</div>'
+        + (s.inUse ? '<div class="shl-cr__copy">Open elsewhere, opens a copy</div>' : '')
+        + '<div class="shl-cr__acts">'
+        + '<button type="button" class="ds-btn ds-btn--primary ds-btn--sm" data-action="cr-resume" data-keep="1" data-how="compact" data-sid="' + escHtml(s.id) + '">' + escHtml(W.label.compact) + '</button>'
+        + '<button type="button" class="ds-btn ds-btn--sm" data-action="cr-resume" data-keep="1" data-how="resume" data-sid="' + escHtml(s.id) + '">' + ic('play') + escHtml(W.label.resume) + '</button>'
+        + '</div></div></div>';
+      CrundiDS.gauge(body.querySelector('.shl-cr__gauge'), { tokens: s.tokens || 0, window: s.window || 0, compactAt: s.compactAt || 0, modelName: s.modelName || '' });
     }
     function closeChatResume() {
-      $('#chat-resume-modal').classList.remove('visible');
+      if (crOpenNow()) CrundiDS.closeSheet();
       crPendingLid = null;
       crList = [];
+      crState = { loading: false, failed: '', step: '' };
+    }
+    // A chooser row's when, as every client writes it: "just now", "5m ago", "3h ago", then calendar days ("1d ago"
+    // is yesterday) up to six, then "11 Dec" ("11 Dec 2025" another year).
+    const CR_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    function crWhen(iso) {
+      const t = new Date(iso).getTime();
+      if (!t) return '';
+      const now = Date.now(), s = Math.max(0, (now - t) / 1000);
+      if (s < 60) return 'just now';
+      if (s < 3600) return Math.floor(s / 60) + 'm ago';
+      if (s < 86400) return Math.floor(s / 3600) + 'h ago';
+      const at = new Date(t), today = new Date(now);
+      const days = Math.round((new Date(today.getFullYear(), today.getMonth(), today.getDate()) - new Date(at.getFullYear(), at.getMonth(), at.getDate())) / 86400000);
+      if (days < 7) return Math.max(1, days) + 'd ago';
+      return at.getDate() + ' ' + CR_MONTHS[at.getMonth()] + (at.getFullYear() !== today.getFullYear() ? ' ' + at.getFullYear() : '');
     }
     function relTime(iso) {
       const t = new Date(iso).getTime();
@@ -8277,6 +8215,7 @@ ${CHAT_CSS}
         if (el && (el.dataset.ctype === 'parked') !== (d.type === 'parked')) { destroyCell(el); el = null; }
         if (!el) { el = buildCellEl(d); if (d.type === 'live' || d.type === 'chat' || d.type === 'parked') newLive.push([d, el]); }
         else if (d.type === 'live' || d.type === 'chat') updateCellHead(el, d.t);
+        else if (d.type === 'parked') parkedDraw(el, d.t);
         elByKey[d.key] = el;
       }
 
@@ -8307,8 +8246,9 @@ ${CHAT_CSS}
       }
 
       // The re-parent above also reset scrollTop on every scrollable descendant,
-      // which would drop each chat back to the top of its transcript.
+      // which would drop each chat back to the top of its transcript (a parked one to its first lines).
       for (const [, c] of chatViews) { try { c.restoreScroll(); } catch { /* ignore */ } }
+      for (const [, pv] of parkedViews) { if (pv.restore) pv.restore(); }
 
       // Restore the cursor to the terminal the user was typing in, if it survived
       // the rebuild — the re-parent above blurred it.
@@ -8522,22 +8462,12 @@ ${CHAT_CSS}
         el.classList.add('parked-cell');
         if (d.t.paneKind === 'ui') el.dataset.chat = '1';
         head.innerHTML = headHtmlParked(d.t);
-        const when = d.t.parkedAt ? relTime(new Date(d.t.parkedAt).toISOString()) : '';
-        const why = parkedWhy(d.t);
-        const what = d.t.paneKind === 'ui'
-          ? (d.t.hasSession ? 'Resume picks up this conversation.' : 'Resume starts a new conversation.')
-          : d.t.shellOnly ? 'Resume opens a new shell in the same folder.'
-          : (d.t.hasSession ? 'Resume picks up this conversation.' : 'Resume starts a new Claude session.');
-        body.innerHTML = '<div class="pk-view"></div>'
-          + '<div class="pk-veil"><div class="pk-card">'
-          + '<div class="pk-go"><button class="pk-resume" data-action="pane-resume" data-tid="' + d.t.id + '">' + ic('play') + 'Resume</button>'
-          + (d.t.paneKind === 'ui' && d.t.hasSession ? '<button class="pk-alt pk-peek-btn" data-action="pane-peek" data-tid="' + d.t.id + '" title="Read the conversation without resuming it">' + ic('eye') + 'Peek</button>' : '') + '</div>'
-          + '<div class="pk-why">' + escHtml(why) + (when ? ' \u00b7 ' + escHtml(when) : '') + '</div>'
-          + '<div class="pk-what">' + escHtml(what) + '</div>'
-          + parkedChoicesHtml(d.t)
-          + '</div></div>'
-          // Peeking: the conversation readable, and this back to the parked view (anything done in it resumes the chat).
-          + '<button class="pk-unpeek" data-action="pane-unpeek" data-tid="' + d.t.id + '" title="Back to the parked view">' + ic('eye-off') + 'Parked view</button>';
+        // The parked card (phase 4, redesign-4.md 3.1): the transcript above at 45% with its fade, the card in the
+        // composer's place. A pane parked again starts clean: a resume of its last time is over.
+        parkedBusy.delete(d.t.id);
+        body.classList.add('ds-pk-host');
+        body.innerHTML = '<div class="pk-view ds-pk-log"><div class="pk-ghost" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div></div><div class="ds-card ds-pk pk-veil"></div>';
+        parkedDraw(el, d.t, body);   // body is not in the cell yet: it is appended after this
       } else if (d.type === 'chat') {
         el.dataset.tid = d.t.id;
         el.dataset.chat = '1';
@@ -8983,16 +8913,22 @@ ${CHAT_CSS}
     // only what still applies to it — move, pin, close for good.
     // Why a pane is parked, in the words its body uses.
     function parkedWhy(t) { return t.reason === 'idle' ? 'Closed while idle' : t.reason === 'manual' ? 'Closed' : 'Closed when Crundi restarted'; }
+    // The header's kind (O5): why it closed, or while it comes back the pressed button's echo ("Resuming…").
+    function parkedHeadWord(t) {
+      const st = parkedBusy.get(t.id);
+      const words = window.CrundiDS && CrundiDS.parkedWords ? CrundiDS.parkedWords.busy : null;
+      return st && st.busy && words && words[st.busy] ? words[st.busy] : parkedWhy(t);
+    }
     function headHtmlParked(t) {
       const isChat = t.paneKind === 'ui';
       return panelHeadHtml({ icon: isChat ? 'message-square' : 'terminal', iconHtml: chatIconHtml(t, 15), iconSig: chatIconSig(t), title: { text: t.title || (isChat ? 'Chat' : 'Terminal'), tip: t.title || '', mark: tbyMarked(t) },
-        kind: parkedWhy(t), state: { st: 'parked', word: '' }, more: shlPaneMore(), pin: true, full: true,
+        kind: parkedHeadWord(t), state: { st: 'parked', word: '', tip: parkedWhy(t) }, more: shlPaneMore(), pin: true, full: true,
         close: { act: 'term-close', data: { tid: t.id }, label: 'Close this pane for good' } });
     }
 
     // What a parked pane shows behind its Resume button: the conversation, or
     // the terminal's last screen. Read-only; dropped when the pane resumes.
-    const parkedViews = new Map(); // tid -> { dispose }
+    const parkedViews = new Map(); // tid -> { peek (a chat with a composer), restore, dispose }
     async function mountParked(t, cellEl) {
       const view = cellEl.querySelector('.pk-view');
       if (!view || parkedViews.has(t.id)) return;
@@ -9000,6 +8936,10 @@ ${CHAT_CSS}
       let d;
       try { d = await (await apiFetch('/api/panes/' + t.id + '/preview')).json(); } catch { d = null; }
       if (!d || !d.ok || !cellEl.isConnected || !parkedViews.has(t.id)) return;
+      // The still ghost lines stay where there is nothing to show (no copy of the screen, no messages).
+      if (d.kind === 'terminal' ? !d.screen : !(d.messages && d.messages.length) || !window.CrundiChat) return;
+      const ghost = view.querySelector('.pk-ghost');
+      if (ghost) ghost.remove();
       if (d.kind === 'terminal') {
         const xt = new Terminal({
           fontSize: cellFont(t.id, 'term'), fontFamily: TERM_FONT_FAMILY, theme: TERM_THEME,
@@ -9012,17 +8952,29 @@ ${CHAT_CSS}
         xt.write(d.screen || '');
         let ro = null;
         if (window.ResizeObserver) { ro = new ResizeObserver(() => { try { fit.fit(); } catch { /* ignore */ } }); ro.observe(view); }
-        parkedViews.set(t.id, { dispose() { try { if (ro) ro.disconnect(); xt.dispose(); } catch { /* ignore */ } } });
+        // Its last lines show above the card, on every mount and re-attach (a re-parent sets the viewport to its top).
+        const restore = () => {
+          try { const vp = view.querySelector('.xterm-viewport'); if (vp) vp.scrollTop = vp.scrollHeight; xt.scrollToBottom(); } catch { /* gone */ }
+        };
+        parkedViews.set(t.id, { restore, dispose() { try { if (ro) ro.disconnect(); xt.dispose(); } catch { /* ignore */ } } });
+        restore();
       } else if (window.CrundiChat) {
         // The chat view itself, fed the stored transcript and never connected.
         // Its draft is keyed by this same id, so what you had typed shows too.
         // Peeking (the Peek button): a reply, a prompt, an answer, anything that would change the chat,
         // resumes it first and then goes through as usual. Reads while parked come back empty.
+        // The send goes through Resume's own path (parkedResume): the header says "Resuming…" and the card's buttons
+        // are dead while it comes back; a refusal puts the card back with the server's words under its buttons.
+        // Reads that are not about this chat (the capabilities, the models, the auto-compact settings) go to the
+        // server as they would for a live chat, so the peek composer is the real one; reads about it come back empty.
         const peekFetch = (path, init) => {
           const changes = init && init.method && String(init.method).toUpperCase() !== 'GET';
-          if (!changes || !cellEl.classList.contains('pk-peek')) return Promise.resolve(new Response('{}'));
-          return apiFetch('/api/panes/' + t.id + '/resume', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: 'resume' }) })
-            .then((r) => r.json()).then((d) => { if (!d.ok) throw new Error(d.error || 'Could not resume'); return apiFetch(path, init); });
+          if (!changes) return String(path).indexOf('/' + t.id) >= 0 ? Promise.resolve(new Response('{}')) : apiFetch(path, init);
+          if (!cellEl.classList.contains('pk-peek')) return Promise.resolve(new Response('{}'));
+          return parkedResume(t.id, 'resume').then((d) => {
+            if (!d || !d.ok) { parkedPeek(cellEl, false); throw new Error((d && d.error) || 'Could not resume'); }
+            return apiFetch(path, init);
+          });
         };
         const v = window.CrundiChat.mount(view, {
           sessionId: t.id, project: t.project,
@@ -9032,52 +8984,117 @@ ${CHAT_CSS}
           // is here too. Live panels are not: nothing is running behind this.
           toolExtra: (entry) => (entry && /show_(image|video|audio|file|embed)$/.test(String(entry.name || '')) ? widgetToolExtra(t, entry) : null),
         });
-        v.applyHistory({ status: 'parked', state: 'idle', messages: d.messages || [] });
+        // Shut while parked; Peek opens the composer (status running: the field takes words, and a send goes through
+        // peekFetch, which resumes the chat first), Hide shuts it again.
+        // The composer's model pill reads the chat's own model (the row's gauge), as the live chat's would.
+        const msgs = d.messages || [];
+        const row = () => cellEl.__pkRow || t;
+        const model = () => { const r = row(); return String((r.gauge && r.gauge.model) || r.model || ''); };
+        const open = (on) => { try { v.applyHistory({ status: on ? 'running' : 'parked', state: 'idle', messages: msgs, model: model(), modelId: model() }); } catch { /* gone */ } };
+        // Shut, its last messages show above the card (pinned to the end on every mount and re-attach); peeking, the
+        // chat keeps its own place, as a live one does.
+        const restore = () => {
+          try {
+            if (cellEl.classList.contains('pk-peek')) { v.restoreScroll(); return; }
+            const log = view.querySelector('.cc-log');
+            if (log) log.scrollTop = log.scrollHeight;
+          } catch { /* gone */ }
+        };
+        open(false);
         cellEl.style.setProperty('--cc-fs', String(cellFont(t.id, 'chat') / CHAT_FONT_BASE));
-        parkedViews.set(t.id, { dispose() { try { v.destroy(); } catch { /* ignore */ } } });
+        parkedViews.set(t.id, { peek: open, restore, dispose() { try { v.destroy(); } catch { /* ignore */ } } });
+        restore();
+        parkedDraw(cellEl);   // Peek is offered now that there is a composer to peek into
       }
     }
 
-    // Under Resume, the other ways back into a parked pane.
-    //
-    // A long conversation: the same warning the session chooser gives, with
-    // "Compact and resume" beside it. Resuming over stream-json loads the whole
-    // transcript into every turn, and the pane's one big button hid that.
-    // And, whenever there is a conversation to leave behind, "New session":
-    // the pane and its place in the layout, with a fresh conversation in it.
-    function parkedChoicesHtml(t) {
-      if (t.shellOnly || !t.hasSession) return '';   // Resume already starts fresh there
-      const isChat = t.paneKind === 'ui';
-      let h = '';
-      if (t.heavy) {
-        // The words the session chooser uses for the same choice (see
-        // renderHeavyChoice), so the warning reads the same wherever it is
-        // met. Two lengths of it: the pane picks by how tall it is.
-        const why = isChat ? 'continuing loads all of it into every turn. Compacting loads it once, then summarises it so later turns stay small.'
-          : 'continuing loads all of it into every turn.';
-        h += '<div class="pk-warn" title="' + escHtml(why) + '">' + ic('shield-alert') + '<span><b>' + escHtml((t.tokens / 1000).toFixed(1) + 'k tokens') + '</b>'
-          + '<span class="pk-warn-long"> \u2014 ' + escHtml(why) + '</span><span class="pk-warn-short">, a long conversation</span></span></div>';
+    // The parked card, drawn by CrundiDS (redesign-4.md 1.2) from the pane's row: why and when, what Resume does,
+    // the gauge against the chat's own model, the note when it is long, Resume, Compact and resume (primary when
+    // long), New session. Drawn when the cell is built and with every state push (the same model writes nothing).
+    // parkedBusy holds a resume under way (its button's echo, the others dead) or the words of one that failed.
+    const parkedBusy = new Map();   // tid -> { busy: mode } | { error }
+    function parkedDraw(cellEl, t, body) {
+      if (t) cellEl.__pkRow = t; else t = cellEl.__pkRow;
+      body = body || cellEl.querySelector(':scope > .term-body');
+      const card = body && body.querySelector(':scope > .ds-pk');
+      if (!card || !t || !window.CrundiDS) return;
+      const st = parkedBusy.get(t.id) || {};
+      const m = CrundiDS.parkedModel(t, Date.now());
+      // Peek only where there is a composer to peek into: once the stored transcript is in the chat view (no messages,
+      // or no chat view on this page, and the card offers no Peek).
+      const pv = parkedViews.get(t.id);
+      if (!(pv && pv.peek)) m.peek = false;
+      CrundiDS.parkedCard(card, Object.assign(m, { busy: st.busy || '', error: st.error || '' }), {
+        act: (mode, btn) => resumePane(t.id, btn, mode),
+        peek: (btn) => parkedPeek(cellEl, true, btn),
+        dismiss: () => { parkedBusy.delete(t.id); },
+      });
+      const strip = body.querySelector('.ds-pk-strip');
+      if (strip) CrundiDS.peekStrip(strip, m, { hide: (btn) => parkedPeek(cellEl, false, btn) });
+      // The header's kind follows (O5): the echo while it comes back, why it closed otherwise.
+      const kindEl = cellEl.querySelector(':scope > .term-head .ds-ph__kind');
+      const word = parkedHeadWord(t);
+      if (kindEl && kindEl.textContent !== word) kindEl.textContent = word;
+    }
+    function parkedRedraw(id) { document.querySelectorAll('.parked-cell').forEach((c) => { if (c.dataset.tid === id) parkedDraw(c); }); }
+    // Peek (O7): the transcript at full strength, the card gives way to the peek strip over the chat's own composer.
+    // Anything done in it resumes the chat first (peekFetch). Hide puts the card back.
+    // Focus moves with the step; a pointer or a tap shows no ring there (only the keyboard does): btn is the pressed
+    // button, and a click with no position (detail 0) came from the keyboard.
+    function parkedFocus(el, ev, scroll) {
+      if (!el) return;
+      const byPointer = !!(ev && ev.detail > 0);
+      try { el.focus({ preventScroll: !scroll, focusVisible: !byPointer }); } catch { /* not focusable */ }
+    }
+    function parkedPeek(cellEl, on, btn) {
+      const body = cellEl.querySelector(':scope > .term-body.ds-pk-host');
+      if (!body || !cellEl.__pkRow) return;
+      const pv = parkedViews.get(cellEl.dataset.tid);
+      if (on && !(pv && pv.peek)) return;   // no composer yet: nothing to peek into
+      const ev = window.event && window.event.type === 'click' ? window.event : null;
+      cellEl.classList.toggle('pk-peek', !!on);
+      body.classList.toggle('is-peek', !!on);
+      if (pv && pv.peek) pv.peek(!!on);
+      let strip = cellEl.querySelector('.ds-pk-strip');
+      if (!on) {
+        // Focus goes to Peek before Hide leaves (focus from nowhere would show the ring after a click).
+        if (btn !== undefined) parkedFocus(body.querySelector('.ds-pk__peek'), ev);
+        if (strip) strip.remove();
+        if (pv && pv.restore) pv.restore();
+        return;
       }
-      h += '<div class="pk-more">';
-      if (isChat && t.heavy) h += '<button class="pk-alt" data-action="pane-resume" data-mode="compact" data-tid="' + t.id + '" data-label="Compact and resume">Compact and resume</button>';
-      h += '<button class="pk-alt' + (t.heavy ? '' : ' quiet') + '" data-action="pane-resume" data-mode="new" data-tid="' + t.id + '" data-label="New session" title="Start a fresh conversation in this pane. The old one stays, and can be resumed from the session list.">New session</button>';
-      return h + '</div>';
+      // The strip sits right above the chat's own composer (and what sits over it), in its column.
+      if (!strip) strip = document.createElement('div');
+      const above = body.querySelector('.cc-root .cc-above') || body.querySelector('.cc-root .cc-composer');
+      if (!above) return;
+      above.parentNode.insertBefore(strip, above);
+      CrundiDS.peekStrip(strip, CrundiDS.parkedModel(cellEl.__pkRow, Date.now()), { hide: (b) => parkedPeek(cellEl, false, b) });
+      parkedFocus(body.querySelector('.cc-composer textarea'), ev);
+    }
+    // A resume, from a button or a send in Peek: the echo in the header and on the button until the state push
+    // swaps the pane for the live one; a refusal's words under the buttons. -> the server's answer.
+    async function parkedResume(id, mode) {
+      parkedBusy.set(id, { busy: mode });
+      parkedRedraw(id);
+      let d = null;
+      try {
+        const r = await apiFetch('/api/panes/' + id + '/resume', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode }) });
+        if (r.status === 404 || r.status === 405) d = { ok: false, error: 'This server does not support it' };
+        else d = await r.json().catch(() => ({ ok: false, error: 'The server answered with something unreadable' }));
+      } catch {
+        d = { ok: false, error: 'Could not resume: the server cannot be reached. Check the connection and try again' };
+      }
+      if (!d || !d.ok) {
+        parkedBusy.set(id, { error: (d && d.error) || 'Could not resume' });
+        parkedRedraw(id);
+      }
+      return d;
     }
     async function resumePane(id, btn, mode) {
-      const idleLabel = (btn && btn.dataset.label) || 'Resume';
-      const card = btn && btn.closest('.pk-card');
-      // One choice at a time: the others are dead until this one answers.
-      if (card) card.querySelectorAll('button').forEach(b => { b.disabled = true; });
-      if (btn) { btn.disabled = true; btn.lastChild.textContent = mode === 'new' ? 'Starting\u2026' : mode === 'compact' ? 'Compacting\u2026' : 'Resuming\u2026'; }
-      try {
-        const d = await (await apiFetch('/api/panes/' + id + '/resume', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: mode || 'resume' }) })).json();
-        if (!d.ok) throw new Error(d.error || 'Could not resume');
-        // The state push swaps the parked pane for the live one in place.
-      } catch (err) {
-        toast(err.message, 'error');
-        if (card && card.isConnected) card.querySelectorAll('button').forEach(b => { b.disabled = false; });
-        if (btn && btn.isConnected) { btn.disabled = false; btn.lastChild.textContent = idleLabel; }
-      }
+      const was = parkedBusy.get(id);
+      if (was && was.busy) return;   // one choice at a time: the others are dead until this one answers
+      // The state push swaps the parked pane for the live one in place; until then the button keeps its echo.
+      await parkedResume(id, mode || 'resume');
     }
 
     // ─── One panel header for every kind (docs/build/redesign-2.md 3.6, Q11) ───
@@ -17872,9 +17889,12 @@ ${CHAT_CSS}
       } catch (err) { toast('Failed to save notification setting: ' + err.message, 'error'); }
     }
 
-    // ─── Settings › Chats (phase 3) ───
-    // What a new chat starts with (3.12, D6, O5): its permission mode and its auto-compact window, kept on the
-    // server (/api/chat-defaults) so every client, the launcher and an older client's launch agree. Owner only.
+    // ─── Settings › Chats (phase 3; auto-compact phase 4, redesign-4.md 3.5 and O6) ───
+    // What a new chat starts with (3.12, D6): its permission mode, kept on the server (/api/chat-defaults) so every
+    // client, the launcher and an older client's launch agree. Owner only.
+    // Auto-compact is Claude Code's own setting since phase 4: one row "Auto-compact" showing Claude's saved window
+    // per model (/api/claude-autocompact, capability claude-autocompact-settings), a list of the plan's models that
+    // opens each one's sizes in place. A server without the capability keeps phase 3's row on /api/chat-defaults.
     // Two rows, as Android's Settings › Chats has them (F5): the title, its explanation under it, the value on the
     // right; a press opens the choices (a menu, a sheet on the phone), each with its description. Unavailable, a row
     // stays greyed and says why in Android's words; a failed load says so, with Retry.
@@ -17897,46 +17917,113 @@ ${CHAT_CSS}
     function settingsChatsRow(which) {
       const r = CHAT_DEFAULT_ROWS[which];
       return '<button type="button" class="ds-sheet__row ds-sheet__row--2 shl-chats__row" id="set-chat-' + which + '" data-action="set-chat-default" data-which="' + which + '" aria-haspopup="menu" aria-disabled="true">'
-        + ic(r.icon) + '<span class="ds-sheet__body"><span>' + escHtml(r.title) + '</span><span class="ds-sheet__desc" id="set-chat-' + which + '-desc">' + escHtml(r.desc) + '</span></span>'
+        + ic(r.icon) + '<span class="ds-sheet__body"><span id="set-chat-' + which + '-t">' + escHtml(r.title) + '</span><span class="ds-sheet__desc" id="set-chat-' + which + '-desc">' + escHtml(r.desc) + '</span></span>'
         + '<span class="ds-sheet__value" id="set-chat-' + which + '-v">Loading…</span>' + ic('chevron-right') + '</button>';
     }
     function settingsChatsHtml() {
       return '<div class="info-section shl-chats" id="chats-section" data-flat="1"><h4>New chats</h4><div class="ds shl-chats__list">'
         + settingsChatsRow('mode') + settingsChatsRow('compact')
         + '<div class="shl-chats__err" id="set-chat-err" hidden><span>Could not load it</span><button type="button" class="ds-btn ds-btn--sm" data-action="set-chat-retry">Retry</button></div>'
+        + '<div class="ds-alert shl-chats__alert" id="set-ac-alert" role="alert" hidden>' + ic('alert-triangle', 'ds-alert__ic') + '<span class="ds-alert__t"></span>'
+        + '<button type="button" class="ds-ib ds-ib--row ds-alert__x" data-action="set-ac-dismiss" title="Dismiss" aria-label="Dismiss">' + ic('x') + '</button></div>'
         + '</div></div>';
+    }
+    // Claude Code's saved window per model. null: asking; { ok, models, env, sizes } | { unavailable: words, retry }.
+    let claudeAcNow = null;
+    let claudeAcOpen = '';        // the model whose sizes the open list shows, '' for the list of models
+    const CLAUDE_AC_SIZES = [200000, 300000, 400000, 600000, 800000, 1000000];
+    const CLAUDE_AC_ENV = 'Set on the server by CLAUDE_CODE_AUTO_COMPACT_WINDOW';
+    const CLAUDE_AC_DESC = 'Claude Code’s setting for each model. Every chat and terminal of that model uses it.';
+    // With the capability, and unless the route itself is missing (404 or 405): then phase 3's row stays, as on a server without it.
+    function claudeAcOn() { return !!shlCapsNow && shlCapsNow.indexOf('claude-autocompact-settings') >= 0 && !(claudeAcNow && claudeAcNow.missing); }
+    function claudeAcWords(v) { return v === 'auto' || v === undefined || v === null || v === '' ? 'Auto' : CrundiDS.ctxFigures.size(Number(v)); }
+    // The answer, or why there is none, in Android's words.
+    async function claudeAcRead(res) {
+      const x = await res.json().catch(() => null);
+      if (res.status === 404 || res.status === 405) return { missing: true, unavailable: 'This server does not support it' };
+      if (res.status === 403) return { unavailable: 'Only the owner can set this' };
+      const said = (x && x.error) || '';
+      // 409 is the settings file (invalid) or, on a pick, the server's own words (the env variable): said as they come.
+      // The file did load: the row says what is wrong with it, and no "Could not load it" beside it.
+      if ((x && x.invalid) || /not valid JSON/i.test(said)) return { unavailable: 'Claude Code’s settings file is not valid JSON. Fix it on the server first.' };
+      if (res.status === 409 && said) return { unavailable: said };
+      if (!res.ok || !x || x.ok === false) return { unavailable: said || 'Could not load it', retry: true, failed: !said };
+      return { ok: true, models: Array.isArray(x.models) ? x.models : [], env: x.env || null, sizes: Array.isArray(x.sizes) && x.sizes.length ? x.sizes : CLAUDE_AC_SIZES };
+    }
+    async function claudeAcGet() {
+      try { return await claudeAcRead(await apiFetch('/api/claude-autocompact')); } catch { return { unavailable: 'Could not load it', retry: true, failed: true }; }
     }
     function settingsChatsPaint() {
       const d = chatDefaultsNow;
+      const ac = claudeAcOn();
       for (const which of ['mode', 'compact']) {
         const row = document.getElementById('set-chat-' + which);
         if (!row) return;
         const r = CHAT_DEFAULT_ROWS[which];
-        const why = d && d.unavailable ? d.unavailable : d && d.unsupported ? 'This server does not support it' : '';
-        const off = !d || !d.ok;
+        let off, why, say, val, mono;
+        if (which === 'compact' && ac) {
+          const c = claudeAcNow;
+          why = c && c.unavailable && !c.failed ? c.unavailable : c && c.ok && c.env ? CLAUDE_AC_ENV : '';
+          off = !c || !c.ok || !!c.env;
+          say = why || CLAUDE_AC_DESC;
+          const set = c && c.ok ? c.models.filter((m) => m.value !== 'auto' && m.value !== undefined && m.value !== null && m.value !== '').length : 0;
+          val = c && c.ok && !c.env ? (set ? 'Set for ' + set + ' model' + (set === 1 ? '' : 's') : 'Auto') : !c ? 'Loading…' : '';
+          mono = false;
+        } else {
+          why = d && d.unavailable ? d.unavailable : d && d.unsupported ? 'This server does not support it' : '';
+          off = !d || !d.ok;
+          say = why || r.desc;
+          val = d && d.ok ? ((r.opts.find((o) => o[0] === chatDefaultValue(which, d)) || r.opts[0])[1]) : !d ? 'Loading…' : '';
+          // A size is a figure (200k): mono, as everywhere a size is shown.
+          mono = which === 'compact' && !!(d && d.ok && chatDefaultValue(which, d));
+        }
         if ((row.getAttribute('aria-disabled') === 'true') !== off) row.setAttribute('aria-disabled', off ? 'true' : 'false');
         row.classList.toggle('is-unavailable', !!why);
+        const t = document.getElementById('set-chat-' + which + '-t');
+        const title = which === 'compact' && ac ? 'Auto-compact' : r.title;
+        if (t && t.textContent !== title) t.textContent = title;
         const desc = document.getElementById('set-chat-' + which + '-desc');
-        const say = why || r.desc;
         if (desc && desc.textContent !== say) desc.textContent = say;
         const v = document.getElementById('set-chat-' + which + '-v');
-        const val = d && d.ok ? ((r.opts.find((o) => o[0] === chatDefaultValue(which, d)) || r.opts[0])[1]) : !d ? 'Loading…' : '';
         if (v && v.textContent !== val) v.textContent = val;
-        // A size is a figure (200k): mono, as everywhere a size is shown.
-        if (v) v.classList.toggle('ds-mono', which === 'compact' && !!(d && d.ok && chatDefaultValue(which, d)));
+        if (v) v.classList.toggle('ds-mono', mono);
       }
       const err = document.getElementById('set-chat-err');
-      if (err) err.hidden = !(d && d.error);
+      const failed = (d && d.error) || (ac && claudeAcNow && claudeAcNow.retry);
+      if (err) err.hidden = !failed;
+    }
+    function settingsAcAlert(words) {
+      const a = document.getElementById('set-ac-alert');
+      if (!a) return;
+      const t = a.querySelector('.ds-alert__t');
+      if (t && t.textContent !== (words || '')) t.textContent = words || '';
+      a.hidden = !words;
     }
     async function settingsChatsFill() {
       if (!document.getElementById('set-chat-mode')) return;
       chatDefaultsNow = null;
+      claudeAcNow = null;
+      settingsAcAlert('');
       settingsChatsPaint();
-      chatDefaultsNow = await chatDefaultsGet(true);
+      // A change made elsewhere (another client, a chat's model menu) arrives as the event (2.5).
+      if (sse && !sse.__claudeAc) {
+        sse.__claudeAc = true;
+        sse.addEventListener('claude-autocompact', (e) => {
+          if (!document.getElementById('set-chat-compact') || !claudeAcOn()) return;
+          let x; try { x = JSON.parse(e.data); } catch { x = null; }
+          // The list in the event when it carries one, else read again.
+          const got = x && Array.isArray(x.models) ? Promise.resolve({ ok: true, models: x.models, env: x.env || null, sizes: Array.isArray(x.sizes) && x.sizes.length ? x.sizes : CLAUDE_AC_SIZES }) : claudeAcGet();
+          got.then((c) => { claudeAcNow = c; settingsChatsPaint(); settingsAcRedraw(); });
+        });
+      }
+      const [d, caps] = await Promise.all([chatDefaultsGet(true), shlCaps.ready()]);
+      chatDefaultsNow = d;
+      if (caps && caps.indexOf('claude-autocompact-settings') >= 0) claudeAcNow = await claudeAcGet();
       settingsChatsPaint();
     }
     function settingsChatsOpen(row) {
       const which = row.dataset.which, r = CHAT_DEFAULT_ROWS[which], d = chatDefaultsNow;
+      if (which === 'compact' && claudeAcOn()) { claudeAcOpen = ''; settingsAcOpen(row, false); return; }
       if (!r || !d || !d.ok) return;
       const now = chatDefaultValue(which, d);
       // The tick column (the chat's own mode and model menus have it): the chosen one ticked, the rest in line.
@@ -17944,6 +18031,67 @@ ${CHAT_CSS}
       const rows = r.opts.map((o) => ({ iconHtml: tick, tick: true, title: o[1], monoTitle: which === 'compact' && !!o[0], desc: o[2] || '', radio: o[0] === now, act: 'set-chat-pick', data: { which, v: o[0] } }));
       if (r.note) rows.push({ info: r.note });
       shlOpenRows(row, 'set-chat-choice', { title: r.title, rows, align: 'end' });
+    }
+    // O6: the plan's models in the model menu's order, each with its value and a chevron; a model opens its sizes in
+    // place under "Claude Code's setting for every Opus 5.5 chat" (Auto, then D13's sizes not over its window; the
+    // current one ticked, inserted in order when not a listed one), as Android's sheet.
+    function settingsAcRows() {
+      const c = claudeAcNow;
+      if (!c || !c.ok) return [];
+      const m = claudeAcOpen ? c.models.find((x) => (x.full || x.id) === claudeAcOpen) : null;
+      const note = { info: 'Saved in Claude Code’s settings on the server. A running chat takes a change from its model menu at once.' };
+      if (!m) {
+        return c.models.map((x) => ({ title: x.name || x.full || x.id, valueHtml: '<span class="' + (isPhone() ? 'ds-sheet__value' : 'ds-mi__value') + (x.value !== 'auto' ? ' ds-mono' : '') + '">' + escHtml(claudeAcWords(x.value)) + '</span>' + ic('chevron-right', 'shl-ac__chev'),
+          act: 'set-ac-model', data: { model: x.full || x.id }, keep: true })).concat([{ sep: true }, note]);
+      }
+      const win = Number(m.window) || 0;
+      const sizes = c.sizes.filter((n) => !win || n <= win);
+      const cur = m.value === 'auto' || m.value === undefined || m.value === null || m.value === '' ? 'auto' : Number(m.value);
+      if (cur !== 'auto' && sizes.indexOf(cur) < 0) { sizes.push(cur); sizes.sort((a, b) => a - b); }
+      const tick = ic('check').replace('class="ic"', 'class="ic ' + (isPhone() ? 'ds-sheet__tick' : 'ds-mi__tick') + '"');
+      // "‹ Auto-compact" first, on the desktop and the phone alike: back to the models in place (the model menu's
+      // sizes have "‹ Model"; every sizes list has its back row).
+      return [{ icon: 'chevron-left', title: 'Auto-compact', act: 'set-ac-back', keep: true }, { sep: true },
+        { iconHtml: tick, tick: true, title: 'Auto', radio: cur === 'auto', act: 'set-ac-pick', data: { model: m.full || m.id, v: 'auto' } }]
+        .concat(sizes.map((n) => ({ iconHtml: tick, tick: true, title: claudeAcWords(n), monoTitle: true, radio: cur === n, act: 'set-ac-pick', data: { model: m.full || m.id, v: String(n) } })))
+        .concat([{ sep: true }, note]);
+    }
+    function settingsAcDesc() {
+      const c = claudeAcNow, m = c && c.ok && claudeAcOpen ? c.models.find((x) => (x.full || x.id) === claudeAcOpen) : null;
+      return m ? 'Claude Code’s setting for every ' + (m.name || m.full || m.id) + ' chat' : 'Claude Code’s setting for each model';
+    }
+    function settingsAcOpen(trigger, refresh) {
+      const o = { title: 'Auto-compact', desc: settingsAcDesc(), rows: settingsAcRows(), align: 'end' };
+      o.rebuild = () => ({ title: o.title, desc: settingsAcDesc(), rows: settingsAcRows(), align: 'end' });
+      if (refresh) o.refresh = true;
+      const el = shlOpenRows(trigger, 'set-ac-choice', o);
+      if (el && !el.hidden) { const first = el.querySelector('[data-action]'); if (first && refresh) first.focus(); }
+    }
+    function settingsAcRedraw() {
+      const el = document.getElementById('set-ac-choice');
+      if (el && !el.hidden) settingsAcOpen(document.getElementById('set-chat-compact'), true);
+    }
+    // A model: its sizes, in the same menu. A desktop menu closes on any item it is given
+    // (crundi-ds), so when it has, it opens again at once, on the new view; a sheet is drawn again in place.
+    function settingsAcStep(model) {
+      claudeAcOpen = model || '';
+      const el = document.getElementById('set-ac-choice');
+      if (el && !el.hidden) { settingsAcRedraw(); return; }
+      setTimeout(() => { if (!document.getElementById('set-ac-choice') || document.getElementById('set-ac-choice').hidden) settingsAcOpen(document.getElementById('set-chat-compact')); }, 0);
+    }
+    async function settingsAcPick(model, v) {
+      const c = claudeAcNow;
+      const m = c && c.ok ? c.models.find((x) => (x.full || x.id) === model) : null;
+      const name = (m && (m.name || m.full)) || model;
+      settingsAcAlert('');
+      try {
+        const res = await apiFetch('/api/claude-autocompact', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model, value: v === 'auto' ? 'auto' : Number(v) }) });
+        const x = await claudeAcRead(res);
+        if (!x.ok) throw new Error(x.unavailable || 'Could not save it');
+        claudeAcNow = x;
+        settingsChatsPaint();
+        toast(name + ': auto-compact ' + (v === 'auto' ? 'Auto' : 'at ' + claudeAcWords(Number(v))), 'success');
+      } catch (err) { settingsAcAlert((err && err.message) || 'Could not save it'); }
     }
     async function settingsChatsPick(which, v) {
       const r = CHAT_DEFAULT_ROWS[which];
@@ -17981,8 +18129,9 @@ ${CHAT_CSS}
         const k = c.dataset.cellkey;
         const f = shlCellTitle(c);
         // The kind as the header says it ("New panel" says nothing more), and the icon the header draws.
-        const kind = c.dataset.chat ? 'Chat' : c.dataset.ctype === 'live' ? 'Terminal' : c.dataset.ctype === 'pending' ? ''
-          : c.dataset.ctype === 'parked' ? parkedWhy(terminals.find(t => 'live:' + t.id === k) || {}) : (c.querySelector('.ds-ph__kind') || {}).textContent || 'Panel';
+        // A parked pane, chat or terminal, says why it closed (its header's kind), before a chat says Chat.
+        const kind = c.dataset.ctype === 'parked' ? parkedWhy(terminals.find(t => 'live:' + t.id === k) || {}) : c.dataset.chat ? 'Chat' : c.dataset.ctype === 'live' ? 'Terminal' : c.dataset.ctype === 'pending' ? ''
+          : (c.querySelector('.ds-ph__kind') || {}).textContent || 'Panel';
         if (k.indexOf('live:') === 0) inGrid.add(k.slice(5));
         const ct = k.indexOf('live:') === 0 ? terminals.find(t => 'live:' + t.id === k) : null;
         const headIc = chatIconEl(ct, 13) || c.querySelector(':scope > .term-head .ds-ph__ic svg');
@@ -18465,8 +18614,8 @@ ${CHAT_CSS}
         case 'notes-font': { setNotesFont(parseInt(d.dir, 10) || 0); break; }
         case 'notes-switch': { if (d.wbid) notesSwitchPage(d.wbid); break; }
         case 'pane-resume': { if (d.tid) resumePane(d.tid, actionEl, d.mode || 'resume'); break; }
-        case 'pane-peek': { const c = actionEl.closest('.parked-cell'); if (c) c.classList.add('pk-peek'); break; }
-        case 'pane-unpeek': { const c = actionEl.closest('.parked-cell'); if (c) c.classList.remove('pk-peek'); break; }
+        case 'pane-peek': { const c = actionEl.closest('.parked-cell'); if (c) parkedPeek(c, true); break; }
+        case 'pane-unpeek': { const c = actionEl.closest('.parked-cell'); if (c) parkedPeek(c, false); break; }
         case 'pane-pin': { if (actionEl) togglePanePin(actionEl); break; }
         case 'pane-full': {
           e.stopPropagation();
@@ -18650,14 +18799,27 @@ ${CHAT_CSS}
           break;
         }
         case 'chat-resume-cancel': closeChatResume(); break;
-        case 'cr-back': renderChatResume(''); break;
+        case 'cr-back': {
+          const was = crState.step;
+          crState.step = '';
+          crDraw();
+          const row = [...document.querySelectorAll('#shl-cr [data-action="chat-resume-pick"]')].find((b) => b.dataset.sid === was);
+          parkedFocus(row, e, true);
+          break;
+        }
         case 'chat-resume-pick': {
           const s = crList.find(x => x.id === d.sid);
           if (!s) break;
           const isChatMode = crLaunchMode === 'chat' || crLaunchMode === 'chat-skip';
           // Terminal mode resumes directly: the interactive CLI asks its own
           // "resume from a summary?" question for a large session.
-          if (isChatMode && s.tokens >= 100000) { renderHeavyChoice(s); break; }
+          if (isChatMode && crIsLong(s)) {
+            crState.step = s.id;
+            crDraw();
+            // Focus moves with the step; after a click or a tap it shows no ring (only the keyboard's does).
+            parkedFocus(document.querySelector('#shl-cr .shl-cr__acts .ds-btn--primary'), e);
+            break;
+          }
           const lid = crPendingLid;
           const rel = beginLaunch(e.target.closest('[data-action="chat-resume-pick"]'), lid);
           if (!rel) break;
@@ -18750,6 +18912,10 @@ ${CHAT_CSS}
         case 'set-chat-default': settingsChatsOpen(actionEl); break;
         case 'set-chat-pick': try { CrundiDS.closeSheet(); CrundiDS.closeMenu(); } catch { /* closed */ } settingsChatsPick(d.which, d.v || ''); break;
         case 'set-chat-retry': settingsChatsFill(); break;
+        case 'set-ac-model': settingsAcStep(d.model); break;
+        case 'set-ac-back': settingsAcStep(''); break;
+        case 'set-ac-pick': try { CrundiDS.closeSheet(); CrundiDS.closeMenu(); } catch { /* closed */ } settingsAcPick(d.model, d.v || 'auto'); break;
+        case 'set-ac-dismiss': settingsAcAlert(''); break;
         case 'chat-sid': { const lv = chatLive.get(d.tid); if (lv && lv.sid) copyText(lv.sid, 'Session id copied'); break; }
         case 'chat-icon': {
           const t = terminals.find((x) => x.id === d.tid);

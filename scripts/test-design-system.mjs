@@ -157,6 +157,12 @@ const CHAT_CLASSES = [
   'ds-rec', 'ds-rec__dot', 'ds-rec__t', 'ds-rec__wave', 'ds-rec__bar', 'ds-rec__words',
   'ds-chic', 'ds-chic--13', 'ds-chic--15', 'ds-chic--20', 'ds-chic--indigo', 'ds-chic--sky', 'ds-chic--violet', 'ds-chic--teal', 'ds-chic--rose', 'ds-chic--slate',
 ];
+// Phase 4, sessions (docs/build/redesign-4.md, 1.1 and 1.2): the token gauge, the parked card and its host, the peek strip.
+const SESSION_CLASSES = [
+  'ds-gauge', 'ds-gauge--free', 'ds-gauge--row', 'ds-gauge__head', 'ds-gauge__n', 'ds-gauge__u', 'ds-gauge__of', 'ds-gauge__cells', 'ds-gauge__cell', 'ds-gauge__tick', 'ds-gauge__tick--ac',
+  'ds-pk-host', 'ds-pk-log', 'ds-pk', 'ds-pk__head', 'ds-pk__why', 'ds-pk__when', 'ds-pk__peek', 'ds-pk__what', 'ds-pk__gauge', 'ds-pk__note', 'ds-pk__lead', 'ds-pk__rest', 'ds-pk__acts', 'ds-pk__bt', 'ds-pk__new', 'ds-pk__alert', 'ds-pk__when-t',
+  'ds-pk-strip', 'ds-pk-strip__t', 'ds-pk-strip__hint', 'ds-pk-strip__hint-t', 'ds-pk-strip__hide',
+];
 // The icons the shell draws that the set did not have (2.3).
 const SHELL_ICONS = ['search', 'chevron-down', 'keyboard', 'key', 'shield', 'minimize', 'homepool', 'workers', 'grid', 'crop', 'zoom-in', 'zoom-out', 'move', 'arrow-down', 'arrow-left', 'minus', 'heartbeat'];
 // class -> the states its row of the table names. h hover, f focus, a pressed, d disabled.
@@ -427,11 +433,11 @@ const webappJs = read('src', 'webapp.js');
 // ─── T11: every component, every state, and the style page shows them ───
 {
   const css = noComments(DS_COMPONENT_CSS);
-  const missing = [...CLASSES, ...SHELL_CLASSES, ...CHAT_CLASSES].filter((c) => !new RegExp('\\.' + c + '(?![A-Za-z0-9_-])').test(css));
+  const missing = [...CLASSES, ...SHELL_CLASSES, ...CHAT_CLASSES, ...SESSION_CLASSES].filter((c) => !new RegExp('\\.' + c + '(?![A-Za-z0-9_-])').test(css));
   ok(/\.ds-mi--danger, \.ds-mi--danger > \.ic \{ color: var\(--bad\); \}/.test(css) && /\.ds-mi\.is-armed, \.ds-sheet__row\.is-armed \{ background: var\(--bad-dim\); color: var\(--bad\); \}/.test(css),
     'T13 a menu item can be destructive (ds-mi--danger), and an item or a sheet row armed for its second press (is-armed) is --bad on --bad-dim (F99)');
   ok(missing.length === 0, `T11 the stylesheet defines every class of the components tables (${CLASSES.length} of phase 1, ${SHELL_CLASSES.length} of the shell, ${CHAT_CLASSES.length} of the chat)` + (missing.length ? ': ' + missing.join(', ') : ''));
-  const unknown = [...new Set([...css.matchAll(/\.(ds-[a-z0-9_-]+)/g)].map((m) => m[1]))].filter((c) => !CLASSES.includes(c) && !SHELL_CLASSES.includes(c) && !CHAT_CLASSES.includes(c) && c !== 'ds-still');
+  const unknown = [...new Set([...css.matchAll(/\.(ds-[a-z0-9_-]+)/g)].map((m) => m[1]))].filter((c) => !CLASSES.includes(c) && !SHELL_CLASSES.includes(c) && !CHAT_CLASSES.includes(c) && !SESSION_CLASSES.includes(c) && c !== 'ds-still');
   ok(unknown.length === 0, 'T11 and no ds- class the table does not have' + (unknown.length ? ': ' + unknown.join(', ') : ''));
 
   const has = (re) => re.test(css);
@@ -507,7 +513,7 @@ const webappJs = read('src', 'webapp.js');
   const body = stylePage.slice(stylePage.indexOf('<body'));
   const tokensMissing = [...Object.keys(NEW), '--accent', '--mono'].filter((n) => !new RegExp(n.replace(/[-]/g, '\\-') + '(?![A-Za-z0-9-])').test(body));
   ok(tokensMissing.length === 0, 'T11 the style page shows every token by name' + (tokensMissing.length ? ': ' + tokensMissing.join(', ') : ''));
-  const used = [...CLASSES, ...SHELL_CLASSES, ...CHAT_CLASSES].filter((c) => !new RegExp('class="[^"]*(?<![A-Za-z0-9_-])' + c + '(?![A-Za-z0-9_-])[^"]*"').test(body));
+  const used = [...CLASSES, ...SHELL_CLASSES, ...CHAT_CLASSES, ...SESSION_CLASSES].filter((c) => !new RegExp('class="[^"]*(?<![A-Za-z0-9_-])' + c + '(?![A-Za-z0-9_-])[^"]*"').test(body));
   ok(used.length === 0, 'T11 uses every component class, phase 1\'s, the shell\'s and the chat\'s' + (used.length ? ': ' + used.join(', ') : ''));
   // The shell's section (part D4): its meters are CrundiDS.meters' own drawing (run on the server at 14 Dec 12:00), never a copy.
   ok(/id="shell"/.test(body) && body.includes('title="5 hours: 3% used, 16% of the window gone, 13 points under pace. Resets in 4h 12m\nWeek: 70% used, 51% of the week gone, 19 points ahead of pace. Resets in 3d 10h. Updated 2 minutes ago"')

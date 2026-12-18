@@ -8,8 +8,10 @@
  *     ultracode), read get_settings back and emit a meta event;
  *   - nextTurn while a turn runs; 400 for an unknown effort; 409 "Not
  *     available on this model" where Ultracode is not;
- *   - auto-compact is kept on the chat and its parked pane and given as
- *     --autocompact at the next launch; /autocompact is never sent;
+ *   - auto-compact without live (a phase 3 client, D2 of
+ *     docs/build/redesign-4.md) is kept on the chat and its parked pane,
+ *     answered from: 'next-start', nothing is sent and nothing launches
+ *     with it (the live path is test-chat-autocompact-live.mjs);
  *   - context { tokens, window, compactAt } from get_context_usage, after the
  *     start and after a turn, never mid-turn;
  *   - the routes and the model's nextTurn (source).
@@ -47,9 +49,9 @@ const read = (...p) => readFileSync(join(root, ...p), 'utf8').replace(/\r\n/g, '
 {
   const web = read('src', 'webapp.js');
   ok(/\|permission-mode\|model\|effort\|ultracode\|autocompact\|/.test(web), 'route: effort, ultracode and autocompact are ui-session actions');
-  ok(/action === 'effort' \? await claudeUi\.setEffort\(sid, body\.effort\)/.test(web) && /claudeUi\.setUltracode\(sid, !!body\.on\)/.test(web) && /claudeUi\.setAutocompact\(sid, body\.window === undefined \? body\.autocompact : body\.window\)/.test(web), 'route: each calls its own setter with the body of 2.3');
+  ok(/action === 'effort' \? await claudeUi\.setEffort\(sid, body\.effort\)/.test(web) && /claudeUi\.setUltracode\(sid, !!body\.on\)/.test(web) && /claudeUi\.setAutocompact\(sid, body\.window === undefined \? body\.autocompact : body\.window, \{ live: body\.live === true \}\)/.test(web), 'route: each calls its own setter with the body of 2.3');
   ok(/return \{ ok: true, model: s\.model, \.\.\.\(busy\(s\) \? \{ nextTurn: true \} : \{\}\) \};/.test(read('src', 'claude-ui.js')), 'model: the answer gains nextTurn while working');
-  ok(!/'\/autocompact/.test(read('src', 'claude-ui.js')) && !/`\/autocompact/.test(read('src', 'claude-ui.js')), 'autocompact: Crundi never sends /autocompact (no such message in the chat manager)');
+  ok(/if \(!live\) \{[\s\S]{0,400}?from: 'next-start'/.test(read('src', 'claude-ui.js')), 'autocompact: without live, the choice is only stored (D2); /autocompact is sent only with live: true');
 }
 
 if (process.platform === 'win32') {
@@ -78,7 +80,7 @@ if (process.platform === 'win32') {
   await until(() => snap().context && snap().effort);
   let h = snap();
   ok(h.effort === 'high' && h.ultracode === false && h.ultracodeAvailable === true && h.modelId === 'claude-opus-5-5', 'start: get_settings read: effort, Ultracode, its availability and the resolved model', JSON.stringify({ e: h.effort, u: h.ultracode, a: h.ultracodeAvailable, m: h.modelId }));
-  ok(JSON.stringify(h.context) === JSON.stringify({ tokens: 136000, window: 1000000, compactAt: 967000 }), 'context: { tokens, window, compactAt = maxTokens less the autocompact buffer }', JSON.stringify(h.context));
+  ok(JSON.stringify(h.context) === JSON.stringify({ tokens: 136000, window: 1000000, compactAt: 967000, max: 1000000, source: 'model-default' }), 'context: { tokens, window, compactAt = maxTokens less the autocompact buffer, max, source }', JSON.stringify(h.context));
   const startCtl = fake.controls().map((x) => x.subtype);
   ok(startCtl.includes('get_settings') && startCtl.includes('get_context_usage'), 'start: asked with get_settings and get_context_usage', startCtl.join());
   ok(fake.controls().find((x) => x.subtype === 'get_context_usage').detail === 'summary', 'context: asked with detail: summary');
@@ -132,14 +134,14 @@ if (process.platform === 'win32') {
   await until(() => snap().context && snap().context.window === 200000);
   ok(snap().context && snap().context.window === 200000, 'context: the window follows the model (Haiku 4.5: 200k)', JSON.stringify(snap().context));
 
-  // Auto-compact: from the next start.
-  r = ui.setAutocompact(id, 'nope');
+  // Auto-compact without live (a phase 3 client): stored only.
+  r = await ui.setAutocompact(id, 'nope');
   ok(!r.ok && r.status === 400, 'autocompact: a bad window is refused (400)');
-  r = ui.setAutocompact(id, 250000);
+  r = await ui.setAutocompact(id, 250000);
   ok(r.ok && r.autocompact === 250000 && r.from === 'next-start', 'autocompact: kept, from the next start', JSON.stringify(r));
   ok(metas.some((m) => m.autocompact === 250000), 'autocompact: a meta event with it');
   ok(!fake.wire().some((m) => /\/autocompact/.test(JSON.stringify(m))) && !fake.controls().some((x) => /autoCompact|autocompact/i.test(JSON.stringify(x))), 'autocompact: nothing is sent to the running chat');
-  // Park it and bring it back: the launch carries the window.
+  // Park it and bring it back: the record keeps the window, the launch does not carry it (phase 4).
   const launches = fake.launches().length;
   panes.snapshot();
   const parked = await panes.park(id, 'manual');
@@ -151,7 +153,7 @@ if (process.platform === 'win32') {
   ok(back && back.ok, 'autocompact: the pane comes back', JSON.stringify(back));
   await until(() => fake.launches().length > launches);
   const args = fake.launches().at(-1);
-  ok(args[args.indexOf('--autocompact') + 1] === '250000', 'autocompact: given as --autocompact 250000 at the next launch', JSON.stringify(args));
+  ok(args && !args.includes('--autocompact'), 'autocompact: not given as --autocompact at the next launch (phase 4, D2)', JSON.stringify(args));
   panes.stop();
   ui.closeAll();
   terms.closeAll();

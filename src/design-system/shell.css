@@ -476,3 +476,49 @@
 .shl-chats__row > .ic:last-child { width: 14px; height: 14px; color: var(--t3); }
 .shl-chats__err { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-3); font-size: 13px; color: var(--t2); }
 .shl-chats__err[hidden] { display: none; }
+
+/* ─── Resume chooser (phase 4, 3.4): a dialog on the desktop, a bottom sheet on the phone ─── */
+/* The shell's sheet with the popover's head: the title 13/500 --t1, the description 12 --t2, an x at the top right
+   on the desktop (the sheet's scrim and drag close it on the phone). 560 wide, at most 70vh. New session, then
+   "Earlier in this project", then one two-line row per conversation (48, 56 on the phone): the chat's icon in a 16
+   status slot, the last title over "1a2b3c4d · 3h ago · Opus 5.5", the context meter or the size right. The long
+   step: Back, the title, the gauge, the note, Compact and resume (primary) then Resume. */
+.shl-cr .ds-sheet__title { padding-right: calc(var(--s-6) + var(--s-2)); font-weight: 500; color: var(--t1); }
+.shl-cr__desc { margin: calc(var(--s-1) * -1) 0 0; padding: 0 var(--s-3) var(--s-2); font-size: 12px; line-height: 1.5; color: var(--t2); }
+.shl-cr__x { position: absolute; top: var(--s-2); right: var(--s-2); }
+.shl-cr__list { display: flex; flex-direction: column; }
+.shl-cr__row > .ds-row__main { grid-template-columns: 16px minmax(0, 1fr) auto; }
+/* A long title wraps, never cut to one line (phase 3, 3.13): the row grows past its 48 (56 on the phone). */
+.shl-cr__row.ds-row--2 { height: auto; min-height: 48px; }
+.shl-cr__row > .ds-row__main { min-height: 48px; padding-top: 6px; padding-bottom: 6px; }
+.shl-cr__row .ds-row__name { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+.shl-cr__row .ds-row__st > .ic { width: 14px; height: 14px; color: var(--t2); }
+.shl-cr__row .ds-row__sub { font-size: 12px; color: var(--t2); }
+.shl-cr__row .ds-row__time > .ds-ctx { height: auto; }
+/* A long conversation of a model whose window is not known has no meter: its figure is the long mark, in --warn. */
+.shl-cr__row .ds-ctx.is-heavy > .ds-ctx__bar[hidden] ~ .ds-ctx__v { color: var(--warn); }
+.shl-cr__copy { color: var(--t2); }
+.shl-cr__wait { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-3); font-size: 12.5px; line-height: 1.45; color: var(--t2); }
+.shl-cr__step { padding: 0 var(--s-3) var(--s-1); }
+.shl-cr__step .shl-cr__list { align-items: stretch; gap: 0; }
+.shl-cr__back { align-self: flex-start; margin-left: calc(var(--s-2) * -1); }
+.shl-cr__title { display: flex; align-items: center; gap: 6px; margin-top: var(--s-2); font-size: 13px; line-height: 1.5; font-weight: 500; color: var(--t1); }
+.shl-cr__title > span { min-width: 0; overflow-wrap: anywhere; }
+.shl-cr__gauge { margin-top: var(--s-3); }
+.shl-cr__step .shl-cr__copy { margin-top: var(--s-2); font-size: 12.5px; line-height: 1.45; }
+.shl-cr__acts { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-top: var(--s-3); }
+.shl-cr .ds-btn--primary.cr-busy::after { border-color: rgba(0, 0, 0, .2); border-top-color: var(--bg0); }
+@media (min-width: 641px) {
+  /* Its top stays put (15vh) whichever step it shows, so Back and the title stay where the eye is (no re-centring). */
+  .shl-sheet.shl-sheet--dialog.shl-cr { top: 15vh; width: 560px; max-height: 70vh; padding-bottom: var(--s-3); transform: translate(-50%, 0); }
+}
+@media (max-width: 640px) {
+  .shl-cr__x { display: none; }
+  .shl-cr .ds-sheet__title { padding-right: var(--s-3); }
+  .shl-cr__row.ds-row--2, .shl-cr__row > .ds-row__main { min-height: 56px; }
+}
+
+/* Settings › Chats, auto-compact (phase 4, O6): the per-model list's chevron after each value, the alert line under
+   the rows when a change is refused. */
+.shl-ac__chev { flex: none; width: 13px; height: 13px; margin-left: var(--s-1); color: var(--t3); }
+.shl-chats__alert { margin: var(--s-1) var(--s-3) var(--s-2); }

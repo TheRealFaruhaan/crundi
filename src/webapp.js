@@ -147,8 +147,9 @@ import { transfer as transferFiles, listableDir } from './file-transfer.js';
 import { createTunnelEndpoint } from './net-tunnel.js';
 import { createHomepoolService, HOMEPOOL_MCP_TOOLS } from './homepool-service.js';
 import { createWorkersService } from './workers.js';
-import { chatDefaults } from './chat-defaults.js';
-import { modelStore } from './chat-models.js';
+import { chatDefaults, normalAutocompact, AUTOCOMPACT_SIZES } from './chat-defaults.js';
+import { readAutocompact, writeAutocompact, savedFor, sourceFor, envWindow, ENV_WINDOW } from './claude-settings.js';
+import { modelStore, nameOf as modelNameOf } from './chat-models.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -1406,7 +1407,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     timeoutMinutes: () => autoParkMinutes,
     // Heavy by size alone. A parked chat is old by definition; its age says
     // nothing about what resuming it costs.
-    sessionWeight: (cwd, sid) => { const w = transcriptWeight(cwd, sid); return w ? { tokens: w.tokens, heavy: w.tokens >= HEAVY_TOKENS } : null; },
+    sessionWeight: (cwd, sid) => { const w = transcriptWeight(cwd, sid); return w ? { tokens: w.tokens, heavy: w.tokens >= HEAVY_TOKENS, model: w.model, mtimeMs: w.mtimeMs } : null; },
     // Per project, and by what the person is DOING, not only by a focused
     // window (see projectSeenAt). A page that predates this reports neither a
     // project nor activity, and counts for every project, as before.
@@ -2196,6 +2197,23 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     ownerMsg.post({ kind: 'question', text: asks, channelText: asks, project: rec.project || '', meta: { tag: 'collabRequest' } });
   });
 
+  /**
+   * GET /api/claude-autocompact's answer: the plan's models (as the model menu lists them, Fable
+   * first), each with Claude Code's saved window and where it comes from ('model', 'all', 'none'),
+   * the server's own CLAUDE_CODE_AUTO_COMPACT_WINDOW (env; it then wins over every row) and the
+   * sizes clients offer. A settings file that is not valid JSON: { ok: false, invalid: true, error }.
+   */
+  function claudeAutocompactAnswer() {
+    const r = readAutocompact();
+    if (r && r.error) return { ok: false, invalid: true, error: r.error };
+    const l = claudeUi && claudeUi.modelsList ? claudeUi.modelsList() : modelStore(config.dataDir).list();
+    const models = (l.models || []).map((m) => {
+      const full = m.full || m.id;
+      return { id: m.id, full, name: modelNameOf(full, l.models) || modelNameOf(m.id, l.models) || m.name, window: m.window || 0, value: savedFor(full), from: sourceFor(full) };
+    });
+    return { ok: true, models, env: envWindow(), sizes: [...AUTOCOMPACT_SIZES] };
+  }
+
   /** Like broadcastSSE, to the owner's pages only (never a collaborator's). */
   function broadcastOwnerSSE(event, data) {
     const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
@@ -2433,6 +2451,12 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     if (r && r.ok) { broadcastState(); retitleLiveCards(); }
   }
   if (claudeUi && claudeUi.onTurnEnd) claudeUi.onTurnEnd((id) => { maybeRetitle(id).catch(() => {}); });
+  // A chat's /autocompact saved a model's window in Claude Code's settings: Settings › Chats and the
+  // parked cards follow (capability 'claude-autocompact-settings').
+  if (claudeUi && claudeUi.onAutocompact) claudeUi.onAutocompact(() => {
+    try { broadcastOwnerSSE('claude-autocompact', claudeAutocompactAnswer()); } catch { /* the next GET has it */ }
+    broadcastState();
+  });
 
   // ─── Widgets (Claude-authored UI; see widget-api.js) ───
   // Owner pages only: a widget event names a project and a widget, and a
@@ -6640,6 +6664,20 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     // resume: start it again in place. discard: close a parked pane for good.
     // park: park a live one now. preview: what it shows behind Resume.
     // The owner's alone — a collaborator's chats are never parked.
+    // One parked pane's row, as the state broadcast carries it (capability 'parked-gauge'): the compact
+    // chat page asks it when its chat is not running (docs/build/redesign-4.md, D8).
+    const paneGet = path.match(/^\/api\/panes\/([0-9a-f]{16})$/);
+    if (paneGet && req.method === 'GET') {
+      if (isConfined(principal)) return json(res, { ok: false, error: 'Not available' }, 403);
+      const row = panes.has(paneGet[1]) ? panes.listParked().find((p) => p.id === paneGet[1]) : null;
+      if (!row) return json(res, { ok: false, error: 'This pane is not parked' }, 404);
+      const i = chatIconStore(config.dataDir).get(row.id);
+      // The project's display name, as /api/ui-sessions gives it (capability 'chat-project-name'): the compact page
+      // names the project the same way parked and live (F58).
+      let projectName = '';
+      try { const p = getProjectUnscoped(String(row.project || '').toLowerCase()); projectName = p ? String(p.name || '') : ''; } catch { projectName = ''; }
+      return json(res, { ok: true, pane: { ...row, ...(i ? { icon: i } : {}), ...(projectName ? { projectName } : {}) } });
+    }
     const paneMatch = path.match(/^\/api\/panes\/([0-9a-f]{16})\/(resume|discard|park|preview)$/);
     if (paneMatch) {
       if (isConfined(principal)) return json(res, { ok: false, error: 'Not available' }, 403);
@@ -6721,6 +6759,34 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       if (!result.ok) return json(res, result, 400);
       broadcastOwnerSSE('chat-defaults', store.get());
       return json(res, result);
+    }
+    // Claude Code's own auto-compact window per model (capability 'claude-autocompact-settings',
+    // docs/build/redesign-4.md 2.5 and O6): what Settings › Chats shows and sets. Owner only: it is
+    // his Claude Code settings file.
+    if (path === '/api/claude-autocompact' && (req.method === 'GET' || req.method === 'POST')) {
+      if (isConfined(principal)) return json(res, { ok: false, error: 'Only the owner can set this' }, 403);
+      if (req.method === 'POST') {
+        let body = {};
+        try { body = JSON.parse(await readBody(req) || '{}'); } catch { return json(res, { ok: false, error: 'Bad JSON' }, 400); }
+        if (envWindow() !== null) return json(res, { ok: false, error: 'Set on the server by ' + ENV_WINDOW }, 409);
+        const full = modelStore(config.dataDir).fullOf(String(body.model || ''));
+        const now = claudeAutocompactAnswer();
+        // An invalid settings file is refused before anything else (2.5): it is never overwritten.
+        if (now.invalid) return json(res, { ok: false, invalid: true, error: now.error }, 409);
+        const known = now.models || [];
+        if (!known.some((m) => m.full === full)) return json(res, { ok: false, error: 'Unknown model' }, 400);
+        const v = body.value === 'auto' ? 'auto' : normalAutocompact(body.value);
+        if (v === '' || v === null) return json(res, { ok: false, error: 'The window is auto, or 100000 to 1000000 tokens' }, 400);
+        const w = writeAutocompact(full, v);
+        if (!w.ok) return json(res, { ok: false, error: w.error }, w.status || 500);
+        const answer = claudeAutocompactAnswer();
+        broadcastOwnerSSE('claude-autocompact', answer);
+        // A parked card's auto-compact tick follows the saved window.
+        broadcastState();
+        return json(res, answer);
+      }
+      const answer = claudeAutocompactAnswer();
+      return json(res, answer, answer.ok ? 200 : 409);
     }
     // The models a chat can switch to (capability 'chat-models').
     if (path === '/api/chat-models' && req.method === 'GET') {
@@ -6926,7 +6992,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         const sent = claudeUi.sendMessage(sid, body.text, { by: isConfined(principal) ? 'collaborator' : 'owner' });
         // A new chat is named from its first request, in the background.
         // Owner chats only: a collaborator's tokens are metered and theirs.
-        if (sent && sent.ok && !isConfined(principal)) autoTitler.maybe(sid, body.text);
+        if (sent && sent.ok && !sent.command && !isConfined(principal)) autoTitler.maybe(sid, body.text);
         return json(res, sent);
       }
       // Recall a message that was handed over but not yet read. The CLI answers
@@ -6979,11 +7045,14 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         if (out.ok) { broadcastState(); retitleLiveCards(); }
         return json(res, out, status || 200);
       }
-      // Capabilities 'chat-effort', 'chat-ultracode', 'chat-autocompact'.
+      // Capabilities 'chat-effort', 'chat-ultracode', 'chat-autocompact', 'chat-autocompact-live'.
       if (action === 'effort' || action === 'ultracode' || action === 'autocompact') {
+        // The auto-compact window is the owner's Claude Code setting (it is saved in his
+        // settings.json, docs/build/redesign-4.md 2.4): never a collaborator's to change.
+        if (action === 'autocompact' && isConfined(principal)) return json(res, { ok: false, error: 'Only the owner can change this' }, 403);
         const result = action === 'effort' ? await claudeUi.setEffort(sid, body.effort)
           : action === 'ultracode' ? await claudeUi.setUltracode(sid, !!body.on)
-            : claudeUi.setAutocompact(sid, body.window === undefined ? body.autocompact : body.window);
+            : await claudeUi.setAutocompact(sid, body.window === undefined ? body.autocompact : body.window, { live: body.live === true });
         if (action === 'autocompact' && result && result.ok) { try { panes.snapshot(); } catch { /* the pane record follows at its next snapshot */ } }
         const { status, ...out } = result || {};
         return json(res, out, status || 200);

@@ -1,9 +1,7 @@
 package mv.obitech.crundi.ui.workbench
 
-import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -20,19 +18,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
@@ -49,19 +43,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import mv.obitech.crundi.api.ChatsApi
 import mv.obitech.crundi.api.model.ChatPlace
 import mv.obitech.crundi.ui.shell.LocalAppServices
-import mv.obitech.crundi.ui.components.ButtonKind
-import mv.obitech.crundi.ui.components.CrundiButton
 import mv.obitech.crundi.ui.ds.DsButton
 import mv.obitech.crundi.ui.ds.DsButtonVariant
 import mv.obitech.crundi.ui.ds.DsChip
 import mv.obitech.crundi.ui.ds.DsIcon
 import mv.obitech.crundi.ui.ds.DsSegmented
-import mv.obitech.crundi.ui.icons.CrundiIcon
-import mv.obitech.crundi.ui.mini.MiniParked
-import mv.obitech.crundi.ui.mini.miniActivity
-import mv.obitech.crundi.ui.mini.miniTarget
-import mv.obitech.crundi.ui.theme.CrundiColors
-import mv.obitech.crundi.ui.theme.CrundiType
 import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.theme.DsDimens
 import mv.obitech.crundi.ui.theme.DsTheme
@@ -249,80 +235,3 @@ private fun Modifier.lastUsed(on: Boolean, primary: Boolean = false): Modifier =
         val inset = DsDimens.S1.toPx()
         drawCircle(if (primary) DsColors.Bg0 else DsColors.T2, r, Offset(size.width - inset - r, inset + r))
     }
-
-/**
- * A parked pane (closed when Crundi restarted, or put away): a blurred copy
- * of what it showed, and Resume over it (.parked-cell .pk-veil). [preview] is
- * the copy; until a kind supplies one, a still outline of lines stands in.
- */
-@Composable
-fun ParkedBody(v: PaneView, onResume: (mode: String) -> Unit, busy: Boolean = false, busyMode: String = "resume", preview: @Composable (peek: Boolean) -> Unit = { GhostLines() }) {
-    val p = v.pane
-    val isChat = v.parkedAs == PaneKind.Chat
-    // Peek: the conversation read as it is, without resuming it (a chat with one to read).
-    var peek by rememberSaveable(v.key) { mutableStateOf(false) }
-    if (peek && isChat && p != null && p.hasSession) {
-        Box(Modifier.fillMaxSize()) {
-            preview(true)
-            // Back to the parked view, floating over the conversation.
-            CrundiButton("Parked view", { peek = false }, Modifier.align(Alignment.TopEnd).padding(10.dp), icon = "eye-off")
-            // A reply resumes the chat, as anything done here does.
-            Row(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(10.dp).clip(RoundedCornerShape(20.dp))
-                    .background(CrundiColors.BgSecondary).border(1.dp, CrundiColors.Border, RoundedCornerShape(20.dp))
-                    .clickable(enabled = !busy) { onResume("resume") }.padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(if (busy) "Resuming…" else "Reply to resume the chat", style = CrundiType.Body.copy(color = CrundiColors.TextMuted), modifier = Modifier.weight(1f))
-                CrundiIcon("send", size = 16.dp, tint = CrundiColors.TextMuted)
-            }
-        }
-        return
-    }
-    // The web's parkedChoicesHtml: whenever there is a conversation to leave
-    // behind, "New session" (the pane and its place, a fresh conversation);
-    // for a long chat, the token warning and "Compact and resume". A plain
-    // shell has nothing to resume, so Resume already starts it fresh.
-    val choices = p != null && !p.shellOnly && p.hasSession
-    val heavy = choices && p!!.heavy
-    // Mini (ui.mini) may come and stand on Resume, or fret over a long conversation.
-    val miniId = p?.id
-    MiniParked(miniId, ready = !busy, long = isChat && heavy)
-    Box(Modifier.fillMaxSize().miniTarget(miniId, "pk-veil").miniActivity(miniId)) {
-        Box(Modifier.fillMaxSize().then(if (Build.VERSION.SDK_INT >= 31) Modifier.blur(6.dp) else Modifier)) { preview(false) }
-        Box(Modifier.fillMaxSize().background(CrundiColors.BgPrimary.copy(alpha = 0.72f)), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.widthIn(max = 280.dp).padding(16.dp)) {
-                Text(
-                    if (v.pane?.reason == "restart") "Closed when Crundi restarted" else "Put away to resume later",
-                    style = CrundiType.Heading, textAlign = TextAlign.Center,
-                )
-                Text(
-                    if (v.parkedAs == PaneKind.Chat) "The conversation is kept. Resume starts its Claude again where it left off." else "Resume opens the terminal again.",
-                    style = CrundiType.Small, textAlign = TextAlign.Center,
-                )
-                if (heavy) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CrundiIcon("shield-alert", size = 14.dp, tint = CrundiColors.Yellow)
-                    Text("%.1fk tokens, a long conversation".format(p!!.tokens / 1000.0), style = CrundiType.Small.copy(color = CrundiColors.Yellow))
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CrundiButton(if (busy && busyMode == "resume") "Resuming…" else "Resume", { onResume("resume") }, Modifier.miniTarget(miniId, "pk-resume"), kind = ButtonKind.Primary, icon = "play", enabled = !busy)
-                    // Right of Resume (the owner's sketch): read it without resuming.
-                    if (isChat && p != null && p.hasSession) CrundiButton("Peek", { peek = true }, icon = "eye", enabled = !busy)
-                }
-                if (isChat && heavy) CrundiButton(if (busy && busyMode == "compact") "Compacting…" else "Compact and resume", { onResume("compact") }, Modifier.miniTarget(miniId, "pk-compact"), enabled = !busy)
-                if (choices) CrundiButton(if (busy && busyMode == "new") "Starting…" else "New session", { onResume("new") }, kind = ButtonKind.Ghost, icon = "plus", enabled = !busy)
-                if (choices) Text("New session starts a fresh conversation here. The old one is kept and can be resumed from the session list.", style = CrundiType.Meta.copy(color = CrundiColors.TextMuted), textAlign = TextAlign.Center)
-            }
-        }
-    }
-}
-
-/** Grey lines where text was: what a parked pane shows when there is no copy of it. */
-@Composable
-fun GhostLines() {
-    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        for (w in listOf(0.9f, 0.7f, 0.85f, 0.5f, 0.95f, 0.6f, 0.8f, 0.4f, 0.75f, 0.9f)) {
-            Box(Modifier.fillMaxWidth(w).height(10.dp).clip(RoundedCornerShape(5.dp)).background(CrundiColors.BgTertiary))
-        }
-    }
-}

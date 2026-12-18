@@ -23,7 +23,7 @@ import { claimSession, releaseSession, isSessionClaimed } from './claude-session
 import { titlesFromChat } from './chat-autotitle.js';
 import { TITLE_BY_PERSON, TITLE_BY_AUTO, titleByOf, titleHeld, heldTitleError, isLaunchTitle, chatIconStore, cleanChatIcon } from './chat-title.js';
 import { chatTitleStore } from './chat-title-store.js';
-import { chatDefaults, autocompactArgs, normalMode } from './chat-defaults.js';
+import { chatDefaults, normalMode } from './chat-defaults.js';
 
 /**
  * The title Claude Code's interactive screen gives itself, from the window
@@ -531,10 +531,8 @@ export function createClaudeTerminals({ apiUrl: initApiUrl, apiKey: initApiKey, 
       let d = null;
       if (!prompt && userLayers) { try { d = chatDefaults(config.dataDir).get(); } catch { d = null; /* no default */ } }
       if (!mode && d) mode = d.permissionMode || '';
-      // The default auto-compact whenever the launch names no window (a
-      // terminal's never does), whatever its mode; a PC's Claude Code is left
-      // to its own, which may be one without the flag.
-      if (d && !remote) flagList.push(...autocompactArgs(d.autocompact));
+      // No --autocompact since phase 4: the window is Claude Code's own setting
+      // per model (docs/build/redesign-4.md, 2.3).
       if (mode === 'bypassPermissions' && bypassBlocked) mode = '';
       if (mode) flagList.push('--permission-mode', mode);
     }

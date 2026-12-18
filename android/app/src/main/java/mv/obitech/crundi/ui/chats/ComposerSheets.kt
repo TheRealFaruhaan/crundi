@@ -19,6 +19,8 @@ import java.util.Locale
 import mv.obitech.crundi.api.ChatsApi
 import mv.obitech.crundi.api.model.ChatContext
 import mv.obitech.crundi.api.model.ChatModel
+import mv.obitech.crundi.api.model.ChatSettingChange
+import mv.obitech.crundi.api.model.ChatState
 import mv.obitech.crundi.ui.ds.DsBottomSheet
 import mv.obitech.crundi.ui.ds.DsContext
 import mv.obitech.crundi.ui.ds.DsMenu
@@ -131,6 +133,101 @@ object ModelWords {
 
     /** A row's description while the chat works: the choice is sent now and Claude Code takes it for the next request. */
     fun nextTurn(desc: String?, busy: Boolean): String? = if (!busy) desc else if (desc.isNullOrEmpty()) "From the next turn" else "$desc. From the next turn"
+}
+
+/**
+ * The model menu's Auto-compact row on a server with "chat-autocompact-live"
+ * (build spec 4, 3.5, D4): what Claude Code runs the chat with, read from
+ * its context ("Auto" under the model's default, else the size of its
+ * window), a pick sent at once with /autocompact, which makes it Claude
+ * Code's setting for every chat and terminal of that model. An older server
+ * keeps phase 3's row ("From the next start").
+ */
+object AutocompactWords {
+    const val TURN_END = "From the end of this turn"
+    const val OWNER = "Only the owner can change this"
+    const val ENV = "Set on the server by CLAUDE_CODE_AUTO_COMPACT_WINDOW"
+    const val NEXT_MESSAGE = "Compacts on the next message"
+    const val NEXT_START = "From the next start"
+    const val UNSUPPORTED = "This server does not support it"
+    const val ENDED = "This chat has ended"
+
+    /** The row's and its menu's description: "Claude Code's setting for every Opus 5.5 chat". */
+    fun setting(model: String): String = if (model.isEmpty()) "Claude Code's setting for every chat of this model" else "Claude Code's setting for every $model chat"
+
+    /** The sizes' closing line. */
+    fun note(model: String): String =
+        "Applies now, and becomes Claude Code's setting for every " + (if (model.isEmpty()) "chat and terminal of this model" else "$model chat and terminal")
+
+    fun live(info: ComposerInfo): Boolean = info.has(ChatsApi.Caps.AUTOCOMPACT) && info.has(ChatsApi.Caps.AUTOCOMPACT_LIVE)
+
+    /** Why the row cannot be used, or null: the server lacks it, a collaborator, the server's environment variable wins, the chat has ended (the web's acUnavailable, in its order). */
+    fun unavailable(info: ComposerInfo): String? = when {
+        !info.has(ChatsApi.Caps.AUTOCOMPACT) -> UNSUPPORTED
+        !live(info) -> null
+        !info.owner -> OWNER
+        info.context?.source == "env" -> ENV
+        info.ended -> ENDED
+        else -> null
+    }
+
+    /**
+     * What Claude Code runs the chat with: a pick held for the end of the
+     * turn first, then "auto" under the model's default (or Claude Code's experiment), else the window's
+     * size; "" while not known.
+     */
+    fun current(info: ComposerInfo): String {
+        if (info.pendingAutocompact.isNotEmpty()) return info.pendingAutocompact
+        val c = info.context ?: return ""
+        return when {
+            // Claude Code's "experiment" is Auto at a window its own experiment sets (2.8 item 9); the server says model-default for it.
+            c.source == "model-default" || c.source == "experiment" -> "auto"
+            c.max > 0 -> c.max.toString()
+            else -> ""
+        }
+    }
+
+    /** The row's value: "Auto", "300k", or null while not known. */
+    fun value(info: ComposerInfo): String? = current(info).ifEmpty { null }?.let { ModelWords.autocompact(it) }
+
+    /** The row's description: why it is unavailable, "From the end of this turn" while working or a pick waits, else Claude Code's setting. */
+    fun description(info: ComposerInfo, model: String, busy: Boolean): String =
+        unavailable(info) ?: if (busy || info.pendingAutocompact.isNotEmpty()) TURN_END else setting(model)
+
+    /** D13's sizes not over the window, with the chat's own size put in its place when it is not one of them. */
+    fun sizes(window: Long, current: String): List<Long> {
+        val list = ModelWords.sizes(window)
+        val n = current.toLongOrNull()?.takeIf { it > 0 } ?: return list
+        return if (n in list) list else (list + n).sorted()
+    }
+
+    /** "Compacts on the next message" for a size whose point is already under the conversation (the point is the size less Claude Code's buffer); the current size is not a change and says nothing. */
+    fun sizeNote(size: Long, context: ChatContext?): String? {
+        val c = context ?: return null
+        if (c.tokens <= 0) return null
+        val buffer = if (c.max > 0 && c.compactAt in 1 until c.max) c.max - c.compactAt else 0L
+        return if (c.tokens >= size - buffer) NEXT_MESSAGE else null
+    }
+
+    /**
+     * The pick held for the end of the turn: the server's, else this
+     * screen's own "turn-end" answer until the chat's next meta after the
+     * turn (or its exit) moves its autocompactSeq.
+     */
+    fun pending(chat: ChatState, ui: ComposerUi): String = chat.pendingAutocompact.ifEmpty {
+        if (ui.pendingAutocompact.isNotEmpty() && ui.pendingAutocompactSeq == chat.autocompactSeq) ui.pendingAutocompact else ""
+    }
+
+    /** A typed /autocompact held for the turn's end, until its meta (context and autocompact) comes or the chat exits; "" none. */
+    fun held(chat: ChatState, ui: ComposerUi): String =
+        if (ui.held.isNotEmpty() && ui.heldSeq == chat.autocompactSeq) ui.held else ""
+
+    /** The notice after a pick: Claude Code's own reply when it applied, else when it will. */
+    fun answered(r: ChatSettingChange): String = when (r.from) {
+        "turn-end" -> "Auto-compact " + ModelWords.autocompact(r.value) + " from the end of this turn"
+        "now" -> r.said.lineSequence().firstOrNull { it.isNotBlank() }?.trim() ?: ("Auto-compact " + ModelWords.autocompact(r.value))
+        else -> "Auto-compact " + ModelWords.autocompact(r.value) + " from the next start"
+    }
 }
 
 // ─── The menu or the sheet ────────────────────────────────────────────────
@@ -275,8 +372,8 @@ internal fun ModeMenu(expanded: Boolean, info: ComposerInfo, actions: ComposerAc
 /**
  * The model menu: "Now: Opus 5.5, high effort", the plan's models (the
  * current one ticked), then Effort (its levels open in its place), Ultracode
- * (a switch) and Auto-compact ("From the next start"), and what a change
- * costs. While the chat works each says "From the next turn".
+ * (a switch) and Auto-compact (AutocompactWords: live through /autocompact,
+ * or "From the next start" on an older server), and what a change costs. While the chat works each says "From the next turn".
  */
 @Composable
 internal fun ModelMenu(menu: ComposerMenu?, info: ComposerInfo, busy: Boolean, actions: ComposerActions, close: () -> Unit, inPlace: Boolean = false, phone: Boolean = dsPhone()) {
@@ -284,50 +381,85 @@ internal fun ModelMenu(menu: ComposerMenu?, info: ComposerInfo, busy: Boolean, a
     val cur = ModelWords.current(all, info.model, info.modelId)
     val name = ModelWords.name(info.model, info.modelId, info.models)
     val now = ModelWords.now(name, info.effort, info.ultracode)
-    when (menu) {
-        ComposerMenu.Effort -> ComposerChoice(true, close, "Effort", ModelWords.nextTurn(now, busy), inPlace = inPlace, phone = phone) {
-            val levels = cur?.efforts?.ifEmpty { null } ?: ChatsApi.EFFORTS
-            for (e in levels) ChoiceItem(ModelWords.effort(e), { actions.chooseEffort(e); close() }, selected = info.effort == e)
-        }
-        ComposerMenu.Autocompact -> ComposerChoice(true, close, "Auto-compact", "From the next start", inPlace = inPlace, phone = phone) {
-            val window = cur?.window?.takeIf { it > 0 } ?: info.context?.window ?: 0L
-            val chosen = info.autocompact.ifEmpty { info.defaults?.autocompact.orEmpty() }
-            ChoiceItem("Auto", { actions.chooseAutocompact("auto"); close() }, selected = chosen.isEmpty() || chosen == "auto")
-            for (n in ModelWords.sizes(window)) ChoiceItem(DsContext.size(n), { actions.chooseAutocompact(n.toString()); close() }, selected = chosen == n.toString(), monoTitle = true)
-        }
-        ComposerMenu.Model -> ComposerChoice(true, close, "Model", now, note = ModelWords.cost(info.context, info.perTurnEffort), inPlace = inPlace, phone = phone) {
-            for (m in all) ChoiceItem(
-                m.name.ifEmpty { ModelWords.pretty(m.id) }, { actions.chooseModel(m.id); close() },
-                description = ModelWords.nextTurn(m.description.ifEmpty { null }, busy), selected = cur != null && m.id == cur.id,
-            )
-            ChoiceSeparator()
-            val effortOk = info.has(ChatsApi.Caps.EFFORT)
-            ChoiceItem(
-                "Effort", { if (effortOk) actions.composerMenu(ComposerMenu.Effort) },
-                description = if (!effortOk) "This server does not support it" else ModelWords.nextTurn(null, busy),
-                value = if (info.effort.isNotEmpty()) ModelWords.effort(info.effort) else null, chevron = effortOk, unavailable = !effortOk,
-            )
-            val ultraWhy = when {
-                !info.has(ChatsApi.Caps.ULTRACODE) -> "This server does not support it"
-                info.ultracodeAvailable == false -> "Not available on this model"
-                else -> null
+    if (menu !in MODEL_MENUS) return
+    // One sheet or menu for the three (F26/F43): Effort and Auto-compact open in the Model menu's place, each with
+    // "‹ Model" first, as the web's backToModel. The same call keeps a phone's sheet up while its body changes.
+    val live = AutocompactWords.live(info)
+    val (title, description, note) = when (menu) {
+        ComposerMenu.Effort -> Triple("Effort", ModelWords.nextTurn(now, busy), null)
+        ComposerMenu.Autocompact -> if (live) Triple("Auto-compact", AutocompactWords.description(info, name, busy), AnnotatedString(AutocompactWords.note(name)))
+            else Triple("Auto-compact", AutocompactWords.NEXT_START, null)
+        else -> Triple("Model", now, ModelWords.cost(info.context, info.perTurnEffort))
+    }
+    ComposerChoice(true, close, title, description, note = note, inPlace = inPlace, phone = phone) {
+        when (menu) {
+            ComposerMenu.Effort -> {
+                BackToModel(actions)
+                val levels = cur?.efforts?.ifEmpty { null } ?: ChatsApi.EFFORTS
+                for (e in levels) ChoiceItem(ModelWords.effort(e), { actions.chooseEffort(e); close() }, selected = info.effort == e)
             }
-            ChoiceItem(
-                "Ultracode", { if (ultraWhy == null) actions.chooseUltracode(!info.ultracode) },
-                // While working, as the web: "From the next turn" alone.
-                description = ultraWhy ?: if (busy) ModelWords.nextTurn(null, true) else "For big tasks. Not available on older models.",
-                checked = info.ultracode, unavailable = ultraWhy != null,
-            )
-            val acOk = info.has(ChatsApi.Caps.AUTOCOMPACT)
-            ChoiceItem(
-                "Auto-compact", { if (acOk) actions.composerMenu(ComposerMenu.Autocompact) },
-                description = if (acOk) "From the next start" else "This server does not support it",
-                value = ModelWords.autocompact(info.autocompact, info.defaults?.autocompact.orEmpty()), chevron = acOk, unavailable = !acOk,
-            )
+            ComposerMenu.Autocompact -> {
+                BackToModel(actions)
+                val window = cur?.window?.takeIf { it > 0 } ?: info.context?.window ?: 0L
+                if (live) {
+                    val picked = AutocompactWords.current(info)
+                    // The size already in use is no change: the menu just closes (the web's setAutocompactLive).
+                    val pick: (String) -> Unit = { v -> if (v != picked) actions.chooseAutocompact(v); close() }
+                    ChoiceItem("Auto", { pick("auto") }, selected = picked == "auto")
+                    for (n in AutocompactWords.sizes(window, picked)) ChoiceItem(
+                        DsContext.size(n), { pick(n.toString()) },
+                        description = if (picked == n.toString()) null else AutocompactWords.sizeNote(n, info.context), selected = picked == n.toString(), monoTitle = true,
+                    )
+                } else {
+                    val chosen = info.autocompact.ifEmpty { info.defaults?.autocompact.orEmpty() }
+                    ChoiceItem("Auto", { actions.chooseAutocompact("auto"); close() }, selected = chosen.isEmpty() || chosen == "auto")
+                    for (n in ModelWords.sizes(window)) ChoiceItem(DsContext.size(n), { actions.chooseAutocompact(n.toString()); close() }, selected = chosen == n.toString(), monoTitle = true)
+                }
+            }
+            else -> {
+                for (m in all) ChoiceItem(
+                    m.name.ifEmpty { ModelWords.pretty(m.id) }, { actions.chooseModel(m.id); close() },
+                    description = ModelWords.nextTurn(m.description.ifEmpty { null }, busy), selected = cur != null && m.id == cur.id,
+                )
+                ChoiceSeparator()
+                val effortOk = info.has(ChatsApi.Caps.EFFORT)
+                ChoiceItem(
+                    "Effort", { if (effortOk) actions.composerMenu(ComposerMenu.Effort) },
+                    description = if (!effortOk) "This server does not support it" else ModelWords.nextTurn(null, busy),
+                    value = if (info.effort.isNotEmpty()) ModelWords.effort(info.effort) else null, chevron = effortOk, unavailable = !effortOk,
+                )
+                val ultraWhy = when {
+                    !info.has(ChatsApi.Caps.ULTRACODE) -> "This server does not support it"
+                    info.ultracodeAvailable == false -> "Not available on this model"
+                    else -> null
+                }
+                ChoiceItem(
+                    "Ultracode", { if (ultraWhy == null) actions.chooseUltracode(!info.ultracode) },
+                    // While working, as the web: "From the next turn" alone.
+                    description = ultraWhy ?: if (busy) ModelWords.nextTurn(null, true) else "For big tasks. Not available on older models.",
+                    checked = info.ultracode, unavailable = ultraWhy != null,
+                )
+                val acWhy = AutocompactWords.unavailable(info)
+                ChoiceItem(
+                    "Auto-compact", { if (acWhy == null) actions.composerMenu(ComposerMenu.Autocompact) },
+                    description = if (live) AutocompactWords.description(info, name, busy) else acWhy ?: AutocompactWords.NEXT_START,
+                    value = if (live) AutocompactWords.value(info) else ModelWords.autocompact(info.autocompact, info.defaults?.autocompact.orEmpty()),
+                    mono = live && AutocompactWords.current(info).toLongOrNull() != null,
+                    chevron = acWhy == null, unavailable = acWhy != null,
+                )
+            }
         }
-        else -> {}
     }
 }
+
+/** "‹ Model": the way back from Effort or Auto-compact to the Model menu, in its place, then a line (the web's backToModel). */
+@Composable
+private fun BackToModel(actions: ComposerActions) {
+    ChoiceItem(BACK_TO_MODEL, { actions.composerMenu(ComposerMenu.Model) }, icon = "chevron-left", tick = false)
+    ChoiceSeparator()
+}
+
+internal const val BACK_TO_MODEL = "Model"
 
 // ─── Send later (3.5) ─────────────────────────────────────────────────────
 
