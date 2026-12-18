@@ -171,6 +171,12 @@ Fish Audio S2 Pro (5B, free-form tags) and ChatTTS are left out: they are too la
   - CPU, GPU and memory while speaking;
   - how often the expressions land.
 - **Listening:** checked on Crundi's own words (kanban, the project names), the keyterms `stt.js` sends Deepgram today.
+- **Never at development's expense (owner, 18 Dec):**
+  - On a graphics card, a local voice takes some video memory and little processor.
+  - On the processor alone, even Chatterbox-Turbo takes several cores for each reply, competing with builds.
+  - So the local voice is used only on a graphics card, or while the PC is not busy (no build on the shared lock, processor load low). Otherwise that reply goes to Deepgram, without asking.
+  - Nothing is loaded while Cru is silent, and the model is unloaded after a few idle minutes.
+  - The test measures the build slowdown while Cru speaks.
 - **Switching:** a local model replaces Deepgram only if it wins the blind test and starts speaking about as fast. Either way it is a setting, so Deepgram stays available.
 
 ### Prototype first (owner, 18 Dec)
