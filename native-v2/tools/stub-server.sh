@@ -1,6 +1,6 @@
 #!/bin/bash
 # A fresh bare test server whose chats never run the real Claude: it starts
-# native-gpui/tools/test-server.sh <port> --bare with HOME set to a folder
+# native-v2/tools/test-server.sh <port> --bare with HOME set to a folder
 # of its own, where ~/.local/bin/claude is tools/claude-stub.mjs (the server
 # looks there first: src/claude-ui.js resolveClaudeBin). Nothing of the
 # caller's ~/.claude (sign-in, transcripts, settings) is reachable from it.
@@ -18,4 +18,4 @@ chmod +x "$H/.local/bin/claude"
 # The real CLI is not on PATH either (the stub is found first; this keeps a
 # `claude --version` or a terminal pane from reaching the owner's).
 P=$(printf '%s' "$PATH" | tr ':' '\n' | grep -v -e "$HOME/.local/bin" -e '/.claude' | paste -sd:)
-HOME="$H" PATH="$H/.local/bin:$P" exec "$HERE/../../native-gpui/tools/test-server.sh" "$PORT" --bare
+HOME="$H" PATH="$H/.local/bin:$P" exec "$HERE/test-server.sh" "$PORT" --bare

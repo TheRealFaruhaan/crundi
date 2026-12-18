@@ -14,7 +14,7 @@
 // D-Bus: run in a session bus of the run's own (dbus-run-session), never
 // the desktop's, so nothing reaches the person's own tray or notifications.
 //
-//   native-gpui/tools/test-server.sh 4880 --bare
+//   native-v2/tools/test-server.sh 4880 --bare
 //   native-v2/tools/build.sh && native-v2/tools/stage-browser.sh
 //   VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json CRUNDI_TEST_SERVER=http://localhost:4880 CRUNDI_TEST_PORT=4881 \
 //     NATIVE_BIN=$HOME/.cache/crundi-native-target/debug/crundi-v2 \

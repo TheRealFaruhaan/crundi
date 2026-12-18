@@ -31,7 +31,7 @@
 // The browser host must sit beside the app (native-v2/tools/stage-browser.sh).
 // Run under Xvfb and a session bus of the run's own, with a fresh test server:
 //
-//   native-gpui/tools/test-server.sh 4820 --bare
+//   native-v2/tools/test-server.sh 4820 --bare
 //   native-v2/tools/build.sh && native-v2/tools/stage-browser.sh
 //   VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json CRUNDI_TEST_SERVER=http://localhost:4820 CRUNDI_TEST_PORT=4821 \
 //     dbus-run-session -- xvfb-run -a -s "-screen 0 1440x900x24" node native-v2/test/electron.mjs

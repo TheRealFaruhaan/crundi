@@ -244,7 +244,7 @@ blurs first (or waits out the rest).
   `test-support` dev feature): the stores, the hub's batching, the rules.
 - **End-to-end suites** (`native-v2/test/<area>.mjs` on `test/lib.mjs`)
   run **on the Crundi server only**, under Xvfb, against a fresh
-  `native-gpui/tools/test-server.sh <port> --bare` on the run's ports
+  `native-v2/tools/test-server.sh <port> --bare` on the run's ports
   (4880-4889), with the frame meter on (`T.frames`). Never on the owner's
   PC: no window of the app there, no test server, until the Manager says
   the owner said go. Where it is allowed, a suite that starts chats runs

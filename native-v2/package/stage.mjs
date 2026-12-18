@@ -74,7 +74,7 @@ if (win) {
 const version = (args.version || JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')).version).replace(/^v/, '');
 writeFileSync(join(out, 'version'), `${version}\n`);
 
-// CEF next to the host, as native-gpui/scripts/stage-cef.mjs stages it (real copies).
+// CEF next to the host, as native-v2/tools/stage-cef.mjs stages it (real copies).
 const skip = new Set(['include', 'cmake', 'libcef_dll', 'CMakeLists.txt', 'CREDITS.html', 'archive.json', 'README.txt', 'LICENSE.txt',
   // The browser host runs CEF with no_sandbox (browser-host/src/host.rs): no setuid helper.
   'chrome-sandbox']);

@@ -8,7 +8,7 @@ import { writeFileSync, existsSync } from 'node:fs';
 export async function run(T, t) {
   const D = T.D;
   const W = (p) => D(p).wake;
-  const fx = (n) => new URL(`../../../native-gpui/test/fixtures/heycru/${n}.wav`, import.meta.url).pathname;
+  const fx = (n) => new URL(`../fixtures/heycru/${n}.wav`, import.meta.url).pathname;
   const models = !!process.env.CRUNDI_WAKE_MODELS;
   // The owner's voice check needs the speaker model (downloaded with the keyword model, kept only
   // when its checksum matches): without it any voice's "Hey Cru" wakes, as the app says.

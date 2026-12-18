@@ -7,7 +7,7 @@
 //
 //   A test server whose chats never run the real Claude: native-v2/tools/stub-server.sh 4884
 //   (on the PC itself, or on the Crundi server through a forward). Or a bare
-//   one there: native-gpui/tools/test-server.sh 4884 --bare (its chats run Claude)
+//   one there: native-v2/tools/test-server.sh 4884 --bare (its chats run Claude)
 //   (reached from the PC through a forward, e.g. localhost:4884 on the PC)
 //   On the PC:
 //     export CRUNDI_CONFIG_DIR=$(mktemp -d /tmp/crundi-v2-measure-config-XXXXXX)
@@ -120,7 +120,7 @@ const owners = [
 ].map((p) => resolve(p));
 if (owners.includes(resolve(CONFIG)) || (existsSync(CONFIG) && owners.includes(realpathSync(CONFIG)))) die(`Refusing CRUNDI_CONFIG_DIR=${CONFIG}: that is the owner's config.`);
 if (existsSync(CONFIG) && readdirSync(CONFIG).length) die(`Refusing CRUNDI_CONFIG_DIR=${CONFIG}: it is not empty (a fresh folder only).`);
-if (!SERVER) die('Set MEASURE_SERVER to a fresh test server (native-gpui/tools/test-server.sh <port> --bare on the Crundi server, through a forward).');
+if (!SERVER) die('Set MEASURE_SERVER to a fresh test server (native-v2/tools/test-server.sh <port> --bare on the Crundi server, through a forward).');
 mkdirSync(CONFIG, { recursive: true });
 mkdirSync(OUT, { recursive: true });
 let app = null;
@@ -152,7 +152,7 @@ const api = client(SERVER);
 const methods = await api.http('GET', '/api/auth/methods').catch((e) => ({ body: null, text: String(e) }));
 if (!methods.body) finish(2, `No server at ${SERVER}: ${methods.text}`);
 if (methods.body.telegram || methods.body.telegramBotId) finish(2, `Refusing ${SERVER}: it has a Telegram bot configured.`);
-if (!methods.body.setupRequired) finish(2, `${SERVER} must be fresh: native-gpui/tools/test-server.sh <port> --bare`);
+if (!methods.body.setupRequired) finish(2, `${SERVER} must be fresh: native-v2/tools/test-server.sh <port> --bare`);
 const password = 'native-v2-measure-' + Math.random().toString(36).slice(2, 10);
 const setup = await api.http('POST', '/api/auth/setup', { method: 'password', password });
 if (!setup.body?.token) finish(2, 'setup failed: ' + setup.text);

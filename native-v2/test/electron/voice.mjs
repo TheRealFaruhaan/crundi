@@ -2,7 +2,7 @@
 // 'voice-speaker'), with real clicks and keys against the test server's own
 // voice check (onnxruntime-node in its node_modules; without it the section
 // says the check is not available, and only that is checked). The microphone
-// is a WAV of real speech (native-gpui/test/fixtures/heycru, joined), played
+// is a WAV of real speech (test/fixtures/heycru, joined), played
 // through the same recorder and cleaning as a real one (CRUNDI_TEST_MIC_WAV).
 
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 
 /** The fixtures joined (16 kHz mono PCM16): about 8 s of one voice. */
 export function setup(ctx) {
-  const dir = fileURLToPath(new URL('../../../native-gpui/test/fixtures/heycru/', import.meta.url));
+  const dir = fileURLToPath(new URL('../fixtures/heycru/', import.meta.url));
   const names = ['draco-train1', 'draco-train2', 'draco-train3', 'draco-train4', 'draco-train5', 'draco-pos-heycru', 'draco-neg-heyyou'];
   const pcm = [];
   for (const n of names) {

@@ -1,8 +1,9 @@
 # native-v2
 
 Crundi's native PC client v2: the PC client's experience, built for speed
-on GPUI the way Zed is. It replaces `native-gpui/` (which stays untouched
-until it does).
+on GPUI the way Zed is. It replaced `native-gpui/`, the earlier GPUI client,
+which was removed on 18 Dec 2026 (in git history before that; the scripts and
+test fixtures this client used from it now live in `tools/` and `test/fixtures/`).
 
 - `ARCHITECTURE.md`: the rules every crate follows (read first).
 - `AREAS.md`: who owns which crate, how an area plugs in, the shared

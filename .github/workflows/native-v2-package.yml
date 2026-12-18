@@ -72,7 +72,7 @@ jobs:
 
       - name: Fetch CEF
         run: |
-          CEF=$(node native-gpui/scripts/fetch-cef.mjs "$RUNNER_TEMP/cef")
+          CEF=$(node native-v2/tools/fetch-cef.mjs "$RUNNER_TEMP/cef")
           echo "CEF_PATH=$CEF" >> "$GITHUB_ENV"
 
       - name: Build the client and its browser host
@@ -188,7 +188,7 @@ jobs:
 
       - name: Fetch CEF
         run: |
-          CEF=$(node native-gpui/scripts/fetch-cef.mjs "$RUNNER_TEMP/cef")
+          CEF=$(node native-v2/tools/fetch-cef.mjs "$RUNNER_TEMP/cef")
           echo "CEF_PATH=$CEF" >> "$GITHUB_ENV"
 
       - name: Build the client and its browser host

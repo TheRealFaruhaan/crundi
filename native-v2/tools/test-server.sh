@@ -11,7 +11,7 @@
 # and runs the LIVE Telegram bot. test/phase1.mjs and test/phase2.mjs refuse a
 # server that has a bot configured.
 #
-#   native-gpui/tools/test-server.sh [port] [--bare]
+#   native-v2/tools/test-server.sh [port] [--bare]
 #
 #   port     DEV_WEB_PORT, or the first argument; default 8889. In a factory
 #            run, use the run's range (e.g. 4810-4819).

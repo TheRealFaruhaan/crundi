@@ -4,7 +4,7 @@
 // each section in test/operations/<screen>.mjs (run(T, t)). ONLY=services,vault
 // runs some.
 //
-//   native-gpui/tools/test-server.sh 4880 --bare
+//   native-v2/tools/test-server.sh 4880 --bare
 //   native-v2/tools/build.sh
 //   VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json CRUNDI_TEST_SERVER=http://localhost:4880 CRUNDI_TEST_PORT=4881 \
 //     NATIVE_BIN=$HOME/.cache/crundi-native-target/debug/crundi-v2 \

@@ -12,9 +12,9 @@
 //   await T.end();
 //
 // Run on the Crundi server only (never on the owner's PC), under Xvfb, with
-// a FRESH test server from native-gpui/tools/test-server.sh <port> --bare:
+// a FRESH test server from native-v2/tools/test-server.sh <port> --bare:
 //
-//   native-gpui/tools/test-server.sh 4880 --bare
+//   native-v2/tools/test-server.sh 4880 --bare
 //   native-v2/tools/build.sh
 //   VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json CRUNDI_TEST_SERVER=http://localhost:4880 CRUNDI_TEST_PORT=4881 \
 //     NATIVE_BIN=$HOME/.cache/crundi-native-target/debug/crundi-v2 \
@@ -154,7 +154,7 @@ export async function begin(name, { proxy: withProxy = false } = {}) {
   const api = client(SERVER);
   const methods = await api.http('GET', '/api/auth/methods');
   if (methods.body?.telegram || methods.body?.telegramBotId) { console.error(`Refusing ${SERVER}: it has a Telegram bot configured.`); process.exit(2); }
-  if (!methods.body?.setupRequired) { console.error(`${SERVER} needs to be fresh: native-gpui/tools/test-server.sh <port> --bare`); process.exit(2); }
+  if (!methods.body?.setupRequired) { console.error(`${SERVER} needs to be fresh: native-v2/tools/test-server.sh <port> --bare`); process.exit(2); }
   const password = `native-v2-${name}-` + Math.random().toString(36).slice(2, 10);
   const setup = await api.http('POST', '/api/auth/setup', { method: 'password', password });
   if (!setup.body?.token) { console.error('setup failed', setup); process.exit(2); }
