@@ -102,6 +102,18 @@ Claude Duet (out of preview 10 Dec 2026) messages you first, in one thread. It c
 | **2. Helper** (light model, Cru's) | when a route or the lookout sends it work | cheap | Does routine, read-only work for Cru: fetch the CI log and find the failing test, summarise a mail, check whether a service came back. It is never in front of the owner. |
 | **3. Cru** (the large model, the existing brain) | only when the lookout or the helper escalates, or the owner speaks | full | The ultimate decider. It does the real work and gives the owner the result in Cru's thread. `now` also rings (alert_user), `soon` notifies, and `digest` waits for the next brief. |
 
+#### Models, fixed per tier (owner, 18 Dec)
+
+| Tier | Model | Why |
+|---|---|---|
+| Lookout | **Haiku 5.5** | runs most often; only classifies, uses no tools |
+| Helper | **Sonnet 5.5**, only when sent work | uses tools, so it needs the reliability; runs rarely |
+| Cru (the face the owner talks to) | **Opus 5.5 or above, locked** | the ultimate decider; the research says the decider's strength matters most |
+
+- **Cru's model is locked:** Settings › Voice assistant no longer offers Haiku or Sonnet for Cru. Only Opus and anything newer above it are offered. Admin mode's "Sonnet or above" rule (`adminCapable`) becomes "Opus or above" for Cru.
+- **Newer models:** when a newer model arrives, each tier moves up with its family (the next Haiku, Sonnet or Opus), and the ledger shows the effect.
+- **Thinking effort:** stays Cru's own setting.
+
 #### The helper (owner, 18 Dec)
 
 - **Cru controls it:**
@@ -114,7 +126,7 @@ Claude Duet (out of preview 10 Dec 2026) messages you first, in one thread. It c
   - If it is done and confident, Cru is not woken. The entry waits for Cru's next turn.
   - If it escalates, is unsure, or the work needs a decision, Cru is woken with the findings attached.
 - **Cru is the ultimate decider:** the helper cannot approve, send, change, start chats, add routes or call another helper. It reads, checks and drafts, and only Cru acts on that.
-- **Model:** Haiku 5.5 on Cru's API key, not a local model (see the research below).
+- **Model:** Sonnet 5.5 on Cru's API key, run only when a route or the lookout sends it work. It is stronger with tools than Haiku (see the research below), and about 20× Haiku's price, which is fine because it runs far less often than the lookout. A route may be set to Haiku by Cru when the job is trivial ("did the service come back?"); the ledger shows whether that holds up.
 - **Tools:** a small, fixed set, read-only (fetch a URL or log, read a file, read Crundi's state, search), each call checked against its schema before it runs.
 
 #### What the research says (18 Dec)
@@ -269,7 +281,7 @@ Before any of the above is built, build a prototype of the proactive tiers on th
 1. **A tap on Crundi's events:** the same events the SSE stream sends. They feed tier 0, and its digests are kept in a log.
 2. **Sources:** one webhook source and one mailbox (IMAP), alongside Crundi's events.
 3. **The lookout:** Haiku.
-4. **The helper and its routes:** Haiku, read-only. In shadow mode it runs on the same events Cru would have handled, so its answers and confidence can be compared with Cru's.
+4. **The helper and its routes:** Sonnet, read-only. In shadow mode it runs on the same events Cru would have handled, so its answers and confidence can be compared with Cru's.
 5. **The cost ledger** from the first call.
 6. **Shadow mode** first, for a few days:
    - The lookout's and the helper's decisions are logged, and nothing wakes Cru.
