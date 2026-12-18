@@ -4,6 +4,8 @@ Cru sees the PC's screen, points, clicks and types, answers at once, and speaks 
 
 **When:** after the redesign ships, as a later part of the same project as Code mode (`docs/code-mode.md`), not a redesign phase (owner, 18 Dec).
 
+**Reference:** Freefall (owner confirmed, 18 Dec). We write it into the existing Cru by referring to Freefall's code, not by running Freefall. Windows comes first.
+
 **Where:** the PC client (`native-gpui/`, Windows and Linux) and the PC install, which brings the PC client with it. The web and Android do not act on the PC. From the phone, Cru can still be asked to do something on the PC, which then needs the approvals below.
 
 ## What exists already
@@ -80,7 +82,7 @@ What makes them feel instant is not one fast model but layers, each skipping the
 - **Coding work:** Cru hands coding to a Claude chat rather than typing into editors, and with Code mode it points inside the editor.
 
 ### How it is built
-- **The bridge:** Freefall's Windows and Linux backends go in as their own crate in `native-gpui`, with the MIT licence and NOTICE kept.
+- **The bridge:** a crate of its own in `native-gpui`, written by referring to Freefall's Windows and Linux backends (preview quality, so read and tested rather than trusted). Its MIT licence and NOTICE are kept wherever code is taken.
 - **No second brain process:**
   - the planner is Cru's existing brain;
   - the gate and command lines (Freefall's Rust `brain/gate` and `brain/lines`) run in the PC client.
@@ -92,7 +94,6 @@ What makes them feel instant is not one fast model but layers, each skipping the
   - builds on the shared lock with memory limits.
 
 ## Open questions
-- Does "Dive Makeup" in the request mean Freefall? This document assumes it does. The other clones are covered too.
 - Should Live (Gemini or OpenAI realtime) be offered at all, given that everything else is Claude and Deepgram?
 - Should speech to text stay on Deepgram, or should a local model (Whisper or Parakeet) run on the PC for the reflex path?
 - Should Background, rather than Guide, be the default mode once trusted?
