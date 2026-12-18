@@ -412,6 +412,14 @@
   .cru-name { font-weight: 500; }
   .cru { left: 10px; right: auto; }
   @media (max-width: 640px) { .cru { left: 0; right: 0; } .dockb { display: none; } .wchip { display: none !important; } }
+  /* Phone (owner, 18 Dec): a floating Back button top left takes you out of the full-screen Cru; the X goes. */
+  .cru-back { display: none; }
+  @media (max-width: 640px) {
+    .cru-back { display: grid; place-items: center; position: absolute; z-index: 2; top: 10px; left: 10px; width: 40px; height: 40px; border-radius: 999px; background: var(--bg2); border: 1px solid var(--line-2); color: var(--t1); box-shadow: 0 6px 20px rgba(0,0,0,.45); }
+    .cru-back .ic { width: 18px; height: 18px; }
+    .cru-top { padding-left: 62px; padding-top: 18px; }
+    .cru-x { display: none; }
+  }
 
   .pill, .ph .busy, .keys { white-space: nowrap; }
   .panel { container-type: inline-size; }
@@ -578,6 +586,7 @@
   <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7L20 8.5"/><path d="M20 3v5.5h-5.5"/></symbol>
   <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 17v5M9 3h6l-1 6 3 3v2H7v-2l3-3z"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></symbol>
   <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
@@ -935,12 +944,13 @@
   </section>
   <div class="splitter" title="Drag to resize"></div>
   <section class="cru" aria-label="Cru">
+    <button class="cru-back" title="Back" aria-label="Back"><svg class="ic"><use href="#i-arrow-left"/></svg></button>
     <div class="cru-top"><img src="logo-head.svg" alt="" width="20" height="20"><span class="cru-name">Cru</span><span class="cru-state"><i></i>Listening</span>
       <span class="sp"></span>
       <button class="ib" title="Admin mode is on"><svg class="ic"><use href="#i-shield"/></svg></button>
       <button class="ib dockb" title="Dock as a side panel"><svg class="ic d1"><use href="#i-dock"/></svg><svg class="ic d2"><use href="#i-float"/></svg></button>
       <button class="ib" title="More"><svg class="ic"><use href="#i-more"/></svg></button>
-      <button class="ib" title="Close (Esc)"><svg class="ic"><use href="#i-x"/></svg></button>
+      <button class="ib cru-x" title="Close (Esc)"><svg class="ic"><use href="#i-x"/></svg></button>
     </div>
     <div class="cru-field"><svg id="cruField" viewBox="0 0 400 300" preserveAspectRatio="xMidYMid meet"></svg></div>
     <div class="cru-log">

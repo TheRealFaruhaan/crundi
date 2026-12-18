@@ -70,10 +70,11 @@ The Crundi robot is the logo and is Cru: the same mark names the product, opens 
 | --- | --- | --- | --- |
 | Floating | Drops from the mark, under the top bar on the left | 400 × 600, radius 16, the one large shadow | Header, the field, what was heard, Cru's reply, the hint, the bottom bar |
 | Side panel | Docked on the right like the browser drawer; the workbench gives up the width | 380 wide, full height under the top bar, `--bg1`, hairline left border | Header, a smaller field (300 high), then the conversation as messages with tool rows |
-| Phone | Full screen | Whole viewport | As floating, reply text 17 |
+| Phone | Full screen | Whole viewport | As floating, reply text 17; a floating Back button top left in place of close |
 
 - A dock button in Cru's header switches floating and side panel; its icon swaps between "dock" and "float". Remembered per device. No side panel on the phone.
 - Header, in order: mark, "Cru", state (dot + word), then admin shield (when on), dock, "…" menu (Chat view, Cru's voice off, Compact), close.
+- **Phone: a floating Back button** (owner, 18 Dec): a round 40 button top left, 10 from the edges, `--bg2` with a `--line-2` hairline and a small shadow, `arrow-left` 18 in `--t1`, over the field. It leaves Cru the way close does (and as the system Back gesture does on Android); the header's close goes on the phone, and the header starts after the button. Same on the compact chat page and Android.
 - **Side panels sit side by side, never stacked.** With Cru docked and the browser drawer open, each keeps its own full-height column on the right: workbench, browser drawer (480 default), Cru (380) at the window's edge. A 6 px splitter resizes them. The workbench gives up the width and drops panels it cannot fit (they stay in the open-panels list) rather than squeezing them under about 360 each. Under about 1280 wide, opening a second side panel turns the first one floating.
 
 ### Cru is the one place with full colour
