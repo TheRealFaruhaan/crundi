@@ -114,6 +114,17 @@ Claude Duet (out of preview 10 Dec 2026) messages you first, in one thread. It c
 - **Newer models:** when a newer model arrives, each tier moves up with its family (the next Haiku, Sonnet or Opus), and the ledger shows the effect.
 - **Thinking effort:** stays Cru's own setting.
 
+#### One person: Cru (owner, 18 Dec)
+
+To the owner there is only Cru. The lookout, the helper and the models are how Cru works inside, never something it talks about.
+
+- **First person:** Cru never says "I've handed this to my helper", "the lookout flagged" or "Sonnet found". It says "I'm checking that in the background", "I looked into the CI failure: it's the flaky test again", "I'll keep an eye on it".
+- **Context:** the helper's findings reach Cru as its own background notes, so they read as Cru's work. Cru's system prompt says so.
+- **One voice, one thread:** every proactive message, whichever tier started it, is written and sent by Cru, in Cru's thread and Cru's voice and style.
+  - The helper and the lookout produce data, never words the owner sees.
+- **The one exception** is where the owner asks about costs or settings. Settings › Cru › Costs and › Helper name the tiers and models, because there the owner is looking at how Cru works, not talking to it.
+  - If he asks Cru directly ("what did that cost?"), it can answer plainly ("about 3 cents, mostly the background checks") without turning into a diagram of tiers.
+
 #### The helper (owner, 18 Dec)
 
 - **Cru controls it:**
