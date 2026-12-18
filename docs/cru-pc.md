@@ -131,7 +131,7 @@ The owner asked for the research, not his word. It supports the shape above, and
 4. **Small local models are unreliable with tools.**
    - Tool-call failures were the main problem for small open models. A 14B model reached 96.6% success, and 32B matched GPT-4.1 (*When Agents Fail to Act*, 2026).
    - A model that fits on this server or a typical PC is well under that.
-   - So the helper is Haiku, and a local model is tried only for the lookout, which classifies and calls no tools.
+   - So the helper is Haiku.
 5. **Proactive assistants are noisy at first.**
    - Even a model fine-tuned for it raised unwanted suggestions about half the time, and filtering more cut false alarms but missed far more real needs (ProactiveBench, 2024).
    - PRISM (2026) reduced false alarms by 22.78% by intervening only when the estimated chance of the owner wanting it clears a threshold set by the cost of a miss versus an interruption. The costly step runs only near that line.
@@ -147,7 +147,7 @@ Today Crundi keeps only month totals for Cru (`voice/settings.js`: Claude dollar
 
 - **Every call** is in the ledger, with no sampling:
   - the lookout's, the helper's, Cru's (proactive and spoken turns), Deepgram listening and Aura speaking;
-  - local models too, at $0 but with their time, so it shows what moved off the bill.
+  - local speech too (if it is ever used), at $0 but with its time, so it shows what moved off the bill.
 - **Settings › Cru › Costs** answers "where did it go" at a glance:
   - by day, by tier, by source, by route and by model;
   - the most expensive events and routes;
@@ -166,8 +166,12 @@ Today Crundi keeps only month totals for Cru (`voice/settings.js`: Claude dollar
   - Cru's notes about the owner: what he cares about, what he has dismissed before.
   - With Cru on the PC: the active app and window title, and text from the accessibility tree ("an error dialog says …"), produced by cheap local checks.
 - **Which small model for the lookout:** Haiku 5.5 on Cru's API key is the default, at about $0.10 per million input tokens with the prompt cached. It is metered, so it does not eat the subscription's limits the way Duet does.
-  - A local model is tried next to it in the prototype (for example a small Qwen through llama.cpp). The server (6 cores, no GPU, about 4 GB free) can only take a tiny one.
-  - Pick by the prototype's numbers, not by guess.
+  - **No local model for the lookout (owner, 18 Dec).** It runs often, so on this server (6 cores, no GPU, about 4 GB free) a local model would take processor and memory from builds every few minutes, all day.
+  - Haiku costs almost nothing here. Take a digest of about 2,000 tokens, mostly the cached prompt, and a 60-token answer:
+    - at 200 checks a day, that is about 2 cents a day, under $1 a month;
+    - even at 1,000 checks a day it stays around $3 a month.
+  - Tier 0's rules are the only thing that runs on the machine for every event, and they are plain code.
+  - The ledger shows the real figure, and the daily cap holds it.
 - **It learns from the owner:** each proactive message has Useful, Not now and Stop these. These answers set the lookout's thresholds per source, go to it as examples, and go to `wakeups.js` as cooldowns. Cru's daily reflection (`reflect.js`) tunes what it watches and its helper routes.
 - **Rules that stay:**
   - Routine steps happen without asking: reading, searching, checking, drafting.
@@ -264,7 +268,7 @@ Before any of the above is built, build a prototype of the proactive tiers on th
 
 1. **A tap on Crundi's events:** the same events the SSE stream sends. They feed tier 0, and its digests are kept in a log.
 2. **Sources:** one webhook source and one mailbox (IMAP), alongside Crundi's events.
-3. **The lookout:** Haiku, plus one local model, run side by side on the same digests.
+3. **The lookout:** Haiku.
 4. **The helper and its routes:** Haiku, read-only. In shadow mode it runs on the same events Cru would have handled, so its answers and confidence can be compared with Cru's.
 5. **The cost ledger** from the first call.
 6. **Shadow mode** first, for a few days:
