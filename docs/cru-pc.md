@@ -114,7 +114,29 @@ Claude Duet (out of preview 10 Dec 2026) messages you first, in one thread. It c
 - **Newer models:** when a newer model arrives, each tier moves up with its family (the next Haiku, Sonnet or Opus), and the ledger shows the effect.
 - **Thinking effort:** stays Cru's own setting.
 
-**Settings and sessions, per tier (checked against the API docs, 18 Dec):**
+#### Claude Code by default, not the API (owner, 18 Dec)
+
+Every tier runs on the owner's own Claude Code (`claude -p` over stream-json, as `voice/agent-cli.js` already does for Cru). It is paid by the subscription, with no API key needed. The API brain stays as an option in Settings. Today the default is `api` (`voice/settings.js`), so this flips it.
+
+- **Each tier is its own Claude Code process,** set up the way `agent-cli.js` sets up Cru:
+  - its own system prompt, `--model` and `--effort`;
+  - `--tools ''`, plus only that tier's MCP tools (none for the lookout; the read-only set for the helper);
+  - `--setting-sources ''`, `--strict-mcp-config`, and the API key removed from its environment so the subscription pays.
+- **Lookout (Haiku, `--effort low`):** a warm process, so a check never waits for Claude Code to start.
+  - Each check is a new turn. The prompt cache keeps the repeated start of the conversation cheap.
+  - The session is recycled every N checks, or when its context passes a small size, and the new one starts from the same prompt. This keeps it close to "a fresh call on a cached prefix" without a cold start each time.
+  - It runs with `--no-session-persistence`.
+  - Thinking off as well, if the CLI allows it for Haiku; otherwise low effort is the lever.
+- **Helper (Sonnet, `--effort low` or `medium`):** a new process per job (`--no-session-persistence`), stopped when the job ends.
+- **Cru:** as today, one resumed session that compacts itself.
+- **The cost is a share of the plan's limits, not dollars.** The background tiers draw on the same 5-hour and weekly windows as the owner's chats and factories. So:
+  - **Recorded per call:** the ledger keeps each call's tokens, Claude Code's API-equivalent figure (`total_cost_usd`, already read per turn in `agent-cli.js`) and the usage-window reading (`rate_limit_event`, `usage.js`).
+  - **What Costs shows:** what share of each window Cru used, by tier, source and route, with the dollar figure beside it for scale.
+  - **Development comes first:** the lookout and the helper pause when a usage window passes a threshold set in Settings (for example 70% of the 5-hour window). Events then wait for Cru's next turn.
+  - **Cru itself is not paused,** because the owner talks to it. It just knows the window is high.
+  - **Checking against Anthropic:** the Admin-key cost report applies only on the API brain.
+
+**Settings and sessions, per tier (checked against the API docs, 18 Dec; on the Claude Code brain the same choices are made through its flags, as above):**
 
 | Tier | Settings | Session |
 |---|---|---|
