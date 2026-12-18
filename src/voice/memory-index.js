@@ -84,7 +84,7 @@ export function fuse(lists, k = RRF_K) {
  * @param {object} [o.embedder] createEmbedder(); tests pass a fake
  */
 /** A remembered turn ("Owner: …" or "Owner (<device>): …", then "\nCru: …\n<detail>") as its parts. */
-export function splitTurn({ id, at, text, media = null, updates = null }) {
+export function splitTurn({ id, at, text, media = null, updates = null, workings = null }) {
   const s = String(text || '');
   // A reply with no words (only what it showed) is kept as "…\nCru:", its space trimmed off.
   let cut = s.indexOf('\nCru: ');
@@ -105,7 +105,10 @@ export function splitTurn({ id, at, text, media = null, updates = null }) {
   // What Cru said during the turn, before its reply (say-now.js): each its own message.
   let said2 = null;
   if (updates) { try { const j = JSON.parse(String(updates)); if (Array.isArray(j) && j.length) said2 = j.map((u) => String((u && u.speak) || u || '').trim()).filter(Boolean); } catch { /* unreadable: left out */ } }
-  return { id: Number(id), at: Number(at), said: report ? '' : said, speak, show, report, ...(from ? { device: from[1] } : {}), ...(shown ? { media: shown } : {}), ...(said2 && said2.length ? { updates: said2 } : {}) };
+  // The turn's steps (capability 'cru-workings'), when it took any.
+  let steps = null;
+  if (workings) { try { const j = JSON.parse(String(workings)); if (Array.isArray(j) && j.length) steps = j; } catch { /* unreadable: left out */ } }
+  return { id: Number(id), at: Number(at), said: report ? '' : said, speak, show, report, ...(from ? { device: from[1] } : {}), ...(shown ? { media: shown } : {}), ...(said2 && said2.length ? { updates: said2 } : {}), ...(steps ? { workings: steps } : {}) };
 }
 
 export function createMemoryIndex({ dir, embedder } = {}) {
@@ -122,6 +125,8 @@ export function createMemoryIndex({ dir, embedder } = {}) {
   try { db.exec('ALTER TABLE entries ADD COLUMN media TEXT'); } catch { /* already there */ }
   // What Cru said during a turn, before its reply (say-now.js), as JSON: added later still.
   try { db.exec('ALTER TABLE entries ADD COLUMN updates TEXT'); } catch { /* already there */ }
+  // A turn's steps (tool calls and their results, capability 'cru-workings'), as JSON: phase 5.
+  try { db.exec('ALTER TABLE entries ADD COLUMN workings TEXT'); } catch { /* already there */ }
   const emb = embedder || createEmbedder({ cacheDir: join(dir, 'models') });
   const queue = [];
   let draining = false;
@@ -144,13 +149,14 @@ export function createMemoryIndex({ dir, embedder } = {}) {
    * Remember something. kind: 'turn' | 'summary' | 'note'. ref: for notes,
    * the file path (an edit replaces the old entry).
    */
-  function add(kind, text, { ref = null, project = null, at = Date.now(), media = null, updates = null } = {}) {
+  function add(kind, text, { ref = null, project = null, at = Date.now(), media = null, updates = null, workings = null } = {}) {
     const t = String(text || '').trim();
     if (ref) db.prepare('DELETE FROM entries WHERE kind = ? AND ref = ?').run(kind, ref);
     if (!t) return null;
     const m = Array.isArray(media) && media.length ? JSON.stringify(media) : null;
     const u = Array.isArray(updates) && updates.length ? JSON.stringify(updates.map((x) => ({ speak: String((x && x.speak) || x || '').slice(0, 1000) }))) : null;
-    const r = db.prepare('INSERT INTO entries (kind, ref, at, project, text, media, updates) VALUES (?, ?, ?, ?, ?, ?, ?)').run(kind, ref, at, project, t.slice(0, 8000), m, u);
+    const w = Array.isArray(workings) && workings.length ? JSON.stringify(workings.slice(0, 41).map((x) => ({ tool: String((x && x.tool) || '').slice(0, 80), what: String((x && x.what) || '').slice(0, 200), ok: !(x && x.ok === false), result: String((x && x.result) || '').slice(0, 400), ms: Math.max(0, Number(x && x.ms) || 0) }))) : null;
+    const r = db.prepare('INSERT INTO entries (kind, ref, at, project, text, media, updates, workings) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(kind, ref, at, project, t.slice(0, 8000), m, u, w);
     const id = Number(r.lastInsertRowid);
     queue.push({ id, text: t.slice(0, 2000) });
     drain().catch(() => {});
@@ -192,8 +198,8 @@ export function createMemoryIndex({ dir, embedder } = {}) {
     turns({ before = 0, limit = 50 } = {}) {
       const n = Math.max(1, Math.min(200, Number(limit) || 50));
       const rows = before > 0
-        ? db.prepare("SELECT id, at, text, media, updates FROM entries WHERE kind = 'turn' AND at < ? ORDER BY at DESC, id DESC LIMIT ?").all(Number(before), n)
-        : db.prepare("SELECT id, at, text, media, updates FROM entries WHERE kind = 'turn' ORDER BY at DESC, id DESC LIMIT ?").all(n);
+        ? db.prepare("SELECT id, at, text, media, updates, workings FROM entries WHERE kind = 'turn' AND at < ? ORDER BY at DESC, id DESC LIMIT ?").all(Number(before), n)
+        : db.prepare("SELECT id, at, text, media, updates, workings FROM entries WHERE kind = 'turn' ORDER BY at DESC, id DESC LIMIT ?").all(n);
       return rows.map(splitTurn);
     },
     async settle() { await drain(); },

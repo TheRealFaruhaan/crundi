@@ -150,9 +150,6 @@ import mv.obitech.crundi.ui.ds.DsStatusDot
 import mv.obitech.crundi.ui.ds.dsPlanStatus
 import mv.obitech.crundi.ui.ds.dsProjectLetters
 import mv.obitech.crundi.ui.icons.CrundiIcon
-import mv.obitech.crundi.ui.mini.MiniChat
-import mv.obitech.crundi.ui.mini.miniActivity
-import mv.obitech.crundi.ui.mini.miniTarget
 import mv.obitech.crundi.ui.nav.LocalNavigator
 import mv.obitech.crundi.ui.panels.WithPanelDock
 import mv.obitech.crundi.ui.planning.FactoryRoutes
@@ -305,7 +302,7 @@ internal fun ColumnScope.ChatLog(
                     }
                 }
             }
-            if (act != null) item(key = "~activity") { LogItem(Modifier.padding(top = DsChatLog.Gap).miniTarget(c.id, "activity")) { ActivityRow(act) } }
+            if (act != null) item(key = "~activity") { LogItem(Modifier.padding(top = DsChatLog.Gap)) { ActivityRow(act) } }
             if (c.exited) item(key = "~ended") { LogItem(Modifier.padding(top = DsChatLog.Gap)) { NoticeRow(endedWords(c.exitCode)) } }
             footer()
         }
@@ -457,7 +454,7 @@ internal fun DockedPanels(on: Boolean, chatId: String, content: @Composable () -
  * under it is the chat's own ground (owner, issues 4b and 11).
  */
 @Composable
-internal fun SuggestionBubble(text: String, onSend: () -> Unit, onDismiss: () -> Unit, mini: Modifier = Modifier) {
+internal fun SuggestionBubble(text: String, onSend: () -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
     val press = remember { MutableInteractionSource() }
     val pressed by press.collectIsPressedAsState()
     // The web's .cc-sug-row: the caption 2 over the chip, both at the right.
@@ -466,7 +463,7 @@ internal fun SuggestionBubble(text: String, onSend: () -> Unit, onDismiss: () ->
         // The web's .cc-sug: padding 8 32 8 12, the text in the chat's own size (follows Aa; 15 on the phone),
         // the x at the top right, 4 in from the edge (5 from the outside, over the hairline).
         Box(
-            mini.clip(DsChatLog.SugShape)
+            modifier.clip(DsChatLog.SugShape)
                 .background(if (pressed) DsColors.Bg3 else DsColors.Bg2, DsChatLog.SugShape)
                 .border(DsDimens.Hairline, DsColors.Line, DsChatLog.SugShape)
                 .clickable(interactionSource = press, indication = null, onClickLabel = "Send it", onClick = onSend),

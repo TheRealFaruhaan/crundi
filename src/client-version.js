@@ -538,6 +538,14 @@ export const CAPABILITIES = Object.freeze([
   // knows that chat; absent otherwise. Settings › Homepool shows it in place
   // of the chat's id; an older server has no chatTitle and the id stays.
   'homepool-chat-title',
+  // Cru's workings (phase 5, C2): each turn's steps (tool calls and their
+  // results) are kept with it. POST /api/voice/turn answers workings: [{ tool,
+  // what, ok, result, ms }] (result the first 400 characters; at most 40,
+  // then "and N more"); GET /api/voice/history's turns carry workings when
+  // they took steps; SSE 'voice-step' { requestId, i, tool, what } when a step
+  // starts and { requestId, i, ok, ms } when it ends, to the owner's pages.
+  // An older server sends none of these, and Cru shows no Workings rows.
+  'cru-workings',
 ]);
 
 const KINDS = new Set(Object.keys(MIN_CLIENT));

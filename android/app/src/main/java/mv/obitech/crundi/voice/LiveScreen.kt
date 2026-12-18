@@ -65,8 +65,11 @@ import mv.obitech.crundi.api.KidStatus
 import mv.obitech.crundi.api.LiveScreen
 import mv.obitech.crundi.api.ScreenBlock
 import mv.obitech.crundi.api.ScreenFilter
-import mv.obitech.crundi.ui.components.ButtonKind
-import mv.obitech.crundi.ui.components.CrundiButton
+import mv.obitech.crundi.ui.ds.DsButton
+import mv.obitech.crundi.ui.ds.DsButtonVariant
+import mv.obitech.crundi.ui.theme.DsColors
+import mv.obitech.crundi.ui.theme.DsDimens
+import mv.obitech.crundi.ui.theme.DsType
 import mv.obitech.crundi.ui.components.CrundiIconButton
 import mv.obitech.crundi.ui.icons.CrundiIcon
 import mv.obitech.crundi.ui.theme.CrundiColors
@@ -98,20 +101,20 @@ fun LivePanel(
     val showBody = !(chat && folded)
     Column(modifier.padding(top = 8.dp)) {
         if (!full) Row(Modifier.fillMaxWidth().padding(start = 2.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            CrundiIcon("panel", size = 14.dp, tint = CrundiColors.AccentHover)
+            mv.obitech.crundi.ui.ds.DsIcon("panel", size = mv.obitech.crundi.ui.theme.DsDimens.IconRow, tint = mv.obitech.crundi.ui.theme.DsColors.T3)
             Text(
                 screen.title.ifEmpty { "Cru's screen" },
-                style = CrundiType.Body.copy(fontWeight = FontWeight.SemiBold, color = CrundiColors.TextPrimary),
+                style = mv.obitech.crundi.ui.theme.DsType.Label,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 6.dp),
             )
-            if (chat) CrundiIconButton(if (folded) "chevron-down" else "chevron-up", { folded = !folded }, contentDescription = if (folded) "Show the live screen" else "Fold the live screen", size = 15.dp, touch = 34.dp)
+            if (chat) mv.obitech.crundi.ui.ds.DsIconButton(if (folded) "chevron-down" else "chevron-up", if (folded) "Show the live screen" else "Fold the live screen", { folded = !folded })
             // Back to the full view (once the owner left it with Normal view); not for a video, not in kid mode.
-            if (closable && screen.video == null && !screen.kid) CrundiIconButton("maximize", actions.onFull, contentDescription = "Full view", size = 15.dp, touch = 34.dp)
-            if (closable) CrundiIconButton("x", actions.onClose, contentDescription = "Close the live screen", size = 15.dp, touch = 34.dp)
+            if (closable && screen.video == null && !screen.kid) mv.obitech.crundi.ui.ds.DsIconButton("maximize", "Full view", actions.onFull)
+            if (closable) mv.obitech.crundi.ui.ds.DsIconButton("x", "Close the live screen", actions.onClose)
         }
         if (!showBody) return@Column
-        val shape = RoundedCornerShape(14.dp)
-        val box = Modifier.fillMaxWidth().clip(shape).background(CrundiColors.BgCard).border(1.dp, CrundiColors.Border, shape)
+        val shape = mv.obitech.crundi.ui.theme.DsDimens.ShapeCard
+        val box = Modifier.fillMaxWidth().clip(shape).background(mv.obitech.crundi.ui.theme.DsColors.Bg2).border(1.dp, mv.obitech.crundi.ui.theme.DsColors.Line, shape)
         if (screen.framed) {
             Column((if (full) Modifier.fillMaxWidth() else box).then(if (chat) Modifier.height(300.dp) else Modifier.weight(1f, fill = true).heightIn(min = 220.dp))) {
                 // A page with blocks too: the blocks above the frame.
@@ -405,19 +408,22 @@ fun kidLine(kid: KidStatus, now: Long): String =
         if (kid.paused) "paused" else null,
     ).joinToString(" · ")
 
-/** Pause or Resume, Add 15 min, End kid mode (asks once more first). */
+/**
+ * Pause or Resume, Add 15 min, End kid mode (asks once more first): the design system's buttons, End kid mode
+ * its danger button (--bg2, a --bad label and icon, never a red fill; UAT F72).
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun KidButtons(kid: KidStatus, confirmEnd: Boolean, onConfirm: (Boolean) -> Unit, onKid: (String) -> Unit) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(DsDimens.S2), verticalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
         if (confirmEnd) {
-            Text("End kid mode on the kid screen now?", style = CrundiType.Small.copy(color = CrundiColors.TextPrimary), modifier = Modifier.align(Alignment.CenterVertically))
-            CrundiButton("End kid mode", { onConfirm(false); onKid("end") }, kind = ButtonKind.Danger, icon = "stop")
-            CrundiButton("Cancel", { onConfirm(false) }, kind = ButtonKind.Ghost)
+            Text("End kid mode on the kid screen now?", style = DsType.Meta.copy(color = DsColors.T1), modifier = Modifier.align(Alignment.CenterVertically))
+            DsButton("End kid mode", { onConfirm(false); onKid("end") }, variant = DsButtonVariant.Danger, icon = "stop")
+            DsButton("Cancel", { onConfirm(false) }, variant = DsButtonVariant.Ghost)
         } else {
-            CrundiButton(if (kid.paused) "Resume" else "Pause", { onKid(if (kid.paused) "resume" else "pause") }, icon = if (kid.paused) "play" else "pause")
-            CrundiButton("Add 15 min", { onKid("time") }, icon = "clock")
-            CrundiButton("End kid mode", { onConfirm(true) }, kind = ButtonKind.Danger)
+            DsButton(if (kid.paused) "Resume" else "Pause", { onKid(if (kid.paused) "resume" else "pause") }, icon = if (kid.paused) "play" else "pause")
+            DsButton("Add 15 min", { onKid("time") }, icon = "clock")
+            DsButton("End kid mode", { onConfirm(true) }, variant = DsButtonVariant.Danger, icon = "stop")
         }
     }
 }

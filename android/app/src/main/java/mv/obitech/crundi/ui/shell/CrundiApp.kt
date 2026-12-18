@@ -6,6 +6,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
@@ -32,6 +33,7 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -57,7 +59,6 @@ import mv.obitech.crundi.ui.components.CrundiDialog
 import mv.obitech.crundi.ui.components.CrundiTextField
 import mv.obitech.crundi.ui.components.errorText
 import mv.obitech.crundi.ui.inbox.inboxGraph
-import mv.obitech.crundi.ui.mini.MiniStage
 import mv.obitech.crundi.ui.nav.LocalNavigator
 import mv.obitech.crundi.ui.nav.Navigator
 import mv.obitech.crundi.ui.nav.Routes
@@ -76,7 +77,12 @@ import mv.obitech.crundi.ui.workbench.LocalWorkbenchStore
 import mv.obitech.crundi.ui.workbench.rememberWorkbench
 import mv.obitech.crundi.ui.workbench.workbenchGraph
 import mv.obitech.crundi.ui.workspace.workspaceGraph
+import mv.obitech.crundi.voice.CruAsks
+import mv.obitech.crundi.voice.CruForms
+import mv.obitech.crundi.voice.CruShell
 import mv.obitech.crundi.voice.CruUnread
+import mv.obitech.crundi.voice.rememberCruBody
+import mv.obitech.crundi.voice.rememberCruHost
 import mv.obitech.crundi.voice.KidCardRoute
 import mv.obitech.crundi.voice.PhoneActionsRoute
 import mv.obitech.crundi.voice.VoiceActivity
@@ -106,6 +112,9 @@ fun CrundiApp(
     approvalsOpenAtStart: Boolean = false,
     usageOpenAtStart: Boolean = false,
     jumpOpenAtStart: Boolean = false,
+    /** Cru open in the app at the start (screenshot tests, a tablet), and docked or not (null: this device's choice). */
+    cruOpenAtStart: Boolean = false,
+    cruDockAtStart: Boolean? = null,
 ) {
     var usageOpen by remember { mutableStateOf(usageOpenAtStart) }
     // A link to Usage opens the meters sheet, the one usage view (F342).
@@ -137,6 +146,14 @@ fun CrundiApp(
 
     val atRoot = route == null || Routes.isAreaRoot(route)
     val ctx = LocalContext.current
+    // Cru in the app on a tablet (O2, CruHost): one screen, moved between the floating and docked frames. A phone
+    // opens the full-screen VoiceActivity, as before.
+    val cru = rememberCruHost(open = cruOpenAtStart, dock = cruDockAtStart)
+    val cruBody = rememberCruBody(cru, services.api)
+    val phone = LocalConfiguration.current.screenWidthDp < CruForms.PHONE_BELOW
+    // Cru's report tapped (a notification) while this tablet window is in front: Cru's own form here (MainActivity).
+    val asked by CruAsks.asked.collectAsStateWithLifecycle()
+    LaunchedEffect(asked, phone) { if (asked && !phone && CruAsks.take()) cru.show() }
     var lastBack by remember { mutableLongStateOf(0L) }
     // Back with the keyboard up closes the keyboard (KeyboardBackCloses).
     KeyboardBackCloses()
@@ -160,8 +177,7 @@ fun CrundiApp(
 
     val openTab: (ShellTab) -> Unit = { t -> if (t.area != null) navigator.area(t.area) else navigator.to(t.target) }
 
-    // Mini's stage: one layer over the whole app, where the robot walks (ui.mini).
-    MiniStage(
+    Box(
         // Ctrl K on a hardware keyboard opens the jump list from anywhere (3.9).
         Modifier.fillMaxSize().onPreviewKeyEvent { e ->
             if (e.type == KeyEventType.KeyDown && e.key == Key.K && (e.isCtrlPressed || e.isMetaPressed)) { jumpOpen = true; true } else false
@@ -182,7 +198,7 @@ fun CrundiApp(
                 onUsage = { usageOpen = true },
                 // The mark opens Cru when the server has the voice assistant (or before its capabilities are known).
                 onVoice = if (data.capabilities.isEmpty() || VoiceApi.CAPABILITY in data.capabilities) {
-                    { ctx.startActivity(Intent(ctx, VoiceActivity::class.java)) }
+                    { if (phone) ctx.startActivity(Intent(ctx, VoiceActivity::class.java)) else cru.toggle() }
                 } else null,
                 onChip = { chipOpen = it; panelsOpen = true },
                 onAddProject = { addingProject = true },
@@ -222,6 +238,7 @@ fun CrundiApp(
                 if (approvalsOpen && atRoot) ApprovalsDropdownRoute { approvalsOpen = false }
             },
             modifier = modifier,
+            cru = if (data.capabilities.isEmpty() || VoiceApi.CAPABILITY in data.capabilities) CruShell(cru, data.usage, cruBody) else null,
         ) {
             NavHost(navController = nav, startDestination = Area.Workbench.key) {
                 workbenchGraph(onAddProject = { addingProject = true })

@@ -258,10 +258,8 @@ ok(has(fnBody('renderUsageChart'), 'setHours(0, 0, 0, 0)', 'Math.ceil(48 / dayPx
 ok(!/blur\(/.test(src.slice(src.indexOf('/* Parked pane (phase 4'), src.indexOf('/* A divider next to a pinned pane'))) && src.includes('<div class="pk-view ds-pk-log">') && /\.ds-pk-host:not\(\.is-peek\) > \.ds-pk-log \{[^}]*opacity: \.45;/.test(read('src/design-system/ds.css')),
   'a parked panel\'s transcript is at 45% with a fade (ds-pk-log), never blurred (F287, phase 4)');
 ok(cssRule(shell, '.shl-icon__path', 'var(--t2)'), 'the found picture\'s path is mono in --t2 (F286)');
-{
-  const mini = read('app/vendor/crundi-mini.js');
-  ok(!/for \(;;\)\s*\{\s*(var i = deal\('queue'|var r = deal\('sit'|await press\(get\.compact\)|var m = mouse\(\))/.test(mini) && /async function eyeIt[\s\S]{0,300}round < ROUNDS/.test(mini) && /holdStill/.test(mini) && !/barEnd\(/.test(mini), 'Mini\'s endless scenes play a few rounds, then hold still with nothing drawn; eyeing the pointer included; its old top bar fallbacks are gone (F278, F291, F276, F317)');
-}
+// Mini is retired (phase 5): its endless scenes went with it (F278, F291, F276, F317 held them while it lived).
+ok(!/crundi-mini\.js|CrundiMini/.test(page), 'no Mini on the main page (phase 5, T2)');
 
 // ─── UAT round 3 ───
 ok(has(fnBody('projIconSrc'), 'projIconKept(u)', 'shlRedrawOpen()') && has(fnBody('projIconKeep'), 'localStorage.setItem') && !/shlCaps/.test(fnBody('projIconSrc')), 'a project\'s picture is drawn from its address at once (a kept copy, or when it comes, open menus too), never waiting on the capabilities (F331)');
@@ -424,6 +422,58 @@ ok(has(fnBody('shlOpenRows'), 'rowKey', 'Object.keys(n.dataset)', 'CrundiDS.plac
     const b = await c.blob();
     ok(!c.untouched() && b !== file && b.canvas, 'zoomed in, the same picture really moves and is cropped');
   }
+}
+
+// ─── Phase 5: Cru on the mark (docs/build/redesign-5.md 3.1 to 3.4, 6.1) ───
+{
+  const icons = (src.match(/const ICON_PATHS = \{[\s\S]*?\n {4}\};/) || [''])[0];
+  ok(icons.includes(`      dock: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/>',`)
+    && icons.includes(`      float: '<rect x="3" y="4" width="18" height="16" rx="2"/><rect x="12" y="7" width="6" height="6" rx="1"/>',`)
+    && icons.includes(`      'mic-off': '<path d="M2 2l20 20"/><path d="M18.9 13.4A7 7 0 0 0 19 12v-2"/><path d="M5 10v2a7 7 0 0 0 12 5"/><path d="M15 9.3V5a3 3 0 0 0-5.7-1.3"/><path d="M9 9v3a3 3 0 0 0 5.1 2.1"/><path d="M12 19v3"/>',`),
+    'the three icons of 1.4 are in ICON_PATHS (dock, float, mic-off), the paths Android copies');
+  const lay = page.slice(page.indexOf('<div class="main-layout">'), page.indexOf('id="shl-nav"'));
+  const iBrd = lay.indexOf('id="brd"'), iSplit = lay.indexOf('id="shl-cru-split"'), iDock = lay.indexOf('id="shl-cru-dock"');
+  ok(iBrd > 0 && iSplit > iBrd && iDock > iSplit, 'Cru\'s docked column (#shl-cru-dock) comes after the browser drawer, its own splitter before it (3.3)');
+  ok(page.includes('<aside class="ds shl-cru shl-cru-dock" id="shl-cru-dock" aria-label="Cru" hidden><div class="shl-cru__host"></div></aside>'), 'the docked column starts hidden, with the host Cru draws into');
+  ok(/id="shl-cru-float"[^>]*hidden><div class="shl-cru__host">/.test(page)
+    && page.includes('hidden><div class="shl-cru__host"></div><button type="button" class="shl-cru-back" id="shl-cru-back" data-action="cru-back" title="Back" aria-label="Back"><i data-ic="arrow-left"></i></button></div>'),
+    'the floating and phone frames are there, hidden; the phone\'s has Back (arrow-left, "Back") and no close (3.4, T8)');
+  ok(page.includes('class="brd-split shl-colsplit brd-closed"') && page.includes('class="shl-colsplit" id="shl-cru-split"') && cssRule(shell, '.shl-colsplit', 'flex: 0 0 6px'), 'the drawer\'s splitter and Cru\'s are one 6 px splitter (shl-colsplit)');
+  ok(cssRule(shell, '.shl-cru-float', 'width: 400px') && cssRule(shell, '.shl-cru-float', 'height: min(600px, calc(100vh - 60px))') && cssRule(shell, '.shl-cru-float', 'left: 10px') && cssRule(shell, '.shl-cru-float', 'top: 52px')
+    && cssRule(shell, '.shl-cru-float', 'var(--shadow-cru)') && cssRule(shell, '.shl-cru-float', 'var(--r-sheet)'), 'floating: 400 x min(600, window less 60) at 10, 52, radius 16, the one large shadow (3.2)');
+  ok(cssRule(shell, '.shl-cru-float.is-in', 'shl-cru-drop') && shell.includes('@keyframes shl-cru-drop { from { opacity: 0; transform: translateY(-4px); } }')
+    && shell.includes('@media (prefers-reduced-motion: reduce) { .shl-cru-float.is-in, .shl-cru-phone.is-in { animation: none; } }'), 'it opens with the 180 ms fade and a 4 px drop, at once under reduced motion');
+  ok(cssRule(shell, '.shl-cru-dock', 'var(--shl-cru-w, 380px)') && cssRule(shell, '.shl-cru-dock', 'var(--bg1)') && cssRule(shell, '.shl-cru-dock', 'border-left: 1px solid var(--line)'), 'docked: 380 (or the person\'s width), --bg1, a hairline left border (3.3)');
+  ok(cssRule(shell, '.shl-cru-phone', 'inset: 0') && cssRule(shell, '.shl-cru-phone', 'safe-area-inset-top') && cssRule(shell, '.shl-cru-back', 'width: 40px') && cssRule(shell, '.shl-cru-back', 'background: none') && cssRule(shell, '.shl-cru-back', 'border: 0')
+    && cssRule(shell, '.shl-cru-back > .ic', 'width: 20px'), 'phone: the whole screen inside the safe areas; Back the 20 arrow alone in a 40 round area, no background or border (3.4)');
+  ok(cssRule(shell, '.shl-mark.is-float .shl-mark__in', 'var(--cru-listen)') && cssRule(shell, '.shl-mark.is-open .shl-mark__in', 'var(--bg3)'), 'the mark: --bg3 while Cru is open, a 1 px --cru-listen ring while it floats (3.1)');
+  ok(read('src/design-system/ds.css').includes('--shadow-cru: 0 18px 60px rgba(0,0,0,.6);'), '--shadow-cru is the design system\'s (ds.css)');
+  const show = fnBody('cruShowFrames'), refit = fnBody('cruRefit'), form = fnBody('cruFormNow');
+  ok(has(form, 'CrundiDS.cruForm(a)', 'isPhone()', 'cruDocked()', 'cruDrawerOpen()', 'cruRailW()', 'cruWidth()', 'brd.width()'), 'the form is CrundiDS.cruForm\'s, from the width, the phone, the dock choice, the rail and both columns\' widths (1.1, D2, D3)');
+  ok(!/1280|CRU_AREA|why: '(browser|narrow)'/.test(form), '  and the shell has no second copy of its rules: one model (crundi-ds.js, held to cru-forms.json)');
+  ok(has(refit, 'cruFormNow()', 'V.setForm(f.form, cruHost(f.form), f.why)') && !/setInterval|setTimeout|requestAnimationFrame/.test(refit + show + form), 'a change moves the live session with setForm, on events only (no timer, no frame loop)');
+  ok(has(show, "classList.toggle('is-open'", "classList.toggle('is-float'", 'brd.fit()', 'fitAllTerms()'), 'the frames set the mark\'s open and floating states and refit the drawer and the panels');
+  ok(src.includes("window.addEventListener('crundi-voice-open'") && src.includes("window.addEventListener('crundi-voice-close', cruOnClose)") && !src.includes('body > .cv-ov'), 'the mark follows Cru\'s own open and close events, not a watch for its layer (3.1)');
+  ok(has(fnBody('cruOnDock'), "localStorage.setItem('crundi_cru_dock'") && has(fnBody('cruWidth'), "'crundi_cru_w'", 'CRU_W.min', 'CRU_W.max'), 'the dock choice and the docked width are kept on this device (crundi_cru_dock, crundi_cru_w)');
+  ok(has(fnBody('cruFrameOpts'), 'host: cruHost(f.form)', 'form: f.form', 'formWhy: f.why', 'onDock: cruOnDock', 'onClose: cruOnClose', 'usage: cruUsage', 'openUsage: (from) => openUsageModal(from)', 'focusWorkbench: cruFocusWorkbench') && has(fnBody('voiceOpts'), 'cruFrameOpts()', 'serverHost: location.host'),
+    'Cru is opened with the contract of 1.1: host, form, formWhy, onDock, onClose, usage, the rings\' usage dialog and the way back to the workbench');
+  ok(!/spend:|cruSpend/.test(fnBody('cruFrameOpts')) && !src.includes('function cruSpend'), '  and no spend: the menu\'s spending line is Cru\'s own, one rule on both clients (F11)');
+  ok(has(fnBody('openUsageModal'), 'usageFrom = from && from.focus ? from : null') && has(fnBody('closeUsageModal'), 'usageFrom.isConnected', 'back.focus()'), 'the usage dialog opened from the rings gives focus back to them when it closes (F61)');
+  ok(cssRule(shell, '.shl-usage.input-modal', 'z-index: 1000'), 'the usage dialog sits above floating Cru (900), its scrim over Cru too (F47)');
+  const mark = fnBody('shlMarkLabel');
+  ok(has(mark, "'Talk to Cru, ' + n + ' unheard'", "'Talk to Cru'", 'b.title !== label') && !mark.includes('Hey Cru, or tap') && src.includes("attributeFilter: ['title', 'class']"), 'the mark says "Talk to Cru" or "Talk to Cru, N unheard", title and label alike, following the unread class (F57)');
+  ok(page.includes('id="shl-cru-split" role="separator" aria-orientation="vertical"') && page.includes('aria-valuenow="380" tabindex="0"') && has(fnBody('cruSetWidth'), "setAttribute('aria-valuenow'")
+    && src.includes("window.addEventListener('pointercancel', up)") && src.includes("if (e.key === 'ArrowLeft') w = w0 + 16;"), 'Cru\'s splitter is a separator with its value, moved by the arrow keys, and a cancelled drag ends it (F22)');
+  ok(has(fnBody('cruOnClose'), "b.focus({ preventScroll: true })", 'fr.contains(a)') && has(fnBody('cruFocusWorkbench'), '.term-cell.is-focus', '#tab-bar .ds-tab[aria-selected="true"]', 'return false'),
+    'focus: closing floating or phone Cru gives it to the mark; Esc in docked Cru gives it to the workbench (D16, F22, F61)');
+  ok(cssRule(shell, '.shl-cru-dock .crv--dock .crv-head', 'height: var(--shl-tabs)'), 'the docked header is the tab rows\' 40 band, on their line (F44)');
+  ok(has(fnBody('cruUsage'), 'resetsAt', 'updatedAt: usageUpdatedAt', 'stale: !!usageStale') && has(fnBody('renderUsage'), 'cruUsageChanged()'), 'the rings get the top bar\'s sample, and its change as an event');
+  ok(has(fnBody('shlBackClose'), "cruFrame.form === 'phone'", 'cruClose()') && src.includes("case 'cru-back': cruClose(); break;"), 'Back, the arrow or the phone\'s own, leaves Cru on the phone (T8)');
+  ok(src.includes('reserve: () => cruRailW() + cruReserve()') && src.includes('cruRefit(); },'), 'the drawer leaves the workbench 420 beside Cru\'s column, and a drawer change refits Cru');
+  const drw = read('app/vendor/crundi-browser-drawer.js');
+  ok(drw.includes('DEFAULT_W = 480') && drw.includes('host.reserve()') && drw.includes('fit: function () { applyWidth(); layout(); }') && drw.includes('width: function ()'), 'the drawer: 480 by default, counts the other columns, and refits on request');
+  ok(!/mini-toggle|id="mini-on"/.test(src) && src.includes("['crundi_mini_off', 'crundi_mini_pct', 'crundi_mini_update_at'].forEach((k) => localStorage.removeItem(k))"), 'Settings has no "Show Mini"; Mini\'s keys are cleared on this device (D7)');
+  ok(!/ts-input|sidebar-item/.test(src), 'the rail\'s Mini hooks are gone (D8)');
 }
 
 console.log('\n' + (failed ? failed + ' of ' + (passed + failed) + ' shell checks failed.' : 'All ' + passed + ' shell checks passed.'));

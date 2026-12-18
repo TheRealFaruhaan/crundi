@@ -11,6 +11,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+import { headSvg } from './brand.js';
 
 /** True only on a dev Crundi. src/index.js sets CRUNDI_DEV=1 from --dev. */
 export function stylePageEnabled(env = process.env) {
@@ -303,6 +304,33 @@ function meterModel(kind, used, gone) {
   const resetsAt = gone === null ? null : gone === 'past' ? STYLE_NOW - 60000 : STYLE_NOW + Math.round((1 - gone) * win);
   const model = DS.pace({ used, resetsAt, windowMs: win, segments: kind === 'week' ? 7 : 5, now: STYLE_NOW });
   return kind === 'week' ? { label: 'Week', short: 'Wk', model, showReset: true } : { label: '5 hours', short: '5h', model };
+}
+
+/**
+ * Cru's disc and its two segmented rings, as CrundiDS.cruRings gives them (phase 5, 1.2): week outside (radius 46),
+ * five hours inside (38), stroke 3 with butt ends, the pace tick a radial line 10 long. Nothing here works out pace;
+ * a crundi-ds.js without cruRings leaves the rings out and says so.
+ * five, week: [used, share of the window gone] as meterModel takes them.
+ */
+function cruRingsSvg({ five, week }, mark, note = false) {
+  const DS = crundiDS();
+  const at = (kind, [used, gone]) => {
+    const win = kind === 'week' ? WEEK_MS : FIVE_MS;
+    if (used === null) return null;
+    return { used, resetsAt: gone === null ? null : gone === 'past' ? STYLE_NOW - 60000 : STYLE_NOW + Math.round((1 - gone) * win) };
+  };
+  const rings = DS.cruRings ? DS.cruRings({ five: at('five', five), week: at('week', week), now: STYLE_NOW }) : null;
+  const pt = (r, a) => { const t = a * Math.PI / 180; return [(52 + r * Math.sin(t)).toFixed(2), (52 - r * Math.cos(t)).toFixed(2)]; };
+  const arc = (r, a0, a1, color) => {
+    const [x0, y0] = pt(r, a0), [x1, y1] = pt(r, a1);
+    return '<path d="M' + x0 + ' ' + y0 + 'A' + r + ' ' + r + ' 0 ' + (a1 - a0 > 180 ? 1 : 0) + ' 1 ' + x1 + ' ' + y1 + '" stroke="' + esc(color) + '" stroke-width="3" fill="none"/>';
+  };
+  const ring = (r, g) => (g ? (g.arcs || []).map((x) => arc(r, x.a0, x.a1, x.color)).join('')
+    + (g.tick ? (() => { const [x0, y0] = pt(r - 5, g.tick.a), [x1, y1] = pt(r + 5, g.tick.a); return '<path d="M' + x0 + ' ' + y0 + 'L' + x1 + ' ' + y1 + '" stroke="var(--t1)" stroke-width="2"/>'; })() : '') : '');
+  return '<span class="dsp-crudisc"' + (rings ? ' title="' + esc(rings.label || '') + '"' : '') + '>'
+    + '<svg viewBox="0 0 104 104" width="104" height="104" aria-hidden="true"><circle cx="52" cy="52" r="51.5" fill="var(--bg0)" stroke="var(--line)"/>'
+    + (rings ? ring(46, rings.week) + ring(38, rings.five) : '') + '</svg><span class="dsp-crudisc__m">' + mark + '</span></span>'
+    + (rings || !note ? '' : '<span class="dsp-note">The rings are drawn by CrundiDS.cruRings; this crundi-ds.js does not have it.</span>');
 }
 
 /** The two meters as one button, drawn by CrundiDS.meters. extra: forced-state classes and attributes. */
@@ -924,9 +952,45 @@ export function getStylePageHtml({ rootCss, dsCss, icons, tag, version = '' }) {
       '<div class="dsp-col" inert>' + '<div class="dsp-pkpane" style="height: 260px"><div class="ds-pk-host is-peek">' + pkLog(true) + pkStrip(PK_ROWS.long) + '<div class="dsp-pkcomp ds-composer"><span class="ds-t-meta">Message Claude</span></div>' + pkCard(PK_ROWS.long) + '</div></div>'
       + '<div class="dsp-w390 dsp-box">' + pkStrip(PK_ROWS.short) + '</div></div>', { wide: true, id: 'c-pkstrip' }),
   ].join('\n      ');
+  // ─── Cru (phase 5): the mark's states, the three forms, the disc and its rings ───
+  const markBtn = (n, { unread = false, open = false, float = false } = {}) => '<button type="button" class="' + cls('dsp-crumark', open && 'is-open', float && 'is-float') + '" title="' + esc(unread ? 'Talk to Cru, 3 unheard' : 'Talk to Cru') + '" aria-label="' + esc(unread ? 'Talk to Cru, 3 unheard' : 'Talk to Cru') + '">'
+    + '<span class="dsp-crumark__in">' + headSvg('dspcm' + n) + '</span>' + (unread ? '<span class="dsp-crumark__un" aria-hidden="true"></span>' : '') + '</button>';
+  const cruHead = ({ phone = false, dock = false } = {}) => '<div class="dsp-cruhead">'
+    + '<span class="dsp-cruhead__m">' + headSvg('dspch' + (phone ? 'p' : dock ? 'd' : 'f')) + '</span><span class="dsp-cruhead__n">Cru</span>'
+    + '<span class="dsp-cruhead__st"><span class="dsp-cruhead__dot"></span>Listening</span><span class="dsp-cruhead__fill"></span>'
+    + (phone ? '' : ib(dock ? 'float' : 'dock', dock ? 'Float' : 'Dock as a side panel')) + ib('more', 'More') + (phone ? '' : ib('x', 'Close (Esc)')) + '</div>';
+  const disc = (n) => cruRingsSvg({ five: [42, 0.5], week: [70, 0.55] }, headSvg('dspcd' + n));
+  const cruBody = (n, { dock = false } = {}) => '<div class="dsp-crubody' + (dock ? ' dsp-crubody--dock' : '') + '">' + disc(n) + '</div>'
+    + '<div class="dsp-crubar">' + ib('paperclip', 'Attach') + ib('keyboard', 'Type to Cru') + '<span class="dsp-crubar__mic">' + I('mic') + '</span>' + ib('message-square', 'Chat view') + ib('mic-off', 'Stop listening') + '</div>';
+  const cruDesk = (inner, { drawer = false, dock = false } = {}) => '<div class="dsp-scroll"><div class="dsp-cdesk" inert><div class="dsp-cdesk__in">'
+    + '<div class="dsp-cdesk__top"><span class="' + cls('dsp-crumark', 'is-open', !dock && 'is-float') + '"><span class="dsp-crumark__in">' + headSvg('dspct' + (dock ? 'd' : 'f') + (drawer ? 'b' : '')) + '</span></span><span class="dsp-cdesk__crumb">crundi / Crundi</span></div>'
+    + '<div class="dsp-cdesk__row"><div class="dsp-cdesk__rail"></div><div class="dsp-cdesk__wb"><span>Workbench</span></div>'
+    + (drawer ? '<div class="dsp-cdesk__split"></div><div class="dsp-cdesk__brd"><span>Browser drawer, 480</span></div>' : '')
+    + (dock ? '<div class="dsp-cdesk__split"></div><div class="dsp-cdesk__dock">' + inner + '</div>' : '') + '</div>'
+    + (dock ? '' : '<div class="dsp-cdesk__float">' + inner + '</div>') + '</div></div></div>';
+  const cruBlocks = [
+    block('The mark', 'shl-mark, __in, __un; is-open, is-float', 'Cru\'s button, top left: the head 26 in a 36 square. A click opens Cru in its form and closes it again; hovering opens it floating only. Unheard reports: the 6 sky dot ringed in --bg0, the count in the title. Open: --bg3; floating adds a 1 px --cru-listen ring.',
+      '<div class="dsp-dots"><span class="dsp-dotl">' + markBtn(1) + 'At rest</span><span class="dsp-dotl">' + markBtn(2, { unread: true }) + 'Talk to Cru, 3 unheard</span>'
+      + '<span class="dsp-dotl">' + markBtn(3, { open: true }) + 'Open, docked</span><span class="dsp-dotl">' + markBtn(4, { open: true, float: true }) + 'Open, floating</span></div>', { id: 'c-crumark' }),
+    block('The disc and its rings', 'CrundiDS.cruRings', 'The disc 104 on --bg0 with a 1 px --line edge, the mark 48 in its middle. Week outside in 7 segments, five hours inside in 5, from 12 o\'clock: used up to the pace point --t2, a --t1 tick at it, only the stretch ahead of pace in the over-pace colour. The title is the two pace sentences.',
+      (crundiDS().cruRings ? '' : '<p class="dsp-note">The rings are drawn by CrundiDS.cruRings; this crundi-ds.js does not have it yet: the discs show without them.</p>')
+      + '<div class="dsp-dots">'
+      + '<span class="dsp-dotl">' + cruRingsSvg({ five: [12, 0.5], week: [30, 0.55] }, headSvg('dspcr1')) + 'Under pace</span>'
+      + '<span class="dsp-dotl">' + cruRingsSvg({ five: [42, 0.5], week: [70, 0.55] }, headSvg('dspcr2')) + 'Ahead of pace</span>'
+      + '<span class="dsp-dotl">' + cruRingsSvg({ five: [5, null], week: [40, null] }, headSvg('dspcr3')) + 'Reset not known: tracks and use, no tick</span>'
+      + '<span class="dsp-dotl">' + cruRingsSvg({ five: [null, null], week: [null, null] }, headSvg('dspcr4')) + 'No sample: tracks only</span></div>', { id: 'c-crurings' }),
+    block('Floating', 'shl-cru-float, shl-cru__host', 'From 641 wide: 400 x 600 (at most the window less 60) at 10, 52, under the mark. --bg0, --line-2, radius 16, --shadow-cru (the one large shadow). Opens with the 180 ms fade and a 4 px drop. Grows to 580 x 760 while Cru\'s screen shows. Drawn at half size.',
+      cruDesk('<div class="dsp-cruf">' + cruHead() + cruBody('f') + '</div>'), { wide: true, id: 'c-crufloat' }),
+    block('Docked', 'shl-cru-dock, shl-colsplit', 'Cru\'s dock button, kept on this device: a 380 column at the window\'s edge under the top bar (320 to 560 by its 6 splitter, double-click 380), --bg1 with a hairline left border. Header, the field 300 high, then the conversation. Esc gives the focus back to the workbench; the column stays. Drawn at half size.',
+      cruDesk(cruHead({ dock: true }) + cruBody('d', { dock: true }), { dock: true }), { wide: true, id: 'c-crudock' }),
+    block('Docked beside the browser drawer', 'shl-cru-dock, brd, shl-colsplit', 'Side by side, never stacked: workbench, splitter, the drawer (480), splitter, Cru at the edge, each full height. The workbench keeps 420 and drops what it cannot fit into the open-panels strip. Under 1280 with the drawer open, or without 420 for the workbench, Cru floats; the dock choice is kept and its button says why ("Too narrow to dock beside the browser", "Too narrow to dock"). Drawn at half size.',
+      cruDesk(cruHead({ dock: true }) + cruBody('b', { dock: true }), { dock: true, drawer: true }), { wide: true, id: 'c-crudrawer' }),
+    block('Phone', 'shl-cru-phone, shl-cru-back', 'Under 641: the whole screen on --bg0 inside the safe areas. Back top left in place of close: the arrow alone, 20 --t1, no background, a 40 round touch area 10 from the top and the left; the header starts 56 in and has no close and no dock. Back leaves Cru as close does, and so does the phone\'s own Back.',
+      '<div class="dsp-frame dsp-frame--tall dsp-cruphone" inert><button type="button" class="dsp-cruback" title="Back" aria-label="Back">' + I('arrow-left') + '</button>' + cruHead({ phone: true }) + cruBody('p') + '</div>', { id: 'c-cruphone' }),
+  ].join('\n      ');
   const sections = [
     ['colour', 'Colour'], ['type', 'Type'], ['spacing', 'Spacing'], ['radii', 'Radii'], ['elevation', 'Elevation'], ['motion', 'Motion'],
-    ['icons', 'Icons'], ['components', 'Components'], ['shell', 'Shell components'], ['chat', 'Chat components'], ['sessions', 'Sessions'], ['reduced-motion', 'Reduced motion'], ['old-names', 'Old names in the scope'], ['decided', 'Decided in phase 1'], ['decided-2', 'Decided in phase 2'],
+    ['icons', 'Icons'], ['components', 'Components'], ['shell', 'Shell components'], ['chat', 'Chat components'], ['sessions', 'Sessions'], ['cru', 'Cru'], ['reduced-motion', 'Reduced motion'], ['old-names', 'Old names in the scope'], ['decided', 'Decided in phase 1'], ['decided-2', 'Decided in phase 2'],
   ];
 
   return `<!DOCTYPE html>
@@ -1070,6 +1134,45 @@ html { scrollbar-color: var(--bg3) var(--bg0); }
 .dsp-decided { display: grid; grid-template-columns: 216px minmax(0, 1fr); gap: 12px 24px; font-size: 12.5px; line-height: 1.55; max-width: 1040px; }
 .dsp-decided dt { color: var(--t1); font-weight: 500; }
 .dsp-decided dd { margin: 0; color: var(--t2); }
+/* Cru (phase 5): the mark's states, the disc, and the forms at half size (the shell's numbers, shell.css shl-cru) */
+.dsp-crumark { position: relative; display: inline-flex; padding: 0; border: 0; background: none; cursor: pointer; }
+.dsp-crumark__in { display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 10px; }
+.dsp-crumark__in .cb-headmark { width: 26px; height: 26px; }
+.dsp-crumark.is-open .dsp-crumark__in { background: var(--bg3); }
+.dsp-crumark.is-float .dsp-crumark__in { box-shadow: inset 0 0 0 1px var(--cru-listen); }
+.dsp-crumark__un { position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--cru-listen); box-shadow: 0 0 0 2px var(--bg0); }
+.dsp-crudisc { position: relative; display: inline-flex; flex: none; width: 104px; height: 104px; }
+.dsp-crudisc__m { position: absolute; left: 28px; top: 28px; width: 48px; height: 48px; }
+.dsp-crudisc__m .cb-headmark { width: 48px; height: 48px; }
+.dsp-cdesk { width: 720px; height: 450px; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-panel); }
+.dsp-cdesk__in { position: relative; display: flex; flex-direction: column; width: 1440px; height: 900px; transform: scale(.5); transform-origin: 0 0; background: var(--bg0); }
+.dsp-cdesk__top { display: flex; align-items: center; gap: 8px; flex: none; height: 44px; border-bottom: 1px solid var(--line); }
+.dsp-cdesk__top > .dsp-crumark { margin: 0 8px 0 10px; }
+.dsp-cdesk__crumb { font-size: 13px; font-weight: 500; }
+.dsp-cdesk__row { display: flex; flex: 1 1 auto; min-height: 0; }
+.dsp-cdesk__rail { flex: 0 0 56px; border-right: 1px solid var(--line); }
+.dsp-cdesk__wb, .dsp-cdesk__brd { display: flex; align-items: center; justify-content: center; min-width: 0; color: var(--t3); font-size: 13px; }
+.dsp-cdesk__wb { flex: 1 1 auto; }
+.dsp-cdesk__brd { flex: 0 0 480px; border-left: 1px solid var(--line); background: var(--bg1); }
+.dsp-cdesk__split { flex: 0 0 6px; background: var(--bg0); }
+.dsp-cdesk__dock { display: flex; flex-direction: column; flex: 0 0 380px; border-left: 1px solid var(--line); background: var(--bg1); }
+.dsp-cdesk__float { position: absolute; left: 10px; top: 52px; display: flex; flex-direction: column; width: 400px; height: 600px; overflow: hidden; border: 1px solid var(--line-2); border-radius: var(--r-sheet); background: var(--bg0); box-shadow: var(--shadow-cru); }
+.dsp-cruf { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.dsp-cruhead { display: flex; align-items: center; gap: 8px; flex: none; height: 48px; padding: 12px 16px 0; box-sizing: border-box; }
+.dsp-cruhead__m .cb-headmark { width: 20px; height: 20px; }
+.dsp-cruhead__n { font-size: 13px; font-weight: 500; }
+.dsp-cruhead__st { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--t2); }
+.dsp-cruhead__dot { width: 6px; height: 6px; border-radius: 50%; background: var(--cru-listen); }
+.dsp-cruhead__fill { flex: 1 1 auto; }
+.dsp-crubody { display: flex; align-items: center; justify-content: center; flex: 1 1 auto; min-height: 220px; }
+.dsp-crubody--dock { flex: 0 0 300px; min-height: 0; border-bottom: 1px solid var(--line); }
+.dsp-crubar { display: flex; align-items: center; gap: 4px; flex: none; margin-top: auto; padding: 8px 12px 16px; }
+.dsp-crubar__mic { display: flex; align-items: center; justify-content: center; width: 56px; height: 56px; margin: 0 auto; border-radius: 50%; color: #fff; background: radial-gradient(circle at 50% 35%, var(--cru-listen), #4f46e5); box-shadow: 0 0 0 6px rgba(56, 189, 248, .12), 0 0 0 12px rgba(56, 189, 248, .07); }
+.dsp-crubar__mic .ic { width: 20px; height: 20px; }
+.dsp-cruphone { display: flex; flex-direction: column; }
+.dsp-cruphone > .dsp-cruhead { padding-left: 56px; }
+.dsp-cruback { position: absolute; top: 10px; left: 10px; z-index: 1; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--t1); }
+.dsp-cruback .ic { width: 20px; height: 20px; }
 /* shell components */
 .dsp-note { margin: 12px 0 0; font-size: 12px; line-height: 1.5; color: var(--t3); max-width: 72ch; }
 .dsp-cap { margin: 16px 0 6px; font-size: 12px; line-height: 1.5; color: var(--t3); }
@@ -1369,6 +1472,14 @@ html { scrollbar-color: var(--bg3) var(--bg0); }
     <p class="dsp-lead">How a chat rests and comes back (phase 4): the token gauge, the parked card at the foot of a parked pane, and the peek strip. The same numbers are Android's (ui/ds, DsGauge and DsParked), held to the same fixtures. Nothing here moves but a pressed button's spinner.</p>
     <div class="dsp-blocks">
       ${sessionBlocks}
+    </div>
+  </section>
+
+  <section class="dsp-sec" id="cru">
+    <h2>Cru</h2>
+    <p class="dsp-lead">Cru on the mark (phase 5): the mark's states, the disc with its usage rings, and the three forms Cru takes: floating from the mark, docked as a side panel beside the browser drawer, and the phone's whole screen with Back. The shell draws the frames (shell.css, shl-cru); Cru draws itself inside.</p>
+    <div class="dsp-blocks">
+      ${cruBlocks}
     </div>
   </section>
 

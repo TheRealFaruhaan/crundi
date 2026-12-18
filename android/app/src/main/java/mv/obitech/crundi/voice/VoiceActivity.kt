@@ -10,6 +10,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import mv.obitech.crundi.ui.theme.CrundiTheme
@@ -96,21 +97,15 @@ open class VoiceActivity : ComponentActivity() {
 
     /** Shared to Cru (the share sheet's "Cru"): files and pictures attached, text and links dropped in. */
     private fun shared(intent: android.content.Intent?) {
-        val i = intent ?: return
-        if (i.action != android.content.Intent.ACTION_SEND && i.action != android.content.Intent.ACTION_SEND_MULTIPLE) return
-        val uris = ArrayList<android.net.Uri>()
-        @Suppress("DEPRECATION")
-        if (i.action == android.content.Intent.ACTION_SEND_MULTIPLE) i.getParcelableArrayListExtra<android.net.Uri>(android.content.Intent.EXTRA_STREAM)?.let { uris += it }
-        else (i.getParcelableExtra<android.os.Parcelable>(android.content.Intent.EXTRA_STREAM) as? android.net.Uri)?.let { uris += it }
-        // Some apps put what they share only in the clip.
-        if (uris.isEmpty()) i.clipData?.let { c -> for (n in 0 until c.itemCount) c.getItemAt(n).uri?.let { uris += it } }
-        val text = if (uris.isEmpty()) i.getCharSequenceExtra(android.content.Intent.EXTRA_TEXT)?.toString().orEmpty() else ""
-        val subject = i.getStringExtra(android.content.Intent.EXTRA_SUBJECT).orEmpty()
-        if (uris.isNotEmpty()) controller.attach(uris)
-        else if (text.isNotBlank()) controller.attachText(if (subject.isNotBlank() && !text.contains(subject)) "$subject: $text" else text)
+        val s = CruAsks.sharedOf(intent) ?: return
+        if (s.uris.isNotEmpty()) controller.attach(s.uris)
+        else controller.attachText(s.text)
         // Handled once: turning the phone or coming back does not attach it again.
-        i.action = null
+        intent?.action = null
     }
+
+    /** Handed to the app's own Cru (a tablet with the app in front, O2): this screen closes at once. */
+    private var handedOver = false
 
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     /** The session is asleep and the screen open: listening for "Hey Cru" only. */
@@ -169,6 +164,14 @@ open class VoiceActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // The app's window in front on a tablet: Cru opens there in its own form (O2), with what was shared.
+        if (savedInstanceState == null && !inBubble && intent?.getBooleanExtra(EXTRA_UNLOCK, false) != true && CruAsks.handOver()) {
+            CruAsks.sharedOf(intent)?.let { CruAsks.share(it) }
+            if (intent?.getBooleanExtra(EXTRA_CHAT, false) == true) { VoicePrefs.setChatView(this, true); CruAsks.openChat() } else CruAsks.open()
+            handedOver = true
+            finish()
+            return
+        }
         enableEdgeToEdge()
         // The screen stays on while the voice screen is open.
         keepOn(true)
@@ -180,13 +183,17 @@ open class VoiceActivity : ComponentActivity() {
                 val ui by controller.ui.collectAsStateWithLifecycle()
                 val shell = controller.shell?.collectAsStateWithLifecycle()?.value
                 val wake by HeyCrundi.listening.collectAsStateWithLifecycle()
+                // What is typed to Cru, kept on this device for its server (C1).
+                val draft = remember { controller.services?.api?.let { CruDraft.of(this, it) } }
                 VoiceScreen(
                     ui,
-                    mic = { controller.micLevel.value },
-                    voice = { controller.voiceLevel.value },
+                    mic = controller.micLevel,
+                    voice = controller.voiceLevel,
                     onMic = { if (waiting) wake() else controller.tapMic() },
                     waitingHint = if (waiting && wake == HeyCrundiPlan.Listener.Screen) "Say \"Hey Cru\" to talk again" else "",
-                    onClose = { finish() },
+                    // The Back arrow and the system Back (T8): in a bubble it folds the bubble away, else Cru closes.
+                    onClose = { if (inBubble) moveTaskToBack(true) else finish() },
+                    form = CruForm.Phone,
                     onUnlock = { unlock() },
                     shell = shell,
                     onAnswer = { controller.answer(it) },
@@ -197,6 +204,8 @@ open class VoiceActivity : ComponentActivity() {
                         onChat = { controller.setChat(it) },
                         onMoreHistory = { controller.moreHistory() },
                         onKeyboard = { on -> if (waiting) wake(); controller.setKeyboard(on) },
+                        // A draft restored opens the typing bar without saving the choice (UAT F17).
+                        onKeyboardFor = { controller.showKeyboard(it) },
                         onSend = { t -> if (waiting) wake(); controller.send(t) },
                         onTyping = { if (waiting) closeLater() else controller.typing() },
                         live = controller.live,
@@ -208,6 +217,12 @@ open class VoiceActivity : ComponentActivity() {
                         onDropLive = { controller.dropLive(it) },
                         onVoiceOff = { controller.setVoiceOff(it) },
                         services = controller.services,
+                        onHoldStart = { if (waiting) wake(); controller.holdStart() },
+                        onHoldSlide = { controller.holdSlide(it) },
+                        onHoldEnd = { controller.holdEnd(it) },
+                        onSleep = { controller.sleep() },
+                        draft = remember(draft) { draft?.load() },
+                        onDraft = { t -> draft?.let { if (t.isEmpty()) it.clear() else it.save(t) } },
                         // Float Cru as its own bubble (Android 11+, bubbles allowed); not from inside one.
                         // Offered whenever Android can bubble (11+): if bubbles are off, the button says how to turn them on.
                         // The voice screen goes only once Android has really made a bubble of it.
@@ -232,6 +247,7 @@ open class VoiceActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        if (handedOver) return
         inFront = true
         autoOpened = inBubble && CruBubble.takeAutoOpen()
         // Keyboard mode chosen on this phone: it needs no microphone, so none is asked for.
@@ -264,6 +280,7 @@ open class VoiceActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        if (handedOver) { super.onStop(); return }
         inFront = false
         // Folded away: his next opening is his own.
         autoOpened = false
@@ -291,6 +308,7 @@ open class VoiceActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        if (handedOver) { super.onDestroy(); return }
         handler.removeCallbacks(letSleep)
         handler.removeCallbacks(closeIdle)
         if (waiting) HeyCrundi.screenWaiting(null)

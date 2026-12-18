@@ -1,0 +1,28 @@
+<div class="wna a-c5d">
+  <div class="cru">
+    <div class="hd"><span class="cm"></span>Cru<span class="st">Listening</span></div>
+    <div class="dc"><i></i></div>
+    <div class="bar"><div class="fd"><span class="tx">Check the Android build at five</span><span class="cu"></span></div><span class="sn"></span></div>
+  </div>
+  <div class="mk"></div>
+  <style>
+    .a-c5d{position:absolute;inset:0;font-family:system-ui,sans-serif;color:var(--text-primary);font-size:12px;background:var(--bg-primary)}
+    .a-c5d .mk{position:absolute;left:14px;top:12px;width:26px;height:26px;border-radius:8px;background:var(--accent);animation:ac5dK 9s both}
+    .a-c5d .cru{position:absolute;left:170px;top:40px;width:300px;height:330px;border:1px solid var(--border);border-radius:14px;background:var(--bg-primary);box-shadow:0 12px 32px rgba(0,0,0,.45);animation:ac5dC 9s both}
+    .a-c5d .hd{display:flex;align-items:center;gap:6px;height:38px;padding:0 12px;font-weight:500}
+    .a-c5d .cm{width:14px;height:14px;border-radius:5px;background:var(--accent)}
+    .a-c5d .st{color:var(--text-muted);font-weight:400}
+    .a-c5d .dc{display:flex;justify-content:center;padding-top:30px}
+    .a-c5d .dc i{width:120px;height:120px;border-radius:50%;border:7px solid var(--bg-secondary);box-shadow:inset 0 0 0 12px var(--bg-primary),inset 0 0 0 14px var(--border)}
+    .a-c5d .bar{position:absolute;left:12px;right:12px;bottom:14px;display:flex;align-items:center}
+    .a-c5d .fd{position:relative;flex:1;display:flex;align-items:center;height:40px;padding:0 40px 0 12px;border:1px solid var(--accent);border-radius:10px;background:var(--bg-card);overflow:hidden;white-space:nowrap}
+    .a-c5d .tx{display:inline-block;overflow:hidden;max-width:212px;animation:ac5dT 9s steps(31,end) both}
+    .a-c5d .cu{width:1.5px;height:15px;margin-left:1px;background:var(--text-primary)}
+    .a-c5d .sn{position:absolute;right:20px;width:14px;height:14px;border:1.5px solid var(--text-secondary);border-radius:3px;transform:rotate(45deg)}
+    @keyframes ac5dT{0%,6%{max-width:0}34%,100%{max-width:212px}}
+    @keyframes ac5dC{0%,40%{opacity:1;transform:none}46%,62%{opacity:0;transform:translateY(-4px)}70%,100%{opacity:1;transform:none}}
+    @keyframes ac5dK{0%,40%{box-shadow:0 0 0 2px var(--bg-primary),0 0 0 4px var(--accent)}46%,62%{box-shadow:none}70%,100%{box-shadow:0 0 0 2px var(--bg-primary),0 0 0 4px var(--accent)}}
+    /* Plays once and stays on its last frame; with reduced motion it starts there. */
+    @media (prefers-reduced-motion:reduce){.a-c5d .tx,.a-c5d .cru,.a-c5d .mk{animation:none}.a-c5d .mk{box-shadow:0 0 0 2px var(--bg-primary),0 0 0 4px var(--accent)}}
+  </style>
+</div>

@@ -7,6 +7,7 @@
 //   node scripts/ui-capture.mjs seed
 //   node scripts/ui-capture.mjs serve --port 4600 &        (a dev Crundi; stop it by its PID afterwards)
 //   node scripts/ui-self-check.mjs 4600
+//   node scripts/ui-self-check.mjs 4600 --cru [--out <folder>]     (Cru's frames on the main page; see ui-cru-check.mjs)
 //
 // Not in npm run check: it needs Chrome and a running dev Crundi, as scripts/ui-capture.mjs does, and takes about
 // five minutes. Run it after any change to crundi-ds.js, ds.css or the dev pages. It uses the server's own headless
@@ -48,6 +49,17 @@ const PORT = String(process.argv[2] || '');
 // The same ports scripts/ui-capture.mjs refuses: never the live server's or the machine's.
 { const p = parseInt(PORT, 10); if (!/^\d+$/.test(PORT) || p < 1024 || p > 65535 || p === 8888 || (p >= 7480 && p <= 7599)) { console.error('usage: node scripts/ui-self-check.mjs <port of a dev Crundi on 127.0.0.1>'); process.exit(2); } }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// The Cru set (phase 5, docs/build/redesign-5.md 6.3) on its own: the main page signed in, so it needs a seeded dev
+// Crundi (node scripts/ui-capture.mjs seed, then serve). --out <folder> keeps its pictures.
+//   node scripts/ui-self-check.mjs 4600 --cru [--out <folder>]
+if (process.argv.includes('--cru')) {
+  const { runCruSet, cruSetInputs } = await import('./ui-cru-check.mjs');
+  const oi = process.argv.indexOf('--out');
+  const res = await runCruSet({ h, base: 'http://127.0.0.1:' + PORT, ...cruSetInputs(ROOT), out: oi > 0 ? String(process.argv[oi + 1] || '') : '' });
+  const bad = res.filter((r) => !r[1]).length;
+  console.log('\n' + (bad ? bad + ' of ' + res.length + ' Cru checks failed.' : 'All ' + res.length + ' Cru checks passed.'));
+  await end(bad ? 1 : 0);
+}
 const k = 'keys';
 await h.handle({ type: 'browserOpen', key: k, url: 'http://127.0.0.1:' + PORT + '/dev/style', width: 1280, height: 900 });
 const ev = async (code) => { const r = await h.handle({ type: 'browserEval', key: k, code }); if (!r.ok) throw new Error(r.error); return r.result; };

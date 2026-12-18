@@ -779,7 +779,7 @@ button.dsp-tnode:focus-visible { outline: 2px solid var(--accent); outline-offse
 <i id="factory" class="dsp-state" aria-hidden="true"></i>
 <div class="dsp-app">
   <header class="dsp-top">
-    <div class="dsp-brand"><button type="button" class="dsp-plain dsp-mark" title="Cru: say Hey Cru, or tap" aria-label="Talk to Cru">${headSvg('dspm')}<span class="dsp-mark__un"></span></button></div>
+    <div class="dsp-brand"><button type="button" class="dsp-plain dsp-mark" title="Talk to Cru" aria-label="Talk to Cru">${headSvg('dspm')}<span class="dsp-mark__un"></span></button></div>
     <div class="dsp-crumb">
       <span class="dsp-crumb__name">crundi</span><span class="dsp-crumb__sep">/</span>
       <button type="button" class="dsp-plain dsp-proj" aria-haspopup="menu" aria-expanded="false"><span class="dsp-proj__n">Crundi</span>${I('chevron-down')}</button>

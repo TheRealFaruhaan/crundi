@@ -1,0 +1,34 @@
+<div class="wna a-c5h">
+  <div class="cru">
+    <div class="hd"><span class="cm"></span>Cru<span class="st"><i class="l">Listening</i><i class="t">Thinking</i></span></div>
+    <div class="dc"><i></i></div>
+    <div class="hw">&ldquo;Which card is in progress?&rdquo;</div>
+    <div class="hint">Listening while held: let go to send, slide away to cancel</div>
+    <div class="bar"><span class="sm"></span><span class="sm"></span><span class="mic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1"/><line x1="12" y1="18" x2="12" y2="22"/></svg></span><span class="sm"></span><span class="sm"></span></div>
+    <span class="fg"></span>
+  </div>
+  <style>
+    .a-c5h{position:absolute;inset:0;font-family:system-ui,sans-serif;color:var(--text-primary);font-size:12px;background:var(--bg-primary)}
+    .a-c5h .cru{position:absolute;left:170px;top:20px;width:300px;height:360px;border:1px solid var(--border);border-radius:14px;background:var(--bg-primary);box-shadow:0 12px 32px rgba(0,0,0,.45)}
+    .a-c5h .hd{display:flex;align-items:center;gap:6px;height:38px;padding:0 12px;font-weight:500}
+    .a-c5h .cm{width:14px;height:14px;border-radius:5px;background:var(--accent)}
+    .a-c5h .st{position:relative;color:var(--text-muted);font-weight:400}.a-c5h .st i{font-style:normal}.a-c5h .st .l{animation:ac5hL 8s both}.a-c5h .st .t{position:absolute;left:0;top:0;opacity:0;animation:ac5hT 8s both}
+    .a-c5h .dc{display:flex;justify-content:center;padding-top:20px}
+    .a-c5h .dc i{width:110px;height:110px;border-radius:50%;border:7px solid var(--bg-secondary);box-shadow:inset 0 0 0 12px var(--bg-primary),inset 0 0 0 14px var(--border)}
+    .a-c5h .hw{margin:22px 16px 0;font-size:15px;color:var(--text-secondary);opacity:1;animation:ac5hW 8s both}
+    .a-c5h .hint{position:absolute;left:12px;right:12px;bottom:76px;text-align:center;color:var(--text-muted);opacity:1;animation:ac5hH 8s both}
+    .a-c5h .bar{position:absolute;left:14px;right:14px;bottom:12px;display:flex;align-items:center;justify-content:space-between}
+    .a-c5h .sm{width:16px;height:16px;border:1.5px solid var(--text-muted);border-radius:4px}
+    .a-c5h .mic{display:flex;align-items:center;justify-content:center;width:56px;height:56px;border-radius:50%;background:var(--accent);animation:ac5hM 8s both}
+    .a-c5h .mic svg{width:22px;height:22px;fill:none;stroke:var(--text-primary);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+    .a-c5h .fg{position:absolute;left:136px;bottom:24px;width:28px;height:28px;border-radius:50%;background:var(--text-primary);opacity:0;animation:ac5hF 8s both}
+    @keyframes ac5hF{0%,10%{opacity:0;transform:scale(1.3)}16%,62%{opacity:.35;transform:scale(1)}70%,100%{opacity:0;transform:scale(1)}}
+    @keyframes ac5hM{0%,14%{box-shadow:0 0 0 0 var(--accent-dim)}22%,62%{box-shadow:0 0 0 10px var(--accent-dim)}70%,100%{box-shadow:0 0 0 0 var(--accent-dim)}}
+    @keyframes ac5hH{0%,16%{opacity:0}22%,62%{opacity:1}68%,100%{opacity:0}}
+    @keyframes ac5hL{0%,66%{opacity:1}72%,100%{opacity:0}}
+    @keyframes ac5hT{0%,66%{opacity:0}72%,100%{opacity:1}}
+    @keyframes ac5hW{0%,28%{opacity:0}40%,100%{opacity:1}}
+    /* Plays once and stays on its last frame; with reduced motion it starts there. */
+    @media (prefers-reduced-motion:reduce){.a-c5h .fg,.a-c5h .mic,.a-c5h .hint,.a-c5h .hw,.a-c5h .st i{animation:none}.a-c5h .fg,.a-c5h .hint,.a-c5h .st .l{opacity:0}.a-c5h .st .t{opacity:1}}
+  </style>
+</div>

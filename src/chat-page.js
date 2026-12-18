@@ -234,7 +234,6 @@ button{font:inherit;color:inherit}
 <div id="cp-toast" class="ds" role="status"></div>
 <script src="/vendor/crundi-icons.js?v=${esc(tag('crundi-icons.js'))}"></script>
 <script src="/vendor/crundi-ds.js?v=${esc(tag('crundi-ds.js'))}"></script>
-<script src="/vendor/crundi-mini.js?v=${esc(tag('crundi-mini.js'))}"></script>
 <script src="/vendor/crundi-voice.js?v=${esc(tag('crundi-voice.js'))}"></script>
 <script src="/vendor/claude-chat.js?v=${esc(tag('claude-chat.js'))}"></script>
 <script src="/vendor/crundi-chat-icons.js?v=${esc(tag('crundi-chat-icons.js'))}"></script>

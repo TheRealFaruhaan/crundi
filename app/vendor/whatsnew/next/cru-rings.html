@@ -1,0 +1,39 @@
+<div class="wna a-c5r">
+  <svg class="rg" viewBox="0 0 200 200" aria-hidden="true">
+    <defs>
+      <mask id="ac5r-wk"><circle cx="100" cy="100" r="80" fill="none" stroke="#fff" stroke-width="10" pathLength="100" class="mw"/></mask>
+      <mask id="ac5r-ov"><circle cx="100" cy="100" r="80" fill="none" stroke="#fff" stroke-width="10" pathLength="100" class="mo"/></mask>
+    </defs>
+    <g transform="rotate(-90 100 100)">
+      <circle class="tr" cx="100" cy="100" r="80" pathLength="700" stroke-dasharray="94 6"/>
+      <circle class="fi" cx="100" cy="100" r="80" pathLength="700" stroke-dasharray="94 6" mask="url(#ac5r-wk)"/>
+      <circle class="ov" cx="100" cy="100" r="80" pathLength="700" stroke-dasharray="94 6" mask="url(#ac5r-ov)"/>
+      <circle class="tr" cx="100" cy="100" r="64" pathLength="500" stroke-dasharray="94 6"/>
+      <circle class="fi" cx="100" cy="100" r="64" pathLength="500" stroke-dasharray="15 485"/>
+    </g>
+    <line class="tk" x1="100" y1="14" x2="100" y2="28" transform="rotate(183.6 100 100)"/>
+    <line class="tk" x1="100" y1="30" x2="100" y2="44" transform="rotate(57.6 100 100)"/>
+    <circle cx="100" cy="100" r="46" class="dc"/>
+    <rect x="80" y="86" width="40" height="30" rx="10" class="hd"/>
+  </svg>
+  <div class="tip">Week: 70% used, 51% of the week gone, 19 points ahead of pace</div>
+  <style>
+    .a-c5r{position:absolute;inset:0;font-family:system-ui,sans-serif;color:var(--text-primary);font-size:12px;background:var(--bg-primary)}
+    .a-c5r .rg{position:absolute;left:220px;top:40px;width:200px;height:200px}
+    .a-c5r .tr,.a-c5r .fi,.a-c5r .ov{fill:none;stroke-width:8}
+    .a-c5r .tr{stroke:var(--bg-secondary)}
+    .a-c5r .fi{stroke:var(--text-secondary)}
+    .a-c5r .ov{stroke:var(--yellow)}
+    .a-c5r .mw{stroke-dasharray:51 100;animation:ac5rW 7s both}
+    .a-c5r .mo{stroke-dasharray:0 51 19 100;animation:ac5rO 7s both}
+    .a-c5r .tk{stroke:var(--text-primary);stroke-width:2.5;stroke-linecap:round}
+    .a-c5r .dc{fill:var(--bg-card);stroke:var(--border)}
+    .a-c5r .hd{fill:var(--accent)}
+    .a-c5r .tip{position:absolute;left:50%;top:272px;transform:translateX(-50%);padding:8px 12px;border:1px solid var(--border);border-radius:8px;background:var(--bg-secondary);color:var(--text-secondary);white-space:nowrap;opacity:1;animation:ac5rT 7s both}
+    @keyframes ac5rW{0%,10%{stroke-dasharray:0 100}40%,100%{stroke-dasharray:51 100}}
+    @keyframes ac5rO{0%,40%{stroke-dasharray:0 51 0 100}58%,100%{stroke-dasharray:0 51 19 100}}
+    @keyframes ac5rT{0%,62%{opacity:0;transform:translate(-50%,-4px)}74%,100%{opacity:1;transform:translateX(-50%)}}
+    /* Plays once and stays on its last frame; with reduced motion it starts there. */
+    @media (prefers-reduced-motion:reduce){.a-c5r .mw,.a-c5r .mo,.a-c5r .tip{animation:none}}
+  </style>
+</div>

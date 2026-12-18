@@ -60,6 +60,18 @@ data class VoiceUi(
     val gameCommand: GameCommand? = null,
     /** Files and shared text waiting to go with the next turn (capability "voice-attach"). */
     val attachments: List<CruAtt> = emptyList(),
+    /** The chat view's key of the turn being answered now ("" when none): its Workings row runs (capability "cru-workings"). */
+    val askingKey: String = "",
+    /** How many servers this app is paired with: the header names the server only when there is more than one (phase 2 Q9). */
+    val servers: Int = 1,
+    /** The mic is held (push to talk, O4); [holdCancel]: slid off it, letting go cancels. */
+    val holding: Boolean = false,
+    val holdCancel: Boolean = false,
+    /**
+     * Voice can't be used here: no Deepgram key, or the month's Deepgram limit reached with no recogniser on this
+     * phone to fall back to (the web's !voiceUsable). The header says Unavailable, but for a typed turn (UAT F73).
+     */
+    val noVoice: Boolean = false,
 )
 
 /** Kid Cru's command for the game on screen (next, easier, harder, hint, pause, resume, end). */
@@ -99,6 +111,8 @@ class VoiceController(
     private val onFinish: () -> Unit,
     /** The owner asked Cru to close: by default the same as [onFinish]. */
     private val onDismiss: () -> Unit = onFinish,
+    /** Stop listening put the mic to sleep and the host stays open (the side-key overlay); null: [onFinish] (the phone's screen waits asleep). */
+    private val onAsleep: (() -> Unit)? = null,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val machine = VoiceMachine(silenceMs = VoicePrefs.silenceSeconds(ctx) * 1000L)
@@ -140,6 +154,8 @@ class VoiceController(
     private var mic: MicStream? = null
     private var fallback: FallbackRecognizer? = null
     private var tick: Job? = null
+    /** The 'voice-step' events while the session runs (capability "cru-workings"). */
+    private var steps: Job? = null
     private var running = false
     /** This session paused the wake word; it lets it listen again when it ends. */
     private var holdsMic = false
@@ -157,21 +173,23 @@ class VoiceController(
 
     fun open() {
         if (running) return
-        // The chat view and its messages, and the last settings, stay from one session to the next.
+        // The chat view and its messages, and the last settings, stay from one session to the next; the chat view as
+        // last chosen on this device (a notification may have asked for it since this controller began, UAT F21).
         val was = _ui.value
-        _ui.value = VoiceUi(chat = was.chat, history = was.history, moreHistory = was.moreHistory, historyLoaded = was.historyLoaded, spend = was.spend, screen = was.screen, kid = was.kid, attachments = was.attachments,
+        _ui.value = VoiceUi(chat = VoicePrefs.chatView(ctx), history = was.history, moreHistory = was.moreHistory, historyLoaded = was.historyLoaded, spend = was.spend, screen = was.screen, kid = was.kid, attachments = was.attachments,
             // Cru's voice muted, and how the owner's last message came in: both kept on this phone.
             state = VoiceState(lastTyped = VoicePrefs.lastTyped(ctx), voiceOff = VoicePrefs.voiceOff(ctx)))
         if (!VoicePrefs.enabled(ctx)) { block("The voice assistant is turned off. Turn it on in App settings, Voice assistant."); return }
         val server = Servers.current(ctx) ?: run { block("Pair this phone with a Crundi server first."); return }
         val caps = ServerCaps.get(ctx, server.id)
-        _ui.update { it.copy(server = server.host, caps = caps) }
+        _ui.update { it.copy(server = server.host, caps = caps, servers = runCatching { Servers.all(ctx).size }.getOrDefault(1)) }
         // Known capabilities without the assistant: say so before trying. Unknown (never
         // handshaken since an update): try, and a 404 says the same.
         if (caps.isNotEmpty() && VoiceApi.CAPABILITY !in caps && "handshake" in caps) { block(VoiceApi.UNSUPPORTED); return }
         // Voice or keyboard: keyboard when voice can't work here, else the owner's last choice.
         if (!ownerChose) keyboard = CruMode.startInKeyboard(VoicePrefs.keyboard(ctx), voiceUnavailable(VoicePrefs.deepgramKeySet(ctx), VoicePrefs.deepgramLimitReached(ctx)))
-        _ui.update { it.copy(keyboard = keyboard, state = it.state.copy(typing = keyboard)) }
+        val noVoice = CruMode.noVoice(VoicePrefs.deepgramKeySet(ctx), VoicePrefs.deepgramLimitReached(ctx), recogniserAvailable())
+        _ui.update { it.copy(keyboard = keyboard, noVoice = noVoice, state = it.state.copy(typing = keyboard)) }
         if (!keyboard && !micGranted()) {
             _ui.update { it.copy(needsMic = true) }
             return
@@ -194,15 +212,43 @@ class VoiceController(
         scope.launch { voice.warm() }
         scope.launch { checkServer(voice, server.host) }
         if (keyboard) startKeyboard(voice) else startVoice(voice)
-        tick = scope.launch { while (isActive) { delay(1000); dispatch(VoiceEvent.Tick(now())) } }
-        if (_ui.value.chat && !_ui.value.historyLoaded) loadHistory(false)
+        // No interval: one wake at the machine's next due time, set again after every change (arm).
+        arm()
+        if ((_ui.value.chat || conversationOnScreen) && !_ui.value.historyLoaded) loadHistory(false)
+        // The live steps of the turn being answered (capability "cru-workings"): its Workings row shows the step under way.
+        // Subscribed on every server: it keeps the events line open, whose coming back asks for a lost answer again (below).
+        val workings = VoiceApi.WORKINGS in caps
+        steps = scope.launch {
+            AppGraph.forServer(ctx, server).api.events.changes(VoiceApi.STEP_EVENT).collect { ev ->
+                if (!workings) return@collect
+                val e = mv.obitech.crundi.api.VoiceStepEvent.parse(ev.data) ?: return@collect
+                // Only the turn still waited on: a step (or a step's end) that comes after its answer changes nothing.
+                _ui.update { CruTurn.step(it, e) }
+            }
+        }
+        // The events line back after a drop (the network back, the app back in front): the answer waited on is
+        // asked for again, in case its response was lost on the way (as the web's resendTurn). On events only, never a clock.
+        relink = scope.launch {
+            var was = mv.obitech.crundi.api.LiveStatus.Connected
+            AppGraph.forServer(ctx, server).api.events.status.collect { st ->
+                if (st == mv.obitech.crundi.api.LiveStatus.Connected && was != st) resendTurn()
+                was = st
+            }
+        }
+        // Asked for the chat view while open (a notification of unheard reports on a tablet, UAT F21): it switches.
+        chatAsks = scope.launch { val at = CruAsks.chats.value; CruAsks.chats.collect { if (it != at && running) setChat(true) } }
+        // The app back in front (ON_RESUME of any of its windows): the same (UAT F20, as the web's visibilitychange).
+        (ctx.applicationContext as? android.app.Application)?.let { app -> resumed?.let { app.unregisterActivityLifecycleCallbacks(it) }; resumed = OnResume { resendTurn() }.also { app.registerActivityLifecycleCallbacks(it) } }
         // What is on Cru's live screen, and whether kid mode is on (each only on a server that has it).
         val kidApi = AppGraph.forServer(ctx, server).api.kid
         if (mv.obitech.crundi.api.KidApi.SCREEN in caps) scope.launch { runCatching { kidApi.screen() }.onSuccess { sc -> _ui.update { it.copy(screen = sc) } } }
-        if (mv.obitech.crundi.api.KidApi.KID in caps) scope.launch { runCatching { kidApi.status() }.getOrNull()?.let { k -> _ui.update { it.copy(kid = k) } } }
+        if (mv.obitech.crundi.api.KidApi.KID in caps) scope.launch {
+            val k = try { kidApi.status() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+            _ui.update { kidAnswered(it, k) }
+        }
         // Cru's unheard reports: seen once the chat view is up, else counted for the chat button's dot.
         if (VoiceApi.UNREAD in caps) {
-            if (_ui.value.chat) markSeen()
+            if (_ui.value.chat || conversationOnScreen) markSeen()
             else scope.launch { runCatching { voice.unread() }.getOrNull()?.let { CruUnread.set(it.count) } }
         }
     }
@@ -245,12 +291,24 @@ class VoiceController(
      * asks for it.
      */
     fun setKeyboard(on: Boolean) {
+        if (!on && noVoiceSaid()) return
         ownerChose = true
         VoicePrefs.setKeyboard(ctx, on)
         switchMode(on)
     }
 
+    /** Back to voice with no voice here: says why instead, in the web's words (crundi-voice.js keyboard; UAT F73). */
+    private fun noVoiceSaid(): Boolean {
+        val u = _ui.value
+        if (!u.noVoice) return false
+        val why = if (u.spend?.deepgramLimitReached == true || (u.spend == null && VoicePrefs.deepgramLimitReached(ctx))) "Voice is off: this month's Deepgram limit is reached."
+            else "Voice needs a Deepgram key: add one in Settings, Voice assistant."
+        _ui.update { it.copy(state = it.state.copy(notice = why)) }
+        return true
+    }
+
     private fun switchMode(on: Boolean) {
+        if (!on && noVoiceSaid()) return
         if (on == keyboard && running) return
         keyboard = on
         _ui.update { it.copy(keyboard = on, needsMic = false, state = it.state.copy(typing = on)) }
@@ -293,6 +351,16 @@ class VoiceController(
         _ui.update { it.copy(chat = on) }
         if (on && !_ui.value.historyLoaded) loadHistory(false)
         if (on) markSeen()
+    }
+
+    /** Docked, the conversation always shows (D5): its history is loaded, and Cru's reports are seen as they come. */
+    @Volatile private var conversationOnScreen = false
+
+    fun conversationShown(on: Boolean) {
+        conversationOnScreen = on
+        if (!on) return
+        if (!_ui.value.historyLoaded) loadHistory(false)
+        markSeen()
     }
 
     /** "Earlier messages". */
@@ -354,6 +422,52 @@ class VoiceController(
         }
     }
 
+    // ─── holding the mic (push to talk, docs/build/redesign-5.md O4) ───
+
+    private var holdJob: Job? = null
+
+    /**
+     * The mic held past [CruHold.HOLD_MS]: listen while it is held. Asleep, Cru wakes; speaking, it stops and
+     * listens (as a tap does); listening, it just goes on listening.
+     */
+    fun holdStart() {
+        holdJob?.cancel(); holdJob = null
+        when (_ui.value.state.phase) {
+            Phase.Speaking -> bargeIn()
+            Phase.Ended -> { stopAll(); open() }
+            else -> if (running) dispatch(VoiceEvent.Active(now()))
+        }
+        // After a wake: open() starts the screen's state afresh.
+        _ui.update { it.copy(holding = true, holdCancel = false) }
+    }
+
+    /** The finger slid off the mic (true) or back onto it: letting go there cancels. */
+    fun holdSlide(cancel: Boolean) { if (_ui.value.holding && _ui.value.holdCancel != cancel) _ui.update { it.copy(holdCancel = cancel) } }
+
+    /**
+     * Let go: what was heard is asked now (after a moment for the last words, as the web's pttRelease), unless
+     * the server ended it meanwhile; slid off the mic, what was heard is dropped instead.
+     */
+    fun holdEnd(cancel: Boolean) {
+        _ui.update { it.copy(holding = false, holdCancel = false) }
+        if (!running) return
+        if (cancel) { dispatch(VoiceEvent.DropLive(queued = false, now = now())); return }
+        holdJob?.cancel()
+        holdJob = scope.launch {
+            delay(CruHold.SEND_AFTER_MS)
+            if (running) dispatch(VoiceEvent.HoldSend(now()))
+        }
+    }
+
+    /** The bottom bar's "Stop listening": the mic sleeps until "Hey Cru" or a tap on it. */
+    fun sleep() {
+        if (!running) { _ui.update { it.copy(state = it.state.copy(phase = Phase.Ended)) }; return }
+        stopAll()
+        _ui.update { it.copy(state = it.state.copy(phase = Phase.Ended, heard = "")) }
+        // The host stays open (O3): only the mic sleeps.
+        onAsleep?.invoke() ?: onFinish()
+    }
+
     /** Yes or No tapped on a question (or anything typed): sent as if said. */
     fun answer(text: String) { typedNext = true; dispatch(VoiceEvent.Typed(text, now(), tap = true)) }
 
@@ -367,11 +481,41 @@ class VoiceController(
     /** The next question asked was typed or tapped, not said: the server's voice check does not apply to it. */
     private var typedNext = false
     /**
-     * The request this screen waits on (capability "voice-say-now"): its [id] matches the lines Cru says
-     * during it (ListenEvent.Update); [had] those already shown, [shown] any were, so the answer is its own message.
+     * The turns asked here and how each ends (CruTurns): answered once, asked for again when the line comes back
+     * (resendTurn), always settled. Its [CruTurns.asking] is the request this screen waits on (capability
+     * "voice-say-now"): the lines Cru says during it (ListenEvent.Update) and its steps match its id.
      */
-    private class Asking(val id: String, val turn: Int, val typed: Boolean) { val had = HashSet<String>(); var shown = false }
-    private var asking: Asking? = null
+    private val turns = CruTurns(
+        _ui, scope, ::now, running = { running }, dispatch = ::dispatch,
+        // Cru may have just turned itself up or down: the reply is said at the new volume.
+        before = { r -> r.volume?.let { speaker.volume = mv.obitech.crundi.api.volumeGain(it) } },
+        after = { r, current ->
+            // The voice was not the owner's: Cru answered, but changed nothing.
+            if (r.ok && !r.cancelled && r.speaker?.unrecognised == true && current) note(NOT_RECOGNISED)
+            // After the reply, so a note about it (untrained) isn't cleared by the reply's own.
+            if (r.ok && !r.cancelled) phoneActions(r.phoneActions)
+            // The spend moved: refresh the arcs (and the voice: Cru may just have changed its own speed or voice).
+            api?.let { v -> scope.launch { refreshSettings(v) } }
+        },
+    )
+    private var relink: Job? = null
+    private var chatAsks: Job? = null
+    /** Told when any of the app's windows is back in front (registered while the session runs). */
+    private var resumed: OnResume? = null
+
+    /** Only the app's windows coming back in front. */
+    private class OnResume(private val onResume: () -> Unit) : android.app.Application.ActivityLifecycleCallbacks {
+        override fun onActivityResumed(activity: android.app.Activity) = onResume()
+        override fun onActivityCreated(activity: android.app.Activity, savedInstanceState: android.os.Bundle?) {}
+        override fun onActivityStarted(activity: android.app.Activity) {}
+        override fun onActivityPaused(activity: android.app.Activity) {}
+        override fun onActivityStopped(activity: android.app.Activity) {}
+        override fun onActivitySaveInstanceState(activity: android.app.Activity, outState: android.os.Bundle) {}
+        override fun onActivityDestroyed(activity: android.app.Activity) {}
+    }
+
+    /** The answer waited on, asked for again (CruTurns.resend): the events line or the voice socket back, the app back in front. */
+    private fun resendTurn() = turns.resend()
 
     /** Cru's news heard on opening (CruBubble.takePending): said as a report is, once the session listens. */
     fun news(speak: String) {
@@ -404,12 +548,36 @@ class VoiceController(
 
     // ─── the machine ───
 
+    /** When the one wake ([tick]) is set for; 0: none. */
+    private var tickAt = 0L
+
+    /**
+     * One wake at the earliest time the machine waits on (VoiceMachine.nextDue: a held answer, the start, the
+     * microphone's time), replacing the 1 s interval (UAT F15, as the web's arm). An earlier wake already set
+     * stays: the Tick it brings sets the next.
+     */
+    private fun arm() {
+        if (!running) return
+        val due = machine.nextDue(_ui.value.state.copy(kid = _ui.value.kid?.on == true))
+        if (due == 0L) { tick?.cancel(); tick = null; tickAt = 0L; return }
+        if (tick?.isActive == true && tickAt <= due) return
+        tick?.cancel()
+        tickAt = due
+        tick = scope.launch {
+            delay(maxOf(50L, due - now()))
+            tickAt = 0L
+            tick = null
+            if (running) dispatch(VoiceEvent.Tick(now()))
+        }
+    }
+
     private fun dispatch(e: VoiceEvent) {
         val was = _ui.value.state.phase
         // Kid mode as the server has it: Cru always talks to the child.
         val before = _ui.value.state.copy(kid = _ui.value.kid?.on == true)
         val (s, effects) = machine.on(before, e)
         _ui.update { it.copy(state = s) }
+        arm()
         if (s.lastTyped != before.lastTyped) VoicePrefs.setLastTyped(ctx, s.lastTyped)
         // Cru has woken and listens: a soft rising tone.
         if (was == Phase.Starting && s.phase == Phase.Listening) speaker.tone(Tones.of(Tones.LISTEN))
@@ -501,41 +669,8 @@ class VoiceController(
         // What he said or typed is in the conversation at once, not only when the answer comes (10 Nov:
         // a typed "Yes" never appeared). The id makes a resend of this request get this turn's answer.
         val requestId = java.util.UUID.randomUUID().toString()
-        val key = "q$requestId"
-        _ui.update { it.copy(history = CruChat.asked(it.history, said, now(), key)) }
         val sayNow = VoiceApi.SAY_NOW in _ui.value.caps && !_ui.value.state.kid
-        val me = Asking(requestId, turn, typed).also { asking = it }
-        scope.launch {
-            val r = try { voice.turn(text, where, locked, typed = typed, attachments = att.attachments, refs = att.refs, requestId = requestId, sayNow = sayNow) } catch (e: ApiException) {
-                VoiceReply(ok = false, error = when {
-                    e.offline -> "I can't reach the server, Sir."
-                    VoiceApi.unsupported(e) -> VoiceApi.UNSUPPORTED
-                    else -> e.message
-                })
-            } catch (e: Exception) { VoiceReply(ok = false, error = e.message ?: "Something went wrong") }
-            // Cru may have just turned itself up or down: the reply is said at the new volume.
-            r.volume?.let { speaker.volume = mv.obitech.crundi.api.volumeGain(it) }
-            // Typed: read, not said (no speech made for it, so Cru works without Deepgram); the
-            // speaker on its bubble says it. An older server has no chat view to tap it in: said as before.
-            // The chat view: what was asked and the answer, when it is this turn's.
-            // Thinking, or saying a line of this turn (the answer waits for it in the machine).
-            val current = _ui.value.state.let { (it.phase == Phase.Thinking || (it.phase == Phase.Speaking && it.midTurn)) && it.turn == turn }
-            if (r.cancelled) _ui.update { it.copy(history = CruChat.drop(it.history, key)) }
-            else if (current && r.ok) {
-                // Lines this screen never got (the socket dropped) go in first; after any lines, the answer is a message of its own.
-                for (u in r.updates) if (u.id.isNotEmpty() && me.had.add(u.id) && u.speak.isNotBlank()) { me.shown = true; chatAdd("", u.speak.trim(), "") }
-                if (me.shown) chatAdd("", r.speak, r.show, r.media)
-                else _ui.update { it.copy(history = CruChat.answered(it.history, key, said, r.speak, r.show, now(), r.media)) }
-            }
-            dispatch(VoiceEvent.Reply(r.ok, r.speak, r.show, r.error, now(), r.pending.firstOrNull()?.question.orEmpty(), r.needsUnlock, r.close, turn = turn, cancelled = r.cancelled, acted = r.acted.map { it.what }.filter { it.isNotBlank() }, silent = typed && VoiceApi.HISTORY in _ui.value.caps))
-            // The voice was not the owner's: Cru answered, but changed nothing.
-            if (r.ok && !r.cancelled && r.speaker?.unrecognised == true && current) note(NOT_RECOGNISED)
-            // After the reply, so a note about it (untrained) isn't cleared by the reply's own.
-            if (r.ok && !r.cancelled) phoneActions(r.phoneActions)
-            // The spend moved: refresh the arcs.
-            // (and the voice: Cru may just have changed its own speed or voice)
-            refreshSettings(voice)
-        }
+        turns.ask(requestId, turn, typed, said) { voice.turn(text, where, locked, typed = typed, attachments = att.attachments, refs = att.refs, requestId = requestId, sayNow = sayNow) }
     }
 
     /** The settings again (after a turn, or the server said one changed): the voice, its speed and volume, the spend. */
@@ -552,7 +687,8 @@ class VoiceController(
         VoicePrefs.setCruVoice(ctx, s.ttsVoice, speaker.rate, speaker.volume)
         settingsIn = true
         VoicePrefs.setDeepgram(ctx, s.deepgramKeySet, s.deepgramLimitReached)
-        _ui.update { it.copy(spend = s) }
+        val noVoice = CruMode.noVoice(s.deepgramKeySet, s.deepgramLimitReached, recogniserAvailable())
+        _ui.update { it.copy(spend = s, noVoice = noVoice) }
     }
 
     /**
@@ -674,7 +810,8 @@ class VoiceController(
     private fun heard(ev: ListenEvent) {
         if (!running) return
         when (ev) {
-            is ListenEvent.Ready -> dispatch(VoiceEvent.Ready(now(), ev.echoFilter && fallback == null))
+            // The voice socket (back) up: an answer lost meanwhile is asked for again (as the web's 'ready').
+            is ListenEvent.Ready -> { dispatch(VoiceEvent.Ready(now(), ev.echoFilter && fallback == null)); resendTurn() }
             ListenEvent.Speech -> dispatch(VoiceEvent.SpeechStarted(now()))
             is ListenEvent.Interim -> dispatch(VoiceEvent.Interim(ev.text, now()))
             is ListenEvent.Utterance -> {
@@ -683,10 +820,10 @@ class VoiceController(
             }
             is ListenEvent.Failed -> if (fallback != null) block("No speech recognition: ${ev.error}.") else lost(ev.error)
             // What it showed joins the chat view; only words are said (a report of media alone is just shown).
-            is ListenEvent.Report -> { chatAdd("", ev.speak, ev.show, ev.media); if (ev.speak.isNotBlank() || ev.show.isNotBlank()) dispatch(VoiceEvent.Report(ev.speak, ev.show, now())) }
+            is ListenEvent.Report -> { chatAdd("", ev.speak, ev.show, ev.media); if (conversationOnScreen) markSeen(); if (ev.speak.isNotBlank() || ev.show.isNotBlank()) dispatch(VoiceEvent.Report(ev.speak, ev.show, now())) }
             is ListenEvent.Discard -> dispatch(VoiceEvent.Discard(now()))
             // A line Cru says during the turn this screen waits on: its own message, said now (the machine).
-            is ListenEvent.Update -> asking?.let { a ->
+            is ListenEvent.Update -> turns.asking?.let { a ->
                 if (a.id != ev.requestId || a.turn != _ui.value.state.turn || !a.had.add(ev.id)) return@let
                 if (ev.speak.isNotBlank()) { a.shown = true; chatAdd("", ev.speak.trim(), "") }
                 dispatch(VoiceEvent.Line(ev.id, ev.speak, now(), silent = a.typed && VoiceApi.HISTORY in _ui.value.caps))
@@ -849,7 +986,13 @@ class VoiceController(
 
     private fun stopAll() {
         running = false
-        tick?.cancel(); tick = null
+        tick?.cancel(); tick = null; tickAt = 0L
+        turns.clear()
+        steps?.cancel(); steps = null
+        relink?.cancel(); relink = null
+        chatAsks?.cancel(); chatAsks = null
+        resumed?.let { r -> (ctx.applicationContext as? android.app.Application)?.unregisterActivityLifecycleCallbacks(r) }; resumed = null
+        holdJob?.cancel(); holdJob = null
         speakingNow = false
         speaker.stop()
         thinking?.cancel(); speaker.stopTone()
@@ -966,6 +1109,16 @@ class VoiceController(
     private fun now() = System.currentTimeMillis()
 
     companion object {
+        /**
+         * The kid-status answer at open, [got] null when the request failed (UAT F71): a failure counts as known
+         * and not kid, so the owner's draft is shown and kept; a status already pushed meanwhile stays.
+         */
+        internal fun kidAnswered(ui: VoiceUi, got: mv.obitech.crundi.api.KidStatus?): VoiceUi = when {
+            got != null -> ui.copy(kid = got)
+            ui.kid == null -> ui.copy(kid = mv.obitech.crundi.api.KidStatus())
+            else -> ui
+        }
+
         private const val TAG = "CrundiVoice"
         private const val NOT_RECOGNISED = "Not recognised: Cru answers but won't act."
         /** Quiet after Crundi finishes before listening again: the speaker's tail and the room's echo. */
@@ -984,4 +1137,10 @@ class VoiceController(
             "park", "resume", "Claude", "Opus", "Sonnet", "Haiku",
         )
     }
+
+    /**
+     * Keyboard mode on or off for now, leaving the owner's saved choice alone (the web's keyboard(on, false)):
+     * a draft brought back opens the typing bar, kid mode closes it, and neither is remembered for the next open.
+     */
+    fun showKeyboard(on: Boolean) = switchMode(on)
 }

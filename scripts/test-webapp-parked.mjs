@@ -49,12 +49,12 @@ for (const [name, css] of [['the parked pane (webapp-html.js)', parkedCss], ['th
   ok(!/--accent/.test(c), name + ': no indigo (--accent)');
 }
 ok(!/#chat-resume-modal/.test(page) && !/function parkedChoicesHtml/.test(page), 'the old resume overlay and the old parked choices are gone');
-ok(/<div class="pk-view ds-pk-log">/.test(buildParked) && /<div class="ds-card ds-pk pk-veil"><\/div>/.test(buildParked), 'the parked body: the transcript as ds-pk-log, the card in the composer\'s place');
+ok(/<div class="pk-view ds-pk-log">/.test(buildParked) && /<div class="ds-card ds-pk"><\/div>/.test(buildParked), 'the parked body: the transcript as ds-pk-log, the card in the composer\'s place');
 
 // ─── Mini's hooks (D9) and the busy spinner ───
 
-ok(/el\.classList\.add\('parked-cell'\)/.test(buildParked) && /pk-veil/.test(buildParked), 'Mini finds the card: .parked-cell on the cell, .pk-veil on the card (D9)');
-ok(/'pk-resume'/.test(dsJs) && /pk-alt/.test(dsJs) && /data-mode/.test(dsJs), 'the card\'s buttons keep pk-resume and pk-alt[data-mode] (D9)');
+ok(/el\.classList\.add\('parked-cell'\)/.test(buildParked) && !/pk-veil/.test(buildParked), 'the parked cell keeps .parked-cell; the card has no Mini hook left (pk-veil, phase 5 D8)');
+ok(!/pk-resume|pk-alt|data-mode|pk-veil/.test(dsJs), 'the card\'s Mini hooks are gone from crundi-ds.js: no pk-resume, pk-alt[data-mode] or pk-veil (phase 5, D8)');
 ok(/button\.cr-busy\s*\{/.test(page) && /@keyframes crSpin/.test(page) && /classList\.add\('cr-busy'\)/.test(page), 'cr-busy (the launcher\'s busy spinner) is kept');
 
 // ─── Nothing drawn while idle ───

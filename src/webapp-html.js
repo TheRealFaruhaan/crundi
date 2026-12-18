@@ -9,7 +9,7 @@
 import { statSync } from 'fs';
 import { join, dirname } from 'path';
 import { miniSvg, headSvg, wordSvg, BRAND_CSS } from './brand.js';
-import { DS_CSS, SHELL_CSS, CHAT_CSS } from './design-system.js';
+import { DS_CSS, SHELL_CSS, CHAT_CSS, CRU_CSS } from './design-system.js';
 import { fileURLToPath } from 'url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -120,6 +120,7 @@ export function getWebappHtml(botUsername, appVersion = '') {
 ${DS_CSS}
 ${SHELL_CSS}
 ${CHAT_CSS}
+${CRU_CSS}
 
     body {
       font-family: -apple-system, "Segoe UI", system-ui, sans-serif;
@@ -2679,7 +2680,7 @@ ${CHAT_CSS}
   <div id="app" class="shl-app">
     <!-- ─── The shell: top bar (docs/build/redesign-2.md 3.1). Icons are drawn by shlPaintIcons at start-up. ─── -->
     <header class="ds shl-top topbar" id="topbar">
-      <button type="button" class="shl-mark logo" id="shl-mark" data-action="voice-open" title="Cru: say Hey Cru, or tap" aria-label="Talk to Cru"><span class="shl-mark__in">${headSvg('tb', 'cb-idle')}</span><span class="shl-mark__un" aria-hidden="true"></span></button>
+      <button type="button" class="shl-mark logo" id="shl-mark" data-action="voice-open" title="Talk to Cru" aria-label="Talk to Cru"><span class="shl-mark__in">${headSvg('tb', 'cb-idle')}</span><span class="shl-mark__un" aria-hidden="true"></span></button>
       <div class="shl-where">
         <span class="shl-word" id="shl-word">crundi</span><span class="shl-slash" aria-hidden="true">/</span>
         <button type="button" class="shl-proj" id="shl-proj" data-action="shl-proj" aria-haspopup="menu" aria-expanded="false" title="Switch project"><span class="ds-pic ds-pic--16" id="shl-proj-pic" aria-hidden="true"></span><span class="shl-proj__n" id="current-project">No project</span><i data-ic="chevron-down"></i></button>
@@ -2794,9 +2795,16 @@ ${CHAT_CSS}
       </div>
       <!-- The browser drawer (desktop app): beside the whole project area, below the top bar.
            Built by app/vendor/crundi-browser-drawer.js. Never re-rendered: its webviews must not move. -->
-      <div class="brd-split brd-closed" id="brd-split" title="Drag to resize; double-click to reset"></div>
+      <div class="brd-split shl-colsplit brd-closed" id="brd-split" title="Drag to resize; double-click to reset"></div>
       <aside class="brd brd-closed" id="brd" aria-label="Browser" aria-hidden="true"></aside>
+      <!-- Cru docked as a side panel (phase 5, 3.3): at the window's edge, after the browser drawer, its own splitter
+           before it. Shown only while Cru is open in its docked form; Cru draws into .shl-cru__host. -->
+      <div class="shl-colsplit" id="shl-cru-split" role="separator" aria-orientation="vertical" aria-label="Cru's width" aria-valuemin="320" aria-valuemax="560" aria-valuenow="380" tabindex="0" title="Drag to resize; double-click to reset" hidden></div>
+      <aside class="ds shl-cru shl-cru-dock" id="shl-cru-dock" aria-label="Cru" hidden><div class="shl-cru__host"></div></aside>
     </div>
+    <!-- Cru floating under the mark (3.2), and on the phone over the whole screen with Back top left (3.4). -->
+    <div class="ds shl-cru shl-cru-float" id="shl-cru-float" role="dialog" aria-label="Cru" hidden><div class="shl-cru__host"></div></div>
+    <div class="ds shl-cru shl-cru-phone" id="shl-cru-phone" role="dialog" aria-label="Cru" hidden><div class="shl-cru__host"></div><button type="button" class="shl-cru-back" id="shl-cru-back" data-action="cru-back" title="Back" aria-label="Back"><i data-ic="arrow-left"></i></button></div>
     <!-- ─── The phone's bottom bar (3.8): Workbench, Kanban, Git, Inbox, More ─── -->
     <nav class="ds ds-nav shl-nav" id="shl-nav" aria-label="Sections">
       <button type="button" class="ds-nav__it" data-shl-nav="workbench" aria-current="page"><i data-ic="terminal"></i><span>Workbench</span></button>
@@ -3005,7 +3013,6 @@ ${CHAT_CSS}
   <script src="/vendor/xterm.js?v=${vendorTag('xterm.js')}"><\/script>
   <script src="/vendor/addon-fit.js?v=${vendorTag('addon-fit.js')}"><\/script>
   <script src="/vendor/codemirror.js?v=${vendorTag('codemirror.js')}"><\/script>
-  <script src="/vendor/crundi-mini.js?v=${vendorTag('crundi-mini.js')}"><\/script>
   <script src="/vendor/claude-chat.js?v=${vendorTag('claude-chat.js')}"><\/script>
   <script src="/vendor/crundi-chat-icons.js?v=${vendorTag('crundi-chat-icons.js')}"><\/script>
   <script src="/vendor/crundi-chat-homepool.js?v=${vendorTag('crundi-chat-homepool.js')}"><\/script>
@@ -3846,7 +3853,14 @@ ${CHAT_CSS}
       move: '<polyline points="5 9 2 12 5 15"/><polyline points="9 5 12 2 15 5"/><polyline points="15 19 12 22 9 19"/><polyline points="19 9 22 12 19 15"/><line x1="2" y1="12" x2="22" y2="12"/><line x1="12" y1="2" x2="12" y2="22"/>',
       'arrow-down': '<line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/>',
       'arrow-left': '<line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/>',
+      // Cru's header (phase 5, 1.4): dock as a side panel, float again; and the bottom bar's Stop listening.
+      dock: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/>',
+      float: '<rect x="3" y="4" width="18" height="16" rx="2"/><rect x="12" y="7" width="6" height="6" rx="1"/>',
+      'mic-off': '<path d="M2 2l20 20"/><path d="M18.9 13.4A7 7 0 0 0 19 12v-2"/><path d="M5 10v2a7 7 0 0 0 12 5"/><path d="M15 9.3V5a3 3 0 0 0-5.7-1.3"/><path d="M9 9v3a3 3 0 0 0 5.1 2.1"/><path d="M12 19v3"/>',
       minus: '<line x1="5" y1="12" x2="19" y2="12"/>',
+      // Cru's menu (Cru's voice off) and a reply's Say it aloud: Android's drawings, the same paths.
+      'volume-x': '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>',
+      'speaking-head': '<path d="M4 21v-4.4C2.2 15.2 1.5 13 1.5 11 1.5 6.6 4.9 3.5 9 3.5c3.6 0 5.8 2.5 6 5.5l1.5 3-1.5.5v2c0 .8-.6 1.5-1.5 1.5h-2V21"/><path d="M18.5 10.5a4 4 0 0 1 0 5"/><path d="M21 8.5a7 7 0 0 1 0 9"/>',
       heartbeat: '<path d="M1 12 H6.5 L8.3 8.8 L11 16 L13.3 10.5 L14.7 12 H23"/>',
       // A panel's Split right and Split down (its "…" and an empty pane), the drawings Android's set has.
       'split-right': '<rect x="3" y="4" width="18" height="16" rx="2"/><line x1="12" y1="4" x2="12" y2="20"/>',
@@ -4654,6 +4668,7 @@ ${CHAT_CSS}
         if (usageData && usageData.ok) usageStale = { error: (u && u.error) || '?' };
         else usageNever = (u && u.error) || 'unknown';
         drawMeters();
+        cruUsageChanged();
         if (usageSheetShown()) drawUsageSheetMeters();
         return;
       }
@@ -4662,7 +4677,10 @@ ${CHAT_CSS}
       usageStale = u.stale ? { error: u.error || '?' } : null;
       drawMeters();
       if (usageSheetShown()) drawUsageSheetMeters();
+      cruUsageChanged();
     }
+    // Cru's rings redraw on a new sample only (1.3): the sample's own change event, never a timer.
+    function cruUsageChanged() { try { window.dispatchEvent(new CustomEvent('crundi-usage', { detail: cruUsage() })); } catch { /* an old browser */ } }
 
     // The meters in the usage history (desktop dialog, phone sheet): each full meter with its sentence and its
     // reset as a day and time, then Opus and Sonnet weekly where the server sends them (Q9a).
@@ -4803,21 +4821,189 @@ ${CHAT_CSS}
       },
     };
 
-    // The voice assistant (D39): the same voice screen as the phone, over the
-    // page. Its field shows the projects as cells in their live state.
+    // The voice assistant (D39), Cru: the mark opens it in its form (phase 5, docs/build/redesign-5.md 1.1, 3.1 to 3.4).
     function openVoice() {
       if (userRole === 'collaborator' || !window.CrundiVoice) return;
       window.CrundiVoice.open(voiceOpts());
     }
-    // The mark in the top bar is Cru's button (Q6): on a wide screen a dropdown on click, hover, or holding
-    // Ctrl+Space (push to talk). Attached once the page knows the role; the owner's alone.
+    function cruIsOpen() { const V = window.CrundiVoice; return !!V && (typeof V.isOpen === 'function' ? !!V.isOpen() : !!V.isOpen); }
+    function cruClose() { const V = window.CrundiVoice; if (!V || !cruIsOpen()) return false; V.close(); return true; }
+
+    // ─── Cru's frames ───
+    // The shell owns where Cru is; crundi-voice.js draws Cru into the host it is given (D1). The form comes from
+    // CrundiDS.cruForm on every change (Cru opened, its dock button, the drawer opened or closed, a resize): the
+    // phone's whole screen, floating under the mark, or docked as a column at the window's edge after the browser
+    // drawer. Under 1280 with the drawer open, or without 420 left for the workbench, a docked Cru floats and keeps
+    // the choice (D2, D3). The choice and the docked width are this device's (crundi_cru_dock, crundi_cru_w).
+    const CRU_W = { def: 380, min: 320, max: 560 }, CRU_SPLIT = 6, CRU_AREA = 420, CRU_BRD_W = 480;
+    const cruFrame = { on: false, form: '', why: '' };
+    function cruDocked() { try { return localStorage.getItem('crundi_cru_dock') === '1'; } catch { return false; } }
+    function cruWidth() {
+      let n = 0;
+      try { n = parseInt(localStorage.getItem('crundi_cru_w') || '', 10); } catch { /* private mode */ }
+      return n >= CRU_W.min && n <= CRU_W.max ? n : CRU_W.def;
+    }
+    function cruRailW() { const r = document.getElementById('sidebar'); return r && !isPhone() ? Math.round(r.getBoundingClientRect().width) : 0; }
+    function cruDrawerOpen() { return !!(brd && brd.isOpen()); }
+    // One model for every client (1.1): CrundiDS.cruForm, which crundi-ds.js (loaded before this script) always has.
+    function cruFormNow() {
+      const a = { width: window.innerWidth, phone: isPhone(), dock: cruDocked(), drawerOpen: cruDrawerOpen(), rail: cruRailW(), cru: cruWidth(), browser: brd && brd.width ? brd.width() : CRU_BRD_W };
+      const r = CrundiDS.cruForm(a);
+      return { form: r.form, why: r.why || '' };
+    }
+    function cruFrameEl(form) { return document.getElementById('shl-cru-' + form); }
+    function cruHost(form) { const f = cruFrameEl(form); return f ? f.querySelector('.shl-cru__host') : null; }
+    // What the drawer leaves the workbench: Cru's column and its splitter while docked.
+    function cruReserve() { return cruFrame.on && cruFrame.form === 'dock' ? cruWidth() + CRU_SPLIT : 0; }
+    function cruShowFrames(form, entering) {
+      ['float', 'dock', 'phone'].forEach((k) => {
+        const f = cruFrameEl(k); if (!f) return;
+        const hide = k !== form;
+        if (f.hidden !== hide) f.hidden = hide;
+        if (hide) f.classList.remove('is-in');
+        else if (entering && k !== 'dock') f.classList.add('is-in');
+      });
+      const sp = document.getElementById('shl-cru-split');
+      if (sp && sp.hidden !== (form !== 'dock')) sp.hidden = form !== 'dock';
+      const dk = cruFrameEl('dock');
+      if (dk && form === 'dock') cruSetWidth(cruWidth());
+      const b = document.getElementById('shl-mark');
+      if (b) {
+        if (b.classList.contains('is-open') !== !!form) b.classList.toggle('is-open', !!form);
+        if (b.classList.contains('is-float') !== (form === 'float')) b.classList.toggle('is-float', form === 'float');
+      }
+      // The columns changed: the drawer refits its width, the workbench its panels.
+      if (brd && brd.fit) brd.fit();
+      try { fitAllTerms(); } catch { /* no terminals */ }
+    }
+    // A change that may move Cru: find its form again and, when it differs, move the live session (no animation).
+    function cruRefit() {
+      if (!cruFrame.on) return;
+      const f = cruFormNow();
+      if (f.form === cruFrame.form && f.why === cruFrame.why) return;
+      const moved = f.form !== cruFrame.form;
+      cruFrame.form = f.form; cruFrame.why = f.why;
+      if (moved) cruShowFrames(f.form, false);
+      const V = window.CrundiVoice;
+      if (V && V.setForm) V.setForm(f.form, cruHost(f.form), f.why);
+    }
+    // Cru's dock button: the choice is kept on this device, then Cru goes where it now belongs.
+    function cruOnDock(form) {
+      try { localStorage.setItem('crundi_cru_dock', form === 'dock' ? '1' : '0'); } catch { /* private mode */ }
+      cruRefit();
+    }
+    function cruOnClose() {
+      if (!cruFrame.on && !document.querySelector('#shl-mark.is-open')) return;
+      // Focus that was in Cru (or went with it) goes back to the mark it opened from (F22, F61).
+      const fr = cruFrame.form ? cruFrameEl(cruFrame.form) : null, a = document.activeElement;
+      const lost = !a || a === document.body || !!(fr && fr.contains(a));
+      cruFrame.on = false; cruFrame.form = ''; cruFrame.why = '';
+      cruShowFrames('', false);
+      const b = document.getElementById('shl-mark');
+      if (lost && b) b.focus({ preventScroll: true });
+    }
+    // The keys back to the workbench (D16, F66): Cru calls it (opts.focusWorkbench) on Esc while docked. The active
+    // panel's input, else the active tab; false when there is neither, and Cru lets focus go.
+    function cruFocusWorkbench() {
+      const cell = document.querySelector('#term-grid .term-cell.is-focus') || document.querySelector('#term-grid .term-cell');
+      const t = cell && cell.querySelector('textarea:not([disabled]), input:not([type=hidden]):not([disabled]), [contenteditable="true"]');
+      const tab = document.querySelector('#tab-bar .ds-tab[aria-selected="true"]');
+      const to = t && t.offsetParent !== null ? t : tab && tab.offsetParent !== null ? tab : null;
+      if (!to) return false;
+      to.focus({ preventScroll: true });
+      return true;
+    }
+    // The top bar's usage sample, as the meters read it (utilization in percent), for Cru's rings.
+    function cruUsage() {
+      if (!usageData) return null;
+      const w = (x) => (usageWin(x) ? { used: Number(x.utilization) || 0, resetsAt: x.resetsAt || null } : null);
+      return { five: w(usageData.fiveHour), week: w(usageData.week), updatedAt: usageUpdatedAt, stale: !!usageStale };
+    }
+    // The menu's spending line is Cru's own, from the voice settings it loads as it starts (one rule on every client,
+    // F11): the page passes no spend. Its rings open the usage dialog, and focus comes back to them (F61).
+    function cruFrameOpts() {
+      const f = cruFormNow();
+      return { host: cruHost(f.form), form: f.form, formWhy: f.why, onDock: cruOnDock, onClose: cruOnClose, usage: cruUsage, openUsage: (from) => openUsageModal(from), focusWorkbench: cruFocusWorkbench };
+    }
+    // Cru's own open and close (3.1): the frame shows, and the mark is pressed (with a ring while floating). An older
+    // crundi-voice.js names no form: it draws its own layer, and only the mark follows.
+    window.addEventListener('crundi-voice-open', (e) => {
+      const form = e && e.detail && e.detail.form;
+      if (form !== 'float' && form !== 'dock' && form !== 'phone') {
+        const b = document.getElementById('shl-mark'); if (b && !b.classList.contains('is-open')) b.classList.add('is-open');
+        return;
+      }
+      const f = cruFormNow();
+      cruFrame.on = true; cruFrame.form = form; cruFrame.why = f.form === form ? f.why : '';
+      cruShowFrames(form, true);
+    });
+    window.addEventListener('crundi-voice-close', cruOnClose);
+    window.addEventListener('resize', cruRefit);
+    document.addEventListener('animationend', (e) => { const t = e.target; if (t && t.classList && t.classList.contains('shl-cru') && t.classList.contains('is-in')) t.classList.remove('is-in'); });
+    // The docked column's width, and its splitter's value for assistive tech.
+    function cruSetWidth(w) {
+      const dk = cruFrameEl('dock'), sp = document.getElementById('shl-cru-split');
+      if (dk) dk.style.setProperty('--shl-cru-w', w + 'px');
+      if (sp && sp.getAttribute('aria-valuenow') !== String(w)) sp.setAttribute('aria-valuenow', String(w));
+    }
+    // The docked column's splitter: 320 to 560, the workbench keeping 420; double-click goes back to 380. A separator
+    // in the tab order: the arrow keys move it 16 at a time (Left widens Cru, which sits at the right), Home resets.
+    (function cruSplitInit() {
+      const sp = document.getElementById('shl-cru-split'), dk = cruFrameEl('dock');
+      if (!sp || !dk) return;
+      const most = () => {
+        const d = document.getElementById('brd');
+        const used = cruRailW() + (cruDrawerOpen() && d ? Math.round(d.getBoundingClientRect().width) + CRU_SPLIT : 0) + CRU_SPLIT;
+        return Math.max(CRU_W.min, Math.min(CRU_W.max, window.innerWidth - used - CRU_AREA));
+      };
+      sp.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        const x0 = e.clientX, w0 = Math.round(dk.getBoundingClientRect().width) || cruWidth(), top = most();
+        let w = w0;
+        // A full-window shield: the drawer's pages under the pointer would swallow the moves.
+        const shield = document.createElement('div'); shield.className = 'shl-cru-shield';
+        document.body.appendChild(shield); sp.classList.add('is-drag');
+        const move = (ev) => { w = Math.max(CRU_W.min, Math.min(top, Math.round(w0 + x0 - ev.clientX))); cruSetWidth(w); };
+        // Let go, or the pointer taken away (pointercancel): the shield never stays behind.
+        const up = () => {
+          window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
+          shield.remove(); sp.classList.remove('is-drag');
+          kept(w);
+        };
+        window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+      });
+      const kept = (w) => {
+        try { if (w === CRU_W.def) localStorage.removeItem('crundi_cru_w'); else localStorage.setItem('crundi_cru_w', String(w)); } catch { /* private mode */ }
+        if (brd && brd.fit) brd.fit();
+        try { fitAllTerms(); } catch { /* no terminals */ }
+      };
+      sp.addEventListener('dblclick', () => { cruSetWidth(CRU_W.def); kept(CRU_W.def); });
+      sp.addEventListener('keydown', (e) => {
+        const w0 = Math.round(dk.getBoundingClientRect().width) || cruWidth();
+        let w = w0;
+        if (e.key === 'ArrowLeft') w = w0 + 16;
+        else if (e.key === 'ArrowRight') w = w0 - 16;
+        else if (e.key === 'Home') w = CRU_W.def;
+        else return;
+        e.preventDefault();
+        w = Math.max(CRU_W.min, Math.min(most(), w));
+        if (w === w0) return;
+        cruSetWidth(w); kept(w);
+      });
+    })();
+    // Mini is retired (phase 5, D7): its settings on this device go.
+    try { ['crundi_mini_off', 'crundi_mini_pct', 'crundi_mini_update_at'].forEach((k) => localStorage.removeItem(k)); } catch { /* private mode */ }
+
+    // The mark in the top bar is Cru's button (Q6): a click opens Cru in its form, hovering opens it floating, and
+    // holding Ctrl+Space anywhere is push to talk. Attached once the page knows the role; the owner's alone.
     let voiceAttached = false;
     function attachVoice() {
       if (voiceAttached || userRole === 'collaborator' || !window.CrundiVoice || !window.CrundiVoice.attach) return;
       const b = document.getElementById('shl-mark');
       if (!b) return;
       window.CrundiVoice.attach(b, voiceOpts);
-      // attach draws Cru's own icon into the button; the mark keeps the head, which Mini walks out of.
+      // An older crundi-voice.js draws its wordmark into the button: the mark stays.
       shlMarkHead(b);
       voiceAttached = true;
       shlMarkLabel();
@@ -4835,7 +5021,7 @@ ${CHAT_CSS}
       } catch (err) { /* ignore */ }
     }
     // The PC's wake word opens voice through this (app/voice-wake/controller.js).
-    window.crundiOpenVoice = () => { if (window.CrundiVoice && !window.CrundiVoice.isOpen) openVoice(); };
+    window.crundiOpenVoice = () => { if (window.CrundiVoice && !cruIsOpen()) openVoice(); };
     // The PC's wake word (app/voice-wake/controller.js). A client that can
     // train it is told apart by its training calls; an older one has only
     // get/set/status and listens for "Hey Crundi" untrained.
@@ -6024,9 +6210,11 @@ ${CHAT_CSS}
         return ack({ ok: true });
       } catch (err) { return ack({ ok: false, error: String((err && err.message) || err) }); }
     }
+    // What Cru is given (1.1): the page's means, then the frame it draws into, its form and the shell's callbacks.
     function voiceOpts() {
-      return ({
-        apiFetch, token: () => token, host: location.host,
+      return Object.assign({
+        // serverHost: this server's name, for the device label (host is now the element Cru draws into).
+        apiFetch, token: () => token, serverHost: location.host,
         // Cru may move this page and ring things on it (show_in_crundi); it knows where the page is.
         pageId: crundiPageId, uiWhere: cruUiWhere,
         // The PC lock: Cru works as usual; only its history and files are out of view.
@@ -6040,14 +6228,15 @@ ${CHAT_CSS}
             : svc.some(sv => sv.status === 'running') || ts.length ? 'running' : 'idle';
           return { name: p.name || p.alias, kind, service: svc.length ? svc.some(sv => sv.status === 'running') : null };
         }),
-        usage: () => usageData ? { week: usageData.week ? (usageData.week.utilization || 0) / 100 : null, five: usageData.fiveHour ? (usageData.fiveHour.utilization || 0) / 100 : null } : null,
         // What Cru showed in a reply, drawn by the chat panel's code (crundi-widgets.js), set up first if need be.
         replyMedia: (items) => ((widgetsReady || widgetsOn()) && window.CrundiWidgets.replyMedia ? window.CrundiWidgets.replyMedia('cru-voice', items) : null),
-      });
+      }, cruFrameOpts());
     }
     // The usage history (3.2.3): a dialog on the desktop, a sheet titled "Usage" on the phone, the same content
-    // (#shl-usage-body) moved into whichever is shown.
-    function openUsageModal() {
+    // (#shl-usage-body) moved into whichever is shown. from: what opened it (Cru's rings), where focus goes back to
+    // when it closes; the meters otherwise.
+    let usageFrom = null;
+    function openUsageModal(from) {
       // The chart is the account's usage history. Collaborators get their own
       // bar and nothing else (the server refuses /api/usage to them as well).
       if (userRole === 'collaborator') return;
@@ -6065,6 +6254,7 @@ ${CHAT_CSS}
         drawUsageSheetMeters();
         $('#usage-modal').classList.add('visible');
         const meters = document.getElementById('shl-meters'); if (meters) meters.setAttribute('aria-expanded', 'true');
+        usageFrom = from && from.focus ? from : null;
         const c = document.getElementById('uc-close'); if (c) c.focus();
       }
       loadUsageChart(usageChartRange);
@@ -6147,7 +6337,10 @@ ${CHAT_CSS}
       if (!m || !m.classList.contains('visible')) return;
       m.classList.remove('visible');
       const meters = document.getElementById('shl-meters');
-      if (meters) { meters.setAttribute('aria-expanded', 'false'); meters.focus(); }
+      if (meters) meters.setAttribute('aria-expanded', 'false');
+      const back = usageFrom && usageFrom.isConnected && usageFrom.offsetParent !== null ? usageFrom : meters;
+      usageFrom = null;
+      if (back) back.focus();
     }
     async function loadUsageChart(range) {
       usageChartRange = range;
@@ -6553,9 +6746,9 @@ ${CHAT_CSS}
       shlNamesApply();
     }
 
-    // The mark is Cru's button (Q6). CrundiVoice.attach gives it Cru's dropdown, hover and push to talk, and
-    // draws Cru's own icon into it; the mark keeps the head (Mini walks out of it). Unheard reports: the sky dot,
-    // with the count in the tooltip and the label. Cru open: the mark is pressed.
+    // The mark is Cru's button (Q6, phase 5 3.1). CrundiVoice.attach gives it the click, hover and push to talk; the
+    // mark keeps the head (an older crundi-voice.js drew its wordmark into it). Unheard reports: the sky dot, with the
+    // count in the tooltip and the label. Cru open: the mark is pressed, by Cru's own open and close (cruShowFrames).
     function shlMarkHead(b) {
       if (!b || b.querySelector('.shl-mark__in .cb-headmark')) return;
       b.innerHTML = '<span class="shl-mark__in">' + SHL_HEAD + '</span><span class="shl-mark__un" aria-hidden="true"></span>';
@@ -6564,9 +6757,9 @@ ${CHAT_CSS}
     function shlMarkLabel() {
       const b = document.getElementById('shl-mark'); if (!b || userRole === 'collaborator') return;
       const n = window.CrundiVoice && voiceAttached ? (window.CrundiVoice.unread || 0) : 0;
-      const title = n ? 'Cru, ' + n + ' unheard' : 'Cru: say Hey Cru, or tap';
+      // The same words on every client (phase 5, F57): 'Talk to Cru', and the count of reports nobody heard.
       const label = n ? 'Talk to Cru, ' + n + ' unheard' : 'Talk to Cru';
-      if (b.title !== title) b.title = title;
+      if (b.title !== label) b.title = label;
       if (b.getAttribute('aria-label') !== label) b.setAttribute('aria-label', label);
     }
     function shlWatchMark() {
@@ -6574,13 +6767,8 @@ ${CHAT_CSS}
       const head = b.querySelector('.shl-mark__in');
       SHL_HEAD = head ? head.innerHTML : '';
       if (window.MutationObserver) {
-        // crundi-voice.js writes its own title on the button when the unread count changes: ours goes back.
-        new MutationObserver(() => shlMarkLabel()).observe(b, { attributes: true, attributeFilter: ['title'] });
-        // Cru's screen is a layer on <body>: the mark is pressed while it is there.
-        new MutationObserver(() => {
-          const open = !!document.querySelector('body > .cv-ov');
-          if (b.classList.contains('is-open') !== open) b.classList.toggle('is-open', open);
-        }).observe(document.body, { childList: true });
+        // crundi-voice.js toggles cru-unread on the button when the unread count changes (an older one wrote its title): ours goes back.
+        new MutationObserver(() => shlMarkLabel()).observe(b, { attributes: true, attributeFilter: ['title', 'class'] });
       }
     }
 
@@ -6772,7 +6960,7 @@ ${CHAT_CSS}
       if (!showApp.shellReady) { showApp.shellReady = true; shlTopInit(); }
       // An app waiting to be signed in through this page.
       setTimeout(checkAppLogin, 400);
-      // The voice assistant's mic button: only once signed in, the owner's alone.
+      // The mark opens Cru, the voice assistant: only once signed in, the owner's alone.
       setTimeout(attachVoice, 0);
       // Arrived from the chat page's "Open the folder" after a pull from a PC: that folder, once the projects are known.
       const pcOpen = pcPullFromHash();
@@ -6962,9 +7150,8 @@ ${CHAT_CSS}
         const on = currentProject === p.alias;
         const item = document.createElement('button');
         item.type = 'button';
-        // sidebar-item and ts-input stay as hooks: Mini looks for a project that needs an answer by them. The
-        // rail draws a square (ds-rail__it, picture 36); the wide list a row (ds-row, picture 24).
-        item.className = (wide ? 'ds-row ds-row--click shl-rail__row' : 'ds-rail__it') + ' shl-rail__it sidebar-item' + (on ? ' is-on active' : '') + (f.st === 'input' ? ' ts-input' : '');
+        // The rail draws a square (ds-rail__it, picture 36); the wide list a row (ds-row, picture 24).
+        item.className = (wide ? 'ds-row ds-row--click shl-rail__row' : 'ds-rail__it') + ' shl-rail__it' + (on ? ' is-on active' : '');
         if (on) item.setAttribute('aria-current', 'true');
         item.dataset.project = p.alias;
         item.title = shlProjectLine(p, f, true);
@@ -8466,7 +8653,7 @@ ${CHAT_CSS}
         // composer's place. A pane parked again starts clean: a resume of its last time is over.
         parkedBusy.delete(d.t.id);
         body.classList.add('ds-pk-host');
-        body.innerHTML = '<div class="pk-view ds-pk-log"><div class="pk-ghost" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div></div><div class="ds-card ds-pk pk-veil"></div>';
+        body.innerHTML = '<div class="pk-view ds-pk-log"><div class="pk-ghost" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div></div><div class="ds-card ds-pk"></div>';
         parkedDraw(el, d.t, body);   // body is not in the cell yet: it is appended after this
       } else if (d.type === 'chat') {
         el.dataset.tid = d.t.id;
@@ -10358,7 +10545,10 @@ ${CHAT_CSS}
         toggleBtn: btn,
         api: BRD_API.drawer,
         ic, esc: escHtml, toast,
-        onLayout: () => { try { fitAllTerms(); } catch { /* no terminals */ } },
+        // Opened, closed or resized: Cru may change form (under 1280 a docked Cru floats beside it, D2).
+        onLayout: () => { try { fitAllTerms(); } catch { /* no terminals */ } cruRefit(); },
+        // The workbench keeps 420 beside the rail, the drawer and Cru's column (3.3).
+        reserve: () => cruRailW() + cruReserve(),
         listChats: brdChats,
         sendToChat: brdSendToChat,
         // Homepool for this browser (owner only; an older server has none).
@@ -12251,6 +12441,8 @@ ${CHAT_CSS}
       // Cru moving a page (show_in_crundi): only the page the owner talked to Cru from acts.
       es.addEventListener('cru-ui', (e) => { try { const d = JSON.parse(e.data || '{}'); if (d && d.page === crundiPageId && userRole !== 'collaborator') cruUiGo(d); } catch (err) { /* malformed */ } });
       // Cru's unread messages: the dot on its mark.
+      // Cru's workings (capability 'cru-workings'): each step of the turn it is answering, as it starts and ends.
+      es.addEventListener('voice-step', (e) => { try { const d = JSON.parse(e.data || '{}'); if (window.CrundiVoice && window.CrundiVoice.step) window.CrundiVoice.step(d); } catch (err) { /* ignore */ } });
       es.addEventListener('voice-unread', (e) => { try { const d = JSON.parse(e.data || '{}'); if (window.CrundiVoice && window.CrundiVoice.setUnread) window.CrundiVoice.setUnread(d.count || 0); } catch (err) { /* ignore */ } });
       // Factory runs and the factory library: the views refresh what they show.
       es.addEventListener('factoryRun', (e) => { try { if (window.CrundiFactories) window.CrundiFactories.runEvent(JSON.parse(e.data)); } catch (err) { /* malformed */ } });
@@ -12351,6 +12543,8 @@ ${CHAT_CSS}
       if (shlJump && shlJump.isOpen && shlJump.isOpen()) { shlJump.close(); return true; }
       if (document.querySelector('.ds-menu.is-open')) { CrundiDS.closeMenu(); return true; }
       if (document.querySelector('.ds-sheet.is-open')) { CrundiDS.closeSheet(); return true; }
+      // Cru on the phone's whole screen: Back leaves it, as its own Back arrow does (3.4).
+      if (cruFrame.on && cruFrame.form === 'phone' && cruClose()) return true;
       const ap = document.getElementById('appr-panel');
       if (ap && !ap.hidden && ap.parentNode === document.body) { shlApprClose(); return true; }
       const um = document.getElementById('usage-modal');
@@ -17589,7 +17783,7 @@ ${CHAT_CSS}
           // The voice assistant on this device: the push-to-talk shortcut (kept
           // per device), and where its server settings live.
           + (window.CrundiVoice ? '<div class="info-section"><h4>Voice assistant</h4>'
-          + '<p style="' + hintStyle + ';margin-bottom:12px;">Click the mic in the top bar, hover over it, or hold the shortcut anywhere to talk to Cru, the voice assistant. What follows applies to Cru on every device.</p>'
+          + '<p style="' + hintStyle + ';margin-bottom:12px;">Click the mark at the top left (or hover over it), say Hey Cru, or hold the shortcut anywhere to talk to Cru, the voice assistant. What follows applies to Cru on every device.</p>'
           + '<div id="voice-server-set" style="margin-bottom:12px;"></div>'
           + '<h5 style="margin:18px 0 8px;font-size:0.82rem;color:var(--text-primary);">On this device</h5>'
           + '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">'
@@ -17599,10 +17793,6 @@ ${CHAT_CSS}
           + '<button data-action="voice-ptt-reset" style="' + btnStyle + '">Reset</button>'
           + '<span id="voice-ptt-status" style="font-size:0.78rem;color:var(--text-muted);"></span>'
           + '</div>'
-          // Mini, the chat mascot, on or off on this device (crundi-mini.js reads it).
-          + '<div style="display:flex;gap:8px;align-items:center;margin-top:12px;flex-wrap:wrap;">'
-          + '<label style="' + labelStyle + ';margin:0;display:flex;gap:8px;align-items:center;cursor:pointer;"><input type="checkbox" id="mini-on" data-action="mini-toggle"' + ((() => { try { return localStorage.getItem('crundi_mini_off') === '1'; } catch (e) { return false; } })() ? '' : ' checked') + '> Show Mini</label>'
-          + '<span style="font-size:0.78rem;color:var(--text-muted);">The little robot that keeps you company while you wait.</span></div>'
           // The PC client only (D40): its wake word, while the PC is on charge.
           // A client that can train it (vwCan) listens for "Hey Cru" only once
           // trained from the owner's voice; an older one still listens for
@@ -18674,17 +18864,13 @@ ${CHAT_CSS}
         case 'voice-wake-rec': if (vwt.rec) vwFinish(); else vwRecord(); break;
         case 'voice-wake-cancel': vwt.msg = ''; vwStop(); break;
         case 'voice-wake-forget': vwForget(); break;
-        case 'mini-toggle': {
-          const on = !!(document.getElementById('mini-on') || {}).checked;
-          try { if (on) localStorage.removeItem('crundi_mini_off'); else localStorage.setItem('crundi_mini_off', '1'); } catch (err) { /* private mode */ }
-          break;
-        }
         case 'voice-ptt-reset': {
           const lbl = window.CrundiVoice && window.CrundiVoice.resetShortcut();
           const k = document.getElementById('voice-ptt-key'); if (k && lbl) k.textContent = lbl;
           break;
         }
         case 'voice-open': if (!(window.CrundiVoice && window.CrundiVoice.attach && voiceAttached)) openVoice(); break;
+        case 'cru-back': cruClose(); break;
         case 'approvals-toggle': {
           e.stopPropagation();
           shlApprOpen(actionEl && actionEl.id === 'approvals-btn' ? actionEl : null);

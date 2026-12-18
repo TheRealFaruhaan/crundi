@@ -164,9 +164,6 @@ import mv.obitech.crundi.ui.ds.DsStatusDot
 import mv.obitech.crundi.ui.ds.dsPlanStatus
 import mv.obitech.crundi.ui.ds.dsProjectLetters
 import mv.obitech.crundi.ui.icons.CrundiIcon
-import mv.obitech.crundi.ui.mini.MiniChat
-import mv.obitech.crundi.ui.mini.miniActivity
-import mv.obitech.crundi.ui.mini.miniTarget
 import mv.obitech.crundi.ui.nav.LocalNavigator
 import mv.obitech.crundi.ui.panels.WithPanelDock
 import mv.obitech.crundi.ui.planning.FactoryRoutes
@@ -408,7 +405,7 @@ fun ChatScreen(ui: ChatUi, actions: ChatActions, modifier: Modifier = Modifier, 
     val panel = ui.inPane && !dsPhone()
     CompositionLocalProvider(LocalCodeFill provides chatCodeFill(panel)) {
     BoxWithConstraints(
-        modifier.fillMaxSize().background(chatGround(panel)).miniTarget(c.id, "root").miniActivity(c.id)
+        modifier.fillMaxSize().background(chatGround(panel))
             // Asleep, it runs nothing: a drop is refused, as on a parked pane (DropKind.Parked); while peeking it
             // takes it, resuming the chat with the drop in the box.
             .paneDropTarget("chat:" + c.id, if (ui.asleep && !peeking) DropKind.Parked else DropKind.Chat)
@@ -417,12 +414,10 @@ fun ChatScreen(ui: ChatUi, actions: ChatActions, modifier: Modifier = Modifier, 
         val tall = maxHeight
         // Wide enough for the chat's sheets to stand at their own width.
         val wide = maxWidth >= 600.dp
-        // Mini (ui.mini) watches this chat: its state, the box, what is queued, the suggestion.
+        // The suggested next message shows while the chat is idle and it has not been sent or dropped.
         val sugOn = c.suggestion?.let { sug -> !ui.busy && !c.exited && sug.text.isNotBlank() && sug.uuid.ifEmpty { sug.text } != ui.retiredSuggestion } == true
         val asleep = ui.asleep
         val logControl = remember(c.id) { ChatLogControl() }
-        // Asleep, Mini watches the sleeping view instead (ParkedBody's MiniParked).
-        if (!asleep) MiniChat(c.id, if (c.exited) "exited" else c.state.wire, ui.draft, ui.pending.map { it.text }, sugOn)
         Column(Modifier.fillMaxSize().imePadding()) {
             if (!ui.inPane) ChatHeader(ui, actions, secretsSheet)
             // The PC is in the header's kind and the sheet's info row, "Bring changes back" in "…", everywhere (D23).
@@ -459,7 +454,7 @@ fun ChatScreen(ui: ChatUi, actions: ChatActions, modifier: Modifier = Modifier, 
                             Modifier.fillMaxWidth().padding(horizontal = DsDimens.S2).padding(bottom = DsDimens.S1).testTag("chat-sug"),
                             contentAlignment = Alignment.CenterEnd,
                         ) {
-                            DsTheme { SuggestionBubble(sug.text, { actions.useSuggestion(sug) }, actions::dismissSuggestion, Modifier.miniTarget(c.id, "sug")) }
+                            DsTheme { SuggestionBubble(sug.text, { actions.useSuggestion(sug) }, actions::dismissSuggestion) }
                         }
                     }
                     // Under the last message, in the log's own bottom room, over the band (never over the chip);
@@ -625,7 +620,7 @@ private fun ChatHeader(ui: ChatUi, actions: ChatActions, secretsSheet: @Composab
                 // Wider than a phone the plan pill stands before the tools (the compact page's #cp-plan-slot, F334); a plan
                 // to read opens it. On a phone "Planning" is the sheet's first line and the plan its "Show the plan".
                 if (chatPillShown()) chatPlanState(ui)?.let { st -> DsPlanPill(st, { actions.sheet(ChatSheet.Plan) }) }
-                if (wide) Row(Modifier.miniTarget(c.id, "badges"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.PhToolsGap)) {
+                if (wide) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.PhToolsGap)) {
                     for (kind in listOf(ChatAgentsList.AGENT, ChatAgentsList.TASK)) Box {
                         val open = ui.sheet == ChatSheet.Agents(kind)
                         ChatAgentsButton(kind, c.agents, open, { actions.sheet(if (open) null else ChatSheet.Agents(kind)) })

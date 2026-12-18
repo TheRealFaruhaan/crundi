@@ -40,6 +40,8 @@
 //   CrundiDS.gaugeModel(o)  CrundiDS.gauge(el, { tokens, window, compactAt, modelName, mode })   the token gauge
 //   CrundiDS.parkedModel(row, now)  CrundiDS.parkedCard(el, model, on)  CrundiDS.peekStrip(el, model, on)
 //                                                                        the parked card, its words, the peek strip
+// Phase 5, Cru (docs/build/redesign-5.md, 1.1 and 1.2):
+//   CrundiDS.cruForm(o)  CrundiDS.cruRings(o)                            Cru's form and the field's usage rings, pure
 // None of them runs on a clock: no interval, no frame loop. They draw when they are called or handle an event.
 //
 // Declarative, for simple screens and the style page:
@@ -1666,8 +1668,7 @@
   //   CrundiDS.parkedCard(el, model, on) draws the card in el (ds-card ds-pk). model may also carry busy ('resume',
   //   'compact' or 'new': that button shows the spinner and its echo, the others are dead) and error (the server's
   //   words in the alert line under the buttons). on: { act(mode, button), peek(button), dismiss() }. Redrawn with
-  //   the same model it writes nothing. Mini's hooks stay on it (D9): the card is also pk-veil, Resume pk-resume,
-  //   Compact and resume pk-alt with data-mode="compact".
+  //   the same model it writes nothing.
   //   CrundiDS.peekStrip(el, model, on) the strip above the composer while peeking: { hide(button) }.
 
   var PK_WHY = { idle: 'Closed while idle', manual: 'Closed' };
@@ -1767,16 +1768,13 @@
     var k = el.__dsPk;
     if (!k || k.shape !== shape) {
       if (k && k.ro) k.ro.disconnect();
-      // Its own children only: the root is also Mini's pk-veil, whose layer (cm-layer) stays through a rebuild.
-      var own = k && k.own ? k.own : [];
-      for (var o = 0; o < own.length; o++) if (own[o].parentNode === el) el.removeChild(own[o]);
-      if (!k) for (var f = el.firstChild; f; f = el.firstChild) el.removeChild(f);
+      for (var f = el.firstChild; f; f = el.firstChild) el.removeChild(f);
       el.__dsPut = {};
       // In the design system's scope wherever it is drawn (its figures in Geist Mono, not the page's older --mono).
-      var cls = ['ds', 'ds-card', 'ds-pk', 'pk-veil'];
+      var cls = ['ds', 'ds-card', 'ds-pk'];
       for (var c = 0; c < cls.length; c++) if (!el.classList.contains(cls[c])) el.classList.toggle(cls[c], true);
       el.setAttribute('role', 'group');
-      k = { shape: shape, btn: {}, own: [] };
+      k = { shape: shape, btn: {} };
       var head = make('div', 'ds-pk__head', el);
       var dot = make('span', 'ds-dot ds-dot--parked', head);
       dot.setAttribute('aria-hidden', 'true');
@@ -1798,13 +1796,11 @@
         var a = m.actions[i];
         if (a === 'new') continue;
         var primary = a === m.primary;
-        k.btn[a] = pkButton(acts, a, (primary ? 'ds-btn--primary ' : '') + (a === 'resume' ? 'pk-resume' : 'pk-alt'), PK_LABEL[a], a === 'resume' ? 'play' : '', '');
-        if (a !== 'resume') k.btn[a].b.setAttribute('data-mode', a);
+        k.btn[a] = pkButton(acts, a, primary ? 'ds-btn--primary' : '', PK_LABEL[a], a === 'resume' ? 'play' : '', '');
       }
       if (m.actions.indexOf('new') >= 0) {
         // Under 210 high it is the plus alone (D11, ds.css), so its title and name say it.
-        k.btn['new'] = pkButton(acts, 'new', 'ds-btn--ghost ds-pk__new pk-alt', PK_LABEL['new'], 'plus', PK_LABEL['new']);
-        k.btn['new'].b.setAttribute('data-mode', 'new');
+        k.btn['new'] = pkButton(acts, 'new', 'ds-btn--ghost ds-pk__new', PK_LABEL['new'], 'plus', PK_LABEL['new']);
         k.btn['new'].b.setAttribute('aria-label', PK_LABEL['new']);
       }
       k.alert = make('div', 'ds-alert ds-pk__alert', el);
@@ -1817,8 +1813,6 @@
       x.setAttribute('title', 'Dismiss');
       x.setAttribute('aria-label', 'Dismiss');
       icInto(x, 'x');
-      // What this drew at the root (not what Mini put there), for the next rebuild.
-      k.own = [head, k.what, k.gauge, k.note, acts, k.alert].filter(function (x) { return !!x; });
       // New session (a ghost) that starts a row, wrapped under Resume, lines its plus up with the card's content
       // edge (owner, 18 Dec): is-lead, set from the layout when the buttons' box changes size (a ResizeObserver,
       // never a timer), shifts it by its padding with the same margin given back on the right, so the row it fits
@@ -2020,6 +2014,74 @@
     swipeListen(true);
   });
 
+
+  // ─── Phase 5, Cru (docs/build/redesign-5.md, 1.1 and 1.2; Android: voice/CruForms.kt, voice/CruRings.kt) ───
+  //
+  //   CrundiDS.cruForm({ width, phone, dock, drawerOpen, rail, cru, browser }) -> { form: 'phone'|'float'|'dock', why: ''|'narrow'|'browser' }
+  //   Which of its three forms Cru takes. phone: the page is at phone width (max-width 640). dock: docking was chosen on
+  //   this device. drawerOpen: the browser drawer is open. rail: the width the shell keeps on the left (the rail);
+  //   cru: the docked width (380 unless dragged); browser: the drawer's width (480 unless dragged). Under 1280 with the
+  //   drawer open Cru is the one that floats; otherwise it floats when the workbench would keep less than 420 beside
+  //   the columns. The reason is 'browser' whenever the drawer is open (D2), 'narrow' only with it closed (D3). Held to
+  //   scripts/fixtures/cru-forms.json.
+  //
+  //   CrundiDS.cruRings({ five, week, now, updatedAt, stale, error }) -> { week: { arcs, tick }, five: { arcs, tick }, label }
+  //   The field's two segmented usage rings on the pace model (pace() above): the week outer, 7 segments, the five
+  //   hours inner, 5. five and week are { used, resetsAt } or null (no sample: tracks only). Each segment spans
+  //   [i * 360 / n + 3, (i + 1) * 360 / n - 3] degrees clockwise from 12 o'clock; its arcs: the track (--bg3), the
+  //   fill from its start (--t2), then the stretch over pace in pace's over colour. The tick is at the pace point (the
+  //   --t1 line), null when the reset is not known. Degrees to 2 decimals. label: the two pace sentences, the week's
+  //   first, then once, at the end, when the sample was taken (updatedAt) and why it is stale. Held to
+  //   scripts/fixtures/cru-rings.json.
+
+  var CRU_MIN_AREA = 420, CRU_W = 380, CRU_BROWSER_W = 480, CRU_SPLIT = 6, CRU_WIDE = 1280;
+  function cruForm(o) {
+    o = o || {};
+    if (o.phone) return { form: 'phone', why: '' };
+    if (!o.dock) return { form: 'float', why: '' };
+    var w = Number(o.width) || 0;
+    if (o.drawerOpen && w < CRU_WIDE) return { form: 'float', why: 'browser' };
+    var cru = Number(o.cru) > 0 ? Number(o.cru) : CRU_W;
+    var br = Number(o.browser) > 0 ? Number(o.browser) : CRU_BROWSER_W;
+    var left = w - (Number(o.rail) || 0) - cru - (o.drawerOpen ? br + CRU_SPLIT : 0) - CRU_SPLIT;
+    if (left < CRU_MIN_AREA) return { form: 'float', why: o.drawerOpen ? 'browser' : 'narrow' };
+    return { form: 'dock', why: '' };
+  }
+
+  var CRU_WIN = { week: 7 * MS_DAY, five: 5 * MS_HOUR };
+  function deg2(x) { return Math.round(x * 100) / 100; }
+  function cruRing(side, n, now) {
+    var has = !!(side && isFinite(Number(side.used)));
+    var model = has ? pace({ used: side.used, resetsAt: side.resetsAt, windowMs: n === 7 ? CRU_WIN.week : CRU_WIN.five, now: now, segments: n }) : null;
+    var arcs = [];
+    for (var i = 0; i < n; i++) {
+      var a0 = i * 360 / n + 3, a1 = (i + 1) * 360 / n - 3, span = a1 - a0;
+      arcs.push({ a0: deg2(a0), a1: deg2(a1), kind: 'track', color: '--bg3' });
+      if (!model) continue;
+      var sg = model.segs[i];
+      if (sg.fill > 0) arcs.push({ a0: deg2(a0), a1: deg2(a0 + sg.fill * span), kind: 'fill', color: '--t2' });
+      if (sg.over > 0 && model.overColor) arcs.push({ a0: deg2(a0 + sg.fill * span), a1: deg2(a0 + (sg.fill + sg.over) * span), kind: 'over', color: model.overColor });
+    }
+    var tick = null;
+    if (model && model.tick) tick = { a: deg2(model.tick.seg * 360 / n + 3 + model.tick.at * (360 / n - 6)) };
+    return { arcs: arcs, tick: tick, model: model };
+  }
+  function cruRings(o) {
+    o = o || {};
+    var now = typeof o.now === 'number' ? o.now : Date.now();
+    var wk = cruRing(o.week, 7, now), fv = cruRing(o.five, 5, now);
+    // When the sample was taken and why it is stale come once, after the last meter's sentence (design system).
+    var parts = [
+      wk.model ? paceSentence('Week', wk.model, { now: now }) : 'Week: not known yet',
+      fv.model ? paceSentence('5 hours', fv.model, { now: now }) : '5 hours: not known yet',
+    ];
+    var at = toMs(o.updatedAt);
+    if (at !== null) parts.push(agoText(now - at));
+    if (o.stale) parts.push(staleWords({ error: o.error }));
+    var label = parts.join('. ');
+    return { week: { arcs: wk.arcs, tick: wk.tick }, five: { arcs: fv.arcs, tick: fv.tick }, label: label };
+  }
+
   window.CrundiDS = {
     openMenu: openMenu,
     closeMenu: function () { closeMenu(); },
@@ -2055,5 +2117,7 @@
     peekStrip: peekStrip,
     // The parked card's words, for a screen that draws them elsewhere (the chooser's long step): labels and echoes.
     parkedWords: { label: PK_LABEL, busy: PK_BUSY, lead: PK_LEAD, note: PK_NOTE_CHAT },
+    cruForm: cruForm,
+    cruRings: cruRings,
   };
 })();

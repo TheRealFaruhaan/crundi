@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -70,6 +71,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -111,9 +113,6 @@ import mv.obitech.crundi.ui.ds.DsTab
 import mv.obitech.crundi.ui.ds.Pacing
 import mv.obitech.crundi.ui.ds.dsPhone
 import mv.obitech.crundi.ui.ds.dsProjectLetters
-import mv.obitech.crundi.ui.mini.MiniTop
-import mv.obitech.crundi.ui.mini.miniLogo
-import mv.obitech.crundi.ui.mini.miniTarget
 import mv.obitech.crundi.ui.nav.Routes
 import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.theme.DsDimens
@@ -123,6 +122,11 @@ import mv.obitech.crundi.ui.workbench.PaneKind
 import mv.obitech.crundi.ui.workbench.WbPreset
 import mv.obitech.crundi.ui.workbench.WbPresetIcon
 import mv.obitech.crundi.voice.CruUnread
+import mv.obitech.crundi.voice.CruDockColumn
+import mv.obitech.crundi.voice.CruFloatFrame
+import mv.obitech.crundi.voice.CruForm
+import mv.obitech.crundi.voice.CruForms
+import mv.obitech.crundi.voice.CruShell
 
 /*
  * The shell (redesign phase 2, docs/build/redesign-2.md section 3): the frame round every screen, in the design
@@ -151,7 +155,10 @@ class ShellCallbacks(
     val onApprovals: () -> Unit = {},
     /** The usage meters: the meters sheet (phone) or dialog (tablet) with the history chart. */
     val onUsage: () -> Unit = {},
-    /** The mark: Cru (VoiceActivity). Null when the server has no voice assistant: the mark is then a plain logo. */
+    /**
+     * The mark: Cru (the full-screen VoiceActivity on a phone; on a tablet Cru's own form in the app, CruHost, and
+     * closed again when it is open). Null when the server has no voice assistant: the mark is then a plain logo.
+     */
     val onVoice: (() -> Unit)? = null,
     /** A widget chip (Q23): its panel, as the web's chip opens it. */
     val onChip: (String) -> Unit = {},
@@ -201,6 +208,8 @@ fun ShellScaffold(
     startMenuFor: String? = null,
     /** Drawn over the content (the approvals list, kid mode's card). */
     overlay: @Composable () -> Unit = {},
+    /** Cru in the app on a tablet (CruHost, O2): floating from the mark or docked at the right edge. */
+    cru: CruShell? = null,
     content: @Composable () -> Unit,
 ) {
     val phone = dsPhone()
@@ -228,15 +237,19 @@ fun ShellScaffold(
     val tab = ShellTabs.of(route) ?: current?.let { a -> ShellTabs.all.firstOrNull { it.area == a } }
     val openTab: (ShellTab) -> Unit = { t -> if (t.area != null) callbacks.onArea(t.area) else callbacks.onRoute(t.target) }
     val openMenu: (String, Boolean) -> Unit = { alias, fromRail -> menuFor = MenuFor(alias, fromRail); sheet = ShellSheet.ProjectMenu }
-
-    // Mini's life up here (ui.mini Top.kt): the limits, what is waiting, an update. Mini stays until phase 5.
-    MiniTop(data.usage?.fiveHourUsed, data.usage?.weekUsed, data.approvals, data.tabBadges[Area.Settings.key] == -1)
+    // Cru's form on a tablet, asked again on every change (opened, the dock button, a rotation or a resize): the
+    // rail's width counts, as the web counts its rail (build spec 1.1).
+    val windowDp = LocalConfiguration.current.screenWidthDp
+    val railDp = if (!chrome) 0 else if (namesKept && namesInline) DsDimens.RailExpanded.value.toInt() else DsDimens.Rail.value.toInt()
+    val cruChoice = cru?.takeIf { !phone }?.let { CruForms.of(windowDp, it.state.dock, rail = railDp, cruW = it.state.width) }
+    val cruOpen = cru?.state?.open == true && cruChoice != null
+    val mark = MarkState(open = cruOpen, floating = cruOpen && cruChoice?.form == CruForm.Float)
 
     Box(modifier.fillMaxSize().background(DsColors.Bg0)) {
         if (phone) {
             Column(Modifier.fillMaxSize()) {
                 if (chrome) DsTheme {
-                    PhoneTopBar(data, callbacks, onSwitcher = { sheet = ShellSheet.Projects }, onConnection = { sheet = ShellSheet.Connection })
+                    PhoneTopBar(data, callbacks, mark, onSwitcher = { sheet = ShellSheet.Projects }, onConnection = { sheet = ShellSheet.Connection })
                 }
                 Box(Modifier.fillMaxWidth().weight(1f)) { content(); overlay() }
                 // The bottom bar goes while the keyboard is up (the web's keyboard room rule) and in full screen.
@@ -247,7 +260,7 @@ fun ShellScaffold(
         } else {
             Column(Modifier.fillMaxSize()) {
                 if (chrome) DsTheme {
-                    DesktopTopBar(data, callbacks, switcherOpen = sheet == ShellSheet.Switcher, onSwitcher = { sheet = ShellSheet.Switcher }, onConnection = { sheet = ShellSheet.Connection }, connectionOpen = sheet == ShellSheet.Connection, onCloseConnection = { sheet = null }) {
+                    DesktopTopBar(data, callbacks, mark, switcherOpen = sheet == ShellSheet.Switcher, onSwitcher = { sheet = ShellSheet.Switcher }, onConnection = { sheet = ShellSheet.Connection }, connectionOpen = sheet == ShellSheet.Connection, onCloseConnection = { sheet = null }) {
                         // The switcher's menu: every project as a choice, then the current one's Icon… and Remove, and Add project.
                         DsMenu(sheet == ShellSheet.Switcher, { sheet = null }, title = data.project?.name ?: "Projects", description = data.project?.let { projectMarksLine(it) }) {
                             SwitcherItems(data, callbacks, onClose = { sheet = null }, onRemove = { removingFromRail = false; removing = it })
@@ -261,9 +274,14 @@ fun ShellScaffold(
                         if (chrome) DsTheme { ShellTabsBar(data, tab, openTab, callbacks) }
                         Box(Modifier.fillMaxWidth().weight(1f)) { content(); overlay() }
                     }
+                    // Docked Cru: a column at the right edge, under the top bar, beside the workbench (D15).
+                    if (cru != null && cruOpen && cruChoice?.form == CruForm.Dock) CruDockColumn(cru, cruChoice, windowDp, railDp)
                 }
             }
         }
+
+        // Floating Cru, from the mark, over the workbench.
+        if (cru != null && cruOpen && cruChoice?.form == CruForm.Float) CruFloatFrame(cru, cruChoice)
 
         // Under 1024 the names list lies over the workbench, below the top bar.
         if (!phone && chrome && namesOver && !namesInline) DsTheme {
@@ -306,17 +324,17 @@ fun ShellScaffold(
  * line at its foot.
  */
 @Composable
-private fun PhoneTopBar(data: ShellData, callbacks: ShellCallbacks, onSwitcher: () -> Unit, onConnection: () -> Unit) {
+private fun PhoneTopBar(data: ShellData, callbacks: ShellCallbacks, mark: MarkState, onSwitcher: () -> Unit, onConnection: () -> Unit) {
     val width = LocalConfiguration.current.screenWidthDp
     Box(Modifier.fillMaxWidth().height(DsDimens.TopBarPhone).background(DsColors.Bg0).hairlineBelow()) {
         Row(Modifier.fillMaxSize().padding(end = DsDimens.S1), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.width(DsDimens.TopBarPhone), contentAlignment = Alignment.Center) { ShellMark(callbacks.onVoice) }
+            Box(Modifier.width(DsDimens.TopBarPhone), contentAlignment = Alignment.Center) { ShellMark(callbacks.onVoice, mark) }
             if (width >= WORDMARK_FROM) Wordmark()
             // The name takes all the room the bar leaves and truncates last (P10).
             Box(Modifier.weight(1f)) { ProjectSwitcher(data, onSwitcher, phone = true, onInbox = callbacks.onInbox) }
             // The phone's stacked pair: short labels, no word or reset (3.8).
             Meters(data, callbacks.onUsage, compact = true, word = false, short = true, staleWords = false)
-            if (data.approvals > 0) DsIconButton("shield", "Things waiting on you", callbacks.onApprovals, count = data.approvals, modifier = Modifier.miniTarget("top", "bell"))
+            if (data.approvals > 0) DsIconButton("shield", "Things waiting on you", callbacks.onApprovals, count = data.approvals)
             DsConnection(connState(data.connection), onConnection, word = false)
         }
         ShellReconnect(data.connection, Modifier.align(Alignment.BottomStart))
@@ -337,6 +355,7 @@ private fun PhoneTopBar(data: ShellData, callbacks: ShellCallbacks, onSwitcher: 
 private fun DesktopTopBar(
     data: ShellData,
     callbacks: ShellCallbacks,
+    mark: MarkState,
     switcherOpen: Boolean,
     onSwitcher: () -> Unit,
     onConnection: () -> Unit,
@@ -354,7 +373,7 @@ private fun DesktopTopBar(
             val loose = Constraints(maxHeight = c.maxHeight)
             val left = subcompose("left") {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
-                    Box(Modifier.width(DsDimens.Rail), contentAlignment = Alignment.Center) { ShellMark(callbacks.onVoice) }
+                    Box(Modifier.width(DsDimens.Rail), contentAlignment = Alignment.Center) { ShellMark(callbacks.onVoice, mark) }
                     Wordmark()
                 }
             }.first().measure(loose)
@@ -397,7 +416,7 @@ private fun DesktopTopBar(
                         }
                         if (data.chips.size > f.chips) ChipFold(data.chips, data.chips.size - f.chips, callbacks.onChip)
                         if (f.telegram) data.telegram?.takeIf { it.configured && !it.connected }?.let { TelegramPill() }
-                        if (data.approvals > 0) DsIconButton("shield", "Things waiting on you", callbacks.onApprovals, count = data.approvals, modifier = Modifier.miniTarget("top", "bell"))
+                        if (data.approvals > 0) DsIconButton("shield", "Things waiting on you", callbacks.onApprovals, count = data.approvals)
                         Meters(data, callbacks.onUsage, compact = f.stacked, word = f.word, short = false, staleWords = f.staleWords)
                     }
                 }.first().measure(loose)
@@ -450,31 +469,42 @@ private fun Wordmark() {
     }
 }
 
+/** Cru seen from the mark: open in the app (a tablet's floating or docked form), and floating. */
+@androidx.compose.runtime.Immutable
+data class MarkState(val open: Boolean = false, val floating: Boolean = false) {
+    companion object {
+        /** The mark's words, the web's aria-label (shlMarkLabel, UAT F57): "Talk to Cru, 2 unheard", or "Talk to Cru". */
+        fun label(unread: Int): String = if (unread > 0) "Talk to Cru, $unread unheard" else "Talk to Cru"
+    }
+}
+
 /**
- * The mark (Brand and Cru): the still Crundi head, 26 in a 36 target, opening Cru. A 6 sky dot at its top
- * right, ringed in --bg0, while Cru has something unheard; the count is in its label ("Cru, 2 unheard"). With
- * no voice assistant on the server it is the logo alone. Mini still walks out of it (miniLogo) until phase 5.
- * Still at rest: no blink loop (section 5).
+ * The mark (Brand and Cru; build spec 3.1): the still Crundi head, 26 in a 36 target, opening Cru, and closing
+ * it when it is open. A 6 sky dot at its top right, ringed in --bg0, while Cru has something unheard; the count
+ * is in its label ("Talk to Cru, 2 unheard"). Open, it stands on --bg3; floating adds a 1 --cru-listen ring. With no
+ * voice assistant on the server it is the logo alone. Still at rest: no blink loop (section 5).
  */
 @Composable
-private fun ShellMark(onVoice: (() -> Unit)?) {
+private fun ShellMark(onVoice: (() -> Unit)?, state: MarkState = MarkState()) {
     val unread by CruUnread.count.collectAsState()
-    val label = if (unread > 0) "Cru, $unread unheard" else "Talk to Cru"
+    val label = MarkState.label(unread)
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
     val focused by src.collectIsFocusedAsState()
     Box(
         Modifier
             .size(MARK_TARGET)
-            .background(if (pressed) DsColors.Pressed else Color.Transparent, DsDimens.ShapeCtl)
+            .background(if (pressed || state.open) DsColors.Pressed else Color.Transparent, DsDimens.ShapeCtl)
+            .then(if (state.floating) Modifier.border(DsDimens.Hairline, DsColors.CruListen, DsDimens.ShapeCtl) else Modifier)
             .then(
                 if (onVoice != null) Modifier.clickable(interactionSource = src, indication = null, role = Role.Button, onClickLabel = label, onClick = onVoice)
-                    .semantics { contentDescription = label }
+                    // Open (floating or docked) is said as the mark's state, as its --bg3 and ring show it.
+                    .semantics { contentDescription = label; if (state.open) stateDescription = if (state.floating) "Cru open, floating" else "Cru open" }
                 else Modifier.semantics { contentDescription = "Crundi" },
             ),
         contentAlignment = Alignment.Center,
     ) {
-        RobotHead(Modifier.miniLogo(), size = MARK_HEAD, motion = MarkMotion.Still)
+        RobotHead(size = MARK_HEAD, motion = MarkMotion.Still)
         if (unread > 0 && onVoice != null) Box(
             Modifier.align(Alignment.TopEnd).offset(x = -DsDimens.S1, y = DsDimens.S1)
                 .size(DsDimens.Dot + DsDimens.S05 * 2).background(DsColors.Bg0, CircleShape).padding(DsDimens.S05)
@@ -635,7 +665,6 @@ private fun Meters(data: ShellData, onUsage: () -> Unit, compact: Boolean, word:
     val (five, week) = meterData(u)
     DsMeters(
         five, week, onUsage,
-        modifier = Modifier.miniTarget("top", "week"),
         compact = compact,
         short = short,
         word = word,
@@ -1198,7 +1227,7 @@ private fun ShellTabsBar(data: ShellData, current: ShellTab?, onTab: (ShellTab) 
 private fun TabWithMark(t: ShellTab, data: ShellData, selected: Boolean, onClick: () -> Unit) {
     val mark = ShellTabs.mark(t, data)
     Row(verticalAlignment = Alignment.CenterVertically) {
-        DsTab(t.label, selected, onClick, icon = t.icon, modifier = Modifier.miniTarget("top", "tab-" + t.key))
+        DsTab(t.label, selected, onClick, icon = t.icon)
         if (mark > 0) Text(mark.toString(), style = DsType.Meta.merge(DsType.Figures), modifier = Modifier.padding(start = DsDimens.S05))
         if (mark < 0) Box(Modifier.padding(start = DsDimens.S05).size(DsDimens.Dot).background(DsColors.Ok, CircleShape).semantics { contentDescription = "Update available" })
     }

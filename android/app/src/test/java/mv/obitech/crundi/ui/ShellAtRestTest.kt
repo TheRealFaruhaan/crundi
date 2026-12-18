@@ -42,13 +42,19 @@ class ShellAtRestTest {
         assertTrue(Regex(loose("u !== lastUsage").pattern + "[\\s\\S]{0,200}?" + loose("lastUsageAt = System.currentTimeMillis()").pattern).containsMatchIn(read("api/LiveShellSource.kt")))
     }
 
-    /** Mini's watchers (until phase 5) poll only while the app is on screen, and wait asleep while it is away. */
+    /**
+     * Mini is retired (phase 5): its watchers no longer exist. Cru's frames on a tablet (CruHost) run no loop and
+     * read no clock: the floating form's fade runs once and ends, and the splitter moves only while dragged.
+     */
     @Test
-    fun minisPollSleepsWhileTheAppIsAway() {
-        val m = read("ui/mini/MiniHost.kt")
-        // Away, it waits on the resumed signal (no polling); back, the signal is sent.
-        assertTrue(Regex(loose("if (!host.running)").pattern + "[\\s\\S]{0,80}?" + loose("host.resumed.receive()").pattern).containsMatchIn(m))
-        assertTrue(m.hasCode("host.resumed.trySend(Unit)"))
+    fun cruFramesDrawOnlyWhenSomethingChanges() {
+        assertFalse(File(root, "ui/mini").exists())
+        val h = read("voice/CruHost.kt")
+        for (b in listOf("rememberInfiniteTransition", "infiniteRepeatable", "while (true)", "while (isActive)", "withFrameNanos", "System.currentTimeMillis", "SystemClock", "delay(")) {
+            assertFalse("CruHost.kt uses $b", h.hasCode(b))
+        }
+        // The fade: once, at once under reduced motion and in screenshots.
+        assertTrue(h.hasCode("Animatable(if (inspect || still) 1f else 0f)"))
     }
 
     @Test

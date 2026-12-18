@@ -139,7 +139,7 @@ try {
     /collabPermission: 'away'/.test(web) && /notifyEvent\('collabPermission'/.test(web)
     && /collabPermission: 'away'/.test(html) && html.includes("['collabPermission',"));
   check('collaborators cannot open the usage chart',
-    /function openUsageModal\(\) \{[\s\S]{0,200}if \(userRole === 'collaborator'\) return;/.test(html));
+    /function openUsageModal\((from)?\) \{[\s\S]{0,200}if \(userRole === 'collaborator'\) return;/.test(html));
   check('a finished turn closes questions it left open',
     /function handleResult\(s, msg\) \{\s*\/\/[^\n]*\n\s*expireStalePending\(s\);/.test(ui)
     // Since 2.1.285 a running background agent's request is kept; every other

@@ -162,7 +162,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   DS.parkedCard(el, m, { act: (mode) => got.push(mode), peek: () => got.push('peek') });
   const btns = el.all((e) => e.tagName === 'BUTTON' && e.getAttribute('data-pk') && e.getAttribute('data-pk') !== 'dismiss');
   const acts = btns.map((b) => b.getAttribute('data-pk'));
-  ok(el.classList.contains('ds-card') && el.classList.contains('ds-pk') && el.classList.contains('pk-veil'), 'card: a ds-card ds-pk, and Mini\'s pk-veil (D9)');
+  ok(el.classList.contains('ds-card') && el.classList.contains('ds-pk') && !el.classList.contains('pk-veil'), 'card: a ds-card ds-pk, with no hook for Mini left (phase 5, D8)');
   ok(el.one('ds-dot--parked') && el.one('ds-pk__why').textContent === 'Closed while idle' && el.one('ds-pk__when').textContent === 'yesterday' && el.one('ds-pk__what').textContent === 'Resume picks up this conversation',
     'card: the hollow dot, why, when and what Resume does');
   ok(el.one('ds-pk__why').getAttribute('title') === 'Closed while idle, yesterday', 'card: the why\'s tooltip carries the when too, so a when that gives way stays reachable');
@@ -175,8 +175,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   ok(primary.length === 1 && primary[0].getAttribute('data-pk') === 'compact', 'card: one primary, Compact and resume for a long chat');
   { const nb = btns.find((b) => b.getAttribute('data-pk') === 'new'); const sv = nb && nb.children.find((c) => c.tagName === 'SVG');
     ok(sv && sv.children.length === 2 && sv.children.every((l) => l.tagName === 'LINE' && l.attrs.x1 && l.attrs.y2), 'card: icons keep shapes whose attributes have digits (plus: two lines with x1..y2)'); }
-  ok(btns.find((b) => b.getAttribute('data-pk') === 'resume').classList.contains('pk-resume') && btns.find((b) => b.getAttribute('data-pk') === 'compact').classList.contains('pk-alt')
-    && btns.find((b) => b.getAttribute('data-pk') === 'compact').getAttribute('data-mode') === 'compact', 'card: Mini\'s hooks, pk-resume and pk-alt[data-mode="compact"] (D9)');
+  ok(btns.every((b) => !b.classList.contains('pk-resume') && !b.classList.contains('pk-alt') && b.getAttribute('data-mode') === null), 'card: Mini\'s hooks are gone, no pk-resume, pk-alt or data-mode (phase 5, D8)');
   ok(btns.every((b) => b.classList.contains('ds-btn') && b.classList.contains('ds-btn--sm')) && !JSON.stringify(el.all(() => true).map((e) => e._cls)).includes('accent'), 'card: shared small buttons, nothing indigo (T10)');
   ok(el.one('ds-pk__lead').textContent === 'A long conversation' && el.one('ds-gauge').getAttribute('title').startsWith('123.9k tokens of 1M'), 'card: the note\'s first words apart (--warn) and the gauge');
   ok(el.one('ds-pk__alert').hidden, 'card: no alert line at rest');
@@ -204,15 +203,15 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const shell = new El('div');
   DS.parkedCard(shell, DS.parkedModel({ paneKind: 'terminal', shellOnly: true, reason: 'manual', parkedAt: NOW - 60000 }, NOW), {});
   ok(!shell.one('ds-pk__gauge') && !shell.one('ds-pk__peek') && !shell.one('ds-pk__note') && same(shell.all((e) => e.getAttribute('data-pk') && e.getAttribute('data-pk') !== 'dismiss').map((b) => b.getAttribute('data-pk')), ['resume'])
-    && shell.one('pk-resume').classList.contains('ds-btn--primary'), 'card: a shell has no gauge, no Peek, no note, and Resume alone, primary');
+    && shell.all((e) => e.getAttribute('data-pk') === 'resume')[0].classList.contains('ds-btn--primary'), 'card: a shell has no gauge, no Peek, no note, and Resume alone, primary');
 
-  { // Mini's layer on the card's root (pk-veil) stays through a rebuild (a change of shape), and only the card's own go.
+  { // A rebuild (a change of shape) draws the card afresh: nothing of another's is kept on its root any more (D8).
     const card = new El('div');
     DS.parkedCard(card, m, {});
     const layer = card.appendChild(new El('div')); layer.className = 'cm-layer';
     DS.parkedCard(card, { ...m, peek: false }, {});
-    ok(card.children.includes(layer) && card.cls('ds-pk__head').length === 1 && card.cls('ds-pk__acts').length === 1 && !card.one('ds-pk__peek'),
-      'card: a rebuild keeps Mini\'s cm-layer on the root and draws its own children once');
+    ok(!card.children.includes(layer) && card.cls('ds-pk__head').length === 1 && card.cls('ds-pk__acts').length === 1 && !card.one('ds-pk__peek'),
+      'card: a rebuild draws its own children once, and keeps nothing foreign (D8)');
     ok(card.classList.contains('ds'), 'card: in the design system\'s scope (its figures in Geist Mono)');
     const nb = card.all((e) => e.getAttribute('data-pk') === 'new')[0];
     ok(nb.getAttribute('title') === 'New session' && nb.getAttribute('aria-label') === 'New session', 'card: New session is named so when it is the plus alone (under 210)');

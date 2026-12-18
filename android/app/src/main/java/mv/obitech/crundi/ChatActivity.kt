@@ -64,8 +64,7 @@ class ChatActivity : androidx.fragment.app.FragmentActivity() {
         setContent {
             CrundiTheme {
                 CompositionLocalProvider(LocalAppServices provides services, LocalHost provides host, LocalPinKeeper provides pinKeeper) {
-                    // The bubble's chat has Mini too (ui.mini); there is no top bar, so it walks straight in.
-                    mv.obitech.crundi.ui.mini.MiniStage(Modifier.fillMaxSize().background(CrundiColors.BgPrimary).safeDrawingPadding()) {
+                    Box(Modifier.fillMaxSize().background(CrundiColors.BgPrimary).safeDrawingPadding()) {
                         // The chat, and Claude asking for a secret from it (ui.chats.BubbleChat).
                         BubbleChat(startChat, shownChat)
                         mv.obitech.crundi.ui.shell.KeyboardBackCloses()

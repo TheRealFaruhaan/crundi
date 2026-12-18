@@ -1,6 +1,8 @@
 package mv.obitech.crundi.voice
 
 import kotlinx.serialization.json.JsonArray
+import mv.obitech.crundi.api.VoiceStep
+import mv.obitech.crundi.api.VoiceStepEvent
 import mv.obitech.crundi.api.VoiceTurn
 
 /**
@@ -11,7 +13,7 @@ import mv.obitech.crundi.api.VoiceTurn
  * [media]: what the reply showed (capability "voice-reply-media"), drawn
  * under it (CruReplyMedia): pictures, players, files, frames, cards.
  */
-data class CruMsg(val at: Long, val said: String, val speak: String, val show: String, val live: Boolean = false, val key: String = "", val media: JsonArray = NoMedia) {
+data class CruMsg(val at: Long, val said: String, val speak: String, val show: String, val live: Boolean = false, val key: String = "", val media: JsonArray = NoMedia, val workings: List<CruStep> = emptyList()) {
     /** Cru's side has something to draw: words, or what it showed. */
     val answered: Boolean get() = speak.isNotEmpty() || show.isNotEmpty() || media.isNotEmpty()
 }
@@ -27,11 +29,13 @@ object CruChat {
             val said = if (t.report) "" else t.said.trim()
             val key = "t" + t.id + "-" + t.at
             val lines = t.updates.map { it.trim() }.filter { it.isNotEmpty() }
+            // The turn's workings (capability "cru-workings"): one row under his words, above the reply.
+            val steps = CruWorkings.of(t.workings)
             // Lines Cru said during the turn (capability "voice-say-now"): his words, each line, then the answer, each its own message.
-            if (lines.isEmpty()) listOf(CruMsg(t.at, said, t.speak.trim(), t.show.trim(), key = key, media = t.media ?: NoMedia))
-            else listOf(CruMsg(t.at, said, "", "", key = key)) + lines.mapIndexed { i, l -> CruMsg(t.at, "", l, "", key = "$key-u$i") } +
+            if (lines.isEmpty()) listOf(CruMsg(t.at, said, t.speak.trim(), t.show.trim(), key = key, media = t.media ?: NoMedia, workings = steps))
+            else listOf(CruMsg(t.at, said, "", "", key = key, workings = steps)) + lines.mapIndexed { i, l -> CruMsg(t.at, "", l, "", key = "$key-u$i") } +
                 CruMsg(t.at, "", t.speak.trim(), t.show.trim(), key = "$key-a", media = t.media ?: NoMedia)
-        }.filter { it.said.isNotEmpty() || it.answered }
+        }.filter { it.said.isNotEmpty() || it.answered || it.workings.isNotEmpty() }
 
     /**
      * [got] from the server joined to what is shown: [older] pages go before
@@ -58,11 +62,41 @@ object CruChat {
         return current + CruMsg(at, t, "", "", live = true, key = key)
     }
 
-    /** The answer to the message sent as [key]; added at the end when that message is not there. */
-    fun answered(current: List<CruMsg>, key: String, said: String, speak: String, show: String, at: Long, media: JsonArray? = null): List<CruMsg> {
+    /** The answer to the message sent as [key]; added at the end when that message is not there. No [workings]: the live ones stay. */
+    fun answered(current: List<CruMsg>, key: String, said: String, speak: String, show: String, at: Long, media: JsonArray? = null, workings: List<VoiceStep>? = null): List<CruMsg> {
         val i = current.indexOfFirst { it.key == key }
-        if (i < 0) return add(current, said, speak, show, at, media)
-        return current.toMutableList().also { it[i] = it[i].copy(speak = speak.trim(), show = show.trim(), media = media ?: NoMedia) }
+        if (i < 0) return add(current, said, speak, show, at, media).let { l -> if (workings.isNullOrEmpty() || l.isEmpty() || l.size == current.size) l else l.dropLast(1) + l.last().copy(workings = CruWorkings.of(workings)) }
+        return current.toMutableList().also { it[i] = it[i].copy(speak = speak.trim(), show = show.trim(), media = media ?: NoMedia, workings = if (workings.isNullOrEmpty()) it[i].workings else CruWorkings.of(workings)) }
+    }
+
+    /**
+     * The finished workings of the turn sent as [key] (its answer's), in place of the live ones; nothing when the
+     * message is gone, or the answer has none (an older server, a failure): then the live ones stay, to be settled.
+     */
+    fun worked(current: List<CruMsg>, key: String, workings: List<VoiceStep>): List<CruMsg> {
+        val i = current.indexOfFirst { it.key == key }
+        if (i < 0 || workings.isEmpty()) return current
+        return current.toMutableList().also { it[i] = it[i].copy(workings = CruWorkings.of(workings)) }
+    }
+
+    /** A live step ('voice-step') of the turn sent as [key]: its row shows it at once. */
+    fun stepped(current: List<CruMsg>, key: String, e: VoiceStepEvent): List<CruMsg> {
+        val i = current.indexOfFirst { it.key == key }
+        if (i < 0) return current
+        return current.toMutableList().also { it[i] = it[i].copy(workings = CruWorkings.step(it[i].workings, e)) }
+    }
+
+    /**
+     * The turn sent as [key] is over (answered, failed, taken back or lost): its Workings row is the finished
+     * one, from the answer's [workings], else the steps seen here with none left running (a step whose end never
+     * came counts as done, as on the web's settleWorkings). Nothing when the message is gone.
+     */
+    fun ended(current: List<CruMsg>, key: String, workings: List<VoiceStep>): List<CruMsg> {
+        val i = current.indexOfFirst { it.key == key }
+        if (i < 0) return current
+        val was = current[i].workings
+        val now = if (workings.isNotEmpty()) CruWorkings.of(workings) else CruWorkings.settled(was)
+        return if (now == was) current else current.toMutableList().also { it[i] = it[i].copy(workings = now) }
     }
 
     /** A message taken back (cancelled): out of the list. */
@@ -116,14 +150,134 @@ object CruChat {
     fun before(current: List<CruMsg>): Long = current.firstOrNull()?.at ?: 0L
 }
 
-/** The chat view's Thinking and Speaking signs, as numbers from an animation's [t] (0 to 1, looping). */
-object VoiceIndicators {
-    /** How far up dot [k] (0, 1, 2) of the thinking bubble is, 0 to 1: each rises in turn, a third of a loop apart. */
-    fun dot(t: Float, k: Int): Float {
-        val x = ((t - k / 3f) % 1f + 1f) % 1f
-        return if (x < 0.4f) kotlin.math.sin(x / 0.4f * Math.PI.toFloat()).coerceIn(0f, 1f) else 0f
+/** One step of a turn's workings as the chat view shows it: [ok] null while it runs. */
+data class CruStep(val tool: String, val what: String, val ok: Boolean?, val result: String = "", val ms: Double = 0.0) {
+    val running: Boolean get() = ok == null
+}
+
+/**
+ * Each turn's workings (capability "cru-workings", docs/build/redesign-5.md O7): one row per turn, folded
+ * by default, "Workings" and "4 steps"; opened, a row per step with its icon, Cru's words for it and how it
+ * ended. The pure rules, with no Compose in them (CruChatTest); CruWorkingsRow draws them.
+ */
+object CruWorkings {
+    private val MORE = Regex("^and (\\d+) more$")
+
+    fun of(steps: List<VoiceStep>): List<CruStep> = steps.map { CruStep(it.tool, it.what.trim(), it.ok, it.result, it.ms) }
+
+    /** A live step began (its words) or ended (how): placed by its number, the list grown to it if a start was missed. */
+    fun step(list: List<CruStep>, e: VoiceStepEvent): List<CruStep> {
+        val out = list.toMutableList()
+        while (out.size <= e.i) out += CruStep("", "", null)
+        val was = out[e.i]
+        out[e.i] = if (e.done) was.copy(ok = e.ok, ms = e.ms.toDouble()) else was.copy(tool = e.tool.ifEmpty { was.tool }, what = e.what.trim().ifEmpty { was.what }, ok = if (was.ok != null && was.what.isNotEmpty()) was.ok else null)
+        return out
     }
 
+    /** How many steps: the server's last "and 12 more" counts for the 12 it stands for. */
+    fun count(steps: List<CruStep>): Int {
+        val more = steps.lastOrNull()?.takeIf { it.tool.isEmpty() }?.let { MORE.find(it.what)?.groupValues?.get(1)?.toIntOrNull() }
+        return if (more != null) steps.size - 1 + more else steps.size
+    }
+
+    /** "1 step", "4 steps". */
+    fun countWords(steps: List<CruStep>): String = count(steps).let { if (it == 1) "1 step" else "$it steps" }
+
+    /** The steps with none left running: one whose end never came counts as done (a turn over, or one from history). */
+    fun settled(steps: List<CruStep>): List<CruStep> = if (!running(steps)) steps else steps.map { if (it.running) it.copy(ok = true) else it }
+
+    /** A step still runs: the row's chevron is a spinner, and the step under way is said. */
+    fun running(steps: List<CruStep>): Boolean = steps.any { it.running }
+
+    /** The step under way ("Reading the board"), else the last one's words. */
+    fun current(steps: List<CruStep>): String = (steps.lastOrNull { it.running } ?: steps.lastOrNull())?.what.orEmpty()
+
+    /** How a step ended, at its row's end: "failed", a short figure it returned, or "done"; "" while it runs and for the "more" line. */
+    fun outcome(s: CruStep): String = when {
+        s.running -> ""
+        s.tool.isEmpty() && MORE.matches(s.what) -> ""
+        s.ok == false -> "failed"
+        s.result.trim().let { it.isNotEmpty() && it.length <= 12 && '\n' !in it } -> s.result.trim()
+        else -> "done"
+    }
+
+    /** The icon for a step, by its tool's kind (the one icon set). */
+    fun icon(tool: String): String {
+        val t = tool.lowercase()
+        return when {
+            t.isEmpty() -> "more"
+            "kanban" in t || "board" in t || "card" in t || "task" in t -> "kanban"
+            "terminal" in t || "command" in t || "shell" in t || "bash" in t || "run" in t -> "terminal"
+            "search" in t || "find" in t || "grep" in t -> "search"
+            "web" in t || "fetch" in t || "browse" in t || "url" in t -> "globe"
+            "memory" in t || "notebook" in t || "note" in t -> "book"
+            "schedule" in t || "remind" in t || "wake" in t -> "clock"
+            "say" in t || "speak" in t || "message" in t || "send" in t -> "message-square"
+            "show" in t || "screen" in t || "image" in t || "picture" in t -> "image"
+            "service" in t || "server" in t -> "server"
+            "file" in t || "read" in t || "write" in t -> "file-text"
+            else -> "tool"
+        }
+    }
+
+    /** A step's result as its opened row shows it: at most 12 lines. */
+    fun resultLines(s: CruStep): String = s.result.lines().take(12).joinToString("\n").trimEnd()
+}
+
+/**
+ * The chat view's side of the turn this screen waits on, in whatever order its events come (18 Dec: on the web a
+ * reply left Thinking, its dots and the Workings spinner running): asked, its live steps, then its end. The
+ * controller calls these; CruTurnEndTest replays the orders (steps before the reply, a step's end after it, no
+ * steps, two turns back to back, a reconnect mid-turn).
+ */
+object CruTurn {
+    /** Asked as [requestId]: his words in the list at once, and this is the turn waited on. */
+    fun asked(ui: VoiceUi, said: String, at: Long, requestId: String): VoiceUi {
+        val key = "q$requestId"
+        return ui.copy(history = CruChat.asked(ui.history, said, at, key), askingKey = key)
+    }
+
+    /** A live step ('voice-step'): only for the turn still waited on; one that comes after its answer changes nothing. */
+    fun step(ui: VoiceUi, e: VoiceStepEvent): VoiceUi {
+        val key = "q" + e.requestId
+        if (e.requestId.isEmpty() || ui.askingKey != key) return ui
+        return ui.copy(history = CruChat.stepped(ui.history, key, e))
+    }
+
+    /** The turn sent as [key] is over: no longer waited on, and its Workings row finished ([CruChat.ended]). */
+    fun ended(ui: VoiceUi, key: String, workings: List<VoiceStep>): VoiceUi =
+        ui.copy(askingKey = if (ui.askingKey == key) "" else ui.askingKey, history = CruChat.ended(ui.history, key, workings))
+
+    /** A turn's Workings row runs (the spinner, the step under way) only while Cru still thinks about that very turn. */
+    fun live(m: CruMsg, ui: VoiceUi): Boolean = m.key.isNotEmpty() && m.key == ui.askingKey && CruChat.thinking(ui.state)
+
+    /** The steps its row draws: as they come while it runs, else with none left running. */
+    fun steps(m: CruMsg, live: Boolean): List<CruStep> = if (live) m.workings else CruWorkings.settled(m.workings)
+}
+
+/**
+ * The written detail under Cru's spoken reply (the server's splitReply: the text after a line of "---" is shown,
+ * not said), folded by default under a "Details" row with its size (18 Dec, the owner: it can be very long).
+ * The same rules as the web's crundi-voice.js (detailCount): CruDetailTest.
+ */
+object CruDetail {
+    private val ITEM = Regex("^\\s*(?:[-*\u2022]|\\d+[.)])\\s+")
+
+    /** "12 items" when it is a list (two or more list lines), else its non-blank lines ("1 line", "7 lines"). */
+    fun count(text: String): String {
+        val lines = text.split('\n').filter { it.isNotBlank() }
+        val items = lines.count { ITEM.containsMatchIn(it) }
+        return if (items >= 2) plural(items, "item") else plural(maxOf(1, lines.size), "line")
+    }
+
+    /** Folded first: opened in place; always open when there is no spoken part to fold it under. */
+    fun open(speak: String, opened: Boolean): Boolean = speak.isBlank() || opened
+
+    private fun plural(n: Int, word: String) = if (n == 1) "1 $word" else "$n ${word}s"
+}
+
+/** The chat view's Speaking sign, as numbers from an animation's [t] (0 to 1, looping). The thinking dots are still, as the web's. */
+object VoiceIndicators {
     /** How lit wave [k] (0 inner, 1 outer) of the speaking speaker is, 0.25 to 1: the inner first, then the outer. */
     fun wave(t: Float, k: Int): Float {
         val x = ((t - k * 0.3f) % 1f + 1f) % 1f
@@ -139,7 +293,11 @@ object CruMode {
      * take over. [deepgramKeySet] null: not known yet (never fetched).
      */
     fun voiceUnavailable(micGranted: Boolean, deepgramKeySet: Boolean?, deepgramLimitReached: Boolean, deviceRecogniser: Boolean): Boolean =
-        !micGranted || deepgramKeySet == false || (deepgramLimitReached && !deviceRecogniser)
+        !micGranted || noVoice(deepgramKeySet, deepgramLimitReached, deviceRecogniser)
+
+    /** The server can't hear him: no Deepgram key, or past the month's limit with no recogniser here (UAT F73). */
+    fun noVoice(deepgramKeySet: Boolean?, deepgramLimitReached: Boolean, deviceRecogniser: Boolean): Boolean =
+        deepgramKeySet == false || (deepgramLimitReached && !deviceRecogniser)
 
     /** Keyboard when voice can't work; otherwise the owner's last choice on this device ([saved] null: never chosen, voice). */
     fun startInKeyboard(saved: Boolean?, voiceUnavailable: Boolean): Boolean = voiceUnavailable || saved == true

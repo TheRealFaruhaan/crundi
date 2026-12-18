@@ -32,9 +32,6 @@ import mv.obitech.crundi.api.model.Pane
 import mv.obitech.crundi.ui.ds.DsParkedCard
 import mv.obitech.crundi.ui.ds.DsParkedFold
 import mv.obitech.crundi.ui.ds.ParkedCardModel
-import mv.obitech.crundi.ui.mini.MiniParked
-import mv.obitech.crundi.ui.mini.miniActivity
-import mv.obitech.crundi.ui.mini.miniTarget
 import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.theme.DsChatLog
 import mv.obitech.crundi.ui.theme.DsDimens
@@ -108,11 +105,8 @@ fun ParkedBody(
 ) {
     val at = now ?: remember(pane?.id, pane?.parkedAt) { System.currentTimeMillis() }
     val m = remember(pane, at) { pane?.let { ParkedCardModel.of(it, at) } }
-    val miniId = pane?.id
-    // Mini (ui.mini) may come and stand on Resume, or fret over a long conversation (D9: its marks are kept).
-    MiniParked(miniId, ready = busy == null, long = m?.long?.isNotEmpty() == true && pane?.paneKind == "ui")
     DsTheme {
-        BoxWithConstraints(Modifier.fillMaxSize().miniTarget(miniId, "pk-veil").miniActivity(miniId)) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
             val fold = DsParkedFold.of(maxHeight)
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
@@ -124,7 +118,6 @@ fun ParkedBody(
                     DsParkedCard(
                         m, onResume, onPeek, Modifier.widthIn(max = DsChatLog.MaxW).fillMaxWidth(),
                         busy = busy, error = error, onDismissError = onDismissError, fold = fold,
-                        hook = { k -> Modifier.miniTarget(miniId, k) },
                     )
                 }
             }

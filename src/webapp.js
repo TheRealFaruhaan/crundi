@@ -3845,6 +3845,8 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     // no voice to check; every command it runs is in the day's log (admin.js).
     beforeReport: () => { voiceCtx.unrecognised = () => false; voiceCtx.unattended = () => true; cruTurnBegins(); voiceTurnOwner = false; voiceOwnerVerdict = { owner: true, reason: 'nobody spoke: Cru on its own' }; },
     onTurnDone: (t) => voiceMemory.remember(t),
+    // Each step of a turn, live (capability 'cru-workings'): the open Cru screens show the one under way.
+    onStep: (e) => { try { broadcastOwnerSSE('voice-step', e); } catch { /* no page */ } },
     onCompacted: (summary, at) => voiceMemory.rememberSummary(summary, at),
     persona: () => (voiceMemory.notebook.list().find(f => f.path === '/memories/persona.md') || {}).text || '',
     // Who the owner is and Cru's routines go with the persona (reflect.js).

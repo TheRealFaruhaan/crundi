@@ -287,7 +287,9 @@ fun WakeTrainScreen(ui: TrainUi, level: () -> Float, ev: TrainEvents) {
                     textAlign = TextAlign.Center,
                 )
             } else {
-                CruIcon(72.dp)
+                // The mark and "Cru" (the old wordmark is retired, D13).
+                mv.obitech.crundi.ui.shell.RobotHead(size = 72.dp, motion = mv.obitech.crundi.ui.shell.MarkMotion.Still)
+                Text("Cru", style = mv.obitech.crundi.ui.theme.DsType.Label, modifier = Modifier.padding(top = 8.dp))
                 Spacer(Modifier.height(22.dp))
                 CrundiButton(if (ui.trying) "Listening…" else "Try it", ev.onTry, kind = ButtonKind.Primary, icon = "mic", enabled = !ui.trying)
                 if (ui.tryResult.isNotEmpty()) Text(

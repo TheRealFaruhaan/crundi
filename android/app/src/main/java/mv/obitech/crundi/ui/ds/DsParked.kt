@@ -223,8 +223,7 @@ private object PkDimens {
 /**
  * The parked card (ds-pk): a DsCard in the composer's place. [busy] is the mode whose answer is awaited (its
  * button spins and echoes, the others are dead); [error] the server's words when it failed, in the alert line
- * under the buttons. [fold] by the pane's height (D11). [hook] gives Mini its marks ("pk-resume", "pk-compact",
- * D9). The card scrolls if it is still taller than its room.
+ * under the buttons. [fold] by the pane's height (D11). The card scrolls if it is still taller than its room.
  */
 @Composable
 fun DsParkedCard(
@@ -236,7 +235,6 @@ fun DsParkedCard(
     error: String? = null,
     onDismissError: () -> Unit = {},
     fold: DsParkedFold = DsParkedFold.Full,
-    hook: (String) -> Modifier = { Modifier },
 ) {
     Box(modifier.verticalScroll(rememberScrollState())) {
         DsCard(Modifier.fillMaxWidth()) {
@@ -278,7 +276,6 @@ fun DsParkedCard(
                             )
                             else -> DsButton(
                                 label, { onResume(a) },
-                                hook(if (a == ParkedMode.COMPACT) "pk-compact" else "pk-resume"),
                                 variant = if (m.primary == a) DsButtonVariant.Primary else DsButtonVariant.Default,
                                 small = true, icon = if (a == ParkedMode.RESUME) "play" else null, busy = on, enabled = busy == null || on,
                             )

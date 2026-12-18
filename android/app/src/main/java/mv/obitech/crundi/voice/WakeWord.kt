@@ -384,6 +384,8 @@ object HeyCrundi {
     }
 
     private fun openScreen() {
+        // The app in front on a tablet: Cru opens in its own form there (O2).
+        if (CruAsks.openInApp()) return
         runCatching { app.startActivity(Intent(app, VoiceActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             .onFailure { Log.w(TAG, "voice screen not opened: ${it.message}") }
     }

@@ -152,6 +152,74 @@ Client differences found in phase 4 (each a finding; section 4 of `redesign-4.md
 - Android blurs the parked copy under a 72% veil; the web dims it with no blur.
 - Compact and resume is offered only for a long chat on both; the design offers it on every parked chat.
 
+## Cru (phase 5)
+
+Found by the Tech lead, 18 Dec, from today's code on every client (web `app/vendor/crundi-voice.js`, `src/webapp-html.js`; Android `voice/`); their places are in `docs/build/redesign-5.md`, section 4. Voice first: every one stays.
+
+Opening and closing
+
+- The mark opens Cru (owner only; a collaborator sees the plain logo); on the web a click toggles it, hovering opens it and leaving closes it after 700 ms (not while something is typed), and Ctrl+Space held (the push-to-talk key, set in Settings) talks; Android also opens it from Hey Cru, a notification (`?cru=chat` opens the chat view), the Share sheet's "Cru", the side key, the lock screen (over it, turning the screen on) and Settings' "Try".
+- Unread reports: the sky dot on the mark, "Cru, 3 unheard" in its title and label; cleared when the chat view is shown; Android also a dot on Cru's "…" and "Chat view (new)".
+- Cru closes by close, Esc, the mark, after `screenCloseSeconds` idle (60), 8 s after a news-only opening has spoken, or when the server asks; Android also folds into a bubble on Home and lets the screen sleep after a set time.
+
+Talking
+
+- Hey Cru: the PC's wake word (trained in Settings) and the phone's (with its listening plans of 15 to 120 minutes); "Hey Cru" while Cru is open gets a "here" line; a loud "Hey Cru" during a video brings Cru back.
+- The mic: a tap interrupts Cru while it speaks, wakes it when asleep, or listens again; the listening, sent and thinking tones (thinking at 1.4 s, then every 4 s).
+- Cancel what was heard: the `x` by the heard words, the `x` on a faded "queued" or "hearing" bubble, or saying "scratch that" / "never mind"; a cancelled turn says "Cancelled. Already done: …".
+- Spoken replies (Deepgram streaming, or the device's voice), barge-in over Cru while it speaks, the echo gate (Cru's own voice removed), the speaker's voice check (only the owner's voice acts, with a notice when it cannot tell).
+- Cru's voice off (per device): replies shown, not said; a typed turn is answered silently, and unprompted news follows how the owner last spoke.
+- Keyboard mode (per device): "Type to Cru", up to four lines, Enter or Send; Stop while a typed turn runs.
+
+What Cru shows
+
+- The field: the logo in a disc, contour rings with the voice, the projects as cells on strands with their status dots, the usage arcs (week, 5 hours, Claude API spending, Deepgram spending) and the legend line with the four figures.
+- Heard words, the queued line, the reply with its detail card and a notice; Yes / No for a pending confirmation; the status word (Unavailable, Offline, Waking, Asleep); "Ask me anything, Sir." when empty; the push-to-talk hint on a desktop; Android "Unlock the phone".
+- The chat view (per device, the default): history with "Earlier messages", the owner's words with attachment chips, Cru's replies (spoken part, then the shown part as Markdown), say-now lines as their own messages, a speaker button per reply ("say it again"), reply media (cards, pictures, videos opening full screen, files to download), the typing bubble while thinking.
+- The header: Cru's name, the admin-mode shield and its tip, Normal view while a screen is full, the "…" menu (Chat view, Mute or Unmute Cru's voice, Compact the conversation with its confirm row, Android: Float as a bubble), close, the kid lock; Android the server's name after Cru's.
+- Attachments: the paperclip, drop and paste on the web, Camera / Photos and videos / Files on Android; at most 10 files of 50 MB; chips with remove; hidden in kid mode and while the PC is locked.
+
+Cru's screen and kid mode
+
+- Cru's screen (`show_in_crundi`): cards, sandboxed frames, pictures; Normal view and Full view; closed by its `x`; the video gate.
+- Kid mode: the kid screen full screen with its own palette and cursor, games, the break screen, Pause / Resume, Add 15 minutes, End with a confirm, the PIN pad to leave; the kid card in the shell.
+- The PC lock hides the chat and attachments; the PIN (Settings) guards kid mode and the lock.
+
+Around Cru
+
+- Cru moves the page (`show_in_crundi`, the spotlight `#cru-spot`); reports said or notified while Cru is closed; wake-ups; Cru's approvals in the inbox; Cru first in the browser drawer's "send to" (a screenshot and text into Cru's typing field); a pane's reference dropped into Cru.
+- Settings › Voice assistant (web) and Settings › Voice and the phone's Voice settings (Android): brain, model, effort, voice, speed, volume, pause, auto-close, admin mode, Cru on its own and Stop everything, spending limits, keys, conversation reset, memory and notebook, tickers and triggers, PIN and PC lock, kid mode, your voice (enrolment), the push-to-talk key, the PC wake word and its training.
+
+Client differences found in phase 5 (each a finding; section 4 of `redesign-5.md` closes it)
+
+- The compact chat page has no Cru.
+- Android has no floating or docked Cru on a tablet, no hover or push-to-talk key (no keyboard), and no open state on the mark.
+- Neither client has hold the mic or slide to cancel in Cru (the chat composer has them), a draft of typed text (Android keeps it through a rotation only), or any workings.
+- The web has no "Float as a bubble" (Android only; the web offers bubbles only inside a native shell).
+- Both draw Cru's field every frame while idle and asleep, and neither reads reduced motion in Cru.
+- The web's floating Cru is placed by the mark's right edge, from when the mark sat on the right.
+
+## Mini (phase 5, retired)
+
+Found by the Tech lead, 18 Dec. The design system retires Mini; nothing of it is rebuilt. Each behaviour, what it told the owner, and where that is already on screen:
+
+| Mini did | It told | Already on screen |
+| --- | --- | --- |
+| Walked out of the top bar's logo and back (web, Android) | Mini is busy elsewhere | nothing to tell |
+| Paced and knocked on a queued message for 12 s and more; startled at another; fell when it went | A queued message is not taken yet | the queue row and the header's "Working" timer |
+| Sat on a suggestion after 25 s; fell when it went | A suggested reply waits | the suggestion chip |
+| Nudged to type after 90 s idle (pointing, miming, "?", sleeping) | nothing new | |
+| Eyes after the cursor, fled or was annoyed when tapped, stormed off (web) | nothing | |
+| Stood on Resume on a parked chat; fretted over a long one and pressed Compact and resume | Resume here; this one is long | the parked card's primary button, gauge and note (phase 4) |
+| Panicked at the 5-hour or week meter at 90% | Usage is nearly out | the meters' colour, percentage and pace word |
+| Hauled the tabs to Settings when an update waited (at most every 4 h) | An update waits | the update badge |
+| Pointed at the bell | New in the inbox | the inbox count |
+| Climbed down to a project that needs input (web, 900 wide) | A project needs input | the rail's `--warn` dot |
+| A party when a limit reset | Usage reset | the meters |
+| "Show Mini" in Settings › Voice assistant (web, per device); off under reduced motion | | removed (D7 of `redesign-5.md`) |
+
+Android's `MiniChat` (`ui/mini/MiniHost.kt` 319) was the chat screen's link to Mini's watcher, the twin of the web's `CrundiMini.attach` in `claude-chat.js`; both go. `native-v2` keeps its own "Show Mini" until phase 8.
+
 ## Kanban and Factory (phase 7)
 
 - The Factory panel of a running factory, on a phone: Pause, Stop and Run detail, the run's Phase, Handoffs and Cost, and the flow view (Canvas). The approved spec's phone panel (`mockups/factory-redesign.html`, `#bench` at phone width) shows none of them, and the layout preview's `#factory` at 390 follows it. Every client has the same features, so phase 7 gives them a home on the phone (the panel's "…" sheet is the likely one).

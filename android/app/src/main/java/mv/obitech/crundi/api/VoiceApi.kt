@@ -362,6 +362,12 @@ class VoiceApi internal constructor(private val rpc: Rpc, private val transport:
         const val AWAY = "voice-away"
         /** Files for Cru: [attach], and a turn's attachments and refs. */
         const val ATTACH = "voice-attach"
+        /** Cru's workings (phase 5, docs/build/redesign-5.md section 2): each turn's steps in its answer and its history, live by the 'voice-step' event. An older server: no Workings rows. */
+        const val WORKINGS = "cru-workings"
+        /** A turn's requestId: the same request sent again gets that turn's answer, never a second run (VoiceController.resendTurn). */
+        const val TURN_ID = "voice-turn-id"
+        /** The live steps' event on /api/events (to the owner only). */
+        const val STEP_EVENT = "voice-step"
         const val ATTACH_UNSUPPORTED = "This server does not take files for Cru yet: update it"
         /** The largest file the server takes. */
         const val ATTACH_MAX = 50L * 1024 * 1024
@@ -538,7 +544,35 @@ data class VoiceReply(
     val media: kotlinx.serialization.json.JsonArray? = null,
     /** What Cru said during the turn, before this answer (capability "voice-say-now"), each its own message. */
     val updates: List<VoiceLine> = emptyList(),
+    /** What Cru did to answer (capability "cru-workings"): one step per tool call, in order. Empty from an older server. */
+    val workings: List<VoiceStep> = emptyList(),
 )
+
+/**
+ * One step of a turn's workings (capability "cru-workings", src/voice/agent.js): the [tool] called, [what] it
+ * did in Cru's words ("Reading the board"), whether it went through ([ok]), the first 400 characters of its
+ * [result] ("(picture)" for an image), and how long it took in [ms]. A turn keeps at most 40; past that the
+ * server's last entry says "and 12 more" in [what], with no tool.
+ */
+@Serializable
+data class VoiceStep(val tool: String = "", val what: String = "", val ok: Boolean = true, val result: String = "", val ms: Double = 0.0)
+
+/**
+ * The 'voice-step' event (capability "cru-workings"): step [i] of the turn sent as [requestId] began ([tool],
+ * [what]; [done] false) or ended ([ok], [ms]; [done] true). Null for anything else.
+ */
+data class VoiceStepEvent(val requestId: String, val i: Int, val tool: String, val what: String, val done: Boolean, val ok: Boolean, val ms: Long) {
+    companion object {
+        fun parse(data: JsonObject): VoiceStepEvent? {
+            fun str(k: String) = (data[k] as? JsonPrimitive)?.contentOrNull
+            val rq = str("requestId").orEmpty()
+            val i = str("i")?.toDoubleOrNull()?.toInt() ?: return null
+            if (rq.isEmpty() || i < 0) return null
+            val ok = str("ok")?.toBooleanStrictOrNull()
+            return VoiceStepEvent(rq, i, str("tool").orEmpty(), str("what").orEmpty(), done = ok != null, ok = ok ?: true, ms = str("ms")?.toDoubleOrNull()?.toLong() ?: 0L)
+        }
+    }
+}
 
 /** A line Cru said during its turn (say_now). */
 @Serializable
@@ -604,7 +638,7 @@ data class VoiceAttached(val ok: Boolean = false, val id: String = "", val name:
 
 /** One turn of Cru's conversation: what the owner [said] ("" for Cru speaking up on its own, [report]) and the answer. */
 @Serializable
-data class VoiceTurn(val id: Long = 0, val at: Long = 0, val said: String = "", val speak: String = "", val show: String = "", val report: Boolean = false, val media: kotlinx.serialization.json.JsonArray? = null, val updates: List<String> = emptyList())
+data class VoiceTurn(val id: Long = 0, val at: Long = 0, val said: String = "", val speak: String = "", val show: String = "", val report: Boolean = false, val media: kotlinx.serialization.json.JsonArray? = null, val updates: List<String> = emptyList(), val workings: List<VoiceStep> = emptyList())
 
 /** GET /api/voice/history: [turns] oldest first; [more] older ones to page back to. */
 @Serializable

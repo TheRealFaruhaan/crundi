@@ -159,6 +159,8 @@ for (const name of ['parked-gauge', 'chat-autocompact-live', 'claude-autocompact
   ok(cv.CAPABILITIES.includes(name), 'capability ' + name + ' is listed');
 }
 ok(cv.CAPABILITIES.indexOf('parked-gauge') > cv.CAPABILITIES.indexOf('chat-rename-meta'), 'phase 4\'s names come after chat-rename-meta');
+// Phase 5 (docs/build/redesign-5.md, section 2): Cru's workings.
+ok(cv.CAPABILITIES.includes('cru-workings') && cv.CAPABILITIES.indexOf('cru-workings') > cv.CAPABILITIES.indexOf('homepool-chat-title'), 'capability cru-workings is listed, after homepool-chat-title');
 
 console.log(failed ? `\n${failed} FAILED` : '\nAll passed');
 process.exit(failed ? 1 : 0);

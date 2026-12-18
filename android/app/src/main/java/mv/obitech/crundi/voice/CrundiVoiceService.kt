@@ -106,18 +106,25 @@ class CrundiSession(ctx: Context) : VoiceInteractionSession(ctx) {
                 w.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
             }
         }
+        // The app's window in front on a tablet: the side key opens Cru there, in its own form (O2).
+        if (CruAsks.openInApp()) { hide(); return }
         owner.resume()
-        val c = controller ?: VoiceController(context, "side key", ::locked, onFinish = { hide() }).also { controller = it }
+        // Stop listening puts the mic to sleep and the overlay stays (O3, UAT F19): "Hey Cru" or a tap on the mic wakes it.
+        val c = controller ?: VoiceController(context, "side key", ::locked, onFinish = { hide() }, onAsleep = { asleep() }).also { controller = it }
         view?.setContent {
             CrundiTheme {
                 val ui by c.ui.collectAsStateWithLifecycle()
                 val shell = c.shell?.collectAsStateWithLifecycle()?.value
+                // What is typed to Cru, kept on this device for its server (C1).
+                val draft = androidx.compose.runtime.remember { c.services?.api?.let { CruDraft.of(context, it) } }
                 VoiceScreen(
                     ui,
-                    mic = { c.micLevel.value },
-                    voice = { c.voiceLevel.value },
-                    onMic = { c.tapMic() },
+                    mic = c.micLevel,
+                    voice = c.voiceLevel,
+                    onMic = { if (waiting) wake() else c.tapMic() },
+                    // The Back arrow and the system Back (T8) leave the overlay as close does.
                     onClose = { hide() },
+                    form = CruForm.Phone,
                     onUnlock = { openActivity(unlock = true) },
                     shell = shell,
                     onAnswer = { c.answer(it) },
@@ -128,12 +135,20 @@ class CrundiSession(ctx: Context) : VoiceInteractionSession(ctx) {
                         onChat = { c.setChat(it) },
                         onMoreHistory = { c.moreHistory() },
                         onKeyboard = { c.setKeyboard(it) },
+                        // A draft restored opens the typing bar without saving the choice (UAT F17).
+                        onKeyboardFor = { c.showKeyboard(it) },
                         onSend = { c.send(it) },
                         onTyping = { c.typing() },
                         onSay = { c.sayAgain(it) },
                         onStopSaying = { c.stopSaying() },
                         onDropLive = { c.dropLive(it) },
                         onVoiceOff = { c.setVoiceOff(it) },
+                        onHoldStart = { c.holdStart() },
+                        onHoldSlide = { c.holdSlide(it) },
+                        onHoldEnd = { c.holdEnd(it) },
+                        onSleep = { c.sleep() },
+                        draft = androidx.compose.runtime.remember(draft) { draft?.load() },
+                        onDraft = { t -> draft?.let { if (t.isEmpty()) it.clear() else it.save(t) } },
                         live = c.live,
                         services = c.services,
                     ),
@@ -157,7 +172,21 @@ class CrundiSession(ctx: Context) : VoiceInteractionSession(ctx) {
         hide()
     }
 
+    /** The overlay waits asleep for "Hey Cru" (the wake word listens for it while the screen is up). */
+    private var waiting = false
+
+    private fun asleep() {
+        waiting = true
+        if (controller?.ui?.value?.keyboard != true) HeyCrundi.screenWaiting { wake() }
+    }
+
+    private fun wake() {
+        if (waiting) { waiting = false; HeyCrundi.screenWaiting(null) }
+        controller?.tapMic()
+    }
+
     override fun onHide() {
+        if (waiting) { waiting = false; HeyCrundi.screenWaiting(null) }
         controller?.close()
         owner.pause()
         super.onHide()

@@ -79,7 +79,6 @@ import mv.obitech.crundi.ui.ds.DsSplitButton
 import mv.obitech.crundi.ui.ds.dsFocusRing
 import mv.obitech.crundi.ui.ds.dsSource
 import mv.obitech.crundi.ui.icons.IconPaths
-import mv.obitech.crundi.ui.mini.miniTarget
 import mv.obitech.crundi.ui.shell.LocalAppServices
 import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.theme.DsDimens
@@ -364,7 +363,7 @@ fun ChatComposer(ui: ChatUi, actions: ChatActions, modifier: Modifier = Modifier
         commands = ChatAside.commands(c.slashCommands, ui.asideOk), pending = ui.pending, held = AutocompactWords.held(c, ui.composer), uploads = ui.uploads,
         alert = ui.composer.failed?.line ?: ui.error, retry = ui.composer.failed != null && ui.composer.failed.uri != null,
         scheduled = ui.composer.mine, menu = ui.composer.menu, editing = ui.composer.editing != null,
-        enterSends = ui.enterSends, miniId = c.id, voice = ui.voice.takeIf { !asleep }, voiceLevels = ui.voiceLevels,
+        enterSends = ui.enterSends, voice = ui.voice.takeIf { !asleep }, voiceLevels = ui.voiceLevels,
         onScheduledList = actions::schedule, onScheduledCancel = actions::scheduleCancel,
     )
 }
@@ -406,8 +405,6 @@ fun Composer(
     editing: Boolean = false,
     /** Enter sends (the keyboard's action key is Send) or makes a new line. */
     enterSends: Boolean = true,
-    /** The chat's id, so Mini (ui.mini) knows where the box, Send and the queued message are. */
-    miniId: String? = null,
     /** The mic and what it hears (ChatVoice); null hides it (an older server, no voice key, a collaborator). */
     voice: ChatVoiceUi? = null,
     /** The mic's last levels (ChatVoiceSession.levels), for the recorder's bars. */
@@ -418,10 +415,10 @@ fun Composer(
 ) {
     DsTheme {
         Column(
-            modifier.fillMaxWidth().padding(start = DsDimens.S2, end = DsDimens.S2, bottom = DsDimens.S2).miniTarget(miniId, "composer"),
+            modifier.fillMaxWidth().padding(start = DsDimens.S2, end = DsDimens.S2, bottom = DsDimens.S2),
             verticalArrangement = Arrangement.spacedBy(DsDimens.S1),
         ) {
-            for ((i, p) in pending.withIndex()) QueueRow(p, if (i == 0) Modifier.miniTarget(miniId, "queue") else Modifier) { actions.recall(p) }
+            for (p in pending) QueueRow(p) { actions.recall(p) }
             if (held.isNotEmpty()) HeldRow(held)
             ScheduledRows(scheduled, onEdit = { actions.editScheduled(it.item) }, onCancel = { onScheduledCancel(it.item) }, onMore = onScheduledList)
             if (voice != null && voice.askSwitch) SwitchPrompt(actions)
@@ -432,7 +429,7 @@ fun Composer(
             if (matches.isNotEmpty()) SlashList(matches) { actions.draft("/" + it.name + " ") }
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val folds = ComposerFolds(maxWidth - DsDimens.Hairline * 2)
-                ComposerBox(draft, actions, info, folds, busy, ended, canSend, stopArmed, pending, uploads, menu, editing, enterSends, miniId, voice, voiceLevels)
+                ComposerBox(draft, actions, info, folds, busy, ended, canSend, stopArmed, pending, uploads, menu, editing, enterSends, voice, voiceLevels)
             }
         }
     }
@@ -444,7 +441,7 @@ private fun ComposerBox(
     draft: String, actions: ComposerActions, info: ComposerInfo, folds: ComposerFolds,
     busy: Boolean, ended: Boolean, canSend: Boolean, stopArmed: Boolean,
     pending: List<PendingInjection>, uploads: List<UploadUi>, menu: ComposerMenu?, editing: Boolean, enterSends: Boolean,
-    miniId: String?, voice: ChatVoiceUi?, voiceLevels: StateFlow<List<Float>>?,
+    voice: ChatVoiceUi?, voiceLevels: StateFlow<List<Float>>?,
 ) {
     val recording = voice?.recording == true
     val geo = remember { VoiceGeometry() }
@@ -458,7 +455,7 @@ private fun ComposerBox(
         onImages = actions::pasteImages,
         onRecall = pending.firstOrNull { it.state == "queued" }?.let { p -> { actions.recall(p) } },
         recorder = if (recording && voice != null) ({ Recorder(voice, voiceLevels, actions, geo) }) else null,
-        modifier = Modifier.fillMaxWidth().miniTarget(miniId, "input"),
+        modifier = Modifier.fillMaxWidth(),
     ) {
         // The left group gives way first (the model's name ellipsises); Voice, Stop and Send never move.
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.ComposerBarGap)) {
@@ -484,7 +481,6 @@ private fun ComposerBox(
                 actions::send,
                 moreLabel = "Send later",
                 onMore = { actions.composerMenu(ComposerMenu.SendLater) },
-                modifier = Modifier.miniTarget(miniId, "send"),
                 open = menu == ComposerMenu.SendLater,
                 enabled = !ended,
                 // One off-white fill even with nothing written, as the web's (OWNER-2): Send with an empty box does nothing (actions.send).
@@ -720,11 +716,11 @@ private fun SwitchPrompt(actions: ComposerActions) {
  * "Sent · waiting for Claude to pick it up".
  */
 @Composable
-private fun QueueRow(p: PendingInjection, mini: Modifier = Modifier, onRecall: () -> Unit) {
+private fun QueueRow(p: PendingInjection, onRecall: () -> Unit) {
     val queued = p.state == "queued"
     val lines = p.text.trim().lines().size
     Column(
-        mini.fillMaxWidth().background(DsColors.Bg2, DsDimens.ShapeCtl)
+        Modifier.fillMaxWidth().background(DsColors.Bg2, DsDimens.ShapeCtl)
             .clickable(enabled = queued, onClickLabel = "Take it back", role = Role.Button, onClick = onRecall)
             .padding(horizontal = DsDimens.S3, vertical = DsDimens.S2),
         verticalArrangement = Arrangement.spacedBy(DsDimens.S05),

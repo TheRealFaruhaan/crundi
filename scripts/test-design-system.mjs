@@ -94,6 +94,8 @@ const SCOPE = {
   '--radius': 'var(--r-card)', '--radius-sm': 'var(--r-ctl)',
   '--shadow-sm': 'none', '--shadow-md': 'var(--shadow-float)', '--shadow-lg': 'var(--shadow-float)',
   '--ring': '0 0 0 2px var(--accent)', '--glow': 'none',
+  // Phase 5 (docs/build/redesign-5.md 3.2): the one large shadow, Cru floating's, a new name of the scope's own.
+  '--shadow-cru': '0 18px 60px rgba(0,0,0,.6)',
 };
 
 // T4. The font stack of every existing page's body.
@@ -164,7 +166,7 @@ const SESSION_CLASSES = [
   'ds-pk-strip', 'ds-pk-strip__t', 'ds-pk-strip__hint', 'ds-pk-strip__hint-t', 'ds-pk-strip__hide',
 ];
 // The icons the shell draws that the set did not have (2.3).
-const SHELL_ICONS = ['search', 'chevron-down', 'keyboard', 'key', 'shield', 'minimize', 'homepool', 'workers', 'grid', 'crop', 'zoom-in', 'zoom-out', 'move', 'arrow-down', 'arrow-left', 'minus', 'heartbeat'];
+const SHELL_ICONS = ['search', 'chevron-down', 'keyboard', 'key', 'shield', 'minimize', 'homepool', 'workers', 'grid', 'crop', 'zoom-in', 'zoom-out', 'move', 'arrow-down', 'arrow-left', 'minus', 'heartbeat', 'dock', 'float', 'mic-off'];
 // class -> the states its row of the table names. h hover, f focus, a pressed, d disabled.
 const STATES = {
   'ds-btn': 'hfad', 'ds-ib': 'hfad', 'ds-split__main': 'hfad', 'ds-split__more': 'hfad', 'ds-pill--select': 'hfad',
@@ -263,8 +265,8 @@ const webappJs = read('src', 'webapp.js');
   ok(wrong.length === 0, 'T3  the scope holds the new --accent, the new --mono and every alias' + (wrong.length ? ': ' + wrong.map((k) => `${k} is "${got[k]}"`).join(', ') : ''));
   const unlisted = Object.keys(got).filter((k) => !(k in SCOPE));
   ok(unlisted.length === 0, 'T3  and sets no other variable' + (unlisted.length ? ': ' + unlisted.join(', ') : ''));
-  const stray = Object.keys(SCOPE).filter((k) => k !== '--accent' && k !== '--mono' && !(k in OLD));
-  ok(stray.length === 0, 'T3  every name it sets is an old name');
+  const stray = Object.keys(SCOPE).filter((k) => k !== '--accent' && k !== '--mono' && k !== '--shadow-cru' && !(k in OLD));
+  ok(stray.length === 0, 'T3  every name it sets is an old name (but the new --accent, --mono and --shadow-cru)');
 }
 
 // ─── T4: body fonts ─────────────────────────────────────────────────────
@@ -742,6 +744,10 @@ const webappJs = read('src', 'webapp.js');
   const shellBad = flatRules(parseCss(SHELL_CSS)).filter((r) => !r.prelude.startsWith('@')).flatMap((r) => splitSelectors(r.prelude)).filter((sel) => !/^\.(shl-|ds(?![A-Za-z0-9_]))/.test(sel));
   ok(shellBad.length === 0 && !shell.includes(':root') && !shell.includes('!important') && !/\binfinite\b/.test(shell) && !/--(topbar-height|sidebar-width)/.test(shell),
     'T13 shell.css: selectors start with .shl- or .ds, no :root, no important flag, no endless animation, no old layout sizes' + (shellBad.length ? ': ' + shellBad.slice(0, 4).join(' | ') : ''));
+  // Cru's frames (phase 5, 3.2 to 3.4): floating with the one large shadow, docked on --bg1, the phone's Back.
+  const rule = (sel) => flatRules(parseCss(SHELL_CSS)).filter((r) => splitSelectors(r.prelude).includes(sel)).map((r) => r.body).join(';');
+  ok(/box-shadow:\s*var\(--shadow-cru\)/.test(rule('.shl-cru-float')) && /background:\s*var\(--bg1\)/.test(rule('.shl-cru-dock')) && /inset:\s*0/.test(rule('.shl-cru-phone')) && /width:\s*40px/.test(rule('.shl-cru-back')),
+    'T13 shell.css has Cru\'s frames: shl-cru-float (--shadow-cru), shl-cru-dock (--bg1), shl-cru-phone and its Back');
   const lacking = SHELL_ICONS.filter((n) => !icons[n]);
   ok(lacking.length === 0, 'T13 ICON_PATHS has every icon the shell draws (2.3)' + (lacking.length ? ': ' + lacking.join(', ') : ''));
   const extra = JSON.parse(read('android', 'tools', 'icons-extra.json'));

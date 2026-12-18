@@ -1,0 +1,34 @@
+<div class="wna a-c5w">
+  <div class="cv">
+    <div class="me">Is the Demo chat still waiting on me?</div>
+    <div class="wk"><span class="cv1"></span><b>Workings</b><span class="n">3 steps</span><span class="t">15:03</span></div>
+    <div class="steps">
+      <div class="s"><span class="ic"></span>Reading the board<span class="r">done</span></div>
+      <div class="s"><span class="ic"></span>Reading the Demo chat<span class="r">1.3s</span></div>
+      <div class="s"><span class="ic"></span>Checking the services<span class="r">done</span></div>
+    </div>
+    <div class="re">Yes, Sir. It asked whether to add Arabic now or next week; you said next week, so it is idle.</div>
+    <div class="wk dt"><span class="cv2"></span><b>Details</b><span class="n">4 items</span></div>
+  </div>
+  <style>
+    .a-c5w{position:absolute;inset:0;font-family:system-ui,sans-serif;color:var(--text-primary);font-size:12px;background:var(--bg-primary)}
+    .a-c5w .cv{position:absolute;left:150px;right:150px;top:30px;display:flex;flex-direction:column;gap:10px}
+    .a-c5w .me{align-self:flex-end;max-width:240px;padding:8px 12px;border-radius:12px;background:var(--bg-secondary)}
+    .a-c5w .wk{display:flex;align-items:center;gap:6px;height:24px;color:var(--text-secondary)}
+    .a-c5w .wk b{font-weight:500}
+    .a-c5w .n{font-family:var(--mono);color:var(--text-muted)}
+    .a-c5w .t{margin-left:auto;font-family:var(--mono);color:var(--text-muted)}
+    .a-c5w .cv1,.a-c5w .cv2{width:6px;height:6px;margin:0 3px;border-right:1.5px solid var(--text-muted);border-bottom:1.5px solid var(--text-muted);transform:rotate(-45deg)}
+    .a-c5w .cv1{animation:ac5wC 8s both}
+    .a-c5w .steps{display:flex;flex-direction:column;overflow:hidden;max-height:84px;margin-top:-6px;animation:ac5wS 8s both}
+    .a-c5w .s{display:flex;align-items:center;gap:8px;height:28px;padding-left:4px}
+    .a-c5w .ic{width:9px;height:9px;border:1.5px solid var(--text-muted);border-radius:50%}
+    .a-c5w .r{margin-left:auto;font-family:var(--mono);color:var(--text-muted)}
+    .a-c5w .re{font-size:14px;line-height:1.5}
+    .a-c5w .dt{margin-top:-4px}
+    @keyframes ac5wC{0%,30%{transform:rotate(-45deg)}40%,100%{transform:rotate(45deg)}}
+    @keyframes ac5wS{0%,32%{max-height:0;opacity:0}50%,100%{max-height:84px;opacity:1}}
+    /* Plays once and stays on its last frame; with reduced motion it starts there. */
+    @media (prefers-reduced-motion:reduce){.a-c5w .cv1,.a-c5w .steps{animation:none}.a-c5w .cv1{transform:rotate(45deg)}}
+  </style>
+</div>

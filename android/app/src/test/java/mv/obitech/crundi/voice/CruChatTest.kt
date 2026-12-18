@@ -1,12 +1,14 @@
 package mv.obitech.crundi.voice
 
+import mv.obitech.crundi.api.VoiceStep
+import mv.obitech.crundi.api.VoiceStepEvent
 import mv.obitech.crundi.api.VoiceTurn
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The voice screen's chat view (CruChat), keyboard or voice (CruMode), following the reply (SpeechFollow), the mark (CruMark). */
+/** The voice screen's chat view (CruChat) and each turn's workings (CruWorkings), keyboard or voice (CruMode), following the reply (SpeechFollow). */
 class CruChatTest {
     private val turns = listOf(
         VoiceTurn(1, 1000, "usage?", "Plenty.", "5h 2%"),
@@ -109,20 +111,60 @@ class CruChatTest {
         assertEquals(900f, SpeechFollow.target(5000, 1000, 100f, 1000f, 600f, 900f)!!, 0.01f)
     }
 
-    @Test fun theMarksWordParses() {
-        val nodes = CruMark.wordNodes()
-        assertTrue(nodes.first() is androidx.compose.ui.graphics.vector.PathNode.MoveTo)
-        // One move, then nine curves and two lines.
-        assertEquals(1, nodes.count { it is androidx.compose.ui.graphics.vector.PathNode.MoveTo })
-        assertEquals(2, nodes.count { it is androidx.compose.ui.graphics.vector.PathNode.LineTo })
-        assertEquals(9, nodes.count { it is androidx.compose.ui.graphics.vector.PathNode.CurveTo })
+    @Test fun eachTurnsWorkingsFoldUnderTheOwnersWords() {
+        val steps = listOf(VoiceStep("kanban_list", "Reading the board", true, "12 cards", 120.0), VoiceStep("run_command", "Running the tests", false, "exit 1\nfailed", 900.0))
+        val m = CruChat.fromTurns(listOf(VoiceTurn(4, 4000, "what's on the board?", "Twelve cards.", "", workings = steps)))
+        assertEquals(1, m.size)
+        assertEquals(2, m[0].workings.size)
+        assertEquals("2 steps", CruWorkings.countWords(m[0].workings))
+        // With lines said during the turn, the workings stay with his words (the first message), not the answer.
+        val l = CruChat.fromTurns(listOf(VoiceTurn(5, 5000, "go", "Done.", "", updates = listOf("On it."), workings = steps)))
+        assertEquals(2, l[0].workings.size)
+        assertTrue(l.drop(1).all { it.workings.isEmpty() })
+        // A report with workings and nothing said still shows.
+        assertEquals(1, CruChat.fromTurns(listOf(VoiceTurn(6, 6000, "", "", "", report = true, workings = steps))).size)
+        // An older server: no workings, no row.
+        assertTrue(CruChat.fromTurns(turns).all { it.workings.isEmpty() })
     }
 
-    @Test fun theShortBarsPulse() {
-        assertEquals(1f, CruMark.pulse(0f), 0.001f)
-        assertEquals(0.45f, CruMark.pulse(0.5f), 0.001f)
-        assertEquals(1f, CruMark.pulse(1f), 0.001f)
-        assertEquals(CruMark.pulse(0.9f), CruMark.pulse(-0.1f), 0.001f)
+    @Test fun aStepEndsAsDoneFailedOrAShortFigure() {
+        assertEquals("12 cards", CruWorkings.outcome(CruStep("kanban_list", "Reading the board", true, "12 cards")))
+        assertEquals("failed", CruWorkings.outcome(CruStep("run_command", "Running the tests", false, "exit 1")))
+        assertEquals("done", CruWorkings.outcome(CruStep("read_file", "Reading the notes", true, "a long result that does not fit")))
+        assertEquals("", CruWorkings.outcome(CruStep("read_file", "Reading", null)))
+        assertEquals("kanban", CruWorkings.icon("kanban_list"))
+        assertEquals("terminal", CruWorkings.icon("run_command"))
+        assertEquals("tool", CruWorkings.icon("odd"))
+        // The server's last "and 12 more" counts for the twelve.
+        val many = List(40) { CruStep("t", "Step $it", true) } + CruStep("", "and 12 more", true)
+        assertEquals(52, CruWorkings.count(many))
+        assertEquals("", CruWorkings.outcome(many.last()))
+        // A result shows at most 12 lines.
+        assertEquals(12, CruWorkings.resultLines(CruStep("t", "x", true, (1..30).joinToString("\n"))).lines().size)
+    }
+
+    @Test fun liveStepsFillTheRunningTurnsRowThenTheAnswerReplacesThem() {
+        var list = CruChat.asked(emptyList(), "what's on the board?", 1000, "qR1")
+        list = CruChat.stepped(list, "qR1", VoiceStepEvent("R1", 0, "kanban_list", "Reading the board", done = false, ok = true, ms = 0))
+        assertTrue(CruWorkings.running(list[0].workings))
+        assertEquals("Reading the board", CruWorkings.current(list[0].workings))
+        list = CruChat.stepped(list, "qR1", VoiceStepEvent("R1", 0, "", "", done = true, ok = true, ms = 120))
+        assertFalse(CruWorkings.running(list[0].workings))
+        // A step whose start was missed still has its place.
+        list = CruChat.stepped(list, "qR1", VoiceStepEvent("R1", 2, "run", "Running", done = false, ok = true, ms = 0))
+        assertEquals(3, list[0].workings.size)
+        // Another message's key: nothing changes.
+        assertEquals(list, CruChat.stepped(list, "qOther", VoiceStepEvent("R2", 0, "x", "y", done = false, ok = true, ms = 0)))
+        // The answer: its finished workings in place of the live ones.
+        list = CruChat.answered(list, "qR1", "what's on the board?", "Twelve cards.", "", 2000, workings = listOf(VoiceStep("kanban_list", "Reading the board", true, "12 cards", 120.0)))
+        assertEquals(1, list[0].workings.size)
+        assertEquals("Twelve cards.", list[0].speak)
+        // The event as the server sends it.
+        val start = kotlinx.serialization.json.Json.parseToJsonElement("""{"requestId":"R1","i":0,"tool":"kanban_list","what":"Reading the board"}""") as kotlinx.serialization.json.JsonObject
+        val end = kotlinx.serialization.json.Json.parseToJsonElement("""{"requestId":"R1","i":0,"ok":false,"ms":40}""") as kotlinx.serialization.json.JsonObject
+        assertEquals(VoiceStepEvent("R1", 0, "kanban_list", "Reading the board", done = false, ok = true, ms = 0), VoiceStepEvent.parse(start))
+        assertEquals(VoiceStepEvent("R1", 0, "", "", done = true, ok = false, ms = 40), VoiceStepEvent.parse(end))
+        assertEquals(null, VoiceStepEvent.parse(kotlinx.serialization.json.JsonObject(emptyMap())))
     }
 
     @Test fun unheardReportsCountAndTheirLink() {
@@ -156,17 +198,10 @@ class CruChatTest {
         assertEquals(-1, CruChat.speakingIndex(emptyList(), VoiceState(phase = Phase.Speaking, lastSaid = "Done, Sir.")))
     }
 
-    @Test fun theSignsStayInRangeAndTheDotsTakeTurns() {
-        for (k in 0 until 3) for (n in 0..100) {
-            val t = n / 100f
-            assertTrue(VoiceIndicators.dot(t, k) in 0f..1f)
-            if (k < 2) assertTrue(VoiceIndicators.wave(t, k) in 0.25f..1f)
-        }
+    @Test fun theSpeakingSignStaysInRange() {
+        for (k in 0 until 2) for (n in 0..100) assertTrue(VoiceIndicators.wave(n / 100f, k) in 0.25f..1f)
         // The speaking head's waves light in turn: the inner, then the outer.
         assertTrue(VoiceIndicators.wave(0.3f, 0) > 0.95f && VoiceIndicators.wave(0.3f, 1) < 0.3f)
         assertTrue(VoiceIndicators.wave(0.6f, 1) > 0.95f && VoiceIndicators.wave(0.6f, 0) == 0.25f)
-        // Each dot is highest at its own time, a third of a loop apart.
-        assertTrue(VoiceIndicators.dot(0.2f, 0) > 0.9f && VoiceIndicators.dot(0.2f, 1) == 0f)
-        assertTrue(VoiceIndicators.dot(0.2f + 1 / 3f, 1) > 0.9f && VoiceIndicators.dot(0.2f + 1 / 3f, 0) == 0f)
     }
 }

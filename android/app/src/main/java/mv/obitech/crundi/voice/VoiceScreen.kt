@@ -1,120 +1,113 @@
 package mv.obitech.crundi.voice
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.Canvas
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.wrapContentWidth
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
-import mv.obitech.crundi.ui.chats.toEnd
-import kotlinx.coroutines.flow.first
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.withFrameMillis
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import mv.obitech.crundi.api.VoiceApi
-import mv.obitech.crundi.ui.components.ButtonKind
-import mv.obitech.crundi.ui.components.CrundiIconButton
-import mv.obitech.crundi.ui.components.CrundiTextField
-import mv.obitech.crundi.ui.components.CrundiButton
 import mv.obitech.crundi.ui.components.MarkdownText
-import mv.obitech.crundi.ui.icons.CrundiIcon
-import mv.obitech.crundi.ui.theme.CrundiColors
-import mv.obitech.crundi.ui.theme.CrundiType
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
-
+import mv.obitech.crundi.ui.components.fadeEdges
+import mv.obitech.crundi.ui.components.motionStill
+import mv.obitech.crundi.ui.ds.DsBottomSheet
+import mv.obitech.crundi.ui.ds.DsButton
+import mv.obitech.crundi.ui.ds.DsButtonVariant
+import mv.obitech.crundi.ui.ds.DsIcon
+import mv.obitech.crundi.ui.ds.DsIconButton
+import mv.obitech.crundi.ui.ds.DsKeycap
+import mv.obitech.crundi.ui.ds.DsMenu
+import mv.obitech.crundi.ui.ds.DsMenuItem
+import mv.obitech.crundi.ui.ds.DsMenuSeparator
+import mv.obitech.crundi.ui.ds.DsSheetRow
+import mv.obitech.crundi.ui.shell.LocalAppServices
+import mv.obitech.crundi.ui.shell.MarkMotion
+import mv.obitech.crundi.ui.shell.RobotHead
+import mv.obitech.crundi.ui.shell.UsageGlance
+import mv.obitech.crundi.ui.theme.DsColors
+import mv.obitech.crundi.ui.theme.DsDimens
+import mv.obitech.crundi.ui.theme.DsType
 
 /**
- * The voice assistant's screen, over the lock screen or the app: the Crundi
- * head at the centre of a field of the projects (VoiceField), its voice lines
- * moving with the owner's voice while listening and with Crundi's while it
- * speaks; what was heard as it is heard, the spoken answer, and the detail
- * that is only shown (D28).
+ * Cru's screen (docs/build/redesign-5.md 3.4 to 3.8), in each of its three forms ([form]): floating and docked
+ * on a tablet (the host draws the frame), and the whole screen on a phone, with the Back arrow top left in place
+ * of close (and the system Back doing the same).
  *
- * [shell] is the app's live picture of the server (projects and their state,
- * usage); null shows the head alone. [mic] and [voice] are read every frame,
- * not as state, so the field runs at the display's rate without recomposing.
+ * Top to bottom: the header (mark, "Cru", the state as a dot and a word, the admin shield, the dock button on a
+ * tablet, the "…" menu, close); the field with the two usage rings ([usage], or the shell's); the words heard
+ * and Cru's reply, or the conversation (the chat view, and always when docked) with each turn's workings; the
+ * hint; the bottom bar (attach, type, the mic, the chat view, stop listening), or the typing bar.
+ *
+ * [mic] and [voice] are the live levels; they are watched for crossing the quiet line, never polled, and drawn
+ * only through the gate (rememberCruMotion): nothing is drawn while Cru is still.
  */
 @Composable
 fun VoiceScreen(
     ui: VoiceUi,
-    mic: () -> Float,
-    voice: () -> Float,
+    mic: StateFlow<Float>,
+    voice: StateFlow<Float>,
     onMic: () -> Unit,
     onClose: () -> Unit,
     onUnlock: (() -> Unit)? = null,
@@ -126,100 +119,157 @@ fun VoiceScreen(
     waitingHint: String = "",
     /** The × by the owner's words: take back what he said, until the answer comes. */
     onCancel: () -> Unit = {},
-    /** Compact, the chat view, keyboard mode. */
+    /** Compact, the chat view, keyboard mode and the rest of the screen's actions. */
     more: VoiceMore = VoiceMore(),
+    form: CruForm = CruForm.Phone,
+    /** The header's dock button (desktop forms): null, none. */
+    onDock: (() -> Unit)? = null,
+    /** Why docking is unavailable now ("Too narrow to dock"), or "". */
+    dockWhy: String = "",
+    /** The top bar's usage sample for the rings; null: the shell's. */
+    usage: UsageGlance? = null,
     modifier: Modifier = Modifier,
 ) {
     val s = ui.state
-    val cells = remember(shell?.projects) { cellsOf(shell?.projects.orEmpty()) }
-    val arcs = remember(shell?.usage, ui.spend) {
-        // Cru answering through Claude Code has no API spend: only the API brain shows it (an older server has only that one).
-        val sp = ui.spend
-        val apiSp = sp?.takeIf { it.brain != "claude-code" }
-        UsageArcs(
-            week = shell?.usage?.weekUsed,
-            fiveHour = shell?.usage?.fiveHourUsed,
-            api = apiSp?.let { if (it.monthlyLimitUsd > 0) (it.spend.claudeUsd / it.monthlyLimitUsd).toFloat() else 1f },
-            apiLabel = apiSp?.let { "Claude $" + "%.2f".format(java.util.Locale.US, it.spend.claudeUsd) + " / $" + fmtUsd(it.monthlyLimitUsd) }.orEmpty(),
-            deepgram = sp?.let { if (it.deepgramLimitUsd > 0) (it.spend.deepgramUsd / it.deepgramLimitUsd).toFloat() else 1f },
-            deepgramLabel = sp?.let { "Deepgram $" + "%.2f".format(java.util.Locale.US, it.spend.deepgramUsd) + " / $" + fmtUsd(it.deepgramLimitUsd) }.orEmpty(),
-        )
-    }
     val phase = if (ui.blocked.isNotEmpty() || ui.needsMic) Phase.Ended else s.phase
-    // Each typed send: the chat view goes to it, wherever it was scrolled.
+    val tone = CruTone.of(ui, s.phase)
+    val still = motionStill()
+    val phone = form == CruForm.Phone
+    val dock = form == CruForm.Dock
+    val cells = remember(shell?.projects) { cellsOf(shell?.projects.orEmpty()) }
+    val sample = usage ?: shell?.usage
+    val rings = remember(sample) { CruRings.of(sample) }
+    // The level that moves the field: his voice while listening, Cru's while it speaks; none otherwise.
+    val quiet = remember { MutableStateFlow(0f) }
+    val level = when (phase) { Phase.Listening -> mic; Phase.Speaking -> voice; else -> quiet }
+    val motion = rememberCruMotion(phase, level, still)
+    // Each typed send: the conversation goes to it, wherever it was scrolled.
     var sent by remember { mutableIntStateOf(0) }
-    val (a, b) = palette(phase)
-    val ca by animateColorAsState(a, tween(450), label = "orbA")
-    val cb by animateColorAsState(b, tween(450), label = "orbB")
+    // What is typed to Cru (C1): the host's draft, kept across views and forms; never shown or saved in kid mode.
+    val kidOn = ui.kid?.on == true
+    // Kid mode is known once the server has said (a server without it: at once).
+    val kidKnown = mv.obitech.crundi.api.KidApi.KID !in ui.caps || ui.kid != null
+    var typed by rememberSaveable { mutableStateOf("") }
+    var restored by rememberSaveable { mutableStateOf(false) }
+    val setTyped = { t: String -> typed = t; if (!kidOn) more.onDraft(t) }
+    val keyboardFor = more.onKeyboardFor ?: more.onKeyboard
+    LaunchedEffect(kidKnown, kidOn) {
+        if (!kidKnown) return@LaunchedEffect
+        if (kidOn) {
+            // The kid screen: the owner's draft is not shown (it stays saved), and the typing bar closes, for now.
+            typed = ""; restored = false
+            if (ui.keyboard) keyboardFor(false)
+        } else if (!restored) {
+            // A draft waiting: the typing bar comes back with it, without changing the owner's saved choice.
+            restored = true
+            val d = more.draft.orEmpty()
+            if (typed.isEmpty() && d.isNotEmpty()) typed = d
+            if (typed.isNotEmpty() && !ui.keyboard && ui.blocked.isEmpty()) keyboardFor(true)
+        }
+    }
+    var usageOpen by remember { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
+    // Phone and floating: the system Back leaves Cru as close does (in a bubble the host collapses it).
+    // (The side-key overlay has no dispatcher: its session takes Back itself and hides.)
+    if (androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current != null) BackHandler(enabled = !dock) { onClose() }
 
     Box(
-        modifier.fillMaxSize().background(CrundiColors.BgPrimary),
+        modifier.fillMaxSize().background(if (dock) DsColors.Bg1 else DsColors.Bg0)
+            // Esc (D16): floating and phone close; docked gives the keyboard back to the workbench.
+            .onPreviewKeyEvent { e ->
+                if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) { if (dock) focus.clearFocus(force = true) else onClose(); true } else false
+            },
     ) {
-        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            val kidOn = ui.kid?.on == true
-            // Cru's live screen (capability "voice-screen"); full: its UI over the whole content area ("voice-screen-full").
+        Column(Modifier.fillMaxSize().then(if (phone) Modifier.safeDrawingPadding() else Modifier)) {
             val live = ui.screen?.takeIf { !kidOn && !it.kid }
             val full = live?.full == true
-            TopRow(ui, phase, more, onClose, full)
-            // The usage, right under the top row (a phone has no room beside the mark).
-            UsageLegend(arcs)
-            // Kid mode runs on the PC: a note here, with the parent's controls; its screen is not drawn on the phone.
-            ui.kid?.takeIf { it.on }?.let { KidOnNote(it, more.live.onKid) }
-            val liveVolume = mv.obitech.crundi.api.volumeGain(ui.spend?.volume)
-            val referer = if (ui.server.isNotEmpty()) "https://" + ui.server else ""
-            val chatView = ui.chat && VoiceApi.HISTORY in ui.caps
-            if (live != null && full) {
-                // Cru's own UI has the whole content area; the bottom bar stays, the top bar's "Normal view" goes back.
-                LivePanel(live, liveVolume, ui.gameCommand, more.live, chat = false, modifier = Modifier.fillMaxWidth().weight(1f), referer = referer, full = true)
-                if (ui.needsMic || ui.blocked.isNotEmpty()) Words(ui, phase, onAllowMic, onCancel, Modifier.padding(bottom = 4.dp))
-                else FullCaption(ui)
-            } else if (chatView) {
-                if (live != null) LivePanel(live, liveVolume, ui.gameCommand, more.live, chat = true, modifier = Modifier.fillMaxWidth(), referer = referer)
-                ChatList(ui, more, Modifier.fillMaxWidth().weight(1f).padding(top = 8.dp), sent)
-                if (ui.needsMic || ui.blocked.isNotEmpty()) Words(ui, phase, onAllowMic, onCancel, Modifier.padding(bottom = 4.dp))
-                else if (s.notice.isNotEmpty()) Text(s.notice, style = CrundiType.Small.copy(color = CrundiColors.Yellow), textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
-            } else if (live != null) {
-                // The panel takes the field's place.
-                LivePanel(live, liveVolume, ui.gameCommand, more.live, chat = false, modifier = Modifier.fillMaxWidth().weight(1.5f), referer = referer)
-                Words(ui, phase, onAllowMic, onCancel, Modifier.weight(1f, fill = true))
-            } else {
-                VoiceField(
-                    phase, ca, cb, mic, voice, cells, arcs,
-                    Modifier.fillMaxWidth().weight(1.5f).padding(top = 8.dp).semantics { contentDescription = statusText(ui, phase) },
-                )
-                Words(ui, phase, onAllowMic, onCancel, Modifier.weight(1f, fill = true))
+            // The chat view (owner, 18 Dec): no field; the usage as two bars in the header, the state as a glow behind it.
+            val chatHead = !full && (ui.chat || dock) && VoiceApi.HISTORY in ui.caps
+            CruHeader(
+                ui, tone, more, onClose, form, onDock, dockWhy, full,
+                chatHead = chatHead, still = still, bars = rings.takeIf { chatHead && sample != null },
+                onUsage = if (more.services != null) ({ usageOpen = true }) else null,
+            )
+            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+            // A short room (the keyboard up): the field gives way to the conversation.
+            val room = maxHeight
+            Column(Modifier.fillMaxSize().padding(horizontal = DsDimens.S4), horizontalAlignment = Alignment.CenterHorizontally) {
+                // Kid mode runs on the PC: a note here, with the parent's controls.
+                ui.kid?.takeIf { it.on }?.let { KidOnNote(it, more.live.onKid) }
+                val liveVolume = mv.obitech.crundi.api.volumeGain(ui.spend?.volume)
+                val referer = if (ui.server.isNotEmpty()) "https://" + ui.server else ""
+                val history = VoiceApi.HISTORY in ui.caps
+                val chatView = (ui.chat || dock) && history
+                val field: @Composable (Modifier) -> Unit = { m ->
+                    CruField(
+                        tone, motion, still, cells, rings,
+                        m.semantics { contentDescription = tone.word + ". " + rings.label }
+                            .clickable(enabled = more.services != null, role = Role.Button, onClickLabel = "Usage") { usageOpen = true },
+                    )
+                }
+                val problem = ui.needsMic || ui.blocked.isNotEmpty()
+                when {
+                    live != null && full -> {
+                        // Cru's own UI has the whole content area; the header's "Normal view" goes back.
+                        LivePanel(live, liveVolume, ui.gameCommand, more.live, chat = false, modifier = Modifier.fillMaxWidth().weight(1f), referer = referer, full = true)
+                        if (problem) Words(ui, phase, phone, motion, onAllowMic, onCancel, more, Modifier.padding(bottom = DsDimens.S1))
+                        else FullCaption(ui)
+                    }
+                    chatView -> {
+                        // Docked, Cru's screen is 300 high.
+                        val fieldH = minOf(DOCK_FIELD, room * 0.4f)
+                        // No field in the chat view (owner, 18 Dec): the conversation starts under the header (Cru's
+                        // screen, when it shows something, keeps its place above it).
+                        if (live != null) LivePanel(live, liveVolume, ui.gameCommand, more.live, chat = !dock, modifier = Modifier.fillMaxWidth().then(if (dock) Modifier.height(fieldH) else Modifier), referer = referer)
+                        // It fades out at its edges (fadeEdges), no rule.
+                        CruConversation(ui, more, Modifier.fillMaxWidth().weight(1f).padding(top = DsDimens.S1), phone, sent)
+                        // Docked, the hint; in the phone's and floating chat view only the hold words while held
+                        // (UAT F76, the web's .crv.chat .crv-hint.is-hold), just above the bottom bar.
+                        if ((dock || ui.holding) && !ui.keyboard && !problem) Hint(ui, Modifier.padding(top = DsDimens.S2))
+                        if (problem) Words(ui, phase, phone, motion, onAllowMic, onCancel, more, Modifier.padding(bottom = DsDimens.S1))
+                        else if (s.notice.isNotEmpty()) Text(s.notice, style = DsType.Meta.copy(color = DsColors.Warn), textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
+                    }
+                    else -> {
+                        if (live != null) LivePanel(live, liveVolume, ui.gameCommand, more.live, chat = false, modifier = Modifier.fillMaxWidth().weight(1.5f), referer = referer)
+                        else field(Modifier.fillMaxWidth().weight(1.5f).heightIn(min = minOf(VOICE_FIELD_MIN, room * 0.4f)))
+                        Words(ui, phase, phone, motion, onAllowMic, onCancel, more, Modifier.weight(1f, fill = true))
+                        if (!ui.keyboard && !problem) Hint(ui, Modifier.padding(top = DsDimens.S4, bottom = DsDimens.S1))
+                    }
+                }
+                // A question awaiting the owner's yes: by voice, typing or the buttons.
+                if (s.question.isNotEmpty() && phase != Phase.Thinking) Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = DsDimens.S2)) {
+                    Text(if (ui.keyboard) "Type yes or no" else "Say yes or no", style = DsType.Meta.copy(color = DsColors.T2))
+                    Row(Modifier.padding(top = DsDimens.S2), horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
+                        DsButton("Yes", { onAnswer("yes") }, small = true)
+                        DsButton("No", { onAnswer("no") }, small = true)
+                    }
+                }
+                if (s.needsUnlock && onUnlock != null) DsButton("Unlock the phone", onUnlock, variant = DsButtonVariant.Primary, icon = "lock", modifier = Modifier.padding(top = 6.dp))
+                // Files waiting to go with the next turn (never in kid mode).
+                if (ui.attachments.isNotEmpty() && !kidOn) AttachTray(ui.attachments, more.onRemoveAttachment)
             }
-            // Asleep listening for "Hey Cru": said by the overlaid word at the bottom right, not a line of its own.
-            // A question awaiting the owner's yes: answered by voice (Phase 4), no buttons.
-            if (s.question.isNotEmpty() && phase != Phase.Thinking) Text(if (ui.keyboard) "Type yes or no" else "Say yes or no", style = CrundiType.Small.copy(color = CrundiColors.AccentHover), modifier = Modifier.padding(top = 4.dp))
-            if (s.needsUnlock && onUnlock != null) CrundiButton("Unlock the phone", onUnlock, kind = ButtonKind.Primary, icon = "lock", modifier = Modifier.padding(top = 6.dp))
-            // Files waiting to go with the next turn (never in kid mode).
-            if (ui.attachments.isNotEmpty() && !kidOn) AttachTray(ui.attachments, more.onRemoveAttachment)
-            BottomRow(ui, phase, ca, mic, onMic, onClose, onUnlock, more, hint = if (waitingHint.isNotEmpty() && phase == Phase.Ended) "say \"Hey Cru\"" else "") { sent++ }
+            }
+            if (ui.keyboard) TypingBar(ui, phase, more, typed, setTyped, onMic, onCancel) { sent++ }
+            else BottomBar(ui, tone, motion, still, onMic, onUnlock, more, dock)
+        }
+        // Phone: the Back arrow, top left, in place of close (owner, 18 Dec): no background, border or shadow.
+        if (phone) Box(Modifier.safeDrawingPadding().padding(start = 10.dp, top = 10.dp)) {
+            Box(
+                Modifier.size(40.dp).clickable(role = Role.Button, onClickLabel = "Back", onClick = onClose).semantics { contentDescription = "Back" },
+                contentAlignment = Alignment.Center,
+            ) { DsIcon("arrow-left", size = 20.dp, tint = DsColors.T1) }
         }
     }
+    // The rings' tap: the top bar's meters sheet (the one usage view).
+    val svc = more.services
+    if (usageOpen && svc != null) CompositionLocalProvider(LocalAppServices provides svc) { mv.obitech.crundi.ui.operations.UsageSheetRoute { usageOpen = false } }
 }
 
-/** Usage under the field, in the arcs' colours: week, 5 hours, Claude and Deepgram spend. */
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-@Composable
-private fun UsageLegend(u: UsageArcs) {
-    val items = listOfNotNull(
-        u.week?.let { CrundiColors.AccentHover to "wk ${(it * 100).toInt()}%" },
-        u.fiveHour?.let { CrundiColors.Sky to "5h ${(it * 100).toInt()}%" },
-        u.api?.let { CrundiColors.Ask to u.apiLabel },
-        u.deepgram?.let { CrundiColors.Green to u.deepgramLabel },
-    )
-    if (items.isEmpty()) return
-    androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        for ((col, label) in items) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            Box(Modifier.size(7.dp).clip(CircleShape).background(col))
-            Text(label, style = CrundiType.Meta.copy(fontSize = 11.sp, color = col.copy(alpha = 0.9f)))
-        }
-    }
-}
+/** The heights: Cru's screen in the docked column, the voice view's field at least. */
+private val DOCK_FIELD = 300.dp
+private val VOICE_FIELD_MIN = 220.dp
 
-/** What the voice screen's newer buttons do; each defaults to nothing (a host that has not wired it). */
+/** What the voice screen's actions do; each defaults to nothing (a host that has not wired it). */
 class VoiceMore(
     /** The Compact button (capability "voice-compact"). */
     val onCompact: () -> Unit = {},
@@ -227,8 +277,13 @@ class VoiceMore(
     val onChat: (Boolean) -> Unit = {},
     /** "Earlier messages" in the chat view. */
     val onMoreHistory: () -> Unit = {},
-    /** Keyboard mode on (true) or back to voice. */
+    /** Keyboard mode on (true) or back to voice: the owner's choice, kept for the next open. */
     val onKeyboard: (Boolean) -> Unit = {},
+    /**
+     * Keyboard mode on or off for now, the owner's choice left as it is (a draft brought back, kid mode; the web's
+     * keyboard(on, false)); null: this host has no such switch, and [onKeyboard] is used.
+     */
+    val onKeyboardFor: ((Boolean) -> Unit)? = null,
     /** Words typed in keyboard mode, sent. */
     val onSend: (String) -> Unit = {},
     /** The owner is typing: activity, for the timeouts. */
@@ -249,10 +304,22 @@ class VoiceMore(
     val onDropLive: (Boolean) -> Unit = {},
     /** Float Cru as its own bubble; null: not offered here (inside the bubble, or bubbles unavailable). */
     val onBubble: (() -> Unit)? = null,
-    /** The menu's "Mute Cru's voice" (true) or back on; null: not offered by this host. */
+    /** The menu's "Cru's voice off" (true) or back on; null: not offered by this host. */
     val onVoiceOff: ((Boolean) -> Unit)? = null,
-    /** The paired server's client, for what Cru shows in its replies (CruReplyMedia); null: only its cards are drawn. */
+    /** The paired server's client, for what Cru shows in its replies (CruReplyMedia) and the usage sheet; null: only its cards. */
     val services: mv.obitech.crundi.ui.shell.AppServices? = null,
+    /** The mic held past the hold time (O4): listen while held. */
+    val onHoldStart: () -> Unit = {},
+    /** Slid off the mic (true) or back: letting go there cancels. */
+    val onHoldSlide: (Boolean) -> Unit = {},
+    /** Let go: send what was heard, or cancel it (true). */
+    val onHoldEnd: (Boolean) -> Unit = {},
+    /** "Stop listening": the mic sleeps until Hey Cru or a tap. */
+    val onSleep: () -> Unit = {},
+    /** The text typed to Cru kept on this device (C1, D4); null: the host keeps none. */
+    val draft: String? = null,
+    /** The typed text changed (saved as the draft; "" when sent). */
+    val onDraft: (String) -> Unit = {},
 )
 
 /** Where a file for Cru comes from. */
@@ -265,569 +332,450 @@ private fun FullCaption(ui: VoiceUi) {
     val line = s.notice.ifEmpty { s.reply }
     if (line.isEmpty()) return
     Text(
-        line, style = CrundiType.Small.copy(color = if (s.notice.isNotEmpty()) CrundiColors.Yellow else CrundiColors.TextSecondary),
+        line, style = DsType.Desc.copy(color = if (s.notice.isNotEmpty()) DsColors.Warn else DsColors.T2),
         textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.fillMaxWidth().padding(top = 6.dp, start = 8.dp, end = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp, start = DsDimens.S2, end = DsDimens.S2),
     )
 }
 
-/** The top bar's way out of Cru's full UI: always there while it has the whole content area. */
+/**
+ * The header (3.5): 48 high, 12 16 0 16 (the phone's starts after the Back arrow, 56 in). The mark (20), "Cru"
+ * 13/500, the state as a 6 dot in its colour and a word 12 --t2, "· server" when the app has more than one;
+ * then the admin shield, Normal view (a full screen), the dock button (desktop forms), "…", close (not on the phone).
+ */
 @Composable
-private fun NormalViewButton(onClick: () -> Unit) {
-    Row(
-        Modifier.padding(start = 4.dp).height(32.dp).clip(RoundedCornerShape(16.dp)).background(CrundiColors.Accent)
-            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick).padding(start = 9.dp, end = 12.dp)
-            .semantics { contentDescription = "Back to the normal view" },
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        mv.obitech.crundi.ui.icons.CrundiIcon("x", size = 13.dp, tint = androidx.compose.ui.graphics.Color.White)
-        Text("Normal view", style = CrundiType.Small.copy(color = androidx.compose.ui.graphics.Color.White, fontWeight = FontWeight.SemiBold), maxLines = 1, softWrap = false)
-    }
-}
-
-@Composable
-private fun TopRow(ui: VoiceUi, phase: Phase, more: VoiceMore, onClose: () -> Unit, full: Boolean = false) {
-    // Compact asks first (a row under the top row; a dialog can't open over the side-key overlay).
+private fun CruHeader(
+    ui: VoiceUi, tone: CruTone, more: VoiceMore, onClose: () -> Unit, form: CruForm, onDock: (() -> Unit)?, dockWhy: String, full: Boolean,
+    chatHead: Boolean = false, still: Boolean = false, bars: CruRings.Model? = null, onUsage: (() -> Unit)? = null,
+) {
+    val phone = form == CruForm.Phone
     var askCompact by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth()) {
-    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        CruIcon(22.dp, live = phase == Phase.Listening || phase == Phase.Thinking || phase == Phase.Speaking, modifier = Modifier.semantics { contentDescription = "Cru" })
-        if (ui.server.isNotEmpty() && !full) Text("  ·  " + ui.server, style = CrundiType.Meta.copy(fontSize = 12.sp), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-        Spacer(Modifier.weight(1f))
-        if (ui.spend?.adminMode == true) AdminPill()
-        // The state is the blob's now (colour and motion, and a word at the bottom right when that isn't enough); no pill here.
-        if (full) NormalViewButton(more.live.onNormal)
-        // Everything but close in one menu (the owner, 11 Nov): the chat view, compact, the bubble.
-        // The chat view has nothing to show under Cru's full UI: it waits for the normal view.
-        val chatItem = VoiceApi.HISTORY in ui.caps && !full
-        val compactItem = VoiceApi.COMPACT in ui.caps
-        val bubbleItem = more.onBubble != null && !full
-        // Cru's voice off (the owner, 11 Nov: in the menu): not on the kid screen, which always talks.
-        val quietItem = more.onVoiceOff != null && ui.kid?.on != true
-        if (chatItem || compactItem || bubbleItem || quietItem) Box {
-            var menu by remember { mutableStateOf(false) }
-            CrundiIconButton("more", { menu = true }, contentDescription = "More", size = 17.dp, touch = 38.dp)
-            // Cru said something nobody heard: a red dot until the chat view is opened.
-            val unread by CruUnread.count.collectAsState()
-            if (unread > 0 && !ui.chat && chatItem) Box(Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 6.dp).size(8.dp).clip(CircleShape).background(CrundiColors.Red))
-            androidx.compose.material3.DropdownMenu(menu, { menu = false }, containerColor = CrundiColors.BgSecondary) {
-                if (chatItem) androidx.compose.material3.DropdownMenuItem(
-                    text = { Text(if (ui.chat) "Voice view" else if (unread > 0) "Chat view (new)" else "Chat view", style = CrundiType.Body) },
-                    leadingIcon = { CrundiIcon(if (ui.chat) "mic" else "message-circle", size = 16.dp, tint = if (unread > 0 && !ui.chat) CrundiColors.Red else CrundiColors.TextSecondary) },
-                    onClick = { menu = false; more.onChat(!ui.chat) },
-                )
-                if (quietItem) androidx.compose.material3.DropdownMenuItem(
-                    text = { Text(if (ui.state.voiceOff) "Unmute Cru's voice" else "Mute Cru's voice", style = CrundiType.Body) },
-                    leadingIcon = { CrundiIcon(if (ui.state.voiceOff) "volume-x" else "volume-2", size = 16.dp, tint = if (ui.state.voiceOff) CrundiColors.Yellow else CrundiColors.TextSecondary) },
-                    onClick = { menu = false; more.onVoiceOff?.invoke(!ui.state.voiceOff) },
-                )
-                if (compactItem) androidx.compose.material3.DropdownMenuItem(
-                    text = { Text("Compact the conversation", style = CrundiType.Body) },
-                    leadingIcon = { CrundiIcon("archive", size = 16.dp, tint = CrundiColors.TextSecondary) },
-                    onClick = { menu = false; askCompact = !askCompact },
-                )
-                if (bubbleItem) androidx.compose.material3.DropdownMenuItem(
-                    text = { Text("Float as a bubble", style = CrundiType.Body) },
-                    leadingIcon = { CrundiIcon("minimize-2", size = 16.dp, tint = CrundiColors.TextSecondary) },
-                    onClick = { menu = false; more.onBubble?.invoke() },
-                )
+        Row(
+            // Docked, the header is the tab rows' 40 band with no top padding, level with the workbench's tabs
+            // beside it (the web's .shl-cru-dock .crv-head; UAT F44, F67).
+            Modifier.fillMaxWidth().then(if (chatHead) Modifier.cruGlow(tone, still) else Modifier).height(if (form == CruForm.Dock) DsDimens.Tabs else HEADER_H)
+                .padding(start = if (phone) 56.dp else DsDimens.S4, end = DsDimens.S2, top = if (form == CruForm.Dock) 0.dp else DsDimens.S3),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RobotHead(Modifier.size(20.dp), size = 20.dp, motion = MarkMotion.Still)
+            Text("Cru", style = DsType.Label, modifier = Modifier.padding(start = DsDimens.S2))
+            Row(
+                Modifier.padding(start = 10.dp).weight(1f).semantics { contentDescription = "Cru: " + tone.word },
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Box(Modifier.size(DsDimens.Dot).background(tone.dot, CircleShape))
+                Text(tone.word, style = DsType.Meta.copy(color = DsColors.T2), maxLines = 1)
+                if (ui.servers > 1 && ui.server.isNotEmpty() && !full) Text("· " + ui.server, style = DsType.Meta, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            }
+            // The chat view's usage: after the state's spacer, just before the shield and the dock button.
+            if (bars != null) CruUsageBars(bars, phone, onUsage)
+            if (ui.spend?.adminMode == true) AdminShield()
+            if (full) DsButton("Normal view", more.live.onNormal, small = true, icon = "minimize", modifier = Modifier.padding(end = DsDimens.S1))
+            if (!phone && onDock != null) DsIconButton(
+                if (form == CruForm.Dock) "float" else "dock",
+                if (dockWhy.isNotEmpty()) dockWhy else if (form == CruForm.Dock) "Float" else "Dock as a side panel",
+                onDock, enabled = dockWhy.isEmpty(),
+            )
+            CruMenu(ui, more, phone, full, form, onAsk = { askCompact = !askCompact })
+            if (!phone) DsIconButton("x", "Close (Esc)", onClose)
+        }
+        // Compact asks first: a row under the header (a dialog can't open over the side-key overlay).
+        if (askCompact) Column(
+            Modifier.fillMaxWidth().padding(start = DsDimens.S4, end = DsDimens.S4, top = DsDimens.S2)
+                .background(DsColors.Bg2, DsDimens.ShapeCard).border(DsDimens.Hairline, DsColors.Line2, DsDimens.ShapeCard).padding(DsDimens.S3),
+            verticalArrangement = Arrangement.spacedBy(DsDimens.S2),
+        ) {
+            // The web's words, in full (one line, as .crv-confirm__t).
+            Text("Compact Cru's conversation? It carries on from a summary; its notebook and memory search keep everything.", style = DsType.Desc.copy(color = DsColors.T1))
+            Row(horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
+                DsButton("Compact", { askCompact = false; more.onCompact() }, variant = DsButtonVariant.Primary, small = true)
+                DsButton("Cancel", { askCompact = false }, variant = DsButtonVariant.Ghost, small = true)
             }
         }
-        // Close: up here (as on the web), so the typing box keeps the bottom row's room.
-        CrundiIconButton("x", onClose, contentDescription = "Close", size = 17.dp, touch = 38.dp)
-    }
-    if (askCompact) Column(
-        Modifier.fillMaxWidth().padding(top = 8.dp).background(CrundiColors.BgSecondary, RoundedCornerShape(12.dp))
-            .border(1.dp, CrundiColors.Border, RoundedCornerShape(12.dp)).padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text("Compact the conversation? Cru carries on from a summary; its notebook and memory search keep everything.", style = CrundiType.Small)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            mv.obitech.crundi.ui.components.CrundiButton("Compact", { askCompact = false; more.onCompact() })
-            mv.obitech.crundi.ui.components.CrundiButton("Cancel", { askCompact = false }, kind = mv.obitech.crundi.ui.components.ButtonKind.Ghost)
-        }
-    }
     }
 }
 
-/** Admin mode is on: Cru can run any command on the server. An icon (the owner, 11 Nov); a tap says what it means. */
+private val HEADER_H = 48.dp
+
+/**
+ * The menu's spending row (O5), as the web's spendLine: "Claude $1.20 of $20 · Deepgram $0.40 of $200". Claude's
+ * part only with the API brain (no brain said counts as the API); Deepgram's limit $200 when none is set. What
+ * was spent has two decimals ($12.50); a limit is whole when it is ($20), else two decimals. The words are
+ * Geist, the amounts Geist Mono with tabular figures (as spans).
+ */
+fun spendingRow(sp: mv.obitech.crundi.api.VoiceSettings?): androidx.compose.ui.text.AnnotatedString {
+    if (sp == null) return androidx.compose.ui.text.AnnotatedString("")
+    val mono = DsType.Figures.toSpanStyle()
+    val money = { v: Double -> "$" + "%.2f".format(java.util.Locale.US, v) }
+    return androidx.compose.ui.text.buildAnnotatedString {
+        fun part(name: String, used: Double, limit: Double) {
+            if (length > 0) append(" · ")
+            append("$name ")
+            withStyle(mono) { append(money(used)) }
+            append(" of ")
+            withStyle(mono) { append("$" + fmtUsd(limit)) }
+        }
+        if (sp.brain.ifEmpty { "api" } == "api") part("Claude", sp.spend.claudeUsd, sp.monthlyLimitUsd)
+        part("Deepgram", sp.spend.deepgramUsd, sp.deepgramLimitUsd.takeIf { it > 0 } ?: 200.0)
+    }
+}
+
+/**
+ * The "…" menu (a sheet on the phone): the spending line; Chat view (ticked when on, "(new)" while Cru has
+ * something unheard); Cru's voice off; Compact the conversation; Float as a bubble where the host can.
+ */
 @Composable
-private fun AdminPill() {
+private fun CruMenu(ui: VoiceUi, more: VoiceMore, phone: Boolean, full: Boolean, form: CruForm, onAsk: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val unread by CruUnread.count.collectAsState()
+    // Docked, the conversation always shows: no chat view to switch.
+    val chatItem = VoiceApi.HISTORY in ui.caps && !full && form != CruForm.Dock
+    val compactItem = VoiceApi.COMPACT in ui.caps
+    val bubbleItem = more.onBubble != null && !full
+    // Not on the kid screen, which always talks.
+    val quietItem = more.onVoiceOff != null && ui.kid?.on != true
+    val spend = spendingRow(ui.spend)
+    val chatWords = if (unread > 0 && !ui.chat) "Chat view (new)" else "Chat view"
+    Box {
+        DsIconButton("more", "More", { open = true }, open = open)
+        // Cru said something nobody heard: the sky dot until the chat view is opened.
+        if (unread > 0 && !ui.chat && chatItem) Box(
+            Modifier.align(Alignment.TopEnd).padding(top = 3.dp, end = 3.dp).size(DsDimens.Dot + 4.dp)
+                .background(DsColors.Bg0, CircleShape).padding(2.dp).background(DsColors.CruListen, CircleShape),
+        )
+        if (phone) {
+            if (open) DsBottomSheet(onDismiss = { open = false }) { CruSheetRows(ui, more, full, form, unread, { open = false }, onAsk) }
+        } else DsMenu(open, { open = false }, alignEnd = true) {
+            if (spend.isNotEmpty()) {
+                SpendRow(spend, Modifier.padding(horizontal = DsDimens.S3, vertical = DsDimens.S2))
+                DsMenuSeparator()
+            }
+            if (chatItem) DsMenuItem(chatWords, { open = false; more.onChat(!ui.chat) }, icon = "message-square", selected = ui.chat)
+            if (quietItem) DsMenuItem("Cru's voice off", { more.onVoiceOff?.invoke(!ui.state.voiceOff) }, icon = "volume-x", checked = ui.state.voiceOff)
+            if (compactItem) DsMenuItem("Compact the conversation", { open = false; onAsk() }, icon = "archive")
+            if (bubbleItem) DsMenuItem("Float as a bubble", { open = false; more.onBubble?.invoke() }, icon = "message-circle")
+        }
+    }
+}
+
+/** The phone's "…" sheet, its rows (as the menu's): the spending row, Chat view, Cru's voice off, Compact, Float as a bubble. */
+@Composable
+internal fun CruSheetRows(ui: VoiceUi, more: VoiceMore, full: Boolean, form: CruForm, unread: Int, close: () -> Unit, onAsk: () -> Unit) {
+    val chatItem = VoiceApi.HISTORY in ui.caps && !full && form != CruForm.Dock
+    val spend = spendingRow(ui.spend)
+    if (spend.isNotEmpty()) SpendRow(spend, Modifier.fillMaxWidth().padding(start = DsDimens.SheetRowPadH, end = DsDimens.SheetRowPadH, top = DsDimens.S1, bottom = DsDimens.S2))
+    // Chat view is a choice ticked when on (the web's check), with the sky dot while Cru has said something unheard.
+    val chatNew = unread > 0 && !ui.chat
+    if (chatItem) DsSheetRow(
+        "message-square", if (chatNew) "Chat view (new)" else "Chat view", { close(); more.onChat(!ui.chat) }, ticked = ui.chat, tickAtEnd = true,
+        trailing = if (chatNew) ({ Box(Modifier.size(DsDimens.Dot).background(DsColors.CruListen, CircleShape)) }) else null,
+    )
+    if (more.onVoiceOff != null && ui.kid?.on != true) DsSheetRow("volume-x", "Cru's voice off", { more.onVoiceOff.invoke(!ui.state.voiceOff) }, checked = ui.state.voiceOff)
+    if (VoiceApi.COMPACT in ui.caps) DsSheetRow("archive", "Compact the conversation", { close(); onAsk() })
+    if (more.onBubble != null && !full) DsSheetRow("message-circle", "Float as a bubble", { close(); more.onBubble.invoke() })
+}
+
+/** The spending row: Geist 12 --t2, its amounts in mono (spendingRow's spans). */
+@Composable
+private fun SpendRow(text: androidx.compose.ui.text.AnnotatedString, modifier: Modifier) {
+    Text(text, style = DsType.Meta.copy(color = DsColors.T2), modifier = modifier)
+}
+
+/** Admin mode is on (O10): the shield 14 in --bad; a tap says what it means (today's tip). */
+@Composable
+private fun AdminShield() {
     var tip by remember { mutableStateOf(false) }
     LaunchedEffect(tip) { if (tip) { kotlinx.coroutines.delay(3500); tip = false } }
     Box {
         Box(
-            Modifier.padding(end = 6.dp).size(30.dp).clip(CircleShape).background(CrundiColors.RedDim).border(1.dp, CrundiColors.Red.copy(alpha = 0.5f), CircleShape)
-                .clickable(onClickLabel = "What admin mode means") { tip = !tip }
+            Modifier.size(DsDimens.HSm).clickable(role = Role.Button, onClickLabel = "What admin mode means") { tip = !tip }
                 .semantics { contentDescription = "Admin mode is on: Cru can run any command" },
             contentAlignment = Alignment.Center,
-        ) { CrundiIcon("shield-alert", size = 15.dp, tint = CrundiColors.Red) }
-        if (tip) androidx.compose.ui.window.Popup(alignment = Alignment.TopStart, offset = androidx.compose.ui.unit.IntOffset(0, 90), onDismissRequest = { tip = false }) {
+        ) { DsIcon("shield", size = DsDimens.IconBtn, tint = DsColors.Bad) }
+        // Under the shield, whatever the screen's density: the offset is the shield's height, in dp.
+        val below = with(androidx.compose.ui.platform.LocalDensity.current) { (DsDimens.HSm + DsDimens.S1).roundToPx() }
+        if (tip) androidx.compose.ui.window.Popup(alignment = Alignment.TopEnd, offset = androidx.compose.ui.unit.IntOffset(0, below), onDismissRequest = { tip = false }) {
             Text(
                 "Admin mode is on: Cru can run any command on the server. Turn it off in Settings, or say \"admin mode off\".",
-                style = CrundiType.Small.copy(color = CrundiColors.TextPrimary),
-                modifier = Modifier.widthIn(max = 240.dp).clip(RoundedCornerShape(10.dp)).background(CrundiColors.BgSecondary)
-                    .border(1.dp, CrundiColors.Red.copy(alpha = 0.5f), RoundedCornerShape(10.dp)).padding(10.dp),
+                style = DsType.Desc.copy(color = DsColors.T1),
+                modifier = Modifier.widthIn(max = 240.dp).background(DsColors.Bg2, DsDimens.ShapeCard)
+                    .border(DsDimens.Hairline, DsColors.Line2, DsDimens.ShapeCard).padding(DsDimens.S3),
             )
         }
     }
 }
 
 /**
- * The chat view: the conversation as messages, the owner's on the right and
- * Cru's on the left (what is only shown under what it said), the words being
- * heard as a faded bubble of his, newest at the bottom.
+ * The hint: "Say [Hey Cru], or hold the mic to talk", the wake word as a keycap (the web's words, F40). While the
+ * mic is held it says what letting go does instead, --t2 (--bad once slid off), as the web's crv-hint__hold.
  */
 @Composable
-private fun ChatList(ui: VoiceUi, more: VoiceMore, modifier: Modifier, sent: Int = 0) {
-    val list = ui.history
-    val hearing = CruChat.hearing(ui.state)
-    // Said or typed while Cru answers: shown as queued, asked as soon as the answer comes.
-    val queued = CruChat.queued(ui.state)
-    // Thinking and Speaking in the conversation, as other chat apps show them (the pill stays too).
-    val thinking = CruChat.thinking(ui.state)
-    val speakingAt = CruChat.speakingIndex(list, ui.state)
-    val state = rememberLazyListState()
-    // New messages: follow them down, unless the owner has scrolled up to read (older ones loaded above don't move it).
-    // Following, and its rules, as a Claude chat's (ui.chats.ChatFollow): the keyboard opening keeps the newest in view, a send goes to it.
-    val density = androidx.compose.ui.platform.LocalDensity.current.density
-    val follow = mv.obitech.crundi.ui.chats.rememberChatFollow(state, density)
-    mv.obitech.crundi.ui.chats.KeepBottomInView(state, follow) { follow.toEnd(state, animate = false) }
-    val first = remember { booleanArrayOf(true) }
-    val last = list.lastOrNull()
-    LaunchedEffect(last?.key, last?.speak?.length, last?.show?.length, last?.media?.size, hearing, queued, thinking, ui.historyLoaded) {
-        if (first[0] || follow.shouldFollow) {
-            // Laid out first: the screen just opened, or the history just came, has no rows yet to scroll past.
-            androidx.compose.runtime.snapshotFlow { state.layoutInfo.totalItemsCount }.first { it > 0 }
-            follow.toEnd(state, animate = false)
-        }
-        if (list.isNotEmpty()) first[0] = false
+private fun Hint(ui: VoiceUi, modifier: Modifier = Modifier) {
+    if (ui.holding) {
+        Text(
+            if (ui.holdCancel) HOLD_CANCEL else HOLD_HELD,
+            style = DsType.Meta.copy(color = if (ui.holdCancel) DsColors.Bad else DsColors.T2), textAlign = TextAlign.Center,
+            modifier = modifier,
+        )
+        return
     }
-    LaunchedEffect(sent) {
-        if (sent == 0) return@LaunchedEffect
-        follow.jumped()
-        follow.toEnd(state, animate = true)
-    }
-    val keys = remember(list) { val seen = HashSet<String>(); list.map { m -> var k = m.key; while (!seen.add(k)) k += "'"; k } }
-    LazyColumn(modifier, state = state, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (ui.moreHistory) item(key = "more") {
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { CrundiButton("Earlier messages", more.onMoreHistory, kind = ButtonKind.Ghost, icon = "chevron-up") }
-        }
-        if (list.isEmpty() && hearing.isEmpty() && !thinking) item(key = "none") {
-            Text(
-                when {
-                    ui.historyError.isNotEmpty() -> ui.historyError
-                    !ui.historyLoaded -> "Loading the conversation…"
-                    else -> "No messages yet."
-                },
-                style = CrundiType.Small.copy(color = if (ui.historyError.isNotEmpty()) CrundiColors.Yellow else CrundiColors.TextMuted),
-                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
-            )
-        }
-        items(list.size, key = { keys[it] }) { i ->
-            val m = list[i]
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (m.said.isNotEmpty()) Bubble(mine = true, text = m.said, detail = "", time = msgTime(m.at), thumb = more.attachmentThumb)
-                if (m.speak.isNotEmpty() || m.show.isNotEmpty()) Bubble(mine = false, text = m.speak, detail = m.show, time = msgTime(m.at), onSay = if (m.speak.isNotBlank() && ui.state.speaks()) ({ if (i == speakingAt) more.onStopSaying() else more.onSay(m.speak) }) else null, speaking = i == speakingAt)
-                // What the reply showed, under its words, as a Claude chat draws it (capability "voice-reply-media").
-                if (m.media.isNotEmpty()) CruReplyMedia(m.media, more.services)
-            }
-        }
-        if (thinking) item(key = "thinking") { ThinkingBubble() }
-        // Each faded bubble has its own X (the owner, 10 Nov): that phrase goes before it reaches Cru.
-        if (queued.isNotEmpty()) item(key = "queued") { Bubble(mine = true, text = queued, detail = "", time = "Queued: Cru answers it next", faded = true, onDrop = { more.onDropLive(true) }) }
-        if (hearing.isNotEmpty()) item(key = "hearing") { Bubble(mine = true, text = hearing, detail = "", time = "", faded = true, onDrop = if (ui.state.cancellable) ({ more.onDropLive(false) }) else null) }
-    }
-}
-
-/** Cru is thinking: three dots rising in turn, in a bubble of Cru's, where its reply will appear. */
-@Composable
-private fun ThinkingBubble() {
-    val shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 4.dp, bottomEnd = 16.dp)
-    val t = rememberInfiniteTransition(label = "thinking").animateFloat(0f, 1f, infiniteRepeatable(tween(1200, easing = LinearEasing)), label = "dots")
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
-        Row(
-            Modifier.clip(shape).background(CrundiColors.BgSecondary.copy(alpha = 0.9f)).border(1.dp, CrundiColors.Border, shape)
-                .padding(horizontal = 16.dp, vertical = 14.dp)
-                .semantics { contentDescription = "Cru is thinking" },
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            for (k in 0 until 3) {
-                val a = VoiceIndicators.dot(t.value, k)
-                Canvas(Modifier.size(8.dp).offset(y = (-3 * a).dp)) { drawCircle(CrundiColors.TextSecondary.copy(alpha = 0.35f + 0.65f * a)) }
-            }
-        }
+    Row(modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
+        Text("Say", style = DsType.Meta, modifier = Modifier.padding(end = DsDimens.S1))
+        DsKeycap("Hey Cru")
+        Text(", or hold the mic to talk", style = DsType.Meta)
     }
 }
 
 /**
- * The speaking head beside one of Cru's replies, outside the bubble at its bottom right
- * (as the owner drew it): tap to hear the reply, tap again to stop. While this reply is
- * being said it is the Speaking sign: accent, the two waves from its mouth lighting in turn.
+ * Under the field (voice view): heard 13 --t3 with its cancel X, the queued line, Cru's reply 16 --t1 (17 on
+ * the phone) centred, at most four lines before the chat view takes over (as the web's .crv-reply); its
+ * written detail folded under a Details row (CruDetails), opened in place into its card; and a notice.
+ * While Cru says a long reply, the part being said stays in view (SpeechFollow, inside the gate).
  */
 @Composable
-private fun SpeakerButton(speaking: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val paths = remember { (mv.obitech.crundi.ui.icons.IconPaths.all["speaking-head"] ?: emptyList()).map { androidx.compose.ui.graphics.vector.PathParser().parsePathString(it).toPath() } }
-    val t = if (speaking) rememberInfiniteTransition(label = "speaking").animateFloat(0f, 1f, infiniteRepeatable(tween(1100, easing = LinearEasing)), label = "waves").value else 0f
-    val color = if (speaking) CrundiColors.Accent else CrundiColors.TextMuted
-    Box(
-        modifier.size(36.dp).clip(RoundedCornerShape(18.dp))
-            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
-            .semantics { contentDescription = if (speaking) "Cru is saying this: tap to stop" else "Say it aloud" },
-        contentAlignment = Alignment.Center,
-    ) {
-        Canvas(Modifier.size(20.dp)) {
-            val k = size.minDimension / 24f
-            val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = 2f, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
-            scale(k, k, pivot = androidx.compose.ui.geometry.Offset.Zero) {
-                paths.forEachIndexed { i, p ->
-                    val a = if (i == 0 || !speaking) 1f else VoiceIndicators.wave(t, i - 1)
-                    drawPath(p, color.copy(alpha = color.alpha * a), style = stroke)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun Bubble(mine: Boolean, text: String, detail: String, time: String, faded: Boolean = false, thumb: (suspend (String) -> androidx.compose.ui.graphics.ImageBitmap?)? = null, onSay: (() -> Unit)? = null, speaking: Boolean = false, onDrop: (() -> Unit)? = null) {
-    val shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = if (mine) 16.dp else 4.dp, bottomEnd = if (mine) 4.dp else 16.dp)
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start, verticalAlignment = if (onDrop != null) Alignment.CenterVertically else Alignment.Bottom) {
-        // A faded bubble about to be sent: its X, at full strength, just left of it; a tap and it is not sent.
-        if (onDrop != null) Box(
-            Modifier.padding(end = 6.dp).size(32.dp).clip(CircleShape).background(CrundiColors.BgSecondary)
-                .border(1.dp, CrundiColors.Border, CircleShape)
-                .clickable(onClickLabel = "Cancel this message", onClick = onDrop)
-                .semantics { contentDescription = "Cancel this message: it is not sent" },
-            contentAlignment = Alignment.Center,
-        ) { CrundiIcon("x", size = 14.dp, tint = CrundiColors.TextSecondary) }
-        Column(
-            // Cru's with a speaker: the bubble as wide as it needs, the speaker hugging its bottom right.
-            (if ((!mine && onSay != null) || onDrop != null) Modifier.weight(1f, fill = false) else Modifier.fillMaxWidth(0.86f).wrapContentWidth(if (mine) Alignment.End else Alignment.Start))
-                .alpha(if (faded) 0.55f else 1f)
-                .clip(shape)
-                .background(if (mine) CrundiColors.AccentDim else CrundiColors.BgSecondary.copy(alpha = 0.9f))
-                .border(1.dp, if (mine) CrundiColors.Accent.copy(alpha = 0.35f) else CrundiColors.Border, shape)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
-        ) {
-            // The owner's: attached files and shared items as chips, then his words.
-            if (text.isNotEmpty() && mine) SaidText(text, thumb, Alignment.End, CrundiType.Body.copy(fontSize = 15.sp, lineHeight = 21.sp, color = CrundiColors.TextPrimary))
-            else if (text.isNotEmpty()) Text(text, style = CrundiType.Body.copy(fontSize = 15.sp, lineHeight = 21.sp, color = CrundiColors.TextPrimary))
-            if (detail.isNotEmpty()) Box(Modifier.padding(top = if (text.isNotEmpty()) 6.dp else 0.dp)) { MarkdownText(detail, compact = true) }
-            if (time.isNotEmpty()) Text(time, style = CrundiType.Meta.copy(fontSize = 10.sp, color = CrundiColors.TextMuted), modifier = Modifier.padding(top = 3.dp))
-        }
-        // Cru's: one speaking head outside the bubble, at its bottom right. Tap it to hear the reply
-        // (typed turns are not said on their own); it moves while this reply is being said.
-        if (onSay != null) SpeakerButton(speaking, onSay, Modifier.padding(start = 2.dp))
-    }
-}
-
-/** "9 Nov 14:05". */
-private fun msgTime(at: Long): String = if (at <= 0) "" else java.text.SimpleDateFormat("d MMM HH:mm", java.util.Locale.getDefault()).format(java.util.Date(at))
-
-/**
- * The state in a word at the bottom right, only when the blob's colour and
- * motion don't make it plain: waking, asleep, reconnecting or offline, the
- * microphone off, unavailable (and, while typing, thinking or speaking).
- */
-@Composable
-private fun StatusWord(ui: VoiceUi, phase: Phase, hint: String = "") {
-    val tone = MicTone.of(ui, phase)
-    // Thinking and speaking need no word, typing or not: the typing dots and the speaking head show them (the owner, 11 Nov).
-    val show = tone == MicTone.Problem || tone == MicTone.Offline || phase == Phase.Starting || phase == Phase.Ended
-    if (!show) return
-    val col = when (tone) { MicTone.Problem -> CrundiColors.Red; MicTone.Offline -> CrundiColors.Yellow; else -> CrundiColors.TextMuted }
-    val word = statusText(ui, phase) + (if (hint.isNotEmpty() && phase == Phase.Ended) " · $hint" else "")
-    Text(word, style = CrundiType.Small.copy(color = col), maxLines = 1, modifier = Modifier.padding(end = 4.dp).semantics { contentDescription = "Cru: $word" })
-}
-
-@Composable
-private fun StatusPill(text: String, phase: Phase) {
-    val (a, _) = palette(phase)
-    val pulse = rememberInfiniteTransition(label = "pill").animateFloat(0.35f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "pulse")
-    Row(
-        Modifier.clip(RoundedCornerShape(14.dp)).background(a.copy(alpha = 0.14f)).border(1.dp, a.copy(alpha = 0.35f), RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(7.dp),
-    ) {
-        Canvas(Modifier.size(7.dp)) { drawCircle(a.copy(alpha = if (phase == Phase.Ended) 0.6f else pulse.value)) }
-        Text(text, style = CrundiType.Small.copy(color = lerp(a, Color.White, 0.35f), fontWeight = FontWeight.Medium))
-    }
-}
-
-@Composable
-private fun Words(ui: VoiceUi, phase: Phase, onAllowMic: () -> Unit, onCancel: () -> Unit, modifier: Modifier) {
+private fun Words(ui: VoiceUi, phase: Phase, phone: Boolean, motion: CruMotionState, onAllowMic: () -> Unit, onCancel: () -> Unit, more: VoiceMore, modifier: Modifier) {
     val s = ui.state
-    // Scrolls: a long answer is never cut off. While Cru says it, the part being said stays in view.
     val scroll = rememberScrollState()
     val box = remember { FloatArray(3) }   // the reply's top and height in the scrolled column, the visible height
     val own = remember { mutableStateOf(false) }
     LaunchedEffect(s.reply) { own.value = false }
     val rate = (ui.spend?.speechRate ?: 1.0).toFloat()
+    // Following the reply down as it is said: a hook in the gate's frames while Speaking, gone when done.
     LaunchedEffect(phase == Phase.Speaking, s.reply) {
-        if (phase != Phase.Speaking || s.reply.isEmpty()) return@LaunchedEffect
+        if (phase != Phase.Speaking || s.reply.isEmpty()) { motion.follow = null; return@LaunchedEffect }
         val from = System.currentTimeMillis()
         val lasts = SpeechFollow.durationMs(s.reply, rate)
-        while (true) {
-            withFrameMillis { }
-            if (own.value) break
-            val target = SpeechFollow.target(System.currentTimeMillis() - from, lasts, box[0], box[1], box[2], scroll.maxValue.toFloat()) ?: continue
+        motion.follow = follow@{ _ ->
+            val elapsed = System.currentTimeMillis() - from
+            if (own.value || elapsed > lasts) return@follow false
+            val target = SpeechFollow.target(elapsed, lasts, box[0], box[1], box[2], scroll.maxValue.toFloat()) ?: return@follow false
             val cur = scroll.value.toFloat()
-            if (kotlin.math.abs(target - cur) > 1f) scroll.scrollTo((cur + (target - cur) * 0.12f).toInt())
+            if (kotlin.math.abs(target - cur) > 1f) scroll.dispatchRawDelta((target - cur) * 0.12f)
+            true
         }
     }
     Column(
         modifier.fillMaxWidth().onSizeChanged { box[2] = it.height.toFloat() }
-            // The owner touching the text scrolls it himself: stop following until the next reply.
-            .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial); own.value = true } }
-            .verticalScroll(scroll).padding(top = 10.dp).animateContentSize(),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp),
+            .then(Modifier.ownScroll(own))
+            // It ends above the bottom bar and fades out at both edges, as the web's .crv-words.
+            .fadeEdges()
+            .verticalScroll(scroll).padding(top = DsDimens.S3, bottom = DsDimens.S4),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(DsDimens.S3),
     ) {
         when {
             ui.needsMic -> Problem("mic", "Cru needs the microphone to hear you.") {
-                CrundiButton("Allow the microphone", onAllowMic, kind = ButtonKind.Primary, icon = "mic")
+                DsButton("Allow the microphone", onAllowMic, variant = DsButtonVariant.Primary, icon = "mic")
             }
             ui.blocked.isNotEmpty() -> Problem("alert-triangle", ui.blocked)
             else -> {
-                // What the owner said: live while listening, then what was asked (while Cru thinks too:
-                // what he says or types meanwhile is queued, shown under it).
+                // What the owner said: live while listening, then what was asked; what he says while Cru thinks or speaks is queued under it.
                 val heard = if (phase == Phase.Listening) s.heard else s.asked
-                val queued = listOf(CruChat.queued(s), CruChat.hearing(s)).filter { it.isNotEmpty() }.joinToString(" ")
-                AnimatedVisibility(heard.isNotEmpty(), enter = fadeIn(), exit = fadeOut()) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        val parts = remember(heard) { CruAttach.parts(heard) }
-                        val words = parts.filterIsInstance<SaidPart.Words>().joinToString("\n") { it.text }
-                        Column(Modifier.weight(1f, fill = false), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            val chips = parts.filterIsInstance<SaidPart.Chip>()
-                            if (chips.isNotEmpty()) ChipRow(chips, null, Arrangement.Center)
-                            if (words.isNotEmpty()) Text(
-                                "“" + words + "”",
-                                style = CrundiType.Body.copy(fontSize = 17.sp, lineHeight = 24.sp, color = CrundiColors.TextSecondary),
-                                textAlign = TextAlign.Center, maxLines = 4,
-                            )
-                        }
-                        // Until the answer comes, what he said can be taken back.
-                        if (ui.blocked.isEmpty() && s.canCancel) {
-                            Box(
-                                Modifier.padding(start = 6.dp).size(32.dp).clip(CircleShape).background(CrundiColors.BgSecondary)
-                                    .clickable(onClickLabel = "Cancel what I said", onClick = onCancel)
-                                    .semantics { contentDescription = "Cancel what I said" },
-                                contentAlignment = Alignment.Center,
-                            ) { CrundiIcon("x", size = 15.dp, tint = CrundiColors.TextSecondary) }
-                        }
+                val queued = if (phase == Phase.Listening) "" else listOf(CruChat.queued(s), CruChat.hearing(s)).filter { it.isNotEmpty() }.joinToString(" ")
+                if (heard.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
+                    val parts = remember(heard) { CruAttach.parts(heard) }
+                    val words = parts.filterIsInstance<SaidPart.Words>().joinToString("\n") { it.text }
+                    Column(Modifier.weight(1f, fill = false), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val chips = parts.filterIsInstance<SaidPart.Chip>()
+                        if (chips.isNotEmpty()) ChipRow(chips, null, Arrangement.Center)
+                        // In quotes, as the web's .crv-ht (the kid screen's are bare).
+                        if (words.isNotEmpty()) Text(if (ui.kid?.on == true) words else "“$words”", style = DsType.Control.copy(color = DsColors.T3), textAlign = TextAlign.Center, maxLines = 4)
                     }
+                    // Until the answer comes, what he said can be taken back.
+                    if (ui.blocked.isEmpty() && s.canCancel) DsIconButton("x", "Cancel what I said", onCancel, modifier = Modifier.padding(start = DsDimens.S1))
                 }
                 if (queued.isNotEmpty()) Text(
                     "Queued, answered next: “$queued”",
-                    style = CrundiType.Small.copy(color = CrundiColors.AccentHover), textAlign = TextAlign.Center, maxLines = 3,
+                    style = DsType.Meta.copy(color = DsColors.T2), textAlign = TextAlign.Center, maxLines = 3,
                     modifier = Modifier.semantics { contentDescription = "Queued, Cru answers it next: $queued" },
                 )
                 if (heard.isEmpty() && s.reply.isEmpty() && phase == Phase.Listening) {
-                    Text(if (s.locked) "Ask anything. Changes wait for an unlock." else if (ui.keyboard) "Type to Cru below, Sir." else "Ask me anything, Sir.", style = CrundiType.Body.copy(fontSize = 16.sp, color = CrundiColors.TextMuted), textAlign = TextAlign.Center)
+                    Text(if (s.locked) "Ask anything. Changes wait for an unlock." else "Ask me anything, Sir.", style = DsType.Body.copy(color = DsColors.T3), textAlign = TextAlign.Center)
                 }
-                AnimatedVisibility(s.reply.isNotEmpty(), enter = fadeIn(tween(300)), exit = fadeOut(), modifier = Modifier.onGloballyPositioned { box[0] = it.positionInParent().y; box[1] = it.size.height.toFloat() }) {
-                    Text(s.reply, style = CrundiType.Title.copy(fontSize = 18.sp, lineHeight = 25.sp, fontWeight = FontWeight.Medium), textAlign = TextAlign.Center)
+                if (s.reply.isNotEmpty()) {
+                    var over by remember(s.reply) { mutableStateOf(false) }
+                    Text(
+                        s.reply,
+                        style = DsType.Body.copy(fontSize = if (phone) 17.sp else 16.sp, lineHeight = if (phone) 25.sp else 23.sp, color = DsColors.T1),
+                        textAlign = TextAlign.Center, maxLines = 4, overflow = TextOverflow.Ellipsis,
+                        onTextLayout = { over = it.hasVisualOverflow },
+                        modifier = Modifier.onGloballyPositioned { box[0] = it.positionInParent().y; box[1] = it.size.height.toFloat() },
+                    )
+                    // Past four lines the chat view takes over.
+                    if (over && VoiceApi.HISTORY in ui.caps) DsButton("Chat view", { more.onChat(true) }, variant = DsButtonVariant.Ghost, small = true, icon = "message-square")
                 }
-                if (s.detail.isNotEmpty()) {
-                    Box(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                            .background(CrundiColors.BgSecondary.copy(alpha = 0.85f)).border(1.dp, CrundiColors.Border, RoundedCornerShape(14.dp))
-                            .padding(14.dp),
-                    ) { MarkdownText(s.detail, compact = true) }
-                }
-                if (s.notice.isNotEmpty()) Text(s.notice, style = CrundiType.Small.copy(color = CrundiColors.Yellow), textAlign = TextAlign.Center)
+                // The written detail: folded under the spoken reply (Details and its size), opened in place; a new one starts folded.
+                var detailOpen by remember(s.detail) { mutableStateOf(false) }
+                CruDetails(s.reply, s.detail, detailOpen, { detailOpen = !detailOpen }, card = true)
+                if (s.notice.isNotEmpty()) Text(s.notice, style = DsType.Meta.copy(color = DsColors.Warn), textAlign = TextAlign.Center)
             }
         }
     }
 }
 
+/** The owner touching the words scrolls them himself: following stops until the next reply. */
+private fun Modifier.ownScroll(own: androidx.compose.runtime.MutableState<Boolean>): Modifier =
+    this.pointerInput(Unit) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            own.value = true
+        }
+    }
+
 @Composable
 private fun Problem(icon: String, text: String, action: @Composable () -> Unit = {}) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        CrundiIcon(icon, size = 26.dp, tint = CrundiColors.Yellow)
-        Text(text, style = CrundiType.Body.copy(fontSize = 16.sp, lineHeight = 23.sp), textAlign = TextAlign.Center)
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(DsDimens.S3)) {
+        DsIcon(icon, size = 20.dp, tint = DsColors.Warn)
+        Text(text, style = DsType.Body.copy(color = DsColors.T1), textAlign = TextAlign.Center)
         action()
     }
 }
 
 /**
- * The bottom row. Voice: the keyboard button on the left, the liquid button
- * in the middle, close on the right. Keyboard mode: the button back to
- * voice, the text field and send (stop while Cru talks), close.
+ * The bottom bar (O3): 8 12 16. Left: Attach and Type to Cru (and Unlock while the phone is locked); the mic in
+ * the middle; right: Chat view (on while it shows) and Stop listening.
  */
 @Composable
-private fun BottomRow(ui: VoiceUi, phase: Phase, accent: Color, mic: () -> Float, onMic: () -> Unit, onClose: () -> Unit, onUnlock: (() -> Unit)?, more: VoiceMore, hint: String = "", onSent: () -> Unit = {}) {
+private fun BottomBar(ui: VoiceUi, tone: CruTone, motion: CruMotionState, still: Boolean, onMic: () -> Unit, onUnlock: (() -> Unit)?, more: VoiceMore, dock: Boolean) {
     val canSwitch = ui.blocked.isEmpty()
-    if (ui.keyboard) {
-        var typed by rememberSaveable { mutableStateOf("") }
-        // Send works with files alone, as with words.
-        val filesReady = ui.attachments.any { it.ready }
-        val send = { val t = typed.trim(); if (t.isNotEmpty() || filesReady) { more.onSend(t); typed = ""; onSent() } }
-        Box(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (canSwitch) RoundButton("mic", "Back to voice") { more.onKeyboard(false) }
+    Row(Modifier.fillMaxWidth().padding(start = DsDimens.S3, end = DsDimens.S3, top = DsDimens.S2, bottom = DsDimens.S4), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S1)) {
             if (attachShown(ui, more)) AttachButton(more)
-            CrundiTextField(
-                typed, { typed = it; more.onTyping() }, Modifier.weight(1f),
-                placeholder = "Type to Cru", singleLine = false, maxLines = 4,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send, capitalization = KeyboardCapitalization.Sentences),
-                keyboardActions = KeyboardActions(onSend = { send() }),
-            )
-            // No blob while typing: the state is a ring around the send button, drawn outside it (no layout space).
-            Box(Modifier.statusRing(MicTone.of(ui, phase), phase)) {
-                if (phase == Phase.Speaking && typed.isBlank() && !filesReady) RoundButton("stop", "Stop talking", onClick = onMic)
-                else RoundButton("send", "Send", enabled = typed.isNotBlank() || filesReady, accent = true, onClick = send)
+            if (canSwitch) DsIconButton("keyboard", "Type to Cru", { more.onKeyboard(true) })
+            if (ui.state.locked && onUnlock != null) DsButton("Unlock", onUnlock, small = true, icon = "lock")
+        }
+        val phase = ui.state.phase
+        // The web's words (crundi-voice.js render): asleep, the mic wakes Cru.
+        val label = when { phase == Phase.Speaking -> "Stop talking"; phase == Phase.Ended -> "Wake Cru"; else -> "Talk" }
+        CruMic(
+            tone, motion, still, label, onMic,
+            onHoldStart = more.onHoldStart, onHoldSlide = more.onHoldSlide, onHoldEnd = more.onHoldEnd,
+            enabled = !(ui.needsMic || ui.blocked.isNotEmpty()) || phase == Phase.Ended, holding = ui.holding,
+        )
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S1, Alignment.End)) {
+            if (VoiceApi.HISTORY in ui.caps && !dock) DsIconButton("message-square", if (ui.chat) "Back to the voice view" else "Chat view", { more.onChat(!ui.chat) }, on = ui.chat)
+            // Always in its place (nothing reflows): asleep, unavailable, saying how to wake the mic instead.
+            val asleep = phase == Phase.Ended || ui.blocked.isNotEmpty()
+            DsIconButton("mic-off", if (asleep) "The mic is asleep: tap the mic or say Hey Cru" else "Stop listening", more.onSleep, enabled = !asleep)
+        }
+    }
+}
+
+/** The hold words (the web's HOLD_WORDS), said in the hint line while the mic is held. */
+internal const val HOLD_HELD = "Listening while held: let go to send, slide away to cancel"
+internal const val HOLD_CANCEL = "Let go to cancel"
+
+/**
+ * Keyboard mode's bar: back to voice (mic), Attach, the field "Type to Cru" (1 to 4 lines; the keyboard's Send
+ * sends), Send (Stop while Cru says a typed turn's answer, or cancels a typed turn being answered).
+ */
+@Composable
+private fun TypingBar(ui: VoiceUi, phase: Phase, more: VoiceMore, typed: String, setTyped: (String) -> Unit, onMic: () -> Unit, onCancel: () -> Unit, onSent: () -> Unit) {
+    val canSwitch = ui.blocked.isEmpty()
+    // Send works with files alone, as with words.
+    val filesReady = ui.attachments.any { it.ready }
+    val send = { val t = typed.trim(); if (t.isNotEmpty() || filesReady) { more.onSend(t); setTyped(""); onSent() } }
+    Row(
+        Modifier.fillMaxWidth().padding(start = DsDimens.S3, end = DsDimens.S3, top = DsDimens.S2, bottom = DsDimens.S4),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S1),
+    ) {
+        if (canSwitch) DsIconButton("mic", "Back to voice", { more.onKeyboard(false) })
+        if (attachShown(ui, more)) AttachButton(more)
+        val empty = typed.isBlank() && !filesReady
+        // Send at the field's right end (the web's .crv-typebox): Stop while Cru says a typed turn's answer, or
+        // to cancel a typed turn being answered.
+        CruTypeField(typed, { setTyped(it); more.onTyping() }, send, Modifier.weight(1f)) {
+            when {
+                phase == Phase.Speaking && empty -> DsIconButton("stop", "Stop talking", onMic)
+                phase == Phase.Thinking && empty && ui.state.canCancel -> DsIconButton("stop", "Stop", onCancel)
+                else -> DsIconButton("send", "Send", { send() }, enabled = !empty)
             }
         }
-        // The word, when needed, over the row's bottom padding: it takes no space.
-        Box(Modifier.align(Alignment.BottomEnd).offset(y = (-1).dp)) { StatusWord(ui, phase, hint = hint) }
-        }
-        return
     }
-    Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (canSwitch) RoundButton("keyboard", "Keyboard mode") { more.onKeyboard(true) }
-            if (attachShown(ui, more)) AttachButton(more)
-            if (ui.state.locked && onUnlock != null) {
-                Row(
-                    Modifier.clip(RoundedCornerShape(16.dp)).background(CrundiColors.BgTertiary).border(1.dp, CrundiColors.Border, RoundedCornerShape(16.dp)).clickable(onClick = onUnlock).padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    CrundiIcon("lock", size = 14.dp, tint = CrundiColors.TextSecondary)
-                    Text("Unlock", style = CrundiType.Small)
+}
+
+/**
+ * The typing field (ds-field): --bg2, a --line-2 hairline, radius 8, 13 text, 1 to 4 lines, padded 5 6 5 12 with
+ * [trailing] (Send, 28) inside its right end, at its foot; the keyboard's action sends too.
+ */
+@Composable
+private fun CruTypeField(value: String, onChange: (String) -> Unit, onSend: () -> Unit, modifier: Modifier, trailing: @Composable () -> Unit) {
+    BasicTextField(
+        value, onChange,
+        modifier.heightIn(min = DsDimens.HCtl).semantics { contentDescription = "Type to Cru" },
+        textStyle = DsType.Control,
+        cursorBrush = SolidColor(DsColors.T1),
+        maxLines = 4,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send, capitalization = KeyboardCapitalization.Sentences),
+        keyboardActions = KeyboardActions(onSend = { onSend() }),
+        decorationBox = { inner ->
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = DsDimens.HField).background(DsColors.Bg2, DsDimens.ShapeCtl).border(DsDimens.Hairline, DsColors.Line2, DsDimens.ShapeCtl)
+                    .padding(start = DsDimens.S3, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(DsDimens.S1),
+            ) {
+                Box(Modifier.weight(1f).heightIn(min = DsDimens.HSm), contentAlignment = Alignment.CenterStart) {
+                    if (value.isEmpty()) Text("Type to Cru", style = DsType.Control.copy(color = DsColors.T3))
+                    inner()
                 }
+                trailing()
             }
-            }
-        }
-        val label = when (phase) { Phase.Speaking -> "Stop talking"; Phase.Ended -> "Talk again"; else -> "Listening" }
-        // The animated blob alone: no microphone drawn on it. Its colours say the state (MicTone).
-        FluidMic(phase, accent, mic, null, statusText(ui, phase) + ". " + label, onMic, tone = MicTone.of(ui, phase))
-        // The word, when needed, over the space right of the blob (already there): it adds no row.
-        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { StatusWord(ui, phase, hint = hint) }
-    }
+        },
+    )
 }
 
 /** The attach button shows: a host that can open pickers, a server that takes files, not kid mode, nothing blocking. */
 private fun attachShown(ui: VoiceUi, more: VoiceMore) =
     more.onAttach != null && VoiceApi.ATTACH in ui.caps && ui.kid?.on != true && ui.blocked.isEmpty() && !ui.needsMic
 
-/** The paperclip: Camera, Photos & videos, or Files. */
+/** The paperclip: Camera, Photos and videos, or Files. */
 @Composable
 private fun AttachButton(more: VoiceMore) {
     var open by remember { mutableStateOf(false) }
     Box {
-        RoundButton("paperclip", "Attach a photo or file") { open = true }
-        androidx.compose.material3.DropdownMenu(open, { open = false }, containerColor = CrundiColors.BgSecondary) {
+        DsIconButton("paperclip", "Attach", { open = true }, open = open)
+        DsMenu(open, { open = false }) {
             for ((src, icon, label) in listOf(
                 Triple(AttachSource.Camera, "camera", "Camera"),
-                Triple(AttachSource.Media, "image", "Photos & videos"),
+                Triple(AttachSource.Media, "image", "Photos and videos"),
                 Triple(AttachSource.Files, "file", "Files"),
-            )) androidx.compose.material3.DropdownMenuItem(
-                text = { Text(label, style = CrundiType.Body) },
-                leadingIcon = { CrundiIcon(icon, size = 16.dp, tint = CrundiColors.TextSecondary) },
-                onClick = { open = false; more.onAttach?.invoke(src) },
-            )
+            )) DsMenuItem(label, { open = false; more.onAttach?.invoke(src) }, icon = icon)
         }
     }
 }
 
 /**
- * Files and shared text waiting to go with the next turn: a chip each,
- * the picture's thumbnail, faded while uploading, red with why if it
- * failed, × to take it out.
+ * Files and shared text waiting to go with the next turn: a chip each, the picture's thumbnail, faded while
+ * uploading, --bad with why if it failed, X to take it out.
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun AttachTray(list: List<CruAtt>, onRemove: (String) -> Unit) {
     androidx.compose.foundation.layout.FlowRow(
-        Modifier.fillMaxWidth().padding(top = 8.dp),
+        Modifier.fillMaxWidth().padding(top = DsDimens.S2),
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         for (a in list) {
-            val shape = RoundedCornerShape(12.dp)
             Row(
-                Modifier.widthIn(max = 240.dp).alpha(if (a.up) 0.6f else 1f).clip(shape).background(CrundiColors.BgSecondary)
-                    .border(1.dp, if (a.bad.isNotEmpty()) CrundiColors.Red else CrundiColors.Border, shape)
-                    .padding(start = 6.dp, top = 4.dp, bottom = 4.dp)
+                Modifier.widthIn(max = 240.dp).alpha(if (a.up) 0.6f else 1f).background(DsColors.Bg2, DsDimens.ShapeCtl)
+                    .border(DsDimens.Hairline, if (a.bad.isNotEmpty()) DsColors.Bad else DsColors.Line2, DsDimens.ShapeCtl)
+                    .padding(start = 6.dp, top = DsDimens.S1, bottom = DsDimens.S1)
                     .semantics { contentDescription = if (a.bad.isNotEmpty()) a.name + ": " + a.bad else if (a.up) a.name + ", uploading" else a.name },
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 val t = a.thumb
-                if (t != null) androidx.compose.foundation.Image(t.asImageBitmap(), null, Modifier.size(28.dp).clip(RoundedCornerShape(6.dp)), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
-                else CrundiIcon(if (a.ref.isNotEmpty() && a.id.isEmpty()) "link" else "file", size = 14.dp, tint = CrundiColors.TextSecondary)
+                if (t != null) androidx.compose.foundation.Image(t.asImageBitmap(), null, Modifier.size(24.dp).background(DsColors.Bg3, DsDimens.ShapeKbd), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                else DsIcon(if (a.ref.isNotEmpty() && a.id.isEmpty()) "link" else "file", size = DsDimens.IconRow, tint = DsColors.T2)
                 Text(
                     if (a.bad.isNotEmpty()) a.name + ": " + a.bad else if (a.up) a.name + " · uploading" else a.name,
-                    style = CrundiType.Small.copy(fontSize = 12.sp, color = if (a.bad.isNotEmpty()) CrundiColors.Red else CrundiColors.TextPrimary),
+                    style = DsType.Meta.copy(color = if (a.bad.isNotEmpty()) DsColors.Bad else DsColors.T1),
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
                 )
-                Box(
-                    Modifier.size(28.dp).clip(CircleShape).clickable(onClickLabel = "Remove") { onRemove(a.key) }.semantics { contentDescription = "Remove " + a.name },
-                    contentAlignment = Alignment.Center,
-                ) { CrundiIcon("x", size = 13.dp, tint = CrundiColors.TextMuted) }
+                DsIconButton("x", "Remove " + a.name, { onRemove(a.key) }, row = true)
             }
         }
     }
-}
-
-/** The owner's message: its attached files and shared items as chips, then his words. */
-@Composable
-private fun SaidText(text: String, thumb: (suspend (String) -> androidx.compose.ui.graphics.ImageBitmap?)?, align: Alignment.Horizontal, style: androidx.compose.ui.text.TextStyle) {
-    val parts = remember(text) { CruAttach.parts(text) }
-    Column(horizontalAlignment = align, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        // Chips together in a row, words as text, in their order.
-        val groups = ArrayList<List<SaidPart>>()
-        for (p in parts) {
-            val last = groups.lastOrNull()
-            if (p is SaidPart.Chip && last != null && last.first() is SaidPart.Chip) groups[groups.size - 1] = last + p
-            else groups.add(listOf(p))
-        }
-        for (g in groups) {
-            val first = g.first()
-            if (first is SaidPart.Words) Text(first.text, style = style)
-            else ChipRow(g.filterIsInstance<SaidPart.Chip>(), thumb, Arrangement.spacedBy(4.dp, Alignment.End))
-        }
-    }
-}
-
-/** Chips for files (name · kind, a picture's thumbnail when it can be fetched) and shared items. */
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-@Composable
-private fun ChipRow(chips: List<SaidPart.Chip>, thumb: (suspend (String) -> androidx.compose.ui.graphics.ImageBitmap?)?, arrangement: Arrangement.Horizontal) {
-    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = if (arrangement == Arrangement.Center) Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally) else arrangement, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        for (c in chips) {
-            val shape = RoundedCornerShape(10.dp)
-            Row(
-                Modifier.widthIn(max = 220.dp).clip(shape).background(CrundiColors.BgTertiary.copy(alpha = 0.8f)).border(1.dp, CrundiColors.Border, shape)
-                    .padding(horizontal = 7.dp, vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                var img by remember(c.id) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
-                if (c.kind == "image" && c.id.isNotEmpty() && thumb != null) LaunchedEffect(c.id) { img = thumb(c.id) }
-                val i = img
-                if (i != null) androidx.compose.foundation.Image(i, null, Modifier.size(22.dp).clip(RoundedCornerShape(5.dp)), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
-                else CrundiIcon(when { c.kind.isEmpty() -> "link"; c.kind == "image" -> "image"; c.kind == "video" -> "film"; c.kind == "audio" -> "music"; else -> "file" }, size = 12.dp, tint = CrundiColors.TextSecondary)
-                Text(
-                    if (c.kind.isEmpty()) c.name else c.name + " · " + c.kind,
-                    style = CrundiType.Small.copy(fontSize = 12.sp, color = CrundiColors.TextPrimary),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-    }
-}
-
-/** A round 44dp button of the bottom row. */
-@Composable
-private fun RoundButton(icon: String, label: String, enabled: Boolean = true, accent: Boolean = false, onClick: () -> Unit) {
-    Box(
-        Modifier.size(44.dp).alpha(if (enabled) 1f else 0.45f).clip(CircleShape)
-            .background(if (accent) CrundiColors.Accent else CrundiColors.BgTertiary.copy(alpha = 0.8f))
-            .clickable(enabled = enabled, onClickLabel = label, onClick = onClick).semantics { contentDescription = label },
-        contentAlignment = Alignment.Center,
-    ) { CrundiIcon(icon, size = 18.dp, tint = if (accent) Color.White else CrundiColors.TextSecondary) }
 }
 
 /** Following Cru's reply down as it is said (crundi-voice.js followSpeech), with no Compose in it (SpeechFollowTest). */
@@ -844,55 +792,5 @@ object SpeechFollow {
         if (max < 4f || height <= 0f) return null
         val frac = (elapsed.toFloat() / lasts.coerceAtLeast(1L)).coerceIn(0f, 1f)
         return (top + frac * height - view / 3f).coerceIn(0f, max)
-    }
-}
-
-/** The two colours of the orb for each phase. */
-fun palette(phase: Phase): Pair<Color, Color> = when (phase) {
-    Phase.Starting -> CrundiColors.Accent to CrundiColors.AccentDeep
-    Phase.Listening -> CrundiColors.Sky to CrundiColors.Accent
-    Phase.Thinking -> CrundiColors.Ask to CrundiColors.AccentDeep
-    Phase.Speaking -> CrundiColors.AccentHover to CrundiColors.Ask
-    Phase.Ended -> CrundiColors.TextMuted to CrundiColors.BgHover
-}
-
-fun statusText(ui: VoiceUi, phase: Phase): String = when {
-    ui.needsMic -> "Microphone off"
-    ui.blocked.isNotEmpty() -> "Unavailable"
-    else -> when (phase) {
-        Phase.Starting -> "Waking"
-        Phase.Listening -> if (ui.keyboard) "Ready" else if (ui.state.offline) "Listening (offline)" else "Listening"
-        Phase.Thinking -> "Thinking"
-        Phase.Speaking -> "Speaking"
-        Phase.Ended -> "Asleep"
-    }
-}
-
-/**
- * The state as a ring around the send button while typing (no blob then):
- * drawn outside the button's bounds, so it takes no layout space. Thinking: a
- * violet arc going round; speaking: a green pulse; waking or reconnecting: an
- * amber or indigo pulse; a problem: a steady red ring; listening: none.
- */
-@Composable
-private fun Modifier.statusRing(tone: MicTone, phase: Phase): Modifier {
-    val show = tone != MicTone.Ready || phase != Phase.Listening
-    val t = rememberInfiniteTransition(label = "ring").animateFloat(0f, 1f, infiniteRepeatable(tween(1200, easing = LinearEasing)), label = "ringT")
-    if (!show) return this
-    val col = tone.colors(phase)[0]
-    return this.drawWithContent {
-        drawContent()
-        val r = size.minDimension / 2f + 4.dp.toPx()
-        val w = 2.5.dp.toPx()
-        when {
-            tone == MicTone.Ready && phase == Phase.Thinking ->
-                drawArc(col, startAngle = 360f * t.value - 90f, sweepAngle = 110f, useCenter = false, topLeft = center - androidx.compose.ui.geometry.Offset(r, r), size = androidx.compose.ui.geometry.Size(r * 2, r * 2), style = Stroke(w, cap = androidx.compose.ui.graphics.StrokeCap.Round))
-            tone == MicTone.Problem || phase == Phase.Ended ->
-                drawCircle(col.copy(alpha = if (phase == Phase.Ended) 0.45f else 0.9f), radius = r, style = Stroke(w))
-            else -> {
-                val p = kotlin.math.sin(t.value * Math.PI.toFloat())
-                drawCircle(col.copy(alpha = 0.35f + 0.55f * p), radius = r + 2.dp.toPx() * p, style = Stroke(w))
-            }
-        }
     }
 }

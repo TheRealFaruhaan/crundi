@@ -67,6 +67,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        MiniRetired.clearOnce(this)
         // Cru's bubble moves this window out of the way while it is still hidden (CruBubble.request).
         mv.obitech.crundi.voice.CruBubble.mainWindow = java.lang.ref.WeakReference(this)
         take(intent)
@@ -112,6 +113,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
      */
     override fun onResume() {
         super.onResume()
+        // In front: Hey Cru, Share and the side key open Cru in this window on a tablet (O2).
+        mv.obitech.crundi.voice.CruAsks.front(this, resumed = true)
         // The voice screen opened from the top bar just stepped back for Cru's bubble and this window
         // surfaced anyway (it could not be moved first): step aside, or the bubble is folded away (CruBubble.request).
         if (mv.obitech.crundi.voice.CruBubble.mainShouldStepAside()) { moveTaskToBack(true); return }
@@ -123,6 +126,16 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         caughtUpAt = now
         val app = applicationContext
         Bg.run({ LiveCards.catchUp(app, s.id) }) { }
+    }
+
+    override fun onPause() {
+        mv.obitech.crundi.voice.CruAsks.front(this, resumed = false)
+        super.onPause()
+    }
+
+    override fun onStop() {
+        mv.obitech.crundi.voice.CruAsks.stopped(this)
+        super.onStop()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -147,6 +160,12 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         if (mv.obitech.crundi.voice.CruUnread.isChatPath(path)) {
             intent?.removeExtra(Notifier.EXTRA_PATH)
             mv.obitech.crundi.voice.VoicePrefs.setChatView(this, true)
+            // A tablet: this window is in front, so Cru opens in its own form here (O2), in the chat view.
+            if (resources.configuration.screenWidthDp >= mv.obitech.crundi.voice.CruForms.PHONE_BELOW) {
+                // In the chat view even when Cru is already open here (its controller switches on the ask).
+                mv.obitech.crundi.voice.CruAsks.openChat()
+                return
+            }
             runCatching {
                 startActivity(Intent(this, mv.obitech.crundi.voice.VoiceActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(mv.obitech.crundi.voice.VoiceActivity.EXTRA_CHAT, true))
@@ -390,4 +409,20 @@ object ServerCaps {
 
     fun version(ctx: Context, serverId: String): String =
         ctx.getSharedPreferences("crundi", Context.MODE_PRIVATE).getString("version.$serverId", "") ?: ""
+}
+
+/**
+ * Mini is retired (phase 5, D7): its own prefs file ("crundi_mini": where it stood, what it had seen) is
+ * deleted once, and a flag in the app's prefs says so. Android never had a "Show Mini" setting.
+ */
+internal object MiniRetired {
+    const val FILE = "crundi_mini"
+    const val DONE = "mini.cleared"
+
+    fun clearOnce(ctx: android.content.Context) {
+        val app = ctx.getSharedPreferences("crundi", android.content.Context.MODE_PRIVATE)
+        if (app.getBoolean(DONE, false)) return
+        runCatching { ctx.deleteSharedPreferences(FILE) }
+        app.edit().putBoolean(DONE, true).apply()
+    }
 }

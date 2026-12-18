@@ -46,22 +46,16 @@
   function growType(el) { if (!el || el.tagName !== 'TEXTAREA') return; el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight + 2, 160) + 'px'; }
   if (window.CrundiVoice) return;
 
-  var C = { sky: '#38bdf8', accent: '#6366f1', hover: '#818cf8', deep: '#4f46e5', ask: '#c084fc', wait: '#d946ef', green: '#10b981', yellow: '#f59e0b', red: '#ef4444', muted: '#5a5a78', text: '#e8e8f0', text2: '#8888a8', border: '#2a2a3d', bg: '#0a0a0f', card: '#12121a' };
-  var KIND = { working: C.yellow, waiting: C.sky, needs: C.hover, error: C.red, running: C.green, idle: C.muted };
-  var PALETTE = { listen: [C.sky, C.accent], think: [C.ask, C.deep], speak: [C.hover, C.ask], start: [C.accent, C.deep], ended: [C.muted, '#22223a'] };
+  /** The mic's tone beyond the state: a problem (blocked) or offline (the live stream lost), as the phone's MicTone. */
   /**
-   * The mic blob's three layers say the state (the owner, 11 Nov: no pill on
-   * the top bar): listening sky blue, thinking violet, speaking green, waking
-   * indigo, asleep grey; the live stream lost amber, a problem red. As the
-   * phone's MicTone.
+   * Voice cannot work here (no Deepgram key, or this month's Deepgram limit reached): Cru can only be typed to, so
+   * the header says Unavailable in the problem tone, not Listening; a typed turn still shows Thinking and Speaking.
    */
-  var MIC_COLORS = { listen: [C.sky, C.accent, C.ask], think: [C.ask, C.deep, C.accent], speak: [C.green, C.sky, C.green], start: [C.accent, C.deep, C.sky], ended: [C.muted, '#22223a', C.muted], offline: [C.yellow, '#fb923c', C.yellow], problem: [C.red, '#f87171', C.red] };
-  function micTone(st) { return !st ? 'ready' : st.blockedWhy ? 'problem' : st.wsLost ? 'offline' : 'ready'; }
-  var LOGO = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="14" y1="14" x2="82" y2="82"><stop offset="0" stop-color="#818cf8"/><stop offset="1" stop-color="#4f46e5"/></linearGradient></defs><mask id="eh"><rect width="96" height="96" fill="#fff"/><rect x="32" y="43" width="10.5" height="18" rx="5.2" fill="#000"/><rect x="53.5" y="43" width="10.5" height="18" rx="5.2" fill="#000"/></mask><path d="M48 27V17" fill="none" stroke-linecap="round" stroke="#fbbf24" stroke-width="5.5"/><circle cx="48" cy="13" r="6.5" fill="#fbbf24"/><rect x="11" y="26" width="74" height="57" rx="23" fill="url(#g)" mask="url(#eh)"/></svg>');
+  function noVoice(st) { return !!(st && st.settings && !st.kid && !voiceUsable(st.settings) && st.phase !== 'think' && st.phase !== 'speak'); }
+  function micTone(st) { return !st ? 'ready' : st.blockedWhy || st.needsMic || noVoice(st) ? 'problem' : st.wsLost ? 'offline' : 'ready'; }
   // Kid mode's big, bright cursor (dark outline: seen on any background), and a star over what can be tapped. The games' kit uses the same.
   var KID_CURSOR = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48"><path d="M5 3l34 18-15 4-6 15z" fill="#facc15" stroke="#111" stroke-width="3" stroke-linejoin="round"/></svg>');
   var KID_POINTER = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="56" height="56" viewBox="0 0 56 56"><path d="M28 3l7 16 17 2-13 12 4 17-15-9-15 9 4-17L4 21l17-2z" fill="#f472b6" stroke="#111" stroke-width="3" stroke-linejoin="round"/><circle cx="28" cy="28" r="4" fill="#fff"/></svg>');
-  var KID_PALETTE = { listen: ['#facc15', '#f472b6'], think: ['#a3e635', '#22d3ee'], speak: ['#f472b6', '#facc15'], start: ['#22d3ee', '#a78bfa'], ended: [C.muted, '#22223a'] };
   var PAUSE_AFTER_SPEECH_MS = 450, SILENCE_MS = 30000, ECHO_MS = 5000;
   /** A cue this close to its end is let finish before the reply; any further off, the reply cuts it. */
   var CUE_FINISH_MS = 300;
@@ -74,7 +68,6 @@
   /** The owner's voice is looked at over this much of the latest microphone (16 kHz samples). */
   var VOICE_WINDOW = 6400;
 
-  function hex(c, a) { var n = parseInt(c.slice(1), 16); return 'rgba(' + (n >> 16) + ',' + (n >> 8 & 255) + ',' + (n & 255) + ',' + a + ')'; }
   function el(tag, cls, html) { var e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   function words(t) { return String(t || '').toLowerCase().split(/[^\p{L}\p{N}']+/u).filter(Boolean); }
@@ -335,8 +328,10 @@
     if (!vad) return none ? level : 0;
     if (vad.frames < VAD_WARM) return 0;
     // Someone talking, as barge-in decides it (speech that rises and falls): a hum or music read as speech for a moment never counts.
-    if (vad.talking) st.speechAt = now;
-    return now - (st.speechAt || -1e12) < SHOWN_TAIL_MS ? level : 0;
+    // Its own time (shownAt): the detector also hears Cru's own cues and the room, so it must never be taken for
+    // "he is talking", which holds Cru's answer (18 Dec, the owner: a reply held for ever, the screen on Thinking).
+    if (vad.talking) st.shownAt = now;
+    return now - (st.shownAt || -1e12) < SHOWN_TAIL_MS ? level : 0;
   }
 
   /** The weights, fetched once per page. Resolves to null when they cannot be had (the voicing check stands in). */
@@ -419,132 +414,6 @@
     });
   }
 
-  var CSS = '' +
-    '.cv-ov{position:fixed;inset:0;z-index:9000;background:' + C.bg + ';display:flex;flex-direction:column;align-items:center;font-family:system-ui,-apple-system,sans-serif;color:' + C.text + '}' +
-    '.cv-top{width:100%;max-width:820px;display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:16px 20px 0;color:' + C.text2 + ';font-size:12px;box-sizing:border-box}' +
-    '.cv-wm{display:flex;align-items:center}.cv-wm .cru-ic .cru-b1,.cv-wm .cru-ic .cru-b2{transform-box:fill-box;transform-origin:50% 50%}.cv-wm .cru-ic.cru-live .cru-b1{animation:cru-p .9s ease-in-out infinite}.cv-wm .cru-ic.cru-live .cru-b2{animation:cru-p .9s ease-in-out .15s infinite}@keyframes cru-p{0%,100%{transform:scaleY(1)}50%{transform:scaleY(.45)}}' +
-    '.cv-pill{margin-left:auto;display:flex;align-items:center;gap:7px;padding:5px 12px;border-radius:14px;font-size:12px;font-weight:500;color:#d6d6f0;transition:background .4s,border-color .4s}' +
-    '.cv-pill i{width:7px;height:7px;border-radius:50%;animation:cvp 1s ease-in-out infinite alternate}@keyframes cvp{from{opacity:.35}to{opacity:1}}' +
-    '.cv-admin{position:relative;margin-left:8px;width:28px;height:28px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;color:#f87171;background:rgba(239,68,68,.18);border:1px solid rgba(239,68,68,.55)}.cv-admin[hidden]{display:none}' +
-    '.cv-tip{display:none;position:absolute;top:36px;left:50%;transform:translateX(-50%);z-index:30;width:220px;padding:8px 10px;border-radius:10px;background:' + C.card + ';border:1px solid rgba(239,68,68,.55);color:' + C.text + ';font:12px/17px system-ui,sans-serif;text-align:left;box-shadow:0 8px 24px rgba(0,0,0,.5)}.cv-admin.tip .cv-tip{display:block}' +
-    '.cv-chat{width:100%;max-width:680px;flex:1;overflow-y:auto;padding:10px 14px;box-sizing:border-box;display:none;flex-direction:column}.cv-msgs{display:flex;flex-direction:column;gap:8px;margin-top:auto}' +
-    '.cv-lw{align-self:flex-end;display:flex;align-items:center;gap:6px;max-width:88%}.cv-lw .cv-m{max-width:none;min-width:0}.cv-drop{flex:none;width:28px;height:28px;border-radius:50%;border:1px solid ' + C.border + ';background:#1a1a28;color:' + C.text2 + ';cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0}.cv-drop:hover{color:' + C.text + ';background:#24243a}' +
-    '.cv-m{max-width:82%;padding:8px 12px;border-radius:16px;font-size:14px;line-height:20px;white-space:pre-wrap;word-wrap:break-word}.cv-m.me{align-self:flex-end;background:#2b2b55;border-bottom-right-radius:5px}.cv-m.cru{align-self:flex-start;background:' + C.card + ';border:1px solid ' + C.border + ';border-bottom-left-radius:5px}.cv-m.live{opacity:.6;font-style:italic}' +
-    '.cv-mm{align-self:flex-start;display:flex;flex-direction:column;gap:8px;max-width:100%;min-width:0}.cv-mm time{font-size:10px;color:' + C.muted + '}.cv-mm-x{max-width:100%;min-width:0;font-size:13px;color:' + C.muted + '}' +
-    '.cv-card{background:' + C.card + ';border:1px solid ' + C.border + ';border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:10px;font-size:14px;line-height:20px;max-width:560px;min-width:0;overflow-x:auto}.cv-card-t{font-size:13px;font-weight:600;color:' + C.text2 + ';text-transform:none}' +
-    '.cv-m .d{display:block;margin-top:6px;padding-top:6px;border-top:1px solid ' + C.border + ';font-size:13px;color:' + C.text2 + '}.cv-m time{display:block;font-size:10px;color:' + C.muted + ';margin-top:3px}' +
-    '.cv-m.cru{position:relative;overflow:visible}.cv-m.cru.say{margin-right:40px}.cv-say{position:absolute;right:-40px;bottom:0;width:34px;height:34px;border:0;border-radius:50%;background:transparent;color:' + C.muted + ';cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0}.cv-say:hover{color:' + C.text + ';background:rgba(255,255,255,.08)}' +
-    '.cv-m.cru.cv-typing{display:flex;gap:6px;align-items:center;padding:14px 16px;min-height:0}.cv-typing i{width:8px;height:8px;border-radius:50%;background:' + C.text2 + ';opacity:.35;animation:cvdot 1.2s ease-in-out infinite}.cv-typing i:nth-child(2){animation-delay:.2s}.cv-typing i:nth-child(3){animation-delay:.4s}' +
-    '@keyframes cvdot{0%,60%,100%{opacity:.35;transform:none}30%{opacity:1;transform:translateY(-3px)}}' +
-    '.cv-say.on{color:' + C.accent + '}.cv-say.on .w1{animation:cvwave 1.1s ease-in-out infinite}.cv-say.on .w2{animation:cvwave 1.1s ease-in-out .33s infinite}' +
-    '@keyframes cvwave{0%,100%{opacity:.25}35%{opacity:1}}' +
-    '.cv-more{align-self:center;font-size:12px;color:' + C.text2 + ';cursor:pointer;padding:4px 10px;margin-bottom:6px;border-radius:12px;background:#1a1a28}' +
-    '.cv-mwrap{position:relative;display:flex}.cv-menu{position:absolute;right:0;top:40px;z-index:20;min-width:220px;padding:6px;border-radius:12px;background:' + C.card + ';border:1px solid ' + C.border + ';box-shadow:0 10px 30px rgba(0,0,0,.5);display:flex;flex-direction:column}.cv-menu[hidden]{display:none}' +
-    '.cv-mi{display:flex;align-items:center;gap:10px;width:100%;padding:9px 10px;border:0;border-radius:8px;background:transparent;color:' + C.text + ';font:14px system-ui,sans-serif;text-align:left;cursor:pointer}.cv-mi:hover{background:rgba(255,255,255,.06)}.cv-mi svg{flex:none;color:' + C.text2 + '}.cv-mi.on svg{color:' + C.accent + '}' +
-    '.cv-menub{position:relative}.cv-menub.cru-unread:after{content:"";position:absolute;top:2px;right:2px;width:8px;height:8px;border-radius:50%;background:#ef4444}.cv-chatb.cru-unread svg{color:#ef4444}' +
-    '.cv-x.on{background:' + C.accent + ';color:#fff}.cv-chatb{position:relative}.cv-chatb.cru-unread:after{content:"";position:absolute;top:2px;right:2px;width:8px;height:8px;border-radius:50%;background:#ef4444}' +
-    // The bottom row as on the phone: the voice button in the middle, the keyboard on its left;
-    // the text box (with its send button) only in keyboard mode, where it takes the voice button's place.
-    '.cv-bot{position:relative}.cv-bot .cv-kbb{margin-left:0;flex:none;position:absolute;left:24px;top:50%;transform:translateY(-50%)}.cv-ov.kb .cv-bot .cv-kbb{position:static;transform:none}' +
-    '.cv-bot .cv-attb{position:absolute;left:72px;top:50%;transform:translateY(-50%);margin:0}.cv-ov.kb .cv-bot .cv-attb{position:static;transform:none}.cv-ov.kid .cv-attb,.cv-ov.kid .cv-att{display:none!important}' +
-    '.cv-att{display:flex;flex-wrap:wrap;gap:6px;padding:4px 16px 0;justify-content:center}.cv-att[hidden]{display:none}.cv-chip{display:inline-flex;align-items:center;gap:6px;max-width:220px;padding:4px 6px 4px 8px;border-radius:12px;background:#1a1a28;border:1px solid ' + C.border + ';color:' + C.text + ';font-size:12px}.cv-chip img{width:28px;height:28px;object-fit:cover;border-radius:6px}.cv-chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cv-chip.up{opacity:.6}.cv-chip.bad{border-color:#f87171}.cv-chip button{border:0;background:none;color:' + C.muted + ';cursor:pointer;padding:0 2px;font-size:14px;line-height:1}' +
-    '.cv-ov.drop{outline:3px dashed ' + C.accent + ';outline-offset:-8px}.cv-m .att{display:inline-flex;align-items:center;gap:6px;margin:2px 0;padding:3px 8px;border-radius:10px;background:rgba(255,255,255,.08);font-size:12px}' +
-    // Kid mode: a big keyboard button (left) and a mute button (right); typing in a big friendly box.
-    '.cv-ov:not(.kid) .cv-mute{display:none!important}.cv-ov.kid .cv-mute{display:flex;position:absolute;right:24px;top:50%;transform:translateY(-50%)}.cv-mute .sl{display:none}.cv-ov.muted .cv-mute .sl{display:inline}.cv-ov.muted .cv-mute{background:#fee2e2!important;color:#b91c1c!important}' +
-    '.cv-ov.kid .cv-kbb,.cv-ov.kid .cv-mute{width:64px;height:64px;border-radius:50%;background:#fff;color:#4f46e5;box-shadow:0 5px 0 rgba(49,46,129,.18)}.cv-ov.kid .cv-kbb svg{width:28px;height:28px}.cv-ov.kid .cv-kbb.on{background:#4f46e5;color:#fff}' +
-    '.cv-ov.kid.kb .cv-type{font:700 22px "Comic Sans MS","Chalkboard SE",system-ui,sans-serif;padding:14px 20px;border-radius:28px;background:#fff;color:#312e81;border:3px solid #a5b4fc}.cv-ov.kid.kb .cv-send{width:64px;height:64px;border-radius:50%}' +
-    '.cv-ov.locked .cv-chatb,.cv-ov.locked .cv-attb,.cv-ov.locked .cv-chat,.cv-ov.locked .cv-att{display:none!important}' +
-    '.cv-ov.muted .cv-mic{opacity:.35;filter:grayscale(1)}.cv-ov.kid.kb .cv-mute{display:none!important}' +
-    '.cv-bot .cv-type,.cv-bot .cv-send{display:none}.cv-ov.kb .cv-bot .cv-type{display:block}.cv-ov.kb .cv-bot .cv-send{display:flex;margin-left:0;background:' + C.accent + ';color:#fff}' +
-    '.cv-ov.kb .cv-mic,.cv-ov.kb .cv-ptt{display:none!important}' +
-    '.cv-confirm{width:100%;max-width:680px;box-sizing:border-box;margin:8px auto 0;padding:10px 14px;border-radius:12px;background:' + C.card + ';border:1px solid ' + C.border + ';font-size:13px;color:' + C.text + ';display:flex;flex-wrap:wrap;gap:8px;align-items:center}.cv-confirm[hidden]{display:none}.cv-confirm span{flex:1 1 200px}.cv-confirm .yes{border-color:' + C.accent + '}' +
-    '.cv-ov.chat .cv-field,.cv-ov.chat .cv-words{display:none}.cv-ov.chat .cv-chat{display:flex}.cv-ov.chat .cv-mic{width:64px;height:64px}.cv-ov.chat .cv-mic canvas{left:-104px;top:-44px}' +
-    '.cv-x{margin-left:10px;width:34px;height:34px;border-radius:50%;border:0;background:#1a1a28;color:' + C.text2 + ';cursor:pointer;font-size:0;display:flex;align-items:center;justify-content:center}' +
-    '.cv-field{position:relative;width:100%;max-width:820px;flex:1.5;min-height:300px}.cv-field canvas{position:absolute;inset:0;width:100%;height:100%}' +
-    '.cv-leg{order:9;flex:1 1 100%;min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px;font:10.5px ui-monospace,monospace;padding:2px 2px 0;line-height:15px}.cv-leg span{white-space:nowrap}.cv-leg span:before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:5px;background:currentColor}' +
-    '.cv-words{width:100%;max-width:680px;flex:1;overflow:auto;text-align:center;padding:10px 24px;box-sizing:border-box}' +
-    '.cv-heard{color:' + C.text2 + ';font-size:16px;line-height:23px;min-height:23px;display:flex;align-items:center;justify-content:center;gap:6px}' +
-    '.cv-cx{flex:none;width:26px;height:26px;border-radius:50%;border:0;background:#1a1a28;color:' + C.text2 + ';cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0}.cv-cx:hover{color:' + C.text + ';background:#24243a}.cv-cx[hidden]{display:none}' +
-    '.cv-q{margin-top:6px;font-size:13px;line-height:18px;color:' + C.hover + '}.cv-q[hidden]{display:none}' +
-    // No status pill on the top bar: the state is the blob's, and a word at the bottom right when that is not enough.
-    '.cv-pill{visibility:hidden;padding:0!important;border:0!important;min-width:8px}' +
-    '.cv-stw{position:absolute;right:20px;bottom:10px;font-size:12px;color:' + C.muted + ';white-space:nowrap;pointer-events:none}.cv-stw.offline{color:' + C.yellow + '}.cv-stw.problem{color:' + C.red + '}.cv-ov.kid .cv-stw{display:none}' +
-    '.cv-ov.kb[data-st=think] .cv-send{animation:cvring-t 1.2s ease-in-out infinite}.cv-ov.kb[data-st=speak] .cv-send{animation:cvring-s 1.1s ease-in-out infinite}' +
-    '.cv-ov.kb[data-st=start] .cv-send{animation:cvring-w 1.2s ease-in-out infinite}.cv-ov.kb[data-st=offline] .cv-send{animation:cvring-o 1.2s ease-in-out infinite}' +
-    '.cv-ov.kb[data-st=problem] .cv-send{box-shadow:0 0 0 3px ' + C.red + '}.cv-ov.kb[data-st=ended] .cv-send{box-shadow:0 0 0 2px ' + hex(C.muted, 0.6) + '}' +
-    '@keyframes cvring-t{0%,100%{box-shadow:0 0 0 2px ' + hex(C.ask, 0.35) + '}50%{box-shadow:0 0 0 5px ' + hex(C.ask, 0.9) + '}}' +
-    '@keyframes cvring-s{0%,100%{box-shadow:0 0 0 2px ' + hex(C.green, 0.35) + '}50%{box-shadow:0 0 0 5px ' + hex(C.green, 0.9) + '}}' +
-    '@keyframes cvring-w{0%,100%{box-shadow:0 0 0 2px ' + hex(C.accent, 0.3) + '}50%{box-shadow:0 0 0 4px ' + hex(C.accent, 0.8) + '}}' +
-    '@keyframes cvring-o{0%,100%{box-shadow:0 0 0 2px ' + hex(C.yellow, 0.35) + '}50%{box-shadow:0 0 0 5px ' + hex(C.yellow, 0.9) + '}}' +
-    '.cv-ov.kb .cv-stw{bottom:2px}' +
-    '.cv-ht{min-width:0}.cv-reply{font-size:19px;line-height:27px;font-weight:500;margin-top:12px}' +
-    '.cv-detail{margin-top:12px;text-align:left;background:' + C.card + ';border:1px solid ' + C.border + ';border-radius:14px;padding:12px 14px;font-size:14px;line-height:20px;white-space:pre-wrap}' +
-    '.cv-note{margin-top:10px;font-size:13px;color:' + C.yellow + '}.cv-yesno{margin-top:8px;font-size:13px;color:' + C.hover + ';display:flex;gap:8px;align-items:center;justify-content:center}.cv-yesno[hidden]{display:none}.cv-yn{border:1px solid ' + C.border + ';background:#1a1a28;color:' + C.text + ';border-radius:16px;padding:6px 16px;font-size:13px;cursor:pointer}.cv-yn:hover{border-color:' + C.accent + '}' +
-    '.cv-bot{width:100%;max-width:680px;display:flex;align-items:center;justify-content:center;gap:16px;padding:8px 24px 22px;box-sizing:border-box}' +
-    '.cv-type{flex:1;min-width:0;background:#1a1a28;border:1px solid ' + C.border + ';border-radius:20px;color:' + C.text + ';padding:10px 14px;font:inherit;font-size:14px;line-height:1.4;outline:none;resize:none;max-height:160px;overflow-y:auto;box-sizing:border-box}.cv-type:focus{border-color:' + C.accent + '}' +
-    '.cv-mic{width:112px;height:112px;flex:none;cursor:pointer;position:relative}.cv-mic canvas{position:absolute;left:-80px;top:-20px;width:272px;height:152px;pointer-events:none}' +
-    '.cv-ptt{display:none;font-size:11px;color:' + C.muted + ';text-align:center;padding-bottom:6px}' +
-    // A wide screen (a PC): a dropdown under the top bar's mic button, the work in view around it.
-    '@media (min-width:900px){.cv-ov{left:auto;right:var(--cv-right,14px);top:var(--cv-top,52px);bottom:auto;width:400px;height:min(600px,calc(100vh - 70px));border:1px solid ' + C.border + ';border-radius:16px;box-shadow:0 18px 60px rgba(0,0,0,.6);animation:cvdrop .18s ease-out}.cv-field{min-height:230px}.cv-reply{font-size:16px;line-height:23px}.cv-heard{font-size:14px}.cv-top{padding:12px 14px 0}.cv-bot{padding:4px 14px 12px}.cv-ptt{display:block}}' +
-    // With Cru's panel up, the dropdown is wider and taller: the panel needs the room.
-    '@media (min-width:900px){.cv-ov.has-scr:not(.kid){width:min(580px,calc(100vw - 40px));height:min(760px,calc(100vh - 70px))}}' +
-    '@keyframes cvdrop{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}' +
-
-    '.cv-mic svg{position:absolute;left:44px;top:44px;width:24px;height:24px;stroke:#fff;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}' +
-    // The live screen: Cru's panel. In the voice view it takes the field's place; in the chat view it sits above the messages.
-    '.cv-scr{display:none;position:relative;width:100%;max-width:820px;flex:1.5;min-height:200px;flex-direction:column;box-sizing:border-box;padding:8px 14px 0}.cv-ov.has-scr .cv-scr{display:flex}.cv-ov.has-scr .cv-field{display:none}' +
-    '.cv-ov.chat .cv-scr{flex:none;max-height:42vh;min-height:0}.cv-ov.chat.scr-min .cv-scr-b{display:none}' +
-    '.cv-scr-h{display:flex;align-items:center;gap:6px;padding:0 2px 6px}.cv-scr-t{flex:1;min-width:0;font-weight:600;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
-    '.cv-scr-h .cv-x{width:28px;height:28px;margin-left:0}.cv-ov:not(.chat) .cv-scr-min{display:none}' +
-    '.cv-scr-b{flex:1;min-height:0;overflow:auto;background:' + C.card + ';border:1px solid ' + C.border + ';border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:10px;font-size:14px;line-height:20px}' +
-    '.cv-scr-b.frame{padding:0;overflow:hidden}.cv-scr-b iframe{flex:1;width:100%;min-height:240px;border:0;border-radius:14px;background:transparent}' +
-    '.cv-b-h{font-size:16px;font-weight:600}.cv-b-t{white-space:pre-wrap;color:' + C.text + '}.cv-b-l{margin:0;padding-left:20px}.cv-b-l li{margin:2px 0}' +
-    '.cv-b-c{list-style:none;margin:0;padding:0}.cv-b-c li{display:flex;gap:8px;align-items:flex-start;margin:3px 0}.cv-b-c i{flex:none;width:14px;height:14px;margin-top:3px;border-radius:4px;border:1.5px solid ' + C.muted + '}.cv-b-c li.d i{background:' + C.green + ';border-color:' + C.green + '}.cv-b-c li.d span{color:' + C.text2 + ';text-decoration:line-through}' +
-    '.cv-b-tb{border-collapse:collapse;width:100%}.cv-b-tb td,.cv-b-tb th{padding:4px 8px;border-bottom:1px solid ' + C.border + ';text-align:left;vertical-align:top}.cv-b-tb th{color:' + C.text2 + ';font-weight:500}.cv-b-tb td:first-child{color:' + C.text2 + '}' +
-    '.cv-b-p{display:flex;flex-direction:column;gap:4px}.cv-b-p span{font-size:12px;color:' + C.text2 + '}.cv-b-p div{height:8px;border-radius:4px;background:#1a1a28;overflow:hidden}.cv-b-p b{display:block;height:100%;background:linear-gradient(90deg,' + C.sky + ',' + C.accent + ')}' +
-    // Cru's UI over the whole content area (screen.full): the orb, the words and the chat make way;
-    // the bottom bar stays, and the top bar's "Normal view" button is always there to go back.
-    '.cv-fullx{display:none!important}.cv-ov.full .cv-fullx{display:flex!important;width:auto;padding:0 12px 0 10px;gap:6px;border-radius:17px;font-size:12px;font-weight:600;color:#fff;background:' + C.accent + '}.cv-fullx span{white-space:nowrap}' +
-    '.cv-ov.kid .cv-scr-full,.cv-scr-full[hidden]{display:none}' +
-    '.cv-ov.full .cv-field,.cv-ov.full .cv-chat,.cv-ov.full .cv-scr-h,.cv-ov.full .cv-heard,.cv-ov.full .cv-detail,.cv-ov.full .cv-yesno{display:none!important}' +
-    '.cv-ov.full .cv-scr{display:flex;flex:1 1 auto;max-width:none;max-height:none;min-height:0;padding:10px 12px 0}.cv-ov.full.scr-min .cv-scr-b{display:flex}' +
-    '.cv-ov.full .cv-scr-b.frame{border:0;border-radius:0;background:transparent}.cv-ov.full .cv-scr-b iframe{border-radius:0;min-height:0}' +
-    // Cru's latest words, a short line under its UI (a typed reply is read, not said).
-    '.cv-ov.full .cv-words{display:block;flex:none;max-height:66px;padding:4px 18px 0}.cv-ov.full .cv-reply{margin-top:2px;font-size:14px;line-height:20px;font-weight:400;color:' + C.text2 + '}' +
-    // A phone: room on the top row for the way back (Compact is a rare thing, it waits for the normal view); the chat view's button has nothing to show under Cru's UI.
-    '.cv-ov.full .cv-chatb{display:none!important}' +
-    '.cv-quiet .off{display:none}.cv-ov.quiet .cv-quiet .off{display:inline}.cv-ov.quiet .cv-quiet .on{display:none}.cv-ov.quiet .cv-quiet svg{color:' + C.yellow + '}.cv-ov.quiet .cv-say{display:none}.cv-ov.kid .cv-quiet{display:none!important}' +
-    '@media (min-width:900px){.cv-ov.full:not(.kid){width:min(1000px,calc(100vw - 40px));height:calc(100vh - 70px)}.cv-ov.full .cv-top{max-width:none}}' +
-    '.cv-b-i{max-width:100%;border-radius:10px}.cv-b-ch{display:flex;flex-wrap:wrap;gap:6px}.cv-b-ch span{padding:2px 10px;border-radius:999px;font-size:12px;border:1px solid}' +
-    // Kid mode: the whole window, bright and friendly, a big cursor, nothing to leave by.
-    '.cv-ov.kid{inset:0!important;left:0!important;top:0!important;right:0!important;bottom:0!important;width:100%!important;height:100%!important;max-height:none!important;border:0!important;border-radius:0!important;z-index:2147483000;background:radial-gradient(circle at 50% 30%,#1e1b4b,#0a0a0f 70%)}' +
-    '.cv-ov.kid .cv-mwrap,.cv-ov.kid .cv-cmp,.cv-ov.kid .cv-chatb,.cv-ov.kid .cv-close,.cv-ov.kid .cv-confirm,.cv-ov.kid .cv-leg,.cv-ov.kid .cv-ptt,.cv-ov.kid .cv-admin,.cv-ov.kid .cv-scr-x{display:none!important}' +
-    '.cv-ov.kid .cv-top,.cv-ov.kid .cv-scr,.cv-ov.kid .cv-field{max-width:none}.cv-ov.kid .cv-reply{font-size:24px;line-height:32px}.cv-ov.kid .cv-heard{font-size:18px}.cv-ov.kid .cv-mic{width:150px;height:150px}.cv-ov.kid .cv-mic svg{left:63px;top:63px}' +
-    '.cv-ov.kid.has-scr .cv-scr{flex:4}.cv-ov.kid.has-scr .cv-words{flex:none;max-height:24vh}.cv-ov.kid .cv-scr-b iframe{height:100%}' +
-    // Kid mode's own look (9 Nov, the owner: "doesn't look good, doesn't blend"): one bright, playful
-    // backdrop the game sits on with no box around it, big everything, Cru's words in a speech bubble.
-    // Light and sunny (the owner: "it's dark"): sky to sunshine, soft colourful shapes, dark friendly text.
-    '.cv-ov.kid{color:#312e81!important;background:radial-gradient(circle at 10% 16%,rgba(251,191,36,.45) 0 8%,transparent 8.5%),radial-gradient(circle at 90% 22%,rgba(244,114,182,.38) 0 6%,transparent 6.5%),radial-gradient(circle at 82% 88%,rgba(52,211,153,.40) 0 7%,transparent 7.5%),radial-gradient(circle at 16% 86%,rgba(167,139,250,.40) 0 5.5%,transparent 6%),linear-gradient(175deg,#bae6fd 0%,#e0f2fe 45%,#fef9c3 100%)!important}' +
-    '.cv-ov.kid .cv-top{padding:18px 28px 0}.cv-ov.kid .cv-wm .cru-ic{width:86px!important;height:52px!important}.cv-ov.kid .cv-pill{display:none!important}' +
-    '.cv-ov.kid .cv-scr{max-width:none;padding:0 2vw}.cv-ov.kid .cv-scr-h,.cv-ov.kid .cv-scr-t{display:none!important}.cv-ov.kid.has-scr .cv-scr{flex:1 1 auto;min-height:0}' +
-    // The child sees they were heard: their words in their own bubble, and Cru's dots while it thinks.
-    '.cv-ov.kid .cv-heard{justify-content:flex-end;max-width:min(1100px,92vw);margin:0 auto;padding:0 24px;min-height:0}.cv-ov.kid .cv-heard .cv-ht{display:inline-block;background:#dbeafe;color:#1e3a8a;border-radius:24px;padding:10px 20px;font:700 clamp(17px,2vmin,26px)/1.3 "Comic Sans MS","Chalkboard SE",system-ui,sans-serif;box-shadow:0 4px 0 rgba(30,58,138,.12)}.cv-ov.kid .cv-heard .cv-ht:empty{display:none}.cv-ov.kid .cv-heard .cv-cx{display:none!important}' +
-    '.cv-ov.kid .cv-reply.think{display:inline-block!important;min-width:90px;min-height:1em}.cv-ov.kid .cv-reply.think::after{content:"";display:inline-block;width:72px;height:18px;background:radial-gradient(circle,#6366f1 7px,transparent 8px) 0 50%/24px 18px repeat-x;animation:cvkdots 1s ease-in-out infinite}' +
-    '.cv-ov.kid.kwait .cv-reply::before{content:"Wait for me!";display:block;font-size:.6em;color:#b45309;margin-bottom:4px}.cv-ov.kid.kwait .cv-reply.think::before{content:none}' +
-    '@keyframes cvkdots{0%,100%{opacity:.35;transform:translateY(0)}50%{opacity:1;transform:translateY(-5px)}}' +
-    '.cv-ov.kid .cv-words{max-width:min(1100px,92vw);padding:4px 24px 18px;overflow:visible!important;flex:none}' +
-    '.cv-ov.kid .cv-reply{display:inline-block;position:relative;background:#fff;color:#312e81;border-radius:28px;padding:16px 26px;margin-top:6px;font:700 clamp(20px,2.4vmin,34px)/1.3 "Comic Sans MS","Chalkboard SE",system-ui,sans-serif;box-shadow:0 6px 0 rgba(49,46,129,.15),0 10px 30px rgba(49,46,129,.12)}.cv-ov.kid .cv-lock{color:#6366f1}.cv-ov.kid .cv-note{color:#b45309}.cv-ov.kid .cv-reply:empty{display:none}' +
-    '.cv-ov.kid .cv-reply:after{content:"";position:absolute;left:50%;bottom:-14px;margin-left:-14px;border:14px solid transparent;border-top-color:#fff;border-bottom:0}' +
-    '.cv-ov.kid .cv-detail{display:none!important}.cv-ov.kid .cv-bot{padding:6px 24px 20px}.cv-ov.kid .cv-mic{width:clamp(110px,15vmin,170px);height:clamp(110px,15vmin,170px)}' +
-    '.cv-ov.kid .cv-scr-b{border:0!important;background:transparent!important;box-shadow:none!important}.cv-ov.kid .cv-wm .cru-ic .cru-b1{animation:cru-p .5s ease-in-out infinite}.cv-ov.kid .cv-wm .cru-ic .cru-b2{animation:cru-p .5s ease-in-out .12s infinite}' +
-    '.cv-ov.kid,.cv-ov.kid *{cursor:url("' + KID_CURSOR + '") 5 3,auto}.cv-ov.kid button,.cv-ov.kid .cv-mic,.cv-ov.kid [role=button]{cursor:url("' + KID_POINTER + '") 28 28,pointer}' +
-    '.cv-lock{display:none;width:30px;height:30px;border-radius:50%;border:0;background:transparent;color:' + C.muted + ';opacity:.45;cursor:pointer;margin-left:8px;align-items:center;justify-content:center}.cv-ov.kid .cv-lock{display:flex}.cv-lock:hover{opacity:.9}' +
-    '.cv-talk{display:none;position:absolute;left:50%;bottom:14px;transform:translateX(-50%);padding:14px 26px;border-radius:999px;border:0;background:#f59e0b;color:#111;font:700 20px system-ui,sans-serif;box-shadow:0 6px 0 rgba(0,0,0,.3);z-index:3}.cv-ov.kid.vid .cv-talk{display:block}' +
-    '.cv-fs{display:none;margin:6px auto 0;padding:8px 16px;border-radius:999px;border:1px solid ' + C.border + ';background:#1a1a28;color:' + C.text + ';font-size:14px}.cv-ov.kid.nofs .cv-fs{display:block}' +
-    '.cv-pin{position:absolute;inset:0;background:rgba(10,10,15,.94);display:flex;align-items:center;justify-content:center;z-index:5}.cv-pin-box{display:flex;flex-direction:column;align-items:center;gap:12px;color:' + C.text + '}' +
-    '.cv-pin-box p{margin:0;font-size:14px;color:' + C.text2 + '}.cv-pin-in{font:600 26px ui-monospace,monospace;letter-spacing:.4em;text-align:center;width:220px;padding:8px;border-radius:10px;border:1px solid ' + C.border + ';background:#1a1a28;color:' + C.text + '}' +
-    '.cv-pin-k{display:grid;grid-template-columns:repeat(3,64px);gap:10px}.cv-pin-k button{height:56px;border-radius:12px;border:1px solid ' + C.border + ';background:#1a1a28;color:' + C.text + ';font-size:20px}.cv-pin-e{min-height:18px;font-size:13px;color:' + C.red + '}';
-
   var S = null;   // the open session
 
   /**
@@ -557,49 +426,128 @@
     try { window.dispatchEvent(new CustomEvent(name, { detail: detail || {} })); } catch (e) { /* an old browser: nobody listens */ }
   }
 
+  // ─── Cru's frame: one root drawn into the host the page gives it (D1) ───
+  var FORMS = { float: 1, dock: 1, phone: 1 };
+  function phoneWidth() { try { return !!(window.matchMedia && window.matchMedia('(max-width: 640px)').matches); } catch (e) { return false; } }
+  /** The form asked for, or (an older caller, with no host) the phone under 641 wide, else floating. */
+  function formOf(opts) { return opts && FORMS[opts.form] ? opts.form : phoneWidth() ? 'phone' : 'float'; }
+  /** The element Cru draws into, if the page gave one (an older page's opts.host is its address, a string: no element). */
+  function hostEl(h) { return h && h.nodeType === 1 ? h : null; }
+  function icon(name, cls) { return window.CrundiDS && window.CrundiDS.ic ? window.CrundiDS.ic(name, cls) : ''; }
+  /** The mark (the head), [px] square; its gradient and mask ids are its own, its colours the brand tokens (--brand-1, --brand-2, --brand-warm). */
+  var headSeq = 0;
+  function headMark() {
+    var n = ++headSeq, g = 'crvhg' + n, m = 'crvhm' + n;
+    return '<svg viewBox="0 0 96 96" aria-hidden="true"><defs><linearGradient id="' + g + '" gradientUnits="userSpaceOnUse" x1="14" y1="14" x2="82" y2="82"><stop offset="0" style="stop-color:var(--brand-1)"/><stop offset="1" style="stop-color:var(--brand-2)"/></linearGradient>' +
+      '<mask id="' + m + '"><rect width="96" height="96" fill="#fff"/><rect x="32" y="43" width="10.5" height="18" rx="5.2" fill="#000"/><rect x="53.5" y="43" width="10.5" height="18" rx="5.2" fill="#000"/></mask></defs>' +
+      '<path d="M48 27V17" fill="none" stroke-linecap="round" style="stroke:var(--brand-warm)" stroke-width="5.5"/><circle cx="48" cy="13" r="6.5" style="fill:var(--brand-warm)"/><rect x="11" y="26" width="74" height="57" rx="23" fill="url(#' + g + ')" mask="url(#' + m + ')"/></svg>';
+  }
+
+  // ─── The draft (C1, D4): what was typed to Cru, kept on this device until it is sent ───
+  var DRAFT_KEY = 'crundi_cru_draft';
+  function draftGet() { try { var d = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null'); return d && typeof d.v === 'string' ? d.v : ''; } catch (e) { return ''; } }
+  function draftPut(v) {
+    try { if (v) localStorage.setItem(DRAFT_KEY, JSON.stringify({ v: String(v), t: Date.now() })); else localStorage.removeItem(DRAFT_KEY); } catch (e) { /* private mode: not kept */ }
+  }
+  /** The field's text changed (typed, dropped in, shared, sent): kept, unless this is the kid screen. */
+  function draftSave() { if (!S || S.kid) return; var inp = S.ov.querySelector('.crv-type'); draftPut(inp ? inp.value : ''); }
+
+  function markup() {
+    return '<button type="button" class="crv-back" title="Back" aria-label="Back">' + icon('arrow-left') + '</button>' +
+      '<div class="crv-head"><span class="crv-mark">' + headMark() + '</span><span class="crv-name">Cru</span>' +
+      '<span class="crv-state"><i class="crv-state__dot"></i><span class="crv-state__w crv-st">Waking</span></span><span class="crv-sp"></span>' +
+      // The chat view's usage (the owner, 18 Dec): the field's two rings straightened into two bars, week over five hours.
+      '<button type="button" class="crv-ubars" hidden><svg class="crv-ubars__s" aria-hidden="true"></svg></button>' +
+      // Admin mode (O10): the shield in --bad; hover or a tap says what it means.
+      '<span class="crv-admin" hidden role="button" tabindex="0" aria-label="Admin mode is on" title="Admin mode is on: Cru can run any command. Turn it off in Settings, or say: admin mode off">' + icon('shield') + '<span class="crv-tip">Admin mode is on: Cru can run any command on the server. Turn it off in Settings, or say "admin mode off".</span></span>' +
+      '<button type="button" class="ds-btn ds-btn--sm crv-fullx" hidden title="Back to the normal view">' + icon('minimize') + '<span>Normal view</span></button>' +
+      '<button type="button" class="ds-ib crv-dockb" hidden></button>' +
+      '<button type="button" class="ds-ib crv-menub" title="More" aria-label="More" aria-haspopup="menu" aria-expanded="false">' + icon('more') + '</button>' +
+      '<button type="button" class="ds-ib crv-close" title="Close (Esc)" aria-label="Close">' + icon('x') + '</button>' +
+      '<button type="button" class="ds-ib crv-lock" title="Grown-ups" aria-label="Grown-ups">' + icon('lock') + '</button></div>' +
+      '<div class="crv-confirm" hidden><span class="crv-confirm__t">Compact Cru\'s conversation? It carries on from a summary; its notebook and memory search keep everything.</span><button type="button" class="ds-btn ds-btn--sm ds-btn--primary yes">Compact</button><button type="button" class="ds-btn ds-btn--sm ds-btn--ghost no">Cancel</button></div>' +
+      '<div class="crv-field"><canvas aria-hidden="true"></canvas><div class="crv-cells" aria-hidden="true"></div>' +
+      '<button type="button" class="crv-disc"><svg class="crv-rings" viewBox="0 0 104 104" aria-hidden="true"></svg><span class="crv-disc__mark">' + headMark() + '</span></button></div>' +
+      '<div class="crv-scr"><div class="crv-scr-h"><span class="crv-scr-t"></span>' +
+      '<button type="button" class="ds-ib crv-scr-min" title="Fold the panel" aria-label="Fold the panel">' + icon('chevron-up') + '</button>' +
+      '<button type="button" class="ds-ib crv-scr-full" title="Full view: Cru\'s screen over the whole area" aria-label="Full view">' + icon('maximize') + '</button>' +
+      '<button type="button" class="ds-ib crv-scr-x" title="Close the panel" aria-label="Close the panel">' + icon('x') + '</button></div>' +
+      '<div class="crv-scr-b"></div><button type="button" class="crv-talk">Talk to Cru</button></div>' +
+      '<div class="crv-chat"><button type="button" class="ds-btn ds-btn--sm ds-btn--ghost crv-more" hidden>Earlier messages</button><div class="crv-msgs"></div></div>' +
+      '<div class="crv-words"><div class="crv-heard"><span class="crv-ht"></span><button type="button" class="ds-ib ds-ib--row crv-cx" hidden title="Cancel what I said" aria-label="Cancel what I said">' + icon('x') + '</button></div>' +
+      '<div class="crv-q" hidden></div><div class="crv-reply"></div><div class="crv-over" hidden><button type="button" class="ds-btn ds-btn--sm ds-btn--ghost crv-overb">' + icon('message-square') + '<span>Chat view</span></button></div>' +
+      '<div class="crv-detail" hidden></div><div class="crv-yesno" hidden><span class="crv-yesno__t">Say yes or no</span><button type="button" class="ds-btn ds-btn--sm crv-yn" data-yn="Yes, go ahead.">Yes</button><button type="button" class="ds-btn ds-btn--sm crv-yn" data-yn="No, don\'t.">No</button></div><div class="crv-note" hidden></div></div>' +
+      '<div class="crv-hint"><span class="crv-hint__w">Say <kbd class="ds-kbd">Hey Cru</kbd>, or hold the mic<span class="crv-hint__ptt" hidden> or <span class="crv-pttk">' + keycaps(label()) + '</span></span> to talk</span><span class="crv-hint__hold" hidden></span></div>' +
+      '<button type="button" class="crv-fs">Full screen</button>' +
+      '<div class="crv-att" hidden></div><input class="crv-file" type="file" multiple hidden>' +
+      '<div class="crv-bot"><div class="crv-bl">' +
+      '<button type="button" class="ds-ib crv-ib crv-voiceb" title="Back to voice" aria-label="Back to voice">' + icon('mic') + '</button>' +
+      '<button type="button" class="ds-ib crv-ib crv-attb" title="Attach a file, photo or video (or drop it here)" aria-label="Attach">' + icon('paperclip') + '</button>' +
+      '<button type="button" class="ds-ib crv-ib crv-kbb" title="Type to Cru" aria-label="Type to Cru">' + icon('keyboard') + '</button></div>' +
+      '<div class="ds-field crv-typebox"><textarea class="ds-field__input crv-type" rows="1" placeholder="Type to Cru" aria-label="Type to Cru"></textarea>' +
+      '<button type="button" class="ds-ib crv-send" title="Send" aria-label="Send">' + icon('send') + '</button></div>' +
+      '<button type="button" class="crv-mic" aria-label="Talk"><span class="crv-mic__r crv-mic__r2"></span><span class="crv-mic__r crv-mic__r1"></span>' + icon('mic') + '</button>' +
+      '<div class="crv-br"><button type="button" class="ds-ib crv-ib crv-chatb" title="Chat view" aria-label="Chat view" aria-pressed="false">' + icon('message-square') + '</button>' +
+      '<button type="button" class="ds-ib crv-ib crv-sleepb" title="Stop listening: the mic sleeps until Hey Cru or a tap on the mic" aria-label="Stop listening">' + icon('mic-off') + '</button>' +
+      '<button type="button" class="ds-ib crv-mute" title="Mute the microphone" aria-label="Mute the microphone">' + icon('mic') + '</button></div></div>';
+  }
+
+  /** The root in its host, in its form: classes, the dock button, the hint, and the field drawn afresh. */
+  function placeRoot(s, host, form, why) {
+    var ov = s.ov;
+    if (s.host && s.host !== host) { delete s.host.dataset.screen; delete s.host.dataset.form; delete s.host.dataset.why; }
+    s.form = form; s.host = host || null; s.why = why || '';
+    ['float', 'dock', 'phone'].forEach(function (f) { ov.classList.toggle('crv--' + f, f === form); });
+    ov.classList.toggle('crv--layer', !s.host);
+    // A page that frames the phone form draws Back itself: Cru keeps its header 56 in and draws none.
+    var back = ov.querySelector('.crv-back'); if (back) back.hidden = !!s.host;
+    // The phone has no close (Back, or the system's, leaves): the button is out of the header there, back in elsewhere.
+    if (!s.closeBtn) s.closeBtn = ov.querySelector('.crv-close');
+    var cx = s.closeBtn, lock = ov.querySelector('.crv-lock');
+    if (cx && form === 'phone') { if (cx.parentNode) cx.remove(); }
+    else if (cx && !cx.parentNode && lock) lock.parentNode.insertBefore(cx, lock);
+    if (s.host) { if (ov.parentNode !== s.host) s.host.appendChild(ov); }
+    else if (ov.parentNode !== document.body) document.body.appendChild(ov);
+    screenMark(s);
+    dockButton(s);
+    var ptt = ov.querySelector('.crv-hint__ptt'); if (ptt) ptt.hidden = form === 'phone' || s.kid;
+    if (form === 'dock' && s.chatTop !== undefined) renderChat(true);
+  }
+  /** The host's data-screen: 'on' while Cru shows a screen, 'full' in its full view, '' without one (the page's frame grows by CSS). */
+  function screenMark(s) {
+    if (!s.host) return;
+    // The form and its reason too, for the page's CSS and its checks: data-form, data-why.
+    s.host.dataset.form = s.form; s.host.dataset.why = s.why || '';
+    var v = s.screen ? (s.screen.full && !s.kid ? 'full' : 'on') : '';
+    if (s.host.dataset.screen !== v) s.host.dataset.screen = v;
+  }
+  /** The header's dock button (desktop forms, when the page can dock): "Dock as a side panel" or "Float", unavailable with why. */
+  function dockButton(s) {
+    var b = s.ov.querySelector('.crv-dockb');
+    if (!b) return;
+    var can = !!s.opts.onDock && s.form !== 'phone' && !s.kid;
+    b.hidden = !can;
+    if (!can) return;
+    var docked = s.form === 'dock', narrow = s.why === 'narrow' || s.why === 'browser';
+    var t = docked ? 'Float' : narrow ? (s.why === 'browser' ? 'Too narrow to dock beside the browser' : 'Too narrow to dock') : 'Dock as a side panel';
+    b.innerHTML = icon(docked ? 'float' : 'dock');
+    b.title = t; b.setAttribute('aria-label', docked ? 'Float' : 'Dock as a side panel');
+    b.setAttribute('aria-disabled', !docked && narrow ? 'true' : 'false');
+  }
+
   function open(opts) {
     if (S) return;
     opts = opts || {};
-    announce('crundi-voice-open', { how: opts.how || '' });
-    if (!document.getElementById('cv-css')) { var st = el('style'); st.id = 'cv-css'; st.textContent = CSS; document.head.appendChild(st); }
-    var ov = el('div', 'cv-ov');
-    ov.innerHTML =
-      '<div class="cv-top"><span class="cv-wm" aria-label="Cru">' + cruIcon(22) + '</span><div class="cv-leg"></div>' +
-      '<div class="cv-pill"><i></i><span class="cv-st">Waking</span></div>' +
-      // Admin mode: an icon (the owner, 11 Nov); hover or tap says what it means.
-      '<span class="cv-admin" hidden role="button" tabindex="0" aria-label="Admin mode is on" title="Admin mode is on: Cru can run any command. Turn it off in Settings, or say: admin mode off"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M12 8v4M12 16h.01"/></svg><span class="cv-tip">Admin mode is on: Cru can run any command on the server. Turn it off in Settings, or say "admin mode off".</span></span>' +
-      '<button class="cv-x cv-fullx" title="Back to the normal view" aria-label="Back to the normal view"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg><span>Normal view</span></button>' +
-      // Everything but close in one menu (the owner, 11 Nov): the chat view, Cru's voice off, compact.
-      '<span class="cv-mwrap"><button class="cv-x cv-menub" title="More" aria-label="More" aria-haspopup="menu"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>' +
-      '<div class="cv-menu" role="menu" hidden>' +
-      '<button class="cv-mi cv-chatb" role="menuitem" title="Chat view: the whole conversation as messages"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.6A8 8 0 1 1 21 12z"/></svg><span>Chat view</span></button>' +
-      // Cru's voice off (the owner, 11 Nov: a menu item): replies text only, remembered on this device until turned back on.
-      '<button class="cv-mi cv-quiet" role="menuitemcheckbox" aria-checked="false" title="Replies as text only, until turned back on"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path class="on" d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/><path class="off" d="m22 9-6 6M16 9l6 6"/></svg><span>Mute Cru\'s voice</span></button>' +
-      '<button class="cv-mi cv-cmp" role="menuitem" title="Compact the conversation (Cru keeps a summary and its notebook)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="5" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M10 12h4"/></svg><span>Compact the conversation</span></button>' +
-      '</div></span>' +
-      '<button class="cv-x cv-close" title="Close (Esc)" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button>' +
-      '<button class="cv-lock" title="Grown-ups" aria-label="Grown-ups"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></button></div>' +
-      '<div class="cv-confirm" hidden><span>Compact the conversation? Cru carries on from a summary; its notebook and memory search keep everything.</span><button class="cv-yn yes">Compact</button><button class="cv-yn no">Cancel</button></div>' +
-      '<div class="cv-field"><canvas></canvas></div>' +
-      '<div class="cv-scr"><div class="cv-scr-h"><span class="cv-scr-t"></span>' +
-      '<button class="cv-x cv-scr-min" title="Fold the panel" aria-label="Fold the panel"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></button>' +
-      '<button class="cv-x cv-scr-full" title="Full view: Cru\'s screen over the whole area" aria-label="Full view"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button>' +
-      '<button class="cv-x cv-scr-x" title="Close the panel" aria-label="Close the panel"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>' +
-      '<div class="cv-scr-b"></div><button class="cv-talk">Talk to Cru</button></div>' +
-      '<div class="cv-chat" hidden><div class="cv-more" hidden>Earlier messages</div><div class="cv-msgs"></div></div>' +
-      '<div class="cv-words"><div class="cv-heard"><span class="cv-ht"></span><button class="cv-cx" hidden title="Cancel what I said" aria-label="Cancel what I said"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div><div class="cv-q" hidden></div><div class="cv-reply"></div><div class="cv-detail" hidden></div><div class="cv-yesno" hidden><span>Say it, or tap:</span><button class="cv-yn" data-yn="Yes, go ahead.">Yes</button><button class="cv-yn" data-yn="No, don\'t.">No</button></div><div class="cv-note" hidden></div></div>' +
-      '<div class="cv-ptt">Hold ' + esc(label()) + ' to talk · click the mic to keep this open</div><button class="cv-fs">Full screen</button>' +
-      '<div class="cv-att" hidden></div><input class="cv-file" type="file" multiple hidden>' +
-      '<div class="cv-bot"><button class="cv-x cv-attb" title="Attach a file, photo or video (or drop it here)" aria-label="Attach"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></button><button class="cv-x cv-kbb" title="Keyboard mode: type to Cru, no microphone" aria-label="Keyboard mode"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M18 13h.01M8 16h8M10 13h4"/></svg></button><textarea class="cv-type" rows="1" placeholder="Type to Cru…" aria-label="Type to Cru"></textarea><button class="cv-x cv-send" title="Send" aria-label="Send"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg></button>' +
-      '<div class="cv-mic" role="button" aria-label="Talk"><canvas></canvas></div><span class="cv-stw" aria-live="polite"></span><button class="cv-x cv-mute" title="Mute the microphone" aria-label="Mute the microphone"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/><path class="sl" d="m2 2 20 20"/></svg></button></div>';
-    document.body.appendChild(ov);
+    announce('crundi-voice-open', { how: opts.how || '', form: opts.kid ? 'kid' : formOf(opts) });
+    // (Kid mode announces 'kid', no form of the page's: the page frames nothing; the kid screen is Cru's own, the whole window.)
+    var kid = !!opts.kid;
+    // Kid mode is the whole window whatever the page asks: never a frame of the workbench's.
+    var form = kid ? 'phone' : formOf(opts), host = kid ? null : hostEl(opts.host);
+    if (kid) kidCss();
+    var ov = el('div', 'ds crv cv-ov');
+    ov.innerHTML = markup();
     var q = function (s) { return ov.querySelector(s); };
-    // Under the button that opened it (a wide screen).
-    var rc = opts.anchor && opts.anchor.getBoundingClientRect ? opts.anchor.getBoundingClientRect() : null;
-    if (rc && rc.width) {
-      ov.style.setProperty('--cv-top', Math.round(rc.bottom + 8) + 'px');
-      ov.style.setProperty('--cv-right', Math.max(8, Math.round(window.innerWidth - rc.right - 8)) + 'px');
-    }
+    var draft = kid ? '' : draftGet();
     S = {
       opts: opts, ov: ov, phase: 'start', heard: '', asked: '', reply: '', detail: '', notice: '', question: '', pending: '', reports: [],
       lastSaid: '', saidUntil: 0, quietSince: Date.now(), streaming: true, speaking: false,
@@ -609,89 +557,125 @@
       live: false, hintAt: 0, cues: [], cueDevice: false, cueLast: -1, cue: null,
       // held: Crundi is talking (or just was): the mic goes to the local gate and the pre-roll, not the server.
       held: false, gate: createGate(), preroll: createPreroll(PREROLL_MS), ring: new Float32Array(VOICE_WINDOW), ringAt: 0, unknownVoice: false, route: 'direct',
-      mic: 0, voice: 0, lvl: 0, peak: 0.12, wave: new Float32Array(96), lastShift: 0,
-      liq: { m: 0, mv: 0, lv: 0, peak: 0.1, hist: new Float32Array(64), drops: [], ripples: [], until: 0, lastDrop: 0, lastT: 0 },
+      mic: 0, voice: 0, lvl: 0, t: 0, spin: 0, lastMs: 0,
       noise: 0.01, echo: 0.6, loudFor: 0, spokeFor: 0, recent: [0, 0, 0, 0], settings: null, caps: {},
-      cells: [], usage: {}, raf: 0, timer: 0,
+      cells: [], usage: null, raf: 0, timer: 0,
       // How it was opened: 'click' (stays), 'hover' (goes when the pointer leaves, if idle), 'ptt' (push to talk).
       how: opts.how || 'click', ptt: opts.how === 'ptt',
       // Kid mode: the child's screen (locked; only the PIN leaves it). screen: Cru's live panel.
-      kid: !!opts.kid, screen: null, video: createVideoGate(), sayAt: 0,
+      kid: kid, screen: null, video: createVideoGate(), sayAt: 0,
       // voiceOff: Cru's voice muted on this device. lastTyped: the owner's last message was typed, so what
       // Cru says unprompted (news, a wake-up, a report) is shown, not said, until he speaks again. Both kept.
       voiceOff: quietPref(), lastTyped: typedPref(),
-      // Keyboard mode chosen last time on this device: from the first moment, not once the settings
-      // load (13 Nov, the owner: it showed voice mode at start; news in that gap would be said).
-      kb: kbPref() && !opts.kid,
+      // Keyboard mode chosen last time on this device, or text typed and not sent (the draft): from the first moment.
+      kb: (kbPref() || !!draft) && !kid,
+      // The turns' opened workings and steps (this session only; every turn starts closed).
+      openW: {}, openStep: {},
+      // The replies' written details opened (this session only; every one starts folded).
+      openD: {},
     };
+    // Where focus was (the mark, as a rule): it goes back there when Cru closes (D16).
+    S.focusBack = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
+    placeRoot(S, host, form, opts.formWhy);
+    // Without a page's frame (a layer, floating or phone) Cru is its own dialog.
+    if (!host && !kid) { ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', 'Cru'); }
+    // Its own entrance only as a layer: a page's frame has its own.
+    if (!host && (form === 'float' || form === 'phone')) ov.classList.add('is-in');
+    ov.addEventListener('animationend', function (e) { if (e.target === ov) ov.classList.remove('is-in'); });
     ov.classList.toggle('quiet', S.voiceOff && !S.kid); quietButton();
-    if (S.kb) { ov.classList.add('kb'); var kbb = ov.querySelector('.cv-kbb'); if (kbb) { kbb.classList.add('on'); kbb.title = 'Back to voice'; } }
+    if (S.kb) { ov.classList.add('kb'); kbButton(); }
     if (S.kid) ov.classList.add('kid');
+    if (draft) { var inp0 = q('.crv-type'); inp0.value = draft; growType(inp0); }
     watchChatScroll(S);
+    watchField(S);
     ov.addEventListener('mouseenter', function () { if (S) clearTimeout(S.leaveTimer); });
     ov.addEventListener('mouseleave', function () { if (S) maybeLeave(); });
     ov.addEventListener('pointerdown', function () { if (S && S.how === 'hover') S.how = 'click'; });
-    q('.cv-close').onclick = close;
-    q('.cv-scr-x').onclick = function (e) { e.stopPropagation(); closeScreen(); };
-    q('.cv-fullx').onclick = function (e) { e.stopPropagation(); normalView(); };
-    q('.cv-scr-full').onclick = function (e) { e.stopPropagation(); fullView(); };
-    q('.cv-scr-min').onclick = function (e) { e.stopPropagation(); S.ov.classList.toggle('scr-min'); };
-    q('.cv-lock').onclick = function (e) { e.stopPropagation(); pinPad(); };
-    q('.cv-talk').onclick = function (e) { e.stopPropagation(); talkOverVideo(); };
-    q('.cv-fs').onclick = function (e) { e.stopPropagation(); kidFullscreen(); };
+    S.closeBtn.onclick = function (e) { e.stopPropagation(); close(); };
+    q('.crv-back').onclick = function (e) { e.stopPropagation(); close(); };
+    q('.crv-dockb').onclick = function (e) {
+      e.stopPropagation();
+      if (!S || !S.opts.onDock || this.getAttribute('aria-disabled') === 'true') return;
+      try { S.opts.onDock(S.form === 'dock' ? 'float' : 'dock'); } catch (x) { /* the page's own */ }
+    };
+    q('.crv-scr-x').onclick = function (e) { e.stopPropagation(); closeScreen(); };
+    q('.crv-fullx').onclick = function (e) { e.stopPropagation(); normalView(); };
+    q('.crv-scr-full').onclick = function (e) { e.stopPropagation(); fullView(); };
+    q('.crv-scr-min').onclick = function (e) { e.stopPropagation(); S.ov.classList.toggle('scr-min'); };
+    q('.crv-lock').onclick = function (e) { e.stopPropagation(); pinPad(); };
+    q('.crv-talk').onclick = function (e) { e.stopPropagation(); talkOverVideo(); };
+    q('.crv-fs').onclick = function (e) { e.stopPropagation(); kidFullscreen(); };
     // A tap on Yes or No is the signed-in owner answering: typed, so no voice check applies.
-    Array.prototype.forEach.call(ov.querySelectorAll('.cv-yn'), function (b) { b.onclick = function (e) { e.stopPropagation(); if (S && S.question) utter(b.getAttribute('data-yn'), true, true); }; });
-    var menuEl = q('.cv-menu'), closeMenu = function () { menuEl.hidden = true; };
-    // The admin icon: a tap shows what it means for a few seconds.
-    q('.cv-admin').onclick = function (e) { e.stopPropagation(); var a = q('.cv-admin'); a.classList.toggle('tip'); clearTimeout(S.tipTimer); if (a.classList.contains('tip')) S.tipTimer = setTimeout(function () { a.classList.remove('tip'); }, 3500); };
-    q('.cv-menub').onclick = function (e) { e.stopPropagation(); menuEl.hidden = !menuEl.hidden; };
-    ov.addEventListener('click', function (e) { if (!menuEl.hidden && !(e.target.closest && e.target.closest('.cv-mwrap'))) closeMenu(); });
-    q('.cv-chatb').onclick = function (e) { e.stopPropagation(); closeMenu(); chatView(!(S && S.chat)); };
+    Array.prototype.forEach.call(ov.querySelectorAll('.crv-yn'), function (b) { b.onclick = function (e) { e.stopPropagation(); if (S && S.question) utter(b.getAttribute('data-yn'), true, true); }; });
+    // The admin shield: a tap shows what it means for a few seconds.
+    var adm = q('.crv-admin');
+    adm.onclick = function (e) { e.stopPropagation(); adm.classList.toggle('is-tip'); clearTimeout(S.tipTimer); if (adm.classList.contains('is-tip')) S.tipTimer = setTimeout(function () { adm.classList.remove('is-tip'); }, 3500); };
+    adm.onkeydown = function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); adm.onclick(e); } };
+    q('.crv-menub').onclick = function (e) { e.stopPropagation(); moreMenu(this); };
+    q('.crv-chatb').onclick = function (e) { e.stopPropagation(); chatView(!(S && S.chat)); };
+    q('.crv-overb').onclick = function (e) { e.stopPropagation(); chatView(true); };
+    q('.crv-sleepb').onclick = function (e) { e.stopPropagation(); if (this.getAttribute('aria-disabled') !== 'true') stopListening(); };
+    // The rings (the disc) and the chat view's bars: the usage dialog, focus back to what opened it.
+    q('.crv-disc').onclick = q('.crv-ubars').onclick = function (e) {
+      e.stopPropagation();
+      try { if (S.opts.openUsage) { S.opts.openUsage(this); return; } } catch (x) { /* the meters below */ }
+      var m = document.getElementById('shl-meters'); if (m) m.click();
+    };
     // The owner scrolling Cru's words himself: they stop following the speech until the next reply.
-    ['wheel', 'touchstart', 'mousedown'].forEach(function (ev) { q('.cv-words').addEventListener(ev, function () { if (S) S.ownScroll = true; }, { passive: true }); });
-    q('.cv-type').addEventListener('input', function () { growType(this); });
-    q('.cv-send').onclick = function (e) { e.stopPropagation(); var inp = q('.cv-type'); var v = inp.value.trim(); if (S && (v || attReady())) { inp.value = ''; growType(inp); if (v) utter(v, true); else { inputMode(true); ask('', false, true); } inp.focus(); } };
+    ['wheel', 'touchstart', 'mousedown'].forEach(function (ev) { q('.crv-words').addEventListener(ev, function () { if (S) S.ownScroll = true; }, { passive: true }); });
+    q('.crv-type').addEventListener('input', function () { growType(this); draftSave(); });
+    q('.crv-send').onclick = function (e) {
+      e.stopPropagation();
+      // While a typed turn runs, Send is Stop: the turn is cancelled.
+      if (S && S.phase === 'think' && canCancel(S) && this.classList.contains('is-stop')) { cancelWords(); return; }
+      sendTyped();
+    };
     // Files for Cru (capability 'voice-attach'): the paperclip, a drop anywhere on Cru, a pasted picture.
-    q('.cv-attb').onclick = function (e) { e.stopPropagation(); q('.cv-file').click(); };
-    q('.cv-file').onchange = function () { var f = q('.cv-file'); attachFiles(f.files); f.value = ''; };
-    ov.addEventListener('dragover', function (e) { if (!S || S.kid) return; e.preventDefault(); e.stopPropagation(); ov.classList.add('drop'); });
-    ov.addEventListener('dragleave', function (e) { if (e.target === ov) ov.classList.remove('drop'); });
+    q('.crv-attb').onclick = function (e) { e.stopPropagation(); q('.crv-file').click(); };
+    q('.crv-file').onchange = function () { var f = q('.crv-file'); attachFiles(f.files); f.value = ''; };
+    ov.addEventListener('dragover', function (e) { if (!S || S.kid) return; e.preventDefault(); e.stopPropagation(); ov.classList.add('is-drop'); });
+    ov.addEventListener('dragleave', function (e) { if (e.target === ov) ov.classList.remove('is-drop'); });
     ov.addEventListener('drop', function (e) {
       if (!S || S.kid) return;
-      e.preventDefault(); e.stopPropagation(); ov.classList.remove('drop');
+      e.preventDefault(); e.stopPropagation(); ov.classList.remove('is-drop');
       var dt = e.dataTransfer;
       if (dt && dt.files && dt.files.length) { attachFiles(dt.files); return; }
       // A kanban card, a file row, a mindmap idea... dragged from Crundi: its reference ("[Kanban Task ID: …]").
       var t = dt && dt.getData('text/plain');
       if (t) addRef(t);
     });
-    q('.cv-type').addEventListener('paste', function (e) {
+    q('.crv-type').addEventListener('paste', function (e) {
       var items = (e.clipboardData && e.clipboardData.files) || [];
       if (items.length) { e.preventDefault(); attachFiles(items); }
     });
-    q('.cv-kbb').onclick = function (e) { e.stopPropagation(); if (S && S.kid) { kidMute(false, true); keyboard(!S.kb, false); return; } keyboard(!(S && S.kb), true); };
+    q('.crv-kbb').onclick = function (e) { e.stopPropagation(); if (S && S.kid) { kidMute(false, true); keyboard(!S.kb, false); return; } keyboard(true, true); };
+    q('.crv-voiceb').onclick = function (e) { e.stopPropagation(); if (S && S.kid) { keyboard(false, false); return; } keyboard(false, true); };
     // Kid mode: the microphone off (Cru still talks, taps and games still work); tap again to listen.
-    q('.cv-mute').onclick = function (e) { e.stopPropagation(); if (S) kidMute(!S.muted); };
-    q('.cv-quiet').onclick = function (e) { e.stopPropagation(); q('.cv-menu').hidden = true; if (S) voiceOff(!S.voiceOff); };
-    q('.cv-more').onclick = function (e) { e.stopPropagation(); loadChat(true); };
-    q('.cv-msgs').onclick = function (e) { var d = e.target && e.target.closest && e.target.closest('.cv-drop'); if (d) { e.stopPropagation(); dropTapped(d.getAttribute('data-drop')); return; } var b = e.target && e.target.closest && e.target.closest('.cv-say'); if (!b) return; e.stopPropagation(); sayAgain(Number(b.getAttribute('data-say'))); };
+    q('.crv-mute').onclick = function (e) { e.stopPropagation(); if (S) kidMute(!S.muted); };
+    q('.crv-more').onclick = function (e) { e.stopPropagation(); loadChat(true); };
+    q('.crv-detail').onclick = function (e) { var b = e.target && e.target.closest ? e.target.closest('[data-dt]') : null; if (!b || !S) return; e.stopPropagation(); S.detailOpen = !S.detailOpen; S.ownScroll = true; render(); };
+    q('.crv-msgs').onclick = function (e) {
+      var t = e.target && e.target.closest ? e.target : null;
+      if (!t) return;
+      var yn = t.closest('[data-yn]'); if (yn) { e.stopPropagation(); if (S && S.question) utter(yn.getAttribute('data-yn'), true, true); return; }
+      var d = t.closest('.crv-drop'); if (d) { e.stopPropagation(); dropTapped(d.getAttribute('data-drop')); return; }
+      // Opening or folding a turn's workings (or a step's result) leaves the conversation where it is.
+      var dt = t.closest('[data-dt]'); if (dt) { e.stopPropagation(); var dk = dt.getAttribute('data-dt'); S.openD[dk] = !S.openD[dk]; keepScroll(); return; }
+      var w = t.closest('.crv-wk__h'); if (w) { e.stopPropagation(); var k = w.getAttribute('data-wk'); S.openW[k] = !S.openW[k]; keepScroll(); return; }
+      var st = t.closest('.crv-wk__s'); if (st) { e.stopPropagation(); var sk = st.getAttribute('data-step'); S.openStep[sk] = !S.openStep[sk]; keepScroll(); return; }
+      var b = t.closest('.crv-say'); if (!b) return;
+      e.stopPropagation(); sayAgain(Number(b.getAttribute('data-say')));
+    };
     // The view the owner chose last time, on this device: the chat view unless he
     // went back to the voice view (the default since 10 Nov). Kid mode keeps its own screen.
     if (chatPref() && !S.kid) setTimeout(function () { if (S) chatView(true); }, 0);
+    else if (S.form === 'dock' && !S.kid) setTimeout(function () { if (S && !S.msgs) loadChat(false); }, 0);
     setUnread(unread);
-    // Compact asks first: a small question under the top row, Compact or Cancel.
-    q('.cv-cmp').onclick = function (e) {
-      e.stopPropagation();
-      closeMenu();
-      if (!S) return;
-      var box = q('.cv-confirm');
-      box.hidden = !box.hidden;
-    };
-    q('.cv-confirm .no').onclick = function (e) { e.stopPropagation(); q('.cv-confirm').hidden = true; };
-    q('.cv-confirm .yes').onclick = function (e) {
+    q('.crv-confirm .no').onclick = function (e) { e.stopPropagation(); q('.crv-confirm').hidden = true; };
+    q('.crv-confirm .yes').onclick = function (e) {
       e.stopPropagation();
       if (!S) return;
-      q('.cv-confirm').hidden = true;
+      q('.crv-confirm').hidden = true;
       S.notice = 'Compacting the conversation…'; render();
       post('/api/voice/compact').then(function (r) {
         if (!S) return;
@@ -699,49 +683,178 @@
         render();
       }, function () { if (S) { S.notice = 'Not compacted'; render(); } });
     };
-    q('.cv-cx').onclick = function (e) { e.stopPropagation(); cancelWords(); };
-    q('.cv-mic').onclick = tapMic;
-    // Keys go to the voice screen first while it is open (window, capture):
-    // Enter sends what was typed, Escape closes, and the page's own shortcuts
-    // don't fire underneath.
+    q('.crv-cx').onclick = function (e) { e.stopPropagation(); cancelWords(); };
+    micControls(q('.crv-mic'));
+    // Keys go to Cru first while it is open (window, capture): Enter sends what was typed, Escape closes
+    // (docked: gives the keys back to the workbench), and the page's own shortcuts don't fire underneath.
     S.onKey = function (e) {
       if (!S) return;
       // Kid mode: no key does anything but typing the PIN.
       if (S.kid) {
-        if (e.target && e.target.classList && e.target.classList.contains('cv-pin-in')) { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); pinTry(); } return; }
+        if (e.target && e.target.classList && e.target.classList.contains('crv-pin-in')) { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); pinTry(); } return; }
         e.stopPropagation(); e.preventDefault(); return;
       }
-      // Docked beside the page (a wide screen), keys elsewhere are the page's.
-      var docked = window.innerWidth >= 900, inside = S.ov.contains(e.target);
-      if (docked && !inside) return;
-      if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); close(); return; }
-      var inp = S.ov.querySelector('.cv-type');
+      // Beside the page (floating or docked), keys elsewhere are the page's; the phone's Cru is the whole screen.
+      var inside = S.ov.contains(e.target);
+      // Floating, Esc closes Cru wherever focus is, unless the page is being typed in (its field keeps its own Esc).
+      var t = e.target, typing = t && t !== document.body && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || ''));
+      var escAnywhere = e.key === 'Escape' && S.form === 'float' && !inside && !typing && !(t && t.closest && t.closest('[role="dialog"],[role="menu"],.ds-menu,.ds-sheet'));
+      if (S.form !== 'phone' && !inside && !escAnywhere) return;
+      if (e.key === 'Escape') {
+        // The topmost layer only: an open menu, or a sheet over Cru (the usage sheet its rings opened, on the phone), closes first (the shared script has it).
+        if ((S.menuEl && !S.menuEl.hidden) || document.querySelector('.ds-sheet.is-open')) return;
+        e.stopPropagation(); e.preventDefault();
+        // Docked: the column stays and the keys go back to the workbench (where focus was before Cru took it).
+        if (S.form === 'dock') { focusBack(S, true); return; }
+        close(); return;
+      }
+      var inp = S.ov.querySelector('.crv-type');
       if (e.target === inp) {
         e.stopPropagation(); S.quietSince = Date.now();
         // Enter sends; Shift+Enter is a new line (the box keeps lines: a drawer's marks come in several).
-        if (e.key === 'Enter' && !e.shiftKey && (inp.value.trim() || attReady())) { e.preventDefault(); var t = inp.value.trim(); inp.value = ''; growType(inp); if (t) utter(t, true); else { inputMode(true); ask('', false, true); } }
-      } else if (S.ov.contains(e.target) || e.target === document.body) e.stopPropagation();
+        if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && (inp.value.trim() || attReady())) { e.preventDefault(); sendTyped(); }
+      } else if (inside || e.target === document.body) e.stopPropagation();
     };
     window.addEventListener('keydown', S.onKey, true);
     S.onMsg = onFrameMessage;
     window.addEventListener('message', S.onMsg);
+    // A new usage sample (the page's 'crundi-usage'): the rings are drawn again then, never on a clock.
+    S.onUsage = function () { if (S) refreshData(); };
+    window.addEventListener('crundi-usage', S.onUsage);
+    // The network back: the answer being waited on is asked for again (resendTurn), in case its response was lost.
+    S.onOnline = function () { resendTurn(); };
+    window.addEventListener('online', S.onOnline);
     if (S.kid) kidSetup();
     loadScreen();
-    S.logo = new Image(); S.logo.src = LOGO;
     refreshData();
-    S.timer = setInterval(function () { refreshData(); tick(); }, 1000);
-    S.raf = requestAnimationFrame(frame);
+    arm();
     keepAwake();
+    render();
     start();
+    focusIn(S);
+  }
+  /**
+   * Floating and phone Cru are dialogs: focus goes into them when opened by a click, a key or push to talk (the
+   * field when typing, else the mic). Opened by hovering, focus stays where it is (the pointer only passed by).
+   */
+  function focusIn(s) {
+    if (!s || s.kid || s.form === 'dock' || s.how === 'hover') return;
+    setTimeout(function () {
+      if (S !== s || s.ov.contains(document.activeElement)) return;
+      var t = s.ov.querySelector(s.kb ? '.crv-type' : '.crv-mic');
+      try { if (t) t.focus({ preventScroll: true }); } catch (e) { /* gone */ }
+    }, 0);
+  }
+  /** Cru closed (or the keys given back, docked): focus back where it was, else on the mark, if it was in Cru. */
+  function focusBack(s, wasIn) {
+    if (!wasIn) return;
+    var a = s.opts && s.opts.anchor, back = s.focusBack;
+    var ok = function (e) { return e && e.isConnected && !s.ov.contains(e) && e.focus; };
+    // Docked, the workbench: the page's own hook (opts.focusWorkbench) if it has one, else where focus was if that was
+    // not the mark, else focus simply leaves Cru.
+    if (s.form === 'dock' && s.opts.focusWorkbench) { try { if (s.opts.focusWorkbench() !== false) return; } catch (e) { /* the page's own */ } }
+    var t = s.form === 'dock' ? (ok(back) && back !== a ? back : null) : (ok(back) ? back : ok(a) ? a : null);
+    try { if (t) t.focus({ preventScroll: true }); else if (document.activeElement && s.ov.contains(document.activeElement)) document.activeElement.blur(); } catch (e) { /* gone */ }
+  }
+
+  /** The conversation drawn again where the owner is reading it (not taken to its end). */
+  function keepScroll() {
+    var box = S.ov.querySelector('.crv-chat'), top = box.scrollTop;
+    S.chatStick = false; renderChat(false); box.scrollTop = top;
+  }
+
+  /** What was typed goes: sent as a turn (or the attachments alone), the field and the draft emptied. */
+  function sendTyped() {
+    if (!S) return;
+    var inp = S.ov.querySelector('.crv-type');
+    var v = inp.value.trim();
+    if (!(v || attReady())) return;
+    inp.value = ''; growType(inp); if (!S.kid) draftPut('');
+    if (v) utter(v, true); else { inputMode(true); ask('', false, true); }
+    try { inp.focus(); } catch (e) { /* gone */ }
+  }
+
+  /** Stop listening (the bottom bar): the mic sleeps until "Hey Cru" or a tap on the mic. */
+  function stopListening() {
+    if (!S || S.kb || S.kid || S.micOff) return;
+    if (S.phase === 'speak') stopSpeaking(S);
+    S.phase = 'ended'; S.heard = ''; sleepMic(); render();
+  }
+
+  // ─── The mic: a tap (wake, interrupt, listen again) or held (listen while held, release sends, slide off cancels) ───
+  var HOLD_MS = 350, HOLD_CANCEL_PX = 80;
+  function micControls(mic) {
+    var h = null;
+    var end = function (e, cancelled) {
+      if (!h || (e && e.pointerId !== h.id)) return;
+      var was = h; h = null;
+      clearTimeout(was.timer);
+      mic.classList.remove('is-press', 'is-hold');
+      try { mic.releasePointerCapture(was.id); } catch (x) { /* gone */ }
+      holdWords('');
+      if (!S) return;
+      if (!was.on) { if (!cancelled) tapMic(); return; }
+      holdEnd(cancelled || was.off);
+    };
+    mic.addEventListener('pointerdown', function (e) {
+      if (!S || (e.button !== undefined && e.button !== 0)) return;
+      e.preventDefault();
+      h = { id: e.pointerId, x: e.clientX, y: e.clientY, on: false, off: false };
+      try { mic.setPointerCapture(e.pointerId); } catch (x) { /* fine */ }
+      mic.classList.add('is-press');
+      // Kid mode and keyboard mode: a tap only.
+      if (S.kid || S.kb) return;
+      h.timer = setTimeout(function () { if (h && S) { h.on = true; mic.classList.add('is-hold'); holdStart(); holdWords('held'); } }, HOLD_MS);
+    });
+    mic.addEventListener('pointermove', function (e) {
+      if (!h || e.pointerId !== h.id || !h.on) return;
+      h.off = Math.hypot(e.clientX - h.x, e.clientY - h.y) > HOLD_CANCEL_PX;
+      mic.classList.toggle('is-hold', !h.off);
+      holdWords(h.off ? 'cancel' : 'held');
+    });
+    mic.addEventListener('pointerup', function (e) { end(e, false); });
+    mic.addEventListener('pointercancel', function (e) { end(e, true); });
+    mic.addEventListener('lostpointercapture', function (e) { if (h && e.pointerId === h.id) end(e, !h.on); });
+    // The keyboard: Enter or Space is a tap.
+    mic.addEventListener('click', function (e) { if (e.detail === 0) tapMic(); });
+    mic.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  }
+  /** While the mic is held, the hint line says what letting go does (the phone's words); '' puts the hint back. */
+  var HOLD_WORDS = { held: 'Listening while held: let go to send, slide away to cancel', cancel: 'Let go to cancel' };
+  function holdWords(k) {
+    if (!S) return;
+    var hint = S.ov.querySelector('.crv-hint'), w = S.ov.querySelector('.crv-hint__w'), hw = S.ov.querySelector('.crv-hint__hold');
+    if (!hint || !w || !hw) return;
+    var t = HOLD_WORDS[k] || '';
+    if (hw.textContent !== t) hw.textContent = t;
+    hw.hidden = !t; w.hidden = !!t;
+    hw.classList.toggle('is-cancel', k === 'cancel');
+    hint.classList.toggle('is-hold', !!t);
+  }
+  /** Held past 350 ms: listening while held, as push to talk (the chat composer's gesture and numbers). */
+  function holdStart() {
+    if (!S) return;
+    S.reportOnly = false; S.reportCloseAt = 0; S.how = 'click';
+    if (S.phase === 'speak') bargeIn();
+    if (S.micOff) wakeMic();
+    else if (S.phase === 'ended' && !S.notice) { S.phase = 'listen'; S.quietSince = Date.now(); }
+    S.ptt = true; S.pttSent = false;
+    render();
+  }
+  /** Let go: what was heard is sent now; slid off the mic first, it is dropped. */
+  function holdEnd(cancelled) {
+    if (!S) return;
+    if (cancelled) { S.ptt = false; if (S.heard && (S.phase === 'listen' || S.phase === 'start')) takeBack(false); render(); return; }
+    pttRelease();
   }
 
   /** Opened by hovering: close again once the pointer has gone, unless the owner is talking or it is busy. */
   function maybeLeave() {
-    if (!S || S.how !== 'hover') return;
+    if (!S || S.how !== 'hover' || S.form !== 'float') return;
     clearTimeout(S.leaveTimer);
     S.leaveTimer = setTimeout(function () {
       if (!S || S.how !== 'hover') return;
-      var busy = S.phase === 'think' || S.phase === 'speak' || S.heard || S.ov.querySelector('.cv-type').value;
+      var busy = S.phase === 'think' || S.phase === 'speak' || S.heard || S.ov.querySelector('.crv-type').value;
       if (!busy) close();
     }, 700);
   }
@@ -759,32 +872,50 @@
 
   /** The screen stays on while voice is open (Screen Wake Lock), and again after the page comes back. */
   function keepAwake() {
-    if (!S || !navigator.wakeLock || !navigator.wakeLock.request) return;
-    navigator.wakeLock.request('screen').then(function (l) { if (S) S.wake = l; else l.release(); }).catch(function () { /* not allowed here */ });
-    if (!S.onVis) { S.onVis = function () { if (S && document.visibilityState === 'visible' && (!S.wake || S.wake.released)) keepAwake(); }; document.addEventListener('visibilitychange', S.onVis); }
+    if (!S) return;
+    // The screen kept on where the browser can; the page shown again is watched everywhere (the field and a lost
+    // answer pick up then, with or without a wake lock).
+    if (navigator.wakeLock && navigator.wakeLock.request) navigator.wakeLock.request('screen').then(function (l) { if (S) S.wake = l; else l.release(); }).catch(function () { /* not allowed here */ });
+    if (!S.onVis) {
+      S.onVis = function () {
+        if (!S) return;
+        if (document.visibilityState === 'visible') { if (!S.wake || S.wake.released) keepAwake(); kick(); resendTurn(); }
+      };
+      document.addEventListener('visibilitychange', S.onVis);
+    }
   }
 
   function close(force) {
     if (!S) return;
     if (S.kid && force !== 'kid-exit') return;
     var s = S; S = null;
-    announce('crundi-voice-close', {});
+    var wasIn = s.ov.contains(document.activeElement) || document.activeElement === document.body || !document.activeElement;
+    announce('crundi-voice-close', { form: s.kid ? 'kid' : s.form });
+    if (s.host) { delete s.host.dataset.screen; delete s.host.dataset.form; delete s.host.dataset.why; }
+    if (s.onUsage) window.removeEventListener('crundi-usage', s.onUsage);
+    if (s.onOnline) window.removeEventListener('online', s.onOnline);
     try { if (s.wake) s.wake.release(); } catch (e) { /* gone */ }
     if (s.onVis) document.removeEventListener('visibilitychange', s.onVis);
-    cancelAnimationFrame(s.raf); clearInterval(s.timer);
+    cancelAnimationFrame(s.raf); s.raf = 0; clearTimeout(s.timer);
     window.removeEventListener('keydown', s.onKey, true);
     if (s.onMsg) window.removeEventListener('message', s.onMsg);
     if (s.onFs) document.removeEventListener('fullscreenchange', s.onFs);
     stopSpeaking(s);
-    clearTimeout(s.releaseTimer);
+    clearTimeout(s.releaseTimer); clearTimeout(s.thinkTimer); clearTimeout(s.quietTimer); clearTimeout(s.leaveTimer); clearTimeout(s.tipTimer); clearTimeout(s.pinTimer); if (s.req) clearTimeout(s.req.lostTimer);
     try { if (s.loop) s.loop.close(); } catch (e) { /* gone */ }
     try { if (s.ws) { s.ws.send(JSON.stringify({ type: 'stop' })); s.ws.close(); } } catch (e) { /* gone */ }
     try { if (s.proc) s.proc.disconnect(); if (s.stream) s.stream.getTracks().forEach(function (t) { t.stop(); }); if (s.ctx) s.ctx.close(); } catch (e) { /* gone */ }
     var vvp = window.visualViewport;
     if (s.onVv && vvp) { vvp.removeEventListener('resize', s.onVv); vvp.removeEventListener('scroll', s.onVv); }
     if (s.chatRo) s.chatRo.disconnect();
+    if (s.fieldIo) s.fieldIo.disconnect();
+    if (s.fieldRo) s.fieldRo.disconnect();
+    if (s.onRm && RM) { try { RM.removeEventListener('change', s.onRm); } catch (e) { /* old */ } }
+    // The menu or sheet was moved to <body> by the shared script: it goes with Cru.
+    if (s.menuEl) { try { if (!s.menuEl.hidden && window.CrundiDS) { if (s.menuSheet) window.CrundiDS.closeSheet(); else window.CrundiDS.closeMenu(); } } catch (e) { /* closed */ } s.menuEl.remove(); }
     s.ov.remove();
-    liveMark();
+    if (s.opts.onClose) { try { s.opts.onClose(); } catch (e) { /* the page's own */ } }
+    focusBack(s, wasIn);
   }
 
   /**
@@ -796,7 +927,7 @@
    * it shorter rather than covering its bottom.
    */
   function watchChatScroll(s) {
-    var ov = s.ov, box = ov.querySelector('.cv-chat');
+    var ov = s.ov, box = ov.querySelector('.crv-chat');
     s.chatStick = true; s.chatH = 0;
     var toBottom = function () { box.scrollTop = box.scrollHeight; };
     box.addEventListener('scroll', function () {
@@ -822,10 +953,11 @@
     if (!vv || s.kid) return;
     s.onVv = function () {
       if (S !== s) return;
-      if (window.matchMedia('(max-width: 899px)').matches) {
+      // The phone layer (no host of the page's): fitted to what the keyboard leaves.
+      if (s.form === 'phone' && !s.host) {
         ov.style.bottom = 'auto'; ov.style.top = Math.round(vv.offsetTop) + 'px'; ov.style.height = Math.round(vv.height) + 'px';
       } else if (ov.style.height) { ov.style.bottom = ''; ov.style.top = ''; ov.style.height = ''; }
-      if (s.chat && s.chatStick) toBottom();
+      if (chatOn() && s.chatStick) toBottom();
     };
     vv.addEventListener('resize', s.onVv); vv.addEventListener('scroll', s.onVv);
     s.onVv();
@@ -835,18 +967,18 @@
   function api(path, init) { return S.opts.apiFetch(path, init).then(function (r) { return r.json().catch(function () { return { ok: false, error: 'HTTP ' + r.status }; }); }); }
   function post(path, body) { return api(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }); }
 
+  /**
+   * The page's projects (cells) and usage, read again: on opening, on each change of Cru's state, and when the
+   * page says they changed (CrundiVoice.refresh). The field is drawn again only when what it shows changed.
+   */
   function refreshData() {
     if (!S) return;
-    try { S.cells = (S.opts.cells ? S.opts.cells() : []).slice(0, 12); } catch (e) { S.cells = []; }
-    try { S.usage = S.opts.usage ? (S.opts.usage() || {}) : {}; } catch (e) { S.usage = {}; }
-    var leg = S.ov.querySelector('.cv-leg'), u = S.usage, sp = S.settings && S.settings.spend;
-    var items = [];
-    if (u.week != null) items.push([C.hover, 'wk ' + Math.round(u.week * 100) + '%']);
-    if (u.five != null) items.push([C.sky, '5h ' + Math.round(u.five * 100) + '%']);
-    // The Claude API's spend means nothing while Cru answers through Claude Code.
-    if (sp && (S.settings.brain || 'api') === 'api') items.push([C.ask, 'Claude $' + (sp.claudeUsd || 0).toFixed(2) + ' / $' + S.settings.monthlyLimitUsd]);
-    if (sp) { items.push([C.green, 'Deepgram $' + (sp.deepgramUsd || 0).toFixed(2) + ' / $' + (S.settings.deepgramLimitUsd || 200)]); }
-    leg.innerHTML = items.map(function (i) { return '<span style="color:' + i[0] + '">' + esc(i[1]) + '</span>'; }).join('');
+    var cells, usage;
+    try { cells = (S.opts.cells ? S.opts.cells() : []).slice(0, 12); } catch (e) { cells = []; }
+    try { usage = S.opts.usage ? (S.opts.usage() || null) : null; } catch (e) { usage = null; }
+    var ck = JSON.stringify(cells), uk = JSON.stringify(usage) + '|' + Math.floor(Date.now() / 60000);
+    if (ck !== S.cellsKey) { S.cellsKey = ck; S.cells = cells; layoutCells(); }
+    if (uk !== S.usageKey) { S.usageKey = uk; S.usage = usage; drawRings(); }
   }
 
   function start() {
@@ -858,7 +990,8 @@
       // The Claude Code brain needs no key: it runs on the subscription.
       if (!s.anthropicKeySet && s.brain !== 'claude-code') { block('There is no Claude API key on the server yet. Add one in Settings, Voice assistant.'); return; }
       // Keyboard mode when voice can't work here, or when the owner chose it last time on this device.
-      if (!voiceUsable(s) || (kbPref() && !S.kid)) keyboard(true, false); else openMic();
+      // (Text typed and not sent, the draft, opens in keyboard mode too.)
+      if (!voiceUsable(s) || (S.kb && !S.kid)) keyboard(true, false); else openMic();
       if (S.kid) setTimeout(function () { if (S && S.kid && !S.greeted) { S.greeted = true; ask('[Your friend is here: the kid screen just opened, fresh: whatever was on it before (a game, a drawing, a video) is over. Say hello.]', false, true, true); } }, 900);
     }).catch(function (e) { block(e.message || 'Could not reach the server'); });
   }
@@ -869,6 +1002,7 @@
   function openMic() {
     navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }).then(function (stream) {
       // Closed, or switched to typing (or muted) while the microphone was starting: let it go at once.
+      if (S) S.needsMic = false;
       if (!S || S.kb || S.muted) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
       S.stream = stream;
       // The context Cru already plays in, if it is open (keyboard mode, the kid mute, a retry): one context, one output chain.
@@ -895,6 +1029,8 @@
         if (S.vad) S.vad.push(out); else if (!S.vadAsked) { S.vadAsked = true; var s0 = S; loadVad().then(function (W) { if (W && S === s0) s0.vad = createVad(W); }); }
         // What is drawn moves only for speech (10 Nov: it moved with the room's noise); the gates still get the raw level.
         S.micShown = shownLevel(S.vad, S.vadAsked && !S.vad && vadWeights === null, level, Date.now(), S);
+        // Speech: the field and the mic's rings move (one frame loop, which stops once the level is flat again).
+        if (S.micShown >= LEVEL_FLOOR && !S.raf) kick();
         var nowMs = Date.now(); if (level >= (S.micPeak || 0) || nowMs - (S.micPeakAt || 0) > 2000) { S.micPeak = level; S.micPeakAt = nowMs; }
         if (S.live) {
           if (S.held) {
@@ -921,7 +1057,12 @@
         // No notice line (statuses take no space, the owner, 11 Nov): the blob turns amber and the word says Offline.
         S.wsLost = true; render();
       };
-    }).catch(function () { if (!S) return; keyboard(true, false); S.notice = 'The microphone is not allowed here, so it is keyboard mode. Allow the microphone for this site to talk.'; render(); });
+    }).catch(function () {
+      if (!S) return;
+      // The real state (as the phone's needsMic): Unavailable in the header and the mic shown unavailable; typing works meanwhile.
+      S.needsMic = true; keyboard(true, false);
+      S.notice = 'The microphone is not allowed here. Allow it for this site to talk; typing works meanwhile.'; render();
+    });
   }
 
   // ─── Keyboard mode: Cru without the microphone (and without Deepgram) ───
@@ -932,7 +1073,7 @@
     if (!S || !!S.muted === !!on) return;
     S.muted = !!on;
     S.ov.classList.toggle('muted', S.muted);
-    var b = S.ov.querySelector('.cv-mute'); if (b) { b.title = S.muted ? 'Turn the microphone back on' : 'Mute the microphone'; b.setAttribute('aria-label', b.title); }
+    var b = S.ov.querySelector('.crv-mute'); if (b) { b.title = S.muted ? 'Turn the microphone back on' : 'Mute the microphone'; b.setAttribute('aria-label', b.title); }
     if (quiet) { render(); return; }
     if (S.muted) {
       if (!S.kb) {
@@ -950,8 +1091,8 @@
     if (chosen) { try { localStorage.setItem(KB_KEY, on ? '1' : '0'); } catch (e) { /* private mode */ } }
     S.kb = !!on;
     S.ov.classList.toggle('kb', S.kb);
-    var b = S.ov.querySelector('.cv-kbb'); if (b) { b.classList.toggle('on', S.kb); b.title = S.kb ? 'Back to voice' : 'Keyboard mode: type to Cru, no microphone'; }
-    var input = S.ov.querySelector('.cv-type');
+    kbButton();
+    var input = S.ov.querySelector('.crv-type');
     if (S.kb) {
       stopMic();
       // Cru still talks back: the speakers need their own audio context.
@@ -984,7 +1125,9 @@
    * the server's device check (voice/device.js) reads that.
    */
   function turnWhere() {
-    var w = 'web' + (S.opts.host ? ' (' + S.opts.host + ')' : '');
+    // The server's name: opts.serverHost (the shell's), opts.host when it is a string (an older page's), else where this page is.
+    var addr = typeof S.opts.serverHost === 'string' ? S.opts.serverHost : typeof S.opts.host === 'string' ? S.opts.host : location.host;
+    var w = 'web' + (addr ? ' (' + addr + ')' : '');
     var ui = '';
     try { ui = S.opts.uiWhere ? String(S.opts.uiWhere() || '') : ''; } catch (e) { ui = ''; }
     return ui ? (w + ', ' + ui).slice(0, 200) : w;
@@ -999,7 +1142,7 @@
 
   function heard(e) {
     if (!S) return;
-    if (e.type === 'ready') { S.wsLost = false; S.live = !!e.echoFilter; if (S.phase === 'start') { tone('listen'); S.phase = 'listen'; S.quietSince = Date.now(); if (S.reports.length) { var q = S.reports.shift(); tell(q.speak, q.show, q.media); } } }
+    if (e.type === 'ready') { if (S.wsLost) resendTurn(); S.wsLost = false; S.live = !!e.echoFilter; if (S.phase === 'start') { tone('listen'); S.phase = 'listen'; S.quietSince = Date.now(); if (S.reports.length) { var q = S.reports.shift(); tell(q.speak, q.show, q.media); } } }
     else if (e.type === 'update') { sayUpdate(e); return; }
     else if (e.type === 'report') { if (e.kid && typeof e.expressivity === 'number') S.nextExpr = e.expressivity; tell(e.speak || '', e.show || '', e.media); }
     // Cru changed the live screen; kid mode switched; a command for the game on screen.
@@ -1080,16 +1223,24 @@
   var REPORT_LINGER_MS = 8000;
   var CHAT_KEY = 'crundi_cru_chat_view';
   /** A speaking head in profile, sound coming from its mouth (the owner's drawing): tap to hear a reply; it is also the Speaking sign. */
-  var SPEAKER_SVG = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-4.4C2.2 15.2 1.5 13 1.5 11 1.5 6.6 4.9 3.5 9 3.5c3.6 0 5.8 2.5 6 5.5l1.5 3-1.5.5v2c0 .8-.6 1.5-1.5 1.5h-2V21"/><path class="w1" d="M18.5 10.5a4 4 0 0 1 0 5"/><path class="w2" d="M21 8.5a7 7 0 0 1 0 9"/></svg>';
+  // speaking-head from the one set; a page whose set does not have it yet (an older one) gets the same drawing.
+  var SPEAKER_SVG = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21v-4.4C2.2 15.2 1.5 13 1.5 11 1.5 6.6 4.9 3.5 9 3.5c3.6 0 5.8 2.5 6 5.5l1.5 3-1.5.5v2c0 .8-.6 1.5-1.5 1.5h-2V21"/><path d="M18.5 10.5a4 4 0 0 1 0 5"/><path d="M21 8.5a7 7 0 0 1 0 9"/></svg>';
+  function speakerIcon() { return icon('speaking-head') || SPEAKER_SVG; }
   function chatPref() { try { return localStorage.getItem(CHAT_KEY) !== '0'; } catch (e) { return true; } }
+  /** The chat view on or off (floating and phone; docked, the conversation always shows). Kept on this device. */
   function chatView(on) {
     if (!S) return;
     S.chat = !!on;
     try { localStorage.setItem(CHAT_KEY, on ? '1' : '0'); } catch (e) { /* private mode */ }
     S.ov.classList.toggle('chat', S.chat);
-    var b = S.ov.querySelector('.cv-chatb'); if (b) { b.classList.toggle('on', S.chat); b.title = S.chat ? 'Back to the voice view' : 'Chat view: the whole conversation as messages'; var bl = b.querySelector('span'); if (bl) bl.textContent = S.chat ? 'Voice view' : 'Chat view'; }
-    if (S.chat && !S.msgs) loadChat(false); else if (S.chat && unread) loadChat(false); else renderChat(true);
-    if (S.chat) markSeen(); else setUnread(unread);
+    var b = S.ov.querySelector('.crv-chatb');
+    if (b) { b.setAttribute('aria-pressed', S.chat ? 'true' : 'false'); b.classList.toggle('is-on', S.chat); b.title = S.chat ? 'Back to the voice view' : 'Chat view'; }
+    if (chatOn() && (!S.msgs || unread)) loadChat(false); else renderChat(true);
+    if (chatOn()) markSeen(); else setUnread(unread);
+    layoutCells();
+    render();
+    // The voice view's field back in view: it draws its present state (the chat view has no field, D10).
+    kick();
   }
   function loadChat(older) {
     if (!S) return;
@@ -1106,13 +1257,16 @@
       renderChat(!older);
     });
   }
-  /** A turn from the history with lines said during it (say_now): his words, each line, then the answer, each its own message. */
+  /**
+   * A turn from the history with lines said during it (say_now): his words, each line, then the answer, each its
+   * own message. The turn's workings (an older server has none) stay with his words: they come right under them.
+   */
   function expandTurns(list) {
     var out = [];
     (list || []).forEach(function (t) {
       var ups = Array.isArray(t.updates) ? t.updates.filter(function (u) { return String(u || '').trim(); }) : [];
       if (!ups.length) { out.push(t); return; }
-      if (t.said) out.push({ at: t.at, said: t.said, speak: '', show: '', device: t.device });
+      if (t.said) out.push({ at: t.at, said: t.said, speak: '', show: '', device: t.device, workings: t.workings });
       ups.forEach(function (u) { out.push({ at: t.at, said: '', speak: String(u).trim(), show: '', report: t.report }); });
       out.push({ at: t.at, said: '', speak: t.speak || '', show: t.show || '', media: t.media, report: t.report });
     });
@@ -1124,7 +1278,7 @@
     if (!S || (!said && !speak && !show && !mm.length)) return;
     if (!S.msgs) S.msgs = [];
     S.msgs.push({ at: Date.now(), said: said || '', speak: speak || '', show: show || '', media: mm, live: true });
-    if (S.chat) renderChat(true);
+    if (chatOn()) renderChat(true);
   }
   /**
    * While Cru answers: what waits to be asked next (said or typed meanwhile),
@@ -1155,13 +1309,13 @@
   function replyMediaHtml(m, i, time) {
     var cards = m.media.filter(function (x) { return x.kind === 'card'; });
     var other = m.media.length > cards.length;
-    return '<div class="cv-mm">' + cards.map(function (c) {
-      return '<div class="cv-card">' + (c.title ? '<div class="cv-card-t">' + esc(c.title) + '</div>' : '') + blocksHtml(c.blocks) + '</div>';
-    }).join('') + (other ? '<div class="cv-mm-x" data-mi="' + i + '"></div>' : '') + (time ? '<time>' + esc(time) + '</time>' : '') + '</div>';
+    return '<div class="crv-mm">' + cards.map(function (c) {
+      return '<div class="crv-card">' + (c.title ? '<div class="crv-card-t">' + esc(c.title) + '</div>' : '') + blocksHtml(c.blocks) + '</div>';
+    }).join('') + (other ? '<div class="crv-mm-x" data-mi="' + i + '"></div>' : '') + (time ? '<time>' + esc(time) + '</time>' : '') + '</div>';
   }
   /** The chat panel's media node for a reply, made once per message (scrolling back and forth loads nothing twice). */
   function mountReplyMedia(list) {
-    Array.prototype.forEach.call(list.querySelectorAll('.cv-mm-x[data-mi]'), function (slot) {
+    Array.prototype.forEach.call(list.querySelectorAll('.crv-mm-x[data-mi]'), function (slot) {
       var m = S.msgs && S.msgs[Number(slot.getAttribute('data-mi'))];
       if (!m || !m.media) return;
       if (m._mediaNode === undefined) {
@@ -1177,41 +1331,61 @@
       else slot.textContent = 'This needs a newer page to show.';
     });
   }
+  /** A reply's words: the chat panel's Markdown when the page has it (as a Claude chat's), else plain. */
+  /** The voice view's detail as Markdown in its own scrolling block (plain lines kept when the page has no Markdown). */
+  function detailBody(t) { var h = replyHtml(t); return h.indexOf('<div class="crv-md">') === 0 ? h : '<div class="crv-md crv-md--plain">' + h + '</div>'; }
+  function replyHtml(t) {
+    try { if (window.CrundiChat && typeof window.CrundiChat.md === 'function') return '<div class="crv-md">' + window.CrundiChat.md(String(t || '')) + '</div>'; } catch (e) { /* plain below */ }
+    return esc(t);
+  }
   function renderChat(toEnd) {
-    if (!S || !S.chat) return;
-    var box = S.ov.querySelector('.cv-chat'), list = S.ov.querySelector('.cv-msgs');
-    var when = function (at) { var d = new Date(at); return d.toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); };
-    var h = '';
-    // Thinking and Speaking in the conversation, as other chat apps show them (the pill stays too):
-    // the speaking head by the reply being said moves, typing dots where the next reply will appear.
+    if (!S || !chatOn()) return;
+    var box = S.ov.querySelector('.crv-chat'), list = S.ov.querySelector('.crv-msgs');
+    var dayOf = function (at) { var d = new Date(at); return d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate(); };
+    var now = Date.now(), h = '', lastDay = '';
+    // Thinking and Speaking in the conversation, as other chat apps show them: the speaking head by the reply being
+    // said is on, typing dots where the next reply will appear.
     var sayingAt = speakingIndex(S.msgs || [], S.phase, S.lastSaid);
+    var req = S.req && !S.req.done && S.phase === 'think' ? S.req : null;
     (S.msgs || []).forEach(function (m, i) {
-      if (m.said) h += '<div class="cv-m me">' + saidHtml(m.said) + '<time>' + esc(when(m.at)) + '</time></div>';
-      // The speaking head outside the bubble, at its bottom right: says this reply aloud on a tap (a typed
-      // turn's reply is not said on its own), and moves while this reply is being said (tap again: stop).
-      if (m.speak || m.show) h += '<div class="cv-m cru' + (m.speak ? ' say' : '') + '">' + esc(m.speak || '') + (m.show ? '<span class="d">' + esc(m.show) + '</span>' : '') + '<time>' + esc(when(m.at)) + '</time>'
+      // A marker before the first message of each local day (the chat panel's own words, CrundiDS.dayLabel).
+      var day = dayOf(m.at);
+      if (day !== lastDay) { lastDay = day; var dl = window.CrundiDS && window.CrundiDS.dayLabel ? window.CrundiDS.dayLabel(m.at, now) : ''; if (dl) h += '<div class="crv-day">' + esc(dl) + '</div>'; }
+      if (m.said) h += '<div class="crv-m me">' + saidHtml(m.said) + '<time>' + esc(clock(m.at)) + '</time></div>';
+      // His turn's workings, right under his words: finished (from the answer or the history), or live while it runs.
+      if (m.said) {
+        if (req && m.key === req.id) h += workingsHtml(m.key, req.steps || [], 0, true);
+        else if (m.workings && m.workings.length) h += workingsHtml(m.key || ('t' + m.at + ':' + i), m.workings, m.at, false);
+      }
+      // The speaking head at the reply's right edge, on the line with its time: says this reply aloud on a tap (a
+      // typed turn's reply is not said on its own), and is on while this reply is being said (tap again: stop).
+      // The written detail (show) under the spoken reply: one folded row, opened in place (it can be very long).
+      var dk = 'd' + (m.key || (m.at + ':' + i)), dOpen = !m.speak || !!S.openD[dk];
+      if (m.speak || m.show) h += '<div class="crv-m cru">' + replyHtml(m.speak || '') + (m.show ? (m.speak ? detailRow(dk, m.show, dOpen) : '') + (dOpen ? '<div class="d">' + replyHtml(m.show) + '</div>' : '') : '') + '<div class="crv-meta"><time>' + esc(clock(m.at)) + '</time>'
         + (m.speak ? (i === sayingAt
-          ? '<button class="cv-say on" data-say="' + i + '" title="Cru is saying this: tap to stop" aria-label="Cru is saying this: tap to stop">'
-          : '<button class="cv-say" data-say="' + i + '" title="Say it aloud" aria-label="Say it aloud">') + SPEAKER_SVG + '</button>' : '') + '</div>';
+          ? '<button type="button" class="ds-ib ds-ib--row crv-say is-on" data-say="' + i + '" title="Cru is saying this: tap to stop" aria-label="Cru is saying this: tap to stop">'
+          : '<button type="button" class="ds-ib ds-ib--row crv-say" data-say="' + i + '" title="Say it aloud" aria-label="Say it aloud">') + speakerIcon() + '</button>' : '') + '</div></div>';
       // What the reply showed (pictures, players, files, frames, cards), under its words, as a Claude chat shows them.
-      if (m.media && m.media.length) h += replyMediaHtml(m, i, !(m.speak || m.show) ? when(m.at) : '');
+      if (m.media && m.media.length) h += replyMediaHtml(m, i, !(m.speak || m.show) ? clock(m.at) : '');
     });
     // Cru thinking, then what is queued for next, then the words being heard right now.
-    if (S.phase === 'think') h += '<div class="cv-m cru cv-typing" role="img" aria-label="Cru is thinking"><i></i><i></i><i></i></div>';
+    if (S.phase === 'think') h += '<div class="crv-typing" role="img" aria-label="Cru is thinking"><i></i><i></i><i></i></div>';
     var queued = queuedOf(S), hearing = hearingOf(S);
-    // Each faded bubble has its own X (the owner, 10 Nov): that phrase goes before it reaches Cru;
-    // the answer being worked on is not touched.
-    var DROP_SVG = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>';
-    if (queued) h += '<div class="cv-lw"><button class="cv-drop" data-drop="queued" title="Cancel this: it is not sent" aria-label="Cancel this message">' + DROP_SVG + '</button><div class="cv-m me live">' + esc(queued) + '<time>Queued: Cru answers it next</time></div></div>';
-    if (hearing) h += '<div class="cv-lw">' + (S.cancellable ? '<button class="cv-drop" data-drop="hearing" title="Cancel this: it is not sent" aria-label="Cancel this message">' + DROP_SVG + '</button>' : '') + '<div class="cv-m me live">' + esc(hearing) + '</div></div>';
-    // Rebuilt only when it changed: render() runs on every word heard, and a long history
-    // rebuilt each time starved the animation (the mic froze in the chat view).
+    // Each faded bubble has its own X (the owner, 10 Nov): that phrase goes before it reaches Cru; the answer
+    // being worked on is not touched.
+    var drop = function (which) { return '<button type="button" class="ds-ib ds-ib--row crv-drop" data-drop="' + which + '" title="Cancel this: it is not sent" aria-label="Cancel this message">' + icon('x') + '</button>'; };
+    if (queued) h += '<div class="crv-lw">' + drop('queued') + '<div class="crv-m me live">' + esc(queued) + '<time>Queued: Cru answers it next</time></div></div>';
+    if (hearing) h += '<div class="crv-lw">' + (S.cancellable ? drop('hearing') : '') + '<div class="crv-m me live">' + esc(hearing) + '</div></div>';
+    // What the voice view shows under the reply: a question's Yes and No, and a note (an error, "compacted").
+    if (S.question && S.phase !== 'think') h += '<div class="crv-yesno"><span class="crv-yesno__t">' + (S.kb ? 'Type yes or no' : 'Say yes or no') + '</span><button type="button" class="ds-btn ds-btn--sm" data-yn="Yes, go ahead.">Yes</button><button type="button" class="ds-btn ds-btn--sm" data-yn="No, don\'t.">No</button></div>';
+    if (S.notice) h += '<div class="crv-note">' + esc(S.notice) + '</div>';
+    // Rebuilt only when it changed: render() runs on every word heard.
     if (h === S.chatHtml && !toEnd) return;
     S.chatHtml = h;
     var nearEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
-    list.innerHTML = h || '<div style="text-align:center;color:' + C.muted + ';font-size:13px">No messages yet.</div>';
+    list.innerHTML = h || '<div class="crv-empty">No messages yet.</div>';
     mountReplyMedia(list);
-    S.ov.querySelector('.cv-more').hidden = !S.moreChat;
+    S.ov.querySelector('.crv-more').hidden = !S.moreChat;
     if (toEnd || nearEnd || S.chatStick) { box.scrollTop = box.scrollHeight; S.chatStick = true; }
   }
 
@@ -1240,6 +1414,7 @@
    * speaking, then the response arrives"): speech started, or words heard, within his pause (the
    * server's pauseMs, plus a margin), and no utterance since. Talking over Cru while it speaks is barge-in, not this.
    */
+  var HELD_MAX_MS = 8000;
   function talkingMs(s) { return Math.min(5000, Math.max(1000, Number(s && s.settings && s.settings.pauseMs) || 2000)) + 700; }
   function talking(s, now) { return !!(s && !s.kid && s.speechAt && (now || Date.now()) - s.speechAt < talkingMs(s)); }
   /** A sign he is speaking (Deepgram's speech started, his words): only while Cru listens or thinks. */
@@ -1287,7 +1462,8 @@
     S.speaking = false; S.saidUntil = Date.now(); S.unknownVoice = false;
     S.phase = 'think'; S.heard = S.pending || ''; S.quietSince = Date.now();
     resumeStream();
-    if (S.heldReply) { dropUpdQ(); whenQuiet(); render(); return; }
+    // The answer came while the line was said: it waits for him now, capped as every hold (HELD_MAX_MS from here).
+    if (S.heldReply) { if (!S.heldAt) S.heldAt = Date.now(); dropUpdQ(); whenQuiet(); render(); return; }
     var nx = S.updQ.shift();
     if (nx && !talking(S)) { sayLine(nx.id, nx.text); return; }
     if (nx) { ackUpdate(nx.id, 'shown'); dropUpdQ(); }
@@ -1305,8 +1481,13 @@
   function whenQuiet() {
     if (!S) return;
     clearTimeout(S.quietTimer); S.quietTimer = null;
-    if (talking(S)) { S.quietTimer = setTimeout(whenQuiet, Math.max(100, talkingMs(S) - (Date.now() - S.speechAt) + 50)); return; }
-    if (S.heldReply) { var f = S.heldReply; S.heldReply = null; f(); return; }
+    // An answer waits for him to finish, but not for ever: signs of speech with no words (noise, a cue heard back)
+    // would hold it, and the screen with it, on Thinking (18 Dec). Past HELD_MAX_MS it goes; his words, when they
+    // come, are asked next (or talk over it).
+    var heldLong = S.heldReply && S.heldAt && Date.now() - S.heldAt >= HELD_MAX_MS;
+    if (talking(S) && !heldLong) { S.quietTimer = setTimeout(whenQuiet, Math.max(100, Math.min(talkingMs(S) - (Date.now() - S.speechAt) + 50, S.heldReply && S.heldAt ? HELD_MAX_MS - (Date.now() - S.heldAt) + 10 : 1e9))); return; }
+    // (A hold that ends in another, the answer's own after a say_now line's, keeps its start: one cap for both.)
+    if (S.heldReply) { var f = S.heldReply; S.heldFrom = S.heldAt; S.heldReply = null; S.heldAt = 0; try { f(); } finally { if (S) S.heldFrom = 0; } return; }
     if (S.reports.length && canTell(S)) { var q = S.reports.shift(); tell(q.speak, q.show, q.media); }
   }
 
@@ -1357,11 +1538,15 @@
     S.lastTyped = typed;
     try { localStorage.setItem(TYPED_KEY, typed ? '1' : '0'); } catch (e) { /* private mode */ }
   }
+  /** Cru's voice off, as the "…" menu's switch shows it (drawn again if the menu is open). */
   function quietButton() {
-    var b = S && S.ov.querySelector('.cv-quiet'); if (!b) return;
-    b.title = S.voiceOff ? 'Cru\'s voice is muted: replies are text only' : 'Replies as text only, until turned back on';
-    var l = b.querySelector('span'); if (l) l.textContent = S.voiceOff ? 'Unmute Cru\'s voice' : 'Mute Cru\'s voice';
-    b.setAttribute('aria-checked', S.voiceOff ? 'true' : 'false');
+    if (S && S.menuEl && !S.menuEl.hidden) drawMenu();
+  }
+  /** Type to Cru, pressed while typing (the kid screen's big keyboard button shows it). */
+  function kbButton() {
+    var b = S && S.ov.querySelector('.crv-kbb'); if (!b) return;
+    b.setAttribute('aria-pressed', S.kb ? 'true' : 'false');
+    b.title = S.kb ? 'Back to voice' : 'Type to Cru';
   }
   /** The mute button: muted, Cru stops talking now and says nothing more (replies shown) until it is turned on again. */
   function voiceOff(on) {
@@ -1453,13 +1638,14 @@
   }
   function renderAtt() {
     if (!S) return;
-    var box = S.ov.querySelector('.cv-att'), list = S.att || [];
+    var box = S.ov.querySelector('.crv-att'), list = S.att || [];
     box.hidden = !list.length;
     box.innerHTML = list.map(function (a, i) {
-      return '<span class="cv-chip' + (a.up ? ' up' : '') + (a.bad ? ' bad' : '') + '" title="' + esc(a.bad || a.name) + '">' + (a.thumb ? '<img src="' + a.thumb + '" alt="">' : '') + '<span>' + esc(a.bad ? a.name + ': ' + a.bad : a.name) + '</span><button data-i="' + i + '" aria-label="Remove">\u00d7</button></span>';
+      return '<span class="crv-chip' + (a.up ? ' is-up' : '') + (a.bad ? ' is-bad' : '') + '" title="' + esc(a.bad || a.name) + '">' + (a.thumb ? '<img src="' + a.thumb + '" alt="">' : '') + '<span>' + esc(a.bad ? a.name + ': ' + a.bad : a.name) + '</span><button type="button" class="ds-ib" data-i="' + i + '" title="Remove" aria-label="Remove">' + icon('x') + '</button></span>';
     }).join('');
     Array.prototype.forEach.call(box.querySelectorAll('button'), function (b) { b.onclick = function (e) { e.stopPropagation(); S.att.splice(Number(b.getAttribute('data-i')), 1); renderAtt(); }; });
   }
+
   /** A message of the owner's in the chat view: attached files and dropped items as chips. */
   function saidHtml(t) {
     return String(t || '').split('\n').map(function (l) {
@@ -1493,16 +1679,41 @@
     var requestId = 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10), mine = null;
     if (!hidden && S.asked) { mine = { at: Date.now(), said: S.asked, speak: '', show: '', live: true, key: requestId }; (S.msgs = S.msgs || []).push(mine); if (S.chat) renderChat(true); }
     // What Cru says during this turn (say_now) comes on the socket for this request (sayUpdate).
-    var rq = S.req = { id: requestId, turn: turn, typed: !!typed, had: {}, shown: false }; S.updQ = [];
-    post('/api/voice/turn', { text: t, where: turnWhere(), page: S.opts.pageId || undefined, locked: false, typed: !!typed, attachments: att.attachments, refs: att.refs, requestId: requestId, sayNow: !S.kid }).then(function handle(r) {
+    var rq = S.req = { id: requestId, turn: turn, typed: !!typed, had: {}, shown: false, at: Date.now(), done: false, mine: mine }; S.updQ = [];
+    // The same request again gets the same turn's answer (voice/turns.js): sent again when the line comes back (resendTurn).
+    rq.body = { text: t, where: turnWhere(), page: S.opts.pageId || undefined, locked: false, typed: !!typed, attachments: att.attachments, refs: att.refs, requestId: requestId, sayNow: !S.kid };
+    // The network gone on the way (a phone changing networks, a tunnel restarting): the turn is held and asked for
+    // again (the same request: the same answer), a few times over NET_TRIES_MS and whenever the line comes back
+    // (resendTurn); only when that fails too is the error shown.
+    rq.fail = function (e) {
+      if (!S || rq.done || S.turn !== turn || S.phase !== 'think') return;
+      if (lostOnWay(e) && retryLost(rq)) return;
+      rq.done = true; settleWorkings(rq, null); S.notice = (e && e.message && !lostOnWay(e) ? e.message : '') || 'Could not reach the server'; afterSpeech(); render();
+    };
+    rq.handle = function handle(r) {
       if (!S) return;
-      // Cancelled: never said or shown as an error, just what it had already done; the message goes.
-      if (r && r.cancelled) { if (mine && S.msgs) { S.msgs = S.msgs.filter(function (m) { return m !== mine; }); renderChat(); } if (S.phase === 'listen' && !S.heard) { S.notice = cancelledNotice(r.acted); render(); } return; }
+      // The first answer settles the turn; a resend's copy of it (or the first, after a resend) is not applied twice.
+      if (rq.done) return;
+      // A gateway's error (the tunnel between, not Cru): as a lost response, asked for again.
+      if (r && r.ok === false && /^HTTP 50[234]$/.test(r.error || '')) { rq.fail({ name: 'TypeError', message: r.error }); return; }
       // Cru is still saying a line of this turn (say_now): the answer comes once it has been said.
       if (S.turn === turn && S.phase === 'speak' && S.midTurn === turn) { S.heldReply = function () { handle(r); }; return; }
+      // Cancelled: never said or shown as an error, just what it had already done; the message goes. Still waited
+      // on (cancelled from elsewhere: the server, another screen), the turn ends here, back to listening.
+      if (r && r.cancelled) {
+        rq.done = true; settleWorkings(rq, r);
+        if (mine && S.msgs) { S.msgs = S.msgs.filter(function (m) { return m !== mine; }); renderChat(); }
+        if (S.turn === turn && S.phase === 'think') { clearTimeout(S.thinkTimer); stopCue(); dropUpdQ(); S.question = ''; S.closing = false; S.notice = cancelledNotice(r.acted); afterSpeech(); render(); return; }
+        if (S.phase === 'listen' && !S.heard) { S.notice = cancelledNotice(r.acted); render(); }
+        return;
+      }
       // Taken back meanwhile (or a newer question): not this answer's place.
-      if (S.turn !== turn || S.phase !== 'think') return;
+      if (S.turn !== turn || S.phase !== 'think') { rq.done = true; settleWorkings(rq, r); renderChat(); return; }
+      rq.done = true;
       var ok = r && r.ok;
+      // The turn's Workings row: finished now, from the answer (or the steps seen, from an older server), whatever
+      // order its last steps came in.
+      settleWorkings(rq, r);
       // Lines of this turn not said yet are only shown now (the answer is here); any this screen never got
       // (its socket dropped) join the conversation before the answer.
       dropUpdQ();
@@ -1536,9 +1747,52 @@
         render();
       };
       // He has begun speaking again: he finishes first (whenQuiet), then what he said goes, or this is said.
-      if (talking(S)) { S.heldReply = go; whenQuiet(); render(); return; }
+      if (talking(S)) { S.heldReply = go; S.heldAt = S.heldFrom || Date.now(); whenQuiet(); render(); return; }
       go();
-    }).catch(function (e) { if (!S || S.turn !== turn || S.phase !== 'think') return; S.notice = e.message || 'Could not reach the server'; afterSpeech(); render(); });
+    };
+    post('/api/voice/turn', rq.body).then(rq.handle).catch(rq.fail);
+  }
+  /**
+   * A turn's steps are over: its Workings row becomes the finished one (chevron, the final count), from the
+   * answer's workings, else the steps this screen saw with none left running. Any order: a step's end that comes
+   * after the answer changes nothing (the request is no longer live: renderChat shows m.workings).
+   */
+  function settleWorkings(rq, r) {
+    var m = rq && rq.mine;
+    if (!m) return;
+    var w = r && Array.isArray(r.workings) && r.workings.length ? r.workings : (rq.steps || []).filter(Boolean).map(function (x) { return { tool: x.tool, what: x.what, ok: x.running ? true : x.ok !== false, ms: x.ms || 0 }; });
+    if (w.length) m.workings = w;
+  }
+  /**
+   * The answer to the turn being waited on, asked for again (18 Dec): its response can be lost on the way (a phone
+   * changing networks, a dropped tunnel) and nothing else would end Thinking. Safe: the server gives a resend of the
+   * same request the same turn's result (voice/turns.js), never a second run. On events only (the voice socket back,
+   * the page shown again, the network back), never on a clock.
+   */
+  /** A request that never reached an answer: the network, not the server (fetch's TypeError, a gateway's 502 to 504). */
+  function lostOnWay(e) { return !!e && (e.name === 'TypeError' || /failed to fetch|networkerror|load failed|network|^HTTP 50[234]$/i.test(e.message || '')); }
+  var NET_TRIES_MS = [2000, 5000, 10000];
+  /** Ask again after the next wait; false once the waits are used up (the error is shown then). One timer, never a loop. */
+  function retryLost(rq) {
+    var n = rq.lost || 0;
+    if (n >= NET_TRIES_MS.length) return false;
+    rq.lost = n + 1;
+    var s = S;
+    clearTimeout(rq.lostTimer);
+    rq.lostTimer = setTimeout(function () {
+      if (S !== s || rq.done || S.turn !== rq.turn || S.phase !== 'think') return;
+      rq.again = true;
+      post('/api/voice/turn', rq.body).then(function (r) { rq.again = false; if (S === s) rq.handle(r); }, function (e) { rq.again = false; if (S === s) rq.fail(e); });
+    }, NET_TRIES_MS[n]);
+    return true;
+  }
+  function resendTurn() {
+    var rq = S && S.req;
+    if (!rq || rq.done || rq.again || !rq.body || S.phase !== 'think' || S.turn !== rq.turn || S.heldReply) return;
+    if (Date.now() - rq.at < 3000) return;
+    rq.again = true;
+    var s = S;
+    post('/api/voice/turn', rq.body).then(function (r) { rq.again = false; if (S === s) rq.handle(r); }).catch(function () { rq.again = false; });
   }
 
   // ─── taking back what was said ───
@@ -2083,42 +2337,71 @@
    */
   function idleSince(s) { return Math.max(s.quietSince || 0, s.playEndsAt || 0); }
 
+  /**
+   * When the next timed thing is due (C3: one timeout, never an interval): a stuck "Speaking" checked each second
+   * while Cru speaks; a screen Cru opened for its news closing; the screen closing itself after the owner's quiet
+   * (Settings, a minute by default; docked, it never closes itself); the mic sleeping after SILENCE_MS. 0: nothing.
+   */
+  function nextDue(s, now) {
+    var due = [];
+    if (s.phase === 'speak') due.push(now + 1000);
+    if (s.kid) return due.length ? due[0] : 0;
+    var idleMs = ((s.settings && s.settings.screenCloseSeconds) || 60) * 1000;
+    if (s.reportOnly && s.reportCloseAt) due.push(s.reportCloseAt);
+    if ((s.phase === 'ended' || s.phase === 'listen') && !s.pending && !s.screen && s.form !== 'dock') due.push(idleSince(s) + idleMs);
+    if (s.phase === 'listen' && !s.kb && !s.pending) due.push(idleSince(s) + SILENCE_MS);
+    return due.length ? Math.max(now + 50, Math.min.apply(null, due)) : 0;
+  }
+  /** The one timeout, set for nextDue (an earlier one already set stays: tick sets the next). */
+  function arm() {
+    if (!S) return;
+    var due = nextDue(S, Date.now());
+    if (!due) { clearTimeout(S.timer); S.timer = 0; S.timerAt = 0; return; }
+    if (S.timer && S.timerAt <= due) return;
+    clearTimeout(S.timer);
+    S.timerAt = due;
+    S.timer = setTimeout(tick, due - Date.now());
+  }
   function tick() {
     if (!S) return;
+    S.timer = 0; S.timerAt = 0;
+    var now = Date.now();
     // Stuck on "Speaking" with nothing playing: carry on listening.
     // (The device's own voice can report "speaking" for ever, on Linux in particular: past the deadline plus 3 s it is stopped anyway.)
     var synthBusy = false;
     try { synthBusy = !!(window.speechSynthesis && (speechSynthesis.speaking || speechSynthesis.pending)); } catch (e) { synthBusy = false; }
-    if (S.phase === 'speak' && speechOver(S, Date.now(), synthBusy)) { S.speakDeadline = 0; stopSpeaking(S); afterSpeech(); if (!S) return; }
-    // After a short silence (Settings, default a minute) the voice screen closes itself; "Hey Cru" opens it again.
-    var idleMs = ((S.settings && S.settings.screenCloseSeconds) || 60) * 1000;
-    // Kid mode stays, listening; a panel on screen keeps the screen open (the mic still sleeps).
-    if (S.kid) return;
-    // Opened by Cru's own news and said: closed again, unless the owner started talking.
-    if (S.reportOnly && S.reportCloseAt && Date.now() > S.reportCloseAt && S.phase === 'listen' && !S.heard && !S.pending) { close(); return; }
-    if ((S.phase === 'ended' || S.phase === 'listen') && !S.pending && !S.screen && Date.now() - idleSince(S) > idleMs) { close(); return; }
-    // (Typing: there is no microphone to put to sleep; its socket brings Cru's news.)
-    if (S.phase === 'listen' && !S.kb && !S.pending && Date.now() - idleSince(S) > SILENCE_MS) { S.phase = 'ended'; sleepMic(); render(); }
+    if (S.phase === 'speak' && speechOver(S, now, synthBusy)) { S.speakDeadline = 0; stopSpeaking(S); afterSpeech(); if (!S) return; }
+    // Kid mode stays, listening.
+    if (!S.kid) {
+      // After a short silence (Settings, default a minute) the voice screen closes itself; "Hey Cru" opens it again.
+      // A panel on screen keeps it open (the mic still sleeps); docked, Cru is part of the workbench and stays.
+      var idleMs = ((S.settings && S.settings.screenCloseSeconds) || 60) * 1000;
+      // Opened by Cru's own news and said: closed again, unless the owner started talking.
+      if (S.reportOnly && S.reportCloseAt && now > S.reportCloseAt && S.phase === 'listen' && !S.heard && !S.pending) { close(); return; }
+      if ((S.phase === 'ended' || S.phase === 'listen') && !S.pending && !S.screen && S.form !== 'dock' && now - idleSince(S) > idleMs) { close(); return; }
+      // (Typing: there is no microphone to put to sleep; its socket brings Cru's news.)
+      if (S.phase === 'listen' && !S.kb && !S.pending && now - idleSince(S) > SILENCE_MS) { S.phase = 'ended'; sleepMic(); render(); }
+    }
+    arm();
   }
-
 
   // ─── The live screen (capability 'voice-screen'): Cru's own panel ───
   function loadScreen() {
     var s = S;
     api('/api/voice/screen').then(function (r) { if (S === s && r && r.ok !== false && r.screen !== undefined) showScreen(r.screen); }).catch(function () { /* an older server: no panel */ });
   }
-  var TONE_COLOURS = { ok: C.green, warn: C.yellow, bad: C.red, info: C.sky, muted: C.muted };
+  var CHIP_TONES = { ok: 1, warn: 1, bad: 1, info: 1, muted: 1 };
   /** Cru's blocks, drawn here in Crundi's style; every text escaped. */
   function blocksHtml(blocks) {
     return (blocks || []).map(function (b) {
-      if (b.type === 'heading') return '<div class="cv-b-h">' + esc(b.text) + '</div>';
-      if (b.type === 'text') return '<div class="cv-b-t">' + esc(b.text) + '</div>';
-      if (b.type === 'list') { var tag = b.ordered ? 'ol' : 'ul'; return '<' + tag + ' class="cv-b-l">' + (b.items || []).map(function (i) { return '<li>' + esc(i) + '</li>'; }).join('') + '</' + tag + '>'; }
-      if (b.type === 'checklist') return '<ul class="cv-b-c">' + (b.items || []).map(function (i) { return '<li' + (i.done ? ' class="d"' : '') + '><i></i><span>' + esc(i.text) + '</span></li>'; }).join('') + '</ul>';
-      if (b.type === 'table') return '<table class="cv-b-tb">' + (b.headers ? '<tr>' + b.headers.map(function (h) { return '<th>' + esc(h) + '</th>'; }).join('') + '</tr>' : '') + (b.rows || []).map(function (r) { return '<tr>' + r.map(function (c) { return '<td>' + esc(c) + '</td>'; }).join('') + '</tr>'; }).join('') + '</table>';
-      if (b.type === 'progress') return '<div class="cv-b-p"><span>' + esc(b.label || '') + ' ' + esc(b.value) + '%</span><div><b style="width:' + Math.max(0, Math.min(100, Number(b.value) || 0)) + '%"></b></div></div>';
-      if (b.type === 'image' && /^(https:|data:image\/)/i.test(b.url || '')) return '<img class="cv-b-i" alt="' + esc(b.alt || '') + '" src="' + esc(b.url) + '" referrerpolicy="no-referrer">';
-      if (b.type === 'chips') return '<div class="cv-b-ch">' + (b.items || []).map(function (c) { var col = TONE_COLOURS[c.tone] || C.sky; return '<span style="color:' + col + ';border-color:' + hex(col, 0.45) + ';background:' + hex(col, 0.12) + '">' + esc(c.text) + '</span>'; }).join('') + '</div>';
+      if (b.type === 'heading') return '<div class="crv-b-h">' + esc(b.text) + '</div>';
+      if (b.type === 'text') return '<div class="crv-b-t">' + esc(b.text) + '</div>';
+      if (b.type === 'list') { var tag = b.ordered ? 'ol' : 'ul'; return '<' + tag + ' class="crv-b-l">' + (b.items || []).map(function (i) { return '<li>' + esc(i) + '</li>'; }).join('') + '</' + tag + '>'; }
+      if (b.type === 'checklist') return '<ul class="crv-b-c">' + (b.items || []).map(function (i) { return '<li' + (i.done ? ' class="d"' : '') + '><i></i><span>' + esc(i.text) + '</span></li>'; }).join('') + '</ul>';
+      if (b.type === 'table') return '<table class="crv-b-tb">' + (b.headers ? '<tr>' + b.headers.map(function (h) { return '<th>' + esc(h) + '</th>'; }).join('') + '</tr>' : '') + (b.rows || []).map(function (r) { return '<tr>' + r.map(function (c) { return '<td>' + esc(c) + '</td>'; }).join('') + '</tr>'; }).join('') + '</table>';
+      if (b.type === 'progress') return '<div class="crv-b-p"><span>' + esc(b.label || '') + ' ' + esc(b.value) + '%</span><div><b style="width:' + Math.max(0, Math.min(100, Number(b.value) || 0)) + '%"></b></div></div>';
+      if (b.type === 'image' && /^(https:|data:image\/)/i.test(b.url || '')) return '<img class="crv-b-i" alt="' + esc(b.alt || '') + '" src="' + esc(b.url) + '" referrerpolicy="no-referrer">';
+      if (b.type === 'chips') return '<div class="crv-b-ch">' + (b.items || []).map(function (c) { return '<span class="is-' + (CHIP_TONES[c.tone] ? c.tone : 'info') + '">' + esc(c.text) + '</span>'; }).join('') + '</div>';
       return '';
     }).join('');
   }
@@ -2129,14 +2412,15 @@
     S.screen = scr || null;
     S.ov.classList.toggle('has-scr', !!scr);
     S.ov.classList.toggle('full', !!(scr && scr.full) && !S.kid);
-    var fb = S.ov.querySelector('.cv-scr-full'); if (fb) fb.hidden = !scr || !!scr.video;
-    var body = S.ov.querySelector('.cv-scr-b');
+    screenMark(S);
+    var fb = S.ov.querySelector('.crv-scr-full'); if (fb) fb.hidden = !scr || !!scr.video;
+    var body = S.ov.querySelector('.crv-scr-b');
     if (!scr) { body.innerHTML = ''; S.frame = null; S.vidFrame = null; S.video.reset(); S.ov.classList.remove('vid'); render(); return; }
-    S.ov.querySelector('.cv-scr-t').textContent = scr.title || '';
+    S.ov.querySelector('.crv-scr-t').textContent = scr.title || '';
     var same = was && scr && was.doc && scr.doc === was.doc && S.frame;
     if (scr.video && scr.video.embed) {
       if (!(was && was.video && was.video.embed === scr.video.embed && S.vidFrame)) {
-        body.className = 'cv-scr-b frame'; body.innerHTML = '';
+        body.className = 'crv-scr-b frame'; body.innerHTML = '';
         var v = document.createElement('iframe');
         // youtube-nocookie only, no related videos, the player's API on (to know when it plays).
         var src = scr.video.embed;
@@ -2152,7 +2436,7 @@
       }
     } else if (scr.doc) {
       if (!same) {
-        body.className = 'cv-scr-b frame'; body.innerHTML = (scr.blocks && scr.blocks.length ? '' : '');
+        body.className = 'crv-scr-b frame'; body.innerHTML = (scr.blocks && scr.blocks.length ? '' : '');
         var f = document.createElement('iframe');
         // Somebody else's page: an opaque origin, no network (its own CSP), never same-origin.
         f.setAttribute('sandbox', 'allow-scripts');
@@ -2164,10 +2448,10 @@
         body.appendChild(f); S.frame = f; S.vidFrame = null; S.video.reset();
       }
     } else {
-      body.className = 'cv-scr-b'; body.innerHTML = blocksHtml(scr.blocks); S.frame = null; S.vidFrame = null; S.video.reset();
+      body.className = 'crv-scr-b'; body.innerHTML = blocksHtml(scr.blocks); S.frame = null; S.vidFrame = null; S.video.reset();
     }
     // A page with blocks too: the blocks above the frame.
-    if (scr.doc && scr.blocks && scr.blocks.length && !same) { var d = el('div', '', blocksHtml(scr.blocks)); d.style.padding = '10px 12px'; body.insertBefore(d, body.firstChild); }
+    if (scr.doc && scr.blocks && scr.blocks.length && !same) { var d = el('div', 'crv-scr-pre', blocksHtml(scr.blocks)); body.insertBefore(d, body.firstChild); }
     S.ov.classList.toggle('vid', !!S.video.playing);
     render();
   }
@@ -2309,6 +2593,43 @@
   }
 
   // ─── Kid mode (capability 'voice-kid'): the child's screen, left only with the PIN ───
+  /**
+   * Kid mode's own look (the child's screen: bright, big, its own cursor), kept here rather than in cru.css, injected
+   * once when the kid screen first opens. Its thinking dots move only while Cru thinks; under reduced motion, not at all.
+   */
+  var KID_FONT = '"Comic Sans MS","Chalkboard SE",system-ui,sans-serif';
+  var KID_CSS = '' +
+    '.crv.kid{position:fixed;inset:0;z-index:2147483000;border:0;border-radius:0;box-shadow:none;color:#312e81;--crv-a:#facc15;--crv-b:#f472b6;' +
+    'background:radial-gradient(circle at 10% 16%,rgba(251,191,36,.45) 0 8%,transparent 8.5%),radial-gradient(circle at 90% 22%,rgba(244,114,182,.38) 0 6%,transparent 6.5%),radial-gradient(circle at 82% 88%,rgba(52,211,153,.40) 0 7%,transparent 7.5%),radial-gradient(circle at 16% 86%,rgba(167,139,250,.40) 0 5.5%,transparent 6%),linear-gradient(175deg,#bae6fd 0%,#e0f2fe 45%,#fef9c3 100%)}' +
+    '.crv.kid[data-st=think]{--crv-a:#a3e635;--crv-b:#22d3ee}.crv.kid[data-st=speak]{--crv-a:#f472b6;--crv-b:#facc15}.crv.kid[data-st=start]{--crv-a:#22d3ee;--crv-b:#a78bfa}' +
+    '.crv.kid .crv-back,.crv.kid .crv-state,.crv.kid .crv-admin,.crv.kid .crv-fullx,.crv.kid .crv-dockb,.crv.kid .crv-menub,.crv.kid .crv-close,.crv.kid .crv-confirm,.crv.kid .crv-hint,.crv.kid .crv-attb,.crv.kid .crv-att,.crv.kid .crv-chatb,.crv.kid .crv-sleepb,.crv.kid .crv-voiceb,.crv.kid .crv-cells,.crv.kid .crv-chat,.crv.kid .crv-detail,.crv.kid .crv-over,.crv.kid .crv-scr-x,.crv.kid .crv-scr-full,.crv.kid .crv-scr-min,.crv.kid .crv-scr-h,.crv.kid .crv-heard .crv-cx{display:none!important}' +
+    '.crv.kid .crv-head{padding:18px 28px 0;height:auto}.crv.kid .crv-mark,.crv.kid .crv-mark svg{width:44px;height:44px}.crv.kid .crv-name{font:700 24px/1 ' + KID_FONT + ';color:#312e81}' +
+    '.crv.kid .crv-lock{display:inline-flex;color:#6366f1;opacity:.5}.crv.kid .crv-lock:hover{opacity:.9}' +
+    '.crv.kid .crv-words{max-width:min(1100px,92vw);margin:0 auto;padding:4px 24px 18px;overflow:visible;flex:none;text-align:center}' +
+    '.crv.kid .crv-heard{justify-content:flex-end}.crv.kid .crv-ht{display:inline-block;background:#dbeafe;color:#1e3a8a;border-radius:24px;padding:10px 20px;font:700 clamp(17px,2vmin,26px)/1.3 ' + KID_FONT + ';box-shadow:0 4px 0 rgba(30,58,138,.12)}.crv.kid .crv-ht:empty{display:none}' +
+    '.crv.kid .crv-reply{display:inline-block;position:relative;-webkit-line-clamp:unset;max-height:none;overflow:visible;background:#fff;color:#312e81;border-radius:28px;padding:16px 26px;margin-top:6px;font:700 clamp(20px,2.4vmin,34px)/1.3 ' + KID_FONT + ';box-shadow:0 6px 0 rgba(49,46,129,.15),0 10px 30px rgba(49,46,129,.12)}.crv.kid .crv-reply:empty{display:none}' +
+    '.crv.kid .crv-reply:after{content:"";position:absolute;left:50%;bottom:-14px;margin-left:-14px;border:14px solid transparent;border-top-color:#fff;border-bottom:0}' +
+    '.crv.kid .crv-reply.think{display:inline-block!important;min-width:90px;min-height:1em}.crv.kid .crv-reply.think::after{content:"";position:static;margin:0;border:0;display:inline-block;width:72px;height:18px;background:radial-gradient(circle,#6366f1 7px,transparent 8px) 0 50%/24px 18px repeat-x;animation:crv-kdots 1s ease-in-out infinite}' +
+    '@keyframes crv-kdots{0%,100%{opacity:.35;transform:translateY(0)}50%{opacity:1;transform:translateY(-5px)}}@media (prefers-reduced-motion: reduce){.crv.kid .crv-reply.think::after{animation:none}}' +
+    '.crv.kid.kwait .crv-reply::before{content:"Wait for me!";display:block;font-size:.6em;color:#b45309;margin-bottom:4px}.crv.kid.kwait .crv-reply.think::before{content:none}' +
+    '.crv.kid .crv-note{color:#b45309;font:700 16px/1.4 ' + KID_FONT + '}' +
+    '.crv.kid .crv-bot{padding:6px 24px 20px}.crv.kid .crv-mic{width:clamp(110px,15vmin,170px);height:clamp(110px,15vmin,170px)}.crv.kid .crv-mic>.ic{width:44px;height:44px}' +
+    '.crv.kid .crv-kbb,.crv.kid .crv-mute{display:inline-flex;width:64px;height:64px;border-radius:50%;background:#fff;color:#4f46e5;box-shadow:0 5px 0 rgba(49,46,129,.18)}.crv.kid .crv-kbb>.ic,.crv.kid .crv-mute>.ic{width:28px;height:28px}.crv.kid .crv-kbb[aria-pressed=true]{background:#4f46e5;color:#fff}' +
+    '.crv.kid.kb .crv-kbb{display:inline-flex}.crv.kid.kb .crv-mute{display:none}.crv.kid.muted .crv-mute{background:#fee2e2;color:#b91c1c}.crv.kid.muted .crv-mic{opacity:.35;filter:grayscale(1)}' +
+    '.crv.kid.kb .crv-typebox{background:#fff;border:3px solid #a5b4fc;border-radius:28px;padding:8px 10px 8px 20px}.crv.kid.kb .crv-type{font:700 22px/1.3 ' + KID_FONT + ';color:#312e81;height:auto}.crv.kid.kb .crv-send{width:48px;height:48px;border-radius:50%}' +
+    '.crv.kid.has-scr .crv-scr{flex:1 1 auto;min-height:0;padding:0 2vw}.crv.kid.has-scr .crv-words{flex:none;max-height:24vh}.crv.kid .crv-scr-b{border:0;background:transparent;box-shadow:none}.crv.kid .crv-scr-b iframe{height:100%}' +
+    '.crv.kid,.crv.kid *{cursor:url("' + KID_CURSOR + '") 5 3,auto}.crv.kid button,.crv.kid .crv-mic,.crv.kid [role=button]{cursor:url("' + KID_POINTER + '") 28 28,pointer}' +
+    '.crv.kid.vid .crv-talk{display:block;position:absolute;left:50%;bottom:14px;transform:translateX(-50%);padding:14px 26px;border-radius:999px;border:0;background:#f59e0b;color:#111;font:700 20px ' + KID_FONT + ';box-shadow:0 6px 0 rgba(0,0,0,.3);z-index:3}' +
+    '.crv.kid.nofs .crv-fs{display:block;margin:6px auto 0;padding:8px 16px;border-radius:999px;border:1px solid #a5b4fc;background:#fff;color:#312e81;font:700 14px ' + KID_FONT + '}' +
+    '.crv-pin{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;background:rgba(10,10,15,.94)}.crv-pin-box{display:flex;flex-direction:column;align-items:center;gap:12px;color:#e8e8f0}.crv-pin-box p{margin:0;font:400 14px/1.5 system-ui,sans-serif;color:#a8a8c0}' +
+    '.crv-pin-in{width:220px;padding:8px;border:1px solid #2a2a3d;border-radius:10px;background:#1a1a28;color:#e8e8f0;font:600 26px ui-monospace,monospace;letter-spacing:.4em;text-align:center}' +
+    '.crv-pin-k{display:grid;grid-template-columns:repeat(3,64px);gap:10px}.crv-pin-k button{height:56px;border:1px solid #2a2a3d;border-radius:12px;background:#1a1a28;color:#e8e8f0;font-size:20px}.crv-pin-e{min-height:18px;font-size:13px;color:#f87171}' +
+    '.crv-break{position:absolute;inset:0;z-index:4;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:rgba(10,10,15,.92);font:700 26px ' + KID_FONT + ';color:#fde68a}';
+  function kidCss() {
+    if (document.getElementById('crv-kid-css')) return;
+    var st = el('style'); st.id = 'crv-kid-css'; st.textContent = KID_CSS;
+    document.head.appendChild(st);
+  }
   var kidHook = null;
   function kidSetup() {
     // The PC app locks its window (kiosk); a browser goes full screen and holds the keys it can.
@@ -2326,9 +2647,9 @@
   }
   /** The grown-ups' lock: a PIN pad. */
   function pinPad() {
-    if (!S || !S.kid || S.ov.querySelector('.cv-pin')) return;
-    var box = el('div', 'cv-pin', '<div class="cv-pin-box"><p>Grown-ups: enter the PIN to leave kid mode</p><input class="cv-pin-in" type="password" inputmode="numeric" autocomplete="off" maxlength="8"><div class="cv-pin-k"></div><div class="cv-pin-e"></div></div>');
-    var keys = box.querySelector('.cv-pin-k'), input = box.querySelector('.cv-pin-in');
+    if (!S || !S.kid || S.ov.querySelector('.crv-pin')) return;
+    var box = el('div', 'crv-pin', '<div class="crv-pin-box"><p>Grown-ups: enter the PIN to leave kid mode</p><input class="crv-pin-in" type="password" inputmode="numeric" autocomplete="off" maxlength="8"><div class="crv-pin-k"></div><div class="crv-pin-e"></div></div>');
+    var keys = box.querySelector('.crv-pin-k'), input = box.querySelector('.crv-pin-in');
     ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'Back', '0', 'OK'].forEach(function (k) {
       var b = el('button', '', k === 'Back' ? '&larr;' : k);
       b.onclick = function (e) { e.stopPropagation(); if (k === 'OK') pinTry(); else if (k === 'Back') input.value = input.value.slice(0, -1); else if (input.value.length < 8) input.value += k; };
@@ -2340,9 +2661,9 @@
     S.pinTimer = setTimeout(function () { if (box.parentNode) box.remove(); }, 60000);
   }
   function pinTry() {
-    var box = S && S.ov.querySelector('.cv-pin');
+    var box = S && S.ov.querySelector('.crv-pin');
     if (!box) return;
-    var input = box.querySelector('.cv-pin-in'), err = box.querySelector('.cv-pin-e');
+    var input = box.querySelector('.crv-pin-in'), err = box.querySelector('.crv-pin-e');
     var pin = String(input.value || '').replace(/\D/g, '');
     if (!pin) return;
     post('/api/voice/kid/exit', { pin: pin }).then(function (r) {
@@ -2373,12 +2694,11 @@
   function kidPaused(on) {
     if (!S || !S.kid || !!S.paused === !!on) return;
     S.paused = !!on;
-    var v = S.ov.querySelector('.cv-break');
+    var v = S.ov.querySelector('.crv-break');
     if (on) {
       stopSpeaking(S); videoPause(); sleepMic();
       if (!v) {
-        v = el('div', 'cv-break', '<svg width="160" height="120" viewBox="0 0 160 120" aria-hidden="true"><circle cx="80" cy="60" r="36" fill="#facc15"><animate attributeName="r" values="34;38;34" dur="3s" repeatCount="indefinite"/></circle><path d="M66 56q4-4 8 0M86 56q4-4 8 0" stroke="#111" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M68 70q12 8 24 0" stroke="#111" stroke-width="3" fill="none" stroke-linecap="round"/></svg><div>Break time! See you soon.</div>');
-        v.style.cssText = 'position:absolute;inset:0;z-index:4;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:rgba(10,10,15,.92);font:700 26px system-ui,sans-serif;color:#fde68a';
+        v = el('div', 'crv-break', '<svg width="160" height="120" viewBox="0 0 160 120" aria-hidden="true"><circle cx="80" cy="60" r="36" fill="#facc15"/><path d="M66 56q4-4 8 0M86 56q4-4 8 0" stroke="#111" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M68 70q12 8 24 0" stroke="#111" stroke-width="3" fill="none" stroke-linecap="round"/></svg><div>Break time! See you soon.</div>');
         S.ov.appendChild(v);
       }
     } else {
@@ -2389,74 +2709,190 @@
   }
 
   // ─── the screen ───
+  var STATE_WORD = { listen: 'Listening', think: 'Thinking', speak: 'Speaking', start: 'Waking', ended: 'Asleep' };
   function render() {
-    liveMark();
     if (!S) return;
-    if (S.chat) renderChat(false);
+    refreshData();
+    if (chatOn()) renderChat(false);
     var q = function (s) { return S.ov.querySelector(s); };
-    var ph = S.phase, P = S.kid ? KID_PALETTE : PALETTE, pal = P[ph] || P.listen;
+    var ph = S.phase;
     // Admin mode on: always in view while it is.
-    var adm = q('.cv-admin'); if (adm) adm.hidden = !(S.settings && S.settings.adminMode === true);
+    var adm = q('.crv-admin'); if (adm) adm.hidden = !(S.settings && S.settings.adminMode === true) || S.kid;
     // The PC lock: Cru works as always (your voice decides what it changes); its history and files stay out of view.
     var lockedNow = !!(S.opts.isLocked && S.opts.isLocked()); S.ov.classList.toggle('locked', lockedNow); if (lockedNow && S.chat) { S.chat = false; S.ov.classList.remove('chat'); }
-    q('.cv-st').textContent = ph === 'listen' ? 'Listening' : ph === 'think' ? 'Thinking' : ph === 'speak' ? 'Speaking' : ph === 'start' ? 'Waking' : 'Asleep';
-    // The word at the bottom right: only when the blob does not make it plain.
-    var tn = micTone(S), sw = q('.cv-stw');
-    if (sw) {
-      // Thinking and speaking need no word, typing or not: the typing dots and the speaking head show them (the owner, 11 Nov).
-      var word = tn === 'problem' ? 'Unavailable' : tn === 'offline' ? 'Offline' : ph === 'start' ? 'Waking' : ph === 'ended' ? 'Asleep' : '';
-      sw.textContent = word; sw.className = 'cv-stw' + (tn !== 'ready' ? ' ' + tn : '');
+    // The state: a dot in its colour and its word, in the header (Unavailable and Offline when the mic says so).
+    // The mic asleep is never Listening (a typed turn's answer can leave the phase at listen while it sleeps).
+    if (S.barsForm !== undefined && S.barsForm !== S.form) drawRings();
+    var tn = micTone(S), sph = S.micOff && !S.kb && (ph === 'listen' || ph === 'start') ? 'ended' : ph, st = tn !== 'ready' ? tn : sph;
+    // Keyboard mode stops the mic: waiting for typing is Ready, never Listening (owner, 18 Dec).
+    var word = tn === 'problem' ? 'Unavailable' : tn === 'offline' ? 'Offline' : S.kb && (sph === 'listen' || sph === 'start') ? 'Ready' : (STATE_WORD[sph] || 'Asleep');
+    var sw = q('.crv-st'); if (sw.textContent !== word) sw.textContent = word;
+    if (S.ov.getAttribute('data-st') !== st) {
+      S.ov.setAttribute('data-st', st);
+      // The colours cross-fade (240 ms): the field follows them while they do.
+      if (!still()) S.fadeUntil = Date.now() + 260;
+      kick();
     }
-    // Typing (no blob): the state is a ring around the send button, as a shadow, taking no space.
-    S.ov.setAttribute('data-st', tn !== 'ready' ? tn : ph);
-    q('.cv-pill').style.background = hex(pal[0], 0.14); q('.cv-pill').style.border = '1px solid ' + hex(pal[0], 0.35); q('.cv-pill i').style.background = pal[0];
     // Listening: the words as they come; thinking: what was asked, and what is queued for next under it.
     var h = ph === 'listen' ? S.heard : S.asked;
-    var qd = S.kid ? '' : [queuedOf(S), hearingOf(S)].filter(Boolean).join(' '), qe = q('.cv-q');
+    var qd = S.kid ? '' : [queuedOf(S), hearingOf(S)].filter(Boolean).join(' '), qe = q('.crv-q');
     if (qe) { qe.hidden = !qd; qe.textContent = qd ? 'Queued, answered next: “' + qd + '”' : ''; }
     // Kid mode: what the child said, while Cru thinks about it or while it waits for Cru to finish talking.
     if (S.kid) h = ph === 'speak' ? '' : ph === 'think' ? (S.heard || S.asked) : S.heard;
     S.ov.classList.toggle('kwait', !!(S.kid && S.waitAt && Date.now() - S.waitAt < 2500 && (ph === 'think' || ph === 'speak')));
-    q('.cv-ht').textContent = h ? (S.kid ? h : '“' + h + '”') : (ph === 'listen' && !S.reply && !S.kid ? 'Ask me anything, Sir.' : '');
-    q('.cv-cx').hidden = !canCancel(S);
-    q('.cv-reply').textContent = S.kid && ph === 'think' ? '' : S.reply;
-    q('.cv-reply').classList.toggle('think', !!(S.kid && ph === 'think'));
-    var d = q('.cv-detail'); d.hidden = !S.detail; d.textContent = S.detail;
-    q('.cv-yesno').hidden = !(S.question && ph !== 'think');
-    var n = q('.cv-note'); n.hidden = !S.notice; n.textContent = S.notice;
-    q('.cv-mic').setAttribute('aria-label', ph === 'speak' ? 'Stop talking' : 'Talk');
+    q('.crv-ht').textContent = h ? (S.kid ? h : '“' + h + '”') : (ph === 'listen' && !S.reply && !S.kid ? 'Ask me anything, Sir.' : '');
+    q('.crv-cx').hidden = !canCancel(S);
+    var rp = q('.crv-reply'), rtext = S.kid && ph === 'think' ? '' : S.reply;
+    if (rp.textContent !== rtext) rp.textContent = rtext;
+    rp.classList.toggle('think', !!(S.kid && ph === 'think'));
+    // More than four lines: the chat view takes over (a button to it under the reply).
+    var over = q('.crv-over'); if (over) over.hidden = S.kid || chatOn() || !rtext || rp.scrollHeight <= rp.clientHeight + 2;
+    // The written detail: folded under the spoken reply (one row: Details and how long), opened in place; a new one
+    // starts folded. Shown open when nothing was said with it.
+    var d = q('.crv-detail'); d.hidden = !S.detail;
+    if (S.detail !== S.detailWas) { S.detailWas = S.detail; S.detailOpen = false; }
+    var folded = !!(S.reply && S.detail), dh = !S.detail ? '' : (folded ? detailRow('v', S.detail, S.detailOpen) : '') + (!folded || S.detailOpen ? '<div class="crv-detail__b">' + detailBody(S.detail) + '</div>' : '');
+    if (S.detailHtml !== dh) { S.detailHtml = dh; d.innerHTML = dh; }
+    q('.crv-yesno').hidden = !(S.question && ph !== 'think');
+    var n = q('.crv-words .crv-note'); n.hidden = !S.notice; n.textContent = S.notice;
+    var mic = q('.crv-mic');
+    mic.setAttribute('aria-label', ph === 'speak' ? 'Stop talking' : S.micOff ? 'Wake Cru' : 'Talk');
+    mic.classList.toggle('is-off', tn === 'problem');
+    // Stop listening stays in its place in voice mode: shown unavailable while the mic sleeps, never taken away.
+    var sl = q('.crv-sleepb');
+    if (sl) {
+      var asleep = !!S.micOff || ph === 'ended' || tn === 'problem';
+      sl.hidden = !!(S.kid || S.kb);
+      if (sl.classList.contains('is-off') !== asleep) {
+        sl.classList.toggle('is-off', asleep);
+        sl.setAttribute('aria-disabled', asleep ? 'true' : 'false');
+        sl.title = asleep ? 'The mic is asleep: tap the mic or say Hey Cru' : 'Stop listening: the mic sleeps until Hey Cru or a tap on the mic';
+      }
+    }
+    // A question's Yes and No: said, or typed in keyboard mode.
+    var ynt = q('.crv-yesno__t'), ynw = S.kb ? 'Type yes or no' : 'Say yes or no'; if (ynt && ynt.textContent !== ynw) ynt.textContent = ynw;
+    // Typing: Send is Stop while a typed turn runs.
+    var send = q('.crv-send'), stop = !!(S.kb && ph === 'think' && canCancel(S));
+    if (send.classList.contains('is-stop') !== stop) {
+      send.classList.toggle('is-stop', stop);
+      send.innerHTML = icon(stop ? 'stop' : 'send');
+      send.title = stop ? 'Stop' : 'Send'; send.setAttribute('aria-label', send.title);
+    }
+    arm();
+    if (still()) kick();
   }
 
-  /** While Cru talks, keep the part being said in view (unless the owner scrolled himself). */
+  /** While Cru talks, keep the part being said in view (unless the owner scrolled himself). Inside the frame loop. */
   function followSpeech() {
-    if (!S || S.phase !== 'speak' || S.ownScroll || S.chat) return;
-    var w = S.ov.querySelector('.cv-words'), r = S.ov.querySelector('.cv-reply');
-    if (!w || !r || w.scrollHeight - w.clientHeight < 4) return;
+    if (!S || S.phase !== 'speak' || S.ownScroll || chatOn()) return;
+    var w = S.ov.querySelector('.crv-words'), r = S.ov.querySelector('.crv-detail');
+    if (!w || !r || r.hidden || w.scrollHeight - w.clientHeight < 4) return;
     var frac = Math.min(1, (Date.now() - (S.sayFrom || 0)) / (S.sayFor || 1));
     var top = r.offsetTop - w.offsetTop, target = top + frac * r.offsetHeight - w.clientHeight / 3;
     target = Math.max(0, Math.min(w.scrollHeight - w.clientHeight, target));
     if (Math.abs(target - w.scrollTop) > 1) w.scrollTop += (target - w.scrollTop) * 0.12;
   }
 
+  // ─── Moving (C3, D10): the one way Cru draws over time ───
+  //
+  // A frame loop runs only while moving() is true. Every start goes through kick(); every frame asks moving() and
+  // stops when it is false. A change (the state, the cells, the usage, the size) asks for one frame through kick()
+  // too, which draws once and stops. Nothing runs while Cru is closed, its host is hidden, the page is hidden or
+  // the field is off screen (an IntersectionObserver on the field), and under reduced motion only still frames.
+  var RM = null;
+  try { RM = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null; } catch (e) { RM = null; }
+  function still() { return !!(RM && RM.matches); }
+  var LEVEL_FLOOR = 0.02;
+  /** The level the field follows now: the owner's voice while listening, Cru's while speaking, a little while thinking. */
+  function levelTarget() {
+    if (!S || still()) return 0;
+    var ph = S.phase;
+    if (ph === 'listen') { var m = S.micShown || 0; return m < LEVEL_FLOOR ? 0 : m; }
+    if (ph === 'speak') return S.speaking ? Math.max(LEVEL_FLOOR, S.voice || 0) : 0;
+    if (ph === 'think') return 0.12;
+    return 0;
+  }
+  /** Something the loop draws can be seen, the page not hidden: the field (on screen), or in the chat view, which has no field (the owner, 18 Dec), the mic alone, so its rings still follow his voice (as the phone app's micOnScreen). */
+  function shown() { return !!(S && document.visibilityState !== 'hidden' && (chatOn() ? micOnScreen() : S.fieldOn)); }
+  /** The mic is in the bar (not keyboard mode) and Cru is laid out (its host not hidden). */
+  function micOnScreen() { return !!(S && !S.kb && S.ov.querySelector('.crv-mic') && S.ov.getClientRects().length); }
+  function moving(now) {
+    if (!shown()) return false;
+    // The chat view draws only the mic's rings: they move with his voice, or Cru's while she speaks, and nothing else.
+    if (chatOn()) { if (still() || (S.phase !== 'listen' && S.phase !== 'speak')) return false; if (S.phase === 'speak' && S.speaking) return true; var tc = levelTarget(); return tc > 0 || Math.abs(S.lvl - tc) > 0.005; }
+    if ((S.fadeUntil || 0) > (now || Date.now())) return true;
+    if (still()) return false;
+    if (S.phase === 'think') return true;
+    if (S.phase === 'speak' && S.speaking) return true;
+    var target = levelTarget();
+    return target > 0 || Math.abs(S.lvl - target) > 0.005;
+  }
+  /** One frame now (a change), and on from there while moving(). */
+  function kick() {
+    if (!S || S.raf || !shown()) return;
+    S.raf = requestAnimationFrame(frame);
+  }
   function frame(ms) {
     if (!S) return;
-    S.raf = requestAnimationFrame(frame);
-    followSpeech();
-    var t = ms / 1000, ph = S.phase;
-    // Crundi's level: the output analyser (streamed voice), or a bump on each word (browser voice).
+    S.raf = 0;
+    var dt = S.lastMs ? Math.min(0.05, Math.max(0, (ms - S.lastMs) / 1000)) : 0.016;
+    S.lastMs = ms;
+    // Cru's level: the output analyser (streamed voice), or a bump on each word (browser voice).
     if (S.outAnalyser && S.outAnalyser.getByteTimeDomainData) { var b = new Uint8Array(S.outAnalyser.fftSize); S.outAnalyser.getByteTimeDomainData(b); var sum = 0; for (var i = 0; i < b.length; i++) { var x = (b[i] - 128) / 128; sum += x * x; } S.voice = Math.min(1, Math.sqrt(Math.sqrt(sum / b.length)) * 1.4); }
-    else if (S.speaking) { S.voiceBump = (S.voiceBump || 0.4) * 0.94; S.voice = 0.3 + S.voiceBump * 0.6 + 0.1 * Math.abs(Math.sin(t * 9)); }
+    else if (S.speaking) { S.voiceBump = (S.voiceBump || 0.4) * 0.94; S.voice = 0.3 + S.voiceBump * 0.6 + 0.1 * Math.abs(Math.sin(S.t * 9)); }
     else S.voice = 0;
-    var target = ph === 'listen' ? (S.micShown || 0) : ph === 'speak' ? S.voice : ph === 'think' ? 0.08 + 0.05 * Math.sin(t * 3) : 0.03;
-    S.peak = Math.max(S.peak * 0.996, Math.max(0.08, target));
-    var norm = (ph === 'listen' || ph === 'speak') ? Math.min(1, target / S.peak) : target;
-    S.lvl += (norm - S.lvl) * (norm > S.lvl ? 0.45 : 0.15);
-    if (ms - S.lastShift > 16) { S.wave.copyWithin(1, 0); S.wave[0] = S.lvl; S.lastShift = ms; }
-    // The field is hidden in the chat view: drawn at no size it throws, and the mic below stopped moving.
-    var fc = S.ov.querySelector('.cv-field canvas');
-    if (fc && fc.clientWidth > 40 && fc.clientHeight > 40) { try { drawField(t, ph); } catch (e) { /* the mic still moves */ } }
-    try { drawMic(t, ms, ph); } catch (e) { /* the next frame draws again */ }
+    var target = levelTarget();
+    if (still()) S.lvl = 0;
+    else {
+      S.lvl += (target - S.lvl) * (target > S.lvl ? 0.45 : 0.15);
+      if (Math.abs(S.lvl - target) <= 0.005) S.lvl = target;
+      S.t += dt;
+      if (S.phase === 'think') S.spin += dt * 0.6;
+    }
+    followSpeech();
+    if (!chatOn()) { try { drawField(); } catch (e) { /* the next change draws again */ } }
+    micRings();
+    var now = Date.now();
+    if (moving(now)) S.raf = requestAnimationFrame(frame);
+    else S.lastMs = 0;
   }
+
+  /** The field is watched: on screen or not (the loop's gate), and its size (the cells placed again, one frame). */
+  function watchField(s) {
+    var f = s.ov.querySelector('.crv-field');
+    s.fieldOn = false;
+    if (window.IntersectionObserver) {
+      s.fieldIo = new IntersectionObserver(function (es) {
+        if (S !== s) return;
+        var on = es.some(function (e) { return e.isIntersecting; });
+        if (on === s.fieldOn) return;
+        s.fieldOn = on;
+        if (on) kick();
+      });
+      s.fieldIo.observe(f);
+    } else s.fieldOn = true;
+    if (window.ResizeObserver) {
+      s.fieldRo = new ResizeObserver(function () { if (S !== s) return; layoutCells(); kick(); });
+      s.fieldRo.observe(f);
+    }
+    if (RM) {
+      s.onRm = function () { if (S === s) { S.lvl = 0; kick(); } };
+      try { RM.addEventListener('change', s.onRm); } catch (e) { s.onRm = null; }
+    }
+  }
+
+  // Colours: what the stylesheet says now (the state's two, mid cross-fade while it fades), as [r, g, b].
+  function rgbOf(c) {
+    c = String(c || '').trim();
+    var m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(c);
+    if (m) { var h = m[1].length === 3 ? m[1].replace(/./g, '$&$&') : m[1]; var n = parseInt(h, 16); return [n >> 16, n >> 8 & 255, n & 255]; }
+    m = /rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/i.exec(c);
+    if (m) return [Number(m[1]), Number(m[2]), Number(m[3])];
+    m = /color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)/i.exec(c);
+    if (m) return [Number(m[1]) * 255, Number(m[2]) * 255, Number(m[3]) * 255];
+    return [56, 189, 248];
+  }
+  function rgba(c, a) { return 'rgba(' + Math.round(c[0]) + ',' + Math.round(c[1]) + ',' + Math.round(c[2]) + ',' + a + ')'; }
 
   function fit(cv) {
     var d = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
@@ -2464,200 +2900,276 @@
     var g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return { g: g, w: w, h: h };
   }
 
-  function blob(g, x, y, r, t, s, w) {
-    var n = 26, p = [];
-    for (var k = 0; k < n; k++) { var a = k / n * 6.283, rr = r * (1 + w * (0.6 * Math.sin(3 * a + t * 1.3 + s) + 0.4 * Math.sin(5 * a - t * 0.9 + s * 2))); p.push([x + Math.cos(a) * rr, y + Math.sin(a) * rr]); }
-    g.beginPath();
-    for (var k2 = 0; k2 < n; k2++) { var a1 = p[k2], b1 = p[(k2 + 1) % n]; if (!k2) { var z = p[n - 1]; g.moveTo((z[0] + a1[0]) / 2, (z[1] + a1[1]) / 2); } g.quadraticCurveTo(a1[0], a1[1], (a1[0] + b1[0]) / 2, (a1[1] + b1[1]) / 2); }
-    g.closePath();
-  }
-
-  function drawField(t, ph) {
-    var f = fit(S.ov.querySelector('.cv-field canvas')), g = f.g, W = f.w, H = f.h;
-    var P = S.kid ? KID_PALETTE : PALETTE, pal = P[ph] || P.listen, a = pal[0], b = pal[1];
+  var DISC_R = 52, CONTOURS = 12;
+  /** A short field (the chat view's 160): 6 contour rings, the cells on the side arcs. */
+  function compactField(H) { return H < 2 * (DISC_R + 40); }
+  function contourCount(W, H) { return compactField(H) ? 6 : CONTOURS; }
+  /** The space between two contour rings: the free radius shared out, 4 to 7 apart. */
+  function ringGap(W, H) { var room = Math.max(8, Math.min(W, H) / 2 - DISC_R - 8); return Math.max(4, Math.min(7, room / contourCount(W, H))); }
+  /** The field: the strands to the cells (still), then 12 contour rings round the disc, circles at a still level. */
+  function drawField() {
+    var cv = S.ov.querySelector('.crv-field canvas');
+    if (!cv || cv.clientWidth < 40 || cv.clientHeight < 40) return;
+    var f = fit(cv), g = f.g, W = f.w, H = f.h, cx = W / 2, cy = H / 2;
+    var cs = getComputedStyle(S.ov);
+    var A = rgbOf(cs.getPropertyValue('--crv-a')), B = rgbOf(cs.getPropertyValue('--crv-b')), line = cs.getPropertyValue('--line-2') || 'rgba(230,232,238,.12)';
     g.clearRect(0, 0, W, H);
-    var cx = W / 2, cy = H / 2, L = Math.min(38, Math.min(W, H * 0.8) / 390 * 40), lvl = S.lvl;
-    var glow = g.createRadialGradient(cx, cy, 0, cx, cy, Math.min(W, H) * 0.5); glow.addColorStop(0, hex(a, 0.16 + 0.12 * lvl)); glow.addColorStop(0.7, hex(a, 0.04)); glow.addColorStop(1, 'rgba(0,0,0,0)');
-    g.fillStyle = glow; g.beginPath(); g.arc(cx, cy, Math.min(W, H) * 0.5, 0, 7); g.fill();
-    // cells
-    var cells = S.cells, n = cells.length, rx = W / 2 - 46, ry = H / 2 - 34, placed = [];
-    for (var i = 0; i < n; i++) {
-      var an = -Math.PI / 2 + i / Math.max(1, n) * 6.283 + t * 0.025 + 0.06 * Math.sin(t * 0.4 + i);
-      placed.push({ c: cells[i], i: i, x: cx + Math.cos(an) * (rx + 6 * Math.sin(t * 0.5 + i * 1.7)), y: cy + Math.sin(an) * (ry + 6 * Math.cos(t * 0.45 + i)), r: (cells[i].kind === 'idle' ? 13 : 17) + (cells[i].service != null ? 1.5 : 0) });
-    }
-    var disc = L * 1.38, lines = 22, gap = 3.2, r0 = disc + 5 + lines * gap - 4;
-    placed.forEach(function (p) {
-      var d = Math.hypot(p.x - cx, p.y - cy); if (d < 1) return;
-      var dx = (p.x - cx) / d, dy = (p.y - cy) / d, w = 14 * Math.sin(t * 0.8 + p.i);
-      if (d - p.r <= r0) return;
-      var p0 = [cx + dx * r0, cy + dy * r0], p3 = [cx + dx * (d - p.r), cy + dy * (d - p.r)], col = KIND[p.c.kind] || C.muted, idle = p.c.kind === 'idle';
-      var p1 = [p0[0] + dx * 28 - dy * w, p0[1] + dy * 28 + dx * w], p2 = [p3[0] - dx * 28 - dy * w, p3[1] - dy * 28 + dx * w];
-      g.beginPath(); g.moveTo(p0[0], p0[1]); g.bezierCurveTo(p1[0], p1[1], p2[0], p2[1], p3[0], p3[1]);
-      g.strokeStyle = hex(col, idle ? 0.12 : 0.22); g.lineWidth = 4; g.stroke(); g.strokeStyle = hex(col, idle ? 0.25 : 0.55); g.lineWidth = 1.2; g.stroke();
-      if (!idle && p.c.kind !== 'running' && p.c.kind !== 'error') for (var j = 0; j < 3; j++) {
-        var u = (t * 0.45 + j / 3 + p.i * 0.13) % 1, v = 1 - u;
-        var bx = v * v * v * p3[0] + 3 * v * v * u * p2[0] + 3 * v * u * u * p1[0] + u * u * u * p0[0], by = v * v * v * p3[1] + 3 * v * v * u * p2[1] + 3 * v * u * u * p1[1] + u * u * u * p0[1];
-        g.fillStyle = hex(col, 0.9 * (1 - u * 0.6)); g.beginPath(); g.arc(bx, by, 2.2, 0, 7); g.fill();
-      }
+    // Strands: 1 px --line-2, from the disc's edge to each cell.
+    g.strokeStyle = line; g.lineWidth = 1;
+    (S.cellPos || []).forEach(function (p) {
+      var dx = p.x - cx, dy = p.y - cy, d = Math.hypot(dx, dy); if (d < DISC_R + 4) return;
+      g.beginPath(); g.moveTo(cx + dx / d * DISC_R, cy + dy / d * DISC_R); g.lineTo(p.x - dx / d * 12, p.y - dy / d * 8); g.stroke();
     });
-    placed.forEach(function (p) {
-      var col = KIND[p.c.kind] || C.muted, idle = p.c.kind === 'idle';
-      var r = p.r * (p.c.kind === 'working' ? 1 + 0.08 * Math.sin(t * 4 + p.i) : p.c.kind === 'error' ? 1 + 0.05 * Math.sin(t * 8) : 1);
-      if (!idle) { g.fillStyle = hex(col, 0.1); g.beginPath(); g.arc(p.x, p.y, r * 1.9, 0, 7); g.fill(); }
-      blob(g, p.x, p.y, r, t, p.i * 2.1, idle ? 0.05 : 0.09);
-      var fg = g.createRadialGradient(p.x - r * 0.3, p.y - r * 0.3, 1, p.x, p.y, r * 1.2); fg.addColorStop(0, hex(col, idle ? 0.22 : 0.45)); fg.addColorStop(1, hex(col, 0.05));
-      g.fillStyle = fg; g.fill(); g.strokeStyle = hex(col, idle ? 0.45 : 0.9); g.lineWidth = 1.4; g.stroke();
-      g.fillStyle = hex(col, 0.95); g.beginPath(); g.arc(p.x + Math.sin(t * 0.7 + p.i) * 2, p.y + Math.cos(t * 0.6 + p.i) * 2, r * 0.28, 0, 7); g.fill();
-      if (p.c.service != null) { var sa = t * 1.2 + p.i; g.fillStyle = p.c.service ? C.green : C.muted; g.beginPath(); g.arc(p.x + Math.cos(sa) * r * 0.62, p.y + Math.sin(sa) * r * 0.62, 2.2, 0, 7); g.fill(); }
-      g.font = '500 10.5px system-ui'; g.textAlign = 'center'; g.fillStyle = idle ? C.muted : '#b8b8d0';
-      var nm = p.c.name.length > 14 ? p.c.name.slice(0, 13) + '…' : p.c.name; g.fillText(nm, p.x, p.y + r + 14);
-    });
-    // contours
-    var spin = (ph === 'think' ? t * 60 : t * 6) * Math.PI / 180, swell = 8 + 38 * lvl;
-    var sw = g.createConicGradient ? g.createConicGradient(spin, cx, cy) : null;
-    if (sw) [[C.sky, 0], [C.accent, 0.18], [C.ask, 0.36], [C.wait, 0.5], [C.ask, 0.64], [C.accent, 0.82], [C.sky, 1]].forEach(function (s) { sw.addColorStop(s[1], s[0]); });
-    for (var li = 0; li < lines; li++) {
-      var fr = (li + 1) / lines, base = disc + 5 + li * gap, amp = swell * fr * fr + 2.5 * fr;
+    // Contours: perfect circles at level 0, deformed by the shown level (the slow spin while thinking).
+    var gap = ringGap(W, H), lvl = S.lvl, t = S.t, spin = S.spin, nC = contourCount(W, H);
+    for (var k = 0; k < nC; k++) {
+      var fr = k / (nC - 1), base = DISC_R + 6 + k * gap, amp = lvl * (3 + fr * fr * 22);
+      var col = [A[0] + (B[0] - A[0]) * fr, A[1] + (B[1] - A[1]) * fr, A[2] + (B[2] - A[2]) * fr];
+      g.strokeStyle = rgba(col, (0.55 - 0.43 * fr).toFixed(3));
       g.beginPath();
-      for (var s2 = 0; s2 <= 144; s2++) {
-        var an2 = s2 / 144 * 6.283, fx = Math.abs(s2 / 144 * 2 - 1);
-        var wv = S.wave[Math.min(95, Math.floor((1 - fx) * (96 - 25)) + Math.floor(li / 3))];
-        var sh = 0.55 * Math.sin(an2 * 3 + t * 0.6 + fr * 1.2) + 0.3 * Math.sin(an2 * 5 - t * 0.45 + fr * 2.1) + 0.15 * Math.sin(an2 * 2 + t * 0.8);
-        var rr = base + amp * (0.35 + 0.65 * wv) * (0.6 + 0.4 * sh) + amp * 0.5 * sh;
-        var x2 = cx + Math.cos(an2 - Math.PI / 2) * rr, y2 = cy + Math.sin(an2 - Math.PI / 2) * rr;
-        if (s2) g.lineTo(x2, y2); else g.moveTo(x2, y2);
+      if (amp < 0.05) g.arc(cx, cy, base, 0, Math.PI * 2);
+      else {
+        for (var s2 = 0; s2 <= 96; s2++) {
+          var an = s2 / 96 * Math.PI * 2;
+          var sh = 0.55 * Math.sin(an * 3 + t * 0.9 + fr * 1.2 + spin) + 0.3 * Math.sin(an * 5 - t * 0.7 + fr * 2.1 - spin) + 0.15 * Math.sin(an * 2 + t * 1.1);
+          var rr = base + amp * sh;
+          var x2 = cx + Math.cos(an - Math.PI / 2) * rr, y2 = cy + Math.sin(an - Math.PI / 2) * rr;
+          if (s2) g.lineTo(x2, y2); else g.moveTo(x2, y2);
+        }
+        g.closePath();
       }
-      g.closePath(); g.strokeStyle = sw || a; g.globalAlpha = Math.max(0.12, (1 - fr * 0.7) * (0.7 + 0.3 * lvl)); g.lineWidth = 1; g.stroke(); g.globalAlpha = 1;
+      g.stroke();
     }
-    // the disc, its rim, the usage arcs, the head
-    var gl2 = g.createRadialGradient(cx, cy, 0, cx, cy, disc * 1.6); gl2.addColorStop(0, hex(a, 0.35 + 0.4 * lvl)); gl2.addColorStop(1, 'rgba(0,0,0,0)');
-    g.fillStyle = gl2; g.beginPath(); g.arc(cx, cy, disc * 1.6, 0, 7); g.fill();
-    g.fillStyle = '#05050a'; g.beginPath(); g.arc(cx, cy, disc, 0, 7); g.fill();
-    g.strokeStyle = sw || a; g.lineWidth = 2 + 1.5 * lvl; g.beginPath(); g.arc(cx, cy, disc, 0, 7); g.stroke();
-    var u = S.usage || {}, sp = S.settings && S.settings.spend, arcs = [];
-    if (u.week != null) arcs.push([u.week, C.hover]);
-    if (u.five != null) arcs.push([u.five, C.sky]);
-    if (sp) { arcs.push([S.settings.monthlyLimitUsd > 0 ? sp.claudeUsd / S.settings.monthlyLimitUsd : 1, C.ask]); arcs.push([(S.settings.deepgramLimitUsd || 200) > 0 ? sp.deepgramUsd / (S.settings.deepgramLimitUsd || 200) : 1, C.green]); }
-    arcs.forEach(function (ar, k) {
-      var rad = disc - (6 + k * 4.5);
-      g.lineCap = 'round'; g.strokeStyle = hex(C.border, 0.6); g.lineWidth = 2.2; g.beginPath(); g.arc(cx, cy, rad, 0, 7); g.stroke();
-      g.strokeStyle = ar[1]; g.lineWidth = 2.6; g.beginPath(); g.arc(cx, cy, rad, -Math.PI / 2, -Math.PI / 2 + Math.max(0.05, Math.min(1, ar[0])) * 6.283); g.stroke();
-    });
-    var sz = L * 1.45 * (1 + 0.06 * lvl);
-    if (S.logo.complete) g.drawImage(S.logo, cx - sz / 2, cy - sz / 2 - 2, sz, sz);
+  }
+  /** The mic's two soft rings follow the level (inside the loop); still otherwise. */
+  function micRings() {
+    var r1 = S.ov.querySelector('.crv-mic__r1'), r2 = S.ov.querySelector('.crv-mic__r2');
+    if (!r1 || !r2) return;
+    var l = S.phase === 'listen' || S.phase === 'speak' ? S.lvl : 0, a = l > 0.004 ? 'scale(' + (1 + l * 0.18).toFixed(3) + ')' : '', b = l > 0.004 ? 'scale(' + (1 + l * 0.32).toFixed(3) + ')' : '';
+    if (r1.style.transform !== a) r1.style.transform = a;
+    if (r2.style.transform !== b) r2.style.transform = b;
   }
 
-  /** The liquid mic (as the phone's FluidMic): a sphere that spreads into water while the owner talks. */
-  function drawMic(t, ms, ph) {
-    var f = fit(S.ov.querySelector('.cv-mic canvas')), g = f.g, W = f.w, H = f.h, Lq = S.liq;
-    var dt = Lq.lastT ? Math.min(0.05, (ms - Lq.lastT) / 1000) : 0.016; Lq.lastT = ms;
-    var raw = ph === 'listen' ? (S.micShown || 0) : 0;
-    Lq.peak = Math.max(Lq.peak * 0.995, Math.max(0.1, raw));
-    var level = Math.min(1, raw / Lq.peak); Lq.lv += (level - Lq.lv) * (level > Lq.lv ? 0.45 : 0.12);
-    Lq.hist.copyWithin(1, 0); Lq.hist[0] = Lq.lv;
-    if (level > 0.22) Lq.until = ms + 450;
-    var talking = ph === 'listen' && ms < Lq.until, target = talking ? 1 : 0;
-    Lq.mv += ((target - Lq.m) * (talking ? 28 : 42) - Lq.mv * (talking ? 9 : 5.5)) * dt; Lq.m += Lq.mv * dt;
-    if (talking && Lq.lv > 0.55 && ms - Lq.lastDrop > 140) { Lq.drops.push({ x: (Math.random() - 0.5) * 3, vx: (Math.random() - 0.5) * 60, vy: -(90 + Lq.lv * 120), b: ms }); Lq.lastDrop = ms; }
-    if (talking && Lq.lv > 0.3 && Math.random() < 0.08) Lq.ripples.push({ x: (Math.random() - 0.5) * 2.6, b: ms });
-    Lq.drops = Lq.drops.filter(function (d) { return ms - d.b < 900; }); Lq.ripples = Lq.ripples.filter(function (r) { return ms - r.b < 900; });
-    g.clearRect(0, 0, W, H);
-    var cx = W / 2, cy = H / 2, R = 30, m = Lq.m, pal = (S.kid ? KID_PALETTE : PALETTE)[ph] || PALETTE.listen;
-    var tone = micTone(S), mc = S.kid ? [pal[0], C.accent, C.ask] : (tone !== 'ready' ? MIC_COLORS[tone] : (MIC_COLORS[ph] || MIC_COLORS.listen));
-    var gl = g.createRadialGradient(cx, cy, 0, cx, cy, R * 3); gl.addColorStop(0, hex(S.kid ? C.sky : mc[0], 0.18 + 0.2 * Lq.lv)); gl.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gl; g.fillRect(0, 0, W, H);
-    Lq.ripples.forEach(function (r) { var a = (ms - r.b) / 900; g.strokeStyle = 'rgba(125,211,252,' + (0.5 * (1 - a) * m) + ')'; g.lineWidth = 1.2; g.beginPath(); g.ellipse(cx + r.x * R, cy - R * (1 - 0.62 * m) * 0.35, 6 + 40 * a, (6 + 40 * a) * 0.22, 0, 0, 7); g.stroke(); });
-    function shape(tt, layer) {
-      var pts = [], halfW = R * (1 + 1.9 * m), band = R * (1 - 0.62 * m);
-      for (var i = 0; i <= 120; i++) {
-        var a = i / 120 * Math.PI * 2, wob = R * (0.03 * Math.sin(a * 3 + tt * 2 + layer) + 0.02 * Math.sin(a * 5 - tt * 3 + layer * 2)) * (1 - m) + R * 0.06 * (1 - m) * Math.sin(a * 2 + tt * 1.3);
-        var sx = Math.cos(a) * (R + wob), sy = Math.sin(a) * (R + wob), uu = Math.cos(a), k = Math.floor((uu * 0.5 + 0.5) * 63);
-        var wave = Lq.hist[Math.min(63, Math.abs(k - 32))] * R * 0.9;
-        var surf = -band * 0.35 - wave * (0.6 + 0.4 * Math.sin(uu * 9 + tt * 8 + layer)) - R * 0.05 * Math.sin(uu * 14 - tt * 10 + layer);
-        var bx = uu * halfW, by = Math.sin(a) < 0 ? surf * (1 - Math.pow(Math.abs(uu), 6)) : band * 0.55 * (1 - Math.pow(Math.abs(uu), 4));
-        pts.push([cx + sx + (bx - sx) * m, cy + sy + (by - sy) * m]);
-      }
-      g.beginPath(); pts.forEach(function (p, i) { if (i) g.lineTo(p[0], p[1]); else g.moveTo(p[0], p[1]); }); g.closePath();
+  // ─── Projects as cells (up to 12), still: two letters, a status dot (phase 2 Q4's colours) ───
+  var CELL_DOT = { needs: 'is-warn', waiting: 'is-warn', working: 'is-ok', running: 'is-ok', error: 'is-bad', idle: 'is-none' };
+  function letters(name) {
+    var w = String(name || '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ').filter(Boolean);
+    var t = w.length > 1 ? w[0].charAt(0) + w[1].charAt(0) : (w[0] || '?').slice(0, 2);
+    return t.toUpperCase();
+  }
+  function layoutCells() {
+    if (!S) return;
+    var box = S.ov.querySelector('.crv-cells'), f = S.ov.querySelector('.crv-field');
+    var W = f.clientWidth, H = f.clientHeight, cells = S.cells || [], n = cells.length;
+    // Just outside the contour rings (a circle where the field allows, else what fits), never past its edges.
+    var outer = DISC_R + 6 + (contourCount(W, H) - 1) * ringGap(W, H) + 16;
+    var rx = Math.max(DISC_R + 30, Math.min(W / 2 - 26, outer)), ry = Math.max(DISC_R + 16, Math.min(H / 2 - 16, outer));
+    // The short field: none above or below the disc; the cells go on its left and right arcs (50 degrees either
+    // side of level, right side first from the top, as the phone's), wider than the rings and inside the field, dot and all.
+    var compact = compactField(H), right = Math.ceil(n / 2), left = n - right, SIDE = 50 * Math.PI / 180;
+    if (compact) { rx = Math.max(DISC_R + 30, Math.min(W / 2 - 26, 130)); ry = Math.max(0, H / 2 - 16); }
+    var sideAt = function (j, m) { return m < 2 ? 0 : -SIDE + j * (2 * SIDE) / (m - 1); };
+    S.cellPos = [];
+    var html = '';
+    for (var i = 0; i < n; i++) {
+      var an = -Math.PI / 2 + (i + 0.5) / n * Math.PI * 2;
+      if (compact) an = i < right ? sideAt(i, right) : Math.PI + sideAt(i - right, left);
+      var x = W / 2 + Math.cos(an) * rx, y = H / 2 + Math.sin(an) * ry;
+      S.cellPos.push({ x: x, y: y });
+      var c = cells[i] || {}, dot = CELL_DOT[c.kind] || 'is-none';
+      if (c.kind === 'idle' && c.service) dot = 'is-ok';
+      html += '<span class="crv-cell" style="left:' + x.toFixed(1) + 'px;top:' + y.toFixed(1) + 'px" title="' + esc(c.name || '') + '">' + esc(letters(c.name)) + '<i class="crv-cell__dot ' + dot + '"></i></span>';
     }
-    g.globalCompositeOperation = 'lighter';
-    // Waking or the stream lost: a slow fade in and out; asleep: dim.
-    var dim = (tone === 'offline' || ph === 'start') ? 0.72 + 0.28 * Math.sin(t * 2.8) : ph === 'ended' ? 0.45 : 1;
-    [[mc[0], '#1e3a8a'], [mc[1], '#312e81'], [mc[2], '#4c1d95']].forEach(function (c, l) {
-      shape(t + l * 0.7, l * 1.3); var gr = g.createLinearGradient(cx - R * 2, cy - R, cx + R * 2, cy + R); gr.addColorStop(0, c[0]); gr.addColorStop(1, c[1]); g.fillStyle = gr; g.globalAlpha = 0.55 * dim; g.fill();
-    });
-    g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
-    shape(t, 0); g.strokeStyle = 'rgba(255,255,255,.22)'; g.lineWidth = 1; g.stroke();
-    g.fillStyle = 'rgba(255,255,255,' + (0.22 * (1 - 0.5 * m)) + ')'; g.beginPath(); g.ellipse(cx - R * 0.25 * (1 - m) - R * 0.6 * m, cy - R * 0.55 * (1 - m) - R * 0.38 * m, R * (0.34 + 0.5 * m), R * Math.max(0.02, 0.13 - 0.06 * m), -0.2 * (1 - m), 0, 7); g.fill();
-    Lq.drops.forEach(function (d) { var a = (ms - d.b) / 1000; g.fillStyle = 'rgba(125,211,252,' + (0.8 * (1 - a)) + ')'; g.beginPath(); g.arc(cx + d.x * R + d.vx * a, cy - R * 0.4 + d.vy * a + 260 * a * a, 2.4 * (1 - a * 0.5), 0, 7); g.fill(); });
+    if (box.innerHTML !== html) box.innerHTML = html;
+    kick();
   }
 
-  /**
-   * Wire a top-bar button on a wide screen: click toggles (and keeps it open),
-   * hovering opens it (and it goes again when left idle), and holding
-   * Ctrl+Space anywhere is push to talk.
-   */
-  /**
-   * Cru's mark: the voice screen's contours (the same formula as the field,
-   * frozen at one moment of speech), fourteen hairlines round a dark centre,
-   * sky to violet to pink. An SVG string; [px] sets its size.
-   */
-  var iconSeq = 0;
-  /**
-   * Cru's mark (the owner's sketch, 9 Nov): three bars centred like a sound
-   * wave, the tall one running into a joined "Cru", all one stroke with a
-   * dark layer behind and a light edge on top. [px] is its height. While Cru
-   * listens or talks the two short bars move (.cru-live, see liveMark).
-   * The app draws the same (CruIcon.kt).
-   */
-  var CRU_WORD = 'M76.6 24C70.2 12 54.2 14 51 38C48.6 60 57.4 74 68.6 72C76.6 71 81.4 64 84.6 58C87.8 51 90.2 46 92.6 42L92.6 72L92.6 58C95.8 48 100.6 42 107 42C105.4 56 105.4 71 114.2 72C123 73 127.8 60 129.4 42C127.8 58 127.8 72 135.8 72C140.6 72 143.8 67 146.2 62';
-  function cruIcon(px) {
-    var n = ++iconSeq, g = 'cru-g' + n, d = 'cru-d' + n, w = Math.round(px * 150 / 90);
-    var stops = function (cs) { return cs.map(function (c) { return '<stop offset="' + c[0] + '" stop-color="' + c[1] + '"/>'; }).join(''); };
-    var lines = '<path class="cru-b1" d="M15 35V55"/><path class="cru-b2" d="M28 25V65"/><path d="M41 10V80"/><path d="' + CRU_WORD + '"/>';
-    return '<svg class="cru-ic" viewBox="6 0 150 90" width="' + w + '" height="' + px + '" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-      '<defs><linearGradient id="' + g + '" gradientUnits="userSpaceOnUse" x1="8" y1="90" x2="155" y2="0">' + stops([[0, '#38bdf8'], [0.4, '#6366f1'], [0.72, '#a78bfa'], [1, '#e879f9']]) + '</linearGradient>' +
-      '<linearGradient id="' + d + '" gradientUnits="userSpaceOnUse" x1="8" y1="90" x2="155" y2="0">' + stops([[0, '#0c4a6e'], [0.45, '#312e81'], [1, '#701a75']]) + '</linearGradient></defs>' +
-      '<g stroke="url(#' + d + ')" stroke-width="9" transform="translate(1.6 2.4)">' + lines + '</g>' +
-      '<g stroke="url(#' + g + ')" stroke-width="9">' + lines + '</g>' +
-      '<g stroke="#fff" stroke-opacity=".28" stroke-width="2.4" transform="translate(-1.2 -1.4)">' + lines + '</g></svg>';
+  // ─── The usage rings (T5): CrundiDS.cruRings drawn as SVG, the pace sentences as their label ───
+  /** The page's usage sample as cruRings takes it; an older page's { week, five } fractions are read too. */
+  function usageSides(u) {
+    var side = function (v) {
+      if (v === null || v === undefined) return null;
+      if (typeof v === 'number') return { used: v * 100, resetsAt: null };
+      return typeof v.used === 'number' ? { used: v.used, resetsAt: v.resetsAt || null } : null;
+    };
+    u = u || {};
+    return { week: side(u.week), five: side(u.five), updatedAt: u.updatedAt || null, stale: !!u.stale, error: u.error || '' };
   }
-  // Cru's unread messages (reports nobody heard): a dot on its mark and on the chat button.
+  function arcPath(r, a0, a1) {
+    var rad = function (a) { return (a - 90) * Math.PI / 180; };
+    var x0 = 52 + r * Math.cos(rad(a0)), y0 = 52 + r * Math.sin(rad(a0)), x1 = 52 + r * Math.cos(rad(a1)), y1 = 52 + r * Math.sin(rad(a1));
+    return 'M' + x0.toFixed(2) + ' ' + y0.toFixed(2) + 'A' + r + ' ' + r + ' 0 ' + (a1 - a0 > 180 ? 1 : 0) + ' 1 ' + x1.toFixed(2) + ' ' + y1.toFixed(2);
+  }
+  function ringSvg(ring, r) {
+    var out = '';
+    ring.arcs.forEach(function (a) {
+      if (a.a1 - a.a0 < 0.05) return;
+      var c = a.color.charAt(0) === '-' ? 'var(' + a.color + ')' : a.color;
+      out += '<path d="' + arcPath(r, a.a0, a.a1) + '" fill="none" stroke="' + c + '" stroke-width="3" stroke-linecap="butt"/>';
+    });
+    if (ring.tick) {
+      var an = (ring.tick.a - 90) * Math.PI / 180;
+      out += '<path d="M' + (52 + (r - 5) * Math.cos(an)).toFixed(2) + ' ' + (52 + (r - 5) * Math.sin(an)).toFixed(2) + 'L' + (52 + (r + 5) * Math.cos(an)).toFixed(2) + ' ' + (52 + (r + 5) * Math.sin(an)).toFixed(2) + '" stroke="var(--t1)" stroke-width="2"/>';
+    }
+    return out;
+  }
+  function drawRings() {
+    if (!S || !window.CrundiDS || !window.CrundiDS.cruRings) return;
+    var u = usageSides(S.usage), r = window.CrundiDS.cruRings({ week: u.week, five: u.five, updatedAt: u.updatedAt, stale: u.stale, error: u.error, now: Date.now() });
+    var svg = S.ov.querySelector('.crv-rings'), html = ringSvg(r.week, 46) + ringSvg(r.five, 38);
+    if (svg.innerHTML !== html) svg.innerHTML = html;
+    var disc = S.ov.querySelector('.crv-disc');
+    if (disc.title !== r.label) { disc.title = r.label; disc.setAttribute('aria-label', r.label); }
+    drawBars(r, !!(u.week || u.five));
+  }
+  /**
+   * The chat view's usage in the header: the rings straightened (CrundiDS.cruRings' own segments, gaps, colours and
+   * pace tick, degrees laid along the width). Two bars, 64 wide (56 on the phone), 3 high, radius 1.5, 3 apart, the
+   * week on top; a tick 1 wide and 7 high in --t1, centred on its bar. Hidden without a usage sample, as the rings'
+   * meaning is. Drawn only when what it shows changes.
+   */
+  var barSeq = 0;
+  function barsSvg(r, W) {
+    var n = ++barSeq, H = 3, top = [2, 8], out = '';
+    var col = function (c) { return c.charAt(0) === '-' ? 'var(' + c + ')' : c; };
+    var x = function (a) { return (a / 360 * W).toFixed(2); };
+    [r.week, r.five].forEach(function (ring, k) {
+      var y = top[k], id = 'crvbc' + n + '_' + k, clip = '', fill = '';
+      ring.arcs.forEach(function (a) {
+        if (a.a1 - a.a0 < 0.05) return;
+        var w = ((a.a1 - a.a0) / 360 * W).toFixed(2);
+        if (a.kind === 'track') { clip += '<rect x="' + x(a.a0) + '" y="' + y + '" width="' + w + '" height="' + H + '" rx="1.5"/>'; fill += '<rect x="' + x(a.a0) + '" y="' + y + '" width="' + w + '" height="' + H + '" rx="1.5" fill="' + col(a.color) + '"/>'; }
+        else fill += '<rect x="' + x(a.a0) + '" y="' + y + '" width="' + w + '" height="' + H + '" fill="' + col(a.color) + '"/>';
+      });
+      out += '<clipPath id="' + id + '">' + clip + '</clipPath><g class="crv-ubar" clip-path="url(#' + id + ')">' + fill + '</g>';
+      if (ring.tick) out += '<rect class="crv-ubar__tick" x="' + (ring.tick.a / 360 * W - 0.5).toFixed(2) + '" y="' + (y + H / 2 - 3.5) + '" width="1" height="7" fill="var(--t1)"/>';
+    });
+    return out;
+  }
+  function drawBars(r, has) {
+    var b = S.ov.querySelector('.crv-ubars'), svg = b && b.querySelector('svg');
+    if (!svg) return;
+    b.hidden = !has;
+    var W = S.form === 'phone' ? 56 : 64, key = W + '|' + JSON.stringify([r.week, r.five]);
+    S.barsForm = S.form;
+    if (b.title !== r.label) { b.title = r.label; b.setAttribute('aria-label', r.label); }
+    if (S.barsKey === key) return;
+    S.barsKey = key;
+    svg.setAttribute('width', W); svg.setAttribute('height', 13); svg.setAttribute('viewBox', '0 0 ' + W + ' 13');
+    svg.innerHTML = barsSvg(r, W);
+  }
+
+  // ─── The "…" menu (a sheet on the phone): spending, Chat view, Cru's voice off, Compact, Float as a bubble ───
+  function spendLine() {
+    var sp = null;
+    try { sp = S.opts.spend ? S.opts.spend() : null; } catch (e) { sp = null; }
+    var st = S.settings || {}, legacy = st.spend;
+    // The words in the sans, the amounts alone in mono tabular figures (the line is markup: every value goes through esc).
+    var num = function (t) { return '<span class="ds-mono crv-spend__n">' + esc(t) + '</span>'; };
+    var money = function (v) { return num('$' + (Number(v) || 0).toFixed(2)); };
+    var cap = function (v) { v = Number(v) || 0; return num('$' + (v >= 100 || v === Math.floor(v) ? v.toFixed(0) : v.toFixed(2))); };
+    var parts = [];
+    if (sp && sp.claude) parts.push('Claude ' + money(sp.claude.used) + ' of ' + cap(sp.claude.limit));
+    else if (legacy && (st.brain || 'api') === 'api') parts.push('Claude ' + money(legacy.claudeUsd) + ' of ' + cap(st.monthlyLimitUsd));
+    if (sp && sp.deepgram) parts.push('Deepgram ' + money(sp.deepgram.used) + ' of ' + cap(sp.deepgram.limit));
+    else if (legacy) parts.push('Deepgram ' + money(legacy.deepgramUsd) + ' of ' + cap(st.deepgramLimitUsd || 200));
+    return parts.join(' · ');
+  }
+  function moreMenu(trigger) {
+    if (!S || !window.CrundiDS) return;
+    var phone = S.form === 'phone';
+    if (S.menuEl && !S.menuEl.hidden) { if (S.menuSheet) window.CrundiDS.closeSheet(); else window.CrundiDS.closeMenu(); return; }
+    if (S.menuEl && S.menuSheet !== phone) { S.menuEl.remove(); S.menuEl = null; }
+    if (!S.menuEl) {
+      S.menuEl = el('div', phone ? 'ds ds-sheet crv-menu' : 'ds ds-menu crv-menu');
+      S.menuEl.setAttribute('role', 'menu'); S.menuEl.setAttribute('aria-label', 'Cru'); S.menuEl.hidden = true; S.menuEl.tabIndex = -1;
+      S.menuSheet = phone;
+      S.ov.appendChild(S.menuEl);
+    }
+    drawMenu();
+    if (phone) {
+      window.CrundiDS.openSheet(S.menuEl);
+      // The sheet's scrim (the shared script's, made for this sheet alone) goes over Cru with it.
+      var sc = S.menuEl.previousElementSibling; if (sc && sc.classList.contains('ds-scrim')) sc.classList.add('crv-scrim');
+    } else window.CrundiDS.openMenu(trigger, S.menuEl, { align: 'end' });
+  }
+  function renderMenuIfOpen() { if (S && S.menuEl && !S.menuEl.hidden) drawMenu(); }
+  function drawMenu() {
+    var m = S.menuEl, phone = S.menuSheet, rows = [];
+    var line = spendLine();
+    var chatNew = unread > 0 && !chatOn();
+    if (line) rows.push({ note: line });
+    if (S.form !== 'dock') rows.push({ act: 'chat', icon: 'message-square', title: chatNew ? 'Chat view (new)' : 'Chat view', check: !!S.chat, dot: chatNew });
+    rows.push({ act: 'quiet', icon: 'volume-x', alt: 'mic-off', title: 'Cru\'s voice off', sw: !!S.voiceOff });
+    rows.push({ act: 'compact', icon: 'archive', title: 'Compact the conversation' });
+    if (S.opts.bubble) rows.push({ act: 'bubble', icon: 'message-circle', title: 'Float as a bubble' });
+    var h = phone ? '<div class="ds-sheet__grab"></div>' : '';
+    rows.forEach(function (r) {
+      // An icon the page's set does not have yet (an older page): the nearest one it has.
+      var ri = icon(r.icon) || (r.alt ? icon(r.alt) : '');
+      if (r.note) { h += '<div role="none" class="' + (phone ? 'ds-sheet__info' : 'ds-menu__note') + ' crv-spend">' + r.note + '</div>'; return; }
+      var role = r.sw !== undefined || r.check !== undefined ? 'menuitemcheckbox' : 'menuitem', on = !!(r.sw || r.check);
+      var sw = r.sw !== undefined ? '<span class="ds-switch' + (on ? ' is-on' : '') + '" aria-hidden="true"><span class="ds-switch__knob"></span></span>' : '';
+      var tick = r.check !== undefined ? icon('check', phone ? 'ds-sheet__tick' : 'ds-mi__tick') : '';
+      var dot = r.dot ? '<i class="crv-dot" aria-hidden="true"></i>' : '';
+      var attrs = '" role="' + role + '" data-act="' + r.act + '"' + (role !== 'menuitem' ? ' aria-checked="' + (on ? 'true' : 'false') + '"' : '') + '>';
+      if (phone) h += '<button type="button" class="ds-sheet__row' + (sw ? ' ds-sheet__row--switch' : '') + attrs + ri + '<span class="ds-sheet__body">' + esc(r.title) + '</span>' + dot + sw + tick + '</button>';
+      else h += '<button type="button" class="ds-mi' + (sw ? ' ds-mi--switch' : '') + attrs + ri + '<span class="ds-mi__body"><span class="ds-mi__title">' + esc(r.title) + '</span></span>' + dot + sw + tick + '</button>';
+    });
+    m.innerHTML = h;
+    if (!m._crvWired) {
+      m._crvWired = true;
+      m.addEventListener('click', function (e) {
+        var b = e.target && e.target.closest ? e.target.closest('[data-act]') : null;
+        if (!b || !S) return;
+        var a = b.getAttribute('data-act');
+        // A switch keeps the menu open (the shared script closes it on any other item).
+        if (a === 'quiet') { e.stopPropagation(); voiceOff(!S.voiceOff); drawMenu(); return; }
+        if (a === 'chat') chatView(!S.chat);
+        else if (a === 'compact') { var box = S.ov.querySelector('.crv-confirm'); box.hidden = false; }
+        else if (a === 'bubble') { try { S.opts.bubble(); } catch (x) { /* the page's own */ } }
+        if (S.menuSheet) window.CrundiDS.closeSheet(); else window.CrundiDS.closeMenu();
+      });
+    }
+  }
+
+  // Cru's unread messages (reports nobody heard): a dot on the mark (the page draws it), on "…" and the menu's Chat view (new).
   var unread = 0, cruButtons = [];
   function setUnread(n) {
     unread = Math.max(0, Number(n) || 0);
-    cruButtons.forEach(function (b) { b.classList.toggle('cru-unread', unread > 0); b.title = unread ? 'Talk to Cru (' + unread + ' unread)' : 'Talk to Cru (voice assistant)'; });
-    if (S) { var c = S.ov.querySelector('.cv-chatb'); if (c) c.classList.toggle('cru-unread', unread > 0 && !S.chat); var mb = S.ov.querySelector('.cv-menub'); if (mb) mb.classList.toggle('cru-unread', unread > 0 && !S.chat); }
+    // The class alone: the page owns the mark's words ("Talk to Cru, 3 unheard", shlMarkLabel watches the class).
+    cruButtons.forEach(function (b) { b.classList.toggle('cru-unread', unread > 0); });
+    if (S) {
+      // Docked with the conversation showing, or in the chat view: a report that arrives is seen there.
+      if (unread && chatOn() && shownNow()) { markSeen(); return; }
+      var mb = S.ov.querySelector('.crv-menub'); if (mb) mb.classList.toggle('is-new', unread > 0 && !chatOn());
+    }
   }
+  function shownNow() { return !!(S && document.visibilityState !== 'hidden' && S.ov.getClientRects().length); }
   function markSeen() {
     if (!unread || !S) return;
     setUnread(0);
     post('/api/voice/seen').catch(function () { /* next time */ });
   }
 
-  /** The marks move while a voice screen is open and Cru listens, thinks or talks. */
-  function liveMark() {
-    var on = !!(S && S.phase && S.phase !== 'ended');
-    var list = document.querySelectorAll('.cru-ic');
-    for (var i = 0; i < list.length; i++) list[i].classList.toggle('cru-live', on);
-  }
-
+  /**
+   * Wire the mark (the page's top-bar button): a click toggles (and keeps it open); hovering opens the floating
+   * form only (docked or phone: a click), and it goes again when left idle; holding Ctrl+Space anywhere is push
+   * to talk. getOpts({ how }) gives open()'s options, with the host and form the page chose.
+   */
   function attach(button, getOpts) {
     if (!button || button._cvAttached) return;
     button._cvAttached = true;
-    // The top-bar button wears Cru's mark: no outline, no background.
-    if (!document.getElementById('cru-btn-css')) {
-      var bs = el('style'); bs.id = 'cru-btn-css';
-      bs.textContent = '.cru-btn{position:relative}.cru-unread:after{content:"";position:absolute;top:1px;right:1px;width:8px;height:8px;border-radius:50%;background:#ef4444;box-shadow:0 0 0 2px var(--bg-primary,#05050a)}' + '.cru-btn,.cru-btn:hover{border:none!important;background:transparent!important;padding:2px!important;width:auto!important}.cru-btn .cru-ic{display:block;transition:transform .2s}.cru-btn:hover .cru-ic{transform:scale(1.08)}' +
-        '.cru-ic .cru-b1,.cru-ic .cru-b2{transform-box:fill-box;transform-origin:50% 50%}.cru-ic.cru-live .cru-b1{animation:cru-p .9s ease-in-out infinite}.cru-ic.cru-live .cru-b2{animation:cru-p .9s ease-in-out .15s infinite}@keyframes cru-p{0%,100%{transform:scaleY(1)}50%{transform:scaleY(.45)}}';
-      document.head.appendChild(bs);
-    }
-    button.classList.add('cru-btn');
     cruButtons.push(button); setUnread(unread);
-    button.innerHTML = cruIcon(24);
     var hoverTimer = null;
-    var openWith = function (how) { var o = getOpts() || {}; o.anchor = button; o.how = how; open(o); };
-    button.addEventListener('click', function (e) { e.stopPropagation(); clearTimeout(hoverTimer); if (S) { if (S.how === 'hover') S.how = 'click'; else close(); } else openWith('click'); });
+    var optsFor = function (how) { var o = getOpts({ how: how }) || {}; o.anchor = button; o.how = how; return o; };
+    button.addEventListener('click', function (e) { e.stopPropagation(); clearTimeout(hoverTimer); if (S) { if (S.how === 'hover') S.how = 'click'; else close(); } else open(optsFor('click')); });
     // Hovering is not asking: while a chat is in voice mode it keeps the microphone.
-    button.addEventListener('mouseenter', function () { if (window.innerWidth < 900 || S || (window.CrundiChat && window.CrundiChat.voiceActive === true)) return; hoverTimer = setTimeout(function () { if (!S) openWith('hover'); }, 350); });
+    // Only the floating form opens on hover (docked or phone: a click).
+    button.addEventListener('mouseenter', function () {
+      if (phoneWidth() || S || (window.CrundiChat && window.CrundiChat.voiceActive === true)) return;
+      hoverTimer = setTimeout(function () { if (S) return; var o = optsFor('hover'); if (o.form && o.form !== 'float') return; open(o); }, 350);
+    });
     button.addEventListener('mouseleave', function () { clearTimeout(hoverTimer); if (S) maybeLeave(); });
     var held = false;
     window.addEventListener('keydown', function (e) {
@@ -2665,7 +3177,7 @@
       var k = shortcut();
       if (!matches(e, k)) return;
       e.preventDefault(); held = true;
-      if (!S) openWith('ptt'); else { S.ptt = true; if (S.phase === 'speak') bargeIn(); }
+      if (!S) open(optsFor('ptt')); else { S.ptt = true; S.pttSent = false; if (S.phase === 'speak') bargeIn(); else if (S.micOff) wakeMic(); }
     }, true);
     window.addEventListener('keyup', function (e) {
       if (!held) return;
@@ -2675,12 +3187,90 @@
     }, true);
   }
 
+  /** The chat view is on screen: chosen (floating, phone), or always (docked). */
+  function chatOn() { return !!(S && !S.kid && (S.chat || S.form === 'dock') && !S.ov.classList.contains('locked')); }
+
+  /** The page moved Cru to another form or host (D1): the same session, no reconnect; the draft goes with the field. */
+  function setForm(form, host, why) {
+    if (!S || S.kid || !FORMS[form]) return;
+    var was = S.form;
+    placeRoot(S, hostEl(host) || S.host, form, why);
+    S.ov.classList.remove('is-in');
+    if (form === 'dock' && !S.msgs) loadChat(false);
+    if (chatOn()) { renderChat(true); if (unread) markSeen(); }
+    if (was !== form && S.menuEl && !S.menuEl.hidden) { if (S.menuSheet) window.CrundiDS.closeSheet(); else window.CrundiDS.closeMenu(); }
+    announce('crundi-voice-form', { form: form, why: S.why });
+    layoutCells(); render();
+  }
+
+  // ─── Workings (C2): each turn's steps, folded under the owner's words ───
+  /** A live step (SSE 'voice-step'): only for the request this screen is waiting on. */
+  function stepEvent(e) {
+    if (!S || !e || !S.req || e.requestId !== S.req.id) return;
+    var st = S.req.steps || (S.req.steps = []);
+    if (typeof e.what === 'string') st[e.i] = { tool: String(e.tool || ''), what: e.what, running: true };
+    else if (st[e.i]) { st[e.i].running = false; st[e.i].ok = e.ok !== false; st[e.i].ms = Number(e.ms) || 0; }
+    if (chatOn()) renderChat(false);
+  }
+  // A step's icon by its kind, the first that matches the tool's name (the Android app's CruChat.icon, word for word).
+  var STEP_ICON = [[/kanban|board|card|task/, 'kanban'], [/terminal|command|shell|bash|run/, 'terminal'], [/search|find|grep/, 'search'], [/web|fetch|browse|url/, 'globe'],
+    [/memory|notebook|note/, 'book'], [/schedule|remind|wake/, 'clock'], [/say|speak|message|send/, 'message-square'], [/show|screen|image|picture/, 'image'],
+    [/service|server/, 'server'], [/file|read|write/, 'file-text']];
+  function stepIcon(tool) {
+    var t = String(tool || '').toLowerCase();
+    if (!t) return 'more';
+    for (var i = 0; i < STEP_ICON.length; i++) if (STEP_ICON[i][0].test(t)) return STEP_ICON[i][1];
+    return 'tool';
+  }
+  function stepValue(s) {
+    if (s.running) return '';
+    if (s.ok === false) return 'failed';
+    return s.ms >= 1000 ? (s.ms / 1000).toFixed(1) + 's' : 'done';
+  }
+  /** How long a written detail is: in items when it is a list (two or more), else in lines. */
+  function detailCount(t) {
+    var lines = String(t || '').split('\n').filter(function (l) { return l.trim(); });
+    var items = lines.filter(function (l) { return /^\s*(?:[-*\u2022]|\d+[.)])\s+/.test(l); });
+    return items.length >= 2 ? plural(items.length, 'item') : plural(Math.max(1, lines.length), 'line');
+  }
+  /** The folded row of a written detail, in the Workings row's style: chevron, Details, how long. */
+  function detailRow(key, t, open) {
+    return '<button type="button" class="crv-wk__h crv-dt" data-dt="' + esc(key) + '" aria-expanded="' + (open ? 'true' : 'false') + '">' + icon('chevron-right') + '<span>Details</span><span class="crv-wk__n">' + esc(detailCount(t)) + '</span></button>';
+  }
+  function plural(n, one) { return n + ' ' + one + (n === 1 ? '' : 's'); }
+  /** One turn's row: finished (from its workings) or running (the live steps). Every turn starts closed. */
+  function workingsHtml(key, steps, at, running) {
+    if (!steps || !steps.length) return '';
+    var open = !!S.openW[key], now = null;
+    if (running) for (var i = steps.length - 1; i >= 0; i--) if (steps[i] && steps[i].running) { now = steps[i]; break; }
+    var count = steps.filter(Boolean).length;
+    var h = '<div class="crv-wk"><button type="button" class="crv-wk__h" data-wk="' + esc(key) + '" aria-expanded="' + (open ? 'true' : 'false') + '">' +
+      (running ? '<span class="ds-spin" aria-hidden="true"></span>' : icon('chevron-right')) + '<span>Workings</span><span class="crv-wk__n">' + esc(plural(count, 'step')) + '</span>' +
+      (running && now ? '<span class="crv-wk__now">' + esc(now.what) + '</span>' : '<span class="crv-sp"></span>') +
+      (at ? '<time class="crv-wk__t">' + esc(clock(at)) + '</time>' : '') + '</button>';
+    if (open) {
+      h += '<div class="crv-wk__steps">';
+      steps.forEach(function (s, i) {
+        if (!s) return;
+        var sk = key + ':' + i, so = !!S.openStep[sk], v = stepValue(s);
+        h += '<button type="button" class="ds-row ds-row--sm crv-wk__s" data-step="' + esc(sk) + '" aria-expanded="' + (so ? 'true' : 'false') + '">' + icon(stepIcon(s.tool)) + '<span class="ds-row__name">' + esc(s.what || s.tool || '') + '</span>' +
+          (s.running ? '<span class="ds-spin" aria-hidden="true"></span>' : '<span class="ds-row__value' + (s.ok === false ? ' is-bad' : '') + '">' + esc(v) + '</span>') + '</button>';
+        if (so && s.result) h += '<div class="crv-wk__r">' + esc(s.result) + '</div>';
+      });
+      h += '</div>';
+    }
+    return h + '</div>';
+  }
+  function clock(at) { var d = new Date(at); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
+
   // ─── the push-to-talk shortcut: bindable, kept per device (Settings › Voice assistant) ───
   var SHORTCUT_KEY = 'crundi_voice_ptt';
   var DEFAULT_SHORTCUT = { ctrl: true, alt: false, shift: false, meta: false, code: 'Space' };
   var recording = false;
   function shortcut() { try { var k = JSON.parse(localStorage.getItem(SHORTCUT_KEY) || 'null'); if (k && k.code) return k; } catch (e) { /* default */ } return DEFAULT_SHORTCUT; }
   function matches(e, k) { return e.code === k.code && !!e.ctrlKey === !!k.ctrl && !!e.altKey === !!k.alt && !!e.shiftKey === !!k.shift && !!e.metaKey === !!k.meta; }
+  /** "Ctrl+Space" as keycaps: one ds-kbd for each key, a space between. */
+  function keycaps(l) { return String(l || '').split('+').map(function (k) { return '<kbd class="ds-kbd">' + esc(k) + '</kbd>'; }).join(' '); }
   function label(k) {
     k = k || shortcut();
     var key = k.code.replace(/^Key/, '').replace(/^Digit/, '').replace(/^Arrow/, '').replace(/^Numpad/, 'Num ');
@@ -2710,14 +3300,14 @@
     tell(say, show, media);
   }
 
-  window.CrundiVoice = { _test: { isEcho: isEcho, talksOver: talksOver, pickCue: pickCue, CUE_TEXTS: CUE_TEXTS, voicedShare: voicedShare, createGate: createGate, createPreroll: createPreroll, createVad: createVad, parseVad: parseVad, shownLevel: shownLevel, SPEECH_MS: SPEECH_MS, VAD_WARM: VAD_WARM, makeLoopback: makeLoopback, richOpus: richOpus, isDiscard: isDiscard, cancelledNotice: cancelledNotice, canCancel: canCancel, createVideoGate: createVideoGate, blocksHtml: blocksHtml, replyMediaHtml: replyMediaHtml, mediaOf: mediaOf, isCalling: isCalling, speakingIndex: speakingIndex, speaks: speaks, staleOutput: staleOutput, speechOver: speechOver, idleSince: idleSince, SILENCE_MS: SILENCE_MS, queuedOf: queuedOf, hearingOf: hearingOf, dropLive: dropLive, canTell: canTell, nextReport: nextReport, holdUtterance: holdUtterance, talking: talking, speechSign: speechSign, expandTurns: expandTurns }, open: open, close: function () { close(); },
+  window.CrundiVoice = { _test: { isEcho: isEcho, talksOver: talksOver, pickCue: pickCue, CUE_TEXTS: CUE_TEXTS, voicedShare: voicedShare, createGate: createGate, createPreroll: createPreroll, createVad: createVad, parseVad: parseVad, shownLevel: shownLevel, SPEECH_MS: SPEECH_MS, VAD_WARM: VAD_WARM, makeLoopback: makeLoopback, richOpus: richOpus, isDiscard: isDiscard, cancelledNotice: cancelledNotice, canCancel: canCancel, createVideoGate: createVideoGate, blocksHtml: blocksHtml, replyMediaHtml: replyMediaHtml, mediaOf: mediaOf, isCalling: isCalling, speakingIndex: speakingIndex, speaks: speaks, staleOutput: staleOutput, speechOver: speechOver, idleSince: idleSince, SILENCE_MS: SILENCE_MS, queuedOf: queuedOf, hearingOf: hearingOf, dropLive: dropLive, canTell: canTell, nextReport: nextReport, holdUtterance: holdUtterance, talking: talking, speechSign: speechSign, expandTurns: expandTurns, usageSides: usageSides, nextDue: nextDue, stepValue: stepValue, letters: letters, DRAFT_KEY: DRAFT_KEY, draftGet: draftGet, draftPut: draftPut, formOf: formOf, peek: function () { return S; }, micTone: micTone, whenQuiet: whenQuiet, afterSpeech: function () { afterSpeech(); }, render: function () { render(); }, detailCount: detailCount, NET_TRIES_MS: NET_TRIES_MS, HELD_MAX_MS: HELD_MAX_MS, stepIcon: stepIcon, compactField: compactField, contourCount: contourCount, ringGap: ringGap }, open: open, close: function () { close(); },
     /** Kid mode from the page: { on, ... } (GET /api/voice/kid, SSE 'voice-kid'); opts as for open(). */
-    kidMode: kidMode, get isKid() { return !!(S && S.kid); }, kidPaused: function (on) { kidPaused(on); }, attach: attach, icon: cruIcon, tone: tone, setUnread: setUnread, get unread() { return unread; }, report: report,
+    kidMode: kidMode, get isKid() { return !!(S && S.kid); }, kidPaused: function (on) { kidPaused(on); }, attach: attach, tone: tone, setUnread: setUnread, get unread() { return unread; }, report: report,
     /** A reference dragged from Crundi (a kanban card, a file row...): into the typing box when typing, else a chip for the next turn. */
     dropRef: function (ref) {
       if (!S || S.kid || !ref) return false;
-      var inp = S.ov.querySelector('.cv-type');
-      if (S.kb && inp) { inp.value = (inp.value ? inp.value.replace(/\s*$/, ' ') : '') + ref + ' '; try { inp.focus(); } catch (e) { /* gone */ } S.quietSince = Date.now(); return true; }
+      var inp = S.ov.querySelector('.crv-type');
+      if (S.kb && inp) { inp.value = (inp.value ? inp.value.replace(/\s*$/, ' ') : '') + ref + ' '; draftSave(); try { inp.focus(); } catch (e) { /* gone */ } S.quietSince = Date.now(); return true; }
       addRef(ref); return true;
     },
     /**
@@ -2729,12 +3319,20 @@
       if (!S || S.kid) return false;
       if (files && files.length) attachFiles(files);
       if (!S.kb) keyboard(true);
-      var inp = S.ov.querySelector('.cv-type');
-      if (inp && text) { inp.value = (inp.value ? inp.value.replace(/\s*$/, '\n') : '') + text; growType(inp); try { inp.focus(); } catch (e) { /* gone */ } }
+      var inp = S.ov.querySelector('.crv-type');
+      if (inp && text) { inp.value = (inp.value ? inp.value.replace(/\s*$/, '\n') : '') + text; growType(inp); draftSave(); try { inp.focus(); } catch (e) { /* gone */ } }
       S.quietSince = Date.now();
       return true;
     },
     shortcutLabel: function () { return label(); }, recordShortcut: recordShortcut, resetShortcut: resetShortcut, get isOpen() { return !!S; },
+    /** The form Cru is open in ('float', 'dock', 'phone'), or '' when it is closed. */
+    openForm: function () { return S ? S.form : ''; },
+    /** The page moved Cru (D1): the same session into another form or host; the draft and the conversation go with it. */
+    setForm: function (form, host, why) { setForm(form, host, why); },
+    /** The page's projects or usage changed: read again, drawn again only if what Cru shows changed. */
+    refresh: function () { if (S) { refreshData(); renderMenuIfOpen(); } },
+    /** A step of the turn Cru is answering (SSE 'voice-step', capability 'cru-workings'): its Workings row moves on. */
+    step: function (e) { stepEvent(e); },
     // The own-voice tools, shared with a chat's voice mode (claude-chat.js), which talks over its replies the same way.
     kit: { createGate: createGate, createPreroll: createPreroll, voicedShare: voicedShare, makeLoopback: makeLoopback },
     // The PC's "Hey Cru" (app/voice-wake/controller.js): an asleep screen has let the microphone go, and is woken where it is.

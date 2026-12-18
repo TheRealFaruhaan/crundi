@@ -21,8 +21,10 @@
  *
  *   CrundiBrowserDrawer.init(host) → drawer
  *   host: { root, split, toggleBtn, api, getProject, ic, esc, toast,
- *           onLayout, listChats(project), sendToChat(chatId, text, pngB64) }
- *   drawer: { setProject(alias), toggle(), open(), close(), isOpen() }
+ *           onLayout, listChats(project), sendToChat(chatId, text, pngB64),
+ *           reserve() (px the layout's other columns take: the rail, Cru docked) }
+ *   drawer: { setProject(alias), toggle(), open(), close(), isOpen(),
+ *             width() (the chosen width), fit() (refit after another column changed) }
  */
 (function () {
   'use strict';
@@ -30,7 +32,7 @@
   var PARTITIONS = { client: 'persist:crundi-browser', server: 'persist:crundi-browser-srv' };
   var START = 'https://www.google.com';
   var MAX_TABS = 12;
-  var MIN_W = 320, MIN_AREA = 420, DEFAULT_W = 560;
+  var MIN_W = 320, MIN_AREA = 420, DEFAULT_W = 480;
   var STORE = 'crundi_brd';
 
   var DEVICES = [
@@ -57,9 +59,10 @@
 
   var CSS = [
     '.main-layout { position: relative; }',
-    '.brd-split { flex: 0 0 5px; cursor: col-resize; background: var(--border); position: relative; z-index: 3; }',
-    '.brd-split:hover, .brd-split.on { background: var(--accent); }',
-    '.brd { flex: 0 0 var(--brd-w, 560px); width: var(--brd-w, 560px); min-width: 0; display: flex; flex-direction: column; background: var(--bg-secondary); overflow: hidden; position: relative; }',
+    // The splitter is 6 wide and looks as Cru's (shl-colsplit, shell.css); the drawer has a hairline on its inner edge.
+    '.brd-split { flex: 0 0 6px; cursor: col-resize; position: relative; z-index: 3; }',
+    '.brd { flex: 0 0 var(--brd-w, 480px); width: var(--brd-w, 480px); min-width: 0; display: flex; flex-direction: column; background: var(--bg-secondary); overflow: hidden; position: relative; border-left: 1px solid var(--line, var(--border)); box-sizing: border-box; }',
+    '.brd-on-left > .brd { border-left: 0; border-right: 1px solid var(--line, var(--border)); }',
     // Closed: out of the flow, same size, behind the page and invisible, so its pages keep rendering.
     '.brd.brd-closed { position: absolute; top: 0; right: 0; bottom: 0; opacity: 0; pointer-events: none; z-index: 0; }',
     '.brd-split.brd-closed { display: none; }',
@@ -332,7 +335,10 @@
     function maxWidth() {
       var lay = root.parentNode;
       var lw = lay ? lay.clientWidth : 0;
-      return lw > 0 ? Math.max(MIN_W, lw - MIN_AREA) : Infinity;
+      // The workbench keeps MIN_AREA beside every side column, not only this one (Cru docked, the rail).
+      var other = 0;
+      try { other = host.reserve ? Math.max(0, Number(host.reserve()) || 0) : 0; } catch (e) { other = 0; }
+      return lw > 0 ? Math.max(MIN_W, lw - other - MIN_AREA) : Infinity;
     }
     function applyWidth() {
       st.width = Math.max(MIN_W, Math.round(st.width || DEFAULT_W));
@@ -1565,6 +1571,8 @@
       toggle: function () { if (st.open) close(); else open(); },
       open: open, close: close,
       isOpen: function () { return st.open; },
+      width: function () { return Math.max(MIN_W, Math.round(st.width || DEFAULT_W)); },
+      fit: function () { applyWidth(); layout(); },
     };
   }
 

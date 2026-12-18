@@ -99,3 +99,9 @@ export function iconsScript(icons) {
   return '/* The flat icon set (ICON_PATHS of the main page), served by Crundi as /vendor/crundi-icons.js. */\n'
     + 'window.CRUNDI_ICONS = ' + JSON.stringify(sorted) + ';\n';
 }
+
+/**
+ * Cru's stylesheet (src/design-system/cru.css: crv-… classes, docs/build/redesign-5.md D11), as it is on disk
+ * with Unix line endings. Only the main page carries it (Cru is the workbench's), once, after CHAT_CSS.
+ */
+export const CRU_CSS = readFileSync(join(here, 'design-system', 'cru.css'), 'utf8').replace(/\r\n/g, '\n');

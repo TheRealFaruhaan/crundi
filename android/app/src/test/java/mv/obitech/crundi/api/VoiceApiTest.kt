@@ -341,4 +341,45 @@ class VoiceApiTest {
         assertEquals(null, CrundiClient(FakeTransport()).voice.unread())
         CrundiClient(FakeTransport()).voice.seen()   // an older server: nothing, no error
     }
+    // ─── Cru's workings (capability "cru-workings", docs/build/redesign-5.md 6.2) ───
+
+    @Test fun aTurnsWorkingsAreReadAndAnOlderServerHasNone() = runBlocking {
+        val t = FakeTransport().on("POST /api/voice/turn", """{"ok":true,"speak":"Twelve cards.","workings":[{"tool":"kanban_list","what":"Read the board","ok":true,"result":"12 cards","ms":120},{"tool":"run_command","what":"Ran the tests","ok":false,"result":"1 failed","ms":61200},{"tool":"","what":"and 3 more","ok":true}]}""")
+        val r = CrundiClient(t).voice.turn("cards?", "side key", false, requestId = "r1")
+        assertEquals(3, r.workings.size)
+        assertEquals("kanban_list", r.workings[0].tool)
+        assertEquals("12 cards", r.workings[0].result)
+        assertEquals(120.0, r.workings[0].ms, 0.0)
+        assertFalse(r.workings[1].ok)
+        assertEquals("and 3 more", r.workings[2].what)
+        assertTrue(t.requests.last().json.toString().contains("\"requestId\":\"r1\""))
+        // An older server: no workings in its answer, so no Workings row.
+        val old = CrundiClient(FakeTransport().on("POST /api/voice/turn", """{"ok":true,"speak":"Hi."}""")).voice.turn("hi", "x", false)
+        assertTrue(old.workings.isEmpty())
+    }
+
+    @Test fun aHistoryTurnCarriesItsWorkingsOrNone() = runBlocking {
+        val t = FakeTransport().on("GET /api/voice/history", """{"ok":true,"turns":[{"id":3,"at":1000,"said":"cards?","speak":"Twelve.","workings":[{"tool":"kanban_list","what":"Read the board","ok":true,"ms":90}]},{"id":4,"at":2000,"said":"hi","speak":"Hello."}],"more":false}""")
+        val h = CrundiClient(t).voice.history(40, 0)!!
+        assertEquals(listOf("Read the board"), h.turns[0].workings.map { it.what })
+        assertTrue(h.turns[1].workings.isEmpty())
+    }
+
+    @Test fun aStepEventIsReadAndAnythingElseIsNot() {
+        fun o(s: String) = CrundiJson.parseToJsonElement(s) as kotlinx.serialization.json.JsonObject
+        val start = VoiceStepEvent.parse(o("""{"requestId":"r1","i":0,"tool":"kanban_list","what":"Reading the board"}"""))!!
+        assertEquals("r1", start.requestId)
+        assertEquals(0, start.i)
+        assertFalse(start.done)
+        assertEquals("Reading the board", start.what)
+        val end = VoiceStepEvent.parse(o("""{"requestId":"r1","i":0,"ok":false,"ms":250}"""))!!
+        assertTrue(end.done)
+        assertFalse(end.ok)
+        assertEquals(250L, end.ms)
+        assertTrue(VoiceStepEvent.parse(o("""{"requestId":"r1","i":1,"ok":true}"""))!!.ok)
+        // Not a step of a request: nothing.
+        assertEquals(null, VoiceStepEvent.parse(o("""{"i":0,"what":"x"}""")))
+        assertEquals(null, VoiceStepEvent.parse(o("""{"requestId":"r1","what":"x"}""")))
+        assertEquals(null, VoiceStepEvent.parse(o("""{"requestId":"r1","i":-1,"what":"x"}""")))
+    }
 }

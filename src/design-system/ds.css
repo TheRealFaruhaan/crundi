@@ -24,6 +24,8 @@
   --green-dim: var(--ok-dim);  --yellow-dim: var(--warn-dim);  --red-dim: var(--bad-dim);
   --radius: var(--r-card);  --radius-sm: var(--r-ctl);
   --shadow-sm: none;  --shadow-md: var(--shadow-float);  --shadow-lg: var(--shadow-float);
+  /* Cru floating (phase 5, 3.2): the one large shadow in Crundi. */
+  --shadow-cru: 0 18px 60px rgba(0,0,0,.6);
   --ring: 0 0 0 2px var(--accent);  --glow: none;
   font-family: var(--sans);  font-size: 13px;  line-height: 1.5;  color: var(--t1);
   -webkit-font-smoothing: antialiased;

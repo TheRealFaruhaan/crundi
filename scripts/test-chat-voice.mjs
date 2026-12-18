@@ -159,8 +159,8 @@ ok(V.recording({ on: true, away: 'cru' }) === false && V.ownerTalking({ away: tr
 ok(cc.includes("window.addEventListener('crundi-voice-open', onCruOpen)") && cc.includes("window.addEventListener('crundi-voice-close', onCruClose)"), 'the chat listens for Cru\'s hand-over events');
 const cv = read('app', 'vendor', 'crundi-voice.js');
 ok(/function open\(opts\) \{\s*if \(S\) return;\s*opts = opts \|\| \{\};\s*announce\('crundi-voice-open'/.test(cv), 'Cru announces it is opening before it asks for the microphone');
-ok(/var s = S; S = null;\s*announce\('crundi-voice-close'/.test(cv), 'and that it closed');
-ok(/mouseenter[^\n]*CrundiChat\.voiceActive === true\)\) return;/.test(cv), 'hovering Cru\'s button (not asking) never takes a chat\'s microphone');
+ok(/var s = S; S = null;\s*var wasIn = [^\n]*\n\s*announce\('crundi-voice-close'/.test(cv), 'and that it closed');
+ok(/mouseenter[\s\S]{0,120}CrundiChat\.voiceActive === true\)\) return;/.test(cv), 'hovering Cru\'s button (not asking) never takes a chat\'s microphone');
 {
   const vw2 = { addEventListener() {}, location: {}, navigator: {} };
   vm.runInNewContext(cv, { window: vw2, document: { addEventListener() {}, createElement() { return {}; } }, navigator: {}, localStorage: { getItem() { return null; } } });
@@ -185,18 +185,19 @@ ok(/setVoiceOpen\(st === 'open' \|\| st === 'chat'\)/.test(ctl) && ctl.includes(
 // ─── Cru's voice screen: chat view by default, typed turns read rather than said (10 Nov) ───
 {
   const cvs = read('app', 'vendor', 'crundi-voice.js');
+  const cruCss = read('src', 'design-system', 'cru.css');
   ok(/function chatPref\(\) \{ try \{ return localStorage\.getItem\(CHAT_KEY\) !== '0'; \} catch \(e\) \{ return true; \} \}/.test(cvs) && /if \(chatPref\(\) && !S\.kid\) setTimeout/.test(cvs), 'the chat view is the default (until the owner goes back to the voice view); kid mode keeps its own screen');
   ok(/if \(say && speaks\(S, 'reply', typed\)\) speak\(say\); else \{ stopCue\(\); afterSpeech\(\); \}/.test(cvs) && /if \(s\.kid\) return true;[\s\S]{0,80}if \(kind === 'reply'\) return !typed;/.test(cvs), 'a typed turn\'s answer is not said (no speech made for it); kid mode still talks');
   ok(/if \(say && speaks\(S, 'unprompted'\)\) speak\(say\); else afterSpeech\(\);/.test(cvs) && /if \(kind === 'unprompted'\) return !s\.lastTyped && !s\.kb;/.test(cvs), 'news unasked is said only while the owner\'s last message was spoken, and never in keyboard mode');
-  ok(/'<button class="cv-mi cv-quiet" role="menuitemcheckbox"/.test(cvs) && /localStorage\.setItem\(QUIET_KEY/.test(cvs) && /localStorage\.setItem\(TYPED_KEY/.test(cvs), 'Cru\'s voice can be muted from the menu; that and the last input mode are kept on the device');
-  ok(/class="cv-say" data-say="' \+ i \+ '"/.test(cvs) && /closest\('\.cv-say'\)[\s\S]{0,80}sayAgain\(Number/.test(cvs), 'each reply in the chat view has a speaker that says it');
+  ok(/act: 'quiet', icon: 'volume-x', alt: 'mic-off', title: 'Cru\\'s voice off', sw: !!S\.voiceOff/.test(cvs) && /if \(a === 'quiet'\) \{[^\n]*voiceOff\(!S\.voiceOff\)/.test(cvs) && /localStorage\.setItem\(QUIET_KEY/.test(cvs) && /localStorage\.setItem\(TYPED_KEY/.test(cvs), 'Cru\'s voice can be muted from the menu; that and the last input mode are kept on the device');
+  ok(/class="ds-ib ds-ib--row crv-say" data-say="' \+ i \+ '"/.test(cvs) && /closest\('\.crv-say'\)[\s\S]{0,80}sayAgain\(Number/.test(cvs), 'each reply in the chat view has a speaker that says it');
   ok(/function sayAgain\(i\) \{[\s\S]{0,400}S\.phase !== 'listen' \|\| S\.heard \|\| S\.pending \|\| !speaks\(S, 'tap'\)\) return;[\s\S]{0,60}speak\(m\.speak\)/.test(cvs), 'and only while Cru is just listening');
   ok(/S\.phase === 'speak' && i === speakingIndex\(S\.msgs, S\.phase, S\.lastSaid\)\) \{ cutIn\(\);/.test(cvs), 'tapped while it says that reply: it stops');
   // Thinking and Speaking in the conversation (11 Nov): typing dots at the end, a sound sign by the reply being said.
-  ok(/if \(S\.phase === 'think'\) h \+= '<div class="cv-m cru cv-typing"/.test(cvs) && /@keyframes cvdot/.test(cvs), 'while Cru thinks, a typing bubble at the end of the conversation');
-  ok(/m\.speak \? \(i === sayingAt\s*\? '<button class="cv-say on"/.test(cvs) && /\.cv-say\.on \.w1\{animation:cvwave/.test(cvs), 'while it speaks, the same icon by the reply being said moves (one icon: tap to hear, and the Speaking sign)');
-  ok(/\.cv-say\{position:absolute;right:-40px;bottom:0/.test(cvs) && /\.cv-m\.cru\.say\{margin-right:40px\}/.test(cvs), 'it sits outside the bubble, at its bottom right');
-  ok(/var SPEAKER_SVG = '<svg[^']*M4 21v-4\.4C2\.2 15\.2/.test(cvs) && read('android', 'tools', 'icons-extra.json').includes('"speaking-head": "<path d=\\"M4 21v-4.4C2.2 15.2'), 'a speaking head (the owner\'s drawing), the same shape on web and Android');
+  ok(/if \(S\.phase === 'think'\) h \+= '<div class="crv-typing"/.test(cvs) && /\.crv-typing i \{/.test(cruCss), 'while Cru thinks, a typing bubble at the end of the conversation');
+  ok(/m\.speak \? \(i === sayingAt\s*\? '<button type="button" class="ds-ib ds-ib--row crv-say is-on"/.test(cvs) && /\.crv-say\.is-on \.ic > :nth-child\(2\), \.crv-say\.is-on \.ic > :nth-child\(3\) \{ animation: crv-wave/.test(cruCss), 'while it speaks, the same icon by the reply being said moves (one icon: tap to hear, and the Speaking sign)');
+  ok(/\.crv-say \{ flex: none; margin-left: auto;/.test(cruCss) && /<div class="crv-meta"><time>/.test(cvs) && /speakerIcon\(\) \+ '<\/button>'/.test(cvs) && /function speakerIcon\(\) \{ return icon\('speaking-head'\) \|\| SPEAKER_SVG; \}/.test(cvs), 'it sits at the reply\'s right edge, on the line with its time (speaking-head from the one set)');
+  ok(/var SPEAKER_SVG = '<svg[^']*M4 21v-4\.4C2\.2 15\.2/.test(cvs) && read('src', 'webapp-html.js').includes("'speaking-head': '<path d=\"M4 21v-4.4C2.2 15.2") && !read('android', 'tools', 'icons-extra.json').includes('"speaking-head"'), 'a speaking head (the owner\'s drawing), the same shape on web and Android');
   {
     const w = { addEventListener() {}, location: {}, navigator: {} };
     vm.runInNewContext(cvs, { window: w, document: { addEventListener() {}, createElement() { return {}; } }, navigator: {}, localStorage: { getItem() { return null; } } });
@@ -211,16 +212,20 @@ ok(/setVoiceOpen\(st === 'open' \|\| st === 'chat'\)/.test(ctl) && ctl.includes(
     ok(drop(st2, 'hearing') === 'stream' && hd(st2) === '' && qd(st2) === 'and the logs', 'the heard bubble\'s X: those words go (the stream is told), the queue stays');
     const st3 = { phase: 'listen', heard: 'open dhivo' };
     ok(drop(st3, 'hearing') === 'stream' && st3.heard === '' && drop(st3, 'hearing') === false && drop({ phase: 'listen', heard: '' }, 'queued') === false, 'listening: the words go; nothing there, nothing happens');
-    ok(/data-drop="queued"/.test(cvs) && /data-drop="hearing"/.test(cvs) && /closest\('\.cv-drop'\)[\s\S]{0,80}dropTapped\(/.test(cvs), 'the X is on each faded bubble, and wired');
+    ok(/drop\('queued'\)/.test(cvs) && /drop\('hearing'\)/.test(cvs) && /crv-drop" data-drop="' \+ which/.test(cvs) && /closest\('\.crv-drop'\)[\s\S]{0,80}dropTapped\(/.test(cvs), 'the X is on each faded bubble, and wired');
     ok(si(msgs, 'listen', 'Done, Sir.') === -1 && si(msgs, 'speak', 'Could not reach the server') === -1 && si(msgs, 'speak', '') === -1 && si([], 'speak', 'x') === -1, 'and nowhere when Cru is not speaking, or says something not in the list');
   }
-  const cc2 = read('android', 'app', 'src', 'main', 'java', 'mv', 'obitech', 'crundi', 'voice', 'VoiceScreen.kt');
+  // The chat view's list is CruConversation.kt since phase 5 (docs/build/redesign-5.md 3.8); VoiceScreen.kt hosts it.
+  const cc2 = read('android', 'app', 'src', 'main', 'java', 'mv', 'obitech', 'crundi', 'voice', 'CruConversation.kt');
+  ok(/CruConversation\(ui, more,/.test(read('android', 'app', 'src', 'main', 'java', 'mv', 'obitech', 'crundi', 'voice', 'VoiceScreen.kt')), 'Android: the voice screen hosts the chat view\'s conversation');
   ok(/if \(thinking\) item\(key = "thinking"\) \{ ThinkingBubble\(\) \}/.test(cc2) && /speaking = i == speakingAt/.test(cc2) && /if \(onSay != null\) SpeakerButton\(speaking, onSay/.test(cc2) && /IconPaths\.all\["speaking-head"\]/.test(cc2), 'Android: the same typing bubble and sound sign');
-  ok(/key = "queued"\) \{ Bubble\([^\n]*onDrop = \{ more\.onDropLive\(true\) \}/.test(cc2) && /key = "hearing"\) \{ Bubble\([^\n]*onDrop = if \(ui\.state\.cancellable\)/.test(cc2), 'Android: the same X on each faded bubble');
+  ok(/key = "queued"\) \{ FadedBubble\([^\n]*\{ more\.onDropLive\(true\) \}/.test(cc2) && /key = "hearing"\) \{ FadedBubble\([^\n]*if \(ui\.state\.cancellable\) \(\{ more\.onDropLive\(false\) \}\)/.test(cc2), 'Android: the same X on each faded bubble');
   const ms = read('android', 'app', 'src', 'main', 'java', 'mv', 'obitech', 'crundi', 'voice', 'MicStream.kt');
   ok(ms.includes('getBoolean("voice.chatView", true)'), 'Android: the chat view is the default too');
   const vc = read('android', 'app', 'src', 'main', 'java', 'mv', 'obitech', 'crundi', 'voice', 'VoiceController.kt');
-  ok(/silent = typed && VoiceApi\.HISTORY in _ui\.value\.caps\)\)/.test(vc) && /fun sayAgain\(text: String\)/.test(vc), 'Android: a typed turn\'s reply is silent, and the bubble\'s speaker says it');
+  // The controller's turns are answered in CruTurns.kt (phase 5, UAT F26): the typed turn's reply is silent there.
+  const ct = read('android', 'app', 'src', 'main', 'java', 'mv', 'obitech', 'crundi', 'voice', 'CruTurns.kt');
+  ok(/silent = me\.typed && VoiceApi\.HISTORY in ui\.value\.caps\)/.test(ct) && /turns\.ask\(requestId, turn, typed, said\)/.test(vc) && /fun sayAgain\(text: String\)/.test(vc), 'Android: a typed turn\'s reply is silent, and the bubble\'s speaker says it');
 }
 
 console.log(failed ? `\n${failed} failed` : '\nAll passed');
