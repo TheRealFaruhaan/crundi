@@ -79,7 +79,15 @@ Cru acts during speech, not after it, as Skydive and Freefall do:
 - **Starting early:** the decision model checks Deepgram's interim words, and as soon as the request is complete, the planner starts while the owner is still finishing the sentence. If the words change course, the early start is thrown away.
 - **Corrections mid-action:** "no, the other one", "wait" and "go back" are heard while Cru is acting. "Wait" and "stop" pause it at once; anything else redirects the running step instead of queueing behind it.
 - **Talking over Cru:** this already works (`voice/stream.js`: the audio keeps flowing while Cru speaks, its own words are filtered out, and the owner's words cut it off). On the PC, talking over it also pauses what it is doing, the same as touching the mouse.
-- **Speaking while it works:** Cru says short lines while it acts (`say_now`) and keeps listening.
+- **Quiet by default (owner, 18 Dec):** when asked to do something on the PC, Cru just does it, as Skydive does. Freefall also leaves spoken replies off by default. The cursor and the marks show what it is doing.
+  - It speaks only when there is something the owner must hear:
+    - a question;
+    - a confirmation (send, delete, pay, password);
+    - it cannot do the request, or something went wrong;
+    - the owner asked a question rather than gave a task, so the answer is the point.
+  - The setting is Settings › Cru › Feedback: **Quiet** (the default), **Short** (one line when done), or **Step by step** (short lines as it works, through `say_now`, while it keeps listening).
+  - The owner can also say "talk me through it" for one task.
+  - Proactive messages are unaffected: they are written in Cru's thread, and only urgent ones are spoken or ring.
 
 ### Proactive, like Claude Duet (owner, 18 Dec)
 
