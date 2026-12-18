@@ -101,6 +101,43 @@ Claude Duet (out of preview 10 Dec 2026) messages you first, in one thread. It c
 - They are watched only while opted in.
 - They are found by local checks, not by a model on every frame, and they feed tier 0 like any other event.
 
+### Local speech: an experiment (owner, 18 Dec)
+
+Try local voices and local listening, and switch to them only if one sounds natural, with real expressions (a laugh, a sigh, warmth, surprise), not just clear. Deepgram (Aura voices and speech to text) stays until one does. Researched 18 Dec; the numbers come mostly from secondary write-ups, so the experiment measures for itself.
+
+**Voices (text to speech) worth trying:**
+
+| Model | Licence | Size | Expressions | Runs on |
+|---|---|---|---|---|
+| **Chatterbox-Turbo** (Resemble AI) | MIT | 350M, English | tags `[laugh]` `[cough]` …, an exaggeration dial | small enough for CPU or a modest GPU: the first to try |
+| **Supertonic 3** (Supertone) | open weights, licence to check | small, built for devices, 31 languages | `<laugh>` `<breath>` `<sigh>` | on-device |
+| **Orpheus** | Apache-2.0 | 3B | `<laugh>` `<sigh>` …, the most expressive | GPU (llama.cpp possible) |
+| **Dia2** (Nari Labs) | Apache-2.0 | about 1.6B, English | `(laughs)` `(sighs)` inline | GPU |
+| **Qwen3-TTS** | Apache-2.0 | various | style in plain words ("say it warmly") | GPU |
+| **Kokoro** | Apache-2.0 | 82M | hardly any: clear but flat | CPU, fast; the baseline to beat on speed |
+
+Fish Audio S2 Pro (5B, free-form tags) and ChatTTS are left out: they are too large for the PC or not free for commercial use.
+
+**Listening (speech to text) worth trying:**
+
+| Model | What it's good for |
+|---|---|
+| **Parakeet TDT 0.6B v3** (NVIDIA) | fast on CPU, English and the main European languages |
+| **Nemotron Speech Streaming** | streaming, about 0.5 s latency on CPU, English only |
+| **Moonshine v2** | tiny streaming model for the reflex commands; less accurate |
+| **Whisper** (whisper.cpp) | every language, but not streaming by itself |
+
+**How the experiment runs:**
+- **Where:** on the PC, in a helper process the PC client starts only while Cru is open, because the server has no GPU and little free memory. Nothing runs while Cru is idle.
+- **Tags:** Cru's brain writes expression tags only when the chosen voice understands them. They are removed before the text goes to Deepgram or is shown on screen.
+- **Blind A/B test:** the same real Cru replies are spoken by Deepgram Aura and by each local voice. The owner picks the better one without knowing which is which.
+- **Measured for each voice:**
+  - the time to the first sound;
+  - CPU, GPU and memory while speaking;
+  - how often the expressions land.
+- **Listening:** checked on Crundi's own words (kanban, the project names), the keyterms `stt.js` sends Deepgram today.
+- **Switching:** a local model replaces Deepgram only if it wins the blind test and starts speaking about as fast. Either way it is a setting, so Deepgram stays available.
+
 ### Prototype first (owner, 18 Dec)
 
 Before any of the above is built, build a prototype of the proactive tiers on the server, with no PC parts:
@@ -136,7 +173,7 @@ The prototype decides the gate model, the heartbeat and the digest shape before 
 
 ## Open questions
 - Should Live (Gemini or OpenAI realtime) be offered at all, given that everything else is Claude and Deepgram?
-- Should speech to text stay on Deepgram, or should a local model (Whisper or Parakeet) run on the PC for the reflex path?
+- Which GPU does the owner's PC have? It decides whether Orpheus and Dia2 are worth trying or only the small voices.
 - Should Background, rather than Guide, be the default mode once trusted?
 - Should the gate's heartbeat also run while the owner is away (as Duet does), or only while a Crundi client is open?
 - Will Duet's sources (email, calendar) come in? They need connectors that Crundi does not have today.
