@@ -114,6 +114,15 @@ Claude Duet (out of preview 10 Dec 2026) messages you first, in one thread. It c
 - **Newer models:** when a newer model arrives, each tier moves up with its family (the next Haiku, Sonnet or Opus), and the ledger shows the effect.
 - **Thinking effort:** stays Cru's own setting.
 
+**Settings and sessions, per tier (checked against the API docs, 18 Dec):**
+
+| Tier | Settings | Session |
+|---|---|---|
+| **Lookout** (Haiku 5.5) | **Effort `low` with thinking off**, the quickest it can answer. Haiku 5.5 allows thinking off at `high` or below; its default is `medium` with thinking on, so both are set explicitly. The answer comes back through structured outputs (the fixed JSON shape) with a small `max_tokens`. No sampling settings: Haiku 5.5 refuses them. | **No growing session.** Each check is a fresh call on a cached prefix: Cru's instructions for it, the owner's notes and his recent Useful / Not now marks, and the sources' notes. Then come the last few digests and the new one. A growing session would make every check dearer and let old events colour new ones, and a classifier gains nothing from one. The prefix is cached for 1 hour (the minimum to cache is 512 tokens), because the heartbeat comes every 15 minutes and a 5-minute cache would expire between checks. The prefix changes about once a day, when the marks are folded in, so it is rebuilt about once a day. |
+| **Helper** (Sonnet 5.5) | Effort `low` by default, `medium` for routes Cru marks as harder. Thinking stays on (adaptive), because it uses tools. Its standard default is `high`, which is slower than these jobs need. | **A fresh conversation per job.** It carries the route's standing order, plus the route's notes that Cru keeps ("the flaky test is `kanban.spec`"). Long helper sessions are where delegated errors pile up (the research above), so it starts clean every time. What it learns goes back through Cru, who updates the route's notes. |
+| **Cru** (Opus 5.5 or above) | Cru's own effort setting. | **One continuing session with automatic compaction**, as today: the Claude Code brain resumes its session and compacts itself, and the API brain compacts (`compact_conversation`, idle compaction) with `memory_search` keeping every turn. On the API brain, the API's own compaction (beta `compact-2026-01-12`, which Opus 5.5 supports) can take over from Crundi's. The helper's findings arrive as Cru's background notes, appended as system messages (`role: "system"` mid-conversation, which Opus 5.5 supports), so they never break Cru's cached history. |
+
+
 #### One person: Cru (owner, 18 Dec)
 
 To the owner there is only Cru. The lookout, the helper and the models are how Cru works inside, never something it talks about.
