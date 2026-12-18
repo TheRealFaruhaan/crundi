@@ -71,6 +71,16 @@ What makes them feel instant is not one fast model but layers, each skipping the
 - **Live:** an option in Settings, never the default, because it would send the screen and voice to Google or OpenAI.
 - Every action logs its timings, so speed can be measured.
 
+### While you speak (owner, 18 Dec)
+
+Cru acts during speech, not after it, as Skydive and Freefall do:
+
+- **Reflex commands** fire from the words heard so far (the local spotter, or Deepgram's interim words). They do not wait for the end of the sentence: "scroll down… more… stop" moves as it is said.
+- **Starting early:** the decision model checks Deepgram's interim words, and as soon as the request is complete, the planner starts while the owner is still finishing the sentence. If the words change course, the early start is thrown away.
+- **Corrections mid-action:** "no, the other one", "wait" and "go back" are heard while Cru is acting. "Wait" and "stop" pause it at once; anything else redirects the running step instead of queueing behind it.
+- **Talking over Cru:** this already works (`voice/stream.js`: the audio keeps flowing while Cru speaks, its own words are filtered out, and the owner's words cut it off). On the PC, talking over it also pauses what it is doing, the same as touching the mouse.
+- **Speaking while it works:** Cru says short lines while it acts (`say_now`) and keeps listening.
+
 ### Proactive, like Claude Duet (owner, 18 Dec)
 
 Claude Duet (out of preview 10 Dec 2026) messages you first, in one thread. It checks connected tools through the day and does routine steps (reading, searching, drafting) itself. It asks before sensitive ones (sending, paying). It flags what is urgent and lets the rest wait, and it uses the plan's limits, so it checks every few hours rather than constantly. Cru should feel the same, but react in seconds, because it lives on this machine and hears Crundi's events directly.
