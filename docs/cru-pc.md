@@ -298,5 +298,5 @@ The prototype decides the lookout's model and thresholds, the heartbeat, the dig
 - Should Live (Gemini or OpenAI realtime) be offered at all, given that everything else is Claude and Deepgram?
 - Which GPU does the owner's PC have? It decides whether Orpheus and Dia2 are worth trying or only the small voices.
 - Should Background, rather than Guide, be the default mode once trusted?
-- Should the gate's heartbeat also run while the owner is away (as Duet does), or only while a Crundi client is open?
+- Should the lookout's heartbeat also run while the owner is away (as Duet does), or only while a Crundi client is open?
 - Calendar: through an MCP source, or a built-in CalDAV source?
