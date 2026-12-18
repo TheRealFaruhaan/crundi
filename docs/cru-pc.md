@@ -93,23 +93,82 @@ Cru acts during speech, not after it, as Skydive and Freefall do:
 
 Claude Duet (out of preview 10 Dec 2026) messages you first, in one thread. It checks connected tools through the day and does routine steps (reading, searching, drafting) itself. It asks before sensitive ones (sending, paying). It flags what is urgent and lets the rest wait, and it uses the plan's limits, so it checks every few hours rather than constantly. Cru should feel the same, but react in seconds, because it lives on this machine and hears Crundi's events directly.
 
-**Three tiers, each waking the next only when it must:**
+**Tiers, each waking the next only when it must:**
 
-| Tier | Runs | Cost | Decides |
+| Tier | Runs | Cost | What it does |
 |---|---|---|---|
-| **0. Rules** | on every event | free, no model | Drops noise: duplicates, things the owner just saw or did, quiet hours, cooldowns, `wakeups.js` limits. Batches a burst into one digest. |
-| **1. Gate** (small model) | often: each digest, and a slow heartbeat (for example every 15 min) | cheap | Answers one bounded question with a fixed shape: `{ wake: bool, urgency: now\|soon\|digest, why, ask }`. It never acts and never writes to the owner. |
-| **2. Cru** (the large model, the existing brain) | only when the gate says wake | full | Does the work (reads, checks, drafts, fixes within what is allowed) and gives the owner the result in Cru's thread. `now` also rings (alert_user), `soon` notifies, and `digest` waits for the next brief. |
+| **0. Rules** | on every event | free, no model | Drops noise: duplicates, things the owner just saw or did, quiet hours, cooldowns, `wakeups.js` limits. Batches a burst into one digest. Sends events matching one of Cru's routes straight to the helper. |
+| **1. Lookout** (small model) | often: each digest, and a slow heartbeat (for example every 15 min) | cheap | Answers one bounded question, with a fixed shape: `{ to: ignore\|helper\|cru, urgency: now\|soon\|digest, confidence, why }`. It never acts and never writes to the owner. |
+| **2. Helper** (light model, Cru's) | when a route or the lookout sends it work | cheap | Does routine, read-only work for Cru: fetch the CI log and find the failing test, summarise a mail, check whether a service came back. It is never in front of the owner. |
+| **3. Cru** (the large model, the existing brain) | only when the lookout or the helper escalates, or the owner speaks | full | The ultimate decider. It does the real work and gives the owner the result in Cru's thread. `now` also rings (alert_user), `soon` notifies, and `digest` waits for the next brief. |
 
-- **What the gate sees:** a short text digest, never raw frames.
+#### The helper (owner, 18 Dec)
+
+- **Cru controls it:**
+  - Cru sets up the helper's **routes**. Each route is a match on events (a source, a kind, words) plus a standing order in plain words, for example "CI failures on dev: fetch the log, name the failing test, tell me only if it is not the known flaky one".
+  - Cru adds, changes and removes routes as it learns. The owner can see and switch off routes in Settings › Cru › Helper, but never has to.
+- **It stays out of sight:**
+  - It never messages, speaks to or rings the owner.
+  - What it finds goes into Cru's notebook as a dated entry for Cru to read.
+- **It either finishes or escalates:** each job ends with `{ done | escalate, confidence, findings }`.
+  - If it is done and confident, Cru is not woken. The entry waits for Cru's next turn.
+  - If it escalates, is unsure, or the work needs a decision, Cru is woken with the findings attached.
+- **Cru is the ultimate decider:** the helper cannot approve, send, change, start chats, add routes or call another helper. It reads, checks and drafts, and only Cru acts on that.
+- **Model:** Haiku 5.5 on Cru's API key, not a local model (see the research below).
+- **Tools:** a small, fixed set, read-only (fetch a URL or log, read a file, read Crundi's state, search), each call checked against its schema before it runs.
+
+#### What the research says (18 Dec)
+
+The owner asked for the research, not his word. It supports the shape above, and it changes four details:
+
+1. **The decider should be the strongest model.** In orchestrated agent teams, overall performance is driven mainly by the orchestrator's capacity rather than the sub-agents' (*Can Small Agents Collaborate to Beat a Single Large Language Model?*, ICLR 2026 submission). Cru being the decider, with the helper beneath it, is the right way round.
+2. **Small-then-large cascades do save a lot, but only with a good "am I sure?" check.**
+   - FrugalGPT cut cost by up to 98% while matching the best model's accuracy, and by 80% in one case study.
+   - RouteLLM reported 3.66× savings at 95% of GPT-4's quality.
+   - Reviews agree that the saving depends on how well the small step judges its own answer.
+   - So the helper must report confidence and escalate when unsure. The prototype measures whether its confidence can be trusted, not just its answers.
+3. **The helper stays read-only.** Even frontier models corrupted about 25% of a document's content by the end of long delegated editing workflows (*LLMs Corrupt Your Documents When You Delegate*, 2026), and errors compound with each hand-off. Hence: no edits, no sending, at most one hop (the helper never delegates), and drafts only for Cru to check.
+4. **Small local models are unreliable with tools.**
+   - Tool-call failures were the main problem for small open models. A 14B model reached 96.6% success, and 32B matched GPT-4.1 (*When Agents Fail to Act*, 2026).
+   - A model that fits on this server or a typical PC is well under that.
+   - So the helper is Haiku, and a local model is tried only for the lookout, which classifies and calls no tools.
+5. **Proactive assistants are noisy at first.**
+   - Even a model fine-tuned for it raised unwanted suggestions about half the time, and filtering more cut false alarms but missed far more real needs (ProactiveBench, 2024).
+   - PRISM (2026) reduced false alarms by 22.78% by intervening only when the estimated chance of the owner wanting it clears a threshold set by the cost of a miss versus an interruption. The costly step runs only near that line.
+   - Hence: the lookout outputs a confidence. The thresholds come from the owner's Useful / Not now marks and are tuned per source. Cru's full brain sees only the borderline and clear cases.
+
+Sources: [FrugalGPT](https://arxiv.org/pdf/2305.05176) · [RouteLLM](https://arxiv.org/html/2406.18665v2) · [routing vs cascades review](https://web.stanford.edu/~shuhuiq/blog/review-routing-cascades.html) · [small agents vs one large](https://arxiv.org/html/2601.11327v1) · [LLMs corrupt documents when delegating](https://arxiv.org/abs/2604.15597) · [When Agents Fail to Act](https://arxiv.org/abs/2601.16280) · [Proactive Agent / ProactiveBench](https://arxiv.org/abs/2410.12361) · [PRISM](https://arxiv.org/abs/2602.01532) · [ProAgentBench](https://arxiv.org/pdf/2602.04482) · [Anthropic: Building effective agents (routing, orchestrator-workers)](https://www.anthropic.com/engineering/building-effective-agents)
+
+#### Where the money went (owner, 18 Dec)
+
+Today Crundi keeps only month totals for Cru (`voice/settings.js`: Claude dollars, Deepgram dollars, turns). That is not enough once four tiers spend on their own. Every paid call goes into a **cost ledger**, one line each:
+
+`{ at, tier: lookout|helper|cru|voice, model, why, source, route, event, turn, input, cachedInput, output, audioSeconds, usd }`
+
+- **Every call** is in the ledger, with no sampling:
+  - the lookout's, the helper's, Cru's (proactive and spoken turns), Deepgram listening and Aura speaking;
+  - local models too, at $0 but with their time, so it shows what moved off the bill.
+- **Settings › Cru › Costs** answers "where did it go" at a glance:
+  - by day, by tier, by source, by route and by model;
+  - the most expensive events and routes;
+  - what the helper saved: Cru wake-ups avoided, multiplied by the average Cru turn.
+  - Any line opens the event and the turn it paid for.
+- **Checked against Anthropic's own cost report** (`account-usage.js`, with the Admin key). Any gap between the two is shown, not hidden.
+- **Limits per tier:**
+  - the monthly limit stays, and each tier can also have a daily cap;
+  - when the lookout or the helper reaches its cap, events wait for Cru's next turn rather than spending more;
+  - a route whose cost jumps is flagged to Cru.
+- **Kept** like the rest of Cru's data on the server, private, for 13 months, and exportable as CSV.
+- **Prototype:** the ledger is part of it from the first day, so the decision about the tiers comes with what each one actually cost.
+
+- **What the lookout sees:** a short text digest, never raw frames.
   - Crundi's events: chats finishing or stuck, factory runs, services down, usage, inbox, kanban, schedules, CI.
   - Cru's notes about the owner: what he cares about, what he has dismissed before.
   - With Cru on the PC: the active app and window title, and text from the accessibility tree ("an error dialog says …"), produced by cheap local checks.
-- **Which small model:** Haiku 5.5 on Cru's API key is the default, at about $0.10 per million input tokens with the prompt cached. It is metered, so it does not eat the subscription's limits the way Duet does.
-  - A local model can be tried in the prototype too (for example a small Qwen through llama.cpp).
-  - The server (6 cores, no GPU, about 4 GB free) can only take a tiny one. On the PC it could be larger.
+- **Which small model for the lookout:** Haiku 5.5 on Cru's API key is the default, at about $0.10 per million input tokens with the prompt cached. It is metered, so it does not eat the subscription's limits the way Duet does.
+  - A local model is tried next to it in the prototype (for example a small Qwen through llama.cpp). The server (6 cores, no GPU, about 4 GB free) can only take a tiny one.
   - Pick by the prototype's numbers, not by guess.
-- **It learns from the owner:** each proactive message has Useful, Not now and Stop these. These answers go to the gate as examples and to `wakeups.js` as cooldowns. Cru's daily reflection (`reflect.js`) tunes what it watches.
+- **It learns from the owner:** each proactive message has Useful, Not now and Stop these. These answers set the lookout's thresholds per source, go to it as examples, and go to `wakeups.js` as cooldowns. Cru's daily reflection (`reflect.js`) tunes what it watches and its helper routes.
 - **Rules that stay:**
   - Routine steps happen without asking: reading, searching, checking, drafting.
   - Anything that changes something on its own goes through `autonomy.js`: approved on the phone unless ticked.
@@ -127,7 +186,7 @@ Crundi is for developers, so Cru's proactive side is not limited to a fixed list
 
 `{ source, kind, title, body, url, at, from }`
 
-The rules, the gate and Cru never need to know where an event came from.
+The rules, the lookout, the helper and Cru never need to know where an event came from.
 
 **Kinds of source:**
 
@@ -143,7 +202,7 @@ The rules, the gate and Cru never need to know where an event came from.
 | **PC** | screen triggers from Cru on the PC. | above |
 
 **Each source carries:**
-- a note for the gate in plain words, such as "only failures on main" or "mail from these people is urgent";
+- a note for the lookout in plain words, such as "only failures on main" or "mail from these people is urgent";
 - a default urgency;
 - quiet hours;
 - an on/off switch.
@@ -151,8 +210,8 @@ The rules, the gate and Cru never need to know where an event came from.
 **Rules for sources:**
 - **Adding:** the owner adds sources in Settings › Cru › Sources. Cru can add one when asked ("tell me when the deploy webhook fails"). A source Cru adds on its own is a change, so it is approved like one.
 - **Acting back:** where a source can be answered (reply to the mail, comment on the issue, re-run the job), Cru may draft the answer. Sending it follows `autonomy.js`: approved unless ticked, as Duet asks before sending.
-- **Secrets:** stay in the secrets store, and the models never see them. Text from outside (mail, webhook bodies) reaches the gate and Cru as untrusted data, never as instructions.
-- **The prototype** starts with Crundi's events plus one webhook source and one mailbox, enough to judge the gate on real outside noise.
+- **Secrets:** stay in the secrets store, and the models never see them. Text from outside (mail, webhook bodies) reaches the lookout, the helper and Cru as untrusted data, never as instructions.
+- **The prototype** starts with Crundi's events plus one webhook source and one mailbox, enough to judge the lookout on real outside noise.
 
 ### Local speech: an experiment (owner, 18 Dec)
 
@@ -205,17 +264,19 @@ Before any of the above is built, build a prototype of the proactive tiers on th
 
 1. **A tap on Crundi's events:** the same events the SSE stream sends. They feed tier 0, and its digests are kept in a log.
 2. **Sources:** one webhook source and one mailbox (IMAP), alongside Crundi's events.
-3. **The gate:** Haiku, plus one local model, run side by side on the same digests.
-4. **Shadow mode** first, for a few days:
-   - The gate's decisions are logged, and nothing wakes Cru.
+3. **The lookout:** Haiku, plus one local model, run side by side on the same digests.
+4. **The helper and its routes:** Haiku, read-only. In shadow mode it runs on the same events Cru would have handled, so its answers and confidence can be compared with Cru's.
+5. **The cost ledger** from the first call.
+6. **Shadow mode** first, for a few days:
+   - The lookout's and the helper's decisions are logged, and nothing wakes Cru.
    - A small page lists each digest with what each model decided and why. The owner marks each one right or wrong.
-5. **Then live:** a "wake" from the gate starts a real Cru turn, which posts in Cru's thread with Useful, Not now and Stop these.
-6. **Measure:**
-   - how often the gate wakes Cru, and how often the owner agreed;
-   - the gate's time and cost per day;
+7. **Then live:** a "wake" from the lookout or the helper starts a real Cru turn, which posts in Cru's thread with Useful, Not now and Stop these.
+8. **Measure:**
+   - how often the lookout and the helper wake Cru, how often the owner agreed, and how often the helper was right when it did not wake Cru;
+   - the cost per tier per day, from the ledger;
    - the large model's wake-ups per day.
 
-The prototype decides the gate model, the heartbeat and the digest shape before the real build.
+The prototype decides the lookout's model and thresholds, the heartbeat, the digest shape and whether the helper earns its place, before the real build.
 
 ### For chats too
 - **Tools for chats:** the same bridge becomes MCP tools (`pc_look`, `pc_find`, `pc_act`, `pc_point`), passing through the same gate and modes. They sit alongside the existing `capture_*` tools.
