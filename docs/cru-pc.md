@@ -1,0 +1,98 @@
+# Cru on the PC
+
+Cru sees the PC's screen, points, clicks and types, answers at once, and speaks up on its own. It follows OpenAI's Skydive (14 Dec 2026: voice and live screen video in the ChatGPT Mac app, acting in real time) and borrows from the open-source clones of it.
+
+**When:** after the redesign ships, as a later part of the same project as Code mode (`docs/code-mode.md`), not a redesign phase (owner, 18 Dec).
+
+**Where:** the PC client (`native-gpui/`, Windows and Linux) and the PC install, which brings the PC client with it. The web and Android do not act on the PC. From the phone, Cru can still be asked to do something on the PC, which then needs the approvals below.
+
+## What exists already
+
+Cru already has most of what Skydive needs, apart from eyes and hands outside the browser:
+
+- **Voice:**
+  - wake word ("Hey Cru", `desktop/src/wake`);
+  - microphone and socket (`core/src/voiceio.rs`);
+  - Deepgram speech to text and Aura voices (`src/voice/stt.js`, `tts.js`).
+- **Brain:** the API brain (`voice/agent.js`) or the owner's own `claude` (`voice/agent-cli.js`).
+- **Speaking up and acting on its own:**
+  - `say_now`, to speak during a turn;
+  - tickers and triggers (`wakeups.js`);
+  - following chats (`watches.js`);
+  - running unattended with approvals (`autonomy.js`).
+- **Instant lines with no model call:** `kid-reflex.js`.
+- **Seeing and acting:**
+  - `capture_window` and `capture_display` give screenshots, not a live feed;
+  - real mouse and touch work in the browser drawer only (`desktop/src/pointer.rs`);
+  - marks and pointing work in the browser drawer only (`marks.rs`, `browser_point`).
+
+## What the clones teach (researched 18 Dec)
+
+| Project | Licence | What's worth taking |
+|---|---|---|
+| **Freefall** (walidboulanouar/freefall, about 28k stars) | MIT | The **Rust clients for Windows and Linux** (`clients/`), the most useful part for us:<br>• Windows: Windows.Graphics.Capture; UI Automation (password fields never read); background acting through UIA patterns; `SendInput` for Drive; Esc twice and takeover through low-level hooks; held keys always released.<br>• Linux: X11 and Wayland portals; AT-SPI; XTest and RemoteDesktop.<br>• Also a safety gate and a command-line grammar in Rust (`brain/gate`, `brain/lines`), plus fakes so tests never touch the real screen. |
+| **Opensky** (saadkamal/opensky, about 5k stars) | MIT | The fast path: local speech to text starts during the pause, and an exact command ("scroll down") runs with no model call. Measured at about 266 ms from the end of speech to the page moving. |
+| **open-skydive** (Rikinshah787) | Apache-2.0 | One Rust binary with three engines (agent loop, Live, Reflex at up to 120 fps), and a decision model that checks unsure clicks in about 0.1 s. Mostly macOS. |
+| **iCode Dive** (icodehq/icode-dive) | Apache-2.0 | A voice harness that hands coding work to Claude Code and others. Its Confirm Pill sits next to the target. Policies are dry-run, review or auto, with loop guards. |
+| **Opendive** (BOT-HARI-01 and zicojiao) | MIT | Electron and Swift prototypes. Nothing beyond the above. |
+
+What makes them feel instant is not one fast model but layers, each skipping the slower one when it can:
+
+1. **Reflex (milliseconds, no model):** a fixed command grammar, run from the partial transcript.
+2. **Decision (about 0.1 to 0.4 s):** a small model answers bounded questions: is this speech for me, is the step done, is this risky, did the click land.
+3. **Planner:** the main model writes one command per line, and each line runs as soon as it is complete, without waiting for the whole answer.
+4. **Live (optional):** one realtime model hears and watches continuously. Only Gemini Live and OpenAI Realtime offer this today. Claude has no realtime voice model.
+
+## Requirements
+
+### Seeing
+- A live, change-gated screen feed in the PC client: only changed frames, scaled down and timestamped, and nothing captured while Cru is idle.
+- The accessibility tree first (UI Automation on Windows, AT-SPI on Linux), with pixels as the fallback. Cru names what it acts on.
+- Crundi's own windows are left out of capture. Password fields are never read. Any app can be excluded.
+- Private mode: Cru sees and acts in one chosen app only, and everything outside it is black.
+
+### Acting
+- **Four modes, from the Cru menu:**
+  - **Guide** (the default): Cru explains, points, rings and draws on the desktop with the drawer's pointer and marks, now over the whole screen. It never clicks.
+  - **Background:** acts inside the target app through accessibility, without moving the owner's pointer.
+  - **Drive:** uses the real mouse and keyboard. It is off until turned on in Settings.
+  - **Dry run:** shows each action without doing it.
+- **Stop and take over:** Esc twice stops everything. Touching the mouse or keyboard in Drive mode hands control back, and every held key and button is let go.
+- **Confirmation:** before sending, deleting, paying or entering a password, a confirm pill appears next to the target with a countdown, Cancel and Now.
+- **Unattended turns:** when nobody spoke, acting on the PC goes through `autonomy.js`, which asks on the phone unless the owner ticked it.
+- **Cru's cursor:** one cursor, drawn the same as in the drawer, shows where Cru is about to act.
+
+### Instant
+- **Reflex commands** run on the PC with no model call: scroll, next tab, back, zoom, press a key, type, open an app, "again" and "a little more". They follow the `kid-reflex.js` approach.
+- **Planner:** Cru's brain streams command lines that the PC runs one by one, and `say_now` keeps talking meanwhile.
+- **Decision model:** Haiku, with offline rules when it is unsure.
+- **Live:** an option in Settings, never the default, because it would send the screen and voice to Google or OpenAI.
+- Every action logs its timings, so speed can be measured.
+
+### Proactive
+- **Screen triggers:** new kinds of trigger in `wakeups.js` ("an error dialog appears", "this window finishes", "the build turns red").
+  - They are only watched while opted in.
+  - They run on cheap local checks, not a model on every frame.
+- **Offers, not actions:** when Cru notices something on its own, it says so and offers to help. Acting on what it noticed is an unattended turn and is approved as one.
+
+### For chats too
+- **Tools for chats:** the same bridge becomes MCP tools (`pc_look`, `pc_find`, `pc_act`, `pc_point`), passing through the same gate and modes. They sit alongside the existing `capture_*` tools.
+- **Coding work:** Cru hands coding to a Claude chat rather than typing into editors, and with Code mode it points inside the editor.
+
+### How it is built
+- **The bridge:** Freefall's Windows and Linux backends go in as their own crate in `native-gpui`, with the MIT licence and NOTICE kept.
+- **No second brain process:**
+  - the planner is Cru's existing brain;
+  - the gate and command lines (Freefall's Rust `brain/gate` and `brain/lines`) run in the PC client.
+- **Tests:** the fakes stay, so tests never touch the real screen or input.
+- **The house rules for the PC client apply:**
+  - no Agent SDK;
+  - nothing drawn while idle;
+  - compiled screens only;
+  - builds on the shared lock with memory limits.
+
+## Open questions
+- Does "Dive Makeup" in the request mean Freefall? This document assumes it does. The other clones are covered too.
+- Should Live (Gemini or OpenAI realtime) be offered at all, given that everything else is Claude and Deepgram?
+- Should speech to text stay on Deepgram, or should a local model (Whisper or Parakeet) run on the PC for the reflex path?
+- Should Background, rather than Guide, be the default mode once trusted?
