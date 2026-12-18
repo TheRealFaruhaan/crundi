@@ -153,7 +153,9 @@ Try local voices and local listening, and switch to them only if one sounds natu
 
 Fish Audio S2 Pro (5B, free-form tags) and ChatTTS are left out: they are too large for the PC or not free for commercial use.
 
-**Listening (speech to text) worth trying:**
+**Listening (speech to text): Deepgram stays (owner, 18 Dec).** It is already streaming: Nova-3 over a socket, with words as they are heard, Crundi's keyterms, and the owner's voice check (`voice/stream.js`, `speaker.js`). None of the local models matches it on keyterms and the voice check. Local listening is tried for one narrow job only: a small spotter on the PC (Moonshine or Nemotron) that catches the reflex commands ("stop", "scroll down", "again") without the trip to the server and Deepgram, so they work at once and even offline. Everything else stays on Deepgram.
+
+**Local listening models considered:**
 
 | Model | What it's good for |
 |---|---|
