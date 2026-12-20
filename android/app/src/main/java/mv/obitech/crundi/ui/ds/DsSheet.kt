@@ -417,7 +417,8 @@ fun DsSheetRow(
     val desc: AnnotatedString? = description?.let { if (descriptionFigures) dsFigures(it) else AnnotatedString(it) }
     require(ticked == null || checked == null) { "DsSheetRow is a choice (ticked) or a switch (checked), not both" }
     val inSet = ticked != null || tickSpace
-    val two = inSet || wrap
+    // A tick at the end on a one-line row is the plain row with the tick as its value (the web's ds-sheet__value).
+    val two = (inSet && !(tickAtEnd && description == null)) || wrap
     val src = dsSource(interactionSource)
     val pressed by src.collectIsPressedAsState()
     val focused by src.collectIsFocusedAsState()

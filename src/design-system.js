@@ -27,9 +27,8 @@ export const DS_FONT_FILES = Object.freeze([
 export const DS_FONT_NAME = /^[A-Za-z0-9._-]+\.woff2$/;
 
 /**
- * The names the design system adds to the page's first token block, in order.
- * One list: the widget guide leaves them out until phase 6 (src/widget-api.js),
- * and the tests check the block against it.
+ * The names the design system adds to the page's first token block, in order, the chart series last (phase 6).
+ * One list: the widget guide lists them (src/widget-api.js), and the tests check the block against it.
  */
 export const DS_TOKEN_NAMES = Object.freeze([
   '--bg0', '--bg1', '--bg2', '--bg3',
@@ -45,6 +44,7 @@ export const DS_TOKEN_NAMES = Object.freeze([
   '--ease', '--t-fast', '--t-enter',
   '--s-05', '--s-1', '--s-2', '--s-3', '--s-4', '--s-5', '--s-6', '--s-8',
   '--h-pill', '--h-sm', '--h-ctl', '--h-field', '--h-row',
+  '--series-1', '--series-2', '--series-3', '--series-4', '--series-5', '--series-6', '--series-7', '--series-8',
 ]);
 
 /** Size and time of a font file, so a changed file gets a new address (as vendorTag does for scripts). */
@@ -87,7 +87,7 @@ export const CHAT_CSS_FILES = Object.freeze(['chat-log.css', 'chat-composer.css'
 export const CHAT_CSS = CHAT_CSS_FILES.map((f) => readFileSync(join(here, 'design-system', f), 'utf8').replace(/\r\n/g, '\n')).join('\n');
 
 /**
- * /vendor/crundi-icons.js: the one icon set (the main page's ICON_PATHS, read out by style-page.js
+ * /vendor/crundi-icons.js: the one icon set (the main page's ICON_PATHS, read out by icons.js
  * iconPathsFromPage) as a script that sets window.CRUNDI_ICONS, so a vendor script (the chat body,
  * crundi-ds.js's ic()) draws the same flat icons as the page. Both pages load it before crundi-ds.js
  * (docs/build/redesign-3.md, D3). Built once per page build; the names and paths are plain strings.
@@ -105,3 +105,18 @@ export function iconsScript(icons) {
  * with Unix line endings. Only the main page carries it (Cru is the workbench's), once, after CHAT_CSS.
  */
 export const CRU_CSS = readFileSync(join(here, 'design-system', 'cru.css'), 'utf8').replace(/\r\n/g, '\n');
+
+/**
+ * The widget frames' stylesheet (src/design-system/widgets.css: wf-… classes, docs/build/redesign-6.md 1.2), as it
+ * is on disk with Unix line endings: the card frame (dock, inline, the chip's popover), its header, the chip, the
+ * Widgets tab and the pane picker. The main page carries it after CHAT_CSS, the compact chat page after its chat
+ * CSS, and widget_render's harness draws its frames from it.
+ */
+export const WIDGETS_CSS = readFileSync(join(here, 'design-system', 'widgets.css'), 'utf8').replace(/\r\n/g, '\n');
+
+/**
+ * Native widgets' stylesheet (src/design-system/widget-native.css: wv-… classes, docs/build/redesign-6.md 4.11), as it
+ * is on disk with Unix line endings: what app/vendor/crundi-native-widgets.js draws inside a widget frame's body. The
+ * main page and the compact chat page carry it right after WIDGETS_CSS.
+ */
+export const WIDGET_NATIVE_CSS = readFileSync(join(here, 'design-system', 'widget-native.css'), 'utf8').replace(/\r\n/g, '\n');

@@ -7,6 +7,6 @@ the chat panel, permission modes and the default, the model menu, agents in the 
 chat waits on, pull up for a side question, Send later, chat icons, homepool requests in the
 chat), and phase 5's Cru (docs/build/redesign-5.md, section 8: the mark opens Cru, which floats
 or docks beside the browser; the usage rings; Cru keeps what you typed; Workings and Details
-under a reply; hold the mic to talk). The folder name is not a version, so the tour does not read it. When the version is
+under a reply; hold the mic to talk), and phase 6a's widgets (docs/build/redesign-6.md, section 9: open a widget as a pane, widgets in the chat on Android). The folder name is not a version, so the tour does not read it. When the version is
 set, move `steps.json` and the `.html` files into `app/vendor/whatsnew/<version>/` (bump
 `package.json` first) and delete this folder.

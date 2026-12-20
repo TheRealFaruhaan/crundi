@@ -1,0 +1,19 @@
+{
+  "$comment": "A sample of \"heading\": every client mounts manifest.view with data at now (UTC) and draws it as /dev/style #native-widgets does.",
+  "component": "heading",
+  "now": "2026-12-19T12:00:00Z",
+  "manifest": {
+    "title": "Heading",
+    "slot": "cell",
+    "sources": {"demo":{"kind":"push"}},
+    "view": {
+      "type": "stack",
+      "children": [
+        {"type":"heading","text":"Large heading","level":"lg"},
+        {"type":"heading","text":"Medium heading","meta":"{{demo.when|ago}}"},
+        {"type":"heading","text":"A label","level":"label"}
+      ]
+    }
+  },
+  "data": {"demo":{"when":"2026-12-19T11:40:00Z"}}
+}

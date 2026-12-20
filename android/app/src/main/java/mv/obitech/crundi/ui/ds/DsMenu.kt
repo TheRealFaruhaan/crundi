@@ -78,7 +78,8 @@ import mv.obitech.crundi.ui.theme.DsType
  * A menu, floating by the control that opened it. Put it beside that control
  * (inside the same Box): it opens under it, or above when there is no room,
  * and stays 8 from the screen's edges. `alignEnd` lines its right edge up
- * with the control's instead of its left.
+ * with the control's instead of its left. `beside` opens it beside the
+ * control instead, top to top (a submenu beside its row; the side with room).
  *
  * A touch outside or Back closes it (`onDismiss`); the screen owns
  * `expanded`. It arrives with a 180 ms fade and a 4 rise; under reduced
@@ -96,10 +97,11 @@ fun DsMenu(
     description: String? = null,
     note: AnnotatedString? = null,
     alignEnd: Boolean = false,
+    beside: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     if (!expanded) return
-    DsFloatingLayer(onDismiss, alignEnd) { inner -> DsMenuPanel(modifier.then(inner), title, description, note, content) }
+    DsFloatingLayer(onDismiss, alignEnd, beside) { inner -> DsMenuPanel(modifier.then(inner), title, description, note, content) }
 }
 
 /**
@@ -111,14 +113,14 @@ fun DsMenu(
  * D-pad. [panel] draws the panel with the modifier it is given.
  */
 @Composable
-internal fun DsFloatingLayer(onDismiss: () -> Unit, alignEnd: Boolean, panel: @Composable (Modifier) -> Unit) {
+internal fun DsFloatingLayer(onDismiss: () -> Unit, alignEnd: Boolean, beside: Boolean = false, panel: @Composable (Modifier) -> Unit) {
     val density = LocalDensity.current
     // The shadow needs room inside the popup's own window, or the window cuts it off: its blur, and how far down it lies.
     val room = DsDimens.FloatShadowBlur + DsDimens.FloatShadowY
     // How much of that room the window really has on each axis: the layout below says, the position reads it.
     val used = remember { MenuRoom() }
-    val position = remember(density, alignEnd) {
-        with(density) { MenuPosition(DsDimens.MenuMargin.roundToPx(), DsDimens.S1.roundToPx(), used, alignEnd) }
+    val position = remember(density, alignEnd, beside) {
+        with(density) { MenuPosition(DsDimens.MenuMargin.roundToPx(), DsDimens.S1.roundToPx(), used, alignEnd, beside) }
     }
     val still = motionStill()
     val inspect = LocalInspectionMode.current
@@ -177,7 +179,7 @@ fun DsMenu(
     description: String? = null,
     alignEnd: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
-) = DsMenu(expanded, onDismiss, modifier, title, description, AnnotatedString(note), alignEnd, content)
+) = DsMenu(expanded, onDismiss, modifier, title, description, AnnotatedString(note), alignEnd = alignEnd, content = content)
 
 /**
  * The menu's panel itself: --bg2 with a hairline, radius 12, the floating
@@ -252,6 +254,12 @@ fun DsMenuPanel(
 @Composable
 fun DsMenuSeparator(modifier: Modifier = Modifier) {
     Box(modifier.padding(vertical = DsDimens.S1).fillMaxWidth().height(DsDimens.Hairline).background(DsColors.Line))
+}
+
+/** The end of an item that opens a submenu beside it (the web's ds-mi__value chevron): chevron-right in --t3. For [DsMenuItem]'s trailing. */
+@Composable
+fun DsSubmenuChevron() {
+    DsIcon("chevron-right", size = DsDimens.SheetValueChevron, tint = DsColors.T3)
 }
 
 /**
@@ -400,10 +408,19 @@ fun DsMenuValue(text: String, modifier: Modifier = Modifier, mono: Boolean = fal
  * (`clippingEnabled = false`), or Android moves the whole window back inside
  * and the panel with it.
  */
-private class MenuPosition(val margin: Int, val gap: Int, val room: MenuRoom, val alignEnd: Boolean) : PopupPositionProvider {
+private class MenuPosition(val margin: Int, val gap: Int, val room: MenuRoom, val alignEnd: Boolean, val beside: Boolean = false) : PopupPositionProvider {
     override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
         val w = popupContentSize.width - room.x * 2
         val h = popupContentSize.height - room.y * 2
+        if (beside) {
+            // Beside its source, top to top: after it where there is room, else before it.
+            val after = if (layoutDirection == LayoutDirection.Ltr) anchorBounds.right + gap else anchorBounds.left - gap - w
+            val before = if (layoutDirection == LayoutDirection.Ltr) anchorBounds.left - gap - w else anchorBounds.right + gap
+            val fits = { x: Int -> x >= margin && x + w <= windowSize.width - margin }
+            val bx = (if (fits(after)) after else if (fits(before)) before else after).coerceIn(margin, (windowSize.width - margin - w).coerceAtLeast(margin))
+            val by = anchorBounds.top.coerceIn(margin, (windowSize.height - margin - h).coerceAtLeast(margin))
+            return IntOffset(bx - room.x, by - room.y)
+        }
         val fromRight = alignEnd == (layoutDirection == LayoutDirection.Ltr)
         val wantX = if (fromRight) anchorBounds.right - w else anchorBounds.left
         val x = wantX.coerceIn(margin, (windowSize.width - margin - w).coerceAtLeast(margin))

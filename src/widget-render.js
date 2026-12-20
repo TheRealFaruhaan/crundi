@@ -15,8 +15,11 @@ import { join } from 'node:path';
 import * as headless from './browser-headless.js';
 import * as store from './widget-store.js';
 import { buildDoc, buildHarnessPage, FRAMES } from './widget-doc.js';
+import { problemText } from './widget-native.js';
 
 const MAX_SHOTS = 8;
+/** The shortest page the headless browser is opened at (see shootOne). */
+const SHORTEST_PAGE = 150;
 const TICKET_TTL_MS = 60_000;
 
 // Harness pages waiting to be fetched by the headless browser. A ticket is the
@@ -47,7 +50,12 @@ async function shootOne({ baseUrl, html, frame }) {
   const key = '__widget:' + randomBytes(6).toString('hex');
   const ticket = putHarnessPage(html);
   const url = `${baseUrl}/api/widgets/harness?ticket=${ticket}`;
-  const opened = await headless.handle({ type: 'browserOpen', key, url, width: f.width, height: f.height, mobile: !!f.mobile, dpr: f.mobile ? 2 : 1 });
+  // A page much under 150 high that holds a cross-origin frame (the 96-high chip
+  // render) stops drawing after its first screenshot: animation frames stop and
+  // the next screenshot never comes back. Such a page is opened 150 high, and
+  // the picture is that tall.
+  const openHeight = Math.max(f.height, SHORTEST_PAGE);
+  const opened = await headless.handle({ type: 'browserOpen', key, url, width: f.width, height: openHeight, mobile: !!f.mobile, dpr: f.mobile ? 2 : 1 });
   if (!opened.ok) return { ok: false, error: opened.error };
   try {
     const evalStr = async (code) => { const r = await headless.handle({ type: 'browserEval', key, code }); return r && r.ok ? (r.result ?? '') : ''; };
@@ -76,7 +84,7 @@ async function shootOne({ baseUrl, html, frame }) {
     const logs = await headless.handle({ type: 'browserConsole', key });
     if (!shot.ok) return { ok: false, error: shot.error };
     return {
-      ok: true, png: shot.data,
+      ok: true, png: shot.data, height: openHeight,
       result: result || { ready: false, faults: [{ message: 'The harness did not finish in time.' }], lint: null },
       console: (logs.ok ? logs.logs || [] : []).map((l) => String(l.text || '')).filter(Boolean).slice(-15),
     };
@@ -102,11 +110,15 @@ export async function renderWidget({ baseUrl, alias, id, frames, states, liveDat
   const meta = store.get(alias, id);
   if (!meta) return { ok: false, error: `No widget "${id}". Call widget_open first.` };
   const doc = await buildDoc(alias, id, { harness: true });
+  // A native widget (D10, 4.14): the schema's problems head the report; with errors it is not drawn on any client,
+  // so nothing is rendered either until they are fixed.
+  const native = doc.native || null;
+  if (native && !native.ok) return { ok: true, shots: [], problems: doc.problems, native, fixtures: store.listFixtures(alias, id) };
   // The chip is its own build of the same source: it knows from its first byte
   // that it is the chip.
   const chipDoc = await buildDoc(alias, id, { harness: true, chip: true });
   // A chip is three things to look at: its face in the bar on a desktop and
-  // on a phone (where it gets half the width), and the panel it opens.
+  // on a phone (where it gets half the width), and the widget it opens.
   const dflt = store.effectiveSlot(meta) === 'chip' ? ['chip', 'mobile-chip', 'mobile'] : [slotFrame(meta), slotFrame(meta, true)];
   const wantFrames = (Array.isArray(frames) && frames.length ? frames : dflt)
     .map(String).filter((f, i, a) => a.indexOf(f) === i);
@@ -115,24 +127,35 @@ export async function renderWidget({ baseUrl, alias, id, frames, states, liveDat
   const wantStates = Array.isArray(states) && states.length ? states.map(String) : ['live'];
   const shots = [];
   const kv = store.storeAll(alias, id);
+  // What the host draws round the widget: the meta beside its title, and its chip's labelled value.
+  const mf = doc.manifest || {};
+  const headMeta = meta.meta || store.cleanMetaField(mf.meta);
+  const chipSpec = meta.chip || mf.chip || null;
+  const src = store.readHtml(alias, id);
+  const face = native ? !!(native.chipView && native.chipView.length) : !!(src.ok && /<[a-z][^>]*\sdata-chip(?=[\s=>\/])/i.test(src.html));
   for (const state of wantStates) {
     let data = liveData;
+    let kvNow = kv, check = null;
     if (state !== 'live') {
       const fx = store.readFixture(alias, id, state);
       if (!fx.ok) return { ok: false, error: fx.error };
       data = {};
       for (const [k, v] of Object.entries(fx.data)) {
+        // "$store": saved values to show; "$check": a form (or a list of them) whose checks to show failing.
+        if (k === '$store') { if (v && typeof v === 'object' && !Array.isArray(v)) kvNow = { ...kv, ...v }; continue; }
+        if (k === '$check') { check = [].concat(v).filter((x) => typeof x === 'string'); continue; }
+        if (k.startsWith('$')) continue;
         // A fixture may give a bare value, or { error: "..." } to show a failed source.
         data[k] = v && typeof v === 'object' && !Array.isArray(v) && typeof v.$error === 'string' ? { value: null, error: v.$error } : { value: v };
       }
     }
     for (const frame of wantFrames) {
       if (shots.length >= MAX_SHOTS) break;
-      const html = await buildHarnessPage({ doc: FRAMES[frame].slot === 'chipbar' ? chipDoc.html : doc.html, title: doc.title, frame, data, store: kv, stateName: state === 'live' ? '' : state });
+      const html = await buildHarnessPage({ doc: FRAMES[frame].slot === 'chipbar' ? chipDoc.html : doc.html, title: doc.title, frame, data, store: kvNow, stateName: state === 'live' ? '' : state, meta: headMeta, chip: chipSpec, face, native, check });
       const r = await shootOne({ baseUrl, html, frame });
       if (!r.ok) return { ok: false, error: `Render failed (${frame}): ${r.error}` };
-      if (FRAMES[frame].slot === 'chipbar' && !(r.result.lint && r.result.lint.metrics && r.result.lint.metrics.chipFace)) (r.result.faults = r.result.faults || []).push({ message: 'This panel has no chip face. Mark ONE top-level element in index.html with data-chip (e.g. <div data-chip>…</div>) and fill it from onData; without it the chip shows only the title.' });
-      shots.push({ frame, state, width: FRAMES[frame].width, height: FRAMES[frame].height, label: FRAMES[frame].label, png: r.png, faults: r.result.faults || [], lint: r.result.lint, console: r.console, ready: !!r.result.ready });
+      if (!native && FRAMES[frame].slot === 'chipbar' && !FRAMES[frame].mobile && !(r.result.lint && r.result.lint.metrics && r.result.lint.metrics.chipFace)) (r.result.faults = r.result.faults || []).push({ message: 'This widget has no chip face. Mark ONE top-level element in index.html with data-chip (e.g. <div data-chip>…</div>) and fill it from onData; without it the chip shows only the title.' });
+      shots.push({ frame, state, width: FRAMES[frame].width, height: r.height || FRAMES[frame].height, label: FRAMES[frame].label, png: r.png, faults: r.result.faults || [], lint: r.result.lint, console: r.console, ready: !!r.result.ready });
     }
   }
   // Keep the latest set on disk so the person can see what Claude saw.
@@ -142,7 +165,7 @@ export async function renderWidget({ baseUrl, alias, id, frames, states, liveDat
     for (const s of shots) writeFileSync(join(dir, `${s.frame}--${s.state}.png`), Buffer.from(s.png, 'base64'));
     writeFileSync(join(dir, 'index.json'), JSON.stringify({ at: Date.now(), shots: shots.map(({ png, ...rest }) => rest) }));
   } catch { /* a missing preview must not fail the render */ }
-  return { ok: true, shots, problems: doc.problems, fixtures: store.listFixtures(alias, id) };
+  return { ok: true, shots, problems: doc.problems, native, fixtures: store.listFixtures(alias, id) };
 }
 
 function slotFrame(meta, mobile = false) {
@@ -150,7 +173,7 @@ function slotFrame(meta, mobile = false) {
   if (slot === 'dock') return mobile ? 'mobile-dock' : 'dock';
   if (slot === 'tab') return mobile ? 'mobile-tab' : 'tab';
   if (slot === 'inline') return mobile ? 'mobile' : 'inline';
-  // A chip is two things to look at: its face in the bar, and the panel it opens.
+  // A chip is two things to look at: its face in the bar, and the widget it opens.
   if (slot === 'chip') return mobile ? 'cell' : 'chip';
   return mobile ? 'mobile' : 'cell';
 }
@@ -159,6 +182,16 @@ function slotFrame(meta, mobile = false) {
 export function describeRender(r) {
   const lines = [];
   let errors = 0, warns = 0;
+  // A native widget: the schema's word first (widget.json against the components), then each picture.
+  if (r.native) {
+    const n = r.native;
+    lines.push('## The schema (widget.json)');
+    if (!n.errors.length && !n.warnings.length) lines.push('clean: every component and field is in the format');
+    for (const e of n.errors) { errors++; lines.push(`ERROR  ${problemText(e)}`); }
+    for (const w of n.warnings) { warns++; lines.push(`WARN   ${problemText(w)}`); }
+    if (n.errors.length) lines.push('', 'Not drawn: a native widget with errors is drawn on no client (the person sees "This widget could not be drawn" and the first error). Fix them and render again.');
+    lines.push('');
+  }
   for (const s of r.shots) {
     lines.push(`## ${s.frame}${s.state !== 'live' ? ` · fixture "${s.state}"` : ''} — ${s.width}×${s.height}, ${s.label}`);
     const m = s.lint && s.lint.metrics;
@@ -177,7 +210,9 @@ export function describeRender(r) {
     if (!s.faults.length && !((s.lint && s.lint.issues) || []).length && s.ready) lines.push('clean: no script errors, no lint findings');
     lines.push('');
   }
-  if (r.problems && r.problems.length) { lines.push('## Source problems'); for (const p of r.problems) lines.push('- ' + p); lines.push(''); }
+  // (A native widget's problems are the schema's, said above.)
+  const rest = r.native ? [] : (r.problems || []);
+  if (rest.length) { lines.push('## Source problems'); for (const p of rest) lines.push('- ' + p); lines.push(''); }
   const head = errors ? `${errors} error(s), ${warns} warning(s). Fix the errors and render again.`
     : warns ? `No errors, ${warns} warning(s). Look at each screenshot: lint cannot judge whether it looks good.`
       : 'No errors or warnings. Look at each screenshot before calling it done: lint cannot judge whether it looks good.';

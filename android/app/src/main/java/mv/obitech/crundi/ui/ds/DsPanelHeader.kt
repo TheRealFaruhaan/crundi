@@ -145,6 +145,8 @@ fun DsPanelHeader(
     closeLabel: String = "Close",
     phone: Boolean = dsPhone(),
     frame: Dp = if (phone) 0.dp else DsDimens.Hairline * 2,
+    /** A badge right after the title (a widget pane's "approve" while it waits), before the kind. */
+    badge: (@Composable () -> Unit)? = null,
     tools: @Composable RowScope.(DsPanelFold) -> Unit = {},
 ) {
     BoxWithConstraints(modifier.fillMaxWidth()) {
@@ -191,6 +193,7 @@ fun DsPanelHeader(
                     )
                     if (named) DsIcon("pencil", size = DsDimens.NamedMark, tint = DsColors.T3, contentDescription = "You named this")
                 }
+                badge?.invoke()
                 if (kind != null && fold.kind) Text(kind, style = DsType.Meta, maxLines = 1, softWrap = false)
                 if (state != null) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.ConnGap)) {

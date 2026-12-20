@@ -82,8 +82,8 @@ const SETUP = (stale, tg) => `(() => {
   const tgb = document.getElementById('tg-badge'); if (tgb.hidden !== !${tg}) tgb.hidden = !${tg};
   const host = document.getElementById('wg-chips');
   if (!host.querySelector('.shl-check-chip')) {
-    host.style.display = '';
-    for (const t of ['Build', 'Deploy queue']) { const b = document.createElement('button'); b.className = 'wg-chip shl-check-chip'; b.setAttribute('aria-label', t); b.textContent = t + ' 42%'; host.appendChild(b); }
+    host.hidden = false;
+    for (const t of ['Build', 'Deploy queue']) { const b = document.createElement('button'); b.className = 'wf-chip shl-check-chip'; b.setAttribute('aria-label', t); b.textContent = t + ' 42%'; host.appendChild(b); }
   }
   return document.getElementById('shl-meters').classList.contains('is-stale') === ${stale};
 })()`;

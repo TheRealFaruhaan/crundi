@@ -413,7 +413,7 @@ fun InboxThreadRoute(key: String?, open: String? = null) {
             scope.launch { try { api.inbox.delete(listOf(item.id)) } catch (e: Exception) { toast(ctx, errorText(e)); loadFirst() } }
         },
         onLink = { item ->
-            val route = DeepLinks.route(item.link)
+            val route = DeepLinks.open(item.link)
             when {
                 route != null && !host.isBubble -> nav.to(route)
                 item.link.startsWith("https://") || item.link.startsWith("http://") -> host.openExternal(item.link)

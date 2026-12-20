@@ -1,0 +1,13 @@
+{
+  "$comment": "A sample of \"stepper\": every client mounts manifest.view with data at now (UTC) and draws it as /dev/style #native-widgets does.",
+  "component": "stepper",
+  "now": "2026-12-19T12:00:00Z",
+  "manifest": {
+    "title": "Stepper",
+    "slot": "cell",
+    "sources": {"demo":{"kind":"push"}},
+    "store": {"workers":4},
+    "view": {"type":"stepper","id":"workers","label":"Workers","min":1,"max":16,"step":1}
+  },
+  "data": {}
+}

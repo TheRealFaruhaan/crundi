@@ -1,0 +1,12 @@
+{
+  "$comment": "A sample of \"divider\": every client mounts manifest.view with data at now (UTC) and draws it as /dev/style #native-widgets does.",
+  "component": "divider",
+  "now": "2026-12-19T12:00:00Z",
+  "manifest": {
+    "title": "Divider",
+    "slot": "cell",
+    "sources": {"demo":{"kind":"push"}},
+    "view": {"type":"stack","children":[{"type":"text","text":"Above"},{"type":"divider"},{"type":"text","text":"Below"}]}
+  },
+  "data": {}
+}

@@ -26,7 +26,7 @@ enum class PaneKind(val key: String, val label: String, val icon: String, val un
     Media("media", "Media", "images"),
     Browser("browser", "Browser", "globe", false),
     Factory("factory", "Factory", "factory"),
-    Panel("widget", "Panel", "panel", false),
+    Panel("widget", "Widget", "grid", false),
     ;
 
     companion object {

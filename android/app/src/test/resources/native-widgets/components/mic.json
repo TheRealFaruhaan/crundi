@@ -1,0 +1,12 @@
+{
+  "$comment": "A sample of \"mic\": every client mounts manifest.view with data at now (UTC) and draws it as /dev/style #native-widgets does.",
+  "component": "mic",
+  "now": "2026-12-19T12:00:00Z",
+  "manifest": {
+    "title": "Microphone",
+    "slot": "cell",
+    "sources": {"demo":{"kind":"push"}},
+    "view": {"type":"mic","id":"memo","label":"Voice memo","maxSeconds":60}
+  },
+  "data": {}
+}

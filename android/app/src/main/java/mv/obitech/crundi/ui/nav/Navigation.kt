@@ -111,9 +111,29 @@ object DeepLinks {
         }
         // "/settings/voice": one of the Settings tab's pages (the phone's Voice settings links to Cru's).
         SettingsPage.byRoute(path.removePrefix("/").removeSuffix("/"))?.let { return it.route }
+        // "/?widget=<id>[&project=<alias>]": the Widgets tab at that widget (the compact page's openMain; [widget]).
+        if (widget(path) != null) return Area.Panels.key
         // "/?tab=services" and the like: the desktop's own way to point at a tab.
         val tab = path.substringAfter('?', "").split('&').firstOrNull { it.startsWith("tab=") }?.removePrefix("tab=")
         Area.byKey(tab)?.let { return it.key }
         return null
+    }
+
+    private val widgetId = Regex("^[A-Za-z0-9_.-]{1,80}$")
+
+    /** The widget a "/?widget=<id>[&project=<alias>]" link points at, for the Widgets tab to select; null for any other link. */
+    fun widget(path: String?): mv.obitech.crundi.ui.panels.WidgetAsk? {
+        if (path.isNullOrEmpty() || !path.startsWith("/") || path.startsWith("//")) return null
+        val q = path.substringAfter('?', "").split('&').associate { kv ->
+            kv.substringBefore('=') to (runCatching { URLDecoder.decode(kv.substringAfter('=', ""), "UTF-8") }.getOrNull() ?: "")
+        }
+        val id = q["widget"]?.takeIf { widgetId.matches(it) } ?: return null
+        return mv.obitech.crundi.ui.panels.WidgetAsk(id, q["project"]?.ifEmpty { null })
+    }
+
+    /** Open [path] in the app: its route, and for a widget link the Widgets tab told which widget. */
+    fun open(path: String?): String? {
+        widget(path)?.let { mv.obitech.crundi.ui.panels.WidgetsTabBus.open(it.id, it.project) }
+        return route(path)
     }
 }

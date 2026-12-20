@@ -902,6 +902,7 @@ class DsScreens : ScreenshotTest() {
         DsDotKind.Bad -> "Failed"
         DsDotKind.Idle -> "Idle"
         DsDotKind.Parked -> "Parked"
+        DsDotKind.Info -> "Info"
     }
 
     // ─── The page's own pieces ───

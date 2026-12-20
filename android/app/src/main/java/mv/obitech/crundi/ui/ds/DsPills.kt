@@ -47,15 +47,28 @@ import mv.obitech.crundi.ui.theme.DsType
  * opens a choice is DsSelectPill.
  */
 @Composable
-fun DsPill(text: String, modifier: Modifier = Modifier, mono: Boolean = false) {
-    Box(
+fun DsPill(
+    text: String,
+    modifier: Modifier = Modifier,
+    mono: Boolean = false,
+    /** A toned pill (a native widget's badge, 20 high): its -dim fill, its colour and its height. */
+    fill: Color = DsColors.PillFill,
+    color: Color = DsColors.T2,
+    height: androidx.compose.ui.unit.Dp = DsDimens.HPill,
+    /** A dot before the words, 4 from them. */
+    lead: (@Composable () -> Unit)? = null,
+) {
+    val style = (if (mono) DsType.Pill.merge(DsType.Figures) else DsType.Pill).copy(color = color)
+    Row(
         modifier
-            .heightIn(min = DsDimens.HPill)
-            .background(DsColors.PillFill, DsDimens.ShapePill)
+            .heightIn(min = height)
+            .background(fill, DsDimens.ShapePill)
             .padding(horizontal = DsDimens.PillPadH),
-        contentAlignment = Alignment.Center,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(DsDimens.ChipDotGap, Alignment.CenterHorizontally),
     ) {
-        Text(text, style = if (mono) DsType.Pill.merge(DsType.Figures) else DsType.Pill, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+        lead?.invoke()
+        Text(text, style = style, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -121,11 +134,13 @@ fun DsSegmented(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     itemSource: (Int) -> MutableInteractionSource? = { null },
+    /** A count after each item's word, mono --t3 (a native widget's tabs), or null for none. */
+    counts: List<String?> = emptyList(),
 ) {
     val able = dsEnabled(enabled)
     DsSegTrack(modifier.selectableGroup(), enabled) {
         options.forEachIndexed { i, text ->
-            DsSegItem(text, on = i == selected, able = able, source = itemSource(i)) { src ->
+            DsSegItem(text, on = i == selected, able = able, source = itemSource(i), count = counts.getOrNull(i)) { src ->
                 selectable(selected = i == selected, interactionSource = src, indication = null, enabled = able, role = Role.RadioButton, onClick = { if (able) onSelect(i) })
             }
         }
@@ -174,7 +189,7 @@ private fun DsSegTrack(modifier: Modifier, enabled: Boolean, content: @Composabl
 
 /** One item: 24 high, radius 6, 12 in --t2; on, it sits on --bg3 in --t1. `touch` makes it selectable or toggleable. */
 @Composable
-private fun DsSegItem(text: String, on: Boolean, able: Boolean, source: MutableInteractionSource?, touch: Modifier.(MutableInteractionSource) -> Modifier) {
+private fun DsSegItem(text: String, on: Boolean, able: Boolean, source: MutableInteractionSource?, count: String? = null, touch: Modifier.(MutableInteractionSource) -> Modifier) {
     val src = dsSource(source)
     val pressed by src.collectIsPressedAsState()
     val focused by src.collectIsFocusedAsState()
@@ -189,9 +204,16 @@ private fun DsSegItem(text: String, on: Boolean, able: Boolean, source: MutableI
         contentAlignment = Alignment.Center,
     ) {
         // Pressed, an item takes the fill and keeps its text's colour.
-        Text(text, style = DsType.Pill.copy(color = dsColor(if (on) DsColors.T1 else DsColors.T2)), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.TabGap)) {
+            Text(text, style = DsType.Pill.copy(color = dsColor(if (on) DsColors.T1 else DsColors.T2)), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+            if (count != null) DsCount(count)
+        }
     }
 }
+
+/** A tab's or segment's count: mono 11 --t3, tabular (design system, Native components: tabs show their count). */
+@Composable
+fun DsCount(text: String) = Text(text, style = DsType.MonoSmall, maxLines = 1, softWrap = false)
 
 /** A row of tabs, 2 apart. Put DsTab in it. */
 @Composable
@@ -222,6 +244,8 @@ fun DsTab(
     chevron: Boolean = false,
     /** A dot after the word, before the chevron (the tab bar's More while a folded tab has a mark: the web's #shl-more-mark). */
     dot: DsDotKind? = null,
+    /** A count after the word, mono --t3 (a native widget's tabs). */
+    count: String? = null,
 ) {
     val src = dsSource(interactionSource)
     val pressed by src.collectIsPressedAsState()
@@ -248,6 +272,7 @@ fun DsTab(
     ) {
         if (icon != null) DsIcon(icon, size = DsDimens.TabIcon, tint = dsColor(if (selected) DsColors.T1 else DsColors.T3))
         Text(text, style = DsType.Control.copy(color = dsColor(if (selected) DsColors.T1 else DsColors.T2)), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+        if (count != null) DsCount(count)
         if (dot != null) DsStatusDot(dot)
         // A tab that opens a menu (the tab bar's More): the 12 chevron after its word (the web's .shl-tabs__more).
         if (chevron) DsIcon("chevron-down", size = DsDimens.MiValueChevron, tint = dsColor(if (selected) DsColors.T1 else DsColors.T3))

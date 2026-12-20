@@ -68,7 +68,7 @@ fun DsStrip(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             itemsIndexed(chips, key = { _, c -> c.key }) { i, c ->
-                DsChip(c.title, selected = i == selected, onClick = { onSelect(i) }, dot = c.dot, icon = c.icon)
+                DsChip(c.title, selected = i == selected, onClick = { onSelect(i) }, dot = c.dot, icon = c.icon, trailing = c.trailing)
             }
         }
         Box(Modifier.padding(end = DsDimens.S1)) { end() }

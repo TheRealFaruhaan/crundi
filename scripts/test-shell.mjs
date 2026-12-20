@@ -476,5 +476,304 @@ ok(has(fnBody('shlOpenRows'), 'rowKey', 'Object.keys(n.dataset)', 'CrundiDS.plac
   ok(!/ts-input|sidebar-item/.test(src), 'the rail\'s Mini hooks are gone (D8)');
 }
 
+/** The body of a function declared in a file's text, from its name to the next top-level function of the file. */
+function fnBodyOf(text, name) { const i = text.indexOf('function ' + name + '('); if (i < 0) return ''; const j = text.indexOf('\n  function ', i + 10); return text.slice(i, j < 0 ? undefined : j); }
+
+// ─── Phase 6a: widgets in the shell (docs/build/redesign-6.md 3.4, 3.8, 3.10, 3.14, O8, D13) ───
+{
+  const wjs = read('app/vendor/crundi-widgets.js');
+  const wcss = read('src/design-system/widgets.css');
+  ok(/data-tab="widgets"[^>]*title="Widgets built by Claude"><i data-ic="grid"><\/i><span class="tab-label">Widgets<\/span>/.test(page), 'the tab says Widgets, with the grid icon (R1)');
+  ok(!/Panels tab|>Panels<|Open a panel Claude built|panel Claude built/.test(src) && !/Panels tab|in the Panels/.test(wjs), 'no screen of the page or the widgets file calls a widget a panel (R1)');
+  ok(/<span class="wf-chips shl-chips" id="wg-chips" hidden><\/span>/.test(page), 'the chip slot is the widget frames\' wf-chips, hidden until a chip is there (the id the stored layout knows stays, R6)');
+  ok(!/wg-chip|shl-chips--all|shl-out/.test(shell) && cssRule(shell, '.shl-top .wf-chips', 'gap: 6px'), 'shell.css has no copy of the chip\'s look and no "all folded" hiding place: the chip is widgets.css\'s (D13)');
+  ok(has(fnBody('shlChipsFit'), 'CrundiWidgets.setChipRoom(room)', "isPhone() || shlTopLevel >= 1 ? 0 : n") && !/shl-out|shl-chips--all/.test(src), 'the fold by fit tells the widgets file how many chips have room; a folded chip is not hidden in place (Q23, D13)');
+  ok(has(wjs, 'function applyChipRoom()', 'dropChipView(c)', 'var out = i >= chipRoom;') && /var chipRoom = 0;/.test(wjs), 'a chip with no room loses its frame (removed, not hidden), and none is drawn before the shell says how many fit (D13)');
+  ok(has(fnBody('shlChipRows'), 'CrundiWidgets.chipRows()', "icon: 'grid'", 'wf-chip-row__v', 'wf-badge wf-badge--warn', "act: 'shl-chip'") && src.includes("case 'shl-chip':"), 'the fold\'s menu and the phone\'s More sheet list the chips as rows: grid, title, the labelled value, approve (O7)');
+  ok(has(fnBody('widgetLinkFromUrl'), "get('widget')", "get('project')", 'history.replaceState') && has(fnBody('openWidgetLink'), 'selectInTab', "switchTab('widgets')"), '/?widget=<id> opens the widget in the Widgets tab, and the address is cleaned (O8)');
+  ok(has(src, "case 'widget-move':", "case 'widget-open-tab':", "case 'widget-keep':"), 'a pane\'s "…" has Move to, Open in the Widgets tab and Keep (O5)');
+  ok(has(wjs, "'Open as a pane'", 'cfg.openPane', 'openInTab(id)') && src.includes('openPane: (id, chat) =>'), 'the inline card opens its widget as a pane beside its chat (O4)');
+  ok(has(wjs, "'Keep'", 'Keep after the task') && !/'Pin'|"Pin"|Pin to the workbench/.test(wjs), 'Keep replaces the widget\'s Pin (O5), the stored lifecycle unchanged (R6)');
+  ok(!/window\.confirm|confirm\(/.test(wjs) && has(fnBodyOf(wjs, 'askDelete'), "'ds ds-sheet shl-sheet shl-sheet--dialog wf-ask'", "'Its source files go too. This cannot be undone.'", "'ds-btn ds-btn--danger', icn('trash')", 'D.openSheet(d)')
+    && /@media not all and \(max-width: 640px\) \{ \.wf-ask\.wf-ask \{ width: 560px; \} \}/.test(wcss), 'deleting a widget asks in the shell\'s shared dialog (560 centred, a sheet under 641): Cancel, then Delete in --bad with the trash icon (F1)');
+  ok(cssRule(wcss, '.wf-ask > .wf-ask__t', 'font-weight: 500; color: var(--t1)') && fnBodyOf(wjs, 'askDelete').includes("'wf-ask__body ds-t-desc'") && !/aria-label="Close"|ib\('x'/.test(fnBodyOf(wjs, 'askDelete')),
+    'the Delete dialog\'s head: the title 500 in --t1 (the dialog title style), the body in --t2 under it, no close X (F76)');
+  ok(cssRule(wcss, '.wf-sheet > .wf-pop__list > .ds-row > .ic', 'width: 18px; height: 18px'), 'the phone\'s chip list sheet draws its rows\' icons at the sheet row\'s 18, as Android (F77)');
+  ok(cssRule(wcss, '.wf-pop--list > .wf-head > .wf-head__ic', 'width: 13px; justify-content: center') && cssRule(wcss, '.wf-sheet.wf-pop--list > .wf-head > .wf-head__ic', 'width: 18px')
+    && cssRule(wcss, '.ds-row > .ic', '18px') && /\.ds-row > \.ic \{ width: 13px; height: 13px;/.test(read('src/design-system/ds.css')),
+    'the chip list\'s header icon is centred in a box as wide as its rows\' icons (13 in the popover, 18 on the sheet), so all the icon centres sit on one line (F87, decided)');
+  ok(!/\.wg-dock|\.wg-chip|\.wg-cell|\.wg-tab|\.wg-pick|\.wg-head/.test(wjs), 'the widgets file injects no frame CSS of its own: the frames are widgets.css\'s');
+  ok(/\.wf-chip > \[hidden\]/.test(wcss) && /\.wf-badge\[hidden\]/.test(wcss), 'a hidden dot, value or badge of a chip is really hidden (its own display does not win)');
+  {
+    // The one place the 8 s wait is set (F28: sliced from where it is, so the check is not vacuous).
+    const at = wjs.indexOf('v.startTimer = setTimeout');
+    const around = at < 0 ? '' : wjs.slice(at, at + 400);
+    ok(at > 0 && around.includes("'This widget did not start'") && !/setInterval|requestAnimationFrame/.test(around) && wjs.split('v.startTimer = setTimeout').length === 2, 'a widget that never says ready gets "did not start" once, from a single timeout, not a loop');
+  }
+  // Round 3 (6a integration).
+  ok(has(wjs, "'Go to pane'", "'In a pane'", 'function syncInlines()', 'view.destroy(); view = null;', 'syncInlines();') && has(src, 'goToPane: (id) =>'), 'an inline card opened as a pane is its header only, "In a pane" and Go to pane, its frame removed; it draws again when the pane closes (Director, 19 Dec)');
+  ok(/\.wf-card--inline\.wf-collapsed \.wf-head__meta \{ flex-shrink: 0; \}/.test(wcss), 'the placeholder\'s "In a pane" keeps its room; the title gives way');
+  ok(has(wjs, 'function foldTabBar(', 'new ResizeObserver(function () { if (tabState.fold) tabState.fold(); })', "more.classList.add('is-fold')") && /\.wf-tab__more\.is-fold \{ display: inline-flex; \}/.test(wcss) && !/setInterval|requestAnimationFrame/.test(fnBodyOf(wjs, 'foldTabBar')), 'the Widgets tab\'s bar folds what does not fit into "…", on a resize only (Director, 19 Dec)');
+  ok(has(wjs, 'function paintCellMeta(', 'class="wf-head__meta" hidden') && has(wjs, "if (window.CrundiNative && window.CrundiNative.format && f)", "case 'money':", "case 'duration':", "case 'clock':", "case 'bytes':", "f === 'ago'"), 'a pane\'s header shows the meta beside the title, in every format a widget may name (O9)');
+  ok(has(wjs, "/^(ok|warn|bad|info|default|muted)$/.test(tone)") && /\.wf-chip__dot--info \{ background: var\(--t2\); \}/.test(wcss) && !/wf-chip__dot--info \{ background: var\(--accent\)/.test(wcss), 'a chip\'s dot takes the tone its data names, info the neutral --t2 (accent is focus only, F27), default and muted the plain dot');
+  ok(has(fnBody('widgetHome'), "apiFetch('/api/widgets?project='") && has(fnBody('openWidgetLink'), 'if (!link.project) link.project = await widgetHome(link.id);'), '/?widget=<id> with no project (the compact chat page\'s) finds the project that has it, this one first');
+}
+
+// ─── Phase 6a fix round: what crundi-widgets.js does, not what its text says (F30) ───
+// A small stand-in DOM (elements, classes, attributes, a selector of classes and ":scope >"), enough to run the
+// widgets file and watch the chips, the inline card and the popover's steps.
+{
+  const vm = await import('node:vm');
+  function miniDom() {
+    const byId = (root, id) => { if (root.id === id) return root; for (const c of root.children) { const f = byId(c, id); if (f) return f; } return null; };
+    const parse = (sel) => sel.trim().split(/\s+/).map((part) => {
+      const m = { tag: '', cls: [], attrs: [] };
+      part.replace(/\[([a-z-]+)(?:="([^"]*)")?\]/g, (a, n, v) => { m.attrs.push([n, v]); return ''; })
+        .replace(/^([a-z0-9]+)/i, (a, t) => { m.tag = t.toUpperCase(); return ''; })
+        .replace(/\.([\w-]+)/g, (a, c) => { m.cls.push(c); return ''; });
+      return m;
+    });
+    const fits = (n, m) => (!m.tag || n.tagName === m.tag) && m.cls.every((c) => n.classList.contains(c)) && m.attrs.every(([a, v]) => (a in n.attrs) && (v === undefined || n.attrs[a] === v));
+    const all = (root, sel) => {
+      const out = [];
+      sel.split(',').forEach((one) => {
+        one = one.trim();
+        const direct = one.startsWith(':scope >');
+        const chain = parse(direct ? one.slice(8) : one);
+        const walk = (n, depth) => n.children.forEach((c) => {
+          const last = chain[chain.length - 1];
+          if (fits(c, last) && (chain.length === 1 || (() => { let p = c.parentNode, i = chain.length - 2; while (p && p !== root.parentNode && i >= 0) { if (fits(p, chain[i])) i--; p = p.parentNode; } return i < 0; })()) && (!direct || depth === 0) && out.indexOf(c) < 0) out.push(c);
+          if (!direct) walk(c, depth + 1);
+        });
+        walk(root, 0);
+      });
+      return out;
+    };
+    let doc;
+    function make(tag) {
+      const n = { tagName: String(tag).toUpperCase(), children: [], parentNode: null, attrs: {}, style: {}, dataset: {}, _cls: new Set(), _l: {}, hidden: false, id: '', textContentRaw: '', type: '', title: '', disabled: false };
+      n.classList = {
+        add: (...c) => c.forEach((x) => n._cls.add(x)), remove: (...c) => c.forEach((x) => n._cls.delete(x)), contains: (c) => n._cls.has(c),
+        toggle: (c, on) => { const want = on === undefined ? !n._cls.has(c) : !!on; if (want) n._cls.add(c); else n._cls.delete(c); return want; },
+      };
+      Object.defineProperty(n, 'className', { get: () => [...n._cls].join(' '), set: (v) => { n._cls = new Set(String(v).split(/\s+/).filter(Boolean)); } });
+      Object.defineProperty(n, 'innerHTML', { get: () => n._html || '', set: (v) => { n.children.forEach((c) => { c.parentNode = null; }); n.children = []; n._html = String(v); } });
+      Object.defineProperty(n, 'textContent', { get: () => n._text != null ? n._text : n.children.map((c) => c.textContent).join(''), set: (v) => { n.children = []; n._text = String(v); } });
+      Object.defineProperty(n, 'isConnected', { get: () => { let p = n; while (p.parentNode) p = p.parentNode; return p === doc; } });
+      Object.defineProperty(n, 'offsetParent', { get: () => (n.isConnected && !n.hidden ? doc.body : null) });
+      n.appendChild = (c) => { if (c.parentNode) c.remove(); c.parentNode = n; n.children.push(c); n._text = null; return c; };
+      n.insertBefore = (c, ref) => { if (c.parentNode) c.remove(); c.parentNode = n; const i = ref ? n.children.indexOf(ref) : -1; if (i < 0) n.children.push(c); else n.children.splice(i, 0, c); return c; };
+      n.remove = () => { if (n.parentNode) { const p = n.parentNode; p.children = p.children.filter((x) => x !== n); n.parentNode = null; } };
+      n.setAttribute = (a, v) => { n.attrs[a] = String(v); if (a === 'id') n.id = String(v); };
+      n.getAttribute = (a) => (a in n.attrs ? n.attrs[a] : null);
+      n.hasAttribute = (a) => a in n.attrs; n.removeAttribute = (a) => { delete n.attrs[a]; };
+      n.addEventListener = (t, f) => { (n._l[t] = n._l[t] || []).push(f); }; n.removeEventListener = () => {};
+      n.click = (detail = 1) => (n._l.click || []).forEach((f) => f({ target: n, detail, stopPropagation() {}, preventDefault() {} }));
+      n.querySelectorAll = (sel) => all(n, sel); n.querySelector = (sel) => all(n, sel)[0] || null;
+      n.contains = (x) => { while (x) { if (x === n) return true; x = x.parentNode; } return false; };
+      n.closest = (sel) => { let p = n; const m = parse(sel)[0]; while (p && p.tagName) { if (fits(p, m)) return p; p = p.parentNode; } return null; };
+      n.focus = () => { doc.activeElement = n; }; n.blur = () => {};
+      n.getBoundingClientRect = () => ({ left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 });
+      n.scrollIntoView = () => {};
+      if (n.tagName === 'IFRAME') n.contentWindow = { postMessage() {} };
+      return n;
+    }
+    doc = make('#document');
+    doc.createElement = make; doc.createTextNode = (t) => { const x = make('#text'); x._text = String(t); return x; };
+    doc.documentElement = doc.appendChild(make('html'));
+    doc.head = doc.documentElement.appendChild(make('head'));
+    doc.body = doc.documentElement.appendChild(make('body'));
+    doc.getElementById = (id) => byId(doc, id);
+    doc.activeElement = doc.body;
+    doc.addEventListener = () => {}; doc.removeEventListener = () => {};
+    return doc;
+  }
+  async function loadWidgets(list, data = {}, extra = {}) {
+    const document = miniDom();
+    const win = { document, console, Promise, JSON, Math, Date, Object, Array, String, Number, encodeURIComponent, isFinite,
+      setTimeout: (f) => { f(); return 0; }, clearTimeout() {}, setInterval: () => 0, clearInterval() {},
+      getComputedStyle: () => ({ display: 'flex', overflowY: 'visible' }), matchMedia: () => ({ matches: false }), addEventListener() {}, location: { host: 'x' } };
+    // The shared layers as the page has them, reduced to showing and hiding.
+    win.CrundiDS = { ic: () => '', openPop: (t, box) => { box.hidden = false; }, closePop() {}, openSheet: (box) => { box.hidden = false; }, closeSheet() {}, openMenu() {}, closeMenu() {} };
+    win.MutationObserver = class { observe() {} disconnect() {} };
+    const kept = {};
+    win.localStorage = { getItem: (k) => (k in kept ? kept[k] : null), setItem: (k, v) => { kept[k] = String(v); }, removeItem: (k) => { delete kept[k]; } };
+    if (extra.native) win.CrundiNative = extra.native;
+    win.window = win;
+    vm.createContext(win);
+    vm.runInContext(read('app/vendor/crundi-widgets.js'), win);
+    const W = win.CrundiWidgets;
+    const state = { list, asked: [] };
+    const reply = (path, init) => {
+      state.asked.push({ path, body: init && init.body ? JSON.parse(init.body) : null });
+      if (path.startsWith('/api/widgets?')) return { ok: true, widgets: state.list };
+      if (path.startsWith('/api/widgets/doc')) return extra.doc ? extra.doc(path) : { ok: true, html: '<p>x</p>', widget: {} };
+      if (path.startsWith('/api/widgets/data')) return { ok: true, data };
+      if (path.startsWith('/api/widgets/user')) return { ok: true };
+      return { ok: true };
+    };
+    W.configure({ apiFetch: (path, init) => Promise.resolve({ json: () => Promise.resolve(reply(path, init)) }), liveChats: () => [], mediaUrl: (u) => u + '&token=T', ...(extra.cfg || {}) });
+    await W.setProject('demo');
+    return { W, win, document, state, kept, settle: () => new Promise((res) => setImmediate(res)) };
+  }
+  const frames = (root) => root.querySelectorAll('iframe');
+  // The chip room: a chip with no room has no frame (D13), one that gets room has its face again.
+  {
+    const t = await loadWidgets([
+      { id: 'a', title: 'Alpha', state: 'open', slot: 'chip', chipLive: true },
+      { id: 'b', title: 'Beta', state: 'open', slot: 'chip', chipLive: true },
+    ]);
+    const host = t.document.body.appendChild(t.document.createElement('span'));
+    t.W.setChipHost(host);
+    await t.settle();
+    const chips = host.querySelectorAll(':scope > .wf-chip');
+    ok(chips.length === 2 && chips.every((c) => c.hidden) && frames(host).length === 0, 'before the shell says how many fit, no chip shows and none has a frame (D13)', chips.length + ' chips, ' + frames(host).length + ' frames');
+    t.W.setChipRoom(2);
+    ok(chips.every((c) => !c.hidden) && frames(host).length === 2, 'with room for both, each chip shows its face (one frame each)', frames(host).length + ' frames');
+    t.W.setChipRoom(1);
+    const rows = t.W.chipRows();
+    ok(!chips[0].hidden && chips[1].hidden && frames(host).length === 1 && rows[1] && rows[1].shown === false, 'room for one: the second chip is folded and its frame removed, not hidden', frames(host).length + ' frames');
+    // The popover's steps (F6): a chip opens its widget, ‹ goes to the list of the top-bar widgets, then All widgets.
+    t.W.openChip('a');
+    const box = t.document.body.querySelector('.wf-card--pop');
+    const back = box && box.querySelector('.wf-head__tools').children.find((b) => b.getAttribute('aria-label') === 'All top bar widgets');
+    ok(!!box && !!back && frames(box).length === 1, 'a chip opens its widget in the popover, with ‹ to the list in its header');
+    if (back) back.click();
+    const list = box && box.querySelector('.wf-pop__list');
+    const names = list ? list.querySelectorAll('.ds-row__name').map((n) => n.textContent) : [];
+    ok(!!list && frames(box).length === 0 && names.join(',') === 'Alpha,Beta,All widgets' && box.classList.contains('wf-pop--list'), 'the list step: each top-bar widget, then All widgets; the widget\'s frame is gone', names.join(','));
+  }
+  // The inline card: "Widget" until the list says its title (F57); opened as a pane, its header only at once (F20).
+  {
+    const t = await loadWidgets([]);
+    const card = t.W.inlineNode('demo', 'shop', {});
+    t.document.body.appendChild(card);
+    ok(card.querySelector('.wf-head__t').textContent === 'Widget', 'an inline card shows "Widget" before the list arrives, never the raw id', card.querySelector('.wf-head__t').textContent);
+    t.state.list = [{ id: 'shop', title: 'Shop board', state: 'open', slot: 'inline' }];
+    await t.W.refresh();
+    ok(card.querySelector('.wf-head__t').textContent === 'Shop board' && frames(card).length === 1, 'with the list, its title, and the widget drawn in it');
+    const open = card.querySelector('.wf-head__tools').children.find((b) => b.getAttribute('aria-label') === 'Open as a pane');
+    open.click();
+    await t.settle(); await t.settle();
+    ok(card.classList.contains('wf-collapsed') && frames(card).length === 0 && card.querySelector('.wf-head__meta').textContent === 'In a pane', 'Open as a pane: the card is its placeholder at once, "In a pane", its frame removed (the widget never runs twice)', frames(card).length + ' frames');
+    t.state.list = [{ id: 'shop', title: 'Shop board', state: 'open', slot: 'inline' }];
+    await t.W.refresh();
+    ok(!card.classList.contains('wf-collapsed') && frames(card).length === 1, 'the pane closed: the card draws its widget again');
+  }
+  // ─── 6b's last round: the page hooks (docs/build/redesign-6.md 4.11, D9) ───
+  // A stand-in renderer that writes down what the host gives it and asks of it.
+  const stubNative = () => {
+    const N = { mounts: [] };
+    N.mount = (host, o) => {
+      const m = { host, o, el: null, data: [], store: [], ctx: [], destroyed: false };
+      N.mounts.push(m);
+      return m;
+    };
+    N.format = (v) => String(v);
+    return N;
+  };
+  const nativeDoc = (path) => ({ ok: true, kind: 'native', html: '<p>needs a newer Crundi</p>', widget: { title: 'Native' },
+    view: { type: 'text', text: '{src.s}' }, chipView: /chip=1/.test(path) ? [{ type: 'text', text: '{src.s}' }] : [], when: [], state: { tab: 1 }, storeDefaults: { n: 0 }, voice: false });
+  {
+    const N = stubNative();
+    const t = await loadWidgets([{ id: 'nv', title: 'Native', state: 'open', slot: 'inline', kind: 'native' }], { s: { value: 7 }, bad: { value: null, error: 'it failed' } }, { native: N, doc: nativeDoc });
+    // The stub returns no element of its own: give each mount one, as the renderer does (its div.wv-root in host).
+    const real = N.mount;
+    N.mount = (host, o) => { const m = real(host, o); m.el = t.document.createElement('div'); m.el.className = 'wv-root'; host.appendChild(m.el);
+      return { el: m.el, data: (n, v, e) => m.data.push([n, v, e]), store: (x) => m.store.push(x), context: (c) => m.ctx.push(c), destroy: () => { m.destroyed = true; m.el.remove(); } }; };
+    const card = t.W.inlineNode('demo', 'nv', {});
+    t.document.body.appendChild(card);
+    await t.settle(); await t.settle(); await t.settle();
+    const m = N.mounts[0];
+    ok(!!m && frames(card).length === 0 && m.host.classList.contains('wf-view') && card.querySelector('.wv-root') === m.el, 'a native widget is drawn by CrundiNative in the same slot frame, its root in the view (after the alert lines), with no iframe', (m ? 'mounted' : 'not mounted') + ', ' + frames(card).length + ' frames');
+    ok(!!m && m.o.chip === false && m.o.context.frame === 'inline' && m.o.data.s === 7 && m.o.errors.bad === 'it failed' && m.o.storeDefaults.n === 0 && m.o.state.tab === 1 && m.o.view.type === 'text',
+      'it is fed the doc (view, state, store defaults) and the first data, values and errors apart, in its frame (inline)', m ? JSON.stringify(m.o.context) : '');
+    if (m) {
+      ok(m.o.fileUrl('files/a b.png') === '/api/widgets/file?project=demo&id=nv&path=files%2Fa%20b.png&token=T' && /&download=1&token=T$/.test(m.o.fileUrl('x', { download: true })), 'a file\'s address is /api/widgets/file, signed in as the page\'s media are (a picture or a player fetches it itself)');
+      await m.o.call('store.set', { key: 'n', value: 2 });
+      const call = t.state.asked.find((a) => a.path === '/api/widgets/call');
+      ok(!!call && call.body.op === 'store.set' && call.body.id === 'nv' && call.body.args.value === 2, 'its actions and saves go to /api/widgets/call with the widget\'s project and id');
+      let opened = '';
+      t.win.open = (u) => { opened = u; };
+      m.o.openLink('javascript:alert(1)'); m.o.openLink('https://example.com/');
+      ok(opened === 'https://example.com/', 'it opens http and https links only');
+      t.W.handleEvent({ kind: 'data', project: 'demo', id: 'nv', source: 's' });
+      await t.settle(); await t.settle();
+      ok(m.data.some((d) => d[0] === 's' && d[1] === 7), 'new data reaches the view through its data(), not a reload', JSON.stringify(m.data));
+      t.W.handleEvent({ kind: 'store', project: 'demo', id: 'nv' });
+      await t.settle(); await t.settle();
+      ok(m.store.length === 1, 'a save from any copy hands the view the store');
+      t.W.toggleMute('nv');
+      ok(t.kept['crundi_widget_muted:demo/nv'] === '1' && m.ctx.some((c) => c.muted === true), '"Mute sounds" is kept on this device and tells the view at once');
+      t.W.toggleMute('nv');
+      ok(!('crundi_widget_muted:demo/nv' in t.kept) && m.ctx.some((c) => c.muted === false), '...and again unmutes it');
+      t.W.handleEvent({ kind: 'doc', project: 'demo', id: 'nv' });
+      await t.settle(); await t.settle(); await t.settle();
+      ok(m.destroyed && N.mounts.length === 2 && !N.mounts[1].destroyed && card.querySelectorAll('.wv-root').length === 1, 'Claude\'s save draws it again: the old view is destroyed first');
+    }
+  }
+  {
+    // A chip's face and its popover: the renderer's chip and pop frames.
+    const N = stubNative();
+    const t = await loadWidgets([{ id: 'nc', title: 'Native chip', state: 'open', slot: 'chip', chipLive: true, kind: 'native' }], { s: { value: 3 } }, { native: N, doc: nativeDoc });
+    N.mount = ((real) => (host, o) => { const m = real(host, o); m.el = t.document.createElement('div'); host.appendChild(m.el); return { el: m.el, data() {}, store() {}, context() {}, destroy() { m.el.remove(); } }; })(N.mount);
+    const host = t.document.body.appendChild(t.document.createElement('span'));
+    t.W.setChipHost(host);
+    t.W.setChipRoom(1);
+    await t.settle(); await t.settle(); await t.settle();
+    const face = N.mounts[0];
+    ok(!!face && face.o.chip === true && face.o.context.frame === 'chip' && face.o.chipView.length === 1 && frames(host).length === 0, 'a native chip\'s face is its chipView, drawn on one line in the chip (frame chip), no iframe');
+    t.W.openChip('nc');
+    await t.settle(); await t.settle(); await t.settle();
+    const popm = N.mounts[1];
+    ok(!!popm && popm.o.chip === false && popm.o.context.frame === 'pop', 'its popover draws the whole view (frame pop)');
+  }
+  {
+    // A complex widget, a page without the renderer, and the phone app's old bridge of the same name: all the frame.
+    const N = stubNative();
+    const a = await loadWidgets([], {}, { native: N, doc: () => ({ ok: true, kind: 'complex', html: '<p>x</p>', widget: {} }) });
+    const c1 = a.W.inlineNode('demo', 'cx', {}); a.document.body.appendChild(c1); await a.settle(); await a.settle();
+    const b = await loadWidgets([], {}, { doc: nativeDoc });
+    const c2 = b.W.inlineNode('demo', 'nv', {}); b.document.body.appendChild(c2); await b.settle(); await b.settle();
+    const c = await loadWidgets([], {}, { native: { can: () => 'bubble', close() {} }, doc: nativeDoc });
+    const c3 = c.W.inlineNode('demo', 'nv', {}); c.document.body.appendChild(c3); await c.settle(); await c.settle();
+    ok(N.mounts.length === 0 && frames(c1).length === 1, 'a complex widget stays in its sandboxed frame, as before');
+    ok(frames(c2).length === 1 && frames(c3).length === 1, 'without the renderer (a page loaded before 6b) or beside the phone app\'s old CrundiNative bridge, a native widget\'s doc html shows in the frame, as an older client');
+  }
+  {
+    // A view the lint refused: its first problem, in the body; no mount.
+    const N = stubNative();
+    const t = await loadWidgets([], {}, { native: N, doc: () => ({ ok: true, kind: 'native', html: '', widget: {}, view: null, error: 'view.children[0]: "chart" needs series.' }) });
+    const card = t.W.inlineNode('demo', 'nb', {}); t.document.body.appendChild(card); await t.settle(); await t.settle();
+    const al = card.querySelector('.wf-alert');
+    ok(N.mounts.length === 0 && frames(card).length === 0 && !!al && /could not be drawn: view\.children\[0\]: "chart" needs series$/.test(al.textContent), 'a native view the lint refused shows its first problem in the body, the frame kept', al ? al.textContent : 'no alert');
+  }
+}
+
+// ─── 6b's last round: the hooks on the pages (docs/build/redesign-6.md 6.1, PB1) ───
+{
+  const ds = read('src/design-system.js');
+  const chatPage = read('src/chat-page.js');
+  const sp = read('src/style-page.js');
+  const wcss = read('src/design-system/widgets.css');
+  const wjs = read('app/vendor/crundi-widgets.js');
+  ok(/export const WIDGET_NATIVE_CSS = readFileSync\(join\(here, 'design-system', 'widget-native\.css'\)/.test(ds) && ds.indexOf('WIDGET_NATIVE_CSS') > ds.indexOf('export const WIDGETS_CSS'), 'design-system.js exports WIDGET_NATIVE_CSS (widget-native.css) after WIDGETS_CSS');
+  ok(src.includes('${WIDGETS_CSS}\n${WIDGET_NATIVE_CSS}\n') && chatPage.includes('${widgetsCss}\n${WIDGET_NATIVE_CSS}\n'), 'the workbench and the compact chat page carry the native CSS right after the frames\'');
+  // The line right after the one that loads crundi-widgets.js (its \n normalised by read()).
+  const tagAt = (t, a, b) => { const i = t.indexOf(a), nl = i < 0 ? -1 : t.indexOf('\n', i); return nl > 0 && t.slice(nl + 1, t.indexOf('\n', nl + 1)).trim() === b; };
+  ok(tagAt(src, "crundi-widgets.js?v=${vendorTag('crundi-widgets.js')}", "<script src=\"/vendor/crundi-native-widgets.js?v=${vendorTag('crundi-native-widgets.js')}\"><\\/script>")
+    && tagAt(chatPage, "crundi-widgets.js?v=${esc(tag('crundi-widgets.js'))}", "<script src=\"/vendor/crundi-native-widgets.js?v=${esc(tag('crundi-native-widgets.js'))}\"></script>"), 'both pages load the renderer right after crundi-widgets.js');
+  ok(/if \(appBridge\(\) \|\| navigator\.userAgent\.indexOf\('CrundiAndroid\/'\) >= 0\) \{ showPairAgain\(\); return; \}/.test(src) && !/if \(window\.CrundiNative \|\|/.test(src)
+    && src.includes("function appBridge() { const b = window.CrundiApp || window.CrundiNative; return b && typeof b.mount !== 'function' ? b : null; }"),
+    'the renderer (window.CrundiNative, with mount) is not taken for the phone app\'s old page bridge: a browser\'s sign-in is not "pair this phone"');
+  ok(has(sp, "import { nativeWidgetsSection, NATIVE_STYLE_CSS } from './style-native-widgets.js';", '${nativeWidgetsSection({ tag, inert: true })}', "['native-widgets', 'Native widgets']", '${WIDGET_NATIVE_CSS}', "crundi-icons.js?v=") && sp.indexOf('${nativeWidgetsSection({ tag, inert: true })}') > sp.indexOf('id="widgets"'), '/dev/style shows the native section after Widgets, with its CSS and the icon set it draws from');
+  ok(read('scripts/check-syntax.mjs').includes("join(root, 'app', 'vendor', 'crundi-native-widgets.js'),"), 'npm run check parses the renderer');
+  ok(cssRule(wcss, '.wf-card > .wf-body > .wf-view > .wv-root', 'padding: 0 var(--s-3) var(--s-3)') && cssRule(wcss, '.wf-sheet > .wf-body > .wf-view > .wv-root', 'padding: 0 var(--s-3) var(--s-3)') && cssRule(wcss, '.wf-cell > .wf-view > .wv-root', 'padding: var(--s-3)') && cssRule(wcss, '.wf-tab__stage > .wf-view > .wv-root', 'padding: var(--s-4)')
+    && cssRule(wcss, '.wf-view > .wv-root', 'overflow-y: auto') && cssRule(wcss, '.wf-view > .wv-root', 'overflow-x: hidden') && cssRule(wcss, '.wf-chip__face .wf-view > .wv-root', 'pointer-events: none'), 'a native root sits as widget_render draws it: 0 12 12 in a card and the phone\'s sheet, 12 in a pane, 16 on the tab, the body\'s one scroll, never sideways; a chip\'s face lets the press through');
+  ok(has(fnBodyOf(wjs, 'createView'), "if (d.kind === 'native' && nativeOn()) { v.mountNative(d, mine); return; }", 'v.nroot.style.maxHeight', 'v.dropNative();') && !/setInterval|requestAnimationFrame/.test(fnBodyOf(wjs, 'createView')),
+    'createView draws a native doc with CrundiNative and caps it as the frame (no timer, no loop)');
+  ok(has(src, "case 'widget-mute':") && has(wjs, "title: 'Mute sounds'", "act: 'widget-mute'", 'function muteRows('), 'a native widget\'s "…" has Mute sounds on every frame (the pane\'s by the page\'s widget-mute)');
+}
+
 console.log('\n' + (failed ? failed + ' of ' + (passed + failed) + ' shell checks failed.' : 'All ' + passed + ' shell checks passed.'));
 process.exit(failed ? 1 : 0);

@@ -62,7 +62,7 @@ class Uat1WorkbenchTest {
 
     @Test fun theEmptySlotOffersTheWebsKindsInItsOrder() {
         assertEquals(
-            listOf("Terminal", "Files", "Git", "Kanban", "Notes", "Mindmap", "Media", "Browser", "Factory", "Panel"),
+            listOf("Terminal", "Files", "Git", "Kanban", "Notes", "Mindmap", "Media", "Browser", "Factory", "Widget"),
             PaneKind.addable.map { it.label },
         )
     }

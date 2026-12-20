@@ -32,6 +32,7 @@
 //     Update the server to use it." The rest of the screen keeps working.
 
 import { compareVersions, parseVersion } from './whatsnew.js';
+import { NATIVE_WIDGETS } from './widget-native-flag.js';
 
 export const HANDSHAKE_PATH = '/api/handshake';
 
@@ -546,7 +547,40 @@ export const CAPABILITIES = Object.freeze([
   // starts and { requestId, i, ok, ms } when it ends, to the owner's pages.
   // An older server sends none of these, and Cru shows no Workings rows.
   'cru-workings',
+  // Phase 6 (docs/build/redesign-6.md 1.3): a widget names a short value shown
+  // beside its title in its header ("3 of 4"). publicMeta (GET /api/widgets and
+  // the doc's widget) carries meta: a template string or { source, path,
+  // format }, worked out by the client from the data it already has; the chip
+  // may carry tone { path, map, else } for its status dot; a complex widget's
+  // frame may post { t: 'meta', text } (crundi.meta). An older server sends no
+  // meta, and the header shows the title alone, as before.
+  'widget-meta',
+  // (widgets-native comes after widget-meta: NATIVE_CAPABILITY below, named only while native widgets are on.)
 ]);
+
+/**
+ * Phase 6b (docs/build/redesign-6.md 2.2, 4, D3, D4): native widgets, a widget.json with a view of
+ * Crundi's components that each client draws itself, with no frame. GET /api/widgets/doc for one adds
+ * kind: 'native', view (linted and normalised; null with problems and error when the lint refuses it),
+ * chipView, when, state, storeDefaults, density and voice (Crundi's voice is set up: a speak action uses
+ * POST /api/voice/speak, else the device's), and keeps html: a page saying the widget needs a newer
+ * Crundi, which an older client shows in its frame. publicMeta gains kind ('native' or 'complex').
+ * POST /api/widgets/upload { project, id, name, mime, data } keeps a capture in the widget's files
+ * ({ ok, file: { ref, name, size, mime, at, path } }); GET (and HEAD) /api/widgets/file?project&id&path
+ * [&download=1] serves a file of the widget's folder, its files or its project, nothing else.
+ * /api/widgets/call's prompt takes attach: [refs]; manifest actions gain the write kinds sqlite and file
+ * (approved once). widget_set_data takes store; widget_get returns store and files. An older server has
+ * no native widgets, so a new client never meets one there.
+ *
+ * Named in the handshake, after widget-meta, only while NATIVE_WIDGETS (src/widget-native-flag.js) is on;
+ * the 6b hook round turns it on. Off, none of the above is served.
+ */
+export const NATIVE_CAPABILITY = 'widgets-native';
+
+/** The capabilities this server names now: CAPABILITIES, and widgets-native while native widgets are on. */
+export function serverCapabilities() {
+  return NATIVE_WIDGETS ? [...CAPABILITIES, NATIVE_CAPABILITY] : [...CAPABILITIES];
+}
 
 const KINDS = new Set(Object.keys(MIN_CLIENT));
 
@@ -699,7 +733,7 @@ export function handshake(req, serverVersion, minimums = ACTIVE) {
   const refusal = refusalFor(client, minimums);
   return {
     ok: true,
-    server: { version: serverVersion, minClient: { ...minimums }, capabilities: [...CAPABILITIES] },
+    server: { version: serverVersion, minClient: { ...minimums }, capabilities: serverCapabilities() },
     client: {
       kind: client.kind, flavor: client.flavor, version: client.version, web: client.web,
       accepted: !refusal,

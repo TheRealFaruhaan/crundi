@@ -1,0 +1,22 @@
+{
+  "$comment": "A sample of \"icon\": every client mounts manifest.view with data at now (UTC) and draws it as /dev/style #native-widgets does.",
+  "component": "icon",
+  "now": "2026-12-19T12:00:00Z",
+  "manifest": {
+    "title": "Icon",
+    "slot": "cell",
+    "sources": {"demo":{"kind":"push"}},
+    "view": {
+      "type": "row",
+      "gap": 12,
+      "children": [
+        {"type":"icon","name":"check","tone":"ok","size":13},
+        {"type":"icon","name":"alert-triangle","tone":"warn","size":14},
+        {"type":"icon","name":"x","tone":"bad","size":15},
+        {"type":"icon","name":"server","size":18},
+        {"type":"icon","name":"cpu","tone":"meta","size":20,"label":"Processor"}
+      ]
+    }
+  },
+  "data": {}
+}

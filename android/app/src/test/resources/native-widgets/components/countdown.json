@@ -1,0 +1,25 @@
+{
+  "$comment": "A sample of \"countdown\": every client mounts manifest.view with data at now (UTC) and draws it as /dev/style #native-widgets does.",
+  "component": "countdown",
+  "now": "2026-12-19T12:00:00Z",
+  "manifest": {
+    "title": "Countdown",
+    "slot": "cell",
+    "sources": {"demo":{"kind":"push"}},
+    "view": {
+      "type": "stack",
+      "children": [
+        {"type":"countdown","to":"2026-12-19T12:04:12Z","label":"Pomodoro"},
+        {"type":"countdown","to":"demo.release","label":"Release","size":"lg"},
+        {
+          "type": "countdown",
+          "to": "2026-12-19T11:57:00Z",
+          "label": "Ended",
+          "endText": "Ended {{demo.ended|ago}}",
+          "size": "sm"
+        }
+      ]
+    }
+  },
+  "data": {"demo":{"release":"2026-12-19T13:04:00Z","ended":"2026-12-19T11:57:00Z"}}
+}

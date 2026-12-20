@@ -14,9 +14,12 @@ import { readFileSync, statSync } from 'node:fs';
 import { join, resolve as resolvePath, sep, extname, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as store from './widget-store.js';
+import { iconPathsFromPage, EXTRA_ICONS } from './icons.js';
+import { format as formatValue, servesNative, lintNative, problemText, fallbackHtml } from './widget-native.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const RUNTIME_DIR = join(__dirname, 'widget-runtime');
+const VENDOR_DIR = join(__dirname, '..', 'app', 'vendor');
 
 export const CSP = [
   "default-src 'none'",
@@ -36,7 +39,7 @@ export const SANDBOX = 'allow-scripts';
 
 /**
  * Permissions-policy features handed to the frame. Audio only: without it a
- * panel cannot make a sound until it is touched, again after every reload.
+ * widget cannot make a sound until it is touched, again after every reload.
  * Not a sandbox token; it grants no network, storage or origin.
  */
 export const FRAME_ALLOW = 'autoplay';
@@ -70,6 +73,8 @@ async function loadAppCss() {
   appCss = {
     all: css,
     tokens: root ? root[1].replace(/\/\*[\s\S]*?\*\//g, '').trim() : FALLBACK_TOKENS,
+    // The page's own icon set (ICON_PATHS), so the harness draws the same icons.
+    icons: iconPathsFromPage(page),
   };
   return appCss;
 }
@@ -80,7 +85,16 @@ const FALLBACK_TOKENS = `--bg-primary:#0a0a0f;--bg-secondary:#12121a;--bg-tertia
 --red:#ef4444;--red-dim:rgba(239,68,68,0.15);--yellow:#f59e0b;--yellow-dim:rgba(245,158,11,0.15);--sky:#38bdf8;
 --radius:10px;--radius-sm:6px;--mono:"Cascadia Code","Fira Code","JetBrains Mono","Consolas",monospace;
 --accent-grad:linear-gradient(135deg,#6366f1 0%,#818cf8 100%);--shadow-sm:0 1px 2px rgba(0,0,0,0.45);
---shadow-md:0 6px 20px rgba(0,0,0,0.5);--surface-hi:inset 0 1px 0 rgba(255,255,255,0.045);--ring:0 0 0 3px rgba(99,102,241,0.28);`;
+--shadow-md:0 6px 20px rgba(0,0,0,0.5);--surface-hi:inset 0 1px 0 rgba(255,255,255,0.045);--ring:0 0 0 3px rgba(99,102,241,0.28);
+--bg0:#0e0f11;--bg1:#141518;--bg2:#1a1b1f;--bg3:#212226;--line:rgba(230,232,238,.07);--line-2:rgba(230,232,238,.12);
+--t1:#e7e8eb;--t2:#a2a4ac;--t3:#6b6e77;--ok:#5fb98a;--warn:#d6a24a;--bad:#d0736c;
+--ok-dim:rgba(95,185,138,.14);--warn-dim:rgba(214,162,74,.14);--bad-dim:rgba(208,115,108,.14);
+--brand-1:#818cf8;--brand-2:#4f46e5;--brand-warm:#fbbf24;--cru-listen:#38bdf8;--cru-think:#c084fc;--cru-speak:#10b981;
+--r-ctl:8px;--r-card:12px;--r-panel:12px;--r-sheet:16px;--shadow-float:0 12px 32px rgba(0,0,0,.45);--scrim:rgba(0,0,0,.55);
+--sans:"Geist",ui-sans-serif,system-ui,sans-serif;--ease:cubic-bezier(.2,.7,.2,1);--t-fast:120ms;--t-enter:180ms;
+--s-05:2px;--s-1:4px;--s-2:8px;--s-3:12px;--s-4:16px;--s-5:20px;--s-6:24px;--s-8:32px;
+--h-pill:24px;--h-sm:28px;--h-ctl:32px;--h-field:40px;--h-row:48px;
+--series-1:#68b2ef;--series-2:#e5955d;--series-3:#52bfb9;--series-4:#e38ab5;--series-5:#b699eb;--series-6:#c0aa54;--series-7:#7dbd7f;--series-8:#e39096;`;
 
 /** Token names and values, for the authoring guide. */
 export async function tokenList() {
@@ -88,6 +102,30 @@ export async function tokenList() {
   const out = [];
   for (const m of tokens.matchAll(/(--[a-z0-9-]+)\s*:\s*([^;]+);/gi)) out.push({ name: m[1], value: m[2].trim() });
   return out;
+}
+
+// ─── Fonts: Geist and Geist Mono as data: (the frame's CSP allows no other) ───
+
+/** The two files the frame carries (src/widget-runtime/fonts/README.md: Latin, weights 400 to 500). */
+export const FRAME_FONT_FILES = Object.freeze([
+  Object.freeze({ family: 'Geist', file: 'Geist-Latin.woff2' }),
+  Object.freeze({ family: 'Geist Mono', file: 'GeistMono-Latin.woff2' }),
+]);
+
+let frameFonts = null;
+/**
+ * The frame's @font-face rules, the fonts inline as data:. Read and encoded
+ * once (about 60 KB of text); a missing file leaves its face out and the
+ * family falls back to the system's, as before.
+ */
+export function frameFontCss() {
+  if (frameFonts !== null) return frameFonts;
+  frameFonts = FRAME_FONT_FILES.map((f) => {
+    let b64 = '';
+    try { b64 = readFileSync(join(RUNTIME_DIR, 'fonts', f.file)).toString('base64'); } catch { return ''; }
+    return `@font-face{font-family:"${f.family}";src:url(data:font/woff2;base64,${b64}) format("woff2");font-weight:400 500;font-style:normal;font-display:swap}`;
+  }).filter(Boolean).join('\n');
+  return frameFonts;
 }
 
 // ─── Source → frame document ───
@@ -189,10 +227,25 @@ export async function buildDoc(alias, id, { harness = false, chip = false } = {}
   const m = store.readManifest(alias, id);
   if (!m.ok) problems.push(m.error);
   const manifest = m.ok ? m.manifest : {};
-  const title = (meta && meta.title) || manifest.title || id;
+  const title = (meta && meta.title) || manifest.title || id || 'Widget';
   const h = store.readHtml(alias, id);
   let head = '', body = '';
-  if (h.ok) {
+  // A native widget (widgets-native, D3): linted against the schema; its view goes to a newer client beside the
+  // document, and the document itself is the page an older client shows ("needs a newer Crundi"), so it never breaks.
+  let native = null;
+  if (m.ok && servesNative(manifest)) {
+    const { icons } = await loadAppCss();
+    const names = Object.keys(icons || {});
+    const lint = lintNative(manifest, { hasHtml: h.ok, ...(names.length ? { icons: names } : {}) });
+    for (const e of lint.errors) problems.push(problemText(e));
+    for (const w of lint.warnings) problems.push('Warning: ' + problemText(w));
+    const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+    native = {
+      ok: lint.ok, view: lint.view, chipView: lint.chipView, when: lint.when || [], errors: lint.errors, warnings: lint.warnings,
+      state: obj(manifest.state), storeDefaults: obj(manifest.store), density: manifest.density === 'compact' ? 'compact' : 'regular',
+    };
+    body = fallbackHtml({ chip });
+  } else if (h.ok) {
     const parts = splitAuthorHtml(h.html);
     const dir = store.sourceDir(alias, id);
     head = inlineAssets(parts.head, dir, problems);
@@ -210,12 +263,13 @@ export async function buildDoc(alias, id, { harness = false, chip = false } = {}
     // transparent (inline cards), whatever the page around it looks like.
     + '<meta name="color-scheme" content="dark">'
     + `<title>${escapeHtml(title)}</title>`
-    + `<style data-crundi>:root{${tokens}}\n${runtimeFile('kit.css')}</style>`
+    + `<style data-crundi>${frameFontCss()}\n:root{${tokens}}\n${runtimeFile('kit.css')}</style>`
     + `<script data-crundi>window.__CRUNDI_BOOT__=${jsonForScript(boot)};</script>`
     + `<script data-crundi>${runtimeFile('runtime.js')}</script>`
     + (harness ? `<script data-crundi>${runtimeFile('lint.js')}</script>` : '')
     + head
     + '</head><body>' + body + '</body></html>';
+  if (native) return { ok: native.ok, html, title, manifest, problems, native, error: native.ok ? '' : (problems[0] || 'This widget could not be drawn') };
   return { ok: h.ok && m.ok, html, title, manifest, problems, error: h.ok ? (m.ok ? '' : m.error) : h.error };
 }
 
@@ -232,57 +286,107 @@ export const FRAMES = {
   tab: { width: 1280, height: 760, slot: 'tab', label: 'full tab (desktop)' },
   inline: { width: 560, height: 420, slot: 'inline', label: 'inline card in the chat' },
   chip: { width: 520, height: 96, slot: 'chipbar', label: 'top bar chip: only the [data-chip] element, one line' },
-  'mobile-chip': { width: 390, height: 150, slot: 'chipbar', mobile: true, label: 'the chip on a phone: a row in the list that drops from the top bar, the face beside the name, at most 200px wide' },
+  'mobile-chip': { width: 390, height: 150, slot: 'chipbar', mobile: true, label: 'the chip on a phone: a row of the More sheet\'s Widgets group, the title and the labelled value on the right (a face shows in the top bar only)' },
   mobile: { width: 390, height: 844, slot: 'cell', mobile: true, label: 'phone, workbench cell' },
   'mobile-dock': { width: 390, height: 844, slot: 'dock', mobile: true, label: 'phone, docked above a chat' },
   'mobile-tab': { width: 390, height: 844, slot: 'tab', mobile: true, label: 'phone, full tab' },
 };
 
+// The harness page's own layout: where the sample chat, the top bar and the
+// tab sit in a viewport the size of the frame. Nothing here is a frame's look:
+// the frames, the panel, the chat, the sheet and the tab are the app's own
+// classes (DS_CSS, CHAT_CSS, WIDGETS_CSS in the page's stylesheet).
 const HARNESS_CSS = `
-  html, body { height: 100%; }
-  body { display: flex; flex-direction: column; }
-  .hz-main { flex: 1; min-height: 0; display: flex; padding: 8px; gap: 8px; }
-  .hz-main.flush { padding: 0; }
-  .hz-cell { flex: 1 1 0; min-width: 0 !important; }
-  .hz-frame { border: 0; width: 100%; height: 100%; display: block; background: var(--bg-primary); }
-  .hz-chat { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-  .hz-chat.side { flex-direction: row; }
-  .hz-dock { flex: 0 0 auto; max-height: 46%; border-bottom: 1px solid var(--border); background: var(--bg-primary); display: flex; flex-direction: column; min-height: 0; }
-  .hz-chat.side .hz-dock { order: 2; flex: 0 0 380px; max-height: none; border-bottom: 0; border-left: 1px solid var(--border); }
-  .hz-dock-head { display: flex; align-items: center; gap: 6px; padding: 4px 8px; font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--text-secondary); background: var(--bg-secondary); border-bottom: 1px solid var(--border-subtle); flex-shrink: 0; }
-  .hz-dock-body { flex: 1 1 auto; min-height: 0; overflow: auto; }
-  .hz-chat.side .hz-dock-body .hz-frame { height: 100%; }
-  .hz-chat.side .hz-dock, .hz-chat.side .hz-dock-body { height: 100%; }
-  .hz-talk { flex: 1; min-height: 0; overflow: hidden; padding: 12px; display: flex; flex-direction: column; gap: 10px; justify-content: flex-end; }
-  .hz-bubble { max-width: 84%; padding: 8px 12px; border-radius: 12px; font-size: 13px; line-height: 1.45; background: var(--bg-tertiary); color: var(--text-primary); }
-  .hz-bubble.me { align-self: flex-end; background: var(--accent-dim); }
-  .hz-bubble.ghost { color: var(--text-secondary); }
-  .hz-composer { margin: 0 12px 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); color: var(--text-muted); font-size: 13px; background: var(--bg-secondary); flex-shrink: 0; }
-  .hz-inline { align-self: stretch; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--bg-card); }
-  .hz-inline-head { display: flex; align-items: center; gap: 6px; padding: 6px 10px; font-size: 12px; font-weight: 600; color: var(--text-secondary); border-bottom: 1px solid var(--border-subtle); }
-  .hz-tabfill { flex: 1; min-height: 0; display: flex; }
-  .hz-chip { display: inline-flex; align-items: center; height: 26px; padding: 0 9px; border-radius: 99px; border: 1px solid var(--border); background: var(--bg-tertiary); }
-  .hz-chip .hz-frame { width: 24px; height: 24px; background: transparent; }
-  .hz-chiplist { margin: 6px 8px; padding: 8px; display: flex; flex-direction: column; gap: 4px; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-lg); }
-  .hz-chiplist-h { font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--text-secondary); padding: 2px 6px 6px; }
-  .hz-chiprow { display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 6px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg-primary); }
-  .hz-chiprow-n { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
-  .hz-chiprow .hz-frame { width: 24px; height: 24px; flex: 0 0 auto; background: transparent; }
-  .hz-label { position: fixed; right: 6px; bottom: 4px; font: 10px/1 var(--mono); color: var(--text-muted); opacity: 0.7; pointer-events: none; }
+  html, body { height: 100%; margin: 0; }
+  body.hz { display: flex; flex-direction: column; min-height: 0; overflow: hidden; background: var(--bg0); --shl-top: 44px; }
+  body.hz.hz--phone { --shl-top: 48px; }
+  .hz-stage { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; padding: 8px; }
+  .hz--phone .hz-stage { padding: 0; }
+  .hz-stage > .ds-pn { flex: 1 1 auto; }
+  .hz--phone .hz-stage > .ds-pn { border-width: 1px 0 0; border-radius: 0; }
+  .hz-pbody { position: relative; flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; background: var(--bg1); }
+  .hz-pbody > .wf-docked { flex: 1 1 auto; }
+  .hz-talk { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; }
+  .hz-talk > .cc-root { flex: 1 1 auto; height: auto; }
+  .hz-talk .cc-log { display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; }
+  .hz-talk .cc-log.hz-top { justify-content: flex-start; }
+  .hz-compose { flex: none; padding: 0 12px 12px; background: var(--bg1); }
+  .hz-top-bar { padding-left: 12px; }
+  .hz-top-bar .hz-proj { font-size: 13px; color: var(--t2); white-space: nowrap; }
+  .hz-sp { flex: 1 1 auto; }
+  .hz-tabs { flex: none; display: flex; gap: 2px; padding: 4px 8px; border-bottom: 1px solid var(--line); }
+  .hz-note { padding: 10px 16px; font-size: 12px; color: var(--t3); }
+  .hz-msheet { position: static; max-height: none; flex: 1 1 auto; border-radius: 16px 16px 0 0; }
+  .hz-hold { position: absolute; left: -10000px; top: 0; width: 200px; height: 24px; }
+  .hz-tabfill { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; }
+  .hz-tabfill > .wf-tab { flex: 1 1 auto; height: auto; }
+  .hz-stagefill { display: flex; flex-direction: column; height: 100%; }
+  .hz-label { position: fixed; right: 6px; bottom: 4px; font: 10px/1 var(--mono); color: var(--t3); opacity: 0.7; pointer-events: none; }
 `;
 
-const TAB_ICONS = ['Workbench', 'Git', 'Files', 'Kanban', 'Notes', 'Panels'];
+// The sample chat's title in the dock and inline frames (its header's kind says Chat).
+const CHAT_TITLE = 'Storefront migration';
+const TAB_ICONS = [['panel', 'Workbench'], ['git-branch', 'Git'], ['folder', 'Files'], ['kanban', 'Kanban'], ['file-text', 'Notes'], ['grid', 'Widgets']];
 
-function chromeTop(mobile, active) {
-  const tabs = TAB_ICONS.map((t) => `<button class="tab-btn${t === active ? ' active' : ''}"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="3"/></svg><span class="tab-label">${t}</span></button>`).join('');
-  return `<div class="topbar"><span style="font-weight:700;letter-spacing:-0.01em">Crundi</span><span style="color:var(--text-muted);font-size:12px">demo-project</span></div>`
-    + `<div class="tab-bar visible">${tabs}</div>`;
+// The dock's ceiling, the page's own (app/vendor/crundi-widgets.js syncDock): 44% of the chat's body, less 52 (the
+// card's 36 header and the dock's 8 above and below), never under 120. One pair of numbers, so widget_render shows
+// the dock as tall as the person sees it; scripts/test-widgets.mjs holds the page to the same.
+export const DOCK_MAX = { share: 0.44, less: 52, min: 120 };
+
+/** A value at a dotted path ("a.b.0.c"). */
+function pathGet(obj, path) {
+  let v = obj;
+  for (const k of String(path || '').split('.').filter(Boolean)) { if (v == null) return undefined; v = v[k]; }
+  return v;
 }
 
-function cellHead(title) {
-  return `<div class="term-head"><span class="term-drag">⋮⋮</span><span class="wb-head-ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/></svg></span>`
-    + `<span class="term-title" style="cursor:default">${escapeHtml(title)}</span><span class="term-head-spacer" style="flex:1"></span>`
-    + `<button class="term-font-btn">↻</button><button class="term-head-btn term-close">×</button></div>`;
+/**
+ * A value in one of the formats a widget may name (store.VALUE_FORMATS), by the reference formatter every client
+ * matches (widget-native.js format: the web's CrundiNative.format, Android's NativeBind), so a meta reads here as it
+ * does on the page. An unknown format is no format; a missing value is nothing.
+ */
+function fmtValue(v, f) {
+  if (v == null || v === '') return '';
+  return formatValue(v, store.VALUE_FORMATS.includes(f) ? f : '', { empty: '' });
+}
+
+/**
+ * The meta beside the title, from the data the harness feeds: a template
+ * ("{{task.done}} of {{task.total}}", "{{x|pct}}") or { source, path, format }.
+ */
+export function metaText(meta, data) {
+  const val = (source, path) => { const d = data && data[source]; return pathGet(d && 'value' in d ? d.value : d, path); };
+  if (typeof meta === 'string') {
+    // As the page's metaFrom: a missing value is nothing, and a template none of whose values has arrived says nothing.
+    let any = false;
+    const out = meta.replace(/\{\{\s*([a-zA-Z_][\w-]*)((?:\.[\w-]+)*)\s*(?:\|\s*([a-z0-9]+))?\s*\}\}/g, (_m, src, rest, f) => {
+      const v = val(src, rest.slice(1));
+      if (v == null) return '';
+      any = true;
+      return fmtValue(v, f);
+    });
+    if (!any && /\{\{/.test(meta)) return '';
+    return out.trim().slice(0, 80);
+  }
+  if (meta && typeof meta === 'object' && meta.source) return fmtValue(val(meta.source, meta.path), meta.format).slice(0, 80);
+  return '';
+}
+
+/**
+ * The page's stylesheet as a desktop window of `width` sees it. A desktop frame
+ * is a narrow cell (420, 560) in a wide window, but the harness's viewport is
+ * the cell, so the page's own width queries (the phone's sizes under 640) would
+ * fire. Each (max-width: N) and (min-width: N) is settled for that window
+ * instead; the frame's own document is not touched (its queries are the widget's).
+ */
+export function cssForWindow(css, width = 1440) {
+  return String(css).replace(/\((max|min)-width\s*:\s*(\d+(?:\.\d+)?)px\s*\)/g, (m, kind, n) => {
+    const holds = kind === 'max' ? width <= Number(n) : width >= Number(n);
+    // Always true, or never: (max-width: 100000px) and (min-width: 0px) hold in any window, (max-width: 0px) and
+    // (min-width: 100000px) in none.
+    if (kind === 'max') return holds ? '(max-width: 100000px)' : '(max-width: 0px)';
+    return holds ? '(min-width: 0px)' : '(min-width: 100000px)';
+  });
 }
 
 /**
@@ -292,61 +396,129 @@ function cellHead(title) {
  * @param {string} o.frame        a key of FRAMES
  * @param {object} o.data         { source: { value, error } } to feed the widget
  * @param {object} [o.store]
+ * @param {string|object} [o.meta]  the widget's meta (publicMeta), shown beside the title
+ * @param {object} [o.chip]       the chip's { source, path, label }, for the labelled value
+ * @param {boolean} [o.face]      the widget marks a chip face (data-chip): the top bar shows it, else the labelled chip
+ * @param {object} [o.native]     a native widget (buildDoc's `native`): its view is drawn in the page by the web
+ *                                renderer itself (CrundiNative, widget-native.css), in place of the frame (D10)
+ * @param {string[]} [o.check]    native: the forms (or fields) whose checks to show, a fixture's "$check"
  */
-export async function buildHarnessPage({ doc, title, frame, data, store: kv = {}, stateName = '' }) {
+export async function buildHarnessPage({ doc, title, frame, data, store: kv = {}, stateName = '', meta = null, chip = null, face = true, native = null, check = null }) {
   const f = FRAMES[frame] || FRAMES.cell;
-  const { all } = await loadAppCss();
+  const { all, icons } = await loadAppCss();
+  const I = (name, cls = '') => harnessIcon(icons, name, cls);
   const mobile = !!f.mobile;
-  const iframe = `<iframe class="hz-frame" id="hz-frame" sandbox="${SANDBOX}" allow="${FRAME_ALLOW}" title="${escapeHtml(title)}"></iframe>`;
+  const t = escapeHtml(title || 'Widget');
+  const metaNow = escapeHtml(metaText(meta, data));
+  // (A native widget has no frame: its root is mounted where the frame would be, by NATIVE_HOST_JS.)
+  if (native) face = !!(native.chipView && native.chipView.length);
+  const frameEl = (cls = 'wf-frame') => (native ? '<template id="hz-native"></template>' : `<iframe class="${cls}" id="hz-frame" sandbox="${SANDBOX}" allow="${FRAME_ALLOW}" title="${t}"></iframe>`);
+  const ib = (ic, label, extra = '') => `<button type="button" class="ds-ib ds-ib--row${extra ? ' ' + extra : ''}" title="${label}" aria-label="${label}">${I(ic)}</button>`;
+  // The card frame's header (dock, inline, the chip's popover): grid icon, title, meta, then its tools.
+  const head = (tools) => `<div class="wf-head"><span class="wf-head__ic">${I('grid')}</span><span class="wf-head__t">${t}</span>`
+    + `<span class="wf-head__meta" id="hz-meta">${metaNow}</span><span class="wf-head__tools">${tools}</span></div>`;
+  // A workbench header in its fixed order: its own tools, "…", pin, full screen, close.
+  const cellHead = (ic, name, kind, tools = '', close = 'Close') => `<div class="ds-ph"><span class="ds-ph__ic">${I(ic)}</span><span class="ds-ph__title">${escapeHtml(name)}</span>`
+    + (kind ? `<span class="ds-ph__kind">${kind}</span>` : '') + '<span class="ds-ph__sp"></span><span class="ds-ph__tools">' + tools
+    + `<button type="button" class="ds-ib ds-ph__fold" title="More" aria-label="More" aria-haspopup="menu">${I('more')}</button>`
+    + (mobile ? '' : `<button type="button" class="ds-ib ds-ph__tool" title="Pin size and position" aria-label="Pin size and position">${I('pin')}</button><button type="button" class="ds-ib ds-ph__tool" title="Full screen" aria-label="Full screen">${I('maximize')}</button>`)
+    + `<button type="button" class="ds-ib ds-ph__close" title="${close}" aria-label="${close}">${I('x')}</button></span></div>`;
+  const talk = (lines, top = false) => `<div class="hz-talk"><div class="cc-root"><div class="cc-logwrap"><div class="cc-log${top ? ' hz-top' : ''}">${lines}</div></div>`
+    + `<div class="hz-compose"><div class="ds-composer"><textarea class="ds-composer__text" rows="1" placeholder="Message Claude…" aria-label="Message" disabled></textarea></div></div></div></div>`;
+  const user = (x) => `<div class="cc-entry cc-user"><div class="cc-user-body">${x}</div></div>`;
+  const said = (x) => `<div class="cc-entry cc-assistant"><p>${x}</p></div>`;
+  const phoneTop = () => `<div class="shl-top hz-top-bar">${I('menu')}<span class="hz-proj">demo-project</span><span class="hz-sp"></span></div>`;
+  const chipValue = () => { if (!chip || !chip.source) return ''; const d = data && data[chip.source]; const v = pathGet(d && 'value' in d ? d.value : d, chip.path); return v == null ? '' : escapeHtml(String(typeof v === 'object' ? JSON.stringify(v) : v).slice(0, 60)); };
   let main;
   if (f.slot === 'dock') {
+    // Docked: the page's own structure (crundi-widgets.js syncDock), the chat's body a wf-docked holding the dock
+    // column (wf-dock) and the messages. Above the messages; when the chat is 900 or wider (wf-docked--side) the dock
+    // is the column on their right, as the person sees it.
     const side = !mobile && f.width >= 900;
-    main = `<div class="hz-main${mobile ? ' flush' : ''}"><div class="term-cell hz-cell" data-chat="1">`
-      + `<div class="term-head"><span class="term-drag">⋮⋮</span><span class="term-status-dot"></span><span class="term-title">Chat</span></div>`
-      + `<div class="term-body" style="padding:0;display:flex;flex-direction:column"><div class="hz-chat${side ? ' side' : ''}">`
-      + `<div class="hz-dock"><div class="hz-dock-head">${escapeHtml(title)}</div><div class="hz-dock-body">${iframe}</div></div>`
-      + `<div style="flex:1;min-width:0;min-height:0;display:flex;flex-direction:column"><div class="hz-talk"><div class="hz-bubble me">Run the migration and keep me posted.</div><div class="hz-bubble ghost">Working on it. Progress is in the panel.</div></div><div class="hz-composer">Message Claude…</div></div>`
-      + `</div></div></div></div>`;
+    main = (mobile ? phoneTop() : '') + `<div class="hz-stage"><div class="ds-pn">${cellHead('message-square', CHAT_TITLE, mobile ? '' : 'Chat')}<div class="hz-pbody">`
+      + `<div class="wf-docked${side ? ' wf-docked--side' : ''}"><div class="ds wf-dock"><div class="wf-card wf-card--dock${side ? ' wf-card--side' : ''}">`
+      + head(ib('more', 'More') + ib('x', 'Close widget')) + `<div class="wf-body">${frameEl(side ? 'wf-frame' : 'wf-frame wf-frame--auto')}</div></div></div>`
+      + `<div class="chat-mount">${talk(user('Run the migration and keep me posted.') + said('Working on it. Progress is in the widget.'))}</div>`
+      + '</div></div></div></div>';
   } else if (f.slot === 'inline') {
-    main = `<div class="hz-main"><div class="term-cell hz-cell" data-chat="1"><div class="term-head"><span class="term-status-dot"></span><span class="term-title">Chat</span></div>`
-      + `<div class="term-body" style="padding:0;display:flex;flex-direction:column"><div class="hz-talk" style="justify-content:flex-start;overflow:auto">`
-      + `<div class="hz-bubble me">What does the build look like?</div>`
-      + `<div class="hz-inline"><div class="hz-inline-head">${escapeHtml(title)}</div><div id="hz-auto" style="height:120px">${iframe}</div></div>`
-      + `</div><div class="hz-composer">Message Claude…</div></div></div></div>`;
+    // In the transcript, where the call was: at most 460 wide, as tall as its content up to 460.
+    main = `<div class="hz-stage"><div class="ds-pn">${cellHead('message-square', CHAT_TITLE, 'Chat')}<div class="hz-pbody">`
+      + talk(user('What does the build look like?') + `<div class="cc-entry"><div class="wf-card wf-card--inline">${head(ib('more', 'More') + ib('maximize', 'Open as a pane'))}`
+        + `<div class="wf-body">${frameEl('wf-frame wf-frame--auto')}</div></div></div>`, true)
+      + '</div></div></div>';
   } else if (f.slot === 'chipbar' && mobile) {
-    // A phone has no room for chips in the bar: one button there drops a list,
-    // and the chip is a row of it, its face beside its name.
-    main = `<div class="topbar"><span style="font-size:1.3rem">\u2630</span><span style="color:var(--text-muted);font-size:12px;white-space:nowrap">/ demo-project</span><span style="flex:1"></span>`
-      + `<span class="hz-chip" style="border-color:var(--accent);color:var(--accent-hover);font-size:12px;font-weight:650">\u25a6 2</span><span class="status-badge connected">\u25cf</span></div>`
-      + `<div class="hz-chiplist"><div class="hz-chiplist-h">Panels</div>`
-      + `<div class="hz-chiprow"><span class="hz-chiprow-n">${escapeHtml(title)}</span><iframe class="hz-frame" id="hz-frame" sandbox="${SANDBOX}" allow="${FRAME_ALLOW}" title="${escapeHtml(title)}"></iframe></div>`
-      + `<div class="hz-chiprow" style="opacity:.55"><span class="hz-chiprow-n">Another panel</span><span style="color:var(--text-secondary);font-size:12px">3 today</span></div></div>`;
+    // A phone has no room for chips in the bar: each is a row of the More sheet's Widgets group, the title and
+    // its labelled value on the right. The widget's own face shows in the top bar only (desktop and tablet), so
+    // its frame runs out of sight here, for the checks.
+    // The row as the page draws it (shlChipRows): the grid icon, the title, and on the right the value with its
+    // label before it in --t3 (when the label is not the title); no chevron.
+    const v = chipValue();
+    const lab = chip && chip.label && chip.label !== title ? `<span class="wf-chip-row__l">${escapeHtml(chip.label)} </span>` : '';
+    main = `<div class="ds-sheet hz-msheet"><div class="ds-sheet__grp">Widgets</div>`
+      + `<button type="button" class="ds-sheet__row">${I('grid')}<span>${t}</span>${v ? `<span class="ds-sheet__value"><span class="wf-chip-row__v">${lab}${v}</span></span>` : ''}</button>`
+      + `<button type="button" class="ds-sheet__row">${I('grid')}<span>Another widget</span><span class="ds-sheet__value"><span class="wf-chip-row__v"><span class="wf-chip-row__l">Builds </span>3 today</span></span></button>`
+      + `</div><div class="hz-hold">${frameEl()}</div>`;
   } else if (f.slot === 'chipbar') {
-    // The real top bar, with the chip where it sits: before the status badges.
-    main = `<div class="topbar"><span style="font-weight:700">Crundi</span><span style="color:var(--text-muted);font-size:12px;white-space:nowrap">/ demo-project</span><span style="flex:1"></span>`
-      + `<span class="hz-chip"><iframe class="hz-frame" id="hz-frame" sandbox="${SANDBOX}" allow="${FRAME_ALLOW}" title="${escapeHtml(title)}"></iframe></span>`
-      + `<span class="status-badge connected">connected</span></div>`
-      + `<div style="padding:10px 16px;color:var(--text-muted);font-size:12px">The chip is the element marked data-chip, shown alone on one line. Tapping it opens the full panel.</div>`;
+    // The top bar, with the chip where it sits: the widget's own face inside the chip's button, or, for a widget
+    // with no face, the labelled chip (its label or title, and its value) while its frame runs out of sight.
+    const v = chipValue();
+    const own = face
+      ? `<button type="button" class="wf-chip wf-chip--face" title="${t}" aria-label="${t}"><span class="wf-chip__face">${frameEl()}</span></button>`
+      : `<button type="button" class="wf-chip" title="${t}"><span class="wf-chip__l">${escapeHtml((chip && chip.label) || title || 'Widget')}</span>${v ? `<span class="wf-chip__v">${v}</span>` : ''}</button>`;
+    main = `<div class="shl-top hz-top-bar"><span class="hz-proj">demo-project</span><span class="hz-sp"></span><span class="wf-chips">` + own
+      + '<button type="button" class="wf-chip" title="Another widget"><span class="wf-chip__dot wf-chip__dot--ok"></span><span class="wf-chip__l">Builds</span><span class="wf-chip__v">3 today</span></button>'
+      + '</span></div><div class="hz-note">' + (native ? (face ? 'The chip is the widget\'s chip.view, on one line.' : 'The widget has no chip.view, so the chip is labelled.') : face ? 'The chip is the element marked data-chip, shown alone on one line.' : 'No element is marked data-chip, so the chip is labelled.') + ' Tapping it opens the whole widget.</div>'
+      + (face ? '' : `<div class="hz-hold">${frameEl()}</div>`);
   } else if (f.slot === 'tab') {
-    main = `<div class="hz-tabfill">${iframe}</div>`;
+    // The Widgets tab: the list (a strip of chips on the phone), the bar, the widget at full size on the stage.
+    const bar = mobile
+      ? `<div class="wf-tab__bar"><span class="wf-tab__t">${t}</span>${ib('more', 'More')}</div>`
+      : `<div class="wf-tab__bar"><span class="wf-tab__t">${t}</span>`
+        + ['Move to', 'Keep', 'Make global', 'Refresh', 'Checks', 'History', 'Close'].map((w) => `<button type="button" class="ds-btn ds-btn--sm ds-btn--ghost">${w}</button>`).join('')
+        + '<button type="button" class="ds-btn ds-btn--sm ds-btn--ghost ds-btn--danger">Delete</button></div>';
+    const list = mobile ? '' : `<div class="wf-tab__list"><div class="wf-tab__group">Widgets</div>`
+      + `<button type="button" class="ds-row ds-row--click" aria-selected="true"><span class="ds-dot ds-dot--ok" aria-hidden="true"></span><span class="ds-row__name">${t}</span><span class="ds-row__value">in the Widgets tab</span></button>`
+      + '<button type="button" class="ds-row ds-row--click"><span class="ds-dot ds-dot--ok" aria-hidden="true"></span><span class="ds-row__name">Another widget</span><span class="ds-row__value">docked to a chat</span></button></div>';
+    const strip = mobile ? `<div class="ds-strip" role="tablist" aria-label="Widgets"><button type="button" class="ds-chip" role="tab" aria-selected="true"><span class="ds-dot ds-dot--ok ds-chip__dot" aria-hidden="true"></span><span class="ds-chip__t">${t}</span></button>`
+      + '<button type="button" class="ds-chip" role="tab" aria-selected="false"><span class="ds-dot ds-dot--ok ds-chip__dot" aria-hidden="true"></span><span class="ds-chip__t">Another widget</span></button></div>' : '';
+    main = (mobile ? phoneTop() : `<div class="shl-top hz-top-bar"><span class="hz-proj">demo-project</span><span class="hz-sp"></span></div><div class="hz-tabs ds-tabs">`
+        + TAB_ICONS.map(([ic, w]) => `<button type="button" class="ds-tab"${w === 'Widgets' ? ' aria-selected="true"' : ''}>${I(ic)}${w}</button>`).join('') + '</div>')
+      + strip + `<div class="hz-tabfill"><div class="wf-tab">${list}<div class="wf-tab__main">${bar}<div class="wf-tab__stage"><div class="hz-stagefill">${frameEl()}</div></div></div></div></div>`;
   } else {
-    main = `<div class="hz-main${mobile ? ' flush' : ''}"><div class="term-cell wb-cell hz-cell">${cellHead(title)}<div class="term-body wb-cell-body" style="padding:0">${iframe}</div></div></div>`;
+    // A workbench cell, kind "Widget", Refresh before the cell's own tools.
+    main = (mobile ? phoneTop() : '') + `<div class="hz-stage"><div class="ds-pn">${cellHead('grid', title || 'Widget', 'Widget', `<button type="button" class="ds-ib ds-ph__tool" title="Refresh" aria-label="Refresh">${I('refresh')}</button>`, 'Close widget')}`
+      + `<div class="hz-pbody">${frameEl()}</div></div></div>`;
   }
-  const withChrome = (f.slot === 'tab' || mobile) && f.slot !== 'chipbar';
   const payload = {
     doc, data, store: kv,
-    context: { frame: f.slot, platform: mobile ? 'mobile' : 'desktop', touch: mobile, harness: true, title },
+    context: { frame: f.slot === 'chipbar' ? 'chipbar' : f.slot, platform: mobile ? 'mobile' : 'desktop', touch: mobile, harness: true, title },
     // Frames that size to their content in the real page do so here too.
     auto: f.slot === 'chipbar' ? 'chip' : f.slot === 'inline' ? 'inline' : (f.slot === 'dock' && !(!mobile && f.width >= 900) ? 'dock' : ''),
   };
+  if (native) {
+    payload.native = { view: native.view, chipView: native.chipView || null, state: native.state || {}, storeDefaults: native.storeDefaults || {}, density: native.density || 'regular' };
+    payload.check = Array.isArray(check) ? check.map(String).slice(0, 10) : [];
+    payload.chipFrame = f.slot === 'chipbar' && !mobile && face;
+  }
+  const nat = native ? nativeAssets() : null;
   return '<!doctype html><html lang="en"><head><meta charset="utf-8">'
     + '<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">'
-    + `<title>Crundi widget harness</title><link rel="icon" href="data:,"><style>${all}\n${HARNESS_CSS}</style></head><body>`
-    + (withChrome ? chromeTop(mobile, f.slot === 'tab' ? 'Panels' : 'Workbench') : '')
+    + `<title>Crundi widget harness</title><link rel="icon" href="data:,"><style>${mobile ? all : cssForWindow(all)}\n${HARNESS_CSS}</style>`
+    + (nat ? `<style>${mobile ? nat.css : cssForWindow(nat.css)}\n${HARNESS_NATIVE_CSS}</style>` : '')
+    + `</head><body class="ds hz${mobile ? ' hz--phone' : ''}">`
     + main
     + `<div class="hz-label">${escapeHtml(frame)}${stateName ? ' · ' + escapeHtml(stateName) : ''} · ${f.width}×${f.height}</div>`
-    + `<script>window.__HZ__=${jsonForScript(payload)};</script><script>${HARNESS_HOST_JS}</script>`
+    + `<script>window.__HZ__=${jsonForScript(payload)};</script>`
+    + (nat
+      ? `<script>window.CRUNDI_ICONS=${jsonForScript(icons || {})};</script><script>${nat.ds}</script><script>${nat.renderer}</script><script>${scriptText(runtimeFile('lint.js'))}</script><script>${NATIVE_HOST_JS}</script>`
+      : `<script>${HARNESS_HOST_JS}</script>`)
     + '</body></html>';
+}
+
+/** An icon from the page's own set, as ic() draws it; a plain square for a name the set lacks. */
+function harnessIcon(icons, name, cls) {
+  const p = (icons && icons[name]) || EXTRA_ICONS[name] || '<rect x="4" y="4" width="16" height="16" rx="3"/>';
+  return `<svg class="ic${cls ? ' ' + cls : ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
 }
 
 // The harness's side of the bridge. It answers every call with a stub, feeds
@@ -379,16 +551,20 @@ const HARNESS_HOST_JS = `
     } else if (m.t === 'fault') { R.faults.push({ message: m.message, where: m.where });
     } else if (m.t === 'height') {
       R.height = m.h;
-      if (P.auto === 'inline') { var box = document.getElementById('hz-auto'); if (box) box.style.height = Math.max(40, Math.min(460, m.h)) + 'px'; }
-      // The same ceiling the page applies: 260px, or 132px on a phone. A face
-      // wider than that is cut off there, and the lint will say so.
-      if (P.auto === 'chip') { R.chipWidth = m.w || 0; frame.style.width = Math.max(24, Math.min(P.context.platform === 'mobile' ? 200 : 260, m.w || 24)) + 'px'; }
+      if (P.auto === 'inline') { var lg = frame.closest('.cc-log'), lh = lg ? lg.clientHeight : 0; frame.style.height = Math.max(40, Math.min(lh ? Math.max(120, Math.min(460, lh - 104)) : 460, m.h)) + 'px'; }
+      // The same ceiling the page applies: the chip's face is at most 238 wide in its 260 button. A face
+      // wider than that is cut off there, and the lint will say so. (A phone shows no face: its row is the
+      // labelled value, and the frame runs out of sight at 200.)
+      if (P.auto === 'chip') { R.chipWidth = m.w || 0; frame.style.width = Math.max(16, Math.min(P.context.platform === 'mobile' ? 200 : 238, m.w || 16)) + 'px'; }
       if (P.auto === 'dock') {
-        // Same rule as the page: content height, up to about 44% of the chat pane.
-        var pane = frame.closest('.term-body');
-        var max = Math.max(120, Math.round((pane ? pane.clientHeight : 400) * 0.44) - 30);
+        // Same rule as the page (DOCK_MAX): content height, up to 44% of the chat's body less 52, never under 120.
+        var pane = frame.closest('.wf-docked') || frame.closest('.hz-pbody');
+        var max = Math.max(${DOCK_MAX.min}, Math.round((pane ? pane.clientHeight : 400) * ${DOCK_MAX.share}) - ${DOCK_MAX.less});
         frame.style.height = Math.max(36, Math.min(max, m.h)) + 'px';
       }
+    } else if (m.t === 'meta') {
+      // crundi.meta(text): the latest shows beside the title, until the frame reloads.
+      var me = document.getElementById('hz-meta'); if (me) me.textContent = String(m.text || '').slice(0, 80);
     } else if (m.t === 'call') {
       R.calls.push({ op: m.op, args: m.args });
       send({ t: 'result', seq: m.seq, ok: true, value: { ok: true, harness: true } });
@@ -400,6 +576,96 @@ const HARNESS_HOST_JS = `
   });
   frame.srcdoc = P.doc;
   setTimeout(function () { if (!R.ready) { R.faults.push({ message: 'The widget never signalled ready. A script error before the page finished loading stops it; check the console lines below.' }); R.done = true; } }, 5000);
+  setTimeout(function () { R.done = true; }, 8000);
+})();
+`;
+
+// ─── The harness for a native widget (D10): drawn in the page by the web renderer, no frame ───
+
+/** Script text safe inside <script>…</script> ("</script" cannot end it early). */
+const scriptText = (js) => String(js || '').replace(/<\/(script)/gi, '<\\/$1');
+
+let nativeCache = null;
+/** The web renderer, the design system's script it draws with, and its CSS, as the pages load them. Re-read when they change. */
+function nativeAssets() {
+  const files = { ds: join(VENDOR_DIR, 'crundi-ds.js'), renderer: join(VENDOR_DIR, 'crundi-native-widgets.js'), css: join(__dirname, 'design-system', 'widget-native.css') };
+  let stamp = '';
+  for (const p of Object.values(files)) { try { stamp += statSync(p).mtimeMs + ':'; } catch { stamp += 'x:'; } }
+  if (nativeCache && nativeCache.stamp === stamp) return nativeCache;
+  const read = (p) => { try { return readFileSync(p, 'utf8').replace(/\r\n/g, '\n'); } catch { return ''; } };
+  nativeCache = { stamp, ds: scriptText(read(files.ds)), renderer: scriptText(read(files.renderer)), css: read(files.css).replace(/<\/style/gi, '<\\/style') };
+  return nativeCache;
+}
+
+// Where the root sits in the harness's frames: the card's body (dock, inline: the frame CSS pads it), a pane's body
+// and the tab's stage (which scroll it), the chip's face (one line).
+const HARNESS_NATIVE_CSS = `
+  .hz-pbody > .wv-root, .hz-stagefill > .wv-root { flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; }
+  .hz-pbody > .wv-root { padding: var(--s-3); }
+  .hz-stagefill > .wv-root { padding: var(--s-4); }
+  .wf-card--inline > .wf-body > .wv-root { max-height: 460px; overflow-x: hidden; overflow-y: auto; }
+  .wf-chip__face > .wv-root { pointer-events: none; }
+`;
+
+// The native harness's side: mounts the view with the data it was given (calls answered by a stub, as the frame
+// harness does), shows a fixture's checks, sizes the dock as the page does, then lints the root on request.
+const NATIVE_HOST_JS = `
+(function () {
+  var P = window.__HZ__, slot = document.getElementById('hz-native');
+  var asked = false;
+  var R = window.__wgResult = { ready: false, done: false, faults: [], calls: [], lint: null, height: 0 };
+  var host = slot ? slot.parentElement : document.body;
+  if (slot) slot.remove();
+  var data = {}, errors = {};
+  for (var k in P.data) {
+    if (!Object.prototype.hasOwnProperty.call(P.data, k)) continue;
+    var d = P.data[k];
+    if (d && typeof d === 'object' && !Array.isArray(d) && ('value' in d || 'error' in d)) { data[k] = d.value; if (d.error) errors[k] = d.error; }
+    else data[k] = d;
+  }
+  var frame = P.context.frame === 'chipbar' ? 'chip' : P.context.frame;
+  var m = null;
+  try {
+    if (!window.CrundiNative) throw new Error('the web renderer (crundi-native-widgets.js) did not load');
+    m = window.CrundiNative.mount(host, {
+      view: P.native.view, chipView: P.native.chipView, chip: frame === 'chip', when: [], density: P.native.density,
+      data: data, errors: errors, store: P.store || {}, storeDefaults: P.native.storeDefaults, state: P.native.state,
+      context: { frame: frame, platform: P.context.platform, touch: !!P.context.touch },
+      call: function (op, args) { R.calls.push({ op: op, args: args }); return Promise.resolve({ ok: true, harness: true }); },
+      upload: function () { return Promise.resolve({ ok: false, error: 'a check render keeps no files' }); },
+      fileUrl: function () { return ''; },
+      openLink: function () {}, toast: function () {}, download: function () { return Promise.resolve({ ok: true }); },
+      speak: function () { return Promise.resolve(false); },
+      onFault: function (e) { R.faults.push({ message: String((e && e.message) || e) }); }
+    });
+    (P.check || []).forEach(function (id) { try { m.check(id); } catch (e) { R.faults.push({ message: '$check "' + id + '": ' + e.message }); } });
+  } catch (e) { R.faults.push({ message: 'The view could not be drawn: ' + e.message }); }
+  var root = host.querySelector('.wv-root');
+  // An inline card: as tall as its content, up to 460 and never taller than the transcript shows (inlineMax in
+  // crundi-widgets.js), its own scroll past that.
+  if (root && P.auto === 'inline') {
+    var log = host.closest('.cc-log');
+    var lh = log ? log.clientHeight : 0;
+    root.style.maxHeight = (lh ? Math.max(120, Math.min(460, lh - 104)) : 460) + 'px'; root.style.overflowX = 'hidden'; root.style.overflowY = 'auto';
+  }
+  if (root && P.auto === 'dock') {
+    var pane = host.closest('.hz-pbody');
+    var max = Math.max(120, Math.round((pane ? pane.clientHeight : 400) * 0.44) - 36);
+    root.style.maxHeight = max + 'px'; root.style.overflowX = 'hidden'; root.style.overflowY = 'auto';
+  }
+  R.ready = !!root; R.readyAt = Date.now();
+  window.__wgAskLint = function () {
+    if (asked) return false; asked = true;
+    var r = host.querySelector('.wv-root');
+    try {
+      R.lint = window.__crundiLint ? window.__crundiLint({ context: { platform: P.context.platform, frame: frame }, errors: errors }, r || host) : null;
+      if (R.lint && R.lint.metrics) R.lint.metrics.chipFace = frame === 'chip' && !!(P.native.chipView && P.native.chipView.length);
+    } catch (e) { R.faults.push({ message: 'The checks failed: ' + e.message }); }
+    R.height = r ? r.scrollHeight : 0;
+    requestAnimationFrame(function () { setTimeout(function () { R.done = true; }, 80); });
+    return true;
+  };
+  setTimeout(function () { if (!asked) window.__wgAskLint(); }, 4000);
   setTimeout(function () { R.done = true; }, 8000);
 })();
 `;

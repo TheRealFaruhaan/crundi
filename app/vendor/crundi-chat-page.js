@@ -35,7 +35,8 @@
   var VERSION = document.body.getAttribute('data-version') || '';
   var sid = '';
   try { sid = decodeURIComponent(location.pathname.replace(/^\/chat\//, '').replace(/\/+$/, '')); } catch (e) { sid = ''; }
-  var native = window.CrundiNative || null;
+  // The widget renderer is window.CrundiNative too (it has mount) and keeps an app's bridge as window.CrundiApp.
+  var native = (function () { var b = window.CrundiApp || window.CrundiNative; return b && typeof b.mount !== 'function' ? b : null; })();
   var $ = function (id) { return document.getElementById(id); };
   var bridge = function (name) {
     if (!native || typeof native[name] !== 'function') return undefined;
@@ -177,14 +178,33 @@
   // the widgets file, the same one the workbench uses. It needs a host for
   // three things a page has to do for it.
   function mediaUrl(u) { return u + (u.indexOf('?') < 0 ? '?' : '&') + 'token=' + encodeURIComponent(token || ''); }
+  // The answer is the workbench's: { ok, error? }. A caller that says a
+  // failure itself (quiet: a widget's alert line with Retry; its files
+  // answer HEAD) has the file asked about first, so one that is gone or
+  // refused is said there, not saved as an error page.
   function download(o) {
+    var name = String(o.name || 'download');
     var abs = new URL(mediaUrl(o.url), location.href).href;
-    // In the app, the phone's own downloader saves it to Downloads. In a
-    // browser, an ordinary download link does.
-    if (bridge('download', abs, String(o.name || 'download')) !== undefined) { toast('Downloading ' + (o.name || 'file')); return; }
-    var a = document.createElement('a');
-    a.href = abs; a.download = String(o.name || 'download'); a.rel = 'noopener';
-    document.body.appendChild(a); a.click(); a.remove();
+    var save = function () {
+      // In the app, the phone's own downloader saves it to Downloads. In a
+      // browser, an ordinary download link does.
+      if (bridge('download', abs, name) !== undefined) { toast('Downloading ' + name); return { ok: true }; }
+      var a = document.createElement('a');
+      a.href = abs; a.download = name; a.rel = 'noopener';
+      document.body.appendChild(a); a.click(); a.remove();
+      return { ok: true };
+    };
+    if (!o.quiet) return save();
+    return apiFetch(o.url, { method: 'HEAD' }).then(function (r) {
+      if (r.ok) return save();
+      // A HEAD answer has no words: the GET's refusal (a few bytes of JSON) says why.
+      return apiFetch(o.url).then(function (g) {
+        if (g.ok) { try { if (g.body) g.body.cancel(); } catch (e) { /* nothing to stop */ } return save(); }
+        return g.json().then(function (j) { return j && j.error ? String(j.error) : ''; }, function () { return ''; }).then(function (w) {
+          return { ok: false, error: w || 'Download failed (' + g.status + ')' };
+        });
+      });
+    }, function () { return { ok: false, error: 'the server cannot be reached' }; });
   }
   // ─── A file path in the chat ───
   // The workbench opens one in its editor. There is no editor here, so it is
@@ -251,7 +271,7 @@
     try {
       var media = W.toolMedia ? W.toolMedia(sid, entry) : null;
       if (media) return media;
-      // A panel Claude built and placed in the chat, or the pictures it took
+      // A widget Claude built and placed in the chat, or the pictures it took
       // of one: the workbench draws these under the tool call, so this does.
       if (entry.status !== 'done' || entry.isError) return null;
       var id = String((entry.input && entry.input.id) || '').toLowerCase();
@@ -358,13 +378,13 @@
   setInterval(loadAsks, 2500);
   document.addEventListener('visibilitychange', loadAsks);
 
-  // ─── Panels docked to this chat, and what the server announces ───
-  // A panel Claude docks to a chat sits above the conversation. The widgets
-  // file draws it; it has to be told when the list of panels changes and
+  // ─── Widgets docked to this chat, and what the server announces ───
+  // A widget Claude docks to a chat sits above the conversation. The widgets
+  // file draws it; it has to be told when the list of widgets changes and
   // when one has new data, which the server announces on its event stream.
   function dock() {
     if (!view || !window.CrundiWidgets || !window.CrundiWidgets.syncDock) return;
-    try { window.CrundiWidgets.syncDock($('cp-body'), sid); } catch (e) { /* the chat still works without its panel */ }
+    try { window.CrundiWidgets.syncDock($('cp-body'), sid); } catch (e) { /* the chat still works without its widget */ }
   }
   var es = null;
   function listen() {
@@ -372,9 +392,9 @@
     if (stopped || !window.EventSource) return;
     es = new EventSource('/api/events?token=' + encodeURIComponent(token));
     es.addEventListener('widget', function (e) {
-      // Not followed by dock(): the widgets file fetches the panels again
+      // Not followed by dock(): the widgets file fetches the widgets again
       // and calls onChange or onChrome when it has them, which docks. Docking
-      // here as well ran on what was known BEFORE the change, so a panel just
+      // here as well ran on what was known BEFORE the change, so a widget just
       // collapsed was drawn open again and then collapsed a second time.
       try { var d = JSON.parse(e.data); if (window.CrundiWidgets) window.CrundiWidgets.handleEvent(d); } catch (x) { /* a malformed frame must not stop the stream */ }
     });
@@ -453,6 +473,18 @@
   // Shown inside the main page (a factory employee's chat opens in a frame):
   // "back" and "open in Crundi" act on the main page, not inside the frame.
   var framed = (function () { try { return window.top !== window.self && window.top.location.origin === location.origin; } catch (e) { return false; } })();
+  // The workbench page at a widget (its Widgets tab opens at it): in the phone app's bubble the app itself shows it,
+  // in a browser a new tab, or this one when a new tab is refused.
+  // No "noopener" feature: with it window.open always returns null, which read as "blocked" and sent this page away
+  // too. The new tab is cut from this one by hand instead; only a refused or failed open falls back to this page.
+  function openWidget(id) {
+    var path = '/?widget=' + encodeURIComponent(String(id || ''));
+    if (bridge('openMain', path) !== undefined) return;
+    var w = null;
+    try { w = window.open(path, '_blank'); } catch (e) { w = null; }
+    if (!w) { openMain(path); return; }
+    try { w.opener = null; } catch (e) { /* the tab is open; it only keeps its way back to this one */ }
+  }
   function openMain(path) {
     if (bridge('openMain', path) !== undefined) return;
     if (framed) { window.top.location.href = path; return; }
@@ -947,6 +979,9 @@
   var PHONE_MQ = '(max-width: 640px)';
   var phoneMq = window.matchMedia ? window.matchMedia(PHONE_MQ) : null;
   function isWide() { return !!phoneMq && !phoneMq.matches; }
+  // The widgets file's isMobile, the workbench's isPhone: sheets and the dock above the messages under 640, anchored
+  // menus and the dock beside the messages (900 or wider) above it. The pointer decides only the key tools, there and here.
+  function isPhone() { return phoneMq ? phoneMq.matches : (window.innerWidth || 0) <= 640; }
   function rows(act) { return Array.prototype.slice.call(document.querySelectorAll('#cp-menu [data-do="' + act + '"], #cp-sheet [data-do="' + act + '"]')); }
   function rowText(act, text) { rows(act).forEach(function (r) { var t = r.querySelector('.cp-row-t'); if (t && t.textContent !== text) t.textContent = text; }); }
   function rowValue(act, text) { rows(act).forEach(function (r) { var v = r.querySelector('.cp-row-v'); if (v && v.textContent !== text) v.textContent = text; }); }
@@ -1460,6 +1495,8 @@
     $('cp-chat').classList.add('ds-pk-log');
     $('cp-pk').hidden = false;
     pkDraw();
+    // Parked, its dock goes (liveChats is empty now); live again, mountLive docks it once more.
+    dock();
     if (pk.view) return;
     var mine = pk;
     apiFetch('/api/panes/' + encodeURIComponent(sid) + '/preview').then(function (r) { return r.json(); }).then(function (d) {
@@ -1656,12 +1693,19 @@
     {
       if (window.CrundiWidgets) {
         window.CrundiWidgets.configure({
-          apiFetch: apiFetch, toast: toast, isMobile: function () { return true; },
+          apiFetch: apiFetch, toast: toast, isMobile: isPhone,
           mediaUrl: mediaUrl, refreshAuth: refreshSession, download: download,
-          liveChats: function () { return [sid]; },
+          // The sign-in an upload's own request carries (it reports its progress, which a fetch cannot).
+          authHeaders: function () { var hd = {}; if (token) hd.Authorization = 'Bearer ' + token; if (VERSION) hd['X-Crundi-Web'] = VERSION; return hd; },
+          // The chat on screen, while it is live: a parked chat docks nothing (its widget is in the Widgets tab only),
+          // as on the workbench, where a parked pane is not one of liveChats.
+          liveChats: function () { return pk ? [] : [sid]; },
           onChange: function () { dock(); }, onChrome: function () { dock(); },
+          // This page has no Widgets tab and no workbench to put a pane in: Open in the Widgets tab and Open as a
+          // pane open the workbench page at the widget (redesign-6.md O8).
+          openTab: openWidget, openPane: openWidget,
         });
-        try { Promise.resolve(window.CrundiWidgets.setProject(meta.project || '')).then(dock); } catch (e) { /* panels then simply do not draw */ }
+        try { Promise.resolve(window.CrundiWidgets.setProject(meta.project || '')).then(dock); } catch (e) { /* widgets then simply do not draw */ }
       }
       view = existing || window.CrundiChat.mount($('cp-chat'), chatOpts());
       connect();

@@ -1,0 +1,27 @@
+{
+  "$comment": "A sample of \"stack\": every client mounts manifest.view with data at now (UTC) and draws it as /dev/style #native-widgets does.",
+  "component": "stack",
+  "now": "2026-12-19T12:00:00Z",
+  "manifest": {
+    "title": "Stack",
+    "slot": "cell",
+    "sources": {"demo":{"kind":"push"}},
+    "view": {
+      "type": "stack",
+      "children": [
+        {"type":"text","text":"Gap 4","tone":"meta"},
+        {"type":"stack","gap":4,"children":[{"type":"badge","text":"one"},{"type":"badge","text":"two"}]},
+        {"type":"text","text":"Gap 16, centred","tone":"meta"},
+        {
+          "type": "stack",
+          "gap": 16,
+          "align": "center",
+          "children": [{"type":"text","text":"First"},{"type":"text","text":"Second"}]
+        },
+        {"type":"text","text":"Gap by width","tone":"meta"},
+        {"type":"stack","gap":{"narrow":4,"wide":24},"children":[{"type":"text","text":"A"},{"type":"text","text":"B"}]}
+      ]
+    }
+  },
+  "data": {}
+}

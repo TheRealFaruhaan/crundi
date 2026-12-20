@@ -1,0 +1,102 @@
+package mv.obitech.crundi.ui.ds
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import mv.obitech.crundi.ui.theme.DsColors
+import mv.obitech.crundi.ui.theme.DsDimens
+import mv.obitech.crundi.ui.theme.DsType
+
+/**
+ * The small text field (the web's ds-field in a widget): 32 high, 44 where touch is the pointer ([touch]),
+ * radius 8, --bg2 with a --line-2 edge (--bad while [error] is set), 13 text (mono figures when [mono]); an
+ * optional 14 icon before the text and a [trailing] piece after it; up to 6 lines when [multiline]. The focus
+ * ring shows only while the text has focus. A screen reader hears [error] as the field's error.
+ */
+@Composable
+fun DsSmallField(
+    value: String,
+    onChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    placeholder: String = "",
+    mono: Boolean = false,
+    multiline: Boolean = false,
+    error: String? = null,
+    enabled: Boolean = true,
+    touch: Boolean = false,
+    leading: String? = null,
+    keyboard: KeyboardOptions = KeyboardOptions.Default,
+    actions: KeyboardActions = KeyboardActions.Default,
+    trailing: (@Composable () -> Unit)? = null,
+    onFocus: (Boolean) -> Unit = {},
+    focus: FocusRequester? = null,
+) {
+    val src = remember { MutableInteractionSource() }
+    val focused by src.collectIsFocusedAsState()
+    val style = (if (mono) DsType.Control.merge(DsType.Figures).copy(fontFamily = DsType.Mono) else DsType.Control)
+    BasicTextField(
+        value = value,
+        onValueChange = onChange,
+        enabled = enabled,
+        singleLine = !multiline,
+        minLines = 1,
+        maxLines = if (multiline) DsWidgetDimens.MultilineLines else 1,
+        textStyle = style,
+        cursorBrush = SolidColor(DsColors.T1),
+        keyboardOptions = keyboard,
+        keyboardActions = actions,
+        interactionSource = src,
+        modifier = modifier
+            .then(if (focus != null) Modifier.focusRequester(focus) else Modifier)
+            .onFocusChanged { onFocus(it.isFocused) }
+            .dsFocusRing(focused && enabled, DsDimens.ShapeField)
+            .semantics { if (error != null) error(error) },
+        decorationBox = { inner ->
+            Row(
+                Modifier.fillMaxWidth().dsFieldBox(touch, error != null)
+                    .padding(horizontal = DsDimens.Hairline + DsDimens.S3 - DsDimens.S05, vertical = if (multiline) DsDimens.S2 - DsDimens.S05 else 0.dp),
+                verticalAlignment = if (multiline) Alignment.Top else Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(DsDimens.FieldGap),
+            ) {
+                if (leading != null) DsIcon(leading, size = DsDimens.FieldIcon, tint = DsColors.T3)
+                Box(Modifier.weight(1f), contentAlignment = if (multiline) Alignment.TopStart else Alignment.CenterStart) {
+                    if (value.isEmpty()) Text(placeholder, style = style.copy(color = DsColors.T3), maxLines = 1)
+                    inner()
+                }
+                trailing?.invoke()
+            }
+        },
+    )
+}
+
+/**
+ * A field's box, shared by the small text field and the fields that open a choice (a native widget's date field,
+ * its stepper): 32 high (44 to touch), radius 8, --bg2 with a --line-2 edge, --bad while in error.
+ */
+fun Modifier.dsFieldBox(touch: Boolean, error: Boolean): Modifier =
+    this.heightIn(min = if (touch) DsWidgetDimens.FieldTouch else DsWidgetDimens.Field)
+        .background(DsColors.Bg2, DsDimens.ShapeField)
+        .border(DsDimens.Hairline, if (error) DsColors.Bad else DsColors.Line2, DsDimens.ShapeField)

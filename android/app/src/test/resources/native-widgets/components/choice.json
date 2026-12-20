@@ -1,0 +1,57 @@
+{
+  "$comment": "A sample of \"choice\": every client mounts manifest.view with data at now (UTC) and draws it as /dev/style #native-widgets does.",
+  "component": "choice",
+  "now": "2026-12-19T12:00:00Z",
+  "manifest": {
+    "title": "Choice",
+    "slot": "cell",
+    "sources": {"demo":{"kind":"push"}},
+    "store": {"range":"24h"},
+    "state": {"view":"list"},
+    "view": {
+      "type": "stack",
+      "children": [
+        {
+          "type": "choice",
+          "id": "range",
+          "label": "Range",
+          "options": [{"value":"1h","label":"1h"},{"value":"24h","label":"24h"},{"value":"7d","label":"7d"}]
+        },
+        {
+          "type": "choice",
+          "id": "host",
+          "label": "Host",
+          "from": {"items":"demo.hosts","value":"id","label":"name"},
+          "style": "menu"
+        },
+        {
+          "type": "choice",
+          "id": "tags",
+          "label": "Tags",
+          "multiple": true,
+          "options": [
+            {"value":"web","label":"web","icon":"globe"},
+            {"value":"db","label":"db","icon":"database"},
+            {"value":"cache","label":"cache"}
+          ]
+        },
+        {
+          "type": "choice",
+          "bind": "state.view",
+          "label": "View",
+          "style": "pills",
+          "options": [{"value":"list","label":"List"},{"value":"grid","label":"Grid"}]
+        }
+      ]
+    }
+  },
+  "data": {
+    "demo": {
+      "hosts": [
+        {"id":"web-1","name":"web-1","status":"ok","cpu":34,"mem":61,"note":"eu-west"},
+        {"id":"web-2","name":"web-2","status":"warn","cpu":82,"mem":74,"note":"eu-west"},
+        {"id":"db-1","name":"db-1","status":"bad","cpu":97,"mem":88,"note":"us-east"}
+      ]
+    }
+  }
+}

@@ -1,7 +1,9 @@
 package mv.obitech.crundi.ui.workbench
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -19,10 +21,11 @@ import mv.obitech.crundi.api.model.Pane
 import mv.obitech.crundi.api.model.ResumableSession
 import mv.obitech.crundi.api.model.ServerState
 import mv.obitech.crundi.api.model.Widget
-import mv.obitech.crundi.api.str
 import mv.obitech.crundi.ui.chats.ChatPlanBus
 import mv.obitech.crundi.ui.chats.TitleBy
 import mv.obitech.crundi.ui.components.errorText
+import mv.obitech.crundi.ui.operations.Load
+import mv.obitech.crundi.ui.panels.WidgetListStore
 import mv.obitech.crundi.ui.panels.placeOf
 import mv.obitech.crundi.ui.shell.Host
 
@@ -92,8 +95,11 @@ class WorkbenchController(
     private var lastState: ServerState? = null
 
     fun setWidgets(list: List<Widget>) {
-        widgetCells = list.filter { placeOf(it) == "cell" }
-            .map { WbCell("widget-" + it.id, PaneKind.Panel, mapOf("widgetId" to it.id, "title" to it.title.ifEmpty { "Panel" })) }
+        val fresh = list.filter { placeOf(it) == "cell" }.map { widgetCell(it.id, it.title) }
+        // A widget's pane opened here is the list's once a list has it; until then (a list asked for before the
+        // move, coming back after it) the pane stays, for its grace.
+        grace.keys.removeAll { k -> k.startsWith("w:widget-") && fresh.any { it.key == k } }
+        widgetCells = fresh + widgetCells.filter { c -> c.key in grace && fresh.none { it.key == c.key } }
         sync(lastState)
     }
 
@@ -101,11 +107,11 @@ class WorkbenchController(
      * A Panel pane's chooser picked [widgetId]: the chooser hands its place in
      * the layout to that panel's own pane, as the web's applyWidgetPickSwaps.
      */
-    fun swapPicker(pickerKey: String, widgetId: String) {
+    fun swapPicker(pickerKey: String, widgetId: String, title: String = "") {
         val key = "w:widget-$widgetId"
         val leaf = tree.leafOf(pickerKey)
         cells = cells.filter { it.key != pickerKey }
-        if (!widgetCells.any { it.key == key }) widgetCells = widgetCells + WbCell("widget-$widgetId", PaneKind.Panel, mapOf("widgetId" to widgetId, "title" to "Panel"))
+        if (!widgetCells.any { it.key == key }) widgetCells = widgetCells + widgetCell(widgetId, title)
         grace[key] = System.currentTimeMillis()
         tree = when {
             tree.hasKey(key) -> tree.removeKey(pickerKey)
@@ -114,6 +120,28 @@ class WorkbenchController(
         }
         save(); focused = key; reveal = key
     }
+
+    /**
+     * A widget moved to a pane from outside the workbench (the inline card's Open as a pane, build spec 6, 3.6):
+     * its own pane, added to the layout when it is not there yet, beside its chat ([besideChat]'s pane split to the
+     * right, as the web's widgetBesideWish) or else in the first empty place; it comes into view and takes the focus.
+     */
+    fun openWidget(widgetId: String, title: String, besideChat: String? = null) {
+        val key = "w:widget-$widgetId"
+        if (!widgetCells.any { it.key == key }) widgetCells = widgetCells + widgetCell(widgetId, title)
+        grace[key] = System.currentTimeMillis()
+        if (!tree.hasKey(key)) tree = tree.placeBeside(key, besideChat?.let { "t:$it" })
+        save(); focused = key; reveal = key
+    }
+
+    /** The inline card's Go to pane: the widget's pane, already in the layout, comes into view and takes the focus. */
+    fun goToWidget(widgetId: String) {
+        val key = "w:widget-$widgetId"
+        if (!tree.hasKey(key)) return
+        focused = key; reveal = key
+    }
+
+    private fun widgetCell(id: String, title: String) = WbCell("widget-$id", PaneKind.Panel, mapOf("widgetId" to id, "title" to title.ifEmpty { "Widget" }))
 
     /** Every pane by key, as the frame draws it. */
     fun panes(): Map<String, PaneView> = buildMap {
@@ -132,9 +160,12 @@ class WorkbenchController(
         serverPanes = state.terminals.filter { it.project.equals(project, true) }.sortedBy { it.order }
         val now = System.currentTimeMillis()
         grace.entries.removeAll { now - it.value > 20_000 || serverPanes.any { p -> "t:" + p.id == it.key } }
-        grace.entries.removeAll { e -> widgetCells.any { it.key == e.key } && e.key.startsWith("w:widget-") }
         val keys = serverPanes.map { "t:" + it.id } + grace.keys + pending.map { it.key } + cells.map { it.key } + widgetCells.map { it.key }
-        val next = tree.sync(keys)
+        // A widget opened as a pane from another project's chat goes beside that chat when its pane first appears.
+        var placed = tree
+        // A wish for a pane already in the layout is spent too: it never moves a pane the person placed later.
+        for (k in keys) WidgetPaneWish.take(k)?.let { chat -> if (!placed.hasKey(k)) { placed = placed.placeBeside(k, "t:$chat"); focused = k; reveal = k } }
+        val next = placed.sync(keys)
         if (next != tree) { tree = next; save() }
         if (fontScales.isEmpty()) for (k in keys) store.fontScale(k).takeIf { it != 1f }?.let { fontScales[k] = it }
     }
@@ -391,10 +422,10 @@ class WorkbenchController(
             PaneKind.Parked -> act("Could not close it") { api?.terminals?.discard(v.paneId!!) }
             PaneKind.Pending -> { pending = pending.filter { it.key != v.key }; chatWhere.remove(v.key); tree = tree.removeKey(v.key); save() }
             else -> {
-                // A server panel's pane: closing it closes the panel (it stays in the Panels tab).
+                // A widget's pane: closing it closes the widget (it stays in the Widgets tab).
                 v.cell?.data?.get("widgetId")?.takeIf { v.key.startsWith("w:widget-") }?.let { wid ->
                     widgetCells = widgetCells.filter { it.key != v.key }
-                    act("Could not close the panel") { api?.widgets?.update(project ?: "", wid, closed = true) }
+                    act("Could not close the widget") { api?.widgets?.update(project ?: "", wid, closed = true) }
                 }
                 cells = cells.filter { it.key != v.key }; tree = tree.removeKey(v.key); save()
             }
@@ -550,16 +581,20 @@ val LocalWorkbench = compositionLocalOf<WorkbenchController?> { null }
 
 /** The workbench of the current project, kept in step with the live state. */
 @Composable
-fun rememberWorkbench(api: CrundiClient?, project: String?, store: WorkbenchStore, host: Host): WorkbenchController {
+fun rememberWorkbench(api: CrundiClient?, project: String?, store: WorkbenchStore, host: Host, lists: WidgetListStore? = null): WorkbenchController {
     val scope = rememberCoroutineScope()
     val wb = remember(api, project, store) { WorkbenchController(project, store, api, scope, host) }
     if (api != null) LaunchedEffect(wb) { api.events.state.collect { wb.sync(it) } }
-    // The project's panels, for the ones placed in the workbench; again on every panel change.
-    if (api != null && project != null) LaunchedEffect(wb) {
-        val p = project
-        suspend fun load() { runCatching { api.widgets.list(p) }.onSuccess { wb.setWidgets(it) } }
-        load()
-        api.events.changes("widget").collect { ev -> if (ev.data.str("kind") !in setOf("data", "store", "render")) load() }
+    // The project's widgets, for the ones placed in the workbench: the shared list (one GET per change for every
+    // reader), each time it comes back.
+    if (api != null && project != null) {
+        val shared = lists ?: remember(api) { WidgetListStore(api, scope) }
+        val entry = remember(shared, project) { shared.entry(project) }
+        DisposableEffect(shared, entry) {
+            shared.acquire(entry)
+            onDispose { shared.release(entry) }
+        }
+        LaunchedEffect(wb, entry) { snapshotFlow { entry.state.value }.collect { l -> if (l is Load.Ready) wb.setWidgets(l.value) } }
     }
     return wb
 }
@@ -569,4 +604,15 @@ object PaneTextPx {
     const val BASE = 13
     const val MIN = 9
     const val MAX = 21
+}
+
+/**
+ * A widget asked to open as a pane beside its chat in a workbench not on screen yet (an inline card of another
+ * project's chat): that project's workbench places it there when the widget's pane first appears (the web's
+ * widgetBesideWish).
+ */
+object WidgetPaneWish {
+    private val wishes = HashMap<String, String>()
+    @Synchronized fun beside(widgetId: String, chatId: String) { wishes["w:widget-$widgetId"] = chatId }
+    @Synchronized fun take(key: String): String? = wishes.remove(key)
 }

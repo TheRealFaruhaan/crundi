@@ -1,0 +1,32 @@
+{
+  "$comment": "A sample of \"kv\": every client mounts manifest.view with data at now (UTC) and draws it as /dev/style #native-widgets does.",
+  "component": "kv",
+  "now": "2026-12-19T12:00:00Z",
+  "manifest": {
+    "title": "Key and value",
+    "slot": "cell",
+    "sources": {"demo":{"kind":"push"}},
+    "view": {
+      "type": "stack",
+      "children": [
+        {
+          "type": "kv",
+          "pairs": [
+            {"key":"Version","value":"demo.version","mono":true},
+            {"key":"Uptime","value":"demo.uptime","format":"duration"},
+            {"key":"Disk","value":"demo.disk","format":"bytes"}
+          ]
+        },
+        {"type":"kv","items":"demo.env","columns":{"wide":2,"narrow":1},"keyWidth":120}
+      ]
+    }
+  },
+  "data": {
+    "demo": {
+      "version": "1.31.0-dev.33",
+      "uptime": 273000000,
+      "disk": 91268055040,
+      "env": {"NODE_ENV":"production","PORT":4660,"REGION":"eu-west"}
+    }
+  }
+}

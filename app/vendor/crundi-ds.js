@@ -14,6 +14,9 @@
 //     element the trigger sits in (the rail): the menu then clears that element's side by 8, still top to top
 //     with the trigger, so it never covers the trigger's neighbours.
 //     keyboard: whether it was opened from the keyboard. Left out, the last input decides (a key, or a pointer).
+//     sub: a submenu. Its trigger is an item (aria-haspopup="menu") of the open menu, which stays open: the submenu
+//     sits beside that menu, top to top with the item. Esc or Left closes the submenu alone and focus is back on its
+//     item; Right on such an item opens it; a choice, a press outside both, Tab, a scroll or a resize closes both.
 //     Opened from the keyboard, focus goes to the first item and its ring shows; opened by a pointer or a tap, focus
 //     goes to the menu or sheet itself, which draws no ring, and Down (or Tab in a sheet) reaches the first item.
 //   CrundiDS.roving(group)        Left, Right, Home, End among a ds-seg's or ds-tabs' items
@@ -150,10 +153,15 @@
   }
 
   // Give focus back to where it was, unless the person has already put it somewhere else.
-  function giveBack(layer) {
+  // After a pointer or a tap no ring shows on it (focusVisible false); after a key it does.
+  function giveBack(layer, also) {
     var a = document.activeElement;
-    var loose = !a || a === document.body || layer.el.contains(a);
-    if (loose && layer.back && document.contains(layer.back) && layer.back.focus) layer.back.focus();
+    var loose = !a || a === document.body || layer.el.contains(a) || (also && also.some(function (l) { return l.el.contains(a); }));
+    if (loose && layer.back && document.contains(layer.back) && layer.back.focus) focusQuiet(layer.back, !byKeys);
+  }
+  // Focus without the ring when the last input was a pointer: focus() alone leaves that to the browser's guess.
+  function focusQuiet(el, quiet, noScroll) {
+    try { el.focus({ preventScroll: !!noScroll, focusVisible: !quiet }); } catch (e) { el.focus(); }
   }
 
   // ─── Menus ───
@@ -195,24 +203,29 @@
     var keyboard = opts && typeof opts.keyboard === 'boolean' ? opts.keyboard : byKeys;
     if (keyboard && first) { first.focus(); return; }
     if (!layerEl.hasAttribute('tabindex')) layerEl.setAttribute('tabindex', '-1');
-    layerEl.focus({ preventScroll: true });
+    focusQuiet(layerEl, true, true);
   }
 
   function openMenu(trigger, menu, opts) {
     if (!trigger || !menu) return;
-    closeMenu(false);                       // one menu at a time
+    // One menu at a time, but for a submenu: its parent (the open menu its trigger is in) stays.
+    var parent = opts && opts.sub ? find('menu') : null;
+    if (parent && !parent.el.contains(trigger)) parent = null;
+    if (parent) { while (find('menu') && find('menu') !== parent) closeMenu(false); }
+    else closeMenus(false);
     toBody(menu);
     menu.hidden = false;
-    place(trigger, menu, opts && opts.align, opts && opts.beside);
+    place(trigger, menu, opts && opts.align, parent ? parent.el : opts && opts.beside);
     menu.classList.add('is-open');
     trigger.setAttribute('aria-expanded', 'true');
-    layers.push({ kind: 'menu', el: menu, trigger: trigger, back: trigger });
+    layers.push({ kind: 'menu', el: menu, trigger: trigger, back: trigger, parent: parent });
     watching();
     var items = menuItems(menu);
     var first = items.filter(function (it) { return !unavailable(it); })[0] || items[0];
     focusInto(menu, first, opts);
   }
 
+  // The top menu (a submenu first): focus back on its trigger, the item of its parent for a submenu.
   function closeMenu(back) {
     var layer = find('menu');
     if (!layer) return;
@@ -221,6 +234,13 @@
     layer.el.hidden = true;
     if (layer.trigger) layer.trigger.setAttribute('aria-expanded', 'false');
     if (back !== false) giveBack(layer);
+  }
+
+  // Every open menu, a submenu and its parent: focus back on the first one's trigger.
+  function closeMenus(back) {
+    var gone = [], layer;
+    while ((layer = find('menu'))) { gone.push(layer); closeMenu(false); }
+    if (gone.length && back !== false) giveBack(gone[gone.length - 1], gone);
   }
 
   // ─── Bottom sheets ───
@@ -248,7 +268,7 @@
     // earlier sheet would have gone back to.
     var back = document.activeElement;
     var menu = find('menu');
-    if (menu && back && menu.el.contains(back)) { back = menu.trigger; closeMenu(false); }
+    if (menu && back && menu.el.contains(back)) { while (menu.parent) menu = menu.parent; back = menu.trigger; closeMenus(false); }
     var before = find('sheet');
     if (before && back && before.el.contains(back)) back = before.back;
     closeSheet(false);
@@ -283,7 +303,7 @@
     var layer = find('sheet');
     if (!layer) return;
     // A menu opened from the sheet goes with it.
-    if (find('menu') && layers.indexOf(find('menu')) > layers.indexOf(layer)) closeMenu(false);
+    while (find('menu') && layers.indexOf(find('menu')) > layers.indexOf(layer)) closeMenu(false);
     drop(layer);
     layer.el.classList.remove('is-open');
     layer.el.hidden = true;
@@ -469,7 +489,10 @@
       else if (e.key === 'ArrowUp') to = items[at < 0 ? items.length - 1 : (at - 1 + items.length) % items.length];
       else if (e.key === 'Home') to = items[0];
       else if (e.key === 'End') to = items[items.length - 1];
-      else if (e.key === 'Tab') { closeMenu(); return; }      // Tab leaves the menu: it closes, focus is back on the trigger
+      else if (e.key === 'Tab') { closeMenus(); return; }     // Tab leaves the menu: it closes, focus is back on the trigger
+      // A submenu: Left closes it alone (focus back on its item); Right on an item that has one opens it.
+      else if (e.key === 'ArrowLeft' && layer.parent) { e.preventDefault(); closeMenu(); return; }
+      else if (e.key === 'ArrowRight' && at >= 0 && items[at].getAttribute('aria-haspopup') === 'menu') { e.preventDefault(); items[at].click(); return; }
       if (to) { e.preventDefault(); to.focus(); }
       return;
     }
@@ -557,19 +580,27 @@
     // A menu closes when one of its items is chosen.
     var layer = find('menu');
     // (An item that is a switch stays: it is flipped, not chosen.)
+    // (Nor does an item that opens a submenu: its submenu opens beside it.)
     var chosen = layer && layer.el.contains(t) ? t.closest('.ds-mi') : null;
-    if (chosen && chosen.getAttribute('role') !== 'menuitemcheckbox') { closeMenu(); return; }
+    if (chosen && chosen.getAttribute('role') !== 'menuitemcheckbox' && chosen.getAttribute('aria-haspopup') !== 'menu') { closeMenus(); return; }
+    // An item of a submenu's parent: the submenu goes, the parent stays for that item.
+    if (layer && layer.parent && !layer.el.contains(t)) {
+      var pItem = layer.parent.el.contains(t) ? t.closest('.ds-mi') : null;
+      if (pItem && pItem !== layer.trigger && pItem.getAttribute('aria-haspopup') !== 'menu' && pItem.getAttribute('role') !== 'menuitemcheckbox') { closeMenus(); return; }
+    }
     // A tap on the scrim closes its sheet.
     var sheetLayer = find('sheet');
     if (sheetLayer && t === sheetLayer.scrim) closeSheet();
   });
 
-  // A press outside an open menu closes it.
+  // A press outside an open menu closes it; outside a submenu and its parent, both.
   document.addEventListener('pointerdown', function (e) {
-    var layer = find('menu');
-    if (!layer) return;
-    if (layer.el.contains(e.target) || (layer.trigger && layer.trigger.contains(e.target))) return;
-    closeMenu();
+    var layer, gone = [];
+    while ((layer = find('menu'))) {
+      if (layer.el.contains(e.target) || (layer.trigger && layer.trigger.contains(e.target))) break;
+      gone.push(layer); closeMenu(false);
+    }
+    if (gone.length && !find('menu')) giveBack(gone[gone.length - 1], gone);
   }, true);
 
   // A press outside an open popover closes it: outside the popover, its trigger, and anything opened over it (a menu).
@@ -589,13 +620,13 @@
     if (!layer) return;
     var t = e.target;
     var moved = t === document || t === window || (t && t.nodeType === 1 && layer.trigger && t.contains(layer.trigger));
-    if (moved) closeMenu();
+    if (moved) closeMenus();
     // A popover holds a form at times (Secrets): it follows its trigger instead of closing.
     var pop = find('pop');
     if (pop && pop.trigger && (t === document || t === window || (t && t.nodeType === 1 && t.contains(pop.trigger)))) place(pop.trigger, pop.el, pop.align, pop.beside);
   }, true);
   window.addEventListener('resize', function () {
-    closeMenu();
+    closeMenus();
     var pop = find('pop');
     if (pop && pop.trigger && inPage(pop.trigger)) place(pop.trigger, pop.el, pop.align, pop.beside);
   });
@@ -1903,7 +1934,7 @@
     opts = opts || {};
     var open = find('pop');
     if (open && open.el === pop) { place(trigger || open.trigger, pop, open.align, open.beside); return; }
-    closeMenu(false);
+    closeMenus(false);
     closePop(false);
     if (!pop.getAttribute('role')) pop.setAttribute('role', 'dialog');
     var asSheet = typeof opts.sheet === 'boolean' ? opts.sheet : onPhone();
@@ -1934,7 +1965,7 @@
   function closePop(back) {
     var layer = find('pop');
     if (layer) {
-      if (find('menu') && layers.indexOf(find('menu')) > layers.indexOf(layer)) closeMenu(false);
+      while (find('menu') && layers.indexOf(find('menu')) > layers.indexOf(layer)) closeMenu(false);
       drop(layer);
       layer.el.classList.remove('is-open');
       layer.el.hidden = true;
@@ -2084,7 +2115,9 @@
 
   window.CrundiDS = {
     openMenu: openMenu,
-    closeMenu: function () { closeMenu(); },
+    closeMenu: function () { closeMenus(); },
+    // A submenu alone (focus back on its item); the parent stays open.
+    closeSubmenu: function () { var l = find('menu'); if (l && l.parent) closeMenu(); },
     placeMenu: function (trigger, menu, opts) { if (trigger && menu && !menu.hidden) place(trigger, menu, opts && opts.align, opts && opts.beside); },
     openSheet: openSheet,
     closeSheet: function () { closeSheet(); },

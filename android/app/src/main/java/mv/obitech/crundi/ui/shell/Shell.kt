@@ -42,6 +42,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -97,6 +98,11 @@ import mv.obitech.crundi.ui.ds.DsMeterKind
 import mv.obitech.crundi.ui.ds.DsMeters
 import mv.obitech.crundi.ui.ds.DsNavItem
 import mv.obitech.crundi.ui.ds.DsPanelState
+import mv.obitech.crundi.ui.panels.WidgetChipRow
+import mv.obitech.crundi.ui.panels.WidgetChipValue
+import mv.obitech.crundi.ui.panels.WidgetFaceChip
+import mv.obitech.crundi.ui.panels.WidgetNativeFace
+import mv.obitech.crundi.ui.panels.WidgetTopChip
 import mv.obitech.crundi.ui.ds.DsPicSize
 import mv.obitech.crundi.ui.ds.DsProjectPicture
 import mv.obitech.crundi.ui.ds.DsRail
@@ -364,6 +370,8 @@ private fun DesktopTopBar(
     switcherMenu: @Composable () -> Unit,
 ) {
     val width = LocalConfiguration.current.screenWidthDp
+    // Each live chip's face width as its widget last said (dp; 0: no face), kept for the measuring passes.
+    val faces = remember { mutableStateMapOf<String, Int>() }
     Box(Modifier.fillMaxWidth().height(DsDimens.TopBar).background(DsColors.Bg0).hairlineBelow()) {
         // The right side folds by fit only, the one rule both clients follow (F243, F246; the web's shlTopFit):
         // every chip, the pace word and reset, the full labels and the connection's word stay while they fit. Only
@@ -406,32 +414,35 @@ private fun DesktopTopBar(
                 // Last of all, only when even that does not fit, a stale sample's "last known" gives way to the dot (F330).
                 TopRest(0, false, stacked = true, connWord = false, telegram = false, staleWords = false),
             ).distinct()
-            var rest: Placeable? = null
+            // The forms are measured with each live chip's face as a place of its last width; only the form chosen
+            // is composed with the faces' frames (one per shown chip; a folded chip has none, D13).
+            val restRow: @Composable (TopRest, Boolean) -> Unit = { f, live ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
+                    if (data.chips.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(DsDimens.S1 + DsDimens.S05)) {
+                        for (ch in data.chips.take(f.chips)) TopChip(ch, data.currentProject.orEmpty(), live, faces) { callbacks.onChip(ch.id) }
+                    }
+                    if (data.chips.size > f.chips) ChipFold(data.chips, data.chips.size - f.chips, data.currentProject.orEmpty(), callbacks.onChip)
+                    if (f.telegram) data.telegram?.takeIf { it.configured && !it.connected }?.let { TelegramPill() }
+                    if (data.approvals > 0) DsIconButton("shield", "Things waiting on you", callbacks.onApprovals, count = data.approvals)
+                    Meters(data, callbacks.onUsage, compact = f.stacked, word = f.word, short = false, staleWords = f.staleWords)
+                }
+            }
             var form = forms.last()
             for ((i, f) in forms.withIndex()) {
-                val p = subcompose("rest-$i") {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
-                        if (data.chips.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(DsDimens.S1 + DsDimens.S05)) {
-                            for (ch in data.chips.take(f.chips)) TopChip(ch) { callbacks.onChip(ch.id) }
-                        }
-                        if (data.chips.size > f.chips) ChipFold(data.chips, data.chips.size - f.chips, callbacks.onChip)
-                        if (f.telegram) data.telegram?.takeIf { it.configured && !it.connected }?.let { TelegramPill() }
-                        if (data.approvals > 0) DsIconButton("shield", "Things waiting on you", callbacks.onApprovals, count = data.approvals)
-                        Meters(data, callbacks.onUsage, compact = f.stacked, word = f.word, short = false, staleWords = f.staleWords)
-                    }
-                }.first().measure(loose)
-                rest = p; form = f
+                val p = subcompose("rest-$i") { restRow(f, false) }.first().measure(loose)
+                form = f
                 val connW = if (f.connWord) connWord else connDot
                 if (c.maxWidth - left.width - p.width - connW - 3 * gap >= keep) break
             }
             val chosen = form
+            val rest = subcompose("rest") { restRow(chosen, true) }.first().measure(loose)
             val conn = subcompose("conn") {
                 Box {
                     ConnEnd(data, word = chosen.connWord, onClick = onConnection, open = connectionOpen)
                     DsMenu(connectionOpen, onCloseConnection, title = "Connection", description = listOfNotNull(connWords(data), telegramLine(data)).joinToString("\n"), alignEnd = true) {}
                 }
             }.first().measure(loose)
-            val restP = rest!!
+            val restP = rest
             val rightW = restP.width + gap + conn.width
             val room = (c.maxWidth - left.width - rightW - 2 * gap).coerceAtLeast(0)
             // From 1180 the jump search sits after the name (the web's .shl-search: 160 to 320, S4 before it). It
@@ -601,32 +612,20 @@ private fun ConnEnd(data: ShellData, word: Boolean, onClick: () -> Unit = {}, op
 }
 
 /**
- * A widget chip in the top bar (Q23, the shell's .wg-chip): 28 high, a hairline round it, the panel icon and
- * the chip's label in --t3, its value in mono --t1, "approve" while the panel waits for the person; at most
- * 260 wide. A tap opens its panel.
+ * A widget chip in the top bar (Q23; phase 6's wf-chip, WidgetTopChip): a hairline round it, its dot when the
+ * widget names a tone, the chip's label in --t3, its value in mono --t1, "approve" while the widget waits for the
+ * person; at most 260 wide. A tap opens its widget.
  */
 @Composable
-private fun TopChip(c: ShellChip, onClick: () -> Unit) {
-    val src = remember { MutableInteractionSource() }
-    val pressed by src.collectIsPressedAsState()
-    Row(
-        Modifier.widthIn(max = DsDimens.TopChipMaxW).heightIn(min = DsDimens.HSm).background(if (pressed) DsColors.Bg2 else Color.Transparent, DsDimens.ShapeCtl).border1()
-            .clickable(interactionSource = src, indication = null, role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = listOf(c.title, c.value).filter { it.isNotEmpty() }.joinToString(": ") + if (c.approve) " (waiting for your approval)" else "" }
-            .padding(horizontal = DsDimens.S3),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(DsDimens.S1 + DsDimens.S05),
-    ) {
-        DsIcon("panel", size = DsDimens.IconRow, tint = DsColors.T3)
-        Text(c.label, style = DsType.Meta, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-        if (c.value.isNotEmpty()) Text(c.value, style = DsType.Meta.merge(DsType.Figures).copy(color = DsColors.T1), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-        if (c.approve) Text("approve", style = DsType.Pill.copy(color = DsColors.Warn), maxLines = 1, softWrap = false)
-    }
+private fun TopChip(c: ShellChip, project: String, live: Boolean, faces: MutableMap<String, Int>, onClick: () -> Unit) {
+    // A widget with its own face draws it (O7, a tablet as the desktop); one waiting for approval is always labelled.
+    if (c.live && !c.approve) WidgetFaceChip(project, c.id, c.title, c.label, c.value, onClick, faces[c.id], { faces[c.id] = it }, tone = c.tone, live = live)
+    else WidgetTopChip(c.title, c.label, c.value, onClick, tone = c.tone, approve = c.approve)
 }
 
 /** The chips the top bar has no room for, folded into one (Q23, .shl-chipfold): an idle dot, "Widgets", how many; it opens a menu of them. */
 @Composable
-private fun ChipFold(chips: List<ShellChip>, folded: Int, onChip: (String) -> Unit) {
+private fun ChipFold(chips: List<ShellChip>, folded: Int, project: String, onChip: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
@@ -638,12 +637,24 @@ private fun ChipFold(chips: List<ShellChip>, folded: Int, onChip: (String) -> Un
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(DsDimens.S1 + DsDimens.S05),
         ) {
-            DsStatusDot(DsDotKind.Idle)
+            // A dot only when it says something: a folded widget waits for approval (F15).
+            if (chips.drop(chips.size - folded).any { it.approve }) DsStatusDot(DsDotKind.Warn, label = "Waiting for your approval")
             Text("Widgets", style = DsType.Meta, maxLines = 1, softWrap = false)
             Text(folded.toString(), style = DsType.Meta.merge(DsType.Figures).copy(color = DsColors.T1), maxLines = 1, softWrap = false)
         }
-        DsMenu(open, { open = false }, title = "Widgets", alignEnd = true) {
-            for (c in chips) DsMenuItem(c.title, { open = false; onChip(c.id) }, tick = false, icon = "panel")
+        // Each row: the grid icon, the widget's title, its labelled value and "approve" at the end (3.4). No title:
+        // the chip says "Widgets" already.
+        DsMenu(open, { open = false }, alignEnd = true) {
+            val style = DsType.Meta.copy(lineHeight = DsType.Label.lineHeight)
+            for (c in chips) DsMenuItem(
+                c.title, { open = false; onChip(c.id) }, tick = false, icon = "grid",
+                // A native widget's face (as the web's fold menu, F194); else the labelled value.
+                trailing = when {
+                    c.native && !c.approve -> ({ WidgetNativeFace(project, c.id, c.title, c.label, c.value, style) })
+                    c.value.isEmpty() && !c.approve -> null
+                    else -> ({ WidgetChipValue(c.title, c.label, c.value, c.approve, style) })
+                },
+            )
         }
     }
 }
@@ -1332,7 +1343,12 @@ private fun MoreSheet(data: ShellData, onTab: (ShellTab) -> Unit, callbacks: She
         if (server.isNotEmpty()) DsSheetGroup("This server")
         for (t in server) MoreRow(t, data) { onDismiss(); onTab(t) }
         if (data.chips.isNotEmpty()) DsSheetGroup("Widgets")
-        for (c in data.chips) DsSheetRow("panel", c.title, { onDismiss(); callbacks.onChip(c.id) })
+        // O7: each chip a row, its labelled value on the right (a complex widget's face shows in the top bar only);
+        // a native widget's chip.view in its place, at most 200 (6b).
+        for (c in data.chips) WidgetChipRow(
+            c.title, c.label, c.value, c.approve, { onDismiss(); callbacks.onChip(c.id) },
+            face = if (c.native) ({ WidgetNativeFace(data.currentProject.orEmpty(), c.id, c.title, c.label, c.value) }) else null,
+        )
         DsMenuSeparator()
         if (data.approvals > 0) DsSheetRow("shield", "Things waiting on you", { onDismiss(); callbacks.onApprovals() }, value = data.approvals.toString(), mono = true)
         if (data.telegram?.let { it.configured && !it.connected } == true) DsSheetRow("send", "Telegram offline", onConnection, description = "The bot is set up but not connected")

@@ -38,6 +38,7 @@ import mv.obitech.crundi.api.model.Widget
 import mv.obitech.crundi.api.model.WidgetChip
 import mv.obitech.crundi.ui.components.DotState
 import mv.obitech.crundi.ui.panels.chipText
+import mv.obitech.crundi.ui.panels.chipTone
 import mv.obitech.crundi.ui.shell.Connection
 import mv.obitech.crundi.ui.shell.FactoryMark
 import mv.obitech.crundi.ui.shell.Host
@@ -77,7 +78,7 @@ class LiveShellSource(
     /**
      * The top bar's widget chips: open panels placed as top-bar chips in the
      * current project (and global ones), each with its live value. Fetched
-     * again when the panel list or a panel's document changes (`widget` events
+     * again when the widget list or a widget's document changes (`widget` events
      * of kind list or doc), and a chip's value when its data changes (kind data).
      */
     private val panels: Flow<List<ShellChip>> = base.map { it.currentProject ?: "" }.distinctUntilChanged().flatMapLatest { p ->
@@ -94,8 +95,9 @@ class LiveShellSource(
                         val src = e.data.str("source")
                         val spec = specs.firstOrNull { it.id == e.id }?.chip
                         if (spec == null || spec.source.isEmpty() || (src != null && src != spec.source)) return@let
-                        val v = chipValue(p, now[i].id, spec) ?: return@let
-                        if (v != now[i].value) { now = now.toMutableList().also { it[i] = it[i].copy(value = v) }; send(now) }
+                        val raw = chipSource(p, now[i].id, spec) ?: return@let
+                        val next = now[i].copy(value = chipText(raw, spec.path), tone = chipTone(spec.tone, spec.source, raw))
+                        if (next != now[i]) { now = now.toMutableList().also { it[i] = next }; send(now) }
                     }
                 }
             }
@@ -152,15 +154,21 @@ class LiveShellSource(
     private suspend fun chipSpecs(project: String): List<Widget> =
         runCatching { client.widgets.list(project).filter { it.isChip } }.getOrDefault(emptyList())
 
-    /** One chip's value as it shows (chipText), "" when it reads none, or null when it cannot be read now. */
-    private suspend fun chipValue(project: String, id: String, c: WidgetChip?): String? =
-        if (c == null || c.source.isEmpty()) "" else runCatching {
-            chipText(client.widgets.data(project, id, c.source).data[c.source]?.value, c.path)
-        }.getOrNull()
+    /** One chip's source value, null when it names none or it cannot be read now. */
+    private suspend fun chipSource(project: String, id: String, c: WidgetChip?): kotlinx.serialization.json.JsonElement? =
+        if (c == null || c.source.isEmpty()) null else runCatching { client.widgets.data(project, id, c.source).data[c.source]?.value }.getOrNull()
 
-    /** The chips, each with its value as the chip shows it, "" while it has none. */
+    /** The chips, each with its value as the chip shows it ("" while it has none) and its dot's tone when it names one. */
     private suspend fun chips(project: String, specs: List<Widget>): List<ShellChip> = specs.map { w ->
-        ShellChip(w.id, w.title, w.chip?.label?.ifEmpty { null } ?: w.title, chipValue(project, w.id, w.chip).orEmpty(), w.needsGrant)
+        val c = w.chip
+        val v = chipSource(project, w.id, c)
+        ShellChip(
+            w.id, w.title, c?.label?.ifEmpty { null } ?: w.title,
+            if (c == null || c.source.isEmpty()) "" else chipText(v, c.path), w.needsGrant,
+            tone = c?.let { chipTone(it.tone, it.source, v) },
+            live = w.chipLive && !w.needsGrant,
+            native = w.isNative && w.chipLive && !w.needsGrant,
+        )
     }
 
     override fun selectProject(alias: String) {

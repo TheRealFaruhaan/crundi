@@ -29,7 +29,14 @@ import mv.obitech.crundi.ui.theme.DsType
 
 /** One chip of the open-panels strip: a panel's title, and its dot for a chat or a terminal. */
 @Immutable
-data class DsChipData(val key: String, val title: String, val dot: DsPanelState? = null, val icon: ChatIcon? = null)
+data class DsChipData(
+    val key: String,
+    val title: String,
+    val dot: DsPanelState? = null,
+    val icon: ChatIcon? = null,
+    /** Something small after the title (a widget's "approve" badge while it waits), kept in view as the title shortens. */
+    val trailing: (@Composable () -> Unit)? = null,
+)
 
 /** What a screen reader hears for the pencil after a title the person named (the header's). */
 const val DS_NAMED_MARK = "You named this"
@@ -53,6 +60,8 @@ fun DsChip(
     icon: ChatIcon? = null,
     /** Something dragged is held over it: the pressed look. */
     hovered: Boolean = false,
+    /** After the title (a badge), which shortens first so this stays whole. */
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     val src = dsSource(interactionSource)
     val pressed by src.collectIsPressedAsState()
@@ -72,7 +81,11 @@ fun DsChip(
     ) {
         if (dot != null) DsStatusDot(dot.dot, live = dot.live, label = dot.word)
         DsChatIcon(icon, size = DsDimens.ChatIconSm, tint = if (selected) DsColors.T1 else DsColors.T2)
-        Text(title, style = DsType.Control.copy(color = if (selected) DsColors.T1 else DsColors.T2), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+        Text(
+            title, style = DsType.Control.copy(color = if (selected) DsColors.T1 else DsColors.T2), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+            modifier = if (trailing != null) Modifier.weight(1f, fill = false) else Modifier,
+        )
+        trailing?.invoke()
     }
 }
 

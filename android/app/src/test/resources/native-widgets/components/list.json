@@ -1,0 +1,61 @@
+{
+  "$comment": "A sample of \"list\": every client mounts manifest.view with data at now (UTC) and draws it as /dev/style #native-widgets does.",
+  "component": "list",
+  "now": "2026-12-19T12:00:00Z",
+  "manifest": {
+    "title": "List",
+    "slot": "cell",
+    "sources": {"demo":{"kind":"push"}},
+    "view": {
+      "type": "stack",
+      "children": [
+        {
+          "type": "list",
+          "items": "demo.builds",
+          "key": "id",
+          "title": "{{row.name}}",
+          "sub": "{{row.note}}",
+          "value": "{{row.ms|duration}}",
+          "dot": {"path":"row.status","map":{"passed":"ok","failed":"bad","running":"warn"}},
+          "action": {"kind":"emit","name":"open","payload":{"id":"{{row.id}}"}}
+        },
+        {
+          "type": "list",
+          "items": "demo.files",
+          "dense": true,
+          "icon": "file",
+          "title": "{{row.path}}",
+          "value": "{{row.size|bytes}}"
+        },
+        {
+          "type": "list",
+          "items": "demo.builds",
+          "item": {
+            "type": "row",
+            "justify": "between",
+            "children": [
+              {"type":"text","text":"{{row.rank}}. {{row.name}}"},
+              {
+                "type": "badge",
+                "text": "{{row.status}}",
+                "tone": {"path":"row.status","map":{"passed":"ok","failed":"bad"},"else":"warn"}
+              }
+            ]
+          }
+        },
+        {"type":"list","items":"demo.none","title":"{{row.name}}","empty":"No builds yet"}
+      ]
+    }
+  },
+  "data": {
+    "demo": {
+      "builds": [
+        {"id":"b1","rank":1,"name":"android","status":"passed","note":"main · 3 artefacts","ms":252000},
+        {"id":"b2","rank":2,"name":"web","status":"failed","note":"test-shell failed","ms":61000},
+        {"id":"b3","rank":3,"name":"pc","status":"running","note":"linking","ms":3840000}
+      ],
+      "files": [{"path":"src/widget-native.js","size":48231},{"path":"docs/build/redesign-6.md","size":120034}],
+      "none": []
+    }
+  }
+}

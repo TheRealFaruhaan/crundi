@@ -1,0 +1,157 @@
+{
+  "$comment": "Worked example 4 (4.2), the seed \"Server\": a dashboard with a sidebar. Wide in the tab: sidebar 280 and four metrics in a row; a cell of 560: stacked, the hosts first, the metrics still four in a row; the phone: metrics two by two, the table a list.",
+  "now": "2026-12-19T12:00:00Z",
+  "manifest": {
+    "title": "Server",
+    "slot": "tab",
+    "icon": "server",
+    "sources": {"stats":{"kind":"crundi","what":"stats"},"fleet":{"kind":"push"}},
+    "state": {"host":"web-1","tab":0},
+    "meta": "{{stats.cpu.pct|pct}}",
+    "view": {
+      "type": "split",
+      "sidebarWidth": {"wide":280,"medium":240},
+      "sidebarAt": "first",
+      "sidebar": [
+        {
+          "type": "list",
+          "items": "fleet.hosts",
+          "key": "id",
+          "title": "{{row.name}}",
+          "sub": "{{row.note}}",
+          "value": "{{row.cpu|pct}}",
+          "dot": {"path":"row.status","map":{"ok":"ok","warn":"warn","bad":"bad"}},
+          "selected": {"path":"row.id","eq":"{{state.host}}"},
+          "action": {"kind":"set","key":"state.host","value":"{{row.id}}"}
+        }
+      ],
+      "main": [
+        {
+          "type": "stack",
+          "gap": 16,
+          "children": [
+            {
+              "type": "grid",
+              "columns": {"wide":4,"medium":4,"narrow":2},
+              "gap": 12,
+              "children": [
+                {
+                  "type": "metric",
+                  "label": "CPU",
+                  "value": "stats.cpu.pct",
+                  "format": "pct",
+                  "spark": {"values":"stats.history.cpu"},
+                  "icon": "cpu"
+                },
+                {
+                  "type": "metric",
+                  "label": "Memory",
+                  "value": "stats.mem.pct",
+                  "format": "pct",
+                  "sub": "{{stats.mem.used|bytes}} of {{stats.mem.total|bytes}}",
+                  "spark": {"values":"stats.history.mem"}
+                },
+                {
+                  "type": "metric",
+                  "label": "Disk",
+                  "value": "stats.disk.pct",
+                  "format": "pct",
+                  "sub": "{{stats.disk.used|bytes}} of {{stats.disk.total|bytes}}",
+                  "icon": "hard-drive"
+                },
+                {"type":"metric","label":"Network in","value":"stats.net.rxPerSec","format":"bytes","sub":"a second"}
+              ]
+            },
+            {
+              "type": "tabs",
+              "selected": "state.tab",
+              "items": [
+                {
+                  "label": "CPU",
+                  "icon": "cpu",
+                  "view": [
+                    {
+                      "type": "chart",
+                      "kind": "line",
+                      "series": [{"name":"CPU","values":"stats.history.cpu"}],
+                      "format": "pct",
+                      "yMin": 0,
+                      "yMax": 100,
+                      "lastPoint": true
+                    }
+                  ]
+                },
+                {
+                  "label": "Memory",
+                  "icon": "layers",
+                  "view": [
+                    {
+                      "type": "chart",
+                      "kind": "area",
+                      "series": [{"name":"Memory","values":"stats.history.mem"}],
+                      "format": "pct",
+                      "yMin": 0,
+                      "yMax": 100
+                    }
+                  ]
+                },
+                {
+                  "label": "Disk",
+                  "icon": "hard-drive",
+                  "view": [{"type":"progress","kind":"bar","label":"Used","value":"stats.disk.pct","size":"lg"}]
+                }
+              ]
+            },
+            {
+              "type": "section",
+              "title": "Top processes",
+              "meta": "{{fleet.procs.length}}",
+              "children": [
+                {
+                  "type": "table",
+                  "id": "procs",
+                  "items": "fleet.procs",
+                  "key": "pid",
+                  "sortable": true,
+                  "sort": {"by":"cpu","order":"desc"},
+                  "narrowAs": "list",
+                  "columns": [
+                    {"key":"name","label":"Process"},
+                    {"key":"pid","label":"PID","align":"end"},
+                    {"key":"cpu","label":"CPU","align":"end","format":"pct1"},
+                    {"key":"mem","label":"Memory","align":"end","format":"bytes"},
+                    {"key":"user","label":"User","narrow":false}
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "data": {
+    "stats": {
+      "cpu": {"pct":34,"cores":[30,41,28,37]},
+      "mem": {"pct":61,"used":8589934592,"total":14073748835},
+      "disk": {"pct":72,"used":345000000000,"total":479000000000},
+      "net": {"rxPerSec":482113,"txPerSec":120334},
+      "load": [1.2,0.9,0.8],
+      "history": {"cpu":[12,18,15,22,30,26,34],"mem":[55,58,60,61,59,62,61]}
+    },
+    "fleet": {
+      "hosts": [
+        {"id":"web-1","name":"web-1","status":"ok","cpu":34,"mem":61,"note":"eu-west"},
+        {"id":"web-2","name":"web-2","status":"warn","cpu":82,"mem":74,"note":"eu-west"},
+        {"id":"db-1","name":"db-1","status":"bad","cpu":97,"mem":88,"note":"us-east"}
+      ],
+      "procs": [
+        {"pid":1201,"user":"app","name":"node","cpu":12.4,"mem":412000000},
+        {"pid":4410,"user":"sam","name":"chrome","cpu":22.9,"mem":1650000000},
+        {"pid":9001,"user":"build","name":"cargo","cpu":88.2,"mem":2300000000},
+        {"pid":88,"user":"postgres","name":"postgres","cpu":3.1,"mem":980000000}
+      ]
+    }
+  },
+  "widths": {"tab":1440,"cell":560,"phone":390}
+}

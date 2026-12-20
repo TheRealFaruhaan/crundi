@@ -15,6 +15,7 @@
  *              store.json      the widget's own key/value store
  *              events.json     things the person did, waiting for Claude
  *              versions/N.json a copy of the source at each change
+ *              files/          what a native widget captured or was given (uploads)
  *
  * A project with no folder (or the global scope) keeps its source under STATE
  * in src/ instead. One folder per widget and write-then-rename throughout: the
@@ -25,13 +26,14 @@
  * workbench cell; a third meaning for either would make the code unsearchable.
  */
 
-import { join, resolve as resolvePath, sep, dirname } from 'node:path';
+import { join, resolve as resolvePath, sep, dirname, basename } from 'node:path';
 import {
   existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, readdirSync,
-  rmSync, statSync, lstatSync, realpathSync, cpSync, copyFileSync,
+  rmSync, statSync, lstatSync, realpathSync, readlinkSync, cpSync, copyFileSync,
 } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
 import { config } from './config.js';
+import { NATIVE_WIDGETS } from './widget-native-flag.js';
 import { getProject } from './project-store.js';
 
 export const SLOTS = ['dock', 'cell', 'tab', 'inline', 'chip'];
@@ -51,6 +53,10 @@ export const LIMITS = {
   faults: 20,
   versions: 20,
   perProject: 40,
+  file: 20 * 1024 * 1024,      // one upload (a photo, a drawing, a recording, a picked file)
+  video: 60 * 1024 * 1024,     // one recorded video
+  files: 200 * 1024 * 1024,    // everything one widget keeps in files/
+  serve: 200 * 1024 * 1024,    // the largest file GET /api/widgets/file hands out
 };
 
 const validId = (id) => /^[a-z0-9][a-z0-9-]{0,39}$/.test(String(id || ''));
@@ -361,26 +367,41 @@ function insideRoot(root, target) {
  * long way (".crundi/widgets/<id>/state.json"). That folder has moved, so the
  * path is followed to where the folder is now.
  */
+/**
+ * Where a path really leads, whether or not it exists yet: the real path of its nearest existing folder, then the
+ * parts still to be made, and a link (a dangling one too) followed to where it points. A target that does not exist
+ * is never judged by its spelling, so a linked parent folder or a dangling link cannot carry a write out of the
+ * project. null for a loop of links.
+ */
+export function realPathOf(abs) {
+  let p = abs;
+  for (let hops = 0; hops < 40; hops++) {
+    try { return realpathSync(p); } catch { /* not there (yet), or a link to nowhere */ }
+    let st = null; try { st = lstatSync(p); } catch { /* nothing at all by that name */ }
+    if (st && st.isSymbolicLink()) { let to; try { to = readlinkSync(p); } catch { return null; } p = resolvePath(dirname(p), to); continue; }
+    const parent = dirname(p);
+    if (parent === p) return p;
+    const realParent = realPathOf(parent);
+    return realParent === null ? null : join(realParent, basename(p));
+  }
+  return null;
+}
+
 export function resolveDataPath(alias, p, id) {
   const root = dataRoot(alias, id);
   const raw = String(p || '');
   if (!raw) return { ok: false, error: 'Missing path' };
   const own = id ? sourceDir(alias, id) : '';
-  if (own && (raw.startsWith('./') || raw.startsWith('.\\'))) {
-    const abs = resolvePath(own, raw);
-    let real = abs; try { real = realpathSync(abs); } catch { /* not there yet */ }
-    let realOwn = own; try { realOwn = realpathSync(own); } catch { /* keep */ }
-    // "./../../etc" is not the widget's folder any more; judge it like any other path.
-    if (insideRoot(realOwn, real)) return { ok: true, path: real, inProject: true, own: true };
-  }
-  let abs = raw.startsWith('~/') ? join(process.env.HOME || '', raw.slice(2)) : raw;
-  abs = resolvePath(root || '/', abs);
-  if (own && root && projectKey(alias) === GLOBAL) {
+  // "./x" is in the widget's own folder; where it really leads (a link out, "./../..") is judged like any path.
+  const fromOwn = !!own && (raw.startsWith('./') || raw.startsWith('.\\'));
+  let abs = fromOwn ? resolvePath(own, raw) : raw.startsWith('~/') ? join(process.env.HOME || '', raw.slice(2)) : raw;
+  if (!fromOwn) abs = resolvePath(root || '/', abs);
+  if (!fromOwn && own && root && projectKey(alias) === GLOBAL) {
     const was = join(root, '.crundi', 'widgets', id);
     if (insideRoot(was, abs)) abs = join(own, abs.slice(was.length));
   }
-  let real = abs;
-  try { real = realpathSync(abs); } catch { /* not there yet: judge the spelling */ }
+  const real = realPathOf(abs);
+  if (real === null) return { ok: false, error: `${raw} is a loop of links` };
   let realRoot_ = root;
   try { if (root) realRoot_ = realpathSync(root); } catch { /* keep */ }
   let realOwn = own; try { if (own) realOwn = realpathSync(own); } catch { /* keep */ }
@@ -408,6 +429,9 @@ export function privileged(alias, manifest, id) {
   for (const name of Object.keys(actions).sort()) {
     const a = actions[name] || {};
     if (a.kind === 'command') out.push({ what: 'action: command', name, detail: String(a.run || '') });
+    // The write kinds (native widgets, and crundi.action): asked for once, as a command is.
+    else if (NATIVE_WIDGETS && a.kind === 'sqlite') out.push({ what: 'action: write to a database', name, detail: String(a.path || '') + ': ' + String(a.sql || '') });
+    else if (NATIVE_WIDGETS && a.kind === 'file') out.push({ what: 'action: write a file', name, detail: String(a.path || '') + ' (' + String(a.write || '') + (a.key ? ' ' + String(a.key) : '') + ')' });
     else if (a.kind === 'tool') out.push({ what: 'action: tool', name, detail: String(a.tool || '') + ' ' + JSON.stringify(a.args || {}) });
     else if (a.kind === 'prompt') out.push({ what: 'action: message to the chat', name, detail: String(a.text || '') });
   }
@@ -422,10 +446,37 @@ export function grantHashOf(items) {
   return createHash('sha256').update(JSON.stringify(items)).digest('hex').slice(0, 24);
 }
 
-/** { needed, granted, items } for a widget as its manifest stands now. */
+/**
+ * The grant's hash: privileged()'s list (so a widget approved before keeps its approval), and for a file write
+ * action what it writes too (its line, fixed value and key), so changing what is written asks again.
+ */
+export function grantHashFor(alias, manifest, id) {
+  const actions = (manifest && manifest.actions) || {};
+  return grantHashOf(privileged(alias, manifest, id).map((it) => {
+    const a = it.what === 'action: write a file' && Object.prototype.hasOwnProperty.call(actions, it.name) ? actions[it.name] : null;
+    return a ? { ...it, writes: { line: a.line ?? null, value: a.value ?? null, key: a.key ?? null } } : it;
+  }));
+}
+
+/** What the approval line says for each item: a sentence, the detail beside it in mono (UAT 6b F132). */
+const SAY = {
+  command: 'Runs a command', fetch: 'Fetches a web address',
+  'file outside the project': 'Reads a file outside the project', 'database outside the project': 'Reads a database outside the project',
+  'action: command': 'Runs a command', 'action: write to a database': 'Writes to a database', 'action: write a file': 'Writes to a file',
+  'action: tool': 'Uses a Crundi tool', 'action: message to the chat': 'Sends a message to the chat', 'send any message to the chat': 'Sends any message to the chat',
+};
+function sayItem(it) {
+  const what = SAY[it.what] || it.what;
+  // A file write shows the file; how it writes is in widget.json.
+  const detail = it.what === 'action: write a file' ? it.detail.replace(/ \([^()]*\)$/, '') : it.detail;
+  return { ...it, what, detail };
+}
+
+/** { needed, granted, items } for a widget as its manifest stands now (with native widgets off, items as before 6b). */
 export function grantState(alias, id, manifest) {
-  const items = privileged(alias, manifest, id);
-  const hash = grantHashOf(items);
+  const listed = privileged(alias, manifest, id);
+  const items = NATIVE_WIDGETS ? listed.map(sayItem) : listed;
+  const hash = grantHashFor(alias, manifest, id);
   const meta = readMeta(alias, id);
   return { items, hash, needed: !!hash, granted: !hash || (!!meta && meta.grantHash === hash) };
 }
@@ -435,7 +486,7 @@ export function grant(alias, id, hash) {
   if (!meta) return { ok: false, error: 'No such widget' };
   const m = readManifest(alias, id);
   if (!m.ok) return m;
-  const want = grantHashOf(privileged(alias, m.manifest, id));
+  const want = grantHashFor(alias, m.manifest, id);
   // The page approves what it was SHOWN. If the manifest moved on since, the
   // approval is for something else and must not carry over.
   if (hash !== want) return { ok: false, error: 'The widget changed since this was shown. Review it again.', stale: true };
@@ -459,11 +510,50 @@ function cleanTitle(t, fallback) {
   return String(t == null ? '' : t).replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 80) || fallback;
 }
 
+/** The formats a value in text may name (the design system's "Values in text"). */
+export const VALUE_FORMATS = ['num', 'int', 'compact', 'pct', 'pct1', 'money', 'bytes', 'duration', 'clock', 'ago', 'time', 'date', 'datetime'];
+const TONES = ['ok', 'warn', 'bad', 'info', 'default', 'muted'];
+
+/**
+ * The chip's value: { source, path, label }, and optionally tone { path, map }
+ * naming the chip's dot from a value ({ "failed": "bad", "running": "warn" },
+ * and "else" for any other value), as the design system's tones from data.
+ */
+export function cleanChip(chip) {
+  if (!chip || typeof chip !== 'object') return null;
+  const out = { source: String(chip.source || '').slice(0, 40), path: String(chip.path || '').slice(0, 120), label: String(chip.label || '').slice(0, 40) };
+  const t = chip.tone;
+  if (t && typeof t === 'object' && t.map && typeof t.map === 'object') {
+    const map = {};
+    for (const [k, v] of Object.entries(t.map).slice(0, 20)) if (TONES.includes(v)) map[String(k).slice(0, 40)] = v;
+    if (Object.keys(map).length) {
+      out.tone = { path: String(t.path || '').slice(0, 120), map };
+      if (TONES.includes(t.else)) out.tone.else = t.else;
+    }
+  }
+  return out;
+}
+
+/**
+ * The meta beside the widget's title ("3 of 4"): a template string
+ * ("{{task.done}} of {{task.total}}", 200 characters at most) or
+ * { source, path, format }. Anything else is no meta.
+ */
+export function cleanMetaField(m) {
+  if (typeof m === 'string') { const t = m.replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 200); return t || null; }
+  if (!m || typeof m !== 'object' || Array.isArray(m)) return null;
+  const source = String(m.source || '').replace(/[\u0000-\u001f]/g, '').slice(0, 40);
+  if (!source) return null;
+  const out = { source, path: String(m.path || '').replace(/[\u0000-\u001f]/g, '').slice(0, 120) };
+  if (VALUE_FORMATS.includes(m.format)) out.format = m.format;
+  return out;
+}
+
 /**
  * Create or update a widget's record. `placement` is Claude's request; what
  * the person did to it afterwards (meta.user) is kept and wins on screen.
  */
-export function upsert(alias, id, { title, icon, slot, chat, beside, lifecycle, size, chip } = {}) {
+export function upsert(alias, id, { title, icon, slot, chat, beside, lifecycle, size, chip, meta: metaField } = {}) {
   if (!validId(id)) return { ok: false, error: 'Widget id must be lowercase letters, digits and dashes (max 40), e.g. "build-status"' };
   let meta = readMeta(alias, id);
   const created = !meta;
@@ -487,7 +577,8 @@ export function upsert(alias, id, { title, icon, slot, chat, beside, lifecycle, 
     meta.size = {};
     for (const k of ['w', 'h']) { const n = Number(size[k]); if (Number.isFinite(n) && n > 0) meta.size[k] = Math.min(4000, Math.round(n)); }
   }
-  if (chip !== undefined) meta.chip = chip && typeof chip === 'object' ? { source: String(chip.source || '').slice(0, 40), path: String(chip.path || '').slice(0, 120), label: String(chip.label || '').slice(0, 40) } : null;
+  if (chip !== undefined) meta.chip = cleanChip(chip);
+  if (metaField !== undefined) meta.meta = cleanMetaField(metaField);
   // Opening it again brings it back, unless the person closed it themselves.
   if (meta.state !== 'open') { meta.state = 'open'; if (meta.user) delete meta.user.closed; }
   writeMeta(alias, meta);
@@ -595,7 +686,7 @@ export function moveScope(from, id, to) {
   try { rmSync(oldState, { recursive: true, force: true }); } catch { /* a stray copy is harmless */ }
   // Going global, the widget's folder in the project is LEFT where it is: it
   // is a copy now, no longer read, and deleting somebody's files out of their
-  // project because a panel was promoted is not ours to do. Coming back, the
+  // project because a widget was promoted is not ours to do. Coming back, the
   // global folder was copied over it above, so it is current again.
   const left = toKey === GLOBAL && oldSrc !== join(oldState, 'src') && existsSync(oldSrc) ? oldSrc : '';
   return { ok: true, widget: moved, left, inPlace };
@@ -649,15 +740,227 @@ function storeFile(alias, id) { return join(stateDir(alias, id), 'store.json'); 
 
 export function storeAll(alias, id) { return readJson(storeFile(alias, id), {}); }
 
-export function storeSet(alias, id, key, value) {
+export function storeSet(alias, id, key, value) { const r = storeSetMany(alias, id, [[key, value]]); return r.ok ? { ok: true } : r; }
+
+/**
+ * Sets several keys at once (null or undefined removes one), written once: all or none when the store would be
+ * over its limit. A capture the person removed (no key names it any more) goes from files/ once nothing else names
+ * it, judged after every key is set, so a capture moved from one key to another stays.
+ */
+export function storeSetMany(alias, id, entries) {
   if (!readMeta(alias, id)) return { ok: false, error: 'No such widget' };
-  const k = String(key || '').slice(0, 80);
-  if (!k) return { ok: false, error: 'Missing key' };
   const all = storeAll(alias, id);
-  if (value === undefined || value === null) delete all[k]; else all[k] = value;
+  const before = new Set();
+  const keys = [];
+  for (const [key, value] of entries) {
+    const k = String(key || '').slice(0, 80);
+    if (!k) return { ok: false, error: 'Missing key' };
+    fileRefsIn(all[k], before);
+    if (value === undefined || value === null) delete all[k]; else all[k] = value;
+    keys.push(k);
+  }
   if (JSON.stringify(all).length > LIMITS.store) return { ok: false, error: `The widget's store is full (${LIMITS.store / 1024} KB)` };
   writeJson(storeFile(alias, id), all);
+  if (before.size) dropUnnamedFiles(alias, id, before);
+  return { ok: true, keys };
+}
+
+// ─── The files a widget keeps (native captures and uploads; docs/build/redesign-6.md 4.7, D11, D12) ───
+//
+// <dataDir>/widgets/<project>/<id>/files/, beside the store: deleted with the widget (remove() takes the
+// whole state folder) and copied with it by moveScope (which copies the state folder). Never the project's
+// crundi_attachments: the project folder is the person's, and these belong to the widget.
+
+/** The widget's files/ folder (it may not exist yet). */
+export function filesDirOf(alias, id) { return join(stateDir(alias, id), 'files'); }
+function filesIndexFile(alias, id) { return join(stateDir(alias, id), 'files.json'); }
+
+/**
+ * A file's safe name, the one rule of the server, the web and Android (docs/design-system.md "A file's safe name",
+ * held by scripts/fixtures/native-widgets/safe-names.json): letters and digits of any script, '.', '-' and '_' stay,
+ * anything else (a separator, ':', a space) becomes '_'; at most 80 UTF-16 units, cut before the last extension
+ * (16 or fewer long, not the first character) so it stays; empty or only dots is 'file'. No separator survives, and
+ * '..' alone is 'file', so the name never leaves files/.
+ */
+export function safeFileName(name) {
+  let n = String(name == null || name === '' ? 'file' : name).replace(/[^\p{L}\p{N}._-]/gu, '_');
+  if (n.length > 80) {
+    const dot = n.lastIndexOf('.');
+    const ext = dot > 0 && n.length - dot <= 16 ? n.slice(dot) : '';
+    n = n.slice(0, 80 - ext.length) + ext;
+  }
+  return /^\.*$/.test(n) ? 'file' : n;
+}
+
+/**
+ * The name a kept file has on disk: "<ts>-[<n>-]<safe name>". Windows drops a trailing dot from a file's name, so the
+ * disk name has none (the kept name, in files.json, is the safe name as it is); a name of any script is cut, before its
+ * extension, to the 255 bytes a Linux or macOS folder takes.
+ */
+function diskName(prefix, safe) {
+  let s = safe.replace(/\.+$/, '') || 'file';
+  const dot = s.lastIndexOf('.');
+  const ext = dot > 0 ? s.slice(dot) : '';
+  let stem = ext ? s.slice(0, dot) : s;
+  while (stem.length > 1 && Buffer.byteLength(prefix + stem + ext) > 255) stem = Array.from(stem).slice(0, -1).join('');
+  return prefix + stem + ext;
+}
+
+const FILE_MIME = {
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp',
+  '.svg': 'image/svg+xml', '.bmp': 'image/bmp', '.ico': 'image/x-icon', '.avif': 'image/avif',
+  '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.ogg': 'audio/ogg', '.oga': 'audio/ogg', '.opus': 'audio/ogg', '.wav': 'audio/wav', '.flac': 'audio/flac',
+  '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm', '.mkv': 'video/x-matroska',
+  '.pdf': 'application/pdf', '.json': 'application/json', '.jsonl': 'application/x-ndjson', '.csv': 'text/csv', '.tsv': 'text/tab-separated-values',
+  '.txt': 'text/plain', '.log': 'text/plain', '.md': 'text/markdown', '.html': 'text/html', '.htm': 'text/html', '.xml': 'application/xml',
+  '.zip': 'application/zip', '.gz': 'application/gzip', '.tar': 'application/x-tar', '.db': 'application/vnd.sqlite3', '.sqlite': 'application/vnd.sqlite3',
+};
+/** The MIME type a file's name suggests (application/octet-stream when it says nothing). */
+export function mimeOfName(name) {
+  const n = String(name || '').toLowerCase();
+  const dot = n.lastIndexOf('.');
+  return (dot >= 0 && FILE_MIME[n.slice(dot)]) || 'application/octet-stream';
+}
+const cleanMime = (m) => (/^[a-z0-9][a-z0-9!#$&^_.+-]{0,63}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,63}(;[ \w=.+-]{0,80})?$/i.test(String(m || '')) ? String(m).toLowerCase() : '');
+const REF_RE = /^files\/[^/\\]{1,120}$/;
+/** The display name of a stored file: its name without the time it was kept. */
+const shownName = (stored) => stored.replace(/^\d{10,16}-(?:\d{1,4}-)?/, '') || stored;
+
+/** Every files/… ref a value names (a capture is { ref, name, size, mime, at }; a list holds several). */
+export function fileRefsIn(value, out = new Set()) {
+  // Every ref at any depth and in any list, as far as the store itself goes (it is bounded by LIMITS.store, the
+  // events by LIMITS.events): a narrower scan than the store allows would miss a ref and delete a named file.
+  // Walked with a stack, so a deeply nested value cannot overflow the call stack.
+  const todo = [value];
+  while (todo.length) {
+    const v = todo.pop();
+    if (v === null || v === undefined) continue;
+    if (typeof v === 'string') { if (REF_RE.test(v)) out.add(v); continue; }
+    if (Array.isArray(v)) { for (const x of v) todo.push(x); continue; }
+    if (typeof v === 'object') for (const x of Object.values(v)) todo.push(x);
+  }
+  return out;
+}
+
+function filesIndex(alias, id) { const x = readJson(filesIndexFile(alias, id), {}); return x && typeof x === 'object' && !Array.isArray(x) ? x : {}; }
+
+/** What the widget keeps in files/: [{ ref, name, size, mime, at, path }], oldest first. */
+export function listFiles(alias, id) {
+  const dir = filesDirOf(alias, id);
+  let names = [];
+  try { names = readdirSync(dir); } catch { return []; }
+  const idx = filesIndex(alias, id);
+  const out = [];
+  for (const n of names) {
+    if (n.startsWith('.') || n.endsWith('.tmp')) continue;
+    let st; try { st = lstatSync(join(dir, n)); } catch { continue; }
+    if (!st.isFile()) continue;
+    const ref = 'files/' + n;
+    const known = idx[ref] || {};
+    out.push({ ref, name: known.name || shownName(n), size: st.size, mime: known.mime || mimeOfName(n), at: known.at || Math.round(st.mtimeMs), path: join(dir, n) });
+  }
+  return out.sort((a, b) => a.at - b.at || (a.ref < b.ref ? -1 : 1));
+}
+
+/** Bytes in files/ now. */
+export function filesBytes(alias, id) { return listFiles(alias, id).reduce((n, f) => n + f.size, 0); }
+
+/**
+ * Keep an upload (a photo, a drawing, a recording, a picked file) in files/.
+ * Limits: 20 MB a file, 60 MB a video, 200 MB a widget. The errors are the
+ * reason only ("it is larger than 20 MB"): the client says "Could not upload <name>: <reason>".
+ * @returns {{ok:true, file:{ref,name,size,mime,at,path}} | {ok:false, error:string, status?:number}}
+ */
+export function saveUpload(alias, id, { name, mime, data } = {}) {
+  if (!readMeta(alias, id)) return { ok: false, error: 'No such widget', status: 404 };
+  // base64 checked before it is decoded (Buffer.from skips what is not base64, which would keep a damaged file).
+  let buf;
+  if (Buffer.isBuffer(data)) buf = data;
+  else {
+    let b64 = String(data == null ? '' : data);
+    const B64 = /^[A-Za-z0-9+/]*={0,2}$/;
+    if (!B64.test(b64)) b64 = b64.replace(/\s+/g, ''); // (wrapped base64; the clients send it unwrapped)
+    if (b64.length % 4 === 1 || !B64.test(b64)) return { ok: false, error: 'the file did not arrive whole', status: 400 };
+    buf = Buffer.from(b64, 'base64');
+  }
+  if (!buf.length) return { ok: false, error: 'the file is empty', status: 400 };
+  const safe = safeFileName(name);
+  const type = cleanMime(mime) || mimeOfName(safe);
+  const max = type.startsWith('video/') ? LIMITS.video : LIMITS.file;
+  if (buf.length > max) return { ok: false, error: `it is larger than ${max / 1048576} MB`, status: 413 };
+  // (From here to the rename nothing waits, so two uploads cannot both pass this check: Node runs one at a time.)
+  if (filesBytes(alias, id) + buf.length > LIMITS.files) return { ok: false, error: `This widget keeps ${LIMITS.files / 1048576} MB of files at most. Remove some first.`, status: 413, full: true };
+  const dir = filesDirOf(alias, id);
+  ensureDir(dir);
+  const at = Date.now();
+  let stored = diskName(at + '-', safe);
+  for (let n = 1; existsSync(join(dir, stored)); n++) stored = diskName(at + '-' + n + '-', safe);
+  const file = join(dir, stored);
+  const tmp = join(dir, '.' + randomBytes(4).toString('hex') + '.tmp');
+  writeFileSync(tmp, buf, { mode: 0o600 });
+  renameSync(tmp, file);
+  const ref = 'files/' + stored;
+  const idx = filesIndex(alias, id);
+  idx[ref] = { name: safe, mime: type, at };
+  // (The index only names; a file the folder no longer has drops out of it here.)
+  for (const k of Object.keys(idx)) if (k !== ref && !existsSync(join(dir, k.slice(6)))) delete idx[k];
+  try { writeJson(filesIndexFile(alias, id), idx); } catch { /* the name and type are guessed from the file then */ }
+  return { ok: true, file: { ref, name: safe, size: buf.length, mime: type, at, path: file } };
+}
+
+/** Delete one kept file by its ref ("files/<stored name>"). */
+export function removeFile(alias, id, ref) {
+  const r = String(ref || '');
+  if (!REF_RE.test(r) || r.slice(6).startsWith('.')) return { ok: false, error: 'Bad file' };
+  const f = join(filesDirOf(alias, id), r.slice(6));
+  try { if (!lstatSync(f).isFile()) return { ok: false, error: 'Bad file' }; rmSync(f, { force: true }); }
+  catch { return { ok: false, error: 'No such file' }; }
+  const idx = filesIndex(alias, id);
+  if (idx[r]) { delete idx[r]; try { writeJson(filesIndexFile(alias, id), idx); } catch { /* harmless */ } }
   return { ok: true };
+}
+
+/** Delete those of `refs` that neither the store nor a waiting event names any more. */
+function dropUnnamedFiles(alias, id, refs) {
+  const named = fileRefsIn(storeAll(alias, id));
+  fileRefsIn(readJson(eventsFile(alias, id), []), named);
+  for (const r of refs) if (!named.has(r)) removeFile(alias, id, r);
+}
+
+/**
+ * A file a widget's data names, for GET /api/widgets/file (D12): "./x" (the
+ * widget's own folder), "files/x" (what it keeps) or project-relative ("data/out.csv",
+ * its home project for a global widget). Nothing outside those three, whatever the
+ * owner granted: no absolute path, no "..", no link out, no folder, at most 200 MB.
+ * A refusal has the status and the words a person may see (`error`) and the
+ * reason for the server's log (`reason`).
+ */
+export function resolveWidgetFile(alias, id, p) {
+  const no = (reason) => ({ ok: false, status: 404, error: 'Not found', reason });
+  const raw = String(p == null ? '' : p).trim();
+  if (!raw || raw.length > 1024 || /[\u0000-\u001f]/.test(raw)) return no('no usable path');
+  const s = raw.replace(/\\/g, '/');
+  if (s.startsWith('/') || /^[A-Za-z]:/.test(s) || s.startsWith('~')) return no('an absolute path: ' + raw);
+  const parts = s.split('/');
+  if (parts.includes('..')) return no('a path that climbs out with "..": ' + raw);
+  let base, rest;
+  if (parts[0] === '.') { base = sourceDir(alias, id); rest = parts.slice(1); }
+  else if (parts[0] === 'files') { base = filesDirOf(alias, id); rest = parts.slice(1); }
+  else { base = dataRoot(alias, id); rest = parts; }
+  rest = rest.filter((x) => x && x !== '.');
+  if (!base) return no('the widget has no project folder for ' + raw);
+  if (!rest.length) return no('a folder: ' + raw);
+  let realBase, real;
+  try { realBase = realpathSync(base); } catch { return { ok: false, status: 404, error: 'the file is no longer there', reason: 'no folder ' + base }; }
+  try { real = realpathSync(join(base, ...rest)); } catch { return { ok: false, status: 404, error: 'the file is no longer there', reason: 'missing ' + raw }; }
+  if (!insideRoot(realBase, real)) return no('outside the widget\'s folder, its files and its project (a link out?): ' + raw + ' -> ' + real);
+  let st; try { st = statSync(real); } catch { return { ok: false, status: 404, error: 'the file is no longer there', reason: 'missing ' + raw }; }
+  if (!st.isFile()) return no('not a file (a folder?): ' + raw);
+  if (st.size > LIMITS.serve) return { ok: false, status: 413, error: `it is larger than ${LIMITS.serve / 1048576} MB`, reason: 'too large: ' + raw };
+  const stored = real.split(/[\\/]/).pop();
+  const fromFiles = parts[0] === 'files';
+  const known = fromFiles ? filesIndex(alias, id)['files/' + stored] || {} : {};
+  return { ok: true, path: real, size: st.size, mtime: st.mtimeMs, name: known.name || (fromFiles ? shownName(stored) : stored), mime: known.mime || mimeOfName(stored) };
 }
 
 // ─── Events for Claude, and faults ───

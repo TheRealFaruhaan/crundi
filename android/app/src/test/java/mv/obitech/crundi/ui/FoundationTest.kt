@@ -52,6 +52,14 @@ class FoundationTest {
         assertNull(DeepLinks.route("//evil.example/chat/x"))
         assertNull(DeepLinks.route("https://evil.example/chat/x"))
         assertNull(DeepLinks.route("/chat/../x"))
+        // "/?widget=<id>[&project=]": the Widgets tab at that widget (the compact page's openMain).
+        assertEquals(Area.Panels.key, DeepLinks.route("/?widget=build-board&project=crundi"))
+        assertEquals(mv.obitech.crundi.ui.panels.WidgetAsk("build-board", "crundi"), DeepLinks.widget("/?widget=build-board&project=crundi"))
+        assertEquals(mv.obitech.crundi.ui.panels.WidgetAsk("build-board", "my proj"), DeepLinks.widget("/?project=my%20proj&widget=build-board"))
+        assertEquals(mv.obitech.crundi.ui.panels.WidgetAsk("board"), DeepLinks.widget("/?widget=board"))
+        assertNull(DeepLinks.widget("/?widget=../x"))
+        assertNull(DeepLinks.widget("/?tab=services"))
+        assertNull(DeepLinks.widget("//evil.example/?widget=x"))
         assertNull(Routes.areaOf(Routes.chat("x")))  // one chat full screen: not a tab, no chrome
         assertTrue(Routes.isAreaRoot("files")); assertTrue(Routes.isAreaRoot("workbench")); assertTrue(!Routes.isAreaRoot("usage"))
         assertTrue(!Routes.isAreaRoot("files/view"))

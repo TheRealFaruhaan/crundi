@@ -70,7 +70,7 @@ class CrundiClient(val transport: Transport, scope: CoroutineScope = CoroutineSc
     val backup = BackupApi(rpc)
     /** The Claude skills on the server (Settings > Skills). */
     val skills = SkillsApi(rpc)
-    /** Panels (widgets): list, frame documents, data, calls from frames. See api.md "Panels". */
+    /** Widgets: their list, frame documents, data, and the calls their frames make (/api/widgets). */
     val widgets = WidgetsApi(rpc)
     /** The server's own browsers (Browsers tab list). */
     val browsers = BrowsersApi(rpc)

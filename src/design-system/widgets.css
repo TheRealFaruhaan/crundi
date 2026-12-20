@@ -1,0 +1,279 @@
+/* Widget frames (docs/design-system.md, Patterns: Widgets, Slot frames; docs/build/redesign-6.md 1.2).
+ *
+ * The host draws the frame, the same for both formats; the widget draws only its body (a complex widget's
+ * sandboxed frame, wf-frame, or a native widget's wv-root). Every selector starts with .wf-, so the sheet is inert
+ * on a page that does not use it; the frames sit inside the design system's scope (class "ds"), so they read only
+ * the new names. The workbench carries it after CHAT_CSS, the compact chat page after its chat CSS, and
+ * widget_render's harness draws its frames from it (no copy of the look anywhere).
+ *
+ * Nothing here loops: a frame appears and stays still. The media cards of show_* keep their wg- classes (they
+ * are not widgets).
+ */
+
+/* ─── A chat body that holds a dock ────────────────────────────────────── */
+/* The chat's body becomes a column: the dock (wf-dock) first, the messages under it. The dock is a column of cards,
+   inset 8, at most 44% of the body, then it scrolls, a hairline under it. In a chat panel 900 or wider it is a column beside the messages:
+   400, 42% at most, a lone card filling its height. */
+
+.wf-docked { display: flex; flex-direction: column; min-height: 0; }
+.wf-docked > .chat-mount { flex: 1 1 0; height: auto; min-width: 0; min-height: 0; }
+.wf-docked--side { flex-direction: row; }
+.wf-dock {
+  box-sizing: border-box; display: flex; flex-direction: column; flex: 0 0 auto; gap: var(--s-2); min-height: 0; max-height: 44%;
+  overflow-y: auto; overscroll-behavior: contain; padding: var(--s-2); border-bottom: 1px solid var(--line);
+}
+.wf-docked--side > .wf-dock { order: 2; flex: 0 0 min(400px, 42%); max-height: none; padding: var(--s-2) var(--s-2) var(--s-2) 0; border-bottom: 0; }
+
+/* ─── The card frame: dock, inline, the chip's popover ─────────────────── */
+
+.wf-card {
+  position: relative; box-sizing: border-box; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden;
+  border: 1px solid var(--line); border-radius: var(--r-card); background: var(--bg2); color: var(--t1);
+}
+/* Docked: a card of the dock's column, as tall as its content (the frame stops at the dock's share of the chat). */
+.wf-card--dock { flex: 0 0 auto; margin: 0; }
+/* A card waiting for approval goes first in the column, so its approval line shows (the frame is not moved: order). */
+.wf-card--dock.wf-card--wait { order: -1; }
+/* Beside the messages: a lone card takes the column's height. */
+.wf-card--side { max-height: none; }
+.wf-dock > .wf-card--side:only-child:not(.wf-collapsed) { flex: 1 1 auto; }
+.wf-dock > .wf-card--side:only-child:not(.wf-collapsed) > .wf-body > .wf-view { flex: 1 1 auto; }
+/* In the transcript: up to 460 wide, as tall as its content up to 460, then the widget scrolls inside its frame. */
+.wf-card--inline { width: 100%; max-width: 460px; margin: var(--s-2) 0 var(--s-05); }
+/* Under its tool row the card starts on the message text's left edge, not the row's 12 indent (the chat's
+   cc-tmedia), on the page and the compact page alike, as Android's. Its placeholder with it. */
+.wf-card--inline:is(.cc-tmedia > *) { width: calc(100% + var(--s-3)); margin-left: calc(var(--s-3) * -1); }
+/* The chip's popover: a floating card under the top bar, the menu's surface and the one shadow. */
+.wf-card--pop {
+  position: fixed; z-index: 951; top: calc(var(--shl-top, 44px) + var(--s-2)); right: var(--s-3);
+  width: min(440px, calc(100vw - 24px)); height: min(560px, calc(100dvh - var(--shl-top, 44px) - 24px));
+  border-color: var(--line-2); box-shadow: var(--shadow-float);
+}
+/* The same on the phone: a sheet with the card's header, the widget under it. */
+.wf-sheet { display: flex; flex-direction: column; padding-left: 0; padding-right: 0; overflow: hidden; }
+.wf-sheet > .wf-body { flex: none; height: min(68svh, 560px); }
+/* Its list step (as Android's): the top-bar widgets, each with its value, then All widgets; as tall as its rows. */
+.wf-card--pop.wf-pop--list { height: auto; max-height: min(560px, calc(100dvh - var(--shl-top, 44px) - 24px)); }
+/* Its rows' icons on the header's: 4 in, then the row's own 8. */
+.wf-pop__list { flex: 0 1 auto; gap: var(--s-05); overflow-y: auto; overscroll-behavior: contain; padding: 0 var(--s-1) var(--s-1); }
+.wf-sheet > .wf-pop__list.wf-body { height: auto; max-height: min(68svh, 560px); padding-bottom: calc(var(--s-2) + env(safe-area-inset-bottom)); }
+.wf-pop__list > .ds-row { flex: none; }
+/* In the phone's sheet the rows' icons are the sheet row's, 18 in --t2 (Android's too). */
+.wf-sheet > .wf-pop__list > .ds-row > .ic { width: 18px; height: 18px; color: var(--t2); }
+/* The header's 14 grid icon centred in a box as wide as the rows' icon column (13 in the popover, the sheet row's 18):
+   every icon centre on one line, and the title on the rows' names (design-system.md, The chip list's icons). */
+.wf-pop--list > .wf-head > .wf-head__ic { width: 13px; justify-content: center; align-items: center; }
+.wf-sheet.wf-pop--list > .wf-head > .wf-head__ic { width: 18px; }
+.wf-pop__list .ds-row__value > .ic { display: block; width: 13px; height: 13px; color: var(--t3); }
+/* Folded to its 36 header (a dock). */
+.wf-collapsed > .wf-body { display: none; }
+
+/* ─── The header: grid icon, title, meta, then row icon buttons ────────── */
+
+.wf-head {
+  box-sizing: border-box; display: flex; align-items: center; flex: none; gap: var(--s-2); height: 36px; min-width: 0;
+  margin: 0; padding: 0 var(--s-1) 0 var(--s-3); color: var(--t1);
+}
+.wf-head__ic { display: inline-flex; flex: none; width: 14px; height: 14px; color: var(--t3); }
+.wf-head__ic > .ic { width: 14px; height: 14px; }
+/* The title keeps its room; the meta gives way first when the header is short. */
+.wf-head__t {
+  flex: 0 1 auto; min-width: 0; margin: 0; padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  border: 0; background: none; color: var(--t1); font: 500 13px/1.5 var(--sans); text-align: left;
+}
+.wf-head__t:is(button) { cursor: pointer; border-radius: 4px; -webkit-appearance: none; appearance: none; -webkit-tap-highlight-color: transparent; }
+.wf-head__t:is(button):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.wf-head__meta {
+  flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: 400 12px/1.5 var(--mono); font-variant-numeric: tabular-nums; color: var(--t3);
+}
+/* An inline card whose widget is in a pane is its header only: its meta ("In a pane") is the state, so the title gives way. */
+.wf-card--inline.wf-collapsed .wf-head__meta { flex-shrink: 0; }
+.wf-head__tools { display: flex; align-items: center; flex: none; gap: var(--s-05); margin-left: auto; --ds-reach: 1px; }
+
+/* ─── The body ─────────────────────────────────────────────────────────── */
+
+.wf-body { position: relative; display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; min-height: 0; }
+/* What the host mounts in a body, a pane, the tab's stage or a chip: its alert lines, then the widget. */
+.wf-view { position: relative; display: flex; flex-direction: column; flex: 0 1 auto; min-width: 0; min-height: 0; }
+.wf-view--fill { flex: 1 1 auto; height: 100%; }
+.wf-view__alerts:empty { display: none; }
+/* A complex widget: its sandboxed frame, the width of the body; the kit pads inside it. Loading draws nothing. */
+.wf-frame { display: block; flex: 1 1 auto; width: 100%; min-height: 0; margin: 0; border: 0; background: transparent; color-scheme: dark; }
+.wf-frame--auto { flex: 0 0 auto; }
+/* A native widget: its root in the view, after the alert lines, in place of the frame: as tall as its content, and the
+   body's one scroll where the frame stops it (a dock's share of the chat, an inline card's 460, a pane, the tab, the
+   popover). 0 12 12 under a card's header (the phone's sheet too), 12 in a pane, 16 on the tab's stage, as widget_render's harness. */
+.wf-view > .wv-root { flex: 0 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
+.wf-view--fill > .wv-root, .wf-dock > .wf-card--side:only-child:not(.wf-collapsed) > .wf-body > .wf-view > .wv-root { flex: 1 1 auto; }
+.wf-card > .wf-body > .wf-view > .wv-root, .wf-sheet > .wf-body > .wf-view > .wv-root { padding: 0 var(--s-3) var(--s-3); }
+.wf-cell > .wf-view > .wv-root { padding: var(--s-3); }
+.wf-tab__stage > .wf-view > .wv-root { padding: var(--s-4); }
+/* The chip's face: one line, the pointer passing through to the chip (one button), as a complex face's frame. */
+.wf-chip__face .wf-view > .wv-root { flex: none; overflow: hidden; pointer-events: none; }
+/* A widget's pane: the body of a workbench panel (--bg1), the widget filling it. Twice the class: the page's own
+   panel body rules come after this sheet. */
+.wf-cell.wf-cell { position: relative; padding: 0; overflow: hidden; }
+.wf-cell > .wf-view { position: absolute; inset: 0; height: auto; }
+
+/* ─── Approval and the failed state: the alert line's look ─────────────── */
+/* One line at the top of the body: --bad for "could not be loaded" and "did not start", --warn (wf-alert--warn,
+   the shield icon) for "asking for more than it gets by default", with its small buttons under the words. */
+
+.wf-alert {
+  box-sizing: border-box; display: flex; align-items: flex-start; flex: none; gap: var(--s-2); min-width: 0;
+  margin: var(--s-2) var(--s-3); padding: var(--s-2); border-radius: var(--r-ctl); background: var(--bad-dim); color: var(--t1);
+  font-size: 12.5px; line-height: 1.45;
+}
+.wf-card .wf-view__alerts > .wf-alert:first-child { margin-top: 0; }
+.wf-alert__ic { display: inline-flex; flex: none; width: 14px; height: 14px; margin-top: 2px; color: var(--bad); }
+.wf-alert__ic > .ic { width: 14px; height: 14px; }
+.wf-alert__main { flex: 1 1 auto; min-width: 0; }
+.wf-alert__t { overflow-wrap: anywhere; color: var(--t1); }
+.wf-alert__list { display: flex; flex-direction: column; gap: var(--s-1); margin: 6px 0 0; padding: 0; list-style: none; }
+.wf-alert__item { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.wf-alert__w { font-size: 12px; color: var(--t2); }
+.wf-alert__code { font: 400 12px/1.5 var(--mono); color: var(--t1); overflow-wrap: anywhere; }
+.wf-alert__acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin-top: var(--s-2); }
+.wf-alert--warn { background: var(--warn-dim); }
+.wf-alert--warn > .wf-alert__ic { color: var(--warn); }
+
+/* ─── Badge: "approve", "error", "global" ──────────────────────────────── */
+
+.wf-badge {
+  box-sizing: border-box; display: inline-flex; align-items: center; flex: none; height: 20px; padding: 0 6px; border-radius: 6px;
+  background: var(--bg3); color: var(--t2); font: 400 12px/1 var(--sans); white-space: nowrap;
+}
+.wf-badge--warn { background: var(--warn-dim); color: var(--warn); }
+/* A card header's "approve" is a button: it brings the approval line into view. */
+/* (:is(button): the badge as a button only.) */
+.wf-badge:is(button) { margin: 0; border: 0; cursor: pointer; -webkit-appearance: none; appearance: none; -webkit-tap-highlight-color: transparent; }
+.wf-badge:is(button):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.wf-badge--bad { background: var(--bad-dim); color: var(--bad); }
+
+/* ─── The top-bar chip ─────────────────────────────────────────────────── */
+/* 28, padding 0 10, radius 8, a 1 px hairline, up to 260: a status dot when the widget names a tone, the label
+   --t3, the value mono --t1; or the widget's own face, 24 high, 16 to 260 wide. */
+
+.wf-chips { display: inline-flex; align-items: center; flex: 0 1 auto; gap: 6px; min-width: 0; -webkit-app-region: no-drag; }
+.wf-chips[hidden], .wf-chip[hidden], .wf-chip > [hidden], .wf-head > [hidden], .wf-head__tools > [hidden], .wf-head__meta[hidden], .wf-badge[hidden] { display: none; }
+.wf-chip {
+  position: relative; box-sizing: border-box; display: inline-flex; align-items: center; flex: none; gap: 6px; max-width: 260px;
+  height: var(--h-sm); margin: 0; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r-ctl); background: none; color: var(--t2);
+  font: 400 12px/1 var(--sans); white-space: nowrap; cursor: pointer; user-select: none;
+  -webkit-appearance: none; appearance: none; -webkit-tap-highlight-color: transparent; -webkit-app-region: no-drag;
+  transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
+}
+@media (hover: hover) { .wf-chip:hover { background: var(--bg2); border-color: var(--line-2); } }
+.wf-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.wf-chip:active, .wf-chip[aria-expanded="true"] { background: var(--bg3); }
+.wf-chip__dot { box-sizing: border-box; display: inline-block; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--t3); }
+.wf-chip__dot--ok { background: var(--ok); }
+.wf-chip__dot--warn { background: var(--warn); }
+.wf-chip__dot--bad { background: var(--bad); }
+.wf-chip__dot--info { background: var(--t2); }
+.wf-chip__l { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--t3); }
+.wf-chip__v { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-family: var(--mono); font-variant-numeric: tabular-nums; color: var(--t1); }
+.wf-chip__face { display: inline-flex; align-items: center; flex: none; height: 24px; min-width: 16px; max-width: 238px; overflow: hidden; }
+.wf-chip__face .wf-frame { flex: 0 0 auto; width: 16px; height: 24px; pointer-events: none; }
+/* (Any depth: the face is a .wf-view round the frame, and the frame must not take the press from the chip.) */
+/* A chip with a face: the face is its content. A face that comes up empty (nothing marked data-chip) gives way to
+   the labelled value; a chip waiting for approval is always labelled. */
+.wf-chip--face { padding: 0 var(--s-2); }
+.wf-chip--face > .wf-chip__dot, .wf-chip--face > .wf-chip__l, .wf-chip--face > .wf-chip__v { display: none; }
+.wf-chip:not(.wf-chip--face) > .wf-chip__face { display: none; }
+.wf-chip__face .wf-view, .wf-chip__face .wf-view--fill { flex-direction: row; height: 24px; }
+.wf-chip__face .wf-view__alerts { display: none; }
+/* The labelled value of a chip as a row of the phone's More sheet: at most 200, mono. */
+.wf-chip-row__v { flex: 0 1 auto; min-width: 0; max-width: 200px; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 13px; font-variant-numeric: tabular-nums; color: var(--t2); }
+.wf-chip-row__v > .wf-chip-row__l { font-family: var(--sans); color: var(--t3); }
+/* A native widget's own face in its row, in place of the value: one line, 24 high, at most 200; the press is the row's. */
+.wf-chip-row__face { display: inline-flex; align-items: center; flex: 0 1 auto; min-width: 0; max-width: 200px; height: 24px; margin-left: auto; overflow: hidden; pointer-events: none; }
+.wf-chip-row__face > .wf-view { flex-direction: row; height: 24px; }
+/* A face that came up empty: no room taken, the row's labelled value (or its title alone) in its place. */
+.wf-chip-row__face--none { width: 0; min-width: 0; margin: 0; }
+.wf-chip-row__v[hidden] { display: none; }
+.wf-chip-row__face .wf-view__alerts { display: none; }
+
+/* ─── The Widgets tab ──────────────────────────────────────────────────── */
+/* A 232 list on --bg1 (group heads, then a ds-row per widget), the stage on --bg0: a 40 bar of small ghost
+   buttons over the widget at full size. On the phone the list is a ds-strip and the bar's buttons go into a sheet. */
+
+.wf-tab { display: flex; height: 100%; min-height: 0; min-width: 0; background: var(--bg0); color: var(--t1); }
+.wf-tab__list {
+  box-sizing: border-box; display: flex; flex-direction: column; flex: 0 0 232px; gap: var(--s-05); min-height: 0;
+  overflow-y: auto; overscroll-behavior: contain; padding: var(--s-2); background: var(--bg1); border-right: 1px solid var(--line);
+}
+.wf-tab__group { flex: none; padding: var(--s-2) var(--s-2) var(--s-1); font-size: 12px; line-height: 1.5; color: var(--t3); }
+.wf-tab__group:first-child { padding-top: var(--s-1); }
+.wf-tab__main { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; min-height: 0; }
+.wf-tab__bar {
+  box-sizing: border-box; display: flex; align-items: center; flex: none; gap: var(--s-1); height: 40px; min-width: 0;
+  padding: 0 var(--s-2) 0 var(--s-3); border-bottom: 1px solid var(--line); overflow: hidden;
+}
+.wf-tab__t { flex: 0 1 auto; min-width: 0; margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 13px/1.5 var(--sans); color: var(--t1); }
+.wf-tab__note { flex: none; font-size: 12px; color: var(--t3); white-space: nowrap; }
+.wf-tab__stage { position: relative; flex: 1 1 auto; min-height: 0; overflow: auto; background: var(--bg0); }
+/* A list row's badge on the right, as its value would be. */
+.wf-tab__right { margin-left: auto; }
+.wf-tab__right + .ds-row__value, .wf-tab__right + .wf-chip-row__v { margin-left: 0; }
+.wf-tab__acts { display: flex; align-items: center; flex: none; gap: var(--s-05); }
+/* Keep, Global, Checks and History stay pressed while on: --bg3 under --t1, as a pressed icon button. */
+.wf-tab__acts > [aria-pressed="true"] { background: var(--bg3); color: var(--t1); }
+.wf-tab__more { display: none; }
+/* A narrow desktop or tablet: the buttons that do not fit go into "…" at the bar's end, in the bar's order. */
+.wf-tab__more.is-fold { display: inline-flex; }
+.wf-tab__acts > [hidden] { display: none; }
+.wf-tab__strip { display: none; }
+/* Checks and History: ds-cards in a column. */
+.wf-tab__side { display: flex; flex-direction: column; gap: var(--s-3); max-width: 920px; padding: var(--s-3); }
+.wf-tab__side .ds-card { display: flex; flex-direction: column; gap: var(--s-2); }
+.wf-tab__stage > .wf-view { position: absolute; inset: 0; height: auto; }
+/* The phone: the list is a strip of chips, and the bar's buttons are in its "…" sheet. */
+@media (max-width: 640px) {
+  .wf-tab { flex-direction: column; }
+  .wf-tab__list { display: none; }
+  .wf-tab__strip { display: flex; }
+  .wf-tab__acts { display: none; }
+  .wf-tab__more { display: inline-flex; }
+}
+
+/* ─── Delete: the shell's shared dialog (shl-sheet--dialog), 560 wide from 641, a bottom sheet under it ─── */
+
+/* Twice the class: as specific as the shell's dialog rule (400), and after it. */
+@media not all and (max-width: 640px) { .wf-ask.wf-ask { width: 560px; } }
+/* The title in the dialog title style (the session chooser's): 500 in --t1; the body under it is ds-t-desc, --t2. No X:
+   Cancel is there, and Esc or a press outside closes it. */
+.wf-ask > .wf-ask__t { overflow-wrap: anywhere; font-weight: 500; color: var(--t1); }
+.wf-ask__body { padding: 0 var(--s-3) var(--s-2); }
+.wf-ask__acts { display: flex; align-items: center; justify-content: flex-end; gap: var(--s-2); padding: var(--s-3) var(--s-3) 0; }
+
+/* ─── An empty or closed state (the tab, the picker, a closed widget) ──── */
+
+.wf-empty {
+  box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s-1);
+  height: 100%; min-height: 120px; padding: var(--s-6) var(--s-4); text-align: center;
+}
+.wf-empty__t { font: 500 13px/1.5 var(--sans); color: var(--t1); }
+.wf-empty__d { max-width: 360px; font-size: 12.5px; line-height: 1.55; color: var(--t2); }
+.wf-empty__acts { display: flex; gap: var(--s-2); margin-top: var(--s-2); }
+
+/* ─── The pane picker ──────────────────────────────────────────────────── */
+/* Under the pane's "Choose a widget": a ds-row per widget, "approve" when it waits, its place a --t3 word on the right. */
+
+.wf-pick {
+  position: absolute; inset: 0; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--s-05);
+  overflow-y: auto; overscroll-behavior: contain; padding: var(--s-3); background: var(--bg1);
+}
+.wf-pick > .ds-row { flex: none; }
+/* Already in the workbench: listed, greyed, its word says why. */
+.wf-pick > .ds-row[aria-disabled="true"] { color: var(--t3); cursor: default; }
+.wf-pick > .ds-row[aria-disabled="true"] > .ds-row__name { color: var(--t3); }
+.wf-pick.wf-empty { height: auto; }
+
+/* ─── The phone ────────────────────────────────────────────────────────── */
+
+@media (max-width: 640px) {
+  .wf-card--inline { max-width: none; }
+}
+@media (prefers-reduced-motion: reduce) { .wf-chip { transition: none; } }

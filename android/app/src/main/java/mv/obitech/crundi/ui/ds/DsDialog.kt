@@ -51,6 +51,8 @@ fun DsDialog(
     modifier: Modifier = Modifier,
     description: String? = null,
     phone: Boolean = dsPhone(),
+    /** The x at the head; false where Cancel is there to close it (the Delete dialog, as the web's). */
+    closeButton: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     if (phone) {
@@ -58,7 +60,7 @@ fun DsDialog(
         return
     }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        DsTheme { DsDialogPanel(title, onDismiss, modifier, description, content) }
+        DsTheme { DsDialogPanel(title, onDismiss, modifier, description, closeButton, content) }
     }
 }
 
@@ -69,6 +71,7 @@ fun DsDialogPanel(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     description: String? = null,
+    closeButton: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val cfg = LocalConfiguration.current
@@ -88,7 +91,7 @@ fun DsDialogPanel(
                 title, style = DsType.Label,
                 modifier = Modifier.weight(1f).padding(PaddingValues(start = DsDimens.S2, end = DsDimens.S2, top = DsDimens.MenuPad, bottom = DsDimens.S05)).semantics { heading() },
             )
-            DsIconButton("x", "Close", onDismiss)
+            if (closeButton) DsIconButton("x", "Close", onDismiss)
         }
         if (description != null) Text(description, style = DsType.Meta.copy(color = DsColors.T2), modifier = Modifier.padding(PaddingValues(start = DsDimens.S2, end = DsDimens.S2, bottom = DsDimens.S2)))
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), content = content)

@@ -1,0 +1,19 @@
+{
+  "$comment": "A sample of \"rating\": every client mounts manifest.view with data at now (UTC) and draws it as /dev/style #native-widgets does.",
+  "component": "rating",
+  "now": "2026-12-19T12:00:00Z",
+  "manifest": {
+    "title": "Rating",
+    "slot": "cell",
+    "sources": {"demo":{"kind":"push"}},
+    "view": {
+      "type": "stack",
+      "children": [
+        {"type":"rating","id":"stars","label":"How was it?"},
+        {"type":"rating","id":"ten","label":"Out of ten","max":10,"required":true}
+      ]
+    }
+  },
+  "data": {},
+  "store": {"stars":4}
+}

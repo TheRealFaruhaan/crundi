@@ -35,7 +35,7 @@ process.on('exit', () => { try { rmSync(sandbox, { recursive: true, force: true 
 
 const { getWebappHtml } = await import('../src/webapp-html.js');
 const { getChatPageHtml } = await import('../src/chat-page.js');
-const { DS_CSS, DS_COMPONENT_CSS, SHELL_CSS, DS_TOKEN_NAMES, DS_FONT_FILES, DS_FONT_DIR, DS_FONT_NAME, fontFaceCss } = await import('../src/design-system.js');
+const { DS_CSS, DS_COMPONENT_CSS, SHELL_CSS, CHAT_CSS: CHAT_CSS_TEXT, WIDGETS_CSS, DS_TOKEN_NAMES, DS_FONT_FILES, DS_FONT_DIR, DS_FONT_NAME, fontFaceCss } = await import('../src/design-system.js');
 const { stylePageEnabled, getStylePageHtml, iconPathsFromPage, readTokens, scopeBlock } = await import('../src/style-page.js');
 const { getLayoutPreviewHtml } = await import('../src/style-layout.js');
 const { tokenList } = await import('../src/widget-doc.js');
@@ -81,6 +81,9 @@ const NEW = {
   '--ease': 'cubic-bezier(.2,.7,.2,1)', '--t-fast': '120ms', '--t-enter': '180ms',
   '--s-05': '2px', '--s-1': '4px', '--s-2': '8px', '--s-3': '12px', '--s-4': '16px', '--s-5': '20px', '--s-6': '24px', '--s-8': '32px',
   '--h-pill': '24px', '--h-sm': '28px', '--h-ctl': '32px', '--h-field': '40px', '--h-row': '48px',
+  // Phase 6 (docs/build/redesign-6.md 1.1, O2): the chart series, in their fixed order.
+  '--series-1': '#68b2ef', '--series-2': '#e5955d', '--series-3': '#52bfb9', '--series-4': '#e38ab5',
+  '--series-5': '#b699eb', '--series-6': '#c0aa54', '--series-7': '#7dbd7f', '--series-8': '#e39096',
 };
 
 // T3. What the scope makes of the old names (section 3.2).
@@ -328,9 +331,15 @@ const webappJs = read('src', 'webapp.js');
   ok(byName['--accent'] === '#6366f1' && byName['--mono'] === OLD['--mono'], 'T7  the widget frame\'s tokens have the old --accent and --mono');
   ok(byName['--bg0'] === '#0e0f11', 'T7  and the new names too, so a frame can use them');
   const guide = guideTokenLines(tokens);
-  const leaked = DS_TOKEN_NAMES.filter((n) => new RegExp('(^|\\n)' + n + ':').test(guide));
-  ok(leaked.length === 0 && guide.includes('--accent: #6366f1') && !/--(sidebar|topbar)/.test(guide), 'T7  the widget guide lists none of the new names until phase 6' + (leaked.length ? ': ' + leaked.join(', ') : ''));
-  ok(guide.split('\n').length === Object.keys(OLD).length - 2, 'T7  and lists every old name but the two layout sizes, as before');
+  // Phase 6 (redesign-6.md 1.1): the guide lists the new names first, as a frame sees them, then the old ones under
+  // "Older names, kept as aliases", each at its alias (kit.css's first block).
+  ok(/Older names, kept as aliases/.test(guide), 'T7  the widget guide has the new names first and the old ones under "Older names, kept as aliases"');
+  const [fresh = '', older = ''] = guide.split(/\n?[^\n]*Older names, kept as aliases[^\n]*\n?/);
+  const missingNew = DS_TOKEN_NAMES.filter((n) => !new RegExp('(^|\\n)' + n + ':').test(fresh));
+  ok(missingNew.length === 0 && DS_TOKEN_NAMES.indexOf('--series-1') >= 0, 'T7  the widget guide lists every new name first, the series too' + (missingNew.length ? ': ' + missingNew.join(', ') : ''));
+  ok(/(^|\n)--accent: #8b8ef5(\n|$)/.test(fresh) && /(^|\n)--mono: "Geist Mono"/.test(fresh), 'T7  with --accent and --mono at the values a frame has (the design system\'s, not the page\'s old ones)');
+  ok(/(^|\n)--bg-primary: var\(--bg0\)(\n|$)/.test(older) && /(^|\n)--text-muted: var\(--t3\)(\n|$)/.test(older), 'T7  and the old names after them, each at its alias');
+  ok(!/--(sidebar|topbar)/.test(guide) && !/-rgb:/.test(guide) && !DS_TOKEN_NAMES.some((n) => new RegExp('(^|\\n)' + n + ':').test(older)), 'T7  without the two layout sizes, the -rgb helpers, or a new name listed twice');
   ok(/accent: '#6366f1'/.test(read('src', 'whatsnew.js')), 'T7  What\'s new keeps its own palette with the old accent');
   ok(/const root = \/:root\\s\*\\\{\[\^\}\]\*\\\}\/\.exec\(htmlCache\);/.test(webappJs), 'T7  the server lifts the first token block as before');
 }
@@ -528,7 +537,12 @@ const webappJs = read('src', 'webapp.js');
   ok(Object.keys(OLD).every((n) => body.includes('>' + n + '<')), 'T11 its last table lists every old name');
   ok(Object.keys(icons).length >= 60 && Object.keys(icons).every((n) => body.includes('<span>' + n + '</span>')), `T11 it draws the whole icon set (${Object.keys(icons).length})`);
   const scripts = [...stylePage.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
-  ok(scripts.length === 1 && /src="\/vendor\/crundi-ds\.js\?v=/.test(scripts[0][1]) && scripts[0][2].trim() === '', 'T11 its one script is /vendor/crundi-ds.js, with nothing written inline');
+  // Code only from vendor files: the native section's renderer (6b), then the icon set and crundi-ds.js at the end; the
+  // native samples are data (type="application/json"), never code.
+  const code = scripts.filter((m) => !/type="application\/json"/.test(m[1]));
+  const names = code.map((m) => (/src="\/vendor\/([a-z-]+\.js)\?v=/.exec(m[1]) || [])[1] || 'inline');
+  ok(names.join(',') === 'crundi-native-widgets.js,crundi-icons.js,crundi-ds.js' && code.every((m) => m[2].trim() === '') && scripts.length > code.length,
+    'T11 its scripts are vendor files (the native renderer, the icon set, crundi-ds.js), with no code written inline; the native samples are JSON data', names.join(','));
   ok(!/\son[a-z]+="/.test(body), 'T11 and no inline handler');
   ok(/<body class="ds dsp"/.test(stylePage) && /<body class="ds dsp-lay"/.test(layoutPage), 'T11 both dev pages carry the scope on their body');
   const vendor = read('app', 'vendor', 'crundi-ds.js');
@@ -560,9 +574,11 @@ const webappJs = read('src', 'webapp.js');
   ok(/function prune\(\) \{/.test(vendor) && /function top\(\) \{ prune\(\);/.test(vendor) && /function find\(kind\) \{ prune\(\);/.test(vendor) && /if \(inPage\(layer\.el\)\) continue;/.test(vendor) && /new MutationObserver\(prune\)/.test(vendor)
     && /Who cleans up: a menu or sheet opened here is moved to <body>/.test(vendor),
     'T11 a layer removed from the page while open is let go before the list is used, and the head comment says who removes closed ones');
-  ok(/var moved = t === document \|\| t === window \|\| \(t && t\.nodeType === 1 && layer\.trigger && t\.contains\(layer\.trigger\)\);/.test(vendor) && /if \(moved\) closeMenu\(\);/.test(vendor),
+  ok(/var moved = t === document \|\| t === window \|\| \(t && t\.nodeType === 1 && layer\.trigger && t\.contains\(layer\.trigger\)\);/.test(vendor) && /if \(moved\) closeMenus\(\);/.test(vendor),
     'T11 a menu closes on a scroll only when the document or something round its trigger scrolls');
-  ok(/if \(menu && back && menu\.el\.contains\(back\)\) \{ back = menu\.trigger; closeMenu\(false\); \}/.test(vendor), 'T11 a sheet opened from a menu item gives focus back to the menu\'s trigger');
+  ok(/if \(menu && back && menu\.el\.contains\(back\)\) \{ while \(menu\.parent\) menu = menu\.parent; back = menu\.trigger; closeMenus\(false\); \}/.test(vendor), 'T11 a sheet opened from a menu item (or a submenu\'s) gives focus back to the first menu\'s trigger');
+  ok(/var parent = opts && opts\.sub \? find\('menu'\) : null;/.test(vendor) && /else if \(e\.key === 'ArrowLeft' && layer\.parent\) \{ e\.preventDefault\(\); closeMenu\(\); return; \}/.test(vendor) && /chosen\.getAttribute\('aria-haspopup'\) !== 'menu'\) \{ closeMenus\(\); return; \}/.test(vendor),
+    'T11 a submenu keeps its parent open beside it; Left (and Esc) close it alone; an item that opens one does not close the menu');
   ok(/items\[at < 0 \? 0 : \(at \+ 1\) % items\.length\]/.test(vendor) && /items\[at < 0 \? items\.length - 1 : \(at - 1 \+ items\.length\) % items\.length\]/.test(vendor), 'T11 with focus outside the items, Down goes to the first and Up to the last');
   ok(/var CLOSE_AT = 80;/.test(vendor) && /var FLING = 0\.5;/.test(vendor) && /var RETURN_MS = 120;/.test(vendor) && /if \(still\(el\) \|\| !d\.dy\) \{ el\.style\.transition = ''; el\.style\.transform = ''; return; \}/.test(vendor)
     && decl('.ds-sheet__grab', 'touch-action') === 'none' && decl('.ds-sheet__title', 'touch-action') === 'none',
@@ -842,6 +858,111 @@ const webappJs = read('src', 'webapp.js');
   ok(/id="chat"/.test(body) && ['c-row2', 'c-pop', 'c-sheetrow2', 'c-ctx', 'c-keys', 'c-wait', 'c-alert', 'c-pull', 'c-rec', 'c-chic'].every((id) => body.includes('id="' + id + '"'))
     && body.includes('title="Context: 136.0k of 1M, auto-compact at 400k"') && /data-ds-pop="dsp-pop-agents"/.test(body) && /<div class="ds ds-pop" role="dialog" id="dsp-pop-agents"/.test(body),
     'T14 the style page has a Chat section with every new component, its meters drawn by CrundiDS.ctx, and a live popover');
+}
+
+// ─── T15: phase 6, the widget kit and the widget frames ─────────────────
+{
+  // The kit's alias block (docs/build/redesign-6.md 1.1, D2): the first rule of kit.css, in the frame only.
+  const KIT_ALIAS = {
+    '--accent': '#8b8ef5', '--mono': '"Geist Mono", ui-monospace, "Cascadia Code", monospace',
+    '--bg-primary': 'var(--bg0)', '--bg-secondary': 'var(--bg1)', '--bg-tertiary': 'var(--bg2)', '--bg-card': 'var(--bg2)', '--bg-hover': 'var(--bg3)',
+    '--border': 'var(--line-2)', '--border-subtle': 'var(--line)',
+    '--text-primary': 'var(--t1)', '--text-secondary': 'var(--t2)', '--text-muted': 'var(--t3)',
+    '--green': 'var(--ok)', '--yellow': 'var(--warn)', '--red': 'var(--bad)', '--green-dim': 'var(--ok-dim)', '--yellow-dim': 'var(--warn-dim)', '--red-dim': 'var(--bad-dim)',
+    '--radius': 'var(--r-card)', '--radius-sm': 'var(--r-ctl)',
+    '--shadow-sm': 'none', '--shadow-md': 'var(--shadow-float)', '--shadow-lg': 'var(--shadow-float)',
+    '--ring': '0 0 0 2px var(--accent)', '--glow': 'none',
+    '--accent-hover': 'var(--accent)', '--accent-dim': 'rgba(139,142,245,.14)', '--accent-grad': 'var(--t2)', '--surface-hi': 'none', '--sky': 'var(--cru-listen)',
+    '--bg-primary-rgb': '14,15,17',
+  };
+  // Every class of the kit at the base commit (ac39f817), so no widget made before phase 6 loses one.
+  const KIT_CLASSES = ['c-accent', 'c-badge', 'c-btn', 'c-card', 'c-chart', 'c-chart-box', 'c-chip-label', 'c-chip-meter', 'c-chip-spark', 'c-delta', 'c-divider',
+    'c-donut', 'c-dot', 'c-empty', 'c-err', 'c-error', 'c-faint', 'c-grid', 'c-grow', 'c-h', 'c-hbar', 'c-hbar-l', 'c-hbar-t', 'c-hbar-v', 'c-hbars', 'c-hide-narrow',
+    'c-ic', 'c-info', 'c-input', 'c-item', 'c-kv', 'c-legend', 'c-list', 'c-log', 'c-mono', 'c-muted', 'c-num', 'c-ok', 'c-only-narrow', 'c-progress', 'c-row',
+    'c-scroll', 'c-skel', 'c-small', 'c-spin', 'c-stack', 'c-stat', 'c-stat-label', 'c-stat-sub', 'c-stat-value', 'c-step', 'c-step-mark', 'c-steps', 'c-swatch',
+    'c-tab', 'c-table', 'c-table-wrap', 'c-tabs', 'c-title', 'c-truncate', 'c-warn'];
+  // And the modifiers the guide teaches with them.
+  const KIT_MODIFIERS = { 'c-btn': ['primary', 'ghost', 'danger', 'small', 'block'], 'c-badge': ['ok', 'warn', 'err', 'info', 'accent'], 'c-dot': ['ok', 'warn', 'err', 'info', 'accent', 'pulse'],
+    'c-progress': ['ok', 'warn', 'err', 'thick'], 'c-chip-meter': ['ok', 'warn', 'err'], 'c-step': ['done', 'active', 'failed'], 'c-card': ['flush'], 'c-stack': ['tight'],
+    'c-row': ['wrap', 'between', 'top'], 'c-grid': ['wide', 'two'], 'c-delta': ['up', 'down'], 'c-tab': ['active'], 'c-chart-box': ['small'] };
+
+  const kitRaw = read('src', 'widget-runtime', 'kit.css');
+  const kit = noComments(kitRaw);
+  const kitRules = flatRules(parseCss(kitRaw));
+  const first = kitRules.find((r) => !r.prelude.startsWith('@'));
+  const alias = first && first.prelude.trim() === ':root' ? readTokens(':root {' + first.body + '}') : {};
+  const aliasWrong = Object.keys(KIT_ALIAS).filter((k) => alias[k] !== KIT_ALIAS[k]);
+  const aliasExtra = Object.keys(alias).filter((k) => !(k in KIT_ALIAS));
+  ok(!!first && first.prelude.trim() === ':root' && kit.trimStart().startsWith(':root'), 'T15 kit.css opens with its :root alias block');
+  ok(aliasWrong.length === 0 && aliasExtra.length === 0, 'T15 the block gives --accent and --mono their new values and maps every old name as the design system says' + (aliasWrong.length ? ': ' + aliasWrong.map((k) => `${k} is "${alias[k]}"`).join(', ') : '') + (aliasExtra.length ? '; extra ' + aliasExtra.join(', ') : ''));
+  ok(kitRules.filter((r) => /(^|,)\s*:root\s*(,|$)/.test(r.prelude)).length === 1, 'T15 and it is the kit\'s only :root rule');
+  const OLD_ONLY = Object.keys(KIT_ALIAS).concat(Object.keys(OLD)).filter((k) => k !== '--accent' && k !== '--mono');
+  const reads = (body) => [...body.matchAll(/var\(\s*(--[A-Za-z0-9-]+)/g)].map((m) => m[1]);
+  const oldReads = kitRules.filter((r) => r !== first).flatMap((r) => reads(r.body).filter((n) => OLD_ONLY.includes(n)).map((n) => r.prelude.trim() + ' reads ' + n));
+  ok(oldReads.length === 0, 'T15 no other rule of the kit reads an old name' + (oldReads.length ? ': ' + [...new Set(oldReads)].slice(0, 6).join(' | ') : ''));
+  const known = new Set([...Object.keys(NEW), ...Object.keys(KIT_ALIAS)]);
+  const unknownKit = [...new Set(kitRules.flatMap((r) => reads(r.body)))].filter((n) => !known.has(n));
+  ok(unknownKit.length === 0, 'T15 every name the kit reads is a token the frame has' + (unknownKit.length ? ': ' + unknownKit.join(', ') : ''));
+  const lostKit = KIT_CLASSES.filter((c) => !new RegExp('\\.' + c + '(?![A-Za-z0-9_-])').test(kit));
+  ok(lostKit.length === 0, `T15 every class of the kit before phase 6 (${KIT_CLASSES.length}) is still there` + (lostKit.length ? ': ' + lostKit.join(', ') : ''));
+  const lostMod = Object.entries(KIT_MODIFIERS).flatMap(([c, mods]) => mods.filter((m) => !new RegExp('\\.' + c + '\\.' + m + '(?![A-Za-z0-9_-])').test(kit)).map((m) => c + '.' + m));
+  ok(lostMod.length === 0, 'T15 and every modifier the guide teaches' + (lostMod.length ? ': ' + lostMod.join(', ') : ''));
+  ok(!/text-transform\s*:\s*uppercase/.test(kit), 'T15 nothing in the kit is in capitals');
+  const kdecl = (sel, prop) => kitRules.filter((r) => splitSelectors(r.prelude).includes(sel)).map((r) => new RegExp('(?:^|[;\\s])' + prop + '\\s*:\\s*([^;]+)').exec(r.body)).filter(Boolean).map((m) => m[1].trim());
+  ok(['.c-h', '.c-stat-label', '.c-table th'].every((sel) => kdecl(sel, 'letter-spacing').length === 0), 'T15 c-h, c-stat-label and c-table th have no tracking');
+  ok(kdecl('.c-skel', 'animation').length === 0 && !/@keyframes c-skel/.test(kit) && !/sweep/.test(kit), 'T15 c-skel is still: no animation, no sweep');
+  const weights = [...kit.matchAll(/font-weight\s*:\s*(\d+)/g)].map((m) => m[1]);
+  ok(weights.length > 0 && weights.every((w) => w === '400' || w === '500'), 'T15 the kit uses two weights, 400 and 500' + (weights.some((w) => w !== '400' && w !== '500') ? ': ' + [...new Set(weights)].join(', ') : ''));
+  ok(kdecl('.c-h', 'font-size')[0] === '12px' && kdecl('.c-h', 'color')[0] === 'var(--t3)' && kdecl('.c-title', 'font-size')[0] === '15px' && kdecl('.c-title', 'font-weight')[0] === '500',
+    'T15 c-h is 12/400 --t3, c-title 15/500');
+  ok(kdecl('.c-card', 'background')[0] === 'var(--bg2)' && kdecl('.c-card', 'border')[0] === '1px solid var(--line)' && kdecl('.c-card', 'border-radius')[0] === 'var(--r-card)' && kdecl('.c-card', 'box-shadow').length === 0,
+    'T15 c-card is --bg2, a --line hairline, radius 12, no shadow');
+  ok(kdecl('.c-btn', 'height')[0] === '32px' && kdecl('.c-btn', 'border-radius')[0] === 'var(--r-ctl)' && kdecl('.c-btn.primary', 'background')[0] === 'var(--t1)' && kdecl('.c-btn.primary', 'color')[0] === 'var(--bg0)' && kdecl('.c-btn.primary:hover', 'background')[0] === '#fff',
+    'T15 c-btn is 32, radius 8; primary the off-white fill, #fff on hover, never indigo');
+  const focusRules = kitRules.filter((r) => /:focus-visible/.test(r.prelude));
+  ok(focusRules.length > 0 && focusRules.every((r) => /outline:\s*2px solid var\(--accent\)/.test(r.body) && /outline-offset:\s*2px/.test(r.body) && !/box-shadow/.test(r.body)), 'T15 focus is the 2 px --accent outline, 2 away, never a shadow ring');
+  ok(kdecl('.c-dot', 'width')[0] === '6px' && kdecl('.c-progress', 'height')[0] === '4px' && kdecl('.c-progress > span', 'background')[0] === 'var(--t2)' && kdecl('.c-chip-meter > span', 'background')[0] === 'var(--t2)',
+    'T15 c-dot is 6; c-progress 4 and c-chip-meter neutral (--t2 on --bg3)');
+  ok(/@media \(prefers-reduced-motion: reduce\) \{[^}]*\.c-dot\.pulse[^}]*\{\s*animation: none;/.test(kit), 'T15 the live dot\'s pulse stops under reduced motion');
+  ok(/html\[data-platform="mobile"\] \.c-btn \{[^}]*min-height: 44px/.test(kit) && /html\[data-platform="mobile"\] \.c-input \{[^}]*min-height: 44px/.test(kit), 'T15 on a phone the kit\'s buttons and fields keep their 44 targets');
+  ok(!/https?:\/\//.test(kit) && !/@import/.test(kit), 'T15 the kit loads nothing from anywhere');
+
+  // widgets.css (1.2): the frames, inert outside the classes it names.
+  ok(main.split(WIDGETS_CSS).length === 2 && main.indexOf(WIDGETS_CSS) > main.indexOf(CHAT_CSS_TEXT) && main.indexOf(WIDGETS_CSS) < main.indexOf('</style>'), 'T15 the main page carries WIDGETS_CSS once, after the chat\'s stylesheet');
+  ok(/\$\{CHAT_CSS\}\n\$\{WIDGETS_CSS\}\n/.test(source), 'T15 written right after ${CHAT_CSS} in the page\'s source');
+  const wRules = parseCss(WIDGETS_CSS);
+  const wBad = [];
+  for (const r of flatRules(wRules)) {
+    if (r.prelude.startsWith('@')) { wBad.push(r.prelude + ' (no keyframes or other at-rule bodies)'); continue; }
+    for (const sel of splitSelectors(r.prelude)) {
+      if (!/^\.wf-/.test(sel) && !/^\.ds(?![A-Za-z0-9_])/.test(sel) && !/^\.ds-/.test(sel)) wBad.push(sel + ' (does not start with .wf-, .ds or .ds-)');
+      else if (compounds(sel).some((c) => !c.startsWith('.') && !c.startsWith(':'))) wBad.push(sel + ' (a bare element)');
+    }
+  }
+  ok(wBad.length === 0, 'T15 every selector of widgets.css starts with .wf- (or .ds), and none names an element' + (wBad.length ? ': ' + wBad.slice(0, 6).join(' | ') : ''));
+  const wAt = []; const collectAt = (list) => { for (const r of list) { if (r.prelude.startsWith('@')) wAt.push(r.prelude); if (r.rules) collectAt(r.rules); } }; collectAt(wRules);
+  ok(wAt.every((a) => /^@(media|supports|container)\b/.test(a)), 'T15 widgets.css has no keyframes: a frame never loops' + (wAt.some((a) => !/^@(media|supports|container)\b/.test(a)) ? ': ' + wAt.join(' | ') : ''));
+  ok(!WIDGETS_CSS.includes(':root') && !WIDGETS_CSS.includes('!important') && !/@font-face|url\(/.test(WIDGETS_CSS), 'T15 no token block, no important flag, no font or url in it');
+  const wcss = noComments(WIDGETS_CSS);
+  const WF = ['wf-card', 'wf-card--dock', 'wf-card--inline', 'wf-card--pop', 'wf-card--side', 'wf-head', 'wf-head__ic', 'wf-head__t', 'wf-head__meta', 'wf-head__tools',
+    'wf-body', 'wf-frame', 'wf-collapsed', 'wf-alert', 'wf-chip', 'wf-chip__dot', 'wf-chip__l', 'wf-chip__v', 'wf-chip__face', 'wf-tab', 'wf-tab__list', 'wf-tab__bar', 'wf-tab__stage', 'wf-pick'];
+  const wMissing = WF.filter((c) => !new RegExp('\\.' + c + '(?![A-Za-z0-9_-])').test(wcss));
+  ok(wMissing.length === 0, `T15 it defines every frame class of section 1.2 (${WF.length})` + (wMissing.length ? ': ' + wMissing.join(', ') : ''));
+  const wKnown = new Set([...Object.keys(NEW), ...Object.keys(SCOPE), '--accent', '--mono', '--shl-top', '--ds-reach']);
+  const wUnknown = [...new Set(flatRules(wRules).flatMap((r) => reads(r.body)))].filter((n) => !wKnown.has(n));
+  const wOld = [...new Set(flatRules(wRules).flatMap((r) => reads(r.body)))].filter((n) => n in OLD && n !== '--accent' && n !== '--mono');
+  ok(wUnknown.length === 0 && wOld.length === 0, 'T15 the frames read only the new names' + (wUnknown.length ? ': unknown ' + wUnknown.join(', ') : '') + (wOld.length ? ': old ' + wOld.join(', ') : ''));
+  const wdecl = (sel, prop) => { const r = flatRules(wRules).find((x) => x.inside.length === 0 && splitSelectors(x.prelude).includes(sel) && new RegExp('(^|[;\\s])' + prop + '\\s*:').test(x.body)); const m = r && new RegExp('(?:^|[;\\s])' + prop + '\\s*:\\s*([^;]+)').exec(r.body); return m ? m[1].trim() : ''; };
+  ok(wdecl('.wf-card', 'background') === 'var(--bg2)' && wdecl('.wf-card', 'border') === '1px solid var(--line)' && wdecl('.wf-card', 'border-radius') === 'var(--r-card)', 'T15 the card frame is --bg2, a --line hairline, radius 12');
+  ok(wdecl('.wf-head', 'height') === '36px' && wdecl('.wf-head', 'padding') === '0 var(--s-1) 0 var(--s-3)' && wdecl('.wf-head__ic', 'width') === '14px' && /500 13px/.test(wdecl('.wf-head__t', 'font')) && /12px\/1\.5 var\(--mono\)/.test(wdecl('.wf-head__meta', 'font')),
+    'T15 the header is 36, 0 4 0 12; the icon 14, the title 13/500, the meta 12 mono');
+  ok(wdecl('.wf-chip', 'height') === 'var(--h-sm)' && wdecl('.wf-chip', 'max-width') === '260px' && wdecl('.wf-chip', 'padding') === '0 10px' && wdecl('.wf-chip', 'border-radius') === 'var(--r-ctl)' && wdecl('.wf-chip__face', 'height') === '24px',
+    'T15 the chip is 28, padding 0 10, radius 8, up to 260; a face 24 high');
+  ok(wdecl('.wf-card--inline', 'max-width') === '460px' && wdecl('.wf-card--pop', 'width') === 'min(440px, calc(100vw - 24px))' && wdecl('.wf-tab__list', 'flex') === '0 0 232px' && wdecl('.wf-tab__bar', 'height') === '40px',
+    'T15 inline up to 460, the popover 440, the tab\'s list 232 and its bar 40');
+  const wFocus = flatRules(wRules).filter((r) => /:focus-visible/.test(r.prelude));
+  ok(wFocus.length > 0 && wFocus.every((r) => /outline:\s*2px solid var\(--accent\)/.test(r.body)), 'T15 focus on a frame control is the 2 px --accent outline');
+  ok(flatRules(wRules).filter((r) => /:hover/.test(r.prelude)).every((r) => r.inside.some((a) => /hover:\s*hover/.test(a))), 'T15 hover styles sit only where there is a hover');
 }
 
 // ─── T12: the picture comparison ────────────────────────────────────────

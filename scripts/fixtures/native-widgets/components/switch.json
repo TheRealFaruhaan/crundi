@@ -1,0 +1,19 @@
+{
+  "$comment": "A sample of \"switch\": every client mounts manifest.view with data at now (UTC) and draws it as /dev/style #native-widgets does.",
+  "component": "switch",
+  "now": "2026-12-19T12:00:00Z",
+  "manifest": {
+    "title": "Switch",
+    "slot": "cell",
+    "sources": {"demo":{"kind":"push"}},
+    "store": {"alerts":true},
+    "view": {
+      "type": "stack",
+      "children": [
+        {"type":"switch","id":"alerts","label":"Alerts","description":"Tell me when a build fails"},
+        {"type":"switch","bind":"state.compact","label":"Compact view"}
+      ]
+    }
+  },
+  "data": {}
+}

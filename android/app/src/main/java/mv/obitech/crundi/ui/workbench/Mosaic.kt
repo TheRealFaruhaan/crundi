@@ -103,6 +103,18 @@ fun Mosaic.addKey(key: String): Mosaic {
     }
 }
 
+/**
+ * Put a new pane beside the pane [nextTo] (its leaf split to the right, the new pane in the new place), or, when
+ * that pane is not in the layout, where [addKey] would.
+ */
+fun Mosaic.placeBeside(key: String, nextTo: String?): Mosaic {
+    val leaf = nextTo?.let { leafOf(it) } ?: return addKey(key)
+    val split = splitLeaf(leaf.id, Mosaic.Dir.Row)
+    val all = split.leaves()
+    val fresh = all.getOrNull(all.indexOfFirst { it.id == leaf.id } + 1) ?: return addKey(key)
+    return split.assign(fresh.id, key)
+}
+
 /** Remove a leaf; a split left with one child is replaced by that child (mosaicCollapseLeaf). */
 fun Mosaic.collapse(leafId: String): Mosaic {
     if (this.id == leafId) return Mosaic.leaf(null)

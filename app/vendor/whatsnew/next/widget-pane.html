@@ -1,0 +1,47 @@
+<div class="wna a-w6p">
+  <div class="ch">
+    <div class="hd"><span class="dt"></span><span class="tt">Shop numbers</span></div>
+    <div class="me">Show me this month's orders.</div>
+    <div class="cl">Here they are, live from the shop's database.</div>
+    <div class="cd">
+      <div class="ch2"><span class="gi"><i></i><i></i><i></i><i></i></span><b>Shop board</b><span class="mt">30 days</span><span class="sp"></span><span class="mo"><i></i><i></i><i></i></span><span class="op"><u></u></span></div>
+      <div class="bs"><i style="height:40%"></i><i style="height:55%"></i><i style="height:35%"></i><i style="height:70%"></i><i style="height:50%"></i><i style="height:85%"></i><i style="height:60%"></i><i style="height:75%"></i></div>
+    </div>
+  </div>
+  <div class="pn">
+    <div class="ph"><span class="gi"><i></i><i></i><i></i><i></i></span><b>Shop board</b><span class="kd">Widget</span></div>
+    <div class="bs bs2"><i style="height:40%"></i><i style="height:55%"></i><i style="height:35%"></i><i style="height:70%"></i><i style="height:50%"></i><i style="height:85%"></i><i style="height:60%"></i><i style="height:75%"></i></div>
+  </div>
+  <span class="pt"></span>
+  <style>
+    .a-w6p{position:absolute;inset:0;font-family:system-ui,sans-serif;color:var(--text-primary);font-size:12px;background:var(--bg-primary)}
+    .a-w6p .ch{position:absolute;left:16px;top:16px;width:340px;height:368px;border:1px solid var(--border);border-radius:12px;background:var(--bg-secondary);overflow:hidden;animation:aw6pCh 7s both}
+    .a-w6p .hd{display:flex;align-items:center;gap:8px;height:36px;padding:0 12px;border-bottom:1px solid var(--border)}
+    .a-w6p .dt{width:6px;height:6px;border-radius:50%;background:var(--green)}
+    .a-w6p .tt{font-weight:500}
+    .a-w6p .me{margin:12px 14px 8px auto;width:max-content;padding:6px 10px;border-radius:12px 12px 4px 12px;background:var(--bg-card)}
+    .a-w6p .cl{margin:0 14px 10px;line-height:1.5}
+    .a-w6p .cd{margin:0 14px;border:1px solid var(--border);border-radius:10px;background:var(--bg-card);overflow:hidden;animation:aw6pCd 7s both}
+    .a-w6p .ch2,.a-w6p .ph{display:flex;align-items:center;gap:8px;height:36px;padding:0 10px 0 12px}
+    .a-w6p .gi{display:grid;grid-template-columns:5px 5px;gap:2px}.a-w6p .gi i{width:5px;height:5px;border:1px solid var(--text-muted);border-radius:1px}
+    .a-w6p .mt{font-family:var(--mono);color:var(--text-muted)}
+    .a-w6p .sp{flex:1}
+    .a-w6p .mo{display:flex;gap:2px}.a-w6p .mo i{width:3px;height:3px;border-radius:50%;background:var(--text-muted)}
+    .a-w6p .op{position:relative;width:22px;height:22px;border-radius:6px;animation:aw6pOp 7s both}
+    .a-w6p .op u{position:absolute;inset:6px;border:1.5px solid var(--text-secondary);border-radius:2px}
+    .a-w6p .bs{display:flex;align-items:flex-end;gap:6px;height:110px;padding:6px 12px 12px}
+    .a-w6p .bs i{flex:1;border-radius:2px 2px 0 0;background:var(--series-1, #68b2ef)}
+    .a-w6p .pn{position:absolute;left:368px;top:16px;width:256px;height:368px;border:1px solid var(--border);border-radius:12px;background:var(--bg-secondary);overflow:hidden;animation:aw6pPn 7s both}
+    .a-w6p .ph{border-bottom:1px solid var(--border)}
+    .a-w6p .kd{color:var(--text-muted)}
+    .a-w6p .bs2{height:220px;padding:20px 14px}
+    .a-w6p .pt{position:absolute;width:12px;height:12px;border-radius:50%;background:var(--text-primary);opacity:.85;box-shadow:0 0 0 4px var(--accent-dim);animation:aw6pPt 7s both}
+    @keyframes aw6pPt{0%{left:250px;top:300px;opacity:0}12%{opacity:.85}30%,38%{left:322px;top:174px;opacity:.85;transform:scale(1)}42%{left:322px;top:174px;transform:scale(.7)}48%{left:322px;top:174px;transform:scale(1);opacity:.85}60%,100%{left:322px;top:174px;opacity:0}}
+    @keyframes aw6pOp{0%,36%{background:transparent}40%,50%{background:var(--bg-primary)}56%,100%{background:transparent}}
+    @keyframes aw6pCd{0%,48%{opacity:1;transform:none}60%,100%{opacity:0;transform:translateX(40px) scale(.96)}}
+    @keyframes aw6pPn{0%,50%{opacity:0;transform:translateX(-24px)}68%,100%{opacity:1;transform:none}}
+    @keyframes aw6pCh{0%,100%{transform:none}}
+    /* Plays once and stays on its last frame; with reduced motion it starts there. */
+    @media (prefers-reduced-motion:reduce){.a-w6p .pt,.a-w6p .op,.a-w6p .cd,.a-w6p .pn{animation:none}.a-w6p .cd,.a-w6p .pt{opacity:0}}
+  </style>
+</div>

@@ -15,6 +15,10 @@ import mv.obitech.crundi.ui.chats.chatCostWords
 import mv.obitech.crundi.ui.chats.chatSendKeysFolded
 import mv.obitech.crundi.ui.chats.chatSessionWords
 import mv.obitech.crundi.ui.chats.ENTER_SENDS_WORDS
+import mv.obitech.crundi.ui.panels.WidgetPaneBadge
+import mv.obitech.crundi.ui.panels.WidgetPaneMenuItems
+import mv.obitech.crundi.ui.panels.WidgetPaneMoveRows
+import mv.obitech.crundi.ui.panels.WidgetPaneSheetRows
 import mv.obitech.crundi.ui.ds.DsContextMeter
 import mv.obitech.crundi.ui.ds.DsStatusDot
 import mv.obitech.crundi.api.model.Pane
@@ -181,7 +185,9 @@ fun paneHead(v: PaneView, owner: Boolean = true): PaneHead {
         // Parked, it keeps its icon (3.13: the parked panel's header too).
         PaneKind.Parked -> PaneHead(paneIcon(p, if (v.parkedAs == PaneKind.Chat) "message-square" else "terminal"), v.title, parkedWhy(v.pane?.reason), paneState(v), "Close this pane for good", true)
         PaneKind.Pending -> PaneHead("plus", "New panel", null, null, "Remove", false)
-        PaneKind.Panel -> PaneHead("grid", v.title, "Widget", null, "Close panel", false)
+        // A widget pane; with no widget yet, its chooser (the web's headHtmlWidgetPick).
+        PaneKind.Panel -> if (!v.key.startsWith("w:widget-") && v.cell?.data?.get("widgetId").isNullOrEmpty()) PaneHead("grid", "Choose a widget", null, null, "Close panel", false)
+        else PaneHead("grid", v.title, "Widget", null, "Close widget", false)
         else -> PaneHead(v.kind.icon, v.title, null, null, "Close panel", false)
     }
 }
@@ -292,6 +298,7 @@ fun PaneHeader(
             closeLabel = head.closeLabel,
             phone = phone,
             frame = frame,
+            badge = v.cell?.data?.get("widgetId")?.takeIf { v.kind == PaneKind.Panel }?.let { wid -> { WidgetPaneBadge(wid) } },
         ) { fold -> PaneTools(v, actions, fold, x, fontScale) { opens.help = true } }
         if (menu) {
             val paneW = with(density) { widthPx.toDp() } + frame
@@ -347,8 +354,10 @@ private fun PaneSheet(
     fontScale: Float,
     opens: PaneOpens,
 ) {
-    if (open) DsBottomSheet(onDismiss = onDismiss, title = title) {
-        PaneSheetRowsOf(v, actions, x, pinned, full, fontScale, onHelp = { opens.help = true }, onIcon = { opens.iconPick = true }, done = onDismiss)
+    // A widget pane's Move to… drills in within this sheet (its back row, then the places), as the card's and the tab's.
+    var moving by remember(v.key, open) { mutableStateOf(false) }
+    if (open) DsBottomSheet(onDismiss = onDismiss, title = if (moving) "Move to" else title) {
+        PaneSheetRowsOf(v, actions, x, pinned, full, fontScale, onHelp = { opens.help = true }, onIcon = { opens.iconPick = true }, moving = moving, onMove = { moving = it }, done = onDismiss)
     }
     if (opens.help) MindmapHelp { opens.help = false }
     if (opens.iconPick) v.paneId?.let { id -> ChatIconPicker(id, v.pane?.icon, onDismiss = { opens.iconPick = false }, terminal = v.kind == PaneKind.Terminal) }
@@ -689,6 +698,11 @@ private fun ColumnScope.PaneMenuItems(
             DsMenuItem("Refresh", go { actions.refresh(v) }, tick = false, icon = "refresh")
         }
         PaneKind.Parked, PaneKind.Pending -> Unit
+        // A widget's pane (build spec 6, 3.7): Move to…, Open in the Widgets tab and Keep, before the pane's own rows.
+        PaneKind.Panel -> {
+            if (!fold.tools) DsMenuItem("Refresh", go { actions.refresh(v) }, tick = false, icon = "refresh")
+            v.cell?.data?.get("widgetId")?.let { wid -> WidgetPaneMenuItems(wid, done) }
+        }
         else -> if (!fold.tools) DsMenuItem("Refresh", go { actions.refresh(v) }, tick = false, icon = "refresh")
     }
     if (!fold.pinFull) {
@@ -740,7 +754,10 @@ fun ColumnScope.PaneSheetRows(
     fontScale: Float = 1f,
     onHelp: () -> Unit = {},
     done: () -> Unit = {},
-) = PaneSheetRowsOf(v, actions, rememberPaneExtras(v), pinned, full, fontScale, onHelp, done = done)
+) {
+    var moving by remember(v.key) { mutableStateOf(false) }
+    PaneSheetRowsOf(v, actions, rememberPaneExtras(v), pinned, full, fontScale, onHelp, moving = moving, onMove = { moving = it }, done = done)
+}
 
 @Composable
 private fun ColumnScope.PaneSheetRowsOf(
@@ -752,6 +769,8 @@ private fun ColumnScope.PaneSheetRowsOf(
     fontScale: Float,
     onHelp: () -> Unit,
     onIcon: () -> Unit = {},
+    moving: Boolean = false,
+    onMove: (Boolean) -> Unit = {},
     done: () -> Unit,
 ) {
     val head = paneHead(v)
@@ -766,6 +785,8 @@ private fun ColumnScope.PaneSheetRowsOf(
         DsSheetRow("rotate-ccw", "Reset to ${PaneTextPx.BASE} px", { actions.font(v, 0) })
         return
     }
+    val widgetId = if (v.kind == PaneKind.Panel) v.cell?.data?.get("widgetId") else null
+    if (moving && widgetId != null) { WidgetPaneMoveRows(widgetId, { onMove(false) }, done); return }
     // The pane's own buttons, as rows.
     when (v.kind) {
         PaneKind.Chat -> {
@@ -809,6 +830,10 @@ private fun ColumnScope.PaneSheetRowsOf(
             DsSheetRow("refresh", "Refresh", go { actions.refresh(v) })
         }
         PaneKind.Parked, PaneKind.Pending -> Unit
+        PaneKind.Panel -> {
+            DsSheetRow("refresh", "Refresh", go { actions.refresh(v) })
+            widgetId?.let { wid -> WidgetPaneSheetRows(wid, { onMove(true) }, done) }
+        }
         else -> DsSheetRow("refresh", "Refresh", go { actions.refresh(v) })
     }
     // Then Pin and Full screen, then Q11's items (Split, Move; a chat's or terminal's Rename and the rest), as the web's (C2).

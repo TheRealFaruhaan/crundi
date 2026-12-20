@@ -220,6 +220,43 @@ Found by the Tech lead, 18 Dec. The design system retires Mini; nothing of it is
 
 Android's `MiniChat` (`ui/mini/MiniHost.kt` 319) was the chat screen's link to Mini's watcher, the twin of the web's `CrundiMini.attach` in `claude-chat.js`; both go. `native-v2` keeps its own "Show Mini" until phase 8.
 
+## Widgets (phase 6)
+
+19 Dec, found in today's code for the phase 6 build spec (`docs/build/redesign-6.md`, section 5, which says where each lives after the phase). Web is `app/vendor/crundi-widgets.js` and `src/webapp-html.js`, the compact page `app/vendor/crundi-chat-page.js`, Android `ui/panels/` and the shell.
+
+The tab
+
+- The tab (today "Panels"): a list of every widget with a word or badge ("global", "approve", "error", or where it sits), a bar (where it sits, Pin for keeping it after the task, Make global or Global or "global · from X", Reload, Checks, History, Close or Reopen, Delete), and the stage. Web and Android; on the phone it is in More, the list a sideways strip.
+- Checks: the pictures from Claude's last `widget_render`. History: earlier versions, each with Restore (rollback).
+- Delete asks first (the web's browser confirm, Android's dialog).
+- No project selected: global widgets only, with its own empty words.
+- Android only: an "In the top bar" strip of the chip widgets at the head of the tab (made a group of the list on both clients in phase 6).
+
+Placement and frames
+
+- Move to another place (docked to the chat, a workbench pane, the tab only, the top bar), from the dock, the pane's header, the chip's popover and the tab; the person's choice wins over Claude's. On the web's phone width the pane's slot picker is hidden today (a gap phase 6 closes).
+- The dock: above the chat, beside it in a chat panel 900 or wider (web); collapse by its title or its chevron, kept on the server; close; at most about 44% of the chat (42% on Android).
+- The inline card in the transcript (web and the compact page; Android has none today) with "Open in the Panels tab" (which does nothing on the compact page today).
+- The Checks row under a `widget_render` tool call (web, compact page).
+- A widget pane: its header with Reload, the slot, the panel's own split and move rows, Pin (size and position), Full screen, Close; the pane picker from +, the empty leaf and the phone's Workbench sheet.
+- A widget placed `beside` a chat splits that chat's pane.
+
+Chips
+
+- Top-bar chips: a label and a value, or the widget's own live face; "approve" when it waits for approval; a tap opens the widget in a popover (web 440 by 560; Android a card with a list view and "All panels").
+- The fold "Widgets n" with its menu (phase 2, Q23); global chips stay across project switches.
+- On the phone, chips are rows of the More sheet's "Widgets" group.
+
+Behind every frame
+
+- Approval of a widget's commands, web addresses, outside files and prompts: the banner with Approve and Not now, the "approve" badges.
+- Load errors in the frame's place; Android's "did not start" after 8 s with Retry.
+- The frame protocol: live data, the store kept in step between every copy (chip, dock, pane, tab, compact page), actions, prompts, notes for Claude, toasts, links (http and https only), 40 calls per 10 s.
+- A keep-alive every 25 s while shown, skipped while the page is hidden.
+- Cru's `show_in_crundi` opens the tab at a widget; `list_widgets` and `view_widget`.
+- Widget panes in the jump list (Ctrl K) and the phone's strip.
+- Collaborators see no widgets.
+
 ## Kanban and Factory (phase 7)
 
 - The Factory panel of a running factory, on a phone: Pause, Stop and Run detail, the run's Phase, Handoffs and Cost, and the flow view (Canvas). The approved spec's phone panel (`mockups/factory-redesign.html`, `#bench` at phone width) shows none of them, and the layout preview's `#factory` at 390 follows it. Every client has the same features, so phase 7 gives them a home on the phone (the panel's "…" sheet is the likely one).

@@ -42,7 +42,8 @@ import mv.obitech.crundi.ui.theme.DsType
  * (a body with no title above it starts at the top). Anything else put in a
  * card is stacked with no gap of the card's making. With `onClick` the whole
  * card is the thing to touch: it presses to --bg3 and takes the focus
- * outline.
+ * outline. `fill` and `padding` are for a card on a card (a native widget's card on --bg2 is clear) and the
+ * compact density's 8.
  */
 @Composable
 fun DsCard(
@@ -50,6 +51,8 @@ fun DsCard(
     onClick: (() -> Unit)? = null,
     enabled: Boolean = true,
     interactionSource: MutableInteractionSource? = null,
+    fill: Color = DsColors.Bg2,
+    padding: androidx.compose.ui.unit.Dp = DsDimens.CardPad,
     content: @Composable () -> Unit,
 ) {
     val src = dsSource(interactionSource)
@@ -62,11 +65,11 @@ fun DsCard(
         modifier = modifier
             .alpha(dsFade(onClick == null || enabled))
             .dsFocusRing(focused && live, DsDimens.ShapeCard)
-            .background(dsColor(if (pressed && live) DsColors.Pressed else DsColors.Bg2), DsDimens.ShapeCard)
+            .background(dsColor(if (pressed && live) DsColors.Pressed else fill), DsDimens.ShapeCard)
             .border(DsDimens.Hairline, DsColors.Line, DsDimens.ShapeCard)
             .then(if (onClick != null) Modifier.clickable(interactionSource = src, indication = null, enabled = able, role = Role.Button, onClick = dsGuard(able, onClick)) else Modifier)
             // The hairline lies outside the padding.
-            .padding(DsDimens.Hairline + DsDimens.CardPad),
+            .padding(DsDimens.Hairline + padding),
     ) { measurables, constraints ->
         // One under another, each as wide as it wants up to the card's width. What is above a part decides its
         // gap here, when the card is measured: nothing is kept between compositions, so a title that comes,
@@ -149,6 +152,15 @@ fun DsRow(
     small: Boolean = false,
     enabled: Boolean = true,
     interactionSource: MutableInteractionSource? = null,
+    /** Something of the row's own at its end, after the value (a badge: the Widgets tab's "approve", "global"). */
+    trailing: (@Composable () -> Unit)? = null,
+    /** The sub on a second line under the name (a native widget's list row), 44 high. */
+    subBelow: Boolean = false,
+    /** The row's own least height (a native widget's: 48 only when it can be touched on a phone), and its corners. */
+    minHeight: androidx.compose.ui.unit.Dp? = null,
+    shape: androidx.compose.foundation.shape.RoundedCornerShape = DsDimens.ShapeCtl,
+    /** In place of the name and sub, the row's own words (a native table's cells, each its own component). */
+    words: (@Composable () -> Unit)? = null,
 ) {
     val src = dsSource(interactionSource)
     val pressed by src.collectIsPressedAsState()
@@ -156,6 +168,7 @@ fun DsRow(
     val able = dsEnabled(enabled)
     val live = onClick != null && able
     val high = when {
+        minHeight != null -> minHeight
         small -> DsDimens.RowHSm
         dsPhone() -> DsDimens.RowHPhone
         else -> DsDimens.RowH
@@ -163,10 +176,10 @@ fun DsRow(
     Row(
         modifier
             .alpha(dsFade(onClick == null || enabled))
-            .dsFocusRing(focused && live, DsDimens.ShapeCtl)
+            .dsFocusRing(focused && live, shape)
             .fillMaxWidth()
             .heightIn(min = high)
-            .background(dsColor(if (selected) DsColors.Selected else if (pressed && live) DsColors.Pressed else Color.Transparent), DsDimens.ShapeCtl)
+            .background(dsColor(if (selected) DsColors.Selected else if (pressed && live) DsColors.Pressed else Color.Transparent), shape)
             .then(
                 when {
                     onClick == null -> Modifier
@@ -180,11 +193,19 @@ fun DsRow(
         horizontalArrangement = Arrangement.spacedBy(DsDimens.RowGap),
     ) {
         if (lead != null) CompositionLocalProvider(LocalContentColor provides DsColors.T3) { lead() }
-        NameAndSub(Modifier.weight(1f)) {
-            Text(name, style = DsType.Control, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (!sub.isNullOrEmpty()) Text(sub, style = DsType.Meta.copy(color = DsColors.T2), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        when {
+            words != null -> androidx.compose.foundation.layout.Column(Modifier.weight(1f)) { words() }
+            subBelow -> androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
+                Text(name, style = DsType.Control, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (!sub.isNullOrEmpty()) Text(sub, style = DsType.Meta.copy(color = DsColors.T2), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            else -> NameAndSub(Modifier.weight(1f)) {
+                Text(name, style = DsType.Control, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (!sub.isNullOrEmpty()) Text(sub, style = DsType.Meta.copy(color = DsColors.T2), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
         if (!value.isNullOrEmpty()) Text(value, style = DsType.Meta.merge(DsType.Figures), maxLines = 1, softWrap = false)
+        if (trailing != null) trailing()
     }
 }
 

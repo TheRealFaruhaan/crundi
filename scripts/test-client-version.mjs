@@ -161,6 +161,20 @@ for (const name of ['parked-gauge', 'chat-autocompact-live', 'claude-autocompact
 ok(cv.CAPABILITIES.indexOf('parked-gauge') > cv.CAPABILITIES.indexOf('chat-rename-meta'), 'phase 4\'s names come after chat-rename-meta');
 // Phase 5 (docs/build/redesign-5.md, section 2): Cru's workings.
 ok(cv.CAPABILITIES.includes('cru-workings') && cv.CAPABILITIES.indexOf('cru-workings') > cv.CAPABILITIES.indexOf('homepool-chat-title'), 'capability cru-workings is listed, after homepool-chat-title');
+ok(cv.CAPABILITIES.includes('widget-meta') && cv.CAPABILITIES.indexOf('widget-meta') > cv.CAPABILITIES.indexOf('cru-workings'), 'capability widget-meta is listed, after cru-workings');
+// Phase 6b: widgets-native is named while native widgets are switched on (NATIVE_WIDGETS, on since the hook round),
+// after widget-meta; switched off it is not (a server that must behave as before 6b).
+{
+  const flag = await import('../src/widget-native-flag.js');
+  ok(flag.NATIVE_WIDGETS === true && !cv.CAPABILITIES.includes('widgets-native') && cv.NATIVE_CAPABILITY === 'widgets-native', 'native widgets are on as shipped; widgets-native is added by serverCapabilities, not in CAPABILITIES');
+  const on = cv.serverCapabilities();
+  ok(on.indexOf('widgets-native') > on.indexOf('widget-meta') && on.indexOf('widget-meta') >= 0, 'with native widgets on, widgets-native is listed, after widget-meta');
+  ok(cv.handshake({ headers: {}, url: '/' }, '1.0.0').server.capabilities.includes('widgets-native'), 'and the handshake names it');
+  flag.setNativeWidgetsForTests(false);
+  const off = cv.serverCapabilities();
+  flag.setNativeWidgetsForTests(true);
+  ok(!off.includes('widgets-native') && off.length === cv.CAPABILITIES.length, 'switched off, widgets-native is not listed');
+}
 
 console.log(failed ? `\n${failed} FAILED` : '\nAll passed');
 process.exit(failed ? 1 : 0);

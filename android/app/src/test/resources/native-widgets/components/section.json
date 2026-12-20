@@ -1,0 +1,48 @@
+{
+  "$comment": "A sample of \"section\": every client mounts manifest.view with data at now (UTC) and draws it as /dev/style #native-widgets does.",
+  "component": "section",
+  "now": "2026-12-19T12:00:00Z",
+  "manifest": {
+    "title": "Section",
+    "slot": "cell",
+    "sources": {"demo":{"kind":"push"}},
+    "state": {"closed":false},
+    "view": {
+      "type": "stack",
+      "children": [
+        {
+          "type": "section",
+          "title": "Top processes",
+          "meta": "3",
+          "icon": "cpu",
+          "actions": [
+            {
+              "type": "button",
+              "label": "Refresh",
+              "icon": "refresh",
+              "variant": "ghost",
+              "size": "sm",
+              "action": {"kind":"emit","name":"refresh"}
+            }
+          ],
+          "children": [{"type":"text","text":"A section's body."}]
+        },
+        {
+          "type": "section",
+          "title": "Collapsible, starts closed",
+          "collapsible": true,
+          "collapsed": true,
+          "children": [{"type":"text","text":"Hidden until opened."}]
+        },
+        {
+          "type": "section",
+          "title": "Collapsed in state",
+          "collapsible": true,
+          "collapsed": "state.closed",
+          "children": [{"type":"text","text":"Open."}]
+        }
+      ]
+    }
+  },
+  "data": {}
+}

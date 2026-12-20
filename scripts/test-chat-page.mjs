@@ -11,11 +11,12 @@
  * Run: node scripts/test-chat-page.mjs
  */
 
+import vm from 'node:vm';
 import { readFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getChatPageHtml, CHAT_PAGE_ROWS } from '../src/chat-page.js';
-import { iconPathsFromPage } from '../src/style-page.js';
+import { iconPathsFromPage } from '../src/icons.js';
 import { projectMark, chatMark, markInitials, markHue } from '../src/project-mark.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -64,11 +65,11 @@ const html = getChatPageHtml({ version: '1.20.0-dev.1', rootCss, icons, tag: (f)
 ok(html.startsWith('<!DOCTYPE html>') && html.includes('data-version="1.20.0-dev.1"'), 'the page says which server version built it');
 ok(html.includes('--bg-primary: #0a0a0f') && html.includes('--accent: #6366f1'), 'it carries the main page\'s palette, taken from the main page');
 const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
-ok(scripts.length === 11 && scripts.every((m) => /\bsrc="\/vendor\/[a-z-]+\.js\?v=tag-[a-z-]+\.js"/.test(m[1]) && m[2] === ''), 'every script is a file, with a version on its address; none is written into the page');
+ok(scripts.length === 12 && scripts.every((m) => /\bsrc="\/vendor\/[a-z-]+\.js\?v=tag-[a-z-]+\.js"/.test(m[1]) && m[2] === ''), 'every script is a file, with a version on its address; none is written into the page');
 ok(html.indexOf('claude-chat.js') < html.indexOf('crundi-chat-page.js'), 'the chat component loads before the page that hosts it');
 ok(!/\son[a-z]+=/.test(html.replace(/<style>[\s\S]*?<\/style>/, '')), 'and no handler is written into the markup');
 for (const id of ['cp-head', 'cp-back', 'cp-mark', 'cp-title', 'cp-by', 'cp-sub', 'cp-dot', 'cp-proj', 'cp-more', 'cp-conn', 'cp-chat', 'cp-note', 'cp-menu', 'cp-sheet', 'cp-font', 'cp-font-menu', 'cp-aside', 'cp-ask', 'cp-factory']) ok(html.includes(`id="${id}"`), 'the page has its ' + id);
-ok(getChatPageHtml({ version: '"><script>x</script>', rootCss: '', tag: () => '"><b>' }).match(/<script\b/g).length === 11, 'nothing passed in can add markup');
+ok(getChatPageHtml({ version: '"><script>x</script>', rootCss: '', tag: () => '"><b>' }).match(/<script\b/g).length === 12, 'nothing passed in can add markup');
 // "Bring changes back" for a chat on a PC: the shared dialog, loaded before the page's own script.
 ok(html.indexOf('crundi-pc-pull.js') > 0 && html.indexOf('crundi-pc-pull.js') < html.indexOf('crundi-chat-page.js') && !html.includes('id="cp-pc"') && html.includes('data-do="pull"'), 'a chat on a PC has "bring changes back": a row of the "…" list (no longer a header button), the shared dialog');
 
@@ -79,7 +80,7 @@ ok(/<script src="\/vendor\/crundi-ds\.js\?v=[^"]+"><\/script>/.test(scripts[1][0
   const names = scripts.map((m) => /\/vendor\/([a-z-]+\.js)/.exec(m[1])[1]);
   // Mini is retired (docs/build/redesign-5.md, D7): the compact page no longer loads crundi-mini.js.
   const want = ['crundi-icons.js', 'crundi-ds.js', 'crundi-voice.js', 'claude-chat.js', 'crundi-chat-icons.js', 'crundi-chat-homepool.js',
-    'crundi-widgets.js', 'crundi-secret-lock.js', 'crundi-chat-secrets.js', 'crundi-pc-pull.js', 'crundi-chat-page.js'];
+    'crundi-widgets.js', 'crundi-native-widgets.js', 'crundi-secret-lock.js', 'crundi-chat-secrets.js', 'crundi-pc-pull.js', 'crundi-chat-page.js'];
   ok(JSON.stringify(names) === JSON.stringify(want), 'the scripts load in this order: the icon set, crundi-ds, …, the chat, its icon picker and homepool card, …, the page (' + names.join(', ') + ')');
   const withCss = getChatPageHtml({ version: '1', rootCss, chatCss: '.cc-root{--probe:1}', icons, tag: (f) => 'tag-' + f });
   const style = withCss.slice(withCss.indexOf('<style>'), withCss.indexOf('</style>'));
@@ -166,10 +167,17 @@ ok(!/handleEvent\(d\);\s*dock\(\)/.test(js), 'a panel event is not docked from s
 ok(js.includes('openPath: openPath') && js.includes("'/api/files/resolve?project='") && html.includes('id="cp-file"'), 'a file path in the compact chat opens, as it does in the workbench');
 ok(server.includes("path === '/api/files/resolve'") && server.includes("replace(/^[/\\\\]+/, '')"), 'the server says where a path is, trying it from the project when it is not on the disk as written');
 ok(js.includes('return r === undefined ? true : r'), 'a call the app answered with nothing still counts as done, so the page does not do it again');
-ok(js.includes("bridge('download', abs") && js.includes("a.download = String(o.name || 'download')"), 'a file is saved by the phone inside the app, and by a plain link in a browser');
+ok(js.includes("bridge('download', abs") && js.includes("var name = String(o.name || 'download')") && js.includes('a.download = name'), 'a file is saved by the phone inside the app, and by a plain link in a browser');
+ok(/if \(!o\.quiet\) return save\(\);\s*return apiFetch\(o\.url, \{ method: 'HEAD' \}\)/.test(js) && js.includes("return { ok: false, error: w || 'Download failed (' + g.status + ')' }"),
+  'a widget\'s download (quiet) is asked about first and a failure answers { ok: false, error }, so the widget shows its alert line with Retry, as on the workbench (F255)');
+
+// The phone app's bridge, never the widget renderer of the same name (it has mount; it keeps an app's as CrundiApp).
+ok(main.includes("function appBridge() { const b = window.CrundiApp || window.CrundiNative; return b && typeof b.mount !== 'function' ? b : null; }")
+  && js.includes("var b = window.CrundiApp || window.CrundiNative; return b && typeof b.mount !== 'function' ? b : null;")
+  && !/window\.CrundiNative\.(seen|can|download|openSettings|openBubble|pair|unpaired)\(/.test(main), 'the page and the compact page read the app\'s bridge, never the widget renderer of the same name');
 
 // A chat that is being read loses its notification.
-ok(main.includes('window.CrundiNative.seen(String(id))') && /shown \/ Math\.min\(r\.height, window\.innerHeight\) >= 0\.4/.test(main), 'the workbench tells the app which chats are really on screen, measured, not assumed');
+ok(main.includes('appBridge().seen(String(id))') && /shown \/ Math\.min\(r\.height, window\.innerHeight\) >= 0\.4/.test(main), 'the workbench tells the app which chats are really on screen, measured, not assumed');
 ok(js.includes("bridge('seen', sid)"), 'and so does the compact chat');
 
 // A secret Claude asks for can be answered from the compact chat.
@@ -200,7 +208,7 @@ ok(main.includes("title: 'Open as a bubble'") && main.includes("act: 'chat-bubbl
   const webPath = (main.match(/'message-circle': '<path d="([^"]+)"\/>'/) || [])[1] || '';
   ok(main.includes("[{ icon: 'message-circle', title: 'Open as a bubble',") && webPath && (!kt || webPath === ktPath), 'Open as a bubble has the message-circle icon, the same path as Android\'s', webPath + ' / ' + ktPath);
 }
-ok(/t\.kind === 'ui' && NATIVE_CAN\.indexOf\('bubble'\) >= 0 \? \[/.test(main) && main.includes('window.CrundiNative.can'), 'but only where the app round the page says it can: in a browser it is not drawn');
+ok(/t\.kind === 'ui' && NATIVE_CAN\.indexOf\('bubble'\) >= 0 \? \[/.test(main) && main.includes('(b && b.can) ? String(b.can())'), 'but only where the app round the page says it can: in a browser it is not drawn');
 ok(!/chat-pip|openPip|cp-pip|crundiSetPip/.test(main + html + js), 'the floating window is gone: bubbles are the one way a chat floats');
 // A reply that ended while the page was away (card 0983dd82: stopped mid-sentence, "working" for ever).
 ok(/else if \(ws\.readyState === 1 && view\) \{ heardAt = Date\.now\(\); view\.resubscribe\(\); \}/.test(js), 'back in front with the socket open, it asks for the conversation again, which replaces what is drawn');
@@ -338,6 +346,70 @@ ok(/#cp-sub\{[^}]*font-size:12px;line-height:1\.5;color:var\(--t2\)/.test(html),
   ok(/wsSend: function \(obj\) \{ if \(!pk\) wsSend\(obj\); \}/.test(js) && /apiFetch: function \(path, init\) \{ return pk \? peekFetch\(path, init\) : apiFetch\(path, init\); \}/.test(js), 'F59: while parked the view reaches no socket, and its requests go through peekFetch');
   ok(/btn\.className = 'ds-btn ds-btn--primary';/.test(js) && !/#cp-note button\{/.test(page), 'F46: the note\'s button is the design system\'s primary button, no accent fill');
   ok(/if \(mk && !mk\.textContent && !mk\.firstChild\) mk\.hidden = true;/.test(js) && page.includes('#cp-mark[hidden]'), 'F46: no empty project tile beside a note');
+}
+
+// Phase 6 (redesign-6.md 3.11, O8): the widget frames' stylesheet, and the Open buttons that reach the workbench.
+{
+  const { WIDGETS_CSS } = await import('../src/design-system.js');
+  const page = getChatPageHtml({ version: 'w', rootCss: ':root{--x:1}', chatCss: '.cc-root{--probe:1}', icons, tag: (f) => 'tag-' + f });
+  const style = (/<style>([\s\S]*?)<\/style>/.exec(page) || [])[1] || '';
+  ok(WIDGETS_CSS.length > 1000 && style.includes(WIDGETS_CSS), 'the page carries the widget frames\' stylesheet (WIDGETS_CSS)');
+  ok(style.indexOf('.cc-root{--probe:1}') < style.indexOf(WIDGETS_CSS), 'after the chat\'s own stylesheet');
+  ok(!getChatPageHtml({ version: 'w', rootCss: '', widgetsCss: '', tag: () => 't' }).includes('.wf-card'), 'and only that: without it, no frame classes');
+  const pjs = readFileSync(join(root, 'app', 'vendor', 'crundi-chat-page.js'), 'utf8').replace(/\r\n/g, '\n');
+  ok(/openTab: openWidget, openPane: openWidget,/.test(pjs) && /isMobile: isPhone,/.test(pjs), 'configure gives the widgets file openTab, openPane and the page\'s own isMobile');
+
+  // What the functions do, run in a sandbox with the page's surroundings stubbed (UAT F23, F30).
+  /** A function's source out of the page's script, by its braces. */
+  const fnSource = (name) => {
+    const at = pjs.indexOf('function ' + name + '(');
+    if (at < 0) return '';
+    let depth = 0, i = pjs.indexOf('{', at);
+    for (; i < pjs.length; i++) { if (pjs[i] === '{') depth++; else if (pjs[i] === '}' && --depth === 0) break; }
+    return pjs.slice(at, i + 1);
+  };
+  const runOpen = ({ bridgeSays = undefined, opened = 'tab', throws = false } = {}) => {
+    const log = { open: [], main: [], bridge: [] };
+    const tab = { opener: 'this page' };
+    const ctx = {
+      bridge: (op, path) => { log.bridge.push([op, path]); return bridgeSays; },
+      openMain: (path) => log.main.push(path),
+      window: { open: (...a) => { log.open.push(a); if (throws) throw new Error('blocked'); return opened === 'tab' ? tab : null; } },
+      encodeURIComponent, String,
+    };
+    vm.createContext(ctx);
+    vm.runInContext(fnSource('openWidget') + '; openWidget("shop-board");', ctx);
+    return { log, tab };
+  };
+  {
+    const { log, tab } = runOpen();
+    ok(log.open.length === 1 && log.open[0][0] === '/?widget=shop-board' && log.open[0][1] === '_blank' && !String(log.open[0][2] || '').includes('noopener'),
+      'F23: a browser opens the workbench at the widget in a new tab, without the noopener feature (with it window.open is always null)', JSON.stringify(log.open));
+    ok(log.main.length === 0, 'F23: and this page stays where it is', JSON.stringify(log.main));
+    ok(tab.opener === null, 'F23: the new tab is cut from this one (opener null)');
+  }
+  {
+    const { log } = runOpen({ opened: null });
+    ok(log.main.length === 1 && log.main[0] === '/?widget=shop-board', 'a refused tab (window.open null): this page goes to the widget instead');
+    const t = runOpen({ throws: true });
+    ok(t.log.main.length === 1, 'a window.open that throws: the same');
+    const b = runOpen({ bridgeSays: true });
+    ok(b.log.bridge[0][0] === 'openMain' && b.log.bridge[0][1] === '/?widget=shop-board' && b.log.open.length === 0 && b.log.main.length === 0, 'in the phone app\'s bubble the app opens it, and nothing else does');
+  }
+  {
+    // The widgets file's isMobile is the workbench's isPhone (640): anchored menus and the side dock above it (F3, F26).
+    const run = (matches) => { const ctx = { phoneMq: { matches }, window: { innerWidth: 1280 } }; vm.createContext(ctx); return vm.runInContext(fnSource('isPhone') + '; isPhone();', ctx); };
+    ok(run(true) === true && run(false) === false, 'F26: isMobile follows the page\'s width (640), not always a phone');
+    ok(/#cp-body\.wf-docked--side\{flex-direction:row\}/.test(page), 'F3: 900 or wider the dock is the column beside the messages (the page\'s #cp-body yields to wf-docked--side)');
+    {
+      const at = pjs.indexOf('liveChats: function () {');
+      const live = at < 0 ? null : vm.runInNewContext('(' + pjs.slice(at + 'liveChats: '.length, pjs.indexOf('},', at) + 1) + ')', { pk: null, sid: 'c1' });
+      ok(!!live && JSON.stringify(live()) === '["c1"]' && JSON.stringify(vm.runInNewContext('(' + pjs.slice(at + 'liveChats: '.length, pjs.indexOf('},', at) + 1) + ')()', { pk: { row: {} }, sid: 'c1' })) === '[]',
+        'a parked chat docks nothing (liveChats empty while the card is up), as a parked pane on the workbench');
+      ok(/pkDraw\(\);\s*\/\/[^\n]*\n\s*dock\(\);/.test(fnSource('showParked')), 'and parking takes the dock away at once');
+    }
+    ok(/html,body\{margin:0;height:100%;background:var\(--bg0, #0e0f11\)/.test(page) && page.includes('<meta name="theme-color" content="#0e0f11">'), 'F2: the page is the chat\'s --bg0, so the dock band above the messages matches them');
+  }
 }
 
 const check = readFileSync(join(root, 'scripts', 'check-syntax.mjs'), 'utf8').replace(/\r\n/g, '\n');

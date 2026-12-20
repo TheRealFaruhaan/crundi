@@ -9,7 +9,7 @@
 import { statSync } from 'fs';
 import { join, dirname } from 'path';
 import { miniSvg, headSvg, wordSvg, BRAND_CSS } from './brand.js';
-import { DS_CSS, SHELL_CSS, CHAT_CSS, CRU_CSS } from './design-system.js';
+import { DS_CSS, SHELL_CSS, CHAT_CSS, WIDGETS_CSS, WIDGET_NATIVE_CSS, CRU_CSS } from './design-system.js';
 import { fileURLToPath } from 'url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -116,10 +116,14 @@ export function getWebappHtml(botUsername, appVersion = '') {
       --ease: cubic-bezier(.2,.7,.2,1);  --t-fast: 120ms;  --t-enter: 180ms;
       --s-05: 2px;  --s-1: 4px;  --s-2: 8px;  --s-3: 12px;  --s-4: 16px;  --s-5: 20px;  --s-6: 24px;  --s-8: 32px;
       --h-pill: 24px;  --h-sm: 28px;  --h-ctl: 32px;  --h-field: 40px;  --h-row: 48px;
+      --series-1: #68b2ef;  --series-2: #e5955d;  --series-3: #52bfb9;  --series-4: #e38ab5;
+      --series-5: #b699eb;  --series-6: #c0aa54;  --series-7: #7dbd7f;  --series-8: #e39096;
     }
 ${DS_CSS}
 ${SHELL_CSS}
 ${CHAT_CSS}
+${WIDGETS_CSS}
+${WIDGET_NATIVE_CSS}
 ${CRU_CSS}
 
     body {
@@ -2687,8 +2691,8 @@ ${CRU_CSS}
       </div>
       <button type="button" class="shl-search" id="shl-search" data-action="jump-open" title="Jump to a panel, card or chat"><i data-ic="search"></i><span class="shl-search__t">Jump to a panel, card or chat</span><kbd class="ds-kbd" id="shl-search-k">Ctrl K</kbd></button>
       <span class="shl-fill" aria-hidden="true"></span>
-      <span class="wg-chips shl-chips" id="wg-chips" style="display:none"></span>
-      <button type="button" class="shl-chipfold" id="shl-chipfold" data-action="shl-chipfold" aria-haspopup="menu" aria-expanded="false" title="Widgets" hidden><span class="ds-dot ds-dot--idle" aria-hidden="true"></span><span class="shl-chipfold__l">Widgets</span><span class="shl-chipfold__n" id="shl-chipfold-n"></span></button>
+      <span class="wf-chips shl-chips" id="wg-chips" hidden></span>
+      <button type="button" class="shl-chipfold" id="shl-chipfold" data-action="shl-chipfold" aria-haspopup="menu" aria-expanded="false" title="Widgets" hidden><span class="ds-dot ds-dot--warn" id="shl-chipfold-dot" aria-hidden="true" hidden></span><span class="shl-chipfold__l">Widgets</span><span class="shl-chipfold__n" id="shl-chipfold-n"></span></button>
       <button type="button" class="ds-btn ds-btn--sm shl-collab" id="collab-push" data-action="collab-push" title="Push your branch so the owner can see it" hidden><i data-ic="upload"></i><span>Push</span></button>
       <button type="button" class="ds-btn ds-btn--sm shl-collab" id="collab-merge" data-action="collab-merge" title="Ask the owner to merge your branch" hidden><i data-ic="git-branch"></i><span>Ask to merge</span></button>
       <span class="shl-tg" id="tg-badge" title="The Telegram bot is set up but not connected" hidden>Telegram offline</span>
@@ -2728,7 +2732,7 @@ ${CRU_CSS}
           <button type="button" class="ds-tab tab-btn" role="tab" aria-selected="false" data-tab="notes" data-grp="project" title="Notes"><i data-ic="note"></i><span class="tab-label">Notes</span></button>
           <button type="button" class="ds-tab tab-btn" role="tab" aria-selected="false" data-tab="mindmap" data-grp="project" title="Mindmap"><i data-ic="mindmap"></i><span class="tab-label">Mindmap</span></button>
           <button type="button" class="ds-tab tab-btn" role="tab" aria-selected="false" data-tab="media" data-grp="project" title="Media"><i data-ic="images"></i><span class="tab-label">Media</span></button>
-          <button type="button" class="ds-tab tab-btn" role="tab" aria-selected="false" data-tab="widgets" data-grp="project" title="Panels built by Claude"><i data-ic="panel"></i><span class="tab-label">Panels</span></button>
+          <button type="button" class="ds-tab tab-btn" role="tab" aria-selected="false" data-tab="widgets" data-grp="project" title="Widgets built by Claude"><i data-ic="grid"></i><span class="tab-label">Widgets</span></button>
           <button type="button" class="ds-tab tab-btn" role="tab" aria-selected="false" data-tab="factories" data-grp="project" title="Factories: teams of Claude employees"><i data-ic="factory"></i><span class="tab-label">Factories</span><span class="shl-tab__n" id="factory-badge" style="display:none"></span></button>
           <button type="button" class="ds-tab tab-btn" role="tab" aria-selected="false" data-tab="schedule" data-grp="project" title="Schedule"><i data-ic="clock"></i><span class="tab-label">Schedule</span></button>
           <span class="shl-tabs__grp" id="shl-tabs-grp" aria-hidden="true">This server</span>
@@ -2754,7 +2758,7 @@ ${CRU_CSS}
           <button type="button" class="ds-mi" role="menuitem" data-action="wb-add" data-kind="mindmap"><i data-ic="mindmap"></i><span class="ds-mi__body"><span class="ds-mi__title">Mindmap</span></span></button>
           <button type="button" class="ds-mi" role="menuitem" data-action="wb-add" data-kind="media"><i data-ic="images"></i><span class="ds-mi__body"><span class="ds-mi__title">Media</span></span></button>
           <button type="button" class="ds-mi" role="menuitem" data-action="wb-add" data-kind="factory" title="This project's factory run"><i data-ic="factory"></i><span class="ds-mi__body"><span class="ds-mi__title">Factory</span></span></button>
-          <button type="button" class="ds-mi" role="menuitem" data-action="wb-add" data-kind="widget" title="Open a panel Claude built"><i data-ic="panel"></i><span class="ds-mi__body"><span class="ds-mi__title">Panel</span></span></button>
+          <button type="button" class="ds-mi" role="menuitem" data-action="wb-add" data-kind="widget" title="Open a widget Claude built"><i data-ic="grid"></i><span class="ds-mi__body"><span class="ds-mi__title">Widget</span></span></button>
           <div class="ds-menu__sep" role="separator"></div>
           <button type="button" class="ds-mi" role="menuitem" data-action="wb-fit" title="Share the width out again so every pane fits the window (pinned panes keep their size)"><i data-ic="move"></i><span class="ds-mi__body"><span class="ds-mi__title">Share the width out again</span></span></button>
           <button type="button" class="ds-mi" role="menuitem" data-action="wb-layout-menu" aria-haspopup="menu"><i data-ic="grid"></i><span class="ds-mi__body"><span class="ds-mi__title">Layout</span></span><span class="ds-mi__value"><i data-ic="chevron-right"></i></span></button>
@@ -3026,6 +3030,7 @@ ${CRU_CSS}
   <script src="/vendor/crundi-browser-drawer.js?v=${vendorTag('crundi-browser-drawer.js')}"><\/script>
   <script src="/vendor/crundi-factories.js?v=${vendorTag('crundi-factories.js')}"><\/script>
   <script src="/vendor/crundi-widgets.js?v=${vendorTag('crundi-widgets.js')}"><\/script>
+  <script src="/vendor/crundi-native-widgets.js?v=${vendorTag('crundi-native-widgets.js')}"><\/script>
   <script src="/vendor/crundi-whatsnew.js?v=${vendorTag('crundi-whatsnew.js')}"><\/script>
   <script src="/vendor/crundi-voice.js?v=${vendorTag('crundi-voice.js')}"><\/script>
   <script src="/vendor/crundi-phone.js?v=${vendorTag('crundi-phone.js')}"><\/script>
@@ -6876,29 +6881,52 @@ ${CRU_CSS}
     }
 
     // Widget chips (Q23): all of them in the bar, until the top bar's first fold by fit (shlTopFit) puts them into
-    // one "Widgets n" chip that opens a menu of them; on the phone always. The chips themselves are crundi-widgets.js's; this only counts and folds them.
-    function shlChips() { const host = document.getElementById('wg-chips'); return host ? [...host.querySelectorAll('.wg-chip')] : []; }
+    // one "Widgets n" chip that opens a menu of them; on the phone always, as rows of the More sheet's Widgets group.
+    // The chips are crundi-widgets.js's; this only says how many fit. A folded chip's frame is removed there, not
+    // hidden (D13), so no live face runs unseen; its labelled value still comes from the data events.
+    function shlChipCount() { return widgetsReady && window.CrundiWidgets && window.CrundiWidgets.chipCount ? window.CrundiWidgets.chipCount() : 0; }
     function shlChipsFit() {
       const host = document.getElementById('wg-chips'), fold = document.getElementById('shl-chipfold');
       if (!host || !fold) return;
-      const chips = shlChips();
+      const n = shlChipCount();
       // All of them in the bar, unless the row does not fit (shlTopFit's first fold) or this is the phone.
-      const room = isPhone() || shlTopLevel >= 1 ? 0 : chips.length;
-      chips.forEach((c, i) => { const out = i >= room; if (c.classList.contains('shl-out') !== out) c.classList.toggle('shl-out', out); });
-      const folded = isPhone() ? 0 : Math.max(0, chips.length - room);
+      const room = isPhone() || shlTopLevel >= 1 ? 0 : n;
+      if (n && window.CrundiWidgets.setChipRoom) window.CrundiWidgets.setChipRoom(room);
+      const folded = isPhone() ? 0 : Math.max(0, n - room);
       fold.hidden = !folded;
-      const n = document.getElementById('shl-chipfold-n');
+      const c = document.getElementById('shl-chipfold-n');
       const txt = folded ? String(folded) : '';
-      if (n && n.textContent !== txt) n.textContent = txt;
-      host.classList.toggle('shl-chips--all', room === 0);
+      if (c && c.textContent !== txt) c.textContent = txt;
+      // No dot of its own: a --warn one only while a folded widget waits for approval (a dot is a status).
+      const wait = !!folded && window.CrundiWidgets.chipRows().some((r) => !r.shown && r.needsGrant);
+      const dot = document.getElementById('shl-chipfold-dot');
+      if (dot && dot.hidden === wait) dot.hidden = !wait;
+      const tip = 'Widgets' + (wait ? ', one waiting for your approval' : '');
+      if (fold.title !== tip) { fold.title = tip; fold.setAttribute('aria-label', tip + (folded ? ': ' + folded : '')); }
       shlPhoneSync();
     }
+    // A chip as a row (the fold's menu, the phone's More sheet): the grid icon, the title, and on the right its
+    // labelled value (at most 200) and "approve" when it waits for the owner. A tap opens the widget.
     function shlChipRows() {
-      return shlChips().map((c, i) => ({ icon: 'panel', title: c.getAttribute('aria-label') || c.title || 'Widget', act: 'shl-chip', data: { i } }));
+      if (!widgetsReady || !window.CrundiWidgets || !window.CrundiWidgets.chipRows) return [];
+      return window.CrundiWidgets.chipRows().map((c) => {
+        const label = c.label && c.label !== c.title ? '<span class="wf-chip-row__l">' + escHtml(c.label) + ' </span>' : '';
+        // A native widget's own face in place of the value (at most 200), drawn into the slot by mountChipFaces.
+        // A face that comes up empty gives way to the labelled value (data-wf-face-alt), or to the title alone.
+        const lv = c.value ? '<span class="wf-chip-row__v"' + (c.face ? ' data-wf-face-alt hidden' : '') + '>' + label + escHtml(c.value) + '</span>' : '';
+        const v = c.face ? '<span class="wf-chip-row__face" data-wf-face="' + escHtml(c.id) + '"></span>' + lv : lv;
+        const badge = c.needsGrant ? '<span class="wf-badge wf-badge--warn">approve</span>' : '';
+        return { icon: 'grid', title: c.title, valueHtml: v + badge, tip: c.title + (c.needsGrant ? ', waiting for your approval' : ''), act: 'shl-chip', data: { wid: c.id } };
+      });
     }
     function shlWatchChips() {
       const host = document.getElementById('wg-chips'); if (!host) return;
-      if (window.MutationObserver) new MutationObserver(() => shlChipsFit()).observe(host, { childList: true });
+      // A chip came or went, was shown or folded, its label or value changed (the More sheet's rows say it too), or its
+      // "approve" showed or went (the fold's dot): fit again. Only the row, the chips and their own parts count; a
+      // face's insides (a widget's parts showing and hiding as its data changes) never fit the bar again. shlChipsFit
+      // writes only what changed, and nothing it writes is under the row, so it settles at once.
+      const mine = (r) => { const t = r.target, p = t.parentNode; return t === host || p === host || (!!p && p.parentNode === host); };
+      if (window.MutationObserver) new MutationObserver((recs) => { if (recs.some(mine)) shlChipsFit(); }).observe(host, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
     }
 
     // ─── The top bar's fold by fit (F236, F243: one rule for the web and Android) ───
@@ -6954,6 +6982,38 @@ ${CRU_CSS}
       shlTopFit();
     }
 
+    // /?widget=<id> (and &project=<alias>): the Widgets tab at that widget (O8). The compact chat page's "Open in the
+    // Widgets tab" and "Open as a pane" open the workbench this way. Read once, then taken out of the address.
+    function widgetLinkFromUrl() {
+      let q;
+      try { q = new URLSearchParams(location.search); } catch { return null; }
+      const id = String(q.get('widget') || '').toLowerCase();
+      if (!/^[a-z0-9][a-z0-9._-]{0,79}$/.test(id)) return null;
+      const project = String(q.get('project') || '');
+      q.delete('widget'); q.delete('project');
+      const rest = q.toString();
+      history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + location.hash);
+      return { id, project };
+    }
+    async function widgetHome(id) {
+      const has = async (alias) => {
+        try { const r = await apiFetch('/api/widgets?project=' + encodeURIComponent(alias)); const d = await r.json(); return !!(d && d.ok && (d.widgets || []).some(w => w.id === id)); } catch { return false; }
+      };
+      const order = [currentProject].concat(projects.map(p => p.alias).filter(a => a && a !== currentProject)).filter(Boolean);
+      for (const alias of order) if (await has(alias)) return alias;
+      return '';
+    }
+    async function openWidgetLink(link) {
+      if (!link || userRole === 'collaborator') return;
+      // A link without a project (the compact chat page sends only the id): the project that has it, this one first.
+      if (!link.project) link.project = await widgetHome(link.id);
+      if (link.project && link.project !== currentProject && projects.some(p => p.alias === link.project)) await selectProject(link.project);
+      if (!widgetsOn()) return;
+      await window.CrundiWidgets.refresh();
+      window.CrundiWidgets.selectInTab(link.id);
+      switchTab('widgets');
+    }
+
     function showApp() {
       hideBoot();
       appReady = true;
@@ -6974,7 +7034,8 @@ ${CRU_CSS}
       $('#app').classList.add('visible');
       connectWS();
       loadProjectConfig();
-      loadProjects().then(() => { if (pcOpen && userRole !== 'collaborator') openPcPullPlace(pcOpen); });
+      const wgLink = widgetLinkFromUrl();
+      loadProjects().then(() => { if (pcOpen && userRole !== 'collaborator') openPcPullPlace(pcOpen); if (wgLink) openWidgetLink(wgLink); });
       // Don't wait for the first SSE push to learn what is running. Until it
       // arrives the workbench looks empty, and someone whose chat is already
       // open on the server starts a second one.
@@ -8145,13 +8206,15 @@ ${CRU_CSS}
         return '<button type="button" class="ds-sheet__row shl-row' + (r.danger ? ' ds-sheet__row--danger' : '') + (r.radio ? ' is-on' : '') + (r.unavailable ? ' is-unavailable' : '') + '"' + role + off + tip + shlAttrs(data) + '>'
           + icon + '<span class="shl-row__t"><span class="shl-row__title' + (r.monoTitle ? ' ds-mono' : '') + '">' + escHtml(r.title || '') + '</span>' + (descH ? '<span class="shl-row__desc">' + descH + '</span>' : '') + '</span>'
           + (r.valueHtml || (r.value !== undefined && r.value !== '' ? '<span class="ds-sheet__value' + (r.mono ? ' ds-mono' : '') + '">' + escHtml(String(r.value)) + '</span>' : ''))
-          + (r.radio && !r.tick ? '<span class="ds-sheet__value">' + ic('check') + '</span>' : '') + sw + '</button>';
+          + (r.radio && !r.tick ? '<span class="ds-sheet__value">' + ic('check') + '</span>' : '') + sw + (r.sub ? '<span class="ds-sheet__value">' + ic('chevron-right') + '</span>' : '') + '</button>';
       }
       const role = r.check !== undefined ? 'menuitemcheckbox' : r.radio !== undefined ? 'menuitemradio' : 'menuitem';
       const checked = r.check !== undefined ? ' aria-checked="' + (r.check ? 'true' : 'false') + '"' : r.radio !== undefined ? ' aria-checked="' + (r.radio ? 'true' : 'false') + '"' : '';
-      return '<button type="button" class="ds-mi' + (r.check !== undefined ? ' ds-mi--switch' : '') + (r.danger ? ' ds-mi--danger' : '') + '" role="' + role + '"' + checked + off + tip + shlAttrs(data) + '>'
+      // sub: the row opens a submenu beside the menu (crundi-ds keeps the menu open for it), a chevron at its end.
+      const sub = r.sub ? ' aria-haspopup="menu" aria-expanded="false"' : '';
+      return '<button type="button" class="ds-mi' + (r.check !== undefined ? ' ds-mi--switch' : '') + (r.danger ? ' ds-mi--danger' : '') + '" role="' + role + '"' + checked + off + sub + tip + shlAttrs(data) + '>'
         + icon + '<span class="ds-mi__body"><span class="ds-mi__title' + (r.monoTitle ? ' ds-mono' : '') + '">' + escHtml(r.title || '') + '</span>' + (descH ? '<span class="ds-mi__desc">' + descH + '</span>' : '') + '</span>'
-        + (r.valueHtml || (r.value !== undefined && r.value !== '' ? '<span class="ds-mi__value' + (r.mono ? ' ds-mono' : '') + '">' + escHtml(String(r.value)) + '</span>' : '')) + sw + '</button>';
+        + (r.valueHtml || (r.value !== undefined && r.value !== '' ? '<span class="ds-mi__value' + (r.mono ? ' ds-mono' : '') + '">' + escHtml(String(r.value)) + '</span>' : '')) + sw + (r.sub ? '<span class="ds-mi__value">' + ic('chevron-right') + '</span>' : '') + '</button>';
     }
     // Opens the rows as a menu under the trigger (desktop) or as a sheet (phone; or o.sheet). A second press of
     // the trigger closes the menu. The element is kept by id and redrawn each time.
@@ -8593,14 +8656,14 @@ ${CRU_CSS}
       // here too; a new panel lands in the empty leaf on its own. Kinds already
       // in the workbench are omitted, since addWbPanel refuses duplicates.
       const open = new Set(wbCells.map(c => c.kind));
-      const chip = (kind, icon, label) =>
-        '<button type="button" class="ds-btn ds-btn--sm me-chip" data-action="wb-add" data-kind="' + kind + '" title="Add ' + label + '">'
+      const chip = (kind, icon, label, tip) =>
+        '<button type="button" class="ds-btn ds-btn--sm me-chip" data-action="wb-add" data-kind="' + kind + '" title="' + (tip || 'Add ' + label) + '">'
         + ic(icon) + '<span>' + label + '</span></button>';
       const chips = Object.keys(WB_KIND_META).filter(k => !open.has(k) || k === 'notes')
         .map(k => chip(k, WB_KIND_META[k].icon, WB_KIND_META[k].label)).join('');
       return '<div class="ds mosaic-empty" data-leaf-drop="' + id + '">'
         + '<div class="me-msg">Drop a panel here or launch a new one</div>'
-        + '<div class="me-chips">' + chip('terminal', 'terminal', 'Terminal') + chips + (widgetsOn() ? chip('widget', 'panel', 'Panel') : '') + '</div>'
+        + '<div class="me-chips">' + chip('terminal', 'terminal', 'Terminal') + chips + (widgetsOn() ? chip('widget', 'grid', 'Widget', 'Add a widget') : '') + '</div>'
         + '<div class="me-acts">'
         + '<button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-action="leaf-split" data-leaf="' + id + '|row" title="Split right">' + ic('split-right') + 'Split right</button>'
         + '<button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-action="leaf-split" data-leaf="' + id + '|col" title="Split down">' + ic('split-down') + 'Split down</button>'
@@ -8672,7 +8735,7 @@ ${CRU_CSS}
         el.classList.add('wb-cell');
         el.dataset.wgid = d.wid;
         head.innerHTML = window.CrundiWidgets.cellHeadHtml(d.wid);
-        body.classList.add('wb-cell-body', 'wg-cell-body');
+        body.classList.add('wb-cell-body', 'wf-cell');
         // The frame is mounted by mountWidgetCells() once the cell is in the page.
       } else {
         el.dataset.tid = d.t.id;
@@ -8785,7 +8848,7 @@ ${CRU_CSS}
       chatAgPaint(cellEl.querySelector(':scope > .term-head'), t.id);
     }
 
-    // ─── Panels Claude builds (app/vendor/crundi-widgets.js) ───
+    // ─── Widgets Claude builds (app/vendor/crundi-widgets.js) ───
     // The vendor file draws them; this decides where they go. Their markup
     // only ever reaches the page inside a sandboxed frame, never as DOM here.
     let widgetsReady = false;
@@ -8796,18 +8859,34 @@ ${CRU_CSS}
         window.CrundiWidgets.configure({
           apiFetch, toast,
           isMobile: isPhone,
-          // Chats on screen for this project: a docked panel needs its chat.
+          // Chats on screen for this project: a docked widget needs its chat.
           liveChats: () => liveTermsForProject().filter(t => t.kind === 'ui').map(t => t.id),
-          // The set of panel panes changed: the grid has to be rebuilt.
+          // The set of widget panes changed: the grid has to be rebuilt.
           onChange: () => { if (currentTab === 'workbench') renderTermGrid(); },
           // Anything smaller (a dock opening or closing, a new title, an edit
           // by Claude): update that corner in place, move nothing.
           onChrome: () => { if (currentTab === 'workbench') { mountWidgetCells(); syncWidgetDocks(); } },
           openTab: (id) => { window.CrundiWidgets.selectInTab(id); switchTab('widgets'); },
+          // "Open as a pane" on an inline card: the widget is a pane now (the server said so); put it beside its chat
+          // the first time it appears, as a widget Claude placed beside: 'right' is, and on the phone show it.
+          openPane: (id, chat) => { if (chat) widgetBesideWish[id] = chat; widgetShowWish = id; if (currentTab !== 'workbench') switchTab('workbench'); },
+          // The card's Go to pane, once it is one: show that pane (the phone's one at a time brings it in).
+          goToPane: (id) => {
+            const k = 'widget:' + id;
+            widgetShowWish = id;
+            if (currentTab !== 'workbench') switchTab('workbench');
+            const cell = shlPanelEl(k);
+            if (!cell) return;
+            widgetShowWish = '';
+            if (isPhone()) shlShowCell(k);
+            else { try { cell.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch { /* old engine */ } }
+          },
           // A <video> or <audio> fetches by itself and cannot send the sign-in
           // header, so its URL carries the token (as the media library's do).
           mediaUrl: (u) => u + (u.indexOf('?') < 0 ? '?' : '&') + 'token=' + encodeURIComponent(token || ''),
           refreshAuth: () => refreshSession(),
+          // The sign-in an upload's own request carries (it reports its progress, which a fetch cannot).
+          authHeaders: () => Object.assign({}, token ? { Authorization: 'Bearer ' + token } : {}, PAGE_VERSION ? { 'X-Crundi-Web': PAGE_VERSION } : {}),
           fileIcon: (n) => fileIcon(n),
           download: (o) => crundiDownload(o),
         });
@@ -8817,9 +8896,12 @@ ${CRU_CSS}
       return true;
     }
     function widgetCellIds() { return widgetsOn() && currentProject ? window.CrundiWidgets.cellIds() : []; }
-    // "Panel" in the + menu opens a pane first; the panel is chosen inside it.
+    // An inline card's "Open as a pane": the chat it goes beside, and the widget to show once its pane is there.
+    const widgetBesideWish = {};   // widget id -> chat id
+    let widgetShowWish = '';
+    // "Widget" in the + menu opens a pane first; the widget is chosen inside it.
     // Once chosen (and the server agrees it is a pane), the chooser's slot in
-    // the layout is handed to the panel, so it appears exactly where you put it.
+    // the layout is handed to the widget, so it appears exactly where you put it.
     const widgetPickSwaps = {};   // widget id -> chooser cell id
     function addWidgetPickCell() {
       if (!currentProject) { toast('Select a project first', 'error'); return; }
@@ -8859,6 +8941,11 @@ ${CRU_CSS}
         if (body) window.CrundiWidgets.mountPicker(body, { onPick: (wid) => { widgetPickSwaps[wid] = c.id; } });
       }
       document.querySelectorAll('.term-cell[data-wgid]').forEach(cell => window.CrundiWidgets.mountCell(cell, cell.dataset.wgid));
+      if (widgetShowWish && document.querySelector('.term-cell[data-wgid="' + widgetShowWish + '"]')) {
+        const k = 'widget:' + widgetShowWish;
+        widgetShowWish = '';
+        if (isPhone()) shlShowCell(k);
+      }
     }
     function syncWidgetDocks() {
       if (!widgetsOn()) return;
@@ -8868,8 +8955,8 @@ ${CRU_CSS}
         if (body) window.CrundiWidgets.syncDock(body, cell.dataset.tid);
       });
     }
-    // A panel Claude asked to sit beside its chat: split that chat's pane the
-    // first time the panel appears, so it lands there and not at the far end.
+    // A widget Claude asked to sit beside its chat (or one opened as a pane from its inline card): split that chat's
+    // pane the first time the widget appears, so it lands there and not at the far end.
     function placeNewWidgetCells(items) {
       if (!mosaicActive() || !window.CrundiWidgets) return;
       let tree = currentMosaic();
@@ -8878,8 +8965,11 @@ ${CRU_CSS}
       for (const d of items) {
         if (d.type !== 'widget' || mosaicHasKey(tree, d.key)) continue;
         const w = window.CrundiWidgets.get(d.wid);
-        if (!w || !w.beside || !w.chat) continue;
-        const leaf = mosaicLeaves(tree).find(l => l.key === 'live:' + w.chat);
+        const wish = widgetBesideWish[d.wid];
+        delete widgetBesideWish[d.wid];
+        const chat = w && w.beside && w.chat ? w.chat : wish;
+        if (!w || !chat) continue;
+        const leaf = mosaicLeaves(tree).find(l => l.key === 'live:' + chat);
         if (!leaf) continue;
         tree = mosaicSplitLeaf(tree, leaf._id, w.beside === 'below' ? 'col' : 'row');
         const empty = mosaicLeaves(tree).find(l => !l.key);
@@ -8891,11 +8981,11 @@ ${CRU_CSS}
     function loadWidgetsTab() {
       const panel = document.getElementById('widgets-panel');
       if (!panel) return;
-      if (!widgetsOn()) { panel.innerHTML = '<div class="kanban-empty">Panels did not load. Reload the page.</div>'; return; }
+      if (!widgetsOn()) { panel.innerHTML = '<div class="ds wf-empty"><div class="wf-empty__t">Widgets did not load</div><div class="wf-empty__d">Reload the page.</div></div>'; return; }
       window.CrundiWidgets.mountTab(panel);
       window.CrundiWidgets.refresh();
     }
-    // What a chat shows under a widget tool call: the panel itself when it was
+    // What a chat shows under a widget tool call: the widget itself when it was
     // opened inline, and the screenshots from a check.
     function widgetToolExtra(t, entry) {
       if (!widgetsOn() || !entry || entry.status !== 'done' || entry.isError) return null;
@@ -8906,7 +8996,7 @@ ${CRU_CSS}
       const id = String((entry.input && entry.input.id) || '').toLowerCase();
       if (!id) return null;
       if (/widget_render$/.test(name)) return window.CrundiWidgets.shotsNode(t.project || currentProject, id);
-      if (/widget_open$/.test(name) && entry.input.slot === 'inline') return window.CrundiWidgets.inlineNode(t.project || currentProject, id);
+      if (/widget_open$/.test(name) && entry.input.slot === 'inline') return window.CrundiWidgets.inlineNode(t.project || currentProject, id, { chat: t.id });
       return null;
     }
 
@@ -9372,8 +9462,7 @@ ${CRU_CSS}
       const tools = [...head.querySelectorAll('.ds-ph__tool')];
       tools.forEach((b, i) => {
         if (b.hidden) return;
-        // Only buttons become rows: a widget's place picker folds away with the tools and is changed from the
-        // Panels tab, as it is on the phone.
+        // Only buttons become rows (a widget's Move to is in its "…" rows).
         if (b.tagName !== 'BUTTON') return;
         if (!phone && getComputedStyle(b).display !== 'none') return;
         // A tool may carry a plain label and a value (Secrets' count, Text size's size): a folded tool's row shows
@@ -9606,8 +9695,10 @@ ${CRU_CSS}
     // What the phone app round this page can do, if there is one: a list such
     // as "bubble,settings" from its bridge. Empty in a browser, where neither
     // exists, so the buttons below are simply not drawn.
+    // The phone app's bridge, or null. The widget renderer is window.CrundiNative too (it has mount) and keeps an app's as CrundiApp.
+    function appBridge() { const b = window.CrundiApp || window.CrundiNative; return b && typeof b.mount !== 'function' ? b : null; }
     const NATIVE_CAN = (() => {
-      try { return (window.CrundiNative && window.CrundiNative.can) ? String(window.CrundiNative.can()).split(',') : []; } catch (e) { return []; }
+      try { const b = appBridge(); return (b && b.can) ? String(b.can()).split(',') : []; } catch (e) { return []; }
     })();
     // The app's own settings (permissions, paired servers) are a screen of the
     // app's, not of this page. The way to it is here, where a hand already is.
@@ -9646,7 +9737,7 @@ ${CRU_CSS}
     // only clutter. "On screen" is measured, not assumed. On a phone the
     // chats of a project are stacked, and one further down the page has not
     // been seen just because it exists.
-    if (window.CrundiNative && window.CrundiNative.seen) {
+    if (appBridge() && appBridge().seen) {
       setInterval(() => {
         if (document.visibilityState !== 'visible' || currentTab !== 'workbench') return;
         for (const id of chatViews.keys()) {
@@ -9655,7 +9746,7 @@ ${CRU_CSS}
           const r = cell.getBoundingClientRect();
           const shown = Math.min(r.bottom, window.innerHeight) - Math.max(r.top, 0);
           if (r.height > 0 && shown / Math.min(r.height, window.innerHeight) >= 0.4) {
-            try { window.CrundiNative.seen(String(id)); } catch (e) { /* the app's problem */ }
+            try { appBridge().seen(String(id)); } catch (e) { /* the app's problem */ }
           }
         }
       }, 3000);
@@ -12977,7 +13068,7 @@ ${CRU_CSS}
         return { title, word, since, mark: tbyMarked(t), tip: ws ? title + ' \\u00b7 ' + ws.tip : '', chic: chatIconSig(t), chicHtml: chatIconHtml(t, 13), st: t ? (t.kind === 'parked' ? 'parked' : t.status === 'exited' ? '' : ws ? ws.st : (t.agentState === 'needs-input' ? 'input' : t.agentState === 'working' ? 'working' : t.agentState === 'waiting' ? 'waiting' : 'running')) : '' };
       }
       const titleEl = cell.querySelector('.term-head .ds-ph__title, .term-head .term-title');
-      return { title: (titleEl && titleEl.textContent) || 'Panel', st: '' };
+      return { title: (titleEl && titleEl.textContent) || (cell.dataset.wgid ? 'Widget' : 'Panel'), st: '' };
     }
     // The workbench's panels in layout order, each with its key: a panel's cell, and an empty pane of the mosaic
     // (Split right or down makes one) as 'leaf:<id>', "Empty pane" in the strip (as its Remove pane says; "New panel"
@@ -13389,7 +13480,11 @@ ${CRU_CSS}
       if (extra.length) rows.push({ sep: true }, ...extra);
       const body = sh.querySelector('.shl-sheet__body');
       const html = rows.map(r => shlRowHtml(r, true)).join('');
-      if (body.__html !== html) { body.__html = html; body.innerHTML = html; }
+      if (body.__html !== html) {
+        if (window.CrundiWidgets) window.CrundiWidgets.destroyIn(body);
+        body.__html = html; body.innerHTML = html;
+        if (chips.length && window.CrundiWidgets && window.CrundiWidgets.mountChipFaces) window.CrundiWidgets.mountChipFaces(body);
+      }
     }
 
     // The Workbench sheet: add a panel, One at a time or All stacked (Q2), share the width out again, the presets.
@@ -13397,7 +13492,7 @@ ${CRU_CSS}
       const sh = shlSheet('shl-wb', 'Workbench');
       const kinds = [['terminal', 'terminal', 'Terminal'], ['files', 'folder', 'Files'], ['git', 'git-branch', 'Git'], ['kanban', 'kanban', 'Kanban'], ['notes', 'note', 'Notes'],
         ['mindmap', 'mindmap', 'Mindmap'], ['media', 'images', 'Media'], ['factory', 'factory', 'Factory']];
-      if (widgetsOn()) kinds.push(['widget', 'panel', 'Panel']);
+      if (widgetsOn()) kinds.push(['widget', 'grid', 'Widget']);
       const collab = userRole === 'collaborator';
       const rows = [{ group: 'Add a panel' }];
       for (const [k, icn, label] of kinds) if (!(collab && COLLAB_HIDDEN_WB.indexOf(k) >= 0)) rows.push({ icon: icn, title: label, act: 'wb-add', data: { kind: k } });
@@ -14067,7 +14162,8 @@ ${CRU_CSS}
       return dlTray;
     }
     function fmtDlSize(n) { const v = Number(n) || 0; return v >= 1048576 ? (v / 1048576).toFixed(1) + ' MB' : v >= 1024 ? Math.round(v / 1024) + ' KB' : v + ' B'; }
-    /** @param {{url:string, name:string, size?:number}} o  url is an /api path; the sign-in header is added here. */
+    /** @param {{url:string, name:string, size?:number, quiet?:boolean}} o  url is an /api path; the sign-in header is added
+     *  here. quiet: the caller says a failure itself, so the tray's row goes without one. -> { ok, error?, cancelled? } */
     async function crundiDownload(o) {
       const name = String(o.name || 'download');
       // Inside the phone app, the phone does the download: it goes to the
@@ -14075,11 +14171,11 @@ ${CRU_CSS}
       // What this page would otherwise do (fetch the file, then save it from
       // memory) ends in an address only this page can read, which the phone
       // has no way to fetch.
-      if (window.CrundiNative && window.CrundiNative.download && typeof NATIVE_CAN !== 'undefined' && NATIVE_CAN.indexOf('download') >= 0) {
+      if (appBridge() && appBridge().download && typeof NATIVE_CAN !== 'undefined' && NATIVE_CAN.indexOf('download') >= 0) {
         try {
           const abs = new URL(o.url + (o.url.indexOf('?') < 0 ? '?' : '&') + 'token=' + encodeURIComponent(token || ''), location.href).href;
-          window.CrundiNative.download(abs, name);
-          return;
+          appBridge().download(abs, name);
+          return { ok: true };
         } catch (err) { /* fall through to the page's own way */ }
       }
       if (Number(o.size) > DL_INAPP_MAX) {
@@ -14089,7 +14185,7 @@ ${CRU_CSS}
         a.download = name; a.rel = 'noopener';
         document.body.appendChild(a); a.click(); a.remove();
         toast('Downloading ' + name + ' in the browser (too large to do in the app)');
-        return;
+        return { ok: true };
       }
       const row = document.createElement('div');
       row.className = 'dl-row';
@@ -14135,11 +14231,17 @@ ${CRU_CSS}
         row.classList.add('done');
         sub.textContent = 'Saved · ' + fmtDlSize(got);
         leave(4500);
+        return { ok: true };
       } catch (err) {
         finished = true;
+        const cancelled = !!(err && err.name === 'AbortError');
+        // A caller that shows the failure itself (a widget's alert line with Retry, o.quiet) gets it said once, there.
+        if (o.quiet && !cancelled) { row.remove(); return { ok: false, error: (err && err.message) || 'Download failed' }; }
         row.classList.add('failed');
-        sub.textContent = err && err.name === 'AbortError' ? 'Cancelled' : ((err && err.message) || 'Download failed');
-        leave(err && err.name === 'AbortError' ? 1200 : 7000);
+        sub.textContent = cancelled ? 'Cancelled' : ((err && err.message) || 'Download failed');
+        leave(cancelled ? 1200 : 7000);
+        // What it says, for a caller that shows it (a widget's alert line with Retry); a cancel is no failure.
+        return cancelled ? { ok: true, cancelled: true } : { ok: false, error: (err && err.message) || 'Download failed' };
       }
     }
     window.crundiDownload = crundiDownload;
@@ -18833,6 +18935,18 @@ ${CRU_CSS}
         case 'wb-close': if (d.wbid) { e.stopPropagation(); closeWbCell(d.wbid); } break;
         case 'widget-close': if (d.wgid && window.CrundiWidgets) { e.stopPropagation(); window.CrundiWidgets.close(d.wgid); } break;
         case 'widget-reload': if (d.wgid && window.CrundiWidgets) { e.stopPropagation(); window.CrundiWidgets.reload(d.wgid); } break;
+        // A widget pane's "…" rows (Move to…, Open in the Widgets tab, Keep), drawn by crundi-widgets.js.
+        case 'widget-move': if (d.wgid && window.CrundiWidgets && window.CrundiWidgets.moveMenu) {
+          e.stopPropagation();
+          const cellEl = [...document.querySelectorAll('.term-cell[data-wgid]')].find(c => c.dataset.wgid === d.wgid);
+          const at = cellEl && cellEl.querySelector('.term-head .ds-ph__fold');
+          // Desktop: a submenu beside its row in the open menu. The phone: the sheet drills in, its back row opens "…" again.
+          if (isPhone()) window.CrundiWidgets.moveMenu(at || actionEl, d.wgid, at ? () => at.click() : null);
+          else window.CrundiWidgets.moveMenu(actionEl.closest('.ds-menu.is-open') ? actionEl : (at || actionEl), d.wgid);
+        } break;
+        case 'widget-open-tab': if (d.wgid && window.CrundiWidgets) { e.stopPropagation(); window.CrundiWidgets.selectInTab(d.wgid); switchTab('widgets'); } break;
+        case 'widget-keep': if (d.wgid && window.CrundiWidgets && window.CrundiWidgets.toggleKeep) { e.stopPropagation(); window.CrundiWidgets.toggleKeep(d.wgid); } break;
+        case 'widget-mute': if (d.wgid && window.CrundiWidgets && window.CrundiWidgets.toggleMute) { e.stopPropagation(); window.CrundiWidgets.toggleMute(d.wgid); } break;
         case 'mm-help': e.stopPropagation(); openMmHelp(); break;
         case 'whats-new': openWhatsNew(true); break;
         case 'wb-refresh': if (d.wbid) { e.stopPropagation(); refreshWbCell(d.wbid); } break;
@@ -18941,10 +19055,10 @@ ${CRU_CSS}
           break;
         case 'collab-merge': shlCollabAsk('merge', actionEl); break;
         case 'app-settings':
-          try { window.CrundiNative.openSettings(); } catch (err) { toast('This app has no settings screen', 'error'); }
+          try { appBridge().openSettings(); } catch (err) { toast('This app has no settings screen', 'error'); }
           break;
         case 'chat-bubble':
-          try { window.CrundiNative.openBubble(String(d.tid)); } catch (err) { toast('This app cannot open a bubble', 'error'); }
+          try { appBridge().openBubble(String(d.tid)); } catch (err) { toast('This app cannot open a bubble', 'error'); }
           closeHeadMenus(null);
           break;
         case 'chat-aside': shlAsideOpen(String(d.tid || '')); break;
@@ -19044,8 +19158,8 @@ ${CRU_CSS}
         case 'jump-open': shlJumpOpen(); break;
         case 'usage-open': openUsageModal(); break;
         case 'conn-open': shlOpenRows(document.getElementById('conn-badge'), 'shl-conn-menu', { title: 'Connection', rows: shlConnRows(), align: 'end', role: 'dialog' }); break;
-        case 'shl-chipfold': shlOpenRows(actionEl, 'shl-chip-menu', { title: 'Widgets', rows: shlChipRows(), align: 'end' }); break;
-        case 'shl-chip': { const c = shlChips()[parseInt(d.i, 10)]; if (c) c.click(); break; }
+        case 'shl-chipfold': { const m = shlOpenRows(actionEl, 'shl-chip-menu', { label: 'Widgets', rows: shlChipRows(), align: 'end' }); if (m && window.CrundiWidgets && window.CrundiWidgets.mountChipFaces) window.CrundiWidgets.mountChipFaces(m); break; }
+        case 'shl-chip': if (d.wid && window.CrundiWidgets && window.CrundiWidgets.openChip) window.CrundiWidgets.openChip(d.wid); break;
         case 'shl-tabs-more': shlTabsMoreMenu(actionEl); break;
         case 'shl-tab': if (d.tab) switchTab(d.tab); break;
         case 'shl-chip-go': if (d.key && Date.now() - shlChipDrag.at > 400) shlShowCell(d.key); break;
@@ -22474,12 +22588,12 @@ ${CRU_CSS}
       btn.type = 'button';
       btn.addEventListener('click', () => {
         try {
-          if (canPair) window.CrundiNative.pair(); else window.CrundiNative.openSettings();
+          if (canPair) appBridge().pair(); else appBridge().openSettings();
         } catch (err) { toast('Open the app settings to pair this phone again', 'error'); }
       });
       // The app is told as well, so it can stop offering what cannot work
       // (bubbles, replies) until the phone is paired again.
-      try { if (canPair && window.CrundiNative.unpaired) window.CrundiNative.unpaired(); } catch (err) { /* an older app */ }
+      try { if (canPair && appBridge() && appBridge().unpaired) appBridge().unpaired(); } catch (err) { /* an older app */ }
     }
 
     async function init() {
@@ -22505,7 +22619,7 @@ ${CRU_CSS}
         // logins, this page's and its own, and only pairing makes both; a
         // password typed here would leave an app that looks signed in and
         // gets no notifications. The server refuses it as well.
-        if (window.CrundiNative || navigator.userAgent.indexOf('CrundiAndroid/') >= 0) { showPairAgain(); return; }
+        if (appBridge() || navigator.userAgent.indexOf('CrundiAndroid/') >= 0) { showPairAgain(); return; }
         initLogin();
         $('#password-login').addEventListener('submit', submitPasswordLogin);
         const cf = $('#collab-login');

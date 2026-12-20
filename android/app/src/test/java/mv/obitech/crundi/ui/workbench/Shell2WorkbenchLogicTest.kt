@@ -218,6 +218,11 @@ class Shell2WorkbenchLogicTest {
         assertEquals("folder" to "Close panel", f.icon to f.closeLabel)
         assertFalse(f.closeTwoStep)
         assertEquals("Widget", paneHead(PaneView("w:widget-x", PaneKind.Panel, "Build board")).kind)
+        // A widget pane with no widget yet is its chooser (the web's): "Choose a widget", no kind, Close panel.
+        val pick = paneHead(PaneView("w:m1", PaneKind.Panel, "Widget", cell = WbCell("m1", PaneKind.Panel)))
+        assertEquals("Choose a widget", pick.title)
+        assertEquals(null, pick.kind)
+        assertEquals("Close panel", pick.closeLabel)
         assertEquals(AgentState.Working, PaneView.ofPane(Pane("c", "p", "x", agentState = "working", status = "running")).state)
     }
 }

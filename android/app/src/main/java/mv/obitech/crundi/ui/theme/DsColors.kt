@@ -48,6 +48,19 @@ object DsColors {
     val CruThink = Color(0xFFC084FC)   // --cru-think
     val CruSpeak = Color(0xFF10B981)   // --cru-speak
 
+    // The series palette (phase 6, O2): --series-1 to --series-8, for charts and pie slices only, in this
+    // fixed order, never cycled (a ninth folds into "Other" in --t3). Never on chrome, never for a status.
+    val Series1 = Color(0xFF68B2EF)    // --series-1 blue
+    val Series2 = Color(0xFFE5955D)    // --series-2 orange
+    val Series3 = Color(0xFF52BFB9)    // --series-3 teal
+    val Series4 = Color(0xFFE38AB5)    // --series-4 magenta
+    val Series5 = Color(0xFFB699EB)    // --series-5 violet
+    val Series6 = Color(0xFFC0AA54)    // --series-6 yellow
+    val Series7 = Color(0xFF7DBD7F)    // --series-7 green
+    val Series8 = Color(0xFFE39096)    // --series-8 rose
+    /** The eight in order: series n is series[n - 1]. */
+    val series: List<Color> = listOf(Series1, Series2, Series3, Series4, Series5, Series6, Series7, Series8)
+
     /** --scrim: behind a bottom sheet. */
     val Scrim = Color.Black.copy(alpha = .55f)
 

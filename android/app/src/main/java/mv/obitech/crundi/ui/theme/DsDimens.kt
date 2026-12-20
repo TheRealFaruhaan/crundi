@@ -307,6 +307,12 @@ object DsDimens {
     val ChipMaxW = 180.dp
     /** A widget chip in the top bar (Q23, the shell's .wg-chip max-width). */
     val TopChipMaxW = 260.dp
+    /** A live chip's face in the top bar (wf-chip__face): 24 high, as wide as the widget says from 16 to 238. */
+    val ChipFaceH = 24.dp
+    val ChipFaceMinW = 16.dp
+    val ChipFaceMaxW = 238.dp
+    /** A native widget's face in the phone's More sheet row (design system, the chip row): at most 200 wide. */
+    val MoreFaceMaxW = 200.dp
     val ChipDotGap = 6.dp
     /** The phone's shown chip with its tools (the web's .ds-chip--tools): at most 260 wide, 4 on its right. */
     val ChipToolsMaxW = 260.dp
@@ -502,6 +508,22 @@ object DsDimens {
     val ChatIconSm = 13.dp
     val ChatIconHead = 15.dp
     val ChatIconLg = 20.dp
+    // Widget frames (phase 6, src/design-system/widgets.css): the card's 36 header, the inline card's 460, the chip's
+    // popover 440 × 560, the 20 badge, the phone's More row value at most 200, the Widgets tab's 232 list and 40 bar.
+    val WidgetHead = 36.dp
+    val WidgetInlineMax = 460.dp
+    val WidgetPopW = 440.dp
+    val WidgetPopH = 560.dp
+    val WidgetBadge = 20.dp
+    val WidgetRowValueMax = 200.dp
+    val WidgetTabList = 232.dp
+    val WidgetTabBar = 40.dp
+    val WidgetTabBarPhone = 44.dp
+    /** The most of a tab title the bar keeps before its buttons fold into "…" (the web's foldTabBar). */
+    val WidgetTabTitleMin = 120.dp
+    /** A chat this wide (not a phone) has its docked widgets in a column beside the messages, at most this wide (and 42%). */
+    val DockSideFrom = 900.dp
+    val DockSideMax = 400.dp
 
     val ShapeRow2 = RoundedCornerShape(RRow2)
     val ShapePop = RoundedCornerShape(RPop)

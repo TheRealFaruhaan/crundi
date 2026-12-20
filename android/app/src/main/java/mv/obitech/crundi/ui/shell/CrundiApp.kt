@@ -130,7 +130,9 @@ fun CrundiApp(
     var jumpOpen by remember { mutableStateOf(jumpOpenAtStart) }
     var iconFor by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    val wb = rememberWorkbench(services.api, data.currentProject, LocalWorkbenchStore.current, host)
+    // The widget lists, one per project on screen, shared by every frame that reads one (and the workbench).
+    val widgetLists = remember(services.api) { mv.obitech.crundi.ui.panels.WidgetListStore(services.api, scope) }
+    val wb = rememberWorkbench(services.api, data.currentProject, LocalWorkbenchStore.current, host, widgetLists)
     LaunchedEffect(openRoute) {
         if (openRoute != null) { navigator.to(openRoute); onOpened() }
     }
@@ -183,7 +185,7 @@ fun CrundiApp(
             if (e.type == KeyEventType.KeyDown && e.key == Key.K && (e.isCtrlPressed || e.isMetaPressed)) { jumpOpen = true; true } else false
         },
     ) {
-    CompositionLocalProvider(LocalAppServices provides services, LocalHost provides host, LocalNavigator provides navigator, LocalWorkbench provides wb, LocalWhatsNew provides tour) {
+    CompositionLocalProvider(LocalAppServices provides services, LocalHost provides host, LocalNavigator provides navigator, LocalWorkbench provides wb, LocalWhatsNew provides tour, mv.obitech.crundi.ui.panels.LocalWidgetLists provides widgetLists) {
         ShellScaffold(
             data = data,
             current = Routes.areaOf(route),
@@ -249,7 +251,7 @@ fun CrundiApp(
                 inboxGraph()
             }
         }
-        // The widget chips ("Widgets n"): their panels (ui.panels).
+        // The widget chips ("Widgets n"): their widgets (ui.panels).
         if (panelsOpen) PanelChipsPopover(onDismiss = { panelsOpen = false; chipOpen = null }, startOpen = chipOpen, onOpenTab = { navigator.area(Area.Panels) })
         // The meters' sheet (phone) or dialog (tablet): both meters in full and the history chart (3.2.3).
         if (usageOpen) UsageSheetRoute(onDismiss = { usageOpen = false })

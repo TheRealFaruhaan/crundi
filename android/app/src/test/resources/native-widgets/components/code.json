@@ -1,0 +1,18 @@
+{
+  "$comment": "A sample of \"code\": every client mounts manifest.view with data at now (UTC) and draws it as /dev/style #native-widgets does.",
+  "component": "code",
+  "now": "2026-12-19T12:00:00Z",
+  "manifest": {
+    "title": "Code",
+    "slot": "cell",
+    "sources": {"demo":{"kind":"push"}},
+    "view": {
+      "type": "stack",
+      "children": [
+        {"type":"code","text":"const x = await fetch(url);\nconsole.log(x.status);","language":"js"},
+        {"type":"code","text":"{{demo.cmd}}","wrap":true}
+      ]
+    }
+  },
+  "data": {"demo":{"cmd":"cargo build --release -j2 --target-dir build/cargo 2>&1 | tail -40"}}
+}

@@ -1,0 +1,27 @@
+{
+  "$comment": "A sample of \"badge\": every client mounts manifest.view with data at now (UTC) and draws it as /dev/style #native-widgets does.",
+  "component": "badge",
+  "now": "2026-12-19T12:00:00Z",
+  "manifest": {
+    "title": "Badge",
+    "slot": "cell",
+    "sources": {"demo":{"kind":"push"}},
+    "view": {
+      "type": "row",
+      "children": [
+        {"type":"badge","text":"default"},
+        {"type":"badge","text":"passed","tone":"ok","dot":true},
+        {"type":"badge","text":"waiting","tone":"warn"},
+        {"type":"badge","text":"failed","tone":"bad","dot":true},
+        {"type":"badge","text":"info","tone":"info"},
+        {
+          "type": "badge",
+          "text": "{{demo.state}}",
+          "dot": true,
+          "tone": {"path":"demo.state","map":{"passed":"ok","failed":"bad","running":"warn"}}
+        }
+      ]
+    }
+  },
+  "data": {"demo":{"state":"running"}}
+}

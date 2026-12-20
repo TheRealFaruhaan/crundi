@@ -52,7 +52,7 @@ object FakeServices {
         capabilities = setOf("inbox", "project-icon-own"),
         inboxUnread = 3,
         chips = listOf(
-            ShellChip("test-count", "Test count", "Tests", "412 / 412"),
+            ShellChip("test-count", "Test count", "Tests", "412 / 412", tone = mv.obitech.crundi.ui.panels.WidgetTone.Ok),
             ShellChip("build", "Build status", "Build", "green"),
         ),
     )

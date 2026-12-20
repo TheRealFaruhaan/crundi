@@ -1,7 +1,7 @@
 // Cru moves the owner's Crundi page (voice/ui-nav.js): which page, what is
 // checked before anything is sent, and what Cru is told back.
 import assert from 'node:assert/strict';
-import { createUiTarget, createAcks, makeUiNavTools, TARGET_MS, UI_NAV_TOOL_NAMES } from '../src/voice/ui-nav.js';
+import { createUiTarget, createAcks, makeUiNavTools, TARGET_MS, UI_NAV_TOOL_NAMES, UI_TABS } from '../src/voice/ui-nav.js';
 
 const keep = setInterval(() => {}, 1000); // the ack timer is unref'd
 let clock = 1_000_000;
@@ -60,6 +60,19 @@ assert.equal(sent.length, n);
 // A file goes to the files tab.
 r = await tool.run({ file: 'src/index.js' });
 assert.equal(r.ok, true); assert.equal(sent.at(-1).tab, 'files');
+
+// A widget opens the Widgets tab at it. The tab is "widgets"; "panels" are
+// the workbench's panels (chats and terminals) and no tab of that name exists.
+r = await tool.run({ widget: 'build-board' });
+assert.equal(r.ok, true); assert.equal(sent.at(-1).tab, 'widgets'); assert.equal(sent.at(-1).widget, 'build-board');
+assert.ok(UI_TABS.includes('widgets')); assert.ok(!UI_TABS.includes('panels'));
+r = await tool.run({ tab: 'panels' });
+assert.equal(r.ok, false); assert.match(r.error, /No tab "panels"/);
+r = await tool.run({ widget: 'build-board', tab: 'kanban' });
+assert.equal(r.ok, false); assert.match(r.error, /widgets tab/);
+assert.doesNotMatch(tool.description, /panel id/i);
+assert.match(tool.input_schema.properties.widget.description, /Widgets tab/);
+assert.doesNotMatch(tool.input_schema.properties.widget.description, /panel/i);
 
 // Not found on the page; the page could not; the page did not answer.
 reply = () => ({ ok: true, found: false });

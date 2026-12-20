@@ -1,0 +1,17 @@
+{
+  "$comment": "A sample of \"svg\": every client mounts manifest.view with data at now (UTC) and draws it as /dev/style #native-widgets does.",
+  "component": "svg",
+  "now": "2026-12-19T12:00:00Z",
+  "manifest": {
+    "title": "Drawing",
+    "slot": "cell",
+    "sources": {"demo":{"kind":"push"}},
+    "view": {
+      "type": "svg",
+      "alt": "Two boxes joined by a line",
+      "width": 320,
+      "svg": "<svg viewBox=\"0 0 320 120\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"8\" y=\"30\" width=\"110\" height=\"60\" rx=\"8\" fill=\"bg2\" stroke=\"line-2\"/><rect x=\"202\" y=\"30\" width=\"110\" height=\"60\" rx=\"8\" fill=\"bg2\" stroke=\"series-1\"/><line x1=\"118\" y1=\"60\" x2=\"202\" y2=\"60\" stroke=\"t3\" stroke-width=\"1.5\" stroke-dasharray=\"4 3\"/><circle cx=\"160\" cy=\"60\" r=\"5\" fill=\"ok\"/><text x=\"63\" y=\"64\" font-size=\"13\" text-anchor=\"middle\" fill=\"t1\">Client</text><text x=\"257\" y=\"64\" font-size=\"13\" text-anchor=\"middle\" fill=\"t1\">Server</text></svg>"
+    }
+  },
+  "data": {}
+}

@@ -4,7 +4,10 @@
 # installs beside his production app. Written after phase 3, where each of
 # these was improvised and cost him time.
 #
-#   scripts/owner-try.sh up   <name>   dev Crundi + public link (prints the notes for the owner)
+#   scripts/owner-try.sh up   <name> [<alias>]   dev Crundi + public link (prints the notes for the owner);
+#                                    with <alias>, the try's project is added under it, seeded with
+#                                    widgets (scripts/seed-widgets.mjs: native ones of every kind, and two
+#                                    complex ones of today when ~/projects/sam-cv has them)
 #   scripts/owner-try.sh apk  <name>   release APK "Crundi <NAME>", package mv.obitech.crundi.<name>
 #   scripts/owner-try.sh down <name>   stop and remove all of it
 #
@@ -17,9 +20,9 @@
 # from 4700-4799 and homepool from 9300-9399, after checking they are free.
 set -euo pipefail
 
-cmd="${1:-}"; name="${2:-}"
-if [[ ! "$cmd" =~ ^(up|apk|down)$ || ! "$name" =~ ^[a-z][a-z0-9]{1,20}$ ]]; then
-  sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 2
+cmd="${1:-}"; name="${2:-}"; seed="${3:-}"
+if [[ ! "$cmd" =~ ^(up|apk|down)$ || ! "$name" =~ ^[a-z][a-z0-9]{1,20}$ || ( -n "$seed" && ! "$seed" =~ ^[a-z][a-z0-9-]{0,30}$ ) ]]; then
+  sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 2
 fi
 
 WT="$(git rev-parse --show-toplevel)"
@@ -54,7 +57,9 @@ up)
   else echo "Note: no voice.json on this server; the mic will not show." >&2; fi
   PORT="$(pick 4700 4799 1)"; HP="$(pick 9300 9398 2)"
   echo "$PORT" > "$TRY/port"
-  CMD="CRUNDI_DEV=1 HOMEPOOL_PORT=$HP DATA_DIR=$DATA DOTENV_PATH=$DATA/.env DEV_WEB_PORT=$PORT WEB_HOST=127.0.0.1 node src/index.js --dev"
+  # Without the live server's Telegram bot token, which a service inherits: a second Crundi polling the same
+  # bot takes the live one's updates. The try signs in with its own password.
+  CMD="env -u TELEGRAM_BOT_TOKEN CRUNDI_DEV=1 HOMEPOOL_PORT=$HP DATA_DIR=$DATA DOTENV_PATH=$DATA/.env DEV_WEB_PORT=$PORT WEB_HOST=127.0.0.1 node src/index.js --dev"
   r="$(api register_service "$(node -e 'console.log(JSON.stringify({alias:"crundi",name:process.argv[1],command:process.argv[2],cwd:process.argv[3]}))' "$SVC" "$CMD" "$WT")")"
   echo "$r" | grep -q '"ok":true' || { echo "register_service: $r" >&2; exit 1; }
   KEY="$(echo "$r" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);console.log((j.service&&j.service.key)||j.key||"crundi:'"$SVC"'")})')"
@@ -62,6 +67,12 @@ up)
   api start_service "{\"key\":\"$KEY\"}" >/dev/null
   for _ in $(seq 60); do free_port "$PORT" || break; sleep 1; done
   free_port "$PORT" && { echo "The dev Crundi did not come up on $PORT: see get_service_logs $KEY" >&2; exit 1; }
+  # Optional: the try's project, added under <alias> and seeded with widgets (idempotent; the try's data only).
+  SEEDED=""
+  if [ -n "$seed" ]; then
+    ( cd "$WT" && DOTENV_PATH="$DATA/.env" node scripts/seed-widgets.mjs "$DATA" "$seed" "$PROJ" ) && SEEDED="$seed" \
+      || echo "Note: seeding widgets into $seed failed (above); the try works without them." >&2
+  fi
   # Public on purpose: a private forward shares the live site's sign-in gate
   # and signed the owner out of his real Crundi (phase 3). This instance has
   # its own password, which the first visitor chooses.
@@ -77,7 +88,9 @@ Send the owner this now, with the APK if there is one (show_file):
 - Open $URL and choose a password on the first visit; it is
   this test server's own, separate from your real Crundi. Until you do, anyone
   with the link could, so open it soon.
-- To add a project: path $PROJ, any alias (the C:\\Projects text is only a hint).
+$( [ -n "$SEEDED" ] && echo "- The project \"$SEEDED\" is already added, with seed widgets in its Widgets tab
+  (native ones of every kind, and complex ones of today where this server has them)." \
+  || echo "- To add a project: path $PROJ, any alias (the C:\\Projects text is only a hint)." )
 - In the app "Crundi ${name^^}", set the server to $URL.
 - Voice is set up. Notifications and chat bubbles cannot be tried in this build
   (no Firebase for a test package); the bubble's page can be opened in the

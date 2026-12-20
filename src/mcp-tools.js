@@ -9,6 +9,8 @@
  * Importing this runs nothing.
  */
 
+import { NATIVE_WIDGETS } from './widget-native-flag.js';
+
 // ─── Tool definition helpers ───
 
 const keyOnlyBrowser = (name, description) => ({
@@ -389,7 +391,7 @@ export const TOOLS = [
   },
   {
     name: 'show_embed',
-    description: 'Embed something live in the chat, in a frame drawn under this call. Two ways. (1) url: an https address. Paste the ordinary link, not an embed link: YouTube (videos, shorts, playlists), Vimeo, Dailymotion, Loom, X/Twitter posts, Instagram posts and reels, TikTok, Facebook posts and videos, Reddit posts, Spotify, SoundCloud, CodePen, GitHub gists and Google Maps embed links are turned into their proper embeds. Any other https page is framed as it is, which only works if that site allows framing (many do not; the person always gets an Open link). (2) html: your own HTML with its CSS and JavaScript, for a working demo, an animation, a chart, an interactive example, a rendered snippet. A fragment is enough (it gets a dark page around it); it may load libraries from a CDN. It runs sandboxed: it cannot read files, call Crundi, or see the page around it, so put any data it needs inside it. Use show_embed for a one-off thing to look at or play with; build a panel (widget_*) instead when it should stay open, update live, or read data from this machine. For a video or audio FILE on this machine use show_video / show_audio.',
+    description: 'Embed something live in the chat, in a frame drawn under this call. Two ways. (1) url: an https address. Paste the ordinary link, not an embed link: YouTube (videos, shorts, playlists), Vimeo, Dailymotion, Loom, X/Twitter posts, Instagram posts and reels, TikTok, Facebook posts and videos, Reddit posts, Spotify, SoundCloud, CodePen, GitHub gists and Google Maps embed links are turned into their proper embeds. Any other https page is framed as it is, which only works if that site allows framing (many do not; the person always gets an Open link). (2) html: your own HTML with its CSS and JavaScript, for a working demo, an animation, a chart, an interactive example, a rendered snippet. A fragment is enough (it gets a dark page around it); it may load libraries from a CDN. It runs sandboxed: it cannot read files, call Crundi, or see the page around it, so put any data it needs inside it. Use show_embed for a one-off thing to look at or play with; build a widget (widget_*) instead when it should stay open, update live, or read data from this machine. For a video or audio FILE on this machine use show_video / show_audio.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -550,14 +552,15 @@ export const TOOLS = [
       properties: {
         id: { type: 'string', description: 'Lowercase id, e.g. "task-progress". Reusing an id updates that widget.' },
         title: { type: 'string', description: 'Short title shown in the widget header' },
-        slot: { type: 'string', enum: ['dock', 'cell', 'tab', 'inline', 'chip'], description: 'Where it sits. dock: attached to this chat (best for live task progress). cell: its own workbench pane (best for something used alongside several chats). tab: full-size in the Panels tab (dense dashboards, wide tables). inline: a card in this chat at the point you call it (a one-off result). chip: a one-line status in the top bar that opens the widget when tapped; it shows a label and value, or your own live face (numbers, a sparkline, a meter, an icon) if you mark one top-level element with data-chip. The person can move it; their choice wins.' },
+        slot: { type: 'string', enum: ['dock', 'cell', 'tab', 'inline', 'chip'], description: 'Where it sits. dock: attached to this chat (best for live task progress). cell: its own workbench pane (best for something used alongside several chats). tab: full size in the Widgets tab (dense dashboards, wide tables). inline: a card in this chat at the point you call it (a one-off result). chip: a one-line status in the top bar that opens the widget when tapped; it shows a label and value, or your own live face (numbers, a sparkline, a meter, an icon) if you mark one top-level element with data-chip (a phone shows it as a row with the label and value, never the face). The person can move it; their choice wins.' },
         beside: { type: 'string', enum: ['right', 'below'], description: 'For slot "cell": split this chat\'s pane and place the widget on that side.' },
-        lifecycle: { type: 'string', enum: ['task', 'pinned'], description: 'task (default): belongs to the work in hand; close it when done. pinned: meant to stay, e.g. a dashboard bound to a database.' },
+        lifecycle: { type: 'string', enum: ['task', 'pinned'], description: 'task (default): belongs to the work in hand; close it when done. pinned: meant to stay, e.g. a dashboard bound to a database (the person sees this as "Keep").' },
         html: { type: 'string', description: 'Optional: contents for index.html (a body fragment with markup, <style>, <script>). Omit to write the file yourself.' },
         manifest: { type: 'object', description: 'Optional: contents for widget.json, e.g. { "sources": { "orders": { "kind": "sqlite", "path": "data/app.db", "query": "select ..." } } }. See widget_guide.' },
         fixtures: { type: 'object', description: 'Optional: { stateName: { sourceName: value } } written to fixtures/, for rendering empty/error/full states with widget_render.' },
         data: { type: 'object', description: 'Optional: initial pushed values, { sourceName: value }.' },
-        chip: { type: 'object', description: 'For slot "chip": { source, path, label } naming the value to show, e.g. { "source": "task", "path": "summary" }.' },
+        chip: { type: 'object', description: 'For slot "chip": { source, path, label } naming the value to show, e.g. { "source": "task", "path": "summary" }. Optional tone: { path, map, else } gives the chip a status dot from a value, e.g. { "path": "state", "map": { "passed": "ok", "failed": "bad", "running": "warn" } }.' },
+        meta: { description: 'Optional: a short value shown beside the title in the widget\'s header ("3 of 4"). A template, e.g. "{{task.done}} of {{task.total}}" (source name first, then the path), or { source, path, format } (format: num, int, compact, pct, bytes, duration, ago, time, date…). Also settable from the widget\'s script with crundi.meta(text). Leave it out for none.', anyOf: [{ type: 'string' }, { type: 'object' }] },
         icon: { type: 'string', description: 'Optional icon name from the kit (e.g. activity, chart, database, list, terminal).' },
       },
       required: ['id'],
@@ -606,7 +609,7 @@ export const TOOLS = [
   },
   {
     name: 'widget_scope',
-    description: 'Make a widget global, or put a global one back in its project. A global widget shows in every project, not only the one it was built in, and is pinned; with slot "chip" it stays in the top bar across projects and chats. Only the widget\'s own folder goes with it: it is copied into Crundi\'s store (new sourceDir in the result, covered by the backup) along with any data kept inside it, and the original folder is left in the project, unread. Project data its sources read is NOT copied and is still read in place. Read the note in the result: anything that writes the widget\'s own data must be repointed to the new sourceDir. Do this when the person asks for a panel to be available everywhere.',
+    description: 'Make a widget global, or put a global one back in its project. A global widget shows in every project, not only the one it was built in, and is pinned; with slot "chip" it stays in the top bar across projects and chats. Only the widget\'s own folder goes with it: it is copied into Crundi\'s store (new sourceDir in the result, covered by the backup) along with any data kept inside it, and the original folder is left in the project, unread. Project data its sources read is NOT copied and is still read in place. Read the note in the result: anything that writes the widget\'s own data must be repointed to the new sourceDir. Do this when the person asks for a widget to be available everywhere.',
     inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'Widget id' }, global: { type: 'boolean', description: 'true (default) to make it global, false to return it to its project' } }, required: ['id'] },
   },
   {
@@ -647,6 +650,35 @@ export const FACTORY_RUN_TOOLS = new Set(['factory_handoff', 'factory_permission
 export const FACTORY_LIBRARY_TOOLS = new Set(['factory_guide', 'factory_list', 'factory_get', 'factory_validate', 'factory_save', 'factory_start', 'factory_triggers']);
 
 /**
+ * The widget tools' words with native widgets switched on (6b, NATIVE_WIDGETS): native first, a view in
+ * the manifest, widget_set_data's store, widget_get's lint, store and files. listedTools tells these only
+ * while the switch is on; off, TOOLS says what it said before 6b.
+ */
+const NATIVE_TOOL_WORDS = {
+  widget_open: {
+    description: 'Create, update or re-open a widget: a small live UI you design, shown inside Crundi next to this chat. Use it when something is better seen than read: progress on a long task, a table from a database, a build or test board, a log tail, anything the person will glance at repeatedly. You decide whether one is worth it; do not open one for a quick answer. Build it native first: a widget.json with a "view" of Crundi\'s own components (layout, text, metrics, tables, charts, inputs, forms, captures, downloads; widget_guide lists them), drawn by every client with its own controls, no HTML or script. Write index.html (with "complex": true) only when it needs code: a map, generative art, a simulation, a library. Source lives in <project>/.crundi/widgets/<id>/ (widget.json, index.html for a complex one, fixtures/) and hot-reloads when you edit it with your normal file tools. Passing html/manifest here writes those files for you. Returns the source folder and any problems (for a native widget, the lint\'s: it is not drawn until there are none). Always widget_render before telling the person it is done.',
+    manifest: 'Optional: contents for widget.json, e.g. { "sources": { "orders": { "kind": "sqlite", "path": "data/app.db", "query": "select ..." } }, "view": { "type": "table", "items": "orders", "columns": [ … ] } }. A "view" makes it native (Crundi draws it); "complex": true keeps it HTML. See widget_guide.',
+  },
+  widget_set_data: {
+    description: 'Push a value to a widget; it redraws at once. This is how a live task dashboard is driven: call it as you finish each step. Give exactly one of value (replace), merge (deep-merge into an object; null deletes a key) or append (add to an array, keeping the last `max`). Sources bound to a file, database, command or the chat session update themselves and need no pushing. store sets the widget\'s own saved keys (what a native widget\'s inputs show and save), alone or with a push.',
+    store: { type: 'object', description: 'Set keys of the widget\'s own store, { key: value } (null removes one): an input bound to store.<key> shows it at once on every copy.' },
+  },
+  widget_get: {
+    description: 'A widget\'s status: where it actually sits (the person may have moved, collapsed or closed it), each source\'s state and errors, script faults reported from the live page, whether it is waiting for the owner\'s approval, a native widget\'s lint, what the person entered (store: every saved key) and captured (files: each photo, drawing, recording or upload with its full path), and anything the person did in it since you last looked (events from crundi.emit, emit and "event" actions, and $sound-skipped when a sound could not play; reading them clears them).',
+  },
+};
+
+/** A tool as it is told now: its native words while native widgets are on. */
+function withNativeWords(t) {
+  const w = NATIVE_WIDGETS && NATIVE_TOOL_WORDS[t.name];
+  if (!w) return t;
+  const props = { ...((t.inputSchema && t.inputSchema.properties) || {}) };
+  if (w.manifest && props.manifest) props.manifest = { ...props.manifest, description: w.manifest };
+  if (w.store) props.store = w.store;
+  return { ...t, description: w.description, inputSchema: { ...t.inputSchema, properties: props } };
+}
+
+/**
  * The tools a chat is told about.
  * @param {object} o
  * @param {string}  o.scope      'collaborator' for an outside collaborator's chat, else ''
@@ -662,7 +694,8 @@ export function listedTools({ scope: TOOL_SCOPE = '', inChat: IN_CHAT = false, i
     .filter(t => IN_CHAT || !HOMEPOOL_TOOLS.has(t.name))
     // A factory run's chats get the run tools; every other chat gets the tools
     // that build factories.
-    .filter(t => IN_FACTORY ? !FACTORY_LIBRARY_TOOLS.has(t.name) : !FACTORY_RUN_TOOLS.has(t.name));
+    .filter(t => IN_FACTORY ? !FACTORY_LIBRARY_TOOLS.has(t.name) : !FACTORY_RUN_TOOLS.has(t.name))
+    .map(withNativeWords);
 }
 
 /**

@@ -1,0 +1,45 @@
+{
+  "$comment": "A file's name as a capture keeps it and a download saves it: one rule for the server (safeFileName), the web (safeName) and Android (Capture.safeName, NativeDownload.fileName); spec 4.7, UAT 6b F236 and F253. Letters and digits of any script, '.', '-' and '_' stay; anything else becomes '_'. At most 80 characters (UTF-16 units); a longer name is cut before its extension (the last '.' and at most 15 characters after it), so the extension stays. An empty name, or one of only dots, is 'file'. The download row shows the name as written; only the file saved takes this form.",
+  "names": [
+    {
+      "in": "report.pdf",
+      "out": "report.pdf"
+    },
+    {
+      "in": "résumé.pdf",
+      "out": "résumé.pdf"
+    },
+    {
+      "in": "Отчёт 2026.csv",
+      "out": "Отчёт_2026.csv"
+    },
+    {
+      "in": "数据-导出_1.json",
+      "out": "数据-导出_1.json"
+    },
+    {
+      "in": "a/b\\c:d*e?.txt",
+      "out": "a_b_c_d_e_.txt"
+    },
+    {
+      "in": "crundi 1.31.0 (dev).apk",
+      "out": "crundi_1.31.0__dev_.apk"
+    },
+    {
+      "in": "",
+      "out": "file"
+    },
+    {
+      "in": "...",
+      "out": "file"
+    },
+    {
+      "in": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.tar.gz",
+      "out": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.gz"
+    },
+    {
+      "in": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.verylongextension12",
+      "out": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+  ]
+}

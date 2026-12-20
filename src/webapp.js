@@ -88,8 +88,9 @@ import * as webPush from './web-push.js';
 import * as mobilePush from './mobile-push.js';
 import { createAlerter, describeAnswer } from './alert-user.js';
 import { getChatPageHtml } from './chat-page.js';
-import { DS_CSS, DS_FONT_DIR, DS_FONT_NAME, CHAT_CSS, iconsScript } from './design-system.js';
-import { stylePageEnabled, iconPathsFromPage, getStylePageHtml } from './style-page.js';
+import { DS_CSS, DS_FONT_DIR, DS_FONT_NAME, CHAT_CSS, WIDGETS_CSS, iconsScript } from './design-system.js';
+import { stylePageEnabled, getStylePageHtml } from './style-page.js';
+import { iconPathsFromPage } from './icons.js';
 import { plainFile, sendFile } from './vendor-file.js';
 import { getLayoutPreviewHtml } from './style-layout.js';
 import { chatMark } from './project-mark.js';
@@ -526,7 +527,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     if (!devStyleCache) {
       const root = /:root\s*\{[^}]*\}/.exec(htmlCache);
       devStyleCache = getStylePageHtml({
-        rootCss: root ? root[0] : '', dsCss: DS_CSS, icons: iconPathsFromPage(htmlCache), version: APP_VERSION,
+        rootCss: root ? root[0] : '', dsCss: DS_CSS, widgetsCss: WIDGETS_CSS, icons: iconPathsFromPage(htmlCache), version: APP_VERSION,
         tag: (file) => { try { const st = statSync(join(VENDOR_DIR, file)); return Math.floor(st.mtimeMs).toString(36) + '-' + st.size.toString(36); } catch { return APP_VERSION; } },
       });
     }

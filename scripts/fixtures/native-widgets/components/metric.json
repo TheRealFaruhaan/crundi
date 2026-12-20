@@ -1,0 +1,46 @@
+{
+  "$comment": "A sample of \"metric\": every client mounts manifest.view with data at now (UTC) and draws it as /dev/style #native-widgets does.",
+  "component": "metric",
+  "now": "2026-12-19T12:00:00Z",
+  "manifest": {
+    "title": "Metric",
+    "slot": "cell",
+    "sources": {"demo":{"kind":"push"}},
+    "view": {
+      "type": "grid",
+      "columns": {"wide":4,"medium":2,"narrow":1},
+      "gap": 12,
+      "children": [
+        {
+          "type": "metric",
+          "label": "CPU",
+          "value": "demo.cpu",
+          "format": "pct",
+          "delta": {"value":"demo.cpuDelta","format":"pct","good":"down"},
+          "spark": {"values":"demo.cpuHistory"},
+          "icon": "cpu"
+        },
+        {
+          "type": "metric",
+          "label": "Revenue",
+          "value": "demo.revenue",
+          "format": "money",
+          "sub": "This month",
+          "delta": {"value":1250,"format":"money"}
+        },
+        {
+          "type": "metric",
+          "label": "Requests",
+          "value": "demo.requests",
+          "format": "compact",
+          "size": "lg",
+          "align": "center",
+          "icon": "globe",
+          "iconAt": "top"
+        },
+        {"type":"metric","label":"Small, label under","value":12,"size":"sm","labelAt":"bottom"}
+      ]
+    }
+  },
+  "data": {"demo":{"cpu":34,"cpuDelta":-4,"cpuHistory":[12,18,15,22,30,26,34],"revenue":12840.5,"requests":1234567}}
+}

@@ -9,6 +9,7 @@
 // There is no script in this file. The page's behaviour is
 // app/vendor/crundi-chat-page.js, an ordinary script, so it is checked like
 // any other and cannot be broken by a stray escape in a template string.
+import { WIDGETS_CSS, WIDGET_NATIVE_CSS } from './design-system.js';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -46,14 +47,14 @@ const ROWS = [
 export const CHAT_PAGE_ROWS = Object.freeze(ROWS.map((r) => r.act));
 
 /**
- * @param {{ version: string, rootCss: string, dsCss?: string, chatCss?: string, icons?: Record<string, string>, tag: (file: string) => string }} o
+ * @param {{ version: string, rootCss: string, dsCss?: string, chatCss?: string, widgetsCss?: string, icons?: Record<string, string>, tag: (file: string) => string }} o
  *   rootCss is the main page's :root block, so both pages share one palette
  *   and a change to it reaches both. dsCss is the design system's stylesheet
  *   (src/design-system.js), chatCss the chat's own (CHAT_CSS there: the chat body
- *   no longer injects it). icons is the main page's icon set (ICON_PATHS, by
- *   style-page.js iconPathsFromPage), so this page draws the same flat icons.
+ *   no longer injects it), widgetsCss the widget frames' (WIDGETS_CSS, phase 6). icons is the main page's icon set (ICON_PATHS, by
+ *   icons.js iconPathsFromPage), so this page draws the same flat icons.
  */
-export function getChatPageHtml({ version, rootCss, dsCss = '', chatCss = '', icons = {}, tag }) {
+export function getChatPageHtml({ version, rootCss, dsCss = '', chatCss = '', widgetsCss = WIDGETS_CSS, icons = {}, tag }) {
   // An icon from the set, as the main page's ic() writes it. A name the set
   // lacks draws nothing (never a stand-in character).
   const I = (names) => {
@@ -81,15 +82,18 @@ export function getChatPageHtml({ version, rootCss, dsCss = '', chatCss = '', ic
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="theme-color" content="#0a0a0f">
+<meta name="theme-color" content="#0e0f11">
 <title>Crundi</title>
 <link rel="icon" href="/assets/icon_32x32.png">
 <style>
 ${rootCss}
 ${dsCss}
 ${chatCss}
+${widgetsCss}
+${WIDGET_NATIVE_CSS}
 *{box-sizing:border-box}
-html,body{margin:0;height:100%;background:var(--bg-primary);color:var(--text-primary);font-family:-apple-system,"Segoe UI",system-ui,sans-serif;-webkit-text-size-adjust:100%;overscroll-behavior:none}
+/* The page is the chat's own surface (--bg0, as the transcript): a widget dock above the messages is on it too, no darker band. */
+html,body{margin:0;height:100%;background:var(--bg0, #0e0f11);color:var(--text-primary);font-family:-apple-system,"Segoe UI",system-ui,sans-serif;-webkit-text-size-adjust:100%;overscroll-behavior:none}
 ::-webkit-scrollbar{width:6px;height:6px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px}::-webkit-scrollbar-thumb:hover{background:var(--text-muted)}
 button{font:inherit;color:inherit}
 #cp{display:flex;flex-direction:column;height:100dvh;min-height:0}
@@ -156,9 +160,11 @@ button{font:inherit;color:inherit}
 /* Part of a factory: a row under the header that opens the live graph. */
 #cp-factory.ds-row{height:auto;min-height:var(--h-ctl);border-radius:0;padding:var(--s-1) var(--s-3);border-bottom:1px solid var(--line);color:var(--t2);flex:none}
 #cp-factory b{color:var(--t1);font-weight:500}
-/* A column, so a panel docked to this chat can sit above the conversation
-   (crundi-widgets.js puts it there), exactly as it does in the workbench. */
+/* A column, so a widget docked to this chat can sit above the conversation
+   (crundi-widgets.js puts it there), exactly as it does in the workbench; 900
+   or wider (wf-docked--side) a row, the dock beside the messages. */
 #cp-body{flex:1;min-height:0;position:relative;display:flex;flex-direction:column}
+#cp-body.wf-docked--side{flex-direction:row}
 #cp-chat{flex:1 1 0;min-height:0;min-width:0;position:relative}
 /* A parked chat (redesign-4.md 3.2): #cp-body is the card's host (ds-pk-host), #cp-chat its transcript (ds-pk-log), and
    #cp-pk the shared parked card (ds-pk) in the composer's place; the peek strip (ds-pk-strip) sits above the chat
@@ -166,7 +172,7 @@ button{font:inherit;color:inherit}
 #cp-pk[hidden],#cp-pk-strip[hidden]{display:none}
 #cp-pk.ds-pk{margin-bottom:calc(var(--s-2) + env(safe-area-inset-bottom))}
 /* Every icon in the app is an inline SVG sized by this one rule. The main
-   page has it; without it here a panel's icon filled the whole bubble. */
+   page has it; without it here a widget's icon filled the whole bubble. */
 .ic{width:1em;height:1em;display:inline-block;vertical-align:-0.125em;flex-shrink:0;pointer-events:none}
 #cp-note{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:28px;text-align:center;color:var(--text-secondary);font-size:14px;line-height:1.5;background:var(--bg-primary)}
 #cp-note.on{display:flex}
@@ -239,6 +245,7 @@ button{font:inherit;color:inherit}
 <script src="/vendor/crundi-chat-icons.js?v=${esc(tag('crundi-chat-icons.js'))}"></script>
 <script src="/vendor/crundi-chat-homepool.js?v=${esc(tag('crundi-chat-homepool.js'))}"></script>
 <script src="/vendor/crundi-widgets.js?v=${esc(tag('crundi-widgets.js'))}"></script>
+<script src="/vendor/crundi-native-widgets.js?v=${esc(tag('crundi-native-widgets.js'))}"></script>
 <script src="/vendor/crundi-secret-lock.js?v=${esc(tag('crundi-secret-lock.js'))}"></script>
 <script src="/vendor/crundi-chat-secrets.js?v=${esc(tag('crundi-chat-secrets.js'))}"></script>
 <script src="/vendor/crundi-pc-pull.js?v=${esc(tag('crundi-pc-pull.js'))}"></script>

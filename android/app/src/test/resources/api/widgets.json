@@ -11,7 +11,7 @@
    "chat": "a1b2c3d4e5f60718",
    "beside": "",
    "state": "open",
-   "lifecycle": "task",
+   "lifecycle": "pinned",
    "rev": 3,
    "version": 2,
    "global": false,
@@ -24,7 +24,8 @@
    "needsGrant": false,
    "faults": 0,
    "createdAt": 1792320000000,
-   "updatedAt": 1792322000000
+   "updatedAt": 1792322000000,
+   "meta": "{{build.minutes|num}} min"
   },
   {
    "id": "test-count",
@@ -46,7 +47,14 @@
    "chip": {
     "source": "tests",
     "path": "passed",
-    "label": "tests"
+    "label": "tests",
+    "tone": {
+     "path": "failed",
+     "map": {
+      "0": "ok"
+     },
+     "else": "bad"
+    }
    },
    "collapsed": false,
    "chatLive": true,
@@ -103,7 +111,8 @@
    "needsGrant": true,
    "faults": 0,
    "createdAt": 1792320000000,
-   "updatedAt": 1792322000000
+   "updatedAt": 1792322000000,
+   "meta": "{{tests.passed}} passed"
   },
   {
    "id": "old-chart",

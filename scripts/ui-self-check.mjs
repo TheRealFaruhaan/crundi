@@ -8,6 +8,7 @@
 //   node scripts/ui-capture.mjs serve --port 4600 &        (a dev Crundi; stop it by its PID afterwards)
 //   node scripts/ui-self-check.mjs 4600
 //   node scripts/ui-self-check.mjs 4600 --cru [--out <folder>]     (Cru's frames on the main page; see ui-cru-check.mjs)
+//   node scripts/ui-self-check.mjs 4600 --widgets                  (the widget frames on /dev/style#widgets; see ui-widgets-check.mjs)
 //
 // Not in npm run check: it needs Chrome and a running dev Crundi, as scripts/ui-capture.mjs does, and takes about
 // five minutes. Run it after any change to crundi-ds.js, ds.css or the dev pages. It uses the server's own headless
@@ -39,8 +40,18 @@ const stop = (why) => {
 };
 // The script's own end, with the run's own code. A stop that came first keeps its exit.
 const end = (code) => stopping || closeThenExit(code);
+const call = (msg) => (stopping ? never : browser.handle(msg).then((r) => (stopping ? never : r), (err) => (stopping ? never : Promise.reject(err))));
+// A page it opens is whole before anything is asked of it: /dev/style is long since the native widgets section (6b),
+// and its floating menus and sheets come at its end.
+const loaded = async (key) => {
+  for (let i = 0; i < 100; i++) {
+    const r = await call({ type: 'browserEval', key, code: 'document.readyState' });
+    if (!r || !r.ok || r.result === 'complete' || r.result === '"complete"') return;
+    await new Promise((res) => setTimeout(res, 100));
+  }
+};
 const h = {
-  handle: (msg) => (stopping ? never : browser.handle(msg).then((r) => (stopping ? never : r), (err) => (stopping ? never : Promise.reject(err)))),
+  handle: (msg) => call(msg).then(async (r) => { if (msg && (msg.type === 'browserOpen' || msg.type === 'browserNavigate') && r && r.ok) await loaded(msg.key); return r; }),
 };
 process.on('uncaughtException', stop);
 process.on('unhandledRejection', stop);
@@ -60,6 +71,15 @@ if (process.argv.includes('--cru')) {
   console.log('\n' + (bad ? bad + ' of ' + res.length + ' Cru checks failed.' : 'All ' + res.length + ' Cru checks passed.'));
   await end(bad ? 1 : 0);
 }
+// The widgets set (phase 6a, docs/build/redesign-6.md 7) on its own: the five frames on /dev/style#widgets at 1440 and 390.
+//   node scripts/ui-self-check.mjs 4600 --widgets
+if (process.argv.includes('--widgets')) {
+  const { runWidgetsSet } = await import('./ui-widgets-check.mjs');
+  const res = await runWidgetsSet({ h, base: 'http://127.0.0.1:' + PORT });
+  const bad = res.filter((r) => !r[1]).length;
+  console.log('\n' + (bad ? bad + ' of ' + res.length + ' widget checks failed.' : 'All ' + res.length + ' widget checks passed.'));
+  await end(bad ? 1 : 0);
+}
 const k = 'keys';
 await h.handle({ type: 'browserOpen', key: k, url: 'http://127.0.0.1:' + PORT + '/dev/style', width: 1280, height: 900 });
 const ev = async (code) => { const r = await h.handle({ type: 'browserEval', key: k, code }); if (!r.ok) throw new Error(r.error); return r.result; };
@@ -67,14 +87,17 @@ const pre = `const key = (k, o) => (document.activeElement || document.body).dis
 const out = await ev(`(() => { ${pre}
   const r = [];
   const trig = document.querySelector('[data-ds-menu="dsp-menu-perm"]'); const menu = document.getElementById('dsp-menu-perm');
-  trig.focus(); trig.click();
+  // Opened by a pointer the menu itself holds focus (no ring), and Down goes to the first item; opened from the keyboard the first item has it.
+  trig.click(); const quiet = document.activeElement === menu; key('ArrowDown'); const firstByDown = at() === 'Manual'; key('Escape');
+  r.push(['opened by a pointer, the menu holds focus and Down goes to the first item', quiet && firstByDown]);
+  trig.focus(); key('Enter'); trig.click();
   r.push(['menu opens on <body> with the scope', !menu.hidden && menu.parentNode === document.body && menu.classList.contains('ds') && menu.classList.contains('is-open')]);
   r.push(['trigger says expanded', trig.getAttribute('aria-expanded') === 'true']);
   r.push(['focus on the first item', at() === 'Manual']);
   key('ArrowDown'); r.push(['Down moves', at() === 'Accept edits']);
   key('End'); r.push(['End reaches the last item, Bypass checks, which can be chosen here', at() === 'Bypass checks' && document.activeElement.getAttribute('aria-disabled') !== 'true' && /Claude never pauses/.test(document.activeElement.textContent)]);
   key('ArrowDown'); r.push(['Down wraps to the first', at() === 'Manual']);
-  r.push(['the permission menu has its title and one-line description', menu.querySelector('.ds-menu__title').textContent === 'Permission mode' && menu.querySelector('.ds-menu__desc').textContent === 'What Claude may do without asking']);
+  r.push(['the permission menu has its title and one-line description', menu.querySelector('.ds-menu__title').textContent === 'Permission mode' && menu.querySelector('.ds-menu__desc').textContent === 'How Claude asks before it acts']);
   key('Home'); key('ArrowUp'); r.push(['Up wraps to the last', at() === 'Bypass checks']);
   key('Escape'); r.push(['Esc closes, focus back on the trigger', menu.hidden && document.activeElement === trig && trig.getAttribute('aria-expanded') === 'false']);
   trig.click(); key('ArrowDown'); document.activeElement.click();
@@ -138,9 +161,10 @@ const out = await ev(`(() => { ${pre}
   r.push(['a disabled composer: both halves of its split button carry disabled', halves.length === 2 && [...halves].every((b) => b.disabled)]);
   const busy = document.querySelector('#c-button .dsp-live .ds-btn[aria-busy="true"]'); let clicks = 0; busy.addEventListener('click', () => { clicks++; }); busy.click();
   r.push(['a busy button swallows a click', clicks === 0]);
+  const scrimsBefore = document.querySelectorAll('.ds-scrim').length;
   const made = document.createElement('div'); made.className = 'ds-sheet'; made.hidden = true; made.innerHTML = '<button type="button" class="ds-sheet__row">One</button>'; document.body.appendChild(made);
   CrundiDS.openSheet(made); CrundiDS.closeSheet(); CrundiDS.openSheet(made); CrundiDS.closeSheet(); CrundiDS.openSheet(made); CrundiDS.closeSheet();
-  r.push(['a sheet with no scrim gets one, once, directly before it', made.previousElementSibling.classList.contains('ds-scrim') && !made.previousElementSibling.previousElementSibling.classList.contains('ds-scrim') && document.querySelectorAll('.ds-scrim').length === document.querySelectorAll('.ds-sheet').length]);
+  r.push(['a sheet with no scrim gets one, once, directly before it, opened three times', made.previousElementSibling.classList.contains('ds-scrim') && !made.previousElementSibling.previousElementSibling.classList.contains('ds-scrim') && document.querySelectorAll('.ds-scrim').length === scrimsBefore + 1]);
   made.previousElementSibling.remove(); made.remove();
   const ultra = document.querySelector('#dsp-menu-model .ds-mi--switch'); const u0 = ultra.getAttribute('aria-checked'); ultra.click();
   r.push(['the Ultracode item is a button that flips, its switch following', ultra.tagName === 'BUTTON' && ultra.getAttribute('role') === 'menuitemcheckbox' && ultra.getAttribute('aria-checked') !== u0 && ultra.querySelector('.ds-switch').matches('.ds-mi[aria-checked="true"] > .ds-switch') === (u0 !== 'true')]);
@@ -190,7 +214,7 @@ const full = JSON.parse(await ev(`(async () => { ${pre}
   const through = (el, box) => { let o = 1; for (let n = el; n && n !== box.parentElement; n = n.parentElement) o *= parseFloat(getComputedStyle(n).opacity); return Math.round(o * 100) / 100; };
   const dc = [...document.querySelectorAll('#c-composer .dsp-grid .ds-composer')].pop();
   const tools = [...dc.querySelectorAll('.ds-composer__bar button')]; const seen = tools.map((t) => through(t, dc));
-  r.push(['a disabled composer is at 40% once: the box ' + getComputedStyle(dc).opacity + ', its ' + tools.length + ' tools ' + [...new Set(seen)].join(', '), getComputedStyle(dc).opacity === '0.4' && tools.length === 6 && tools.every((t) => t.disabled) && seen.every((o) => o === 0.4)]);
+  r.push(['a disabled composer is at 40% once: the box ' + getComputedStyle(dc).opacity + ', its ' + tools.length + ' tools ' + [...new Set(seen)].join(', '), getComputedStyle(dc).opacity === '0.4' && tools.length === 7 && tools.every((t) => t.disabled) && seen.every((o) => o === 0.4)]);
   const df = [...document.querySelectorAll('#c-field .dsp-grid .ds-field')].filter((f) => f.querySelector('.ds-ib') && f.querySelector('input:disabled')).pop(); const clear = df.querySelector('.ds-ib');
   r.push(['a disabled field with a tool: the box 40%, the tool with it (' + through(clear, df) + ')', getComputedStyle(df).opacity === '0.4' && clear.disabled && through(clear, df) === 0.4]);
   const byClass = dc.cloneNode(true); byClass.classList.add('is-disabled'); byClass.querySelectorAll('[disabled]').forEach((x) => { x.removeAttribute('disabled'); x.classList.add('is-disabled'); }); dc.parentElement.appendChild(byClass);
@@ -200,7 +224,7 @@ const full = JSON.parse(await ev(`(async () => { ${pre}
   const mixF = df.cloneNode(true); const mtF = mixF.querySelector('.ds-ib'); mtF.removeAttribute('disabled'); mtF.classList.add('is-disabled'); df.parentElement.appendChild(mixF);
   const mixC = dc.cloneNode(true); const mtC = [...mixC.querySelectorAll('.ds-composer__bar button')]; mtC.forEach((x) => { x.removeAttribute('disabled'); x.classList.add('is-disabled'); }); dc.parentElement.appendChild(mixC);
   const seenM = mtC.map((t) => through(t, mixC));
-  r.push(['a field and a composer disabled by the attribute, their tools by class only: still 40% once (field tool ' + through(mtF, mixF) + ', composer tools ' + [...new Set(seenM)].join(', ') + ')', mixF.querySelector('input').disabled && through(mtF, mixF) === 0.4 && mixC.querySelector('textarea').disabled && seenM.length === 6 && seenM.every((o) => o === 0.4)]);
+  r.push(['a field and a composer disabled by the attribute, their tools by class only: still 40% once (field tool ' + through(mtF, mixF) + ', composer tools ' + [...new Set(seenM)].join(', ') + ')', mixF.querySelector('input').disabled && through(mtF, mixF) === 0.4 && mixC.querySelector('textarea').disabled && seenM.length === 7 && seenM.every((o) => o === 0.4)]);
   mixF.remove(); mixC.remove();
   // F150: a spinner left in a button that is no longer busy does not show.
   const bb = document.querySelector('#c-button .dsp-live .ds-btn[aria-busy="true"]'); const sp = bb.querySelector('.ds-spin'); const shown = getComputedStyle(sp).display;
@@ -220,7 +244,7 @@ const full = JSON.parse(await ev(`(async () => { ${pre}
   // F78: Tab goes from live example to live example.
   const stops = [...document.querySelectorAll('button, a[href], input, textarea, [tabindex]')].filter((e) => !e.disabled && e.tabIndex >= 0 && e.getClientRects().length && !e.closest('[inert]'));
   const inGrid = [...document.querySelectorAll('.dsp-cell button, .dsp-cell input, .dsp-cell textarea, .dsp-cell a')];
-  r.push(['no specimen is a tab stop: ' + stops.length + ' stops on the page, ' + inGrid.length + ' specimens all inert', inGrid.length > 150 && inGrid.every((e) => e.closest('[inert]')) && stops.every((e) => !e.closest('.dsp-cell, .dsp-static, .dsp-frame')) && stops.length < 80]);
+  r.push(['no specimen is a tab stop: ' + stops.length + ' stops on the page (the live demos and the contents), ' + inGrid.length + ' specimens all inert', inGrid.length > 150 && inGrid.every((e) => e.closest('[inert]')) && stops.every((e) => !e.closest('.dsp-cell, .dsp-static, .dsp-frame')) && stops.length < 120]);
   return JSON.stringify(r);
 })()`));
 for (const [what, ok] of full) { console.log((ok ? 'ok    ' : 'FAIL  ') + what); if (!ok) bad++; }
@@ -287,8 +311,12 @@ const touch3 = JSON.parse(await evm(`(async () => {
   const fld = [...document.querySelectorAll('#c-field .dsp-live .ds-field')].pop(); fld.scrollIntoView({ block: 'center' }); await frame();
   const x = fld.querySelector('.ds-ib--row'); const xb = x.getBoundingClientRect(); const area = getComputedStyle(x, '::before');
   r.push(['the 24 row icon button at a field\\'s end is ' + Math.round(parseFloat(area.width)) + ' wide and ' + Math.round(parseFloat(area.height)) + ' high to the finger, between the input and the field\\'s edge, never on the input', parseFloat(area.width) >= 44 && parseFloat(area.height) >= 44 && hit(xb.left - 7, xb.top + xb.height / 2) === x && hit(xb.right + 11, xb.top + xb.height / 2) === x && hit(xb.left - 9, xb.top + xb.height / 2) === fld.querySelector('input')]);
-  const wide = [...document.querySelectorAll('.dsp-block *, .dsp-sec > *, .dsp-tablewrap, .dsp-table')].filter((e) => e.scrollWidth > e.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(e).overflowX) && !e.closest('.ds-menu, .ds-sheet')).map((e) => e.className + ' ' + e.scrollWidth + ' in ' + e.clientWidth);
-  r.push(['nothing scrolls sideways inside its block at 390' + (wide.length ? ' (' + wide.slice(0, 4).join('; ') + ')' : ''), wide.length === 0]);
+  const SIDEWAYS = ['wv-graph', 'wv-tscroll', 'wv-log__lines', 'wv-code__t', 'wv-heat__body', 'wv-tabs__bar', 'wv-choice__seg'];
+  const wide = [...document.querySelectorAll('.dsp-block *, .dsp-sec > *, .dsp-tablewrap, .dsp-table')].filter((e) => e.scrollWidth > e.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(e).overflowX) && !e.closest('.ds-menu, .ds-sheet') && !e.classList.contains('ds-strip') && !SIDEWAYS.some((c) => e.classList.contains(c))).map((e) => e.className + ' ' + e.scrollWidth + ' in ' + e.clientWidth);
+  // A strip (ds-strip) is made to scroll sideways, inside itself: its chips run on past its edge. So are a native
+  // widget's wide blocks (docs/design-system.md, "A graph wider than its block"): a graph, a wide table, an unwrapped
+  // log or code, a heatmap, tabs and a segmented choice, each inside its own block.
+  r.push(['nothing scrolls sideways inside its block at 390, but a strip inside itself' + (wide.length ? ' (' + wide.slice(0, 4).join('; ') + ')' : ''), wide.length === 0]);
   const tb = document.querySelector('.dsp-table'); const row = tb.querySelector('tbody tr'); 
   r.push(['the old names table is stacked: ' + Math.round(tb.getBoundingClientRect().width) + ' wide, a block per name', tb.getBoundingClientRect().width <= innerWidth - 32 + 1 && getComputedStyle(row).display === 'grid' && getComputedStyle(tb.querySelector('thead')).display === 'none']);
   const segs = [...document.querySelectorAll('#c-seg .dsp-live .ds-seg')].map((e) => e.getBoundingClientRect()); const lv = document.querySelector('#c-seg .dsp-live').getBoundingClientRect();
@@ -318,14 +346,17 @@ for (const [what, ok] of touch2) { console.log((ok ? 'ok    ' : 'FAIL  ') + what
 // Every control's own edges hit itself: no hit area of a neighbour lies on it.
 const SWEEP = `(async () => {
   const hit = (x, y) => document.elementFromPoint(x, y);
-  const els = [...document.querySelectorAll('button, a[href], input, textarea, [role="switch"], [role="tab"], [role="radio"], [role^="menuitem"]')].filter((e) => !e.disabled && e.getClientRects().length);
+  const els = [...document.querySelectorAll('button, a[href], input, textarea, [role="switch"], [role="tab"], [role="radio"], [role^="menuitem"]')].filter((e) => !e.disabled && e.getClientRects().length && !e.closest('[inert]'));
   let tried = 0; const lost = [];
   for (const el of els) {
     if (document.documentElement.scrollHeight > innerHeight + 4) el.scrollIntoView({ block: 'center' });
     const b = el.getBoundingClientRect();
     if (b.width < 2 || b.height < 2 || b.left < 0 || b.top < 0 || b.right > innerWidth || b.bottom > innerHeight) continue;
     const cx = b.left + b.width / 2, cy = b.top + b.height / 2;
-    const own = (h) => !!h && (el.contains(h) || h.contains(el) && h.matches('label'));
+    // A link in running text is an inline box: the next letter, kerned against its last one (the "." after "link"),
+    // can lie over its last pixel. Its own paragraph there is the text, not a neighbour's hit area.
+    const inline = el.matches('a[href]') && getComputedStyle(el).display === 'inline';
+    const own = (h) => !!h && (el.contains(h) || h.contains(el) && (h.matches('label') || inline && h === el.parentElement));
     if (!own(hit(cx, cy))) continue;                      // covered or clipped: not on the screen as a control
     tried++;
     const edges = { left: [b.left + 1, cy], right: [b.right - 1, cy], top: [cx, b.top + 1], bottom: [cx, b.bottom - 1] };

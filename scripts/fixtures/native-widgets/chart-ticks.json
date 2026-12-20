@@ -1,0 +1,38 @@
+{
+  "$comment":"One chart look (docs/design-system.md, \"Decided in phase 6\", One chart look): every client draws its axes from these two rules, held equal here. niceTicks(lo, hi, zero): the y axis (and a scatter's two axes) in 3 to 5 nice steps (1, 2, 2.5 or 5 × 10^n): the smallest such step that covers [lo, hi] in at most 5 steps, ticks from floor(lo/step) to ceil(hi/step); zero (bars and areas, no yMin) widens the range to take in 0 first; an empty range (lo = hi) is lo ± 10% (0 gives 0 to 1). xLabelIndexes(n, fit, category): which of n points carry an x label when fit labels fit (fit = floor(plot width / (the longest label's characters × 6.6 + 12))): every one when they all fit and the axis is a category one; else at most 5 (and at most fit, at least 2): the largest count from that down to 3 whose step through the points is a whole number; if none is, a whole step of ceil((n-1)/(cap-1)) from the first, the one before the last dropped when it is within half a step of it, and the last always.",
+  "yTicks": [
+    {"lo":0,"hi":47,"zero":true,"expect":[0,10,20,30,40,50]},
+    {"lo":3,"hi":47,"zero":true,"expect":[0,10,20,30,40,50]},
+    {"lo":0,"hi":1,"zero":true,"expect":[0,0.2,0.4,0.6,0.8,1]},
+    {"lo":0,"hi":0,"zero":true,"expect":[0,0.2,0.4,0.6,0.8,1]},
+    {"lo":-12,"hi":30,"zero":true,"expect":[-20,-10,0,10,20,30]},
+    {"lo":-40,"hi":-5,"zero":true,"expect":[-40,-30,-20,-10,0]},
+    {"lo":12,"hi":88,"zero":false,"expect":[0,20,40,60,80,100]},
+    {"lo":10,"hi":90,"zero":false,"expect":[0,20,40,60,80,100]},
+    {"lo":0.2,"hi":0.9,"zero":false,"expect":[0.2,0.4,0.6,0.8,1]},
+    {"lo":5,"hi":5,"zero":false,"expect":[4.5,4.75,5,5.25,5.5]},
+    {"lo":0,"hi":250000,"zero":false,"expect":[0,50000,100000,150000,200000,250000]},
+    {"lo":12,"hi":80,"zero":false,"expect":[0,20,40,60,80]},
+    {"lo":5.2,"hi":86.8,"zero":false,"expect":[0,20,40,60,80,100]},
+    {"lo":1250,"hi":98000,"zero":true,"expect":[0,20000,40000,60000,80000,100000]},
+    {"lo":0.004,"hi":0.0371,"zero":false,"expect":[0,0.01,0.02,0.03,0.04]},
+    {"lo":100,"hi":100,"zero":true,"expect":[0,20,40,60,80,100]}
+  ],
+  "xLabels":[
+    {"n":7,"fit":9,"category":false,"expect":[0,2,4,6]},
+    {"n":7,"fit":3,"category":false,"expect":[0,3,6]},
+    {"n":7,"fit":2,"category":false,"expect":[0,6]},
+    {"n":8,"fit":9,"category":false,"expect":[0,2,4,7]},
+    {"n":8,"fit":4,"category":false,"expect":[0,3,7]},
+    {"n":12,"fit":6,"category":false,"expect":[0,3,6,9,11]},
+    {"n":30,"fit":5,"category":false,"expect":[0,8,16,24,29]},
+    {"n":2,"fit":9,"category":false,"expect":[0,1]},
+    {"n":1,"fit":9,"category":false,"expect":[0]},
+    {"n":5,"fit":9,"category":false,"expect":[0,1,2,3,4]},
+    {"n":10,"fit":4,"category":false,"expect":[0,3,6,9]},
+    {"n":6,"fit":9,"category":true,"expect":[0,1,2,3,4,5]},
+    {"n":12,"fit":7,"category":true,"expect":[0,2,4,6,8,11]},
+    {"n":12,"fit":3,"category":true,"expect":[0,6,11]},
+    {"n":31,"fit":6,"category":false,"expect":[0,10,20,30]}
+  ]
+}

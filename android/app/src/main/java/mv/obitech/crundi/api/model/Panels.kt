@@ -4,20 +4,23 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
-// ─── Panels (widgets) ───
-
-/** A chip's face in the top bar: the value at [path] of data source [source]. */
-@Serializable data class WidgetChip(val source: String = "", val path: String = "", val label: String = "", val icon: String = "")
+// ─── Widgets (Kotlin names stay Panels/Widget: build spec 6, D15) ───
 
 /**
- * A panel (widget) Claude made (GET /api/widgets). [slot] is where it shows:
- * dock (under its chat), cell (a Workbench pane), tab (Panels tab only),
+ * A chip's face in the top bar: the value at [path] of data source [source]. [tone] (optional, phase 6) names
+ * its dot's colour from the data: { path, map: { value: "ok" | "warn" | "bad" }, else }.
+ */
+@Serializable data class WidgetChip(val source: String = "", val path: String = "", val label: String = "", val icon: String = "", val tone: JsonElement? = null)
+
+/**
+ * A widget Claude made (GET /api/widgets). [slot] is where it shows:
+ * dock (under its chat), cell (a Workbench pane), tab (Widgets tab only),
  * inline (in its chat), chip (top bar). [state] open or closed.
  */
 @Serializable
 data class Widget(
     val id: String,
-    /** "_global" for a panel shown in every project. */
+    /** "_global" for a widget shown in every project. */
     val project: String = "",
     val title: String = "",
     val icon: String = "",
@@ -27,7 +30,7 @@ data class Widget(
     val chat: String = "",
     val beside: String = "",
     val state: String = "open",
-    /** pinned or task */
+    /** pinned (the screens' "Keep") or task */
     val lifecycle: String = "",
     val rev: Int = 0,
     val version: Int = 0,
@@ -40,31 +43,45 @@ data class Widget(
     val collapsed: Boolean = false,
     /** Its chat is running now. */
     val chatLive: Boolean = false,
-    /** It asks for more than a panel gets by default and the person has not approved it yet. */
+    /** It asks for more than a widget gets by default and the person has not approved it yet. */
     val needsGrant: Boolean = false,
     val faults: Int = 0,
     val createdAt: JsonElement? = null,
     val updatedAt: JsonElement? = null,
+    /**
+     * The short value beside its title (O9, capability "widget-meta"): a template ("{{task.done}} of
+     * {{task.total}}") or { source, path, format }. Absent from an older server: nothing shows.
+     */
+    val meta: JsonElement? = null,
+    /**
+     * "native" (a view of Crundi's components this app draws) or "complex" (its own HTML in a frame), from a server
+     * with "widgets-native"; "" from an older one, where every widget is complex.
+     */
+    val kind: String = "",
 ) {
     val open get() = state == "open"
-    /** Counts toward the top bar's Panels button. */
+    /** A native widget (its sounds can be muted on this device). */
+    val isNative get() = kind == "native"
+    /** Kept after its task (O5: the screens say Keep; stored as lifecycle "pinned"). */
+    val kept get() = lifecycle == "pinned"
+    /** Counts toward the top bar's Widgets button. */
     val isChip get() = open && slot == "chip"
     /** Shows as a Workbench pane (a dock whose chat is unknown shows as a pane too, as on the web). */
     fun isPane() = open && (slot == "cell" || (slot == "dock" && chat.isEmpty()))
 
     companion object {
-        /** The slots a person can move a panel to, with the web's labels. */
-        val SLOT_LABELS = linkedMapOf("dock" to "Docked to chat", "cell" to "Workbench pane", "tab" to "Panels tab only", "chip" to "Top bar chip")
+        /** Every slot with the web's labels (SLOT_LABEL in crundi-widgets.js), in its order. */
+        val SLOT_LABELS = linkedMapOf("dock" to "Docked to chat", "cell" to "Workbench pane", "tab" to "Widgets tab only", "inline" to "Inline in chat", "chip" to "Top bar chip")
     }
 }
 
-/** One thing a panel asks to be allowed (a command, a fetch, a file outside the project, an action). */
+/** One thing a widget asks to be allowed (a command, a fetch, a file outside the project, an action). */
 @Serializable data class GrantItem(val what: String = "", val name: String = "", val detail: String = "")
-/** Approve with [hash] (it changes when the panel does). */
+/** Approve with [hash] (it changes when the widget does). */
 @Serializable data class WidgetGrant(val needed: Boolean = false, val granted: Boolean = true, val hash: String = "", val items: List<GrantItem> = emptyList())
 
 /**
- * A panel's document to put in a frame (GET /api/widgets/doc): [html] is the
+ * A widget's document to put in a frame (GET /api/widgets/doc): [html] is the
  * whole page, with the host script the server builds in. Load it with
  * loadDataWithBaseURL(server origin, html) and answer its messages as in
  * api.md "Panels: the frame protocol".
@@ -77,12 +94,18 @@ data class WidgetDoc(
     val problems: List<JsonElement> = emptyList(),
     val grant: WidgetGrant = WidgetGrant(),
     val actions: List<String> = emptyList(),
+    /** "native" with widgets-native (then [native] holds its view); absent from an older server. */
+    val kind: String = "",
+    /** Crundi's voice is set up: a native widget's speak action uses POST /api/voice/speak, else the device's. */
+    val voice: Boolean = false,
+    /** The native parts (view, chipView, when, state, store defaults), read from the same answer by WidgetsApi.doc. */
+    @kotlinx.serialization.Transient val native: NativeDoc = NativeDoc(),
 )
 
 /** One data source's current value (GET /api/widgets/data). kind: push, session, file, sqlite, command, http, crundi. */
 @Serializable data class WidgetValue(val value: JsonElement? = null, val rev: Int = 0, val at: Long = 0, val kind: String = "", val error: String = "")
 
-/** A panel's data by source name, and its saved store (what it keeps with store.set). */
+/** A widget's data by source name, and its saved store (what it keeps with store.set). */
 @Serializable data class WidgetData(val data: Map<String, WidgetValue> = emptyMap(), val store: JsonObject? = null)
 
 @Serializable data class WidgetVersion(val version: Int, val at: Long = 0, val bytes: Long = 0)

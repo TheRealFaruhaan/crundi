@@ -151,7 +151,9 @@ import mv.obitech.crundi.ui.ds.dsPlanStatus
 import mv.obitech.crundi.ui.ds.dsProjectLetters
 import mv.obitech.crundi.ui.icons.CrundiIcon
 import mv.obitech.crundi.ui.nav.LocalNavigator
+import mv.obitech.crundi.ui.panels.WidgetToolExtra
 import mv.obitech.crundi.ui.panels.WithPanelDock
+import mv.obitech.crundi.ui.panels.widgetToolExtra
 import mv.obitech.crundi.ui.planning.FactoryRoutes
 import mv.obitech.crundi.ui.shell.ChatOnScreenEffect
 import mv.obitech.crundi.ui.shell.LocalAppServices
@@ -276,7 +278,7 @@ internal fun ColumnScope.ChatLog(
         }
     }
     Box(Modifier.weight(1f).fillMaxWidth()) {
-      // Panels Claude docked to this chat sit above the conversation, at most 42% of it (ui.panels).
+      // Widgets Claude docked to this chat sit above the conversation, at most 42% of it (ui.panels).
       DockedPanels(ui.panelDock, c.id) {
       Box(Modifier.fillMaxSize()) {
         // Day markers (D17): the words of each row's day, "now" read once as the log is drawn (no clock runs for them).
@@ -297,8 +299,16 @@ internal fun ColumnScope.ChatLog(
                 LogItem(Modifier.padding(top = gap)) {
                     if (day != null) DayMark(day)
                     when (r) {
-                        is ChatRow.One -> ChatEntryView(r.entry, c.id, ui.open, actions, c.agents, ui.busyEntries, ui.factoryDiffs)
-                        is ChatRow.Batch -> ToolBatchRow(r, c.id, ui.open, actions, c.agents, ui.busyEntries)
+                        is ChatRow.One -> {
+                            ChatEntryView(r.entry, c.id, ui.open, actions, c.agents, ui.busyEntries, ui.factoryDiffs)
+                            // A widget Claude opened inline, or its check's pictures, where the call is (build spec 6, 3.6).
+                            WidgetToolExtra(r.entry, c.project, c.id)
+                        }
+                        is ChatRow.Batch -> {
+                            ToolBatchRow(r, c.id, ui.open, actions, c.agents, ui.busyEntries)
+                            // A folded batch still shows the widget it opened inline, under its row.
+                            for (e in r.entries) if (widgetToolExtra(e)?.first == "inline") WidgetToolExtra(e, c.project, c.id)
+                        }
                     }
                 }
             }
@@ -439,7 +449,7 @@ internal fun goalChecks(checks: Int, looping: Boolean): String = when {
     else -> "set"
 }
 
-/** The chat's docked panels (ui.panels.WithPanelDock) when [on]; just the content otherwise (screenshots of the chat alone). */
+/** The chat's docked widgets (ui.panels.WithPanelDock) when [on]; just the content otherwise (screenshots of the chat alone). */
 @Composable
 internal fun DockedPanels(on: Boolean, chatId: String, content: @Composable () -> Unit) {
     if (on) WithPanelDock(chatId) { content() } else content()

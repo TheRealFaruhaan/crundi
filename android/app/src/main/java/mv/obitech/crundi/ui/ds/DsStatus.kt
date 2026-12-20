@@ -51,6 +51,8 @@ enum class DsDotKind {
     Idle,
     /** Closed while idle: hollow. */
     Parked,
+    /** Something to know, neither good nor bad (a widget chip's "info" tone): --t2. */
+    Info,
 }
 
 /**
@@ -82,6 +84,7 @@ fun DsStatusDot(
         DsDotKind.Warn -> DsColors.Warn
         DsDotKind.Bad -> DsColors.Bad
         DsDotKind.Idle, DsDotKind.Parked -> DsColors.T3
+        DsDotKind.Info -> DsColors.T2
     }
     // The State itself, read in the layer block below: a frame of the pulse is then a draw, not a recomposition.
     val pulse: State<Float>? = if (live && !motionStill()) {

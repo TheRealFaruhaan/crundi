@@ -144,9 +144,20 @@ interface AppServices {
 val LocalAppServices = staticCompositionLocalOf<AppServices> { error("CrundiTheme content needs LocalAppServices (see AppGraph)") }
 
 /**
- * A widget chip in the top bar (Q23, the web's wg-chip in the shell's look): the panel's [title] (its name
- * in More and to a screen reader), the chip's own [label] and its live [value] (mono), and [approve] while
- * the panel waits for the person's approval.
+ * A widget chip in the top bar (Q23; phase 6's wf-chip): the widget's [title] (its name in More and to a screen
+ * reader), the chip's own [label] and its live [value] (mono), its dot's [tone] when the widget names one, and
+ * [approve] while the widget waits for the person's approval.
  */
 @Immutable
-data class ShellChip(val id: String, val title: String, val label: String = title, val value: String = "", val approve: Boolean = false)
+data class ShellChip(
+    val id: String,
+    val title: String,
+    val label: String = title,
+    val value: String = "",
+    val approve: Boolean = false,
+    val tone: mv.obitech.crundi.ui.panels.WidgetTone? = null,
+    /** The widget draws its own face in the top bar (chipLive, not waiting for approval): a tablet shows it there. */
+    val live: Boolean = false,
+    /** Its face is a native widget's chip.view (widgets-native): the phone's More row shows it in place of the value. */
+    val native: Boolean = false,
+)

@@ -1,0 +1,37 @@
+{
+  "$comment": "A sample of \"download\": every client mounts manifest.view with data at now (UTC) and draws it as /dev/style #native-widgets does.",
+  "component": "download",
+  "now": "2026-12-19T12:00:00Z",
+  "manifest": {
+    "title": "Download",
+    "slot": "cell",
+    "sources": {"demo":{"kind":"push"}},
+    "view": {
+      "type": "stack",
+      "children": [
+        {"type":"download","label":"Build log","from":{"path":"./build.log"},"name":"build.log","style":"row"},
+        {"type":"download","label":"Release notes","from":{"url":"https://example.com/notes.pdf"},"style":"row"},
+        {"type":"download","label":"Data as JSON","from":{"data":"demo","as":"json"},"name":"data.json"},
+        {
+          "type": "chart",
+          "id": "spark",
+          "kind": "line",
+          "items": "demo.rows",
+          "x": "x",
+          "series": [{"name":"v","y":"v"}],
+          "height": "sm"
+        },
+        {"type":"download","label":"Chart as PNG","from":{"chart":"spark","as":"png"},"name":"chart.png"},
+        {"type":"draw","id":"pad","label":"Pad"},
+        {"type":"download","label":"The drawing","from":{"draw":"store.pad"},"name":"drawing.png"},
+        {
+          "type": "button",
+          "label": "Export data",
+          "icon": "download",
+          "action": {"kind":"download","from":{"data":"demo.rows","as":"json"},"name":"rows.json"}
+        }
+      ]
+    }
+  },
+  "data": {"demo":{"rows":[{"x":1,"v":3},{"x":2,"v":5},{"x":3,"v":4}]}}
+}

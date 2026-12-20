@@ -172,7 +172,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             }
             return
         }
-        DeepLinks.route(path)?.let { pendingRoute = it }
+        DeepLinks.open(path)?.let { pendingRoute = it }
     }
 
     /** Show the current server, or the pairing screen if there is none. */
@@ -296,7 +296,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             }
         }
 
-        override fun openInMain(path: String) { DeepLinks.route(path)?.let { pendingRoute = it } }
+        override fun openInMain(path: String) { DeepLinks.open(path)?.let { pendingRoute = it } }
         override fun close() { moveTaskToBack(true) }
         override fun pairAgain(reason: String) { this@MainActivity.pairAgain(reason) }
         override fun pairAnother() { startActivity(Intent(this@MainActivity, PairActivity::class.java)) }

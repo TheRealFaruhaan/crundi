@@ -12,6 +12,13 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { headSvg } from './brand.js';
+// The icon set, read out of the main page, and the few icons it does not have yet: a shared module now (src/icons.js),
+// used by the server's pages too (the chat page, the widget harness); re-exported here for the dev pages' callers.
+import { iconPathsFromPage, icon, EXTRA_ICONS } from './icons.js';
+// Native widgets (6b): the section #native-widgets, drawn live by app/vendor/crundi-native-widgets.js.
+import { nativeWidgetsSection, NATIVE_STYLE_CSS } from './style-native-widgets.js';
+import { WIDGET_NATIVE_CSS } from './design-system.js';
+export { iconPathsFromPage, icon, EXTRA_ICONS };
 
 /** True only on a dev Crundi. src/index.js sets CRUNDI_DEV=1 from --dev. */
 export function stylePageEnabled(env = process.env) {
@@ -19,48 +26,6 @@ export function stylePageEnabled(env = process.env) {
 }
 
 export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-
-/**
- * The one icon set (ICON_PATHS in the main page's script), read out of the
- * rendered main page by the marker android/tools/gen-icons.mjs uses, so the
- * dev pages draw the same icons without any edit to the page's script.
- * @returns {Record<string, string>} name -> the SVG's inner markup
- */
-export function iconPathsFromPage(html) {
-  const out = {};
-  const text = String(html || '');
-  const start = text.indexOf('const ICON_PATHS = {');
-  if (start < 0) return out;
-  const end = text.indexOf('};', start);
-  if (end < 0) return out;
-  const body = text.slice(start, end);
-  // name: '<path …/>', with the name bare or quoted. No path holds a quote of its own kind.
-  const re = /(?:^|[\s,{])(?:'([^']+)'|"([^"]+)"|([A-Za-z_][\w-]*))\s*:\s*'([^']*)'/g;
-  let m;
-  while ((m = re.exec(body))) out[m[1] || m[2] || m[3]] = m[4];
-  return out;
-}
-
-/** An icon from the set, as the page's own ic() writes it. '' for a name the set does not have. */
-export function icon(icons, name, cls = '') {
-  const p = icons && icons[name];
-  if (!p) return '';
-  return '<svg class="ic' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + p + '</svg>';
-}
-
-// Icons the page's ICON_PATHS does not have yet, used by both dev pages. search, shield,
-// chevron-down, key and keyboard are the Android set's own extras (android/tools/icons-extra.json,
-// same family and grid); homepool and workers are the drawings on today's tabs. A later phase adds
-// them to ICON_PATHS; until then they are drawn from here and nowhere else.
-export const EXTRA_ICONS = {
-  search: '<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>',
-  shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
-  'chevron-down': '<polyline points="6 9 12 15 18 9"/>',
-  key: '<circle cx="7.5" cy="15.5" r="5.5"/><path d="M21 2l-9.6 9.6"/><path d="M15.5 7.5l3 3L22 7l-3-3"/>',
-  keyboard: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01"/><path d="M10 9h.01"/><path d="M14 9h.01"/><path d="M18 9h.01"/><path d="M6 12.5h.01"/><path d="M18 12.5h.01"/><path d="M10 12.5h.01"/><path d="M14 12.5h.01"/><path d="M7 16h10"/>',
-  homepool: '<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M9 16a4 4 0 0 1 6 0"/><path d="M11 19h2"/>',
-  workers: '<rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/><path d="M7 9l2 2-2 2"/><path d="M12 13h4"/>',
-};
 
 // ─── The style page: /dev/style ─────────────────────────────────────────────
 //
@@ -112,6 +77,12 @@ const COLOUR_ROLES = [
   ['--cru-listen', 'Cru\'s field: listening; also the plan pill\'s planning dot (the old --sky\'s one other use)'],
   ['--cru-think', 'Cru\'s field only: thinking'],
   ['--cru-speak', 'Cru\'s field only: speaking'],
+];
+
+// The chart series (phase 6, O2): eight colours at one lightness, in this fixed order, for charts only.
+const SERIES = [
+  ['--series-1', 'Blue: the first series, a heatmap\'s hue'], ['--series-2', 'Orange'], ['--series-3', 'Teal'], ['--series-4', 'Magenta'],
+  ['--series-5', 'Violet'], ['--series-6', 'Yellow'], ['--series-7', 'Green'], ['--series-8', 'Rose. A ninth series folds into "Other" in --t3'],
 ];
 
 // Text on its surface, with the contrast the document states (Accessibility).
@@ -401,7 +372,23 @@ const DECIDED_2 = [
 /**
  * @param {{ rootCss: string, dsCss: string, icons: Record<string,string>, tag: (file: string) => string, version?: string }} o
  */
-export function getStylePageHtml({ rootCss, dsCss, icons, tag, version = '' }) {
+// docs/design-system.md, Decided in phase 6: the owner's answers of 19 Dec, word for word.
+const DECIDED_6 = [
+  ['Two deliveries (owner, 19 Dec)', 'Phase 6a: the kit, the slot frames, the guide, the skill and the rename to "widget", on the web, the compact chat page and Android, with its own UAT and try, ready to merge first. Phase 6b: native widgets, built at the same time in separate files and delivered second'],
+  ['The component list (owner, 19 Dec)', 'The card\'s whole first set stays and more are added: a rich progress set (bar, segmented, ring, gauge, steps) and the other useful components and inputs of Native widgets, above, including drawing, camera and microphone. Anything costly is a recommendation to him, built by default'],
+  ['Dark only (owner, 19 Dec)', 'Crundi has no light theme, and neither do widgets; UAT compares dark only. "Dark mode free" in the card means the tokens carry it'],
+  ['Downloads and exports (owner, 19 Dec)', 'A download button or row hands the person a file from a path the widget\'s data names (inside its folder or its project only), from a web address, or made from the widget\'s own data (CSV or JSON from a table, PNG or SVG from a chart, the drawing\'s picture), saved the way each client saves (the browser; Android\'s save dialog or Share)'],
+  ['Two levels of layout (owner, 19 Dec)', 'A native widget lays out from a plain stack to rows, columns and grids with spans, fractional widths with minimums, gaps from the scale, alignment, wrapping, sections, tabs, accordions and a sidebar split, with no sticky or fixed parts; it reflows by its own container\'s width (narrow under 480, medium to 899, wide from 900), with defaults that need none. Each component has its own named layout options (icon placement, label position, sizes, alignment, a card\'s header, body and footer, row templates, a chart\'s legend and height, density). Every option is in the schema, so the lint refuses a bad one'],
+  ['Saving what the person enters (owner, 19 Dec)', 'Every input is bound to the widget\'s store (the one complex widgets have), kept on the server and the same on every copy and client, saved on change (text on blur, Enter or after a pause), the last write winning; forms check, then save, note for Claude, prompt, run an action or write a row or a line through an approved write action; captures are kept with the widget and deleted with it. Claude reads it all with widget_get and can set a value with widget_set_data'],
+  ['An inline card opened as a pane (Director, 19 Dec)', 'The card in the transcript becomes a placeholder while the pane is open: its header only, the meta "In a pane", and Go to pane in place of Open as a pane. Its frame is removed, so the widget never runs twice; when the pane closes, the card draws the widget again'],
+  ['The Widgets tab\'s bar on a narrow screen (Director, 19 Dec)', 'When the bar\'s buttons do not fit (a narrow desktop window or a tablet), the ones that do not fit fold into a "…" menu at the bar\'s end, in the bar\'s order. They are never cut off and never scroll. The phone keeps all of them in the "…" sheet'],
+  ['Delete asks in the shared dialog (Director, 19 Dec)', 'Deleting a widget asks in the shell\'s shared dialog, as the session chooser does: centred and 560 wide on the desktop and tablet, a bottom sheet under 641. The title \'Delete “Shop board”?\', the words \'Its source files go too. This cannot be undone.\', then Cancel (default) and Delete (danger: the --bad label and the trash icon, never a red fill). Opened by a pointer or a tap, the dialog holds focus itself, with no ring; from the keyboard, Cancel. The same on Android (DsDialog)'],
+  ['The chip\'s popover keeps its list (Director, 19 Dec)', 'On both clients the chip\'s popover has two steps: the widget, with ‹ in its header, and the list of the top-bar widgets with their values (approve when one waits), then All widgets, which opens the Widgets tab. A chip opens its widget; ‹ goes to the list; a row of the list shows its widget in the same popover. Drawn as Android\'s, its row icons on the header\'s'],
+  ['One Retry (Director, 19 Dec)', 'Retry is the small default button with the refresh icon, wherever something failed (a widget that could not be loaded or did not start, a list that did not load), on the web and Android alike'],
+  ['Submenus (Director, 19 Dec)', 'A row that leads to more choices (Move to…) opens them in a submenu beside its menu, top to top with the row, a chevron at the row\'s end; Esc or Left closes the submenu alone. On the phone the sheet drills in to them, with a back row first (\'‹\' and the sheet\'s title) that comes back. The same on the web and Android'],
+];
+
+export function getStylePageHtml({ rootCss, dsCss, widgetsCss = '', icons, tag, version = '' }) {
   seed = 0;
   const root = readTokens(rootCss);
   const scope = readTokens(scopeBlock(dsCss));
@@ -988,9 +975,133 @@ export function getStylePageHtml({ rootCss, dsCss, icons, tag, version = '' }) {
     block('Phone', 'shl-cru-phone, shl-cru-back', 'Under 641: the whole screen on --bg0 inside the safe areas. Back top left in place of close: the arrow alone, 20 --t1, no background, a 40 round touch area 10 from the top and the left; the header starts 56 in and has no close and no dock. Back leaves Cru as close does, and so does the phone\'s own Back.',
       '<div class="dsp-frame dsp-frame--tall dsp-cruphone" inert><button type="button" class="dsp-cruback" title="Back" aria-label="Back">' + I('arrow-left') + '</button>' + cruHead({ phone: true }) + cruBody('p') + '</div>', { id: 'c-cruphone' }),
   ].join('\n      ');
+  // ─── Phase 6: widgets (docs/build/redesign-6.md 3.15): the five frames, the kit and the chip, drawn with widgets.css ───
+  // A complex widget's body is a sandboxed frame with the kit in it (kit.css on the page's tokens, as widget-doc.js
+  // builds it); here it is a static frame with no script (so the browser check can read it, same origin), so the kit
+  // is seen as a widget sees it.
+  const kitCss = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'widget-runtime', 'kit.css'), 'utf8').replace(/\r\n/g, '\n');
+  const kitFrame = (frame, body, extra = '') => '<iframe class="' + cls('wf-frame', extra) + '" sandbox="allow-same-origin" title="Widget" tabindex="-1" srcdoc="'
+    + esc('<!doctype html><html lang="en" data-frame="' + frame + '"><head><meta charset="utf-8"><meta name="color-scheme" content="dark"><style>' + rootCss + '\n' + kitCss + '</style></head><body>' + body + '</body></html>') + '"></iframe>';
+  const WF_BUILD = '<div class="c-card c-stack tight"><div class="c-row between"><span class="c-title">Release build</span><span class="c-badge ok">passing</span></div>'
+    + '<div class="c-progress ok"><span style="width: 75%"></span></div><div class="c-row between c-small c-muted"><span>3 of 4 steps</span><span class="c-mono">2m 14s</span></div></div>';
+  const WF_KIT = '<div class="c-card c-stack"><div class="c-h">Release</div><div class="c-row between"><span class="c-title">Build queue</span><span class="c-row"><button class="c-btn">Pause</button><button class="c-btn primary">Run next</button></span></div>'
+    + '<div class="c-row wrap"><span class="c-badge ok">passing</span><span class="c-badge warn">slow</span><span class="c-badge err">failed</span><span class="c-badge info">queued</span>'
+    + '<span class="c-row"><span class="c-dot ok"></span><span class="c-dot warn"></span><span class="c-dot err"></span><span class="c-dot"></span></span><span class="c-chip-meter warn"><span style="width: 62%"></span></span></div>'
+    + '<div class="c-progress"><span style="width: 42%"></span></div>'
+    + '<table class="c-table"><thead><tr><th>Step</th><th>State</th><th class="c-num">Time</th></tr></thead><tbody>'
+    + '<tr><td>Install</td><td><span class="c-badge ok">done</span></td><td class="c-num">18 s</td></tr>'
+    + '<tr><td>Test</td><td><span class="c-badge ok">done</span></td><td class="c-num">1m 02s</td></tr>'
+    + '<tr><td>Package</td><td><span class="c-badge info">running</span></td><td class="c-num">54 s</td></tr></tbody></table></div>';
+  const wfIb = (n, label, more = {}) => ibx(n, label, 'ds-ib--row', more);
+  const wfHead = (title, { meta = '', badge = false, tools = [], button = false } = {}) =>
+    '<div class="wf-head"><span class="wf-head__ic">' + I('grid') + '</span>'
+    + (button ? '<button type="button" class="wf-head__t" title="' + esc(title) + '">' + esc(title) + '</button>' : '<span class="wf-head__t">' + esc(title) + '</span>')
+    + (badge ? '<button type="button" class="wf-badge wf-badge--warn" title="Waiting for your approval: show what it asks for">approve</button>' : '')
+    + (meta ? '<span class="wf-head__meta">' + esc(meta) + '</span>' : '')
+    + '<span class="wf-head__tools">' + tools.join('') + '</span></div>';
+  const wfChip = ({ title, label = title, value = '', tone = '', approve = false, face = '', open = false } = {}) => {
+    const words = title + (approve ? ', waiting for your approval' : '');
+    return '<button type="button" class="' + cls('wf-chip', face && !approve && 'wf-chip--face') + '" aria-haspopup="dialog"' + attr({ 'aria-expanded': open ? 'true' : 'false', title: words, 'aria-label': words }) + '>'
+      + (tone ? '<span class="wf-chip__dot wf-chip__dot--' + tone + '"></span>' : '') + '<span class="wf-chip__l">' + esc(label) + '</span>'
+      + (value ? '<span class="wf-chip__v">' + esc(value) + '</span>' : '') + (approve ? '<span class="wf-badge wf-badge--warn">approve</span>' : '')
+      + (face && !approve ? '<span class="wf-chip__face">' + face + '</span>' : '') + '</button>';
+  };
+  const SPARK = '<svg class="dsp-wfspark" viewBox="0 0 72 24" aria-hidden="true"><polyline points="1,18 9,15 17,16 25,10 33,12 41,7 49,9 57,5 65,8 71,4"/></svg><span class="dsp-wfface">CPU <b>38%</b></span>';
+  const wfMenu = (title, rows) => menu(rows, { label: title, title });
+  // Move to… opens its places in a submenu beside the menu, top to top with its row (the chevron says so).
+  const subGo = '<span class="ds-mi__value">' + I('chevron-right') + '</span>';
+  const dockMenuRows = mi({ title: 'Move to…', lead: 'move', tick: false, right: subGo, state: 'is-hover' }) + mi({ title: 'Collapse', lead: 'chevron-up', tick: false })
+    + mi({ title: 'Open in the Widgets tab', lead: 'grid', tick: false }) + mi({ title: 'Keep', desc: 'Keep after the task', lead: 'star', sw: false });
+  // The slots a widget can be moved to, in crundi-widgets.js's order and words (SLOT_LABEL): inline is where Claude
+  // shows it in a message, so it is not offered.
+  const moveRows = mi({ title: 'Docked to chat', on: true, role: 'menuitemradio' }) + mi({ title: 'Workbench pane', role: 'menuitemradio' })
+    + mi({ title: 'Widgets tab only', role: 'menuitemradio' }) + mi({ title: 'Top bar chip', role: 'menuitemradio' });
+  const dockCard = (title, meta, body, { collapsed = false, side = false } = {}) =>
+    '<section class="' + cls('wf-card wf-card--dock', side && 'wf-card--side', collapsed && 'wf-collapsed') + '">'
+    + wfHead(title, { meta, button: true, tools: [wfIb('more', 'More', { 'aria-haspopup': 'menu' }), wfIb('x', 'Close widget')] })
+    + '<div class="wf-body"><div class="wf-view">' + body + '</div></div></section>';
+  const wfAlert = (warn, text, acts, list = '') =>
+    '<div class="' + cls('wf-alert', warn && 'wf-alert--warn') + '" role="' + (warn ? 'note' : 'alert') + '"><span class="wf-alert__ic">' + I(warn ? 'shield' : 'alert-triangle') + '</span>'
+    + '<div class="wf-alert__main"><div class="wf-alert__t">' + esc(text) + '</div>' + list + '<div class="wf-alert__acts">' + acts + '</div></div></div>';
+  const GRANT = wfAlert(true, 'This widget is asking for more than it gets by default. It keeps doing these after the chat that built it is gone.', btn('Approve', { v: 'primary', sm: true, ic: 'shield' }) + btn('Not now', { v: 'ghost', sm: true }),
+    '<ul class="wf-alert__list"><li class="wf-alert__item"><span class="wf-alert__w">Run a command every 30 s</span><code class="wf-alert__code">git -C ~/projects/crundi status --short</code></li>'
+    + '<li class="wf-alert__item"><span class="wf-alert__w">Read a file outside its folder</span><code class="wf-alert__code">~/projects/crundi/build/report.json</code></li></ul>');
+  const wfRow = (tone, name, right, on = false) => '<button type="button" class="ds-row ds-row--click" role="option" aria-selected="' + (on ? 'true' : 'false') + '"><span class="ds-dot ds-dot--' + tone + '"></span><span class="ds-row__name">' + esc(name) + '</span>' + right + '</button>';
+  const wfWhere = (w) => '<span class="ds-row__value">' + esc(w) + '</span>';
+  const wfStripChip = (tone, t, on = false, approve = false) => '<button type="button" class="ds-chip" role="tab" aria-selected="' + (on ? 'true' : 'false') + '"><span class="ds-dot ds-chip__dot ds-dot--' + tone + '"></span><span class="ds-chip__t">' + esc(t) + '</span>' + (approve ? '<span class="wf-badge wf-badge--warn">approve</span>' : '') + '</button>';
+  const wfTab = '<div class="dsp-wftab dsp-box"><div class="wf-tab"><div class="wf-tab__list" role="listbox" aria-label="Widgets">'
+    + '<div class="wf-tab__group">In the top bar</div>' + wfRow('warn', 'Deploy queue', '<span class="wf-badge wf-badge--warn wf-tab__right">approve</span>') + wfRow('ok', 'Server load', '')
+    + '<div class="wf-tab__group">Widgets</div>' + wfRow('ok', 'Release build', wfWhere('docked'), true) + wfRow('bad', 'Embedder progress', '<span class="wf-badge wf-badge--bad wf-tab__right">error</span>')
+    + wfRow('ok', 'Pomodoro', '<span class="wf-badge wf-tab__right" title="Shown in every project">global</span>') + wfRow('idle', 'Collection status', wfWhere('closed')) + '</div>'
+    + '<div class="wf-tab__main"><div class="ds-strip wf-tab__strip" role="tablist">' + wfStripChip('warn', 'Deploy queue', false, true) + wfStripChip('ok', 'Server load') + wfStripChip('ok', 'Release build', true) + wfStripChip('bad', 'Embedder progress') + '</div>'
+    + '<div class="wf-tab__bar"><span class="wf-tab__t">Release build</span><span class="wf-tab__acts">' + [['Move to', 'move'], ['Keep', 'star'], ['Make global', 'globe'], ['Refresh', 'refresh'], ['Checks', 'eye'], ['History', 'history'], ['Close', 'x']].map(([l, i]) => btn(l, { v: 'ghost', sm: true, ic: i })).join('') + btn('Delete', { v: 'ghost', sm: true, ic: 'trash', state: 'ds-btn--danger' }) + '</span>'
+    + ibx('more', 'More', 'ds-ib--row wf-tab__more', { 'aria-haspopup': 'menu' }) + '</div>'
+    + '<div class="wf-tab__stage"><div class="wf-view wf-view--fill">' + kitFrame('tab', WF_KIT) + '</div></div></div></div></div>';
+  const wfPopRow = (title, value, { label = '', approve = false } = {}) => '<button type="button" class="ds-row ds-row--click">' + I('grid') + '<span class="ds-row__name">' + esc(title) + '</span>'
+    + '<span class="wf-chip-row__v">' + (label ? '<span class="wf-chip-row__l">' + esc(label) + ' </span>' : '') + esc(value) + '</span>' + (approve ? '<span class="wf-badge wf-badge--warn">approve</span>' : '') + '</button>';
+  const wfSheetRow = (title, value, { label = '', approve = false } = {}) => '<button type="button" class="ds-sheet__row">' + I('grid') + '<span>' + esc(title) + '</span>'
+    + '<span class="wf-chip-row__v">' + (label ? '<span class="wf-chip-row__l">' + esc(label) + ' </span>' : '') + esc(value) + '</span>' + (approve ? '<span class="wf-badge wf-badge--warn">approve</span>' : '') + '</button>';
+  const widgetBlocks = [
+    block('The chip', 'wf-chips, wf-chip, __dot, __l, __v, __face, --face; wf-badge--warn', 'In the top bar: 28 high, padding 0 10, radius 8, a 1 px --line, up to 260 wide. A dot when the widget names a tone, the label --t3, the value mono --t1; or the widget\'s own face, 24 high and 16 to 238 wide. A chip waiting for approval is always labelled and says approve. When the row does not fit, the chips fold first into "Widgets n" (the shell\'s shl-chipfold, the same box, no dot but --warn while a folded one waits for approval; its menu has no title), and a folded chip\'s frame is removed, not hidden. A press opens its popover; on the phone the chips are rows of the More sheet.',
+      '<div class="dsp-dots"><span class="dsp-dotl"><span class="wf-chips">' + wfChip({ title: 'Release build', label: 'Build', value: '75%', tone: 'ok' }) + '</span>Labelled, with its tone</span>'
+      + '<span class="dsp-dotl"><span class="wf-chips">' + wfChip({ title: 'Server load', face: SPARK }) + '</span>The widget\'s face</span>'
+      + '<span class="dsp-dotl"><span class="wf-chips">' + wfChip({ title: 'Deploy queue', label: 'Deploys', value: '2', approve: true }) + '</span>Waiting for approval</span>'
+      + '<span class="dsp-dotl"><span class="wf-chips"><button type="button" class="wf-chip" aria-haspopup="menu" aria-expanded="false" title="Widgets"><span class="wf-chip__l">Widgets</span><span class="wf-chip__v">3</span></button></span>Folded: Widgets 3</span>'
+      + '<span class="dsp-dotl"><span class="wf-chips"><button type="button" class="wf-chip" aria-haspopup="menu" aria-expanded="false" title="Widgets, one waiting for your approval"><span class="wf-chip__dot wf-chip__dot--warn"></span><span class="wf-chip__l">Widgets</span><span class="wf-chip__v">3</span></button></span>Folded, one waiting</span>'
+      + '<span class="dsp-dotl"><span class="wf-chips">' + wfChip({ title: 'Release build', label: 'Build', value: '75%', tone: 'ok', open: true }) + '</span>Its popover open</span></div>', { id: 'w-chip' }),
+    block('The chip\'s popover', 'wf-card--pop, wf-pop--list, wf-pop__list, wf-head, wf-body', 'Under its chip: 440 wide (the window less 24 at most), up to 560 high, --bg2 with --line-2 and the one floating shadow. Header: grid icon, title, meta, then ‹ (the list), "…" (Move to, Open in the Widgets tab, Keep) and Close. The list: the top-bar widgets, each with its value (approve when it waits), then All widgets, which opens the Widgets tab; a press on one shows it here. Focus moves into it and back to the chip; Esc closes a menu opened in it first, then the popover. On the phone it is a sheet with the same steps.',
+      '<div class="dsp-pairrow"><div class="dsp-wfpop"><div class="wf-card">' + wfHead('Release build', { meta: '3 of 4', tools: [wfIb('chevron-left', 'All top bar widgets'), wfIb('more', 'More', { 'aria-haspopup': 'menu' }), wfIb('x', 'Close')] })
+      + '<div class="wf-body"><div class="wf-view">' + kitFrame('chip', WF_BUILD, 'dsp-wfh120') + '</div></div></div></div>'
+      + '<div class="dsp-wfpop"><div class="wf-card wf-pop--list">' + wfHead('Widgets', { tools: [wfIb('x', 'Close')] })
+      + '<div class="wf-body wf-pop__list">' + wfPopRow('Release build', '75%', { label: 'Build' }) + wfPopRow('Server load', '38%') + wfPopRow('Deploy queue', '2', { label: 'Deploys', approve: true })
+      + '<button type="button" class="ds-row ds-row--click">' + I('grid') + '<span class="ds-row__name">All widgets</span><span class="ds-row__value">' + I('chevron-right') + '</span></button></div></div></div></div>', { wide: true, id: 'w-pop' }),
+    block('Docked', 'wf-docked, wf-dock, wf-card--dock, wf-collapsed', 'Above the messages: a column of cards inset 8, at most 44% of the chat, then it scrolls; in a chat 900 or wider, a 400 column beside the messages (42% at most). The card is --bg2, radius 12, a 36 header: grid icon, the title (a press collapses it to the header), approve (a press brings its approval line into view), the meta the widget names, "…" and Close. A card waiting for approval goes first in the column; approved, it goes back to its place and the column follows it. Beside the messages a lone card fills the column; with others each is as tall as its content. The "…": Move to (its places in a submenu beside it, top to top with the row; on the phone the sheet drills in, with a back row), Collapse or Expand, Open in the Widgets tab, Keep.',
+      '<div class="dsp-pairrow"><div class="dsp-wfchat dsp-box"><div class="wf-docked dsp-wffill"><div class="wf-dock">'
+      + dockCard('Release build', '3 of 4', kitFrame('dock', WF_BUILD, 'wf-frame--auto dsp-wfh96')) + dockCard('Deploy queue', '2 waiting', '', { collapsed: true })
+      + '</div><div class="chat-mount dsp-wfmsgs"><p class="dsp-pkmsg">The release build is on its third step; the dock above keeps its progress in sight while we talk.</p></div></div></div>'
+      + '<div class="dsp-static dsp-wfsub" inert>' + wfMenu('Release build', dockMenuRows) + wfMenu('Move to', moveRows) + '</div>'
+      + '<div class="dsp-frame" inert><div class="ds-scrim is-open"></div><div class="ds-sheet is-open" role="dialog" aria-label="Move to"><div class="ds-sheet__grab"></div><div class="ds-sheet__title">Move to</div>'
+      + '<button type="button" class="ds-sheet__row">' + I('chevron-left') + '<span class="ds-sheet__body">Release build</span></button><div class="ds-sheet__sep" role="separator"></div>'
+      + ['Docked to chat', 'Workbench pane', 'Widgets tab only', 'Top bar chip'].map((t, i) => '<button type="button" class="ds-sheet__row" role="menuitemradio" aria-checked="' + (i ? 'false' : 'true') + '"><span class="ds-sheet__body">' + esc(t) + '</span>' + I('check', 'ds-sheet__tick') + '</button>').join('')
+      + '</div></div></div>', { wide: true, id: 'w-dock' }),
+    block('Inline', 'wf-card--inline', 'In the transcript, under the message that made it: up to 460 wide (the column on a phone), as tall as its content up to 460. Header: grid icon, title, meta, "…" (Move to, Open in the Widgets tab), then Open as a pane, which moves it to a pane beside the chat.',
+      '<div class="dsp-w460"><section class="wf-card wf-card--inline">' + wfHead('Release build', { meta: '3 of 4', tools: [wfIb('more', 'More', { 'aria-haspopup': 'menu' }), wfIb('maximize', 'Open as a pane')] })
+      + '<div class="wf-body"><div class="wf-view">' + kitFrame('inline', WF_BUILD, 'wf-frame--auto dsp-wfh96') + '</div></div></section></div>', { id: 'w-inline' }),
+    block('A pane', 'ds-ph, wf-cell', 'A widget in the workbench is a panel like any other: the shared header with the grid icon, its title, the "Widget" kind and approve when it waits, Refresh, then "…" (Move to, Open in the Widgets tab, Keep, the splits and moves), Pin, Full screen and Close widget. The body is --bg1 and the widget fills it.',
+      '<div class="dsp-pnw dsp-w520"><div class="ds-pn">' + ph({ ic: 'grid', title: 'Build queue', kind: 'Widget', tools: [ibx('refresh', 'Refresh', 'ds-ph__tool')] })
+      + '<div class="wf-cell dsp-wfcell"><div class="wf-view wf-view--fill">' + kitFrame('cell', WF_KIT) + '</div></div></div></div>', { id: 'w-cell' }),
+    block('The Widgets tab', 'wf-tab, __list, __group, __main, __bar, __t, __acts, __more, __strip, __stage, __right', 'A 232 list on --bg1: the chips first under "In the top bar", then every other widget, each with its status dot and its place, or approve, error or global. The stage: a 40 bar (the title, then small ghost buttons: Move to, Keep, Make global, Refresh, Checks, History, Close, Delete) over the widget at full size. On the phone the list is a strip of chips and the buttons are in the bar\'s "…" sheet.',
+      wfTab + '<p class="dsp-note">A narrow desktop window or a tablet: the buttons that do not fit are in "…" at the bar\'s end, in the bar\'s order, never cut off.</p>'
+      + '<div class="dsp-w460 dsp-box"><div class="wf-tab__bar"><span class="wf-tab__t">Release build</span><span class="wf-tab__acts">'
+      + ['Move to', 'Keep', 'Make global'].map((l) => btn(l, { v: 'ghost', sm: true })).join('') + '</span>'
+      + ibx('more', 'More', 'ds-ib--row wf-tab__more is-fold', { 'aria-haspopup': 'menu' }) + '</div></div>', { wide: true, id: 'w-tab' }),
+    block('Approval, and a widget that failed', 'wf-alert, --warn, __ic, __main, __t, __list, __item, __w, __code, __acts', 'One line at the top of the body. --warn with the shield when the widget asks for more than it gets by default (what, with the command or path in mono), Approve and Not now. --bad when it could not be loaded or did not start in 8 s, with Retry (the small default button with the refresh icon). Approved, the line says so until the widget loads again.',
+      '<div class="dsp-pairrow"><div class="dsp-w460"><section class="wf-card wf-card--inline">' + wfHead('Repo status', { badge: true, tools: [wfIb('more', 'More', { 'aria-haspopup': 'menu' }), wfIb('maximize', 'Open as a pane')] })
+      + '<div class="wf-body"><div class="wf-view"><div class="wf-view__alerts">' + GRANT + '</div></div></div></section></div>'
+      + '<div class="dsp-w460"><section class="wf-card wf-card--inline">' + wfHead('Embedder progress', { tools: [wfIb('more', 'More', { 'aria-haspopup': 'menu' }), wfIb('maximize', 'Open as a pane')] })
+      + '<div class="wf-body"><div class="wf-view"><div class="wf-view__alerts">' + wfAlert(false, 'This widget could not be loaded: index.html is missing.', btn('Retry', { sm: true, ic: 'refresh' })) + '</div></div></div></section>'
+      + '<section class="wf-card wf-card--inline">' + wfHead('Collection status', { tools: [wfIb('more', 'More', { 'aria-haspopup': 'menu' }), wfIb('maximize', 'Open as a pane')] })
+      + '<div class="wf-body"><div class="wf-view"><div class="wf-view__alerts">' + wfAlert(false, 'This widget did not start', btn('Retry', { sm: true, ic: 'refresh' })) + '</div></div></div></section></div></div>', { wide: true, id: 'w-alert' }),
+    block('Empty, and the pane picker', 'wf-empty, __t, __d, __acts; wf-pick', 'An empty tab, a closed widget and the picker say what is there and what to do. The picker, under its pane\'s "Choose a widget": a row per widget with its place on the right and approve when it waits; one already in the workbench is greyed and says "already open" there, once. The list that could not be read says why, with Retry.',
+      '<div class="dsp-pairrow"><div class="dsp-wfempty dsp-box"><div class="wf-empty"><div class="wf-empty__t">No widgets in this project yet</div><div class="wf-empty__d">Ask Claude for one in a chat: “make a widget showing…”, or “show me a live widget of this task”.</div></div></div>'
+      + '<div class="dsp-wfempty dsp-box"><div class="wf-empty"><div class="wf-empty__t">Widgets did not load</div><div class="wf-empty__d">The server cannot be reached. Check the connection and try again.</div><div class="wf-empty__acts">' + btn('Retry', { sm: true, ic: 'refresh' }) + '</div></div></div>'
+      + '<div class="dsp-wfempty dsp-box"><div class="wf-pick">'
+      + '<button type="button" class="ds-row ds-row--click">' + I('grid') + '<span class="ds-row__name">Release build</span><span class="ds-row__value">docked to a chat</span></button>'
+      + '<button type="button" class="ds-row ds-row--click">' + I('grid') + '<span class="ds-row__name">Repo status</span><span class="wf-badge wf-badge--warn wf-tab__right">approve</span><span class="ds-row__value">in the Widgets tab</span></button>'
+      + '<button type="button" class="ds-row ds-row--click">' + I('grid') + '<span class="ds-row__name">Collection status</span><span class="ds-row__value">closed</span></button>'
+      + '<button type="button" class="ds-row ds-row--click" aria-disabled="true">' + I('grid') + '<span class="ds-row__name">Build queue</span><span class="ds-row__value">already open</span></button></div></div></div>', { wide: true, id: 'w-empty' }),
+    block('Delete', 'shl-sheet--dialog, wf-ask, __t, __body, __acts', 'The shell\'s shared dialog, as the session chooser: centred and 560 wide on the desktop and tablet, a bottom sheet under 641. The question, its words, then Cancel (default) and Delete (danger: the --bad label and the trash icon, never a red fill). By a pointer or a tap the dialog holds focus itself, no ring.',
+      '<div class="dsp-pairrow"><div class="dsp-static" inert><div class="ds-sheet is-open wf-ask dsp-wfask" role="alertdialog" aria-label="Delete “Shop board”?"><div class="ds-sheet__title wf-ask__t">Delete “Shop board”?</div>'
+      + '<div class="wf-ask__body ds-t-desc">Its source files go too. This cannot be undone.</div><div class="wf-ask__acts">' + btn('Cancel') + btn('Delete', { ic: 'trash', state: 'ds-btn--danger' }) + '</div></div></div>'
+      + '<div class="dsp-frame dsp-w390" inert><div class="ds-scrim is-open"></div><div class="ds-sheet is-open wf-ask" role="alertdialog" aria-label="Delete “Shop board”?"><div class="ds-sheet__grab"></div><div class="ds-sheet__title wf-ask__t">Delete “Shop board”?</div>'
+      + '<div class="wf-ask__body ds-t-desc">Its source files go too. This cannot be undone.</div><div class="wf-ask__acts">' + btn('Cancel') + btn('Delete', { ic: 'trash', state: 'ds-btn--danger' }) + '</div></div></div></div>', { wide: true, id: 'w-delete' }),
+    block('The phone\'s More sheet', 'ds-sheet__row, wf-chip-row__v', 'On the phone the top bar has no room for chips: each is a row of the More sheet\'s Widgets group, its labelled value on the right in mono (200 at most; a face only in the top bar), approve when it waits. A press opens the widget in a sheet.',
+      '<div class="dsp-frame dsp-w390" inert><div class="ds-scrim is-open"></div><div class="ds-sheet is-open" role="dialog" aria-label="More"><div class="ds-sheet__grab"></div><div class="ds-sheet__grp">Widgets</div>'
+      + wfSheetRow('Release build', '75%', { label: 'Build' }) + wfSheetRow('Server load', '38%') + wfSheetRow('Deploy queue', '2', { label: 'Deploys', approve: true }) + '</div></div>', { id: 'w-sheet' }),
+  ].join('\n      ');
   const sections = [
     ['colour', 'Colour'], ['type', 'Type'], ['spacing', 'Spacing'], ['radii', 'Radii'], ['elevation', 'Elevation'], ['motion', 'Motion'],
-    ['icons', 'Icons'], ['components', 'Components'], ['shell', 'Shell components'], ['chat', 'Chat components'], ['sessions', 'Sessions'], ['cru', 'Cru'], ['reduced-motion', 'Reduced motion'], ['old-names', 'Old names in the scope'], ['decided', 'Decided in phase 1'], ['decided-2', 'Decided in phase 2'],
+    ['icons', 'Icons'], ['components', 'Components'], ['shell', 'Shell components'], ['chat', 'Chat components'], ['sessions', 'Sessions'], ['cru', 'Cru'], ['widgets', 'Widgets'], ['native-widgets', 'Native widgets'], ['reduced-motion', 'Reduced motion'], ['old-names', 'Old names in the scope'], ['decided', 'Decided in phase 1'], ['decided-2', 'Decided in phase 2'], ['decided-6', 'Decided in phase 6'],
   ];
 
   return `<!DOCTYPE html>
@@ -1005,6 +1116,9 @@ export function getStylePageHtml({ rootCss, dsCss, icons, tag, version = '' }) {
 <style>
 ${rootCss}
 ${dsCss}
+${widgetsCss}
+${WIDGET_NATIVE_CSS}
+${NATIVE_STYLE_CSS}
 /* ─── The style page's own layout: dsp- classes, used nowhere else ─── */
 *, *::before, *::after { box-sizing: border-box; }
 html, body { margin: 0; }
@@ -1199,6 +1313,28 @@ html { scrollbar-color: var(--bg3) var(--bg0); }
 .dsp-topbars { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; }
 .dsp-topbar { position: relative; display: flex; align-items: center; height: 44px; padding: 0 12px; border-bottom: 1px solid var(--line); background: var(--bg0); font-size: 12px; color: var(--t2); }
 .dsp-held .ds-reconn { animation: none; }
+/* widgets: the frames' samples at a size the page gives them */
+.dsp-wfchat { width: 460px; max-width: 100%; height: 460px; background: var(--bg1); }
+.dsp-wffill { height: 100%; }
+.dsp-wfmsgs { padding: 12px 16px; overflow: hidden; }
+.dsp-wfpop { width: 440px; max-width: 100%; }
+.dsp-wfpop > .wf-card { border-color: var(--line-2); box-shadow: var(--shadow-float); }
+.dsp-wfsub { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; }
+.dsp-wfsub > .ds-menu + .ds-menu { margin-top: 34.5px; }
+.dsp-wfask { position: static; width: 560px; max-width: 100%; padding: 8px 8px 16px; border: 1px solid var(--line-2); border-radius: var(--r-panel); box-shadow: var(--shadow-float); animation: none; }
+.dsp-frame > .wf-ask.wf-ask { width: auto; }
+.dsp-wfh96 { height: 96px; }
+.dsp-wfh120 { height: 120px; }
+.dsp-w460 { display: flex; flex-direction: column; gap: 8px; width: 460px; max-width: 100%; }
+.dsp-w520 { width: 520px; max-width: 100%; }
+.dsp-wfcell { height: 360px; }
+.dsp-wftab { height: 420px; }
+.dsp-wfempty { position: relative; width: 400px; max-width: 100%; height: 220px; background: var(--bg1); }
+.dsp-wfkit { height: 440px; max-width: 720px; background: var(--bg1); }
+.dsp-wfkit > .wf-frame { height: 100%; }
+.dsp-wfspark { width: 72px; height: 24px; fill: none; stroke: var(--series-1); stroke-width: 1.5; }
+.dsp-wfface { margin-left: 6px; font-size: 12px; color: var(--t3); }
+.dsp-wfface > b { font-family: var(--mono); font-weight: 400; color: var(--t1); }
 .dsp-mob { display: none; }
 @media (max-width: 1100px) { .dsp-blocks { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 640px) {
@@ -1212,6 +1348,10 @@ html { scrollbar-color: var(--bg3) var(--bg0); }
   .dsp-mo:hover .dsp-mo__dot, .dsp-mo:focus-visible .dsp-mo__dot { transform: translateX(120px); }
   /* a grid becomes a list: each variant's name, then every state under its own name, so nothing is off to the side */
   .dsp-scroll { overflow: visible; margin: 0; padding: 0; }
+  /* Cru's desktop pictures, a 1440 by 900 screen at a fifth (288 by 180), and under 400 at .16 (230 by 144), so
+     they sit inside the column down to a 320 window. */
+  .dsp-cdesk { width: 288px; height: 180px; }
+  .dsp-cdesk__in { transform: scale(.2); }
   .dsp-grid { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 16px; width: auto; }
   .dsp-grid__h { display: none; }
   .dsp-grid__r { flex-basis: 100%; margin-top: 8px; color: var(--t1); }
@@ -1238,6 +1378,12 @@ html { scrollbar-color: var(--bg3) var(--bg0); }
   .dsp-table td[data-h]::before { content: attr(data-h); font-size: 11px; line-height: 1.5; color: var(--t3); }
   .dsp-table td[data-h]:empty::after { content: ""; }
 }
+@media (max-width: 400px) {
+  .dsp-cdesk { width: 231px; height: 144px; }
+  .dsp-cdesk__in { transform: scale(.16); }
+  /* The meters are the desktop top bar's, 308 wide with every segment: under 400 their sample scrolls inside its cell. */
+  #c-meters .dsp-cell { overflow-x: auto; }
+}
 /* What a composer bar gives up, by the composer's own width, as on /dev/style/layout (the same numbers: they
    hold for the widest model name with Stop showing): under 367 the model pill reads its family alone, under
    345 the permission pill is its icon alone, under 318 the model pill loses its chevron, and last the
@@ -1261,6 +1407,9 @@ html { scrollbar-color: var(--bg3) var(--bg0); }
     <div class="dsp-sws">${COLOUR_ROLES.map(([n, r]) => swatch(n, r)).join('')}</div>
     <h3 class="dsp-sub">Contrast</h3>
     <div class="dsp-pairs">${CONTRAST.map(([fg, bg, ratio, what]) => '<div class="dsp-pair" style="background: var(' + bg + '); color: var(' + fg + ')"><b>' + esc(what) + '</b><span>' + fg + ' on ' + bg + ', ' + ratio + '</span></div>').join('')}</div>
+    <h3 class="dsp-sub">Chart series</h3>
+    <p class="dsp-lead">Charts and pie slices only, in this order and never cycled; each reads 7 : 1 or more on --bg1 and --bg2. A series keeps its colour when others are filtered out. A chart whose colours mean a status uses --ok, --warn and --bad instead, never mixed with these. Never on chrome.</p>
+    <div class="dsp-sws">${SERIES.map(([n, r]) => swatch(n, r)).join('')}</div>
   </section>
 
   <section class="dsp-sec" id="type">
@@ -1483,6 +1632,20 @@ html { scrollbar-color: var(--bg3) var(--bg0); }
     </div>
   </section>
 
+  <section class="dsp-sec" id="widgets">
+    <h2>Widgets</h2>
+    <p class="dsp-lead">Widgets (phase 6): the five frames, the kit and the chip. The host draws the frame, the same for every widget (widgets.css, wf-); the widget draws only its body, a complex widget in its sandboxed frame with the kit (kit.css, c-) on the same tokens. Nothing in a frame moves while it is still. The same numbers are Android's.</p>
+    <!-- Specimens, drawn in their states: inert, so Tab goes from one live example to the next. -->
+    <div class="dsp-blocks" inert>
+      ${widgetBlocks}
+    </div>
+    <h3 class="dsp-sub">The kit</h3>
+    <p class="dsp-note">A complex widget's classes, as a widget sees them: c-card, c-h, c-title, c-btn (default and primary), c-badge in its tones, c-dot, c-progress, c-chip-meter and c-table. The old names it may still use resolve to the new ones (kit.css, its alias block).</p>
+    <div class="dsp-wfkit dsp-box" inert>${kitFrame('cell', WF_KIT)}</div>
+  </section>
+
+  ${nativeWidgetsSection({ tag, inert: true })}
+
   <section class="dsp-sec" id="reduced-motion">
     <h2>Reduced motion</h2>
     <p class="dsp-lead">Under the system's reduced-motion setting loops stop and rises go; fades and the switch's slide stay. Shown here with the class <span class="dsp-code">ds-still</span>, which does the same without the setting.</p>
@@ -1514,6 +1677,12 @@ html { scrollbar-color: var(--bg3) var(--bg0); }
     <p class="dsp-lead">What the shell's build settled where the build spec left a number or a rule open (docs/design-system.md, Decided in phase 2). Android holds the same.</p>
     <dl class="dsp-decided">${DECIDED_2.map(([t, d]) => '<dt>' + esc(t) + '</dt><dd>' + esc(d) + '</dd>').join('')}</dl>
   </section>
+
+  <section class="dsp-sec" id="decided-6">
+    <h2>Decided in phase 6</h2>
+    <p class="dsp-lead">The owner's answers for the widgets (19 Dec), as docs/design-system.md has them (Decided in phase 6).</p>
+    <dl class="dsp-decided">${DECIDED_6.map(([t, d]) => '<dt>' + esc(t) + '</dt><dd>' + esc(d) + '</dd>').join('')}</dl>
+  </section>
 </main>
 ${menu(permItems(), { ...PERM, id: 'dsp-menu-perm', floating: true, demo: true })}
 ${menu(permItems({ bypassOff: true }), { ...PERM, id: 'dsp-menu-perm-off', floating: true, demo: true })}
@@ -1524,6 +1693,7 @@ ${agentsPop({ id: 'dsp-pop-agents', floating: true, live: true })}
 ${modeSheet({ floating: true })}
 ${menu(mi({ title: 'A−', tick: false, right: '<span class="ds-mi__value ds-mono">12 px</span>' }) + mi({ title: 'A+', tick: false, right: '<span class="ds-mi__value ds-mono">14 px</span>' }) + '<div class="ds-menu__sep" role="separator"></div>' + mi({ title: 'Reset to 13 px', tick: false }), { id: 'dsp-menu-size', label: 'Text size', title: 'Text size', desc: '13 px', floating: true })}
 ${menu(mi({ title: 'Split right', tick: false }) + mi({ title: 'Split down', tick: false }) + mi({ title: 'Move left', tick: false }) + mi({ title: 'Move right', tick: false }) + '<div class="ds-menu__sep" role="separator"></div>' + mi({ title: 'Rename', tick: false }) + mi({ title: 'Let Claude name it', tick: false }) + '<div class="ds-menu__sep" role="separator"></div>' + mi({ title: 'Close terminal', tick: false, danger: true }), { id: 'dsp-menu-panel', label: 'Panel', title: 'npm run dev', floating: true })}
+<script src="/vendor/crundi-icons.js?v=${esc(tag('crundi-icons.js'))}"></script>
 <script src="/vendor/crundi-ds.js?v=${esc(tag('crundi-ds.js'))}"></script>
 </body>
 </html>`;

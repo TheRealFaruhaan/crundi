@@ -289,6 +289,8 @@ dependencies {
     implementation("androidx.camera:camera-camera2:1.4.2")
     implementation("androidx.camera:camera-lifecycle:1.4.2")
     implementation("androidx.camera:camera-view:1.4.2")
+    // A native widget's camera input records video too (build spec 6, 4.7).
+    implementation("androidx.camera:camera-video:1.4.2")
     implementation("com.google.zxing:core:3.5.3")
     // Firebase brings Fragment 1.1, which predates the ActivityResult APIs the
     // pairing and scan screens use (release lint refuses it). A current one wins.

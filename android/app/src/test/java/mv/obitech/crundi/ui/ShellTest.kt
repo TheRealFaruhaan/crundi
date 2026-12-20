@@ -13,6 +13,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
@@ -125,7 +127,8 @@ class ShellTest {
     fun theMoreSheetListsEveryOtherTab() {
         draw(sheet = ShellSheet.More)
         compose.onNodeWithText("Jump to…").assertIsDisplayed()
-        for (t in ShellTabs.more(true)) compose.onAllNodesWithText(t.label).assertCountEquals(1)
+        // "Widgets" is both the tab and the chips' group heading (as the web's More).
+        for (t in ShellTabs.more(true)) compose.onAllNodesWithText(t.label).assertCountEquals(if (t.label == "Widgets") 2 else 1)
     }
 
     @Test
@@ -180,10 +183,23 @@ class ShellTest {
     fun moreListsTheChipsAndTelegramOpensTheConnection() {
         val seen = ArrayList<String>()
         draw(sheet = ShellSheet.More, data = FakeServices.shellData.copy(telegram = TelegramState(configured = true, connected = false)), callbacks = ShellCallbacks(onChip = { seen += it }))
-        compose.onNodeWithText("Widgets").assertIsDisplayed()
+        compose.onAllNodesWithText("Widgets").assertCountEquals(2)
         compose.onNodeWithText("The bot is set up but not connected").assertIsDisplayed()
         compose.onNodeWithText("Test count").performClick()
         compose.runOnIdle { assertEquals(listOf("test-count"), seen) }
+    }
+
+    /** O7: each chip is a row of More's Widgets group, its labelled value on the right; a tap opens that widget. */
+    @Test
+    @Config(qualifiers = "w390dp-h1500dp")
+    fun moreChipRowsShowTheirValues() {
+        val seen = ArrayList<String>()
+        draw(sheet = ShellSheet.More, callbacks = ShellCallbacks(onChip = { seen += it }))
+        // The label in --t3 before the value when it says more than the title (F52): "Tests 412 / 412".
+        compose.onNodeWithText("Tests 412 / 412").assertIsDisplayed()
+        compose.onNodeWithText("Build green").assertIsDisplayed()
+        compose.onNodeWithText("Build status").performClick()
+        compose.runOnIdle { assertEquals(listOf("build"), seen) }
     }
 
     @Test
@@ -309,7 +325,7 @@ class ShellTest {
         draw(data = plain.copy(chips = FakeServices.shellData.chips))
         assertTrue(placed("Tests"))
         assertTrue(placed("Build"))
-        assertFalse(placed("Widgets"))
+        assertFalse(foldPlaced())
     }
 
     @Test
@@ -317,7 +333,7 @@ class ShellTest {
     fun aNarrowBarFoldsOnlyAsFarAsItMust() {
         draw()
         // Two chips and approvals at 700: the chips fold, and the connection still ends the bar inside the window.
-        assertTrue(placed("Widgets"))
+        assertTrue(foldPlaced())
         connectionInside()
     }
 
@@ -325,6 +341,11 @@ class ShellTest {
     private val plain = FakeServices.shellData.copy(chips = emptyList(), approvals = 0)
 
     /** Is some node with [text] (all of it or a part) placed, and wholly inside the window (F245)? */
+    /** The chip fold ("Widgets n") is on the bar; the Widgets tab shares its word, so this goes by the fold's click label. */
+    private fun foldPlaced(): Boolean =
+        compose.onAllNodes(SemanticsMatcher("the chip fold") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "Widgets" }, useUnmergedTree = true)
+            .fetchSemanticsNodes().any { it.layoutInfo.isPlaced && it.boundsInRoot.width > 0f }
+
     private fun placed(text: String): Boolean {
         val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
         return compose.onAllNodesWithText(text, substring = true, useUnmergedTree = true).fetchSemanticsNodes()
@@ -403,9 +424,11 @@ class ShellTest {
      */
     @Test @Config(qualifiers = "w641dp-h1000dp")
     fun at641TheFullestBarFoldsTheWordsLast() {
-        draw(data = FakeServices.shellData.copy(usage = FakeServices.shellData.usage!!.copy(stale = true, error = "429")))
+        // A folded chip waiting for approval: the fold carries its dot (F15), the fullest the bar gets.
+        val d = FakeServices.shellData
+        draw(data = d.copy(usage = d.usage!!.copy(stale = true, error = "429"), chips = d.chips.map { it.copy(approve = it.id == "build") }))
         assertFalse(placed(STALE_WORDS))
-        assertTrue(placed("Widgets"))
+        assertTrue(foldPlaced())
         assertFalse(placed("under"))
         assertFalse("the connection's word folded before", placed("Connected"))
         connectionInside()

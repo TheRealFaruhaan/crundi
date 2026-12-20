@@ -1,0 +1,46 @@
+{
+  "$comment": "A sample of \"button\": every client mounts manifest.view with data at now (UTC) and draws it as /dev/style #native-widgets does.",
+  "component": "button",
+  "now": "2026-12-19T12:00:00Z",
+  "manifest": {
+    "title": "Button",
+    "slot": "cell",
+    "sources": {"demo":{"kind":"push"}},
+    "state": {"open":false,"busy":true},
+    "actions": {"list":{"kind":"command","run":"ls build"}},
+    "view": {
+      "type": "stack",
+      "children": [
+        {
+          "type": "row",
+          "children": [
+            {"type":"button","label":"Save","variant":"primary","icon":"check","action":{"kind":"emit","name":"ok"}},
+            {"type":"button","label":"Copy version","action":{"kind":"copy","text":"{{demo.version}}"}},
+            {
+              "type": "button",
+              "label": "Open the site",
+              "variant": "ghost",
+              "action": {"kind":"link","url":"https://crundi.faruhaan.com"}
+            },
+            {"type":"button","label":"Delete","variant":"danger","icon":"trash","action":{"kind":"emit","name":"delete"}}
+          ]
+        },
+        {
+          "type": "row",
+          "children": [
+            {"type":"button","label":"Toggle details","size":"sm","action":{"kind":"toggle","key":"state.open"}},
+            {"type":"button","label":"List the build","size":"sm","action":{"kind":"run","name":"list"}},
+            {"type":"button","label":"Send report","disabled":"state.busy","action":{"kind":"emit","name":"x"}}
+          ]
+        },
+        {
+          "type": "button",
+          "label": "Switch to full width",
+          "block": {"narrow":true,"wide":false},
+          "action": {"kind":"set","key":"store.mode","value":"full"}
+        }
+      ]
+    }
+  },
+  "data": {"demo":{"version":"1.31.0"}}
+}
