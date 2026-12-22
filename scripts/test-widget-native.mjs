@@ -839,7 +839,7 @@ await test('seeds: every one lints clean, and a second run leaves everything as 
   };
   // As owner-try.sh runs it: its own process (the data folder is read once, when Crundi's config loads).
   const { spawnSync } = await import('node:child_process');
-  const env = { ...process.env, DATA_DIR: '', DOTENV_PATH: '' };
+  const env = { ...process.env, DATA_DIR: '', DOTENV_PATH: '', PROJECTS_DIR: '', TRY_DIR: '' };
   const run = (...args) => spawnSync(process.execPath, ['--no-warnings', join(root, 'scripts', 'seed-widgets.mjs'), ...args], { env, encoding: 'utf8' });
   const r1 = run(data, 'tryseed', folder);
   assert.equal(r1.status, 0, r1.stdout + r1.stderr);
@@ -875,6 +875,16 @@ await test('seeds: every one lints clean, and a second run leaves everything as 
   const live = run(join(tmp, '.config', 'crundi', 'data'), 'x');
   assert.equal(live.status, 1); assert.match(live.stderr, /live server's data/);
   assert.equal((await seed({ dataDir: join(tmp, 'other'), project: 'x' })).ok, false, 'in a process whose data folder is another, it refuses');
+  // (Decision 17) Only inside the try's own folder (the data folder's parent): a folder given outside it,
+  // or an alias that names a real project under the projects folder, is refused and nothing is written.
+  const tryDir = join(tmp, 'try17'), outside = join(tmp, 'elsewhere17'), projects = join(tmp, 'projects17');
+  mkdirSync(join(projects, 'crundi'), { recursive: true });
+  const g1 = run(join(tryDir, 'devdata'), 'tryseed', outside);
+  assert.equal(g1.status, 1); assert.match(g1.stderr, /outside this try's folder/);
+  assert.ok(!existsSync(outside), 'the folder outside the try is not made');
+  const g2 = spawnSync(process.execPath, ['--no-warnings', join(root, 'scripts', 'seed-widgets.mjs'), join(tryDir, 'devdata'), 'crundi', join(tryDir, 'devproj')], { env: { ...env, PROJECTS_DIR: projects }, encoding: 'utf8' });
+  assert.equal(g2.status, 1, g2.stdout + g2.stderr); assert.match(g2.stderr, /The project "crundi" is .*outside this try's folder/);
+  assert.deepEqual(readdirSync(join(projects, 'crundi')), [], 'nothing is written into the real project');
 });
 
 await test('capability widgets-native, after widget-meta', async () => {

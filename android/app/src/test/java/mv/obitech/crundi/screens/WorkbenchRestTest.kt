@@ -108,7 +108,9 @@ class WorkbenchRestTest : LiveScreenshotTest() {
         assertTrue(chat.getValue("chats/ChatAgents.kt").hasCode("if (run && !LocalInspectionMode.current) LaunchedEffect(a.toolUseId)"))
         assertTrue(chat.getValue("chats/Chat.kt").hasCode("if (head.timer && c.workingSince > 0) DsWorkTimer(c.workingSince)"))
         assertTrue(chat.getValue("chats/Chat.kt").hasCode("val ring = LocalChatPullPreview.current ?: pull.progress") && chat.getValue("chats/Chat.kt").hasCode("if (ring > 0f)"))
-        assertTrue(chat.getValue("ds/DsChat.kt").hasCode("if (!LocalInspectionMode.current) {"))
+        // The working timer reads the one shared tick, which stands still in pictures (D10).
+        assertTrue(chat.getValue("ds/DsChat.kt").hasCode("val at = rememberDsNow(true, now)"))
+        assertTrue(read("ds/DsTick.kt").hasCode("if (!live || LocalInspectionMode.current) return first"))
         assertTrue(chat.getValue("chats/ChatPull.kt").hasCode("if (still()) pulled = 0f"))
     }
 

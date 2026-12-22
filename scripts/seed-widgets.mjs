@@ -18,7 +18,8 @@
  * Idempotent: a second run leaves everything as the first did (sources only written when they differ, data
  * pushed only when it differs, saved values only where the person has saved none). <projectFolder> registers
  * <project> in the try's data when it is not there yet. Never on the live server's data: a data folder inside
- * ~/.config/crundi or ~/.local/share/crundi is refused. Run it with the dev Crundi stopped or running; a
+ * ~/.config/crundi or ~/.local/share/crundi is refused, and so is a project whose folder is outside the try's
+ * own folder (the data folder's parent, or TRY_DIR; scripts/try-guard.mjs), given or found under its alias. Run it with the dev Crundi stopped or running; a
  * running one shows the widgets on its next list.
  */
 import { readFileSync, existsSync, mkdirSync, writeFileSync, readdirSync, statSync, copyFileSync } from 'node:fs';
@@ -26,6 +27,7 @@ import { join, resolve, dirname, sep } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
+import { tryRootOf, outsideTry } from './try-guard.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const FX = join(here, 'fixtures', 'native-widgets');
@@ -252,13 +254,21 @@ export async function seed({ dataDir, project, folder = '', log = () => {} }) {
   if (!/^[a-z0-9][a-z0-9._-]{0,63}$/i.test(String(project || ''))) return { ok: false, error: 'Give the project\'s alias' };
   process.env.DATA_DIR = data;
   if (!process.env.DOTENV_PATH) process.env.DOTENV_PATH = join(data, '.env');
+  process.env.CRUNDI_DEV ||= '1'; // a missing .env never falls back to the installed server's (src/paths.js)
   mkdirSync(data, { recursive: true });
   const { config } = await import('../src/config.js');
   if (resolve(config.dataDir) !== data) return { ok: false, error: `This process already uses the data folder ${config.dataDir}: run the seeds in a process of their own` };
   const { getProject, registerProject } = await import('../src/project-store.js');
   const store = await import('../src/widget-store.js');
   const { lintNative, problemText } = await import('../src/widget-native.js');
-  if (!getProject(project)) {
+  // Inside the try's own folder only (decision 17): neither the folder given nor one the alias
+  // already names (a real project found under the projects folder) may be outside it.
+  const tryRoot = tryRootOf(data);
+  const given = outsideTry(tryRoot, project, folder);
+  if (given) return { ok: false, error: given };
+  const known = getProject(project);
+  if (known) { const why = outsideTry(tryRoot, project, known.path, { found: true }); if (why) return { ok: false, error: why }; }
+  if (!known) {
     if (!folder) return { ok: false, error: `No project "${project}" in ${data}: give its folder as the third argument to add it` };
     mkdirSync(folder, { recursive: true });
     const r = registerProject(project, resolve(folder), project);

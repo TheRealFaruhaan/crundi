@@ -1,7 +1,7 @@
 import { genId } from '../../../src/factory-model.js';
 import { DEFAULT_CR_TEMPLATE, CR_LIMITS } from '../../../src/factory-cr.js';
 import { Text, Toggle } from './fields.jsx';
-import { Icon } from './icons.jsx';
+import { Btn, IB } from './ui.jsx';
 
 /**
  * The change request form a run starts from: the factory's sections (after
@@ -15,17 +15,16 @@ export function CrTemplateEditor({ f, mutate }) {
   const isDefault = JSON.stringify(t.map(({ id, label, hint, required, list }) => ({ id, label, hint, required, list }))) === JSON.stringify(DEFAULT_CR_TEMPLATE);
   const move = (i, by) => set(a => { const j = i + by; if (j < 0 || j >= a.length) return; [a[i], a[j]] = [a[j], a[i]]; });
   return (
-    <details className="ff-more">
-      <summary>Change request form</summary>
+    <div className="ff-crform">
       <p className="ff-hint">What the person fills in to start a run. The Director gets all of it; every step gets the title, the goal and the "done" checks. The title and attachments are always there.</p>
       <div className="ff-cr-list">
         {t.map((s, i) => (
           <div className="ff-cr-sec" key={s.id}>
             <div className="ff-cr-sec-top">
               <Text value={s.label} placeholder="Section name" onChange={v => set(a => { a[i].label = v.slice(0, CR_LIMITS.label); }, 'crl' + s.id)} />
-              <button className="ff-icon-btn" title="Move up" disabled={i === 0} onClick={() => move(i, -1)}><Icon name="chevron-up" size={13} /></button>
-              <button className="ff-icon-btn" title="Move down" disabled={i === t.length - 1} onClick={() => move(i, 1)}><Icon name="chevron-down" size={13} /></button>
-              <button className="ff-icon-btn" title="Remove" disabled={t.length <= 1} onClick={() => set(a => { a.splice(i, 1); })}><Icon name="trash" size={13} /></button>
+              <IB row icon="chevron-up" label="Move up" disabled={i === 0} onClick={() => move(i, -1)} />
+              <IB row icon="chevron-down" label="Move down" disabled={i === t.length - 1} onClick={() => move(i, 1)} />
+              <IB row icon="trash" label="Remove" disabled={t.length <= 1} onClick={() => set(a => { a.splice(i, 1); })} />
             </div>
             <Text value={s.hint} placeholder="Hint: what to write here" onChange={v => set(a => { a[i].hint = v.slice(0, CR_LIMITS.hint); }, 'crh' + s.id)} />
             <div className="ff-cr-sec-flags">
@@ -36,9 +35,9 @@ export function CrTemplateEditor({ f, mutate }) {
         ))}
       </div>
       <div className="ff-btnrow">
-        <button className="ff-btn" disabled={t.length >= CR_LIMITS.sections} onClick={() => set(a => { a.push({ id: genId('s'), label: 'New section', hint: '', required: false, list: false }); })}><Icon name="plus" size={13} /> Add a section</button>
-        {!isDefault && <button className="ff-btn ghost" onClick={() => mutate(d => { d.settings.crTemplate = DEFAULT_CR_TEMPLATE.map(x => ({ ...x })); })}>Back to the default</button>}
+        <Btn sm icon="plus" disabled={t.length >= CR_LIMITS.sections} onClick={() => set(a => { a.push({ id: genId('s'), label: 'New section', hint: '', required: false, list: false }); })}>Add a section</Btn>
+        {!isDefault && <Btn v="ghost" sm onClick={() => mutate(d => { d.settings.crTemplate = DEFAULT_CR_TEMPLATE.map(x => ({ ...x })); })}>Back to the default</Btn>}
       </div>
-    </details>
+    </div>
   );
 }

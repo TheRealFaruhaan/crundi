@@ -139,8 +139,9 @@ android {
             it.maxHeapSize = "1g"
             // A fresh test JVM every 40 test classes: Robolectric's drawn pictures pile up in one JVM, and the
             // suite outgrew 1 GB (phase 2 added the shell's phone and tablet pictures; at 50, phase 5's ran out
-            // in VoiceTrainScreens). This keeps memory flat on a shared machine instead of asking for a bigger heap.
-            it.forkEvery = 40
+            // in VoiceTrainScreens; at 40, phase 7a's planning pictures ran out in ShellLiveScreens). This keeps memory
+            // flat on a shared machine instead of asking for a bigger heap.
+            it.forkEvery = 30
             // Screenshot tests always record (write the PNG), never compare:
             // there is no golden set to compare with, the images are for people.
             it.systemProperty("roborazzi.test.record", "true")

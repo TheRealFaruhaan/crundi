@@ -70,6 +70,9 @@ internal fun backoffMs(failures: Int): Long = min(30_000L, 1_000L shl min(failur
 class LiveEvents internal constructor(private val transport: Transport, scope: CoroutineScope, private val onSignedOut: () -> Unit) {
     private val _status = MutableStateFlow(LiveStatus.Idle)
     val status: StateFlow<LiveStatus> = _status
+    private val _connects = MutableStateFlow(0)
+    /** How often the stream has connected: a rise is a new connection, and what was sent before it was not seen. */
+    val connects: StateFlow<Int> = _connects
 
     private val _state = MutableStateFlow<ServerState?>(null)
     private val _usage = MutableStateFlow<Usage?>(null)
@@ -102,7 +105,7 @@ class LiveEvents internal constructor(private val transport: Transport, scope: C
                 coroutineScope {
                     val stream = launch {
                         transport.events().collect { f ->
-                            if (_status.value != LiveStatus.Connected) { _status.value = LiveStatus.Connected; failures = 0; _failure.value = null; if (_usage.value == null) storedUsage() }
+                            if (_status.value != LiveStatus.Connected) { _status.value = LiveStatus.Connected; _connects.value++; failures = 0; _failure.value = null; if (_usage.value == null) storedUsage() }
                             dispatch(f)
                         }
                     }

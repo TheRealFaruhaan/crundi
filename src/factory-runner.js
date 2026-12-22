@@ -49,8 +49,9 @@ import * as Engine from './factory-engine.js';
 import * as Git from './factory-git.js';
 import { validateFactory, normalizeFactory, normalizeLimits, usageOver, usageResumable, windowTimePct, MANAGER_ID, flowGraph, reachable, branchTree, departmentOf, managerNodeOf, ownManagerNode, rosterOfNode, shownFactory, shownName } from './factory-model.js';
 import { reduce, replay, asksOf, timeLeft, isHeld, UNFINISHED as UNFINISHED_SET, JOURNAL_VERSION } from './factory-journal.js';
+import { runView, listView } from './factory-view.js';
 import { systemPromptFor, stepMessage, nudgeMessage, cancelMessage, recoveryOverview } from './factory-prompts.js';
-import { hardDeny, ruleMatches, checkRule, batchMessage, denyMessage, DENY_RULES, ALLOW_RULES, GATEKEEPER_ID, gatekeeperPrompt, startRules, scopedRules, rulesFor } from './factory-permissions.js';
+import { hardDeny, ruleMatches, checkRule, ruleForRequest, describeRequest, batchMessage, denyMessage, DENY_RULES, ALLOW_RULES, GATEKEEPER_ID, gatekeeperPrompt, startRules, scopedRules, rulesFor } from './factory-permissions.js';
 import { missingSkills } from './factory-skills.js';
 import { checkCr, crMarkdown, crBrief, crText, normalizeTemplate } from './factory-cr.js';
 import { requestContext } from './factory-triggers.js';
@@ -61,10 +62,13 @@ import { chatToken } from './chat-token.js';
 export const UNFINISHED = UNFINISHED_SET;
 
 const SETTLE_MS = 20_000;
+const DIRECTOR_GRACE_MS = 2 * 60_000;   // how long a Director mid-turn may still speak after its result was merged
 const SETUP_TIMEOUT_MS = 15 * 60 * 1000;
 const SETUP_OUTPUT_MAX = 4000;
 const PERMISSION_BATCH_MS = 1500;   // parallel branches asking at once arrive as one message
 const AUTO_RECOVER_DELAYS = [30_000, 2 * 60_000, 10 * 60_000];
+// The waiting item of a request of the Director's own (in its chat): 'own:<requestId>'.
+const OWN_PREFIX = 'own:';
 const WOKE_GRACE_MS = 3000;   // a turn starting this soon after a send was started by it
 const SECRET_ASK_MS = 10 * 60 * 1000;
 
@@ -117,6 +121,16 @@ export function createFactoryRunner({
   const vault = createSecretVault();
 
   if (typeof agents.onPermission === 'function') agents.onPermission((req) => onPermissionRequest(req));
+  // D4: a Director chat's waitingOn reads what its run waits on the person for.
+  if (typeof agents.setFactoryWaits === 'function') agents.setFactoryWaits((chatId) => waitsForChat(chatId));
+  // A request of the Director's own comes or goes: the run's view (its line, waiting) changes with it.
+  if (typeof agents.onPendingChange === 'function') {
+    agents.onPendingChange((chatId) => {
+      const info = chatInfo(chatId);
+      const entry = info && info.employeeId === MANAGER_ID && runs.get(info.runId);
+      if (entry) { try { onChange(summary(entry)); } catch { /* a listener's problem */ } }
+    });
+  }
 
   /** A worker PC going away or coming back holds or resumes the steps on it. */
   let unsubscribeWorkers = null;
@@ -159,6 +173,24 @@ export function createFactoryRunner({
   const st = (entry) => entry.rec.state;
   const rr = (entry) => entry.rec.run;
 
+  // ─── The run's short id ───
+  // "r7": the run's place among its factory's runs, oldest first. Runs are
+  // never deleted, so it never changes; it is the one short id every client
+  // shows (crumbs, chat header, card line, lists, bench), worked out here
+  // and nowhere else. A run from a factory without an id counts under the
+  // factory's name.
+  const factoryKeyOf = (entry) => rr(entry).factoryId || st(entry).snapshot.name || '';
+  function numberRuns() {
+    const byFactory = new Map();
+    const order = [...runs.values()].sort((a, b) => String(st(a).createdAt).localeCompare(String(st(b).createdAt)) || String(st(a).id).localeCompare(String(st(b).id)));
+    for (const e of order) { const k = factoryKeyOf(e); const n = (byFactory.get(k) || 0) + 1; byFactory.set(k, n); e.short = 'r' + n; }
+  }
+  function nextShort(key) {
+    let max = 0;
+    for (const e of runs.values()) if (factoryKeyOf(e) === key) max = Math.max(max, parseInt(String(e.short || '').slice(1), 10) || 0);
+    return 'r' + (max + 1);
+  }
+
   // ─── Managers and departments (docs/factory-branches.md) ───
   // A run's flow never changes shape while it runs, so who manages whom is
   // worked out once per run.
@@ -190,6 +222,7 @@ export function createFactoryRunner({
     const fd = openSync(journalFile(id), 'a');
     try { writeSync(fd, JSON.stringify(e) + '\n'); fsyncSync(fd); } finally { closeSync(fd); }
     entry.rec = reduce(entry.rec, e);
+    stamp(entry, e.at);
     // Stopped, finished, discarded or crashed: its unlocked secrets go.
     // (Paused is still running and keeps them.)
     const status = entry.rec?.state?.status;
@@ -199,10 +232,35 @@ export function createFactoryRunner({
     return entry.rec;
   }
 
+  /**
+   * When this server saw each history line and since when each token is
+   * where it is: the run view's times (factory-view.js). The engine keeps no
+   * clock; these are kept beside it, in the cache, and come from the journal's
+   * own times for a run whose cache has none (load).
+   */
+  function stamp(entry, at) {
+    const s = entry.rec && entry.rec.state;
+    if (!s) return;
+    const T = entry.live.stamps || (entry.live.stamps = { seq: {}, tokens: {}, lastSeq: 0 });
+    const ms = Date.parse(at) || Date.now();
+    let top = T.lastSeq;
+    for (let i = s.history.length - 1; i >= 0 && s.history[i].seq > T.lastSeq; i--) { T.seq[s.history[i].seq] = at; if (s.history[i].seq > top) top = s.history[i].seq; }
+    T.lastSeq = top;
+    const first = s.history.length ? s.history[0].seq : 0;
+    for (const k of Object.keys(T.seq)) if (Number(k) < first) delete T.seq[k];
+    const seen = new Set();
+    for (const t of s.tokens) {
+      const where = t.nodeId + '|' + t.status;
+      seen.add(t.id);
+      if (!T.tokens[t.id] || T.tokens[t.id].where !== where) T.tokens[t.id] = { where, since: ms };
+    }
+    for (const k of Object.keys(T.tokens)) if (!seen.has(k)) delete T.tokens[k];
+  }
+
   function writeCache(entry) {
     const id = st(entry).id;
     const tmp = cacheFile(id) + '.tmp';
-    writeFileSync(tmp, JSON.stringify({ rec: entry.rec, error: entry.live.error || '' }), { mode: 0o600 });
+    writeFileSync(tmp, JSON.stringify({ rec: entry.rec, error: entry.live.error || '', ...(entry.live.stamps ? { stamps: entry.live.stamps } : {}) }), { mode: 0o600 });
     renameSync(tmp, cacheFile(id));
     try { onChange(summary(entry)); } catch { /* a listener's problem */ }
   }
@@ -230,24 +288,45 @@ export function createFactoryRunner({
   /** At boot: every run, from its cache if whole and current, else by replay. */
   function load() {
     if (!existsSync(RUNS)) return;
+    const loaded = [];
     for (const name of readdirSync(RUNS)) {
       const events = readJournal(name);
       if (!events.length) continue;
-      let rec = null;
+      let rec = null, stamps = null;
       try {
         const cached = JSON.parse(readFileSync(cacheFile(name), 'utf-8'));
-        if (cached?.rec?.v === JOURNAL_VERSION && cached.rec.events === events.length) rec = cached.rec;
+        if (cached?.rec?.v === JOURNAL_VERSION && cached.rec.events === events.length) { rec = cached.rec; stamps = cached.stamps && typeof cached.stamps === 'object' ? cached.stamps : null; }
       } catch { rec = null; }
       let rebuilt = false;
-      if (!rec) { rec = replay(events); rebuilt = true; }
+      if (!rec) {
+        // Rebuilt from the journal, event by event, so the view's times come back with it (each event's own time).
+        const tmp = { rec: null, live: {} };
+        for (const ev of events) { tmp.rec = reduce(tmp.rec, ev); stamp(tmp, ev.at); }
+        rec = tmp.rec; stamps = tmp.live.stamps || null; rebuilt = true;
+      }
       if (!rec?.state?.id) continue;
+      if (!stamps) {
+        // Cached by a server that kept no times: they come from the journal once, or the run's next move would date
+        // every line before it.
+        const tmp = { rec: null, live: {} };
+        try { for (const ev of events) { tmp.rec = reduce(tmp.rec, ev); stamp(tmp, ev.at); } stamps = tmp.live.stamps || null; rebuilt = true; } catch { stamps = null; }
+      }
       const entry = newEntry(rec);
       entry.rebuilt = rebuilt;
+      entry.diedAt = events[events.length - 1].at;
+      if (stamps && stamps.seq && stamps.tokens) entry.live.stamps = stamps;
       runs.set(rec.state.id, entry);
-      if (rebuilt) writeCache(entry);
+      loaded.push(entry);
+    }
+    // Every run is in before any is numbered or written, so each summary has its short id.
+    numberRuns();
+    for (const entry of loaded) {
+      const rec = entry.rec;
+      if (entry.rebuilt) writeCache(entry);
       if (UNFINISHED.has(rec.state.status) && rec.state.status !== 'crashed') {
-        commit(entry, { type: 'crash', reason: 'Crundi restarted, and every chat of the run ended with it', diedAt: events[events.length - 1].at });
+        commit(entry, { type: 'crash', reason: 'Crundi restarted, and every chat of the run ended with it', diedAt: entry.diedAt });
       }
+      delete entry.diedAt;
       if (st(entry).status === 'crashed') scheduleAutoRecover(entry);
     }
   }
@@ -268,9 +347,13 @@ export function createFactoryRunner({
     const shown = shownFactory(s.snapshot);
     const nodes = new Map(shown.nodes.map(n => [n.id, n]));
     const roster = new Map(shown.roster.map(x => [x.id, x]));
-    const asks = asksOf(entry.rec);
+    // A run that is over holds nothing open: nobody is out, nothing is held and
+    // no question waits (UAT F62, F206). A crashed one asks nothing until it is recovered.
+    const over = !UNFINISHED.has(s.status);
+    const asks = over || s.status === 'crashed' ? [] : asksOf(entry.rec);
     return {
       id: s.id,
+      short: entry.short || '',
       project: s.project,
       factoryId: r.factoryId,
       factoryName: s.snapshot.name,
@@ -283,14 +366,16 @@ export function createFactoryRunner({
         attachments: r.cr.attachments.map(a => ({ name: a.name })), file: r.cr.file,
       } : null,
       status: s.status,
-      waitingOn: r.paused ? (r.paused.by === 'usage' ? 'usage' : 'paused') : r.capHit ? 'cap' : asks.length ? 'ask' : L.managerIdle ? 'manager' : '',
-      paused: r.paused || null,
-      capHit: r.capHit || null,
+      waitingOn: over ? '' : r.paused ? (r.paused.by === 'usage' ? 'usage' : 'paused') : r.capHit ? 'cap' : asks.length ? 'ask' : L.managerIdle ? 'manager' : '',
+      paused: (!over && r.paused) || null,
+      capHit: (!over && r.capHit) || null,
       crash: s.status === 'crashed' ? r.crash : null,
       createdAt: s.createdAt,
       updatedAt: s.updatedAt,
       handoffs: s.handoffs,
       worktree: r.worktree,
+      // Is there still a worktree to read the diff from? A merge, Keep and Discard remove it (UAT F199).
+      canDiff: !!r.worktree && existsSync(r.worktree),
       root: r.root,
       repo: r.repo,
       branch: r.branch,
@@ -301,7 +386,9 @@ export function createFactoryRunner({
       managerChatId: L.employees[MANAGER_ID]?.chatId || '',
       // Managers and their branches as they stand (capability 'factory-branches'):
       // [{ nodeId, rosterId, status, unread, list: [{ id, name, out, round }] }]; [] without branches.
-      branches: Engine.branchesIn(s).map(b => ({ nodeId: b.nodeId, rosterId: b.rosterId, name: roster.get(b.rosterId)?.name || b.rosterId, status: b.status, unread: b.unread, list: b.list.map(x => ({ id: x.id, name: x.name, out: x.out, round: x.round, ...(x.stopped ? { stopped: true } : {}), ...(x.escalated ? { escalated: true } : {}) })) })),
+      branches: Engine.branchesIn(s).map(b => ({ nodeId: b.nodeId, rosterId: b.rosterId, name: roster.get(b.rosterId)?.name || b.rosterId, status: b.status, unread: b.unread, list: b.list.map(x => ({ id: x.id, name: x.name, out: x.out && !over, round: x.round, ...(x.stopped || (over && x.out) ? { stopped: true } : {}), ...(x.escalated ? { escalated: true } : {}) })) })),
+      // How often each connection was taken: { edgeId: count }, only those that were (the canvas's used lines).
+      edgeCounts: { ...(s.edgeCounts || {}) },
       tokens: s.tokens.map(t => {
         const n = nodes.get(t.nodeId);
         const who = Engine.personOf(s, t);
@@ -345,23 +432,96 @@ export function createFactoryRunner({
       permissions: L.permissions.map(p => ({ id: p.id, employee: p.employee, toolName: p.toolName, input: p.input, at: p.at, sent: p.sent, ...(p.kind ? { kind: p.kind } : {}) })),
       rules: scopedRules(r.rules),
       outcome: s.outcome,
+      // The result card's entry in the Director's chat, once the run finished (a client scrolls to it).
+      ...(r.result && r.result.card ? { resultEntry: r.result.card } : {}),
       setup: r.setup,
       missingSkills: r.missingSkills,
       timeLeftMs: Math.max(0, timeLeft(entry.rec, Date.now())),
       autoRecover: !!s.snapshot.settings.autoRecover,
       error: L.error || '',
+      // The run view's model (capability 'factory-run-view', factory-view.js).
+      view: viewOf(entry),
     };
+  }
+
+  /** factory-view.js's inputs from this run's state and what the runner saw. */
+  function viewOf(entry) {
+    const s = st(entry), r = rr(entry), L = entry.live;
+    try {
+      const T = L.stamps || { seq: {}, tokens: {} };
+      const caps = capsView(entry);
+      const unlockedAtStart = (r.secrets && r.secrets.unlockedAtStart) || [];
+      return runView({ ...s, snapshot: shownFactory(s.snapshot) }, {
+        now: Date.now(),
+        short: entry.short || '',
+        // The run's own status: the journal says 'paused' while it is held, and a crash, a
+        // stop or the end wins over a pause it was in (UAT WC-15, F206).
+        status: s.status,
+        resting: restingTokens(entry),
+        time: { activeMs: r.time ? r.time.activeMs : 0, since: (r.time && r.time.since) || '', maxMinutes: caps.maxMinutes },
+        maxHandoffs: caps.maxHandoffs,
+        costUsd: usageOf(r).costUsd,
+        chats: Object.fromEntries(Object.entries(L.employees).filter(([, e]) => e.chatId).map(([id, e]) => [id, e.chatId])),
+        tokenSince: Object.fromEntries(Object.entries(T.tokens).map(([id, x]) => [id, x.since])),
+        seqAt: T.seq,
+        permissions: L.permissions.map(p => ({ ...p, decider: p.decider || managerOfPerson(entry, p.employeeId) })),
+        ownPermissions: UNFINISHED.has(s.status) ? ownPermissions(entry) : [],
+        gatekeeper: gatekeeperOn(entry),
+        capHit: r.capHit || null,
+        crash: s.status === 'crashed' ? r.crash : null,
+        pcsAway: pcsAwayOf(entry).map(a => ({ name: a.worker, employees: a.employees, overdue: a.overdue })),
+        parentBranch: r.parentBranch || '',
+        secretsLocked: UNFINISHED.has(s.status) && s.status !== 'crashed' ? unlockedAtStart.filter(x => !vault.has(s.id, x.id)).map(x => x.name || x.id) : [],
+      });
+    } catch (err) {
+      // A view that cannot be worked out never takes the run's summary with it.
+      return null;
+    }
+  }
+
+  /**
+   * The steps whose person is not in a turn: the Director talking with the
+   * person, a step queued behind its person's other one or waiting for a
+   * seat, someone told to wait, or whose PC is away. Their dots are still.
+   */
+  function restingTokens(entry) {
+    const L = entry.live, ids = new Set(L.seats.map(x => x.ef.tokenId));
+    for (const [eid, emp] of Object.entries(L.employees)) {
+      for (const q of emp.queue || []) ids.add(q.tokenId);
+      if (emp.busy && (emp.held || emp.workerHeld || (eid === MANAGER_ID && L.managerIdle))) ids.add(emp.busy);
+    }
+    return [...ids];
   }
 
   function listRuns({ project } = {}) {
     const key = project ? String(project).toLowerCase() : '';
-    return [...runs.values()].filter(e => !key || st(e).project === key).map(summary)
+    return [...runs.values()].filter(e => !key || st(e).project === key).map(e => { const { edgeCounts, ...x } = summary(e); return x.view ? { ...x, view: listView(x.view) } : x; })
       .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  }
+
+  /**
+   * For GET /api/kanban: cardId → the summary of the newest run that card
+   * started. The runs are picked first; only those have their view worked out.
+   */
+  function cardRuns({ project } = {}) {
+    const key = project ? String(project).toLowerCase() : '';
+    const newest = new Map();
+    for (const e of runs.values()) {
+      const r = rr(e), s = st(e);
+      const card = r.trigger && r.trigger.cardId;
+      if (!card || (key && s.project !== key)) continue;
+      const had = newest.get(card);
+      if (!had || String(s.createdAt).localeCompare(String(st(had).createdAt)) > 0) newest.set(card, e);
+    }
+    return new Map([...newest].map(([card, e]) => [card, summary(e)]));
   }
 
   function getRun(id) {
     const e = runs.get(id);
-    return e ? { ...summary(e), history: st(e).history.slice(-200), snapshot: shownFactory(st(e).snapshot), permissionLog: rr(e).perms.log.slice(-200) } : null;
+    if (!e) return null;
+    // Each line with when it was made (optional `at`): a client dates the last 200 without the journal's start.
+    const seqAt = (e.live.stamps && e.live.stamps.seq) || {};
+    return { ...summary(e), history: st(e).history.slice(-200).map(h => (seqAt[h.seq] ? { ...h, at: seqAt[h.seq] } : h)), snapshot: shownFactory(st(e).snapshot), permissionLog: rr(e).perms.log.slice(-200) };
   }
 
   function activeRunFor(project) {
@@ -493,6 +653,7 @@ export function createFactoryRunner({
       }
 
       const entry = newEntry(null);
+      entry.short = nextShort(factoryId || factory.name || '');
       commit(entry, {
         type: 'start', v: JOURNAL_VERSION, id, project: key, factory, task: taskText, cr: crRec, trigger: trigger || null, factoryId, factoryVersion: got.factory.version,
         mergeMode: mergeMode === 'auto' || mergeMode === 'ask' ? mergeMode : '',
@@ -907,9 +1068,11 @@ export function createFactoryRunner({
     // A conversation is resumed only on the machine that holds it.
     const resume = !fresh && r.memory === 'keep' && known.sessionUuid && (known.where || '') === where ? known.sessionUuid : '';
     const managerMode = rr(entry).managerMode;
+    const acFor = !isGate && r.autocompact && !(rr(entry).autocompactOff && rr(entry).autocompactOff[where]) ? r.autocompact : 0;
     const res = await agents.spawn({
       project: st(entry).project,
       runId: st(entry).id,
+      short: entry.short || '',
       role: isManager ? 'manager' : 'employee',
       employeeId,
       title: isManager ? `Factory: ${f.name}` : `${r.name} · ${f.name}`,
@@ -922,6 +1085,9 @@ export function createFactoryRunner({
         ? gatekeeperPrompt({ factory: f, task: rr(entry).cr ? crBrief(rr(entry).cr, f.settings.crTemplate) : st(entry).task, project: st(entry).project, policy: rr(entry).policy, team: f.roster })
         : systemPromptFor({ factory: f, employee: r, project: st(entry).project, paths: paths(entry, employeeId), managerMode, teamMode: rr(entry).teamMode, skills: skillsOf(entry), rules: rulesFor(rr(entry).rules, employeeId) }),
       model: r.model, effort: r.effort,
+      // Auto-compact at the person's own size (phase 7a), only when they have
+      // one; not where Claude Code turned the flag down before in this run.
+      ...(acFor ? { autocompact: acFor } : {}),
       // The factory's own tools, and what the team may do from the start
       // (presets, the project's scripts, hand-written rules), never ask.
       allowedTools: [...r.tools.allow, ...ALLOW_RULES, ...(isGate ? [] : rulesFor(rr(entry).rules, employeeId))],
@@ -943,6 +1109,7 @@ export function createFactoryRunner({
     });
     if (!res.ok) return { ok: false, error: res.error || 'could not start' };
     emp.chatId = res.id;
+    emp.autocompactLaunched = acFor;
     emp.skillsSeen = 0;
     emp.skip = wantSkip;
     emp.where = where;
@@ -971,7 +1138,7 @@ export function createFactoryRunner({
     try { prev = agents.state(chatId) || ''; } catch { /* not there yet */ }
     const fn = (ev) => {
       if (!ev) return;
-      if (ev.type === 'exit') { clearTimeout(timer); recordUsage(entry, chatId, employeeId); return onExit(entry, chatId, employeeId); }
+      if (ev.type === 'exit') { clearTimeout(timer); recordUsage(entry, chatId, employeeId); return onExit(entry, chatId, employeeId, ev); }
       if (ev.type !== 'state') return;
       const was = prev;
       prev = ev.state;
@@ -1104,7 +1271,7 @@ export function createFactoryRunner({
     });
   }
 
-  function onExit(entry, chatId, employeeId) {
+  function onExit(entry, chatId, employeeId, ev = null) {
     return locked(entry, async () => {
       const emp = entry.live.employees[employeeId];
       unwatch(entry, chatId);
@@ -1126,6 +1293,19 @@ export function createFactoryRunner({
         if (employeeId === MANAGER_ID) pauseForPc(entry, pc);
         writeCache(entry);
         await releaseSeats(entry);
+        return;
+      }
+      // A Claude Code without --autocompact (an older one on a PC) refused
+      // the person's auto-compact size and stopped at once: started again
+      // without it, the step given again, and said once in the run's history.
+      if (ev && ev.autocompactRefused && emp.autocompactLaunched) {
+        emp.autocompactLaunched = 0;
+        const where = emp.where || '';
+        commit(entry, { type: 'autocompact-off', employeeId, where, worker: where ? pcName(where) : '', name: nameOf(entry, employeeId) });
+        const ef = emp.busy ? activationFor(entry, emp.busy) : null;
+        emp.busy = null;
+        if (ef) { await startStep(entry, emp, ef); return; }
+        if (employeeId === MANAGER_ID) { const m = await ensureSession(entry, MANAGER_ID); if (m.ok) return; }
         return;
       }
       // A chat on a PC that ended with a reason (the PC refused it, its folder
@@ -1626,6 +1806,7 @@ export function createFactoryRunner({
       await cleanup(entry);
       commit(entry, { type: 'merged', commit: res.commit, before: res.before, after: res.after, message: commitMessage(entry) });
       await present(entry, { state: 'merged', diff });
+      await endTeam(entry, { gently: true });
       notify('merged', summary(entry), `Factory "${st(entry).snapshot.name}" was merged into ${r.parentBranch}${auto ? ' automatically' : ''} (${res.commit.slice(0, 7)}).`);
       return { ok: true, run: summary(entry) };
     }
@@ -1656,10 +1837,13 @@ export function createFactoryRunner({
       const s = st(entry), r = rr(entry);
       if (action === 'undo') {
         if (r.result.how !== 'merged') return { ok: false, error: 'Only a merged result can be undone.' };
-        const u = await git.undoMerge({ repo: r.repo, parentBranch: r.parentBranch, before: r.result.before, after: r.result.after, restoreBranch: r.branch });
+        const { before, after } = r.result;
+        const u = await git.undoMerge({ repo: r.repo, parentBranch: r.parentBranch, before, after, restoreBranch: r.branch });
         if (!u.ok) return { ok: false, error: u.error };
         commit(entry, { type: 'undone' });
-        await present(entry, { state: 'undone' });
+        // The worktree went with the merge: what was merged says what the card's work is.
+        const diff = await git.diffSummary(r.repo, before, after).catch(() => null);
+        await present(entry, { state: 'undone', diff });
         return { ok: true, run: summary(entry) };
       }
       if (s.status !== 'finishing') return { ok: false, error: `The run is ${s.status}; there is no result waiting for a decision.` };
@@ -1678,6 +1862,7 @@ export function createFactoryRunner({
         await cleanup(entry, { keepBranch: true });
         commit(entry, { type: 'kept' });
         await present(entry, { state: 'kept', diff });
+        await endTeam(entry, { gently: true });
         return { ok: true, run: summary(entry) };
       }
       if (action === 'discard') {
@@ -1685,6 +1870,7 @@ export function createFactoryRunner({
         await cleanup(entry, { keepBranch: false });
         commit(entry, { type: 'discarded' });
         await present(entry, { state: 'discarded', diff });
+        await endTeam(entry, { gently: true });
         return { ok: true, run: summary(entry) };
       }
       return { ok: false, error: `Unknown action "${action}".` };
@@ -1797,6 +1983,13 @@ export function createFactoryRunner({
     });
   }
 
+  /** The Director's own permission requests, waiting in its chat for the person: [{ requestId, tool, summary }]. */
+  function ownPermissions(entry) {
+    const chatId = entry.live.employees[MANAGER_ID]?.chatId;
+    if (!chatId || typeof agents.pendingFor !== 'function') return [];
+    try { return agents.pendingFor(chatId) || []; } catch { return []; }
+  }
+
   /** Is this factory's Gatekeeper on? It answers first; the Director gets what it passes on. */
   const gatekeeperOn = (entry) => !!st(entry).snapshot.settings.gatekeeper?.enabled;
 
@@ -1837,7 +2030,7 @@ export function createFactoryRunner({
           const m = await ensureSession(entry, decider);
           if (!m.ok && decider !== MANAGER_ID) {
             const up = managerOfPerson(entry, decider);
-            for (const p of list) { p.decider = up; p.passedBy = nameOf(entry, decider); }
+            for (const p of list) { p.decider = up; p.passedBy = nameOf(entry, decider); p.passNote = 'not reachable in this run'; }
             again = true;
             continue;
           }
@@ -1875,6 +2068,8 @@ export function createFactoryRunner({
     const pre = Array.isArray(rules) ? rules : rules ? [rules] : [];
     if (!list.length && !pre.length && policy == null) return { ok: false, error: 'Give decisions: a list of { id, allow, reason }' + (isGate ? '.' : ', or rules to grant up front, or a policy.') };
     return locked(entry, async () => {
+      const shut = notAnswering(entry);
+      if (shut) return { ok: false, error: shut };
       const mayRule = isTop && st(entry).snapshot.settings.managerRules !== false;
       const results = [];
       const errors = [];
@@ -1909,7 +2104,12 @@ export function createFactoryRunner({
       for (const d of list) {
         const id = String(d?.id || '');
         const item = entry.live.permissions.find(p => p.id === id);
-        if (!item) { errors.push(`${id || '(no id)'}: no such request is waiting`); continue; }
+        if (!item) {
+          // The person may have answered it from the run view first (O11).
+          const theirs = [...rr(entry).perms.log].reverse().find(x => x.id === id && x.by === 'person');
+          errors.push(theirs ? `${id}: already decided by the person (${theirs.decision})` : `${id || '(no id)'}: no such request is waiting`);
+          continue;
+        }
         const reason = String(d.reason || '').slice(0, 1000);
         if (isGate && (d.escalate === true || d.escalate === 'true')) {
           item.escalated = true; item.sent = false; item.gateNote = reason;
@@ -1922,7 +2122,7 @@ export function createFactoryRunner({
           if (item.decider !== info.employeeId) { errors.push(`${id}: that request was not sent to you (it is ${nameOf(entry, item.decider || managerOfPerson(entry, item.employeeId))}'s to answer)`); continue; }
           if (d.escalate === true || d.escalate === 'true') {
             const up = managerOfPerson(entry, info.employeeId);
-            item.decider = up; item.sent = false; item.passedBy = myName; item.gateNote = reason ? `${myName}: ${reason}` : item.gateNote;
+            item.decider = up; item.sent = false; item.passedBy = myName; item.passNote = reason; item.gateNote = reason ? `${myName}: ${reason}` : item.gateNote;
             decided(entry, item, 'escalated', 'manager', { reason, decider: info.employeeId });
             results.push(`${id}: passed up to ${nameOf(entry, up)}`);
             passedUp = true;
@@ -1961,6 +2161,97 @@ export function createFactoryRunner({
         ...(errors.length && !results.length ? { error: errors.join('\n') } : {}),
       };
     });
+  }
+
+  /**
+   * The person decides a request that went up to the Director, from the run
+   * view (capability 'factory-person-permission', O11). Only a request whose
+   * decider is the Director (the top, and past the Gatekeeper when there is
+   * one); the first answer wins, the person's or the Director's. scope 'run'
+   * also adds the request's rule for this run, as the Director's own rules
+   * are (factory-permissions.js ruleForRequest), never for a secret. The
+   * Director is told in its chat.
+   */
+  async function personDecides(runId, id, allow, scope = 'once', note = '') {
+    const entry = runs.get(runId);
+    if (!entry) return { ok: false, error: 'That factory run no longer exists.' };
+    const yes = allow === true;
+    const forRun = scope === 'run';
+    return locked(entry, async () => {
+      const shut = notAnswering(entry);
+      if (shut) return { ok: false, error: shut };
+      const key = String(id || '');
+      // The Director's own request, waiting in its chat: answered there, once.
+      if (key.startsWith(OWN_PREFIX)) {
+        const requestId = key.slice(OWN_PREFIX.length);
+        const chatId = entry.live.employees[MANAGER_ID]?.chatId || '';
+        const own = chatId ? ownPermissions(entry).find(x => x.requestId === requestId) : null;
+        if (!own) return { ok: false, error: 'That request is no longer waiting.' };
+        if (yes && forRun) return { ok: false, error: 'A request of the Director\'s own is answered once: allow it once.' };
+        const reason = String(note || '').slice(0, 1000);
+        const r = agents.respond(chatId, { requestId, behavior: yes ? 'allow' : 'deny', ...(yes ? {} : { message: reason || 'The person said no.' }) });
+        if (r && r.ok === false) return { ok: false, error: r.error || 'That request could not be answered.' };
+        writeCache(entry);
+        return { ok: true, message: `You ${yes ? 'allowed' : 'denied'} the Director's request to ${own.tool === 'Bash' ? `run \`${own.summary.slice(0, 200)}\`` : `use ${own.tool}`}${yes ? ', once' : ''}.` };
+      }
+      const item = entry.live.permissions.find(p => p.id === key);
+      if (!item) {
+        const done = [...rr(entry).perms.log].reverse().find(x => x.id === key && x.decision !== 'escalated');
+        return { ok: false, error: done ? `That request is no longer waiting: it was ${done.decision}${done.by === 'person' ? ' by you' : ''}.` : 'That request is no longer waiting.' };
+      }
+      const decider = item.decider || managerOfPerson(entry, item.employeeId);
+      if (decider !== MANAGER_ID) return { ok: false, error: `That request was not sent to the top: it is ${nameOf(entry, decider)}'s to answer.` };
+      if (gatekeeperOn(entry) && !item.escalated) return { ok: false, error: 'That request is still with the Gatekeeper.' };
+      if (forRun && item.kind === 'secret') return { ok: false, error: 'A secret is answered each time: allow it once.' };
+      let rule = '';
+      if (yes && forRun) {
+        rule = ruleForRequest(item);
+        if (!rule) return { ok: false, error: 'No rule fits this request: allow it once.' };
+      }
+      const reason = String(note || '').slice(0, 1000);
+      item.decidedBy = 'person';
+      const delivered = answer(item, yes, yes ? undefined : denyMessage(reason || 'the person said no', 'The person'));
+      entry.live.permissions = entry.live.permissions.filter(p => p !== item);
+      if (rule && !scopedRules(rr(entry).rules).some(x => x.rule === rule && x.who === item.employeeId)) commit(entry, { type: 'rule', rule, who: item.employeeId });
+      decided(entry, item, yes ? 'allowed' : 'denied', 'person', { reason, ...(rule ? { rule } : {}) });
+      // The rule answers anything else waiting that it covers, as the Director's do.
+      const alsoAllowed = [];
+      if (rule) {
+        for (const other of [...entry.live.permissions]) {
+          if (other.kind === 'secret' || other.employeeId !== item.employeeId || !ruleMatches(rule, other)) continue;
+          other.decidedBy = 'person';
+          answer(other, true);
+          entry.live.permissions = entry.live.permissions.filter(p => p !== other);
+          decided(entry, other, 'allowed', 'rule', { rule });
+          alsoAllowed.push(other.id);
+        }
+      }
+      const what = item.kind === 'secret' ? `${item.employee}'s use of the secret "${String(item.input?.secret || '')}"` : item.toolName === 'Bash' ? `${item.employee}'s \`${String(item.input?.command || '').slice(0, 200)}\`` : `${item.employee}'s request to ${describeRequest(item)}`;
+      const words = `You (the person) ${yes ? 'allowed' : 'denied'} ${what}${rule ? ' for this run' : yes ? ', once' : ''}${reason ? `: ${reason}` : ''}.`;
+      const dir = entry.live.employees[MANAGER_ID];
+      if (dir && dir.chatId) {
+        try { sendTo(dir.chatId, `[Factory] ${words} That request (${item.id}) is decided; there is nothing to answer for it.${alsoAllowed.length ? ` The rule also allowed ${alsoAllowed.join(', ')}.` : ''}`); } catch { /* the Director hears it in its status */ }
+      }
+      writeCache(entry);
+      return { ok: true, message: words + (delivered ? '' : ' (that request was no longer waiting)'), ...(rule ? { rule } : {}) };
+    });
+  }
+
+  /**
+   * What the Director's chat waits on the person for (D4): its run's
+   * permissions that reached the top and its Ask me questions, as the run
+   * view words them. For claude-ui's waitingOn (setFactoryWaits); null for a
+   * chat that is not a running factory's Director.
+   */
+  function waitsForChat(chatId) {
+    const info = chatInfo(chatId);
+    if (!info || info.employeeId !== MANAGER_ID) return null;
+    const entry = runs.get(info.runId);
+    if (!entry || !UNFINISHED.has(st(entry).status)) return null;
+    const v = viewOf(entry);
+    if (!v) return null;
+    // The Director's own requests are already this chat's own permission cards.
+    return { runId: st(entry).id, items: v.waiting.filter(w => (w.kind === 'permission' && !w.own) || w.kind === 'ask') };
   }
 
   /**
@@ -2082,6 +2373,9 @@ export function createFactoryRunner({
     if (!entry) return { ok: false, error: 'Run not found.' };
     return locked(entry, async () => {
       const r = rr(entry);
+      // A crashed run has no chats and no timers: only recovery brings those back (UAT F207).
+      if (st(entry).status === 'crashed') return { ok: false, error: 'This run crashed: use Recover first, then resume it' };
+      if (!['running', 'waiting', 'paused'].includes(st(entry).status)) return { ok: false, error: `The run is ${st(entry).status}; there is nothing to resume` };
       if (!r.capHit && !r.paused) return { ok: false, error: 'This run is not paused or held.' };
       const p = r.paused;
       const stopped = new Set(p?.stopped || []);
@@ -2127,6 +2421,7 @@ export function createFactoryRunner({
     // Steps nobody is working on: a recovery while paused leaves them for
     // here (their chats ended with the restart), so start them now.
     await startOrphanedSteps(entry, base);
+    wakeWaits(entry);
     await drain(entry);
     return told;
   }
@@ -2371,6 +2666,7 @@ export function createFactoryRunner({
     sendTo(m.chatId, recoveryOverview({
       run: st(entry), reason, tokens: st(entry).tokens.map(describe), recent, dropped,
       status: w.status, diffStat: w.diffStat, note: text, wasFinishing: from === 'finishing',
+      departments: Engine.departmentsOnward(st(entry)),
     }));
 
     // Finish what was half done; activations were dropped and are rebuilt here.
@@ -2566,7 +2862,7 @@ export function createFactoryRunner({
       clearWait(entry, tokenId);
       const t = st(entry).tokens.find(x => x.id === tokenId);
       if (!t || t.status !== 'wait' || !UNFINISHED.has(st(entry).status) || st(entry).status === 'crashed') return { ok: false, error: 'That wait is no longer waiting.' };
-      if (isHeld(entry.rec)) { const l = entry.waits[tokenId] = { timer: setTimeout(() => finishWait(entry, tokenId, outcome, detail), 30_000), child: null }; l.timer.unref?.(); return { ok: false, error: 'The run is paused; the wait ends when it resumes.' }; }
+      if (isHeld(entry.rec)) { const again = () => finishWait(entry, tokenId, outcome, detail); const l = entry.waits[tokenId] = { timer: setTimeout(again, 30_000), child: null, again }; l.timer.unref?.(); return { ok: false, error: 'The run is paused; the wait ends when it resumes.' }; }
       const dry = Engine.waitDone(st(entry), tokenId, outcome, detail);
       if (!dry.ok) return dry;
       commit(entry, { type: 'wait-done', tokenId, outcome, detail: String(detail || '').slice(0, 1000) });
@@ -2574,6 +2870,19 @@ export function createFactoryRunner({
       collect(entry);
       return { ok: true, run: summary(entry) };
     });
+  }
+
+  /**
+   * The run is no longer held: a wait that came due meanwhile ends now rather
+   * than at its next look, and one with no timer gets it back.
+   */
+  function wakeWaits(entry) {
+    for (const t of st(entry).tokens) {
+      if (t.status !== 'wait') continue;
+      const l = entry.waits[t.id];
+      if (!l) armWait(entry, t.id);
+      else if (l.again) { clearTimeout(l.timer); l.again().catch(() => {}); }   // behind the lock resume() holds
+    }
   }
 
   /** Re-arm every wait of a run (after a recovery). */
@@ -2594,6 +2903,8 @@ export function createFactoryRunner({
       const a = Buffer.from(String(key)), b = Buffer.from(plan.key || '');
       if (!plan.key || a.length !== b.length || !timingSafeEqual(a, b)) return { ok: false, forbidden: true, error: 'Wrong key.' };
     }
+    const shut = notAnswering(entry);
+    if (shut) return { ok: false, error: shut };
     const by = key !== null ? 'a signal came' : 'the person ended it';
     return finishWait(entry, tokenId, outcome === 'timeout' ? 'timeout' : 'done', `${by}${note ? `: ${String(note).slice(0, 500)}` : ''}`);
   }
@@ -2681,6 +2992,12 @@ export function createFactoryRunner({
       await dequeue(entry, info.employeeId);
       // A manager's Finish goes to its own manager; a manager whose branches are out waits.
       if (payload?.finish && info.employeeId !== MANAGER_ID) {
+        // Onward (phase 7a): its Finish led to a step of its manager's branch.
+        const done = (dry.run.history || []).slice(-8).reverse().find(h => h.type === 'dept-finish');
+        if (done && rosterOfNode(st(entry).snapshot.nodes.find(n => n.id === done.nodeId)) === info.employeeId) {
+          const to = st(entry).snapshot.nodes.find(n => n.id === done.to);
+          return { ok: true, message: `Finished: your report goes on to ${to ? (to.label || nameOf(entry, rosterOfNode(to))) : 'the next step'}${where ? ' (' + where + ')' : ''}; the branch carries on from there back to ${nameOf(entry, managerOfPerson(entry, info.employeeId))}. If it is sent back to you, that is your department's next round. Your part is over for now. Stop here and wait; do not reply at length.` };
+        }
         return { ok: true, message: `Finished: your summary goes to ${nameOf(entry, managerOfPerson(entry, info.employeeId))}${where ? ' (' + where + ')' : ', who reads it when its turn comes'}. Your part is over. Stop here and wait; do not reply at length.` };
       }
       if (dry.run.tokens.some(t => t.id === tokenId && t.status === 'idle')) {
@@ -2715,10 +3032,22 @@ export function createFactoryRunner({
     return parts.join('; ');
   }
 
+  /**
+   * Why a run takes no answer now ('' when it does): one that is over would be
+   * brought back to life by it, and a crashed one has nobody to act on it (UAT F206).
+   */
+  function notAnswering(entry) {
+    const s = st(entry).status;
+    if (s === 'crashed') return 'This run crashed: use Recover first, then answer';
+    return UNFINISHED.has(s) ? '' : `The run is ${s}; it takes no more answers`;
+  }
+
   async function askReply(runId, tokenId, replyId, note = '') {
     const entry = runs.get(runId);
     if (!entry) return { ok: false, error: 'Run not found.' };
     return locked(entry, async () => {
+      const shut = notAnswering(entry);
+      if (shut) return { ok: false, error: shut };
       const dry = Engine.askReply(st(entry), tokenId, replyId, note);
       if (!dry.ok) return dry;
       commit(entry, { type: 'ask-reply', tokenId, replyId, note: String(note || '') });
@@ -2738,14 +3067,7 @@ export function createFactoryRunner({
       if (!UNFINISHED.has(st(entry).status)) return { ok: false, error: `The run is already ${st(entry).status}.` };
       settleFailedTurn(entry);   // every step ends with the run
       dropPermissions(entry, () => true, 'The run was stopped.');
-      for (const [eid, emp] of Object.entries(entry.live.employees)) {
-        if (emp.chatId) {
-          unwatch(entry, emp.chatId);
-          chats.delete(emp.chatId);
-          if (eid !== MANAGER_ID) { try { await agents.close(emp.chatId); } catch { /* gone */ } emp.chatId = ''; }
-        }
-        emp.busy = null; emp.queue = []; emp.workerHeld = null;
-      }
+      await endTeam(entry);
       clearClock(entry);
       clearTimeout(entry.timers.auto);
       for (const id of Object.keys(entry.waits)) clearWait(entry, id);
@@ -2753,6 +3075,62 @@ export function createFactoryRunner({
       commit(entry, { type: 'stop' });
       return { ok: true, run: summary(entry) };
     });
+  }
+
+  /**
+   * The team stops (Stop, and the result merged, kept or discarded; UAT D-c,
+   * F208): every member's chat is closed and the Director's Claude Code ends,
+   * its chat kept to read (the result card, with its Undo, and what was said
+   * stay there). Nothing of the run's keeps running in a folder that is gone.
+   *
+   * gently: a Director in the middle of a turn ends when that turn does. It is
+   * often its own call that merged (an automatic merge at its finish, or
+   * factory_result on the person's word), and it still has to say so.
+   */
+  async function endTeam(entry, { gently = false } = {}) {
+    for (const [eid, emp] of Object.entries(entry.live.employees)) {
+      if (emp.chatId && eid === MANAGER_ID) {
+        let state = '';
+        try { state = agents.isAlive(emp.chatId) ? agents.state(emp.chatId) || '' : ''; } catch { /* gone */ }
+        if (gently && state && !RESTING.has(state)) endAfterTurn(entry, emp.chatId);
+        else await endDirector(entry, emp.chatId);
+      } else if (emp.chatId) {
+        unwatch(entry, emp.chatId);
+        chats.delete(emp.chatId);
+        try { await agents.close(emp.chatId); } catch { /* gone */ }
+        emp.chatId = '';
+      }
+      emp.busy = null; emp.queue = []; emp.workerHeld = null;
+    }
+  }
+
+  async function endDirector(entry, chatId) {
+    unwatch(entry, chatId);
+    chats.delete(chatId);
+    if (typeof agents.end === 'function') { try { await agents.end(chatId); } catch { /* gone */ } }
+  }
+
+  /** End the Director once its turn is over: idle that holds a moment, or DIRECTOR_GRACE_MS at the latest. */
+  function endAfterTurn(entry, chatId) {
+    let done = false, settle = null;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(settle); clearTimeout(entry.timers.end);
+      try { agents.off(chatId, fn); } catch { /* gone */ }
+      endDirector(entry, chatId).catch(() => {});
+    };
+    const fn = (ev) => {
+      if (!ev) return;
+      if (ev.type === 'exit') return finish();
+      if (ev.type !== 'state') return;
+      clearTimeout(settle);
+      if (RESTING.has(ev.state)) { settle = setTimeout(finish, Math.min(settleMs, 3000)); settle.unref?.(); }
+    };
+    clearTimeout(entry.timers.end);
+    entry.timers.end = setTimeout(finish, DIRECTOR_GRACE_MS);
+    entry.timers.end.unref?.();
+    agents.on(chatId, fn);
   }
 
   /** Stop timers (tests, shutdown). Runs stay on disk. */
@@ -2763,6 +3141,7 @@ export function createFactoryRunner({
       clearClock(e);
       clearTimeout(e.timers.perm);
       clearTimeout(e.timers.auto);
+      clearTimeout(e.timers.end);
       for (const k of Object.keys(e.timers)) if (k.startsWith('pcAway:')) clearTimeout(e.timers[k]);
       for (const id of Object.keys(e.waits)) clearWait(e, id);
       for (const id of Object.keys(e.watchers)) unwatch(e, id);
@@ -2849,6 +3228,12 @@ export function createFactoryRunner({
     if (seats.length) {
       lines.push('', 'Branches:');
       for (const b of seats) lines.push(`- ${names.get(b.rosterId) || b.rosterId}: ${b.list.map(x => `"${x.name}" ${x.out ? `out (round ${x.round})` : x.stopped ? `stopped in round ${x.round}` : x.escalated ? `escalated in round ${x.round}` : x.round ? `back (${x.round} round${x.round === 1 ? '' : 's'})` : 'not sent yet'}`).join(', ')}${b.unread ? `; ${b.unread} return${b.unread === 1 ? '' : 's'} not read yet` : ''}`);
+    }
+    // Departments whose Finish led on (phase 7a).
+    const onward = Engine.departmentsOnward(s).filter(d => d.finished || d.round > 1);
+    if (onward.length) {
+      lines.push('', 'Departments:');
+      for (const d of onward) lines.push(`- ${d.name} (${d.manager})${d.round > 1 ? `, round ${d.round}` : ''}: ${d.finished ? `finished and went on; its branch is on ${d.onAt ? `"${d.onAt}"` : 'its way back'}` : 'sent back, at work on its new round'}`);
     }
     const pcs = onPcsOf(entry);
     if (pcs.length) {
@@ -3165,7 +3550,7 @@ export function createFactoryRunner({
   /** Which of a run's listed secrets are unlocked now (ids, never PINs). */
   function unlockedSecrets(runId) { return vault.unlocked(runId); }
 
-  return { load, startRun, tellFromTrigger, handoff, askReply, endWait, resume, pause, recover, stopRun, finishAction, runDiff, runEvents, guardsChat, delegateJob, resultFromManager, setTeamMode, statusFor, setLimits, setRunLimits, controlFromManager, moveToServer, messageFromManager, tickFromManager, listRuns, getRun, activeRunFor, chatInfo, runOfChat, answerPermissions, setManagerMode, watchUsage, dispose, halt, secretContext, askSecret, rememberSecret, forgetSecret, relockSecret, secretUsed, unlockedSecrets };
+  return { load, startRun, tellFromTrigger, handoff, askReply, endWait, resume, pause, recover, stopRun, finishAction, runDiff, runEvents, guardsChat, delegateJob, resultFromManager, setTeamMode, statusFor, setLimits, setRunLimits, controlFromManager, moveToServer, messageFromManager, tickFromManager, listRuns, cardRuns, getRun, activeRunFor, chatInfo, runOfChat, answerPermissions, personDecides, waitsForChat, setManagerMode, watchUsage, dispose, halt, secretContext, askSecret, rememberSecret, forgetSecret, relockSecret, secretUsed, unlockedSecrets };
 }
 
 /**
@@ -3258,7 +3643,7 @@ export function claudeUiAgents(claudeUi, { dataDir }) {
         resumeId: o.resumeId || '',
         background: !!o.background,
         systemPromptExtra: o.systemPromptExtra,
-        factory: { runId: o.runId, role: o.role, employeeId: o.employeeId },
+        factory: { runId: o.runId, role: o.role, employeeId: o.employeeId, ...(o.short ? { short: o.short } : {}) },
         addDirs: o.addDirs,
         extraEnv: { CRUNDI_FACTORY_RUN: o.runId },
         allowedTools: o.allowedTools,
@@ -3266,10 +3651,14 @@ export function claudeUiAgents(claudeUi, { dataDir }) {
         mcpConfigFile,
         // 'worker:<id>': the chat runs on that PC (workers-chats.js).
         ...(o.where ? { where: o.where } : {}),
+        // The person's own auto-compact size (phase 7a, 2.2), only when set.
+        ...(o.autocompact ? { launchAutocompact: o.autocompact } : {}),
       });
     },
     send: (id, text, opts) => claudeUi.sendMessage(id, text, opts && opts.synthetic ? { synthetic: true } : {}),
     close: (id) => claudeUi.close(id),
+    // Ends the chat's Claude Code and keeps the chat (exited, its transcript readable).
+    end: (id) => (claudeUi.endProcess ? claudeUi.endProcess(id) : claudeUi.close(id)),
     interrupt: (id) => claudeUi.interrupt(id),
     isAlive: (id) => !!(claudeUi.has(id) && claudeUi.meta(id)?.running),
     sessionUuid: (id) => claudeUi.meta(id)?.sessionId || '',
@@ -3279,8 +3668,13 @@ export function claudeUiAgents(claudeUi, { dataDir }) {
     // When anyone (the runner or the person) last sent into the chat, in ms.
     sentAt: (id) => claudeUi.meta(id)?.lastSendAt || 0,
     respond: (id, r) => claudeUi.respond(id, r),
+    // The Director's own permission requests wait in its chat (managerMode
+    // normal): the run's view lists them as waiting on the person (UAT WC-9).
+    pendingFor: (id) => (claudeUi.pendingFor ? claudeUi.pendingFor(id) : []),
+    onPendingChange: (cb) => (claudeUi.onPendingChange ? claudeUi.onPendingChange(cb) : undefined),
     setPermissionMode: (id, mode) => claudeUi.setPermissionMode(id, mode),
     onPermission: (cb) => claudeUi.onFactoryPermission(cb),
+    setFactoryWaits: (fn) => (claudeUi.setFactoryWaits ? claudeUi.setFactoryWaits(fn) : undefined),
     addCard: (id, card) => claudeUi.addCard(id, card),
     // Every skill this chat has loaded so far, in order (Skill tool calls).
     skillsUsed: (id) => ((claudeUi.history(id) || {}).messages || [])

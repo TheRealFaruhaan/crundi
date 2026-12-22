@@ -240,6 +240,14 @@ class StyleNode {
   }
 }
 
+/** A text node: its words, escaped when the page is written. */
+class StyleText {
+  constructor(text) { this.text = String(text); this.parentNode = null; this.kids = []; }
+  get textContent() { return this.text; }
+  cloneNode() { return new StyleText(this.text); }
+  html() { return esc(this.text); }
+}
+
 /** Markup made elsewhere (an icon), carried as it is. */
 class StyleRaw {
   constructor(markup) { this.markup = markup; this.parentNode = null; this.kids = []; }
@@ -258,7 +266,7 @@ let sharedWindow = null;
 /** CrundiDS as the page would have it, loaded once into a stand-in page. icons: the set it draws from (window.CRUNDI_ICONS). */
 function crundiDS(icons) {
   if (sharedScript) { if (icons) sharedWindow.CRUNDI_ICONS = icons; return sharedScript; }
-  const doc = { addEventListener() {}, removeEventListener() {}, createElement: (t) => new StyleNode(t), createElementNS: (ns, t) => new StyleNode(t), documentElement: new StyleNode('html'), body: new StyleNode('body') };
+  const doc = { addEventListener() {}, removeEventListener() {}, createElement: (t) => new StyleNode(t), createTextNode: (t) => new StyleText(t), createElementNS: (ns, t) => new StyleNode(t), documentElement: new StyleNode('html'), body: new StyleNode('body') };
   const win = { addEventListener() {}, removeEventListener() {}, matchMedia: () => ({ matches: false }), setTimeout: () => 0, clearTimeout() {} };
   const file = join(dirname(fileURLToPath(import.meta.url)), '..', 'app', 'vendor', 'crundi-ds.js');
   vm.runInContext(readFileSync(file, 'utf8'), vm.createContext({ window: win, document: doc, Date, Math: pageMath, Number, String, Array, Object, Promise, isFinite, Uint32Array }), { filename: 'crundi-ds.js' });
@@ -386,6 +394,18 @@ const DECIDED_6 = [
   ['The chip\'s popover keeps its list (Director, 19 Dec)', 'On both clients the chip\'s popover has two steps: the widget, with ‹ in its header, and the list of the top-bar widgets with their values (approve when one waits), then All widgets, which opens the Widgets tab. A chip opens its widget; ‹ goes to the list; a row of the list shows its widget in the same popover. Drawn as Android\'s, its row icons on the header\'s'],
   ['One Retry (Director, 19 Dec)', 'Retry is the small default button with the refresh icon, wherever something failed (a widget that could not be loaded or did not start, a list that did not load), on the web and Android alike'],
   ['Submenus (Director, 19 Dec)', 'A row that leads to more choices (Move to…) opens them in a submenu beside its menu, top to top with the row, a chevron at the row\'s end; Esc or Left closes the submenu alone. On the phone the sheet drills in to them, with a back row first (\'‹\' and the sheet\'s title) that comes back. The same on the web and Android'],
+];
+
+// docs/build/redesign-7a.md, the shared pieces of phase 7a: what the build settled (the owner's O6, O7 and O9 as recommended).
+const DECIDED_7A = [
+  ['Off-scale values snapped (O6)', 'The approved mockup\'s 11.5 becomes 11 or 12, 13.5 becomes 13, 14.5 becomes 14 on the phone; 18 stays only for the large figures (ds-stat--lg). Gaps of 10 become 8 (the tree\'s, the list row\'s 8 by 12) and 6 stays where the type needs it (an icon before a word). #e0a19b is --bad, the wires --line-2 and --t3, the issue backgrounds --bad-dim and --warn-dim'],
+  ['Selected in accent, twice only (O7)', 'Selected in a list whose detail shows beside it: --bg2 and a 2 px --accent bar inside the left edge (ds-lrow--sel). Selected on a canvas: a 1 px --bg0 gap and a 2 px --accent ring (the flow\'s). Nowhere else; any other selection is --bg3'],
+  ['Checkbox 16 (O9)', 'Every checkbox is 16 with a 44 reach on touch (ds-check, DsCheckbox), on the Kanban as in the factory'],
+  ['The section head\'s toggle', 'When a head folds, the part that folds is one button (ds-sect__tg) the head\'s width less its right slot, so tools in the slot (Open all, Close all) stay buttons of their own and never sit inside another'],
+  ['A branch\'s pill', 'A pill that names a branch is ds-pill--branch (--line and --t2); an attachment\'s Remove is ds-pill__x, 16 with a 12 icon, 44 to a finger'],
+  ['Max and min', 'The spec\'s max and min (Open in Factories; a department\'s Open and Close) are the set\'s maximize and minimize drawings under those names, so a screen asks for either and gets the same icon'],
+  ['Select: one shared list, never the browser\'s (owner\'s try, O-2)', 'A native select\'s list is drawn by the browser, not by the system. Every select of the 7a screens is CrundiDS.select on the web, SelectField in the factory editor and DsSelect on Android: the field opens the menu at its own width, a sheet on the phone. The tabs of phases 7b and 7c move to it in their turn'],
+  ['Timers', 'A live timer is a mono span with data-ds-since; CrundiDS.since(root, now) writes every one under root and says how many there are, so the screen\'s one shared 1 s tick (D10) runs only while one is shown and live. Nothing in the shared script keeps a clock'],
 ];
 
 export function getStylePageHtml({ rootCss, dsCss, widgetsCss = '', icons, tag, version = '' }) {
@@ -1099,9 +1119,150 @@ export function getStylePageHtml({ rootCss, dsCss, widgetsCss = '', icons, tag, 
       '<div class="dsp-frame dsp-w390" inert><div class="ds-scrim is-open"></div><div class="ds-sheet is-open" role="dialog" aria-label="More"><div class="ds-sheet__grab"></div><div class="ds-sheet__grp">Widgets</div>'
       + wfSheetRow('Release build', '75%', { label: 'Build' }) + wfSheetRow('Server load', '38%') + wfSheetRow('Deploy queue', '2', { label: 'Deploys', approve: true }) + '</div></div>', { id: 'w-sheet' }),
   ].join('\n      ');
+  // ─── Phase 7a: the planning screens' shared pieces (docs/build/redesign-7a.md, 1.2) ───
+  // The list row, the section head, the breadcrumb, the stat tile and the tree are CrundiDS's own drawing (run on the
+  // server, as the meters are); the rest is markup in the classes ds.css defines. Each in its states.
+  const P = crundiDS(icons);
+  const pnode = (n, extra = '', attrs = {}) => { for (const c of String(extra).split(/\s+/).filter(Boolean)) n.classList.add(c); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); return n.html(); };
+  const LR = {
+    factory: { icon: 'crown', name: 'Crundi redesign (Director)', sub: '6 departments, 18 people', rt: [['Running, ', { mono: 'r7' }], [{ mono: '1:52' }, ' of 8:00']] },
+    run: { dot: 'ok', live: true, name: 'Crundi redesign', id: 'r7', sub: '2 waiting on you, Web shell out', subTone: 'warn', rt: [[{ mono: '21 Dec' }], [{ mono: '19:42' }, ' · ', { mono: '$18.40' }]] },
+    done: { dot: 'idle', name: 'Android parity', id: 'r6', sub: 'Merged into dev', rt: [[{ mono: '13 Dec' }], [{ mono: '3:12:40' }, ' · ', { mono: '$41.10' }]] },
+    failed: { dot: 'bad', name: 'Native client', id: 'r5', sub: 'Stopped: a test failed three rounds', subTone: 'bad', rt: [[{ mono: '9 Dec' }], [{ mono: '58:02' }, ' · ', { mono: '$7.95' }]] },
+  };
+  const lr = (o, extra = '', attrs = {}) => pnode(P.lrow(o), extra, attrs);
+  const sectH = (o, extra = '') => { const h = P.sect(o); if (extra) { const t = h.querySelector('.ds-sect__tg'); if (t) for (const c of extra.split(' ')) t.classList.add(c); } return h.html(); };
+  const tools = () => { const n = new StyleNode('span'); n.appendChild(new StyleRaw(ib('max', 'Open all', { row: true }) + ib('min', 'Close all', { row: true }))); return n; };
+  const statH = (o) => P.stat(o).html();
+  const crumbsH = (list, extra = '') => { const n = P.crumbs(list); if (extra) { const c = n.querySelector('.ds-crumbs__c'); if (c) for (const x of extra.split(' ')) c.classList.add(x); } return n.html(); };
+  const segIc = (items, on, { full = false, label = 'View' } = {}) =>
+    '<div class="' + cls('ds-seg', full && 'ds-seg--full') + '" role="radiogroup"' + attr({ 'aria-label': label }) + '>'
+    + items.map(([ic, l, n], i) => '<button type="button" class="' + cls('ds-seg__item', !l && 'ds-seg__item--icon') + '" role="radio"' + attr({ 'aria-checked': i === on ? 'true' : 'false', tabindex: i === on ? '0' : '-1', 'aria-label': l ? false : ic, title: l ? false : ic }) + '>'
+      + (ic ? I(ic, 'ds-seg__ic') : '') + (l ? esc(l) : '') + (n !== undefined ? '<span class="ds-seg__n">' + esc(n) + '</span>' : '') + '</button>').join('') + '</div>';
+  const TREE = [
+    { id: 'dir', level: 0, kind: 'director', name: 'Director', sub: 'Reading Design system\'s Finish', state: { dot: 'live', since: STYLE_NOW - 38000 } },
+    { id: 'spec', parent: 'dir', level: 1, kind: 'branch', name: 'Spec', sub: 'Back 20:31, read', state: { tick: true } },
+    { id: 'owner', parent: 'dir', level: 1, kind: 'ask', icon: 'branch', name: 'Owner', sub: 'Ask me waits for your answer', subTone: 'warn', state: { dot: 'warn', since: STYLE_NOW - 1085000 } },
+    { id: 'dept:ds', parent: 'dir', level: 1, kind: 'department', name: 'Design system', sub: 'Finished 21:02', state: { tick: true }, open: false },
+    { id: 'ds:lead', parent: 'dept:ds', level: 2, kind: 'manager', name: 'Design lead', k: 'manager', sub: 'Finished', state: { tick: true } },
+    { id: 'dept:web', parent: 'dir', level: 1, kind: 'department', name: 'Web shell', sub: '2 of 3 out, 1 to read', state: { dot: 'live' } },
+    { id: 'web:lead', parent: 'dept:web', level: 2, kind: 'manager', name: 'Web lead', k: 'manager', sub: 'Mid-turn; Tokens back is queued', state: { dot: 'live', since: STYLE_NOW - 66000 } },
+    { id: 'web:shell', parent: 'dept:web', level: 2, kind: 'branch', name: 'Shell', k: ['round ', { mono: '2' }, ' of ', { mono: '3' }], sub: 'Web reviewer, reviewing', state: { dot: 'live', since: STYLE_NOW - 252000, tag: '2 / 3' } },
+    { id: 'web:screens', parent: 'dept:web', level: 2, kind: 'branch', name: 'Screens', k: ['round ', { mono: '1' }], sub: 'Screen dev waits for a permission', subTone: 'warn', state: { dot: 'warn', since: STYLE_NOW - 760000 } },
+    { id: 'web:tokens', parent: 'dept:web', level: 2, kind: 'branch', name: 'Tokens', k: 'back', sub: 'Queued for Web lead', state: { dot: 'unread' } },
+    { id: 'dept:uat', parent: 'dir', level: 1, kind: 'department', name: 'UAT', sub: 'Reviews phase 1 after Web shell', state: { dot: 'idle' }, open: false },
+    { id: 'uat:lead', parent: 'dept:uat', level: 2, kind: 'manager', name: 'UAT lead', k: 'manager', sub: 'Not started', state: { dot: 'idle' } },
+  ];
+  // A factory's people, deeper (the definition's read view, no state): levels 3 and 4, a row that opens, a line in --bad.
+  const TREE_DEEP = [
+    { id: 'd', level: 0, kind: 'director', name: 'Director', sub: 'Crundi redesign, 6 departments' },
+    { id: 'w', parent: 'd', level: 1, kind: 'department', name: 'Web shell', sub: 'Web lead, 3 branches, 5 people' },
+    { id: 'wl', parent: 'w', level: 2, kind: 'manager', name: 'Web lead', k: 'manager', sub: 'Opus 5.5, high effort' },
+    { id: 'wp', parent: 'wl', level: 3, kind: 'branch', name: 'Screens', sub: 'Screen dev, then Web reviewer' },
+    { id: 'wpd', parent: 'wp', level: 4, kind: 'step', name: 'Screen dev', sub: 'No persona yet', subTone: 'bad', target: { nodeId: 'wpd' } },
+  ];
+  const treeH = (focus = '') => { const t = P.tree(TREE, { label: 'Departments and branches', now: STYLE_NOW }); if (focus) { const r = t.querySelectorAll('.ds-tn').find((x) => x.getAttribute('data-id') === focus); if (r) r.classList.add('is-focus'); } return t.html(); };
+  const check = (label, { on = false, state = '', disabled = false } = {}) =>
+    '<label class="' + cls('ds-check', state) + '"><input class="ds-check__input" type="checkbox"' + attr({ checked: on, disabled }) + '><span class="ds-check__box" aria-hidden="true">' + I('check') + '</span><span class="ds-check__t">' + esc(label) + '</span></label>';
+  const mline = (fill, { mark = null, tone = '' } = {}) => '<span class="' + cls('ds-mline', tone && 'ds-mline--' + tone) + '" role="img"' + attr({ 'aria-label': fill + '%' }) + '><span class="ds-mline__fill" style="width: ' + fill + '%"></span>' + (mark !== null ? '<span class="ds-mline__mark" style="left: ' + mark + '%"></span>' : '') + '</span>';
+  const mseg = (n, done, cur, tone = '') => '<span class="' + cls('ds-mline ds-mline--seg', tone && 'ds-mline--' + tone) + '" role="img"' + attr({ 'aria-label': done + ' of ' + n }) + '>' + Array.from({ length: n }, (_, i) => '<span class="' + cls('ds-mline__s', i < done && 'is-on', i === cur && 'is-cur') + '"></span>').join('') + '</span>';
+  const issues = (bad, warn, state = '') => '<button type="button" class="' + cls('ds-issues', state) + '">'
+    + (bad ? '<span class="ds-issues__bad">' + I('alert-circle') + '<span class="ds-mono">' + bad + '</span>' + (bad === 1 ? 'problem' : 'problems') + '</span>' : '')
+    + (warn ? '<span class="ds-issues__warn">' + I('alert-triangle') + '<span class="ds-mono">' + warn + '</span>' + (warn === 1 ? 'warning' : 'warnings') + '</span>' : '') + '</button>';
+  const epill = (label, { ic = '', kind = '', x = false, xState = '', xDisabled = false } = {}) => '<span class="' + cls('ds-pill ds-pill--edge', kind && 'ds-pill--' + kind) + '">' + (ic ? I(ic) : '') + esc(label)
+    + (x ? '<button type="button" class="' + cls('ds-pill__x', xState) + '"' + attr({ title: 'Remove', 'aria-label': 'Remove ' + label, disabled: xDisabled }) + '>' + I('x') + '</button>' : '') + '</span>';
+  const sfield = (size, { value = '', placeholder = '', state = '', disabled = false, note = '', label = 'Name' } = {}) =>
+    '<label class="' + cls('ds-field', 'ds-field--' + size, state) + '"><input class="ds-field__input" type="text"' + attr({ value: value || false, placeholder: placeholder || false, 'aria-label': label, disabled }) + '>' + (note ? '<span class="ds-field__note">' + esc(note) + '</span>' : '') + '</label>';
+  // A select (CrundiDS.select), made from its button at the first press: it can be tried on the page.
+  const fselect = (size, opts, { label = 'Model', ic = '', note = '' } = {}) =>
+    '<button type="button" class="' + cls('ds-field', 'ds-field--' + size, 'ds-field--select') + '"' + attr({ 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': label, 'data-ds-select': JSON.stringify(opts.map((o) => [o, o])) }) + '>' + (ic ? I(ic) : '') + '<span class="ds-field__v">' + esc(opts[0]) + '</span>' + (note ? '<span class="ds-field__note">' + esc(note) + '</span>' : '') + I('chevron-down', 'ds-field__chev') + '</button>';
+  // Its list, open: the menu as wide as the field, and the phone's sheet.
+  const selectList = (opts) => '<div class="ds-menu ds-menu--select is-open" role="menu" aria-label="Factory">' + opts.map((o, i) => mi({ title: o, role: 'menuitemradio', on: i === 0, off: i === 2 })).join('') + '</div>';
+  const selectSheet = (opts) => '<div class="ds-sheet ds-sheet--select ds-sheet--over is-open" role="dialog" aria-label="Factory"><div class="ds-sheet__grab"></div><div class="ds-sheet__title">Factory</div><div class="ds-sheet__list">'
+    + opts.map((o, i) => '<button type="button" class="ds-sheet__row" role="menuitemradio"' + attr({ 'aria-checked': i === 0 ? 'true' : 'false', 'aria-disabled': i === 2 ? 'true' : false }) + '><span class="ds-sheet__body">' + esc(o) + '</span>' + I('check', 'ds-sheet__tick') + '</button>').join('') + '</div></div>';
+  const fbutton = (size, value, { ic = '', state = '', open = false, label = 'Reports to' } = {}) =>
+    '<button type="button" class="' + cls('ds-field', 'ds-field--' + size, 'ds-field--select', state) + '"' + attr({ 'aria-haspopup': 'menu', 'aria-expanded': open ? 'true' : 'false', 'aria-label': label }) + '>' + (ic ? I(ic) : '') + '<span class="ds-field__v">' + esc(value) + '</span>' + I('chevron-down', 'ds-field__chev') + '</button>';
+  const FACTORY_OPTS = ['Finish onward', 'Crundi redesign (Director)', 'Bug triage (draft: 2 to fix)'];
+  const cardRow = (ic, t, sub, act, { button: isBtn = false, state = '' } = {}) => '<' + (isBtn ? 'button type="button"' : 'div') + ' class="' + cls('ds-card__row', state) + '"><span class="ds-card__ric">' + I(ic) + '</span><span class="ds-card__rb"><span class="ds-card__rt">' + t + '</span><span class="ds-card__rs">' + esc(sub) + '</span></span><span class="ds-card__ra">' + act + '</span></' + (isBtn ? 'button' : 'div') + '>';
+  const waitCard = (state = '') => '<div class="ds-card ds-card--list ds-card--warn"><div class="ds-card__head">Waiting for you<span class="ds-card__n">2</span></div>'
+    + cardRow('shield', 'Allow <code class="ds-mono">pnpm build</code>', 'Screen dev, Web shell', btn('Allow once', { sm: true }), { state })
+    + cardRow('ask', 'Which goes first in phase 2?', 'Ask me, Owner branch', I('chevron-right'), { button: true }) + '</div>';
+  const barH = () => '<div class="ds-bar">' + crumbsH([{ icon: 'factory', text: 'Factories' }, { text: 'Crundi redesign' }, { text: ['Run ', { mono: 'r7' }] }])
+    + '<span class="ds-bar__sp"></span><div class="ds-bar__meta"><span>Time <span class="ds-mono">1:52</span> of 8:00</span><span class="ds-bar__sep"></span><span>Handoffs <span class="ds-mono">34</span> of 200</span><span class="ds-bar__sep"></span><span>Cost <span class="ds-mono">$18.40</span></span></div>'
+    + segIc([['', 'Live'], ['', 'Detail']], 0, { label: 'Run view' }) + btn('Pause', { sm: true, ic: 'pause' }) + btn('Stop', { sm: true, v: 'ghost', ic: 'stop', state: 'ds-btn--danger' }) + '</div>';
+  const planningBlocks = [
+    block('Danger with no box', 'ds-btn--ghost.ds-btn--danger', 'The spec\'s Stop and Deny: a ghost button with a --bad label and icon. Hover and press are --bg3 with the label still --bad; never a red fill.',
+      grid(['Default', 'Hover', 'Pressed', 'Focus', 'Disabled'], [
+        ['Ghost danger', btn('Stop', { v: 'ghost', ic: 'stop', state: 'ds-btn--danger' }), btn('Stop', { v: 'ghost', ic: 'stop', state: 'ds-btn--danger is-hover' }), btn('Stop', { v: 'ghost', ic: 'stop', state: 'ds-btn--danger is-active' }), btn('Stop', { v: 'ghost', ic: 'stop', state: 'ds-btn--danger is-focus' }), btn('Stop', { v: 'ghost', ic: 'stop', state: 'ds-btn--danger', disabled: true })],
+        ['Small', btn('Deny', { v: 'ghost', sm: true, state: 'ds-btn--danger' }), btn('Deny', { v: 'ghost', sm: true, state: 'ds-btn--danger is-hover' }), btn('Deny', { v: 'ghost', sm: true, state: 'ds-btn--danger is-active' }), btn('Deny', { v: 'ghost', sm: true, state: 'ds-btn--danger is-focus' }), btn('Deny', { v: 'ghost', sm: true, state: 'ds-btn--danger', disabled: true })],
+      ]), { id: 'p-danger' }),
+    block('List row, two lines', 'ds-lrow, __lead, __name, __id, __note, __sub, __sub--warn, __sub--bad, __rt, ds-lrow--sel, --quiet, --off', 'Drawn by CrundiDS.lrow. Grid 16 · 1fr · auto, 12 apart, padding 6 8, at least 44, radius 8. A note after the id (a run\'s change request title) is 400 --t2, 8 from the id, and ellipses with the name. Selected where its detail shows beside it: --bg2 and a 2 px --accent bar inside the left edge (O7). On the phone 56, a hairline between rows, the name 15 and the line 13.',
+      '<div class="dsp-col dsp-w400" inert>'
+      + '<p class="dsp-cap">Selected (the factory whose detail is open)</p>' + lr({ ...LR.factory, sel: true })
+      + '<p class="dsp-cap">Rest, hover, focus, pressed</p>' + lr(LR.factory) + lr(LR.factory, 'is-hover') + lr(LR.factory, 'is-focus') + lr(LR.factory, 'is-active')
+      + '<p class="dsp-cap">Runs: live, over, failed; a quiet line; off</p>' + lr(LR.run) + lr(LR.done) + lr(LR.failed) + lr({ ...LR.done, quiet: true }) + lr({ ...LR.done, off: true, name: 'Old triggers', id: 'r2', sub: 'Factory deleted' })
+      + '<p class="dsp-cap">A run with its change request\'s title as a note</p>' + lr({ ...LR.run, note: 'Kanban and Factory' })
+      + '</div>', { id: 'p-lrow' }),
+    block('Section head', 'ds-sect, __tg, __chev, __t, __n, __r', 'Drawn by CrundiDS.sect. 32 high, 12 --t2, the count mono --t3, a 12 chevron that turns −90° when folded (120 ms; none under reduced motion), a right slot, 8 under it. The part that folds is one button with aria-expanded. On the phone 48, 15/500, the count 13, a hairline under.',
+      '<div class="dsp-col dsp-w400" inert>'
+      + '<p class="dsp-cap">Open, with tools</p>' + sectH({ title: 'Departments and branches', n: 6, open: true, right: tools() })
+      + '<p class="dsp-cap">Folded</p>' + sectH({ title: 'Earlier runs', n: 12, open: false })
+      + '<p class="dsp-cap">Hover, focus, pressed</p>' + sectH({ title: 'Triggers', n: 2, open: true }, 'is-hover') + sectH({ title: 'Triggers', n: 2, open: true }, 'is-focus') + sectH({ title: 'Triggers', n: 2, open: true }, 'is-active')
+      + '<p class="dsp-cap">A word at the right; a head that does not fold</p>' + sectH({ title: 'Handoffs', n: 34, open: true, right: 'Needs you' }) + sectH({ title: 'Rounds', n: 3 })
+      + '</div>', { id: 'p-sect' }),
+    block('Screen bar and breadcrumb', 'ds-bar, __sp, __meta, __sep; ds-crumbs, __ic, __c, __sep, __cur', 'The bar over a Factories screen: 48, padding 0 12 0 16, 12 apart, a hairline under. The crumbs (drawn by CrundiDS.crumbs): a 15 icon, earlier steps 13 --t2 as buttons, "/", the current 13/500, an id in mono, 8 apart. Then the meta, 12 --t3 with --t1 mono figures, 16 apart, 1 × 20 separators, then the bar\'s buttons.',
+      '<div class="dsp-scroll" inert><div style="min-width: 920px" class="dsp-box">' + barH() + '</div></div>'
+      + grid(['Rest', 'Hover', 'Focus', 'Pressed'], [['An earlier step', ...['', 'is-hover', 'is-focus', 'is-active'].map((s) => crumbsH([{ icon: 'factory', text: 'Factories' }, { text: 'Crundi redesign' }], s))]]), { wide: true, id: 'p-bar' }),
+    block('Segmented: icon, count, full width', 'ds-seg__ic, ds-seg__n, ds-seg--full', 'Tree | Canvas with their 13 icons 6 before the word; Board | List with a mono count 6 after; Live | Detail sharing the width (32 high at 13 on the phone). Under 447 Tree | Canvas keeps its two icons alone.',
+      '<div class="dsp-col dsp-w400">' + segIc([['list', 'Tree'], ['network', 'Canvas']], 0, { label: 'Factory panel view' }) + segIc([['kanban', 'Board', 24], ['list', 'List']], 1, { label: 'Kanban view' })
+      + segIc([['list', ''], ['network', '']], 0, { label: 'Factory panel view, icons alone' }) + segIc([['', 'Live'], ['', 'Detail']], 0, { full: true, label: 'Run view' }) + '</div>', { id: 'p-seg' }),
+    block('Stat tile', 'ds-stats, ds-stat, __k, __v, __of, ds-stat--lg, ds-stat--bare, ds-stat--stack', 'Drawn by CrundiDS.stat. 8 by 12 padding, radius 8, a 1 px --line edge, no fill. The label 12 --t3 over a mono 13/500 figure (--lg 18/500), "of 200" 12 --t3. Three in a row, 8 apart. Bare: the same without the box. Stack (a narrow tile, the phone\'s three): "of 8:00:00" on a line of its own under the figure instead of cut.',
+      '<div class="dsp-col dsp-w400"><div class="ds-stats">' + statH({ k: 'Time', v: '1:52', of: 'of 8:00' }) + statH({ k: 'Handoffs', v: '34', of: 'of 200' }) + statH({ k: 'Cost', v: '$18.40' }) + '</div>'
+      + '<div class="ds-stats">' + statH({ k: 'Branches out', v: '2', of: 'of 3', lg: true, bare: true }) + statH({ k: 'To read', v: '1', lg: true, bare: true }) + statH({ k: 'Cost', v: '$5.80', lg: true, bare: true }) + '</div>'
+      + '<div class="ds-stats">' + statH({ k: 'Time', v: '3:12:40', lg: true }) + statH({ k: 'Handoffs', v: '120', of: 'of 200', lg: true }) + statH({ k: 'Cost', v: '$41.10', lg: true }) + '</div>'
+      + '<div class="ds-stats">' + statH({ k: 'Time', v: '0:07:38', of: 'of 8:00:00', stack: true }) + statH({ k: 'Handoffs', v: '5', of: 'of 200', stack: true }) + statH({ k: 'Cost', v: '$0.00', stack: true }) + '</div></div>', { id: 'p-stat' }),
+    block('Option tile', 'ds-opts, ds-opt, __t, __d', 'Two choices side by side (the run\'s permission modes in Run detail, 3.5): radius 8, a 1 px --line-2 edge on --bg2, 56 high at least, 8 by 12 padding; the title 13/500 over its description 12 --t2. The chosen one (role radio, aria-checked) is --bg3 with an --accent edge. Android: DsOptionTile.',
+      '<div class="dsp-col dsp-w400"><div class="ds-opts" role="radiogroup" aria-label="The Director\'s own actions"><button type="button" class="ds-opt" role="radio" aria-checked="true"><span class="ds-opt__t">Ask me</span><span class="ds-opt__d">It asks before it acts</span></button><button type="button" class="ds-opt" role="radio" aria-checked="false"><span class="ds-opt__t">I trust the Director</span><span class="ds-opt__d">It acts without asking</span></button></div></div>', { id: 'p-opt' }),
+    block('Tree', 'ds-tree, ds-tn, __tg, __nm, __label, __k, __sub, __sub--warn, __sub--bad, __rt, __warn, ds-tn--l1 to --l4, --dir, --mgr, --dept, --dframe, --idle, --click', 'Drawn by CrundiDS.tree from a run\'s rows (1.5.3). Rows at least 44 between hairlines (48 on the phone), a 20 toggle column, 8 apart; 16 of indent a level with a --line-2 guide. A department\'s name is --accent and the rows inside an open one sit on --accent at 4%; not started at 55%. Left and Right fold, Up and Down move. Timers are mono and written only by the screen\'s one tick while live.',
+      '<div class="dsp-pairrow" inert><div class="dsp-w400">' + treeH() + '</div><div class="dsp-w400"><p class="dsp-cap">Keyboard focus on a row: the ring inside, clear of the state dot</p>' + treeH('web:screens')
+      + '<p class="dsp-cap">A factory\'s people (the read view): four levels, a row that opens its person</p>' + P.tree(TREE_DEEP, { label: 'People' }).html() + '</div></div>', { wide: true, id: 'p-tree' }),
+    block('Card with a head and rows', 'ds-card--list, ds-card__head, __n, __row, __ric, __rb, __rt, __rs, __ra, ds-card--warn, ds-card--edge2', 'No padding of its own. The head 40, 0 12, 13/500 with a mono count; rows at least 48 (52 on the phone): an 18 icon column, 8 apart, padding 6 12, a hairline between, the title 13/500 over a 12 --t2 line, an action at the right. --warn: the edge --warn at 35% and the head --warn. --edge2: the edge --line-2 (the permission card).',
+      '<div class="dsp-pairrow" inert><div class="dsp-w400">' + waitCard() + '</div><div class="dsp-w400"><p class="dsp-cap">A row that opens something: hover, focus</p><div class="ds-card ds-card--list ds-card--edge2">'
+      + cardRow('ask', 'Which goes first in phase 2?', 'Ask me, Owner branch', I('chevron-right'), { button: true, state: 'is-hover' }) + cardRow('ask', 'Which goes first in phase 2?', 'Ask me, Owner branch', I('chevron-right'), { button: true, state: 'is-focus' }) + '</div></div></div>', { wide: true, id: 'p-card' }),
+    block('Checkbox', 'ds-check, __input, __box, __t', '16, radius 4, a 1 px --line-2 edge; on, --t1 with a 12 check in --bg0. Its label 12.5 --t2, 8 away. 44 to a finger (O9: 16 everywhere).',
+      grid(['Off', 'On', 'Focus', 'Disabled', 'Disabled on'], [['Checkbox', check('Follow'), check('Follow', { on: true }), check('Follow', { state: 'is-focus' }), check('Follow', { disabled: true }), check('Follow', { on: true, disabled: true })]]), { id: 'p-check' }),
+    block('Mono tag, meter line, unread dot', 'ds-tag; ds-mline, __fill, __mark, --seg, __s, --ok, --warn, --bad; ds-dot--unread', 'A tag: mono 11/500 --t2, 2 by 4, radius 4, an edge, no foot. A meter line: 6 high, radius 3, --bg3, the fill --t2, a 2 wide --t1 mark 3 above and below; segmented for a loop of n rounds, 2 apart. A tone only when the value is a status. The unread dot: 6, --accent.',
+      '<div class="dsp-col dsp-w400"><p class="dsp-cap">Tags</p><div class="dsp-pairrow"><span class="ds-tag">max 3</span><span class="ds-tag">2 / 3</span><span class="ds-tag">r2</span></div>'
+      + '<p class="dsp-cap">Time 23%; week usage 70%, pause at 90; a loop 2 of 3; rounds 1 of 2; over its limit</p>' + mline(23) + mline(70, { mark: 90 }) + mseg(3, 2, 1) + mseg(2, 1, 0) + mline(100, { tone: 'bad' })
+      + '<p class="dsp-cap">A status in its tone: checks passing, a usage near its pause</p>' + mseg(4, 4, -1, 'ok') + mline(86, { mark: 90, tone: 'warn' })
+      + '<p class="dsp-cap">Unread</p><span class="dsp-dotl">' + dot('unread') + 'Unread</span></div>', { id: 'p-tag' }),
+    block('Issues pill', 'ds-issues, __bad, __warn', 'A button 28, 0 8, radius 8, a 1 px --line-2 edge, no fill, 12. Two groups 8 apart (alert-circle --bad, alert-triangle --warn), each an icon, a mono count and the word, 4 apart. One group when the other is 0; hidden when both are.',
+      grid(['Rest', 'Hover', 'Focus', 'Pressed'], [
+        ['Both', issues(2, 1), issues(2, 1, 'is-hover'), issues(2, 1, 'is-focus'), issues(2, 1, 'is-active')],
+        ['One kind', issues(1, 0), issues(0, 3), '', ''],
+      ]), { id: 'p-issues' }),
+    block('Still pill with an edge', 'ds-pill--edge, --branch, --off, --dash, ds-pill__x', '24, 0 8, radius 6, 12, on --bg2 with a 1 px --line-2 edge, an optional 12 icon 6 before. --branch: --line and --t2. --off: dashed, no fill, --t3. --dash: dashed --accent at 40% (a factory\'s departments). An attachment\'s Remove at its end.',
+      '<div class="dsp-col dsp-w400"><div class="dsp-pairrow">' + epill('Web shell', { ic: 'crown' }) + epill('Shell', { ic: 'branch', kind: 'branch' }) + epill('UAT', { ic: 'crown', kind: 'off' }) + epill('6 departments', { ic: 'crown', kind: 'dash' }) + '</div>'
+      + '<p class="dsp-cap">Attachments: rest, Remove hovered, focused, disabled</p><div class="dsp-pairrow" inert>' + epill('mockup.png', { ic: 'paperclip', x: true }) + epill('mockup.png', { ic: 'paperclip', x: true, xState: 'is-hover' }) + epill('notes.md', { ic: 'paperclip', x: true, xState: 'is-focus' }) + epill('spec.pdf', { ic: 'paperclip', x: true, xDisabled: true }) + '</div></div>', { id: 'p-pill' }),
+    block('Select', 'ds-field--select, ds-menu--select, ds-sheet--select, ds-sheet__list, ds-scrim--over, ds-sheet--over', 'A field that opens a list to choose one from: the menu as wide as the field with a tick on the chosen item, 320 high at most, then it scrolls. On the phone a sheet under the field\'s label, over the sheet the form is in; its handle and title stay while the list scrolls. Down, Up, Enter, Space or a letter opens it; in the list the arrows, Home, End, typed letters and Enter; Esc closes it, and focus goes back to the field. An option that cannot be chosen stays, greyed.',
+      '<div class="dsp-pairrow"><div class="dsp-col dsp-w400" inert><p class="dsp-cap">Open: as wide as the field</p>' + fbutton(32, 'Finish onward', { ic: 'crown', open: true, label: 'Factory' }) + '<div class="dsp-static dsp-select">' + selectList(FACTORY_OPTS) + '</div></div>'
+      + '<div class="dsp-frame" inert><div class="dsp-frame__bg">On the phone the list is a sheet.</div><div class="ds-scrim ds-scrim--over is-open"></div>' + selectSheet(FACTORY_OPTS) + '</div></div>'
+      + live('Live', '<span class="dsp-w400">' + fselect(32, FACTORY_OPTS.slice(0, 2), { label: 'Factory', ic: 'crown', note: '1 department' }) + '</span>'), { wide: true, id: 'p-select' }),
+    block('Field sizes and parts', 'ds-field--32, ds-field--28, ds-field--select, ds-field__v, ds-field__chev, ds-field__note, ds-label, ds-area, ds-area--side', '32 (13) and 28 (12.5), 12 at the start and 8 at the end. A select: a button with its value and a 12 chevron at the end, which opens a list (CrundiDS.select), never a native select. The label 12 --t2, 8 over its field. A text area: radius 12, padding 12, 12.5/1.6 (8 12 in the side panel). A note 12 --t3 at the field\'s end.',
+      '<div class="dsp-pairrow"><div class="dsp-col dsp-w400">'
+      + '<div><label class="ds-label" for="dsp-p-name">Name</label>' + '<label class="ds-field ds-field--32"><input id="dsp-p-name" class="ds-field__input" type="text" value="Web lead"><span class="ds-field__note">12 / 40</span></label></div>'
+      + '<div><span class="ds-label">Model</span>' + fselect(32, ['Opus 5.5', 'Fable 5.2', 'Sonnet 5.5', 'Haiku 5.5']) + '</div>'
+      + '<div><span class="ds-label">Reports to</span>' + fbutton(32, 'Director', { ic: 'crown' }) + '</div>'
+      + '<div><span class="ds-label">Auto-compact</span>' + fselect(28, ['Auto', '200k', '300k', '400k', '600k', '800k', '1M'], { label: 'Auto-compact' }) + '</div>'
+      + '<div><span class="ds-label">Persona</span><textarea class="ds-area" rows="3" aria-label="Persona">You build the web shell and everything outside the chat.</textarea></div>'
+      + '<div><span class="ds-label">Note (the side panel\'s)</span><textarea class="ds-area ds-area--side" rows="2" aria-label="Note" placeholder="Anything the team should know"></textarea></div>'
+      + '</div><div class="dsp-col dsp-w400" inert><p class="dsp-cap">Focus, disabled, invalid</p>' + sfield(32, { value: 'Web lead', state: 'is-focus' }) + sfield(28, { value: 'Web lead', disabled: true }) + sfield(32, { value: '', placeholder: 'A name', state: 'is-invalid' })
+      + fbutton(28, 'Director', { ic: 'crown', state: 'is-hover' }) + fbutton(28, 'Director', { ic: 'crown', open: true })
+      + '<textarea class="ds-area is-focus" rows="2" aria-label="Focus">Focused</textarea><textarea class="ds-area" rows="2" aria-label="Disabled" disabled>Disabled</textarea><textarea class="ds-area is-invalid" rows="2" aria-label="Invalid">Invalid</textarea></div></div>', { wide: true, id: 'p-field' }),
+  ].join('\n      ');
   const sections = [
     ['colour', 'Colour'], ['type', 'Type'], ['spacing', 'Spacing'], ['radii', 'Radii'], ['elevation', 'Elevation'], ['motion', 'Motion'],
-    ['icons', 'Icons'], ['components', 'Components'], ['shell', 'Shell components'], ['chat', 'Chat components'], ['sessions', 'Sessions'], ['cru', 'Cru'], ['widgets', 'Widgets'], ['native-widgets', 'Native widgets'], ['reduced-motion', 'Reduced motion'], ['old-names', 'Old names in the scope'], ['decided', 'Decided in phase 1'], ['decided-2', 'Decided in phase 2'], ['decided-6', 'Decided in phase 6'],
+    ['icons', 'Icons'], ['components', 'Components'], ['shell', 'Shell components'], ['chat', 'Chat components'], ['sessions', 'Sessions'], ['cru', 'Cru'], ['widgets', 'Widgets'], ['native-widgets', 'Native widgets'], ['planning', 'Planning'], ['reduced-motion', 'Reduced motion'], ['old-names', 'Old names in the scope'], ['decided', 'Decided in phase 1'], ['decided-2', 'Decided in phase 2'], ['decided-6', 'Decided in phase 6'], ['decided-7a', 'Decided in phase 7a'],
   ];
 
   return `<!DOCTYPE html>
@@ -1219,6 +1380,7 @@ html { scrollbar-color: var(--bg3) var(--bg0); }
 .dsp-mn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dsp-static .ds-menu, .dsp-static .ds-pop { position: static; display: inline-block; vertical-align: top; }
 .dsp-static .ds-pop { max-width: 100%; }
+.dsp-select .ds-menu { display: block; width: 100%; }
 .dsp-menus { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
 .dsp-frame { position: relative; width: 390px; max-width: 100%; height: 440px; border: 1px solid var(--line); border-radius: var(--r-panel); overflow: hidden; background: var(--bg0); }
 .dsp-frame .ds-scrim, .dsp-frame .ds-sheet, .dsp-frame .ds-pop--sheet { position: absolute; }
@@ -1646,6 +1808,14 @@ html { scrollbar-color: var(--bg3) var(--bg0); }
 
   ${nativeWidgetsSection({ tag, inert: true })}
 
+  <section class="dsp-sec" id="planning">
+    <h2>Planning</h2>
+    <p class="dsp-lead">What the Kanban and the Factory screens add (phase 7a): the boxless danger button, the two-line list row, the section head, the screen bar and its breadcrumb, the segmented control's icon, count and full width, the stat tile, the tree, the card with a head and rows, the checkbox, the mono tag, the meter line, the issues pill, the still pill with an edge, the unread dot and the smaller fields. The same numbers are Android's (ui/ds), held to scripts/fixtures/planning-components.json. At this page's phone width each shows its phone form.</p>
+    <div class="dsp-blocks">
+      ${planningBlocks}
+    </div>
+  </section>
+
   <section class="dsp-sec" id="reduced-motion">
     <h2>Reduced motion</h2>
     <p class="dsp-lead">Under the system's reduced-motion setting loops stop and rises go; fades and the switch's slide stay. Shown here with the class <span class="dsp-code">ds-still</span>, which does the same without the setting.</p>
@@ -1682,6 +1852,11 @@ html { scrollbar-color: var(--bg3) var(--bg0); }
     <h2>Decided in phase 6</h2>
     <p class="dsp-lead">The owner's answers for the widgets (19 Dec), as docs/design-system.md has them (Decided in phase 6).</p>
     <dl class="dsp-decided">${DECIDED_6.map(([t, d]) => '<dt>' + esc(t) + '</dt><dd>' + esc(d) + '</dd>').join('')}</dl>
+  </section>
+  <section class="dsp-sec" id="decided-7a">
+    <h2>Decided in phase 7a</h2>
+    <p class="dsp-lead">What the planning pieces settled where the build spec left a number or a rule open (docs/build/redesign-7a.md, O6, O7, O9). Android holds the same.</p>
+    <dl class="dsp-decided">${DECIDED_7A.map(([t, d]) => '<dt>' + esc(t) + '</dt><dd>' + esc(d) + '</dd>').join('')}</dl>
   </section>
 </main>
 ${menu(permItems(), { ...PERM, id: 'dsp-menu-perm', floating: true, demo: true })}

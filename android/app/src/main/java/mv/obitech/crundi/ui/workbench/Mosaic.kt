@@ -43,11 +43,12 @@ sealed interface Mosaic {
 
         fun fromJson(s: String?): Mosaic? = runCatching { s?.let { read(JSONObject(it)) } }.getOrNull()
 
+        // An empty pane's key is a JSON null, which optString reads as "null": it would be dropped as a pane that has gone.
         private fun read(o: JSONObject): Mosaic = if (o.optString("t") == "split") {
             val kids = o.getJSONArray("kids").let { a -> List(a.length()) { read(a.getJSONObject(it)) } }
             val sizes = o.optJSONArray("sizes")?.let { a -> List(a.length()) { a.getDouble(it).toFloat() } }?.takeIf { it.size == kids.size } ?: even(kids.size)
             Split(o.optString("_id").ifEmpty { newId() }, if (o.optString("dir") == "col") Dir.Col else Dir.Row, kids, sizes)
-        } else Leaf(o.optString("_id").ifEmpty { newId() }, o.optString("key").ifEmpty { null }, o.optJSONObject("pin")?.let { p -> Pin(p.dim("w"), p.dim("h")) })
+        } else Leaf(o.optString("_id").ifEmpty { newId() }, if (o.isNull("key")) null else o.optString("key").ifEmpty { null }, o.optJSONObject("pin")?.let { p -> Pin(p.dim("w"), p.dim("h")) })
 
         private fun JSONObject.dim(k: String): Float? = if (isNull(k)) null else optDouble(k).takeIf { !it.isNaN() }?.toFloat()
     }
@@ -201,6 +202,10 @@ fun Mosaic.columnOf(key: String): Int = when {
     hasKey(key) -> 0
     else -> -1
 }
+
+/** [columnOf] by a strip key: a pane's key, or an empty pane's (SLOT_DROP + its leaf id). */
+fun Mosaic.stripColumn(k: String): Int =
+    if (k.startsWith(SLOT_DROP)) columns().indexOfFirst { c -> c.leaves().any { it.key == null && SLOT_DROP + it.id == k } } else columnOf(k)
 
 /** The top-level columns: a row split's children, or the whole tree as one. */
 fun Mosaic.columns(): List<Mosaic> = if (this is Mosaic.Split && dir == Mosaic.Dir.Row) kids else listOf(this)

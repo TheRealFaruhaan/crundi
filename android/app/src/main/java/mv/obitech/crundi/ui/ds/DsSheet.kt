@@ -133,6 +133,8 @@ fun DsBottomSheet(
     description: String? = null,
     /** Something at the title's end, on its line ("Dismiss all", "Revoke all"). */
     headAction: (@Composable () -> Unit)? = null,
+    /** The body is a dialog's or a popover's, padded S2 at each side, not sheet rows: it starts under the title, as the rows do (F180). */
+    form: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val still = motionStill()
@@ -229,6 +231,7 @@ fun DsBottomSheet(
                     title = title,
                     description = description,
                     headAction = headAction,
+                    form = form,
                     insets = true,
                     modifier = modifier
                         .align(Alignment.BottomCenter)
@@ -303,8 +306,9 @@ fun DsSheetSurface(
     grab: Boolean = true,
     description: String? = null,
     headAction: (@Composable () -> Unit)? = null,
+    form: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
-) = SheetBody(title, insets = false, modifier = modifier, grab = grab, description = description, headAction = headAction, content = content)
+) = SheetBody(title, insets = false, modifier = modifier, grab = grab, description = description, headAction = headAction, form = form, content = content)
 
 @Composable
 private fun SheetBody(
@@ -314,6 +318,7 @@ private fun SheetBody(
     grab: Boolean = true,
     description: String? = null,
     headAction: (@Composable () -> Unit)? = null,
+    form: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(
@@ -349,7 +354,7 @@ private fun SheetBody(
                 .background(DsColors.Line2, RoundedCornerShape(DsDimens.SheetGrabH / 2)),
         )
         if (title != null) DsSheetHead(title, description, headAction)
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), content = content)
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = if (form) DsDimens.SheetFormPadH else 0.dp), content = content)
     }
 }
 
@@ -412,6 +417,8 @@ fun DsSheetRow(
     descriptionFigures: Boolean = false,
     /** The tick at the row's end instead of its start (the permission modes, issue 2): its icon leads, the tick's space is kept at the end. */
     tickAtEnd: Boolean = false,
+    /** Its padding at each side: S2 in a dialog's or a popover's body (a `form` sheet), so it starts under the title there too. */
+    padH: androidx.compose.ui.unit.Dp = DsDimens.SheetRowPadH,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val desc: AnnotatedString? = description?.let { if (descriptionFigures) dsFigures(it) else AnnotatedString(it) }
@@ -457,7 +464,7 @@ fun DsSheetRow(
             .background(dsColor(fill), DsDimens.ShapeSheetRow)
             .then(act)
             .then(if (unavailable) Modifier.semantics { disabled() } else Modifier)
-            .padding(horizontal = DsDimens.SheetRowPadH),
+            .padding(horizontal = padH),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(DsDimens.SheetRowGap),
     ) {
@@ -500,13 +507,13 @@ fun DsSheetRow(
  * for a screen reader, and nothing presses it.
  */
 @Composable
-fun DsSheetGroup(text: String, modifier: Modifier = Modifier) {
+fun DsSheetGroup(text: String, modifier: Modifier = Modifier, padH: androidx.compose.ui.unit.Dp = DsDimens.SheetRowPadH) {
     Text(
         text,
         style = DsType.Meta,
         modifier = modifier
             .fillMaxWidth()
-            .padding(PaddingValues(start = DsDimens.SheetRowPadH, end = DsDimens.SheetRowPadH, top = DsDimens.S3, bottom = DsDimens.S1))
+            .padding(PaddingValues(start = padH, end = padH, top = DsDimens.S3, bottom = DsDimens.S1))
             .semantics { heading() },
     )
 }

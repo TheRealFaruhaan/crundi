@@ -1,35 +1,35 @@
 package mv.obitech.crundi.ui.planning
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import mv.obitech.crundi.Versions
 import mv.obitech.crundi.api.model.FactoryTrigger
 import mv.obitech.crundi.api.model.HookSettings
 import mv.obitech.crundi.api.model.Schedule
-import mv.obitech.crundi.ui.components.ButtonKind
-import mv.obitech.crundi.ui.components.CrundiButton
-import mv.obitech.crundi.ui.components.CrundiChip
-import mv.obitech.crundi.ui.components.CrundiTextField
+import mv.obitech.crundi.ui.ds.DsButton
+import mv.obitech.crundi.ui.ds.DsButtonVariant
+import mv.obitech.crundi.ui.ds.DsCodeBlock
+import mv.obitech.crundi.ui.ds.DsIconButton
+import mv.obitech.crundi.ui.ds.DsNote
+import mv.obitech.crundi.ui.ds.DsOption
+import mv.obitech.crundi.ui.ds.DsReadOnlyField
+import mv.obitech.crundi.ui.ds.DsSegmented
+import mv.obitech.crundi.ui.ds.DsSelect
+import mv.obitech.crundi.ui.ds.DsSmallField
 import mv.obitech.crundi.ui.shell.ShellData
-import mv.obitech.crundi.ui.theme.CrundiColors
-import mv.obitech.crundi.ui.theme.CrundiType
-import mv.obitech.crundi.ui.theme.Dimens
+import mv.obitech.crundi.ui.theme.DsDimens
 
 /**
  * Webhooks, as the web has them since server 1.21.1: a schedule that runs
@@ -87,76 +87,75 @@ object Webhooks {
 
     /** The placeholders a webhook's text may hold (the web's hint, and the server's varsFor). */
     const val PLACEHOLDERS = "{{payload.some.field}} (arrays by index: {{payload.alerts.0.labels.alertname}}), {{headers.name}}, {{query.name}}, {{date}}, {{time}}"
+
+    /** The web's line to try a key trigger with. */
+    fun keyCurl(url: String) = "curl -X POST -H 'Content-Type: application/json' -d '{\"messageId\": \"a1\", \"message\": \"test\"}' '$url'"
+
+    /** The web's line to try a signed trigger with (no timestamp header). */
+    fun signedCurl(url: String, header: String, secret: String) =
+        "body='{\"messageId\": \"a1\", \"message\": \"test\"}'; sig=$(printf '%s' \"\$body\" | openssl dgst -sha256 -hmac '$secret' -hex | sed 's/.* //'); curl -X POST -H 'Content-Type: application/json' -H \"$header: \$sig\" -d \"\$body\" '$url'"
 }
 
-@Composable
-private fun HookNote(t: String) = Text(t, style = CrundiType.Small.copy(fontSize = 12.5.sp, color = CrundiColors.TextMuted))
-
 /**
- * How calls prove who they are from, and what makes a repeat: Key or
- * Signature (with its headers), and the idempotency key template. [label]
- * draws a field's title in the editor's own style.
+ * How calls prove who they are from, and what makes a repeat: Key or Signature (with its headers), and the
+ * idempotency key template. [label] draws a field's title in the screen's own style. A factory trigger
+ * ([trigger]) words it as the web's trigger dialog: Security as a select, the idempotency key's rule in its label.
  */
 @Composable
-fun HookAuthFields(h: HookSettings, onChange: (HookSettings) -> Unit, label: @Composable (String) -> Unit) {
+fun HookAuthFields(h: HookSettings, onChange: (HookSettings) -> Unit, trigger: Boolean = false, label: @Composable (String) -> Unit) {
     label("Security")
-    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        CrundiChip("Key in the URL", !h.signed, { onChange(h.copy(auth = "key")) }, icon = "key")
-        CrundiChip("Signed with a secret", h.signed, { onChange(h.copy(auth = "signature")) }, icon = "lock")
+    if (trigger) DsSelect(
+        if (h.signed) "signature" else "key",
+        listOf(DsOption("key", "A key in the address (or X-Crundi-Key / Bearer header)"), DsOption("signature", "Signed with a secret (HMAC-SHA256)")),
+        { onChange(h.copy(auth = it)) }, Modifier.fillMaxWidth(), label = "Security",
+    ) else {
+        DsSegmented(listOf("Key in the URL", "Signed with a secret"), if (h.signed) 1 else 0, { onChange(h.copy(auth = if (it == 1) "signature" else "key")) }, icons = listOf("key", "lock"))
+        DsNote(if (h.signed) "HMAC-SHA256 of the raw body with the secret, sent as hex (or sha256=hex) in the signature header" else "The key goes in the URL, or in an X-Crundi-Key or Bearer header")
     }
-    HookNote(if (h.signed) "HMAC-SHA256 of the raw body with the secret, sent as hex (or sha256=hex) in the signature header." else "The key goes in the URL, or in an X-Crundi-Key or Bearer header.")
     if (h.signed) {
         label("Signature header")
-        CrundiTextField(h.signatureHeader.orEmpty(), { onChange(h.copy(signatureHeader = it)) }, Modifier.fillMaxWidth(), placeholder = Webhooks.DEFAULT_SIGNATURE_HEADER, mono = true)
+        DsSmallField(h.signatureHeader.orEmpty(), { onChange(h.copy(signatureHeader = it)) }, Modifier.fillMaxWidth(), placeholder = Webhooks.DEFAULT_SIGNATURE_HEADER, mono = true)
         label("Timestamp header (optional)")
-        CrundiTextField(h.timestampHeader.orEmpty(), { onChange(h.copy(timestampHeader = it)) }, Modifier.fillMaxWidth(), placeholder = "X-Grafana-Alerting-Signature-Timestamp", mono = true)
+        DsSmallField(h.timestampHeader.orEmpty(), { onChange(h.copy(timestampHeader = it)) }, Modifier.fillMaxWidth(), placeholder = if (trigger) "None (Grafana: X-Grafana-Alerting-Signature-Timestamp)" else "X-Grafana-Alerting-Signature-Timestamp", mono = true)
     }
-    label("Idempotency key")
-    CrundiTextField(h.idempotency.orEmpty(), { onChange(h.copy(idempotency = it)) }, Modifier.fillMaxWidth(), placeholder = "{{payload.groupKey}}", mono = true)
-    HookNote("A call with a key already seen is not processed again (remembered 30 days).")
-}
-
-/** A read-only value: the URL, the secret. */
-@Composable
-private fun HookValue(text: String) {
-    Text(
-        text, style = CrundiType.Code.copy(fontSize = 12.5.sp, color = CrundiColors.TextPrimary),
-        modifier = Modifier.fillMaxWidth().clip(Dimens.ShapeSm).background(CrundiColors.BgPrimary)
-            .border(Dimens.Hairline, CrundiColors.Border, Dimens.ShapeSm).padding(horizontal = 10.dp, vertical = 8.dp),
-    )
+    label(if (trigger) "Idempotency key: a call with a key already seen is not processed again" else "Idempotency key")
+    DsSmallField(h.idempotency.orEmpty(), { onChange(h.copy(idempotency = it)) }, Modifier.fillMaxWidth(), placeholder = if (trigger) "{{payload.messageId}}" else "{{payload.groupKey}}", mono = true)
+    if (!trigger) DsNote("A call with a key already seen is not processed again (remembered 30 days)")
 }
 
 /**
- * Where to call it and with what: the URL (POST, JSON body), and for a
- * signed one its secret, each hidden until shown, with Copy; then New key or
- * New secret ([onRotate] with "key" or "secret"; the caller confirms).
- * [onCopied] says it was copied.
+ * Where to call it and with what: the address (POST, JSON body), and for a signed one its secret, each hidden
+ * until shown, with Copy; then New key or New secret ([onRotate] with "key" or "secret"; the caller confirms).
+ * [onCopied] says it was copied. A factory trigger ([trigger]) words it as the web's trigger dialog and adds the
+ * curl line to try it with.
  */
 @Composable
-fun HookAddress(url: String, h: HookSettings, label: @Composable (String) -> Unit, onRotate: (String) -> Unit, onCopied: (String) -> Unit = {}) {
+fun HookAddress(url: String, h: HookSettings, label: @Composable (String) -> Unit, onRotate: (String) -> Unit, onCopied: (String) -> Unit = {}, trigger: Boolean = false) {
     val clip = LocalClipboardManager.current
-    var showKey by remember { mutableStateOf(false) }
-    var showSecret by remember { mutableStateOf(false) }
+    var shown by remember { mutableStateOf(false) }
     val hasKey = !h.signed && url.contains("?key=")
-    label("URL (POST, JSON body)")
-    HookValue(if (hasKey && !showKey) Webhooks.maskedUrl(url) else url)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (hasKey) CrundiButton(if (showKey) "Hide key" else "Show key", { showKey = !showKey }, kind = ButtonKind.Ghost, icon = if (showKey) "eye-off" else "eye")
-        CrundiButton("Copy URL", { clip.setText(AnnotatedString(url)); onCopied("URL copied") }, kind = ButtonKind.Ghost, icon = "copy")
-        if (!h.signed) CrundiButton("New key", { onRotate("key") }, kind = ButtonKind.Ghost, icon = "refresh")
-    }
-    if (h.signed) {
-        val secret = h.secret.orEmpty()
-        label("Secret")
-        HookValue(if (showSecret) secret else Webhooks.mask(secret))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            CrundiButton(if (showSecret) "Hide" else "Show", { showSecret = !showSecret }, kind = ButtonKind.Ghost, icon = if (showSecret) "eye-off" else "eye")
-            CrundiButton("Copy secret", { clip.setText(AnnotatedString(secret)); onCopied("Secret copied") }, kind = ButtonKind.Ghost, icon = "copy", enabled = secret.isNotEmpty())
-            CrundiButton("New secret", { onRotate("secret") }, kind = ButtonKind.Ghost, icon = "refresh")
+    val secret = h.secret.orEmpty()
+    Column(verticalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
+        label(if (trigger) "Webhook address (POST, JSON body)" else "URL (POST, JSON body)")
+        DsReadOnlyField(if (hasKey && !shown) Webhooks.maskedUrl(url) else url) {
+            DsIconButton("copy", if (trigger) "Copy" else "Copy URL", { clip.setText(AnnotatedString(url)); onCopied(if (trigger) "Copied" else "URL copied") }, row = true)
+            if (hasKey) DsIconButton(if (shown) "eye-off" else "eye", if (shown) "Hide" else "Show", { shown = !shown }, row = true)
         }
-        val sig = h.signatureHeader.orEmpty().ifEmpty { Webhooks.DEFAULT_SIGNATURE_HEADER }
-        val ts = h.timestampHeader.orEmpty()
-        HookNote("Send the signature in $sig as hex (or sha256=<hex>)" + (if (ts.isNotEmpty()) ", and the time in $ts; sign \"<time>:<body>\"" else "") + ". Grafana: in the webhook contact point set HMAC Signature with this secret" + (if (ts.isNotEmpty()) " and this timestamp header" else "") + ".")
+        if (h.signed) {
+            label(if (trigger) "Secret (sign the raw body with HMAC-SHA256)" else "Secret")
+            DsReadOnlyField(if (shown) secret else Webhooks.mask(secret)) {
+                DsIconButton("copy", if (trigger) "Copy" else "Copy secret", { clip.setText(AnnotatedString(secret)); onCopied(if (trigger) "Copied" else "Secret copied") }, row = true, enabled = secret.isNotEmpty())
+                DsIconButton(if (shown) "eye-off" else "eye", if (shown) "Hide" else "Show", { shown = !shown }, row = true)
+            }
+            val sig = h.signatureHeader.orEmpty().ifEmpty { Webhooks.DEFAULT_SIGNATURE_HEADER }
+            val ts = h.timestampHeader.orEmpty()
+            DsNote("Send the signature in $sig as hex (or sha256=<hex>)" + (if (ts.isNotEmpty()) ", and the time in $ts; sign \"<time>:<body>\"" else "") + ". Grafana: in the webhook contact point set HMAC Signature with this secret" + (if (ts.isNotEmpty()) " and this timestamp header" else "") + ".")
+            if (trigger && ts.isEmpty()) DsCodeBlock(Webhooks.signedCurl(url, sig, if (shown) secret else "<secret>"))
+        } else if (trigger) DsCodeBlock(Webhooks.keyCurl(if (shown || !hasKey) url else url.substringBefore("?key=") + "?key=<key>"))
+        Row(horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
+            if (h.signed) DsButton("New secret", { onRotate("secret") }, variant = DsButtonVariant.Ghost, small = true, icon = "refresh")
+            else DsButton("New key", { onRotate("key") }, variant = DsButtonVariant.Ghost, small = true, icon = "refresh")
+        }
     }
 }
 

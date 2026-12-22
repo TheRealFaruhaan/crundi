@@ -1,5 +1,7 @@
 package mv.obitech.crundi.ui
 
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -9,8 +11,14 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import mv.obitech.crundi.ui.ds.DS_SHEET_DESC
 import mv.obitech.crundi.ui.ds.DsButton
 import mv.obitech.crundi.ui.ds.DsButtonVariant
+import mv.obitech.crundi.ui.ds.DsBottomSheet
+import mv.obitech.crundi.ui.ds.DsDialog
+import mv.obitech.crundi.ui.ds.DsPopover
+import mv.obitech.crundi.ui.ds.DsSheetRow
 import mv.obitech.crundi.ui.ds.DsSheetSurface
+import mv.obitech.crundi.ui.theme.DsDimens
 import mv.obitech.crundi.ui.theme.DsTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -39,6 +47,29 @@ class DsSheetHeadTest {
         if (withAction) {
             val action = compose.onNodeWithText("Dismiss all").getUnclippedBoundsInRoot()
             assertTrue("the action stands on the title's line", action.top <= title.bottom && action.bottom >= title.top)
+        }
+    }
+
+    /** F180: a dialog or a popover that is a sheet on the phone starts its body where the title starts, as the rows' sheets do. */
+    @Config(qualifiers = "w390dp-h844dp")
+    @Test fun aFormsBodyStartsUnderItsTitle() {
+        val which = androidx.compose.runtime.mutableStateOf("dialog")
+        compose.setContent {
+            DsTheme {
+                val body: @androidx.compose.runtime.Composable () -> Unit = { androidx.compose.material3.Text("Body", Modifier.padding(horizontal = DsDimens.S2)) }
+                when (which.value) {
+                    "dialog" -> DsDialog({}, "Title", phone = true) { body() }
+                    "popover" -> DsPopover(true, {}, "Title", note = "Note") { body() }
+                    else -> DsBottomSheet({}, title = "Title") { DsSheetRow(null, "Body", {}) }
+                }
+            }
+        }
+        for (w in listOf("dialog", "popover", "rows")) {
+            compose.runOnIdle { which.value = w }
+            compose.waitForIdle()
+            val title = compose.onNodeWithText("Title").getUnclippedBoundsInRoot().left
+            assertEquals(w, title.value, compose.onNodeWithText("Body", useUnmergedTree = true).getUnclippedBoundsInRoot().left.value, 0.5f)
+            if (w == "popover") assertEquals(title.value, compose.onNodeWithText("Note").getUnclippedBoundsInRoot().left.value, 0.5f)
         }
     }
 

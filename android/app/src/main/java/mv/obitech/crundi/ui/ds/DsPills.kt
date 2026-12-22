@@ -15,8 +15,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
@@ -45,6 +48,11 @@ import mv.obitech.crundi.ui.theme.DsType
  * radius 6, --t2 on --bg3. `mono` writes it in Geist Mono with tabular
  * figures, for numbers and ids. It does nothing when touched: a pill that
  * opens a choice is DsSelectPill.
+ *
+ * The still pills with an edge (the web's ds-pill--edge, --off, --dash; build spec 7a, 1.2): `edge` puts it on
+ * --bg2 with a --line-2 hairline in --t1 (with `branch`, a --line hairline in --t2: the pill names a branch);
+ * `off` is a dashed --line-2 edge with no fill, in --t3 (a step not taken); `dashed` is a dashed accent edge at
+ * 40% (a factory's departments). `icon` is a 12 icon 6 before the words.
  */
 @Composable
 fun DsPill(
@@ -57,19 +65,72 @@ fun DsPill(
     height: androidx.compose.ui.unit.Dp = DsDimens.HPill,
     /** A dot before the words, 4 from them. */
     lead: (@Composable () -> Unit)? = null,
+    edge: Boolean = false,
+    branch: Boolean = false,
+    off: Boolean = false,
+    dashed: Boolean = false,
+    icon: String? = null,
+    /** The pill's remove (the web's ds-pill__x): a 12 x in a 16 box at its end, 4 into the padding, 44 to touch. */
+    onRemove: (() -> Unit)? = null,
+    removeLabel: String = "Remove",
 ) {
-    val style = (if (mono) DsType.Pill.merge(DsType.Figures) else DsType.Pill).copy(color = color)
+    val edged = edge || off || dashed
+    val ink = when {
+        off -> DsColors.T3
+        edge && branch -> DsColors.T2
+        edged -> DsColors.T1
+        else -> color
+    }
+    val back = when {
+        off -> Color.Transparent
+        edged -> DsColors.Bg2
+        else -> fill
+    }
+    val style = (if (mono) DsType.Pill.merge(DsType.Figures) else DsType.Pill).copy(color = ink)
     Row(
         modifier
             .heightIn(min = height)
-            .background(fill, DsDimens.ShapePill)
-            .padding(horizontal = DsDimens.PillPadH),
+            .background(back, DsDimens.ShapePill)
+            .then(
+                when {
+                    off -> Modifier.dsDashedEdge(DsColors.Line2, DsDimens.RPill)
+                    dashed -> Modifier.dsDashedEdge(DsColors.Accent.copy(alpha = DsPlanningDimens.PillDashAlpha), DsDimens.RPill)
+                    edge -> Modifier.border(DsDimens.Hairline, if (branch) DsColors.Line else DsColors.Line2, DsDimens.ShapePill)
+                    else -> Modifier
+                },
+            )
+            .padding(horizontal = (if (edged) DsDimens.Hairline else androidx.compose.ui.unit.Dp(0f)) + DsDimens.PillPadH),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(DsDimens.ChipDotGap, Alignment.CenterHorizontally),
+        horizontalArrangement = Arrangement.spacedBy(if (icon != null) DsPlanningDimens.PillIconGap else DsDimens.ChipDotGap, Alignment.CenterHorizontally),
     ) {
         lead?.invoke()
+        if (icon != null) DsIcon(icon, size = DsPlanningDimens.PillIcon, tint = ink)
         Text(text, style = style, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+        if (onRemove != null) Box(
+            Modifier.offset(x = DsPlanningDimens.PillXPull).size(DsPlanningDimens.PillX)
+                .clip(androidx.compose.foundation.shape.RoundedCornerShape(DsDimens.RKbd))
+                .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = removeLabel, onClick = onRemove)
+                .semantics { contentDescription = "$removeLabel $text" },
+            contentAlignment = Alignment.Center,
+        ) { DsIcon("x", size = DsPlanningDimens.PillIcon, tint = DsColors.T3) }
     }
+}
+
+/**
+ * A 1 wide dashed edge round a rounded rectangle of `radius`, drawn on the bounds' inside (as a CSS border is):
+ * 3 on, 2 off.
+ */
+internal fun Modifier.dsDashedEdge(colour: Color, radius: androidx.compose.ui.unit.Dp): Modifier = drawWithContent {
+    drawContent()
+    val w = DsDimens.Hairline.toPx()
+    val r = radius.toPx() - w / 2
+    drawRoundRect(
+        color = colour,
+        topLeft = Offset(w / 2, w / 2),
+        size = androidx.compose.ui.geometry.Size(size.width - w, size.height - w),
+        cornerRadius = androidx.compose.ui.geometry.CornerRadius(r.coerceAtLeast(0f)),
+        style = androidx.compose.ui.graphics.drawscope.Stroke(width = w, pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(DsPlanningDimens.PillDash.toPx(), DsPlanningDimens.PillDashGap.toPx()))),
+    )
 }
 
 /**
@@ -136,11 +197,22 @@ fun DsSegmented(
     itemSource: (Int) -> MutableInteractionSource? = { null },
     /** A count after each item's word, mono --t3 (a native widget's tabs), or null for none. */
     counts: List<String?> = emptyList(),
+    /** A 13 icon 6 before each item's word (the web's ds-seg__ic: Tree and Canvas), or null for none. */
+    icons: List<String?> = emptyList(),
+    /**
+     * The items share the control's width (the web's ds-seg--full; the run screen's Live / Detail on the phone).
+     * Give the control its width in [modifier].
+     */
+    fill: Boolean = false,
+    /** Only the icons show (a narrow toolbar's Board | List, a 447-wide panel's Tree | Canvas); each item's word is its spoken label. */
+    iconOnly: Boolean = false,
 ) {
     val able = dsEnabled(enabled)
+    // The planning screens' kind (an icon, or the full width) is 32 high at 13 on the phone.
+    val tall = (fill || icons.any { it != null }) && dsPhone()
     DsSegTrack(modifier.selectableGroup(), enabled) {
         options.forEachIndexed { i, text ->
-            DsSegItem(text, on = i == selected, able = able, source = itemSource(i), count = counts.getOrNull(i)) { src ->
+            DsSegItem(text, on = i == selected, able = able, source = itemSource(i), count = counts.getOrNull(i), icon = icons.getOrNull(i), tall = tall, iconOnly = iconOnly && icons.getOrNull(i) != null, modifier = if (fill) Modifier.weight(1f) else Modifier) { src ->
                 selectable(selected = i == selected, interactionSource = src, indication = null, enabled = able, role = Role.RadioButton, onClick = { if (able) onSelect(i) })
             }
         }
@@ -187,26 +259,42 @@ private fun DsSegTrack(modifier: Modifier, enabled: Boolean, content: @Composabl
     )
 }
 
-/** One item: 24 high, radius 6, 12 in --t2; on, it sits on --bg3 in --t1. `touch` makes it selectable or toggleable. */
+/**
+ * One item: 24 high, radius 6, 12 in --t2; on, it sits on --bg3 in --t1. `touch` makes it selectable or
+ * toggleable. With an icon or a count (the planning screens' segmented, build spec 7a 1.2) it is 32 high at 13 on
+ * the phone, the icon 13 and 6 before the word, the count 6 after it.
+ */
 @Composable
-private fun DsSegItem(text: String, on: Boolean, able: Boolean, source: MutableInteractionSource?, count: String? = null, touch: Modifier.(MutableInteractionSource) -> Modifier) {
+private fun DsSegItem(text: String, on: Boolean, able: Boolean, source: MutableInteractionSource?, count: String? = null, icon: String? = null, tall: Boolean = false, iconOnly: Boolean = false, modifier: Modifier = Modifier, touch: Modifier.(MutableInteractionSource) -> Modifier) {
     val src = dsSource(source)
     val pressed by src.collectIsPressedAsState()
     val focused by src.collectIsFocusedAsState()
     val down = pressed && able
+    val big = tall
+    val ink = dsColor(if (on) DsColors.T1 else DsColors.T2)
     Box(
-        Modifier
+        modifier
             .dsFocusRing(focused && able, DsDimens.ShapePill)
-            .heightIn(min = DsDimens.HPill)
+            .heightIn(min = if (big) DsPlanningDimens.SegItemHPhone else DsDimens.HPill)
             .background(dsColor(if (on) DsColors.Selected else if (down) DsColors.Pressed else Color.Transparent), DsDimens.ShapePill)
             .touch(src)
             .padding(horizontal = DsDimens.SegItemPadH),
         contentAlignment = Alignment.Center,
     ) {
         // Pressed, an item takes the fill and keeps its text's colour.
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.TabGap)) {
-            Text(text, style = DsType.Pill.copy(color = dsColor(if (on) DsColors.T1 else DsColors.T2)), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-            if (count != null) DsCount(count)
+        if (iconOnly && icon != null) {
+            DsIcon(icon, size = DsPlanningDimens.SegIcon, tint = ink, modifier = Modifier.semantics { contentDescription = text })
+        } else if (icon == null && !big) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.TabGap)) {
+                Text(text, style = DsType.Pill.copy(color = ink), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                if (count != null) DsCount(count)
+            }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsPlanningDimens.SegIconGap)) {
+                if (icon != null) DsIcon(icon, size = DsPlanningDimens.SegIcon, tint = ink)
+                Text(text, style = DsType.Pill.copy(color = ink, fontSize = if (big) DsPlanningDimens.SegTextPhone else DsType.Pill.fontSize), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                if (count != null) DsCount(count)
+            }
         }
     }
 }
@@ -343,5 +431,85 @@ fun DsPlanPill(
     ) {
         Box(Modifier.size(DsDimens.Dot).background(dsPlanColor(status), CircleShape))
         Text(status.word, style = DsType.Pill.copy(color = dsColor(if (down) DsColors.T1 else DsColors.T2)), maxLines = 1, softWrap = false)
+    }
+}
+
+/**
+ * A mono tag that is not a key (the web's ds-tag; build spec 7a 1.2): "max 3", "2 / 3". Mono 11 / 500 in --t2,
+ * padding 2 4, radius 4, a --line-2 hairline, no foot (a key is DsKeycap).
+ */
+@Composable
+fun DsTag(text: String, modifier: Modifier = Modifier, color: Color = DsColors.T2) {
+    Box(
+        modifier
+            .border(DsDimens.Hairline, DsColors.Line2, DsPlanningDimens.TagShape)
+            .padding(DsDimens.Hairline)
+            .padding(horizontal = DsPlanningDimens.TagPadH, vertical = DsPlanningDimens.TagPadV),
+        contentAlignment = Alignment.Center,
+    ) {
+        // In a box as high as its line, 11, as CSS's line-height 1 sets it (the platform's own line is the font's
+        // height): 1 + 2 + 11 + 2 + 1, as DsKeycap does.
+        val line = with(androidx.compose.ui.platform.LocalDensity.current) { DsPlanningDimens.TagText.toDp() }
+        Text(
+            text,
+            style = DsType.MonoSmall.copy(color = color, fontSize = DsPlanningDimens.TagText, lineHeight = DsPlanningDimens.TagText),
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.height(line).wrapContentHeight(Alignment.CenterVertically, unbounded = true),
+        )
+    }
+}
+
+/** An issues pill's words for a count: "1 error", "2 errors"; "1 warning", "3 warnings". */
+fun dsIssueWord(n: Int, bad: Boolean): String = if (bad) (if (n == 1) "error" else "errors") else (if (n == 1) "warning" else "warnings")
+
+/**
+ * The issues pill (the web's ds-issues; build spec 7a 1.2): a button 28 high, padding 0 8, radius 8, a --line-2
+ * hairline, no fill, 12. Inside, up to two groups 8 apart: a 13 alert-circle, the mono count and "errors" in --bad;
+ * a 13 alert-triangle, the count and "warnings" in --warn, 4 apart. A group with 0 is left out, and with both 0
+ * nothing is drawn. Pressed, it takes the --bg3 fill.
+ */
+@Composable
+fun DsIssuesPill(
+    errors: Int,
+    warnings: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    interactionSource: MutableInteractionSource? = null,
+) {
+    if (errors <= 0 && warnings <= 0) return
+    val src = dsSource(interactionSource)
+    val pressed by src.collectIsPressedAsState()
+    val focused by src.collectIsFocusedAsState()
+    val able = dsEnabled(enabled)
+    val said = listOfNotNull(
+        if (errors > 0) "$errors ${dsIssueWord(errors, true)}" else null,
+        if (warnings > 0) "$warnings ${dsIssueWord(warnings, false)}" else null,
+    ).joinToString(", ")
+    Row(
+        modifier
+            .alpha(dsFade(enabled))
+            .dsFocusRing(focused && able, DsDimens.ShapeCtl)
+            .heightIn(min = DsPlanningDimens.IssuesH)
+            .background(dsColor(if (pressed && able) DsColors.Pressed else Color.Transparent), DsDimens.ShapeCtl)
+            .border(DsDimens.Hairline, DsColors.Line2, DsDimens.ShapeCtl)
+            .clickable(interactionSource = src, indication = null, enabled = able, role = Role.Button, onClick = dsGuard(able, onClick))
+            .clearAndSetSemantics { contentDescription = said; role = Role.Button; if (!able) disabled(); onClick { if (able) onClick(); able } }
+            .padding(horizontal = DsDimens.Hairline + DsPlanningDimens.IssuesPadH),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(DsPlanningDimens.IssuesGroupGap),
+    ) {
+        if (errors > 0) IssueGroup("alert-circle", errors, dsIssueWord(errors, true), DsColors.Bad)
+        if (warnings > 0) IssueGroup("alert-triangle", warnings, dsIssueWord(warnings, false), DsColors.Warn)
+    }
+}
+
+@Composable
+private fun IssueGroup(icon: String, n: Int, word: String, colour: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsPlanningDimens.IssuesPartGap)) {
+        DsIcon(icon, size = DsPlanningDimens.IssuesIcon, tint = colour)
+        Text(n.toString(), style = DsType.Pill.merge(DsType.Figures).copy(fontFamily = DsType.Mono, color = colour), maxLines = 1, softWrap = false)
+        Text(word, style = DsType.Pill.copy(color = colour), maxLines = 1, softWrap = false)
     }
 }

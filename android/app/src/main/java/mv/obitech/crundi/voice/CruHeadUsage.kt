@@ -39,9 +39,8 @@ import mv.obitech.crundi.ui.theme.DsDimens
  * header as two thin bars, and the state shows as a glow behind the header. Both are still between changes.
  */
 object CruHeadUsage {
-    /** A bar's length: 64, 56 at phone width. */
-    val BarW: Dp = 64.dp
-    val BarWPhone: Dp = 56.dp
+    /** A bar's length: phone width's 56, the one form that has the bars. */
+    val BarW: Dp = 56.dp
     val BarH: Dp = 3.dp
     val BarR: Dp = 1.5.dp
     /** Between the two bars. */
@@ -76,10 +75,11 @@ object CruHeadUsage {
 /**
  * The usage in the header: the week's bar on top, the five hours' under it, the rings' segments, colours and pace
  * tick straightened (CruRings). A tap opens the usage sheet as the rings' does; its touch target is 48 high.
+ * Only where the top bar's meters are not on screen (owner, 22 Dec): the phone's full screen, the bubble and the
+ * side-key overlay; docked and floating Cru leave them out.
  */
 @Composable
-fun CruUsageBars(rings: CruRings.Model, phone: Boolean, onClick: (() -> Unit)?, modifier: Modifier = Modifier) {
-    val w = if (phone) CruHeadUsage.BarWPhone else CruHeadUsage.BarW
+fun CruUsageBars(rings: CruRings.Model, onClick: (() -> Unit)?, modifier: Modifier = Modifier) {
     Box(
         modifier.fillMaxHeight()
             .semantics { contentDescription = "Usage. " + rings.label }
@@ -87,7 +87,7 @@ fun CruUsageBars(rings: CruRings.Model, phone: Boolean, onClick: (() -> Unit)?, 
             .padding(horizontal = DsDimens.S1),
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.size(w, CruHeadUsage.DrawH).testTag("cru-usage-bars")) {
+        Canvas(Modifier.size(CruHeadUsage.BarW, CruHeadUsage.DrawH).testTag("cru-usage-bars")) {
             val over = ((CruHeadUsage.TickH - CruHeadUsage.BarH) / 2).toPx()
             bar(rings.week, over)
             bar(rings.five, over + (CruHeadUsage.BarH + CruHeadUsage.BarGap).toPx())

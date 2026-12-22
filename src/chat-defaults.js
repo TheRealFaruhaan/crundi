@@ -46,8 +46,8 @@ export function normalAutocompact(v) {
 }
 
 /**
- * The launch flag for an auto-compact choice, or [] for none. Unused for launches since phase 4 (2.3);
- * kept for the tests and anything that still wants the flag's shape (phase 7's factory employees).
+ * The launch flag for an auto-compact choice, or [] for none. Unused for chat launches since phase 4 (2.3);
+ * a factory employee given its own size launches with it (phase 7a, claude-ui create's launchAutocompact).
  */
 export function autocompactArgs(v) {
   const a = normalAutocompact(v);

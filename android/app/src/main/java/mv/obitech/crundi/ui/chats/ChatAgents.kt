@@ -220,7 +220,7 @@ internal fun ChatAgentView(a: ChatAgent?, chatId: String, open: Set<String>, act
             DsButton(if (a?.kind == ChatAgentsList.TASK) "Commands" else "Agents", onBack, icon = "chevron-left", variant = DsButtonVariant.Ghost, small = true)
         }
         if (a == null) {
-            Text("This agent has gone.", style = DsType.Desc, modifier = Modifier.padding(DsDimens.S2))
+            Text("This agent has gone.", style = DsType.Desc, modifier = Modifier.padding(horizontal = DsDimens.SheetRowPadH, vertical = DsDimens.S2))
             return@DsBottomSheet
         }
         val line = listOfNotNull(
@@ -230,7 +230,7 @@ internal fun ChatAgentView(a: ChatAgent?, chatId: String, open: Set<String>, act
             ChatAgentsList.tokens(a).takeIf { it > 0 }?.let { DsTokens.words(it) + " tokens" },
         ).joinToString(" · ")
         Text(line, style = DsType.Meta.copy(color = DsColors.T2), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = DsDimens.SheetRowPadH, vertical = DsDimens.S1))
-        LazyColumn(Modifier.heightIn(max = DsDimens.ChatSheetListMaxH).padding(DsDimens.S2), verticalArrangement = Arrangement.spacedBy(DsDimens.S3)) {
+        LazyColumn(Modifier.heightIn(max = DsDimens.ChatSheetListMaxH).padding(horizontal = DsDimens.SheetRowPadH, vertical = DsDimens.S2), verticalArrangement = Arrangement.spacedBy(DsDimens.S3)) {
             if (a.prompt.isNotEmpty()) item(key = "prompt") { ChatEntryView(ChatEntry("prompt", "user", text = truncate(a.prompt, 1200)), chatId, open, actions) }
             items(a.messages, key = { "ag-" + it.id }) { e -> ChatEntryView(e, chatId, open, actions) }
             if (a.summary.isNotEmpty()) item(key = "summary") { ChatEntryView(ChatEntry("summary", "assistant-text", text = a.summary), chatId, open, actions) }

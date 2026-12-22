@@ -140,6 +140,8 @@ object DsDimens {
     val SheetGrabW = 36.dp
     val SheetGrabH = 4.dp
     val SheetRowPadH = 12.dp
+    /** What a body padded for a dialog or a popover (S2) takes more at each side in a sheet, to start under the title. */
+    val SheetFormPadH = SheetRowPadH - S2
     val SheetRowGap = 12.dp
     /** A sheet is 16 with 8 of padding. */
     val RSheetRow = 8.dp
@@ -163,6 +165,8 @@ object DsDimens {
     val RowHPhone = HRow
     /** At most this wide, the screen is a phone: rows are RowHPhone high (the web's 640 px). */
     val PhoneMaxWidth = 640.dp
+    /** An empty state's words, at most this wide (DsEmpty). */
+    val EmptyMaxW = 320.dp
     val RowPadH = 8.dp
     val RowGap = 8.dp
     // Status dot.

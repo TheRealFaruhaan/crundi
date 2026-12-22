@@ -120,3 +120,17 @@ export const WIDGETS_CSS = readFileSync(join(here, 'design-system', 'widgets.css
  * main page and the compact chat page carry it right after WIDGETS_CSS.
  */
 export const WIDGET_NATIVE_CSS = readFileSync(join(here, 'design-system', 'widget-native.css'), 'utf8').replace(/\r\n/g, '\n');
+
+/**
+ * The Kanban's stylesheet (src/design-system/kanban.css: kan-… classes, docs/build/redesign-7a.md D8), as it is on disk
+ * with Unix line endings. Only the main page carries it (the Kanban tab and its workbench panel), after WIDGET_NATIVE_CSS.
+ */
+export const KANBAN_CSS = readFileSync(join(here, 'design-system', 'kanban.css'), 'utf8').replace(/\r\n/g, '\n');
+
+/**
+ * The Factory screens' stylesheet (src/design-system/factory.css: fac-… classes, docs/build/redesign-7a.md D8), as it is
+ * on disk with Unix line endings: the Factories tab's list and forms, the Factory panel, the run view's chat column, and
+ * the factory's cards (app/vendor/crundi-factory-cards.js). The main page carries it after KANBAN_CSS; the compact chat
+ * page carries it too, for the cards under a Director's transcript.
+ */
+export const FACTORY_CSS = readFileSync(join(here, 'design-system', 'factory.css'), 'utf8').replace(/\r\n/g, '\n');

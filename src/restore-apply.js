@@ -1,8 +1,8 @@
 /**
  * restore-apply.js — finish a restore at startup, before anything loads.
  *
- * backup.js downloads and decrypts a backup into <appDir>/.restore-staging and
- * marks it READY. The running server cannot swap its own files safely (its
+ * backup.js downloads and decrypts a backup into <appDir>/.restore-staging
+ * (a dev instance: beside its own data, paths.js restoreHome) and marks it READY. The running server cannot swap its own files safely (its
  * stores hold them in memory and save them again on the way out), so the swap
  * happens here, first thing on the next start: index.js imports this module
  * before config.js reads the .env.
@@ -20,7 +20,7 @@ import { existsSync, readFileSync, writeFileSync, readdirSync, renameSync, cpSyn
 import { join, dirname } from 'node:path';
 import { homedir } from 'node:os';
 import dotenv from 'dotenv';
-import { defaultAppDir, resolveEnvPath } from './paths.js';
+import { defaultAppDir, resolveEnvPath, restoreHome } from './paths.js';
 
 const KEEP_SAFETY_COPIES = 3;
 
@@ -35,22 +35,23 @@ function move(from, to) {
 }
 
 export function applyStagedRestore({ appDir = defaultAppDir(), log = console.log } = {}) {
-  const stage = join(appDir, '.restore-staging');
-  const ready = join(stage, 'READY');
-  if (!existsSync(ready)) return null;
-  let info = {};
-  try { info = JSON.parse(readFileSync(ready, 'utf-8')); } catch { /* still apply */ }
-
   const envPath = resolveEnvPath(appDir);
   // The data dir as this install has it, not as the backed-up machine had it.
   let dataDirSetting = '';
   if (existsSync(envPath)) {
     try { dataDirSetting = dotenv.parse(readFileSync(envPath)).DATA_DIR || ''; } catch { /* ignore */ }
   }
+  const home = restoreHome(appDir, process.env.DATA_DIR || dataDirSetting);   // a dev instance's own folder, never the installed server's
+  const stage = join(home, '.restore-staging');
+  const ready = join(stage, 'READY');
+  if (!existsSync(ready)) return null;
+  let info = {};
+  try { info = JSON.parse(readFileSync(ready, 'utf-8')); } catch { /* still apply */ }
+
   const dataDir = process.env.DATA_DIR || dataDirSetting || join(appDir, 'data');
 
   const when = new Date().toISOString().replace(/[:.]/g, '-');
-  const safety = join(appDir, 'pre-restore-' + when);
+  const safety = join(home, 'pre-restore-' + when);
   mkdirSync(safety, { recursive: true });
   let replaced = 0, transcripts = 0, skills = 0;
 
@@ -60,7 +61,8 @@ export function applyStagedRestore({ appDir = defaultAppDir(), log = console.log
   if (existsSync(stagedEnv)) {
     if (existsSync(envPath)) move(envPath, join(safety, '.env'));
     let text = readFileSync(stagedEnv, 'utf-8');
-    if (/^DATA_DIR=.*$/m.test(text)) text = text.replace(/^DATA_DIR=.*$/m, 'DATA_DIR=' + dataDirSetting);
+    if (/^DATA_DIR=.*$/m.test(text)) text = text.replace(/^DATA_DIR=.*$/m, () => 'DATA_DIR=' + dataDirSetting);
+    else if (dataDirSetting) text = text.replace(/\n*$/, '\n') + 'DATA_DIR=' + dataDirSetting + '\n';   // or the next start would use another folder
     mkdirSync(dirname(envPath), { recursive: true });
     writeFileSync(envPath, text, { mode: 0o600 });
     replaced++;
@@ -109,15 +111,15 @@ export function applyStagedRestore({ appDir = defaultAppDir(), log = console.log
 
   // Only the newest few safety copies are kept.
   try {
-    const olds = readdirSync(appDir).filter(n => n.startsWith('pre-restore-')).sort().reverse();
-    for (const n of olds.slice(KEEP_SAFETY_COPIES)) rmSync(join(appDir, n), { recursive: true, force: true });
+    const olds = readdirSync(home).filter(n => n.startsWith('pre-restore-')).sort().reverse();
+    for (const n of olds.slice(KEEP_SAFETY_COPIES)) rmSync(join(home, n), { recursive: true, force: true });
   } catch { /* ignore */ }
 
   const result = {
     at: Date.now(), key: info.key || '', backupCreatedAt: info.manifest?.createdAt || '',
     fromHost: info.manifest?.host || '', replaced, transcripts, skills, safetyCopy: safety,
   };
-  try { writeFileSync(join(appDir, 'restore-result.json'), JSON.stringify(result, null, 2), { mode: 0o600 }); } catch { /* ignore */ }
+  try { writeFileSync(join(home, 'restore-result.json'), JSON.stringify(result, null, 2), { mode: 0o600 }); } catch { /* ignore */ }
   log(`[restore] Restored the backup made ${result.backupCreatedAt || '(unknown time)'} on ${result.fromHost || 'another machine'}: ${replaced} item(s) replaced, ${transcripts} transcript(s) and ${skills} skill(s) added. The previous files are in ${safety}`);
   return result;
 }

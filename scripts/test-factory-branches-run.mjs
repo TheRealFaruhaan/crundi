@@ -52,7 +52,7 @@ process.env.FACTORY_WORKTREES_DIR = join(base, 'worktrees');
 const { createFactoryRunner } = await import('../src/factory-runner.js');
 const J = await import('../src/factory-journal.js');
 const Store = await import('../src/factory-store.js');
-const { standard, branched, fakeTeam } = await import('./factory-fixtures.mjs');
+const { standard, branched, finishOnward, fakeTeam } = await import('./factory-fixtures.mjs');
 
 let failed = 0;
 const ok = (c, l) => { console.log((c ? 'PASS  ' : 'FAIL  ') + l); if (!c) failed++; };
@@ -235,9 +235,9 @@ function replayEqualsLive(W, label) {
 }
 
 /** Every note reached the one it was for: once, or again only as part of a step a kill interrupted. */
-function notesDelivered(W, label) {
+function notesDelivered(W, label, notes = NOTES) {
   const missing = [], twice = [];
-  for (const [who, text] of NOTES) {
+  for (const [who, text] of notes) {
     const got = W.told.filter(t => t.who === who && t.text.includes(text));
     if (!got.length) missing.push(text);
     if (got.filter(t => !t.text.startsWith('[Factory] You were interrupted')).length > 1) twice.push(text);
@@ -703,7 +703,194 @@ async function oldRun() {
   ok(!whole.branchy && !killed.branchy, 'old run: and nothing of branches appears in it');
 }
 
-// Each scenario is its own server on its own folder, so they run side by side.
+// ─── A department's Finish leading on (docs/build/redesign-7a.md, 2.1; K1-K7, P1, R1) ───
+//
+// finishOnward(): the Director sends Web; Web lead sends Shell and Panels;
+// Shell comes back first, then Panels; Web lead finishes, on to Web tester;
+// Approved? no (with a note) sends Web lead a round 2, which sends Shell
+// again; Shell comes back; Web lead finishes again; Approved? yes; Web
+// returns to the Director, who finishes.
+const FO_NOTES = [['weblead', 'The header overlaps']];
+const FO_GATES = ['lead:start', 'lead:Shell1', 'lead:Panels1', 'lead:round2', 'lead:Shell2', 'dir:start', 'dir:Web1', 'tester:go'];
+function foBrains(W, epoch) {
+  const alive = () => W.epoch === epoch;
+  const worker = (key) => async (msg) => {
+    if (!msg.includes('call factory_handoff')) return null;
+    await W.gate(key);
+    if (!alive()) return null;
+    writeFileSync(join(workIn(msg), key + '.txt'), key + ' ' + (/Fix the header/.test(msg) ? 2 : 1) + '\n');
+    return { payload: { summary: key + ' done' } };
+  };
+  return {
+    manager: async (msg) => {
+      if (!msg.includes('call factory_handoff')) return null;
+      const s = branchStates(msg);
+      const [b, round] = cameBack(msg);
+      await W.gate('dir:' + (b ? b + round : 'start'));
+      if (!alive()) return null;
+      if (s.Web === 'not sent yet') return { payload: { summary: 'Web first', send: [{ branch: 'Web', message: 'Build the shell' }] } };
+      return { payload: { summary: 'Shipped', finish: true } };
+    },
+    weblead: async (msg, session) => {
+      if (!msg.includes('call factory_handoff')) return null;
+      const s = branchStates(msg);
+      const [b, round] = cameBack(msg);
+      const dr = (msg.match(/Your department is sent back for round (\d+)/) || [])[1];
+      await W.gate('lead:' + (b ? b + round : dr ? 'round' + dr : 'start'));
+      if (!alive() || !session.alive) return null;
+      if (s.Shell === 'not sent yet' && s.Panels === 'not sent yet') return { payload: { summary: 'Split', send: ['Shell', 'Panels'] } };
+      if (dr && !b) return { payload: { summary: 'Round ' + dr, send: [{ branch: 'Shell', message: 'Fix the header' }] } };
+      if (Object.values(s).includes('out now') || moreWaiting(msg)) return { payload: { summary: 'Noted ' + b + ' ' + round } };
+      return { payload: { summary: `Web shell round ${b === 'Shell' ? round : 1} done`, finish: true } };
+    },
+    shelldev: worker('shelldev'), webreviewer: worker('webreviewer'), paneldev: worker('paneldev'),
+    webtester: async (msg) => {
+      if (!msg.includes('call factory_handoff')) return null;
+      await W.gate('webtester');
+      await W.gate('tester:go');
+      if (!alive()) return null;
+      const two = /Web shell round 2 done/.test(msg);
+      writeFileSync(join(workIn(msg), 'tested.txt'), two ? 'round 2\n' : 'round 1\n');
+      return two ? { payload: { summary: 'Approved', answers: { dOk: 'yes' } } } : { payload: { summary: 'Broken', answers: { dOk: 'no' }, notes: { eOkNo: FO_NOTES[0][1] } } };
+    },
+  };
+}
+const foWorld = (name, open = FO_GATES) => world(name, { factory: finishOnward, people: foBrains, open });
+async function foDrive(W) {
+  const started = (...who) => who.every(x => W.team.of(x).some(s => s.msgs.length));
+  await until(W, () => by(W, 'weblead').length >= 1 && (by(W, 'shelldev').length || started('shelldev')) && (by(W, 'paneldev').length || started('paneldev')));
+  if (W.halted) return;
+  W.release('shelldev', 'webreviewer'); await until(W, () => by(W, 'weblead').length >= 2);   // Shell back first
+  if (W.halted) return;
+  W.release('paneldev'); await until(W, () => by(W, 'weblead').length >= 3 && (by(W, 'webtester').length || started('webtester')));   // Panels back, the Finish on to Web tester
+  if (W.halted) return;
+  W.release('webtester'); await until(W, () => status(W) === 'finishing');
+  if (!W.halted) await sleep(60);
+}
+function foSignature(W) {
+  const s = stateOf(W);
+  return sorted({ base: signature(W), deptRounds: s.deptRounds || null, deptDone: s.deptDone || null,
+    dept: s.history.filter(h => h.type === 'dept-finish' || h.type === 'dept-round').map(h => h.type + ':' + h.nodeId + '#' + h.round + (h.to ? '>' + h.to : '')),
+    limits: s.edgeCounts.eOkNo || 0 });
+}
+let foGolden = '';
+async function foExample() {
+  const W = foWorld('fo-golden');
+  boot(W);
+  const st = await W.r.startRun({ project: 'fo-golden', factoryId: 'x', task: 'Build the web shell' });
+  ok(st.ok, 'finish onward: the example run starts' + (st.ok ? '' : ': ' + st.error));
+  W.runId = st.run.id;
+  await foDrive(W);
+  const s = stateOf(W);
+  ok(status(W) === 'finishing' && s.outcome.summary === 'Shipped', 'finish onward: the example runs to the Director\'s Finish');
+  ok(by(W, 'weblead').join('|') === 'Split|Noted Shell 1|Web shell round 1 done|Round 2|Web shell round 2 done' && by(W, 'webtester').join('|') === 'Broken|Approved' && by(W, 'manager').join('|') === 'Web first|Shipped',
+    'finish onward: Web lead finishes round 1 on to Web tester, is sent back for round 2, finishes again; the tester approves the second' + ` (${by(W, 'weblead').join('|')})`);
+  ok(s.deptRounds.weblead === 2 && !(s.deptDone && s.deptDone.weblead) && s.history.filter(h => h.type === 'dept-finish' && h.nodeId === 'weblead').map(h => h.round).join(',') === '1,2' && s.branchRounds['weblead|shell'] === 2 && s.branchRounds['weblead|panels'] === 1,
+    'finish onward: two department rounds, each Finish in the history; once Web is home its Finish is behind it (deptDone cleared, UAT WC-18); Shell went out twice, Panels once');
+  const leadMsgs = W.team.of('weblead')[0].msgs;
+  ok(leadMsgs.some(m => /Your department is sent back for round 2/.test(m) && /The header overlaps/.test(m)), 'finish onward: Web lead is told of its round 2 with the tester\'s note');
+  ok(W.team.of('weblead')[0].results.some(x => x.ok && /goes on to Web tester/.test(x.message)), 'finish onward: and its Finish is answered "goes on to Web tester"');
+  ok(text(join(W.r.getRun(W.runId).worktree, 'tested.txt')) === 'round 2\n' && /^shelldev /.test(text(join(W.r.getRun(W.runId).worktree, 'shelldev.txt'))), 'finish onward: everyone\'s work of the last round is in the run\'s worktree');
+  replayEqualsLive(W, 'finish onward');
+  deliveredOnce(W, 'finish onward');
+  notesDelivered(W, 'finish onward', FO_NOTES);
+  foGolden = foSignature(W);
+  W.r.dispose();
+}
+const FO_POINTS = [
+  ['K1 the Web lead\'s onward Finish', { haltAfter: (ev) => ev.type === 'handoff' && ev.by === 'weblead' && !!ev.payload.finish && /round 1/.test(ev.payload.summary) }],
+  ['K2 Web tester mid-turn', { closed: ['tester:go'], killWhen: (W) => W.told.some(t => t.who === 'webtester') }],
+  ['K3 Web tester\'s handoff', { haltAfter: (ev) => ev.type === 'handoff' && ev.by === 'webtester' && ev.payload.answers && ev.payload.answers.dOk === 'yes' }],
+  ['K4 Approved? no into Web lead', { haltAfter: (ev) => ev.type === 'handoff' && ev.by === 'webtester' && ev.payload.answers && ev.payload.answers.dOk === 'no',
+    after: async (W) => { ok(stateOf(W).deptRounds?.weblead === 2 && stateOf(W).history.some(h => h.type === 'dept-round'), 'K4: the dept-round was in the journaled run when it died'); } }],
+  ['K5 Web lead\'s round 2 sending Shell', { haltAfter: (ev) => ev.type === 'handoff' && ev.by === 'weblead' && ev.payload.summary === 'Round 2' }],
+  ['K6 Web lead\'s second Finish', { haltAfter: (ev) => ev.type === 'handoff' && ev.by === 'weblead' && !!ev.payload.finish && /round 2/.test(ev.payload.summary) }],
+  ['K7 the Director\'s Finish', { haltAfter: (ev) => ev.type === 'handoff' && ev.by === 'manager' && !!ev.payload.finish }],
+];
+async function foKillAt(label, p, name) {
+  const W = foWorld(name, FO_GATES.filter(g => !(p.closed || []).includes(g)));
+  boot(W);
+  const st = await W.r.startRun({ project: name, factoryId: 'x', task: 'Build the web shell' });
+  W.runId = st.run.id;
+  if (p.haltAfter) W.haltAfter = p.haltAfter;
+  if (p.killWhen) { foDrive(W); await until(W, () => p.killWhen(W)); await sleep(30); kill(W); }
+  else await foDrive(W);
+  const atDeath = events(W).length;
+  ok(W.halted, `kill at ${label}: the process died there (${atDeath} events written)`);
+  await sleep(30);
+  ok(events(W).length === atDeath, `kill at ${label}: nothing more was written after it`);
+  W.release(...(p.closed || []));
+  await restart(W, `kill at ${label}`);
+  if (p.after) await p.after(W);
+  await foDrive(W);
+  ok(status(W) === 'finishing' && foSignature(W) === foGolden, `kill at ${label}: the run ends exactly as the uninterrupted one` + (foSignature(W) === foGolden ? '' : '\n   got ' + foSignature(W) + '\n  want ' + foGolden));
+  replayEqualsLive(W, `kill at ${label}`);
+  deliveredOnce(W, `kill at ${label}`);
+  notesDelivered(W, `kill at ${label}`, FO_NOTES);
+  W.r.dispose();
+}
+// P1: a pause at K2 (Web tester mid-turn) and at K4 (Web lead told of round 2), resumed, or killed during the pause first.
+async function foPause(point, restartToo, name) {
+  const hold = point === 'K2' ? 'tester:go' : 'lead:round2';
+  const W = foWorld(name, FO_GATES.filter(g => g !== hold));
+  boot(W);
+  const st = await W.r.startRun({ project: name, factoryId: 'x', task: 'Build the web shell' });
+  W.runId = st.run.id;
+  foDrive(W);
+  const label = `P1 pause at ${point}${restartToo ? ', killed during the pause' : ''}`;
+  await until(W, () => (point === 'K2' ? W.told.some(t => t.who === 'webtester') : W.told.some(t => t.who === 'weblead' && /sent back for round 2/.test(t.text))));
+  await sleep(30);
+  const p = await W.r.pause(W.runId);
+  ok(p.ok && status(W) === 'paused', `${label}: paused there`);
+  W.release(hold);
+  await until(W, () => handoffs(W).some(h => (point === 'K2' ? h.by === 'webtester' : h.by === 'weblead' && h.summary === 'Round 2')));
+  await sleep(40);
+  ok(status(W) === 'paused' && (point === 'K2' ? !W.told.some(t => t.who === 'weblead' && /sent back for round 2/.test(t.text)) : W.team.of('shelldev').every(c => c.msgs.length === 1)), `${label}: the handoff is taken, the next step is held`);
+  if (restartToo) { kill(W); await restart(W, label); ok(status(W) === 'paused', `${label}: recovered, still paused`); }
+  const res = await W.r.resume(W.runId);
+  ok(res.ok, `${label}: resumed` + (res.ok ? '' : ': ' + res.error));
+  await foDrive(W);
+  ok(status(W) === 'finishing' && foSignature(W) === foGolden, `${label}: the run ends exactly as the uninterrupted one` + (foSignature(W) === foGolden ? '' : '\n   got ' + foSignature(W) + '\n  want ' + foGolden));
+  replayEqualsLive(W, label);
+  deliveredOnce(W, label);
+  notesDelivered(W, label, FO_NOTES);
+  W.r.dispose();
+}
+// R1: a permission asked by Web tester (after the Finish, in the Director's branch) goes to the Director, not to Web lead.
+async function foPermission() {
+  const W = foWorld('fo-perm', FO_GATES.filter(g => g !== 'tester:go'));
+  boot(W);
+  const st = await W.r.startRun({ project: 'fo-perm', factoryId: 'x', task: 'Build the web shell' });
+  W.runId = st.run.id;
+  foDrive(W);
+  await until(W, () => W.told.some(t => t.who === 'webtester') && W.team.of('webtester')[0]);
+  const chat = (who) => W.team.of(who)[0];
+  const leadN = chat('weblead').msgs.length, dirN = chat('manager').msgs.length;
+  W.team.ask(chat('webtester').id, { toolName: 'Bash', input: { command: 'pnpm build' } });
+  await until(W, () => chat('manager').msgs.length > dirN);
+  ok(/Web tester wants to run `pnpm build`/.test(chat('manager').msgs.at(-1)) && chat('weblead').msgs.length === leadN, 'R1 finish onward: a permission asked by Web tester goes to the Director, not to Web lead');
+  const pend = W.r.pendingPermissions ? W.r.pendingPermissions(W.runId) : null;
+  if (pend) ok(pend.some(x => x.decider === 'manager'), 'R1 finish onward: its decider is the Director');
+  kill(W);
+}
+
+// ─── O-v2: a branched journal written by the code before phase 7a folds the same ───
+function oldJournalV2() {
+  const fx = JSON.parse(text(new URL('./fixtures/factory-journal-v2.json', import.meta.url)));
+  ok(fx.journalVersion === 2 && fx.events[0].v === 2 && fx.events.length === fx.hashes.length && fx.status === 'finishing', 'O-v2: a whole branched run written by the base commit\'s code (version 2)');
+  let rec = null, bad = -1;
+  fx.events.forEach((ev, i) => {
+    rec = J.reduce(rec, ev);
+    const h = createHash('sha1').update(sorted(rec)).digest('hex').slice(0, 16);
+    if (bad < 0 && h !== fx.hashes[i]) bad = i;
+  });
+  ok(bad < 0, `O-v2: today's code folds it to the very same run after every one of its ${fx.events.length} events` + (bad < 0 ? '' : `: differs at event ${bad} (${fx.events[bad].type})`));
+  ok(rec.state.status === 'finishing' && !('deptDone' in rec.state) && !('deptRounds' in rec.state), 'O-v2: it ends where it ended, with no department rounds');
+}
+
+// Each scenario is its own server on its own folder, so they run side by side; in two lots, so a slow Windows
+// machine (30 at once) does not run out of the 60 s each wait has.
+await foExample();
 await Promise.all([
   ...POINTS.map(([label, p], i) => killAt(label, p, 'kill' + (i + 1))),
   ...['resume', 'kill during the pause', 'kill during the resume'].map((v, i) => pauseThen(v, 'pause' + (i + 1))),
@@ -714,7 +901,13 @@ await Promise.all([
   workerPc(),
   oldRun(),
 ]);
+await Promise.all([
+  ...FO_POINTS.map(([label, p], i) => foKillAt(label, p, 'fokill' + (i + 1))),
+  foPause('K2', false, 'fopause1'), foPause('K2', true, 'fopause2'), foPause('K4', false, 'fopause3'), foPause('K4', true, 'fopause4'),
+  foPermission(),
+]);
 oldJournal();
+oldJournalV2();
 
 rmSync(base, { recursive: true, force: true });
 console.log(failed ? `\n${failed} FAILED` : '\nall passed');

@@ -163,7 +163,7 @@ fun SchedulesScreen(list: Load<Schedules>, project: String?, thisProject: Boolea
             is Load.Failed -> ErrorState(list.message, onRetry = cb.onRetry)
             is Load.Ready -> if (list.value.schedules.isEmpty()) EmptyState(
                 "clock", if (thisProject && project != null) "No scheduled tasks for this project" else "No scheduled tasks",
-                body = "A schedule runs an agent, a background chat, a command or a service at a time you pick.", action = "Add schedule", onAction = cb.onAdd,
+                body = "A schedule runs an agent, a background chat, a command or a service at a time you pick", action = "Add schedule", onAction = cb.onAdd,
             ) else LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(list.value.schedules, key = { it.id }) { s -> ScheduleRow(s, list.value.services, !thisProject || project == null, cb) { deleting = s } }
             }
@@ -472,7 +472,7 @@ private fun ScheduleFields(
         Note("Runs a background chat (or a service action) when its URL is called. Calls that arrive while it is still working go into the same chat, marked Mid-run, so it can tell whether it is the same issue. With One ongoing chat, every run comes back to the same conversation.")
         HookAuthFields(f.hook, { f.hook = it }) { Label(it) }
         if (f.id.isNotEmpty() && !f.hook.key.isNullOrEmpty()) HookAddress(Webhooks.scheduleUrl(serverHost, f.id, f.hook), f.hook, { Label(it) }, onRotate, onCopied)
-        else Note("Save the schedule to get its URL.")
+        else Note("Save the schedule to get its URL")
     } else if (f.whenMode == "once") CrundiTextField(f.date, { f.date = it }, Modifier.fillMaxWidth(), placeholder = "YYYY-MM-DD", mono = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
     else Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         for (d in 0..6) {
@@ -508,9 +508,9 @@ private fun ScheduleFields(
                     f.sessionId.isNotEmpty() -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Note("Resuming ${f.sessionId.take(8)}…"); CrundiButton("Start a new one", { f.sessionId = "" }, kind = ButtonKind.Ghost)
                     }
-                    f.id.isEmpty() -> Note("Save the schedule first, then create the conversation.")
+                    f.id.isEmpty() -> Note("Save the schedule first, then create the conversation")
                     else -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Note("No conversation yet.")
+                        Note("No conversation yet")
                         CrundiButton(if (busy) "Creating…" else "Create it now", { onCreateChat(f) }, enabled = !busy)
                     }
                 }
@@ -520,7 +520,7 @@ private fun ScheduleFields(
             if (f.kind == "chat" && f.calledNotTimed) Note("Read the call with ${Webhooks.PLACEHOLDERS}. Anything a call does not have comes out empty and never stops it, and the chat always gets the full request as well.")
             Note(
                 if (f.kind == "agent") "Tip: you can include slash commands like /frontend-design or /loop right in the prompt. They run just like typing them in the terminal."
-                else "The job can rewrite this prompt for its next run with the schedule_update tool, so it can leave notes for itself.",
+                else "The job can rewrite this prompt for its next run with the schedule_update tool, so it can leave notes for itself",
             )
         }
         "command" -> { Label("Command"); CrundiTextField(f.command, { f.command = it }, Modifier.fillMaxWidth(), placeholder = "e.g. npm run build", mono = true) }

@@ -10,6 +10,10 @@
 // app/vendor/crundi-chat-page.js, an ordinary script, so it is checked like
 // any other and cannot be broken by a stray escape in a template string.
 import { WIDGETS_CSS, WIDGET_NATIVE_CSS } from './design-system.js';
+// The factory cards' styles (src/design-system/factory.css, phase 7a). Read through the namespace so this file
+// loads on a tree that does not have them yet: then the page has the band alone, as before.
+import * as DSM from './design-system.js';
+const FACTORY_CSS = typeof DSM.FACTORY_CSS === 'string' ? DSM.FACTORY_CSS : '';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -50,7 +54,8 @@ export const CHAT_PAGE_ROWS = Object.freeze(ROWS.map((r) => r.act));
  * @param {{ version: string, rootCss: string, dsCss?: string, chatCss?: string, widgetsCss?: string, icons?: Record<string, string>, tag: (file: string) => string }} o
  *   rootCss is the main page's :root block, so both pages share one palette
  *   and a change to it reaches both. dsCss is the design system's stylesheet
- *   (src/design-system.js), chatCss the chat's own (CHAT_CSS there: the chat body
+ *   (src/design-system.js; factory.css comes with it, as it builds on its ds-
+ *   classes, so without it neither is there), chatCss the chat's own (CHAT_CSS there: the chat body
  *   no longer injects it), widgetsCss the widget frames' (WIDGETS_CSS, phase 6). icons is the main page's icon set (ICON_PATHS, by
  *   icons.js iconPathsFromPage), so this page draws the same flat icons.
  */
@@ -91,6 +96,7 @@ ${dsCss}
 ${chatCss}
 ${widgetsCss}
 ${WIDGET_NATIVE_CSS}
+${dsCss ? FACTORY_CSS : ''}
 *{box-sizing:border-box}
 /* The page is the chat's own surface (--bg0, as the transcript): a widget dock above the messages is on it too, no darker band. */
 html,body{margin:0;height:100%;background:var(--bg0, #0e0f11);color:var(--text-primary);font-family:-apple-system,"Segoe UI",system-ui,sans-serif;-webkit-text-size-adjust:100%;overscroll-behavior:none}
@@ -158,7 +164,7 @@ button{font:inherit;color:inherit}
 #cp-aside .cp-aside-note{flex:1;min-width:0}
 @media not all and (max-width:640px){#cp-aside{left:0;right:0;margin-inline:auto;width:min(520px,calc(100vw - var(--s-6) * 2));border:1px solid var(--line-2);bottom:var(--s-4);border-radius:var(--r-sheet)}#cp-aside .ds-sheet__grab{display:none}}
 /* Part of a factory: a row under the header that opens the live graph. */
-#cp-factory.ds-row{height:auto;min-height:var(--h-ctl);border-radius:0;padding:var(--s-1) var(--s-3);border-bottom:1px solid var(--line);color:var(--t2);flex:none}
+#cp-factory.ds-row{font-family:var(--sans);height:auto;min-height:var(--h-ctl);border-radius:0;padding:var(--s-1) var(--s-3);border-bottom:1px solid var(--line);color:var(--t2);flex:none}
 #cp-factory b{color:var(--t1);font-weight:500}
 /* A column, so a widget docked to this chat can sit above the conversation
    (crundi-widgets.js puts it there), exactly as it does in the workbench; 900
@@ -249,6 +255,7 @@ button{font:inherit;color:inherit}
 <script src="/vendor/crundi-secret-lock.js?v=${esc(tag('crundi-secret-lock.js'))}"></script>
 <script src="/vendor/crundi-chat-secrets.js?v=${esc(tag('crundi-chat-secrets.js'))}"></script>
 <script src="/vendor/crundi-pc-pull.js?v=${esc(tag('crundi-pc-pull.js'))}"></script>
+<script src="/vendor/crundi-factory-cards.js?v=${esc(tag('crundi-factory-cards.js'))}"></script>
 <script src="/vendor/crundi-chat-page.js?v=${esc(tag('crundi-chat-page.js'))}"></script>
 </body>
 </html>`;

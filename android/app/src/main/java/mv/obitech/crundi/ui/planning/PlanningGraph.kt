@@ -19,9 +19,10 @@ fun NavGraphBuilder.planningGraph() {
     composable(ScheduleRoutes.EDIT, arguments = listOf(navArgument("id") { defaultValue = "" })) { ScheduleEditRoute(it.arg("id")) }
 
     composable(Area.Factories.key) { FactoriesRoute() }
-    composable(FactoryRoutes.RUN) { FactoryRunRoute(it.arg("id")) }
+    composable(FactoryRoutes.RUN, arguments = listOf(navArgument("view") { defaultValue = "" })) { FactoryRunRoute(it.arg("id"), detail = it.arg("view") == "detail") }
     composable(FactoryRoutes.DIFF) { RunDiffRoute(it.arg("id")) }
-    composable(FactoryRoutes.FACTORY) { FactoryDetailRoute(it.arg("id")) }
+    // A factory's read view is the editor's (A2's, O1): one on the phone (UAT A1-9). The old address lands there too.
+    composable(FactoryRoutes.FACTORY) { FactoryEditRoute(it.arg("id"), "") }
     composable(FactoryRoutes.EDIT, arguments = listOf(navArgument("focus") { defaultValue = "" })) { FactoryEditRoute(it.arg("id"), it.arg("focus")) }
     composable(FactoryRoutes.START, arguments = listOf(navArgument("factory") { defaultValue = "" })) { StartRunRoute(it.arg("factory")) }
     composable(FactoryRoutes.TRIGGER, arguments = listOf(navArgument("id") { defaultValue = "" })) { TriggerEditRoute(it.arg("id")) }

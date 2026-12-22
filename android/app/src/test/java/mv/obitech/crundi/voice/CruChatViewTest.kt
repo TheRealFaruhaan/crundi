@@ -29,7 +29,7 @@ import org.robolectric.annotation.Config
 
 /**
  * Cru's chat view (owner, 18 Dec; docs/design-system.md "Cru's chat view"): no field; the usage as two bars in the
- * header, the rings straightened; a glow behind the header in the state's colour. The voice view is unchanged.
+ * header, the rings straightened, on the phone's forms only; a glow behind the header in the state's colour. The voice view is unchanged.
  */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [35])
@@ -52,6 +52,8 @@ class CruChatViewTest {
     /** The field's own words: "Listening. Week: …" (the header's are "Cru: Listening", the bars' "Usage. …"). */
     private fun fieldCount() = compose.onAllNodes(hasContentDescription("Listening. Week", substring = true)).fetchSemanticsNodes().size
 
+    private fun noBars() = assertEquals(0, compose.onAllNodes(hasContentDescription("Usage. ", substring = true)).fetchSemanticsNodes().size)
+
     @Test
     fun theChatViewHasNoField() {
         draw(chat = true)
@@ -63,18 +65,26 @@ class CruChatViewTest {
     fun theVoiceViewKeepsItsFieldAndNoBars() {
         draw(chat = false)
         assertEquals(1, fieldCount())
-        assertEquals(0, compose.onAllNodes(hasContentDescription("Usage. ", substring = true)).fetchSemanticsNodes().size)
+        noBars()
     }
 
     @Test
-    fun docked_noFieldEither() {
+    fun docked_noFieldAndNoBars() {
         draw(chat = false, form = CruForm.Dock)
         assertEquals(0, fieldCount())
-        compose.onNodeWithTag("cru-usage-bars").assertWidthIsEqualTo(64.dp)
+        noBars()
+    }
+
+    /** Beside the workbench the top bar has the meters: no bars (owner, 22 Dec). */
+    @Test
+    fun floating_noBarsEither() {
+        draw(chat = true, form = CruForm.Float)
+        assertEquals(0, fieldCount())
+        noBars()
     }
 
     @Test
-    fun theBarsAre56AtPhoneWidthAnd64Else() {
+    fun theBarsAre56Wide() {
         draw(chat = true)
         // Two bars 3 high, 3 apart, with the 7-high ticks' 2 over each side: 13.
         compose.onNodeWithTag("cru-usage-bars").assertWidthIsEqualTo(56.dp).assertHeightIsEqualTo(13.dp)
@@ -84,7 +94,7 @@ class CruChatViewTest {
     @Test
     fun noUsageNoBars() {
         draw(chat = true, usage = null)
-        assertEquals(0, compose.onAllNodes(hasContentDescription("Usage. ", substring = true)).fetchSemanticsNodes().size)
+        noBars()
     }
 
     @Test
@@ -112,7 +122,7 @@ class CruChatViewTest {
     @Test
     fun aTapOnTheBarsOpensTheUsage() {
         var opened = 0
-        compose.setContent { CruUsageBars(CruRings.of(usage), phone = false, onClick = { opened++ }) }
+        compose.setContent { CruUsageBars(CruRings.of(usage), onClick = { opened++ }) }
         compose.onNodeWithContentDescription("Usage. ", substring = true).performClick()
         assertEquals(1, opened)
     }

@@ -233,6 +233,10 @@ class ComposerTest {
     @Test fun thePlaceholderSaysWhatSendDoes() {
         assertEquals("Message Claude", composerPlaceholder(busy = false, ended = false))
         assertEquals("Queue a message, it goes in after this step", composerPlaceholder(busy = true, ended = false))
+        // The Director's chat (F3): it reads a message after the step it is on.
+        assertEquals("Message the Director. It reads it after this step", composerPlaceholder(busy = true, ended = false, director = true))
+        assertEquals("Message the Director", composerPlaceholder(busy = false, ended = false, director = true))
+        assertEquals("Session ended", composerPlaceholder(busy = true, ended = true, director = true))
     }
 
     // ─── Nothing drawn while idle ─────────────────────────────────────────

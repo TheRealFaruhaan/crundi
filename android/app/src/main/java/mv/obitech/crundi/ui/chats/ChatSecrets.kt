@@ -205,9 +205,9 @@ internal fun ColumnScope.ChatSecretsBody(
             list == null -> Text("Loading the secrets…", style = DsType.Desc, modifier = Modifier.padding(DsDimens.S2))
             list.isEmpty() -> Text("There are no secrets yet. Add them under Secrets.", style = DsType.Desc, modifier = Modifier.padding(DsDimens.S2))
             else -> for (s in list) {
-                DsSheetRow(null, s.name, { a.onToggle(s.id) }, ticked = s.id in f.chosen, mono = true)
+                DsSheetRow(null, s.name, { a.onToggle(s.id) }, ticked = s.id in f.chosen, mono = true, padH = DsDimens.S2)
                 if (s.id in f.chosen) Row(
-                    Modifier.fillMaxWidth().padding(start = DsDimens.SheetRowPadH, end = DsDimens.S2, bottom = DsDimens.S1),
+                    Modifier.fillMaxWidth().padding(start = DsDimens.S2, end = DsDimens.S2, bottom = DsDimens.S1),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2),
                 ) {
                     PinBox(f.pins[s.id].orEmpty(), { a.onPin(s.id, it) }, bad = f.bad == s.id, label = "PIN for ${s.name}", lock = s.lock)

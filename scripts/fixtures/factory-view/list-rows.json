@@ -1,0 +1,64 @@
+{
+  "about": "GET /api/factory-runs rows: the existing fields plus view with only line, lineTone and figures.",
+  "now": 1797806730000,
+  "runs": [
+    {
+      "id": "run_mxwkr7",
+      "short": "r7",
+      "factoryName": "Finish onward",
+      "status": "running",
+      "view": {
+        "short": "r7",
+        "line": "Web shell finished, Web tester working",
+        "lineTone": "",
+        "working": true,
+        "figures": {
+          "elapsedMs": 2460000,
+          "maxMinutes": 240,
+          "handoffs": 9,
+          "maxHandoffs": 100,
+          "costUsd": 3.12,
+          "since": 1797804270000
+        }
+      }
+    },
+    {
+      "id": "run_mxwkr5",
+      "short": "r5",
+      "factoryName": "Branched",
+      "status": "finishing",
+      "view": {
+        "short": "r5",
+        "line": "Finished, waiting for your decision",
+        "lineTone": "warn",
+        "working": false,
+        "figures": {
+          "elapsedMs": 2460000,
+          "maxMinutes": 480,
+          "handoffs": 14,
+          "maxHandoffs": 200,
+          "costUsd": 6.4
+        }
+      }
+    },
+    {
+      "id": "run_mxwkr6",
+      "short": "r6",
+      "factoryName": "Finish onward",
+      "status": "crashed",
+      "view": {
+        "short": "r6",
+        "line": "Stopped unexpectedly",
+        "lineTone": "bad",
+        "working": false,
+        "figures": {
+          "elapsedMs": 2100000,
+          "maxMinutes": 240,
+          "handoffs": 2,
+          "maxHandoffs": 100,
+          "costUsd": 3.12
+        }
+      }
+    }
+  ]
+}

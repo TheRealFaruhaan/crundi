@@ -43,6 +43,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.runtime.Stable
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -373,6 +375,14 @@ fun ChatScreen(ui: ChatUi, actions: ChatActions, modifier: Modifier = Modifier, 
     var pathMenu by remember { mutableStateOf<String?>(null) }
     var viewing by remember { mutableStateOf<String?>(null) }
     var linkMenu by remember { mutableStateOf<String?>(null) }
+    // The Director's band: which card a factory wait line points at, and a count so a second press brings it again.
+    // Opened at a card (a run's Waiting row: LocalChatCard), the band brings that one into view first.
+    val openCard = LocalChatCard.current
+    val openTick = LocalChatCardTick.current
+    var bandFocus by remember { mutableStateOf(openCard) }
+    var bandTick by remember { mutableIntStateOf(0) }
+    // A second press on the same row (the docked chat: a new tick) brings the card again.
+    LaunchedEffect(openCard, openTick) { if (openCard != null) { bandFocus = openCard; bandTick++ } }
     CompositionLocalProvider(
         LocalDensity provides Density(d.density, d.fontScale * (pane?.fontScale ?: ChatTextSize.scale(LocalContext.current))),
         LocalPathTap provides { p: String -> pathMenu = p },
@@ -420,6 +430,8 @@ fun ChatScreen(ui: ChatUi, actions: ChatActions, modifier: Modifier = Modifier, 
         val logControl = remember(c.id) { ChatLogControl() }
         Column(Modifier.fillMaxSize().imePadding()) {
             if (!ui.inPane) ChatHeader(ui, actions, secretsSheet)
+            // Docked beside a factory run (3.4.4, decision 14): the dock's head with the chat's own tools.
+            else LocalChatDock.current?.let { dock -> DockedChatHeader(ui, actions, dock, secretsSheet) }
             // The PC is in the header's kind and the sheet's info row, "Bring changes back" in "…", everywhere (D23).
             if (!asleep && !c.loaded) { LoadingState(Modifier.weight(1f), text = "Opening the chat"); return@Column }
             if (asleep) Box(Modifier.weight(1f).fillMaxWidth()) { SleepingChat(ui, actions, peeking) { peekOn = it } } else {
@@ -468,10 +480,14 @@ fun ChatScreen(ui: ChatUi, actions: ChatActions, modifier: Modifier = Modifier, 
             // Asleep, the parked card stands in the composer's place (O4) until Peek brings the composer back.
             if (!asleep || peeking) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) { Column(Modifier.widthIn(max = DsChatLog.MaxW).fillMaxWidth()) {
             // What it waits on (3.2.6), the composer's width, just above it: a press goes to it.
+            // The Director's chat (3.4.4): the run's cards (view.waiting) in a band over the wait line, answered in place;
+            // a factory wait line brings its card into view. The same on the compact chat page (the bubble shows this screen).
+            val directorRun = (c.factory ?: ui.pane?.factory)?.takeIf { it.role == "manager" }?.runId?.takeIf { it.isNotEmpty() }
+            if (directorRun != null) DsTheme { mv.obitech.crundi.ui.planning.FactoryChatBand(directorRun, focus = bandFocus, focusTick = bandTick) }
             ui.waitingOn?.let { w ->
                 DsTheme {
                     // Its ring on the message text's left edge (16), inside the field's (8): owner, issue 6; the web's cc-wait.
-                    DsWaitLine(w.line, { chatGoWaiting(w, actions, logControl) }, Modifier.padding(horizontal = DsChatLog.Pad).testTag("chat-wait"))
+                    DsWaitLine(w.line, { chatGoWaiting(w, actions, logControl, onFactory = if (directorRun != null) { id -> bandFocus = id; bandTick++ } else null) }, Modifier.padding(horizontal = DsChatLog.Pad).testTag("chat-wait"))
                 }
             }
             if (ui.notice != null) Banner(ui.notice, Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), kind = BadgeKind.Good, icon = "check")
@@ -512,7 +528,8 @@ fun ChatScreen(ui: ChatUi, actions: ChatActions, modifier: Modifier = Modifier, 
             else if (s is ChatSheet.Menu) {
                 // Outside a workbench pane the chat has its own text size (the pane's A−/A+ applies inside one).
                 val ctx = LocalContext.current
-                val text = if (LocalPane.current == null) ({ ChatTextSize.px(ctx) }) else null
+                // Docked beside a run, the chat's own size applies too (DockedChat reads it into the pane).
+                val text = if (LocalPane.current == null || LocalChatDock.current != null) ({ ChatTextSize.px(ctx) }) else null
                 ChatMenuOverlay(ui.title, chatMenuRows(ui, actions, text, if (text != null) ({ px: Int -> ChatTextSize.set(ctx, px) }) else null, pillShown = chatPillShown(), toolsShown = !ui.inPane && chatToolsShown())) { actions.sheet(null) }
             }
             else SheetOverlay({ actions.sheet(null) }) { ChatSheetContent(s, ui, actions, wide) }
@@ -646,6 +663,58 @@ private fun ChatHeader(ui: ChatUi, actions: ChatActions, secretsSheet: @Composab
     }
 }
 
+/**
+ * A chat docked beside a factory run (3.4.4): the Director's chat at the right of the run screen. Its header is
+ * the dock's [head] (crown, "Director", the run and its mono id, the live dot and timer), then the chat's own tools:
+ * Secrets and Text size from 591 wide (under it they are rows of "…", as the web's chat header folds them),
+ * Full screen ([onFull]: the chat on its own), "…" (the chat's sheet: Bring changes back and the rest) and Close.
+ */
+@Stable
+class ChatDock(val onClose: () -> Unit, val onFull: (() -> Unit)?, val head: @Composable RowScope.() -> Unit)
+
+/** Set by the run screen around its docked chat: [ChatScreen] draws [DockedChatHeader] in a pane's place. */
+val LocalChatDock = androidx.compose.runtime.compositionLocalOf<ChatDock?> { null }
+
+/** From this wide the docked header shows Secrets and Text size itself (the design system's panel folds). */
+internal val DOCK_TOOLS_W = 591.dp
+
+@Composable
+private fun DockedChatHeader(ui: ChatUi, actions: ChatActions, dock: ChatDock, secretsSheet: @Composable () -> Unit) {
+    DsTheme {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val roomy = maxWidth >= DOCK_TOOLS_W
+            ChatDockHeader(dock) {
+                if (roomy && ui.secretsOk) Box {
+                    val open = ui.sheet == ChatSheet.Secrets
+                    DsIconButton("key", "Secrets for this chat", { actions.sheet(if (open) null else ChatSheet.Secrets) }, count = ui.secretGrants, open = open)
+                    if (open) secretsSheet()
+                }
+                if (roomy) ChatTextSizeButton()
+                DsIconButton("more", "More", { actions.sheet(ChatSheet.Menu) }, open = ui.sheet == ChatSheet.Menu)
+            }
+        }
+    }
+}
+
+/** The docked header's row: the dock's head, the [tools], Full screen and Close; 40 high over a hairline. */
+@Composable
+internal fun ChatDockHeader(dock: ChatDock, tools: @Composable RowScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().background(DsColors.Bg1)) {
+        Row(
+            Modifier.fillMaxWidth().height(mv.obitech.crundi.ui.ds.DsPlanningDimens.LcardHead).padding(start = DsDimens.S3, end = DsDimens.S1).testTag("chat-dock-head"),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2),
+        ) {
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) { dock.head(this) }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.PhToolsGap)) {
+                tools()
+                dock.onFull?.let { DsIconButton("maximize", "Full screen", it) }
+                DsIconButton("x", "Hide the Director's chat", dock.onClose)
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(DsDimens.Hairline).background(DsColors.Line))
+    }
+}
+
 /** The list of one kind (3.7.2): a popover under its header button, or a sheet on the phone and from a sheet's row. */
 @Composable
 internal fun ChatAgentsSheet(kind: String, ui: ChatUi, actions: ChatActions) {
@@ -675,10 +744,12 @@ private fun ChatTextSizeButton() {
 }
 
 /** Where a press on the wait line goes (3.2.6): the card in the log, the plan, the Commands list; the rest leave the chat. */
-internal fun chatGoWaiting(w: ChatWaitingOn, actions: ChatActions, log: ChatLogControl) {
+internal fun chatGoWaiting(w: ChatWaitingOn, actions: ChatActions, log: ChatLogControl, onFactory: ((String) -> Unit)? = null) {
     val id = w.entryId
+    val card = (w.target["id"] as? kotlinx.serialization.json.JsonPrimitive)?.content
     when {
         id.isNotEmpty() -> log.goTo(id)
+        w.kind == "factory" && onFactory != null && !card.isNullOrEmpty() -> onFactory(card)
         w.plan -> actions.sheet(ChatSheet.Plan)
         w.kind == "task" -> actions.sheet(ChatSheet.Agents(ChatAgentsList.TASK))
         else -> actions.openWaiting(w)
@@ -970,7 +1041,8 @@ private fun ChatSheetContent(s: ChatSheet, ui: ChatUi, a: ChatActions, wide: Boo
  * bubble the back arrow closes the bubble and a menu item opens the chat in the app.
  */
 @Composable
-fun ChatRoute(chatId: String) {
+fun ChatRoute(chatId: String, card: String? = null) {
+    if (card != null) { CompositionLocalProvider(LocalChatCard provides card) { ChatRoute(chatId) }; return }
     val host = LocalHost.current
     // The chat it is now. Woken from sleep, a chat can come back under another
     // id (the server reuses the id only while it is free): the screen then
@@ -982,6 +1054,15 @@ fun ChatRoute(chatId: String) {
         }
     }
 }
+
+/**
+ * The factory card a chat opens at (a run's Waiting row pressed: the item's id or token): the Director's band
+ * brings it into view, as its wait line does. Null: the chat opens as it always has.
+ */
+val LocalChatCard = androidx.compose.runtime.compositionLocalOf<String?> { null }
+
+/** Counts presses that open the docked chat at [LocalChatCard]: each new value brings the card into view again. */
+val LocalChatCardTick = androidx.compose.runtime.compositionLocalOf { 0 }
 
 /** The route's state, with every change of the box's text kept in [ChatDrafts] the moment it is made. */
 internal class DraftKept(private val state: MutableState<ChatUi>, private val composer: ChatDrafts.Composer) {

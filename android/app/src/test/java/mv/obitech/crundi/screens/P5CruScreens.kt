@@ -207,10 +207,10 @@ class P5CruScreens : ScreenshotTest() {
         )))
     }
 
-    private fun tablet(name: String, dock: Boolean, chat: Boolean = dock) = shot(name) {
+    private fun tablet(name: String, dock: Boolean, chat: Boolean = dock, view: VoiceUi = ui(Phase.Listening, heard = "Is the build on the PC done", chat = chat)) = shot(name) {
         val state = remember { CruHostState(null, open = true, dock = dock) }
         val cru = CruShell(state, shell.usage) { choice, _, m ->
-            androidx.compose.foundation.layout.Box(m) { Cru(ui(Phase.Listening, heard = "Is the build on the PC done", chat = chat), choice.form) }
+            androidx.compose.foundation.layout.Box(m) { Cru(view, choice.form) }
         }
         ShellScaffold(shell, Area.Workbench, true, ShellCallbacks(onVoice = state::toggle), cru = cru) { Text("") }
     }
@@ -219,4 +219,13 @@ class P5CruScreens : ScreenshotTest() {
     @Test @Config(qualifiers = "+w1440dp-h900dp") fun dock() = tablet("p5-cru-dock", dock = true)
     /** Floating with the chat view on, beside the web's web-1440-float-chat-listening (UAT F83). */
     @Test @Config(qualifiers = "+w1440dp-h900dp") fun floatChat() = tablet("p5-cru-float-chat", dock = false, chat = true)
+
+    /** Docked beside the top bar's meters: no usage bars, so the longest state word reads in full (owner, 22 Dec). */
+    @Test @Config(qualifiers = "+w1440dp-h900dp") fun dockUnavailable() {
+        tablet("p5-cru-dock-unavailable", dock = true, view = ui(Phase.Ended, chat = true).copy(noVoice = true, keyboard = true, servers = 2, spend = spend.copy(adminMode = true)))
+        val words = compose.onNodeWithText("Unavailable", useUnmergedTree = true).fetchSemanticsNode()
+        val lays = ArrayList<androidx.compose.ui.text.TextLayoutResult>()
+        words.config[SemanticsActions.GetTextLayoutResult].action!!(lays)
+        assertEquals("Unavailable".length, lays.single().getLineEnd(0, visibleEnd = true))
+    }
 }

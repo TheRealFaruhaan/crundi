@@ -382,6 +382,46 @@ export const CAPABILITIES = Object.freeze([
   // An older server drops those fields when saving and runs no branches, so
   // a client offers the manager role and branches only when this is listed.
   'factory-branches',
+  // Phase 7a (docs/build/redesign-7a.md, 1.5), in this order:
+  // A manager's Finish may lead on to a step of its parent's branch, not only
+  // back to the parent; a route back into a finished department starts its
+  // next round. An older server refuses such a factory (finish-not-parent):
+  // it stores it as a draft to fix and does not start it. A client offers
+  // connecting a Finish onward only when this is listed.
+  'factory-finish-onward',
+  // A roster entry may carry autocompact: a whole number of tokens from
+  // 100000 to 1000000 (absent = Auto, Claude Code's own setting); that
+  // employee's chats launch with --autocompact <n>. POST /api/factories save
+  // refuses any other value with the reason. An older server drops the field.
+  'factory-autocompact',
+  // GET /api/factory-runs/get and each row of GET /api/factory-runs carry an
+  // optional view (short, line, lineTone, figures, tree, out, returns,
+  // waiting, departments, and the optional working: true only while somebody
+  // is at work on a step, false when only a Wait, an Ask me, a permission or
+  // a join is out; the list rows only short, line, lineTone, working and
+  // figures), and every run summary a short id ("r7": the run's place among
+  // its factory's runs, the one short id every client shows) and the optional
+  // canDiff (the worktree is there to read the diff from); the run alone also
+  // an optional edgeCounts ({ edgeId: times taken }) and, on each of its
+  // history lines, an optional at (when it was made). GET /api/factories
+  // rows carry an optional stepCount (nodeCount without Start and End), GET
+  // /api/factories/get an optional tree, autocompactSizes and modelWindows.
+  // The Director chat's waitingOn may hold kind 'factory'. Without it a
+  // client keeps today's run screens.
+  'factory-run-view',
+  // POST /api/factory-runs action 'permission' { id, runId, allow, scope:
+  // 'once' | 'run', note? }: the person decides a request that went up to the
+  // Director. Whoever answers first, the person or the Director, decides.
+  'factory-person-permission',
+  // POST /api/factories/dry-run { definition, state?, log?, action } → { ok,
+  // state, log, needs }: one pure step of the engine, no run, no disk, no
+  // chat. The client sends back the state and the log it holds; the answer's
+  // log is that log plus this step's lines. Each needs entry carries the
+  // engine's requirements spread flat and whole under `requirements`.
+  'factory-dry-run',
+  // GET /api/kanban: a card whose kanban trigger started a run carries
+  // run: { id, short, status, line, tone } (read side only, nothing stored).
+  'kanban-card-run',
   // A project's own icon, uploaded by the owner (src/project-icon-routes.js):
   // PUT /api/project-icon/own?project=<alias> with the picture's bytes (PNG,
   // JPEG, WebP, SVG or ICO, square, 2 MB at most; 413 past it, 400 with the

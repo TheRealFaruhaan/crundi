@@ -1,0 +1,47 @@
+{
+  "about": "GET /api/kanban tasks: a card whose kanban trigger started a run carries run (the newest such run). tone: '' running, 'warn' waiting on you, 'bad' failed, 'over' finished or stopped. Cards without one carry no run field.",
+  "now": 1797806730000,
+  "tasks": [
+    {
+      "id": "k1",
+      "title": "Redesign phase 7a: Kanban and Factory",
+      "column": "inprogress",
+      "run": {
+        "id": "run_mxwkr7",
+        "short": "r7",
+        "status": "running",
+        "line": "Web shell finished, Web tester working",
+        "tone": ""
+      }
+    },
+    {
+      "id": "k2",
+      "title": "Docs sweep",
+      "column": "done",
+      "run": {
+        "id": "run_mxwkr5",
+        "short": "r5",
+        "status": "finishing",
+        "line": "Finished, waiting for your decision",
+        "tone": "warn"
+      }
+    },
+    {
+      "id": "k3",
+      "title": "Fix the bubble on Android 15",
+      "column": "inprogress",
+      "run": {
+        "id": "run_mxwkr6",
+        "short": "r6",
+        "status": "crashed",
+        "line": "Stopped unexpectedly",
+        "tone": "bad"
+      }
+    },
+    {
+      "id": "k4",
+      "title": "Write the release notes",
+      "column": "backlog"
+    }
+  ]
+}

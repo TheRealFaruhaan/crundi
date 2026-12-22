@@ -119,7 +119,8 @@ check('updateCellHead maintains the pill in place', /term-plan-tag[\s\S]{0,400}?
 // ── The click ─────────────────────────────────────────────────────────────
 check('the pill emits a chat-plan action', /data-action="chat-plan"/.test(html));
 check('the dispatcher handles chat-plan', /case 'chat-plan':/.test(html));
-check('chat-plan reaches the mounted view', /case 'chat-plan':[\s\S]{0,220}?chatViews\.get\(d\.tid\)[\s\S]{0,120}?togglePlan\(\)/.test(html));
+// chatViewOf: the workbench's view, else the run screen's docked Director chat (phase 7a, 3.4.4).
+check('chat-plan reaches the mounted view', /case 'chat-plan':[\s\S]{0,220}?(?:chatViews\.get|chatViewOf)\(d\.tid\)[\s\S]{0,120}?togglePlan\(\)/.test(html));
 
 console.log(failures ? `\n${failures} failure(s)` : '\nAll plan-pill checks passed.');
 process.exit(failures ? 1 : 0);

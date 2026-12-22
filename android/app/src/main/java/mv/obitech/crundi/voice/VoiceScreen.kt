@@ -183,11 +183,12 @@ fun VoiceScreen(
         Column(Modifier.fillMaxSize().then(if (phone) Modifier.safeDrawingPadding() else Modifier)) {
             val live = ui.screen?.takeIf { !kidOn && !it.kid }
             val full = live?.full == true
-            // The chat view (owner, 18 Dec): no field; the usage as two bars in the header, the state as a glow behind it.
+            // The chat view (owner, 18 Dec): no field; the state as a glow behind the header, and on the phone's forms
+            // the usage as two bars in it. Docked and floating Cru sits beside the top bar's own meters: no bars (22 Dec).
             val chatHead = !full && (ui.chat || dock) && VoiceApi.HISTORY in ui.caps
             CruHeader(
                 ui, tone, more, onClose, form, onDock, dockWhy, full,
-                chatHead = chatHead, still = still, bars = rings.takeIf { chatHead && sample != null },
+                chatHead = chatHead, still = still, bars = rings.takeIf { chatHead && phone && sample != null },
                 onUsage = if (more.services != null) ({ usageOpen = true }) else null,
             )
             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
@@ -368,8 +369,8 @@ private fun CruHeader(
                 Text(tone.word, style = DsType.Meta.copy(color = DsColors.T2), maxLines = 1)
                 if (ui.servers > 1 && ui.server.isNotEmpty() && !full) Text("· " + ui.server, style = DsType.Meta, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             }
-            // The chat view's usage: after the state's spacer, just before the shield and the dock button.
-            if (bars != null) CruUsageBars(bars, phone, onUsage)
+            // The phone chat view's usage: after the state's spacer, just before the shield.
+            if (bars != null) CruUsageBars(bars, onUsage)
             if (ui.spend?.adminMode == true) AdminShield()
             if (full) DsButton("Normal view", more.live.onNormal, small = true, icon = "minimize", modifier = Modifier.padding(end = DsDimens.S1))
             if (!phone && onDock != null) DsIconButton(

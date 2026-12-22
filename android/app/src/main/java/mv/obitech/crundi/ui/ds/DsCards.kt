@@ -7,6 +7,10 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,9 +26,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.layoutId
@@ -233,5 +242,115 @@ private fun NameAndSub(modifier: Modifier, content: @Composable () -> Unit) {
                 x += p.width + gap
             }
         }
+    }
+}
+
+/**
+ * A card with a head and rows (the web's ds-card--list; build spec 7a 1.2): the Waiting for you card, Out now,
+ * Returns to read, a permission. No padding of its own: a 40 high head (padding 0 12, the title at 13 / 500 and a
+ * mono count in --t3, `headEnd` at its end), then DsListCardRow rows. `warn` turns its edge --warn at 35% and its
+ * title --warn; `edge2` gives it the --line-2 edge (a permission).
+ */
+@Composable
+fun DsListCard(
+    title: String,
+    modifier: Modifier = Modifier,
+    count: String? = null,
+    warn: Boolean = false,
+    edge2: Boolean = false,
+    headEnd: (@Composable RowScope.() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val edge = when {
+        warn -> DsColors.Warn.copy(alpha = DsPlanningDimens.LcardWarnEdge)
+        edge2 -> DsColors.Line2
+        else -> DsColors.Line
+    }
+    Column(
+        modifier
+            .clip(DsDimens.ShapeCard)
+            .background(DsColors.Bg2, DsDimens.ShapeCard)
+            .border(DsDimens.Hairline, edge, DsDimens.ShapeCard)
+            .padding(DsDimens.Hairline),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = DsPlanningDimens.LcardHead).padding(horizontal = DsPlanningDimens.LcardPadH).semantics { heading() },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(DsDimens.S2),
+        ) {
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
+                // A warn card's head starts with the --warn dot (the web's Waiting for you head).
+                if (warn) DsStatusDot(DsDotKind.Warn)
+                Text(title, style = DsType.CardTitle.copy(color = if (warn) DsColors.Warn else DsColors.T1), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                if (count != null) Text(count, style = DsType.Meta.merge(DsType.Figures).copy(fontFamily = DsType.Mono, fontSize = DsPlanningDimens.LrowSub), maxLines = 1, softWrap = false)
+            }
+            if (headEnd != null) headEnd()
+        }
+        content()
+    }
+}
+
+/**
+ * A row of a DsListCard: an 18 icon column (`icon` in `iconTint`, or `lead`), 8 to the words, the `title` at 13 /
+ * 500 over one `sub` line at 12 in --t2, an `action` at the end; padding 6 12, at least 48 high (52 on the phone),
+ * a hairline over it. With `onClick` the row presses to --bg3.
+ */
+@Composable
+fun DsListCardRow(
+    title: String,
+    modifier: Modifier = Modifier,
+    sub: String? = null,
+    icon: String? = null,
+    iconTint: Color = DsColors.T3,
+    lead: (@Composable () -> Unit)? = null,
+    onClick: (() -> Unit)? = null,
+    interactionSource: MutableInteractionSource? = null,
+    action: (@Composable RowScope.() -> Unit)? = null,
+) = DsListCardRow(AnnotatedString(title), modifier, sub, icon, iconTint, lead, onClick, interactionSource, action)
+
+/** The same with a title holding spans (a mono command: "Allow `pnpm build`"). */
+@Composable
+fun DsListCardRow(
+    title: AnnotatedString,
+    modifier: Modifier = Modifier,
+    sub: String? = null,
+    icon: String? = null,
+    iconTint: Color = DsColors.T3,
+    lead: (@Composable () -> Unit)? = null,
+    onClick: (() -> Unit)? = null,
+    interactionSource: MutableInteractionSource? = null,
+    action: (@Composable RowScope.() -> Unit)? = null,
+) {
+    val src = dsSource(interactionSource)
+    val pressed by src.collectIsPressedAsState()
+    val focused by src.collectIsFocusedAsState()
+    Row(
+        modifier
+            .fillMaxWidth()
+            .heightIn(min = if (dsPhone()) DsPlanningDimens.LcardRowMinPhone else DsPlanningDimens.LcardRowMin)
+            .background(dsColor(if (pressed && onClick != null) DsColors.Pressed else Color.Transparent))
+            .drawBehind {
+                val h = DsDimens.Hairline.toPx()
+                drawLine(DsColors.Line, androidx.compose.ui.geometry.Offset(0f, h / 2), androidx.compose.ui.geometry.Offset(size.width, h / 2), h)
+            }
+            .dsFocusRing(focused && onClick != null, DsDimens.ShapeCtl, inside = true)
+            .then(if (onClick != null) Modifier.clickable(interactionSource = src, indication = null, role = Role.Button, onClick = onClick) else Modifier)
+            // The hairline over the row is part of its height, as the web's border-top (decision 11: 50.5 for two lines).
+            .padding(start = DsPlanningDimens.LcardPadH, end = DsPlanningDimens.LcardPadH, top = DsPlanningDimens.LcardRowPadV + DsDimens.Hairline, bottom = DsPlanningDimens.LcardRowPadV),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(DsPlanningDimens.LcardRowGap),
+    ) {
+        Box(Modifier.width(DsPlanningDimens.LcardRowIcon), contentAlignment = Alignment.Center) {
+            when {
+                lead != null -> lead()
+                icon != null -> DsIcon(icon, size = DsPlanningDimens.LcardRowIcon, tint = iconTint)
+            }
+        }
+        Column(Modifier.weight(1f)) {
+            // 13 / 500 at 1.5 over 12 at 1.5, as the web's ds-card__rt and __rs.
+            Text(title, style = DsType.CardTitle.copy(lineHeight = DsType.Label.lineHeight), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (!sub.isNullOrEmpty()) Text(sub, style = DsType.Meta.copy(color = DsColors.T2), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        if (action != null) action()
     }
 }

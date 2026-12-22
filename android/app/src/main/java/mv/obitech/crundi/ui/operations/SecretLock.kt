@@ -1,5 +1,18 @@
 package mv.obitech.crundi.ui.operations
 
+import mv.obitech.crundi.ui.theme.DsType
+import mv.obitech.crundi.ui.theme.DsDimens
+import mv.obitech.crundi.ui.theme.DsColors
+import mv.obitech.crundi.ui.ds.DsSecretField
+import mv.obitech.crundi.ui.ds.DsFieldLabel
+import mv.obitech.crundi.ui.ds.DsDialog
+import mv.obitech.crundi.ui.ds.DsCheckbox
+import mv.obitech.crundi.ui.ds.DsButtonVariant
+import mv.obitech.crundi.ui.ds.DsButton
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -124,23 +137,33 @@ fun NewLockFields(a: String, b: String, onA: (String) -> Unit, onB: (String) -> 
 data class UpgradeForm(val a: String = "", val b: String = "", val save: Boolean = false, val busy: Boolean = false, val error: String? = null)
 
 /**
- * "Update this secret's lock": after an old lock was accepted. New + confirm,
- * Update (only once they meet the rule and match) and Not now. Stateless.
+ * "Update this secret's lock": after an old lock was accepted, the body of [UpgradeLockDialog] on the design
+ * system (the web's crundi-secret-lock.js drawUpgrade): the secret's name in mono, why, the new passphrase typed
+ * twice with the rule (or what is wrong) under it, Save for fingerprint where the phone can, what went wrong, then
+ * Not now (default) and Update (primary, only once the two meet the rule and match). Stateless.
  */
 @Composable
 fun UpgradeLockCard(
     name: String, lock: String, f: UpgradeForm, onForm: (UpgradeForm) -> Unit, onUpdate: () -> Unit, onLater: () -> Unit,
     modifier: Modifier = Modifier, canSave: Boolean = false,
 ) {
-    DialogCard("Update this secret’s lock", modifier, message = null, confirm = null, dismiss = null) {
-        Text(name.ifEmpty { "This secret" }, style = CrundiType.Code.copy(color = CrundiColors.AccentHover))
-        Text(SecretLocks.upgradeText(lock), style = CrundiType.Body)
-        NewLockFields(f.a, f.b, { onForm(f.copy(a = it, error = null)) }, { onForm(f.copy(b = it, error = null)) })
-        if (canSave) CheckRow("Save the new passphrase for fingerprint", f.save) { onForm(f.copy(save = it)) }
-        f.error?.let { Text(it, style = CrundiType.Small.copy(color = CrundiColors.Red)) }
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End)) {
-            CrundiButton("Not now", onLater, enabled = !f.busy)
-            CrundiButton(if (f.busy) "Updating…" else "Update", onUpdate, kind = ButtonKind.Primary, enabled = !f.busy && SecretLocks.newLockReady(f.a, f.b))
+    // The dialog's own padding, in line with its title (as the PIN step's body, UAT F180).
+    Column(modifier.fillMaxWidth().padding(horizontal = DsDimens.S2).padding(bottom = DsDimens.S2).testTag("secret-upgrade"), verticalArrangement = Arrangement.spacedBy(DsDimens.S3)) {
+        Text(name.ifEmpty { "This secret" }, style = DsType.Label.merge(DsType.Figures).copy(fontFamily = DsType.Mono))
+        Text(SecretLocks.upgradeText(lock), style = DsType.Desc.copy(color = DsColors.T2))
+        Column(verticalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
+            DsFieldLabel("New passphrase")
+            DsSecretField(f.a, { onForm(f.copy(a = SecretLocks.filter("passphrase", it), error = null)) }, Modifier.fillMaxWidth(), passphrase = true, placeholder = "New passphrase", enabled = !f.busy)
+            DsSecretField(f.b, { onForm(f.copy(b = SecretLocks.filter("passphrase", it), error = null)) }, Modifier.fillMaxWidth(), passphrase = true, placeholder = "Confirm the passphrase", enabled = !f.busy,
+                onDone = { if (!f.busy && SecretLocks.newLockReady(f.a, f.b)) onUpdate() })
+            val why = SecretLocks.newLockProblem(f.a, f.b)
+            Text(why ?: "${SecretLocks.RULE}.", style = DsType.Meta.copy(color = if (why != null) DsColors.Warn else DsColors.T2))
+        }
+        if (canSave) DsCheckbox(f.save, { onForm(f.copy(save = it)) }, label = "Save the new passphrase for fingerprint", enabled = !f.busy)
+        f.error?.let { Text(it, style = DsType.Meta.copy(color = DsColors.Bad), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive }) }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(DsDimens.S2, Alignment.End)) {
+            DsButton("Not now", onLater, enabled = !f.busy)
+            DsButton(if (f.busy) "Updating…" else "Update", onUpdate, variant = DsButtonVariant.Primary, busy = f.busy, enabled = !f.busy && SecretLocks.newLockReady(f.a, f.b))
         }
     }
 }
@@ -173,7 +196,8 @@ fun UpgradeLockDialog(api: CrundiClient, up: PendingUpgrade, onDone: (String?) -
     val keeper = LocalPinKeeper.current
     val server = remember(api) { SavedPins.serverKey(api.transport.baseUrl) }
     fun later() { f = UpgradeForm(); onDone(null) }
-    androidx.compose.ui.window.Dialog(onDismissRequest = ::later) {
+    // The shared dialog with its header (a sheet on the phone); its x is Not now.
+    DsDialog(::later, "Update this secret\u2019s lock") {
         UpgradeLockCard(up.name, up.lock, f, { f = it }, onUpdate = {
             val np = f.a
             f = f.copy(busy = true, error = null)
@@ -185,7 +209,7 @@ fun UpgradeLockDialog(api: CrundiClient, up: PendingUpgrade, onDone: (String?) -
                     onDone(np)
                 } catch (e: Exception) { f = f.copy(busy = false, error = SecretLocks.unsupported(e)) }
             }
-        }, onLater = ::later, modifier = Modifier.padding(16.dp), canSave = keeper.on)
+        }, onLater = ::later, canSave = keeper.on)
     }
 }
 

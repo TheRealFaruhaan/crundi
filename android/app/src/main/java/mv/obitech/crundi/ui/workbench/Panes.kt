@@ -114,7 +114,7 @@ val LocalPane = staticCompositionLocalOf<PaneInfo?> { null }
 /**
  * Where the workbench is kept on this phone, per server and project: the
  * layout tree, the panel cells, the new-terminal launchers, each pane's text
- * size, and the layout choice (columns or stack), as the web keeps them in
+ * size, the panel shown last, and the layout choice (columns or stack), as the web keeps them in
  * localStorage (crundi_wb_mosaic, crundi_wb_cells, crundi_mobile_mosaic).
  */
 class WorkbenchStore(private val prefs: SharedPreferences?, private val server: String) {
@@ -148,6 +148,10 @@ class WorkbenchStore(private val prefs: SharedPreferences?, private val server: 
     /** The Claude mode this project launched last (the web's crundi_last_mode_<project>); an empty shell is not one. */
     fun lastMode(project: String): LaunchMode? = get(k("lastmode", project))?.let { m -> LaunchMode.entries.firstOrNull { it.name == m } }
     fun setLastMode(project: String, m: LaunchMode) { if (m != LaunchMode.Shell) put(k("lastmode", project), m.name) }
+
+    /** The panel shown last in this project (its pane's key): the workbench comes back to it (owner, 22 Dec). */
+    fun shown(project: String): String? = get(k("shown", project))
+    fun setShown(project: String, key: String?) = put(k("shown", project), key)
 
     fun fontScale(key: String): Float = get("wb.font.$server.$key")?.toFloatOrNull() ?: 1f
     fun setFontScale(key: String, s: Float) = put("wb.font.$server.$key", if (s == 1f) null else s.toString())

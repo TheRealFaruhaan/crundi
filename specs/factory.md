@@ -33,6 +33,7 @@ The factory's employees. Each entry:
 | skills | optional pinned skills (see 2.5); `/skill-name` mentions in the persona work too |
 | role | optional; `"manager"` makes this person a manager, who can have branches of their own (2.6). Left out for everyone else, the Director included |
 | department | optional, only with `role: "manager"`; the name of the manager's department. Defaults to the person's name |
+| autocompact | optional; a whole number of tokens from 100000 to 1000000: this person's chat compacts once it holds that much (Claude Code's `--autocompact`, passed on every start, resume and recovery of their chat). Absent is Auto, Claude Code's own; it is never stored as a word. A save with a size sets it, `"auto"` clears it, anything else is refused with the reason; an entry without the key keeps the stored size (an older client does not know the field). A size past the model's window is warned about (`autocompact-over-window`). A Claude Code without the flag (an older one, on a PC or the server) starts the person without it, once, and the run's history says so (`autocompact-off`). The Director and the Gatekeeper keep Claude Code's own. Capability `factory-autocompact` |
 
 The Director is a roster entry that always exists and cannot be deleted. Its
 id is always `manager`: the word in the id is the role's old name, kept so
@@ -47,7 +48,7 @@ The Director needs no `role`.
 |---|---|
 | Start | exactly one; the task enters here |
 | Director | exactly one; entry and final decider. Node type `manager` with no `employeeId`. Has a built-in, undeletable **Finish** output wired to End. May have branches (2.6) |
-| Manager | optional, any number. Node type `manager` with `employeeId` naming a roster entry whose `role` is `"manager"`. Has its own **Finish** output, wired to its parent's node, and may have branches (2.6) |
+| Manager | optional, any number. Node type `manager` with `employeeId` naming a roster entry whose `role` is `"manager"`. Has its own **Finish** output, wired to its parent's node or on to a step of its parent's same branch (2.6, Finish onward), and may have branches (2.6) |
 | Employee | references a roster entry. Several nodes may reference the same employee (same session/memory) |
 | Decision | a question: `yes/no`, `pick one`, `pick many`. Pick many fans out in parallel and must include a "none of these" option |
 | Join | waits for the branches of its matching fan-out that actually started |
@@ -163,7 +164,12 @@ departments nest to any depth.
   same manager node. With no `branches` the node has the single `out` output
   as before.
 - `finish`: the Director's goes to End, as before. A manager's goes to its
-  parent's node (the manager node whose branch it sits in).
+  parent's node (the manager node whose branch it sits in), or on to a step
+  of its parent's branch (phase 7a, capability `factory-finish-onward`): the
+  department's report goes on to that step, the branch carries on from there
+  and comes back to the parent as any branch does. A route back into the
+  manager from a step after it (a "no" from a tester's decision) sends the
+  department its next round; that route needs a round limit like any loop.
 
 **The example** (the picture in `docs/factory-branches.md`):
 - **Director**, with two branches.
@@ -210,8 +216,16 @@ factory.)
   out again (a new round), send another, or hand off with only a summary to
   keep waiting.
 - `finish: true` is refused while one of its branches is out or a return is
-  unread. A manager's Finish wakes its parent with its report; only the
-  Director's Finish ends the run.
+  unread. A manager's Finish wakes its parent with its report, or hands on
+  to the next step of its parent's branch; only the Director's Finish ends
+  the run.
+- **A department's next round.** Sent back to its manager after its Finish
+  led on, the department starts round N+1: its own loops (the edge counts,
+  loop limits used and no-progress fingerprints of the nodes inside it) start
+  afresh, the route back keeps its own count, and the manager is told it is
+  round N+1 with the note that sent it back. Branch rounds keep counting.
+  Escalations and permission requests from the steps after its Finish go to
+  the parent, as from any step of the parent's branch.
 - **Messages** (`factory_message`): the Director may message anyone, at any
   depth. A manager may message only the people in its own department, nested
   departments included; anyone else is refused with the reason. A manager
@@ -367,7 +381,10 @@ alone, exactly as before. With them:
     Being named to answer a decision counts as working in that decision's
     branch, unless the one named is that branch's manager or one above it.
 14. A manager's Finish goes to its parent's node (the manager node whose
-    branch it sits in). Only the Director's Finish reaches End.
+    branch it sits in), or on to a step of its parent's branch; never to End
+    or Start, and never out of that branch. Only the Director's Finish
+    reaches End. Every factory that validated before still validates, with
+    the same errors and warnings in the same words.
 15. Loops inside a branch still need a round limit (rule 5). The way out of
     a manager node into a branch needs none: its manager decides each round,
     and cannot finish while the branch is out.
@@ -382,7 +399,10 @@ Their codes: `branch-escapes`, `branch-open`, `branch-shared`,
 `branch-unnamed`, `employee-two-branches`, `finish-not-parent`,
 `manager-role-off`, `manager-on-step`, `manager-node-many`,
 `note-outside-department`; warnings `manager-no-branches`,
-`manager-fresh-memory`.
+`manager-fresh-memory`. With auto-compact (2.1): error `autocompact-range`
+(refused at save), warning `autocompact-over-window`. A Finish that leads out
+of its parent's branch is `finish-not-parent`, worded "The Finish of "X" must
+stay in "P"'s branch "B": go back to "P", or on to a step of that branch."
 
 Warnings, never errors: a manager with no branches; a manager with Memory
 `fresh` (managers are recommended to keep their memory).
@@ -433,6 +453,14 @@ exhaustion only allows exits; run caps bound everything.
 - **The Director chat cannot be closed while the run is active** — "Stop the
   factory first". The Factory panel and live-graph pane close freely without
   affecting the run.
+- **The end of a run ends the team's sessions**: Stop, Merge, Keep branch and
+  Discard. "Its team stops": the members' chats are closed and the Director's
+  claude process is ended, its chat kept to read, its result card's Undo still
+  working. After a result a Director in the middle of a turn (an automatic
+  merge happens inside its own call) ends when that turn does.
+- **A run that is over takes no answers.** An Ask me, a permission request, a
+  Wait's signal or Resume on it is refused and changes nothing. A crashed run
+  refuses them too, naming Recover, which comes first.
 
 ### 4.3 Worktrees
 - One worktree per run on branch `factory/<run-slug>`, cut from the project's
@@ -669,6 +697,15 @@ word), journaled as a `limits` event that overrides the factory's:
   handoff so a restart tells it again and never as a second one), `returns`
   (per manager node, the returns not yet read, in order), `branchRounds`,
   and `branch-out` / `branch-back` lines in the run's history.
+- **A department's Finish that leads on** (phase 7a) adds no event either: it
+  is the manager's `handoff` with `finish`. Folded, it leaves `deptDone`
+  (`{ <manager node>: { round } }`, the department finished that round and
+  its parent's branch goes on after it) and `deptRounds` (`{ <manager node>:
+  N }` once a department is sent its round N > 1), with `dept-finish` and
+  `dept-round` lines in the history. A Finish straight to the parent marks
+  nothing, so a run from before folds as it did. One new event,
+  `autocompact-off` (a Claude Code without `--autocompact` started someone
+  without it), which an older server ignores. The journal version stays 2.
 - **The journal version is 2.** The `start` event carries `v: 2`. A journal
   without it is version 1 (a run from before branches) and replays exactly as
   before: its factory is read by the rules of then, so fields that mean

@@ -17,6 +17,7 @@ import mv.obitech.crundi.ui.nav.LocalNavigator
 import mv.obitech.crundi.ui.planning.KanbanOpen
 import mv.obitech.crundi.ui.theme.DsTheme
 import mv.obitech.crundi.ui.workbench.LocalWorkbench
+import mv.obitech.crundi.ui.workbench.LocalWorkbenchStore
 import mv.obitech.crundi.ui.workbench.PaneKind
 import mv.obitech.crundi.ui.workbench.PaneView
 import mv.obitech.crundi.ui.workbench.paneHead
@@ -46,6 +47,7 @@ fun ShellJumpRoute(data: ShellData, onTab: (ShellTab) -> Unit, onDismiss: () -> 
     val services = LocalAppServices.current
     val nav = LocalNavigator.current
     val wb = LocalWorkbench.current
+    val kept = LocalWorkbenchStore.current
     val state by services.api.events.state.collectAsStateWithLifecycle(initialValue = null)
     var cards by remember { mutableStateOf<List<DsJumpItem>>(emptyList()) }
     val project = data.currentProject
@@ -75,7 +77,11 @@ fun ShellJumpRoute(data: ShellData, onTab: (ShellTab) -> Unit, onDismiss: () -> 
                     val pane = panes.firstOrNull { it.paneId == id }
                     if (pane != null) { nav.area(Area.Workbench); wb?.focus(pane); wb?.reveal = pane.key }
                     else {
-                        if (p != null && p.project.isNotEmpty() && p.project != project) services.shell.selectProject(p.project)
+                        if (p != null && p.project.isNotEmpty() && p.project != project) {
+                            // A terminal of another project: that project's workbench opens on it, not on the panel left there.
+                            if (!p.isChat && p.paneKind != "ui") kept.setShown(p.project, "t:$id")
+                            services.shell.selectProject(p.project)
+                        }
                         // A chat opens on its own page; a terminal is a pane of its project's workbench.
                         if (p == null || p.isChat || p.paneKind == "ui") nav.chat(id) else { nav.area(Area.Workbench); wb?.reveal = "t:$id" }
                     }

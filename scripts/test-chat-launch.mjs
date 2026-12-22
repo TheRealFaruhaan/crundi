@@ -214,7 +214,11 @@ if (process.platform === 'win32') {
   ok(resumeBody.length > 100 && !/autocompact:/.test(resumeBody), 'autocompact: a parked pane brought back is not handed its stored window (2.3)');
   const uiSrc = read('src', 'claude-ui.js');
   const termSrc = read('src', 'claude-terminals.js');
-  ok(!/autocompactArgs\(/.test(uiSrc) && !/autocompactArgs\(/.test(termSrc), 'autocompact: neither launcher builds the flag');
+  // Phase 7a: claude-ui builds it for a factory employee only (the roster's size, launchAutocompact),
+  // never for a chat of its own; the terminals never.
+  const uses = uiSrc.match(/autocompactArgs\(/g) || [];
+  ok(uses.length === 1 && /const factoryAc = factory \? normalAutocompact\(launchAutocompact\) : ''/.test(uiSrc) && /if \(typeof factoryAc === 'number'\) args\.push\(\.\.\.autocompactArgs\(factoryAc\)\)/.test(uiSrc) && !/autocompactArgs\(/.test(termSrc),
+    'autocompact: neither launcher builds the flag for a chat of its own (claude-ui only for a factory employee, phase 7a)');
   ok(!/CLAUDE_CODE_AUTO_COMPACT_WINDOW\s*[:=]/.test(uiSrc + termSrc + read('src', 'webapp.js')), 'autocompact: Crundi never sets CLAUDE_CODE_AUTO_COMPACT_WINDOW');
 }
 

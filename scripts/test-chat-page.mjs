@@ -65,11 +65,11 @@ const html = getChatPageHtml({ version: '1.20.0-dev.1', rootCss, icons, tag: (f)
 ok(html.startsWith('<!DOCTYPE html>') && html.includes('data-version="1.20.0-dev.1"'), 'the page says which server version built it');
 ok(html.includes('--bg-primary: #0a0a0f') && html.includes('--accent: #6366f1'), 'it carries the main page\'s palette, taken from the main page');
 const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
-ok(scripts.length === 12 && scripts.every((m) => /\bsrc="\/vendor\/[a-z-]+\.js\?v=tag-[a-z-]+\.js"/.test(m[1]) && m[2] === ''), 'every script is a file, with a version on its address; none is written into the page');
+ok(scripts.length === 13 && scripts.every((m) => /\bsrc="\/vendor\/[a-z-]+\.js\?v=tag-[a-z-]+\.js"/.test(m[1]) && m[2] === ''), 'every script is a file, with a version on its address; none is written into the page');
 ok(html.indexOf('claude-chat.js') < html.indexOf('crundi-chat-page.js'), 'the chat component loads before the page that hosts it');
 ok(!/\son[a-z]+=/.test(html.replace(/<style>[\s\S]*?<\/style>/, '')), 'and no handler is written into the markup');
 for (const id of ['cp-head', 'cp-back', 'cp-mark', 'cp-title', 'cp-by', 'cp-sub', 'cp-dot', 'cp-proj', 'cp-more', 'cp-conn', 'cp-chat', 'cp-note', 'cp-menu', 'cp-sheet', 'cp-font', 'cp-font-menu', 'cp-aside', 'cp-ask', 'cp-factory']) ok(html.includes(`id="${id}"`), 'the page has its ' + id);
-ok(getChatPageHtml({ version: '"><script>x</script>', rootCss: '', tag: () => '"><b>' }).match(/<script\b/g).length === 12, 'nothing passed in can add markup');
+ok(getChatPageHtml({ version: '"><script>x</script>', rootCss: '', tag: () => '"><b>' }).match(/<script\b/g).length === 13, 'nothing passed in can add markup');
 // "Bring changes back" for a chat on a PC: the shared dialog, loaded before the page's own script.
 ok(html.indexOf('crundi-pc-pull.js') > 0 && html.indexOf('crundi-pc-pull.js') < html.indexOf('crundi-chat-page.js') && !html.includes('id="cp-pc"') && html.includes('data-do="pull"'), 'a chat on a PC has "bring changes back": a row of the "…" list (no longer a header button), the shared dialog');
 
@@ -79,8 +79,9 @@ ok(/<script src="\/vendor\/crundi-ds\.js\?v=[^"]+"><\/script>/.test(scripts[1][0
 {
   const names = scripts.map((m) => /\/vendor\/([a-z-]+\.js)/.exec(m[1])[1]);
   // Mini is retired (docs/build/redesign-5.md, D7): the compact page no longer loads crundi-mini.js.
+  // Phase 7a (3.9): the factory's cards, for a Director's chat, before the page.
   const want = ['crundi-icons.js', 'crundi-ds.js', 'crundi-voice.js', 'claude-chat.js', 'crundi-chat-icons.js', 'crundi-chat-homepool.js',
-    'crundi-widgets.js', 'crundi-native-widgets.js', 'crundi-secret-lock.js', 'crundi-chat-secrets.js', 'crundi-pc-pull.js', 'crundi-chat-page.js'];
+    'crundi-widgets.js', 'crundi-native-widgets.js', 'crundi-secret-lock.js', 'crundi-chat-secrets.js', 'crundi-pc-pull.js', 'crundi-factory-cards.js', 'crundi-chat-page.js'];
   ok(JSON.stringify(names) === JSON.stringify(want), 'the scripts load in this order: the icon set, crundi-ds, …, the chat, its icon picker and homepool card, …, the page (' + names.join(', ') + ')');
   const withCss = getChatPageHtml({ version: '1', rootCss, chatCss: '.cc-root{--probe:1}', icons, tag: (f) => 'tag-' + f });
   const style = withCss.slice(withCss.indexOf('<style>'), withCss.indexOf('</style>'));
@@ -414,6 +415,32 @@ ok(/#cp-sub\{[^}]*font-size:12px;line-height:1\.5;color:var\(--t2\)/.test(html),
 
 const check = readFileSync(join(root, 'scripts', 'check-syntax.mjs'), 'utf8').replace(/\r\n/g, '\n');
 ok(check.includes("'crundi-chat-page.js'"), 'the page\'s script is in the syntax check');
+
+// ─── A factory's cards on the page (docs/build/redesign-7a.md 3.9) ───
+{
+  const html = getChatPageHtml({ version: '1', rootCss: '', tag: () => '1' });
+  const cards = html.indexOf('/vendor/crundi-factory-cards.js'), page = html.indexOf('/vendor/crundi-chat-page.js');
+  ok(cards > 0 && cards < page, 'factory cards: the cards\' script loads before the page\'s, so the page finds CrundiFactoryCards');
+  ok(!html.includes('id="cp-fcards"'), 'factory cards: no host of their own above the chat (they go in the chat\'s band, between the transcript and the wait line)');
+  const DS = await import('../src/design-system.js');
+  // factory.css builds on the stylesheet's ds- classes, so it comes with the stylesheet (dsCss), as the server always gives it.
+  const styled = getChatPageHtml({ version: '1', rootCss: '', dsCss: DS.DS_CSS || '', tag: () => '1' });
+  ok(typeof DS.FACTORY_CSS !== 'string' || (styled.includes(DS.FACTORY_CSS.slice(0, 200)) && !html.includes(DS.FACTORY_CSS.slice(0, 200))), 'factory cards: the page carries FACTORY_CSS with the stylesheet (when the tree has it), and not without it');
+  ok(typeof DS.FACTORY_CSS !== 'string' || (!DS.FACTORY_CSS.includes('.shl-') && !/outline:\s*(0|none)\b/.test(DS.FACTORY_CSS) && !/min-width: ?641px/.test(DS.FACTORY_CSS)), 'factory cards: FACTORY_CSS uses no shell (shl-) selectors, removes no focus ring and has no min-width 641px query');
+  const js = readFileSync(join(root, 'app', 'vendor', 'crundi-chat-page.js'), 'utf8').replace(/\r\n/g, '\n');
+  const host = js.slice(js.indexOf('// ─── A factory\'s cards'), js.indexOf('// ─── What the server can do ───'));
+  ok(host.length > 500 && /window\.CrundiFactoryCards\.render\(host, waiting \|\| \[\], \{ onAnswer: answerFactory/.test(host), 'factory cards: drawn by CrundiFactoryCards.render(el, waiting, { onAnswer })');
+  ok(/action: 'permission', runId: id, id: item\.id, allow: !!ans\.allow, scope:/.test(host) && /action: 'ask', id: id, tokenId: item\.tokenId \}/.test(host) && /ab\.replyId = ans\.replyId/.test(host) && /ab\.skip = true/.test(host) && /ab\.other = ans\.other/.test(host), 'factory cards: a permission and an Ask me are answered from the page');
+  ok(/can\('factory-run-view'\)/.test(host) && /can\('factory-person-permission'\)/.test(host) && /This server does not support it/.test(host), 'factory cards: an older server keeps the band alone, and a missing action says the server does not support it');
+  ok(!/setInterval|setTimeout|requestAnimationFrame/.test(host), 'factory cards: asked again on a change, never on a timer (nothing redraws an idle page)');
+  ok(/w\.kind === 'factory'/.test(js), 'factory cards: the waiting line of kind factory leads to the card');
+  ok(/band: factoryBand/.test(js) && /function factoryBand\(el\)/.test(js), 'factory cards: the page hands the chat opts.band, so the cards sit between the transcript and the wait line as on the docked chat');
+  const chatCss = readFileSync(join(root, 'src', 'design-system', 'chat-composer.css'), 'utf8');
+  ok(/\.cc-root>\.cc-above:has\(>\.cc-band:not\(\[hidden\]\)\)\{min-height:0;max-height:65%\}/.test(chatCss) && /\.cc-root>\.cc-above>\.cc-band\{[^}]*max-height:none;overflow-y:auto;/.test(chatCss) && /\.cc-band\[hidden\]\{display:none\}/.test(chatCss), 'F183: many cards scroll in the band before they take the page: the cap is on the column over the composer, for this page and the docked chat alike');
+  ok(/\.filter\(function \(w\) \{ return !\(w && w\.own\); \}\)/.test(host), 'factory cards: the Director\'s own request (own: true) is its chat\'s own prompt, not drawn again as a card');
+  ok(/addEventListener\('factoryRun'/.test(js), 'factory cards: a change to the run asks for the cards again (the factoryRun event), so a card answered elsewhere goes');
+  ok(/scrollToEntry\(fcRun\.resultEntry\)/.test(host) && /moveToServer/.test(host) && /This server does not support answering it here/.test(host) && /moveAsked !== mk/.test(host), 'factory cards: Open, Move (asked on the card: a second press, no dialog) and an older server read as on the bench');
+}
 
 console.log(failed ? `\n${failed} FAILED` : '\nAll passed');
 process.exit(failed ? 1 : 0);

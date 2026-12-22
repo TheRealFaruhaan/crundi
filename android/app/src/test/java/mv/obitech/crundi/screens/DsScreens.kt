@@ -52,6 +52,34 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
+import mv.obitech.crundi.ui.ds.DsOption
+import mv.obitech.crundi.ui.ds.DsOptionTiles
+import mv.obitech.crundi.ui.ds.DsBarMeta
+import mv.obitech.crundi.ui.ds.DsBarSep
+import mv.obitech.crundi.ui.ds.DsBreadcrumb
+import mv.obitech.crundi.ui.ds.DsCheckbox
+import mv.obitech.crundi.ui.ds.DsCrumb
+import mv.obitech.crundi.ui.ds.DsFieldLabel
+import mv.obitech.crundi.ui.ds.DsIssuesPill
+import mv.obitech.crundi.ui.ds.DsListCard
+import mv.obitech.crundi.ui.ds.DsListCardRow
+import mv.obitech.crundi.ui.ds.DsListRow
+import mv.obitech.crundi.ui.ds.DsMeterLine
+import mv.obitech.crundi.ui.ds.DsPlanningDimens
+import mv.obitech.crundi.ui.ds.DsScreenBar
+import mv.obitech.crundi.ui.ds.DsSectionHead
+import mv.obitech.crundi.ui.ds.DsSelectField
+import mv.obitech.crundi.ui.ds.DsSmallField
+import mv.obitech.crundi.ui.ds.DsStat
+import mv.obitech.crundi.ui.ds.DsStatTiles
+import mv.obitech.crundi.ui.ds.DsSubTone
+import mv.obitech.crundi.ui.ds.DsTag
+import mv.obitech.crundi.ui.ds.DsTextArea
+import mv.obitech.crundi.ui.ds.DsTree
+import mv.obitech.crundi.ui.ds.DsTreeItem
+import mv.obitech.crundi.ui.ds.DsUnread
+import mv.obitech.crundi.ui.ds.dsFigures
+import androidx.compose.ui.text.AnnotatedString
 import mv.obitech.crundi.ui.ds.DsButton
 import mv.obitech.crundi.ui.ds.DsButtonVariant
 import mv.obitech.crundi.ui.ds.DsCard
@@ -903,6 +931,188 @@ class DsScreens : ScreenshotTest() {
         DsDotKind.Idle -> "Idle"
         DsDotKind.Parked -> "Parked"
         DsDotKind.Info -> "Info"
+        DsDotKind.Unread -> "Unread"
+    }
+
+    // ─── Planning (build spec 7a, 1.3): the Kanban's and the Factory screens' components ───
+
+    @Test
+    fun planningRows() = shootDs("ds-planning-rows", "List row and section head", "DsListRow (two lines; 56 on the phone, a hairline under) and DsSectionHead (48 on the phone)") {
+        DsSectionHead("Running", count = "2", onToggle = {}, end = { DsIconButton("more", "More", {}, row = true) })
+        DsListRow("Crundi redesign", id = "r7", sub = "Android 1 is building the Kanban", lead = { DsStatusDot(DsDotKind.Ok, label = "Running") }, rt = listOf(dsFigures("", "1:52", " of 8:00"), dsFigures("", "$18.40")), onClick = {}, divider = true)
+        DsListRow("Crundi redesign", id = "r6", sub = "Waiting for you: allow pnpm build", subTone = DsSubTone.Warn, lead = { DsStatusDot(DsDotKind.Warn, label = "Waiting") }, rt = listOf(dsFigures("", "34", " handoffs")), onClick = {}, divider = true, interactionSource = held(Press))
+        DsListRow("Release notes", id = "r5", sub = "Failed at Build: tests did not pass", subTone = DsSubTone.Bad, lead = { DsStatusDot(DsDotKind.Bad, label = "Failed") }, rt = listOf(AnnotatedString("2 days ago")), onClick = {}, divider = true)
+        DsSectionHead("Factories", count = "3", folded = false, onToggle = {})
+        DsListRow("Crundi redesign (Director)", sub = "Director, 2 departments, 9 people", lead = { DsIcon("factory", size = DsPlanningDimens.LrowLeadIcon) }, selected = true, onClick = {}) {
+            Text("The redesign, phase by phase: spec, build, UAT.", style = DsType.Desc, modifier = Modifier.padding(top = DsDimens.S1, bottom = DsDimens.S2))
+            Row(horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) { DsPill("Web shell", dashed = true, icon = "crown"); DsPill("Android", dashed = true, icon = "crown") }
+        }
+        DsListRow("Nightly games", sub = "Nothing to run: no Director", lead = { DsIcon("factory", size = DsPlanningDimens.LrowLeadIcon) }, off = true, onClick = {}, interactionSource = held(Focus))
+        DsSectionHead("Done", count = "14", folded = true, onToggle = {})
+        DsListRow("A row not to touch", sub = "quiet sub", quiet = true, lead = { DsStatusDot(DsDotKind.Idle) }, rt = listOf(AnnotatedString("2 Dec")))
+    }
+
+    @Test
+    fun planningTree() = shootDs("ds-planning-tree", "Tree", "DsTree and DsTreeRow: 48 on the phone, 16 a level, one guide a level; a department in the accent, its rows on it at 4%; not started at 55%") {
+        DsTree(
+            listOf(
+                DsTreeItem("dir", "Director", 0, icon = "crown", iconTint = DsColors.Warn, sub = "Waiting for Web shell and Android", children = true, open = true),
+                DsTreeItem("web", "Web shell", 1, icon = "crown", kind = "department", sub = "Round 2, Shell loop 2 of 3", dept = true, children = true, open = true),
+                DsTreeItem("dev", "Panel dev", 2, icon = "user", sub = "Waiting for you: allow pnpm build", subWarn = true, inFrame = true),
+                DsTreeItem("rev", "Reviewer", 2, icon = "user", sub = "Read the panel's diff", inFrame = true),
+                DsTreeItem("and", "Android", 1, icon = "crown", kind = "department", sub = "Finished: 4 screens", dept = true, children = true, open = false),
+                DsTreeItem("uat", "UAT", 1, icon = "flask", sub = "Not started", idle = true),
+            ),
+        ) { item ->
+            when (item.key) {
+                "dir" -> DsStatusDot(DsDotKind.Warn, label = "Waiting")
+                "web" -> DsTag("2 / 3")
+                "dev" -> { DsStatusDot(DsDotKind.Warn); Text("0:42", style = DsType.Desc.merge(DsType.Figures).copy(fontFamily = DsType.Mono, color = DsColors.T2, fontSize = DsPlanningDimens.TreeRt)) }
+                "rev" -> { DsStatusDot(DsDotKind.Ok, live = true); Text("3:10", style = DsType.Desc.merge(DsType.Figures).copy(fontFamily = DsType.Mono, color = DsColors.T2, fontSize = DsPlanningDimens.TreeRt)) }
+                "and" -> DsUnread()
+                else -> DsTag("max 3")
+            }
+        }
+    }
+
+    @Test
+    fun planningBar() = shootDs("ds-planning-bar", "Screen bar, breadcrumb, segmented with icons", "DsScreenBar with DsBreadcrumb and DsBarMeta; DsSegmented with icons, counts and the full width; the boxless danger button") {
+        DsScreenBar(
+            crumbs = { DsBreadcrumb(listOf(DsCrumb("Factories", onClick = {}), DsCrumb("r7", mono = true)), icon = "factory") },
+            actions = { DsButton("Stop", {}, small = true, icon = "stop", variant = DsButtonVariant.GhostDanger) },
+        )
+        DsScreenBar(
+            crumbs = { DsBreadcrumb(listOf(DsCrumb("Factories", onClick = {}), DsCrumb("Crundi redesign"))) },
+            meta = { DsBarMeta { Text(dsFigures("Time ", "1:52", " of 8:00", figure = DsColors.T1)); DsBarSep(); Text(dsFigures("", "$18.40", figure = DsColors.T1)) } },
+        )
+        Group("Segmented: icons, counts, the full width (32 on the phone)") {
+            DsSegmented(listOf("Tree", "Canvas"), 0, {}, icons = listOf("branch", "kanban"))
+            DsSegmented(listOf("Editor", "Runs"), 1, {}, counts = listOf(null, "7"))
+            DsSegmented(listOf("Open all", "Close all"), 0, {}, icons = listOf("max", "min"))
+        }
+        Wide("fill: Live and Detail share the width") { DsSegmented(listOf("Live", "Detail"), 0, {}, Modifier.fillMaxWidth(), fill = true) }
+        Group("Danger with no box: rest, pressed, focus, disabled") {
+            Cell("rest") { DsButton("Stop", {}, variant = DsButtonVariant.GhostDanger, icon = "stop") }
+            Cell("pressed") { DsButton("Stop", {}, variant = DsButtonVariant.GhostDanger, icon = "stop", interactionSource = held(Press)) }
+            Cell("focus") { DsButton("Stop", {}, variant = DsButtonVariant.GhostDanger, icon = "stop", interactionSource = held(Focus)) }
+            Cell("disabled") { DsButton("Stop", {}, variant = DsButtonVariant.GhostDanger, icon = "stop", enabled = false) }
+        }
+        Group("Issues pill: both, errors only, warnings only, pressed") {
+            Cell("both") { DsIssuesPill(2, 2, {}) }
+            Cell("errors") { DsIssuesPill(1, 0, {}) }
+            Cell("warnings") { DsIssuesPill(0, 3, {}) }
+            Cell("pressed") { DsIssuesPill(2, 1, {}, interactionSource = held(Press)) }
+        }
+    }
+
+    @Test
+    fun planningCards() = shootDs("ds-planning-cards", "Card with a head and rows, stat tiles, meter lines", "DsListCard and DsListCardRow (52 on the phone); DsStatTile(s), large and bare; DsMeterLine with a mark and in segments") {
+        DsListCard("Waiting for you", count = "2", warn = true) {
+            DsListCardRow("Panel dev wants to run a command", sub = "pnpm build, in Web shell", icon = "shield", iconTint = DsColors.Warn, action = { DsButton("Allow once", {}, small = true) })
+            DsListCardRow("Android 1 asks", sub = "Keep the old Kanban toolbar on the phone?", icon = "ask", iconTint = DsColors.Warn, action = { DsButton("Answer", {}, small = true) })
+        }
+        DsListCard("Out now", count = "3", headEnd = { DsButton("Open", {}, small = true, variant = DsButtonVariant.Ghost) }) {
+            DsListCardRow("Web shell", sub = "Round 2, since 0:42", lead = { DsStatusDot(DsDotKind.Ok) }, onClick = {}, interactionSource = held(Press))
+        }
+        DsListCard("Panel dev, in Web shell, wants to run a command", edge2 = true) {
+            DsListCardRow("pnpm build", sub = "Bash", icon = "terminal")
+        }
+        DsStatTiles(listOf(DsStat("Time", "1:52", "of 8:00"), DsStat("Handoffs", "34", "of 200"), DsStat("Cost", "$18.40")))
+        DsStatTiles(listOf(DsStat("Steps", "41"), DsStat("Returns", "6"), DsStat("Cost", "$18.40")), large = true, bare = true)
+        Wide("Time 23%; a pause mark at 90 on 70%") {
+            Column(verticalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
+                DsMeterLine(value = .23f)
+                DsMeterLine(value = .7f, mark = .9f, label = "Week usage 70%, pause at 90")
+            }
+        }
+        Wide("Segments: round 2 of 3, round 1 of 2") {
+            Column(verticalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
+                DsMeterLine(segments = 3, done = 2, current = 1)
+                DsMeterLine(segments = 2, done = 1, current = 0)
+            }
+        }
+    }
+
+    @Test
+    fun planningControls() = shootDs("ds-planning-controls", "Checkbox, tag, edged pills, unread dot, fields", "DsCheckbox (16), DsTag, DsPill edge / branch / off / dashed, DsDotKind.Unread, DsSelectField, DsSmallField 32 and 28, DsFieldLabel, DsTextArea") {
+        Group("Checkbox: off, on, focus, disabled") {
+            Cell("off") { DsCheckbox(false, {}, label = "Keep the worktree") }
+            Cell("on") { DsCheckbox(true, {}, label = "Keep the worktree") }
+            Cell("focus") { DsCheckbox(true, {}, interactionSource = held(Focus)) }
+            Cell("disabled") { DsCheckbox(false, {}, label = "Off", enabled = false) }
+        }
+        Group("Tag, unread") {
+            Cell("tag") { DsTag("max 3") }
+            Cell("tag") { DsTag("2 / 3") }
+            Cell("unread dot") { DsStatusDot(DsDotKind.Unread, label = "Unread") }
+            Cell("unread state") { DsUnread() }
+        }
+        Group("Still pills with an edge") {
+            Cell("edge") { DsPill("Director", edge = true, icon = "crown") }
+            Cell("branch") { DsPill("Shell", edge = true, branch = true, icon = "branch") }
+            Cell("off") { DsPill("Not taken", off = true) }
+            Cell("dashed") { DsPill("Web shell", dashed = true, icon = "crown") }
+        }
+        Half("select 32") { DsFieldLabel("Auto-compact"); DsSelectField("Auto", {}, Modifier.fillMaxWidth()) }
+        Half("select 28, open") { DsFieldLabel("Model"); DsSelectField("Sonnet", {}, Modifier.fillMaxWidth(), small = true, note = "1M", open = true) }
+        Half("field 32") { DsSmallField("Crundi redesign", {}, Modifier.fillMaxWidth(), height = DsPlanningDimens.Field32) }
+        Half("field 28, empty") { DsSmallField("", {}, Modifier.fillMaxWidth(), placeholder = "Filter", leading = "search", height = DsPlanningDimens.Field28) }
+        Wide("text area, in a side panel") { DsTextArea("You bring each phase to the native Android app: the theme, then the screens the phase changes.", {}, Modifier.fillMaxWidth(), panel = true, minLines = 2) }
+    }
+
+    @Test
+    fun planningChoices() = shootDs("ds-planning-choices", "Option tiles, stacked stats, a row's note", "DsOptionTiles (ds-opts / ds-opt: 56, radius 8, the chosen --bg3 with an --accent edge), DsStatTiles(stack) (ds-stat--stack), DsListRow note and subRich, the warn DsListCard head's dot") {
+        Wide("option tiles: the run's permission modes") {
+            DsOptionTiles(
+                listOf(DsOption("normal", "Normal", "Requests go up to the Director, then to you"), DsOption("bypass", "Bypass", "Everything is allowed without asking")),
+                "normal", {},
+            )
+        }
+        Wide("option tiles, disabled") { DsOptionTiles(listOf(DsOption("ask", "Ask"), DsOption("bypass", "Bypass")), "bypass", {}, enabled = false) }
+        Wide("stacked stats (the phone's three)") {
+            DsStatTiles(listOf(DsStat("Time", "1:52:10", "of 8:00:00"), DsStat("Handoffs", "34", "of 200"), DsStat("Cost", "$18.40")), stack = true)
+        }
+        Wide("a run row with its change request and a toned run word") {
+            DsListRow(
+                "Crundi redesign", id = "r7", note = "Redesign phase 7a: Kanban and Factory",
+                subRich = androidx.compose.ui.text.buildAnnotatedString {
+                    append("3 todos · ")
+                    withStyle(androidx.compose.ui.text.SpanStyle(color = mv.obitech.crundi.ui.theme.DsColors.Warn)) { append("r7 waiting on you") }
+                },
+                lead = { DsStatusDot(DsDotKind.Warn) }, onClick = {},
+            )
+        }
+        Wide("a warn list card") {
+            DsListCard("Waiting for you", count = "2", warn = true) {
+                DsListCardRow(androidx.compose.ui.text.buildAnnotatedString { append("Allow "); withStyle(androidx.compose.ui.text.SpanStyle(fontFamily = mv.obitech.crundi.ui.theme.DsType.Mono)) { append("pnpm build") } }, sub = "Panel dev, Web shell", icon = "shield", iconTint = mv.obitech.crundi.ui.theme.DsColors.Warn)
+            }
+        }
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = "w1280dp-h800dp")
+    fun planningWide() = shootDs("ds-planning-wide", "On a wide screen (1280)", "The desktop sizes: list row 44, section head 32 with 8 under, tree rows 44, list card rows 48") {
+        Row(horizontalArrangement = Arrangement.spacedBy(DsDimens.S4)) {
+            Column(Modifier.width(400.dp)) {
+                DsSectionHead("Running", count = "2", onToggle = {})
+                DsListRow("Crundi redesign", id = "r7", sub = "Android 1 is building the Kanban", lead = { DsStatusDot(DsDotKind.Ok, label = "Running") }, rt = listOf(dsFigures("", "1:52", " of 8:00"), dsFigures("", "$18.40")), onClick = {}, selected = true)
+                DsListRow("Release notes", id = "r5", sub = "Failed at Build", subTone = DsSubTone.Bad, lead = { DsStatusDot(DsDotKind.Bad, label = "Failed") }, rt = listOf(AnnotatedString("2 days ago")), onClick = {})
+                DsScreenBar(crumbs = { DsBreadcrumb(listOf(DsCrumb("Factories", onClick = {}), DsCrumb("r7", mono = true)), icon = "factory") }, actions = { DsIssuesPill(2, 2, {}) })
+            }
+            Column(Modifier.width(420.dp), verticalArrangement = Arrangement.spacedBy(DsDimens.S3)) {
+                DsTree(
+                    listOf(
+                        DsTreeItem("dir", "Director", 0, icon = "crown", iconTint = DsColors.Warn, children = true, open = true),
+                        DsTreeItem("web", "Web shell", 1, icon = "crown", kind = "department", dept = true, children = true, open = true),
+                        DsTreeItem("dev", "Panel dev", 2, icon = "user", sub = "Waiting for you", subWarn = true, inFrame = true),
+                    ),
+                ) { if (it.key == "dev") DsStatusDot(DsDotKind.Warn) }
+                DsListCard("Waiting for you", count = "1", warn = true) {
+                    DsListCardRow("Panel dev wants to run a command", sub = "pnpm build", icon = "shield", iconTint = DsColors.Warn, action = { DsButton("Allow once", {}, small = true) })
+                }
+                DsStatTiles(listOf(DsStat("Time", "1:52", "of 8:00"), DsStat("Handoffs", "34", "of 200"), DsStat("Cost", "$18.40")))
+            }
+        }
     }
 
     // ─── The page's own pieces ───

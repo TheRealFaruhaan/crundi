@@ -50,8 +50,19 @@ Ids: letters, digits, _ and -, unique. The Director's roster id is always
   "memory": "keep" | "fresh",   // fresh: a new session every visit (good for reviewers)
   "skills": ["frontend-design"],// skills they should use (names, without /)
   "presets": ["packages"],      // extra permissions for this person (see Settings)
-  "tools": { "allow": ["Bash(docker compose up:*)"], "deny": ["Edit", "Write"] } }
+  "tools": { "allow": ["Bash(docker compose up:*)"], "deny": ["Edit", "Write"] },
+  "autocompact": 400000 }       // optional: when this person's chat compacts, in tokens
 Reviewers and researchers usually get "deny": ["Edit","Write","MultiEdit","NotebookEdit"].
+"autocompact" is a whole number of tokens from 100000 to 1000000: the
+person's chat compacts its conversation once it holds that much (Claude
+Code's --autocompact). Leave it out for Auto, Claude Code's own choice (in
+the editor, Auto clears it). Useful for a manager or a long-lived reviewer
+on a model with a large window, who would otherwise compact late; a size
+past the model's window is warned about, since Claude Code then uses its
+own. It applies to that person's chat every time it starts, is resumed or
+is recovered; the Director and the Gatekeeper keep Claude Code's own. A PC
+or a server whose Claude Code has no --autocompact starts the person
+without it, and the run's history says so.
 Only for a manager (see Managers, departments and branches), two more
 optional fields: "role": "manager" and "department": "Mobile" (the
 department's name; defaults to the person's name).
@@ -125,8 +136,9 @@ result, Done when, Out of scope, Constraints and references).
 - Decisions after a Join, Wait or Start name who answers.
 - With managers: a branch starts only at the Director's or a manager's node
   and closes back at the same node; an employee belongs to one branch only
-  (refused, with the reason); a manager's finish goes to its parent's node
-  and only the Director's reaches End; loops inside a branch still need a
+  (refused, with the reason); a manager's finish goes to its parent's node,
+  or on to a step of its parent's branch (never to End or Start), and only
+  the Director's reaches End; loops inside a branch still need a
   round limit; the manager role cannot be removed while its node has
   branches. Warnings, not errors: a manager with no branches, and a manager
   with "memory": "fresh".
@@ -158,7 +170,17 @@ The shapes:
   the Backend branch, and the branch's last step has an edge back to "lead".
 - "finish": the Director's goes to End. A manager's goes to its parent's
   node (the manager node whose branch it sits in):
-  { "source": "lead", "sourceHandle": "finish", "target": "manager" }.
+  { "source": "lead", "sourceHandle": "finish", "target": "manager" },
+  or on to the next step of its parent's branch: the department's report
+  goes on to that step, and the branch carries on from there and comes back
+  to the parent as any branch does. Something after the department (a
+  tester, a decision) may send it back to the manager for a new round of
+  its department, with a round limit on that route:
+  { "source": "lead", "sourceHandle": "finish", "target": "tester" },
+  { "source": "tester", "sourceHandle": "out", "target": "approved" },
+  { "source": "approved", "sourceHandle": "yes", "target": "manager" },
+  { "source": "approved", "sourceHandle": "no", "target": "lead",
+    "maxRounds": 2, "requireNote": true, "noteLabel": "What to fix" }.
 
 Example:
 - Director, branches Mobile and Web.
@@ -171,6 +193,43 @@ Example:
     Web agent (maxRounds 3, requireNote); yes -> back to the Director.
 - Director finish -> End.
 
+A department whose Finish leads on:
+- Director, branch Web -> Web lead (a manager, branches Shell and Panels).
+  - Shell branch -> Shell dev -> Web reviewer -> back to Web lead.
+  - Panels branch -> Panel dev -> back to Web lead.
+  - Web lead finish -> Web tester -> "Approved?" (yes/no, answered by the
+    tester); no -> Web lead (maxRounds 2, requireNote "What to fix"): a new
+    round of Web lead's department; yes -> back to the Director.
+In JSON (positions left out):
+{ "name": "Finish onward",
+  "roster": [ { "id": "manager", "name": "Director", "persona": "Runs it." },
+    { "id": "weblead", "name": "Web lead", "persona": "Runs the web shell.", "role": "manager", "department": "Web shell", "autocompact": 400000 },
+    { "id": "shelldev", "name": "Shell dev", "persona": "Builds the shell." },
+    { "id": "webreviewer", "name": "Web reviewer", "persona": "Reviews the shell." },
+    { "id": "paneldev", "name": "Panel dev", "persona": "Builds the panels." },
+    { "id": "webtester", "name": "Web tester", "persona": "Tests the web shell as a whole." } ],
+  "nodes": [ { "id": "start", "type": "start" },
+    { "id": "dir", "type": "manager", "label": "Director", "branches": [ { "id": "web", "name": "Web" } ] },
+    { "id": "end", "type": "end" },
+    { "id": "weblead", "type": "manager", "employeeId": "weblead", "label": "Web lead", "branches": [ { "id": "shell", "name": "Shell" }, { "id": "panels", "name": "Panels" } ] },
+    { "id": "shelldev", "type": "employee", "employeeId": "shelldev", "label": "Shell dev" },
+    { "id": "webreviewer", "type": "employee", "employeeId": "webreviewer", "label": "Web reviewer" },
+    { "id": "paneldev", "type": "employee", "employeeId": "paneldev", "label": "Panel dev" },
+    { "id": "webtester", "type": "employee", "employeeId": "webtester", "label": "Web tester" },
+    { "id": "dOk", "type": "decision", "label": "Approved?", "decision": { "kind": "yesno", "question": "Is the web shell approved?", "answeredBy": "webtester" } } ],
+  "edges": [ { "id": "e1", "source": "start", "target": "dir" },
+    { "id": "eFin", "source": "dir", "sourceHandle": "finish", "target": "end" },
+    { "id": "eWeb", "source": "dir", "sourceHandle": "web", "target": "weblead" },
+    { "id": "eShell", "source": "weblead", "sourceHandle": "shell", "target": "shelldev" },
+    { "id": "eShellRev", "source": "shelldev", "target": "webreviewer" },
+    { "id": "eShellBack", "source": "webreviewer", "target": "weblead" },
+    { "id": "ePanels", "source": "weblead", "sourceHandle": "panels", "target": "paneldev" },
+    { "id": "ePanelsBack", "source": "paneldev", "target": "weblead" },
+    { "id": "eLeadFin", "source": "weblead", "sourceHandle": "finish", "target": "webtester" },
+    { "id": "eTest", "source": "webtester", "target": "dOk" },
+    { "id": "eOkYes", "source": "dOk", "sourceHandle": "yes", "target": "dir" },
+    { "id": "eOkNo", "source": "dOk", "sourceHandle": "no", "target": "weblead", "maxRounds": 2, "requireNote": true, "noteLabel": "What to fix" } ] }
+
 In a run:
 - Someone at a manager node with branches sends work in factory_handoff:
   "send": [ { "branch": "<id or name>", "message": "<what this round is for>" } ].
@@ -180,8 +239,15 @@ In a run:
   back. It may send that branch out again (a new round), send another, or
   hand off with only a summary to keep waiting.
 - "finish": true is refused while one of its branches is out or a return is
-  unread. A manager's Finish wakes its own manager; only the Director's
-  Finish ends the run.
+  unread. A manager's Finish reports to its parent (wakes its own manager),
+  or hands on to the next step of its parent's branch when it is wired so;
+  only the Director's Finish ends the run.
+- Sent back after its Finish led on (a "no" back to the manager), the
+  department starts its next round: its branches' loops start afresh, the
+  route back counts its own rounds, and the manager sends its branches out
+  again as it did the first time.
+- Escalations and permission requests from the steps after a department's
+  Finish go to the parent, as from any step of the parent's branch.
 - factory_message: the Director may message anyone; a manager only the
   people in its own department, nested departments included (anyone else is
   refused, with the reason). Escalations and permission requests go to the
@@ -226,3 +292,37 @@ board runs out instead of waking a Director with nothing to do.
 Factories suit large features and new projects carried from start to
 finish; everyday changes are better done in a normal chat.
 `;
+
+/**
+ * The Dry run's log, in one place (D5): what each engine effect means, worded
+ * as the web's Dry run has it (tools/factory-flow/src/DryRun.jsx), so the
+ * server's dry-run route (src/factory-dryrun.js, for Android) says the same.
+ *
+ * @param {Array} effects  an engine step's effects
+ * @param {Map|object} names  employee id -> shown name
+ * @returns {string[]}
+ */
+export function dryRunWords(effects, names) {
+  const nameOf = (id) => (names instanceof Map ? names.get(id) : names && names[id]) || id;
+  return (effects || []).map(e => {
+    if (e.type === 'activate' && e.context && e.context.returned) return `${nameOf(e.employeeId)} is woken: "${e.context.returned.name}" has come back (round ${e.context.returned.round})`;
+    if (e.type === 'activate') return e.mode === 'answer' ? `${nameOf(e.employeeId)} is asked to decide` : `${nameOf(e.employeeId)} gets the work`;
+    if (e.type === 'workspace') return `a separate worktree is made for "${e.name}"`;
+    if (e.type === 'merge') return String(e.groupId || '').startsWith('b') ? 'the branch\'s work is merged into its manager\'s folder' : e.abort ? 'the branches are stopped and their work merged back' : 'the branches are merged back together';
+    if (e.type === 'cancel') return 'the other branches are stopped';
+    if (e.type === 'ask') return 'you are asked: ' + e.prompt;
+    if (e.type === 'wait') return 'the flow waits';
+    if (e.type === 'finish') return 'the Director finishes and presents the result';
+    if (e.type === 'cap') return `the run reaches its limit of ${e.limit} handoffs and waits for you`;
+    return e.type;
+  });
+}
+
+/** The Dry run's line for what was done ("Started", "Web lead handed off (finish)", "You replied "Go""). */
+export function dryRunAction(action, who = '', label = '') {
+  if (action === 'start') return 'Started';
+  if (action === 'askReply') return `You replied "${label}"`;
+  if (action === 'waitDone') return `The wait ended (${label || 'done'})`;
+  if (action === 'escalate') return `${who} escalated`;
+  return `${who} handed off${label === 'finish' ? ' (finish)' : label === 'escalate' ? ' (escalated)' : ''}`;
+}

@@ -90,7 +90,28 @@ w = W.waitingOf({
 ok(w.kind === 'permission' && w.more === 6, 'several: a permission first, more counts the other six', JSON.stringify(w));
 w = W.waitingOf({ pending: new Map([['a', question('q', 'Pick one')]]), messages: [{ id: 'h', kind: 'homepool', status: 'pending' }], limitResetsAt: resetsAt }, { now: resetsAt - 1000 });
 ok(w.kind === 'question' && w.more === 2, 'several: then a question, then the rest');
-ok(W.WAITING_KINDS.join() === 'permission,question,plan,homepool,pc,task,limit', 'the order of who must act first');
+ok(W.WAITING_KINDS.join() === 'permission,question,factory,plan,homepool,pc,task,limit', 'the order of who must act first');
+
+// factory (D4): a factory's Director, whose run waits on the person, in the words of
+// scripts/fixtures/factory-view/waiting-on.json (the view's waiting items as factory-view.js sends them).
+{
+  const cases = JSON.parse(read('scripts', 'fixtures', 'factory-view', 'waiting-on.json')).cases;
+  const items = [
+    { kind: 'permission', id: 'p7', title: 'Allow pnpm build', mono: 'pnpm build' },
+    { kind: 'ask', tokenId: 't9', title: 'Which goes first in phase 2?' },
+  ];
+  let f = at({ factory: { runId: 'run_r7', items } });
+  ok(JSON.stringify(f) === JSON.stringify(cases[0]), 'factory: "Waiting for you: allow pnpm build", target { runId, id }, the ask as more', JSON.stringify(f));
+  f = at({ factory: { runId: 'run_r7', items: items.slice(1) } });
+  ok(JSON.stringify(f) === JSON.stringify(cases[1]), 'factory: an Ask me is "Waiting for your answer: …", target its token', JSON.stringify(f));
+  f = at({ pending: new Map([['r1', question('q1', 'Which?')]]), factory: { runId: 'run_r7', items }, plan: { status: 'proposed' } });
+  ok(f.kind === 'question' && f.more === 3, 'factory: after the chat\'s own permission and question cards, before the plan');
+  ok(at({ factory: { runId: 'run_r7', items: [] } }) === null && at({ factory: null }) === null, 'factory: nothing waiting is null');
+  f = at({ factory: { runId: 'run_r7', items: [{ kind: 'permission', id: 'p3', title: 'Allow TodoWrite', mono: '' }] } });
+  ok(f && f.words === 'Waiting for you: allow TodoWrite' && f.code === 'TodoWrite', 'factory: a tool without a command reads "allow TodoWrite", never "allow Allow TodoWrite" (UAT WC-26)', JSON.stringify(f));
+  const ui = read('src', 'claude-ui.js');
+  ok(/s\.factory\.role === 'manager' && factoryWaitsCb/.test(ui) && /setFactoryWaits, factoryWaitsChanged/.test(ui), 'claude-ui: a Director chat asks the runner (setFactoryWaits) and is poked when the run changes');
+}
 ok(W.waitingKey(null) === '' && W.waitingKey(w) !== W.waitingKey({ ...w, more: 3 }), 'waitingKey tells a change');
 
 // The real parked turn: the chat waits on its background command, by its description.

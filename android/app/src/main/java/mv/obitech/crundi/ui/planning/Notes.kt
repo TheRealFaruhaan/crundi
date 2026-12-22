@@ -206,9 +206,9 @@ fun NotesListScreen(
                     .filter { q.isEmpty() || it.title.lowercase().contains(q) || it.preview.lowercase().contains(q) }
                     .sortedByDescending { if (trash) it.deletedAt ?: it.updatedAt else it.updatedAt }
                 when {
-                    list.isEmpty() && q.isNotEmpty() -> EmptyState("search", "No page matches.", body = "Try other words, or clear the search.")
-                    list.isEmpty() && trash -> EmptyState("trash", "The trash is empty.", body = "Pages you move to the trash wait here until you delete them for good.")
-                    list.isEmpty() -> EmptyState("note", "No pages yet", body = "Start one with New page.", action = "New page", onAction = cb.onNew)
+                    list.isEmpty() && q.isNotEmpty() -> EmptyState("search", "No page matches", body = "Try other words, or clear the search")
+                    list.isEmpty() && trash -> EmptyState("trash", "The trash is empty", body = "Pages you move to the trash wait here until you delete them for good")
+                    list.isEmpty() -> EmptyState("note", "No pages yet", body = "Start one with New page", action = "New page", onAction = cb.onNew)
                     else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(8.dp)) {
                         items(list, key = { it.id }) { p ->
                             if (trash) TrashRow(p, cb, { purgeFor = p })

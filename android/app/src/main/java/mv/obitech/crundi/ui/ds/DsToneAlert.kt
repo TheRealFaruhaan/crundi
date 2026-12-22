@@ -15,9 +15,9 @@ import androidx.compose.ui.semantics.semantics
 import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.theme.DsDimens
 
-/** An alert line's tone: bad on --bad-dim, warn on --warn-dim, info on --bg3 in --t2. */
+/** An alert line's tone: bad on --bad-dim, warn on --warn-dim, info on --bg3 in --t2, done on --bg2 with the icon in --ok (a finished run's line). */
 enum class DsAlertTone {
-    Bad, Warn, Info;
+    Bad, Warn, Info, Done;
 
     companion object {
         /** A widget's tone word ("bad", "warn", anything else info). */
@@ -42,9 +42,23 @@ fun DsAlertLine(
     icon: String? = null,
     actionBusy: Boolean = false,
     actionIcon: String? = actionLabel?.let(::retryIcon),
+) = DsAlertLine(tone, androidx.compose.ui.text.AnnotatedString(text), modifier, actionLabel, onAction, icon, actionBusy, actionIcon)
+
+/** The same line with words in parts (a title in --t1 and its sub in --t2, as a factory's one-line card). [actionEnabled] off greys the button (an answered card). */
+@Composable
+fun DsAlertLine(
+    tone: DsAlertTone,
+    text: androidx.compose.ui.text.AnnotatedString,
+    modifier: Modifier = Modifier,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+    icon: String? = null,
+    actionBusy: Boolean = false,
+    actionIcon: String? = actionLabel?.let(::retryIcon),
+    actionEnabled: Boolean = true,
 ) {
-    val fill = when (tone) { DsAlertTone.Bad -> DsColors.BadDim; DsAlertTone.Warn -> DsColors.WarnDim; DsAlertTone.Info -> DsColors.PillFill }  // the static --bg3 fill, as a pill's
-    val ic = when (tone) { DsAlertTone.Bad -> DsColors.Bad; DsAlertTone.Warn -> DsColors.Warn; DsAlertTone.Info -> DsColors.T2 }
+    val fill = when (tone) { DsAlertTone.Bad -> DsColors.BadDim; DsAlertTone.Warn -> DsColors.WarnDim; DsAlertTone.Info -> DsColors.PillFill; DsAlertTone.Done -> DsColors.Bg2 }  // the static --bg3 fill, as a pill's
+    val ic = when (tone) { DsAlertTone.Bad -> DsColors.Bad; DsAlertTone.Warn -> DsColors.Warn; DsAlertTone.Info -> DsColors.T2; DsAlertTone.Done -> DsColors.Ok }
     Row(
         modifier.fillMaxWidth().background(fill, DsDimens.ShapeAlert).padding(horizontal = DsDimens.AlertPadH, vertical = DsDimens.AlertPadV)
             .semantics { liveRegion = LiveRegionMode.Polite },
@@ -53,7 +67,7 @@ fun DsAlertLine(
     ) {
         DsIcon(icon ?: if (tone == DsAlertTone.Info) "info" else "alert-triangle", size = DsDimens.AlertIcon, tint = ic)
         Text(text, style = DsWidgetType.Alert.copy(color = if (tone == DsAlertTone.Info) DsColors.T2 else DsColors.T1), modifier = Modifier.weight(1f))
-        if (actionLabel != null && onAction != null) DsButton(actionLabel, onAction, small = true, icon = actionIcon, busy = actionBusy)
+        if (actionLabel != null && onAction != null) DsButton(actionLabel, onAction, small = true, icon = actionIcon, busy = actionBusy, enabled = actionEnabled)
     }
 }
 

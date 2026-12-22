@@ -1,0 +1,210 @@
+{
+  "about": "The same after Approved? said no: Web shell's round 2, Shell out as round 2, the route back counted (1 of 2).",
+  "now": 1797806730000,
+  "status": "running",
+  "view": {
+    "short": "r7",
+    "line": "Web shell out",
+    "lineTone": "",
+    "working": true,
+    "figures": {
+      "elapsedMs": 2460000,
+      "maxMinutes": 240,
+      "handoffs": 11,
+      "maxHandoffs": 100,
+      "costUsd": 3.12,
+      "since": 1797804270000
+    },
+    "tree": [
+      {
+        "id": "dir",
+        "parent": "",
+        "level": 0,
+        "kind": "director",
+        "icon": "crown",
+        "name": "Director",
+        "k": "",
+        "sub": "Waiting for Web shell",
+        "subTone": "",
+        "state": {
+          "dot": "idle",
+          "text": "",
+          "tick": false,
+          "tag": ""
+        },
+        "open": true,
+        "target": {
+          "chatId": "c_dir",
+          "nodeId": "dir"
+        }
+      },
+      {
+        "id": "dept:weblead",
+        "parent": "dir",
+        "level": 1,
+        "kind": "department",
+        "icon": "crown",
+        "name": "Web shell",
+        "k": "round 2",
+        "sub": "1 of 2 out",
+        "subTone": "",
+        "state": {
+          "dot": "live",
+          "text": "",
+          "tick": false,
+          "tag": ""
+        },
+        "open": true,
+        "target": {
+          "nodeId": "weblead"
+        }
+      },
+      {
+        "id": "mgr:weblead",
+        "parent": "dept:weblead",
+        "level": 2,
+        "kind": "manager",
+        "icon": "crown",
+        "name": "Web lead",
+        "k": "manager",
+        "sub": "Waiting for its branches",
+        "subTone": "",
+        "state": {
+          "dot": "parked",
+          "text": "",
+          "tick": false,
+          "tag": ""
+        },
+        "open": true,
+        "target": {
+          "chatId": "c_weblead",
+          "nodeId": "weblead"
+        }
+      },
+      {
+        "id": "branch:weblead/shell",
+        "parent": "dept:weblead",
+        "level": 2,
+        "kind": "branch",
+        "icon": "branch",
+        "name": "Shell",
+        "k": "round 2",
+        "sub": "Shell dev, working",
+        "subTone": "",
+        "state": {
+          "dot": "live",
+          "since": 1797806590000,
+          "text": "",
+          "tick": false,
+          "tag": ""
+        },
+        "open": true,
+        "target": {
+          "chatId": "c_shelldev",
+          "nodeId": "shelldev"
+        }
+      },
+      {
+        "id": "branch:weblead/panels",
+        "parent": "dept:weblead",
+        "level": 2,
+        "kind": "branch",
+        "icon": "branch",
+        "name": "Panels",
+        "k": "round 1",
+        "sub": "Back, read",
+        "subTone": "",
+        "state": {
+          "dot": "idle",
+          "text": "",
+          "tick": true,
+          "tag": ""
+        },
+        "open": true,
+        "target": {
+          "nodeId": "paneldev"
+        }
+      },
+      {
+        "id": "after:weblead",
+        "parent": "dept:weblead",
+        "level": 2,
+        "kind": "after",
+        "icon": "flask",
+        "name": "After Finish: Web tester",
+        "k": "",
+        "sub": "Then Approved?, a no sends a new round",
+        "subTone": "",
+        "state": {
+          "dot": "parked",
+          "text": "",
+          "tick": false,
+          "tag": "1 of 2"
+        },
+        "open": true,
+        "target": {
+          "nodeId": "webtester"
+        }
+      },
+      {
+        "id": "branch:dir/design",
+        "parent": "dir",
+        "level": 1,
+        "kind": "branch",
+        "icon": "branch",
+        "name": "Design",
+        "k": "round 1",
+        "sub": "Back, read",
+        "subTone": "",
+        "state": {
+          "dot": "idle",
+          "text": "",
+          "tick": true,
+          "tag": ""
+        },
+        "open": true,
+        "target": {
+          "nodeId": "designer"
+        }
+      }
+    ],
+    "out": [
+      {
+        "home": "dir",
+        "branch": "web",
+        "name": "Web",
+        "round": 2,
+        "of": 3,
+        "step": "Web shell",
+        "words": "1 of 2 out",
+        "tone": "",
+        "since": 1797806590000
+      },
+      {
+        "home": "weblead",
+        "branch": "shell",
+        "name": "Shell",
+        "dept": "Web shell",
+        "round": 2,
+        "of": 0,
+        "step": "Shell dev",
+        "words": "Shell dev, working",
+        "tone": "",
+        "since": 1797806590000
+      }
+    ],
+    "returns": [],
+    "waiting": [],
+    "departments": [
+      {
+        "nodeId": "weblead",
+        "name": "Web shell",
+        "manager": "Web lead",
+        "state": "waiting",
+        "round": 2,
+        "finishedAt": "",
+        "after": null
+      }
+    ]
+  }
+}

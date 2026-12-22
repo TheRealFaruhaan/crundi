@@ -25,6 +25,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.theme.DsDimens
@@ -35,6 +36,9 @@ import mv.obitech.crundi.ui.theme.DsType
  * radius 8, --bg2 with a --line-2 edge (--bad while [error] is set), 13 text (mono figures when [mono]); an
  * optional 14 icon before the text and a [trailing] piece after it; up to 6 lines when [multiline]. The focus
  * ring shows only while the text has focus. A screen reader hears [error] as the field's error.
+ *
+ * [height] is one of the planning screens' sizes (the web's ds-field--32 at 13 and ds-field--28 at 12.5; build
+ * spec 7a 1.2): the box that high (still 44 with [touch]), 12 at the start and 8 at the end.
  */
 @Composable
 fun DsSmallField(
@@ -53,14 +57,20 @@ fun DsSmallField(
     trailing: (@Composable () -> Unit)? = null,
     onFocus: (Boolean) -> Unit = {},
     focus: FocusRequester? = null,
+    height: Dp? = null,
+    /** Shown, selectable, not editable (the web's ff-field--ro: a person's department worked out from the flow), its words in --t2. */
+    readOnly: Boolean = false,
 ) {
     val src = remember { MutableInteractionSource() }
     val focused by src.collectIsFocusedAsState()
-    val style = (if (mono) DsType.Control.merge(DsType.Figures).copy(fontFamily = DsType.Mono) else DsType.Control)
+    val small = height != null && height < DsPlanningDimens.Field32
+    val text = if (small) DsType.Control.copy(fontSize = DsPlanningDimens.FieldText28) else DsType.Control
+    val style = (if (mono) text.merge(DsType.Figures).copy(fontFamily = DsType.Mono) else text).let { if (readOnly) it.copy(color = DsColors.T2) else it }
     BasicTextField(
         value = value,
         onValueChange = onChange,
         enabled = enabled,
+        readOnly = readOnly,
         singleLine = !multiline,
         minLines = 1,
         maxLines = if (multiline) DsWidgetDimens.MultilineLines else 1,
@@ -76,8 +86,11 @@ fun DsSmallField(
             .semantics { if (error != null) error(error) },
         decorationBox = { inner ->
             Row(
-                Modifier.fillMaxWidth().dsFieldBox(touch, error != null)
-                    .padding(horizontal = DsDimens.Hairline + DsDimens.S3 - DsDimens.S05, vertical = if (multiline) DsDimens.S2 - DsDimens.S05 else 0.dp),
+                Modifier.fillMaxWidth().dsFieldBox(touch, error != null, height)
+                    .then(
+                        if (height != null) Modifier.padding(start = DsDimens.Hairline + DsPlanningDimens.FieldPadStart, end = DsDimens.Hairline + DsPlanningDimens.FieldPadEnd, top = if (multiline) DsDimens.S2 - DsDimens.S05 else 0.dp, bottom = if (multiline) DsDimens.S2 - DsDimens.S05 else 0.dp)
+                        else Modifier.padding(horizontal = DsDimens.Hairline + DsDimens.S3 - DsDimens.S05, vertical = if (multiline) DsDimens.S2 - DsDimens.S05 else 0.dp),
+                    ),
                 verticalAlignment = if (multiline) Alignment.Top else Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(DsDimens.FieldGap),
             ) {
@@ -96,7 +109,7 @@ fun DsSmallField(
  * A field's box, shared by the small text field and the fields that open a choice (a native widget's date field,
  * its stepper): 32 high (44 to touch), radius 8, --bg2 with a --line-2 edge, --bad while in error.
  */
-fun Modifier.dsFieldBox(touch: Boolean, error: Boolean): Modifier =
-    this.heightIn(min = if (touch) DsWidgetDimens.FieldTouch else DsWidgetDimens.Field)
+fun Modifier.dsFieldBox(touch: Boolean, error: Boolean, height: Dp? = null): Modifier =
+    this.heightIn(min = if (touch) DsWidgetDimens.FieldTouch else height ?: DsWidgetDimens.Field)
         .background(DsColors.Bg2, DsDimens.ShapeField)
         .border(DsDimens.Hairline, if (error) DsColors.Bad else DsColors.Line2, DsDimens.ShapeField)

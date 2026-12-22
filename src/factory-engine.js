@@ -58,7 +58,11 @@
  *     once.
  *   - finish is refused while a branch is out or a return is unread. The
  *     Director's Finish ends the run; a manager's Finish follows its "finish"
- *     edge to its own manager, where its seat token is that branch's return.
+ *     edge to its own manager, where its seat token is that branch's return,
+ *     or (phase 7a) on to a step of its parent's branch: the seat token goes
+ *     on as that branch's token, the department is marked done for its round
+ *     (deptDone), and a route back into the manager starts its next round
+ *     (deptRounds; the loop counts of the nodes inside it start afresh).
  *   - an escalation inside a branch goes to the branch's own manager (the
  *     nearest one), as a return marked as an escalation; a manager's own
  *     escalation goes to its manager, and takes its department's work back.
@@ -205,6 +209,7 @@ export function requirements(run, tokenId) {
       ...(waiting ? { waiting: true } : {}),
       who,
       canFinish: node.type === 'manager',
+      ...finishToOf(ix, node),
       ...(branchesOf(node).length ? { branches: branchList(run, ix, t, node) } : {}),
       route: out ? describeEdge(run, ix, out, who, new Set()) : null,
       noteTargets: (ix.notesFrom.get(node.id) || []).map(e => ({
@@ -216,6 +221,15 @@ export function requirements(run, tokenId) {
     return { mode: 'answer', who: t.answerer, canFinish: false, route: describeDecision(run, ix, node, t.answerer, new Set()), noteTargets: [] };
   }
   return null;
+}
+
+/** Where a manager's Finish leads when it leads on, not back to its parent (phase 7a): { finishTo } or nothing. */
+function finishToOf(ix, node) {
+  if (node.type !== 'manager' || !node.employeeId) return {};
+  const parent = ix.tree.managers.get(node.id)?.parent;
+  const fin = ix.outEdge.get(node.id + '|finish');
+  if (!parent || !fin || fin.target === parent) return {};
+  return { finishTo: { nodeId: fin.target, label: nodeLabel(ix, ix.nodes.get(fin.target)), then: nodeLabel(ix, ix.nodes.get(parent)) } };
 }
 
 /**
@@ -258,6 +272,28 @@ export function branchesIn(run) {
     if (t.delegate || !node || node.type !== 'manager' || !branchesOf(node).length) continue;
     if (t.status !== 'work' && t.status !== 'idle' && t.status !== 'delegated' && t.status !== 'finished') continue;
     out.push({ nodeId: node.id, rosterId: rosterOf(node), tokenId: t.id, status: t.status, ...branchList(run, ix, t, node) });
+  }
+  return out;
+}
+
+/**
+ * The departments whose Finish has led on (phase 7a): each finished one, its
+ * round, and where its parent's branch stands now. For the recovery
+ * overview, the Director's status and the run view. [] in a run without.
+ */
+export function departmentsOnward(run) {
+  if (!run.deptDone && !run.deptRounds) return [];
+  const ix = index(run.snapshot);
+  const out = [];
+  for (const id of new Set([...Object.keys(run.deptDone || {}), ...Object.keys(run.deptRounds || {})])) {
+    const node = ix.nodes.get(id), m = ix.tree.managers.get(id);
+    if (!node || !m) continue;
+    const who = rosterOf(node);
+    const name = ix.roster.get(who)?.department || nodeLabel(ix, node);
+    const done = run.deptDone && run.deptDone[id];
+    const on = done ? run.tokens.find(t => t.branch && t.branch.home === m.parent && t.branch.id === m.parentBranch && !t.delegate) : null;
+    out.push({ nodeId: id, name, manager: nameOf(ix, who), round: (run.deptRounds && run.deptRounds[id]) || 1, finished: !!done,
+      onAt: on ? nodeLabel(ix, ix.nodes.get(on.nodeId)) : '', parent: m.parent, parentBranch: m.parentBranch });
   }
   return out;
 }
@@ -447,6 +483,17 @@ export function handoff(run, tokenId, payload, meta = {}) {
     const fin = ix.outEdge.get(node.id + '|finish');
     if (!fin) return { ok: false, error: 'Your Finish leads nowhere in this factory.' };
     deliverNotes(ctx, t, node);
+    // Onward (phase 7a): the Finish leads to a step of its parent's branch,
+    // not back to the parent. The department is done for this round; its
+    // seat token goes on as that branch's token. A Finish straight to the
+    // parent marks nothing, so a factory from before runs as it did.
+    const parent = ix.tree.managers.get(node.id)?.parent;
+    if (parent && fin.target !== parent) {
+      if (!r.deptDone) r.deptDone = {};
+      const round = (r.deptRounds && r.deptRounds[node.id]) || 1;
+      r.deptDone[node.id] = { round };
+      log(r, { type: 'dept-finish', nodeId: node.id, round, to: fin.target });
+    }
     traverse(ctx, t, fin, who);
   } else if (branched) {
     deliverNotes(ctx, t, node);
@@ -857,6 +904,16 @@ function branchReturn(ctx, t, node, message, escalation = '') {
     escalation,
   };
   r.tokens = r.tokens.filter(x => x.id !== t.id);
+  // The branch a department's Finish led on in is home: that Finish is behind
+  // it. A later send of the branch is a new round of the branch, not a route
+  // back into a finished department (UAT WC-18).
+  if (r.deptDone) {
+    for (const id of Object.keys(r.deptDone)) {
+      const m = ctx.ix.tree.managers.get(id);
+      if (m && m.parent === node.id && m.parentBranch === t.branch.id) delete r.deptDone[id];
+    }
+    if (!Object.keys(r.deptDone).length) delete r.deptDone;
+  }
   log(r, { type: 'branch-back', nodeId: node.id, branch: t.branch.id, name: ret.name, round: t.branch.round, ...handedBack(ctx.from), ...(escalation ? { escalated: true, reason: String(escalation).slice(0, 300) } : {}) });
   if (escalation) {
     if (!r.branchEscalated) r.branchEscalated = {};
@@ -977,9 +1034,12 @@ function arrive(ctx, t, node, who, message) {
     case 'manager': {
       // Back where it was sent from: that round of the branch is over.
       if (node.type === 'manager' && t.branch && t.branch.home === node.id) return branchReturn(ctx, t, node, message);
+      // A route back into a department that finished (its Finish led on):
+      // its next round, its loops afresh (phase 7a, D2).
+      const deptRound = node.type === 'manager' && r.deptDone && r.deptDone[node.id] ? newDeptRound(ctx, node) : 0;
       t.status = 'work';
       t.answerer = undefined;
-      activate(ctx, t, node, 'work', { message });
+      activate(ctx, t, node, 'work', { message, deptRound });
       return;
     }
     case 'decision': {
@@ -1012,6 +1072,42 @@ function arrive(ctx, t, node, who, message) {
     default:
       ctx.errors.push(`The route reached "${nodeLabel(ix, node)}", which cannot take control. (Only the Director's Finish reaches End.)`);
   }
+}
+
+/**
+ * A finished department is entered again: its round goes up, and every loop
+ * inside it (nested departments included, its manager's own Finish too)
+ * starts afresh: round limits, used-up paths, no-progress counts, and its
+ * branches' stopped and escalated marks. Its branch round numbers go on
+ * counting (Shell "round 3", not "round 1 again"). The route back into it is
+ * outside the department and keeps its count, so its own limit holds.
+ */
+function newDeptRound(ctx, node) {
+  const { r, ix } = ctx;
+  const round = ((r.deptRounds && r.deptRounds[node.id]) || 1) + 1;
+  if (!r.deptRounds) r.deptRounds = {};
+  r.deptRounds[node.id] = round;
+  delete r.deptDone[node.id];
+  if (!Object.keys(r.deptDone).length) delete r.deptDone;
+  const inside = new Set([node.id]), homes = new Set();
+  const walk = (id) => {
+    homes.add(id);
+    for (const b of ix.tree.managers.get(id)?.branches || []) for (const nid of b.nodes) {
+      if (inside.has(nid)) continue;
+      inside.add(nid);
+      if (ix.nodes.get(nid)?.type === 'manager') walk(nid);
+    }
+  };
+  walk(node.id);
+  for (const e of r.snapshot.edges) if (inside.has(e.source)) { delete r.edgeCounts[e.id]; delete r.exhausted[e.id]; }
+  for (const k of Object.keys(r.fingerprints)) if (inside.has(k.split('|')[0])) delete r.fingerprints[k];
+  for (const key of ['branchStopped', 'branchEscalated']) {
+    if (!r[key]) continue;
+    for (const k of Object.keys(r[key])) if (homes.has(k.split('|')[0])) delete r[key][k];
+    if (!Object.keys(r[key]).length) delete r[key];
+  }
+  log(r, { type: 'dept-round', nodeId: node.id, round });
+  return round;
 }
 
 function evalDecision(ctx, t, node, who) {
@@ -1185,14 +1281,14 @@ function baseContext(ctx, message) {
   };
 }
 
-function activate(ctx, t, node, mode, { message = '', escalation = '' } = {}) {
+function activate(ctx, t, node, mode, { message = '', escalation = '', deptRound = 0 } = {}) {
   const { r } = ctx;
   const who = mode === 'answer' ? t.answerer : rosterOf(node);
   const carried = t.carry || '';
   delete t.carry;
   const inbox = mode === 'work' ? (r.inbox[who] || []) : [];
   if (mode === 'work') delete r.inbox[who];
-  const context = { ...baseContext(ctx, message || carried), notes: inbox, escalation };
+  const context = { ...baseContext(ctx, message || carried), notes: inbox, escalation, ...(deptRound ? { deptRound } : {}) };
   // In a branch, what a step was given stays on its token until it moves
   // on: a restart before the step was even delivered gives it again in full
   // (what its manager sent it out with is nowhere else).

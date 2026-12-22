@@ -35,7 +35,7 @@ process.on('exit', () => { try { rmSync(sandbox, { recursive: true, force: true 
 
 const { getWebappHtml } = await import('../src/webapp-html.js');
 const { getChatPageHtml } = await import('../src/chat-page.js');
-const { DS_CSS, DS_COMPONENT_CSS, SHELL_CSS, CHAT_CSS: CHAT_CSS_TEXT, WIDGETS_CSS, DS_TOKEN_NAMES, DS_FONT_FILES, DS_FONT_DIR, DS_FONT_NAME, fontFaceCss } = await import('../src/design-system.js');
+const { DS_CSS, DS_COMPONENT_CSS, SHELL_CSS, CHAT_CSS: CHAT_CSS_TEXT, WIDGETS_CSS, DS_TOKEN_NAMES, DS_FONT_FILES, DS_FONT_DIR, DS_FONT_NAME, fontFaceCss, FACTORY_CSS: FACTORY_CSS_7A } = await import('../src/design-system.js');
 const { stylePageEnabled, getStylePageHtml, iconPathsFromPage, readTokens, scopeBlock } = await import('../src/style-page.js');
 const { getLayoutPreviewHtml } = await import('../src/style-layout.js');
 const { tokenList } = await import('../src/widget-doc.js');
@@ -168,6 +168,21 @@ const SESSION_CLASSES = [
   'ds-pk-host', 'ds-pk-log', 'ds-pk', 'ds-pk__head', 'ds-pk__why', 'ds-pk__when', 'ds-pk__peek', 'ds-pk__what', 'ds-pk__gauge', 'ds-pk__note', 'ds-pk__lead', 'ds-pk__rest', 'ds-pk__acts', 'ds-pk__bt', 'ds-pk__new', 'ds-pk__alert', 'ds-pk__when-t',
   'ds-pk-strip', 'ds-pk-strip__t', 'ds-pk-strip__hint', 'ds-pk-strip__hint-t', 'ds-pk-strip__hide',
 ];
+// Phase 7a, the planning screens (docs/build/redesign-7a.md, 1.2): the style page shows them in its Planning section.
+const PLANNING_CLASSES = [
+  'ds-lrow', 'ds-lrow__lead', 'ds-lrow__name', 'ds-lrow__name--id', 'ds-lrow__nm', 'ds-lrow__id', 'ds-lrow__note', 'ds-lrow__sub', 'ds-lrow__sub--warn', 'ds-lrow__sub--bad', 'ds-lrow--quiet',
+  'ds-lrow__rt', 'ds-lrow--sel', 'ds-lrow--off', 'ds-sect', 'ds-sect__tg', 'ds-sect__chev', 'ds-sect__t', 'ds-sect__n', 'ds-sect__r', 'ds-bar',
+  'ds-bar__sp', 'ds-bar__meta', 'ds-bar__sep', 'ds-crumbs', 'ds-crumbs__ic', 'ds-crumbs__c', 'ds-crumbs__sep', 'ds-crumbs__cur', 'ds-seg__ic', 'ds-seg__item--icon',
+  'ds-seg__n', 'ds-seg--full', 'ds-stats', 'ds-stat', 'ds-stat--bare', 'ds-stat--stack', 'ds-stat__k', 'ds-stat__v', 'ds-stat--lg', 'ds-stat__of', 'ds-tree', 'ds-tn',
+  'ds-tn--l1', 'ds-tn--l2', 'ds-tn--l3', 'ds-tn--l4', 'ds-tn__tg', 'ds-tn__nm', 'ds-tn__label', 'ds-tn__k', 'ds-tn__sub', 'ds-tn__sub--warn',
+  'ds-tn__sub--bad', 'ds-tn__rt', 'ds-tn__warn', 'ds-tn--dir', 'ds-tn--mgr', 'ds-tn--dept', 'ds-tn--dframe', 'ds-tn--idle', 'ds-tn--click',
+  'ds-card--list', 'ds-card--edge2', 'ds-card--warn', 'ds-card__head', 'ds-card__n', 'ds-card__row', 'ds-card__ric', 'ds-card__rb', 'ds-card__rt',
+  'ds-card__rs', 'ds-card__ra', 'ds-check', 'ds-check__input', 'ds-check__box', 'ds-check__t', 'ds-tag', 'ds-mline', 'ds-mline__fill',
+  'ds-mline__mark', 'ds-mline--seg', 'ds-mline__s', 'ds-mline--ok', 'ds-mline--warn', 'ds-mline--bad', 'ds-issues', 'ds-issues__bad',
+  'ds-issues__warn', 'ds-pill--edge', 'ds-pill--branch', 'ds-pill--off', 'ds-pill--dash', 'ds-pill__x', 'ds-dot--unread', 'ds-field--32',
+  'ds-field--28', 'ds-field--select', 'ds-menu--select', 'ds-sheet--select', 'ds-sheet__list', 'ds-scrim--over', 'ds-sheet--over', 'ds-field__v', 'ds-field__chev', 'ds-field__note', 'ds-label', 'ds-area', 'ds-area--side',
+  'ds-opts', 'ds-opt', 'ds-opt__t', 'ds-opt__d',
+];
 // The icons the shell draws that the set did not have (2.3).
 const SHELL_ICONS = ['search', 'chevron-down', 'keyboard', 'key', 'shield', 'minimize', 'homepool', 'workers', 'grid', 'crop', 'zoom-in', 'zoom-out', 'move', 'arrow-down', 'arrow-left', 'minus', 'heartbeat', 'dock', 'float', 'mic-off'];
 // class -> the states its row of the table names. h hover, f focus, a pressed, d disabled.
@@ -176,6 +191,8 @@ const STATES = {
   'ds-seg__item': 'hfad', 'ds-tab': 'hfad', 'ds-kbd': 'hfad', 'ds-mi': 'hfa', 'ds-sheet__row': 'hfad',
   'ds-card--click': 'hfa', 'ds-row--click': 'hfa', 'ds-switch': 'fd', 'ds-field': 'fd', 'ds-composer': 'fd',
   'ds-pill--plan': 'hfa', 'ds-meters': 'hfa', 'ds-row__main': 'hfa', 'ds-keys-tg': 'hfad', 'ds-wait': 'hfa', 'ds-rail__it': 'hfa', 'ds-chip': 'hfad', 'ds-nav__it': 'hfa', 'ds-conn': 'hfa', 'ds-crop__zoom': 'fd',
+  // Phase 7a's planning pieces.
+  'ds-lrow': 'hfa', 'ds-sect__tg': 'hfa', 'ds-crumbs__c': 'hfa', 'ds-card__row': 'hfa', 'ds-check': 'fd', 'ds-issues': 'hfa', 'ds-pill__x': 'hfad', 'ds-area': 'fd',
 };
 
 // ─── A small reader of CSS: rules, and the at-rules round them ──────────
@@ -321,7 +338,9 @@ const webappJs = read('src', 'webapp.js');
 {
   ok(chatWith.includes('--accent: #6366f1') && chatWith.includes('--bg0: #0e0f11') && chatWith.includes('.ds-btn {'), 'T7  the compact chat page carries the old --accent, the new names and the stylesheet');
   ok(chatWithout.includes('--accent: #6366f1') && !chatWithout.includes('undefined') && !chatWithout.includes('.ds-btn'), 'T7  and still works without the stylesheet');
-  ok(chatWith.replace(DS_CSS, '') === chatWithout, 'T7  with it or without it the page\'s own CSS is the same, byte for byte: the stylesheet is the only difference');
+  // factory.css (the fac- cards and dialogs) builds on the stylesheet's ds- classes, so it is part of the stylesheet: carried with it, gone without it.
+  ok(chatWith.includes(FACTORY_CSS_7A) && !chatWithout.includes(FACTORY_CSS_7A.slice(0, 200)), 'T7  factory.css comes with the stylesheet, and only with it');
+  ok(chatWith.replace(DS_CSS, '').replace(FACTORY_CSS_7A, '') === chatWithout, 'T7  with it or without it the page\'s own CSS is the same, byte for byte: the stylesheet (and factory.css with it) is the only difference');
   ok(/<style>\n:root \{[^}]*\}\n@font-face/.test(chatWith), 'T7  the stylesheet sits right after the token block, before the page\'s own rules');
   // Phase 2 gives the compact chat page the shared script (P10, part C3): once, and the stylesheet is still the only difference the scope makes.
   ok((chatWith.match(/<script /g) || []).length === (chatWithout.match(/<script /g) || []).length && (chatWith.match(/\/vendor\/crundi-ds\.js/g) || []).length <= 1, 'T7  the compact chat page loads the same scripts with or without the stylesheet, and the shared script at most once');
@@ -444,11 +463,11 @@ const webappJs = read('src', 'webapp.js');
 // ─── T11: every component, every state, and the style page shows them ───
 {
   const css = noComments(DS_COMPONENT_CSS);
-  const missing = [...CLASSES, ...SHELL_CLASSES, ...CHAT_CLASSES, ...SESSION_CLASSES].filter((c) => !new RegExp('\\.' + c + '(?![A-Za-z0-9_-])').test(css));
+  const missing = [...CLASSES, ...SHELL_CLASSES, ...CHAT_CLASSES, ...SESSION_CLASSES, ...PLANNING_CLASSES].filter((c) => !new RegExp('\\.' + c + '(?![A-Za-z0-9_-])').test(css));
   ok(/\.ds-mi--danger, \.ds-mi--danger > \.ic \{ color: var\(--bad\); \}/.test(css) && /\.ds-mi\.is-armed, \.ds-sheet__row\.is-armed \{ background: var\(--bad-dim\); color: var\(--bad\); \}/.test(css),
     'T13 a menu item can be destructive (ds-mi--danger), and an item or a sheet row armed for its second press (is-armed) is --bad on --bad-dim (F99)');
   ok(missing.length === 0, `T11 the stylesheet defines every class of the components tables (${CLASSES.length} of phase 1, ${SHELL_CLASSES.length} of the shell, ${CHAT_CLASSES.length} of the chat)` + (missing.length ? ': ' + missing.join(', ') : ''));
-  const unknown = [...new Set([...css.matchAll(/\.(ds-[a-z0-9_-]+)/g)].map((m) => m[1]))].filter((c) => !CLASSES.includes(c) && !SHELL_CLASSES.includes(c) && !CHAT_CLASSES.includes(c) && !SESSION_CLASSES.includes(c) && c !== 'ds-still');
+  const unknown = [...new Set([...css.matchAll(/\.(ds-[a-z0-9_-]+)/g)].map((m) => m[1]))].filter((c) => !CLASSES.includes(c) && !SHELL_CLASSES.includes(c) && !CHAT_CLASSES.includes(c) && !SESSION_CLASSES.includes(c) && !PLANNING_CLASSES.includes(c) && c !== 'ds-still');
   ok(unknown.length === 0, 'T11 and no ds- class the table does not have' + (unknown.length ? ': ' + unknown.join(', ') : ''));
 
   const has = (re) => re.test(css);
@@ -524,7 +543,7 @@ const webappJs = read('src', 'webapp.js');
   const body = stylePage.slice(stylePage.indexOf('<body'));
   const tokensMissing = [...Object.keys(NEW), '--accent', '--mono'].filter((n) => !new RegExp(n.replace(/[-]/g, '\\-') + '(?![A-Za-z0-9-])').test(body));
   ok(tokensMissing.length === 0, 'T11 the style page shows every token by name' + (tokensMissing.length ? ': ' + tokensMissing.join(', ') : ''));
-  const used = [...CLASSES, ...SHELL_CLASSES, ...CHAT_CLASSES, ...SESSION_CLASSES].filter((c) => !new RegExp('class="[^"]*(?<![A-Za-z0-9_-])' + c + '(?![A-Za-z0-9_-])[^"]*"').test(body));
+  const used = [...CLASSES, ...SHELL_CLASSES, ...CHAT_CLASSES, ...SESSION_CLASSES, ...PLANNING_CLASSES].filter((c) => !new RegExp('class="[^"]*(?<![A-Za-z0-9_-])' + c + '(?![A-Za-z0-9_-])[^"]*"').test(body));
   ok(used.length === 0, 'T11 uses every component class, phase 1\'s, the shell\'s and the chat\'s' + (used.length ? ': ' + used.join(', ') : ''));
   // The shell's section (part D4): its meters are CrundiDS.meters' own drawing (run on the server at 14 Dec 12:00), never a copy.
   ok(/id="shell"/.test(body) && body.includes('title="5 hours: 3% used, 16% of the window gone, 13 points under pace. Resets in 4h 12m\nWeek: 70% used, 51% of the week gone, 19 points ahead of pace. Resets in 3d 10h. Updated 2 minutes ago"')
@@ -1004,6 +1023,73 @@ const webappJs = read('src', 'webapp.js');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+// ─── T16: phase 7a's shared pieces (docs/build/redesign-7a.md, 1.1 to 1.4) ───
+{
+  const { KANBAN_CSS, FACTORY_CSS } = await import('../src/design-system.js');
+  const OLD_ALIASES = Object.keys(OLD).filter((n) => n !== '--accent' && n !== '--mono' && n !== '--sidebar-width' && n !== '--topbar-height');
+  const reads = (css) => OLD_ALIASES.filter((n) => new RegExp('var\\(\\s*' + n.replace(/-/g, '\\-') + '\\s*[,)]').test(noComments(css)));
+  for (const [name, css, prefix] of [['kanban.css', KANBAN_CSS, 'kan'], ['factory.css', FACTORY_CSS, 'fac']]) {
+    const bad = [];
+    for (const r of flatRules(parseCss(css))) {
+      if (r.prelude.startsWith('@')) continue;
+      for (const sel of splitSelectors(r.prelude)) if (!new RegExp('^\\.(' + prefix + '-|ds(?![A-Za-z0-9_])|ds-)').test(sel)) bad.push(sel);
+    }
+    ok(bad.length === 0, 'T16 every selector of ' + name + ' starts .' + prefix + '-, .ds or .ds-' + (bad.length ? ': ' + bad.slice(0, 4).join(' | ') : ''));
+    ok(reads(css).length === 0, 'T16 ' + name + ' reads no old alias' + (reads(css).length ? ': ' + reads(css).join(', ') : ''));
+    const at = flatRules(parseCss(css)).filter((r) => r.prelude.startsWith('@') && !/^@(media|container|supports)\b/.test(r.prelude));
+    ok(at.length === 0 && !/@keyframes/.test(css), 'T16 ' + name + ' has no keyframes of its own (the shared rises are ds.css\'s)');
+  }
+  const p7 = DS_COMPONENT_CSS.slice(DS_COMPONENT_CSS.indexOf('Phase 7a: Kanban and Factory'), DS_COMPONENT_CSS.indexOf('Reduced motion: loops stop'));
+  ok(p7.length > 1000 && reads(p7).length === 0, 'T16 the new components read no old alias' + (reads(p7).length ? ': ' + reads(p7).join(', ') : ''));
+  ok(/\.ds-btn--ghost\.ds-btn--danger \{ color: var\(--bad\); \}/.test(DS_COMPONENT_CSS) && /\.ds-btn--ghost\.ds-btn--danger:hover \{ background: var\(--bg3\); color: var\(--bad\); \}/.test(DS_COMPONENT_CSS),
+    'T16 the boxless danger button keeps its --bad label on hover, on --bg3, never a red fill');
+  const page = getWebappHtml('', '1.0.0').replace(/\r\n/g, '\n');
+  ok(page.includes(KANBAN_CSS) && page.includes(FACTORY_CSS) && page.indexOf(FACTORY_CSS) > page.indexOf(KANBAN_CSS) && page.indexOf(KANBAN_CSS) > page.indexOf(DS_COMPONENT_CSS),
+    'T16 the main page carries kanban.css and then factory.css, after the design system');
+  ok(/<script src="\/vendor\/crundi-factory-cards\.js\?v=[^"]+"><\/script>/.test(page) && read('scripts', 'check-syntax.mjs').includes("'crundi-factory-cards.js'"),
+    'T16 the page loads crundi-factory-cards.js, and the syntax check covers it');
+  const SET_7A = ['crown', 'branch', 'join', 'decide', 'flag', 'flask', 'ask', 'wait', 'note', 'user', 'users', 'shield', 'max', 'min', 'zoom-in', 'zoom-out', 'fit', 'history', 'kanban', 'list', 'paperclip', 'check', 'trash', 'play', 'pause', 'stop', 'factory', 'more', 'chevron-down', 'chevron-right', 'refresh', 'copy', 'download', 'upload', 'key', 'cpu', 'alert-circle', 'alert-triangle', 'network', 'message-square'];
+  const lacking = SET_7A.filter((n) => !icons[n]);
+  ok(lacking.length === 0, 'T16 the icon set has every icon the planning screens name (1.4)' + (lacking.length ? ': ' + lacking.join(', ') : ''));
+  ok(icons.max === icons.maximize && icons.min === icons.minimize, 'T16 max and min are the set\'s maximize and minimize drawings, not a second one');
+  const vendor = read('app', 'vendor', 'crundi-ds.js');
+  ok(['lrow', 'stat', 'sect', 'crumbs', 'tree', 'since', 'elapsed'].every((f) => new RegExp('\\b' + f + ': ' + f + '\\b').test(vendor)), 'T16 CrundiDS offers lrow, stat, sect, crumbs, tree, since and elapsed');
+  const cards = read('app', 'vendor', 'crundi-factory-cards.js');
+  ok(/window\.CrundiFactoryCards = \{ render: render/.test(cards) && !/innerHTML|outerHTML|insertAdjacentHTML|fetch\(|XMLHttpRequest|WebSocket|setInterval\s*\(|requestAnimationFrame\s*\(/.test(cards),
+    'T16 the factory cards offer render(el, waiting, opts), write no HTML, reach no network and keep no clock');
+  ok(/\{ allow: true, scope: 'once' \}/.test(cards) && /\{ allow: true, scope: 'run' \}/.test(cards) && /\{ allow: false, scope: 'once' \}/.test(cards) && /if \(!w\.secret && w\.canRule !== false\)/.test(cards),
+    'T16 a permission is Allow once, Allow for this run (never for a secret, nor where it cannot be a rule) or Deny');
+  const chat = read('app', 'vendor', 'claude-chat.js');
+  ok(/if \(typeof opts\.band === 'function'\) \{\s*bandEl = el\('div', 'cc-band'\);[\s\S]{0,120}goalBar\.insertBefore\(bandEl, waitBtn\);\s*try \{ bandOff = opts\.band\(bandEl\); \}/.test(chat)
+    && /if \(typeof bandOff === 'function'\) \{ try \{ bandOff\(\); \}/.test(chat),
+    'T16 the chat takes a host band (opts.band) between the transcript and its wait line, and hands it back when it closes');
+  const fx = JSON.parse(read('scripts', 'fixtures', 'planning-components.json'));
+  const need = ['lrow', 'sect', 'bar', 'seg', 'stat', 'tree', 'listCard', 'check', 'tag', 'mline', 'issues', 'pill', 'unread', 'field'];
+  ok(need.every((k) => fx[k] && typeof fx[k] === 'object'), 'T16 planning-components.json holds every component of 1.2 for Android');
+  ok(read('scripts', 'fixtures', 'planning-components.json').includes('DsPlanningTest'), 'T16 and says Android holds its copy to the same numbers');
+  const px = (sel, prop) => { const r = flatRules(parseCss(DS_COMPONENT_CSS)).find((x) => x.inside.length === 0 && splitSelectors(x.prelude).includes(sel) && new RegExp('(^|[;\\s])' + prop + '\\s*:').test(x.body)); const m = r && new RegExp('(?:^|[;\\s])' + prop + '\\s*:\\s*([^;]+)').exec(r.body); return m ? m[1].trim() : ''; };
+  const TOK = { 'var(--s-05)': 2, 'var(--s-1)': 4, 'var(--s-2)': 8, 'var(--s-3)': 12, 'var(--s-4)': 16, 'var(--h-pill)': 24, 'var(--h-sm)': 28, 'var(--h-ctl)': 32, 'var(--h-row)': 48, 'var(--r-ctl)': 8, 'var(--r-card)': 12 };
+  const n = (v) => (v in TOK ? TOK[v] : parseFloat(v));
+  const font = (sel) => { const f = px(sel, 'font'); const m = /(\d+(?:\.\d+)?)px/.exec(f); return m ? Number(m[1]) : n(px(sel, 'font-size')); };
+  const held = [
+    ['lrow minH', n(px('.ds-lrow', 'min-height')), fx.lrow.minH], ['lrow lead', n(px('.ds-lrow__lead', 'width')), fx.lrow.lead], ['lrow radius', n(px('.ds-lrow', 'border-radius')), fx.lrow.radius],
+    ['lrow gapX', n(px('.ds-lrow', 'column-gap')), fx.lrow.gapX], ['lrow selBar', n(px('.ds-lrow--sel::after', 'width')), fx.lrow.selBar], ['lrow sub', font('.ds-lrow__sub'), fx.lrow.sub],
+    ['sect h', n(px('.ds-sect', 'height')), fx.sect.h], ['sect chev', n(px('.ds-sect__chev', 'width')), fx.sect.chev], ['sect text', font('.ds-sect'), fx.sect.text],
+    ['bar h', n(px('.ds-bar', 'height')), fx.bar.h], ['bar gap', n(px('.ds-bar', 'gap')), fx.bar.gap], ['crumb icon', n(px('.ds-crumbs__ic', 'width')), fx.bar.crumbIcon], ['meta gap', n(px('.ds-bar__meta', 'gap')), fx.bar.metaGap],
+    ['seg icon', n(px('.ds-seg__item > .ds-seg__ic', 'width')), fx.seg.icon],
+    ['stat radius', n(px('.ds-stat', 'border-radius')), fx.stat.radius], ['stat value', font('.ds-stat__v'), fx.stat.value], ['stats gap', n(px('.ds-stats', 'gap')), fx.stat.gap],
+    ['tree rowMin', n(px('.ds-tn', 'min-height')), fx.tree.rowMin], ['tree toggle', n(px('.ds-tn__tg', 'width')), fx.tree.toggle], ['tree indent', n(px('.ds-tn--l2', 'padding-left')) - n(px('.ds-tn--l1', 'padding-left')), fx.tree.indent],
+    ['tree guides', [1, 2, 3, 4].map((l) => n(px('.ds-tn--l' + l + '::before', 'left'))).join(','), fx.tree.guides.join(',')], ['tree idle', Number(px('.ds-tn--idle', 'opacity')), fx.tree.idleAlpha],
+    ['card head', n(px('.ds-card__head', 'height')), fx.listCard.head], ['card rowMin', n(px('.ds-card__row', 'min-height')), fx.listCard.rowMin],
+    ['check box', n(px('.ds-check__box', 'width')), fx.check.box], ['check radius', n(px('.ds-check__box', 'border-radius')), fx.check.radius], ['check tick', n(px('.ds-check__box > .ic', 'width')), fx.check.tick],
+    ['tag text', font('.ds-tag'), fx.tag.text], ['mline h', n(px('.ds-mline', 'height')), fx.mline.h], ['mline mark', n(px('.ds-mline__mark', 'width')), fx.mline.markW],
+    ['issues h', n(px('.ds-issues', 'height')), fx.issues.h], ['issues icon', n(px('.ds-issues .ic', 'width')), fx.issues.icon],
+    ['field 32', n(px('.ds-field--32', 'height')), fx.field.h32], ['field 28', n(px('.ds-field--28', 'height')), fx.field.h28], ['area radius', n(px('.ds-area', 'border-radius')), fx.field.areaRadius],
+  ];
+  const off = held.filter(([, a, b]) => a !== b);
+  ok(off.length === 0, 'T16 ds.css holds the sizes the fixture gives Android' + (off.length ? ': ' + off.map(([k, a, b]) => k + ' ' + a + ' vs ' + b).join(', ') : ''));
 }
 
 if (failed) { console.log(`\n${failed} failed`); process.exit(1); }

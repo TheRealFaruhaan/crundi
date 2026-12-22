@@ -1,31 +1,21 @@
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, Component } from 'react';
-import { ReactFlow, ReactFlowProvider, Background, Controls, MiniMap, MarkerType, useReactFlow } from '@xyflow/react';
-import dagre from '@dagrejs/dagre';
-import { validateFactory, normalizeFactory, genId, MANAGER_ID, flowGraph, reachable, layoutEdges, layoutFactory, branchesOf, rosterOfNode, shownName, shownLabel } from '../../../src/factory-model.js';
-import { toFlow, AGENTS, isFixed, isManagerNode, isBranchEdge, departments, homeOf, cannotUnmanage, cannotDeleteNode, reopenFactory, allowedDeletion } from './convert.js';
-import { nodeTypes, edgeTypes } from './nodes.jsx';
+import { createPortal } from 'react-dom';
+import { ReactFlow, ReactFlowProvider, Background, MiniMap, useReactFlow } from '@xyflow/react';
+import { validateFactory, normalizeFactory, genId, MANAGER_ID, flowGraph, reachable, layoutFactory } from '../../../src/factory-model.js';
+import { toFlow, AGENTS, isFixed, isManagerNode, isBranchEdge, departments, cannotUnmanage, cannotDeleteNode, reopenFactory, allowedDeletion, finishTargets, loadClosed, saveClosed, allDepartments, freeSpot } from './convert.js';
+import { nodeTypes, edgeTypes, Markers } from './nodes.jsx';
+import { Legend, ZoomStrip, useWidth, NARROW, miniColor, PRO, fitOptions, showsMap } from './canvas.jsx';
 import { Icon } from './icons.jsx';
-import { NodeInspector, EdgeInspector, FactorySettings, IssuesPane } from './Inspector.jsx';
-import { RosterPane } from './Roster.jsx';
-import { Palette, DRAG_TYPE } from './Palette.jsx';
+import { NodeInspector, EdgeInspector, FactorySettings } from './Inspector.jsx';
+import { PersonPanel, IssuesPanel, LeftColumn, DRAG_TYPE, newEmployee, personaItems, addBranch, modelWindow, modelLabel } from './Panel.jsx';
+import { ReadView } from './ReadView.jsx';
 import { DryRun } from './DryRun.jsx';
+import { hhmm } from './live.js';
+import { cx, Btn, IB, Seg, Crumbs, IssuesPill, Alert, useMenu, usePhone, ask } from './ui.jsx';
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const HISTORY_MAX = 100;
 const SAVE_DELAY = 1200;
-
-function usePhone() {
-  const q = '(max-width: 760px)';
-  const [phone, setPhone] = useState(() => typeof matchMedia === 'function' && matchMedia(q).matches);
-  useEffect(() => {
-    if (typeof matchMedia !== 'function') return;
-    const m = matchMedia(q);
-    const on = () => setPhone(m.matches);
-    m.addEventListener('change', on);
-    return () => m.removeEventListener('change', on);
-  }, []);
-  return phone;
-}
 
 function newNode(kind, position) {
   const [type, arg] = kind.split(':');
@@ -43,12 +33,16 @@ function newNode(kind, position) {
   return base;
 }
 
-function Inner({ apiFetch, factoryId, onClose, initial, workers = null, branches = null }) {
+
+function Inner({ apiFetch, factoryId, onClose, onStart = null, onRuns = null, initial, workers = null, branches = null }) {
   const rf = useReactFlow();
   const phone = usePhone();
   const [f, setF] = useState(initial.factory);
   const [version, setVersion] = useState(initial.factory.version);
   const [save, setSave] = useState('saved');
+  // When the server last stored it (the factory's updatedAt), not when the editor opened.
+  const stamp = (x) => { const t = Date.parse((x && x.updatedAt) || ''); return Number.isFinite(t) ? t : Date.now(); };
+  const [savedAt, setSavedAt] = useState(() => stamp(initial.factory));
   const [saveWhy, setSaveWhy] = useState('');   // the server's own words when it refuses a save
   const [notice, setNotice] = useState('');     // why something the person just tried was not done (a node that cannot be deleted)
   // Whether the draft as it stands was drawn: a draft the editor could not
@@ -56,10 +50,23 @@ function Inner({ apiFetch, factoryId, onClose, initial, workers = null, branches
   const drawn = useRef(true);
   drawn.current = false;
   useLayoutEffect(() => { drawn.current = true; });
+  // What the side panel shows: the selection (a node, an edge, a person:
+  // { kind: 'person', id, nodeId? }), else side: 'issues', 'dry', or the
+  // factory's settings. On the phone: the read view until "Edit the flow",
+  // then the canvas with its bottom tabs (tab: the sheet open).
   const [selection, setSelection] = useState(null);
-  const [tab, setTab] = useState(phone ? null : 'edit');
-  const [rosterSel, setRosterSel] = useState(null);
-  const [rosterAddTo, setRosterAddTo] = useState(null);
+  const [side, setSide] = useState('');
+  const [tab, setTab] = useState(null);
+  const [editing, setEditing] = useState(false);
+  // The server's tree of the definition (GET /api/factories/get `tree`): the
+  // phone's read view draws its rows as they come, as Android does (F24); it
+  // is fetched again after a save while the read view is shown. An older
+  // server sends none: the bundle's own tree then.
+  const [srvTree, setSrvTree] = useState(() => ({ v: initial.factory.version, rows: Array.isArray(initial.tree) ? initial.tree : null }));
+  const [addTo, setAddTo] = useState(null);       // a step waiting for a new person
+  const [caps, setCaps] = useState(null);
+  const [runs, setRuns] = useState(null);
+  const [menuEl, openMenu] = useMenu();
   const [skills, setSkills] = useState([]);
   // The machine's secrets, by name (never values), when the server can
   // pre-authorise them for a run (capability 'factory-secrets'). null: hidden.
@@ -67,6 +74,20 @@ function Inner({ apiFetch, factoryId, onClose, initial, workers = null, branches
   // Managers and branches (capability 'factory-branches'): offered unless the
   // server says it has none of it (an older server would drop them on save).
   const [canBranch, setCanBranch] = useState(branches == null ? true : !!branches);
+  // A manager's Finish may lead on into its parent's branch (capability
+  // 'factory-finish-onward'); an older server keeps today's rule: its parent only.
+  const [onward, setOnward] = useState(false);
+  // Departments drawn closed, kept per factory on this device; Open all / Close all.
+  const [closed, setClosed] = useState(() => loadClosed(factoryId));
+  const closedRef = useRef(closed); closedRef.current = closed;
+  const setClosedKept = useCallback((next) => { setClosed(next); saveClosed(factoryId, next); }, [factoryId]);
+  const toggleDept = useCallback((id) => { const next = new Set(closedRef.current); if (next.has(id)) next.delete(id); else next.add(id); setClosedKept(next); }, [setClosedKept]);
+  // While a Finish is dragged: where it may go (lit) and the rest (dim).
+  const [finishDrag, setFinishDrag] = useState(null);
+  const [canvasRef, canvasW] = useWidth();
+  // The canvas's width for a fit, before it is first measured: the window less the two columns.
+  const canvasWidth = () => canvasW || (wrap.current && wrap.current.clientWidth) || Math.max(0, (typeof window !== 'undefined' ? window.innerWidth : 0) - 588);
+  const canvasEl = useCallback((el) => { wrap.current = el; canvasRef(el); }, [canvasRef]);
   const [run, setRun] = useState(null);
   const [toast, setToast] = useState('');
   // Measured node sizes. React Flow reports them as 'dimensions' changes; in
@@ -79,20 +100,30 @@ function Inner({ apiFetch, factoryId, onClose, initial, workers = null, branches
   const dirty = useRef(false);
   const saveTimer = useRef(null);
   const wrap = useRef(null);
+  const sheetRef = useRef(null);   // the phone's tab sheet (its height for the Dry run's fit, F204)
   const [, force] = useState(0);
 
   useEffect(() => {
     apiFetch('/api/skills').then(r => r.json()).then(j => setSkills((j.skills || []).map(s => ({ name: s.name, description: s.description || '', scope: s.scope })))).catch(() => {});
     apiFetch('/api/handshake').then(r => r.json()).then(hs => {
       const caps = (hs && hs.server && hs.server.capabilities) || null;
+      setCaps(Array.isArray(caps) ? caps : []);
       if (branches == null && Array.isArray(caps)) setCanBranch(caps.includes('factory-branches'));
+      setOnward(Array.isArray(caps) && caps.includes('factory-finish-onward'));
       if (!(caps || []).includes('factory-secrets')) return;
       return apiFetch('/api/secrets').then(r => r.json()).then(j => { if (j && j.ok) setSecretList((j.secrets || []).map(x => ({ id: x.id, name: x.name, description: x.description || '' }))); });
     }).catch(() => {});
+    apiFetch('/api/factory-runs').then(r => r.json()).then(j => { if (j && j.ok) setRuns((j.runs || []).filter(r => r.factoryId === factoryId).length); }).catch(() => {});
   }, []);
   const globalSkills = useMemo(() => new Set(skills.filter(s => s.scope === 'global' || s.scope === 'synced').map(s => s.name)), [skills]);
   const uniqueSkills = useMemo(() => { const m = new Map(); for (const s of skills) if (!m.has(s.name)) m.set(s.name, s); return [...m.values()]; }, [skills]);
-  const validation = useMemo(() => validateFactory(f, { skills: skills.length ? globalSkills : null, knownWorkers: workers }), [f, globalSkills, skills.length, workers]);
+  // The models' windows (GET /api/factories/get modelWindows): Auto-compact past a model's window is a warning, as on the server.
+  const models = useMemo(() => {
+    const w = initial.modelWindows;
+    if (!w || typeof w !== 'object' || !Object.keys(w).length) return null;
+    return { windowOf: (m) => modelWindow(w, m), nameOf: (m) => modelLabel(m) };
+  }, [initial.modelWindows]);
+  const validation = useMemo(() => validateFactory(f, { skills: skills.length ? globalSkills : null, knownWorkers: workers, models }), [f, globalSkills, skills.length, workers, models]);
 
   // ─── Changes, undo, redo ───
   const mutate = useCallback((fn, key = '') => {
@@ -124,10 +155,10 @@ function Inner({ apiFetch, factoryId, onClose, initial, workers = null, branches
     try {
       const res = await apiFetch('/api/factories', { method: 'POST', body: JSON.stringify({ action: 'save', id: factoryId, definition: fRef.current, baseVersion: vRef.current }) });
       const j = await res.json();
-      if (j.ok) { setVersion(j.factory.version); setSaveWhy(''); setSave(dirty.current ? 'dirty' : 'saved'); return true; }
+      if (j.ok) { setVersion(j.factory.version); setSaveWhy(''); setSavedAt(stamp(j.factory)); setSave(dirty.current ? 'dirty' : 'saved'); return true; }
       if (j.conflict) { setSave('conflict'); return false; }
       dirty.current = true; setSaveWhy(String(j.error || '')); setSave('error'); return false;
-    } catch (err) { dirty.current = true; setSaveWhy('The server could not be reached' + (err && err.message ? ' (' + err.message + ')' : '') + '.'); setSave('error'); return false; }
+    } catch (err) { dirty.current = true; setSaveWhy('The server could not be reached' + (err && err.message ? ' (' + err.message + ')' : '')); setSave('error'); return false; }
   }, [apiFetch, factoryId]);
   useEffect(() => {
     if (!dirty.current) return;
@@ -137,7 +168,7 @@ function Inner({ apiFetch, factoryId, onClose, initial, workers = null, branches
   useEffect(() => () => { clearTimeout(saveTimer.current); if (dirty.current && drawn.current) doSave(); }, []);
   const reload = async () => {
     const j = await apiFetch('/api/factories/get?id=' + encodeURIComponent(factoryId)).then(r => r.json());
-    if (j.ok) { setF(j.factory); setVersion(j.factory.version); past.current = []; future.current = []; dirty.current = false; setSave('saved'); }
+    if (j.ok) { setSrvTree({ v: j.factory.version, rows: Array.isArray(j.tree) ? j.tree : null }); setF(j.factory); setVersion(j.factory.version); setSavedAt(stamp(j.factory)); past.current = []; future.current = []; dirty.current = false; setSave('saved'); }
   };
 
   // ─── Keyboard ───
@@ -156,17 +187,22 @@ function Inner({ apiFetch, factoryId, onClose, initial, workers = null, branches
   });
 
   // ─── Canvas ───
+  // A person picked in the Team is ringed on the canvas at their manager's node.
+  const flowSel = selection && selection.kind === 'person' ? (selection.nodeId ? { kind: 'node', id: selection.nodeId } : null) : selection;
+  const routes = useRef(null);   // the lines of the last drawing, for one made while a step is dragged
   const flow = useMemo(() => {
-    const out = toFlow(f, { validation, selection, run, readOnly: !!run, sizes });
-    for (const n of out.nodes) if (sizes[n.id] && n.type !== 'frame') n.measured = sizes[n.id];
+    const out = toFlow(f, { validation, selection: flowSel, run, readOnly: !!run, sizes, closed, finishDrag, onToggle: toggleDept, draft: dragStart.current ? routes.current : null });
+    routes.current = out.routes;
+    for (const n of out.nodes) if (sizes[n.id] && n.type !== 'frame' && n.type !== 'dirframe' && n.type !== 'dept') n.measured = sizes[n.id];
     return out;
-  }, [f, validation, selection, run, sizes]);
-  const select = (s) => { setSelection(s); if (s) setTab(s.kind === 'node' || s.kind === 'edge' ? 'edit' : tab); };
+  }, [f, validation, flowSel && flowSel.kind, flowSel && flowSel.id, run, sizes, closed, finishDrag, toggleDept]);
+  const select = (s) => { setSelection(s); setSide(''); if (phone && s) setTab('edit'); };
 
   const onNodesChange = useCallback((changes) => {
     const moves = changes.filter(c => c.type === 'position' && c.position);
     const removes = changes.filter(c => c.type === 'remove').map(c => c.id);
-    const dims = changes.filter(c => c.type === 'dimensions' && c.dimensions && !String(c.id).startsWith('frame:'));
+    // A closed department's box is not its manager's node: its size is not kept as the node's.
+    const dims = changes.filter(c => c.type === 'dimensions' && c.dimensions && !String(c.id).startsWith('frame:') && !closedRef.current.has(c.id));
     if (dims.length) setSizes(prev => { const next = { ...prev }; for (const c of dims) next[c.id] = { width: c.dimensions.width, height: c.dimensions.height }; return next; });
     if (moves.length) {
       const dragging = moves.some(c => c.dragging);
@@ -218,13 +254,15 @@ function Inner({ apiFetch, factoryId, onClose, initial, workers = null, branches
     setSelection(null);
   }, [mutate]);
 
+  const onwardRef = useRef(onward); onwardRef.current = onward;
   const isValidConnection = useCallback((c) => {
     const s = fRef.current.nodes.find(n => n.id === c.source), t = fRef.current.nodes.find(n => n.id === c.target);
     if (!s || !t || c.source === c.target) return false;
     if (c.sourceHandle === 'note') return c.targetHandle === 'notein' && AGENTS.has(s.type) && AGENTS.has(t.type);
     if (c.targetHandle !== 'in' || t.type === 'start') return false;
-    // The Director's Finish ends the run; a manager's goes back to its own manager.
-    if (c.sourceHandle === 'finish') return isManagerNode(s) ? t.type === 'manager' : t.type === 'end';
+    // The Director's Finish ends the run; a manager's goes back to its own
+    // manager, or on into that manager's branch when the server can run it.
+    if (c.sourceHandle === 'finish') return finishTargets(fRef.current, s.id, { onward: onwardRef.current }).has(t.id);
     if (t.type === 'end') return false;
     return true;
   }, []);
@@ -261,12 +299,12 @@ function Inner({ apiFetch, factoryId, onClose, initial, workers = null, branches
     const snapped = { x: Math.round(pos.x / 16) * 16, y: Math.round(pos.y / 16) * 16 };
     const n = newNode(kind, snapped);
     mutate(d => {
+      n.position = freeSpot(d.nodes, snapped);
       d.nodes.push(n);
-      if (kind === 'decision:many') d.nodes.push({ ...newNode('join', { x: snapped.x, y: snapped.y + 240 }), label: 'Join', join: { forkId: n.id } });
+      if (kind === 'decision:many') d.nodes.push({ ...newNode('join', freeSpot(d.nodes, { x: n.position.x, y: n.position.y + 240 })), label: 'Join', join: { forkId: n.id } });
     });
-    setSelection({ kind: 'node', id: n.id });
-    if (kind === 'employee:') { setRosterAddTo(n.id); setRosterSel(null); setTab('team'); }
-    else setTab(phone ? null : 'edit');
+    setSelection({ kind: 'node', id: n.id }); setSide('');
+    setTab(phone ? 'edit' : null);
   }, [mutate, rf, phone]);
 
   const onDrop = useCallback((e) => {
@@ -276,62 +314,58 @@ function Inner({ apiFetch, factoryId, onClose, initial, workers = null, branches
     addAt(kind, rf.screenToFlowPosition({ x: e.clientX, y: e.clientY }));
   }, [addAt, rf]);
 
+  // Tidy (3.3.3): the server's own layout (layoutFactory), with the server's
+  // node sizes (never the widths measured here), always for the open sizes
+  // whatever is closed now, so the web's positions are exactly the server's
+  // and Android's (F23, decision 16) and opening or closing a department never
+  // stacks steps: departments compact, returns inside their frames, the
+  // Director's branches stacked beside it; without managers, top to bottom.
   const layout = () => {
-    // Each department is laid out as a cluster of its own, the departments
-    // inside it nested in it, so every frame holds only its own steps. If
-    // the clustered layout cannot be worked out, the plain one is used.
-    const build = (clustered) => {
-      const g = new dagre.graphlib.Graph({ compound: clustered });
-      g.setGraph({ rankdir: 'TB', ranksep: 80, nodesep: 50 });
-      g.setDefaultEdgeLabel(() => ({}));
-      for (const n of rf.getNodes()) if (n.type !== 'frame') g.setNode(n.id, { width: n.measured?.width || 220, height: n.measured?.height || 100 });
-      if (clustered) {
-        const deps = departments(f);
-        for (const d of deps.values()) g.setNode('frame:' + d.id, {});
-        for (const d of deps.values()) if (d.parent) g.setParent('frame:' + d.id, 'frame:' + d.parent);
-        for (const n of f.nodes) { const home = homeOf(deps, n.id); if (home) g.setParent(n.id, 'frame:' + home); }
-      }
-      // Back edges (loops) are left out so the flow reads top to bottom.
-      for (const [a, b] of layoutEdges(f)) g.setEdge(a, b);
-      dagre.layout(g);
-      return g;
-    };
-    // With managers or branches the factory's own layout is used (the one
-    // the server gives a factory written as text): it keeps room for every
-    // frame's padding, title and return lanes, nested ones included, so no
-    // step of another department ends up inside a frame.
-    if (f.nodes.some(n => isManagerNode(n) || branchesOf(n).length)) {
-      const at = new Map(layoutFactory(f).nodes.map(n => [n.id, n.position]));
-      mutate(d => { for (const n of d.nodes) { const p = at.get(n.id); if (p) n.position = { x: p.x, y: p.y }; } });
-      setTimeout(() => rf.fitView({ duration: 300, padding: 0.15 }), 50);
-      return;
-    }
-    let g;
-    try { g = build(false); } catch { return; }
-    mutate(d => { for (const n of d.nodes) { const p = g.node(n.id); if (p) n.position = { x: Math.round(p.x - p.width / 2), y: Math.round(p.y - p.height / 2) }; } });
-    setTimeout(() => rf.fitView({ duration: 300, padding: 0.15 }), 50);
+    const at = new Map(layoutFactory(f).nodes.map(n => [n.id, n.position]));
+    mutate(d => { for (const n of d.nodes) { const p = at.get(n.id); if (p) n.position = { x: p.x, y: p.y }; } });
+    setTimeout(() => rf.fitView(fitOptions(canvasWidth(), { duration: 300 })), 50);
   };
 
   const pickIssue = (it) => {
-    if (it.employeeId) { setRosterSel(it.employeeId); setTab('team'); return; }
+    if (phone) setTab(it.employeeId || it.nodeId || (it.nodeIds || [])[0] || it.edgeId ? 'edit' : tab);
+    if (it.employeeId) { personSel(it.employeeId); return; }
     const id = it.nodeId || (it.nodeIds || [])[0];
     if (id) {
-      setSelection({ kind: 'node', id }); setTab('edit');
+      setSelection({ kind: 'node', id }); setSide('');
+      if (phone) setEditing(true);
       const n = rf.getNode(id);
       if (n) rf.setCenter(n.position.x + (n.measured?.width || 200) / 2, n.position.y + 40, { zoom: Math.max(rf.getZoom(), 0.9), duration: 300 });
       return;
     }
-    if (it.edgeId) { setSelection({ kind: 'edge', id: it.edgeId }); setTab('edit'); }
+    if (it.edgeId) { setSelection({ kind: 'edge', id: it.edgeId }); setSide(''); }
   };
 
-  const removeEmployee = (id) => {
+  // A person, picked from the Team, an issue or "Reports to": a manager with
+  // their node, so the canvas rings it.
+  const personSel = (id) => {
+    const r = f.roster.find(x => x.id === id);
+    const node = id === MANAGER_ID ? f.nodes.find(n => n.type === 'manager' && !n.employeeId) : r && r.role === 'manager' ? f.nodes.find(n => isManagerNode(n) && n.employeeId === id) : null;
+    setSelection({ kind: 'person', id, nodeId: node ? node.id : '' }); setSide('');
+  };
+
+  const addPerson = (tpl, toStep = addTo) => {
+    const e = newEmployee(tpl, f, uniqueSkills.length ? uniqueSkills : null);
+    mutate(d => {
+      d.roster.push(e);
+      if (toStep) { const n = d.nodes.find(x => x.id === toStep); if (n && !n.employeeId) n.employeeId = e.id; }
+    });
+    setAddTo(null);
+    setSelection({ kind: 'person', id: e.id, nodeId: '' }); setSide('');
+  };
+
+  const removeEmployee = async (id) => {
     const theirs = (n) => n.employeeId === id && (n.type === 'employee' || n.type === 'manager');
     const steps = f.nodes.filter(theirs).length;
     const r = f.roster.find(x => x.id === id);
     // A manager whose department still holds branches or steps stays, as with its switch.
     const why = cannotUnmanage(f, id);
-    if (why) { window.alert(`${r?.name || 'This person'} runs a department and cannot be removed yet. ${why}`); return; }
-    if (!window.confirm(`Remove ${r?.name || 'this person'} from the team${steps ? ` and their ${steps} step${steps === 1 ? '' : 's'} from the flow` : ''}?`)) return;
+    if (why) { await ask({ title: `${r?.name || 'This person'} runs a department and cannot be removed yet`, body: why, ok: true }); return; }
+    if (!(await ask({ title: `Remove ${r?.name || 'this person'} from the team?`, body: steps ? `Their ${steps} ${steps === 1 ? 'step goes' : 'steps go'} from the flow too` : '', yes: 'Remove', danger: true }))) return;
     mutate(d => {
       const gone = new Set(d.nodes.filter(theirs).map(n => n.id));
       d.nodes = d.nodes.filter(n => !gone.has(n.id));
@@ -339,93 +373,275 @@ function Inner({ apiFetch, factoryId, onClose, initial, workers = null, branches
       d.roster = d.roster.filter(x => x.id !== id);
       for (const n of d.nodes) if (n.type === 'decision' && n.decision.answeredBy === id) n.decision.answeredBy = null;
     });
-    setRosterSel(null);
+    setSelection(null);
   };
 
-  // ─── Panels ───
+  // ─── The side panel ───
   const selNode = selection?.kind === 'node' ? f.nodes.find(n => n.id === selection.id) : null;
   const selEdge = selection?.kind === 'edge' ? f.edges.find(e => e.id === selection.id) : null;
-  const panel = () => {
-    if (tab === 'add') return <Palette f={f} onAdd={(k) => { addAt(k); }} />;
-    if (tab === 'team') return <RosterPane f={f} mutate={mutate} selected={rosterSel} setSelected={(id) => { setRosterSel(id); if (!id) setRosterAddTo(null); }} skills={uniqueSkills} issuesByEmployee={flow.issues.employees} canBranch={canBranch} onRemove={removeEmployee} onAddTo={rosterAddTo} workers={workers} />;
-    if (tab === 'issues') return <IssuesPane validation={validation} onPick={pickIssue} />;
-    if (tab === 'dry') return <DryRun f={normalizeFactory(f)} run={run} setRun={setRun} valid={validation.ok} />;
-    if (selNode) return <NodeInspector f={f} node={selNode} issues={flow.issues.nodes.get(selNode.id) || []} skills={uniqueSkills} mutate={mutate} workers={workers} canBranch={canBranch}
-      remove={() => onNodesChange([{ type: 'remove', id: selNode.id }])} openRoster={(id, nodeId) => { if (id === 'new') { setRosterAddTo(nodeId); setRosterSel(null); } else setRosterSel(id); setTab('team'); }} />;
-    if (selEdge) return <EdgeInspector f={f} edge={selEdge} issues={flow.issues.edges.get(selEdge.id) || []} mutate={mutate} remove={() => onEdgesChange([{ type: 'remove', id: selEdge.id }])} />;
-    return <FactorySettings f={f} mutate={mutate} skills={uniqueSkills} secretList={secretList} />;
+  // A manager's node and the Director's are a person: their panel is the person's.
+  const personId = selection?.kind === 'person' ? selection.id : selNode && selNode.type === 'manager' ? (selNode.employeeId || MANAGER_ID) : '';
+  const closePanel = () => { setSelection(null); setSide(''); if (phone) setTab(null); };
+  const panelCtx = {
+    mutate, skills: uniqueSkills, workers, canBranch, onward, caps,
+    sizes: initial.autocompactSizes, windows: initial.modelWindows || {},
+    issuesByEmployee: flow.issues.employees, nodeIssues: flow.issues.nodes,
+    select: (s) => { if (s.kind === 'person') personSel(s.id); else select(s); },
+    onRemove: removeEmployee, onClose: closePanel, flash,
   };
-  const tabs = [
-    ...(phone ? [{ id: 'add', icon: 'plus', label: 'Add' }] : []),
-    { id: 'edit', icon: 'sliders', label: 'Edit' },
-    { id: 'team', icon: 'team', label: 'Team' },
-    { id: 'issues', icon: 'alert', label: validation.ok ? 'Issues' : `Fix ${validation.errors.length}` },
-    { id: 'dry', icon: 'route', label: 'Dry run' },
-  ];
-  const saveLabel = { saved: 'Saved', saving: 'Saving…', dirty: 'Unsaved', conflict: 'Changed elsewhere', error: 'Not saved' }[save];
+  const openRoster = (id, nodeId, el) => {
+    if (id === 'new') { setAddTo(nodeId); openMenu(el || document.activeElement, { title: 'Add a person', desc: 'They do this step. Templates are starting points: change the persona however you like.', items: personaItems(), onPick: it => addPerson(it.id || null, nodeId) }); return; }
+    personSel(id);
+  };
+  const dry = <DryRun f={normalizeFactory(f)} run={run} setRun={setRun} valid={validation.ok} onClose={closePanel} />;
+  const panel = () => {
+    if (side === 'issues') return <IssuesPanel validation={validation} onPick={pickIssue} onClose={closePanel} />;
+    if (side === 'dry') return dry;
+    if (personId && f.roster.some(r => r.id === personId)) return <PersonPanel key={personId} f={f} rosterId={personId} ctx={panelCtx} />;
+    if (selNode) return <NodeInspector f={f} node={selNode} issues={flow.issues.nodes.get(selNode.id) || []} skills={uniqueSkills} mutate={mutate} workers={workers} canBranch={canBranch} onClose={closePanel} flash={flash}
+      remove={() => onNodesChange([{ type: 'remove', id: selNode.id }])} openRoster={openRoster} />;
+    if (selEdge) return <EdgeInspector f={f} edge={selEdge} issues={flow.issues.edges.get(selEdge.id) || []} mutate={mutate} onClose={closePanel} flash={flash} remove={() => onEdgesChange([{ type: 'remove', id: selEdge.id }])} />;
+    return <FactorySettings f={f} mutate={mutate} skills={uniqueSkills} secretList={secretList} onClose={null} flash={flash} />;
+  };
+  const left = (
+    <LeftColumn f={f} selNode={selNode} selPerson={personId} canBranch={canBranch} errorsByEmployee={flow.issues.employees}
+      onAdd={(k) => addAt(k)} onPerson={(id) => { personSel(id); if (phone) setTab('edit'); }} onAddPerson={(tpl) => { addPerson(tpl, null); if (phone) setTab('edit'); }}
+      onBranch={() => { if (selNode) mutate(d => addBranch(d, selNode.id)); }}
+      onNote={(target) => { if (selNode) onConnect({ source: selNode.id, sourceHandle: 'note', target, targetHandle: 'notein' }); }} />
+  );
 
-  return (
-    <div className={'ff-editor' + (phone ? ' phone' : '') + (run ? ' dry' : '')}>
-      <div className="ff-top">
-        {onClose && <button className="ff-iconbtn" title="Back" onClick={async () => { await doSave(); onClose(); }}><Icon name="back" size={16} /></button>}
-        <button className="ff-name" onClick={() => { setSelection(null); setTab('edit'); }} title="Factory settings">{f.name || 'Untitled factory'}</button>
-        <span className={'ff-status ' + save + (validation.ok ? '' : ' draft')} title={save === 'error' && saveWhy ? saveWhy : validation.ok ? '' : 'Saved as a draft: fix the problems to run it'}>
-          {saveLabel}{validation.ok ? '' : ' · draft'}
-        </span>
-        {save === 'conflict' && <button className="ff-btn" onClick={reload}>Reload</button>}
-        {save === 'error' && <button className="ff-btn" onClick={() => { dirty.current = true; doSave(); }}>Retry</button>}
-        <div className="ff-top-sp" />
-        <button className="ff-iconbtn" title="Undo (Ctrl+Z)" disabled={!past.current.length || !!run} onClick={undo}><Icon name="undo" size={16} /></button>
-        <button className="ff-iconbtn" title="Redo (Ctrl+Shift+Z)" disabled={!future.current.length || !!run} onClick={redo}><Icon name="redo" size={16} /></button>
-        <button className="ff-iconbtn" title="Tidy the layout" disabled={!!run} onClick={layout}><Icon name="layout" size={16} /></button>
-        <button className="ff-iconbtn" title="Fit to screen" onClick={() => rf.fitView({ duration: 300, padding: 0.15 })}><Icon name="fit" size={16} /></button>
+  // ─── The bar's actions ───
+  const openAll = () => setClosedKept(new Set());
+  const closeAll = () => setClosedKept(allDepartments(f));
+  const hasDepts = useMemo(() => departments(f).size > 0, [f]);
+  const fit = () => rf.fitView(fitOptions(canvasWidth(), { duration: 300 }));
+  const exportIt = async () => {
+    await doSave();
+    try {
+      const j = await apiFetch('/api/factories/export?id=' + encodeURIComponent(factoryId)).then(r => r.json());
+      if (!j.ok) { flash(j.error || 'Could not export it'); return; }
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([JSON.stringify(j.data, null, 2)], { type: 'application/json' }));
+      a.download = (f.name || 'factory').replace(/[^a-z0-9-]+/gi, '-').toLowerCase() + '.factory.json';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    } catch (err) { flash('Could not export it: ' + String(err && err.message || err)); }
+  };
+  const duplicate = async () => {
+    await doSave();
+    try {
+      const j = await apiFetch('/api/factories', { method: 'POST', body: JSON.stringify({ action: 'duplicate', id: factoryId }) }).then(r => r.json());
+      flash(j.ok ? 'Copied as "' + (j.factory && j.factory.name || 'a copy') + '". It is in the Factories list.' : (j.error || 'Could not copy it'));
+    } catch (err) { flash('Could not copy it: ' + String(err && err.message || err)); }
+  };
+  const remove = async () => {
+    if (!(await ask({ title: 'Delete "' + (f.name || 'Untitled factory') + '"?', body: 'Runs that already started keep their own copy', yes: 'Delete', danger: true }))) return;
+    try {
+      const j = await apiFetch('/api/factories', { method: 'POST', body: JSON.stringify({ action: 'delete', id: factoryId }) }).then(r => r.json());
+      if (!j.ok) { flash(j.error || 'Could not delete it'); return; }
+      dirty.current = false; clearTimeout(saveTimer.current);
+      if (onClose) onClose();
+    } catch (err) { flash('Could not delete it: ' + String(err && err.message || err)); }
+  };
+  const start = async () => { if (!onStart) return; await doSave(); onStart(factoryId); };
+  const back = async () => { await doSave(); if (onClose) onClose(); };
+  const moreMenu = (el, phoneRead = false) => openMenu(el, {
+    title: f.name || 'Untitled factory', label: 'More',
+    items: [
+      ...(phoneRead ? [{ id: 'edit', title: 'Edit the flow', icon: 'pencil' }, ...(onStart ? [{ id: 'start', title: 'Start a factory', icon: 'play', disabled: !validation.ok, desc: validation.ok ? '' : 'Fix the problems first' }] : [])] : [
+        { id: 'tidy', title: 'Tidy the layout', icon: 'layout', disabled: !!run },
+        { id: 'fit', title: 'Fit to screen', icon: 'fit' },
+      ]),
+      { id: 'settings', title: 'Settings', icon: 'settings' },
+      ...(phoneRead ? [] : [{ id: 'dry', title: 'Dry run', icon: 'flask' }]),
+      { sep: true },
+      { id: 'export', title: 'Export', icon: 'download' },
+      { id: 'dup', title: 'Duplicate', icon: 'copy' },
+      { id: 'del', title: 'Delete', icon: 'trash', danger: true },
+    ],
+    onPick: (it) => ({ edit: () => setEditing(true), start, tidy: layout, fit, settings: () => { setSelection(null); setSide('settings'); if (phone) setTab('edit'); }, dry: () => { setSelection(null); if (phone) setTab('dry'); else setSide('dry'); }, export: exportIt, dup: duplicate, del: remove }[it.id] || (() => {}))(),
+  });
+  const saveWords = { saved: <>Saved <span className="ds-mono">{hhmm(savedAt)}</span></>, saving: 'Saving…', dirty: 'Unsaved', conflict: 'Changed elsewhere', error: 'Not saved' }[save];
+  const saveState = (
+    <span className={cx('ff-save', 'ff-save--' + save)} title={save === 'error' && saveWhy ? saveWhy : validation.ok ? '' : 'Saved as a draft: fix the problems to run it'}>
+      {saveWords}{validation.ok ? '' : ' · draft'}
+      {save === 'conflict' && <Btn sm onClick={reload}>Reload</Btn>}
+      {save === 'error' && <Btn sm onClick={() => { dirty.current = true; doSave(); }}>Retry</Btn>}
+    </span>
+  );
+  const errs = validation.errors.length, warns = validation.warnings.length;
+  const toggleIssues = () => { if (phone) { setTab(tab === 'issues' ? null : 'issues'); return; } setSelection(null); setSide(side === 'issues' ? '' : 'issues'); };
+
+  const alerts = (
+    <>
+      {/* Under the bar, on a line of their own: the server's reason for a refused save, and why a change was not made. */}
+      {save === 'error' && saveWhy && <Alert className="ff-barline">{saveWhy}</Alert>}
+      {notice && <Alert tone="warn" className="ff-barline" onClose={() => setNotice('')}>{notice}</Alert>}
+    </>
+  );
+
+  const readShown = phone && !editing;
+  useEffect(() => {
+    if (!readShown || save !== 'saved' || srvTree.v === version || !Array.isArray(initial.tree)) return undefined;
+    let gone = false;
+    apiFetch('/api/factories/get?id=' + encodeURIComponent(factoryId)).then(r => r.json()).then(j => {
+      if (gone) return;
+      setSrvTree({ v: version, rows: j && j.ok && j.factory && j.factory.version === version && Array.isArray(j.tree) ? j.tree : null });
+    }).catch(() => { if (!gone) setSrvTree({ v: version, rows: null }); });
+    return () => { gone = true; };
+  }, [readShown, save, version, srvTree.v]);
+
+  // The phone's sheets close on Esc (F39): the canvas editor's tab sheet here, the read view's PhoneSheet itself.
+  useEffect(() => {
+    if (!phone || !editing || !tab) return undefined;
+    const onKey = (e) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); setTab(null); } };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [phone, editing, tab]);
+
+  // The phone's Dry run (F204): the graph is fitted in the room above its sheet, so whoever holds a step shows;
+  // again only when the sheet's height changes (a ResizeObserver, nothing on a clock), and in full when it closes.
+  const dryFitOn = phone && editing && tab === 'dry';
+  useEffect(() => {
+    if (!dryFitOn) return undefined;
+    const el = sheetRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return undefined;
+    let h = -1, t = 0;
+    const refit = () => {
+      const nh = Math.round(el.getBoundingClientRect().height);
+      if (nh === h) return;
+      h = nh; clearTimeout(t);
+      t = setTimeout(() => { try { rf.fitView({ padding: { top: '40px', left: '16px', right: '16px', bottom: (nh + 16) + 'px' }, maxZoom: 1, duration: 200 }); } catch { /* not measured yet */ } }, 60);
+    };
+    const ro = new ResizeObserver(refit);
+    ro.observe(el); refit();
+    return () => { ro.disconnect(); clearTimeout(t); try { rf.fitView(fitOptions(canvasWidth(), { duration: 200 })); } catch { /* gone */ } };
+  }, [dryFitOn, rf]);
+
+  // ─── The phone: the read view first (O1) ───
+  if (phone && !editing) {
+    return (
+      <div className="ff-editor ff-editor--read phone">
+        <ReadView f={f} version={version || 0} tree={srvTree.v === version && !dirty.current ? srvTree.rows : null} validation={validation} saveState={saveState} onMore={(el) => moreMenu(el, true)} onClose={onClose ? back : null}
+          onEdit={() => setEditing(true)} onPick={pickIssue} onPerson={(id) => { personSel(id); setTab('edit'); }} onStep={(id) => { setSelection({ kind: 'node', id }); setSide(''); setTab('edit'); }} />
+        {alerts}
+        {tab === 'edit' && (selection || side) && <PhoneSheet onClose={closePanel}>{panel()}</PhoneSheet>}
+        {menuEl}
+        {toast && <div className="ff-toast" role="status">{toast}</div>}
       </div>
-      {/* Under the bar, on a line of their own (the bar has no room on a phone): the server's reason for a refused save, and why a change was not made. */}
-      {save === 'error' && saveWhy && <div className="ff-notice error" role="alert"><Icon name="alert" size={13} /><span>{saveWhy}</span></div>}
-      {notice && <div className="ff-notice" role="status"><Icon name="alert" size={13} /><span>{notice}</span><button className="ff-iconbtn" title="Dismiss" onClick={() => setNotice('')}><Icon name="x" size={13} /></button></div>}
-      <div className="ff-body">
-        {!phone && <div className="ff-left"><Palette f={f} onAdd={(k) => addAt(k)} /></div>}
-        <div className="ff-canvas" ref={wrap} onDragOver={e => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; }} onDrop={onDrop}>
-          <ReactFlow
-            nodes={flow.nodes} edges={flow.edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
-            onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={onConnect} isValidConnection={isValidConnection}
-            onBeforeDelete={onBeforeDelete}
-            onNodeClick={(_, n) => select({ kind: 'node', id: n.type === 'frame' ? n.data.managerNodeId : n.id })} onEdgeClick={(_, e) => select({ kind: 'edge', id: e.id })}
-            onPaneClick={() => { setSelection(null); if (phone) setTab(null); }}
-            nodesConnectable={!run} elementsSelectable
-            snapToGrid snapGrid={[16, 16]} fitView fitViewOptions={{ padding: 0.15, maxZoom: 1 }} minZoom={0.15} maxZoom={2}
-            deleteKeyCode={run ? null : ['Delete', 'Backspace']} connectionRadius={30} colorMode="dark"
-            defaultEdgeOptions={{ markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16 } }}
-          >
-            <Background gap={16} size={1} />
-            <Controls showInteractive={false} position={phone ? 'top-left' : 'bottom-left'} />
-            {!phone && <MiniMap pannable zoomable nodeColor={(n) => n.type === 'frame' ? 'rgba(99,102,241,0.10)' : n.data?.issues?.some(i => i.level === 'error') ? '#ef4444' : n.data?.tokens?.length ? '#10b981' : '#6b6b9a'} nodeStrokeWidth={0} maskColor="rgba(10,10,15,0.65)" />}
-          </ReactFlow>
-          {toast && <div className="ff-toast">{toast}</div>}
-        </div>
-        {(!phone || tab) && (
-          <div className={'ff-right' + (phone ? ' sheet' : '')}>
-            <div className="ff-tabs">
-              {tabs.map(t => (
-                <button key={t.id} className={'ff-tab' + (tab === t.id || (!tab && t.id === 'edit') ? ' on' : '') + (t.id === 'issues' && !validation.ok ? ' bad' : '')} onClick={() => setTab(t.id)}>
-                  <Icon name={t.icon} size={14} /><span>{t.label}</span>
-                </button>
-              ))}
-              {phone && <button className="ff-iconbtn" title="Close" onClick={() => setTab(null)}><Icon name="x" size={16} /></button>}
-            </div>
-            <div className="ff-panel">{panel()}</div>
-          </div>
-        )}
-      </div>
-      {phone && !tab && (
-        <div className="ff-phonebar">
-          {tabs.map(t => (
-            <button key={t.id} className={'ff-tab' + (t.id === 'issues' && !validation.ok ? ' bad' : '')} onClick={() => setTab(t.id)}><Icon name={t.icon} size={16} /><span>{t.label}</span></button>
-          ))}
-        </div>
-      )}
+    );
+  }
+
+  const canvas = (
+    <div className="ff-canvas" ref={canvasEl} onDragOver={e => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; }} onDrop={onDrop}>
+      <ReactFlow proOptions={PRO}
+        nodes={flow.nodes} edges={flow.edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
+        onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={onConnect} isValidConnection={isValidConnection}
+        onBeforeDelete={onBeforeDelete}
+        onConnectStart={(_, p) => { if (p && p.handleId === 'finish' && p.handleType === 'source') setFinishDrag({ source: p.nodeId, targets: finishTargets(fRef.current, p.nodeId, { onward: onwardRef.current }) }); }}
+        onConnectEnd={() => setFinishDrag(null)}
+        onNodeClick={(_, n) => { if (n.type === 'dirframe') return; select({ kind: 'node', id: n.type === 'frame' ? n.data.managerNodeId : n.id }); }} onEdgeClick={(_, e) => select({ kind: 'edge', id: e.id })}
+        onPaneClick={() => { setSelection(null); if (phone) setTab(null); }}
+        nodesConnectable={!run} elementsSelectable
+        snapToGrid snapGrid={[16, 16]} fitView fitViewOptions={fitOptions(canvasWidth())} minZoom={0.15} maxZoom={2}
+        deleteKeyCode={run ? null : ['Delete', 'Backspace']} connectionRadius={30} colorMode="dark"
+      >
+        <Background gap={16} size={1} />
+        {!phone && showsMap(canvasWidth()) && <MiniMap position="top-right" pannable zoomable nodeColor={miniColor} nodeStrokeWidth={0} maskColor="rgba(14,15,17,0.7)" />}
+      </ReactFlow>
+      <Markers />
+      <Legend narrow={phone || (canvasW > 0 && canvasW < NARROW)} />
+      <ZoomStrip width={canvasW} />
+      {toast && <div className="ff-toast" role="status">{toast}</div>}
     </div>
   );
+
+  // ─── The phone's canvas editor: today's bottom tabs, the sheet at 56% ───
+  if (phone) {
+    const tabs = [
+      { id: 'add', icon: 'plus', label: 'Add' },
+      { id: 'edit', icon: 'pencil', label: 'Edit' },
+      { id: 'team', icon: 'users', label: 'Team' },
+      { id: 'issues', icon: errs ? 'alert-circle' : 'check', label: errs ? 'Fix ' + errs : 'Issues' },
+      { id: 'dry', icon: 'flask', label: 'Dry run' },
+    ];
+    return (
+      <div className={cx('ff-editor', 'phone', run && 'dry')}>
+        <div className="ds-bar ff-bar ff-bar--phone">
+          <IB icon="chevron-left" label="Back to the read view" onClick={() => { setEditing(false); setTab(null); }} />
+          <span className="ff-bar__name">{f.name || 'Untitled factory'}</span>
+          {saveState}
+          <span className="ds-bar__sp" />
+          <IB icon="undo" label="Undo" disabled={!past.current.length || !!run} onClick={undo} />
+          <IB icon="redo" label="Redo" disabled={!future.current.length || !!run} onClick={redo} />
+          <IB icon="more" label="More" onClick={(e) => moreMenu(e.currentTarget)} />
+        </div>
+        {alerts}
+        <div className="ff-body">{canvas}</div>
+        {tab && (
+          <div className="ff-psheet" ref={sheetRef} role="dialog" aria-label={tabs.find(t => t.id === tab)?.label}>
+            <div className="ff-psheet__grab" />
+            <div className="ff-psheet__body">
+              {tab === 'add' || tab === 'team' ? left : tab === 'issues' ? <IssuesPanel validation={validation} onPick={pickIssue} onClose={() => setTab(null)} /> : tab === 'dry' ? dry : panel()}
+            </div>
+          </div>
+        )}
+        <nav className="ff-phonebar" aria-label="Editor">
+          {tabs.map(t => (
+            <button key={t.id} type="button" className={cx('ff-ptab', tab === t.id && 'is-on', t.id === 'issues' && errs && 'is-bad')} aria-pressed={tab === t.id} onClick={() => setTab(tab === t.id ? null : t.id)}>
+              <Icon name={t.icon} size={18} /><span>{t.label}</span>
+            </button>
+          ))}
+        </nav>
+        {menuEl}
+      </div>
+    );
+  }
+
+  return (
+    <div className={cx('ff-editor', run && 'dry')}>
+      <div className="ds-bar ff-bar">
+        <Crumbs items={[{ text: 'Factories', onClick: onClose ? back : null, keep: true }, { text: f.name || 'Untitled factory' }]} />
+        <Seg label="Editor or runs" value="editor" onChange={(v) => { if (v === 'runs' && onRuns) { doSave().then(() => onRuns(factoryId)); } }}
+          items={[{ id: 'editor', label: 'Editor' }, { id: 'runs', label: 'Runs', n: runs == null ? null : runs, disabled: !onRuns, title: onRuns ? 'This factory\'s runs' : '' }]} />
+        {saveState}
+        <span className="ds-bar__sp" />
+        {hasDepts && <Btn v="ghost" sm icon="max" title="Open every department" onClick={openAll}>Open all</Btn>}
+        {hasDepts && <Btn v="ghost" sm icon="min" title="Close every department" onClick={closeAll}>Close all</Btn>}
+        <IssuesPill errors={errs} warnings={warns} onClick={toggleIssues} pressed={side === 'issues'} />
+        <IB icon="undo" label="Undo (Ctrl+Z)" disabled={!past.current.length || !!run} onClick={undo} />
+        <IB icon="redo" label="Redo (Ctrl+Shift+Z)" disabled={!future.current.length || !!run} onClick={redo} />
+        <IB icon="more" label="More: Tidy, Fit, Settings, Dry run, Export, Duplicate, Delete" onClick={(e) => moreMenu(e.currentTarget)} />
+        <Btn sm title="Save now (Ctrl+S)" disabled={save === 'saving'} onClick={() => { dirty.current = true; doSave(); }}>Save</Btn>
+        {onStart && <Btn v="primary" sm icon="play" disabled={!validation.ok} title={validation.ok ? '' : 'Fix the problems first'} onClick={start}>Start a factory</Btn>}
+      </div>
+      {alerts}
+      <div className="ff-body">
+        <aside className="ff-left">{left}</aside>
+        {canvas}
+        <aside className="ff-right">{panel()}</aside>
+      </div>
+      {menuEl}
+    </div>
+  );
+}
+
+/** A person's or a step's panel as a sheet over the phone's read view. */
+function PhoneSheet({ onClose, children }) {
+  // Esc closes it, as the drawer and the menus (F39); a field's own Esc (a menu open in it) comes first.
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); onClose(); } };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  return createPortal(
+    <div className="ds ff-portal">
+      <div className="ds-scrim" onClick={onClose} />
+      <div className="ds-sheet ff-sheet--panel" role="dialog">
+        <div className="ds-sheet__grab" />
+        {children}
+      </div>
+    </div>, document.body);
 }
 
 // A draft the editor cannot draw must not take the whole page down, and is
@@ -441,7 +657,7 @@ export class Boundary extends Component {
     const again = async () => {
       this.setState({ busy: true, failed: '' });
       const r = await this.props.onAgain();
-      if (r && r.ok === false) this.setState({ busy: false, failed: r.error || 'Could not open it.' });
+      if (r && r.ok === false) this.setState({ busy: false, failed: r.error || 'Could not open it' });
       else this.setState({ err: null, busy: false, failed: '' });
     };
     return (
@@ -449,7 +665,7 @@ export class Boundary extends Component {
         <p>{this.props.what || 'The editor could not draw this change and stopped. The change was not saved.'}</p>
         <p className="ff-hint">{String(this.state.err && this.state.err.message || this.state.err)}</p>
         {this.state.failed && <p className="ff-hint">{this.state.failed}</p>}
-        <button className="ff-btn" disabled={this.state.busy} onClick={again}>Open it again</button>
+        <button type="button" className="ds-btn ds-btn--sm" disabled={this.state.busy} onClick={again}>Open it again</button>
       </div>
     );
   }

@@ -176,5 +176,13 @@ ok(cv.CAPABILITIES.includes('widget-meta') && cv.CAPABILITIES.indexOf('widget-me
   ok(!off.includes('widgets-native') && off.length === cv.CAPABILITIES.length, 'switched off, widgets-native is not listed');
 }
 
+// Phase 7a (docs/build/redesign-7a.md, 1.5.6): six names, right after factory-branches, in this order.
+{
+  const names = ['factory-finish-onward', 'factory-autocompact', 'factory-run-view', 'factory-person-permission', 'factory-dry-run', 'kanban-card-run'];
+  const at = cv.CAPABILITIES.indexOf('factory-branches');
+  ok(at >= 0 && names.every((n, i) => cv.CAPABILITIES[at + 1 + i] === n), 'phase 7a\'s six capabilities follow factory-branches, in order');
+  ok(names.every(n => cv.CAPABILITIES.indexOf(n) === cv.CAPABILITIES.lastIndexOf(n)), 'and each is listed once');
+}
+
 console.log(failed ? `\n${failed} FAILED` : '\nAll passed');
 process.exit(failed ? 1 : 0);

@@ -10,9 +10,10 @@
 //   code    the part of it a client sets in mono ("npm test"), '' when none; it is always the end of
 //           `words`, so a client draws words.slice(0, -code.length) then the code
 //   target  what tapping it goes to: { entryId } | { plan: true } | { pc } | { taskId } | { resetsAt }
+//           | { runId, id } (kind 'factory': a factory Director's run waits on the person, D4)
 
 /** The kinds, in the order of who must act first. */
-export const WAITING_KINDS = Object.freeze(['permission', 'question', 'plan', 'homepool', 'pc', 'task', 'limit']);
+export const WAITING_KINDS = Object.freeze(['permission', 'question', 'factory', 'plan', 'homepool', 'pc', 'task', 'limit']);
 
 const cut = (s, n) => {
   const t = String(s || '').replace(/\s+/g, ' ').trim();
@@ -59,6 +60,8 @@ const isPending = (e) => !!e && (!e.status || e.status === 'pending');
  *   state      'waiting' when the turn is parked on its own background work
  *   waiting    Map taskId -> { label, command, description } of the background work it waits on
  *   limitResetsAt  ms of a usage-limit reset ahead
+ *   factory    { runId, items } for a factory's Director: its run's view.waiting permissions and
+ *              Ask me questions (factory-view.js), the person's to answer (capability 'factory-run-view')
  * @param {{ now?: number }} [o]
  * @returns {null | { kind: string, words: string, code: string, target: object, more: number }}
  */
@@ -77,6 +80,17 @@ export function waitingOf(s, { now = Date.now() } = {}) {
   }
   for (const e of questions) {
     found.push({ kind: 'question', words: 'Waiting for your answer: ' + firstQuestion(e), code: '', target: { entryId: e.id } });
+  }
+  if (s.factory && Array.isArray(s.factory.items)) {
+    for (const w of s.factory.items) {
+      if (w && w.kind === 'permission') {
+        // The command or address; else the tool's name ("TodoWrite"), never the card's "Allow …".
+        const code = cut(w.mono || String(w.title || '').replace(/^Allow\s+/, '') || 'a tool', 80);
+        found.push({ kind: 'factory', words: 'Waiting for you: allow ' + code, code, target: { runId: String(s.factory.runId || ''), id: String(w.id || '') } });
+      } else if (w && w.kind === 'ask') {
+        found.push({ kind: 'factory', words: 'Waiting for your answer: ' + cut(w.title || 'a question', 80), code: '', target: { runId: String(s.factory.runId || ''), id: String(w.tokenId || '') } });
+      }
+    }
   }
   if (plans.length || (s.plan && s.plan.status === 'proposed')) {
     found.push({ kind: 'plan', words: 'Waiting for you to approve the plan', code: '', target: plans.length ? { plan: true, entryId: plans[0].id } : { plan: true } });

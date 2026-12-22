@@ -1,39 +1,46 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef } from 'react';
 import { findMentions } from '../../../src/factory-skills.js';
 import { Icon } from './icons.jsx';
+import { SelectField } from './ui.jsx';
 
 export function Field({ label, hint, children, row }) {
   return (
-    <label className={'ff-field' + (row ? ' row' : '')}>
-      <span className="ff-field-label">{label}</span>
+    <div className={'ff-f' + (row ? ' row' : '')}>
+      <span className="ds-label">{label}</span>
       {children}
-      {hint && <span className="ff-hint">{hint}</span>}
-    </label>
+      {hint && <p className="ff-hint">{hint}</p>}
+    </div>
   );
 }
 
 export function Text({ value, onChange, placeholder, mono }) {
-  return <input className={'ff-input' + (mono ? ' mono' : '')} value={value || ''} placeholder={placeholder} onChange={e => onChange(e.target.value)} />;
+  return (
+    <label className="ds-field ds-field--32">
+      <input className={'ds-field__input' + (mono ? ' ds-mono' : '')} value={value || ''} placeholder={placeholder} onChange={e => onChange(e.target.value)} />
+    </label>
+  );
 }
 
 export function Num({ value, onChange, min = 0, max = 100000, placeholder }) {
-  return <input className="ff-input" type="number" inputMode="numeric" min={min} max={max} value={value === 0 || value ? value : ''} placeholder={placeholder}
-    onChange={e => onChange(e.target.value === '' ? 0 : Math.max(min, Math.min(max, Math.round(+e.target.value || 0))))} />;
+  return (
+    <label className="ds-field ds-field--32">
+      <input className="ds-field__input ds-mono" type="number" inputMode="numeric" min={min} max={max} value={value === 0 || value ? value : ''} placeholder={placeholder}
+        onChange={e => onChange(e.target.value === '' ? 0 : Math.max(min, Math.min(max, Math.round(+e.target.value || 0))))} />
+    </label>
+  );
 }
 
-export function Select({ value, onChange, options }) {
-  return (
-    <select className="ff-input" value={value ?? ''} onChange={e => onChange(e.target.value)}>
-      {options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-    </select>
-  );
+/** The inspector's select: the design system's menu, never the browser's list (O-2). */
+export function Select({ value, onChange, options, label = '' }) {
+  return <SelectField value={value} onChange={onChange} options={options} label={label} />;
 }
 
 export function Toggle({ checked, onChange, label }) {
   return (
-    <label className="ff-toggle">
-      <input type="checkbox" checked={!!checked} onChange={e => onChange(e.target.checked)} />
-      <span>{label}</span>
+    <label className="ds-check ff-toggle">
+      <input className="ds-check__input" type="checkbox" checked={!!checked} onChange={e => onChange(e.target.checked)} />
+      <span className="ds-check__box"><Icon name="check" size={12} /></span>
+      <span className="ds-check__t">{label}</span>
     </label>
   );
 }
@@ -77,24 +84,24 @@ export function SkillText({ value, onChange, skills, rows = 3, placeholder }) {
   }
   return (
     <div className="ff-skilltext">
-      <textarea ref={ref} className="ff-input" rows={rows} value={value || ''} placeholder={placeholder}
+      <textarea ref={ref} className="ds-area ds-area--side" rows={rows} value={value || ''} placeholder={placeholder}
         onChange={e => { onChange(e.target.value); look(e.target); }} onKeyDown={key}
         onClick={e => look(e.target)} onBlur={() => setTimeout(() => setMenu(null), 150)} />
       {menu && (
-        <div className="ff-menu">
+        <div className="ds-menu ff-skillmenu" role="listbox" aria-label="Skills">
           {menu.items.map((s, i) => (
-            <div key={s.name} className={'ff-menu-item' + (i === menu.at ? ' on' : '')} onMouseDown={e => { e.preventDefault(); pick(s); }}>
-              <b>/{s.name}</b><span>{s.description}</span>
+            <div key={s.name} role="option" aria-selected={i === menu.at} className={'ds-mi' + (i === menu.at ? ' is-hover' : '')} onMouseDown={e => { e.preventDefault(); pick(s); }}>
+              <span className="ds-mi__body"><span className="ds-mi__title ds-mono">/{s.name}</span>{s.description ? <span className="ds-mi__desc">{s.description}</span> : null}</span>
             </div>
           ))}
         </div>
       )}
       {mentions.length > 0 && (
-        <div className="ff-chips">
+        <div className="ff-skillchips">
           {mentions.map(n => (
-            <span key={n} className={'ff-chip ' + (known.has(n) ? 'ok' : 'warn')}
+            <span key={n} className={'ds-pill ds-pill--edge ff-skillchip' + (known.has(n) ? '' : ' warn')}
               title={known.has(n) ? known.get(n).description : 'Not installed for all projects. It will need to exist in the project you run this in.'}>
-              <Icon name={known.has(n) ? 'check' : 'alert'} size={11} />/{n}
+              <Icon name={known.has(n) ? 'check' : 'alert-triangle'} size={12} /><span className="ds-mono">/{n}</span>{known.has(n) ? null : <span className="ff-skillwhy">not installed for all projects</span>}
             </span>
           ))}
         </div>
@@ -109,20 +116,35 @@ export function ChoiceList({ items, onChange, onRemove, onAdd, addLabel, min = 1
     <div className="ff-choices">
       {items.map((it, i) => (
         <div key={it.id} className="ff-choice">
-          <input className="ff-input" value={it.label} placeholder={'Choice ' + (i + 1)}
-            onChange={e => onChange(items.map(x => x.id === it.id ? { ...x, label: e.target.value } : x))} />
-          <button className="ff-iconbtn" title="Remove" disabled={items.length <= min} onClick={() => onRemove(it.id)}><Icon name="x" size={14} /></button>
+          <label className="ds-field ds-field--32"><input className="ds-field__input" value={it.label} placeholder={'Choice ' + (i + 1)}
+            onChange={e => onChange(items.map(x => x.id === it.id ? { ...x, label: e.target.value } : x))} /></label>
+          <button type="button" className="ds-ib" title="Remove" aria-label="Remove" disabled={items.length <= min} onClick={() => onRemove(it.id)}><Icon name="x" size={14} /></button>
         </div>
       ))}
-      <button className="ff-btn ghost" onClick={onAdd}><Icon name="plus" size={14} />{addLabel}</button>
+      <button type="button" className="ds-btn ds-btn--ghost ds-btn--sm ff-add" onClick={onAdd}><Icon name="plus" size={14} />{addLabel}</button>
     </div>
   );
 }
 
-export function useDebounced(fn, ms) {
-  const t = useRef(null);
-  const f = useRef(fn);
-  f.current = fn;
-  useEffect(() => () => clearTimeout(t.current), []);
-  return (...a) => { clearTimeout(t.current); t.current = setTimeout(() => f.current(...a), ms); };
+/**
+ * Where someone's chat runs: '' = this server, or a worker PC by name (or
+ * id). workers: [{ id, name, online }] offered as suggestions, null when the
+ * editor was given none (not the owner, or an older server).
+ */
+export function RunsOnField({ value, onChange, workers, hint, placeholder = 'This server', listId, label = 'Runs on' }) {
+  const known = (workers || []).find(w => value && (w.id === value || w.name.toLowerCase() === String(value).toLowerCase()));
+  const note = value && workers && !known ? 'No PC of yours is called that; it runs on this server until one is'
+    : known && !known.online ? `${known.name} is offline now; its steps wait for it` : '';
+  return (
+    <Field label={label} hint={[hint, note].filter(Boolean).join(' ')}>
+      <label className="ds-field ds-field--32"><input className="ds-field__input" list={workers ? listId : undefined} value={value || ''} placeholder={placeholder} maxLength={80}
+        onChange={e => onChange(e.target.value)} /></label>
+      {workers && (
+        <datalist id={listId}>
+          {workers.map(w => <option key={w.id} value={w.name}>{w.online ? 'online' : 'offline'}</option>)}
+        </datalist>
+      )}
+    </Field>
+  );
 }
+

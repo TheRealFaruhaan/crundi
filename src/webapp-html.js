@@ -9,7 +9,7 @@
 import { statSync } from 'fs';
 import { join, dirname } from 'path';
 import { miniSvg, headSvg, wordSvg, BRAND_CSS } from './brand.js';
-import { DS_CSS, SHELL_CSS, CHAT_CSS, WIDGETS_CSS, WIDGET_NATIVE_CSS, CRU_CSS } from './design-system.js';
+import { DS_CSS, SHELL_CSS, CHAT_CSS, WIDGETS_CSS, WIDGET_NATIVE_CSS, CRU_CSS, KANBAN_CSS, FACTORY_CSS } from './design-system.js';
 import { fileURLToPath } from 'url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -125,6 +125,8 @@ ${CHAT_CSS}
 ${WIDGETS_CSS}
 ${WIDGET_NATIVE_CSS}
 ${CRU_CSS}
+${KANBAN_CSS}
+${FACTORY_CSS}
 
     body {
       font-family: -apple-system, "Segoe UI", system-ui, sans-serif;
@@ -433,7 +435,7 @@ ${CRU_CSS}
       overflow: hidden;
     }
     .term-cell.term-drop-hover { outline: 2px dashed var(--accent); outline-offset: -2px; }
-    .file-item[data-drag-ref], .git-file[data-drag-ref], .kanban-todo[data-drag-ref], .media-card[data-drag-ref] { cursor: grab; }
+    .file-item[data-drag-ref], .git-file[data-drag-ref], .media-card[data-drag-ref] { cursor: grab; }
     body.wb-drag-armed .term-cell[data-tid] { outline: 2px dashed var(--accent); outline-offset: -2px; }
     /* The old header, until Web chat moves the live chat and terminal headers onto panelHeadHtml (then ds-ph). */
     .term-head:not(.ds-ph) {
@@ -673,10 +675,10 @@ ${CRU_CSS}
     .term-head .shl-lh-rename { flex: 0 1 240px; min-width: 120px; height: var(--h-sm); }
     /* The chat's folds (Q13). The title keeps its room by the tools folding first (it is the one item that shrinks);
        a fixed 120 floor left a short title ("Chat") standing in an empty 120 box, so it is not written. */
-    @container ds-ph (max-width: 572px) { .term-cell[data-chat="1"] .shl-lh-font, .term-cell[data-chat="1"] .pane-pin, .term-cell[data-chat="1"] .term-full { display: none; } }
+    @container ds-ph (max-width: 572px) { .term-cell[data-chat="1"] .shl-lh-font, .term-cell[data-chat="1"] .pane-pin, .term-cell[data-chat="1"] .term-full { display: none; } .fac-dchat > .ds-ph .shl-lh-font, .fac-dchat > .ds-ph .pane-pin, .fac-dchat > .ds-ph .term-full { display: none; } }
     @container ds-ph (max-width: 512px) { .term-cell[data-chat="1"] .ds-ph__kind { display: none; } }
     @container ds-ph (max-width: 477px) { .term-cell[data-chat="1"] .ds-ph__state .shl-ph__word { display: none; } }
-    @container ds-ph (max-width: 420px) { .term-cell[data-chat="1"] .chat-secrets-btn { display: none; } }
+    @container ds-ph (max-width: 420px) { .term-cell[data-chat="1"] .chat-secrets-btn { display: none; } .fac-dchat > .ds-ph .chat-secrets-btn { display: none; } }
     /* Last, under a panel of 396, the title gives way with an ellipsis (the design's fifth fold, Panels): it is the one
        item that shrinks, and here it may shrink to nothing but its ellipsis; Agents and Background commands stay. */
     @container ds-ph (max-width: 377px) { .term-cell[data-chat="1"] .ds-ph__title { flex: 0 1 auto; min-width: 1.5em; overflow: hidden; text-overflow: ellipsis; } }
@@ -1414,13 +1416,6 @@ ${CRU_CSS}
       .terminal-container .xterm .xterm-viewport { overflow-y: scroll !important; -webkit-overflow-scrolling: touch; touch-action: pan-y; }
       .terminal-container .xterm .xterm-screen { touch-action: pan-y; pointer-events: auto; }
 
-      /* Kanban: stack columns vertically so the board is usable on a phone.
-         Extra specificity so these win over base rules later in the sheet. */
-      .kanban-panel .kanban-board { flex-direction: column; align-items: stretch; gap: 10px; }
-      .kanban-panel .kanban-col { max-width: 100%; min-width: 0; max-height: none; }
-      .kanban-panel .kanban-col-body { max-height: none; }
-      .kanban-panel .kanban-toolbar { position: sticky; top: 0; z-index: 5; }
-
       /* Mindmap: tap a node to open its detail modal (no hover on touch). */
       .mindmap-panel .mm-node { width: 168px; }
 
@@ -1534,255 +1529,21 @@ ${CRU_CSS}
     .kanban-btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
     .kanban-btn.primary:hover { background: var(--accent-hover); }
     .kanban-btn.toggled { background: var(--accent-dim); border-color: var(--accent); color: var(--accent-hover); }
-    .kanban-board { display: flex; gap: 12px; padding: 14px; overflow-x: auto; align-items: flex-start; flex: 1; }
-    .kanban-col {
-      flex: 1 1 0; min-width: 220px; max-width: 360px; background: var(--bg-secondary);
-      border: 1px solid var(--border); border-radius: var(--radius); display: flex; flex-direction: column;
-      max-height: 100%;
-    }
-    /* When the kanban PANEL itself is narrow (e.g. a small Workbench cell on
-       desktop, not just a small viewport), stack columns vertically with a
-       vertical scroll — same as the mobile layout. */
-    @container (max-width: 700px) {
-      .kanban-board { flex-direction: column; align-items: stretch; gap: 10px; overflow-x: hidden; overflow-y: auto; }
-      .kanban-col { max-width: 100%; min-width: 0; max-height: none; }
-      .kanban-col-body { max-height: none; }
-    }
     /* When the panel is narrow, condense the toolbar to one tight row so the
        board / mindmap canvas keeps the vertical space: smaller buttons, the
        Media label folds to icon-only, the usage hint drops, and the mindmap
        filter input + project bar tighten. Container-scoped to the panel width. */
     @container (max-width: 480px) {
-      .kanban-panel .kanban-toolbar,
       .mindmap-panel .kanban-toolbar { padding: 6px 8px; gap: 5px; }
-      .kanban-panel .kanban-toolbar .spacer,
       .mindmap-panel .kanban-toolbar .spacer { display: none; }
-      .kanban-panel .kanban-btn,
       .mindmap-panel .kanban-btn { padding: 5px 8px; font-size: 0.74rem; border-radius: 6px; gap: 0; }
-      .kanban-panel .kanban-btn .tb-lbl,
       .mindmap-panel .kanban-btn .tb-lbl { display: none; }
       .mindmap-panel .mm-search { flex: 1 1 80px; min-width: 0; padding: 5px 8px; font-size: 0.76rem; }
       .mindmap-panel .mm-proj-bar { padding: 5px 8px; gap: 5px; }
       .mindmap-panel .mm-proj-label { display: none; }
       .mindmap-panel .mm-proj-chip { font-size: 0.72rem; padding: 2px 8px; }
     }
-    .kanban-col.drag-over { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
-    .kanban-col-head {
-      display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 11px 12px 9px;
-      font-size: 0.84rem; font-weight: 650; color: var(--text-primary); border-bottom: 1px solid var(--border-subtle);
-    }
-    .kanban-col-head .count {
-      min-width: 22px; padding: 1px 7px; border-radius: 999px; text-align: center;
-      background: var(--bg-tertiary); color: var(--text-secondary); font-size: 0.72rem; font-weight: 600;
-      font-variant-numeric: tabular-nums;
-    }
-    .kanban-col-body { padding: 8px; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; }
-
-    /* ─── Card ─── */
-    .kanban-card {
-      position: relative; background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius);
-      padding: 12px 12px 10px; cursor: grab; transition: border-color 0.14s ease;
-    }
-    .kanban-card:hover { border-color: #34344d; }
-    .kanban-card:active { cursor: grabbing; }
-    .kanban-card.deleted { opacity: 0.6; }
-    .kanban-card .card-title {
-      display: flex; align-items: flex-start; gap: 8px;
-      font-weight: 600; font-size: 0.9rem; line-height: 1.35; margin-bottom: 5px; word-break: break-word;
-    }
-    .kanban-card .card-title .t { flex: 1; min-width: 0; }
-    /* Nothing below the title (no subtasks, menu shut): even space top and bottom. */
-    .kanban-card.compact { padding-bottom: 9px; } /* title-row buttons add 3px below the text */
-    .kanban-card.compact:not(.menu-open) .card-title:not(:has(+ .card-desc)),
-    .kanban-card.compact:not(.menu-open) .card-desc { margin-bottom: 0; }
-    .kanban-card .card-mm {
-      display: inline-flex; align-items: center; gap: 3px; flex-shrink: 0; margin-top: 1px;
-      font-size: 0.68rem; font-weight: 600; color: var(--accent-hover);
-      background: var(--accent-dim); border-radius: 999px; padding: 1px 7px 1px 5px;
-      white-space: nowrap; cursor: pointer;
-    }
-    .kanban-card .card-mm .ic { width: 11px; height: 11px; }
-    .kanban-card .card-desc {
-      font-size: 0.8rem; line-height: 1.5; color: var(--text-secondary); margin-bottom: 8px;
-      white-space: pre-wrap; word-break: break-word;
-    }
-
-    /* Subtasks: checkbox | text | menu, the menu in a fixed column so they line up. */
-    .kanban-todos { display: flex; flex-direction: column; gap: 1px; margin: 8px -6px 0; }
-    .kanban-todo {
-      display: grid; grid-template-columns: 18px 1fr auto 24px; align-items: start; column-gap: 8px;
-      padding: 5px 4px 5px 6px; border-radius: 6px; font-size: 0.8rem; line-height: 1.45;
-    }
-    .kanban-todo:hover { background: var(--bg-hover); }
-    .kanban-todo .todo-text { min-width: 0; word-break: break-word; color: var(--text-primary); padding-top: 1px; }
-    .kanban-todo .todo-text.done { text-decoration: line-through; text-decoration-color: var(--text-muted); color: var(--text-muted); }
-    .kanban-todo .todo-media { height: 20px; margin-top: 0; }
-    .kanban-todo .todo-more {
-      width: 24px; height: 22px; display: inline-flex; align-items: center; justify-content: center;
-      font-size: inherit; margin-top: calc((1.45em - 22px) / 2);
-      border: none; background: none; border-radius: 5px; color: var(--text-muted); cursor: pointer; opacity: 0.55;
-    }
-    .kanban-todo:hover .todo-more, .kanban-todo .todo-more.open, .kanban-todo .todo-more:focus-visible { opacity: 1; }
-    .kanban-todo .todo-more:hover, .kanban-todo .todo-more.open { color: var(--text-primary); background: var(--bg-tertiary); }
-    .kanban-todo .todo-more .ic { width: 15px; height: 15px; }
-
-    /* The checkbox: drawn, not native. */
-    .kanban-todo input[type=checkbox] {
-      /* Centred on the first text line: the line box is 1.45em tall, so the
-         box drops by half the difference (measured: within 0.25px). */
-      font-size: inherit; margin: calc((1.45em - 16px) / 2) 0 0;
-      appearance: none; -webkit-appearance: none; width: 16px; height: 16px; flex-shrink: 0;
-      border: 1.5px solid #4a4a68; border-radius: 4px; background: var(--bg-primary); cursor: pointer;
-      display: grid; place-content: center; transition: background 0.14s ease, border-color 0.14s ease;
-    }
-    .kanban-todo input[type=checkbox]::after {
-      content: ''; width: 8px; height: 4px; margin-top: -2px;
-      border-left: 2px solid #fff; border-bottom: 2px solid #fff; transform: rotate(-45deg) scale(0);
-      transition: transform 0.14s ease;
-    }
-    .kanban-todo input[type=checkbox]:hover { border-color: var(--accent-hover); }
-    .kanban-todo input[type=checkbox]:checked { background: var(--accent); border-color: var(--accent); }
-    .kanban-todo input[type=checkbox]:checked::after { transform: rotate(-45deg) scale(1); }
-    .kanban-todo input[type=checkbox]:focus-visible { outline: none; box-shadow: var(--ring); }
-    .kanban-todo.adding { background: var(--bg-tertiary); }
-    .kanban-todo.adding:focus-within { box-shadow: inset 0 0 0 1px rgba(99,102,241,0.55); }
-    .kanban-todo.adding input[type=text]:focus { border: none; outline: none; box-shadow: none; background: none; }
-    .kanban-todo.adding input[type=text]::placeholder { color: var(--text-muted); }
-    .kanban-todo.adding .ck-ghost { width: 16px; height: 16px; margin-top: calc((1.45em - 16px) / 2); border: 1.5px dashed #4a4a68; border-radius: 4px; }
-    .kanban-todo.adding input[type=text] {
-      grid-column: 2 / 5; width: 100%; min-width: 0; background: none; border: none; outline: none;
-      color: var(--text-primary); font: inherit; padding: 1px 0;
-    }
-
-    /* Progress: a thin bar, green once everything is done. */
-    .kanban-progress { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
-    .kanban-progress .bar { flex: 1; height: 3px; border-radius: 3px; background: var(--bg-tertiary); overflow: hidden; }
-    .kanban-progress .bar i { display: block; height: 100%; background: var(--accent); border-radius: 3px; transition: width 0.2s ease; }
-    .kanban-progress.complete .bar i { background: var(--green); }
-    .kanban-progress .lbl { font-size: 0.7rem; color: var(--text-muted); font-variant-numeric: tabular-nums; }
-
-    /* Footer: menu, then add — one row. The menu opens the card's actions below. */
-    .kanban-card .card-foot { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
-    .kanban-card .card-foot button {
-      display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px; cursor: pointer;
-      border: 1px solid var(--border); background: transparent; color: var(--text-secondary);
-      border-radius: 6px; font-size: 0.74rem; font-weight: 500;
-    }
-    .kanban-card .card-foot button .ic { width: 14px; height: 14px; }
-    .kanban-card .card-foot button:hover { color: var(--text-primary); border-color: #3c3c58; background: var(--bg-tertiary); }
-    .kanban-card .card-foot .kc-menu { width: 28px; padding: 0; justify-content: center; }
-    .kanban-card.menu-open .card-foot .kc-menu { color: var(--accent-hover); border-color: var(--accent); background: var(--accent-dim); }
-    .kanban-card .card-actions {
-      display: none; align-items: center; gap: 6px; flex-wrap: wrap;
-      margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border-subtle);
-    }
-    .kanban-card.menu-open .card-actions { display: flex; animation: kc-open 0.14s ease; }
-    .kanban-card.deleted .card-actions { display: flex; border-top: none; padding-top: 0; }
-    @keyframes kc-open { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
-    .kanban-card .card-actions button {
-      height: 26px; border: 1px solid var(--border); border-radius: 6px; font-size: 0.74rem; cursor: pointer;
-      background: var(--bg-primary); color: var(--text-secondary);
-    }
-    .kanban-card .card-actions button { display: inline-flex; align-items: center; gap: 5px; padding: 0 9px; background: transparent; }
-    .kanban-card .card-actions button .ic { width: 13px; height: 13px; }
-    .kanban-card .card-actions .kc-icon { width: 28px; padding: 0; justify-content: center; }
-    /* One row when it fits: a card too narrow for every label shows Edit and
-       Delete as icons (tooltips keep the names); a wider one keeps the words. */
-    .kanban-card { container-type: inline-size; }
-    /* A card's menu holds Brainstorm, Edit, Delete — and Subtask too when the
-       card has none yet, which needs more room. */
-    @container (max-width: 220px) {
-      .kanban-card .card-actions .kc-lb { width: 28px; padding: 0; justify-content: center; flex-shrink: 0; }
-      .kanban-card .card-actions .kc-lb span { display: none; }
-    }
-    @container (max-width: 320px) {
-      .kanban-card.compact .card-actions .kc-lb { width: 28px; padding: 0; justify-content: center; flex-shrink: 0; }
-      .kanban-card.compact .card-actions .kc-lb span { display: none; }
-    }
-    .kanban-card .card-actions button:hover { color: var(--text-primary); border-color: #3c3c58; background: var(--bg-tertiary); }
-    .kanban-card .card-actions .danger { margin-left: auto; }
-    .kanban-card .card-actions .danger:hover { color: var(--red); border-color: var(--red); background: var(--red-dim); }
-
-    /* End of a column: "+ Add task", and the blank card it opens. */
-    .kc-add-task {
-      display: flex; align-items: center; gap: 6px; width: 100%; padding: 9px 10px; cursor: pointer;
-      border: 1px dashed var(--border); border-radius: var(--radius); background: transparent;
-      color: var(--text-muted); font-size: 0.8rem; font-weight: 500; text-align: left;
-      transition: color 0.14s ease, border-color 0.14s ease, background 0.14s ease;
-    }
-    .kc-add-task .ic { width: 14px; height: 14px; }
-    .kc-add-task:hover, .kc-add-task:focus-visible { color: var(--text-primary); border-color: #3c3c58; border-style: solid; background: var(--bg-card); outline: none; }
-    .kc-new {
-      background: var(--bg-card); border: 1px solid rgba(99,102,241,0.55); border-radius: var(--radius);
-      padding: 12px; box-shadow: var(--shadow-sm), var(--surface-hi);
-    }
-    .kc-new input[type=text] {
-      width: 100%; min-width: 0; background: none; border: none; outline: none; padding: 0;
-      color: var(--text-primary); font: inherit; font-weight: 600; font-size: 0.9rem; line-height: 1.35;
-    }
-    .kc-new input[type=text]:focus { border: none; outline: none; box-shadow: none; background: none; }
-    .kc-new input[type=text]::placeholder { color: var(--text-muted); font-weight: 500; }
-    /* Attachments: a paperclip in the title row, opening a horizontal strip. */
-    .kanban-card .card-clip {
-      display: inline-flex; align-items: center; gap: 3px; flex-shrink: 0; height: 22px; min-width: 24px;
-      padding: 0 5px; margin: -1px -4px 0 0; justify-content: center; cursor: pointer;
-      border: 1px solid transparent; border-radius: 6px; background: none; color: var(--text-muted);
-      font-size: 0.7rem; font-weight: 600; font-variant-numeric: tabular-nums;
-    }
-    .kanban-card .card-clip .ic { width: 14px; height: 14px; }
-    .kanban-card .card-title .kc-menu {
-      display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
-      width: 24px; height: 22px; margin: -1px -4px 0 0; padding: 0; cursor: pointer;
-      border: 1px solid transparent; border-radius: 6px; background: none; color: var(--text-muted);
-    }
-    .kanban-card .card-title .kc-menu .ic { width: 14px; height: 14px; }
-    .kanban-card .card-title .kc-menu:hover { color: var(--text-primary); background: var(--bg-tertiary); border-color: var(--border); }
-    .kanban-card.menu-open .card-title .kc-menu { color: var(--accent-hover); border-color: var(--accent); background: var(--accent-dim); }
-    .kanban-card .card-clip.has { color: var(--text-secondary); }
-    .kanban-card .card-clip:hover, .kanban-card .card-clip.open { color: var(--text-primary); background: var(--bg-tertiary); border-color: var(--border); }
-    .kc-media-pop {
-      position: fixed; z-index: 700; display: flex; align-items: stretch; overflow: hidden;
-      background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 8px;
-      box-shadow: var(--shadow-md), var(--surface-hi); animation: kc-open 0.12s ease;
-    }
-    .kc-media-pop .strip {
-      flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 8px;
-      overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: #3a3a55 transparent;
-    }
-    .kc-media-pop .strip::-webkit-scrollbar { height: 6px; }
-    .kc-media-pop .strip::-webkit-scrollbar-track { background: transparent; }
-    .kc-media-pop .strip::-webkit-scrollbar-thumb { background: #3a3a55; border-radius: 3px; }
-    .kc-media-pop .strip .media-mini { width: 48px; height: 48px; }
-    .kc-media-pop .none { font-size: 0.78rem; color: var(--text-muted); padding: 0 4px; white-space: nowrap; }
-    /* The add button sits outside the scroller, so it stays put on the right. */
-    .kc-media-pop .add {
-      flex: none; width: 44px; display: flex; align-items: center; justify-content: center; cursor: pointer;
-      border: none; border-left: 1px solid var(--border-subtle); background: var(--bg-tertiary); color: var(--accent-hover);
-      box-shadow: -10px 0 12px -8px rgba(0,0,0,0.6);
-    }
-    .kc-media-pop .add .ic { width: 18px; height: 18px; }
-    .kc-media-pop .add:hover { background: var(--accent); color: #fff; }
-    .kc-media-pop .add:focus-visible { outline: none; box-shadow: var(--ring); }
-    /* Subtask menu: a small dropdown, fixed so a column's scroll cannot clip it. */
-    .kt-pop {
-      position: fixed; z-index: 700; min-width: 168px; padding: 4px; display: flex; flex-direction: column;
-      background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 8px;
-      box-shadow: var(--shadow-md), var(--surface-hi); animation: kc-open 0.12s ease;
-    }
-    .kt-pop button {
-      display: flex; align-items: center; gap: 9px; width: 100%; padding: 7px 9px; border: none; border-radius: 5px;
-      background: none; color: var(--text-primary); font-size: 0.8rem; text-align: left; cursor: pointer;
-    }
-    .kt-pop button .ic { width: 14px; height: 14px; color: var(--text-secondary); }
-    .kt-pop button:hover, .kt-pop button:focus-visible { background: var(--bg-hover); outline: none; }
-    .kt-pop button .n { margin-left: auto; font-size: 0.7rem; color: var(--text-muted); }
-    .kt-pop .sep { height: 1px; margin: 4px 2px; background: var(--border-subtle); }
-    .kt-pop button.danger:hover { background: var(--red-dim); color: var(--red); }
-    .kt-pop button.danger:hover .ic { color: var(--red); }
-    @media (prefers-reduced-motion: reduce) {
-      .kanban-card.menu-open .card-actions, .kt-pop, .kc-media-pop { animation: none; }
-      .kanban-todo input[type=checkbox]::after, .kanban-progress .bar i { transition: none; }
-    }
+    /* The board itself: src/design-system/kanban.css (kan-, phase 7a). */
 
     /* ─── Schedule tab ─── */
     .schedule-panel { padding: 0; }
@@ -1839,9 +1600,6 @@ ${CRU_CSS}
     .sm-day { width: 34px; height: 32px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--bg-tertiary); color: var(--text-secondary); cursor: pointer; font-size: 0.76rem; font-weight: 600; }
     .sm-day.on { background: var(--accent-dim); border-color: var(--accent); color: var(--accent-hover); }
     .kanban-empty, .secrets-empty { color: var(--text-muted); padding: 24px; text-align: center; font-size: 0.85rem; }
-    .kanban-history { padding: 14px; overflow-y: auto; flex: 1; }
-    .kanban-history .hist-row { font-size: 0.78rem; color: var(--text-secondary); padding: 4px 0; border-bottom: 1px solid var(--border-subtle); }
-    .kanban-history .hist-row .ts { color: var(--text-muted); margin-right: 8px; font-family: var(--mono); font-size: 0.72rem; }
 
     /* ─── Secrets ─── */
     .secrets-panel { padding: 14px; gap: 16px; }
@@ -2061,15 +1819,14 @@ ${CRU_CSS}
     .media-mini:hover { border-color: var(--accent); }
     .media-mini img { width: 100%; height: 100%; object-fit: cover; }
     .media-mini .ic { width: 18px; height: 18px; }
-    .card-media-add, .todo-media {
+    .card-media-add {
       display: inline-flex; align-items: center; gap: 2px; cursor: pointer;
       border: 1px dashed var(--border); background: transparent; color: var(--text-muted);
       border-radius: 7px; padding: 0 6px; height: 24px; font-size: 0.66rem;
     }
     .card-media-add { width: 38px; height: 38px; justify-content: center; border-radius: 7px; }
-    .card-media-add:hover, .todo-media:hover { border-color: var(--accent); color: var(--accent-hover); }
-    .card-media-add .ic, .todo-media .ic { width: 14px; height: 14px; }
-    .todo-media .cnt { font-weight: 700; color: var(--accent-hover); }
+    .card-media-add:hover { border-color: var(--accent); color: var(--accent-hover); }
+    .card-media-add .ic { width: 14px; height: 14px; }
     /* Media browser inside the modal */
     #media-modal .media-modal-body { display: flex; flex-direction: column; min-height: 0; flex: 1; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
     #media-modal .media-toolbar { border-bottom: 1px solid var(--border); }
@@ -2213,8 +1970,7 @@ ${CRU_CSS}
 
     /* ─── Drag & drop (kanban cards + mindmap nodes; mouse + long-press touch) ─── */
     .drag-clone { box-shadow: 0 12px 32px rgba(0,0,0,0.55); pointer-events: none; }
-    .kanban-card.dragging, .mm-node.dragging { opacity: 0.35; }
-    .kb-drop-line { height: 0; border-top: 2px solid var(--accent); margin: 3px 2px; border-radius: 1px; }
+    .mm-node.dragging { opacity: 0.35; }
     .mm-node.mm-drop-target { outline: 2px solid var(--accent); outline-offset: 1px; }
     body.dragging-active, body.dragging-active * { cursor: grabbing !important; }
     body.dragging-active { user-select: none; -webkit-user-select: none; }
@@ -2398,7 +2154,6 @@ ${CRU_CSS}
     .svc-card:hover, .info-section:hover, .secret-item:hover {
       transform: translateY(-1px); box-shadow: var(--shadow-md), var(--surface-hi); border-color: #34344d;
     }
-    .kanban-card { box-shadow: var(--shadow-sm), var(--surface-hi); }
 
     /* modals: deep shadow + faint backdrop blur */
     #add-project-modal .modal, #import-dialog .dialog, .input-modal .im-box, .pin-modal .pin-box, #mm-detail-modal .im-box {
@@ -2779,7 +2534,7 @@ ${CRU_CSS}
         </div>
         <div class="git-panel tab-panel" id="git-panel" data-panel="git"></div>
         <div class="files-panel tab-panel" id="files-panel" data-panel="files"></div>
-        <div class="kanban-panel tab-panel" id="kanban-panel" data-panel="kanban"></div>
+        <div class="ds kanban-panel tab-panel" id="kanban-panel" data-panel="kanban"></div>
         <div class="notes-tab tab-panel" id="notes-panel" data-panel="notes"></div>
         <div class="secrets-panel tab-panel" id="secrets-panel" data-panel="secrets"></div>
         <div class="mindmap-panel tab-panel" id="mindmap-panel" data-panel="mindmap"></div>
@@ -3029,6 +2784,8 @@ ${CRU_CSS}
   <script src="/vendor/crundi-workers.js?v=${vendorTag('crundi-workers.js')}"><\/script>
   <script src="/vendor/crundi-browser-drawer.js?v=${vendorTag('crundi-browser-drawer.js')}"><\/script>
   <script src="/vendor/crundi-factories.js?v=${vendorTag('crundi-factories.js')}"><\/script>
+  <script src="/vendor/crundi-factory-cards.js?v=${vendorTag('crundi-factory-cards.js')}"><\/script>
+  <script src="/vendor/crundi-factory-bench.js?v=${vendorTag('crundi-factory-bench.js')}"><\/script>
   <script src="/vendor/crundi-widgets.js?v=${vendorTag('crundi-widgets.js')}"><\/script>
   <script src="/vendor/crundi-native-widgets.js?v=${vendorTag('crundi-native-widgets.js')}"><\/script>
   <script src="/vendor/crundi-whatsnew.js?v=${vendorTag('crundi-whatsnew.js')}"><\/script>
@@ -3194,8 +2951,12 @@ ${CRU_CSS}
     // placeholders), persisted so switching projects — or reloading — no longer
     // wipes the layout. The mosaic *tree* (splits/sizes) is stored separately in
     // crundi_wb_mosaic and references these cells by key, so both must survive.
-    let wbByProject = {};
-    try { wbByProject = JSON.parse(localStorage.getItem('crundi_wb_cells') || '{}') || {}; } catch { wbByProject = {}; }
+    // A kept object as it is stored, or an empty one: what is there may be anything (a number, a list, null), and is
+    // then as good as nothing kept (F224).
+    function keptObject(key) {
+      try { const v = JSON.parse(localStorage.getItem(key) || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; }
+    }
+    let wbByProject = keptObject('crundi_wb_cells');
     function persistWbState() {
       if (wbStateProject != null) wbByProject[wbStateProject] = { cells: wbCells, order: wbOrder, pending: pendingCells };
       try { localStorage.setItem('crundi_wb_cells', JSON.stringify(wbByProject)); } catch { /* ignore */ }
@@ -3215,7 +2976,72 @@ ${CRU_CSS}
       wbStateProject = currentProject; pendingProject = currentProject;
       persistWbState();
     }
-    const termFont = JSON.parse(localStorage.getItem('crundi_term_font') || '{}'); // termId → px
+    // Where the person was in each project's workbench, on this device (crundi_wb_place): the panel shown one at a
+    // time (the strip's chip), the chat or terminal in focus, how far the grid was scrolled, and a panel laid over
+    // the whole screen. A reload, a restart of the server or a switch of project comes back to it. Written only when
+    // one of them changes. A panel that is not there falls back to the usual choice (the first one), which is not
+    // the person's and so is never written; when the panel does come (a widget's pane, whose list arrives later), it
+    // is shown again unless they have gone somewhere else since.
+    let wbPlaces = keptObject('crundi_wb_place');
+    let wbFocusFell = false, shlShownFell = false;
+    let wbCameTo = null, wbScrollWant = null, wbFullWant = '';   // what the project just opened has still to be put back
+    function wbPlace(project) { const at = wbPlaces[project || currentProject]; return at && typeof at === 'object' ? at : {}; }
+    function wbPlaceSet(patch, project) {
+      const p = project || currentProject;
+      if (!p) return;
+      const at = wbPlace(p);
+      if (Object.keys(patch).every(k => at[k] === patch[k] || (!at[k] && !patch[k]))) return;
+      const next = Object.assign({}, at, patch);
+      for (const k of Object.keys(next)) if (!next[k]) delete next[k];
+      // Read again (kept here where the browser keeps nothing): another window of this browser may have written its own project.
+      wbPlaces = Object.assign({}, wbPlaces, keptObject('crundi_wb_place'));
+      wbPlaces[p] = next;
+      try { localStorage.setItem('crundi_wb_place', JSON.stringify(wbPlaces)); } catch { /* private mode: kept for this page only */ }
+    }
+    // A link, a notification or Cru opens this chat: the workbench comes up at it, not at the place it was left at,
+    // and a chat drawn for it opens at its newest message.
+    function wbPlaceAim(project, tid) {
+      wbPlaceSet({ shown: 'live:' + tid, focus: String(tid), full: '' }, project);
+      if (!chatViews.has(tid) && window.CrundiChat) window.CrundiChat.place(tid, localStorage).set(null);
+      if (project !== currentProject) return;
+      if (paneFull.key && paneFull.key !== 'live:' + tid) setPaneFull(null, false);
+      wbFullWant = ''; wbScrollWant = null;
+    }
+    function shlSetShown(key) { shlShownKey = key; shlShownFell = false; wbPlaceSet({ shown: key }); }
+    // The kept panel is the shown one again whenever the shown one is only a stand-in for it.
+    function shlShownKeep() {
+      if (shlShownKey && !shlShownFell && shlPanelEl(shlShownKey)) return;
+      const kept = String(wbPlace().shown || '');
+      if (kept && shlPanelEl(kept)) { shlShownKey = kept; shlShownFell = false; }
+    }
+    function shlShownFallback(key) { shlShownKey = key; shlShownFell = true; }
+    // Every redraw of the grid: the first one of a project puts the place back, at once and before anything is
+    // painted; later ones only what was still to come. It never moves the keyboard's focus.
+    function wbPlaceRestore(grid) {
+      if (wbCameTo !== currentProject) {
+        wbCameTo = currentProject;
+        // What was shown, and which panels were there, belong to the project just left: a global widget's pane is in
+        // both, and would else stay the shown one here, with every other panel taken for one just added (F224).
+        shlShownKey = ''; shlShownFell = false; shlNarrowKeys = null; shlNarrowWk = false;
+        const strip = document.getElementById('shl-strip');
+        if (strip) { strip.__keys = null; strip.__seen = null; strip.__launched = 0; }
+        const at = wbPlace();
+        wbScrollWant = { left: Number(at.left) || 0, top: Number(at.top) || 0 };
+        wbFullWant = String(at.full || '');
+      }
+      const waiting = wbLateKeys.size > 0;
+      if (wbFullWant) {
+        const cell = paneFull.key ? null : shlPanelEl(wbFullWant);
+        if (cell) { const c = cell; wbFullWant = ''; setPaneFull(c, true, true); }
+        else if (paneFull.key || !waiting) wbFullWant = '';
+      }
+      if (wbScrollWant && grid.clientWidth) {
+        const w = wbScrollWant;
+        grid.scrollLeft = w.left; grid.scrollTop = w.top;
+        if (!waiting || (Math.abs(grid.scrollLeft - w.left) < 2 && Math.abs(grid.scrollTop - w.top) < 2)) wbScrollWant = null;
+      }
+    }
+    const termFont = keptObject('crundi_term_font'); // termId → px
     // Text size: every terminal and chat keeps its own size in termFont. A new
     // one starts at its kind's default and is pinned to it on first mount, so a
     // later default change does not move it. Changing any cell's size (reset
@@ -3223,7 +3049,7 @@ ${CRU_CSS}
     const TERM_FONT_BASE = 14;
     const CHAT_FONT_BASE = 13; // claude-chat.js root font-size
     const fontDefaults = Object.assign({ term: TERM_FONT_BASE, chat: CHAT_FONT_BASE },
-      JSON.parse(localStorage.getItem('crundi_font_default') || '{}'));
+      keptObject('crundi_font_default'));
     // Per-event Telegram notification policy ('always' | 'away' | 'never'),
     // mirrored from the server in renderSettings and applied instantly on change.
     const NOTIFY_DEFAULTS_CLIENT = {
@@ -3904,6 +3730,26 @@ ${CRU_CSS}
       users: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
       star: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>',
       flag: '<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/>',
+      // Phase 7a, Kanban and Factory (docs/build/redesign-7a.md, 1.4): drawn on the same 24 grid, as the approved mockup draws them.
+      crown: '<path d="M4 18h16M5 15 3.5 7l5 3.5L12 5l3.5 5.5 5-3.5L19 15z"/>',
+      user: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/>',
+      branch: '<path d="M12 4v5M12 9c0 4-6 3-6 8M12 9c0 4 6 3 6 8"/><circle cx="12" cy="4" r="1.5"/><circle cx="6" cy="19" r="1.5"/><circle cx="18" cy="19" r="1.5"/>',
+      decide: '<path d="m12 3 9 9-9 9-9-9z"/>',
+      join: '<path d="M6 4c0 5 6 4 6 9v7M18 4c0 5-6 4-6 9"/>',
+      ask: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01"/>',
+      wait: '<path d="M7 3h10M7 21h10M8 3c0 5 8 6 8 9s-8 4-8 9M16 3c0 5-8 6-8 9"/>',
+      fit: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><rect x="9" y="9" width="6" height="6" rx="1"/>',
+      history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 8v4l3 2"/>',
+      'alert-circle': '<circle cx="12" cy="12" r="9"/><path d="M12 7.5v5M12 16h.01"/>',
+      // The spec's max and min (Open in Factories, a department's Open and Close): the set's maximize and minimize, one drawing each.
+      max: '<path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M16 3h3a2 2 0 0 1 2 2v3"/><path d="M21 16v3a2 2 0 0 1-2 2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/>',
+      min: '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>',
+      undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-4"/>',
+      redo: '<path d="m15 14 5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h4"/>',
+      layout: '<rect x="9" y="2" width="6" height="5" rx="1"/><rect x="2" y="17" width="6" height="5" rx="1"/><rect x="16" y="17" width="6" height="5" rx="1"/><path d="M12 7v5M5 17v-2a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v2"/>',
+      loop: '<path d="M17 2l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/>',
+      // A webhook trigger's row (phase 7a, 3.2): two links of a chain.
+      link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
     };
     function ic(name) {
       const p = ICON_PATHS[name]; if (!p) return '';
@@ -6119,7 +5965,7 @@ ${CRU_CSS}
       }
       if (!best) return null;
       // Ring the thing itself (the button, the card, the row), not a word inside it, while it stays small.
-      const up = best.closest('button, a, label, .tab-btn, .kanban-card, .file-item, .term-cell, .mm-node, tr, li, .card, [role="button"]');
+      const up = best.closest('button, a, label, .tab-btn, .kan-card, .kan-li, .file-item, .term-cell, .mm-node, tr, li, .card, [role="button"]');
       if (up && cruVisible(up)) { const r = up.getBoundingClientRect(); if (r.height <= 260 && r.width <= window.innerWidth * 0.9) return up; }
       return best;
     }
@@ -6162,6 +6008,7 @@ ${CRU_CSS}
         const lb = document.getElementById('media-lightbox');
         if (lb && lb.classList.contains('visible')) closeMediaLightbox();
         if ($('#media-modal') && $('#media-modal').classList.contains('visible')) closeMediaModal();
+        if (d.chat) { const ct = terminals.find(t => t.id === d.chat); if (ct) wbPlaceAim(ct.project, ct.id); }
         if (d.project && d.project !== currentProject) {
           if (!projects.find(p => p.alias === d.project)) return ack({ ok: false, error: 'That project is not on this page' });
           await selectProject(d.project);
@@ -6175,17 +6022,17 @@ ${CRU_CSS}
         }
         let target = null;
         if (d.chat) {
-          focusTerm(d.chat);
-          target = await cruWaitFor(() => document.querySelector('.term-cell[data-tid="' + d.chat + '"]'), 2500);
+          target = await cruWaitFor(() => wbReveal(d.chat), 2500);
           if (target && !d.highlight) flashEl(target);
         }
         if (d.card) {
           await loadKanban();
-          target = await cruWaitFor(() => { const p = $('#kanban-panel'); return p && p.querySelector('.kanban-card[data-task="' + d.card + '"]'); }, 2500);
+          target = await cruWaitFor(() => { const p = $('#kanban-panel'); return p && p.querySelector('[data-ktask="' + d.card + '"]'); }, 2500);
           if (!target) return ack({ ok: false, error: 'No such card on this project\\'s board' });
+          kanUnfoldAround(target);
           if (!d.highlight) flashKanbanTarget({ type: 'task', taskId: d.card });
           // The card's details (its Edit dialog) only when Cru asked to open it.
-          if (d.open) { const eb = target.querySelector('[data-kact="edit-task"]'); if (eb) eb.click(); }
+          if (d.open) kanOpenEdit(d.card);
         }
         if (d.node) {
           await loadMindmap();
@@ -7603,6 +7450,9 @@ ${CRU_CSS}
     }
 
     async function selectProject(alias) {
+      // A panel over the whole screen belongs to the project being left; it is there again on coming back.
+      if (paneFull.key && alias !== currentProject) setPaneFull(null, false, true);
+      const arriving = alias !== currentProject;
       currentProject = alias;
       if (typeof brdSetProject === 'function') brdSetProject(alias);
       // Being at a project is what keeps its chats awake: say where we are now.
@@ -7620,12 +7470,15 @@ ${CRU_CSS}
       // Switching project: save the outgoing workbench state and restore this
       // project's (open panels, ordering, placeholders) instead of wiping it.
       syncWbStateProject();
-      focusedTermId = null;
+      if (arriving) focusedTermId = null;   // the project's own is put back by the redraw
       renderProjects();
       syncTabScope();
-      switchTab('workbench');
+      wbArriving = true;
+      try { switchTab('workbench'); } finally { wbArriving = false; }
       renderTermGrid();
     }
+    // While a project is being opened: on the phone nothing takes the keyboard's focus then (it would open the keyboard).
+    let wbArriving = false;
 
     // Launch a terminal into a pending cell: create a server terminal, then swap
     // the placeholder for the live terminal (SSE state will reconcile shortly).
@@ -7857,7 +7710,8 @@ ${CRU_CSS}
         if (!terminals.some(t => t.id === data.id)) {
           terminals.push({ id: data.id, project: currentProject, title: data.title || (isChat ? 'Chat' : 'Terminal'), order: data.order || 0, status: 'running', kind: isChat ? 'ui' : 'terminal' });
         }
-        focusedTermId = data.id;
+        focusedTermId = data.id; wbFocusFell = false;
+        wbPlaceSet({ focus: String(data.id), shown: 'live:' + data.id });
         done();
         renderTermGrid();
         renderProjects();
@@ -8054,7 +7908,7 @@ ${CRU_CSS}
           return;
         }
         terminals = terminals.filter(t => t.id !== id);
-        if (focusedTermId === id) focusedTermId = null;
+        if (focusedTermId === id) { focusedTermId = null; wbPlaceSet({ focus: '' }); }
         delete termFont[id];
         localStorage.setItem('crundi_term_font', JSON.stringify(termFont));
         renderTermGrid();
@@ -8447,7 +8301,10 @@ ${CRU_CSS}
       const ordered = [];
       for (const k of wbOrder) if (byKey.has(k)) { ordered.push(byKey.get(k)); byKey.delete(k); }
       for (const d of items) if (byKey.has(d.key)) ordered.push(d);
-      wbOrder = ordered.map(d => d.key);
+      // A widget's pane the layout knows and whose list has not arrived yet keeps its place in the order.
+      wbLateKeys = wbLateOf(currentMosaic(), wbOrder, items);
+      const keysNow = ordered.map(d => d.key);
+      wbOrder = wbLateKeys.size ? wbOrder.filter(k => wbLateKeys.has(k) || keysNow.includes(k)).concat(keysNow.filter(k => !wbOrder.includes(k))) : keysNow;
       const desired = ordered;
       wbLastKeys = desired.map(d => d.key);
       persistWbState(); // capture latest panels/order/placeholders for this project
@@ -8495,26 +8352,34 @@ ${CRU_CSS}
         else mountXterm(d.t, el);
       }
 
-      // The re-parent above also reset scrollTop on every scrollable descendant,
-      // which would drop each chat back to the top of its transcript (a parked one to its first lines).
-      for (const [, c] of chatViews) { try { c.restoreScroll(); } catch { /* ignore */ } }
-      for (const [, pv] of parkedViews) { if (pv.restore) pv.restore(); }
-
       // Restore the cursor to the terminal the user was typing in, if it survived
       // the rebuild — the re-parent above blurred it.
       if (refocusEl && refocusEl.isConnected && document.activeElement !== refocusEl) {
-        try { refocusEl.focus({ preventScroll: true }); } catch { /* gone */ }
+        wbByPage(() => refocusEl.focus({ preventScroll: true }));
       } else if (refocusTid && document.activeElement !== refocusEl && live.some(t => t.id === refocusTid)) {
         const v = termViews.get(refocusTid);
-        if (v && v.term) { try { v.term.focus(); } catch { /* ignore */ } }
+        if (v && v.term) wbByPage(() => v.term.focus());
       }
 
-      if (!focusedTermId || !live.some(t => t.id === focusedTermId)) focusedTermId = live[0] ? live[0].id : null;
+      if (wbFocusFell || !focusedTermId || !live.some(t => t.id === focusedTermId)) {
+        const kept = wbPlace().focus;
+        if (kept && live.some(t => t.id === kept)) { focusedTermId = kept; wbFocusFell = false; }
+        else { if (!live.some(t => t.id === focusedTermId)) focusedTermId = live[0] ? live[0].id : null; wbFocusFell = !!kept; }
+      }
       updateFocusStyles();
       embedWbPanels();
       syncWidgetDocks();
-      playCellMotion(cellsBefore);
+      // The shown panel's column and the grid's scroll are in place before the motion is measured: a new row of
+      // columns starts at its first one, and every panel would glide in from there.
+      wbPlaceRestore(grid);
       shlStripSync();
+      // The re-parent above also reset scrollTop on every scrollable descendant,
+      // which would drop each chat back to the top of its transcript (a parked one to its first lines).
+      // Only now: a narrow desktop has just dropped the columns that do not fit, and a chat put back before that, in
+      // a column of another width, ends up lines away.
+      for (const [, c] of chatViews) { try { c.restoreScroll(); } catch { /* ignore */ } }
+      for (const [, pv] of parkedViews) { if (pv.restore) pv.restore(); }
+      playCellMotion(cellsBefore);
       setTimeout(fitAllTerms, 30);
       // Once more when the motion has finished: a terminal fitted mid-flight
       // was measured while scaled.
@@ -8824,6 +8689,8 @@ ${CRU_CSS}
       const view = window.CrundiChat.mount(mountEl, {
         sessionId: t.id,
         project: t.project || currentProject,
+        // Where the reader stopped, kept across a reload and a switch of project.
+        place: window.CrundiChat.place(t.id, localStorage),
         apiFetch,
         // fetch() cannot report upload progress, so attachments go over XHR.
         // The token lives here, not in the chat component, so the uploader is
@@ -8835,7 +8702,7 @@ ${CRU_CSS}
         wsSend: (obj) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); },
         onChatMeta: (patch) => applyChatMeta(t.id, patch),
         // Phase 3 (1.4): what the header shows of this chat, each when it changes.
-        onAgents: (s) => { chatLiveOf(t.id).agents = s; chatAgPaint(chatHeadOf(t.id), t.id); },
+        onAgents: (s) => { chatLiveOf(t.id).agents = s; chatHeadsOf(t.id).forEach((h) => chatAgPaint(h, t.id)); },
         onState: (x) => { const lv = chatLiveOf(t.id); lv.state = x && x.state || ''; lv.since = x && x.state === 'working' ? Number(x.since) || 0 : 0; chatRepaint(t.id); },
         onWaiting: (w) => { chatLiveOf(t.id).waiting = w || null; chatRepaint(t.id); },
         onWaitingOpen: (w) => chatWaitOpen(t.id, w),
@@ -9151,6 +9018,11 @@ ${CRU_CSS}
     }
 
     function headHtmlPanel(cell) {
+      // A factory's panel while a run goes (3.6): the run's name and id, its live dot and timer (the shared chat clock),
+      // Tree | Canvas and Open in Factories, from crundi-factory-bench.js. While nothing runs: Factory and Refresh.
+      const fh = cell.kind === 'factory' && factoryPanelView && factoryPanelView.head ? factoryPanelView.head() : null;
+      if (fh) return panelHeadHtml({ icon: 'factory', title: { html: fh.titleHtml }, state: fh.state, buttons: fh.buttons, more: (fh.more || []).concat(shlPaneMore()), pin: true, full: true,
+        close: { act: 'wb-close', data: { wbid: cell.id }, label: 'Close panel' } });
       const m = WB_KIND_META[cell.kind] || { icon: 'file', label: cell.kind };
       const buttons = [];
       if (cell.kind === 'mindmap') buttons.push({ icon: 'help-circle', html: '<span class="shl-ph__txt">?</span>', label: 'Mindmap shortcuts', act: 'mm-help', cls: 'mm-help-head' });
@@ -9255,6 +9127,8 @@ ${CRU_CSS}
         };
         const v = window.CrundiChat.mount(view, {
           sessionId: t.id, project: t.project,
+          // Shut, its last lines show above the card and nothing is kept; Peek opens it where the reader stopped, as Resume does.
+          place: ((keep) => ({ get: () => (cellEl.classList.contains('pk-peek') ? keep.get() : null), set: (at) => { if (cellEl.classList.contains('pk-peek')) keep.set(at); } }))(window.CrundiChat.place(t.id, localStorage)),
           apiFetch: peekFetch,
           wsSend: () => {}, toast: () => {},
           // What Claude showed in the chat is part of the conversation, so it
@@ -9267,7 +9141,7 @@ ${CRU_CSS}
         const msgs = d.messages || [];
         const row = () => cellEl.__pkRow || t;
         const model = () => { const r = row(); return String((r.gauge && r.gauge.model) || r.model || ''); };
-        const open = (on) => { try { v.applyHistory({ status: on ? 'running' : 'parked', state: 'idle', messages: msgs, model: model(), modelId: model() }); } catch { /* gone */ } };
+        const open = (on) => { try { v.applyHistory({ status: on ? 'running' : 'parked', state: 'idle', messages: msgs, model: model(), modelId: model() }); if (on) v.toPlace(); } catch { /* gone */ } };
         // Shut, its last messages show above the card (pinned to the end on every mount and re-attach); peeking, the
         // chat keeps its own place, as a live one does.
         const restore = () => {
@@ -9453,8 +9327,17 @@ ${CRU_CSS}
     // header has folded away, then Pin and Full screen when folded, then the "…" items, and on the phone
     // Close panel last.
     // onlyRows: what it would show, not shown (to draw it again in place).
+    // The Factory panel's phone sheet in O5's order: the info row, Tree and Canvas, Run detail, Pause or Resume; then
+    // the panel's own rows (Pin, Full screen, Split, Move); Stop, the destructive row, last of them (docs/build/redesign-7a.md O5).
+    function facPhoneOrder(rows) {
+      const fac = (r) => !!r && !r.sep && (String(r.act || '').indexOf('fac-') === 0 || (!!r.info && !!r.phoneOnly));
+      const lead = rows.filter((r) => fac(r) && r.act !== 'fac-stop');
+      const stop = rows.filter((r) => r && r.act === 'fac-stop');
+      const rest = rows.filter((r) => r && !r.sep && !fac(r) && r.act !== 'fac-stop');
+      return [...lead, ...(rest.length ? [{ sep: true }, ...rest] : []), ...(stop.length ? [{ sep: true }, ...stop] : [])];
+    }
     function shlPanelMore(btn, onlyRows) {
-      const head = btn.closest('.term-head'), cell = btn.closest('.term-cell');
+      const head = btn.closest('.term-head'), cell = btn.closest('.term-cell, .fac-dchat');
       if (!head || !cell) return null;
       const key = cell.dataset.cellkey || '';
       const phone = isPhone();
@@ -9465,6 +9348,8 @@ ${CRU_CSS}
         // Only buttons become rows (a widget's Move to is in its "…" rows).
         if (b.tagName !== 'BUTTON') return;
         if (!phone && getComputedStyle(b).display !== 'none') return;
+        // The Factory panel's Open in Factories is Run detail's place on the phone (O5): not a second row for it.
+        if (phone && b.classList.contains('fac-ph-open')) return;
         // A tool may carry a plain label and a value (Secrets' count, Text size's size): a folded tool's row shows
         // both, the value in mono, as the compact page's sheet does.
         const label = b.dataset.label || b.getAttribute('aria-label') || b.title || '';
@@ -9508,6 +9393,8 @@ ${CRU_CSS}
       if (more.length && rows.length) rows.push({ sep: true });
       for (let r of more) {
         if (r.sep) { rows.push(r); continue; }
+        // A row for the phone's sheet only (the Factory panel's figures, Run detail, Pause and Stop: its foot has them).
+        if (r.phoneOnly && !phone) continue;
         // A row whose capability the server lacks is left out; one marked capOff stays, unavailable, saying why
         // (as the model, mode and Settings rows do, F69), once the server's list is known.
         if (r.cap && !(shlCapsNow && shlCapsNow.indexOf(r.cap) >= 0)) {
@@ -9524,6 +9411,7 @@ ${CRU_CSS}
       }
       if (ownAfter.length) rows.push(...ownAfter);
       if (own && own.end.length) rows.push(...(rows.length ? [{ sep: true }] : []), ...own.end);
+      if (phone && head.querySelector('.fac-ph-run')) { const fo = facPhoneOrder(rows); rows.length = 0; rows.push(...fo); }
       const close = head.querySelector('.ds-ph__close');
       if (phone && close) {
         rows.push({ sep: true });
@@ -9540,7 +9428,7 @@ ${CRU_CSS}
     }
     // A row of the "…" that stands for a header tool: press the tool itself, so it acts in its own place.
     function shlPanelDo(d, row) {
-      const cell = document.querySelector('#term-grid .term-cell[data-cellkey="' + CSS.escape(d.cellkey || '') + '"]');
+      const cell = document.querySelector('#term-grid .term-cell[data-cellkey="' + CSS.escape(d.cellkey || '') + '"]') || document.querySelector('.fac-dchat[data-cellkey="' + CSS.escape(d.cellkey || '') + '"]');
       if (!cell) return;
       if (d.close) {
         const c = cell.querySelector('.term-head .ds-ph__close');
@@ -9640,15 +9528,23 @@ ${CRU_CSS}
     // limit written in redesign-2.md (as built).
     function shlEscLock() { try { if (paneFull.key && navigator.keyboard && navigator.keyboard.lock) navigator.keyboard.lock(['Escape']).catch(() => {}); } catch { /* not offered */ } }
     function shlEscUnlock() { try { if (navigator.keyboard && navigator.keyboard.unlock) navigator.keyboard.unlock(); } catch { /* not offered */ } }
-    function setPaneFull(cell, on) {
-      document.querySelectorAll('.term-cell.pane-full').forEach(c => { c.classList.remove('pane-full'); shlFullButton(c, false); });
+    // quiet: the page itself puts a panel back over the screen, or takes it off because another project opens. It
+    // covers the app as it does on an iPhone (the browser gives its own full screen only to a press), and the kept
+    // place is not touched.
+    function setPaneFull(cell, on, quiet) {
+      if (!quiet) {
+        wbFullWant = '';
+        if (on && cell && cell.closest('#term-grid')) wbPlaceSet({ full: cell.dataset.cellkey || '' });
+        else if (paneFull.key && paneFull.key === wbPlace().full) wbPlaceSet({ full: '' });
+      }
+      document.querySelectorAll('.term-cell.pane-full, .fac-dchat.pane-full').forEach(c => { c.classList.remove('pane-full'); shlFullButton(c, false); });
       const d = document, root = d.documentElement;
       if (on && cell) {
         paneFull.key = cell.dataset.cellkey || '';
         cell.classList.add('pane-full');
         shlFullButton(cell, true);
         d.body.classList.add('has-pane-full');
-        if (!window.api && !(d.fullscreenElement || d.webkitFullscreenElement)) {
+        if (!quiet && !window.api && !(d.fullscreenElement || d.webkitFullscreenElement)) {
           const req = root.requestFullscreen || root.webkitRequestFullscreen;
           // An iPhone has no full screen for a page: the pane still covers the app.
           if (req) { try { const p = req.call(root); paneFull.real = true; if (p && p.catch) p.catch(() => { paneFull.real = false; }); if (p && p.then) p.then(shlEscLock, () => {}); } catch { paneFull.real = false; } }
@@ -9714,16 +9610,24 @@ ${CRU_CSS}
     // It can be asked before the page knows its chats (the app was not
     // running), so it is remembered and tried again until the chat is there,
     // for a few seconds.
+    // The panel of a chat or terminal comes into view wherever it is: one at a time and on a narrow desktop as its
+    // chip brings it, else by scrolling the grid to it. It wins over the kept place, and becomes it.
+    function wbReveal(tid, smooth) {
+      const cell = shlPanelEl('live:' + tid);
+      if (!cell) return null;
+      if (paneFull.key && paneFull.key !== 'live:' + tid) setPaneFull(null, false);
+      wbScrollWant = null; wbFullWant = '';
+      if (isPhone() || shlNarrowOn) shlShowCell('live:' + tid);
+      else { focusTerm(tid); try { cell.scrollIntoView({ block: 'center', inline: 'nearest', behavior: smooth ? 'smooth' : 'auto' }); } catch { cell.scrollIntoView(); } }
+      return cell;
+    }
     function goToChat(sid) {
       const goTerm = terminals.find(t => String(t.id) === String(sid));
       if (!goTerm) return false;
       const reveal = () => {
-        const cell = document.querySelector('[data-cellkey="live:' + sid + '"]');
-        if (cell) {
-          cell.scrollIntoView({ block: 'center' });
-          const v = chatViews.get(sid); if (v && v.focus) v.focus();
-        }
+        if (wbReveal(goTerm.id)) { const v = chatViews.get(goTerm.id); if (v && v.focus) v.focus(); }
       };
+      wbPlaceAim(goTerm.project, goTerm.id);
       if (goTerm.project && String(goTerm.project).toLowerCase() !== String(currentProject || '').toLowerCase()) {
         Promise.resolve(selectProject(goTerm.project)).then(() => requestAnimationFrame(reveal));
       } else {
@@ -10011,16 +9915,29 @@ ${CRU_CSS}
       const fl = 'More' + (live ? ', agents or commands running' : any ? ', agents or commands finished' : '');
       if (fold.getAttribute('aria-label') !== fl) fold.setAttribute('aria-label', fl);
     }
-    function chatHeadOf(tid) {
+    // A chat's view: the workbench's, else the run screen's docked copy (3.4.4), which carries the same header.
+    function chatViewOf(tid) { return chatViews.get(tid) || facDockViews.get(tid) || null; }
+    // The docked Director chat (a run screen's right column, 3.4.4): its element and its header.
+    function facDockOf(tid) { return document.querySelector('.fac-dchat[data-tid="' + CSS.escape(tid) + '"]'); }
+    function facDockHead(tid) { const el = facDockOf(tid); return el ? el.querySelector(':scope > .term-head') : null; }
+    // Every header a chat has on the page (the workbench's and the dock's), for what paints them all.
+    function chatHeadsOf(tid) {
       const grid = document.getElementById('term-grid');
       const cell = grid && grid.querySelector('[data-cellkey="live:' + CSS.escape(tid) + '"]');
-      return cell ? cell.querySelector(':scope > .term-head') : null;
+      return [cell ? cell.querySelector(':scope > .term-head') : null, facDockHead(tid)].filter(Boolean);
+    }
+    // The header a chat's popovers hang on: the one on screen (the dock's while a run screen shows it).
+    function chatHeadOf(tid) {
+      const heads = chatHeadsOf(tid);
+      return heads.find((h) => h.offsetParent !== null) || heads[0] || null;
     }
     function chatRepaint(tid) {
       const t = terminals.find((x) => x.id === tid);
       const grid = document.getElementById('term-grid');
       const cell = grid && grid.querySelector('[data-cellkey="live:' + CSS.escape(tid) + '"]');
       if (t && cell) updateCellHead(cell, t);
+      const dock = facDockOf(tid);
+      if (t && dock) updateCellHead(dock, t);
       // The phone strip's chip says the same state (drawn only when its signature changed).
       shlStripSync();
       chatClockTick();
@@ -10033,13 +9950,13 @@ ${CRU_CSS}
     // header's "…" when that shows (the tool folded into it), else nothing: a bottom sheet (the phone).
     function chatPopTrigger(tid, own) {
       if (own && own.offsetParent !== null) return own;
-      const cell = document.querySelector('#term-grid .term-cell[data-cellkey="live:' + CSS.escape(tid) + '"]');
-      const fold = cell && !isPhone() ? cell.querySelector(':scope > .term-head .ds-ph__fold') : null;
+      const head = chatHeadOf(tid);
+      const fold = head && !isPhone() ? head.querySelector(':scope > .ds-ph__tools .ds-ph__fold') : null;
       return fold && fold.offsetParent !== null ? fold : null;
     }
     function chatWaitOpen(tid, w) {
       if (!w) return;
-      const view = chatViews.get(tid);
+      const view = chatViewOf(tid);
       if (w.kind === 'task' && view && view.openAgents) {
         const h = chatHeadOf(tid), b = h && h.querySelector('.shl-ph-ag[data-kind="task"]');
         view.openAgents('task', chatPopTrigger(tid, b));
@@ -10047,6 +9964,12 @@ ${CRU_CSS}
       }
       if (w.kind === 'limit') { openUsageModal(); return; }
       if (w.kind === 'pc') switchTab('workers');
+      // A factory's Director waits on the person (D4): the run screen at the item's card, in its Director's chat,
+      // where the permission or the Ask is answered (the card is brought up in place when that screen shows already).
+      if (w.kind === 'factory' && w.target && w.target.runId && userRole !== 'collaborator') {
+        if (window.CrundiFactoryBench && window.CrundiFactoryBench.openRunAt) window.CrundiFactoryBench.openRunAt(factoryCtx(), w.target.runId, { id: w.target.id || '' });
+        else { switchTab('factories'); loadFactoriesTab(); if (factoriesView) factoriesView.openRun(w.target.runId); }
+      }
     }
 
     // ─── The header's timer (D15): "Working 0:42" ───
@@ -10064,7 +9987,7 @@ ${CRU_CSS}
       if (document.visibilityState === 'hidden') return;
       const now = Date.now();
       let any = false;
-      document.querySelectorAll('#term-grid .term-head .ds-ph__state[data-since]').forEach((st) => {
+      document.querySelectorAll('#term-grid .term-head .ds-ph__state[data-since], .fac-dchat > .term-head .ds-ph__state[data-since]').forEach((st) => {
         const since = Number(st.dataset.since) || 0;
         if (!since || st.offsetParent === null) return;   // a hidden panel or tab is not drawn
         any = true;
@@ -10099,7 +10022,7 @@ ${CRU_CSS}
     function chatOwnRows(cell, phone) {
       const tid = cell.dataset.tid || '';
       const t = terminals.find((x) => x.id === tid);
-      const view = chatViews.get(tid);
+      const view = chatViewOf(tid);
       const lv = chatLive.get(tid) || {};
       const out = { info: [], top: [], mid: [], sid: [], end: [] };
       if (!t) return out;
@@ -10208,18 +10131,55 @@ ${CRU_CSS}
       });
     }
 
+    // ─── The Director's chat docked in a run screen (phase 7a, 3.4.4) ───
+    // The chat panel itself: the live chat header's tools (the plan pill, Agents, Background commands, Secrets, Text
+    // size), its "…" rows (with Bring changes back and Ask on the side), Pin, Full screen and Close, titled by its role
+    // (crown, "Director", the run and its mono id). Split and Move are the workbench's own; Open in the workbench
+    // takes their place. updateCellHead keeps it current with the workbench's header (head.dataset.dock).
+    function facDockMoreRows(t) {
+      const rows = liveMoreRows(t).filter((r) => r.act !== 'pane-split' && r.act !== 'pane-move');
+      while (rows.length && rows[0].sep) rows.shift();
+      return [{ icon: 'dock', title: 'Open in the workbench', act: 'fac-dock-open', data: { tid: t.id } }].concat(rows.length ? [{ sep: true }] : [], rows);
+    }
+    function facDockRunHtml(run) {
+      return '<span class="fac-idn">' + escHtml(run.name || 'Factory') + (run.id ? ',' : '') + '</span>' + (run.id ? '<span class="fac-idk"> <span class="ds-mono">' + escHtml(run.id) + '</span></span>' : '');
+    }
+    function headHtmlDock(t, run) {
+      const buttons = [{ raw: planTagHtml(t) }, { raw: chatAgBtnHtml(t, AG_KINDS[0]) }, { raw: chatAgBtnHtml(t, AG_KINDS[1]) }, { raw: chatSecretsBtnHtml(t) }, { raw: liveFontBtnHtml(t) }];
+      return panelHeadHtml({
+        icon: 'crown', title: { text: 'Director', tip: t.title || '', cls: 'fac-dchat__role' },
+        kind: { html: '<span class="term-kind-tag fac-dchat__run">' + facDockRunHtml(run || {}) + '</span>' },
+        state: liveState(t), buttons, more: facDockMoreRows(t), pin: true, full: true,
+        close: { act: 'fac-dock-close', data: { tid: t.id }, label: 'Close the Director’s chat', tip: 'Close the Director’s chat (the run screen brings it back)' },
+      });
+    }
+    // Rename from the dock: its header shows the role, so the chat's name is asked for in the shared text dialog.
+    async function facDockRename(id) {
+      const t = terminals.find((x) => x.id === id);
+      const cur = (t && t.title) || 'Chat';
+      const val = await askText({ title: 'Rename', label: 'Chat name', value: cur, okLabel: 'Rename' });
+      const v = String(val || '').trim();
+      if (!v || v === cur) return;
+      if (t) { t.title = v; t.longTitle = ''; t.titleBy = 'person'; }
+      try { await apiFetch(cellApiBase(id) + '/rename', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: v }) }); } catch { /* ignore */ }
+      updateLiveCellHeads();
+    }
+
     function updateCellHead(el, t) {
       const head = el.querySelector(':scope > .term-head');
       if (!head || !head.classList.contains('ds-ph')) return;
+      // The run screen's docked Director chat (3.4.4) is titled by its role, not the chat's title.
+      const docked = head.dataset.dock === '1';
       // The title, unless it is being renamed (hidden while its field is out).
       const titleEl = head.querySelector('.ds-ph__title');
-      if (titleEl && !titleEl.hidden) {
+      if (titleEl && !titleEl.hidden && !docked) {
         const text = t.title || (t.kind === 'ui' ? 'Chat' : 'Terminal');
         if (titleEl.textContent !== text) titleEl.textContent = text;
         // The long form rides along as an attribute; CSS shows it where this header is wide enough.
         const long = t.longTitle || '';
         if ((titleEl.dataset.long || '') !== long) { if (long) titleEl.dataset.long = long; else delete titleEl.dataset.long; }
       }
+      if (docked && titleEl && titleEl.title !== (t.title || '')) titleEl.title = t.title || '';
       const mark = head.querySelector('.ds-ph__mark');
       if (mark && titleEl && !titleEl.hidden && mark.hidden === tbyMarked(t)) mark.hidden = !tbyMarked(t);
       // The chat's icon, redrawn only when it changes (a pick on another screen arrives with the state).
@@ -10231,7 +10191,7 @@ ${CRU_CSS}
       if (stEl && stEl.dataset.sig !== phStateSig(ls)) stEl.outerHTML = phStateHtml(ls);
       // The "…" rows that come and go (Let Claude name it, Bring changes back and its progress).
       const fold = head.querySelector('.ds-ph__fold');
-      if (fold) { const m = JSON.stringify(liveMoreRows(t)); if (fold.dataset.more !== m) fold.dataset.more = m; }
+      if (fold) { const m = JSON.stringify(docked ? facDockMoreRows(t) : liveMoreRows(t)); if (fold.dataset.more !== m) fold.dataset.more = m; }
       // The kind: "Chat" or "Terminal", then whose chat it is, "Factory", the PC and what the PC said.
       const kindEl = head.querySelector('.ds-ph__kind');
       const kindTag = kindEl && kindEl.querySelector('.term-kind-tag');
@@ -10250,7 +10210,7 @@ ${CRU_CSS}
         }
         // A factory's Director: this chat is the run's control point, and it cannot be closed while the run is going.
         let ftag = kindEl.querySelector('.term-factory-tag');
-        const isFactory = t.kind === 'ui' && !!(t.factory && t.factory.role === 'manager');
+        const isFactory = !docked && t.kind === 'ui' && !!(t.factory && t.factory.role === 'manager');
         if (!isFactory) { if (ftag) ftag.remove(); }
         else if (!ftag) {
           ftag = document.createElement('span'); ftag.className = 'term-factory-tag'; ftag.textContent = 'Factory';
@@ -10304,7 +10264,7 @@ ${CRU_CSS}
     // Text size ("Aa"): a menu of A−, A+ (each with the size it gives) and Reset, or the same as a sheet on the phone,
     // where it is a row of the panel's sheet. The size is kept per pane (cellFont), as before.
     function liveFontRows(tid) {
-      const isChat = chatViews.has(tid);
+      const isChat = !!chatViewOf(tid);
       const base = isChat ? CHAT_FONT_BASE : TERM_FONT_BASE, lo = isChat ? 9 : 8, hi = isChat ? 24 : 28;
       const cur = cellFont(tid, isChat ? 'chat' : 'term');
       return { desc: cur + ' px', rows: [
@@ -10352,6 +10312,7 @@ ${CRU_CSS}
         const el = grid.querySelector('[data-cellkey="live:' + t.id + '"]');
         if (el) updateCellHead(el, t);
       }
+      document.querySelectorAll('.fac-dchat[data-tid]').forEach((el) => { const t = terminals.find((x) => x.id === el.dataset.tid); if (t) updateCellHead(el, t); });
     }
 
     /**
@@ -10370,6 +10331,8 @@ ${CRU_CSS}
       const grid = document.getElementById('term-grid');
       const el = grid && grid.querySelector('[data-cellkey="live:' + tid + '"]');
       if (el) updateCellHead(el, rec);
+      const dock = facDockOf(tid);
+      if (dock) updateCellHead(dock, rec);
     }
 
     function mountXterm(t, cellEl) {
@@ -10390,7 +10353,7 @@ ${CRU_CSS}
       xterm.loadAddon(fit);
       xterm.open(mount);
       xterm.onData((data) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'input', id: t.id, data })); });
-      if (xterm.textarea) xterm.textarea.addEventListener('focus', () => { focusTerm(t.id); scrollFocusIntoView(cellEl); });
+      if (xterm.textarea) xterm.textarea.addEventListener('focus', () => { focusTerm(t.id, wbPageFocus); scrollFocusIntoView(cellEl); });
 
       // Ctrl/Cmd+V image paste → upload + paste path; text left to xterm (paste once).
       xterm.attachCustomKeyEventHandler((e) => {
@@ -10505,6 +10468,8 @@ ${CRU_CSS}
       if (tid && chatViews.has(tid)) {
         try { chatViews.get(tid).destroy(); } catch { /* ignore */ }
         chatViews.delete(tid);
+        // The run screen's docked copy still shows it: ask for its stream again (the workbench's view let it go).
+        if (facDockViews.has(tid)) { try { facDockViews.get(tid).resubscribe(); } catch { /* gone */ } }
         chatLive.delete(tid);
         const ch = cellEl.querySelector(':scope > .term-head');
         if (ch && chatClockSeen) chatClockSeen.unobserve(ch);
@@ -10655,8 +10620,10 @@ ${CRU_CSS}
     // ─── Mosaic workbench layout (desktop only; always-on; persisted per project) ─
     // Tree node: { t:'split', dir:'row'|'col', sizes:[%..], kids:[node..] }
     //          | { t:'leaf', key:<cellKey>|null }
-    let wbMosaicByProject = {};
-    try { wbMosaicByProject = JSON.parse(localStorage.getItem('crundi_wb_mosaic') || '{}') || {}; } catch { wbMosaicByProject = {}; }
+    let wbMosaicByProject = keptObject('crundi_wb_mosaic');
+    // A stored layout that is not one (damaged storage) is dropped: the panels are laid out anew instead of a blank Workbench.
+    function mosaicSound(n) { return !!n && typeof n === 'object' && (n.t === 'leaf' ? n.key === null || typeof n.key === 'string' : n.t === 'split' && Array.isArray(n.kids) && n.kids.length > 0 && Array.isArray(n.sizes) && n.kids.every(mosaicSound)); }
+    Object.keys(wbMosaicByProject).forEach((p) => { if (wbMosaicByProject[p] && !mosaicSound(wbMosaicByProject[p])) delete wbMosaicByProject[p]; });
     function saveMosaic() { try { localStorage.setItem('crundi_wb_mosaic', JSON.stringify(wbMosaicByProject)); } catch { /* ignore */ } }
     let _mosSeq = 0;
     function genMosId() { return 'm' + Date.now().toString(36) + (_mosSeq++).toString(36); }
@@ -10693,9 +10660,25 @@ ${CRU_CSS}
     }
     // Keep the tree in sync with the live cell-key set: drop gone cells (collapse),
     // add new cells into an empty leaf or append a column.
+    // The widget panes' list arrives after the first drawing (a request of its own). Taking them out of the layout
+    // until then would lose their place and even out every size beside them, so that drawing is made from a copy
+    // and the kept layout waits for the list.
+    let wbLateKeys = new Set();
+    function wbLateOf(tree, order, items) {
+      if (!window.CrundiWidgets || !widgetsOn() || !CrundiWidgets.known || CrundiWidgets.known()) return new Set();
+      const here = new Set(items.map(d => d.key));
+      return new Set([...(tree ? mosaicKeySet(tree) : []), ...order].filter(k => k.indexOf('widget:') === 0 && !here.has(k)));
+    }
     function mosaicSync(keys) {
       let tree = currentMosaic();
       if (!tree) { tree = mosaicDefault(keys); setMosaic(tree); return tree; }
+      if ([...mosaicKeySet(tree)].some(k => wbLateKeys.has(k))) {
+        for (const k of keys) if (!mosaicHasKey(tree, k)) tree = mosaicAddKey(tree, k);
+        setMosaic(tree);
+        let now = JSON.parse(JSON.stringify(tree));
+        for (const k of [...mosaicKeySet(now)]) if (!keys.includes(k)) now = mosaicRemoveKey(now, k);
+        return now;
+      }
       for (const k of [...mosaicKeySet(tree)]) if (!keys.includes(k)) tree = mosaicRemoveKey(tree, k);
       for (const k of keys) if (!mosaicHasKey(tree, k)) tree = mosaicAddKey(tree, k);
       setMosaic(tree);
@@ -10820,11 +10803,18 @@ ${CRU_CSS}
       menu.style.top = Math.round(Math.max(8, Math.min(r.top - 8, vh - h - 8))) + 'px';
     }
 
-    function focusTerm(id) {
+    // byPage: the page puts the keyboard's focus there by itself (a tab opened again, a redraw), so it is not the
+    // person's place and is not kept as one (F224).
+    let wbPageFocus = false;
+    function wbByPage(fn) { wbPageFocus = true; try { fn(); } catch { /* gone */ } finally { wbPageFocus = false; } }
+    function focusTerm(id, byPage) {
       if (!id) return;
       if (focusedTermId !== id) { focusedTermId = id; updateFocusStyles(); }
+      if (byPage) return;
+      wbFocusFell = false;
+      wbPlaceSet({ focus: String(id), shown: 'live:' + id });
       // On a narrow desktop the strip's chip follows the panel being worked in.
-      if (shlNarrowOn && !isPhone() && shlShownKey !== 'live:' + id) { shlShownKey = 'live:' + id; shlStripSync(); }
+      if (shlNarrowOn && !isPhone() && shlShownKey !== 'live:' + id) { shlSetShown('live:' + id); shlStripSync(); }
     }
     function updateFocusStyles() {
       const grid = $('#term-grid'); if (!grid) return;
@@ -10853,7 +10843,7 @@ ${CRU_CSS}
     // text scales via --cc-fs, which every font-size in claude-chat.js
     // multiplies by; a terminal sets xterm's fontSize and refits.
     function applyCellFont(id, px) {
-      const isChat = chatViews.has(id);
+      const isChat = !!chatViewOf(id);
       if (!isChat && !termViews.has(id)) return;
       termFont[id] = px;
       fontDefaults[isChat ? 'chat' : 'term'] = px;
@@ -10864,6 +10854,8 @@ ${CRU_CSS}
       if (isChat) {
         const el = document.querySelector('.term-cell[data-tid="' + id + '"][data-chat="1"]');
         if (el) el.style.setProperty('--cc-fs', String(px / CHAT_FONT_BASE));
+        const dock = facDockOf(id);
+        if (dock) { dock.style.setProperty('--cc-fs', String(px / CHAT_FONT_BASE)); const db = dock.querySelector('.term-head .shl-lh-font'); if (db) db.dataset.value = px + ' px'; }
         return;
       }
       try { termViews.get(id).term.options.fontSize = px; } catch { /* ignore */ }
@@ -10871,7 +10863,7 @@ ${CRU_CSS}
     }
 
     function setTermFont(id, dir) {
-      const isChat = chatViews.has(id);
+      const isChat = !!chatViewOf(id);
       const cur = cellFont(id, isChat ? 'chat' : 'term');
       const next = isChat ? Math.max(9, Math.min(24, cur + (dir < 0 ? -1 : 1)))
         : Math.max(8, Math.min(28, cur + (dir < 0 ? -1 : 1)));
@@ -10879,7 +10871,7 @@ ${CRU_CSS}
     }
 
     function resetTermFont(id) {
-      applyCellFont(id, chatViews.has(id) ? CHAT_FONT_BASE : TERM_FONT_BASE);
+      applyCellFont(id, chatViewOf(id) ? CHAT_FONT_BASE : TERM_FONT_BASE);
     }
 
     // Renaming a chat or a terminal: the shared field (ds-field) takes the title's place in the header while it is
@@ -10887,7 +10879,7 @@ ${CRU_CSS}
     function renameTerminal(id) {
       const grid = $('#term-grid'); if (!grid) return;
       const el = grid.querySelector('.term-cell[data-tid="' + id + '"]');
-      if (!el) return;
+      if (!el || !el.getClientRects().length) { if (facDockOf(id)) facDockRename(id); return; }
       const titleEl = el.querySelector('.term-head .ds-ph__title');
       if (!titleEl || titleEl.hidden) return;
       const t0 = terminals.find(t => t.id === id) || {};
@@ -11229,7 +11221,7 @@ ${CRU_CSS}
       ta.value = termDrafts.get(t.id) || '';
       if (ta.value) requestAnimationFrame(() => termGrow(ta));
       ta.addEventListener('input', () => { termDrafts.set(t.id, ta.value); termGrow(ta); });
-      ta.addEventListener('focus', () => { focusTerm(t.id); scrollFocusIntoView(foot); });
+      ta.addEventListener('focus', () => { focusTerm(t.id, wbPageFocus); scrollFocusIntoView(foot); });
       ta.addEventListener('keydown', (e) => {
         if (e.key !== 'Enter' || e.isComposing) return;
         const mod = e.ctrlKey || e.metaKey;
@@ -11366,7 +11358,7 @@ ${CRU_CSS}
       if (!_radial) return;
       const a = _radial.active, tid = _radial.termId;
       closeRadial();
-      if (a && tid) { focusedTermId = tid; termSendKey(a.key, tid); }
+      if (a && tid) { focusTerm(tid); termSendKey(a.key, tid); }
     }
     function closeRadial() { if (_radial) { _radial.el.remove(); _radial = null; } }
 
@@ -11455,8 +11447,7 @@ ${CRU_CSS}
       // Drop it into that chat's composer instead.
       if (target.kind === 'term' && chatViews.has(target.id)) {
         chatViews.get(target.id).insertText(ref);
-        focusedTermId = target.id;
-        updateFocusStyles();
+        focusTerm(target.id);
         toast('Added to chat');
         return;
       }
@@ -11467,10 +11458,9 @@ ${CRU_CSS}
         // terminal would submit at the first newline.
         const data = /\\n/.test(ref) ? '\\x1b[200~' + ref + '\\x1b[201~' : ref + ' ';
         ws.send(JSON.stringify({ type: 'input', id: target.id, data }));
-        focusedTermId = target.id;
+        focusTerm(target.id);
         const v = termViews.get(target.id);
         if (v && v.term) { try { v.term.focus(); } catch { /* ignore */ } }
-        updateFocusStyles();
         toast('Sent to terminal');
       } else {
         insertIntoTermInput(ref, target.tid); // already pads with spaces + focuses the input
@@ -11758,10 +11748,14 @@ ${CRU_CSS}
         if (msg.type === 'ui-history' && msg.id) {
           const c = chatViews.get(msg.id);
           if (c) { chatLiveFromWs(msg.id, msg.session, null); c.applyHistory(msg.session); }
+          const dv = facDockViews.get(msg.id);
+          if (dv) { try { dv.applyHistory(msg.session); } catch { /* gone */ } }
         }
         if (msg.type === 'ui-event' && msg.id) {
           const c = chatViews.get(msg.id);
           if (c) { chatLiveFromWs(msg.id, null, msg.event); c.applyEvent(msg.event); }
+          const dv = facDockViews.get(msg.id);
+          if (dv) { try { dv.applyEvent(msg.event); } catch { /* gone */ } }
         }
         if (msg.type === 'server-log') {
           appendServerLog(msg);
@@ -12490,7 +12484,8 @@ ${CRU_CSS}
       es.addEventListener('kanban', (e) => {
         try {
           const d = JSON.parse(e.data);
-          if (currentTab === 'kanban' && currentProject && d.project === currentProject.toLowerCase()) {
+          // On its tab or in a workbench panel (D9): wherever the board is on screen, it follows.
+          if (kanbanVisible() && currentProject && d.project === currentProject.toLowerCase()) {
             loadKanban();
           }
         } catch { /* ignore */ }
@@ -12834,7 +12829,8 @@ ${CRU_CSS}
       // The open tab never folds into More, and the phone's bottom bar and strip follow it.
       shlTabsFit();
       shlPhoneSync();
-      if (tab === 'workbench') { renderTermGrid(); setTimeout(() => { fitAllTerms(); if (typingElsewhere()) return; const v = focusedTermId && termViews.get(focusedTermId); if (v) v.term.focus(); }, 30); }
+      const arriving = wbArriving && isPhone();
+      if (tab === 'workbench') { renderTermGrid(); setTimeout(() => { fitAllTerms(); if (arriving || typingElsewhere()) return; if ((isPhone() || shlNarrowOn) && shlShownKey !== 'live:' + focusedTermId) return; const v = focusedTermId && termViews.get(focusedTermId); if (v) wbByPage(() => v.term.focus()); }, 30); }
       if (tab === 'services') loadServices();
       if (tab === 'docker') loadDockerTab();
       if (tab === 'homepool') loadHomepoolTab();
@@ -13097,7 +13093,7 @@ ${CRU_CSS}
     // always among those kept, and the open-panels strip lists every panel, so a dropped one is a tap away (its
     // chip brings its column in). Wider than 1024 the mosaic is as it was; the phone has its own form.
     const SHL_PANEL_MIN = 360, SHL_NARROW_MAX = 1024;
-    let shlNarrowFrom = 0, shlNarrowOn = false, shlNarrowKeys = null;
+    let shlNarrowFrom = 0, shlNarrowOn = false, shlNarrowKeys = null, shlNarrowWk = false;
     function shlNarrowFit() {
       const grid = document.getElementById('term-grid');
       if (!grid) return false;
@@ -13110,13 +13106,18 @@ ${CRU_CSS}
       const drop = can && grid.clientWidth > 0 && cols.length > n;
       // A panel just added is the one to show, as on the phone: it would otherwise open out of view.
       const panels = shlPanelEls(), keys = panels.map(x => x.key);
-      if (shlNarrowKeys && can) { const fresh = keys.filter(k => !shlNarrowKeys.has(k)); if (fresh.length && fresh.length < keys.length) shlShownKey = fresh[fresh.length - 1]; }
-      shlNarrowKeys = new Set(keys);
+      // Nor are the ones the project's first list brings (F224).
+      const wk = !window.CrundiWidgets || !window.CrundiWidgets.known || window.CrundiWidgets.known();
+      if (shlNarrowKeys && wk && !shlNarrowWk) keys.forEach(k => { if (k.indexOf('widget:') === 0) shlNarrowKeys.add(k); });
+      shlNarrowWk = wk;
+      if (shlNarrowKeys && can) { const fresh = keys.filter(k => !shlNarrowKeys.has(k)); if (fresh.length && fresh.length < keys.length) shlSetShown(fresh[fresh.length - 1]); }
+      // A widget's pane still to come (its list is on the way) is not a panel just added when it arrives.
+      shlNarrowKeys = new Set([...keys, ...wbLateKeys]);
       if (drop) {
         const keyOf = (c) => { const x = panels.find(pp => c.contains(pp.el)); return x ? x.key : ''; };
         const shownEl = shlShownKey ? shlPanelEl(shlShownKey) : null;
         let want = shownEl ? cols.findIndex(c => c.contains(shownEl)) : -1;
-        if (want < 0) { want = cols.findIndex(c => c.querySelector('.term-cell.focused')); if (want < 0) want = 0; shlShownKey = keyOf(cols[want]) || shlShownKey; }
+        if (want < 0) { want = cols.findIndex(c => c.querySelector('.term-cell.focused')); if (want < 0) want = 0; shlShownFallback(keyOf(cols[want]) || shlShownKey); }
         let a = Math.max(0, Math.min(shlNarrowFrom, cols.length - n));
         if (want < a) a = want; else if (want > a + n - 1) a = want - n + 1;
         shlNarrowFrom = a;
@@ -13146,6 +13147,7 @@ ${CRU_CSS}
       if (!strip) return;
       // A chip being dragged keeps the strip as it is until it is let go (shlChipDragEnd draws it again).
       if (shlChipDrag.key) return;
+      if (currentTab === 'workbench') shlShownKeep();
       const narrow = shlNarrowFit();
       const show = (isPhone() || narrow) && !!currentProject && currentTab === 'workbench';
       // Shown again (back from another tab): the shown chip's timer carries on, as it stopped while hidden.
@@ -13169,7 +13171,7 @@ ${CRU_CSS}
         if (pick && fresh.length < keysNow.length) { if (pick.indexOf('live:') === 0) strip.__launched = 0; shlShowCell(pick); return; }
       }
       for (const [k, t] of seen) if (now - t > 15000) seen.delete(k);
-      if (!panels.some(x => x.key === shlShownKey)) shlShownKey = panels[0] ? panels[0].key : '';
+      if (!panels.some(x => x.key === shlShownKey)) shlShownFallback(panels[0] ? panels[0].key : '');
       const items = panels.map(x => x.el.classList.contains('mosaic-leaf') ? { key: x.key, title: 'Empty pane', st: '' } : Object.assign({ key: x.key }, shlCellTitle(x.el)));
       // On the phone a panel alone on screen has no header row (owner's try, issue 5): the shown panel's chip carries
       // its "…" and its close, and says its state. Two or more on screen at once (a stack of several, a column split
@@ -13405,7 +13407,7 @@ ${CRU_CSS}
     function shlShowCell(key) {
       const cell = shlPanelEl(key);
       if (!cell) return;
-      shlShownKey = key;
+      shlSetShown(key);
       const col = cell.closest('#term-grid.mosaic.mobile > .mosaic-split > *') || cell.closest('.mosaic-leaf') || cell;
       try { col.scrollIntoView({ block: 'nearest', inline: 'start' }); } catch { /* old engine */ }
       if (!document.querySelector('#term-grid.mosaic')) { try { cell.scrollIntoView({ block: 'start' }); } catch { /* old engine */ } }
@@ -13425,8 +13427,19 @@ ${CRU_CSS}
         const cell = e.target.closest('.term-cell[data-cellkey]');
         const leaf = cell ? null : e.target.closest('.mosaic-leaf[data-leaf-id]');
         const key = cell ? cell.dataset.cellkey : leaf && !leaf.querySelector('.term-cell') ? 'leaf:' + leaf.dataset.leafId : '';
-        if (key && key !== shlShownKey) { shlShownKey = key; shlStripSync(); }
+        if (key && (key !== shlShownKey || shlShownFell)) { shlSetShown(key); shlStripSync(); }
       }, { passive: true, capture: true });
+      // How far the grid itself is scrolled (panels wider than the window, the phone's stack), kept once it stops.
+      let keepTimer = 0;
+      const keepScroll = () => {
+        clearTimeout(keepTimer); keepTimer = 0;
+        if (currentTab !== 'workbench' || !grid.clientWidth || wbCameTo !== currentProject || wbScrollWant) return;
+        wbPlaceSet(isPhone() ? { top: Math.round(grid.scrollTop) } : { left: Math.round(grid.scrollLeft) });
+      };
+      window.addEventListener('pagehide', () => { if (keepTimer) keepScroll(); });
+      // A person's own scroll ends what was still to be put back.
+      for (const ev of ['wheel', 'touchmove', 'pointerdown']) grid.addEventListener(ev, () => { wbScrollWant = null; }, { passive: true, capture: true });
+      grid.addEventListener('scroll', (e) => { if (e.target === grid) { clearTimeout(keepTimer); keepTimer = setTimeout(keepScroll, 300); } }, { passive: true });
       let pending = false;
       grid.addEventListener('scroll', (e) => {
         // Only the workbench's own scrolling (the stack, or a row of columns): a transcript or a terminal scrolling
@@ -13447,7 +13460,7 @@ ${CRU_CSS}
             const d = Math.abs(r.left - g.left) + Math.abs(r.top - g.top);
             if (d < bestD) { bestD = d; best = x; }
           }
-          if (best && best.key !== shlShownKey) { shlShownKey = best.key; shlStripSync(); }
+          if (best && best.key !== shlShownKey) { shlSetShown(best.key); shlStripSync(); }
         });
       }, { passive: true, capture: true });
     }
@@ -16550,6 +16563,82 @@ ${CRU_CSS}
     // panel in the workbench. Owner only.
     let factoriesView = null;
     let factoryPanelView = null;
+    // The Director's chat docked in a run screen (3.4.4): a second view of a chat the workbench may show too. It hears
+    // the same socket frames; its own unsubscribe is held back while the workbench still shows the chat.
+    const facDockViews = new Map();
+    // The docked chat's view, fed as the workbench's is: what its header shows (agents, state, waits, plan) goes to
+    // chatLive, so the dock's header and the workbench's say the same.
+    function facDockChat(el, chatId, o) {
+      if (!window.CrundiChat || !el || !chatId) return null;
+      o = o || {};
+      const t = terminals.find(x => x.id === chatId) || { id: chatId, project: currentProject };
+      const send = (obj) => { if (obj && obj.type === 'unsubscribe-ui' && chatViews.has(chatId)) return; if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); };
+      const view = window.CrundiChat.mount(el, {
+        sessionId: chatId, project: t.project || currentProject, apiFetch, apiUpload: uploadWithProgress, token: () => token, toast, wsSend: send,
+        band: o.band,
+        onChatMeta: (patch) => applyChatMeta(chatId, patch),
+        onAgents: (s) => { chatLiveOf(chatId).agents = s; chatHeadsOf(chatId).forEach((h) => chatAgPaint(h, chatId)); },
+        onState: (x) => { const lv = chatLiveOf(chatId); lv.state = x && x.state || ''; lv.since = x && x.state === 'working' ? Number(x.since) || 0 : 0; chatRepaint(chatId); if (o.onState) o.onState(x); },
+        onWaiting: (w) => { chatLiveOf(chatId).waiting = w || null; chatRepaint(chatId); if (o.onWaiting) o.onWaiting(w); },
+        onWaitingOpen: (w) => chatWaitOpen(chatId, w),
+        openAside: () => shlAsideOpen(chatId),
+        openPath: (p) => openPathFromChat(t.project, p), toolExtra: (entry) => widgetToolExtra(t, entry),
+      });
+      facDockViews.set(chatId, view);
+      return { view, destroy() { if (facDockViews.get(chatId) === view) facDockViews.delete(chatId); try { view.destroy(); } catch { /* gone */ } } };
+    }
+    // The whole column (3.4.4): the header, then the chat. o: { run: { name, id }, band, onState, onWaiting, pinned,
+    // onPin(on), onClose() }. Pin is the run screen's to keep (the column's width); Full screen is the workbench's own
+    // (setPaneFull); Close hides the column.
+    function facDockPanel(el, chatId, o) {
+      if (!window.CrundiChat || !el || !chatId) return null;
+      o = o || {};
+      const tOf = () => terminals.find(x => x.id === chatId) || { id: chatId, kind: 'ui', project: currentProject, status: 'running' };
+      let pinned = !!o.pinned, runSig = JSON.stringify(o.run || {});
+      el.dataset.tid = chatId; el.dataset.chat = '1'; el.dataset.cellkey = 'facdock:' + chatId;
+      const head = document.createElement('div');
+      head.className = 'term-head'; head.dataset.dock = '1';
+      head.innerHTML = headHtmlDock(tOf(), o.run || {});
+      const hic = head.querySelector('.ds-ph__ic'); if (hic) hic.removeAttribute('title');
+      el.appendChild(head);
+      shlHeadClass(head);
+      shlPinState(el, pinned);
+      const body = document.createElement('div'); body.className = 'fac-dchat__body'; el.appendChild(body);
+      const chat = facDockChat(body, chatId, o);
+      el.style.setProperty('--cc-fs', String(cellFont(chatId, 'chat') / CHAT_FONT_BASE));
+      updateCellHead(el, tOf());
+      if (chatClockSeen) chatClockSeen.observe(head);
+      const onClick = (e) => {
+        const b = e.target.closest('[data-action]');
+        if (!b || !head.contains(b)) return;
+        const a = b.dataset.action;
+        if (a === 'pane-pin') { e.stopPropagation(); pinned = !pinned; shlPinState(el, pinned); if (o.onPin) o.onPin(pinned); }
+        else if (a === 'pane-full') { e.stopPropagation(); closeHeadMenus(null); setPaneFull(el, !el.classList.contains('pane-full')); }
+        else if (a === 'fac-dock-close') { e.stopPropagation(); if (el.classList.contains('pane-full')) setPaneFull(null, false); if (o.onClose) o.onClose(); }
+      };
+      el.addEventListener('click', onClick);
+      return {
+        view: chat && chat.view,
+        // The run's name and id in the kind slot, written only when they change (rule 2).
+        setRun(run) {
+          const sig = JSON.stringify(run || {});
+          if (sig === runSig) return;
+          runSig = sig;
+          const k = head.querySelector('.fac-dchat__run');
+          if (k) k.innerHTML = facDockRunHtml(run || {});
+        },
+        setPinned(on) { pinned = !!on; shlPinState(el, pinned); },
+        destroy() {
+          el.removeEventListener('click', onClick);
+          if (el.classList.contains('pane-full')) setPaneFull(null, false);
+          if (chatClockSeen) chatClockSeen.unobserve(head);
+          if (chat) chat.destroy();
+          head.remove(); body.remove();
+          delete el.dataset.tid; delete el.dataset.chat; delete el.dataset.cellkey;
+          el.style.removeProperty('--cc-fs');
+        },
+      };
+    }
     const FACTORY_FLOW_JS = '/vendor/factory-flow.js?v=${vendorTag('factory-flow.js')}';
     const FACTORY_FLOW_CSS = '/vendor/factory-flow.css?v=${vendorTag('factory-flow.css')}';
 
@@ -16577,14 +16666,35 @@ ${CRU_CSS}
         flowCss: FACTORY_FLOW_CSS,
         // The Director's chat is a workbench chat: go to it rather than open a copy.
         openManagerChat: (chatId) => {
-          const t = terminals.find(x => x.id === chatId && x.kind === 'ui');
+          // A put-away (parked) Director chat is a pane of the workbench too: its Resume is there.
+          const t = terminals.find(x => x.id === chatId && (x.kind === 'ui' || x.paneKind === 'ui'));
           if (!t) return false;
-          const go = () => { switchTab('workbench'); focusTerm(chatId); setTimeout(() => { const c = document.querySelector('.term-cell[data-tid="' + chatId + '"]'); if (c) c.scrollIntoView({ block: 'nearest' }); }, 60); };
+          const go = () => { switchTab('workbench'); wbReveal(chatId); };
+          wbPlaceAim(t.project, t.id);
           if (String(t.project || '').toLowerCase() !== String(currentProject || '').toLowerCase()) selectProject(t.project).then(go);
           else go();
           return true;
         },
         openTab: (runId) => { switchTab('factories'); if (factoriesView) factoriesView.openRun(runId); },
+        // The real chat, mounted in the run screen's column, with the factory's cards in its band (opts.band).
+        mountChat: (el, chatId, o) => facDockChat(el, chatId, o),
+        // The Director's chat as the chat panel (3.4.4): its header with every chat-header tool, over the chat.
+        mountChatPanel: (el, chatId, o) => facDockPanel(el, chatId, o),
+        // The Factory panel's header changed (a run started or ended, its state, Tree or Canvas): draw it again.
+        panelHead: () => {
+          for (const c of wbCells) {
+            if (c.kind !== 'factory') continue;
+            const cellEl = document.querySelector('#term-grid .term-cell[data-wbid="' + c.id + '"]');
+            const head = cellEl && cellEl.querySelector(':scope > .term-head');
+            if (!head) continue;
+            const h = headHtmlPanel(c);
+            if (head.__facHead === h) continue;
+            head.__facHead = h;
+            head.innerHTML = h;
+            shlHeadClass(head);
+          }
+          chatClockTick();
+        },
       };
     }
     function loadFactoriesTab() {
@@ -16593,8 +16703,10 @@ ${CRU_CSS}
       factoriesView.show();
     }
     function loadFactoryPanel() {
-      if (!window.CrundiFactories) return;
-      if (!factoryPanelView) factoryPanelView = window.CrundiFactories.mountPanel(document.getElementById('factory-panel'), factoryCtx());
+      // The panel is crundi-factory-bench.js's (phase 7a); the Factories file's own panel where that did not load.
+      const B = window.CrundiFactoryBench || window.CrundiFactories;
+      if (!B) return;
+      if (!factoryPanelView) factoryPanelView = B.mountPanel(document.getElementById('factory-panel'), factoryCtx());
       factoryPanelView.load(currentProject);
     }
 
@@ -18475,10 +18587,10 @@ ${CRU_CSS}
       if (it.tid) { goToChat(it.tid); return; }
       if (it.card) {
         switchTab('kanban');
-        cruWaitFor(() => { const p = $('#kanban-panel'); return p && p.querySelector('.kanban-card[data-task="' + it.card + '"]'); }, 2500).then((card) => {
+        cruWaitFor(() => { const p = $('#kanban-panel'); return p && p.querySelector('[data-ktask="' + it.card + '"]'); }, 2500).then((card) => {
           if (!card) return;
           flashKanbanTarget({ type: 'task', taskId: it.card });
-          const eb = card.querySelector('[data-kact="edit-task"]'); if (eb) eb.click();
+          kanOpenEdit(it.card);
         });
         return;
       }
@@ -18950,6 +19062,10 @@ ${CRU_CSS}
         case 'mm-help': e.stopPropagation(); openMmHelp(); break;
         case 'whats-new': openWhatsNew(true); break;
         case 'wb-refresh': if (d.wbid) { e.stopPropagation(); refreshWbCell(d.wbid); } break;
+        // The Factory panel's header and "…" rows (crundi-factory-bench.js, 3.6).
+        case 'fac-view': if (factoryPanelView && factoryPanelView.setView) { e.stopPropagation(); factoryPanelView.setView(d.view); } break;
+        case 'fac-open': if (factoryPanelView && factoryPanelView.openTab) { e.stopPropagation(); factoryPanelView.openTab(); } break;
+        case 'fac-pause': case 'fac-resume': case 'fac-recover': case 'fac-stop': if (factoryPanelView && factoryPanelView.act) { e.stopPropagation(); factoryPanelView.act(action.slice(4), actionEl); } break;
         case 'term-close': if (d.tid) { e.stopPropagation(); tryCloseTerminal(e.target.closest('.term-close'), d.tid); } break;
         case 'term-close-pending': if (d.lid) { e.stopPropagation(); closePendingCell(d.lid); } break;
         case 'term-rename': if (d.tid) renameTerminal(d.tid); break;
@@ -19019,12 +19135,9 @@ ${CRU_CSS}
             const reveal = () => {
               // Scroll it into view rather than assuming it is on screen: the
               // whole point of the inbox is that you were looking elsewhere.
-              const cell = document.querySelector('[data-cellkey="live:' + d.sid + '"]');
-              if (cell) {
-                cell.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                const v = chatViews.get(d.sid); if (v && v.focus) v.focus();
-              }
+              if (wbReveal(d.sid, true)) { const v = chatViews.get(d.sid); if (v && v.focus) v.focus(); }
             };
+            if (goTerm) wbPlaceAim(goTerm.project, goTerm.id);
             if (goProj && String(goProj).toLowerCase() !== String(currentProject || '').toLowerCase()) {
               // selectProject rebuilds the grid; the chat cell mounts with it,
               // so wait a frame before reaching for it.
@@ -19062,16 +19175,18 @@ ${CRU_CSS}
           closeHeadMenus(null);
           break;
         case 'chat-aside': shlAsideOpen(String(d.tid || '')); break;
+        // The docked Director chat's "…" (3.4.4): the same chat in the workbench.
+        case 'fac-dock-open': { if (d.tid && !factoryCtx().openManagerChat(d.tid)) window.open('/chat/' + encodeURIComponent(d.tid), '_blank', 'noopener'); break; }
         case 'chat-plan': {
           e.stopPropagation();
-          const view = chatViews.get(d.tid);
+          const view = chatViewOf(d.tid);
           if (view && view.togglePlan) view.togglePlan();
           break;
         }
         case 'chat-pc-pull': {
           e.stopPropagation();
           // From the PC's name in the header, or from the "…" row (the name is then found in the same header).
-          if (d.tid) pullPcChat(d.tid, e.target.closest('.term-pc-tag') || document.querySelector('#term-grid .term-cell[data-tid="' + CSS.escape(d.tid) + '"] .term-pc-tag'));
+          if (d.tid) pullPcChat(d.tid, e.target.closest('.term-pc-tag') || document.querySelector('#term-grid .term-cell[data-tid="' + CSS.escape(d.tid) + '"] .term-pc-tag') || (facDockHead(d.tid) && facDockHead(d.tid).querySelector('.term-pc-tag')));
           break;
         }
         case 'launch-terminal': {
@@ -19171,7 +19286,7 @@ ${CRU_CSS}
         case 'ph-do': shlPanelDo(d, actionEl); break;
         // A row for a part of the header's kind slot (the PC tag): press that part.
         case 'ph-kind': {
-          const cell = document.querySelector('#term-grid .term-cell[data-cellkey="' + CSS.escape(d.cellkey || '') + '"]');
+          const cell = document.querySelector('#term-grid .term-cell[data-cellkey="' + CSS.escape(d.cellkey || '') + '"]') || document.querySelector('.fac-dchat[data-cellkey="' + CSS.escape(d.cellkey || '') + '"]');
           const part = cell && d.part === 'pc' ? cell.querySelector('.term-head .term-pc-tag') : null;
           if (part) part.click();
           break;
@@ -19185,7 +19300,7 @@ ${CRU_CSS}
         // Phase 3 (3.7, 3.8): the counts' lists, the chat's own "…" rows.
         case 'chat-agents': {
           e.stopPropagation();
-          const view = chatViews.get(d.tid);
+          const view = chatViewOf(d.tid);
           if (!view || !view.openAgents) break;
           // From a header button, under it; from the "…", under the "…"; from the phone's sheet, a sheet of its own.
           const fromRow = !actionEl.classList.contains('shl-ph-ag');
@@ -19195,14 +19310,14 @@ ${CRU_CSS}
         }
         case 'chat-ctx': break;   // Context is a row of information (3.8)
         case 'chat-sched': {
-          const view = chatViews.get(d.tid);
+          const view = chatViewOf(d.tid);
           if (!view || !view.openScheduled) break;
           const fold = chatHeadOf(d.tid) && chatHeadOf(d.tid).querySelector('.ds-ph__fold');
           setTimeout(() => view.openScheduled(fold && fold.offsetParent !== null && !isPhone() ? fold : null), 0);
           break;
         }
         case 'chat-enter': {
-          const view = chatViews.get(d.tid);
+          const view = chatViewOf(d.tid);
           if (!view || !view.setEnterSends) break;
           view.setEnterSends(!view.enterSends());
           const on = view.enterSends();
@@ -19250,34 +19365,94 @@ ${CRU_CSS}
       }
     });
 
-    // ─── Kanban ───
-    const KANBAN_STATUS_LABELS = { backlog: 'Backlog', todo: 'To Do', in_progress: 'In Progress', done: 'Done' };
+    // ─── Kanban (phase 7a, docs/build/redesign-7a.md 3.1) ───
+    // The board, the list, Trash and History in the design system's parts (ds-sect, ds-card, ds-lrow, ds-check,
+    // ds-mline, ds-seg, the shared menus, sheets and dialog); the Kanban's own layout is kan- in
+    // src/design-system/kanban.css. Nothing here runs on a clock: it draws when the board changes or is used.
+    const KANBAN_STATUS_LABELS = { backlog: 'Backlog', todo: 'To do', in_progress: 'In progress', done: 'Done' };
+    const KAN_LAYOUT_KEY = 'crundi_kanban_layout', KAN_FOLD_KEY = 'crundi_kanban_fold';
+    // Board or List, per device: the phone starts on the List, where columns side by side do not fit (O2).
+    let kanLayout = (() => { try { const v = localStorage.getItem(KAN_LAYOUT_KEY); if (v === 'board' || v === 'list') return v; } catch { /* blocked */ } return isPhone() ? 'list' : 'board'; })();
+    // Folded sections (the list's groups, the stacked board's columns, Trash's two), kept per device.
+    const kanFold = (() => { try { return new Set(JSON.parse(localStorage.getItem(KAN_FOLD_KEY) || '[]')); } catch { return new Set(); } })();
+    function kanFoldSave() { try { localStorage.setItem(KAN_FOLD_KEY, JSON.stringify([...kanFold])); } catch { /* blocked */ } }
+    // Under 700 wide the columns stack as folding sections; a ResizeObserver says when the width crosses it
+    // (no clock: it calls only on a resize).
+    let kanStack = false, kanRO = null, kanLoadedFor = '';
+    function kanWatchWidth(panel) {
+      if (kanRO || typeof ResizeObserver !== 'function') return;
+      kanRO = new ResizeObserver(() => {
+        const w = panel.clientWidth;
+        if (w > 0 && (w < 700) !== kanStack && kanbanBoard) renderKanban();
+      });
+      kanRO.observe(panel);
+    }
+    function kanLabel(st) { return KANBAN_STATUS_LABELS[st] || st; }
+    function kanAgo(iso) {
+      const t = new Date(iso).getTime();
+      if (!t) return '';
+      const s = Math.max(0, (Date.now() - t) / 1000);
+      const n = (v, w) => v + ' ' + w + (v === 1 ? '' : 's') + ' ago';
+      if (s < 60) return 'just now';
+      if (s < 3600) return n(Math.floor(s / 60), 'minute');
+      if (s < 86400) return n(Math.floor(s / 3600), 'hour');
+      if (s < 2592000) return n(Math.floor(s / 86400), 'day');
+      return 'on ' + new Date(t).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
+    }
+    function kanWhen(ts) {
+      const d = new Date(ts);
+      if (isNaN(d.getTime())) return '';
+      const hm = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+      if (d.toDateString() === new Date().toDateString()) return hm;
+      return d.toLocaleDateString([], { day: 'numeric', month: 'short' }) + ' ' + hm;
+    }
+    function kanTask(id) { return kanbanBoard ? (kanbanBoard.tasks || []).find(t => t.id === id) : null; }
+    function kanTodos(t) { return (t.todos || []).filter(td => !td.deleted); }
+    function kanStatuses() { return (kanbanBoard && kanbanBoard.statuses) || Object.keys(KANBAN_STATUS_LABELS); }
 
     async function loadKanban() {
       const panel = $('#kanban-panel');
+      if (!panel) return;
+      panel.classList.add('ds');
+      kanWatchWidth(panel);
       if (!currentProject) {
-        panel.innerHTML = '<div class="kanban-empty">Select a project to use its Kanban board.</div>';
+        kanbanBoard = null; kanLoadedFor = '';
+        panel.innerHTML = '<div class="kan-root"><p class="kan-state">Select a project to use its Kanban board</p></div>';
         return;
       }
+      // Another project's board never shows under this one's name: the text alone while it loads (no spinner loop).
+      if (kanLoadedFor !== currentProject) { kanbanBoard = null; panel.innerHTML = '<div class="kan-root"><p class="kan-state">Loading the board</p></div>'; }
+      const want = currentProject;
       try {
         const inc = kanbanView === 'trash' ? '&includeDeleted=1' : '';
-        const res = await apiFetch('/api/kanban?project=' + encodeURIComponent(currentProject) + inc);
+        const res = await apiFetch('/api/kanban?project=' + encodeURIComponent(want) + inc);
         const data = await res.json();
-        if (!data.ok) { panel.innerHTML = '<div class="kanban-empty">' + escHtml(data.error || 'Failed to load') + '</div>'; return; }
+        if (want !== currentProject) return;
+        if (!data.ok) { kanShowError(data.error || 'the server did not say why'); return; }
+        // Attachments are extra: a board whose media list fails still shows, without its counts.
+        try { await loadKanbanMedia(); } catch (e) { /* drawn without attachment counts */ }
+        if (want !== currentProject) return;
         kanbanBoard = data.board;
-        await loadKanbanMedia();
+        kanLoadedFor = want;
         renderKanban();
       } catch (err) {
-        panel.innerHTML = '<div class="kanban-empty">Failed to load board: ' + escHtml(err.message) + '</div>';
+        if (want === currentProject) kanShowError(err.message);
       }
+    }
+    function kanShowError(why) {
+      const panel = $('#kanban-panel');
+      // A board already on screen stays where it is; the failure is said once.
+      if (kanbanBoard && kanLoadedFor === currentProject && !panel.querySelector('.kan-state')) { toast('Could not load the board: ' + why, 'error'); return; }
+      panel.innerHTML = '<div class="kan-root"><div class="kan-state"><p>Could not load the board: ' + escHtml(why) + '</p>'
+        + '<button type="button" class="ds-btn ds-btn--sm" data-kact="retry">' + ic('refresh') + '<span>Retry</span></button></div></div>';
     }
 
     // Attached media for the current board, grouped by task id and todo id, so
-    // cards can show a thumbnail strip without a per-card request.
+    // cards can show their counts without a request per card.
     let kanbanMediaByTask = {}, kanbanMediaByTodo = {};
     async function loadKanbanMedia() {
       if (!currentProject) { kanbanMediaByTask = {}; kanbanMediaByTodo = {}; return; }
-      const items = await fetchMedia({ scope: 'project', kind: 'kanban' });
+      const items = (await fetchMedia({ scope: 'project', kind: 'kanban' })) || [];
       // Built aside and swapped in whole: two loads in flight at once (an
       // upload reloads the board from two places) each filled the shared maps
       // after the other had cleared them, and every attachment showed twice.
@@ -19297,90 +19472,115 @@ ${CRU_CSS}
       return '<span class="media-mini" data-media-open="' + it.id + '" title="' + escHtml(it.originalName) + '">' + inner + '</span>';
     }
 
+    // ─── The toolbar ───
+    // Add task, then Trash, History and Media, then Board | List at the right. It folds by its own width
+    // (kanban.css, container kan-bar): under 480 the three are icon buttons with their counts, under 360 Board | List
+    // is its two icons, under 300 Add task is its plus. Both forms are drawn; the container query shows one.
+    function kanBarHtml(b, view) {
+      const nTrash = (b.deletedTasks || []).length;
+      const tool = (act, icon, label, on, n) =>
+        '<button type="button" class="ds-btn ds-btn--sm ds-btn--ghost kan-bar__w" data-kact="' + act + '" aria-pressed="' + (on ? 'true' : 'false') + '">' + ic(icon) + '<span>' + label + '</span>' + (n ? '<span class="ds-mono kan-bar__n">' + n + '</span>' : '') + '</button>'
+        + '<button type="button" class="ds-ib ds-ib--count kan-bar__i" data-kact="' + act + '" aria-pressed="' + (on ? 'true' : 'false') + '" title="' + label + '" aria-label="' + label + (n ? ', ' + n : '') + '">' + ic(icon) + (n ? '<span class="ds-ib__n ds-mono">' + n + '</span>' : '') + '</button>';
+      const segIt = (lay, icon, label) => {
+        const on = view === lay;
+        return '<button type="button" class="ds-seg__item kan-seg__it" role="radio" data-kact="layout" data-layout="' + lay + '" aria-checked="' + (on ? 'true' : 'false') + '" tabindex="' + (on || ((view === 'trash' || view === 'history') && lay === kanLayout) ? '0' : '-1') + '" title="' + label + '">'
+          + ic(icon).replace('class="ic"', 'class="ic ds-seg__ic"') + '<span class="kan-seg__l">' + label + '</span></button>';
+      };
+      return '<div class="kan-bar" role="toolbar" aria-label="Kanban">'
+        + '<button type="button" class="ds-btn ds-btn--sm ds-btn--primary kan-bar__add" data-kact="add-task" aria-label="Add task">' + ic('plus') + '<span class="kan-bar__l">Add task</span></button>'
+        + tool('view-trash', 'trash', 'Trash', view === 'trash', nTrash)
+        + tool('view-history', 'history', 'History', view === 'history', 0)
+        + tool('media', 'image', 'Media', false, 0)
+        + '<div class="ds-seg kan-seg" role="radiogroup" aria-label="Board or list" data-ds-roving>' + segIt('board', 'kanban', 'Board') + segIt('list', 'list', 'List') + '</div>'
+        + '</div>';
+    }
+
     function renderKanban() {
       const panel = $('#kanban-panel');
       const b = kanbanBoard;
-      if (!b) return;
-      let h = '<div class="kanban-toolbar">'
-        + '<button class="kanban-btn primary" data-kact="add-task">+ Add task</button>'
-        + '<div class="spacer"></div>'
-        + '<button class="kanban-btn ' + (kanbanView === 'board' ? 'toggled' : '') + '" data-kact="view-board">Board</button>'
-        + '<button class="kanban-btn ' + (kanbanView === 'trash' ? 'toggled' : '') + '" data-kact="view-trash">Trash (' + b.deletedTasks.length + ')</button>'
-        + '<button class="kanban-btn ' + (kanbanView === 'history' ? 'toggled' : '') + '" data-kact="view-history">History</button>'
-        + '<button class="kanban-btn" data-kact="media">' + ic('images') + '<span class="tb-lbl"> Media</span></button>'
-        + '</div>';
-      if (kanbanView === 'history') h += renderKanbanHistory();
-      else if (kanbanView === 'trash') h += renderKanbanTrash();
+      if (!panel || !b) return;
+      const w = panel.clientWidth;
+      if (w > 0) kanStack = w < 700;
+      const view = kanbanView === 'trash' || kanbanView === 'history' ? kanbanView : kanLayout;
+      let h = '<div class="kan-root kan-root--' + view + (kanStack ? ' kan-root--stack' : '') + '">' + kanBarHtml(b, view);
+      if (view === 'history') h += renderKanbanHistory();
+      else if (view === 'trash') h += renderKanbanTrash();
+      else if (view === 'list') h += renderKanbanList();
       else h += renderKanbanBoard();
-      // A refresh while typing a new subtask must not take the caret away.
+      h += '</div>';
+      // A refresh while typing a new subtask or task must not take the caret away.
       const ae = document.activeElement;
       const typing = !!(ae && ae.matches && ae.matches('#kanban-panel [data-ktodo-input]'));
       const typingTask = !!(ae && ae.matches && ae.matches('#kanban-panel [data-ktask-input]'));
-      const clip = kanbanClipOpen;
-      // Every change re-renders the board, and replacing the HTML resets every
-      // scroller in it to the top. Remember where each one was and put it back.
+      // Every change draws the board again, and replacing the HTML resets every scroller in it to the top:
+      // where each one was is put back.
       const keep = [];
       const mark = (el, key) => { if (el) keep.push([key, el.scrollTop, el.scrollLeft]); };
       mark(panel, 'panel');
-      mark(panel.querySelector('.kanban-board'), 'board');
-      panel.querySelectorAll('.kanban-col-body[data-status]').forEach(b => mark(b, 'col:' + b.dataset.status));
-      closeKtPop();
+      panel.querySelectorAll('[data-kscroll]').forEach(el => mark(el, el.dataset.kscroll));
+      // A menu or the attachments' popover open on a card follows the card into the new drawing (the phone's sheets
+      // are not tied to a button and stay as they are).
+      const reopen = kanDetach();
       panel.innerHTML = h;
-      const sameView = panel.dataset.kview === kanbanView;
-      panel.dataset.kview = kanbanView;
+      const sameView = panel.dataset.kview === view;
+      panel.dataset.kview = view;
       if (sameView) {
         for (const [key, top, left] of keep) {
-          const el = key === 'panel' ? panel
-            : key === 'board' ? panel.querySelector('.kanban-board')
-            : panel.querySelector('.kanban-col-body[data-status="' + key.slice(4) + '"]');
+          const el = key === 'panel' ? panel : panel.querySelector('[data-kscroll="' + key + '"]');
           if (el) { el.scrollTop = top; el.scrollLeft = left; }
         }
       }
-      if (kanbanView === 'board') attachKanbanDrag();
+      if (view === 'board' || view === 'list') attachKanbanDrag();
       if (typing) focusKanbanAdd();
       if (typingTask) focusKanbanTaskAdd();
-      // An upload reloads the board; the attachments menu stays open to show it.
-      if (clip) { const b = panel.querySelector('[data-kclip="' + clip + '"]'); if (b) openClipPop(b, true); }
+      if (reopen) reopen();
     }
 
+    // ─── Board ───
+    function kanColHead(key, label, n, cls) {
+      // Stacked (under 700) a column folds; side by side its head is a plain section head.
+      if (!kanStack) return '<div class="ds-sect kan-col__h' + (cls ? ' ' + cls : '') + '"><span class="ds-sect__tg"><span class="ds-sect__t">' + escHtml(label) + '</span><span class="ds-sect__n">' + n + '</span></span></div>';
+      const open = !kanFold.has(key);
+      return '<div class="ds-sect kan-col__h' + (cls ? ' ' + cls : '') + '"><button type="button" class="ds-sect__tg" data-kfold="' + escHtml(key) + '" aria-expanded="' + (open ? 'true' : 'false') + '">'
+        + ic('chevron-down').replace('class="ic"', 'class="ic ds-sect__chev"') + '<span class="ds-sect__t">' + escHtml(label) + '</span><span class="ds-sect__n">' + n + '</span></button></div>';
+    }
     function renderKanbanBoard() {
-      let h = '<div class="kanban-board">';
-      for (const st of kanbanBoard.statuses) {
-        const tasks = kanbanBoard.tasks.filter(t => t.status === st);
-        h += '<div class="kanban-col" data-status="' + st + '">'
-          + '<div class="kanban-col-head"><span>' + KANBAN_STATUS_LABELS[st] + '</span><span class="count">' + tasks.length + '</span></div>'
-          + '<div class="kanban-col-body" data-status="' + st + '">'
+      const b = kanbanBoard;
+      // Trash's load carries the deleted cards too: never on the board.
+      const tasks = b.tasks.filter(t => !t.deleted);
+      let h = '<div class="kan-board" data-kscroll="board">';
+      const col = (st, key, label, tasks, cls, drop) => {
+        const folded = kanStack && kanFold.has(key);
+        return '<section class="kan-col' + (folded ? ' is-folded' : '') + '" data-kcol="' + escHtml(drop) + '">'
+          + kanColHead(key, label, tasks.length, cls)
+          + '<div class="kan-col__body" data-status="' + escHtml(drop) + '" data-kscroll="col:' + escHtml(key) + '"' + (folded ? ' hidden' : '') + '>'
           + tasks.map(renderKanbanCard).join('')
-          + renderKanbanAddTask(st)
-          + '</div></div>';
-      }
-      // Safety net: surface any task whose status isn't a known column so it can
-      // never silently disappear (move it back by dragging, or in Edit).
-      const orphans = kanbanBoard.tasks.filter(t => !kanbanBoard.statuses.includes(t.status));
-      if (orphans.length) {
-        h += '<div class="kanban-col" data-status="backlog" style="border-color:var(--yellow)">'
-          + '<div class="kanban-col-head"><span style="color:var(--yellow)">Other</span><span class="count">' + orphans.length + '</span></div>'
-          + '<div class="kanban-col-body" data-status="backlog">'
-          + orphans.map(renderKanbanCard).join('')
-          + '</div></div>';
-      }
+          + (st ? renderKanbanAddTask(st) : '')
+          + '</div></section>';
+      };
+      for (const st of b.statuses) h += col(st, 'col:' + st, kanLabel(st), tasks.filter(t => t.status === st), '', st);
+      // A card whose status the board does not know: shown under "Other" (its head --warn); dropped there it goes to
+      // the first column, as before.
+      const orphans = tasks.filter(t => !b.statuses.includes(t.status));
+      if (orphans.length) h += col('', 'col:other', 'Other', orphans, 'kan-col__h--other', b.statuses[0] || 'backlog');
       return h + '</div>';
     }
 
-    // The end of every column: "+ Add task", or the blank card it opens. Not a
-    // .kanban-card, so it is never draggable or counted as a drop position.
+    // The dashed "Add task" at a column's foot, and the blank card it opens: Enter adds and stays open for the next
+    // one, Esc closes it, leaving it saves what was typed, and the draft lives through a redraw. It sits outside
+    // .kan-card, so it is never dragged or counted as a place to drop.
     let kanbanAddingTask = null;        // column status with an open blank card
     let kanbanTaskDraft = '';
     function renderKanbanAddTask(st) {
       if (kanbanAddingTask === st) {
-        return '<div class="kc-new"><input type="text" data-ktask-input="' + st + '" placeholder="Task title, Enter to add" value="' + escHtml(kanbanTaskDraft) + '" autocomplete="off"></div>';
+        return '<div class="ds-card kan-new"><input type="text" class="kan-new__in" data-ktask-input="' + escHtml(st) + '" placeholder="Task title, Enter to add" aria-label="New task in ' + escHtml(kanLabel(st)) + '" value="' + escHtml(kanbanTaskDraft) + '" autocomplete="off"></div>';
       }
-      return '<button class="kc-add-task" data-kact="add-task-inline" data-status="' + st + '">' + ic('plus') + 'Add task</button>';
+      return '<button type="button" class="kan-slot" data-kact="add-task-inline" data-status="' + escHtml(st) + '">' + ic('plus') + '<span>Add task</span></button>';
     }
     function focusKanbanTaskAdd() {
       if (!kanbanAddingTask) return;
       const inp = document.querySelector('#kanban-panel [data-ktask-input="' + kanbanAddingTask + '"]');
-      if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+      if (inp) { inp.focus({ preventScroll: false }); inp.setSelectionRange(inp.value.length, inp.value.length); }
     }
     async function saveKanbanTaskAdd(st, keepOpen) {
       const title = kanbanTaskDraft.trim();
@@ -19395,121 +19595,421 @@ ${CRU_CSS}
       }
     }
 
-    // Card UI state that has to survive a re-render (every change reloads the board).
-    const kanbanMenuOpen = new Set();   // task ids whose action menu is open
     let kanbanAdding = null;            // task id with an open "new subtask" row
     let kanbanAddDraft = '';            // what is typed in it
 
+    // The run a card's move started (O3, capability kanban-card-run): its dot, "Factory r7" and its line. The dot is
+    // still: green running, --warn waiting on you, --t3 over, --bad failed.
+    function kanRunDot(run) {
+      const tone = run.tone || '';
+      return tone === 'warn' ? 'ds-dot--warn' : tone === 'bad' ? 'ds-dot--bad' : tone === 'over' ? 'ds-dot--idle' : 'ds-dot--ok';
+    }
+    const KAN_RUN_WORD = { starting: 'starting', running: 'running', waiting: 'waiting on you', paused: 'paused', crashed: 'crashed', failed: 'failed', finishing: 'your decision', finished: 'finished', stopped: 'stopped' };
+    function kanRunHtml(run) {
+      const inner = '<span class="ds-dot ' + kanRunDot(run) + '" aria-hidden="true"></span><span class="kan-run__f">Factory <span class="ds-mono">' + escHtml(run.short || run.id) + '</span></span>'
+        + (run.line ? '<span class="kan-run__l' + (run.tone === 'warn' ? ' kan-run__l--warn' : run.tone === 'bad' ? ' kan-run__l--bad' : '') + '">' + escHtml(run.line) + '</span>' : '');
+      if (userRole === 'collaborator') return '<span class="kan-run">' + inner + '</span>';
+      return '<button type="button" class="kan-run" data-krun="' + escHtml(run.id) + '" title="Open the run">' + inner + '</button>';
+    }
+
     function renderKanbanCard(t) {
-      const todos = t.todos || [];
+      const todos = kanTodos(t);
       const done = todos.filter(td => td.done).length;
-      const isCompact = !todos.length && kanbanAdding !== t.id;
-      let h = '<div class="kanban-card' + (kanbanMenuOpen.has(t.id) ? ' menu-open' : '') + (isCompact ? ' compact' : '') + '" data-task="' + t.id + '">';
-      const mmCount = (t.mindmapNodes || []).length;
-      // Attachments live behind the paperclip in the title row; it opens a strip.
-      const nMedia = (kanbanMediaByTask[t.id] || []).length;
-      // No subtasks yet: no footer row. The menu sits beside the paperclip and
-      // carries "Subtask" itself; the first one added brings the footer back.
-      const compact = !todos.length && kanbanAdding !== t.id;
-      const menuBtn = '<button class="kc-menu" data-kact="card-menu" data-task="' + t.id + '" title="Task actions" aria-expanded="' + (kanbanMenuOpen.has(t.id) ? 'true' : 'false') + '">' + ic('menu') + '</button>';
-      h += '<div class="card-title"><span class="t">' + escHtml(t.title) + '</span>'
-        + (mmCount ? '<span class="card-mm" data-kact="goto-mindmap" title="' + mmCount + ' linked mindmap idea(s)">' + ic('mindmap') + mmCount + '</span>' : '')
-        + '<button class="card-clip' + (nMedia ? ' has' : '') + '" data-kclip="' + t.id + '" title="Attachments" aria-haspopup="menu">' + ic('paperclip') + (nMedia ? '<span>' + nMedia + '</span>' : '') + '</button>'
-        + (compact ? menuBtn : '')
-        + '</div>';
-      if (t.description) h += '<div class="card-desc">' + escHtml(t.description) + '</div>';
       const adding = kanbanAdding === t.id;
+      const compact = !todos.length && !adding;
+      const nMedia = (kanbanMediaByTask[t.id] || []).length;
+      const mmCount = (t.mindmapNodes || []).length;
+      const more = '<button type="button" class="ds-ib ds-ib--row kan-card__more" data-kmenu="' + t.id + '" aria-haspopup="menu" aria-expanded="false" title="Task actions" aria-label="Task actions">' + ic('more') + '</button>';
+      let h = '<article class="ds-card kan-card' + (compact ? ' kan-card--compact' : '') + '" data-task="' + t.id + '" data-ktask="' + t.id + '" aria-label="' + escHtml(t.title) + '">';
+      h += '<div class="kan-card__top"><h4 class="ds-card__title kan-card__t">' + escHtml(t.title) + '</h4>' + (compact ? more : '') + '</div>';
+      if (t.description) h += '<p class="ds-card__body kan-card__body">' + escHtml(t.description) + '</p>';
       if (todos.length || adding) {
-        h += '<div class="kanban-todos">';
+        h += '<div class="kan-subs">';
         for (const td of todos) {
           const tdm = (kanbanMediaByTodo[td.id] || []).length;
-          h += '<div class="kanban-todo" data-drag-ref="' + td.id + '" data-drag-kind="kanban-subtask" title="Drag onto a terminal to insert this subtask id">'
-            + '<input type="checkbox" data-ktodo-toggle="' + t.id + '|' + td.id + '"' + (td.done ? ' checked' : '') + ' aria-label="Done">'
-            + '<span class="todo-text' + (td.done ? ' done' : '') + '">' + escHtml(td.text) + '</span>'
-            // Attached media stays visible as a count; adding more lives in the menu.
-            + (tdm ? '<button class="todo-media" data-kmedia-todo="' + t.id + '|' + td.id + '" title="Subtask media">' + ic('paperclip') + '<span class="cnt">' + tdm + '</span></button>' : '<span></span>')
-            + '<button class="todo-more" data-ktodo-menu="' + t.id + '|' + td.id + '" title="Subtask actions" aria-haspopup="menu">' + ic('more') + '</button>'
+          const ref = t.id + '|' + td.id;
+          h += '<div class="kan-sub" data-drag-ref="' + td.id + '" data-drag-kind="kanban-subtask" title="Drag onto a chat or terminal to insert this subtask id">'
+            + '<label class="ds-check kan-sub__ck"><input class="ds-check__input" type="checkbox" data-ktodo-toggle="' + ref + '"' + (td.done ? ' checked' : '') + ' aria-label="Done: ' + escHtml(td.text) + '"><span class="ds-check__box" aria-hidden="true">' + ic('check') + '</span></label>'
+            + '<span class="kan-sub__t' + (td.done ? ' is-done' : '') + '">' + escHtml(td.text) + '</span>'
+            + (tdm ? '<button type="button" class="kan-meta__b kan-sub__clip" data-kmedia-todo="' + ref + '" title="Subtask media" aria-label="Subtask media, ' + tdm + '">' + ic('paperclip') + '<span class="ds-mono">' + tdm + '</span></button>' : '')
+            + '<button type="button" class="ds-ib ds-ib--row kan-sub__more" data-ktodo-menu="' + ref + '" aria-haspopup="menu" aria-expanded="false" title="Subtask actions" aria-label="Subtask actions">' + ic('more') + '</button>'
             + '</div>';
         }
         if (adding) {
-          h += '<div class="kanban-todo adding"><span class="ck-ghost"></span>'
-            + '<input type="text" data-ktodo-input="' + t.id + '" placeholder="New subtask, Enter to add" value="' + escHtml(kanbanAddDraft) + '" autocomplete="off">'
+          h += '<div class="kan-sub kan-sub--new"><span class="kan-sub__ghost" aria-hidden="true"></span>'
+            + '<input type="text" class="kan-sub__in" data-ktodo-input="' + t.id + '" placeholder="New subtask, Enter to add" aria-label="New subtask" value="' + escHtml(kanbanAddDraft) + '" autocomplete="off">'
             + '</div>';
         }
         h += '</div>';
-        if (todos.length) {
-          const pct = Math.round(done / todos.length * 100);
-          h += '<div class="kanban-progress' + (done === todos.length ? ' complete' : '') + '">'
-            + '<span class="bar"><i style="width:' + pct + '%"></i></span>'
-            + '<span class="lbl">' + done + ' of ' + todos.length + '</span></div>';
-        }
       }
-      if (!compact) {
-        h += '<div class="card-foot">' + menuBtn
-          + '<button data-kact="add-subtask" data-task="' + t.id + '" title="Add a subtask">' + ic('plus') + 'Subtask</button>'
-          + '</div>';
+      let meta = '';
+      if (todos.length) {
+        const pct = Math.round(done / todos.length * 100);
+        meta += '<span class="ds-card__stat" title="Subtasks done">' + ic('check') + '<span class="ds-mono">' + done + '/' + todos.length + '</span></span>'
+          + '<span class="ds-mline kan-mline' + (done === todos.length ? ' ds-mline--ok' : '') + '" role="img" aria-label="' + done + ' of ' + todos.length + ' done"><span class="ds-mline__fill" style="width:' + pct + '%"></span></span>';
       }
-      // Moving between columns is a drag, or the Edit dialog's Column row.
-      h += '<div class="card-actions">'
-        + (compact ? '<button data-kact="add-subtask" data-task="' + t.id + '" title="Add a subtask">' + ic('plus') + 'Subtask</button>' : '')
-        + '<button class="kc-icon" data-kact="brainstorm" data-task="' + t.id + '" title="Brainstorm this task in the Mindmap" aria-label="Brainstorm in the Mindmap">' + ic('mindmap') + '</button>'
-        + '<button class="kc-lb" data-kact="edit-task" data-task="' + t.id + '" title="Edit task" aria-label="Edit task">' + ic('pencil') + '<span>Edit</span></button>'
-        + '<button class="kc-lb danger" data-kact="del-task" data-task="' + t.id + '" title="Delete task" aria-label="Delete task">' + ic('trash') + '<span>Delete</span></button>'
-        + '</div></div>';
-      return h;
+      if (nMedia) meta += '<button type="button" class="kan-meta__b" data-kclip="' + t.id + '" aria-haspopup="dialog" aria-expanded="false" title="Attachments" aria-label="Attachments, ' + nMedia + '">' + ic('paperclip') + '<span class="ds-mono">' + nMedia + '</span></button>';
+      if (mmCount) meta += '<button type="button" class="kan-meta__b" data-kact="goto-mindmap" title="Linked ideas in the Mind map" aria-label="Linked ideas in the Mind map, ' + mmCount + '">' + ic('network') + '<span class="ds-mono">' + mmCount + '</span></button>';
+      if (t.run && t.run.id) meta += kanRunHtml(t.run);
+      // The progress line takes the room between; without one a spacer puts "…" or "+ Subtask" at the end.
+      if (!todos.length) meta += '<span class="kan-meta__sp"></span>';
+      if (compact) meta += '<button type="button" class="ds-btn ds-btn--sm ds-btn--ghost kan-card__addsub" data-kact="add-subtask" data-task="' + t.id + '">' + ic('plus') + '<span>Subtask</span></button>';
+      else meta += more;
+      h += '<div class="ds-card__meta kan-meta">' + meta + '</div>';
+      return h + '</article>';
     }
 
-    // Subtask menu and attachments menu: one at a time, positioned against the
-    // button that opened it.
-    let kanbanClipOpen = null;          // task id whose attachments menu is open
-    function closeKtPop() {
-      document.querySelectorAll('.kt-pop, .kc-media-pop').forEach(p => p.remove());
-      document.querySelectorAll('.todo-more.open, .card-clip.open').forEach(b => b.classList.remove('open'));
-      kanbanClipOpen = null;
+    // ─── List (O2) ───
+    // One section per column (folding), a two-line row per card: tap opens Edit, "…" the card's menu, and rows drag
+    // to reorder or move between groups.
+    function kanListSub(t) {
+      const todos = kanTodos(t);
+      const bits = [];
+      if (todos.length) bits.push('Subtasks ' + todos.filter(td => td.done).length + '/' + todos.length);
+      const n = (kanbanMediaByTask[t.id] || []).length;
+      if (n) bits.push(n + ' attachment' + (n === 1 ? '' : 's'));
+      if (t.run && t.run.id) bits.push('Factory ' + (t.run.short || t.run.id) + ' ' + (KAN_RUN_WORD[t.run.status] || t.run.status || ''));
+      if (!bits.length && t.description) bits.push(t.description.split(String.fromCharCode(10))[0]);
+      return bits.join(' · ');
     }
-    function placePop(pop, btn) {
-      const r = btn.getBoundingClientRect(), pw = pop.offsetWidth, ph = pop.offsetHeight;
-      let top = r.bottom + 4;
-      if (top + ph > window.innerHeight - 8) top = Math.max(8, r.top - ph - 4);
-      pop.style.top = top + 'px';
-      pop.style.left = Math.max(8, Math.min(r.right - pw, window.innerWidth - pw - 8)) + 'px';
+    function renderKanbanList() {
+      const b = kanbanBoard;
+      const tasks = b.tasks.filter(t => !t.deleted);
+      let h = '<div class="kan-list" data-kscroll="list">';
+      const grp = (key, label, tasks, drop, cls) => {
+        const open = !kanFold.has(key);
+        let g = '<section class="kan-grp" data-kcol="' + escHtml(drop) + '">'
+          + '<div class="ds-sect kan-grp__h' + (cls ? ' ' + cls : '') + '"><button type="button" class="ds-sect__tg" data-kfold="' + escHtml(key) + '" aria-expanded="' + (open ? 'true' : 'false') + '">'
+          + ic('chevron-down').replace('class="ic"', 'class="ic ds-sect__chev"') + '<span class="ds-sect__t">' + escHtml(label) + '</span><span class="ds-sect__n">' + tasks.length + '</span></button></div>'
+          + '<div class="kan-grp__body" data-status="' + escHtml(drop) + '"' + (open ? '' : ' hidden') + '>';
+        for (const t of tasks) {
+          const sub = kanListSub(t);
+          g += '<div class="kan-li" data-task="' + t.id + '" data-ktask="' + t.id + '">'
+            // A row that drags is no button (a button never starts a drag): Enter and Space open it as a click does.
+            + '<div class="ds-lrow kan-li__row" role="button" tabindex="0" data-kedit="' + t.id + '">'
+            + '<span class="ds-lrow__lead">' + ic('kanban') + '</span><span class="ds-lrow__name">' + escHtml(t.title) + '</span>'
+            + '<span class="ds-lrow__sub' + (t.run && t.run.tone === 'warn' ? ' ds-lrow__sub--warn' : t.run && t.run.tone === 'bad' ? ' ds-lrow__sub--bad' : '') + '">' + escHtml(sub) + '</span></div>'
+            + '<button type="button" class="ds-ib ds-ib--row kan-li__more" data-kmenu="' + t.id + '" aria-haspopup="menu" aria-expanded="false" title="Task actions" aria-label="Task actions">' + ic('more') + '</button>'
+            + '</div>';
+        }
+        if (!tasks.length) g += '<p class="kan-empty">No cards</p>';
+        return g + '</div></section>';
+      };
+      for (const st of b.statuses) h += grp('col:' + st, kanLabel(st), tasks.filter(t => t.status === st), st, '');
+      const orphans = tasks.filter(t => !b.statuses.includes(t.status));
+      if (orphans.length) h += grp('col:other', 'Other', orphans, b.statuses[0] || 'backlog', 'kan-col__h--other');
+      return h + '</div>';
     }
+
+    // ─── Trash and History ───
+    function renderKanbanTrash() {
+      const b = kanbanBoard;
+      // Deleted subtasks live inside (possibly not deleted) tasks.
+      const deletedTodos = [];
+      // With the deleted ones asked for, a deleted task is in both lists: each once.
+      const seen = new Set();
+      for (const t of b.tasks.concat(b.deletedTasks || [])) {
+        if (seen.has(t.id)) continue;
+        seen.add(t.id);
+        for (const td of (t.todos || [])) if (td.deleted) deletedTodos.push({ task: t, todo: td });
+      }
+      const sect = (key, label, n, body) => {
+        const open = !kanFold.has(key);
+        return '<section class="kan-tsec"><div class="ds-sect"><button type="button" class="ds-sect__tg" data-kfold="' + key + '" aria-expanded="' + (open ? 'true' : 'false') + '">'
+          + ic('chevron-down').replace('class="ic"', 'class="ic ds-sect__chev"') + '<span class="ds-sect__t">' + label + '</span><span class="ds-sect__n">' + n + '</span></button></div>'
+          + '<div class="kan-tsec__body"' + (open ? '' : ' hidden') + '>' + body + '</div></section>';
+      };
+      const row = (name, sub, act, data) => '<div class="kan-li"><div class="ds-lrow ds-lrow--quiet kan-li__row"><span class="ds-lrow__lead">' + ic('trash') + '</span><span class="ds-lrow__name">' + escHtml(name) + '</span><span class="ds-lrow__sub">' + escHtml(sub) + '</span></div>'
+        + '<button type="button" class="ds-btn ds-btn--sm kan-li__act" data-kact="' + act + '"' + data + '>Restore</button></div>';
+      let tasks = '';
+      for (const t of (b.deletedTasks || [])) tasks += row(t.title, kanLabel(t.status) + ' · deleted ' + kanAgo(t.deletedAt), 'restore-task', ' data-task="' + t.id + '"');
+      if (!(b.deletedTasks || []).length) tasks = '<p class="kan-empty">No deleted tasks</p>';
+      let subs = '';
+      for (const { task, todo } of deletedTodos) subs += row(todo.text, 'in ' + task.title + (todo.deletedAt ? ' · deleted ' + kanAgo(todo.deletedAt) : ''), 'restore-todo', ' data-task="' + task.id + '" data-todo="' + todo.id + '"');
+      if (!deletedTodos.length) subs = '<p class="kan-empty">No deleted subtasks</p>';
+      return '<div class="kan-page" data-kscroll="trash">' + sect('trash:tasks', 'Deleted tasks', (b.deletedTasks || []).length, tasks) + sect('trash:subs', 'Deleted subtasks', deletedTodos.length, subs) + '</div>';
+    }
+
+    function renderKanbanHistory() {
+      const hist = (kanbanBoard.history || []).slice().reverse();
+      let h = '<div class="kan-page" data-kscroll="history">';
+      if (!hist.length) h += '<p class="kan-empty">No history yet</p>';
+      for (const e of hist) h += '<div class="kan-hist"><span class="ds-mono kan-hist__t">' + escHtml(kanWhen(e.ts)) + '</span><span class="kan-hist__m">' + escHtml(e.message) + '</span></div>';
+      return h + '</div>';
+    }
+
+    async function kanbanPost(payload) {
+      payload.project = currentProject;
+      try {
+        const res = await apiFetch('/api/kanban', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+        const d = await res.json();
+        if (!d.ok) toast(d.error || 'That did not go through', 'error');
+        return d;
+      } catch (err) { toast('That did not go through: ' + err.message, 'error'); return { ok: false }; }
+    }
+
+    // ─── Menus (ds-menu on the desktop, a sheet on the phone) ───
+    // rows: { icon, title, danger, tick (a radio's state), sub: () => ({ title, rows }), run } | { sep: true }. A row with
+    // sub opens its rows beside the menu (the parent stays); on the phone the sheet drills in, with a way back.
+    let kanRowsEl = null, kanSubEl = null, kanRowsKey = null;
+    function kanCloseRows(quiet) {
+      const m = kanSubEl || kanRowsEl;
+      if (m && !m.hidden) { if (m.classList.contains('ds-sheet')) CrundiDS.closeSheet(); else if (quiet) { m.hidden = true; m.classList.remove('is-open'); } else CrundiDS.closeMenu(); }
+      [kanRowsEl, kanSubEl].forEach(g => { if (g) setTimeout(() => { if (g.hidden) g.remove(); }, 400); });
+      kanRowsEl = null; kanSubEl = null; kanRowsKey = null;
+    }
+    function kanOpenRows(trigger, o) {
+      const sheet = !!(o.sheet || isPhone());
+      const asSub = !!o.sub && !sheet && !!trigger && !!trigger.closest && !!trigger.closest('.ds-menu.is-open');
+      if (asSub) { if (kanSubEl) { kanSubEl.remove(); kanSubEl = null; } }
+      else {
+        if (kanSubEl) { kanSubEl.remove(); kanSubEl = null; }
+        if (kanRowsEl) { const old = kanRowsEl; kanRowsEl = null; if (old.classList.contains('ds-sheet') && sheet) setTimeout(() => { if (old.hidden) old.remove(); }, 400); else old.remove(); }
+      }
+      const m = document.createElement('div');
+      m.className = sheet ? 'ds ds-sheet kan-rows' : 'ds ds-menu kan-rows';
+      m.hidden = true;
+      m.setAttribute('role', sheet ? 'dialog' : 'menu');
+      if (sheet) m.setAttribute('aria-modal', 'true');
+      m.setAttribute('aria-label', o.title || '');
+      let h = sheet ? '<div class="ds-sheet__grab"></div>' + (o.title ? '<div class="ds-sheet__title">' + escHtml(o.title) + '</div>' : '')
+        : (o.title ? '<div class="ds-menu__title">' + escHtml(o.title) + '</div>' : '');
+      if (sheet && o.back) h += '<button type="button" class="ds-sheet__row" data-back="1">' + ic('chevron-left') + '<span class="ds-sheet__body">' + escHtml(o.backTitle || 'Back') + '</span></button><div class="ds-sheet__sep" role="separator"></div>';
+      (o.rows || []).forEach((r, i) => {
+        if (r.sep) { h += '<div class="' + (sheet ? 'ds-sheet__sep' : 'ds-menu__sep') + '" role="separator"></div>'; return; }
+        const picked = r.tick !== undefined;
+        const state = picked ? ' aria-checked="' + (r.tick ? 'true' : 'false') + '"' : '';
+        const tick = picked ? ic('check').replace('class="ic"', 'class="ic ' + (sheet ? 'ds-sheet__tick' : 'ds-mi__tick') + '"') : '';
+        const go = r.sub ? '<span class="' + (sheet ? 'ds-sheet__value' : 'ds-mi__value') + '">' + ic('chevron-right') + '</span>' : '';
+        if (sheet) {
+          h += '<button type="button" class="ds-sheet__row' + (r.danger ? ' ds-sheet__row--danger' : '') + '" role="' + (picked ? 'menuitemradio' : 'menuitem') + '"' + state + ' data-i="' + i + '">'
+            + (r.icon ? ic(r.icon) : '') + '<span class="ds-sheet__body">' + escHtml(r.title) + '</span>' + tick + go + '</button>';
+        } else {
+          h += '<button type="button" class="ds-mi' + (r.danger ? ' ds-mi--danger' : '') + '" role="' + (picked ? 'menuitemradio' : 'menuitem') + '"' + state + (r.sub ? ' aria-haspopup="menu" aria-expanded="false"' : '') + ' data-i="' + i + '">'
+            + (picked ? tick : (r.icon ? ic(r.icon) : '')) + '<span class="ds-mi__body"><span class="ds-mi__title">' + escHtml(r.title) + '</span></span>' + go + '</button>';
+        }
+      });
+      m.innerHTML = h;
+      m.addEventListener('click', (e) => {
+        if (e.target.closest('[data-back]')) { if (o.back) o.back(); return; }
+        const b = e.target.closest('[data-i]');
+        if (!b) return;
+        const r = o.rows[Number(b.getAttribute('data-i'))];
+        if (r && r.sub) {
+          const s2 = r.sub(); if (!s2) return;
+          if (sheet) kanOpenRows(trigger, Object.assign({}, s2, { key: o.key, back: () => kanOpenRows(trigger, o) }));
+          else kanOpenRows(b, Object.assign({}, s2, { sub: true }));
+          return;
+        }
+        kanCloseRows();
+        if (r && r.run) { try { r.run(); } catch (x) { /* the row's own problem */ } }
+      });
+      document.body.appendChild(m);
+      if (asSub) kanSubEl = m; else { kanRowsEl = m; kanRowsKey = o.key || null; }
+      if (sheet) CrundiDS.openSheet(m);
+      else CrundiDS.openMenu(trigger, m, asSub ? { sub: true } : { align: 'end' });
+    }
+    // The card's menu: Add subtask, Attach media, Brainstorm in the Mind map, Edit, Move to (the current column
+    // ticked), then Delete, which goes to Trash with no question, as before.
+    function kanCardRows(taskId) {
+      const t = kanTask(taskId);
+      if (!t) return null;
+      const cols = () => ({ title: 'Move to', rows: kanStatuses().map(st => ({ title: kanLabel(st), tick: t.status === st, run: () => kanMove(taskId, st) })) });
+      return { title: t.title, key: 'card:' + taskId, rows: [
+        { icon: 'plus', title: 'Add subtask', run: () => kanStartSubtask(taskId) },
+        { icon: 'paperclip', title: 'Attach media', run: () => kanTaskMedia(taskId) },
+        { icon: 'mindmap', title: 'Brainstorm in the Mind map', run: () => kanBrainstorm(taskId) },
+        { icon: 'pencil', title: 'Edit', run: () => kanOpenEdit(taskId) },
+        { icon: 'move', title: 'Move to', sub: cols },
+        { sep: true },
+        { icon: 'trash', title: 'Delete', danger: true, run: async () => { await kanbanPost({ action: 'deleteTask', taskId }); loadKanban(); } },
+      ] };
+    }
+    function kanTodoRows(taskId, todoId) {
+      const t = kanTask(taskId);
+      const td = t && (t.todos || []).find(x => x.id === todoId);
+      if (!td) return null;
+      return { title: td.text, key: 'todo:' + taskId + '|' + todoId, rows: [
+        { icon: 'check', title: td.done ? 'Mark not done' : 'Mark done', run: async () => { await kanbanPost({ action: 'updateTodo', taskId, todoId, done: !td.done }); loadKanban(); } },
+        { icon: 'paperclip', title: 'Attach media', run: () => openMediaModal('Subtask media', { scope: 'project', kind: 'all', linkFilter: { type: 'todo', taskId, todoId }, uploadLink: { type: 'todo', taskId, todoId }, uploadProject: currentProject }) },
+        { icon: 'pencil', title: 'Rename', run: () => kanRenameTodo(taskId, todoId) },
+        { sep: true },
+        { icon: 'trash', title: 'Delete', danger: true, run: async () => { await kanbanPost({ action: 'deleteTodo', taskId, todoId }); loadKanban(); } },
+      ] };
+    }
+    // The attachments of a card: thumbnails (56 square) that open the viewer, then "+" to attach more. A popover on
+    // the desktop, a sheet on the phone.
+    let kanClipEl = null;
+    let kanbanClipOpen = null;          // task id whose attachments are open
     function openClipPop(btn, keep) {
       const taskId = btn.dataset.kclip;
-      if (!keep && btn.classList.contains('open')) { closeKtPop(); return; }
-      closeKtPop();
+      if (!keep && kanClipEl && !kanClipEl.hidden && kanbanClipOpen === taskId) { CrundiDS.closePop(); return; }
       const items = kanbanMediaByTask[taskId] || [];
-      const card = btn.closest('.kanban-card');
+      if (kanClipEl) kanClipEl.remove();
       const pop = document.createElement('div');
-      pop.className = 'kc-media-pop'; pop.setAttribute('role', 'menu');
-      pop.style.width = Math.min(360, Math.max(220, (card ? card.offsetWidth : 260) - 8)) + 'px';
-      pop.innerHTML = '<div class="strip">'
-        + (items.length ? items.map(mediaMiniThumb).join('') : '<span class="none">No attachments yet</span>')
-        + '</div>'
-        + '<button class="add" data-kclip-add="' + taskId + '" title="Attach a file">' + ic('plus') + '</button>';
-      $('#kanban-panel').appendChild(pop);
-      btn.classList.add('open');
+      pop.className = 'ds ds-pop kan-clip';
+      pop.hidden = true;
+      pop.setAttribute('role', 'dialog');
+      pop.setAttribute('aria-label', 'Attachments');
+      pop.innerHTML = '<div class="ds-pop__title">Attachments</div><div class="kan-clip__grid">'
+        + items.map(it => '<button type="button" class="kan-thumb" data-media-open="' + it.id + '" title="' + escHtml(it.originalName) + '" aria-label="Open ' + escHtml(it.originalName) + '">'
+          + (it.kind === 'image' ? '<img loading="lazy" alt="" src="' + mediaRawUrl(it.id) + '">' : ic(MEDIA_KIND_ICON[it.kind] || 'file')) + '</button>').join('')
+        + '<button type="button" class="kan-thumb kan-thumb--add" data-kclip-add="' + taskId + '" title="Attach" aria-label="Attach">' + ic('plus') + '</button></div>';
+      pop.addEventListener('click', (e) => {
+        const add = e.target.closest('[data-kclip-add]');
+        if (add) { CrundiDS.closePop(); kanTaskMedia(add.dataset.kclipAdd); return; }
+        if (e.target.closest('[data-media-open]')) setTimeout(() => CrundiDS.closePop(), 0);
+      });
+      document.body.appendChild(pop);
+      kanClipEl = pop;
       kanbanClipOpen = taskId;
-      placePop(pop, btn);
+      const mo = new MutationObserver(() => { if (pop.hidden) { mo.disconnect(); if (kanbanClipOpen === taskId && kanClipEl === pop) kanbanClipOpen = null; } });
+      mo.observe(pop, { attributes: true, attributeFilter: ['hidden'] });
+      CrundiDS.openPop(btn, pop, { align: 'end', sheet: isPhone() });
     }
-    function openKtPop(btn) {
-      const wasOpen = btn.classList.contains('open');
-      closeKtPop();
-      if (wasOpen) return;
-      const [taskId, todoId] = btn.dataset.ktodoMenu.split('|');
-      const n = (kanbanMediaByTodo[todoId] || []).length;
-      const ref = taskId + '|' + todoId;
-      const pop = document.createElement('div');
-      pop.className = 'kt-pop'; pop.setAttribute('role', 'menu');
-      pop.innerHTML = '<button role="menuitem" data-kmedia-todo="' + ref + '">' + ic('paperclip') + 'Attach media' + (n ? '<span class="n">' + n + '</span>' : '') + '</button>'
-        + '<button role="menuitem" data-ktodo-edit="' + ref + '">' + ic('pencil') + 'Rename</button>'
-        + '<div class="sep"></div>'
-        + '<button role="menuitem" class="danger" data-ktodo-del="' + ref + '">' + ic('trash') + 'Delete</button>';
-      // Inside the panel so its click handler serves the items.
-      $('#kanban-panel').appendChild(pop);
-      btn.classList.add('open');
-      placePop(pop, btn);
-      const first = pop.querySelector('button'); if (first) first.focus({ preventScroll: true });
+    // Before the board is drawn again: a menu or popover open on a card is closed quietly and opened again on the
+    // card's new button once it is there (a sheet is left as it is).
+    function kanDetach() {
+      let again = null;
+      const clip = kanbanClipOpen;
+      if (clip && kanClipEl && !kanClipEl.hidden && !kanClipEl.classList.contains('ds-pop--sheet')) {
+        CrundiDS.closePop();
+        again = () => { const b = document.querySelector('#kanban-panel [data-kclip="' + clip + '"]'); if (b) openClipPop(b, true); };
+      }
+      const key = kanRowsKey;
+      if (key && kanRowsEl && !kanRowsEl.hidden && !kanRowsEl.classList.contains('ds-sheet')) {
+        kanCloseRows(true);
+        CrundiDS.closeMenu();
+        const prev = again;
+        again = () => {
+          if (prev) prev();
+          if (key.indexOf('card:') === 0) { const id = key.slice(5); const b = document.querySelector('#kanban-panel [data-kmenu="' + id + '"]'); const o = kanCardRows(id); if (b && o) kanOpenRows(b, o); }
+          else { const ref = key.slice(5); const b = document.querySelector('#kanban-panel [data-ktodo-menu="' + ref + '"]'); const p = ref.split('|'); const o = kanTodoRows(p[0], p[1]); if (b && o) kanOpenRows(b, o); }
+        };
+      }
+      return again;
+    }
+
+    // ─── The shared dialog (560 on the desktop, a sheet on the phone): Add task, Edit, Rename ───
+    // fields: { name, label, kind: 'text' | 'area' | 'select', value, options: [[value, label]] }. Resolves with the
+    // values, or null when it is closed without saving.
+    let kanDlgEl = null;
+    function kanDialog(o) {
+      return new Promise((resolve) => {
+        if (kanDlgEl) kanDlgEl.remove();
+        const d = document.createElement('div');
+        d.className = 'ds ds-sheet shl-sheet shl-sheet--dialog kan-dlg';
+        d.hidden = true;
+        d.setAttribute('role', 'dialog');
+        d.setAttribute('aria-modal', 'true');
+        d.setAttribute('aria-labelledby', 'kan-dlg-t');
+        let h = '<div class="ds-sheet__grab"></div><div class="ds-sheet__title kan-dlg__t" id="kan-dlg-t">' + escHtml(o.title) + '</div><form class="kan-dlg__form" novalidate>';
+        o.fields.forEach((f, i) => {
+          const id = 'kan-dlg-f' + i;
+          h += '<div class="kan-dlg__f"><label class="ds-label" for="' + id + '">' + escHtml(f.label) + '</label>';
+          if (f.kind === 'area') h += '<textarea class="ds-area kan-dlg__area" id="' + id + '" name="' + f.name + '" rows="5">' + escHtml(f.value || '') + '</textarea>';
+          else if (f.kind === 'select') h = h.replace('for="' + id + '"', 'id="' + id + '-l"') + '<div data-kselect="' + i + '"></div>';
+          else h += '<label class="ds-field ds-field--32"><input class="ds-field__input" type="text" id="' + id + '" name="' + f.name + '" value="' + escHtml(f.value || '') + '" autocomplete="off"></label>';
+          h += '</div>';
+        });
+        h += '<div class="kan-dlg__acts"><button type="button" class="ds-btn" data-kdlg="cancel">Cancel</button><button type="submit" class="ds-btn ds-btn--primary">' + escHtml(o.okLabel || 'Save') + '</button></div></form>';
+        d.innerHTML = h;
+        o.fields.forEach((f, i) => { if (f.kind === 'select') d.querySelector('[data-kselect="' + i + '"]').replaceWith(CrundiDS.select({ id: 'kan-dlg-f' + i, name: f.name, labelEl: d.querySelector('#kan-dlg-f' + i + '-l'), options: f.options, value: f.value })); });
+        let done = false;
+        const finish = (v) => { if (done) return; done = true; resolve(v); };
+        const form = d.querySelector('form');
+        form.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const out = {};
+          o.fields.forEach((f) => { const el = form.elements[f.name]; out[f.name] = el ? el.value : ''; });
+          if (o.required && !String(out[o.required] || '').trim()) { const el = form.elements[o.required]; if (el) { el.closest('.ds-field').classList.add('is-invalid'); el.focus(); } return; }
+          finish(out);
+          CrundiDS.closeSheet();
+        });
+        d.querySelector('[data-kdlg="cancel"]').addEventListener('click', () => CrundiDS.closeSheet());
+        // Enter in a text field saves; in the description it is a new line.
+        d.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches && e.target.matches('input.ds-field__input') && !e.isComposing) { e.preventDefault(); form.requestSubmit(); } });
+        document.body.appendChild(d);
+        kanDlgEl = d;
+        CrundiDS.openSheet(d);
+        const first = d.querySelector('.ds-field__input, .ds-area');
+        if (first && !isPhone()) { first.focus(); if (first.select && first.tagName === 'INPUT') first.select(); }
+        const mo = new MutationObserver(() => { if (d.hidden) { mo.disconnect(); finish(null); setTimeout(() => { if (d.hidden) d.remove(); if (kanDlgEl === d) kanDlgEl = null; }, 400); } });
+        mo.observe(d, { attributes: true, attributeFilter: ['hidden'] });
+      });
+    }
+    async function kanOpenEdit(taskId) {
+      const task = kanTask(taskId);
+      if (!task) return;
+      const sts = kanStatuses();
+      const opts = sts.map(st => [st, kanLabel(st)]);
+      if (!sts.includes(task.status)) opts.unshift([task.status, 'Other (' + task.status + ')']);
+      const r = await kanDialog({ title: 'Edit task', okLabel: 'Save', required: 'title', fields: [
+        { name: 'title', label: 'Title', kind: 'text', value: task.title },
+        { name: 'status', label: 'Column', kind: 'select', value: task.status, options: opts },
+        { name: 'description', label: 'Description', kind: 'area', value: task.description || '' },
+      ] });
+      if (!r) return;
+      await kanbanPost({ action: 'updateTask', taskId, title: r.title.trim(), description: r.description });
+      if (r.status && r.status !== task.status) await kanbanPost({ action: 'moveTask', taskId, status: r.status });
+      loadKanban();
+    }
+    async function kanAddTask() {
+      // Which column it lands in; the last one picked is remembered.
+      const sts = kanStatuses();
+      let last = null;
+      try { last = localStorage.getItem('crundi_kanban_add_status'); } catch { /* blocked */ }
+      if (!sts.includes(last)) last = sts[0];
+      const r = await kanDialog({ title: 'Add task', okLabel: 'Add task', required: 'title', fields: [
+        { name: 'title', label: 'Title', kind: 'text', value: '' },
+        { name: 'status', label: 'Column', kind: 'select', value: last, options: sts.map(st => [st, kanLabel(st)]) },
+        { name: 'description', label: 'Description', kind: 'area', value: '' },
+      ] });
+      if (!r) return;
+      try { localStorage.setItem('crundi_kanban_add_status', r.status); } catch { /* blocked */ }
+      await kanbanPost({ action: 'addTask', title: r.title.trim(), status: r.status, description: r.description || undefined });
+      loadKanban();
+    }
+    async function kanRenameTodo(taskId, todoId) {
+      const task = kanTask(taskId);
+      const td = task && (task.todos || []).find(x => x.id === todoId);
+      if (!td) return;
+      const r = await kanDialog({ title: 'Rename subtask', okLabel: 'Save', required: 'text', fields: [{ name: 'text', label: 'Subtask', kind: 'text', value: td.text }] });
+      if (r && r.text.trim()) { await kanbanPost({ action: 'updateTodo', taskId, todoId, text: r.text.trim() }); loadKanban(); }
+    }
+    async function kanMove(taskId, status, index) {
+      const t = kanTask(taskId);
+      if (!t || (t.status === status && index === undefined)) return;
+      await kanbanPost(index === undefined ? { action: 'moveTask', taskId, status } : { action: 'moveTask', taskId, status, index });
+      loadKanban();
+    }
+    function kanTaskMedia(taskId) {
+      openMediaModal('Task media', { scope: 'project', kind: 'all', linkFilter: { type: 'task', taskId }, uploadLink: { type: 'task', taskId }, uploadProject: currentProject });
+    }
+    async function kanStartSubtask(taskId) {
+      // Another card's open row keeps what was typed in it.
+      if (kanbanAdding && kanbanAdding !== taskId && kanbanAddDraft.trim()) {
+        const prev = kanbanAdding, text = kanbanAddDraft.trim();
+        kanbanAdding = taskId; kanbanAddDraft = '';
+        await kanbanPost({ action: 'addTodo', taskId: prev, text });
+        await loadKanban();
+      } else { kanbanAdding = taskId; kanbanAddDraft = ''; }
+      // In the List a card has no subtask rows: the subtask is added on the board, for this visit only (the List stays
+      // the saved layout), and the switch is said rather than done silently.
+      if (kanLayout === 'list' && kanbanView === 'board') { kanLayout = 'board'; toast('Showing the board to add a subtask'); }
+      renderKanban(); focusKanbanAdd();
+    }
+    async function kanBrainstorm(taskId) {
+      const task = kanTask(taskId);
+      if (!task) return;
+      const r = await mindmapPost({ action: 'addNode', text: task.title, project: currentProject, taskId });
+      if (r.ok && r.node) {
+        // The task's subtasks come over as child ideas.
+        const todos = kanTodos(task);
+        for (const td of todos) await mindmapPost({ action: 'addNode', text: td.text, parentId: r.node.id, project: currentProject, taskId, todoId: td.id });
+        toast('Added to the Mind map' + (todos.length ? ' with ' + todos.length + ' subtask' + (todos.length === 1 ? '' : 's') : ''), 'success');
+        switchTab('mindmap');
+      }
     }
     // Open the inline "new subtask" row on a card and put the caret in it.
     function focusKanbanAdd() {
@@ -19524,52 +20024,6 @@ ${CRU_CSS}
       if (text) await kanbanPost({ action: 'addTodo', taskId, text });
       await loadKanban();
       if (keepOpen) focusKanbanAdd();
-    }
-
-    function renderKanbanTrash() {
-      const b = kanbanBoard;
-      // Deleted todos live inside (possibly non-deleted) tasks.
-      const deletedTodos = [];
-      for (const t of b.tasks.concat(b.deletedTasks)) {
-        for (const td of (t.todos || [])) {
-          if (td.deleted) deletedTodos.push({ task: t, todo: td });
-        }
-      }
-      let h = '<div class="kanban-history">';
-      h += '<div class="secrets-section-title">Deleted tasks</div>';
-      if (!b.deletedTasks.length) h += '<div class="kanban-empty">No deleted tasks.</div>';
-      for (const t of b.deletedTasks) {
-        h += '<div class="kanban-card deleted"><div class="card-title">' + escHtml(t.title) + '</div>'
-          + '<div class="card-actions"><button data-kact="restore-task" data-task="' + t.id + '">Restore</button></div></div>';
-      }
-      h += '<div class="secrets-section-title" style="margin-top:16px">Deleted todos</div>';
-      if (!deletedTodos.length) h += '<div class="kanban-empty">No deleted todos.</div>';
-      for (const { task, todo } of deletedTodos) {
-        h += '<div class="hist-row">' + escHtml(todo.text) + ' <span class="ts">in ' + escHtml(task.title) + '</span>'
-          + ' <button class="kanban-btn" data-kact="restore-todo" data-task="' + task.id + '" data-todo="' + todo.id + '">Restore</button></div>';
-      }
-      return h + '</div>';
-    }
-
-    function renderKanbanHistory() {
-      const hist = (kanbanBoard.history || []).slice().reverse();
-      let h = '<div class="kanban-history">';
-      if (!hist.length) h += '<div class="kanban-empty">No history yet.</div>';
-      for (const e of hist) {
-        const t = new Date(e.ts).toLocaleString();
-        h += '<div class="hist-row"><span class="ts">' + escHtml(t) + '</span>' + escHtml(e.message) + '</div>';
-      }
-      return h + '</div>';
-    }
-
-    async function kanbanPost(payload) {
-      payload.project = currentProject;
-      try {
-        const res = await apiFetch('/api/kanban', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-        const d = await res.json();
-        if (!d.ok) toast(d.error || 'Action failed', 'error');
-        return d;
-      } catch (err) { toast('Action failed: ' + err.message, 'error'); return { ok: false }; }
     }
 
     // ─── Auto-scroll the workbench while dragging near its edges ───
@@ -19692,10 +20146,13 @@ ${CRU_CSS}
       return { dragging: () => dragging, moved: () => wandered, cancel: () => { if (dragging || armed) finish(false); } };
     }
 
-    // ─── Kanban drag (reorder within + across columns) ───
-    let _kbDropLine = null;
+    // ─── Kanban drag (reorder within and across columns, on the board and in the list) ───
+    // A card (or a list row) drags after 6 px, or a 320 ms hold on touch, as a tilted clone; a 2 px --accent line shows
+    // where it lands. Dropped on a chat or terminal it inserts its task id.
+    let _kbDropLine = null, kanDragEnded = 0;
+    function kanItems(body, draggedId) { return [...body.querySelectorAll('[data-ktask]')].filter(c => c.dataset.ktask !== draggedId); }
     function kanbanDropIndex(body, y, draggedId) {
-      const cards = [...body.querySelectorAll('.kanban-card')].filter(c => c.dataset.task !== draggedId);
+      const cards = kanItems(body, draggedId);
       for (let i = 0; i < cards.length; i++) {
         const r = cards[i].getBoundingClientRect();
         if (y < r.top + r.height / 2) return i;
@@ -19703,10 +20160,13 @@ ${CRU_CSS}
       return cards.length;
     }
     function showKbDropLine(body, idx, draggedId) {
-      if (!_kbDropLine) { _kbDropLine = document.createElement('div'); _kbDropLine.className = 'kb-drop-line'; }
-      const cards = [...body.querySelectorAll('.kanban-card')].filter(c => c.dataset.task !== draggedId);
-      if (idx >= cards.length) body.appendChild(_kbDropLine);
-      else body.insertBefore(_kbDropLine, cards[idx]);
+      if (!_kbDropLine) { _kbDropLine = document.createElement('div'); _kbDropLine.className = 'kan-drop'; }
+      const cards = kanItems(body, draggedId);
+      if (idx >= cards.length) {
+        // Before the column's "Add task" (or its blank card), not under it.
+        const slot = body.querySelector(':scope > .kan-slot, :scope > .kan-new');
+        if (slot) body.insertBefore(_kbDropLine, slot); else body.appendChild(_kbDropLine);
+      } else body.insertBefore(_kbDropLine, cards[idx]);
     }
     function clearKbDropLine() { if (_kbDropLine && _kbDropLine.parentNode) _kbDropLine.parentNode.removeChild(_kbDropLine); }
     function kanbanDragHandlers(taskId) {
@@ -19714,32 +20174,34 @@ ${CRU_CSS}
       return {
         onMove: (x, y) => {
           clearKbDropLine();
-          // Dragging a card out onto a terminal / input inserts its task id.
+          // Dragging a card out onto a terminal or a chat inserts its task id.
           const ext = wbDropTargetAt(x, y);
           if (ext) { target = { ext }; return; }
           const elAt = document.elementFromPoint(x, y);
-          const col = elAt && elAt.closest ? elAt.closest('.kanban-col') : null;
+          const col = elAt && elAt.closest ? elAt.closest('#kanban-panel [data-kcol]') : null;
           if (!col) { target = null; return; }
-          const body = col.querySelector('.kanban-col-body');
+          const body = col.querySelector('.kan-col__body, .kan-grp__body');
+          if (!body || body.hidden) { target = { status: col.dataset.kcol }; return; }
           const idx = kanbanDropIndex(body, y, taskId);
           showKbDropLine(body, idx, taskId);
-          target = { status: col.dataset.status, index: idx };
+          target = { status: col.dataset.kcol, index: idx };
         },
         onEnd: async (commit) => {
           clearKbDropLine();
-          if (commit && target) {
-            if (target.ext) insertRefToTarget(target.ext, formatDragRef('kanban-task', taskId));
-            else { await kanbanPost({ action: 'moveTask', taskId, status: target.status, index: target.index }); loadKanban(); }
-          }
-          target = null;
+          kanDragEnded = Date.now(); // the click a drag ends with opens nothing
+          const t = target; target = null;
+          if (!commit || !t) return;
+          if (t.ext) insertRefToTarget(t.ext, formatDragRef('kanban-task', taskId));
+          else await kanMove(taskId, t.status, t.index);
         },
       };
     }
     function attachKanbanDrag() {
-      // Cards reorder / drop-to-terminal; the interactiveSelector keeps a card
-      // from arming when you grab one of its (separately draggable) subtasks.
-      $('#kanban-panel').querySelectorAll('.kanban-card').forEach(card => makeDraggable(card, Object.assign({ interactiveSelector: '[data-drag-ref]' }, kanbanDragHandlers(card.dataset.task))));
-      wireDragRefs($('#kanban-panel')); // subtasks → drop onto a terminal/input
+      const panel = $('#kanban-panel');
+      // Cards and list rows reorder or drop onto a chat; the interactiveSelector keeps a card from arming when one of
+      // its (separately draggable) subtasks is grabbed.
+      panel.querySelectorAll('.kan-card[data-ktask], .kan-li[data-ktask]').forEach(card => makeDraggable(card, Object.assign({ interactiveSelector: '[data-drag-ref]' }, kanbanDragHandlers(card.dataset.ktask))));
+      wireDragRefs(panel); // subtasks: onto a chat or terminal
     }
 
     // ─── Mindmap drag (reparent: drop on a node = become its child; drop on empty = root) ───
@@ -19852,72 +20314,53 @@ ${CRU_CSS}
 
     function setupKanbanHandlers() {
       const panel = $('#kanban-panel');
+      panel.classList.add('ds');
       setupMediaHandlers(); // thumbnail clicks; idempotent, also called by the mindmap
-      // Clicks anywhere else close the subtask menu.
-      document.addEventListener('click', (e) => {
-        if (!e.target.closest('.kt-pop, .kc-media-pop, [data-ktodo-menu], [data-kclip]')) closeKtPop();
-      }, true);
-      document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeKtPop(); });
-      // The board scrolling moves the button out from under its menu; a scroll
-      // inside a menu (the attachment strip) is the menu being used.
-      panel.addEventListener('scroll', (e) => {
-        if (e.target && e.target.closest && e.target.closest('.kt-pop, .kc-media-pop')) return;
-        closeKtPop();
-      }, true);
       panel.addEventListener('click', async (e) => {
-        const moreBtn = e.target.closest('[data-ktodo-menu]');
-        if (moreBtn) { openKtPop(moreBtn); return; }
-        const clipBtn = e.target.closest('[data-kclip]');
-        if (clipBtn) { openClipPop(clipBtn); return; }
-        const clipAdd = e.target.closest('[data-kclip-add]');
-        if (clipAdd) {
-          // The task's whole gallery, with upload — the same window a subtask's
-          // attach opens, rather than straight to a file picker.
-          const tid = clipAdd.dataset.kclipAdd;
-          closeKtPop();
-          openMediaModal('Task media', { scope: 'project', kind: 'all', linkFilter: { type: 'task', taskId: tid }, uploadLink: { type: 'task', taskId: tid }, uploadProject: currentProject });
+        const t = e.target;
+        if (Date.now() - kanDragEnded < 350 && t.closest('[data-ktask]')) return;
+        let b;
+        if ((b = t.closest('[data-kmenu]'))) { const o = kanCardRows(b.dataset.kmenu); if (o) kanOpenRows(b, o); return; }
+        if ((b = t.closest('[data-ktodo-menu]'))) { const p = b.dataset.ktodoMenu.split('|'); const o = kanTodoRows(p[0], p[1]); if (o) kanOpenRows(b, o); return; }
+        if ((b = t.closest('[data-kclip]'))) { openClipPop(b); return; }
+        if ((b = t.closest('[data-kmedia-todo]'))) {
+          const [taskId, todoId] = b.dataset.kmediaTodo.split('|');
+          openMediaModal('Subtask media', { scope: 'project', kind: 'all', linkFilter: { type: 'todo', taskId, todoId }, uploadLink: { type: 'todo', taskId, todoId }, uploadProject: currentProject });
           return;
         }
-        if (e.target.closest('.kt-pop button, .kc-media-pop [data-media-open]')) setTimeout(closeKtPop, 0);
-        const delBtn = e.target.closest('[data-ktodo-del]');
-        if (delBtn) {
-          const [taskId, todoId] = delBtn.dataset.ktodoDel.split('|');
-          await kanbanPost({ action: 'deleteTodo', taskId, todoId }); loadKanban(); return;
-        }
-        // Rename a subtask inline
-        const editTodoBtn = e.target.closest('[data-ktodo-edit]');
-        if (editTodoBtn) {
-          const [taskId, todoId] = editTodoBtn.dataset.ktodoEdit.split('|');
-          const task = (kanbanBoard.tasks || []).find(t => t.id === taskId);
-          const td = task && (task.todos || []).find(x => x.id === todoId);
-          const text = await askText({ title: 'Edit subtask', label: 'Subtask', value: td ? td.text : '' });
-          if (text && text.trim()) { await kanbanPost({ action: 'updateTodo', taskId, todoId, text: text.trim() }); loadKanban(); }
+        if ((b = t.closest('[data-krun]'))) {
+          // The run this card started, in the Factories tab.
+          const id = b.dataset.krun;
+          switchTab('factories');
+          if (factoriesView && factoriesView.openRun) factoriesView.openRun(id);
           return;
         }
-        // Attach / view media for a task or subtask.
-        const kmt = e.target.closest('[data-kmedia-task]');
-        if (kmt) {
-          const id = kmt.dataset.kmediaTask;
-          openMediaModal('Task media', { scope: 'project', kind: 'all', linkFilter: { type: 'task', taskId: id }, uploadLink: { type: 'task', taskId: id }, uploadProject: currentProject });
+        if ((b = t.closest('[data-kedit]'))) { kanOpenEdit(b.dataset.kedit); return; }
+        if ((b = t.closest('[data-kfold]'))) {
+          const key = b.dataset.kfold;
+          if (kanFold.has(key)) kanFold.delete(key); else kanFold.add(key);
+          kanFoldSave();
+          const open = !kanFold.has(key);
+          b.setAttribute('aria-expanded', open ? 'true' : 'false');
+          const sec = b.closest('section');
+          const body = sec && sec.querySelector(':scope > .kan-col__body, :scope > .kan-grp__body, :scope > .kan-tsec__body');
+          if (body) body.hidden = !open;
+          if (sec) sec.classList.toggle('is-folded', !open);
           return;
         }
-        const kmd = e.target.closest('[data-kmedia-todo]');
-        if (kmd) {
-          const [taskId2, todoId2] = kmd.dataset.kmediaTodo.split('|');
-          openMediaModal('Subtask media', { scope: 'project', kind: 'all', linkFilter: { type: 'todo', taskId: taskId2, todoId: todoId2 }, uploadLink: { type: 'todo', taskId: taskId2, todoId: todoId2 }, uploadProject: currentProject });
-          return;
-        }
-        const btn = e.target.closest('[data-kact]');
+        const btn = t.closest('[data-kact]');
         if (!btn) return;
         const act = btn.dataset.kact;
         const taskId = btn.dataset.task;
-        if (act === 'media') { openMediaModal('Media \\u00b7 Kanban', { scope: 'project', kind: 'kanban' }); return; }
-        if (act === 'card-menu') {
-          const card = btn.closest('.kanban-card');
-          const open = !kanbanMenuOpen.has(taskId);
-          if (open) kanbanMenuOpen.add(taskId); else kanbanMenuOpen.delete(taskId);
-          if (card) card.classList.toggle('menu-open', open);
-          btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        if (act === 'retry') { loadKanban(); return; }
+        if (act === 'media') { openMediaModal('Media · Kanban', { scope: 'project', kind: 'kanban' }); return; }
+        if (act === 'layout') {
+          const lay = btn.dataset.layout === 'list' ? 'list' : 'board';
+          kanLayout = lay;
+          try { localStorage.setItem(KAN_LAYOUT_KEY, lay); } catch { /* blocked */ }
+          if (kanbanView !== 'board') { kanbanView = 'board'; loadKanban(); } else renderKanban();
+          const again = document.querySelector('#kanban-panel .kan-seg [data-layout="' + lay + '"]');
+          if (again) again.focus();
           return;
         }
         if (act === 'add-task-inline') {
@@ -19932,106 +20375,41 @@ ${CRU_CSS}
           focusKanbanTaskAdd();
           return;
         }
-        if (act === 'add-subtask') {
-          kanbanMenuOpen.delete(taskId); // you're typing now, not choosing
-          // Another card's open row keeps what was typed in it.
-          if (kanbanAdding && kanbanAdding !== taskId && kanbanAddDraft.trim()) {
-            const prev = kanbanAdding; kanbanAdding = taskId;
-            const text = kanbanAddDraft.trim(); kanbanAddDraft = '';
-            await kanbanPost({ action: 'addTodo', taskId: prev, text });
-          } else { kanbanAdding = taskId; kanbanAddDraft = ''; }
-          renderKanban(); focusKanbanAdd();
-          return;
-        }
-        if (act === 'view-board') { kanbanView = 'board'; loadKanban(); }
-        else if (act === 'view-trash') { kanbanView = 'trash'; loadKanban(); }
-        else if (act === 'view-history') { kanbanView = 'history'; loadKanban(); }
-        else if (act === 'add-task') {
-          // Which column it lands in; remembers the last one picked.
-          const sts = kanbanBoard.statuses || Object.keys(KANBAN_STATUS_LABELS);
-          let last = localStorage.getItem('crundi_kanban_add_status');
-          if (!sts.includes(last)) last = sts[0];
-          const r = await askText({ title: 'Add task', label: 'Task title', okLabel: 'Add task',
-            choice: { label: 'Column', value: last, options: sts.map(st => [st, KANBAN_STATUS_LABELS[st] || st]) } });
-          if (r && r.value && r.value.trim()) {
-            try { localStorage.setItem('crundi_kanban_add_status', r.choice); } catch { /* ignore */ }
-            await kanbanPost({ action: 'addTask', title: r.value.trim(), status: r.choice }); loadKanban();
-          }
-        } else if (act === 'edit-task') {
-          const task = (kanbanBoard.tasks || []).find(t => t.id === taskId);
-          if (!task) return;
-          const sts = kanbanBoard.statuses || Object.keys(KANBAN_STATUS_LABELS);
-          const r = await askText({ title: 'Edit task', label: 'Task title', value: task.title, okLabel: 'Next',
-            choice: { label: 'Column', value: task.status, options: sts.map(st => [st, KANBAN_STATUS_LABELS[st] || st]) } });
-          if (r === null) return;
-          const description = await askText({ title: 'Edit task', label: 'Description', value: task.description || '', multiline: true, okLabel: 'Save' });
-          if (description === null) return;
-          await kanbanPost({ action: 'updateTask', taskId, title: r.value.trim(), description });
-          if (r.choice && r.choice !== task.status) await kanbanPost({ action: 'moveTask', taskId, status: r.choice });
-          loadKanban();
-        } else if (act === 'del-task') {
-          await kanbanPost({ action: 'deleteTask', taskId }); loadKanban();
-        } else if (act === 'restore-task') {
-          await kanbanPost({ action: 'restoreTask', taskId }); loadKanban();
-        } else if (act === 'restore-todo') {
-          await kanbanPost({ action: 'restoreTodo', taskId, todoId: btn.dataset.todo }); loadKanban();
-        } else if (act === 'brainstorm') {
-          const task = (kanbanBoard.tasks || []).find(t => t.id === taskId);
-          if (!task) return;
-          const r = await mindmapPost({ action: 'addNode', text: task.title, project: currentProject, taskId });
-          if (r.ok && r.node) {
-            // Bring the task's todos (subtasks) over as child idea nodes.
-            const todos = (task.todos || []).filter(td => !td.deleted);
-            for (const td of todos) {
-              await mindmapPost({ action: 'addNode', text: td.text, parentId: r.node.id, project: currentProject, taskId, todoId: td.id });
-            }
-            toast('Added to Mindmap' + (todos.length ? ' with ' + todos.length + ' subtask(s)' : ''), 'success');
-            document.querySelector('.tab-btn[data-tab="mindmap"]').click();
-          }
-        } else if (act === 'goto-mindmap') {
-          document.querySelector('.tab-btn[data-tab="mindmap"]').click();
-        }
+        if (act === 'add-subtask') { kanStartSubtask(taskId); return; }
+        if (act === 'view-trash') { kanbanView = kanbanView === 'trash' ? 'board' : 'trash'; loadKanban(); }
+        else if (act === 'view-history') { const was = kanbanView; kanbanView = was === 'history' ? 'board' : 'history'; if (was === 'trash') loadKanban(); else renderKanban(); }
+        else if (act === 'add-task') kanAddTask();
+        else if (act === 'restore-task') { await kanbanPost({ action: 'restoreTask', taskId }); loadKanban(); }
+        else if (act === 'restore-todo') { await kanbanPost({ action: 'restoreTodo', taskId, todoId: btn.dataset.todo }); loadKanban(); }
+        else if (act === 'goto-mindmap') switchTab('mindmap');
       });
       panel.addEventListener('change', async (e) => {
         const cb = e.target.closest('[data-ktodo-toggle]');
         if (cb) {
           const [taskId, todoId] = cb.dataset.ktodoToggle.split('|');
           await kanbanPost({ action: 'updateTodo', taskId, todoId, done: cb.checked }); loadKanban();
-          return;
-        }
-        const sel = e.target.closest('[data-kmove]');
-        if (sel) {
-          await kanbanPost({ action: 'moveTask', taskId: sel.dataset.kmove, status: sel.value }); loadKanban();
         }
       });
-      // New-subtask row: Enter adds and opens the next one, Escape closes it,
-      // and leaving it saves whatever was typed.
+      // New-subtask row and the blank task card: Enter adds and opens the next one, Escape closes it, and leaving
+      // it saves whatever was typed. A list row opens on Enter or Space, as a button would.
       panel.addEventListener('input', (e) => {
         if (e.target.closest('[data-ktodo-input]')) kanbanAddDraft = e.target.value;
         if (e.target.closest('[data-ktask-input]')) kanbanTaskDraft = e.target.value;
       });
-      // The blank task card works the same way as the subtask row.
       panel.addEventListener('keydown', async (e) => {
+        const row = e.target.closest && e.target.closest('[data-kedit]');
+        if (row && e.target === row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); kanOpenEdit(row.dataset.kedit); return; }
         const tin = e.target.closest('[data-ktask-input]');
-        if (!tin) return;
-        if (e.key === 'Escape') { e.preventDefault(); kanbanAddingTask = null; kanbanTaskDraft = ''; renderKanban(); return; }
-        if (e.key !== 'Enter' || e.isComposing) return;
-        e.preventDefault();
-        if (!tin.value.trim()) return;
-        kanbanTaskDraft = tin.value;
-        tin.dataset.saving = '1';
-        await saveKanbanTaskAdd(tin.dataset.ktaskInput, true);
-      });
-      panel.addEventListener('focusout', (e) => {
-        const tin = e.target.closest && e.target.closest('[data-ktask-input]');
-        if (!tin || tin.dataset.saving) return;
-        setTimeout(() => {
-          if (!tin.isConnected || kanbanAddingTask !== tin.dataset.ktaskInput) return;
-          if (document.activeElement && document.activeElement.closest && document.activeElement.closest('[data-ktask-input]')) return;
-          saveKanbanTaskAdd(tin.dataset.ktaskInput, false);
-        }, 0);
-      });
-      panel.addEventListener('keydown', async (e) => {
+        if (tin) {
+          if (e.key === 'Escape') { e.preventDefault(); kanbanAddingTask = null; kanbanTaskDraft = ''; renderKanban(); return; }
+          if (e.key !== 'Enter' || e.isComposing) return;
+          e.preventDefault();
+          if (!tin.value.trim()) return;
+          kanbanTaskDraft = tin.value;
+          tin.dataset.saving = '1';
+          await saveKanbanTaskAdd(tin.dataset.ktaskInput, true);
+          return;
+        }
         const inp = e.target.closest('[data-ktodo-input]');
         if (!inp) return;
         if (e.key === 'Escape') { e.preventDefault(); kanbanAdding = null; kanbanAddDraft = ''; renderKanban(); return; }
@@ -20043,9 +20421,18 @@ ${CRU_CSS}
         await saveKanbanAdd(inp.dataset.ktodoInput, true);
       });
       panel.addEventListener('focusout', (e) => {
+        const tin = e.target.closest && e.target.closest('[data-ktask-input]');
+        if (tin && !tin.dataset.saving) {
+          setTimeout(() => {
+            if (!tin.isConnected || kanbanAddingTask !== tin.dataset.ktaskInput) return;
+            if (document.activeElement && document.activeElement.closest && document.activeElement.closest('[data-ktask-input]')) return;
+            saveKanbanTaskAdd(tin.dataset.ktaskInput, false);
+          }, 0);
+          return;
+        }
         const inp = e.target.closest && e.target.closest('[data-ktodo-input]');
         if (!inp || inp.dataset.saving) return;
-        // Re-rendering replaces the row; only a real move elsewhere counts.
+        // Drawing again replaces the row; only a real move elsewhere counts.
         setTimeout(() => {
           if (!inp.isConnected || kanbanAdding !== inp.dataset.ktodoInput) return;
           if (document.activeElement && document.activeElement.closest && document.activeElement.closest('[data-ktodo-input]')) return;
@@ -21818,13 +22205,26 @@ ${CRU_CSS}
       el.classList.remove('jump-flash'); void el.offsetWidth; el.classList.add('jump-flash');
       setTimeout(() => el.classList.remove('jump-flash'), 2400);
     }
+    // A card (or a row) inside a folded column or group is unfolded first, so what is shown or flashed is on screen.
+    function kanUnfoldAround(el) {
+      const sec = el && el.closest('section.kan-col, section.kan-grp');
+      const tg = sec && sec.querySelector(':scope > .ds-sect [data-kfold]');
+      if (!tg || tg.getAttribute('aria-expanded') !== 'false') return;
+      kanFold.delete(tg.dataset.kfold);
+      kanFoldSave();
+      tg.setAttribute('aria-expanded', 'true');
+      const body = sec.querySelector(':scope > .kan-col__body, :scope > .kan-grp__body');
+      if (body) body.hidden = false;
+      sec.classList.remove('is-folded');
+    }
     function flashKanbanTarget(link) {
       const panel = $('#kanban-panel'); if (!panel) return;
       if (link.type === 'todo') {
         const row = panel.querySelector('[data-drag-ref="' + link.todoId + '"]');
-        if (row) { flashEl(row); return; }
+        if (row) { kanUnfoldAround(row); flashEl(row); return; }
       }
-      const card = panel.querySelector('.kanban-card[data-task="' + link.taskId + '"]');
+      const card = panel.querySelector('[data-ktask="' + link.taskId + '"]');
+      kanUnfoldAround(card);
       flashEl(card);
     }
     /** Scroll to an idea, select and flash it; its note opens only when [open] says so. Folded ideas above it unfold. */

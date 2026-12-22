@@ -259,11 +259,49 @@ Behind every frame
 
 ## Kanban and Factory (phase 7)
 
-- The Factory panel of a running factory, on a phone: Pause, Stop and Run detail, the run's Phase, Handoffs and Cost, and the flow view (Canvas). The approved spec's phone panel (`mockups/factory-redesign.html`, `#bench` at phone width) shows none of them, and the layout preview's `#factory` at 390 follows it. Every client has the same features, so phase 7 gives them a home on the phone (the panel's "…" sheet is the likely one).
-- A danger button with no box (the spec's Stop): the shared button has no such variant on the web or on Android yet (`docs/build/redesign-1.md`, 6.2, Button). Phase 7 needs it built first.
+- The Factory panel of a running factory, on a phone: Pause, Stop and Run detail, the run's figures (Time, Handoffs, Cost) and the flow view (Canvas). The approved spec's phone panel (`mockups/factory-redesign.html`, `#bench` at phone width) shows none of them. Settled in 7a (O5): they are in the panel's "…" sheet, in this order: the info row with the figures, Tree and Canvas (ticked), Run detail, Pause or Resume, then the panel's own rows (Pin, Full screen, Split, Move), and Stop, the destructive row, last (webapp-html.js `facPhoneOrder`, tested in `scripts/test-factory-bench.mjs`). The run screen's phone sheet has the same rows, with Open all and Close all for its tree.
+- A danger button with no box (the spec's Stop). Settled in 7a: `ds-btn--ghost ds-btn--danger` (its label in `--bad`, on `--bg3` at hover, never a red fill), and `DsButton` ghost with danger on Android.
+
+The Factory panel, the run screen and the Director's chat, rebuilt in phase 7a (`app/vendor/crundi-factory-bench.js` and `crundi-factory-cards.js`; docs/build/redesign-7a.md section 4). What they kept, each now in the shared parts:
+
+- Panel with no run: the explainer, Start a factory, Earlier runs (8) and Triggers with its count (0 too) and Add a trigger.
+- Panel with a run: Tree | Canvas (Canvas only on a server without the run's view), the Waiting for you card, the tiles (Time with its limit, Handoffs, Cost), the tree with Open all and Close all, the foot (Pause or Resume, Recover, Stop, Move to this server, Run detail), the narrow fold, the dock to the Director's chat on the phone.
+- Run: the pause choice, Resume, Stop (asks), Recover with a note, Let it carry on, Move to this server (cancelling it does nothing); Ask cards and Wait cards; findings; the run limits and usage limits (Detail); permission modes per run (Detail); the working strip, transcripts in place, Follow, the minimap, the timeline; the replay slider and Back to live; the finish card's summary, diff, Merge, Request changes, Keep, Discard and Undo (Detail's Merge result).
+- Run, new in 7a: Out now, Returns to read, round chips, state dots and timers; department history lanes, cost by department and model.
+- The Director's chat docked in the run screen, with its whole chat header (folding as any chat's: Text size, Pin and Full screen into the "…" under 591, Secrets under 439) and the factory's cards in its band (the permission card, the question card); a wait line elsewhere (the workbench Director chat's, the panel's Waiting row) opens the run screen at that card.
+- Chat page: the Director's band to its run, and the factory's cards between the transcript and the wait line (3.9).
+- The Director chat's "Factory" tag; it cannot be closed while its run goes. The composer says "Message the Director" (and "It reads it after this step" while it works).
+- Notifications: a factory's always. The Factories tab badge and the rail's "needs you" mark; `#factory-run=` opens a run.
+- Collaborators: no Factories.
+
+The Factories tab, rebuilt in phase 7a (`app/vendor/crundi-factories.js`, 3.2 and 3.8). What it kept from today's tab, each now in the shared parts:
+
+- Start form: the Project choice (hidden with one project), the factory's template sections, attachments (drop, paste, Attach; 10 files of 25 MB), the draft kept per factory, the precheck (already running with Open it, a dirty checkout's warning, its errors), "When the work is done", "Recover by itself after a crash" (saved to the factory as before), Clear form, secret PINs before starting, missing skills with Start anyway, the field errors.
+- Saved factories: Edit, Open the running run, Start (picks it in the form), Duplicate, Export, Delete with today's words; filter by name, department or person; sort by Last run or Name; Templates with Use this.
+- New factory: Blank, From a template, A copy of (Android's sheet, now on the web too); Import.
+- Runs: Recent runs, All runs with the status filters (Running, Waiting on you, Paused, Crashed, Finished: your decision, Finished, Stopped, Failed).
+- Triggers: Kanban, Time and Webhook kinds; the CR placeholders; When the work is done, If a run is already going, Start a run (needs cards), On; the webhook's security, headers, idempotency, Try it with a sample payload and its preview, the address and key with copy, show and New key or New secret; What it did; Run now; Delete.
+- Cleanup: the days setting, the kept branches, stopped worktrees and stray folders with size and age, the uncommitted-work warning, Delete selected with the lost-work count.
+- The phone: Start a factory opens the form full screen; Running, Saved factories (four, then Show all), Templates, Earlier runs and Triggers fold, and stay as left; All runs, Cleanup, Import and New factory are in the bar's "…" sheet.
+
+The Kanban, rebuilt in phase 7a (`src/webapp-html.js` with `src/design-system/kanban.css`, 3.1). What it kept from today's board, each now in the shared parts:
+
+- Add task with its column choice, the last column remembered; the dashed Add task at each column's foot turns into the inline blank card (Enter adds and stays open, Esc cancels, blur saves, the draft survives a refresh).
+- Board, Trash with its count, History, and Media (all the Kanban's media in today's media modal); the toolbar folds by its own width (480, 360, 300), Board | List never cut.
+- The "Other" column for a status the board does not have, its head in `--warn`.
+- A card's title, description (four lines), subtasks with their checkbox, the done count and progress line (`--ok` only when all are done); a compact card's "…" in its title row and "+ Subtask".
+- Card and subtask attachments: the paperclip count, the thumbnails popover (a sheet on the phone) with "+" to attach, a thumbnail opening the viewer.
+- The Mind map link count, opening the Mind map; Brainstorm in the Mind map.
+- The card menu: Add subtask, Attach media, Brainstorm in the Mind map, Edit, Move to (new on the web), Delete (to Trash, no question). The subtask menu: Mark done or not done (new on the web), Attach media, Rename, Delete.
+- Edit: one dialog with Title, Column and Description (it replaced the web's two questions in a row).
+- Drag to reorder and to move between columns (and between List's groups); a card or subtask dropped on a chat or terminal as `[Kanban Task ID: …]` or `[Kanban Subtask ID: …]`; edge auto-scroll only while dragging.
+- Trash with Restore for tasks and for subtasks; History newest first.
+- Ctrl K jumps to a card, Cru moves to a card, the card flashes once.
+- The live update (the `kanban` event), now in a workbench panel too (D9); scroll, open menus and drafts kept across a redraw.
+- New in 7a: List (O2, the phone's default, remembered per device) and a factory run's line on the card that started it (O3).
 
 Notes on the layout preview, left as drawn (the page is frozen at phase 1; the reviewer's, 14 Dec). Phase 7 builds these screens from the document and the approved spec, not from the preview:
 
 - Factory tree: a row's kind ("manager", "round 2 of 3") sits 3 px after its name in the preview (a space); the spec has 6.
 - Factory tree on a phone: a row is 53 high in the preview where the spec draws 50 (the system's 1.6 line height on the phone).
-- Kanban panel: its toolbar (Add task, Trash, History, Board | List) cuts Board | List in a panel under about 400 wide (seen at 367). The real toolbar needs a fold for a narrow panel.
+- Kanban panel: its toolbar (Add task, Trash, History, Board | List) cuts Board | List in a panel under about 400 wide (seen at 367). Settled in 7a: the real toolbar folds by its own width (under 480 Trash, History and Media are icons, under 360 Board | List are icons, under 300 Add task is its plus), so Board | List is whole in a 367 panel and down to 320 (`scripts/test-kanban-ui.mjs`).

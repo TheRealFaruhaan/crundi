@@ -1,0 +1,631 @@
+{
+ "id": "f_0ff88c52ad90",
+ "name": "Crundi redesign (Director)",
+ "roster": [
+  {
+   "id": "manager",
+   "name": "Director",
+   "persona": "",
+   "model": "opus",
+   "memory": "keep"
+  },
+  {
+   "id": "lead",
+   "name": "Tech lead",
+   "persona": "",
+   "model": "opus",
+   "memory": "keep"
+  },
+  {
+   "id": "web_shell",
+   "name": "Web: shell and panels",
+   "persona": "",
+   "model": "opus",
+   "memory": "keep"
+  },
+  {
+   "id": "web_chat",
+   "name": "Web: chat, sessions, Cru and server",
+   "persona": "",
+   "model": "opus",
+   "memory": "keep"
+  },
+  {
+   "id": "android",
+   "name": "Android developer 1",
+   "persona": "",
+   "model": "opus",
+   "memory": "keep"
+  },
+  {
+   "id": "android2",
+   "name": "Android developer 2 (on the PC)",
+   "persona": "",
+   "model": "opus",
+   "memory": "keep"
+  },
+  {
+   "id": "native",
+   "name": "Native client developer",
+   "persona": "",
+   "model": "opus",
+   "memory": "keep"
+  },
+  {
+   "id": "uat_lead",
+   "name": "UAT lead",
+   "role": "manager",
+   "department": "UAT",
+   "persona": "",
+   "model": "opus",
+   "memory": "keep"
+  },
+  {
+   "id": "qa",
+   "name": "Tester",
+   "persona": "",
+   "model": "opus",
+   "memory": "keep"
+  },
+  {
+   "id": "ui_review",
+   "name": "UI reviewer",
+   "persona": "",
+   "model": "opus",
+   "memory": "keep"
+  },
+  {
+   "id": "code_review",
+   "name": "Code reviewer",
+   "persona": "",
+   "model": "opus",
+   "memory": "keep"
+  },
+  {
+   "id": "pc1",
+   "name": "PC builder 1",
+   "persona": "",
+   "model": "opus",
+   "memory": "keep"
+  },
+  {
+   "id": "pc2",
+   "name": "PC builder 2",
+   "persona": "",
+   "model": "opus",
+   "memory": "keep"
+  }
+ ],
+ "nodes": [
+  {
+   "id": "start",
+   "type": "start",
+   "label": "Change request",
+   "position": {
+    "x": -531,
+    "y": 0
+   }
+  },
+  {
+   "id": "end",
+   "type": "end",
+   "label": "Result",
+   "position": {
+    "x": -531,
+    "y": 808
+   }
+  },
+  {
+   "id": "director",
+   "type": "manager",
+   "label": "Director",
+   "position": {
+    "x": -531,
+    "y": 170
+   },
+   "branches": [
+    {
+     "id": "spec",
+     "name": "Spec"
+    },
+    {
+     "id": "shell",
+     "name": "Web shell"
+    },
+    {
+     "id": "chat",
+     "name": "Web chat"
+    },
+    {
+     "id": "android",
+     "name": "Android 1"
+    },
+    {
+     "id": "android2",
+     "name": "Android 2 (PC)"
+    },
+    {
+     "id": "native",
+     "name": "Native"
+    },
+    {
+     "id": "pc1",
+     "name": "PC builder 1 (PC)"
+    },
+    {
+     "id": "pc2",
+     "name": "PC builder 2 (PC)"
+    },
+    {
+     "id": "uat",
+     "name": "UAT"
+    },
+    {
+     "id": "owner",
+     "name": "Owner"
+    }
+   ],
+   "runsOn": ""
+  },
+  {
+   "id": "n_spec",
+   "type": "employee",
+   "label": "Write the build spec",
+   "position": {
+    "x": -2131,
+    "y": 410
+   },
+   "employeeId": "lead",
+   "runsOn": ""
+  },
+  {
+   "id": "n_shell",
+   "type": "employee",
+   "label": "Build: web shell",
+   "position": {
+    "x": -1811,
+    "y": 410
+   },
+   "employeeId": "web_shell",
+   "runsOn": ""
+  },
+  {
+   "id": "n_chat",
+   "type": "employee",
+   "label": "Build: web chat and server",
+   "position": {
+    "x": -1491,
+    "y": 410
+   },
+   "employeeId": "web_chat",
+   "runsOn": ""
+  },
+  {
+   "id": "n_android",
+   "type": "employee",
+   "label": "Build: Android 1",
+   "position": {
+    "x": -1171,
+    "y": 410
+   },
+   "employeeId": "android",
+   "runsOn": ""
+  },
+  {
+   "id": "n_android2",
+   "type": "employee",
+   "label": "Build: Android 2, on the PC",
+   "position": {
+    "x": -851,
+    "y": 410
+   },
+   "employeeId": "android2",
+   "runsOn": ""
+  },
+  {
+   "id": "n_native",
+   "type": "employee",
+   "label": "Build: native client",
+   "position": {
+    "x": -211,
+    "y": 410
+   },
+   "employeeId": "native",
+   "runsOn": ""
+  },
+  {
+   "id": "n_owner",
+   "type": "ask",
+   "label": "Owner tries it",
+   "position": {
+    "x": 109,
+    "y": 410
+   },
+   "ask": {
+    "prompt": "The phase is ready to try: the link is in the Director's chat. Is it good?",
+    "replies": [
+     {
+      "id": "good",
+      "label": "Good, finish it"
+     },
+     {
+      "id": "changes",
+      "label": "Changes needed (tell the Director)"
+     }
+    ]
+   }
+  },
+  {
+   "id": "m_uat",
+   "type": "manager",
+   "label": "UAT lead",
+   "position": {
+    "x": 789,
+    "y": 410
+   },
+   "employeeId": "uat_lead",
+   "branches": [
+    {
+     "id": "test",
+     "name": "Test"
+    },
+    {
+     "id": "uirev",
+     "name": "UI review"
+    },
+    {
+     "id": "coderev",
+     "name": "Code review"
+    }
+   ],
+   "runsOn": ""
+  },
+  {
+   "id": "u_test",
+   "type": "employee",
+   "label": "Test",
+   "position": {
+    "x": 469,
+    "y": 580
+   },
+   "employeeId": "qa",
+   "runsOn": ""
+  },
+  {
+   "id": "u_uirev",
+   "type": "employee",
+   "label": "UI review",
+   "position": {
+    "x": 789,
+    "y": 580
+   },
+   "employeeId": "ui_review",
+   "runsOn": ""
+  },
+  {
+   "id": "u_coderev",
+   "type": "employee",
+   "label": "Code review",
+   "position": {
+    "x": 1109,
+    "y": 580
+   },
+   "employeeId": "code_review",
+   "runsOn": ""
+  },
+  {
+   "id": "n_pc1",
+   "type": "employee",
+   "label": "Build on the PC (1)",
+   "position": {
+    "x": 1571,
+    "y": 410
+   },
+   "employeeId": "pc1",
+   "runsOn": ""
+  },
+  {
+   "id": "n_pc2",
+   "type": "employee",
+   "label": "Build on the PC (2)",
+   "position": {
+    "x": 1891,
+    "y": 410
+   },
+   "employeeId": "pc2",
+   "runsOn": ""
+  }
+ ],
+ "edges": [
+  {
+   "id": "e_start",
+   "kind": "flow",
+   "source": "start",
+   "sourceHandle": "out",
+   "target": "director",
+   "requireNote": false,
+   "noteLabel": "",
+   "maxRounds": 0
+  },
+  {
+   "id": "e_finish",
+   "kind": "flow",
+   "source": "director",
+   "sourceHandle": "finish",
+   "target": "end",
+   "requireNote": false,
+   "noteLabel": "",
+   "maxRounds": 0
+  },
+  {
+   "id": "e_spec",
+   "kind": "flow",
+   "source": "director",
+   "sourceHandle": "spec",
+   "target": "n_spec",
+   "requireNote": false,
+   "noteLabel": "",
+   "maxRounds": 0
+  },
+  {
+   "id": "e_spec_back",
+   "kind": "flow",
+   "source": "n_spec",
+   "sourceHandle": "out",
+   "target": "director",
+   "requireNote": false,
+   "noteLabel": "",
+   "maxRounds": 0
+  },
+  {
+   "id": "e_shell",
+   "kind": "flow",
+   "source": "director",
+   "sourceHandle": "shell",
+   "target": "n_shell",
+   "requireNote": false,
+   "noteLabel": "",
+   "maxRounds": 0
+  },
+  {
+   "id": "e_shell_back",
+   "kind": "flow",
+   "source": "n_shell",
+   "sourceHandle": "out",
+   "target": "director",
+   "requireNote": false,
+   "noteLabel": "",
+   "maxRounds": 0
+  },
+  {
+   "id": "e_chat",
+   "kind": "flow",
+   "source": "director",
+   "sourceHandle": "chat",
+   "target": "n_chat",
+   "requireNote": false,
+   "noteLabel": "",
+   "maxRounds": 0
+  },
+  {
+   "id": "e_chat_back",
+   "kind": "flow",
+   "source": "n_chat",
+   "sourceHandle": "out",
+   "target": "director",
+   "requireNote": false,
+   "noteLabel": "",
+   "maxRounds": 0
+  },
+  {
+   "id": "e_android",
+   "kind": "flow",
+   "source": "director",
+   "sourceHandle": "android",
+   "target": "n_android",
+   "requireNote": false,
+   "noteLabel": "",
+   "maxRounds": 0
+  },
+  {
+   "id": "e_android_back",
+   "kind": "flow",
+   "source": "n_android",
+   "sourceHandle": "out",
+   "target": "director",
+   "requireNote": false,
+   "noteLabel": "",
+   "maxRounds": 0
+  },
+  {
+   "id": "e_android2",
+   "kind": "flow",
+   "source": "director",
+   "sourceHandle": "android2",
+   "target": "n_android2",
+   "requireNote": false,
+   "noteLabel": "",
+   "maxRounds": 0
+  },
+  {
+   "id": "e_android2_back",
+   "kind": "flow",
+   "source": "n_android2",
+   "sourceHandle": "out",
+   "target": "director",
+   "requireNote": false,
+   "noteLabel": "",
+   "maxRounds": 0
+  },
+  {
+   "id": "e_native",
+   "kind": "flow",
+   "source": "director",
+   "sourceHandle": "native",
+   "target": "n_native",
+   "requireNote": false,
+   "noteLabel": "",
+   "maxRounds": 0
+  },
+  {
+   "id": "e_native_back",
+   "kind": "flow",
+   "source": "n_native",
+   "sourceHandle": "out",
+   "target": "director",
+   "requireNote": false,
+   "noteLabel": "",
+   "maxRounds": 0
+  },
+  {
+   "id": "e_owner",
+   "kind": "flow",
+   "source": "director",
+   "sourceHandle": "owner",
+   "target": "n_owner",
+   "requireNote": false,
+   "noteLabel": "",
+   "maxRounds": 0
+  },
+  {
+   "id": "e_owner_good",
+   "kind": "flow",
+   "source": "n_owner",
+   "sourceHandle": "good",
+   "target": "director",
+   "requireNote": false,
+   "noteLabel": "",
+   "maxRounds": 0
+  },
+  {
+   "id": "e_owner_changes",
+   "kind": "flow",
+   "source": "n_owner",
+   "sourceHandle": "changes",
+   "target": "director",
+   "requireNote": false,
+   "noteLabel": "",
+   "maxRounds": 0
+  },
+  {
+   "id": "e_uat",
+   "kind": "flow",
+   "source": "director",
+   "sourceHandle": "uat",
+   "target": "m_uat",
+   "requireNote": false,
+   "noteLabel": "",
+   "maxRounds": 0
+  },
+  {
+   "id": "e_uat_finish",
+   "kind": "flow",
+   "source": "m_uat",
+   "sourceHandle": "finish",
+   "target": "director",
+   "requireNote": false,
+   "noteLabel": "",
+   "maxRounds": 0
+  },
+  {
+   "id": "e_u_test",
+   "kind": "flow",
+   "source": "m_uat",
+   "sourceHandle": "test",
+   "target": "u_test",
+   "requireNote": false,
+   "noteLabel": "",
+   "maxRounds": 0
+  },
+  {
+   "id": "e_u_test_back",
+   "kind": "flow",
+   "source": "u_test",
+   "sourceHandle": "out",
+   "target": "m_uat",
+   "requireNote": false,
+   "noteLabel": "",
+   "maxRounds": 0
+  },
+  {
+   "id": "e_u_uirev",
+   "kind": "flow",
+   "source": "m_uat",
+   "sourceHandle": "uirev",
+   "target": "u_uirev",
+   "requireNote": false,
+   "noteLabel": "",
+   "maxRounds": 0
+  },
+  {
+   "id": "e_u_uirev_back",
+   "kind": "flow",
+   "source": "u_uirev",
+   "sourceHandle": "out",
+   "target": "m_uat",
+   "requireNote": false,
+   "noteLabel": "",
+   "maxRounds": 0
+  },
+  {
+   "id": "e_u_coderev",
+   "kind": "flow",
+   "source": "m_uat",
+   "sourceHandle": "coderev",
+   "target": "u_coderev",
+   "requireNote": false,
+   "noteLabel": "",
+   "maxRounds": 0
+  },
+  {
+   "id": "e_u_coderev_back",
+   "kind": "flow",
+   "source": "u_coderev",
+   "sourceHandle": "out",
+   "target": "m_uat",
+   "requireNote": false,
+   "noteLabel": "",
+   "maxRounds": 0
+  },
+  {
+   "id": "e_pc1",
+   "kind": "flow",
+   "source": "director",
+   "sourceHandle": "pc1",
+   "target": "n_pc1",
+   "requireNote": false,
+   "noteLabel": "",
+   "maxRounds": 0
+  },
+  {
+   "id": "e_pc1_back",
+   "kind": "flow",
+   "source": "n_pc1",
+   "sourceHandle": "out",
+   "target": "director",
+   "requireNote": false,
+   "noteLabel": "",
+   "maxRounds": 0
+  },
+  {
+   "id": "e_pc2",
+   "kind": "flow",
+   "source": "director",
+   "sourceHandle": "pc2",
+   "target": "n_pc2",
+   "requireNote": false,
+   "noteLabel": "",
+   "maxRounds": 0
+  },
+  {
+   "id": "e_pc2_back",
+   "kind": "flow",
+   "source": "n_pc2",
+   "sourceHandle": "out",
+   "target": "director",
+   "requireNote": false,
+   "noteLabel": "",
+   "maxRounds": 0
+  }
+ ]
+}

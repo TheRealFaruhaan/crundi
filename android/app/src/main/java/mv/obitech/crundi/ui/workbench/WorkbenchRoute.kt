@@ -5,11 +5,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -51,9 +52,12 @@ fun WorkbenchRoute(onAddProject: () -> Unit = {}) {
         return
     }
     val ui = wb.ui()
-    val pager = rememberPagerState { ui.tree.columns().size }
-    // A pane just added or asked for comes into view (its column, its place in the stack, its chip).
-    WorkbenchScreen(ui, wb, pager = pager, onAddProject = onAddProject, reveal = wb.reveal, onRevealed = { wb.reveal = null }) { v -> PaneBody(v, wb) }
+    // Each project's workbench is its own, and opens on the panel shown last there (wb.focused), at once.
+    key(wb) {
+        val pager = remember { PagerState(wb.focused?.let { wb.tree.stripColumn(it) }?.coerceAtLeast(0) ?: 0) { wb.tree.columns().size } }
+        // A pane just added or asked for comes into view (its column, its place in the stack, its chip).
+        WorkbenchScreen(ui, wb, pager = pager, onAddProject = onAddProject, reveal = wb.reveal, onRevealed = { wb.reveal = null }) { v -> PaneBody(v, wb) }
+    }
 
     wb.renaming?.let { v ->
         var name by remember(v.key) { mutableStateOf(v.title) }

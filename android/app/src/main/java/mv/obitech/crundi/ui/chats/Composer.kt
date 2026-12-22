@@ -225,9 +225,11 @@ fun slashMatches(draft: String, commands: List<SlashCommand>): List<SlashCommand
     return (commands.filter { it.name.lowercase().startsWith(q) } + commands.filter { !it.name.lowercase().startsWith(q) && it.name.lowercase().contains(q) && q.isNotEmpty() }).take(40)
 }
 
-/** The box's placeholder (O2, D11). */
-fun composerPlaceholder(busy: Boolean, ended: Boolean): String = when {
+/** The box's placeholder (O2, D11); a factory's Director chat says who reads it (UAT F3, the same words on every client). */
+fun composerPlaceholder(busy: Boolean, ended: Boolean, director: Boolean = false): String = when {
     ended -> "Session ended"
+    director && busy -> "Message the Director. It reads it after this step"
+    director -> "Message the Director"
     busy -> "Queue a message, it goes in after this step"
     else -> "Message Claude"
 }
@@ -328,6 +330,8 @@ data class ComposerInfo(
     val ended: Boolean = false,
     /** Send later's "When the usage limit resets" needs the limit warmer on. */
     val limitWarmup: Boolean = true,
+    /** A factory run's Director chat: the box's placeholder names the Director. */
+    val director: Boolean = false,
 ) {
     fun has(cap: String) = cap in caps
 }
@@ -355,6 +359,7 @@ fun ChatComposer(ui: ChatUi, actions: ChatActions, modifier: Modifier = Modifier
         effort = c.effort, perTurnEffort = c.perTurnEffort, ultracode = c.ultracode, ultracodeAvailable = c.ultracodeAvailable,
         autocompact = c.autocompact, context = c.context, limitWarmup = ui.schedule.limitWarmup,
         pendingAutocompact = AutocompactWords.pending(c, ui.composer), ended = c.exited && !asleep,
+        director = (c.factory ?: ui.pane?.factory)?.role == "manager",
     )
     Composer(
         ui.draft, actions, modifier,
@@ -448,7 +453,7 @@ private fun ComposerBox(
     val close = { actions.composerMenu(null) }
     ComposerField(
         draft, actions::draft,
-        placeholder = composerPlaceholder(busy, ended),
+        placeholder = composerPlaceholder(busy, ended, info.director),
         enabled = !ended,
         enterSends = enterSends,
         onSend = actions::send,

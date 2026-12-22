@@ -7,7 +7,10 @@
 #   scripts/owner-try.sh up   <name> [<alias>]   dev Crundi + public link (prints the notes for the owner);
 #                                    with <alias>, the try's project is added under it, seeded with
 #                                    widgets (scripts/seed-widgets.mjs: native ones of every kind, and two
-#                                    complex ones of today when ~/projects/sam-cv has them)
+#                                    complex ones of today when ~/projects/sam-cv has them); the try's
+#                                    project (<alias>, else <name>) also gets the factory seeds
+#                                    (scripts/seed-factory-try.mjs: a copy of "Crundi redesign (Director)",
+#                                    the Finish onward example, a Kanban board of 12 cards, one with a run)
 #   scripts/owner-try.sh apk  <name>   release APK "Crundi <NAME>", package mv.obitech.crundi.<name>
 #   scripts/owner-try.sh down <name>   stop and remove all of it
 #
@@ -55,6 +58,10 @@ up)
     node -e 'const fs=require("fs");const v=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));for(const k of ["anthropicKey","anthropicAdminKey","spend"])delete v[k];fs.writeFileSync(process.argv[2],JSON.stringify(v,null,2),{mode:0o600})' \
       "$HOME/.config/crundi/data/voice.json" "$DATA/voice.json"
   else echo "Note: no voice.json on this server; the mic will not show." >&2; fi
+  # Factory and Kanban seeds (phase 7a), before the try's Crundi starts: it reads its runs once, at boot.
+  FSEED="${seed:-$name}"; FSEEDED=""
+  ( cd "$WT" && DATA_DIR="$DATA" DOTENV_PATH="$DATA/.env" node scripts/seed-factory-try.mjs "$DATA" "$FSEED" "$PROJ" ) && FSEEDED="$FSEED" \
+    || echo "Note: seeding the factories and the board into $FSEED failed (above); the try works without them." >&2
   PORT="$(pick 4700 4799 1)"; HP="$(pick 9300 9398 2)"
   echo "$PORT" > "$TRY/port"
   # Without the live server's Telegram bot token, which a service inherits: a second Crundi polling the same
@@ -91,6 +98,8 @@ Send the owner this now, with the APK if there is one (show_file):
 $( [ -n "$SEEDED" ] && echo "- The project \"$SEEDED\" is already added, with seed widgets in its Widgets tab
   (native ones of every kind, and complex ones of today where this server has them)." \
   || echo "- To add a project: path $PROJ, any alias (the C:\\Projects text is only a hint)." )
+$( [ -n "$FSEEDED" ] && echo "- The project \"$FSEEDED\" has a Kanban board of 12 cards (one started a run of the Finish
+  onward example, stopped at Web tester) and the factories \"Crundi redesign (Director)\" and \"Finish onward\"." )
 - In the app "Crundi ${name^^}", set the server to $URL.
 - Voice is set up. Notifications and chat bubbles cannot be tried in this build
   (no Firebase for a test package); the bubble's page can be opened in the
@@ -117,7 +126,7 @@ EOF
   # fine beside production because the package name differs.
   "$BT/apksigner" sign --ks "$HOME/.android/debug.keystore" --ks-pass pass:android --key-pass pass:android \
     --ks-key-alias androiddebugkey --out "$OUT" "$UNSIGNED"
-  "$BT/aapt2" dump badging "$OUT" | head -1
+  "$BT/aapt2" dump badging "$OUT" | sed -n 1p
   echo "APK: $OUT  (give it to the owner with show_file)"
   ;;
 down)

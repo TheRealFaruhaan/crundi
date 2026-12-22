@@ -53,7 +53,16 @@ class WorkbenchController(
     var lastMode by mutableStateOf(project?.let { store.lastMode(it) }); private set
     /** The first pane state has arrived: until then the route shows loading (or why it is not coming), not an empty launcher. */
     var loaded by mutableStateOf(false); private set
-    var focused by mutableStateOf<String?>(null); private set
+    private var inUse by mutableStateOf(project?.let { store.shown(it) })
+    /**
+     * The pane in use (the one shown on the phone), kept per project: after a restart of the app, or a switch of
+     * project and back, the workbench opens on it. Whatever is asked for since (a jump, a widget) wins.
+     */
+    var focused: String?
+        get() = inUse
+        private set(v) { restoring = null; if (v != inUse) { inUse = v; project?.let { store.setShown(it, v) } } }
+    /** The kept pane while the workbench has not listed it yet (a widget's comes after the first state). */
+    private var restoring: String? = inUse
     var full by mutableStateOf<String?>(null); private set
     /** A pane asking for its name to be changed (the route shows the dialog). */
     var renaming by mutableStateOf<PaneView?>(null)
@@ -101,6 +110,8 @@ class WorkbenchController(
         grace.keys.removeAll { k -> k.startsWith("w:widget-") && fresh.any { it.key == k } }
         widgetCells = fresh + widgetCells.filter { c -> c.key in grace && fresh.none { it.key == c.key } }
         sync(lastState)
+        // Everything is listed: a kept pane that is not there is gone, and one that comes later does not take over.
+        if (lastState != null) restoring = null
     }
 
     /**
@@ -155,6 +166,7 @@ class WorkbenchController(
 
     /** Follow the live state: the project's panes in their order, then launchers, then panels. */
     fun sync(state: ServerState?) {
+        val first = !loaded
         if (state != null) { loaded = true; lastState = state }
         if (project == null || state == null) return
         serverPanes = state.terminals.filter { it.project.equals(project, true) }.sortedBy { it.order }
@@ -167,6 +179,8 @@ class WorkbenchController(
         for (k in keys) WidgetPaneWish.take(k)?.let { chat -> if (!placed.hasKey(k)) { placed = placed.placeBeside(k, "t:$chat"); focused = k; reveal = k } }
         val next = placed.sync(keys)
         if (next != tree) { tree = next; save() }
+        // The kept pane: the first time the workbench opens on it (WorkbenchRoute); one listed later is brought in.
+        restoring?.takeIf { tree.stripColumn(it) >= 0 }?.let { k -> restoring = null; if (!first && reveal == null) reveal = k }
         if (fontScales.isEmpty()) for (k in keys) store.fontScale(k).takeIf { it != 1f }?.let { fontScales[k] = it }
     }
 
@@ -566,6 +580,8 @@ class WorkbenchController(
     // ─── WorkbenchActions ───
 
     override fun launch(slotLeafId: String, kind: PaneKind) = add(kind, slotLeafId)
+
+    override fun showSlot(key: String) { focused = key }
 
     override fun splitSlot(leafId: String, dir: Mosaic.Dir) { tree = tree.splitLeaf(leafId, dir); save() }
 

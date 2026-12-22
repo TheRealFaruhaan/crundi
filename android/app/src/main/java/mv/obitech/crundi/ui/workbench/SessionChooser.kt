@@ -195,7 +195,7 @@ fun ColumnScope.SessionChooserBody(
     )
     when {
         c.loading -> Row(
-            Modifier.fillMaxWidth().padding(DsDimens.S3).semantics { liveRegion = LiveRegionMode.Polite }.testTag("cr-loading"),
+            Modifier.fillMaxWidth().padding(horizontal = DsDimens.S2, vertical = DsDimens.S3).semantics { liveRegion = LiveRegionMode.Polite }.testTag("cr-loading"),
             horizontalArrangement = Arrangement.spacedBy(DsDimens.S2), verticalAlignment = Alignment.CenterVertically,
         ) {
             DsSpinner()
@@ -203,10 +203,10 @@ fun ColumnScope.SessionChooserBody(
         }
         c.failed != null -> Text(
             "Could not load earlier conversations: " + c.failed, style = DsType.Desc,
-            modifier = Modifier.fillMaxWidth().padding(DsDimens.S3).semantics { liveRegion = LiveRegionMode.Assertive },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = DsDimens.S2, vertical = DsDimens.S3).semantics { liveRegion = LiveRegionMode.Assertive },
         )
         else -> {
-            if (c.list.isNotEmpty()) DsSheetGroup("Earlier in this project")
+            if (c.list.isNotEmpty()) DsSheetGroup("Earlier in this project", padH = DsDimens.S2)
             for (s in c.list.take(CHOOSER_ROWS)) DsRow2(
                 // The whole title, however long (the web's), the id alone in mono.
                 chooserTitle(s), { onPick(s) }, sub = chooserWhen(s, now), subMonoLead = s.id.take(8), subTail = OPEN_ELSEWHERE.takeIf { s.inUse },
@@ -229,7 +229,7 @@ fun ColumnScope.SessionChooserBody(
  */
 @Composable
 private fun LongStep(s: ResumableSession, onResume: (ResumableSession, String) -> Unit, onBack: () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(start = DsDimens.S3, end = DsDimens.S3, bottom = DsDimens.S1)) {
+    Column(Modifier.fillMaxWidth().padding(start = DsDimens.S2, end = DsDimens.S2, bottom = DsDimens.S1)) {
         // A ghost that starts the column: its arrow on the content's edge (owner, 13 Dec).
         DsButton(
             "Back to the list", onBack, Modifier.offset(x = -dsGhostLead()), variant = DsButtonVariant.Ghost, small = true, icon = "arrow-left",

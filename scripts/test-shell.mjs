@@ -202,7 +202,7 @@ ok(has(fnBody('shlPanelEls'), 'mosaic-leaf', "'leaf:'") && has(fnBody('shlStripS
       'Issue 13: over a chat its cell is the target; over a parked pane the target says it is parked');
     const said = [], put = [], sent = [];
     const says = (/const DROP_PARKED_SAYS = '([^']+)';/.exec(src) || [])[1] || '';
-    const insert = new Function('chatViews', 'toast', 'updateFocusStyles', 'ws', 'termViews', 'insertIntoTermInput', 'window', 'focusedTermId', 'DROP_PARKED_SAYS',
+    const insert = new Function('chatViews', 'toast', 'focusTerm', 'ws', 'termViews', 'insertIntoTermInput', 'window', 'focusedTermId', 'DROP_PARKED_SAYS',
       fnBody('insertRefToTarget') + '\nreturn insertRefToTarget;')(new Map([['c1', { insertText: (t) => put.push(t) }]]), (m) => said.push(m), () => {},
       { readyState: 1, send: (m) => sent.push(m) }, new Map(), () => {}, {}, '', says);
     insert({ kind: 'term', id: 'c1' }, '[File Path: /p/a.txt]');
@@ -292,8 +292,9 @@ ok(!/shl-sheet__info/.test(src + shell) && cssRule(read('src/design-system/ds.cs
     'before the first reading, the sheet says \'Claude usage: loading\u2026\' with no Retry, as Android\'s Load.Loading; the failed row only once it has failed (F348)');
   {
     // F349: a first fetch that cannot reach the server says so in Android's words (ErrorWords.OFFLINE), the same string.
-    const kt = read('android/app/src/main/java/mv/obitech/crundi/ui/components/ErrorText.kt');
-    const android = (kt.match(/const val OFFLINE = "([^"]*)"/) || [])[1];
+    // The words live in the api package's ErrorWords; the components' ErrorWords may only point at them.
+    const words = (f) => (read(f).match(/const val OFFLINE = "([^"]*)"/) || [])[1];
+    const android = words('android/app/src/main/java/mv/obitech/crundi/ui/components/ErrorText.kt') || words('android/app/src/main/java/mv/obitech/crundi/api/ErrorText.kt');
     const web = (src.match(/const USAGE_OFFLINE = '([^']*)';/) || [])[1];
     ok(!!android && web === android && /renderUsage\(\{ ok: false, error: USAGE_OFFLINE \}\)/.test(fnBody('loadUsage')) && !src.includes("'could not reach this server'"),
       'a server that cannot be reached reads as Android\'s ErrorWords.OFFLINE, word for word (F349)', JSON.stringify({ android, web }));

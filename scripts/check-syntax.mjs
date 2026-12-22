@@ -55,6 +55,8 @@ const files = [
   join(root, 'app', 'vendor', 'crundi-phone.js'),
   join(root, 'app', 'vendor', 'crundi-docker.js'),
   join(root, 'app', 'vendor', 'crundi-browser-drawer.js'),
+  join(root, 'app', 'vendor', 'crundi-factory-cards.js'),
+  join(root, 'app', 'vendor', 'crundi-factory-bench.js'),
   join(root, 'app', 'browser-drawer.js'),
   join(root, 'app', 'net-tunnel-client.js'),
   join(root, 'app', 'drawer-net.js'),

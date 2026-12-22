@@ -123,7 +123,7 @@ html.cc-selecting *:not(.cc-sel-path):not(.cc-sel-host):not(.cc-sel-host *){-web
 .cc-diff__n{flex:none}
 .cc-diff__b{max-height:420px;overflow:auto;padding:var(--s-1) 0}
 .cc-dl{display:flex;min-width:max-content;padding-right:var(--s-3);white-space:pre;color:var(--t2)}
-.cc-dl__g{flex:none;width:12px;padding:0 var(--s-1) 0 var(--s-2);text-align:center;color:var(--t3);-webkit-user-select:none;user-select:none}
+.cc-dl__g{flex:none;box-sizing:content-box;width:12px;padding:0 var(--s-1) 0 var(--s-2);text-align:center;color:var(--t3);-webkit-user-select:none;user-select:none}
 .cc-dl.is-add{background:color-mix(in srgb,var(--ok) 8%,transparent);color:var(--ok)}
 .cc-dl.is-add .cc-dl__g{color:var(--ok)}
 .cc-dl.is-del{background:color-mix(in srgb,var(--bad) 8%,transparent);color:var(--bad)}

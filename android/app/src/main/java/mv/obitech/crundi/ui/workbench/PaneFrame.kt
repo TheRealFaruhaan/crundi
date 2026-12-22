@@ -1,5 +1,8 @@
 package mv.obitech.crundi.ui.workbench
 
+import mv.obitech.crundi.ui.planning.FactoryPaneMenuItems
+import mv.obitech.crundi.ui.planning.FactoryPaneSheetRows
+import mv.obitech.crundi.ui.planning.FactoryPaneTools
 import mv.obitech.crundi.ui.chats.ChatHeads
 import mv.obitech.crundi.ui.chats.ChatSheetBus
 import mv.obitech.crundi.ui.chats.ChatSheet
@@ -188,6 +191,8 @@ fun paneHead(v: PaneView, owner: Boolean = true): PaneHead {
         // A widget pane; with no widget yet, its chooser (the web's headHtmlWidgetPick).
         PaneKind.Panel -> if (!v.key.startsWith("w:widget-") && v.cell?.data?.get("widgetId").isNullOrEmpty()) PaneHead("grid", "Choose a widget", null, null, "Close panel", false)
         else PaneHead("grid", v.title, "Widget", null, "Close widget", false)
+        // The Factory panel while a run goes (7a 3.6): the run, its dot and timer, from the pane's body.
+        PaneKind.Factory -> mv.obitech.crundi.ui.planning.factoryPaneHead(v.key) ?: PaneHead(v.kind.icon, v.title, null, null, "Close panel", false)
         else -> PaneHead(v.kind.icon, v.title, null, null, "Close panel", false)
     }
 }
@@ -277,12 +282,16 @@ fun PaneHeader(
     val live = v.kind == PaneKind.Chat || v.kind == PaneKind.Terminal
     // The frame's two borders are part of the pane's width; full screen and the phone have none.
     val frame = if (phone || full) 0.dp else DsDimens.Hairline * 2
+    // A Factory pane with a run carries the run after its title and folds by its own widths (564/504/447/370).
+    val fac = v.kind == PaneKind.Factory && mv.obitech.crundi.ui.planning.factoryPaneHasRun(v.key)
+    val facW = if (widthPx > 0) with(density) { widthPx.toDp() } + frame else 1000.dp
     Box(Modifier.fillMaxWidth().onSizeChanged { widthPx = it.width }) {
         DsPanelHeader(
             icon = head.icon,
-            title = head.title,
-            kind = head.kind,
-            state = head.state,
+            // A Factory pane of 458 or less: the word "Factory" goes before the run's name is cut (the web's fac-ph, WS-8).
+            title = if (fac && facW < mv.obitech.crundi.ui.ds.DsBenchDimens.FoldWord) "" else head.title,
+            kind = if (fac) null else head.kind,
+            state = if (fac) null else head.state,
             chat = v.kind == PaneKind.Chat,
             named = TitleBy.marked(v.pane),
             onTitleClick = if (live) ({ actions.rename(v) }) else null,
@@ -290,19 +299,19 @@ fun PaneHeader(
             onMore = { if (phone) sheet = true else menu = true },
             moreOpen = menu || sheet,
             pinned = pinned,
-            onPin = { actions.pin(v, sizeNow()) },
+            onPin = { actions.pin(v, sizeNow()) }.takeUnless { fac && facW < mv.obitech.crundi.ui.ds.DsBenchDimens.FoldOpen },
             full = full,
-            onFull = { actions.full(v, !full) },
+            onFull = { actions.full(v, !full) }.takeUnless { fac && facW < mv.obitech.crundi.ui.ds.DsBenchDimens.FoldOpen },
             onClose = close,
             closeArmed = armed,
             closeLabel = head.closeLabel,
             phone = phone,
             frame = frame,
-            badge = v.cell?.data?.get("widgetId")?.takeIf { v.kind == PaneKind.Panel }?.let { wid -> { WidgetPaneBadge(wid) } },
-        ) { fold -> PaneTools(v, actions, fold, x, fontScale) { opens.help = true } }
+            badge = if (fac) ({ mv.obitech.crundi.ui.planning.FactoryPaneRun(v.key, facW, phone) }) else v.cell?.data?.get("widgetId")?.takeIf { v.kind == PaneKind.Panel }?.let { wid -> { WidgetPaneBadge(wid) } },
+        ) { fold -> PaneTools(v, actions, fold, x, fontScale, with(density) { widthPx.toDp() } + frame) { opens.help = true } }
         if (menu) {
             val paneW = with(density) { widthPx.toDp() } + frame
-            val fold = DsPanelFold.of(paneW, chat = v.kind == PaneKind.Chat)
+            val fold = DsPanelFold.of(paneW, chat = v.kind == PaneKind.Chat).let { if (v.kind == PaneKind.Factory) mv.obitech.crundi.ui.planning.factoryPaneFold(v.key, it, paneW) else it }
             DsMenu(expanded = true, onDismiss = { menu = false }, alignEnd = true) {
                 PaneMenuItems(v, actions, fold, x, pinned, full, fontScale, onHelp = { opens.help = true }, onTextSize = { fontMenu = true }, sizeNow = sizeNow, onIcon = { opens.iconPick = true }, paneWidth = paneW) { menu = false }
             }
@@ -422,8 +431,10 @@ private fun rememberPaneExtras(v: PaneView): PaneExtras {
  * Refresh on the other panels. A parked pane and the launcher have none.
  */
 @Composable
-private fun RowScope.PaneTools(v: PaneView, actions: PaneActions, fold: DsPanelFold, x: PaneExtras, fontScale: Float, onHelp: () -> Unit) {
+private fun RowScope.PaneTools(v: PaneView, actions: PaneActions, fold: DsPanelFold, x: PaneExtras, fontScale: Float, width: Dp = 1000.dp, onHelp: () -> Unit) {
     when (v.kind) {
+        // Tree | Canvas and Open in Factories while a run goes; Refresh with none (7a 3.6, 3.7).
+        PaneKind.Factory -> FactoryPaneTools(v.key, fold, width) { actions.refresh(v) }
         PaneKind.Chat -> {
             x.plan?.let { DsPlanPill(it, { actions.plan(v) }, Modifier.padding(end = DsDimens.S1)) }
             val id = v.paneId
@@ -697,6 +708,7 @@ private fun ColumnScope.PaneMenuItems(
             DsMenuItem("Mindmap shortcuts", go(onHelp), tick = false, icon = "help-circle")
             DsMenuItem("Refresh", go { actions.refresh(v) }, tick = false, icon = "refresh")
         }
+        PaneKind.Factory -> FactoryPaneMenuItems(v.key, fold, paneWidth, { actions.refresh(v) }, done)
         PaneKind.Parked, PaneKind.Pending -> Unit
         // A widget's pane (build spec 6, 3.7): Move to…, Open in the Widgets tab and Keep, before the pane's own rows.
         PaneKind.Panel -> {
@@ -829,6 +841,8 @@ private fun ColumnScope.PaneSheetRowsOf(
             DsSheetRow("help-circle", "Mindmap shortcuts", go(onHelp))
             DsSheetRow("refresh", "Refresh", go { actions.refresh(v) })
         }
+        // The Factory panel's O5 rows (7a): the figures, Tree and Canvas, Run detail, Pause or Resume, Stop.
+        PaneKind.Factory -> FactoryPaneSheetRows(v.key, { actions.refresh(v) }, done)
         PaneKind.Parked, PaneKind.Pending -> Unit
         PaneKind.Panel -> {
             DsSheetRow("refresh", "Refresh", go { actions.refresh(v) })

@@ -7,6 +7,14 @@ import androidx.compose.foundation.content.consume
 import androidx.compose.foundation.content.contentReceiver
 import androidx.compose.foundation.content.hasMediaType
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -250,4 +258,157 @@ private fun Modifier.dsImageReceiver(onImages: (List<Uri>) -> Unit): Modifier {
         if (got.isNotEmpty()) take(got)
         rest
     }
+}
+
+/**
+ * A checkbox (the web's ds-check; build spec 7a 1.2, O9): a 16 box, radius 4, a --line-2 hairline; checked, a
+ * --t1 fill with a 12 tick in --bg0 (stroke 2). The `label` at 12.5 in --t2, 8 away, and the whole is the thing
+ * to touch, 44 high at least on touch. Disabled at 40%.
+ */
+@Composable
+fun DsCheckbox(
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    label: String? = null,
+    enabled: Boolean = true,
+    interactionSource: MutableInteractionSource? = null,
+    /** No 32 reach of its own: a subtask's box, where the whole row is the target (the web's 16 box in a 24 row). */
+    compact: Boolean = false,
+) {
+    val src = dsSource(interactionSource)
+    val focused by src.collectIsFocusedAsState()
+    val able = dsEnabled(enabled)
+    Row(
+        modifier
+            .alpha(dsFade(enabled))
+            .heightIn(min = if (compact) DsPlanningDimens.CheckBox else DsPlanningDimens.CheckTouch)
+            .toggleable(value = checked, interactionSource = src, indication = null, enabled = able, role = Role.Checkbox, onValueChange = { if (able) onChange(it) }),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(DsPlanningDimens.CheckLabelGap),
+    ) {
+        Box(
+            Modifier
+                .dsFocusRing(focused && able, DsPlanningDimens.CheckShape)
+                .size(DsPlanningDimens.CheckBox)
+                .background(dsColor(if (checked) DsColors.T1 else Color.Transparent), DsPlanningDimens.CheckShape)
+                .border(DsDimens.Hairline, if (checked) DsColors.T1 else DsColors.Line2, DsPlanningDimens.CheckShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (checked) mv.obitech.crundi.ui.icons.CrundiIcon("check", size = DsPlanningDimens.CheckTick, tint = DsColors.Bg0)
+        }
+        if (label != null) Text(label, style = DsType.Desc, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** A field's label (the web's ds-label): 12 in --t2, 8 over the field it names. */
+@Composable
+fun DsFieldLabel(text: String, modifier: Modifier = Modifier) {
+    Text(text, style = DsType.Meta.copy(color = DsColors.T2, fontSize = DsPlanningDimens.FieldLabel), modifier = modifier.padding(bottom = DsPlanningDimens.FieldLabelGap))
+}
+
+/** A field's note (the web's ds-field__note): 12 in --t3, at the field's end ("of 1M", "optional"). */
+@Composable
+fun DsFieldNote(text: String, modifier: Modifier = Modifier) {
+    Text(text, style = DsType.Meta.copy(fontSize = DsPlanningDimens.FieldNote), maxLines = 1, softWrap = false, modifier = modifier)
+}
+
+/**
+ * A field that opens a choice (the web's ds-field--select): the value at 13 (12.5 with `small`, 28 high) and a 12
+ * chevron at its end, in a field's box 32 high (28), 12 at the start and 8 at the end. `note` is a quiet word
+ * before the chevron. `open` is while its menu or sheet shows.
+ */
+@Composable
+fun DsSelectField(
+    value: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    small: Boolean = false,
+    placeholder: String = "",
+    note: String? = null,
+    open: Boolean = false,
+    enabled: Boolean = true,
+    label: String? = null,
+    interactionSource: MutableInteractionSource? = null,
+    /** An icon before the value (the web's MenuField icon: Reports to's crown), 14 in --t3. */
+    icon: String? = null,
+    /** The icon's colour: --t3, or a role's (the start form's Factory crown). */
+    iconTint: androidx.compose.ui.graphics.Color = DsColors.T3,
+) {
+    val src = dsSource(interactionSource)
+    val focused by src.collectIsFocusedAsState()
+    val pressed by src.collectIsPressedAsState()
+    val able = dsEnabled(enabled)
+    val h = if (small) DsPlanningDimens.Field28 else DsPlanningDimens.Field32
+    val style = DsType.Control.copy(fontSize = if (small) DsPlanningDimens.FieldText28 else DsPlanningDimens.FieldText32)
+    Row(
+        modifier
+            .alpha(dsFade(enabled))
+            .dsFocusRing(focused && able, DsDimens.ShapeField)
+            .heightIn(min = h)
+            .background(dsColor(if (open || (pressed && able)) DsColors.Pressed else DsColors.Bg2), DsDimens.ShapeField)
+            .border(DsDimens.Hairline, DsColors.Line2, DsDimens.ShapeField)
+            .clickable(interactionSource = src, indication = null, enabled = able, role = Role.DropdownList, onClick = dsGuard(able, onClick))
+            .then(if (label != null) Modifier.semantics { contentDescription = "$label: ${value.ifEmpty { placeholder }}" } else Modifier)
+            .padding(start = DsDimens.Hairline + DsPlanningDimens.FieldPadStart, end = DsDimens.Hairline + DsPlanningDimens.FieldPadEnd),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(DsDimens.FieldGap),
+    ) {
+        if (icon != null) DsIcon(icon, size = DsDimens.IconRow, tint = iconTint)
+        Text(value.ifEmpty { placeholder }, style = style.copy(color = if (value.isEmpty()) DsColors.T3 else DsColors.T1), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        if (note != null) DsFieldNote(note)
+        DsIcon("chevron-down", size = DsPlanningDimens.FieldChev, tint = DsColors.T3)
+    }
+}
+
+/**
+ * A text area (the web's ds-area): radius 12, padding 12 (8 12 with `panel`, in a side panel), the text at 12.5 /
+ * 1.6, on --bg2 with a --line-2 hairline, growing with its text from `minLines` to `maxLines` and then scrolling.
+ * The focus ring while it has focus.
+ */
+@Composable
+fun DsTextArea(
+    value: String,
+    onChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    placeholder: String = "",
+    panel: Boolean = false,
+    minLines: Int = 3,
+    maxLines: Int = 12,
+    enabled: Boolean = true,
+    mono: Boolean = false,
+    interactionSource: MutableInteractionSource? = null,
+) {
+    val src = dsSource(interactionSource)
+    val focused by src.collectIsFocusedAsState()
+    val able = dsEnabled(enabled)
+    val base = DsType.Desc.copy(color = DsColors.T1, fontSize = DsPlanningDimens.AreaText, lineHeight = DsPlanningDimens.AreaText * DsPlanningDimens.AreaLine)
+    val style = if (mono) base.merge(DsType.Figures).copy(fontFamily = DsType.Mono) else base
+    BasicTextField(
+        value = value,
+        onValueChange = onChange,
+        enabled = able,
+        minLines = minLines,
+        maxLines = maxLines,
+        textStyle = style,
+        cursorBrush = SolidColor(DsColors.T1),
+        interactionSource = src,
+        modifier = modifier.alpha(dsFade(enabled)).dsFocusRing(focused && able, DsPlanningDimens.AreaShape),
+        decorationBox = { inner ->
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .background(DsColors.Bg2, DsPlanningDimens.AreaShape)
+                    .border(DsDimens.Hairline, DsColors.Line2, DsPlanningDimens.AreaShape)
+                    .padding(DsDimens.Hairline)
+                    .padding(
+                        horizontal = if (panel) DsPlanningDimens.AreaPadPanelH else DsPlanningDimens.AreaPad,
+                        vertical = if (panel) DsPlanningDimens.AreaPadPanelV else DsPlanningDimens.AreaPad,
+                    ),
+            ) {
+                if (value.isEmpty()) Text(placeholder, style = style.copy(color = DsColors.T3))
+                inner()
+            }
+        },
+    )
 }

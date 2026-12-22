@@ -407,7 +407,7 @@ export const TOOLS = [
   // ─── Building factories (any chat or terminal) ───
   {
     name: 'factory_guide',
-    description: 'How to write a Crundi factory (a reusable AI team for large pieces of work: a Director, employees with personas, a flow of steps, decisions, joins, waits): the JSON format, the rules the validator enforces, and shapes that work. Read it before writing or changing a factory.',
+    description: 'How to write a Crundi factory (a reusable AI team for large pieces of work: a Director, employees with personas, a flow of steps, decisions, joins, waits; managers with departments whose Finish reports to their parent or hands on to the next step of their parent\'s branch; each person\'s auto-compact size): the JSON format, the rules the validator enforces, and shapes that work. Read it before writing or changing a factory.',
     inputSchema: { type: 'object', properties: {} },
   },
   {
@@ -427,7 +427,7 @@ export const TOOLS = [
   },
   {
     name: 'factory_save',
-    description: 'Save a factory: a new one (no id), or over an existing one (id, and baseVersion from factory_get to avoid overwriting someone else\'s edits). Saved even with errors, as a draft. Node positions are laid out automatically when left out. Returns the id and validation.',
+    description: 'Save a factory: a new one (no id), or over an existing one (id, and baseVersion from factory_get to avoid overwriting someone else\'s edits). Saved even with errors, as a draft; a person\'s autocompact that is not a whole number from 100000 to 1000000 is refused, and an entry without the field keeps the stored size. Node positions are laid out automatically when left out. Returns the id and validation.',
     inputSchema: { type: 'object', properties: { id: { type: 'string' }, definition: { type: 'object', additionalProperties: true }, baseVersion: { type: 'number' } }, required: ['definition'] },
   },
   {
@@ -462,7 +462,7 @@ export const TOOLS = [
 
   {
     name: 'factory_handoff',
-    description: 'End your step in a Crundi factory run and hand the work on. Call it exactly once when your step is done, then stop. Give a summary, your answers to the decisions your step message lists (answers keyed by decision id), any notes it lists (notes keyed by the id it gives), send (the Director, or a manager: the branches to send out now), finish: true if you are the Director and the whole task is done (or a manager, when the work of its department is done), or escalate with a reason instead of everything else if you cannot do the step. If something is missing or wrong the call fails and says what; fix it and call again.',
+    description: 'End your step in a Crundi factory run and hand the work on. Call it exactly once when your step is done, then stop. Give a summary, your answers to the decisions your step message lists (answers keyed by decision id), any notes it lists (notes keyed by the id it gives), send (the Director, or a manager: the branches to send out now), finish: true if you are the Director and the whole task is done (or a manager, when the work of its department is done: it reports to its parent, or hands on to the next step of its parent\'s branch, as your step message says), or escalate with a reason instead of everything else if you cannot do the step. If something is missing or wrong the call fails and says what; fix it and call again.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -470,7 +470,7 @@ export const TOOLS = [
         answers: { type: 'object', description: 'Decision id -> answer: "yes"/"no", an option id, or a list of option ids for a pick-many ([] for none)', additionalProperties: true },
         notes: { type: 'object', description: 'Note id (as listed in your step) -> text', additionalProperties: { type: 'string' } },
         send: { type: 'array', description: 'The Director or a manager with branches: the branches to send out now, each with what this round is for. They work at the same time; you are woken when each comes back. Leave it out to keep waiting for the ones that are out.', items: { type: 'object', properties: { branch: { type: 'string', description: 'The branch, by name or id' }, message: { type: 'string', description: 'What this round is for' } }, required: ['branch'] } },
-        finish: { type: 'boolean', description: 'The Director: the whole task is done. A manager: its department\'s work is done (it goes back to its own manager). Refused while a branch is out or a return is unread' },
+        finish: { type: 'boolean', description: 'The Director: the whole task is done. A manager: its department\'s work is done (it reports to its parent, or hands on to the next step of its parent\'s branch; sent back to you later, that is your department\'s next round). Refused while a branch is out or a return is unread' },
         escalate: { type: 'string', description: 'Instead of everything else: why you cannot do this step. Your manager picks it up (the nearest one; the Director when there are no departments).' },
         findings: { type: 'array', description: 'Review findings: problems to fix. blocking: must change before approval; otherwise a nit, kept as a follow-up. After your first review a new blocking finding needs a reason.', items: { type: 'object', properties: { text: { type: 'string' }, where: { type: 'string' }, blocking: { type: 'boolean' }, reason: { type: 'string' } }, required: ['text'] } },
         done: { type: 'array', items: { type: 'string' }, description: 'Ids of findings you fixed, e.g. ["F1"]' },

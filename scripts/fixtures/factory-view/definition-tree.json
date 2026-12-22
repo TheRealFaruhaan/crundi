@@ -1,0 +1,126 @@
+{
+  "about": "GET /api/factories/get's new fields for the Finish onward example: the definition's tree (rows of 1.5.3 with no state; sub names the people), the Auto-compact sizes, and each model's window.",
+  "factoryId": "f_finishonward",
+  "tree": [
+    {
+      "id": "dir",
+      "parent": "",
+      "level": 0,
+      "kind": "director",
+      "icon": "crown",
+      "name": "Director",
+      "k": "",
+      "sub": "2 branches, 7 people",
+      "subTone": "",
+      "open": true,
+      "target": {
+        "nodeId": "dir"
+      }
+    },
+    {
+      "id": "dept:weblead",
+      "parent": "dir",
+      "level": 1,
+      "kind": "department",
+      "icon": "crown",
+      "name": "Web shell",
+      "k": "",
+      "sub": "Web lead, 2 branches, 4 people",
+      "subTone": "",
+      "open": true,
+      "target": {
+        "nodeId": "weblead"
+      }
+    },
+    {
+      "id": "mgr:weblead",
+      "parent": "dept:weblead",
+      "level": 2,
+      "kind": "manager",
+      "icon": "crown",
+      "name": "Web lead",
+      "k": "manager",
+      "sub": "",
+      "subTone": "",
+      "open": true,
+      "target": {
+        "nodeId": "weblead"
+      }
+    },
+    {
+      "id": "branch:weblead/shell",
+      "parent": "dept:weblead",
+      "level": 2,
+      "kind": "branch",
+      "icon": "branch",
+      "name": "Shell",
+      "k": "",
+      "sub": "Shell dev, then Web reviewer",
+      "subTone": "",
+      "open": true,
+      "target": {
+        "nodeId": "shelldev"
+      }
+    },
+    {
+      "id": "branch:weblead/panels",
+      "parent": "dept:weblead",
+      "level": 2,
+      "kind": "branch",
+      "icon": "branch",
+      "name": "Panels",
+      "k": "",
+      "sub": "Panel dev",
+      "subTone": "",
+      "open": true,
+      "target": {
+        "nodeId": "paneldev"
+      }
+    },
+    {
+      "id": "after:weblead",
+      "parent": "dept:weblead",
+      "level": 2,
+      "kind": "after",
+      "icon": "flask",
+      "name": "After Finish: Web tester",
+      "k": "",
+      "sub": "Then Approved?, a no sends a new round (max 2)",
+      "subTone": "",
+      "open": true,
+      "target": {
+        "nodeId": "webtester"
+      }
+    },
+    {
+      "id": "branch:dir/design",
+      "parent": "dir",
+      "level": 1,
+      "kind": "branch",
+      "icon": "branch",
+      "name": "Design",
+      "k": "",
+      "sub": "Designer",
+      "subTone": "",
+      "open": true,
+      "target": {
+        "nodeId": "designer"
+      }
+    }
+  ],
+  "autocompactSizes": [
+    200000,
+    300000,
+    400000,
+    600000,
+    800000,
+    1000000
+  ],
+  "modelWindows": {
+    "fable": 1000000,
+    "opus": 1000000,
+    "sonnet": 1000000,
+    "haiku": 1000000,
+    "claude-haiku-4-5-20251001": 200000
+  }
+}

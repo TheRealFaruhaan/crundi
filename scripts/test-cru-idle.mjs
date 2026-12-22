@@ -119,9 +119,10 @@ function level(p, l) { const S = p.V._test.peek(); S.mic = l; S.micShown = l; p.
 {
   const now = Date.now();
   const usage = () => ({ week: { used: 40, resetsAt: new Date(now + 3 * 864e5).toISOString() }, five: { used: 70, resetsAt: new Date(now + 2 * 36e5).toISOString() } });
-  for (const form of ['float', 'phone', 'dock']) {
-    const T = deferredTurns(), p = page({ turn: T.turn, voice: true, ds: true });
-    await openCru(p, { form, usage });
+  // 'alone': floating on a page of Cru's own (the compact page): no top bar, so the bars stay (the owner, 22 Dec).
+  for (const where of ['float', 'phone', 'dock', 'alone']) {
+    const form = where === 'alone' ? 'float' : where, T = deferredTurns(), p = page({ turn: T.turn, voice: true, ds: true });
+    await openCru(p, { form, usage, host: where === 'alone' ? null : p.doc.createElement('div') });
     p.say({ type: 'ready' }); await sleep(5);
     const S = p.V._test.peek();
     await settle(p);
@@ -141,7 +142,7 @@ function level(p, l) { const S = p.V._test.peek(); S.mic = l; S.micShown = l; p.
     ok(S.ov.getAttribute('data-st') === 'listen', form + ': and back to listen');
     const b = S.ov.querySelector('.crv-ubars'), svg = b.querySelector('svg'), html = svg.innerHTML, W = form === 'phone' ? 56 : 64;
     const bars = (html.match(/<g class="crv-ubar" clip-path/g) || []).length, tracks = (html.match(/rx="1\.5" fill="var\(--bg3\)"/g) || []).length, ticks = (html.match(/class="crv-ubar__tick"[^>]*width="1" height="7" fill="var\(--t1\)"/g) || []).length;
-    ok(!b.hidden && bars === 2 && tracks === 12 && ticks === 2 && svg.getAttribute('width') === String(W) && svg.getAttribute('height') === '13', form + ': two bars ' + W + ' wide, 7 + 5 segments, a pace tick each', JSON.stringify({ hidden: b.hidden, bars, tracks, ticks, w: svg.getAttribute('width') }));
+    ok(b.hidden === (where === 'float' || where === 'dock') && bars === 2 && tracks === 12 && ticks === 2 && svg.getAttribute('width') === String(W) && svg.getAttribute('height') === '13', form + ': two bars ' + W + ' wide, 7 + 5 segments, a pace tick each, shown only where the workbench\'s top bar is not (' + where + ')', JSON.stringify({ hidden: b.hidden, bars, tracks, ticks, w: svg.getAttribute('width') }));
     const ys = [...html.matchAll(/<rect x="[^"]+" y="(\d+)" width="[^"]+" height="3" rx="1\.5"\/>/g)].map((m) => Number(m[1]));
     ok(ys.length === 12 && ys.slice(0, 7).every((y) => y === 2) && ys.slice(7).every((y) => y === 8), form + ': the week on top, the five hours 3 under it, 3 high');
     ok(/fill="var\(--t2\)"/.test(html), form + ': the used part drawn in the rings\' fill colour');
@@ -159,6 +160,7 @@ function level(p, l) { const S = p.V._test.peek(); S.mic = l; S.micShown = l; p.
   await openCru(q); q.say({ type: 'ready' }); await sleep(5); await settle(q);
   const S = q.V._test.peek();
   S.ov.querySelector('.crv-chatb').onclick({ stopPropagation() {} }); await sleep(5);
+  for (let i = 0; i < 200 && (S.chat || !q.pending()); i++) await sleep(10); // a busy machine is slower than any fixed wait
   ok(!S.chat && (await q.frames(3)) > 0, 'the voice view again: the field draws its state');
   await settle(q);
   ok(await still(q), 'and stops');

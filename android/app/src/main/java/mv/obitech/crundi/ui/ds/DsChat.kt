@@ -37,12 +37,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
-import kotlinx.coroutines.delay
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,6 +65,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import java.util.Locale
 import mv.obitech.crundi.api.model.ChatIcon
@@ -179,17 +176,17 @@ fun DsSheetSeparator(modifier: Modifier = Modifier) {
  * lined up with the rows' text edge. A figure in it is a span in DsType.Figures.
  */
 @Composable
-fun DsSheetNote(text: AnnotatedString, modifier: Modifier = Modifier) {
+fun DsSheetNote(text: AnnotatedString, modifier: Modifier = Modifier, padH: Dp = DsDimens.SheetRowPadH) {
     Text(
         text,
         style = DsType.Desc,
-        modifier = modifier.fillMaxWidth().padding(PaddingValues(start = DsDimens.SheetRowPadH, end = DsDimens.SheetRowPadH, top = DsDimens.SheetNoteTop, bottom = DsDimens.SheetNoteBottom)),
+        modifier = modifier.fillMaxWidth().padding(PaddingValues(start = padH, end = padH, top = DsDimens.SheetNoteTop, bottom = DsDimens.SheetNoteBottom)),
     )
 }
 
 /** DsSheetNote in plain words. */
 @Composable
-fun DsSheetNote(text: String, modifier: Modifier = Modifier) = DsSheetNote(AnnotatedString(text), modifier)
+fun DsSheetNote(text: String, modifier: Modifier = Modifier, padH: Dp = DsDimens.SheetRowPadH) = DsSheetNote(AnnotatedString(text), modifier, padH)
 
 // ─── Popover dialog ───────────────────────────────────────────────────────
 
@@ -220,9 +217,9 @@ fun DsPopover(
     if (!expanded) return
     if (dsPhone()) {
         // The head action on the title's line, the description straight under the title (F22, F23).
-        DsBottomSheet(onDismiss = onDismiss, modifier = modifier, title = title, description = description, headAction = headAction) {
+        DsBottomSheet(onDismiss = onDismiss, modifier = modifier, title = title, description = description, headAction = headAction, form = true) {
             content()
-            if (note != null) DsSheetNote(note)
+            if (note != null) DsSheetNote(note, padH = DsDimens.S2)
         }
         return
     }
@@ -575,24 +572,15 @@ fun dsWorkTime(ms: Long): String {
 /**
  * The header's timer (build spec 3, D15, 3.7.5): how long the chat has been
  * working, counted from the server's [since] (ms), in mono figures --t2. It
- * ticks once a second, on the second, for as long as it is composed: the
+ * reads the one shared second tick ([rememberDsNow]) for as long as it is composed: the
  * caller draws it only while the chat works and its header shows, so a
  * still screen runs no timer. In pictures (inspection mode) it stands still.
  * [now] is the clock (tests give their own).
  */
 @Composable
 fun DsWorkTimer(since: Long, modifier: Modifier = Modifier, now: () -> Long = System::currentTimeMillis) {
-    var at by remember(since) { mutableLongStateOf(now()) }
-    if (!LocalInspectionMode.current) {
-        LaunchedEffect(since) {
-            while (true) {
-                val n = now()
-                at = n
-                // To the next whole second of the count, so the figures turn over together.
-                delay(1000L - ((n - since).coerceAtLeast(0) % 1000L))
-            }
-        }
-    }
+    // The shared second tick (D10): one loop for every timer on screen, none in pictures.
+    val at = rememberDsNow(true, now)
     Text(dsWorkTime(at - since), style = DsType.Meta.merge(DsType.Figures).copy(color = DsColors.T2), maxLines = 1, softWrap = false, modifier = modifier.testTag(DS_WORK_TIMER))
 }
 

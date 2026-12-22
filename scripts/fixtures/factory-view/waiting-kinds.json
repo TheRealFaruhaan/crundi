@@ -1,0 +1,334 @@
+{
+  "about": "One of each kind of view.waiting the clients must draw, in the order the server sends them (what blocks most first). p9 is not here: it is still with Web lead. A secret's request has canRule false (a secret is answered each time). p10 runs in a folder (cwd, \"In apps/web.\"). own:req_41 is the Director's own request in its chat: answered once, through the same permission action.",
+  "now": 1797806730000,
+  "status": "running",
+  "view": {
+    "short": "r7",
+    "line": "2 waiting on you, Web shell out",
+    "lineTone": "warn",
+    "working": false,
+    "figures": {
+      "elapsedMs": 2460000,
+      "maxMinutes": 240,
+      "handoffs": 2,
+      "maxHandoffs": 100,
+      "costUsd": 3.12,
+      "since": 1797804270000
+    },
+    "tree": [
+      {
+        "id": "dir",
+        "parent": "",
+        "level": 0,
+        "kind": "director",
+        "icon": "crown",
+        "name": "Director",
+        "k": "",
+        "sub": "Waiting for Web shell",
+        "subTone": "",
+        "state": {
+          "dot": "idle",
+          "text": "",
+          "tick": false,
+          "tag": ""
+        },
+        "open": true,
+        "target": {
+          "chatId": "c_dir",
+          "nodeId": "dir"
+        }
+      },
+      {
+        "id": "dept:weblead",
+        "parent": "dir",
+        "level": 1,
+        "kind": "department",
+        "icon": "crown",
+        "name": "Web shell",
+        "k": "",
+        "sub": "2 of 2 out",
+        "subTone": "",
+        "state": {
+          "dot": "parked",
+          "text": "",
+          "tick": false,
+          "tag": ""
+        },
+        "open": true,
+        "target": {
+          "nodeId": "weblead"
+        }
+      },
+      {
+        "id": "mgr:weblead",
+        "parent": "dept:weblead",
+        "level": 2,
+        "kind": "manager",
+        "icon": "crown",
+        "name": "Web lead",
+        "k": "manager",
+        "sub": "Waiting for its branches",
+        "subTone": "",
+        "state": {
+          "dot": "parked",
+          "text": "",
+          "tick": false,
+          "tag": ""
+        },
+        "open": true,
+        "target": {
+          "chatId": "c_weblead",
+          "nodeId": "weblead"
+        }
+      },
+      {
+        "id": "branch:weblead/shell",
+        "parent": "dept:weblead",
+        "level": 2,
+        "kind": "branch",
+        "icon": "branch",
+        "name": "Shell",
+        "k": "round 1",
+        "sub": "Shell dev waits for a permission",
+        "subTone": "warn",
+        "state": {
+          "dot": "warn",
+          "since": 1797806590000,
+          "text": "",
+          "tick": false,
+          "tag": ""
+        },
+        "open": true,
+        "target": {
+          "chatId": "c_shelldev",
+          "nodeId": "shelldev"
+        }
+      },
+      {
+        "id": "branch:weblead/panels",
+        "parent": "dept:weblead",
+        "level": 2,
+        "kind": "branch",
+        "icon": "branch",
+        "name": "Panels",
+        "k": "round 1",
+        "sub": "Panel dev waits for a permission",
+        "subTone": "warn",
+        "state": {
+          "dot": "warn",
+          "since": 1797806590000,
+          "text": "",
+          "tick": false,
+          "tag": ""
+        },
+        "open": true,
+        "target": {
+          "chatId": "c_paneldev",
+          "nodeId": "paneldev"
+        }
+      },
+      {
+        "id": "after:weblead",
+        "parent": "dept:weblead",
+        "level": 2,
+        "kind": "after",
+        "icon": "flask",
+        "name": "After Finish: Web tester",
+        "k": "",
+        "sub": "Then Approved?, a no sends a new round",
+        "subTone": "",
+        "state": {
+          "dot": "parked",
+          "text": "",
+          "tick": false,
+          "tag": "max 2"
+        },
+        "open": true,
+        "target": {
+          "nodeId": "webtester"
+        }
+      },
+      {
+        "id": "branch:dir/design",
+        "parent": "dir",
+        "level": 1,
+        "kind": "branch",
+        "icon": "branch",
+        "name": "Design",
+        "k": "",
+        "sub": "Not sent yet",
+        "subTone": "",
+        "state": {
+          "dot": "parked",
+          "text": "",
+          "tick": false,
+          "tag": ""
+        },
+        "open": true,
+        "target": {
+          "nodeId": "designer"
+        }
+      }
+    ],
+    "out": [
+      {
+        "home": "dir",
+        "branch": "web",
+        "name": "Web",
+        "round": 1,
+        "of": 3,
+        "step": "Web shell",
+        "words": "2 of 2 out",
+        "tone": "",
+        "since": 1797806590000
+      },
+      {
+        "home": "weblead",
+        "branch": "shell",
+        "name": "Shell",
+        "dept": "Web shell",
+        "round": 1,
+        "of": 0,
+        "step": "Shell dev",
+        "words": "Shell dev waits for a permission",
+        "tone": "warn",
+        "since": 1797806590000
+      },
+      {
+        "home": "weblead",
+        "branch": "panels",
+        "name": "Panels",
+        "dept": "Web shell",
+        "round": 1,
+        "of": 0,
+        "step": "Panel dev",
+        "words": "Panel dev waits for a permission",
+        "tone": "warn",
+        "since": 1797806590000
+      }
+    ],
+    "returns": [],
+    "waiting": [
+      {
+        "kind": "permission",
+        "id": "p7",
+        "title": "Allow pnpm build",
+        "mono": "pnpm build",
+        "sub": "Panel dev, Web shell",
+        "head": "Panel dev, in Web shell, wants to run a command",
+        "passedBy": "Web lead",
+        "why": "Passed up by Web lead: I cannot allow commands in this run",
+        "cwd": "",
+        "canRule": true,
+        "rule": "Bash(pnpm build)"
+      },
+      {
+        "kind": "permission",
+        "id": "p8",
+        "title": "Allow the secret \"npm token\"",
+        "mono": "npm publish",
+        "sub": "Shell dev, Web shell",
+        "head": "Shell dev, in Web shell, wants to run a command with the secret \"npm token\"",
+        "passedBy": "",
+        "why": "A secret is answered each time.",
+        "cwd": "",
+        "secret": true,
+        "canRule": false
+      },
+      {
+        "kind": "permission",
+        "id": "p10",
+        "title": "Allow pnpm test",
+        "mono": "pnpm test",
+        "sub": "Panel dev, Web shell",
+        "head": "Panel dev, in Web shell, wants to run a command",
+        "passedBy": "Web lead",
+        "why": "In apps/web. Passed up by Web lead: I cannot allow commands in this run",
+        "cwd": "apps/web",
+        "canRule": true,
+        "rule": "Bash(cd apps/web && pnpm test)"
+      },
+      {
+        "kind": "permission",
+        "id": "own:req_41",
+        "own": true,
+        "title": "Allow git log --oneline -5",
+        "mono": "git log --oneline -5",
+        "sub": "Director",
+        "head": "Director wants to run a command",
+        "passedBy": "",
+        "why": "Its own request, waiting in its chat: answered once.",
+        "cwd": "",
+        "canRule": false
+      },
+      {
+        "kind": "ask",
+        "tokenId": "t4",
+        "nodeId": "owner",
+        "title": "Which goes first in phase 2?",
+        "sub": "Ask me, Design branch",
+        "head": "Owner, in Design, asks you",
+        "why": "The Design branch waits here until you answer.",
+        "branch": {
+          "home": "dir",
+          "id": "design",
+          "name": "Design"
+        },
+        "prompt": "Which goes first in phase 2?\nPhase 1 is nearly in.",
+        "replies": [
+          {
+            "id": "r1",
+            "label": "Web chat, then Android",
+            "hint": ""
+          },
+          {
+            "id": "r2",
+            "label": "Android, then Web chat",
+            "hint": ""
+          },
+          {
+            "id": "r3",
+            "label": "Both at once",
+            "hint": ""
+          }
+        ]
+      },
+      {
+        "kind": "secret",
+        "title": "Unlock \"Play store key\"",
+        "sub": "Its PIN is needed for the run to go on"
+      },
+      {
+        "kind": "cap",
+        "title": "The handoff limit is reached",
+        "sub": "200 handoffs; raise it to carry on"
+      },
+      {
+        "kind": "pc-away",
+        "title": "Faruhaan-PC is away",
+        "sub": "Holds 2 steps; run them here instead"
+      },
+      {
+        "kind": "crash",
+        "title": "The run stopped unexpectedly",
+        "sub": "Web reviewer stopped unexpectedly twice"
+      },
+      {
+        "kind": "finish",
+        "title": "Merge, keep or discard the work",
+        "sub": "The run finished; it waits for your decision"
+      }
+    ],
+    "departments": [
+      {
+        "nodeId": "weblead",
+        "name": "Web shell",
+        "manager": "Web lead",
+        "state": "waiting",
+        "round": 1,
+        "finishedAt": "",
+        "after": null
+      }
+    ]
+  }
+}

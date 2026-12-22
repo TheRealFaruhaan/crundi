@@ -54,6 +54,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -84,6 +85,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import mv.obitech.crundi.ui.components.motionStill
 import mv.obitech.crundi.ui.chats.ChatIcons
@@ -122,6 +124,8 @@ data class WorkbenchUi(
 /** What the workbench itself does, besides each pane's header ([PaneActions]). */
 interface WorkbenchActions : PaneActions {
     fun launch(slotLeafId: String, kind: PaneKind) {}
+    /** An empty pane's chip was picked: it is the one shown (its strip key, SLOT_DROP + leaf id). */
+    fun showSlot(key: String) {}
     fun splitSlot(leafId: String, dir: Mosaic.Dir) {}
     fun removeSlot(leafId: String) {}
     fun resize(splitId: String, sizes: List<Float>) {}
@@ -204,8 +208,9 @@ fun WorkbenchScreen(
     // with everything in it, instead of being built again; a chat was
     // "Opening the chat" all over after every split.
     val movables = remember { HashMap<String, @Composable (PaneView, WorkbenchUi, Int, @Composable (PaneView) -> Unit) -> Unit>() }
-    // The pane last asked for on the phone (a chip, a touch in it, one just added): its chip is the active one.
-    var shown by remember { mutableStateOf<String?>(null) }
+    // The pane last asked for on the phone (a chip, a touch in it, one just added): its chip is the active one. The
+    // workbench opens on the pane in use, the one kept from last time.
+    var shown by remember { mutableStateOf(ui.focused?.takeIf { ui.tree.stripColumn(it) >= 0 }) }
     movables.keys.retainAll(ui.panes.keys)
     // flags: 1 = in use, 2 = full screen, 4 = pinned. The same content goes
     // full screen and back, so nothing in it is built again.
@@ -295,6 +300,12 @@ fun WorkbenchScreen(
             }
         }
     }
+    // All stacked opens at the pane in use too, at once: when the stack is measured (it was not, before the first frame).
+    LaunchedEffect(Unit) {
+        val i = shown?.let { k -> leaves.indexOfFirst { stripKey(it) == k } } ?: -1
+        if (!phone || ui.layout != WbLayout.Stack || i <= 0) return@LaunchedEffect
+        stackScroll.scrollTo(i * snapshotFlow { geom.each }.first { it > 0 })
+    }
     LaunchedEffect(reveal, cols.size) {
         val k = reveal ?: return@LaunchedEffect
         if (k in ui.panes) show(k)
@@ -363,7 +374,7 @@ fun WorkbenchScreen(
                     PhoneStrip(
                         chips = chips,
                         selected = selectedKey?.let { order.indexOf(it) } ?: -1,
-                        onSelect = { i -> order.getOrNull(i)?.let { k -> show(k); ui.panes[k]?.let { v -> actions.focus(v) } } },
+                        onSelect = { i -> order.getOrNull(i)?.let { k -> show(k); ui.panes[k]?.let { v -> actions.focus(v) } ?: actions.showSlot(k) } },
                         onReorder = { k, onto -> actions.reorder(k, onto); shown = k },
                         active = active,
                         end = { DsIconButton("more", "Workbench", { sheet = true }, open = sheet) },
@@ -378,7 +389,7 @@ fun WorkbenchScreen(
                     DsStrip(
                         chips = chips,
                         selected = chosen?.let { order.indexOf(it) } ?: -1,
-                        onSelect = { i -> order.getOrNull(i)?.let { k -> show(k); ui.panes[k]?.let { v -> actions.focus(v) } } },
+                        onSelect = { i -> order.getOrNull(i)?.let { k -> show(k); ui.panes[k]?.let { v -> actions.focus(v) } ?: actions.showSlot(k) } },
                         // The narrow tablet strip is the chips alone (the web's): its panels keep their headers (Issue 5e).
                     )
                 }

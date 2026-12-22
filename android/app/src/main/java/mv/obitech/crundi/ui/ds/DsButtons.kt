@@ -46,6 +46,11 @@ enum class DsButtonVariant {
     Ghost,
     /** The default button with a --bad label: delete, stop. Never a red fill. */
     Danger,
+    /**
+     * Danger with no box (the web's ds-btn--ghost.ds-btn--danger, a run's Stop): the ghost with a --bad label
+     * and icon. Pressed it takes the --bg3 fill and the label stays --bad. Never a red fill.
+     */
+    GhostDanger,
 }
 
 /**
@@ -89,12 +94,13 @@ fun DsButton(
     val fill = when (variant) {
         DsButtonVariant.Primary -> DsColors.T1
         DsButtonVariant.Ghost -> Color.Transparent
+        DsButtonVariant.GhostDanger -> if (down) DsColors.Pressed else Color.Transparent
         DsButtonVariant.Default, DsButtonVariant.Danger -> DsColors.Bg2
     }
     val fg = when (variant) {
         DsButtonVariant.Primary -> DsColors.Bg0
         DsButtonVariant.Ghost -> DsColors.T2
-        DsButtonVariant.Danger -> DsColors.DangerLabel
+        DsButtonVariant.Danger, DsButtonVariant.GhostDanger -> DsColors.DangerLabel
         DsButtonVariant.Default -> DsColors.T1
     }
     val outlined = variant == DsButtonVariant.Default || variant == DsButtonVariant.Danger
@@ -105,7 +111,7 @@ fun DsButton(
             .dsFocusRing(focused && live, DsDimens.ShapeCtl)
             .heightIn(min = side)
             .then(if (bare) Modifier.widthIn(min = side) else Modifier)
-            .background(fill, DsDimens.ShapeCtl)
+            .background(dsColor(fill), DsDimens.ShapeCtl)
             .then(if (outlined) Modifier.border(DsDimens.Hairline, DsColors.Line2, DsDimens.ShapeCtl) else Modifier)
             .clickable(interactionSource = src, indication = null, enabled = live, onClickLabel = hint, role = Role.Button, onClick = dsGuard(live, onClick))
             .then(if (bare) Modifier.semantics { contentDescription = text } else Modifier)
@@ -148,6 +154,7 @@ fun dsGhostLead(small: Boolean = true): Dp = DsDimens.Hairline + if (small) DsDi
  * `mark` is one 8 dot with a --bg0 ring at the button's top end corner (the
  * phone's "…" with agents: live green while any runs, grey when all have
  * finished, O3e); `markLive` pulses it. Both stand still at rest.
+ * `tint` is the glyph's own colour (the canvas's fold toggle in the accent, F244); null is the button's.
  */
 @Composable
 fun DsIconButton(
@@ -165,10 +172,11 @@ fun DsIconButton(
     live: Boolean = false,
     mark: DsDotKind? = null,
     markLive: Boolean = false,
+    tint: Color? = null,
 ) {
     if (mark != null) {
         Box(modifier) {
-            DsIconButton(icon, label, onClick, Modifier, row, on, open, count, enabled, interactionSource, text, live)
+            DsIconButton(icon, label, onClick, Modifier, row, on, open, count, enabled, interactionSource, text, live, tint = tint)
             DsStatusDot(mark, Modifier.align(Alignment.TopEnd).offset(x = DsDimens.DotRailRing, y = -DsDimens.DotRailRing), rail = true, live = markLive)
         }
         return
@@ -179,7 +187,7 @@ fun DsIconButton(
     val able = dsEnabled(enabled)
     val down = pressed && able
     val fill = if (down || open) DsColors.Pressed else Color.Transparent
-    val fg = if (open || on == true) DsColors.T1 else DsColors.T3
+    val fg = tint ?: if (open || on == true) DsColors.T1 else DsColors.T3
     val side = if (row) DsDimens.IbRow else DsDimens.HSm
     val act = if (on != null) {
         Modifier.toggleable(value = on, interactionSource = src, indication = null, enabled = able, role = Role.Button, onValueChange = { if (able) onClick() })

@@ -4,12 +4,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import mv.obitech.crundi.api.model.FactoryDetail
-import mv.obitech.crundi.api.model.FactoryValidation
 import mv.obitech.crundi.api.model.RunPrecheck
 import mv.obitech.crundi.ui.planning.*
 import mv.obitech.crundi.ui.planning.FactoryGraph
@@ -22,7 +21,6 @@ import mv.obitech.crundi.ui.planning.MindMapScreen
 import mv.obitech.crundi.ui.planning.NoteEditor
 import mv.obitech.crundi.ui.planning.NotePageScreen
 import mv.obitech.crundi.ui.planning.NotesListScreen
-import mv.obitech.crundi.ui.planning.TaskEditorCard
 import mv.obitech.crundi.ui.planning.WithProject
 import mv.obitech.crundi.ui.shell.Area
 import mv.obitech.crundi.ui.shell.ShellCallbacks
@@ -49,8 +47,10 @@ class PlanningScreens : ScreenshotTest() {
     @Test fun kanbanError() = shoot("kanban-error") { KanbanScreen(Load.Failed("Could not reach dev.faruhaan.com."), KanbanView.Board, {}) }
     @Test fun kanbanEdit() = shoot("kanban-edit-task") {
         KanbanScreen(Load.Ready(board), KanbanView.Board, {})
-        Box(Modifier.fillMaxSize().background(CrundiColors.Scrim), contentAlignment = Alignment.Center) {
-            TaskEditorCard("Edit task", board.statuses, "in_progress", board.tasks[0].title, board.tasks[0].description, "Save", withDescription = true, onDismiss = {}) { _, _, _ -> }
+        Box(Modifier.fillMaxSize().background(mv.obitech.crundi.ui.theme.DsColors.Scrim), contentAlignment = Alignment.BottomCenter) {
+            mv.obitech.crundi.ui.ds.DsSheetSurface(Modifier.fillMaxWidth(), title = "Edit task", form = true) {
+                KanbanTaskForm(board.statuses, "in_progress", board.tasks[0].title, board.tasks[0].description, confirm = "Save", onCancel = {}) { _, _, _ -> }
+            }
         }
     }
     @Test fun kanbanNoProject() = shoot("kanban-no-project", services = FakeServices.default(FakeServices.shellData.copy(currentProject = null))) {
@@ -113,22 +113,13 @@ class PlanningScreens : ScreenshotTest() {
     @Test fun factoriesTriggers() = shoot("factories-triggers") { FactoriesScreen(fdata, FactoriesTab.Triggers, {}, "crundi") }
     @Test fun factoriesCleanup() = shoot("factories-cleanup") { FactoriesScreen(fdata, FactoriesTab.Cleanup, {}, "crundi") }
     @Test fun factoriesRunsEmpty() = shoot("factories-runs-empty") { FactoriesScreen(fdata.copy(runs = Load.Ready(emptyList())), FactoriesTab.Runs, {}, "crundi") }
-    @Test fun factoryDetail() = shoot("factories-factory") { FactoryDetailScreen(Load.Ready(FactoryDetail(PlanningFakes.factory, FactoryValidation()))) }
-    // A factory from before the rename: the stored "Manager" reads Director on its page too.
-    @Test fun factoryDetailOld() = shoot("factories-factory-old") {
-        val f = PlanningFakes.factory
-        FactoryDetailScreen(Load.Ready(FactoryDetail(f.copy(
-            name = "Old team",
-            roster = f.roster.map { if (it.id == "manager") it.copy(name = "Manager", persona = "You are the Manager of this factory. You own the task from start to finish.") else it },
-            nodes = f.nodes.map { if (it.type == "manager" && it.employeeId.isNullOrEmpty()) it.copy(label = "Manager: next card") else it },
-        ), FactoryValidation())))
-    }
+    // A factory's own page is the editor's read view (FactoryEditorScreens: factories-factory-390, -old-390, -issues-390).
     @Test fun factoryRun() = shoot("factories-run") { FactoryRunScreen(Load.Ready(PlanningFakes.run)) }
     @Test fun factoryRunAsk() = shoot("factories-run-ask") { FactoryRunScreen(Load.Ready(PlanningFakes.runAsk)) }
     @Test fun factoryRunStep() = shoot("factories-run-step") { FactoryRunScreen(Load.Ready(PlanningFakes.run), initialSelected = "n_api") }
-    @Test fun factoryRunTimeline() = shoot("factories-run-timeline") { FactoryRunScreen(Load.Ready(PlanningFakes.run), initialTab = RunTab.Timeline) }
+    @Test fun factoryRunTimeline() = shoot("factories-run-timeline") { FactoryRunScreen(Load.Ready(PlanningFakes.run), initialMode = mv.obitech.crundi.ui.planning.RunMode.Detail) }
     @Test fun factoryRunBranches() = shoot("factories-run-branches") { FactoryRunScreen(Load.Ready(PlanningFakes.runBranched)) }
-    @Test fun factoryRunBranchesTimeline() = shoot("factories-run-branches-timeline") { FactoryRunScreen(Load.Ready(PlanningFakes.runBranched), initialTab = RunTab.Timeline) }
+    @Test fun factoryRunBranchesTimeline() = shoot("factories-run-branches-timeline") { FactoryRunScreen(Load.Ready(PlanningFakes.runBranched), initialMode = mv.obitech.crundi.ui.planning.RunMode.Detail) }
     // Zoomed out, so the department's frame and its title are in the picture.
     @Test fun factoryGraphFrames() = shoot("factories-graph-frames") { FactoryGraph(PlanningFakes.runBranched.snapshot!!, PlanningFakes.runBranched, null, {}, overview = true) }
     // Three levels: the Backend chief's department inside the Mobile lead's.
@@ -153,8 +144,8 @@ class PlanningScreens : ScreenshotTest() {
         under()
         Box(Modifier.fillMaxSize().background(CrundiColors.Scrim)) { SheetCard(title, {}, Modifier.align(Alignment.BottomCenter), subtitle, content = body) }
     }
-    @Test fun kanbanTaskMenu() = sheet("kanban-task-menu", board.tasks[0].title, "In Progress", { KanbanScreen(Load.Ready(board), KanbanView.Board, {}) }) {
-        TaskMenuItems(board.tasks[0], board.statuses, KanbanCallbacks(), {}, {}, {})
+    @Test fun kanbanTaskMenu() = sheet("kanban-task-menu", board.tasks[0].title, "In progress", { KanbanScreen(Load.Ready(board), KanbanView.Board, {}) }) {
+        KanbanCardSheetRows(KanbanCtx(board, KanbanMedia(), KanbanUi(), KanbanCallbacks(), null, {}, true, true) {}, board.tasks[0])
     }
     @Test fun mindmapDetails() = sheet("mindmap-idea", mm.nodes[0].text, under = { MindMapScreen(Load.Ready(mm), projects, "crundi") }) {
         IdeaDetails(mm, mm.nodes[0], MindMapCallbacks(), {}, mutableStateListOf())

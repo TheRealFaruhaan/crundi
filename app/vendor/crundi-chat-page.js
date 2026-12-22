@@ -400,6 +400,11 @@
     });
     // A secret request the moment it is raised, not at the next look.
     es.addEventListener('secret-requests', function () { loadAsks(); });
+    // The Director's run changed (a PIN, a limit, a crash, the result, a PC away): its cards again (3.9).
+    es.addEventListener('factoryRun', function (e) {
+      if (!factoryRunId) return;
+      try { var d = JSON.parse(e.data); if (d && d.id === factoryRunId) loadFactoryCards(); } catch (x) { /* a malformed frame must not stop the stream */ }
+    });
     // This chat's pre-authorised secrets, the moment they change.
     es.addEventListener('chat-secrets', function (e) { try { if (CS) CS.handleEvent(JSON.parse(e.data)); } catch (x) { /* a malformed frame must not stop the stream */ } });
     // "Bring changes back", should the socket be away while it runs.
@@ -649,6 +654,8 @@
   // Where a wait points (3.2.6): the Background commands list here; the limits and the PCs are the main page's.
   function waitOpen(w) {
     if (!w) return;
+    // A factory's Director (D4): its run waits on the person; the card is on this page, else in the run's view.
+    if (w.kind === 'factory') { if (!showFactoryCard(w.target)) openMain('/#factory-run=' + encodeURIComponent((w.target && w.target.runId) || factoryRunId)); return; }
     if (w.kind === 'task' && view && view.openAgents) { var b = $('cp-ag-task'); view.openAgents('task', b && b.offsetParent !== null ? b : null); return; }
     if (w.kind === 'limit' || w.kind === 'pc') openMain('/');
   }
@@ -816,6 +823,11 @@
           fb.hidden = false;
           fb.onclick = function () { openMain('/#factory-run=' + encodeURIComponent(runId)); };
         }
+        // The Director's chat: what its run waits on the person for, as cards under the band (3.9).
+        if (msg.session && msg.session.factory && msg.session.factory.role === 'manager' && msg.session.factory.runId) {
+          factoryRunId = msg.session.factory.runId;
+          loadFactoryCards();
+        }
         if (msg.session) {
           meta.factory = !!(msg.session.factory && msg.session.factory.runId);
           // A factory's manager (its Director) is never put away, as on the workbench.
@@ -954,6 +966,97 @@
     box.addEventListener('blur', function () { finish(true); });
     setTimeout(function () { try { box.focus(); box.select(); } catch (e) { /* not focusable yet */ } }, 30);
   }
+
+  // ─── A factory's cards (docs/build/redesign-7a.md 3.9) ───
+  // The Director's chat shows what its run waits on the person for (view.waiting: permissions that reached the
+  // top, Ask me, a secret's PIN, a cap, a crash, the finished run's decision, a PC away) as the run view's cards,
+  // drawn by crundi-factory-cards.js (CrundiFactoryCards.render), answered from here. Asked again when the chat's
+  // waitingOn changes (the server pokes it when the run's does), when the page comes back, and after an answer;
+  // never on a timer. An older server (no 'factory-run-view') or a page without the cards keeps the band alone.
+  // The cards sit in the chat's band (opts.band): between the transcript and the wait line, as in the run view's
+  // docked chat (3.4.4), never over the transcript.
+  var factoryRunId = '', fcLoading = null, fcAgain = false, fcBand = null, fcRun = null, fcWaiting = [];
+  function factoryHost() { return fcBand; }
+  function factoryBand(el) {
+    fcBand = el;
+    paintFactoryCards(fcWaiting);
+    return function () { if (fcBand === el) fcBand = null; };
+  }
+  function loadFactoryCards() {
+    if (!factoryRunId || !window.CrundiFactoryCards) return;
+    if (/[?&]in=graph(&|$)/.test(location.search)) return;   // inside the live graph: its own cards are right there
+    if (caps && !can('factory-run-view')) { fcWaiting = []; paintFactoryCards(fcWaiting); return; }
+    if (fcLoading) { fcAgain = true; return; }
+    fcLoading = apiFetch('/api/factory-runs/get?id=' + encodeURIComponent(factoryRunId))
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        fcRun = d && d.run ? d.run : fcRun;
+        // A request of the Director's own (own: true) is this chat's own permission prompt, already in the transcript: not a second card.
+        fcWaiting = (d && d.run && d.run.view ? (d.run.view.waiting || []) : []).filter(function (w) { return !(w && w.own); });
+        paintFactoryCards(fcWaiting);
+      })
+      .catch(function () { /* kept as drawn; the next change asks again */ })
+      .then(function () { fcLoading = null; if (fcAgain) { fcAgain = false; loadFactoryCards(); } });
+  }
+  function paintFactoryCards(waiting) {
+    var host = factoryHost();
+    if (!host || !window.CrundiFactoryCards) return;
+    var n = window.CrundiFactoryCards.render(host, waiting || [], { onAnswer: answerFactory, onOpen: function () { openMain('/#factory-run=' + encodeURIComponent(factoryRunId)); } });
+    host.hidden = !n;
+  }
+  function runPost(body) {
+    return apiFetch('/api/factory-runs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function (r) {
+        if (r.status === 400 || r.status === 404 || r.status === 501) return r.json().then(function (d) { return d && d.error && /Unknown factory run action/.test(d.error) ? { ok: false, error: 'This server does not support it' } : (d || { ok: false, error: 'This server does not support it' }); });
+        return r.json();
+      })
+      .then(function (d) { loadFactoryCards(); return d || { ok: false }; }, function () { return { ok: false, error: 'Crundi could not be reached' }; });
+  }
+  // The same answers as the run view's bench (crundi-factory-bench.js answer()), in the same words: this page is
+  // the Director's chat, so what the bench opens this chat for (the PIN's request, the result card) is shown here.
+  var moveAsked = '';
+  function answerFactory(item, ans) {
+    var id = factoryRunId;
+    ans = ans || {};
+    if (item.kind === 'permission') {
+      if (caps && !can('factory-person-permission')) return { ok: false, error: 'This server does not support answering it here: the Director answers it in its chat' };
+      var pb = { action: 'permission', runId: id, id: item.id, allow: !!ans.allow, scope: ans.scope === 'run' ? 'run' : 'once' };
+      if (ans.note) pb.note = ans.note;
+      return runPost(pb);
+    }
+    if (item.kind === 'ask') {
+      var ab = { action: 'ask', id: id, tokenId: item.tokenId };
+      if (ans.skip) ab.skip = true;
+      else if (ans.other) ab.other = ans.other;
+      else { ab.replyId = ans.replyId; ab.note = ans.note || ''; }
+      return runPost(ab);
+    }
+    var a = ans.action;
+    if (a === 'carry-on') return runPost({ action: 'resume', id: id });
+    if (a === 'recover') return runPost({ action: 'recover', id: id, note: '' });
+    if (a === 'move') {
+      var away = ((fcRun && fcRun.pcsAway) || []).filter(function (x) { return x && x.overdue !== false; })[0] || {};
+      var who = (away.employees || []).join(', ') || 'Its people';
+      // No browser dialog here (a web view in an app does not show one): the first press asks, the second moves.
+      var mk = id + '|' + (away.workerId || '');
+      if (moveAsked !== mk) { moveAsked = mk; return { ok: false, error: 'Move ' + who + ' from ' + (away.worker || 'the PC') + ' to this server? Their steps start again here from the run’s worktree; work on the PC since their last handoff does not come back. Press Move to this server again to move them.' }; }
+      moveAsked = '';
+      return runPost({ action: 'moveToServer', id: id, worker: away.workerId || '' });
+    }
+    // Unlock: the PIN is asked in this chat (its secret request); Open the result: its card in this chat.
+    if (a === 'unlock') { loadAsks(); return { ok: true }; }
+    if (a === 'open' && fcRun && fcRun.resultEntry && view && view.scrollToEntry && view.scrollToEntry(fcRun.resultEntry)) return { ok: true };
+    openMain('/#factory-run=' + encodeURIComponent(id));
+    return { ok: true };
+  }
+  // The waiting line pressed: bring its card into view. False when it is not on this page.
+  function showFactoryCard(target) {
+    var host = factoryHost();
+    if (!host || host.hidden || !target) return false;
+    host.scrollIntoView({ block: 'nearest' });
+    return true;
+  }
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && factoryRunId) loadFactoryCards(); });
 
   // ─── What the server can do ───
   // Asked once: 'chat-aside' (Ask on the side). An older server, or one
@@ -1518,6 +1621,7 @@
     pk.peek = on;
     $('cp-body').classList.toggle('is-peek', on);
     pk.view.applyHistory(pkSnap(on ? 'running' : 'parked'));
+    if (on && pk.view.toPlace) pk.view.toPlace();
     pkDraw();
     // O7: Peek and Hide move focus to the composer and back to Peek; after a pointer, with no ring.
     var quiet = Date.now() - pointerAt < 800;
@@ -1652,6 +1756,13 @@
   }
   // The chat body's options, live or parked: while the card shows (pk) its requests go through peekFetch, nothing
   // goes to the socket, and what it reports does not move the header.
+  function chatPlaceOpt() {
+    var store = null;
+    try { store = window.sessionStorage; } catch (e) { return null; }
+    var keep = window.CrundiChat.place(sid, store);
+    var shut = function () { return !!(pk && !pk.peek); };
+    return { get: function () { return shut() ? null : keep.get(); }, set: function (at) { if (!shut()) keep.set(at); } };
+  }
   function chatOpts() {
     var live = function (fn) { return function () { if (!pk) return fn.apply(null, arguments); }; };
     return {
@@ -1659,6 +1770,10 @@
       project: meta.project,
       // The chat is the page here: the full-screen log (--bg0, a centred column).
       full: true,
+      // Where the reader stopped, for a reload of this page (this tab's own storage, so a chat opened anew, from its
+      // bubble or a notification, still opens at its newest message). A parked chat behind its card neither reads
+      // nor writes it; Peek does.
+      place: chatPlaceOpt(),
       apiFetch: function (path, init) { return pk ? peekFetch(path, init) : apiFetch(path, init); },
       apiUpload: function () { return apiUpload.apply(null, arguments); },
       // For the voice input's own socket (/api/voice/listen); in Peek what is said goes out as a message, which resumes the chat first.
@@ -1675,8 +1790,13 @@
         if (x.state !== meta.state && !meta.exited) { meta.state = x.state; paintHead(); } else paintClock();
       }),
       // What the chat waits on (from the server, never guessed): the header's state follows it, drawn when it changes.
-      onWaiting: live(function (w) { var was = meta.waiting ? JSON.stringify(meta.waiting) : ''; meta.waiting = w || null; if (was !== (meta.waiting ? JSON.stringify(meta.waiting) : '')) paintHead(); }),
+      onWaiting: live(function (w) {
+        var was = meta.waiting ? JSON.stringify(meta.waiting) : ''; meta.waiting = w || null;
+        if (was !== (meta.waiting ? JSON.stringify(meta.waiting) : '')) { paintHead(); if (factoryRunId) loadFactoryCards(); }
+      }),
       onWaitingOpen: live(waitOpen),
+      // The factory's cards, between the transcript and the wait line (3.9): drawn only for a Director's chat.
+      band: factoryBand,
       openAside: live(function () { openAside(); }),
       onChatMeta: live(function (patch) {
         if (!patch) return;

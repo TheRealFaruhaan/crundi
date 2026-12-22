@@ -71,6 +71,8 @@ const FILES = [
     /folds by the panel\\'s width/, /the panel\\'s menu/, /chip per open panel/, /its panel is alone/, /its panel\\'s "…"/, /that panel/,
     /a working panel\\'s timer/, /in a panel header/, /fading to the panel/, /A widget in the workbench is a panel like any other/,
     /about a panel/, /The panel behind the sheet/, /the panel\\'s sheet/, /label: 'Panel'/,
+    // Phase 7a: the Factory bench panel's view switch and the run's side panel (a workbench panel, never a widget).
+    /Factory panel view/, /in the side panel\)/, /Note \(the side panel\\'s\)/,
   ] },
   { file: 'src/chat-page.js', mode: 'strings', workbench: true, allow: [] },
   // What's new (phase 2's tour): every pane's header, the phone's panels, the jump list, the chat panel step.

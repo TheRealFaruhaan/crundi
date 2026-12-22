@@ -251,7 +251,7 @@ fun MindMapScreen(
             is Load.Failed -> ErrorState(map.message, onRetry = cb.onRetry)
             is Load.Ready -> if (map.value.nodes.isEmpty() && !drafting) EmptyState(
                 "mindmap", "No ideas yet",
-                body = "Add one, or use “Brainstorm in the Mind map” on a Kanban card to extend a task here.",
+                body = "Add one, or use “Brainstorm in the Mind map” on a Kanban card to extend a task here",
                 action = "Add idea", onAction = { startDraft(null) },
             ) else MindCanvas(
                 map.value, filter.trim(), hidden, collapsed, selected,
@@ -690,7 +690,7 @@ internal fun IdeaDetails(m: MindMap, n: MindNode, cb: MindMapCallbacks, go: (Min
             Box(Modifier.padding(top = 7.dp, end = 10.dp).size(6.dp).clip(CircleShape).background(CrundiColors.Accent))
             Text(note, style = CrundiType.Body)
         }
-    } else Text("No notes yet.", style = CrundiType.Small.copy(color = CrundiColors.TextMuted))
+    } else Text("No notes yet", style = CrundiType.Small.copy(color = CrundiColors.TextMuted))
     val kids = m.children(n.id).size
     Text(
         listOfNotNull(if (kids > 0) "$kids idea${if (kids == 1) "" else "s"} under it" else null, ago(n.updatedAt).takeIf { it.isNotEmpty() }?.let { "edited $it" }).joinToString(" · "),
@@ -738,7 +738,7 @@ internal fun LinkPicker(m: MindMap, n: MindNode, projects: List<String>, current
     var project by remember { mutableStateOf(inherited ?: n.effectiveProject ?: current ?: projects.firstOrNull() ?: "") }
     var q by remember { mutableStateOf("") }
     LaunchedEffect(project) { if (project.isNotEmpty()) cb.onNeedBoard(project) }
-    if (inherited != null) Text("Scoped to “$inherited” (inherited from the idea above): only tasks in this project can be linked.", style = CrundiType.Small)
+    if (inherited != null) Text("Scoped to “$inherited” (inherited from the idea above): only tasks in this project can be linked", style = CrundiType.Small)
     else {
         FieldLabel("Project")
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -762,7 +762,7 @@ internal fun LinkPicker(m: MindMap, n: MindNode, projects: List<String>, current
                 MenuRow("${t.title}  [${kanbanTitle(t.status)}]", "kanban", { cb.onLink(n, project, t.id, null); close() })
                 for (d in todos) Box(Modifier.padding(start = 24.dp)) { MenuRow(d.text, if (d.done) "check" else "circle", { cb.onLink(n, project, t.id, d.id); close() }) }
             }
-            if (!any) Text("No matching tasks or subtasks.", style = CrundiType.Small.copy(color = CrundiColors.TextMuted))
+            if (!any) Text("No matching tasks or subtasks", style = CrundiType.Small.copy(color = CrundiColors.TextMuted))
         }
     }
 }

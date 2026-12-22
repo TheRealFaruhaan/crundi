@@ -3026,7 +3026,8 @@
    * The chat view's usage in the header: the rings straightened (CrundiDS.cruRings' own segments, gaps, colours and
    * pace tick, degrees laid along the width). Two bars, 64 wide (56 on the phone), 3 high, radius 1.5, 3 apart, the
    * week on top; a tick 1 wide and 7 high in --t1, centred on its bar. Hidden without a usage sample, as the rings'
-   * meaning is. Drawn only when what it shows changes.
+   * meaning is, and hidden docked or floating in the workbench (the page gives a host), whose top bar has the meters (the owner, 22 Dec).
+   * Drawn only when what it shows changes.
    */
   var barSeq = 0;
   function barsSvg(r, W) {
@@ -3049,7 +3050,7 @@
   function drawBars(r, has) {
     var b = S.ov.querySelector('.crv-ubars'), svg = b && b.querySelector('svg');
     if (!svg) return;
-    b.hidden = !has;
+    b.hidden = !has || (S.form !== 'phone' && !!S.host);
     var W = S.form === 'phone' ? 56 : 64, key = W + '|' + JSON.stringify([r.week, r.five]);
     S.barsForm = S.form;
     if (b.title !== r.label) { b.title = r.label; b.setAttribute('aria-label', r.label); }

@@ -2676,6 +2676,8 @@
     list: function () { return widgets.slice(); },
     /** Ids of the widgets that are workbench panes right now. */
     cellIds: function () { return widgets.filter(function (w) { return placeOf(w) === 'cell'; }).map(function (w) { return w.id; }); },
+    /** This project's list has been read (until then its panes are not known, which is not the same as having none). */
+    known: function () { return cellSig !== null && !listErr; },
     get: byId,
     handleEvent: handleEvent,
     cellHeadHtml: cellHeadHtml,

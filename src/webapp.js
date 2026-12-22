@@ -41,7 +41,9 @@ import { globalPrompt, clampLayer, MAX_LAYER } from './system-prompt.js';
 import { claimedSessionIds } from './claude-sessions.js';
 import * as kanban from './kanban-store.js';
 import * as factoryStore from './factory-store.js';
-import { validateFactory } from './factory-model.js';
+import { validateFactory, normalizeFactory } from './factory-model.js';
+import { definitionTree, cardRun } from './factory-view.js';
+import { dryRunStep } from './factory-dryrun.js';
 import { createFactoryRunner, claudeUiAgents, factoryLiveCard, UNFINISHED as FACTORY_UNFINISHED } from './factory-runner.js';
 import { authoriseSecretUse } from './factory-secrets.js';
 import { createChatSecretVault, grantChatSecrets, preauthorisedAsk, parseDuration, PREAUTH_PRESETS } from './chat-secrets.js';
@@ -150,7 +152,7 @@ import { createHomepoolService, HOMEPOOL_MCP_TOOLS } from './homepool-service.js
 import { createWorkersService } from './workers.js';
 import { chatDefaults, normalAutocompact, AUTOCOMPACT_SIZES } from './chat-defaults.js';
 import { readAutocompact, writeAutocompact, savedFor, sourceFor, envWindow, ENV_WINDOW } from './claude-settings.js';
-import { modelStore, nameOf as modelNameOf } from './chat-models.js';
+import { modelStore, nameOf as modelNameOf, windowOf } from './chat-models.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -1260,6 +1262,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
 
   // ─── Factories: runs of a workflow template (factory-runner.js) ───
   const lastFactoryStatus = new Map();
+  const lastCardRun = new Map();
   // Created here because it needs the chat manager, notifications and the
   // event stream. Runs still going when Crundi stopped come back 'crashed'.
   const factoryRunner = claudeUi ? createFactoryRunner({
@@ -1307,10 +1310,21 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     onChange: (run) => {
       try { broadcastSSE('factoryRun', { id: run.id, project: run.project, status: run.status }); } catch { /* not up yet */ }
       try { tellPhonesFactory(run); } catch { /* the phone is a nicety */ }
+      // The Director chat's waitingOn follows what the run waits on the person for (D4).
+      try { if (run && run.managerChatId && claudeUi && claudeUi.factoryWaitsChanged) claudeUi.factoryWaitsChanged(run.managerChatId); } catch { /* a view */ }
       // Status changes reach the project badges through the state push.
       if (run && lastFactoryStatus.get(run.id) !== run.status + '|' + run.waitingOn) {
         lastFactoryStatus.set(run.id, run.status + '|' + run.waitingOn);
         try { setTimeout(broadcastState, 50); } catch { /* not up yet */ }
+      }
+      // A card's run line (capability 'kanban-card-run'): its board hears of a change to it.
+      if (run && run.trigger && run.trigger.cardId) {
+        const c = cardRun(run);
+        const key = c.status + '|' + c.line + '|' + c.tone;
+        if (lastCardRun.get(run.id) !== key) {
+          lastCardRun.set(run.id, key);
+          try { broadcastKanban(run.project); } catch { /* not up yet */ }
+        }
       }
     },
   }) : null;
@@ -2279,8 +2293,11 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     };
   }
 
+  // On the way down every chat and terminal is closed (they come back parked). An open page must not be told of a
+  // workbench emptying: it would take each panel out of its layout, and lose where it was and the sizes.
+  let goingDown = false;
   function broadcastState() {
-    if (!sseClients.size) return;
+    if (goingDown || !sseClients.size) return;
     // Built once for the owner, then narrowed per collaborator. Memoised by id
     // so ten tabs of the same collaborator cost one filter, not ten.
     const full = buildState();
@@ -2591,6 +2608,21 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
    * Claude (via kanban_list) can see a task's brainstorming nodes. The reverse
    * direction (a node's linked task details) is already on each mindmap node.
    */
+  /**
+   * A card whose kanban trigger started a run carries that run (the newest):
+   * { id, short, status, line, tone } (capability 'kanban-card-run', O3).
+   * Cards without one carry no run field.
+   */
+  function withCardRuns(alias, board) {
+    if (!factoryRunner) return board;
+    // Only the runs a card started, the newest per card, have their view worked out.
+    let newest;
+    try { newest = factoryRunner.cardRuns({ project: alias }); } catch { return board; }
+    if (!newest.size) return board;
+    for (const t of board.tasks || []) { const r = newest.get(t.id); if (r) t.run = cardRun(r); }
+    return board;
+  }
+
   function enrichBoardWithMindmap(alias, board) {
     const tag = (t) => { t.mindmapNodes = mindmap.getNodesForTask(alias, t.id); };
     (board.tasks || []).forEach(tag);
@@ -5383,7 +5415,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       const project = url.searchParams.get('project');
       if (!project) return json(res, { ok: false, error: 'project is required' }, 400);
       const includeDeleted = url.searchParams.get('includeDeleted') === '1';
-      return json(res, { ok: true, board: enrichBoardWithMindmap(project, kanban.getBoard(project, { includeDeleted })) });
+      return json(res, { ok: true, board: withCardRuns(project, enrichBoardWithMindmap(project, kanban.getBoard(project, { includeDeleted }))) });
     }
 
     if (path === '/api/kanban' && req.method === 'POST') {
@@ -5426,16 +5458,41 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       // And the worker PCs, so a "Runs on" naming none of them is flagged.
       let knownWorkers = null;
       try { knownWorkers = workers.list().workers.map(w => ({ id: w.id, name: w.name })); } catch { knownWorkers = null; }
-      return json(res, { ok: true, factory: r.factory, validation: validateFactory(r.factory, { skills: known, knownWorkers }) });
+      // Phase 7a (capability 'factory-run-view', 1.5.1): the Auto-compact sizes
+      // the editor offers and each named model's window, so a client caps the
+      // list per person without a table of its own; and the definition's tree
+      // (1.5.3, factory-view.js), for the phone's read view and the Team tree.
+      const modelWindows = {};
+      try {
+        const ml = claudeUi && claudeUi.modelsList ? claudeUi.modelsList() : modelStore(config.dataDir).list();
+        for (const m of (ml.models || [])) { const w = m.window || windowOf(m.full) || windowOf(m.id); if (w) modelWindows[m.id] = w; }
+      } catch { /* no model list: the roster's own below */ }
+      for (const p of (r.factory.roster || [])) { if (p.model && !(p.model in modelWindows)) { const w = windowOf(p.model); if (w) modelWindows[p.model] = w; } }
+      let tree;
+      try { tree = definitionTree(normalizeFactory(r.factory)); } catch { tree = undefined; }
+      return json(res, { ok: true, factory: r.factory, validation: validateFactory(r.factory, { skills: known, knownWorkers, models: { windowOf, nameOf: (m) => modelNameOf(m) } }), autocompactSizes: [...AUTOCOMPACT_SIZES], modelWindows, ...(tree ? { tree } : {}) });
     }
     if (path === '/api/factories/export' && req.method === 'GET') {
       return json(res, factoryStore.exportFactory(url.searchParams.get('id')));
+    }
+    // One pure step of the engine for the Dry run (capability 'factory-dry-run',
+    // docs/build/redesign-7a.md 2.3.4): { definition, state?, log?, action } → { state, log, needs }.
+    // No run, no disk, no chat (src/factory-dryrun.js).
+    if (path === '/api/factories/dry-run' && req.method === 'POST') {
+      let body;
+      try { body = JSON.parse(await readBody(req)); } catch { return json(res, { ok: false, error: 'The request is not JSON' }, 400); }
+      const r = dryRunStep({ definition: body.definition, state: body.state || null, log: body.log || [], action: body.action || {} });
+      return json(res, r, r.ok ? 200 : 400);
     }
     if (path === '/api/factories' && req.method === 'POST') {
       const body = JSON.parse(await readBody(req));
       let result;
       switch (body.action) {
         case 'create': result = factoryStore.createFactory({ name: body.name, definition: body.definition }); break;
+        // A roster entry's autocompact (capability 'factory-autocompact'): a size
+        // from 100000 to 1000000 sets it, "auto" clears it, anything else is
+        // refused with the reason; an entry with no autocompact key keeps the
+        // stored size (an older client does not know the field).
         case 'save': result = factoryStore.saveFactory(body.id, body.definition, { baseVersion: body.baseVersion }); break;
         case 'duplicate': result = factoryStore.duplicateFactory(body.id, { name: body.name }); break;
         case 'delete': result = factoryStore.deleteFactory(body.id); break;
@@ -5544,6 +5601,11 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         case 'runLimits': result = await factoryRunner.setRunLimits(body.id, { edges: body.edges || null, maxMinutes: body.maxMinutes, maxHandoffs: body.maxHandoffs }); break;
         // A PC holding steps stayed away: run them here instead (the run's Details).
         case 'moveToServer': result = await factoryRunner.moveToServer(body.id, { worker: String(body.worker || '') }); break;
+        // Capability 'factory-person-permission' (O11): the person decides a request that went up
+        // to the Director: { id, runId, allow, scope: 'once' | 'run', note? }. Refused with the
+        // reason when it is no longer waiting or was not sent to the top.
+        // The person decides a request that reached the top (O11): { runId, id, allow: true | false, scope, note? }.
+        case 'permission': result = await factoryRunner.personDecides(String(body.runId || ''), String(body.id || ''), body.allow === true, body.scope === 'run' ? 'run' : 'once', String(body.note || '')); break;
         case 'endWait': result = await factoryRunner.endWait(body.id, body.tokenId, { outcome: body.outcome, note: body.note || '' }); break;
         case 'managerMode': result = await factoryRunner.setManagerMode(body.id, body.mode); break;
         case 'teamMode': result = await factoryRunner.setTeamMode(body.id, body.mode); break;
@@ -10129,7 +10191,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     },
 
     /** Write down every open pane now, so a restart brings them back parked. */
-    savePanes() { try { panes.snapshot(); } catch { /* best effort on the way down */ } },
+    savePanes() { goingDown = true; try { panes.snapshot(); } catch { /* best effort on the way down */ } },
     stop() {
       try { widgetApi.stop(); } catch { /* shutting down anyway */ }
       panes.stop();

@@ -123,13 +123,32 @@ class SchedulesApi internal constructor(private val rpc: Rpc) {
 
 /** Factories: the library, runs, triggers and cleanup. Owner only. */
 class FactoriesApi internal constructor(private val rpc: Rpc) {
+    /** What a server says it can do for factories (its handshake's capabilities). */
+    object Caps {
+        /** Runs and rows carry a view; factories/get a tree, autocompactSizes and modelWindows. Without it: today's screens. */
+        const val RUN_VIEW = "factory-run-view"
+        /** POST action 'permission': the person decides a request passed up to the Director. */
+        const val PERSON_PERMISSION = "factory-person-permission"
+        const val FINISH_ONWARD = "factory-finish-onward"
+        const val AUTOCOMPACT = "factory-autocompact"
+        const val DRY_RUN = "factory-dry-run"
+        /** A kanban card carries its run (O3). */
+        const val KANBAN_CARD_RUN = "kanban-card-run"
+    }
     suspend fun list(): List<FactorySummary> = rpc.read(rpc.get("/api/factories"), "factories", emptyList())
     suspend fun templates(): List<FactoryTemplate> = rpc.read(rpc.get("/api/factory-templates"), "templates", emptyList())
-    suspend fun get(id: String): FactoryDetail = detail(rpc.get("/api/factories/get", mapOf("id" to id)))
+    suspend fun get(id: String): FactoryDetail = rpc.get("/api/factories/get", mapOf("id" to id)).let { detail(it).copy(answer = it) }
+    /**
+     * One step of the Dry run ('factory-dry-run'): POST /api/factories/dry-run { definition, state?, log?, action } →
+     * { state, log, needs }. An older server answers 404 (or 501 while the route is not built): ApiException.
+     */
+    suspend fun dryRun(definition: JsonObject, state: kotlinx.serialization.json.JsonElement?, log: List<String>, action: JsonObject): JsonObject =
+        rpc.post("/api/factories/dry-run", mapOf("definition" to definition, "state" to state, "log" to log, "action" to action))
 
     private suspend fun lib(action: String, vararg f: Pair<String, Any?>): FactoryDetail = detail(rpc.post("/api/factories", mapOf("action" to action, *f)))
 
-    private fun detail(o: JsonObject) = FactoryDetail(rpc.read(o, "factory"), rpc.read(o, "validation", FactoryValidation()), o["factory"] as? JsonObject)
+    private fun detail(o: JsonObject) = FactoryDetail(rpc.read(o, "factory"), rpc.read(o, "validation", FactoryValidation()), o["factory"] as? JsonObject,
+        tree = rpc.read(o, "tree", emptyList()), autocompactSizes = rpc.read(o, "autocompactSizes", emptyList()), modelWindows = rpc.read(o, "modelWindows", emptyMap()))
     suspend fun create(name: String): FactoryDetail = lib("create", "name" to name)
     suspend fun fromTemplate(templateId: String, name: String? = null): FactoryDetail = lib("fromTemplate", "templateId" to templateId, "name" to name)
     suspend fun duplicate(id: String, name: String? = null): FactoryDetail = lib("duplicate", "id" to id, "name" to name)
@@ -206,8 +225,30 @@ class FactoriesApi internal constructor(private val rpc: Rpc) {
             throw e
         }
     }
-    /** Answer an Ask step. */
-    suspend fun answerAsk(id: String, tokenId: String, replyId: String, note: String? = null) = runAct("ask", id, "tokenId" to tokenId, "replyId" to replyId, "note" to note)
+    /**
+     * Answer an Ask step: a reply (with a [note]), or [other] words, or [skip]. Today's server takes only a reply
+     * and its note and ignores `other` and `skip` (decision 3): the Ask card offers them only when the item says
+     * `other` or `skip`, which no server sends yet, so a person never sends words that would be dropped.
+     */
+    suspend fun answerAsk(id: String, tokenId: String, replyId: String?, note: String? = null, other: String? = null, skip: Boolean = false) = when {
+        skip -> runAct("ask", id, "tokenId" to tokenId, "skip" to true)
+        !other.isNullOrBlank() -> runAct("ask", id, "tokenId" to tokenId, "other" to other)
+        else -> runAct("ask", id, "tokenId" to tokenId, "replyId" to replyId, "note" to (note ?: ""))
+    }
+    /**
+     * The person decides a permission passed up to the Director ([Caps.PERSON_PERMISSION]):
+     * [scope] once or run. Whoever answers first decides. A server without it
+     * (or one answering 501 notBuilt) throws [ApiException] saying it is not supported.
+     */
+    suspend fun personPermission(runId: String, id: String, allow: Boolean, scope: String = "once", note: String? = null) {
+        try {
+            rpc.post("/api/factory-runs", mapOf("action" to "permission", "id" to id, "runId" to runId, "allow" to allow, "scope" to (if (scope == "run") "run" else "once"), "note" to note?.takeIf { it.isNotBlank() }))
+        } catch (e: mv.obitech.crundi.api.ApiException) {
+            if (e.status == 501 || (e.status == 400 && e.message.startsWith("Unknown factory run action", ignoreCase = true)))
+                throw mv.obitech.crundi.api.ApiException(e.status, NOT_HERE, e.body)
+            throw e
+        }
+    }
     /** End a Wait step now: outcome done or timeout. */
     suspend fun endWait(id: String, tokenId: String, outcome: String = "done", note: String? = null) = runAct("endWait", id, "tokenId" to tokenId, "outcome" to outcome, "note" to note)
     suspend fun setManagerMode(id: String, mode: String) = runAct("managerMode", id, "mode" to mode)
@@ -221,6 +262,19 @@ class FactoriesApi internal constructor(private val rpc: Rpc) {
     suspend fun deleteTrigger(id: String) { rpc.post("/api/factory-triggers", mapOf("action" to "delete", "id" to id)) }
     /** A webhook trigger's new key, or ([which] secret, server 1.21.1) its new secret. */
     suspend fun rotateTrigger(id: String, which: String = "key"): FactoryTrigger = rpc.read(rpc.post("/api/factory-triggers", mapOf("action" to "rotate", "id" to id, "which" to which.takeIf { it != "key" })), "trigger")
+    /**
+     * The change request a trigger would make from a [sample] payload (a webhook's
+     * "Try it with a sample payload"). Null when this server cannot preview.
+     */
+    suspend fun previewTrigger(t: FactoryTrigger, sample: JsonObject): mv.obitech.crundi.api.model.TriggerPreview? {
+        val o = try {
+            rpc.post("/api/factory-triggers", mapOf("action" to "preview", "trigger" to CrundiJson.encodeToJsonElement(t.copy(webhook = t.webhook?.forSave())), "sample" to sample))
+        } catch (e: mv.obitech.crundi.api.ApiException) {
+            if (e.status == 400 && e.message.startsWith("Unknown action", ignoreCase = true)) return null
+            throw e
+        }
+        return if (o["cr"] is JsonObject) rpc.read(o, "cr") else null
+    }
     /** Fire it now. Answers the server's word: run, queued or skipped. */
     suspend fun runTrigger(id: String): JsonObject = rpc.post("/api/factory-triggers", mapOf("action" to "run", "id" to id))
 
@@ -228,4 +282,9 @@ class FactoriesApi internal constructor(private val rpc: Rpc) {
     suspend fun cleanup(): Cleanup { val o = rpc.get("/api/factory-cleanup"); return Cleanup(rpc.read(o, "items", emptyList()), o.obj("settings")?.long("autoDeleteDays")?.toInt() ?: 0) }
     suspend fun setAutoDelete(days: Int) { rpc.post("/api/factory-cleanup", mapOf("action" to "settings", "autoDeleteDays" to days)) }
     suspend fun removeLeftovers(ids: List<String>) { rpc.post("/api/factory-cleanup", mapOf("action" to "remove", "ids" to ids)) }
+
+    companion object {
+        /** The words for a permission this server cannot take from the person (the web's, 3.9). */
+        const val NOT_HERE = "This server does not support answering it here: the Director answers it in its chat"
+    }
 }

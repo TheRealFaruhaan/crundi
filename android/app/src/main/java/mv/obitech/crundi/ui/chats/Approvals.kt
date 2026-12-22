@@ -138,14 +138,14 @@ private fun ApprovalsList(state: ApprovalsState, a: ApprovalsActions) {
         Text("Nothing is waiting.", style = CrundiType.Small.copy(color = CrundiColors.TextMuted), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(14.dp))
         return
     }
-    Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp, bottom = 6.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, bottom = 6.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("${items.size} waiting", style = CrundiType.Meta.copy(fontFamily = CrundiType.Sans, fontSize = 11.5.sp), modifier = Modifier.weight(1f))
         SmallAct("Clear all", CrundiColors.TextSecondary, onClick = a::clearAll)
     }
     CrundiDivider()
     items.forEachIndexed { i, it ->
         val busy = it.id in state.busy
-        Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 9.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 3.dp)) {
                 SourcePill(it.source)
                 Text(

@@ -6,6 +6,8 @@
  * approval loop back to the devs. Used by the validator, engine and runner tests.
  */
 
+import { readFileSync } from 'node:fs';
+
 export function standard() {
   return {
     name: 'Standard',
@@ -127,6 +129,17 @@ export function branched() {
       { id: 'eWebBack', source: 'dOk', sourceHandle: 'yes', target: 'dir' },
     ],
   };
+}
+
+/**
+ * A department's Finish leading on (docs/build/redesign-7a.md, 2.1): the
+ * Director sends Web to Web lead (a manager, branches Shell and Panels) and
+ * Design to the Designer; Web lead's Finish goes on to Web tester, then
+ * Approved? (answered by the tester): no sends Web lead a new round (limit 2),
+ * yes returns Web to the Director. scripts/fixtures/factory-finish-onward.json.
+ */
+export function finishOnward() {
+  return JSON.parse(readFileSync(new URL('./fixtures/factory-finish-onward.json', import.meta.url), 'utf-8'));
 }
 
 /**

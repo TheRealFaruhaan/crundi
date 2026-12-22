@@ -154,7 +154,7 @@ const cardOf = (team) => team.of('manager')[0]?.cards?.[0];
 
   const un = await r.finishAction(st.run.id, 'undo');
   ok(un.ok && !existsSync(join(dir, 'hello.txt')) && sh(['branch', '--list', st.run.branch], dir).includes(st.run.branch.slice(8)), 'undo: dev goes back, and the work is on the run\'s branch again');
-  ok(cardOf(team).state === 'undone', 'undo: the card says so');
+  ok(cardOf(team).state === 'undone' && cardOf(team).diff.count === 1 && cardOf(team).diff.files[0].file === 'hello.txt', 'undo: the card says so, and still lists what the work changed');
   r.dispose();
 }
 {

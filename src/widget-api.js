@@ -624,14 +624,14 @@ export function createWidgetApi({ broadcast, claudeUi, baseUrl, callTool, crundi
   async function guide() {
     if (!guideCache || guideNative !== NATIVE_WIDGETS) {
       guideNative = NATIVE_WIDGETS;
-      try { guideCache = readFileSync(join(__dirname, 'widget-runtime', 'GUIDE.md'), 'utf8'); }
+      try { guideCache = readFileSync(join(__dirname, 'widget-runtime', 'GUIDE.md'), 'utf8').replace(/\r\n/g, '\n'); }
       catch { guideCache = 'The widget guide is missing from this install.'; }
       // GUIDE.md says what differs with native widgets as <!--native:-->on<!--html:-->off<!--/-->: switched off it
       // is the HTML guide of before 6b, with no word of native widgets (UAT 6b F155).
       guideCache = guideCache.replace(/<!--native:-->([\s\S]*?)<!--html:-->([\s\S]*?)<!--\/-->/g, (_, on, off) => (NATIVE_WIDGETS ? on : off));
       // Native widgets after it (4.15), their component list made from the schema so it cannot drift.
       if (NATIVE_WIDGETS) try {
-        const native = readFileSync(join(__dirname, 'widget-runtime', 'GUIDE-native.md'), 'utf8');
+        const native = readFileSync(join(__dirname, 'widget-runtime', 'GUIDE-native.md'), 'utf8').replace(/\r\n/g, '\n');
         guideCache = guideCache.replace(/\s*$/, '\n\n') + native.replace('{{COMPONENTS}}', () => componentsGuide());
       } catch { /* the HTML guide alone still works */ }
     }

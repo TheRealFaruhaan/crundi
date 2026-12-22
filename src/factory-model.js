@@ -151,6 +151,36 @@ export function normalizeSecretIds(v) {
  * "fixes" the graph: wrong wiring is kept as it is so validate() can say what
  * is wrong and where. Only types, lengths and missing ids are corrected.
  */
+/** The range a roster entry's autocompact may name (src/chat-defaults.js holds the same; this file is bundled for the browser, so it carries its own). */
+export const AUTOCOMPACT_RANGE = Object.freeze({ min: 100_000, max: 1_000_000 });
+
+/**
+ * A roster entry's autocompact as kept: a whole number of tokens from 100000
+ * to 1000000 (a string of digits is read as one), '' for Auto (absent,
+ * '', 'auto'), or null for anything else. normalizeFactory keeps numbers
+ * only; autocompactProblems names the nulls so a save can refuse them.
+ */
+export function factoryAutocompact(v) {
+  if (v === undefined || v === null || v === '' || v === 'auto') return '';
+  const n = typeof v === 'number' ? v : /^\d+$/.test(String(v)) ? Number(v) : NaN;
+  if (!Number.isInteger(n) || n < AUTOCOMPACT_RANGE.min || n > AUTOCOMPACT_RANGE.max) return null;
+  return n;
+}
+
+/**
+ * Why a definition's roster cannot be saved as it is: one message per person
+ * whose autocompact is neither Auto nor a number in range (1.5.4). [] when fine.
+ */
+export function autocompactProblems(def) {
+  const out = [];
+  for (const r of (def && Array.isArray(def.roster) ? def.roster : [])) {
+    if (!r || typeof r !== 'object' || factoryAutocompact(r.autocompact) !== null) continue;
+    const who = str(r.name, LIMITS.name).trim() || (r.id === MANAGER_ID ? 'Director' : 'this person');
+    out.push(`Auto-compact for "${who}" is Auto or a number of tokens from 100000 to 1000000`);
+  }
+  return out;
+}
+
 export function normalizeFactory(input) {
   const f = input && typeof input === 'object' ? input : {};
   const s = f.settings && typeof f.settings === 'object' ? f.settings : {};
@@ -235,6 +265,13 @@ export function normalizeFactory(input) {
       // or name (workers-protocol.md, phase 5).
       runsOn: str(r.runsOn, 80).trim(),
     });
+    // Auto-compact for this person's chats (phase 7a, 2.2): a whole number of
+    // tokens in range, or absent for Auto (Claude Code's own setting). Only
+    // written when set, so a factory without it saves exactly as before.
+    {
+      const ac = factoryAutocompact(r.autocompact);
+      if (typeof ac === 'number') out.roster[out.roster.length - 1].autocompact = ac;
+    }
     // A manager (docs/factory-branches.md): the role is on the person, never
     // automatic, and brings a department named after them unless renamed.
     // Only present when set, so a factory without managers is saved exactly
@@ -552,8 +589,13 @@ export function rosterOfNode(node) {
  *               branches: [{ id, name, edgeId, nodes: [ids], closes }] }
  *   nodeBranch  Map nodeId -> { home, id }: the branch a node sits in
  *   problems    [{ code: 'branch-escapes' | 'branch-shared', home, branch, nodeId }]
+ *
+ * opts.loose: after the Director's walk, also walk each manager node the walk
+ * did not reach (one being wired in), as a root of its own (parent null), so
+ * an editor can draw its department while it is being built. The server's
+ * own calls leave it off: what they get is unchanged.
  */
-export function branchTree(f) {
+export function branchTree(f, opts = {}) {
   const nodes = new Map(f.nodes.map(n => [n.id, n]));
   const out = new Map();
   for (const e of f.edges) {
@@ -564,10 +606,13 @@ export function branchTree(f) {
   const managers = new Map(), nodeBranch = new Map(), problems = [];
   const director = f.nodes.find(n => n.type === 'manager' && !n.employeeId);
   const uses = f.nodes.some(n => n.type === 'manager' && (n.employeeId || branchesOf(n).length));
-  if (!director) return { uses, director: '', managers, nodeBranch, problems };
-  managers.set(director.id, { nodeId: director.id, rosterId: MANAGER_ID, parent: null, parentBranch: '', branches: [] });
-  const queue = [director];
-  while (queue.length) {
+  if (!director && !opts.loose) return { uses, director: '', managers, nodeBranch, problems };
+  const queue = [];
+  if (director) {
+    managers.set(director.id, { nodeId: director.id, rosterId: MANAGER_ID, parent: null, parentBranch: '', branches: [] });
+    queue.push(director);
+  }
+  const walk = () => { while (queue.length) {
     const M = queue.shift();
     const info = managers.get(M.id);
     const list = branchesOf(M).length ? branchesOf(M) : [{ id: 'out', name: '' }];
@@ -580,10 +625,13 @@ export function branchTree(f) {
       while (stack.length) {
         const id = stack.pop();
         if (id === M.id) { br.closes = true; continue; }
+        // Met again in this branch's walk: seen. That includes a department met
+        // again by a route back into it after its Finish led on (phase 7a).
         if (seen.has(id)) continue;
         seen.add(id);
         const n = nodes.get(id);
         if (n.type === 'manager') {
+          // A department of another branch or manager: not this branch's to reach.
           if (managers.has(id)) { problems.push({ code: 'branch-escapes', home: M.id, branch: b.id, nodeId: id }); continue; }
           managers.set(id, { nodeId: id, rosterId: rosterOfNode(n), parent: M.id, parentBranch: b.id, branches: [] });
           nodeBranch.set(id, { home: M.id, id: b.id });
@@ -601,8 +649,17 @@ export function branchTree(f) {
         for (const e of out.get(id) || []) stack.push(e.target);
       }
     }
+  } };
+  walk();
+  if (opts.loose) {
+    for (const n of f.nodes) {
+      if (n.type !== 'manager' || !n.employeeId || managers.has(n.id) || nodeBranch.has(n.id)) continue;
+      managers.set(n.id, { nodeId: n.id, rosterId: rosterOfNode(n), parent: null, parentBranch: '', branches: [] });
+      queue.push(n);
+      walk();
+    }
   }
-  return { uses, director: director.id, managers, nodeBranch, problems };
+  return { uses, director: director ? director.id : '', managers, nodeBranch, problems };
 }
 
 /** The roster ids in a manager's department: its branches' people, nested departments included. */
@@ -756,7 +813,16 @@ export function forkRegion(f, graph, forkNode, joinId) {
  * to be warned about a runsOn naming none of them. A warning, not an error:
  * a PC may be away while the factory is edited.
  */
-export function validateFactory(input, { skills = null, knownWorkers = null } = {}) {
+/** A token count as people read it: 1M, 400k, 250k. */
+export function shownTokens(n) {
+  return n >= 1_000_000 && n % 1_000_000 === 0 ? `${n / 1_000_000}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n);
+}
+
+/**
+ * models (optional, the server's chat-models.js): { windowOf(model) -> tokens or 0, nameOf(model) -> "Haiku 4.5" }.
+ * Given, a person's auto-compact size past their model's window is warned of (phase 7a, 2.2).
+ */
+export function validateFactory(input, { skills = null, knownWorkers = null, models = null } = {}) {
   const f = normalizeFactory(input);
   const errors = [], warnings = [];
   const err = (code, message, fix, at = {}) => errors.push({ code, message, fix, ...at });
@@ -866,6 +932,44 @@ export function validateFactory(input, { skills = null, knownWorkers = null } = 
     if (r.id !== MANAGER_ID && !usedEmployees.has(r.id)) warn('roster-unused', `"${r.name || 'An employee'}" is on the roster but not in the flow.`, 'Place them on the canvas, or remove them from the roster.', { employeeId: r.id });
   }
 
+  // ── The branch tree, and each manager's Finish judged by it ──
+  const tree = branchTree(f);
+  const judged = tree.uses && tree.director;
+  // A manager's Finish (phase 7a, docs/build/redesign-7a.md 2.1.1): to its
+  // parent's node, or on to any node of its parent's same branch. To End or
+  // Start it is finish-not-parent, and the walk's escape for that same node
+  // is not said again; into another branch or department, or into its own,
+  // the walk's branch-shared or branch-escapes says it. Without a Director
+  // there is no tree to judge by: as before phase 7a.
+  const finishBad = new Map(); // manager node id -> its Finish edge, refused
+  const quiet = new Set();     // walk problems a finish-not-parent already covers
+  if (judged) {
+    for (const m of tree.managers.values()) {
+      if (!m.parent) continue;
+      const fe = f.edges.find(e => e.kind !== 'note' && e.source === m.nodeId && e.sourceHandle === 'finish' && nodes.has(e.target));
+      if (!fe) continue;
+      const T = nodes.get(fe.target);
+      if (T.id === m.parent) continue;
+      if (T.type === 'end' || T.type === 'start') {
+        finishBad.set(m.nodeId, fe);
+        quiet.add('branch-escapes|' + T.id + '|' + m.parent + '|' + m.parentBranch);
+        continue;
+      }
+      const at = tree.nodeBranch.get(T.id);
+      if (at && at.home === m.parent && at.id === m.parentBranch) continue;
+      if (tree.problems.some(p => p.nodeId === T.id)) continue;
+      finishBad.set(m.nodeId, fe);
+    }
+  }
+  /** The words of a refused onward Finish: where it must stay. */
+  const finishNotParent = (m, fe) => {
+    const node = nodes.get(m.nodeId);
+    const P = label(nodes.get(m.parent));
+    const named = branchesOf(nodes.get(m.parent)).find(x => x.id === m.parentBranch);
+    const where = named ? `"${P}"'s branch "${named.name || named.id}"` : `"${P}"'s flow`;
+    err('finish-not-parent', `The Finish of "${label(node)}" must stay in ${where}: go back to "${P}", or on to a step of that branch.`, `Connect its Finish to "${P}", or to the next step of that branch.`, { edgeId: fe.id });
+  };
+
   // ── Edges ──
   const handleUse = new Map(); // "node|handle" -> [edges]
   const noteEdges = [];
@@ -887,8 +991,13 @@ export function validateFactory(input, { skills = null, knownWorkers = null } = 
     }
     if (s.type === 'start' && (t.type !== 'manager' || t.employeeId)) err('start-not-manager', 'Start must lead to the Director.', 'Connect Start to the Director node.', { edgeId: e.id });
     if (e.sourceHandle === 'finish' && s.employeeId) {
-      // A manager finishes to its own manager; only the Director's Finish ends the run.
-      if (t.type !== 'manager') err('finish-not-parent', `The Finish of "${label(s)}" must go back to its own manager.`, 'Connect its Finish to the node of the manager (or the Director) whose branch it is in.', { edgeId: e.id });
+      // A manager's Finish reports to its own manager, or hands on to a step
+      // of that manager's same branch (phase 7a); only the Director's Finish
+      // ends the run. Said here, in this edge's turn, as before; one into
+      // another manager is said with the departments below, as before.
+      const m = judged ? tree.managers.get(s.id) : null;
+      if (!m) { if (t.type !== 'manager') err('finish-not-parent', `The Finish of "${label(s)}" must go back to its own manager.`, 'Connect its Finish to the node of the manager (or the Director) whose branch it is in.', { edgeId: e.id }); }
+      else if (finishBad.get(s.id) === e && t.type !== 'manager') finishNotParent(m, e);
     } else if (e.sourceHandle === 'finish' && t.type !== 'end') err('finish-not-end', 'The Director\'s Finish must lead to End.', 'Connect Finish to End.', { edgeId: e.id });
     if (e.sourceHandle !== 'finish' && t.type === 'end' && s.type !== 'manager')
       err('end-not-via-manager', `"${label(s)}" goes straight to End. The Director always decides the end.`, 'Route it to the Director; it finishes from there.', { edgeId: e.id });
@@ -910,7 +1019,7 @@ export function validateFactory(input, { skills = null, knownWorkers = null } = 
         const br = branchesOf(n).find(b => b.id === h);
       if (br) { err('output-unwired', `The branch "${br.name || h}" of "${label(n)}" leads nowhere.`, 'Connect it to the first step of that branch.', { nodeId: n.id, handle: h }); continue; }
       const what = n.type === 'decision' ? `the answer "${handleLabel(n, h)}"` : n.type === 'ask' ? `the reply "${handleLabel(n, h)}"` : n.type === 'wait' && h !== 'out' ? `its "${handleLabel(n, h)}" route` : h === 'finish' ? 'its Finish' : 'its output';
-        err('output-unwired', `"${label(n)}" has nowhere to go for ${what}.`, h === 'finish' && n.type === 'manager' ? (n.employeeId ? 'Connect its Finish to its own manager: the node of the manager (or the Director) whose branch it is in.' : 'Connect its Finish to End.') : 'Connect it to the next step.', { nodeId: n.id, handle: h });
+        err('output-unwired', `"${label(n)}" has nowhere to go for ${what}.`, h === 'finish' && n.type === 'manager' ? (n.employeeId ? 'Connect its Finish to its own manager, or on to the next step of that manager\'s branch.' : 'Connect its Finish to End.') : 'Connect it to the next step.', { nodeId: n.id, handle: h });
       }
     }
   }
@@ -1019,9 +1128,10 @@ export function validateFactory(input, { skills = null, knownWorkers = null } = 
 
   // ── Managers, departments and branches (docs/factory-branches.md) ──
   // Only for a factory that uses them: one from before is a Director with a
-  // single branch and is judged exactly as it always was.
-  const tree = branchTree(f);
-  if (tree.uses && tree.director) {
+  // single branch and is judged exactly as it always was. (The tree and the
+  // verdict on each manager's Finish are worked out before the edges, so a
+  // bad Finish is said in its edge's turn, in the order of before phase 7a.)
+  if (judged) {
     const branchName = (home, id) => {
       const b = branchesOf(nodes.get(home)).find(x => x.id === id);
       return b ? (b.name || id) : label(nodes.get(home));
@@ -1029,7 +1139,7 @@ export function validateFactory(input, { skills = null, knownWorkers = null } = 
     const seenProblem = new Set();
     for (const p of tree.problems) {
       const k = p.code + '|' + p.nodeId + '|' + p.home + '|' + p.branch;
-      if (seenProblem.has(k)) continue;
+      if (seenProblem.has(k) || quiet.has(k)) continue;
       seenProblem.add(k);
       const n = nodes.get(p.nodeId), home = nodes.get(p.home);
       if (p.code === 'branch-shared') {
@@ -1043,11 +1153,8 @@ export function validateFactory(input, { skills = null, knownWorkers = null } = 
       for (const b of m.branches) {
         if (b.edgeId && !b.closes && branchesOf(node).length) err('branch-open', `The branch "${b.name || b.id}" of "${label(node)}" never comes back to it.`, `Connect the branch's last step back to "${label(node)}".`, { nodeId: node.id, handle: b.id });
       }
-      if (m.parent) {
-        const fin = f.edges.find(e => e.kind === 'flow' && e.source === m.nodeId && e.sourceHandle === 'finish');
-        if (fin && nodes.get(fin.target)?.type === 'manager' && fin.target !== m.parent)
-          err('finish-not-parent', `The Finish of "${label(node)}" must go back to "${label(nodes.get(m.parent))}", whose branch it is in.`, `Connect its Finish to "${label(nodes.get(m.parent))}".`, { edgeId: fin.id });
-      }
+      const bad = m.parent && finishBad.get(m.nodeId);
+      if (bad && nodes.get(bad.target)?.type === 'manager') finishNotParent(m, bad);
     }
     // A manager's notes stay in its own department (the Director's go anywhere).
     for (const e of noteEdges) {
@@ -1108,6 +1215,16 @@ export function validateFactory(input, { skills = null, knownWorkers = null } = 
     }
   }
 
+  if (models && typeof models.windowOf === 'function') {
+    for (const r of f.roster) {
+      if (typeof r.autocompact !== 'number' || !r.model) continue;
+      const w = models.windowOf(r.model);
+      if (!w || r.autocompact <= w) continue;
+      const mn = (typeof models.nameOf === 'function' && models.nameOf(r.model)) || r.model;
+      warn('autocompact-over-window', `Auto-compact at ${shownTokens(r.autocompact)} is past ${mn}'s window of ${shownTokens(w)}; Claude Code uses its own.`, `Choose ${shownTokens(w)} or less for "${shownName(r) || r.id}", or Auto.`, { employeeId: r.id });
+    }
+  }
+
   if (skills) {
     for (const [name, where] of mentionsInFactory(f)) {
       if (skills.has(name)) continue;
@@ -1160,20 +1277,26 @@ function handleLabel(n, h) {
 
 // ─── Layout for factories written as text (a chat, an import) ───
 
-/** True when the nodes have no real positions (missing, or piled on one spot). */
+/**
+ * True when the nodes have no real positions: one missing, or the nodes piled
+ * on one spot (half of them or more in one 40 px cell, as a factory written
+ * as text has them). Two nodes the person dropped near each other are not a
+ * pile: a drawn factory keeps the positions it was saved with (F5), so the
+ * run view draws what the editor showed.
+ */
 export function needsLayout(input) {
   const nodes = Array.isArray(input?.nodes) ? input.nodes : [];
   if (nodes.length < 2) return false;
-  const seen = new Set();
-  let missing = 0;
+  const cells = new Map();
+  let missing = 0, most = 0;
   for (const n of nodes) {
     const p = n && n.position;
     if (!p || !Number.isFinite(+p.x) || !Number.isFinite(+p.y)) { missing++; continue; }
     const k = Math.round(p.x / 40) + ',' + Math.round(p.y / 40);
-    if (seen.has(k)) return true;
-    seen.add(k);
+    const c = (cells.get(k) || 0) + 1;
+    cells.set(k, c); most = Math.max(most, c);
   }
-  return missing > 0;
+  return missing > 0 || most >= Math.max(2, Math.ceil(nodes.length / 2));
 }
 
 /**
@@ -1229,115 +1352,198 @@ export function layoutFactory(input) {
   for (const n of f.nodes) { const l = layer.get(n.id) || 0; if (!rows.has(l)) rows.set(l, []); rows.get(l).push(n.id); }
   const pos = new Map();
   const tree = branchTree(f);
-  if (!tree.uses) {
+  if (!tree.uses || !tree.director) {
     for (const [l, ids] of rows) {
       const width = ids.length * W + (ids.length - 1) * GAP;
       ids.forEach((id, i) => pos.set(id, { x: Math.round(-width / 2 + i * (W + GAP)), y: l * (H + GAP) }));
     }
     return { ...f, nodes: f.nodes.map(n => ({ ...n, position: pos.get(n.id) || { x: 0, y: 0 } })) };
   }
-  // With managers and branches: each department is a band of columns of its
-  // own (its manager on top, its branches side by side under it, departments
-  // inside it nested the same way), with room left for the frame the editor
-  // draws round it: padding, a title, the lanes its returns run in, and the
-  // extra height where a frame starts or ends. So no step of another
-  // department ever lies inside a frame.
+  return layoutDepartments(f, tree);
+}
+
+/**
+ * Room the layout keeps for a node: its slot is LAYOUT.W wide; its own width is guessed from its words, the one
+ * set of sizes every client's Tidy uses (never a width measured on a canvas), so Tidy gives every client the very
+ * same positions.
+ */
+export const LAYOUT = Object.freeze({ W: 200, H: 56, GX: 48, GY: 56, PAD: 16, HEAD: 44, LANE: 24, LANE0: 24, CLOSED_W: 400, CLOSED_H: 118, DIR_GAP: 72, BLOCK_GAP: 64, ROW_GAP: 32, BUS: 112 });
+
+export function layoutWidthOf(f, n) {
+  const who = f.roster.find(r => r.id === (n.type === 'manager' ? (n.employeeId || MANAGER_ID) : n.employeeId));
+  const words = n.type === 'employee' || n.type === 'manager' ? Math.max(String((who && who.name) || n.label || '').length, 18)
+    : n.type === 'decision' ? String(n.label || (n.decision && n.decision.question) || 'Decision').length + 6
+    : String(n.label || n.type).length;
+  return Math.max(128, Math.min(LAYOUT.W, Math.round(56 + words * 7)));
+}
+
+/**
+ * The layout with departments (docs/build/redesign-7a.md 3.3.3): each
+ * department compact inside its frame (its manager on top, its branches side
+ * by side under it, each branch's steps top to bottom, departments inside it
+ * nested the same way) with room on its right for the lanes its returns run
+ * in; the steps after a department's Finish in a column to its right.
+ * The Director heads the factory with the Result beside it; its branches that
+ * hold an open department stand in a column on the left, one under the
+ * other, and its own branches (its steps, one or several, an Ask me) stacked
+ * in a column on the right. Frames never overlap each
+ * other or a step of another department.
+ * Always the open sizes, whatever is closed on a canvas: each department keeps
+ * room for its small box (CLOSED_W, CLOSED_H) at its manager's place, so
+ * closing or opening departments never stacks steps.
+ */
+function layoutDepartments(f, tree) {
+  const L = LAYOUT;
   const byId = new Map(f.nodes.map(n => [n.id, n]));
-  const rowOf = (id) => layer.get(id) || 0;
-  // A manager's node (not the Director's) is a department; the Director's branches are plain bands.
+  const pos = new Map();
   const isDept = (id) => { const n = byId.get(id); return !!n && n.type === 'manager' && !!n.employeeId && tree.managers.has(id); };
-  const pathOf = (id, guard = 0) => {
-    if (guard > 60) return [];
-    const at = tree.nodeBranch.get(id);
-    const own = isDept(id) ? ['dept:' + id] : [];
-    if (!at) return own;
-    const home = at.home === tree.director ? [] : pathOf(at.home, guard + 1);
-    const branch = branchesOf(byId.get(at.home)).length || at.home !== tree.director ? [at.home + '|' + at.id] : [];
-    return [...home, ...branch, ...own];
-  };
-  const mk = (key) => ({ key, own: [], kids: new Map(), dept: key.startsWith('dept:') ? key.slice(5) : '' });
-  const root = mk('');
+  const keyOf = (at) => at.home + '|' + at.id;
+  // The order things were found walking the flow, so a layer keeps the flow's own order.
+  const rank = new Map();
+  for (const m of tree.managers.values()) for (const b of m.branches) for (const id of b.nodes) if (!rank.has(id)) rank.set(id, rank.size);
+  const byRank = (a, b) => (rank.has(a) ? rank.get(a) : 1e9) - (rank.has(b) ? rank.get(b) : 1e9);
+  const items = new Map(), loose = [];
   for (const n of f.nodes) {
-    let band = root;
-    for (const k of pathOf(n.id)) { if (!band.kids.has(k)) band.kids.set(k, mk(k)); band = band.kids.get(k); }
-    band.own.push(n.id);
+    if (n.id === tree.director || n.type === 'start' || n.type === 'end') continue;
+    const at = tree.nodeBranch.get(n.id);
+    if (!at) { loose.push(n.id); continue; }
+    const k = keyOf(at);
+    if (!items.has(k)) items.set(k, []);
+    items.get(k).push(n.id);
   }
-  // Each department: its rows, and how many of its returns need a lane.
-  const allOf = (band) => [...band.own, ...[...band.kids.values()].flatMap(allOf)];
-  const flowEdges = f.edges.filter(e => e.kind === 'flow' && byId.has(e.source) && byId.has(e.target));
-  const FR_PAD = 26, FR_HEAD = 30, FR_LANE = 24, FR_AIR = 14;
-  const starts = new Map(), ends = new Map();   // row -> how many nested frames start / end there
-  const frameOf = (band) => {
-    for (const k of band.kids.values()) frameOf(k);
-    if (!band.dept) return;
-    const ids = allOf(band), inside = new Set(ids);
-    band.top = Math.min(...ids.map(rowOf)); band.bottom = Math.max(...ids.map(rowOf));
-    band.lanes = flowEdges.filter(e => inside.has(e.source) && inside.has(e.target) && rowOf(e.target) < rowOf(e.source)).length;
-    band.padL = FR_PAD + FR_AIR; band.padR = FR_PAD + FR_AIR + (band.lanes ? 30 + band.lanes * FR_LANE : 0);
+  for (const list of items.values()) list.sort(byRank);
+  // The item of a branch that holds a node: the node, or the department inside the branch that holds it.
+  const repIn = (key, id) => {
+    for (let x = id, guard = 0; x && guard < 80; guard++) {
+      const at = tree.nodeBranch.get(x);
+      if (!at) return null;
+      if (keyOf(at) === key) return x;
+      x = at.home;
+    }
+    return null;
   };
-  frameOf(root);
-  const depthAt = (band, row, which, d = 0) => {
-    let best = band.dept && band[which] === row ? d + 1 : 0;
-    for (const k of band.kids.values()) best = Math.max(best, depthAt(k, row, which, band.dept && band[which] === row ? d + 1 : d));
-    return best;
+  const keep = new Set(layoutEdges(f).map(([a, b]) => a + '>' + b));
+  const flows = f.edges.filter(e => e.kind !== 'note' && byId.has(e.source) && byId.has(e.target));
+  // The departments a node is in, innermost first (a manager is in its own).
+  const chain = (id) => {
+    const out = isDept(id) ? [id] : [];
+    for (let at = tree.nodeBranch.get(id), guard = 0; at && guard < 80; at = tree.nodeBranch.get(at.home), guard++) if (isDept(at.home)) out.push(at.home);
+    return out;
   };
-  const lastRow = Math.max(0, ...[...layer.values()]);
-  const yOf = [0];
-  for (let l = 0; l <= lastRow; l++) {
-    starts.set(l, depthAt(root, l, 'top')); ends.set(l, depthAt(root, l, 'bottom'));
+  const common = (a, b) => { const cb = new Set(chain(b)); return chain(a).find(h => cb.has(h)) || ''; };
+  // A department's lanes: the connections back up inside it (its returns, its loops).
+  const lanesOf = (M) => flows.filter(e => e.sourceHandle !== 'finish' && (e.target === M || !keep.has(e.source + '>' + e.target)) && common(e.source, e.target) === M).length;
+
+  const nodeBox = (id) => ({ w: L.W, h: L.H, place(x, y) { const n = byId.get(id); pos.set(id, { x: Math.round(x + (L.W - layoutWidthOf(f, n)) / 2), y: Math.round(y) }); } });
+
+  const branchBox = (key, seen) => {
+    const ids = items.get(key) || [];
+    if (!ids.length) return null;
+    const boxes = new Map(ids.map(id => [id, isDept(id) ? deptBox(id, seen) : nodeBox(id)]));
+    // Layers by the longest way in, over the connections that read forward.
+    const next = new Map(ids.map(id => [id, new Set()])), prev = new Map(ids.map(id => [id, new Set()]));
+    for (const e of flows) {
+      if (!keep.has(e.source + '>' + e.target)) continue;
+      const a = repIn(key, e.source), b = repIn(key, e.target);
+      if (a && b && a !== b && next.has(a) && next.has(b)) { next.get(a).add(b); prev.get(b).add(a); }
+    }
+    const layer = new Map(ids.map(id => [id, 0]));
+    for (let round = 0, moved = true; moved && round < ids.length + 2; round++) {
+      moved = false;
+      for (const a of ids) for (const b of next.get(a)) if (layer.get(b) < layer.get(a) + 1) { layer.set(b, layer.get(a) + 1); moved = true; }
+    }
+    const rows = [];
+    for (const id of ids) { const l = layer.get(id); while (rows.length <= l) rows.push([]); rows[l].push(id); }
+    const shown = rows.filter(r => r.length);
+    // Each row in the order of the row above it (where its steps come from).
+    for (let r = 1; r < shown.length; r++) {
+      const at = new Map(shown[r - 1].map((id, i) => [id, i]));
+      const mid = (id) => { const ps = [...prev.get(id)].filter(p => at.has(p)); return ps.length ? ps.reduce((a, p) => a + at.get(p), 0) / ps.length : 1e6; };
+      shown[r].sort((a, b) => (mid(a) - mid(b)) || byRank(a, b));
+    }
+    const rowW = shown.map(r => r.reduce((a, id) => a + boxes.get(id).w, 0) + (r.length - 1) * L.GX);
+    const rowH = shown.map(r => Math.max(...r.map(id => boxes.get(id).h)));
+    // A branch that starts with an open department and goes on after its
+    // Finish: the steps after it stand in a column to the frame's right, from
+    // its manager's row (the mockup's Web shell, then Web tester, Approved?).
+    const head = shown[0].length === 1 && isDept(shown[0][0]) && shown.length > 1 ? boxes.get(shown[0][0]) : null;
+    if (head) {
+      const tailW = Math.max(...rowW.slice(1)), tailH = rowH.slice(1).reduce((a, x) => a + x, 0) + (shown.length - 2) * L.GY;
+      const top = L.PAD + L.HEAD;
+      return {
+        w: head.w + L.BUS + tailW, h: Math.max(head.h, top + tailH),
+        place(x, y) {
+          head.place(x, y);
+          let cy = y + top;
+          for (let i = 1; i < shown.length; i++) {
+            let cx = x + head.w + L.BUS + (tailW - rowW[i]) / 2;
+            for (const id of shown[i]) { const b = boxes.get(id); b.place(cx, cy); cx += b.w + L.GX; }
+            cy += rowH[i] + L.GY;
+          }
+        },
+      };
+    }
+    const w = Math.max(...rowW), h = rowH.reduce((a, x) => a + x, 0) + (shown.length - 1) * L.GY;
+    return {
+      w, h,
+      place(x, y) {
+        let cy = y;
+        shown.forEach((r, i) => {
+          let cx = x + (w - rowW[i]) / 2;
+          for (const id of r) { const b = boxes.get(id); b.place(cx, cy); cx += b.w + L.GX; }
+          cy += rowH[i] + L.GY;
+        });
+      },
+    };
+  };
+
+  function deptBox(M, seen = new Set()) {
+    if (seen.has(M)) return nodeBox(M);
+    const inner = new Set(seen); inner.add(M);
+    const info = tree.managers.get(M);
+    const kids = info.branches.map(b => branchBox(M + '|' + b.id, inner)).filter(Boolean);
+    const kidsW = kids.reduce((a, k) => a + k.w, 0) + Math.max(0, kids.length - 1) * L.GX;
+    const kidsH = Math.max(0, ...kids.map(k => k.h));
+    const cw = Math.max(L.W, kidsW), ch = L.H + (kids.length ? L.GY + kidsH : 0);
+    const lanes = lanesOf(M);
+    const padR = L.PAD + (lanes ? L.LANE0 + lanes * L.LANE : 0);
+    // Room for its small box too: closed, it stands 16 left of its manager and as wide as CLOSED_W.
+    const mgrAt = L.PAD + (cw - L.W) / 2 + (L.W - layoutWidthOf(f, byId.get(M))) / 2;
+    const w = Math.max(cw + L.PAD + padR, Math.ceil(mgrAt - L.PAD + L.CLOSED_W)), h = Math.max(ch + L.PAD * 2 + L.HEAD, L.CLOSED_H);
+    return {
+      w, h,
+      place(x, y) {
+        const ix = x + L.PAD, iy = y + L.PAD + L.HEAD;
+        nodeBox(M).place(ix + (cw - L.W) / 2, iy);
+        let kx = ix + (cw - kidsW) / 2;
+        for (const k of kids) { k.place(kx, iy + L.H + L.GY); kx += k.w + L.GX; }
+      },
+    };
   }
-  for (let l = 1; l <= lastRow; l++) yOf[l] = yOf[l - 1] + H + GAP + ends.get(l - 1) * (FR_PAD + 18 + FR_AIR) + starts.get(l) * (FR_PAD + FR_HEAD + FR_AIR);
-  // Widths: a band's own steps that share rows with the bands inside it stand
-  // in a column beside them; the rest are centred over the whole band.
-  const rowsOf = (ids) => { const m = new Map(); for (const id of ids) { const l = rowOf(id); if (!m.has(l)) m.set(l, []); m.get(l).push(id); } return m; };
-  const widest = (ids) => Math.max(0, ...[...rowsOf(ids).values()].map(x => x.length * W + (x.length - 1) * GAP));
-  const widthOf = (band) => {
-    const kids = [...band.kids.values()];
-    kids.forEach(widthOf);
-    const kidRows = new Set(kids.flatMap(k => allOf(k).map(rowOf)));
-    band.side = band.own.filter(id => kidRows.has(rowOf(id)));
-    band.free = band.own.filter(id => !kidRows.has(rowOf(id)));
-    band.sideW = band.side.length ? widest(band.side) + GAP * 2 : 0;
-    band.kidsW = kids.reduce((a, k) => a + k.width, 0) + Math.max(0, kids.length - 1) * GAP * 2;
-    band.inner = Math.max(band.sideW + band.kidsW, widest(band.free), W);
-    // The Director's own column (Start, the Director, End) is a corridor
-    // between its branches when any of them holds a department, so the line
-    // from its Finish down to End crosses no frame.
-    if (band === root && kids.some(hasDept)) {
-      band.corridor = Math.max(widest(band.free), W);
-      band.inner = band.sideW + band.kidsW + GAP * 2 + band.corridor;
-    }
-    return (band.width = band.inner + (band.dept ? band.padL + band.padR : 0));
-  };
-  const hasDept = (band) => !!band.dept || [...band.kids.values()].some(hasDept);
-  const place = (band, left) => {
-    const x0 = left + (band.dept ? band.padL : 0);
-    if (band.corridor) {
-      // Half of the branches on each side of the Director's own column.
-      const kids = [...band.kids.values()];
-      const half = Math.ceil(kids.length / 2);
-      let x = x0;
-      for (const [l, ids] of rowsOf(band.side)) ids.forEach((id, i) => pos.set(id, { x: Math.round(x + i * (W + GAP)), y: yOf[l] }));
-      x += band.sideW;
-      for (const k of kids.slice(0, half)) { place(k, x); x += k.width + GAP * 2; }
-      for (const [l, ids] of rowsOf(band.free)) {
-        const width = ids.length * W + (ids.length - 1) * GAP;
-        ids.forEach((id, i) => pos.set(id, { x: Math.round(x + (band.corridor - width) / 2 + i * (W + GAP)), y: yOf[l] }));
-      }
-      x += band.corridor + GAP * 2;
-      for (const k of kids.slice(half)) { place(k, x); x += k.width + GAP * 2; }
-      return;
-    }
-    for (const [l, ids] of rowsOf(band.free)) {
-      const width = ids.length * W + (ids.length - 1) * GAP;
-      ids.forEach((id, i) => pos.set(id, { x: Math.round(x0 + (band.inner - width) / 2 + i * (W + GAP)), y: yOf[l] }));
-    }
-    let x = x0 + (band.inner - band.sideW - band.kidsW) / 2;
-    for (const [l, ids] of rowsOf(band.side)) ids.forEach((id, i) => pos.set(id, { x: Math.round(x + i * (W + GAP)), y: yOf[l] }));
-    x += band.sideW;
-    for (const k of band.kids.values()) { place(k, x); x += k.width + GAP * 2; }
-  };
-  widthOf(root);
-  place(root, -root.width / 2);
+
+  const D = tree.director;
+  const dInfo = tree.managers.get(D);
+  const big = [], small = [];
+  for (const b of dInfo.branches) {
+    const key = D + '|' + b.id;
+    const ids = items.get(key) || [];
+    if (!ids.length) continue;
+    // A department in the branch: the left column; the Director's own steps (one or several): stacked on the right.
+    if (ids.some(id => isDept(id))) big.push(branchBox(key, new Set([D])));
+    else small.push(branchBox(key, new Set([D])));
+  }
+  const leftW = Math.max(0, ...big.map(b => b.w));
+  const dirX = big.length ? Math.max(L.W + L.GX, leftW - L.W) : 0;
+  const rightX = dirX + L.W + L.BUS;
+  pos.set(D, { x: dirX, y: 0 });
+  const start = f.nodes.find(n => n.type === 'start'), end = f.nodes.find(n => n.type === 'end');
+  if (start) pos.set(start.id, { x: dirX, y: -(L.H + L.GY) });
+  if (end) pos.set(end.id, { x: dirX - L.GX - L.W, y: 0 });
+  let y = L.H + L.DIR_GAP, bottom = L.H;
+  for (const b of big) { b.place(0, y); y += b.h + L.BLOCK_GAP; bottom = Math.max(bottom, y - L.BLOCK_GAP); }
+  y = L.H + L.DIR_GAP;
+  for (const b of small) { b.place(rightX, y); y += b.h + L.ROW_GAP; bottom = Math.max(bottom, y - L.ROW_GAP); }
+  // Steps the Director's branches do not reach: a row of their own under everything.
+  loose.sort(byRank).forEach((id, i) => { if (!pos.has(id)) pos.set(id, { x: i * (L.W + L.GX), y: bottom + L.BLOCK_GAP }); });
   return { ...f, nodes: f.nodes.map(n => ({ ...n, position: pos.get(n.id) || { x: 0, y: 0 } })) };
 }

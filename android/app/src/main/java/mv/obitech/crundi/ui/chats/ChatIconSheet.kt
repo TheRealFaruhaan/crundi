@@ -167,8 +167,8 @@ fun ColumnScope.ChatIconBody(
         } else Cells(found, now, busy, onPick)
     } else {
         val rec = ChatIconRecent.clean(recent)
-        if (rec.isNotEmpty()) { DsSheetGroup("Recent"); Cells(rec, now, busy, onPick) }
-        for (g in ChatIcons.GROUPS) { DsSheetGroup(g.name); Cells(g.icons, now, busy, onPick) }
+        if (rec.isNotEmpty()) { DsSheetGroup("Recent", padH = DsDimens.S2); Cells(rec, now, busy, onPick) }
+        for (g in ChatIcons.GROUPS) { DsSheetGroup(g.name, padH = DsDimens.S2); Cells(g.icons, now, busy, onPick) }
     }
     DsMenuSeparator()
     Box(Modifier.padding(PaddingValues(start = DsDimens.S2, end = DsDimens.S2, top = DsDimens.S2))) {

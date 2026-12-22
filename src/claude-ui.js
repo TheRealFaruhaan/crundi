@@ -115,7 +115,7 @@ import { chatTitleStore } from './chat-title-store.js';
 import { titlesFromChat } from './chat-autotitle.js';
 import { modelStore, currentModelStore, windowOf, nameOf as modelNameOf, EFFORT_LEVELS } from './chat-models.js';
 import { savedFor, readAutocompact, writeAutocompact, envWindow, ENV_WINDOW } from './claude-settings.js';
-import { chatDefaults, normalAutocompact, launchPermissionArgs } from './chat-defaults.js';
+import { chatDefaults, normalAutocompact, autocompactArgs, launchPermissionArgs } from './chat-defaults.js';
 import { waitingOf, waitingKey } from './chat-waiting.js';
 
 const isWin = process.platform === 'win32';
@@ -895,7 +895,7 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey,
     const restored = d.messages.map((m) => (
       (m.kind === 'question' || m.kind === 'permission') && (!m.status || m.status === 'pending')
         ? { ...m, status: 'unanswered' }
-        : m
+        : { ...m, ...settledPatch(m) }   // its process is gone: a call saved while it ran never ends by itself
     ));
     // If the conversation STOPPED on one, say so where it happened. Otherwise
     // the only clue is a card partway up a long transcript.
@@ -914,7 +914,7 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey,
     ];
     for (const a of d.agents || []) {
       if (a && a.toolUseId && !s.agents.has(a.toolUseId)) {
-        const rec = { ...a, messages: a.messages || [] };
+        const rec = { ...a, messages: (a.messages || []).map(m => ({ ...m, ...settledPatch(m) })) };
         // The process that was running this agent or command is gone, so it
         // will never report an end. Left as 'running' it would sit on show,
         // spinning, and hold the chat "busy", for as long as the conversation
@@ -1316,6 +1316,7 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey,
   }
 
   function setState(s, state) {
+    if (s.ended) state = 'idle';   // no process: nothing starts working again
     if (s.state === state) return;
     if (state === 'idle') settleInjections(s);
     else clearSuggestion(s); // a turn started, so the guess at its prompt is moot
@@ -1348,7 +1349,10 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey,
       else if (!waiting.has(a.toolUseId)) waiting.set(a.toolUseId, what);
     }
     const limitResetsAt = s.limitResetsAt && s.limitResetsAt > Date.now() ? s.limitResetsAt : 0;
-    return { pending: s.pending, plan: s.plan, messages: s.messages, pcWaiting: s.pcWaiting || null, state: s.state, waiting, limitResetsAt };
+    // A factory's Director: what its run waits on the person for (D4), from the runner.
+    let factory = null;
+    if (s.factory && s.factory.role === 'manager' && factoryWaitsCb) { try { factory = factoryWaitsCb(s.id); } catch { factory = null; } }
+    return { pending: s.pending, plan: s.plan, messages: s.messages, pcWaiting: s.pcWaiting || null, state: s.state, waiting, limitResetsAt, factory };
   }
   function waitingOnOf(s) {
     try { return waitingOf(waitingView(s)); } catch { return null; }
@@ -1835,6 +1839,10 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey,
     // 'chat-autocompact'), kept on the chat's meta for a phase 3 client only.
     // Since phase 4 nothing launches with it (docs/build/redesign-4.md, 2.3).
     autocompact: givenAutocompact,
+    // A factory employee's own auto-compact size (phase 7a, 2.2): tokens, or
+    // ''/'auto' for none. The one launch flag of its kind: only with
+    // `factory` set, so every other chat launches as phase 4 has it.
+    launchAutocompact = '',
   } = {}) {
     const key = String(alias || '').toLowerCase();
     const project = getProject(key);
@@ -1914,7 +1922,9 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey,
     if (!skipPermissions && permissionMode && !collaborator) args.push('--permission-mode', permissionMode);
     // No --autocompact since phase 4 (docs/build/redesign-4.md, 2.3): the
     // window is Claude Code's own setting per model, shown as Claude uses it
-    // and changed only through /autocompact or Settings › Chats.
+    // and changed only through /autocompact or Settings › Chats. The one
+    // exception is a factory employee given its own size in the factory
+    // (phase 7a, docs/build/redesign-7a.md 2.2; launchAutocompact, after --effort below).
 
     // ─── Outside collaborator ───
     //
@@ -2021,6 +2031,9 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey,
     }
     if (model) args.push('--model', String(model));
     if (effort) args.push('--effort', String(effort));
+    // A factory employee's auto-compact size (phase 7a): after --effort.
+    const factoryAc = factory ? normalAutocompact(launchAutocompact) : '';
+    if (typeof factoryAc === 'number') args.push(...autocompactArgs(factoryAc));
     // Factory employees: the run's other worktrees and its notes folder are
     // reachable, and the roster's tool rules apply. Never for a collaborator,
     // whose tool set is an exact allowlist decided above.
@@ -2270,9 +2283,10 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey,
       ultracode: false,
       ultracodeAvailable: false,
       settingsKnown: false,
-      autocompact,
-      // Nothing launches with --autocompact since phase 4 (2.3).
-      autocompactLaunched: '',
+      autocompact: typeof factoryAc === 'number' ? factoryAc : autocompact,
+      // Nothing launches with --autocompact since phase 4 (2.3), except a
+      // factory employee given its own size (phase 7a, 2.2).
+      autocompactLaunched: typeof factoryAc === 'number' ? factoryAc : '',
       context: null,
       // When it started working ('working' only), and the usage limit's reset
       // while the account is held back (2.4).
@@ -2291,7 +2305,7 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey,
       collaborator: collaborator || null,
       // Set when a factory run owns this chat (see factory-runner.js). The
       // run's employees are kept out of the workbench and never parked.
-      factory: factory && typeof factory === 'object' ? { runId: String(factory.runId || ''), role: factory.role === 'manager' ? 'manager' : 'employee', employeeId: String(factory.employeeId || '') } : null,
+      factory: factory && typeof factory === 'object' ? { runId: String(factory.runId || ''), role: factory.role === 'manager' ? 'manager' : 'employee', employeeId: String(factory.employeeId || ''), ...(factory.short ? { short: String(factory.short) } : {}) } : null,
       // An unattended job the scheduler is running. Its runner reports the
       // outcome, so the generic "Claude finished" ping skips it (see
       // handleAgentState in webapp.js). Cleared by setBackground on handover.
@@ -2327,12 +2341,16 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey,
         try { handleMessage(s, msg); }
         catch (err) { console.error('[claude-ui] handler error:', err?.message || err); }
       }
+      // Its last words can arrive after its exit: they are read, and nothing of them runs.
+      if (s.ended) settleEnded(s);
     });
 
     proc.stderr.setEncoding('utf8');
     proc.stderr.on('data', (d) => {
       const text = String(d).trim();
       if (text) console.warn(`[claude-ui] (${id}) stderr: ${text.slice(0, 500)}`);
+      // An older Claude Code (a worker PC's) that does not know the flag a factory employee was given.
+      if (s.autocompactLaunched && /unknown option '?--autocompact'?/i.test(text)) s.autocompactRefused = true;
     });
 
     proc.on('exit', (code) => {
@@ -2356,12 +2374,9 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey,
       if (s.collaborator) sessionGoneCb?.(s.id);
       chatEnded(s.id, 'exit');
       if (s.recapTimer) { clearTimeout(s.recapTimer); s.recapTimer = null; }
-      // Its agents and background commands died with it.
-      endRunning(s, () => true);
-      s.waiting.clear();
-      setState(s, 'idle');
+      settleEnded(s);
       s.exitCode = typeof code === 'number' ? code : null;
-      s.emitter.emit('event', { type: 'exit', code });
+      s.emitter.emit('event', { type: 'exit', code, ...(s.autocompactRefused ? { autocompactRefused: true } : {}) });
       // The transcript is nobody's now, so a later resume of it need not fork.
       releaseSession('chat:' + id);
     });
@@ -3169,6 +3184,41 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey,
   }
 
   /**
+   * What an entry still under way becomes once the process behind it is gone:
+   * a call nobody will answer is done, with no result (as the transcript reads
+   * it), and a streamed block has said all it will. null: nothing to settle.
+   */
+  function settledPatch(m) {
+    const p = {};
+    if (m.kind === 'tool' && m.status === 'running') p.status = 'done';
+    if (m.streaming) p.streaming = false;
+    return Object.keys(p).length ? p : null;
+  }
+
+  /** Everything of the chat still under way ends here: its agents and commands, their calls, its own calls and blocks. */
+  function settleWork(s) {
+    endRunning(s, () => true);
+    for (const a of s.agents.values()) {
+      for (const m of a.messages || []) { const p = settledPatch(m); if (p) agentPatch(s, a, m, p); }
+    }
+    for (const m of s.messages) { const p = settledPatch(m); if (p) patchEntry(s, m, p); }
+  }
+
+  /**
+   * The chat's Claude is gone, whatever ended it: what of the turn was still
+   * running died with it, live and in what is saved, so no page keeps a
+   * spinner or a timer going for it (UAT F242).
+   */
+  function settleEnded(s) {
+    s.ended = true;
+    settleWork(s);
+    s.blocks.clear();
+    s.streamedQueue.length = 0;
+    s.waiting.clear();
+    setState(s, 'idle');
+  }
+
+  /**
    * Entries whose end never reached us: finished per the CLI's transcript
    * (a <task-notification> carrying its task id), silent too long, or with
    * no process left to run them.
@@ -3280,6 +3330,12 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey,
    */
   let factoryPermissionCb = null;
   function onFactoryPermission(cb) { factoryPermissionCb = cb; }
+  // D4: the runner says what a Director's run waits on the person for
+  // (chatId -> { runId, items } | null), and pokes a Director's chat when that
+  // changes, so its waitingOn follows the run and not only its own events.
+  let factoryWaitsCb = null;
+  function setFactoryWaits(fn) { factoryWaitsCb = typeof fn === 'function' ? fn : null; }
+  function factoryWaitsChanged(chatId) { const s = sessions.get(chatId); if (s && s.factory && s.factory.role === 'manager') noteWaiting(s); }
 
   /**
    * Asked once per collaborator: should the orientation be shown?
@@ -4049,6 +4105,8 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey,
     if (s.recapTimer) { clearTimeout(s.recapTimer); s.recapTimer = null; }
     if (s.waitExpiry) { clearTimeout(s.waitExpiry); s.waitExpiry = null; }
     s.emitter.removeAllListeners();
+    // Closed in the middle of a turn: it is written down as it ends, not as still running.
+    settleWork(s);
     // FLUSH, don't cancel. Writes are debounced by 1.5s, so cancelling here
     // threw away everything said in the last moment before the cell was
     // closed — and on a short exchange that is the entire conversation, which
@@ -4059,6 +4117,20 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey,
     sessions.delete(id);
     chatEnded(id, 'close');
     console.log(`[claude-ui] Closed "${s.alias}" (${id})`);
+    return { ok: true };
+  }
+
+  /**
+   * End a chat's Claude Code and keep the chat: it reads as exited, its
+   * transcript stays where it is. A stopped or discarded factory run's
+   * Director (UAT D-c): its team stops, its chat is still there to read.
+   */
+  function endProcess(id) {
+    const s = sessions.get(id);
+    if (!s) return { ok: false, error: `No session "${id}"` };
+    if (!s.proc) return { ok: true, already: true };
+    try { s.proc.stdin.end(); } catch { /* ignore */ }
+    try { s.proc.kill(); } catch { /* ignore */ }
     return { ok: true };
   }
 
@@ -4402,12 +4474,12 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey,
 
   return {
     voiceSay,
-    list, create, close, closeProject, closeAll, rename, letClaudeName, setOrder, clearHistory,
+    list, create, close, endProcess, closeProject, closeAll, rename, letClaudeName, setOrder, clearHistory,
     /** A chat's title or who named it changed: cb(id). */
     onTitle(cb) { titleCb = typeof cb === 'function' ? cb : null; },
     sendMessage, cancelMessage, respond, pendingFor, answerClosed, interrupt, setPermissionMode, setModel,
     setEffort, setUltracode, setAutocompact, onAutocompact, modelsList, onWaitingChange, setIcon, emitHomepool, emitSchedule,
-    history, has, on, off, onAnyStateChange, onEscalation, onFactoryPermission, addCard, patchCard, setFirstChatHandler, onSessionGone, onChatEnded, onSuggestion, setBackground, closeCollaboratorSessions, lastTurnOutput, dismissAgents, dismissSuggestion, meta,
+    history, has, on, off, onAnyStateChange, onEscalation, onFactoryPermission, setFactoryWaits, factoryWaitsChanged, addCard, patchCard, setFirstChatHandler, onSessionGone, onChatEnded, onSuggestion, setBackground, closeCollaboratorSessions, lastTurnOutput, dismissAgents, dismissSuggestion, meta,
     askAside, generateTitle, dismissRecap, onRecap, onTurnEnd, personText, isDifferentJob, lastTurnFailed, lastTurnLimited,
     onCollaboratorUsage, onPendingChange, onEscalationGone, allowHostForSession, collaboratorSessionFor,
     set apiUrl(v) { apiUrl = v; },

@@ -15,6 +15,8 @@
  * and Markdown; "ASK" asks two questions (AskUserQuestion) and "PERM" asks to
  * run a command, each holding the turn until Crundi answers; "HOMEPOOL" asks
  * the server for homepool access through /api/mcp/call, as the tool bridge does;
+ * "HANG" stops in the middle of a turn: thinking still streaming, an agent with a call of its own and a Bash, none of
+ * them ever answered (with FAKE_LATE=1 it says one more call as it is ended, which arrives after its exit);
  * "SUGGEST" sends a predicted next message after the turn, and FAKE_SIDE_ANSWER
  * answers side questions (a recap), to try the cards above the composer.
  * FAKE_PER_TURN_EFFORT=0 reports the effort as no longer sent per turn (the model menu's closing line).
@@ -170,6 +172,19 @@ if (!args.includes('stream-json')) { process.stdin.resume(); setInterval(() => {
       call('Bash', { command: 'npm test -- --grep paint', description: 'Run the paint tests' }, 'Exit code 1\\n1 failing: paint draws once', true);
       call('TodoWrite', { todos: [{ content: 'Find the double paint', status: 'completed', activeForm: 'Finding' }, { content: 'Fix paint()', status: 'in_progress', activeForm: 'Fixing paint()' }, { content: 'Run the tests', status: 'pending', activeForm: 'Running the tests' }] }, 'Todos have been modified successfully.');
       return fin('Found it: \`paint()\` ran for a result that came before its call. The fix is in \`/srv/app/src/chat.js\`:\\n\\n\`\`\`js\\nif (seen.has(e.id)) return;\\nseen.add(e.id);\\n\`\`\`\\n\\nOne test still fails; see https://example.com/issues/42.');
+    }
+    if (/HANG/.test(text)) {
+      const agent = 'toolu_' + (++seq) + Date.now();
+      said([{ type: 'tool_use', id: agent, name: 'Agent', input: { description: 'Look around', subagent_type: 'Explore', prompt: 'Look' } }]);
+      out({ type: 'system', subtype: 'task_started', task_id: 'k' + agent, tool_use_id: agent, description: 'Look around', task_type: 'local_agent' });
+      out({ type: 'assistant', message: { id: 'g' + Date.now(), role: 'assistant', content: [{ type: 'tool_use', id: 'in' + agent, name: 'Read', input: { file_path: 'a.txt' } }] }, parent_tool_use_id: agent });
+      said([{ type: 'tool_use', id: 'toolu_' + (++seq) + Date.now(), name: 'Bash', input: { command: 'sleep 9999' } }]);
+      out({ type: 'stream_event', event: { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: 'And then' } }, parent_tool_use_id: null });
+      if (process.env.FAKE_LATE === '1') {
+        process.on('exit', () => fs.writeSync(1, JSON.stringify({ type: 'assistant', message: { id: 'late', role: 'assistant', content: [{ type: 'text', text: 'x'.repeat(50000) }, { type: 'tool_use', id: 'toolu_late', name: 'Bash', input: { command: 'too late' } }] }, parent_tool_use_id: null }) + '\\n'));
+        process.on('SIGTERM', () => process.exit(143));
+      }
+      return;
     }
     if (/ASK/.test(text)) {
       return ask('AskUserQuestion', { questions: [

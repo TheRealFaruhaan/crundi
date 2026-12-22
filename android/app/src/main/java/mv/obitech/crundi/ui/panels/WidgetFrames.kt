@@ -280,8 +280,8 @@ fun WidgetAlert(
 fun WidgetGrantAlert(g: WidgetGrant, onApprove: () -> Unit, onLater: () -> Unit, modifier: Modifier = Modifier, approved: Boolean = false) {
     if (approved) { WidgetAlert("Approved", modifier, warn = true); return }
     WidgetAlert(
-        "This widget is asking for more than it gets by default.", modifier, warn = true,
-        sub = "It keeps doing these after the chat that built it is gone.",
+        "This widget is asking for more than it gets by default", modifier, warn = true,
+        sub = "It keeps doing these after the chat that built it is gone",
         items = g.items.map { it.what to it.detail },
     ) {
         DsButton("Approve", onApprove, variant = DsButtonVariant.Primary, small = true, icon = "shield")
@@ -448,10 +448,14 @@ fun rememberWidgetOps(project: String, after: () -> Unit = {}, chat: String? = n
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val shown = currentPanelProject()
+    // What each project's workbench shows when it opens (the pane left there, until something says another).
+    val kept = mv.obitech.crundi.ui.workbench.LocalWorkbenchStore.current
     val paneSaid by androidx.compose.runtime.rememberUpdatedState(onPane)
-    return remember(api, project, nav, wb, chat, shown) {
+    return remember(api, project, nav, wb, chat, shown, kept) {
         // A card of another project's chat: its pane is in that project's workbench, which the shell switches to.
         val elsewhere = panelKey(project) != panelKey(shown)
+        // That project's workbench opens on the widget's pane, not on the panel left there (F225), as ShellJump's.
+        fun goThere(w: Widget) { kept.setShown(project, "w:widget-" + w.id); services.shell.selectProject(project) }
         fun run(fail: String, block: suspend () -> Unit, then: () -> Unit = {}) = scope.launch {
             try { block(); then(); after() } catch (e: ApiException) { Toast.makeText(ctx.applicationContext, fail + ": " + errorText(e), Toast.LENGTH_LONG).show() }
         }
@@ -466,13 +470,13 @@ fun rememberWidgetOps(project: String, after: () -> Unit = {}, chat: String? = n
             openAsPane = { w ->
                 run("Could not open the widget", { api?.widgets?.update(project, w.id, slot = "cell", closed = false) }) {
                     paneSaid()
-                    if (elsewhere) { if (chat != null) WidgetPaneWish.beside(w.id, chat); services.shell.selectProject(project) }
+                    if (elsewhere) { WidgetPaneWish.beside(w.id, chat.orEmpty()); goThere(w) }
                     else wb?.openWidget(w.id, w.title, chat)
                     nav.area(Area.Workbench)
                 }
             },
             goToPane = { w ->
-                if (elsewhere) services.shell.selectProject(project) else wb?.goToWidget(w.id)
+                if (elsewhere) goThere(w) else wb?.goToWidget(w.id)
                 nav.area(Area.Workbench)
             },
         )

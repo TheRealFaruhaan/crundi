@@ -45,12 +45,17 @@
 //                                                                        the parked card, its words, the peek strip
 // Phase 5, Cru (docs/build/redesign-5.md, 1.1 and 1.2):
 //   CrundiDS.cruForm(o)  CrundiDS.cruRings(o)                            Cru's form and the field's usage rings, pure
+// Phase 7a, the planning screens (docs/build/redesign-7a.md, 1.2):
+//   CrundiDS.lrow(o)  CrundiDS.stat(o)  CrundiDS.sect(o)  CrundiDS.crumbs(list)  a list row, a stat tile, a section head, a breadcrumb
+//   CrundiDS.select(o)                                                          a field that opens a list to choose from, in place of a native select
+//   CrundiDS.tree(rows, o)  CrundiDS.since(root, now)  CrundiDS.elapsed(ms)     the tree and its keys; live timers, written when called
 // None of them runs on a clock: no interval, no frame loop. They draw when they are called or handle an event.
 //
 // Declarative, for simple screens and the style page:
 //   data-ds-menu="<id>"   on a trigger: a click opens or closes that menu
 //   data-ds-sheet="<id>"  on a trigger: a click opens that sheet
 //   data-ds-pop="<id>"    on a trigger: a click opens or closes that popover
+//   data-ds-select="<JSON>"  on a ds-field--select button with its ds-field__v: a click makes it a select of those options
 //   data-ds-roving        on a ds-seg or ds-tabs: the arrow keys move focus
 //   data-ds-demo          on a ds-seg, ds-tabs or ds-menu, on a ds-switch, or on a sheet row or menu item that
 //                         is a switch: a click also flips what is selected or switched (the style page's
@@ -82,7 +87,7 @@
 
   function top() { prune(); return layers.length ? layers[layers.length - 1] : null; }
   function find(kind) { prune(); for (var i = layers.length - 1; i >= 0; i--) if (layers[i].kind === kind) return layers[i]; return null; }
-  function drop(layer) { var i = layers.indexOf(layer); if (i >= 0) layers.splice(i, 1); watching(); }
+  function drop(layer) { var i = layers.indexOf(layer); if (i >= 0) layers.splice(i, 1); watching(); if (layer.gone) window.setTimeout(layer.gone, 0); }
   function inPage(el) { return !!el && document.documentElement.contains(el); }
 
   // A sheet has one timer at most: the one that tidies up after a short drag's return, or the one that
@@ -222,6 +227,7 @@
     watching();
     var items = menuItems(menu);
     var first = items.filter(function (it) { return !unavailable(it); })[0] || items[0];
+    if (opts && opts.first) { find('menu').from = opts.first; first = opts.first; }
     focusInto(menu, first, opts);
   }
 
@@ -269,9 +275,13 @@
     var back = document.activeElement;
     var menu = find('menu');
     if (menu && back && menu.el.contains(back)) { while (menu.parent) menu = menu.parent; back = menu.trigger; closeMenus(false); }
-    var before = find('sheet');
-    if (before && back && before.el.contains(back)) back = before.back;
-    closeSheet(false);
+    // over: a sheet over the open one, which stays (a select in a form that is a sheet); else one sheet at a time.
+    var over = !!(opts && opts.over) && !!find('sheet');
+    if (!over) {
+      var before = find('sheet');
+      if (before && back && before.el.contains(back)) back = before.back;
+      closeSheet(false);
+    }
     // Nothing of an earlier drag or slide is on it when it opens.
     sheet.style.transform = '';
     sheet.style.transition = '';
@@ -280,6 +290,8 @@
     // Directly before its sheet, always: that is where it is looked for the next time.
     document.body.insertBefore(scrim, sheet);
     scrim.classList.add('ds');
+    scrim.classList.toggle('ds-scrim--over', over);
+    sheet.classList.toggle('ds-sheet--over', over);
     scrim.hidden = false;
     sheet.hidden = false;
     scrim.classList.add('is-open');
@@ -296,7 +308,7 @@
     layers.push({ kind: 'sheet', el: sheet, scrim: scrim, made: scrim.hasAttribute('data-ds-made'), back: back, held: held });
     watching();
     listenMoves(true);
-    focusInto(sheet, focusable(sheet)[0], opts);
+    focusInto(sheet, (opts && opts.first) || focusable(sheet)[0], opts);
   }
 
   function closeSheet(back) {
@@ -316,11 +328,16 @@
   //
   // One drag at a time: { layer, id, zone, x, y, on, dy, pts }. `zone` is 'grab' for
   // the handle and the title, which always move the sheet, or 'rows' for the rest, which move it only
-  // from the top of their scroll and only downwards (anything else is the rows' own scrolling).
+  // from the top of their scroll (the sheet's, or that of a list in it that scrolls alone) and only downwards
+  // (anything else is the rows' own scrolling).
   var drag = null;
   // Where a sheet is taken by its top: the handle, the title, and a popover-as-sheet's title.
   var GRAB = '.ds-sheet__grab, .ds-sheet__title, .ds-pop--sheet .ds-pop__title';
 
+  function scrolled(from, sheet) {
+    for (var n = from; n && n !== sheet; n = n.parentElement) if (n.scrollTop > 0) return true;
+    return sheet.scrollTop > 0;
+  }
   function still(el) {
     return !!(el.closest('.ds-still') || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches));
   }
@@ -329,7 +346,7 @@
     var layer = top();
     if (!layer || layer.kind !== 'sheet' || layer.leaving || !target || !target.closest || !layer.el.contains(target)) return null;
     var grab = target.closest(GRAB);
-    drag = { layer: layer, id: id, zone: grab ? 'grab' : 'rows', x: x, y: y, on: false, dy: 0, pts: [{ y: y, t: Date.now() }] };
+    drag = { layer: layer, id: id, from: target, zone: grab ? 'grab' : 'rows', x: x, y: y, on: false, dy: 0, pts: [{ y: y, t: Date.now() }] };
     return drag;
   }
 
@@ -339,7 +356,7 @@
     var dy = y - drag.y;
     if (!drag.on) {
       if (Math.abs(dy) < 6) return drag.zone === 'grab';
-      if (drag.zone === 'rows' && (dy < 0 || drag.layer.el.scrollTop > 0 || Math.abs(x - drag.x) > Math.abs(dy))) { drag = null; return false; }
+      if (drag.zone === 'rows' && (dy < 0 || scrolled(drag.from, drag.layer.el) || Math.abs(x - drag.x) > Math.abs(dy))) { drag = null; return false; }
       drag.on = true;
       drag.layer.el.style.transition = 'none';
     }
@@ -484,6 +501,8 @@
       var items = menuItems(layer.el);
       var at = items.indexOf(document.activeElement);
       var to = null;
+      // A select's list opened by a pointer: the arrows start from the chosen item, as a real select's do.
+      if (at < 0 && layer.from) at = items.indexOf(layer.from);
       // With focus outside the items (a click on the menu's title), Down goes to the first and Up to the last.
       if (e.key === 'ArrowDown') to = items[at < 0 ? 0 : (at + 1) % items.length];
       else if (e.key === 'ArrowUp') to = items[at < 0 ? items.length - 1 : (at - 1 + items.length) % items.length];
@@ -541,6 +560,12 @@
       var open = find('menu');
       if (open && open.el === menu) closeMenu();
       else if (menu) openMenu(menuTrigger, menu, { align: menuTrigger.getAttribute('data-ds-align') || 'start' });
+      return;
+    }
+    var selectField = t.closest('[data-ds-select]');
+    if (selectField && !selectField.__dsSelect) {
+      select({ el: selectField, valueEl: selectField.querySelector('.ds-field__v'), label: selectField.getAttribute('aria-label') || '', options: JSON.parse(selectField.getAttribute('data-ds-select')) });
+      selectField.click();
       return;
     }
     var sheetTrigger = t.closest('[data-ds-sheet]');
@@ -2113,6 +2138,514 @@
     return { week: { arcs: wk.arcs, tick: wk.tick }, five: { arcs: fv.arcs, tick: fv.tick }, label: label };
   }
 
+  // ─── Phase 7a, the planning screens' pieces (docs/build/redesign-7a.md, 1.2) ───
+  //
+  //   CrundiDS.lrow(o)          a two-line list row (ds-lrow): a factory, a run, an earlier run. A new element.
+  //   CrundiDS.stat(o)          a stat tile (ds-stat): { k, v, of, lg, bare, stack }. A new element.
+  //   CrundiDS.sect(o)          a section head (ds-sect), folding when o.open is a boolean. A new element.
+  //   CrundiDS.crumbs(list, o)  a breadcrumb (ds-crumbs): the earlier steps are buttons. A new element.
+  //   CrundiDS.tree(rows, o)    a tree (ds-tree) of the run's or the factory's rows (1.5.3), with its keys. Called
+  //                             again with o.el, it redraws in place, touching only the rows that changed.
+  //   CrundiDS.since(root, now) writes every live timer (data-ds-since) under root; returns how many there are, so
+  //                             the screen's one shared tick (D10) stops when none is left. Nothing here keeps a clock.
+  //   CrundiDS.elapsed(ms)      "0:38", "12:40", "1:52:10": the timers' words, mono figures.
+  //   CrundiDS.tick(root)       the page's one shared 1 s tick (D10): keeps root's live timers current while one shows.
+  //                             It stops by itself when none is on screen and starts again when a root comes back into
+  //                             view (an IntersectionObserver, not a clock) or the tab is shown. tickDrop(root) forgets it.
+  //
+  // A line of words (a row's sub line, a right line, a crumb) is a string, or a list of parts: a string is plain,
+  // { mono: '…' } is a figure in Geist Mono. No text is ever written as HTML.
+
+  function textParts(parent, line, monoCls) {
+    var parts = Array.isArray(line) ? line : [line];
+    for (var i = 0; i < parts.length; i++) {
+      var p = parts[i];
+      if (p === null || p === undefined || p === '') continue;
+      if (typeof p === 'object' && p.mono !== undefined) {
+        var m = make('span', 'ds-mono' + (monoCls ? ' ' + monoCls : '') + (p.cls ? ' ' + p.cls : ''), parent);
+        m.textContent = String(p.mono);
+      } else parent.appendChild(document.createTextNode(String(p)));
+    }
+  }
+  function lineText(line) {
+    var parts = Array.isArray(line) ? line : [line];
+    return parts.map(function (p) { return p && typeof p === 'object' ? String(p.mono) : (p === null || p === undefined ? '' : String(p)); }).join('');
+  }
+  function on(node, type, fn) { if (fn && node.addEventListener) node.addEventListener(type, fn); }
+
+  function elapsed(ms) {
+    var s = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
+    var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+    var two = function (n) { return (n < 10 ? '0' : '') + n; };
+    return h > 0 ? h + ':' + two(m) + ':' + two(r) : m + ':' + two(r);
+  }
+  function since(root, now) {
+    if (!root || !root.querySelectorAll) return 0;
+    var t = typeof now === 'number' ? now : Date.now();
+    var els = root.querySelectorAll('[data-ds-since]');
+    for (var i = 0; i < els.length; i++) {
+      var at = Number(els[i].getAttribute('data-ds-since'));
+      if (isFinite(at)) putText(els[i], elapsed(t - at));
+    }
+    return els.length;
+  }
+  // ─── The one shared tick (D10) ───
+  var tickRoots = [];
+  var tickT = 0;
+  var tickIo = typeof IntersectionObserver === 'function' ? new IntersectionObserver(function (es) {
+    for (var i = 0; i < es.length; i++) if (es[i].isIntersecting) { tickArm(); return; }
+  }) : null;
+  function tickShown() {
+    var n = 0;
+    for (var i = 0; i < tickRoots.length; i++) {
+      var r = tickRoots[i];
+      if (r.isConnected && r.offsetParent !== null) n += r.querySelectorAll('[data-ds-since]').length;
+    }
+    return n;
+  }
+  function tickArm() {
+    if (tickT || document.visibilityState === 'hidden' || !tickShown()) return;
+    tickT = setTimeout(tickRun, 1000 - (Date.now() % 1000) + 5);
+  }
+  function tickRun() {
+    tickT = 0;
+    // A root thrown away is forgotten; one hidden (display none) stays, and its observer re-arms the tick on show.
+    tickRoots = tickRoots.filter(function (r) { if (r.isConnected) return true; if (tickIo) tickIo.unobserve(r); return false; });
+    if (document.visibilityState === 'hidden') return;
+    var now = Date.now();
+    for (var i = 0; i < tickRoots.length; i++) { var r = tickRoots[i]; if (r.offsetParent !== null) since(r, now); }
+    tickArm();
+  }
+  function tick(root) {
+    if (!root || !root.querySelectorAll) return;
+    if (tickRoots.indexOf(root) < 0) { tickRoots.push(root); if (tickIo) tickIo.observe(root); }
+    tickArm();
+  }
+  function tickDrop(root) {
+    var i = tickRoots.indexOf(root);
+    if (i >= 0) { tickRoots.splice(i, 1); if (tickIo) tickIo.unobserve(root); }
+  }
+  if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('visibilitychange', function () { if (document.visibilityState !== 'hidden') tickArm(); });
+
+  function timerInto(parent, at, now, cls) {
+    var t = make('span', 'ds-mono' + (cls ? ' ' + cls : ''), parent);
+    t.setAttribute('data-ds-since', String(at));
+    putText(t, elapsed((typeof now === 'number' ? now : Date.now()) - at));
+    return t;
+  }
+  function dotInto(parent, kind, live, label) {
+    var d = make('span', 'ds-dot' + (kind ? ' ds-dot--' + kind : '') + (live ? ' is-live' : ''), parent);
+    if (label) { d.setAttribute('role', 'img'); d.setAttribute('aria-label', label); } else d.setAttribute('aria-hidden', 'true');
+    return d;
+  }
+
+  //   o: { name, id (mono, after the name), note (--t2 words after them on the name line, e.g. a run's change request), sub (a line), subTone: '' | 'warn' | 'bad', rt: [line, line] (at the right),
+  //        dot: 'ok' | 'warn' | 'bad' | 'idle' | 'parked' | 'unread', live, icon (in place of the dot), sel, quiet, off,
+  //        title, label (aria-label), tag: 'button' (default) | 'div', onClick }
+  function lrow(o) {
+    o = o || {};
+    var tag = o.tag === 'div' ? 'div' : 'button';
+    var r = make(tag, 'ds-lrow' + (o.sel ? ' ds-lrow--sel' : '') + (o.quiet ? ' ds-lrow--quiet' : '') + (o.off ? ' ds-lrow--off' : ''));
+    if (tag === 'button') r.setAttribute('type', 'button');
+    if (o.sel) r.setAttribute('aria-current', 'true');
+    if (o.title) r.setAttribute('title', o.title);
+    if (o.label) r.setAttribute('aria-label', o.label);
+    var lead = make('span', 'ds-lrow__lead', r);
+    if (o.icon) icInto(lead, o.icon);
+    else if (o.dot) dotInto(lead, o.dot, !!o.live && o.dot === 'ok');
+    var nm = make('span', 'ds-lrow__name' + (o.id ? ' ds-lrow__name--id' : ''), r);
+    (o.id ? make('span', 'ds-lrow__nm', nm) : nm).textContent = String(o.name || '');
+    if (o.id) { var id = make('span', 'ds-lrow__id', nm); id.textContent = String(o.id); }
+    if (o.note) { var nt = make('span', 'ds-lrow__note', nm); nt.textContent = String(o.note); }
+    if (o.sub !== undefined && o.sub !== null && o.sub !== '') {
+      var sub = make('span', 'ds-lrow__sub' + (o.subTone === 'warn' || o.subTone === 'bad' ? ' ds-lrow__sub--' + o.subTone : ''), r);
+      textParts(sub, o.sub);
+      sub.setAttribute('title', lineText(o.sub));
+    }
+    if (o.rt && o.rt.length) {
+      var rt = make('span', 'ds-lrow__rt', r);
+      for (var i = 0; i < o.rt.length && i < 2; i++) textParts(make('span', '', rt), o.rt[i]);
+    }
+    on(r, 'click', o.onClick);
+    return r;
+  }
+
+  // ─── Select (owner's try, O-2): a field that opens a list to choose from ───
+  //
+  //   CrundiDS.select({ options: [[value, label, unavailable?]], value, label | labelEl, icon, iconCls, note, size: 32 | 28,
+  //                     cls, id, name, disabled, el, valueEl }) -> the field, a <button>
+  //
+  // In place of a native select, whose list is the browser's own. The field (ds-field--select) opens a ds-menu as wide
+  // as itself with a tick on the chosen item, or a sheet on a phone, over the sheet it sits in if there is one. To the
+  // form's code the button is a select: `value` reads and sets (an unknown value chooses nothing), `disabled`, `name`
+  // among the form's elements, and `input` and `change` when the person picks another. Also setOptions(list, value)
+  // (nothing chosen: the first one that can be) and setNote(text). Keys: Down, Up, Enter or Space open it; in the list
+  // the arrows, Home and End, typed letters, Enter or Space to choose, Esc to close; focus goes back to the field.
+  // A letter typed on the closed field opens the list at the first match. Its name is the label with the value.
+  // el and valueEl: a button the screen draws itself (an option tile) and where its value is written.
+
+  var TYPE_MS = 700;       // letters typed sooner than this after the last one make one word
+
+  function select(o) {
+    o = o || {};
+    var el = o.el || make('button', 'ds-field ds-field--' + (o.size === 28 ? 28 : 32) + ' ds-field--select' + (o.cls ? ' ' + o.cls : ''));
+    if (el.__dsSelect) return el;
+    var valueEl = o.valueEl, noteEl = null;
+    if (!o.el) {
+      if (o.icon) icInto(el, o.icon, o.iconCls);
+      valueEl = make('span', 'ds-field__v', el);
+      if (o.note !== undefined) { noteEl = make('span', 'ds-field__note', el); putText(noteEl, String(o.note)); }
+      icInto(el, 'chevron-down', 'ds-field__chev');
+    }
+    var st = el.__dsSelect = { list: [], at: -1, open: null, typed: '', typedAt: 0 };
+    el.type = 'button';
+    if (o.id) el.id = o.id;
+    if (o.name) el.name = o.name;
+    if (o.disabled) el.disabled = true;
+    el.setAttribute('aria-haspopup', 'menu');
+    el.setAttribute('aria-expanded', 'false');
+    var uid = 'ds-sel-' + Math.random().toString(36).slice(2, 9);
+    if (o.labelEl) {
+      if (!o.labelEl.id) o.labelEl.id = uid + '-l';
+      if (!valueEl.id) valueEl.id = uid + '-v';
+      el.setAttribute('aria-labelledby', o.labelEl.id + ' ' + valueEl.id);
+      // A press on its label puts focus on the field, as a native select's does (a label's `for` would open it).
+      if (!el.contains(o.labelEl)) o.labelEl.addEventListener('click', function () { if (!el.disabled) el.focus(); });
+    }
+    function title() { return o.labelEl ? (o.title || o.labelEl.textContent || '').trim() : o.label || ''; }
+
+    function show() {
+      var text = st.at >= 0 ? st.list[st.at][1] : '';
+      putText(valueEl, text);
+      if (!o.labelEl && o.label) put(el, 'name', o.label + (text ? ', ' + text : ''), function (v) { el.setAttribute('aria-label', v); });
+    }
+    function find1(v) { for (var i = 0; i < st.list.length; i++) if (st.list[i][0] === v) return i; return -1; }
+    Object.defineProperty(el, 'value', {
+      configurable: true,
+      get: function () { return st.at >= 0 ? st.list[st.at][0] : ''; },
+      set: function (v) { st.at = find1(String(v === null || v === undefined ? '' : v)); show(); },
+    });
+    el.setOptions = function (items, value) {
+      var next = (items || []).map(function (x) { return [String(x[0]), String(x[1]), !!x[2]]; });
+      var same = JSON.stringify(next) === JSON.stringify(st.list);
+      if (!same) { shut(false); st.list = next; }
+      var i = value === undefined || value === null ? -1 : find1(String(value));
+      for (var k = 0; i < 0 && k < next.length; k++) if (!next[k][2]) i = k;
+      st.at = i;
+      show();
+    };
+    el.setNote = function (text) { if (noteEl) putText(noteEl, String(text || '')); };
+
+    function shut(back) {
+      if (!st.open) return;
+      if (st.open.sheet) { if (find('sheet') && find('sheet').el === st.open.el) closeSheet(back); } else closeMenus(back);
+    }
+    function pick(i) {
+      var was = el.value;
+      shut();
+      if (st.list[i][0] === was && st.at >= 0) return;
+      st.at = i;
+      show();
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    // The item, from the one with focus on, whose words start with what was typed; one letter, again and again, goes on to the next.
+    function type(key) {
+      var now = Date.now(), rows = st.open.rows;
+      st.typed = now - st.typedAt > TYPE_MS ? key : st.typed + key;
+      st.typedAt = now;
+      var word = st.typed.toLowerCase(), one = word.split('').every(function (c) { return c === word[0]; });
+      if (one) word = word[0];
+      var at = Math.max(0, rows.indexOf(document.activeElement));
+      for (var k = one ? 1 : 0; k <= rows.length; k++) {
+        var i = (at + k) % rows.length;
+        if (!st.list[i][2] && st.list[i][1].toLowerCase().indexOf(word) === 0) { rows[i].focus(); return; }
+      }
+    }
+    function letter(e) { return e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey; }
+
+    function open(keyboard) {
+      if (el.disabled || st.open || !st.list.length) return;
+      var asSheet = onPhone(), name = title();
+      var m = make('div', asSheet ? 'ds ds-sheet ds-sheet--select' : 'ds ds-menu ds-menu--select');
+      m.hidden = true;
+      m.setAttribute('role', asSheet ? 'dialog' : 'menu');
+      if (asSheet) { m.setAttribute('aria-modal', 'true'); make('div', 'ds-sheet__grab', m); }
+      if (name) { m.setAttribute('aria-label', name); if (asSheet) make('div', 'ds-sheet__title', m).textContent = name; }
+      // A sheet's rows scroll in a list of their own: its handle and title stay at its top (F235).
+      var list = asSheet ? make('div', 'ds-sheet__list', m) : m;
+      var rows = st.list.map(function (x, i) {
+        var on = i === st.at, b = make('button', asSheet ? 'ds-sheet__row' : 'ds-mi', list);
+        b.type = 'button';
+        b.setAttribute('role', 'menuitemradio');
+        b.setAttribute('aria-checked', on ? 'true' : 'false');
+        if (x[2]) b.setAttribute('aria-disabled', 'true');
+        if (asSheet) make('span', 'ds-sheet__body', b).textContent = x[1];
+        icInto(b, 'check', asSheet ? 'ds-sheet__tick' : 'ds-mi__tick');
+        if (!asSheet) make('span', 'ds-mi__title', make('span', 'ds-mi__body', b)).textContent = x[1];
+        b.addEventListener('click', function () { if (!x[2]) pick(i); });
+        return b;
+      });
+      m.addEventListener('keydown', function (e) {
+        if (letter(e) && (e.key !== ' ' || (st.typed && Date.now() - st.typedAt <= TYPE_MS))) { e.preventDefault(); e.stopPropagation(); type(e.key); return; }
+        if (!asSheet) return;                       // a menu's arrows are CrundiDS's own
+        var at = rows.indexOf(document.activeElement), n = rows.length;
+        if (at < 0) at = st.at;
+        var to = e.key === 'ArrowDown' ? (at + 1) % n : e.key === 'ArrowUp' ? (at <= 0 ? n - 1 : at - 1) : e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : -1;
+        if (to >= 0) { e.preventDefault(); rows[to].focus(); }
+      });
+      document.body.appendChild(m);
+      st.open = { el: m, rows: rows, sheet: asSheet };
+      st.typed = '';
+      var chosen = rows[st.at] || null, opts = { align: 'start', first: chosen, over: true };
+      if (typeof keyboard === 'boolean') opts.keyboard = keyboard;
+      if (asSheet) openSheet(m, opts);
+      else { m.style.width = Math.round(el.getBoundingClientRect().width) + 'px'; openMenu(el, m, opts); }
+      var layer = find(asSheet ? 'sheet' : 'menu');
+      layer.trigger = layer.back = el;
+      el.setAttribute('aria-expanded', 'true');
+      // Closed, whichever way, it leaves the page with the scrim made for it: the next opening draws it again.
+      layer.gone = function () {
+        if (st.open && st.open.el === m) st.open = null;
+        if (layer.made && layer.scrim.parentNode) layer.scrim.parentNode.removeChild(layer.scrim);
+        if (m.parentNode) m.parentNode.removeChild(m);
+      };
+      // The chosen one in the middle of a list longer than its box.
+      if (chosen && list.scrollHeight > list.clientHeight) list.scrollTop = Math.max(0, chosen.offsetTop - (list.clientHeight - chosen.offsetHeight) / 2);
+    }
+
+    el.addEventListener('click', function () { if (st.open && !st.open.el.hidden) shut(); else { st.open = null; open(); } });
+    el.addEventListener('keydown', function (e) {
+      if (st.open && !st.open.el.hidden) return;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); st.open = null; open(true); return; }
+      if (letter(e) && e.key !== ' ') { e.preventDefault(); st.open = null; open(true); if (st.open) type(e.key); }
+    });
+    if (o.options) el.setOptions(o.options, o.value);
+    return el;
+  }
+
+  function stat(o) {
+    o = o || {};
+    var s = make('div', 'ds-stat' + (o.lg ? ' ds-stat--lg' : '') + (o.bare ? ' ds-stat--bare' : '') + (o.stack ? ' ds-stat--stack' : ''));
+    var k = make('span', 'ds-stat__k', s);
+    k.textContent = String(o.k || '');
+    var v = make('span', 'ds-stat__v', s);
+    if (o.since !== undefined && o.since !== null && isFinite(Number(o.since))) {
+      // The timer in a span of its own, so the tick's writes leave "of 8:00:00" beside it.
+      var tv = make('span', '', v);
+      tv.setAttribute('data-ds-since', String(Number(o.since)));
+      putText(tv, elapsed((typeof o.now === 'number' ? o.now : Date.now()) - Number(o.since)));
+    } else v.appendChild(document.createTextNode(String(o.v === undefined || o.v === null ? '' : o.v)));
+    if (o.of !== undefined && o.of !== null && o.of !== '') { var of = make('span', 'ds-stat__of', v); of.textContent = String(o.of); }
+    return s;
+  }
+
+  //   o: { title, n (the count), open (true or false: it folds; left out: it does not), right (a string, or an element),
+  //        body (an element the head shows and hides), onToggle(open), id (the body's id, for aria-controls) }
+  function sect(o) {
+    o = o || {};
+    var h = make('div', 'ds-sect');
+    var folds = o.open === true || o.open === false;
+    var tg = make(folds ? 'button' : 'span', 'ds-sect__tg', h);
+    if (folds) {
+      tg.setAttribute('type', 'button');
+      tg.setAttribute('aria-expanded', o.open ? 'true' : 'false');
+      if (o.body && o.body.id) tg.setAttribute('aria-controls', o.body.id);
+      icInto(tg, 'chevron-down', 'ds-sect__chev');
+    }
+    var t = make('span', 'ds-sect__t', tg);
+    t.textContent = String(o.title || '');
+    if (o.n !== undefined && o.n !== null && o.n !== '') { var n = make('span', 'ds-sect__n', tg); n.textContent = String(o.n); }
+    if (o.right !== undefined && o.right !== null && o.right !== '') {
+      var r = make('span', 'ds-sect__r', h);
+      if (typeof o.right === 'string') r.textContent = o.right; else r.appendChild(o.right);
+    }
+    if (o.body && folds) putHidden(o.body, !o.open);
+    if (folds) on(tg, 'click', function () {
+      var open = tg.getAttribute('aria-expanded') !== 'true';
+      tg.setAttribute('aria-expanded', open ? 'true' : 'false');
+      if (o.body) putHidden(o.body, !open);
+      if (o.onToggle) o.onToggle(open);
+    });
+    return h;
+  }
+
+  //   list: [{ text (a line), icon (the first step's: a 15 icon before it), onClick, title }], the last is where one is.
+  function crumbs(list, o) {
+    o = o || {};
+    var nav = make('nav', 'ds-crumbs');
+    nav.setAttribute('aria-label', o.label || 'Breadcrumb');
+    list = list || [];
+    for (var i = 0; i < list.length; i++) {
+      var c = list[i] || {}, last = i === list.length - 1;
+      if (i === 0 && c.icon) { var ic0 = make('span', 'ds-crumbs__ic', nav); icInto(ic0, c.icon); }
+      if (i > 0) { var sep = make('span', 'ds-crumbs__sep', nav); sep.setAttribute('aria-hidden', 'true'); sep.textContent = '/'; }
+      var node = make(last ? 'span' : 'button', last ? 'ds-crumbs__cur' : 'ds-crumbs__c', nav);
+      if (last) node.setAttribute('aria-current', 'page'); else node.setAttribute('type', 'button');
+      if (c.title) node.setAttribute('title', c.title);
+      textParts(node, c.text);
+      if (!last) on(node, 'click', c.onClick);
+    }
+    return nav;
+  }
+
+  // ─── The tree ───
+  //
+  //   rows: the run's view.tree or the factory's tree (1.5.3), in order: { id, parent, level, kind, icon, name, k, sub,
+  //         subTone, state: { dot, since, text, tick, tag }, open, target }.
+  //   o: { el (the tree, to redraw in place), label (aria-label), folds ({ id: open }: the person's own, which wins
+  //        over a row's open; the screen keeps it per run), onFold(id, open), onPick(row) (a row with no children,
+  //        or Enter on one), now (ms, for the timers) }
+  //   A row with children opens and closes (a click, Enter, Space, Left and Right); one without calls onPick. Up and
+  //   Down move among the shown rows, Home and End to the ends; the row that has the focus is the one Tab stop.
+  //   Rows of a folded department are not drawn. A row is built again only when its own data changed.
+
+  var TREE_ICON = { director: 'crown', manager: 'crown', department: 'crown', branch: 'branch', step: 'user', after: 'user', ask: 'ask' };
+  function treeSig(r, open, hasKids, dframe) {
+    return JSON.stringify([r.level, r.kind, r.icon, r.name, r.k, r.sub, r.subTone, r.state || null, hasKids ? !!open : null, !!dframe, !!r.idle, !!r.target]);
+  }
+  function treeRow(r, open, hasKids, dframe, now) {
+    var lvl = Math.max(0, Math.min(4, Number(r.level) || 0));
+    var st = r.state || {};
+    var kind = r.kind || '';
+    var cls = 'ds-tn' + (lvl ? ' ds-tn--l' + lvl : '')
+      + (kind === 'director' ? ' ds-tn--dir' : '') + (kind === 'manager' ? ' ds-tn--mgr' : '') + (kind === 'department' ? ' ds-tn--dept' : '')
+      + (dframe ? ' ds-tn--dframe' : '') + (r.idle || (st.dot === 'idle' && !st.since && !st.tick && !st.text) ? ' ds-tn--idle' : '')
+      + (!hasKids && r.target ? ' ds-tn--click' : '');
+    var n = make('div', cls);
+    n.setAttribute('role', 'treeitem');
+    n.setAttribute('aria-level', String(lvl + 1));
+    n.setAttribute('tabindex', '-1');
+    n.setAttribute('data-id', String(r.id));
+    if (hasKids) n.setAttribute('aria-expanded', open ? 'true' : 'false');
+    var tg = make('span', 'ds-tn__tg', n);
+    tg.setAttribute('aria-hidden', 'true');
+    if (hasKids) icInto(tg, 'chevron-down');
+    var nm = make('span', 'ds-tn__nm', n);
+    icInto(nm, r.icon || TREE_ICON[kind] || 'user');
+    var lb = make('span', 'ds-tn__label', nm);
+    lb.textContent = String(r.name || '');
+    if (r.k) { var k = make('span', 'ds-tn__k', nm); textParts(k, r.k); }
+    if (r.sub) {
+      var sub = make('span', 'ds-tn__sub' + (r.subTone === 'warn' || r.subTone === 'bad' ? ' ds-tn__sub--' + r.subTone : ''), n);
+      textParts(sub, r.sub);
+      sub.setAttribute('title', lineText(r.sub));
+    }
+    var rt = make('span', 'ds-tn__rt', n);
+    var warn = r.subTone === 'warn' || st.dot === 'warn';
+    if (st.dot === 'unread') { dotInto(rt, 'unread'); var u = make('span', '', rt); u.textContent = st.text || 'Unread'; }
+    else {
+      if (st.dot === 'live') dotInto(rt, 'ok', true, 'Working');
+      else if (st.dot === 'ok' || st.dot === 'warn' || st.dot === 'bad' || st.dot === 'parked') dotInto(rt, st.dot);
+      else if (st.dot === 'idle' && !st.tick) dotInto(rt, 'parked');
+      if (st.since !== undefined && st.since !== null && isFinite(Number(st.since))) timerInto(rt, Number(st.since), now, warn ? 'ds-tn__warn' : '');
+      if (st.text) { var tx = make('span', '', rt); tx.textContent = String(st.text); }
+    }
+    if (st.tag) { var tag = make('span', 'ds-tag', rt); tag.textContent = String(st.tag); }
+    if (st.tick) icInto(rt, 'check');
+    return n;
+  }
+  function treeShown(rows, folds) {
+    var kids = {}, byId = {}, out = [];
+    rows.forEach(function (r) { byId[r.id] = r; if (r.parent !== undefined && r.parent !== null && r.parent !== '') kids[r.parent] = true; });
+    var openOf = function (r) { return Object.prototype.hasOwnProperty.call(folds, r.id) ? !!folds[r.id] : r.open !== false; };
+    rows.forEach(function (r) {
+      var inDept = false;
+      for (var p = byId[r.parent], guard = 0; p && guard < 64; p = byId[p.parent], guard++) { if (!openOf(p)) return; if (p.kind === 'department') inDept = true; }
+      out.push({ row: r, kids: !!kids[r.id], open: openOf(r), dframe: inDept });
+    });
+    return out;
+  }
+  function tree(rows, o) {
+    o = o || {};
+    var host = o.el || make('div', 'ds-tree');
+    if (!o.el) host.setAttribute('role', 'tree');
+    if (o.label) host.setAttribute('aria-label', o.label);
+    var k = host.__dsTree || (host.__dsTree = { els: {}, sig: {}, order: [], folds: {}, rows: [], focus: '' });
+    k.o = o;
+    k.rows = Array.isArray(rows) ? rows : [];
+    if (o.folds) k.folds = o.folds;
+    treeDraw(host, k);
+    if (!k.listening) {
+      k.listening = true;
+      on(host, 'click', function (e) { var n = e.target && e.target.closest ? e.target.closest('.ds-tn') : null; if (n && host.contains(n)) treeAct(host, n.getAttribute('data-id'), 'click'); });
+      on(host, 'keydown', function (e) { treeKey(host, e); });
+      on(host, 'focusin', function (e) { var n = e.target && e.target.closest ? e.target.closest('.ds-tn') : null; if (n) treeStop(host, n.getAttribute('data-id')); });
+    }
+    return host;
+  }
+  function treeDraw(host, k) {
+    var shown = treeShown(k.rows, k.folds), seen = {}, order = [];
+    for (var i = 0; i < shown.length; i++) {
+      var s = shown[i], id = String(s.row.id), sig = treeSig(s.row, s.open, s.kids, s.dframe);
+      seen[id] = true;
+      order.push(id);
+      if (k.sig[id] !== sig || !k.els[id]) {
+        var fresh = treeRow(s.row, s.open, s.kids, s.dframe, k.o.now);
+        var old = k.els[id];
+        if (old && old.parentNode === host) { if (host.replaceChild) host.replaceChild(fresh, old); else host.removeChild(old); }
+        k.els[id] = fresh;
+        k.sig[id] = sig;
+      }
+    }
+    for (var gone in k.els) if (!seen[gone]) { if (k.els[gone].parentNode === host) host.removeChild(k.els[gone]); delete k.els[gone]; delete k.sig[gone]; }
+    var same = order.length === k.order.length && order.every(function (id, j) { return k.order[j] === id && k.els[id].parentNode === host; });
+    if (!same) {
+      for (var a = 0; a < order.length; a++) if (k.els[order[a]].parentNode === host) host.removeChild(k.els[order[a]]);
+      for (var b = 0; b < order.length; b++) host.appendChild(k.els[order[b]]);
+    }
+    k.order = order;
+    k.shown = shown;
+    if (!k.focus || !k.els[k.focus]) k.focus = order[0] || '';
+    treeStop(host, k.focus);
+  }
+  function treeStop(host, id) {
+    var k = host.__dsTree;
+    if (!k || !k.els[id]) return;
+    k.focus = id;
+    for (var x in k.els) { var t = x === id ? '0' : '-1'; if (k.els[x].getAttribute('tabindex') !== t) k.els[x].setAttribute('tabindex', t); }
+  }
+  function treeFocus(host, id) {
+    treeStop(host, id);
+    var n = host.__dsTree.els[id];
+    if (n && n.focus) { try { n.focus({ preventScroll: false }); } catch (e) { n.focus(); } }
+  }
+  function treeEntry(k, id) { for (var i = 0; i < (k.shown || []).length; i++) if (String(k.shown[i].row.id) === String(id)) return k.shown[i]; return null; }
+  function treeSet(host, id, open) {
+    var k = host.__dsTree;
+    k.folds[id] = open;
+    if (k.o.onFold) k.o.onFold(id, open);
+    treeDraw(host, k);
+    treeFocus(host, id);
+  }
+  function treeAct(host, id, how) {
+    var k = host.__dsTree, s = treeEntry(k, id);
+    if (!s) return;
+    treeStop(host, id);
+    if (s.kids) treeSet(host, id, !s.open);
+    else if (k.o.onPick) k.o.onPick(s.row, how);
+  }
+  function treeKey(host, e) {
+    var k = host.__dsTree;
+    var n = e.target && e.target.closest ? e.target.closest('.ds-tn') : null;
+    if (!k || !n || e.altKey || e.ctrlKey || e.metaKey) return;
+    var id = n.getAttribute('data-id'), at = k.order.indexOf(id), s = treeEntry(k, id);
+    if (at < 0 || !s) return;
+    var to = null;
+    if (e.key === 'ArrowDown') to = k.order[Math.min(k.order.length - 1, at + 1)];
+    else if (e.key === 'ArrowUp') to = k.order[Math.max(0, at - 1)];
+    else if (e.key === 'Home') to = k.order[0];
+    else if (e.key === 'End') to = k.order[k.order.length - 1];
+    else if (e.key === 'ArrowRight') {
+      if (s.kids && !s.open) { e.preventDefault(); treeSet(host, id, true); return; }
+      if (s.kids) to = k.order[at + 1];
+    } else if (e.key === 'ArrowLeft') {
+      if (s.kids && s.open) { e.preventDefault(); treeSet(host, id, false); return; }
+      if (s.row.parent !== undefined && k.els[s.row.parent]) to = String(s.row.parent);
+    } else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); treeAct(host, id, 'key'); return; }
+    if (to !== null && to !== undefined) { e.preventDefault(); treeFocus(host, to); }
+  }
+
   window.CrundiDS = {
     openMenu: openMenu,
     closeMenu: function () { closeMenus(); },
@@ -2152,5 +2685,15 @@
     parkedWords: { label: PK_LABEL, busy: PK_BUSY, lead: PK_LEAD, note: PK_NOTE_CHAT },
     cruForm: cruForm,
     cruRings: cruRings,
+    select: select,
+    lrow: lrow,
+    stat: stat,
+    sect: sect,
+    crumbs: crumbs,
+    tree: tree,
+    since: since,
+    tick: tick,
+    tickDrop: tickDrop,
+    elapsed: elapsed,
   };
 })();

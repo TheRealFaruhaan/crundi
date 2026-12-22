@@ -63,11 +63,11 @@ export function checkCr(cr, template, { lenient = false } = {}) {
   const t = normalizeTemplate(template);
   const c = cr && typeof cr === 'object' ? cr : {};
   const title = str(c.title).replace(/\s+/g, ' ').trim().slice(0, CR_LIMITS.title);
-  if (!title) return { ok: false, field: 'title', error: 'Give the change request a title.' };
+  if (!title) return { ok: false, field: 'title', error: 'Give the change request a title' };
   const sections = {};
   for (const s of t) {
     const v = str((c.sections || {})[s.id]).replace(/\r/g, '').trim().slice(0, CR_LIMITS.section);
-    if (s.required && !lenient && !(s.list ? listItems(v).length : v)) return { ok: false, field: s.id, error: `Fill in "${s.label}".` };
+    if (s.required && !lenient && !(s.list ? listItems(v).length : v)) return { ok: false, field: s.id, error: `Fill in "${s.label}"` };
     if (v) sections[s.id] = v;
   }
   const attachments = (Array.isArray(c.attachments) ? c.attachments : []).slice(0, CR_LIMITS.attachments)

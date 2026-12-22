@@ -53,6 +53,8 @@ enum class DsDotKind {
     Parked,
     /** Something to know, neither good nor bad (a widget chip's "info" tone): --t2. */
     Info,
+    /** Something new to read (the web's ds-dot--unread: a department's result, a return not yet read): the accent. */
+    Unread,
 }
 
 /**
@@ -85,6 +87,7 @@ fun DsStatusDot(
         DsDotKind.Bad -> DsColors.Bad
         DsDotKind.Idle, DsDotKind.Parked -> DsColors.T3
         DsDotKind.Info -> DsColors.T2
+        DsDotKind.Unread -> DsColors.Accent
     }
     // The State itself, read in the layer block below: a frame of the pulse is then a draw, not a recomposition.
     val pulse: State<Float>? = if (live && !motionStill()) {

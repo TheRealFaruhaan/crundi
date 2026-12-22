@@ -19,8 +19,9 @@ import mv.obitech.crundi.ui.shell.ShellTabs
  */
 object Routes {
     /** One chat, full screen. Opened by notifications, live cards, the approvals list and other areas. */
-    const val CHAT = "chats/chat/{chatId}"
-    fun chat(chatId: String) = "chats/chat/" + URLEncoder.encode(chatId, "UTF-8")
+    const val CHAT = "chats/chat/{chatId}?card={card}"
+    /** [card]: a factory card in the Director's band to bring into view (a waiting item's id or token). */
+    fun chat(chatId: String, card: String? = null) = "chats/chat/" + URLEncoder.encode(chatId, "UTF-8") + (if (card.isNullOrEmpty()) "" else "?card=" + URLEncoder.encode(card, "UTF-8"))
 
     /** The "things waiting on you" list behind the top bar's counter (owned by ui.chats). */
     const val APPROVALS = "chats/approvals"
@@ -71,7 +72,7 @@ class Navigator(private val nav: NavHostController?, private val openUsage: () -
         nav?.navigate(route) { launchSingleTop = true }
     }
 
-    fun chat(chatId: String) = to(Routes.chat(chatId))
+    fun chat(chatId: String, card: String? = null) = to(Routes.chat(chatId, card))
 
     fun back(): Boolean = nav?.popBackStack() ?: false
 
