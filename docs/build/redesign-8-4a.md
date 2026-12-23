@@ -16,11 +16,13 @@ None. What he sees was decided in phase 7 (R7a 0.1, R7b 0.1 and 0.3) and in the 
 
 Numbered K, so they do not meet the numbers of deliveries 3 and 4b, written at the same time.
 
+**Director, 23 Dec.** K1, K2, K4, K5, K6 as recommended. **K3** yes, with one condition: the client today shows a question as it stood at a past moment, so that is not lost. The PC client reads the run's journal from the server (`from`): derive the open questions and permissions at that moment from its events, beside the history lines; only if the events truly cannot say it does it go to the owner. **K7**: three columns as on the web; the web is out of scope and the two stay alike.
+
 | # | Question | Recommendation, used below until you say otherwise |
 | --- | --- | --- |
 | **K1** | Who does what? By size in Kotlin the four are about Kanban 1,300 lines, Factory 11,900, Git 6,000, Files 4,300. Part A gives N the whole Factory: half of the delivery | **N**: the flow model, the canvas, the editor, Dry run, the run screen and its detail. **P1**: Kanban, the Factories list with start, triggers and cleanup, then Files. **P2**: Git, then the Factory panel and the factory's cards. About 8,000 lines each (section 2) |
 | **K2** | The editor's local validator (`valid.rs`, 1,185 lines) is from before branches: it calls a factory with departments wrong | Delete it. The server checks every save and sends the problems back, as Android does. The list is then at most the autosave (1.2 s) and one request behind; "Start a factory" waits for the save. The other way is a port of `validateFactory` with branches, held by `validate-golden.json`: exact, and a second copy to keep up for ever |
-| **K3** | Dry run and replay use a port of the engine from before branches (`engine.rs` 1,070, `journal.rs` 192) | Delete both. Dry run goes through `POST /api/factories/dry-run`, as on Android. Replay is worked out from the run's history lines, as Android's `replayRun` and `ReplaySeats` do, held by `factory-replay.json`, which drives the real engine at random. **One thing is less than on the web**: at a past moment the canvas shows who was at work and which branches were out, but not a question as it stood then. Android passed UAT with this |
+| **K3** | Dry run and replay use a port of the engine from before branches (`engine.rs` 1,070, `journal.rs` 192) | Delete both. Dry run goes through `POST /api/factories/dry-run`, as on Android. Replay is worked out from the run's history lines, as Android's `replayRun` and `ReplaySeats` do, held by `factory-replay.json`, which drives the real engine at random. (See the Director's condition above.) At a past moment Android's canvas shows who was at work and which branches were out, but not a question as it stood then. Android passed UAT with this |
 | **K4** | Part A lists "tags" for Kanban | There are none: not in `src/kanban-store.js`, on the web, on Android or in DS. Struck from the delivery. If the owner wants them it is a new feature for every client |
 | **K5** | A transcript's own header (`factories/cp_head.rs`, 541 lines) copies the old chat page | Delete it once delivery 2's chat header stands. A transcript is `ChatPane` with that header and a way back in front ("‹ Canvas", "‹ Tree"). Rename, Stop Claude and Secrets are in its "…"; a waiting secret is a row of `view.waiting` and in "Things waiting on you" |
 | **K6** | gpui-component 0.10 has a diff view of its own (`gpui_component::diff`) | Not used. It reads a patch as text; ours draws the server's parts (`parts=1`), with lines to choose, Stage on each change, and R7b's look. Delivery 2's `diff_view` stays for a chat's short diffs |
@@ -205,7 +207,7 @@ No GPUI in it, so it is tested without a window. It is a port of files that exis
 
 ### 8.1 Screen
 
-Web: `FF/Editor.jsx`; R7a 3.3; the mockup's `#editor`. The bar, then `208 | canvas | 380`. Under 900: K7. The phone's read view (O1) does not exist here: the client has no phone shell, and the editor is only in the tab.
+Web: `FF/Editor.jsx`; R7a 3.3; the mockup's `#editor`. The bar, then `208 | canvas | 380`. At every width three columns, as on the web (K7). The phone's read view (O1) does not exist here: the client has no phone shell, and the editor is only in the tab.
 
 ### 8.2 What a canvas is made of
 
