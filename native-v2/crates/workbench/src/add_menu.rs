@@ -1,6 +1,6 @@
 //! The "+" menu by the Workbench tab (the web's #wb-add-menu, toggleWbAddMenu):
-//! Terminal, the panels, Panel, Fit to screen, and Layout with its presets
-//! in a submenu that opens on hover. Under the "+" (4px below it, its left
+//! Terminal, the panels, Widget, then "Share the width out again" and
+//! Layout with its presets in a submenu that opens on hover. Under the "+" (4px below it, its left
 //! edge kept 6px inside the window); a press outside closes it.
 //!
 //! A layer the shell draws over the window (`crundi_shell::register_overlay`):
@@ -16,8 +16,13 @@ pub(crate) const ITEMS: [(&str, &str, IconName, &str); 9] = [
     ("terminal", "Terminal", IconName::Terminal, ""), ("files", "Files", IconName::Folder, ""), ("git", "Git", IconName::GitBranch, ""),
     ("kanban", "Kanban", IconName::Kanban, ""), ("notes", "Notes", IconName::FileText, ""), ("mindmap", "Mindmap", IconName::Network, ""),
     ("media", "Media", IconName::Images, ""), ("factory", "Factory", IconName::Factory, "This project's factory run"),
-    ("widget", "Panel", IconName::LayoutDashboard, "Open a panel Claude built"),
+    ("widget", "Widget", IconName::LayoutGrid, "Open a widget Claude built"),
 ];
+/// A panel kind's icon ("git", "files", …), as the "+" menu draws it.
+pub(crate) fn icon_of(kind: &str) -> IconName {
+    ITEMS.iter().find(|i| i.0 == kind).map(|i| i.2).unwrap_or(IconName::LayoutDashboard)
+}
+
 const FIT_TIP: &str = "Share the width out again so every pane fits the window (pinned panes keep their size)";
 pub(crate) const PRESETS: [(&str, &str, IconName); 5] = [
     ("cols2", "2 columns", IconName::Columns2), ("cols3", "3 columns", IconName::Columns3),
@@ -76,19 +81,24 @@ pub fn props(cx: &App) -> serde_json::Value {
     let m = m.read(cx);
     if !m.drawn.0 { return serde_json::json!({ "open": false }); }
     let (x, y) = (f32::from(m.at.x), f32::from(m.at.y));
-    let row = f32::from(row_h()) + 2.;
+    let row = f32::from(row_h());
     let first = y + 1. + 6.;
     let w = f32::from(T::MENU_MIN_W);
-    let mut items: Vec<serde_json::Value> = ITEMS.iter().enumerate().map(|(i, (id, label, _, _))| serde_json::json!({ "id": id, "label": label, "x": x + 7., "y": first + i as f32 * row, "w": w - 14., "h": row - 2. })).collect();
-    items.push(serde_json::json!({ "id": "fit", "label": "Fit to screen", "x": x + 7., "y": first + 9. * row, "w": w - 14., "h": row - 2. }));
-    items.push(serde_json::json!({ "id": "layout", "label": "Layout", "x": x + 7., "y": first + 10. * row, "w": w - 14., "h": row - 2. }));
+    let mut items: Vec<serde_json::Value> = ITEMS.iter().enumerate().map(|(i, (id, label, _, _))| serde_json::json!({ "id": id, "label": label, "x": x + 7., "y": first + i as f32 * row, "w": w - 12., "h": row })).collect();
+    let sep = sep_h();
+    items.push(serde_json::json!({ "id": "fit", "label": "Share the width out again", "x": x + 7., "y": first + 9. * row + sep, "w": w - 12., "h": row }));
+    items.push(serde_json::json!({ "id": "layout", "label": "Layout", "x": x + 7., "y": first + 10. * row + sep, "w": w - 12., "h": row }));
     let sx = x + w + f32::from(T::SP_4);
-    let sub: Vec<serde_json::Value> = PRESETS.iter().enumerate().map(|(i, (id, label, _))| serde_json::json!({ "id": format!("layout:{id}"), "label": label, "x": sx + 7., "y": first + 10. * row + i as f32 * row, "w": w - 14., "h": row - 2. })).collect();
+    let sub: Vec<serde_json::Value> = PRESETS.iter().enumerate().map(|(i, (id, label, _))| serde_json::json!({ "id": format!("layout:{id}"), "label": label, "x": sx + 7., "y": first + 10. * row + sep + i as f32 * row, "w": w - 12., "h": row })).collect();
     serde_json::json!({ "open": true, "x": x, "y": y, "layouts": m.drawn.1, "items": items, "sub": sub })
 }
 
-/// A menu row's height (w::menu_item's).
-fn row_h() -> Pixels { T::SP_24 + T::SP_6 + px(1.) }
+/// A menu row's height (w::menu_item's: 8 in above and below, 13/1.5; no gap).
+fn row_h() -> Pixels { T::S_2 * 2. + T::TX * 1.5 }
+
+/// The separator before "Share the width out again" (DS › Menu: a `line`
+/// hairline, 4 above and below).
+fn sep_h() -> f32 { f32::from(T::S_1) * 2. + 1. }
 
 impl AddMenu {
     fn pick(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -114,15 +124,16 @@ impl Render for AddMenu {
                 .on_click(cx.listener(move |this, _, window, cx| this.pick(id, window, cx)));
             m = m.child(if tip.is_empty() { it } else { it.tooltip(w::tooltip(tip)) });
         }
-        m = m.child(w::menu_item("add-fit", IconName::MoveHorizontal, "Fit to screen", false, false).tooltip(w::tooltip(FIT_TIP))
+        m = m.child(div().flex_none().my(T::S_1).h(px(1.)).bg(T::line()));
+        m = m.child(w::menu_item("add-fit", IconName::MoveHorizontal, "Share the width out again", false, false).tooltip(w::tooltip(FIT_TIP))
             .on_hover(cx.listener(|this, h: &bool, _, cx| if *h { this.sub(false, cx) }))
             .on_click(cx.listener(|this, _, window, cx| this.pick("fit", window, cx))));
-        m = m.child(w::menu_item("add-layout", IconName::Columns2, "Layout", true, self.layouts)
+        m = m.child(w::menu_item("add-layout", IconName::LayoutGrid, "Layout", true, self.layouts)
             .on_hover(cx.listener(|this, h: &bool, _, cx| if *h { this.sub(true, cx) }))
             .on_click(cx.listener(|this, _, _, cx| this.sub(true, cx))));
         // The submenu: 4px right of the menu, its first row level with Layout.
-        let row = row_h() + T::SP_2;
-        let layout_top = at.y + px(1.) + T::SP_6 + row * (ITEMS.len() as f32 + 1.);
+        let row = row_h();
+        let layout_top = at.y + px(1.) + T::SP_6 + row * (ITEMS.len() as f32 + 1.) + px(sep_h());
         let sub = self.layouts.then(|| {
             let mut s = w::menu_panel("add-layouts").absolute().left(at.x + T::MENU_MIN_W + T::SP_4).top(layout_top - T::SP_6 - px(1.)).w(T::MENU_MIN_W)
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());

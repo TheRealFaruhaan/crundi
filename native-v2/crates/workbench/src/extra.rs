@@ -1,8 +1,9 @@
 //! What a pane kind adds to its panes' heads beyond `HeadInfo` (F80, F83):
-//! an icon after the grip (a panel's), extra head buttons before pin (the
-//! Mind map's "?", a panel's Refresh), and per pane the tags (a chat's plan
-//! pill, collaborator, factory and "chat" tags) and the "Secrets for this
-//! chat" lock. Registered once per key prefix with `register_head`, beside
+//! its icon (the drag handle), its word (`kind`), its buttons before "…"
+//! (the Mind map's "?", a panel's Refresh), its rows in "…" (`more`), its
+//! text size (`size`, the "Aa" menu's values), and per pane the tags (a
+//! chat's plan pill; whose chat it is and a factory's Director, said in the
+//! kind's word) and the "Secrets for this chat" count. Registered once per key prefix with `register_head`, beside
 //! `register_kind` (which is unchanged, so every kind keeps compiling):
 //!
 //! ```ignore
@@ -40,9 +41,6 @@ pub struct HeadTag {
 }
 
 impl HeadTag {
-    /// The "chat" kind tag (every chat's).
-    pub fn chat() -> Self { HeadTag { text: "chat".into(), look: HeadTagLook::Kind, tip: "".into(), action: None } }
-
     /// The plan pill (the web's planTagFor): a plan proposed, executing or
     /// sent back ("plan", clickable: "chat-plan"), or plan mode with nothing
     /// to read yet ("planning"); None otherwise.
@@ -101,8 +99,9 @@ pub struct HeadExtra {
 
 impl HeadExtra {
     /// A chat's tags from its entry in the server's list (the web's
-    /// headHtmlLive / updateCellHead): plan pill, collaborator, factory
-    /// Manager, "chat". `plan_status`: the chat's own when it knows a newer
+    /// headHtmlLive / updateCellHead): the plan pill, then whose chat it is
+    /// and a factory's Director, which the header says in the kind's word
+    /// ("Chat, Aisha", "Director"; DS › Panel header). `plan_status`: the chat's own when it knows a newer
     /// one (the web's applyChatMeta), else "" (the list's is used).
     pub fn chat_from(listed: Option<&Value>, plan_status: &str) -> Self {
         let s = |k: &str| listed.and_then(|t| t.get(k)).and_then(|v| v.as_str()).unwrap_or("").to_string();
@@ -113,13 +112,21 @@ impl HeadExtra {
             tags.push(HeadTag::collaborator(c.get("name").and_then(|n| n.as_str()).unwrap_or("")));
         }
         if listed.is_some_and(crundi_core::head::factory_manager) { tags.push(HeadTag::factory()); }
-        tags.push(HeadTag::chat());
         HeadExtra { tags, secrets: None, buttons: vec![] }
     }
 }
 
 pub type ExtraFn = Rc<dyn Fn(&str, &App) -> HeadExtra>;
 pub type HeadAction = Rc<dyn Fn(&str, &str, &mut Window, &mut App)>;
+/// A kind's own rows of its panels' "…" (after Rename); a pick runs the
+/// row's id through `on_action`.
+pub type MoreFn = Rc<dyn Fn(&str, &App) -> Vec<crundi_widgets::MenuRow>>;
+pub type SizeFn = Rc<dyn Fn(&str, &App) -> Option<TextSize>>;
+
+/// A panel's text size, for the "Aa" menu's values (px): now, the size
+/// Reset gives, the least and the most.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct TextSize { pub now: i32, pub base: i32, pub lo: i32, pub hi: i32 }
 
 /// A kind's head: its icon, its buttons, each pane's extra, and what a
 /// tag's, a button's or the lock's click does (`on_action(key, action)`).
@@ -129,6 +136,10 @@ pub struct KindHead {
     pub buttons: Vec<HeadButton>,
     pub extra: Option<ExtraFn>,
     pub on_action: Option<HeadAction>,
+    /// The kind's word in the header ("Terminal", "Widget"; else by key).
+    pub kind: Option<SharedString>,
+    pub more: Option<MoreFn>,
+    pub size: Option<SizeFn>,
 }
 
 impl KindHead {
@@ -137,6 +148,12 @@ impl KindHead {
     pub fn button(mut self, b: HeadButton) -> Self { self.buttons.push(b); self }
     pub fn extra(mut self, f: impl Fn(&str, &App) -> HeadExtra + 'static) -> Self { self.extra = Some(Rc::new(f)); self }
     pub fn on_action(mut self, f: impl Fn(&str, &str, &mut Window, &mut App) + 'static) -> Self { self.on_action = Some(Rc::new(f)); self }
+    /// The kind's word after the title (it folds under 520).
+    pub fn kind(mut self, k: impl Into<SharedString>) -> Self { self.kind = Some(k.into()); self }
+    /// The kind's rows in its panels' "…", after Rename.
+    pub fn more(mut self, f: impl Fn(&str, &App) -> Vec<crundi_widgets::MenuRow> + 'static) -> Self { self.more = Some(Rc::new(f)); self }
+    /// The panel's text size, for the values in its "Aa" menu.
+    pub fn size(mut self, f: impl Fn(&str, &App) -> Option<TextSize> + 'static) -> Self { self.size = Some(Rc::new(f)); self }
 }
 
 #[derive(Default)]
@@ -174,7 +191,7 @@ mod tests {
         let t = json!({ "planStatus": "executing", "collaborator": { "name": "Ana" }, "factory": { "role": "manager" } });
         let e = HeadExtra::chat_from(Some(&t), "");
         let looks: Vec<_> = e.tags.iter().map(|t| t.look).collect();
-        assert_eq!(looks, vec![HeadTagLook::Executing, HeadTagLook::Collab, HeadTagLook::Factory, HeadTagLook::Kind]);
-        assert_eq!(HeadExtra::chat_from(None, "").tags, vec![HeadTag::chat()]);
+        assert_eq!(looks, vec![HeadTagLook::Executing, HeadTagLook::Collab, HeadTagLook::Factory]);
+        assert!(HeadExtra::chat_from(None, "").tags.is_empty());
     }
 }
