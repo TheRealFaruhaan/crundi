@@ -217,8 +217,8 @@ impl Native {
             let wd = one * span as f32 + gap * (span - 1) as f32;
             let hug = self.hugs(i, cx).is_some();
             let e = self.put(i, wd, !hug || align == "stretch", window, cx);
-            // A picture's box is as high as its row, the picture in its middle.
-            let frame = align == "stretch" && self.kind(i) == Kind::Image;
+            // A picture's box is as high as its row, the picture in its middle, unless it has a height of its own.
+            let frame = align == "stretch" && self.kind(i) == Kind::Image && self.node(i).props.get("height").is_none();
             g = g.child(div().min_w_0().flex().flex_col().when(frame, |d| d.justify_center().rounded(T::R_CTL).bg(T::bg3())).col_start(col as i16 + 1).col_span(span as u16).row_start(r as i16 + 1).row_span(rows as u16).child(e));
         }
         g
