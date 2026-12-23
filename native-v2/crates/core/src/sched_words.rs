@@ -4,8 +4,9 @@
 //! scheduled-messages form.
 //!
 //! A schedule stays JSON as the server sends it and is read as JavaScript reads it (Number, String, truthiness), so
-//! an odd value gives the web's words too: a day of 1.5 is "Every undefined", a date of "2026-02-31" is 3 March, a
-//! year of 0050 is 1950, a found service without a name "undefined". `now` and the time zone are arguments.
+//! an odd value gives the web's words too: a day of 1.5 is no day, a date of "2026-02-31" is 3 March, a year of 0050
+//! is 1950, a found service without a name the last part of its key. What is missing is said or left out, never
+//! "undefined". `now` and the time zone are arguments.
 //!
 //! Left to the caller: a schedule of the older form has no `when` of its own, and its time is in its condition of type
 //! "time" (`at`). The web's whenOf makes a `when` of it, every day at that time, before [`when_words`] is asked, unless
@@ -116,7 +117,7 @@ pub fn past<Tz: TimeZone>(tz: &Tz, w: &Value, now: i64) -> bool {
 }
 
 /// When a schedule runs: "Every weekday at 09:00", "Mon, Wed, Fri at 09:00", "Once, Thu 24 Dec at 23:00" (", past"
-/// once gone by), "When called", or "No time set", "Once, no date set", "No days chosen". `w` its `when` (null: none).
+/// once gone by), "When called", or "No time set", "Once, no date set" (one that is not a date too), "No days chosen". `w` its `when` (null: none).
 pub fn when_words<Tz: TimeZone>(tz: &Tz, w: &Value, now: i64) -> String {
     if is(w, "mode", "webhook") {
         return "When called".into();
@@ -126,27 +127,22 @@ pub fn when_words<Tz: TimeZone>(tz: &Tz, w: &Value, now: i64) -> String {
     }
     let at = format!(" at {}", js_str(w.get("time")));
     if is(w, "mode", "once") {
-        if !js_truthy(w.get("date")) {
+        let date = date_words(tz, &js_str(w.get("date")), now);
+        if date.is_empty() {
             return "Once, no date set".into();
         }
-        return format!("Once, {}{at}{}", date_words(tz, &js_str(w.get("date")), now), if past(tz, w, now) { ", past" } else { "" });
+        return format!("Once, {date}{at}{}", if past(tz, w, now) { ", past" } else { "" });
     }
-    let mut days: Vec<f64> = Vec::new();
-    for d in w.get("days").and_then(Value::as_array).into_iter().flatten().map(js_num) {
-        if (0.0..7.0).contains(&d) && !days.contains(&d) {
-            days.push(d);
-        }
-    }
-    days.sort_by(f64::total_cmp);
-    let key: String = days.iter().map(|d| js_number(*d)).collect();
-    match (days.len(), key.as_str()) {
-        (0, _) => "No days chosen".into(),
-        (7, _) => format!("Every day{at}"),
-        (_, "12345") => format!("Every weekday{at}"),
-        (_, "06") => format!("Weekends{at}"),
-        (1, _) => format!("Every {}{at}", if days[0].fract() == 0.0 { DAY_NAMES[days[0] as usize] } else { "undefined" }),
+    let given: Vec<f64> = w.get("days").and_then(Value::as_array).into_iter().flatten().map(js_num).collect();
+    let days: Vec<usize> = (0..7).filter(|d| given.contains(&(*d as f64))).collect();
+    match days[..] {
+        [] => "No days chosen".into(),
+        [0, 1, 2, 3, 4, 5, 6] => format!("Every day{at}"),
+        [1, 2, 3, 4, 5] => format!("Every weekday{at}"),
+        [0, 6] => format!("Weekends{at}"),
+        [d] => format!("Every {}{at}", DAY_NAMES[d]),
         _ => {
-            let names: Vec<&str> = WEEK.iter().filter(|d| days.contains(&(**d as f64))).map(|d| &DAY_NAMES[*d][..3]).collect();
+            let names: Vec<&str> = WEEK.iter().filter(|d| days.contains(d)).map(|d| &DAY_NAMES[*d][..3]).collect();
             format!("{}{at}", names.join(", "))
         }
     }
@@ -164,7 +160,8 @@ pub fn does_words(a: &Value, services: &Value) -> String {
         let session = if is(a, "session", "continue") {
             Some("continues the last session".to_string())
         } else if is(a, "session", "resume") {
-            Some(format!("resumes {}", text_or_empty(a, "sessionId").chars().take(8).collect::<String>()))
+            let id: String = text_or_empty(a, "sessionId").chars().take(8).collect();
+            Some(format!("resumes {}", if id.is_empty() { "a session" } else { &id }))
         } else {
             None
         };
@@ -178,10 +175,10 @@ pub fn does_words(a: &Value, services: &Value) -> String {
     }
     if is(a, "kind", "service") {
         let want = a.get("serviceKey");
-        let found = services.as_array().into_iter().flatten().find(|x| same(x.get("key"), want));
+        let found = services.as_array().into_iter().flatten().find(|x| same(x.get("key"), want)).and_then(|s| s.get("name"));
         let name = match found {
-            Some(s) => js_str(s.get("name")),
-            None => {
+            Some(n) if js_truthy(found) => js_str(Some(n)),
+            _ => {
                 let k = text_or_empty(a, "serviceKey");
                 let last = k.rsplit(':').next().unwrap_or("");
                 if last.is_empty() { "a service".into() } else { last.to_string() }
@@ -209,8 +206,8 @@ fn same(a: Option<&Value>, b: Option<&Value>) -> bool {
 }
 
 /// A condition in words: "5h usage below 80%", "weekly usage above 50%", "open terminals at 3", "a subtask is done",
-/// "a card is in progress"; "" for another type. `status_label` names a board column by its status (the mount's
-/// statusLabel; it is given "" when the condition has none); without it the status is shown as it is, lower case.
+/// "a card is in progress", "a card, no status chosen"; "" for another type. `status_label` names a board column by
+/// its status (the mount's statusLabel); without it, or where it gives "", the status is shown as it is. Lower case.
 pub fn cond_words(c: &Value, status_label: Option<&dyn Fn(&str) -> String>) -> String {
     let op = match js_str(c.get("op")).as_str() {
         "above" => "above",
@@ -228,10 +225,11 @@ pub fn cond_words(c: &Value, status_label: Option<&dyn Fn(&str) -> String>) -> S
         if js_truthy(c.get("todoId")) {
             return format!("a subtask is {}", if js_truthy(c.get("status")) { js_str(c.get("status")) } else { "done".into() });
         }
-        let column = match status_label {
-            Some(f) => f(&c.get("status").filter(|s| !s.is_null()).map(|s| js_str(Some(s))).unwrap_or_default()),
-            None => text_or_empty(c, "status"),
-        };
+        if !js_truthy(c.get("status")) {
+            return "a card, no status chosen".into();
+        }
+        let status = js_str(c.get("status"));
+        let column = status_label.map(|f| f(&status)).filter(|l| !l.is_empty()).unwrap_or(status);
         return format!("a card is {}", column.to_lowercase());
     }
     String::new()

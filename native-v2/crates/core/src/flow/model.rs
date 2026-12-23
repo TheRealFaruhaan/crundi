@@ -8,16 +8,17 @@
 //!
 //! A connection back up the flow runs in a lane past the right of the department both its ends are in, the
 //! Director's lanes past everything; a line that would cut through a frame or a step goes round on a clear line;
-//! the words on a line never cover a step, other words or a frame's border. Who holds a step in a Dry run is said
+//! the words on a line never cover a step, other words or a frame's border, nor in the editor the card of errors
+//! beside a step. Who holds a step in a Dry run is said
 //! in the step itself (F247): it moves nothing. A node kind this client does not know is a plain box without
 //! outputs, as the web draws it; the definition is only read.
 
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
-use super::route::{loop_points, middle_of, ortho_route, p, route_ok, run_ok, simplify, smooth_step, Bounds, Handle, RuleFrame, Rules, Side, KEEP, P};
+use super::route::{js_hypot, js_round, loop_points, middle_of, ortho_route, p, route_ok, run_ok, simplify, smooth_step, Bounds, Handle, RuleFrame, Rules, Side, KEEP, P};
 use super::tree::{self, branch_tree, departments, edge_kind, js_len, node_id, source, source_handle, target, Department, Departments};
-use super::words::{edge_role, hold_words, place_line_words, place_side_words, words_width, PlainLine, Role, RoleKind, Room, SideLine, SideWords, SIDE_IN, WORDS_H};
+use super::words::{edge_role, hold_words, place_line_words, place_side_words, words_width, PlainLine, Role, RoleKind, Room, SideLine, SideWords, SIDE_IN, WORDS_GAP, WORDS_H};
 
 /// The slot Tidy keeps for a node (factory-model.js LAYOUT.W).
 pub const SLOT: f64 = 200.0;
@@ -34,6 +35,10 @@ const HEAD: f64 = 44.0;
 const LANE: f64 = 24.0;
 /// How far the Director's own Finish leaves it and comes in over the Result (the others: 16).
 const FINISH_OFF: f64 = 28.0;
+/// A card of errors beside its step (nodes.jsx IssueMark, .ff-icard): 8 right of it, 148 wide, 14 and 16 for each line
+/// of 17 letters high.
+const CARD_OFF: f64 = 8.0;
+const CARD_W: f64 = 148.0;
 const DIRECTOR_SUB: &str = "The Director's department, the whole factory";
 
 /// A rect: left, top, width, height.
@@ -116,15 +121,17 @@ pub fn node_size(n: &Value) -> (f64, f64) {
     }
 }
 
-/// What a closed department's box warns of: the message, and whether it is an error.
+/// What a closed department's box warns of: the message, and whether it is an error; and the first error, which an
+/// open step's card says in the editor (none: it has no card).
 #[derive(Clone, Debug, PartialEq)]
 pub struct NodeIssue {
     pub message: String,
     pub error: bool,
+    pub first_error: Option<String>,
 }
 
 /// Each step's issue as a closed department's box shows it (nodeIssues): its first warning, else its first error,
-/// from a validation (`{ errors, warnings }`, each with nodeId and nodeIds).
+/// from a validation (`{ errors, warnings }`, each with nodeId and nodeIds). Its first error is kept beside a warning.
 pub fn node_issues(v: &Value) -> HashMap<String, NodeIssue> {
     let mut out: HashMap<String, NodeIssue> = HashMap::new();
     for (list, error) in [("errors", true), ("warnings", false)] {
@@ -132,8 +139,11 @@ pub fn node_issues(v: &Value) -> HashMap<String, NodeIssue> {
             let one = i.get("nodeId").and_then(Value::as_str).filter(|s| !s.is_empty());
             let many = i.get("nodeIds").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
             for id in one.into_iter().chain(many) {
-                if out.get(id).is_none_or(|had| had.error && !error) {
-                    out.insert(id.to_string(), NodeIssue { message: i.get("message").and_then(Value::as_str).unwrap_or("").to_string(), error });
+                let had = out.get(id);
+                if had.is_none_or(|had| had.error && !error) {
+                    let message = i.get("message").and_then(Value::as_str).unwrap_or("").to_string();
+                    let first_error = if error { Some(message.clone()) } else { had.and_then(|h| h.first_error.clone()) };
+                    out.insert(id.to_string(), NodeIssue { message, error, first_error });
                 }
             }
         }
@@ -141,13 +151,15 @@ pub fn node_issues(v: &Value) -> HashMap<String, NodeIssue> {
     out
 }
 
-/// What the canvas is drawn for: the departments closed, the closed boxes' issues ([`node_issues`]), a Dry run's
-/// holders (node id, token status), a step being dragged (its id and how far), the lines as they stood before the
+/// What the canvas is drawn for: the departments closed, the steps' issues ([`node_issues`]: a closed box's warning, an
+/// open step's card of errors), whether a run is shown (`run`: then no step has such a card), a Dry run's
+/// holders (node id, token status; with any, a run is shown), a step being dragged (its id and how far), the lines as they stood before the
 /// drag (`draft`: [`Canvas::routes`], so none is searched for on the way), and boxes measured otherwise than [`node_size`].
 #[derive(Clone, Debug, Default)]
 pub struct CanvasIn {
     pub closed: HashSet<String>,
     pub issues: HashMap<String, NodeIssue>,
+    pub run: bool,
     pub tokens: Vec<(String, String)>,
     pub drag: Option<(String, f64, f64)>,
     pub draft: Option<HashMap<String, Vec<P>>>,
@@ -425,6 +437,28 @@ fn extent_of(steps: &[Bounds], boxes: &[(String, BoxF)]) -> Option<[f64; 4]> {
         r = [r[0].min(b.x), r[1].min(b.y), r[2].max(b.x + b.w), r[3].max(b.y + b.h)];
     }
     (r[0] != f64::INFINITY).then_some(r)
+}
+
+/// Where a note's words go on its dashed line (toFlow's noteWords): in its middle, else in the nearest free place along
+/// it, else beside one of its uprights; clear of every other line where they may be. Rounded as the web's.
+fn place_note_words(id: &str, words: &str, pts: &[P], mid: P, runs: &[Bounds], room: &mut Room) -> P {
+    let (w, half) = (words_width(words), WORDS_H / 2.0 + WORDS_GAP / 2.0);
+    let rect = |q: P| Bounds::new(q.x - w / 2.0 - WORDS_GAP / 2.0, q.y - half, q.x + w / 2.0 + WORDS_GAP / 2.0, q.y + half);
+    // Every 4 along the line, the nearest to its middle first; and whether it is on an upright.
+    let mut on: Vec<(P, bool)> = Vec::new();
+    for s in pts.windows(2) {
+        let (a, b) = (s[0], s[1]);
+        let n = (js_hypot(b.x - a.x, b.y - a.y) / 4.0).floor().max(1.0);
+        on.extend((0..=n as usize).map(|k| (p(a.x + (b.x - a.x) * k as f64 / n, a.y + (b.y - a.y) * k as f64 / n), a.x == b.x)));
+    }
+    let far = |q: P| js_hypot(q.x - mid.x, q.y - mid.y);
+    on.sort_by(|a, b| far(a.0).total_cmp(&far(b.0)));
+    let beside = on.iter().filter(|o| o.1).flat_map(|(q, _)| [p(q.x - w / 2.0 - 6.0, q.y), p(q.x + w / 2.0 + 6.0, q.y)]);
+    let spots: Vec<P> = std::iter::once(mid).chain(on.iter().map(|o| o.0)).chain(beside).collect();
+    let clear = |q: P| !runs.iter().any(|r| r.id != id && r.meets(&rect(q)));
+    let at = spots.iter().find(|q| clear(**q) && room.free(&rect(**q))).or_else(|| spots.iter().find(|q| room.free(&rect(**q)))).copied().unwrap_or(mid);
+    room.take(rect(at));
+    p(js_round(at.x), js_round(at.y))
 }
 
 /// The canvas of factory `f` (a definition as GET /api/factories/get gives it) for `opts`.
@@ -758,7 +792,16 @@ pub fn canvas(f: &Value, opts: &CanvasIn) -> Canvas {
             }
         }
     }
-    let mut room = Room::new(&step_rects, boxes.iter().filter(|(_, b)| !b.closed).map(|(_, b)| b.bounds()).collect());
+    // In the editor an error's card stands right of its step, over the lines: words keep clear of it as of a step.
+    let mut in_way = step_rects.clone();
+    if !opts.run && opts.tokens.is_empty() {
+        for r in step_rects.iter().filter(|r| !g.shown_closed(&r.id)) {
+            let Some(e) = opts.issues.get(&r.id).and_then(|i| i.first_error.as_ref()) else { continue };
+            let x = r.x1 + CARD_OFF;
+            in_way.push(Bounds::new(x, r.y0, x + CARD_W, r.y0 + 14.0 + 16.0 * js_len(e).div_ceil(17) as f64));
+        }
+    }
+    let mut room = Room::new(&in_way, boxes.iter().filter(|(_, b)| !b.closed).map(|(_, b)| b.bounds()).collect());
     let mut side = Vec::new();
     for (i, v) in drawn.iter().enumerate() {
         let (Some(&x), Some(r)) = (lane.get(&v.id), roles.get(&v.id)) else { continue };
@@ -803,6 +846,20 @@ pub fn canvas(f: &Value, opts: &CanvasIn) -> Canvas {
         });
     }
     let entry_words = place_line_words(plain, &runs, &mut room);
+
+    // The notes' dashed lines: from the left of the source to the left of the target, 72% and 30% down (a closed box:
+    // its middle), and their words on them.
+    let mut notes: HashMap<String, (Vec<P>, P)> = HashMap::new();
+    for v in visible.iter().filter(|v| edge_kind(v.e) == "note") {
+        let side = |id: &str, down: f64| {
+            let q = g.at(id)?;
+            Some(Handle { x: q.x - HANDLE_OFF, y: q.y + g.z_of(id).1 * if g.shown_closed(id) { 0.5 } else { down }, side: Side::Left })
+        };
+        let (Some(s), Some(t)) = (side(&v.s, 0.72), side(&v.t, 0.3)) else { continue };
+        let (pts, mid) = smooth_step(s, t, 16.0);
+        let at = place_note_words(&v.id, &roles[&v.id].label, &pts, mid, &runs, &mut room);
+        notes.insert(v.id.clone(), (pts, at));
+    }
 
     // What is drawn: the steps, the frames, the Director's frame round everything.
     let mut rects: HashMap<String, Rect> = HashMap::new();
@@ -891,9 +948,11 @@ pub fn canvas(f: &Value, opts: &CanvasIn) -> Canvas {
         let path = route.get(&v.id);
         let lane_x = lane.get(&v.id).copied();
         let la = label_at.get(&v.id).copied();
-        let ew = entry_words.get(&v.id).copied();
-        let (points, words_at) = match (rects.get(&v.s), rects.get(&v.t), path) {
-            (Some(_), Some(_), Some(path)) => {
+        let note = notes.remove(&v.id);
+        let ew = entry_words.get(&v.id).copied().or(note.as_ref().map(|n| n.1));
+        let (points, words_at) = match (note, path) {
+            (Some(note), _) => note,
+            (None, Some(path)) => {
                 let at = match (la, ew, lane_x) {
                     (Some(la), _, _) => p(la.x + lane_x.map_or(0.0, |x| path[2].x - x), la.y),
                     (None, Some(ew), _) => ew,
@@ -902,12 +961,6 @@ pub fn canvas(f: &Value, opts: &CanvasIn) -> Canvas {
                     _ => middle_of(path),
                 };
                 (path.clone(), at)
-            }
-            (Some(sr), Some(tr), None) => {
-                // A note: from the left of its source to the left of its target, 72% and 30% down (a closed box: its middle).
-                let s = Handle { x: sr.x, y: sr.y + sr.h * if g.shown_closed(&v.s) { 0.5 } else { 0.72 }, side: Side::Left };
-                let t = Handle { x: tr.x, y: tr.y + tr.h * if g.shown_closed(&v.t) { 0.5 } else { 0.3 }, side: Side::Left };
-                smooth_step(s, t, 16.0)
             }
             _ => (Vec::new(), p(0.0, 0.0)),
         };
@@ -1114,6 +1167,20 @@ mod tests {
         assert!(!closed.frame("weblead").unwrap().hold.is_empty());
     }
 
+    // convert.js toFlow: the card of a step's errors is in the way of words in the editor, and not while a run is shown
+    // (the words' places as the web gives them for `run` null and { tokens: [] }).
+    #[test]
+    fn a_card_of_errors_is_in_the_way_only_in_the_editor() {
+        let data = android("factory-canvas.json");
+        let (f, issues) = (&data["factories"]["three levels"], node_issues(&data["validations"]["three levels"]));
+        assert_eq!(issues.values().filter(|i| i.first_error.is_some()).count(), 1);
+        let at = |i: CanvasIn| canvas(f, &i).line("eApi").unwrap().words_at.x;
+        assert_eq!(at(CanvasIn { issues: issues.clone(), ..Default::default() }), 793.0);
+        assert_eq!(at(CanvasIn { issues: issues.clone(), run: true, ..Default::default() }), 741.0);
+        assert_eq!(at(CanvasIn { issues, tokens: vec![("dir".into(), "work".into())], ..Default::default() }), 741.0);
+        assert_eq!(at(CanvasIn::default()), 741.0);
+    }
+
     // FactoryCanvasTest "while a step is dragged the lines of the others stay as they stood".
     #[test]
     fn a_drag_keeps_the_other_lines() {
@@ -1276,13 +1343,13 @@ mod tests {
         c.ok(fin.kind == LineKind::Finish && fin.points[0] == p(box_.rect.r() + 3.0, box_.rect.cy()) && fin.target == "mt", || format!("its Finish {fin:?}"));
         c.ok(shut.line("eMokNo").unwrap().target == "lead", || "the loop comes to the box".into());
         // With a warning, 22 taller and saying it.
-        let warn: HashMap<String, NodeIssue> = [("lead".to_string(), NodeIssue { message: "Set to Fresh".into(), error: false })].into();
+        let warn: HashMap<String, NodeIssue> = [("lead".to_string(), NodeIssue { message: "Set to Fresh".into(), error: false, first_error: None })].into();
         let shut = canvas(&f, &CanvasIn { closed: ["lead".to_string()].into(), issues: warn, ..Default::default() });
         let b = shut.frame("lead").unwrap();
         c.ok(b.rect.h == CLOSED_WARN_H && b.warning == "Set to Fresh" && !b.warning_error, || format!("the warning {b:?}"));
         let v = json!({ "errors": [{ "message": "No way in", "nodeId": "lead" }], "warnings": [{ "message": "Set to Fresh", "nodeIds": ["lead", "mt"] }] });
-        c.ok(node_issues(&v).get("lead") == Some(&NodeIssue { message: "Set to Fresh".into(), error: false }), || "a warning first".into());
-        c.ok(node_issues(&json!({ "errors": v["errors"] })).get("lead") == Some(&NodeIssue { message: "No way in".into(), error: true }), || "else an error".into());
+        c.ok(node_issues(&v).get("lead") == Some(&NodeIssue { message: "Set to Fresh".into(), error: false, first_error: Some("No way in".into()) }), || "a warning first, its error kept".into());
+        c.ok(node_issues(&json!({ "errors": v["errors"] })).get("lead") == Some(&NodeIssue { message: "No way in".into(), error: true, first_error: Some("No way in".into()) }), || "else an error".into());
         c.ok(!node_issues(&v).contains_key("mok"), || "none for mok".into());
         c.done("the Finish onward canvas");
     }
