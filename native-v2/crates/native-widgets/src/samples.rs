@@ -1,0 +1,92 @@
+//! The samples the clients share (scripts/fixtures/native-widgets), and a
+//! host kept in memory, for the gallery and the tests: it saves nothing and
+//! asks no server.
+
+use crate::host::{Action, Do, Doc, Done, FileRef, Host, Place, Upload, UploadId};
+use crate::runtime::Native;
+use gpui::{App, Entity, WeakEntity};
+use serde_json::{json, Value};
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+/// The components with a sample, in the order the web's page shows them.
+pub const COMPONENTS: [&str; 46] = [
+    "stack", "row", "grid", "split", "section", "tabs", "accordion", "card", "divider", "text", "heading", "icon", "badge", "alert", "empty", "metric", "kv", "list", "table", "progress", "checklist",
+    "timeline", "calendar", "heatmap", "countdown", "log", "code", "image", "audio", "svg", "graph", "chart", "input", "date", "choice", "slider", "switch", "stepper", "rating", "color", "file", "draw", "camera",
+    "mic", "button", "form",
+];
+/// The whole widgets.
+pub const EXAMPLES: [&str; 4] = ["dashboard-sidebar", "one-line-status", "release-builds", "task-progress"];
+
+/// A sample's file ("components/table"), read where this was built: None in
+/// an installed client, which has no gallery.
+pub fn read(name: &str) -> Option<Value> {
+    let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../scripts/fixtures/native-widgets").join(format!("{name}.json"));
+    serde_json::from_str(&std::fs::read_to_string(p).ok()?).ok()
+}
+
+/// A host in memory. What it was asked to do is kept in `asked`.
+pub struct Memory {
+    doc: Rc<Doc>,
+    data: RefCell<Value>,
+    store: RefCell<Value>,
+    copies: RefCell<Vec<WeakEntity<Native>>>,
+    pub asked: RefCell<Vec<Do>>,
+    /// What fails, and with which words: "store", "event", "run", "prompt".
+    fail: RefCell<Option<(String, String)>>,
+    uploads: Cell<u64>,
+}
+
+impl Memory {
+    pub fn new(doc: Doc, data: Value, store: Value) -> Rc<Memory> {
+        Rc::new(Memory { doc: Rc::new(doc), data: RefCell::new(data), store: RefCell::new(store), copies: RefCell::default(), asked: RefCell::default(), fail: RefCell::default(), uploads: Cell::new(0) })
+    }
+    /// A sample's, at its own time in UTC.
+    pub fn sample(name: &str, sample: &Value) -> Rc<Memory> {
+        let mut doc = Doc::of_manifest(format!("samples/{name}"), &sample["manifest"]);
+        doc.now = sample["now"].as_str().and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok()).map(|t| t.timestamp_millis());
+        doc.utc = true;
+        Memory::new(doc, sample.get("data").cloned().unwrap_or_else(|| json!({})), sample.get("store").cloned().unwrap_or_else(|| json!({})))
+    }
+    /// A copy of it.
+    pub fn mount(self: &Rc<Self>, place: Place, cx: &mut App) -> Entity<Native> {
+        let n = Native::new(self.clone(), place, cx);
+        self.copies.borrow_mut().push(n.downgrade());
+        n
+    }
+    /// A source's new value, told to every copy.
+    pub fn push(&self, source: &str, v: Value, cx: &mut App) {
+        self.data.borrow_mut()[source] = v;
+        for c in self.copies.borrow().iter() { c.update(cx, |n, cx| n.data_changed(source, cx)).ok(); }
+    }
+    /// The next thing of this kind fails with these words.
+    pub fn fail_on(&self, kind: &str, words: &str) { *self.fail.borrow_mut() = Some((kind.into(), words.into())); }
+    fn failing(&self, kind: &str) -> Option<String> { self.fail.borrow_mut().take_if(|f| f.0 == kind).map(|f| f.1) }
+    pub fn stored(&self, key: &str) -> Option<Value> { self.store.borrow().get(key).cloned() }
+}
+
+impl Host for Memory {
+    fn doc(&self) -> Rc<Doc> { self.doc.clone() }
+    fn data(&self, source: &str) -> Option<Rc<Value>> {
+        if source == "store" { return Some(Rc::new(self.store.borrow().clone())); }
+        self.data.borrow().get(source).cloned().map(Rc::new)
+    }
+    fn store_set(&self, key: &str, v: Value, done: Done, cx: &mut App) {
+        if let Some(e) = self.failing("store") { return done(Err(e), cx); }
+        self.store.borrow_mut()[key] = v;
+        for c in self.copies.borrow().iter() { c.update(cx, |n, cx| n.store_changed(key, cx)).ok(); }
+        done(Ok(Value::Null), cx)
+    }
+    fn act(&self, a: Action, cx: &mut App) {
+        let kind = match &a.what { Do::Event { .. } => "event", Do::Run { .. } => "run", Do::Prompt { .. } => "prompt", Do::Download { .. } => "download", _ => "" };
+        let out = self.failing(kind).map_or(Ok(Value::Null), Err);
+        self.asked.borrow_mut().push(a.what);
+        (a.done)(out, cx)
+    }
+    fn file(&self, _: &str) -> FileRef { FileRef::default() }
+    fn upload(&self, f: Upload, cx: &mut App) -> UploadId {
+        self.uploads.set(self.uploads.get() + 1);
+        (f.done)(Err("the samples keep no files".into()), cx);
+        UploadId(self.uploads.get())
+    }
+}

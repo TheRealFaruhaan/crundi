@@ -1978,6 +1978,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "crundi-native-widgets"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "crundi-core",
+ "crundi-theme",
+ "crundi-widgets",
+ "gpui-component",
+ "gpui-pre",
+ "regex",
+ "serde_json",
+]
+
+[[package]]
 name = "crundi-operations"
 version = "0.1.0"
 dependencies = [

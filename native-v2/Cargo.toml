@@ -51,6 +51,7 @@ png = "0.17"
 crundi-core = { path = "crates/core" }
 crundi-theme = { path = "crates/theme" }
 crundi-widgets = { path = "crates/widgets" }
+crundi-native-widgets = { path = "crates/native-widgets" }
 crundi-browser-link = { path = "crates/browser-link" }
 crundi-shell = { path = "crates/shell" }
 crundi-workbench = { path = "crates/workbench" }

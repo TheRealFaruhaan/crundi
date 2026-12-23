@@ -1,0 +1,43 @@
+//! Native widgets, drawn by the client (docs/build/redesign-8-3.md 3.4 and
+//! 9; docs/design-system.md, "Native widgets: the components"): a widget
+//! whose view is data, components the client draws itself from the design
+//! system, as the web's app/vendor/crundi-native-widgets.js and Android do.
+//!
+//! - `Host` (`host.rs`): what a widget gives and takes, made by Operations,
+//!   one per widget. This crate makes no request itself.
+//! - `Native` (`runtime.rs`): one copy of the widget. It reads the view once,
+//!   keeps every component's worked-out model, and on a change works out
+//!   only what is bound to it.
+//! - `layout.rs` turns the ported layout module into elements: every
+//!   component is told its width by its parent.
+//! - `leaf.rs`: a component that is not a layout is a view of its own,
+//!   cached at its measured size, so a changed value draws that one again.
+//! - The components: `content.rs`, `list.rs`, `table.rs`, `calendar.rs`,
+//!   `chart/heatmap.rs`.
+//!
+//! The rules (paths, formats, layout, chart scales, graph places) are
+//! `crundi_core::nw_*`, held by scripts/fixtures/native-widgets.
+
+mod actions;
+mod button;
+mod calendar;
+pub mod capture;
+mod chart;
+mod content;
+mod eval;
+pub mod host;
+mod layout;
+mod leaf;
+mod list;
+mod look;
+mod model;
+mod runtime;
+pub mod samples;
+mod sizes;
+mod table;
+
+pub use host::{Action, Doc, Do, Done, Export, FileRef, Host, Place, Upload, UploadId};
+pub use runtime::Native;
+
+#[cfg(test)]
+mod tests;

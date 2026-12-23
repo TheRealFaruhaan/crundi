@@ -1,0 +1,278 @@
+//! A component that is not a layout, a view of its own: a changed value
+//! draws this one again and no other (docs/build/redesign-8-3.md 9.2). It is
+//! placed cached at the size it measured, measured again only when what it
+//! shows changes.
+
+use crate::calendar::iso;
+use crate::eval::Row;
+use crate::host::{Host, Place};
+use crate::look;
+use crate::model::{Env, Model, Piece};
+use crate::runtime::Native;
+use crate::table;
+use crundi_core::driver::rendered;
+use crundi_core::nw_bind::Tone;
+use crundi_core::nw_view::{Kind, NodeId};
+use crundi_theme::T;
+use gpui::{prelude::FluentBuilder as _, *};
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+
+/// What runs and what failed, by the key of what was pressed; shared by a
+/// copy's parts, which draw it.
+#[derive(Default)]
+pub struct Acts { pub busy: HashSet<SharedString>, pub failed: HashMap<SharedString, SharedString> }
+pub type Shared = Rc<RefCell<Acts>>;
+pub type Subs = Rc<RefCell<HashMap<SharedString, Entity<Leaf>>>>;
+
+/// What was pressed: a component, the row it was drawn for, the key its
+/// busy state and its failure are kept under, and the part that shows them.
+#[derive(Clone)]
+pub struct Press { pub node: NodeId, pub row: Option<Row>, pub key: SharedString, pub owner: SharedString }
+
+/// How a drawn part tells the copy it was pressed, and draws its cells.
+#[derive(Clone)]
+pub struct Hand { pub native: WeakEntity<Native>, pub acts: Shared, pub subs: Subs, pub node: NodeId, pub key: SharedString, pub owner: SharedString, pub row: Option<Row>, pub place: Place }
+
+/// The key of a row's press.
+fn row_key(key: &str, row: &Row) -> SharedString { format!("{key}/{}", row.key).into() }
+
+impl Hand {
+    fn what(&self, row: Option<Row>) -> Press {
+        match row { Some(r) => Press { node: self.node, key: row_key(&self.key, &r), row: Some(r), owner: self.owner.clone() }, None => Press { node: self.node, key: self.key.clone(), row: self.row.clone(), owner: self.owner.clone() } }
+    }
+    /// A press of the component, or of one of its rows. The actions start
+    /// once the click is over, so nothing is updated twice at once.
+    pub fn press(&self, row: Option<Row>) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+        let (native, what) = (self.native.clone(), self.what(row));
+        move |_, _, cx| {
+            cx.stop_propagation();
+            let (native, what) = (native.clone(), what.clone());
+            cx.defer(move |cx| { native.update(cx, |n, cx| n.pressed(what, cx)).ok(); });
+        }
+    }
+    pub fn busy(&self, row: Option<&Row>) -> bool {
+        let a = self.acts.borrow();
+        match row { Some(r) => a.busy.contains(&row_key(&self.key, r)), None => a.busy.contains(&self.key) }
+    }
+    pub fn failed(&self) -> Option<SharedString> { self.acts.borrow().failed.get(&self.key).cloned() }
+    /// The row whose action failed: its key and the words.
+    fn failed_row(&self) -> Option<(String, SharedString)> {
+        let a = self.acts.borrow();
+        a.failed.iter().find_map(|(k, w)| Some((k.strip_prefix(self.key.as_ref())?.strip_prefix('/')?.to_string(), w.clone())))
+    }
+
+    /// A cell's component, in `room`.
+    pub fn piece(&self, p: &Piece, row: &Row, room: f32) -> AnyElement {
+        if !p.show { return div().into_any_element(); }
+        let hand = Hand { node: p.node, key: p.key.clone(), row: Some(row.clone()), ..self.clone() };
+        match &p.model {
+            Model::Pile { across, gap } => {
+                let d = div().flex().gap(px(*gap as f32)).min_w_0();
+                let d = if *across { d.items_center() } else { d.flex_col() };
+                d.children(p.kids.iter().map(|k| hand.piece(k, row, room))).into_any_element()
+            }
+            Model::Sub => match self.subs.borrow().get(&p.key) { Some(l) => Seat { leaf: l.clone(), fit: Fit::Hug(room.max(1.)) }.into_any_element(), None => div().into_any_element() },
+            m => {
+                let failed = hand.failed().map(|w| look::alert(Tone::Bad, w, None).mt(T::S_2));
+                let e = simple(m, &hand, room);
+                if failed.is_none() { return e; }
+                div().flex().flex_col().min_w_0().child(e).children(failed).into_any_element()
+            }
+        }
+    }
+}
+
+/// The components that keep nothing of their own, drawn from their model.
+fn simple(m: &Model, hand: &Hand, room: f32) -> AnyElement {
+    let r = room as f64;
+    match m {
+        Model::Text(x) => x.draw().into_any_element(),
+        Model::Heading(x) => x.draw().into_any_element(),
+        Model::Icon(x) => x.draw(),
+        Model::Badge(x) => x.draw().into_any_element(),
+        Model::Alert(x) => x.draw(hand).into_any_element(),
+        Model::Empty(x) => x.draw(hand).into_any_element(),
+        Model::Metric(x) => x.draw(r).into_any_element(),
+        Model::Kv(x) => x.draw(r).into_any_element(),
+        Model::Progress(x) => x.draw().into_any_element(),
+        Model::Spark(x) => x.draw().into_any_element(),
+        Model::Button(x) => x.draw(room, hand),
+        Model::Divider => div().w_full().h(px(1.)).bg(T::line()).into_any_element(),
+        Model::Failed(w) => look::alert(Tone::Bad, w.clone(), None).w_full().into_any_element(),
+        _ => div().into_any_element(),
+    }
+}
+
+/// How wide a component is laid: as its box, or as its own words up to it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Fit { Fill(f32), Hug(f32) }
+
+pub struct Leaf {
+    native: WeakEntity<Native>,
+    host: Rc<dyn Host>,
+    pub kind: Kind,
+    pub model: Model,
+    pub env: Env,
+    pub hand: Hand,
+    /// The width it is drawn for, and the sizes it measured.
+    room: f32,
+    memo: Vec<(Fit, Size<Pixels>)>,
+    /// What the person did to it.
+    pub table: table::Ui,
+    open: bool,
+    shift: i32,
+    heat: Rc<Cell<Option<(usize, usize)>>>,
+    tick: Option<(i64, Task<()>)>,
+    pub seen: bool,
+}
+
+/// The names the counted views go by.
+fn counted(k: Kind) -> &'static str {
+    macro_rules! names { ($($k:ident $n:literal),*) => { match k { $(Kind::$k => concat!("nw:", $n),)* _ => "nw:other" } } }
+    names!(Text "text", Heading "heading", Icon "icon", Badge "badge", Alert "alert", Empty "empty", Metric "metric", Kv "kv", Progress "progress", Countdown "countdown", Log "log", Code "code",
+        Image "image", List "list", Checklist "checklist", Timeline "timeline", Table "table", Calendar "calendar", Heatmap "heatmap", Chart "chart", Button "button", Divider "divider")
+}
+
+impl Leaf {
+    pub fn new(host: Rc<dyn Host>, kind: Kind, model: Model, env: Env, hand: Hand, seen: bool) -> Leaf {
+        Leaf { native: hand.native.clone(), host, kind, model, env, hand, room: 0., memo: vec![], table: Default::default(), open: false, shift: 0, heat: Rc::default(), tick: None, seen }
+    }
+
+    /// What it shows now; the same again draws nothing.
+    pub fn set(&mut self, model: Model, env: Env, row: Option<Row>, cx: &mut Context<Self>) {
+        self.hand.row = row;
+        if self.model == model && self.env == env { return; }
+        // Another month named by the data opens that month.
+        if let (Model::Calendar(a), Model::Calendar(b)) = (&self.model, &model) && a != b { self.shift = 0; }
+        self.model = model;
+        self.env = env;
+        self.changed(cx);
+    }
+    /// Its size may be another now.
+    pub fn changed(&mut self, cx: &mut Context<Self>) { self.memo.clear(); cx.notify(); }
+
+    /// Its size in a place, and the width it is drawn for from then on.
+    pub fn size_for(&mut self, fit: Fit, window: &mut Window, cx: &mut Context<Self>) -> Size<Pixels> {
+        // A failure under a button takes the width there is.
+        let fit = match fit { Fit::Hug(w) if self.hand.failed().is_some() => Fit::Fill(w), f => f };
+        let room = match fit { Fit::Fill(w) | Fit::Hug(w) => w.max(1.) };
+        self.room = room;
+        if let Some((_, s)) = self.memo.iter().find(|(f, _)| *f == fit) { return *s; }
+        let mut measure = |me: &mut Self, w: AvailableSpace, cx: &mut Context<Self>| me.framed(window, cx).layout_as_root(size(w, AvailableSpace::MinContent), window, cx);
+        let s = match fit {
+            Fit::Fill(_) => size(px(room), measure(self, AvailableSpace::Definite(px(room)), cx).height),
+            Fit::Hug(_) => {
+                let s = measure(self, AvailableSpace::MaxContent, cx);
+                if s.width <= px(room) { size(s.width.ceil(), s.height) } else { size(px(room), measure(self, AvailableSpace::Definite(px(room)), cx).height) }
+            }
+        };
+        let s = size(s.width, s.height.ceil());
+        // A picture's height is known once it has come.
+        if self.kind != Kind::Image {
+            if self.memo.len() > 3 { self.memo.remove(0); }
+            self.memo.push((fit, s));
+        }
+        s
+    }
+
+    fn framed(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        div().w_full().font_family(T::SANS).child(self.content(window, cx)).into_any_element()
+    }
+
+    fn content(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let (room, compact) = (self.room, self.env.compact);
+        let hand = self.hand.clone();
+        let ground = look::ground(hand.place);
+        match self.model.clone() {
+            Model::Countdown(c) => c.draw().into_any_element(),
+            Model::Log(l) => { let all = cx.listener(|me, _: &ClickEvent, _, cx| { me.open = true; me.changed(cx); }); l.draw(self.open, ground, all).into_any_element() }
+            Model::Code(c) => {
+                let (text, host) = (c.text.clone(), self.host.clone());
+                c.draw(ground, move |_, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
+                    crate::actions::say(&host, "Copied", cx);
+                }).into_any_element()
+            }
+            Model::Image(p) => { let f = if p.src.is_empty() { None } else { self.host.file(&p.src).image }; p.draw(room, f).into_any_element() }
+            Model::List(l) => { let f = hand.failed_row().and_then(|(k, w)| Some((l.place_of(&k)?, w))); l.draw(compact, &hand, f).into_any_element() }
+            Model::Checklist(l) => { let f = hand.failed_row().and_then(|(k, w)| Some((l.place_of(&k)?, w))); l.draw(compact, &hand, f).into_any_element() }
+            Model::Timeline(t) => t.draw(ground).into_any_element(),
+            Model::Table(t) => {
+                let failed = hand.failed_row().map(|(_, w)| w);
+                let me = cx.weak_entity();
+                let sort = move |by: &str, _: &mut Window, cx: &mut App| { me.update(cx, |me, cx| me.sort(by, "toggle", cx)).ok(); };
+                let all = cx.listener(|me, _: &ClickEvent, _, cx| { me.table.all = true; me.changed(cx); });
+                t.draw(&self.table.clone(), room, compact, &hand, failed, sort, all, window, cx).into_any_element()
+            }
+            Model::Calendar(c) => {
+                let me = cx.weak_entity();
+                let turn = move |by: i32, _: &mut Window, cx: &mut App| { me.update(cx, |me, cx| { me.shift += by; me.changed(cx); }).ok(); };
+                let (native, bind) = (self.native.clone(), c.bind.clone());
+                c.draw(room, compact, self.shift, turn, move |d, _, cx| {
+                    let (native, bind) = (native.clone(), bind.clone());
+                    cx.defer(move |cx| { native.update(cx, |n, cx| if let Some(b) = &bind { n.set_key(b, iso(d).into(), Box::new(|_, _| {}), cx) }).ok(); });
+                }).into_any_element()
+            }
+            Model::Heatmap(h) => h.draw(room, compact, &self.heat).into_any_element(),
+            m => {
+                let failed = hand.failed().map(|w| look::alert(Tone::Bad, w, None).mt(T::S_2).w_full());
+                let e = simple(&m, &hand, room);
+                if failed.is_none() { return div().w_full().flex().flex_col().map(|d| if matches!(m, Model::Icon(_)) { d.items_start() } else { d }).child(e).into_any_element(); }
+                div().w_full().flex().flex_col().items_start().child(e).children(failed).into_any_element()
+            }
+        }
+    }
+
+    pub fn sort(&mut self, by: &str, order: &str, cx: &mut Context<Self>) {
+        if let Model::Table(t) = &self.model { t.sort_by(&mut self.table, by, order); self.changed(cx); }
+    }
+    pub fn filter(&mut self, q: String, cx: &mut Context<Self>) { table::Table::filter_by(&mut self.table, q); self.changed(cx); }
+    /// The table's rows as shown, as a file.
+    pub fn export(&self, json: bool) -> Option<String> { match &self.model { Model::Table(t) => Some(t.export(&self.table, self.room, json)), _ => None } }
+
+    pub fn set_seen(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.seen == on { return; }
+        self.seen = on;
+        if matches!(self.model, Model::Countdown(_)) { self.tick = None; cx.notify(); }
+    }
+
+    /// A countdown's own second (or minute), while it runs and is seen.
+    fn ticks(&mut self, cx: &mut Context<Self>) {
+        let Model::Countdown(c) = &self.model else { return };
+        let to = c.to.unwrap_or(0);
+        let Some(wait) = c.next(c.now()).filter(|_| self.seen) else { self.tick = None; return };
+        if self.tick.as_ref().is_some_and(|t| t.0 == to) { return; }
+        self.tick = Some((to, cx.spawn(async move |me, cx| {
+            cx.background_executor().timer(wait).await;
+            me.update(cx, |me, cx| { me.tick = None; me.changed(cx); }).ok();
+        })));
+    }
+}
+
+impl Render for Leaf {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        rendered(counted(self.kind));
+        self.ticks(cx);
+        self.framed(window, cx)
+    }
+}
+
+/// A component in its place: measured there, then drawn cached at that size.
+pub struct Seat { pub leaf: Entity<Leaf>, pub fit: Fit }
+impl IntoElement for Seat { type Element = Self; fn into_element(self) -> Self { self } }
+impl Element for Seat {
+    type RequestLayoutState = AnyElement;
+    type PrepaintState = ();
+    fn id(&self) -> Option<ElementId> { None }
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> { None }
+    fn request_layout(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, window: &mut Window, cx: &mut App) -> (LayoutId, AnyElement) {
+        let s = self.leaf.update(cx, |l, cx| l.size_for(self.fit, window, cx));
+        let mut e = AnyView::from(self.leaf.clone()).cached(StyleRefinement::default().w(s.width).h(s.height).flex_none()).into_any_element();
+        (e.request_layout(window, cx), e)
+    }
+    fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, _: Bounds<Pixels>, e: &mut AnyElement, window: &mut Window, cx: &mut App) { e.prepaint(window, cx); }
+    fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, _: Bounds<Pixels>, e: &mut AnyElement, _: &mut (), window: &mut Window, cx: &mut App) { e.paint(window, cx); }
+}
+

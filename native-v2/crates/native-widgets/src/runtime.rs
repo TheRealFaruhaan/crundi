@@ -1,0 +1,450 @@
+//! One copy of a widget (docs/build/redesign-8-3.md 3.4, 9.2). It reads the
+//! view once. A source's value, a saved key or one of the copy's own keys
+//! marks the components bound to it (`core::nw_view::Tracker`): only those
+//! are worked out again, and only one whose words, figures or marks came
+//! out different is drawn again.
+
+use crate::actions::{self, set_in, End, Run};
+use crate::eval::{s, truthy_at, yes, Eval, Row, World, Zone};
+use crate::host::{Doc, Done, Host, Place};
+use crate::leaf::{Acts, Hand, Leaf, Press, Shared, Subs};
+use crate::model::{self, is_box, key_of, Env, Model};
+use crundi_core::driver::rendered;
+use crundi_core::nw_bind;
+use crundi_core::nw_format::{to_number, to_text};
+use crundi_core::nw_view::{Dep, Kind, Node, NodeId, Tracker, View};
+use gpui::*;
+use serde_json::{json, Value};
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::rc::Rc;
+
+/// What a view is laid out from: its layouts with their own words, and the
+/// parts in them. Two that are equal are drawn the same.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Item { Leaf { key: SharedString, node: NodeId }, Box(Rc<BoxItem>) }
+#[derive(Clone, Debug, PartialEq)]
+pub struct BoxItem { pub node: NodeId, pub key: SharedString, pub row: Option<Row>, pub env: Env, pub face: Face, pub slots: Vec<Vec<Item>> }
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tab { pub i: usize, pub label: SharedString, pub icon: Option<String>, pub count: SharedString }
+#[derive(Clone, Debug, PartialEq)]
+pub struct Fold { pub i: usize, pub title: SharedString, pub sub: SharedString, pub open: bool }
+#[derive(Clone, Debug, PartialEq)]
+pub struct Head { pub icon: Option<String>, pub title: SharedString, pub meta: Option<SharedString> }
+#[derive(Clone, Debug, PartialEq)]
+pub enum Face {
+    Stack,
+    Row,
+    /// Its children, or a row's each; how many more there are than are drawn.
+    Grid { more: usize, empty: Option<SharedString> },
+    /// The sidebar, the main part.
+    Split,
+    /// The actions, the body (left out while shut). `open`: None, it does not fold.
+    Section { head: Head, open: Option<bool> },
+    Tabs { tabs: Vec<Tab>, on: usize },
+    Accordion(Vec<Fold>),
+    /// The head's actions (or the parts that are its head), the body, the footer.
+    Card { head: Option<Head>, own: bool, foot: bool, click: bool },
+    /// A list whose rows are components.
+    Rows { rows: Vec<(Row, bool)>, more: usize, empty: SharedString },
+}
+
+/// A part of the copy: its view, what it was worked out from, and when it
+/// changes by itself.
+struct Rec { leaf: Entity<Leaf>, node: NodeId, row: Option<Row>, env: Env, next: Option<i64>, stale: bool, visited: bool }
+/// What the person did to a layout with no key of its own.
+#[derive(Default)]
+struct BoxUi { shut: Option<bool>, tab: usize, open: Option<BTreeSet<usize>> }
+
+pub struct Native {
+    pub(crate) host: Rc<dyn Host>,
+    pub(crate) doc: Rc<Doc>,
+    pub(crate) place: Place,
+    pub(crate) view: Rc<View>,
+    tracker: Tracker,
+    /// The component that draws a component (a table its cells' own), else itself.
+    owner: Vec<NodeId>,
+    pub(crate) world: Rc<World>,
+    recs: HashMap<SharedString, Rec>,
+    subs: Subs,
+    pub(crate) acts: Shared,
+    ids: HashMap<String, NodeId>,
+    boxes: HashMap<SharedString, BoxUi>,
+    pub(crate) plan: Vec<Item>,
+    /// The next moment a layout's own words change.
+    own_next: Option<i64>,
+    timer: Option<(i64, Task<()>)>,
+    seen: bool,
+    /// The width it was last laid at.
+    pub(crate) wide: Rc<Cell<f32>>,
+    /// How high it came out.
+    pub(crate) high: Rc<Cell<f32>>,
+}
+
+fn now_ms() -> i64 { chrono::Utc::now().timestamp_millis() }
+fn object(v: &Value) -> Value { if v.is_object() { v.clone() } else { json!({}) } }
+
+impl Native {
+    pub fn new(host: Rc<dyn Host>, place: Place, cx: &mut App) -> Entity<Self> {
+        let doc = host.doc();
+        let sources: serde_json::Map<String, Value> = doc.sources.iter().map(|n| (n.clone(), Value::Null)).collect();
+        let view = View::parse(&json!({ "sources": sources, "view": doc.view }));
+        let tracker = Tracker::new(&view);
+        let mut owner: Vec<NodeId> = (0..view.nodes.len()).collect();
+        for i in 0..view.nodes.len() {
+            // A parent comes before its children, so its owner is known.
+            if let Some(p) = view.nodes[i].parent && (view.nodes[p].kind == Kind::Table || owner[p] != p) { owner[i] = owner[p]; }
+        }
+        let ids = view.nodes.iter().enumerate().filter_map(|(i, n)| Some((s(&n.props, "id")?.to_string(), i))).collect();
+        let data = doc.sources.iter().map(|n| (n.clone(), source(&*host, n))).collect::<serde_json::Map<_, _>>();
+        let world = World {
+            data: Value::Object(data), store: host.data("store").map_or_else(|| json!({}), |v| object(&v)), defaults: object(&doc.store_defaults), state: object(&doc.state),
+            now: doc.now.unwrap_or_else(now_ms), fixed: doc.now.is_some(), zone: if doc.utc { Zone::utc() } else { Zone::Local },
+        };
+        cx.new(|cx| {
+            let mut n = Native {
+                host, doc, place, view: Rc::new(view), tracker, owner, world: Rc::new(world), recs: HashMap::new(), subs: Rc::default(), acts: Rc::new(RefCell::new(Acts::default())), ids,
+                boxes: HashMap::new(), plan: vec![], own_next: None, timer: None, seen: true, wide: Rc::default(), high: Rc::default(),
+            };
+            n.replan(cx);
+            n
+        })
+    }
+
+    /// A source has another value (or fails, or works again).
+    pub fn data_changed(&mut self, name: &str, cx: &mut Context<Self>) {
+        if !self.doc.sources.iter().any(|s| s == name) { return; }
+        let v = source(&*self.host, name);
+        if self.world.data.get(name) == Some(&v) { return; }
+        Rc::make_mut(&mut self.world).data[name] = v;
+        self.reached(&[Dep::Source(name.into())], cx);
+    }
+    /// A key was saved, here or anywhere else.
+    pub fn store_changed(&mut self, key: &str, cx: &mut Context<Self>) {
+        let v = self.host.data("store").and_then(|s| s.get(key).cloned());
+        if self.world.store.get(key) == v.as_ref() { return; }
+        let store = Rc::make_mut(&mut self.world).store.as_object_mut().expect("an object");
+        match v { Some(v) => { store.insert(key.into(), v); } None => { store.remove(key); } }
+        self.reached(&[Dep::Store(Some(key.into()))], cx);
+    }
+    /// Hidden, nothing of it ticks.
+    pub fn set_seen(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.seen == on { return; }
+        self.seen = on;
+        for r in self.recs.values() { r.leaf.update(cx, |l, cx| l.set_seen(on, cx)); }
+        if on { self.catch_up(cx); } else { self.timer = None; }
+    }
+
+    /// Set one of the copy's own keys now, or save a key: it shows at once,
+    /// the server's answer comes after.
+    pub(crate) fn set_key(&mut self, path: &str, value: Value, done: Done, cx: &mut Context<Self>) {
+        let parts = nw_bind::parse_path(path).unwrap_or_default();
+        let (Some(nw_bind::Part::Key(root)), Some(nw_bind::Part::Key(top))) = (parts.first(), parts.get(1)) else { return done(Err("not a store or state key".into()), cx) };
+        match root.as_str() {
+            "state" => {
+                let next = set_in(self.world.state.get(top), &parts[2..], value);
+                if self.world.state.get(top) != Some(&next) {
+                    Rc::make_mut(&mut self.world).state[top] = next;
+                    self.reached(&[Dep::State(Some(top.clone()))], cx);
+                }
+                done(Ok(Value::Null), cx)
+            }
+            "store" => {
+                let next = set_in(self.world.store.get(top).or(self.world.defaults.get(top)), &parts[2..], value);
+                self.save_key(top, next, done, cx)
+            }
+            _ => done(Err("not a store or state key".into()), cx),
+        }
+    }
+    pub(crate) fn save_key(&mut self, key: &str, value: Value, done: Done, cx: &mut Context<Self>) {
+        if self.world.store.get(key) != Some(&value) {
+            Rc::make_mut(&mut self.world).store[key] = value.clone();
+            self.reached(&[Dep::Store(Some(key.into()))], cx);
+        }
+        // The host tells every copy, this one too: not while it is at work.
+        let (host, key) = (self.host.clone(), key.to_string());
+        cx.defer(move |cx| host.store_set(&key, value, done, cx));
+    }
+
+    /// Mark what these changes reach and work it out again.
+    fn reached(&mut self, changed: &[Dep], cx: &mut Context<Self>) {
+        if !self.world.fixed { Rc::make_mut(&mut self.world).now = now_ms(); }
+        let marked: HashSet<NodeId> = self.tracker.marked(changed).into_iter().map(|i| self.owner[i]).collect();
+        for r in self.recs.values_mut() { if marked.contains(&r.node) { r.stale = true; } }
+        self.replan(cx);
+    }
+
+    /// The time went on: what says "3 minutes ago" says it anew.
+    fn catch_up(&mut self, cx: &mut Context<Self>) {
+        if self.world.fixed { return; }
+        let now = now_ms();
+        Rc::make_mut(&mut self.world).now = now;
+        for r in self.recs.values_mut() { if r.next.is_some_and(|n| n <= now) { r.stale = true; } }
+        self.replan(cx);
+    }
+
+    /// Go through the view as it stands: what is marked or new is worked
+    /// out, the layouts' own words are read, and only what came out
+    /// different is drawn.
+    pub(crate) fn replan(&mut self, cx: &mut Context<Self>) {
+        for r in self.recs.values_mut() { r.visited = false; }
+        self.own_next = None;
+        let (world, view) = (self.world.clone(), self.view.clone());
+        let env = Env { compact: self.doc.compact, ..Env::default() };
+        let plan: Vec<Item> = view.view.iter().filter_map(|id| self.item(*id, None, "", env, &world, cx)).collect();
+        // A row that is gone takes its parts with it; a part only hidden stays.
+        let subs = self.subs.clone();
+        self.recs.retain(|k, r| { let keep = r.visited || !k.contains('@'); if !keep { subs.borrow_mut().remove(k); } keep });
+        if plan != self.plan { self.plan = plan; cx.notify(); }
+        self.schedule(cx);
+    }
+
+    fn schedule(&mut self, cx: &mut Context<Self>) {
+        let at = self.recs.values().filter(|r| r.visited).filter_map(|r| r.next).chain(self.own_next).min().filter(|_| self.seen && !self.world.fixed);
+        let Some(at) = at else { self.timer = None; return };
+        if self.timer.as_ref().is_some_and(|t| t.0 == at) { return; }
+        let wait = std::time::Duration::from_millis((at - now_ms()).max(20) as u64);
+        self.timer = Some((at, cx.spawn(async move |me, cx| {
+            cx.background_executor().timer(wait).await;
+            me.update(cx, |me, cx| { me.timer = None; me.catch_up(cx); }).ok();
+        })));
+    }
+
+    /// One component where it stands.
+    fn item(&mut self, id: NodeId, row: Option<&Row>, path: &str, env: Env, world: &World, cx: &mut Context<Self>) -> Option<Item> {
+        let view = self.view.clone();
+        let node = &view.nodes[id];
+        let next = Cell::new(None);
+        let ev = Eval::new(world, row, &next);
+        if !model::shown(&view, id, &ev) { return None; }
+        let key = key_of(id, path);
+        if !is_box(node.kind) && !(node.kind == Kind::List && node.slots.iter().any(|s| s.name == "item")) {
+            self.part(id, &key, row, path, env, &ev, cx);
+            if let Some(r) = self.recs.get_mut(&key) && next.get().is_some() { r.next = next.get(); }
+            return Some(Item::Leaf { key, node: id });
+        }
+        let (face, slots) = self.face(node, &key, row, path, env, &ev, world, cx);
+        self.own_next = [self.own_next, next.get()].into_iter().flatten().min();
+        Some(Item::Box(Rc::new(BoxItem { node: id, key, row: row.cloned(), env, face, slots })))
+    }
+
+    /// A part's view: made, worked out again, or left as it is.
+    #[allow(clippy::too_many_arguments)]
+    fn part(&mut self, id: NodeId, key: &SharedString, row: Option<&Row>, path: &str, env: Env, ev: &Eval, cx: &mut Context<Self>) {
+        let view = self.view.clone();
+        let same = self.recs.get(key).is_some_and(|r| !r.stale && r.env == env && r.row.as_ref() == row);
+        if same { self.recs.get_mut(key).expect("just found").visited = true; } else {
+            let m = model::read(&view, id, ev, env, path);
+            match self.recs.get_mut(key) {
+                Some(r) => {
+                    (r.row, r.env, r.stale, r.visited, r.next) = (row.cloned(), env, false, true, None);
+                    r.leaf.update(cx, |l, cx| l.set(m, env, row.cloned(), cx));
+                }
+                None => {
+                    let hand = Hand { native: cx.weak_entity(), acts: self.acts.clone(), subs: self.subs.clone(), node: id, key: key.clone(), owner: key.clone(), row: row.cloned(), place: self.place };
+                    let (host, kind, seen) = (self.host.clone(), view.nodes[id].kind, self.seen);
+                    let leaf = cx.new(|_| Leaf::new(host, kind, m, env, hand, seen));
+                    self.recs.insert(key.clone(), Rec { leaf, node: id, row: row.cloned(), env, next: None, stale: false, visited: true });
+                }
+            }
+        }
+        // A table's cells that keep a state are parts too.
+        let subs = match &self.recs[key].leaf.read(cx).model { Model::Table(t) => t.clone().subs.clone(), _ => return };
+        for (sub, row) in subs {
+            let at = if path.is_empty() { row.key.to_string() } else { format!("{path}/{}", row.key) };
+            let k = key_of(sub, &at);
+            let next = Cell::new(None);
+            // The table was marked for them: its cells may read anything it does.
+            if let Some(r) = self.recs.get_mut(&k) && !same { r.stale = true; }
+            let ev = Eval::new(ev.world, Some(&row), &next);
+            self.part(sub, &k, Some(&row), &at, env, &ev, cx);
+            if let Some(r) = self.recs.get_mut(&k) {
+                if next.get().is_some() { r.next = next.get(); }
+                self.subs.borrow_mut().entry(k).or_insert_with(|| r.leaf.clone());
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn face(&mut self, node: &Node, key: &SharedString, row: Option<&Row>, path: &str, env: Env, ev: &Eval, world: &World, cx: &mut Context<Self>) -> (Face, Vec<Vec<Item>>) {
+        let p = &node.props;
+        let plain = Env { in_grid: false, ..env };
+        let slot = |name: &str| node.slots.iter().find(|x| x.name == name).map(|x| x.kids.clone()).unwrap_or_default();
+        macro_rules! kids { ($name:expr, $env:expr) => { slot($name).into_iter().filter_map(|k| self.item(k, row, path, $env, world, cx)).collect::<Vec<_>>() } }
+        let word = |v: &Value, k: &str| s(v, k).map(str::to_string);
+        match node.kind {
+            Kind::Row => (Face::Row, vec![kids!("children", plain)]),
+            Kind::Grid => {
+                let grid = Env { in_grid: true, ..env };
+                let each = slot("item");
+                if each.is_empty() || p.get("items").is_none() { return (Face::Grid { more: 0, empty: None }, vec![kids!("children", grid)]); }
+                let rows = ev.rows(p.get("items"), s(p, "key"), false);
+                let more = rows.len().saturating_sub(crate::sizes::DRAWN);
+                let empty = rows.is_empty().then(|| p.get("empty").map(|e| ev.text(Some(e)))).flatten();
+                (Face::Grid { more, empty }, vec![self.each(&rows, &each, path, grid, world, cx).into_iter().flatten().collect()])
+            }
+            Kind::Split => { let side = kids!("sidebar", plain); (Face::Split, vec![side, kids!("main", plain)]) }
+            Kind::Section => {
+                let open = yes(p, "collapsible").then(|| match p.get("collapsed") {
+                    Some(Value::String(b)) => !truthy_at(ev, b),
+                    c => !self.boxes.get(key).and_then(|u| u.shut).unwrap_or(c == Some(&Value::Bool(true))),
+                });
+                let head = Head { icon: word(p, "icon"), title: ev.text(p.get("title")), meta: p.get("meta").map(|m| ev.text(Some(m))) };
+                let acts = kids!("actions", Env { quiet: true, ..plain });
+                let body = if open == Some(false) { vec![] } else { kids!("children", plain) };
+                (Face::Section { head, open }, vec![acts, body])
+            }
+            Kind::Tabs => {
+                let items: Vec<&Value> = p.get("items").and_then(Value::as_array).into_iter().flatten().collect();
+                let picked = match s(p, "selected") { Some(b) => ev.path(b).as_ref().and_then(to_number).unwrap_or(0.), None => self.boxes.get(key).map_or(0., |u| u.tab as f64) };
+                let on = picked.round().clamp(0., items.len().saturating_sub(1) as f64) as usize;
+                let tabs = items.iter().enumerate().filter(|(_, t)| t.get("show").is_none_or(|c| ev.cond(c))).map(|(i, t)| Tab {
+                    i, label: ev.text(t.get("label")), icon: word(t, "icon"), count: t.get("count").and_then(|c| ev.value(Some(c))).map_or(String::new(), |v| to_text(&v, "")).into(),
+                }).collect();
+                (Face::Tabs { tabs, on }, vec![kids!(&format!("items.{on}.view"), plain)])
+            }
+            Kind::Accordion => {
+                let items: Vec<&Value> = p.get("items").and_then(Value::as_array).into_iter().flatten().collect();
+                let open = self.boxes.entry(key.clone()).or_default().open.get_or_insert_with(|| {
+                    let all = items.iter().enumerate().filter(|(_, t)| yes(t, "open")).map(|(i, _)| i);
+                    all.collect()
+                }).clone();
+                let mut folds = vec![];
+                let mut slots = vec![];
+                for (i, t) in items.iter().enumerate() {
+                    if t.get("show").is_some_and(|c| !ev.cond(c)) { continue; }
+                    let open = open.contains(&i);
+                    folds.push(Fold { i, title: ev.text(t.get("title")), sub: ev.text(t.get("sub")), open });
+                    slots.push(if open { kids!(&format!("items.{i}.view"), plain) } else { vec![] });
+                }
+                (Face::Accordion(folds), slots)
+            }
+            Kind::Card => {
+                let inner = Env { card: true, compact: env.compact || s(p, "density") == Some("compact"), ..plain };
+                let h = p.get("header");
+                let head = h.filter(|h| h.is_object() && h.get("type").is_none()).map(|h| Head { icon: word(h, "icon"), title: ev.text(h.get("title")), meta: h.get("meta").map(|m| ev.text(Some(m))) });
+                let own = head.is_none() && h.is_some();
+                let top = if own { kids!("header", inner) } else { kids!("header.actions", Env { quiet: true, ..inner }) };
+                let body = if p.get("body").is_some() { kids!("body", inner) } else { kids!("children", inner) };
+                let foot = kids!("footer", inner);
+                (Face::Card { head, own, foot: p.get("footer").is_some(), click: yes(p, "clickable") && p.get("action").is_some() }, vec![top, body, foot])
+            }
+            Kind::List => {
+                let rows = ev.rows(p.get("items"), s(p, "key"), false);
+                let more = rows.len().saturating_sub(crate::sizes::DRAWN);
+                let slots = self.each(&rows, &slot("item"), path, plain, world, cx);
+                let rows = rows.into_iter().take(crate::sizes::DRAWN).map(|r| { let on = p.get("selected").is_some_and(|c| ev.on(&r).cond(c)); (r, on) }).collect();
+                (Face::Rows { rows, more, empty: ev.text_or(p.get("empty"), "Nothing to show") }, slots)
+            }
+            _ => (Face::Stack, vec![kids!("children", plain)]),
+        }
+    }
+
+    /// The same components for every row.
+    fn each(&mut self, rows: &[Row], kids: &[NodeId], path: &str, env: Env, world: &World, cx: &mut Context<Self>) -> Vec<Vec<Item>> {
+        rows.iter().take(crate::sizes::DRAWN).map(|r| {
+            let at = if path.is_empty() { r.key.to_string() } else { format!("{path}/{}", r.key) };
+            kids.iter().filter_map(|k| self.item(*k, Some(r), &at, env, world, cx)).collect()
+        }).collect()
+    }
+
+    /// The part that draws a component, by its `id`.
+    pub(crate) fn leaf_of(&self, id: &str) -> Option<Entity<Leaf>> { self.recs.get(&key_of(*self.ids.get(id)?, "")).map(|r| r.leaf.clone()) }
+    pub(crate) fn leaf(&self, key: &str) -> Option<&Entity<Leaf>> { self.recs.get(key).map(|r| &r.leaf) }
+
+    // ─── What the person does ───
+
+    /// Something of a part, or of a layout, is busy or failed: draw it.
+    fn show_acts(&mut self, owner: &SharedString, cx: &mut Context<Self>) {
+        match self.recs.get(owner) { Some(r) => r.leaf.update(cx, |l, cx| l.changed(cx)), None => cx.notify() }
+    }
+
+    /// A press: its actions run, the part is busy until the last one ends,
+    /// and a failure stands under it until the next press.
+    pub(crate) fn pressed(&mut self, what: Press, cx: &mut Context<Self>) {
+        if self.acts.borrow().busy.contains(&what.key) { return; }
+        let view = self.view.clone();
+        let node = &view.nodes[what.node];
+        let steps = actions::list(node.props.get("action"));
+        self.acts.borrow_mut().failed.remove(&what.key);
+        let run = Run { steps, row: what.row.clone(), press: true, done: vec![] };
+        // A checklist's row first ticks its box.
+        if node.kind == Kind::Checklist && let Some(b) = s(&node.props, "bind") {
+            let id = what.row.as_ref().map(|r| r.v.get(s(&node.props, "key").unwrap_or("id")).cloned().unwrap_or_else(|| Value::from(r.i))).unwrap_or(Value::Null);
+            let next = Cell::new(None);
+            let mut on = match Eval::new(&self.world, None, &next).path(b) { Some(Value::Array(a)) => a, _ => vec![] };
+            let had = on.len();
+            on.retain(|x| !nw_bind::same(Some(x), Some(&id)));
+            if on.len() == had { on.push(id); }
+            let (me, me2, w2) = (cx.weak_entity(), cx.weak_entity(), what.clone());
+            let ended = move |out: Result<(), actions::Fail>, cx: &mut App| { me2.update(cx, |me, cx| me.ended(&w2, out, cx)).ok(); };
+            let done: Done = Box::new(move |out, cx| cx.defer(move |cx| match out { Ok(_) => actions::run(me, run, Box::new(ended), cx), Err(e) => ended(Err(actions::Fail { error: e, line: None }), cx) }));
+            return self.set_key(b, Value::Array(on), done, cx);
+        }
+        self.acts.borrow_mut().busy.insert(what.key.clone());
+        self.show_acts(&what.owner, cx);
+        let me = cx.weak_entity();
+        let end: End = { let me = me.clone(); Box::new(move |out, cx| { me.update(cx, |me, cx| me.ended(&what, out, cx)).ok(); }) };
+        cx.defer(move |cx| actions::run(me, run, end, cx));
+    }
+    fn ended(&mut self, what: &Press, out: Result<(), actions::Fail>, cx: &mut Context<Self>) {
+        {
+            let mut a = self.acts.borrow_mut();
+            a.busy.remove(&what.key);
+            if let Err(f) = out { a.failed.insert(what.key.clone(), f.said("do that")); }
+        }
+        self.show_acts(&what.owner, cx);
+    }
+
+    /// Save what the keys an action names hold.
+    pub(crate) fn save(&mut self, a: &Value, done: Done, cx: &mut Context<Self>) {
+        let keys: Vec<String> = match a.get("keys") { Some(Value::Array(l)) => l.iter().filter_map(Value::as_str).map(str::to_string).collect(), Some(Value::String(k)) => vec![k.clone()], _ => vec![] };
+        self.save_all(keys, done, cx);
+    }
+    fn save_all(&mut self, mut keys: Vec<String>, done: Done, cx: &mut Context<Self>) {
+        let Some(k) = keys.pop() else { return done(Ok(Value::Null), cx) };
+        let next = Cell::new(None);
+        let v = Eval::new(&self.world, None, &next).path(&k).unwrap_or(Value::Null);
+        let me = cx.weak_entity();
+        self.set_key(&k, v, Box::new(move |out, cx| cx.defer(move |cx| match out { Ok(_) => { me.update(cx, |me, cx| me.save_all(keys, done, cx)).ok(); } Err(e) => done(Err(e), cx) })), cx);
+    }
+
+    pub(crate) fn pick_tab(&mut self, id: NodeId, key: &SharedString, i: usize, cx: &mut Context<Self>) {
+        match s(&self.view.clone().nodes[id].props, "selected") {
+            Some(b) => self.set_key(b, Value::from(i), Box::new(|_, _| {}), cx),
+            None => { self.boxes.entry(key.clone()).or_default().tab = i; self.replan(cx); }
+        }
+    }
+    pub(crate) fn fold(&mut self, id: NodeId, key: &SharedString, open: bool, cx: &mut Context<Self>) {
+        match self.view.clone().nodes[id].props.get("collapsed") {
+            Some(Value::String(b)) => self.set_key(b, Value::Bool(open), Box::new(|_, _| {}), cx),
+            _ => { self.boxes.entry(key.clone()).or_default().shut = Some(open); self.replan(cx); }
+        }
+    }
+    pub(crate) fn unfold(&mut self, id: NodeId, key: &SharedString, i: usize, cx: &mut Context<Self>) {
+        let many = yes(&self.view.nodes[id].props, "multiple");
+        let open = self.boxes.entry(key.clone()).or_default().open.get_or_insert_with(BTreeSet::new);
+        if !open.remove(&i) { if !many { open.clear(); } open.insert(i); }
+        self.replan(cx);
+    }
+}
+
+/// A source as the paths read it: { value, error }.
+fn source(host: &dyn Host, name: &str) -> Value {
+    let mut o = serde_json::Map::new();
+    if let Some(v) = host.data(name) { o.insert("value".into(), (*v).clone()); }
+    if let Some(e) = host.data(&format!("error.{name}")) { o.insert("error".into(), (*e).clone()); }
+    Value::Object(o)
+}
+
+impl Render for Native {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        rendered("nw:view");
+        crate::layout::Frame { native: cx.entity(), wide: self.wide.clone(), high: self.high.clone() }
+    }
+}
+
+/// A row's `align`, `justify` words.
+pub(crate) fn word_of(p: &Value, k: &str, cls: crundi_core::nw_layout::WidthClass, d: &'static str) -> String {
+    crundi_core::nw_layout::resolve_str(p.get(k), cls).map_or_else(|| d.to_string(), str::to_string)
+}
