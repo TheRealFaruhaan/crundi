@@ -13,7 +13,7 @@
 //! - `leaf.rs`: a component that is not a layout is a view of its own,
 //!   cached at its measured size, so a changed value draws that one again.
 //! - The components: `content.rs`, `list.rs`, `table.rs`, `calendar.rs`,
-//!   `chart/heatmap.rs`.
+//!   `chart/heatmap.rs`, `inputs.rs` (each field's draft, check and saving).
 //!
 //! The rules (paths, formats, layout, chart scales, graph places) are
 //! `crundi_core::nw_*`, held by scripts/fixtures/native-widgets.
@@ -26,6 +26,7 @@ mod chart;
 mod content;
 mod eval;
 pub mod host;
+mod inputs;
 mod layout;
 mod leaf;
 mod list;

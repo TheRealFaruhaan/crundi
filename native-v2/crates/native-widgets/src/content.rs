@@ -11,7 +11,7 @@ use crate::look::{self, aligned, body, icon, mono, small, words};
 use crate::model::Env;
 use crate::sizes::*;
 use crundi_core::nw_bind::{self, Tone};
-use crundi_core::nw_format::{self, to_number, to_text};
+use crundi_core::nw_format::{self, to_text};
 use crundi_core::nw_layout;
 use crundi_theme::T;
 use crundi_widgets as w;

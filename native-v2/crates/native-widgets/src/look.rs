@@ -7,6 +7,8 @@ use crundi_theme::{Ico, T};
 use gpui::{prelude::FluentBuilder as _, *};
 use gpui_component::Icon;
 
+/// A box for words of a size and a colour (1.5), its words put in by hand.
+pub fn face(size: Pixels, color: Hsla) -> Div { div().text_size(size).line_height(relative(T::LH)).text_color(color) }
 /// Words of a size, a line height and a colour.
 pub fn words(text: impl Into<SharedString>, size: Pixels, lh: f32, color: Hsla) -> Div {
     div().text_size(size).line_height(relative(lh)).text_color(color).child(text.into())

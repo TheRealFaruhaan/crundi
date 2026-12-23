@@ -6,7 +6,7 @@ use crate::runtime::Native;
 use crate::samples::{self, Memory, COMPONENTS, EXAMPLES};
 use core::prelude::v1::test;
 use crundi_core::driver;
-use gpui::{point, px, size, AppContext as _, Context, Entity, IntoElement, Modifiers, ParentElement as _, Render, Styled as _, TestAppContext, VisualTestContext, Window};
+use gpui::{point, px, size, Context, Entity, IntoElement, Modifiers, ParentElement as _, Render, Styled as _, TestAppContext, VisualTestContext, Window};
 use serde_json::{json, Value};
 use std::rc::Rc;
 use std::sync::Mutex;
@@ -33,6 +33,8 @@ fn mount<'a>(host: &Rc<Memory>, wide: f32, cx: &'a mut TestAppContext) -> (Entit
     let n = native.clone();
     let (_, cx) = cx.add_window_view(move |_, _| Bench { native: n, wide });
     cx.simulate_resize(size(px(1000.), px(3000.)));
+    // Focus comes and goes only in the window in front.
+    cx.update(|window, _| window.activate_window());
     cx.run_until_parked();
     (native, cx)
 }
@@ -143,4 +145,136 @@ fn tabs_sections_and_rows_do_what_they_say(cx: &mut TestAppContext) {
     cx.simulate_click(point(px(40.), px(14.)), Modifiers::default());
     cx.run_until_parked();
     assert_eq!(native.update(cx, |n, _| n.high.get()), 28.);
+}
+
+/// A field by its id, its draft and what it says under itself.
+fn field(native: &Entity<Native>, id: &str, cx: &mut VisualTestContext) -> (Value, bool, Option<String>, &'static str) {
+    native.update(cx, |n, cx| { let l = n.leaf_of(id).unwrap(); let f = l.read(cx).field.as_ref().unwrap(); (f.value.clone(), f.dirty, f.error.as_ref().map(|e| e.to_string()), f.status) })
+}
+fn focus(native: &Entity<Native>, id: &str, cx: &mut VisualTestContext) {
+    native.update(cx, |n, cx| n.leaf_of(id).unwrap().update(cx, |l, cx| l.take_focus(cx)));
+    cx.run_until_parked();
+}
+fn wait(ms: u64, cx: &mut VisualTestContext) { cx.executor().advance_clock(std::time::Duration::from_millis(ms)); cx.run_until_parked(); }
+
+#[gpui::test]
+fn a_field_saves_once_the_person_stops(cx: &mut TestAppContext) {
+    let _g = alone();
+    init(cx);
+    let view = json!({ "type": "stack", "children": [{ "type": "input", "id": "name", "label": "Name" }, { "type": "text", "text": "{{store.name}}" }, { "type": "text", "text": "other" }, { "type": "input", "id": "two", "label": "Two" }] });
+    let host = widget(view, json!({}), json!({ "name": "A" }));
+    let (native, cx) = mount(&host, 360., cx);
+    assert_eq!(field(&native, "name", cx), (json!("A"), false, None, ""));
+    focus(&native, "name", cx);
+    // The first key turns the window's focus marks on, which draws it all once.
+    cx.simulate_input("d");
+    let typed = drawn(cx, |cx| cx.simulate_input("a"));
+    assert!(typed.iter().all(|(k, _)| k == "nw:input"), "only the field draws while it is typed in: {typed:?}");
+    assert_eq!(field(&native, "name", cx).0, json!("Ada"));
+    wait(700, cx);
+    assert_eq!(host.stored("name"), Some(json!("A")), "not yet");
+    // Another copy's value does not take the draft away.
+    cx.update(|_, cx| host.set("name", json!("B"), cx));
+    cx.run_until_parked();
+    assert_eq!(field(&native, "name", cx).0, json!("Ada"));
+    wait(150, cx);
+    assert_eq!(host.stored("name"), Some(json!("Ada")));
+    assert_eq!(field(&native, "name", cx), (json!("Ada"), false, None, ""), "a quick save says nothing");
+    // A save that fails keeps the words; the next one takes the line away.
+    host.fail_on("store", "the server cannot be reached");
+    cx.simulate_input("x");
+    focus(&native, "two", cx);
+    assert_eq!(field(&native, "name", cx), (json!("Adax"), true, Some("Not saved: the server cannot be reached".into()), ""));
+    host.delay.set(1000);
+    focus(&native, "name", cx);
+    cx.simulate_input("y");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(field(&native, "name", cx).3, "");
+    wait(450, cx);
+    assert_eq!(field(&native, "name", cx).3, "Saving…");
+    wait(600, cx);
+    assert_eq!(field(&native, "name", cx), (json!("Adaxy"), false, None, "Saved"));
+    wait(3100, cx);
+    assert_eq!(field(&native, "name", cx).3, "");
+    // Not at it any more, it shows what is saved elsewhere.
+    host.delay.set(0);
+    focus(&native, "two", cx);
+    cx.update(|_, cx| host.set("name", json!("C"), cx));
+    cx.run_until_parked();
+    assert_eq!(field(&native, "name", cx).0, json!("C"));
+}
+
+#[gpui::test]
+fn a_form_checks_saves_and_sends(cx: &mut TestAppContext) {
+    let _g = alone();
+    init(cx);
+    let sample = samples::read("components/form").unwrap();
+    let host = Memory::sample("form", &sample);
+    let (native, cx) = mount(&host, 360., cx);
+    let form = native.update(cx, |n, _| { let k = n.leaf_of("name").map(|_| ()); assert!(k.is_some()); crate::model::key_of(0, "") });
+    let send = |cx: &mut VisualTestContext| { let f = form.clone(); native.update(cx, |n, cx| n.submit(f, cx)); cx.run_until_parked(); };
+    send(cx);
+    assert_eq!(field(&native, "name", cx).2.as_deref(), Some("Fill this in first"));
+    assert_eq!(field(&native, "qty", cx).2, None, "it may be left out");
+    assert_eq!(field(&native, "size", cx).2.as_deref(), Some("Choose one first"));
+    assert!(matches!(host.asked.borrow()[..], [Do::Focus { at }] if at.size.width == px(360.)));
+    host.asked.borrow_mut().clear();
+    // The first field has the keys: what is typed goes there, and Enter sends.
+    cx.simulate_input("Ada");
+    assert_eq!(field(&native, "name", cx).2, None, "typing takes the line away");
+    focus(&native, "qty", cx);
+    cx.simulate_input("12");
+    wait(2000, cx);
+    assert_eq!(host.stored("order"), None, "a form's fields are not saved one by one");
+    let at = native.update(cx, |n, cx| n.leaf_of("size").unwrap().read(cx).at.get());
+    cx.simulate_click(point(at.left() + px(30.), at.top() + px(18. + 4. + 14.)), Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(field(&native, "size", cx).0, json!("s"));
+    focus(&native, "qty", cx);
+    cx.simulate_keystrokes("enter");
+    assert_eq!(field(&native, "qty", cx).2.as_deref(), Some("Enter a number from 1 to 10"));
+    assert!(host.stored("order").is_none());
+    host.asked.borrow_mut().clear();
+    cx.simulate_keystrokes("backspace backspace 3 enter");
+    cx.run_until_parked();
+    assert_eq!(host.stored("order"), Some(json!({ "name": "Ada", "qty": 3, "size": "s" })));
+    assert_eq!(*host.asked.borrow(), [Do::Event { name: "order".into(), payload: json!({ "name": "Ada", "qty": 3 }) }]);
+    assert_eq!(field(&native, "name", cx).0, Value::Null, "reset");
+    // What failed is said under the button, with what was done.
+    for (id, v) in [("name", json!("Bo")), ("size", json!("m"))] { native.update(cx, |n, cx| n.leaf_of(id).unwrap().update(cx, |l, cx| l.put_in(v, cx))); }
+    host.fail_on("event", "the server cannot be reached");
+    send(cx);
+    assert_eq!(native.update(cx, |n, _| n.acts.borrow().failed.values().map(|w| w.to_string()).collect::<Vec<_>>()), ["Saved, but could not tell Claude: the server cannot be reached"]);
+}
+
+#[gpui::test]
+fn every_input_is_reached_by_keys(cx: &mut TestAppContext) {
+    let _g = alone();
+    init(cx);
+    let view = json!({ "type": "stack", "children": [
+        { "type": "switch", "id": "on", "label": "On" }, { "type": "slider", "id": "level", "label": "Level", "min": 0, "max": 10 }, { "type": "rating", "id": "stars", "label": "Stars" },
+        { "type": "color", "id": "tint", "label": "Tint" }, { "type": "choice", "id": "size", "label": "Size", "options": [{ "value": "s", "label": "S" }, { "value": "m", "label": "M" }] },
+        { "type": "stepper", "id": "n", "label": "N", "min": 1, "max": 5 }, { "type": "choice", "id": "tags", "label": "Tags", "multiple": true, "options": [{ "value": 1, "label": "One" }, { "value": 2, "label": "Two" }] },
+    ] });
+    let host = widget(view, json!({}), json!({ "level": 4, "size": "s" }));
+    let (native, cx) = mount(&host, 360., cx);
+    // Pressed and let go, as a keyboard does it: a button acts on the second.
+    let mut keys = |id: &str, keys: &'static str| {
+        focus(&native, id, cx);
+        for k in keys.split(' ') {
+            cx.simulate_keystrokes(k);
+            cx.simulate_event(gpui::KeyUpEvent { keystroke: gpui::Keystroke::parse(k).unwrap() });
+        }
+        cx.run_until_parked();
+        host.stored(id)
+    };
+    assert_eq!(keys("on", "space"), Some(json!(true)));
+    assert_eq!(keys("level", "right"), Some(json!(5)));
+    assert_eq!(keys("level", "end"), Some(json!(10)));
+    assert_eq!(keys("size", "right"), Some(json!("m")));
+    assert_eq!(keys("tags", "enter"), Some(json!([1])));
+    assert_eq!(keys("tags", "enter"), Some(json!([])));
+    assert_eq!(keys("tint", "enter"), Some(json!("series-1")));
+    assert_eq!(keys("stars", "enter"), Some(json!(1)));
+    assert_eq!(keys("n", "9 enter"), Some(json!(5)), "kept to its limits");
 }

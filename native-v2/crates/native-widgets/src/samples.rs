@@ -35,11 +35,13 @@ pub struct Memory {
     /// What fails, and with which words: "store", "event", "run", "prompt".
     fail: RefCell<Option<(String, String)>>,
     uploads: Cell<u64>,
+    /// How long a save takes to be answered, in ms.
+    pub delay: Cell<u64>,
 }
 
 impl Memory {
     pub fn new(doc: Doc, data: Value, store: Value) -> Rc<Memory> {
-        Rc::new(Memory { doc: Rc::new(doc), data: RefCell::new(data), store: RefCell::new(store), copies: RefCell::default(), asked: RefCell::default(), fail: RefCell::default(), uploads: Cell::new(0) })
+        Rc::new(Memory { doc: Rc::new(doc), data: RefCell::new(data), store: RefCell::new(store), copies: RefCell::default(), asked: RefCell::default(), fail: RefCell::default(), uploads: Cell::new(0), delay: Cell::new(0) })
     }
     /// A sample's, at its own time in UTC.
     pub fn sample(name: &str, sample: &Value) -> Rc<Memory> {
@@ -59,6 +61,11 @@ impl Memory {
         self.data.borrow_mut()[source] = v;
         for c in self.copies.borrow().iter() { c.update(cx, |n, cx| n.data_changed(source, cx)).ok(); }
     }
+    /// A key saved by somebody else, told to every copy.
+    pub fn set(&self, key: &str, v: Value, cx: &mut App) {
+        self.store.borrow_mut()[key] = v;
+        for c in self.copies.borrow().iter() { c.update(cx, |n, cx| n.store_changed(key, cx)).ok(); }
+    }
     /// The next thing of this kind fails with these words.
     pub fn fail_on(&self, kind: &str, words: &str) { *self.fail.borrow_mut() = Some((kind.into(), words.into())); }
     fn failing(&self, kind: &str) -> Option<String> { self.fail.borrow_mut().take_if(|f| f.0 == kind).map(|f| f.1) }
@@ -72,6 +79,13 @@ impl Host for Memory {
         self.data.borrow().get(source).cloned().map(Rc::new)
     }
     fn store_set(&self, key: &str, v: Value, done: Done, cx: &mut App) {
+        let done: Done = match self.delay.get() {
+            0 => done,
+            ms => Box::new(move |out, cx| cx.spawn(async move |cx| {
+                cx.background_executor().timer(std::time::Duration::from_millis(ms)).await;
+                cx.update(|cx| done(out, cx));
+            }).detach()),
+        };
         if let Some(e) = self.failing("store") { return done(Err(e), cx); }
         self.store.borrow_mut()[key] = v;
         for c in self.copies.borrow().iter() { c.update(cx, |n, cx| n.store_changed(key, cx)).ok(); }

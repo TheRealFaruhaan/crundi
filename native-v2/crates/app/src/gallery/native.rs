@@ -19,6 +19,7 @@ const GROUPS: &[(&str, &str, &[&str])] = &[
     ("layout", "Layout", &["stack", "row", "grid", "split", "section", "tabs", "accordion", "card", "divider"]),
     ("content", "Content", &["text", "heading", "icon", "badge", "alert", "empty", "metric", "kv", "progress", "countdown", "log", "code", "image"]),
     ("lists", "Lists", &["list", "table", "checklist", "timeline", "calendar", "heatmap"]),
+    ("inputs", "Inputs", &["input", "choice", "date", "slider", "switch", "stepper", "rating", "color", "button", "form"]),
     ("examples", "Whole widgets", &["dashboard-sidebar", "one-line-status", "release-builds", "task-progress"]),
 ];
 const WIDTHS: [u32; 3] = [360, 560, 960];

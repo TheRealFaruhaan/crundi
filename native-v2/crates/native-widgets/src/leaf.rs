@@ -6,6 +6,7 @@
 use crate::calendar::iso;
 use crate::eval::Row;
 use crate::host::{Host, Place};
+use crate::inputs::Field;
 use crate::look;
 use crate::model::{Env, Model, Piece};
 use crate::runtime::Native;
@@ -32,8 +33,10 @@ pub type Subs = Rc<RefCell<HashMap<SharedString, Entity<Leaf>>>>;
 pub struct Press { pub node: NodeId, pub row: Option<Row>, pub key: SharedString, pub owner: SharedString }
 
 /// How a drawn part tells the copy it was pressed, and draws its cells.
+/// `base`: the width of the layout it stands in, which its options go by
+/// (the web's container), not its own.
 #[derive(Clone)]
-pub struct Hand { pub native: WeakEntity<Native>, pub acts: Shared, pub subs: Subs, pub node: NodeId, pub key: SharedString, pub owner: SharedString, pub row: Option<Row>, pub place: Place }
+pub struct Hand { pub native: WeakEntity<Native>, pub acts: Shared, pub subs: Subs, pub node: NodeId, pub key: SharedString, pub owner: SharedString, pub row: Option<Row>, pub place: Place, pub base: f32 }
 
 /// The key of a row's press.
 fn row_key(key: &str, row: &Row) -> SharedString { format!("{key}/{}", row.key).into() }
@@ -73,7 +76,7 @@ impl Hand {
                 let d = if *across { d.items_center() } else { d.flex_col() };
                 d.children(p.kids.iter().map(|k| hand.piece(k, row, room))).into_any_element()
             }
-            Model::Sub => match self.subs.borrow().get(&p.key) { Some(l) => Seat { leaf: l.clone(), fit: Fit::Hug(room.max(1.)) }.into_any_element(), None => div().into_any_element() },
+            Model::Sub => match self.subs.borrow().get(&p.key) { Some(l) => Seat { leaf: l.clone(), fit: Fit::Hug(room.max(1.)), base: self.base }.into_any_element(), None => div().into_any_element() },
             m => {
                 let failed = hand.failed().map(|w| look::alert(Tone::Bad, w, None).mt(T::S_2));
                 let e = simple(m, &hand, room);
@@ -86,7 +89,7 @@ impl Hand {
 
 /// The components that keep nothing of their own, drawn from their model.
 fn simple(m: &Model, hand: &Hand, room: f32) -> AnyElement {
-    let r = room as f64;
+    let r = hand.base as f64;
     match m {
         Model::Text(x) => x.draw().into_any_element(),
         Model::Heading(x) => x.draw().into_any_element(),
@@ -98,7 +101,7 @@ fn simple(m: &Model, hand: &Hand, room: f32) -> AnyElement {
         Model::Kv(x) => x.draw(r).into_any_element(),
         Model::Progress(x) => x.draw().into_any_element(),
         Model::Spark(x) => x.draw().into_any_element(),
-        Model::Button(x) => x.draw(room, hand),
+        Model::Button(x) => x.draw(hand),
         Model::Divider => div().w_full().h(px(1.)).bg(T::line()).into_any_element(),
         Model::Failed(w) => look::alert(Tone::Bad, w.clone(), None).w_full().into_any_element(),
         _ => div().into_any_element(),
@@ -118,9 +121,13 @@ pub struct Leaf {
     pub hand: Hand,
     /// The width it is drawn for, and the sizes it measured.
     room: f32,
-    memo: Vec<(Fit, Size<Pixels>)>,
+    memo: Vec<(Fit, f32, Size<Pixels>)>,
     /// What the person did to it.
     pub table: table::Ui,
+    /// An input's draft and its saving.
+    pub field: Option<Box<Field>>,
+    /// Where it stands in the window, as last drawn.
+    pub at: Rc<Cell<Bounds<Pixels>>>,
     open: bool,
     shift: i32,
     heat: Rc<Cell<Option<(usize, usize)>>>,
@@ -132,12 +139,13 @@ pub struct Leaf {
 fn counted(k: Kind) -> &'static str {
     macro_rules! names { ($($k:ident $n:literal),*) => { match k { $(Kind::$k => concat!("nw:", $n),)* _ => "nw:other" } } }
     names!(Text "text", Heading "heading", Icon "icon", Badge "badge", Alert "alert", Empty "empty", Metric "metric", Kv "kv", Progress "progress", Countdown "countdown", Log "log", Code "code",
-        Image "image", List "list", Checklist "checklist", Timeline "timeline", Table "table", Calendar "calendar", Heatmap "heatmap", Chart "chart", Button "button", Divider "divider")
+        Image "image", List "list", Checklist "checklist", Timeline "timeline", Table "table", Calendar "calendar", Heatmap "heatmap", Chart "chart", Button "button", Divider "divider", Input "input", Choice "choice", Date "date", Slider "slider", Switch "switch", Stepper "stepper", Rating "rating", Color "color")
 }
 
 impl Leaf {
-    pub fn new(host: Rc<dyn Host>, kind: Kind, model: Model, env: Env, hand: Hand, seen: bool) -> Leaf {
-        Leaf { native: hand.native.clone(), host, kind, model, env, hand, room: 0., memo: vec![], table: Default::default(), open: false, shift: 0, heat: Rc::default(), tick: None, seen }
+    pub fn new(host: Rc<dyn Host>, kind: Kind, model: Model, env: Env, hand: Hand, seen: bool, cx: &mut Context<Self>) -> Leaf {
+        let field = match &model { Model::Field(m) => Some(Box::new(Field::new(m, cx))), _ => None };
+        Leaf { field, at: Rc::default(), native: hand.native.clone(), host, kind, model, env, hand, room: 0., memo: vec![], table: Default::default(), open: false, shift: 0, heat: Rc::default(), tick: None, seen }
     }
 
     /// What it shows now; the same again draws nothing.
@@ -146,20 +154,24 @@ impl Leaf {
         if self.model == model && self.env == env { return; }
         // Another month named by the data opens that month.
         if let (Model::Calendar(a), Model::Calendar(b)) = (&self.model, &model) && a != b { self.shift = 0; }
+        // What an input is told is what its key holds now, not its other words.
+        let told = matches!((&self.model, &model), (Model::Field(a), Model::Field(b)) if a.value != b.value);
         self.model = model;
         self.env = env;
+        if told { self.field_told(); }
         self.changed(cx);
     }
     /// Its size may be another now.
     pub fn changed(&mut self, cx: &mut Context<Self>) { self.memo.clear(); cx.notify(); }
 
     /// Its size in a place, and the width it is drawn for from then on.
-    pub fn size_for(&mut self, fit: Fit, window: &mut Window, cx: &mut Context<Self>) -> Size<Pixels> {
+    pub fn size_for(&mut self, fit: Fit, base: f32, window: &mut Window, cx: &mut Context<Self>) -> Size<Pixels> {
         // A failure under a button takes the width there is.
         let fit = match fit { Fit::Hug(w) if self.hand.failed().is_some() => Fit::Fill(w), f => f };
         let room = match fit { Fit::Fill(w) | Fit::Hug(w) => w.max(1.) };
         self.room = room;
-        if let Some((_, s)) = self.memo.iter().find(|(f, _)| *f == fit) { return *s; }
+        self.hand.base = base;
+        if let Some((.., s)) = self.memo.iter().find(|(f, b, _)| *f == fit && *b == base) { return *s; }
         let mut measure = |me: &mut Self, w: AvailableSpace, cx: &mut Context<Self>| me.framed(window, cx).layout_as_root(size(w, AvailableSpace::MinContent), window, cx);
         let s = match fit {
             Fit::Fill(_) => size(px(room), measure(self, AvailableSpace::Definite(px(room)), cx).height),
@@ -172,7 +184,7 @@ impl Leaf {
         // A picture's height is known once it has come.
         if self.kind != Kind::Image {
             if self.memo.len() > 3 { self.memo.remove(0); }
-            self.memo.push((fit, s));
+            self.memo.push((fit, base, s));
         }
         s
     }
@@ -215,6 +227,7 @@ impl Leaf {
                     cx.defer(move |cx| { native.update(cx, |n, cx| if let Some(b) = &bind { n.set_key(b, iso(d).into(), Box::new(|_, _| {}), cx) }).ok(); });
                 }).into_any_element()
             }
+            Model::Field(m) => { self.settle_field(window, cx); self.draw_field(&m, room, window, cx) }
             Model::Heatmap(h) => h.draw(room, compact, &self.heat).into_any_element(),
             m => {
                 let failed = hand.failed().map(|w| look::alert(Tone::Bad, w, None).mt(T::S_2).w_full());
@@ -230,7 +243,7 @@ impl Leaf {
     }
     pub fn filter(&mut self, q: String, cx: &mut Context<Self>) { table::Table::filter_by(&mut self.table, q); self.changed(cx); }
     /// The table's rows as shown, as a file.
-    pub fn export(&self, json: bool) -> Option<String> { match &self.model { Model::Table(t) => Some(t.export(&self.table, self.room, json)), _ => None } }
+    pub fn export(&self, json: bool) -> Option<String> { match &self.model { Model::Table(t) => Some(t.export(&self.table, self.hand.base, json)), _ => None } }
 
     pub fn set_seen(&mut self, on: bool, cx: &mut Context<Self>) {
         if self.seen == on { return; }
@@ -260,7 +273,7 @@ impl Render for Leaf {
 }
 
 /// A component in its place: measured there, then drawn cached at that size.
-pub struct Seat { pub leaf: Entity<Leaf>, pub fit: Fit }
+pub struct Seat { pub leaf: Entity<Leaf>, pub fit: Fit, pub base: f32 }
 impl IntoElement for Seat { type Element = Self; fn into_element(self) -> Self { self } }
 impl Element for Seat {
     type RequestLayoutState = AnyElement;
@@ -268,11 +281,14 @@ impl Element for Seat {
     fn id(&self) -> Option<ElementId> { None }
     fn source_location(&self) -> Option<&'static std::panic::Location<'static>> { None }
     fn request_layout(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, window: &mut Window, cx: &mut App) -> (LayoutId, AnyElement) {
-        let s = self.leaf.update(cx, |l, cx| l.size_for(self.fit, window, cx));
+        let s = self.leaf.update(cx, |l, cx| l.size_for(self.fit, self.base, window, cx));
         let mut e = AnyView::from(self.leaf.clone()).cached(StyleRefinement::default().w(s.width).h(s.height).flex_none()).into_any_element();
         (e.request_layout(window, cx), e)
     }
-    fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, _: Bounds<Pixels>, e: &mut AnyElement, window: &mut Window, cx: &mut App) { e.prepaint(window, cx); }
+    fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, b: Bounds<Pixels>, e: &mut AnyElement, window: &mut Window, cx: &mut App) {
+        self.leaf.read(cx).at.set(b);
+        e.prepaint(window, cx);
+    }
     fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, _: Bounds<Pixels>, e: &mut AnyElement, _: &mut (), window: &mut Window, cx: &mut App) { e.paint(window, cx); }
 }
 

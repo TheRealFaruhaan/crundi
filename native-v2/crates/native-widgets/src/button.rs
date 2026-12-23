@@ -25,8 +25,8 @@ impl Btn {
     }
     /// As wide as the box it stands in.
     pub fn wide(&self, room: f32) -> bool { nw_layout::resolve(self.block.as_ref(), nw_layout::width_class(room as f64)) == Some(&Value::Bool(true)) }
-    pub fn draw(&self, room: f32, hand: &Hand) -> AnyElement {
-        let b = face("go", &self.label, self.icon, self.kind, if self.small { Ctl::Small } else { Ctl::Normal }, hand.busy(None), self.off).max_w_full().when(self.wide(room), |b| b.w_full());
+    pub fn draw(&self, hand: &Hand) -> AnyElement {
+        let b = face("go", &self.label, self.icon, self.kind, if self.small { Ctl::Small } else { Ctl::Normal }, hand.busy(None), self.off).max_w_full().when(self.wide(hand.base), |b| b.w_full());
         // A disabled or a busy button takes no press (the kit's own rule).
         b.on_click(hand.press(None)).into_any_element()
     }

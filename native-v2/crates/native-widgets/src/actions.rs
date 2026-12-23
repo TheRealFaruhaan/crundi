@@ -21,8 +21,8 @@ impl Fail {
 /// What a run of actions ends with.
 pub type End = Box<dyn FnOnce(Result<(), Fail>, &mut App)>;
 
-/// Actions for one press.
-pub struct Run { pub steps: Vec<Value>, pub row: Option<Row>, pub press: bool, pub done: Vec<String> }
+/// Actions for one press; `form`: the form it was in, which a save saves.
+pub struct Run { pub steps: Vec<Value>, pub row: Option<Row>, pub press: bool, pub done: Vec<String>, pub form: Option<SharedString> }
 
 /// A field's actions, one or a list.
 pub fn list(v: Option<&Value>) -> Vec<Value> {
@@ -56,7 +56,7 @@ fn steps_done(done: &[String]) -> String {
 pub fn run(native: WeakEntity<Native>, mut r: Run, end: End, cx: &mut App) {
     if r.steps.is_empty() { return end(Ok(()), cx); }
     let a = r.steps.remove(0);
-    let (row, press) = (r.row.clone(), r.press);
+    let (row, press, form) = (r.row.clone(), r.press, r.form.clone());
     let (next, step) = (native.clone(), a.clone());
     // What comes back is handled once whoever told us is done.
     let done: Done = Box::new(move |out, cx| cx.defer(move |cx| match out {
@@ -70,7 +70,7 @@ pub fn run(native: WeakEntity<Native>, mut r: Run, end: End, cx: &mut App) {
             end(Err(Fail { error, line }), cx);
         }
     }));
-    native.update(cx, |n, cx| n.act(&a, row.as_ref(), press, done, cx)).ok();
+    native.update(cx, |n, cx| n.act(&a, row.as_ref(), press, form, done, cx)).ok();
 }
 
 /// A toast that needs no answer.
@@ -117,7 +117,7 @@ fn refs(v: Option<&Value>, ev: &Eval) -> Vec<String> {
 
 impl Native {
     /// One action.
-    pub(crate) fn act(&mut self, a: &Value, row: Option<&Row>, press: bool, done: Done, cx: &mut Context<Self>) {
+    pub(crate) fn act(&mut self, a: &Value, row: Option<&Row>, press: bool, form: Option<SharedString>, done: Done, cx: &mut Context<Self>) {
         let world = self.world.clone();
         let next = std::cell::Cell::new(None);
         let ev = Eval::new(&world, row, &next);
@@ -133,7 +133,7 @@ impl Native {
             }
             "set" => { let v = a.get("value").map_or(Value::Null, |v| nw_bind::eval_literal(v, &ev.ctx())); self.set_key(&word("key"), v, done, cx) }
             "toggle" => { let on = nw_bind::truthy(ev.path(&word("key")).as_ref()); self.set_key(&word("key"), Value::Bool(!on), done, cx) }
-            "save" => self.save(a, done, cx),
+            "save" => self.save(a, form, done, cx),
             "copy" => {
                 cx.write_to_clipboard(ClipboardItem::new_string(ev.text(a.get("text")).to_string()));
                 say(&host, "Copied", cx);

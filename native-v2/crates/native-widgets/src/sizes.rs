@@ -58,3 +58,9 @@ pub const CODE_BAR: Pixels = px(24.);
 pub const TROW: Pixels = px(32.);
 /// `.wv-t__sort`.
 pub const SORT_H: Pixels = px(24.);
+/// `.wv-field--step`, `.wv-field--hex`.
+pub const FIELD_W: Pixels = px(140.);
+/// `.wv-star`, `.wv-sw`, `.wv-range`'s knob.
+pub const STAR: Pixels = px(18.);
+pub const SWATCH: Pixels = px(24.);
+pub const KNOB: Pixels = px(16.);

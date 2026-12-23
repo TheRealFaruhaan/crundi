@@ -3,7 +3,7 @@
 //! the same value again redraws nothing.
 
 use crate::eval::{Eval, Row};
-use crate::{button, calendar, chart, content, list, table};
+use crate::{button, calendar, chart, content, inputs, list, table};
 use crundi_core::nw_view::{Kind, NodeId, View};
 use gpui::SharedString;
 use std::rc::Rc;
@@ -46,6 +46,7 @@ pub enum Model {
     Heatmap(chart::heatmap::Heat),
     Spark(chart::spark::Spark),
     Button(button::Btn),
+    Field(Rc<inputs::FieldM>),
     Divider,
     /// A stack or a row inside a cell, its pieces drawn where they stand.
     Pile { across: bool, gap: u32 },
@@ -106,6 +107,7 @@ pub fn read(view: &View, id: NodeId, ev: &Eval, env: Env, path: &str) -> Model {
         Kind::Chart if p.get("kind").is_some_and(|k| k == "spark") => Model::Spark(chart::spark::Spark::read(p, ev)),
         Kind::Button => Model::Button(button::Btn::read(p, ev, env)),
         Kind::Divider => Model::Divider,
+        k if inputs::is_field(k) => Model::Field(Rc::new(inputs::FieldM::read(view, k, p, ev, env))),
         Kind::Unknown => Model::Failed(format!("\"{}\" is not a native component", node.type_name()).into()),
         _ => Model::Failed(format!("\"{}\" is not drawn by this app yet", node.type_name()).into()),
     }

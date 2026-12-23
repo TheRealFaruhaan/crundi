@@ -117,23 +117,33 @@ impl Native {
     fn put(&mut self, i: &Item, wide: f32, fill: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         match i {
             Item::Leaf { key, .. } => match self.leaf(key) {
-                Some(l) => Seat { leaf: l.clone(), fit: if fill { Fit::Fill(wide) } else { Fit::Hug(wide) } }.into_any_element(),
+                Some(l) => Seat { leaf: l.clone(), fit: if fill { Fit::Fill(wide) } else { Fit::Hug(wide) }, base: self.base }.into_any_element(),
                 None => div().into_any_element(),
             },
-            Item::Box(b) => self.boxed(&b.clone(), wide, window, cx),
+            Item::Box(b) => {
+                let base = self.base;
+                let e = self.boxed(&b.clone(), wide, window, cx);
+                self.base = base;
+                e
+            }
         }
     }
 
     /// Whether a part in a stack is as wide as its words, and where it stands.
-    fn hugs(&self, i: &Item, wide: f32, cx: &App) -> Option<&'static str> {
+    fn hugs(&self, i: &Item, cx: &App) -> Option<&'static str> {
         let Item::Leaf { key, .. } = i else { return None };
-        match &self.leaf(key)?.read(cx).model { Model::Button(b) if !b.wide(wide) => Some(b.align), _ => None }
+        match &self.leaf(key)?.read(cx).model { Model::Button(b) if !b.wide(self.base) => Some(b.align), _ => None }
     }
 
     fn stack(&mut self, items: &[Item], wide: f32, gap: f32, align: &str, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        self.base = wide;
+        self.pile(items, wide, gap, align, window, cx)
+    }
+    /// A stack in a layout whose own width its parts' options go by.
+    fn pile(&mut self, items: &[Item], wide: f32, gap: f32, align: &str, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let mut col = div().w_full().flex().flex_col().gap(px(gap));
         for i in items {
-            let own = self.hugs(i, wide, cx);
+            let own = self.hugs(i, cx);
             // A layout, a table, a chart or a list always takes the width.
             let whole = matches!(i, Item::Box(_)) || matches!(self.kind(i), Kind::Table | Kind::Chart | Kind::List);
             let hug = own.is_some() || (!whole && matches!(align, "start" | "center" | "end" | "baseline"));
@@ -146,11 +156,12 @@ impl Native {
 
     /// How wide a part is by its own words.
     fn natural(&self, i: &Item, most: f32, window: &mut Window, cx: &mut Context<Self>) -> f32 {
-        let Item::Leaf { key, .. } = i else { return 0. };
-        self.leaf(key).cloned().map_or(0., |l| f32::from(l.update(cx, |l, cx| l.size_for(Fit::Hug(most), window, cx)).width))
+        let (Item::Leaf { key, .. }, base) = (i, self.base) else { return 0. };
+        self.leaf(key).cloned().map_or(0., |l| f32::from(l.update(cx, |l, cx| l.size_for(Fit::Hug(most), base, window, cx)).width))
     }
 
     fn row(&mut self, items: &[Item], p: &Value, wide: f32, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        self.base = wide;
         let c = cls(wide);
         let gap = gap_of(p, wide, 8);
         if nw_layout::stack_below(p.get("stackBelow"), c, false).is_some_and(|b| nw_layout::split_stacked(wide as f64, b)) { return self.stack(items, wide, gap, "stretch", window, cx); }
@@ -178,7 +189,7 @@ impl Native {
             for wd in line {
                 let i = &items[at];
                 let fits = matches!(wants[at].0, Want::Is(_)) && matches!(i, Item::Leaf { .. });
-                let end = self.hugs(i, wide, cx) == Some("end");
+                let end = self.hugs(i, cx) == Some("end");
                 at += 1;
                 // A part at its own words' width was measured so; any other is laid at the width it got.
                 let e = if fits && nw_layout::resolve(self.node(i).props.get("width"), c).is_none_or(|v| !v.is_number()) { self.put(i, if wrap { wide } else { 4000. }, false, window, cx) } else { self.put(i, wd, true, window, cx) };
@@ -190,6 +201,7 @@ impl Native {
     }
 
     fn grid(&mut self, items: &[Item], p: &Value, wide: f32, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        self.base = wide;
         let c = cls(wide);
         let gap = gap_of(p, wide, 8);
         let min = n(p, "min").filter(|m| *m != 0.).unwrap_or(140.).clamp(80., 480.);
@@ -203,7 +215,7 @@ impl Native {
         for (k, i) in items.iter().enumerate() {
             let ((span, rows), (r, col)) = (cells[k], places[k]);
             let wd = one * span as f32 + gap * (span - 1) as f32;
-            let hug = self.hugs(i, wd, cx).is_some();
+            let hug = self.hugs(i, cx).is_some();
             let e = self.put(i, wd, !hug || align == "stretch", window, cx);
             g = g.child(div().min_w_0().flex().flex_col().col_start(col as i16 + 1).col_span(span as u16).row_start(r as i16 + 1).row_span(rows as u16).child(e));
         }
@@ -212,7 +224,7 @@ impl Native {
 
     /// How a box's own press is told.
     fn hand(&self, b: &BoxItem, cx: &mut Context<Self>) -> Hand {
-        Hand { native: cx.weak_entity(), acts: self.acts.clone(), subs: Rc::default(), node: b.node, key: b.key.clone(), owner: b.key.clone(), row: b.row.clone(), place: self.place }
+        Hand { native: cx.weak_entity(), acts: self.acts.clone(), subs: Rc::default(), node: b.node, key: b.key.clone(), owner: b.key.clone(), row: b.row.clone(), place: self.place, base: self.base }
     }
 
     fn boxed(&mut self, b: &Rc<BoxItem>, wide: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -232,6 +244,7 @@ impl Native {
             Face::Tabs { tabs, on } => self.tabs(b, tabs, *on, p, wide, window, cx),
             Face::Accordion(folds) => self.accordion(b, folds, wide, window, cx),
             Face::Card { head, own, foot, click } => self.card(b, head.as_ref(), *own, *foot, *click, p, wide, window, cx),
+            Face::Form { label, icon } => self.form(b, label, icon.as_deref(), p, wide, window, cx),
             Face::Rows { rows, more, empty } => self.rows(b, rows, *more, empty, p, wide, window, cx),
         }
     }
@@ -248,11 +261,12 @@ impl Native {
             let col = div().w_full().flex().flex_col();
             return if last { col.child(main).child(rule).child(side.pt(T::S_3)) } else { col.child(side.pb(T::S_3)).child(rule).child(main) }.into_any_element();
         }
+        self.base = wide;
         // The sidebar's width holds its padding and its line.
         let sw = nw_layout::sidebar_width(p.get("sidebarWidth"), c) as f32;
         let (side_w, main_w) = (sw - 13., (wide - sw - 12.).max(1.));
-        let side = div().flex_none().w(px(side_w)).child(self.stack(&b.slots[0], side_w, 12., "stretch", window, cx));
-        let main = div().flex_none().w(px(main_w)).child(self.stack(&b.slots[1], main_w, 12., "stretch", window, cx));
+        let side = div().flex_none().w(px(side_w)).child(self.pile(&b.slots[0], side_w, 12., "stretch", window, cx));
+        let main = div().flex_none().w(px(main_w)).child(self.pile(&b.slots[1], main_w, 12., "stretch", window, cx));
         let rule = line(div()).w(px(1.));
         let row = div().w_full().flex().gap(T::S_3);
         if s(p, "side") == Some("end") { row.child(main).child(rule).child(side) } else { row.child(side).child(rule).child(main) }.into_any_element()
@@ -359,6 +373,21 @@ impl Native {
         }
     }
 
+    /// Its fields 12 apart, the button that sends them at the end (as wide as
+    /// a narrow form), and what failed under it.
+    #[allow(clippy::too_many_arguments)]
+    fn form(&mut self, b: &BoxItem, label: &SharedString, mark: Option<&str>, p: &Value, wide: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let (busy, failed) = { let a = self.acts.borrow(); (a.busy.contains(&b.key), a.failed.get(&b.key).cloned()) };
+        let key = b.key.clone();
+        let go = button::face("go", label, mark.and_then(crundi_theme::Ico::from_name), w::Kind::Primary, w::Ctl::Normal, busy, false)
+            .on_click(cx.listener(move |me, _, _, cx| me.submit(key.clone(), cx))).when(cls(wide) == WidthClass::Narrow, |g| g.w_full());
+        div().id(SharedString::from(format!("f{}", b.key))).w_full().flex().flex_col().gap(T::S_3)
+            .child(self.stack(&b.slots[0], wide, gap_of(p, wide, 12), "stretch", window, cx))
+            .child(div().w_full().flex().justify_end().child(go))
+            .children(failed.map(|w| look::alert(Tone::Bad, w, None)))
+            .into_any_element()
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn rows(&mut self, b: &BoxItem, rows: &[(Row, bool)], more: usize, empty: &SharedString, p: &Value, wide: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         if rows.is_empty() { return look::none(empty.clone()).into_any_element(); }
@@ -366,7 +395,7 @@ impl Native {
         let low = yes(p, "dense") || b.env.compact;
         let mut col = div().id(SharedString::from(format!("l{}", b.key))).w_full().flex().flex_col();
         for (k, (r, on)) in rows.iter().enumerate() {
-            let inner = self.stack(&b.slots[k], (wide - 16.).max(1.), 0., "stretch", window, cx);
+            let inner = self.pile(&b.slots[k], (wide - 16.).max(1.), 0., "stretch", window, cx);
             let row = div().id(("li", k)).relative().w_full().min_h(if low { T::H_SM } else { T::H_CTL }).py(T::S_1).px(T::S_2).flex().flex_col().justify_center().rounded(T::R_CTL)
                 .when(k > 0, |d| d.child(div().absolute().top_0().left(T::S_2).right(T::S_2).h(px(1.)).bg(T::line())))
                 .when(*on, |d| d.bg(T::bg3()))

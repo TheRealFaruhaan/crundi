@@ -132,7 +132,7 @@ impl Table {
         let order: Rc<Vec<usize>> = Rc::new(order.into_iter().take(cap).collect());
         let col = div().w_full().flex().flex_col().gap(T::S_1);
         if total == 0 { return col.child(look::none(self.empty.clone())); }
-        let (cols, list) = self.shape(wide);
+        let (cols, list) = self.shape(hand.base);
         let grid = if list { self.as_list(order.clone(), cols, wide, compact, hand) } else { self.as_grid(ui, order.clone(), cols, wide, hand, sort, window, cx) };
         col.child(grid).children(failed.map(|f| look::alert(Tone::Bad, f, None).mt(T::S_1)))
             .when(total > order.len(), |d| d.child(div().flex().child(w::small_button("all", format!("Show all {total}"), None, w::Kind::Ghost).on_click(all))))
@@ -149,13 +149,13 @@ impl Table {
                 None => d.when(r.cells[c].mono, |d| d.font_family(T::MONO_DS)).child(r.cells[c].text.clone()),
             };
             let (first, last) = (cols[0], cols[cols.len() - 1]);
-            let mut sub = small(SharedString::default(), T::t2()).flex().items_center().min_w_0().overflow_hidden().whitespace_nowrap();
+            let mut sub = look::face(T::TX_META, T::t2()).flex().items_center().min_w_0().overflow_hidden().whitespace_nowrap();
             for (k, c) in cols[1..cols.len() - 1].iter().enumerate() {
-                sub = sub.when(k > 0, |d| d.child(div().flex_none().text_color(T::t3()).child("\u{a0}·\u{a0}"))).child(cell(*c, div().min_w_0().truncate()));
+                sub = sub.when(k > 0, |d| d.child(div().flex_none().font_family(T::MONO_DS).text_color(T::t3()).child("\u{a0}·\u{a0}"))).child(cell(*c, div().min_w_0().truncate()));
             }
             li(("row", i), ROW_2, i == 0, r.on, me.act)
-                .child(div().flex_1().min_w_0().flex().flex_col().child(cell(first, body(SharedString::default(), T::t1()).truncate())).child(sub))
-                .child(cell(last, small(SharedString::default(), T::t3()).flex_none().whitespace_nowrap()))
+                .child(div().flex_1().min_w_0().flex().flex_col().child(cell(first, look::face(T::TX, T::t1()).truncate())).child(sub))
+                .child(cell(last, look::face(T::TX_META, T::t3()).flex_none().whitespace_nowrap()))
                 .when(me.act, |d| d.on_click(hand.press(Some(r.row.clone()))))
                 .into_any_element()
         }).into_any_element()
