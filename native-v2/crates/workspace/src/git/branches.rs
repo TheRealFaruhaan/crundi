@@ -73,6 +73,12 @@ impl Render for PopLayer {
     }
 }
 
+/// A focus Tab stops at. (An element's own `tab_index` does not reach a handle it is given.)
+pub fn stop(cx: &mut App) -> FocusHandle { cx.focus_handle().tab_index(0).tab_stop(true) }
+
+/// The icon button of a row (`.ds-ib--row`). (Without the shared one's side padding, which cuts its icon.)
+pub fn row_ib(id: impl Into<ElementId>, icon: IconName, tip: impl Into<SharedString>) -> gpui_component::button::Button { w::row_icon_button(id, icon, tip).px(px(0.)) }
+
 /// A line of words in a list: there is nothing, or it could not be read.
 pub fn words(t: impl Into<SharedString>) -> Div { div().pt(T::S_1).px(T::S_2).pb(T::S_2).text_size(T::TX).text_color(T::t1()).child(t.into()) }
 /// It is being read.
@@ -239,7 +245,7 @@ impl Branches {
                 let (m1, m2) = (me.clone(), me);
                 d.on_mouse_down(MouseButton::Right, move |e, _, cx| { cx.stop_propagation(); let (me, at) = (m1.clone(), e.position); cx.defer(move |cx| Self::menu(&me, i, w::Placement::At(at), false, cx)); })
                     .child(div().absolute().right(T::S_1).top_0().h_full().flex().items_center().invisible().group_hover(grp, |s| s.visible())
-                        .child(w::row_icon_button(("git-branch-more", i), IconName::Ellipsis, format!("More for {name}")).bg(T::bg3())
+                        .child(row_ib(("git-branch-more", i), IconName::Ellipsis, format!("More for {name}")).bg(T::bg3())
                             .on_click(move |e, _, cx| { cx.stop_propagation(); let (me, at) = (m2.clone(), e.position()); cx.defer(move |cx| Self::menu(&me, i, w::Placement::At(at), false, cx)); })))
             });
         if tip.is_empty() { el.into_any_element() } else { w::tip(el, tip).into_any_element() }
@@ -332,10 +338,10 @@ pub fn remotes(at: &At, cx: &mut App) {
                     Kind::Ops => { let (s, r) = (s.clone(), n.repo.clone()); if s.read(cx).running(&r).is_none() { cx.defer(move |cx| GitStore::run(&s, cx, |s| s.read_refs(&r))); } cx.notify(); }
                     _ => {}
                 } });
-                Remotes { at, refs, trap: cx.focus_handle(), focus: cx.focus_handle(), _sub }
+                Remotes { at, refs, trap: cx.focus_handle(), focus: stop(cx), _sub }
             });
             let (f, back) = (v.read(cx).focus.clone(), window.focused(cx));
-            w::modal(window, cx, T::FORM_W_WIDE, v.into(), move |window, cx| if let Some(b) = &back { window.focus(b, cx) });
+            w::modal_pinned(window, cx, T::FORM_W_WIDE, v.into(), move |window, cx| if let Some(b) = &back { window.focus(b, cx) });
             window.focus(&f, cx);
         });
     });
@@ -364,11 +370,11 @@ impl Render for Remotes {
                     .child(div().truncate().text_size(T::TX).font_weight(T::W_500).text_color(T::t1()).child(r.name.clone()))
                     .child(w::tip(div().id(("git-remote-url", i)).min_w_0().truncate().text_size(T::TX_META).font_family(T::MONO_DS).text_color(T::t2()).child(r.url.clone()), r.url.clone()))
                     .child(sub(format!("{}{when}", plural(r.branches.len(), "branch")))))
-                .child(w::row_icon_button(("git-remote-copy", i), IconName::Copy, "Copy the address").on_click(move |_, window, cx| { cx.write_to_clipboard(ClipboardItem::new_string(url.clone())); w::toast(window, cx, "Copied the address", w::Toast::Success); }))
+                .child(row_ib(("git-remote-copy", i), IconName::Copy, "Copy the address").on_click(move |_, window, cx| { cx.write_to_clipboard(ClipboardItem::new_string(url.clone())); w::toast(window, cx, "Copied the address", w::Toast::Success); }))
                 .child(w::disabled(w::small_button(("git-remote-fetch", i), "Fetch", None, w::Kind::Default), off.is_some()).when_some(off.clone().filter(|o| !o.is_empty()), |b, o| b.tooltip(o)).on_click(fetch(r.name.clone(), false)))
         }));
         let some = !self.refs.remotes.is_empty();
-        div().id("git-remotes").w_full().flex().flex_col().on_key_down(|e, window, cx| if e.keystroke.key == "escape" { cx.stop_propagation(); window.defer(cx, |window, cx| w::close_dialog(window, cx)); })
+        asks::card("git-remotes").on_key_down(|e, window, cx| if e.keystroke.key == "escape" { cx.stop_propagation(); window.defer(cx, |window, cx| w::close_dialog(window, cx)); })
             .child(div().px(T::S_3).py(T::S_1).text_size(T::TX_TITLE).font_weight(T::W_500).text_color(T::t1()).child("Remotes"))
             .child(div().px(T::S_3).py(T::S_1).child(if some { list } else { div().text_size(T::TX_DESC).text_color(T::t2()).child("This repository has no remote") }))
             .child(div().flex().justify_end().gap(T::S_2).pt(T::S_3).px(T::S_3)
