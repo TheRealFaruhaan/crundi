@@ -70,8 +70,8 @@ impl Rec {
             five_opt: n("fiveOpt"),
             week: n("week"),
             week_opt: n("weekOpt"),
-            five_reset: v.get("fiveReset").and_then(crate::pace::reset_ms),
-            week_reset: v.get("weekReset").and_then(crate::pace::reset_ms),
+            five_reset: v.get("fiveReset").and_then(crate::pace::to_ms),
+            week_reset: v.get("weekReset").and_then(crate::pace::to_ms),
         })
     }
     fn pair(&self, m: Metric) -> Option<(f64, f64)> {

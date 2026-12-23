@@ -58,7 +58,7 @@ pub struct Pace {
     pub segs: Vec<Seg>,
 }
 
-/// What a meter is given. `resets_at` in ms since 1970 (`reset_ms` turns the server's ISO time into it).
+/// What a meter is given. `resets_at` in ms since 1970 (`to_ms` turns the server's ISO time into it).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PaceIn {
     pub used: f64,
@@ -68,8 +68,8 @@ pub struct PaceIn {
     pub now: i64,
 }
 
-/// The server's reset time, ISO or ms, as ms since 1970; None when it is not a time.
-pub fn reset_ms(v: &serde_json::Value) -> Option<i64> {
+/// A time the server sends, ms or ISO, as ms since 1970; None when it is not one.
+pub fn to_ms(v: &serde_json::Value) -> Option<i64> {
     match v {
         serde_json::Value::Number(n) => n.as_f64().filter(|f| f.is_finite()).map(|f| f as i64),
         serde_json::Value::String(s) if !s.is_empty() => crate::time::parse_iso(s).map(|s| (s * 1000.0).round() as i64),
@@ -405,7 +405,7 @@ mod tests {
             let (i, e) = (&c["input"], &c["expect"]);
             let m = pace(PaceIn {
                 used: i["used"].as_f64().unwrap(),
-                resets_at: reset_ms(&i["resetsAt"]),
+                resets_at: to_ms(&i["resetsAt"]),
                 window_ms: i["windowMs"].as_i64().unwrap(),
                 segments: i["segments"].as_u64().unwrap() as usize,
                 now,
@@ -452,8 +452,8 @@ mod tests {
     fn the_rules_in_plain_numbers() {
         let now = 1_797_249_600_000;
         // The server sends ISO: it reads as the same ms.
-        assert_eq!(reset_ms(&serde_json::json!("2026-12-17T22:19:12.000Z")), Some(1_797_545_952_000));
-        let m = pace(PaceIn { used: 70.0, resets_at: reset_ms(&serde_json::json!("2026-12-17T22:19:12Z")), window_ms: WEEK_MS, segments: 7, now });
+        assert_eq!(to_ms(&serde_json::json!("2026-12-17T22:19:12.000Z")), Some(1_797_545_952_000));
+        let m = pace(PaceIn { used: 70.0, resets_at: to_ms(&serde_json::json!("2026-12-17T22:19:12Z")), window_ms: WEEK_MS, segments: 7, now });
         assert!(m.known && round_half_up(m.gone.unwrap()) == 51 && m.word == "19 ahead" && m.reset == "3d 10h");
         let w = |u: f64| pace(PaceIn { used: u, resets_at: Some(now + WEEK_MS / 2), window_ms: WEEK_MS, segments: 7, now });
         assert_eq!(w(50.0).over_mix, None);
@@ -464,7 +464,7 @@ mod tests {
         assert_eq!(reset_text(3 * 86_400_000 + 10 * 3_600_000 + 59 * 60_000), "3d 10h");
         assert_eq!(reset_text(30_000), "<1m");
         assert_eq!(reset_text(0), "");
-        assert!(!pace(PaceIn { used: f64::NAN, resets_at: reset_ms(&serde_json::json!("not a time")), window_ms: WEEK_MS, segments: 7, now }).known);
+        assert!(!pace(PaceIn { used: f64::NAN, resets_at: to_ms(&serde_json::json!("not a time")), window_ms: WEEK_MS, segments: 7, now }).known);
     }
 
     #[test]
