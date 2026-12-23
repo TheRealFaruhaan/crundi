@@ -406,7 +406,8 @@ fn open_form(port: &str, window: &mut Window, cx: &mut App) {
     }
 }
 
-fn create_forward(cx: &mut App) {
+/// Create: a Public one asks first, and the form stays as it is on Cancel.
+fn create_forward(window: &mut Window, cx: &mut App) {
     let Some(port) = rd(cx, |s| s.form.clone()) else { return };
     let blind = port == "any";
     let (name, target_txt) = { let e = ent(cx); let s = e.read(cx); s.inputs.as_ref().map(|i| (i.form_name.read(cx).value().to_string(), i.form_target.read(cx).value().to_string())).unwrap_or_default() };
@@ -420,6 +421,19 @@ fn create_forward(cx: &mut App) {
         (s.form_values.get(s.form_mode).cloned().unwrap_or_else(|| "path".into()), s.form_public, s.form_watch, p, d)
     });
     let body = json!({ "name": name.trim(), "port": target, "mode": mode, "public": public, "project": project, "description": desc });
+    if !public { send_forward(body, blind, watch, cx); return; }
+    let what = match name.trim() { "" => "it".to_string(), n => n.to_lowercase() };
+    w::ask_confirm(window, cx, w::Ask {
+        title: format!("Publish {what}?").into(),
+        message: "Anyone who knows the address reaches it without signing in to Crundi. Only do this for something that has its own sign-in.".into(),
+        ok: "Publish".into(), danger: true, ..Default::default()
+    }, move |yes, _, cx| {
+        let body = body.clone();
+        if yes { cx.defer(move |cx| send_forward(body, blind, watch, cx)); }
+    });
+}
+
+fn send_forward(body: Value, blind: bool, watch: bool, cx: &mut App) {
     post(cx, "/api/forwards", body, move |r, cx| match r {
         Err(e) => kit::err(cx, &eo(&e, "Could not create the forward")),
         Ok(d) => {
@@ -1420,8 +1434,8 @@ impl Docker {
             if let w::InputEvent::PressEnter { .. } = ev { window.defer(cx, f); }
         };
         self.subs.push(cx.subscribe_in(&i.pull, window, enter(|w, cx| pull(w, cx))));
-        self.subs.push(cx.subscribe_in(&i.form_name, window, enter(|_, cx| create_forward(cx))));
-        self.subs.push(cx.subscribe_in(&i.form_target, window, enter(|_, cx| create_forward(cx))));
+        self.subs.push(cx.subscribe_in(&i.form_name, window, enter(create_forward)));
+        self.subs.push(cx.subscribe_in(&i.form_target, window, enter(create_forward)));
         self.subs.push(cx.subscribe_in(&i.newname, window, enter(|_, cx| rename_do(cx))));
         if self.shell_views.is_none() {
             let t = self.shell.get_or_insert_with(|| cx.new(|_| shell::ShellTerm::new())).clone();
@@ -1621,7 +1635,7 @@ impl Docker {
                 .child(w::select("dk-form-mode", labels, Some(self.form_mode), "", false, |m, _, cx| upd(cx, |s| s.form_mode = m)))
                 .child(w::check("dk-form-public", "Public", self.form_public, |on, _, cx| { let on = *on; upd(cx, |s| s.form_public = on); }))
                 .child(w::check("dk-form-watch", "Warn if it goes down", self.form_watch, |on, _, cx| { let on = *on; upd(cx, |s| s.form_watch = on); }))
-                .child(w::primary("dk-form-create", "Create").icon(IconName::Check).on_click(|_, _, cx| create_forward(cx)))
+                .child(w::primary("dk-form-create", "Create").icon(IconName::Check).on_click(|_, window, cx| create_forward(window, cx)))
                 .child(w::button("dk-form-cancel", "Cancel").on_click(|_, _, cx| upd(cx, |s| s.form = None))))
             .child(div().text_size(T::TEXT_12).text_color(T::text_muted()).child(self.form_help.clone()))
     }
@@ -2002,7 +2016,7 @@ pub fn test_ui(name: &str, args: &[String], window: &mut Window, cx: &mut App) -
             let (m, p, w) = (arg(args, 1).parse().unwrap_or(0), arg(args, 2) == "true", arg(args, 3) == "true");
             upd(cx, |s| { s.form_mode = m; s.form_public = p; s.form_watch = w; });
         }
-        "docker-fwd-create" => create_forward(cx),
+        "docker-fwd-create" => create_forward(window, cx),
         "docker-fwd-cancel" => upd(cx, |s| s.form = None),
         "docker-fwd-watch" => fwd_watch(arg(args, 0), arg(args, 1) == "true", cx),
         "docker-rm-fwd" => rm_fwd(arg(args, 0), cx),
@@ -2139,5 +2153,51 @@ mod tests {
         assert_eq!(c.iter().map(|x| x.title.as_str()).collect::<Vec<_>>(), vec!["CPU", "MEMORY", "NETWORK", "DISK"]);
         assert_eq!(c[0].a.len(), 2);
         assert!(note.starts_with("3 processes"));
+    }
+}
+
+#[cfg(test)]
+mod gpui_tests {
+    use super::{ent, open_form, rd, test_ui};
+    use crundi_widgets as w;
+    use serde_json::json;
+
+    // H8
+    #[gpui::test]
+    fn a_public_forward_asks_first(cx: &mut gpui::TestAppContext) {
+        let f = crate::homepool::testkit::Fake::start(|_, _| json!({ "ok": true, "forward": { "host": "web", "url": "https://web.example.com" } }));
+        let cx = crate::homepool::testkit::window(cx, &f);
+        let go = |public: &str, cx: &mut gpui::VisualTestContext| {
+            cx.update(|window, cx| {
+                ent(cx).update(cx, |s, cx| s.ensure_inputs(window, cx));
+                open_form("any", window, cx);
+            });
+            cx.run_until_parked();
+            cx.update(|window, cx| {
+                for (name, args) in [("docker-fwd-fill", vec!["web", "0", public, "false", "3000"]), ("docker-fwd-create", vec![])] {
+                    test_ui(name, &args.iter().map(|a| a.to_string()).collect::<Vec<_>>(), window, cx);
+                }
+            });
+            cx.run_until_parked();
+        };
+        go("true", cx);
+        assert!(f.posts("/api/forwards").is_empty(), "nothing is made before the answer");
+        let ask = cx.update(|_, cx| w::ask_props(cx));
+        assert_eq!((&ask["title"], &ask["ok"], &ask["danger"]), (&json!("Publish web?"), &json!("Publish"), &json!(true)));
+        // The answer comes while the screen itself is being changed.
+        let answer = |yes: bool, cx: &mut gpui::VisualTestContext| {
+            cx.update(|window, cx| ent(cx).update(cx, |_, cx| { w::ask_answer(yes, None, window, cx); }));
+            cx.run_until_parked();
+        };
+        answer(false, cx);
+        assert!(f.posts("/api/forwards").is_empty());
+        assert_eq!(cx.update(|_, cx| rd(cx, |s| s.form.clone())), Some("any".into()), "the form stays");
+        go("true", cx);
+        answer(true, cx);
+        assert_eq!(f.posts("/api/forwards").len(), 1);
+        assert_eq!(f.posts("/api/forwards")[0]["public"], true);
+        // A private one is made at once.
+        go("false", cx);
+        assert_eq!(f.posts("/api/forwards").len(), 2);
     }
 }

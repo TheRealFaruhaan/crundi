@@ -271,14 +271,18 @@ fn copy(text: &str, cx: &mut App) {
 
 // ─── Actions (the Slint client's OpsHomepool.act and friends) ───
 
+// An answer runs once the dialog's own press is over (`cx.defer`): it may come
+// while this screen is being changed, and it changes this screen.
 fn prompt(window: &mut Window, cx: &mut App, title: &str, message: &str, value: &str, then: impl Fn(String, &mut App) + 'static) {
+    let then = Rc::new(then);
     w::ask(window, cx, w::Ask { title: title.to_string().into(), message: message.to_string().into(), ok: "Save".into(), prompt: Some(value.into()), ..Default::default() }, move |v, _, cx| {
-        if let Some(v) = v.map(|v| v.trim().to_string()).filter(|v| !v.is_empty()) { then(v, cx); }
+        if let Some(v) = v.map(|v| v.trim().to_string()).filter(|v| !v.is_empty()) { let then = then.clone(); cx.defer(move |cx| then(v, cx)); }
     });
 }
 
 fn confirm(window: &mut Window, cx: &mut App, title: String, message: &str, ok: &str, danger: bool, then: impl Fn(&mut App) + 'static) {
-    w::ask_confirm(window, cx, w::Ask { title: title.into(), message: message.to_string().into(), ok: ok.to_string().into(), danger, ..Default::default() }, move |ok, _, cx| { if ok { then(cx); } });
+    let then = Rc::new(then);
+    w::ask_confirm(window, cx, w::Ask { title: title.into(), message: message.to_string().into(), ok: ok.to_string().into(), danger, ..Default::default() }, move |ok, _, cx| if ok { let then = then.clone(); cx.defer(move |cx| then(cx)); });
 }
 
 fn set_tab(tab: &str, cx: &mut App) { let t = tab.to_string(); with(cx, |h, _| h.tab = t); }
@@ -317,7 +321,12 @@ fn action(a: &str, id: &str, window: &mut Window, cx: &mut App) {
         "key-remove" => confirm(window, cx, format!("Revoke \"{}\"?", ss(&key, "name")), "Its open connections end now and it can never be used again.", "Revoke", true,
             move |cx| act(cx, json!({ "action": "key-remove", "id": id }), "Revoked", |_, _| {})),
         "req-approve" => act(cx, json!({ "action": "request-decide", "id": id, "approve": true }), "Approved", |_, _| {}),
-        "req-refuse" => act(cx, json!({ "action": "request-decide", "id": id, "approve": false }), "Refused", |_, _| {}),
+        "req-refuse" => {
+            let who = ss(&req, "chatId").chars().take(8).collect::<String>();
+            let from = if who.is_empty() { String::new() } else { format!("From chat {who}. ") };
+            confirm(window, cx, "Refuse this request?".into(), &format!("{from}Nothing is made; the chat is told."), "Refuse", true,
+                move |cx| act(cx, json!({ "action": "request-decide", "id": id, "approve": false }), "Refused", |_, _| {}))
+        }
         "req-change" => {
             if req.is_null() { return; }
             let k = json!({ "kind": ss(&req, "kind"), "name": ss(&req, "name"), "project": ss(&req, "project"), "chatId": ss(&req, "chatId"), "networks": req.get("networks").cloned().unwrap_or(json!([])), "slots": 8 });
@@ -844,6 +853,7 @@ pub fn props(_window: &mut Window, cx: &mut App) -> Value {
 #[cfg(test)]
 mod tests {
     use super::{action, data, dlg_ok, load, props, ready, set_input, testkit, with};
+    use crundi_widgets as w;
     use serde_json::{json, Value};
 
     /// Homepool as the server tells it: a browsing key with its lists, one of
@@ -937,5 +947,24 @@ mod tests {
         let sent = changes(&f);
         assert_eq!((&sent[0]["expiresAt"], &sent[0]["dailyCapMb"]), (&Value::Null, &json!(200.0)));
         assert!(sent[0].as_object().unwrap().contains_key("expiresAt"), "never is said, not left out");
+    }
+
+    // H8
+    #[gpui::test]
+    fn refuse_asks_first(cx: &mut gpui::TestAppContext) {
+        let f = fake();
+        let cx = testkit::window(cx, &f);
+        cx.update(|_, cx| load(cx));
+        cx.run_until_parked();
+        for yes in [false, true] {
+            cx.update(|window, cx| action("req-refuse", "r1", window, cx));
+            cx.run_until_parked();
+            assert!(f.posts("/api/homepool").is_empty(), "nothing is sent before the answer");
+            assert_eq!(cx.update(|_, cx| w::ask_props(cx))["title"], "Refuse this request?");
+            // The answer comes while the screen itself is being changed.
+            cx.update(|window, cx| with(cx, |_, cx| { w::ask_answer(yes, None, window, cx); }));
+            cx.run_until_parked();
+        }
+        assert_eq!(f.posts("/api/homepool"), [json!({ "action": "request-decide", "id": "r1", "approve": false })]);
     }
 }
