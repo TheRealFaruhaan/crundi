@@ -13,6 +13,7 @@
 
 pub mod model;
 pub mod rows;
+pub mod select;
 
 use crundi_core::syntax::{highlight, Syn};
 use model::{DiffFile, Kind, Line, LineRef};
