@@ -34,22 +34,26 @@ html.cc-selecting *:not(.cc-sel-path):not(.cc-sel-host):not(.cc-sel-host *){-web
 .cc-user-body{box-sizing:border-box;max-width:85%;padding:var(--s-2) var(--s-3);border-radius:12px 12px 4px 12px;background:var(--bg3);color:var(--t1);white-space:pre-wrap;overflow-wrap:anywhere}
 .cc-user-body a{color:inherit;text-decoration:underline;text-underline-offset:2px}
 
-/* ─── Claude's: plain --t1, Markdown, code on --cc-code ─── */
+/* ─── Claude's: plain --t1, Markdown, code in a sentence on --bg3, a block of it on --cc-code ─── */
 .cc-assistant{color:var(--t1);overflow-wrap:anywhere}
 .cc-assistant p{margin:0 0 var(--s-2)}
 .cc-assistant p:last-child,.cc-assistant ul:last-child,.cc-assistant ol:last-child,.cc-assistant pre:last-child{margin-bottom:0}
 .cc-assistant ul,.cc-assistant ol{margin:0 0 var(--s-2);padding-left:20px}
 .cc-assistant li{margin:2px 0}
-.cc-assistant h1,.cc-assistant h2,.cc-assistant h3{margin:var(--s-3) 0 var(--s-1);font-size:calc(var(--cc-t) + 1px);line-height:1.4;font-weight:600;color:var(--t1)}
-.cc-assistant h1:first-child,.cc-assistant h2:first-child,.cc-assistant h3:first-child{margin-top:0}
+.cc-assistant li>ul,.cc-assistant li>ol{margin-bottom:0}
+.cc-assistant :is(h1,h2,h3,h4,h5,h6){margin:var(--s-3) 0 var(--s-1);font-size:calc(var(--cc-t) + 1px);line-height:1.4;font-weight:600;color:var(--t1)}
+.cc-assistant :is(h1,h2,h3,h4,h5,h6):first-child{margin-top:0}
+.cc-assistant hr{height:1px;margin:var(--s-3) 0;border:0;background:var(--line)}
 .cc-assistant a{color:var(--accent);text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere}
 .cc-assistant strong,.cc-assistant b{font-weight:600}
-.cc-assistant code{font-family:var(--mono);font-size:calc(12px*var(--cc-fs,1));padding:1px var(--s-1);border-radius:4px;background:var(--cc-code)}
+.cc-assistant code{font-family:var(--mono);font-size:calc(12px*var(--cc-fs,1));padding:1px var(--s-1);border-radius:4px;background:var(--bg3);color:var(--t1)}
+.cc-assistant a code{color:inherit}
 .cc-assistant pre{margin:0 0 var(--s-2);padding:var(--s-2) var(--s-3);border-radius:var(--r-ctl);background:var(--cc-code);overflow-x:auto}
 .cc-assistant pre code{padding:0;background:none;font-size:calc(12px*var(--cc-fs,1));line-height:1.5}
 .cc-assistant blockquote{margin:0 0 var(--s-2);padding-left:var(--s-3);border-left:1px solid var(--line-2);color:var(--t2)}
-.cc-assistant table{border-collapse:collapse;margin:0 0 var(--s-2);font-size:calc(12.5px*var(--cc-fs,1))}
-.cc-assistant th,.cc-assistant td{padding:var(--s-1) var(--s-2);border:1px solid var(--line);text-align:left}
+.cc-assistant table{border-collapse:collapse;font-size:calc(12.5px*var(--cc-fs,1))}
+.cc-assistant th,.cc-assistant td{padding:var(--s-1) var(--s-2);border:1px solid var(--line);text-align:left;vertical-align:top}
+.cc-assistant th{font-weight:500}
 /* A path the host can open: dotted underline, so it reads as a file, not a web link. */
 .cc-path{cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px;overflow-wrap:anywhere}
 @media (hover:hover){.cc-path:hover{color:var(--accent);text-decoration-style:solid}}
@@ -57,12 +61,15 @@ html.cc-selecting *:not(.cc-sel-path):not(.cc-sel-host):not(.cc-sel-host *){-web
 /* A code block's own corner Copy (cc-precopy, in the block's frame cc-pre): on touch, where nothing hovers, every
    block shows it at rest, as Android's chat code block does: 24 on --bg2, a --line-2 hairline, 6 in at the top
    right, a tick for 1.5 s once copied. A pointer keeps the hover copy below; a long press still opens Copy code. */
-.cc-pre{position:relative;margin:0 0 var(--s-2)}
-.cc-pre:last-child{margin-bottom:0}
-.cc-pre>.cc-precopy{display:none;position:absolute;top:6px;right:6px;width:24px;height:24px;border:1px solid var(--line-2);background:var(--bg2)}
-.cc-pre>.cc-precopy>.ic{width:13px;height:13px}
-.cc-pre>.cc-precopy.is-done{color:var(--ok)}
-@media (hover:none){.cc-assistant .cc-pre>.cc-precopy{display:inline-flex}.cc-assistant .cc-pre>pre{padding-right:36px}}
+.cc-pre,.cc-tb{position:relative;margin:0 0 var(--s-2)}
+.cc-tb>.ds-md__tb{margin:0}
+.cc-pre:last-child,.cc-tb:last-child{margin-bottom:0}
+:is(.cc-pre,.cc-tb)>.cc-precopy{display:none;position:absolute;top:6px;right:6px;width:24px;height:24px;border:1px solid var(--line-2);background:var(--bg2)}
+:is(.cc-pre,.cc-tb)>.cc-precopy>.ic{width:13px;height:13px}
+:is(.cc-pre,.cc-tb)>.cc-precopy.is-done{color:var(--ok)}
+/* A table's (cc-tb) stands 2 in at the box's corner, where its columns leave it room (Android's MarkdownTable). */
+.cc-tb>.cc-precopy{top:2px;right:2px}
+@media (hover:none){.cc-assistant :is(.cc-pre,.cc-tb)>.cc-precopy{display:inline-flex}.cc-assistant .cc-pre>pre{padding-right:36px}.cc-assistant .cc-tb table{margin-right:28px}}
 .cc-copyhint{position:fixed;z-index:60;display:none;width:24px;height:24px;border:1px solid var(--line-2);background:var(--bg2);box-shadow:var(--shadow-float)}
 .cc-copyhint.is-on{display:inline-flex}
 .cc-copyhint>.ic{width:13px;height:13px}
@@ -102,6 +109,27 @@ html.cc-selecting *:not(.cc-sel-path):not(.cc-sel-host):not(.cc-sel-host *){-web
 .cc-agentrow__go{font-family:inherit;color:var(--t2)}
 /* What a call showed (a picture, a player, a panel): under its row, also while its group is folded. */
 .cc-tmedia{padding:var(--s-1) 0 var(--s-1) var(--s-3)}
+/* A sound it showed (crundi-widgets.js soundItem; Android's AudioCard.kt): a round play button, the name, the waveform
+   and the times. The played bars are --t2, the rest --line-2 (--bg3 cannot be seen on the card). The edge is within the padding. */
+.cc-snd{box-sizing:border-box;display:flex;align-items:center;gap:var(--s-3);width:100%;max-width:440px;padding:calc(var(--s-2) - 1px) calc(var(--s-1) - 1px) calc(var(--s-2) - 1px) calc(var(--s-3) - 1px);border:1px solid var(--line);border-radius:var(--r-card);background:var(--bg2);font-family:var(--sans)}
+.cc-snd [hidden]{display:none}
+.cc-snd__play{flex:none;display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;margin:0;padding:0;border:0;border-radius:50%;background:var(--t1);color:var(--bg0);cursor:pointer;-webkit-appearance:none;appearance:none;-webkit-tap-highlight-color:transparent}
+.cc-snd__play>.ic{width:18px;height:18px}
+/* The triangle's weight sits left of its box: nudged so it looks centred. */
+.cc-snd__play.is-paused>.ic{margin-left:var(--s-05)}
+.cc-snd__play>.ds-spin{width:20px;height:20px;border-color:var(--t3);border-top-color:var(--bg0)}
+.cc-snd__play:disabled{background:var(--bg3);color:var(--t3);cursor:default}
+.cc-snd__play:focus-visible,.cc-snd__wave:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.cc-snd__m{flex:1 1 0;display:flex;flex-direction:column;gap:var(--s-1);min-width:0}
+.cc-snd__t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:500;line-height:1.5;color:var(--t1)}
+/* A finger moving up or down scrolls the chat; sideways it seeks. */
+.cc-snd__wave{height:34px;cursor:pointer;touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+.cc-snd__wave>canvas{display:block;width:100%;height:100%}
+.cc-snd__s{display:flex;align-items:center;justify-content:space-between;gap:var(--s-2);font:400 12px/1.5 var(--mono);font-variant-numeric:tabular-nums;color:var(--t3)}
+.cc-snd__at.is-on{color:var(--t2)}
+.cc-snd__again{margin:0;padding:0;border:0;background:none;font:400 12px/1.5 var(--sans);color:var(--bad);cursor:pointer}
+/* Download at the top, and Mute under it while it plays: it takes no room of its own, so nothing moves. */
+.cc-snd__side{flex:none;align-self:stretch;display:flex;flex-direction:column;justify-content:space-between}
 /* The detail under an opened row: input and result on --bg2, radius 8. */
 .cc-tdetail{margin:2px 0 var(--s-1) var(--s-3);padding:var(--s-2) var(--s-3);border-radius:var(--r-ctl);background:var(--bg2);display:flex;flex-direction:column;gap:var(--s-2);min-width:0}
 .cc-tdetail__in,.cc-tdetail__out{font-size:calc(12px*var(--cc-fs,1));line-height:1.5;color:var(--t2);white-space:pre-wrap;overflow-wrap:anywhere;max-height:340px;overflow:auto}
@@ -217,8 +245,8 @@ html.cc-selecting *:not(.cc-sel-path):not(.cc-sel-host):not(.cc-sel-host *){-web
 .cc-qa__by{color:var(--t3)}
 
 /* ─── Go to the newest: a 32 round icon button, its dot when something new came; nudged three times (D18) ─── */
-.cc-jump{position:absolute;right:var(--s-3);bottom:calc(var(--s-3) + var(--cc-over-h,0px));z-index:16;width:32px;height:32px;border:1px solid var(--line-2);border-radius:50%;background:var(--bg2);color:var(--t1);box-shadow:var(--shadow-float);opacity:0;transform:translateY(8px);pointer-events:none;transition:opacity .16s ease,transform .16s ease}
-.cc-jump.is-on{opacity:1;transform:none;pointer-events:auto}
+.cc-jump{position:absolute;right:var(--s-3);bottom:calc(var(--s-3) + var(--cc-over-h,0px));z-index:16;width:32px;height:32px;border:1px solid var(--line-2);border-radius:50%;background:var(--bg2);color:var(--t1);box-shadow:var(--shadow-float);opacity:0;transform:translateY(8px);pointer-events:none;visibility:hidden;transition:opacity .16s ease,transform .16s ease,visibility .16s}
+.cc-jump.is-on{visibility:visible;opacity:1;transform:none;pointer-events:auto}
 .cc-jump__ic{width:14px;height:14px}
 .cc-jump__dot{position:absolute;top:1px;right:1px;width:6px;height:6px;border-radius:50%;background:var(--accent);display:none}
 .cc-jump.is-new .cc-jump__dot{display:block}
@@ -289,9 +317,102 @@ html.cc-selecting *:not(.cc-sel-path):not(.cc-sel-host):not(.cc-sel-host *){-web
 .cc-aside__a.is-busy{display:flex;align-items:center;gap:var(--s-2);color:var(--t2)}
 .cc-aside__note{margin-top:var(--s-2);font-size:12px;color:var(--t3)}
 
+/* ─── Secrets (app/vendor/crundi-chat-secrets.js, crundi-secret-lock.js), here because the compact page has them too ─── */
+/* A request: who asks and what for, the command, its lock field, "Allow for this chat", Reject and Allow. It floats over
+   the workbench (sec-dock), stands in the Secrets tab, and over the compact chat (#cp-ask). */
+.cc-req{box-sizing:border-box;display:flex;flex-direction:column;gap:var(--s-2);min-width:0;padding:var(--s-3);border:1px solid var(--line-2);border-radius:var(--r-card);background:var(--bg2);color:var(--t1);font:400 13px/1.5 var(--sans)}
+.cc-req [hidden]{display:none}
+.cc-req__h{display:flex;align-items:flex-start;gap:var(--s-2);font-weight:500;overflow-wrap:anywhere}
+.cc-req__h>.ic{flex:none;width:14px;height:14px;margin-top:3px;color:var(--warn)}
+.cc-req__h b{font-weight:500}
+.cc-req__who,.cc-req__note{font-size:12.5px;color:var(--t2);overflow-wrap:anywhere}
+.cc-req__why{overflow-wrap:anywhere}
+.cc-req__note--warn{color:var(--warn)}
+.cc-req .ds-pre__t{max-height:140px;white-space:pre-wrap;overflow-wrap:anywhere}
+.cc-req__f{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:var(--s-2)}
+.cc-req__f>.ds-field{flex:1 1 120px;min-width:0}
+.cc-req__e{font-size:12px;color:var(--bad)}
+.cc-sec-allow{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2)}
+.cc-sec-allow>.ds-check{flex:1 1 auto}
+.cc-sec-allow>.ds-field{flex:0 0 164px}
+.cc-sec-hint{flex:1 0 100%;font-size:12.5px;line-height:1.5;color:var(--t2)}
+.cc-dots{display:flex;justify-content:center;gap:var(--s-3)}
+.cc-dots>span{width:8px;height:8px;border-radius:50%;background:var(--bg3)}
+.cc-dots>.is-on{background:var(--t1)}
+@media (max-width:640px){.cc-req__f>.ds-field,.cc-req__f>.ds-btn{height:40px}.cc-req__f>.ds-field{flex-basis:100%}.cc-req__f>.ds-btn{flex:1 1 0}}
+/* "Secrets for this chat". */
+.cc-sec-pop:not(.ds-pop--sheet){width:min(340px,calc(100vw - 16px))}
+.cc-sec-list,.cc-sec-pickbox{display:flex;flex-direction:column}
+.cc-sec-pickbox{max-height:240px;overflow:auto}
+.cc-sec-grant>.ic,.cc-sec-pick>.ic{flex:none}
+.cc-sec-grant>.ds-row__name,.cc-sec-pick>.ds-row__name{flex:1 1 auto}
+.cc-sec-pick>.ds-row__name{cursor:pointer}
+.cc-sec-empty{padding:var(--s-1) var(--s-2) var(--s-2);font-size:12.5px;line-height:1.5;color:var(--t3)}
+.cc-sec-add{width:calc(100% - var(--s-2) * 2);margin:var(--s-1) var(--s-2) var(--s-1);justify-content:center}
+.cc-sec-add[hidden],.cc-sec-form[hidden],.cc-sec-all[hidden]{display:none}
+.cc-sec-grp{padding-left:var(--s-2);padding-right:var(--s-2)}
+.cc-sec-pinf{margin:0 var(--s-2) var(--s-1) calc(var(--s-2) + 13px + var(--s-2))}
+.cc-sec-pin{font-family:var(--mono);letter-spacing:.25em}
+.cc-sec-pin.cc-sec-pass{font-family:var(--sans);letter-spacing:normal}
+.cc-sec-durs{display:flex;margin:0 var(--s-2)}
+.cc-sec-durs>.ds-seg__item{flex:1 1 0;min-width:0;padding:0 var(--s-1)}
+.cc-sec-err{margin:var(--s-2) var(--s-2) 0;font-size:12.5px;line-height:1.5;color:var(--bad)}
+.cc-sec-err:empty{display:none}
+.cc-sec-foot{display:flex;justify-content:flex-end;gap:var(--s-2);margin:var(--s-3) var(--s-2) var(--s-1)}
+
 /* ─── For the agents' panel (Region A): its small spinner and dots, on the shared spinner ─── */
 
 @media (prefers-reduced-motion:reduce){
   .cc-jump,.cc-think-head .cc-chev,.cc-trow__ic .cc-chev,.cc-fr__files>summary .cc-chev,.cc-pull.is-back>.ds-pull,.cc-log.is-pullback,.cc-card{transition:none}
   .cc-jump.is-on.is-new .cc-jump__ic{animation:none}
 }
+
+/* ─── Bring changes back (app/vendor/crundi-pc-pull.js), on both pages: the design system's dialog,
+   a bottom sheet on the phone and a 560 card from 641 (ds-scrim, ds-sheet ds-dlg ds-dlg--form). The list
+   scrolls inside; the words over it, the totals under it and the buttons stay. Rows are ds-check; the only
+   colour is "large" (past a limit) and the end's tick. The bar moves only when the server says how far it is. ─── */
+.cc-pcp__dlg{display:flex;flex-direction:column}
+.cc-pcp__head{display:flex;align-items:center;gap:var(--s-2);padding-right:var(--s-1)}
+.cc-pcp__hic{display:inline-flex;flex:none;color:var(--t2);font-size:16px}
+.cc-pcp__title{flex:1;min-width:0;overflow-wrap:anywhere}
+.cc-pcp__x{flex:none}
+.cc-pcp__body{display:flex;flex-direction:column;overflow:hidden}
+.cc-pcp__list{flex:1 1 auto;min-height:72px;overflow:auto;overscroll-behavior:contain;border:1px solid var(--line);border-radius:var(--r-ctl);background:var(--bg1)}
+.cc-pcp__row{box-sizing:border-box;display:flex;align-items:center;gap:var(--s-2);width:100%;min-height:36px;padding:var(--s-1) var(--s-3);color:var(--t1);font-size:13px}
+.cc-pcp__row+.cc-pcp__row{border-top:1px solid var(--line)}
+.cc-pcp__row>.ds-check__input{left:var(--s-3);top:50%;margin-top:-8px}
+.cc-pcp__row>.ds-check__box{margin-top:0}
+.cc-pcp__row--fixed{padding-left:calc(var(--s-3) + 16px + var(--s-2))}
+.cc-pcp__ric{display:inline-flex;flex:none;color:var(--t3);font-size:14px}
+.cc-pcp__path{display:flex;flex-direction:column;flex:1;min-width:0;gap:1px;font-family:var(--mono);font-size:12px;overflow-wrap:anywhere}
+.cc-pcp__words{font-family:var(--sans);font-size:13px}
+.cc-pcp__sub{font-family:var(--sans);font-size:12px;color:var(--t3)}
+.cc-pcp__row--gone .cc-pcp__path>span:first-child{color:var(--t2);text-decoration:line-through}
+.cc-pcp__large{border-color:var(--warn);color:var(--warn)}
+.cc-pcp__size{flex:none;min-width:56px;text-align:right;font-family:var(--mono);font-size:12px;font-variant-numeric:tabular-nums;color:var(--t2);white-space:nowrap}
+.cc-pcp__sum{display:flex;flex-direction:column;flex:none;gap:var(--s-05);font-size:12.5px}
+.cc-pcp__sum>div{display:flex;justify-content:space-between;gap:var(--s-3)}
+.cc-pcp__bring{color:var(--t1)}
+.cc-pcp__bring>b{font-weight:500;text-align:right}
+.cc-pcp__stay{color:var(--t2)}
+.cc-pcp__stay>span:last-child{text-align:right}
+.cc-pcp__msg{display:flex;flex-direction:column;gap:var(--s-1);padding:var(--s-2) 0}
+.cc-pcp__main{font-size:13.5px;line-height:1.5;color:var(--t1);overflow-wrap:anywhere}
+.cc-pcp__wait,.cc-pcp__done{flex-direction:row;flex-wrap:wrap;align-items:center;gap:var(--s-2)}
+.cc-pcp__wait>.ds-dlg__p,.cc-pcp__done>.ds-dlg__p{flex-basis:100%}
+.cc-pcp__wait>.cc-pcp__main,.cc-pcp__done>.cc-pcp__main{flex:1 1 0;min-width:0}
+.cc-pcp__ok{display:inline-flex;flex:none;color:var(--ok);font-size:16px}
+.cc-pcp__prog{display:flex;flex-direction:column;gap:var(--s-2);padding:var(--s-2) 0}
+.cc-pcp__pline{display:flex;align-items:center;gap:var(--s-2);font-size:12px;color:var(--t2)}
+.cc-pcp__pt{flex:1;min-width:0;font-variant-numeric:tabular-nums}
+.cc-pcp__pv{flex:none;font-family:var(--mono);font-variant-numeric:tabular-nums;color:var(--t2)}
+.cc-pcp__bar{position:relative;height:4px;border-radius:2px;background:var(--bg3);overflow:hidden}
+.cc-pcp__fill{position:absolute;top:0;bottom:0;left:0;width:0;border-radius:2px;background:var(--t2);transition:width var(--t-fast) var(--ease)}
+@media (max-width:640px){.cc-pcp__row{min-height:44px}.cc-pcp__size{min-width:48px}}
+@media (prefers-reduced-motion:reduce){.cc-pcp__fill{transition:none}}
+
+/* The compact page's "Update required" (crundi-chat-page.js, note): as the main page's (around.css, ar-col), one column of
+   360, its words at the left and its button as wide. */
+.cc-gate{display:flex;flex-direction:column;gap:var(--s-3);width:360px;max-width:100%;font-size:13px;text-align:left}
+.cc-gate>.ds-btn{height:var(--h-field)}
+@media (max-width:640px){.cc-gate>.ds-btn{height:44px}}

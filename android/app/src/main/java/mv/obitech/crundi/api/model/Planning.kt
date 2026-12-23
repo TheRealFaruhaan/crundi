@@ -59,7 +59,10 @@ data class KanbanBoard(
  * One block of a note page. Text kinds (p, h1, h2, h3, bullet, number, quote,
  * todo) carry [text] as sanitised inline HTML (b, i, code, a, s); todo adds
  * [checked]; code has plain [text] and [lang]; table has [rows] and [header];
- * divider has nothing else.
+ * divider has nothing else. A paragraph or list item nests [level] deep (0 to
+ * 5; its children are the blocks right after it that sit deeper), and
+ * [folded] hides those children: both kept through a load and a save, as the
+ * server keeps them (src/notes-store.js).
  */
 @Serializable
 data class NoteBlock(
@@ -71,6 +74,8 @@ data class NoteBlock(
     val wrap: Boolean = false,
     val rows: List<List<String>> = emptyList(),
     val header: Boolean = false,
+    val level: Int = 0,
+    val folded: Boolean = false,
 )
 
 @Serializable data class NoteSummary(val id: String, val title: String = "", val createdAt: String = "", val updatedAt: String = "", val deleted: Boolean = false, val deletedAt: String? = null, val preview: String = "", val version: Int = 0)

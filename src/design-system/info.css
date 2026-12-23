@@ -1,0 +1,117 @@
+/* Info tab: inf-... classes only (docs/build/redesign-7c.md). Reads only the new tokens, has no colour and no keyframes
+   of its own; a component two tabs need goes into ds.css instead. Held by scripts/test-tabs-css.mjs. */
+
+/* ─── The Info tab (app/vendor/crundi-info.js) ─── */
+/* One column; from 1100 two, Now and the log at the left. Under that the log comes last. */
+.inf-main, .inf-full { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; min-height: 0; }
+.inf-col { max-width: 880px; min-height: 0; }
+.inf-side { display: contents; }
+.inf-sec { min-width: 0; }
+.inf-sec--log { order: 1; }
+.inf-body { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; }
+@container ds-view (min-width: 1100px) {
+  .ds-page--wide > .inf-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; max-width: 1440px; }
+  .inf-side { display: flex; flex-direction: column; gap: var(--s-6); min-width: 0; }
+  .inf-sec--log { order: 0; }
+}
+.inf-body > .ds-empty { flex: none; padding: var(--s-4); border: 1px solid var(--line); border-radius: var(--r-card); }
+
+/* Now: tiles two or three across, the first one as wide as is left over. */
+.inf-now { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-2); }
+.inf-now > .inf-tile:nth-last-child(odd):nth-of-type(2) { grid-column: 1 / -1; }
+.inf-wait { grid-column: 1 / -1; padding: var(--s-6); color: var(--t3); font-size: 12.5px; line-height: 1.5; text-align: center; }
+.inf-tile { padding: var(--s-3); }
+.inf-tile__m { margin-top: auto; }
+.inf-tile > .ds-stat__v { margin-bottom: var(--s-2); }
+.inf-line { display: block; width: 100%; height: 28px; margin-top: auto; overflow: visible; }
+.inf-line > path { fill: none; stroke: var(--t2); stroke-width: 1.5; vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round; }
+.inf-line > .is-warn { stroke: var(--warn); }
+.inf-line > .is-bad { stroke: var(--bad); }
+.inf-line > .is-in { stroke: var(--series-1); }
+.inf-line > .is-out { stroke: var(--series-2); }
+.inf-cores { display: flex; align-items: flex-end; gap: var(--s-05); height: 20px; margin-bottom: var(--s-2); }
+.inf-core { position: relative; flex: 1 1 0; max-width: 12px; height: 100%; border-radius: 2px; background: var(--bg3); overflow: hidden; }
+.inf-core__f { position: absolute; left: 0; right: 0; bottom: 0; background: var(--t2); }
+@container ds-view (max-width: 559px) { .inf-tile > .ds-stat__v { font-size: 15px; } .inf-tile .ds-stat__of { display: block; margin-left: 0; } }
+
+/* Rows of the lists. */
+.inf-act { display: inline-flex; align-items: center; gap: var(--s-3); }
+.inf-size { font: 400 12px/1.5 var(--mono); font-variant-numeric: tabular-nums; color: var(--t2); white-space: nowrap; }
+.inf-tag { margin-left: var(--s-2); vertical-align: 1px; }
+.inf-names { margin-top: var(--s-05); font-size: 12px; line-height: 1.5; color: var(--t3); overflow-wrap: anywhere; }
+.inf-row { grid-template-columns: minmax(0, 1fr) auto auto; }
+.inf-row > .ds-ib { grid-column: 3; }
+.inf-row .ds-card__rs { white-space: normal; overflow-wrap: anywhere; }
+.inf-left { font-size: 12px; line-height: 1.5; color: var(--t2); white-space: nowrap; }
+.inf-left.is-off { color: var(--bad); }
+.inf-link { color: var(--accent); text-decoration: none; }
+@media (hover: hover) { .inf-link:hover { text-decoration: underline; } }
+.inf-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.inf-person { flex: none; }
+.inf-person__h { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-3); }
+.inf-person__w { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
+.inf-person__n { font-size: 13px; line-height: 1.5; font-weight: 500; color: var(--t1); overflow-wrap: anywhere; }
+.inf-person__s { font-size: 12px; line-height: 1.5; color: var(--t2); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.inf-person__m { margin: 0 var(--s-3) var(--s-3); }
+.inf-sites { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-2); padding: var(--s-2) var(--s-3); border-top: 1px solid var(--line); }
+.inf-sites__k { font-size: 12px; line-height: 1.5; color: var(--t3); }
+.inf-site { box-sizing: border-box; display: inline-flex; align-items: center; gap: var(--s-05); max-width: 100%; padding-left: var(--s-2); border: 1px solid var(--line-2); border-radius: var(--r-ctl); font-size: 12px; line-height: 1.5; color: var(--t2); }
+.inf-site > .ds-mono { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 640px) { .inf-body { margin-top: var(--s-2); } .inf-more { width: 44px; height: 44px; margin: -8px -12px -8px 0; } }
+
+/* In the dialogs. */
+.inf-extra, .inf-pass { display: flex; flex-direction: column; gap: var(--s-3); }
+.inf-pass { align-items: flex-start; }
+.inf-pass > .ds-kv { width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: var(--r-ctl); }
+.inf-pass .ds-kv__r { grid-template-columns: 88px minmax(0, 1fr) auto; }
+.inf-lasts { display: flex; align-items: flex-start; gap: var(--s-2); min-width: 0; }
+.inf-lasts > .ds-dlg__f:first-child { flex: 0 0 120px; }
+.inf-lasts > .ds-dlg__f + .ds-dlg__f { flex: 1 1 auto; min-width: 0; }
+/* The unit's own label is for a screen reader: "Access lasts" stands over the row. */
+.inf-lasts > .ds-dlg__f + .ds-dlg__f > .ds-label { visibility: hidden; }
+.inf-lasts + .ds-dlg__p { margin-top: calc(-1 * var(--s-2)); }
+.inf-pick > .ds-check { min-height: 32px; align-items: center; }
+.inf-pick { display: flex; flex-direction: column; gap: 0; max-height: 220px; padding: var(--s-1) var(--s-3); overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--line-2); border-radius: var(--r-ctl); }
+
+/* The log on its own page. */
+.inf-full__b { display: flex; flex: 1 1 auto; min-height: 0; padding: var(--s-3); }
+
+/* ─── The usage chart (opened from the meters; renderUsageChart in src/webapp-html.js) ─── */
+.inf-ucw { position: relative; min-width: 0; }
+.inf-uc { display: block; width: 100%; height: auto; touch-action: pan-y; }
+.inf-uc__grid { stroke: var(--line); stroke-width: 1; }
+.inf-uc__mark { stroke: var(--line-2); stroke-width: 1; stroke-dasharray: 3 3; }
+.inf-uc__axis { fill: var(--t3); font: 400 12px/1 var(--mono); }
+.inf-uc__now { fill: var(--t2); font: 400 12px/1 var(--sans); }
+.inf-uc__lbl { font: 500 12px/1 var(--sans); }
+.inf-uc__line { fill: none; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+.inf-uc__line--target { stroke-dasharray: 5 4; opacity: .6; }
+.inf-uc__legend { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-4); margin-top: var(--s-2); font-size: 12px; line-height: 1.5; color: var(--t2); }
+.inf-uc__lg { display: inline-flex; align-items: center; gap: var(--s-1); }
+.inf-uc__lg > b { font-weight: 500; color: var(--t1); }
+.inf-uc__lg > i { width: 16px; height: 2px; }
+.inf-uc__lg > i.is-dash { height: 0; border-top: 2px dashed; }
+.inf-uc__lg > i.is-band { height: 8px; border-radius: 2px; }
+.inf-uc__lg > i.is-under { background: color-mix(in srgb, var(--ok) 30%, transparent); }
+.inf-uc__tip { position: absolute; z-index: 2; box-sizing: border-box; display: none; width: 220px; padding: var(--s-2) var(--s-3); border: 1px solid var(--line-2); border-radius: var(--r-card); background: var(--bg2); box-shadow: var(--shadow-float); font-size: 12px; line-height: 1.5; color: var(--t2); pointer-events: none; }
+.inf-uc__tip-t { color: var(--t3); }
+.inf-uc__tip-r { display: flex; align-items: center; gap: var(--s-1); margin-top: var(--s-1); color: var(--t1); }
+.inf-uc__tip-r > i { flex: none; width: 8px; height: 8px; border-radius: 2px; }
+.inf-uc__tip-f { margin-left: auto; font-family: var(--mono); font-variant-numeric: tabular-nums; color: var(--t2); }
+
+/* Forwards, by what is behind each (as Docker's Forwards view and Android): a head with its count, one line of help,
+   then a card of rows: the dot, the name ("public" after it), its port, address kind, project and words, the address
+   and the container as tags, "watched" at the right, "…". */
+.inf-fgroup { margin: var(--s-4) 0 var(--s-1); }
+.inf-fgroup:first-child { margin-top: 0; }
+.inf-fhelp { margin: 0 0 var(--s-2); font-size: 12px; line-height: 1.5; color: var(--t2); }
+.inf-fwd { grid-template-columns: 18px minmax(0, 1fr) auto auto; align-items: start; }
+.inf-fwd > .ds-card__ric { height: 20px; }
+.inf-fwd > .inf-left, .inf-fwd > .ds-ib { align-self: center; }
+.inf-fwd .ds-card__rs { white-space: normal; overflow-wrap: anywhere; }
+.inf-ftags { display: flex; flex-wrap: wrap; gap: var(--s-1); margin-top: var(--s-1); min-width: 0; }
+.inf-ftag { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: none; }
+.inf-ftag--link { color: var(--accent); }
+@media (hover: hover) { .inf-ftag--link:hover { border-color: var(--t3); } }
+.inf-ftag--link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.inf-ftag--bad { color: var(--bad); }

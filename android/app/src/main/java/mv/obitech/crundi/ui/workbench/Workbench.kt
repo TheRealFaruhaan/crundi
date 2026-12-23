@@ -34,7 +34,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -60,7 +60,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -101,9 +100,9 @@ import mv.obitech.crundi.ui.ds.DsStrip
 import mv.obitech.crundi.ui.ds.dsFocusRing
 import mv.obitech.crundi.ui.ds.dsPhone
 import mv.obitech.crundi.ui.shell.FullScreen
-import mv.obitech.crundi.ui.theme.CrundiColors
-import mv.obitech.crundi.ui.theme.CrundiType
+import mv.obitech.crundi.ui.theme.DsChatLog
 import mv.obitech.crundi.ui.theme.DsColors
+import mv.obitech.crundi.ui.ds.dsFloatShadow
 import mv.obitech.crundi.ui.theme.DsDimens
 import mv.obitech.crundi.ui.theme.DsTheme
 import mv.obitech.crundi.ui.theme.DsType
@@ -119,6 +118,8 @@ data class WorkbenchUi(
     /** The pane over the whole screen, if any. */
     val full: String? = null,
     val fontScales: Map<String, Float> = emptyMap(),
+    /** Signed in as a collaborator: the add menus leave out what is the owner's ([PaneKind.collabHidden]). */
+    val collaborator: Boolean = false,
 )
 
 /** What the workbench itself does, besides each pane's header ([PaneActions]). */
@@ -195,7 +196,7 @@ fun WorkbenchScreen(
     body: @Composable (PaneView) -> Unit,
 ) {
     if (ui.project == null) {
-        EmptyWorkbench(onAddProject, modifier)
+        EmptyWorkbench(onAddProject.takeIf { !ui.collaborator }, modifier)
         return
     }
     val phone = dsPhone()
@@ -444,7 +445,7 @@ fun WorkbenchScreen(
             }
         }
         if (sheet) DsTheme {
-            DsBottomSheet(onDismiss = { sheet = false }, title = "Workbench") { WorkbenchSheetRows(ui.layout, actions) { sheet = false } }
+            DsBottomSheet(onDismiss = { sheet = false }, title = "Workbench") { WorkbenchSheetRows(ui.layout, actions, ui.collaborator) { sheet = false } }
         }
     }
 }
@@ -485,10 +486,10 @@ private fun HeldItem(pager: PagerState, columns: Int, phone: Boolean) {
     var rootW by remember { mutableIntStateOf(0) }
     Box(Modifier.fillMaxSize().onGloballyPositioned { rootAt = it.positionInWindow(); rootW = it.size.width }) {
         if (PaneDrop.ownGhost?.contains(PaneDrop.finger) != true) Row(
-            Modifier.offset { IntOffset((PaneDrop.finger.x - rootAt.x - 40.dp.toPx()).toInt(), (PaneDrop.finger.y - rootAt.y - 28.dp.toPx()).toInt()) }
-                .shadow(8.dp, RoundedCornerShape(8.dp)).background(CrundiColors.BgTertiary, RoundedCornerShape(8.dp))
-                .border(1.dp, CrundiColors.Accent, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
-        ) { Text(PaneDrop.label, style = CrundiType.Code, maxLines = 1) }
+            Modifier.offset { IntOffset((PaneDrop.finger.x - rootAt.x - GhostX.toPx()).toInt(), (PaneDrop.finger.y - rootAt.y - GhostY.toPx()).toInt()) }
+                .dsFloatShadow(DsDimens.RCtl).background(DsColors.Bg2, DsDimens.ShapeCtl)
+                .border(DsDimens.Hairline, DsColors.Line2, DsDimens.ShapeCtl).padding(horizontal = DsDimens.S3, vertical = DsDimens.S2),
+        ) { Text(PaneDrop.label, style = DsChatLog.CodeText, maxLines = 1) }
     }
     if (!phone) return
     val edge = with(LocalDensity.current) { 36.dp.toPx() }
@@ -545,16 +546,16 @@ private fun MosaicNode(n: Mosaic, ui: WorkbenchUi, actions: WorkbenchActions, op
             val flags = (if (ui.focused == v?.key) 1 else 0) or (if (n.pin != null) 4 else 0)
             // An empty slot takes a held pane too (the web's empty leaf: "Drop a panel here or launch a new one").
             if (v == null) Box(Modifier.fillMaxSize().leafRect(SLOT_DROP + n.id)) {
-                EmptySlot(open, { actions.launch(n.id, it) }, { actions.splitSlot(n.id, it) }, if (ui.tree.leaves().size > 1) ({ actions.removeSlot(n.id) }) else null)
+                EmptySlot(open, { actions.launch(n.id, it) }, { actions.splitSlot(n.id, it) }, if (ui.tree.leaves().size > 1) ({ actions.removeSlot(n.id) }) else null, collaborator = ui.collaborator)
                 val move = LocalPaneMove.current
-                if (move != null && move.target == SLOT_DROP + n.id) Box(Modifier.matchParentSize().border(2.dp, DsColors.T2, DsDimens.ShapePanelFrame))
+                if (move != null && move.target == SLOT_DROP + n.id) Box(Modifier.matchParentSize().border(DsDimens.DropLine, DsColors.T2, DsDimens.ShapePanelFrame))
             }
             else if (LocalShownFull.current == v.key) Box(Modifier.fillMaxSize().clip(DsDimens.ShapePanelFrame).background(DsColors.Bg1).leafRect(v.key))
             else Box(Modifier.fillMaxSize().leafRect(v.key)) {
                 LocalPaneSlot.current(v, flags)
                 // The pane a held one would trade places with.
                 val move = LocalPaneMove.current
-                if (move != null && move.target == v.key) Box(Modifier.matchParentSize().border(2.dp, DsColors.T2, DsDimens.ShapePanelFrame))
+                if (move != null && move.target == v.key) Box(Modifier.matchParentSize().border(DsDimens.DropLine, DsColors.T2, DsDimens.ShapePanelFrame))
             }
         }
         is Mosaic.Split -> SplitNode(n, ui, actions, open, body)
@@ -646,9 +647,9 @@ private fun Divider(vertical: Boolean, tablet: Boolean, locked: Boolean, onDrag:
     }
     val handle = !tablet || dragging
     if (vertical) Box(Modifier.fillMaxWidth().height(thick).then(drag), contentAlignment = Alignment.Center) {
-        if (handle) Box(Modifier.width(36.dp).height(2.dp).clip(RoundedCornerShape(1.dp)).background(line))
+        if (handle) Box(Modifier.width(HandleL).height(DsDimens.DropLine).clip(CircleShape).background(line))
     } else Box(Modifier.fillMaxHeight().width(thick).then(drag), contentAlignment = Alignment.Center) {
-        if (handle) Box(Modifier.height(36.dp).width(2.dp).clip(RoundedCornerShape(1.dp)).background(line))
+        if (handle) Box(Modifier.height(HandleL).width(DsDimens.DropLine).clip(CircleShape).background(line))
     }
 }
 
@@ -683,10 +684,10 @@ private fun StackLayout(ui: WorkbenchUi, actions: WorkbenchActions, open: Set<Pa
  * the five presets. Every row closes it ([done]).
  */
 @Composable
-fun ColumnScope.WorkbenchSheetRows(layout: WbLayout, actions: WorkbenchActions, done: () -> Unit = {}) {
+fun ColumnScope.WorkbenchSheetRows(layout: WbLayout, actions: WorkbenchActions, collaborator: Boolean = false, done: () -> Unit = {}) {
     fun go(act: () -> Unit): () -> Unit = { done(); act() }
     SheetGroup("Add a panel")
-    for (k in PaneKind.addable) DsSheetRow(k.icon, k.label, go { actions.addPanel(k) })
+    for (k in PaneKind.addable(collaborator)) DsSheetRow(k.icon, k.label, go { actions.addPanel(k) })
     SheetGroup("Layout")
     ChoiceRow("square", "One at a time", layout == WbLayout.Columns, go { actions.setLayout(WbLayout.Columns) })
     ChoiceRow("layers", "All stacked", layout == WbLayout.Stack, go { actions.setLayout(WbLayout.Stack) })
@@ -770,14 +771,17 @@ fun WbPresetIcon(p: WbPreset, modifier: Modifier = Modifier, tint: Color = DsCol
  * project" 12 --t3, and Add project.
  */
 @Composable
-fun EmptyWorkbench(onAddProject: () -> Unit, modifier: Modifier = Modifier) {
+fun EmptyWorkbench(onAddProject: (() -> Unit)?, modifier: Modifier = Modifier) {
     DsTheme {
         Box(modifier.fillMaxSize().background(DsColors.Bg0).padding(DsDimens.S6), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
                 DsIcon("terminal", size = DsDimens.S5, tint = DsColors.T3)
                 Text("Select a project to open the workbench", style = DsType.Control.copy(color = DsColors.T2), textAlign = TextAlign.Center)
-                Text("Or add a new project", style = DsType.Meta, textAlign = TextAlign.Center, modifier = Modifier.padding(top = DsDimens.S2))
-                DsButton("Add project", onAddProject, icon = "plus")
+                // A collaborator has the projects they were given: adding one is the owner's.
+                if (onAddProject != null) {
+                    Text("Or add a new project", style = DsType.Meta, textAlign = TextAlign.Center, modifier = Modifier.padding(top = DsDimens.S2))
+                    DsButton("Add project", onAddProject, icon = "plus")
+                }
             }
         }
     }
@@ -830,3 +834,11 @@ private fun Modifier.focusOnTouch(onFocus: () -> Unit): Modifier = pointerInput(
 
 /** Used by the add menu's "Fit" and the empty workbench: at least one slot to launch into. */
 fun Mosaic.withSlot(): Mosaic = if (leaves().isEmpty()) Mosaic.leaf(null) else this
+
+// ─── Its own sizes ───
+
+/** The pane being dragged stands this far left of and over the finger. */
+private val GhostX = 40.dp
+private val GhostY = 28.dp
+/** A divider's handle. */
+private val HandleL = 36.dp

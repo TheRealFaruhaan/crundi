@@ -22,8 +22,6 @@ import mv.obitech.crundi.api.model.ChatPc
 import mv.obitech.crundi.api.model.ChatPlace
 import mv.obitech.crundi.api.model.Pane
 import mv.obitech.crundi.ui.ds.DsSheetSurface
-import mv.obitech.crundi.ui.theme.CrundiColors
-import mv.obitech.crundi.ui.theme.CrundiType
 import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.theme.DsTheme
 import mv.obitech.crundi.ui.theme.DsType
@@ -92,7 +90,7 @@ class Shell2WorkbenchScreens : ScreenshotTest() {
                     PaneKind.Terminal -> "$ ./gradlew testPlayDebugUnitTest\nContinue? [y/N]"
                     else -> "src/  docs/  android/  package.json  README.md"
                 },
-                style = if (v.kind == PaneKind.Terminal) CrundiType.Code else CrundiType.Body.copy(color = CrundiColors.TextSecondary),
+                style = if (v.kind == PaneKind.Terminal) DsType.MonoSmall else DsType.Body.copy(color = DsColors.T2),
             )
         }
     }

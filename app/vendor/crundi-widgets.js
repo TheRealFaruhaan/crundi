@@ -25,7 +25,7 @@
   var views = [];            // every mounted frame
   var loadSeq = 0;
   var tabState = { el: null, selected: '', view: null, pane: '', failed: {}, stripAt: '' };
-  var listErr = '';          // why the list could not be read, when it could not (the Widgets tab says so, with Retry)
+  var listErr = null;        // the Error when the list could not be read (missing: this server has no widgets); the tab and the picker say so
   var chipEl = null;
   var chipValues = {};       // id -> text
   var chipTones = {};        // id -> 'ok' | 'warn' | 'bad' | ''
@@ -74,14 +74,6 @@
     var s = document.createElement('style');
     s.id = 'wg-styles';
     s.textContent = [
-      // The download button of a file shown in a chat (media; the widget frames are in src/design-system/widgets.css).
-      '.wg-btn{display:inline-flex;align-items:center;gap:5px;min-height:28px;padding:4px 10px;border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--bg-tertiary);color:var(--text-primary);font-size:12px;cursor:pointer;white-space:nowrap}',
-      '.wg-btn:hover{border-color:var(--accent)}',
-      '.wg-btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}',
-      '.wg-btn.danger:hover{border-color:var(--red);color:var(--red)}',
-      '.wg-shots{display:flex;gap:8px;overflow-x:auto;padding:8px 2px 4px}',
-      '.wg-shot{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;font-size:10.5px;color:var(--text-muted);font-family:var(--mono)}',
-      '.wg-shot img{display:block;height:150px;width:auto;border:1px solid var(--border);border-radius:6px;background:var(--bg-primary);cursor:zoom-in}',
       // media shown in a chat
       '.wg-media{margin:6px 0 2px}',
       '.wg-media-row{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;align-items:flex-start}',
@@ -89,70 +81,44 @@
       '.wg-mitem{margin:0;flex:0 0 auto;display:flex;flex-direction:column;align-items:flex-start;gap:4px;max-width:100%;width:min-content;min-width:min(150px,100%)}',
       // The box has its shape from the start (aspect-ratio and width are set
       // inline from the item's size); the content fills it when it arrives.
-      '.wg-mbox{position:relative;max-width:100%;border:1px solid var(--border);border-radius:8px;background:var(--bg-secondary);overflow:hidden;flex:0 0 auto}',
+      '.wg-mbox{position:relative;max-width:100%;border:1px solid var(--line-2);border-radius:var(--r-ctl);background:var(--bg1);overflow:hidden;flex:0 0 auto}',
       '.wg-mimg img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block;opacity:0;transition:opacity .15s ease;cursor:zoom-in}',
       '.wg-mimg.ready img{opacity:1}',
-      '.wg-mimg.gone{display:flex;align-items:center;justify-content:center;padding:10px;font-size:11.5px;color:var(--text-muted);text-align:center;border-style:dashed}',
-      '.wg-mvid video{position:absolute;inset:0;width:100%;height:100%;display:block;background:#000;cursor:pointer}',
-      '.wg-maud{width:min(100%,440px);border-radius:999px;background:var(--bg-card,var(--bg-secondary))}',
-      '.wg-maud audio{display:none}',
-      // The player's own controls: one bar, under a video's picture or as the whole of an audio clip.
-      '.wg-pl-bar{display:flex;align-items:center;gap:6px;padding:5px 8px;color:var(--text-primary)}',
-      '.wg-mvid .wg-pl-bar{position:absolute;left:0;right:0;bottom:0;padding:22px 8px 6px;background:linear-gradient(to top,rgba(0,0,0,.78),rgba(0,0,0,0));color:#fff;transition:opacity .2s ease}',
+      '.wg-mimg.gone{display:flex;align-items:center;justify-content:center;padding:10px;font-size:12px;color:var(--t3);text-align:center;border-style:dashed}',
+      '.wg-mvid video{position:absolute;inset:0;width:100%;height:100%;display:block;background:var(--bg0);cursor:pointer}',
+      // The player's own controls, as the sound card's (cc-snd): a card at the foot of the picture, a round play button of
+      // --t1 in the middle until it plays, what has played in --t2 and the rest in --line-2, the times in mono.
+      '.wg-pl-bar{position:absolute;left:var(--s-2);right:var(--s-2);bottom:var(--s-2);box-sizing:border-box;display:flex;align-items:center;gap:var(--s-1);height:36px;padding:0 3px;border:1px solid var(--line);border-radius:var(--r-card);background:var(--bg2);color:var(--t2);transition:opacity .2s ease}',
       '.wg-mvid.idle .wg-pl-bar{opacity:0;pointer-events:none}.wg-mvid.idle{cursor:none}',
-      '.wg-pl-btn{appearance:none;border:0;background:transparent;color:inherit;width:32px;height:32px;flex:0 0 auto;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0}',
-      '.wg-pl-btn:hover{background:rgba(255,255,255,.12)}.wg-pl-btn .ic{width:16px;height:16px}',
-      '.wg-maud .wg-pl-btn.play{background:var(--accent);color:#fff}.wg-maud .wg-pl-btn.play:hover{filter:brightness(1.1)}',
-      '.wg-pl-btn.big{position:absolute;left:50%;top:50%;width:56px;height:56px;margin:-28px 0 0 -28px;background:rgba(0,0,0,.55);color:#fff;border:1px solid rgba(255,255,255,.25);backdrop-filter:blur(4px);transition:opacity .15s ease,transform .15s ease}',
-      '.wg-pl-btn.big:hover{background:rgba(0,0,0,.7);transform:scale(1.06)}.wg-pl-btn.big .ic{width:24px;height:24px;margin-left:2px}',
-      '.wg-pl:not(.paused) .wg-pl-btn.big{opacity:0;pointer-events:none}',
-      '.wg-pl-time{font:500 11.5px var(--mono,monospace);font-variant-numeric:tabular-nums;white-space:nowrap;flex:0 0 auto;opacity:.9}',
-      '.wg-pl-seek{flex:1 1 auto;min-width:40px;margin:0 8px;height:26px;display:flex;align-items:center;cursor:pointer;touch-action:none;outline:none}',
-      '.wg-pl-track{position:relative;width:100%;height:4px;border-radius:999px;background:rgba(255,255,255,.22);transition:height .12s ease}',
-      '.wg-maud .wg-pl-track{background:var(--border)}',
-      '.wg-pl-seek:hover .wg-pl-track,.wg-pl.seeking .wg-pl-track,.wg-pl-seek:focus-visible .wg-pl-track{height:6px}',
+      '.wg-pl-bar .ds-ib{flex:none}.wg-pl-bar .ds-ib.play{color:var(--t1)}',
+      '.wg-pl-big{position:absolute;left:50%;top:50%;width:44px;height:44px;margin:-22px 0 0 -22px;padding:0;border:0;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:var(--t1);color:var(--bg0);cursor:pointer;-webkit-appearance:none;appearance:none;transition:opacity .15s ease,visibility .15s}',
+      '.wg-pl-big .ic{width:18px;height:18px;margin-left:var(--s-05)}.wg-pl-big:focus-visible,.wg-pl-seek:focus-visible,.wg-pl-fit:focus-visible{outline:2px solid var(--accent);outline-offset:2px}',
+      '.wg-pl:not(.paused) .wg-pl-big,.wg-mvid.busy .wg-pl-big{opacity:0;visibility:hidden;pointer-events:none}',
+      '.wg-pl-time{font:400 12px/1.5 var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap;flex:none}',
+      '.wg-pl-seek{flex:1 1 auto;min-width:24px;margin:0 var(--s-2);height:26px;display:flex;align-items:center;border-radius:var(--r-kbd);cursor:pointer;touch-action:none}',
+      '.wg-pl-track{position:relative;width:100%;height:4px;border-radius:999px;background:var(--line-2)}',
       '.wg-pl-buf,.wg-pl-fill{position:absolute;left:0;top:0;bottom:0;border-radius:999px;width:0}',
-      '.wg-pl-buf{background:rgba(255,255,255,.28)}.wg-pl-fill{background:var(--accent)}',
-      '.wg-pl-knob{position:absolute;top:50%;left:0;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.5);transform:scale(0);transition:transform .12s ease}',
-      '.wg-pl-seek:hover .wg-pl-knob,.wg-pl.seeking .wg-pl-knob,.wg-pl-seek:focus-visible .wg-pl-knob{transform:scale(1)}',
-      '@media (hover:none){.wg-pl-knob{transform:scale(1)}.wg-pl-btn{width:38px;height:38px}}',
-      '.wg-pl.busy .wg-pl-fill{animation:wg-pl-busy 1s ease-in-out infinite}@keyframes wg-pl-busy{50%{opacity:.45}}',
-      // Loading and buffering: a ring in the middle of a picture or video, and in place of an audio clip's play button.
+      '.wg-pl-buf{background:var(--t3);opacity:.5}.wg-pl-fill{background:var(--t2)}',
+      '.wg-pl-knob{position:absolute;top:50%;left:0;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:var(--t1)}',
+      '@media (pointer:coarse){.wg-pl-bar{height:46px;padding:0 1px}.wg-pl-bar .ds-ib{width:40px;height:44px}.wg-pl-seek{height:44px}}',
+      // Loading and buffering: a ring in the middle of a picture or video.
       '@keyframes wg-spin{to{transform:rotate(360deg)}}',
-      '.wg-membed{background:#0f0f14}.wg-membed iframe{position:absolute;inset:0;width:100%;height:100%;border:0;display:block;background:transparent}',
-      '.wg-membed.loading::after{content:"";position:absolute;inset:0;margin:auto;box-sizing:border-box;width:34px;height:34px;border-radius:50%;border:3px solid rgba(255,255,255,.18);border-top-color:var(--accent);animation:wg-spin .8s linear infinite;pointer-events:none}',
-      '.wg-membed.gone{display:flex;align-items:center;justify-content:center;font-size:11.5px;color:var(--text-muted);border-style:dashed}',
-      '.wg-membed-open{color:var(--accent-hover,var(--accent))}',
-      '.wg-mimg.loading::after,.wg-mvid.busy::after{content:"";position:absolute;inset:0;margin:auto;box-sizing:border-box;width:34px;height:34px;border-radius:50%;border:3px solid rgba(255,255,255,.18);border-top-color:var(--accent);animation:wg-spin .8s linear infinite;pointer-events:none}',
-      '.wg-mvid.busy::after{width:48px;height:48px;border-color:rgba(255,255,255,.3);border-top-color:#fff;filter:drop-shadow(0 1px 3px rgba(0,0,0,.6))}',
-      '.wg-mvid.busy .wg-pl-btn.big{opacity:0;pointer-events:none}',
-      '.wg-maud .wg-pl-btn.play{position:relative}',
-      '.wg-maud.busy .wg-pl-btn.play .ic{opacity:0}',
-      '.wg-maud.busy .wg-pl-btn.play::after{content:"";position:absolute;inset:0;margin:auto;box-sizing:border-box;width:20px;height:20px;border-radius:50%;border:2px solid rgba(255,255,255,.35);border-top-color:#fff;animation:wg-spin .8s linear infinite}',
-      '.wg-mvid:fullscreen{width:100%!important;height:100%;aspect-ratio:auto!important;border:0;border-radius:0;background:#000}',
+      '.wg-membed{background:var(--bg0)}.wg-membed iframe{position:absolute;inset:0;width:100%;height:100%;border:0;display:block;background:transparent}',
+      '.wg-membed.loading::after{content:"";position:absolute;inset:0;margin:auto;box-sizing:border-box;width:34px;height:34px;border-radius:50%;border:3px solid var(--line-2);border-top-color:var(--t1);animation:wg-spin .8s linear infinite;pointer-events:none}',
+      '.wg-membed.gone{display:flex;align-items:center;justify-content:center;font-size:12px;color:var(--t3);border-style:dashed}',
+      '.wg-membed-open{color:var(--accent)}',
+      '.wg-mimg.loading::after,.wg-mvid.busy::after{content:"";position:absolute;inset:0;margin:auto;box-sizing:border-box;width:34px;height:34px;border-radius:50%;border:3px solid var(--line-2);border-top-color:var(--t1);animation:wg-spin .8s linear infinite;pointer-events:none}',
+      '.wg-mvid:fullscreen{width:100%!important;height:100%;aspect-ratio:auto!important;border:0;border-radius:0;background:var(--bg0)}',
       '.wg-mvid:fullscreen video{object-fit:contain}',
-      '.wg-mvid.under .wg-pl-bar{background:none;padding-top:6px}',
-      '.wg-pl-fit{display:none;align-items:center;justify-content:center;line-height:1;appearance:none;border:1px solid rgba(255,255,255,.35);background:transparent;color:inherit;height:26px;padding:0 9px;border-radius:999px;font:600 11px var(--mono,monospace);flex:0 0 auto;cursor:pointer}',
-      '.wg-pl-btn.turn{display:none}',
-      '@media (hover:none){.wg-mvid:fullscreen .wg-pl-fit,.wg-mvid:fullscreen .wg-pl-btn.turn{display:inline-flex;align-items:center}}',
-      '.wg-media.audio .wg-mitem{width:min(100%,440px)}',
-      '.wg-mitem figcaption,.wg-media-cap{font-size:11.5px;color:var(--text-secondary);line-height:1.35;max-width:440px;overflow-wrap:anywhere}',
+      '.wg-pl-bar .wg-pl-fit,.wg-pl-bar .ds-ib.turn{display:none}',
+      '@media (hover:none){.wg-mvid:fullscreen .wg-pl-fit,.wg-mvid:fullscreen .ds-ib.turn{display:inline-flex}}',
+      '.wg-mitem figcaption,.wg-media-cap{font-size:12px;color:var(--t2);line-height:1.35;max-width:440px;overflow-wrap:anywhere}',
       '.wg-media-cap{margin-top:4px;max-width:none}',
-      '.wg-mfile{display:flex;align-items:center;gap:10px;width:min(100%,460px);padding:9px 10px;border:1px solid var(--border);border-radius:var(--radius);background:var(--bg-card,var(--bg-secondary))}',
-      '.wg-mfile-ic{width:34px;height:34px;flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;border-radius:8px;background:var(--bg-primary);border:1px solid var(--border);font-size:15px;font-family:var(--mono);color:var(--text-secondary)}',
+      '.wg-mfile{display:flex;align-items:center;gap:10px;width:min(100%,460px);padding:9px 10px;border:1px solid var(--line-2);border-radius:var(--r-card);background:var(--bg2)}',
+      '.wg-mfile-ic{width:34px;height:34px;flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;border-radius:var(--r-ctl);background:var(--bg0);border:1px solid var(--line-2);font-size:15px;font-family:var(--mono);color:var(--t2)}',
       '.wg-mfile-meta{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px}',
-      '.wg-mfile-n{font-size:13px;font-weight:600;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
-      '.wg-mfile-s{font-size:11.5px;color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
-      '.wg-zoom{position:fixed;inset:0;z-index:1200;background:rgba(0,0,0,.86);display:flex;align-items:center;justify-content:center;padding:16px;cursor:zoom-out;touch-action:none;overflow:hidden;user-select:none;-webkit-user-select:none;overscroll-behavior:contain}',
-      '.wg-zoom.zoomed img{cursor:grab}.wg-zoom.zoomed.grabbing img{cursor:grabbing}',
-      '.wg-zoom-bar{position:absolute;top:max(10px,env(safe-area-inset-top));right:10px;display:flex;align-items:center;gap:2px;padding:3px;border-radius:999px;background:rgba(20,20,28,.88);border:1px solid var(--border);cursor:default}',
-      '.wg-zoom-btn{appearance:none;border:0;background:transparent;color:var(--text-primary);min-width:34px;height:34px;padding:0 8px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;font:600 12px var(--mono,monospace);cursor:pointer}',
-      '.wg-zoom-btn:hover{background:rgba(255,255,255,.1)}.wg-zoom-btn .ic{width:16px;height:16px}.wg-zoom-btn.pct{min-width:52px;color:var(--text-secondary)}',
-      '.wg-zoom-count{position:absolute;top:max(14px,env(safe-area-inset-top));left:14px;padding:4px 10px;border-radius:999px;background:rgba(20,20,28,.88);border:1px solid var(--border);color:var(--text-secondary);font:600 12px var(--mono,monospace);cursor:default}',
-      '.wg-zoom-side{position:absolute;top:50%;transform:translateY(-50%);width:44px;height:44px;border-radius:50%;border:1px solid var(--border);background:rgba(20,20,28,.78);color:var(--text-primary);display:flex;align-items:center;justify-content:center;cursor:pointer}.wg-zoom-side:hover{background:rgba(40,40,56,.95)}.wg-zoom-side .ic{width:20px;height:20px}.wg-zoom-side[hidden]{display:none}',
-      '.wg-zoom-side.prev{left:12px}.wg-zoom-side.next{right:12px}@media (pointer:coarse){.wg-zoom-side{width:38px;height:38px;opacity:.75}}',
-      '.wg-zoom img{max-width:100%;max-height:100%;border-radius:8px;border:1px solid var(--border);cursor:zoom-in;transform-origin:center center;will-change:transform;-webkit-user-drag:none}',
-      '@media (max-width:768px){.wg-btn{min-height:40px;padding:8px 12px}.wg-shot img{height:180px}}'
+      '.wg-mfile-n{font-size:13px;font-weight:500;color:var(--t1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+      '.wg-mfile-s{font-size:12px;color:var(--t2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
     ].join('\n');
     document.head.appendChild(s);
   }
@@ -980,10 +946,13 @@
     var mine = ++loadSeq, p = project;
     if (!cfg.apiFetch) { widgets = []; cellSig = ''; cfg.onChange(); return Promise.resolve(); }
     // No project selected still has something to show: the global widgets.
-    return api('/api/widgets?project=' + encodeURIComponent(p)).then(function (d) {
+    return cfg.apiFetch('/api/widgets?project=' + encodeURIComponent(p), {}).then(function (res) {
+      var D = window.CrundiDS;
+      return D && D.answer ? D.answer(res, 'widgets') : res.json();
+    }, function (e) { throw e && e.name !== 'TypeError' ? e : new Error('the server cannot be reached'); }).then(null, function (e) { return { ok: false, err: e }; }).then(function (d) {
       if (mine !== loadSeq) return;
       // A list that could not be read leaves the last one as it was; the Widgets tab says why when it has none.
-      listErr = d.ok ? '' : d.unreachable ? 'The server cannot be reached. Check the connection and try again.' : String(d.error || 'The list could not be read.');
+      listErr = d.ok ? null : d.err || new Error(String(d.error || 'the server gave no reason'));
       if (d.ok) widgets = d.widgets || [];
       // Rebuilding the workbench moves every pane, which reloads every frame
       // in it and makes the whole page blink. That is only worth it when the
@@ -1296,30 +1265,46 @@
     inlines.forEach(function (x) { if (x.card.isConnected) { x.card._wfSeen = true; x.sync(); } });
   }
 
-  /** The screenshots from Claude's last check of a widget, for the transcript and the Widgets tab's Checks. onDone(count). */
+  /** The screenshots from Claude's last check of a widget, for the transcript and the Widgets tab's Checks. onDone(count).
+   * A picture each (wf-shot, src/design-system/widgets.css), its frame and state under it; pressed, it opens large in the
+   * shared media viewer (CrundiMedia.view: zoom, previous and next through the check's pictures). */
   function shotsNode(alias, id, onDone) {
-    injectStyles();
-    var row = el('div', 'wg-shots');
+    var row = el('div', 'wf-shots');
     api('/api/widgets/renders' + qs(alias || project, id)).then(function (d) {
       var shots = d.ok && d.renders && d.renders.shots || [];
       if (onDone) { try { onDone(shots.length); } catch (e) { /* host's problem */ } }
       if (!shots.length) { row.remove(); return; }
-      shots.forEach(function (s) {
+      var imgs = [];
+      shots.forEach(function (s, i) {
         var name = s.frame + '--' + s.state;
-        var fig = el('div', 'wg-shot');
+        var words = s.frame + (s.state !== 'live' ? ' · ' + s.state : '');
+        var fig = el('button', 'wf-shot');
+        fig.type = 'button';
+        fig.title = 'Open ' + words + ' large';
+        fig.setAttribute('aria-label', 'Render: ' + words + ', open it large');
         var img = document.createElement('img');
+        img.className = 'wf-shot__i';
         img.alt = 'Render: ' + s.frame;
         img.loading = 'lazy';
+        img.draggable = false;
+        img._wfName = words;
+        img._wfFile = name + '.png';
+        imgs.push(img);
         cfg.apiFetch('/api/widgets/render-image' + qs(alias || project, id, '&name=' + encodeURIComponent(name) + '&t=' + (d.renders.at || 0)))
           .then(function (r) { return r.ok ? r.blob() : null; })
           .then(function (b) { if (b) img.src = URL.createObjectURL(b); })
           .catch(function () {});
-        img.addEventListener('click', function () {
+        fig.addEventListener('click', function () {
           if (!img.src) return;
-          zoomImage(img.src, img.alt);
+          var M = window.CrundiMedia;
+          if (!M || !M.view) { cfg.toast(NO_VIEWER, 'error'); return; }
+          var shown = imgs.filter(function (x) { return !!x.src; });
+          M.view(shown.map(function (x) { return { kind: 'image', name: x._wfName, url: x.src, save: function () { var a = document.createElement('a'); a.href = x.src; a.download = x._wfFile; document.body.appendChild(a); a.click(); a.remove(); } }; }), Math.max(0, shown.indexOf(img)));
         });
         fig.appendChild(img);
-        fig.appendChild(document.createTextNode(s.frame + (s.state !== 'live' ? ' · ' + s.state : '')));
+        var cap = el('span', 'wf-shot__t');
+        cap.textContent = words;
+        fig.appendChild(cap);
         row.appendChild(fig);
       });
     });
@@ -1388,152 +1373,35 @@
     while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
     return (i ? v.toFixed(v < 10 ? 1 : 0) : String(v)) + ' ' + u[i];
   }
-  /** The pictures shown with [from] (the same chat), in order, that have loaded: what the gallery moves through. */
+  var NO_VIEWER = 'The picture viewer could not be loaded. Check the connection.';
+  /** The pictures shown with [from] (the same chat), in order: what the viewer moves through. */
   function galleryOf(from) {
     if (!from || !from.closest) return [];
     var root = from.closest('.cc-root') || from.closest('.wg-media') || from.parentNode;
     if (!root) return [];
-    return Array.prototype.filter.call(root.querySelectorAll('.wg-mbox img'), function (i) { return !!(i.getAttribute('src') || i.getAttribute('data-wg-url')); });
+    return Array.prototype.filter.call(root.querySelectorAll('.wg-mbox img'), function (i) { return !!i._wgIt; });
   }
   /**
-   * An image, opened large. Zoom: ctrl + wheel (a trackpad pinch arrives as
-   * that too), two fingers, a double click or double tap, or the buttons.
-   * Move: drag. Close: the backdrop, the cross, or Escape. Opened from a
-   * picture in a chat ([from]), it is a gallery of that chat's pictures:
-   * swipe left or right (when not zoomed in), the side buttons, or the arrow keys.
+   * A picture of a chat, opened large in the shared viewer (CrundiMedia.view: zoom, move, Download), among the pictures
+   * shown with it, in order. One that is not loaded where it sits (far up the chat) comes from its own address. The
+   * loaded ones get an address of their own here, let go when the viewer closes: the chat may scroll on meanwhile.
    */
-  function zoomImage(src, alt, from) {
-    var z = el('div', 'wg-zoom'); var big = document.createElement('img'); big.src = src; big.alt = alt || ''; big.draggable = false;
-    var list = galleryOf(from), at = Math.max(0, list.indexOf(from));
-    if (list.length < 2) list = [];
-    var bar = el('div', 'wg-zoom-bar');
-    var mk = function (label, title, body) { var b = el('button', 'wg-zoom-btn'); b.type = 'button'; b.title = title; b.setAttribute('aria-label', title); if (body) b.innerHTML = svg(body); else b.textContent = label; bar.appendChild(b); return b; };
-    var bOut = mk('', 'Zoom out', '<line x1="5" y1="12" x2="19" y2="12"/>');
-    var bPct = mk('100%', 'Back to fit'); bPct.classList.add('pct');
-    var bIn = mk('', 'Zoom in', '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>');
-    var bClose = mk('', 'Close', '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>');
-    z.appendChild(big); z.appendChild(bar);
-    var s = 1, x = 0, y = 0, MAX = 8;
-    // The gallery: a counter, and a button on each side.
-    var count0 = null, bPrev = null, bNext = null;
-    if (list.length) {
-      count0 = el('div', 'wg-zoom-count'); z.appendChild(count0);
-      bPrev = el('button', 'wg-zoom-side prev'); bPrev.type = 'button'; bPrev.title = 'Previous picture'; bPrev.setAttribute('aria-label', 'Previous picture'); bPrev.innerHTML = svg('<polyline points="15 18 9 12 15 6"/>');
-      bNext = el('button', 'wg-zoom-side next'); bNext.type = 'button'; bNext.title = 'Next picture'; bNext.setAttribute('aria-label', 'Next picture'); bNext.innerHTML = svg('<polyline points="9 18 15 12 9 6"/>');
-      z.appendChild(bPrev); z.appendChild(bNext);
-    }
-    var showAt = function (n) {
-      if (!list.length) return;
-      at = (n + list.length) % list.length;
-      var p = list[at]; big.alt = p.alt || '';
-      if (p.getAttribute('src')) big.src = p.getAttribute('src');
-      else {
-        // Not loaded where it sits (far up the chat): fetched for the viewer, and let go when it moves on.
-        var want = at;
-        big.removeAttribute('src');
-        cfg.apiFetch(p.getAttribute('data-wg-url')).then(function (r) { return r.ok ? r.blob() : null; }).then(function (b) {
-          if (!b || want !== at || !z.isConnected) return;
-          if (big._wgUrl) URL.revokeObjectURL(big._wgUrl);
-          big._wgUrl = URL.createObjectURL(b); big.src = big._wgUrl;
-        }).catch(function () { /* shown as nothing; the next picture still works */ });
-      }
-      s = 1; x = 0; y = 0; apply(false);
-      count0.textContent = (at + 1) + ' / ' + list.length;
-    };
-    var apply = function (smooth) {
-      // Never dragged further than the picture's own edge, plus a little.
-      var mx = Math.max(0, (big.offsetWidth * s - z.clientWidth) / 2) + (s > 1 ? 40 : 0);
-      var my = Math.max(0, (big.offsetHeight * s - z.clientHeight) / 2) + (s > 1 ? 40 : 0);
-      x = Math.max(-mx, Math.min(mx, x)); y = Math.max(-my, Math.min(my, y));
-      big.style.transition = smooth ? 'transform .16s ease' : 'none';
-      big.style.transform = 'translate(' + x + 'px,' + y + 'px) scale(' + s + ')';
-      z.classList.toggle('zoomed', s > 1.001);
-      bPct.textContent = Math.round(s * 100) + '%';
-      if (bPrev) { bPrev.hidden = s > 1.001; bNext.hidden = s > 1.001; }
-    };
-    /** Zoom to ns, keeping the point (cx, cy) of the screen under the same spot of the picture. */
-    var zoomAt = function (cx, cy, ns, smooth) {
-      ns = Math.max(1, Math.min(MAX, ns));
-      var r = z.getBoundingClientRect(), ox = cx - (r.left + r.width / 2), oy = cy - (r.top + r.height / 2);
-      x = x + (ox - x) * (1 - ns / s); y = y + (oy - y) * (1 - ns / s);
-      s = ns; if (s <= 1.001) { s = 1; x = 0; y = 0; }
-      apply(smooth);
-    };
-    var centre = function () { var r = z.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
-    var close = function () { document.removeEventListener('keydown', onKey, true); if (big._wgUrl) URL.revokeObjectURL(big._wgUrl); z.remove(); };
-    var onKey = function (e) {
-      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
-      else if (e.key === '+' || e.key === '=') { var c = centre(); zoomAt(c[0], c[1], s * 1.4, true); }
-      else if (e.key === '-') { var c2 = centre(); zoomAt(c2[0], c2[1], s / 1.4, true); }
-      else if (e.key === '0') { zoomAt(0, 0, 1, true); }
-      else if (list.length && e.key === 'ArrowLeft') { e.preventDefault(); e.stopPropagation(); showAt(at - 1); }
-      else if (list.length && e.key === 'ArrowRight') { e.preventDefault(); e.stopPropagation(); showAt(at + 1); }
-    };
-    document.addEventListener('keydown', onKey, true);
-    bar.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
-    bOut.addEventListener('click', function () { var c = centre(); zoomAt(c[0], c[1], s / 1.4, true); });
-    bIn.addEventListener('click', function () { var c = centre(); zoomAt(c[0], c[1], s * 1.4, true); });
-    bPct.addEventListener('click', function () { zoomAt(0, 0, 1, true); });
-    bClose.addEventListener('click', close);
-    if (bPrev) {
-      [bPrev, bNext].forEach(function (b) { b.addEventListener('pointerdown', function (e) { e.stopPropagation(); }); });
-      bPrev.addEventListener('click', function (e) { e.stopPropagation(); showAt(at - 1); });
-      bNext.addEventListener('click', function (e) { e.stopPropagation(); showAt(at + 1); });
-    }
-
-    z.addEventListener('wheel', function (e) {
-      e.preventDefault();                       // or ctrl + wheel zooms the whole page
-      if (e.ctrlKey || e.metaKey) zoomAt(e.clientX, e.clientY, s * Math.exp(-e.deltaY * (Math.abs(e.deltaY) < 50 ? 0.01 : 0.002)));
-      else if (s > 1) { x -= e.deltaX; y -= e.deltaY; apply(); }
-    }, { passive: false });
-
-    var pts = {}, count = 0, moved = 0, downOn = null, lastTap = 0, pinch = null, swipe = null;
-    var two = function () { var k = Object.keys(pts), a = pts[k[0]], b = pts[k[1]]; return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 }; };
-    z.addEventListener('pointerdown', function (e) {
-      if (e.button) return;
-      e.preventDefault();
-      if (!count) { moved = 0; downOn = e.target; swipe = { x: e.clientX, y: e.clientY }; }
-      pts[e.pointerId] = { x: e.clientX, y: e.clientY }; count = Object.keys(pts).length;
-      try { z.setPointerCapture(e.pointerId); } catch (err) { /* already gone */ }
-      if (count === 2) { pinch = two(); moved = 99; }
-      z.classList.add('grabbing');
-    });
-    z.addEventListener('pointermove', function (e) {
-      var p = pts[e.pointerId]; if (!p) return;
-      var dx = e.clientX - p.x, dy = e.clientY - p.y;
-      p.x = e.clientX; p.y = e.clientY;
-      if (count === 1) {
-        moved += Math.abs(dx) + Math.abs(dy);
-        if (s > 1) { x += dx; y += dy; apply(); }
-      } else if (count === 2 && pinch) {
-        var now = two();
-        x += now.mx - pinch.mx; y += now.my - pinch.my;
-        zoomAt(now.mx, now.my, s * now.d / pinch.d);
-        pinch = now;
-      }
-    });
-    var up = function (e) {
-      if (!pts[e.pointerId]) return;
-      delete pts[e.pointerId]; count = Object.keys(pts).length; pinch = null;
-      if (count) return;
-      z.classList.remove('grabbing');
-      // Not zoomed in: a sideways swipe moves through the gallery.
-      if (list.length && swipe && s <= 1.001 && e.type !== 'pointercancel') {
-        var sx = e.clientX - swipe.x, sy = e.clientY - swipe.y;
-        if (Math.abs(sx) > 50 && Math.abs(sx) > Math.abs(sy) * 1.5) { showAt(at + (sx < 0 ? 1 : -1)); return; }
-      }
-      if (e.type === 'pointercancel' || moved > 6) return;
-      // A plain tap or click.
-      if (downOn !== big) { close(); return; }
-      var t = Date.now();
-      if (t - lastTap < 320) { lastTap = 0; zoomAt(e.clientX, e.clientY, s > 1 ? 1 : 2.5, true); }
-      else lastTap = t;
-    };
-    z.addEventListener('pointerup', up); z.addEventListener('pointercancel', up);
-    z._close = close;   // the back button closes it through this
-    document.body.appendChild(z);
-    apply();
-    if (list.length) count0.textContent = (at + 1) + ' / ' + list.length;
+  function openPicture(img) {
+    var M = window.CrundiMedia, list = galleryOf(img), made = [];
+    if (!M || !M.view) { cfg.toast(NO_VIEWER, 'error'); return; }
+    if (list.indexOf(img) < 0) list = [img];
+    M.view(list.map(function (p) {
+      var it = p._wgIt || {}, url = '';
+      if (p._wgBlob) { url = URL.createObjectURL(p._wgBlob); made.push(url); } else url = cfg.mediaUrl(it.url);
+      var one = { kind: 'image', name: it.filename || p.alt || 'Image', size: it.size, url: url };
+      if (cfg.download) one.save = function () { savePicture(it); };
+      return one;
+    }), list.indexOf(img), { from: img, onClose: function () { made.forEach(function (u) { URL.revokeObjectURL(u); }); } });
+  }
+  function savePicture(it) {
+    Promise.resolve(cfg.download({ url: it.url, name: it.filename || 'image', size: it.size })).then(function (r) {
+      if (r && r.ok === false && !r.cancelled) cfg.toast(r.error || 'Could not download it', 'error');
+    }, function () { cfg.toast('Could not download it', 'error'); });
   }
 
   /** The box an image or video sits in: the right shape from the first frame. */
@@ -1557,8 +1425,8 @@
     var img = document.createElement('img');
     img.alt = it.caption || it.filename || 'Image';
     img.decoding = 'async';
-    // Where it comes from, so the gallery can show it even while it is scrolled out of reach (not loaded).
-    if (it.url) img.setAttribute('data-wg-url', it.url);
+    // What it is, so the viewer can show it even while it is scrolled out of reach (not loaded).
+    if (it.url) img._wgIt = it;
     box.appendChild(img);
     var objUrl = '';
     watchMedia(box, function () {
@@ -1569,62 +1437,50 @@
           box.classList.remove('loading');
           if (!b) { box.classList.add('gone'); box.textContent = 'This image is no longer stored.'; return; }
           if (!box._wgLoaded) return;                 // scrolled far away while it was coming
-          objUrl = URL.createObjectURL(b); img.src = objUrl; box.classList.add('ready');
+          img._wgBlob = b; objUrl = URL.createObjectURL(b); img.src = objUrl; box.classList.add('ready');
         })
         .catch(function () { /* a network blip: it retries the next time it nears the screen */ box.classList.remove('loading'); box._wgLoaded = false; });
     }, function () {
       box.classList.remove('ready'); box.classList.remove('loading');
-      img.removeAttribute('src');
+      img.removeAttribute('src'); img._wgBlob = null;
       if (objUrl) { URL.revokeObjectURL(objUrl); objUrl = ''; }
     });
     // A gallery (the owner, 11 Nov): the chat's other pictures are a swipe or an arrow away.
-    img.addEventListener('click', function () { if (img.src) zoomImage(img.src, img.alt, img); });
+    img.addEventListener('click', function () { if (img._wgBlob) openPicture(img); });
     return box;
   }
 
-  var PL_IC = {
-    play: '<polygon points="7 4 20 12 7 20 7 4" fill="currentColor"/>',
-    pause: '<rect x="6" y="4" width="4" height="16" rx="1" fill="currentColor"/><rect x="14" y="4" width="4" height="16" rx="1" fill="currentColor"/>',
-    vol: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/>',
-    mute: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/>',
-    turn: '<rect x="8" y="3" width="8" height="14" rx="1.5"/><path d="M3 15a8 8 0 0 0 8 6"/><polyline points="8 22 11 21 10 18"/><path d="M21 9a8 8 0 0 0-3-5"/>',
-    full: '<path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/>'
-  };
-
   /**
-   * Video and audio stream from the server (so they can seek), which needs a
-   * URL the element can fetch by itself. The controls are ours, so the player
-   * looks like the rest of the app in every browser.
+   * A video streams from the server (so it can seek), which needs a URL the
+   * element can fetch by itself. The controls are ours, so the player looks
+   * like the rest of the app in every browser. A sound is soundItem, below.
    */
   function playerItem(it, single) {
-    var isVideo = it.kind === 'video';
-    var box = isVideo ? sizedBox(it, single, 'wg-mvid') : el('div', 'wg-mbox wg-maud');
+    var box = sizedBox(it, single, 'wg-mvid');
     box.classList.add('wg-pl', 'paused');
-    var m = document.createElement(isVideo ? 'video' : 'audio');
+    var m = document.createElement('video');
     m.preload = 'none';                 // nothing is fetched until play is pressed
-    if (isVideo) { m.playsInline = true; m.setAttribute('playsinline', ''); }
+    m.playsInline = true; m.setAttribute('playsinline', '');
     box.appendChild(m);
 
-    var btn = function (cls, title, body) { var b = el('button', 'wg-pl-btn ' + cls); b.type = 'button'; b.title = title; b.setAttribute('aria-label', title); b.innerHTML = svg(body); return b; };
+    var btn = function (cls, title, icon) { var b = el('button', cls, icn(icon)); b.type = 'button'; b.title = title; b.setAttribute('aria-label', title); return b; };
     var bar = el('div', 'wg-pl-bar');
-    var bPlay = btn('play', 'Play', PL_IC.play);
+    var bPlay = btn('ds-ib play', 'Play', 'play');
     var seek = el('div', 'wg-pl-seek'); seek.tabIndex = 0; seek.setAttribute('role', 'slider'); seek.setAttribute('aria-label', 'Position');
     var buf = el('div', 'wg-pl-buf'), fill = el('div', 'wg-pl-fill'), knob = el('div', 'wg-pl-knob');
     var track = el('div', 'wg-pl-track'); track.appendChild(buf); track.appendChild(fill); track.appendChild(knob); seek.appendChild(track);
     var time = el('span', 'wg-pl-time');
-    var bMute = btn('mute', 'Mute', PL_IC.vol);
+    var bMute = btn('ds-ib mute', 'Mute', 'volume-2');
     bar.appendChild(bPlay); bar.appendChild(time); bar.appendChild(seek); bar.appendChild(bMute);
     var bFull = null, big = null, bFit = null, bTurn = null;
-    if (isVideo) {
-      // How the picture fills a full screen: only shown there, and only on touch screens.
-      bFit = el('button', 'wg-pl-fit'); bFit.type = 'button'; bFit.title = 'How the video fills the screen'; bFit.textContent = 'Fit'; bar.appendChild(bFit);
-      // Turn the whole screen between upright and sideways, whichever way the
-      // phone is held. Full screen on a touch screen only, and only where the
-      // browser lets a page do it (Android; not iPhone).
-      if (window.screen && screen.orientation && screen.orientation.lock) { bTurn = btn('turn', 'Rotate the screen', PL_IC.turn); bar.appendChild(bTurn); }
-      bFull = btn('full', 'Full screen', PL_IC.full); bar.appendChild(bFull);
-      big = btn('big', 'Play', PL_IC.play); box.appendChild(big);
-    }
+    // How the picture fills a full screen: only shown there, and only on touch screens.
+    bFit = el('button', 'ds-btn ds-btn--sm ds-btn--ghost wg-pl-fit'); bFit.type = 'button'; bFit.title = 'How the video fills the screen'; bFit.textContent = 'Fit'; bar.appendChild(bFit);
+    // Turn the whole screen between upright and sideways, whichever way the
+    // phone is held. Full screen on a touch screen only, and only where the
+    // browser lets a page do it (Android; not iPhone).
+    if (window.screen && screen.orientation && screen.orientation.lock) { bTurn = btn('ds-ib turn', 'Rotate the screen', 'rotate-ccw'); bar.appendChild(bTurn); }
+    bFull = btn('ds-ib full', 'Full screen', 'maximize'); bar.appendChild(bFull);
+    big = btn('wg-pl-big', 'Play', 'play'); box.appendChild(big);
     box.appendChild(bar);
 
     var total = function () { return (isFinite(m.duration) && m.duration > 0) ? m.duration : (Number(it.duration) || 0); };
@@ -1640,8 +1496,8 @@
     var state = function () {
       var off = m.paused || m.ended;
       box.classList.toggle('paused', off);
-      bPlay.innerHTML = svg(off ? PL_IC.play : PL_IC.pause); bPlay.title = off ? 'Play' : 'Pause'; bPlay.setAttribute('aria-label', bPlay.title);
-      bMute.innerHTML = svg(m.muted || m.volume === 0 ? PL_IC.mute : PL_IC.vol); bMute.title = m.muted ? 'Unmute' : 'Mute'; bMute.setAttribute('aria-label', bMute.title);
+      bPlay.innerHTML = icn(off ? 'play' : 'pause'); bPlay.title = off ? 'Play' : 'Pause'; bPlay.setAttribute('aria-label', bPlay.title);
+      bMute.innerHTML = icn(m.muted || m.volume === 0 ? 'volume-x' : 'volume-2'); bMute.title = m.muted ? 'Unmute' : 'Mute'; bMute.setAttribute('aria-label', bMute.title);
       if (off) box.classList.remove('idle');
     };
     var toggle = function () {
@@ -1652,7 +1508,7 @@
       else m.pause();
     };
     bPlay.addEventListener('click', toggle);
-    if (big) big.addEventListener('click', toggle);
+    big.addEventListener('click', toggle);
     bMute.addEventListener('click', function () { m.muted = !m.muted; });
     ['play', 'pause', 'ended', 'volumechange', 'emptied'].forEach(function (n) { m.addEventListener(n, state); });
     ['timeupdate', 'durationchange', 'progress', 'seeked', 'loadedmetadata', 'emptied'].forEach(function (n) { m.addEventListener(n, paint); });
@@ -1678,78 +1534,76 @@
       else if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); toggle(); }
     });
 
-    if (isVideo) {
-      // A press on the picture plays or pauses. While playing, the bar steps
-      // back after a moment and returns when the pointer moves or a finger lands.
-      var idleT = 0;
-      var wake = function () { box.classList.remove('idle'); clearTimeout(idleT); idleT = setTimeout(function () { if (!m.paused && !dragging) box.classList.add('idle'); }, 2600); };
-      m.addEventListener('click', function () {
-        // A finger on a hidden bar brings it back first, rather than pausing.
-        if (box.classList.contains('idle')) { wake(); return; }
-        toggle();
-      });
-      m.addEventListener('dblclick', function () { fullscreen(); });
-      box.addEventListener('pointermove', wake); box.addEventListener('pointerdown', wake);
-      m.addEventListener('play', wake);
-      var fullscreen = function () {
-        var d = document, on = d.fullscreenElement || d.webkitFullscreenElement;
-        if (on) { leaveFull(); return; }
-        var req = box.requestFullscreen || box.webkitRequestFullscreen;
-        if (req) { var p = req.call(box); if (p && p.catch) p.catch(function () { /* refused */ }); }
-        else if (m.webkitEnterFullscreen) m.webkitEnterFullscreen();     // iPhone: only the video itself can
-      };
-      bFull.addEventListener('click', fullscreen);
-      // Out of full screen. A screen we turned sideways is turned upright
-      // first: leaving while it is still sideways makes the page lay itself
-      // out for a wide screen for a moment, and the browser reports the turn
-      // as failed.
-      var turned = false;
-      var leaveFull = function () {
-        var d = document, out = function () { if (d.fullscreenElement || d.webkitFullscreenElement) { try { (d.exitFullscreen || d.webkitExitFullscreen).call(d); } catch (e) { /* already out */ } } };
-        if (!turned) { out(); return; }
-        turned = false;
-        var done = false, once = function () { if (!done) { done = true; out(); } };
-        try { var p = screen.orientation.lock('portrait'); if (p && p.then) p.then(once, once); else once(); } catch (e) { once(); }
-        setTimeout(once, 700);      // never stuck in full screen if the browser does not answer
-      };
-      box._wgLeaveFull = leaveFull;
+    // A press on the picture plays or pauses. While playing, the bar steps
+    // back after a moment and returns when the pointer moves or a finger lands.
+    var idleT = 0;
+    var wake = function () { box.classList.remove('idle'); clearTimeout(idleT); idleT = setTimeout(function () { if (!m.paused && !dragging) box.classList.add('idle'); }, 2600); };
+    m.addEventListener('click', function () {
+      // A finger on a hidden bar brings it back first, rather than pausing.
+      if (box.classList.contains('idle')) { wake(); return; }
+      toggle();
+    });
+    m.addEventListener('dblclick', function () { fullscreen(); });
+    box.addEventListener('pointermove', wake); box.addEventListener('pointerdown', wake);
+    m.addEventListener('play', wake);
+    var fullscreen = function () {
+      var d = document, on = d.fullscreenElement || d.webkitFullscreenElement;
+      if (on) { leaveFull(); return; }
+      var req = box.requestFullscreen || box.webkitRequestFullscreen;
+      if (req) { var p = req.call(box); if (p && p.catch) p.catch(function () { /* refused */ }); }
+      else if (m.webkitEnterFullscreen) m.webkitEnterFullscreen();     // iPhone: only the video itself can
+    };
+    bFull.addEventListener('click', fullscreen);
+    // Out of full screen. A screen we turned sideways is turned upright
+    // first: leaving while it is still sideways makes the page lay itself
+    // out for a wide screen for a moment, and the browser reports the turn
+    // as failed.
+    var turned = false;
+    var leaveFull = function () {
+      var d = document, out = function () { if (d.fullscreenElement || d.webkitFullscreenElement) { try { (d.exitFullscreen || d.webkitExitFullscreen).call(d); } catch (e) { /* already out */ } } };
+      if (!turned) { out(); return; }
+      turned = false;
+      var done = false, once = function () { if (!done) { done = true; out(); } };
+      try { var p = screen.orientation.lock('portrait'); if (p && p.then) p.then(once, once); else once(); } catch (e) { once(); }
+      setTimeout(once, 700);      // never stuck in full screen if the browser does not answer
+    };
+    box._wgLeaveFull = leaveFull;
 
-      // Full screen only. The bar sits just under the picture when the screen
-      // is taller than the video (a wide video on an upright phone), and never
-      // lower than the bottom edge: when the picture reaches it, the bar lies
-      // over the picture as it does inline.
-      var FITS = [['contain', 'Fit'], ['cover', 'Fill'], ['fill', 'Stretch']], fitAt = 0;
-      var isFull = function () { var f = document.fullscreenElement || document.webkitFullscreenElement; return f === box; };
-      var place = function () {
-        if (!isFull()) { bar.style.bottom = ''; m.style.objectFit = ''; box.classList.remove('under'); return; }
-        m.style.objectFit = FITS[fitAt][0];
-        var bw = box.clientWidth, bh = box.clientHeight, vw = m.videoWidth || Number(it.w) || 16, vh = m.videoHeight || Number(it.h) || 9;
-        var picH = fitAt === 0 ? Math.min(bh, bw * vh / vw) : bh;
-        var gap = (bh - picH) / 2, barH = bar.offsetHeight || 60;
-        // Room under the picture for the whole bar: put it there. Otherwise the bottom edge.
-        var touch = !!(window.matchMedia && window.matchMedia('(hover: none)').matches);   // a phone or tablet; a desktop keeps the bar at the bottom
-        var under = touch && gap >= barH;
-        bar.style.bottom = under ? Math.round(gap - barH) + 'px' : '0px';
-        box.classList.toggle('under', under);
-      };
-      if (bTurn) bTurn.addEventListener('click', function () {
-        var sideways = String(screen.orientation.type || '').indexOf('landscape') === 0;
-        var p = null;
-        // Only a refusal while still in full screen is worth a message: a turn
-        // cut short by leaving full screen is not a failure.
-        var failed = function (e) { if (isFull() && !(e && e.name === 'AbortError')) cfg.toast('This browser will not rotate the screen', 'error'); };
-        turned = !sideways;
-        try { p = screen.orientation.lock(sideways ? 'portrait' : 'landscape'); } catch (e) { turned = false; failed(e); }
-        if (p && p.catch) p.catch(failed);
-      });
-      // Leaving full screen hands the screen back to however the phone is held.
-      var letGo = function () { if (!isFull() && bTurn) { turned = false; try { screen.orientation.unlock(); } catch (e) { /* nothing was held */ } } };
-      document.addEventListener('fullscreenchange', letGo); document.addEventListener('webkitfullscreenchange', letGo);
-      bFit.addEventListener('click', function () { fitAt = (fitAt + 1) % FITS.length; bFit.textContent = FITS[fitAt][1]; place(); });
-      document.addEventListener('fullscreenchange', place); document.addEventListener('webkitfullscreenchange', place);
-      window.addEventListener('resize', function () { if (isFull()) place(); });
-      m.addEventListener('loadedmetadata', place);
-    }
+    // Full screen only. The bar sits just under the picture when the screen
+    // is taller than the video (a wide video on an upright phone), and never
+    // lower than the bottom edge: when the picture reaches it, the bar lies
+    // over the picture as it does inline.
+    var FITS = [['contain', 'Fit'], ['cover', 'Fill'], ['fill', 'Stretch']], fitAt = 0;
+    var isFull = function () { var f = document.fullscreenElement || document.webkitFullscreenElement; return f === box; };
+    var place = function () {
+      if (!isFull()) { bar.style.bottom = ''; m.style.objectFit = ''; box.classList.remove('under'); return; }
+      m.style.objectFit = FITS[fitAt][0];
+      var bw = box.clientWidth, bh = box.clientHeight, vw = m.videoWidth || Number(it.w) || 16, vh = m.videoHeight || Number(it.h) || 9;
+      var picH = fitAt === 0 ? Math.min(bh, bw * vh / vw) : bh;
+      var gap = (bh - picH) / 2, barH = bar.offsetHeight || 60;
+      // Room under the picture for the whole bar: put it there. Otherwise the bottom edge.
+      var touch = !!(window.matchMedia && window.matchMedia('(hover: none)').matches);   // a phone or tablet; a desktop keeps the bar at the bottom
+      var under = touch && gap >= barH;
+      bar.style.bottom = under ? Math.round(gap - barH) + 'px' : '0px';
+      box.classList.toggle('under', under);
+    };
+    if (bTurn) bTurn.addEventListener('click', function () {
+      var sideways = String(screen.orientation.type || '').indexOf('landscape') === 0;
+      var p = null;
+      // Only a refusal while still in full screen is worth a message: a turn
+      // cut short by leaving full screen is not a failure.
+      var failed = function (e) { if (isFull() && !(e && e.name === 'AbortError')) cfg.toast('This browser will not rotate the screen', 'error'); };
+      turned = !sideways;
+      try { p = screen.orientation.lock(sideways ? 'portrait' : 'landscape'); } catch (e) { turned = false; failed(e); }
+      if (p && p.catch) p.catch(failed);
+    });
+    // Leaving full screen hands the screen back to however the phone is held.
+    var letGo = function () { if (!isFull() && bTurn) { turned = false; try { screen.orientation.unlock(); } catch (e) { /* nothing was held */ } } };
+    document.addEventListener('fullscreenchange', letGo); document.addEventListener('webkitfullscreenchange', letGo);
+    bFit.addEventListener('click', function () { fitAt = (fitAt + 1) % FITS.length; bFit.textContent = FITS[fitAt][1]; place(); });
+    document.addEventListener('fullscreenchange', place); document.addEventListener('webkitfullscreenchange', place);
+    window.addEventListener('resize', function () { if (isFull()) place(); });
+    m.addEventListener('loadedmetadata', place);
 
     var retried = false;
     function setSrc(keepTime) {
@@ -1758,8 +1612,8 @@
       if (was > 0) { var once = function () { m.removeEventListener('loadedmetadata', once); try { m.currentTime = was; } catch (e) { /* not seekable yet */ } }; m.addEventListener('loadedmetadata', once); m.load(); }
     }
     // Near the screen: only the still picture a video shows before it plays.
-    // Nothing of the video or the sound is fetched until play is pressed.
-    watchMedia(box, function () { retried = false; if (isVideo && it.posterUrl) m.poster = cfg.mediaUrl(it.posterUrl); }, function () {
+    // Nothing of the video is fetched until play is pressed.
+    watchMedia(box, function () { retried = false; if (it.posterUrl) m.poster = cfg.mediaUrl(it.posterUrl); }, function () {
       // Something still playing is being listened to: it stays, however far the page has scrolled.
       // So does a video in full screen: there it has left the chat's scrolling
       // area, which looks exactly like being scrolled far away.
@@ -1779,6 +1633,319 @@
     m.addEventListener('playing', function () { retried = false; });
     state(); paint();
     return box;
+  }
+
+  // ─── A sound (show_audio, a recording, a voice-over) ───
+  //
+  // The same card as the Android app's (ui/chats/AudioCard.kt), drawn as a music site draws a track: a round play
+  // button, the name, a waveform that fills as it plays and seeks where it is pressed or dragged, and the times. Its
+  // look is chat-log.css (cc-snd).
+  //
+  // Nothing of it is fetched for playing until it is played. The waveform is a made-up shape, the same every time for
+  // the same name, until the real one is worked out: at once for a small file that is on screen, once it is played for a
+  // larger one. A file that cannot be decoded keeps the made-up shape.
+  //
+  // At rest nothing runs: frames are asked for only while it plays, on screen, on a page that is shown.
+
+  var SND_BARS = 120;                       // how many bars a waveform has; the drawn bars are taken from these
+  var SND_SLOT = 3.5, SND_BAR = 0.62;       // a drawn bar's room in pixels, and how much of it the bar fills
+  var SND_AT_ONCE = 8 * 1024 * 1024;        // decoded as soon as it is seen
+  var SND_LARGEST = 64 * 1024 * 1024;       // never fetched whole for its shape (the server takes sounds up to 60 MB)
+  var SND_LONGEST = 40 * 60;                // seconds: a browser decodes the whole file into memory
+  var SND_SPAN = 600;                       // the shape is of the first ten minutes
+  var SND_STEP = 5;                         // seconds an arrow key moves
+
+  /**
+   * The made-up shape: bar for bar the one Android draws for the same name (pseudoWaveform), so a sound looks the same
+   * on every screen. That one is Java's String.hashCode and java.util.Random, so those are written out here.
+   */
+  function standInWave(seed) {
+    var B = window.BigInt, h = 0, i;
+    for (i = 0; i < seed.length; i++) h = (Math.imul(h, 31) + seed.charCodeAt(i)) | 0;
+    var MASK = (B(1) << B(48)) - B(1), MUL = B(25214903917), st = ((B(h) * B(2654435761)) ^ MUL) & MASK;
+    var next = function () { st = (st * MUL + B(11)) & MASK; return Number(st >> B(24)) / 16777216; };
+    var out = [], v = 0.5;
+    for (i = 0; i < SND_BARS; i++) {
+      // A walk, smoothed, with the quiet start and end a track has.
+      v = Math.max(0.15, Math.min(1, v * 0.6 + next() * 0.4 + (next() - 0.5) * 0.25));
+      out.push(v * Math.min(1, i / 6 + 0.35, (SND_BARS - 1 - i) / 6 + 0.35));
+    }
+    return out;
+  }
+
+  var sndWaves = new Map();   // address -> its shape, or null when it cannot be decoded; the newest 64
+  var sndTurn = Promise.resolve();   // one file is decoded at a time
+  function keepWave(url, wave) {
+    sndWaves.delete(url); sndWaves.set(url, wave);
+    if (sndWaves.size > 64) sndWaves.delete(sndWaves.keys().next().value);
+    return wave;
+  }
+  /** The loudest sample of each of the 120 slices of [buf], the loudest of all 1; null when it is silent. In small
+   * steps, so a long file never holds the page up. */
+  function wavePeaks(buf) {
+    var end = Math.min(buf.length, Math.floor(SND_SPAN * buf.sampleRate)), ch = [], out = [], c, i = 0, top = 0;
+    for (c = 0; c < Math.min(2, buf.numberOfChannels); c++) ch.push(buf.getChannelData(c));
+    return new Promise(function (done) {
+      var step = function () {
+        var t0 = performance.now();
+        while (i < SND_BARS) {
+          var a = Math.floor(i * end / SND_BARS), b = Math.max(a + 1, Math.floor((i + 1) * end / SND_BARS)), peak = 0;
+          for (c = 0; c < ch.length; c++) for (var k = a, d = ch[c]; k < b && k < end; k++) { var s = d[k] < 0 ? -d[k] : d[k]; if (s > peak) peak = s; }
+          out.push(peak); if (peak > top) top = peak;
+          i++;
+          if (performance.now() - t0 > 6 && i < SND_BARS) { setTimeout(step, 0); return; }
+        }
+        done(top > 0.001 ? out.map(function (v) { return v / top; }) : null);
+      };
+      step();
+    });
+  }
+  /** The shape of the sound at [url], or null when there is none to be had. Rejects when the server did not give it this time. */
+  function realWave(url, seconds) {
+    var AC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    if (!AC) return Promise.resolve(keepWave(url, null));
+    return cfg.apiFetch(url).then(function (r) {
+      if (!r.ok && r.status !== 404) throw new Error('not now: ' + r.status);   // a server restarting, a sign-in renewed: another time
+      if (!r.ok || Number(r.headers.get('content-length')) > SND_LARGEST) { try { if (r.body) r.body.cancel(); } catch (e) { /* nothing to stop */ } return null; }
+      return r.arrayBuffer();
+    }).then(function (bytes) {
+      if (!bytes) return keepWave(url, null);
+      // The rate it is decoded at only sets how much memory it takes: the shape is the same.
+      return new Promise(function (yes, no) {
+        var p = new AC(1, 1, seconds > SND_SPAN ? 8000 : 22050).decodeAudioData(bytes, yes, no);
+        if (p && p.then) p.then(yes, no);
+      }).then(wavePeaks).then(function (w) { return keepWave(url, w); }, function () { return keepWave(url, null); });
+    });
+  }
+
+  var sndNow = null;          // the card that plays: one sound at a time, as on Android
+  var sndSeen = null, sndSized = null;
+  document.addEventListener('visibilitychange', function () { if (sndNow) sndNow.shown(); });
+  function watchSound(card) {
+    if (window.IntersectionObserver) {
+      if (!sndSeen) sndSeen = new IntersectionObserver(function (l) { l.forEach(function (e) { e.target._snd.seen(e.isIntersecting); }); });
+      sndSeen.observe(card);
+    } else card._snd.seen(true);
+    if (window.ResizeObserver) {
+      if (!sndSized) sndSized = new ResizeObserver(function (l) { l.forEach(function (e) { e.target._snd.paint(); }); });
+      sndSized.observe(card);
+    } else setTimeout(card._snd.paint, 0);
+  }
+  /** m:ss, and h:mm:ss from an hour. */
+  function clockOf(sec) {
+    var s = Math.max(0, Math.floor(Number(sec) || 0)), two = function (n) { return ('0' + n).slice(-2); };
+    return s >= 3600 ? Math.floor(s / 3600) + ':' + two(Math.floor(s / 60) % 60) + ':' + two(s % 60) : Math.floor(s / 60) + ':' + two(s % 60);
+  }
+
+  /** The sound card by itself, for a page of its own (the media viewer): it: { url, filename, size, duration }, or direct:
+   * the address is complete as it is. play: it starts by itself (a press opened it). */
+  function soundCard(it, play) {
+    var card = soundItem(it);
+    setTimeout(function () { if (!card.isConnected) return; watchSound(card); if (play) card._snd.play(); }, 0);
+    return card;
+  }
+
+  function soundItem(it) {
+    var card = el('div', 'cc-snd'), m = document.createElement('audio');
+    m.preload = 'none';
+    var bPlay = el('button', 'cc-snd__play'); bPlay.type = 'button';
+    var mid = el('div', 'cc-snd__m'), title = el('div', 'cc-snd__t'), wave = el('div', 'cc-snd__wave'), cv = document.createElement('canvas');
+    title.textContent = it.caption || it.filename || 'Audio'; title.title = title.textContent;
+    wave.tabIndex = 0; wave.setAttribute('role', 'slider'); wave.setAttribute('aria-label', 'Position'); wave.setAttribute('aria-valuemin', '0');
+    wave.appendChild(cv);
+    var foot = el('div', 'cc-snd__s'), at = el('span', 'cc-snd__at'), len = el('span', 'cc-snd__len'), again = el('button', 'cc-snd__again', 'Could not load · retry');
+    again.type = 'button'; again.title = 'Try again'; again.hidden = true;
+    [at, len, again].forEach(function (n) { foot.appendChild(n); });
+    [title, wave, foot].forEach(function (n) { mid.appendChild(n); });
+    var side = el('div', 'cc-snd__side'), tool = function (icon, label, fn) { var b = el('button', 'ds-ib', icn(icon)); b.type = 'button'; b.title = label; b.setAttribute('aria-label', label); b.addEventListener('click', fn); side.appendChild(b); return b; };
+    tool('download', 'Download', function () { if (cfg.download) cfg.download({ url: it.url, name: it.filename || it.caption || 'sound', size: it.size }); });
+    var bMute = tool('volume-2', 'Mute', function () { m.muted = !m.muted; });
+    [m, bPlay, mid, side].forEach(function (n) { card.appendChild(n); });
+
+    var bars = sndWaves.get(it.url) || standInWave(it.filename || it.url), real = !!sndWaves.get(it.url), getting = false;
+    var want = false;           // asked to play (it may still be loading)
+    var failed = false, retried = false, seen = false, raf = 0;
+    var scrub = null;           // where a drag is, 0 to 1: it seeks when it is let go
+    var later = null;           // a seek from before the length was known: { part } or { sec }
+    var drawn = '', look = '';
+
+    var total = function () { return (isFinite(m.duration) && m.duration > 0) ? m.duration : (Number(it.duration) || 0); };
+    var place = function () {
+      var d = total();
+      if (scrub !== null) return scrub * d;
+      if (later) return later.sec !== undefined ? later.sec : later.part * d;
+      return m.currentTime || 0;
+    };
+    var put = function (n, text) { if (n.textContent !== text) n.textContent = text; };
+    var attr = function (n, k, v) { if (n.getAttribute(k) !== v) n.setAttribute(k, v); };
+
+    /** The bars: drawn again only when one of them changes. */
+    function drawWave(p) {
+      var w = wave.clientWidth, h = wave.clientHeight;
+      if (!w || !h) return;
+      var dpr = window.devicePixelRatio || 1, n = Math.max(8, Math.floor(w / SND_SLOT)), played = Math.max(0, Math.min(n, Math.floor(p * n + 0.5)));
+      var now = [w, h, dpr, played, real].join(' ');
+      if (now === drawn) return;
+      drawn = now;
+      var W = Math.round(w * dpr), H = Math.round(h * dpr);
+      if (cv.width !== W) cv.width = W;
+      if (cv.height !== H) cv.height = H;
+      var g = cv.getContext('2d'), css = getComputedStyle(card), on = css.getPropertyValue('--t2').trim(), off = css.getPropertyValue('--line-2').trim(), step = W / n, bw = SND_SLOT * dpr * SND_BAR;
+      g.clearRect(0, 0, W, H);
+      for (var i = 0; i < n; i++) {
+        // The loudest of the bars this one stands for, so a narrow card keeps its peaks.
+        var a = Math.floor(i * bars.length / n), b = Math.max(a + 1, Math.floor((i + 1) * bars.length / n)), v = 0;
+        for (var k = a; k < b && k < bars.length; k++) v = Math.max(v, bars[k]);
+        var bh = (0.12 + 0.88 * Math.min(1, v)) * H, x = i * step + (step - bw) / 2, y = (H - bh) / 2;
+        g.fillStyle = i < played ? on : off;
+        g.beginPath();
+        if (g.roundRect) g.roundRect(x, y, bw, bh, bw / 2); else g.rect(x, y, bw, bh);
+        g.fill();
+      }
+    }
+    function paint() {
+      var d = total(), t = place(), p = scrub !== null ? scrub : later && later.part !== undefined ? later.part : d ? Math.max(0, Math.min(1, t / d)) : 0;
+      drawWave(p);
+      put(at, clockOf(t));
+      at.classList.toggle('is-on', t > 0 || (!m.paused && !m.ended));
+      put(len, d ? clockOf(d) : '--:--');
+      attr(wave, 'aria-valuemax', String(Math.floor(d)));
+      attr(wave, 'aria-valuenow', String(Math.floor(Math.min(t, d || t))));
+      attr(wave, 'aria-valuetext', clockOf(t) + (d ? ' of ' + clockOf(d) : ''));
+    }
+    /** What the button says, and whether frames are asked for. */
+    function state() {
+      var busy = want && !failed && m.readyState < 3, now = busy ? 'busy' : want ? 'pause' : 'play';
+      if (now !== look) {
+        look = now;
+        bPlay.innerHTML = busy ? '<span class="ds-spin" aria-hidden="true"></span>' : icn(now);
+        bPlay.classList.toggle('is-paused', now === 'play');
+        bPlay.title = want ? 'Pause' : 'Play'; bPlay.setAttribute('aria-label', bPlay.title);
+      }
+      if (bPlay.disabled !== failed) bPlay.disabled = failed;
+      if (again.hidden === failed) { again.hidden = !failed; len.hidden = failed; }
+      var quiet = !want && !m.muted;
+      if (bMute.hidden !== quiet) bMute.hidden = quiet;
+      var said = m.muted ? 'Unmute' : 'Mute';
+      if (bMute.title !== said || !bMute._snd) { bMute._snd = true; bMute.innerHTML = icn(m.muted ? 'volume-x' : 'volume-2'); bMute.title = said; bMute.setAttribute('aria-label', said); }
+      paint();
+      frames();
+    }
+    function frames() {
+      var on = want && !m.paused && !m.ended && seen && !document.hidden && card.isConnected;
+      if (on && !raf) raf = requestAnimationFrame(function () { raf = 0; paint(); frames(); });
+      else if (!on && raf) { cancelAnimationFrame(raf); raf = 0; }
+    }
+    function load(keep) {
+      var was = keep ? m.currentTime : 0;
+      if (was > 0 && !later) later = { sec: was };
+      m.src = it.direct || !cfg.mediaUrl ? it.url : cfg.mediaUrl(it.url);
+    }
+    function play() {
+      if (!card.isConnected || failed) return;
+      if (sndNow && sndNow !== me) sndNow.stop();
+      sndNow = me; want = true;
+      if (!m.getAttribute('src')) load(false);
+      var pr = m.play(); if (pr && pr.catch) pr.catch(function (e) { if (e && e.name === 'NotAllowedError') me.stop(); /* anything else: the error handler below */ });
+      state(); shape();
+    }
+    function seek(to) {
+      var d = total();
+      if (m.readyState >= 1) { later = null; try { m.currentTime = to.sec !== undefined ? to.sec : to.part * d; } catch (e) { later = to; } }
+      else { later = to; if (!m.getAttribute('src')) load(false); }
+      paint();
+    }
+    /** The real shape, when it is time for it. */
+    function shape() {
+      if (real || getting || sndWaves.get(it.url) === null) return;
+      var small = it.size > 0 && it.size <= SND_AT_ONCE;
+      if (!(small ? seen : want) || it.size > SND_LARGEST || it.duration > SND_LONGEST) return;
+      getting = true;
+      sndTurn = sndTurn.then(function () {
+        var had = sndWaves.get(it.url);
+        if (had !== undefined) return had;
+        if (!card.isConnected || !(seen || want)) return undefined;   // gone past meanwhile: when it is back
+        return realWave(it.url, it.duration);
+      }).then(function (w) { if (w) { bars = w; real = true; paint(); } }, function () { /* not reached: tried again when it is seen next */ }).then(function () { getting = false; });
+    }
+    var me = card._snd = {
+      play: play,
+      stop: function () { want = false; if (!m.paused) m.pause(); if (sndNow === me) sndNow = null; state(); },
+      shown: function () { paint(); frames(); },
+      seen: function (is) { seen = is; if (is) shape(); me.shown(); },
+      paint: paint
+    };
+
+    bPlay.addEventListener('click', function () { if (want) me.stop(); else play(); });
+    again.addEventListener('click', function () {
+      failed = false; retried = false;
+      (cfg.refreshAuth ? Promise.resolve(cfg.refreshAuth()) : Promise.resolve()).then(null, function () { /* the load says so */ }).then(function () { load(true); play(); });
+      state();
+      bPlay.focus({ preventScroll: true });
+    });
+    ['playing', 'waiting', 'canplay', 'seeked', 'volumechange', 'emptied', 'durationchange'].forEach(function (n) { m.addEventListener(n, state); });
+    m.addEventListener('playing', function () { retried = false; });
+    m.addEventListener('loadedmetadata', function () { var to = later; if (to) seek(to); });
+    // Paused from outside (a headset, another app, the card taken off the page).
+    m.addEventListener('pause', function () { if (want && !m.ended && !m.error) me.stop(); });
+    // At the end it goes back to the start, ready to play again.
+    m.addEventListener('ended', function () { try { m.currentTime = 0; } catch (e) { /* it starts again from its end */ } me.stop(); });
+    // The address carries a sign-in that lasts minutes, so a sound paused for a while fails on its next request: once,
+    // with a fresh one, from where it was. After that it says so.
+    m.addEventListener('error', function () {
+      if (!m.getAttribute('src')) return;
+      if (retried) { failed = true; me.stop(); return; }
+      retried = true;
+      (cfg.refreshAuth ? Promise.resolve(cfg.refreshAuth()) : Promise.resolve()).then(null, function () { /* the load says so */ }).then(function () {
+        if (!m.getAttribute('src')) return;
+        load(true);
+        if (want) play();
+      });
+    });
+
+    // Seeking: a press seeks there and a drag where it is let go, and either starts it. A finger has to move sideways
+    // before it is a drag, so scrolling the chat over a card moves nothing.
+    var from = null;
+    var partAt = function (e) { var r = wave.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left) / (r.width || 1))); };
+    wave.addEventListener('pointerdown', function (e) {
+      if (e.button || failed) return;
+      from = { x: e.clientX, id: e.pointerId };
+      if (e.pointerType === 'mouse') { scrub = partAt(e); paint(); }
+      try { wave.setPointerCapture(e.pointerId); } catch (err) { /* already gone */ }
+    });
+    wave.addEventListener('pointermove', function (e) {
+      if (!from || e.pointerId !== from.id || (scrub === null && Math.abs(e.clientX - from.x) < 6)) return;
+      scrub = partAt(e); paint();
+    });
+    wave.addEventListener('pointerup', function (e) { if (!from || e.pointerId !== from.id) return; from = null; scrub = null; seek({ part: partAt(e) }); play(); });
+    wave.addEventListener('pointercancel', function () { from = null; scrub = null; paint(); });
+    // The keys only move it: a step that also started it would talk over the next one.
+    wave.addEventListener('keydown', function (e) {
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
+      var d = total(), t = place(), to = null, big = Math.max(SND_STEP, d / 10);
+      if (e.key === 'ArrowRight' || e.key === 'ArrowUp') to = t + SND_STEP;
+      else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') to = t - SND_STEP;
+      else if (e.key === 'PageUp') to = t + big;
+      else if (e.key === 'PageDown') to = t - big;
+      else if (e.key === 'Home') to = 0;
+      else if (e.key === 'End' && d) to = d;
+      else if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); if (want) me.stop(); else play(); return; }
+      if (to === null) return;
+      e.preventDefault();
+      // Just short of the end: at the end itself it would be back at the start.
+      if (!failed) seek({ sec: Math.max(0, d ? Math.min(d - 0.25, to) : to) });
+    });
+
+    // Far from the screen its file is let go, unless it plays: that is being listened to.
+    watchMedia(card, function () { retried = false; }, function () {
+      if (want) { card._wgLoaded = true; return; }
+      if (!m.getAttribute('src')) return;
+      later = null; m.removeAttribute('src');
+      try { m.load(); } catch (e) { /* releases the buffer */ }
+    });
+    state();
+    watchSound(card);
+    return card;
   }
 
   /**
@@ -1837,11 +2004,9 @@
     var n = el('span', 'wg-mfile-n'); n.textContent = it.filename || 'File'; n.title = it.filename || '';
     var sz = el('span', 'wg-mfile-s'); sz.textContent = fmtBytes(it.size) + (it.caption ? ' · ' + it.caption : '');
     meta.appendChild(n); meta.appendChild(sz);
-    var b = el('button', 'wg-btn', IC.download + 'Download');
-    b.type = 'button';
-    b.addEventListener('click', function () {
+    var b = sbtn('Download', '', function () {
       if (cfg.download) cfg.download({ url: it.url, name: it.filename || 'download', size: it.size });
-    });
+    }, 'download');
     card.appendChild(ic); card.appendChild(meta); card.appendChild(b);
     return card;
   }
@@ -1873,6 +2038,7 @@
         fig.appendChild(ec); row.appendChild(fig);
         return;
       }
+      if (it.kind === 'audio') { row.appendChild(soundItem(it)); return; }   // its card has its name and its length
       fig.appendChild(it.kind === 'image' ? imageItem(it, single) : playerItem(it, single));
       var label = it.kind === 'image' ? (it.caption || '') : [it.caption || it.filename || '', it.duration ? fmtDuration(it.duration) : ''].filter(Boolean).join(' · ');
       if (label) { var c = el('figcaption'); c.textContent = label; fig.appendChild(c); }
@@ -2184,6 +2350,14 @@
     return e;
   }
 
+  /** The list could not be read and there is none to show: the red alert with Retry, or that the server has no widgets. */
+  function notLoadedNode() {
+    var e = el('div', 'ds wf-empty');
+    e.style.textAlign = 'start';   // the alert reads from its left, as on every other tab
+    e.appendChild(window.CrundiDS.notLoaded('the widgets', listErr, refresh, { icon: 'grid', name: 'widgets' }));
+    return e;
+  }
+
   function whereWord(w) {
     var where = placeOf(w);
     if (w.state !== 'open') return 'closed';
@@ -2197,7 +2371,7 @@
     var host = p.host;
     host.innerHTML = '';
     if (!widgets.length) {
-      var e = emptyNode('No widgets in this project yet', 'Ask Claude for one in a chat: “make a widget showing…”, or “show me a live widget of this task”.');
+      var e = listErr ? notLoadedNode() : emptyNode('No widgets in this project yet', 'Ask Claude for one in a chat: “make a widget showing…”, or “show me a live widget of this task”.');
       e.classList.add('wf-pick');
       host.appendChild(e);
       return;
@@ -2484,7 +2658,7 @@
         list.forEach(function (ver, i) {
           var r = el('div', 'ds-row');
           r.appendChild(el('span', 'ds-row__name ds-mono', 'v' + esc(ver.version)));
-          var when = el('span', 'ds-row__sub'); when.textContent = new Date(ver.at).toLocaleString(); r.appendChild(when);
+          var when = el('span', 'ds-row__sub'); when.textContent = window.CrundiDS && window.CrundiDS.dateText ? window.CrundiDS.dateText(ver.at) : new Date(ver.at).toLocaleString(); r.appendChild(when);
           if (i === 0) r.appendChild(el('span', 'ds-row__value', 'current'));
           else {
             r.appendChild(sbtn('Restore', '', function () {
@@ -2524,10 +2698,7 @@
     tabState.el = host;
     if (tabState.view) { tabState.view.destroy(); tabState.view = null; }
     host.innerHTML = '';
-    if (listErr && !widgets.length) {
-      host.appendChild(emptyNode('Widgets did not load', listErr, [sbtn('Retry', '', function (b) { b.setAttribute('aria-busy', 'true'); refresh(); }, 'refresh')]));
-      return;
-    }
+    if (listErr && !widgets.length) { host.appendChild(notLoadedNode()); return; }
     if (!project && !widgets.length) { host.appendChild(emptyNode('No global widgets yet', 'Select a project to see its widgets. Any of them can be made global from here, to show in every project.')); return; }
     if (!widgets.length) {
       host.appendChild(emptyNode('No widgets yet', 'Claude builds these when something is better seen than read: progress on a long task, a table from a database, a build board. Ask for one, or let it decide.'));
@@ -2671,7 +2842,7 @@
       // when the project changes: it is a running frame, and whatever it was
       // doing (a timer counting, a sound about to play) would be lost with it.
       Object.keys(chipNodes).forEach(function (id) { var w = byId(id); if (!w || !w.global) dropChip(id); });
-      widgets = widgets.filter(function (w) { return w.global; }); cellSig = null; chipValues = {}; chipTones = {}; closePop(); tabState.selected = ''; tabState.failed = {}; tabState.stripAt = ''; listErr = ''; return refresh(); },
+      widgets = widgets.filter(function (w) { return w.global; }); cellSig = null; chipValues = {}; chipTones = {}; closePop(); tabState.selected = ''; tabState.failed = {}; tabState.stripAt = ''; listErr = null; return refresh(); },
     refresh: refresh,
     list: function () { return widgets.slice(); },
     /** Ids of the widgets that are workbench panes right now. */
@@ -2689,6 +2860,7 @@
     mediaNode: mediaNode,
     toolMedia: toolMedia,
     replyMedia: replyMedia,
+    soundCard: soundCard,
     setChipHost: function (n) { chipEl = n; if (chipEl) chipEl.classList.add('wf-chips'); renderChips(); },
     /** The top bar's chips: how many there are, how many fit (the rest fold, their frames removed), their rows. */
     chipCount: function () { return chipEl ? chipEl.querySelectorAll(':scope > .wf-chip').length : 0; },

@@ -1,27 +1,28 @@
 package mv.obitech.crundi.ui.operations
 
-import mv.obitech.crundi.ui.components.errorText
-
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.PersistableBundle
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,311 +30,249 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import mv.obitech.crundi.api.ApiException
 import mv.obitech.crundi.api.model.Secret
-import mv.obitech.crundi.api.model.SecretRequest
-import mv.obitech.crundi.ui.components.BadgeKind
-import mv.obitech.crundi.ui.components.ButtonKind
-import mv.obitech.crundi.ui.components.CrundiButton
-import mv.obitech.crundi.ui.components.CrundiDialog
-import mv.obitech.crundi.ui.components.CrundiTextField
-import mv.obitech.crundi.ui.components.DialogCard
-import mv.obitech.crundi.ui.components.EmptyState
-import mv.obitech.crundi.ui.components.ErrorState
-import mv.obitech.crundi.ui.components.LoadingState
-import mv.obitech.crundi.ui.components.PanelHeader
-import mv.obitech.crundi.ui.components.SectionHeader
-import mv.obitech.crundi.ui.components.StatusBadge
-import mv.obitech.crundi.ui.icons.CrundiIcon
+import mv.obitech.crundi.ui.chats.ChatDays
+import mv.obitech.crundi.api.ErrorWords
+import mv.obitech.crundi.api.errorOrUnsupported
+import mv.obitech.crundi.ui.ds.DsActItem
+import mv.obitech.crundi.ui.ds.DsActionMenu
+import mv.obitech.crundi.ui.ds.DsAlertLine
+import mv.obitech.crundi.ui.ds.DsAlertTone
+import mv.obitech.crundi.ui.ds.DsButton
+import mv.obitech.crundi.ui.ds.DsButtonVariant
+import mv.obitech.crundi.ui.ds.DsEmpty
+import mv.obitech.crundi.ui.ds.DsIcon
+import mv.obitech.crundi.ui.ds.DsIconButton
+import mv.obitech.crundi.ui.ds.DsListCard
+import mv.obitech.crundi.ui.ds.DsLoading
+import mv.obitech.crundi.ui.ds.DsNoMatch
+import mv.obitech.crundi.ui.ds.DsOutputBox
+import mv.obitech.crundi.ui.ds.DsPage
+import mv.obitech.crundi.ui.ds.DsPageBar
+import mv.obitech.crundi.ui.ds.DsSearch
+import mv.obitech.crundi.ui.ds.DsTag
+import mv.obitech.crundi.ui.ds.dsActs
+import mv.obitech.crundi.ui.ds.dsEdge
+import mv.obitech.crundi.ui.ds.dsPhone
+import mv.obitech.crundi.ui.ds.rememberDsSearch
 import mv.obitech.crundi.ui.shell.LocalAppServices
-import mv.obitech.crundi.ui.theme.CrundiColors
-import mv.obitech.crundi.ui.theme.CrundiType
-import mv.obitech.crundi.ui.theme.Dimens
+import mv.obitech.crundi.ui.theme.DsColors
+import mv.obitech.crundi.ui.theme.DsDimens
+import mv.obitech.crundi.ui.theme.DsTheme
+import mv.obitech.crundi.ui.theme.DsType
 
-/** How long a revealed value stays on screen before it is wiped. */
+/*
+ * The Secrets tab (build spec 7c, 3.11; the web's crundi-secrets.js): first what waits for an answer, then the secrets
+ * kept, each with its eye, Copy and "…". Values are asked for with the lock each time, are on screen for 30 seconds at
+ * most and go with the screen.
+ */
+
+/** How long a shown value stays before it is hidden again. */
 const val REVEAL_MS = 30_000L
+/** The search is offered from this many secrets up. */
+private const val SEARCH_FROM = 8
 
+/** What the tab shows. [secrets] null: not here yet. */
 data class SecretsState(
-    val secrets: Load<List<Secret>> = Load.Loading,
-    val requests: List<SecretRequest> = emptyList(),
-    /** Values shown right now, by secret id. Memory only; wiped on a timer and when the screen goes. */
-    val revealed: Map<String, String> = emptyMap(),
-    val busy: String? = null,
-    val note: Actions.Note? = null,
-)
-
-/** A PIN to ask for: what it unlocks and the words of the dialog. */
-/** [reject]: for a request, the dialog's other button rejects it ("Reject") instead of only closing ("Cancel"). */
-/** [lock]: "pin" (6 digits) or "passphrase". [accepted]: called with the lock once [run] succeeded (the upgrade offer). */
-data class PinAsk(
-    val title: String, val subtitle: String, val submit: String, val reject: (suspend () -> Unit)? = null,
-    val lock: String = "pin", val accepted: ((String) -> Unit)? = null, val run: suspend (String) -> Unit,
+    val secrets: List<Secret>? = null,
+    /** Why they did not load; what is known stays under it. */
+    val error: String? = null,
+    /** Values shown now, by secret id. Memory only. */
+    val shown: Map<String, String> = emptyMap(),
 )
 
 class SecretsEvents(
-    /** Ask for the PIN, then run with it; a wrong PIN keeps the dialog open with the server's words. */
-    val onReveal: (Secret) -> Unit = {},
-    val onHide: (Secret) -> Unit = {},
+    /** Show its value (its lock is asked for), or hide it. */
+    val onEye: (Secret) -> Unit = {},
     val onCopy: (Secret) -> Unit = {},
-    val onDelete: (Secret) -> Unit = {},
-    val onApprove: (SecretRequest) -> Unit = {},
-    val onDeny: (SecretRequest) -> Unit = {},
-    val onAdd: (name: String, description: String, value: String, pin: String) -> Unit = { _, _, _, _ -> },
-    /** Edit it ('secret-edit'): the dialog asks for the current lock. */
     val onEdit: (Secret) -> Unit = {},
-    val onCloseNote: () -> Unit = {},
+    val onDelete: (Secret) -> Unit = {},
+    val onAdd: () -> Unit = {},
     val onRetry: () -> Unit = {},
 )
+
+/** When a secret was made: "today", "yesterday", "12 days ago", then its day ("Fri 13 Nov"); "" when it does not say. */
+fun secretAge(iso: String, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): String {
+    val at = SettingsWhen.ms(iso)
+    if (at <= 0) return ""
+    val days = ChronoUnit.DAYS.between(ChatDays.dayOf(at, zone), ChatDays.dayOf(now, zone))
+    return when {
+        days <= 0 -> "today"
+        days == 1L -> "yesterday"
+        days < 30 -> "$days days ago"
+        else -> ChatDays.label(at, now, zone)
+    }
+}
+
+/** Puts a secret's value on the clipboard, marked so that Android does not show it. */
+internal fun copySecret(ctx: Context, value: String) {
+    val clip = ClipData.newPlainText("", value)
+    clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
+    ctx.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(clip)
+}
 
 @Composable
 fun SecretsRoute() {
     val api = LocalAppServices.current.api
-    val actions = rememberActions()
-    val clip = LocalClipboardManager.current
-    val list = rememberLoad { api.secrets.list() }
-    val liveRequests by api.events.secretRequests.collectAsStateWithLifecycle(initialValue = null)
-    val revealed = remember { mutableStateMapOf<String, String>() }
-    var pin by remember { mutableStateOf<PinAsk?>(null) }
-    var editing by remember { mutableStateOf<Secret?>(null) }
-    var upgrade by remember { mutableStateOf<PendingUpgrade?>(null) }
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val say = rememberToast()
     val shell by LocalAppServices.current.shell.state.collectAsStateWithLifecycle()
     val caps = shell.capabilities
-    // After an old lock was accepted here: offer to set a passphrase ('secret-upgrade').
-    fun offer(id: String, name: String, lock: String, needs: Boolean): ((String) -> Unit)? =
-        if (SecretLocks.offerUpgrade(caps, needs)) { p -> upgrade = PendingUpgrade(id, name, lock, p) } else null
-    // Nothing revealed outlives the screen.
-    DisposableEffect(Unit) { onDispose { revealed.clear() } }
-    LaunchedEffect(revealed.keys.toSet()) { if (revealed.isNotEmpty()) { delay(REVEAL_MS); revealed.clear() } }
+    var s by remember { mutableStateOf(SecretsState()) }
+    var tick by remember { mutableIntStateOf(0) }
+    val reload = { tick++; Unit }
+    LaunchedEffect(tick) {
+        s = try { s.copy(secrets = api.secrets.list().secrets, error = null) }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { s.copy(error = errorOrUnsupported(e)) }
+    }
+    val asks = rememberSecretPrompts(onDone = reload)
+
+    val shown = remember { mutableStateMapOf<String, String>() }
+    for (id in shown.keys) key(id) { LaunchedEffect(Unit) { delay(REVEAL_MS); shown.remove(id) } }
+    // Nothing shown outlives the screen, or the app being in front.
+    DisposableEffect(Unit) { onDispose { shown.clear() } }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { shown.clear() }
+
+    var ask by remember { mutableStateOf<LockAsk?>(null) }
+    var editing by remember { mutableStateOf<Secret?>(null) }
+    var adding by remember { mutableStateOf(false) }
+    var upgrade by remember { mutableStateOf<PendingUpgrade?>(null) }
+    var question by remember { mutableStateOf<SettingsQuestion?>(null) }
+    fun copied(value: String) { copySecret(ctx, value); say("Copied") }
 
     SecretsScreen(
-        SecretsState(
-            secrets = when (val l = list.value) { is Load.Ready -> Load.Ready(l.value.secrets); is Load.Failed -> l; Load.Loading -> Load.Loading },
-            requests = liveRequests ?: list.value.valueOrNull?.requests.orEmpty(),
-            revealed = revealed.toMap(),
-            busy = actions.busy,
-            note = actions.note,
-        ),
+        s.copy(shown = shown.toMap()), asks,
         SecretsEvents(
-            onReveal = { s -> pin = PinAsk("Reveal secret", "Enter the ${SecretLocks.noun(s.lock)} for \"${s.name}\".", "Reveal", lock = s.lock, accepted = offer(s.id, s.name, s.lock, s.needsUpgrade)) { p -> revealed[s.id] = api.secrets.reveal(s.id, p) } },
-            onHide = { s -> revealed.remove(s.id) },
-            onCopy = { s -> revealed[s.id]?.let { clip.setText(AnnotatedString(it)); actions.note = Actions.Note("Copied", false) } },
-            onDelete = { s -> actions.run(s.id, "Deleted", list::reload) { api.secrets.delete(s.id) } },
-            onApprove = { r ->
-                pin = PinAsk("Approve access", "Enter the ${SecretLocks.noun(r.lock)} for \"${r.secretName}\" to release it to Claude.", "Approve", reject = { api.secrets.deny(r.id); list.reload() }, lock = r.lock, accepted = offer(r.secretId, r.secretName, r.lock, r.needsUpgrade)) { p ->
-                    api.secrets.approve(r.id, p); actions.note = Actions.Note("Approved", false); list.reload()
+            onEye = { x -> if (shown.remove(x.id) == null) ask = LockAsk(x, SHOW, "Show") },
+            onCopy = { x -> shown[x.id]?.let(::copied) ?: run { ask = LockAsk(x, "Copy the value", "Copy") } },
+            onEdit = { x -> if (SecretLocks.CAP_EDIT in caps) editing = x else say(ErrorWords.NOT_SUPPORTED) },
+            onDelete = { x ->
+                question = question("Delete ${x.name}?", "Its value cannot be brought back. Chats and factories that use it will no longer find it.", "Delete", danger = true, icon = "trash") {
+                    scope.launch { try { api.secrets.delete(x.id); shown.remove(x.id); reload() } catch (e: Exception) { say(errorOrUnsupported(e)) } }
                 }
             },
-            onDeny = { r -> actions.run(r.id, "Denied", list::reload) { api.secrets.deny(r.id) } },
-            onAdd = { n, d, v, p -> actions.run("add", "Secret saved", list::reload) { api.secrets.add(n, v, p, d) } },
-            onEdit = { s -> editing = s },
-            onCloseNote = actions::clear,
-            onRetry = list::reload,
+            onAdd = { adding = true },
+            onRetry = reload,
         ),
-        passphrase = SecretLocks.CAP_PASSPHRASE in caps,
-        canEdit = SecretLocks.CAP_EDIT in caps,
     )
-    pin?.let { ask -> PinDialog(ask, onDone = { pin = null }) }
-    editing?.let { s -> EditSecretDialog(api, s) { saved -> editing = null; if (saved) { revealed.remove(s.id); actions.note = Actions.Note("Secret saved", false); list.reload() } } }
-    upgrade?.let { up -> UpgradeLockDialog(api, up) { np -> upgrade = null; if (np != null) list.reload() } }
-}
-
-@Composable
-fun SecretsScreen(
-    state: SecretsState, events: SecretsEvents = SecretsEvents(), adding: Boolean = false,
-    /** The server takes passphrases ('secret-passphrase'): new secrets get one. */
-    passphrase: Boolean = false,
-    /** The server can edit a secret ('secret-edit'). */
-    canEdit: Boolean = false,
-) {
-    var add by remember { mutableStateOf(adding) }
-    Column(Modifier.fillMaxSize()) {
-        PanelHeader("Secrets", meta = state.secrets.valueOrNull?.let { "${it.size} stored · values need the ${if (passphrase) "passphrase" else "PIN"}" }) {
-            CrundiButton("Add secret", { add = true }, kind = ButtonKind.Primary, icon = "plus")
+    DsTheme {
+        ask?.let { a ->
+            LockAskDialog(
+                api, a, run = { lock -> val v = api.secrets.reveal(a.secret.id, lock); if (a.title == SHOW) shown[a.secret.id] = v else copied(v) }, onDone = { ask = null },
+                // An old lock was accepted here: offer a new one ('secret-upgrade').
+                onAccepted = { lock -> if (SecretLocks.offerUpgrade(caps, a.secret.needsUpgrade)) upgrade = PendingUpgrade(a.secret.id, a.secret.name, a.secret.lock, lock) },
+            )
         }
-        NoteBanner(state.note, events.onCloseNote)
-        when (val l = state.secrets) {
-            Load.Loading -> LoadingState(text = "Loading secrets")
-            is Load.Failed -> ErrorState(l.message, onRetry = events.onRetry)
-            is Load.Ready -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Dimens.S6)) {
-                if (state.requests.isNotEmpty()) {
-                    item { SectionHeader("Pending access requests") { StatusBadge("${state.requests.size} waiting", BadgeKind.Info) } }
-                    items(state.requests, key = { "r" + it.id }) { r -> RequestCard(r, state.busy == r.id, events) }
-                }
-                item { SectionHeader("Secrets (${l.value.size})") }
-                if (l.value.isEmpty()) item {
-                    EmptyState("lock", "No secrets yet.", body = "Add one, and Claude can use it with your PIN without ever showing it in a chat.", action = "Add secret", onAction = { add = true },
-                        modifier = Modifier.padding(top = Dimens.S6))
-                }
-                items(l.value, key = { it.id }) { s -> SecretRow(s, state.revealed[s.id], state.busy == s.id, events, canEdit) }
-            }
-        }
-    }
-    if (add) CrundiDialog("Add a secret", onDismiss = { add = false }, dismiss = null) {
-        AddSecretForm(onCancel = { add = false }, onSave = { n, d, v, p -> add = false; events.onAdd(n, d, v, p) }, passphrase = passphrase)
+        editing?.let { x -> EditSecretDialog(api, x) { saved -> editing = null; if (saved) { shown.remove(x.id); reload() } } }
+        if (adding) AddSecretDialog(api, SecretLocks.CAP_PASSPHRASE in caps) { added -> adding = false; if (added) reload() }
+        upgrade?.let { up -> UpgradeLockDialog(api, up) { np -> upgrade = null; if (np != null) reload() } }
+        SettingsAsk(question) { question = null }
     }
 }
 
-@Composable
-private fun RequestCard(r: SecretRequest, busy: Boolean, events: SecretsEvents) {
-    Column(
-        Modifier.padding(horizontal = Dimens.ScreenPad, vertical = 5.dp).fillMaxWidth().clip(Dimens.Shape).background(CrundiColors.SkyDim.copy(alpha = 0.10f))
-            .border(Dimens.Hairline, CrundiColors.Sky.copy(alpha = 0.45f), Dimens.Shape).padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            CrundiIcon("lock", size = Dimens.IconSm, tint = CrundiColors.Sky)
-            Text(if (r.kind == "run") "Run a command with ${r.secretName}" else "Release ${r.secretName}", style = CrundiType.Heading, modifier = Modifier.weight(1f))
-        }
-        if (r.project.isNotEmpty()) Text("project: ${r.project}", style = CrundiType.Meta)
-        Text(r.reason.ifEmpty { "Claude requested access" }, style = CrundiType.Body)
-        if (r.kind == "run") {
-            if (r.command.isNotEmpty()) Text(r.command, style = CrundiType.Code.copy(fontSize = 12.sp), modifier = Modifier.fillMaxWidth().clip(Dimens.ShapeSm).background(CrundiColors.BgPrimary).padding(8.dp))
-            Text("The value is bound to \$${r.envName.ifEmpty { "SECRET" }} and never shown to Claude.", style = CrundiType.Small)
-        } else Text("Claude will be able to read this value.", style = CrundiType.Small)
-        Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            CrundiButton("Approve", { events.onApprove(r) }, kind = ButtonKind.Primary, icon = "check", enabled = !busy)
-            CrundiButton("Reject", { events.onDeny(r) }, icon = "x", enabled = !busy)
-        }
-    }
-}
+private const val SHOW = "Show the value"
 
 @Composable
-private fun SecretRow(s: Secret, value: String?, busy: Boolean, events: SecretsEvents, canEdit: Boolean = false) {
-    var confirm by remember { mutableStateOf(false) }
-    Column(
-        Modifier.padding(horizontal = Dimens.ScreenPad, vertical = 5.dp).fillMaxWidth().clip(Dimens.Shape).background(CrundiColors.BgCard)
-            .border(Dimens.Hairline, CrundiColors.Border, Dimens.Shape).padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            CrundiIcon("key", size = Dimens.IconSm, tint = CrundiColors.TextSecondary)
-            Text(s.name, style = CrundiType.Code.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f, fill = !s.needsUpgrade), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            // On an old lock: a 6-digit PIN, or weaker parameters. Edit re-locks it.
-            if (s.needsUpgrade) {
-                StatusBadge(if (SecretLocks.passphrase(s.lock)) "Old lock" else "Old PIN", BadgeKind.Warn)
-                androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
-            }
-            val at = Fmt.iso(s.updatedAt.ifEmpty { s.createdAt })
-            if (at > 0) Text(Fmt.ago(at), style = CrundiType.Meta)
-        }
-        if (s.description.isNotEmpty()) Text(s.description, style = CrundiType.Small)
-        if (value != null) Text(
-            value, style = CrundiType.Code.copy(color = CrundiColors.Green, fontSize = 12.sp),
-            modifier = Modifier.fillMaxWidth().clip(Dimens.ShapeSm).background(CrundiColors.BgPrimary).padding(8.dp),
+fun SecretsScreen(s: SecretsState, asks: SecretPromptUi = SecretPromptUi(emptyList()), ev: SecretsEvents = SecretsEvents(), search: DsSearch = rememberDsSearch(), now: Long = System.currentTimeMillis()) = DsTheme {
+    val list = s.secrets.orEmpty()
+    val found = if (search.text.isEmpty()) list else list.filter { (it.name + " " + it.description).contains(search.text, ignoreCase = true) }
+    Column(Modifier.fillMaxSize().background(DsColors.Bg0)) {
+        DsPageBar(
+            "Secrets", search = search.takeIf { list.size >= SEARCH_FROM || search.query.isNotEmpty() }, searchHint = "Search secrets",
+            actions = { DsButton("Add", ev.onAdd, small = true, icon = "plus", variant = DsButtonVariant.Primary) },
         )
-        @OptIn(ExperimentalLayoutApi::class)
-        FlowRow(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (value == null) CrundiButton("Reveal", { events.onReveal(s) }, icon = "eye", enabled = !busy)
-            else {
-                CrundiButton("Copy", { events.onCopy(s) }, icon = "copy")
-                CrundiButton("Hide", { events.onHide(s) }, icon = "eye-off")
+        DsPage(Modifier.weight(1f)) {
+            if (asks.requests.isNotEmpty()) DsListCard("Waiting for you", Modifier.fillMaxWidth(), count = asks.requests.size.toString(), warn = true) {
+                for (r in asks.requests) key(r.id) { Box(Modifier.dsEdge(top = true)) { SecretRequestCard(r, asks) } }
             }
-            if (canEdit) CrundiButton("Edit", { events.onEdit(s) }, icon = "pencil", enabled = !busy)
-            CrundiButton("Delete", { confirm = true }, kind = ButtonKind.Danger, icon = "trash", enabled = !busy)
-        }
-    }
-    if (confirm) CrundiDialog(
-        "Delete secret \"${s.name}\"?", onDismiss = { confirm = false }, message = "This cannot be undone.",
-        confirm = "Delete secret", danger = true, onConfirm = { confirm = false; events.onDelete(s) },
-    )
-}
-
-@Composable
-fun AddSecretForm(onCancel: () -> Unit, onSave: (String, String, String, String) -> Unit, passphrase: Boolean = false) {
-    var name by remember { mutableStateOf("") }
-    var description by remember { mutableStateOf("") }
-    var value by remember { mutableStateOf("") }
-    var pin by remember { mutableStateOf("") }
-    var pin2 by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        CrundiTextField(name, { name = it }, placeholder = "Name (e.g. AWS Access Key)")
-        CrundiTextField(description, { description = it }, placeholder = "Description: Claude searches names and descriptions", singleLine = false, minLines = 2)
-        CrundiTextField(value, { value = it }, placeholder = "Secret value", mono = true, password = true)
-        if (passphrase) {
-            // A passphrase, typed twice ('secret-passphrase'): the server's rule.
-            NewLockFields(pin, pin2, { pin = it }, { pin2 = it })
-            Text("The passphrase is never stored. If you lose it, this secret can only be deleted and recreated.", style = CrundiType.Small)
-        } else {
-            CrundiTextField(pin, { t -> pin = t.filter(Char::isDigit).take(6) }, placeholder = "6-digit PIN to encrypt this secret", password = true, mono = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
-            Text("The PIN is never stored. If you lose it, this secret can only be deleted and recreated.", style = CrundiType.Small)
-        }
-        error?.let { Text(it, style = CrundiType.Small.copy(color = CrundiColors.Red)) }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End)) {
-            CrundiButton("Cancel", onCancel)
-            CrundiButton("Save secret", {
-                error = when {
-                    name.isBlank() -> "Name is required"
-                    value.isEmpty() -> "Value is required"
-                    passphrase && !SecretLocks.passphraseOk(pin) -> "Passphrase: ${SecretLocks.RULE.lowercase()}"
-                    passphrase && pin != pin2 -> "The two passphrases do not match"
-                    !passphrase && !Regex("^\\d{6}$").matches(pin) -> "PIN must be exactly 6 digits"
-                    else -> null
-                }
-                if (error == null) onSave(name.trim(), description.trim(), value, pin)
-            }, kind = ButtonKind.Primary, icon = "lock", enabled = !passphrase || (name.isNotBlank() && value.isNotEmpty() && SecretLocks.newLockReady(pin, pin2)))
-        }
-    }
-}
-
-/** The PIN dialog body: six digits, the action, and the server's words when it says no. */
-@Composable
-fun PinCard(ask: PinAsk, pin: String, onPin: (String) -> Unit, error: String?, working: Boolean, onSubmit: () -> Unit, onCancel: () -> Unit, modifier: Modifier = Modifier, extra: (@Composable () -> Unit)? = null) {
-    DialogCard(
-        ask.title, modifier, message = ask.subtitle,
-        confirm = if (working) "${ask.submit}…" else ask.submit, onConfirm = { if (!working) onSubmit() }, onDismiss = onCancel,
-        dismiss = if (ask.reject != null) "Reject" else "Cancel",
-    ) {
-        LockField(pin, onPin, ask.lock, placeholder = if (SecretLocks.passphrase(ask.lock)) "Passphrase" else "6-digit PIN", icon = "lock", onDone = onSubmit)
-        // Six dots that fill as digits are typed: the length at a glance (a PIN only).
-        if (!SecretLocks.passphrase(ask.lock)) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)) {
-            repeat(6) { i ->
-                androidx.compose.foundation.layout.Box(
-                    Modifier.padding(top = 2.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                        .background(if (i < pin.length) CrundiColors.AccentHover else CrundiColors.BgTertiary)
-                        .border(Dimens.Hairline, CrundiColors.Border, androidx.compose.foundation.shape.CircleShape)
-                        .padding(5.dp),
+            when {
+                s.error != null && s.secrets == null -> NotLoaded("the secrets", s.error, "key", ev.onRetry, fill = false)
+                s.error != null -> DsAlertLine(DsAlertTone.Bad, "Could not refresh the secrets: ${s.error}", Modifier.fillMaxWidth(), actionLabel = "Retry", onAction = ev.onRetry)
+                s.secrets == null -> DsLoading()
+                list.isEmpty() -> DsEmpty(
+                    "No secrets yet", icon = "key", body = "A key or a password kept here is sealed with your passphrase. Claude has to ask before it uses one.", fill = false,
+                    actions = { DsButton("Add", ev.onAdd, variant = DsButtonVariant.Primary, icon = "plus") },
                 )
+                found.isEmpty() -> DsNoMatch(search.text, fill = false)
+            }
+            if (found.isNotEmpty()) DsListCard(null, Modifier.fillMaxWidth()) {
+                for (x in found) key(x.id) { SecretRow(x, s.shown[x.id], ev, now) }
             }
         }
-        if (error != null) Text(error, style = CrundiType.Small.copy(color = CrundiColors.Red))
-        extra?.invoke()
     }
 }
 
+/** A secret's row's own sizes (the web's sec-row). */
+private object SecretRowDims {
+    val Icon = 14.dp
+    val MinH = 36.dp
+    /** Where a value starts under its row: under the name, and on the phone nearly the row's own width. */
+    val ValueStart = 26.dp
+}
+
+/**
+ * One secret: its name in mono, "Old PIN" or "Old lock" when it wants a new one, what it is for and when it was made
+ * (on the phone under it); the eye, Copy and "…". A shown value stands under it. Held: everything it does, as a menu.
+ */
 @Composable
-private fun PinDialog(ask: PinAsk, onDone: () -> Unit) {
-    var pin by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    var working by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    fun submit() {
-        if (!SecretLocks.lockOk(ask.lock, pin)) { error = SecretLocks.askText(ask.lock); return }
-        working = true
-        scope.launch {
-            try { val p = pin; ask.run(p); pin = ""; onDone(); ask.accepted?.invoke(p) } catch (e: ApiException) { error = errorText(e); pin = "" } finally { working = false }
+private fun SecretRow(x: Secret, value: String?, ev: SecretsEvents, now: Long) {
+    val phone = dsPhone()
+    var more by remember { mutableStateOf(false) }
+    var held by remember { mutableStateOf(false) }
+    val age = remember(x.createdAt, now) { secretAge(x.createdAt, now) }
+    val own = listOf(DsActItem("Edit", "pencil") { ev.onEdit(x) }, DsActItem("Delete", "trash", danger = true) { ev.onDelete(x) })
+    Column(
+        Modifier.fillMaxWidth().dsEdge(top = true)
+            .pointerInput(Unit) { detectTapGestures(onLongPress = { held = true }) }
+            .semantics { onLongClick("Menu") { held = true; true } }
+            .padding(start = DsDimens.S3, end = DsDimens.S2, top = DsDimens.S2, bottom = DsDimens.S2),
+    ) {
+        Row(Modifier.fillMaxWidth().heightIn(min = SecretRowDims.MinH), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S3)) {
+            DsIcon("key", size = SecretRowDims.Icon, tint = DsColors.T3)
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
+                    Text(x.name, style = (if (phone) DsType.SheetRow2 else DsType.Label).copy(fontFamily = DsType.Mono), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    if (x.needsUpgrade) DsTag(if (SecretLocks.passphrase(x.lock)) "Old lock" else "Old PIN")
+                }
+                if (x.description.isNotEmpty()) Text(x.description, style = DsType.Desc)
+                if (phone && age.isNotEmpty()) Text(age, style = DsType.Meta)
+            }
+            if (!phone && age.isNotEmpty()) Text(age, style = DsType.Meta, maxLines = 1, softWrap = false)
+            Row(horizontalArrangement = Arrangement.spacedBy(if (phone) 0.dp else DsDimens.S1)) {
+                val at = if (phone) Modifier.size(DsDimens.Touch) else Modifier
+                DsIconButton(if (value != null) "eye-off" else "eye", (if (value != null) "Hide" else "Show") + " the value of " + x.name, { ev.onEye(x) }, at, row = true)
+                DsIconButton("copy", "Copy the value of " + x.name, { ev.onCopy(x) }, at, row = true)
+                Box {
+                    DsIconButton("more", "More for " + x.name, { more = true }, at, row = true, open = more)
+                    DsActionMenu(more, { more = false }, dsActs(own), title = x.name, alignEnd = true)
+                }
+            }
         }
-    }
-    androidx.compose.ui.window.Dialog(onDismissRequest = { pin = ""; onDone() }) {
-        PinCard(ask, pin, { pin = it; error = null }, error, working, ::submit, {
-            pin = ""
-            // A request's Reject refuses it; anything else just closes.
-            // Not this dialog's scope: it goes as soon as onDone() closes it.
-            ask.reject?.let { r -> kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch { runCatching { r() } } }
-            onDone()
-        }, Modifier.padding(16.dp))
+        if (value != null) DsOutputBox(
+            value, Modifier.padding(start = if (phone) DsDimens.S1 else SecretRowDims.ValueStart, end = DsDimens.S1, top = DsDimens.S2, bottom = DsDimens.S1).semantics { contentDescription = "The value of " + x.name },
+            follow = false, copy = false,
+        )
+        DsActionMenu(
+            held, { held = false },
+            dsActs(listOf(DsActItem(if (value != null) "Hide the value" else SHOW, if (value != null) "eye-off" else "eye") { ev.onEye(x) }, DsActItem("Copy the value", "copy") { ev.onCopy(x) }), own),
+            title = x.name,
+        )
     }
 }

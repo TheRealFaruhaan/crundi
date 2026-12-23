@@ -14,11 +14,12 @@ import mv.obitech.crundi.ui.shell.AppServices
 import mv.obitech.crundi.ui.shell.Host
 import mv.obitech.crundi.ui.shell.LocalAppServices
 import mv.obitech.crundi.ui.shell.LocalHost
-import mv.obitech.crundi.ui.theme.CrundiColors
 import mv.obitech.crundi.ui.theme.CrundiTheme
+import mv.obitech.crundi.ui.theme.DsColors
 import org.junit.After
 import org.junit.Before
 import org.junit.runner.RunWith
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -62,12 +63,16 @@ abstract class ScreenshotTest {
         captureRoboImage(filePath = "build/outputs/screens/$name.png") { Frame(services, host, content) }
     }
 
+    /** A phone 390 wide, or a wide window of 1280; [tall]: high enough for the whole page. Higher than wide is "port", or the two are swapped. */
+    protected fun onPhone(tall: Int = 844) = RuntimeEnvironment.setQualifiers("+w390dp-h${tall}dp-port-420dpi")
+    protected fun onWide(tall: Int = 800) = RuntimeEnvironment.setQualifiers("+w1280dp-h${tall}dp-${if (tall > 1280) "port" else "land"}-mdpi")
+
     /** What every picture is drawn in: the Crundi theme, test services, inspection mode, full screen on the page colour. */
     @Composable
     protected fun Frame(services: AppServices, host: Host, content: @Composable () -> Unit) {
         CrundiTheme {
             CompositionLocalProvider(LocalAppServices provides services, LocalHost provides host, LocalInspectionMode provides true, mv.obitech.crundi.ui.workbench.LocalWorkbenchStore provides mv.obitech.crundi.ui.workbench.WorkbenchStore.memory()) {
-                Box(Modifier.fillMaxSize().background(CrundiColors.BgPrimary)) { content() }
+                Box(Modifier.fillMaxSize().background(DsColors.Bg0)) { content() }
             }
         }
     }

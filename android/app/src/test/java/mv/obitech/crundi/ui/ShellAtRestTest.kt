@@ -8,7 +8,7 @@ import org.junit.Test
 /**
  * Nothing drawn while idle (rule 2) in the phase 2 shell's own code: the top bars, rail, tabs, bottom bar,
  * sheets and the jump list run no endless animation and no loop, and never read the clock to draw. The meters
- * are worked out at a usage sample's arrival (LiveShellSource), the mark is still (MarkMotion.Still), the inbox
+ * are worked out at a usage sample's arrival (LiveShellSource), the mark is a still picture (RobotHead), the inbox
  * flash and the reconnect line wait once and stop.
  *
  * A source check, as DsShellAtRestTest is: under the Compose test rule an endless animation is paused by the rule
@@ -32,8 +32,9 @@ class ShellAtRestTest {
     @Test
     fun theMarkIsStillAndTheTopBarHasNoTicker() {
         val s = shell.getValue("ui/shell/Shell.kt")
-        assertTrue("the top bar's mark is drawn still", s.hasCode("motion = MarkMotion.Still"))
-        assertTrue(read("ui/shell/RobotMark.kt").hasCode("still || motion == MarkMotion.Still"))
+        assertTrue("the top bar has the mark", s.hasCode("RobotHead("))
+        // It has no motion at all, so nothing can set it moving on another screen either.
+        assertFalse("the mark is drawn still", read("ui/shell/RobotMark.kt").contains("animation"))
         // Today's "2m ago" badge redrew on a clock; the meters now say when the sample is from in their sentence.
         assertFalse(s.contains("fmtAgo(u.fetchedAt)"))
         // The meters' pace is worked out at the sample's arrival.

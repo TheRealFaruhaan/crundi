@@ -66,6 +66,8 @@ data class Service(
     val tunnelStatus: String? = null,
     val tunnelUrl: String? = null,
     val createdBy: String = "",
+    /** The collaborator who added it, by name; empty from an older server, or once they have no access. */
+    val createdByName: String = "",
     val byCollaborator: Boolean = false,
     val mine: Boolean = false,
 ) {
@@ -77,8 +79,17 @@ data class Service(
 /** An unfinished factory run, for badges (state.factoryRuns). */
 @Serializable data class FactoryRunBrief(val id: String, val project: String = "", val status: String = "", val waitingOn: String = "", val factoryName: String = "", val managerChatId: String = "")
 
-/** A collaborator's own view (state.collab), only for a collaborator's login. */
-@Serializable data class CollabInfo(val name: String = "", val projects: List<String> = emptyList(), val expiresAt: Long = 0, val usage: JsonObject? = null)
+/** A collaborator's own view (state.collab), only for a collaborator's login. [expiresAt]: the soonest of their [invitations]. */
+@Serializable data class CollabInfo(
+    val name: String = "", val projects: List<String> = emptyList(), val expiresAt: Long = 0,
+    val invitations: List<CollabAccess> = emptyList(), val usage: CollabUsage? = null,
+)
+
+/** One of a collaborator's own invitations: when it began and ends (epoch ms, null when the server does not say). */
+@Serializable data class CollabAccess(val createdAt: Long? = null, val expiresAt: Long? = null)
+
+/** A collaborator's own tokens against their own limit (0 = none). */
+@Serializable data class CollabUsage(val used: Long = 0, val limit: Long = 0)
 
 /**
  * The whole workbench as the server pushes it (SSE `state`, GET /api/state):

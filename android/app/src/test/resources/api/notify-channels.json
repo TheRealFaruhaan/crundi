@@ -4,7 +4,7 @@
   {
    "id": "inbox",
    "label": "Crundi inbox",
-   "describe": "Always on. Messages, pictures, files, questions and reports for you are kept here first, in the envelope at the bottom of the projects list.",
+   "describe": "Always on. Messages, pictures, files, questions and reports for you are kept here first.",
    "available": true,
    "unavailableReason": "",
    "enabled": true,

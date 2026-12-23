@@ -1,5 +1,6 @@
 package mv.obitech.crundi.ui.planning
 
+import mv.obitech.crundi.ui.ds.dsCouldNotLoad
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -84,7 +85,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import mv.obitech.crundi.api.model.KanbanBoard
 import mv.obitech.crundi.api.model.KanbanEvent
@@ -93,6 +93,11 @@ import mv.obitech.crundi.api.model.KanbanTask
 import mv.obitech.crundi.api.model.KanbanTodo
 import mv.obitech.crundi.api.model.MediaItem
 import mv.obitech.crundi.api.rememberServerImage
+import mv.obitech.crundi.ui.ds.DsFailed
+import mv.obitech.crundi.ui.ds.DsFoot
+import mv.obitech.crundi.ui.ds.DsFormLeave
+import mv.obitech.crundi.ui.ds.DsLeave
+import mv.obitech.crundi.ui.ds.dsFormCancel
 import mv.obitech.crundi.ui.ds.DsBottomSheet
 import mv.obitech.crundi.ui.ds.DsButton
 import mv.obitech.crundi.ui.ds.DsButtonVariant
@@ -508,7 +513,8 @@ fun KanbanScreen(
         Box(Modifier.fillMaxWidth().weight(1f)) {
             when (board) {
                 is Load.Loading -> KanbanState("Loading the board")
-                is Load.Failed -> KanbanState("Could not load the board: " + board.message.trim().trimEnd('.'), cb.onRetry)
+                // The red alert with Retry, as every other tab's failed load (UAT 7c, part 4 line 6).
+                is Load.Failed -> DsFailed(dsCouldNotLoad("the board", board.message), cb.onRetry)
                 is Load.Ready -> when (view) {
                     KanbanView.Board -> if (shownLayout == KanbanLayout.List) KanbanListView(ctx) else KanbanBoardView(ctx)
                     KanbanView.Trash -> KanbanTrash(board.value, ui, cb)
@@ -534,7 +540,7 @@ fun KanbanScreen(
         is KanbanPopup.TodoMenu -> if (phone) DsBottomSheet({ popup = null }, title = p.todo.text) { KanbanTodoSheetRows(ctx, p.task, p.todo) }
         // Attachments hang from their paperclip (DsPopover is a sheet on the phone); Media from its button.
         is KanbanPopup.Attachments -> {}
-        KanbanPopup.Media -> if (phone) DsBottomSheet({ popup = null }, title = "Kanban media", form = true) { KanbanMediaBody(media.items, cb) { popup = null } }
+        KanbanPopup.Media -> if (phone) DsBottomSheet({ popup = null }, title = "Kanban media", form = true, dialog = true) { KanbanMediaBody(media.items, cb) { popup = null } }
     }
 }
 
@@ -756,7 +762,7 @@ private fun KanbanBoardView(c: KanbanCtx) {
                 val w = ((maxWidth - gap * (groups.size - 1)) / groups.size.coerceAtLeast(1)).coerceIn(DsKanbanDimens.ColMin, DsKanbanDimens.ColMax)
                 Row(Modifier.fillMaxSize().horizontalScroll(scroll).testTag("kanban-board"), horizontalArrangement = Arrangement.spacedBy(gap)) {
                     for (g in groups) Column(Modifier.width(w).fillMaxHeight()) {
-                        ColumnHead(g, divider = false, strong = true)
+                        ColumnHead(g, strong = true)
                         ColumnBody(c, g, drag, target, inPane, Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()))
                     }
                 }
@@ -773,8 +779,8 @@ private fun KanbanCtx.copyQuiet() = KanbanCtx(board, media, KanbanUi(), KanbanCa
  * the plain section head; --warn for Other; folding when the columns stack.
  */
 @Composable
-private fun ColumnHead(g: KanbanGroup, onToggle: (() -> Unit)? = null, folded: Boolean = false, divider: Boolean = true, strong: Boolean = false) {
-    DsSectionHead(g.label, count = g.tasks.size.toString(), folded = folded, onToggle = onToggle, warn = g.other, divider = divider, strong = strong)
+private fun ColumnHead(g: KanbanGroup, onToggle: (() -> Unit)? = null, folded: Boolean = false, strong: Boolean = false) {
+    DsSectionHead(g.label, count = g.tasks.size.toString(), folded = folded, onToggle = onToggle, warn = g.other, strong = strong)
 }
 
 @Composable
@@ -945,7 +951,7 @@ private fun KanbanMetaRow(
 fun RunLine(run: KanbanRun, onOpen: (() -> Unit)?, modifier: Modifier = Modifier) {
     Row(
         modifier.height(DsDimens.HPill).then(if (onOpen != null) Modifier.dsPressRow(onOpen) else Modifier).padding(horizontal = DsDimens.S1).testTag("kanban-run"),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S15),
     ) {
         DsStatusDot(kanbanRunDot(run))
         Text(
@@ -1206,6 +1212,8 @@ fun ColumnScope.KanbanTaskForm(
     var picking by remember { mutableStateOf(false) }
     val options = (if (status !in statuses) listOf(status) else emptyList()) + statuses
     val label = { x: String -> if (x !in statuses) "Other ($x)" else kanbanTitle(x) }
+    // Three fields: with all three changed, closing asks first (ruling 34), as the web's CrundiDS.form.
+    DsFormLeave(DsLeave.of(false, initialTitle to t, status to s, initialDescription to d))
     Column(Modifier.fillMaxWidth().padding(DsDimens.S2), verticalArrangement = Arrangement.spacedBy(DsDimens.S3)) {
         Column {
             DsFieldLabel("Title")
@@ -1242,10 +1250,10 @@ fun ColumnScope.KanbanTextForm(label: String, initial: String, confirm: String, 
 /** Cancel and the confirm button at the end (sharing the width on the phone). */
 @Composable
 private fun FormActions(confirm: String, enabled: Boolean, onCancel: () -> Unit, onConfirm: () -> Unit) {
-    val phone = dsPhone()
-    Row(Modifier.fillMaxWidth().padding(top = DsDimens.S1), horizontalArrangement = Arrangement.spacedBy(DsDimens.S2, Alignment.End)) {
-        DsButton("Cancel", onCancel, small = true, modifier = if (phone) Modifier.weight(1f) else Modifier)
-        DsButton(confirm, onConfirm, variant = DsButtonVariant.Primary, small = true, enabled = enabled, modifier = if (phone) Modifier.weight(1f) else Modifier)
+    val cancel = dsFormCancel(onCancel)
+    DsFoot { tall ->
+        DsButton("Cancel", cancel, tall)
+        DsButton(confirm, onConfirm, tall, variant = DsButtonVariant.Primary, enabled = enabled)
     }
 }
 
@@ -1295,13 +1303,13 @@ private fun KanbanHistory(history: List<KanbanEvent>) {
         for (e in history.sortedByDescending { it.ts }) key(e.id) {
             Row(
                 Modifier.fillMaxWidth().drawBehind { drawLine(DsColors.Line, Offset(0f, size.height), Offset(size.width, size.height), DsDimens.Hairline.toPx()) }
-                    .padding(horizontal = DsDimens.S1, vertical = 6.dp),
+                    .padding(horizontal = DsDimens.S1, vertical = DsDimens.S15),
                 horizontalArrangement = Arrangement.spacedBy(DsDimens.S3),
             ) {
                 Text(
                     parseInstant(e.ts)?.let { kanbanWhen(it.toEpochMilli()) } ?: "",
                     style = DsType.Meta.merge(DsType.Figures).copy(fontFamily = DsType.Mono), maxLines = 1,
-                    modifier = Modifier.widthIn(min = DsKanbanDimens.HistTime).padding(top = 1.dp),
+                    modifier = Modifier.widthIn(min = DsKanbanDimens.HistTime).padding(top = DsDimens.Hairline),
                 )
                 Text(e.message, style = DsType.Label.copy(fontWeight = FontWeight.Normal), modifier = Modifier.weight(1f))
             }
@@ -1310,4 +1318,4 @@ private fun KanbanHistory(history: List<KanbanEvent>) {
 }
 
 /** A 1 px dashed outline, as the desktop's "add" slots (other screens use it too): the design system's dsDashed. */
-fun Modifier.dashedBorder(color: Color, radius: Dp, width: Dp = 1.dp, dash: Float = 6f) = dsDashed(color, radius, width, dash)
+fun Modifier.dashedBorder(color: Color, radius: Dp, width: Dp = DsDimens.Hairline, dash: Float = 6f) = dsDashed(color, radius, width, dash)

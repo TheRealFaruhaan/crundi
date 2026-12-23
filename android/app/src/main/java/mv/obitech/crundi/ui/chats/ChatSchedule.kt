@@ -20,15 +20,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 import mv.obitech.crundi.api.model.ChatScheduleItem
 import mv.obitech.crundi.ui.ds.DsIcon
 import mv.obitech.crundi.ui.ds.DsIconButton
 import mv.obitech.crundi.ui.ds.DsPopover
+import mv.obitech.crundi.ui.operations.Fmt
 import mv.obitech.crundi.ui.planning.dashedBorder
 import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.theme.DsDimens
@@ -71,6 +74,19 @@ enum class SendLaterChoice { InAnHour, Tonight, TomorrowMorning, Pick, TurnEnd, 
 
 /** Send later's times and what makes a choice unavailable (3.5), from [now] in [zone]. */
 object SendLater {
+    /** How far ahead the picker starts. */
+    const val SOON = 30 * 60_000L
+
+    /** What the picker starts at: [SOON] ahead, up to the next five minutes, as "2026-12-24T09:05". */
+    fun soon(now: Long, zone: ZoneId = ZoneId.systemDefault()): String {
+        val t = ZonedDateTime.ofInstant(Instant.ofEpochMilli(now + SOON), zone).truncatedTo(ChronoUnit.MINUTES)
+        return t.plusMinutes(((5 - t.minute % 5) % 5).toLong()).toLocalDateTime().format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm"))
+    }
+
+    /** The moment picked, or null when it has passed (the minute it is now still counts). */
+    fun picked(value: String, now: Long, zone: ZoneId = ZoneId.systemDefault()): Long? =
+        LocalDateTime.parse(value).atZone(zone).toInstant().toEpochMilli().takeIf { it >= now - 60_000 }
+
     private val HM = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
 
     /** When a timed choice sends, epoch ms; null for the others. */
@@ -105,7 +121,7 @@ object SendLater {
         SendLaterChoice.LimitReset -> "When the usage limit resets"
     }
 
-    /** When a scheduled message goes, for its row: "16:42" today, "Tomorrow 09:00", "Mon 14 Dec 09:00", or the trigger in words. */
+    /** When a scheduled message goes, for its row: "16:42" today, "Tomorrow 09:00", "14 Dec, 09:00" (the web's dateText), or the trigger in words. */
     fun whenWords(it: ChatScheduleItem, now: Long, zone: ZoneId = ZoneId.systemDefault()): String = when (it.trigger.type) {
         "turn-end" -> "when this turn ends"
         "limit-reset" -> "when the limit resets"
@@ -117,7 +133,7 @@ object SendLater {
                 when (t.toLocalDate()) {
                     today -> HM.format(t)
                     today.plusDays(1) -> "Tomorrow " + HM.format(t)
-                    else -> DateTimeFormatter.ofPattern(if (t.year == today.year) "EEE d MMM HH:mm" else "d MMM yyyy HH:mm", Locale.ENGLISH).format(t)
+                    else -> Fmt.date(ms, now, zone)
                 }
             }
         }

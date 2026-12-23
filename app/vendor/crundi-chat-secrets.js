@@ -7,8 +7,11 @@
  *   - a popover (open(sid, { trigger })): what is pre-authorised for this chat (names and
  *     when each runs out, never a value or a PIN), revoke one or all, and
  *     pre-authorise more: pick secrets, a duration, type each PIN once;
- *   - the "Allow for this chat" choice under a PIN prompt (allowRow()),
- *     whose answer goes with the approval as allowForChat.
+ *   - the cards of what Claude asks for (requests()): who, what for, the command,
+ *     the PIN or passphrase, "Allow for this chat", Reject and Allow. The same card
+ *     floats over the workbench, stands in the Secrets tab and over the compact chat.
+ *
+ * Styles: src/design-system/chat-log.css (cc-sec, cc-req, cc-dots).
  *
  * The server keeps the PINs in memory only (src/chat-secrets.js). A
  * pre-authorised secret is used by that chat's secret_run without asking;
@@ -41,7 +44,6 @@
     if (o.apiFetch) host.apiFetch = o.apiFetch;
     if (o.toast) host.toast = o.toast;
     if (SL()) SL().configure(o);
-    injectCss();
   }
   // How a lock is typed (6-digit PIN or passphrase) and the upgrade prompt:
   // crundi-secret-lock.js, loaded first. Without it, PINs as before.
@@ -123,26 +125,123 @@
    * Returns the element. The approval then sends allowForChat(state).
    */
   function allowRow(state, onChange) {
-    var row = document.createElement('div'); row.className = 'cc-sec-allow';
-    var lab = document.createElement('label');
-    var box = document.createElement('input'); box.type = 'checkbox'; box.checked = !!state.on;
+    var DS = window.CrundiDS, row = el('div', 'cc-sec-allow');
+    var lab = el('label', 'ds-check');
+    var box = document.createElement('input'); box.type = 'checkbox'; box.className = 'ds-check__input'; box.checked = !!state.on;
     lab.appendChild(box);
-    var txt = document.createElement('span'); txt.textContent = 'Allow for this chat'; lab.appendChild(txt);
+    var tick = el('span', 'ds-check__box'); tick.innerHTML = ic('check'); lab.appendChild(tick);
+    lab.appendChild(el('span', 'ds-check__t', 'Allow for this chat'));
     row.appendChild(lab);
-    var sel = document.createElement('select'); sel.setAttribute('aria-label', 'For how long');
-    PRESETS.forEach(function (p) { var o = document.createElement('option'); o.value = p.key; o.textContent = p.label; sel.appendChild(o); });
-    sel.value = state.duration || '1h';
-    sel.disabled = !state.on;
+    var sel = DS.select({ label: 'For how long', size: 28, value: state.duration || '1h', disabled: !state.on, options: PRESETS.map(function (p) { return [p.key, p.label]; }) });
     row.appendChild(sel);
-    var hint = document.createElement('div'); hint.className = 'cc-sec-hint';
-    hint.textContent = 'This chat may then run commands with this secret without asking, until then. Its value is never shown.';
-    hint.style.display = state.on ? '' : 'none';
+    var hint = el('div', 'cc-sec-hint', 'It may then run commands with this secret without asking. The value is never shown.');
+    hint.hidden = !state.on;
     row.appendChild(hint);
-    box.onchange = function () { state.on = box.checked; sel.disabled = !box.checked; hint.style.display = box.checked ? '' : 'none'; if (onChange) onChange(state); };
-    sel.onchange = function () { state.duration = sel.value; if (onChange) onChange(state); };
+    box.onchange = function () { state.on = box.checked; sel.disabled = !box.checked; hint.hidden = !box.checked; if (onChange) onChange(state); };
+    sel.addEventListener('change', function () { state.duration = sel.value; if (onChange) onChange(state); });
     return row;
   }
   function allowForChat(state) { return state && state.on ? { duration: state.duration || '1h' } : null; }
+
+  // ─── What Claude asks for: the request cards ───
+  //
+  //   requests(root, { who(r) -> words, canAllow(r) -> bool, post(body) -> Promise, onDone() }) -> { set(list), clear() }
+  //
+  // The same card floats over the workbench, stands in the Secrets tab and over the compact chat. One card is ready to
+  // be answered: its lock field is open, so typing the PIN and Enter is the answer. The first one is, by itself and
+  // without taking the keyboard; Allow on another moves it there. set() again changes only what differs, so digits half
+  // typed, the focus and the scroll of a long command stay.
+  function requests(root, o) {
+    var cards = {}, armed = '', byHand = false, list = [];
+    function post1(body) { return (o.post || function (b) { return SL() ? SL().post(b) : Promise.resolve({ ok: false, error: 'Not ready' }); })(body).catch(function (e) { return { ok: false, error: e.message }; }); }
+    function arm(id, hand) {
+      if (armed === id) return;
+      armed = id; byHand = !!hand;
+      Object.keys(cards).forEach(function (k) { cards[k].arm(k === id); });
+    }
+    function make(r) {
+      var run = r.kind === 'run', DS = window.CrundiDS, lock = SL() ? SL().kindOf(r) : 'pin', allow = { on: false, duration: '1h' };
+      var card = el('section', 'cc-req'); card.setAttribute('aria-label', 'A secret Claude asks for: ' + r.secretName);
+      var head = el('div', 'cc-req__h'); head.innerHTML = ic('key');
+      var ht = el('span', '', run ? 'Run a command with ' : 'Read '); ht.appendChild(el('b', 'ds-mono', r.secretName)); head.appendChild(ht); card.appendChild(head);
+      var who = el('div', 'cc-req__who'); card.appendChild(who);
+      if (r.reason) card.appendChild(el('div', 'cc-req__why', r.reason));
+      if (run) {
+        card.appendChild(DS.pre({ text: r.command, label: 'The command', copy: false }));
+        card.appendChild(el('div', 'cc-req__note', 'It has the value as $' + (r.envName || 'SECRET') + '. Claude does not see it.'));
+      } else card.appendChild(el('div', 'cc-req__note cc-req__note--warn', 'Claude will be able to read this value.'));
+      var foot = el('div', 'cc-req__f'), field = null, extra = null, err = el('div', 'cc-req__e'); err.setAttribute('role', 'alert'); err.hidden = true;
+      var no = btn('ds-btn', 'Reject'), yes = btn('ds-btn ds-btn--primary', 'Allow');
+      foot.appendChild(no); foot.appendChild(yes); card.appendChild(foot); card.appendChild(err);
+      function say(t) { err.textContent = t || ''; err.hidden = !t; if (field) field.classList.toggle('is-invalid', !!t); }
+      function busy(on) { yes.disabled = no.disabled = on; if (field) field.input.disabled = on; }
+      function send() {
+        if (!field) { arm(r.id, true); return; }
+        var v = field.input.value;
+        if (!lockOk({ lock: lock }, v)) { say(SL() ? SL().askText(lock) : 'Enter a 6-digit PIN'); field.input.focus(); return; }
+        var forChat = extra && allowForChat(allow);
+        say(''); busy(true);
+        post1(Object.assign({ action: 'approve', reqId: r.id, pin: v }, forChat ? { allowForChat: forChat } : {})).then(function (d) {
+          busy(false);
+          // A wrong lock leaves the request waiting, so the card stays and says why.
+          if (!d || !d.ok) { say((d && d.error) || 'Wrong PIN'); if (field) { field.input.focus(); field.input.select(); } return; }
+          drop(r.id);
+          host.toast(forChat && d.preauthorised ? 'Allowed, and for this chat from now on' : 'Allowed', 'success');
+          if (SL() && (d.needsUpgrade || r.needsUpgrade)) SL().upgrade({ id: r.secretId, name: r.secretName, lock: r.lock, pin: v, onUpdated: o.onDone });
+          if (o.onDone) o.onDone();
+        });
+      }
+      yes.onclick = send;
+      no.onclick = function () {
+        busy(true);
+        post1({ action: 'deny', reqId: r.id }).then(function (d) {
+          busy(false);
+          if (!d || !d.ok) { say((d && d.error) || 'Could not reject it'); return; }
+          drop(r.id); host.toast('Rejected', 'success'); if (o.onDone) o.onDone();
+        });
+      };
+      return {
+        el: card,
+        // Who asks can become known later (the chat's own title), and whether it may be allowed for the chat.
+        draw: function (q) {
+          var w = o.who ? o.who(q) : q.project ? 'Project ' + q.project : '';
+          if (who.textContent !== w) who.textContent = w;
+          who.hidden = !w;
+          var can = !!field && !!(o.canAllow && o.canAllow(q));
+          if (can && !extra) { extra = allowRow(allow); card.insertBefore(extra, foot); }
+          if (!can && extra) { extra.remove(); extra = null; }
+        },
+        arm: function (on) {
+          if (on === !!field) return;
+          if (!on) { field.remove(); field = null; if (extra) { extra.remove(); extra = null; } say(''); return; }
+          field = DS.field(Object.assign(SL() ? SL().lockField(lock) : { kind: 'secret', numeric: true, max: 6 }, { label: lock === 'passphrase' ? 'Passphrase' : '6-digit PIN', placeholder: lock === 'passphrase' ? 'Passphrase' : 'PIN' }));
+          foot.insertBefore(field, foot.firstChild);
+          field.input.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); send(); }
+            if (e.key === 'Escape') { e.stopPropagation(); say(''); field.input.blur(); }     // the request stays waiting
+          });
+          field.input.addEventListener('input', function () { if (!err.hidden) say(''); });
+          this.draw(r);
+          if (byHand) field.input.focus();
+        },
+      };
+    }
+    function drop(id) { set(list.filter(function (x) { return x.id !== id; })); }
+    function set(next) {
+      list = next || [];
+      var keep = {};
+      list.forEach(function (r) { keep[r.id] = true; });
+      Object.keys(cards).forEach(function (k) { if (!keep[k]) { cards[k].el.remove(); delete cards[k]; } });
+      if (!keep[armed]) armed = '';
+      list.forEach(function (r, i) {
+        var c = cards[r.id] || (cards[r.id] = make(r));
+        if (root.children[i] !== c.el) root.insertBefore(c.el, root.children[i] || null);
+      });
+      if (!armed && list.length) arm(list[0].id, false);
+      list.forEach(function (r) { cards[r.id].draw(r); });
+    }
+    return { set: set, clear: function () { set([]); } };
+  }
 
   // ─── The popover "Secrets for this chat" (docs/build/redesign-3.md 3.7.3) ───
   // A ds-pop under the header's key button (a bottom sheet on a phone, or with no trigger in view): a row per
@@ -301,7 +400,6 @@
     var DS = window.CrundiDS;
     if (dlg && dlg.sid === sid && DS && DS.popOpen(dlg.root)) { close(); return; }
     close();
-    injectCss();
     var root = el('div', 'ds ds-pop cc-sec-pop');
     root.setAttribute('role', 'dialog'); root.setAttribute('aria-labelledby', 'cc-sec-title'); root.tabIndex = -1; root.hidden = true;
     var head = el('div', 'ds-pop__head');
@@ -360,46 +458,11 @@
     });
   }
 
-  var cssDone = false;
-  function injectCss() {
-    if (cssDone || !document.head) return;
-    cssDone = true;
-    var s = document.createElement('style');
-    // The design system's tokens and parts; only the popover's own layout is here.
-    s.textContent = [
-      '.cc-sec-pop:not(.ds-pop--sheet){width:min(340px,calc(100vw - 16px))}',
-      '.cc-sec-list,.cc-sec-pickbox{display:flex;flex-direction:column}',
-      '.cc-sec-pickbox{max-height:240px;overflow:auto}',
-      '.cc-sec-grant>.ic,.cc-sec-pick>.ic{flex:none}',
-      '.cc-sec-grant>.ds-row__name,.cc-sec-pick>.ds-row__name{flex:1 1 auto}',
-      '.cc-sec-pick>.ds-row__name{cursor:pointer}',
-      '.cc-sec-empty{padding:var(--s-1) var(--s-2) var(--s-2);font-size:12.5px;line-height:1.5;color:var(--t3)}',
-      '.cc-sec-add{width:calc(100% - var(--s-2) * 2);margin:var(--s-1) var(--s-2) var(--s-1);justify-content:center}',
-      '.cc-sec-add[hidden],.cc-sec-form[hidden],.cc-sec-all[hidden]{display:none}',
-      '.cc-sec-grp{padding-left:var(--s-2);padding-right:var(--s-2)}',
-      '.cc-sec-pinf{margin:0 var(--s-2) var(--s-1) calc(var(--s-2) + 13px + var(--s-2))}',
-      '.cc-sec-pin{font-family:var(--mono);letter-spacing:.25em}',
-      '.cc-sec-pin.cc-sec-pass{font-family:var(--sans);letter-spacing:normal}',
-      '.cc-sec-durs{display:flex;margin:0 var(--s-2)}',
-      '.cc-sec-durs>.ds-seg__item{flex:1 1 0;min-width:0;padding:0 var(--s-1)}',
-      '.cc-sec-err{margin:var(--s-2) var(--s-2) 0;font-size:12.5px;line-height:1.5;color:var(--bad)}',
-      '.cc-sec-err:empty{display:none}',
-      '.cc-sec-foot{display:flex;justify-content:flex-end;gap:var(--s-2);margin:var(--s-3) var(--s-2) var(--s-1)}',
-      // "Allow for this chat", under a PIN prompt.
-      '.cc-sec-allow{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2);margin-top:6px;font-size:13px}',
-      '.cc-sec-allow label{display:inline-flex;align-items:center;gap:6px;cursor:pointer}',
-      '.cc-sec-allow select{height:var(--h-sm);padding:0 var(--s-2);border-radius:var(--r-ctl);border:1px solid var(--line-2);background:var(--bg2);color:var(--t1);font:inherit;font-size:12.5px}',
-      '.cc-sec-hint{font-size:12.5px;color:var(--t2);line-height:1.45}',
-      '.cc-sec-allow .cc-sec-hint{flex-basis:100%}',
-    ].join('');
-    document.head.appendChild(s);
-  }
-
   window.CrundiChatSecrets = {
     CAPABILITY: CAP, PRESETS: PRESETS,
     configure: configure, supported: supported, isSupported: isSupported,
     load: load, grants: grants, handleEvent: handleEvent, onChange: onChange,
     open: open, close: close, describe: describe,
-    allowRow: allowRow, allowForChat: allowForChat,
+    allowRow: allowRow, allowForChat: allowForChat, requests: requests,
   };
 })();

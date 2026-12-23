@@ -1,10 +1,6 @@
 package mv.obitech.crundi.screens
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.Column
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonArray
@@ -26,8 +22,6 @@ import mv.obitech.crundi.ui.planning.Load
 import mv.obitech.crundi.ui.planning.NewFactoryFields
 import mv.obitech.crundi.ui.planning.NewFactoryForm
 import mv.obitech.crundi.ui.planning.SaveState
-import mv.obitech.crundi.ui.planning.SheetCard
-import mv.obitech.crundi.ui.theme.CrundiColors
 import mv.obitech.crundi.screens.FactoryCanvasScreens.Companion.PHONE
 import mv.obitech.crundi.screens.FactoryCanvasScreens.Companion.TABLET
 import mv.obitech.crundi.screens.FactoryCanvasScreens.Companion.PHONE360
@@ -164,10 +158,8 @@ class FactoryEditorScreens : ScreenshotTest() {
     @Test fun newFactory() = shoot("factories-new") {
         val fdata = FactoriesData(Load.Ready(PlanningFakes.summaries), PlanningFakes.templates)
         FactoriesScreen(fdata, FactoriesTab.Library, {}, "crundi")
-        Box(Modifier.fillMaxSize().background(CrundiColors.Scrim)) {
-            SheetCard("New factory", {}, Modifier.align(Alignment.BottomCenter)) {
-                NewFactoryFields(NewFactoryForm("Pair and review", "template", PlanningFakes.templates.first().id), PlanningFakes.templates, PlanningFakes.summaries) {}
-            }
+        InfoPanel("New factory") {
+            Column { NewFactoryFields(NewFactoryForm("Pair and review", "template", PlanningFakes.templates.first().id), PlanningFakes.templates, PlanningFakes.summaries) {} }
         }
     }
 

@@ -338,10 +338,10 @@ export function oauthPage({ title, text, code = '', form = null, ok = true }) {
     ? `<form method="POST" action="${esc(form.action)}">${Object.entries(form.fields).map(([k, v]) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`).join('')}<button type="submit">${esc(form.button)}</button></form>`
     : '';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>${esc(title)} - Crundi</title>
-<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0a0a0f;color:#e6e6ef;font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
-.box{max-width:380px;padding:32px 36px;border:1px solid #26263a;border-radius:14px;background:#12121b;text-align:center}
-h1{font-size:1.1rem;margin:0 0 10px;color:${ok ? '#e6e6ef' : '#f87171'}}p{color:#a1a1b5;margin:0 0 16px}
-.code{font:600 2rem/1 ui-monospace,monospace;letter-spacing:.3em;margin:6px 0 18px;color:#fff}
-button{padding:10px 18px;border:0;border-radius:8px;background:#6366f1;color:#fff;font:600 0.95rem system-ui,sans-serif;cursor:pointer}</style></head>
+<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;background:#0e0f11;color:#e7e8eb;font:13px/1.5 Geist,ui-sans-serif,system-ui,sans-serif}
+.box{box-sizing:border-box;width:360px;max-width:100%}
+h1{font:500 15px/1.4 Geist,ui-sans-serif,system-ui,sans-serif;margin:0 0 12px;color:${ok ? '#e7e8eb' : '#d0736c'}}p{color:#a2a4ac;margin:0 0 12px;overflow-wrap:anywhere}
+.code{padding:12px;border:1px solid rgba(230,232,238,.07);border-radius:12px;background:#141518;font:500 24px/1.3 'Geist Mono',ui-monospace,monospace;letter-spacing:.2em;text-indent:.2em;text-align:center;margin:0 0 12px;color:#e7e8eb}
+button{width:100%;height:40px;padding:0 16px;border:0;border-radius:8px;background:#e7e8eb;color:#0e0f11;font:500 13px/1 Geist,ui-sans-serif,system-ui,sans-serif;cursor:pointer}button:focus-visible{outline:2px solid #8b8ef5;outline-offset:2px}</style></head>
 <body><div class="box"><h1>${esc(title)}</h1><p>${esc(text)}</p>${code ? `<div class="code">${esc(code)}</div>` : ''}${formHtml}</div></body></html>`;
 }

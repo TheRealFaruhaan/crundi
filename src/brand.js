@@ -85,8 +85,7 @@ export function wordSvg(cls = '') {
 /**
  * How the mark moves. One stylesheet for every page that shows it.
  *   .cb-load   the loading loop: nods, blinks, waves, the light pulses
- *   .cb-intro  plays once: the robot lands, blinks, waves; the name is traced
- *   .cb-idle   barely alive: a blink now and then
+ * Anywhere else it is still.
  * Kept free of backticks and dollar-brace so it can sit inside the page's
  * template literal.
  */
@@ -98,21 +97,9 @@ export const BRAND_CSS = [
   '@keyframes cb-blink{0%,40%,48%,100%{transform:scaleY(1)}44%{transform:scaleY(.1)}}',
   '@keyframes cb-pulse{0%,100%{transform:scale(1)}50%{transform:scale(.7)}}',
   '@keyframes cb-wave{0%,100%{transform:rotate(0)}50%{transform:rotate(-28deg)}}',
-  '@keyframes cb-land{0%{transform:translateY(16px) scale(.7);opacity:0}70%{transform:translateY(-3px) scale(1.03);opacity:1}100%{transform:none;opacity:1}}',
-  '@keyframes cb-draw{0%{stroke-dashoffset:1;opacity:0}4%{opacity:1}100%{stroke-dashoffset:0;opacity:1}}',
-  '@keyframes cb-pop{0%{transform:scale(0);opacity:0}70%{transform:scale(1.2);opacity:1}100%{transform:scale(1);opacity:1}}',
   '.cb-load .cb-head{animation:cb-nod 1.2s ease-in-out infinite}',
   '.cb-load .cb-eye{animation:cb-blink 3.2s ease-in-out infinite}',
   '.cb-load .cb-tip,.cb-load .cb-light{animation:cb-pulse 1.2s ease-in-out infinite}',
   '.cb-load .cb-arm-r{animation:cb-wave .6s ease-in-out infinite}',
-  '.cb-idle .cb-eye{animation:cb-blink 5s ease-in-out infinite}',
-  '.cb-intro.cb-mini{transform-origin:50% 62%;animation:cb-land .6s ease-out both}',
-  '.cb-intro .cb-eye{animation:cb-blink 1.4s ease-in-out .5s both,cb-blink 5s ease-in-out 2.4s infinite}',
-  '.cb-intro .cb-arm-r{animation:cb-wave .5s ease-in-out .7s 2 both}',
-  '.cb-word.cb-intro path{stroke-dasharray:1;animation:cb-draw .5s ease-out both}',
-  '.cb-word.cb-intro path:nth-of-type(1){animation-delay:.35s}.cb-word.cb-intro path:nth-of-type(2){animation-delay:.45s}',
-  '.cb-word.cb-intro path:nth-of-type(3){animation-delay:.55s}.cb-word.cb-intro path:nth-of-type(4){animation-delay:.65s}',
-  '.cb-word.cb-intro path:nth-of-type(5){animation-delay:.75s}.cb-word.cb-intro path:nth-of-type(6){animation-delay:.85s}',
-  '.cb-word.cb-intro .cb-dot{transform-box:fill-box;transform-origin:center;animation:cb-pop .3s ease-out 1.2s both}',
   '@media (prefers-reduced-motion:reduce){.cb-mini,.cb-mini *,.cb-headmark *,.cb-word *{animation:none!important}}',
 ].join('\n');

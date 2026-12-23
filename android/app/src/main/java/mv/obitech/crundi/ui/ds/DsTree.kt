@@ -155,6 +155,8 @@ fun DsTreeRow(
     onOpen: (() -> Unit)? = null,
     interactionSource: MutableInteractionSource? = null,
     end: (@Composable RowScope.() -> Unit)? = null,
+    /** A state dot before the name (a stack's containers: running, stopped), in the icon's place. */
+    dot: DsDotKind? = null,
 ) {
     val src = dsSource(interactionSource)
     val pressed by src.collectIsPressedAsState()
@@ -219,6 +221,7 @@ fun DsTreeRow(
             }
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsPlanningDimens.TreeIconGap)) {
+                    if (dot != null) DsStatusDot(dot)
                     if (item.icon != null) DsIcon(item.icon, size = DsPlanningDimens.TreeIcon, tint = item.iconTint ?: if (item.dept) DsColors.Accent else DsColors.T3)
                     Text(item.name, style = nameStyle, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                     if (!item.kind.isNullOrEmpty()) Text(item.kind, style = DsType.Desc.copy(color = DsColors.T3, fontSize = DsPlanningDimens.TreeKind), maxLines = 1, softWrap = false)

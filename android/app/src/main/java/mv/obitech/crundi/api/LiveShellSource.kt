@@ -32,11 +32,13 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import mv.obitech.crundi.api.model.AgentState
 import mv.obitech.crundi.api.model.Approvals
+import mv.obitech.crundi.api.model.CollabInfo
 import mv.obitech.crundi.api.model.ServerState
 import mv.obitech.crundi.api.model.Usage
 import mv.obitech.crundi.api.model.Widget
 import mv.obitech.crundi.api.model.WidgetChip
-import mv.obitech.crundi.ui.components.DotState
+import mv.obitech.crundi.ui.shell.AccessGlance
+import mv.obitech.crundi.ui.shell.DotState
 import mv.obitech.crundi.ui.panels.chipText
 import mv.obitech.crundi.ui.panels.chipTone
 import mv.obitech.crundi.ui.shell.Connection
@@ -68,6 +70,12 @@ class LiveShellSource(
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) : ShellSource {
     private val chosen = MutableStateFlow(prefs?.getString(key, null))
+
+    /** Who was signed in here last, kept with the project: null when never seen. */
+    private val roleKey = "$key.collab"
+    private fun remembered(): Boolean? = prefs?.takeIf { it.contains(roleKey) }?.getBoolean(roleKey, false)
+
+    override fun signedInCollaborator(): Boolean = client.events.lastState?.let { it.role == "collaborator" } ?: (remembered() == true)
 
     private val base = combine(
         combine(client.events.state, client.events.approvals, client.events.usage, client.status, chosen) { st, ap, us, status, pick -> build(st, ap, us, status, pick) },
@@ -148,7 +156,7 @@ class LiveShellSource(
             d.copy(chips = n, tabBadges = if (upd) d.tabBadges + ("settings" to -1) else d.tabBadges, inboxUnread = inbox.first, inboxLatest = inbox.second)
         },
         telegram, multi,
-    ) { d, tg, m -> d.copy(telegram = tg, multiProject = m) }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), ShellData(serverHost = serverHost, username = username, connection = Connection.Reconnecting))
+    ) { d, tg, m -> d.copy(telegram = tg, multiProject = m) }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), ShellData(serverHost = serverHost, username = username, connection = Connection.Reconnecting, collaborator = remembered() == true, roleKnown = remembered() != null))
 
     /** The open panels of [project] placed as top-bar chips. */
     private suspend fun chipSpecs(project: String): List<Widget> =
@@ -199,12 +207,16 @@ class LiveShellSource(
         }
         val server = runCatching(about).getOrDefault("" to emptySet())
         val waiting = st?.factoryRuns.orEmpty().count { needsYou(it.status, it.waitingOn) }
+        // Until the live state says who is signed in, the one who was last (so an owner sees what they always have, and
+        // a collaborator is not shown, for a moment, what then goes); never seen, the shell offers only what both have.
+        val collab = if (st != null) st.role == "collaborator" else remembered()
+        if (st != null && remembered() != collab) prefs?.edit()?.putBoolean(roleKey, collab == true)?.apply()
         val current = pick?.takeIf { a -> projects.isEmpty() || projects.any { it.alias == a } } ?: projects.firstOrNull()?.alias
         return ShellData(
             serverHost = serverHost, username = username, connection = connectionOf(status),
             projects = projects, currentProject = current, approvals = ap.count, usage = glanceOnce(us),
             tabBadges = if (waiting > 0) mapOf("factories" to waiting) else emptyMap(),
-            serverVersion = server.first, capabilities = server.second,
+            serverVersion = server.first, capabilities = server.second, collaborator = collab == true, roleKnown = collab != null, access = st?.collab?.takeIf { st.role == "collaborator" }?.let(::accessOf),
         )
     }
 
@@ -243,6 +255,12 @@ class LiveShellSource(
         private const val UPDATE_EVERY_MS = 30 * 60_000L
         private const val WEEK_MS = 7 * 24 * 3600_000L
         private const val FIVE_H_MS = 5 * 3600_000L
+
+        /** A collaborator's access as the web reads it: the invitation that ends soonest counts. */
+        fun accessOf(c: CollabInfo): AccessGlance {
+            val first = c.invitations.minByOrNull { it.expiresAt ?: 0 }
+            return AccessGlance(first?.expiresAt?.takeIf { it > 0 } ?: c.expiresAt, first?.createdAt ?: 0, c.usage?.used ?: 0, c.usage?.limit ?: 0)
+        }
 
         /** The top bar's two rows: how much is used, and how much of each window has gone by. */
         fun glance(u: Usage?, now: Long = System.currentTimeMillis()): UsageGlance? {

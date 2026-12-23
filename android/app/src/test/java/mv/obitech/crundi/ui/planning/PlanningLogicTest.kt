@@ -142,6 +142,20 @@ class PlanningLogicTest {
         assertEquals("8441d374", s.action.sessionId)
     }
 
+    /** N6: a one-time run in the past would be saved, on, and never run. One that is off keeps the time it had. */
+    @Test fun aOneTimeRunInThePastIsRefusedUnderItsTime() {
+        val now = java.time.LocalDateTime.parse("2026-12-23T14:30")
+        val f = ScheduleForm(Schedule("a", "Report", "crundi", `when` = ScheduleWhen("once", "09:00", "2026-12-23"), action = ScheduleAction("chat", prompt = "Write it")))
+        assertFalse(f.check(now = now))
+        assertEquals(mapOf("time" to "That is past: pick a later time"), f.errors.toMap())
+        f.time = "15:00"
+        assertTrue(f.check(now = now))
+        f.time = "09:00"; f.date = "2026-12-24"
+        assertTrue(f.check(now = now))
+        f.date = "2026-12-22"; f.enabled = false
+        assertTrue(f.check(now = now))
+    }
+
     @Test fun editingTheWebhookKeepsTheRest() {
         val f = ScheduleForm(hook)
         f.hook = f.hook.copy(auth = "key", idempotency = "{{payload.id}}")

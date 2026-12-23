@@ -15,9 +15,12 @@ import mv.obitech.crundi.api.model.SecretRequest
 import mv.obitech.crundi.ui.chats.ChatActions
 import mv.obitech.crundi.ui.chats.ChatScreen
 import mv.obitech.crundi.ui.chats.ChatUi
+import mv.obitech.crundi.ui.chats.LocalUnderChatHead
 import mv.obitech.crundi.ui.chats.ScheduleUi
 import mv.obitech.crundi.ui.operations.SecretPromptDock
 import mv.obitech.crundi.ui.operations.SecretPromptState
+import mv.obitech.crundi.ui.operations.SecretPromptStrip
+import mv.obitech.crundi.ui.operations.SecretPromptUi
 import mv.obitech.crundi.ui.shell.Host
 import mv.obitech.crundi.ui.workbench.LocalPane
 import mv.obitech.crundi.ui.workbench.PaneActions
@@ -80,21 +83,20 @@ class ChatPaneScreens : ScreenshotTest() {
     )
 
     @Test fun secretAsk() = still("secrets-request-dock") {
-        Box(Modifier.fillMaxSize()) { InPane(ChatUi(FakeApi.chat(0), pane = pane)); SecretPromptDock(requests, SecretPromptState()) }
+        Box(Modifier.fillMaxSize()) { InPane(ChatUi(FakeApi.chat(0), pane = pane)); SecretPromptDock(SecretPromptUi(requests)) }
     }
 
-    // The bubble's chat (ChatActivity, ui.chats.BubbleChat): the same prompt over the chat.
+    // The bubble's chat (ChatActivity, ui.chats.BubbleChat): the same cards between its head and its messages.
     @Test fun secretInBubble() = still("chats-bubble-secret-request", host = object : Host { override val isBubble = true }) {
-        Box(Modifier.fillMaxSize()) {
+        CompositionLocalProvider(LocalUnderChatHead provides { SecretPromptStrip(SecretPromptUi(requests.drop(1), SecretPromptState(armed = "r2", pin = "48"))) }) {
             ChatScreen(ChatUi(FakeApi.chat(0), pane = pane, isBubble = true), noChat)
-            SecretPromptDock(requests.drop(1), SecretPromptState(armed = "r2", pin = "48"))
         }
     }
 
     @Test fun secretPin() = still("secrets-request-pin") {
         Box(Modifier.fillMaxSize()) {
             InPane(ChatUi(FakeApi.chat(0), pane = pane))
-            SecretPromptDock(requests.take(1), SecretPromptState(armed = "r1", pin = "1234", error = "Incorrect PIN"))
+            SecretPromptDock(SecretPromptUi(requests.take(1), SecretPromptState(armed = "r1", error = "Incorrect PIN")))
         }
     }
 }

@@ -221,7 +221,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
     ok(/\.ds-pk__acts \{[^}]*flex-wrap: nowrap/.test(fold) && /\.ds-pk__new > \.ds-pk__bt \{ display: none; \}/.test(fold), 'the 210 fold keeps the buttons on one row, New session the plus alone (D11)');
     ok(/\.ds-pk__when \{[^}]*flex-wrap: wrap[^}]*overflow: hidden/.test(css) && !/\.ds-pk__when \{[^}]*text-overflow/.test(css), 'the when shows whole or not at all, never cut to an ellipsis');
     ok(/\.ds-pk-strip__hint \{[^}]*flex-wrap: wrap[^}]*overflow: hidden/.test(css), 'the strip\'s hint gives way first and whole');
-    ok(/@media \(pointer: coarse\) \{[\s\S]*\n  \.ds-pk__acts, \.ds-pk-strip__hide \{ --ds-reach: 8px; \}\n\}/.test(css) && (css.match(/@media \(pointer: coarse\)/g) || []).length === 1, 'on touch the card\'s and the strip\'s buttons reach 8 further (44 high)');
+    ok(/@media \(pointer: coarse\) \{(?:(?!\n\})[\s\S])*\n  \.ds-pk__acts, \.ds-pk-strip__hide \{ --ds-reach: 8px; \}\n\}/.test(css), 'on touch the card\'s and the strip\'s buttons reach 8 further (44 high)');
     ok(/\.ds-pk-host:not\(\.is-peek\) > \.ds-pk-log \.xterm-viewport \{ scrollbar-width: none; \}/.test(css), 'a parked terminal shows no scroll bar either');
     ok(/\.ds-pk__new\.is-lead \{ margin-left: -11px; margin-right: 11px; \}/.test(css) && /new window\.ResizeObserver\(function \(\) \{ pkLead\(k\); \}\)/.test(read('app', 'vendor', 'crundi-ds.js')),
       'New session starting a row lines its plus up with the card\'s edge, set from the layout by a ResizeObserver (never a timer), wrapping as before');

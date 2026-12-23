@@ -49,8 +49,6 @@
 .shl-mark { position: relative; flex: none; margin: 0 var(--s-2); padding: 0; border: 0; border-radius: 10px; background: none; color: var(--t1); cursor: pointer; }
 .shl-mark__in { box-sizing: border-box; display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 10px; transition: background-color var(--t-fast) var(--ease); }
 .shl-mark__in .cb-headmark { width: 26px; height: 26px; }
-/* The mark is still at rest (rule 2): the head's idle blink is not drawn in the top bar. */
-.shl-mark .shl-mark__in .cb-headmark *, .shl-mark .shl-mark__in .cb-headmark { animation: none; }
 @media (hover: hover) { .shl-mark:hover .shl-mark__in { background: var(--bg2); } }
 .shl-mark.is-open .shl-mark__in { background: var(--bg3); }
 /* Cru floating from the mark (phase 5, 3.1): the open button also wears a 1 px ring in Cru's listening colour. */
@@ -147,21 +145,22 @@
 }
 @media (max-width: 379px) { .shl-word, .shl-slash { display: none; } }
 
-/* Things waiting on you: a dialog under its button (the panel's own rows keep their look until phase 7). */
+/* Things waiting on you: a dialog under its button. */
 .shl-appr-panel {
   position: fixed; z-index: 1002; box-sizing: border-box; width: 360px; max-width: calc(100vw - 16px); max-height: 70vh; overflow: auto; padding: var(--s-2);
   border: 1px solid var(--line-2); border-radius: var(--r-panel); background: var(--bg2); box-shadow: var(--shadow-float);
 }
 .shl-sheet .shl-appr-panel { position: static; width: auto; max-width: none; max-height: none; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
-/* Its rows (F223): where it comes from as a pill in sentence case, the request, then ds buttons. */
-.shl-appr__empty { padding: var(--s-3); font-size: 13px; line-height: 1.5; color: var(--t3); text-align: center; }
+/* Its rows: where it comes from in a word, the request, then ds buttons; a command is code, the rest is words. */
 .shl-appr__bar { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); padding: 0 var(--s-1) var(--s-2); border-bottom: 1px solid var(--line); font-size: 12px; color: var(--t3); }
 .shl-appr__it { display: flex; flex-direction: column; gap: 6px; padding: var(--s-3) var(--s-1); border-bottom: 1px solid var(--line); }
 .shl-appr__it:last-child { border-bottom: 0; }
 .shl-appr__head { display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
-.shl-appr__t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 1.5; color: var(--t1); }
+.shl-appr__t { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; font-size: 13px; line-height: 1.5; color: var(--t1); }
+.shl-appr__src { flex: none; font-size: 12px; line-height: 1.5; color: var(--t3); }
 .shl-appr__proj { font-size: 12px; line-height: 1.5; color: var(--t3); }
-.shl-appr__detail { max-height: 140px; overflow-y: auto; padding: 6px var(--s-2); border-radius: var(--r-ctl); background: var(--bg1); font: 400 12px/1.5 var(--mono); color: var(--t2); white-space: pre-wrap; word-break: break-word; }
+.shl-appr__detail { max-height: 140px; overflow-y: auto; padding: 6px var(--s-2); border-radius: var(--r-ctl); background: var(--bg1); font-size: 12px; line-height: 1.5; color: var(--t2); white-space: pre-wrap; word-break: break-word; }
+.shl-appr__detail.is-code { font-family: var(--mono); }
 .shl-appr__acts { display: flex; flex-wrap: wrap; gap: 6px; }
 .shl-sheet .shl-appr__it, .shl-sheet .shl-appr__bar { padding-left: var(--s-3); padding-right: var(--s-3); }
 
@@ -235,9 +234,6 @@
 .shl-addmenu, .shl-laymenu { min-width: 240px; }
 
 .shl-sheet__body { display: flex; flex-direction: column; }
-/* Aliases of ds-sheet__sep and ds-sheet__grp (ds.css, phase 3), the same values, kept for the shell's markup until phase 7. */
-.shl-sheet__sep { height: 1px; margin: var(--s-1) 0; background: var(--line); }
-.shl-sheet__grp { padding: var(--s-3) var(--s-3) var(--s-1); font-size: 12px; line-height: 1.5; color: var(--t3); }
 .shl-row__t { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
 .shl-row__title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shl-row__desc { font-size: 12px; line-height: 1.45; color: var(--t2); }
@@ -314,8 +310,8 @@
 /* Full screen: the frame goes, the header stays with "Leave full screen". */
 .shl-panel.ds-pn--full { border-radius: 0; }
 /* A chat in full screen: its centred column on the surround's --bg0, so its edges do not show as a darker slab
-   (F171). The chat's body keeps today's look until phase 3; only its two grounds take the shell's colours here. */
-.shl-panel.pane-full .chat-mount { --bg-primary: var(--bg0); --bg-secondary: var(--bg0); background: var(--bg0); }
+   (F171). */
+.shl-panel.pane-full .chat-mount { background: var(--bg0); }
 
 /* ─── A terminal's own input (3.7) ──────────────────────────────────────── */
 
@@ -390,19 +386,22 @@
 /* The scrim alone, no blur over the page (F160). The bordered box does not scroll, its body does, and only when it
    must: no scrollbar track along the box's rounded edge (F161). */
 /* It opens from Cru's rings too (O5): above floating Cru (900), its scrim over Cru as well, at the shared scrim's level. */
-.shl-usage.input-modal { z-index: 1000; background: var(--scrim); backdrop-filter: none; -webkit-backdrop-filter: none; }
-.shl-usage.input-modal .shl-usage__box { box-sizing: border-box; display: flex; flex-direction: column; width: 100%; max-width: 680px; max-height: calc(100vh - 40px); overflow: hidden; padding: var(--s-5) 0; border: 1px solid var(--line-2); border-radius: var(--r-panel); background: var(--bg2); box-shadow: var(--shadow-float); }
-.shl-usage.input-modal .shl-usage__body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 var(--s-5); }
-.shl-usage.input-modal .shl-usage__foot { padding: 0 var(--s-5); }
-.shl-usage.input-modal .shl-usage__h { margin: 0 0 var(--s-3); font: 500 15px/1.4 var(--sans); color: var(--t1); }
+.shl-usage { display: none; position: fixed; inset: 0; z-index: 1000; box-sizing: border-box; align-items: center; justify-content: center; padding: var(--s-5); background: var(--scrim); }
+.shl-usage.visible { display: flex; }
+.shl-usage .shl-usage__box { box-sizing: border-box; display: flex; flex-direction: column; width: 100%; max-width: 680px; max-height: calc(100vh - 40px); overflow: hidden; padding: var(--s-5) 0; border: 1px solid var(--line-2); border-radius: var(--r-panel); background: var(--bg2); box-shadow: var(--shadow-float); }
+.shl-usage .shl-usage__body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 var(--s-5); }
+.shl-usage .shl-usage__foot { padding: 0 var(--s-5); }
+.shl-usage .shl-usage__h { margin: 0 0 var(--s-3); font: 500 15px/1.4 var(--sans); color: var(--t1); }
 .shl-usage__meters, .shl-usage__models { display: flex; flex-direction: column; gap: var(--s-3); margin: 0 0 var(--s-4); }
 .shl-usage__models { margin: var(--s-4) 0 0; }
 .shl-usage__models[hidden] { display: none; }
 .shl-um { display: flex; flex-direction: column; gap: var(--s-1); }
 .shl-um__s { font-size: 12px; line-height: 1.5; color: var(--t2); }
-.shl-um__r { font: 400 12px/1.5 var(--sans); color: var(--t3); }
+.shl-um__n { color: var(--t3); }
 .shl-um__fig { font-family: var(--mono); }
-.shl-um__r[hidden] { display: none; }
+.shl-um__s[hidden] { display: none; }
+/* The tracks start in one line: the names have one width. */
+.shl-um > .ds-meter > .ds-meter__l { width: 84px; }
 .shl-um__none { font-size: 13px; color: var(--t3); }
 /* Never a sample: the reason, then Retry at the end of the row (F345, Android's failed sheet). */
 .shl-um__fail { display: flex; align-items: center; gap: var(--s-2); }
@@ -429,7 +428,15 @@
 .shl-spend__warn[hidden] { display: none; }
 .shl-sheet .shl-usage__body { padding: 0 var(--s-3) var(--s-3); }
 .shl-sheet .shl-usage__h { display: none; }
-.shl-sheet .shl-um .ds-meter { flex-wrap: wrap; }
+/* One meter, a collaborator's: its whole word, for which there is room (the pair's have 16). */
+.shl-access .ds-meter--compact > .ds-meter__s { width: auto; }
+/* The usage is long: its grab and its name stay, and what is under them scrolls. */
+.shl-sheet--long:not([hidden]) { display: flex; flex-direction: column; overflow: hidden; }
+.shl-sheet--long > :is(.ds-sheet__grab, .ds-sheet__title) { flex: none; }
+.shl-sheet--long > .ds-sheet__title { font-size: 15px; font-weight: 500; color: var(--t1); }
+.shl-sheet--long > .shl-sheet__body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.shl-sheet .uc-controls { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-3); margin-bottom: var(--s-3); }
+.shl-sheet .shl-usage__ctl-l { width: 52px; }
 
 /* ─── Icon… (3.10) ──────────────────────────────────────────────────────── */
 
@@ -457,19 +464,8 @@
 .shl-launch .ds-btn { justify-content: center; }
 .shl-launch .tl-row .ds-btn { height: var(--h-field); }
 
-/* The page's old focus glow on every field (input:focus) stays off the shell's fields: their box shows the focus. */
-.ds-jump .ds-field__input:focus, .shl-tin .shl-tin__text:focus { box-shadow: none; outline: none; }
-
-/* ─── Settings › Chats (phase 3, 3.12): what new chats start with ─── */
-/* Two rows, as Android's (F5): the shared sheet row with a description (ds-sheet__row--2), the value and a chevron at
-   its end; the explanation is not cut (it is the setting's help). In the settings' card, 4 inside it. */
-.shl-chats.info-section { padding: var(--s-1); }
-.shl-chats__list { display: flex; flex-direction: column; }
-.shl-chats__row .ds-sheet__desc { display: block; -webkit-line-clamp: none; }
-.shl-chats__row .ds-sheet__value { flex: none; max-width: 36%; font-size: 13px; line-height: 1.4; color: var(--t2); text-align: right; }
-.shl-chats__row > .ic:last-child { width: 14px; height: 14px; color: var(--t3); }
-.shl-chats__err { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-3); font-size: 13px; color: var(--t2); }
-.shl-chats__err[hidden] { display: none; }
+/* A terminal's own input: the box shows the focus, not the words. */
+.shl-tin .shl-tin__text:focus { outline: none; }
 
 /* ─── Resume chooser (phase 4, 3.4): a dialog on the desktop, a bottom sheet on the phone ─── */
 /* The shell's sheet with the popover's head: the title 13/500 --t1, the description 12 --t2, an x at the top right
@@ -512,11 +508,6 @@
   .shl-cr__row.ds-row--2, .shl-cr__row > .ds-row__main { min-height: 56px; }
 }
 
-/* Settings › Chats, auto-compact (phase 4, O6): the per-model list's chevron after each value, the alert line under
-   the rows when a change is refused. */
-.shl-ac__chev { flex: none; width: 13px; height: 13px; margin-left: var(--s-1); color: var(--t3); }
-.shl-chats__alert { margin: var(--s-1) var(--s-3) var(--s-2); }
-
 /* ─── Cru's frames (phase 5, docs/build/redesign-5.md 3.2 to 3.4) ─────────
    The shell owns the frames; Cru (crundi-voice.js) draws into .shl-cru__host and fills it. One form at a time:
    floating under the mark, docked as a column at the window's edge (after the browser drawer), or the phone's
@@ -533,6 +524,8 @@
   position: fixed; z-index: 900; left: 10px; top: 52px; width: 400px; height: min(600px, calc(100vh - 60px));
   border: 1px solid var(--line-2); border-radius: var(--r-sheet); background: var(--bg0); box-shadow: var(--shadow-cru);
 }
+/* While the PC lock is up (kid.css, 8990) Cru floats over it: Hey Cru still answers. */
+.shl-locked .shl-cru-float { z-index: 8995; }
 .shl-cru-float.is-in { animation: shl-cru-drop var(--t-enter) var(--ease); }
 @keyframes shl-cru-drop { from { opacity: 0; transform: translateY(-4px); } }
 .shl-cru-float:has(> .shl-cru__host[data-screen="on"]) { width: min(580px, calc(100vw - 20px)); height: min(760px, calc(100vh - 60px)); }

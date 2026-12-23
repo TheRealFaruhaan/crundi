@@ -108,6 +108,8 @@ fun DsListRow(
     onClickLabel: String? = null,
     enabled: Boolean = true,
     interactionSource: MutableInteractionSource? = null,
+    /** The name's colour where the row's state says it (a read conversation: --t2). */
+    nameTone: Color? = null,
     trailing: (@Composable RowScope.() -> Unit)? = null,
     more: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
@@ -119,7 +121,7 @@ fun DsListRow(
     val phone = dsPhone()
     val lines = if (wrap) Int.MAX_VALUE else 1
     val fill = if (selected || (pressed && live)) DsColors.Bg2 else Color.Transparent
-    val nameInk = if (off) DsColors.T3 else DsColors.T1
+    val nameInk = if (off) DsColors.T3 else nameTone ?: DsColors.T1
     val subInk = when {
         off || quiet -> DsColors.T3
         subTone == DsSubTone.Warn -> DsColors.Warn
@@ -162,17 +164,20 @@ fun DsListRow(
         verticalAlignment = if (more != null || wrap) Alignment.Top else Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(DsPlanningDimens.LrowGap),
     ) {
-        // A row that wraps has its dot or icon beside its first line, as the web's.
-        val leadH = if (wrap && more == null) Modifier.heightIn(min = with(androidx.compose.ui.platform.LocalDensity.current) { nameStyle.lineHeight.toDp() }) else Modifier
+        // A row that wraps, or has more under its words (chips, a select), has its dot or icon beside its first line, as the web's.
+        val leadH = if (wrap || more != null) Modifier.heightIn(min = with(androidx.compose.ui.platform.LocalDensity.current) { nameStyle.lineHeight.toDp() }) else Modifier
         Box(Modifier.width(DsPlanningDimens.LrowLead).then(leadH), contentAlignment = Alignment.Center) {
             if (lead != null) androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides DsColors.T3) { lead() }
         }
         Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsPlanningDimens.LrowIdGap)) {
+            if (note.isNullOrEmpty()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsPlanningDimens.LrowIdGap)) {
                 Text(name, style = nameStyle, maxLines = lines, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 if (!id.isNullOrEmpty()) Text(id, style = DsType.Meta.merge(DsType.Figures).copy(fontFamily = DsType.Mono), maxLines = 1, softWrap = false)
-                if (!note.isNullOrEmpty()) Text(note, style = nameStyle.copy(color = if (off) DsColors.T3 else DsColors.T2, fontWeight = androidx.compose.ui.text.font.FontWeight.Normal), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-            }
+            } else DsLrowNameLine(
+                { Text(name, style = nameStyle, maxLines = lines, overflow = TextOverflow.Ellipsis) },
+                if (id.isNullOrEmpty()) null else { { Text(id, style = DsType.Meta.merge(DsType.Figures).copy(fontFamily = DsType.Mono), maxLines = 1, softWrap = false) } },
+                { Text(note, style = nameStyle.copy(color = if (off) DsColors.T3 else DsColors.T2, fontWeight = androidx.compose.ui.text.font.FontWeight.Normal), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            )
             if (subRich != null && subRich.isNotEmpty()) Text(subRich, style = subStyle, maxLines = lines, overflow = TextOverflow.Ellipsis)
             else if (!sub.isNullOrEmpty()) Text(sub, style = subStyle, maxLines = lines, overflow = TextOverflow.Ellipsis)
             if (more != null) more()
@@ -189,7 +194,7 @@ fun DsListRow(
 /**
  * A section head (the web's ds-sect; build spec 7a 1.2): a group's name at 12 in --t2, its mono count in --t3,
  * then a slot at the end (`end`: tools, or a word), 32 high with 8 under it. On a phone it is 48 high at 15 / 500
- * with the count at 13 and a hairline under it.
+ * with the count at 13. No hairline under it at any width (ruling 7: the card under it has an edge of its own).
  *
  * With `onToggle` it folds: a 12 chevron comes first and turns -90° when `folded` (in 120 ms; at once under
  * reduced motion), and the whole head is one button that says expanded or collapsed.
@@ -204,8 +209,6 @@ fun DsSectionHead(
     interactionSource: MutableInteractionSource? = null,
     /** The title in --warn (the board's "Other" column of cards in no known column). */
     warn: Boolean = false,
-    /** The phone's hairline under the head; off where the head sits on a surface of its own (a stacked board's column). */
-    divider: Boolean = true,
     /** A board column's head (the web's kan-col__h): the title 13 / 500 --t1 and the count 12 at every width, inset 4. */
     strong: Boolean = false,
     end: (@Composable RowScope.() -> Unit)? = null,
@@ -227,12 +230,6 @@ fun DsSectionHead(
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = if (phone) DsPlanningDimens.SectHPhone else DsPlanningDimens.SectH)
-                .drawBehind {
-                    if (phone && divider) {
-                        val h = DsDimens.Hairline.toPx()
-                        drawLine(DsColors.Line, Offset(0f, size.height - h / 2), Offset(size.width, size.height - h / 2), h)
-                    }
-                }
                 .dsFocusRing(focused && onToggle != null, DsDimens.ShapeCtl, inside = true)
                 .then(
                     if (onToggle != null) Modifier
@@ -256,5 +253,32 @@ fun DsSectionHead(
             if (end != null) end()
         }
         if (!phone) Spacer(Modifier.height(DsPlanningDimens.SectBelow))
+    }
+}
+
+/**
+ * A row's first line with a note after the name (the web's ds-lrow__name--id): the id never gives way, the note gives
+ * way first (flex-shrink 1000) and the name only once the note is gone, so the note has all the room the name leaves
+ * (Schedule's "when" at 1280, UI 13).
+ */
+@Composable
+private fun DsLrowNameLine(name: @Composable () -> Unit, id: (@Composable () -> Unit)?, note: @Composable () -> Unit) {
+    val gap = DsPlanningDimens.LrowIdGap
+    androidx.compose.ui.layout.Layout({ name(); id?.invoke(); note() }) { parts, c ->
+        val g = gap.roundToPx()
+        val loose = androidx.compose.ui.unit.Constraints(maxWidth = c.maxWidth, maxHeight = c.maxHeight)
+        val idP = if (id != null) parts[1].measure(loose) else null
+        val idW = idP?.let { it.width + g } ?: 0
+        val nameP = parts[0].measure(loose.copy(maxWidth = (c.maxWidth - idW).coerceAtLeast(0)))
+        val room = c.maxWidth - nameP.width - idW - g
+        val noteP = if (room > 0) parts.last().measure(loose.copy(maxWidth = room)) else null
+        val h = maxOf(nameP.height, idP?.height ?: 0, noteP?.height ?: 0)
+        val w = nameP.width + idW + (noteP?.let { it.width + g } ?: 0)
+        layout(w.coerceIn(c.minWidth, c.maxWidth), h) {
+            var x = 0
+            nameP.placeRelative(x, (h - nameP.height) / 2); x += nameP.width + g
+            idP?.let { it.placeRelative(x, (h - it.height) / 2); x += it.width + g }
+            noteP?.placeRelative(x, (h - noteP.height) / 2)
+        }
     }
 }

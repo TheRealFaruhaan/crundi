@@ -1462,6 +1462,18 @@ class DsComponentsTest {
         assertTrue("the title is out: ${high("taken-out")}", same(alone, high("taken-out")))
     }
 
+    // A bar's icon-only select is its icon and chevron: it leaves the address beside it its room.
+    @Test fun anIconOnlySelectIsNarrow() {
+        compose.setContent { DsTheme { androidx.compose.foundation.layout.Row(Modifier.width(300.dp)) {
+            Box(Modifier.testTag("rest").weight(1f).height(40.dp))
+            mv.obitech.crundi.ui.ds.DsSelect("a", listOf(mv.obitech.crundi.ui.ds.DsOption("a", "iPhone 16 Pro")), {}, Modifier.testTag("pick"), label = "Device", icon = "smartphone", height = 40.dp, iconOnly = true)
+        } } }
+        val pick = compose.onNodeWithTag("pick").getUnclippedBoundsInRoot()
+        val rest = compose.onNodeWithTag("rest").getUnclippedBoundsInRoot()
+        assertTrue("${pick.width}", pick.width < 70.dp)
+        assertTrue("${rest.width}", rest.width > 230.dp)
+    }
+
     private companion object {
         /** A phone's screen (a Pixel 7), where a dp is 2.625 px: sizes with halves in them can be told apart. */
         const val PHONE = "w411dp-h914dp-420dpi"

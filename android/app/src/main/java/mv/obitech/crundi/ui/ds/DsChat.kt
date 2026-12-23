@@ -265,7 +265,8 @@ fun DsPopoverPanel(
         if (description != null) {
             Text(description, style = DsType.Meta.copy(color = DsColors.T2), modifier = Modifier.dsNoWiden().padding(PaddingValues(start = DsDimens.S2, end = DsDimens.S2, bottom = DsDimens.S2)))
         }
-        content()
+        // A popover keeps its own buttons, even over a dialog.
+        androidx.compose.runtime.CompositionLocalProvider(LocalDsDialogFoot provides null) { content() }
         if (note != null) {
             Text(note, style = DsType.Meta.copy(color = DsColors.T2), modifier = Modifier.dsNoWiden().padding(PaddingValues(start = DsDimens.S2, end = DsDimens.S2, top = DsDimens.MenuPad, bottom = DsDimens.S1)))
         }

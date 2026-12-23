@@ -44,13 +44,9 @@ import mv.obitech.crundi.ui.shell.LocalAppServices
  * loading" and never changed.
  */
 
-/** What a box that loads wears: nothing that moves. Kept as a name for the places that mark a loading box. */
-@Suppress("UnusedReceiverParameter")
-fun Modifier.shimmer(): Modifier = this
-
 /** Something loads in this box: the design system's spinner, centred where it is put. */
 @Composable
-fun LoadingRing(size: Dp = 34.dp, modifier: Modifier = Modifier) {
+fun LoadingRing(size: Dp = RingSize, modifier: Modifier = Modifier) {
     Box(modifier.size(size), contentAlignment = Alignment.Center) { DsSpinner() }
 }
 
@@ -58,8 +54,8 @@ fun LoadingRing(size: Dp = 34.dp, modifier: Modifier = Modifier) {
 @Composable
 fun LoadFailed(onRetry: () -> Unit, modifier: Modifier = Modifier, compact: Boolean = false) {
     Column(
-        modifier.fillMaxSize().clickable(onClickLabel = "Try again", onClick = onRetry).padding(8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+        modifier.fillMaxSize().clickable(onClickLabel = "Try again", onClick = onRetry).padding(DsDimens.S2),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(DsDimens.S1, Alignment.CenterVertically),
     ) {
         DsIcon("refresh", size = if (compact) DsDimens.IconSheet else DsDimens.S6, tint = DsColors.T2)
         Text("Could not load", style = DsType.Meta.copy(color = DsColors.T2), textAlign = TextAlign.Center)
@@ -103,3 +99,7 @@ private suspend fun fetchFresh(transport: mv.obitech.crundi.api.Transport, path:
 
 /** A placeholder box's fill while loading: the still --bg2 frame. */
 fun Modifier.loadingFill(): Modifier = this.background(DsColors.Bg2)
+
+// ─── Its own sizes ───
+
+private val RingSize = 34.dp

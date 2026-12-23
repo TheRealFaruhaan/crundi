@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -80,7 +79,7 @@ fun Modifier.parkedTranscript(): Modifier = this
         drawContent()
         val fade = ParkedFade.toPx().coerceAtMost(size.height)
         drawRect(
-            Brush.verticalGradient(0f to Color.Black, 1f to Color.Transparent, startY = size.height - fade, endY = size.height),
+            Brush.verticalGradient(0f to DsColors.Ink, 1f to Color.Transparent, startY = size.height - fade, endY = size.height),
             blendMode = BlendMode.DstIn,
         )
     }
@@ -128,9 +127,9 @@ fun ParkedBody(
 /** Grey lines where text was: what a parked pane shows when there is no copy of it. Still: no shimmer. */
 @Composable
 fun GhostLines() {
-    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxSize().padding(DsDimens.S4), verticalArrangement = Arrangement.spacedBy(DsDimens.S3)) {
         for (w in listOf(0.9f, 0.7f, 0.85f, 0.5f, 0.95f, 0.6f, 0.8f, 0.4f, 0.75f, 0.9f)) {
-            Box(Modifier.fillMaxWidth(w).height(10.dp).clip(RoundedCornerShape(5.dp)).background(DsColors.Bg3))
+            Box(Modifier.fillMaxWidth(w).height(DsDimens.S25).clip(DsDimens.ShapePill).background(DsColors.Bg3))
         }
     }
 }

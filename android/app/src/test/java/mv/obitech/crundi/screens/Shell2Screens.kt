@@ -11,10 +11,12 @@ import mv.obitech.crundi.api.VoiceSpend
 import mv.obitech.crundi.api.model.Usage
 import mv.obitech.crundi.api.model.UsagePoint
 import mv.obitech.crundi.api.model.UsageWindow
-import mv.obitech.crundi.ui.components.EmptyState
+import mv.obitech.crundi.ui.ds.DsEmpty
 import mv.obitech.crundi.ui.ds.DsMenuPanel
 import mv.obitech.crundi.ui.operations.Load
+import mv.obitech.crundi.ui.operations.UsageChart
 import mv.obitech.crundi.ui.operations.UsageEvents
+import mv.obitech.crundi.ui.operations.usageChartModel
 import mv.obitech.crundi.ui.operations.UsageSheet
 import mv.obitech.crundi.ui.operations.UsageState
 import mv.obitech.crundi.ui.shell.Area
@@ -51,7 +53,7 @@ class Shell2Screens : ScreenshotTest() {
 
     private fun shell(name: String, d: ShellData = data, sheet: ShellSheet? = null, menuFor: String? = null) = shoot(name, services = FakeServices.default(d)) {
         ShellScaffold(d, Area.Workbench, showChrome = true, callbacks = ShellCallbacks(onVoice = {}), startSheet = sheet, startMenuFor = menuFor) {
-            EmptyState("terminal", "The workbench", body = "Its panels are drawn in the workbench's own pictures.")
+            DsEmpty("The workbench", icon = "terminal", body = "Its panels are drawn in the workbench's own pictures.")
         }
     }
 
@@ -71,6 +73,16 @@ class Shell2Screens : ScreenshotTest() {
     /** The whole sheet on a tall phone: the meters, the history with both lines on, Opus and Sonnet, the voice spend. */
     @Test @Config(qualifiers = "+w412dp-h1700dp") fun metersSheetFull() = shoot("shell2-meters-sheet-full") {
         UsageSheet(usageState().copy(showFive = true), UsageEvents(), onDismiss = {})
+    }
+
+    /** The read-out under a finger (spec 7c, 3.12, Usage): both lines, a finger three-quarters across; drawn in already (none in a picture). */
+    @Test fun metersReadout() = shoot("shell2-meters-readout") {
+        DsTheme {
+            val st = usageState()
+            val h = (st.history as Load.Ready).value
+            val model = usageChartModel(h, "week", showWeek = true, showFive = true, now = st.now)
+            Box(Modifier.padding(12.dp)) { UsageChart(model, drawIn = true, touchAt = 260f * androidx.compose.ui.platform.LocalDensity.current.density) }
+        }
     }
 
     @Test fun jump() = shoot("shell2-jump") {

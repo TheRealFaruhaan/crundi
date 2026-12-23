@@ -47,11 +47,10 @@ import mv.obitech.crundi.ui.shell.ProjectIconDialog
 import mv.obitech.crundi.ui.shell.ProjectIconModel
 import mv.obitech.crundi.ui.shell.ProjectSummary
 import mv.obitech.crundi.ui.shell.iconSheetTitle
-import mv.obitech.crundi.ui.theme.CrundiColors
-import mv.obitech.crundi.ui.theme.CrundiType
 import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.theme.DsDimens
 import mv.obitech.crundi.ui.theme.DsTheme
+import mv.obitech.crundi.ui.theme.DsType
 import mv.obitech.crundi.ui.workbench.Mosaic
 import mv.obitech.crundi.ui.workbench.PaneActions
 import mv.obitech.crundi.ui.workbench.PaneFrame
@@ -105,7 +104,7 @@ class Uat1Screens : ScreenshotTest() {
     private fun Body(v: PaneView) {
         Text(
             if (v.kind == PaneKind.Chat) "The strip, the sheets and the header are in." else "src/  docs/  android/  package.json  README.md",
-            style = CrundiType.Body.copy(color = CrundiColors.TextSecondary), modifier = Modifier.padding(14.dp),
+            style = DsType.Body.copy(color = DsColors.T2), modifier = Modifier.padding(14.dp),
         )
     }
 

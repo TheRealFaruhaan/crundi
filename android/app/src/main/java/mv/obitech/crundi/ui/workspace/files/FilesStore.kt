@@ -22,8 +22,8 @@ import mv.obitech.crundi.api.model.Folder
 import mv.obitech.crundi.api.model.TransferDone
 import mv.obitech.crundi.api.str
 import mv.obitech.crundi.ui.chats.UploadWords
-import mv.obitech.crundi.ui.components.errorText
-import mv.obitech.crundi.ui.components.routeMissing
+import mv.obitech.crundi.api.errorText
+import mv.obitech.crundi.api.routeMissing
 import mv.obitech.crundi.ui.ds.DsAskAlt
 import mv.obitech.crundi.ui.ds.DsAskFile
 import mv.obitech.crundi.ui.ds.DsAskSpec
@@ -128,6 +128,9 @@ class FilesStore(val port: FilesPort, private val scope: CoroutineScope, val pro
     var error by mutableStateOf<String?>(null)
     /** The folder that could not be read: it is where the person is, though nothing of it is known. */
     var lost by mutableStateOf<String?>(null)
+    /** Why a second look at the folder on show failed (offline too): its rows stay, the reason over them (F77). */
+    var stale by mutableStateOf<String?>(null)
+        private set
     private var seq = 0
     /** The folder being gone to, until it has come. */
     private var going: String? = null
@@ -235,19 +238,20 @@ class FilesStore(val port: FilesPort, private val scope: CoroutineScope, val pro
     private fun load(dir: String?, moved: Boolean) {
         if (project == null) return
         val mine = ++seq
-        if (moved) going = dir
+        if (moved) { going = dir; stale = null }
         scope.launch {
             try {
                 val f = port.list(dir)
                 if (mine != seq) return@launch
                 show(f)
-                error = null; lost = null
+                error = null; lost = null; stale = null
                 if (f.fellBack) port.toast("That folder no longer exists. Showing ${said(f.path)} instead")
                 if (moved && asTree) open.values.toList().forEach(::loadKids)
             } catch (c: CancellationException) { throw c } catch (t: Throwable) {
                 if (mine != seq) return@launch
-                // A place that was on show stays on show when only a second look at it failed.
-                if (!moved && lost == null && folder != null && (t as? ApiException)?.offline == true) port.toast(errorText(t))
+                // A place that was on show stays on show when only a second look at it failed, whatever the reason,
+                // and says why over its rows (F77, as the web's).
+                if (!moved && lost == null && folder != null) stale = why(t, dir.orEmpty())
                 else { error = why(t, dir.orEmpty()); if (dir != null) lost = dir }
             } finally { if (mine == seq) going = null }
         }

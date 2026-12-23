@@ -431,7 +431,7 @@ private fun rememberPaneExtras(v: PaneView): PaneExtras {
  * Refresh on the other panels. A parked pane and the launcher have none.
  */
 @Composable
-private fun RowScope.PaneTools(v: PaneView, actions: PaneActions, fold: DsPanelFold, x: PaneExtras, fontScale: Float, width: Dp = 1000.dp, onHelp: () -> Unit) {
+private fun RowScope.PaneTools(v: PaneView, actions: PaneActions, fold: DsPanelFold, x: PaneExtras, fontScale: Float, width: Dp = RoomyPane, onHelp: () -> Unit) {
     when (v.kind) {
         // Tree | Canvas and Open in Factories while a run goes; Refresh with none (7a 3.6, 3.7).
         PaneKind.Factory -> FactoryPaneTools(v.key, fold, width) { actions.refresh(v) }
@@ -592,7 +592,7 @@ internal object PaneChatWords {
 
     /** What a failed Put away says: an older server's missing route, else the server's words. */
     fun putAwayError(e: Throwable): String = when {
-        mv.obitech.crundi.ui.components.routeMissing(e) -> PUT_AWAY_UNSUPPORTED
+        mv.obitech.crundi.api.routeMissing(e) -> PUT_AWAY_UNSUPPORTED
         e is mv.obitech.crundi.api.ApiException && e.message.isNotBlank() && !e.offline -> e.message.trim()
         else -> PUT_AWAY_FAILED
     }
@@ -661,7 +661,7 @@ private fun ColumnScope.PaneMenuItems(
     sizeNow: () -> Pin?,
     onIcon: () -> Unit = {},
     /** The pane's width: under it the composer may have folded its send-key toggle away (then Enter sends is a row here). */
-    paneWidth: Dp = 1000.dp,
+    paneWidth: Dp = RoomyPane,
     done: () -> Unit,
 ) {
     fun go(act: () -> Unit): () -> Unit = { done(); act() }
@@ -908,7 +908,7 @@ private fun TextSizeSheetRow(fontScale: Float, onOpen: () -> Unit) {
  * pane `width` wide would show.
  */
 @Composable
-fun PaneMenuBody(v: PaneView, actions: PaneActions, onDismiss: () -> Unit = {}, width: Dp = 1000.dp, pinned: Boolean = false, full: Boolean = false, fontScale: Float = 1f) {
+fun PaneMenuBody(v: PaneView, actions: PaneActions, onDismiss: () -> Unit = {}, width: Dp = RoomyPane, pinned: Boolean = false, full: Boolean = false, fontScale: Float = 1f) {
     val x = rememberPaneExtras(v)
     DsTheme {
         DsMenuPanel {
@@ -976,3 +976,8 @@ private fun PaneAgentsButtons(chatId: String) {
         )
     }
 }
+
+// ─── Its own sizes ───
+
+/** A pane whose width is not known is taken as roomy: nothing folds. */
+private val RoomyPane = 1000.dp

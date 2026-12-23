@@ -97,7 +97,7 @@ ok(CHAT_CSS === files.join('\n'), 'CHAT_CSS is the three files as they are on di
       if (/^@media\b/.test(head) || /^@container\b/.test(head) || /^@supports\b/.test(head)) checkBlock(inner);
       else if (/^@keyframes\s+cc-/.test(head)) { /* the chat's own animations */ }
       else if (/^@/.test(head)) bad.push(head);
-      else for (const sel of head.split(',')) if (!/^(\.cc-|\.ds\b|html\.cc-)/.test(sel.trim())) bad.push(sel.trim());
+      else for (const sel of head.split(/,(?![^()]*\))/)) if (!/^(?::is\()?(\.cc-|\.ds\b|html\.cc-)/.test(sel.trim())) bad.push(sel.trim());
       i = j;
     }
   };

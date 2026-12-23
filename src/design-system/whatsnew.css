@@ -1,0 +1,94 @@
+/* What's new: the frame around the steps (app/vendor/crundi-whatsnew.js, docs/build/redesign-7c.md section 4). wn-…
+   Wide: the words at the left, the animation at the right. Narrow, or a phone: the animation over the words, and the
+   buttons at the foot, in reach of a thumb. A step's animation is drawn for a 640 by 400 stage in the colours it was
+   made with: the script gives the stage those (src/whatsnew.js, PALETTE), so a released step looks as it did. */
+
+.wn-root {
+  position: fixed; inset: 0; z-index: 5000; display: grid; grid-template-columns: minmax(340px, 42%) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); overflow: hidden;
+  background: var(--bg0); color: var(--t1); opacity: 0; transition: opacity var(--t-enter) var(--ease); -webkit-app-region: no-drag;
+}
+.wn-root.in { opacity: 1; }
+.wn-top { position: absolute; top: 0; left: 0; right: 0; z-index: 3; display: flex; align-items: center; gap: var(--s-2); padding: max(16px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) 0 max(24px, env(safe-area-inset-left)); }
+/* Its word, not the room round it, ends where the card under it does. */
+.wn-skip { margin-right: -10px; }
+.wn-brand { display: flex; align-items: center; gap: var(--s-2); }
+.wn-logo, .wn-name { display: inline-flex; }
+.wn-logo > svg { width: 24px; height: 24px; }
+.wn-name > svg { width: auto; height: 14px; transform: translateY(-1px); }
+.wn-sp { flex: 1; }
+
+.wn-copy { display: flex; flex-direction: column; justify-content: center; min-width: 0; min-height: 0; padding: 80px 40px 104px 64px; }
+.wn-eyebrow { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-2); margin: 0 0 var(--s-2); font-size: 13px; line-height: 1.5; color: var(--t2); }
+.wn-eyebrow i { font-style: normal; color: var(--t3); }
+.wn-title { margin: 0 0 var(--s-3); font-size: 28px; line-height: 1.2; font-weight: 600; letter-spacing: -.01em; color: var(--t1); text-wrap: balance; }
+.wn-body { max-width: 34em; margin: 0 0 var(--s-5); font-size: 15px; line-height: 1.55; color: var(--t2); }
+.wn-keys { display: flex; flex-direction: column; gap: var(--s-2); }
+.wn-krow { display: flex; align-items: baseline; gap: var(--s-3); font-size: 13px; line-height: 1.5; color: var(--t2); }
+.wn-k { display: inline-flex; flex: 0 0 144px; flex-wrap: wrap; gap: var(--s-1); }
+
+.wn-art { display: grid; place-items: center; min-width: 0; min-height: 0; padding: 80px 56px 104px var(--s-2); }
+.wn-frame { display: flex; flex-direction: column; width: min(100%, 760px); max-height: 100%; overflow: hidden; border: 1px solid var(--line-2); border-radius: var(--r-panel); background: var(--bg1); }
+.wn-fbar { box-sizing: border-box; display: flex; align-items: center; flex: none; height: 40px; padding: 0 var(--s-4); border-bottom: 1px solid var(--line); font-size: 13px; font-weight: 500; color: var(--t1); }
+.wn-stagebox { position: relative; flex: 0 1 auto; width: 100%; min-height: 0; aspect-ratio: 640 / 400; overflow: hidden; }
+.wn-stage { position: absolute; top: 0; left: 0; width: 640px; height: 400px; transform-origin: 0 0; font-family: -apple-system, "Segoe UI", system-ui, sans-serif; }
+.wn-stage .wna { position: absolute; inset: 0; overflow: hidden; }
+
+.wn-recap { overflow-y: auto; }
+.wn-li {
+  position: relative; box-sizing: border-box; display: flex; align-items: center; gap: var(--s-3); width: 100%; min-height: 48px; margin: 0; padding: var(--s-2) var(--s-4); border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+  -webkit-appearance: none; appearance: none; -webkit-tap-highlight-color: transparent;
+}
+.wn-li + .wn-li { border-top: 1px solid var(--line); }
+.wn-li > .ic { flex: none; width: 14px; height: 14px; color: var(--ok); }
+.wn-li__w { min-width: 0; }
+.wn-li__w > b { display: block; font-size: 13px; line-height: 1.5; font-weight: 500; }
+.wn-li__w > span { font-size: 12px; line-height: 1.5; color: var(--t2); }
+@media (hover: hover) { .wn-li:hover { background: var(--bg2); } }
+.wn-li:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+.wn-foot { position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; display: flex; align-items: center; gap: var(--s-4); padding: var(--s-4) max(56px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(64px, env(safe-area-inset-left)); background: var(--bg0); }
+.wn-dots { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.wn-dot { position: relative; width: 6px; height: 6px; margin: 0; padding: 0; border: 0; border-radius: 3px; background: var(--bg3); cursor: pointer; -webkit-appearance: none; appearance: none; }
+.wn-dot::before { content: ""; position: absolute; inset: -9px -3px; }
+.wn-dot.done { background: var(--t3); }
+.wn-dot.on { width: 20px; background: var(--t1); }
+.wn-dot:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.wn-count { font: 400 12px/1.5 var(--mono); font-variant-numeric: tabular-nums; color: var(--t3); }
+.wn-hint { font-size: 12px; line-height: 1.5; color: var(--t3); }
+.wn-foot > .ds-btn { height: var(--h-field); padding: 0 var(--s-4); }
+.wn-foot > .wn-hint + .ds-btn { margin-right: calc(-1 * var(--s-2)); }
+
+/* A narrow window, or a phone. */
+@media (max-width: 820px) {
+  .wn-root { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 43%) minmax(0, 1fr); }
+  .wn-top { padding-left: var(--s-4); padding-right: var(--s-4); }
+  .wn-art { order: 1; padding: calc(max(16px, env(safe-area-inset-top)) + 40px) var(--s-4) var(--s-1); }
+  .wn-frame { width: auto; max-width: 100%; height: 100%; aspect-ratio: 640 / 440; }
+  .wn-copy { order: 2; justify-content: flex-start; padding: var(--s-4) var(--s-5) 120px; overflow-y: auto; }
+  .wn-title { margin-bottom: var(--s-2); font-size: 22px; }
+  .wn-body { margin-bottom: var(--s-4); }
+  .wn-krow { font-size: 14px; }
+  .wn-k { flex-basis: 128px; }
+  .wn-foot { flex-wrap: wrap; gap: var(--s-3) var(--s-2); padding: var(--s-3) var(--s-4) max(16px, env(safe-area-inset-bottom)); }
+  .wn-foot > .wn-dots { order: -1; flex-basis: 100%; justify-content: center; }
+  .wn-foot > .ds-btn { height: 44px; font-size: 15px; }
+  .wn-foot > .wn-hint + .ds-btn { margin-right: 0; }
+  .wn-foot > .ds-btn--primary { flex: 1; }
+  .wn-foot > .wn-count, .wn-foot > .wn-hint, .wn-foot > .wn-sp { display: none; }
+}
+/* A phone held sideways: side by side again, but tight. */
+@media (max-height: 520px) and (min-width: 600px) {
+  .wn-root { grid-template-columns: 46% minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  .wn-art { order: 2; padding: 52px var(--s-4) 68px var(--s-2); }
+  .wn-copy { order: 1; justify-content: flex-start; padding: 52px var(--s-4) 76px var(--s-6); overflow-y: auto; }
+  .wn-frame { width: 100%; height: auto; aspect-ratio: auto; }
+  .wn-title { margin-bottom: var(--s-1); font-size: 20px; }
+  .wn-body { margin-bottom: var(--s-2); font-size: 13px; }
+  .wn-keys { gap: var(--s-1); }
+  .wn-foot { flex-wrap: nowrap; padding: var(--s-2) var(--s-4) max(10px, env(safe-area-inset-bottom)) var(--s-6); }
+  .wn-foot > .wn-dots { order: 0; flex-basis: auto; }
+  .wn-foot > .ds-btn { height: 36px; font-size: 13px; }
+  .wn-foot > .ds-btn--primary { flex: none; }
+  .wn-foot > .wn-sp { display: block; }
+}
+@media (prefers-reduced-motion: reduce) { .wn-root { transition: none; } }

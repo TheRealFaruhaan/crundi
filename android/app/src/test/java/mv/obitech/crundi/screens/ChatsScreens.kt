@@ -13,8 +13,6 @@ import mv.obitech.crundi.api.model.AgentState
 import mv.obitech.crundi.api.model.Approvals
 import mv.obitech.crundi.api.model.ChatEntry
 import mv.obitech.crundi.api.model.ChatState
-import mv.obitech.crundi.api.model.ResumableSession
-import mv.obitech.crundi.ui.chats.ActionSheetCard
 import mv.obitech.crundi.ui.chats.ApprovalsActions
 import mv.obitech.crundi.ui.chats.ApprovalsScreen
 import mv.obitech.crundi.ui.chats.ApprovalsState
@@ -23,11 +21,10 @@ import mv.obitech.crundi.ui.chats.ChatScreen
 import mv.obitech.crundi.ui.chats.ChatSheet
 import mv.obitech.crundi.ui.chats.ChatUi
 import mv.obitech.crundi.ui.chats.RenameCard
-import mv.obitech.crundi.ui.chats.SheetOverlay
 import mv.obitech.crundi.ui.chats.UploadUi
 import mv.obitech.crundi.ui.chats.chatMenu
 import mv.obitech.crundi.ui.shell.Host
-import mv.obitech.crundi.ui.theme.CrundiColors
+import mv.obitech.crundi.ui.theme.DsColors
 import org.junit.Test
 
 /** Chats, one chat in every state that matters, and approvals. */
@@ -169,6 +166,15 @@ class ChatsScreens : ScreenshotTest() {
         ChatScreen(ChatUi(summaries(), asideOk = true, sheet = ChatSheet.Aside("What is left to do?", asked = true, answer = "Only the pull request: the parser is tidied and **its tests pass**.")), noChat)
     }
 
+    /** Code in a message (owner's ruling, 7c): on --bg3, close to its words, also over two lines and in a list. */
+    @Test fun inlineCode() {
+        val text = "Run `npm run check`, then open `src/webapp-html.js:120` and look at **`node --check src/dashboard-server.js && node scripts/check-vendor.js`**.\n\n- `--dev` keeps its own port\n- a `PIN`, typed\n\n| key | what |\n|---|---|\n| `ALLOW` | who may sign in |"
+        val c = chat(0)
+        val ui = ChatUi(c.copy(messages = listOf(ChatEntry("m1", "assistant-text", text = text))), pane = state.chats("crundi").first())
+        onPhone(); snap("chats-inline-code-390") { ChatScreen(ui, noChat) }
+        onWide(); snap("chats-inline-code-1280") { ChatScreen(ui, noChat) }
+    }
+
     @Test fun factoryResult() = snap("chats-chat-factory-result") {
         val card = ChatEntry.from(CrundiJson.parseToJsonElement(FACTORY_RESULT).jsonObject)
         val c = chat(0)
@@ -184,12 +190,8 @@ class ChatsScreens : ScreenshotTest() {
     }
 
     @Test fun rename() = snap("chats-rename") {
-        Overlay { RenameCard("chat", "Android API client", {}, {}, {}) }
-    }
-
-    @androidx.compose.runtime.Composable
-    private fun Overlay(content: @androidx.compose.runtime.Composable () -> Unit) {
-        Box(Modifier.fillMaxSize().background(CrundiColors.Scrim).padding(16.dp), contentAlignment = Alignment.Center) { content() }
+        // On the phone a sheet from the bottom, as the chat draws it (F58).
+        Box(Modifier.fillMaxSize().background(DsColors.Scrim), contentAlignment = Alignment.BottomCenter) { RenameCard("chat", "Android API client", {}, {}, {}) }
     }
 
     companion object {

@@ -52,6 +52,12 @@
 // Phase 7b, Git and Files (docs/build/redesign-7b.md, 1.1 and 4.2):
 //   CrundiDS.menuAt(x, y, items, o)                                             a context menu at a point; a sheet on a phone
 //   CrundiDS.ask(preview, { onOk })  CrundiDS.form({ title, fields, … })         a question before something is lost; a form
+// Phase 7c, the page every remaining tab is built from (docs/build/redesign-7c.md, 1.1 and 1.2):
+//   CrundiDS.empty(o)  CrundiDS.failed(text, onRetry)  CrundiDS.notice(o)  CrundiDS.loading(label)   what a page says in place of its content, or over it
+//   CrundiDS.set(o)  CrundiDS.kv(rows)  CrundiDS.pre(o)                          a setting row, keys and values, output that follows its end
+//   CrundiDS.when({ kind: 'date' | 'time' | 'datetime', … })                     the date and time picker, never the browser's own
+//   CrundiDS.search(o)  CrundiDS.field(o)  CrundiDS.copy(text, said)             search in a bar, one field of a form, copy with its short message
+//   CrundiDS.zoom(box, img, { bar })                                             a picture fitted, zoomed and moved (Files, the media viewer)
 // None of them runs on a clock: no interval, no frame loop. They draw when they are called or handle an event.
 //
 // Declarative, for simple screens and the style page:
@@ -322,11 +328,24 @@
     focusInto(sheet, (opts && opts.first) || focusable(sheet)[0], opts);
   }
 
-  function closeSheet(back) {
-    var layer = find('sheet');
+  // which: that sheet, also while another stands over it (a form whose onOk opened the next dialog). The one over it then
+  // gives back what the lower one would have: the page's scroll, and the focus.
+  function closeSheet(back, which) {
+    var layer = which && layers.indexOf(which) >= 0 ? which : find('sheet');
     if (!layer) return;
-    // A menu opened from the sheet goes with it.
-    while (find('menu') && layers.indexOf(find('menu')) > layers.indexOf(layer)) closeMenu(false);
+    var over = layers.slice(layers.indexOf(layer) + 1).filter(function (l) { return l.kind === 'sheet'; })[0];
+    if (over) {
+      var mine = layer.held, theirs = over.held;
+      over.held = mine;
+      layer.held = theirs;
+      if (over.back && typeof over.back !== 'function' && (layer.el.contains(over.back) || over.back === document.body)) over.back = layer.back;
+      over.scrim.classList.toggle('ds-scrim--over', layer.scrim.classList.contains('ds-scrim--over'));
+      over.el.classList.toggle('ds-sheet--over', layer.el.classList.contains('ds-sheet--over'));
+      back = false;
+    } else {
+      // A menu opened from the sheet goes with it.
+      while (find('menu') && layers.indexOf(find('menu')) > layers.indexOf(layer)) closeMenu(false);
+    }
     drop(layer);
     layer.el.classList.remove('is-open');
     layer.el.hidden = true;
@@ -388,7 +407,7 @@
     // Speed in px per ms, down positive. A finger that stopped before it lifted has none left.
     var first = d.pts[0], last = d.pts[d.pts.length - 1];
     var speed = Date.now() - last.t > 100 || last.t <= first.t ? 0 : (last.y - first.y) / (last.t - first.t);
-    if (!cancelled && speed >= -FLING && (d.dy > CLOSE_AT || speed > FLING)) { slideOff(d.layer); return; }
+    if (!cancelled && speed >= -FLING && (d.dy > CLOSE_AT || speed > FLING) && !(d.layer.asks && d.layer.asks())) { slideOff(d.layer); return; }
     if (still(el) || !d.dy) { el.style.transition = ''; el.style.transform = ''; return; }
     el.style.transition = 'transform ' + RETURN_MS + 'ms var(--ease, cubic-bezier(.2, .7, .2, 1))';
     el.style.transform = 'translateY(0px)';
@@ -466,6 +485,7 @@
     var layer = top();
     if (!layer) return false;
     if (layer.locked) return true;          // a question whose answer is being carried out: it stays (CrundiDS.ask)
+    if (layer.asks && layer.asks()) return true;
     if (layer.kind === 'menu') closeMenu(); else if (layer.kind === 'pop') closePop(); else closeSheet();
     return true;
   }
@@ -627,7 +647,7 @@
     }
     // A tap on the scrim closes its sheet.
     var sheetLayer = find('sheet');
-    if (sheetLayer && t === sheetLayer.scrim && !sheetLayer.locked) closeSheet();
+    if (sheetLayer && t === sheetLayer.scrim && !sheetLayer.locked && !(sheetLayer.asks && sheetLayer.asks())) closeSheet();
   });
 
   // A press outside an open menu closes it; outside a submenu and its parent, both.
@@ -799,7 +819,12 @@
       parts.push(name + ': ' + Math.round(p.used) + '% used');
       parts.push(p.past ? 'It has reset since this sample' : 'When it resets is not known');
     }
-    var at = toMs(opts.updatedAt);
+    var age = paceAge(opts);
+    return parts.concat(age ? [age] : []).join('. ');
+  }
+  // How old the sample is, and why it is the last known one; '' when neither is said.
+  function paceAge(opts) {
+    var at = toMs(opts.updatedAt), parts = [];
     if (at !== null) parts.push(agoText((typeof opts.now === 'number' ? opts.now : Date.now()) - at));
     if (opts.stale) parts.push(staleWords(opts));
     return parts.join('. ');
@@ -872,8 +897,10 @@
     // No sample at all (m.empty): the track is empty and there is no figure; unknown usage is not 0%.
     putText(k.v, m.empty ? '' : Math.round(model.used) + '%');
     putStyle(k.v, 'color', compact && model.ahead && !m.empty ? model.overColor : '');
-    putText(k.p, model.word);
-    putHidden(k.p, !model.word);
+    // Nor a pace: a collaborator with no token limit is not "under" anything.
+    var word = m.empty ? '' : model.word;
+    putText(k.p, word);
+    putHidden(k.p, !word);
     putStyle(k.p, 'color', model.ahead ? model.overColor : '');
     putText(k.r, model.reset);
     putHidden(k.r, !(m.showReset && model.reset));
@@ -1486,6 +1513,43 @@
     if (days > 1 && days < 7) return DAY_NAMES[at.getDay()];
     if (at.getFullYear() !== now.getFullYear()) return at.getDate() + ' ' + MONTHS[at.getMonth()] + ' ' + at.getFullYear();
     return DAY_NAMES[at.getDay()].slice(0, 3) + ' ' + at.getDate() + ' ' + MONTHS[at.getMonth()];
+  }
+
+  // ─── Code's colours in a CodeMirror editor (a file's, a note's code block) ───
+  // The categorical palette's (0.3): the one place besides charts and the graph's lanes. CM: window.CM. -> an extension.
+  function codeLook(CM) {
+    var t = CM.tags;
+    return CM.syntaxHighlighting(CM.HighlightStyle.define([
+      { tag: [t.keyword, t.modifier, t.self, t.operatorKeyword, t.null, t.bool, t.definitionKeyword, t.moduleKeyword, t.controlKeyword], color: 'var(--series-5)' },
+      { tag: [t.string, t.special(t.string), t.regexp, t.inserted, t.attributeValue], color: 'var(--series-7)' },
+      { tag: [t.number, t.atom, t.constant(t.name), t.standard(t.name), t.color, t.escape, t.changed], color: 'var(--series-2)' },
+      { tag: [t.function(t.variableName), t.function(t.propertyName), t.labelName, t.macroName], color: 'var(--series-1)' },
+      { tag: [t.typeName, t.namespace, t.annotation], color: 'var(--series-3)' },
+      { tag: [t.tagName, t.deleted, t.heading], color: 'var(--series-8)' },
+      { tag: [t.attributeName], color: 'var(--series-6)' },
+      { tag: [t.propertyName, t.definition(t.propertyName), t.variableName, t.className, t.name], color: 'var(--t1)' },
+      { tag: [t.operator, t.separator, t.punctuation], color: 'var(--t1)' },
+      { tag: [t.comment, t.meta, t.processingInstruction, t.quote], color: 'var(--t3)' },
+      { tag: [t.link, t.url], color: 'var(--series-1)', textDecoration: 'underline' },
+      { tag: t.heading, fontWeight: '500' },
+      { tag: t.strong, fontWeight: '500' },
+      { tag: t.emphasis, fontStyle: 'italic' },
+      { tag: t.strikethrough, textDecoration: 'line-through' },
+      { tag: t.invalid, color: 'var(--bad)' },
+    ]));
+  }
+
+  // ─── Dates (ruling 29; Android: DsDates) ───
+  //   CrundiDS.dateText(at, { now, clock, today }) -> today "14:02", else "20 Dec, 14:02", with the year only when it is not this
+  //   one ("20 Dec 2025, 14:02"). clock false: the day alone ("20 Dec"). today: the day also when it is today. at: ms or ISO.
+  function dateText(at, o) {
+    o = o || {};
+    var a = toMs(at);
+    if (a === null) return '';
+    var d = new Date(a), n = new Date(o.now === undefined ? Date.now() : toMs(o.now));
+    var clock = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+    if (o.clock !== false && !o.today && d.toDateString() === n.toDateString()) return clock;
+    return d.getDate() + ' ' + MONTHS[d.getMonth()] + (o.year === false || d.getFullYear() === n.getFullYear() ? '' : ' ' + d.getFullYear()) + (o.clock === false ? '' : ', ' + clock);
   }
 
   // ─── A line diff (D22; Android: ChatDiff.lines; both held to scripts/fixtures/chat-diff.json) ───
@@ -2267,7 +2331,7 @@
     if (o.icon) icInto(lead, o.icon);
     else if (o.dot) dotInto(lead, o.dot, !!o.live && o.dot === 'ok');
     var nm = make('span', 'ds-lrow__name' + (o.id ? ' ds-lrow__name--id' : ''), r);
-    (o.id ? make('span', 'ds-lrow__nm', nm) : nm).textContent = String(o.name || '');
+    (o.id || o.note ? make('span', 'ds-lrow__nm', nm) : nm).textContent = String(o.name || '');
     if (o.id) { var id = make('span', 'ds-lrow__id', nm); id.textContent = String(o.id); }
     if (o.note) { var nt = make('span', 'ds-lrow__note', nm); nt.textContent = String(o.note); }
     if (o.sub !== undefined && o.sub !== null && o.sub !== '') {
@@ -2285,7 +2349,7 @@
 
   // ─── Select (owner's try, O-2): a field that opens a list to choose from ───
   //
-  //   CrundiDS.select({ options: [[value, label, unavailable?]], value, label | labelEl, icon, iconCls, note, size: 32 | 28,
+  //   CrundiDS.select({ options: [[value, label, unavailable?, desc?]], value, label | labelEl, icon, iconCls, note, size: 32 | 28,
   //                     cls, id, name, disabled, el, valueEl }) -> the field, a <button>
   //
   // In place of a native select, whose list is the browser's own. The field (ds-field--select) opens a ds-menu as wide
@@ -2339,7 +2403,7 @@
       set: function (v) { st.at = find1(String(v === null || v === undefined ? '' : v)); show(); },
     });
     el.setOptions = function (items, value) {
-      var next = (items || []).map(function (x) { return [String(x[0]), String(x[1]), !!x[2]]; });
+      var next = (items || []).map(function (x) { return [String(x[0]), String(x[1]), !!x[2], String(x[3] || '')]; });
       var same = JSON.stringify(next) === JSON.stringify(st.list);
       if (!same) { shut(false); st.list = next; }
       var i = value === undefined || value === null ? -1 : find1(String(value));
@@ -2393,9 +2457,11 @@
         b.setAttribute('role', 'menuitemradio');
         b.setAttribute('aria-checked', on ? 'true' : 'false');
         if (x[2]) b.setAttribute('aria-disabled', 'true');
-        if (asSheet) make('span', 'ds-sheet__body', b).textContent = x[1];
+        var words = null;
+        if (asSheet) { words = make('span', 'ds-sheet__body', b); if (x[3]) make('span', '', words).textContent = x[1]; else words.textContent = x[1]; }
         icInto(b, 'check', asSheet ? 'ds-sheet__tick' : 'ds-mi__tick');
-        if (!asSheet) make('span', 'ds-mi__title', make('span', 'ds-mi__body', b)).textContent = x[1];
+        if (!asSheet) { words = make('span', 'ds-mi__body', b); make('span', 'ds-mi__title', words).textContent = x[1]; }
+        if (x[3]) make('span', asSheet ? 'ds-sheet__desc' : 'ds-mi__desc', words).textContent = x[3];
         b.addEventListener('click', function () { if (!x[2]) pick(i); });
         return b;
       });
@@ -2410,10 +2476,12 @@
       document.body.appendChild(m);
       st.open = { el: m, rows: rows, sheet: asSheet };
       st.typed = '';
-      var chosen = rows[st.at] || null, opts = { align: 'start', first: chosen, over: true };
+      // Options with a line of their own under them (a permission mode) need more room than a narrow field has.
+      var said = st.list.some(function (x) { return x[3]; }), wide = Math.round(el.getBoundingClientRect().width);
+      var chosen = rows[st.at] || null, opts = { align: said && wide < 320 ? 'end' : 'start', first: chosen, over: true };
       if (typeof keyboard === 'boolean') opts.keyboard = keyboard;
       if (asSheet) openSheet(m, opts);
-      else { m.style.width = Math.round(el.getBoundingClientRect().width) + 'px'; openMenu(el, m, opts); }
+      else { m.style.width = (said ? Math.max(320, wide) : wide) + 'px'; openMenu(el, m, opts); }
       var layer = find(asSheet ? 'sheet' : 'menu');
       layer.trigger = layer.back = el;
       el.setAttribute('aria-expanded', 'true');
@@ -2680,8 +2748,13 @@
   //     { draw(preview), busy(on), error(text) } for changing the open question when that choice is made.
   //
   //   CrundiDS.form({ title, fields, okLabel, required, intro, extra, onOk, okIcon, danger, wide, cancel }) -> Promise: values, or null
-  //     fields: { name, label, kind: 'text' | 'area' | 'select' | 'check' | 'radio', value, options: [[value, label, desc]],
-  //     placeholder, mono, desc, select: how many letters from the start are selected at first, check(value) -> why not }.
+  //     fields: { name, label, kind: 'text' | 'area' | 'secret' | 'number' | 'date' | 'time' | 'datetime' | 'select' | 'check' |
+  //     'radio' | 'note', value, options: [[value, label, desc]], placeholder, mono, desc, required (the button waits for it),
+  //     select: how many letters from the start are selected at first, check(value, values) -> why not }.
+  //     show(values): the field is there only while this is true; hidden, it asks for nothing and gives ''.
+  //     date, time, datetime: the picker below (min, max; optional: it can be cleared).
+  //     secret: hidden, with an eye; lines: several lines; numeric: digits only (a PIN), max: how many. number: its value is a
+  //     number, or null when empty; min, max, step, unit (the words at its end). note: a line of words (text), no value.
   //     Enter in a text field presses the button. onOk(values): as ask's; { ok: false, error, field } says it under that
   //     field. extra: an element, or a function of { values(), refresh() } that gives one, drawn over the buttons.
   //
@@ -2757,6 +2830,7 @@
     d.setAttribute('aria-labelledby', t.id);
     var form = make('form', 'ds-dlg__form', d);
     form.setAttribute('novalidate', '');
+    form.addEventListener('submit', function (e) { e.preventDefault(); });
     var body = make('div', 'ds-dlg__body', form), foot = make('div', 'ds-dlg__foot', form);
     var no = make('button', 'ds-btn', foot);
     no.type = 'button';
@@ -2792,21 +2866,36 @@
         if (on) btn.setAttribute('aria-busy', 'true'); else btn.removeAttribute('aria-busy');
         list(foot, '.ds-btn').forEach(function (b) { if (b !== btn) b.disabled = on; });
       },
-      close: function () { if (layer) layer.locked = false; if (find('sheet') === layer) closeSheet(); },
+      close: function () { if (!layer) return; layer.locked = false; if (self.open) closeSheet(true, layer); },
+      // asks(fn): Esc, a press outside, a drag and Cancel ask fn first; true when it takes the closing over (a question is asked).
+      asks: function (fn) { if (layer) layer.asks = fn; },
       // One alert line over the body: what went wrong, or that the question changed. '' takes it away.
       alert: function (text) {
         if (self.line) { self.line.parentNode.removeChild(self.line); self.line = null; }
         if (!text) return;
-        var a = make('div', 'ds-alert'), i = make('span', 'ds-alert__ic', a);
-        icInto(i, 'alert-circle');
+        var a = make('div', 'ds-alert');
+        icInto(a, 'alert-circle', 'ds-alert__ic');
         make('span', 'ds-alert__t', a).textContent = text;
         a.setAttribute('role', 'alert');
         body.insertBefore(a, body.firstChild);
         self.line = a;
       },
     };
-    no.addEventListener('click', function () { self.close(); });
+    no.addEventListener('click', function () { if (!(layer && layer.asks && layer.asks())) self.close(); });
     return self;
+  }
+
+  // The same frame for a dialog with a body of its own (a picker, a help page): a title and Cancel. o: { cls, wide, cancel,
+  // gone } (gone: it closed, however). The caller fills body and head, then show(first).
+  function frame(title, o) {
+    o = o || {};
+    var f = dialogFrame('form', o, function () { if (f.gone) f.gone(); });
+    if (o.cls) f.el.className += ' ' + o.cls;
+    f.gone = o.gone || null;
+    f.head = f.title;
+    f.title = make('span', 'ds-dlg__tt', f.head);
+    f.title.textContent = title;
+    return f;
   }
 
   // What a question is about, listed: files with their + and −, commits with their hash and subject.
@@ -2836,13 +2925,7 @@
     var n = make('span', 'ds-lose__n', row);
     n.textContent = c.subject || '';
     n.title = n.textContent;
-    if (c.date) make('span', 'ds-lose__k', row).textContent = /\d{4}-\d\d-\d\dT/.test(c.date) ? shortDate(c.date) : c.date;
-  }
-  function shortDate(iso) {
-    var d = new Date(iso);
-    if (isNaN(d.getTime())) return '';
-    var same = d.getFullYear() === new Date().getFullYear();
-    return d.getDate() + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()] + (same ? '' : ' ' + d.getFullYear());
+    if (c.date) make('span', 'ds-lose__k', row).textContent = /\d{4}-\d\d-\d\dT/.test(c.date) ? dateText(c.date, { clock: false }) : c.date;
   }
 
   // What onOk gave back: { done } closes, { stale } draws the question again, { error, field } is said.
@@ -2903,6 +2986,11 @@
     });
   }
 
+  // Leaving something changed and not saved: one question everywhere (Android: LeaveAsk). -> true to leave.
+  function leave(body) {
+    return ask({ title: 'Leave this page?', body: typeof body === 'string' && body ? body : 'What you changed here is not saved.', confirm: 'Leave', danger: true }, { cancel: 'Stay' });
+  }
+
   // Option tiles, one of them chosen (a radio group): options is [[value, words, description]]; onPick when the person
   // chooses another, onSet once with the one it starts on.
   function options(o) {
@@ -2941,22 +3029,28 @@
       var f = dialogFrame('form', o, function () { resolve(out); });
       f.title.textContent = o.title || '';
       function control(name) { return f.form.elements[name]; }
-      function valueOf(p) { return p.f.kind === 'check' ? !!p.input.checked : p.f.kind === 'radio' ? p.value : p.input ? p.input.value : ''; }
+      function shown(p) { return !p.el.hidden; }
+      function valueOf(p) { return !shown(p) ? '' : p.f.kind === 'number' ? p.box.value : p.f.kind === 'check' ? !!p.input.checked : p.f.kind === 'radio' ? p.value : p.input ? p.input.value : ''; }
       function values() { var v = {}; parts.forEach(function (p) { v[p.f.name] = valueOf(p); }); return v; }
       function say(p, text) {
         if (p.said === text) return;
         p.said = text;
-        if (p.box) p.box.classList.toggle('is-invalid', !!text);
+        if (p.box) (p.box.edge || p.box).classList.toggle('is-invalid', !!text);
         if (p.input && p.input.setAttribute) { if (text) p.input.setAttribute('aria-invalid', 'true'); else p.input.removeAttribute('aria-invalid'); }
         if (!p.err) { p.err = make('div', 'ds-dlg__err', p.el); p.err.id = p.id + '-e'; p.err.setAttribute('role', 'alert'); if (p.input) p.input.setAttribute('aria-describedby', p.err.id); }
         p.err.textContent = text || '';
         p.err.hidden = !text;
       }
       function refresh() {
-        var bad = false;
+        var bad = false, all = values();
+        parts.forEach(function (p) { if (p.f.show) putHidden(p.el, !p.f.show(all)); });
         parts.forEach(function (p) {
-          if (!p.f.check) return;
-          var v = valueOf(p), why = String(v || '').trim() ? p.f.check(v) || '' : '';
+          if (!shown(p)) { if (p.said) say(p, ''); return; }
+          var v = valueOf(p);
+          if (p.f.required && !String(v === null || v === undefined ? '' : v).trim() && !(p.box && p.box.wrong && p.box.wrong())) bad = true;
+          if (!p.f.check && p.f.kind !== 'number') return;
+          var why = p.box && p.box.wrong ? p.box.wrong() : '';
+          if (!why && p.f.check) why = String(v === null || v === undefined ? '' : v).trim() ? p.f.check(v, values()) || '' : '';
           say(p, why);
           if (why) bad = true;
         });
@@ -2974,6 +3068,8 @@
       // Words above the fields: the server's own sentence for what the form does (a merge: what comes in, what will conflict).
       if (o.intro) { if (typeof o.intro === 'string') make('p', 'ds-dlg__p', f.body).textContent = o.intro; else f.body.appendChild(o.intro); }
       fields.forEach(function (x, i) {
+        // A line of words between the fields: it holds nothing, so it is not among the values.
+        if (x.kind === 'note') { make(x.hint ? 'div' : 'p', x.hint ? 'ds-dlg__d' : 'ds-dlg__p', f.body).textContent = x.text || x.label || ''; return; }
         var id = 'ds-dlg-f' + i + '-' + Math.random().toString(36).slice(2, 7), el = make('div', 'ds-dlg__f', f.body), p = { f: x, el: el, id: id, input: null, box: null };
         parts.push(p);
         if (x.kind === 'check') {
@@ -2987,7 +3083,7 @@
           p.input.addEventListener('change', refresh);
           return;
         }
-        var l = x.label ? make(x.kind === 'select' || x.kind === 'radio' ? 'div' : 'label', 'ds-label', el) : null;
+        var l = x.label ? make(x.kind === 'select' || x.kind === 'radio' || WHEN[x.kind] ? 'div' : 'label', 'ds-label', el) : null;
         if (l) { l.textContent = x.label; l.id = id + '-l'; if (l.tagName === 'LABEL') l.htmlFor = id; }
         if (x.kind === 'radio') {
           p.value = x.value;
@@ -3001,24 +3097,22 @@
           p.input.addEventListener('change', function () { refresh(); if (o.onChange) o.onChange(x.name, p.input.value, hand); });
           return;
         }
-        if (x.kind === 'area') {
-          p.input = p.box = make('textarea', 'ds-area ds-dlg__area', el);
-          p.input.rows = x.rows || 5;
-        } else {
-          p.box = make('label', 'ds-field ds-field--32', el);
-          p.input = make('input', 'ds-field__input' + (x.mono ? ' ds-mono' : ''), p.box);
-          p.input.type = 'text';
-          p.input.autocomplete = 'off';
-          p.input.setAttribute('autocapitalize', 'off');
-          p.input.spellcheck = false;
+        if (WHEN[x.kind]) {
+          p.input = when({ kind: x.kind, id: id, name: x.name, labelEl: l, label: x.label ? undefined : x.name, value: x.value, min: x.min, max: x.max, optional: x.optional });
+          el.appendChild(p.input);
+          if (x.desc) make('div', 'ds-dlg__d', el).textContent = x.desc;
+          p.input.addEventListener('change', function () { if (p.said) say(p, ''); refresh(); });
+          return;
         }
-        p.input.id = id; p.input.name = x.name; p.input.value = x.value === undefined || x.value === null ? '' : String(x.value);
-        if (x.placeholder) p.input.placeholder = x.placeholder;
+        p.box = field(Object.assign({}, x, { id: id, label: '', named: true, cls: [x.cls, x.kind === 'area' || x.lines ? 'ds-dlg__area' : ''].filter(Boolean).join(' ') }));
+        p.input = p.box.input;
+        el.appendChild(p.box);
         if (x.desc) make('div', 'ds-dlg__d', el).textContent = x.desc;
         p.input.addEventListener('input', function () { if (p.said) say(p, ''); refresh(); });
       });
       var ok = null;
-      if (o.extra) { var ex = typeof o.extra === 'function' ? o.extra({ values: values, refresh: refresh }) : o.extra; if (ex) f.body.appendChild(ex); }
+      var ex = null;
+      if (o.extra) { ex = typeof o.extra === 'function' ? o.extra({ values: values, refresh: refresh }) : o.extra; if (ex) f.body.appendChild(ex); }
       // plainOk: a default button, not the primary one (a list's own act beside Done); noOk: no button but the close.
       ok = f.button(o.okLabel || 'Save', o.danger ? 'ds-btn--danger' : o.plainOk ? '' : 'ds-btn--primary', o.okIcon, 'submit');
       ok.setAttribute('data-ds-dlg', 'ok');
@@ -3056,6 +3150,18 @@
       // the form is that one field.
       var first = parts.filter(function (p) { return p.box; })[0], want = first && (!onPhone() || parts.length === 1);
       f.show(null);
+      // Typed words are not thrown away unasked: with three fields changed, or any in a form of five or more, Esc, a press
+      // outside, a drag and Cancel ask first. The boxes of o.extra that were there at the start count as its fields.
+      var more = (ex ? list(ex, 'input, textarea, [role=switch], [role=checkbox], .ds-field--select') : []).map(function (el) { return { el: el, was: stateOf(el) }; });
+      var was = values();
+      function stateOf(el) { var a = el.getAttribute('aria-checked'); return a !== null ? a : el.type === 'checkbox' || el.type === 'radio' ? String(el.checked) : String(el.value === undefined ? el.textContent : el.value); }
+      if (!o.noOk) f.asks(function () {
+        var now = values(), n = parts.filter(function (p) { return now[p.f.name] !== was[p.f.name]; }).length
+          + more.filter(function (m) { return m.el.isConnected && stateOf(m.el) !== m.was; }).length;
+        if (!n || (n < 3 && parts.length + more.length < 5)) return false;
+        leave().then(function (yes) { if (yes) f.close(); });
+        return true;
+      });
       if (want) {
         first.input.focus();
         if (first.input.tagName === 'INPUT') { if (typeof first.f.select === 'number') first.input.setSelectionRange(0, first.f.select); else first.input.select(); }
@@ -3063,26 +3169,891 @@
     });
   }
 
+  // ═══ Phase 7c: the page every remaining tab is built from (docs/build/redesign-7c.md, 1.1 and 1.2) ═══
+  //
+  // Each returns an element; none keeps a clock or asks a server. What a screen changes later it changes on the element
+  // (setValue, setError, set, append), which writes only what differs, so a poll with the same answer draws nothing.
+  //
+  //   CrundiDS.empty({ icon, title, body, actions: [{ label, icon, primary, onClick }] })   nothing here yet, or nothing matches
+  //   CrundiDS.failed(text, onRetry)                    why it did not load, and Retry (busy while what onRetry gives back settles)
+  //   CrundiDS.notLoaded('the notes', err, onRetry, { icon, name, again })   the one form for a load that failed: "Could not load the
+  //     notes: <reason>" with Retry, or the empty state "This server does not support notes" when the server has no such route.
+  //   CrundiDS.answer(res, what)                        a fetch's answer as an object, or a throw (err.missing: no such route)
+  //   CrundiDS.leave()                                  "Leave this page?", for anything changed and not saved
+  //   CrundiDS.notice({ tone: 'bad' | 'warn' | 'info' | 'done', text, icon, action: { label, icon, onClick }, onClose })   the line at the top of a page
+  //   CrundiDS.loading(label)                           the spinner, shown only once 200 ms have passed: the first time only
+  //   CrundiDS.set({ label, desc, control, value, note, clip, stack, off, onClick, title })
+  //     a setting row for a ds-card--list. control: an element at the right (a switch, a select, a button, a field), named by the
+  //     label. value with onClick: the row is a button with its value and a chevron. off: greyed (desc says why).
+  //     note: a few small words on the name's line instead of a value; the desc then has the row's full width. clip: the desc is
+  //     somebody's own words (a skill's, a server's), so it is two lines at most; a press opens it, unless the row opens a page.
+  //     el.setDesc(text), el.setError(text), el.setValue(text), el.setOff(on); '' takes the line away.
+  //   CrundiDS.kv([{ k, v, copy, words, title, href }])   keys and values; href: the value is a link; copy: true, or the text to copy when it is not v; words: not
+  //     mono. el.set(rows) again, writing only what changed (a selection in a value that did not change is kept).
+  //   CrundiDS.pre({ text, label, copy, fill, max })    output. el.set(text), el.append(text, 'err' | 'warn'), el.clear(), el.all() (its words).
+  //     It follows its end until it is scrolled up. copy: false for none. max: how many pieces are kept (4000), oldest dropped.
+  //   CrundiDS.search({ placeholder, onInput(value), value })   el.value, el.clear(), el.focus(). Esc clears; an icon and a row of its
+  //     own on the phone. onInput has the value trimmed, only when it changed.
+  //   CrundiDS.field({ kind, name, value, label, placeholder, mono, … })   one field as CrundiDS.form draws it (its kinds but select,
+  //     check, radio, note), for a page: el.input is the control, el.value what it holds. label: its accessible name, when no
+  //     ds-label is over it (then id).
+  //   CrundiDS.copy(text, said)                         to the clipboard, with the short message "Copied" (or said), or why not
+
+  function actionButton(parent, a, cls) {
+    var b = make('button', 'ds-btn' + (cls ? ' ' + cls : ''), parent);
+    b.type = 'button';
+    if (a.icon) icInto(b, a.icon);
+    make('span', 'ds-spin', b).setAttribute('aria-hidden', 'true');
+    make('span', '', b).textContent = a.label || '';
+    on(b, 'click', function (e) {
+      if (b.getAttribute('aria-busy') === 'true') return;
+      var p = a.onClick ? a.onClick(e) : null;
+      if (!p || typeof p.then !== 'function') return;
+      b.setAttribute('aria-busy', 'true');
+      var done = function () { b.removeAttribute('aria-busy'); };
+      p.then(done, done);
+    });
+    return b;
+  }
+
+  function empty(o) {
+    o = o || {};
+    var el = make('div', 'ds-empty');
+    if (o.icon) icInto(make('span', 'ds-empty__ic', el), o.icon);
+    make('div', 'ds-empty__t', el).textContent = o.title || '';
+    if (o.body) make('div', 'ds-empty__s', el).textContent = o.body;
+    var acts = (o.actions || []).filter(Boolean);
+    if (acts.length) {
+      var row = make('div', 'ds-empty__a', el);
+      acts.forEach(function (a) { actionButton(row, a, a.primary ? 'ds-btn--primary' : ''); });
+    }
+    return el;
+  }
+
+  var NOTICE_ICONS = { bad: 'alert-triangle', warn: 'alert-triangle', info: 'info', done: 'check' };
+  function notice(o) {
+    o = o || {};
+    var tone = Object.prototype.hasOwnProperty.call(NOTICE_ICONS, o.tone) ? o.tone : 'info';
+    var el = make('div', 'ds-alert ds-alert--' + tone);
+    el.setAttribute('role', tone === 'bad' ? 'alert' : 'status');
+    icInto(el, o.icon || NOTICE_ICONS[tone], 'ds-alert__ic');
+    make('span', 'ds-alert__t', el).textContent = o.text || '';
+    if (o.action) actionButton(el, o.action, 'ds-btn--sm ds-alert__act');
+    // onClose: it can be sent away (the x, or a finger's drag to the side).
+    if (o.onClose) {
+      var x = make('button', 'ds-ib ds-ib--row ds-alert__x', el);
+      x.type = 'button'; x.title = 'Dismiss'; x.setAttribute('aria-label', 'Dismiss');
+      icInto(x, 'x');
+      x.addEventListener('click', function () { if (el.parentNode) el.parentNode.removeChild(el); o.onClose(); });
+    }
+    return el;
+  }
+  // A list or a page that did not load: what, and the server's reason. what: 'the notes'. A route the server does not have
+  // (err.missing, from answer below) is the empty state instead. again: something of it is on screen already.
+  function notLoaded(what, err, onRetry, o) {
+    o = o || {};
+    if (err && err.missing) return empty({ icon: o.icon, title: 'This server does not support ' + (o.name || what), body: 'Update the server to use it.' });
+    var why = String((err && err.message) || err || '').trim();
+    return failed('Could not ' + (o.again ? 'refresh ' : 'load ') + what + (why ? ': ' + why : ''), onRetry);
+  }
+  // A fetch's answer as an object, or a throw whose words can be shown. missing on the error: the server has no such route
+  // (404 with nothing said, or the words every unknown address gets), so it is older than this page.
+  function answer(res, what) {
+    return res.json().catch(function () { return null; }).then(function (d) {
+      if (res.status === 405 || (res.status === 404 && (!d || !d.error || d.error === 'Not found'))) { var m = new Error('This server does not support ' + (what || 'this')); m.missing = true; throw m; }
+      if (!d) throw new Error('The server gave no proper answer (' + res.status + ')');
+      return d;
+    });
+  }
+  function failed(text, onRetry) {
+    return notice({ tone: 'bad', text: text || 'That did not work', action: onRetry ? { label: 'Retry', icon: 'refresh', onClick: onRetry } : null });
+  }
+
+  function loading(label) {
+    var el = make('div', 'ds-load');
+    el.setAttribute('role', 'status');
+    el.setAttribute('aria-label', label || 'Loading');
+    make('span', 'ds-spin', el).setAttribute('aria-hidden', 'true');
+    return el;
+  }
+
+  function newId(p) { return p + '-' + Math.random().toString(36).slice(2, 9); }
+
+  // Words of two lines at most, that a press opens and folds. They are a button only while they are longer than that: told by
+  // one observer when their box changes, never measured on a clock.
+  var clipSeen = null;
+  function clipFit(n) {
+    if (n.classList.contains('is-open')) return;
+    var more = n.scrollHeight > n.clientHeight + 1;
+    putClass(n, 'is-more', more);
+    put(n, 'more', more, function (v) {
+      if (v) { n.setAttribute('role', 'button'); n.setAttribute('tabindex', '0'); n.setAttribute('aria-expanded', 'false'); }
+      else { n.removeAttribute('role'); n.removeAttribute('tabindex'); n.removeAttribute('aria-expanded'); }
+    });
+  }
+  function clip(n) {
+    var turn = function () {
+      if (!n.classList.contains('is-more') || String(window.getSelection && window.getSelection() || '')) return;
+      n.setAttribute('aria-expanded', String(n.classList.toggle('is-open')));
+      clipFit(n);
+    };
+    on(n, 'click', turn);
+    on(n, 'keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); turn(); } });
+    if (!clipSeen && window.ResizeObserver) clipSeen = new window.ResizeObserver(function (l) { l.forEach(function (x) { if (x.target.isConnected) clipFit(x.target); else clipSeen.unobserve(x.target); }); });
+    if (clipSeen) clipSeen.observe(n);
+  }
+
+  function set(o) {
+    o = o || {};
+    var go = typeof o.onClick === 'function', note = !!o.note && !o.stack;
+    var el = make(go ? 'button' : 'div', 'ds-set' + (go ? ' ds-set--go' : '') + (o.stack ? ' ds-set--stack' : '') + (note ? ' ds-set--note' : ''));
+    if (go) { el.type = 'button'; on(el, 'click', o.onClick); }
+    if (o.title) el.setAttribute('title', o.title);
+    var w = make('span', 'ds-set__w', el), ctl = o.control || null;
+    // The name presses a switch and puts the writer in a field; a select only takes the focus, as it does everywhere, and a
+    // plain button is not pressed by it: it says what it does ("Change"), so its own words stay, after the row's name.
+    var target = ctl && (ctl.input || ctl), tag = target ? String(target.tagName || '').toUpperCase() : '', isSelect = !!(target && (target.__dsSelect || target.__dsWhen));
+    var plain = tag === 'BUTTON' && !isSelect && !target.getAttribute('role');
+    var press = !isSelect && !plain && (tag === 'BUTTON' || tag === 'INPUT' || tag === 'TEXTAREA');
+    var l = make(press ? 'label' : 'span', 'ds-set__l', w);
+    l.textContent = o.label || '';
+    l.id = newId('ds-set');
+    var lines = {}, value = null;
+    function line(kind, text) {
+      if (!lines[kind]) {
+        if (!text) return;
+        var n = lines[kind] = make('span', 'ds-set__' + kind + (kind === 'd' && o.clip ? ' ds-set__d--clip' : ''), null);
+        n.id = l.id + '-' + kind;
+        if (kind === 'e') n.setAttribute('role', 'alert');
+        // What went wrong is under the row, over all of it: beside a control it would be a narrow column.
+        if (kind === 'e' && !o.stack) el.appendChild(n); else if (kind === 'd' && lines.e && o.stack) w.insertBefore(n, lines.e); else w.appendChild(n);
+        if (kind === 'd' && o.clip && !go) clip(n);
+      }
+      putText(lines[kind], text || '');
+      putHidden(lines[kind], !text);
+      if (kind === 'd' && o.clip && !go && el.isConnected) clipFit(lines.d);
+      if (kind === 'e' && target && target.setAttribute) put(target, 'invalid', !!text, function (v) { if (v) target.setAttribute('aria-invalid', 'true'); else target.removeAttribute('aria-invalid'); });
+      if (target && target.setAttribute) put(target, 'described', ['d', 'e'].filter(function (k) { return lines[k] && !lines[k].hidden; }).map(function (k) { return lines[k].id; }).join(' '), function (v) { if (v) target.setAttribute('aria-describedby', v); else target.removeAttribute('aria-describedby'); });
+    }
+    if (ctl || go || note || o.value !== undefined) {
+      var c = make('span', 'ds-set__c', el);
+      if (note) make('span', 'ds-set__n', c).textContent = o.note;
+      else if (o.value !== undefined || go) { value = make('span', 'ds-set__v', c); putText(value, o.value === undefined || o.value === null ? '' : String(o.value)); }
+      if (ctl) c.appendChild(ctl);
+      if (go) icInto(c, 'chevron-right', 'ds-set__chev');
+    }
+    if (press) { if (!target.id) target.id = l.id + '-c'; l.setAttribute('for', target.id); }
+    if (press || isSelect || plain) {
+      var words = isSelect ? target.querySelector('.ds-field__v') : plain ? target : null;
+      if (words && !words.id) words.id = l.id + '-v';
+      target.setAttribute('aria-labelledby', l.id + (words ? ' ' + words.id : ''));
+    }
+    if (isSelect) on(l, 'click', function () { if (!target.disabled) target.focus(); });
+    el.setDesc = function (t) { line('d', t); };
+    el.setError = function (t) { line('e', t); };
+    el.setValue = function (t) { if (value) putText(value, t === undefined || t === null ? '' : String(t)); };
+    el.setOff = function (off) {
+      putClass(el, 'ds-set--off', !!off && !go);
+      var b = go ? el : target;
+      if (b && 'disabled' in b) put(b, 'disabled', !!off, function (v) { b.disabled = v; });
+    };
+    if (o.desc) line('d', o.desc);
+    if (o.off) el.setOff(true);
+    return el;
+  }
+
+  function copyText(text, said) {
+    var t = String(text === undefined || text === null ? '' : text);
+    if (!t) return Promise.resolve(false);
+    var say = function (words, kind) { if (window.CrundiToast) window.CrundiToast.show(words, kind); };
+    var yes = function () { say(said || 'Copied'); return true; };
+    // No clipboard for this page (plain http), or the browser refused: the older way, from a text box off the screen.
+    var older = function () {
+      var back = document.activeElement, ta = make('textarea', '', document.body), ok = false;
+      ta.value = t; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.top = '0'; ta.style.opacity = '0';
+      ta.select();
+      try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+      ta.parentNode.removeChild(ta);
+      if (back && back.focus) back.focus({ preventScroll: true });
+      if (ok) return yes();
+      say('Could not copy', 'error');
+      return false;
+    };
+    if (window.navigator && navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(t).then(yes, older);
+    return Promise.resolve(older());
+  }
+  function rowTool(parent, icon, label, cls, run) {
+    var b = make('button', 'ds-ib ds-ib--row' + (cls ? ' ' + cls : ''), parent);
+    b.type = 'button';
+    b.setAttribute('title', label);
+    b.setAttribute('aria-label', label);
+    icInto(b, icon);
+    on(b, 'click', run);
+    return b;
+  }
+
+  function kv(rows) {
+    var el = make('div', 'ds-kv'), at = [];
+    el.set = function (next) {
+      next = (next || []).filter(Boolean);
+      while (at.length > next.length) el.removeChild(at.pop().r);
+      next.forEach(function (x, i) {
+        var p = at[i];
+        if (!p) { p = at[i] = { r: make('div', 'ds-kv__r', el) }; p.k = make('span', 'ds-kv__k', p.r); p.v = make('span', 'ds-kv__v', p.r); p.b = p.a = null; }
+        var v = x.v === undefined || x.v === null ? '' : String(x.v);
+        p.copy = x.copy === true ? v : x.copy ? String(x.copy) : '';
+        putText(p.k, String(x.k || ''));
+        // A link in the value's place: made once, its words and address written when they differ.
+        if (x.href && !p.a) { putText(p.v, ''); p.a = make('a', 'ds-kv__a', p.v); p.a.target = '_blank'; p.a.rel = 'noopener'; }
+        if (!x.href && p.a) { p.v.removeChild(p.a); p.a = null; }
+        if (p.a) put(p.a, 'href', String(x.href), function (t) { p.a.setAttribute('href', t); });
+        putText(p.a || p.v, v);
+        putClass(p.v, 'ds-kv__v--words', !!x.words);
+        put(p.v, 'title', x.title || '', function (t) { if (t) p.v.setAttribute('title', t); else p.v.removeAttribute('title'); });
+        if (p.copy && !p.b) p.b = rowTool(p.r, 'copy', 'Copy', '', function () { copyText(p.copy); });
+        if (p.b) { putHidden(p.b, !p.copy); put(p.b, 'label', 'Copy ' + lower(String(x.k || '')), function (t) { p.b.setAttribute('aria-label', t); p.b.setAttribute('title', t); }); }
+      });
+    };
+    el.set(rows);
+    return el;
+  }
+
+  var END_SLACK = 24;      // this near its end, output still follows it
+  function pre(o) {
+    o = o || {};
+    var copies = o.copy !== false, el = make('div', 'ds-pre' + (copies ? ' ds-pre--copy' : '') + (o.fill ? ' ds-pre--fill' : ''));
+    var t = make('pre', 'ds-pre__t', el), max = Number(o.max) || 4000;
+    t.setAttribute('tabindex', '0');
+    t.setAttribute('role', 'region');
+    t.setAttribute('aria-label', o.label || 'Output');
+    if (copies) rowTool(el, 'copy', 'Copy', 'ds-pre__copy', function () { copyText(el.all()); });
+    var whole = null;      // what set() last wrote, while nothing was appended since
+    // Read before a write: is it at its end? Not laid out yet (0 high) counts as at its end.
+    function atEnd() { return t.scrollHeight - t.scrollTop - t.clientHeight <= END_SLACK; }
+    function follow(was) { if (was) t.scrollTop = t.scrollHeight; }
+    el.all = function () { return t.textContent; };
+    el.clear = function () { el.set(''); };
+    el.set = function (text) {
+      text = String(text === undefined || text === null ? '' : text);
+      if (whole === text) return;
+      var was = atEnd();
+      t.textContent = text;
+      whole = text;
+      follow(was);
+    };
+    el.append = function (text, kind) {
+      text = String(text === undefined || text === null ? '' : text);
+      if (!text) return;
+      var was = atEnd();
+      whole = null;
+      if (kind === 'err' || kind === 'warn') make('span', kind === 'err' ? 'ds-pre__e' : 'ds-pre__w', t).textContent = text; else t.appendChild(document.createTextNode(text));
+      while (t.childNodes && t.childNodes.length > max) t.removeChild(t.firstChild);
+      follow(was);
+    };
+    // For a screen that shows it after it was written while hidden: a box that is not laid out cannot be scrolled.
+    el.toEnd = function () { t.scrollTop = t.scrollHeight; };
+    el.set(o.text);
+    return el;
+  }
+
+  function search(o) {
+    o = o || {};
+    var name = o.placeholder || 'Search', el = make('div', 'ds-search');
+    el.setAttribute('role', 'search');
+    var open = make('button', 'ds-ib ds-search__open', el);
+    open.type = 'button';
+    open.setAttribute('title', name);
+    open.setAttribute('aria-label', name);
+    open.setAttribute('aria-expanded', 'false');
+    icInto(open, 'search');
+    var box = make('label', 'ds-field ds-field--28', make('div', 'ds-search__row', el));
+    icInto(box, 'search');
+    var input = make('input', 'ds-field__input', box), last = '';
+    input.type = 'text';
+    input.setAttribute('role', 'searchbox');
+    input.setAttribute('inputmode', 'search');
+    input.setAttribute('autocomplete', 'off');
+    input.setAttribute('autocapitalize', 'off');
+    input.setAttribute('spellcheck', 'false');
+    input.setAttribute('placeholder', name);
+    input.setAttribute('aria-label', name);
+    var x = rowTool(box, 'x', 'Clear', 'ds-search__x', function (e) { if (e && e.preventDefault) e.preventDefault(); put1(''); input.focus(); });
+    function small() { return open.getClientRects ? open.getClientRects().length > 0 : false; }
+    function said() {
+      var v = String(input.value || '').trim();
+      putHidden(x, !input.value);
+      if (v === last) return;
+      last = v;
+      if (o.onInput) o.onInput(v);
+    }
+    function put1(v) { input.value = v; said(); }
+    function show(yes) {
+      el.classList.toggle('is-open', yes);
+      open.classList.toggle('is-open', yes);
+      open.setAttribute('aria-expanded', yes ? 'true' : 'false');
+      var bar = el.closest && el.closest('.ds-bar');
+      if (bar) bar.classList.toggle('ds-bar--find', yes);
+    }
+    // Closing it takes the words away too: a list never stays filtered by words that cannot be seen.
+    function shut() { put1(''); show(false); if (small()) open.focus(); }
+    on(open, 'click', function () { if (el.classList.contains('is-open')) shut(); else { show(true); input.focus(); } });
+    on(input, 'input', said);
+    on(input, 'keydown', function (e) {
+      if (e.key !== 'Escape' || e.isComposing) return;
+      if (input.value) { e.preventDefault(); e.stopPropagation(); put1(''); }
+      else if (small() && el.classList.contains('is-open')) { e.preventDefault(); e.stopPropagation(); shut(); }
+    });
+    el.input = input;
+    Object.defineProperty(el, 'value', { configurable: true, get: function () { return last; }, set: function (v) { put1(String(v || '')); if (v) show(true); } });
+    el.clear = function () { shut(); };
+    el.focus = function () { show(true); input.focus(); };
+    input.value = o.value || '';
+    last = String(input.value || '').trim();
+    putHidden(x, !input.value);
+    if (last) show(true);
+    return el;
+  }
+
+  // ─── A picture fitted, zoomed and moved (Files' picture, 7b F10; the media viewer, redesign-7c.md 3.3) ───
+  //
+  //   CrundiDS.zoom(box, img, { bar, pctCls, onChange(k) }) -> { fit(), by(f), set(k), level(), write() }
+  //     box: what the picture sits in; it takes the pointer and the keys (it is made focusable). img: the <img> in it, fitted
+  //     by the screen's own CSS (never larger than its own size, nor than the box): fitted is 1. The wheel (with Ctrl, or a
+  //     trackpad's pinch, faster), two fingers, + and -, a double click zoom about the point; a drag or the arrows move it
+  //     while it is zoomed; 0 fits it. bar: where its buttons go, zoom out, the percentage (which fits it, or shows it at its
+  //     own size) and zoom in; pctCls: a class more for the percentage. The box carries is-zoomed while it is zoomed. It
+  //     writes on events only, a transform on the picture: nothing runs between them. A key it used is preventDefault'ed.
+
+  function zoom(box, img, o) {
+    o = o || {};
+    var z = { k: 1, x: 0, y: 0 }, pts = {}, start = null, pct = null, pctT = null;
+    img.draggable = false;
+    box.tabIndex = 0;
+    function zb(name, label, run) {
+      var b = make('button', 'ds-ib', o.bar);
+      b.type = 'button'; b.title = label; b.setAttribute('aria-label', label);
+      icInto(b, name);
+      b.addEventListener('click', run);
+      return b;
+    }
+    if (o.bar) {
+      zb('minus', 'Zoom out', function () { by(1 / 1.5); });
+      pct = make('button', 'ds-btn ds-btn--ghost ds-btn--sm' + (o.pctCls ? ' ' + o.pctCls : ''), o.bar);
+      pct.type = 'button'; pct.title = 'Fit it, or its own size';
+      pctT = make('span', '', pct);
+      pct.addEventListener('click', function () { if (z.k === 1) { var r = full(); if (Math.abs(r - 1) > 0.01) set(r); else set(2); } else fit(); });
+      zb('plus', 'Zoom in', function () { by(1.5); });
+    }
+    // Its own size, against the fitted one.
+    function full() { return img.naturalWidth && img.offsetWidth ? img.naturalWidth / img.offsetWidth : 1; }
+    function hold() {
+      var ex = Math.max(0, (img.offsetWidth * z.k - box.clientWidth) / 2), ey = Math.max(0, (img.offsetHeight * z.k - box.clientHeight) / 2);
+      z.x = Math.max(-ex, Math.min(ex, z.x)); z.y = Math.max(-ey, Math.min(ey, z.y));
+    }
+    function write() {
+      hold();
+      var tf = z.k === 1 ? '' : 'translate(' + z.x.toFixed(1) + 'px,' + z.y.toFixed(1) + 'px) scale(' + z.k.toFixed(4) + ')';
+      if (img.style.transform !== tf) img.style.transform = tf;
+      if (box.classList.contains('is-zoomed') !== z.k > 1) box.classList.toggle('is-zoomed', z.k > 1);
+      if (pctT) putText(pctT, Math.round(z.k / full() * 100) + '%');
+      if (o.onChange) o.onChange(z.k);
+    }
+    function set(k, px, py) {
+      var max = Math.max(8, full() * 8);
+      k = Math.max(1, Math.min(max, k));
+      // The point under the pointer stays where it is.
+      var r = box.getBoundingClientRect(), cx = (px === undefined ? r.left + r.width / 2 : px) - r.left - r.width / 2, cy = (py === undefined ? r.top + r.height / 2 : py) - r.top - r.height / 2;
+      z.x = cx - (cx - z.x) * (k / z.k); z.y = cy - (cy - z.y) * (k / z.k); z.k = k;
+      write();
+    }
+    function by(f, px, py) { set(z.k * f, px, py); }
+    function fit() { z.k = 1; z.x = z.y = 0; write(); }
+
+    img.addEventListener('load', write);
+    box.addEventListener('wheel', function (e) { e.preventDefault(); by(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.002)), e.clientX, e.clientY); }, { passive: false });
+    box.addEventListener('dblclick', function (e) { if (z.k > 1) fit(); else set(Math.max(2, full()), e.clientX, e.clientY); });
+    box.addEventListener('keydown', function (e) {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === '+' || e.key === '=') by(1.5); else if (e.key === '-') by(1 / 1.5); else if (e.key === '0') fit();
+      else if (z.k > 1 && /^Arrow/.test(e.key)) { z.x += e.key === 'ArrowLeft' ? 40 : e.key === 'ArrowRight' ? -40 : 0; z.y += e.key === 'ArrowUp' ? 40 : e.key === 'ArrowDown' ? -40 : 0; write(); }
+      else return;
+      e.preventDefault();
+    });
+    function two() { var k = Object.keys(pts); return k.length < 2 ? null : [pts[k[0]], pts[k[1]]]; }
+    function begin() {
+      var t = two(), k = Object.keys(pts);
+      start = t ? { d: Math.hypot(t[0].x - t[1].x, t[0].y - t[1].y) || 1, k: z.k } : k.length ? { x: pts[k[0]].x - z.x, y: pts[k[0]].y - z.y } : null;
+    }
+    box.addEventListener('pointerdown', function (e) {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      pts[e.pointerId] = { x: e.clientX, y: e.clientY };
+      try { box.setPointerCapture(e.pointerId); } catch (err) { /* fine */ }
+      begin();
+    });
+    box.addEventListener('pointermove', function (e) {
+      if (!pts[e.pointerId] || !start) return;
+      pts[e.pointerId] = { x: e.clientX, y: e.clientY };
+      var t = two();
+      if (t && start.d) set(start.k * Math.hypot(t[0].x - t[1].x, t[0].y - t[1].y) / start.d, (t[0].x + t[1].x) / 2, (t[0].y + t[1].y) / 2);
+      else if (z.k > 1 && start.x !== undefined) { z.x = e.clientX - start.x; z.y = e.clientY - start.y; write(); }
+    });
+    function lift(e) { if (pts[e.pointerId]) { delete pts[e.pointerId]; begin(); } }
+    box.addEventListener('pointerup', lift);
+    box.addEventListener('pointercancel', lift);
+    write();
+    return { fit: fit, by: by, set: set, write: write, level: function () { return z.k; } };
+  }
+
+  // ─── The date and time picker (redesign-7c.md, 1.4; Android: DsWhenField; both held to scripts/fixtures/when.json) ───
+  //
+  //   CrundiDS.when({ kind: 'date' | 'time' | 'datetime', value, min, max, optional, label | labelEl, onChange, id, name, size: 32 | 28, disabled })
+  //     -> the field, a <button>. .value is 'YYYY-MM-DD', 'HH:MM' or 'YYYY-MM-DDTHH:MM', local, as the browser's own inputs give it, or
+  //     '' when it is not set; setting it (or setValue(v)) says nothing. What the person chose is taken when the picker closes, however it
+  //     closes, once: then `input`, `change` and onChange(value). Nothing chosen, nothing changes. min and max are values of the same
+  //     kind (a day for a datetime too); setLimits(min, max). optional: the picker has Clear.
+  //   A day chosen closes a date; a time and a datetime have Done. Keys: the arrows a day or a week, Page Up and Down a month, Home and End the
+  //   week, Enter chooses; in the time's columns Up and Down, Left and Right between them, and any minute typed over them ("9:07", "907").
+  //   CrundiDS.whenParts: its pure parts (text, grid, typed, firstDay, clamp), and body(o), the picker alone, as the style page draws it.
+  //   "Today" is read when it opens; nothing ticks.
+
+  var WHEN = { date: 1, time: 1, datetime: 1 };
+  var MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  function two(n) { return (n < 10 ? '0' : '') + n; }
+  function dayStr(y, m, d) { var x = new Date(2000, 0, 1); x.setFullYear(y, m, d); return ('000' + x.getFullYear()).slice(-4) + '-' + two(x.getMonth() + 1) + '-' + two(x.getDate()); }
+  function dayOf(s) { var a = s.split('-').map(Number), x = new Date(2000, 0, 1); x.setFullYear(a[0], a[1] - 1, a[2]); return x; }
+  function shiftDay(s, n) { var x = dayOf(s); return dayStr(x.getFullYear(), x.getMonth(), x.getDate() + n); }
+  // A month on or back: the same day of it, or its last.
+  function shiftMonth(s, n) { var x = dayOf(s), last = new Date(x.getFullYear(), x.getMonth() + n + 1, 0).getDate(); return dayStr(x.getFullYear(), x.getMonth() + n, Math.min(x.getDate(), last)); }
+  // A value of the kind, or '': a day that does not exist (31 Feb) is not one.
+  function whenValue(kind, v) {
+    var m = /^(\d{4}-\d\d-\d\d)?(?:[T ](?=\d))?(?:(\d\d:\d\d)(?::\d\d(?:\.\d+)?)?)?$/.exec(String(v === undefined || v === null ? '' : v).trim());
+    if (!m) return '';
+    var d = m[1] || '', t = m[2] || '';
+    if (d && shiftDay(d, 0) !== d) d = '';
+    if (t && (Number(t.slice(0, 2)) > 23 || Number(t.slice(3)) > 59)) t = '';
+    return kind === 'date' ? d : kind === 'time' ? t : d && t ? d + 'T' + t : '';
+  }
+  function whenText(kind, v) {
+    v = whenValue(kind, v);
+    if (!v) return { day: '', time: '' };
+    var d = kind === 'time' ? '' : v.slice(0, 10), x = d ? dayOf(d) : null;
+    return { day: x ? DAY_NAMES[x.getDay()].slice(0, 3) + ' ' + x.getDate() + ' ' + MONTHS[x.getMonth()] + ' ' + x.getFullYear() : '', time: kind === 'date' ? '' : v.slice(-5) };
+  }
+  // The 42 days shown for a month, from the first day of the week its first day is in.
+  function whenGrid(year, month, first) {
+    var lead = (new Date(year, month, 1).getDay() - first + 7) % 7, out = [];
+    for (var i = 0; i < 42; i++) out.push(dayStr(year, month, 1 - lead + i));
+    return out;
+  }
+  // What is typed over the columns: "9", "09:07", "9.07", "907", "1745". '' when it is not a time.
+  function whenTyped(t) {
+    t = String(t || '').trim();
+    var m = /^(\d{1,2})[:. h](\d{1,2})$/i.exec(t) || /^(\d{1,2})$/.exec(t) || /^(\d{1,2})(\d\d)$/.exec(t);
+    if (!m) return '';
+    var h = Number(m[1]), n = Number(m[2] || 0);
+    return h > 23 || n > 59 ? '' : two(h) + ':' + two(n);
+  }
+  // The week's first day here (0 is Sunday): the browser's own word for the locale, else its region's.
+  function whenFirst(lang) {
+    lang = lang || (window.navigator && navigator.language) || 'en-GB';
+    try {
+      var L = new Intl.Locale(lang), info = L.getWeekInfo ? L.getWeekInfo() : L.weekInfo;
+      if (info && info.firstDay) return info.firstDay % 7;
+    } catch (e) { /* an engine that does not say */ }
+    var region = (String(lang).split('-')[1] || (String(lang).slice(0, 2) === 'en' ? 'US' : '')).toUpperCase();
+    return /^(US|CA|MX|BR|JP|IN|IL|KR|TW|HK|PH|ZA|TH|CO|PE|VE|SA|ID|PK|BD|SG)$/.test(region) ? 0 : /^(AE|AF|BH|DJ|DZ|EG|IQ|IR|JO|KW|LY|OM|QA|SD|SY)$/.test(region) ? 6 : region === 'MV' ? 5 : 1;
+  }
+  function whenClamp(kind, v, min, max) {
+    if (!v) return v;
+    var lo = min ? (kind === 'datetime' && min.length === 10 ? min + 'T00:00' : min) : '', hi = max ? (kind === 'datetime' && max.length === 10 ? max + 'T23:59' : max) : '';
+    return lo && v < lo ? lo : hi && v > hi ? hi : v;
+  }
+  function limitOf(kind, v) { return kind === 'datetime' ? whenValue('datetime', v) || whenValue('date', v) : whenValue(kind, v); }
+
+  // The picker: what is inside the popover or the sheet. o: { kind, value, min, max, optional, today, first, onDone(), touch }.
+  // .draft is what is chosen so far ('' until something is), .cleared that Clear was pressed.
+  function whenBody(o) {
+    var kind = o.kind, hasDay = kind !== 'time', hasTime = kind !== 'date', min = o.min || '', max = o.max || '';
+    var el = make('div', 'ds-when'), b = make('div', 'ds-when__b', el);
+    var day = hasDay && o.value ? o.value.slice(0, 10) : '', time = hasTime && o.value ? o.value.slice(-5) : '';
+    var today = o.today || '', first = o.first || 0, cells = [], cur, shown, monthEl, prev, next, hours = [], mins = [], input = null, box = null;
+    el.draft = '';
+    function dayOff(d) { return (min && d < min.slice(0, 10)) || (max && d > max.slice(0, 10)); }
+    function within(d) { return min && d < min.slice(0, 10) ? min.slice(0, 10) : max && d > max.slice(0, 10) ? max.slice(0, 10) : d; }
+    // Is any minute of this hour, or this minute, to be had on the chosen day?
+    function timeOff(from, to) {
+      if (kind === 'time') return !!((min && to < min) || (max && from > max));
+      if (!day) return false;
+      return !!((min.length > 10 && day + 'T' + to < min) || (max.length > 10 && day + 'T' + from > max));
+    }
+    function choose() {
+      if (kind === 'datetime') { if (!day) day = within(today); if (!time) time = '09:00'; }
+      var v = whenClamp(kind, kind === 'date' ? day : kind === 'time' ? time : day + 'T' + time, min, max);
+      el.draft = v;
+      if (hasDay) day = v.slice(0, 10);
+      if (hasTime) time = v.slice(-5);
+      draw();
+    }
+    if (hasDay) {
+      cur = within(day || today);
+      shown = cur.slice(0, 7);
+      var cal = make('div', 'ds-when__cal', b), h = make('div', 'ds-when__h', cal);
+      prev = rowTool(h, 'chevron-left', 'Earlier month', '', function () { turn(-1); });
+      monthEl = make('span', 'ds-when__m', h);
+      monthEl.id = newId('ds-when');
+      monthEl.setAttribute('aria-live', 'polite');
+      next = rowTool(h, 'chevron-right', 'Later month', '', function () { turn(1); });
+      [prev, next].forEach(function (x) { x.classList.remove('ds-ib--row'); });
+      var g = make('div', 'ds-when__g', cal), row = make('div', 'ds-when__r', g);
+      g.setAttribute('role', 'grid');
+      g.setAttribute('aria-labelledby', monthEl.id);
+      row.setAttribute('role', 'row');
+      for (var i = 0; i < 7; i++) { var wd = make('span', 'ds-when__w', row), nm = DAY_NAMES[(first + i) % 7]; wd.textContent = nm.charAt(0); wd.setAttribute('role', 'columnheader'); wd.setAttribute('aria-label', nm); }
+      for (var c = 0; c < 42; c++) {
+        if (c % 7 === 0) { row = make('div', 'ds-when__r', g); row.setAttribute('role', 'row'); }
+        var x = make('button', 'ds-when__d', row);
+        x.setAttribute('type', 'button');
+        x.setAttribute('role', 'gridcell');
+        cells.push(x);
+        on(x, 'click', pickDay);
+      }
+      on(g, 'keydown', calKey);
+    }
+    function pickDay(e) { cur = day = e.currentTarget.__day; shown = cur.slice(0, 7); choose(); if (kind === 'date' && o.onDone) o.onDone(); }
+    function turn(n) { cur = within(shiftMonth(shown + '-01', n)); shown = shiftMonth(shown + '-01', n).slice(0, 7); draw(); }
+    function go(d) { cur = within(d); shown = cur.slice(0, 7); draw(); cells.forEach(function (q) { if (q.__day === cur) q.focus(); }); }
+    function calKey(e) {
+      var at = cur, w = (dayOf(at).getDay() - first + 7) % 7;
+      var to = e.key === 'ArrowLeft' ? shiftDay(at, -1) : e.key === 'ArrowRight' ? shiftDay(at, 1) : e.key === 'ArrowUp' ? shiftDay(at, -7) : e.key === 'ArrowDown' ? shiftDay(at, 7)
+        : e.key === 'PageUp' ? shiftMonth(at, -1) : e.key === 'PageDown' ? shiftMonth(at, 1) : e.key === 'Home' ? shiftDay(at, -w) : e.key === 'End' ? shiftDay(at, 6 - w) : '';
+      if (!to || e.altKey || e.ctrlKey || e.metaKey) return;
+      e.preventDefault();
+      go(to);
+    }
+    if (hasTime) {
+      var t = make('div', 'ds-when__t', b);
+      box = make('label', 'ds-field ds-field--28', t);
+      input = make('input', 'ds-field__input ds-mono', box);
+      input.setAttribute('type', 'text');
+      input.setAttribute('inputmode', 'numeric');
+      input.setAttribute('autocomplete', 'off');
+      input.setAttribute('maxlength', '5');
+      input.setAttribute('placeholder', 'HH:MM');
+      input.setAttribute('aria-label', 'Time');
+      on(input, 'input', function () {
+        var v = whenTyped(input.value);
+        box.classList.remove('is-invalid');
+        if (!v || (String(input.value).trim().length < 3 && !/:/.test(input.value))) return;   // "1" may still become "17:45"
+        time = v; choose(); reveal();
+      });
+      on(input, 'keydown', function (e) {
+        if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); if (settleTyped() && o.onDone) o.onDone(); }
+        else if (e.key === 'ArrowDown') { e.preventDefault(); focusCol(hours, time ? Number(time.slice(0, 2)) : 9); }
+      });
+      on(input, 'blur', function () { settleTyped(); });
+      var cols = make('div', 'ds-when__cols', t);
+      [['Hours', 24, 1, hours], ['Minutes', 12, 5, mins]].forEach(function (k) {
+        var col = make('div', 'ds-when__col', cols);
+        col.setAttribute('role', 'listbox');
+        col.setAttribute('aria-label', k[0]);
+        for (var i = 0; i < k[1]; i++) {
+          var x = make('button', 'ds-when__o', col);
+          x.setAttribute('type', 'button');
+          x.setAttribute('role', 'option');
+          x.textContent = two(i * k[2]);
+          x.__n = i * k[2];
+          k[3].push(x);
+          on(x, 'click', pickTime);
+        }
+        on(col, 'keydown', colKey);
+      });
+    }
+    function settleTyped() {
+      var raw = String(input.value || '').trim(), v = whenTyped(raw);
+      if (raw && !v) { box.classList.add('is-invalid'); return false; }
+      if (v && v !== time) { time = v; choose(); reveal(); }
+      input.value = time;
+      return true;
+    }
+    function pickTime(e) {
+      var x = e.currentTarget, hour = hours.indexOf(x) >= 0;
+      time = hour ? two(x.__n) + ':' + (time ? time.slice(3) : '00') : (time ? time.slice(0, 2) : '09') + ':' + two(x.__n);
+      choose();
+      input.value = time;   // also where a press leaves the focus in the field (Safari)
+      box.classList.remove('is-invalid');
+    }
+    function focusCol(list, n) { var at = list.filter(function (x) { return x.__n <= n && !x.disabled; }), x = at[at.length - 1] || list.filter(function (q) { return !q.disabled; })[0]; if (x) x.focus(); }
+    function colKey(e) {
+      var list = e.currentTarget.contains(hours[0]) ? hours : mins, free = list.filter(function (x) { return !x.disabled; }), at = free.indexOf(document.activeElement), n = free.length;
+      if (at < 0 || e.altKey || e.ctrlKey || e.metaKey) return;
+      var to = e.key === 'ArrowDown' ? free[(at + 1) % n] : e.key === 'ArrowUp' ? free[(at - 1 + n) % n] : e.key === 'Home' ? free[0] : e.key === 'End' ? free[n - 1] : null;
+      if (to) { e.preventDefault(); to.focus(); return; }
+      if (e.key === 'ArrowRight' && list === hours) { e.preventDefault(); focusCol(mins, time ? Number(time.slice(3)) : 0); }
+      else if (e.key === 'ArrowLeft' && list === mins) { e.preventDefault(); focusCol(hours, time ? Number(time.slice(0, 2)) : 9); }
+      // Enter chooses, and goes on: from the hour to its minutes, from them to Done.
+      else if (e.key === 'Enter') { e.preventDefault(); document.activeElement.click(); if (list === hours) focusCol(mins, Number(time.slice(3))); else done.focus(); }
+    }
+    // The columns at what is chosen: when it opens, and when a time is typed.
+    function reveal() {
+      [[hours, 0, 2], [mins, 3, 5]].forEach(function (k) {
+        if (!k[0].length || !k[0][0].parentNode.clientHeight) return;
+        var n = Number((time || '09:00').slice(k[1], k[2])), x = k[0].filter(function (q) { return q.__n <= n; }).pop(), col = x.parentNode;
+        col.scrollTop = x.offsetTop - (col.clientHeight - x.offsetHeight) / 2;
+      });
+    }
+    function draw() {
+      if (hasDay) {
+        var y = Number(shown.slice(0, 4)), m = Number(shown.slice(5)) - 1, days = whenGrid(y, m, first), stop = days.indexOf(cur) >= 0 ? cur : shown + '-01';
+        putText(monthEl, MONTH_NAMES[m] + ' ' + y);
+        put(prev, 'off', !!(min && shown <= min.slice(0, 7)), function (v) { prev.disabled = v; if (v) prev.setAttribute('disabled', ''); else prev.removeAttribute('disabled'); });
+        put(next, 'off', !!(max && shown >= max.slice(0, 7)), function (v) { next.disabled = v; if (v) next.setAttribute('disabled', ''); else next.removeAttribute('disabled'); });
+        cells.forEach(function (x, i) {
+          var d = days[i], q = dayOf(d);
+          x.__day = d;
+          putText(x, String(q.getDate()));
+          putClass(x, 'ds-when__d--far', d.slice(0, 7) !== shown);
+          putClass(x, 'ds-when__d--today', d === today);
+          put(x, 'label', d, function () { x.setAttribute('aria-label', DAY_NAMES[q.getDay()] + ' ' + q.getDate() + ' ' + MONTH_NAMES[q.getMonth()] + ' ' + q.getFullYear()); });
+          put(x, 'now', d === today, function (v) { if (v) x.setAttribute('aria-current', 'date'); else x.removeAttribute('aria-current'); });
+          put(x, 'sel', d === day, function (v) { x.setAttribute('aria-selected', v ? 'true' : 'false'); });
+          put(x, 'off', !!dayOff(d), function (v) { x.disabled = v; if (v) x.setAttribute('disabled', ''); else x.removeAttribute('disabled'); });
+          put(x, 'stop', d === stop, function (v) { x.setAttribute('tabindex', v ? '0' : '-1'); });
+        });
+      }
+      if (hasTime) {
+        if (document.activeElement !== input) input.value = time;
+        var hh = time ? Number(time.slice(0, 2)) : -1, mm = time ? Number(time.slice(3)) : -1;
+        hours.forEach(function (x) { one(x, x.__n === hh, x.__n === (hh < 0 ? 9 : hh), timeOff(two(x.__n) + ':00', two(x.__n) + ':59')); });
+        mins.forEach(function (x) { var at = (hh < 0 ? '09' : two(hh)) + ':' + two(x.__n); one(x, x.__n === mm, x.__n === (mm < 0 ? 0 : Math.floor(mm / 5) * 5), timeOff(at, at)); });
+      }
+    }
+    function one(x, sel, stop, off) {
+      put(x, 'sel', sel, function (v) { x.setAttribute('aria-selected', v ? 'true' : 'false'); });
+      put(x, 'stop', stop, function (v) { x.setAttribute('tabindex', v ? '0' : '-1'); });
+      put(x, 'off', !!off, function (v) { x.disabled = v; if (v) x.setAttribute('disabled', ''); else x.removeAttribute('disabled'); });
+    }
+    var done = null, clear = o.optional && o.value;
+    if (hasTime || clear) {
+      var foot = make('div', 'ds-when__foot', el);
+      if (clear) actionButton(foot, { label: 'Clear', onClick: function () { el.cleared = true; el.draft = ''; if (o.onDone) o.onDone(); } }, 'ds-btn--sm ds-btn--ghost ds-when__clear');
+      if (hasTime) done = actionButton(foot, { label: 'Done', onClick: function () { if (settleTyped() && o.onDone) { if (!el.draft && !o.value) choose(); o.onDone(); } } }, 'ds-btn--sm ds-btn--primary');
+    }
+    el.reveal = reveal;
+    el.settle = function () { if (input && !el.cleared) settleTyped(); };
+    el.first = function () { return hasDay ? cells.filter(function (x) { return x.getAttribute('tabindex') === '0'; })[0] : input; };
+    // Focus is on the picker itself when a pointer opened it: the first key goes to where it stands.
+    el.enter = function (e) { if (/^(Arrow|Page|Home|End)/.test(e.key)) { e.preventDefault(); if (hasDay) go(cur); else focusCol(hours, time ? Number(time.slice(0, 2)) : 9); } };
+    draw();
+    return el;
+  }
+
+  function when(o) {
+    o = o || {};
+    var kind = WHEN[o.kind] ? o.kind : 'date', value = whenValue(kind, o.value), min = limitOf(kind, o.min), max = limitOf(kind, o.max), open = null;
+    var el = make('button', 'ds-field ds-field--' + (o.size === 28 ? 28 : 32) + ' ds-field--select ds-field--' + kind + (o.cls ? ' ' + o.cls : ''));
+    el.setAttribute('type', 'button');
+    el.type = 'button';
+    el.__dsWhen = true;
+    icInto(el, kind === 'time' ? 'clock' : 'calendar');
+    var v = make('span', 'ds-field__v', el), dayEl = make('span', '', v), timeEl = make('span', 'ds-mono', v);
+    icInto(el, 'chevron-down', 'ds-field__chev');
+    if (o.id) el.id = o.id;
+    if (o.name) el.name = o.name;
+    if (o.disabled) el.disabled = true;
+    el.setAttribute('aria-haspopup', 'dialog');
+    el.setAttribute('aria-expanded', 'false');
+    if (o.labelEl) {
+      if (!o.labelEl.id) o.labelEl.id = newId('ds-when');
+      v.id = newId('ds-when');
+      el.setAttribute('aria-labelledby', o.labelEl.id + ' ' + v.id);
+      on(o.labelEl, 'click', function () { if (!el.disabled) el.focus(); });
+    }
+    function show() {
+      var t = whenText(kind, value);
+      putClass(dayEl, 'ds-when__none', !value);
+      putText(dayEl, value ? t.day + (t.day && t.time ? ', ' : '') : 'Not set');
+      putText(timeEl, t.time);
+      if (!o.labelEl && o.label) put(el, 'name', o.label + ', ' + (value ? t.day + (t.day && t.time ? ', ' : '') + t.time : 'not set'), function (n) { el.setAttribute('aria-label', n); });
+    }
+    Object.defineProperty(el, 'value', { configurable: true, get: function () { return value; }, set: function (n) { value = whenValue(kind, n); show(); } });
+    el.setValue = function (n) { el.value = n; };
+    el.setLimits = function (lo, hi) { min = limitOf(kind, lo); max = limitOf(kind, hi); };
+    function shut() { if (!open) return; if (open.sheet) { if (find('sheet') && find('sheet').el === open.el) closeSheet(); } else if (find('pop') && find('pop').el === open.el) closePop(); }
+    function take(p) {
+      if (open !== p) return;
+      open = null;
+      p.body.settle();
+      var next = p.body.cleared ? '' : p.body.draft || value;
+      if (next === value) return;
+      value = next;
+      show();
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+      if (o.onChange) o.onChange(value);
+    }
+    function start(keyboard) {
+      if (el.disabled || open) return;
+      var asSheet = onPhone(), name = (o.labelEl ? o.labelEl.textContent : o.label || '').trim(), now = new Date();
+      var m = make('div', asSheet ? 'ds ds-sheet ds-sheet--when' : 'ds ds-pop ds-pop--when');
+      m.hidden = true;
+      m.setAttribute('role', 'dialog');
+      m.setAttribute('aria-label', name || (kind === 'time' ? 'Time' : 'Date'));
+      if (asSheet) { m.setAttribute('aria-modal', 'true'); make('div', 'ds-sheet__grab', m); if (name) make('div', 'ds-sheet__title', m).textContent = name; }
+      var body = whenBody({ kind: kind, value: value, min: min, max: max, optional: o.optional, today: dayStr(now.getFullYear(), now.getMonth(), now.getDate()), first: whenFirst(), onDone: shut });
+      m.appendChild(body);
+      on(m, 'keydown', function (e) { if (e.target === m) body.enter(e); });
+      document.body.appendChild(m);
+      var p = open = { el: m, body: body, sheet: asSheet }, first = body.first(), opts = { align: 'start', over: true };
+      if (typeof keyboard === 'boolean') opts.keyboard = keyboard;
+      if (asSheet) { opts.first = first; openSheet(m, opts); } else openPop(el, m, Object.assign({ sheet: false }, opts));
+      if (!asSheet && document.activeElement !== m && first) first.focus();   // from the keyboard: on the day, not on the month's chevron
+      var layer = find(asSheet ? 'sheet' : 'pop');
+      layer.trigger = layer.back = el;
+      el.setAttribute('aria-expanded', 'true');
+      body.reveal();
+      layer.gone = function () {
+        take(p);
+        if (layer.made && layer.scrim.parentNode) layer.scrim.parentNode.removeChild(layer.scrim);
+        if (m.parentNode) m.parentNode.removeChild(m);
+      };
+    }
+    on(el, 'click', function () { if (open && !open.el.hidden) shut(); else { if (open) take(open); start(); } });
+    on(el, 'keydown', function (e) { if (e.key === 'ArrowDown' && (!open || open.el.hidden)) { e.preventDefault(); if (open) take(open); start(true); } });
+    show();
+    return el;
+  }
+
+  // One field with what belongs in it. The element is the box (a ds-field, or an area with its eye); .input is the control.
+  function field(o) {
+    o = o || {};
+    var kind = o.kind || 'text', lines = kind === 'area' || !!o.lines, hidden = kind === 'secret';
+    if (kind === 'date' || kind === 'time' || kind === 'datetime') { var w = when(o); w.input = w; return w; }
+    var el, input;
+    if (lines) {
+      input = make('textarea', 'ds-area' + (hidden ? ' ds-area--hidden' : '') + (o.mono ? ' ds-mono' : '') + (o.cls ? ' ' + o.cls : ''));
+      input.setAttribute('rows', String(o.rows || Number(o.lines) || 5));
+      if (hidden) { el = make('div', 'ds-areabox'); el.appendChild(input); el.edge = input; } else el = input;
+    } else {
+      el = make('label', 'ds-field ds-field--32' + (o.cls ? ' ' + o.cls : ''));
+      if (o.icon) icInto(el, o.icon);
+      input = make('input', 'ds-field__input' + (o.mono || o.numeric ? ' ds-mono' : ''), el);
+      input.setAttribute('type', hidden ? 'password' : 'text');
+      if (kind === 'number') input.setAttribute('inputmode', o.step && o.step % 1 ? 'decimal' : 'numeric');
+      if (o.numeric) input.setAttribute('inputmode', 'numeric');
+      if (o.numeric && o.max) input.setAttribute('maxlength', String(o.max));
+      if (o.unit) make('span', 'ds-field__note', el).textContent = o.unit;
+    }
+    input.setAttribute('autocomplete', o.autocomplete || 'off');
+    input.setAttribute('autocapitalize', 'off');
+    input.setAttribute('spellcheck', kind === 'area' && !o.mono ? 'true' : 'false');
+    if (o.id) input.id = o.id;
+    if (o.name) input.name = o.name;
+    // An example is in the field's own font; words ("Optional", "Set. Leave empty to keep it") are never in mono.
+    el.hint = function (text) {
+      if (text) input.setAttribute('placeholder', text); else input.removeAttribute('placeholder');
+      input.classList.toggle('is-words', /^[A-Z][a-z’]+([ .,:]|$)/.test(text || ''));
+    };
+    if (o.placeholder) el.hint(o.placeholder);
+    if (o.label) input.setAttribute('aria-label', o.label);
+    else if (!o.named && !o.id && o.placeholder) input.setAttribute('aria-label', o.placeholder);
+    if (o.disabled) input.disabled = true;
+    input.value = o.value === undefined || o.value === null ? '' : String(o.value);
+    if (o.numeric) on(input, 'input', function () { var d = input.value.replace(/\D+/g, ''); if (d !== input.value) input.value = d; });
+    if (kind === 'number') {
+      // Up and Down step it, as the browser's own number field does; the wheel does not change it.
+      on(input, 'keydown', function (e) {
+        var d = e.key === 'ArrowUp' ? 1 : e.key === 'ArrowDown' ? -1 : 0;
+        if (!d || e.altKey || e.ctrlKey || e.metaKey) return;
+        e.preventDefault();
+        var step = Number(o.step) || 1, n = numberOf(input.value);
+        n = n === null || isNaN(n) ? (typeof o.min === 'number' ? o.min : 0) : Math.round((n + d * step) / step) * step;
+        if (typeof o.min === 'number') n = Math.max(o.min, n);
+        if (typeof o.max === 'number') n = Math.min(o.max, n);
+        input.value = String(Number(n.toFixed(6)));
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      el.wrong = function () {
+        var n = numberOf(input.value), lo = typeof o.min === 'number', hi = typeof o.max === 'number';
+        if (n === null) return '';
+        if (isNaN(n)) return 'Enter a number';
+        if (!(o.step && o.step % 1) && n % 1) return 'Enter a whole number';
+        if ((lo && n < o.min) || (hi && n > o.max)) return lo && hi ? 'From ' + o.min + ' to ' + o.max : lo ? 'At least ' + o.min : 'At most ' + o.max;
+        return '';
+      };
+    }
+    if (hidden) {
+      var eye = rowTool(el, 'eye', 'Show', 'ds-field__eye', function (e) {
+        if (e && e.preventDefault) e.preventDefault();
+        var show = eye.getAttribute('aria-pressed') !== 'true';
+        hide(!show);
+        input.focus();
+      });
+      eye.setAttribute('aria-pressed', 'false');
+      var hide = el.hide = function (yes) {
+        if (lines) input.classList.toggle('ds-area--hidden', yes); else input.setAttribute('type', yes ? 'password' : 'text');
+        eye.setAttribute('aria-pressed', yes ? 'false' : 'true');
+        eye.setAttribute('aria-label', yes ? 'Show' : 'Hide');
+        eye.setAttribute('title', yes ? 'Show' : 'Hide');
+        while (eye.firstChild) eye.removeChild(eye.firstChild);
+        icInto(eye, yes ? 'eye' : 'eye-off');
+      };
+    }
+    el.input = input;
+    if (el !== input) Object.defineProperty(el, 'value', {
+      configurable: true,
+      get: function () { var n = kind === 'number' ? numberOf(input.value) : 0; return kind === 'number' ? (n === null || isNaN(n) ? null : n) : input.value; },
+      set: function (v) { input.value = v === undefined || v === null ? '' : String(v); },
+    });
+    return el;
+  }
+  // What a number field holds: null when it is empty, NaN when it is not a number. A decimal comma is one too.
+  function numberOf(text) {
+    var t = String(text || '').trim().replace(',', '.');
+    return !t ? null : /^-?\d+(\.\d+)?$/.test(t) ? Number(t) : NaN;
+  }
+
   window.CrundiDS = {
     openMenu: openMenu,
     menuAt: menuAt,
     ask: ask,
     form: form,
+    empty: empty,
+    failed: failed,
+    notLoaded: notLoaded,
+    answer: answer,
+    leave: leave,
+    frame: frame,
+    dateText: dateText,
+    codeLook: codeLook,
+    notice: notice,
+    loading: loading,
+    set: set,
+    kv: kv,
+    pre: pre,
+    search: search,
+    field: field,
+    when: when,
+    whenParts: { value: whenValue, text: whenText, grid: whenGrid, typed: whenTyped, firstDay: whenFirst, clamp: whenClamp, body: whenBody },
+    copy: copyText,
     closeMenu: function () { closeMenus(); },
     // A submenu alone (focus back on its item); the parent stays open.
     closeSubmenu: function () { var l = find('menu'); if (l && l.parent) closeMenu(); },
     placeMenu: function (trigger, menu, opts) { if (trigger && menu && !menu.hidden) place(trigger, menu, opts && opts.align, opts && opts.beside); },
     openSheet: openSheet,
     closeSheet: function () { closeSheet(); },
+    // One step back, as Esc: the top menu, popover or sheet; false when none is open. A form with words in it asks first.
+    back: closeTop,
     roving: roving,
     pace: pace,
     paceSentence: paceSentence,
+    paceAge: paceAge,
     plainReason: plainReason,
     resetText: resetText,
     meter: meter,
     meters: meters,
     meterLabel: spoken,
     crop: crop,
+    zoom: zoom,
     jump: jump,
     ic: ic,
     chatIcon: chatIcon,

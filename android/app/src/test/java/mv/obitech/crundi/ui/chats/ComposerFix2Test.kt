@@ -6,17 +6,12 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import mv.obitech.crundi.api.ChatsApi
 import mv.obitech.crundi.api.model.ChatBypass
-import mv.obitech.crundi.api.model.ChatDefaults
 import mv.obitech.crundi.api.model.ChatScheduleItem
 import mv.obitech.crundi.api.model.ChatState
 import mv.obitech.crundi.api.model.PendingInjection
-import mv.obitech.crundi.ui.operations.ChatsGroup
-import mv.obitech.crundi.ui.operations.ChatsSettingsWords
-import mv.obitech.crundi.ui.operations.SettingsChats
 import mv.obitech.crundi.ui.theme.DsTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -27,8 +22,8 @@ import org.robolectric.annotation.Config
 
 /**
  * Phase 3, fix round 2 (UAT 1, AC's list): editing a scheduled message as
- * the web does (F81), the queue's "Shown trimmed" (F60/F67), the composer's
- * words (F8, F21, F56) and Settings › Chats (F5, F56).
+ * the web does (F81), the queue's "Shown trimmed" (F60/F67) and the composer's
+ * words (F8, F21, F56).
  */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [35])
@@ -133,38 +128,5 @@ class ComposerFix2Test {
         compose.setContent { DsTheme { ComposerMenuPanel(ComposerMenu.Mode, info, phone = true) } }
         compose.onNodeWithText("Use as default for new chats").assertExists()
         compose.onAllNodesWithText("New chats start as Claude Code's own setting").assertCountEquals(0)
-    }
-
-    // ─── F5, F56: Settings › Chats ───────────────────────────────────────
-
-    @Test fun settingsChatsHasTheWebsRowsAndExplanations() {
-        compose.setContent { DsTheme { ChatsGroup(SettingsChats(supported = true, defaults = ChatDefaults("acceptEdits", "400000")), {}, {}) } }
-        compose.onNodeWithText(ChatsSettingsWords.MODE).assertIsDisplayed()
-        compose.onNodeWithText(ChatsSettingsWords.MODE_DESC).assertIsDisplayed()
-        compose.onNodeWithText("Accept edits").assertIsDisplayed()
-        compose.onNodeWithText(ChatsSettingsWords.COMPACT).assertIsDisplayed()
-        compose.onNodeWithText(ChatsSettingsWords.COMPACT_DESC).assertIsDisplayed()
-        compose.onNodeWithText("400k").assertIsDisplayed()
-    }
-
-    @Test fun aFailedLoadSaysCouldNotLoadItWithRetry() {
-        var retried = 0
-        compose.setContent { DsTheme { ChatsGroup(SettingsChats(supported = true, failed = true), {}, {}, onRetry = { retried++ }) } }
-        compose.onNodeWithText("Could not load it").assertIsDisplayed()
-        compose.onAllNodesWithText("This server does not support it").assertCountEquals(0)
-        compose.onNodeWithText("Retry").performClick()
-        assertEquals(1, retried)
-    }
-
-    @Test fun onlyAMissingRouteSaysNotSupported() {
-        compose.setContent { DsTheme { ChatsGroup(SettingsChats(supported = true, missing = true), {}, {}) } }
-        compose.onAllNodesWithText("This server does not support it").assertCountEquals(2)
-        compose.onAllNodesWithText("Retry").assertCountEquals(0)
-    }
-
-    @Test fun whileLoadingTheValueSaysLoadingAndNothingElse() {
-        compose.setContent { DsTheme { ChatsGroup(SettingsChats(supported = true), {}, {}) } }
-        compose.onAllNodesWithText("Loading…").assertCountEquals(2)
-        compose.onAllNodesWithText("Claude Code's own setting").assertCountEquals(0)
     }
 }

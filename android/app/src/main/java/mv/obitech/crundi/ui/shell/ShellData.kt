@@ -6,7 +6,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import mv.obitech.crundi.api.CrundiClient
 import mv.obitech.crundi.api.InboxApi
-import mv.obitech.crundi.ui.components.DotState
 
 /** The live connection to the server, as the desktop's status badge says it. */
 enum class Connection(val label: String) {
@@ -15,6 +14,9 @@ enum class Connection(val label: String) {
     Offline("offline"),
     Disconnected("disconnected"),
 }
+
+/** What a project is doing, by its most telling chat; the shell and Cru's field draw it (Shell.kt, VoiceField.kt). */
+enum class DotState { Idle, Running, Working, Waiting, NeedsInput, Error }
 
 /** One project in the switcher (from GET /api/projects; `alias` is its key everywhere). */
 data class ProjectSummary(
@@ -105,10 +107,27 @@ data class ShellData(
     val telegram: TelegramState? = null,
     /** The projects are registered by hand (multi mode): Remove project is offered (the web's canRemove). */
     val multiProject: Boolean = true,
+    /** Signed in as an outside collaborator, not the owner. */
+    val collaborator: Boolean = false,
+    /**
+     * Who is signed in is known (the first live state has come, or who was signed in here last). Until then the shell offers only what both have
+     * ([confined]): the projects come with that same state, so an owner's tabs change then anyway, and a
+     * collaborator is never shown, for a moment, a tab that then goes.
+     */
+    val roleKnown: Boolean = true,
+    /** A collaborator's own access, in place of [usage]; null for the owner and on a server that does not say. */
+    val access: AccessGlance? = null,
 ) {
     val project: ProjectSummary? get() = projects.firstOrNull { it.alias == currentProject }
-    /** The server has an inbox (capability "inbox"): the drawer shows its envelope. */
-    val hasInbox: Boolean get() = InboxApi.supported(capabilities)
+    /** Offered only what a collaborator is: one is signed in, or who is signed in is not known yet. */
+    val confined: Boolean get() = collaborator || !roleKnown
+    /**
+     * The mark opens Cru: the server has the voice assistant (or its capabilities are not known yet), and the owner is
+     * signed in. Cru is the owner's: for a collaborator, or before it is known who is signed in, the mark is the logo.
+     */
+    val cruOffered: Boolean get() = !confined && (capabilities.isEmpty() || mv.obitech.crundi.api.VoiceApi.CAPABILITY in capabilities)
+    /** The server has an inbox (capability "inbox"): the drawer shows its envelope. It is the owner's. */
+    val hasInbox: Boolean get() = !confined && InboxApi.supported(capabilities)
 }
 
 /**
@@ -121,6 +140,8 @@ interface ShellSource {
     fun selectProject(alias: String)
     /** Fetch again (pull to refresh, coming back to the app). */
     fun refresh() {}
+    /** Signed in as a collaborator, as far as is known now (also with no screen watching [state]): Cru is not theirs. */
+    fun signedInCollaborator(): Boolean = state.value.collaborator
 }
 
 /** Fixed data: for screenshot tests, previews, and until a server is connected. */

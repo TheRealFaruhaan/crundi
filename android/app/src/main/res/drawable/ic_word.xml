@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The drawn wordmark, "crundi" (src/brand.js, wordSvg): the strokes in the
+     text colour (T1), the dot of the i amber. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="279dp" android:height="70dp"
+    android:viewportWidth="279" android:viewportHeight="70">
+    <group android:translateX="2" android:translateY="2">
+        <path android:strokeColor="#E7E8EB" android:strokeWidth="10" android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M35.23,54.73A18,18 0,1 1,35.23 29.27M54,60V24M54,42A18,18 0,0 1,78.16 25.09M95,24V42A18,18 0,0 0,131 42M131,24V60M153,60V24M153,42A18,18 0,0 1,189 42V60M247,42A18,18 0,1 1,211 42A18,18 0,1 1,247 42M247,6V60M269,24V60" />
+        <path android:pathData="M269,8.5m-6,0a6,6 0,1 1,12 0a6,6 0,1 1,-12 0" android:fillColor="#FBBF24" />
+    </group>
+</vector>

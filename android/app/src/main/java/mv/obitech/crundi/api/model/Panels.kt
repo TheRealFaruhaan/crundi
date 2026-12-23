@@ -113,7 +113,7 @@ data class WidgetDoc(
 // ─── Browsers (the server's own, driven by Claude) ───
 
 /** A browser the server runs (browser_open). [on]: server or desktop. */
-@Serializable data class ServerBrowser(val key: String, val alias: String = "", val name: String = "", val url: String = "", val width: Int = 0, val height: Int = 0, val status: String = "", val createdAt: Long = 0, val lastActivityAt: Long = 0, val consoleLogCount: Int = 0, val on: String = "")
+@Serializable data class ServerBrowser(val key: String, val alias: String = "", val name: String = "", val url: String = "", val width: Int = 0, val height: Int = 0, val status: String = "", val createdAt: Long = 0, val lastActivityAt: Long = 0, val consoleLogCount: Int = 0, val on: String = "", val hostName: String = "")
 
 /** Where a new browser can run now. */
 @Serializable data class BrowserPlaces(val server: Boolean = false, val desktop: Boolean = false)

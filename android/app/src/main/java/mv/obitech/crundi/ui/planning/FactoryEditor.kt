@@ -937,7 +937,7 @@ private fun PanelHead(
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2),
     ) {
         if (onBack != null) DsIconButton("chevron-left", "Back", onBack)
-        DsIcon(icon, size = DsDimens.IconRow + 1.dp, tint = iconTint)
+        DsIcon(icon, size = DsDimens.IconBtn, tint = iconTint)
         // The name keeps its words; the role word gives way first.
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
             Text(title, style = DsType.Label.copy(color = DsColors.T1), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1383,7 +1383,7 @@ private fun WaitFields(st: FactoryEditorState, node: FactoryNode) {
     when (w.kind) {
         "time" -> Field("Minutes") { NumField("wm:" + node.id, w.minutes.toInt(), 1, 10080) { v -> set("wm:" + node.id) { it.copy(minutes = (if (v == 0) 1 else v).toDouble()) } } }
         "until" -> Field("Until (this server's time)", "The next time the clock says this; tomorrow if it has passed today") {
-            Line("wa:" + node.id, w.at, { v -> set("wa:" + node.id) { it.copy(at = v) } }, placeholder = "07:30", mono = true, modifier = Modifier.width(120.dp))
+            Line("wa:" + node.id, w.at, { v -> set("wa:" + node.id) { it.copy(at = v) } }, placeholder = "07:30", mono = true, modifier = Modifier.width(ShortFieldW))
         }
         "command" -> {
             Field("Command", "Run in the run's worktree; the wait is over when it exits 0. E.g. gh run watch --exit-status, curl -fs localhost:4310/health, npm test.") {
@@ -1419,7 +1419,7 @@ private fun Connections(st: FactoryEditorState, node: FactoryNode) {
                 Modifier.fillMaxWidth().heightIn(min = EditorDimens.BranchRow).then(if (e != null) Modifier.clickable { st.select(EditSel.Edge(e.id)) } else Modifier),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2),
             ) {
-                Text(outLabel(node, h), style = DsType.Meta.copy(color = if (h == "finish") DsColors.Ok else DsColors.T2, fontWeight = FontWeight.Medium), modifier = Modifier.width(76.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(outLabel(node, h), style = DsType.Meta.copy(color = if (h == "finish") DsColors.Ok else DsColors.T2, fontWeight = FontWeight.Medium), modifier = Modifier.width(LabelW), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
                     if (target != null) FactoryEdit.nodeName(f, target) else if (h == "out" && node.type == "manager") "Optional" else "Nowhere yet",
                     style = DsType.Desc.copy(color = if (target != null) DsColors.T1 else DsColors.T3), modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -1435,7 +1435,7 @@ private fun Connections(st: FactoryEditorState, node: FactoryNode) {
                     Modifier.fillMaxWidth().heightIn(min = EditorDimens.BranchRow).clickable { st.select(EditSel.Edge(e.id)) },
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2),
                 ) {
-                    Text("Note", style = DsType.Meta.copy(color = DsColors.Warn, fontWeight = FontWeight.Medium), modifier = Modifier.width(76.dp))
+                    Text("Note", style = DsType.Meta.copy(color = DsColors.Warn, fontWeight = FontWeight.Medium), modifier = Modifier.width(LabelW))
                     Text(FactoryEdit.nodeName(f, f.nodes.firstOrNull { it.id == e.target }) + if (e.noteLabel.isNotEmpty()) ": " + e.noteLabel else "", style = DsType.Desc.copy(color = DsColors.T1), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 }
                 HLine()
@@ -1701,7 +1701,7 @@ private fun ReadView(st: FactoryEditorState, onBack: () -> Unit, actions: Editor
             if (f.description.isNotEmpty()) Text(f.description, style = DsType.Hint)
             Column {
                 // The tree's own hairline over its first row stands for the head's.
-                DsSectionHead("The flow", count = rows.size.toString(), folded = "tree" !in open, onToggle = { toggle("tree") }, divider = !("tree" in open && rows.isNotEmpty()))
+                DsSectionHead("The flow", count = rows.size.toString(), folded = "tree" !in open, onToggle = { toggle("tree") })
                 if ("tree" in open) {
                     if (rows.isNotEmpty()) DsTree(
                         treeItems(rows, folds),
@@ -1920,7 +1920,7 @@ private fun Tabs(st: FactoryEditorState, open: Boolean) {
                 Modifier.weight(1f).background(if (on) DsColors.Bg3 else Color.Transparent, DsDimens.ShapeCtl).clickable { st.tab = t }.padding(vertical = DsDimens.S1),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(DsDimens.S05),
             ) {
-                DsIcon(if (t == EditorTab.Issues && bad) "alert-circle" else t.icon, size = 18.dp, tint = color)
+                DsIcon(if (t == EditorTab.Issues && bad) "alert-circle" else t.icon, size = DsDimens.IconSheet, tint = color)
                 Text(if (t == EditorTab.Issues && bad) "Fix ${st.validation.errors.size}" else t.label, style = DsType.Meta.copy(color = color, fontWeight = if (on) FontWeight.Medium else FontWeight.Normal))
             }
         }
@@ -2054,7 +2054,7 @@ private fun NumField(key: String, value: Int, min: Int, max: Int, placeholder: S
     val shown = if ((text.toIntOrNull() ?: 0).coerceIn(min, max) == value || text.isEmpty()) text else value.toString()
     DsSmallField(
         shown, { v -> text = v.filter { it.isDigit() }.take(6); onChange(if (text.isEmpty()) 0 else text.toInt().coerceIn(min, max)) },
-        Modifier.width(120.dp), placeholder = placeholder, mono = true, keyboard = KeyboardOptions(keyboardType = KeyboardType.Number), height = DsPlanningDimens.Field32,
+        Modifier.width(ShortFieldW), placeholder = placeholder, mono = true, keyboard = KeyboardOptions(keyboardType = KeyboardType.Number), height = DsPlanningDimens.Field32,
     )
 }
 
@@ -2169,3 +2169,9 @@ private fun Group(text: String) {
     if (LocalChoicesPhone.current) mv.obitech.crundi.ui.ds.DsSheetGroup(text) else { DsMenuSeparator(); Text(text, style = DsType.Meta.copy(color = DsColors.T3), modifier = Modifier.padding(horizontal = DsDimens.S3, vertical = DsDimens.S1)) }
 }
 
+// ─── Its own sizes ───
+
+/** A field that holds a time or a number. */
+private val ShortFieldW = 120.dp
+/** A connection's name, so the lines after them start together. */
+private val LabelW = 76.dp

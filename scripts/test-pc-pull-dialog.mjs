@@ -29,6 +29,7 @@ class El {
   constructor(tag) { this.tagName = String(tag).toUpperCase(); this.children = []; this.parentNode = null; this.className = ''; this._text = ''; this.attrs = {}; this.dataset = {}; this.style = {}; this.listeners = {}; this.disabled = false; }
   get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
   set textContent(v) { for (const c of this.children) c.parentNode = null; this.children = []; this._text = String(v == null ? '' : v); }
+  insertAdjacentHTML(_where, v) { this._html = (this._html || '') + String(v); }
   set innerHTML(v) { this.textContent = ''; this._html = String(v); }
   get firstChild() { return this.children[0] || null; }
   appendChild(c) { if (c.parentNode) c.parentNode.removeChild(c); c.parentNode = this; this.children.push(c); return c; }
@@ -84,7 +85,7 @@ const apiFetch = (path, opts) => {
 };
 PP.configure({ apiFetch, toast: (m, t) => toasts.push([m, t]), openPlace: () => {} });
 
-const dialog = () => doc.body.children.find(e => e.className === 'pcp-scrim') || null;
+const dialog = () => doc.body.children.find(e => e.className === 'ds cc-pcp') || null;
 const text = () => { const d = dialog(); return d ? d.all().filter(e => !e.children.length && e._text).map(e => e._text).join(' | ') : '(no dialog)'; };
 const button = (label) => (dialog() ? dialog().querySelectorAll('button') : []).find(b => b.textContent === label) || null;
 const click = async (label) => { const b = button(label); if (!b) throw new Error(`no button "${label}" in: ${text()}`); if (b.disabled) throw new Error(`button "${label}" is disabled`); b.onclick(); await sleep(15); };

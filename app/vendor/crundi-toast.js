@@ -57,7 +57,11 @@
   }
   function look() { window.clearTimeout(again); again = window.setTimeout(function () { again = 0; settle(true); }, 350); }
   // The page changed under it: looked at once the change is in (a look already waiting takes it), never in a loop.
-  function soon() { if (!again) again = window.setTimeout(function () { again = 0; settle(true); }, 200); }
+  // Twice: a sheet or a dialog that opened then is still on its way in at the first look.
+  function soon() {
+    if (again) return;
+    again = window.setTimeout(function () { settle(true); again = window.setTimeout(function () { again = 0; settle(true); }, 300); }, 120);
+  }
   function changed(list) {
     for (var i = 0; i < list.length; i++) if (!el.contains(list[i].target)) { soon(); return; }
   }

@@ -416,13 +416,7 @@ fun peopleWords(f: FactorySummary): String {
 /** "3 days ago", the web's ago() word for word: just now, 12 min ago, 5 h ago, yesterday, 4 days ago ("" for no time). */
 fun factoryAgo(iso: String?, now: Long = System.currentTimeMillis()): String {
     val t = parseInstant(iso)?.toEpochMilli() ?: return ""
-    val s = maxOf(0L, (now - t) / 1000)
-    return when {
-        s < 60 -> "just now"
-        s < 3600 -> "${s / 60} min ago"
-        s < 86_400 -> "${s / 3600} h ago"
-        else -> (s / 86_400).let { d -> if (d == 1L) "yesterday" else "$d days ago" }
-    }
+    return mv.obitech.crundi.ui.ds.DsAgo.DAYS.words(t, now)
 }
 
 /** A saved factory's sub line, the web's listWords: "1 department, 7 people, 10 steps · edited 3 days ago" (its updatedAt). */

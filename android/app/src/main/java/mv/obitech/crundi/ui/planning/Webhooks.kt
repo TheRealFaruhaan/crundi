@@ -1,5 +1,7 @@
 package mv.obitech.crundi.ui.planning
 
+import mv.obitech.crundi.ui.ds.DsPlanningDimens
+import mv.obitech.crundi.ui.ds.dsFieldHeight
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -103,24 +105,36 @@ object Webhooks {
  */
 @Composable
 fun HookAuthFields(h: HookSettings, onChange: (HookSettings) -> Unit, trigger: Boolean = false, label: @Composable (String) -> Unit) {
+    // One height for every field here, 40 on the phone as the form's others; each label sits on its own field (UAT 7c).
+    val fh = if (trigger) null else dsFieldHeight()
+    val group = @Composable { body: @Composable () -> Unit -> Column(Modifier.fillMaxWidth()) { body() } }
+    group {
     label("Security")
     if (trigger) DsSelect(
         if (h.signed) "signature" else "key",
         listOf(DsOption("key", "A key in the address (or X-Crundi-Key / Bearer header)"), DsOption("signature", "Signed with a secret (HMAC-SHA256)")),
         { onChange(h.copy(auth = it)) }, Modifier.fillMaxWidth(), label = "Security",
     ) else {
-        DsSegmented(listOf("Key in the URL", "Signed with a secret"), if (h.signed) 1 else 0, { onChange(h.copy(auth = if (it == 1) "signature" else "key")) }, icons = listOf("key", "lock"))
-        DsNote(if (h.signed) "HMAC-SHA256 of the raw body with the secret, sent as hex (or sha256=hex) in the signature header" else "The key goes in the URL, or in an X-Crundi-Key or Bearer header")
+        // The schedule's words, as the web's Schedule tab has them (crundi-schedule.js).
+        DsSegmented(listOf("Key in the address", "Signed with a secret"), if (h.signed) 1 else 0, { onChange(h.copy(auth = if (it == 1) "signature" else "key")) }, icons = listOf("key", "lock"))
+    }
     }
     if (h.signed) {
-        label("Signature header")
-        DsSmallField(h.signatureHeader.orEmpty(), { onChange(h.copy(signatureHeader = it)) }, Modifier.fillMaxWidth(), placeholder = Webhooks.DEFAULT_SIGNATURE_HEADER, mono = true)
-        label("Timestamp header (optional)")
-        DsSmallField(h.timestampHeader.orEmpty(), { onChange(h.copy(timestampHeader = it)) }, Modifier.fillMaxWidth(), placeholder = if (trigger) "None (Grafana: X-Grafana-Alerting-Signature-Timestamp)" else "X-Grafana-Alerting-Signature-Timestamp", mono = true)
+        group {
+            label("Signature header")
+            DsSmallField(h.signatureHeader.orEmpty(), { onChange(h.copy(signatureHeader = it)) }, Modifier.fillMaxWidth(), placeholder = Webhooks.DEFAULT_SIGNATURE_HEADER, mono = true, height = fh)
+        }
+        group {
+            label(if (trigger) "Timestamp header (optional)" else "Timestamp header")
+            DsSmallField(h.timestampHeader.orEmpty(), { onChange(h.copy(timestampHeader = it)) }, Modifier.fillMaxWidth(), placeholder = if (trigger) "None (Grafana: X-Grafana-Alerting-Signature-Timestamp)" else "X-Grafana-Alerting-Signature-Timestamp", mono = true, height = fh)
+            if (!trigger) DsNote("Optional")
+        }
     }
-    label(if (trigger) "Idempotency key: a call with a key already seen is not processed again" else "Idempotency key")
-    DsSmallField(h.idempotency.orEmpty(), { onChange(h.copy(idempotency = it)) }, Modifier.fillMaxWidth(), placeholder = if (trigger) "{{payload.messageId}}" else "{{payload.groupKey}}", mono = true)
-    if (!trigger) DsNote("A call with a key already seen is not processed again (remembered 30 days)")
+    group {
+        label(if (trigger) "Idempotency key: a call with a key already seen is not processed again" else "Idempotency key")
+        DsSmallField(h.idempotency.orEmpty(), { onChange(h.copy(idempotency = it)) }, Modifier.fillMaxWidth(), placeholder = "{{payload.messageId}}", mono = true, height = fh)
+        if (!trigger) DsNote("A call with a key already seen is not run again.")
+    }
 }
 
 /**
@@ -135,29 +149,39 @@ fun HookAddress(url: String, h: HookSettings, label: @Composable (String) -> Uni
     var shown by remember { mutableStateOf(false) }
     val hasKey = !h.signed && url.contains("?key=")
     val secret = h.secret.orEmpty()
+    val fh = if (trigger) DsPlanningDimens.Field32 else dsFieldHeight()
     Column(verticalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
-        label(if (trigger) "Webhook address (POST, JSON body)" else "URL (POST, JSON body)")
-        DsReadOnlyField(if (hasKey && !shown) Webhooks.maskedUrl(url) else url) {
-            DsIconButton("copy", if (trigger) "Copy" else "Copy URL", { clip.setText(AnnotatedString(url)); onCopied(if (trigger) "Copied" else "URL copied") }, row = true)
+        Column {
+        label(if (trigger) "Webhook address (POST, JSON body)" else "Address")
+        DsReadOnlyField(if (hasKey && !shown) Webhooks.maskedUrl(url) else url, height = fh) {
             if (hasKey) DsIconButton(if (shown) "eye-off" else "eye", if (shown) "Hide" else "Show", { shown = !shown }, row = true)
+            DsIconButton("copy", if (trigger) "Copy" else "Copy the address", { clip.setText(AnnotatedString(url)); onCopied(if (trigger) "Copied" else "Address copied") }, row = true)
+        }
+        if (!trigger) DsNote("POST, with a JSON body.")
         }
         if (h.signed) {
+            Column {
             label(if (trigger) "Secret (sign the raw body with HMAC-SHA256)" else "Secret")
-            DsReadOnlyField(if (shown) secret else Webhooks.mask(secret)) {
-                DsIconButton("copy", if (trigger) "Copy" else "Copy secret", { clip.setText(AnnotatedString(secret)); onCopied(if (trigger) "Copied" else "Secret copied") }, row = true, enabled = secret.isNotEmpty())
+            if (!trigger && secret.isEmpty()) DsNote("Its secret is made when you save.")
+            else DsReadOnlyField(if (shown) secret else Webhooks.mask(secret), height = fh) {
                 DsIconButton(if (shown) "eye-off" else "eye", if (shown) "Hide" else "Show", { shown = !shown }, row = true)
+                DsIconButton("copy", if (trigger) "Copy" else "Copy the secret", { clip.setText(AnnotatedString(secret)); onCopied(if (trigger) "Copied" else "Secret copied") }, row = true, enabled = secret.isNotEmpty())
+            }
             }
             val sig = h.signatureHeader.orEmpty().ifEmpty { Webhooks.DEFAULT_SIGNATURE_HEADER }
             val ts = h.timestampHeader.orEmpty()
-            DsNote("Send the signature in $sig as hex (or sha256=<hex>)" + (if (ts.isNotEmpty()) ", and the time in $ts; sign \"<time>:<body>\"" else "") + ". Grafana: in the webhook contact point set HMAC Signature with this secret" + (if (ts.isNotEmpty()) " and this timestamp header" else "") + ".")
+            if (!trigger) DsNote("HMAC-SHA256 of the raw body" + (if (ts.isNotEmpty()) ", or of time:body with the timestamp header, as Grafana does" else "") + "; hex or sha256=hex.")
+            if (trigger) DsNote("Send the signature in $sig as hex (or sha256=<hex>)" + (if (ts.isNotEmpty()) ", and the time in $ts; sign \"<time>:<body>\"" else "") + ". Grafana: in the webhook contact point set HMAC Signature with this secret" + (if (ts.isNotEmpty()) " and this timestamp header" else "") + ".")
             if (trigger && ts.isEmpty()) DsCodeBlock(Webhooks.signedCurl(url, sig, if (shown) secret else "<secret>"))
         } else if (trigger) DsCodeBlock(Webhooks.keyCurl(if (shown || !hasKey) url else url.substringBefore("?key=") + "?key=<key>"))
         Row(horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
-            if (h.signed) DsButton("New secret", { onRotate("secret") }, variant = DsButtonVariant.Ghost, small = true, icon = "refresh")
-            else DsButton("New key", { onRotate("key") }, variant = DsButtonVariant.Ghost, small = true, icon = "refresh")
+            val v = if (trigger) DsButtonVariant.Ghost else DsButtonVariant.Default
+            val ic = if (trigger) "refresh" else "rotate-ccw"
+            if (h.signed) DsButton("New secret", { onRotate("secret") }, variant = v, small = true, icon = ic)
+            else DsButton("New key", { onRotate("key") }, variant = v, small = true, icon = ic)
         }
     }
 }
 
 /** The confirm text for replacing a key or secret (the web's words). */
-fun rotateQuestion(which: String) = if (which == "secret") "Calls signed with the old secret stop working. Make a new one?" else "The old URL stops working. Make a new key?"
+fun rotateQuestion(which: String) = if (which == "secret") "Calls signed with the old secret stop working." else "The old address stops working."

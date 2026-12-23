@@ -75,7 +75,6 @@ private val dsTypography = Typography(
  * while the screen itself draws with the Ds* components (package ui.ds) and
  * DsColors / DsType / DsDimens.
  *
- * It sits beside CrundiTheme until phase 7; a screen is in one or the other.
  * It sets text and content colour, never a background: the screen chooses
  * DsColors.Bg0 or Bg1. It also sets the smallest touch area to DsDimens.Touch.
  */

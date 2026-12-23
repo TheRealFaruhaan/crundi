@@ -3,6 +3,10 @@ package mv.obitech.crundi.ui.workspace
 import androidx.compose.ui.geometry.Offset
 import java.time.Instant
 import mv.obitech.crundi.ui.browser.BRZ_DEVICES
+import mv.obitech.crundi.api.model.ServerBrowser
+import mv.obitech.crundi.ui.browser.browserMeta
+import mv.obitech.crundi.ui.browser.browserPlace
+import mv.obitech.crundi.ui.browser.browserTitle
 import mv.obitech.crundi.ui.browser.brzFit
 import mv.obitech.crundi.ui.browser.brzTarget
 import mv.obitech.crundi.ui.browser.serverTarget
@@ -226,7 +230,25 @@ class WorkspaceLogicTest {
         assertEquals("http://localhost:3000", t("localhost:3000"))
         assertEquals("https://www.google.com/search?q=kotlin+compose", t("kotlin compose"))
         assertEquals("http://localhost:4811", serverTarget("localhost:4811"))
-        assertEquals("https://dhivo.mv", serverTarget("dhivo.mv"))
+        assertEquals("https://dhivo.mv", serverTarget(" dhivo.mv "))
+        assertEquals("http://127.0.0.1:8080/a", serverTarget("127.0.0.1:8080/a"))
+        assertEquals("http://dhivo.mv", serverTarget("http://dhivo.mv"))
+        assertEquals("about:blank", serverTarget("about:blank"))
+        assertEquals(null, serverTarget("  "))
+    }
+
+    /** A browser nobody named is called by where it is; what it is under its name reads as the web's. */
+    @Test fun browserWords() {
+        fun b(name: String, url: String = "http://127.0.0.1:4711/app", host: String = "", logs: Int = 0) = ServerBrowser("p:$name", "p", name, url, 390, 844, "ready", on = "server", hostName = host, consoleLogCount = logs)
+        assertEquals("checkout", browserTitle(b("checkout")))
+        assertEquals("127.0.0.1:4711", browserTitle(b("default")))
+        assertEquals("dhivo.mv", browserTitle(b("browser-2", "https://dhivo.mv/x")))
+        assertEquals("Browser", browserTitle(b("", "")))
+        assertEquals("This server", browserPlace(b("a")))
+        assertEquals("office-pc", browserPlace(b("a", host = "office-pc")))
+        assertEquals("Dhivo · 390×844 · 1 console line", browserMeta(b("a", logs = 1), "Dhivo"))
+        assertEquals("p · 390×844 · 3 console lines", browserMeta(b("a", logs = 3), null))
+        assertEquals("p · 390×844", browserMeta(b("a"), null))
     }
 
     @Test fun browserDeviceFitsAndCentres() {

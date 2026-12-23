@@ -14,8 +14,9 @@
  *     digits only), the server's rule (src/secrets-store.js);
  *   - upgrade({...}): after an old lock was accepted, "set a passphrase" right
  *     there, using the lock just typed (kept in this call only, never stored);
- *   - edit({...}): change a secret's lock, value, name or description, proven
- *     by its current lock.
+ *   - edit({...}): change a secret's lock, value, name or description, the first
+ *     two proven by its current lock; add({...}): a new one;
+ *   - ask({...}): a secret's PIN (with six dots that fill) or passphrase.
  *
  * Capabilities: 'secret-passphrase' (lock kinds), 'secret-edit' (action
  * 'edit') and 'secret-upgrade' (needsUpgrade). supports(cap) asks the
@@ -30,7 +31,6 @@
   var MIN = 8;
   var RULE = 'At least ' + MIN + ' characters, and not only digits';
   var UNSUPPORTED = 'This server does not support this yet. Update the server to use it.';
-  var LOCK = '<svg class="csl-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
 
   var host = { apiFetch: null, toast: function () {} };
   var caps = null, capsAsk = null;
@@ -55,7 +55,6 @@
     }
     return capsAsk.then(function (c) { return c.indexOf(cap) >= 0; });
   }
-  function knows(cap) { return !!caps && caps.indexOf(cap) >= 0; }
 
   function passphraseOk(t) {
     t = String(t == null ? '' : t);
@@ -95,14 +94,6 @@
     input.dataset.lock = pass ? 'passphrase' : 'pin';
     return input;
   }
-  /** Keep a PIN field to digits (call from the field's own input handler). */
-  function filter(input) {
-    if (input && input.dataset.lock !== 'passphrase') {
-      var v = input.value.replace(/[^0-9]/g, '').slice(0, 6);
-      if (v !== input.value) input.value = v;
-    }
-    return input ? input.value : '';
-  }
 
   function post(body) {
     var f = fetcher();
@@ -116,66 +107,63 @@
       .catch(function (e) { return { ok: false, error: e.message }; });
   }
 
-  // ─── Dialogs ───
-  function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
-  var open = null;    // the dialog showing, one at a time
-  var queue = [];
-
-  function closeDialog() {
-    if (!open) return;
-    open.root.querySelectorAll('input,textarea').forEach(function (i) { i.value = ''; });
-    open.root.remove();
-    document.removeEventListener('keydown', open.onKey);
-    var done = open.done; open = null;
-    if (done) try { done(); } catch (e) { /* the caller's */ }
-    var next = queue.shift(); if (next) next();
+  // ─── Dialogs: CrundiDS.form, a dialog or a sheet on a phone; Esc and a press outside cancel ───
+  var showing = 0, queue = [];
+  function shown(p) {
+    showing++;
+    return p.then(function (v) { showing--; var next = !showing && queue.shift(); if (next) next(); return v; });
+  }
+  function DS() { return window.CrundiDS; }
+  function newLock(names, o) {
+    o = o || {};
+    return [
+      { name: names[0], label: o.label || 'Passphrase', kind: 'secret', autocomplete: 'new-password', required: true, desc: RULE + '. It is never stored: lost, the secret can only be deleted and made again.', show: o.show, check: function (v) { return passphraseOk(v) ? '' : RULE + '.'; } },
+      { name: names[1], label: 'The same again', kind: 'secret', autocomplete: 'new-password', required: true, show: o.show, check: function (v, all) { return v === all[names[0]] ? '' : 'The two do not match.'; } },
+    ];
+  }
+  /** The field a lock is typed in, as CrundiDS.form and CrundiDS.field take it. */
+  function lockField(lock, name) {
+    return lock === 'passphrase'
+      ? { name: name || 'lock', label: 'Passphrase', kind: 'secret', required: true }
+      : { name: name || 'lock', label: '6-digit PIN', kind: 'secret', numeric: true, max: 6, required: true };
   }
 
-  function frame(title, onKey) {
-    injectCss();
-    var root = el('div', 'csl-scrim');
-    root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true'); root.setAttribute('aria-label', title);
-    var card = el('div', 'csl-card');
-    var head = el('div', 'csl-head');
-    var ic = el('span', 'csl-lock'); ic.innerHTML = LOCK; head.appendChild(ic);
-    head.appendChild(el('div', 'csl-title', title));
-    card.appendChild(head);
-    root.appendChild(card);
-    document.body.appendChild(root);
-    return { root: root, card: card };
-  }
-
-  function passInput(placeholder) {
-    var i = document.createElement('input');
-    i.type = 'password'; i.className = 'csl-in csl-pass'; i.placeholder = placeholder;
-    i.setAttribute('autocomplete', 'new-password'); i.setAttribute('autocapitalize', 'off'); i.setAttribute('spellcheck', 'false');
-    i.setAttribute('aria-label', placeholder);
-    return i;
-  }
-
-  /** A new passphrase and its confirmation; returns { box, value(), valid(), why() }. */
-  function newLockFields(card, onChange) {
-    var a = passInput('New passphrase'), b = passInput('Confirm the passphrase');
-    var hint = el('div', 'csl-hint', RULE + '.');
-    card.appendChild(a); card.appendChild(b); card.appendChild(hint);
-    function why() {
-      if (!a.value) return '';
-      if (!passphraseOk(a.value)) return RULE + '.';
-      if (b.value && b.value !== a.value) return 'The two do not match.';
-      return '';
+  /**
+   * Ask for a lock and use it. o: { title, words, lock, okLabel, name, run(typed) -> { ok, error, needsUpgrade }, onDone(answer, typed) }
+   * A PIN has six dots under its field that fill. A wrong one stays, with the server's words. Resolves to whether it was accepted.
+   */
+  function ask(o) {
+    var lock = o.lock === 'passphrase' ? 'passphrase' : 'pin', got = null, typed = '';
+    var dots = null;
+    if (lock === 'pin') {
+      dots = document.createElement('div');
+      dots.className = 'cc-dots'; dots.setAttribute('aria-hidden', 'true');
+      for (var i = 0; i < 6; i++) dots.appendChild(document.createElement('span'));
+      setTimeout(function () {
+        var inp = dots.isConnected && dots.closest('form') && dots.closest('form').elements.lock;
+        if (inp) inp.addEventListener('input', function () { for (var k = 0; k < 6; k++) dots.children[k].classList.toggle('is-on', k < inp.value.length); });
+      }, 0);
     }
-    function valid() { return passphraseOk(a.value) && a.value === b.value; }
-    function sync() { var w = why(); hint.textContent = w || RULE + '.'; hint.classList.toggle('csl-warn', !!w); if (onChange) onChange(); }
-    a.oninput = sync; b.oninput = sync;
-    return { a: a, b: b, value: function () { return a.value; }, valid: valid, why: why, clear: function () { a.value = ''; b.value = ''; } };
+    return shown(DS().form({
+      title: o.title, intro: o.words, okLabel: o.okLabel || 'Show', fields: [lockField(lock)], extra: dots,
+      onOk: function (v) {
+        if (!lockOk(lock, v.lock)) return { ok: false, field: 'lock', error: askText(lock) };
+        return Promise.resolve(o.run(v.lock)).then(function (d) {
+          if (d && d.ok) { got = d; typed = v.lock; return d; }
+          return { ok: false, field: 'lock', error: (d && d.error) || 'That did not unlock it' };
+        });
+      },
+    })).then(function () {
+      if (got && o.onDone) o.onDone(got, typed);
+      typed = '';
+      return !!got;
+    });
   }
 
   /**
    * Offer to re-lock a secret whose old lock was just accepted.
-   * o: { id, name, lock ('pin'|'passphrase'), pin (the lock just typed),
-   *      onUpdated(newPin), onDone() }
-   * Asks only when the server lists 'secret-upgrade'. The old lock lives in
-   * this call only and is dropped when the dialog closes.
+   * o: { id, name, lock ('pin'|'passphrase'), pin (the lock just typed), onUpdated(newPin), onDone() }
+   * Asks only when the server lists 'secret-upgrade'. The old lock lives in this call only.
    */
   function upgrade(o) {
     o = o || {};
@@ -183,173 +171,94 @@
     supports('secret-upgrade').then(function (yes) {
       if (!yes) return;
       var show = function () { drawUpgrade(o); };
-      if (open) queue.push(show); else show();
+      if (showing) queue.push(show); else show();
     });
   }
-
   function drawUpgrade(o) {
     var oldPin = String(o.pin);
-    var f = frame('Update this secret’s lock');
-    var card = f.card;
-    var old = o.lock !== 'passphrase';
-    card.appendChild(el('div', 'csl-name', o.name || 'This secret'));
-    card.appendChild(el('div', 'csl-text', old
-      ? 'This secret uses an old 6-digit PIN. Set a new passphrase (8+ characters).'
-      : 'This secret uses an older, weaker lock. Set a passphrase (8+ characters) to seal it again; it may be the same one.'));
-    var go;
-    var nf = newLockFields(card, function () { go.disabled = !nf.valid(); });
-    var err = el('div', 'csl-err'); card.appendChild(err);
-    var foot = el('div', 'csl-right');
-    var later = el('button', 'csl-btn', 'Not now'); later.type = 'button'; foot.appendChild(later);
-    go = el('button', 'csl-btn csl-go', 'Update'); go.type = 'button'; go.disabled = true; foot.appendChild(go);
-    card.appendChild(foot);
-    later.onclick = function () { oldPin = ''; closeDialog(); };
-    go.onclick = function () {
-      if (!nf.valid() || go.disabled) return;
-      var np = nf.value();
-      go.disabled = true; later.disabled = true; go.textContent = 'Updating…'; err.textContent = '';
-      post({ action: 'edit', id: o.id, pin: oldPin, newPin: np }).then(function (d) {
-        if (!open) return;
-        if (d && d.ok) {
-          oldPin = '';
+    shown(DS().form({
+      title: 'A new lock for ' + (o.name || 'this secret'), okLabel: 'Update', cancel: 'Not now',
+      intro: o.lock !== 'passphrase' ? 'It uses an old 6-digit PIN. Set a passphrase in its place.' : 'It uses an older, weaker lock. Set a passphrase to seal it again; it may be the same one.',
+      fields: newLock(['a', 'b'], { label: 'New passphrase' }),
+      onOk: function (v) {
+        return post({ action: 'edit', id: o.id, pin: oldPin, newPin: v.a }).then(function (d) {
+          if (!d || !d.ok) return { ok: false, error: (d && d.error) || 'Could not update it.' };
           host.toast('Lock updated', 'success');
-          if (o.onUpdated) try { o.onUpdated(np); } catch (e) { /* the caller's */ }
-          closeDialog();
-          return;
-        }
-        go.textContent = 'Update'; later.disabled = false; go.disabled = !nf.valid();
-        err.textContent = (d && d.error) || 'Could not update it.';
-      });
-    };
-    open = { root: f.root, done: function () { oldPin = ''; if (o.onDone) o.onDone(); }, onKey: function (e) { if (e.key === 'Escape') { oldPin = ''; closeDialog(); } } };
-    document.addEventListener('keydown', open.onKey);
-    setTimeout(function () { nf.a.focus(); }, 30);
+          if (o.onUpdated) try { o.onUpdated(v.a); } catch (e) { /* the caller's */ }
+          return true;
+        });
+      },
+    })).then(function () { oldPin = ''; if (o.onDone) o.onDone(); });
   }
 
   /**
    * Edit a secret. s: { id, name, description, lock }. o.onSaved(result, newPin?)
-   * Three things, any of them: a new passphrase, a new value, a new name or
-   * description. The current lock proves it is theirs (and is what the value
-   * is re-sealed with when the lock does not change).
+   * Any of: a new name or description, a new value, a new passphrase. The last two need its current lock, which is asked
+   * for once one of them is there (and is what the value is sealed with when the lock does not change).
    */
   function edit(s, o) {
     o = o || {};
     if (!s || !s.id) return;
-    var f = frame('Edit secret');
-    var card = f.card;
-    var lock = kindOf(s);
-    card.appendChild(el('div', 'csl-sec', 'Name and description'));
-    var name = document.createElement('input'); name.className = 'csl-in'; name.value = s.name || ''; name.setAttribute('aria-label', 'Name'); name.placeholder = 'Name';
-    var desc = document.createElement('textarea'); desc.className = 'csl-in'; desc.value = s.description || ''; desc.setAttribute('aria-label', 'Description'); desc.placeholder = 'Description';
-    card.appendChild(name); card.appendChild(desc);
-    card.appendChild(el('div', 'csl-sec', 'New value'));
-    var val = document.createElement('textarea'); val.className = 'csl-in csl-mono'; val.placeholder = 'Leave empty to keep the value'; val.setAttribute('aria-label', 'New value');
-    card.appendChild(val);
-    card.appendChild(el('div', 'csl-sec', 'New passphrase'));
-    var change = el('label', 'csl-check');
-    var cb = document.createElement('input'); cb.type = 'checkbox'; change.appendChild(cb);
-    change.appendChild(el('span', '', lock === 'pin' ? 'Replace the 6-digit PIN with a passphrase' : 'Change the passphrase'));
-    card.appendChild(change);
-    var nfBox = el('div', 'csl-sub'); nfBox.style.display = 'none'; card.appendChild(nfBox);
-    var go;
-    var nf = newLockFields(nfBox, function () { sync(); });
-    card.appendChild(el('div', 'csl-sec', lock === 'pin' ? 'Current PIN' : 'Current passphrase'));
-    var cur = field(document.createElement('input'), lock, s.name); cur.className = 'csl-in' + (lock === 'pin' ? ' csl-pinbox' : ' csl-pass');
-    cur.addEventListener('input', function () { filter(cur); sync(); });
-    card.appendChild(cur);
-    card.appendChild(el('div', 'csl-hint', 'Needed for any change to the value or the lock. It is never stored.'));
-    var err = el('div', 'csl-err'); card.appendChild(err);
-    var foot = el('div', 'csl-right');
-    var cancel = el('button', 'csl-btn', 'Cancel'); cancel.type = 'button'; foot.appendChild(cancel);
-    go = el('button', 'csl-btn csl-go', 'Save'); go.type = 'button'; foot.appendChild(go);
-    card.appendChild(foot);
-    function changes() {
-      return { relock: cb.checked, revalue: val.value !== '', meta: name.value.trim() !== (s.name || '') || desc.value !== (s.description || '') };
-    }
-    function sync() {
-      var c = changes();
-      var needLock = c.relock || c.revalue;
-      var okay = (c.relock ? nf.valid() : true) && (!needLock || lockOk(lock, cur.value)) && (c.relock || c.revalue || c.meta) && !!name.value.trim();
-      go.disabled = !okay;
-    }
-    cb.onchange = function () { nfBox.style.display = cb.checked ? '' : 'none'; if (!cb.checked) nf.clear(); sync(); if (cb.checked) nf.a.focus(); };
-    name.oninput = sync; desc.oninput = sync; val.oninput = sync;
-    cancel.onclick = closeDialog;
-    go.onclick = function () {
-      if (go.disabled) return;
-      var c = changes();
-      var body = { action: 'edit', id: s.id };
-      if (c.meta) { body.name = name.value.trim(); body.description = desc.value; }
-      var done = function (d) {
-        if (!open) return;
-        if (d && d.ok) {
+    var lock = kindOf(s), needs = function (v) { return !!v.relock || !!v.value; };
+    var cur = lockField(lock, 'pin');
+    cur.label = lock === 'pin' ? 'Its PIN now' : 'Its passphrase now';
+    cur.show = needs;
+    shown(DS().form({
+      title: 'Edit secret', okLabel: 'Save', required: 'name',
+      fields: [
+        { name: 'name', label: 'Name', value: s.name || '', mono: true },
+        { name: 'value', label: 'New value', kind: 'secret', lines: 3, mono: true, placeholder: 'Leave empty to keep it' },
+        { name: 'description', label: 'Description', kind: 'area', rows: 2, value: s.description || '', desc: 'Claude searches names and descriptions' },
+        { name: 'relock', kind: 'check', label: lock === 'pin' ? 'Replace the 6-digit PIN with a passphrase' : 'Change the passphrase' },
+      ].concat(newLock(['a', 'b'], { label: 'New passphrase', show: function (v) { return !!v.relock; } }), [cur]),
+      onOk: function (v) {
+        var name = String(v.name || '').trim(), meta = name !== (s.name || '') || v.description !== (s.description || ''), body = { action: 'edit', id: s.id };
+        if (!meta && !needs(v)) return true;
+        if (needs(v) && !lockOk(lock, v.pin)) return { ok: false, field: 'pin', error: askText(lock) };
+        if (meta) { body.name = name; body.description = v.description; }
+        if (needs(v)) { body.pin = v.pin; if (v.relock) body.newPin = v.a; if (v.value) body.value = v.value; }
+        else body.action = 'updateMeta';       // the name or the description alone needs no lock
+        return post(body).then(function (d) {
+          if (!d || !d.ok) return { ok: false, field: /Incorrect|PIN must|passphrase$/i.test((d && d.error) || '') ? 'pin' : '', error: (d && d.error) || 'Could not save it.' };
           host.toast('Secret saved', 'success');
-          if (o.onSaved) try { o.onSaved(d, c.relock ? body.newPin : '', c.relock || c.revalue ? cur.value : ''); } catch (e) { /* the caller's */ }
-          closeDialog();
-          return;
-        }
-        go.disabled = false; go.textContent = 'Save';
-        err.textContent = (d && d.error) || 'Could not save it.';
-        if (d && /Incorrect|PIN must|passphrase$/i.test(d.error || '')) { cur.select(); cur.focus(); }
-      };
-      go.disabled = true; go.textContent = 'Saving…'; err.textContent = '';
-      if (!c.relock && !c.revalue) {
-        // Only the name or description: no lock needed (action 'updateMeta').
-        post({ action: 'updateMeta', id: s.id, name: body.name, description: body.description }).then(done);
-        return;
-      }
-      body.pin = cur.value;
-      if (c.relock) body.newPin = nf.value();
-      if (c.revalue) body.value = val.value;
-      post(body).then(done);
-    };
-    open = { root: f.root, done: o.onDone || null, onKey: function (e) { if (e.key === 'Escape') closeDialog(); } };
-    document.addEventListener('keydown', open.onKey);
-    sync();
-    setTimeout(function () { name.focus(); }, 30);
+          if (o.onSaved) try { o.onSaved(d, body.newPin || '', body.pin || ''); } catch (e) { /* the caller's */ }
+          return true;
+        });
+      },
+    })).then(function () { if (o.onDone) o.onDone(); });
   }
 
-  var cssDone = false;
-  function injectCss() {
-    if (cssDone || !document.head) return;
-    cssDone = true;
-    var s = document.createElement('style');
-    s.textContent = [
-      '.csl-scrim{position:fixed;inset:0;z-index:650;background:rgba(0,0,0,0.55);display:flex;align-items:center;justify-content:center;padding:16px}',
-      '.csl-card{width:100%;max-width:420px;max-height:calc(100vh - 32px);overflow:auto;background:var(--bg-secondary);border:1px solid var(--border);border-radius:var(--radius,10px);box-shadow:var(--shadow-lg,0 10px 30px rgba(0,0,0,.4));padding:16px 18px;display:flex;flex-direction:column;gap:9px;color:var(--text-primary)}',
-      '.csl-head{display:flex;align-items:center;gap:8px}',
-      '.csl-lock{display:inline-flex;color:var(--accent-hover,var(--accent))}',
-      '.csl-ic{width:16px;height:16px;display:block;pointer-events:none}',
-      '.csl-title{flex:1;font-weight:650;font-size:15px}',
-      '.csl-name{font-family:var(--mono,monospace);font-size:13px;color:var(--accent-hover,var(--accent));word-break:break-word}',
-      '.csl-text{font-size:13px;line-height:1.45;color:var(--text-primary)}',
-      '.csl-sec{font-size:11.5px;font-weight:650;text-transform:uppercase;letter-spacing:.04em;color:var(--text-secondary);margin-top:4px}',
-      '.csl-sub{display:flex;flex-direction:column;gap:9px}',
-      '.csl-in{width:100%;box-sizing:border-box;padding:8px 10px;border-radius:var(--radius-sm,6px);border:1px solid var(--border);background:var(--bg-primary);color:var(--text-primary);font:inherit;font-size:14px}',
-      'textarea.csl-in{min-height:58px;resize:vertical}',
-      '.csl-in:focus{outline:none;border-color:var(--accent)}',
-      '.csl-mono{font-family:var(--mono,monospace);font-size:13px}',
-      '.csl-pinbox{font-family:var(--mono,monospace);letter-spacing:.3em;text-align:center}',
-      '.csl-hint{font-size:12px;color:var(--text-secondary);line-height:1.4}',
-      '.csl-hint.csl-warn{color:var(--yellow,#d69e2e)}',
-      '.csl-check{display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer}',
-      '.csl-err{font-size:12.5px;color:var(--red)}',
-      '.csl-err:empty{display:none}',
-      '.csl-right{display:flex;justify-content:flex-end;gap:8px;margin-top:4px}',
-      '.csl-btn{padding:7px 14px;border-radius:var(--radius-sm,6px);border:1px solid var(--border);background:var(--bg-tertiary);color:var(--text-primary);font-size:13px;cursor:pointer}',
-      '.csl-btn:disabled{opacity:.55;cursor:default}',
-      '.csl-go{background:var(--accent);border-color:var(--accent);color:#fff}',
-      // A passphrase in a field drawn for 6 spaced-out digits.
-      'input.csl-pass{letter-spacing:normal!important;font-family:inherit}',
-    ].join('');
-    document.head.appendChild(s);
+  /** Add a secret. o.onSaved(answer). A server without passphrases ('secret-passphrase') is given a 6-digit PIN. */
+  function add(o) {
+    o = o || {};
+    supports('secret-passphrase').then(function (pass) {
+      shown(DS().form({
+        title: 'Add a secret', okLabel: 'Add', required: 'name',
+        fields: [
+          { name: 'name', label: 'Name', placeholder: 'AWS access key', mono: true, required: true },
+          { name: 'value', label: 'Value', kind: 'secret', lines: 3, mono: true, required: true },
+          { name: 'description', label: 'Description', kind: 'area', rows: 2, desc: 'Claude searches names and descriptions' },
+        ].concat(pass ? newLock(['pin', 'again']) : [
+          { name: 'pin', label: '6-digit PIN', kind: 'secret', numeric: true, max: 6, required: true, desc: 'It is never stored: lost, the secret can only be deleted and made again.' },
+        ]),
+        onOk: function (v) {
+          if (!pass && !lockOk('pin', v.pin)) return { ok: false, field: 'pin', error: askText('pin') };
+          return post({ action: 'add', name: v.name.trim(), description: v.description, value: v.value, pin: v.pin }).then(function (d) {
+            if (!d || !d.ok) return { ok: false, error: (d && d.error) || 'Could not add it.' };
+            host.toast('Secret added', 'success');
+            if (o.onSaved) o.onSaved(d);
+            return true;
+          });
+        },
+      }));
+    });
   }
 
   window.CrundiSecretLock = {
     RULE: RULE, MIN: MIN, UNSUPPORTED: UNSUPPORTED,
-    configure: configure, supports: supports, knows: knows,
+    configure: configure, supports: supports,
     passphraseOk: passphraseOk, lockOk: lockOk, kindOf: kindOf, askText: askText,
-    field: field, filter: filter,
-    upgrade: upgrade, edit: edit, close: closeDialog,
+    field: field,
+    lockField: lockField, ask: ask, upgrade: upgrade, edit: edit, add: add, post: post,
   };
 })();

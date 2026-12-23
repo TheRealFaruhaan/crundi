@@ -28,11 +28,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import mv.obitech.crundi.api.model.ChatEntry
 import mv.obitech.crundi.api.model.ChatHomepoolRequest
-import mv.obitech.crundi.ui.components.errorOrUnsupported
+import mv.obitech.crundi.api.errorOrUnsupported
 import mv.obitech.crundi.ui.ds.DsButton
 import mv.obitech.crundi.ui.ds.DsButtonVariant
 import mv.obitech.crundi.ui.ds.DsCard
@@ -202,7 +201,7 @@ fun HomepoolCardView(
     // Answered: one plain line, no frame (as the answered permission and question are).
     if (!r.pending) {
         Row(modifier.fillMaxWidth().testTag("homepool-answered"), horizontalArrangement = Arrangement.spacedBy(DsDimens.PillGap), verticalAlignment = Alignment.Top) {
-            DsIcon("homepool", Modifier.padding(top = 3.dp), size = DsDimens.IconRow, tint = DsColors.T3)
+            DsIcon("homepool", Modifier.padding(top = DsDimens.IconTop), size = DsDimens.IconRow, tint = DsColors.T3)
             Text(HomepoolWords.answered(r, now), style = DsType.Desc)
         }
         return@DsTheme

@@ -118,21 +118,17 @@ export function kitAliases(kitCss) {
  * The token lines the authoring guide lists, as a frame sees them: the design
  * system's names first (with --accent and --mono, which a frame has at their
  * new values), then the older names, which every existing widget uses and the
- * kit keeps as aliases. The app's layout sizes are not a widget's business.
- * Until kit.css opens with its alias block the frame has the old values, so
- * the guide lists the old names only, as it did before phase 6.
+ * kit keeps as aliases (the app itself no longer has them).
  * @param {{name:string, value:string}[]} tokens   the page's first token block
  * @param {Record<string,string>} [aliases]        kitAliases(kit.css); read from the file when not given
  */
 export function guideTokenLines(tokens, aliases = kitAliases(readKitCss())) {
-  const layout = (n) => /^--(sidebar|topbar)/.test(n);
-  if (!Object.keys(aliases).length) return tokens.filter((t) => !layout(t.name) && !DS_TOKEN_NAMES.includes(t.name)).map((t) => `${t.name}: ${t.value}`).join('\n');
   const value = Object.fromEntries(tokens.map((t) => [t.name, t.value]));
   const line = (n) => `${n}: ${aliases[n] || FRAME_NEW_VALUES[n] || value[n]}`;
   const fresh = [...DS_TOKEN_NAMES, '--accent', '--mono'];
   const now = fresh.filter((n) => aliases[n] || FRAME_NEW_VALUES[n] || value[n]).map(line);
   const old = [...new Set([...tokens.map((t) => t.name), ...Object.keys(aliases)])]
-    .filter((n) => !fresh.includes(n) && !layout(n) && !/-rgb$/.test(n)).map(line);
+    .filter((n) => !fresh.includes(n) && !/-rgb$/.test(n)).map(line);
   return now.join('\n') + (old.length ? '\n\nOlder names, kept as aliases (existing widgets use them; write new ones with the names above):\n' + old.join('\n') : '');
 }
 

@@ -17,7 +17,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -57,9 +56,8 @@ import mv.obitech.crundi.api.CrundiClient
 import mv.obitech.crundi.api.CrundiJson
 import mv.obitech.crundi.api.model.WidgetData
 import mv.obitech.crundi.api.model.WidgetDoc
-import mv.obitech.crundi.api.model.WidgetGrant
 import mv.obitech.crundi.api.str
-import mv.obitech.crundi.ui.components.errorText
+import mv.obitech.crundi.api.errorText
 import mv.obitech.crundi.ui.ds.DsButton
 import mv.obitech.crundi.ui.ds.DsIcon
 import mv.obitech.crundi.ui.shell.LocalAppServices
@@ -211,7 +209,7 @@ fun PanelFrame(
     modifier: Modifier = Modifier,
     chip: Boolean = false,
     autoHeight: Boolean = false,
-    maxHeight: Dp = 520.dp,
+    maxHeight: Dp = FrameMaxH,
     reloadKey: Int = 0,
     onMeta: (FrameMeta) -> Unit = {},
     onSaid: (String) -> Unit = {},
@@ -227,7 +225,7 @@ fun PanelFrame(
         // else (a browser engine's HTML) is a still stand-in where the widget goes.
         val seeded = NativeDocCache.get(project, id, chip)
         if (seeded != null) NativeFrame(null, project, id, frame, seeded.doc, modifier, chip, autoHeight, maxHeight, onWidth, seeded.data)
-        else FrameStandIn(id, frame, modifier.then(if (autoHeight) Modifier.height(minOf(maxHeight, 140.dp)) else Modifier.fillMaxSize()))
+        else FrameStandIn(id, frame, modifier.then(if (autoHeight) Modifier.height(minOf(maxHeight, StandInH)) else Modifier.fillMaxSize()))
         return
     }
     val services = LocalAppServices.current
@@ -296,7 +294,7 @@ private fun DocFrame(
             // Loading draws nothing; a failed load says so, with Retry.
             Column(modifier) {
                 if (alerts) error?.let { e -> WidgetAlert("This widget could not be loaded: " + e.removeSuffix("."), alertTop) { DsButton("Retry", { error = null; reloads++ }, small = true, icon = "refresh") } }
-                if (error == null) Box(if (autoHeight) Modifier.fillMaxWidth().height(80.dp.coerceAtMost(maxHeight)) else Modifier.fillMaxSize())
+                if (error == null) Box(if (autoHeight) Modifier.fillMaxWidth().height(WaitH.coerceAtMost(maxHeight)) else Modifier.fillMaxSize())
             }
         }
         drawsNative(capabilities, d) -> {
@@ -431,7 +429,7 @@ private fun WebFrame(
             }, onLater = { grantHidden = true }, approved = approved)
         }
         val hDp = with(density) { heightPx.toDp() }
-        val frameMod = if (autoHeight) Modifier.fillMaxWidth().height(if (heightPx > 0) hDp.coerceIn(36.dp, maxHeight) else 80.dp.coerceAtMost(maxHeight))
+        val frameMod = if (autoHeight) Modifier.fillMaxWidth().height(if (heightPx > 0) hDp.coerceIn(36.dp, maxHeight) else WaitH.coerceAtMost(maxHeight))
         else Modifier.fillMaxSize()
         if (error == null) androidx.compose.runtime.key(fh) { AndroidView(
             // Its touches are its own (see ClaimTouchesFrame). Only a widget
@@ -555,3 +553,11 @@ private fun FrameStandIn(id: String, frame: String, modifier: Modifier) {
         }
     }
 }
+
+// ─── Its own sizes ───
+
+/** A widget as high as what it shows, at most this. */
+private val FrameMaxH = 520.dp
+private val StandInH = 140.dp
+/** Until it says how high it is. */
+private val WaitH = 80.dp

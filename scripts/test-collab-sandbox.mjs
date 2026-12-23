@@ -28,6 +28,8 @@ git('init', '-q', '-b', 'main');
 git('config', 'user.email', 't@t'); git('config', 'user.name', 't');
 writeFileSync(join(repo, 'a.txt'), 'a');
 git('add', '.'); git('commit', '-qm', 'init');
+const repo2 = join(process.env.PROJECTS_DIR, 'shop');
+execFileSync('git', ['clone', '-q', repo, repo2], { stdio: 'pipe' });
 
 try {
   // ─── Sandbox settings ───
@@ -45,8 +47,10 @@ try {
   check('main repo hooks and config are never writable',
     !w.some(p => p === '/p/demo/.git' || p.includes('hooks') || p.endsWith('/config')), JSON.stringify(w));
   const dr = sb.filesystem.denyRead;
-  check('other projects, worktrees, caches, data and credentials unreadable',
-    ['/p', '/w', '/w-cache', '/d', '/h/.claude', '/h/.ssh', '/h/.config', '/h/.npm'].every(p => dr.includes(p)), JSON.stringify(dr));
+  check('the home whole, other projects, worktrees, caches and data unreadable',
+    ['/h', '/p', '/w', '/w-cache', '/d'].every(p => dr.includes(p)), JSON.stringify(dr));
+  check('only what the chat names of the home comes back',
+    collaboratorSandbox({ home: '/h', homeRead: ['/h/.local/bin'] }).filesystem.allowRead.join() === '/h/.local/bin' && !sb.filesystem.allowRead.some(p => p.startsWith('/h')));
   check('own worktree readable', sb.filesystem.allowRead.includes('/w/me'));
   check('network limited to an allowlist including npm', sb.network.allowedDomains.includes('registry.npmjs.org'));
   check('always-allowed sites join the network allowlist',
@@ -83,7 +87,7 @@ try {
   check('over the limit once crossed', u.over && u.used === 1100, JSON.stringify(u));
   const listed = col.list().find(x => x.id === a.id);
   check('pending usage flushed into the list', listed && listed.tokensUsed === 1100, JSON.stringify(listed && listed.tokensUsed));
-  const r2 = await col.create({ name: 'Sam', project: 'demo', hours: 5, withPasscode: true });
+  const r2 = await col.create({ name: 'Sam', project: 'shop', hours: 5, withPasscode: true });
   check('second project inherits the person\'s limit', r2.ok && r2.collaborator.tokenLimit === 1000, JSON.stringify(r2.collaborator && r2.collaborator.tokenLimit));
   check('usage is per person across projects', col.usageOf(r2.collaborator.id).used === 1100 && col.usageOf(r2.collaborator.id).over);
   col.update(a.id, { tokenLimit: 5000 });
@@ -134,10 +138,10 @@ try {
   check('invites refused without the sandbox', (web.match(/needsSandbox: true/g) || []).length >= 2);
   const html = readFileSync(join(here, '..', 'src', 'webapp-html.js'), 'utf8');
   check('inbox has Dismiss and Clear all', html.includes('data-action="appr-dismiss"') && html.includes('data-action="appr-clear-all"'));
-  check('invite form has a token limit', html.includes('id="collab-limit"'));
+  check('invite form has a token limit', /name: 'limit', label: 'Token limit/.test(readFileSync(join(here, '..', 'app', 'vendor', 'crundi-info.js'), 'utf8')));
   check('collaborator permission prompts notify, default when away',
     /collabPermission: 'away'/.test(web) && /notifyEvent\('collabPermission'/.test(web)
-    && /collabPermission: 'away'/.test(html) && html.includes("['collabPermission',"));
+    && /\['collabPermission', '[^']+', 'away'\]/.test(readFileSync(join(here, '..', 'app', 'vendor', 'crundi-settings.js'), 'utf8')));
   check('collaborators cannot open the usage chart',
     /function openUsageModal\((from)?\) \{[\s\S]{0,200}if \(userRole === 'collaborator'\) return;/.test(html));
   check('a finished turn closes questions it left open',

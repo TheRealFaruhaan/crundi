@@ -12,7 +12,6 @@ import androidx.compose.ui.platform.LocalContext
 import mv.obitech.crundi.Pickers
 import mv.obitech.crundi.api.ApiException
 import java.net.URLEncoder
-import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -52,14 +51,7 @@ fun formatSize(bytes: Long): String = when {
 /** "just now", "5 min ago", "3 h ago", "2 days ago", then the date. [now] for tests. */
 fun relativeTime(iso: String, now: Instant = Instant.now()): String {
     val t = runCatching { Instant.parse(iso) }.recoverCatching { java.time.OffsetDateTime.parse(iso).toInstant() }.getOrNull() ?: return iso
-    val d = Duration.between(t, now)
-    return when {
-        d.isNegative || d.seconds < 60 -> "just now"
-        d.toMinutes() < 60 -> "${d.toMinutes()} min ago"
-        d.toHours() < 24 -> "${d.toHours()} h ago"
-        d.toDays() < 7 -> if (d.toDays() == 1L) "yesterday" else "${d.toDays()} days ago"
-        else -> DateTimeFormatter.ofPattern("d MMM yyyy", Locale.UK).withZone(ZoneId.systemDefault()).format(t)
-    }
+    return mv.obitech.crundi.ui.ds.DsAgo.DAYS_THEN_DATE.words(t.toEpochMilli(), now.toEpochMilli()) { DateTimeFormatter.ofPattern("d MMM yyyy", Locale.UK).withZone(ZoneId.systemDefault()).format(t) }
 }
 
 /** A file picked on the phone: its name, size and a way to read it. */

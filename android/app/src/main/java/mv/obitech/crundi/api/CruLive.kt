@@ -438,7 +438,7 @@ class KidApi internal constructor(private val rpc: Rpc, private val transport: T
         const val KID = "voice-kid"
         const val LOCK = "pc-lock"
         /** Kid Cru's voices (Deepgram Flux), as the web offers them; "" the same as Cru's. */
-        val VOICES = listOf("flux-gemma-en" to "Gemma (lively)", "flux-heather-en" to "Heather", "flux-brooke-en" to "Brooke", "flux-meghan-en" to "Meghan", "flux-cole-en" to "Cole", "" to "Same as Cru")
+        val VOICES = listOf("flux-gemma-en" to "Gemma, lively", "flux-heather-en" to "Heather", "flux-brooke-en" to "Brooke", "flux-meghan-en" to "Meghan", "flux-cole-en" to "Cole", "" to "Same as Cru")
         val CHATTINESS = listOf("quiet" to "Quiet", "normal" to "Normal", "chatty" to "Chatty")
         val WAITS = listOf(2500, 3200, 4000, 5000)
         val PIN = Regex("^[0-9]{4,8}$")

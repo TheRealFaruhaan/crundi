@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -76,8 +75,6 @@ import mv.obitech.crundi.ui.ds.DsRecorder
 import mv.obitech.crundi.ui.ds.DsSendKeyToggle
 import mv.obitech.crundi.ui.ds.DsSelectPill
 import mv.obitech.crundi.ui.ds.DsSplitButton
-import mv.obitech.crundi.ui.ds.dsFocusRing
-import mv.obitech.crundi.ui.ds.dsSource
 import mv.obitech.crundi.ui.icons.IconPaths
 import mv.obitech.crundi.ui.shell.LocalAppServices
 import mv.obitech.crundi.ui.theme.DsColors
@@ -141,18 +138,18 @@ fun defaultModeWords(stored: String): String = if (stored.isEmpty()) "New chats 
  */
 @Immutable
 data class ComposerFolds(val width: Dp) {
-    val sendKeys get() = width >= 588.dp
-    val context get() = width >= 502.dp
-    val shortMode get() = width < 502.dp
-    val modelFamily get() = width < 367.dp
-    val modeIconOnly get() = width < 345.dp
-    val modelChevron get() = width >= 318.dp
+    val sendKeys get() = width >= SendKeysFrom
+    val context get() = width >= WordsFrom
+    val shortMode get() = width < WordsFrom
+    val modelFamily get() = width < ModelNameFrom
+    val modeIconOnly get() = width < ModeWordFrom
+    val modelChevron get() = width >= ModelChevronFrom
 }
 
 // ─── What the composer holds of its own ───────────────────────────────────
 
 /** The composer's menus and sheets (3.4 to 3.6). */
-enum class ComposerMenu { Mode, Model, Effort, Autocompact, SendLater }
+enum class ComposerMenu { Mode, Model, Effort, Autocompact, SendLater, SendLaterPick }
 
 /**
  * An upload that did not go (U1 to U3): the file's [name], the one [line]
@@ -290,8 +287,10 @@ interface ComposerActions {
     fun chooseUltracode(on: Boolean) {}
     /** "auto" or a size in tokens: at once through /autocompact on a server with "chat-autocompact-live", else from the next start. */
     fun chooseAutocompact(window: String) {}
-    /** Send later: the box's text, at one of the menu's times. */
+    /** Send later: the box's text, at one of the menu's times; Pick opens the date and time (ComposerMenu.SendLaterPick). */
     fun sendLater(choice: SendLaterChoice) {}
+    /** Send later at a moment picked there. */
+    fun sendLaterAt(at: Long) {}
     /** A scheduled row's Edit: its text back in the box, and Send later open. */
     fun editScheduled(item: mv.obitech.crundi.api.model.ChatScheduleItem) {}
     /** Retry the upload that failed, with the same file. */
@@ -486,12 +485,13 @@ private fun ComposerBox(
                 actions::send,
                 moreLabel = "Send later",
                 onMore = { actions.composerMenu(ComposerMenu.SendLater) },
-                open = menu == ComposerMenu.SendLater,
+                open = menu == ComposerMenu.SendLater || menu == ComposerMenu.SendLaterPick,
                 enabled = !ended,
                 // One off-white fill even with nothing written, as the web's (OWNER-2): Send with an empty box does nothing (actions.send).
                 mainEnabled = canSend,
             )
             SendLaterMenu(menu == ComposerMenu.SendLater, draft, info.limitWarmup, editing, actions, close)
+            if (menu == ComposerMenu.SendLaterPick) SendLaterPick(actions, close)
         }
     }
 }
@@ -805,3 +805,12 @@ private fun SlashList(matches: List<SlashCommand>, onPick: (SlashCommand) -> Uni
 }
 
 private val SlashListMaxH = 240.dp
+
+// ─── Its own sizes ───
+
+/** The composer's widths (the web's container steps): from each, one more thing of its bar shows. */
+private val SendKeysFrom = 588.dp
+private val WordsFrom = 502.dp
+private val ModelNameFrom = 367.dp
+private val ModeWordFrom = 345.dp
+private val ModelChevronFrom = 318.dp

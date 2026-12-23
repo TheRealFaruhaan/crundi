@@ -5,18 +5,18 @@ import android.app.AlertDialog
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
-import android.provider.Settings
-import android.util.Log
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.Build
+import android.provider.Settings
+import android.util.Log
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
@@ -27,6 +27,7 @@ import androidx.core.graphics.drawable.IconCompat
 import mv.obitech.crundi.BubbleHelp
 import mv.obitech.crundi.Notifier
 import mv.obitech.crundi.R
+import mv.obitech.crundi.ui.theme.DsColors
 
 /**
  * Cru as its own floating bubble (Android 11+): the voice screen in a
@@ -370,9 +371,9 @@ object CruBubble {
         val size = (108 * ctx.resources.displayMetrics.density).toInt()
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = LinearGradient(0f, 0f, size.toFloat(), size.toFloat(), 0xFF38BDF8.toInt(), 0xFF6366F1.toInt(), Shader.TileMode.CLAMP) }
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = LinearGradient(0f, 0f, size.toFloat(), size.toFloat(), DsColors.CruListen.toArgb(), DsColors.CruListenDeep.toArgb(), Shader.TileMode.CLAMP) }
         if (adaptive) c.drawRect(0f, 0f, size.toFloat(), size.toFloat(), fill) else c.drawCircle(size / 2f, size / 2f, size / 2f, fill)
-        val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER; textSize = size * (if (adaptive) 0.24f else 0.32f) }
+        val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = DsColors.Paper.toArgb(); typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER; textSize = size * (if (adaptive) 0.24f else 0.32f) }
         c.drawText("Cru", size / 2f, size / 2f - (text.descent() + text.ascent()) / 2f, text)
         return bmp
     }

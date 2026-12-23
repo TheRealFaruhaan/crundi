@@ -1,5 +1,12 @@
 package mv.obitech.crundi.ui.chats
 
+import mv.obitech.crundi.ui.ds.DsLoading
+import mv.obitech.crundi.ui.ds.DsAlertTone
+import mv.obitech.crundi.ui.ds.DsDialog
+import mv.obitech.crundi.ui.ds.DsDialogPanel
+import mv.obitech.crundi.ui.ds.DsAskButtons
+import mv.obitech.crundi.ui.ds.DsSheetRow
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.runtime.mutableIntStateOf
 import mv.obitech.crundi.ui.components.LocalCodeFill
 import mv.obitech.crundi.ui.ds.dsPhone
@@ -27,7 +34,6 @@ import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -37,7 +43,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -50,11 +55,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -63,7 +65,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -72,16 +73,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
@@ -99,7 +97,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -134,27 +131,17 @@ import mv.obitech.crundi.api.VoiceApi
 import mv.obitech.crundi.api.VoiceSettings
 import mv.obitech.crundi.api.WorkersApi
 import mv.obitech.crundi.api.model.AgentState
-import mv.obitech.crundi.api.model.ChatAgent
 import mv.obitech.crundi.api.model.ChatEntry
 import mv.obitech.crundi.api.model.ChatMedia
 import mv.obitech.crundi.api.model.ChatPc
 import mv.obitech.crundi.api.model.ChatState
 import mv.obitech.crundi.api.model.Pane
 import mv.obitech.crundi.api.model.PendingInjection
-import mv.obitech.crundi.api.rememberServerImage
-import mv.obitech.crundi.ui.components.BadgeKind
-import mv.obitech.crundi.ui.components.Banner
-import mv.obitech.crundi.ui.components.ButtonKind
-import mv.obitech.crundi.ui.components.CrundiButton
-import mv.obitech.crundi.ui.components.CrundiDialog
-import mv.obitech.crundi.ui.components.DialogCard
-import mv.obitech.crundi.ui.components.ErrorWords
-import mv.obitech.crundi.ui.components.ListRow
-import mv.obitech.crundi.ui.components.LoadingState
+import mv.obitech.crundi.api.ErrorWords
 import mv.obitech.crundi.ui.components.LocalLinkTap
 import mv.obitech.crundi.ui.components.LocalPathTap
-import mv.obitech.crundi.ui.components.errorOrUnsupported
-import mv.obitech.crundi.ui.components.errorText
+import mv.obitech.crundi.api.errorOrUnsupported
+import mv.obitech.crundi.api.errorText
 import mv.obitech.crundi.ui.ds.DsDotKind
 import mv.obitech.crundi.ui.ds.DsIcon
 import mv.obitech.crundi.ui.ds.DsIconButton
@@ -167,15 +154,10 @@ import mv.obitech.crundi.ui.ds.dsPlanStatus
 import mv.obitech.crundi.ui.ds.dsProjectLetters
 import mv.obitech.crundi.ui.icons.CrundiIcon
 import mv.obitech.crundi.ui.nav.LocalNavigator
-import mv.obitech.crundi.ui.panels.WithPanelDock
 import mv.obitech.crundi.ui.planning.FactoryRoutes
-import mv.obitech.crundi.ui.planning.dashedBorder
 import mv.obitech.crundi.ui.shell.ChatOnScreenEffect
 import mv.obitech.crundi.ui.shell.LocalAppServices
 import mv.obitech.crundi.ui.shell.LocalHost
-import mv.obitech.crundi.ui.theme.CrundiColors
-import mv.obitech.crundi.ui.theme.CrundiType
-import mv.obitech.crundi.ui.theme.Dimens
 import mv.obitech.crundi.ui.theme.DsChatLog
 import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.theme.DsDimens
@@ -184,7 +166,6 @@ import mv.obitech.crundi.ui.theme.DsType
 import mv.obitech.crundi.ui.workbench.DropKind
 import mv.obitech.crundi.ui.workbench.LocalPane
 import mv.obitech.crundi.ui.workbench.PaneDrop
-import mv.obitech.crundi.ui.workbench.PaneView
 import mv.obitech.crundi.ui.workbench.ParkedBody
 import mv.obitech.crundi.ui.workbench.LocalPaneResume
 import mv.obitech.crundi.ui.workbench.PaneCarry
@@ -419,7 +400,7 @@ fun ChatScreen(ui: ChatUi, actions: ChatActions, modifier: Modifier = Modifier, 
             // Asleep, it runs nothing: a drop is refused, as on a parked pane (DropKind.Parked); while peeking it
             // takes it, resuming the chat with the drop in the box.
             .paneDropTarget("chat:" + c.id, if (ui.asleep && !peeking) DropKind.Parked else DropKind.Chat)
-            .then(if (dropHere) Modifier.border(2.dp, CrundiColors.Accent) else Modifier),
+            .then(if (dropHere) Modifier.border(DsDimens.FocusWidth, DsColors.Accent) else Modifier),
     ) {
         val tall = maxHeight
         // Wide enough for the chat's sheets to stand at their own width.
@@ -432,8 +413,9 @@ fun ChatScreen(ui: ChatUi, actions: ChatActions, modifier: Modifier = Modifier, 
             if (!ui.inPane) ChatHeader(ui, actions, secretsSheet)
             // Docked beside a factory run (3.4.4, decision 14): the dock's head with the chat's own tools.
             else LocalChatDock.current?.let { dock -> DockedChatHeader(ui, actions, dock, secretsSheet) }
+            if (!ui.inPane) LocalUnderChatHead.current?.invoke()
             // The PC is in the header's kind and the sheet's info row, "Bring changes back" in "…", everywhere (D23).
-            if (!asleep && !c.loaded) { LoadingState(Modifier.weight(1f), text = "Opening the chat"); return@Column }
+            if (!asleep && !c.loaded) { DsTheme { DsLoading(Modifier.weight(1f).semantics { contentDescription = "Opening the chat" }) }; return@Column }
             if (asleep) Box(Modifier.weight(1f).fillMaxWidth()) { SleepingChat(ui, actions, peeking) { peekOn = it } } else {
                 // Pull up past the last message for a side question (3.10): on a server with chat-aside.
                 val pull = rememberChatPullUp(enabled = ui.asideOk && !c.exited) { actions.sheet(ChatSheet.Aside()) }
@@ -490,7 +472,7 @@ fun ChatScreen(ui: ChatUi, actions: ChatActions, modifier: Modifier = Modifier, 
                     DsWaitLine(w.line, { chatGoWaiting(w, actions, logControl, onFactory = if (directorRun != null) { id -> bandFocus = id; bandTick++ } else null) }, Modifier.padding(horizontal = DsChatLog.Pad).testTag("chat-wait"))
                 }
             }
-            if (ui.notice != null) Banner(ui.notice, Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), kind = BadgeKind.Good, icon = "check")
+            if (ui.notice != null) DsTheme { DsAlertLine(DsAlertTone.Done, ui.notice, Modifier.fillMaxWidth().padding(horizontal = DsDimens.S2, vertical = DsDimens.S1), icon = "check") }
             // The composer, its alert line (ui.error and a failed upload) and its menus (Composer.kt).
             // Peeking, the box takes the focus (O7) and its model pill names the parked conversation's model
             // (the row's gauge) while the chat itself is not running to say it.
@@ -499,7 +481,7 @@ fun ChatScreen(ui: ChatUi, actions: ChatActions, modifier: Modifier = Modifier, 
         }
         if (ui.schedule.open && c.loaded) SchedulePanel(
             ui.schedule, actions,
-            Modifier.align(Alignment.BottomCenter).padding(8.dp).heightIn(max = tall * 0.82f), all = ui.composer.all,
+            Modifier.align(Alignment.BottomCenter).padding(DsDimens.S2).heightIn(max = tall * 0.82f), all = ui.composer.all,
         )
         pathMenu?.let { p -> PathMenu(p, c.project.ifEmpty { ui.pane?.project.orEmpty() }, onOpen = { viewing = it }) { pathMenu = null } }
         viewing?.let { p -> FileViewDialog(p, c.project.ifEmpty { ui.pane?.project.orEmpty() }) { viewing = null } }
@@ -515,7 +497,7 @@ fun ChatScreen(ui: ChatUi, actions: ChatActions, modifier: Modifier = Modifier, 
             else if (s is ChatSheet.Video) VideoViewer(s.media, onSave = { actions.media(s.media.copy(kind = "file-video")) }, onClose = { actions.sheet(null) })
             // The header's key button holds its popover; elsewhere (the phone, a pane) it opens here (a sheet on a phone).
             else if (s is ChatSheet.Secrets) { if (ui.inPane || !chatToolsShown()) secretsSheet() }
-            else if (s is ChatSheet.Pull) SheetOverlay({ actions.sheet(null) }) { pullSheet() }
+            else if (s is ChatSheet.Pull) pullSheet()
             else if (s == ChatSheet.Plan) ChatPlanPanel(ui, actions) { actions.sheet(null) }
             else if (s is ChatSheet.Aside) AsideSheet(s, actions) { actions.sheet(null) }
             else if (s == ChatSheet.Icon) ChatIconPicker(c.id, ui.icon, onDismiss = { actions.sheet(null) })
@@ -532,6 +514,8 @@ fun ChatScreen(ui: ChatUi, actions: ChatActions, modifier: Modifier = Modifier, 
                 val text = if (LocalPane.current == null || LocalChatDock.current != null) ({ ChatTextSize.px(ctx) }) else null
                 ChatMenuOverlay(ui.title, chatMenuRows(ui, actions, text, if (text != null) ({ px: Int -> ChatTextSize.set(ctx, px) }) else null, pillShown = chatPillShown(), toolsShown = !ui.inPane && chatToolsShown())) { actions.sheet(null) }
             }
+            // Rename chat and Close chat are questions: on the phone a form sheet from the bottom, as every other (F58).
+            else if (dsPhone() && (s is ChatSheet.Rename || s == ChatSheet.Close)) ChatQuestionSheet(s, ui, actions)
             else SheetOverlay({ actions.sheet(null) }) { ChatSheetContent(s, ui, actions, wide) }
         }
     }
@@ -756,6 +740,21 @@ internal fun chatGoWaiting(w: ChatWaitingOn, actions: ChatActions, log: ChatLogC
     }
 }
 
+/** Where a wait the chat cannot show in its log goes: an area of the app, or a route in it, and the main window's [path] from a bubble. */
+internal data class ChatWaitPlace(val path: String, val area: mv.obitech.crundi.ui.shell.Area? = null, val route: String? = null)
+
+/**
+ * The places outside the chat a wait points at (3.2.6, the web's chatWaitOpen): the usage meters, the PC's row, and a
+ * secret asked for whose call is not in the log (F74): the Secrets area, where its request waits for the PIN (the
+ * owner's; a collaborator has no Secrets). Null: nowhere to go.
+ */
+internal fun chatWaitPlace(w: ChatWaitingOn, collaborator: Boolean = false): ChatWaitPlace? = when {
+    w.kind == "limit" -> ChatWaitPlace("/?tab=usage", area = mv.obitech.crundi.ui.shell.Area.Usage)
+    w.kind == "secret" -> if (collaborator) null else ChatWaitPlace("/?tab=secrets", area = mv.obitech.crundi.ui.shell.Area.Secrets)
+    w.pc.isNotEmpty() -> mv.obitech.crundi.ui.operations.WorkerRoutes.worker(w.pc).let { ChatWaitPlace("/$it", route = it) }
+    else -> null
+}
+
 /** The header's tools stand in it (3.9: from 641); under that they are rows of "…". */
 @Composable
 internal fun chatToolsShown(): Boolean = LocalConfiguration.current.screenWidthDp > DsDimens.PhoneMaxWidth.value
@@ -949,35 +948,36 @@ internal fun PcBar(pc: ChatPc, pulling: Boolean, onPull: () -> Unit, sheet: Bool
     // With the sheet ("pc-pull"), a pull under way on the server shows here
     // whoever started it, and the button stays live: it opens the bar.
     val busy = pulling || (sheet && pc.pulling)
-    val tint = if (pc.online) CrundiColors.Green else CrundiColors.TextMuted
-    val pill = RoundedCornerShape(99.dp)
-    Column(Modifier.fillMaxWidth().background(CrundiColors.BgSecondary)) {
+    val tint = if (pc.online) DsColors.Ok else DsColors.T3
+    val pill = DsDimens.ShapePill
+    Column(Modifier.fillMaxWidth().background(DsColors.Bg1)) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Modifier.fillMaxWidth().padding(horizontal = DsDimens.S3, vertical = DsDimens.S1),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2),
         ) {
             Row(
-                Modifier.weight(1f, fill = false).clip(pill).border(Dimens.Hairline, if (pc.online) CrundiColors.Green else CrundiColors.Border, pill).padding(horizontal = 8.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
+                Modifier.weight(1f, fill = false).clip(pill).border(DsDimens.Hairline, DsColors.Line2, pill).padding(horizontal = DsDimens.PillPadH, vertical = DsDimens.S05),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(PcChipGap),
             ) {
-                CrundiIcon("hard-drive", size = 12.dp, tint = tint)
-                Text(pc.badge, style = CrundiType.Small.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = tint), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                DsStatusDot(if (pc.online) DsDotKind.Ok else DsDotKind.Idle)
+                CrundiIcon("hard-drive", size = DsDimens.IconRow, tint = DsColors.T3)
+                Text(pc.badge, style = DsType.Pill.copy(color = DsColors.T2), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (pc.branch.isNotEmpty()) Row(Modifier.weight(1f, fill = false), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                CrundiIcon("git-branch", size = 12.dp, tint = CrundiColors.TextMuted)
-                Text(pc.branch, style = CrundiType.Small.copy(fontSize = 11.sp, color = CrundiColors.TextSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (pc.branch.isNotEmpty()) Row(Modifier.weight(1f, fill = false), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S1)) {
+                CrundiIcon("git-branch", size = DsDimens.IconRow, tint = DsColors.T3)
+                Text(pc.branch, style = DsType.Meta.merge(DsType.Figures).copy(color = DsColors.T2), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Box(Modifier.weight(1f))
             Row(
-                Modifier.clip(Dimens.ShapeSm).border(Dimens.Hairline, CrundiColors.Border, Dimens.ShapeSm)
-                    .clickable(enabled = sheet || !pulling, onClickLabel = if (sheet && busy) "See how far it is" else "Bring changes back", onClick = onPull).padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
+                Modifier.clip(DsDimens.ShapeCtl).border(DsDimens.Hairline, DsColors.Line2, DsDimens.ShapeCtl)
+                    .clickable(enabled = sheet || !pulling, onClickLabel = if (sheet && busy) "See how far it is" else "Bring changes back", onClick = onPull).padding(horizontal = DsDimens.BtnPadHSm, vertical = DsDimens.S1),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S1),
             ) {
-                if (busy) Spinner(10.dp) else CrundiIcon("download", size = 13.dp, tint = CrundiColors.AccentHover)
-                Text(if (sheet && busy) "Bringing back" else "Bring changes back", style = CrundiType.Small.copy(fontSize = 11.sp, color = if (busy && !sheet) CrundiColors.TextMuted else CrundiColors.TextPrimary), maxLines = 1)
+                if (busy) Spinner(DsDimens.IconRow) else CrundiIcon("download", size = DsDimens.IconRow, tint = DsColors.T2)
+                Text(if (sheet && busy) "Bringing back" else "Bring changes back", style = DsType.LabelSm.copy(color = if (busy && !sheet) DsColors.T3 else DsColors.T1), maxLines = 1)
             }
         }
-        Box(Modifier.fillMaxWidth().height(Dimens.Hairline).background(CrundiColors.BorderSubtle))
+        Box(Modifier.fillMaxWidth().height(DsDimens.Hairline).background(DsColors.Line))
     }
 }
 
@@ -986,10 +986,30 @@ internal fun PcBar(pc: ChatPc, pulling: Boolean, onPull: () -> Unit, sheet: Bool
 fun SheetOverlay(onDismiss: () -> Unit, content: @Composable () -> Unit) {
     Box(
         // Above the keyboard: a sheet with PIN boxes keeps its buttons in view while typing.
-        Modifier.fillMaxSize().background(CrundiColors.Scrim).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss).imePadding().padding(16.dp),
+        Modifier.fillMaxSize().background(DsColors.Scrim).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss).imePadding().padding(DsDimens.S4),
         contentAlignment = Alignment.Center,
     ) {
         Box(Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}) { content() }
+    }
+}
+
+private const val CLOSE_CHAT_WORDS = "Its Claude ends now. The conversation stays on the server and can be resumed from a new chat."
+
+/** Rename chat and Close chat on the phone (F58): the design system's form sheet from the bottom (DsDialog there), not a card in the middle. */
+@Composable
+private fun ChatQuestionSheet(s: ChatSheet, ui: ChatUi, a: ChatActions) {
+    val close = { a.sheet(null) }
+    when (s) {
+        is ChatSheet.Rename -> RenameChatSheet(
+            s.value, { a.sheet(ChatSheet.Rename(it)) }, onSave = { a.rename(s.value); close() }, onDismiss = close,
+            onLetClaude = if (ui.titleOffer) ({ close(); a.letClaudeName() }) else null,
+        )
+        ChatSheet.Close -> DsTheme {
+            DsDialog(close, "Close chat", description = CLOSE_CHAT_WORDS, closeButton = false, phone = true) {
+                DsAskButtons("Close chat", { close(); a.close() }, close, danger = true)
+            }
+        }
+        else -> {}
     }
 }
 
@@ -1008,10 +1028,11 @@ private fun ChatSheetContent(s: ChatSheet, ui: ChatUi, a: ChatActions, wide: Boo
             "chat", s.value, { a.sheet(ChatSheet.Rename(it)) }, onSave = { a.rename(s.value); close() }, onDismiss = close,
             onLetClaude = if (ui.titleOffer) ({ close(); a.letClaudeName() }) else null,
         )
-        ChatSheet.Close -> DialogCard(
-            "Close chat", message = "Its Claude ends now. The conversation stays on the server and can be resumed from a new chat.",
-            confirm = "Close chat", danger = true, onConfirm = { close(); a.close() }, onDismiss = close,
-        )
+        ChatSheet.Close -> DsTheme {
+            DsDialogPanel("Close chat", close, description = CLOSE_CHAT_WORDS, closeButton = false) {
+                DsAskButtons("Close chat", { close(); a.close() }, close, danger = true)
+            }
+        }
         // The lists and an agent's view are drawn in ChatScreen (ChatAgents.kt).
         is ChatSheet.Agents -> {}
         is ChatSheet.Agent -> {}
@@ -1020,16 +1041,8 @@ private fun ChatSheetContent(s: ChatSheet, ui: ChatUi, a: ChatActions, wide: Boo
         ChatSheet.Pull -> {}
         is ChatSheet.Aside -> {}
         ChatSheet.Icon -> {}
-        is ChatSheet.Picture -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            val img = rememberServerImage(s.media.path, 2048)
-            if (img != null) Image(img, contentDescription = s.media.caption.ifEmpty { "Image" }, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth())
-            else CrundiIcon("image", size = 40.dp, tint = CrundiColors.TextMuted)
-            if (s.media.caption.isNotEmpty()) Text(s.media.caption, style = CrundiType.Small.copy(color = CrundiColors.TextPrimary))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                CrundiButton("Save to Downloads", { a.media(s.media.copy(kind = "file-image")); close() }, icon = "download")
-                CrundiButton("Close", close)
-            }
-        }
+        // Drawn by ImageViewer, a gallery on the whole screen.
+        is ChatSheet.Picture -> {}
     }
 }
 
@@ -1374,9 +1387,11 @@ private fun ChatRouteAt(chatId: String, carry: ChatCarry, onMoved: (String, Chat
         }
         override fun clearGoal() = wiring.sendText("/goal clear", fromBox = false)
         override fun openWaiting(w: ChatWaitingOn) {
+            val to = chatWaitPlace(w, collaborator = server?.role == "collaborator") ?: return
             when {
-                w.kind == "limit" -> if (host.isBubble) host.openInMain("/?tab=usage") else nav.area(mv.obitech.crundi.ui.shell.Area.Usage)
-                w.pc.isNotEmpty() -> if (host.isBubble) host.openInMain("/" + mv.obitech.crundi.ui.operations.WorkerRoutes.worker(w.pc)) else nav.to(mv.obitech.crundi.ui.operations.WorkerRoutes.worker(w.pc))
+                host.isBubble -> host.openInMain(to.path)
+                to.area != null -> nav.area(to.area)
+                to.route != null -> nav.to(to.route)
             }
         }
         // Sent as the person's: the server holds it against Claude's titles. Not sent when nothing was changed.
@@ -1508,18 +1523,18 @@ private fun PathMenu(path: String, project: String, onOpen: (String) -> Unit, on
     val root = shell.projects.firstOrNull { it.alias.equals(project, true) }?.path.orEmpty()
     val bare = path.replace(Regex(":\\d+(:\\d+)?$"), "")
     val full = if (bare.startsWith("/") || root.isEmpty()) bare else root.trimEnd('/') + "/" + bare.removePrefix("./")
-    CrundiDialog(bare.substringAfterLast('/').ifEmpty { bare }, onDismiss = onDismiss, dismiss = null) {
-        Column {
+    DsTheme {
+        DsDialog(onDismiss, bare.substringAfterLast('/').ifEmpty { bare }) {
             // What Claude wrote, as it wrote it; the full path is only for opening.
-            Text(path, style = CrundiType.Code.copy(color = CrundiColors.TextMuted), modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
+            Text(path, style = DsChatLog.CodeText.copy(color = DsColors.T3), modifier = Modifier.padding(horizontal = DsDimens.S2, vertical = DsDimens.S05))
             // Over the chat, which stays as it is underneath.
-            ListRow("Open", icon = "file", onClick = { onDismiss(); onOpen(full) })
+            DsSheetRow("file", "Open", { onDismiss(); onOpen(full) })
             // Copy text: exactly what Claude wrote. Copy path: the full path worked out from it.
-            ListRow("Copy text", icon = "copy", onClick = {
+            DsSheetRow("copy", "Copy text", {
                 clipboard.setText(AnnotatedString(path)); onDismiss()
                 Toast.makeText(ctx, "Text copied", Toast.LENGTH_SHORT).show()
             })
-            if (full != path) ListRow("Copy path", icon = "copy", onClick = {
+            if (full != path) DsSheetRow("copy", "Copy path", {
                 clipboard.setText(AnnotatedString(full)); onDismiss()
                 Toast.makeText(ctx, "Path copied", Toast.LENGTH_SHORT).show()
             })
@@ -1534,11 +1549,11 @@ private fun LinkMenu(url: String, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val host = LocalHost.current
     val name = runCatching { URI(url).host }.getOrNull()?.removePrefix("www.") ?: "Link"
-    CrundiDialog(name, onDismiss = onDismiss, dismiss = null) {
-        Column {
-            Text(url, style = CrundiType.Code.copy(color = CrundiColors.TextMuted), maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
-            ListRow("Open", icon = "external-link", onClick = { onDismiss(); host.openExternal(url) })
-            ListRow("Copy link", icon = "copy", onClick = {
+    DsTheme {
+        DsDialog(onDismiss, name) {
+            Text(url, style = DsChatLog.CodeText.copy(color = DsColors.T3), maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = DsDimens.S2, vertical = DsDimens.S05))
+            DsSheetRow("external-link", "Open", { onDismiss(); host.openExternal(url) })
+            DsSheetRow("copy", "Copy link", {
                 clipboard.setText(AnnotatedString(url)); onDismiss()
                 Toast.makeText(ctx, "Link copied", Toast.LENGTH_SHORT).show()
             })
@@ -1551,13 +1566,18 @@ private fun LinkMenu(url: String, onDismiss: () -> Unit) {
 private fun CodeMenu(code: String, onDismiss: () -> Unit) {
     val clipboard = LocalClipboardManager.current
     val ctx = LocalContext.current
-    CrundiDialog("Code", onDismiss = onDismiss, dismiss = null) {
-        Column {
-            Text(code, style = CrundiType.Code.copy(color = CrundiColors.TextPrimary), maxLines = 6, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp))
-            ListRow("Copy", icon = "copy", onClick = {
+    DsTheme {
+        DsDialog(onDismiss, "Code") {
+            Text(code, style = DsChatLog.CodeText, maxLines = 6, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = DsDimens.S2, vertical = DsDimens.S1))
+            DsSheetRow("copy", "Copy", {
                 clipboard.setText(AnnotatedString(code)); onDismiss()
                 Toast.makeText(ctx, "Copied", Toast.LENGTH_SHORT).show()
             })
         }
     }
 }
+
+// ─── Its own sizes ───
+
+/** Between a PC chat's mark and its words. */
+private val PcChipGap = 5.dp

@@ -14,9 +14,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import mv.obitech.crundi.api.model.ChatEntry
 import mv.obitech.crundi.ui.shell.LocalAppServices
+import mv.obitech.crundi.ui.theme.DsDimens
 import mv.obitech.crundi.ui.workbench.GhostLines
 
 /**
@@ -59,8 +59,8 @@ fun ParkedChatPeek(messages: List<ChatEntry>, onResume: () -> Unit) {
     androidx.compose.foundation.lazy.LazyColumn(
         Modifier.fillMaxSize(),
         reverseLayout = true,
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(start = DsDimens.S3, end = DsDimens.S3, top = DsDimens.S3, bottom = DsDimens.S3),
+        verticalArrangement = Arrangement.spacedBy(DsDimens.S25),
     ) {
         items(shown.size) { i -> val e = shown[shown.size - 1 - i]; ChatEntryView(e, "", open, acts) }
     }
@@ -70,7 +70,7 @@ fun ParkedChatPeek(messages: List<ChatEntry>, onResume: () -> Unit) {
 @Composable
 fun ParkedChatCopy(messages: List<ChatEntry>) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomStart) {
-        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.fillMaxWidth().padding(DsDimens.S3), verticalArrangement = Arrangement.spacedBy(DsDimens.S25)) {
             for (e in remember(messages) { parkedStill(messages).takeLast(8) }) ChatEntryView(e, "", emptySet(), object : EntryActions {})
         }
     }

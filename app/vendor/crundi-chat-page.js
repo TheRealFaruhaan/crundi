@@ -221,6 +221,30 @@
       document.head.appendChild(s);
     });
   }
+  // ─── A widget Check's picture ───
+  // It opens in the shared media viewer (CrundiMedia.view: zoom, previous and next), as on the main page. Its script is
+  // fetched the first time a picture is opened, not with the page: until then CrundiMedia is this stand-in, which the
+  // real one replaces as it loads. Its rules (media.css) come with the page.
+  var mediaReady = null;
+  function mediaHere() {
+    if (mediaReady) return mediaReady;
+    mediaReady = loadScript(document.body.dataset.media);
+    mediaReady.catch(function () { mediaReady = null; });
+    return mediaReady;
+  }
+  if (!window.CrundiMedia && document.body.dataset.media) {
+    var lazyMedia = window.CrundiMedia = {
+      lazy: true,
+      viewing: function () { return false; },
+      closeView: function () {},
+      view: function (list, index, o) {
+        mediaHere().then(function () {
+          if (window.CrundiMedia && window.CrundiMedia !== lazyMedia) window.CrundiMedia.view(list, index, o);
+        }, function () { toast('The picture viewer could not be loaded. Check the connection.', 'error'); });
+        return null;
+      },
+    };
+  }
   function filesHere() {
     if (filesReady) return filesReady;
     var at = document.body.dataset;
@@ -292,96 +316,21 @@
   }
 
   // ─── A secret Claude is asking for ───
-  // The main page shows these wherever you are. This page had no such thing,
-  // so a request raised from a chat open in a bubble was simply invisible: it
-  // sat for three minutes and failed. Requests from this chat (and ones no
-  // chat is named for) are shown over the top of it, with the same two
-  // answers: approve with the PIN, or deny.
-  var asks = [], askArmed = '', askError = '', askShown = '', askAuto = false;
-  var askAllow = { on: false, duration: '1h' };   // "Allow for this chat" on the open card
-  var CS = window.CrundiChatSecrets || null;
-  // How the lock is typed (PIN or passphrase) and the "set a passphrase"
-  // prompt after an old one is accepted: crundi-secret-lock.js.
-  var SL = window.CrundiSecretLock || null, slReady = false;
-  function slInit() { if (SL && !slReady) { slReady = true; SL.configure({ apiFetch: apiFetch, toast: toast }); } }
-  function canAllow(r) { return !!(CS && CS.isSupported() && r && r.kind === 'run' && r.sessionId === sid); }
+  // The main page shows these wherever you are; here the requests from this chat (and ones no chat is named for) stand
+  // over the top of it, as the same cards (crundi-chat-secrets.js, requests()): the PIN or passphrase and Allow, or Reject.
+  var CS = window.CrundiChatSecrets || null, askCards = null;
   function loadAsks() {
-    if (stopped || !view || document.visibilityState !== 'visible') return;
-    slInit();
+    if (stopped || !view || !CS || document.visibilityState !== 'visible') return;
+    if (!askCards) {
+      if (window.CrundiSecretLock) window.CrundiSecretLock.configure({ apiFetch: apiFetch, toast: toast });
+      askCards = CS.requests($('cp-ask'), {
+        canAllow: function (r) { return CS.isSupported() && r.kind === 'run' && r.sessionId === sid; },
+        onDone: loadAsks,
+      });
+    }
     apiFetch('/api/secrets').then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
-      if (!d) return;
-      asks = (d.requests || []).filter(function (r) { return r.sessionId ? r.sessionId === sid : (!r.project || r.project === meta.project); });
-      drawAsks();
+      if (d) askCards.set((d.requests || []).filter(function (r) { return r.sessionId ? r.sessionId === sid : (!r.project || r.project === meta.project); }));
     }).catch(function () { /* the next look will do */ });
-  }
-  function askPost(body) {
-    return apiFetch('/api/secrets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-      .then(function (r) { return r.json(); }).catch(function (e) { return { ok: false, error: e.message }; });
-  }
-  function drawAsks() {
-    var host = $('cp-ask');
-    if (askArmed && !asks.some(function (r) { return r.id === askArmed; })) { askArmed = ''; askError = ''; }
-    // The PIN box is on the card from the start: typing the PIN is the
-    // approval. The first request opens by itself (without taking the
-    // keyboard); Approve on another card moves the box there.
-    if (!askArmed && asks.length) { askArmed = asks[0].id; askAuto = true; }
-    // Rebuilt only when something changed: rebuilding under someone who is
-    // half-way through a PIN would eat the digits.
-    var sig = asks.map(function (r) { return r.id; }).join(',') + '|' + askArmed + '|' + askError;
-    if (sig === askShown) return;
-    askShown = sig;
-    host.textContent = '';
-    host.classList.toggle('on', asks.length > 0);
-    asks.forEach(function (r) {
-      var run = r.kind === 'run';
-      var card = document.createElement('div'); card.className = 'cp-ask-card';
-      var add = function (cls, text) { var n = document.createElement('div'); n.className = cls; n.textContent = text; card.appendChild(n); return n; };
-      add('cp-ask-head ds-t-label', (run ? 'Run a command with ' : 'Release ') + r.secretName);
-      if (r.reason) add('ds-t-desc', r.reason);
-      if (run) { add('cp-ask-cmd', r.command); add('ds-t-desc', 'The value is bound to $' + r.envName + ' and never shown to Claude.'); }
-      else add('ds-t-desc', 'Claude will be able to read this value.');
-      var row = document.createElement('div'); row.className = 'cp-ask-row';
-      var btn = function (text, cls, fn) { var b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.className = 'ds-btn' + (cls === 'go' ? ' ds-btn--primary' : ''); b.onclick = fn; row.appendChild(b); return b; };
-      if (askArmed === r.id) {
-        // The shared field (ds-field): its focus ring, colours and disabled look.
-        var pinBox = document.createElement('label'); pinBox.className = 'ds-field';
-        var pin = document.createElement('input');
-        pin.className = 'ds-field__input cp-pin';
-        pin.setAttribute('inputmode', 'numeric'); pin.setAttribute('maxlength', '6'); pin.setAttribute('autocomplete', 'off');
-        pin.placeholder = 'PIN'; pin.setAttribute('aria-label', '6-digit PIN');
-        var lock = r.lock === 'passphrase' && SL ? 'passphrase' : 'pin';
-        if (lock === 'passphrase') { SL.field(pin, 'passphrase', r.secretName); pin.className = 'ds-field__input'; }
-        pinBox.appendChild(pin);
-        row.appendChild(pinBox);
-        var unlock = function () {
-          var v = lock === 'passphrase' ? String(pin.value || '') : String(pin.value || '').trim();
-          if (lock === 'passphrase' ? !SL.lockOk('passphrase', v) : !/^[0-9]{6}$/.test(v)) { askError = lock === 'passphrase' ? 'Enter the passphrase' : 'Enter a 6-digit PIN'; drawAsks(); return; }
-          var allow = canAllow(r) ? CS.allowForChat(askAllow) : null;
-          var body = { action: 'approve', reqId: r.id, pin: v };
-          if (allow) body.allowForChat = allow;
-          askPost(body).then(function (d) {
-            // A wrong PIN leaves the request waiting on purpose, so the card
-            // stays and says why.
-            if (!d || !d.ok) { askError = (d && d.error) || 'Wrong PIN'; askShown = ''; drawAsks(); return; }
-            askArmed = ''; askError = ''; askAllow = { on: false, duration: askAllow.duration };
-            toast(allow && d.preauthorised ? 'Approved, and allowed for this chat' : 'Approved'); loadAsks();
-            // An old lock: offer to set a passphrase now, with the one just typed.
-            if ((d.needsUpgrade || r.needsUpgrade) && SL) SL.upgrade({ id: r.secretId, name: r.secretName, lock: r.lock, pin: v });
-          });
-        };
-        pin.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); unlock(); } });
-        btn('Approve', 'go', unlock);
-        btn('Reject', '', function () { askArmed = ''; askError = ''; askPost({ action: 'deny', reqId: r.id }).then(loadAsks); });
-        if (!askAuto) setTimeout(function () { try { pin.focus(); } catch (e) { /* not focusable yet */ } }, 30);
-      } else {
-        btn('Approve', 'go', function () { askArmed = r.id; askAuto = false; askError = ''; askAllow = { on: false, duration: askAllow.duration }; drawAsks(); });
-        btn('Reject', '', function () { askPost({ action: 'deny', reqId: r.id }).then(loadAsks); });
-      }
-      card.appendChild(row);
-      if (askArmed === r.id && canAllow(r)) card.appendChild(CS.allowRow(askAllow));
-      if (askArmed === r.id && askError) add('cp-ask-err ds-t-desc', askError);
-      host.appendChild(card);
-    });
   }
   setInterval(loadAsks, 2500);
   document.addEventListener('visibilitychange', loadAsks);
@@ -450,15 +399,19 @@
 
   // ─── The edges ───
   function toast(msg, type) { if (window.CrundiToast) CrundiToast.show(msg, type); }
-  /** Cover the chat with a plain statement, and at most one thing to do about it. */
-  function note(title, text, action, onAction) {
+  /** Cover the chat with a plain statement, and at most one thing to do about it. [robot]: with the mark over it, as the
+   * main page and the app have it where Crundi itself is what is in the way, and as they have it: one column of 360, its
+   * words at the left and its button as wide. */
+  function note(title, text, action, onAction, robot) {
     stopped = true;
     var el = $('cp-note');
     el.textContent = '';
+    if (robot && $('cp-robot')) el.appendChild($('cp-robot').content.cloneNode(true));
+    if (robot) { var col = document.createElement('div'); col.className = 'cc-gate'; el.appendChild(col); el = col; }
     var b = document.createElement('b'); b.textContent = title; el.appendChild(b);
-    var p = document.createElement('div'); p.textContent = text; el.appendChild(p);
+    [].concat(text).forEach(function (t) { var p = document.createElement('div'); p.textContent = t; el.appendChild(p); });
     if (action) { var btn = document.createElement('button'); btn.type = 'button'; btn.className = 'ds-btn ds-btn--primary'; btn.textContent = action; btn.onclick = onAction; el.appendChild(btn); }
-    el.className = 'on';
+    $('cp-note').className = 'on';
     // A note about no chat in particular: no project tile beside the header's words (it would be an empty one).
     var mk = $('cp-mark');
     if (mk && !mk.textContent && !mk.firstChild) mk.hidden = true;
@@ -473,7 +426,10 @@
       try { tried = sessionStorage.getItem('crundi_gate_reload') === String(body.minimum); sessionStorage.setItem('crundi_gate_reload', String(body.minimum)); } catch (e) { /* do not risk a loop */ }
       if (!tried) { location.reload(); return; }
     }
-    note('Update required', (kind === 'web' ? 'This page' : 'This app') + ' is older than this server accepts. Version ' + body.minimum + ' or newer is needed.');
+    // The words, the robot and Reload are the main page's (crundi-notices.js, outdated).
+    note('Update required', [(kind === 'web' ? 'This page' : 'This app') + ' is version ' + ((body.client && body.client.version) || 'unknown') + '. This server needs version ' + body.minimum + ' or newer.',
+      kind === 'web' ? 'Reloading did not bring the newer page. Close this tab or window and open Crundi again.' : 'Update the app, then open it again.'],
+      kind === 'web' ? 'Reload' : '', function () { try { sessionStorage.removeItem('crundi_gate_reload'); } catch (e) { /* ignore */ } location.reload(); }, true);
   }
   // Shown inside the main page (a factory employee's chat opens in a frame):
   // "back" and "open in Crundi" act on the main page, not inside the frame.
@@ -1305,10 +1261,14 @@
   }
   // The chat has left this page (closed, or put away): in the app's bubble the
   // bubble goes too; in the main page's frame its Close does; else the page says so.
+  function leftElsewhere() {
+    if (bridge('close') !== undefined) return true;
+    if (!framed) return false;
+    try { window.top.postMessage({ type: 'crundi-chat-close' }, location.origin); } catch (e) { /* fine */ }
+    return true;
+  }
   function goneFromHere(title, text) {
-    if (bridge('close') !== undefined) return;
-    if (framed) { try { window.top.postMessage({ type: 'crundi-chat-close' }, location.origin); } catch (e) { /* fine */ } return; }
-    note(title, text, 'Open Crundi', function () { openMain('/'); });
+    if (!leftElsewhere()) note(title, text, 'Open Crundi', function () { openMain('/'); });
   }
   function parkChat() {
     ownPark = true;
@@ -1320,7 +1280,10 @@
       })
       .then(function (d) {
         if (!d || d.ok === false) { ownPark = false; toast((d && d.error) || 'Could not put it away', 'error'); return; }
-        goneFromHere('Put away', 'This chat is put away. Resume it from Crundi.');
+        if (leftElsewhere()) return;
+        // The card a reload would show, at once: Resume, Peek, and the header's Closed with its hollow dot.
+        ownPark = false;
+        afterExit(function () { note('Put away', 'This chat is put away. Resume it from Crundi.', 'Open Crundi', function () { openMain('/'); }); });
       })
       .catch(function () { ownPark = false; toast('Could not put it away', 'error'); });
   }
@@ -1512,9 +1475,8 @@
     secretsStarted = true;
     CS.configure({ apiFetch: apiFetch, toast: toast });
     CS.onChange(function (which) { if (!which || which === sid) paintLock(); });
-    CS.supported().then(function (yes) { if (yes) CS.load(sid); paintLock(); drawAsksAgain(); });
+    CS.supported().then(function (yes) { if (yes) CS.load(sid); paintLock(); loadAsks(); });
   }
-  function drawAsksAgain() { askShown = ''; drawAsks(); }
   // ─── A parked chat (redesign-4.md 3.2, D8; capability 'parked-gauge') ───
   // The chat is not running here: put away, closed while idle, or by a restart. The page shows the parked card in the
   // composer's place over the transcript at 45% (GET /api/panes/<id>, the transcript from /api/panes/<id>/preview drawn
@@ -1524,7 +1486,7 @@
   // under the peek strip: anything that would change the chat resumes it first, then goes. Nothing ticks: the card's
   // "when" words are worked out when it is drawn (on each event), never on a timer.
   var pk = null;            // { row, busy, error, peek, view } while the card shows
-  var ownPark = false;      // this page's own Put away: today's behaviour (the bubble goes, or the note)
+  var ownPark = false;      // this page's own Put away is under way: parkChat shows the card when the server has answered
   var secretsStarted = false;
   var ROWS_ALL = null;
   function allRows() {
@@ -1591,6 +1553,7 @@
     return el;
   }
   function showParked() {
+    setUpWidgets();
     if (!pk || stopped) return;
     var host = $('cp-body');
     host.classList.add('ds-pk-host');
@@ -1691,14 +1654,15 @@
       try { if (keep) keep.destroy(); } catch (e) { /* gone */ }
     });
   }
-  // A chat that ends while shown here: put away from another device, or parked for idleness, it shows the card in
-  // place. This page's own Put away keeps today's behaviour (parkChat).
+  // A chat that ends while shown here: put away here or from another device, or parked for idleness, it shows the card
+  // in place. none: what to do when the server has no parked record of it (an older one).
   var exitLoading = false;
-  function afterExit() {
+  function afterExit(none) {
     if (ownPark || pk || exitLoading) return;
     exitLoading = true;
     loadParked().then(function (pane) {
       exitLoading = false;
+      if (!pane && none && !pk && !stopped) { none(); return; }
       if (!pane || ownPark || pk || stopped) return;
       try { if (view) view.destroy(); } catch (e) { /* gone */ }
       view = null;
@@ -1807,23 +1771,29 @@
       }),
     };
   }
+  // What crundi-widgets.js needs of this page. A parked chat needs it too: the pictures and sounds in what Peek shows are
+  // fetched and played through it.
+  function setUpWidgets() {
+    if (!window.CrundiWidgets) return;
+    window.CrundiWidgets.configure({
+      apiFetch: apiFetch, toast: toast, isMobile: isPhone,
+      mediaUrl: mediaUrl, refreshAuth: refreshSession, download: download,
+      // The sign-in an upload's own request carries (it reports its progress, which a fetch cannot).
+      authHeaders: function () { var hd = {}; if (token) hd.Authorization = 'Bearer ' + token; if (VERSION) hd['X-Crundi-Web'] = VERSION; return hd; },
+      // The chat on screen, while it is live: a parked chat docks nothing (its widget is in the Widgets tab only),
+      // as on the workbench, where a parked pane is not one of liveChats.
+      liveChats: function () { return pk ? [] : [sid]; },
+      onChange: function () { dock(); }, onChrome: function () { dock(); },
+      // This page has no Widgets tab and no workbench to put a pane in: Open in the Widgets tab and Open as a
+      // pane open the workbench page at the widget (redesign-6.md O8).
+      openTab: openWidget, openPane: openWidget,
+    });
+  }
   // existing: the peek view, kept as the live chat when it comes back in place (goLive).
   function mountLive(existing) {
     {
       if (window.CrundiWidgets) {
-        window.CrundiWidgets.configure({
-          apiFetch: apiFetch, toast: toast, isMobile: isPhone,
-          mediaUrl: mediaUrl, refreshAuth: refreshSession, download: download,
-          // The sign-in an upload's own request carries (it reports its progress, which a fetch cannot).
-          authHeaders: function () { var hd = {}; if (token) hd.Authorization = 'Bearer ' + token; if (VERSION) hd['X-Crundi-Web'] = VERSION; return hd; },
-          // The chat on screen, while it is live: a parked chat docks nothing (its widget is in the Widgets tab only),
-          // as on the workbench, where a parked pane is not one of liveChats.
-          liveChats: function () { return pk ? [] : [sid]; },
-          onChange: function () { dock(); }, onChrome: function () { dock(); },
-          // This page has no Widgets tab and no workbench to put a pane in: Open in the Widgets tab and Open as a
-          // pane open the workbench page at the widget (redesign-6.md O8).
-          openTab: openWidget, openPane: openWidget,
-        });
+        setUpWidgets();
         try { Promise.resolve(window.CrundiWidgets.setProject(meta.project || '')).then(dock); } catch (e) { /* widgets then simply do not draw */ }
       }
       view = existing || window.CrundiChat.mount($('cp-chat'), chatOpts());

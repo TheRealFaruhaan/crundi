@@ -164,6 +164,14 @@ open class VoiceActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Cru is the owner's (the web's mark is the logo alone for a collaborator): signed in as one, the shortcut, a link,
+        // the assistant or Hey Cru say so and close, as a hand-over does (nothing of Cru's is started).
+        if (mv.obitech.crundi.Servers.current(this)?.let { mv.obitech.crundi.AppGraph.forServer(this, it).shell.signedInCollaborator() } == true) {
+            android.widget.Toast.makeText(applicationContext, CRU_OWNERS, android.widget.Toast.LENGTH_SHORT).show()
+            handedOver = true
+            finish()
+            return
+        }
         // The app's window in front on a tablet: Cru opens there in its own form (O2), with what was shared.
         if (savedInstanceState == null && !inBubble && intent?.getBooleanExtra(EXTRA_UNLOCK, false) != true && CruAsks.handOver()) {
             CruAsks.sharedOf(intent)?.let { CruAsks.share(it) }
@@ -339,6 +347,8 @@ open class VoiceActivity : ComponentActivity() {
     }
 
     companion object {
+        /** Said when a collaborator's phone is asked to open Cru (by its shortcut, a link, the assistant or Hey Cru). */
+        const val CRU_OWNERS = "Cru is the owner's assistant"
         const val EXTRA_UNLOCK = "unlock"
         /** Opened for Cru's unheard reports: straight into the chat view. */
         const val EXTRA_CHAT = "cruChat"

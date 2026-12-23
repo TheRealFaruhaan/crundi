@@ -3,7 +3,7 @@ package mv.obitech.crundi.ui.chats
 import mv.obitech.crundi.api.ApiException
 import mv.obitech.crundi.api.model.AgentState
 import mv.obitech.crundi.api.model.ChatState
-import mv.obitech.crundi.ui.components.ErrorWords
+import mv.obitech.crundi.api.ErrorWords
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

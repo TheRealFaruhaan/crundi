@@ -1,5 +1,9 @@
 package mv.obitech.crundi.ui.workspace.files
 
+import mv.obitech.crundi.ui.ds.DsAlertTone
+import mv.obitech.crundi.ui.ds.DsAlertLine
+import mv.obitech.crundi.ui.ds.dsCouldNotLoad
+import mv.obitech.crundi.ui.ds.DsFailed
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -246,6 +250,10 @@ private fun FilesList(store: FilesStore, drag: FileDragState, phone: Boolean, mo
     }
     var at by remember { mutableStateOf<LayoutCoordinates?>(null, androidx.compose.runtime.neverEqualPolicy()) }
     Column(modifier.fillMaxWidth()) {
+        // The folder on show could not be looked at again: its rows stay, why over them, with Retry (F77).
+        store.stale?.let { why ->
+            DsAlertLine(DsAlertTone.Bad, "Could not refresh the folder: " + why.trim().trimEnd('.'), Modifier.fillMaxWidth().padding(horizontal = if (phone) DsDimens.S3 else DsDimens.S4, vertical = DsDimens.S2), actionLabel = "Retry", onAction = { store.refresh() }, icon = "alert-circle")
+        }
         if (note != null) Text(note, style = FilesDimens.Sub, modifier = Modifier.padding(horizontal = if (phone) DsDimens.S3 else DsDimens.S4, vertical = DsDimens.S2))
         Box(
             Modifier.weight(1f).fillMaxWidth().onGloballyPositioned { at = it }
@@ -267,6 +275,10 @@ private fun FilesList(store: FilesStore, drag: FileDragState, phone: Boolean, mo
                         is FileRow.Note -> FileNoteRow(r, phone)
                     }
                 }
+                // A failed load: the red alert with why and Retry, as every tab's (F59), under the way up, which keeps its place (F79).
+                if (store.project != null && (store.lost != null || (store.error != null && f == null))) item(key = "failed", contentType = "failed") {
+                    DsFailed(dsCouldNotLoad("the folder", store.error ?: "It is not there"), { store.refresh() })
+                }
             }
             Said(store)
         }
@@ -282,7 +294,8 @@ private fun Said(store: FilesStore) {
     val again: @Composable RowScope.(() -> Unit) -> Unit = { run -> DsButton("Try again", run, small = true, icon = "refresh") }
     when {
         store.project == null -> DsEmpty("No project is open", icon = "folder", body = "Open one to see its files.")
-        store.lost != null || (store.error != null && f == null) -> DsEmpty("This folder could not be read", icon = "alert-circle", body = store.error, actions = { again { store.refresh() } })
+        // A failed load: its red alert stands in the list (FilesList), under the folder above.
+        store.lost != null || (store.error != null && f == null) -> {}
         f == null -> Quiet("Loading…")
         hits?.error != null -> DsEmpty("The search did not work", icon = "alert-circle", body = hits.error, actions = { again { store.runSearch(0) } })
         hits != null && hits.items.isEmpty() -> DsEmpty("Nothing here is called “${hits.q}”", icon = "search", body = if (hits.ignored) "Ignored files are not searched." else null)

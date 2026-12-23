@@ -7,7 +7,7 @@ import mv.obitech.crundi.api.model.Forward
 import mv.obitech.crundi.api.model.LoginSession
 import mv.obitech.crundi.api.model.Service
 import mv.obitech.crundi.api.model.SessionDevice
-import mv.obitech.crundi.api.model.UsageWindow
+import mv.obitech.crundi.ui.theme.DsColors
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -28,16 +28,6 @@ class OperationsLogicTest {
         assertEquals("42.3%", Fmt.pct(42.31))
         assertEquals("130%", Fmt.pct(130.2))
         assertEquals("—", Fmt.pct(null))
-    }
-
-    @Test fun remainingAndElapsed() {
-        assertEquals("2h 14m", remaining(2 * 3_600_000L + 14 * 60_000L))
-        assertEquals("3d 4h", remaining(3 * 86_400_000L + 4 * 3_600_000L))
-        assertEquals("45m", remaining(45 * 60_000L))
-        val w = UsageWindow(40, "2026-10-21T14:00:00.000Z")
-        val reset = w.resetsAtMs
-        assertEquals(0.5f, elapsed(w, FIVE_HOURS, reset - FIVE_HOURS / 2), 0.001f)
-        assertEquals(0f, elapsed(null, FIVE_HOURS, reset), 0f)
     }
 
     @Test fun forwardNamesFromServiceNames() {
@@ -92,6 +82,9 @@ class OperationsLogicTest {
         val r = Ansi.render(s)
         assertEquals("LOG: ok done", r.text)
         assertTrue(r.spanStyles.isNotEmpty())
+        // The web's dk-a-32: --ok; the rest in the line's own colour.
+        assertEquals(DsColors.Ok, r.spanStyles.first().item.color)
+        assertEquals(DsColors.Bad, Ansi.render("x", DsColors.Bad).spanStyles.single().item.color)
     }
 
     @Test fun terminalOutputFoldsIntoLines() {
@@ -105,7 +98,7 @@ class OperationsLogicTest {
     }
 
     @Test fun devicesInWords() {
-        assertEquals("Pixel 7 (Crundi app)", deviceName(LoginSession("a", device = SessionDevice("d", "Pixel 7", "android"))))
+        assertEquals("Pixel 7", deviceName(LoginSession("a", device = SessionDevice("d", "Pixel 7", "android"))))
         assertEquals("Chrome on Windows", deviceName(LoginSession("b", userAgent = "Mozilla/5.0 (Windows NT 10.0) AppleWebKit Chrome/130 Safari/537")))
         assertEquals("Firefox on Linux", deviceName(LoginSession("c", userAgent = "Mozilla/5.0 (X11; Linux x86_64; rv:131.0) Gecko Firefox/131.0")))
     }
@@ -113,5 +106,9 @@ class OperationsLogicTest {
     @Test fun everyNotifyEventIsKnownOnce() {
         assertEquals(NOTIFY_EVENTS.size, NOTIFY_EVENTS.map { it.key }.toSet().size)
         assertTrue(NOTIFY_EVENTS.all { it.default in setOf("always", "away", "never") })
+        // The factory's row stands after the scheduled chat's, and only where the server sends it.
+        val keys = notifyEvents(mapOf("factory" to "never")).map { it.key }
+        assertEquals(keys.indexOf("scheduledChat") + 1, keys.indexOf("factory"))
+        assertEquals(keys - "factory", notifyEvents(mapOf("finished" to "away")).map { it.key })
     }
 }

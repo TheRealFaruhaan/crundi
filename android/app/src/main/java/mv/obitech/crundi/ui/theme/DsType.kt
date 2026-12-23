@@ -16,8 +16,7 @@ import mv.obitech.crundi.R
  * zip's SHA-256 and each file's own are in assets/licenses/Geist-README.txt,
  * beside the licence; the web's copy is described in app/vendor/fonts/README.md.
  * Sizes are the web's px as sp; the body is the phone's 14 / 1.6. Each style
- * is a CSS line box: as high as its line height on every line. It sits
- * beside CrundiType until phase 7.
+ * is a CSS line box: as high as its line height on every line.
  *
  * No uppercase, no italic. 600 is bundled and used by no shared component.
  */
@@ -81,6 +80,10 @@ object DsType {
     val Figures = TextStyle(fontFamily = Mono, fontFeatureSettings = Tabular)
     /** A panel's title on the phone (its header and the compact chat page's): 15 / 22.5, 500. */
     val PhTitlePhone = Label.copy(fontSize = 15.sp, lineHeight = 22.5.sp)
+    /** The title of a full-screen page (an alert, a training): 17 / 23.8. */
+    val PageTitle = Label.copy(fontSize = 17.sp, lineHeight = 23.8.sp)
+    /** A full-screen page's words: 15 / 22.5 in --t2. */
+    val PageText = Body.copy(fontSize = 15.sp, lineHeight = 22.5.sp, color = DsColors.T2)
     /** A row of a bottom sheet: 15 / 24. */
     val SheetRow = TextStyle(fontFamily = Sans, fontSize = 15.sp, lineHeight = 24.sp, fontWeight = FontWeight.Normal, color = DsColors.T1, lineHeightStyle = LineBox, platformStyle = NoFontPadding, textMotion = Linear)
 

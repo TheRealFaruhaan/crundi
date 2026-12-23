@@ -142,3 +142,28 @@ export const FACTORY_CSS = readFileSync(join(here, 'design-system', 'factory.css
  */
 export const GIT_CSS = readFileSync(join(here, 'design-system', 'git.css'), 'utf8').replace(/\r\n/g, '\n');
 export const FILES_CSS = readFileSync(join(here, 'design-system', 'files.css'), 'utf8').replace(/\r\n/g, '\n');
+
+/**
+ * The other tabs' stylesheets (phase 7c, docs/build/redesign-7c.md): one file a tab, src/design-system/<name>.css, each
+ * with its own class prefix, in this order after FILES_CSS. Only the main page carries them.
+ */
+export const TAB_CSS_FILES = Object.freeze([
+  ['notes', 'nt'],
+  ['mindmap', 'mm'],
+  ['media', 'md'],
+  ['schedule', 'sch'],
+  ['services', 'sv'],
+  ['docker', 'dk'],
+  ['homepool', 'hp'],
+  ['workers', 'wk'],
+  ['browsers', 'br'],
+  ['browser-drawer', 'brd'],
+  ['secrets', 'sec'],
+  ['info', 'inf'],
+  ['settings', 'st'],
+  ['inbox', 'ibx'],
+  ['kid', 'kid'],
+  ['around', 'ar'],
+  ['whatsnew', 'wn'],
+].map(([name, prefix]) => Object.freeze({ name, prefix })));
+export const TABS_CSS = TAB_CSS_FILES.map((t) => readFileSync(join(here, 'design-system', t.name + '.css'), 'utf8').replace(/\r\n/g, '\n')).join('\n');

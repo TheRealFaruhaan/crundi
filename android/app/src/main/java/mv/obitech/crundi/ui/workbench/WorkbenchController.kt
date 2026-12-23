@@ -23,7 +23,7 @@ import mv.obitech.crundi.api.model.ServerState
 import mv.obitech.crundi.api.model.Widget
 import mv.obitech.crundi.ui.chats.ChatPlanBus
 import mv.obitech.crundi.ui.chats.TitleBy
-import mv.obitech.crundi.ui.components.errorText
+import mv.obitech.crundi.api.errorText
 import mv.obitech.crundi.ui.operations.Load
 import mv.obitech.crundi.ui.panels.WidgetListStore
 import mv.obitech.crundi.ui.panels.placeOf
@@ -102,6 +102,9 @@ class WorkbenchController(
      */
     private var widgetCells by mutableStateOf<List<WbCell>>(emptyList())
     private var lastState: ServerState? = null
+    /** Signed in as a collaborator (the live state's role): no Factory or Notes panel is offered or kept. */
+    var collaborator by mutableStateOf(false)
+        private set
 
     fun setWidgets(list: List<Widget>) {
         val fresh = list.filter { placeOf(it) == "cell" }.map { widgetCell(it.id, it.title) }
@@ -162,13 +165,15 @@ class WorkbenchController(
         for (p in pending) put(p.key, PaneView.ofPending(p))
     }
 
-    fun ui() = WorkbenchUi(project, tree, panes(), layout, focused, full, fontScales.toMap())
+    fun ui() = WorkbenchUi(project, tree, panes(), layout, focused, full, fontScales.toMap(), collaborator)
 
     /** Follow the live state: the project's panes in their order, then launchers, then panels. */
     fun sync(state: ServerState?) {
         val first = !loaded
-        if (state != null) { loaded = true; lastState = state }
+        if (state != null) { loaded = true; lastState = state; collaborator = state.role == "collaborator" }
         if (project == null || state == null) return
+        // A Factory or Notes panel kept from the owner's visit is not a collaborator's (the web's wbHidden): it goes.
+        if (collaborator && cells.any { it.kind in PaneKind.collabHidden }) cells = cells.filter { it.kind !in PaneKind.collabHidden }
         serverPanes = state.terminals.filter { it.project.equals(project, true) }.sortedBy { it.order }
         val now = System.currentTimeMillis()
         grace.entries.removeAll { now - it.value > 20_000 || serverPanes.any { p -> "t:" + p.id == it.key } }
@@ -186,7 +191,7 @@ class WorkbenchController(
 
     /** Add a panel (the "+" menu, or a slot's launcher into that slot). Kinds that exist once just come into view. */
     fun add(kind: PaneKind, leafId: String? = null) {
-        if (project == null) return
+        if (project == null || (collaborator && kind in PaneKind.collabHidden)) return
         val key: String
         if (kind == PaneKind.Terminal) {
             val p = PendingCell(Mosaic.newId())

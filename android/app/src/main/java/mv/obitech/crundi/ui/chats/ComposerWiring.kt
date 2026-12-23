@@ -1,15 +1,11 @@
 package mv.obitech.crundi.ui.chats
 
-import android.app.DatePickerDialog
-import android.app.TimePickerDialog
 import android.content.Context
 import android.content.SharedPreferences
 import android.net.Uri
-import android.text.format.DateFormat
 import androidx.activity.compose.ManagedActivityResultLauncher
 import java.io.FileNotFoundException
 import java.time.Instant
-import java.util.Calendar
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -25,8 +21,8 @@ import mv.obitech.crundi.api.model.ChatSuggestion
 import mv.obitech.crundi.api.model.Pane
 import mv.obitech.crundi.api.model.PendingInjection
 import mv.obitech.crundi.api.model.SendResult
-import mv.obitech.crundi.ui.components.errorOrUnsupported
-import mv.obitech.crundi.ui.components.errorText
+import mv.obitech.crundi.api.errorOrUnsupported
+import mv.obitech.crundi.api.errorText
 
 /**
  * The composer's half of a chat's actions: the box, Send and Stop, uploads
@@ -261,27 +257,18 @@ internal class ComposerWiring(
     override fun sendLater(choice: SendLaterChoice) {
         val text = ui.draft.trim()
         if (text.isEmpty()) return
-        // Taken now: another edit may begin before a picked time comes back.
         val replaced = ui.composer.editing
         when (choice) {
-            SendLaterChoice.Pick -> pickTime { at -> scheduleNow(text, "time", at, replaced) }
+            SendLaterChoice.Pick -> composerMenu(ComposerMenu.SendLaterPick)
             SendLaterChoice.TurnEnd -> scheduleNow(text, "turn-end", null, replaced)
             SendLaterChoice.LimitReset -> scheduleNow(text, "limit-reset", null, replaced)
             else -> scheduleNow(text, "time", SendLater.at(choice, System.currentTimeMillis()), replaced)
         }
     }
 
-    /** The date, then the time (the phone's own pickers), from half an hour ahead. */
-    private fun pickTime(onPicked: (Long) -> Unit) {
-        val cal = Calendar.getInstance().apply { timeInMillis = System.currentTimeMillis() + 30 * 60_000L }
-        DatePickerDialog(ctx, { _, y, m, day ->
-            TimePickerDialog(ctx, { _, h, min ->
-                val at = Calendar.getInstance().apply { set(y, m, day, h, min, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis
-                if (at <= System.currentTimeMillis()) ui = ui.copy(error = "Pick a time that has not passed yet.") else onPicked(at)
-            }, cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE), DateFormat.is24HourFormat(ctx)).show()
-        }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).apply {
-            datePicker.minDate = System.currentTimeMillis() - 60_000
-        }.show()
+    override fun sendLaterAt(at: Long) {
+        val text = ui.draft.trim()
+        if (text.isNotEmpty()) scheduleNow(text, "time", at, ui.composer.editing)
     }
 
     /** Schedules [text] for this chat; the box it came from is cleared, and an edited message's old copy cancelled. */

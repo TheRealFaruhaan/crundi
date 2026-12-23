@@ -61,7 +61,7 @@ fun PaneBody(v: PaneView, wb: WorkbenchController) {
                 TerminalLauncher(
                     { wb.pick(v.key, it) }, busy = wb.launching[v.key] == true, error = wb.launchErrors[v.key],
                     places = wb.chatPlaces, where = wb.chatWhere[v.key].orEmpty(), onWhere = { wb.chooseWhere(v.key, it) },
-                    last = wb.lastMode,
+                    last = wb.lastMode, collaborator = wb.collaborator,
                 )
             } // Lead
             PaneKind.Files -> FilesRoute()                                                  // ui.workspace

@@ -1,5 +1,9 @@
 package mv.obitech.crundi.ui.chats
 
+import mv.obitech.crundi.ui.ds.DsIconButton
+import mv.obitech.crundi.ui.theme.DsColors
+import mv.obitech.crundi.ui.theme.DsDimens
+import mv.obitech.crundi.ui.theme.DsType
 import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaExtractor
@@ -15,7 +19,9 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -36,7 +42,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -57,12 +62,8 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import mv.obitech.crundi.api.model.ChatMedia
-import mv.obitech.crundi.ui.components.CrundiIconButton
 import mv.obitech.crundi.ui.icons.CrundiIcon
 import mv.obitech.crundi.ui.shell.LocalAppServices
-import mv.obitech.crundi.ui.theme.CrundiColors
-import mv.obitech.crundi.ui.theme.CrundiType
-import mv.obitech.crundi.ui.theme.Dimens
 import kotlin.coroutines.coroutineContext
 import kotlin.math.abs
 import kotlin.math.max
@@ -99,6 +100,8 @@ fun AudioCard(m: ChatMedia, onDownload: () -> Unit) {
     var playing by remember { mutableStateOf(false) }
     var buffering by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
+    // Muted (the web's Mute under Download, there while it plays or is muted).
+    var muted by remember { mutableStateOf(false) }
     var positionMs by remember { mutableStateOf(0L) }
     var durationMs by remember { mutableStateOf((m.durationSec * 1000).toLong()) }
     // While the finger is on the waveform: where it is (0..1). The player
@@ -143,11 +146,10 @@ fun AudioCard(m: ChatMedia, onDownload: () -> Unit) {
     // The real waveform: right away for a small file, else once it is played
     // (decoding means downloading, which a long recording should not do on a scroll).
     val decodeNow = m.size in 1..(8L shl 20) || player != null
-    var decoding by remember(path) { mutableStateOf(false) }
+    // The stand-in bars stay still while the real ones are worked out (ruling 35: nothing sweeps over them).
     LaunchedEffect(path, decodeNow) {
         if (!decodeNow || inspection || Waveforms.cached(path) != null || Waveforms.failed(path)) return@LaunchedEffect
-        decoding = true
-        try { Waveforms.decode(path, transport.baseUrl + path, transport.streamHeaders())?.let { peaks = it } } finally { decoding = false }
+        Waveforms.decode(path, transport.baseUrl + path, transport.streamHeaders())?.let { peaks = it }
     }
 
     fun seekTo(f: Float) {
@@ -161,12 +163,12 @@ fun AudioCard(m: ChatMedia, onDownload: () -> Unit) {
     val title = m.caption.ifEmpty { m.filename.ifEmpty { "Audio" } }
 
     Row(
-        Modifier.widthIn(max = 440.dp).fillMaxWidth().clip(Dimens.ShapeSm).background(CrundiColors.BgCard)
-            .border(Dimens.Hairline, CrundiColors.Border, Dimens.ShapeSm).padding(start = 10.dp, end = 4.dp, top = 9.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+        Modifier.widthIn(max = AudioMaxW).fillMaxWidth().height(IntrinsicSize.Min).clip(DsDimens.ShapeCard).background(DsColors.Bg2)
+            .border(DsDimens.Hairline, DsColors.Line, DsDimens.ShapeCard).padding(start = DsDimens.S3, end = DsDimens.S1, top = DsDimens.S2, bottom = DsDimens.S2),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S3),
     ) {
         Box(
-            Modifier.size(42.dp).clip(CircleShape).background(if (failed) CrundiColors.BgTertiary else CrundiColors.Accent)
+            Modifier.size(DsDimens.Touch).clip(CircleShape).background(if (failed) DsColors.Bg3 else DsColors.T1)
                 .clickable(enabled = !failed, onClickLabel = if (playing) "Pause" else "Play") {
                     val p = ensurePlayer()
                     if (p.isPlaying) p.pause() else p.play()
@@ -174,36 +176,42 @@ fun AudioCard(m: ChatMedia, onDownload: () -> Unit) {
             contentAlignment = Alignment.Center,
         ) {
             when {
-                buffering && player?.playWhenReady == true -> Spinner(20.dp)
-                playing -> CrundiIcon("pause", size = 18.dp, tint = Color.White)
+                buffering && player?.playWhenReady == true -> Spinner(DsDimens.IconLg)
+                playing -> CrundiIcon("pause", size = DsDimens.IconSheet, tint = DsColors.Bg0)
                 // The triangle's weight sits left of its box; nudged so it looks centred.
-                else -> CrundiIcon("play", size = 18.dp, tint = if (failed) CrundiColors.TextMuted else Color.White, modifier = Modifier.padding(start = 2.dp))
+                else -> CrundiIcon("play", size = DsDimens.IconSheet, tint = if (failed) DsColors.T3 else DsColors.Bg0, modifier = Modifier.padding(start = DsDimens.S05))
             }
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, style = ChatType.Small.copy(color = CrundiColors.TextPrimary), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(DsDimens.S1)) {
+            Text(title, style = DsType.Label, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Waveform(
                 peaks, progress,
                 onScrub = { scrub = it },
                 onSeek = { f -> scrub = null; seekTo(f) },
-                // The sweep runs over the stand-in bars while the real ones are worked out.
-                modifier = Modifier.fillMaxWidth().height(34.dp).then(if (decoding) Modifier.shimmer() else Modifier),
+                modifier = Modifier.fillMaxWidth().height(WaveH),
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val shown = scrub?.let { (durationMs * it).toLong() } ?: positionMs
-                Text(clock(shown), style = CrundiType.Meta.copy(color = if (playing || shown > 0) CrundiColors.AccentHover else CrundiColors.TextMuted))
+                Text(clock(shown), style = DsType.Meta.merge(DsType.Figures).copy(color = if (playing || shown > 0) DsColors.T2 else DsColors.T3))
                 Box(Modifier.weight(1f))
                 if (failed) Text(
-                    "Could not load · retry", style = CrundiType.Meta.copy(color = CrundiColors.Red),
+                    "Could not load · retry", style = DsType.Meta.copy(color = DsColors.Bad),
                     modifier = Modifier.clickable(onClickLabel = "Try again") {
                         failed = false
                         player?.let { it.prepare(); it.play() }
                     },
                 )
-                else Text(if (durationMs > 0) clock(durationMs) else "--:--", style = CrundiType.Meta.copy(color = CrundiColors.TextMuted))
+                else Text(if (durationMs > 0) clock(durationMs) else "--:--", style = DsType.Meta.merge(DsType.Figures))
             }
         }
-        CrundiIconButton("download", onDownload, contentDescription = "Download", size = 16.dp, tint = CrundiColors.TextSecondary, modifier = Modifier.align(Alignment.Top))
+        // Download at the top and Mute under it while it plays or is muted, as the web's: it takes no room of its own.
+        Column(Modifier.fillMaxHeight(), verticalArrangement = Arrangement.SpaceBetween) {
+            DsIconButton("download", "Download", onDownload)
+            if (playing || muted) DsIconButton(if (muted) "volume-x" else "volume-2", if (muted) "Unmute" else "Mute", {
+                muted = !muted
+                player?.volume = if (muted) 0f else 1f
+            })
+        }
     }
 }
 
@@ -213,7 +221,7 @@ private fun clock(ms: Long): String {
 }
 
 /**
- * The bars: the played part in the accent colour, the rest muted. A tap seeks
+ * The bars: the played part in --t2, the rest in --line-2 (ruling 35, the web's too). A tap seeks
  * there; a drag shows where it will land and seeks when the finger lifts.
  */
 @Composable
@@ -245,7 +253,7 @@ private fun Waveform(peaks: FloatArray, progress: Float, onScrub: (Float) -> Uni
             val x = i * step + (step - barW) / 2
             val played = (i + 0.5f) / n <= progress
             drawRoundRect(
-                if (played) CrundiColors.Accent else CrundiColors.Border,
+                if (played) DsColors.T2 else DsColors.Line2,
                 topLeft = Offset(x, mid - h / 2), size = Size(barW, h), cornerRadius = CornerRadius(barW / 2),
             )
         }
@@ -286,7 +294,8 @@ private object Waveforms {
     suspend fun decode(path: String, url: String, headers: Map<String, String>): FloatArray? = gate.withPermit {
         cached(path)?.let { return@withPermit it }
         withContext(Dispatchers.IO) {
-            val peaks = runCatching { decodePeaks(url, headers) }.getOrNull()
+            // A card scrolled away mid-decode is not a bad file: it is tried again when it comes back (F37, nit 9).
+            val peaks = try { decodePeaks(url, headers) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
             if (peaks == null) bad += path else cache.put(path, peaks)
             peaks
         }
@@ -352,3 +361,9 @@ private object Waveforms {
         }
     }
 }
+
+// ─── Its own sizes ───
+
+private val AudioMaxW = 440.dp
+/** The wave form. */
+private val WaveH = 34.dp

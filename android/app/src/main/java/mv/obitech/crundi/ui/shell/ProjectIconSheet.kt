@@ -59,7 +59,8 @@ import mv.obitech.crundi.api.ApiException
 import mv.obitech.crundi.api.IconResult
 import mv.obitech.crundi.api.ProjectIconsUnsupported
 import mv.obitech.crundi.api.rememberServerImage
-import mv.obitech.crundi.ui.components.errorText
+import mv.obitech.crundi.api.errorText
+import mv.obitech.crundi.ui.ds.DsFoot
 import mv.obitech.crundi.ui.ds.DsBottomSheet
 import mv.obitech.crundi.ui.ds.DsButton
 import mv.obitech.crundi.ui.ds.DsButtonVariant
@@ -72,6 +73,7 @@ import mv.obitech.crundi.ui.ds.dsCropBitmap
 import mv.obitech.crundi.ui.ds.dsFloatShadow
 import mv.obitech.crundi.ui.ds.dsPhone
 import mv.obitech.crundi.ui.ds.dsProjectLetters
+import mv.obitech.crundi.ui.operations.SheetTitle
 import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.theme.DsDimens
 import mv.obitech.crundi.ui.theme.DsTheme
@@ -155,7 +157,7 @@ fun ProjectIconSheet(project: ProjectSummary, supported: Boolean, onDismiss: () 
     val title = iconSheetTitle(project)
     DsTheme {
         if (dsPhone()) {
-            DsBottomSheet(onDismiss, title = title) { ProjectIconBody(project, supported, model, picture, actions, phone = true) }
+            DsBottomSheet(onDismiss, Modifier.semantics { paneTitle = title }) { SheetTitle(title); ProjectIconBody(project, supported, model, picture, actions, phone = true) }
         } else {
             Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
                 DsTheme {
@@ -312,13 +314,7 @@ internal fun ProjectIconDialog(title: String, modifier: Modifier = Modifier, con
             .semantics { paneTitle = title }
             .padding(start = DsDimens.S2, end = DsDimens.S2, top = DsDimens.S2, bottom = DsDimens.S4),
     ) {
-        Text(
-            title,
-            style = DsType.Control.copy(color = DsColors.T2),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = DsDimens.SheetRowPadH, end = DsDimens.SheetRowPadH, top = DsDimens.S1, bottom = DsDimens.S2).semantics { heading() },
-        )
+        SheetTitle(title)
         content()
     }
 }
@@ -393,9 +389,7 @@ internal fun ProjectIconBody(
 /** Done at the foot, on the right (the web's shl-icon__foot, F281): a way out that can be seen, on the phone and the tablet. */
 @Composable
 private fun Foot(done: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(start = DsDimens.S3, end = DsDimens.S3, top = DsDimens.S2), horizontalArrangement = Arrangement.End) {
-        DsButton("Done", done, variant = DsButtonVariant.Ghost)
-    }
+    DsFoot(modifier = Modifier.padding(start = DsDimens.S3, end = DsDimens.S3, top = DsDimens.S1)) { DsButton("Done", done, it) }
 }
 
 /** The crop step's title (beside the set's `crop` icon). */

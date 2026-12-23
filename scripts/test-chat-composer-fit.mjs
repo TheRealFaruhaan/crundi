@@ -48,7 +48,7 @@ ok(/function whenHtml\(it\)[\s\S]{0,200}'<span class="ds-mono">' \+ t \+ '<\/spa
 
 // F18, F19, F20.
 ok(/\.cc-recbox \.ds-rec__words\{flex:0 1 auto\}/.test(css) && /\.cc-recbox \.cc-rec__x\{margin-left:auto\}/.test(css), 'the recorder\'s words follow the bars, cut from their start');
-ok(/\.cc-pick__d::-webkit-calendar-picker-indicator\{display:none\}/.test(css) && /showPicker\(\)/.test(C) && /cc-pick__t" type="text" inputmode="numeric"/.test(C) && /HH:MM, 24-hour/.test(C), 'Pick a date and time: one icon a field, a 24-hour time');
+ok(!/type="(date|time|datetime-local)"/.test(C) && !/cc-pick/.test(css + C) && /kind: 'datetime', name: 'at'/.test(C), 'Pick a date and time: the shared picker, never the browser\'s');
 ok(/var fail = function \(err\) \{ uploadGone\(id\); showAlert/.test(C), 'a failed upload\'s progress row goes when the alert comes');
 
 // F45, F47 (the web's half), F53, F23, F4, F26, F11.

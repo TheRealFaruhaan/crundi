@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,14 +25,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -41,6 +42,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.roundToInt
 import mv.obitech.crundi.api.AccountUsage
 import mv.obitech.crundi.api.VoiceSettings
 import mv.obitech.crundi.api.model.Usage
@@ -48,6 +50,7 @@ import mv.obitech.crundi.api.model.UsagePoint
 import mv.obitech.crundi.api.model.UsageWindow
 import mv.obitech.crundi.ui.ds.DsBottomSheet
 import mv.obitech.crundi.ui.ds.DsButton
+import mv.obitech.crundi.ui.ds.DsFoot
 import mv.obitech.crundi.ui.ds.DsMeterData
 import mv.obitech.crundi.ui.ds.DsMeterKind
 import mv.obitech.crundi.ui.ds.DsPacingMeter
@@ -56,8 +59,6 @@ import mv.obitech.crundi.ui.ds.Pacing
 import mv.obitech.crundi.ui.ds.dsFloatShadow
 import mv.obitech.crundi.ui.ds.dsPhone
 import mv.obitech.crundi.ui.shell.LocalAppServices
-import mv.obitech.crundi.ui.theme.CrundiColors
-import mv.obitech.crundi.ui.theme.Dimens
 import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.theme.DsDimens
 import mv.obitech.crundi.ui.theme.DsTheme
@@ -88,38 +89,6 @@ class UsageEvents(
     val onRefresh: () -> Unit = {},
     val onBack: () -> Unit = {},
 )
-
-/** The share of a window gone by at [now]: 0 at its start, 1 at its reset. */
-fun elapsed(w: UsageWindow?, windowMs: Long, now: Long): Float {
-    val reset = w?.resetsAtMs ?: 0L
-    if (reset <= 0) return 0f
-    return ((now - (reset - windowMs)).toFloat() / windowMs).coerceIn(0f, 1f)
-}
-
-/** "2d 4h", "3h 12m", "45m": the desktop's fmtRemaining. */
-fun remaining(ms: Long): String {
-    if (ms <= 0) return "—"
-    val m = ms / 60_000
-    val d = m / 1440; val h = (m % 1440) / 60; val mm = m % 60
-    return when { d > 0 -> "${d}d ${h}h"; h > 0 -> "${h}h ${mm}m"; else -> "${mm}m" }
-}
-
-/** A share used over a thin bar of the time gone, red where it runs ahead (Cru's Settings, its spending). */
-@Composable
-fun PaceBar(used: Float, time: Float, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Canvas(Modifier.fillMaxWidth().height(12.dp).clip(Dimens.ShapeSm)) {
-            drawRect(CrundiColors.BgTertiary)
-            drawRect(CrundiColors.Accent, size = size.copy(width = size.width * used.coerceIn(0f, 1f)))
-            if (used > time) {
-                val gap = ((used - time) / 0.25f).coerceIn(0f, 1f)
-                val c = lerp(CrundiColors.Accent, CrundiColors.Red, gap)
-                drawRect(c, topLeft = Offset(size.width * time, 0f), size = size.copy(width = size.width * (used - time).coerceAtMost(1f - time)))
-            }
-        }
-        Meter(time, color = CrundiColors.TextMuted.copy(alpha = 0.6f), height = 4.dp)
-    }
-}
 
 /** The plan the server reports ("max", "pro"), in words: "Max plan"; null when it sends none. */
 internal fun usagePlanWords(type: String?): String? =
@@ -161,7 +130,8 @@ fun UsageSheetRoute(onDismiss: () -> Unit) {
 @Composable
 fun UsageSheet(state: UsageState, events: UsageEvents, onDismiss: () -> Unit, phone: Boolean = dsPhone()) {
     DsTheme {
-        if (phone) DsBottomSheet(onDismiss = onDismiss, title = "Usage") {
+        if (phone) DsBottomSheet(onDismiss = onDismiss, modifier = Modifier.semantics { paneTitle = "Usage" }) {
+            SheetTitle("Usage")
             UsageSheetBody(state, events, Modifier.padding(start = DsDimens.S3, end = DsDimens.S3, bottom = DsDimens.S3), wrap = true)
         }
         else Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -178,14 +148,19 @@ fun UsageSheet(state: UsageState, events: UsageEvents, onDismiss: () -> Unit, ph
                         Text("Usage", style = DsType.DialogTitle, modifier = Modifier.padding(bottom = DsDimens.S3).semantics { heading() })
                         UsageSheetBody(state, events)
                     }
-                    Row(Modifier.fillMaxWidth().padding(top = DsDimens.S4), horizontalArrangement = Arrangement.End) {
-                        DsButton("Close", onDismiss)
-                    }
+                    DsFoot(phone = false, Modifier.padding(top = DsDimens.S3)) { DsButton("Close", onDismiss, it) }
                 }
             }
         }
     }
 }
+
+/** The title of a sheet that is a window of its own, not a menu or a question (Usage, a project's icon): 15 / 500 in --t1, as the tablet's dialog has it, in line with the rows. */
+@Composable
+internal fun SheetTitle(text: String) = Text(
+    text, style = DsType.DialogTitle,
+    modifier = Modifier.fillMaxWidth().padding(start = DsDimens.SheetRowPadH, end = DsDimens.SheetRowPadH, top = DsDimens.S1, bottom = DsDimens.S2).semantics { heading() },
+)
 
 /**
  * The meters sheet's content, in the web's order (#shl-usage-body): the two meters in full, the history (its
@@ -199,7 +174,7 @@ fun UsageSheetBody(state: UsageState, events: UsageEvents, modifier: Modifier = 
         Column(Modifier.padding(bottom = DsDimens.S4), verticalArrangement = Arrangement.spacedBy(DsDimens.S3)) {
             when (val l = state.usage) {
                 Load.Loading -> Text("Claude usage: loading…", style = DsType.Control.copy(color = DsColors.T3))
-                // Failed: why, and Retry (F344, as the old usage page's ErrorState had): it reloads all of the sheet.
+                // Failed: why, and Retry (F344): it reloads all of the sheet.
                 is Load.Failed -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
                     Text("Usage unavailable: " + l.message, style = DsType.Control.copy(color = DsColors.T3), modifier = Modifier.weight(1f))
                     DsButton("Retry", events.onRefresh, small = true, icon = "refresh")
@@ -208,7 +183,7 @@ fun UsageSheetBody(state: UsageState, events: UsageEvents, modifier: Modifier = 
                     if (u == null) Text("Usage unavailable: usage is the owner's account, and this sign-in does not see it.", style = DsType.Control.copy(color = DsColors.T3))
                     else {
                         MeterRow("5 hours", DsMeterKind.FiveHours, u.fiveHour, state.now, wrap = wrap)
-                        MeterRow("Week", DsMeterKind.Week, u.week, state.now, updated = Fmt.iso(u.fetchedAt), stale = !u.ok, error = u.error, wrap = wrap)
+                        MeterRow("Week", DsMeterKind.Week, u.week, state.now, usageAge(Fmt.iso(u.fetchedAt), !u.ok, u.error, state.now), wrap)
                         // The account's plan, as the old usage page's subtitle and the web's old badge said it (F344).
                         usagePlanWords(u.subscriptionType)?.let { Text(it, style = DsType.Meta) }
                     }
@@ -217,8 +192,8 @@ fun UsageSheetBody(state: UsageState, events: UsageEvents, modifier: Modifier = 
         UsageHistory(state, events)
         if (u != null && (u.weekOpus != null || u.weekSonnet != null)) {
             Column(Modifier.padding(top = DsDimens.S4), verticalArrangement = Arrangement.spacedBy(DsDimens.S3)) {
-                u.weekOpus?.let { MeterRow("Week, Opus", DsMeterKind.Week, it, state.now, span = "the week", wrap = wrap) }
-                u.weekSonnet?.let { MeterRow("Week, Sonnet", DsMeterKind.Week, it, state.now, span = "the week", wrap = wrap) }
+                u.weekOpus?.let { MeterRow("Week, Opus", DsMeterKind.Week, it, state.now, wrap = wrap) }
+                u.weekSonnet?.let { MeterRow("Week, Sonnet", DsMeterKind.Week, it, state.now, wrap = wrap) }
             }
         }
         state.api?.let { SheetSpend(it, state.account) }
@@ -226,28 +201,41 @@ fun UsageSheetBody(state: UsageState, events: UsageEvents, modifier: Modifier = 
 }
 
 /**
- * One meter in full, as the web's .shl-um: the ds-meter itself (label 12 --t3, track, percent, pace word, then
- * the reset, "13 under 4h 11m"); under it the sentence (2.7) in 12 --t2, and "Resets in 3d 10h, Sat 14:00" in
- * 12 --t3, its figures in mono (resetLine). A window the server did not send is an empty track and "not known yet".
+ * One meter in full, as the web's .shl-um, each fact once: the ds-meter has what is used and the pace; under it, in
+ * 12 --t2, the window's share gone and its end (goneLine), "Not known yet" for a window the server did not send; then,
+ * under the last meter, [age]: how old the sample is and why it is the last known one, in 12 --t3.
  */
 @Composable
-private fun MeterRow(
-    name: String, kind: DsMeterKind, w: UsageWindow?, now: Long,
-    updated: Long = 0L, stale: Boolean = false, error: String? = null, span: String? = null, wrap: Boolean = false,
-) {
+private fun MeterRow(name: String, kind: DsMeterKind, w: UsageWindow?, now: Long, age: String = "", wrap: Boolean = false) {
     val model = if (w == null) PaceModel.Empty else Pacing.pace(w.utilization.toDouble(), w.resetsAtMs, kind.windowMs, now)
-    val left = if (w == null) "" else Pacing.remaining(w.resetsAtMs, now)
     Column(verticalArrangement = Arrangement.spacedBy(DsDimens.S1)) {
-        DsPacingMeter(DsMeterData(kind, model), label = name, reset = true, remaining = left, empty = w == null, wrap = wrap)
-        val sentence = if (w == null) "$name: not known yet" else Pacing.sentence(name, model, now, updatedAt = updated, stale = stale, error = error, span = span)
-        Text(sentence, style = DsType.Meta.copy(color = DsColors.T2))
-        if (w != null && model.known) Text(resetLine(left, w.resetsAtMs), style = DsType.Meta)
+        Box(Modifier.semantics { contentDescription = meterSaid(name, if (w == null) null else model) }) {
+            DsPacingMeter(DsMeterData(kind, model), label = name, reset = false, empty = w == null, wrap = wrap)
+        }
+        Column {
+            Text(if (w == null) AnnotatedString("Not known yet") else goneLine(model, kind, now), style = DsType.Meta.copy(color = DsColors.T2))
+            if (age.isNotEmpty()) Text(age, style = DsType.Meta)
+        }
     }
 }
 
-/** "Jan 1" for a billing day ("2027-01-01"), as the web writes it; what was sent when it is not a date. */
+/** A meter for a screen reader, the web's meterLabel: "week 70%, 19 ahead of pace"; "5 hours unknown" without a sample. */
+internal fun meterSaid(name: String, m: PaceModel?): String {
+    val who = name.replaceFirstChar { it.lowercase(Locale.ROOT) }
+    if (m == null) return "$who unknown"
+    val word = m.word
+    return "$who ${m.percent}" + when { word == null -> ""; m.ahead -> ", $word of pace"; word == "on pace" -> ", on pace"; else -> ", $word pace" }
+}
+
+/** How old the sample is and, when it is the last known one, why: the web's paceAge. "" when neither is known. */
+internal fun usageAge(fetchedAt: Long, stale: Boolean, error: String?, now: Long): String = listOfNotNull(
+    if (fetchedAt > 0) "Updated " + Pacing.ago(fetchedAt, now) else null,
+    if (stale) "Last known: the live refresh failed" + (Pacing.refreshReason(error)?.let { ", $it" } ?: "") else null,
+).joinToString(". ")
+
+/** "1 Jan" for a billing day ("2027-01-01"), as the web writes it; what was sent when it is not a date. */
 fun spendDay(iso: String): String =
-    runCatching { LocalDate.parse(iso.take(10)).format(DateTimeFormatter.ofPattern("MMM d", Locale.UK)) }.getOrDefault(iso)
+    runCatching { LocalDate.parse(iso.take(10)).format(DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)) }.getOrDefault(iso)
 
 /**
  * The voice assistant's spend in the sheet, as the web's #uc-api and #uc-dg: Claude and Deepgram bill apart, so
@@ -309,18 +297,20 @@ internal fun resetDay(ms: Long, zone: ZoneId = ZoneId.systemDefault()): String =
     DateTimeFormatter.ofPattern("EEE HH:mm", Locale.US).format(Instant.ofEpochMilli(ms).atZone(zone))
 
 /**
- * The meter's reset line, the same on both clients (F162, the design system's answer 30): "Resets in 4h 8m, Sat
- * 14:00", or "Resets in under a minute, Sat 14:00". The words are in the sans face; the figures alone (what is
- * left, [left] from Pacing.remaining, and the time) are in mono with tabular figures.
+ * "72% of the window gone. Resets in 1h 23m, Wed 15:59", its figures in mono; the seven days are "of the week gone".
+ * A reset that has passed, or is not known, is said in its place.
  */
-internal fun resetLine(left: String, resetsAt: Long, zone: ZoneId = ZoneId.systemDefault()): AnnotatedString {
-    val day = resetDay(resetsAt, zone)
-    val mono = DsType.Figures.toSpanStyle()
+internal fun goneLine(m: PaceModel, kind: DsMeterKind, now: Long, zone: ZoneId = ZoneId.systemDefault()): AnnotatedString {
+    if (m.past) return AnnotatedString("It has reset since this sample")
+    if (!m.known) return AnnotatedString("When it resets is not known")
+    val left = Pacing.remaining(m.resetsAt, now)
+    val day = resetDay(m.resetsAt, zone)
     return buildAnnotatedString {
-        append("Resets in ")
-        if (left == "<1m") append("under a minute") else { pushStyle(mono); append(left); pop() }
-        append(", ")
-        append(day.substringBefore(' ') + " ")
-        pushStyle(mono); append(day.substringAfter(' ')); pop()
+        fun mono(t: String) = withStyle(DsType.Figures.toSpanStyle()) { append(t) }
+        mono("${m.gone.roundToInt()}%")
+        append(if (kind == DsMeterKind.Week) " of the week gone. Resets in " else " of the window gone. Resets in ")
+        if (left == "<1m") append("under a minute") else mono(left)
+        append(", " + day.substringBefore(' ') + " ")
+        mono(day.substringAfter(' '))
     }
 }

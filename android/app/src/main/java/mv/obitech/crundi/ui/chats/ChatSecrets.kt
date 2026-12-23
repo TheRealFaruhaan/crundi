@@ -24,9 +24,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,9 +39,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.mapNotNull
@@ -55,15 +50,7 @@ import mv.obitech.crundi.api.CrundiClient
 import mv.obitech.crundi.api.model.ChatSecretGrant
 import mv.obitech.crundi.api.model.Secret
 import mv.obitech.crundi.api.str
-import mv.obitech.crundi.ui.components.ButtonKind
-import mv.obitech.crundi.ui.components.CrundiButton
-import mv.obitech.crundi.ui.components.CrundiTextField
-import mv.obitech.crundi.ui.components.DialogCard
-import mv.obitech.crundi.ui.components.errorOrUnsupported
-import mv.obitech.crundi.ui.operations.CheckRow
-import mv.obitech.crundi.ui.theme.CrundiColors
-import mv.obitech.crundi.ui.theme.CrundiType
-import mv.obitech.crundi.ui.theme.Dimens
+import mv.obitech.crundi.api.errorOrUnsupported
 
 /**
  * Secrets pre-authorised for ONE chat, as the web's (app/vendor/crundi-chat-secrets.js):
@@ -80,7 +67,7 @@ object ChatSecretPreauth {
 
     const val TITLE = "Secrets for this chat"
     const val HINT = "A pre-authorised secret lets this chat run commands with it without asking for the PIN or passphrase. Only to run: its value is never shown, and Claude reading a value still asks you every time. They are kept in the server's memory only, for this chat only."
-    const val ALLOW_HINT = "This chat may then run commands with this secret without asking, until then. Its value is never shown."
+    const val ALLOW_HINT = "It may then run commands with this secret without asking. The value is never shown."
 
     /** Grants the clock has not passed. */
     fun active(grants: List<ChatSecretGrant>, now: Long): List<ChatSecretGrant> = grants.filter { g -> g.expiresAt == null || (parse(g.expiresAt) ?: Long.MAX_VALUE) > now }
@@ -205,20 +192,21 @@ internal fun ColumnScope.ChatSecretsBody(
             list == null -> Text("Loading the secrets…", style = DsType.Desc, modifier = Modifier.padding(DsDimens.S2))
             list.isEmpty() -> Text("There are no secrets yet. Add them under Secrets.", style = DsType.Desc, modifier = Modifier.padding(DsDimens.S2))
             else -> for (s in list) {
-                DsSheetRow(null, s.name, { a.onToggle(s.id) }, ticked = s.id in f.chosen, mono = true, padH = DsDimens.S2)
+                DsSheetRow(null, s.name, { a.onToggle(s.id) }, ticked = s.id in f.chosen, monoTitle = true, padH = DsDimens.S2)
                 if (s.id in f.chosen) Row(
                     Modifier.fillMaxWidth().padding(start = DsDimens.S2, end = DsDimens.S2, bottom = DsDimens.S1),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2),
                 ) {
-                    PinBox(f.pins[s.id].orEmpty(), { a.onPin(s.id, it) }, bad = f.bad == s.id, label = "PIN for ${s.name}", lock = s.lock)
-                    if (mv.obitech.crundi.PinButtons.fingerprint(savedPin(s.id), f.pins[s.id].orEmpty())) mv.obitech.crundi.ui.operations.FingerprintButton({ onFingerprint(s.id) }, enabled = !f.busy)
+                    PinBox(f.pins[s.id].orEmpty(), { a.onPin(s.id, it) }, Modifier.weight(1f), bad = f.bad == s.id, lock = s.lock)
+                    if (mv.obitech.crundi.PinButtons.fingerprint(savedPin(s.id), f.pins[s.id].orEmpty())) DsIconButton("fingerprint", "Use your fingerprint", { onFingerprint(s.id) }, Modifier.testTag("pin-fingerprint"), enabled = !f.busy)
                 }
             }
         }
     }
     Text("For how long", style = DsType.Meta.copy(color = DsColors.T2), modifier = Modifier.padding(start = DsDimens.S2, end = DsDimens.S2, top = DsDimens.S2, bottom = DsDimens.S1))
     val presets = ChatSecretGrant.PRESETS
-    DsSegmented(presets.map { it.second }, presets.indexOfFirst { it.first == f.duration }.coerceAtLeast(0), { a.onDuration(presets[it].first) }, Modifier.padding(horizontal = DsDimens.S2))
+    // The last one short, as the web's: whole it is cut on a phone.
+    DsSegmented(presets.map { (key, words) -> if (key == "chat") "Until it ends" else words.replace(" minutes", " min") }, presets.indexOfFirst { it.first == f.duration }.coerceAtLeast(0), { a.onDuration(presets[it].first) }, Modifier.padding(horizontal = DsDimens.S2))
     f.error?.let { Text(it, style = DsType.Meta.copy(color = DsColors.Bad), modifier = Modifier.padding(start = DsDimens.S2, end = DsDimens.S2, top = DsDimens.S2)) }
     Row(Modifier.fillMaxWidth().padding(DsDimens.S2), horizontalArrangement = Arrangement.spacedBy(DsDimens.S2, Alignment.End)) {
         DsButton("Cancel", a.onCancelAdd, small = true, variant = DsButtonVariant.Ghost)
@@ -261,12 +249,11 @@ fun ChatSecretsPopover(
 }
 
 @Composable
-internal fun PinBox(value: String, onValue: (String) -> Unit, bad: Boolean = false, label: String = "PIN", lock: String = "pin") {
-    val pass = mv.obitech.crundi.ui.operations.SecretLocks.passphrase(lock)
-    Column(Modifier.width(if (pass) 150.dp else 118.dp)) {
-        // A 6-digit PIN as always, or a passphrase ('secret-passphrase').
-        mv.obitech.crundi.ui.operations.LockField(value, onValue, lock)
-        if (bad) Text(mv.obitech.crundi.ui.operations.SecretLocks.wrongText(lock), style = CrundiType.Meta.copy(color = CrundiColors.Red))
+internal fun PinBox(value: String, onValue: (String) -> Unit, modifier: Modifier = Modifier, bad: Boolean = false, lock: String = "pin") {
+    Column(modifier) {
+        // A 6-digit PIN as always, or a passphrase ('secret-passphrase'), as wide as its secret's row.
+        mv.obitech.crundi.ui.operations.LockField(value, onValue, lock, Modifier.fillMaxWidth(), error = if (bad) mv.obitech.crundi.ui.operations.SecretLocks.wrongText(lock) else null)
+        if (bad) Text(mv.obitech.crundi.ui.operations.SecretLocks.wrongText(lock), style = DsType.Meta.copy(color = DsColors.Bad))
     }
 }
 

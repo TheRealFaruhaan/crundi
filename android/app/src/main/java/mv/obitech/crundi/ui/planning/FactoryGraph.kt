@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -83,11 +82,6 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.longOrNull
 import mv.obitech.crundi.api.model.Factory
 import mv.obitech.crundi.api.model.FactoryEdge
 import mv.obitech.crundi.api.model.FactoryNode
@@ -102,7 +96,6 @@ import mv.obitech.crundi.ui.ds.DsDotKind
 import mv.obitech.crundi.ui.ds.DsIcon
 import mv.obitech.crundi.ui.ds.DsIconButton
 import mv.obitech.crundi.ui.ds.DsPill
-import mv.obitech.crundi.ui.ds.DsPlanningDimens
 import mv.obitech.crundi.ui.ds.DsMinimap
 import mv.obitech.crundi.ui.ds.DsMiniItem
 import mv.obitech.crundi.ui.ds.DsTag
@@ -1010,11 +1003,11 @@ private fun DrawScope.port(at: Offset, c: Color, d: Float) {
 }
 
 /** A dashed rounded outline, [width] wide (a department's frame). */
-private fun Modifier.dashedFrame(color: Color, radius: Dp, width: Dp = 1.5.dp) = drawBehind {
+private fun Modifier.dashedFrame(color: Color, radius: Dp, width: Dp = DsDimens.Drawn) = drawBehind {
     val w = width.toPx()
     drawRoundRect(
         color, topLeft = Offset(w / 2, w / 2), size = Size(size.width - w, size.height - w), cornerRadius = CornerRadius(radius.toPx()),
-        style = Stroke(w, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()))),
+        style = Stroke(w, pathEffect = PathEffect.dashPathEffect(floatArrayOf(DsDimens.S15.toPx(), DsDimens.S1.toPx()))),
     )
 }
 
@@ -1082,7 +1075,7 @@ private fun GraphNodeCard(n: FactoryNode, f: Factory, live: NodeLive?, selected:
             .then(gestures ?: Modifier.clickable(onClick = onClick)),
     ) {
         Row(Modifier.fillMaxSize().padding(horizontal = DsDimens.S3), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
-            DsIcon(look.icon, size = if (small) 12.dp else 14.dp, tint = look.head)
+            DsIcon(look.icon, size = if (small) DsDimens.IconSm else DsDimens.IconBtn, tint = look.head)
             Column(Modifier.weight(1f)) {
                 if (director || manager) Text(look.kind, style = KindStyle.copy(color = look.head), maxLines = 1)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S1)) {
@@ -1169,7 +1162,7 @@ private fun DepartmentFrame(f: Factory, m: GraphModel, fr: FrameDraw, view: RunV
                 }
                 // ...and its words in place of the branches (the web's ff-dept-line: the head's dot, the words; --warn waiting on you; F262).
                 if (live != null && live.sub.isNotEmpty()) Row(Modifier.fillMaxWidth().height(DsDimens.HPill), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
-                    if (live.done) DsIcon("check", size = 13.dp, tint = DsColors.T3) else DsStatusDot(live.dot)
+                    if (live.done) DsIcon("check", size = DsDimens.IconRow, tint = DsColors.T3) else DsStatusDot(live.dot)
                     Text(live.sub, style = DsType.Meta.copy(color = if (live.warn) DsColors.Warn else DsColors.T2), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 } else Row(Modifier.fillMaxWidth().height(DsDimens.HPill), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
                     val node = m.byId[fr.id]
@@ -1178,13 +1171,13 @@ private fun DepartmentFrame(f: Factory, m: GraphModel, fr: FrameDraw, view: RunV
                         DsPill(b.name.ifEmpty { "Branch" } + (if (round > 0) " r$round" else ""), edge = true, branch = true, icon = "branch")
                     }
                 }
-                if (fr.warning.isNotEmpty() && view == null && hold == null) Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (fr.warning.isNotEmpty() && view == null && hold == null) Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(DsDimens.S15)) {
                     val tone = if (fr.bad) DsColors.Bad else DsColors.Warn
-                    DsIcon(if (fr.bad) "alert-circle" else "alert-triangle", size = 13.dp, tint = tone, modifier = Modifier.padding(top = 1.dp))
+                    DsIcon(if (fr.bad) "alert-circle" else "alert-triangle", size = DsDimens.IconRow, tint = tone, modifier = Modifier.padding(top = DsDimens.Hairline))
                     Text(fr.warning, style = DsType.Meta.copy(color = tone), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            Text("Finish", style = LabelStyle.copy(color = DsColors.Ok, fontSize = 12.sp), modifier = Modifier.align(Alignment.CenterEnd).padding(end = DsDimens.S4))
+            Text("Finish", style = FinishStyle, modifier = Modifier.align(Alignment.CenterEnd).padding(end = DsDimens.S4))
         }
         DsIconButton(
             if (fr.closed) "max" else "min", if (fr.closed) "Open $name" else "Close $name", onToggle, row = true,
@@ -1196,7 +1189,7 @@ private fun DepartmentFrame(f: Factory, m: GraphModel, fr: FrameDraw, view: RunV
 /** A frame's title (13 / 500 in its colour, after its 13 [icon] 6 apart) over its one line (12 --t3); a tap goes to its manager. */
 @Composable
 private fun FrameTitle(title: String, line: String, color: Color, onTap: () -> Unit, modifier: Modifier = Modifier, icon: String? = null, tone: String = "") {
-    Column(modifier.clip(RoundedCornerShape(DsDimens.RPill)).clickable(onClick = onTap), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(modifier.clip(RoundedCornerShape(DsDimens.RPill)).clickable(onClick = onTap), verticalArrangement = Arrangement.spacedBy(DsDimens.S05)) {
         FrameName(title, color, icon)
         if (line.isNotEmpty()) Text(line, style = when (tone) { "warn" -> DsType.Meta.copy(color = DsColors.Warn); "bad" -> DsType.Meta.copy(color = DsColors.Bad); else -> DsType.Meta }, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
@@ -1208,8 +1201,8 @@ private fun Modifier.headWidth(w: Float?): Modifier = if (w != null && w > 0f) w
 /** A frame's name: its 13 icon, 6 apart, and the words in 13 / 500. */
 @Composable
 private fun FrameName(title: String, color: Color, icon: String?) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (icon != null) DsIcon(icon, size = 13.dp, tint = color)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S15)) {
+        if (icon != null) DsIcon(icon, size = DsDimens.IconRow, tint = color)
         Text(title, style = DsType.Label.copy(color = color), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -1222,9 +1215,9 @@ private fun FrameName(title: String, color: Color, icon: String?) {
 private fun EdgePill(text: String, round: Int = 0, out: Boolean = false, still: Boolean = false, color: Color = DsColors.T2, border: Color = DsColors.Line, fill: Color = DsColors.Bg2, picked: Boolean = false, unread: Boolean = false, onClick: (() -> Unit)? = null) {
     val shape = RoundedCornerShape(DsDimens.RPill)
     Row(
-        Modifier.height(20.dp).clip(shape).background(fill).border(DsDimens.Hairline, if (picked) DsColors.Accent else border, shape)
+        Modifier.height(ChipH).clip(shape).background(fill).border(DsDimens.Hairline, if (picked) DsColors.Accent else border, shape)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 6.dp),
+            .padding(horizontal = DsDimens.S15),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S1),
     ) {
         when {
@@ -1251,8 +1244,8 @@ private fun EdgeLabel(w: EdgeWords, tone: Color, picked: Boolean, onClick: (() -
 /** The handle of a connection without words (the editor only): a 10 round dot on the line, 30 to touch. */
 @Composable
 private fun EdgeDot(tone: Color, picked: Boolean, onClick: (() -> Unit)?) {
-    Box(Modifier.size(30.dp).clip(CircleShape).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier), contentAlignment = Alignment.Center) {
-        Box(Modifier.size(10.dp).background(DsColors.Bg1, CircleShape).border(1.5.dp, if (picked) DsColors.Accent else tone, CircleShape))
+    Box(Modifier.size(PortTouch).clip(CircleShape).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(PortDot).background(DsColors.Bg1, CircleShape).border(DsDimens.Drawn, if (picked) DsColors.Accent else tone, CircleShape))
     }
 }
 
@@ -1268,10 +1261,10 @@ private fun GraphTag(text: String, picked: Boolean = false) {
 private fun InlineIssue(text: String) {
     val shape = RoundedCornerShape(DsDimens.RCtl)
     Row(
-        Modifier.widthIn(max = 200.dp).background(DsColors.BadDim, shape).border(DsDimens.Hairline, DsColors.Bad.copy(alpha = .5f), shape).padding(horizontal = DsDimens.S2, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        Modifier.widthIn(max = IssueMaxW).background(DsColors.BadDim, shape).border(DsDimens.Hairline, DsColors.Bad.copy(alpha = .5f), shape).padding(horizontal = DsDimens.S2, vertical = DsDimens.S15),
+        horizontalArrangement = Arrangement.spacedBy(DsDimens.S15),
     ) {
-        DsIcon("alert-circle", size = DsDimens.IconRow, tint = DsColors.Bad, modifier = Modifier.padding(top = 2.dp))
+        DsIcon("alert-circle", size = DsDimens.IconRow, tint = DsColors.Bad, modifier = Modifier.padding(top = DsDimens.S05))
         Text(text, style = DsType.Meta.copy(color = DsColors.Bad), maxLines = 5, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -1292,7 +1285,7 @@ private fun Legend(narrow: Boolean, modifier: Modifier = Modifier) {
             LegendLine(DsColors.Accent, "Returns to its manager")
             LegendLine(DsColors.Ok, "Finish, to the parent")
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
-                Box(Modifier.size(24.dp, 12.dp).clip(RoundedCornerShape(DsDimens.RKbd)).background(DsColors.Accent.copy(alpha = .05f)).dashedFrame(DsColors.Accent.copy(alpha = .5f), DsDimens.RKbd))
+                Box(Modifier.size(KeyW, KeyH).clip(RoundedCornerShape(DsDimens.RKbd)).background(DsColors.Accent.copy(alpha = .05f)).dashedFrame(DsColors.Accent.copy(alpha = .5f), DsDimens.RKbd))
                 Text("Department", style = DsType.Meta.copy(color = DsColors.T2))
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
@@ -1309,7 +1302,7 @@ private fun Legend(narrow: Boolean, modifier: Modifier = Modifier) {
 @Composable
 private fun LegendLine(c: Color, words: String) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
-        Box(Modifier.size(24.dp, 1.5.dp).background(c))
+        Box(Modifier.size(KeyW, DsDimens.Drawn).background(c))
         Text(words, style = DsType.Meta.copy(color = DsColors.T2))
     }
 }
@@ -1325,7 +1318,7 @@ private fun ZoomStrip(scale: Float, onOut: () -> Unit, onIn: () -> Unit, onFit: 
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S05),
     ) {
         DsIconButton("zoom-out", "Zoom out", onOut, row = true, enabled = scale > FIT_FLOOR + 0.001f)
-        Text(zoomWords(scale), style = DsType.Meta.merge(DsType.Figures).copy(color = DsColors.T2), modifier = Modifier.padding(horizontal = 6.dp), maxLines = 1, softWrap = false)
+        Text(zoomWords(scale), style = DsType.Meta.merge(DsType.Figures).copy(color = DsColors.T2), modifier = Modifier.padding(horizontal = DsDimens.S15), maxLines = 1, softWrap = false)
         DsIconButton("zoom-in", "Zoom in", onIn, row = true, enabled = scale < ZOOM_MAX - 0.001f)
         DsIconButton("fit", "Fit to the screen", onFit, row = true)
         DsIconButton("pin", focusLabel, onFocus, row = true)
@@ -1343,24 +1336,24 @@ private fun OutNowCard(out: List<OutRow>, returns: List<ReturnRow>, narrow: Bool
     var open by remember { mutableStateOf(false) }
     val unfolded = !narrow || open
     Column(
-        Modifier.widthIn(max = 420.dp).background(DsColors.Bg1, DsDimens.ShapeCard).border(DsDimens.Hairline, DsColors.Line2, DsDimens.ShapeCard)
-            .padding(start = DsDimens.S4, end = DsDimens.S4, top = DsDimens.S2, bottom = 10.dp),
+        Modifier.widthIn(max = NowMaxW).background(DsColors.Bg1, DsDimens.ShapeCard).border(DsDimens.Hairline, DsColors.Line2, DsDimens.ShapeCard)
+            .padding(start = DsDimens.S4, end = DsDimens.S4, top = DsDimens.S2, bottom = DsDimens.S25),
     ) {
         @Composable
         fun Head(words: String, n: Int, chevron: Boolean) {
             Row(
-                Modifier.heightIn(min = 22.dp).then(if (narrow) Modifier.clickable { open = !open } else Modifier),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+                Modifier.heightIn(min = NowRowH).then(if (narrow) Modifier.clickable { open = !open } else Modifier),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S15),
             ) {
                 Text(words, style = DsType.Meta.copy(color = DsColors.T2))
                 Text(n.toString(), style = DsType.Meta.merge(DsType.Figures))
-                if (chevron) DsIcon(if (open) "chevron-down" else "chevron-up", size = 12.dp, tint = DsColors.T3)
+                if (chevron) DsIcon(if (open) "chevron-down" else "chevron-up", size = DsDimens.IconSm, tint = DsColors.T3)
             }
         }
         if (out.isNotEmpty()) {
             Head("Out now", out.size, narrow)
             if (unfolded) for (o in out) Row(
-                Modifier.fillMaxWidth().heightIn(min = 22.dp).clickable { onRow(o.nodeId) },
+                Modifier.fillMaxWidth().heightIn(min = NowRowH).clickable { onRow(o.nodeId) },
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2),
             ) {
                 DsStatusDot(if (o.warn) DsDotKind.Warn else DsDotKind.Ok)
@@ -1378,10 +1371,10 @@ private fun OutNowCard(out: List<OutRow>, returns: List<ReturnRow>, narrow: Bool
             }
         }
         if (returns.isNotEmpty()) {
-            if (out.isNotEmpty() && unfolded) Box(Modifier.padding(vertical = 6.dp).fillMaxWidth().height(DsDimens.Hairline).background(DsColors.Line))
+            if (out.isNotEmpty() && unfolded) Box(Modifier.padding(vertical = DsDimens.S15).fillMaxWidth().height(DsDimens.Hairline).background(DsColors.Line))
             if (out.isEmpty() || unfolded) Head("Returns to read", returns.size, narrow && out.isEmpty())
             if (unfolded) for (r in returns) Row(
-                Modifier.fillMaxWidth().heightIn(min = 22.dp).clickable { onRow(r.nodeId) },
+                Modifier.fillMaxWidth().heightIn(min = NowRowH).clickable { onRow(r.nodeId) },
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2),
             ) {
                 Box(Modifier.size(DsDimens.Dot).background(DsColors.Accent, CircleShape))
@@ -1470,3 +1463,18 @@ fun OutlineChip(text: String, color: Color, modifier: Modifier = Modifier) {
         modifier = modifier.clip(DsDimens.ShapePill).border(DsDimens.Hairline, color.copy(alpha = 0.4f), DsDimens.ShapePill).padding(horizontal = DsDimens.PillPadH, vertical = DsDimens.S05),
     )
 }
+
+// ─── Its own sizes ───
+
+private val FinishStyle = LabelStyle.copy(color = DsColors.Ok, fontSize = 12.sp)
+private val ChipH = 20.dp
+/** Where a connection starts: what takes the finger, and the ring drawn. */
+private val PortTouch = 30.dp
+private val PortDot = 10.dp
+private val IssueMaxW = 200.dp
+/** The legend's sample. */
+private val KeyW = 24.dp
+private val KeyH = 12.dp
+/** What runs now, over the graph. */
+private val NowMaxW = 420.dp
+private val NowRowH = 22.dp

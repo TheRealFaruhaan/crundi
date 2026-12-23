@@ -38,12 +38,12 @@ import androidx.lifecycle.Lifecycle
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import mv.obitech.crundi.ui.components.DotState
+import mv.obitech.crundi.ui.shell.DotState
 import mv.obitech.crundi.ui.shell.FactoryMark
-import mv.obitech.crundi.ui.shell.MarkMotion
 import mv.obitech.crundi.ui.shell.ProjectSummary
 import mv.obitech.crundi.ui.shell.RobotHead
 import mv.obitech.crundi.ui.theme.DsColors
+import mv.obitech.crundi.ui.theme.DsDimens
 import mv.obitech.crundi.ui.theme.DsType
 import kotlin.math.PI
 import kotlin.math.abs
@@ -296,7 +296,7 @@ fun CruField(
                 val d = hypot(p.x - c.x, p.y - c.y)
                 if (d <= disc + ch) continue
                 val ux = (p.x - c.x) / d; val uy = (p.y - c.y) / d
-                drawLine(DsColors.Line2, Offset(c.x + ux * disc, c.y + uy * disc), Offset(p.x - ux * ch * 0.6f, p.y - uy * ch * 0.6f), strokeWidth = 1.dp.toPx())
+                drawLine(DsColors.Line2, Offset(c.x + ux * disc, c.y + uy * disc), Offset(p.x - ux * ch * 0.6f, p.y - uy * ch * 0.6f), strokeWidth = DsDimens.Hairline.toPx())
             }
 
             // Contour rings round the disc.
@@ -304,7 +304,7 @@ fun CruField(
 
             // The disc, its hairline edge.
             drawCircle(DsColors.Bg0, disc, c)
-            drawCircle(DsColors.Line, disc - 0.5.dp.toPx(), c, style = Stroke(1.dp.toPx()))
+            drawCircle(DsColors.Line, disc - DsDimens.Hairline.toPx() / 2, c, style = Stroke(DsDimens.Hairline.toPx()))
             // The usage rings: week outer (46), five hours inner (38).
             ring(rings.week, RING_WEEK.dp.toPx())
             ring(rings.five, RING_FIVE.dp.toPx())
@@ -315,19 +315,19 @@ fun CruField(
                 val tl = Offset(p.x - cw / 2f, p.y - ch / 2f)
                 val r = CornerRadius(6.dp.toPx())
                 drawRoundRect(DsColors.Bg2, tl, Size(cw, ch), r)
-                drawRoundRect(DsColors.Line2, tl + Offset(0.5f, 0.5f), Size(cw - 1f, ch - 1f), r, style = Stroke(1.dp.toPx()))
+                drawRoundRect(DsColors.Line2, tl + Offset(0.5f, 0.5f), Size(cw - 1f, ch - 1f), r, style = Stroke(DsDimens.Hairline.toPx()))
                 val lay = letters.getOrPut(cell.letters) { measurer.measure(cell.letters, letterStyle) }
                 drawText(lay, topLeft = Offset(p.x - lay.size.width / 2f, p.y - lay.size.height / 2f))
                 cell.kind.dot?.let { col ->
                     val dr = 3.dp.toPx()
                     val dc = Offset(tl.x + cw - 2.dp.toPx(), tl.y + 2.dp.toPx())
-                    drawCircle(DsColors.Bg0, dr + 1.5.dp.toPx(), dc)
+                    drawCircle(DsColors.Bg0, dr + DsDimens.Drawn.toPx(), dc)
                     drawCircle(col, dr, dc)
                 }
             }
         }
         // The head, 48, in the disc's middle: the mark itself, never redrawn or recoloured.
-        RobotHead(Modifier.size(HEAD.dp), size = HEAD.dp, motion = MarkMotion.Still)
+        RobotHead(Modifier.size(HEAD.dp), size = HEAD.dp)
     }
 }
 
@@ -355,7 +355,7 @@ private fun DrawScope.ring(r: CruRings.Ring, radius: Float) {
         val rad = Math.toRadians(deg - 90.0)
         val ux = cos(rad).toFloat(); val uy = sin(rad).toFloat()
         val d = 5.dp.toPx()
-        drawLine(DsColors.T1, Offset(center.x + ux * (radius - d), center.y + uy * (radius - d)), Offset(center.x + ux * (radius + d), center.y + uy * (radius + d)), strokeWidth = 2.dp.toPx())
+        drawLine(DsColors.T1, Offset(center.x + ux * (radius - d), center.y + uy * (radius - d)), Offset(center.x + ux * (radius + d), center.y + uy * (radius + d)), strokeWidth = DsDimens.S05.toPx())
     }
 }
 

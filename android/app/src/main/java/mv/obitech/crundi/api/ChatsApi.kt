@@ -102,7 +102,7 @@ class ChatsApi internal constructor(private val rpc: Rpc) {
     suspend fun setModel(id: String, model: String): String = rpc.post(at(id, "model"), mapOf("model" to model)).str("model") ?: model
 
     // ─── Phase 3 (build spec 3, section 2). Each route is optional: an older server answers 404 or 405, which
-    // ui.components.routeMissing reads as "This server does not support it"; check the capability first. ───
+    // routeMissing reads as "This server does not support it"; check the capability first. ───
 
     /** The model, as [setModel], with whether it applies from the next turn (a turn is running). */
     suspend fun changeModel(id: String, model: String): ChatSettingChange {

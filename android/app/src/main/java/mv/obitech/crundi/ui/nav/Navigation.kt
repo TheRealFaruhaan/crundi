@@ -45,8 +45,8 @@ object Routes {
     /** The area a route belongs to, or null. */
     fun areaOf(route: String?): Area? = Area.byKey(route?.substringBefore('/')?.substringBefore('?'))
 
-    /** True for an area's front page: the shell shows its top bar and tabs there and nowhere else. */
-    fun isAreaRoot(route: String?): Boolean = route != null && (Area.byKey(route)?.tab == true || ShellTabs.all.any { it.route == route })
+    /** True for an area's front page, and the Inbox, which the phone's bottom bar has: the shell shows its top bar and tabs there and nowhere else. */
+    fun isAreaRoot(route: String?): Boolean = route != null && (Area.byKey(route)?.tab == true || route == INBOX || ShellTabs.all.any { it.route == route })
 }
 
 /**

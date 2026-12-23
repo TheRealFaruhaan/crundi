@@ -31,7 +31,7 @@ check('services start unbuffered and without Crundi credentials',
 check('a requested stop is not recorded as a crash', /entry\.status = code === 0 \|\| entry\.stopRequested \? 'stopped' : 'crashed';/.test(svc));
 check('state pushes carry service ownership (no flicker)',
   /createdBy: \(\(\) => \{ try \{ return \(getRegistered\(s\.key\) \|\| \{\}\)\.createdBy/.test(web)
-  && /\.map\(\(\{ createdBy, byCollaborator, \.\.\.x \}\) => \(\{ \.\.\.x, mine: !!createdBy && createdBy === principal\.collabKey \}\)\)/.test(web));
+  && /\.map\(\(\{ createdBy, createdByName, byCollaborator, \.\.\.x \}\) => \(\{ \.\.\.x, mine: !!createdBy && createdBy === principal\.collabKey \}\)\)/.test(web));
 
 const html = readFileSync(join(here, '..', 'src', 'webapp-html.js'), 'utf8');
 const policy = readFileSync(join(here, '..', 'src', 'access-policy.js'), 'utf8');

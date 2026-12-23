@@ -227,6 +227,19 @@ try {
     // rule for a folder another Crundi made a moment ago.)
     const o = await headless.handle({ type: 'browserOpen', key: 'sweep-test', url: 'about:blank', width: 400, height: 300 });
     ok(o.ok === true && headless.isRunning() && headless.profilePath().startsWith(join(tmp, PROFILE_PREFIX)), 'the server\'s browser starts beside it, in a profile folder of its own', JSON.stringify(o).slice(0, 200));
+    // Spoken to over its own pipes: a port on loopback would be open to whatever shares the machine's network.
+    ok(!existsSync(join(headless.profilePath(), 'DevToolsActivePort')) && !commandLines().some((a) => a.some((x) => x.includes(headless.profilePath())) && a.some((x) => x.includes('--remote-debugging-port'))), 'it opens no debugging port');
+    {
+      const { createServer } = await import('node:http');
+      const web = createServer((q, s) => { if (q.url === '/away') { s.writeHead(302, { location: 'http://169.254.169.254/latest/meta-data/' }); s.end(); } else { s.writeHead(200, { 'content-type': 'text/html' }); s.end('<title>here</title>' + 'x'.repeat(300000)); } });
+      await new Promise((r) => web.listen(0, '127.0.0.1', r));
+      const at = 'http://127.0.0.1:' + web.address().port, go = (url) => headless.handle({ type: 'browserNavigate', key: 'sweep-test', url }).catch((e) => ({ ok: false, error: e.message }));
+      const here = await go(at + '/'), text = await headless.handle({ type: 'browserEval', key: 'sweep-test', code: 'document.title + document.body.textContent.length' });
+      const straight = await go('http://169.254.169.254/'), sent = await go(at + '/away');
+      ok(here.ok && String(text.result) === 'here300000', 'a page is opened and read through them, a long answer whole', JSON.stringify([here, String(text.result).slice(0, 60)]));
+      ok(!straight.ok && !sent.ok && /UNREACHABLE/.test(straight.error + '') && /UNREACHABLE/.test(sent.error + ''), 'a cloud machine\'s own address is not opened, nor by a page that leads there', JSON.stringify([straight, sent]));
+      web.close();
+    }
     const first = headless.lastSweep();
     ok(first && first.removed.length === 0 && existsSync(stale) && first.kept.some((k) => k.name === 'crundi-chrome-stale9' && /fresh/.test(k.why)) && first.kept.some((k) => k.name === 'crundi-chrome-theirs'), 'a start sweeps first; folders made within the last minutes are left, whoever made them', JSON.stringify(first));
     const mine = headless.profilePath();

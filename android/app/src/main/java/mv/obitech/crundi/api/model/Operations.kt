@@ -111,12 +111,17 @@ data class ContainerOverview(
 @Serializable data class LoadStats(val one: Double = 0.0, val five: Double = 0.0, val fifteen: Double = 0.0)
 @Serializable data class HostInfo(val hostname: String = "", val platform: String = "", val release: String = "", val arch: String = "", val cpuModel: String = "", val cores: Int = 0, val nodeVersion: String = "")
 @Serializable data class StatsHistory(val cpu: List<Double?> = emptyList(), val mem: List<Double?> = emptyList())
+/** One network address of an interface; [family] IPv4 or IPv6. */
+@Serializable data class NetAddress(val address: String = "", val family: String = "")
+/** A network interface with real addresses (the server leaves out veths and link-local ones); an older server sends none. */
+@Serializable data class NetInterface(val name: String = "", val addresses: List<NetAddress> = emptyList())
 
 @Serializable
 data class SystemStats(
     val at: Long = 0, val cpu: CpuStats = CpuStats(), val mem: MemStats = MemStats(), val disk: DiskStats = DiskStats(),
     val net: NetStats = NetStats(), val load: LoadStats? = null, val uptimeSec: Double = 0.0, val processUptimeSec: Double = 0.0,
     val processRssBytes: Long = 0, val host: HostInfo = HostInfo(), val history: StatsHistory = StatsHistory(),
+    val interfaces: List<NetInterface> = emptyList(),
 )
 
 @Serializable data class ServiceStats(val status: String = "", val pid: Int? = null, val cpuPct: Double? = null, val memory: Long? = null, val cpuHistory: List<Double?> = emptyList(), val memHistory: List<Long?> = emptyList())
@@ -194,9 +199,17 @@ data class UpdateInfo(
 
 @Serializable data class UpdateStatus(val update: UpdateInfo = UpdateInfo(), val log: String = "", val canRestart: Boolean = false, val embedded: Boolean = false)
 
-@Serializable data class ClaudeUpdate(val installed: String = "", val latest: String = "", val tested: String = "", val available: Boolean = false, val beyondTested: Boolean = false, val canUpdate: Boolean = false, val needsSudo: Boolean = false, val blocker: String = "", val applying: Boolean = false, val lastResult: JsonElement? = null, val checkedAt: Long = 0, val error: String = "")
+@Serializable data class ClaudeUpdate(val installed: String = "", val latest: String = "", val tested: String = "", val available: Boolean = false, val beyondTested: Boolean = false, val runningBeyondTested: Boolean = false, val canUpdate: Boolean = false, val needsSudo: Boolean = false, val blocker: String = "", val applying: Boolean = false, val lastResult: JsonElement? = null, val checkedAt: Long = 0, val error: String = "")
 
-@Serializable data class MaintenanceTask(val id: String, val label: String = "", val description: String = "", val elevated: Boolean = false, val danger: Boolean = false, val available: Boolean = true, val bytes: Long = 0)
+/**
+ * A way to reclaim disk space (GET /api/maintenance). [details]: what it would remove, by name (stopped containers,
+ * stale worktrees). A task this machine has but cannot run comes with available false and its [reason] (capability
+ * maintenance-reason); an older server leaves such a task out, and sends no details.
+ */
+@Serializable data class MaintenanceTask(
+    val id: String, val label: String = "", val description: String = "", val elevated: Boolean = false, val danger: Boolean = false,
+    val available: Boolean = true, val bytes: Long = 0, val details: List<String> = emptyList(), val reason: String = "",
+)
 
 @Serializable data class ServerLog(val time: Long = 0, val level: String = "info", val text: String = "")
 

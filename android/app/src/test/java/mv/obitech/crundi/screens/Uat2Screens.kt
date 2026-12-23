@@ -48,11 +48,10 @@ import mv.obitech.crundi.ui.shell.ProjectIconModel
 import mv.obitech.crundi.ui.shell.ProjectSummary
 import mv.obitech.crundi.ui.shell.iconSheetTitle
 import mv.obitech.crundi.ui.shell.jumpGroups
-import mv.obitech.crundi.ui.theme.CrundiColors
-import mv.obitech.crundi.ui.theme.CrundiType
 import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.theme.DsDimens
 import mv.obitech.crundi.ui.theme.DsTheme
+import mv.obitech.crundi.ui.theme.DsType
 import mv.obitech.crundi.ui.workbench.Mosaic
 import mv.obitech.crundi.ui.workbench.PaneActions
 import mv.obitech.crundi.ui.workbench.PaneFrame
@@ -174,7 +173,7 @@ class Uat2Screens : ScreenshotTest() {
     @Test fun panelSheet() = shoot("uat2-panel-sheet", services) {
         Box(Modifier.fillMaxSize()) {
             WorkbenchScreen(WorkbenchUi("crundi", Mosaic.leaf(chat.key), mapOf(chat.key to chat), focused = chat.key), WorkbenchActions.None) {
-                Text("The strip, the sheets and the header are in.", style = CrundiType.Body.copy(color = CrundiColors.TextSecondary), modifier = Modifier.padding(14.dp))
+                Text("The strip, the sheets and the header are in.", style = DsType.Body.copy(color = DsColors.T2), modifier = Modifier.padding(14.dp))
             }
             Box(Modifier.fillMaxSize().background(DsColors.Scrim))
             DsTheme {

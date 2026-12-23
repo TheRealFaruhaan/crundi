@@ -1,7 +1,5 @@
 package mv.obitech.crundi.ui.browser
 
-import androidx.compose.foundation.layout.isImeVisible
-import androidx.compose.runtime.LaunchedEffect
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
@@ -13,9 +11,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,57 +21,42 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import mv.obitech.crundi.ui.components.CrundiDialog
-import mv.obitech.crundi.ui.components.ListRow
-import mv.obitech.crundi.ui.icons.CrundiIcon
-import mv.obitech.crundi.ui.theme.CrundiColors
-import mv.obitech.crundi.ui.theme.CrundiType
-import mv.obitech.crundi.ui.theme.Dimens
+import java.net.URLEncoder
+import mv.obitech.crundi.ui.ds.DsIconButton
+import mv.obitech.crundi.ui.ds.DsOption
+import mv.obitech.crundi.ui.ds.DsSelect
+import mv.obitech.crundi.ui.ds.DsSpinner
+import mv.obitech.crundi.ui.ds.dsEdge
+import mv.obitech.crundi.ui.ds.dsPhone
+import mv.obitech.crundi.ui.theme.DsColors
+import mv.obitech.crundi.ui.theme.DsDimens
+import mv.obitech.crundi.ui.theme.DsTheme
+import mv.obitech.crundi.ui.theme.DsType
 import mv.obitech.crundi.ui.workbench.LocalPane
 import mv.obitech.crundi.ui.workbench.WbCell
-import java.net.URLEncoder
 
 /*
  * Owned by ui.workspace. The Browser pane and the Browsers tab's "On this
@@ -91,9 +72,7 @@ import java.net.URLEncoder
  */
 
 /** One entry of the desktop's BRZ_DEVICES. [w]/[h] in CSS pixels. */
-data class BrzDevice(val name: String, val w: Int = 0, val h: Int = 0, val dpr: Float = 1f, val mobile: Boolean = false, val ua: String = "", val responsive: Boolean = false) {
-    val label get() = if (responsive) "Responsive (fill)" else "$name  ${w}×$h"
-}
+data class BrzDevice(val name: String, val w: Int = 0, val h: Int = 0, val dpr: Float = 1f, val mobile: Boolean = false, val ua: String = "", val responsive: Boolean = false) 
 
 private const val UA_IOS16 = "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1"
 private const val UA_IOS17 = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
@@ -171,9 +150,8 @@ data class BrowserUi(
 )
 
 /**
- * The browser: bar (.brz-bar: back, forward, reload, the URL pill, the
- * device picker) over the stage (.brz-stage, dotted). [stage] draws the
- * page into the stage; tests give it a stand-in.
+ * The browser: its bar (back, forward, reload, the address, the device) over
+ * the stage. [stage] draws the page into it; tests give it a stand-in.
  */
 @Composable
 fun BrowserScreen(
@@ -185,111 +163,42 @@ fun BrowserScreen(
     onReload: () -> Unit,
     onDevice: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    pickingDevice: Boolean = false,
     stage: @Composable BoxScope.(BrzDevice) -> Unit,
-) {
-    var picking by remember { mutableStateOf(pickingDevice) }
+) = DsTheme {
     val dev = BRZ_DEVICES.getOrElse(ui.device) { BRZ_DEVICES[0] }
-    Column(modifier.fillMaxSize().background(CrundiColors.BgPrimary)) {
-        Row(
-            Modifier.fillMaxWidth().background(CrundiColors.BgSecondary).padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            BrzNav("chevron-left", "Back", ui.canBack, onBack)
-            BrzNav("chevron-right", "Forward", ui.canForward, onForward)
-            BrzNav("refresh", "Reload", true, onReload, spinning = ui.loading)
-            UrlField(ui.field, onField, onGo, Modifier.weight(1f))
-            Row(
-                Modifier.height(36.dp).widthIn(max = 120.dp).clip(Dimens.ShapeSm)
-                    .background(CrundiColors.BgTertiary).border(Dimens.Hairline, CrundiColors.Border, Dimens.ShapeSm)
-                    .clickable(onClickLabel = "Emulate device") { picking = true }.padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                CrundiIcon(if (dev.responsive) "maximize" else if (dev.mobile) "smartphone" else "server", size = 14.dp, tint = CrundiColors.TextSecondary)
-                Text(if (dev.responsive) "Fill" else dev.name, style = CrundiType.Small.copy(fontSize = 12.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                CrundiIcon("chevron-down", size = 12.dp, tint = CrundiColors.TextMuted)
-            }
-        }
-        Box(Modifier.fillMaxWidth().height(Dimens.Hairline).background(CrundiColors.Border))
-        Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(0.dp))) {
-            DottedStage()
-            stage(dev)
-            if (ui.hint != null) Text(ui.hint, style = CrundiType.Small.copy(color = CrundiColors.TextMuted), modifier = Modifier.align(Alignment.Center).padding(24.dp))
-        }
-    }
-    if (picking) {
-        CrundiDialog("Emulate device", onDismiss = { picking = false }) {
-            LazyColumn(Modifier.height(420.dp)) {
-                itemsIndexed(BRZ_DEVICES) { i, d ->
-                    ListRow(
-                        if (d.responsive) "Responsive (fill)" else d.name,
-                        subtitle = if (d.responsive) "Fills the pane, this phone's own browser" else "${d.w}×${d.h}" + if (d.mobile) " · touch" else "",
-                        icon = if (d.responsive) "maximize" else if (d.mobile) "smartphone" else "server",
-                        active = i == ui.device,
-                        onClick = { picking = false; onDevice(i) },
-                    )
-                }
-            }
-        }
-    }
-}
-
-/** .brz-stage's dot grid: 1 px dots of --border every 16 px. */
-@Composable
-private fun DottedStage() {
-    Canvas(Modifier.fillMaxSize()) {
-        val step = 16.dp.toPx(); val r = 1.dp.toPx()
-        var y = step / 2
-        while (y < size.height) { var x = step / 2; while (x < size.width) { drawCircle(CrundiColors.Border, r, Offset(x, y)); x += step }; y += step }
-    }
-}
-
-/** A .brz-nav square: dimmed when it cannot be used; the reload icon spins while a page loads. */
-@Composable
-private fun BrzNav(icon: String, label: String, enabled: Boolean, onClick: () -> Unit, spinning: Boolean = false) {
-    // Still in screenshots (inspection mode), like Spinner: an endless spin
-    // never lets the screenshot test go idle, and the test never finishes.
-    val turn = if (spinning && !androidx.compose.ui.platform.LocalInspectionMode.current) {
-        val t = rememberInfiniteTransition(label = "brz-spin")
-        t.animateFloat(0f, 360f, infiniteRepeatable(tween(800, easing = LinearEasing), RepeatMode.Restart), label = "brz-spin").value
-    } else 0f
-    Box(
-        Modifier.size(36.dp).clip(Dimens.ShapeSm)
-            .background(CrundiColors.BgTertiary).border(Dimens.Hairline, CrundiColors.Border, Dimens.ShapeSm)
-            .clickable(enabled = enabled, onClickLabel = label, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) { CrundiIcon(icon, Modifier.rotate(turn), size = 16.dp, tint = CrundiColors.TextSecondary.copy(alpha = if (enabled) 1f else 0.35f), contentDescription = label) }
-}
-
-/** .brz-url: a mono pill; Go on the keyboard opens what was typed. */
-@Composable
-private fun UrlField(value: String, onChange: (String) -> Unit, onGo: () -> Unit, modifier: Modifier) {
-    var focused by remember { mutableStateOf(false) }
+    val phone = dsPhone()
     val focus = LocalFocusManager.current
-    val pill = RoundedCornerShape(999.dp)
-    BasicTextField(
-        value, onChange,
-        singleLine = true,
-        textStyle = CrundiType.Code.copy(fontSize = 13.sp, color = CrundiColors.TextPrimary),
-        cursorBrush = SolidColor(CrundiColors.AccentHover),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, autoCorrectEnabled = false),
-        keyboardActions = KeyboardActions(onGo = { onGo(); focus.clearFocus() }),
-        modifier = modifier.onFocusChanged { focused = it.isFocused },
-        decorationBox = { inner ->
-            Box(
-                Modifier.fillMaxWidth().height(36.dp).background(CrundiColors.BgPrimary, pill)
-                    .border(Dimens.Hairline, if (focused) CrundiColors.Accent else CrundiColors.Border, pill)
-                    .padding(horizontal = 12.dp),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                if (value.isEmpty()) Text("Enter URL or search…", style = CrundiType.Code.copy(fontSize = 13.sp, color = CrundiColors.TextMuted), maxLines = 1)
-                inner()
-            }
-        },
-    )
+    Column(modifier.fillMaxSize().background(DsColors.Bg0)) {
+        Row(
+            Modifier.fillMaxWidth().dsEdge(top = false).padding(horizontal = DsDimens.S2, vertical = DsDimens.S1),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(if (phone) 0.dp else DsDimens.S1),
+        ) {
+            DsIconButton("chevron-left", "Back", onBack, enabled = ui.canBack, phone = phone)
+            DsIconButton("chevron-right", "Forward", onForward, enabled = ui.canForward, phone = phone)
+            // The spinner stands in the button's place while a page loads; a press still loads it again.
+            if (ui.loading) Box(Modifier.size(if (phone) DsDimens.IbPhone else DsDimens.HSm).clickable(onClickLabel = "Reload", role = Role.Button, onClick = onReload), contentAlignment = Alignment.Center) { DsSpinner() }
+            else DsIconButton("refresh", "Reload", onReload, phone = phone)
+            val h = if (phone) DsDimens.HField else DsDimens.HSm
+            AddressField(ui.field, onField, { onGo(); focus.clearFocus() }, Modifier.weight(1f).padding(horizontal = DsDimens.S1), h, placeholder = "Address or search")
+            DsSelect(
+                ui.device.toString(),
+                BRZ_DEVICES.mapIndexed { i, d ->
+                    if (d.responsive) DsOption("$i", "Fill", "Fills the pane, this phone’s own browser", icon = deviceIcon(d))
+                    else DsOption("$i", d.name, "${d.w}×${d.h}" + if (d.mobile) " · touch" else "", icon = deviceIcon(d))
+                },
+                { onDevice(it.toInt()) }, if (phone) Modifier else Modifier.width(DeviceW), label = "Device", small = !phone, icon = deviceIcon(dev), height = h, iconOnly = phone,
+            )
+        }
+        Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+            stage(dev)
+            if (ui.hint != null) Text(ui.hint, style = DsType.Meta, textAlign = TextAlign.Center, modifier = Modifier.align(Alignment.Center).padding(DsDimens.S6))
+        }
+    }
 }
+
+private val DeviceW = 120.dp
+private fun deviceIcon(d: BrzDevice) = if (d.responsive) "maximize" else if (d.mobile) "smartphone" else "monitor"
 
 // ─── Live: the WebView ───
 
@@ -353,7 +262,7 @@ private fun newWebView(ctx: Context, onState: (WebView, String?, Boolean, String
         displayZoomControls = false
         mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
     }
-    setBackgroundColor(android.graphics.Color.WHITE)
+    setBackgroundColor(DsColors.Paper.toArgb())
     webViewClient = object : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val s = request.url.scheme?.lowercase()

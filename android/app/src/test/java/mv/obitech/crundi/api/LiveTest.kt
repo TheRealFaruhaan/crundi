@@ -14,7 +14,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import mv.obitech.crundi.api.model.Usage
 import mv.obitech.crundi.api.model.UsageWindow
 import mv.obitech.crundi.screens.FakeApi
-import mv.obitech.crundi.ui.components.DotState
+import mv.obitech.crundi.ui.shell.DotState
 import mv.obitech.crundi.ui.shell.Connection
 import mv.obitech.crundi.ui.shell.ShellData
 import org.junit.Assert.assertEquals

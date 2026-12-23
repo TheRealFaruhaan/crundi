@@ -13,7 +13,9 @@
 #                                    the Finish onward example, a Kanban board of 12 cards, one with a run);
 #                                    with <alias>, also the Git seed (scripts/seed-git-try.mjs): projects
 #                                    <alias>-git (branches, a conflict, a stash, a worktree, a remote) and
-#                                    <alias>-two (two repositories in one folder)
+#                                    <alias>-two (two repositories in one folder); and the tabs' seed
+#                                    (scripts/seed-tabs-try.mjs: notes, mind map, media, schedules, services,
+#                                    inbox, secrets, skills and an offline worker in <alias>)
 #   scripts/owner-try.sh git  <name> [<alias>]   make <alias>-git and <alias>-two again from nothing
 #   scripts/owner-try.sh apk  <name>   release APK "Crundi <NAME>", package mv.obitech.crundi.<name>
 #   scripts/owner-try.sh down <name>   stop and remove all of it
@@ -29,7 +31,7 @@ set -euo pipefail
 
 cmd="${1:-}"; name="${2:-}"; seed="${3:-}"
 if [[ ! "$cmd" =~ ^(up|apk|down|git)$ || ! "$name" =~ ^[a-z][a-z0-9]{1,20}$ || ( -n "$seed" && ! "$seed" =~ ^[a-z][a-z0-9-]{0,30}$ ) ]]; then
-  sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 2
+  sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 2
 fi
 
 WT="$(git rev-parse --show-toplevel)"
@@ -72,6 +74,12 @@ up)
     echo "$seed" > "$TRY/git-alias"
     ( cd "$WT" && TRY_DIR="$TRY" DOTENV_PATH="$DATA/.env" node scripts/seed-git-try.mjs "$DATA" "$seed" "$TRY" ) && GSEEDED="$seed" \
       || echo "Note: the Git seed into $seed-git and $seed-two failed (above); the try works without it." >&2
+  fi
+  # The tabs' seed (phase 7c), before the server starts too: it reads its workers and schedules at boot.
+  TSEEDED=""
+  if [ -n "$seed" ]; then
+    ( cd "$WT" && TRY_DIR="$TRY" DOTENV_PATH="$DATA/.env" node scripts/seed-tabs-try.mjs "$DATA" "$seed" "$TRY" ) && TSEEDED="$seed" \
+      || echo "Note: the tabs' seed into $seed failed (above); the try works without it." >&2
   fi
   PORT="$(pick 4700 4799 1)"; HP="$(pick 9300 9398 2)"
   echo "$PORT" > "$TRY/port"
@@ -120,6 +128,12 @@ $( [ -n "$GSEEDED" ] && echo "- Git: the project \"$GSEEDED-git\" is a repositor
   Commit or stash first, then merge feature/ready (clean) and feature/clash (conflicts in README.md and
   src/config.js; rebasing it onto dev stops too). \"$GSEEDED-two\" is a folder holding two repositories,
   web and api. To start them again from nothing: scripts/owner-try.sh git $name." )
+$( [ -n "$TSEEDED" ] && echo "- The tabs (phase 7c): \"$TSEEDED\" has five notes and one in the trash, a mind map of 30 ideas, six
+  media files, four schedules (all off), three services (none started), twelve inbox messages, three
+  secrets (passphrase try-the-tabs; GRAFANA_WEBHOOK_SECRET has the old PIN 123456, to try its upgrade),
+  two skills, and the worker \"Seed PC\" (offline, a record only, with a last storage report). To try
+  storage and cleanup on a real PC: Workers, Add a PC, and run its join command on your own PC (or in
+  the PC app: Settings, Use this PC as a worker). Homepool, Docker and Browsers show this machine's own." )
 - In the app "Crundi ${name^^}", set the server to $URL.
 - Voice is set up. Notifications and chat bubbles cannot be tried in this build
   (no Firebase for a test package); the bubble's page can be opened in the

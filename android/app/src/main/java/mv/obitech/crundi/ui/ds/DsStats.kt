@@ -88,7 +88,8 @@ fun DsStatTiles(stats: List<DsStat>, modifier: Modifier = Modifier, large: Boole
  * `value` (0 to 1), with a 2 wide --t1 `mark` (0 to 1) standing 3 above and below it (a pause line). With
  * `segments` it is n pieces 2 apart (a loop's rounds): the first `done` in --t3, the `current` one in --t2, the
  * rest --bg3. `tone` colours the fill only when the value is itself a status. `label` is what a screen reader
- * says ("Handoffs 34 of 200"). It is drawn once for its value: nothing moves.
+ * says ("Handoffs 34 of 200"). `share` (0 to 1, at most `value`) is a part of the fill drawn over it from the start in
+ * --t1 (a worker's disk: what Crundi keeps of what is used). It is drawn once for its value: nothing moves.
  */
 @Composable
 fun DsMeterLine(
@@ -100,6 +101,7 @@ fun DsMeterLine(
     current: Int? = null,
     tone: Color? = null,
     label: String? = null,
+    share: Float? = null,
 ) {
     val said = if (label != null) Modifier.clearAndSetSemantics { contentDescription = label } else Modifier.clearAndSetSemantics { }
     Canvas(modifier.fillMaxWidth().height(DsPlanningDimens.MlineH + DsPlanningDimens.MlineMarkOut * 2).then(said)) {
@@ -124,6 +126,8 @@ fun DsMeterLine(
             drawRoundRect(DsColors.MeterTrack, Offset(0f, top), Size(size.width, h), r)
             val fw = size.width * value.coerceIn(0f, 1f)
             if (fw > 0f) drawRoundRect(tone ?: DsColors.T2, Offset(x(0f, fw), top), Size(fw, h), r)
+            val sw = size.width * (share ?: 0f).coerceIn(0f, value.coerceIn(0f, 1f))
+            if (sw > 0f) drawRoundRect(DsColors.T1, Offset(x(0f, sw), top), Size(sw, h), r)
         }
         if (mark != null) {
             val mw = DsPlanningDimens.MlineMarkW.toPx()

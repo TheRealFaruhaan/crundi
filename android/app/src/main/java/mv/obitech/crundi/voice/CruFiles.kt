@@ -4,14 +4,15 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Matrix
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.FileProvider
 import java.io.ByteArrayOutputStream
 import java.io.File
+import mv.obitech.crundi.ui.theme.DsColors
 
 /** The phone's side of files for Cru: what a picked file is, a picture's preview, the app's own copies (camera, shared text). */
 object CruFiles {
@@ -92,7 +93,7 @@ object CruFiles {
         val turned = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, true)
         if (turned !== raw) raw.recycle()
         val out = Bitmap.createBitmap(turned.width, turned.height, Bitmap.Config.ARGB_8888)
-        Canvas(out).apply { drawColor(Color.WHITE); drawBitmap(turned, 0f, 0f, null) }
+        Canvas(out).apply { drawColor(DsColors.Paper.toArgb()); drawBitmap(turned, 0f, 0f, null) }
         turned.recycle()
         val bytes = ByteArrayOutputStream().also { out.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()
         val tk = THUMB_SIDE.toFloat() / maxOf(out.width, out.height)

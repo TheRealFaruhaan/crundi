@@ -35,7 +35,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import kotlinx.coroutines.launch
 import mv.obitech.crundi.api.model.ChatIcon
-import mv.obitech.crundi.ui.components.errorOrUnsupported
+import mv.obitech.crundi.api.errorOrUnsupported
 import mv.obitech.crundi.ui.ds.DsAlertLine
 import mv.obitech.crundi.ui.ds.DsButton
 import mv.obitech.crundi.ui.ds.DsButtonVariant

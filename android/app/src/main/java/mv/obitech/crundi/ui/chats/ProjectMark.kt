@@ -87,7 +87,7 @@ fun Color.hex(): String = "#%06x".format((value shr 32).toLong() and 0xffffff)
  * and the letters scale with the size as the four DsPicSize steps do.
  */
 @Composable
-fun MarkTile(mark: Mark, icon: String?, size: Dp = 38.dp, modifier: Modifier = Modifier) {
+fun MarkTile(mark: Mark, icon: String?, size: Dp = TileSize, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(size * 0.28f)
     val img = if (!icon.isNullOrEmpty()) rememberServerImage(icon, 128) else null
     if (img != null) {
@@ -106,3 +106,7 @@ fun MarkTile(mark: Mark, icon: String?, size: Dp = 38.dp, modifier: Modifier = M
         )
     }
 }
+
+// ─── Its own sizes ───
+
+private val TileSize = 38.dp

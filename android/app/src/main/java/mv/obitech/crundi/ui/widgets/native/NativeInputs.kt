@@ -18,14 +18,12 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -34,8 +32,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
@@ -43,7 +39,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -54,13 +49,11 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.input.pointer.pointerInput
@@ -75,7 +68,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import java.time.LocalDate
 import java.time.YearMonth
 import kotlin.math.round
 import kotlinx.coroutines.delay
@@ -96,7 +88,6 @@ import mv.obitech.crundi.ui.ds.DsSegmented
 import mv.obitech.crundi.ui.ds.DsSelectPill
 import mv.obitech.crundi.ui.ds.DsSheetRow
 import mv.obitech.crundi.ui.ds.DsSwitch
-import mv.obitech.crundi.ui.ds.dsFocusRing
 import mv.obitech.crundi.ui.ds.dsFieldBox
 import mv.obitech.crundi.ui.panels.WidgetFormat
 import mv.obitech.crundi.ui.theme.DsColors
@@ -160,7 +151,7 @@ internal fun NFieldFrame(c: JsonObject, ctx: BindCtx, f: NField?, modifier: Modi
     Column(modifier.fillMaxWidth().then(if (disabled) Modifier.alpha(DsDimens.DisabledAlpha) else Modifier), verticalArrangement = Arrangement.spacedBy(DsWidgetDimens.FieldLabelGap)) {
         if (start) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S3)) {
-                Text(label, style = DsWidgetType.FieldLabel, modifier = Modifier.width(120.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(label, style = DsWidgetType.FieldLabel, modifier = Modifier.width(SideLabelW), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 control(Modifier.weight(1f))
                 if (words != null) Text(words, style = DsWidgetType.Meta)
                 if (value != null) Text(value, style = DsWidgetType.Mono12.copy(color = DsColors.T1), maxLines = 1)
@@ -460,9 +451,9 @@ private fun NTimeRow(time: String, f: NField, onTime: (String) -> Unit) {
     androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth().padding(DsDimens.S1), verticalArrangement = Arrangement.spacedBy(DsDimens.S3), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S1)) {
             val k = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done)
-            DsSmallField(h, { t -> h = t.filter { it.isDigit() }.take(2) }, Modifier.width(52.dp).semantics { contentDescription = NativeWords.HOURS }, placeholder = "09", mono = true, touch = LocalNativePhone.current, keyboard = k, actions = KeyboardActions(onDone = { done() }))
+            DsSmallField(h, { t -> h = t.filter { it.isDigit() }.take(2) }, Modifier.width(HourW).semantics { contentDescription = NativeWords.HOURS }, placeholder = "09", mono = true, touch = LocalNativePhone.current, keyboard = k, actions = KeyboardActions(onDone = { done() }))
             Text(":", style = DsWidgetType.Mono13)
-            DsSmallField(mi, { t -> mi = t.filter { it.isDigit() }.take(2) }, Modifier.width(52.dp).semantics { contentDescription = NativeWords.MINUTES }, placeholder = "00", mono = true, touch = LocalNativePhone.current, keyboard = k, actions = KeyboardActions(onDone = { done() }))
+            DsSmallField(mi, { t -> mi = t.filter { it.isDigit() }.take(2) }, Modifier.width(HourW).semantics { contentDescription = NativeWords.MINUTES }, placeholder = "00", mono = true, touch = LocalNativePhone.current, keyboard = k, actions = KeyboardActions(onDone = { done() }))
         }
         DsButton(NativeWords.DONE, { done() }, Modifier.fillMaxWidth().heightIn(min = DsDimens.Touch), variant = DsButtonVariant.Primary)
     }
@@ -529,7 +520,7 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.nTrack(frac: Float
     drawRoundRect(DsColors.T2, Offset(left, cy - th / 2), Size((right - left) * frac, th), r)
     if (ticks != null) for (i in 0..ticks) {
         val x = left + (right - left) * i / ticks
-        drawRect(DsColors.Line2, Offset(x - DsWidgetDimens.SliderTickW.toPx() / 2, cy + th / 2 + 2.dp.toPx()), Size(DsWidgetDimens.SliderTickW.toPx(), DsWidgetDimens.SliderTickH.toPx()))
+        drawRect(DsColors.Line2, Offset(x - DsWidgetDimens.SliderTickW.toPx() / 2, cy + th / 2 + DsDimens.S05.toPx()), Size(DsWidgetDimens.SliderTickW.toPx(), DsWidgetDimens.SliderTickH.toPx()))
     }
     drawCircle(DsColors.T1, k / 2 * knob, Offset(left + (right - left) * frac, cy))
 }
@@ -602,7 +593,7 @@ internal fun NStepper(c: JsonObject, ctx: BindCtx, modifier: Modifier = Modifier
             horizontalArrangement = Arrangement.spacedBy(DsDimens.S2),
         ) {
             DsIconButton("minus", NativeWords.LESS, { put((v ?: lo ?: 0.0) - step) }, row = true, enabled = !disabled && (lo == null || (v ?: lo) > lo))
-            Text(v?.let { WidgetFormat.toText(JsonPrimitive(it)) } ?: "–", style = DsWidgetType.Mono13, modifier = Modifier.widthIn(min = 32.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Text(v?.let { WidgetFormat.toText(JsonPrimitive(it)) } ?: "–", style = DsWidgetType.Mono13, modifier = Modifier.widthIn(min = DsDimens.S8), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             DsIconButton("plus", NativeWords.MORE, { put((v ?: lo ?: 0.0) + step) }, row = true, enabled = !disabled && (hi == null || (v ?: lo ?: 0.0) < hi))
         }
     }
@@ -643,7 +634,7 @@ internal fun NRating(c: JsonObject, ctx: BindCtx, modifier: Modifier = Modifier)
                 ) {
                     Canvas(Modifier.size(DsWidgetDimens.Star)) {
                         val p = starPath(size.width)
-                        if (i <= v) drawPath(p, DsColors.T1) else drawPath(p, DsColors.Line2, style = Stroke(1.5.dp.toPx(), join = androidx.compose.ui.graphics.StrokeJoin.Round))
+                        if (i <= v) drawPath(p, DsColors.T1) else drawPath(p, DsColors.Line2, style = Stroke(DsDimens.Drawn.toPx(), join = androidx.compose.ui.graphics.StrokeJoin.Round))
                     }
                 }
             }
@@ -690,7 +681,7 @@ internal fun NColor(c: JsonObject, ctx: BindCtx, modifier: Modifier = Modifier) 
             if (c.b("other") == true && (other || v.startsWith("#"))) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
                     parseColor(hex)?.let { Box(Modifier.size(DsWidgetDimens.Swatch).background(it, DsWidgetDimens.ShapeSwatch)) }
-                    DsSmallField(hex, { t -> hex = t.take(7) }, Modifier.width(120.dp), placeholder = "#rrggbb", mono = true, enabled = !disabled, touch = LocalNativePhone.current,
+                    DsSmallField(hex, { t -> hex = t.take(7) }, Modifier.width(HexW), placeholder = "#rrggbb", mono = true, enabled = !disabled, touch = LocalNativePhone.current,
                         error = if (hex.isNotEmpty() && parseColor(hex) == null) NativeWords.PATTERN else null,
                         keyboard = KeyboardOptions(imeAction = ImeAction.Done),
                         actions = KeyboardActions(onDone = { if (parseColor(hex) != null && hex.startsWith("#")) f.set(JsonPrimitive(hex.lowercase())) }),
@@ -700,3 +691,9 @@ internal fun NColor(c: JsonObject, ctx: BindCtx, modifier: Modifier = Modifier) 
         }
     }
 }
+
+// ─── Its own sizes ───
+
+private val SideLabelW = 120.dp
+private val HourW = 52.dp
+private val HexW = 120.dp

@@ -2,9 +2,20 @@ package mv.obitech.crundi.ui.workspace.terminal
 
 
 
+import mv.obitech.crundi.ui.chats.RenameDialog
+import mv.obitech.crundi.ui.ds.DsDotKind
+import mv.obitech.crundi.ui.ds.DsStatusDot
+import mv.obitech.crundi.ui.ds.DsScreenBar
+import mv.obitech.crundi.ui.ds.DsBreadcrumb
+import mv.obitech.crundi.ui.ds.DsCrumb
+import mv.obitech.crundi.ui.ds.DsBarMeta
+import mv.obitech.crundi.ui.ds.DsIconButton
+import mv.obitech.crundi.ui.ds.DsAlertLine
+import mv.obitech.crundi.ui.ds.DsAlertTone
+import mv.obitech.crundi.ui.theme.DsTheme
+import androidx.compose.material3.Text
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,8 +36,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -36,26 +45,16 @@ import mv.obitech.crundi.api.WorkersApi
 import mv.obitech.crundi.api.model.AgentState
 import mv.obitech.crundi.api.model.ChatPc
 import mv.obitech.crundi.api.model.Pane
-import mv.obitech.crundi.ui.chats.LetClaudeName
 import mv.obitech.crundi.ui.chats.PcBar
 import mv.obitech.crundi.ui.chats.PcPullFollow
 import mv.obitech.crundi.ui.chats.PcPullRoute
 import mv.obitech.crundi.ui.chats.TitleBy
 import mv.obitech.crundi.ui.chats.rememberPcPullOpen
-import mv.obitech.crundi.ui.components.BadgeKind
-import mv.obitech.crundi.ui.components.Banner
-import mv.obitech.crundi.ui.components.CrundiDialog
-import mv.obitech.crundi.ui.components.CrundiIconButton
-import mv.obitech.crundi.ui.components.CrundiTextField
-import mv.obitech.crundi.ui.components.DotState
-import mv.obitech.crundi.ui.components.ErrorWords
-import mv.obitech.crundi.ui.components.StateDot
-import mv.obitech.crundi.ui.components.TopBar
-import mv.obitech.crundi.ui.components.errorOrUnsupported
-import mv.obitech.crundi.ui.components.errorText
+import mv.obitech.crundi.api.ErrorWords
+import mv.obitech.crundi.api.errorOrUnsupported
+import mv.obitech.crundi.api.errorText
 import mv.obitech.crundi.ui.nav.LocalNavigator
 import mv.obitech.crundi.ui.shell.LocalAppServices
-import mv.obitech.crundi.ui.theme.CrundiColors
 import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.theme.DsDimens
 import mv.obitech.crundi.ui.workbench.DropKind
@@ -69,12 +68,13 @@ import mv.obitech.crundi.ui.workspace.rememberToast
 
 // ─── State words ───
 
-fun dotOf(p: Pane): DotState = when (p.state) {
-    AgentState.Working -> DotState.Working
-    AgentState.NeedsInput -> DotState.NeedsInput
-    AgentState.Waiting -> DotState.Waiting
-    AgentState.Idle -> DotState.Running
-    AgentState.Exited -> if (p.status == "running") DotState.Running else DotState.Idle
+/** A terminal's state as its dot, as a pane's (paneState): working and idle --ok, waiting on someone --warn, ended --t3. */
+fun dotOf(p: Pane): DsDotKind = when (p.state) {
+    AgentState.Working -> DsDotKind.Ok
+    AgentState.NeedsInput -> DsDotKind.Warn
+    AgentState.Waiting -> DsDotKind.Warn
+    AgentState.Idle -> DsDotKind.Ok
+    AgentState.Exited -> if (p.status == "running") DsDotKind.Ok else DsDotKind.Idle
 }
 
 fun stateWords(p: Pane): String = when (p.state) {
@@ -91,7 +91,7 @@ fun stateWords(p: Pane): String = when (p.state) {
 data class TerminalUi(
     val title: String,
     val subtitle: String = "",
-    val dot: DotState = DotState.Running,
+    val dot: DsDotKind = DsDotKind.Ok,
     val exited: Int? = null,
     val fontSize: Int = 12,
     val input: String = "",
@@ -143,16 +143,28 @@ fun TerminalScreen(
 ) {
     // On --bg0, the web's terminal (its TERM_BG): the output and, on the phone, the input at its foot (Issue 9).
     Column(modifier.fillMaxSize().background(DsColors.Bg0).then(if (inPane) Modifier else Modifier.imePadding())) {
-        if (!inPane) TopBar(ui.title, subtitle = ui.subtitle, onBack = onBack) {
-            StateDot(ui.dot)
-            CrundiIconButton("minus", { onFont(-1) }, contentDescription = "Smaller text", size = 16.dp)
-            CrundiIconButton("plus", { onFont(1) }, contentDescription = "Larger text", size = 16.dp)
-            CrundiIconButton("pencil", onRename, contentDescription = "Rename terminal", size = 16.dp)
+        if (!inPane) DsTheme {
+            DsScreenBar(
+                crumbs = {
+                    DsIconButton("arrow-left", "Back", onBack, phone = true)
+                    DsStatusDot(ui.dot)
+                    DsBreadcrumb(listOf(DsCrumb(ui.title)))
+                },
+                meta = if (ui.subtitle.isEmpty()) null else ({ DsBarMeta { Text(ui.subtitle, maxLines = 1) } }),
+                actions = {
+                    DsIconButton("minus", "Smaller text", { onFont(-1) }, phone = true)
+                    DsIconButton("plus", "Larger text", { onFont(1) }, phone = true)
+                    DsIconButton("pencil", "Rename terminal", onRename, phone = true)
+                },
+            )
         }
         ui.pc?.let { PcBar(it, ui.pulling, onPull, sheet = ui.pullOk) }
-        if (ui.notice.isNotEmpty()) Banner(ui.notice, Modifier.fillMaxWidth().padding(8.dp))
-        if (ui.exited != null) Banner("The process ended (code ${ui.exited}). Close this terminal or open a new one.", Modifier.fillMaxWidth().padding(8.dp), kind = BadgeKind.Warn, icon = "alert-triangle")
-        else if (!ui.connected) Banner("Reconnecting to the server", Modifier.fillMaxWidth().padding(8.dp), kind = BadgeKind.Warn, icon = "refresh")
+        DsTheme {
+            val line = Modifier.fillMaxWidth().padding(DsDimens.S2)
+            if (ui.notice.isNotEmpty()) DsAlertLine(DsAlertTone.Info, ui.notice, line)
+            if (ui.exited != null) DsAlertLine(DsAlertTone.Warn, "The process ended (code ${ui.exited}). Close this terminal or open a new one.", line, icon = "alert-triangle")
+            else if (!ui.connected) DsAlertLine(DsAlertTone.Warn, "Reconnecting to the server", line, icon = "refresh")
+        }
         // The field grows to 40% of the panel (the web's termGrow), then scrolls.
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val fieldMax = maxHeight * DsDimens.ComposerMaxShare
@@ -249,7 +261,7 @@ fun TerminalRoute(id: String) {
         TerminalUi(
             title = live?.label?.ifEmpty { null } ?: emu.title ?: "Terminal",
             subtitle = (live?.project ?: "") + (live?.let { " · " + stateWords(it) } ?: ""),
-            dot = live?.let(::dotOf) ?: DotState.Idle,
+            dot = live?.let(::dotOf) ?: DsDotKind.Idle,
             exited = exited, fontSize = size, input = input,
             connected = status != LiveStatus.Reconnecting && status != LiveStatus.Offline,
             tools = tools && !chatFocused, selecting = selecting, upload = upload,
@@ -291,37 +303,32 @@ fun TerminalRoute(id: String) {
             }
         },
         modifier = Modifier.paneDropTarget("term:$id", DropKind.Terminal)
-            .then(if (PaneDrop.hovered("term:$id")) Modifier.border(2.dp, CrundiColors.Accent) else Modifier),
+            .then(if (PaneDrop.hovered("term:$id")) Modifier.border(DsDimens.FocusWidth, DsColors.Accent) else Modifier),
     )
-    if (pullSheet) Dialog(onDismissRequest = { pullSheet = false }) {
-        Box(Modifier.padding(vertical = 16.dp)) {
-            PcPullRoute(api, id, live?.runsOn?.name.orEmpty(), onOpen = pullOpen) { pullSheet = false }
-        }
-    }
+    if (pullSheet) PcPullRoute(api, id, live?.runsOn?.name.orEmpty(), onOpen = pullOpen) { pullSheet = false }
     // The sheet is shut and a pull is going: its end is said in a toast.
     PcPullFollow(api, id, on = pullOk && live?.runsOn != null, pulling = live?.runsOn?.pulling == true, pcName = live?.runsOn?.name.orEmpty(), sheetOpen = pullSheet) { words, _ -> toast(words) }
     if (renaming) {
         var name by remember { mutableStateOf(live?.title.orEmpty()) }
-        CrundiDialog(
-            "Rename terminal", onDismiss = { renaming = false }, confirm = "Rename",
-            onConfirm = {
+        RenameDialog(
+            "Rename terminal", name, { name = it }, placeholder = "Terminal",
+            onSave = {
                 renaming = false
                 // The person's rename: theirs from then on. Not sent when nothing was changed.
                 TitleBy.toSend(live?.title.orEmpty(), name)?.let { t ->
                     scope.launch { runCatching { api.terminals.rename(id, t) }.onFailure { toast("Could not rename it: " + errorText(it)) } }
                 }
             },
-        ) {
-            CrundiTextField(name, { name = it.take(80) }, placeholder = "Terminal", modifier = Modifier.fillMaxWidth())
-            if (TitleBy.offered(live)) LetClaudeName {
+            onDismiss = { renaming = false },
+            onLetClaude = if (TitleBy.offered(live)) ({
                 renaming = false
                 scope.launch {
                     runCatching { api.terminals.autoTitle(id) }
                         .onSuccess { toast(TitleBy.words(it, chat = false)) }
                         .onFailure { toast("Could not give the title back to Claude: " + errorOrUnsupported(it)) }
                 }
-            }
-        }
+            }) else null,
+        )
     }
 }
 

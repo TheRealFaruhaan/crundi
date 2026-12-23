@@ -128,6 +128,9 @@
 .fl-band--bad > .ic { color: var(--bad); }
 .fl-band__t { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
 .fl-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; flex: 1 1 auto; gap: var(--s-1); padding: var(--s-6); text-align: center; }
+.fl-old { flex: none; }
+.fl-failed { flex: none; margin: var(--s-3); }
+.fl-none { flex: 1 1 auto; }
 .fl-empty__ic { display: inline-flex; }
 .fl-empty__ic > .ic { width: 20px; height: 20px; color: var(--t3); }
 .fl-empty__t { margin-top: var(--s-1); font-weight: 500; overflow-wrap: anywhere; }

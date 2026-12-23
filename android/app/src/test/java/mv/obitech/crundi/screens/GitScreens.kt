@@ -282,6 +282,8 @@ open class GitScreens : ScreenshotTest() {
     @Test fun tabRunning() = shoot("git-tab-running$at") {
         Tab(base().copy(ops = model<JsonObject>("op-running")["op"]!!.let { mapOf("g_7f2" to CrundiJson.decodeFromJsonElement(GitOp.serializer(), it)) }))
     }
+    /** Rows on show that could not be asked for again (F91). */
+    @Test fun tabStale() = shoot("git-tab-stale$at") { Tab(base().copy(stale = "Could not read git")) }
     @Test fun tabFailure() = shoot("git-tab-failure$at") {
         Tab(base().copy(failures = mapOf("" to mv.obitech.crundi.api.model.GitError("The remote cannot be reached", "network", "fatal: unable to access the remote: error 500", act = "fetch")), retry = mapOf("" to GitRetry("fetch", emptyMap()))))
     }

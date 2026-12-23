@@ -49,7 +49,7 @@ import mv.obitech.crundi.api.model.GitRefs
 import mv.obitech.crundi.api.model.GitRepo
 import mv.obitech.crundi.api.model.GitStash
 import mv.obitech.crundi.api.model.GitStatus
-import mv.obitech.crundi.ui.components.errorText
+import mv.obitech.crundi.api.errorText
 import mv.obitech.crundi.ui.ds.DiffPick
 import mv.obitech.crundi.ui.ds.DiffSelection
 
@@ -309,6 +309,8 @@ data class GitTabState(
     val retry: Map<String, GitRetry> = emptyMap(),
     /** A collaborator's Push your branch or Ask the owner to merge is on its way. */
     val collabBusy: String? = null,
+    /** Why the repositories on show could not be asked for again: said over them, which stay (F91). */
+    val stale: String? = null,
     /** Repositories whose commit box amends the last commit (G4). */
     val amending: Set<String> = emptySet(),
     val compare: GitCompareView? = null,
@@ -429,17 +431,24 @@ class GitTabStore(
         if (_state.value.lists) refreshList() else refreshOld()
     }
 
+    /** The list was not answered: with nothing on show it is the tab's error; else the rows stay and it is said over them. */
+    private fun failedAgain(s0: GitTabState, words: String) {
+        if (!s0.loaded || s0.error != null) set { it.copy(loaded = true, error = words) }
+        else if (s0.stale != words) set { it.copy(stale = words) }
+    }
+
     private suspend fun refreshList() {
         val s0 = _state.value
         val fresh = freshNext.also { freshNext = false }
         val r = try { api.repos(project, since = s0.rev.takeIf { s0.error == null && !fresh }, fresh = fresh) } catch (e: ApiException) {
             if (probing && e.notFound && e.body?.get("code") == null) { set { it.copy(lists = false, graphs = false) }; refreshOld(); return }
-            if (!s0.loaded || s0.error != null) set { it.copy(loaded = true, error = errorText(e)) }
+            failedAgain(s0, errorText(e))
             return
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
-            if (!s0.loaded) set { it.copy(loaded = true, error = errorText(e)) }
+            failedAgain(s0, errorText(e))
             return
         }
+        if (s0.stale != null) set { it.copy(stale = null) }
         if (r.same) { settleOps(s0.repos); catchUp(); return }
         val keep = r.repos.map { it.repo }.toSet()
         set { s ->
@@ -533,10 +542,11 @@ class GitTabStore(
         val info = try { api.status(project) } catch (e: CancellationException) { throw e } catch (e: Exception) {
             // One failed question does not turn a tab already shown into the error page (A25); a first one does.
             val words = errorText(e)
-            if (s0.loaded && s0.repos.isNotEmpty() && (e as? ApiException)?.offline == true) return
-            if (s0.error != words) set { it.copy(loaded = true, error = words, repos = emptyList()) }
+            if (s0.loaded && s0.repos.isNotEmpty() && (e as? ApiException)?.offline == true) { failedAgain(s0, words); return }
+            if (s0.error != words) set { it.copy(loaded = true, error = words, stale = null, repos = emptyList()) }
             return
         }
+        if (s0.stale != null) set { it.copy(stale = null) }
         // Compared whole: equal is the same as `same`.
         if (s0.loaded && s0.views[""]?.info == info && s0.error == null) return
         val repo = legacyRepo(project, info)

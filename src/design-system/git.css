@@ -251,6 +251,8 @@
 .gt-rem .ds-card__row { min-height: 72px; }
 .gt-rem .ds-card__row:first-child { border-top: 0; }
 .gt-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s-1); flex: 1 1 auto !important; padding: var(--s-6); text-align: center; }
+.gt-failed { flex: none; margin: var(--s-3); }
+.gt-left--fill:has(> .gt-failed) { justify-content: flex-start; }
 .gt-empty__ic .ic { width: 20px; height: 20px; color: var(--t3); }
 .gt-empty__t { margin-top: var(--s-1); font-weight: 500; }
 .gt-empty__s { max-width: 46ch; font-size: 12.5px; color: var(--t2); }
@@ -518,6 +520,7 @@
 .gt-gsp > .gt-g { position: absolute; left: 0; right: 0; }
 .gt-gsp > .gt-gload { position: absolute; left: 0; right: 0; }
 .gt-gmsg { position: absolute; inset: 0; display: flex; }
+.gt-gmsg > .gt-failed { flex: 1 1 auto; align-self: flex-start; }
 .gt-gnote[hidden], .gt-gbar[hidden] { display: none; }
 .gt-qn, .gt-qx, .gt-fb, .gt-fx { display: contents; }
 .gt-gnote:not(:empty) { flex: none; }
@@ -606,6 +609,7 @@
 
 /* Bands: the under-way bar, then each failure under it. */
 .gt-bandw { display: flex; flex-direction: column; flex: none; }
+.gt-bandw > .ds-alert { margin: var(--s-2) var(--s-3); }
 .gt-band__m[hidden] { display: none; }
 
 /* Why Commit, Merge and the like are greyed: said beside or under them, not only as a tooltip. */
@@ -657,7 +661,7 @@
 .gt-ed__l--o { background: color-mix(in srgb, var(--t3) 8%, transparent); }
 .gt-ed__l--m { background: color-mix(in srgb, var(--warn) 14%, transparent); }
 .gt-ed .gt-edit { grid-column: 2; grid-row: 1; position: relative; min-height: 0; height: 100%; padding: var(--s-2) var(--s-3); overflow: hidden; border: 0; border-radius: 0; background: transparent; white-space: pre-wrap; overflow-wrap: anywhere; }
-/* One ring, the box's own: the page's ring on any focused textarea is not drawn again at the numbers' edge (F215). */
+/* One ring, the box's own: none at the numbers' edge (F215). */
 .gt-ed .gt-edit:focus, .gt-ed .gt-edit:focus-visible { border: 0; outline: none; box-shadow: none; }
 /* The lines kept by a choice keep their side's tint; the base's own lines, a grey one. */
 .gt-l--o { background: color-mix(in srgb, var(--t3) 8%, transparent); }

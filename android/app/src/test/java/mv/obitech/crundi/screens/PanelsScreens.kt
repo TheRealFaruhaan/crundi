@@ -88,9 +88,13 @@ class PanelsScreens : ScreenshotTest() {
     @Test fun checks() = shoot("panels-checks") {
         PanelsScreen(PanelsState("crundi", Load.Ready(widgets), "build-board", PanelPane.Checks, shots = Load.Ready(listOf(PanelShot("cell", "live"), PanelShot("dock", "empty")))))
     }
+    // The Checks pictures in a row that scrolls sideways (wf-shots, spec 7c 3.4), at 390 and 1280; a tap opens the media viewer (media-checks).
+    @Test fun checksPhone() { onPhone(); shoot("media-checks-tab") { PanelsScreen(PanelsState("crundi", Load.Ready(widgets), "build-board", PanelPane.Checks, shots = Load.Ready(listOf(PanelShot("cell", "live"), PanelShot("dock", "empty"), PanelShot("pane", "live"))))) } }
+    @Test fun checksWide() { onWide(); shoot("media-checks-tab-wide") { PanelsScreen(PanelsState("crundi", Load.Ready(widgets), "build-board", PanelPane.Checks, shots = Load.Ready(listOf(PanelShot("cell", "live"), PanelShot("dock", "empty"), PanelShot("pane", "live"))))) } }
     @Test fun closed() = shoot("panels-closed") { PanelsScreen(PanelsState("crundi", Load.Ready(widgets), "old-chart")) }
     @Test fun empty() = shoot("panels-empty") { PanelsScreen(PanelsState("dhivo-socials", Load.Ready(emptyList()))) }
     @Test fun globalEmpty() = shoot("panels-global-empty") { PanelsScreen(PanelsState("", Load.Ready(emptyList()))) }
+    @Test fun olderServer() = shoot("panels-older-server") { PanelsScreen(PanelsState("crundi", Load.Failed(mv.obitech.crundi.api.ErrorWords.NOT_SUPPORTED))) }
     @Test fun error() = shoot("panels-error") { PanelsScreen(PanelsState("crundi", Load.Failed("The server cannot be reached. Check the connection and try again."))) }
     /** Delete asks in the shared dialog (F1): a sheet on the phone, centred and 560 wide on a tablet; Cancel the default, Delete danger. */
     @Test fun delete() = shoot("widget-delete") { PanelsScreen(PanelsState("crundi", Load.Ready(widgets), "build-board", deleting = true)) }
@@ -157,7 +161,10 @@ class PanelsScreens : ScreenshotTest() {
             PhoneSheet(w.title) { WidgetMoreSheetRows(w, DockMore, WidgetOps.None, false, {}, moving = false, onMove = {}, done = {}) }
         }
     }
-    /** The same on a tablet: the menu by the "…" (drawn as its panel), and Move to's slots in a submenu beside its row, top to top (F11). */
+    /**
+     * The same on a tablet: the menu by the "…", and Move to's slots in a submenu beside its row, top to top (F11). Both
+     * are drawn as panels: a real menu asks for frames while it is open, and Robolectric then waits a quarter of an hour.
+     */
     @Test @Config(qualifiers = TABLET) fun dockMenuTablet() = shoot("widget-dock-menu-tablet") {
         val w = docked.first()
         Box(Modifier.fillMaxSize()) {
@@ -167,7 +174,7 @@ class PanelsScreens : ScreenshotTest() {
             }
             DsTheme {
                 Row(Modifier.align(Alignment.TopEnd).padding(top = 44.dp, end = 16.dp), horizontalArrangement = Arrangement.spacedBy(DsDimens.S1)) {
-                    DsMenuPanel { WidgetMoreMenuItems(w, DockMore, WidgetOps.None, false, {}, moving = true, onMove = {}, done = {}) }
+                    DsMenuPanel { WidgetMoreMenuItems(w, DockMore, WidgetOps.None, false, {}, moving = false, onMove = {}, done = {}) }
                     DsMenuPanel(title = "Move to") { WidgetMoveMenuItems(w, WidgetOps.None, done = {}) }
                 }
             }

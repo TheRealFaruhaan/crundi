@@ -1,6 +1,5 @@
 package mv.obitech.crundi.ui.operations
 
-import mv.obitech.crundi.api.AuthConfig
 import mv.obitech.crundi.api.TelegramBot
 import mv.obitech.crundi.api.model.ServerSettings
 import mv.obitech.crundi.api.model.TelegramChannel
@@ -20,20 +19,17 @@ class TelegramRulesTest {
         assertEquals(listOf("PROJECTS_DIR", "WEB_PORT", "CLOUDFLARE_TUNNEL_TOKEN", "CLOUDFLARE_TUNNEL_URL", "DATA_DIR"), newer.fields.map { it.key })
     }
 
-    @Test fun theSignInHeaderSaysWhereTheBotIs() {
-        assertEquals("Not set up", SignInRules.state(AuthConfig(telegramBot = TelegramBot(tokenSet = false)), "telegram"))
-        assertEquals("Restart needed", SignInRules.state(AuthConfig(telegram = true, telegramAvailable = true, telegramBot = TelegramBot(tokenSet = true, restartRequired = true)), "telegram"))
-        assertEquals("On", SignInRules.state(AuthConfig(telegram = true, telegramAvailable = true, telegramBot = TelegramBot(tokenSet = true)), "telegram"))
-        assertEquals("Off", SignInRules.state(AuthConfig(telegramAvailable = true, telegramBot = TelegramBot(tokenSet = true)), "telegram"))
-        assertTrue(SignInRules.telegramStatus(TelegramBot(tokenSet = true, status = "connected", botUsername = "crundi_bot")).startsWith("Bot @crundi_bot is connected"))
+    @Test fun theSignInRowSaysWhereTheBotIs() {
+        assertEquals("Not set up", SignInRules.telegramStatus(TelegramBot()))
+        assertEquals("Saved. Restart Crundi to start the bot, then turn it on.", SignInRules.telegramStatus(TelegramBot(tokenSet = true, restartRequired = true)))
+        assertEquals("Bot @crundi_bot is connected, for @me", SignInRules.telegramStatus(TelegramBot(tokenSet = true, status = "connected", botUsername = "crundi_bot", allowedUsername = "me")))
         assertTrue(SignInRules.telegramStatus(TelegramBot(tokenSet = true, status = "offline")).startsWith("The bot is offline"))
-        assertTrue(SignInRules.telegramStatus(TelegramBot()).startsWith("Not set up. Create a bot with @BotFather"))
     }
 
     @Test fun theChannelSaysHowTheBotIs() {
-        assertEquals("Not set up", telegramBotState(TelegramChannel()).first)
-        assertEquals("Saved, waiting for a restart", telegramBotState(TelegramChannel(tokenSet = true, restartRequired = true)).first)
-        assertEquals("Connected as @crundi_bot", telegramBotState(TelegramChannel(botStatus = "connected", tokenSet = true, botUsername = "crundi_bot")).first)
-        assertEquals("Offline", telegramBotState(TelegramChannel(botStatus = "offline", tokenSet = true)).first)
+        assertEquals("Not set up", telegramBotState(TelegramChannel()))
+        assertEquals("Saved, waiting for a restart", telegramBotState(TelegramChannel(tokenSet = true, restartRequired = true)))
+        assertEquals("Connected as @crundi_bot", telegramBotState(TelegramChannel(botStatus = "connected", tokenSet = true, botUsername = "crundi_bot")))
+        assertEquals("Offline", telegramBotState(TelegramChannel(botStatus = "offline", tokenSet = true)))
     }
 }

@@ -9,9 +9,11 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
+import androidx.compose.ui.graphics.toArgb
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.MessageDigest
+import mv.obitech.crundi.ui.theme.DsColors
 
 /**
  * A project's own icon, kept on the phone.
@@ -150,7 +152,7 @@ object Icons {
         fun opaque(x: Int, y: Int) = Color.alpha(small.getPixel(x, y)) > 200
         val tile = opaque(1, 12) && opaque(22, 12) && opaque(12, 1) && opaque(12, 22)
         val covers = clear < 6 || tile
-        val ground = if (seen > 0 && lum / seen > 0.6) 0xFF15151C.toInt() else 0xFFF4F4F7.toInt()
+        val ground = if (seen > 0 && lum / seen > 0.6) DsColors.IconGroundDark.toArgb() else DsColors.IconGroundLight.toArgb()
         // What a tile is made of at its edge, to carry on with where the
         // shape it is cut to reaches past it.
         val edge = small.getPixel(1, 12) or 0xFF000000.toInt()

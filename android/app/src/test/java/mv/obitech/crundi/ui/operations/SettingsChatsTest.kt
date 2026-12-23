@@ -19,12 +19,11 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
 /**
- * Settings › Chats' Auto-compact (build spec 4, 3.5, O6; 6.2's
- * SettingsChatsTest): Claude Code's own setting per model, its values, the
- * unavailable cases, and an older server that keeps today's row.
+ * Settings › New chats: how they start, and Auto-compact: Claude Code's own setting per model, its values, the
+ * unavailable cases, and an older server that keeps one row for new chats.
  */
 @RunWith(AndroidJUnit4::class)
-@Config(sdk = [35])
+@Config(sdk = [35], qualifiers = "w390dp-h844dp")
 class SettingsChatsTest {
     @get:Rule val compose = createComposeRule()
 
@@ -38,14 +37,13 @@ class SettingsChatsTest {
         ),
         sizes = sizes,
     )
-    private val allAuto = list.copy(models = list.models.map { it.copy(value = "auto", from = "none") })
-    private fun chats(c: ClaudeAutocompact? = list, load: String? = null, owner: Boolean = true, error: String? = null) =
-        SettingsChats(supported = true, owner = owner, defaults = ChatDefaults("acceptEdits", ""), claudeSupported = true, claude = c, claudeLoad = load, claudeError = error)
+    private fun chats(c: ClaudeAutocompact? = list, load: String? = null, owner: Boolean = true) =
+        SettingsChats(supported = true, owner = owner, defaults = ChatDefaults("acceptEdits", ""), claudeSupported = true, claude = c, claudeLoad = load)
+
+    private fun show(c: SettingsChats, onRetry: () -> Unit = {}, onMode: (String) -> Unit = {}, onClaude: (ClaudeAutocompactModel, String) -> Unit = { _, _ -> }) =
+        compose.setContent { DsTheme { ChatsScreen(c, onRetry = onRetry, onMode = onMode, onClaude = onClaude) } }
 
     @Test fun words() {
-        assertEquals("Set for 2 models", ChatsSettingsWords.claudeValue(list))
-        assertEquals("Auto", ChatsSettingsWords.claudeValue(allAuto))
-        assertEquals("Set for 1 model", ChatsSettingsWords.claudeValue(list.copy(models = list.models.take(2))))
         assertEquals("Opus 5.5: auto-compact at 400k", ChatsSettingsWords.saved("Opus 5.5", "400000"))
         assertEquals("Opus 5.5: auto-compact Auto", ChatsSettingsWords.saved("Opus 5.5", "auto"))
         assertEquals(listOf(200_000L), ChatsSettingsWords.sizes(list.models[3], sizes))
@@ -55,94 +53,83 @@ class SettingsChatsTest {
         assertEquals("failed", ChatsSettingsWords.loadError(ApiException(500, "boom")))
     }
 
-    @Test fun oneRowWithTheModelsSummary() {
-        compose.setContent { DsTheme { ChatsGroup(chats(), {}, {}) } }
-        compose.onNodeWithText("Auto-compact").assertIsDisplayed()
-        compose.onNodeWithText(ChatsSettingsWords.CLAUDE_DESC).assertIsDisplayed()
-        compose.onNodeWithText("Set for 2 models").assertIsDisplayed()
-        compose.onAllNodesWithText(ChatsSettingsWords.COMPACT).assertCountEquals(0)
-        // The permission-mode row is unchanged.
+    @Test fun aRowForEachModelWithItsValue() {
+        show(chats())
         compose.onNodeWithText(ChatsSettingsWords.MODE).assertIsDisplayed()
-    }
-
-    @Test fun theSheetListsTheModelsWithTheirValues() {
-        compose.setContent { DsTheme { ChatsGroup(chats(), {}, {}, openAt = "claude") } }
-        compose.onNodeWithText(ChatsSettingsWords.CLAUDE_SHEET_DESC).assertIsDisplayed()
+        compose.onNodeWithText("Accept edits").assertIsDisplayed()
         for (n in listOf("Fable 5.2", "Opus 5.5", "Sonnet 5.5", "Haiku 5.5")) compose.onNodeWithText(n).assertIsDisplayed()
         compose.onNodeWithText("400k").assertIsDisplayed()
         compose.onNodeWithText("250k").assertIsDisplayed()
         compose.onAllNodesWithText("Auto").assertCountEquals(2)
         compose.onNodeWithText(ChatsSettingsWords.CLAUDE_NOTE).assertIsDisplayed()
+        compose.onAllNodesWithText(ChatsSettingsWords.COMPACT_DESC).assertCountEquals(0)
     }
 
-    @Test fun aModelsSizesOpenInPlaceAndAPickSavesIt() {
+    @Test fun aPickSavesThatModelsSize() {
         var saved: Pair<String, String>? = null
-        compose.setContent { DsTheme { ChatsGroup(chats(), {}, {}, onClaude = { m, v -> saved = m.full to v }, openAt = "claude") } }
-        compose.onNodeWithText("Haiku 5.5").performClick()
-        compose.onNodeWithText("Claude Code’s setting for every Haiku 5.5 chat").assertIsDisplayed()
+        show(chats(list.copy(models = list.models.takeLast(1))), onClaude = { m, v -> saved = m.full to v })
+        compose.onNodeWithText("Auto").performClick()
         // Only the sizes that fit Haiku's 200k window.
         compose.onAllNodesWithText("400k").assertCountEquals(0)
         compose.onNodeWithText("200k").performClick()
-        assertEquals("claude-haiku-5-5" to "200000", saved)
+        compose.runOnIdle { assertEquals("claude-haiku-5-5" to "200000", saved) }
     }
 
-    @Test fun theSizesHaveAWayBackToTheModels() {
-        compose.setContent { DsTheme { ChatsGroup(chats(), {}, {}, openAt = "claude:claude-opus-5-5") } }
-        // "‹ Auto-compact" first: back to the list of models, in the same sheet (F26/F43).
-        compose.onAllNodesWithText("Auto-compact")[2].performClick()
-        compose.onNodeWithText("Fable 5.2").assertIsDisplayed()
-        compose.onNodeWithText(ChatsSettingsWords.CLAUDE_SHEET_DESC).assertIsDisplayed()
-    }
-
-    @Test fun twoSentencesKeepTheirFullStops() {
-        assertEquals("Claude Code’s setting for each model. Every chat and terminal of that model uses it.", ChatsSettingsWords.CLAUDE_DESC)
-        assertEquals("Saved in Claude Code’s settings on the server. A running chat takes a change from its model menu at once.", ChatsSettingsWords.CLAUDE_NOTE)
-        assertEquals("Claude Code’s settings file is not valid JSON. Fix it on the server first.", ChatsSettingsWords.INVALID)
+    @Test fun aModeIsPickedForNewChats() {
+        var mode = ""
+        show(chats(), onMode = { mode = it })
+        compose.onNodeWithText("Accept edits").performClick()
+        compose.onNodeWithText("Plan").performClick()
+        compose.runOnIdle { assertEquals("plan", mode) }
     }
 
     @Test fun unavailableSaysWhy() {
-        compose.setContent { DsTheme { ChatsGroup(chats(owner = false, c = null), {}, {}) } }
-        compose.onAllNodesWithText("Only the owner can set this").assertCountEquals(2)
+        show(chats(owner = false, c = null))
+        compose.onAllNodesWithText(ChatsSettingsWords.OWNER).assertCountEquals(2)
     }
 
     @Test fun theEnvironmentVariableWins() {
-        compose.setContent { DsTheme { ChatsGroup(chats(list.copy(env = 200_000)), {}, {}) } }
+        show(chats(list.copy(env = 200_000)))
         compose.onNodeWithText(ChatsSettingsWords.ENV).assertIsDisplayed()
     }
 
     @Test fun anInvalidSettingsFileSaysFixItFirst() {
-        compose.setContent { DsTheme { ChatsGroup(chats(null, load = "invalid"), {}, {}) } }
+        show(chats(null, load = "invalid"))
         compose.onNodeWithText(ChatsSettingsWords.INVALID).assertIsDisplayed()
     }
 
-    @Test fun aFailedLoadSaysCouldNotLoadItWithRetry() {
+    @Test fun aFailedListSaysCouldNotLoadItWithRetry() {
         var retried = 0
-        compose.setContent { DsTheme { ChatsGroup(chats(null, load = "failed"), {}, {}, onRetry = { retried++ }) } }
-        compose.onNodeWithText("Could not load it").assertIsDisplayed()
+        show(chats(null, load = "failed"), onRetry = { retried++ })
+        compose.onNodeWithText("Could not load the auto-compact sizes", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Retry").performClick()
-        assertEquals(1, retried)
+        compose.runOnIdle { assertEquals(1, retried) }
     }
 
-    @Test fun whileLoadingTheValueSaysLoading() {
-        compose.setContent { DsTheme { ChatsGroup(chats(null), {}, {}) } }
-        compose.onNodeWithText("Auto-compact").assertIsDisplayed()
-        compose.onAllNodesWithText("Loading…").assertCountEquals(1)
+    @Test fun aFailedPageSaysCouldNotLoadItWithRetry() {
+        var retried = 0
+        show(SettingsChats(supported = true, failed = true), onRetry = { retried++ })
+        compose.onNodeWithText("Could not load the settings for new chats", substring = true).assertIsDisplayed()
+        compose.onAllNodesWithText(ChatsSettingsWords.NOT_SUPPORTED).assertCountEquals(0)
+        compose.onNodeWithText("Retry").performClick()
+        compose.runOnIdle { assertEquals(1, retried) }
     }
 
-    @Test fun aRefusalIsTheAlertLine() {
-        compose.setContent { DsTheme { ChatsGroup(chats(error = "Only the owner can change this"), {}, {}) } }
-        compose.onNodeWithText("Only the owner can change this").assertIsDisplayed()
-    }
-
-    @Test fun anOlderServerKeepsTodaysRow() {
-        compose.setContent { DsTheme { ChatsGroup(SettingsChats(supported = true, defaults = ChatDefaults("", "400000")), {}, {}) } }
-        compose.onNodeWithText(ChatsSettingsWords.COMPACT).assertIsDisplayed()
+    @Test fun anOlderServerKeepsOneRow() {
+        show(SettingsChats(supported = true, defaults = ChatDefaults("", "400000")))
+        compose.onNodeWithText(ChatsSettingsWords.COMPACT_DESC).assertIsDisplayed()
         compose.onNodeWithText("400k").assertIsDisplayed()
     }
 
-    /** A server that lists the capability but answers 404: today's row too. */
-    @Test fun aMissingRouteKeepsTodaysRow() {
-        compose.setContent { DsTheme { ChatsGroup(chats(null, load = "missing"), {}, {}) } }
-        compose.onNodeWithText(ChatsSettingsWords.COMPACT).assertIsDisplayed()
+    /** A server that lists the capability but answers 404: the older row too. */
+    @Test fun aMissingRouteKeepsTheOlderRow() {
+        show(chats(null, load = "missing"))
+        compose.onNodeWithText(ChatsSettingsWords.COMPACT_DESC).assertIsDisplayed()
+    }
+
+    @Test fun onlyAMissingRouteSaysNotSupported() {
+        show(SettingsChats(supported = true, missing = true))
+        compose.onAllNodesWithText(ChatsSettingsWords.NOT_SUPPORTED).assertCountEquals(2)
+        compose.onAllNodesWithText("Retry").assertCountEquals(0)
     }
 }

@@ -97,7 +97,7 @@ internal fun NGraph(c: JsonObject, ctx: BindCtx, modifier: Modifier = Modifier) 
                     val mid = (pts[best] + pts[best + 1]) / 2f
                     val laid = measurer.measure(label, DsWidgetType.Meta.copy(fontSize = 11.sp, lineHeight = 16.sp), softWrap = false)
                     val tl = Offset(mid.x - laid.size.width / 2f, mid.y - laid.size.height / 2f)
-                    drawRect(surface, tl - Offset(2.dp.toPx(), 0f), Size(laid.size.width + 4.dp.toPx(), laid.size.height.toFloat()))
+                    drawRect(surface, tl - Offset(DsDimens.S05.toPx(), 0f), Size(laid.size.width + DsDimens.S1.toPx(), laid.size.height.toFloat()))
                     drawText(laid, topLeft = tl)
                 }
             }
@@ -133,7 +133,7 @@ private fun NGraphNode(n: GraphNodeIn, at: GraphNodeOut, onPress: (() -> Unit)?)
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(DsDimens.S2),
     ) {
-        if (n.tone != null) NDot(n.tone, size = 6.dp)
+        if (n.tone != null) NDot(n.tone, size = DsDimens.Dot)
         Column {
             Text(n.title, style = DsWidgetType.NodeTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (n.sub.isNotEmpty()) Text(n.sub, style = DsWidgetType.NodeSub, maxLines = 1, overflow = TextOverflow.Ellipsis)

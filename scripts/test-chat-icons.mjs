@@ -113,7 +113,7 @@ if (process.platform === 'win32') {
   const web = read('src', 'webapp.js');
   ok(/\/\^\\\/api\\\/terminals\\\/\(\[\^\/\]\+\)\\\/\(close\|resize\|rename\|auto-title\|icon\)\$\//.test(web), 'route: POST /api/terminals/<id>/icon');
   ok(/\|autocompact\|icon\|history\|/.test(web), 'route: POST /api/ui-sessions/<id>/icon');
-  ok(/if \(!sess \|\| !sess\.collaborator \|\| sess\.collaborator\.key !== principal\.collabKey\) return json\(res, \{ ok: false, error: 'Only the owner can change this' \}, 403\);/.test(web), 'route: a collaborator only on their own chat (403 otherwise)');
+  ok(/if \(isConfined\(principal\) && !ownChatOf\(principal, sid\)\) return json\(res, \{ ok: false, error: 'No such session' \}, 404\);/.test(web), 'route: a collaborator only on their own chat (any other is not there)');
   ok(/\.\.\.panes\.listParked\(\)\.map\(\(p\) => \{ const i = chatIconStore\(config\.dataDir\)\.get\(p\.id\); return i \? \{ \.\.\.p, icon: i \} : p; \}\)/.test(web), 'state: parked panes carry their icon');
   ok(/inUse: claimed\.has\(x\.id\), \.\.\.iconOfRow\(x\.id\)/.test(web), 'resumable: each row carries the icon of the chat that last had it');
   ok(/'chat-icons',/.test(read('src', 'client-version.js')), 'capability: chat-icons');

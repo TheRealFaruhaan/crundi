@@ -11,7 +11,7 @@
   --radius: var(--r-card); --radius-sm: var(--r-ctl);
   --shadow-sm: none; --shadow-md: var(--shadow-float); --shadow-lg: var(--shadow-float);
   --ring: 0 0 0 2px var(--accent); --glow: none;
-  --accent-hover: var(--accent); --accent-dim: rgba(139,142,245,.14); --accent-grad: var(--t2); --surface-hi: none; --sky: var(--cru-listen);
+  --accent-hover: var(--accent); --accent-deep: var(--brand-2); --amber: var(--brand-warm); --accent-dim: rgba(139,142,245,.14); --accent-grad: var(--t2); --surface-hi: none; --sky: var(--cru-listen);
   --bg-primary-rgb: 14,15,17;
 }
 

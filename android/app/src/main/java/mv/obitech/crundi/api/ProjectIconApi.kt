@@ -61,7 +61,7 @@ class ProjectIconApi internal constructor(private val rpc: Rpc) {
         /**
          * The route is not there: any 405, or a 404 carrying the router's own
          * "Not found" (an unknown project is a 404 too, "Unknown project",
-         * and is said as it is). As ui.components.routeMissing, plus the 405.
+         * and is said as it is). As routeMissing, plus the 405.
          */
         internal fun missing(e: ApiException): Boolean =
             e.status == 405 || (e.status == 404 && e.message.trim().trimEnd('.').equals("Not found", ignoreCase = true))

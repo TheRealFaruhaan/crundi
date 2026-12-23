@@ -23,6 +23,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -73,6 +75,8 @@ data class DsAskSpec(
     val conflicts: List<String> = emptyList(),
     /** The question changed under the person since it was first shown. */
     val changed: Boolean = false,
+    /** The button that keeps things as they are ("Stay" when leaving a page: ruling 28). */
+    val cancel: String = "Cancel",
 ) {
     /** The files shown and the count of the rest ("and 12 more"; 0 for none). */
     val shownFiles get() = files.take(DsGitDimens.AskListMax)
@@ -131,45 +135,53 @@ fun DsAskBody(
     icon: String? = null, alt: DsAskAlt? = null, onAlt: () -> Unit = {}, phone: Boolean = dsPhone(), extra: (@Composable () -> Unit)? = null,
 ) {
     val cancel = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { cancel.requestFocus() } }
     Column(Modifier.fillMaxWidth().padding(horizontal = DsDimens.S2), verticalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
         // What went wrong, or changed, is said over the body.
         (error ?: if (spec.changed) ASK_CHANGED else null)?.let { DsAlertLine(DsAlertTone.Bad, it, icon = "alert-circle") }
         DsAskLists(spec, phone)
         if (spec.note.isNotEmpty()) Text(spec.note, style = DsType.Desc)
         extra?.invoke()
-        DsAskButtons(spec.confirm, onOk, onCancel, danger = spec.danger, busy = busy, icon = icon, cancelFocus = cancel, phone = phone, alt = alt, onAlt = onAlt)
+        DsAskButtons(spec.confirm, onOk, onCancel, danger = spec.danger, busy = busy, icon = icon, cancelFocus = cancel, phone = phone, alt = alt, onAlt = onAlt, cancel = spec.cancel)
     }
 }
 
 /**
  * Cancel, a third answer when there is one ([alt]), and the answer at a dialog's foot: at the end, 32 high; on the
  * phone they share the row, 40 high, equally where their words let them, as the web's .ds-dlg__foot. An [extra]
- * button goes before them (on the phone in a row of its own above).
+ * button goes before them (on the phone in a row of its own above). In a wide dialog they are its foot
+ * ([DsDialogFoot]): under the body, never scrolled away. [cancelFocus]: Cancel takes the focus when they appear.
  */
 @Composable
 fun DsAskButtons(
     ok: String, onOk: () -> Unit, onCancel: () -> Unit, danger: Boolean = false, busy: Boolean = false, enabled: Boolean = true, icon: String? = null,
-    cancelFocus: FocusRequester? = null, phone: Boolean = dsPhone(), alt: DsAskAlt? = null, onAlt: () -> Unit = {}, extra: (@Composable () -> Unit)? = null,
-) {
-    val foot = Modifier.fillMaxWidth().padding(top = DsDimens.S1, bottom = DsDimens.S2)
-    val tall = if (phone) Modifier.heightIn(min = DsDimens.HField) else Modifier
-    val buttons = @Composable {
-        DsButton("Cancel", onCancel, if (cancelFocus != null) tall.focusRequester(cancelFocus) else tall, enabled = !busy)
-        if (alt != null) DsButton(alt.label, onAlt, tall, variant = if (alt.danger) DsButtonVariant.Danger else DsButtonVariant.Default, enabled = !busy)
-        DsButton(ok, onOk, tall, variant = if (danger) DsButtonVariant.Danger else DsButtonVariant.Primary, busy = busy, enabled = enabled, icon = icon)
-    }
+    cancelFocus: FocusRequester? = null, phone: Boolean = dsPhone(), alt: DsAskAlt? = null, onAlt: () -> Unit = {}, cancel: String = "Cancel",
+    extra: (@Composable () -> Unit)? = null,
+) = DsFoot(phone, start = extra) { tall ->
+    if (cancelFocus != null) LaunchedEffect(Unit) { runCatching { cancelFocus.requestFocus() } }
+    DsButton(cancel, onCancel, if (cancelFocus != null) tall.focusRequester(cancelFocus) else tall, enabled = !busy)
+    if (alt != null) DsButton(alt.label, onAlt, tall, variant = if (alt.danger) DsButtonVariant.Danger else DsButtonVariant.Default, enabled = !busy)
+    DsButton(ok, onOk, tall, variant = if (danger) DsButtonVariant.Danger else DsButtonVariant.Primary, busy = busy, enabled = enabled, icon = icon)
+}
+
+/**
+ * A dialog's or a form sheet's foot, the web's .ds-dlg__foot: its [buttons] at the end, 32 high; on the phone 40 high
+ * and sharing the width (one button takes all of it). Each button takes the modifier it is given. [start] goes before
+ * them (on the phone in a row of its own above). In a wide dialog it is the foot that stays under the body.
+ */
+@Composable
+fun DsFoot(phone: Boolean = dsPhone(), modifier: Modifier = Modifier, start: (@Composable () -> Unit)? = null, buttons: @Composable (Modifier) -> Unit) = DsDialogFoot {
+    val foot = modifier.fillMaxWidth().padding(top = DsDimens.S1, bottom = DsDimens.S2)
     if (phone) {
-        extra?.invoke()
-        AskFoot(foot, buttons)
+        start?.invoke()
+        DsFootShare(foot) { buttons(Modifier.heightIn(min = DsDimens.HField)) }
     } else Row(foot, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
-        extra?.invoke(); Spacer(Modifier.weight(1f)); buttons()
+        start?.invoke(); Spacer(Modifier.weight(1f)); buttons(Modifier)
     }
 }
 
 /** A row its children share equally; one whose words need more takes what they need, and one that does not fit goes on to a next row (flex: 1 1 0, wrapping). */
 @Composable
-private fun AskFoot(modifier: Modifier, content: @Composable () -> Unit) = Layout(content, modifier) { all, c ->
+internal fun DsFootShare(modifier: Modifier, minHeight: Dp = 0.dp, content: @Composable () -> Unit) = Layout(content, modifier) { all, c ->
     val gap = DsDimens.S2.roundToPx()
     val need = all.map { it.maxIntrinsicWidth(Constraints.Infinity).coerceAtMost(c.maxWidth) }
     val lines = ArrayList<List<Int>>()
@@ -181,7 +193,7 @@ private fun AskFoot(modifier: Modifier, content: @Composable () -> Unit) = Layou
     if (line.isNotEmpty()) lines += line
     val placed = lines.map { l ->
         val wide = askShares(l.map { need[it] }, c.maxWidth - gap * (l.size - 1))
-        l.mapIndexed { n, i -> all[i].measure(Constraints(minWidth = wide[n], maxWidth = wide[n])) }
+        l.mapIndexed { n, i -> all[i].measure(Constraints(minWidth = wide[n], maxWidth = wide[n], minHeight = minHeight.roundToPx())) }
     }
     val high = placed.map { l -> l.maxOf { it.height } }
     layout(c.maxWidth, high.sum() + gap * (high.size - 1).coerceAtLeast(0)) {

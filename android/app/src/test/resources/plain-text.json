@@ -1,0 +1,179 @@
+{
+ "about": "What Copy gives for a message in the Inbox: the web's CrundiInbox.plain and whole (app/vendor/crundi-inbox.js) and the Android app's are both held to this file. 'plain': markdown -> text. 'whole': an item's title (its first line, kept apart) and text -> the text copied.",
+ "plain": [
+  {
+   "name": "plain words stay as they are",
+   "markdown": "The build is done.\nAll 40 tests pass.",
+   "text": "The build is done.\nAll 40 tests pass."
+  },
+  {
+   "name": "nothing",
+   "markdown": "",
+   "text": ""
+  },
+  {
+   "name": "headings lose their marks",
+   "markdown": "# Release 1.22\n\nReady to try.\n\n## What is new ##\nThe inbox\n### C# stays\nSetext\n------\nText\nTop\n===\nMore",
+   "text": "Release 1.22\n\nReady to try.\n\nWhat is new\nThe inbox\nC# stays\nSetext\nText\nTop\nMore"
+  },
+  {
+   "name": "bold, italic and struck out words",
+   "markdown": "**Done:** the *new* screen, __all the__ _ways_, ~~not this~~, ***all of it***, **bold with *italic* inside**",
+   "text": "Done: the new screen, all the ways, not this, all of it, bold with italic inside"
+  },
+  {
+   "name": "bold over two lines",
+   "markdown": "**Waiting for you:\nthe key** is missing",
+   "text": "Waiting for you:\nthe key is missing"
+  },
+  {
+   "name": "marks that are not emphasis",
+   "markdown": "2 * 3 * 4 = 24, *.js and *.ts, snake_case_name, __init__.py, a ** b, 5 ~ 6, #hash, C# and F#",
+   "text": "2 * 3 * 4 = 24, *.js and *.ts, snake_case_name, __init__.py, a ** b, 5 ~ 6, #hash, C# and F#"
+  },
+  {
+   "name": "escaped marks",
+   "markdown": "\\*not bold\\* and \\_this\\_ and \\[x\\] in C:\\Users\\me",
+   "text": "*not bold* and _this_ and [x] in C:\\Users\\me"
+  },
+  {
+   "name": "bullets, one inside another",
+   "markdown": "Changed:\n- one\n  - **two**\n    * three\n+ four\n\n* five",
+   "text": "Changed:\n• one\n  • two\n    • three\n• four\n\n• five"
+  },
+  {
+   "name": "a bullet that goes on",
+   "markdown": "- one\n  more of one\n- two",
+   "text": "• one\n  more of one\n• two"
+  },
+  {
+   "name": "tasks",
+   "markdown": "- [x] tests\n- [ ] the *owner's* try",
+   "text": "• [x] tests\n• [ ] the owner's try"
+  },
+  {
+   "name": "numbers stay",
+   "markdown": "1. Open the page\n2. Press **Copy**\n   1. twice\n10) Done",
+   "text": "1. Open the page\n2. Press Copy\n   1. twice\n10) Done"
+  },
+  {
+   "name": "code in a line keeps what is in it",
+   "markdown": "Run `npm run check -- --only *_a*` and ``a ` b``, then `**not bold**`",
+   "text": "Run npm run check -- --only *_a* and a ` b, then **not bold**"
+  },
+  {
+   "name": "a block of code keeps its lines",
+   "markdown": "Run this:\n\n```bash\ncd web\n\n\n# not a heading\n  npm start -- **x**\n```\n\nThen look.",
+   "text": "Run this:\n\ncd web\n\n\n# not a heading\n  npm start -- **x**\n\nThen look."
+  },
+  {
+   "name": "a block of code inside a bullet, and one with tildes",
+   "markdown": "- run\n  ```\n  a_b_c\n  ```\n~~~\n```\n~~~\nend",
+   "text": "• run\n  a_b_c\n```\nend"
+  },
+  {
+   "name": "a block of code that never closes",
+   "markdown": "Log:\n```\n* one *\n| a |",
+   "text": "Log:\n* one *\n| a |"
+  },
+  {
+   "name": "a table keeps its rows",
+   "markdown": "Sizes:\n\n| Name | Size | |\n| :--- | ---: | --- |\n| **web** | `4 MB` | a \\| b |\n| app |  | [docs](https://x.com) |\n\nThat is all.",
+   "text": "Sizes:\n\nName | Size | \nweb | 4 MB | a | b\napp |  | docs (https://x.com)\n\nThat is all."
+  },
+  {
+   "name": "a table with no outer lines",
+   "markdown": "a | b\n--- | ---\n1 | 2",
+   "text": "a | b\n1 | 2"
+  },
+  {
+   "name": "a line with a bar is not a table",
+   "markdown": "yes | no\nmaybe",
+   "text": "yes | no\nmaybe"
+  },
+  {
+   "name": "a link is its text, then its address",
+   "markdown": "See [the pull request](https://github.com/a/b/pull/12), [**bold** one](https://x.com/a_b_c \"Title\") and [wiki](https://en.wikipedia.org/wiki/A_(b)).",
+   "text": "See the pull request (https://github.com/a/b/pull/12), bold one (https://x.com/a_b_c) and wiki (https://en.wikipedia.org/wiki/A_(b))."
+  },
+  {
+   "name": "a link whose text is its address is said once",
+   "markdown": "[https://x.com](https://x.com) <https://y.com/a_b> [me@x.com](mailto:me@x.com) <me@y.com>",
+   "text": "https://x.com https://y.com/a_b me@x.com me@y.com"
+  },
+  {
+   "name": "an address in the text is not touched",
+   "markdown": "Open https://x.com/_a_/*b*?c=__d__ or **https://y.com/z**.",
+   "text": "Open https://x.com/_a_/*b*?c=__d__ or https://y.com/z."
+  },
+  {
+   "name": "a link to a file, a picture, brackets that are not a link",
+   "markdown": "[app.js](src/app.js), ![the screen](shot.png), [1] and [x] (y)",
+   "text": "app.js (src/app.js), the screen (shot.png), [1] and [x] (y)"
+  },
+  {
+   "name": "a quote",
+   "markdown": "> It **works**\n> on both\n>\n> - one\n\nGood.",
+   "text": "It works\non both\n\n• one\n\nGood."
+  },
+  {
+   "name": "a rule is a gap, and gaps are one line",
+   "markdown": "One\n\n---\n\n\n\nTwo\n***\nThree\n\n",
+   "text": "One\n\nTwo\n\nThree"
+  },
+  {
+   "name": "Windows line ends and trailing spaces",
+   "markdown": "# Title\r\n\r\nline one  \r\nline two\\\r\n- a\r\n```\r\ncode\r\n```\r\n",
+   "text": "Title\n\nline one\nline two\n• a\ncode"
+  },
+  {
+   "name": "emoji and other scripts",
+   "markdown": "🚀 **Shipped** ✅\n- 👩‍💻 *café* 確認 **完了**\n- ދިވެހި **ބަސް**",
+   "text": "🚀 Shipped ✅\n• 👩‍💻 café 確認 完了\n• ދިވެހި ބަސް"
+  }
+ ],
+ "whole": [
+  {
+   "name": "the title is the first line",
+   "title": "**Build finished**",
+   "text": "All *40* tests pass.",
+   "whole": "Build finished\nAll 40 tests pass."
+  },
+  {
+   "name": "a title alone",
+   "title": "Build finished",
+   "text": "",
+   "whole": "Build finished"
+  },
+  {
+   "name": "a list that began in the title",
+   "title": "- one",
+   "text": "- two\n- three",
+   "whole": "• one\n• two\n• three"
+  },
+  {
+   "name": "a block of code that began in the title",
+   "title": "```",
+   "text": "a_b\n```",
+   "whole": "a_b"
+  },
+  {
+   "name": "a title that is only the start of the text",
+   "title": "A long paragraph about the release with **many** words in it, that goes on and on A long…",
+   "text": "A long paragraph about the release with **many** words in it, that goes on and on A long paragraph about the release with **many** words in it, that goes on and on A long paragraph about the release with **many** words in it, that goes on and on A long paragraph about the release with **many** words in it, that goes on and on",
+   "whole": "A long paragraph about the release with many words in it, that goes on and on A long paragraph about the release with many words in it, that goes on and on A long paragraph about the release with many words in it, that goes on and on A long paragraph about the release with many words in it, that goes on and on"
+  },
+  {
+   "name": "the same, after a symbol the title leaves out",
+   "title": "A long paragraph about the release with **many** words in it, that goes on and on A long…",
+   "text": "✅ A long paragraph about the release with **many** words in it, that goes on and on A long paragraph about the release with **many** words in it, that goes on and on A long paragraph about the release with **many** words in it, that goes on and on A long paragraph about the release with **many** words in it, that goes on and on",
+   "whole": "✅ A long paragraph about the release with many words in it, that goes on and on A long paragraph about the release with many words in it, that goes on and on A long paragraph about the release with many words in it, that goes on and on A long paragraph about the release with many words in it, that goes on and on"
+  },
+  {
+   "name": "a title that ends in dots of its own",
+   "title": "Waiting…",
+   "text": "for the key",
+   "whole": "Waiting…\nfor the key"
+  }
+ ]
+}

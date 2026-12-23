@@ -1,20 +1,22 @@
 package mv.obitech.crundi.ui.chats
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.Modifier
-import mv.obitech.crundi.ui.operations.SecretPromptRoute
+import androidx.compose.runtime.staticCompositionLocalOf
+import mv.obitech.crundi.ui.operations.SecretPromptStrip
+import mv.obitech.crundi.ui.operations.rememberSecretPrompts
 import mv.obitech.crundi.ui.panels.LocalWidgetLists
 import mv.obitech.crundi.ui.panels.WidgetListStore
 import mv.obitech.crundi.ui.shell.LocalAppServices
 
+/** What stands between a chat's head and its messages (a bubble: what waits for an answer); null elsewhere. */
+val LocalUnderChatHead = staticCompositionLocalOf<(@Composable () -> Unit)?> { null }
+
 /**
- * What a bubble (ChatActivity) shows: the chat, and over it Claude asking
- * for a secret from that chat, answered with the PIN right there.
+ * What a bubble (ChatActivity) shows: the chat, and between its head and its
+ * messages Claude asking for a secret from that chat, answered right there.
  *
  * The main window draws the secret prompt from its shell (CrundiApp), which a
  * bubble does not have, so a request from a chat open in a bubble was never
@@ -30,9 +32,6 @@ fun BubbleChat(chatId: String, promptFor: String = chatId) {
     val scope = rememberCoroutineScope()
     val lists = remember(api) { WidgetListStore(api, scope) }
     CompositionLocalProvider(LocalWidgetLists provides lists) {
-        Box(Modifier.fillMaxSize()) {
-            ChatRoute(chatId)
-            SecretPromptRoute(promptFor)
-        }
+        CompositionLocalProvider(LocalUnderChatHead provides { SecretPromptStrip(rememberSecretPrompts(promptFor)) }) { ChatRoute(chatId) }
     }
 }

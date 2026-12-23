@@ -143,13 +143,15 @@ const A = 'demo';
   const kit = '/* kit */ :root {\n  --accent: #8b8ef5;  --mono: "Geist Mono", ui-monospace, monospace;\n  --bg-primary: var(--bg0); --border: var(--line-2); --green: var(--ok); --glow: none;\n  --bg-primary-rgb: 14,15,17;\n}\n.c-h { color: var(--t3); }';
   const al = kitAliases(kit);
   ok(al['--bg-primary'] === 'var(--bg0)' && al['--accent'] === '#8b8ef5' && !('color' in al), 'guide: the kit\'s alias block is read from its first :root rule');
-  const g = guideTokenLines(toks, al);
+  const g = guideTokenLines(toks, al), real = guideTokenLines(toks);
   const [fresh, older = ''] = g.split('\n\nOlder names, kept as aliases');
   ok(DS_TOKEN_NAMES.every((n) => new RegExp('(^|\\n)' + n + ':').test(fresh)) && /(^|\n)--accent: #8b8ef5/.test(fresh) && /(^|\n)--mono: "Geist Mono"/.test(fresh), 'guide: every new name first, with the frame\'s --accent and --mono');
-  ok(/(^|\n)--bg-primary: var\(--bg0\)/.test(older) && /(^|\n)--green: var\(--ok\)/.test(older) && /(^|\n)--text-primary: /.test(older), 'guide: then the old names, as the aliases resolve them');
+  ok(/(^|\n)--bg-primary: var\(--bg0\)/.test(older) && /(^|\n)--green: var\(--ok\)/.test(older), 'guide: then the old names, as the aliases resolve them');
   ok(!/--(sidebar|topbar)|-rgb:/.test(g) && !/(^|\n)--accent:/.test(older), 'guide: no layout sizes, no internal -rgb helper, --accent listed once');
-  const g0 = guideTokenLines(toks, {});
-  ok(!/Older names/.test(g0) && !DS_TOKEN_NAMES.some((n) => new RegExp('(^|\\n)' + n + ':').test(g0)), 'guide: with no alias block in kit.css, the old names only (as before phase 6)');
+  // The app lost the old names in phase 7c; a frame keeps every one a widget may read.
+  const OLD = ['bg-primary', 'bg-secondary', 'bg-tertiary', 'bg-hover', 'bg-card', 'border', 'border-subtle', 'text-primary', 'text-secondary', 'text-muted', 'accent-hover', 'accent-deep', 'amber', 'accent-dim', 'green', 'green-dim', 'red', 'red-dim', 'yellow', 'yellow-dim', 'sky', 'radius', 'radius-sm', 'accent-grad', 'shadow-sm', 'shadow-md', 'shadow-lg', 'surface-hi', 'ring', 'glow'];
+  const gone = OLD.filter((n) => !new RegExp('(^|\\n)--' + n + ': (?!undefined)').test(real) || !new RegExp('--' + n + ':').test(style));
+  ok(gone.length === 0 && !toks.some((t) => OLD.includes(t.name.slice(2))), 'guide: a frame and the guide have every old name the app no longer has', gone.join(', '));
 
   // meta: a template or { source, path, format }, kept and capped.
   const t = store.upsert(A, 'metaw', { title: 'Meta', meta: '{{task.done}} of {{task.total}}' + ' '.repeat(5) + 'x'.repeat(400) });
@@ -438,6 +440,71 @@ const A = 'demo';
   sources.stopAll();
 }
 
+// ─── A list that could not be loaded: the tab and the pane's chooser say it in the shared form (ruling 33) ───
+async function listThatDidNotLoad(headless) {
+  const DSM = await import('../src/design-system.js');
+  const { getWebappHtml } = await import('../src/webapp-html.js');
+  const { iconPathsFromPage } = await import('../src/icons.js');
+  const main = getWebappHtml('', '1.0.0').replace(/\r\n/g, '\n');
+  const css = [(/:root\s*\{[\s\S]*?\n\s*\}/.exec(main) || [''])[0], DSM.DS_CSS, DSM.WIDGETS_CSS].join('\n');
+  const vendor = (f) => readFileSync(new URL('../app/vendor/' + f, import.meta.url), 'utf8');
+  const page = '<!doctype html><meta charset="utf-8"><style>' + css + '\nhtml,body{margin:0;height:100%;background:var(--bg0)}#tab,#pick{position:relative;height:50vh}.ic{width:1em;height:1em}</style><body><div id="tab"></div><div id="pick"></div>'
+    + ['icons', 'crundi-ds.js', 'crundi-widgets.js'].map((f) => `<script src="/${f}"></script>`).join('') + '</body>';
+  const server = createServer((req, res) => {
+    const f = req.url.slice(1);
+    if (!f) { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end(page); }
+    if (f !== 'icons' && !/^crundi-(ds|widgets)\.js$/.test(f)) { res.writeHead(404); return res.end(); }
+    res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' });
+    res.end(f === 'icons' ? DSM.iconsScript(iconPathsFromPage(main)) : vendor(f));
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const key = 'widgets-not-loaded';
+  const run = async (code) => { const r = await headless.handle({ type: 'browserEval', key, code }); return r.ok ? r.result : { error: r.error }; };
+  // Each answer the list can get, what the tab and the chooser then show, and what Retry does.
+  const said = (reply) => run(`(async () => {
+    const W = window.CrundiWidgets, tab = document.getElementById('tab');
+    const old = document.getElementById('pick'), pick = old.cloneNode(false); old.replaceWith(pick);   // a chooser is mounted once in a pane
+    let asked = 0, now = ${JSON.stringify(reply)}, hold = null;
+    W.configure({ apiFetch: async () => { asked++; if (hold) await hold; if (now.down) throw new TypeError('Failed to fetch'); return new Response(now.body, { status: now.status }); } });
+    await W.setProject('');   // a project already chosen is not read again
+    await W.setProject('demo');
+    W.mountTab(tab); W.mountPicker(pick, {});
+    await new Promise((r) => setTimeout(r, 50));
+    const see = (h) => ({ alert: [...h.querySelectorAll('.ds-alert--bad .ds-alert__t')].map((x) => x.textContent).join('|'), empty: [...h.querySelectorAll('.ds-empty__t, .ds-empty__s')].map((x) => x.textContent).join('|'), buttons: [...h.querySelectorAll('button')].map((x) => x.textContent.trim()).join('|'), wide: h.scrollWidth > h.clientWidth });
+    const out = { tab: see(tab), pick: see(pick) };
+    const b = tab.querySelector('button');
+    if (b) {
+      const before = asked; let go; hold = new Promise((r) => { go = r; });
+      b.click(); b.click();
+      out.busy = b.getAttribute('aria-busy') === 'true' && asked === before + 1;
+      now = { status: 200, body: '{"ok":true,"widgets":[]}' }; go(); hold = null;
+      await new Promise((r) => setTimeout(r, 50));
+      out.after = { tab: see(tab), pick: see(pick), text: tab.textContent };
+    }
+    return JSON.stringify(out);
+  })()`).then((x) => { try { return JSON.parse(x); } catch { return { error: x }; } });
+  try {
+    const opened = await headless.handle({ type: 'browserOpen', key, url: `http://127.0.0.1:${server.address().port}/`, width: 390, height: 700 });
+    ok(opened.ok, 'not loaded: the page opens', opened.error);
+    for (const [name, reply, want] of [
+      ['a server that failed', { status: 500, body: '{"ok":false,"error":"the disk is full"}' }, 'Could not load the widgets: the disk is full'],
+      ['no connection', { down: true }, 'Could not load the widgets: the server cannot be reached'],
+      ['an answer that is not one', { status: 502, body: '<html>' }, 'Could not load the widgets: The server gave no proper answer (502)'],
+    ]) {
+      const r = await said(reply);
+      ok(r.tab && [r.tab, r.pick].every((x) => x.alert === want && x.buttons === 'Retry' && !x.empty && !x.wide), `not loaded: ${name}: the red alert says why, with Retry, in the tab and in the chooser`, JSON.stringify(r));
+      ok(r.busy && r.after && !r.after.tab.alert && !r.after.pick.alert && r.after.text.startsWith('No widgets yet'), `not loaded: ${name}: Retry asks once and is busy meanwhile, then the list is there`, JSON.stringify(r));
+    }
+    for (const body of ['{"error":"Not found"}', '']) {
+      const r = await said({ status: 404, body });
+      ok(r.tab && [r.tab, r.pick].every((x) => x.empty === 'This server does not support widgets|Update the server to use it.' && !x.alert && !x.buttons), 'not loaded: a server without the route: it says so, and there is no Retry', JSON.stringify(r));
+    }
+  } finally {
+    await headless.handle({ type: 'browserClose', key });
+    server.close();
+  }
+}
+
 // ─── The frame cannot get out ───
 {
   const headless = await import('../src/browser-headless.js');
@@ -500,6 +567,7 @@ const A = 'demo';
       href = h.ok ? h.result : '';
       await headless.handle({ type: 'browserClose', key });
     }
+    await listThatDidNotLoad(headless);
     await headless.shutdown();
     server.close();
     ok(opened.ok && !!probe, 'escape: the probe ran and reported back', opened.error || 'no report');

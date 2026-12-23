@@ -381,7 +381,7 @@ private fun NHBars(m: ChartModel, ctx: BindCtx) {
     Column(Modifier.fillMaxWidth()) {
         for (i in 0 until m.count) {
             Row(Modifier.fillMaxWidth().heightIn(min = DsWidgetDimens.HBarRow), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S3)) {
-                Text(m.labels[i], style = DsWidgetType.MetricLabel, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(96.dp))
+                Text(m.labels[i], style = DsWidgetType.MetricLabel, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(BarLabelW))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(DsDimens.S05)) {
                     val bars = if (m.stacked) listOf(m.series) else m.series.map { listOf(it) }
                     for (group in bars) {
@@ -490,9 +490,9 @@ internal object ChartDraw {
                 // Grid at the ticks, 1 px --line; the baseline 1 px --line-2; labels 11 mono --t3.
                 for (t in m.ticks) {
                     val yy = y(t)
-                    drawLine(if (t == m.yMin) DsColors.Line2 else DsColors.Line, Offset(area.left, yy), Offset(area.right, yy), 1.dp.toPx())
+                    drawLine(if (t == m.yMin) DsColors.Line2 else DsColors.Line, Offset(area.left, yy), Offset(area.right, yy), DsDimens.Hairline.toPx())
                     val l = measurer.measure(NativeBind.format(JsonPrimitive(t), m.format.ifEmpty { "compact" }, ctx), DsWidgetType.Mono11)
-                    drawText(l, topLeft = Offset((area.left - 6.dp.toPx() - l.size.width).coerceAtLeast(0f), yy - l.size.height / 2f))
+                    drawText(l, topLeft = Offset((area.left - DsDimens.S15.toPx() - l.size.width).coerceAtLeast(0f), yy - l.size.height / 2f))
                 }
                 val n = m.count
                 val band = area.width / max(1, n)
@@ -512,7 +512,7 @@ internal object ChartDraw {
                 val fit = NChartData.labelsFit(area.width / density, m.labels.maxOfOrNull { it.length } ?: 0)
                 fun label(text: String, x: Float) {
                     val l = measurer.measure(text, DsWidgetType.Mono11)
-                    drawText(l, topLeft = Offset((x - l.size.width / 2f).coerceIn(0f, (size.width - l.size.width).coerceAtLeast(0f)), area.bottom + 4.dp.toPx()))
+                    drawText(l, topLeft = Offset((x - l.size.width / 2f).coerceIn(0f, (size.width - l.size.width).coerceAtLeast(0f)), area.bottom + DsDimens.S1.toPx()))
                 }
                 val xs = m.xScale
                 when {
@@ -528,7 +528,7 @@ internal object ChartDraw {
                     val yy = y(v)
                     drawLine(DsColors.T2, Offset(area.left, yy), Offset(area.right, yy), DsWidgetDimens.RefLine.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(DsWidgetDimens.RefDash.toPx(), DsWidgetDimens.RefGap.toPx())))
                     val l = measurer.measure("$label ${NativeBind.format(JsonPrimitive(v), m.format, ctx)}".trim(), DsWidgetType.Mono11.copy(color = DsColors.T2))
-                    drawText(l, topLeft = Offset(area.right - l.size.width, yy - l.size.height - 2.dp.toPx()))
+                    drawText(l, topLeft = Offset(area.right - l.size.width, yy - l.size.height - DsDimens.S05.toPx()))
                 }
             }
         }
@@ -647,7 +647,7 @@ internal object ChartDraw {
     fun tooltip(s: DrawScope, m: ChartModel, plan: Plan, i: Int, ctx: BindCtx, measurer: TextMeasurer) = with(s) {
         val x = plan.xAt(i)
         val area = plan.area
-        if (m.kind == "line" || m.kind == "area") drawLine(DsColors.Line2, Offset(x, area.top), Offset(x, area.bottom), 1.dp.toPx())
+        if (m.kind == "line" || m.kind == "area") drawLine(DsColors.Line2, Offset(x, area.top), Offset(x, area.bottom), DsDimens.Hairline.toPx())
         val rows = m.series.mapNotNull { se -> se.values.getOrNull(i)?.let { se to it } }
         if (m.kind == "line" || m.kind == "area") {
             var acc = 0.0
@@ -662,18 +662,23 @@ internal object ChartDraw {
         val head = measurer.measure(m.labels.getOrElse(i) { "" }, DsWidgetType.MetricLabel)
         val lines = rows.map { (se, v) -> se to measurer.measure(se.name + "  " + NativeBind.format(JsonPrimitive(v), m.format, ctx), DsWidgetType.Mono12.copy(color = DsColors.T1)) }
         val padH = DsWidgetDimens.TipPadH.toPx(); val padV = DsWidgetDimens.TipPadV.toPx(); val sw = DsWidgetDimens.Swatch8.toPx()
-        val w = max(head.size.width.toFloat(), (lines.maxOfOrNull { it.second.size.width } ?: 0) + sw + 6.dp.toPx()) + padH * 2
+        val w = max(head.size.width.toFloat(), (lines.maxOfOrNull { it.second.size.width } ?: 0) + sw + DsDimens.S15.toPx()) + padH * 2
         val h = head.size.height + lines.sumOf { it.second.size.height } + padV * 2
         val left = (if (x + 8.dp.toPx() + w < size.width) x + 8.dp.toPx() else x - 8.dp.toPx() - w).coerceAtLeast(0f)
         val top = 0f
         drawRoundRect(DsColors.Bg2, Offset(left, top), Size(w, h), CornerRadius(DsDimens.RCtl.toPx()))
-        drawRoundRect(DsColors.Line2, Offset(left, top), Size(w, h), CornerRadius(DsDimens.RCtl.toPx()), style = Stroke(1.dp.toPx()))
+        drawRoundRect(DsColors.Line2, Offset(left, top), Size(w, h), CornerRadius(DsDimens.RCtl.toPx()), style = Stroke(DsDimens.Hairline.toPx()))
         drawText(head, topLeft = Offset(left + padH, top + padV))
         var yy = top + padV + head.size.height
         for ((se, l) in lines) {
             drawRoundRect(se.color, Offset(left + padH, yy + (l.size.height - sw) / 2), Size(sw, sw), CornerRadius(DsWidgetDimens.SwatchR.toPx()))
-            drawText(l, topLeft = Offset(left + padH + sw + 6.dp.toPx(), yy))
+            drawText(l, topLeft = Offset(left + padH + sw + DsDimens.S15.toPx(), yy))
             yy += l.size.height
         }
     }
 }
+
+// ─── Its own sizes ───
+
+/** A bar's name, so the bars start together. */
+private val BarLabelW = 96.dp

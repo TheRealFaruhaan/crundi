@@ -1,6 +1,5 @@
 package mv.obitech.crundi.ui.chats
 
-import androidx.compose.ui.input.pointer.pointerInput
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.pm.ActivityInfo
@@ -39,7 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
@@ -61,8 +60,8 @@ import mv.obitech.crundi.api.model.ChatMedia
 import mv.obitech.crundi.ui.icons.CrundiIcon
 import mv.obitech.crundi.ui.shell.LocalAppServices
 import mv.obitech.crundi.ui.shell.LocalHost
-import mv.obitech.crundi.ui.theme.CrundiColors
-import mv.obitech.crundi.ui.theme.Dimens
+import mv.obitech.crundi.ui.theme.DsColors
+import mv.obitech.crundi.ui.theme.DsDimens
 
 /**
  * The origin Claude's own HTML runs at: a name that can never resolve, so the
@@ -70,9 +69,6 @@ import mv.obitech.crundi.ui.theme.Dimens
  * server, as the web's sandboxed srcdoc frame has no origin at all.
  */
 private const val HTML_ORIGIN = "https://embed.crundi.invalid/"
-
-/** The frame's dark backdrop while it loads, as .wg-membed. */
-private val FrameBg = Color(0xFF0F0F14)
 
 /**
  * The box a frame gets, as the web's embedItem: an aspect (16:9 video, 9:16
@@ -106,7 +102,7 @@ fun EmbedItem(m: ChatMedia, actions: EntryActions, maxWidth: Dp? = null) {
         val shown by androidx.compose.animation.core.animateDpAsState(fit?.let { min(it, h) } ?: h, label = "embed-fit")
         Column(Modifier.width(IntrinsicSize.Min)) {
             LiveEmbed(m, Modifier.size(w, shown), onContentHeight = if (m.width > 0 && m.height > 0) null else { px -> if (px in 60f..(h.value - 16f)) fit = (px + 4f).dp })
-            EmbedCaption(m, actions, Modifier.width(w).padding(top = 4.dp))
+            EmbedCaption(m, actions, Modifier.width(w).padding(top = DsDimens.S1))
         }
     }
 }
@@ -120,7 +116,7 @@ private fun EmbedCaption(m: ChatMedia, actions: EntryActions, modifier: Modifier
         append(what)
         if (open != null) {
             if (what.isNotEmpty()) append(" · ")
-            withStyle(SpanStyle(color = CrundiColors.AccentHover)) {
+            withStyle(SpanStyle(color = DsColors.T1, textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline)) {
                 append("Open" + if (m.provider.isNotEmpty() && what != m.provider) " on " + m.provider else "")
             }
         }
@@ -184,7 +180,7 @@ fun LiveEmbed(m: ChatMedia, modifier: Modifier = Modifier, onContentHeight: ((Fl
     if (fullOn) BackHandler { full.hide() }
 
     Box(
-        modifier.clip(Dimens.ShapeSm).background(FrameBg).border(Dimens.Hairline, CrundiColors.Border, Dimens.ShapeSm)
+        modifier.clip(DsDimens.ShapeCtl).background(DsColors.Bg0).border(DsDimens.Hairline, DsColors.Line, DsDimens.ShapeCtl)
             .onGloballyPositioned { c ->
                 // Near: within a screen of the viewport. Far: more than two and
                 // a half away. The gap keeps a frame from being rebuilt while
@@ -198,9 +194,9 @@ fun LiveEmbed(m: ChatMedia, modifier: Modifier = Modifier, onContentHeight: ((Fl
         contentAlignment = Alignment.Center,
     ) {
         when {
-            gone -> Text("This embed is no longer stored.", style = ChatType.Small.copy(color = CrundiColors.TextMuted))
-            m.path == null && src == null -> Text("This frame cannot be shown here.", style = ChatType.Small.copy(color = CrundiColors.TextMuted))
-            inspection -> CrundiIcon("globe", size = 28.dp, tint = CrundiColors.TextMuted)
+            gone -> Text("This embed is no longer stored.", style = ChatType.Small.copy(color = DsColors.T3))
+            m.path == null && src == null -> Text("This frame cannot be shown here.", style = ChatType.Small.copy(color = DsColors.T3))
+            inspection -> CrundiIcon("globe", size = DsDimens.HSm, tint = DsColors.T3)
             failed -> LoadFailed({ failed = false; loading = true; attempt++ })
             near && (src != null || html != null) -> androidx.compose.runtime.key(attempt) {
                 val doc = html
@@ -237,7 +233,7 @@ fun LiveEmbed(m: ChatMedia, modifier: Modifier = Modifier, onContentHeight: ((Fl
 @SuppressLint("SetJavaScriptEnabled")
 private fun makeFrame(c: android.content.Context, ownHtml: Boolean, onLoaded: () -> Unit, onFailed: () -> Unit, onOpen: (String) -> Unit, full: EmbedFullscreen): WebView =
     WebView(c).apply {
-        setBackgroundColor(android.graphics.Color.rgb(15, 15, 20))
+        setBackgroundColor(DsColors.Bg0.toArgb())
         layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         settings.apply {
             javaScriptEnabled = true
@@ -325,7 +321,7 @@ private class EmbedFullscreen(private val activity: Activity?, private val m: Ch
         if (view != null) hide()
         val decor = a.window.decorView as? FrameLayout ?: run { cb.onCustomViewHidden(); return }
         view = v; callback = cb
-        v.setBackgroundColor(android.graphics.Color.BLACK)
+        v.setBackgroundColor(DsColors.Ink.toArgb())
         decor.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         WindowCompat.getInsetsController(a.window, decor).apply {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE

@@ -13,8 +13,6 @@ import androidx.compose.ui.unit.dp
 import mv.obitech.crundi.api.model.AgentState
 import mv.obitech.crundi.api.model.Pane
 import mv.obitech.crundi.ui.ds.DsChipData
-import mv.obitech.crundi.ui.theme.CrundiColors
-import mv.obitech.crundi.ui.theme.CrundiType
 import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.theme.DsTheme
 import mv.obitech.crundi.ui.theme.DsType
@@ -88,7 +86,7 @@ class OwnerFixScreens : ScreenshotTest() {
     /** A chat shown on the phone: no header row, its "…" and Close in its chip. */
     @Test fun chat() = shoot("owner-fix-strip-chat") {
         WorkbenchScreen(ui(chat, shell, files), WorkbenchActions.None) { v ->
-            Column(Modifier.fillMaxSize().padding(14.dp)) { Text("The strip carries this panel's tools now.", style = CrundiType.Body.copy(color = CrundiColors.TextSecondary)) }
+            Column(Modifier.fillMaxSize().padding(14.dp)) { Text("The strip carries this panel's tools now.", style = DsType.Body.copy(color = DsColors.T2)) }
         }
     }
 
@@ -96,18 +94,18 @@ class OwnerFixScreens : ScreenshotTest() {
     @Test fun named() = shoot("owner-fix-strip-named") {
         val mine = chat.copy(pane = chat.pane!!.copy(titleBy = "person"))
         WorkbenchScreen(ui(mine, shell, files), WorkbenchActions.None) { _ ->
-            Column(Modifier.fillMaxSize().padding(14.dp)) { Text("You named this chat: the pencil is in its chip.", style = CrundiType.Body.copy(color = CrundiColors.TextSecondary)) }
+            Column(Modifier.fillMaxSize().padding(14.dp)) { Text("You named this chat: the pencil is in its chip.", style = DsType.Body.copy(color = DsColors.T2)) }
         }
     }
 
     /** One at a time, the second column split top and bottom: both panels keep their header rows, the chips are plain. */
     @Test fun split() = shoot("owner-fix-split-headers") {
-        WorkbenchScreen(splitUi(), WorkbenchActions.None, pager = rememberPagerState(1) { 2 }) { v -> Text(v.title, Modifier.padding(14.dp), style = CrundiType.Body.copy(color = CrundiColors.TextSecondary)) }
+        WorkbenchScreen(splitUi(), WorkbenchActions.None, pager = rememberPagerState(1) { 2 }) { v -> Text(v.title, Modifier.padding(14.dp), style = DsType.Body.copy(color = DsColors.T2)) }
     }
 
     /** All stacked: every panel keeps its header row, the chips are plain. */
     @Test fun stack() = shoot("owner-fix-stack-headers") {
-        WorkbenchScreen(splitUi(WbLayout.Stack), WorkbenchActions.None) { v -> Text(v.title, Modifier.padding(14.dp), style = CrundiType.Body.copy(color = CrundiColors.TextSecondary)) }
+        WorkbenchScreen(splitUi(WbLayout.Stack), WorkbenchActions.None) { v -> Text(v.title, Modifier.padding(14.dp), style = DsType.Body.copy(color = DsColors.T2)) }
     }
 
     private fun splitUi(layout: WbLayout = WbLayout.Columns): WorkbenchUi {

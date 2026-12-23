@@ -303,15 +303,7 @@ object GitWords {
     /** "1 hour ago", "3 days ago", "20 Dec": a commit's time in its details. */
     fun ago(iso: String, now: Instant, zone: ZoneId): String {
         val t = parse(iso) ?: return iso
-        val d = java.time.Duration.between(t, now)
-        fun n(v: Long, w: String) = "$v $w${if (v == 1L) "" else "s"} ago"
-        return when {
-            d.isNegative || d.seconds < 60 -> "just now"
-            d.toMinutes() < 60 -> n(d.toMinutes(), "minute")
-            d.toHours() < 24 -> n(d.toHours(), "hour")
-            d.toDays() < 7 -> n(d.toDays(), "day")
-            else -> age(iso, now, zone)
-        }
+        return mv.obitech.crundi.ui.ds.DsAgo.LONG_THEN_DATE.words(t.toEpochMilli(), now.toEpochMilli()) { age(iso, now, zone) }
     }
 
     private fun parse(iso: String): Instant? = runCatching { Instant.parse(iso) }.recoverCatching { java.time.OffsetDateTime.parse(iso).toInstant() }.getOrNull()

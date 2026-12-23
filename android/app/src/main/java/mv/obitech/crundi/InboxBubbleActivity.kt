@@ -19,7 +19,7 @@ import mv.obitech.crundi.ui.inbox.InboxThreadRoute
 import mv.obitech.crundi.ui.shell.Host
 import mv.obitech.crundi.ui.shell.LocalAppServices
 import mv.obitech.crundi.ui.shell.LocalHost
-import mv.obitech.crundi.ui.theme.CrundiColors
+import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.theme.CrundiTheme
 
 /**
@@ -58,7 +58,7 @@ class InboxBubbleActivity : androidx.fragment.app.FragmentActivity() {
         setContent {
             CrundiTheme {
                 CompositionLocalProvider(LocalAppServices provides services, LocalHost provides host, LocalPinKeeper provides pinKeeper) {
-                    Box(Modifier.fillMaxSize().background(CrundiColors.BgPrimary).safeDrawingPadding()) {
+                    Box(Modifier.fillMaxSize().background(DsColors.Bg0).safeDrawingPadding()) {
                         // A new item named while open (the bubble's notification again): the thread again, at that item.
                         androidx.compose.runtime.key(generation) { InboxThreadRoute(thread, open) }
                         mv.obitech.crundi.ui.shell.KeyboardBackCloses()

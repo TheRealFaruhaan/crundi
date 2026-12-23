@@ -1,29 +1,14 @@
 package mv.obitech.crundi.ui.operations
 
-import mv.obitech.crundi.ui.theme.DsType
-import mv.obitech.crundi.ui.theme.DsDimens
-import mv.obitech.crundi.ui.theme.DsColors
-import mv.obitech.crundi.ui.ds.DsSecretField
-import mv.obitech.crundi.ui.ds.DsFieldLabel
-import mv.obitech.crundi.ui.ds.DsDialog
-import mv.obitech.crundi.ui.ds.DsCheckbox
-import mv.obitech.crundi.ui.ds.DsButtonVariant
-import mv.obitech.crundi.ui.ds.DsButton
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,24 +16,29 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.launch
 import mv.obitech.crundi.LocalPinKeeper
+import mv.obitech.crundi.PinButtons
 import mv.obitech.crundi.PinKeeper
 import mv.obitech.crundi.SavedPins
 import mv.obitech.crundi.api.ApiException
 import mv.obitech.crundi.api.CrundiClient
 import mv.obitech.crundi.api.model.Secret
-import mv.obitech.crundi.ui.components.ButtonKind
-import mv.obitech.crundi.ui.components.CrundiButton
-import mv.obitech.crundi.ui.components.CrundiTextField
-import mv.obitech.crundi.ui.components.DialogCard
-import mv.obitech.crundi.ui.components.ErrorWords
-import mv.obitech.crundi.ui.components.errorOrUnsupported
-import mv.obitech.crundi.ui.theme.CrundiColors
-import mv.obitech.crundi.ui.theme.CrundiType
+import mv.obitech.crundi.api.ErrorWords
+import mv.obitech.crundi.api.errorOrUnsupported
+import mv.obitech.crundi.api.errorText
+import mv.obitech.crundi.ui.ds.DsLeave
+import mv.obitech.crundi.ui.ds.DsCheckbox
+import mv.obitech.crundi.ui.ds.DsDialogPanel
+import mv.obitech.crundi.ui.ds.DsSecretField
+import mv.obitech.crundi.ui.ds.DsSmallField
+import mv.obitech.crundi.ui.ds.DsTextArea
+import mv.obitech.crundi.ui.ds.dsFieldHeight
+import mv.obitech.crundi.ui.theme.DsColors
+import mv.obitech.crundi.ui.theme.DsDimens
 
 /**
  * How a secret's lock is typed, re-locked and edited, as the web's
@@ -71,21 +61,20 @@ object SecretLocks {
     const val MAX = 1024
     /** The server's rule for a new lock (src/secrets-store.js PASSPHRASE_RULE). */
     const val RULE = "At least 8 characters, and not only digits"
-    const val UPGRADE_PIN = "This secret uses an old 6-digit PIN. Set a new passphrase (8+ characters)."
-    const val UPGRADE_KDF = "This secret uses an older, weaker lock. Set a passphrase (8+ characters) to seal it again; it may be the same one."
+    /** Under a new lock: the rule, and that nobody can give it back. */
+    const val RULE_DESC = "$RULE. It is never stored: lost, the secret can only be deleted and made again."
+    const val PIN_DESC = "It is never stored: lost, the secret can only be deleted and made again."
+    const val UPGRADE_PIN = "It uses an old 6-digit PIN. Set a passphrase in its place."
+    const val UPGRADE_KDF = "It uses an older, weaker lock. Set a passphrase to seal it again; it may be the same one."
 
     fun passphrase(lock: String): Boolean = lock == "passphrase"
 
     /** May this be a NEW lock? */
     fun passphraseOk(t: String): Boolean = t.codePointCount(0, t.length) >= MIN && t.length <= MAX && t.any { !it.isDigit() }
 
-    /** What is wrong with a new lock and its confirmation, or null (nothing typed yet is not wrong). */
-    fun newLockProblem(a: String, b: String): String? = when {
-        a.isEmpty() -> null
-        !passphraseOk(a) -> "$RULE."
-        b.isNotEmpty() && a != b -> "The two do not match."
-        else -> null
-    }
+    /** What is wrong with a new lock, and with the same typed again; null while nothing is typed there yet. */
+    fun newLockProblem(a: String): String? = if (a.isEmpty() || passphraseOk(a)) null else "$RULE."
+    fun againProblem(a: String, b: String): String? = if (b.isEmpty() || a == b) null else "The two do not match."
     fun newLockReady(a: String, b: String): Boolean = passphraseOk(a) && a == b
 
     /** Enough to send for this lock. */
@@ -98,6 +87,10 @@ object SecretLocks {
     fun noun(lock: String): String = if (passphrase(lock)) "passphrase" else "PIN"
     fun askText(lock: String): String = if (passphrase(lock)) "Enter the passphrase" else "Enter a 6-digit PIN"
     fun wrongText(lock: String): String = if (passphrase(lock)) "Wrong passphrase" else "Wrong PIN"
+    fun askWords(lock: String, name: String): String = "Enter the ${noun(lock)} of $name."
+    /** The tick that keeps a lock behind the fingerprint. */
+    fun saveText(lock: String): String = "Save ${noun(lock)} for fingerprint"
+    const val SAVE_NEW = "Save the new passphrase for fingerprint"
     fun upgradeText(lock: String): String = if (passphrase(lock)) UPGRADE_KDF else UPGRADE_PIN
 
     /** An older server answers an unknown action with these words: it has no edit. */
@@ -108,63 +101,118 @@ object SecretLocks {
     fun offerUpgrade(capabilities: Set<String>, needsUpgrade: Boolean): Boolean = CAP_UPGRADE in capabilities && needsUpgrade
 }
 
-/** A field for a secret's current lock: the 6-digit PIN field as always, or a passphrase field. */
+/** A field for a secret's current lock: a 6-digit PIN (digits only) or a passphrase, hidden, with its eye. */
 @Composable
 fun LockField(
     value: String, onValue: (String) -> Unit, lock: String, modifier: Modifier = Modifier,
-    placeholder: String = SecretLocks.placeholder(lock), icon: String? = null, onDone: (() -> Unit)? = null,
+    placeholder: String = SecretLocks.placeholder(lock), error: String? = null, enabled: Boolean = true, focus: FocusRequester? = null, onDone: () -> Unit = {},
+) = DsSecretField(
+    value, { onValue(SecretLocks.filter(lock, it)) }, modifier.semantics { contentDescription = if (SecretLocks.passphrase(lock)) "Passphrase" else "6-digit PIN" },
+    passphrase = SecretLocks.passphrase(lock), placeholder = placeholder, error = error, enabled = enabled, eye = true, focus = focus, onDone = onDone,
+)
+
+/** A new passphrase, typed twice; what is wrong with either is under it. */
+@Composable
+private fun NewLockFields(label: String, a: String, b: String, onA: (String) -> Unit, onB: (String) -> Unit, enabled: Boolean, onDone: () -> Unit = {}) {
+    val wrong = SecretLocks.newLockProblem(a)
+    val differs = SecretLocks.againProblem(a, b)
+    SettingsField(label, SecretLocks.RULE_DESC, error = wrong) { LockField(a, onA, "passphrase", Modifier.fillMaxWidth(), placeholder = "", error = wrong, enabled = enabled) }
+    SettingsField("The same again", error = differs) { LockField(b, onB, "passphrase", Modifier.fillMaxWidth(), placeholder = "", error = differs, enabled = enabled, onDone = onDone) }
+}
+
+/** A form's frame: the dialog itself, or where it stands for a picture ([still]). [typed]: Back asks before the words in it go. */
+@Composable
+internal fun SecretForm(
+    title: String, ok: String, onOk: () -> Unit, onCancel: () -> Unit, busy: Boolean, error: String?, enabled: Boolean,
+    intro: String? = null, cancel: String = "Cancel", okIcon: String? = null, still: Boolean = false, changes: DsLeave? = null, content: @Composable () -> Unit,
 ) {
-    val pass = SecretLocks.passphrase(lock)
-    CrundiTextField(
-        value, { onValue(SecretLocks.filter(lock, it)) }, modifier, placeholder = placeholder, password = true, mono = !pass, icon = icon,
-        keyboardOptions = KeyboardOptions(keyboardType = if (pass) KeyboardType.Password else KeyboardType.NumberPassword, imeAction = if (onDone != null) ImeAction.Done else ImeAction.Default),
-        keyboardActions = KeyboardActions(onDone = { onDone?.invoke() }),
+    val send = { if (enabled && !busy) onOk() }
+    if (still) DsDialogPanel(title, {}, closeButton = false) { SettingsFormBody(ok, send, onCancel, busy, error, enabled, intro, cancel, okIcon) { content() } }
+    else SettingsForm(title, ok, send, onCancel, busy, error, enabled, intro, cancel, okIcon, changes) { content() }
+}
+
+// ─── Asking for a lock ───
+
+/** What a lock is asked for: the secret, and the words of the question. */
+data class LockAsk(val secret: Secret, val title: String, val ok: String)
+
+/** What is typed in it. */
+data class LockAskForm(val typed: String = "", val save: Boolean = false, val busy: Boolean = false, val error: String? = null)
+
+private object LockDims { val Dot = DsDimens.S2; const val DIGITS = 6 }
+
+/**
+ * "Enter the PIN of NAME.": the field, for a PIN six dots that fill under it, the tick that keeps it behind the
+ * fingerprint, and the answer, which is the fingerprint while one is saved and nothing is typed. Stateless.
+ */
+@Composable
+fun LockAskForm(ask: LockAsk, f: LockAskForm, onForm: (LockAskForm) -> Unit, onOk: () -> Unit, onCancel: () -> Unit, saved: Boolean = false, canSave: Boolean = false, still: Boolean = false) {
+    val lock = ask.secret.lock
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { if (!saved && !still) runCatching { focus.requestFocus() } }
+    val finger = PinButtons.fingerprint(saved, f.typed)
+    SecretForm(ask.title, ask.ok, onOk, onCancel, f.busy, null, finger || f.typed.isNotEmpty(), intro = SecretLocks.askWords(lock, ask.secret.name), okIcon = if (finger) "fingerprint" else null, still = still) {
+        SettingsField(if (SecretLocks.passphrase(lock)) "Passphrase" else "6-digit PIN", error = f.error) {
+            LockField(f.typed, { onForm(f.copy(typed = it, error = null)) }, lock, Modifier.fillMaxWidth(), placeholder = "", error = f.error, enabled = !f.busy, focus = focus, onDone = { if (f.typed.isNotEmpty() && !f.busy) onOk() })
+        }
+        if (!SecretLocks.passphrase(lock)) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(DsDimens.S3, Alignment.CenterHorizontally)) {
+            repeat(LockDims.DIGITS) { i -> Box(Modifier.size(LockDims.Dot).background(if (i < f.typed.length) DsColors.T1 else DsColors.Bg3, CircleShape)) }
+        }
+        if (canSave) DsCheckbox(f.save, { onForm(f.copy(save = it)) }, label = SecretLocks.saveText(lock), enabled = !f.busy)
+    }
+}
+
+/**
+ * The same, live: [run] with what was typed or what the fingerprint opened. A wrong one stays, with the server's words;
+ * accepted, it closes, then [onAccepted] with the lock (the offer of a new one). A saved lock the server refuses is
+ * forgotten.
+ */
+@Composable
+fun LockAskDialog(api: CrundiClient, ask: LockAsk, run: suspend (String) -> Unit, onDone: () -> Unit, onAccepted: (String) -> Unit) {
+    var f by remember(ask) { mutableStateOf(LockAskForm()) }
+    val scope = rememberCoroutineScope()
+    val keeper = LocalPinKeeper.current
+    val server = remember(api) { SavedPins.serverKey(api.transport.baseUrl) }
+    val say = rememberToast()
+    val s = ask.secret
+    fun send(lock: String, typed: Boolean) {
+        f = f.copy(busy = true, error = null)
+        scope.launch {
+            try {
+                run(lock)
+                if (typed && f.save) keeper.save(server, s.id, s.name, lock) { _, why -> if (why != null) say(why) }
+                f = LockAskForm()
+                onDone(); onAccepted(lock)
+            } catch (e: Exception) {
+                if (!typed && e is ApiException && e.status in 200..499) keeper.forget(server, s.id)
+                f = f.copy(busy = false, typed = "", error = errorText(e))
+            }
+        }
+    }
+    LockAskForm(
+        ask, f, { f = it },
+        onOk = {
+            if (PinButtons.fingerprint(keeper.saved(server, s.id), f.typed)) keeper.unlock(server, s.id, s.name, onPin = { send(it, typed = false) }, onFail = { why -> if (why != null) f = f.copy(error = why) })
+            else if (!SecretLocks.lockOk(s.lock, f.typed)) f = f.copy(error = SecretLocks.askText(s.lock))
+            else send(f.typed, typed = true)
+        },
+        onCancel = { f = LockAskForm(); onDone() },
+        saved = keeper.saved(server, s.id), canSave = keeper.on && !keeper.saved(server, s.id),
     )
 }
 
-/** A new passphrase, typed twice, with the rule (or what is wrong) under it. */
-@Composable
-fun NewLockFields(a: String, b: String, onA: (String) -> Unit, onB: (String) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        LockField(a, onA, "passphrase", placeholder = "New passphrase")
-        LockField(b, onB, "passphrase", placeholder = "Confirm the passphrase")
-        val why = SecretLocks.newLockProblem(a, b)
-        Text(why ?: "${SecretLocks.RULE}.", style = CrundiType.Small.copy(color = if (why != null) CrundiColors.Yellow else CrundiColors.TextSecondary))
-    }
-}
+// ─── A new lock for an old one ───
 
 /** The upgrade prompt's state. */
 data class UpgradeForm(val a: String = "", val b: String = "", val save: Boolean = false, val busy: Boolean = false, val error: String? = null)
 
-/**
- * "Update this secret's lock": after an old lock was accepted, the body of [UpgradeLockDialog] on the design
- * system (the web's crundi-secret-lock.js drawUpgrade): the secret's name in mono, why, the new passphrase typed
- * twice with the rule (or what is wrong) under it, Save for fingerprint where the phone can, what went wrong, then
- * Not now (default) and Update (primary, only once the two meet the rule and match). Stateless.
- */
+/** "A new lock for NAME", offered once an old one was accepted: why, the new passphrase twice; Not now or Update. Stateless. */
 @Composable
-fun UpgradeLockCard(
-    name: String, lock: String, f: UpgradeForm, onForm: (UpgradeForm) -> Unit, onUpdate: () -> Unit, onLater: () -> Unit,
-    modifier: Modifier = Modifier, canSave: Boolean = false,
-) {
-    // The dialog's own padding, in line with its title (as the PIN step's body, UAT F180).
-    Column(modifier.fillMaxWidth().padding(horizontal = DsDimens.S2).padding(bottom = DsDimens.S2).testTag("secret-upgrade"), verticalArrangement = Arrangement.spacedBy(DsDimens.S3)) {
-        Text(name.ifEmpty { "This secret" }, style = DsType.Label.merge(DsType.Figures).copy(fontFamily = DsType.Mono))
-        Text(SecretLocks.upgradeText(lock), style = DsType.Desc.copy(color = DsColors.T2))
-        Column(verticalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
-            DsFieldLabel("New passphrase")
-            DsSecretField(f.a, { onForm(f.copy(a = SecretLocks.filter("passphrase", it), error = null)) }, Modifier.fillMaxWidth(), passphrase = true, placeholder = "New passphrase", enabled = !f.busy)
-            DsSecretField(f.b, { onForm(f.copy(b = SecretLocks.filter("passphrase", it), error = null)) }, Modifier.fillMaxWidth(), passphrase = true, placeholder = "Confirm the passphrase", enabled = !f.busy,
-                onDone = { if (!f.busy && SecretLocks.newLockReady(f.a, f.b)) onUpdate() })
-            val why = SecretLocks.newLockProblem(f.a, f.b)
-            Text(why ?: "${SecretLocks.RULE}.", style = DsType.Meta.copy(color = if (why != null) DsColors.Warn else DsColors.T2))
-        }
-        if (canSave) DsCheckbox(f.save, { onForm(f.copy(save = it)) }, label = "Save the new passphrase for fingerprint", enabled = !f.busy)
-        f.error?.let { Text(it, style = DsType.Meta.copy(color = DsColors.Bad), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive }) }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(DsDimens.S2, Alignment.End)) {
-            DsButton("Not now", onLater, enabled = !f.busy)
-            DsButton(if (f.busy) "Updating…" else "Update", onUpdate, variant = DsButtonVariant.Primary, busy = f.busy, enabled = !f.busy && SecretLocks.newLockReady(f.a, f.b))
-        }
+fun UpgradeLockForm(name: String, lock: String, f: UpgradeForm, onForm: (UpgradeForm) -> Unit, onUpdate: () -> Unit, onLater: () -> Unit, canSave: Boolean = false, still: Boolean = false) {
+    val ready = SecretLocks.newLockReady(f.a, f.b)
+    SecretForm("A new lock for " + name.ifEmpty { "this secret" }, "Update", onUpdate, onLater, f.busy, f.error, ready, intro = SecretLocks.upgradeText(lock), cancel = "Not now", still = still, changes = DsLeave.of(f.busy, listOfNotNull("" to f.a, "" to f.b, if (canSave) false to f.save else null))) {
+        NewLockFields("New passphrase", f.a, f.b, { onForm(f.copy(a = it, error = null)) }, { onForm(f.copy(b = it, error = null)) }, !f.busy, onDone = { if (ready && !f.busy) onUpdate() })
+        if (canSave) DsCheckbox(f.save, { onForm(f.copy(save = it)) }, label = SecretLocks.SAVE_NEW, enabled = !f.busy)
     }
 }
 
@@ -195,94 +243,139 @@ fun UpgradeLockDialog(api: CrundiClient, up: PendingUpgrade, onDone: (String?) -
     val scope = rememberCoroutineScope()
     val keeper = LocalPinKeeper.current
     val server = remember(api) { SavedPins.serverKey(api.transport.baseUrl) }
-    fun later() { f = UpgradeForm(); onDone(null) }
-    // The shared dialog with its header (a sheet on the phone); its x is Not now.
-    DsDialog(::later, "Update this secret\u2019s lock") {
-        UpgradeLockCard(up.name, up.lock, f, { f = it }, onUpdate = {
-            val np = f.a
-            f = f.copy(busy = true, error = null)
-            scope.launch {
-                try {
-                    api.secrets.edit(up.secretId, up.pin, newPin = np)
-                    SavedLockAfterRelock.apply(keeper, server, up.secretId, up.name, np, f.save)
-                    f = UpgradeForm()
-                    onDone(np)
-                } catch (e: Exception) { f = f.copy(busy = false, error = SecretLocks.unsupported(e)) }
-            }
-        }, onLater = ::later, canSave = keeper.on)
-    }
+    val say = rememberToast()
+    UpgradeLockForm(up.name, up.lock, f, { f = it }, onUpdate = {
+        val np = f.a
+        f = f.copy(busy = true, error = null)
+        scope.launch {
+            try {
+                api.secrets.edit(up.secretId, up.pin, newPin = np)
+                SavedLockAfterRelock.apply(keeper, server, up.secretId, up.name, np, f.save)
+                say("Lock updated")
+                f = UpgradeForm()
+                onDone(np)
+            } catch (e: Exception) { f = f.copy(busy = false, error = SecretLocks.unsupported(e)) }
+        }
+    }, onLater = { f = UpgradeForm(); onDone(null) }, canSave = keeper.on)
 }
+
+// ─── Editing one ───
 
 /** The edit dialog's state. */
 data class EditForm(
     val name: String = "", val description: String = "", val value: String = "",
     val relock: Boolean = false, val a: String = "", val b: String = "", val current: String = "",
     val save: Boolean = false, val busy: Boolean = false, val error: String? = null,
+    /** The current lock's own: not one, or the server refused it. */
+    val lockError: String? = null,
 ) {
     fun metaChanged(s: Secret) = name.trim() != s.name || description != s.description
+    /** The lock is asked for only when the value or the lock changes. */
     fun needsLock() = relock || value.isNotEmpty()
-    fun ready(s: Secret): Boolean = name.isNotBlank() && (relock || value.isNotEmpty() || metaChanged(s)) &&
-        (!relock || SecretLocks.newLockReady(a, b)) && (!needsLock() || SecretLocks.lockOk(s.lock, current))
+    /** Every field asked for is there (Save is grey until then); [changed] says whether there is anything to send. */
+    fun ready(): Boolean = name.isNotBlank() && (!relock || SecretLocks.newLockReady(a, b)) && (!needsLock() || current.isNotEmpty())
+    fun changed(s: Secret): Boolean = needsLock() || metaChanged(s)
 
     companion object { fun of(s: Secret) = EditForm(name = s.name, description = s.description) }
 }
 
-/** Edit a secret: name and description, a new value, a new passphrase; the current lock for either of the last two. Stateless. */
+/** Edit a secret: its name, value and description, a new passphrase, and its lock now for either of value and lock. Stateless. */
 @Composable
-fun EditSecretCard(s: Secret, f: EditForm, onForm: (EditForm) -> Unit, onSave: () -> Unit, onCancel: () -> Unit, modifier: Modifier = Modifier, canSave: Boolean = false) {
-    DialogCard("Edit secret", modifier, confirm = null, dismiss = null) {
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("NAME AND DESCRIPTION", style = CrundiType.Meta)
-            CrundiTextField(f.name, { onForm(f.copy(name = it, error = null)) }, placeholder = "Name")
-            CrundiTextField(f.description, { onForm(f.copy(description = it, error = null)) }, placeholder = "Description", singleLine = false, minLines = 2)
-            Text("NEW VALUE", style = CrundiType.Meta)
-            CrundiTextField(f.value, { onForm(f.copy(value = it, error = null)) }, placeholder = "Leave empty to keep the value", mono = true, password = true)
-            Text("NEW PASSPHRASE", style = CrundiType.Meta)
-            CheckRow(if (SecretLocks.passphrase(s.lock)) "Change the passphrase" else "Replace the 6-digit PIN with a passphrase", f.relock) {
-                onForm(if (it) f.copy(relock = true) else f.copy(relock = false, a = "", b = "", save = false))
-            }
-            if (f.relock) {
-                NewLockFields(f.a, f.b, { onForm(f.copy(a = it, error = null)) }, { onForm(f.copy(b = it, error = null)) })
-                if (canSave) CheckRow("Save the new passphrase for fingerprint", f.save) { onForm(f.copy(save = it)) }
-            }
-            Text(if (SecretLocks.passphrase(s.lock)) "CURRENT PASSPHRASE" else "CURRENT PIN", style = CrundiType.Meta)
-            LockField(f.current, { onForm(f.copy(current = it, error = null)) }, s.lock)
-            Text("Needed for any change to the value or the lock. It is never stored.", style = CrundiType.Small)
-            f.error?.let { Text(it, style = CrundiType.Small.copy(color = CrundiColors.Red)) }
+fun EditSecretForm(s: Secret, f: EditForm, onForm: (EditForm) -> Unit, onSave: () -> Unit, onCancel: () -> Unit, canSave: Boolean = false, still: Boolean = false) {
+    val pass = SecretLocks.passphrase(s.lock)
+    SecretForm("Edit secret", "Save", onSave, onCancel, f.busy, f.error, f.ready(), still = still, changes = DsLeave.of(f.busy, listOfNotNull(s.name to f.name, s.description to f.description, "" to f.value, false to f.relock, if (f.relock) "" to f.a else null, if (f.relock) "" to f.b else null, if (f.needsLock()) "" to f.current else null))) {
+        SecretNameField(f.name, { onForm(f.copy(name = it, error = null)) }, !f.busy)
+        SettingsField("New value") { DsSecretField(f.value, { onForm(f.copy(value = it, error = null)) }, Modifier.fillMaxWidth(), passphrase = true, placeholder = "Leave empty to keep it", enabled = !f.busy, eye = true, lines = true) }
+        SecretDescriptionField(f.description, { onForm(f.copy(description = it, error = null)) }, !f.busy)
+        DsCheckbox(f.relock, { onForm(if (it) f.copy(relock = true) else f.copy(relock = false, a = "", b = "", save = false)) }, label = if (pass) "Change the passphrase" else "Replace the 6-digit PIN with a passphrase", enabled = !f.busy)
+        if (f.relock) {
+            NewLockFields("New passphrase", f.a, f.b, { onForm(f.copy(a = it, error = null)) }, { onForm(f.copy(b = it, error = null)) }, !f.busy)
+            if (canSave) DsCheckbox(f.save, { onForm(f.copy(save = it)) }, label = SecretLocks.SAVE_NEW, enabled = !f.busy)
         }
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End)) {
-            CrundiButton("Cancel", onCancel, enabled = !f.busy)
-            CrundiButton(if (f.busy) "Saving…" else "Save", onSave, kind = ButtonKind.Primary, enabled = !f.busy && f.ready(s))
+        if (f.needsLock()) SettingsField(if (pass) "Its passphrase now" else "Its PIN now", error = f.lockError) {
+            LockField(f.current, { onForm(f.copy(current = it, error = null, lockError = null)) }, s.lock, Modifier.fillMaxWidth(), placeholder = "", error = f.lockError, enabled = !f.busy, onDone = { if (f.ready() && !f.busy) onSave() })
         }
     }
 }
 
-/** The edit dialog, live. [onSaved] once saved (the list reloads). */
+@Composable
+private fun SecretNameField(value: String, onChange: (String) -> Unit, enabled: Boolean, placeholder: String = "") =
+    SettingsField("Name") { DsSmallField(value, onChange, Modifier.fillMaxWidth(), placeholder = placeholder, mono = true, enabled = enabled, height = dsFieldHeight(), keyboard = PlainKeys) }
+
+@Composable
+private fun SecretDescriptionField(value: String, onChange: (String) -> Unit, enabled: Boolean) =
+    SettingsField("Description", "Claude searches names and descriptions") { DsTextArea(value, onChange, Modifier.fillMaxWidth(), panel = true, minLines = 2, enabled = enabled) }
+
+/** The edit dialog, live. [onDone] with whether it was saved (the list reloads). */
 @Composable
 fun EditSecretDialog(api: CrundiClient, s: Secret, onDone: (saved: Boolean) -> Unit) {
     var f by remember(s.id) { mutableStateOf(EditForm.of(s)) }
     val scope = rememberCoroutineScope()
     val keeper = LocalPinKeeper.current
     val server = remember(api) { SavedPins.serverKey(api.transport.baseUrl) }
-    fun cancel() { f = EditForm(); onDone(false) }
-    androidx.compose.ui.window.Dialog(onDismissRequest = ::cancel) {
-        EditSecretCard(s, f, { f = it }, onSave = {
-            val form = f
-            f = f.copy(busy = true, error = null)
-            scope.launch {
-                try {
-                    val meta = form.metaChanged(s)
-                    if (!form.needsLock()) api.secrets.rename(s.id, form.name.trim(), form.description)
-                    else api.secrets.edit(
-                        s.id, form.current, newPin = form.a.takeIf { form.relock }, value = form.value.ifEmpty { null },
-                        name = if (meta) form.name.trim() else null, description = if (meta) form.description else null,
-                    )
-                    // A new lock: the one saved behind the fingerprint is no use now.
-                    if (form.relock) SavedLockAfterRelock.apply(keeper, server, s.id, form.name.trim().ifEmpty { s.name }, form.a, form.save)
-                    f = EditForm()
-                    onDone(true)
-                } catch (e: Exception) { f = f.copy(busy = false, current = "", error = SecretLocks.unsupported(e)) }
+    val say = rememberToast()
+    EditSecretForm(s, f, { f = it }, onSave = save@{
+        val form = f
+        if (!form.changed(s)) { f = EditForm(); onDone(false); return@save }
+        if (form.needsLock() && !SecretLocks.lockOk(s.lock, form.current)) { f = f.copy(lockError = SecretLocks.askText(s.lock)); return@save }
+        f = f.copy(busy = true, error = null, lockError = null)
+        scope.launch {
+            try {
+                val meta = form.metaChanged(s)
+                if (!form.needsLock()) api.secrets.rename(s.id, form.name.trim(), form.description)
+                else api.secrets.edit(
+                    s.id, form.current, newPin = form.a.takeIf { form.relock }, value = form.value.ifEmpty { null },
+                    name = if (meta) form.name.trim() else null, description = if (meta) form.description else null,
+                )
+                // A new lock: the one saved behind the fingerprint is no use now.
+                if (form.relock) SavedLockAfterRelock.apply(keeper, server, s.id, form.name.trim().ifEmpty { s.name }, form.a, form.save)
+                say("Secret saved")
+                f = EditForm()
+                onDone(true)
+            } catch (e: Exception) {
+                val why = SecretLocks.unsupported(e)
+                f = if (form.needsLock() && why.startsWith("Incorrect")) f.copy(busy = false, current = "", lockError = why) else f.copy(busy = false, error = why)
             }
-        }, onCancel = ::cancel, modifier = Modifier.padding(16.dp), canSave = keeper.on)
+        }
+    }, onCancel = { f = EditForm(); onDone(false) }, canSave = keeper.on)
+}
+
+// ─── Adding one ───
+
+data class AddForm(
+    val name: String = "", val value: String = "", val description: String = "", val lock: String = "", val again: String = "",
+    val busy: Boolean = false, val error: String? = null, val lockError: String? = null,
+) {
+    fun ready(passphrase: Boolean): Boolean = name.isNotBlank() && value.isNotBlank() && if (passphrase) SecretLocks.newLockReady(lock, again) else lock.isNotEmpty()
+}
+
+/** "Add a secret": what it is called, the value, what it is for, and its lock: a passphrase twice, or on an older server a 6-digit PIN. Stateless. */
+@Composable
+fun AddSecretForm(f: AddForm, onForm: (AddForm) -> Unit, onAdd: () -> Unit, onCancel: () -> Unit, passphrase: Boolean, still: Boolean = false) {
+    SecretForm("Add a secret", "Add", onAdd, onCancel, f.busy, f.error, f.ready(passphrase), still = still, changes = DsLeave.of(f.busy, listOfNotNull("" to f.name, "" to f.value, "" to f.description, "" to f.lock, if (passphrase) "" to f.again else null))) {
+        SecretNameField(f.name, { onForm(f.copy(name = it, error = null)) }, !f.busy, "AWS access key")
+        SettingsField("Value") { DsSecretField(f.value, { onForm(f.copy(value = it, error = null)) }, Modifier.fillMaxWidth(), passphrase = true, enabled = !f.busy, eye = true, lines = true) }
+        SecretDescriptionField(f.description, { onForm(f.copy(description = it, error = null)) }, !f.busy)
+        val send = { if (f.ready(passphrase) && !f.busy) onAdd() }
+        if (passphrase) NewLockFields("Passphrase", f.lock, f.again, { onForm(f.copy(lock = it, error = null)) }, { onForm(f.copy(again = it, error = null)) }, !f.busy, onDone = send)
+        else SettingsField("6-digit PIN", SecretLocks.PIN_DESC, error = f.lockError) {
+            LockField(f.lock, { onForm(f.copy(lock = it, error = null, lockError = null)) }, "pin", Modifier.fillMaxWidth(), placeholder = "", error = f.lockError, enabled = !f.busy, onDone = send)
+        }
     }
+}
+
+/** The same, live; it stays, with what was typed, when the server says no. */
+@Composable
+fun AddSecretDialog(api: CrundiClient, passphrase: Boolean, onDone: (added: Boolean) -> Unit) {
+    var f by remember { mutableStateOf(AddForm()) }
+    val scope = rememberCoroutineScope()
+    val say = rememberToast()
+    AddSecretForm(f, { f = it }, onAdd = add@{
+        if (!passphrase && !SecretLocks.lockOk("pin", f.lock)) { f = f.copy(lockError = SecretLocks.askText("pin")); return@add }
+        f = f.copy(busy = true, error = null)
+        scope.launch {
+            try { api.secrets.add(f.name.trim(), f.value, f.lock, f.description); say("Secret added"); f = AddForm(); onDone(true) }
+            catch (e: Exception) { f = f.copy(busy = false, error = errorText(e)) }
+        }
+    }, onCancel = { f = AddForm(); onDone(false) }, passphrase = passphrase)
 }

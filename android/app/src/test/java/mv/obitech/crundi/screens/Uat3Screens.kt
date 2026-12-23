@@ -16,7 +16,7 @@ import mv.obitech.crundi.ui.chats.ChatActions
 import mv.obitech.crundi.ui.chats.ChatScreen
 import mv.obitech.crundi.ui.chats.ChatSheet
 import mv.obitech.crundi.ui.chats.ChatUi
-import mv.obitech.crundi.ui.components.EmptyState
+import mv.obitech.crundi.ui.ds.DsEmpty
 import mv.obitech.crundi.ui.ds.DsSheetSurface
 import mv.obitech.crundi.ui.operations.Load
 import mv.obitech.crundi.ui.operations.UsageEvents
@@ -27,10 +27,9 @@ import mv.obitech.crundi.ui.shell.Host
 import mv.obitech.crundi.ui.shell.ShellCallbacks
 import mv.obitech.crundi.ui.shell.ShellData
 import mv.obitech.crundi.ui.shell.ShellScaffold
-import mv.obitech.crundi.ui.theme.CrundiColors
-import mv.obitech.crundi.ui.theme.CrundiType
 import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.theme.DsTheme
+import mv.obitech.crundi.ui.theme.DsType
 import mv.obitech.crundi.ui.workbench.LaunchMode
 import mv.obitech.crundi.ui.workbench.Mosaic
 import mv.obitech.crundi.ui.workbench.PaneActions
@@ -75,7 +74,7 @@ class Uat3Screens : ScreenshotTest() {
     private val stale = data.copy(usage = data.usage!!.copy(stale = true, error = "429"))
     private fun shell(name: String, d: ShellData) = shoot(name, services = FakeServices.default(d)) {
         ShellScaffold(d, Area.Workbench, showChrome = true, callbacks = ShellCallbacks(onVoice = {})) {
-            EmptyState("terminal", "The workbench", body = "Its panels are drawn in the workbench's own pictures.")
+            DsEmpty("The workbench", icon = "terminal", body = "Its panels are drawn in the workbench's own pictures.")
         }
     }
     @Test @Config(qualifiers = "+w641dp-h1000dp") fun top641Stale() = shell("uat3-top-641-stale-tablet", stale)
@@ -93,7 +92,7 @@ class Uat3Screens : ScreenshotTest() {
     @Test fun paneSheetPlanning() = shoot("uat3-pane-sheet-planning", services) {
         Box(Modifier.fillMaxSize()) {
             WorkbenchScreen(WorkbenchUi("crundi", Mosaic.leaf(planning.key), mapOf(planning.key to planning), focused = planning.key), WorkbenchActions.None) {
-                Text("Claude is working a plan out.", style = CrundiType.Body.copy(color = CrundiColors.TextSecondary), modifier = Modifier.padding(14.dp))
+                Text("Claude is working a plan out.", style = DsType.Body.copy(color = DsColors.T2), modifier = Modifier.padding(14.dp))
             }
             Box(Modifier.fillMaxSize().background(DsColors.Scrim))
             DsTheme {

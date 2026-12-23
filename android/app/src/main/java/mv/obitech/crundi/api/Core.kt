@@ -42,6 +42,11 @@ class ApiException(
     /** Refused: not allowed (a collaborator, a route the server will not do for this caller). */
     val forbidden: Boolean get() = status == 403
     val notFound: Boolean get() = status == 404
+    /**
+     * Not refused but waiting (202, pendingApproval): a collaborator's public tunnel, forward or service went to the
+     * owner to approve. A notice, not an error (spec 7c, 3.6).
+     */
+    val pendingApproval: Boolean get() = body?.bool("pendingApproval") == true
 }
 
 /** Small readers for the loosely shaped parts of the API (tool inputs, settings). */

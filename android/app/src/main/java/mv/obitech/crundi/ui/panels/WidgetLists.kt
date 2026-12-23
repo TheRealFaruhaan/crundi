@@ -13,12 +13,12 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import mv.obitech.crundi.api.ApiException
 import mv.obitech.crundi.api.CrundiClient
+import mv.obitech.crundi.api.errorOrUnsupported
 import mv.obitech.crundi.api.model.Widget
 import mv.obitech.crundi.api.str
 import mv.obitech.crundi.ui.shell.LocalAppServices
 import mv.obitech.crundi.ui.operations.Load
 import mv.obitech.crundi.ui.operations.Loader
-import mv.obitech.crundi.ui.components.errorText
 
 /**
  * The widget lists of the projects on screen, one per project: one GET and one event subscription however many
@@ -64,7 +64,7 @@ class WidgetListStore(private val api: CrundiClient?, private val scope: Corouti
 
         private suspend fun fetch() {
             state.value = try { Load.Ready(api?.widgets?.list(project) ?: emptyList()) } catch (e: ApiException) {
-                if (state.value is Load.Ready) state.value else Load.Failed(errorText(e))
+                if (state.value is Load.Ready) state.value else Load.Failed(errorOrUnsupported(e))
             }
         }
     }

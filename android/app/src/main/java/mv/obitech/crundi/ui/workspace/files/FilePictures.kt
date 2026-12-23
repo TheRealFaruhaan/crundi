@@ -42,7 +42,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -180,7 +179,7 @@ internal fun PdfView(pages: PdfPages, zoom: ZoomState, phone: Boolean) {
                     items((0 until pages.count).toList(), key = { it }) { i ->
                         var last by remember { mutableStateOf<ImageBitmap?>(null) }
                         val img by produceState(last, pages, i, px) { pages.draw(i, px)?.let { value = it; last = it } }
-                        Box(Modifier.width(w).height(w * pages.ratio(i)).background(Color.White)) {
+                        Box(Modifier.width(w).height(w * pages.ratio(i)).background(DsColors.Paper)) {
                             img?.let { Image(it, "Page ${i + 1} of ${pages.count}", Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) }
                         }
                     }

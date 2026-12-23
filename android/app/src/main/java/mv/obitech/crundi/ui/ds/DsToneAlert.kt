@@ -27,7 +27,7 @@ enum class DsAlertTone {
 
 /**
  * The alert line that stays (the web's ds-alert with a tone, as a widget draws it): radius 8, padding 6 8, the
- * icon 14 (alert-triangle, or info for the info tone), 12.5 text in --t1 (--t2 for info), an optional small
+ * icon 14 (alert-triangle, or info for the info tone, check for done), 12.5 text in --t1 (--t2 for info), an optional small
  * default button ([actionLabel]; "Retry" carries the refresh icon, the web's alertLine, unless [actionIcon] says otherwise; [actionBusy] puts the
  * spinner in the icon's place, the caller giving the -ing word). Not dismissible: the dismissible one above the composer is the other
  * DsAlertLine. A screen reader is told politely.
@@ -65,7 +65,7 @@ fun DsAlertLine(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(DsDimens.AlertGap),
     ) {
-        DsIcon(icon ?: if (tone == DsAlertTone.Info) "info" else "alert-triangle", size = DsDimens.AlertIcon, tint = ic)
+        DsIcon(icon ?: when (tone) { DsAlertTone.Info -> "info"; DsAlertTone.Done -> "check"; else -> "alert-triangle" }, size = DsDimens.AlertIcon, tint = ic)
         Text(text, style = DsWidgetType.Alert.copy(color = if (tone == DsAlertTone.Info) DsColors.T2 else DsColors.T1), modifier = Modifier.weight(1f))
         if (actionLabel != null && onAction != null) DsButton(actionLabel, onAction, small = true, icon = actionIcon, busy = actionBusy, enabled = actionEnabled)
     }

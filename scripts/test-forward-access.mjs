@@ -68,7 +68,7 @@ check('collaborators are given their own forward cookie',
 check('the owner cookie is still withheld from collaborators',
   /!hasForwardCookie\(req\)\s*&& !isConfined\(principal\)\) \{\s*try \{ setForwardCookie\(res\); \}/.test(web));
 check('sign-out clears the collaborator forward cookie too', /\$\{COLLAB_FORWARD_COOKIE\}=; Domain=\.\$\{base\}; Path=\/; Max-Age=0/.test(web));
-check('live invitations decide, not the cookie', /collaborators\.liveByIdentity\(key\)/.test(web));
+check('live invitations decide, not the cookie', /collaborators\.(liveByIdentity|accessesOf)\(key\)/.test(web));
 
 check('a service cwd is resolved from the collaborator\'s worktree (web route)',
   /const want = body\.cwd \? \(home \? resolve\(home, String\(body\.cwd\)\) : ''\) : home;/.test(web));
@@ -84,7 +84,7 @@ check('an approved collaborator service is recorded as theirs', /createdBy: r\.r
 check('collaborators change or delete only their own services (web)',
   /\(action === 'delete' \|\| action === 'tunnel'\) && isConfined\(principal\)[\s\S]{0,200}owned\.createdBy !== principal\.collabKey/.test(web));
 check('a collaborator cannot switch a public tunnel on directly: it becomes an approval',
-  /isConfined\(principal\) && body\.enabled\) \{[\s\S]{0,900}return json\(res, \{ ok: false, pendingApproval: true, requestId: rec\.id/.test(web));
+  /isConfined\(principal\) && \(body\.enabled \|\| [^\n]*\)\) \{[\s\S]{0,900}return json\(res, \{ ok: false, pendingApproval: true, requestId: rec\.id/.test(web));
 check('delete_service via tools: their project and their own service only',
   /'get_service_logs', 'delete_service'\]\.includes\(body\.tool\)/.test(web)
   && /body\.tool === 'delete_service'\) \{[\s\S]{0,200}owned\.createdBy !== mcpCollabKey/.test(web));
@@ -111,6 +111,9 @@ check('policy opens delete/tunnel routes and the delete tool (ownership enforced
   const fw = readFileSync(join(here, '..', 'src', 'forwards.js'), 'utf8');
   const stdio = readFileSync(join(here, '..', 'src', 'mcp-stdio.js'), 'utf8') + readFileSync(join(here, '..', 'src', 'mcp-tools.js'), 'utf8');
   const html = readFileSync(join(here, '..', 'src', 'webapp-html.js'), 'utf8');
+  // The Services tab is its own module since phase 7c (app/vendor/crundi-services.js), mounted by the page.
+  const svcTab = readFileSync(join(here, '..', 'app', 'vendor', 'crundi-services.js'), 'utf8');
+  const fwdForm = readFileSync(join(here, '..', 'app', 'vendor', 'crundi-forward-form.js'), 'utf8').replace(/\r\n/g, '\n');
   check('forwards record their project', /project: String\(project \|\| ''\)\.toLowerCase\(\)\.trim\(\),/.test(fw) && /export function setProject\(host, project\)/.test(fw));
   check('owner can assign a forward\'s project (real projects only)',
     /fwdDel && req\.method === 'PATCH'\)[\s\S]{0,1400}if \(want && !getProjectUnscoped\(want\)\)[\s\S]{0,200}forwards\.setProject\(fwdDel\[1\], want\)/.test(web));
@@ -118,11 +121,14 @@ check('policy opens delete/tunnel routes and the delete tool (ownership enforced
     /project: body\.project && getProjectUnscoped\(String\(body\.project\)\)/.test(web)
     && /project: a\.alias && getProjectUnscoped\(String\(a\.alias\)\)/.test(web)
     && /'register_service', 'add_forward',/.test(stdio)
-    && /public: isPublic, project: String\(key\)\.split\(':'\)\[0\]/.test(html));
+    // A service's address is named in the shared add-forward form (crundi-forward-form.js), given the service's project.
+    && /project: String\(s\.key\)\.split\(':'\)\[0\]/.test(svcTab)
+    && /project: o\.projects && o\.projects\.length \? \(v\.project \|\| ''\) : \(o\.project \|\| ''\)/.test(fwdForm));
   check('Services tab lists forwards not tied to a service, owner only',
-    /function otherForwardsHtml\(\) \{\s*if \(userRole === 'collaborator'\) return '';/.test(html)
-    && (html.match(/\+ otherForwardsHtml\(\);/g) || []).length === 2
-    && /select\[data-fwd-project\]/.test(html));
+    /function drawForwards\(\) \{\s*if \(!owner\(\) \|\| !st\.list\) return put\(R\.fwds, ''\);/.test(svcTab)
+    && /var fs = loose\(st\.forwards, st\.list, p\);/.test(svcTab)
+    && /label: 'Project…', icon: 'folder', value: f\.project \|\| 'None', run: function \(\) \{ forwardProject\(f\); \}/.test(svcTab)
+    && /CrundiServices\.mount\(document\.getElementById\('services-panel'\)/.test(html));
 }
 
 {
@@ -167,16 +173,19 @@ check('policy opens delete/tunnel routes and the delete tool (ownership enforced
     && /forwards\.add\(\{ name: body\.name, port, mode: body\.mode, isPublic: false, description: body\.description, project: proj \}\)/.test(web));
   check('a collaborator removes only forwards of their own services; project assignment stays owner-only',
     /You can only remove forwards for services you created\./.test(web) && /Only the owner can change which project a forward serves\./.test(web));
-  check('a collaborator\'s tunnel goes to the owner', /isConfined\(principal\) && body\.enabled\) \{[\s\S]{0,600}kind: 'tunnel'/.test(web));
+  check('a collaborator\'s tunnel goes to the owner', /isConfined\(principal\) && \(body\.enabled \|\| [^\n]*\)\) \{[\s\S]{0,600}kind: 'tunnel'/.test(web));
   check('approving creates the public forward / turns the tunnel on',
     /r\.request\.kind === 'forward' && r\.request\.payload\) \{[\s\S]{0,200}forwards\.add\(\{ name: p\.name, port: p\.port, mode: p\.mode, isPublic: true, project: p\.project \}\)/.test(web)
     && /r\.request\.kind === 'tunnel' && r\.request\.payload\) \{[\s\S]{0,500}updateRegistered\(p\.key, \{ tunnelPort: p\.port, tunnelEnabled: true \}\)/.test(web));
   check('policy opens the forward routes collaborators need (scoped in the routes)',
     /\['GET', '\/api\/forwards'\],/.test(policy) && /\['POST', '\/api\/forwards'\],/.test(policy)
     && /\['DELETE', \/\^\\\/api\\\/forwards\\\/\[a-z0-9-\]\+\$\/i\],/.test(policy) && !/^\s*\/\^\\\/api\\\/forwards\/,/m.test(policy));
+  const svcTab = readFileSync(join(here, '..', 'app', 'vendor', 'crundi-services.js'), 'utf8');
   check('the Services tab shows expose controls on a collaborator\'s own services and handles "sent to the owner"',
-    /\(isCollab && !canEdit \? '' : '<div class="seg-pref seg-expose">'/.test(html)
-    && (html.match(/if \(d\.pendingApproval\) \{/g) || []).length >= 2);
+    /function canEdit\(s\) \{ return owner\(\) \|\| !!s\.mine; \}/.test(svcTab)
+    && /if \(port && \(edit \|\| x\.mode\)\)/.test(svcTab)
+    // The address, the tunnel and a registered service each say it waits for the owner (a note, never an error).
+    && (svcTab.match(/note\('Sent to the owner to approve/g) || []).length >= 3);
 }
 
 if (failed) { console.log(`\n${failed} failed`); process.exit(1); }

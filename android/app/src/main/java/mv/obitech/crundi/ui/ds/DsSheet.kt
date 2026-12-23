@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -137,8 +138,12 @@ fun DsBottomSheet(
     form: Boolean = false,
     /** A question's or form's sheet (DsDialog on the phone): its title reads as the web's .ds-dlg__t, not a menu's heading. */
     dialog: Boolean = false,
+    /** A form sheet that asks before it closes (ruling 34), as DsDialog's; a drag down then settles back and asks. */
+    leave: DsLeave? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val guard = rememberDsLeaveGuard(leave, onDismiss)
+    @Suppress("NAME_SHADOWING") val onDismiss = guard.close
     val still = motionStill()
     val inspect = LocalInspectionMode.current
     val shown = remember { Animatable(if (inspect) 1f else 0f) }
@@ -160,6 +165,11 @@ fun DsBottomSheet(
     val settle: (Float) -> Unit = { velocity ->
         val thrownBackUp = velocity < -fling
         if (leaving.now) Unit
+        // A form that would ask: the sheet settles back and the question comes over it.
+        else if (!thrownBackUp && (dragged > closeAt || velocity > fling) && guard.holds) {
+            scope.launch { Animatable(dragged).animateTo(0f, tween(DsMotion.Fast, easing = DsMotion.Ease)) { dragged = value } }
+            dismiss()
+        }
         else if (!thrownBackUp && (dragged > closeAt || velocity > fling)) {
             if (stillNow || dragged >= leaving.height) dismiss()
             else {
@@ -213,7 +223,7 @@ fun DsBottomSheet(
     // Under inspection (the screenshots) it draws in place, where a picture sees it, as DsWindowLayer does.
     DsSheetWindow(onDismiss, inspect) {
         // The dialog is a window of its own: the smallest touch area is set again inside it.
-        DsTouchArea {
+        CompositionLocalProvider(LocalDsLeave provides guard) { DsTouchArea {
             // The empty pointerInput is a place in the path of every touch on the sheet that stands still.
             // Compose passes a move on only when the pointer's place has changed on some node under it,
             // and everything else under a finger on the sheet rides on the sheet: without this, a pointer
@@ -258,8 +268,9 @@ fun DsBottomSheet(
                     content = content,
                 )
             }
-        }
+        } }
     }
+    DsLeaveQuestion(guard)
 }
 
 /**
@@ -359,7 +370,10 @@ private fun SheetBody(
                 .background(DsColors.Line2, RoundedCornerShape(DsDimens.SheetGrabH / 2)),
         )
         if (title != null) DsSheetHead(title, description, headAction, dialog)
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = if (form) DsDimens.SheetFormPadH else 0.dp), content = content)
+        // A sheet's foot stays at the end of its body, even when the sheet is opened from a wide dialog.
+        androidx.compose.runtime.CompositionLocalProvider(LocalDsDialogFoot provides null, LocalDsFormFieldH provides null) {
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = if (form) DsDimens.SheetFormPadH else 0.dp), content = content)
+        }
     }
 }
 

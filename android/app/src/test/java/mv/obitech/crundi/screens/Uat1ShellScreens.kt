@@ -4,7 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import mv.obitech.crundi.ui.components.EmptyState
+import mv.obitech.crundi.ui.ds.DsEmpty
 import mv.obitech.crundi.ui.ds.DsJumpList
 import mv.obitech.crundi.ui.ds.DsMenuPanel
 import mv.obitech.crundi.ui.shell.Area
@@ -32,7 +32,7 @@ class Uat1ShellScreens : ScreenshotTest() {
 
     private fun shell(name: String, d: ShellData = data, sheet: ShellSheet? = null, menuFor: String? = null) = shoot(name, services = FakeServices.default(d)) {
         ShellScaffold(d, Area.Workbench, showChrome = true, callbacks = ShellCallbacks(onVoice = {}), startSheet = sheet, startMenuFor = menuFor) {
-            EmptyState("terminal", "The workbench", body = "Its panels are drawn in the workbench's own pictures.")
+            DsEmpty("The workbench", icon = "terminal", body = "Its panels are drawn in the workbench's own pictures.")
         }
     }
 

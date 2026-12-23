@@ -96,16 +96,28 @@ export function safeName(name) {
 // Leading pictographs (the old Telegram texts start with one) are not shown
 // in the inbox: the UI draws its own flat icon per kind.
 const LEAD_SYMBOLS = /^[\p{Extended_Pictographic}←-⇿⌀-⏿☀-➿️‍\s]+/u;
+const oneLine = (s) => String(s || '').replace(LEAD_SYMBOLS, '').replace(/\s+/g, ' ').trim();
 export function cleanTitle(s) {
-  return String(s || '').replace(LEAD_SYMBOLS, '').replace(/\s+/g, ' ').trim().slice(0, MAX_TITLE);
+  return oneLine(s).slice(0, MAX_TITLE);
+}
+/**
+ * A first line too long for a title is cut at a word and ends in "…"; the text then has the whole message, so nothing
+ * is lost (a one-paragraph message kept only its first 200 characters). Clients know such a title by its "…" and leave
+ * it out when they copy the message.
+ */
+function fitTitle(title, text) {
+  const line = oneLine(title);
+  if (line.length <= MAX_TITLE) return { title: line, text };
+  const cut = line.slice(0, 120).replace(/[\uD800-\uDBFF]$/, '');
+  const at = cut.lastIndexOf(' ');
+  return { title: (at > 60 ? cut.slice(0, at) : cut).replace(/[\s.,;:]+$/, '') + '…', text: String(title).trim() + (text ? '\n' + text : '') };
 }
 
 /** One notification text -> a title (its first line) and the rest. */
 export function splitText(message) {
   const s = String(message || '').replace(/\r\n/g, '\n').trim();
   const nl = s.indexOf('\n');
-  if (nl < 0) return { title: cleanTitle(s), text: '' };
-  return { title: cleanTitle(s.slice(0, nl)), text: s.slice(nl + 1).trim() };
+  return nl < 0 ? fitTitle(s, '') : fitTitle(s.slice(0, nl), s.slice(nl + 1).trim());
 }
 
 /** The thread an item belongs to, from its own fields. */
@@ -238,9 +250,10 @@ export function createInboxStore({ dataDir, now = () => Date.now(), maxItems = M
     const id = newId(at);
     const k = INBOX_KINDS.includes(kind) ? kind : 'message';
     const { media, missing } = copyMedia(id, files);
-    let t = cleanTitle(title);
     let body = String(text || '').trim().slice(0, MAX_TEXT);
-    if (!t && body) { const s = splitText(body); t = s.title; body = s.text; }
+    let t;
+    if (cleanTitle(title)) ({ title: t, text: body } = fitTitle(title, body));
+    else ({ title: t, text: body } = splitText(body));
     if (!t) t = k === 'photo' ? 'A picture' : k === 'file' ? (media[0]?.name || 'A file') : 'Message';
     if (missing.length) body = (body ? body + '\n\n' : '') + missing.join('\n');
     const item = {

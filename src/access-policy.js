@@ -52,7 +52,7 @@ const COLLABORATOR_ROUTES = [
   ['POST', '/api/pair/start'],             // pre-gate anyway. The phone they pair becomes THEM:
   ['POST', '/api/pair/cancel'],            // the same person, the same confinement, nothing more
   ['POST', '/api/pair/status'],            // answers only for a code they asked for themselves
-  ['GET', '/api/status'],                   // scoped: trimmed for collaborators
+  ['GET', '/api/status'],                   // scoped: their own projects counted, no bot
   ['GET', '/api/session-check'],            // "is my token still good?": says nothing else
   ['GET', '/api/state'],                    // scoped: buildState filters by principal
   ['GET', '/api/events'],                   // scoped: same filter as /api/state
@@ -77,7 +77,7 @@ const COLLABORATOR_ROUTES = [
   ['POST', '/api/files/transfer'],          // sources and destination both inside
   ['GET', '/api/files/resolve'],            // where a path in a chat is, inside only
   ['POST', '/api/resolve-file-path'],
-  ['POST', '/api/attachments'],
+  ['POST', '/api/attachments/upload'],      // into their own folder's crundi_attachments
 
   // ─── Git: read, stage, commit. Nothing that moves anyone else. ───
   //
@@ -101,6 +101,7 @@ const COLLABORATOR_ROUTES = [
   ['POST', '/api/collab/push'],       // their branch only; see handler
   ['GET', '/api/collab/me'],          // who am I, when does it end, what branch
   ['POST', '/api/collab/request'],    // ask the owner for something refused
+  ['POST', '/api/collab/cancel'],     // take back a request of their own
 
   // ─── Board and map, scoped to their project ───
   ['GET', '/api/kanban'],
@@ -113,7 +114,7 @@ const COLLABORATOR_ROUTES = [
   // ─── Chat. Not terminals. ───
   // The CLI is reachable only as a chat cell: no PTY, so no shell that is not
   // mediated by Claude Code's own permission checks.
-  ['POST', '/api/ui-sessions/create'],
+  ['POST', '/api/ui-sessions/create'],      // scoped: their folder, their options only (collaboratorChatOptions)
   ['GET', '/api/ui-sessions/resumable'],
   // Asked before every launch ("is there a heavy transcript to resume?"). It
   // resolves the project through the scoped getProject, so it only ever
@@ -140,10 +141,10 @@ const COLLABORATOR_ROUTES = [
   ['POST', '/api/services'],                // scoped: forced onto their project
   // delete and tunnel: only on services they created (checked in the route).
   [/^(GET|POST)$/, /^\/api\/services\/[^/]+\/(start|stop|restart|logs|delete|tunnel)$/],
-  ['GET', '/api/browsers'],
-  [/^(GET|POST)$/, /^\/api\/browsers\//],
+  ['GET', '/api/browsers'],                 // scoped: their projects' only
+  [/^(GET|POST)$/, /^\/api\/browsers\//],   // scoped: the alias to open for, the key's alias after that
 
-  ['POST', '/api/push/subscribe'],
+  ['POST', '/api/push/subscribe'],          // scoped: kept as theirs, sent only their own
 ];
 
 /**
@@ -206,6 +207,39 @@ export function mayAccess(principal, method, path) {
 /** True when this principal is confined to one project and one folder. */
 export function isConfined(principal) {
   return !!principal && principal.role === ROLE_COLLABORATOR;
+}
+
+/**
+ * What a collaborator chooses when starting a chat, out of what was asked for. Each is a word for Claude Code's command
+ * line, so none may read as a flag of its own ("--resume" takes an optional value: one that begins with a dash is not
+ * its value but the next flag), and a conversation is named by its id.
+ */
+export function collaboratorChatOptions(asked = {}) {
+  const word = (v) => (typeof v === 'string' && v.trim() && !v.trim().startsWith('-') ? v.trim() : '');
+  const out = { project: String(asked.project || ''), title: typeof asked.title === 'string' ? asked.title : '' };
+  for (const k of ['model', 'effort']) if (word(asked[k])) out[k] = word(asked[k]);
+  if (['new', 'continue', 'resume', 'compact'].includes(asked.sessionMode)) out.sessionMode = asked.sessionMode;
+  if (/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(String(asked.resumeId || ''))) out.resumeId = String(asked.resumeId);
+  return out;
+}
+
+/** Is this browser (`alias:name`) one of these projects'? A drawer tab (`drawer:<n>`) is nobody's but the owner's. */
+export function browserKeyIn(projects, key) {
+  const k = String(key || '');
+  return !k.startsWith('drawer:') && k.includes(':') && (projects || []).includes(k.split(':')[0].toLowerCase());
+}
+
+/**
+ * An address a collaborator's browser may be sent to. The browser runs as the server's own user, so file:// would
+ * read every file on the machine, past the sandbox their shell is in. Nor a link-local one: a cloud machine's own keys
+ * are handed out there (browser-headless.js stops a page that leads to it).
+ */
+export function isWebAddress(url) {
+  const at = String(url || '').trim();
+  if (/^about:blank$/i.test(at)) return true;
+  if (!/^https?:\/\//i.test(at)) return false;
+  let host; try { host = new URL(at).hostname.toLowerCase(); } catch { return false; }
+  return !/^169\.254\.|^\[(fe[89ab]|fd00:ec2:|::ffff:a9fe:)|^metadata\.google\.internal\.?$/.test(host);
 }
 
 /**
@@ -300,10 +334,16 @@ const pjoin = (...parts) => parts.join('/').replace(/\/+/g, '/');
  * object store, this worktree's own metadata folder, and the ref (and reflog)
  * directory of their own branch. Never the main repo's hooks or config — a
  * hook written there would run the next time the owner used git.
+ *
+ * Reads: the server's home is shut whole (keys and sign-ins of every kind lie
+ * in it, under names nobody can list), and what a shell needs from it comes
+ * back in homeRead: the programs on PATH and git's settings (chatHomeRead in
+ * collab-sandbox.js, one list with the services' sandbox). Claude itself runs
+ * outside this sandbox and reads its own files as before.
  */
 export function collaboratorSandbox({
   root = '', gitDir = '', commonDir = '', branch = '', cacheDir = '',
-  worktreesRoot = '', projectsDir = '', dataDir = '', home = '', extraDenyRead = [],
+  worktreesRoot = '', projectsDir = '', dataDir = '', home = '', homeRead = [], extraDenyRead = [],
   extraDomains = [],
 } = {}) {
   const branchDir = branch.includes('/') ? branch.slice(0, branch.lastIndexOf('/')) : '';
@@ -320,13 +360,11 @@ export function collaboratorSandbox({
     network: { allowedDomains: uniq([...COLLABORATOR_ALLOWED_DOMAINS, ...(extraDomains || [])]) },
     filesystem: {
       denyRead: uniq([
-        projectsDir, worktreesRoot, dataDir,
-        home && pjoin(home, '.claude'), home && pjoin(home, '.ssh'), home && pjoin(home, '.config'),
-        home && pjoin(home, '.npm'), home && pjoin(home, '.cache'),
+        home, projectsDir, worktreesRoot, dataDir,
         '/root',
         ...(extraDenyRead || []),
       ]),
-      allowRead: uniq([root, commonDir, gitDir, cacheDir]),
+      allowRead: uniq([...(homeRead || []), root, commonDir, gitDir, cacheDir]),
       allowWrite: uniq([
         commonDir && pjoin(commonDir, 'objects'),
         gitDir,

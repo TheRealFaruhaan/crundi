@@ -1,6 +1,7 @@
 package mv.obitech.crundi.voice
 
 import android.content.Context
+import android.content.Intent
 import android.content.SharedPreferences
 import android.graphics.BlurMaskFilter
 import android.os.Build
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -38,7 +40,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
@@ -58,6 +59,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import mv.obitech.crundi.Servers
+import mv.obitech.crundi.Notifier
+import mv.obitech.crundi.MainActivity
 import mv.obitech.crundi.ui.components.motionStill
 import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.theme.DsDimens
@@ -170,6 +174,15 @@ object CruAsks {
     /** Open Cru in the app when it is in front on a tablet: true when taken, false to open the Activity instead. */
     fun openInApp(): Boolean { if (!inAppForm()) return false; open(); return true }
 
+    /** Kid Cru's question for the parent, where it is answered: Approvals in the app, as its notification opens it. */
+    fun openApprovals(ctx: Context) {
+        val server = Servers.current(ctx)?.id ?: return
+        val i = Intent(ctx, MainActivity::class.java).setAction("open:$server:/approvals")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra(Notifier.EXTRA_SERVER, server).putExtra(Notifier.EXTRA_PATH, "/approvals")
+        runCatching { ctx.startActivity(i) }
+    }
+
     /** Files or text shared into Cru, for the in-app screen to attach. */
     class Shared(val uris: List<android.net.Uri>, val text: String)
     private val shares = MutableStateFlow<List<Shared>>(emptyList())
@@ -245,7 +258,7 @@ object CruFrame {
     /** --shadow-cru: 0 18px 60px rgba(0,0,0,.6), the one large shadow. */
     val ShadowY = 18.dp
     val ShadowBlur = 60.dp
-    val ShadowColor = Color.Black.copy(alpha = .6f)
+    val ShadowColor = DsColors.ShadowDeep
     val Split = CruForms.SPLIT.dp
     /** The splitter's handle while it is dragged (the workbench gutter's). */
     val HandleH = 36.dp
@@ -335,7 +348,7 @@ private fun CruSplitter(state: CruHostState, windowDp: Int, railDp: Int) {
             .pointerInput(Unit) { detectTapGestures(onDoubleTap = { state.resize(CruForms.DOCK_W, save = true) }) },
         contentAlignment = Alignment.Center,
     ) {
-        if (dragging) Box(Modifier.width(CruFrame.HandleW).height(CruFrame.HandleH).clip(RoundedCornerShape(1.dp)).background(DsColors.T2))
+        if (dragging) Box(Modifier.width(CruFrame.HandleW).height(CruFrame.HandleH).clip(CircleShape).background(DsColors.T2))
     }
 }
 
@@ -344,7 +357,7 @@ private fun CruSplitter(state: CruHostState, windowDp: Int, railDp: Int) {
  * frame's own shape in black .6, 18 down, blurred by 60; before Android 9 the platform's shadow stands in.
  */
 private fun Modifier.cruShadow(radius: Dp): Modifier =
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) shadow(CruFrame.ShadowBlur / 2, RoundedCornerShape(radius), ambientColor = Color.Black, spotColor = Color.Black)
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) shadow(CruFrame.ShadowBlur / 2, RoundedCornerShape(radius), ambientColor = DsColors.Ink, spotColor = DsColors.Ink)
     else drawWithCache {
         val sigma = CruFrame.ShadowBlur.toPx() / 2
         val paint = Paint().apply { color = CruFrame.ShadowColor }

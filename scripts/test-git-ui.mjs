@@ -449,6 +449,20 @@ const flush = async () => { for (let i = 0; i < 20; i++) await new Promise((r) =
   s.destroy();
 }
 {
+  // F91: the list on show cannot be asked for again: it stays, why is said over it, once; the next answer takes it away.
+  const srv = makeServer(), ev = [];
+  const s = G.store({ apiFetch: (u, i) => (srv.st.down && /git\/repos/.test(String(u)) ? Promise.resolve(new Response(JSON.stringify({ ok: false, code: 'git', error: 'Could not read git' }), { status: 500 })) : srv.apiFetch(u, i)), caps: () => ['git-repos', 'git-graph'], project: () => 'demo' }, makeEnv());
+  s.on((t) => ev.push(t));
+  s.setProject('demo'); s.start(); await flush();
+  const n = s.list().repos.length; ev.length = 0; srv.st.down = true;
+  await s.refresh(); await flush(); await s.refresh(); await flush();
+  ok(s.stale() && s.stale().error === 'Could not read git' && s.list().repos.length === n && !s.error() && J(ev) === J(['stale']), 'a list on show that cannot be asked for again stays, and why is said once (F91)', J([ev, s.stale()]));
+  srv.st.down = false; ev.length = 0;
+  await s.refresh(); await flush();
+  ok(!s.stale() && ev.includes('stale'), 'the next answer takes it away (F91)', J(ev));
+  s.destroy();
+}
+{
   // F33: a failed info read says so with Try again and is not asked for ever; a list that is "same" still reads info owed.
   const srv = makeServer();
   const env = makeEnv();
@@ -615,7 +629,7 @@ if (!headless.isSupported()) {
   // The fake's knobs (/__set?j=<json>): empty (no repository), bump (the list moved), doQ (the next /do or /commit answers),
   // opAns (what /api/git/op says), graphErr, infoErr, diffAlt (the file changed underneath), resolved (files marked resolved).
   // doingMsg (git's merge message), noRemote (no remote in the refs), infoMore (files not listed), stageAns, detached (the root's HEAD).
-  const SV = { doing: false, dos: [], longConflict: false, empty: false, bump: 0, doQ: [], opAns: null, graphErr: null, graphAsks: 0, infoErr: null, diffAlt: false, resolved: [], doingMsg: null, noRemote: false, infoMore: 0, stageAns: null, detached: false };
+  const SV = { doing: false, dos: [], longConflict: false, empty: false, bump: 0, doQ: [], opAns: null, graphErr: null, reposErr: null, graphAsks: 0, infoErr: null, diffAlt: false, resolved: [], doingMsg: null, noRemote: false, infoMore: 0, stageAns: null, detached: false };
   const bumped = (l) => {
     if (!SV.bump && !SV.doingMsg && !SV.detached) return l;
     const c = JSON.parse(J(l));
@@ -647,6 +661,7 @@ if (!headless.isSupported()) {
     if (p === '/__set') { if (q('doing') != null) SV.doing = q('doing') === '1'; if (q('j')) Object.assign(SV, JSON.parse(q('j'))); return json({ ok: true }); }
     if (p === '/__sv') return json(SV);
     const list = bumped(SV.doing ? K : fixtures['repos-several']);
+    if (p === '/api/git/repos' && SV.reposErr) return json(SV.reposErr, SV.reposErr.status || 200);
     if (p === '/api/git/repos' && SV.empty) { const e = { ok: true, rev: 'r-empty', repos: [] }; return json(q('since') === e.rev ? { ok: true, same: true, rev: e.rev } : e); }
     if (p === '/api/git/repos') { if (q('since') === list.rev) { sameAnswers++; return json({ ok: true, same: true, rev: list.rev }); } return json(list); }
     if (p === '/api/git/info' && SV.infoErr) return json(SV.infoErr);
@@ -1460,7 +1475,7 @@ if (!headless.isSupported()) {
     }
     // The fix round: each blocking fix, in the page.
     const setSV = (o) => `await fetch('/__set?j=' + encodeURIComponent(${JSON.stringify(JSON.stringify(o))}));`;
-    const RESET = setSV({ doing: false, longConflict: false, empty: false, bump: 0, doQ: [], opAns: null, graphErr: null, graphAsks: 0, infoErr: null, diffAlt: false, resolved: [], doingMsg: null, noRemote: false, infoMore: 0, stageAns: null, detached: false }) + 'await fetch("/__dos");';
+    const RESET = setSV({ doing: false, longConflict: false, empty: false, bump: 0, doQ: [], opAns: null, graphErr: null, reposErr: null, graphAsks: 0, infoErr: null, diffAlt: false, resolved: [], doingMsg: null, noRemote: false, infoMore: 0, stageAns: null, detached: false }) + 'await fetch("/__dos");';
     for (const key of ['gt-1920', 'gt-390']) {
       const narrow = key !== 'gt-1920';
       const label = 'fix round, ' + (narrow ? '390' : '1920');
@@ -1590,7 +1605,7 @@ if (!headless.isSupported()) {
       }
     }
     // The fix round after UAT 2 (F186 to F221), at 390 and 1920.
-    const PAGE_FOCUS = ((/input:focus, textarea:focus, select:focus \{[^}]*\}/.exec(read('src', 'webapp-html.js')) || [''])[0]).replace('var(--ring)', '0 0 0 2px rgb(255, 0, 0)');
+    const PAGE_FOCUS = (/:where\(a, button, input[^)]*\):focus-visible \{[^}]*\}/.exec(read('src', 'webapp-html.js')) || [''])[0];
     for (const key of ['gt-390', 'gt-1920']) {
       const narrow = key === 'gt-390', label = 'fix round 2, ' + (narrow ? '390' : '1920');
       // F191: every branch row has its '…' (with no pointer always in sight), and it opens the row's menu.
@@ -1680,6 +1695,9 @@ if (!headless.isSupported()) {
       for (const key of ['gt-390', 'gt-1920']) {
         await evalJs(key, tabPre + RESET + setSV({ detached: true }) + `await mountTab({}); host.querySelector('[data-gt="branches"]').click(); await wait(() => document.querySelectorAll('.gt-branches .gt-bi').length >= 3); await new Promise((r) => setTimeout(r, 400)); return 1;`);
         await shotOf(key, 'r2-branches');
+        await evalJs(key, tabPre + `if (CrundiDS.closePop) CrundiDS.closePop(); if (CrundiDS.closeSheet) CrundiDS.closeSheet(); await new Promise((r) => setTimeout(r, 450));` + RESET + setSV({ reposErr: { ok: false, code: 'timeout', error: 'Git took too long' } }) + `await mountTab({ noWait: true }); await wait(() => host.querySelector('.gt-failed'), 4000); return 1;`);
+        await shotOf(key, 'failed');
+        await evalJs(key, tabPre + setSV({ reposErr: null }) + `return 1;`);
         await evalJs(key, tabPre + `if (CrundiDS.closePop) CrundiDS.closePop(); if (CrundiDS.closeSheet) CrundiDS.closeSheet(); await new Promise((r) => setTimeout(r, 450)); localStorage.removeItem('crundi_git_msg:demo:'); return 1;`);
         await shotOf(key, 'r2-detached');
         await evalJs(key, tabPre + RESET + setSV({ doing: true }) + `await mountTab({}); host.querySelector('.gt-f[data-conflict][data-file="src/a.js"]').click(); await wait(() => host.querySelectorAll('.gt-cf').length >= 1); host.querySelector('[data-gt="k-mode"][data-v="edit"]').click(); await frames(); const t = host.querySelector('textarea.gt-edit'); t.value = 'const longest = "' + 'a very long line '.repeat(30) + '";\\n' + t.value; t.dispatchEvent(new Event('input', { bubbles: true })); t.focus(); await frames(); return 1;`);
@@ -1729,7 +1747,7 @@ if (!headless.isSupported()) {
         host.querySelector('.gt-note--bad [data-gt="info-retry"]').click();
         out.gone = !!(await wait(() => !host.querySelector('.gt-note--bad'), 4000));
         return out;`);
-      ok(r.rows0 > 0 && r.rows1 === r.rows0 && /Could not read the changes again/.test(r.line || '') && /took too long/.test(r.line || '') && r.above && !r.spin, label + ': one failed read with older changes held: the error line with Try again above the rows, no spinner (F187)', J(r));
+      ok(r.rows0 > 0 && r.rows1 === r.rows0 && /Could not refresh the changes: Git took too long/.test(r.line || '') && /took too long/.test(r.line || '') && r.above && !r.spin, label + ': one failed read with older changes held: the error line with Try again above the rows, no spinner (F187)', J(r));
       ok(r.gone, label + ': Try again reads them and the error line goes (F187)', J(r));
       // F188: a quiet read again of a finished graph draws no "Older commits" row, even when the page redraws meanwhile.
       r = await evalJs(key, tabPre + RESET + `
@@ -1945,7 +1963,7 @@ if (!headless.isSupported()) {
         const two = host.querySelector('.gt-two'), wFull = Math.round(host.querySelector('.gt-right').getBoundingClientRect().width), wAll = Math.round(two.getBoundingClientRect().width);
         const focusFull = document.activeElement && document.activeElement.getAttribute('data-gt') === 'd-full';
         document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-        await frames();
+        await wait(() => document.activeElement && document.activeElement.getAttribute('data-gt') === 'd-full', 2000);
         return { nav, wFull, wAll, focusFull, left: !host.querySelector('.gt-two--full'), focusBack: !!document.activeElement && document.activeElement.getAttribute('data-gt') === 'd-full' };`);
       ok(r.nav && r.nav[0] === '1/2' && r.nav[1] === '2/2', label + ': a diff\'s window: its own buttons work (F34)', J(r));
       ok(r.wFull >= r.wAll - 2 && r.focusFull && r.left && r.focusBack, label + ': Full screen takes the whole width with several repositories; Esc leaves it, the focus on its button (F79)', J(r));
@@ -1956,7 +1974,9 @@ if (!headless.isSupported()) {
         await wait(() => host.querySelector('[data-gt="g-retry"]'), 4000);
         await new Promise((r) => setTimeout(r, 1500));
         const sv = await (await fetch('/__sv')).json();
-        return { retry: !!host.querySelector('[data-gt="g-retry"]'), asks: sv.graphAsks, words: /took too long/.test(host.textContent) };`);
+        return { retry: !!host.querySelector('[data-gt="g-retry"]'), asks: sv.graphAsks, words: /took too long/.test(host.textContent), line: txt('.gt-gmsg .ds-alert--bad .ds-alert__t'), btn: txt('.gt-gmsg .ds-alert__act') };`);
+      ok(r.line === 'Could not load the graph: Git took too long' && r.btn === 'Retry', label + ': the graph that did not load is the red line with Retry (ruling 33)', J(r));
+      await shotOf(key, 'graph-failed');
       ok(r.retry && r.words && r.asks <= 2, label + ': a graph that fails says so with Try again and is not asked again by itself (F30, F136)', J(r));
       // F31, F138: the graph is read again when shown after the repository moved.
       r = await evalJs(key, tabPre + RESET + `
@@ -2023,10 +2043,30 @@ if (!headless.isSupported()) {
       ok(r.kept && r.kept.open && r.kept.text === 'bad name' && /will not work/.test(r.kept.note || ''), label + ': a bad name stays in the branch list with the reason (F175)', J(r));
       ok(r.closed, label + ': an act from a branch row\'s menu closes the list (F141)', J(r));
       ok(r.greyed, label + ': a form\'s button is greyed while its required name is empty (F120)', J(r));
+      // Ruling 33: the tab's own first load. Refused: the red line with Retry, which brings it.
+      r = await evalJs(key, tabPre + RESET + setSV({ reposErr: { ok: false, code: 'timeout', error: 'Git took too long' } }) + `
+        await mountTab({ noWait: true });
+        await wait(() => host.querySelector('.gt-failed'), 4000);
+        const a = host.querySelector('.gt-failed'), out = { line: txt('.gt-failed .ds-alert__t'), top: a && Math.round(a.getBoundingClientRect().top - host.getBoundingClientRect().top) }; return out;`);
+      await shotOf(key, 'failed');
+      r.back = await evalJs(key, tabPre + setSV({ reposErr: null }) + `host.querySelector('.gt-failed .ds-alert__act').click(); return !!(await wait(() => host.querySelector('.gt-bar'), 4000));`);
+      ok(r.line === 'Could not load the repository: Git took too long' && r.top <= 24 && r.back === true, label + ': a tab that does not load: one red line at the top with Retry, which brings it (ruling 33)', J(r));
+      // F91: with rows shown, the list fails: they stay under "Could not refresh the repository", and Retry takes it away.
+      r = await evalJs(key, tabPre + setSV({ reposErr: { ok: false, code: 'git', error: 'Could not read git', status: 500 } }) + `
+        await window.M.store.refresh();
+        const line = await wait(() => host.querySelector('.gt-bands .gt-stale'), 4000), out = { line: line && line.querySelector('.ds-alert__t').textContent, bar: !!host.querySelector('.gt-bar') };
+        return out;`);
+      await shotOf(key, 'stale');
+      Object.assign(r, await evalJs(key, tabPre + setSV({ reposErr: null }) + `
+        const line = host.querySelector('.gt-bands .gt-stale'), out = {};
+        line && line.querySelector('[data-gt="retry"]').click();
+        await wait(() => !host.querySelector('.gt-bands .gt-stale'), 4000);
+        out.gone = !host.querySelector('.gt-bands .gt-stale'); return out;`));
+      ok(r.line === 'Could not refresh the repository: Could not read git' && r.bar && r.gone, label + ': rows that cannot be asked for again stay, why over them, with Retry (F91)', J(r));
       // F33: info that cannot be read: said with Try again; not asked again by itself.
       r = await evalJs(key, tabPre + RESET + setSV({ infoErr: { ok: false, code: 'timeout', error: 'Git took too long' } }) + `
         await mountTab({ noWait: true });
-        await wait(() => /Could not read the changes/.test(host.textContent), 4000);
+        await wait(() => /Could not load the changes: Git took too long/.test(host.textContent), 4000);
         // Every repository's first read in (each fails): only what is asked after that counts.
         await new Promise((r) => setTimeout(r, 500));
         performance.clearResourceTimings();
@@ -2060,10 +2100,10 @@ console.log('git ui: the page\'s hooks (src/webapp-html.js)');
   const HTML = read('src', 'webapp-html.js');
   ok(!/crundi_git_next/.test(HTML) && /function gitTabOn\(\) \{ return !!window\.CrundiGit; \}/.test(HTML), 'the new tab is on: no crundi_git_next any more');
   ok(!/function (loadGitInfo|gitPanelHtml|renderGitFile|gitStage|gitViewDiff|feOpenDiff|stageChunk|wordDiffHtml|myersMiddle|simpleDiff)\(/.test(HTML) && !/gitRefreshTimer|case 'git-(stage|unstage|commit|push|pull|diff|discard)'|diff-stage-chunk/.test(HTML), 'today\'s Git JS is gone, its actions and its 8 s timer too');
-  ok(!/\.(git-branch|git-files|git-file|git-section-head|git-commit-bar|git-commit-btns)\b/.test(HTML) && /\.git-empty \{/.test(HTML), 'today\'s Git CSS is gone; .git-empty stays (Schedule uses it)');
+  ok(!/\.(git-branch|git-files|git-file|git-section-head|git-commit-bar|git-commit-btns)\b/.test(HTML) && !/git-empty/.test(HTML), 'today\'s Git CSS is gone');
   ok(/if \(tab === 'git'\) gitTabShow\(\);/.test(HTML) && /else if \(kind === 'git'\) gitTabShow\(\);/.test(HTML), 'the tab and the workbench panel show it');
   ok(/if \(gitTab && gitTab\.back && gitTab\.back\(\)\) return true;/.test(HTML), 'the phone\'s Back steps back inside the tab first');
-  ok(/const COLLAB_HIDDEN_TABS = \['secrets'/.test(HTML) && /const COLLAB_HIDDEN_WB = \['factory'\];/.test(HTML), 'a collaborator sees the Git tab and panel (O1)');
+  ok(/const COLLAB_HIDDEN_TABS = \['secrets'/.test(HTML) && /const COLLAB_HIDDEN_WB = \['factory', 'notes'\];/.test(HTML), 'a collaborator sees the Git tab and panel (O1)');
   ok(/openWindow: \(title\) =>[\s\S]{0,700}CrundiFiles\.openWindow\(\{/.test(HTML) && /onClose: \(\) => done\.splice\(0\)/.test(HTML), 'Open in a window: the page\'s floating window, told when it closes');
   ok(/if \(gitTab && tab !== 'git' && !\(tab === 'workbench' && wbCells\.some\(c => c\.kind === 'git'\)\)\) gitTab\.hide\(\);/.test(HTML), 'leaving it, with no Git panel on screen, stops its quiet question');
   ok(/if \(gitTab\) gitTab\.setProject\(alias\);/.test(HTML), 'switching project switches it');

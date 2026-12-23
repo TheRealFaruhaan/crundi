@@ -27,7 +27,6 @@ import mv.obitech.crundi.api.model.RunView
 import mv.obitech.crundi.ui.chats.ChatActions
 import mv.obitech.crundi.ui.chats.ChatScreen
 import mv.obitech.crundi.ui.chats.ChatUi
-import mv.obitech.crundi.ui.components.DialogCard
 import mv.obitech.crundi.ui.ds.DsSheetSurface
 import mv.obitech.crundi.ui.planning.BenchAsk
 import mv.obitech.crundi.ui.planning.BenchView
@@ -44,7 +43,6 @@ import mv.obitech.crundi.ui.planning.PauseChoiceBody
 import mv.obitech.crundi.ui.shell.Area
 import mv.obitech.crundi.ui.shell.ShellCallbacks
 import mv.obitech.crundi.ui.shell.ShellScaffold
-import mv.obitech.crundi.ui.theme.CrundiColors
 import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.workbench.Mosaic
 import mv.obitech.crundi.ui.workbench.PaneActions
@@ -187,10 +185,8 @@ class FactoryPaneScreens : ScreenshotTest() {
         val run = r7()
         pane("factory-bench-pause-choice-1280", FactoryBench(BenchView.Tree), run) { b ->
             FactoryLiveScreen(Load.Ready(run), bench = b, now = now)
-            Box(Modifier.fillMaxSize().background(CrundiColors.Scrim).padding(16.dp), contentAlignment = Alignment.Center) {
-                DialogCard("Pause this factory?", message = "Nobody new starts a step. Steps in progress can finish their turn, or stop now and carry on at Resume.") {
-                    PauseChoiceBody(true, {}) { _, _ -> }
-                }
+            InfoPanel("Pause this factory?", "Nobody new starts a step. Steps in progress can finish their turn, or stop now and carry on at Resume.") {
+                PauseChoiceBody(true, {}) { _, _ -> }
             }
         }
     }

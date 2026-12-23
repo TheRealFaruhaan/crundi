@@ -13,6 +13,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import mv.obitech.crundi.ui.theme.DsColors
+import mv.obitech.crundi.ui.theme.DsDimens
 
 /**
  * The app's only icons: the desktop's flat stroke set (ICON_PATHS in
@@ -42,7 +44,7 @@ object CrundiIcons {
             b.addPath(
                 pathData = PathParser().parsePathString(d).toNodes(),
                 fill = null,
-                stroke = SolidColor(Color.White),
+                stroke = SolidColor(DsColors.T1),
                 strokeLineWidth = 2f,
                 strokeLineCap = StrokeCap.Round,
                 strokeLineJoin = StrokeJoin.Round,
@@ -62,7 +64,7 @@ object CrundiIcons {
 fun CrundiIcon(
     name: String,
     modifier: Modifier = Modifier,
-    size: Dp = 18.dp,
+    size: Dp = DsDimens.IconSheet,
     tint: Color = LocalContentColor.current,
     contentDescription: String? = null,
 ) {

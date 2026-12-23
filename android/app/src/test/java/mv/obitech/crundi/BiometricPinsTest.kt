@@ -8,7 +8,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -27,6 +26,7 @@ import mv.obitech.crundi.screens.FakeServices
 import mv.obitech.crundi.ui.operations.SecretPromptDock
 import mv.obitech.crundi.ui.operations.SecretPromptRoute
 import mv.obitech.crundi.ui.operations.SecretPromptState
+import mv.obitech.crundi.ui.operations.SecretPromptUi
 import mv.obitech.crundi.ui.pair.SettingItem
 import mv.obitech.crundi.ui.shell.AppServices
 import mv.obitech.crundi.ui.shell.LocalAppServices
@@ -116,12 +116,12 @@ class BiometricPinsTest {
 
     @Test fun settingsRows() {
         val off = PinSettings.items(available = true, on = false, saved = emptyList(), forgottenNow = false)
-        assertEquals("Turn on", (off.single() as SettingItem.Line).action)
+        assertFalse((off.single() as SettingItem.Switch).on)
         val none = PinSettings.items(available = false, on = false, saved = emptyList(), forgottenNow = false)
         assertNull((none.single() as SettingItem.Line).action)
         val saved = listOf(SavedPin("h", "s1", "A"), SavedPin("h", "s2", "B"))
         val on = PinSettings.items(available = true, on = true, saved = saved, forgottenNow = true)
-        assertEquals("Turn off", (on[0] as SettingItem.Line).action)
+        assertTrue((on[0] as SettingItem.Switch).on)
         assertTrue(on.any { it is SettingItem.Line && it.title == "Saved PINs forgotten" })
         assertEquals(2, on.count { it is SettingItem.Line && it.action == "Forget" })
         assertTrue(on.last() is SettingItem.Button)
@@ -131,28 +131,27 @@ class BiometricPinsTest {
 
     private val req = SecretRequest("r1", "s1", "PLAY_UPLOAD_KEY", "crundi", "", kind = "run", command = "./sign.sh", envName = "KEY", sessionId = "c1")
 
-    @Test fun typingSwapsTheFingerprintForApproveAndBack() {
+    @Test fun typingSwapsTheFingerprintForAllowAndBack() {
         var fingered = 0
         compose.setContent {
             CrundiTheme {
                 var st by remember { mutableStateOf(SecretPromptState(armed = "r1")) }
-                SecretPromptDock(listOf(req), st, onPin = { st = st.copy(pin = it) }, savedPin = { true }, onFingerprint = { fingered++ })
+                SecretPromptDock(SecretPromptUi(listOf(req), st, onPin = { st = st.copy(pin = it) }, savedPin = { true }, onFingerprint = { fingered++ }))
             }
         }
         compose.onNodeWithTag("pin-fingerprint").assertExists()
-        compose.onNodeWithText("Approve").assertDoesNotExist()
         compose.onNode(hasSetTextAction()).performTextInput("4")
         compose.onNodeWithTag("pin-fingerprint").assertDoesNotExist()
-        compose.onNodeWithText("Approve").assertExists()
+        compose.onNodeWithText("Allow").assertExists()
         compose.onNode(hasSetTextAction()).performTextClearance()
         compose.onNodeWithTag("pin-fingerprint").assertExists().performClick()
         assertEquals(1, fingered)
     }
 
-    @Test fun noSavedPinMeansTheOrdinaryApprove() {
-        compose.setContent { CrundiTheme { SecretPromptDock(listOf(req), SecretPromptState(armed = "r1")) } }
+    @Test fun noSavedPinMeansTheOrdinaryAllow() {
+        compose.setContent { CrundiTheme { SecretPromptDock(SecretPromptUi(listOf(req), SecretPromptState(armed = "r1"))) } }
         compose.onNodeWithTag("pin-fingerprint").assertDoesNotExist()
-        compose.onNodeWithText("Approve").assertExists()
+        compose.onNodeWithText("Allow").assertExists()
     }
 
     @Test fun theFingerprintFillsThePinAndSubmitsIt() {
@@ -171,7 +170,7 @@ class BiometricPinsTest {
             override fun forget(server: String, secretId: String) {}
         }
         compose.setContent { CrundiTheme { CompositionLocalProvider(LocalAppServices provides services, LocalPinKeeper provides keeper) { SecretPromptRoute() } } }
-        // The PIN box is on the card from the start: no Approve step first.
+        // The PIN box is on the card from the start: no Allow step first.
         compose.waitUntil(5000) { compose.onAllNodes(hasTestTag("pin-fingerprint")).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("pin-fingerprint").performClick()
         compose.waitUntil(5000) { t.requests.any { it.method == "POST" && it.path == "/api/secrets" } }

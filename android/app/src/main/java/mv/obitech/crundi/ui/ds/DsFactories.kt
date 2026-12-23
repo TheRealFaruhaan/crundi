@@ -1,5 +1,8 @@
 package mv.obitech.crundi.ui.ds
 
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,6 +22,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -33,12 +38,15 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.error
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.theme.DsDimens
@@ -202,11 +210,13 @@ fun DsSelect(
     /** The field's own icon before its value (the web's select icon: Project's folder, Factory's crown). */
     icon: String? = null,
     iconTint: androidx.compose.ui.graphics.Color = DsColors.T3,
+    height: Dp? = null,
+    iconOnly: Boolean = false,
 ) {
     var open by remember { mutableStateOf(false) }
     val chosen = options.firstOrNull { it.value == value }
     Box(modifier) {
-        DsSelectField(chosen?.title.orEmpty(), { open = true }, Modifier.fillMaxWidth(), small = small, placeholder = placeholder, note = note, open = open, enabled = enabled, label = label, icon = icon, iconTint = iconTint)
+        DsSelectField(chosen?.title.orEmpty(), { open = true }, if (iconOnly) Modifier else Modifier.fillMaxWidth(), small = small, placeholder = placeholder, note = note, open = open, enabled = enabled, label = label, icon = icon, iconTint = iconTint, height = height, iconOnly = iconOnly)
         if (dsPhone()) {
             if (open) DsBottomSheet(onDismiss = { open = false }, title = label) {
                 for (o in options) DsSheetRow(o.icon, o.title, { open = false; onPick(o.value) }, description = o.description, ticked = o.value == value, enabled = o.enabled, unavailable = !o.enabled)
@@ -230,9 +240,9 @@ fun DsCodeBlock(text: String, modifier: Modifier = Modifier) {
 
 /** A read-only value in a field's box (an address, a secret): mono, one line, the `trailing` icon buttons at its end. */
 @Composable
-fun DsReadOnlyField(value: String, modifier: Modifier = Modifier, trailing: (@Composable RowScope.() -> Unit)? = null) {
+fun DsReadOnlyField(value: String, modifier: Modifier = Modifier, height: Dp = DsPlanningDimens.Field32, trailing: (@Composable RowScope.() -> Unit)? = null) {
     Row(
-        modifier.fillMaxWidth().heightIn(min = DsPlanningDimens.Field32).background(DsColors.Bg2, DsDimens.ShapeField).border(DsDimens.Hairline, DsColors.Line2, DsDimens.ShapeField)
+        modifier.fillMaxWidth().heightIn(min = height).background(DsColors.Bg2, DsDimens.ShapeField).border(DsDimens.Hairline, DsColors.Line2, DsDimens.ShapeField)
             .padding(start = DsDimens.Hairline + DsPlanningDimens.FieldPadStart, end = DsDimens.Hairline + DsDimens.S05),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -248,12 +258,8 @@ fun DsReadOnlyField(value: String, modifier: Modifier = Modifier, trailing: (@Co
  */
 @Composable
 fun DsConfirmDialog(title: String, body: String?, yes: String, onYes: () -> Unit, onDismiss: () -> Unit, danger: Boolean = false, icon: String? = null) {
-    DsDialog(onDismiss, title, description = body, closeButton = false) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = DsDimens.S2).padding(top = DsDimens.S3, bottom = DsDimens.S2), horizontalArrangement = Arrangement.spacedBy(DsDimens.S2, Alignment.End)) {
-            DsButton("Cancel", onDismiss, variant = DsButtonVariant.Ghost)
-            DsButton(yes, onYes, variant = if (danger) DsButtonVariant.Danger else DsButtonVariant.Primary, icon = icon)
-        }
-    }
+    // The one question every screen asks (DsAsk): its head, body, Cancel and button, so the factories' match the rest.
+    DsAsk(DsAskSpec(title, body = body.orEmpty(), confirm = yes, danger = danger), onYes, onDismiss, icon = icon)
 }
 
 /** A short line in --t3 (the web's fac-note and fac-cr__hint): a list's empty words, a field's hint. */
@@ -269,9 +275,10 @@ fun DsNote(text: AnnotatedString, modifier: Modifier = Modifier) {
 }
 
 /**
- * A secret's PIN or passphrase field (the web's start-of-run Unlock dialog: fac-pin's field): the field's box (32,
- * 44 to touch on the phone, --bad while [error]), the typed text hidden, mono for a PIN; the keyboard's Done is
- * [onDone]. [passphrase] picks the keyboard (digits for a PIN).
+ * The hidden field: a PIN, a passphrase, a secret's value. The typed text is dots until the eye shows it ([eye]; the
+ * factories' unlock dialogs have none), mono for a PIN and for a value of several [lines] (three high, growing to six
+ * and then scrolling; hidden, it keeps its line breaks); 32 high, 40 on the phone, --bad while [error]. The keyboard's Done is [onDone]. [passphrase] picks the
+ * keyboard (digits for a PIN).
  */
 @Composable
 fun DsSecretField(
@@ -282,39 +289,29 @@ fun DsSecretField(
     placeholder: String = "",
     error: String? = null,
     enabled: Boolean = true,
+    eye: Boolean = false,
+    lines: Boolean = false,
+    focus: FocusRequester? = null,
     onDone: () -> Unit = {},
 ) {
-    val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    val focused by src.collectIsFocusedAsState()
-    val style = if (passphrase) DsType.Control else DsType.Control.merge(DsType.Figures).copy(fontFamily = DsType.Mono)
-    androidx.compose.foundation.text.BasicTextField(
-        value = value,
-        onValueChange = onChange,
-        enabled = enabled,
-        singleLine = true,
-        textStyle = style,
-        cursorBrush = androidx.compose.ui.graphics.SolidColor(DsColors.T1),
-        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-            keyboardType = if (passphrase) androidx.compose.ui.text.input.KeyboardType.Password else androidx.compose.ui.text.input.KeyboardType.NumberPassword,
-            imeAction = androidx.compose.ui.text.input.ImeAction.Done,
+    // Not kept when the screen goes: it comes back hidden.
+    var shown by remember { mutableStateOf(false) }
+    DsSmallField(
+        value, onChange, modifier,
+        placeholder = placeholder, mono = !passphrase || lines, multiline = lines, error = error, enabled = enabled, height = dsFieldHeight(),
+        keyboard = KeyboardOptions(
+            autoCorrectEnabled = false,
+            keyboardType = if (passphrase || lines) KeyboardType.Password else KeyboardType.NumberPassword,
+            imeAction = if (lines) ImeAction.Default else ImeAction.Done,
         ),
-        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { onDone() }),
-        interactionSource = src,
-        modifier = modifier
-            .dsFocusRing(focused && enabled, DsDimens.ShapeField)
-            .semantics { if (error != null) error(error) },
-        decorationBox = { inner ->
-            Row(
-                Modifier.fillMaxWidth().dsFieldBox(dsPhone(), error != null, DsPlanningDimens.Field32)
-                    .padding(start = DsDimens.Hairline + DsPlanningDimens.FieldPadStart, end = DsDimens.Hairline + DsPlanningDimens.FieldPadEnd),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                    if (value.isEmpty()) Text(placeholder, style = style.copy(color = DsColors.T3), maxLines = 1)
-                    inner()
-                }
-            }
-        },
+        actions = KeyboardActions(onDone = { onDone() }),
+        focus = focus, minLines = if (lines) 3 else 1,
+        shownAs = if (shown) VisualTransformation.None else if (lines) DsHiddenLines else PasswordVisualTransformation(),
+        trailing = if (!eye) null else { { DsIconButton(if (shown) "eye-off" else "eye", if (shown) "Hide" else "Show", { shown = !shown }, row = true, enabled = enabled) } },
     )
+}
+
+/** Dots for a hidden text of several lines: as many as its characters, its line breaks kept. */
+object DsHiddenLines : VisualTransformation {
+    override fun filter(text: AnnotatedString) = TransformedText(AnnotatedString(text.text.map { if (it == '\n') it else '\u2022' }.joinToString("")), OffsetMapping.Identity)
 }

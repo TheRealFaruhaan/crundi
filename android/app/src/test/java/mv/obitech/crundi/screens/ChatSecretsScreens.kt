@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -20,9 +21,11 @@ import mv.obitech.crundi.ui.chats.ChatSecretsCard
 import mv.obitech.crundi.ui.chats.ChatSecretsForm
 import mv.obitech.crundi.ui.chats.ChatSheet
 import mv.obitech.crundi.ui.chats.ChatUi
+import mv.obitech.crundi.ui.chats.LocalUnderChatHead
 import mv.obitech.crundi.ui.chats.SheetOverlay
-import mv.obitech.crundi.ui.operations.SecretPromptDock
 import mv.obitech.crundi.ui.operations.SecretPromptState
+import mv.obitech.crundi.ui.operations.SecretPromptStrip
+import mv.obitech.crundi.ui.operations.SecretPromptUi
 import mv.obitech.crundi.ui.shell.Host
 import org.junit.Test
 import org.robolectric.annotation.Config
@@ -96,13 +99,13 @@ class ChatSecretsScreens : ScreenshotTest() {
     }
 
     @Test fun allowOnThePinPrompt() = shoot("secrets-request-allow", host = object : Host { override val isBubble = true }) {
-        Box(Modifier.fillMaxSize()) {
-            ChatScreen(ChatUi(FakeApi.chat(0), pane = pane, isBubble = true), noChat)
-            SecretPromptDock(
+        val ask = @Composable {
+            SecretPromptStrip(SecretPromptUi(
                 listOf(SecretRequest("r2", "s1", "PLAY_UPLOAD_KEY", "crundi", "Sign the bundle", kind = "run", command = "./gradlew --no-daemon bundlePlayRelease", envName = "CRUNDI_UPLOAD_STORE_PASSWORD", sessionId = "a1b2c3d4e5f60718")),
                 SecretPromptState(armed = "r2", pin = "482913", allow = true, allowFor = "1h"),
                 canAllow = { true },
-            )
+            ))
         }
+        CompositionLocalProvider(LocalUnderChatHead provides ask) { ChatScreen(ChatUi(FakeApi.chat(0), pane = pane, isBubble = true), noChat) }
     }
 }

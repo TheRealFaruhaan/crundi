@@ -1,5 +1,6 @@
 package mv.obitech.crundi
 
+import mv.obitech.crundi.ui.pair.SettingItem
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
@@ -271,27 +272,23 @@ object BiometricSetup {
     }
 }
 
-/** App settings' "Secret PINs" section (SettingsActivity). Pure, for tests and screenshots. */
+/** This phone's "Secret PINs" part ([PhoneSettings]). Pure, for tests and screenshots. */
 object PinSettings {
-    const val TITLE = "Secret PINs behind your fingerprint"
+    const val TITLE = "Approve with your fingerprint"
 
     fun items(
         available: Boolean, on: Boolean, saved: List<SavedPin>, forgottenNow: Boolean,
         toggle: () -> Unit = {}, forget: (SavedPin) -> Unit = {}, forgetAll: () -> Unit = {},
-    ): List<mv.obitech.crundi.ui.pair.SettingItem> = buildList {
-        val Line = mv.obitech.crundi.ui.pair.SettingItem::Line
+    ): List<SettingItem> = buildList {
         if (!available && !on) {
-            add(Line(TITLE, "This phone has no strong fingerprint or face unlock set up. Set one up in Android's settings to use this.", null, null) {})
+            add(SettingItem.Line(TITLE, "This phone has no strong fingerprint or face unlock set up. Set one up in Android's settings to use this."))
             return@buildList
         }
-        add(
-            if (on) Line(TITLE, "On. When Claude asks for a secret, a PIN saved here is filled in with your fingerprint. A PIN is saved only when you choose. Turning this off forgets them all.", true, "Turn off", toggle)
-            else Line(TITLE, "Off. Turn on to approve secrets with your fingerprint instead of typing the PIN. PINs are encrypted with a key only your fingerprint unlocks.", null, "Turn on", toggle)
-        )
-        if (forgottenNow) add(Line("Saved PINs forgotten", BiometricPins.INVALIDATED, false, null) {})
+        add(SettingItem.Switch(TITLE, on, "In place of typing a secret's PIN. A PIN is saved only when you choose, encrypted with a key only your fingerprint unlocks. Turning this off forgets them all.") { toggle() })
+        if (forgottenNow) add(SettingItem.Line("Saved PINs forgotten", BiometricPins.INVALIDATED, false))
         if (!on) return@buildList
-        if (saved.isEmpty()) add(Line("Saved PINs", "None yet. Type a secret's PIN when Claude asks for it, and you will be offered to save it.", null, null) {})
-        for (p in saved) add(Line(p.name.ifEmpty { "A secret" }, "Saved for ${p.server}", null, "Forget") { forget(p) })
-        if (saved.size > 1) add(mv.obitech.crundi.ui.pair.SettingItem.Button("Forget all saved PINs") { forgetAll() })
+        if (saved.isEmpty()) add(SettingItem.Line("Saved PINs", "None yet. Type a secret's PIN when Claude asks for it, and you will be offered to save it."))
+        for (p in saved) add(SettingItem.Line(p.name.ifEmpty { "A secret" }, "Saved for ${p.server}", action = "Forget") { forget(p) })
+        if (saved.size > 1) add(SettingItem.Button("Forget all saved PINs") { forgetAll() })
     }
 }

@@ -48,7 +48,7 @@ import kotlinx.coroutines.launch
 import mv.obitech.crundi.api.ApiException
 import mv.obitech.crundi.api.model.Widget
 import mv.obitech.crundi.api.model.WidgetGrant
-import mv.obitech.crundi.ui.components.errorText
+import mv.obitech.crundi.api.errorText
 import mv.obitech.crundi.ui.ds.DsBottomSheet
 import mv.obitech.crundi.ui.ds.DsButton
 import mv.obitech.crundi.ui.ds.DsButtonVariant

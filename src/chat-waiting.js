@@ -13,7 +13,7 @@
 //           | { runId, id } (kind 'factory': a factory Director's run waits on the person, D4)
 
 /** The kinds, in the order of who must act first. */
-export const WAITING_KINDS = Object.freeze(['permission', 'question', 'factory', 'plan', 'homepool', 'pc', 'task', 'limit']);
+export const WAITING_KINDS = Object.freeze(['permission', 'question', 'factory', 'plan', 'homepool', 'secret', 'pc', 'task', 'limit']);
 
 const cut = (s, n) => {
   const t = String(s || '').replace(/\s+/g, ' ').trim();
@@ -56,6 +56,8 @@ const isPending = (e) => !!e && (!e.status || e.status === 'pending');
  *   pending    Map or array of { entry } / entries: open permission and question cards
  *   plan       { status } ('proposed' while a plan waits for approval)
  *   messages   the chat's entries (for homepool requests: kind 'homepool', status 'pending')
+ *   secrets    [{ name, entryId }] secrets it asked for that nobody has answered; entryId is the call that
+ *              asked, when it is in the log
  *   pcWaiting  { pc } when a prompt in a chat on a PC can only be answered there
  *   state      'waiting' when the turn is parked on its own background work
  *   waiting    Map taskId -> { label, command, description } of the background work it waits on
@@ -99,6 +101,11 @@ export function waitingOf(s, { now = Date.now() } = {}) {
     if (e && e.kind === 'homepool' && e.status === 'pending') {
       found.push({ kind: 'homepool', words: 'Waiting for you: homepool access', code: '', target: { entryId: e.id } });
     }
+  }
+  for (const r of Array.isArray(s.secrets) ? s.secrets : []) {
+    if (!r) continue;
+    const code = cut(r.name || 'a secret', 80);
+    found.push({ kind: 'secret', words: 'Waiting for you: the secret ' + code, code, target: r.entryId ? { entryId: r.entryId } : {} });
   }
   if (s.pcWaiting && s.pcWaiting.pc) {
     found.push({ kind: 'pc', words: 'Waiting for you on your PC', code: '', target: { pc: String(s.pcWaiting.pc) } });

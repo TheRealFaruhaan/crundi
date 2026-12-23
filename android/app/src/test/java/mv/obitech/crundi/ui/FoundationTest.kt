@@ -3,9 +3,10 @@ package mv.obitech.crundi.ui
 import java.io.File
 import mv.obitech.crundi.api.ApiException
 import mv.obitech.crundi.api.LiveStatus
-import mv.obitech.crundi.ui.components.ErrorWords
+import mv.obitech.crundi.api.ErrorWords
+import mv.obitech.crundi.ui.components.INLINE_CODE
 import mv.obitech.crundi.ui.components.Markdown
-import mv.obitech.crundi.ui.components.liveErrorText
+import mv.obitech.crundi.api.liveErrorText
 import mv.obitech.crundi.ui.icons.IconPaths
 import mv.obitech.crundi.ui.nav.DeepLinks
 import mv.obitech.crundi.ui.nav.Routes
@@ -68,6 +69,8 @@ class FoundationTest {
         assertNull(Routes.areaOf(Routes.chat("x")))  // one chat full screen: not a tab, no chrome
         assertTrue(Routes.isAreaRoot("files")); assertTrue(Routes.isAreaRoot("workbench")); assertTrue(!Routes.isAreaRoot("usage"))
         assertTrue(!Routes.isAreaRoot("files/view"))
+        // The Inbox's list stands in the shell, as a tab does; a conversation on the phone is over it.
+        assertTrue(Routes.isAreaRoot(Routes.INBOX))
     }
 
     @Test
@@ -75,10 +78,14 @@ class FoundationTest {
         val b = Markdown.parse("# Title\n\nSome **bold** text\n\n- a\n- b\n\n```js\nlet x = 1\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |")
         assertEquals(Markdown.Heading(1, "Title"), b[0])
         assertEquals(Markdown.Paragraph("Some **bold** text"), b[1])
-        assertEquals(Markdown.ListBlock(false, listOf(0 to "a", 0 to "b")), b[2])
+        assertEquals(Markdown.ListBlock(listOf(Markdown.Item(0, "a"), Markdown.Item(0, "b"))), b[2])
         assertEquals(Markdown.Fence("js", "let x = 1"), b[3])
         assertEquals(Markdown.Table(listOf(listOf("a", "b"), listOf("1", "2"))), b[4])
         assertEquals("Some bold text", Markdown.inline("Some **bold** text").text)
+        // Code in a line keeps its own words, with nothing put round them; the fill is drawn over what is marked.
+        val code = Markdown.inline("Run `npm test`, then **`git push`**.")
+        assertEquals("Run npm test, then git push.", code.text)
+        assertEquals(listOf("npm test", "git push"), code.getStringAnnotations(INLINE_CODE, 0, code.length).map { code.text.substring(it.start, it.end) })
     }
 
     /** F13: a server answering with an error is not "cannot be reached"; only a real network failure is. */

@@ -118,7 +118,7 @@ if (!headless.isSupported()) {
     writeFileSync(join(P, 'big.log'), 'x'.repeat(1024 * 1024 + 10));
   }
   const log = [];
-  const srv = { failUpload: false, rename: true, guard: true, failRead: false, bigRead: false, failList: false, before: null };
+  const srv = { failUpload: false, rename: true, guard: true, failRead: false, bigRead: false, failList: false, noList: false, before: null };
   const P2 = join(tmp, 'work', 'other');
   const rev = (f) => createHash('sha256').update(readFileSync(f)).digest('hex').slice(0, 16);
   const taken = (dir, name) => (existsSync(join(dir, name)) ? '\u201c' + name + '\u201d already exists' : '');
@@ -155,6 +155,7 @@ if (!headless.isSupported()) {
     try {
       if (p === '/api/files/list') {
         const dir = at(q('dir')), P1 = q('project') === 'other' ? P2 : P;
+        if (srv.noList) return json({ ok: false, error: 'Not found' }, 404);
         if (srv.failList) return json({ ok: false, error: 'EACCES: permission denied' }, 500);
         if (srv.slow && q('project') === srv.slow) await new Promise((r) => setTimeout(r, 400));
         if (!existsSync(dir)) return json({ ok: false, error: 'Directory not found' }, 404);
@@ -437,7 +438,24 @@ if (!headless.isSupported()) {
       srv.guard = false; srv.failList = true;
       r = await run(k, `opts.caps = []; drop($('.fl-list'), ['c.txt', 'x']); await wait(() => /Nothing uploaded/.test((toasts[toasts.length - 1] || [])[0])); return { t: toasts[toasts.length - 1] };`);
       ok(/Nothing uploaded/.test((r.t || [])[0] || '') && !existsSync(join(P, 'c.txt')), 'an older server whose folder cannot be listed gets nothing', r);
-      srv.failList = false; srv.guard = true;
+      // A folder that does not load: the red line with Retry, which brings it; a server without the route says so.
+      r = await run(k, `opts.project = 'other'; V.setProject('other'); await wait(() => $('.fl-list .ds-alert--bad')); return { t: $('.fl-list .ds-alert__t').textContent };`);
+      await shot(k, 'failed-1280');
+      srv.failList = false;
+      r.back = await run(k, `$('.fl-list .ds-alert__act').click(); return !!(await wait(() => row('only-here.txt')));`);
+      srv.noList = true;
+      r.none = await run(k, `opts.project = 'harbour'; V.setProject('harbour'); await wait(() => $('.fl-list .ds-empty')); return $('.fl-list .ds-empty').textContent;`);
+      srv.noList = false;
+      // The folder on show, asked again and refused: its rows stay under the line, and Retry takes the line away (F77).
+      await run(k, `await mount({ caps: [] }); await wait(() => row('README.md')); return 1;`);
+      srv.failList = true;
+      r.old = await run(k, `V.show(); await wait(() => $('.fl-old .ds-alert--bad')); return { t: ($('.fl-old .ds-alert__t') || {}).textContent, row: !!row('README.md'), n: $$('.fl-list .ds-alert').length };`);
+      srv.failList = false;
+      r.gone = await run(k, `$('.fl-old .ds-alert__act').click(); return !!(await wait(() => !$('.fl-old .ds-alert') && row('README.md')));`);
+      ok(/^Could not refresh the folder: Permission denied: /.test(r.old.t || '') && r.old.row && !r.old.n && r.gone, 'a folder on show that is not refreshed keeps its rows and says so', r);
+      ok(r.t === 'Could not load the folder: Permission denied' && r.back && r.none === 'This server does not support filesUpdate the server to use it.', 'a folder that does not load says why with Retry, and a server without files says so', r);
+      await run(k, `await mount(); return 1;`);
+      srv.guard = true;
 
       // Several downloads, and a switch of project on the way; an answer that comes after a switch.
       r = await run(k, `opts.caps = ['files-rename', 'git-graph', 'files-guard']; V.show(); await idle(); window.GOT = []; click(row('README.md')); click(row('package.json'), { ctrlKey: true }); $('.fl-foot [aria-label=Download]').click(); opts.project = 'other'; V.setProject('other'); await wait(() => GOT.length === 2); await wait(() => row('only-here.txt')); return { got: GOT, names: names() };`);
@@ -504,6 +522,13 @@ if (!headless.isSupported()) {
       ok(/^…\/harbour$/.test(r.crumbs || '') && r.end, k + ': the folders above are behind "…"', r);
       ok(mobile ? r.h >= 44 : r.h === 28, k + ': rows of ' + (mobile ? 'a finger' : '28'), r);
       await shot(k, k + '-list');
+      if (process.env.FILES_UI_SHOTS) {
+        srv.failList = true;
+        await run(k, `V.show(); await wait(() => $('.fl-old .ds-alert--bad')); return 1;`);
+        await shot(k, k + '-failed');
+        srv.failList = false;
+        await run(k, `$('.fl-old .ds-alert__act').click(); await wait(() => !$('.fl-old .ds-alert')); return 1;`);
+      }
       const go = mobile ? 'click' : 'dbl';
       r = await run(k, `$('.fl-crumbs [aria-haspopup]').click(); await wait(() => items().length || $$('.ds-sheet__row').length); const up = items().concat($$('.ds-sheet__row').map((n) => n.textContent.trim())); CrundiDS.closeAll ? CrundiDS.closeAll() : key('Escape'); await wait(() => !items().length && !$$('.ds-sheet__row').length); ${go}(row('src')); await wait(() => row('seats')); ${go}(row('seats')); await wait(() => row('hold.js')); const c = $('.fl-crumbs').innerText.replace(/\\s+/g, ''); ${go}(row('hold.js')); await wait(() => /import/.test(text())); return { up: up[0], c, head: $('.fl-head').textContent, list: !!$('.fl-list') };`);
       ok(r.up === 'work' && r.c === '…/harbour/src/seats', k + ': "…" lists them, the nearest first; the path grows as folders open', r);
@@ -535,7 +560,7 @@ if (!headless.isSupported()) {
       }
       r = await run(k, `const l = history.length; history.back(); await wait(() => !$('.fw')); const a = location.pathname; __cp.openPath('README.md'); await wait(() => $('.fw') && /Harbour/.test(text())); return { gone: a, l, l2: history.length };`);
       ok(r.gone === '/chat/abc' && r.l2 <= r.l + 1, k + ': the browser\'s Back closes the file and stays in the chat; the next file opens as before', r);
-      r = await run(k, `if (${mobile}) { $('.fw [aria-label=Edit]').click(); await idle(); } type('x'); await wait(() => CrundiFiles.dirty().length); history.back(); await wait(dlg); const t = dlg().textContent; press('Cancel'); await wait(() => !dlg()); const open1 = !!$('.fw'); history.back(); await wait(dlg); press('Discard'); await wait(() => !$('.fw')); return { t, open1, gone: !$('.fw'), at: location.pathname };`);
+      r = await run(k, `if (${mobile}) { $('.fw [aria-label=Edit]').click(); await idle(); } type('x'); await wait(() => CrundiFiles.dirty().length); history.back(); await wait(dlg); const t = dlg().textContent; press('Cancel'); await wait(() => !dlg()); const open1 = !!$('.fw'); await idle(); history.back(); await wait(dlg); press('Discard'); await wait(() => !$('.fw')); return { t, open1, gone: !$('.fw'), at: location.pathname };`);
       ok(/Discard your changes\?/.test(r.t || '') && r.open1 && r.gone && r.at === '/chat/abc', k + ': Back with unsaved text asks first', r);
       r = await run(k, `__cp.openPath('deck.png'); const i = await wait(() => { const n = $('.fw .fl-pic__i'); return n && n.complete && n.naturalWidth ? n : null; }); const p = $('.fw .fl-pic'), a = i.getBoundingClientRect(), b = p.getBoundingClientRect(); return { dx: Math.abs((a.left + a.right) / 2 - (b.left + b.right) / 2), dy: Math.abs((a.top + a.bottom) / 2 - (b.top + b.bottom) / 2), ground: getComputedStyle(p).backgroundImage + getComputedStyle(i).backgroundImage };`);
       ok(r.dx < 1.5 && r.dy < 1.5 && r.ground === 'nonenone', k + ': a picture stands in the middle on the plain ground', r);

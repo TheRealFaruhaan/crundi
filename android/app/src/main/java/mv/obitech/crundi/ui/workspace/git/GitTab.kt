@@ -1,5 +1,7 @@
 package mv.obitech.crundi.ui.workspace.git
 
+import mv.obitech.crundi.ui.ds.dsCouldNotLoad
+import mv.obitech.crundi.ui.ds.DsFailed
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -126,7 +128,8 @@ fun GitTab(
             state.project == null -> GitNoProject()
             !state.loaded -> DsLoading()
             state.notARepo || (repo == null && state.error?.contains("not a git repository", true) == true) -> GitNotARepo(ui)
-            repo == null -> DsEmpty("Could not read git", icon = "alert-triangle", body = state.error, action = "Try again", onAction = ui::refresh)
+            // A failed load: the red alert with why and Retry, as every tab's (F59).
+            repo == null -> DsFailed(dsCouldNotLoad("the repository", state.error ?: "the server did not say why"), ui::refresh)
             else -> GitBody(state, repo, ui, w, maxWidth, geometry)
         }
         state.ask?.let { a ->

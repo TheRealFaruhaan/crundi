@@ -79,13 +79,7 @@ async function loadAppCss() {
   return appCss;
 }
 
-const FALLBACK_TOKENS = `--bg-primary:#0a0a0f;--bg-secondary:#12121a;--bg-tertiary:#1a1a28;--bg-hover:#22223a;--bg-card:#14141f;
---border:#2a2a3d;--border-subtle:#1e1e30;--text-primary:#e8e8f0;--text-secondary:#8888a8;--text-muted:#5a5a78;
---accent:#6366f1;--accent-hover:#818cf8;--accent-dim:rgba(99,102,241,0.15);--green:#10b981;--green-dim:rgba(16,185,129,0.15);
---red:#ef4444;--red-dim:rgba(239,68,68,0.15);--yellow:#f59e0b;--yellow-dim:rgba(245,158,11,0.15);--sky:#38bdf8;
---radius:10px;--radius-sm:6px;--mono:"Cascadia Code","Fira Code","JetBrains Mono","Consolas",monospace;
---accent-grad:linear-gradient(135deg,#6366f1 0%,#818cf8 100%);--shadow-sm:0 1px 2px rgba(0,0,0,0.45);
---shadow-md:0 6px 20px rgba(0,0,0,0.5);--surface-hi:inset 0 1px 0 rgba(255,255,255,0.045);--ring:0 0 0 3px rgba(99,102,241,0.28);
+const FALLBACK_TOKENS = `--accent:#8b8ef5;--mono:"Geist Mono",ui-monospace,"Cascadia Code",monospace;
 --bg0:#0e0f11;--bg1:#141518;--bg2:#1a1b1f;--bg3:#212226;--line:rgba(230,232,238,.07);--line-2:rgba(230,232,238,.12);
 --t1:#e7e8eb;--t2:#a2a4ac;--t3:#6b6e77;--ok:#5fb98a;--warn:#d6a24a;--bad:#d0736c;
 --ok-dim:rgba(95,185,138,.14);--warn-dim:rgba(214,162,74,.14);--bad-dim:rgba(208,115,108,.14);

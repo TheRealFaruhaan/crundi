@@ -7,9 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,7 +15,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -39,7 +36,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.key.Key
@@ -63,14 +59,11 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import mv.obitech.crundi.api.VoiceApi
-import mv.obitech.crundi.ui.components.MarkdownText
-import mv.obitech.crundi.ui.components.fadeEdges
 import mv.obitech.crundi.ui.components.motionStill
 import mv.obitech.crundi.ui.ds.DsBottomSheet
 import mv.obitech.crundi.ui.ds.DsButton
@@ -83,7 +76,6 @@ import mv.obitech.crundi.ui.ds.DsMenuItem
 import mv.obitech.crundi.ui.ds.DsMenuSeparator
 import mv.obitech.crundi.ui.ds.DsSheetRow
 import mv.obitech.crundi.ui.shell.LocalAppServices
-import mv.obitech.crundi.ui.shell.MarkMotion
 import mv.obitech.crundi.ui.shell.RobotHead
 import mv.obitech.crundi.ui.shell.UsageGlance
 import mv.obitech.crundi.ui.theme.DsColors
@@ -196,7 +188,7 @@ fun VoiceScreen(
             val room = maxHeight
             Column(Modifier.fillMaxSize().padding(horizontal = DsDimens.S4), horizontalAlignment = Alignment.CenterHorizontally) {
                 // Kid mode runs on the PC: a note here, with the parent's controls.
-                ui.kid?.takeIf { it.on }?.let { KidOnNote(it, more.live.onKid) }
+                ui.kid?.takeIf { it.on }?.let { KidOnNote(it, more.live.onKid, more.live.onAsk) }
                 val liveVolume = mv.obitech.crundi.api.volumeGain(ui.spend?.volume)
                 val referer = if (ui.server.isNotEmpty()) "https://" + ui.server else ""
                 val history = VoiceApi.HISTORY in ui.caps
@@ -222,13 +214,13 @@ fun VoiceScreen(
                         // No field in the chat view (owner, 18 Dec): the conversation starts under the header (Cru's
                         // screen, when it shows something, keeps its place above it).
                         if (live != null) LivePanel(live, liveVolume, ui.gameCommand, more.live, chat = !dock, modifier = Modifier.fillMaxWidth().then(if (dock) Modifier.height(fieldH) else Modifier), referer = referer)
-                        // It fades out at its edges (fadeEdges), no rule.
+                        // No rule at its edges.
                         CruConversation(ui, more, Modifier.fillMaxWidth().weight(1f).padding(top = DsDimens.S1), phone, sent)
                         // Docked, the hint; in the phone's and floating chat view only the hold words while held
                         // (UAT F76, the web's .crv.chat .crv-hint.is-hold), just above the bottom bar.
                         if ((dock || ui.holding) && !ui.keyboard && !problem) Hint(ui, Modifier.padding(top = DsDimens.S2))
                         if (problem) Words(ui, phase, phone, motion, onAllowMic, onCancel, more, Modifier.padding(bottom = DsDimens.S1))
-                        else if (s.notice.isNotEmpty()) Text(s.notice, style = DsType.Meta.copy(color = DsColors.Warn), textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
+                        else if (s.notice.isNotEmpty()) Text(s.notice, style = DsType.Meta.copy(color = DsColors.Warn), textAlign = TextAlign.Center, modifier = Modifier.padding(top = DsDimens.S15))
                     }
                     else -> {
                         if (live != null) LivePanel(live, liveVolume, ui.gameCommand, more.live, chat = false, modifier = Modifier.fillMaxWidth().weight(1.5f), referer = referer)
@@ -245,7 +237,7 @@ fun VoiceScreen(
                         DsButton("No", { onAnswer("no") }, small = true)
                     }
                 }
-                if (s.needsUnlock && onUnlock != null) DsButton("Unlock the phone", onUnlock, variant = DsButtonVariant.Primary, icon = "lock", modifier = Modifier.padding(top = 6.dp))
+                if (s.needsUnlock && onUnlock != null) DsButton("Unlock the phone", onUnlock, variant = DsButtonVariant.Primary, icon = "lock", modifier = Modifier.padding(top = DsDimens.S15))
                 // Files waiting to go with the next turn (never in kid mode).
                 if (ui.attachments.isNotEmpty() && !kidOn) AttachTray(ui.attachments, more.onRemoveAttachment)
             }
@@ -254,11 +246,11 @@ fun VoiceScreen(
             else BottomBar(ui, tone, motion, still, onMic, onUnlock, more, dock)
         }
         // Phone: the Back arrow, top left, in place of close (owner, 18 Dec): no background, border or shadow.
-        if (phone) Box(Modifier.safeDrawingPadding().padding(start = 10.dp, top = 10.dp)) {
+        if (phone) Box(Modifier.safeDrawingPadding().padding(start = DsDimens.S25, top = DsDimens.S25)) {
             Box(
-                Modifier.size(40.dp).clickable(role = Role.Button, onClickLabel = "Back", onClick = onClose).semantics { contentDescription = "Back" },
+                Modifier.size(DsDimens.HField).clickable(role = Role.Button, onClickLabel = "Back", onClick = onClose).semantics { contentDescription = "Back" },
                 contentAlignment = Alignment.Center,
-            ) { DsIcon("arrow-left", size = 20.dp, tint = DsColors.T1) }
+            ) { DsIcon("arrow-left", size = DsDimens.IconLg, tint = DsColors.T1) }
         }
     }
     // The rings' tap: the top bar's meters sheet (the one usage view).
@@ -335,7 +327,7 @@ private fun FullCaption(ui: VoiceUi) {
     Text(
         line, style = DsType.Desc.copy(color = if (s.notice.isNotEmpty()) DsColors.Warn else DsColors.T2),
         textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.fillMaxWidth().padding(top = 6.dp, start = DsDimens.S2, end = DsDimens.S2),
+        modifier = Modifier.fillMaxWidth().padding(top = DsDimens.S15, start = DsDimens.S2, end = DsDimens.S2),
     )
 }
 
@@ -356,14 +348,14 @@ private fun CruHeader(
             // Docked, the header is the tab rows' 40 band with no top padding, level with the workbench's tabs
             // beside it (the web's .shl-cru-dock .crv-head; UAT F44, F67).
             Modifier.fillMaxWidth().then(if (chatHead) Modifier.cruGlow(tone, still) else Modifier).height(if (form == CruForm.Dock) DsDimens.Tabs else HEADER_H)
-                .padding(start = if (phone) 56.dp else DsDimens.S4, end = DsDimens.S2, top = if (form == CruForm.Dock) 0.dp else DsDimens.S3),
+                .padding(start = if (phone) BackRoom else DsDimens.S4, end = DsDimens.S2, top = if (form == CruForm.Dock) 0.dp else DsDimens.S3),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            RobotHead(Modifier.size(20.dp), size = 20.dp, motion = MarkMotion.Still)
+            RobotHead(Modifier.size(DsDimens.IconLg), size = DsDimens.IconLg)
             Text("Cru", style = DsType.Label, modifier = Modifier.padding(start = DsDimens.S2))
             Row(
-                Modifier.padding(start = 10.dp).weight(1f).semantics { contentDescription = "Cru: " + tone.word },
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+                Modifier.padding(start = DsDimens.S25).weight(1f).semantics { contentDescription = "Cru: " + tone.word },
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S15),
             ) {
                 Box(Modifier.size(DsDimens.Dot).background(tone.dot, CircleShape))
                 Text(tone.word, style = DsType.Meta.copy(color = DsColors.T2), maxLines = 1)
@@ -442,8 +434,8 @@ private fun CruMenu(ui: VoiceUi, more: VoiceMore, phone: Boolean, full: Boolean,
         DsIconButton("more", "More", { open = true }, open = open)
         // Cru said something nobody heard: the sky dot until the chat view is opened.
         if (unread > 0 && !ui.chat && chatItem) Box(
-            Modifier.align(Alignment.TopEnd).padding(top = 3.dp, end = 3.dp).size(DsDimens.Dot + 4.dp)
-                .background(DsColors.Bg0, CircleShape).padding(2.dp).background(DsColors.CruListen, CircleShape),
+            Modifier.align(Alignment.TopEnd).padding(top = DsDimens.IconTop, end = DsDimens.IconTop).size(DsDimens.Dot + DsDimens.S05 * 2)
+                .background(DsColors.Bg0, CircleShape).padding(DsDimens.S05).background(DsColors.CruListen, CircleShape),
         )
         if (phone) {
             if (open) DsBottomSheet(onDismiss = { open = false }) { CruSheetRows(ui, more, full, form, unread, { open = false }, onAsk) }
@@ -500,7 +492,7 @@ private fun AdminShield() {
             Text(
                 "Admin mode is on: Cru can run any command on the server. Turn it off in Settings, or say \"admin mode off\".",
                 style = DsType.Desc.copy(color = DsColors.T1),
-                modifier = Modifier.widthIn(max = 240.dp).background(DsColors.Bg2, DsDimens.ShapeCard)
+                modifier = Modifier.widthIn(max = AttachMaxW).background(DsColors.Bg2, DsDimens.ShapeCard)
                     .border(DsDimens.Hairline, DsColors.Line2, DsDimens.ShapeCard).padding(DsDimens.S3),
             )
         }
@@ -559,8 +551,7 @@ private fun Words(ui: VoiceUi, phase: Phase, phone: Boolean, motion: CruMotionSt
     Column(
         modifier.fillMaxWidth().onSizeChanged { box[2] = it.height.toFloat() }
             .then(Modifier.ownScroll(own))
-            // It ends above the bottom bar and fades out at both edges, as the web's .crv-words.
-            .fadeEdges()
+            // It ends above the bottom bar , as the web's .crv-words.
             .verticalScroll(scroll).padding(top = DsDimens.S3, bottom = DsDimens.S4),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(DsDimens.S3),
     ) {
@@ -576,7 +567,7 @@ private fun Words(ui: VoiceUi, phase: Phase, phone: Boolean, motion: CruMotionSt
                 if (heard.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
                     val parts = remember(heard) { CruAttach.parts(heard) }
                     val words = parts.filterIsInstance<SaidPart.Words>().joinToString("\n") { it.text }
-                    Column(Modifier.weight(1f, fill = false), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(Modifier.weight(1f, fill = false), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(DsDimens.S15)) {
                         val chips = parts.filterIsInstance<SaidPart.Chip>()
                         if (chips.isNotEmpty()) ChipRow(chips, null, Arrangement.Center)
                         // In quotes, as the web's .crv-ht (the kid screen's are bare).
@@ -597,7 +588,7 @@ private fun Words(ui: VoiceUi, phase: Phase, phone: Boolean, motion: CruMotionSt
                     var over by remember(s.reply) { mutableStateOf(false) }
                     Text(
                         s.reply,
-                        style = DsType.Body.copy(fontSize = if (phone) 17.sp else 16.sp, lineHeight = if (phone) 25.sp else 23.sp, color = DsColors.T1),
+                        style = if (phone) SaidPhone else Said,
                         textAlign = TextAlign.Center, maxLines = 4, overflow = TextOverflow.Ellipsis,
                         onTextLayout = { over = it.hasVisualOverflow },
                         modifier = Modifier.onGloballyPositioned { box[0] = it.positionInParent().y; box[1] = it.size.height.toFloat() },
@@ -626,7 +617,7 @@ private fun Modifier.ownScroll(own: androidx.compose.runtime.MutableState<Boolea
 @Composable
 private fun Problem(icon: String, text: String, action: @Composable () -> Unit = {}) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(DsDimens.S3)) {
-        DsIcon(icon, size = 20.dp, tint = DsColors.Warn)
+        DsIcon(icon, size = DsDimens.IconLg, tint = DsColors.Warn)
         Text(text, style = DsType.Body.copy(color = DsColors.T1), textAlign = TextAlign.Center)
         action()
     }
@@ -712,7 +703,7 @@ private fun CruTypeField(value: String, onChange: (String) -> Unit, onSend: () -
         decorationBox = { inner ->
             Row(
                 Modifier.fillMaxWidth().heightIn(min = DsDimens.HField).background(DsColors.Bg2, DsDimens.ShapeCtl).border(DsDimens.Hairline, DsColors.Line2, DsDimens.ShapeCtl)
-                    .padding(start = DsDimens.S3, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                    .padding(start = DsDimens.S3, end = DsDimens.S15, top = TypePadV, bottom = TypePadV),
                 verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(DsDimens.S1),
             ) {
                 Box(Modifier.weight(1f).heightIn(min = DsDimens.HSm), contentAlignment = Alignment.CenterStart) {
@@ -754,19 +745,19 @@ private fun AttachButton(more: VoiceMore) {
 private fun AttachTray(list: List<CruAtt>, onRemove: (String) -> Unit) {
     androidx.compose.foundation.layout.FlowRow(
         Modifier.fillMaxWidth().padding(top = DsDimens.S2),
-        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(DsDimens.S15, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(DsDimens.S15),
     ) {
         for (a in list) {
             Row(
-                Modifier.widthIn(max = 240.dp).alpha(if (a.up) 0.6f else 1f).background(DsColors.Bg2, DsDimens.ShapeCtl)
+                Modifier.widthIn(max = AttachMaxW).alpha(if (a.up) 0.6f else 1f).background(DsColors.Bg2, DsDimens.ShapeCtl)
                     .border(DsDimens.Hairline, if (a.bad.isNotEmpty()) DsColors.Bad else DsColors.Line2, DsDimens.ShapeCtl)
-                    .padding(start = 6.dp, top = DsDimens.S1, bottom = DsDimens.S1)
+                    .padding(start = DsDimens.S15, top = DsDimens.S1, bottom = DsDimens.S1)
                     .semantics { contentDescription = if (a.bad.isNotEmpty()) a.name + ": " + a.bad else if (a.up) a.name + ", uploading" else a.name },
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S15),
             ) {
                 val t = a.thumb
-                if (t != null) androidx.compose.foundation.Image(t.asImageBitmap(), null, Modifier.size(24.dp).background(DsColors.Bg3, DsDimens.ShapeKbd), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                if (t != null) androidx.compose.foundation.Image(t.asImageBitmap(), null, Modifier.size(DsDimens.IconXl).background(DsColors.Bg3, DsDimens.ShapeKbd), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
                 else DsIcon(if (a.ref.isNotEmpty() && a.id.isEmpty()) "link" else "file", size = DsDimens.IconRow, tint = DsColors.T2)
                 Text(
                     if (a.bad.isNotEmpty()) a.name + ": " + a.bad else if (a.up) a.name + " · uploading" else a.name,
@@ -795,3 +786,14 @@ object SpeechFollow {
         return (top + frac * height - view / 3f).coerceIn(0f, max)
     }
 }
+
+// ─── Its own sizes ───
+
+/** Back stands at the header's start on a phone. */
+private val BackRoom = 56.dp
+private val AttachMaxW = 240.dp
+/** What Cru says, in the voice view. */
+private val SaidPhone = DsType.Body.copy(fontSize = 17.sp, lineHeight = 25.sp)
+private val Said = DsType.Body.copy(fontSize = 16.sp, lineHeight = 23.sp)
+/** The text field's room over and under its words (the web's .crv-typebox). */
+private val TypePadV = 5.dp

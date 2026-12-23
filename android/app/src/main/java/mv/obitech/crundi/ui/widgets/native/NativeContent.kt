@@ -45,10 +45,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalLifecycleOwner
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
@@ -749,7 +747,7 @@ internal fun NTimeline(c: JsonObject, ctx: BindCtx, modifier: Modifier = Modifie
         entries.take(DRAWN).forEachIndexed { i, (p, _) ->
             val (time, title, sub, tone) = p
             Row(Modifier.fillMaxWidth().drawLeftRule(first = i == 0, last = i == minOf(entries.size, DRAWN) - 1), horizontalArrangement = Arrangement.spacedBy(DsWidgetDimens.TimelineGap)) {
-                Box(Modifier.width(DsWidgetDimens.TimelineDot).padding(top = DsDimens.S1 + DsDimens.S05 + 18.dp)) { NDot(tone) }
+                Box(Modifier.width(DsWidgetDimens.TimelineDot).padding(top = DsDimens.S6)) { NDot(tone) }
                 Column(Modifier.weight(1f).padding(bottom = DsDimens.S3)) {
                     Text(time, style = DsWidgetType.Mono12, maxLines = 1)
                     Text(title, style = DsWidgetType.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -764,8 +762,8 @@ internal fun NTimeline(c: JsonObject, ctx: BindCtx, modifier: Modifier = Modifie
 /** The timeline's 1 px --line rule down the left, through each dot. */
 private fun Modifier.drawLeftRule(first: Boolean, last: Boolean): Modifier = this.drawBehind {
     val x = DsWidgetDimens.TimelineDot.toPx() / 2
-    val top = if (first) (DsDimens.S1 + DsDimens.S05 + 18.dp).toPx() else 0f
-    val bottom = if (last) (DsDimens.S1 + DsDimens.S05 + 18.dp).toPx() else size.height
+    val top = if (first) (DsDimens.S6).toPx() else 0f
+    val bottom = if (last) (DsDimens.S6).toPx() else size.height
     if (bottom > top) drawLine(DsColors.Line, Offset(x, top), Offset(x, bottom), DsDimens.Hairline.toPx())
 }
 
@@ -865,7 +863,7 @@ internal fun NHeatmap(c: JsonObject, ctx: BindCtx, modifier: Modifier = Modifier
     Column(Modifier, verticalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
         Row(horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
             Column(verticalArrangement = Arrangement.spacedBy(DsWidgetDimens.HeatGap), modifier = Modifier.padding(top = cellSize + DsWidgetDimens.HeatGap)) {
-                model.rowLabels.forEach { l -> Box(Modifier.height(cellSize), contentAlignment = Alignment.CenterStart) { Text(l, style = DsWidgetType.Mono11.copy(fontSize = 10.sp, lineHeight = 10.sp), maxLines = 1) } }
+                model.rowLabels.forEach { l -> Box(Modifier.height(cellSize), contentAlignment = Alignment.CenterStart) { Text(l, style = HeatLabel, maxLines = 1) } }
             }
             Column(verticalArrangement = Arrangement.spacedBy(DsWidgetDimens.HeatGap), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                 // The column labels at the cell pitch; by week, the month's name over the week it changes in.
@@ -873,7 +871,7 @@ internal fun NHeatmap(c: JsonObject, ctx: BindCtx, modifier: Modifier = Modifier
                     model.colLabels.forEachIndexed { i, l ->
                         val words = if (week) NChartData.heatMonthLabel(model.colLabels, i) else l.take(2)
                         Box(Modifier.width(cellSize).height(cellSize), contentAlignment = if (week) Alignment.BottomStart else Alignment.BottomCenter) {
-                            if (words.isNotEmpty()) Text(words, style = DsWidgetType.Mono11.copy(fontSize = if (week) 10.sp else 9.sp, lineHeight = 10.sp), maxLines = 1, softWrap = false,
+                            if (words.isNotEmpty()) Text(words, style = if (week) HeatLabel else HeatLabelSm, maxLines = 1, softWrap = false,
                                 modifier = if (week) Modifier.wrapContentWidth(Alignment.Start, unbounded = true) else Modifier)
                         }
                     }
@@ -998,7 +996,7 @@ internal fun NCode(c: JsonObject, ctx: BindCtx, modifier: Modifier = Modifier) {
             DsIconButton("copy", NativeWords.COPY, { rt.copy(text); rt.host.toast(NativeWords.COPIED) }, row = true)
         }
     }) {
-        Text(text, style = DsWidgetType.Log.copy(color = DsColors.T1), softWrap = c.b("wrap") == true, modifier = Modifier.padding(end = if (lang != null) 64.dp else DsWidgetDimens.CopyBtn))
+        Text(text, style = DsWidgetType.Log.copy(color = DsColors.T1), softWrap = c.b("wrap") == true, modifier = Modifier.padding(end = if (lang != null) CodeLangRoom else DsWidgetDimens.CopyBtn))
     }
 }
 
@@ -1044,3 +1042,11 @@ internal fun NEmpty(c: JsonObject, ctx: BindCtx, modifier: Modifier = Modifier) 
         }
     }
 }
+
+// ─── Its own sizes ───
+
+/** A heatmap's row, column and cell words. */
+private val HeatLabel = DsWidgetType.Mono11.copy(fontSize = 10.sp, lineHeight = 10.sp)
+private val HeatLabelSm = DsWidgetType.Mono11.copy(fontSize = 9.sp, lineHeight = 10.sp)
+/** The language and Copy over a code box. */
+private val CodeLangRoom = 64.dp

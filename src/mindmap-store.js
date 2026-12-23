@@ -516,6 +516,19 @@ export function setNodeProject(id, project) {
   return { ok: true, node };
 }
 
+/**
+ * Give an idea that was left in no project (moved to the top, unlinked) this one. For a collaborator, whose map is the
+ * ideas of their projects: a general one is the owner's, and theirs would be out of their reach.
+ */
+export function keepInProject(id, project) {
+  const store = load();
+  const node = id ? findNode(store, id) : null;
+  if (!node || effectiveProject(store, node)) return false;
+  node.project = scopeOf(project);
+  save(store);
+  return true;
+}
+
 /** Delete a node and all of its descendants. Returns the number removed. */
 export function deleteNode(id) {
   const store = load();

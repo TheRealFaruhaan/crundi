@@ -58,6 +58,16 @@ ok(at({ plan: { status: 'executing' } }) === null, 'plan: an approved plan waits
 w = at({ messages: [{ id: 'h1', kind: 'homepool', status: 'pending' }, { id: 'h2', kind: 'homepool', status: 'approved' }] });
 ok(w.kind === 'homepool' && w.words === 'Waiting for you: homepool access' && w.target.entryId === 'h1' && w.more === 0, 'homepool: "Waiting for you: homepool access", only a pending one', JSON.stringify(w));
 
+// secret (UAT N47): a request nobody has answered waits on the person, as homepool's does.
+w = at({ state: 'working', secrets: [{ name: 'GITHUB_TOKEN', entryId: 's1' }, { name: 'NPM_TOKEN', entryId: '' }] });
+ok(w && w.kind === 'secret' && w.words === 'Waiting for you: the secret GITHUB_TOKEN' && w.code === 'GITHUB_TOKEN' && w.target.entryId === 's1' && w.more === 1, 'secret: "Waiting for you: the secret GITHUB_TOKEN", the call that asked as target', JSON.stringify(w));
+ok(at({ state: 'working', secrets: [] }) === null, 'secret: answered, it waits on nothing');
+{
+  const ui = read('src', 'claude-ui.js'), wa = read('src', 'webapp.js');
+  ok(/secrets: secretWaitsOf\(s\)/.test(ui) && /setSecretWaits, secretWaitsChanged/.test(ui), 'secret: the chat manager asks the server for them');
+  ok(/claudeUi\.setSecretWaits\(\(id\) => /.test(wa) && /claudeUi\.secretWaitsChanged\(id\)/.test(wa), 'secret: the server tells the chat when one comes or is answered');
+}
+
 // pc
 w = at({ pcWaiting: { pc: 'worker:studio' } });
 ok(w.kind === 'pc' && w.words === 'Waiting for you on your PC' && w.target.pc === 'worker:studio', 'pc: "Waiting for you on your PC"');
@@ -90,7 +100,7 @@ w = W.waitingOf({
 ok(w.kind === 'permission' && w.more === 6, 'several: a permission first, more counts the other six', JSON.stringify(w));
 w = W.waitingOf({ pending: new Map([['a', question('q', 'Pick one')]]), messages: [{ id: 'h', kind: 'homepool', status: 'pending' }], limitResetsAt: resetsAt }, { now: resetsAt - 1000 });
 ok(w.kind === 'question' && w.more === 2, 'several: then a question, then the rest');
-ok(W.WAITING_KINDS.join() === 'permission,question,factory,plan,homepool,pc,task,limit', 'the order of who must act first');
+ok(W.WAITING_KINDS.join() === 'permission,question,factory,plan,homepool,secret,pc,task,limit', 'the order of who must act first');
 
 // factory (D4): a factory's Director, whose run waits on the person, in the words of
 // scripts/fixtures/factory-view/waiting-on.json (the view's waiting items as factory-view.js sends them).
@@ -189,7 +199,7 @@ ok(W.waitingKey(null) === '' && W.waitingKey(w) !== W.waitingKey({ ...w, more: 3
   };
   const make = new Function('deps', `
     const { waitingOf, waitingKey, sessions } = deps; const waitingCbs = [];
-    const { Date, setTimeout, clearTimeout } = deps;
+    const { Date, setTimeout, clearTimeout } = deps; const secretWaitsOf = () => [];
     ${fn('waitingView')}
     ${fn('waitingOnOf')}
     ${fn('noteWaiting')}

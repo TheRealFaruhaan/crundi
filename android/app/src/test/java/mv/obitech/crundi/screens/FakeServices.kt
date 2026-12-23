@@ -2,7 +2,7 @@ package mv.obitech.crundi.screens
 
 import mv.obitech.crundi.api.CrundiClient
 import mv.obitech.crundi.api.Transport
-import mv.obitech.crundi.ui.components.DotState
+import mv.obitech.crundi.ui.shell.DotState
 import mv.obitech.crundi.ui.shell.AppServices
 import mv.obitech.crundi.ui.shell.Connection
 import mv.obitech.crundi.ui.shell.FactoryMark

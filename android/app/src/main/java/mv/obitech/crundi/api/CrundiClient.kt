@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.runningFold
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
@@ -86,6 +87,8 @@ class CrundiClient(val transport: Transport, scope: CoroutineScope = CoroutineSc
     val homepool = HomepoolApi(rpc)
     /** The owner's worker PCs (capability "workers"): Settings > Workers. Owner only. */
     val workers = WorkersApi(rpc)
+    /** Pairing another phone, and the push key and relay (Settings > Phone app). Owner only. */
+    val phone = PhoneApi(rpc, transport.baseUrl)
     /** A project's own icon (capability "project-icon-own"): upload, replace, remove. Owner only. */
     val projectIcons = ProjectIconApi(rpc)
 
@@ -126,6 +129,14 @@ class CrundiClient(val transport: Transport, scope: CoroutineScope = CoroutineSc
 
     /** Something about the workers changed (the UI websocket's `workers` push, or the same event on the event stream). */
     fun workerChanges(): Flow<Unit> = merge(workerChanges(socket), events.changes("workers").map { })
+
+    /**
+     * A PC's storage changed (a report came, a cleanup moved on): its id and the whole status. From the UI
+     * websocket and the event stream both; the same status may come twice, and the screen keeps it once.
+     */
+    fun workerStorage(): Flow<Pair<String, mv.obitech.crundi.api.model.WorkerStorage>> =
+        merge(workerStorage(socket), events.changes("worker-storage").map { it.data })
+            .mapNotNull { m -> workerStorageOf(m) }
 
     /** Live server log lines. */
     fun serverLogs(): Flow<ServerLog> = serverLogs(socket)

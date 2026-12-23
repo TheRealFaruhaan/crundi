@@ -335,3 +335,97 @@ Files
 - Web only: PDFs; the floating windows (drag, resize, snap to sides and corners, expand, Tile, Grid, Cascade, the same file comes to the front, Esc closes the front one). Under 641 wide one window, full screen.
 - Files opened from a path in a chat, by Cru, and "Open the folder" after a pull from a PC (`#pc-open` from the compact page).
 - The compact chat page has no Git or Files tab. A path in its chat opens there: a picture, text, or why it cannot be shown, with Download.
+
+## The remaining tabs, Settings and the kid card (phase 7c)
+
+23 Dec, read from today's code on both clients for `docs/build/redesign-7c.md`. The tables there are this list, by screen, with what each client has, lacks and gains: Settings, the PIN and PC lock, the kid card (section 2), Notes, Mindmap, Media, the Widgets tab, Schedule, Services, Docker, Homepool, Workers, Browsers, Secrets, Info, Usage, Inbox and approvals (section 3), and the screens around the tabs: sign-in, restore, add project, import, notices, downloads, What's new, phone pairing, the lock screen, the browser drawer, Bring changes back (section 4). Each stays.
+
+## Phase 7c: Workers
+
+Read from the code of 23 Dec (`app/vendor/crundi-workers.js` before 7c, the Workers lines of `src/webapp-html.js`, Android's `ui/operations/Workers.kt`). Each one is kept in the rebuilt tab and drawn as `docs/design-system.md`, Patterns, Workers says. "Android only" were client differences: the web has them now.
+
+The list and adding a PC
+
+- Every PC with its dot and its state in words (online, paused, running a job, offline with when it was last seen, never connected, revoked), what it is, and its labels in its details; "4 PCs", "2 online" in the bar.
+- Add a PC: the PC client's Settings, Use this PC as a worker (no code); a code that works once, the `crundi-worker join` command with Copy, when it ends and "This code has expired." with a new one, the `install-service` hint for a Linux server. The ticking countdown became "until 17:08" (nothing redraws a still screen).
+- Android only: the join codes still waiting, each with Copy.
+- "This server does not support workers yet", "No connection to the server right now", "Connecting…", "Loading…", and Retry.
+
+A PC
+
+- The head: name, state, connected since, version and how it updates (the old "Updates" figure), Rename (a form; "Renamed").
+- The figures: Runs as (Tray app, Headless, Crundi PC client), System, CPU, Memory, GPU, Free disk, Work folder, Load. Android only: Power, Claude signed in, Host name, Joined.
+- Labels: the PC's own and yours told apart, Edit (a form; "Labels saved").
+- What it may do: Allow chats, Allow commands, Paused (and paused from the PC itself), Not on battery, Only when I am away with its idle times and the note when the PC cannot tell it is idle. A switch takes effect at once.
+- Jobs: the newest 15 with state, project, branch and commit, files brought back, duration and age; open one for its log and notes; Cancel (Cancelling); "This worker is too old to run commands".
+- Terminal: Open a terminal, New terminal, Close, "When the PC is online", "The shell ended", "Could not open a terminal.", "The terminal component did not load on this page."
+- Tools found, From the PC (its log, warnings and errors marked), History (Show, Refresh, "Nothing yet.").
+- Its key: Revoke its key (asks), Let it join again with the join command and Copy, Remove (asks). Copy says "Copied" or "Could not copy".
+- Live: the `workers` event redraws what changed, keeping scroll, the open job and the terminal.
+
+New in 7c: Storage
+
+- The disk (free of total, with Crundi's share), when it was measured and how long it took, Measure again, a partial scan said plainly.
+- The copies by project: kind, size, cache part, last used, in use or why, holds work (yes, no, may), not on the server's record; the worker's own files.
+- Free space (finished chats' copies, optionally only those unused for N days), clear caches (one, chosen, all), remove one or several copies, remove its own files; each says what it frees before asking. Work not on the server, or that nobody can vouch for, is removed only by its folder's name.
+- Every refusal in words with what to do (in-use, work, work-unknown, has-chats, not-found, busy); a cleanup's progress per item, then what it freed and what stayed.
+- An offline PC shows its last report with its age and no actions; an older PC app or server says "Not supported by this version" and loses nothing else.
+
+## Phase 7c: Services
+
+Read from the code of 23 Dec (the Services lines of `src/webapp-html.js` before 7c, Android's `Services.kt` and `Forwards.kt`). Each one is kept in the tab rebuilt as `app/vendor/crundi-services.js` and drawn as `docs/design-system.md`, Patterns, Services says.
+
+- Every service of the open project, or of all projects with none open; its state, command, uptime, CPU (of one core) and memory with their last minutes, the pid or the containers it was measured by.
+- Start, Stop, Restart, Delete (asks first; a collaborator only on their own), Register (name, command, working folder, stop command, port), the log (last 100 lines).
+- The port, set or cleared (clearing takes the tunnel down); Off, Tunnel, Subdomain, Path, one at a time; a subdomain or a path named in the page, checked, private by default, Public as the forward has it, asked before it is published; the address with its link, "public" and Remove; the tunnel's state in words.
+- Forwards no service shows, owner only: address, port, project (owner may set it), Remove.
+- A collaborator: changes only services they added; a service, a tunnel or a public address they ask for waits for the owner.
+- The sidebar's service marks follow the list.
+- New in 7c on the web: All projects with one open; "2 of 3 running"; the state followed live (no reload after a press); stderr marked in the log; who added a service; Remove of a forward asks first; Copy on the address, command and folder; a loose forward's Open, Copy and "Warn me if it goes down" (Android had it); "sent to the owner" a notice, not an error; the open page, the typed name and the log kept through a refresh. The collaborator's port now travels with their request (it was dropped) and shows in the owner's approval.
+- Round 3 (23 Dec): a subdomain or a path is named in the shared add-forward form (`app/vendor/crundi-forward-form.js`, the same in Info and Docker and as Android's), not a card under the row; kept: the name checked, private by default, Public as the forward has it and asked first, the port fixed, the other way taken down.
+
+## Phase 7c: Docker
+
+Read from `app/vendor/crundi-docker.js` before 7c; the same routes are called (`/api/docker/*`, `/api/forwards*`). Kept: containers (start, stop, restart, pause, resume, kill, rename, remove with force and anonymous volumes, CPU and memory, ports, forwards), stacks (up, down, pull, build, their containers), images (pull, remove, untagged), volumes (remove, folder), networks (remove, built in), forwards (add with name, port, how and Public, project, warn me if it goes down, open, copy, remove, remove orphaned), System (engine, contents, warnings, disk use, every clean), a container's Overview, Logs (follow, colours, filter, copy), Stats, Shell (xterm), Inspect, a job's output, the filter per view, the live events, an older server's missing routes said. New: the counts line, the view's count in the bar, the fold of a stack kept, forwards grouped by what is behind them, the right-click menu, Copy on ids and folders, the job drawer that blocks nothing, asks before every removal and clean, no native select, confirm or prompt.
+Round 3 (23 Dec): Add a forward is the shared add-forward form (name, port, address, project, Public asked first, and now "Warn me if it goes down" at once); the groups' dots as Android's (Nothing behind it `--warn`, Container stopped `--bad`).
+
+## Phase 7c: Homepool
+
+Kept (✓):
+- Networks: Server, the standalone homepool bridge (its switch, nodes up, its error), own networks (add, rename, remove), nodes not in a network.
+- Nodes: add (name, network), state (connected, paused with why, offline with last seen, switched off), platform, Wi-Fi or mobile, public address, up since, open streams, slots, data today; switch on and off; rename; move to another network (or none); new key; remove.
+- A node's mobile data of its cap (a meter, `--bad` past the cap).
+- A node's setup shown once: QR, code, Docker line, Copy; the note when the server has no public address.
+- This device as a node (desktop app): share it (choose its network), start and stop (its switch), its state, node and network, address, since when, open now, data since start, slots carried, today's data and connections, which keys used it, its activity log, stop sharing (asks); "This PC runs the server" when local.
+- Keys (Access): for software, a project or a chat; who, networks, on and off, exit state in all three forms (up, using the server, none with why), usage today (data, connections, refused, open), last used, data cap, expiry, fall back to the server, port block and who may use it.
+- How to use a key: login, SOCKS5, HTTP proxy, status, from a container, the port block lines for docker compose, each with Copy; what a chat's or project's key is for.
+- Give access and change access; kind fixed once made; new secret (software only, asks, shown once); revoke (asks).
+- An exact expiry (now the shared date and time picker).
+- Requests: from which chat (its title, else its id) and project, when, the reason, networks; Approve, Change and approve, Refuse; where and when each was answered (in the chat, here, in Things waiting on you).
+- Activity: the change log with names of nodes, keys and networks.
+- The summary: nodes up, keys in use, data today, waiting for you.
+- An older server without homepool says so.
+
+Gained (◆):
+- Opens on Requests whenever one waits; Requests is first in the segment, with its count, only while some wait.
+- Slots shown on every key row and in its page, and the slots in use (which node carries which slot).
+- Quick expiries: 1 day, 7 days, 30 days, Never, beside the exact one.
+- Share the setup: Copy the setup (a node's code and Docker line, or a key's login and lines) in one press.
+- A key's own page (Back on the phone and in the browser).
+- Refuse asks first; leaving the access page with changes asks first.
+- Row menus by right-click or hold.
+- No redraw while still: a same poll answer writes nothing; clock times instead of "ago".
+- Round 3 (23 Dec): every node shows its data today at the right; a chat's or a project's key has What it is for first and How to use it folded (open for software), every line of it kept.
+
+## Phase 7c, round 3: Info, Notes, Mindmap, Secrets, the compact chat page
+
+23 Dec. Kept, with what each gained:
+- Info: forwards (Open, Copy, Warn me, Project, Remove) now grouped by what is behind them, as Android (Nothing behind it, Container stopped, Running container, Another program, each with its help), the address and the container as tags; Add a forward (the shared form; Info had none). A new passcode's Copy everything has the projects and Access ends. The CPU line grey, `--warn` past 60, `--bad` past 85; the core bars grey.
+- Notes: the trash shows when each page was trashed, newest first.
+- Mindmap: on the phone the bar starts with "Mindmap"; from 1000 wide "N ideas hidden" with Show all sits in the bar; a note's bullets `--t3`; a dragged idea stays lifted through the map's redraws (it lost the look when a gap opened). Drag to nest, reorder, make top level and drop on a chat, all kept, now in `scripts/test-tabs-ui.mjs` with real mouse input.
+- Secrets: the Waiting for you head has the warn dot.
+- The compact chat page: a widget Check's picture opens the shared media viewer (`CrundiMedia.view`), its script fetched the first time a picture is opened.
+
+## Phase 7c: Bring changes back
+
+Read from `app/vendor/crundi-pc-pull.js` before 7c. All kept, on the main page and the compact chat page, drawn on the design system's dialog: the look first (commits, each file or folder with its size, new or removed, cache and large marked, ticks, caches unticked, the totals of what comes and what stays, where it goes), an older PC app's Bring everything back, nothing to bring, the bar with how much of how much and the file count, Hide and Cancel, putting it in place without Cancel, the end with Open the folder and what stayed, cancelled, failed with Try again, a dropped request asked about (never called a failure), a server restart said in words, the toast at the end when shut, Esc, the scrim, Tab kept inside, the keyboard back where it was. New: a size not known shows the shared spinner, not an endless sliding bar; the bar's share in figures beside it.

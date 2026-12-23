@@ -47,6 +47,8 @@ fun DsScreenBar(
     crumbs: @Composable RowScope.() -> Unit,
     meta: (@Composable RowScope.() -> Unit)? = null,
     actions: (@Composable RowScope.() -> Unit)? = null,
+    /** 16; 4 before a Back button (DsPageBar). */
+    padStart: androidx.compose.ui.unit.Dp = DsPlanningDimens.BarPadStart,
 ) {
     Row(
         modifier
@@ -56,7 +58,7 @@ fun DsScreenBar(
                 val h = DsDimens.Hairline.toPx()
                 drawLine(DsColors.Line, Offset(0f, size.height - h / 2), Offset(size.width, size.height - h / 2), h)
             }
-            .padding(start = DsPlanningDimens.BarPadStart, end = DsPlanningDimens.BarPadEnd),
+            .padding(start = padStart, end = DsPlanningDimens.BarPadEnd),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(DsPlanningDimens.BarGap),
     ) {

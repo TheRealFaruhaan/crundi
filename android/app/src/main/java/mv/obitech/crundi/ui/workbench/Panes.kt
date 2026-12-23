@@ -33,6 +33,10 @@ enum class PaneKind(val key: String, val label: String, val icon: String, val un
         fun byKey(k: String) = entries.firstOrNull { it.key == k }
         /** The panels a person can add (the add menu and the empty slot), in the web's order. */
         val addable = listOf(Terminal, Files, Git, Kanban, Notes, MindMap, Media, Browser, Factory, Panel)
+        /** Not a collaborator's (the web's COLLAB_HIDDEN_WB): factories and notes are the owner's; the server refuses them. */
+        val collabHidden = setOf(Factory, Notes)
+        /** What [addable] offers this person: a collaborator has no Factory and no Notes (a Widget stays, as on the web). */
+        fun addable(collaborator: Boolean): List<PaneKind> = if (collaborator) addable.filter { it !in collabHidden } else addable
     }
 }
 

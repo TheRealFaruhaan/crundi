@@ -80,8 +80,9 @@ fun fileNameError(name: String): String? = when {
 
 /** Node's own words for the refusals of a disk, as a person would say them. */
 fun plainError(words: String, path: String): String = when {
-    words.startsWith("EACCES") || words.startsWith("EPERM") -> "Permission denied: " + normPath(path)
-    words.startsWith("ENOENT") -> "It is not there: " + normPath(path)
+    // No colon and no path when the path is not known (a project's own folder, a first load), as the web's.
+    words.startsWith("EACCES") || words.startsWith("EPERM") -> "Permission denied" + normPath(path).let { if (it.isEmpty()) "" else ": $it" }
+    words.startsWith("ENOENT") -> "It is not there" + normPath(path).let { if (it.isEmpty()) "" else ": $it" }
     else -> words
 }
 

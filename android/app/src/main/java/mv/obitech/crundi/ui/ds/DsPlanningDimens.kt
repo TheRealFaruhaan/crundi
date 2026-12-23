@@ -131,6 +131,9 @@ object DsPlanningDimens {
     val TagPadH = DsDimens.S1
     val TagShape = RoundedCornerShape(4.dp)
     val TagText = 11.sp
+    /** A tag's icon (DsTag's icon) and the room after it: 12 and 3, as the web's .mm-tag. */
+    val TagIcon = 12.dp
+    val TagIconGap = 3.dp
 
     // ds-mline: 6 high, radius 3, --bg3; a 2 wide --t1 mark 3 above and below; --seg 2 apart.
     val MlineH = 6.dp
@@ -175,7 +178,8 @@ object DsPlanningDimens {
     val FieldChev = 12.dp
     val FieldLabelGap = DsDimens.S2
     val FieldLabel = 12.sp
-    val AreaShape = DsDimens.ShapeCard
+    /** A text area's corners: a field's 8, as the fields beside it (UAT 7c, part 1 line 4). */
+    val AreaShape = DsDimens.ShapeField
     val AreaPad = DsDimens.S3
     val AreaPadPanelV = DsDimens.S2
     val AreaPadPanelH = DsDimens.S3

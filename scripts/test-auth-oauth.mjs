@@ -261,8 +261,8 @@ const googleOk = (state) => {
   check('the phone app cannot sign in this way (it pairs)', ['/api/auth/oauth/start', '/api/auth/oauth/exchange', '/api/auth/oauth/poll'].every((p) => cv.isUnpairedSignIn(appReq, p)));
 
   const html = readFileSync(join(root, 'src', 'webapp-html.js'), 'utf8');
-  check('the login page has a Google and a GitHub button', html.includes('id="oauth-btn-google"') && html.includes('id="oauth-btn-github"'));
-  check('buttons show only for methods that are on', /filter\(\(k\) => methods\[k\] === true\)/.test(html));
+  const signin = readFileSync(join(root, 'app', 'vendor', 'crundi-signin.js'), 'utf8');
+  check('buttons show only for methods that are on, Google and GitHub', /\['google', 'github'\]\.filter\(function \(k\) \{ return m\[k\] === true; \}\)/.test(signin) && signin.includes("id: 'oauth-btn-' + k"));
   check('the page swaps the handoff code before checking auth', /await consumeOAuthHandoff\(\)/.test(html));
 }
 

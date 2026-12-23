@@ -17,7 +17,8 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { COLLABORATOR_MCP_TOOLS } from './access-policy.js';
 import { IMAGE_TOOLS, listedTools, prepareToolArgs } from './mcp-tools.js';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, realpathSync } from 'node:fs';
+import { relative, isAbsolute, sep } from 'node:path';
 import http from 'node:http';
 import { createRequire } from 'module';
 
@@ -85,7 +86,13 @@ async function handleToolCall(name, args) {
 function runSyntaxCheck(files) {
   const { execFileSync } = require('child_process');
   const results = [];
+  // This runs beside the chat, outside its sandbox: a collaborator's Claude checks files of its own folder only. What
+  // a checker says of any other would tell of it, a line of its text included.
+  let own = null;
+  if (TOOL_SCOPE === 'collaborator') { try { own = realpathSync(process.cwd()); } catch { own = process.cwd(); } }
+  const isOwn = (file) => { try { const r = relative(own, realpathSync(file)); return !!r && r !== '..' && !r.startsWith('..' + sep) && !isAbsolute(r); } catch { return false; } };
   for (const file of files) {
+    if (own !== null && !isOwn(file)) { results.push(`[FAIL] ${file}\nFile not found`); continue; }
     if (!existsSync(file)) { results.push(`[FAIL] ${file}\nFile not found`); continue; }
     const ext = file.substring(file.lastIndexOf('.')).toLowerCase();
     let cmd, cmdArgs;

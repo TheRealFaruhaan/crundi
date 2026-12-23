@@ -63,7 +63,7 @@ const rootCss = /:root\s*\{[^}]*\}/.exec(main)[0];
 const icons = iconPathsFromPage(main);
 const html = getChatPageHtml({ version: '1.20.0-dev.1', rootCss, icons, tag: (f) => 'tag-' + f });
 ok(html.startsWith('<!DOCTYPE html>') && html.includes('data-version="1.20.0-dev.1"'), 'the page says which server version built it');
-ok(html.includes('--bg-primary: #0a0a0f') && html.includes('--accent: #6366f1'), 'it carries the main page\'s palette, taken from the main page');
+ok(html.includes('--bg0: #0e0f11') && html.includes('--accent: #8b8ef5') && !html.includes('--bg-primary'), 'it carries the main page\'s palette, taken from the main page');
 const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
 ok(scripts.length === 14 && scripts.every((m) => /\bsrc="\/vendor\/[a-z-]+\.js\?v=tag-[a-z-]+\.js"/.test(m[1]) && m[2] === ''), 'every script is a file, with a version on its address; none is written into the page');
 ok(html.indexOf('claude-chat.js') < html.indexOf('crundi-chat-page.js'), 'the chat component loads before the page that hosts it');
@@ -118,8 +118,9 @@ ok(html.includes('id="cp-secrets"') && html.includes('data-do="secrets"'), 'a Se
 
 // ─── Its script ───
 const js = readFileSync(join(root, 'app', 'vendor', 'crundi-chat-page.js'), 'utf8').replace(/\r\n/g, '\n');
-ok(/addEventListener\('chat-secrets'/.test(js) && /CS\.allowRow\(askAllow\)/.test(js) && /body\.allowForChat = allow/.test(js) && /CS\.open\(sid, \{ trigger: \$\('cp-secrets'\) \}\)/.test(js), 'the page hears this chat\'s grants, offers "Allow for this chat" on the PIN prompt, and opens the dialog');
-ok(/function canAllow\(r\) \{ return !!\(CS && CS\.isSupported\(\)/.test(js) && /CS\.supported\(\)\.then/.test(js), 'only when the server offers it');
+const secretsJs = readFileSync(join(root, 'app', 'vendor', 'crundi-chat-secrets.js'), 'utf8').replace(/\r\n/g, '\n');   // the request card it shares with the workbench
+ok(/addEventListener\('chat-secrets'/.test(js) && /CS\.requests\(\$\('cp-ask'\)/.test(js) && /allowForChat: forChat/.test(secretsJs) && /CS\.open\(sid, \{ trigger: \$\('cp-secrets'\) \}\)/.test(js), 'the page hears this chat\'s grants, offers "Allow for this chat" on the PIN prompt, and opens the dialog');
+ok(/canAllow: function \(r\) \{ return CS\.isSupported\(\)/.test(js) && /CS\.supported\(\)\.then/.test(js), 'only when the server offers it');
 ok(js.includes("window.CrundiChat.mount($('cp-chat')") && js.includes("type: 'presence'"), 'the script mounts the same chat component the workbench uses, and reports presence');
 ok(js.includes("opts.headers['X-Crundi-Web'] = VERSION") && js.includes('res.status === 426'), 'it sends its version and handles being refused for it');
 ok(/'crundi_token'/.test(js) && /'crundi_refresh'/.test(js), 'it uses the main page\'s sign-in, so a signed-in browser is signed in here');
@@ -145,12 +146,11 @@ ok(/if \(ROW_WORDS\[act\] && armed !== act\) \{[\s\S]{0,160}arm\(act\);/.test(js
 ok(js.includes("showRow('away', inBubble)") && js.includes("showRow('secrets', csOk && folded($('cp-secrets')))"), 'Put the bubble away only in the app\'s bubble; Secrets a row only where its header button is folded away');
 ok(js.includes("if (act === 'away') bridge('close');"), 'Put the bubble away puts the bubble away, even with a file shown (Back puts the file away first)');
 ok(js.includes("showRow('textsize', folded($('cp-font')))") && html.includes('id="cp-font-sheet"') && /id="cp-font-sheet"[\s\S]*data-font="-1"[\s\S]*data-font="1"[\s\S]*data-font="0"/.test(html) && js.includes("rowValue('textsize', px + ' px')"), 'Text size is a row where its header button is folded away (the phone), with the size, opening A−, A+ and Reset as a sheet');
-ok(js.includes("showRow('park', !meta.collaborator && !meta.factoryManager && running && parkOk)") && js.includes("'/api/panes/' + encodeURIComponent(sid) + '/park'") && /r\.status === 404 \|\| r\.status === 405\) \{ parkOk = false;/.test(js) && js.includes("goneFromHere('Put away', 'This chat is put away. Resume it from Crundi.')"), 'Put away (park) is offered to the owner for a running chat, says when the server lacks it, and leaves the page as Close does');
+ok(js.includes("showRow('park', !meta.collaborator && !meta.factoryManager && running && parkOk)") && js.includes("'/api/panes/' + encodeURIComponent(sid) + '/park'") && /r\.status === 404 \|\| r\.status === 405\) \{ parkOk = false;/.test(js) && /if \(leftElsewhere\(\)\) return;[^]{0,200}ownPark = false;\s*afterExit\(function \(\) \{ note\('Put away', 'This chat is put away\. Resume it from Crundi\.'/.test(js), 'Put away (park) is offered to the owner for a running chat, says when the server lacks it, and shows the parked card at once; the words alone only where the server has no card (ruling 27)');
 ok(js.includes("r.classList.toggle('is-armed', on);"), 'a row armed for its second press takes the shared is-armed look');
 ok(/var words = on \? \(inSheet \? 'Tap ' : 'Click '\) \+ ARMED_WORDS\[act\] : ROW_WORDS\[act\];/.test(js), 'the second press says "Tap again" in the sheet and "Click again" in the menu');
-ok(js.includes("pinBox.className = 'ds-field'") && js.includes("pin.className = 'ds-field__input cp-pin'") && js.includes("field.className = 'ds-field cp-rename'") && js.includes("el('textarea', 'ds-composer__text', null, comp)"), 'the PIN, rename and question boxes are the shared field and composer, with the system\'s focus ring');
+ok(secretsJs.includes('field = DS.field(') && js.includes("field.className = 'ds-field cp-rename'") && js.includes("el('textarea', 'ds-composer__text', null, comp)"), 'the PIN, rename and question boxes are the shared field and composer, with the system\'s focus ring');
 ok(/\{ act: 'textsize', icon: \['type', 'file-text'\]/.test(readFileSync(join(root, 'src', 'chat-page.js'), 'utf8').replace(/\r\n/g, '\n')) && getChatPageHtml({ version: 'v', rootCss: '', icons: { type: '<path d="TYPE"/>', 'file-text': '<path d="DOC"/>' }, tag: () => 't' }).includes('data-do="textsize" hidden><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="TYPE"/>'), 'the Text size row draws the type icon ("T") once the set has it, the document icon until then');
-ok(html.includes('class="cp-ask-head ds-t-label"') || js.includes("add('cp-ask-head ds-t-label'"), 'the secret card\'s head is the system\'s label text');
 ok(/@media not all and \(max-width:640px\)\{#cp-aside\{left:0;right:0;margin-inline:auto;/.test(html) && !/#cp-aside\{[^}]*transform/.test(html), 'Ask on the side is centred without a transform, so the sheet rises straight up');
 ok(js.includes('DS.openSheet(listOpen)') && js.includes("DS.openMenu($('cp-more'), listOpen, { align: 'end' })"), 'the list opens through the shared components');
 ok(js.includes("'crundi_term_font'") && js.includes("style.setProperty('--cc-fs'"), 'Text size shares the workbench\'s per-chat size');
@@ -163,12 +163,20 @@ const widgets = readFileSync(join(root, 'app', 'vendor', 'crundi-widgets.js'), '
 ok(widgets.includes('function toolMedia(sessionId, entry)') && widgets.includes('toolMedia: toolMedia'), 'pictures, files and frames Claude shows are parsed in one shared place');
 ok(main.includes('return window.CrundiWidgets.toolMedia(t.id, entry);') && !main.includes('const EMBED = /^[0-9a-f]{16}[.]embed$/'), 'the workbench uses it, and keeps no copy of its own');
 ok(html.includes('/vendor/crundi-widgets.js') && js.includes('toolExtra: toolExtra') && js.includes('W.toolMedia(sid, entry)'), 'the compact chat loads it and draws them too: a file offered there used to be invisible');
+ok(/function showParked\(\) \{\n    setUpWidgets\(\);/.test(js) && js.split('CrundiWidgets.configure(').length === 2, 'a parked chat has them too: the pictures and sounds in Peek have a way to be fetched and played');
+ok(html.includes('<template id="cp-robot">') && /note\('Update required', \[[\s\S]{0,900}, true\);/.test(js), '"Update required" has the robot over it');
 ok(widgets.includes("cfg.fileIcon(it.filename || 'file') : IC.file") && /file: svg\(/.test(widgets), 'a file offered in the compact chat is drawn as a file, not as the panels icon');
 ok(!/handleEvent\(d\);\s*dock\(\)/.test(js), 'a panel event is not docked from stale data before the fresh list arrives');
 ok(js.includes('openPath: openPath') && js.includes("'/api/files/resolve?project='") && js.includes('window.CrundiFiles.open(alias, d.file, line ? { line: Number(line[1]) } : {})') && !html.includes('cp-file'), 'a file path in the compact chat opens in the workbench\'s own file window, at its line (F170)');
 ok(/data-codemirror="\/vendor\/codemirror\.js\?v=tag-codemirror\.js" data-files="\/vendor\/crundi-files\.js\?v=tag-crundi-files\.js"/.test(html) && !names14(html).some((n) => /codemirror|crundi-files/.test(n)), 'the editor and the file window are fetched with the first file, not with the page');
 function names14(h) { return [...h.matchAll(/<script src="\/vendor\/([a-z-]+\.js)/g)].map((m) => m[1]); }
 ok(getChatPageHtml({ version: '1', rootCss: '', dsCss: '.ds-x{}', tag: () => 't' }).includes('.fw--full') && !html.includes('.fw--full'), 'the file window\'s styles come with the design system\'s');
+// A widget Check's picture opens in the shared media viewer (CrundiMedia.view), not the old zoom: its script is fetched
+// the first time a picture is opened (a stand-in CrundiMedia until then), its rules come with the design system's.
+ok(/data-media="\/vendor\/crundi-media\.js\?v=tag-crundi-media\.js"/.test(html) && !names14(html).includes('crundi-media.js')
+  && getChatPageHtml({ version: '1', rootCss: '', dsCss: '.ds-x{}', tag: () => 't' }).includes('.md-v')
+  && /if \(!window\.CrundiMedia && document\.body\.dataset\.media\)/.test(js) && /mediaHere\(\)\.then\(function \(\) \{\s*if \(window\.CrundiMedia && window\.CrundiMedia !== lazyMedia\) window\.CrundiMedia\.view\(list, index, o\);/.test(js),
+  'a widget Check\'s picture opens in CrundiMedia.view on the compact chat page too, its script fetched the first time it is needed');
 ok(/window\.addEventListener\('popstate'/.test(js) && /if \(fileBack\(\)\) return;/.test(js), 'Back, the page\'s and the browser\'s, closes the file before it leaves the chat (F171)');
 ok(server.includes("path === '/api/files/resolve'") && server.includes("replace(/^[/\\\\]+/, '')"), 'the server says where a path is, trying it from the project when it is not on the disk as written');
 ok(js.includes('return r === undefined ? true : r'), 'a call the app answered with nothing still counts as done, so the page does not do it again');
@@ -186,9 +194,9 @@ ok(main.includes('appBridge().seen(String(id))') && /shown \/ Math\.min\(r\.heig
 ok(js.includes("bridge('seen', sid)"), 'and so does the compact chat');
 
 // A secret Claude asks for can be answered from the compact chat.
-ok(html.includes('id="cp-ask"') && js.includes("apiFetch('/api/secrets')") && js.includes("action: 'approve', reqId: r.id, pin: v") && js.includes("action: 'deny', reqId: r.id"), 'the compact chat shows a secret request and can approve it with the PIN, or deny it');
+ok(html.includes('id="cp-ask"') && js.includes("apiFetch('/api/secrets')") && secretsJs.includes("action: 'approve', reqId: r.id, pin: v") && secretsJs.includes("action: 'deny', reqId: r.id"), 'the compact chat shows a secret request and can approve it with the PIN, or deny it');
 ok(js.includes("r.sessionId ? r.sessionId === sid : (!r.project || r.project === meta.project)"), 'it shows the requests of its own chat, and ones no chat is named for');
-ok(/if \(sig === askShown\) return;/.test(js), 'and does not rebuild the card under someone typing a PIN');
+ok(/cards\[r\.id\] \|\| \(cards\[r\.id\] = make\(r\)\)/.test(secretsJs), 'and does not rebuild the card under someone typing a PIN');
 
 // The rest of what the workbench gives a chat.
 ok(js.includes('W.shotsNode(meta.project, id)') && js.includes('W.inlineNode(meta.project, id)') && js.includes('window.CrundiWidgets.setProject(meta.project'), 'panels Claude places in the chat are drawn in the compact chat too');
@@ -336,7 +344,7 @@ ok(/#cp-sub\{[^}]*font-size:12px;line-height:1\.5;color:var\(--t2\)/.test(html),
   ok(/host\.classList\.add\('ds-pk-host'\)/.test(js) && /\$\('cp-chat'\)\.classList\.add\('ds-pk-log'\)/.test(js) && page.includes('<div id="cp-pk" hidden></div>'), 'the body is the card\'s host and the chat its transcript at 45% (the design system\'s classes)');
   ok(/'\/api\/panes\/' \+ encodeURIComponent\(sid\) \+ '\/resume', \{ method: 'POST'.{0,80}body: JSON\.stringify\(\{ mode: mode \}\)/.test(js), 'Resume, Compact and resume and New session post /api/panes/<id>/resume with their mode');
   ok(/if \(id && id !== sid\) \{ location\.replace\('\/chat\/' \+ encodeURIComponent\(id\)/.test(js), 'a resume under another id opens that chat\'s page (D8); the same id comes back live in place');
-  ok(/function afterExit\(\) \{\s*if \(ownPark \|\| pk \|\| exitLoading\) return;/.test(js) && /if \(ev\.type === 'exit'\) \{[^}]*afterExit\(\); \}/.test(js) && /function parkChat\(\) \{\s*ownPark = true;/.test(js), 'a chat put away elsewhere (or parked for idleness) shows the card in place; this page\'s own Put away keeps today\'s behaviour');
+  ok(/function afterExit\(none\) \{\s*if \(ownPark \|\| pk \|\| exitLoading\) return;/.test(js) && /if \(ev\.type === 'exit'\) \{[^}]*afterExit\(\); \}/.test(js) && /function parkChat\(\) \{\s*ownPark = true;/.test(js), 'a chat put away elsewhere (or parked for idleness) shows the card in place; while this page\'s own Put away is under way it waits for the server\'s answer');
   ok(/if \(t\.kind !== 'parked'\) \{ goLive\(sid\); return; \}/.test(js), 'resumed from another page: back to the live chat in place');
   ok(/var changes = init && init\.method && String\(init\.method\)\.toUpperCase\(\) !== 'GET';/.test(js) && /return pkResume\('resume'\)\.then/.test(js), 'peeking: anything that changes the chat resumes it first, then goes');
   ok(/'\/api\/panes\/' \+ encodeURIComponent\(sid\) \+ '\/discard'/.test(js), 'Close on a parked chat closes it for good');

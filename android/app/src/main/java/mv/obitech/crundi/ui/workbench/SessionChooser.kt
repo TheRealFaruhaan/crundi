@@ -15,7 +15,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import mv.obitech.crundi.ui.ds.DsButtonFlow
@@ -235,7 +234,7 @@ private fun LongStep(s: ResumableSession, onResume: (ResumableSession, String) -
             "Back to the list", onBack, Modifier.offset(x = -dsGhostLead()), variant = DsButtonVariant.Ghost, small = true, icon = "arrow-left",
             hint = "Back to the list",
         )
-        Row(Modifier.padding(top = DsDimens.S2), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(top = DsDimens.S2), horizontalArrangement = Arrangement.spacedBy(DsDimens.S15), verticalAlignment = Alignment.CenterVertically) {
             if (!s.icon?.name.isNullOrEmpty()) DsChatIcon(s.icon, size = DsDimens.ChatIconSm, tint = DsColors.T1)
             Text(chooserTitle(s), style = DsType.Label)
         }

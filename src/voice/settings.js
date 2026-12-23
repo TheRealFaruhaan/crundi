@@ -259,7 +259,7 @@ export function setKidPinHash(hash) {
 /** Kid mode on (needs a PIN) or off (the caller checked the PIN). */
 export function setKidOn(on, by = '') {
   const s = load();
-  if (on && !s.kidMode.pinHash) return { ok: false, error: 'Set a kid-mode PIN first (Settings, Voice assistant, Kid mode)' };
+  if (on && !s.kidMode.pinHash) return { ok: false, error: 'Set your PIN first (Settings, PIN and PC lock)' };
   s.kidMode = { ...s.kidMode, on: !!on, since: on ? (s.kidMode.on ? s.kidMode.since : Date.now()) : 0, by: on ? String(by || '') : '' };
   save();
   return { ok: true };

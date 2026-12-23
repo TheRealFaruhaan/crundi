@@ -29,8 +29,8 @@ class UpdateFailureTest {
         val f = CrundiClient(t).system.update().update.failure!!
         assertEquals("Version 1.21.8-dev.12 is installed, but Crundi could not restart itself. Restart it to finish the update.", f.reason)
         // The screen shows the reason alone; a sentence of the app's own in front of it would contradict this one.
-        val screen = java.io.File("src/main/java/mv/obitech/crundi/ui/operations/Settings.kt").readText()
-        assertTrue("the Server page shows the server's sentence as it is", screen.contains("Text(f.reason,"))
+        val screen = java.io.File("src/main/java/mv/obitech/crundi/ui/operations/SettingsServer.kt").readText()
+        assertTrue("the Updates page shows the server's sentence as it is", screen.contains("DsAlertLine(DsAlertTone.Bad, failed)"))
         assertFalse("and adds no \"was not installed\" of its own", screen.contains("was not installed"))
     }
 

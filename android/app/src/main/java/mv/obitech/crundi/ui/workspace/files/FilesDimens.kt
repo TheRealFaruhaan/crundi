@@ -52,6 +52,7 @@ object FilesDimens {
     val EmptyIcon = 20.dp
 
     // The code: mono 12 on lines of 20, 8 over it and 24 under.
+    val CodeText = 12.sp
     val CodeLine = 20.sp
     val CodeTop = 8.dp
     val CodeBottom = 24.dp
@@ -74,7 +75,7 @@ object FilesDimens {
     val HeadName = DsType.Label.copy(fontSize = 14.sp, lineHeight = 18.9.sp)
     val HeadSub = DsType.Meta.copy(lineHeight = 16.2.sp)
     val Code: TextStyle = DsType.Control.merge(DsType.Figures).copy(
-        fontSize = 12.sp, lineHeight = CodeLine, color = DsColors.T1,
+        fontSize = CodeText, lineHeight = CodeLine, color = DsColors.T1,
         lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None), letterSpacing = 0.em,
     )
 }

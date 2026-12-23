@@ -387,7 +387,6 @@
 .fac-grp { display: flex; flex-direction: column; gap: var(--s-3); }
 .fac-grp:empty { display: none; }
 .fac-grp > .ds-sect { margin-bottom: 0; }
-.fac-grp > .ds-sect > .ds-sect__tg { padding-left: 0; }
 .fac-row2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s-3); }
 .fac-row2[hidden] { display: none; }
 @media (max-width: 640px) { .fac-row2 { grid-template-columns: minmax(0, 1fr); } }

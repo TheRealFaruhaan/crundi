@@ -12,32 +12,20 @@ import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
-import mv.obitech.crundi.ui.components.ButtonKind
-import mv.obitech.crundi.ui.components.CrundiButton
-import mv.obitech.crundi.ui.components.LoadingState
 import mv.obitech.crundi.ui.nav.DeepLinks
 import mv.obitech.crundi.ui.shell.CrundiApp
-import mv.obitech.crundi.ui.shell.CrundiMark
+import mv.obitech.crundi.ui.pair.FrontStart
+import mv.obitech.crundi.ui.pair.NoticeScreen
+import mv.obitech.crundi.ui.pair.TRY_AGAIN
 import mv.obitech.crundi.ui.shell.Host
-import mv.obitech.crundi.ui.theme.CrundiColors
-import mv.obitech.crundi.ui.theme.CrundiType
+import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.theme.CrundiTheme
 
 /**
@@ -73,9 +61,9 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         take(intent)
         setContent {
             CrundiTheme {
-                Box(Modifier.fillMaxSize().background(CrundiColors.BgPrimary).safeDrawingPadding()) {
+                Box(Modifier.fillMaxSize().background(DsColors.Bg0).safeDrawingPadding()) {
                     when (val s = screen) {
-                        is Screen.Connecting -> LoadingState(text = if (s.host.isEmpty()) null else "Connecting to ${s.host}")
+                        is Screen.Connecting -> FrontStart(if (s.host.isEmpty()) null else "Connecting to ${s.host}")
                         is Screen.Notice -> NoticeScreen(s.text, s.action, s.onAction) { startActivity(Intent(this@MainActivity, PairActivity::class.java)) }
                         is Screen.Ready -> androidx.compose.runtime.CompositionLocalProvider(
                             LocalPinKeeper provides pinKeeper,
@@ -190,8 +178,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             val reply = result.getOrNull()
             val verdict = reply?.json?.let { Gate.judge(it, BuildConfig.VERSION_NAME, BuildConfig.MIN_SERVER) }
             when {
-                reply == null -> notice("Could not reach ${s.host}.\n\nCheck that this phone is online and the server is running.", "Try again") { open() }
-                verdict == null -> notice("${s.host} did not answer as a Crundi server.", "Try again") { open() }
+                reply == null -> notice("Could not reach the server\n\nCheck the connection to ${s.host} and try again.", TRY_AGAIN) { open() }
+                verdict == null -> notice("The server did not answer\n\n${s.host} did not answer as a Crundi server.", TRY_AGAIN) { open() }
                 verdict.appTooOld && verdict.serverTooOld -> notice(
                     "This app and this server are each too old for the other.\n\nThe server is ${verdict.serverVersion.ifEmpty { "an unknown version" }} and this app needs ${BuildConfig.MIN_SERVER} or newer. The server in turn needs a newer app${if (verdict.minApp.isNotEmpty()) " (${verdict.minApp} or newer)" else ""}.\n\nUpdate both.",
                     Updater.LABEL,
@@ -202,7 +190,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                 ) { Updater.open(this) }
                 verdict.serverTooOld -> notice(
                     "This server needs updating\n\n${s.host} is version ${verdict.serverVersion.ifEmpty { "unknown" }}. This app needs ${BuildConfig.MIN_SERVER} or newer.\n\nUpdate the server from its own Settings, on a computer. If it is not your server, ask its owner.",
-                    "Try again",
+                    TRY_AGAIN,
                 ) { open() }
                 else -> {
                     // What this server can do, for the API client to read.
@@ -369,19 +357,6 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     companion object {
         private const val REQ_NOTIFY = 4
         const val PREF_BUBBLE_ON_LEAVE = "bubble.onleave"
-    }
-}
-
-/** A plain statement over the whole screen, with at most one thing to do, and a way to another server. */
-@Composable
-private fun NoticeScreen(text: String, action: String?, onAction: (() -> Unit)?, onOtherServer: () -> Unit) {
-    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-        Column(Modifier.widthIn(max = 380.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            CrundiMark(size = 72.dp)
-            Text(text, style = CrundiType.Body, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp, bottom = 12.dp))
-            if (action != null && onAction != null) CrundiButton(action, onAction, kind = ButtonKind.Primary, modifier = Modifier.fillMaxWidth())
-            if (action != null) CrundiButton("Connect to another server", onOtherServer, modifier = Modifier.fillMaxWidth())
-        }
     }
 }
 

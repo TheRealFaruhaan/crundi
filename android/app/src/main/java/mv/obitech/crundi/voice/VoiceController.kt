@@ -89,6 +89,8 @@ class LiveActions(
     val onFrame: (mv.obitech.crundi.api.FrameMessage) -> Unit = {},
     /** Kid mode from the phone: "pause", "resume", "end", "time". */
     val onKid: (String) -> Unit = {},
+    /** What kid Cru asks the parent, where it is answered: Approvals. */
+    val onAsk: () -> Unit = {},
 )
 
 /**
@@ -113,6 +115,8 @@ class VoiceController(
     private val onDismiss: () -> Unit = onFinish,
     /** Stop listening put the mic to sleep and the host stays open (the side-key overlay); null: [onFinish] (the phone's screen waits asleep). */
     private val onAsleep: (() -> Unit)? = null,
+    /** Something of the app was opened from here: the side-key overlay makes way for it. */
+    private val onLeft: () -> Unit = {},
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val machine = VoiceMachine(silenceMs = VoicePrefs.silenceSeconds(ctx) * 1000L)
@@ -847,6 +851,7 @@ class VoiceController(
         onFull = { fullView() },
         onFrame = { frame(it) },
         onKid = { kid(it) },
+        onAsk = { CruAsks.openApprovals(ctx); onLeft() },
     )
 
     /** The panel's X: gone here at once, and for every screen. */

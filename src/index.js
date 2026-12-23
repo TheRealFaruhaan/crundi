@@ -284,8 +284,8 @@ claudeTerminals.apiUrl = localApi;
 claudeTerminals.apiKey = apiKey;
 claudeUi.apiUrl = localApi;
 claudeUi.apiKey = apiKey;
-// Log API key for Electron to pick up (local auth for iframe)
-console.log(`[crundi] API_KEY=${apiKey}`);
+// The API key on stdout, for the PC clients that start this server (local auth). Not through console.log: the log Info shows must not hold it.
+origLog(`[crundi] API_KEY=${apiKey}`);
 
 // Start the task scheduler (fires scheduled agents / commands / service actions).
 try {

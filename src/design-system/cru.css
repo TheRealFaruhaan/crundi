@@ -59,6 +59,9 @@
 .crv-state__dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--crv-a); }
 .crv-state__w { overflow: hidden; text-overflow: ellipsis; }
 .crv-sp { flex: 1 1 auto; min-width: 0; }
+/* The parent's kid mode note (crundi-kid.js): only where Cru covers the page's own card. */
+.crv-kidnote { display: none; flex: none; }
+.crv--phone .crv-kidnote { display: block; }
 .crv-head .ds-ib[hidden], .crv-head .ds-btn[hidden] { display: none; }
 /* Admin mode: the shield in --bad (today's red meaning); a tap shows the tip. */
 .crv-admin { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; width: 28px; height: 28px; border-radius: var(--r-ctl); color: var(--bad); cursor: pointer; }

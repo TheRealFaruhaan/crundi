@@ -16,7 +16,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import mv.obitech.crundi.api.ChatsApi
-import mv.obitech.crundi.api.model.AgentState
 import mv.obitech.crundi.api.model.ChatBypass
 import mv.obitech.crundi.api.model.ChatContext
 import mv.obitech.crundi.api.model.ChatDefaults
@@ -39,10 +38,6 @@ import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.theme.DsDimens
 import mv.obitech.crundi.ui.theme.DsTheme
 import mv.obitech.crundi.ui.theme.DsType
-import mv.obitech.crundi.ui.operations.ChatsGroup
-import mv.obitech.crundi.ui.operations.SettingsChats
-import mv.obitech.crundi.ui.operations.SettingsHome
-import mv.obitech.crundi.ui.operations.SettingsScreen
 import mv.obitech.crundi.ui.workbench.LaunchMode
 import mv.obitech.crundi.ui.workbench.TerminalLauncher
 import org.junit.Test
@@ -213,7 +208,7 @@ class ComposerScreens : ScreenshotTest() {
     @Test @Config(qualifiers = "+w1000dp-h800dp")
     fun sendLaterTablet() = shoot("chat3-sendlater-tablet") { Menu(ComposerMenu.SendLater, phone = false, editing = true) }
 
-    // ─── The launcher (P19) and Settings › Chats (O5) ─────────────────────
+    // ─── The launcher (P19) ─────────────────────
 
     @Test fun launcher() = shoot("chat3-launcher") {
         TerminalLauncher(onPick = {}, last = LaunchMode.Chat, startsIn = "acceptEdits")
@@ -222,29 +217,6 @@ class ComposerScreens : ScreenshotTest() {
     @Test @Config(qualifiers = "+w1000dp-h800dp")
     fun launcherTablet() = shoot("chat3-launcher-tablet") {
         TerminalLauncher(onPick = {}, last = LaunchMode.Terminal, startsIn = "")
-    }
-
-    /** The group alone (it is the last of the page, below a phone's fold), then as an older server shows it. */
-    @Test fun settingsChats() = shoot("chat3-settings-chats") {
-        Column {
-            ChatsGroup(SettingsChats(supported = true, defaults = ChatDefaults("acceptEdits", "400000")), {}, {})
-            ChatsGroup(SettingsChats(supported = true, owner = false, defaults = ChatDefaults()), {}, {})
-            ChatsGroup(SettingsChats(supported = false), {}, {})
-        }
-    }
-
-    /** Loading (no claim yet), then a load that failed: "Could not load it" with Retry. */
-    @Test fun settingsChatsLoading() = shoot("chat3-settings-chats-loading") {
-        Column {
-            ChatsGroup(SettingsChats(supported = true), {}, {})
-            ChatsGroup(SettingsChats(supported = true, failed = true), {}, {})
-            ChatsGroup(SettingsChats(supported = true, missing = true), {}, {})
-        }
-    }
-
-    @Test @Config(qualifiers = "+w1000dp-h800dp")
-    fun settingsChatsTablet() = shoot("chat3-settings-chats-tablet") {
-        SettingsScreen(SettingsHome(host = "dev.example.com", chats = SettingsChats(supported = true, defaults = ChatDefaults("", "auto"))))
     }
 
     /** A picture with the chat fixture's show_image drawn from a real picture (F25). */

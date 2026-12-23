@@ -1,5 +1,14 @@
 package mv.obitech.crundi.ui.chats
 
+import mv.obitech.crundi.ui.ds.DsDialog
+import mv.obitech.crundi.ui.ds.DsDialogPanel
+import mv.obitech.crundi.ui.ds.DsTextField
+import mv.obitech.crundi.ui.ds.DsAskButtons
+import mv.obitech.crundi.ui.ds.dsPhone
+import mv.obitech.crundi.ui.theme.DsDimens
+import mv.obitech.crundi.ui.theme.DsType
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.padding
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -33,15 +42,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import mv.obitech.crundi.api.model.Pane
-import mv.obitech.crundi.ui.components.CrundiTextField
-import mv.obitech.crundi.ui.components.DialogCard
 import mv.obitech.crundi.ui.ds.DsMenuSeparator
 import mv.obitech.crundi.ui.ds.DsContextMeter
 import mv.obitech.crundi.ui.ds.DsStatusDot
 import mv.obitech.crundi.ui.ds.DsSheetInfo
 import mv.obitech.crundi.ui.ds.DsSheetRow
 import mv.obitech.crundi.ui.ds.DsSheetSurface
-import mv.obitech.crundi.ui.theme.CrundiType
 import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.theme.DsTheme
 
@@ -49,16 +55,51 @@ import mv.obitech.crundi.ui.theme.DsTheme
 val MODELS = listOf("" to "Default", "opus" to "Opus", "sonnet" to "Sonnet", "haiku" to "Haiku")
 
 /**
- * The body of the rename dialog (chats and terminals). [onLetClaude]: the
- * title is held (the person typed it, or nobody knows who did), so "Let
- * Claude name it" is offered under the box (TitleBy.kt).
+ * The rename dialog of a chat where it stands: the wide dialog's panel (the name's field 32, as the web's
+ * ds-field--32 in .ds-dlg), and on the phone ([phone]) the form sheet's body, as DsDialog draws it there (F58): the
+ * grab handle, the title, the field 40 high as the buttons are (F56). The chat over its screen is [RenameChatSheet] on
+ * the phone. [onLetClaude]: the title is held (the person typed it, or nobody knows who did), so "Let Claude name it"
+ * is offered under the box (TitleBy.kt).
  */
 @Composable
-fun RenameCard(what: String, value: String, onValue: (String) -> Unit, onSave: () -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier, onLetClaude: (() -> Unit)? = null) {
-    DialogCard("Rename $what", modifier, confirm = "Rename", onConfirm = onSave, onDismiss = onDismiss) {
-        CrundiTextField(value, { onValue(it.take(80)) }, placeholder = "Name", modifier = Modifier.fillMaxWidth())
-        Text("${value.length}/80", style = CrundiType.Meta, modifier = Modifier.align(Alignment.End))
+fun RenameCard(what: String, value: String, onValue: (String) -> Unit, onSave: () -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier, onLetClaude: (() -> Unit)? = null, phone: Boolean = dsPhone()) {
+    DsTheme {
+        if (phone) DsSheetSurface(modifier, title = "Rename $what", form = true, dialog = true) { RenameBody(value, onValue, onSave, onDismiss, "Name", count = true, onLetClaude = onLetClaude) }
+        else DsDialogPanel("Rename $what", onDismiss, modifier, closeButton = false) { RenameBody(value, onValue, onSave, onDismiss, "Name", count = true, onLetClaude = onLetClaude) }
+    }
+}
+
+/**
+ * A chat's rename question on the phone (F58): a form sheet from the bottom over the screen, as every other question
+ * there (DsDialog on the phone: its scrim, Back and a drag down close it).
+ */
+@Composable
+fun RenameChatSheet(value: String, onValue: (String) -> Unit, onSave: () -> Unit, onDismiss: () -> Unit, onLetClaude: (() -> Unit)? = null) {
+    DsTheme {
+        DsDialog(onDismiss, "Rename chat", closeButton = false, phone = true) { RenameBody(value, onValue, onSave, onDismiss, "Name", count = true, onLetClaude = onLetClaude) }
+    }
+}
+
+/** The rename question's inside: the name's field (at most 80), its count when [count], "Let Claude name it", Cancel and Rename. */
+@Composable
+private fun RenameBody(value: String, onValue: (String) -> Unit, onSave: () -> Unit, onDismiss: () -> Unit, placeholder: String, count: Boolean = false, onLetClaude: (() -> Unit)? = null) {
+    Column(Modifier.padding(horizontal = DsDimens.S2), verticalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
+        DsTextField(value, { onValue(it.take(80)) }, Modifier.fillMaxWidth(), placeholder = placeholder)
+        if (count) Text("${value.length}/80", style = DsType.Meta.merge(DsType.Figures), modifier = Modifier.align(Alignment.End))
         onLetClaude?.let { LetClaudeName(it) }
+        DsAskButtons("Rename", onSave, onDismiss)
+    }
+}
+
+/**
+ * The rename dialog of a terminal or a pane ([title]: "Rename terminal"): the design system's dialog (a sheet on
+ * the phone) with the name's field, "Let Claude name it" under it when [onLetClaude] is there, and Cancel and
+ * Rename at its foot.
+ */
+@Composable
+fun RenameDialog(title: String, value: String, onValue: (String) -> Unit, onSave: () -> Unit, onDismiss: () -> Unit, placeholder: String = "Name", onLetClaude: (() -> Unit)? = null) {
+    DsTheme {
+        DsDialog(onDismiss, title, closeButton = false) { RenameBody(value, onValue, onSave, onDismiss, placeholder, onLetClaude = onLetClaude) }
     }
 }
 

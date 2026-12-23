@@ -15,6 +15,7 @@
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p) => readFileSync(join(root, p), 'utf8').replace(/\r\n/g, '\n');
@@ -149,17 +150,29 @@ ok(!/addEventListener\('(mousedown|pointerdown|wheel)', pull/.test(T), 'never wi
 ok(/This chat(?:'|\u2019)s Claude has ended/.test(T) && /Put it away and resume it from the workbench, or start a new chat/.test(T), 'the exited notice in Android\'s words');
 ok(/if \(opts\.full\) root\.classList\.add\('cc-full'\);/.test(T) && /full: true,/.test(read('app/vendor/crundi-chat-page.js')), 'the compact chat page shows the full-screen log');
 
+// Markdown as Android draws it: tables, a list inside an item, numbers that go on.
+{
+  const el = () => ({ style: {}, setAttribute() {}, appendChild() {}, addEventListener() {} });
+  const win = { addEventListener() {} };
+  vm.runInContext(chat, vm.createContext({ window: win, document: { addEventListener() {}, createElement: el, head: el(), documentElement: el() }, localStorage: { length: 0 }, navigator: {}, setTimeout() {}, console }));
+  const md = win.CrundiChat.md;
+  ok(md('- a\n  - b\n    1. c\n- d') === '<ul><li>a<ul><li>b<ol><li>c</li></ol></li></ul></li><li>d</li></ul>', 'a list inside an item is drawn inside it');
+  ok(/<ol start="2"><li>y<\/li><\/ol>$/.test(md('1. x\n```\nq\n```\n2. y')), 'a numbered list goes on counting after a block of code');
+  ok(md('| A | B |\n|---|--:|\n| <b> | a \\| `c` |\n| 1 |\n\nend') === '<div class="cc-tb"><div class="ds-md__tb"><table><thead><tr><th>A</th><th>B</th></tr></thead><tbody><tr><td>&lt;b&gt;</td><td>a | <code>c</code></td></tr><tr><td>1</td><td></td></tr></tbody></table></div><button type="button" class="ds-ib cc-precopy" title="Copy table" aria-label="Copy table"></button></div><p>end</p>', 'a table is drawn as one, escaped, in its own scrolling box, with its Copy');
+  ok(md('yes | no\nmaybe') === '<p>yes | no<br>maybe</p>', 'a bar in a sentence is not a table');
+}
+
 // F126/F130/F132 (UAT ruling): on touch every code block shows its own corner Copy at rest, as Android's; a pointer
 // keeps the hover copy; the long press menu stays.
 {
   const logCss = read('src/design-system/chat-log.css');
   ok(mod.includes(`fences.push('<div class="cc-pre"><pre><code data-lang="' + esc(lang) + '">' + esc(body.replace(/\\n$/, '')) + '</code></pre>'`)
     && mod.includes(`'<button type="button" class="ds-ib cc-precopy" title="Copy code" aria-label="Copy code">' + dsIc('copy') + '</button></div>'`), 'every fenced block has its frame and its own Copy button, outside the pre (copied text unchanged)');
-  ok(/\.cc-pre\{position:relative;margin:0 0 var\(--s-2\)\}/.test(logCss) && /\.cc-pre>\.cc-precopy\{display:none;position:absolute;top:6px;right:6px;width:24px;height:24px;border:1px solid var\(--line-2\);background:var\(--bg2\)\}/.test(logCss)
-    && /@media \(hover:none\)\{\.cc-assistant \.cc-pre>\.cc-precopy\{display:inline-flex\}/.test(logCss), 'the corner Copy: 24 on --bg2 with a --line-2 hairline, 6 in, shown at rest only where nothing hovers');
+  ok(/\.cc-pre,\.cc-tb\{position:relative;margin:0 0 var\(--s-2\)\}/.test(logCss) && /:is\(\.cc-pre,\.cc-tb\)>\.cc-precopy\{display:none;position:absolute;top:6px;right:6px;width:24px;height:24px;border:1px solid var\(--line-2\);background:var\(--bg2\)\}/.test(logCss)
+    && /@media \(hover:none\)\{\.cc-assistant :is\(\.cc-pre,\.cc-tb\)>\.cc-precopy\{display:inline-flex\}/.test(logCss), 'the corner Copy: 24 on --bg2 with a --line-2 hairline, 6 in, shown at rest only where nothing hovers');
   ok(/b\.ccDoneT = setTimeout\(function \(\) \{ b\.classList\.remove\('is-done'\); b\.innerHTML = dsIc\('copy'\); \}, 1500\);/.test(T)
     && /closest\('\.cc-precopy'\)/.test(T), 'a tap copies the block and shows a tick for 1.5 s (a timer only after a copy)');
-  ok(/if \(n && n\.tagName === 'PRE' && noHover\(\)\) return;/.test(T) && /function openPressMenu/.test(T) && /log\.addEventListener\('mouseover'/.test(T), 'a pointer keeps the hover copy, a tap adds no second one, the long press menu stays');
+  ok(/if \(n && \(n\.tagName === 'PRE' \|\| isTable\(n\)\) && noHover\(\)\) return;/.test(T) && /function openPressMenu/.test(T) && /log\.addEventListener\('mouseover'/.test(T), 'a pointer keeps the hover copy, a tap adds no second one, the long press menu stays');
 }
 
 console.log(failed ? `\n${failed} check(s) failed` : '\nAll passed');

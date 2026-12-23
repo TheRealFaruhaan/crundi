@@ -96,6 +96,23 @@ object PlanningFakes {
         version = 14, updatedAt = ago(35),
     )
 
+    val nestedPage = NotePage(
+        "n2", "Phase plan",
+        listOf(
+            NoteBlock("n1", "bullet", "Step A"),
+            NoteBlock("n2", "bullet", "Workers with storage", level = 1),
+            NoteBlock("n3", "todo", "Name typed for unknown folders", level = 2, checked = true),
+            NoteBlock("n4", "todo", "Each refusal's words", level = 2),
+            NoteBlock("n5", "bullet", "Notes", level = 1, folded = true),
+            NoteBlock("n6", "p", "Hidden under the fold", level = 2),
+            NoteBlock("n7", "bullet", "Step B"),
+            NoteBlock("n8", "number", "Services"),
+            NoteBlock("n9", "number", "Its logs", level = 1),
+            NoteBlock("n10", "number", "Docker"),
+        ),
+        version = 3, updatedAt = ago(120),
+    )
+
     // ─── Schedules ───
     /** "When called" (server 1.21.1): a Grafana alert looked into by one ongoing chat, by key; and a signed one. */
     val hookKey = Schedule("a1b2c3d4e5f60718", "Grafana alerts", "crundi", true, "Indian/Maldives",

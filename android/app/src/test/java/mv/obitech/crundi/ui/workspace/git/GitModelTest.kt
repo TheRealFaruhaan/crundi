@@ -1130,21 +1130,6 @@ class GitModelTest {
         assertNull(gitMergeArgs("Changed", start, noFf = true, squash = true)["message"])
     }
 
-    @Test fun noOldThemeIsLeftInTheGitScreens() {
-        // The tests run in the module's folder (app/); found by walking up when they do not.
-        val rel = "src/main/java/mv/obitech/crundi/ui/workspace/git"
-        val dir = generateSequence(java.io.File("").absoluteFile) { it.parentFile }
-            .flatMap { sequenceOf(java.io.File(it, rel), java.io.File(it, "app/$rel"), java.io.File(it, "android/app/$rel")) }
-            .first { it.isDirectory }
-        val old = Regex("""\b(CrundiColors|CrundiType|CrundiTheme)\b|import mv\.obitech\.crundi\.ui\.theme\.(Dimens|Colors|Type)\b|import mv\.obitech\.crundi\.ui\.components\.(?!errorText\b)""")
-        val files = dir.listFiles { f -> f.extension == "kt" }!!.toList()
-        assertTrue(files.size >= 10)
-        for (f in files) {
-            val hit = f.readLines().indexOfFirst { old.containsMatchIn(it) }
-            assertEquals("${f.name} still uses the old theme at line ${hit + 1}", -1, hit)
-        }
-    }
-
     /** F116: a file deleted or added on one side says which, by the name the server gives; without it, "on one side". */
     @Test fun aConflictSaysWhichSideDeletedTheFile() {
         val sides = mv.obitech.crundi.api.model.GitConflictSides(mv.obitech.crundi.api.model.GitConflictSide("main"), mv.obitech.crundi.api.model.GitConflictSide("feature/x"))

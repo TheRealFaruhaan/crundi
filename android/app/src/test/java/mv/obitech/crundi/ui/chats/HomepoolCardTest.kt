@@ -127,9 +127,11 @@ class HomepoolCardTest {
     }
 
     @Test fun settingsSaysWhereItWasAnswered() {
-        val r = HpRequest("r1", status = "approved", decidedAt = 1_000L, decidedBy = "chat")
-        assertEquals(" · approved in the chat just now", answeredWhere(r, 1_000L))
-        assertEquals(" · refused in Things waiting on you just now", answeredWhere(r.copy(status = "refused", decidedBy = "approvals"), 1_000L))
+        val at = java.time.LocalDateTime.of(2026, 12, 23, 9, 50).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val r = HpRequest("r1", status = "approved", decidedAt = at, decidedBy = "chat")
+        // With the clock, as the web's: it stays true while the page stands.
+        assertEquals(". Approved in the chat, 09:50", answeredWhere(r, at + 180_000))
+        assertEquals(". Refused in Things waiting on you, 23 Dec, 09:50", answeredWhere(r.copy(status = "refused", decidedBy = "approvals"), at + 2 * 86_400_000L))
         assertEquals("", answeredWhere(r.copy(status = "pending"), 1_000L))
         assertEquals("", answeredWhere(r.copy(decidedBy = "", decidedAt = 0), 1_000L))
     }

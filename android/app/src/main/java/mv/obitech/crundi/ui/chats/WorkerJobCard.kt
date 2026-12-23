@@ -22,7 +22,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import mv.obitech.crundi.api.model.ChatEntry
 import mv.obitech.crundi.api.model.WorkerJob
-import mv.obitech.crundi.ui.components.BadgeKind
 import mv.obitech.crundi.ui.ds.DsButton
 import mv.obitech.crundi.ui.ds.DsButtonVariant
 import mv.obitech.crundi.ui.ds.DsDotKind
@@ -49,9 +48,9 @@ internal fun workerJobMeta(j: WorkerJob): String = listOfNotNull(
 ).joinToString(" · ")
 
 /** The PC job's state as its pill's dot: running --ok (live), done --ok, failed --bad, else --t3. */
-internal fun jobDot(j: WorkerJob): DsDotKind = when (jobChip(j).second) {
-    BadgeKind.Good -> DsDotKind.Ok
-    BadgeKind.Bad -> DsDotKind.Bad
+internal fun jobDot(j: WorkerJob): DsDotKind = when {
+    j.state == "done" -> DsDotKind.Ok
+    j.state in setOf("failed", "lost", "error", "refused") -> DsDotKind.Bad
     else -> if (j.running) DsDotKind.Ok else DsDotKind.Idle
 }
 

@@ -213,15 +213,7 @@ fun parseInstant(iso: String?): Instant? = iso?.takeIf { it.isNotBlank() }?.let 
  */
 fun ago(ms: Long, now: Long = System.currentTimeMillis()): String {
     if (ms <= 0) return ""
-    val d = (now - ms) / 1000
-    return when {
-        d < 45 -> "just now"
-        d < 3600 -> "${(d + 30) / 60}m ago"
-        d < 86_400 -> "${d / 3600}h ago"
-        d < 2 * 86_400 -> "yesterday"
-        d < 7 * 86_400 -> "${d / 86_400}d ago"
-        else -> DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH).withZone(ZONE).format(Instant.ofEpochMilli(ms))
-    }
+    return mv.obitech.crundi.ui.ds.DsAgo.PLANNING.words(ms, now) { DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH).withZone(ZONE).format(Instant.ofEpochMilli(it)) }
 }
 
 fun ago(iso: String?, now: Long = System.currentTimeMillis()): String = parseInstant(iso)?.let { ago(it.toEpochMilli(), now) } ?: ""

@@ -144,6 +144,16 @@ fun keepHint(w: Widget): String = if (w.kept) "Kept after the task. Tap to let i
 fun movedWords(slot: String): String = "Moved to: " + (Widget.SLOT_LABELS[slot] ?: slot)
 
 /**
+ * The note after Make global or back (the web's toast): made global, how many of this project's files it still
+ * reads where they are ("Now global: shown in every project. It still reads 2 files from this project").
+ */
+fun scopeWords(global: Boolean, inPlace: Int = 0): String = when {
+    !global -> "Back in this project only"
+    inPlace > 0 -> "Now global: shown in every project. It still reads $inPlace file${if (inPlace == 1) "" else "s"} from this project"
+    else -> "Now global: shown in every project"
+}
+
+/**
  * The dot of a labelled chip (3.4): its tone from the data when the chip names one ({ path, map, else }), else
  * none. [path] reads "<source>.<a>" or, within the chip's own [source], "<a>".
  */

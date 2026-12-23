@@ -1,9 +1,5 @@
 package mv.obitech.crundi.ui.ds
 
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.disabled
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,19 +10,21 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -34,11 +32,20 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.theme.DsDimens
 import mv.obitech.crundi.ui.theme.DsType
@@ -206,14 +213,18 @@ fun DsSegmented(
     fill: Boolean = false,
     /** Only the icons show (a narrow toolbar's Board | List, a 447-wide panel's Tree | Canvas); each item's word is its spoken label. */
     iconOnly: Boolean = false,
+    /** Items that cannot be chosen now (the web's disabled ds-seg button): faded, not touchable; the screen says why. */
+    disabled: List<Boolean> = emptyList(),
 ) {
     val able = dsEnabled(enabled)
     // The planning screens' kind (an icon, or the full width) is 32 high at 13 on the phone.
     val tall = (fill || icons.any { it != null }) && dsPhone()
-    DsSegTrack(modifier.selectableGroup(), enabled) {
+    DsSegTrack(modifier.selectableGroup(), enabled, fill) {
         options.forEachIndexed { i, text ->
-            DsSegItem(text, on = i == selected, able = able, source = itemSource(i), count = counts.getOrNull(i), icon = icons.getOrNull(i), tall = tall, iconOnly = iconOnly && icons.getOrNull(i) != null, modifier = if (fill) Modifier.weight(1f) else Modifier) { src ->
-                selectable(selected = i == selected, interactionSource = src, indication = null, enabled = able, role = Role.RadioButton, onClick = { if (able) onSelect(i) })
+            val off = disabled.getOrElse(i) { false }
+            val ok = able && !off
+            DsSegItem(text, on = i == selected, able = ok, source = itemSource(i), count = counts.getOrNull(i), icon = icons.getOrNull(i), tall = tall, iconOnly = iconOnly && icons.getOrNull(i) != null, modifier = Modifier.alpha(if (off && enabled) dsFade(false) else 1f)) { src ->
+                selectable(selected = i == selected, interactionSource = src, indication = null, enabled = ok, role = Role.RadioButton, onClick = { if (ok) onSelect(i) })
             }
         }
     }
@@ -232,31 +243,46 @@ fun DsSegmentedToggles(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     itemSource: (Int) -> MutableInteractionSource? = { null },
+    /** The items share the control's width, 32 high at 13 on the phone, as [DsSegmented]'s (Schedule's days). */
+    fill: Boolean = false,
 ) {
     val able = dsEnabled(enabled)
-    DsSegTrack(modifier, enabled) {
+    val tall = fill && dsPhone()
+    DsSegTrack(modifier, enabled, fill) {
         options.forEachIndexed { i, text ->
             val on = checked.getOrElse(i) { false }
-            DsSegItem(text, on = on, able = able, source = itemSource(i)) { src ->
+            DsSegItem(text, on = on, able = able, source = itemSource(i), tall = tall) { src ->
                 toggleable(value = on, interactionSource = src, indication = null, enabled = able, role = Role.Checkbox, onValueChange = { if (able) onToggle(i) })
             }
         }
     }
 }
 
-/** The segmented control's --bg0 track: a hairline of --line, radius 8, 2 of padding, the items 2 apart. */
+/**
+ * The segmented control's --bg0 track: a hairline of --line, radius 8, 2 of padding, the items 2 apart. [fill]: the
+ * items share its width, as the web's ds-seg--full (flex: 1, min-width: auto): equal shares, but never narrower than
+ * an item's words, the others sharing what is left ("Overview" whole at 390, F56).
+ */
 @Composable
-private fun DsSegTrack(modifier: Modifier, enabled: Boolean, content: @Composable RowScope.() -> Unit) {
-    Row(
-        modifier
-            .alpha(dsFade(enabled))
-            .background(DsColors.Bg0, DsDimens.ShapeCtl)
-            .border(DsDimens.Hairline, DsColors.Line, DsDimens.ShapeCtl)
-            .padding(DsDimens.Hairline + DsDimens.SegPad),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(DsDimens.SegGap),
-        content = content,
-    )
+private fun DsSegTrack(modifier: Modifier, enabled: Boolean, fill: Boolean = false, content: @Composable () -> Unit) {
+    val track = modifier
+        .alpha(dsFade(enabled))
+        .background(DsColors.Bg0, DsDimens.ShapeCtl)
+        .border(DsDimens.Hairline, DsColors.Line, DsDimens.ShapeCtl)
+        .padding(DsDimens.Hairline + DsDimens.SegPad)
+    if (!fill) Row(track, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.SegGap)) { content() }
+    else androidx.compose.ui.layout.Layout(content, track) { all, c ->
+        val gap = DsDimens.SegGap.roundToPx()
+        val need = all.map { it.maxIntrinsicWidth(androidx.compose.ui.unit.Constraints.Infinity) }
+        val room = if (c.hasBoundedWidth) (c.maxWidth - gap * (all.size - 1).coerceAtLeast(0)).coerceAtLeast(0) else need.sum()
+        val wide = askShares(need, room)
+        val placed = all.mapIndexed { i, m -> m.measure(androidx.compose.ui.unit.Constraints(minWidth = wide[i], maxWidth = wide[i], minHeight = 0, maxHeight = c.maxHeight)) }
+        val h = (placed.maxOfOrNull { it.height } ?: 0).coerceIn(c.minHeight, c.maxHeight)
+        layout(if (c.hasBoundedWidth) c.maxWidth else need.sum() + gap * (all.size - 1).coerceAtLeast(0), h) {
+            var x = 0
+            for (p in placed) { p.placeRelative(x, (h - p.height) / 2); x += p.width + gap }
+        }
+    }
 }
 
 /**
@@ -439,25 +465,51 @@ fun DsPlanPill(
  * padding 2 4, radius 4, a --line-2 hairline, no foot (a key is DsKeycap).
  */
 @Composable
-fun DsTag(text: String, modifier: Modifier = Modifier, color: Color = DsColors.T2) {
-    Box(
+fun DsTag(
+    text: String, modifier: Modifier = Modifier, color: Color = DsColors.T2,
+    /** A 12 icon before the words (the Mindmap's tags: kanban, folder, file-text), 3 before them, in [iconTint]. */
+    icon: String? = null, iconTint: Color = color,
+    /** Off for a word ("public"), in Geist; on for a name or a value. */
+    mono: Boolean = true,
+) {
+    Row(
         modifier
             .border(DsDimens.Hairline, DsColors.Line2, DsPlanningDimens.TagShape)
             .padding(DsDimens.Hairline)
             .padding(horizontal = DsPlanningDimens.TagPadH, vertical = DsPlanningDimens.TagPadV),
-        contentAlignment = Alignment.Center,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(DsPlanningDimens.TagIconGap),
     ) {
+        if (icon != null) DsIcon(icon, size = DsPlanningDimens.TagIcon, tint = iconTint)
         // In a box as high as its line, 11, as CSS's line-height 1 sets it (the platform's own line is the font's
         // height): 1 + 2 + 11 + 2 + 1, as DsKeycap does.
         val line = with(androidx.compose.ui.platform.LocalDensity.current) { DsPlanningDimens.TagText.toDp() }
         Text(
             text,
-            style = DsType.MonoSmall.copy(color = color, fontSize = DsPlanningDimens.TagText, lineHeight = DsPlanningDimens.TagText),
+            style = (if (mono) DsType.MonoSmall else DsType.Meta).copy(color = color, fontSize = DsPlanningDimens.TagText, lineHeight = DsPlanningDimens.TagText),
             maxLines = 1,
             softWrap = false,
+            // A tag squeezed by its row ends in "…", never cut mid-letter.
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.height(line).wrapContentHeight(Alignment.CenterVertically, unbounded = true),
         )
     }
+}
+
+/** A tag that stands in a line of text (put it in the text by appendInlineContent): as wide as its [text], [gap] before it. */
+@Composable
+fun dsTagInline(text: String, gap: Dp = DsDimens.S2, mono: Boolean = false): InlineTextContent {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val style = (if (mono) DsType.MonoSmall else DsType.Meta).copy(fontSize = DsPlanningDimens.TagText)
+    val hold = remember(text, gap, density, style) {
+        with(density) {
+            val w = measurer.measure(text, style, maxLines = 1, softWrap = false).size.width.toDp() + (DsPlanningDimens.TagPadH + DsDimens.Hairline) * 2 + gap + DsDimens.Hairline
+            val h = DsPlanningDimens.TagText.toDp() + (DsPlanningDimens.TagPadV + DsDimens.Hairline) * 2
+            Placeholder(w.toSp(), h.toSp(), PlaceholderVerticalAlign.TextCenter)
+        }
+    }
+    return InlineTextContent(hold) { DsTag(text, Modifier.padding(start = gap), mono = mono) }
 }
 
 /** An issues pill's words for a count: "1 error", "2 errors"; "1 warning", "3 warnings". */

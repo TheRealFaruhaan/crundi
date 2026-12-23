@@ -1,6 +1,5 @@
 package mv.obitech.crundi.ui.workbench
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -99,16 +98,16 @@ fun rememberLaunchDefault(): String? {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun EmptySlot(open: Set<PaneKind>, onLaunch: (PaneKind) -> Unit, onSplit: (Mosaic.Dir) -> Unit, onRemove: (() -> Unit)?, modifier: Modifier = Modifier) {
+fun EmptySlot(open: Set<PaneKind>, onLaunch: (PaneKind) -> Unit, onSplit: (Mosaic.Dir) -> Unit, onRemove: (() -> Unit)?, modifier: Modifier = Modifier, collaborator: Boolean = false) {
     DsTheme {
         Box(
-            modifier.fillMaxSize().padding(3.dp).drawBehind {
+            modifier.fillMaxSize().padding(DashInset).drawBehind {
                 val w = DsDimens.Hairline.toPx()
                 drawRoundRect(
                     DsColors.Line2,
                     topLeft = Offset(w / 2, w / 2),
                     size = Size(size.width - w, size.height - w),
-                    style = Stroke(w, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))),
+                    style = Stroke(w, pathEffect = PathEffect.dashPathEffect(floatArrayOf(DsDimens.S1.toPx(), DashInset.toPx()))),
                     cornerRadius = CornerRadius(DsDimens.RPanel.toPx()),
                 )
             },
@@ -120,21 +119,21 @@ fun EmptySlot(open: Set<PaneKind>, onLaunch: (PaneKind) -> Unit, onSplit: (Mosai
                 val tall = maxHeight
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
+                    verticalArrangement = Arrangement.spacedBy(DsDimens.S25, Alignment.CenterVertically),
                     modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = tall).padding(DsDimens.S4),
                 ) {
                     Text("Drop a panel here or launch a new one", style = DsType.Control.copy(color = DsColors.T3), textAlign = TextAlign.Center)
                     FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.widthIn(max = 300.dp),
+                        horizontalArrangement = Arrangement.spacedBy(DsDimens.S15, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(DsDimens.S15),
+                        modifier = Modifier.widthIn(max = ChoiceMaxW),
                     ) {
-                        for (k in PaneKind.addable) if (!(k.unique && k in open)) DsButton(k.label, { onLaunch(k) }, small = true, icon = k.icon)
+                        for (k in PaneKind.addable(collaborator)) if (!(k.unique && k in open)) DsButton(k.label, { onLaunch(k) }, small = true, icon = k.icon)
                     }
                     // Wraps as whole buttons on a narrow pane.
                     FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(DsDimens.S15, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(DsDimens.S15),
                     ) {
                         DsButton("Split right", { onSplit(Mosaic.Dir.Row) }, variant = DsButtonVariant.Ghost, small = true, icon = "split-right")
                         DsButton("Split down", { onSplit(Mosaic.Dir.Col) }, variant = DsButtonVariant.Ghost, small = true, icon = "split-down")
@@ -165,6 +164,8 @@ fun TerminalLauncher(
     places: List<ChatPlace> = emptyList(), where: String = "", onWhere: (String) -> Unit = {},
     last: LaunchMode? = null,
     startsIn: String? = rememberLaunchDefault(),
+    /** A collaborator's only way in is Chat: the server refuses them a shell and a terminal (the web's body.is-collab). */
+    collaborator: Boolean = false,
 ) {
     DsTheme {
         Box(Modifier.fillMaxSize().padding(DsDimens.S4), contentAlignment = Alignment.Center) {
@@ -176,11 +177,11 @@ fun TerminalLauncher(
                     val names = listOf("This server") + places.map { it.title }
                     val at = if (picked.isEmpty()) 0 else 1 + places.indexOfFirst { it.where == picked }
                     val pick: (Int) -> Unit = { i -> onWhere(if (i == 0) "" else places[i - 1].where) }
-                    Column(Modifier.widthIn(max = LaunchRowW).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(Modifier.widthIn(max = LaunchRowW).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(DsDimens.S15)) {
                         Text("Runs on", style = DsType.Meta.copy(color = DsColors.T2))
                         // A segmented control holds up to four; more PCs than that are chips that wrap.
                         if (names.size <= 4) DsSegmented(names, at, pick, enabled = !busy)
-                        else FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        else FlowRow(horizontalArrangement = Arrangement.spacedBy(DsDimens.S15), verticalArrangement = Arrangement.spacedBy(DsDimens.S15)) {
                             names.forEachIndexed { i, n -> DsChip(n, i == at, { pick(i) }, enabled = !busy) }
                         }
                         places.firstOrNull { it.where == picked && picked.isNotEmpty() }?.let { pc ->
@@ -189,7 +190,7 @@ fun TerminalLauncher(
                     }
                 }
                 // At its own width, at least 190, centred above the card (the web's .term-launch .ds-btn min-width, F297).
-                DsButton("Empty shell", { onPick(LaunchMode.Shell) }, Modifier.widthIn(min = LaunchButtonMinW), enabled = !busy)
+                if (!collaborator) DsButton("Empty shell", { onPick(LaunchMode.Shell) }, Modifier.widthIn(min = LaunchButtonMinW), enabled = !busy)
                 Column(
                     Modifier
                         .padding(top = DsDimens.S1)
@@ -202,7 +203,7 @@ fun TerminalLauncher(
                     Text("Claude", style = DsType.Meta.copy(color = DsColors.T3))
                     Row(horizontalArrangement = Arrangement.spacedBy(DsDimens.S2), modifier = Modifier.fillMaxWidth()) {
                         DsButton("Chat", { onPick(LaunchMode.Chat) }, Modifier.weight(1f).height(DsDimens.HField).lastUsed(last == LaunchMode.Chat || last == LaunchMode.ChatSkip, primary = true), variant = DsButtonVariant.Primary, icon = "message-square", enabled = !busy)
-                        DsButton("Terminal", { onPick(LaunchMode.Terminal) }, Modifier.weight(1f).height(DsDimens.HField).lastUsed(last == LaunchMode.Terminal || last == LaunchMode.TerminalSkip), icon = "terminal", enabled = !busy)
+                        if (!collaborator) DsButton("Terminal", { onPick(LaunchMode.Terminal) }, Modifier.weight(1f).height(DsDimens.HField).lastUsed(last == LaunchMode.Terminal || last == LaunchMode.TerminalSkip), icon = "terminal", enabled = !busy)
                     }
                     launchStartsIn(startsIn)?.let { Text(it, style = DsType.Meta, textAlign = TextAlign.Center) }
                 }
@@ -235,3 +236,8 @@ private fun Modifier.lastUsed(on: Boolean, primary: Boolean = false): Modifier =
         val inset = DsDimens.S1.toPx()
         drawCircle(if (primary) DsColors.Bg0 else DsColors.T2, r, Offset(size.width - inset - r, inset + r))
     }
+
+// ─── Its own sizes ───
+
+private val DashInset = 3.dp
+private val ChoiceMaxW = 300.dp

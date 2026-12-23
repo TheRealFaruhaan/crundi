@@ -1,0 +1,197 @@
+/* Mindmap tab: mm-... classes only (docs/build/redesign-7c.md). Reads only the new tokens, has no colour and no keyframes
+   of its own; a component two tabs need goes into ds.css instead. Held by scripts/test-tabs-css.mjs.
+   Drawn by app/vendor/crundi-mindmap.js. Markup: div.ds.ds-view.mm > (div.ds-bar.mm-bar, div.mm-note, div.mm-body >
+   (div.mm-canvas > div.mm-inner > div.mm-scale > (svg.mm-edges, div.mm-node …), div.mm-empty, div.mm-zoom, aside.mm-side),
+   div.mm-act). A node is centred on its top (translateY(-50%)), so a parent sits in the middle of its own ideas. */
+
+/* ─── The bar ─── */
+.mm-bar { gap: var(--s-2); }
+.mm-count { flex: none; font-size: 12px; color: var(--t3); white-space: nowrap; }
+.mm-filter--ic { display: none; }
+.mm-filter.is-on .ic { color: var(--accent); }
+.mm-fin { display: inline-flex; align-items: center; flex: none; gap: var(--s-2); font-size: 12.5px; color: var(--t2); white-space: nowrap; cursor: pointer; }
+.mm-fin__t { padding-top: 2px; } /* its words on the line of the buttons' beside it */
+.mm-narrow { display: none; }
+/* How many ideas are hidden: in the bar's meta where the bar has room (1000 and up), else the line under it. */
+.mm-hid { display: none; align-items: center; flex: none; gap: var(--s-2); }
+@container ds-view (min-width: 1000px) {
+  .mm-hid:not([hidden]) { display: inline-flex; }
+  .mm-note { display: none; }
+}
+.mm-note { box-sizing: border-box; display: flex; align-items: center; flex: none; gap: var(--s-2); height: 36px; padding: 0 var(--s-3) 0 var(--s-4); border-bottom: 1px solid var(--line); font-size: 12px; color: var(--t2); }
+.mm-fail { flex: none; margin: var(--s-2) var(--s-3); }
+.mm-note__t { font-variant-numeric: tabular-nums; }
+
+/* ─── The map ─── */
+.mm-body { position: relative; display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; }
+.mm-canvas { position: relative; flex: 1 1 auto; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; background: var(--bg0); outline: none; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; touch-action: pan-x pan-y; }
+.mm-inner { position: relative; }
+.mm-scale { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
+.mm-edges { position: absolute; top: 0; left: 0; overflow: visible; pointer-events: none; }
+.mm-edge { fill: none; stroke: var(--line-2); stroke-width: 1; }
+.mm-edge--add { stroke-dasharray: 4 4; }
+.mm-empty { display: flex; flex: 1 1 auto; align-items: center; justify-content: center; padding: var(--s-6) var(--s-4); }
+
+/* An idea: --bg2 on a --line edge, radius 8, 8 by 12, 13. Three lines at rest; hovered or edited, all of it. */
+.mm-node {
+  position: absolute; box-sizing: border-box; width: 180px; margin: 0;
+  transform: translateY(calc(-50% + var(--mm-shift, 0px)));
+  transition: top var(--t-enter) var(--ease), left var(--t-enter) var(--ease), opacity var(--t-fast) var(--ease);
+}
+.mm-scale.is-still > .mm-node { transition: none; }
+.mm-idea {
+  padding: var(--s-2) var(--s-3); border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--bg2);
+  color: var(--t1); font-size: 13px; line-height: 1.45; cursor: pointer; -webkit-tap-highlight-color: transparent; user-select: none;
+}
+.mm-idea__t { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow-wrap: anywhere; white-space: pre-wrap; }
+@media (hover: hover) {
+  .mm-idea:hover { z-index: 2; border-color: var(--line-2); }
+  .mm-idea:hover > .mm-idea__t { display: block; }
+}
+.mm-idea__m { display: flex; flex-wrap: wrap; gap: var(--s-1); margin-top: var(--s-1); }
+.mm-tag { gap: 3px; max-width: 100%; overflow: hidden; }
+.mm-tag > span { overflow: hidden; text-overflow: ellipsis; }
+.mm-tag > .ic { flex: none; width: 12px; height: 12px; }
+.mm-tag--link > .ic { color: var(--ok); }
+.mm-tag--bad { color: var(--bad); }
+.mm-tag--in { color: var(--t3); }
+/* The server did not take these words: they stay, and a press on this tries again. */
+.mm-unsaved { border: 0; font-family: inherit; cursor: pointer; }
+.mm-idea.is-root { font-weight: 500; }
+.mm-idea.is-done > .mm-idea__t { color: var(--t2); }
+.mm-idea.is-pending { opacity: .6; }
+.mm-idea.is-sel { z-index: 3; border-color: var(--line-2); outline: 2px solid var(--accent); outline-offset: 1px; }
+.mm-idea.is-open { border-color: var(--line-2); }
+.mm-idea.is-hit { border-color: var(--accent); }
+.mm-node.is-dim { opacity: .4; }
+.mm-idea.is-del { border-color: var(--bad); outline-color: var(--bad); }
+.mm-idea.is-del::after {
+  content: attr(data-msg); position: absolute; left: 0; bottom: calc(100% + var(--s-2)); padding: var(--s-05) var(--s-2);
+  border: 1px solid var(--bad); border-radius: var(--s-1); background: var(--bg1); color: var(--bad); font-size: 12px; font-weight: 400; white-space: nowrap;
+}
+.mm-idea.is-editing { z-index: 4; cursor: text; }
+.mm-idea.is-lifted { opacity: .4; }
+.mm-idea.is-target { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.mm-edit {
+  display: block; box-sizing: border-box; width: 100%; max-height: calc(13px * 1.45 * 7); margin: 0; padding: 0; overflow-y: auto;
+  border: 0; background: none; color: var(--t1); font: inherit; line-height: 1.45; resize: none; outline: none;
+}
+/* The fold: an 18 round button on the idea's right edge; folded, it says how many are under it. */
+.mm-fold {
+  position: absolute; top: 50%; right: -9px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center;
+  min-width: 18px; height: 18px; margin: -9px 0 0; padding: 0 var(--s-1); border: 1px solid var(--line-2); border-radius: 9px;
+  background: var(--bg3); color: var(--t2); font-size: 10.5px; line-height: 1; cursor: pointer;
+}
+.mm-fold > .ic { width: 10px; height: 10px; }
+@media (hover: hover) { .mm-fold:hover { color: var(--t1); } }
+
+/* The dashed "add idea" box under every open idea. */
+.mm-ghost {
+  display: inline-flex; align-items: center; gap: var(--s-1); width: auto; max-width: 180px; height: var(--h-pill); padding: 0 var(--s-2);
+  border: 1px dashed var(--line-2); border-radius: var(--r-ctl); color: var(--t3); font-size: 12px; white-space: nowrap; cursor: pointer; opacity: .7;
+}
+.mm-ghost > .ic { width: 12px; height: 12px; }
+@media (hover: hover) { .mm-ghost:hover { color: var(--t1); opacity: 1; } }
+.mm-draft { z-index: 4; padding: var(--s-2) var(--s-3); border: 1px solid var(--accent); border-radius: var(--r-ctl); background: var(--bg2); }
+.mm-draft__in { display: block; box-sizing: border-box; width: 100%; margin: 0; padding: 0; border: 0; background: none; color: var(--t1); font: 13px/1.45 var(--sans); resize: none; outline: none; }
+.mm-draft__in::placeholder { color: var(--t3); }
+.mm-draft__f { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1); margin-top: var(--s-1); font-size: 11px; color: var(--t3); }
+.mm-drop { display: flex; align-items: center; justify-content: center; border: 1px dashed var(--accent); border-radius: var(--r-ctl); color: var(--accent); font-size: 12px; }
+
+/* The phone's zoom, at the map's corner. */
+.mm-zoom { position: absolute; right: var(--s-3); bottom: var(--s-3); z-index: 5; display: none; flex-direction: column; border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--bg1); }
+.mm-side:not([hidden]) + .mm-zoom { right: calc(320px + var(--s-3)); }
+
+/* ─── Details: a 320 column at the right of the map ─── */
+.mm-side { box-sizing: border-box; display: flex; flex-direction: column; flex: none; width: 320px; min-height: 0; border-left: 1px solid var(--line); background: var(--bg1); }
+.mm-side__h { box-sizing: border-box; display: flex; align-items: center; flex: none; gap: var(--s-2); height: var(--h-row); padding: 0 var(--s-2) 0 var(--s-4); border-bottom: 1px solid var(--line); }
+.mm-side__ht { flex: 1 1 auto; min-width: 0; font-size: 13px; font-weight: 500; }
+.mm-side__b { display: flex; flex-direction: column; flex: 1 1 auto; gap: var(--s-4); min-height: 0; padding: var(--s-4); overflow-y: auto; }
+.mm-sheet .mm-side__b { padding: 0; overflow: visible; }
+.mm-side__text { font-size: 14px; line-height: 1.5; color: var(--t1); white-space: pre-wrap; overflow-wrap: anywhere; }
+.mm-side__s { display: flex; flex-direction: column; gap: var(--s-2); }
+.mm-side__none, .mm-side__meta { font-size: 12px; color: var(--t3); }
+.mm-side__f { display: flex; justify-content: flex-end; gap: var(--s-2); }
+.mm-link { display: flex; align-items: center; gap: var(--s-2); font-size: 12.5px; line-height: 1.45; color: var(--t2); }
+.mm-link__ic { display: inline-flex; flex: none; color: var(--t3); }
+.mm-link__ic > .ic { width: 14px; height: 14px; }
+.mm-link--ok .mm-link__ic { color: var(--ok); }
+.mm-link--bad { color: var(--bad); }
+.mm-link--bad .mm-link__ic { color: var(--bad); }
+.mm-link__t { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.mm-notes { display: flex; flex-direction: column; gap: var(--s-1); margin: 0; padding-left: var(--s-4); font-size: 13px; line-height: 1.5; color: var(--t1); }
+.mm-notes > li { white-space: pre-wrap; overflow-wrap: anywhere; }
+.mm-notes > li::marker { color: var(--t3); }
+.mm-acts { display: flex; flex-direction: column; margin: 0 calc(-1 * var(--s-2)); padding-top: var(--s-2); border-top: 1px solid var(--line); }
+.mm-acts__r { width: 100%; }
+.mm-ned { display: flex; flex-direction: column; gap: var(--s-2); }
+.mm-ned__r { display: flex; align-items: flex-start; gap: var(--s-1); }
+.mm-ned__f { flex: 1 1 auto; min-width: 0; }
+
+/* ─── The selected idea's bar on a touch screen: 44 high, at the foot ─── */
+.mm-act { box-sizing: border-box; display: flex; align-items: center; justify-content: space-around; flex: none; height: 44px; padding: 0 var(--s-2); border-top: 1px solid var(--line); background: var(--bg1); }
+.mm-act > .ds-ib { width: 44px; height: 44px; }
+.mm-act__del { color: var(--bad); }
+
+/* ─── The pickers (Move, Link) and the help ─── */
+.mm-pk__rows { display: flex; flex-direction: column; margin: 0 calc(-1 * var(--s-2)); }
+.mm-pk__rows:empty { display: none; }
+.mm-pk__l { margin-top: var(--s-1); }
+.mm-pk__tree { max-height: min(50vh, 420px); overflow-y: auto; }
+.mm-pk__lock { padding: var(--s-2) var(--s-3); border-radius: var(--r-ctl); background: var(--bg2); font-size: 12.5px; line-height: 1.45; color: var(--t2); }
+.mm-pk__scope { align-self: flex-start; max-width: 100%; }
+.mm-pk__scope > .mm-lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mm-pk__or { font-size: 12px; color: var(--t3); text-align: center; }
+.mm-help__all { flex: none; }
+.mm-help__g { display: flex; flex-direction: column; gap: var(--s-05); }
+.mm-help__g + .mm-help__g { margin-top: var(--s-4); }
+.mm-help__r > summary { list-style: none; cursor: pointer; }
+.mm-help__r > summary::-webkit-details-marker { display: none; }
+.mm-help__r > summary, .mm-help__r:not(details) { display: flex; align-items: flex-start; gap: var(--s-3); padding: var(--s-1) 0; }
+.mm-help__d { flex: 1 1 auto; min-width: 0; font-size: 13px; line-height: 1.5; color: var(--t2); }
+.mm-help__more { display: inline-flex; flex: none; margin-top: 3px; color: var(--t3); transition: transform var(--t-fast) var(--ease); }
+.mm-help__more > .ic { width: 14px; height: 14px; }
+.mm-help__r[open] .mm-help__more { transform: rotate(90deg); }
+.mm-hk { display: flex; flex-wrap: wrap; align-items: center; flex: none; gap: var(--s-1); width: 200px; }
+.mm-hk__c { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; }
+.mm-hk__p, .mm-hk__or { font-size: 11px; color: var(--t3); }
+.mm-hk__w { padding: 1px var(--s-2); border-radius: var(--s-1); background: var(--bg2); font-size: 12px; color: var(--t1); white-space: nowrap; }
+.mm-dia { display: flex; flex-direction: column; gap: var(--s-1); padding: var(--s-1) 0 var(--s-3) 212px; }
+.mm-dia > svg { max-width: 100%; height: auto; }
+.mm-dia__l { fill: none; stroke: var(--line-2); stroke-width: 1.5; }
+.mm-dia__l--dash { stroke-dasharray: 3 3; }
+.mm-dia__b { fill: var(--bg2); stroke: var(--line-2); stroke-width: 1; }
+.mm-dia__b--new { fill: var(--bg3); stroke: var(--accent); stroke-width: 1.5; }
+.mm-dia__b--held { stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 4 3; }
+.mm-dia__w { font: 600 9.5px var(--sans); fill: var(--t2); }
+.mm-dia__w--on { fill: var(--t1); }
+.mm-dia__note { font-size: 12px; line-height: 1.45; color: var(--t3); }
+
+/* ─── Narrow: the tab under 760 folds Show finished, Media and the help into "…", the zoom to the map's corner; under 560
+   (and on the phone) the projects button is its icon. ─── */
+@container ds-view (max-width: 759px) {
+  .mm-wide, .mm-fin { display: none; }
+  .mm-narrow { display: inline-flex; }
+  .mm-zoom { display: flex; }
+}
+@container ds-view (max-width: 559px) {
+  .mm-filter:not(.mm-filter--ic) { display: none; }
+  .mm-filter--ic:not([hidden]) { display: inline-flex; }
+}
+@media (max-width: 640px) {
+  .mm-wide, .mm-fin { display: none; }
+  .mm-narrow { display: inline-flex; }
+  .mm-zoom { display: flex; }
+  .mm-filter:not(.mm-filter--ic) { display: none; }
+  .mm-filter--ic:not([hidden]) { display: inline-flex; }
+  /* The name and the count at the left; search, the projects, "…" and Add idea at the right, as every tab. */
+  .mm-bar > :is(.ds-search, .mm-filter, .mm-narrow, .mm-add) { order: 1; }
+  .mm-node { width: 168px; }
+  .mm-ghost { max-width: 168px; }
+  .mm-help__r > summary, .mm-help__r:not(details) { flex-direction: column; gap: var(--s-1); }
+  .mm-hk { width: auto; }
+  .mm-dia { padding-left: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mm-node, .mm-help__more { transition: none; }
+}

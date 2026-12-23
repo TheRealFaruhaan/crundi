@@ -41,6 +41,9 @@ try {
   ok(cleanTitle('⏳ Chat needs your input') === 'Chat needs your input', 'a leading pictograph is dropped from a title');
   const sp = splitText('First line\nsecond\nthird');
   ok(sp.title === 'First line' && sp.text === 'second\nthird', 'a message splits into title and the rest');
+  const long = 'A paragraph on one line that says more than a title holds. '.repeat(8).trim();
+  const lg = splitText('✅ ' + long + '\nsecond');
+  ok(lg.title.endsWith('…') && lg.title.length <= 121 && long.startsWith(lg.title.slice(0, -1)) && lg.text === '✅ ' + long + '\nsecond', 'a first line too long for a title is cut there and whole in the text', lg.title);
   ok(safeName('../../etc/passwd') === 'passwd' && safeName('..') === 'file', 'file names cannot climb out');
 
   // ── The store ─────────────────────────────────────────────────────────────
@@ -55,6 +58,10 @@ try {
   ok(a.link === '/chat/c1', 'an item from a chat links to it', a.link);
   ok(events.at(-1).type === 'inbox' && events.at(-1).unread === 1 && events.at(-1).item?.id === a.id, 'adding announces { type, unread, item }');
   ok(statSync(st.file).mode % 0o1000 === 0o600 || process.platform === 'win32', 'inbox.json is 0600');
+
+  const cutDir = createInboxStore({ dataDir: join(tmp, 'cut'), now: () => clock });
+  const la = cutDir.add({ text: long }), lb = cutDir.add({ title: long, text: 'and more' });
+  ok(la.text === long && lb.text === long + '\nand more' && lb.title === la.title, 'nothing of a long one-line message is lost, given as text or as a title');
 
   const src = join(tmp, 'shot.png'); writeFileSync(src, PNG);
   const b = st.add({ kind: 'photo', title: 'A screenshot', files: [{ path: src }] }); clock += 1000;

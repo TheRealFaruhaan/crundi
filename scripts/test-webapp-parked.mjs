@@ -21,6 +21,7 @@ const page = read('src', 'webapp-html.js');
 const shellCss = read('src', 'design-system', 'shell.css');
 const dsCss = read('src', 'design-system', 'ds.css');
 const dsJs = read('app', 'vendor', 'crundi-ds.js');
+const settings = read('app', 'vendor', 'crundi-settings.js');
 
 // The text from the first `from` to the next `to` after it ('' when either is missing; to the end with toEnd).
 function between(src, from, to, after = 0, toEnd = false) {
@@ -34,7 +35,7 @@ const noComments = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"\\
 const parkedCss = between(page, '/* Parked pane (phase 4', '/* A divider next to a pinned pane');
 const chooserCss = between(shellCss, '/* ─── Resume chooser (phase 4', '\n/* ───', 0, true);
 const pkCss = between(dsCss, '.ds-pk-host {', '/* ─── Peek strip');
-const chooserJs = between(page, 'let crPendingLid = null;', 'function relTime(');
+const chooserJs = between(page, 'let crPendingLid = null;', '// Base path for a live cell');
 const parkedJs = between(page, 'const parkedViews = new Map();', '// ─── One panel header for every kind');
 const buildAt = page.indexOf('function buildCellEl(');
 const buildParked = between(page, "} else if (d.type === 'parked') {", "} else if (d.type === 'chat') {", buildAt);
@@ -72,15 +73,11 @@ ok(/parkedDraw\(el, d\.t, body\)/.test(buildParked) && /function parkedDraw\(cel
   'the card is drawn when the cell is built, through its body (not in the cell yet), so it is never empty');
 ok(/peek: open, restore/.test(parkedJs) && /status: on \? 'running' : 'parked'/.test(parkedJs) && /pv\.peek\(!!on\)/.test(parkedJs),
   'Peek opens the chat\'s composer (a send resumes it first, then goes) and Hide shuts it again');
-ok(/case 'set-ac-model': settingsAcStep\(d\.model\)/.test(page) && /function settingsAcStep\(/.test(page),
-  'Settings › Chats: a model opens its sizes in the same menu (a desktop menu closes on any item)');
-ok(/'Claude Code’s setting for every ' \+ \(m\.name \|\| m\.full \|\| m\.id\) \+ ' chat'/.test(page),
-  'Settings › Chats: the sizes are under "Claude Code’s setting for every Opus 5.5 chat", as Android\'s sheet');
-ok(/\{ icon: 'chevron-left', title: 'Auto-compact', act: 'set-ac-back', keep: true \}, \{ sep: true \}/.test(page) && /case 'set-ac-back': settingsAcStep\(''\)/.test(page),
-  'Settings › Chats: the sizes list starts with "‹ Auto-compact", back to the models in place (every sizes list has its back row)');
-ok(/of that model uses it\.';/.test(page) && /from its model menu at once\.' \}/.test(page), 'Settings › Chats: its two-sentence lines keep their full stops');
-ok(!/not valid JSON\. Fix it on the server first\.?', retry: true/.test(page) && /return \{ unavailable: 'Claude Code’s settings file is not valid JSON\. Fix it on the server first\.' \}/.test(page),
-  'Settings › Chats: an invalid settings file says so once, in two sentences with their full stops, with no "Could not load it" beside it');
+ok(/models\.forEach\(function \(m\) \{\s*var id = m\.full/.test(settings) && /'\/api\/claude-autocompact', \{ method: 'POST'/.test(settings),
+  'Settings, New chats: a row for each model, with its own auto-compact size');
+ok(/Claude Code’s own settings: every chat and terminal of that model uses it/.test(settings), 'Settings, New chats: it says who the size is for');
+ok(/if \(\(x && x\.invalid\)[^\n]*return \{ no: 'Claude Code’s settings file is not valid JSON\. Fix it on the server first\.' \};/.test(settings),
+  'Settings, New chats: an invalid settings file says so once, with no Retry beside it');
 
 // ─── Fix round (UAT, phase 4) ───
 
@@ -101,8 +98,8 @@ ok(/\.shl-sheet\.shl-sheet--dialog\.shl-cr \{ top: 15vh;[^}]*transform: translat
 ok(/function crWhen\(iso\)/.test(page) && /CR_MONTHS\[at\.getMonth\(\)\]/.test(page), 'the chooser: calendar days, then "11 Dec"');
 { const jump = between(page, 'function shlJumpItems() {', 'out.push(');
   ok(/const kind = c\.dataset\.ctype === 'parked' \? parkedWhy/.test(jump), 'the jump list: a parked chat says why it closed, not "Chat"'); }
-ok(/return \{ missing: true,/.test(page) && /!\(claudeAcNow && claudeAcNow\.missing\)/.test(page),
-  'Settings › Chats: a 404 or 405 from the route keeps phase 3\'s row, as a server without the capability');
+ok(/if \(res\.status === 404 \|\| res\.status === 405\) return \{ no: 'This server does not support it' \};/.test(settings) && /own = caps\.indexOf\('claude-autocompact-settings'\) >= 0/.test(settings),
+  'Settings, New chats: a server without the route keeps the one size for new chats, and a 404 or 405 says so');
 
 console.log(failed ? '\n' + failed + ' failed' : '\nAll passed');
 process.exit(failed ? 1 : 0);

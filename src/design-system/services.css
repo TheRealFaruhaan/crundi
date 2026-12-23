@@ -1,0 +1,65 @@
+/* Services tab (services, forwards, tunnels): sv-... classes only (docs/build/redesign-7c.md 3.6; docs/design-system.md,
+   Patterns, Services). Reads only the new tokens, has no colour and no keyframes of its own; a component two tabs need goes
+   into ds.css instead. Held by scripts/test-tabs-css.mjs. app/vendor/crundi-services.js draws it. */
+
+.sv-tab [hidden] { display: none; }
+
+/* ─── The frame: ds-view, its bar, ds-cols (the list 340 from 760: a row carries two figures, Start or Stop and "…"),
+   a service on ds-page. A part with nothing to show takes no gap. ─── */
+@container ds-cols (min-width: 760px) { .sv-cols > .ds-cols__list { flex-basis: 340px; } }
+.sv-bar > .ds-seg { min-width: 0; }
+.sv-bar > .ds-seg > .ds-seg__item { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sv-dbar > .ds-crumbs { flex: 0 1 auto; min-width: 0; }
+.sv-dbar > .ds-crumbs > .ds-crumbs__cur { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sv-col > :empty { display: none; }
+.sv-sec { margin: 0; }
+.sv-sect { margin: 0 0 var(--s-1); }
+.sv-meta { margin: 0; font-size: 12px; line-height: 1.5; color: var(--t3); overflow-wrap: anywhere; }
+.sv-quiet { color: var(--t3); }
+.sv-left > [data-r] > .ds-alert { margin: 0 0 var(--s-2); }
+
+/* ─── A service's row: the opener (a ds-lrow) and its two buttons beside it ─── */
+.sv-list { display: flex; flex-direction: column; }
+.sv-row { display: flex; align-items: center; gap: var(--s-05); min-width: 0; border-radius: var(--r-ctl); }
+.sv-row > .ds-lrow { flex: 1 1 auto; min-width: 0; }
+.sv-row__acts { display: flex; align-items: center; flex: none; gap: var(--s-05); padding-right: var(--s-1); }
+.sv-fig { display: inline-flex; align-items: center; gap: var(--s-2); }
+/* Past the limit the figure is --bad too: narrow, it has no line to say so. */
+.sv-fig--hot > .ds-mono { color: var(--bad); }
+/* The lines show where a row has the room; under 560 the figures stand alone, and the page has them. */
+@container ds-cols (max-width: 559px) { .sv-fig > .sv-spark { display: none; } }
+@container ds-cols (min-width: 760px) { .sv-cols .sv-fig > .sv-spark { display: none; } }
+.sv-spark { display: block; flex: none; overflow: visible; }
+.sv-spark > path { fill: none; stroke: var(--t2); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.sv-spark--hot > path { stroke: var(--bad); }
+.ds-kv__r > .sv-spark { align-self: center; width: 160px; height: 20px; }
+
+/* ─── Forwards no service shows, under the list ─── */
+.sv-fwds { margin: var(--s-4) 0 0; padding: var(--s-3) 0 0; border-top: 1px solid var(--line); }
+.sv-fwds > .sv-sect { padding: 0 var(--s-2); }
+.sv-fwds__p { padding: 0 var(--s-2) var(--s-1); }
+
+/* ─── A service's page ─── */
+.sv-head { display: flex; align-items: center; gap: var(--s-3); min-width: 0; }
+.sv-head__s { min-width: 0; font-size: 12.5px; line-height: 1.5; color: var(--t2); overflow-wrap: anywhere; }
+.sv-link { color: var(--t1); text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; overflow-wrap: anywhere; }
+@media (hover: hover) { .sv-link:hover { text-decoration-color: var(--t2); } }
+.sv-pub { margin-left: var(--s-1); font-family: var(--sans); }
+.sv-kv__acts { display: flex; align-items: center; gap: var(--s-05); align-self: start; margin: -2px calc(-1 * var(--s-1)) -3px 0; }
+.sv-reach > .ds-kv { border-top: 1px solid var(--line); }
+.sv-how > .ds-set__c > .ds-seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+
+
+@media (max-width: 640px) {
+  .sv-row { border-radius: 0; }
+  .sv-row + .sv-row { border-top: 1px solid var(--line); }
+  .sv-row > .ds-lrow { min-height: 56px; border-radius: 0; }
+  .sv-fwds > .sv-sect, .sv-fwds__p { padding-left: var(--s-3); padding-right: var(--s-3); }
+  .sv-left > [data-r] > .ds-alert { margin: var(--s-2) var(--s-3); }
+  .sv-row__acts { padding-right: var(--s-3); }
+  /* The bar on the phone: the tab's name, the count and Add; which services is a strip under it. */
+  .sv-bar:has(> .sv-scope) { flex-wrap: wrap; height: auto; padding-bottom: var(--s-2); row-gap: 0; }
+  .sv-bar:has(> .sv-scope) > .ds-btn, .sv-bar:has(> .sv-scope) > .ds-bar__t { margin: calc((var(--h-row) - 32px) / 2) 0; }
+  .sv-bar > .sv-scope { order: 9; flex: 0 1 auto; max-width: 100%; }
+  .ds-kv__r > .sv-spark { width: 72px; }
+}

@@ -16,6 +16,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
@@ -37,6 +38,7 @@ import mv.obitech.crundi.screens.FakeServices
 import mv.obitech.crundi.screens.FixedClock
 import mv.obitech.crundi.ui.ds.DsDotKind
 import mv.obitech.crundi.ui.ds.STALE_WORDS
+import mv.obitech.crundi.ui.shell.AccessGlance
 import mv.obitech.crundi.ui.shell.Area
 import mv.obitech.crundi.ui.shell.Connection
 import mv.obitech.crundi.ui.shell.ICON_CHECKING
@@ -119,6 +121,9 @@ class ShellTest {
         assertEquals(ShellTabs.shown(true).filter { it.key !in setOf("workbench", "kanban", "git") }, ShellTabs.more(true))
         // With no project, only the global tabs (as today).
         assertTrue(ShellTabs.shown(false).all { it.global })
+        // What is the owner's is not offered a collaborator: the server refuses it (N15, F52; CollabOffersTest).
+        assertEquals(ShellTabs.shown(true).filter { it.key !in ShellTabs.collabHidden }, ShellTabs.shown(true, collaborator = true))
+        assertTrue(ShellTabs.more(true, collaborator = true).none { it.key == "notes" })
         assertEquals(ShellTabs.Homepool, ShellTabs.of("settings/homepool"))
         assertEquals("kanban", ShellTabs.of("kanban")?.key)
     }
@@ -164,6 +169,21 @@ class ShellTest {
         assertEquals(Pair(null, null), meterData(null))
         // The pace does not depend on the clock: the same sample gives the same tick whenever it is drawn.
         assertEquals(week.pace, meterData(FakeServices.shellData.usage!!.copy(arrivedAt = FixedClock.NOW)).second!!.pace)
+    }
+
+    /** A collaborator's bar has their own access, to read and not to press, and never the account's usage. */
+    @Test
+    fun aCollaboratorSeesTheirAccessAndNotTheAccountsUsage() {
+        draw(data = FakeServices.shellData.copy(collaborator = true, access = AccessGlance(endsAt = 0, used = 1_000, limit = 4_000)))
+        compose.onNodeWithContentDescription("Access. Tokens: 1k of 4k (25%)").assertIsDisplayed().assertHasNoClickAction()
+        compose.onAllNodesWithContentDescription("Usage", substring = true).assertCountEquals(0)
+    }
+
+    /** An older server does not say what a collaborator's access is: no meter. */
+    @Test
+    fun anOlderServerShowsACollaboratorNoMeter() {
+        draw(data = FakeServices.shellData.copy(collaborator = true))
+        for (words in listOf("Access", "Usage")) compose.onAllNodesWithContentDescription(words, substring = true).assertCountEquals(0)
     }
 
     @Test

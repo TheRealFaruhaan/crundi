@@ -45,7 +45,7 @@ import { homedir } from 'os';
 import { randomUUID } from 'crypto';
 import { fileURLToPath } from 'url';
 import { COLLABORATOR_CLAUDE_TOOLS, collaboratorSettings } from './access-policy.js';
-import { sandboxStatus, capDropLauncher, worktreeGitPaths } from './collab-sandbox.js';
+import { sandboxStatus, capDropLauncher, worktreeGitPaths, chatHomeRead } from './collab-sandbox.js';
 
 /**
  * The environment a collaborator's Claude — and so their shell — starts with.
@@ -1352,8 +1352,19 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey,
     // A factory's Director: what its run waits on the person for (D4), from the runner.
     let factory = null;
     if (s.factory && s.factory.role === 'manager' && factoryWaitsCb) { try { factory = factoryWaitsCb(s.id); } catch { factory = null; } }
-    return { pending: s.pending, plan: s.plan, messages: s.messages, pcWaiting: s.pcWaiting || null, state: s.state, waiting, limitResetsAt, factory };
+    return { pending: s.pending, plan: s.plan, messages: s.messages, secrets: secretWaitsOf(s), pcWaiting: s.pcWaiting || null, state: s.state, waiting, limitResetsAt, factory };
   }
+  /** The secrets this chat asked for and nobody has answered (the server's list), each with the call that asked. */
+  let secretWaitsCb = null;
+  function secretWaitsOf(s) {
+    let names = [];
+    if (secretWaitsCb) { try { names = secretWaitsCb(s.id) || []; } catch { names = []; } }
+    if (!names.length) return names;
+    const calls = (s.messages || []).filter((m) => m && m.kind === 'tool' && m.status === 'running' && /__secret_(get|run)$/.test(String(m.name || '')));
+    return names.map((name, i) => ({ name, entryId: (calls[i] || calls[0] || {}).id || '' }));
+  }
+  function setSecretWaits(fn) { secretWaitsCb = typeof fn === 'function' ? fn : null; }
+  function secretWaitsChanged(chatId) { const s = sessions.get(chatId); if (s) noteWaiting(s); }
   function waitingOnOf(s) {
     try { return waitingOf(waitingView(s)); } catch { return null; }
   }
@@ -1980,6 +1991,7 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey,
         projectsDir: config.projectsDir || '',
         dataDir: config.dataDir || '',
         home: homedir(),
+        homeRead: chatHomeRead({ closed: [config.projectsDir, config.dataDir, collaborator.worktreesRoot, collaborator.cacheRoot].filter(Boolean) }),
       }),
       }));
       // --strict-mcp-config means "ONLY servers named by --mcp-config". It was
@@ -4479,7 +4491,7 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey,
     onTitle(cb) { titleCb = typeof cb === 'function' ? cb : null; },
     sendMessage, cancelMessage, respond, pendingFor, answerClosed, interrupt, setPermissionMode, setModel,
     setEffort, setUltracode, setAutocompact, onAutocompact, modelsList, onWaitingChange, setIcon, emitHomepool, emitSchedule,
-    history, has, on, off, onAnyStateChange, onEscalation, onFactoryPermission, setFactoryWaits, factoryWaitsChanged, addCard, patchCard, setFirstChatHandler, onSessionGone, onChatEnded, onSuggestion, setBackground, closeCollaboratorSessions, lastTurnOutput, dismissAgents, dismissSuggestion, meta,
+    history, has, on, off, onAnyStateChange, onEscalation, onFactoryPermission, setFactoryWaits, factoryWaitsChanged, setSecretWaits, secretWaitsChanged, addCard, patchCard, setFirstChatHandler, onSessionGone, onChatEnded, onSuggestion, setBackground, closeCollaboratorSessions, lastTurnOutput, dismissAgents, dismissSuggestion, meta,
     askAside, generateTitle, dismissRecap, onRecap, onTurnEnd, personText, isDifferentJob, lastTurnFailed, lastTurnLimited,
     onCollaboratorUsage, onPendingChange, onEscalationGone, allowHostForSession, collaboratorSessionFor,
     set apiUrl(v) { apiUrl = v; },

@@ -42,7 +42,6 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -51,8 +50,6 @@ import kotlinx.coroutines.flow.first
 import mv.obitech.crundi.api.VoiceApi
 import mv.obitech.crundi.ui.chats.ChatDays
 import mv.obitech.crundi.ui.chats.toEnd
-import mv.obitech.crundi.ui.components.MarkdownText
-import mv.obitech.crundi.ui.components.fadeEdges
 import mv.obitech.crundi.ui.components.motionStill
 import mv.obitech.crundi.ui.ds.DsButton
 import mv.obitech.crundi.ui.ds.DsButtonVariant
@@ -103,7 +100,7 @@ internal fun CruConversation(ui: VoiceUi, more: VoiceMore, modifier: Modifier, p
     val workings = VoiceApi.WORKINGS in ui.caps
     val replyStyle = DsType.Body.copy(fontSize = if (phone) 15.sp else 16.sp, lineHeight = if (phone) 24.sp else 24.sp, color = DsColors.T1)
     // Fades out at its edges (12 at the field, 16 at the bar), as the web's .crv-chat: what scrolls away never reads as a bar.
-    LazyColumn(modifier.fadeEdges(), state = state, contentPadding = androidx.compose.foundation.layout.PaddingValues(top = DsDimens.S3, bottom = DsDimens.S4), verticalArrangement = Arrangement.spacedBy(DsDimens.S3)) {
+    LazyColumn(modifier, state = state, contentPadding = androidx.compose.foundation.layout.PaddingValues(top = DsDimens.S3, bottom = DsDimens.S4), verticalArrangement = Arrangement.spacedBy(DsDimens.S3)) {
         if (ui.moreHistory) item(key = "more") {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { DsButton("Earlier messages", more.onMoreHistory, variant = DsButtonVariant.Ghost, small = true, icon = "chevron-up") }
         }
@@ -163,7 +160,7 @@ private fun OwnerBubble(text: String, at: Long, thumb: (suspend (String) -> andr
                 .padding(horizontal = DsDimens.S3, vertical = DsDimens.S2),
         ) {
             SaidText(text, thumb, Alignment.End, DsType.Body.copy(color = DsColors.T1))
-            if (at > 0) MessageTime(at, Modifier.padding(top = 2.dp))
+            if (at > 0) MessageTime(at, Modifier.padding(top = DsDimens.S05))
         }
     }
 }
@@ -171,7 +168,7 @@ private fun OwnerBubble(text: String, at: Long, thumb: (suspend (String) -> andr
 /** A message's time, as the web's .crv-m time: HH:mm (24 hours), Geist Mono 11 --t3, tabular. */
 @Composable
 private fun MessageTime(at: Long, modifier: Modifier = Modifier) {
-    Text(hhmm(at), style = DsType.MonoSmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Normal, lineHeight = 15.4.sp), modifier = modifier)
+    Text(hhmm(at), style = TimeStyle, modifier = modifier)
 }
 
 /** A faded bubble about to be sent (queued, or still being heard), its X just left of it: a tap and it is not sent. */
@@ -202,11 +199,11 @@ private fun FadedBubble(text: String, note: String, onDrop: (() -> Unit)?) {
 @Composable
 private fun CruReply(text: String, detail: String, at: Long, style: androidx.compose.ui.text.TextStyle, onSay: (() -> Unit)?, speaking: Boolean, detailOpen: Boolean, onDetail: () -> Unit) {
     Column(Modifier.fillMaxWidth()) {
-        Column(Modifier.widthIn(max = 640.dp)) {
+        Column(Modifier.widthIn(max = ReplyMaxW)) {
             if (text.isNotEmpty()) Text(text, style = style)
             CruDetails(text, detail, detailOpen, onDetail, Modifier.padding(top = if (text.isNotEmpty()) DsDimens.S1 else 0.dp))
         }
-        if (at > 0 || onSay != null) Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (at > 0 || onSay != null) Row(Modifier.fillMaxWidth().padding(top = DsDimens.S05), verticalAlignment = Alignment.CenterVertically) {
             if (at > 0) MessageTime(at)
             androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
             if (onSay != null) SpeakerButton(speaking, onSay)
@@ -250,15 +247,15 @@ private fun StepRow(s: CruStep, opened: SnapshotStateMap<String, Boolean>, key: 
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(DsDimens.S2),
         ) {
-            if (s.running) DsSpinner(Modifier.size(13.dp)) else DsIcon(CruWorkings.icon(s.tool), size = DsDimens.IconRow, tint = DsColors.T3)
+            if (s.running) DsSpinner(Modifier.size(DsDimens.IconRow)) else DsIcon(CruWorkings.icon(s.tool), size = DsDimens.IconRow, tint = DsColors.T3)
             Text(s.what.ifEmpty { s.tool }, style = DsType.Desc.copy(color = DsColors.T1), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             val out = CruWorkings.outcome(s)
             if (out.isNotEmpty()) Text(out, style = DsType.Meta.merge(DsType.Figures).copy(color = if (s.ok == false) DsColors.Bad else DsColors.T3), maxLines = 1)
         }
         if (open && canOpen) Text(
             CruWorkings.resultLines(s),
-            style = DsType.Figures.copy(fontSize = 12.sp, lineHeight = 18.sp, color = DsColors.T2),
-            modifier = Modifier.fillMaxWidth().heightIn(max = 216.dp).background(DsColors.Bg2, DsDimens.ShapeCtl)
+            style = StepText,
+            modifier = Modifier.fillMaxWidth().heightIn(max = StepMaxH).background(DsColors.Bg2, DsDimens.ShapeCtl)
                 .verticalScroll(rememberScrollState()).padding(DsDimens.S2),
         )
     }
@@ -271,9 +268,9 @@ private fun hhmm(at: Long): String = java.text.SimpleDateFormat("HH:mm", java.ut
 private fun ThinkingBubble() {
     Row(
         Modifier.padding(vertical = DsDimens.S2).semantics { contentDescription = "Cru is thinking" },
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(DsDimens.S1),
     ) {
-        for (k in 0 until 3) Box(Modifier.size(6.dp).background(DsColors.T3, CircleShape))
+        for (k in 0 until 3) Box(Modifier.size(DsDimens.Dot).background(DsColors.T3, CircleShape))
     }
 }
 
@@ -336,15 +333,15 @@ internal fun ChipRow(chips: List<SaidPart.Chip>, thumb: (suspend (String) -> and
         for (c in chips) {
             val shape = RoundedCornerShape(DsDimens.RPill)
             Row(
-                Modifier.widthIn(max = 220.dp).background(DsColors.Bg2, shape).border(DsDimens.Hairline, DsColors.Line2, shape)
-                    .padding(horizontal = 7.dp, vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
+                Modifier.widthIn(max = ShowChipMaxW).background(DsColors.Bg2, shape).border(DsDimens.Hairline, DsColors.Line2, shape)
+                    .padding(horizontal = DsDimens.S15, vertical = DsDimens.IconTop),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S1),
             ) {
                 var img by remember(c.id) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
                 if (c.kind == "image" && c.id.isNotEmpty() && thumb != null) LaunchedEffect(c.id) { img = thumb(c.id) }
                 val i = img
-                if (i != null) androidx.compose.foundation.Image(i, null, Modifier.size(22.dp).background(DsColors.Bg3, RoundedCornerShape(5.dp)), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
-                else DsIcon(when { c.kind.isEmpty() -> "link"; c.kind == "image" -> "image"; c.kind == "video" -> "film"; c.kind == "audio" -> "music"; else -> "file" }, size = 12.dp, tint = DsColors.T2)
+                if (i != null) androidx.compose.foundation.Image(i, null, Modifier.size(ShowPicture).background(DsColors.Bg3, DsDimens.ShapeKbd), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                else DsIcon(when { c.kind.isEmpty() -> "link"; c.kind == "image" -> "image"; c.kind == "video" -> "film"; c.kind == "audio" -> "music"; else -> "file" }, size = DsDimens.IconSm, tint = DsColors.T2)
                 Text(
                     if (c.kind.isEmpty()) c.name else c.name + " · " + c.kind,
                     style = DsType.Meta.copy(color = DsColors.T1),
@@ -354,3 +351,14 @@ internal fun ChipRow(chips: List<SaidPart.Chip>, thumb: (suspend (String) -> and
         }
     }
 }
+
+// ─── Its own sizes ───
+
+private val TimeStyle = DsType.MonoSmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Normal, lineHeight = 15.4.sp)
+/** What a step read or wrote. */
+private val StepText = DsType.Figures.copy(fontSize = 12.sp, lineHeight = 18.sp, color = DsColors.T2)
+private val ReplyMaxW = 640.dp
+private val StepMaxH = 216.dp
+/** A thing shown with a message. */
+private val ShowChipMaxW = 220.dp
+private val ShowPicture = 22.dp

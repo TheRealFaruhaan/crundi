@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import mv.obitech.crundi.ui.ds.DsSheetSurface
+import mv.obitech.crundi.ui.operations.SheetTitle
 import mv.obitech.crundi.ui.shell.IconBusy
 import mv.obitech.crundi.ui.shell.IconPick
 import mv.obitech.crundi.ui.shell.ProjectIconActions
@@ -75,7 +76,7 @@ class Shell2IconScreens : ScreenshotTest() {
                 if (tablet) {
                     Box(Modifier.fillMaxSize().padding(DsDimens.S4), contentAlignment = Alignment.Center) { ProjectIconDialog(iconSheetTitle(p)) { body() } }
                 } else {
-                    DsSheetSurface(Modifier.align(Alignment.BottomCenter), title = iconSheetTitle(p)) { body() }
+                    DsSheetSurface(Modifier.align(Alignment.BottomCenter)) { SheetTitle(iconSheetTitle(p)); body() }
                 }
             }
         }

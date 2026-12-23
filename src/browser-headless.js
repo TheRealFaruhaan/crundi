@@ -11,9 +11,12 @@
  * and visible windows that genuinely do need it. This only takes over when
  * there is no host to ask.
  *
- * It speaks CDP directly over a WebSocket rather than pulling in Puppeteer:
- * `ws` is already a dependency, and a browser download is something the install
- * script provisions once rather than something npm drags in on every update.
+ * It speaks CDP directly rather than pulling in Puppeteer: a browser download is
+ * something the install script provisions once rather than something npm drags in
+ * on every update. It speaks it over two pipes only this process holds, never a
+ * port: a debugging port on loopback asks for no key, and whatever shares the
+ * machine's network (a collaborator's service, a page in this very browser) could
+ * drive every page in it and read the server's files through file://.
  *
  * The operation contract is deliberately identical to app/main.js's
  * browserIpcHandlers, down to reusing its page snippets verbatim, so both
@@ -21,12 +24,11 @@
  */
 
 import { spawn } from 'child_process';
-import { existsSync, readFileSync, mkdtempSync, rmSync, readdirSync } from 'fs';
+import { existsSync, mkdtempSync, rmSync, readdirSync } from 'fs';
 import { sweepStaleProfiles, sweepLine, socketDirOf, removeSocketDir } from './browser-profile-sweep.js';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import os from 'os';
-import { WebSocket } from 'ws';
 import { config } from './config.js';
 
 const LAUNCH_TIMEOUT_MS = 20000;
@@ -119,7 +121,7 @@ export function isSupported() { return !!findChrome(); }
 // ─── CDP plumbing ───
 
 let browserProc = null;
-let browserWs = null;
+let browserLink = null;           // the two pipes: { open, send, close }
 let profileDir = '';
 let launching = null;
 let nextId = 1;
@@ -134,7 +136,7 @@ export function sandboxStatus() {
 
 function cdpSend(method, params = {}, sessionId) {
   return new Promise((resolve, reject) => {
-    if (!browserWs || browserWs.readyState !== 1) return reject(new Error('The browser is not running'));
+    if (!browserLink || !browserLink.open) return reject(new Error('The browser is not running'));
     const id = nextId++;
     const timer = setTimeout(() => {
       pending.delete(id);
@@ -143,7 +145,7 @@ function cdpSend(method, params = {}, sessionId) {
     pending.set(id, { resolve, reject, timer });
     const msg = { id, method, params };
     if (sessionId) msg.sessionId = sessionId;
-    try { browserWs.send(JSON.stringify(msg)); }
+    try { browserLink.send(JSON.stringify(msg)); }
     catch (err) { pending.delete(id); clearTimeout(timer); reject(err); }
   });
 }
@@ -165,29 +167,38 @@ function onCdpMessage(raw) {
   }
 }
 
-/** Read the port and browser websocket path Chrome writes on startup. */
-function readDevToolsEndpoint(dir) {
-  const f = join(dir, 'DevToolsActivePort');
-  if (!existsSync(f)) return null;
-  // Chrome creates this file and then writes to it. On Windows it holds the
-  // file locked while it does, so a read that lands in that moment fails with
-  // EBUSY (or EPERM). That is "not ready yet", not an error: the caller polls,
-  // and the next read a moment later succeeds. Letting it throw made the first
-  // use of the browser fail outright now and then.
-  let text;
-  try { text = readFileSync(f, 'utf8'); } catch { return null; }
-  const lines = text.split('\n');
-  const port = parseInt(lines[0], 10);
-  const path = (lines[1] || '').trim();
-  if (!Number.isFinite(port) || !path) return null;
-  return 'ws://127.0.0.1:' + port + path;
+/**
+ * Chrome's end of --remote-debugging-pipe: it reads commands on fd 3 and writes answers on fd 4, each one JSON text
+ * ended by a zero byte. A closed pipe ends the browser, so one is never left running after a server that was killed.
+ */
+function linkTo(proc) {
+  const [, , , toChrome, fromChrome] = proc.stdio;
+  const link = {
+    open: true,
+    send(text) { toChrome.write(text + '\0'); },
+    close() { link.open = false; try { toChrome.end(); } catch { /* gone */ } },
+  };
+  let parts = [];   // of a message still coming: a picture of a page is several megabytes
+  fromChrome.on('data', (chunk) => {
+    let from = 0;
+    for (let at = chunk.indexOf(0); at >= 0; at = chunk.indexOf(0, from)) {
+      parts.push(chunk.subarray(from, at));
+      onCdpMessage(Buffer.concat(parts).toString('utf8'));
+      parts = [];
+      from = at + 1;
+    }
+    if (from < chunk.length) parts.push(chunk.subarray(from));
+  });
+  const over = () => { link.open = false; if (browserLink === link) browserLink = null; };
+  for (const pipe of [toChrome, fromChrome]) { pipe.on('error', over); pipe.on('close', over); }
+  return link;
 }
 
 function spawnChrome(bin, dir, noSandbox) {
   const args = [
     '--headless=new',
     '--disable-gpu',
-    '--remote-debugging-port=0',
+    '--remote-debugging-pipe',
     '--user-data-dir=' + dir,
     '--no-first-run',
     '--no-default-browser-check',
@@ -195,21 +206,35 @@ function spawnChrome(bin, dir, noSandbox) {
     '--disable-background-networking',
     '--disable-extensions',
     '--mute-audio',
+    // Every frame and window, which the page's own block (LINK_LOCAL) does not reach.
+    '--host-resolver-rules=' + ['169.254.*', '[fe80:*]', '[fd00:ec2:*]', 'metadata.google.internal'].map((h) => `MAP ${h} ~NOTFOUND`).join(', '),
     'about:blank',
   ];
   if (noSandbox) args.unshift('--no-sandbox');
-  return spawn(bin, args, { stdio: ['ignore', 'ignore', 'pipe'], detached: false });
+  const proc = spawn(bin, args, { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], detached: false });
+  proc.on('error', () => { /* it did not start: startChrome sees no answer */ });
+  return proc;
 }
 
-async function waitForEndpoint(dir, proc, ms) {
-  const deadline = Date.now() + ms;
-  while (Date.now() < deadline) {
-    if (proc.exitCode !== null) return null;   // it died; stop waiting
-    const ep = readDevToolsEndpoint(dir);
-    if (ep) return ep;
-    await new Promise((r) => setTimeout(r, 120));
-  }
-  return null;
+/** Start it and wait for its first answer. null when it did not come up. */
+async function startChrome(bin, dir, noSandbox) {
+  const proc = spawnChrome(bin, dir, noSandbox);
+  if (!proc.pid) return { proc, up: false };
+  browserLink = linkTo(proc);
+  let timer = null;
+  const up = await Promise.race([
+    cdpSend('Browser.getVersion').then(() => true, () => false),
+    new Promise((r) => { proc.once('exit', () => r(false)); timer = setTimeout(() => r(false), LAUNCH_TIMEOUT_MS); }),
+  ]);
+  clearTimeout(timer);
+  if (!up) { browserLink?.close(); browserLink = null; dropPending('The browser did not start'); }
+  return { proc, up };
+}
+
+/** Nobody is left to answer these. */
+function dropPending(why) {
+  for (const [, p] of pending) { clearTimeout(p.timer); p.reject(new Error(why)); }
+  pending.clear();
 }
 
 /**
@@ -222,8 +247,8 @@ async function waitForEndpoint(dir, proc, ms) {
  * sandboxStatus() instead of degrading quietly.
  */
 async function ensureBrowser() {
-  if (browserWs && browserWs.readyState === 1) return;
   if (launching) return launching;
+  if (browserProc && browserLink && browserLink.open) return;
 
   launching = (async () => {
     const bin = findChrome();
@@ -236,18 +261,16 @@ async function ensureBrowser() {
     lastSweepResult = sweepStaleProfiles({ ...(sweepClock ? { now: sweepClock() } : {}) });
     { const line = sweepLine(lastSweepResult); if (line) console.log(line); }
     profileDir = mkdtempSync(join(os.tmpdir(), 'crundi-chrome-'));
-    let proc = spawnChrome(bin, profileDir, false);
-    let endpoint = await waitForEndpoint(profileDir, proc, LAUNCH_TIMEOUT_MS);
+    let { proc, up } = await startChrome(bin, profileDir, false);
 
-    if (!endpoint) {
+    if (!up) {
       // (What the first try left in the temp folder for its socket goes with it:
       // the second makes its own, and nothing would point at the first's again.)
       const firstSocket = socketDirOf(profileDir);
       try { proc.kill('SIGKILL'); } catch { /* already gone */ }
       removeSocketDir(firstSocket);
-      proc = spawnChrome(bin, profileDir, true);
-      endpoint = await waitForEndpoint(profileDir, proc, LAUNCH_TIMEOUT_MS);
-      if (!endpoint) {
+      ({ proc, up } = await startChrome(bin, profileDir, true));
+      if (!up) {
         try { proc.kill('SIGKILL'); } catch { /* already gone */ }
         throw new Error('Chrome would not start. Check its shared libraries are installed.');
       }
@@ -256,23 +279,14 @@ async function ensureBrowser() {
       sandboxDisabled = false;
     }
 
-    const ws = new WebSocket(endpoint, { maxPayload: 256 * 1024 * 1024 });
-    await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('Timed out connecting to the browser')), LAUNCH_TIMEOUT_MS);
-      ws.once('open', () => { clearTimeout(timer); resolve(); });
-      ws.once('error', (e) => { clearTimeout(timer); reject(e); });
-    });
-    ws.on('message', (d) => onCdpMessage(d.toString()));
-    ws.on('close', () => { browserWs = null; });
-
     browserProc = proc;
-    browserWs = ws;
-    proc.once('exit', () => {
+    const over = () => {
+      if (browserProc !== proc) return;   // a later one is running
       browserProc = null;
-      browserWs = null;
-      for (const [, p] of pending) { clearTimeout(p.timer); p.reject(new Error('The browser exited')); }
-      pending.clear();
-    });
+      browserLink = null;
+      dropPending('The browser exited');
+    };
+    if (proc.exitCode !== null || proc.signalCode !== null) over(); else proc.once('exit', over);
   })().finally(() => { launching = null; });
 
   return launching;
@@ -310,9 +324,9 @@ export async function shutdown() {
   const dir = profileDir;
   // Chrome's own folder for its socket, beside the profile in the temp folder: it goes with the profile.
   const socket = dir ? socketDirOf(dir) : '';
-  try { browserWs?.close(); } catch { /* ignore */ }
+  try { browserLink?.close(); } catch { /* ignore */ }
   try { proc?.kill(); } catch { /* ignore */ }
-  browserWs = null;
+  browserLink = null;
   browserProc = null;
   profileDir = '';
   if (dir) {
@@ -378,8 +392,16 @@ function argsToText(args) {
   }).join(' ');
 }
 
+// A cloud machine's own data (its keys and start-up script) is handed out at a link-local address to whoever asks from
+// it. No page needs it, and one a collaborator opens, or that sends the browser there, must not have it.
+const LINK_LOCAL = ['*://169.254.*', '*://[fe80:*', '*://[fd00:ec2:*', '*://metadata.google.internal*'];
+
 function attachEvents(entry) {
   sessionHandlers.set(entry.sessionId, (method, p) => {
+    if (method === 'Fetch.requestPaused') {
+      cdpSend('Fetch.failRequest', { requestId: p.requestId, errorReason: 'AddressUnreachable' }, entry.sessionId).catch(() => { /* the page is gone */ });
+      return;
+    }
     if (method === 'Runtime.consoleAPICalled') {
       entry.consoleLogs.push({ time: Date.now(), text: argsToText(p.args) });
       if (entry.consoleLogs.length > MAX_CONSOLE) entry.consoleLogs.shift();
@@ -398,6 +420,9 @@ function attachEvents(entry) {
         timestamp: Date.now(),
       });
       if (entry.networkEntries.length > MAX_NETWORK) entry.networkEntries.shift();
+    } else if (method === 'Network.responseReceived' && /^\[?(169\.254\.|fe[89ab]|fd00:ec2:|::ffff:(169\.254\.|a9fe:))/i.test(p.response?.remoteIPAddress || '')) {
+      // A name that leads to such an address is known only once it has answered: the page goes before it is read.
+      cdpSend('Page.navigate', { url: 'about:blank' }, entry.sessionId).catch(() => { /* the page is gone */ });
     } else if (entry.recording && method === 'Network.responseReceived') {
       const e = entry.networkEntries.find((x) => x.id === p.requestId);
       if (e) {
@@ -549,6 +574,7 @@ const ops = {
       await cdpSend('Runtime.enable', {}, entry.sessionId);
       await cdpSend('Log.enable', {}, entry.sessionId);
       await cdpSend('Network.enable', {}, entry.sessionId);
+      await cdpSend('Fetch.enable', { patterns: LINK_LOCAL.map((urlPattern) => ({ urlPattern })) }, entry.sessionId);
       // `mobile` and `dpr` are for Crundi's own widget renders (widget-render.js):
       // a phone is not a narrow desktop. Touch changes which CSS applies
       // (hover, pointer) and density changes how thin a hairline looks.

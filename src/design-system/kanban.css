@@ -152,6 +152,7 @@
 /* No project, loading, a failure with Retry: the words alone, in the middle. */
 .kan-state { display: flex; flex-direction: column; align-items: center; gap: var(--s-3); margin: auto; padding: var(--s-6) var(--s-4); font-size: 13px; line-height: 1.5; color: var(--t2); text-align: center; }
 .kan-state > p { margin: 0; }
+.kan-state--bad { align-self: stretch; align-items: stretch; margin: 0; padding: var(--s-3); text-align: left; }
 
 /* ─── A card's attachments: 56 squares, 8 apart, then "+" (a popover; a sheet on the phone) ─── */
 .kan-clip { width: 288px; }

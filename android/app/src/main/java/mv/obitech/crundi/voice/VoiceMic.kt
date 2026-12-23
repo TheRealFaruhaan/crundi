@@ -35,8 +35,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import mv.obitech.crundi.ui.ds.DsIcon
 import mv.obitech.crundi.ui.theme.DsColors
-import mv.obitech.crundi.ui.theme.DsMotion
 import kotlin.math.hypot
+import mv.obitech.crundi.ui.theme.DsDimens
 
 /**
  * Cru's state in its colours (design system, "Cru is the one place with full colour"): listening sky to
@@ -44,9 +44,9 @@ import kotlin.math.hypot
  * problem --bad. [from] and [to] are the mic's fill and the contour rings' two colours; [dot] the header's.
  */
 enum class CruTone(val from: Color, val to: Color, val word: String) {
-    Listening(DsColors.CruListen, INDIGO, "Listening"),
+    Listening(DsColors.CruListen, DsColors.CruListenDeep, "Listening"),
     /** Keyboard mode waiting for typing: the mic is stopped, so never "Listening" (owner, 18 Dec); the listen tone. */
-    Ready(DsColors.CruListen, INDIGO, "Ready"),
+    Ready(DsColors.CruListen, DsColors.CruListenDeep, "Ready"),
     Thinking(DsColors.CruThink, DsColors.Brand2, "Thinking"),
     Speaking(DsColors.CruSpeak, DsColors.CruListen, "Speaking"),
     Waking(DsColors.Brand1, DsColors.Brand2, "Waking"),
@@ -74,9 +74,6 @@ enum class CruTone(val from: Color, val to: Color, val word: String) {
         }
     }
 }
-
-/** Indigo, between the mark's two (the mockup's mic: sky through #6366f1 to #4f46e5). */
-private val INDIGO = Color(0xFF6366F1)
 
 /** Holding the mic (docs/build/redesign-5.md O4), the chat composer's gesture and numbers (ChatVoice). */
 object CruHold {
@@ -178,17 +175,17 @@ fun CruMic(
             // Read in the draw only: the gate's frames are draws.
             val lvl = if (still || motion == null) 0f else { motion.frame; motion.motion.shown }
             val r = MIC.dp.toPx() / 2f
-            val grow = 4.dp.toPx() * lvl
-            drawCircle(from.copy(alpha = 0.07f), r + 12.dp.toPx() + grow * 1.6f, center)
-            drawCircle(DsColors.Bg0, r + 6.dp.toPx() + grow, center)
-            drawCircle(from.copy(alpha = 0.12f), r + 6.dp.toPx() + grow, center)
+            val grow = DsDimens.S1.toPx() * lvl
+            drawCircle(from.copy(alpha = 0.07f), r + DsDimens.S3.toPx() + grow * 1.6f, center)
+            drawCircle(DsColors.Bg0, r + DsDimens.S15.toPx() + grow, center)
+            drawCircle(from.copy(alpha = 0.12f), r + DsDimens.S15.toPx() + grow, center)
             drawCircle(
                 Brush.radialGradient(listOf(lerpWhite(from), to, to), center = Offset(center.x - r * 0.3f, center.y - r * 0.4f), radius = r * 1.6f),
                 r, center,
             )
-            if (holding) drawCircle(Color.White.copy(alpha = 0.18f), r, center)
+            if (holding) drawCircle(DsColors.Paper.copy(alpha = 0.18f), r, center)
         }
-        DsIcon("mic", Modifier, size = 22.dp, tint = Color.White)
+        DsIcon("mic", Modifier, size = MicIcon, tint = DsColors.Paper)
     }
 }
 
@@ -203,8 +200,12 @@ private suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.tap
 }
 
 /** The fill's light side: the colour a third of the way to white (the mockup's #7dd3fc on sky). */
-private fun lerpWhite(c: Color): Color = androidx.compose.ui.graphics.lerp(c, Color.White, 0.35f)
+private fun lerpWhite(c: Color): Color = androidx.compose.ui.graphics.lerp(c, DsColors.Paper, 0.35f)
 
 /** The mic, and the room its two rings take (12 out each side). */
 const val MIC = 56
 private const val MIC_TOUCH = 80
+
+// ─── Its own sizes ───
+
+private val MicIcon = 22.dp

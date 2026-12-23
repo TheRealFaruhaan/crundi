@@ -1,188 +1,327 @@
 package mv.obitech.crundi.ui.planning
 
-import androidx.compose.animation.core.VectorConverter
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
-import mv.obitech.crundi.ui.components.errorText
-
+import mv.obitech.crundi.ui.ds.dsCouldNotLoad
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.layoutId
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import mv.obitech.crundi.api.ApiException
+import mv.obitech.crundi.api.errorText
 import mv.obitech.crundi.api.model.KanbanBoard
+import mv.obitech.crundi.api.model.MediaItem
 import mv.obitech.crundi.api.model.MindMap
 import mv.obitech.crundi.api.model.MindNode
-import mv.obitech.crundi.ui.components.ButtonKind
-import mv.obitech.crundi.ui.components.CrundiButton
-import mv.obitech.crundi.ui.components.CrundiChip
-import mv.obitech.crundi.ui.components.CrundiDialog
-import mv.obitech.crundi.ui.components.CrundiDivider
-import mv.obitech.crundi.ui.components.CrundiIconButton
-import mv.obitech.crundi.ui.components.CrundiTextField
-import mv.obitech.crundi.ui.components.DialogCard
-import mv.obitech.crundi.ui.components.EmptyState
-import mv.obitech.crundi.ui.components.ErrorState
-import mv.obitech.crundi.ui.components.LoadingState
-import mv.obitech.crundi.ui.components.SectionHeader
-import mv.obitech.crundi.ui.icons.CrundiIcon
+import mv.obitech.crundi.ui.ds.dsFormCancel
+import mv.obitech.crundi.ui.ds.DsActItem
+import mv.obitech.crundi.ui.ds.DsActionMenu
+import mv.obitech.crundi.ui.ds.DsAsk
+import mv.obitech.crundi.ui.ds.DsAskSpec
+import mv.obitech.crundi.ui.ds.DsBottomSheet
+import mv.obitech.crundi.ui.ds.DsButton
+import mv.obitech.crundi.ui.ds.DsButtonVariant
+import mv.obitech.crundi.ui.ds.DsEmpty
+import mv.obitech.crundi.ui.ds.DsFailed
+import mv.obitech.crundi.ui.ds.DsIconButton
+import mv.obitech.crundi.ui.ds.DsLoading
+import mv.obitech.crundi.ui.ds.DsPageBar
+import mv.obitech.crundi.ui.ds.DsPageDimens
+import mv.obitech.crundi.ui.ds.DsSearchField
+import mv.obitech.crundi.ui.ds.DsSwitch
+import mv.obitech.crundi.ui.ds.dsActs
+import mv.obitech.crundi.ui.ds.dsFigures
+import mv.obitech.crundi.ui.ds.dsPhone
+import mv.obitech.crundi.ui.ds.rememberDsSearch
 import mv.obitech.crundi.ui.nav.LocalNavigator
 import mv.obitech.crundi.ui.shell.Area
 import mv.obitech.crundi.ui.shell.LocalAppServices
-import mv.obitech.crundi.ui.theme.CrundiColors
-import mv.obitech.crundi.ui.theme.CrundiType
-import mv.obitech.crundi.ui.theme.Dimens
-import kotlinx.coroutines.launch
+import mv.obitech.crundi.ui.shell.ProjectSummary
+import mv.obitech.crundi.ui.theme.DsColors
+import mv.obitech.crundi.ui.theme.DsDimens
+import mv.obitech.crundi.ui.theme.DsTheme
+import mv.obitech.crundi.ui.theme.DsType
+import mv.obitech.crundi.ui.workspace.media.MediaDialog
+import mv.obitech.crundi.ui.workspace.media.MediaViewer
 import kotlin.math.max
-import kotlin.math.min
+
+/*
+ * The Mindmap tab on the design system (docs/design-system.md, Patterns, Mindmap; spec 7c, 3.2), as the web's
+ * crundi-mindmap.js. The bar: the search with its count, the projects (a menu), Show finished, Media, zoom out and
+ * in, Fit, help and Add idea; under 760 of the tab's width search, projects, "…" and Add idea, the zoom at the map's
+ * corner. A line says how many ideas the filters hide. The map (MindMapCanvas.kt); the selected idea's actions in a
+ * 44 bar at the foot; its details (MindMapDetails.kt) a 320 column at the right, under 600 a sheet.
+ */
 
 @Stable
 class MindMapCallbacks(
     val onAdd: (text: String, parentId: String?) -> Unit = { _, _ -> },
-    val onSave: (node: MindNode, text: String, notes: List<String>) -> Unit = { _, _, _ -> },
+    /** Save an idea; [done] gets null when saved or why not (the words stay on the map marked "Not saved" then: F69). */
+    val onSave: (node: MindNode, text: String, notes: List<String>, done: (String?) -> Unit) -> Unit = { _, _, _, _ -> },
     val onDelete: (MindNode) -> Unit = {},
     val onMove: (node: MindNode, parentId: String?, index: Int?) -> Unit = { _, _, _ -> },
     val onScope: (MindNode, String?) -> Unit = { _, _ -> },
     val onLink: (node: MindNode, project: String, taskId: String, todoId: String?) -> Unit = { _, _, _, _ -> },
     val onUnlink: (MindNode) -> Unit = {},
+    /** A collaborator is signed in: their ideas always have their project, so only a card is unlinked (F90). */
+    val confined: () -> Boolean = { false },
     /** The link picker wants a project's board. */
     val onNeedBoard: (String) -> Unit = {},
     val onOpenKanban: () -> Unit = {},
     val onRetry: () -> Unit = {},
+    /** Its reference into a chat's message box (the chats are asked for then). */
+    val onSend: (MindNode) -> Unit = {},
+    val onRetryMedia: () -> Unit = {},
+    /** The linked card on its board, its project opened first. */
+    val onOpenCard: (project: String, taskId: String) -> Unit = { _, _ -> onOpenKanban() },
+    /**
+     * A new idea typed in a row: saved one after another, so one typed under an idea still on its way goes under it
+     * once it has its id ([parentId] is asked for then). [index]: its place among its parent's ideas (null: last).
+     * [done] is told its id, or null when it did not save.
+     */
+    val onAddIdea: (text: String, parentId: () -> String?, index: Int?, done: (String?) -> Unit) -> Unit = { t, p, _, d -> onAdd(t, p()); d(null) },
 )
 
 /** What is open over the map. Screen-local; tests can start with one. */
 sealed interface MindPopup {
+    /** The details: wide the column, under 600 the sheet. */
     data class Details(val id: String) : MindPopup
-    data class Edit(val id: String) : MindPopup
-    data class Add(val parentId: String?) : MindPopup
     data class Link(val id: String) : MindPopup
     data class Move(val id: String) : MindPopup
     data class Delete(val id: String) : MindPopup
+    /** One idea's media alone, with Upload (the details' Attach). */
+    data class Files(val id: String) : MindPopup
+    /** The map's own media. */
+    data object Media : MindPopup
+    data object Help : MindPopup
 }
 
 // ─── Route ───
 
+/** An idea to select when the map opens next (Media's "Go to the idea"). */
+object MindMapFocus {
+    @Volatile var pending: String? = null
+    fun take(): String? = pending.also { pending = null }
+}
+
 @Composable
 fun MindMapRoute() {
-    val api = LocalAppServices.current.api
+    val services = LocalAppServices.current
+    val api = services.api
     val nav = LocalNavigator.current
-    val shell by LocalAppServices.current.shell.state.collectAsStateWithLifecycle()
+    val shell by services.shell.state.collectAsStateWithLifecycle()
     val loader = rememberLoader(Unit, events = arrayOf("mindmap", "kanban")) { api.mindmap.get() }
+    // The map's files (linked to ideas): live as the Media tab is.
+    val media = rememberLoader(Unit, events = arrayOf("media")) { api.media.list(null, kind = "mindmap") }
     val actions = rememberActions { loader.refresh() }
-    val boards = remember { androidx.compose.runtime.mutableStateMapOf<String, Load<KanbanBoard>>() }
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val boards = remember { mutableStateMapOf<String, Load<KanbanBoard>>() }
+    val scope = rememberCoroutineScope()
+    // Ideas typed quickly wait their turn outside the page, so leaving the tab drops none of them (F31).
+    val appCtx = LocalContext.current.applicationContext
+    val here = remember { MindHere() }
+    DisposableEffect(Unit) { onDispose { here.shown = false } }
+    // What was typed and is not on the server yet outlives the page too: it is on the map again on return (F84).
+    val kept = remember(api) { MindKepts.of(api) }
+    fun refused(what: String, e: ApiException) {
+        if (here.shown) actions.message = errorText(e)
+        else android.widget.Toast.makeText(appCtx, "$what: ${errorText(e)}. What you wrote is kept on the mindmap", android.widget.Toast.LENGTH_LONG).show()
+    }
+    val ideas = remember {
+        MindIdeaSaver({ t, p -> api.mindmap.add(t, p).id }, { id, p, i -> api.mindmap.move(id, p, i) }) { e -> refused("An idea was not added", e) }
+    }
+    var sendFor by remember { mutableStateOf<MindNode?>(null) }
     val cb = remember {
         MindMapCallbacks(
             onAdd = { t, p -> actions.run { api.mindmap.add(t, p) } },
-            onSave = { n, t, notes -> actions.run { api.mindmap.update(n.id, t, notes) } },
+            onSave = { n, t, notes, done ->
+                saveIdea(kept, n, t, notes, { api.mindmap.update(n.id, t, notes) }, shown = { here.shown }) { e ->
+                    if (e == null) { done(null); if (here.shown) loader.refresh() } else { refused("An idea was not saved", e); done(errorText(e)) }
+                }
+            },
             onDelete = { n -> actions.run { api.mindmap.delete(n.id) } },
             onMove = { n, p, i -> actions.run { api.mindmap.move(n.id, p, i) } },
             onScope = { n, p -> actions.run { api.mindmap.scope(n.id, p) } },
             onLink = { n, p, t, d -> actions.run { api.mindmap.link(n.id, p, t, d) } },
             onUnlink = { n -> actions.run { api.mindmap.unlink(n.id) } },
+            confined = { services.shell.state.value.confined },
             onNeedBoard = { p ->
                 if (boards[p] !is Load.Ready) {
                     boards[p] = Load.Loading
-                    scope.launch { boards[p] = try { Load.Ready(api.kanban.board(p)) } catch (e: mv.obitech.crundi.api.ApiException) { Load.Failed(errorText(e)) } }
+                    scope.launch { boards[p] = try { Load.Ready(api.kanban.board(p)) } catch (e: ApiException) { Load.Failed(errorText(e)) } }
                 }
             },
             onOpenKanban = { nav.area(Area.Kanban) },
             onRetry = { loader.refresh() },
+            onSend = { sendFor = it },
+            onRetryMedia = { media.refresh() },
+            onOpenCard = { p, task ->
+                val s = services.shell.state.value
+                if (p.isNotEmpty() && p != s.currentProject && s.projects.any { it.alias == p }) services.shell.selectProject(p)
+                KanbanOpen.taskId = task
+                nav.area(Area.Kanban)
+            },
+            onAddIdea = { t, parent, index, done -> ideas.add(t, parent, index) { id -> done(id); if (here.shown) loader.refresh() } },
         )
     }
+    val focus = remember { MindMapFocus.take() }
     Box(Modifier.fillMaxSize()) {
-        MindMapScreen(loader.load, shell.projects.map { it.alias }, shell.currentProject, cb, boards)
+        MindMapScreen(loader.load, shell.projects, shell.currentProject, cb, boards, media.load, initialSelected = focus, kept = kept)
         ActionError(actions)
+    }
+    sendFor?.let { MindSendSheet(it) { sendFor = null } }
+}
+
+/** Whether the Mindmap is still on screen (an idea refused after leaving is said in a toast, not on the page). */
+private class MindHere { @Volatile var shown = true }
+
+/** Words of an idea the server refused: the text, why ("" when not said), and its notes when those were changed too. */
+data class MindNotSaved(val text: String, val why: String, val notes: List<String>? = null)
+
+/**
+ * What was typed on the map and is not on the server (docs/design-system.md, "Not saved"), outliving the page as a
+ * note's words do (NoteLine): new ideas on their way or refused, and refused words. The map shows them again when it
+ * is opened again (F84).
+ */
+@androidx.compose.runtime.Stable
+class MindKept {
+    /** Ideas whose words the server refused. */
+    val unsaved = mutableStateMapOf<String, MindNotSaved>()
+    /** Ideas typed and still on their way (ids "tmp…"), each just after the idea it was typed after. */
+    val pending = mutableStateListOf<MindNode>()
+    val pendingAfter = mutableStateMapOf<String, String?>()
+    /** The ids the server gave them. */
+    val realIds = mutableStateMapOf<String, String>()
+    private var seq = 0
+    /** The page on show, told when a new idea has its own id. */
+    var onReal: ((tmp: String, id: String) -> Unit)? = null
+
+    fun nextId() = "tmp" + (seq++)
+
+    /** The page opens and reads the map anew: ideas the server has taken since are in it, or deleted. */
+    fun opened() {
+        val there = pending.filter { !it.id.startsWith("tmp") }.map { it.id }.toSet()
+        pending.removeAll { it.id in there }
+        for (id in there) pendingAfter.remove(id)
     }
 }
 
+/** What each server's map keeps, for as long as the app runs. */
+object MindKepts {
+    private val kept = java.util.WeakHashMap<Any, MindKept>()
+    fun of(server: Any): MindKept = synchronized(kept) { kept.getOrPut(server) { MindKept() } }
+}
+
+/**
+ * Save an idea's words in [scope], which outlives the page, so leaving the tab does not end it. Refused after the page
+ * was left ([shown] false), the words, and the notes when they were changed, stay in [kept], marked "Not saved".
+ */
+internal fun saveIdea(
+    kept: MindKept, n: MindNode, text: String, notes: List<String>, send: suspend () -> Unit, shown: () -> Boolean,
+    scope: kotlinx.coroutines.CoroutineScope = PlanningScope,
+    on: kotlin.coroutines.CoroutineContext = kotlinx.coroutines.Dispatchers.Main.immediate,
+    done: (ApiException?) -> Unit,
+) = scope.launch(on) {
+    val why = try { send(); null } catch (e: ApiException) { e }
+    val before = kept.unsaved[n.id]
+    if (why == null) kept.unsaved.remove(n.id)
+    done(why)
+    if (why != null && !shown()) kept.unsaved[n.id] = MindNotSaved(text, errorText(why), if (notes != n.notes) notes else before?.notes)
+}
+
+/** One idea at a time, on the server's order of arrival: a parent typed a moment ago is there before its child. */
+private val MindSaving = Mutex()
+
+/**
+ * Ideas typed quickly (F31): each is added in its turn, after the one before, in a scope that outlives the page, so
+ * those still waiting when the person leaves the tab are added all the same. [add] gives the new idea's id; [move]
+ * puts it at its place when it belongs before the end of its level. A refusal goes to [onError] and the idea's
+ * [add] answer is null.
+ */
+class MindIdeaSaver(
+    private val add: suspend (text: String, parent: String?) -> String,
+    private val move: suspend (id: String, parent: String?, index: Int) -> Unit,
+    private val scope: kotlinx.coroutines.CoroutineScope = PlanningScope,
+    /** Where [done] and [onError] are called: the main thread, as the page's state is written there. */
+    private val on: kotlin.coroutines.CoroutineContext = kotlinx.coroutines.Dispatchers.Main.immediate,
+    private val onError: (ApiException) -> Unit,
+) {
+    fun add(text: String, parent: () -> String?, index: Int?, done: (String?) -> Unit) = scope.launch(on) {
+        val id = MindSaving.withLock {
+            try {
+                val p = parent()
+                val id = add(text, p)
+                // A new idea goes to the end of its level; if it belongs earlier, it is moved there.
+                if (index != null) move(id, p, index)
+                id
+            } catch (e: ApiException) { onError(e); null }
+        }
+        done(id)
+    }
+}
 
 // ─── Layout ───
 
 /** Where each shown idea sits, in dp, the tree growing left to right as on the desktop. */
 object MindLayout {
+    /** The phone's column, node and gap; elsewhere MmDimens's 235, 180 and 14. */
     const val COL = 200f
     const val WIDTH = 168f
     const val GAP = 16f
     const val PAD = 24f
-    const val ADD_H = 40f
+    /** The "add idea" box. */
+    const val ADD_H = 24f
+    /** The least height of an idea, and of the map. */
+    const val MIN_H = 40f
 
     data class Place(val id: String, val x: Float, val y: Float, val h: Float, val parent: String?)
 
     /**
-     * [heights] by id (dp; unknown = 48). [children] gives the shown children of an id
-     * (ids starting with "add:" are add boxes). Returns places keyed by id and the total height.
+     * [heights] by id (dp). [children] gives the shown children of an id (ids starting with "add:" are add boxes:
+     * a parent sits in the middle of its own ideas, not of them). Returns places keyed by id and the total height.
      */
-    fun layout(roots: List<String>, children: (String) -> List<String>, heights: (String) -> Float): Pair<Map<String, Place>, Float> {
+    fun layout(roots: List<String>, children: (String) -> List<String>, col: Float = COL, gap: Float = GAP, heights: (String) -> Float): Pair<Map<String, Place>, Float> {
         val out = LinkedHashMap<String, Place>()
         var cursor = PAD
         fun shift(id: String, by: Float) {
@@ -192,597 +331,574 @@ object MindLayout {
         fun place(id: String, depth: Int, parent: String?) {
             val h = heights(id)
             val kids = if (id.startsWith("add:")) emptyList() else children(id)
-            val x = PAD + depth * COL
+            val x = PAD + depth * col
             if (kids.isEmpty()) {
                 out[id] = Place(id, x, cursor + h / 2, h, parent)
-                cursor += h + GAP
+                cursor += h + gap
                 return
             }
             val start = cursor
             for (k in kids) place(k, depth + 1, id)
-            var y = (out[kids.first()]!!.y + out[kids.last()]!!.y) / 2
+            val real = kids.filter { !it.startsWith("add:") }.ifEmpty { kids }
+            var y = (out[real.first()]!!.y + out[real.last()]!!.y) / 2
             if (y - h / 2 < start) {
                 val by = start - (y - h / 2)
                 for (k in kids) shift(k, by)
                 y += by; cursor += by
             }
             out[id] = Place(id, x, y, h, parent)
-            cursor = max(cursor, y + h / 2 + GAP)
+            cursor = max(cursor, y + h / 2 + gap)
         }
         for (r in roots) place(r, 0, null)
-        return out to cursor + PAD - GAP
+        return out to cursor + PAD - gap
     }
 }
 
 // ─── Screen ───
 
+/** The project filter's key for the ideas in no project ("General"). */
+object MindFilter {
+    const val GENERAL = ""
+}
+
+/** The ideas the filters let through: neither it nor an idea above it in a project switched off, or finished while those are hidden. */
+internal fun mindPasses(n: MindNode, byId: Map<String, MindNode>, hidden: Set<String>, showFinished: Boolean): Boolean {
+    var cur: MindNode? = n
+    var steps = 0
+    while (cur != null && steps++ < 64) {
+        if ((cur.effectiveProject ?: MindFilter.GENERAL) in hidden) return false
+        if (!showFinished && cur.finished()) return false
+        cur = cur.parentId?.let { byId[it] }
+    }
+    return true
+}
+
+/** The four walks of Ctrl+Shift and an arrow. */
+internal val MIND_WALKS = setOf(MindNext.WalkUp, MindNext.WalkDown, MindNext.WalkLeft, MindNext.WalkRight)
+
+/**
+ * Where Ctrl+Shift and an arrow go from [n], as the web's: up and down the ideas shown on its level, on into the next
+ * parent's when one runs out; left its parent; right the middle idea under it (the earlier of two middles), a folded
+ * idea's too. Null: nowhere to go.
+ */
+internal fun mindWalk(m: MindMap, shown: (MindNode) -> Boolean, collapsed: Collection<String>, searching: Boolean, n: MindNode, dir: MindNext): String? {
+    val byId = m.nodes.associateBy { it.id }
+    if (dir == MindNext.WalkLeft) return n.parentId?.takeIf { byId[it] != null }
+    if (dir == MindNext.WalkRight) return m.children(n.id).filter(shown).let { kids -> kids.getOrNull((kids.size - 1) / 2)?.id }
+    val order = ArrayList<Pair<String, Int>>()
+    fun visit(x: MindNode, depth: Int) {
+        if (!shown(x) || depth > 64) return
+        order += x.id to depth
+        if (!searching && x.id in collapsed) return
+        m.children(x.id).forEach { visit(it, depth + 1) }
+    }
+    m.nodes.filter { it.parentId == null || byId[it.parentId] == null }.forEach { visit(it, 0) }
+    val depth = order.firstOrNull { it.first == n.id }?.second ?: return null
+    val same = order.filter { it.second == depth }.map { it.first }
+    val i = same.indexOf(n.id)
+    return when (dir) {
+        MindNext.WalkUp -> same.getOrNull(i - 1)
+        MindNext.WalkDown -> same.getOrNull(i + 1)
+        else -> null
+    }
+}
+
+/** "3 ideas", "1 idea", "None found": what the search found. */
+internal fun mindFoundWords(n: Int) = if (n == 0) "None found" else "$n idea${if (n == 1) "" else "s"}"
+
+/** "4 ideas hidden", "1 idea hidden". */
+internal fun mindHiddenWords(n: Int) = "$n idea${if (n == 1) "" else "s"} hidden"
+
+/** The projects button's words: "All projects", or "2 of 3 projects" with some switched off. */
+internal fun mindProjectsWords(all: Int, off: Int) = if (off == 0) "All projects" else "${all - off} of $all projects"
+
 @Composable
 fun MindMapScreen(
     map: Load<MindMap>,
-    projects: List<String> = emptyList(),
+    projects: List<ProjectSummary> = emptyList(),
     currentProject: String? = null,
     cb: MindMapCallbacks = MindMapCallbacks(),
     boards: Map<String, Load<KanbanBoard>> = emptyMap(),
+    media: Load<List<MediaItem>> = Load.Ready(emptyList()),
     initialPopup: MindPopup? = null,
     initialFilter: String = "",
     initialSelected: String? = null,
-) {
-    var popup by remember { mutableStateOf(initialPopup) }
-    var filter by remember { mutableStateOf(initialFilter) }
-    val hidden = remember { mutableStateListOf<String>() }
+    /** The projects switched off at the start (MindFilter.GENERAL for the ideas in none). */
+    initialHidden: Set<String> = emptySet(),
+    initialShowFinished: Boolean = true,
+    initialEditing: String? = null,
+    initialDraft: MindDraft? = null,
+    phone: Boolean = dsPhone(),
+    /** What was typed and is not on the server: the route's outlives the page (F84). */
+    kept: MindKept = remember { MindKept() },
+) = DsTheme {
+    var popup by remember { mutableStateOf(initialPopup?.takeIf { it !is MindPopup.Details }) }
+    var detail by remember { mutableStateOf((initialPopup as? MindPopup.Details)?.id) }
+    val search = rememberDsSearch()
+    remember { if (initialFilter.isNotEmpty() && search.query.isEmpty()) { search.query = initialFilter; search.open = true }; 0 }
+    val query = search.text
+    var hiddenList by rememberSaveable { mutableStateOf(initialHidden.toList()) }
+    val hidden = hiddenList.toSet()
+    var showFinished by rememberSaveable { mutableStateOf(initialShowFinished) }
     val collapsed = remember { mutableStateListOf<String>() }
-    var selected by remember { mutableStateOf(initialSelected) }
-    // Typed in place, as on the desktop: the idea being edited, and where a
-    // new one is being typed (drafting; draftParent null = top level).
-    var editing by remember { mutableStateOf<String?>(null) }
-    var drafting by remember { mutableStateOf(false) }
-    var draftParent by remember { mutableStateOf<String?>(null) }
-    fun startDraft(parent: String?) { editing = null; draftParent = parent; drafting = true; if (parent != null) selected = parent }
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            CrundiButton("Add idea", { startDraft(null) }, kind = ButtonKind.Primary, icon = "plus")
-            CrundiTextField(filter, { filter = it }, Modifier.weight(1f), placeholder = "Filter ideas…", icon = "search")
+    var selected by remember { mutableStateOf(initialSelected ?: (initialPopup as? MindPopup.Details)?.id) }
+    // Typed in place: the idea being edited, and where a new one is being typed.
+    var editing by remember { mutableStateOf(initialEditing) }
+    // Ideas whose words the server refused, with those words and why (docs/design-system.md, "Not saved"): they stay
+    // on the map marked so; pressing the mark, or editing the idea again, tries again. The editor never reopens by
+    // itself, so an idea being typed meanwhile keeps its box and its words (F69).
+    remember(kept) { kept.opened(); 0 }
+    val unsaved = kept.unsaved
+    var draft by remember { mutableStateOf(initialDraft) }
+    var draftKey by remember { mutableIntStateOf(0) }
+    // Delete pressed once on the selected idea (a keyboard): the second press within 3 s deletes it.
+    var armed by remember { mutableStateOf<String?>(null) }
+    var viewer by remember { mutableStateOf<Pair<List<MediaItem>, Int>?>(null) }
+    val view = remember { MindView() }
+    val canvasFocus = remember { FocusRequester() }
+    // Ideas typed and still on their way (ids "tmp…"), each just after the idea it was typed after.
+    val pending = kept.pending
+    val pendingAfter = kept.pendingAfter
+    val realIds = kept.realIds
+    DisposableEffect(kept) {
+        val told = { tmp: String, id: String ->
+            draft = draft?.let { x -> x.copy(parentId = if (x.parentId == tmp) id else x.parentId, afterId = if (x.afterId == tmp) id else x.afterId) }
+            if (selected == tmp) selected = id
+            if (editing == tmp) editing = id
         }
-        val m = map.valueOrNull
-        if (m != null) ProjectBar(m, hidden)
-        CrundiDivider()
-        when (map) {
-            is Load.Loading -> LoadingState(text = "Loading the mind map")
-            is Load.Failed -> ErrorState(map.message, onRetry = cb.onRetry)
-            is Load.Ready -> if (map.value.nodes.isEmpty() && !drafting) EmptyState(
-                "mindmap", "No ideas yet",
-                body = "Add one, or use “Brainstorm in the Mind map” on a Kanban card to extend a task here",
-                action = "Add idea", onAction = { startDraft(null) },
-            ) else MindCanvas(
-                map.value, filter.trim(), hidden, collapsed, selected,
-                editing = editing, draft = if (drafting) (draftParent ?: "") else null,
-                // One tap edits the idea where it is; two (or a long press) open its details.
-                onTap = { drafting = false; selected = it; editing = it },
-                onOpen = { drafting = false; editing = null; selected = it; popup = MindPopup.Details(it) },
-                onAdd = { startDraft(it) },
-                onEdited = { n, text -> if (editing == n.id) editing = null; if (text != null && text.isNotBlank() && text.trim() != n.text) cb.onSave(n, text.trim(), n.notes) },
-                onMoveTo = { n, parent, index -> cb.onMove(n, parent, index) },
-                onDrafted = { text -> drafting = false; if (text != null && text.isNotBlank()) cb.onAdd(text.trim(), draftParent) },
-            )
-        }
+        kept.onReal = told
+        onDispose { if (kept.onReal === told) kept.onReal = null }
     }
-    val m = map.valueOrNull ?: return
-    fun node(id: String) = m.nodes.firstOrNull { it.id == id }
-    when (val p = popup) {
-        null -> {}
-        // "Add child" from an idea's details: the details close and the new
-        // idea is typed on the map, where it will sit.
-        is MindPopup.Add -> LaunchedEffect(p) { popup = null; startDraft(p.parentId) }
-        is MindPopup.Details -> node(p.id)?.let { n ->
-            PlanningSheet(n.text, { popup = null }) { IdeaDetails(m, n, cb, { popup = it }, collapsed) }
-        }
-        is MindPopup.Edit -> node(p.id)?.let { n -> Dialog({ popup = null }) { IdeaEditCard(n, { popup = MindPopup.Details(n.id) }) { t, notes -> cb.onSave(n, t, notes); popup = MindPopup.Details(n.id) } } }
-        is MindPopup.Link -> node(p.id)?.let { n ->
-            PlanningSheet("Scope to a project — or link a task", { popup = null }) { LinkPicker(m, n, projects, currentProject, boards, cb) { popup = null } }
-        }
-        is MindPopup.Move -> node(p.id)?.let { n -> PlanningSheet("Move “${n.text}”", { popup = null }) { MovePicker(m, n, cb) { popup = null } } }
-        is MindPopup.Delete -> node(p.id)?.let { n ->
-            val under = descendants(m, n.id).size
-            CrundiDialog(
-                "Delete idea", { popup = null },
-                message = if (under > 0) "Delete this idea and the $under idea${if (under == 1) "" else "s"} under it?" else "Delete this idea?",
-                confirm = "Delete", danger = true, onConfirm = { cb.onDelete(n); popup = null },
-            )
-        }
-    }
-}
+    LaunchedEffect(armed) { if (armed != null) { delay(MmDimens.DeleteMs); armed = null } }
 
-private fun descendants(m: MindMap, id: String): List<MindNode> = m.children(id).flatMap { listOf(it) + descendants(m, it.id) }
-
-@Composable
-private fun ProjectBar(m: MindMap, hidden: MutableList<String>) {
-    val projects = m.nodes.mapNotNull { it.effectiveProject }.distinct().sorted()
-    if (projects.isEmpty()) return
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Text("Projects:", style = CrundiType.Meta.copy(fontFamily = CrundiType.Sans, color = CrundiColors.TextSecondary))
-        for (p in projects + "") {
-            val shown = p !in hidden
-            val label = p.ifEmpty { "General" }
-            Row(
-                Modifier.clip(RoundedCornerShape(20.dp)).background(if (shown) CrundiColors.BgTertiary else Color.Transparent)
-                    .border(Dimens.Hairline, CrundiColors.Border, RoundedCornerShape(20.dp))
-                    .clickable { if (shown) hidden.add(p) else hidden.remove(p) }.padding(horizontal = 10.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                if (shown) Box(Modifier.size(7.dp).clip(CircleShape).background(CrundiColors.Green))
-                Text(label, style = CrundiType.Meta.copy(fontFamily = CrundiType.Sans, fontSize = 12.sp, color = if (shown) CrundiColors.TextPrimary else CrundiColors.TextMuted, textDecoration = if (shown) null else TextDecoration.LineThrough))
+    val server = map.valueOrNull
+    // The server's map with what is on its way in it; once the server has an idea, its stand-in goes.
+    val m = remember(server, pending.toList(), pendingAfter.toMap(), unsaved.toMap()) {
+        val withPending = if (server == null || pending.isEmpty()) server else {
+            val have = server.nodes.mapTo(HashSet()) { it.id }
+            val list = server.nodes.toMutableList()
+            for (p in pending) {
+                if (p.id in have) continue
+                val at = pendingAfter[p.id]?.let { a -> list.indexOfFirst { it.id == a } } ?: -1
+                list.add(if (at >= 0) at + 1 else list.size, p)
             }
+            MindMap(list)
         }
-        if (hidden.isNotEmpty()) CrundiChip("Show all", false, { hidden.clear() })
+        // What was refused is shown with the words typed, not the server's.
+        if (withPending == null || unsaved.isEmpty()) withPending
+        else withPending.copy(nodes = withPending.nodes.map { n -> unsaved[n.id]?.let { n.copy(text = it.text, notes = it.notes ?: n.notes) } ?: n })
     }
-}
-
-@Composable
-private fun MindCanvas(
-    m: MindMap,
-    filter: String,
-    hidden: List<String>,
-    collapsed: MutableList<String>,
-    selected: String?,
-    editing: String?,
-    /** Where a new idea is being typed: its parent's id, "" for the top level, null for none. */
-    draft: String?,
-    onTap: (String) -> Unit,
-    onOpen: (String) -> Unit,
-    onAdd: (String) -> Unit,
-    onEdited: (MindNode, String?) -> Unit,
-    onDrafted: (String?) -> Unit,
-    /** Dragged and let go: its new parent (null = top level) and place among the parent's ideas (null = last). */
-    onMoveTo: (MindNode, String?, Int?) -> Unit = { _, _, _ -> },
-) {
-    // Hold an idea to drag it; let go over another idea to move it under that
-    // one (the desktop's drag to move). Ideas say where they are on screen.
-    val boxes = remember { androidx.compose.runtime.mutableStateMapOf<String, androidx.compose.ui.geometry.Rect>() }
-    var dragId by remember { mutableStateOf<String?>(null) }
-    var finger by remember { mutableStateOf(Offset.Zero) }
-    var rootAt by remember { mutableStateOf(Offset.Zero) }
-    // In a workbench pane a held idea can also go to a chat, terminal or notes
-    // page in another pane: over one, that wins over the ideas here.
-    val inPane = mv.obitech.crundi.ui.workbench.LocalPane.current != null
-    val paneDrop = mv.obitech.crundi.ui.workbench.PaneDrop
-    var canvas by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
-    // Where the held idea would land, shown as a "drop here" slot that the
-    // others move aside for (the desktop's mmDropAt): before or after an idea
-    // (the top or bottom of it), or under it as its last idea (its middle).
-    var dropAt by remember { mutableStateOf<MindDrop?>(null) }
-    var dropRect by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
-    fun visibleKids(parent: String?): List<String> =
-        (if (parent == null) m.nodes.filter { it.parentId == null || byIdOf(m, it.parentId) == null } else m.children(parent))
-            .filter { (it.effectiveProject ?: "") !in hidden }.map { it.id }
-    fun dropFor(at: Offset): MindDrop? {
-        val d = dragId ?: return null
-        if (paneDrop.target() != null || !canvas.contains(at)) return null
-        if (dropAt != null && dropRect.contains(at)) return dropAt   // over the slot itself: stay
-        val banned = setOf(d) + descendants(m, d).map { it.id }
-        val (id, r) = boxes.entries.firstOrNull { it.key !in banned && it.value.contains(at) }?.toPair() ?: return dropAt.takeIf { dropRect.inflate(24f).contains(at) }
-        val node = m.nodes.firstOrNull { it.id == id } ?: return null
-        val rel = (at.y - r.top) / r.height.coerceAtLeast(1f)
-        val sibs = visibleKids(node.parentId)
-        return when {
-            rel < 0.28f -> MindDrop(node.parentId, sibs.indexOf(id).coerceAtLeast(0))
-            rel > 0.72f -> MindDrop(node.parentId, sibs.indexOf(id) + 1)
-            else -> MindDrop(id, null)
+    LaunchedEffect(server) {
+        server?.let { s ->
+            val have = s.nodes.associateBy { it.id }
+            pending.removeAll { it.id in have }
+            // Words someone else saved meanwhile are not "Not saved" any more.
+            for ((id, w) in unsaved.toMap()) if (have[id]?.let { it.text == w.text && (w.notes == null || it.notes == w.notes) } == true) unsaved.remove(id)
         }
     }
-    fun under(at: Offset): String? = dropFor(at)?.takeIf { it.index == null }?.parent
-    val q = filter.lowercase()
-    fun matches(n: MindNode) = q.isNotEmpty() && (n.text.lowercase().contains(q) || n.notes.any { it.lowercase().contains(q) } ||
-        n.linkedTaskInfo?.let { it.title.lowercase().contains(q) || it.text.lowercase().contains(q) } == true)
-    val byId = remember(m) { m.nodes.associateBy { it.id } }
-    fun withSlot(list: List<String>, parent: String?): List<String> {
-        val t = dropAt ?: return list
-        if (dragId == null || t.parent != parent) return list
-        val i = (t.index ?: list.count { !it.startsWith("add:") && !it.startsWith("draft:") }).coerceIn(0, list.size)
-        return list.toMutableList().apply { add(i, "drop:") }
+    val pendingIds = pending.mapTo(HashSet()) { it.id }
+    val byId = remember(m) { m?.nodes?.associateBy { it.id }.orEmpty() }
+    fun name(p: String) = projects.firstOrNull { it.alias.equals(p, true) }?.name?.ifEmpty { null } ?: p
+    // Opened at an idea ("Go to the idea" from Media): the ideas above it unfold and it comes into view, as the web's.
+    var arrived by remember { mutableStateOf(initialSelected == null) }
+    LaunchedEffect(m != null) {
+        val id = initialSelected
+        if (arrived || m == null || id == null || id !in byId) return@LaunchedEffect
+        var up = byId[id]?.parentId
+        while (up != null) { collapsed.remove(up); up = byId[up]?.parentId }
+        view.show(id)
+        arrived = true
     }
-    val roots = withSlot(m.nodes.filter { it.parentId == null || byId[it.parentId] == null }.filter { (it.effectiveProject ?: "") !in hidden }.map { it.id }, null) +
-        (if (draft == "") listOf("draft:") else emptyList())
-    fun kids(id: String): List<String> {
-        if (id.startsWith("add:") || id.startsWith("draft:") || id.startsWith("drop:")) return emptyList()
-        if (dragId != null && dropAt?.parent == id) return withSlot(m.children(id).filter { (it.effectiveProject ?: "") !in hidden }.map { it.id }, id)
-        // The box being typed into stands where the idea will be, in place of "add idea".
-        if (draft == id) return m.children(id).filter { (it.effectiveProject ?: "") !in hidden }.map { it.id } + "draft:$id"
-        if (q.isEmpty() && id in collapsed) return emptyList()
-        val c = m.children(id).filter { (it.effectiveProject ?: "") !in hidden }.map { it.id }
-        return if (q.isEmpty() && id == selected) c + "add:$id" else c
+    val shown: (MindNode) -> Boolean = { n -> mindPasses(n, byId, hidden, showFinished) }
+    val hiddenCount = remember(m, hidden, showFinished) { m?.nodes?.count { !mindPasses(it, byId, hidden, showFinished) } ?: 0 }
+    val found = if (query.isEmpty() || m == null) 0 else m.nodes.count { shown(it) && it.matches(query) }
+    // The projects the ideas are in, by name, General (the ideas in none) last.
+    val keys = remember(m, projects) {
+        val ps = m?.nodes?.map { it.effectiveProject ?: MindFilter.GENERAL }?.distinct().orEmpty()
+        ps.filter { it != MindFilter.GENERAL }.sortedBy { name(it).lowercase() } + ps.filter { it == MindFilter.GENERAL }
     }
-    val heights = remember { androidx.compose.runtime.mutableStateMapOf<String, Float>() }
-    val (places, total) = MindLayout.layout(roots, ::kids) { id -> heights[id] ?: if (id.startsWith("add:") || id.startsWith("drop:")) MindLayout.ADD_H else 48f }
-    // Every idea glides to its new place (making room, a slot opening or
-    // closing, a move landing), and the lines follow, as on the desktop.
-    val glide = remember { HashMap<String, androidx.compose.animation.core.Animatable<Offset, androidx.compose.animation.core.AnimationVector2D>>() }
-    for (pl in places.values) androidx.compose.runtime.key(pl.id) {
-        val a = glide.getOrPut(pl.id) { androidx.compose.animation.core.Animatable(Offset(pl.x, pl.y), Offset.VectorConverter) }
-        LaunchedEffect(pl.x, pl.y) { a.animateTo(Offset(pl.x, pl.y), androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 420f)) }
+    val sel = selected?.let { byId[it] }
+    fun startDraft(d: MindDraft) {
+        editing = null; draft = d; draftKey++
+        d.parentId?.let { collapsed.remove(it) }
     }
-    fun at(id: String): Offset = glide[id]?.value ?: places[id]?.let { Offset(it.x, it.y) } ?: Offset.Zero
-    val width = (places.values.maxOfOrNull { it.x } ?: 0f) + MindLayout.WIDTH + MindLayout.PAD
-
-    var scale by remember { mutableFloatStateOf(1f) }
-    var offset by remember { mutableStateOf(Offset.Zero) }
-    var view by remember { mutableStateOf(IntSize.Zero) }
-    var fitted by remember { mutableStateOf(false) }
-    val density = androidx.compose.ui.platform.LocalDensity.current.density
-    fun fit() {
-        if (view.height == 0) return
-        val s = min(1f, min(view.height / (total * density), view.width / (width * density))).coerceAtLeast(0.25f)
-        scale = s; offset = Offset.Zero
-    }
-    LaunchedEffect(view, total > 0) { if (!fitted && view.height > 0) { val s = view.height / (total * density); scale = if (s < 1f) max(0.25f, s) else 1f; fitted = true } }
-
-    // A tap on the map itself ends any typing there: the box loses focus
-    // (which saves it) and the keyboard goes.
-    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
-    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
-    Box(
-        Modifier.fillMaxSize().clipToBounds().onSizeChanged { view = it }
-            .androidx_onPlacedMind { rootAt = it }
-            .onGloballyPositioned { canvas = it.boundsInWindow() }
-            .pointerInput(Unit) { detectTapGestures { focusManager.clearFocus(); keyboard?.hide() } }
-            .drawBehind {
-                val step = 22.dp.toPx() * scale
-                if (step > 4f) {
-                    var x = offset.x % step; while (x < size.width) { var y = offset.y % step; while (y < size.height) { drawCircle(CrundiColors.BorderSubtle, 1.dp.toPx(), Offset(x, y)); y += step }; x += step }
-                }
-            }
-            .pointerInput(Unit) {
-                detectTransformGestures { centroid, pan, zoom, _ ->
-                    val ns = (scale * zoom).coerceIn(0.15f, 3f)
-                    offset = (offset - centroid) * (ns / scale) + centroid + pan
-                    scale = ns
-                }
-            },
-    ) {
-        Layout(
-            content = {
-                for (pl in places.values) {
-                    if (pl.id.startsWith("draft:")) {
-                        Box(Modifier.layoutId(pl.id).width(MindLayout.WIDTH.dp).onSizeChanged { heights[pl.id] = it.height / density }) {
-                            InlineIdea("", placeholder = "New idea", onDone = onDrafted)
-                        }
-                    } else if (pl.id.startsWith("drop:")) {
-                        // Where the held idea will land.
-                        Row(
-                            Modifier.layoutId(pl.id).width(MindLayout.WIDTH.dp).height(MindLayout.ADD_H.dp)
-                                .onGloballyPositioned { dropRect = it.boundsInWindow() }
-                                .clip(RoundedCornerShape(14.dp)).background(CrundiColors.AccentDim).dashedBorder(CrundiColors.Accent, 14.dp, 1.5.dp, 5f).padding(horizontal = 11.dp),
-                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            CrundiIcon("chevron-down", size = 13.dp, tint = CrundiColors.AccentHover)
-                            Text("Drop here", style = CrundiType.Small.copy(color = CrundiColors.AccentHover))
-                        }
-                    } else if (pl.id.startsWith("add:")) {
-                        val parent = pl.id.removePrefix("add:")
-                        Row(
-                            Modifier.layoutId(pl.id).width(MindLayout.WIDTH.dp).height(MindLayout.ADD_H.dp).alpha(0.6f)
-                                .clip(RoundedCornerShape(14.dp)).dashedBorder(CrundiColors.TextMuted, 14.dp, 1.5.dp, 5f)
-                                .clickable { onAdd(parent) }.padding(horizontal = 11.dp),
-                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            CrundiIcon("plus", size = 13.dp, tint = CrundiColors.TextSecondary)
-                            Text("add idea", style = CrundiType.Small)
-                        }
-                    } else byId[pl.id]?.let { n ->
-                        val dim = q.isNotEmpty() && !matches(n)
-                        var coords by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
-                        Box(
-                            Modifier.layoutId(pl.id).width(MindLayout.WIDTH.dp).onSizeChanged { heights[n.id] = it.height / density }
-                                .alpha(if (dim) 0.18f else if (dragId == n.id) 0.4f else 1f)
-                                .onGloballyPositioned { c -> coords = c; boxes[n.id] = c.boundsInWindow() }
-                                .then(if (n.id == editing) Modifier else Modifier.pointerInput(n.id) {
-                                    detectDragGesturesAfterLongPress(
-                                        onDragStart = { at ->
-                                            dragId = n.id; finger = coords?.localToWindow(at) ?: at
-                                            if (inPane) { paneDrop.start("mindmap", n.id, n.text, finger); paneDrop.ownGhost = canvas }
-                                        },
-                                        onDrag = { c, _ -> c.consume(); finger = coords?.localToWindow(c.position) ?: finger; if (inPane) paneDrop.finger = finger; dropAt = dropFor(finger) },
-                                        onDragEnd = {
-                                            // Over a chat, terminal or notes page its id goes there; otherwise onto the idea under it.
-                                            if (inPane && paneDrop.target() != null) { dragId = null; dropAt = null; paneDrop.drop(); return@detectDragGesturesAfterLongPress }
-                                            if (inPane) paneDrop.cancel()
-                                            val t = dropAt; dragId = null; dropAt = null
-                                            if (t != null) {
-                                                // An index counts the ideas as they are, with this one still in place.
-                                                val from = visibleKids(n.parentId).indexOf(n.id)
-                                                val idx = t.index?.let { if (t.parent == n.parentId && from in 0 until it) it - 1 else it }
-                                                val same = t.parent == n.parentId && (idx == from || (idx == null && from == visibleKids(n.parentId).lastIndex))
-                                                if (!same) onMoveTo(n, t.parent, idx)
-                                            }
-                                        },
-                                        onDragCancel = { dragId = null; dropAt = null; if (inPane) paneDrop.cancel() },
-                                    )
-                                }),
-                        ) {
-                            if (n.id == editing) InlineIdea(n.text, placeholder = "Idea", onDone = { onEdited(n, it) })
-                            else IdeaNode(
-                                n, root = n.parentId == null, hit = matches(n), selected = n.id == selected,
-                                hasKids = m.children(n.id).isNotEmpty(), collapsed = n.id in collapsed && q.isEmpty(),
-                                onTap = { onTap(n.id) }, onOpen = { onOpen(n.id) }, onToggle = { if (n.id in collapsed) collapsed.remove(n.id) else collapsed.add(n.id) },
-                                dropTarget = dragId != null && dropAt?.parent == n.id && dropAt?.index == null,
-                            )
-                        }
-                    }
-                }
-            },
-            modifier = Modifier
-                .wrapContentSize(Alignment.TopStart, unbounded = true)
-                .graphicsLayer { translationX = offset.x; translationY = offset.y; scaleX = scale; scaleY = scale; transformOrigin = TransformOrigin(0f, 0f) }
-                .drawBehind {
-                    val d = density
-                    for (pl in places.values) {
-                        val pid = pl.parent ?: continue
-                        if (places[pid] == null) continue
-                        val pp = at(pid); val me = at(pl.id)
-                        val sx = (pp.x + MindLayout.WIDTH) * d; val sy = pp.y * d
-                        val ex = me.x * d; val ey = me.y * d
-                        val mx = (sx + ex) / 2
-                        val path = Path().apply { moveTo(sx, sy); cubicTo(mx, sy, mx, ey, ex, ey) }
-                        val add = pl.id.startsWith("add:") || pl.id.startsWith("drop:")
-                        drawPath(path, if (add) CrundiColors.Border.copy(alpha = 0.45f) else CrundiColors.Border, style = Stroke(2.dp.toPx(), pathEffect = if (add) PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 5.dp.toPx())) else null))
-                    }
-                },
-        ) { measurables, _ ->
-            val placeables = measurables.map { it.layoutId as String to it.measure(Constraints()) }
-            layout((width * density).toInt(), (total * density).toInt()) {
-                for ((id, p) in placeables) {
-                    if (places[id] == null) continue
-                    val o = at(id)
-                    p.place((o.x * density).toInt(), ((o.y * density) - p.height / 2f).toInt())
-                }
-            }
-        }
-        // The held idea, under the finger, while it is over the map (beyond it
-        // the workbench draws the held label).
-        if (canvas.contains(finger)) dragId?.let { id -> byId[id] }?.let { d ->
-            Box(
-                Modifier.offset { androidx.compose.ui.unit.IntOffset((finger.x - rootAt.x - 60.dp.toPx() * scale).toInt(), (finger.y - rootAt.y - 24.dp.toPx() * scale).toInt()) }
-                    // The size the ideas are drawn at on the map, not full size.
-                    .graphicsLayer { scaleX = scale; scaleY = scale; transformOrigin = TransformOrigin(0f, 0f) }
-                    .width(MindLayout.WIDTH.dp).shadow(10.dp, RoundedCornerShape(14.dp)).clip(RoundedCornerShape(14.dp))
-                    .background(CrundiColors.BgCard).border(2.dp, CrundiColors.Accent, RoundedCornerShape(14.dp)).padding(horizontal = 11.dp, vertical = 8.dp),
-            ) { Text(d.text, style = CrundiType.Body.copy(fontSize = 13.3.sp, fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis) }
-        }
-        Column(Modifier.align(Alignment.BottomEnd).padding(12.dp).background(CrundiColors.BgSecondary, Dimens.Shape).border(Dimens.Hairline, CrundiColors.Border, Dimens.Shape)) {
-            CrundiIconButton("plus", { scale = (scale * 1.25f).coerceAtMost(3f) }, contentDescription = "Zoom in")
-            CrundiIconButton("minus", { scale = (scale / 1.25f).coerceAtLeast(0.15f) }, contentDescription = "Zoom out")
-            CrundiIconButton("maximize", { fit() }, contentDescription = "Fit the map")
-        }
-    }
-}
-
-@Composable
-@OptIn(ExperimentalFoundationApi::class)
-private fun IdeaNode(n: MindNode, root: Boolean, hit: Boolean, selected: Boolean, hasKids: Boolean, collapsed: Boolean, onTap: () -> Unit, onOpen: () -> Unit, onToggle: () -> Unit, dropTarget: Boolean = false) {
-    val shape = RoundedCornerShape(14.dp)
-    val linked = n.linkedTask != null
-    val border = when {
-        dropTarget || selected || hit -> CrundiColors.AccentHover
-        linked -> CrundiColors.Green
-        root || n.project != null -> CrundiColors.Accent
-        else -> CrundiColors.Border
-    }
-    Box {
-        Column(
-            Modifier.fillMaxWidth().padding(end = if (hasKids) 9.dp else 0.dp)
-                .shadow(4.dp, shape).clip(shape)
-                .background(if (root) CrundiColors.AccentDim.compositeOver(CrundiColors.BgCard) else CrundiColors.BgCard)
-                .border(if (selected || hit) 2.dp else Dimens.Hairline, border, shape)
-                .then(if (dropTarget) Modifier.background(CrundiColors.AccentDim) else Modifier)
-                // A hold drags the idea (see MindCanvas); the pencil and a double tap open its menu.
-                .combinedClickable(onClick = onTap, onDoubleClick = onOpen).padding(horizontal = 11.dp, vertical = 8.dp),
-        ) {
-            Text(n.text, style = CrundiType.Body.copy(fontSize = 13.3.sp, fontWeight = FontWeight.SemiBold, lineHeight = 17.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
-            val chips = ideaChips(n, root)
-            if (chips.isNotEmpty()) FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                for (c in chips) IdeaChip(c)
-            }
-        }
-        if (hasKids) Box(
-            Modifier.align(Alignment.CenterEnd).size(18.dp).clip(CircleShape).background(CrundiColors.BgTertiary).border(Dimens.Hairline, CrundiColors.Border, CircleShape).clickable(onClick = onToggle),
-            contentAlignment = Alignment.Center,
-        ) { CrundiIcon(if (collapsed) "plus" else "minus", size = 11.dp, tint = CrundiColors.TextSecondary) }
-        // Selected: a pencil beside it opens what can be done with it.
-        if (selected) Box(
-            Modifier.align(Alignment.CenterEnd).offset(x = if (hasKids) 30.dp else 20.dp).size(26.dp).clip(CircleShape)
-                .background(CrundiColors.Accent).clickable(onClickLabel = "Edit idea", onClick = onOpen),
-            contentAlignment = Alignment.Center,
-        ) { CrundiIcon("pencil", size = 13.dp, tint = Color.White) }
-    }
-}
-
-private fun Modifier.androidx_onPlacedMind(at: (Offset) -> Unit) = this.then(Modifier.onGloballyPositioned { at(it.positionInWindow()) })
-
-/**
- * An idea typed where it stands (the desktop's mm-draft and mm-edit-input).
- * The keyboard's Done saves; leaving the box saves too, since on a phone that
- * is how the keyboard goes away, and losing what was typed is worse. Empty
- * or unchanged text saves nothing. [onDone] gets the text, once.
- */
-@Composable
-private fun InlineIdea(initial: String, placeholder: String, onDone: (String?) -> Unit) {
-    var text by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(initial, androidx.compose.ui.text.TextRange(initial.length))) }
-    val focus = remember { FocusRequester() }
-    var had by remember { mutableStateOf(false) }
-    var finished by remember { mutableStateOf(false) }
-    fun finish() { if (!finished) { finished = true; onDone(text.text) } }
-    val shape = RoundedCornerShape(14.dp)
-    Box(
-        Modifier.fillMaxWidth().shadow(4.dp, shape).clip(shape).background(CrundiColors.BgCard)
-            .border(2.dp, CrundiColors.AccentHover, shape).padding(horizontal = 11.dp, vertical = 8.dp),
-    ) {
-        if (text.text.isEmpty()) Text(placeholder, style = CrundiType.Body.copy(fontSize = 13.3.sp, color = CrundiColors.TextMuted, lineHeight = 17.sp))
-        BasicTextField(
-            text, { text = it },
-            Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged { if (it.isFocused) had = true else if (had) finish() },
-            textStyle = CrundiType.Body.copy(fontSize = 13.3.sp, fontWeight = FontWeight.SemiBold, lineHeight = 17.sp, color = CrundiColors.TextPrimary),
-            cursorBrush = SolidColor(CrundiColors.AccentHover),
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { finish() }),
-            maxLines = 7,
-        )
-    }
-    LaunchedEffect(Unit) { focus.requestFocus() }
-    // Gone without Done or losing focus (another idea was tapped): still saved.
-    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { finish() } }
-}
-
-private fun Color.compositeOver(bg: Color): Color {
-    val a = alpha
-    return Color(red * a + bg.red * (1 - a), green * a + bg.green * (1 - a), blue * a + bg.blue * (1 - a), 1f)
-}
-
-private data class ChipSpec(val icon: String, val text: String, val fg: Color, val bg: Color, val dashed: Boolean = false)
-
-private fun ideaChips(n: MindNode, root: Boolean): List<ChipSpec> {
-    val out = mutableListOf<ChipSpec>()
-    val li = n.linkedTaskInfo
-    if (n.linkedTask != null) out += when {
-        li == null || li.missing -> ChipSpec("link", "removed", CrundiColors.TextMuted, CrundiColors.BgTertiary)
-        li.kind == "todo" -> ChipSpec(if (li.done) "check" else "circle", li.text.cut(), CrundiColors.Green, CrundiColors.GreenDim)
-        else -> ChipSpec("link", li.title.cut(), CrundiColors.Green, CrundiColors.GreenDim)
-    }
-    if (n.project != null) out += ChipSpec("folder", n.project.cut(), CrundiColors.AccentHover, CrundiColors.AccentDim)
-    if (n.notes.isNotEmpty()) out += ChipSpec("note", "${n.notes.size} note${if (n.notes.size == 1) "" else "s"}", CrundiColors.TextSecondary, CrundiColors.BgTertiary)
-    return out
-}
-
-private fun String.cut() = if (length > 20) take(19) + "…" else this
-
-@Composable
-private fun IdeaChip(c: ChipSpec) {
-    Row(
-        Modifier.clip(RoundedCornerShape(8.dp)).background(c.bg).padding(horizontal = 6.dp, vertical = 1.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-        CrundiIcon(c.icon, size = 10.dp, tint = c.fg)
-        Text(c.text, style = CrundiType.Meta.copy(fontFamily = CrundiType.Sans, fontSize = 10.5.sp, color = c.fg), maxLines = 1)
-    }
-}
-
-// ─── Sheets ───
-
-@Composable
-internal fun IdeaDetails(m: MindMap, n: MindNode, cb: MindMapCallbacks, go: (MindPopup?) -> Unit, collapsed: MutableList<String>) {
-    val li = n.linkedTaskInfo
-    val line = when {
-        n.linkedTask != null && (li == null || li.missing) -> "Linked item no longer exists"
-        li?.kind == "todo" -> "Subtask ${if (li.done) "done" else "open"}: ${li.text} · in ${li.taskTitle}"
-        li != null -> "Kanban: ${li.project} · ${li.title} [${kanbanTitle(li.status)}]"
-        n.project != null -> "Scoped to project “${n.project}” (no task linked)"
-        n.effectiveProject != null -> "In project “${n.effectiveProject}” (from the idea above)"
+    fun under(n: MindNode, how: MindNext): MindDraft? = when (how) {
+        MindNext.Stop -> null
+        MindNext.Next -> MindDraft(n.parentId?.takeIf { byId[it] != null }, n.id)
+        MindNext.Nested -> MindDraft(n.id, null)
+        MindNext.Up -> n.parentId?.let { byId[it] }?.let { p -> MindDraft(p.parentId?.takeIf { byId[it] != null }, p.id) } ?: MindDraft(null, n.id)
         else -> null
     }
-    if (line != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        CrundiIcon(if (n.linkedTask != null) "link" else "folder", size = 14.dp, tint = if (n.linkedTask != null) CrundiColors.Green else CrundiColors.AccentHover)
-        Text(line, style = CrundiType.Small.copy(color = CrundiColors.TextPrimary), modifier = Modifier.weight(1f))
-        if (li != null && !li.missing) CrundiButton("Open", cb.onOpenKanban, kind = ButtonKind.Ghost)
-    }
-    if (n.notes.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        for (note in n.notes) Row(verticalAlignment = Alignment.Top) {
-            Box(Modifier.padding(top = 7.dp, end = 10.dp).size(6.dp).clip(CircleShape).background(CrundiColors.Accent))
-            Text(note, style = CrundiType.Body)
+    // Back: a typed box, then the details, then the selection, before the tab.
+    BackHandler(enabled = draft != null || editing != null || detail != null || sel != null) {
+        when {
+            draft != null -> draft = null
+            editing != null -> editing = null
+            detail != null -> detail = null
+            else -> selected = null
         }
-    } else Text("No notes yet", style = CrundiType.Small.copy(color = CrundiColors.TextMuted))
-    val kids = m.children(n.id).size
-    Text(
-        listOfNotNull(if (kids > 0) "$kids idea${if (kids == 1) "" else "s"} under it" else null, ago(n.updatedAt).takeIf { it.isNotEmpty() }?.let { "edited $it" }).joinToString(" · "),
-        style = CrundiType.Meta,
-    )
-    CrundiDivider()
-    MenuRow("Edit", "pencil", { go(MindPopup.Edit(n.id)) })
-    MenuRow("Add child", "plus", { go(MindPopup.Add(n.id)) })
-    if (n.linkedTask != null || n.project != null) MenuRow("Unlink", "link", { cb.onUnlink(n); go(null) })
-    else MenuRow("Link / scope", "link", { go(MindPopup.Link(n.id)) })
-    MenuRow("Move", "layers", { go(MindPopup.Move(n.id)) })
-    if (kids > 0) MenuRow(if (n.id in collapsed) "Show the ideas under it" else "Fold the ideas under it", if (n.id in collapsed) "eye" else "eye-off", {
-        if (n.id in collapsed) collapsed.remove(n.id) else collapsed.add(n.id); go(null)
-    })
-    CrundiDivider()
-    MenuRow("Delete", "trash", { go(MindPopup.Delete(n.id)) }, danger = true)
-}
+    }
 
-/** Edit an idea's text and notes (the desktop's details dialog in edit mode). */
-@Composable
-fun IdeaEditCard(n: MindNode, onDismiss: () -> Unit, onSave: (String, List<String>) -> Unit) {
-    var text by remember { mutableStateOf(n.text) }
-    val notes = remember { mutableStateListOf(*n.notes.toTypedArray()) }
-    var err by remember { mutableStateOf<String?>(null) }
-    DialogCard("Edit idea", Modifier.padding(16.dp), confirm = "Save", onConfirm = {
-        if (text.isBlank()) err = "Idea text is required" else onSave(text.trim(), notes.map { it.trim() }.filter { it.isNotEmpty() })
-    }, onDismiss = onDismiss) {
-        FieldLabel("Idea")
-        CrundiTextField(text, { text = it; err = null }, Modifier.fillMaxWidth(), singleLine = false, maxLines = 4)
-        if (err != null) Text(err!!, style = CrundiType.Small.copy(color = CrundiColors.Red))
-        FieldLabel("Notes")
-        notes.forEachIndexed { i, v ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                CrundiTextField(v, { notes[i] = it }, Modifier.weight(1f), placeholder = "Note…", singleLine = false, maxLines = 4)
-                CrundiIconButton("x", { notes.removeAt(i) }, contentDescription = "Remove note", size = 14.dp)
+    /**
+     * Send a new idea typed on the map (again, after a refusal). Refused, it stays where it was typed with what is
+     * under it, marked "Not saved"; only its words can be changed until it is on the server.
+     */
+    fun isNew(id: String) = id.startsWith("tmp") && pending.any { it.id == id }
+    fun sendNew(tmp: String) {
+        val local = pending.firstOrNull { it.id == tmp } ?: return
+        val parent = local.parentId
+        val sibs = m?.nodes.orEmpty().filter { it.parentId == parent && it.id != tmp }.map { it.id }
+        val at = pendingAfter[tmp]?.let { sibs.indexOf(it) }?.takeIf { it >= 0 }?.plus(1)
+        val index = at?.takeIf { it < sibs.size }
+        unsaved.remove(tmp)
+        cb.onAddIdea(local.text, { parent?.let { realIds[it] ?: it } }, index) { id ->
+            if (id == null) {
+                unsaved[tmp] = MindNotSaved(pending.firstOrNull { it.id == tmp }?.text ?: local.text, "")
+            } else {
+                realIds[tmp] = id
+                val i = pending.indexOfFirst { it.id == tmp }
+                if (i >= 0) pending[i] = pending[i].copy(id = id)
+                pendingAfter[id] = pendingAfter.remove(tmp)
+                for (j in pending.indices) if (pending[j].parentId == tmp) pending[j] = pending[j].copy(parentId = id)
+                for ((k, v) in pendingAfter.toMap()) if (v == tmp) pendingAfter[k] = id
+                kept.onReal?.invoke(tmp, id)
+                // Ideas typed under it that were refused for want of it go now.
+                for (c in pending.filter { it.parentId == id && it.id in unsaved }) sendNew(c.id)
             }
         }
-        CrundiButton("Add note", { notes.add("") }, kind = ButtonKind.Ghost, icon = "plus")
     }
-}
 
-@Composable
-internal fun LinkPicker(m: MindMap, n: MindNode, projects: List<String>, current: String?, boards: Map<String, Load<KanbanBoard>>, cb: MindMapCallbacks, close: () -> Unit) {
-    val inherited = n.parentId?.let { pid -> m.nodes.firstOrNull { it.id == pid }?.effectiveProject }
-    var project by remember { mutableStateOf(inherited ?: n.effectiveProject ?: current ?: projects.firstOrNull() ?: "") }
-    var q by remember { mutableStateOf("") }
-    LaunchedEffect(project) { if (project.isNotEmpty()) cb.onNeedBoard(project) }
-    if (inherited != null) Text("Scoped to “$inherited” (inherited from the idea above): only tasks in this project can be linked", style = CrundiType.Small)
-    else {
-        FieldLabel("Project")
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            for (p in projects) CrundiChip(p, p == project, { project = p })
+    /** Save an idea's words; refused, they stay on the map marked "Not saved". A new idea not on the server is sent again with them. */
+    fun saveWords(n: MindNode, t: String) {
+        if (isNew(n.id)) {
+            val i = pending.indexOfFirst { it.id == n.id }
+            if (i >= 0) pending[i] = pending[i].copy(text = t)
+            if (n.id in unsaved) sendNew(n.id)
+            return
         }
-        if (project.isNotEmpty()) CrundiButton("Scope to “$project” (no task)", { cb.onScope(n, project); close() }, icon = "folder", modifier = Modifier.fillMaxWidth())
-        Text("or link a specific task", style = CrundiType.Meta, modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        val notes = unsaved.remove(n.id)?.notes
+        val server0 = server?.nodes?.firstOrNull { it.id == n.id } ?: n
+        cb.onSave(server0, t, notes ?: server0.notes) { err -> if (err != null) unsaved[n.id] = MindNotSaved(t, err, notes) }
     }
-    CrundiTextField(q, { q = it }, Modifier.fillMaxWidth(), placeholder = "Search tasks & subtasks…", icon = "search")
-    when (val b = boards[project]) {
-        null, is Load.Loading -> Text("Loading…", style = CrundiType.Small)
-        is Load.Failed -> Text(b.message, style = CrundiType.Small.copy(color = CrundiColors.Red))
-        is Load.Ready -> {
-            val s = q.trim().lowercase()
-            var any = false
-            for (t in b.value.tasks.filter { !it.deleted }) {
-                val todos = t.todos.filter { !it.deleted && (s.isEmpty() || it.text.lowercase().contains(s)) }
-                val taskHit = s.isEmpty() || t.title.lowercase().contains(s)
-                if (!taskHit && todos.isEmpty()) continue
-                any = true
-                MenuRow("${t.title}  [${kanbanTitle(t.status)}]", "kanban", { cb.onLink(n, project, t.id, null); close() })
-                for (d in todos) Box(Modifier.padding(start = 24.dp)) { MenuRow(d.text, if (d.done) "check" else "circle", { cb.onLink(n, project, t.id, d.id); close() }) }
+
+    /** The "Not saved" mark pressed: try again. */
+    fun retry(id: String) {
+        val words = unsaved[id]?.text ?: return
+        if (isNew(id)) sendNew(id) else byId[id]?.let { saveWords(it, words) }
+    }
+
+    /** A refused new idea deleted: it was never on the server, so it, and what was typed under it, only leave the map. */
+    fun forget(id: String) {
+        val gone = HashSet<String>().apply { add(id) }
+        var grew = true
+        while (grew) grew = gone.addAll(pending.filter { it.parentId in gone }.map { it.id })
+        pending.removeAll { it.id in gone }
+        for (g in gone) { unsaved.remove(g); pendingAfter.remove(g) }
+        if (selected in gone) selected = null
+        if (detail in gone) detail = null
+        if (editing in gone) editing = null
+        if (draft?.parentId in gone || draft?.afterId in gone) draft = null
+    }
+
+    fun drafted(text: String?, how: MindNext) {
+        val d = draft ?: return
+        val t = text?.trim().orEmpty()
+        if (text == null) { draft = null; runCatching { canvasFocus.requestFocus() }; return }
+        if (t.isEmpty()) {
+            // Nothing typed: Shift+Tab still steps out a level; anything else closes.
+            val p = d.parentId?.let { byId[it] }
+            if (how == MindNext.Up && p != null) startDraft(MindDraft(p.parentId?.takeIf { byId[it] != null }, p.id)) else draft = null
+            return
+        }
+        val tmp = kept.nextId()
+        val parent = d.parentId
+        val local = MindNode(tmp, t, parentId = parent, effectiveProject = parent?.let { byId[it]?.effectiveProject })
+        pendingAfter[tmp] = d.afterId
+        pending.add(local)
+        selected = tmp
+        val next = under(local, how)
+        if (next != null) startDraft(next) else { draft = null; runCatching { canvasFocus.requestFocus() } }
+        sendNew(tmp)
+    }
+
+    // The keys of a keyboard (a tablet's), as the web's: on the selected idea, and the zoom. A walk lands on an idea
+    // and brings it into view; walking right unfolds the idea it leaves.
+    fun walkTo(n: MindNode, dir: MindNext): String? {
+        val mm = m ?: return null
+        val to = mindWalk(mm, shown, collapsed, query.isNotEmpty(), n, dir) ?: return null
+        if (dir == MindNext.WalkRight) collapsed.remove(n.id)
+        selected = to
+        if (detail != null) detail = to
+        view.show(to)
+        return to
+    }
+    fun edited(n: MindNode, text: String?, how: MindNext) {
+        if (editing == n.id) editing = null
+        val t = text?.trim()
+        // Changed, or not saved before: saved (again). Refused, the words stay on the map marked "Not saved" (F69).
+        if (!t.isNullOrEmpty() && (t != n.text || n.id in unsaved)) saveWords(n, t)
+        // Ctrl+Shift and an arrow: saved, and the editing goes with the walk.
+        if (how in MIND_WALKS) { walkTo(n, how)?.let { editing = it } ?: runCatching { canvasFocus.requestFocus() }; return }
+        val next = under(n, how)
+        if (next != null) startDraft(next) else runCatching { canvasFocus.requestFocus() }
+    }
+    fun onKey(e: KeyEvent): Boolean {
+        if (e.type != KeyEventType.KeyDown) return false
+        val ctrl = e.isCtrlPressed || e.isMetaPressed
+        if (ctrl && (e.key == Key.Equals || e.key == Key.Plus || e.key == Key.NumPadAdd)) { view.zoom(MmDimens.ZoomStep); return true }
+        if (ctrl && (e.key == Key.Minus || e.key == Key.NumPadSubtract)) { view.zoom(1 / MmDimens.ZoomStep); return true }
+        if (draft != null || editing != null || popup != null) return false
+        val n = sel ?: return false
+        if (n.id in pendingIds && n.id !in unsaved) return false
+        val wasArmed = armed
+        armed = null
+        // A refused new idea: only its words can be changed, or it deleted.
+        if (isNew(n.id)) when (e.key) {
+            Key.Enter -> { editing = n.id; return true }
+            Key.Delete, Key.Backspace -> { if (wasArmed == n.id) forget(n.id) else armed = n.id; return true }
+            Key.Escape -> { selected = null; return true }
+            else -> return false
+        }
+        when {
+            ctrl && e.isShiftPressed && e.key in setOf(Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight) ->
+                walkTo(n, when (e.key) { Key.DirectionUp -> MindNext.WalkUp; Key.DirectionDown -> MindNext.WalkDown; Key.DirectionLeft -> MindNext.WalkLeft; else -> MindNext.WalkRight })
+            e.key == Key.Enter && ctrl -> under(n, MindNext.Next)?.let(::startDraft)
+            e.key == Key.Enter -> editing = n.id
+            e.key == Key.Tab -> under(n, if (e.isShiftPressed) MindNext.Up else MindNext.Nested)?.let(::startDraft)
+            e.key == Key.Equals || e.key == Key.Plus || e.key == Key.NumPadAdd -> collapsed.remove(n.id)
+            e.key == Key.Minus || e.key == Key.NumPadSubtract -> { if (m?.children(n.id)?.isNotEmpty() == true && n.id !in collapsed) collapsed.add(n.id) }
+            e.key == Key.Delete || e.key == Key.Backspace ->
+                if (wasArmed == n.id) { selected = null; if (detail == n.id) detail = null; cb.onDelete(n) } else armed = n.id
+            e.key == Key.Escape -> selected = null
+            else -> return false
+        }
+        return true
+    }
+
+    var more by remember { mutableStateOf(false) }
+    var projectsOpen by remember { mutableStateOf(false) }
+    val off = keys.count { it in hidden }
+    @Composable
+    fun Count() {
+        if (query.isNotEmpty()) Text(mindFoundWords(found), style = DsType.Meta.merge(DsType.Figures), maxLines = 1)
+    }
+    @Composable
+    fun ProjectsButton(icon: Boolean) {
+        if (keys.none { it != MindFilter.GENERAL }) return
+        Box {
+            val words = mindProjectsWords(keys.size, off)
+            if (icon) DsIconButton("filter", "Projects: $words", { projectsOpen = true }, open = projectsOpen, on = off > 0, phone = phone)
+            else DsButton(words, { projectsOpen = true }, small = true, icon = "filter", hint = "Projects: $words")
+            DsActionMenu(
+                projectsOpen, { projectsOpen = false }, title = "Projects", alignEnd = icon,
+                items = dsActs(
+                    keys.map { k ->
+                        DsActItem(if (k == MindFilter.GENERAL) "General" else name(k), ticked = k !in hidden, keepOpen = true) {
+                            hiddenList = if (k in hidden) hiddenList - k else hiddenList + k
+                        }
+                    },
+                    if (off > 0) listOf(DsActItem("Show all", "eye") { hiddenList = emptyList() }) else emptyList(),
+                ),
+            )
+        }
+    }
+
+    Column(Modifier.fillMaxSize().background(DsColors.Bg0)) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val fold = phone || maxWidth < MmDimens.BarFoldUnder
+            val icons = phone || maxWidth < MmDimens.BarIconsUnder
+            if (!fold) DsPageBar(
+                "Mindmap", phone = phone,
+                left = {
+                    DsSearchField(search.query, { search.query = it }, Modifier.width(DsPageDimens.SearchW), placeholder = "Filter ideas…")
+                    Count()
+                    ProjectsButton(icon = false)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
+                        DsSwitch(showFinished, { showFinished = it }, "Show finished")
+                        Text("Show finished", style = DsType.Desc.copy(color = DsColors.T2), maxLines = 1)
+                    }
+                },
+                actions = {
+                    DsButton("Media", { popup = MindPopup.Media }, small = true, icon = "images")
+                    DsIconButton("zoom-out", "Zoom out", { view.zoom(1 / MmDimens.ZoomStep) })
+                    DsIconButton("zoom-in", "Zoom in", { view.zoom(MmDimens.ZoomStep) })
+                    DsIconButton("fit", "Fit the map", { view.fit() })
+                    DsIconButton("help-circle", "Mindmap shortcuts", { popup = MindPopup.Help })
+                    DsButton("Add idea", { startDraft(MindDraft(null)) }, variant = DsButtonVariant.Primary, small = true, icon = "plus")
+                },
+            ) else DsPageBar(
+                "Mindmap", search = search, searchHint = "Filter ideas…", phone = phone,
+                // While the filter is open its count stands in the bar; the name gives it the room, as the web's.
+                titleHidden = search.open || search.query.isNotEmpty(),
+                actions = {
+                    Count()
+                    ProjectsButton(icon = icons)
+                    Box {
+                        DsIconButton("more", "More", { more = true }, open = more, phone = phone)
+                        DsActionMenu(
+                            more, { more = false }, title = "Mindmap", alignEnd = true,
+                            items = dsActs(listOf(
+                                DsActItem("Show finished", "check-square", ticked = showFinished, keepOpen = true) { showFinished = !showFinished },
+                                DsActItem("Media", "images") { popup = MindPopup.Media },
+                                DsActItem("Mindmap shortcuts", "help-circle") { popup = MindPopup.Help },
+                            )),
+                        )
+                    }
+                    DsButton("Add idea", { startDraft(MindDraft(null)) }, variant = DsButtonVariant.Primary, small = true, icon = "plus")
+                },
+            )
+        }
+        // How many ideas the filters leave out, and the way back.
+        if (hiddenCount > 0) Row(
+            Modifier.fillMaxWidth().height(MmDimens.NoteH).drawBehind {
+                val h = DsDimens.Hairline.toPx()
+                drawLine(DsColors.Line, Offset(0f, size.height - h / 2), Offset(size.width, size.height - h / 2), h)
+            }.padding(start = DsDimens.S4, end = DsDimens.S3),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2),
+        ) {
+            Text(dsFigures(mindHiddenWords(hiddenCount)), style = DsType.Meta.copy(color = DsColors.T2), maxLines = 1)
+            DsButton("Show all", { hiddenList = emptyList(); showFinished = true }, small = true, variant = DsButtonVariant.Ghost)
+        }
+        when (map) {
+            is Load.Loading -> DsLoading()
+            is Load.Failed -> DsFailed(dsCouldNotLoad("the map", map.message), cb.onRetry)
+            is Load.Ready -> if (m == null || (m.nodes.isEmpty() && draft == null)) DsEmpty(
+                "No ideas yet", icon = "mindmap",
+                body = "Add one, or use “Brainstorm in the Mind map” on a Kanban card to extend a task here.",
+                action = "Add idea", onAction = { startDraft(MindDraft(null)) },
+            ) else BoxWithConstraints(Modifier.fillMaxSize()) {
+                val column = !phone && maxWidth >= MmDimens.SheetUnder
+                val fold = phone || maxWidth < MmDimens.BarFoldUnder
+                val d = detail?.let { byId[it] }
+                Column(Modifier.fillMaxSize()) {
+                    Row(Modifier.weight(1f).fillMaxWidth()) {
+                        MindCanvas(
+                            m, view, query, shown, collapsed, selected, detail, editing, draft, draftKey,
+                            // A new idea that was refused is not on its way any more: it can be pressed, to change its words.
+                            deleting = (popup as? MindPopup.Delete)?.id, armed = armed, pending = pendingIds - unsaved.keys, phone = phone, corner = fold,
+                            projectName = ::name,
+                            unsaved = unsaved.mapValues { it.value.why },
+                            onRetry = ::retry,
+                            // One tap selects; a second edits it where it stands.
+                            onTap = { id ->
+                                draft = null; armed = null
+                                if (selected == id) editing = id else { editing = null; selected = id; if (detail != null) detail = id }
+                            },
+                            onBackground = { draft = null; editing = null; selected = null; armed = null },
+                            onAdd = { startDraft(MindDraft(it)) },
+                            onEdited = ::edited,
+                            onDrafted = ::drafted,
+                            onMoveTo = { n, parent, index -> cb.onMove(n, parent, index) },
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            focus = canvasFocus,
+                            onKey = ::onKey,
+                        )
+                        if (column && d != null) Column(
+                            Modifier.width(MmDimens.DetailsW).fillMaxHeight().background(DsColors.Bg1).drawBehind {
+                                drawLine(DsColors.Line, Offset(0f, 0f), Offset(0f, size.height), DsDimens.Hairline.toPx())
+                            },
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth().height(DsDimens.HRow).drawBehind {
+                                    val h = DsDimens.Hairline.toPx()
+                                    drawLine(DsColors.Line, Offset(0f, size.height - h / 2), Offset(size.width, size.height - h / 2), h)
+                                }.padding(start = DsDimens.S4, end = DsDimens.S2),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("Idea", style = DsType.Label, modifier = Modifier.weight(1f))
+                                DsIconButton("x", "Close", { detail = null })
+                            }
+                            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(DsDimens.S4)) {
+                                IdeaDetails(detailsCtx(m, cb, media, projects, collapsed, { popup = it }, { viewer = it }, { startDraft(MindDraft(it)) }), d, phone = false)
+                            }
+                        }
+                    }
+                    // The selected idea's actions, on a touch screen: a 44 bar at the foot.
+                    if (sel != null && (sel.id !in pendingIds || isNew(sel.id) && sel.id in unsaved)) TouchBar(
+                        kids = m.children(sel.id).isNotEmpty(), folded = sel.id in collapsed, onlyWords = isNew(sel.id),
+                        onEdit = { draft = null; editing = sel.id },
+                        onAdd = { startDraft(MindDraft(sel.id)) },
+                        onDetails = { detail = sel.id },
+                        onFold = { if (sel.id in collapsed) collapsed.remove(sel.id) else collapsed.add(sel.id) },
+                        onMove = { popup = MindPopup.Move(sel.id) },
+                        onDelete = { popup = MindPopup.Delete(sel.id) },
+                    )
+                }
+                // Under 600 the details are a sheet.
+                if (!column && d != null) DsBottomSheet({ detail = null }, title = "Idea", form = true, dialog = true) {
+                    // On the title's edge, as every form sheet's body (UAT 7c, part 1 line 2: the sheet's own 20 from its edge).
+                    Column(Modifier.padding(horizontal = DsDimens.S2)) {
+                        IdeaDetails(detailsCtx(m, cb, media, projects, collapsed, { popup = it }, { viewer = it }, { detail = null; startDraft(MindDraft(it)) }), d, phone = true)
+                        // Through the sheet: an idea being edited may ask first (ruling 34).
+                        MindFoot("Close", dsFormCancel { detail = null })
+                    }
+                }
             }
-            if (!any) Text("No matching tasks or subtasks", style = CrundiType.Small.copy(color = CrundiColors.TextMuted))
         }
     }
-}
-
-@Composable
-private fun MovePicker(m: MindMap, n: MindNode, cb: MindMapCallbacks, close: () -> Unit) {
-    val siblings = m.nodes.filter { it.parentId == n.parentId }
-    val i = siblings.indexOfFirst { it.id == n.id }
-    if (i > 0) MenuRow("Move up", "chevron-up", { cb.onMove(n, n.parentId, i - 1); close() })
-    if (i in 0 until siblings.size - 1) MenuRow("Move down", "chevron-down", { cb.onMove(n, n.parentId, i + 1); close() })
-    if (n.parentId != null) MenuRow("Make it a top-level idea", "arrow-up", { cb.onMove(n, null, null); close() })
-    val banned = (descendants(m, n.id).map { it.id } + n.id + listOfNotNull(n.parentId)).toSet()
-    SectionHeader("Put it under")
-    for (o in m.nodes.filter { it.id !in banned }) {
-        val depth = generateSequence(o) { x -> m.nodes.firstOrNull { it.id == x.parentId } }.count() - 1
-        Box(Modifier.padding(start = (depth * 14).dp)) { MenuRow(o.text, "mindmap", { cb.onMove(n, o.id, null); close() }) }
+    if (m == null) return@DsTheme
+    fun node(id: String) = byId[id]
+    when (val p = popup) {
+        null, is MindPopup.Details -> {}
+        is MindPopup.Link -> node(p.id)?.let { n -> LinkPicker(m, n, projects, currentProject, boards, cb, phone) { popup = null } }
+        is MindPopup.Move -> node(p.id)?.let { n -> MovePicker(m, n, cb, phone) { popup = null } }
+        is MindPopup.Delete -> node(p.id)?.let { n ->
+            val under = descendants(m, n.id).size
+            DsAsk(
+                DsAskSpec(
+                    "Delete idea",
+                    body = if (under > 0) "Delete this idea and the $under idea${if (under == 1) "" else "s"} under it?" else "Delete this idea?",
+                    confirm = "Delete", danger = true,
+                ),
+                onOk = { popup = null; if (isNew(n.id)) forget(n.id) else { if (selected == n.id) selected = null; if (detail == n.id) detail = null; cb.onDelete(n) } }, onCancel = { popup = null },
+            )
+        }
+        is MindPopup.Files -> node(p.id)?.let { n ->
+            val t = n.text.ifBlank { "Untitled" }
+            MediaDialog("Media · " + (if (t.length > 40) t.take(39) + "…" else t), n.effectiveProject, mapOf("type" to "node", "nodeId" to n.id), { popup = null; cb.onRetryMedia() }) { item ->
+                popup = null; item.link?.nodeId?.let { selected = it }
+            }
+        }
+        MindPopup.Media -> MediaDialog("Media · Mindmap", currentProject, mapOf("type" to "node"), { popup = null }) { item ->
+            popup = null
+            item.link?.nodeId?.takeIf { byId[it] != null }?.let { id -> hiddenList = emptyList(); showFinished = true; selected = id }
+        }
+        MindPopup.Help -> MindHelpSheet(phone) { popup = null }
+    }
+    viewer?.let { (list, i) ->
+        MediaViewer(list, i, onClose = { viewer = null }) { item -> viewer = null; item.link?.nodeId?.let { selected = it } }
     }
 }
 
-/** Where a dragged idea would land: under [parent] (null = top level), at [index] among its ideas (null = last). */
-internal data class MindDrop(val parent: String?, val index: Int?)
+private fun detailsCtx(
+    m: MindMap, cb: MindMapCallbacks, media: Load<List<MediaItem>>, projects: List<ProjectSummary>, collapsed: MutableList<String>,
+    go: (MindPopup?) -> Unit, view: (Pair<List<MediaItem>, Int>) -> Unit, onAddUnder: (String) -> Unit,
+) = MindDetailsCtx(m, cb, media.valueOrNull.orEmpty(), projects, collapsed, go, view, onAddUnder)
 
-private fun byIdOf(m: MindMap, id: String?) = id?.let { x -> m.nodes.firstOrNull { it.id == x } }
+/**
+ * The selected idea's actions on a touch screen, a 44 bar at the foot: Edit, Add an idea under it, Details, Fold (or
+ * Show) the ideas under it when it has some, Move, Delete in --bad.
+ */
+@Composable
+private fun TouchBar(
+    kids: Boolean, folded: Boolean, onEdit: () -> Unit, onAdd: () -> Unit, onDetails: () -> Unit, onFold: () -> Unit,
+    onMove: () -> Unit, onDelete: () -> Unit,
+    /** A new idea the server refused: only Edit and Delete (docs/design-system.md, "Not saved"). */
+    onlyWords: Boolean = false,
+) {
+    Row(
+        Modifier.fillMaxWidth().height(MmDimens.ActionBarH).background(DsColors.Bg1).drawBehind {
+            drawLine(DsColors.Line, Offset(0f, 0f), Offset(size.width, 0f), DsDimens.Hairline.toPx())
+        }.padding(horizontal = DsDimens.S2),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceAround,
+    ) {
+        DsIconButton("pencil", "Edit", onEdit, phone = true)
+        if (!onlyWords) {
+            DsIconButton("plus", "Add an idea under it", onAdd, phone = true)
+            DsIconButton("info", "Details", onDetails, phone = true)
+            if (kids) DsIconButton(if (folded) "eye" else "eye-off", if (folded) "Show the ideas under it" else "Fold the ideas under it", onFold, phone = true)
+            DsIconButton("move", "Move", onMove, phone = true)
+        }
+        DsIconButton("trash", "Delete", onDelete, phone = true, tint = DsColors.Bad)
+    }
+}

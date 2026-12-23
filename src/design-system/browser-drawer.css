@@ -1,0 +1,105 @@
+/* The desktop app's browser drawer (app/vendor/crundi-browser-drawer.js): brd-... classes only (docs/build/redesign-7c.md, 3.11).
+   Reads only the new tokens and has no keyframes of its own. The marks' colours (--brd-claude, --brd-you, --brd-ink) are set by
+   the script: they lie on pages of any colour and go into screenshots. Held by scripts/test-tabs-css.mjs. */
+
+/* ─── Its place in the page ─── */
+.brd-lay { position: relative; }
+.brd-box { box-sizing: border-box; position: relative; display: flex; flex-direction: column; flex: 0 0 var(--brd-w, 480px); width: var(--brd-w, 480px); min-width: 0; overflow: hidden; border-left: 1px solid var(--line); background: var(--bg1); color: var(--t1); font: 400 13px/1.5 var(--sans); }
+.brd-box [hidden] { display: none; }
+/* Closed: out of the flow, the same size, behind the page and invisible, so its pages keep rendering. */
+.brd-box.brd-closed { position: absolute; z-index: 0; top: 0; right: 0; bottom: 0; opacity: 0; pointer-events: none; }
+/* On the left (its menu): between the projects and the project, by flex order. */
+.brd-on-left > * { order: 3; }
+.brd-on-left > .sidebar { order: 0; }
+.brd-on-left > .brd-box { order: 1; border-left: 0; border-right: 1px solid var(--line); }
+.brd-on-left > .brd-split { order: 2; }
+.brd-on-left > .brd-box.brd-closed { right: auto; left: 0; }
+.brd-dragging .brd-wv, .brd-dragging iframe { pointer-events: none; }
+/* The project bar's Browser button: gone while the drawer is open, a dot while it is hidden with pages still open. */
+.brd-toggle.brd-open { display: none; }
+.brd-toggle.brd-running::after { content: ""; flex: none; align-self: flex-start; width: 6px; height: 6px; margin-top: 6px; border-radius: 50%; background: var(--accent); }
+
+/* ─── Tabs and bar ─── */
+.brd-tabs { display: flex; align-items: center; flex: none; gap: var(--s-05); height: 40px; padding: 0 var(--s-2); overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; border-bottom: 1px solid var(--line); }
+.brd-tabs::-webkit-scrollbar { display: none; }
+.brd-tab { flex: 0 1 auto; gap: 6px; min-width: 72px; max-width: 200px; padding: 0 var(--s-05) 0 var(--s-2); }
+.brd-t { flex: 1 1 auto; min-width: 0; overflow: hidden; line-height: 1.5; text-overflow: ellipsis; }
+/* A sleeping tab is dimmer, not italic (the design system has no italics). */
+.brd-tab.sleeping .brd-t { color: var(--t3); }
+.brd-tab > .brd-x { margin-left: auto; }
+.brd-sp { flex: 1 1 auto; }
+.brd-net-dot { font-family: var(--mono); }
+.brd-net-dot.bad { border-color: var(--bad); color: var(--bad); }
+.brd-bar, .brd-annbar { display: flex; align-items: center; flex: none; gap: var(--s-05); height: var(--h-row); padding: 0 var(--s-2); border-bottom: 1px solid var(--line); }
+.brd-addr { flex: 1 1 auto; min-width: 60px; margin: 0 var(--s-1); }
+.brd-url { font: 400 12.5px/1.5 var(--mono); }
+.brd-bar > .ds-ib[aria-pressed="true"], .brd-annbar > .ds-ib[aria-pressed="true"] { background: var(--bg3); }
+.brd-netbtn.server, .brd-devbtn.on { color: var(--accent); }
+.brd-netbtn.hp { color: var(--ok); }
+.brd-netbtn.bad { color: var(--bad); }
+.brd-annbar { background: var(--bg2); font-size: 12px; color: var(--t2); }
+.brd-annbar > .ds-bar__sep { margin: 0 var(--s-1); }
+.brd-count { flex: 1 1 auto; min-width: 0; margin: 0 var(--s-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.brd-chat { flex: 0 1 140px; min-width: 60px; }
+.brd-to { flex: none; margin: 0 var(--s-05) 0 var(--s-2); color: var(--t3); }
+
+/* ─── Saved passwords: the save, update or fill question under the bar ─── */
+.brd-pwbar { display: flex; flex-wrap: wrap; align-items: center; flex: none; gap: var(--s-2); padding: var(--s-2) var(--s-2) var(--s-2) var(--s-3); border-bottom: 1px solid var(--line); background: var(--bg2); font-size: 12.5px; }
+.brd-pwbar > .ic { flex: none; width: 14px; height: 14px; color: var(--t2); }
+.brd-pwbar b { font-weight: 500; }
+.brd-pwmsg { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
+.brd-pwone { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.brd-pwf, .brd-pwpick { flex: 0 1 180px; min-width: 100px; }
+
+/* ─── The pages ─── */
+.brd-stage { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; background: var(--bg0); }
+.brd-views { position: absolute; inset: 0; }
+/* Every <webview>: laid out and rendering; only the shown one is visible and takes input. */
+.brd-wv { position: absolute; z-index: 0; left: 0; top: 0; width: 100%; height: 100%; opacity: 0; pointer-events: none; background: var(--brd-ink); }
+.brd-wv.on { z-index: 1; opacity: 1; pointer-events: auto; }
+.brd-empty, .brd-diag { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: var(--s-6); text-align: center; }
+.brd-empty { z-index: 3; }
+.brd-diag { z-index: 1; color: var(--t2); overflow-wrap: anywhere; pointer-events: none; }
+
+/* ─── Marks on a page ─── */
+.brd-ann { position: absolute; z-index: 2; overflow: hidden; pointer-events: none; }
+.brd-ann.drawing { pointer-events: auto; cursor: crosshair; }
+.brd-ann.drawing.picking { cursor: pointer; }
+.brd-ann > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.brd-hov { position: absolute; border: 2px solid var(--brd-you); border-radius: 2px; background: color-mix(in srgb, var(--brd-you) 12%, transparent); pointer-events: none; }
+.brd-hov > span { position: absolute; left: -2px; bottom: 100%; max-width: 320px; margin-bottom: 2px; padding: 1px 6px; overflow: hidden; border-radius: 4px; background: var(--brd-you); color: var(--brd-ink); font: 400 11px/1.4 var(--mono); text-overflow: ellipsis; white-space: nowrap; }
+.brd-lbl { position: absolute; max-width: 240px; padding: 3px var(--s-2); border-radius: 6px; background: var(--brd-you); color: var(--brd-ink); font-size: 12px; line-height: 1.35; white-space: pre-wrap; word-break: break-word; pointer-events: none; }
+.brd-lbl.claude { background: var(--brd-claude); }
+.brd-who { margin-right: 4px; font-weight: 500; }
+.brd-css { display: block; font: 400 11px/1.35 var(--mono); }
+.brd-note { position: absolute; z-index: 4; width: 240px; border-radius: var(--r-ctl); box-shadow: var(--shadow-float); pointer-events: auto; }
+/* The chat's cursor (browser_mouse): over the page and the marks, never in the way. */
+.brd-cur { position: absolute; z-index: 5; left: 0; top: 0; opacity: 0; pointer-events: none; transition: opacity .2s ease; }
+.brd-cur.on { opacity: 1; }
+.brd-cur > svg { position: absolute; left: -5px; top: -2px; width: 24px; height: 24px; overflow: visible; }
+.brd-cur > svg > path { fill: var(--brd-claude); stroke: var(--brd-ink); stroke-width: 1.6; stroke-linejoin: round; }
+.brd-cur-tag { position: absolute; left: 15px; top: 21px; padding: 1px 7px; border-radius: 9px; background: var(--brd-claude); color: var(--brd-ink); font-size: 11px; line-height: 1.5; font-weight: 500; white-space: nowrap; }
+.brd-cur-ring { box-sizing: border-box; position: absolute; left: -11px; top: -11px; width: 22px; height: 22px; border: 2px solid var(--brd-claude); border-radius: 50%; background: color-mix(in srgb, var(--brd-claude) 28%, transparent); transform: scale(0); transition: transform var(--t-fast) var(--ease); }
+.brd-cur.down > .brd-cur-ring { transform: scale(1); }
+.brd-rip { box-sizing: border-box; position: absolute; z-index: 5; width: 40px; height: 40px; margin: -20px 0 0 -20px; border: 2px solid var(--brd-claude); border-radius: 50%; pointer-events: none; }
+
+/* ─── Panels over the page: History, Passwords, Homepool ─── */
+.brd-panel { position: absolute; z-index: 5; inset: 0; display: flex; flex-direction: column; background: var(--bg1); }
+.brd-ph { display: flex; align-items: center; flex: none; gap: var(--s-2); height: var(--h-row); padding: 0 var(--s-2) 0 var(--s-4); border-bottom: 1px solid var(--line); }
+.brd-ph__t { font-weight: 500; }
+.brd-pb { flex: 1 1 auto; min-height: 0; padding: var(--s-4); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
+.brd-pf { display: flex; flex: none; justify-content: flex-end; gap: var(--s-2); padding: var(--s-3) var(--s-4); border-top: 1px solid var(--line); }
+.brd-p { margin: 0 0 var(--s-3); color: var(--t2); font-size: 12.5px; line-height: 1.5; }
+.brd-sect { margin: var(--s-3) 0 0; }
+.brd-chk { display: flex; padding: var(--s-2) 0; color: var(--t1); }
+.brd-hl { margin-top: var(--s-3); }
+.brd-line { display: flex; align-items: center; gap: var(--s-2); min-height: var(--h-row); padding: var(--s-2) var(--s-2) var(--s-2) var(--s-3); }
+.brd-line + .brd-line { border-top: 1px solid var(--line); }
+.brd-line__b { flex: 1 1 auto; min-width: 0; }
+.brd-line__t, .brd-line__s { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.brd-line__s { font-size: 12px; color: var(--t2); }
+.brd-pwval { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; font-size: 12px; color: var(--t2); }
+.brd-line.is-shown > .brd-pwval { color: var(--t1); user-select: all; }
+.brd-ok, .brd-bad { font-size: 12px; text-align: right; overflow-wrap: anywhere; }
+.brd-ok { color: var(--ok); }
+.brd-bad { color: var(--bad); }

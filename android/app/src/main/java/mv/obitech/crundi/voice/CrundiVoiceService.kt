@@ -110,7 +110,7 @@ class CrundiSession(ctx: Context) : VoiceInteractionSession(ctx) {
         if (CruAsks.openInApp()) { hide(); return }
         owner.resume()
         // Stop listening puts the mic to sleep and the overlay stays (O3, UAT F19): "Hey Cru" or a tap on the mic wakes it.
-        val c = controller ?: VoiceController(context, "side key", ::locked, onFinish = { hide() }, onAsleep = { asleep() }).also { controller = it }
+        val c = controller ?: VoiceController(context, "side key", ::locked, onFinish = { hide() }, onAsleep = { asleep() }, onLeft = { hide() }).also { controller = it }
         view?.setContent {
             CrundiTheme {
                 val ui by c.ui.collectAsStateWithLifecycle()

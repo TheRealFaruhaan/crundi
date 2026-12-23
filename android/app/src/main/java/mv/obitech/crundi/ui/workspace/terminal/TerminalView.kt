@@ -51,31 +51,13 @@ import mv.obitech.crundi.ui.ds.DsButtonVariant
 import mv.obitech.crundi.ui.ds.DsHoldRing
 import mv.obitech.crundi.ui.ds.DsIconButton
 import mv.obitech.crundi.ui.ds.dsRingPick
-import mv.obitech.crundi.ui.theme.CrundiColors
-import mv.obitech.crundi.ui.theme.CrundiType
 import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.theme.DsDimens
+import mv.obitech.crundi.ui.theme.DsTerminal
 import mv.obitech.crundi.ui.theme.DsTheme
 
-/**
- * The desktop's xterm theme (TERM_THEME in src/webapp-html.js), one for one.
- * Only terminals use these: everything else draws with CrundiColors. The
- * background is the web's TERM_BG, the system's --bg0 (Issue 9).
- */
+/** A terminal cell's colour, from the emulator's packed one. */
 object TermPalette {
-    val Background = DsColors.Bg0
-    val Foreground = CrundiColors.TextPrimary
-    val Cursor = CrundiColors.Accent
-    val Selection = Color(0x4D6366F1)
-
-    /** black, red, green, yellow, blue, magenta, cyan, white; then the bright ones. */
-    val ansi = listOf(
-        Color(0xFF1A1A28), Color(0xFFEF4444), Color(0xFF10B981), Color(0xFFF59E0B),
-        Color(0xFF6366F1), Color(0xFFA855F7), Color(0xFF06B6D4), Color(0xFFE8E8F0),
-        Color(0xFF5A5A78), Color(0xFFF87171), Color(0xFF34D399), Color(0xFFFBBF24),
-        Color(0xFF818CF8), Color(0xFFC084FC), Color(0xFF22D3EE), Color(0xFFFFFFFF),
-    )
-
     private val cube = intArrayOf(0, 95, 135, 175, 215, 255)
 
     /** A packed colour from [TermEmulator] (0 is the default, given as [default]). */
@@ -86,7 +68,7 @@ object TermPalette {
     }
 
     fun index(i: Int): Color = when {
-        i < 16 -> ansi[i]
+        i < 16 -> DsTerminal.ansi[i]
         i < 232 -> { val n = i - 16; Color(cube[n / 36], cube[(n / 6) % 6], cube[n % 6]) }
         else -> { val v = 8 + (i - 232) * 10; Color(v, v, v) }
     }
@@ -114,10 +96,10 @@ private fun spanOf(style: Long, cursor: Boolean): SpanStyle {
     var fgPacked = TermEmulator.fg(style)
     // Bold with one of the first 8 colours shows its bright twin, as xterm does.
     if (f and TermEmulator.BOLD != 0L && fgPacked in 1L..8L) fgPacked += 8
-    var fg = TermPalette.color(fgPacked, TermPalette.Foreground)
+    var fg = TermPalette.color(fgPacked, DsTerminal.Foreground)
     var bg = TermPalette.color(TermEmulator.bg(style), Color.Transparent)
-    if (f and TermEmulator.INVERSE != 0L) { val t = fg; fg = if (bg == Color.Transparent) TermPalette.Background else bg; bg = t }
-    if (cursor) { bg = TermPalette.Cursor; fg = TermPalette.Background }
+    if (f and TermEmulator.INVERSE != 0L) { val t = fg; fg = if (bg == Color.Transparent) DsTerminal.Background else bg; bg = t }
+    if (cursor) { bg = DsTerminal.Cursor; fg = DsTerminal.Background }
     if (f and TermEmulator.DIM != 0L) fg = fg.copy(alpha = 0.6f)
     if (f and TermEmulator.HIDDEN != 0L) fg = Color.Transparent
     return SpanStyle(
@@ -134,11 +116,12 @@ private fun spanOf(style: Long, cursor: Boolean): SpanStyle {
     )
 }
 
-/** The text style of terminal cells at [fontSize] sp: the desktop's mono, rows a fixed height. */
-fun termTextStyle(fontSize: Int): TextStyle = CrundiType.Code.copy(
+/** The text style of terminal cells at [fontSize] sp: the desktop's terminal mono (TERM_FONT_FAMILY, the system's monospace), rows a fixed height. */
+fun termTextStyle(fontSize: Int): TextStyle = TextStyle(
+    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
     fontSize = fontSize.sp,
     lineHeight = (fontSize * 1.25f).sp,
-    color = TermPalette.Foreground,
+    color = DsTerminal.Foreground,
     lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
 )
 
@@ -178,7 +161,7 @@ fun TerminalView(
     val rowH = with(density) { style.lineHeight.toDp() }
     val scope = rememberCoroutineScope()
     val send by rememberUpdatedState(onKey)
-    BoxWithConstraints(modifier.background(TermPalette.Background)) {
+    BoxWithConstraints(modifier.background(DsTerminal.Background)) {
         val box = this
         val cols = with(density) { ((maxWidth - 12.dp).toPx() / cell).toInt() }.coerceIn(20, 300)
         val rows = ((maxHeight - 8.dp) / rowH).toInt().coerceIn(4, 200)
@@ -200,13 +183,13 @@ fun TerminalView(
             val plain = remember(version, count) { buildString { for (i in 0 until count) { if (i > 0) append('\n'); append(emu.line(i).text()) } } }
             val sel = rememberScrollState()
             LaunchedEffect(Unit) { sel.scrollTo(sel.maxValue) }
-            SelectionContainer(Modifier.fillMaxSize().verticalScroll(sel).padding(horizontal = 6.dp, vertical = 4.dp)) {
+            SelectionContainer(Modifier.fillMaxSize().verticalScroll(sel).padding(horizontal = DsDimens.S15, vertical = DsDimens.S1)) {
                 Text(plain, style = style.copy(lineHeightStyle = null), softWrap = false)
             }
         } else {
             LazyColumn(
                 state = list,
-                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                contentPadding = PaddingValues(horizontal = DsDimens.S15, vertical = DsDimens.S1),
                 modifier = Modifier.fillMaxSize().then(
                     if (onKey == null) Modifier else Modifier.pointerInput(emu, wPx, hPx) {
                         longPressRing(

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.isImeVisible
@@ -81,7 +82,6 @@ import androidx.compose.ui.zIndex
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import mv.obitech.crundi.R
-import mv.obitech.crundi.ui.components.DotState
 import mv.obitech.crundi.ui.ds.DsBottomNav
 import mv.obitech.crundi.ui.ds.DsBottomSheet
 import mv.obitech.crundi.ui.ds.DsConnState
@@ -148,8 +148,20 @@ import mv.obitech.crundi.voice.CruShell
 
 /** The Crundi mark as a still picture (the drawable), for large places. The top bar draws [RobotHead]. */
 @Composable
-fun CrundiMark(modifier: Modifier = Modifier, size: Dp = 24.dp) {
+fun CrundiMark(modifier: Modifier = Modifier, size: Dp = DsDimens.IconXl) {
     Image(painterResource(R.drawable.ic_logo), contentDescription = "Crundi", modifier = modifier.size(size))
+}
+
+/** The whole little robot, still: over the page before the app, as the web's sign-in. The [CrundiWord] under it says the name. */
+@Composable
+fun CrundiRobot(size: Dp, modifier: Modifier = Modifier) {
+    Image(painterResource(R.drawable.ic_robot), contentDescription = null, modifier = modifier.size(size))
+}
+
+/** The drawn wordmark, [height] high. */
+@Composable
+fun CrundiWord(height: Dp, modifier: Modifier = Modifier) {
+    Image(painterResource(R.drawable.ic_word), contentDescription = "Crundi", modifier = modifier.height(height).aspectRatio(279f / 70f))
 }
 
 /** What the shell's controls do. Everything defaults to nothing (tests and previews). */
@@ -331,6 +343,7 @@ fun ShellScaffold(
  */
 @Composable
 private fun PhoneTopBar(data: ShellData, callbacks: ShellCallbacks, mark: MarkState, onSwitcher: () -> Unit, onConnection: () -> Unit) {
+    val access = rememberAccessMeter(data.access)
     val width = LocalConfiguration.current.screenWidthDp
     Box(Modifier.fillMaxWidth().height(DsDimens.TopBarPhone).background(DsColors.Bg0).hairlineBelow()) {
         Row(Modifier.fillMaxSize().padding(end = DsDimens.S1), verticalAlignment = Alignment.CenterVertically) {
@@ -339,8 +352,8 @@ private fun PhoneTopBar(data: ShellData, callbacks: ShellCallbacks, mark: MarkSt
             // The name takes all the room the bar leaves and truncates last (P10).
             Box(Modifier.weight(1f)) { ProjectSwitcher(data, onSwitcher, phone = true, onInbox = callbacks.onInbox) }
             // The phone's stacked pair: short labels, no word or reset (3.8).
-            Meters(data, callbacks.onUsage, compact = true, word = false, short = true, staleWords = false)
-            if (data.approvals > 0) DsIconButton("shield", "Things waiting on you", callbacks.onApprovals, count = data.approvals)
+            Meters(data, access, callbacks.onUsage, compact = true, word = false, short = true, staleWords = false)
+            if (data.approvals > 0 && !data.confined) DsIconButton("shield", "Things waiting on you", callbacks.onApprovals, count = data.approvals)
             DsConnection(connState(data.connection), onConnection, word = false)
         }
         ShellReconnect(data.connection, Modifier.align(Alignment.BottomStart))
@@ -372,6 +385,8 @@ private fun DesktopTopBar(
     val width = LocalConfiguration.current.screenWidthDp
     // Each live chip's face width as its widget last said (dp; 0: no face), kept for the measuring passes.
     val faces = remember { mutableStateMapOf<String, Int>() }
+    // Read once here, not in each of the measuring passes.
+    val access = rememberAccessMeter(data.access)
     Box(Modifier.fillMaxWidth().height(DsDimens.TopBar).background(DsColors.Bg0).hairlineBelow()) {
         // The right side folds by fit only, the one rule both clients follow (F243, F246; the web's shlTopFit):
         // every chip, the pace word and reset, the full labels and the connection's word stay while they fit. Only
@@ -423,8 +438,8 @@ private fun DesktopTopBar(
                     }
                     if (data.chips.size > f.chips) ChipFold(data.chips, data.chips.size - f.chips, data.currentProject.orEmpty(), callbacks.onChip)
                     if (f.telegram) data.telegram?.takeIf { it.configured && !it.connected }?.let { TelegramPill() }
-                    if (data.approvals > 0) DsIconButton("shield", "Things waiting on you", callbacks.onApprovals, count = data.approvals)
-                    Meters(data, callbacks.onUsage, compact = f.stacked, word = f.word, short = false, staleWords = f.staleWords)
+                    if (data.approvals > 0 && !data.confined) DsIconButton("shield", "Things waiting on you", callbacks.onApprovals, count = data.approvals)
+                    Meters(data, access, callbacks.onUsage, compact = f.stacked, word = f.word, short = false, staleWords = f.staleWords)
                 }
             }
             var form = forms.last()
@@ -515,7 +530,7 @@ private fun ShellMark(onVoice: (() -> Unit)?, state: MarkState = MarkState()) {
             ),
         contentAlignment = Alignment.Center,
     ) {
-        RobotHead(size = MARK_HEAD, motion = MarkMotion.Still)
+        RobotHead(size = MARK_HEAD)
         if (unread > 0 && onVoice != null) Box(
             Modifier.align(Alignment.TopEnd).offset(x = -DsDimens.S1, y = DsDimens.S1)
                 .size(DsDimens.Dot + DsDimens.S05 * 2).background(DsColors.Bg0, CircleShape).padding(DsDimens.S05)
@@ -669,9 +684,11 @@ private fun TelegramPill() {
     ) { Text("Telegram offline", style = DsType.Pill.copy(color = DsColors.Warn), maxLines = 1, softWrap = false) }
 }
 
-/** The two meters, worked out at the sample's arrival (rule 2), with the top bar's folds. */
+/** The two meters, worked out at the sample's arrival (rule 2), with the top bar's folds; a collaborator's own [access] instead, or nothing. */
 @Composable
-private fun Meters(data: ShellData, onUsage: () -> Unit, compact: Boolean, word: Boolean, short: Boolean, staleWords: Boolean) {
+private fun Meters(data: ShellData, access: AccessMeterState?, onUsage: () -> Unit, compact: Boolean, word: Boolean, short: Boolean, staleWords: Boolean) {
+    // The account's usage is not a collaborator's to see.
+    if (data.collaborator) { if (access != null) AccessMeter(access, compact, word); return }
     val u = data.usage
     val (five, week) = meterData(u)
     DsMeters(
@@ -839,7 +856,8 @@ private fun ShellRail(
             ProjectMenu(p, data, menuFor == p.alias, fromRail = true, callbacks, onCloseMenu, onRemove)
             RemoveProjectAsk(p, asking == p.alias, onCancelRemove) { onRemoveNow(p) }
         }
-        DsRailAdd(callbacks.onAddProject)
+        // Adding a project is the owner's; the server refuses a collaborator.
+        if (!data.confined) DsRailAdd(callbacks.onAddProject)
     }
 }
 
@@ -871,7 +889,7 @@ private fun ExpandedNames(
             }
         }
         Row(Modifier.padding(start = DsDimens.S2, top = DsDimens.S2), horizontalArrangement = Arrangement.spacedBy(DsDimens.S1)) {
-            DsRailAdd(callbacks.onAddProject)
+            if (!data.confined) DsRailAdd(callbacks.onAddProject)
             DsRailFootButton("settings", "App settings", callbacks.onAppSettings)
             DsRailFootButton("chevrons-left", "Hide project names", toggle)
             if (data.hasInbox) DsRailFootButton("mail", "Inbox", callbacks.onInbox, count = data.inboxUnread)
@@ -972,7 +990,7 @@ internal fun SwitcherItems(data: ShellData, callbacks: ShellCallbacks, onClose: 
         ProjectMenuRows(it, data, sheetRows = false, fromRail = false, callbacks = callbacks, onClose = onClose, onRemove = onRemove)
     }
     DsMenuSeparator()
-    DsMenuItem("Add project", { onClose(); callbacks.onAddProject() }, tick = false, icon = "plus")
+    if (!data.confined) DsMenuItem("Add project", { onClose(); callbacks.onAddProject() }, tick = false, icon = "plus")
     // Android only: a phone or tablet can pair with another Crundi (a browser has one server).
     DsMenuItem("Connect to another server", { onClose(); callbacks.onPairAnother() }, tick = false, icon = "link")
 }
@@ -1009,12 +1027,12 @@ private fun RemoveProjectSheet(p: ProjectSummary, onCancel: () -> Unit, onRemove
 @Composable
 private fun ProjectsSheet(data: ShellData, callbacks: ShellCallbacks, onDismiss: () -> Unit, onMenu: (String) -> Unit) {
     DsBottomSheet(onDismiss = onDismiss, title = "Projects") {
-        if (data.projects.isEmpty()) Text("No projects yet. Add one below, or ask Claude in a chat.", style = DsType.Desc, modifier = Modifier.padding(DsDimens.S3))
+        if (data.projects.isEmpty()) Text(if (data.confined) "No projects yet." else "No projects yet. Add one below, or ask Claude in a chat.", style = DsType.Desc, modifier = Modifier.padding(DsDimens.S3))
         ReorderList(data.projects, rowHeight = DsDimens.HRow, onReorder = callbacks.onReorder, reset = callbacks.reorderReset) { p, grip ->
             ProjectRow(p, p.alias == data.currentProject, small = false, grip = grip, onClick = { onDismiss(); callbacks.onProject(p.alias) }, onLongClick = { onMenu(p.alias) })
         }
         DsMenuSeparator()
-        DsSheetRow("plus", "Add project", { onDismiss(); callbacks.onAddProject() })
+        if (!data.confined) DsSheetRow("plus", "Add project", { onDismiss(); callbacks.onAddProject() })
         DsSheetRow("settings", "App settings", { onDismiss(); callbacks.onAppSettings() })
         DsSheetRow("link", "Connect to another server", { onDismiss(); callbacks.onPairAnother() })
     }
@@ -1162,7 +1180,7 @@ fun projectSentence(p: ProjectSummary): String = listOfNotNull(p.name, projectDo
  */
 @Composable
 private fun ShellTabsBar(data: ShellData, current: ShellTab?, onTab: (ShellTab) -> Unit, callbacks: ShellCallbacks) {
-    val tabs = ShellTabs.shown(data.currentProject != null)
+    val tabs = ShellTabs.shown(data.currentProject != null, data.confined)
     var moreOpen by remember { mutableStateOf(false) }
     var addOpen by remember { mutableStateOf(false) }
     var layoutOpen by remember { mutableStateOf(false) }
@@ -1175,7 +1193,7 @@ private fun ShellTabsBar(data: ShellData, current: ShellTab?, onTab: (ShellTab) 
             val plus = if (data.currentProject != null) subcompose("plus") {
                 Box {
                     DsIconButton("plus", "Add to the workbench", { addOpen = true }, open = addOpen)
-                    AddMenu(addOpen, { addOpen = false }, callbacks, onLayout = { addOpen = false; layoutOpen = true })
+                    AddMenu(addOpen, { addOpen = false }, callbacks, data.collaborator, onLayout = { addOpen = false; layoutOpen = true })
                     LayoutMenu(layoutOpen, { layoutOpen = false }, callbacks)
                 }
             }.first().measure(loose) else null
@@ -1280,9 +1298,9 @@ private fun ServerLabel() {
 
 /** The "+" menu (3.12): every pane kind, then Share the width out again, then Layout (the presets, a menu of its own). */
 @Composable
-private fun AddMenu(open: Boolean, onClose: () -> Unit, callbacks: ShellCallbacks, onLayout: () -> Unit) {
+private fun AddMenu(open: Boolean, onClose: () -> Unit, callbacks: ShellCallbacks, collaborator: Boolean, onLayout: () -> Unit) {
     DsMenu(open, onClose) {
-        for (k in PaneKind.addable) DsMenuItem(k.label, { onClose(); callbacks.onAdd(k) }, tick = false, icon = k.icon)
+        for (k in PaneKind.addable(collaborator)) DsMenuItem(k.label, { onClose(); callbacks.onAdd(k) }, tick = false, icon = k.icon)
         DsMenuSeparator()
         DsMenuItem("Share the width out again", { onClose(); callbacks.onFit() }, tick = false, description = "Give every panel the same room", icon = "move")
         DsMenuItem("Layout", onLayout, tick = false, icon = "grid", trailing = { DsIcon("chevron-right", size = DsDimens.MiValueChevron, tint = DsColors.T3) })
@@ -1303,11 +1321,12 @@ private fun LayoutMenu(open: Boolean, onClose: () -> Unit, callbacks: ShellCallb
 @Composable
 private fun PhoneBottomBar(data: ShellData, current: ShellTab?, route: String?, onTab: (ShellTab) -> Unit, callbacks: ShellCallbacks, onMore: () -> Unit) {
     val inInbox = route?.startsWith(Routes.INBOX) == true
-    val items = listOf(
+    // The inbox is the owner's (the web's ibxHere).
+    val items = listOfNotNull(
         DsNavItem(ShellTabs.Workbench.key, "terminal", "Workbench"),
         DsNavItem(ShellTabs.Kanban.key, "kanban", "Kanban"),
         DsNavItem(ShellTabs.Git.key, "git-branch", "Git"),
-        DsNavItem("inbox", "mail", "Inbox", if (data.hasInbox) data.inboxUnread else 0),
+        if (data.collaborator) null else DsNavItem("inbox", "mail", "Inbox", if (data.hasInbox) data.inboxUnread else 0),
         DsNavItem("more", "grid", "More"),
     )
     val now = when {
@@ -1335,7 +1354,7 @@ private fun PhoneBottomBar(data: ShellData, current: ShellTab?, route: String?, 
 private fun MoreSheet(data: ShellData, onTab: (ShellTab) -> Unit, callbacks: ShellCallbacks, onDismiss: () -> Unit, onConnection: () -> Unit) {
     DsBottomSheet(onDismiss = onDismiss, title = "More") {
         DsSheetRow("search", "Jump to\u2026", { onDismiss(); callbacks.onJump() })
-        val tabs = ShellTabs.more(data.currentProject != null)
+        val tabs = ShellTabs.more(data.currentProject != null, data.confined)
         val project = tabs.filter { it.group == TabGroup.Project }
         if (project.isNotEmpty()) DsMenuSeparator()
         for (t in project) MoreRow(t, data) { onDismiss(); onTab(t) }
@@ -1350,9 +1369,9 @@ private fun MoreSheet(data: ShellData, onTab: (ShellTab) -> Unit, callbacks: She
             face = if (c.native) ({ WidgetNativeFace(data.currentProject.orEmpty(), c.id, c.title, c.label, c.value) }) else null,
         )
         DsMenuSeparator()
-        if (data.approvals > 0) DsSheetRow("shield", "Things waiting on you", { onDismiss(); callbacks.onApprovals() }, value = data.approvals.toString(), mono = true)
+        if (data.approvals > 0 && !data.confined) DsSheetRow("shield", "Things waiting on you", { onDismiss(); callbacks.onApprovals() }, value = data.approvals.toString(), mono = true)
         if (data.telegram?.let { it.configured && !it.connected } == true) DsSheetRow("send", "Telegram offline", onConnection, description = "The bot is set up but not connected")
-        DsSheetRow("zap", "What\u2019s new", { onDismiss(); callbacks.onWhatsNew() })
+        DsSheetRow("star", "What\u2019s new", { onDismiss(); callbacks.onWhatsNew() })
     }
 }
 

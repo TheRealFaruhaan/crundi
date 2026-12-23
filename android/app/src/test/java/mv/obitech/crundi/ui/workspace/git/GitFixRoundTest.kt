@@ -182,6 +182,23 @@ class GitFixRoundTest {
         assertNull(t.requests.last { it.path == "/api/git/repos" }.query["since"])
     }
 
+    /** F91: a list on show that cannot be asked for again stays, and why is said over it until the next answer. */
+    @Test fun aListOnShowThatFailsStaysAndIsSaid() = runTest {
+        var fails = false
+        val t = FakeTransport().on("GET /api/git/repos") { if (fails) failure("git", "Could not read git", status = 500) else ApiResponse(200, GitFx.git("repos-one")) }
+            .on("GET /api/git/info", GitFx.git("info-mixed"))
+        val s = store(t)
+        s.refresh(); advanceUntilIdle()
+        fails = true
+        s.refresh(); advanceUntilIdle()
+        assertNull(s.state.value.error)
+        assertTrue(s.state.value.repos.isNotEmpty())
+        assertTrue(s.state.value.stale.orEmpty().contains("Could not read git"))
+        fails = false
+        s.refresh(); advanceUntilIdle()
+        assertNull(s.state.value.stale)
+    }
+
     @Test fun aCancelledReadIsNotAnError() = runTest {
         val t = FakeTransport().on("GET /api/git/repos", GitFx.git("repos-one"))
         val gone = object : Transport by t {

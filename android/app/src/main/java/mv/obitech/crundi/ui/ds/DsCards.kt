@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -36,6 +37,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.unit.Constraints
 import mv.obitech.crundi.ui.theme.DsColors
@@ -249,15 +251,20 @@ private fun NameAndSub(modifier: Modifier, content: @Composable () -> Unit) {
  * A card with a head and rows (the web's ds-card--list; build spec 7a 1.2): the Waiting for you card, Out now,
  * Returns to read, a permission. No padding of its own: a 40 high head (padding 0 12, the title at 13 / 500 and a
  * mono count in --t3, `headEnd` at its end), then DsListCardRow rows. `warn` turns its edge --warn at 35% and its
- * title --warn; `edge2` gives it the --line-2 edge (a permission).
+ * title --warn; `edge2` gives it the --line-2 edge (a permission). Without a `title` it has no head: the rows alone
+ * (settings, keys and values), the first with no hairline over it.
  */
 @Composable
 fun DsListCard(
-    title: String,
+    title: String?,
     modifier: Modifier = Modifier,
     count: String? = null,
     warn: Boolean = false,
     edge2: Boolean = false,
+    /** A 14 icon first in the head, in the title's colour (instead of a warn card's dot). */
+    icon: String? = null,
+    /** A few words after the title in --t3 (a request's "waiting for you"); they give way first. */
+    note: String? = null,
     headEnd: (@Composable RowScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -273,6 +280,18 @@ fun DsListCard(
             .border(DsDimens.Hairline, edge, DsDimens.ShapeCard)
             .padding(DsDimens.Hairline),
     ) {
+        if (title == null) {
+            // The first row's own hairline would lie against the card's edge: it is moved out of sight.
+            Column(
+                Modifier.fillMaxWidth().clipToBounds().layout { m, c ->
+                    val p = m.measure(c)
+                    val h = DsDimens.Hairline.roundToPx()
+                    layout(p.width, (p.height - h).coerceAtLeast(0)) { p.placeRelative(0, -h) }
+                },
+                content = content,
+            )
+            return@Column
+        }
         Row(
             Modifier.fillMaxWidth().heightIn(min = DsPlanningDimens.LcardHead).padding(horizontal = DsPlanningDimens.LcardPadH).semantics { heading() },
             verticalAlignment = Alignment.CenterVertically,
@@ -280,9 +299,11 @@ fun DsListCard(
         ) {
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
                 // A warn card's head starts with the --warn dot (the web's Waiting for you head).
-                if (warn) DsStatusDot(DsDotKind.Warn)
+                if (icon != null) DsIcon(icon, size = DsDimens.IconBtn, tint = if (warn) DsColors.Warn else DsColors.T1)
+                else if (warn) DsStatusDot(DsDotKind.Warn)
                 Text(title, style = DsType.CardTitle.copy(color = if (warn) DsColors.Warn else DsColors.T1), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 if (count != null) Text(count, style = DsType.Meta.merge(DsType.Figures).copy(fontFamily = DsType.Mono, fontSize = DsPlanningDimens.LrowSub), maxLines = 1, softWrap = false)
+                if (note != null) Text(note, style = DsType.Meta, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }
             if (headEnd != null) headEnd()
         }

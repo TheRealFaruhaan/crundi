@@ -1,6 +1,24 @@
 package mv.obitech.crundi.ui.operations
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
+import mv.obitech.crundi.ui.components.motionStill
+import mv.obitech.crundi.ui.theme.DsMotion
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -18,6 +36,9 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -55,9 +76,9 @@ import mv.obitech.crundi.ui.theme.DsType
 // sample or the history arrived (UsageState.now), and the chart is drawn again only when its data changes.
 
 /**
- * The two lines the chart can show, with the web's colours (UC_PAL) and the meters' names ("Week", "5 hours", as
- * the Window control writes them, F162). Under the target each has its own cool colour; over it both take the
- * over-pace ramp (DsColors.UsageOverFrom to UsageOverTo, by how far over).
+ * The two lines the chart can show, with the web's colours (UC_PAL: --series-1 and --series-2, the target the same
+ * at 60 %) and the meters' names ("Week", "5 hours", as the Window control writes them, F162). Under the target each
+ * has its own cool colour; over it both take the over-pace ramp (DsColors.UsageOverFrom to UsageOverTo, by how far over).
  */
 enum class UsageMetric(
     val title: String,
@@ -68,8 +89,8 @@ enum class UsageMetric(
     val under: Color,
     val underFill: Pair<Color, Color>,
 ) {
-    Week("Week", "Wk", WEEK, DsColors.UsageWeekLine, DsColors.UsageWeekTarget, DsColors.UsageWeekUnder, DsColors.UsageWeekUnderTop to DsColors.UsageWeekUnderBottom),
-    Five("5 hours", "5h", FIVE_HOURS, DsColors.UsageFiveLine, DsColors.UsageFiveTarget, DsColors.UsageFiveUnder, DsColors.UsageFiveUnderTop to DsColors.UsageFiveUnderBottom);
+    Week("Week", "Wk", WEEK, DsColors.Series1, DsColors.Series1.copy(alpha = USAGE_TARGET_ALPHA), DsColors.UsageWeekUnder, DsColors.UsageWeekUnderTop to DsColors.UsageWeekUnderBottom),
+    Five("5 hours", "5h", FIVE_HOURS, DsColors.Series2, DsColors.Series2.copy(alpha = USAGE_TARGET_ALPHA), DsColors.UsageFiveUnder, DsColors.UsageFiveUnderTop to DsColors.UsageFiveUnderBottom);
 
     /** The point's actual use of this window, in %. */
     fun actual(p: UsagePoint): Int? = if (this == Week) p.week else p.five
@@ -267,9 +288,55 @@ fun usageTicks(frame: UsageFrame, plotWidthDp: Float, minGapDp: Float, zone: Zon
     return out
 }
 
-/** The time labels: "HH:mm" for a range of a day or less, "M/d" for longer (the web's fmtT). */
+/** One line's figures at the read-out's time: actual and target, in whole %. */
+@Immutable
+data class UsageReadoutRow(val metric: UsageMetric, val actual: Int, val target: Int) {
+    /** How far over the target, in points (under when below 0). */
+    val over: Int get() = actual - target
+}
+
+/** The read-out under a finger: the sample nearest it ([at]) and each drawn line's figures there. */
+@Immutable
+data class UsageReadout(val at: Long, val rows: List<UsageReadoutRow>)
+
+/**
+ * The read-out for a finger at time [t] (the web's bindUsageHover): the sample of the drawn lines nearest to it,
+ * and each line's actual and target at that sample (a line with no sample then is left out). Null with no line.
+ */
+fun usageReadout(model: UsageChartModel, t: Long): UsageReadout? {
+    var best: Long? = null
+    for (s in model.series) for (a in s.at) if (best == null || kotlin.math.abs(a - t) < kotlin.math.abs(best - t)) best = a
+    val at = best ?: return null
+    val rows = model.series.mapNotNull { s ->
+        val i = s.at.indexOf(at)
+        if (i < 0) null else UsageReadoutRow(s.metric, s.actual[i].roundToInt(), s.target[i].roundToInt())
+    }
+    return UsageReadout(at, rows)
+}
+
+/** The verdict under a line's figures, as the web's: "6% over pace", "12% under pace", "on pace". */
+fun usageVerdict(over: Int): String = when {
+    over > 0 -> "$over% over pace"
+    over < 0 -> "${-over}% under pace"
+    else -> "on pace"
+}
+
+/** The target's dashed line: its line's colour at 60 %, as the web's .inf-uc__line--target. */
+const val USAGE_TARGET_ALPHA = .6f
+
+/** The read-out's time under a finger: "20:20" for a range of a day or less, "20 Dec, 20:20" for longer (24 hours, F335). */
+fun usageReadoutWhen(t: Long, span: Long, zone: ZoneId = ZoneId.systemDefault()): String =
+    DateTimeFormatter.ofPattern(if (span <= DAY) "HH:mm" else "d MMM, HH:mm", java.util.Locale.ENGLISH).format(Instant.ofEpochMilli(t).atZone(zone))
+
+/** A line's figures in the read-out: "37%, target 40%". */
+fun usageReadoutFigures(row: UsageReadoutRow): String = "${row.actual}%, target ${row.target}%"
+
+/** The lines draw in from left to right this long (O5): once when the chart opens or its range changes. */
+const val USAGE_DRAW_IN_MS = 600
+
+/** The time labels: "HH:mm" for a range of a day or less, "9 Dec" for longer (the web's fmtT). */
 fun usageAxisTime(t: Long, span: Long): String =
-    DateTimeFormatter.ofPattern(if (span <= DAY) "HH:mm" else "M/d").format(Instant.ofEpochMilli(t).atZone(ZoneId.systemDefault()))
+    DateTimeFormatter.ofPattern(if (span <= DAY) "HH:mm" else "d MMM", java.util.Locale.ENGLISH).format(Instant.ofEpochMilli(t).atZone(ZoneId.systemDefault()))
 
 // ─── Drawing ───
 
@@ -297,6 +364,8 @@ fun UsageHistory(state: UsageState, events: UsageEvents, modifier: Modifier = Mo
                 DsSegmented(UsageRanges.map { it.second }, UsageRanges.indexOfFirst { it.first == state.range }, onSelect = { events.onRange(UsageRanges[it].first) })
             }
         }
+        // The range the lines last drew in for: a refresh of the same data, or a line toggled, draws no more.
+        var drawnFor by remember { mutableStateOf<String?>(null) }
         when (val h = state.history) {
             Load.Loading -> UsageChartMessage("Loading…")
             is Load.Failed -> UsageChartMessage("Usage history unavailable: " + h.message)
@@ -306,7 +375,8 @@ fun UsageHistory(state: UsageState, events: UsageEvents, modifier: Modifier = Mo
                 }
                 if (model.message != null) UsageChartMessage(model.message)
                 else {
-                    UsageChart(model)
+                    // A chart of its own for each range: the draw-in starts again when the range changes, never on a refresh.
+                    androidx.compose.runtime.key(state.range) { UsageChart(model, drawIn = drawnFor != state.range, onDrawn = { drawnFor = state.range }) }
                     UsageLegend(usageLegend(model.series.map { it.metric }), Modifier.padding(top = DsDimens.S3))
                 }
             }
@@ -338,10 +408,26 @@ private fun UsageChartMessage(text: String) {
  * The chart: the grid at 0, 25, 50, 75 and 100% with its labels on the left, the time labels under it (usageTicks), for each
  * metric drawn the under and over band (fading downwards), the dashed target and the actual line with its tag at
  * the end, and the dashed "now" line where now falls inside the frame. Drawn once for its size and data.
+ *
+ * With [drawIn] the bands and lines draw in from left to right over [USAGE_DRAW_IN_MS] (O5), then it stands still;
+ * not under reduced motion or in a picture. A finger on the plot shows the read-out ([usageReadout]): a crosshair
+ * on the nearest sample, a point on each line, and the figures in a box beside it, while the finger is down (a
+ * mostly upright drag is left to the sheet's scroll). [touchAt] draws it at that x, for a picture.
  */
 @Composable
-fun UsageChart(model: UsageChartModel, modifier: Modifier = Modifier) {
+fun UsageChart(model: UsageChartModel, modifier: Modifier = Modifier, drawIn: Boolean = false, onDrawn: () -> Unit = {}, touchAt: Float? = null) {
     val measurer = rememberTextMeasurer()
+    val still = motionStill()
+    val reveal = remember { Animatable(if (drawIn && !still) 0f else 1f) }
+    LaunchedEffect(Unit) {
+        onDrawn()
+        if (reveal.value < 1f) reveal.animateTo(1f, tween(USAGE_DRAW_IN_MS, easing = DsMotion.Ease))
+    }
+    // The finger's x on the chart, in px, while it is down.
+    var finger by remember(model) { mutableStateOf<Float?>(null) }
+    val density = LocalDensity.current
+    val padStart = with(density) { DsDimens.UsageChartPadStart.toPx() }
+    val padEnd = with(density) { DsDimens.UsageChartPadEnd.toPx() }
     val said = remember(model) {
         "Usage history chart: " + model.series.joinToString("; ") { s ->
             "${s.metric.title} ${s.actual.last().roundToInt()}%, target ${s.target.last().roundToInt()}%"
@@ -349,8 +435,37 @@ fun UsageChart(model: UsageChartModel, modifier: Modifier = Modifier) {
     }
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val h = maxOf(DsDimens.UsageChartMinH, maxWidth / DsDimens.UsageChartAspect)
+        val widthPx = with(density) { maxWidth.toPx() }
+        fun timeAt(px: Float): Long {
+            val f = model.frame
+            val fr = ((px - padStart) / (widthPx - padStart - padEnd)).coerceIn(0f, 1f)
+            return f.t0 + (f.span * fr).toLong()
+        }
+        fun xOf(t: Long): Float = padStart + (widthPx - padStart - padEnd) * ((t - model.frame.t0).toFloat() / model.frame.span).coerceIn(0f, 1f)
+        val readout = (finger ?: touchAt)?.let { usageReadout(model, timeAt(it)) }
         Spacer(
-            Modifier.fillMaxWidth().height(h).semantics { contentDescription = said }.drawWithCache {
+            Modifier.fillMaxWidth().height(h).semantics { contentDescription = said }
+                .pointerInput(model) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        finger = down.position.x
+                        var moved = Offset.Zero
+                        var across = false
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!ch.pressed) break
+                            moved += ch.positionChange()
+                            // An upright drag is the sheet's scroll: the read-out goes and the finger is let be.
+                            if (!across && kotlin.math.abs(moved.y) > viewConfiguration.touchSlop && kotlin.math.abs(moved.y) > kotlin.math.abs(moved.x)) break
+                            if (kotlin.math.abs(moved.x) > viewConfiguration.touchSlop) across = true
+                            if (across) ch.consume()
+                            finger = ch.position.x
+                        }
+                        finger = null
+                    }
+                }
+                .drawWithCache {
                 val f = model.frame
                 val padL = DsDimens.UsageChartPadStart.toPx(); val padR = DsDimens.UsageChartPadEnd.toPx()
                 val padT = DsDimens.UsageChartPadTop.toPx(); val padB = DsDimens.UsageChartPadBottom.toPx()
@@ -358,9 +473,9 @@ fun UsageChart(model: UsageChartModel, modifier: Modifier = Modifier) {
                 val w = size.width; val ht = size.height
                 fun x(t: Long) = padL + (w - padL - padR) * ((t - f.t0).toFloat() / f.span).coerceIn(0f, 1f)
                 fun y(v: Double) = padT + (ht - padT - padB) * (1f - (v.coerceIn(0.0, 100.0) / 100.0).toFloat())
-                val gridLabels = (0..100 step 25).map { v -> v to measurer.measure("$v%", DsType.ChartAxis) }
+                val gridLabels = (0..100 step 25).map { v -> v to measurer.measure("$v%", AxisFigures) }
                 val ticks = usageTicks(f, (w - padL - padR).toDp().value, DsDimens.UsageChartDayTickMin.value)
-                val timeLabels = ticks.map { t -> t to measurer.measure(usageAxisTime(t, f.span), DsType.ChartAxis) }
+                val timeLabels = ticks.map { t -> t to measurer.measure(usageAxisTime(t, f.span), AxisFigures) }
                 class Drawn(val metric: UsageMetric, val under: Path, val over: Map<Int, Path>, val actual: Path, val target: Path, val tagAt: Offset, val tag: TextLayoutResult)
                 val drawn = model.series.map { s ->
                     val xs = DoubleArray(s.at.size) { s.at[it].toDouble() }
@@ -388,10 +503,15 @@ fun UsageChart(model: UsageChartModel, modifier: Modifier = Modifier) {
                 val targetStroke = Stroke(DsDimens.UsageChartTargetLine.toPx(), cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(DsDimens.UsageChartDash.toPx(), DsDimens.UsageChartDashGap.toPx())))
                 val actualStroke = Stroke(DsDimens.UsageChartLine.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
                 val nowDash = PathEffect.dashPathEffect(floatArrayOf(DsDimens.UsageChartNowDash.toPx(), DsDimens.UsageChartNowDash.toPx() * 1.5f))
+                val pointR = DsDimens.UsageTipPoint.toPx()
                 onDrawBehind {
+                    // How far the lines have drawn in (1 once done, and always without the draw-in): read here, so
+                    // only the drawing runs again while it moves, and nothing once it ends.
+                    val r = reveal.value
+                    val plotEnd = padL + (w - padL - padR) * r
                     for ((v, l) in gridLabels) {
                         val yy = y(v.toDouble())
-                        drawLine(DsColors.UsageChartGrid, Offset(padL, yy), Offset(w - padR, yy), 1.dp.toPx())
+                        drawLine(DsColors.UsageChartGrid, Offset(padL, yy), Offset(w - padR, yy), DsDimens.Hairline.toPx())
                         drawText(l, topLeft = Offset(padL - gap - l.size.width, yy - l.size.height / 2f))
                     }
                     for ((t, l) in timeLabels) {
@@ -399,6 +519,7 @@ fun UsageChart(model: UsageChartModel, modifier: Modifier = Modifier) {
                         drawText(l, topLeft = Offset((cx - l.size.width / 2f).coerceIn(0f, w - l.size.width), ht - gap - l.size.height))
                     }
                     // Bands underneath, lines on top, so the two metrics never bury each other.
+                    clipRect(right = plotEnd) {
                     for (d in drawn) {
                         drawPath(d.under, Brush.verticalGradient(listOf(d.metric.underFill.first, d.metric.underFill.second), startY = padT, endY = ht - padB))
                         for ((gap, path) in d.over) {
@@ -410,15 +531,73 @@ fun UsageChart(model: UsageChartModel, modifier: Modifier = Modifier) {
                         drawPath(d.target, d.metric.target, style = targetStroke)
                         drawPath(d.actual, d.metric.line, style = actualStroke)
                     }
-                    for (d in drawn) drawText(d.tag, topLeft = d.tagAt)
+                    }
+                    if (r >= 1f) for (d in drawn) drawText(d.tag, topLeft = d.tagAt)
                     if (nowIn) {
                         val nx = x(model.now)
-                        drawLine(DsColors.UsageChartNow, Offset(nx, padT), Offset(nx, ht - padB), 1.dp.toPx(), pathEffect = nowDash)
+                        drawLine(DsColors.UsageChartNow, Offset(nx, padT), Offset(nx, ht - padB), DsDimens.Hairline.toPx(), pathEffect = nowDash)
                         drawText(nowLabel, topLeft = Offset(nx - nowLabel.size.width / 2f, padT + DsDimens.S05.toPx()))
+                    }
+                    // The read-out: a 1 px --line-2 crosshair on the sample, a point on each line there.
+                    if (readout != null) {
+                        val cx = x(readout.at)
+                        drawLine(DsColors.Line2, Offset(cx, padT), Offset(cx, ht - padB), DsDimens.Hairline.toPx())
+                        for (row in readout.rows) drawCircle(row.metric.line, pointR, Offset(cx, y(row.actual.toDouble())))
                     }
                 }
             },
         )
+        if (readout != null) UsageReadoutBox(
+            readout, model.frame.span,
+            Modifier.layout { m, c ->
+                val p = m.measure(c.copy(minWidth = 0, minHeight = 0))
+                val gap = DsDimens.UsageTipGap.roundToPx()
+                val cx = xOf(readout.at)
+                // Right of the crosshair, or left of it where the box would leave the chart.
+                val left = if (cx + gap + p.width <= c.maxWidth) cx + gap else (cx - gap - p.width).coerceAtLeast(0f)
+                layout(p.width, p.height) { p.place(left.roundToInt(), DsDimens.UsageTipTop.roundToPx()) }
+            },
+        )
+    }
+}
+
+/**
+ * The read-out's box: the menu's surface (--bg2, a --line-2 hairline, radius 8, padding 6 8, no shadow); the time
+ * 12 --t2 ("20 Dec, 20:20"), then for each line its swatch, name 12 --t2 and "37%, target 40%" in mono 12 --t1, and under it
+ * the verdict: over pace in the over-pace ramp's colour, under pace in --t2 (the web's uc-tip).
+ */
+@Composable
+fun UsageReadoutBox(r: UsageReadout, span: Long, modifier: Modifier = Modifier) {
+    val small = DsType.Meta
+    Column(
+        modifier.clip(DsDimens.ShapeCtl).background(DsColors.Bg2).border(DsDimens.Hairline, DsColors.Line2, DsDimens.ShapeCtl)
+            .padding(horizontal = DsDimens.UsageTipPadH, vertical = DsDimens.UsageTipPadV),
+        verticalArrangement = Arrangement.spacedBy(DsDimens.S05),
+    ) {
+        Text(usageReadoutWhen(r.at, span), style = small.copy(color = DsColors.T2))
+        for (row in r.rows) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S1)) {
+                Canvas(Modifier.size(DsDimens.UsageLegendSwatchW, DsDimens.UsageLegendSwatchH)) {
+                    drawRoundRect(row.metric.line, cornerRadius = CornerRadius(DsDimens.UsageLegendSwatchR.toPx()))
+                }
+                Text(row.metric.title, style = small.copy(color = DsColors.T2))
+                // The figures in mono, the word between them in the text's own face: "37%, target 40%".
+                val fig = SpanStyle(fontFamily = DsType.Figures.fontFamily, fontFeatureSettings = DsType.Figures.fontFeatureSettings)
+                Text(
+                    buildAnnotatedString {
+                        withStyle(fig) { append("${row.actual}%") }
+                        append(", target ")
+                        withStyle(fig) { append("${row.target}%") }
+                    },
+                    style = small.copy(color = DsColors.T1),
+                )
+            }
+            Text(
+                usageVerdict(row.over),
+                style = small.copy(color = if (row.over > 0) usageOverColor(row.over.toDouble()) else DsColors.T2),
+                modifier = Modifier.padding(start = DsDimens.UsageLegendSwatchW + DsDimens.S1),
+            )
+        }
     }
 }
 
@@ -467,3 +646,6 @@ private fun UsageLegendSwatch(mark: UsageLegendMark, m: UsageMetric) {
         }
     }
 }
+
+/** The axis labels: figures, so mono, as the web's. */
+private val AxisFigures = DsType.ChartAxis.merge(DsType.Figures)

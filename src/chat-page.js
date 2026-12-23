@@ -9,12 +9,17 @@
 // There is no script in this file. The page's behaviour is
 // app/vendor/crundi-chat-page.js, an ordinary script, so it is checked like
 // any other and cannot be broken by a stray escape in a template string.
+import { readFileSync } from 'node:fs';
 import { WIDGETS_CSS, WIDGET_NATIVE_CSS } from './design-system.js';
+import { miniSvg, wordSvg } from './brand.js';
 // The factory cards' styles (src/design-system/factory.css, phase 7a). Read through the namespace so this file
 // loads on a tree that does not have them yet: then the page has the band alone, as before.
 import * as DSM from './design-system.js';
 const FACTORY_CSS = typeof DSM.FACTORY_CSS === 'string' ? DSM.FACTORY_CSS : '';
 const { FILES_CSS } = DSM;   // the file windows (fw-, fl-): a path in the chat opens in one
+// The media viewer's rules (md-, src/design-system/media.css): a widget Check's picture opens in CrundiMedia.view, whose
+// script (app/vendor/crundi-media.js) is fetched the first time it is needed (body data-media, crundi-chat-page.js).
+const MEDIA_CSS = (() => { try { return readFileSync(new URL('./design-system/media.css', import.meta.url), 'utf8').replace(/\r\n/g, '\n'); } catch { return ''; } })();
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -97,13 +102,14 @@ ${dsCss}
 ${chatCss}
 ${widgetsCss}
 ${WIDGET_NATIVE_CSS}
-${dsCss ? FACTORY_CSS + '\n' + FILES_CSS : ''}
+${dsCss ? FACTORY_CSS + '\n' + FILES_CSS + '\n' + MEDIA_CSS : ''}
 *{box-sizing:border-box}
 /* The page is the chat's own surface (--bg0, as the transcript): a widget dock above the messages is on it too, no darker band. */
-html,body{margin:0;height:100%;background:var(--bg0, #0e0f11);color:var(--text-primary);font-family:-apple-system,"Segoe UI",system-ui,sans-serif;-webkit-text-size-adjust:100%;overscroll-behavior:none}
-::-webkit-scrollbar{width:6px;height:6px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px}::-webkit-scrollbar-thumb:hover{background:var(--text-muted)}
+html,body{margin:0;height:100%;background:var(--bg0, #0e0f11);color:var(--t1);font-family:var(--sans);-webkit-text-size-adjust:100%;overscroll-behavior:none}
+::-webkit-scrollbar{width:6px;height:6px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:var(--line-2);border-radius:3px}::-webkit-scrollbar-thumb:hover{background:var(--t3)}
 button{font:inherit;color:inherit}
-#cp{display:flex;flex-direction:column;height:100dvh;min-height:0}
+/* Clipped: a composer button's touch area reaches past the window's foot, and would make the page scroll by it. */
+#cp{display:flex;flex-direction:column;height:100dvh;min-height:0;overflow:hidden;overflow:clip}
 /* ─── The header: the chat panel header pattern (ds-ph), phase 2 ───
    Phone: 48 high, Back, the project's picture, the title with the pencil
    mark and under it the state dot, project, PC and state word, then "…".
@@ -181,25 +187,23 @@ button{font:inherit;color:inherit}
 /* Every icon in the app is an inline SVG sized by this one rule. The main
    page has it; without it here a widget's icon filled the whole bubble. */
 .ic{width:1em;height:1em;display:inline-block;vertical-align:-0.125em;flex-shrink:0;pointer-events:none}
-#cp-note{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:28px;text-align:center;color:var(--text-secondary);font-size:14px;line-height:1.5;background:var(--bg-primary)}
+#cp-note{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:var(--s-4);padding:var(--s-6);text-align:center;color:var(--t2);font-size:14px;line-height:1.5;background:var(--bg0)}
 #cp-note.on{display:flex}
 /* A file opens over the page (files.css, z-index 990); a secret Claude asks for stays over it. */
-#cp-note b{color:var(--text-primary);font-size:16px;font-weight:650}
+#cp-note b{color:var(--t1);font-size:15px;font-weight:500}
+/* "Update required" has the robot and the name over its words, still, as the main page's (around.css, ar-in__mark) and
+   the app's have. */
+#cp-note .cp-note__mark{display:flex;flex-direction:column;align-items:center;gap:var(--s-3);margin-bottom:var(--s-4);color:var(--t1)}
+.cp-note__mark>.cb-mini{display:block;width:72px;height:72px}
+.cp-note__mark>.cb-word{display:block;width:auto;height:24px}
 /* A secret Claude is asking for. It sits over the top of the chat, where it
    cannot be missed: an unanswered one times out and fails the work. */
-#cp-ask{flex:none;display:none;flex-direction:column;gap:var(--s-2);padding:var(--s-2);background:var(--bg1);border-bottom:1px solid var(--line);max-height:60vh;overflow:auto}
-#cp-ask.on{display:flex;position:relative;z-index:991}
-.cp-ask-card{border:1px solid var(--warn);background:var(--warn-dim);border-radius:var(--r-card);padding:var(--s-3)}
-.cp-ask-card .ds-t-desc{margin-top:var(--s-1)}
-.cp-ask-cmd{font-family:var(--mono);font-size:12px;background:var(--bg0);border:1px solid var(--line-2);border-radius:var(--r-ctl);padding:var(--s-2);margin-top:var(--s-2);white-space:pre-wrap;word-break:break-word;max-height:28vh;overflow:auto}
-.cp-ask-row{display:flex;gap:var(--s-2);margin-top:var(--s-3);flex-wrap:wrap}
-.cp-ask-row .ds-field{flex:1;min-width:112px;height:var(--h-ctl)}
-/* A PIN reads as six spaced digits; a passphrase as typed. */
-.cp-ask-row .cp-pin{letter-spacing:3px}
-.cp-ask-err{color:var(--bad);margin-top:var(--s-2)}
+#cp-ask{flex:none;display:flex;flex-direction:column;gap:var(--s-2);padding:var(--s-2);background:var(--bg1);border-bottom:1px solid var(--line);max-height:60vh;overflow:auto;position:relative;z-index:991}
+#cp-ask:empty{display:none}
+#cp-ask>.cc-req{flex:none}
 </style>
 </head>
-<body data-version="${esc(version)}" data-codemirror="/vendor/codemirror.js?v=${esc(tag('codemirror.js'))}" data-files="/vendor/crundi-files.js?v=${esc(tag('crundi-files.js'))}">
+<body data-version="${esc(version)}" data-codemirror="/vendor/codemirror.js?v=${esc(tag('codemirror.js'))}" data-files="/vendor/crundi-files.js?v=${esc(tag('crundi-files.js'))}" data-media="/vendor/crundi-media.js?v=${esc(tag('crundi-media.js'))}">
 <div id="cp">
   <div id="cp-head" class="ds ds-ph shl-cph">
     <button class="ds-ib" id="cp-back" type="button" aria-label="Back" title="Back">${I('chevron-left')}</button>
@@ -221,6 +225,7 @@ button{font:inherit;color:inherit}
     <div id="cp-chat" class="chat-mount"></div>
     <div id="cp-pk" hidden></div>
     <div id="cp-note" role="status"></div>
+    <template id="cp-robot"><div class="cp-note__mark">${miniSvg('cn', '', 'Crundi') + wordSvg()}</div></template>
   </div>
 </div>
 <div id="cp-menu" class="ds ds-menu" role="menu" aria-label="Chat" hidden>${menuItems}</div>

@@ -652,8 +652,11 @@ try {
     ok(/st\.ok && going\(d\.pull\)\) \{ lost\(/.test(mod) && mod.includes('The server restarted before this finished. Nothing was put in place') && /function lost\(applying\) \{[\s\S]{0,600}?, true\);\s*\}/.test(mod), 'the dialog ends a pull the server no longer knows, in words, with Try again');
     const files = read('app', 'vendor', 'crundi-files.js');
     ok(/if \(view\) view\.openFolder\(dest\.path\);\s*switchTab\('files'\);\s*\}/.test(html) && /function openFolder\(path\) \{\s*S\.want = path;/.test(files) && /if \(seq !== S\.seq \|\| project !== S\.project\) return;/.test(files), 'Open the folder makes one load of that folder; of two loads under way the one asked for last is shown');
-    const classes = [...mod.matchAll(/'\.([a-z][a-z0-9-]*)/g)].map(m => m[1]);
-    ok(classes.length > 20 && classes.every(c => c.startsWith('pcp-')), 'every class of the dialog is prefixed pcp-', classes.filter(c => !c.startsWith('pcp-')).join(' '));
+    // Phase 7c: drawn with the design system's parts; its own rules are cc-pcp in chat-log.css, which both pages carry.
+    const used = [...mod.matchAll(/\bel\('[a-z]+', '([^']+)'/g)].flatMap(m => m[1].split(/\s+/)).filter(Boolean);
+    const logCss = read('src', 'design-system', 'chat-log.css');
+    ok(used.length > 20 && used.every(c => c === 'ds' || c.startsWith('ds-') || c.startsWith('cc-pcp') || c === 'is-open') && !/createElement\('style'\)/.test(mod) && /\.cc-pcp__row\{/.test(logCss) && /\.cc-pcp__bar\{/.test(logCss),
+      'the dialog is the design system\'s (ds- parts, its own cc-pcp rules in chat-log.css), with no stylesheet of its own', used.filter(c => !(c === 'ds' || c.startsWith('ds-') || c.startsWith('cc-pcp') || c === 'is-open')).join(' '));
   }
 
   ui.closeAll();

@@ -1,6 +1,5 @@
 package mv.obitech.crundi.screens
 
-import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,32 +17,29 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.Instant
-import mv.obitech.crundi.api.CrundiClient
-import mv.obitech.crundi.api.LiveShellSource
 import mv.obitech.crundi.api.model.AgentState
 import mv.obitech.crundi.api.model.BrowserPlaces
 import mv.obitech.crundi.api.model.MediaItem
 import mv.obitech.crundi.api.model.MediaLink
 import mv.obitech.crundi.api.model.ServerBrowser
-import mv.obitech.crundi.api.model.ServerBrowsers
 import mv.obitech.crundi.ui.browser.BrowserScreen
 import mv.obitech.crundi.ui.browser.BrowserUi
 import mv.obitech.crundi.ui.browser.BrzDevice
+import mv.obitech.crundi.ui.browser.NewBrowser
 import mv.obitech.crundi.ui.browser.ServerBrowsersScreen
 import mv.obitech.crundi.ui.browser.ServerBrowsersState
 import mv.obitech.crundi.ui.browser.Shot
 import mv.obitech.crundi.ui.browser.brzFit
-import mv.obitech.crundi.ui.components.DotState
-import mv.obitech.crundi.ui.shell.AppServices
+import mv.obitech.crundi.ui.ds.DsDotKind
 import mv.obitech.crundi.ui.shell.Area
 import mv.obitech.crundi.ui.shell.CrundiApp
 import mv.obitech.crundi.ui.shell.Host
-import mv.obitech.crundi.ui.shell.StaticShellSource
-import mv.obitech.crundi.ui.theme.CrundiColors
-import mv.obitech.crundi.ui.theme.CrundiType
+import mv.obitech.crundi.ui.theme.DsColors
+import mv.obitech.crundi.ui.theme.DsType
 import mv.obitech.crundi.ui.workbench.PaneActions
 import mv.obitech.crundi.ui.workbench.PaneFrame
 import mv.obitech.crundi.ui.workbench.PaneKind
@@ -51,8 +47,7 @@ import mv.obitech.crundi.ui.workbench.PaneView
 import mv.obitech.crundi.ui.workbench.WbCell
 import mv.obitech.crundi.ui.workspace.media.MediaScreen
 import mv.obitech.crundi.ui.workspace.media.MediaState
-import mv.obitech.crundi.ui.workspace.media.MediaViewScreen
-import mv.obitech.crundi.ui.workspace.media.MediaViewState
+import mv.obitech.crundi.ui.workspace.media.MediaViewerScreen
 import mv.obitech.crundi.ui.workspace.terminal.TermEmulator
 import mv.obitech.crundi.ui.workspace.terminal.TermUpload
 import mv.obitech.crundi.ui.workspace.terminal.TerminalScreen
@@ -97,7 +92,7 @@ class WorkspaceScreens : ScreenshotTest() {
     @Test fun terminalShell() {
         val e = shellSession()
         shoot("terminals-terminal") {
-            TerminalScreen(TerminalUi("Shell", "crundi · idle", DotState.Running, input = "git log --oneline -5"), e, e.version)
+            TerminalScreen(TerminalUi("Shell", "crundi · idle", DsDotKind.Ok, input = "git log --oneline -5"), e, e.version)
         }
     }
 
@@ -105,14 +100,14 @@ class WorkspaceScreens : ScreenshotTest() {
         val e = shellSession()
         e.write("exit\r\n[Process exited with code 0]\r\n")
         shoot("terminals-terminal-exited") {
-            TerminalScreen(TerminalUi("Shell", "crundi · exited", DotState.Idle, exited = 0, fontSize = 11), e, e.version)
+            TerminalScreen(TerminalUi("Shell", "crundi · exited", DsDotKind.Idle, exited = 0, fontSize = 11), e, e.version)
         }
     }
 
     /** Inside a workbench pane: no top bar (the pane frame has it); the Select and scroll-to-bottom buttons; the input bar. */
     @Composable
     private fun InPane(content: @Composable () -> Unit) {
-        Column(Modifier.fillMaxSize().background(CrundiColors.BgPrimary).padding(8.dp)) {
+        Column(Modifier.fillMaxSize().background(DsColors.Bg0).padding(8.dp)) {
             PaneFrame(PaneView("t:t1", PaneKind.Terminal, "Shell", AgentState.Idle), PaneActions.None, Modifier.fillMaxSize(), focused = true) { content() }
         }
     }
@@ -160,8 +155,8 @@ class WorkspaceScreens : ScreenshotTest() {
             Column(Modifier.offset(left.dp, top.dp).size(w, h).background(Color.White)) {
                 Box(Modifier.fillMaxWidth().height(56.dp * (if (dev.responsive) 1f else scale * 1.6f)).background(Color(0xFF111827)))
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Dhivo", style = CrundiType.Heading.copy(color = Color(0xFF111827), fontSize = 22.sp))
-                    Text("Groceries and household goods, delivered across Male' the same day.", style = CrundiType.Body.copy(color = Color(0xFF374151)))
+                    Text("Dhivo", style = DsType.PhTitlePhone.copy(color = Color(0xFF111827), fontSize = 22.sp))
+                    Text("Groceries and household goods, delivered across Male' the same day.", style = DsType.Body.copy(color = Color(0xFF374151)))
                     repeat(4) { Box(Modifier.fillMaxWidth().height(70.dp).background(Color(0xFFF3F4F6), RoundedCornerShape(8.dp))) }
                 }
             }
@@ -171,44 +166,60 @@ class WorkspaceScreens : ScreenshotTest() {
     private val page = BrowserUi(url = "https://dhivo.mv/", hint = null, canBack = true)
 
     // The phone's own browser now lives only in the workbench Browser pane (the Browsers tab lists Claude's).
-    @Test fun browserFill() = shoot("browser-live") {
+    @Test fun browserFill() { onPhone(); shoot("browser-live") {
         BrowserScreen(page, {}, {}, {}, {}, {}, {}) { FakePage(it) }
-    }
+    } }
 
-    @Test fun browserDevice() = shoot("browser-live-device") {
+    @Test fun browserDevice() { onPhone(); shoot("browser-live-device") {
         BrowserScreen(page.copy(device = 18, loading = true), {}, {}, {}, {}, {}, {}) { FakePage(it) }
-    }
+    } }
 
-    @Test fun browserPicker() = shoot("browsers-device-picker") {
-        BrowserScreen(page.copy(device = 4), {}, {}, {}, {}, {}, {}, pickingDevice = true) { FakePage(it) }
-    }
-
-    @Test fun browserPane() = shoot("browsers-pane") {
-        Column(Modifier.fillMaxSize().background(CrundiColors.BgPrimary).padding(8.dp)) {
+    @Test fun browserPane() { onWide(); shoot("browsers-pane") {
+        Column(Modifier.fillMaxSize().background(DsColors.Bg0).padding(8.dp)) {
             PaneFrame(PaneView("w:b", PaneKind.Browser, "Browser", cell = WbCell("b", PaneKind.Browser)), PaneActions.None, Modifier.fillMaxSize(), focused = true) {
                 BrowserScreen(page.copy(device = 4, field = "dhivo.mv"), {}, {}, {}, {}, {}, {}) { FakePage(it) }
             }
         }
+    } }
+
+    /** A page as a browser's picture of it. */
+    private fun picture(w: Int, h: Int, ground: Int, bar: Int): androidx.compose.ui.graphics.ImageBitmap {
+        val b = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(b)
+        val p = android.graphics.Paint()
+        c.drawColor(ground)
+        p.color = bar
+        c.drawRect(0f, 0f, w.toFloat(), h * 0.12f, p)
+        for (i in 0 until 5) c.drawRect(w * 0.08f, h * (0.2f + i * 0.14f), w * (0.92f - (i % 3) * 0.18f), h * (0.28f + i * 0.14f), p)
+        return b.asImageBitmap()
     }
 
-    private val serverBrowsers: ServerBrowsers get() = FakeApi.model("browsers")
+    private data class Open(val s: ServerBrowsersState, val new: NewBrowser)
 
-    @Test fun browsersServer() = shoot("browsers-server") {
-        val list = serverBrowsers.browsers + ServerBrowser("crundi:login-check", "crundi", "login-check", "https://dev.faruhaan.com/login", 393, 852, "ready", on = "desktop")
-        ServerBrowsersScreen(ServerBrowsersState("crundi", loading = false, browsers = list, places = BrowserPlaces(server = true, desktop = true), shots = mapOf("crundi:default" to Shot(loading = true))))
-    }
+    private val open = Open(
+        ServerBrowsersState(
+            browsers = listOf(
+                ServerBrowser("dhivo-web:checkout", "dhivo-web", "checkout", "https://dhivo.mv/checkout?step=2", 390, 844, "ready", on = "server", consoleLogCount = 3),
+                ServerBrowser("crundi:default", "crundi", "default", "http://127.0.0.1:4711/app", 1280, 800, "ready", on = "server", consoleLogCount = 1),
+                ServerBrowser("crundi:login-check", "crundi", "login-check", "https://dev.faruhaan.com/login", 1280, 800, "ready", on = "desktop"),
+                ServerBrowser("crundi:docs", "crundi", "docs", "https://docs.example.com/", 820, 1180, "ready", on = "server"),
+            ),
+            places = BrowserPlaces(server = true, desktop = true), projects = mapOf("crundi" to "Crundi", "dhivo-web" to "Dhivo web"),
+            shots = mapOf(
+                "dhivo-web:checkout" to Shot(picture(390, 844, 0xFFF9FAFB.toInt(), 0xFF111827.toInt()), at = "14:32"),
+                "crundi:default" to Shot(picture(1280, 800, 0xFF0E0F11.toInt(), 0xFF212226.toInt()), at = "14:31", busy = true),
+                "crundi:docs" to Shot(error = "The page did not answer in time"),
+            ),
+        ),
+        NewBrowser(url = "localhost:5173"),
+    )
 
-    @Test fun browsersServerEmpty() = shoot("browsers-server-empty") {
-        ServerBrowsersScreen(ServerBrowsersState("crundi", loading = false, places = BrowserPlaces(server = true)))
-    }
-
-    @Test fun browsersServerError() = shoot("browsers-server-error") {
-        ServerBrowsersScreen(ServerBrowsersState("crundi", loading = false, error = "The server cannot be reached. Check the connection and try again."))
-    }
-
-    @Test fun browsersServerDevices() = shoot("browsers-server-devices") {
-        ServerBrowsersScreen(ServerBrowsersState("crundi", loading = false, browsers = serverBrowsers.browsers), pickingDevice = true)
-    }
+    @Test fun browsersPhone() { onPhone(1700); shoot("browsers-390") { ServerBrowsersScreen(open.s, open.new) } }
+    @Test fun browsersWide() { onWide(); shoot("browsers-1280") { ServerBrowsersScreen(open.s, open.new) } }
+    @Test fun browsersEmptyPhone() { onPhone(); shoot("browsers-empty-390") { ServerBrowsersScreen(ServerBrowsersState(emptyList(), BrowserPlaces(server = true))) } }
+    @Test fun browsersEmptyWide() { onWide(); shoot("browsers-empty-1280") { ServerBrowsersScreen(ServerBrowsersState(emptyList(), BrowserPlaces(server = true))) } }
+    @Test fun browsersLoading() { onPhone(); shoot("browsers-loading-390") { ServerBrowsersScreen(ServerBrowsersState()) } }
+    @Test fun browsersFailed() { onPhone(); shoot("browsers-failed-390") { ServerBrowsersScreen(ServerBrowsersState(error = "The server cannot be reached. Check the connection and try again.")) } }
 
     // ─── Media ───
 
@@ -219,10 +230,10 @@ class WorkspaceScreens : ScreenshotTest() {
             MediaItem("8d7e6f5a4b3c2d1e", "backup-2026-09.tar.gz", "application/gzip", ".gz", 48_022_114, "other", null, null, MediaLink("task", taskId = "t9"), "deleted", "Old backup task", "2026-09-30T23:00:00.000Z", "/m/8d.gz"),
         )
 
-    @Test fun mediaGrid() = shoot("media-grid") { MediaScreen(MediaState("crundi", media)) }
-    @Test fun mediaSearchEmpty() = shoot("media-no-match") { MediaScreen(MediaState("crundi", media, query = "invoice-2025")) }
-    @Test fun mediaEmpty() = shoot("media-empty") { MediaScreen(MediaState("crundi", emptyList())) }
-    @Test fun mediaOther() = shoot("media-view-other") { MediaViewScreen(MediaViewState(media.last())) }
+    // The Media tab's own pictures are MediaScreens' (spec 7c, 3.3); these are the fake server's list.
+    @Test fun mediaGrid() = shoot("media-grid-fake") { MediaScreen(MediaState("crundi", media)) }
+    @Test fun mediaSearchEmpty() = shoot("media-no-match-fake") { MediaScreen(MediaState("crundi", media), search = androidx.compose.runtime.remember { mv.obitech.crundi.ui.ds.DsSearch("invoice-2025", open = true) }) }
+    @Test fun mediaOther() = shoot("media-view-other-fake") { MediaViewerScreen(media, media.size - 1, {}, {}) }
 
     // The real routes through the NavHost, over the fake server.
     @Test fun throughTheApp() {

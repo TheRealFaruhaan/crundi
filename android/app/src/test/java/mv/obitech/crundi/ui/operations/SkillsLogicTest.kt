@@ -10,9 +10,9 @@ import mv.obitech.crundi.api.CrundiClient
 import mv.obitech.crundi.api.FakeTransport
 import mv.obitech.crundi.api.model.Skill
 import mv.obitech.crundi.screens.FakeApi
-import mv.obitech.crundi.ui.components.ErrorWords
-import mv.obitech.crundi.ui.components.errorOrUnsupported
-import mv.obitech.crundi.ui.components.routeMissing
+import mv.obitech.crundi.api.ErrorWords
+import mv.obitech.crundi.api.errorOrUnsupported
+import mv.obitech.crundi.api.routeMissing
 import mv.obitech.crundi.ui.workspace.PickedFile
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -127,7 +127,7 @@ class SkillsLogicTest {
         assertEquals("deploy.zip", r.query["filename"])
         assertNull(r.query["overwrite"])
         assertArrayEquals(bytes, t.lastUpload)
-        assertEquals(Actions.Note("Installed android-release. New chats will have it.", false), c.ui.note)
+        assertEquals(Actions.Note("Installed android-release. New chats have it.", false), c.ui.note)
         // One skill installed: it opens, as on the web.
         assertEquals(SkillRef("project:crundi", "android-release"), c.ui.open)
     }
@@ -149,8 +149,8 @@ class SkillsLogicTest {
         c.replacePending()
         assertEquals(2, calls)
         assertNull(c.ui.pending)
-        assertEquals(Actions.Note("Installed 2 skills. New chats will have them.", false), c.ui.note)
-        assertEquals("Left out of the upload: notes.txt", c.ui.error)
+        assertEquals(Actions.Note("Installed 2 skills. New chats have them.", false), c.ui.note)
+        assertEquals("Left out: notes.txt", c.ui.error)
         // Several skills: nothing opens.
         assertNull(c.ui.open)
     }
@@ -167,7 +167,7 @@ class SkillsLogicTest {
         c.namePending(" my-skill ")
         assertEquals("my-skill", t.requests.last { it.path == "/api/skills/upload" }.query["name"])
         assertNull(c.ui.pending)
-        assertEquals(Actions.Note("Installed my-skill. New chats will have it.", false), c.ui.note)
+        assertEquals(Actions.Note("Installed my-skill. New chats have it.", false), c.ui.note)
     }
 
     @Test fun uploadTooLargeIsStoppedBeforeSending() = runTest {
@@ -290,16 +290,16 @@ class SkillsLogicTest {
         assertEquals(1, t.requests.count { it.path == "/api/skills/file-upload" })
     }
 
-    @Test fun tagsAndRulesLikeTheWeb() {
-        assertEquals(listOf("Included with Crundi"), Skills.tags(Skill(origin = "bundled", readOnly = true)).map { it.first })
-        assertEquals(listOf("Synced"), Skills.tags(Skill(origin = "synced")).map { it.first })
-        assertEquals(listOf("Link", "Needs attention"), Skills.tags(Skill(origin = "linked", problem = "No SKILL.md")).map { it.first })
+    @Test fun wordsAndRulesLikeTheWeb() {
+        assertEquals("included with Crundi", Skills.value(Skill(origin = "bundled", readOnly = true)))
+        assertEquals("a link", Skills.value(Skill(origin = "linked")))
+        assertEquals("1 file", Skills.value(Skill(origin = "user", files = 1, size = 212)))
+        assertEquals("over 2000 files", Skills.value(Skill(origin = "user", files = 2000, more = true)))
+        assertEquals("No SKILL.md.", Skills.desc(Skill(origin = "linked", problem = "No SKILL.md")))
         assertTrue(Skills.deletable(Skill(origin = "user")))
         assertTrue(Skills.deletable(Skill(origin = "linked")))
         assertFalse(Skills.deletable(Skill(origin = "bundled")))
         assertFalse(Skills.deletable(Skill(origin = "synced")))
-        assertEquals("1 file, 212 B", Skills.meta(Skill(files = 1, size = 212)))
-        assertEquals("over 2000 files", Skills.meta(Skill(files = 2000, more = true)))
-        assertEquals("Upload a .zip or .skill archive holding one or more skills, or a single SKILL.md. Up to 50 MB.", Skills.uploadHint(52428800))
+        assertEquals("A .zip or .skill archive with one or more skills, or a single SKILL.md. Up to 50 MB.", Skills.uploadHint(52428800))
     }
 }

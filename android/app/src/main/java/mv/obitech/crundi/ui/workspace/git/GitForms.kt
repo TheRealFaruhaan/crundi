@@ -38,6 +38,9 @@ import mv.obitech.crundi.ui.ds.DsActionMenu
 import mv.obitech.crundi.ui.ds.DsAlertLine
 import mv.obitech.crundi.ui.ds.DsAlertTone
 import mv.obitech.crundi.ui.ds.DsAskButtons
+import mv.obitech.crundi.ui.ds.DsFormLeave
+import mv.obitech.crundi.ui.ds.DsLeave
+import mv.obitech.crundi.ui.ds.dsFormCancel
 import mv.obitech.crundi.ui.ds.DsAskLists
 import mv.obitech.crundi.ui.ds.DsButton
 import mv.obitech.crundi.ui.ds.DsButtonVariant
@@ -123,6 +126,9 @@ internal fun ColumnScope.GitMergeBody(f: GitFormView, repo: GitRepo, ui: GitUi, 
     LaunchedEffect(start) { if (message == filled) message = start; filled = start }
     var noFf by remember(ref) { mutableStateOf(false) }
     var squash by remember(ref) { mutableStateOf(false) }
+    // Into (when there is a choice), Message and the two checks: with three changed, closing asks first (ruling 34).
+    DsFormLeave(DsLeave.of(f.busy, listOfNotNull(if (targets.size > 1) here to head else null, start to message, false to noFf, false to squash)))
+    val cancel = dsFormCancel(ui::closeForm)
     FormColumn {
         // The web's: the commits that come in, then the files that will conflict, each list once; the server's note when
         // there is none (whether it conflicts is not known).
@@ -142,7 +148,7 @@ internal fun ColumnScope.GitMergeBody(f: GitFormView, repo: GitRepo, ui: GitUi, 
             ok = "Merge", onOk = {
                 ui.submitForm(gitMergeArgs(message, start, noFf, squash))
             },
-            onCancel = ui::closeForm, busy = f.busy,
+            onCancel = cancel, busy = f.busy,
             // Nothing to bring in there: another branch can be chosen.
             enabled = f.error == null && p != null && p.commits.isNotEmpty(),
         )
@@ -207,6 +213,9 @@ internal fun ColumnScope.GitNewTagBody(form: GitMenuForm.NewTag, onDone: () -> U
     val clean = name.trim()
     val bad = gitBadName(clean)
     val go = { if (clean.isNotEmpty() && !bad) { onDone(); onOk(clean, message.trim().ifEmpty { null }, push) } }
+    // Name, Message and Push it there: with all three changed, closing asks first (ruling 34).
+    DsFormLeave(DsLeave.of(false, listOfNotNull("" to name, "" to message, if (form.remote != null) false to push else null)))
+    val cancel = dsFormCancel(onDone)
     FormColumn {
         DsFieldLabel("Name")
         DsSmallField(
@@ -218,7 +227,7 @@ internal fun ColumnScope.GitNewTagBody(form: GitMenuForm.NewTag, onDone: () -> U
         DsTextArea(message, { message = it }, Modifier.fillMaxWidth(), minLines = 2, maxLines = 6)
         Text("With a message it is an annotated tag", style = DsType.Meta)
         if (form.remote != null) DsCheckbox(push, { push = it }, label = "Push it to ${form.remote}")
-        DsAskButtons("Create", go, onDone, enabled = clean.isNotEmpty() && !bad)
+        DsAskButtons("Create", go, cancel, enabled = clean.isNotEmpty() && !bad)
     }
 }
 
@@ -321,6 +330,12 @@ internal fun ColumnScope.GitPushToBody(state: GitTabState, repo: GitRepo, ui: Gi
     var track by remember(branch) { mutableStateOf(upstream.isNullOrEmpty()) }
     var tags by remember { mutableStateOf(false) }
     var force by remember { mutableStateOf(false) }
+    // As it opened: Remote (when there is a choice), Branch, and the three checks; four or five fields, so closing asks
+    // first with three changed, or any once there are five (ruling 34).
+    val startRemote = remember(remotes) { remote }
+    val startBranch = remember(current) { branch }
+    DsFormLeave(DsLeave.of(false, listOfNotNull(if (remotes.size > 1) startRemote to remote else null, startBranch to branch, upstream.isNullOrEmpty() to track, false to tags, false to force)))
+    val cancel = dsFormCancel(onDone)
     var remoteMenu by remember { mutableStateOf(false) }
     var branchMenu by remember { mutableStateOf(false) }
     FormColumn {
@@ -350,7 +365,7 @@ internal fun ColumnScope.GitPushToBody(state: GitTabState, repo: GitRepo, ui: Gi
                 val a = gitPushToArgs(remotes, remote, branch, track, tags, force)
                 onDone(); ui.pushBranch(repo.repo, a.branch, setUpstream = a.setUpstream, remote = a.remote, tags = a.tags, force = a.force)
             },
-            onDone, enabled = branch.isNotEmpty() && remotes.isNotEmpty(),
+            cancel, enabled = branch.isNotEmpty() && remotes.isNotEmpty(),
         )
     }
 }

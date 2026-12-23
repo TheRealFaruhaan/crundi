@@ -1,5 +1,7 @@
 package mv.obitech.crundi.ui.chats
 
+import mv.obitech.crundi.ui.ds.dsPhone
+import mv.obitech.crundi.ui.theme.DsTextLook
 import mv.obitech.crundi.ui.components.ownScrollBox
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -532,7 +534,7 @@ private fun counts(added: String, removed: String) = run {
 private fun Disclosure(open: Boolean, onToggle: () -> Unit, content: @Composable () -> Unit) {
     Row(
         Modifier.clickable(role = Role.Button, onClick = onToggle).padding(vertical = DsDimens.S05),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S15),
     ) {
         DsIcon(if (open) "chevron-down" else "chevron-right", size = DsDimens.IconRow, tint = DsColors.T2)
         content()
@@ -560,7 +562,7 @@ fun FactoryResultCard(e: ChatEntry, actions: EntryActions, busy: Boolean = false
     if (armed) LaunchedEffect(e.id) { delay(DISCARD_ARMED_MS); armed = false }
     ChatCard(e.id) {
         CardTitle("Factory result" + r.str("factory").takeIf { it.isNotEmpty() }?.let { " · $it" }.orEmpty())
-        if (r.str("summary").isNotEmpty()) MarkdownText(r.str("summary"), compact = true)
+        if (r.str("summary").isNotEmpty()) MarkdownText(r.str("summary"), look = DsTextLook.chat(dsPhone()))
         Disclosure(showFiles, { showFiles = !showFiles }) {
             Text(buildAnnotatedString {
                 append(counts("${d.num("added")}", "${d.num("removed")}"))

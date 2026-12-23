@@ -1,5 +1,6 @@
 package mv.obitech.crundi.ui.chats
 
+import mv.obitech.crundi.ui.theme.DsTextLook
 import mv.obitech.crundi.ui.components.ownScrollBox
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -69,7 +70,6 @@ import mv.obitech.crundi.ui.ds.DsButtonVariant
 import mv.obitech.crundi.ui.ds.DsIcon
 import mv.obitech.crundi.ui.ds.DsSpinner
 import mv.obitech.crundi.ui.ds.dsPhone
-import mv.obitech.crundi.ui.theme.CrundiType
 import mv.obitech.crundi.ui.theme.DsChatLog
 import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.theme.DsDimens
@@ -77,8 +77,8 @@ import mv.obitech.crundi.ui.theme.DsType
 
 /** The chat's older text sizes, still used in a few places, in the design system's colours (--t1, --t2). */
 internal object ChatType {
-    val Body = CrundiType.Body.copy(color = DsColors.T1)
-    val Small = CrundiType.Small.copy(fontSize = 12.sp, lineHeight = 17.sp, color = DsColors.T2)
+    val Body = DsType.Body
+    val Small = DsType.Meta.copy(lineHeight = 17.sp, color = DsColors.T2)
 }
 
 private val ansi = Regex("\u001b\\[[0-9;?]*[A-Za-z]")
@@ -352,7 +352,7 @@ private fun TodoList(input: JsonObject) {
                     "in_progress" -> "play" to DsColors.T2
                     else -> "square" to DsColors.T3
                 }
-                DsIcon(icon, Modifier.padding(top = 3.dp), size = DsDimens.IconRow, tint = tint)
+                DsIcon(icon, Modifier.padding(top = DsDimens.IconTop), size = DsDimens.IconRow, tint = tint)
                 Text(t.s("content"), style = DsType.Desc.copy(color = if (st == "completed") DsColors.T3 else DsColors.T1))
             }
         }
@@ -505,7 +505,7 @@ private fun UserBubble(e: ChatEntry) {
 /** Claude's: plain text in Markdown. A reply being written just grows: no cursor (D16). */
 @Composable
 private fun Assistant(e: ChatEntry) {
-    SelectionContainer { MarkdownText(e.text, compact = true) }
+    SelectionContainer { MarkdownText(e.text, look = DsTextLook.chat(dsPhone())) }
 }
 
 /** How long a thinking block that just ended stays open before it folds itself (the web's THINK_LINGER_MS). */
@@ -551,7 +551,7 @@ private fun Thinking(e: ChatEntry, openSet: Set<String>, actions: EntryActions) 
         }
         if (open && e.text.isNotEmpty()) Text(
             e.text, style = DsChatLog.ThinkText,
-            modifier = Modifier.fillMaxWidth().runRule().padding(start = DsChatLog.RowPadStart).heightIn(max = 260.dp).ownScrollBox().verticalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxWidth().runRule().padding(start = DsChatLog.RowPadStart).heightIn(max = OutputMaxH).ownScrollBox().verticalScroll(rememberScrollState()),
         )
     }
 }
@@ -611,7 +611,7 @@ fun MediaGroup(media: List<ChatMedia>, actions: EntryActions, modifier: Modifier
         else if (visual.isNotEmpty()) androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
             // No card is wider than most of the chat, so the next one always peeks in to say the row scrolls.
             val cap = maxWidth * 0.85f
-            Row(Modifier.fillMaxWidth().ownScrollBox().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+            Row(Modifier.fillMaxWidth().ownScrollBox().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(DsDimens.S2), verticalAlignment = Alignment.Top) {
                 for (m in visual) MediaView(m, actions, rowHeight = RowHeight, maxWidth = cap)
             }
         }
@@ -643,9 +643,9 @@ private val MediaMaxH = 420.dp
  * one card of a row, that tall and at most [maxWidth] wide.
  */
 @Composable
-fun MediaView(m: ChatMedia, actions: EntryActions, rowHeight: androidx.compose.ui.unit.Dp? = null, maxWidth: androidx.compose.ui.unit.Dp = 360.dp) {
+fun MediaView(m: ChatMedia, actions: EntryActions, rowHeight: androidx.compose.ui.unit.Dp? = null, maxWidth: androidx.compose.ui.unit.Dp = DsDimens.MediaMaxW) {
     when (m.kind) {
-        "image" -> Column(Modifier.width(IntrinsicSize.Min), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        "image" -> Column(Modifier.width(IntrinsicSize.Min), verticalArrangement = Arrangement.spacedBy(DsDimens.S1)) {
             val load = rememberMediaImage(m.path, 1280)
             val img = load.image
             // The picture's own shape, once loaded: the server does not always
@@ -677,7 +677,7 @@ fun MediaView(m: ChatMedia, actions: EntryActions, rowHeight: androidx.compose.u
             if (m.caption.isNotEmpty()) Text(m.caption, style = DsType.Meta.copy(color = DsColors.T2), maxLines = if (rowHeight != null) 2 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth())
         }
         // A video is a preview the size of a picture's; it plays when opened.
-        "video" -> if (m.path != null) Column(Modifier.width(IntrinsicSize.Min), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        "video" -> if (m.path != null) Column(Modifier.width(IntrinsicSize.Min), verticalArrangement = Arrangement.spacedBy(DsDimens.S1)) {
             VideoPreview(m, rowHeight = rowHeight, maxWidth = maxWidth) { actions.media(m) }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(m.caption.ifEmpty { m.filename.ifEmpty { "Video" } }, style = DsType.Meta.copy(color = DsColors.T2), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
@@ -699,7 +699,7 @@ private fun FileCard(m: ChatMedia, actions: EntryActions) {
         else -> "file" to m.filename.ifEmpty { "File" }
     }
     Row(
-        Modifier.widthIn(max = 360.dp).fillMaxWidth().clip(DsDimens.ShapeCard).background(DsColors.Bg2)
+        Modifier.widthIn(max = DsDimens.MediaMaxW).fillMaxWidth().clip(DsDimens.ShapeCard).background(DsColors.Bg2)
             .border(DsDimens.Hairline, DsColors.Line, DsDimens.ShapeCard).padding(horizontal = DsDimens.S3, vertical = DsDimens.S2),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S3),
     ) {
@@ -783,3 +783,8 @@ fun ActivityRow(label: String) {
         Text(label, style = DsType.Desc)
     }
 }
+
+// ─── Its own sizes ───
+
+/** A run's output before it scrolls. */
+private val OutputMaxH = 260.dp

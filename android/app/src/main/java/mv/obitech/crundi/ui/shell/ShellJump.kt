@@ -58,11 +58,12 @@ fun ShellJumpRoute(data: ShellData, onTab: (ShellTab) -> Unit, onDismiss: () -> 
         }
     }
     val panes = wb?.panes()?.values?.toList().orEmpty()
-    val groups = jumpGroups(panes, state?.terminals.orEmpty(), cards, data.projects, project, ShellTabs.shown(project != null))
+    val groups = jumpGroups(panes, state?.terminals.orEmpty(), cards, data.projects, project, ShellTabs.shown(project != null, data.confined))
     val panels = groups.first { it.name == "Panels" }.items
     DsTheme {
         // Nothing typed: the last places gone to, then the open panels.
-        val recent = JumpRecent.items.toList()
+        // A tab gone to before that is not this person's (the owner's visit on this phone) is left out.
+        val recent = JumpRecent.items.filter { !(data.confined && it.key.startsWith("tab:") && it.key.removePrefix("tab:") in ShellTabs.collabHidden) }
         DsJumpSheet(groups, empty = listOf(DsJumpGroup("Recent", recent), DsJumpGroup("Panels", panels.filter { p -> recent.none { it.key == p.key } })), onGo = { item ->
             onDismiss()
             JumpRecent.went(item)
@@ -88,7 +89,7 @@ fun ShellJumpRoute(data: ShellData, onTab: (ShellTab) -> Unit, onDismiss: () -> 
                 }
                 "card" -> { KanbanOpen.taskId = id; nav.area(Area.Kanban) }
                 "project" -> { services.shell.selectProject(id); nav.area(Area.Workbench) }
-                "tab" -> ShellTabs.all.firstOrNull { it.key == id }?.let(onTab)
+                "tab" -> ShellTabs.all.firstOrNull { it.key == id && !(data.confined && id in ShellTabs.collabHidden) }?.let(onTab)
             }
         }, onDismiss = onDismiss)
     }

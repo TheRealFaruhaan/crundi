@@ -101,7 +101,7 @@
   function longTime(date) {
     var t = Date.parse(date);
     if (!isFinite(t)) return '';
-    try { return new Date(t).toLocaleString(); } catch (e) { return String(date); }
+    return window.CrundiDS ? window.CrundiDS.dateText(t, { today: true }) : new Date(t).toISOString();
   }
 
   // ─── The graph's rows ───────────────────────────────────────────────────
@@ -298,13 +298,18 @@
       if (gen !== S.gen) return;
       if (a && a.code === 'unsupported-server') return refreshOlder(gen);
       if (!a || !a.ok) {
-        // A list we have stays; the failure shows when there is nothing else.
+        // A list we have stays, and why it may be old is said over it (F91).
         if (!S.list || (a && (a.code === 'not-a-repo' || a.code === 'no-project'))) {
           var err = a || { ok: false, code: 'git', error: 'Could not read git' };
+          S.stale = null;
           if (!sameJson(S.error, err)) { S.error = err; S.list = null; emit('error', err); }
+        } else {
+          var old = a || { ok: false, code: 'git', error: 'Could not read git' };
+          if (!sameJson(S.stale, old)) { S.stale = old; emit('stale', old); }
         }
         return;
       }
+      if (S.stale) { S.stale = null; emit('stale', null); }
       // Refresh asks again for every repository whose info read failed (F187).
       if (o.fresh) Object.keys(S.infoErr).forEach(function (k) { S.infoErrRev[k] = null; delete S.infoRev[k]; });
       if (a.same) { await readBehind(gen); return; }     // nothing moved: nothing is written; only an info still owed is read
@@ -835,7 +840,7 @@
         if (alias === S.project) return;
         S.gen++;
         S.project = alias;
-        S.list = null; S.infos = {}; S.infoRev = {}; S.infoText = {}; S.infoErr = {}; S.infoErrRev = {}; S.reading = {}; S.want = {}; S.error = null; S.graphs = {}; S.ops = {}; S.opSeen = {}; S.opAsking = {};
+        S.list = null; S.infos = {}; S.infoRev = {}; S.infoText = {}; S.infoErr = {}; S.infoErrRev = {}; S.reading = {}; S.want = {}; S.error = null; S.stale = null; S.graphs = {}; S.ops = {}; S.opSeen = {}; S.opAsking = {};
         S.inflight = null; S.again = false;
         clearT(S.timer); S.timer = 0; clearT(S.opTimer); S.opTimer = 0;
         emit('list', { list: null, moved: [], project: alias });
@@ -859,6 +864,8 @@
       list: function () { return S.list; },
       repo: function (repo) { return S.list ? S.list.repos.filter(function (r) { return r.repo === (repo || ''); })[0] || null : null; },
       error: function () { return S.error; },
+      /** Why the list on show could not be asked for again; null when it could. */
+      stale: function () { return S.list ? S.stale || null : null; },
       diff: diff,
       graph: function (repo) { var g = graphState(repo); if (!g.rows.length && !g.loading && !g.error && !g.done) graphLoad(repo, false); return g; },
       graphState: graphState,
@@ -960,6 +967,14 @@
   }
   function empty(icon, t, s, act) {
     return '<div class="gt-empty"><span class="gt-empty__ic">' + ic(icon) + '</span><div class="gt-empty__t">' + esc(t) + '</div>' + (s ? '<div class="gt-empty__s">' + s + '</div>' : '') + (act || '') + '</div>';
+  }
+  // A first load that failed: the one red line with Retry (gt), or that the server has no such route. what: 'the graph'.
+  function notLoaded(what, e, gt, data) {
+    e = e || {};
+    if (e.code === 'unsupported-server') return empty('git-branch', 'This server does not support ' + (what === 'the repository' ? 'Git' : what), 'Update the server to use it.');
+    var why = [e.error === 'Git could not do it' && e.detail ? '' : e.error || 'Git could not do it', e.detail || ''].filter(Boolean).join('. ');
+    return '<div class="ds-alert ds-alert--bad gt-failed" role="alert">' + ic('alert-triangle', 'ds-alert__ic') + '<span class="ds-alert__t">' + esc('Could not load ' + what + ': ' + why) + '</span>'
+      + btn('Retry', { gt: gt, data: data, icon: 'refresh', cls: 'ds-alert__act' }) + '</div>';
   }
   function plus(a, d) {
     return '<span class="gt-pm ds-mono">' + (a ? '<span class="gt-add">+' + a + '</span>' : '') + (d ? '<span class="gt-del">−' + d + '</span>' : '') + '</span>';
@@ -1408,7 +1423,7 @@
           '<span class="gt-empty__a">' + (typeof ctx.openTerminal === 'function' ? btn('Open a terminal', { icon: 'terminal', gt: 'terminal' }) : '') + btn('Look again', { kind: 'ghost', icon: 'refresh', gt: 'retry' }) + '</span>') + '</div>';
         return;
       }
-      if (key === 'err') { root.innerHTML = '<div class="gt-left gt-left--fill">' + empty('alert-circle', err.error || 'Could not read git', err.detail ? esc(err.detail) : '', btn('Try again', { gt: 'retry', icon: 'refresh' })) + '</div>'; return; }
+      if (key === 'err') { root.innerHTML = '<div class="gt-left gt-left--fill">' + notLoaded('the repository', err, 'retry') + '</div>'; return; }
       if (key === 'loading') { root.innerHTML = '<div class="gt-loading">' + '<span class="ds-spin"></span>Reading git</div>'; return; }
       pickRepo();
       if (!wide() && U.screen) { buildScreen(); return; }
@@ -1534,14 +1549,15 @@
      */
     function drawBands(el) {
       if (!el) return;
-      var e = entry(), run = runningIn(), items = [];
+      var e = entry(), run = runningIn(), items = [], old = st.stale();
+      if (old) items.push({ key: 'stale', html: '<div class="gt-bandw"><div class="ds-alert ds-alert--bad gt-stale" role="alert">' + ic('alert-circle', 'ds-alert__ic') + '<span class="ds-alert__t">' + esc('Could not refresh the repository: ' + (old.error || 'Git could not do it')) + '</span>' + btn('Retry', { icon: 'refresh', gt: 'retry', cls: 'ds-alert__act' }) + '</div></div>' });
       if (run) items.push({ key: 'run:' + run.id + ':' + (run.canCancel ? 1 : 0), html: '<div class="gt-bandw">' + band({ lead: '<span class="ds-spin"></span>', t: '', s: ' ', meter: 0, a: run.canCancel ? btn('Cancel', { kind: 'ghost', gt: 'cancel', data: { id: run.id } }) : '' }) + '</div>' });
       else if (e.doing) items.push({ key: 'doing', html: '<div class="gt-bandw">' + doingBandHtml(e) + '</div>' });
       var pj = st.state.project;
       U.fails.forEach(function (f) { if (f.project === pj) items.push({ key: 'f:' + f.id, html: failHtml(f) }); });
       keyedList(el, items);
       if (run) {
-        var w = el.firstElementChild, pct = typeof run.pct === 'number' ? run.pct : null;
+        var w = el.children[old ? 1 : 0], pct = typeof run.pct === 'number' ? run.pct : null;
         var tEl = w.querySelector('.gt-band__t > b'), sEl = w.querySelector('.gt-band__t > span'), mEl = w.querySelector('.gt-band__m'), fEl = w.querySelector('.ds-mline__fill');
         var t = run.title || 'Working', sub = (pct != null ? pct + '%' + (run.line ? ', ' : '') : '') + (run.line || '');
         if (tEl.textContent !== t) tEl.textContent = t;
@@ -1696,14 +1712,14 @@
       if (!inf) {
         var ie = st.infoError(repo);
         if (e.error) items.push({ key: 'err', html: '<div class="gt-empty">' + esc(e.error) + '</div>' });
-        else if (ie) items.push({ key: 'ierr', html: empty('alert-circle', 'Could not read the changes', esc(ie.error || 'Git could not do it'), btn('Try again', { icon: 'refresh', gt: 'info-retry', data: { repo: repo } })) });
+        else if (ie) items.push({ key: 'ierr', html: notLoaded('the changes', ie, 'info-retry', { repo: repo }) });
         else items.push({ key: 'loading', html: '<div class="gt-loading"><span class="ds-spin"></span>Reading the changes</div>' });
         return items;
       }
       var files = inf.files || [], col = st.collab();
       // Older info held and the last read failed: said above the rows, with Try again; the rows may be old (F187).
       var ierr = st.infoError(repo);
-      if (ierr) items.push({ key: 'ierr-line', html: '<div class="gt-note gt-note--bad" role="alert">' + ic('alert-circle') + '<span>' + esc('Could not read the changes again, so these may be old: ' + (ierr.error || 'Git could not do it')) + '</span>' + btn('Try again', { kind: 'ghost', icon: 'refresh', gt: 'info-retry', data: { repo: repo } }) + '</div>' });
+      if (ierr) items.push({ key: 'ierr-line', html: '<div class="gt-note gt-note--bad" role="alert">' + ic('alert-circle') + '<span>' + esc('Could not refresh the changes: ' + (ierr.error || 'Git could not do it')) + '</span>' + btn('Retry', { kind: 'ghost', icon: 'refresh', gt: 'info-retry', data: { repo: repo } }) + '</div>' });
       // The conflicts as the conflicts answer has them when it is read (it is the newer): a file resolved goes from
       // Conflicts to resolved in one step, never in both.
       var conflicted = [], seenC = {};
@@ -1941,7 +1957,7 @@
         if (gen !== P.gen || P.dead) return;
         if (!d || d.ok === false) {
           if (P.view) { P.view.destroy(); P.view = null; }
-          put(body, empty('alert-circle', d && d.error || 'Git could not do it', d && d.detail ? esc(d.detail) : '', btn('Try again', { gt: 'd-reload' })));
+          put(body, notLoaded('the diff', d, 'd-reload'));
           P.data = null; drawHead(); return;
         }
         if (quiet && P.view && P.data) {
@@ -2165,7 +2181,7 @@
           // Nothing read: the error in the list's place (under the changes not committed, when they are drawn).
           var m0 = spacer.__msg || (spacer.__msg = spacer.appendChild(made('div', 'gt-gmsg')));
           m0.style.top = (rowsCache.length * H) + 'px';
-          put(m0, empty('alert-circle', gs.error.error || 'Git could not do it', gs.error.detail ? esc(gs.error.detail) : '', gs.error.code === 'unsupported-server' ? '' : btn('Try again', { gt: 'g-retry', icon: 'refresh' })));
+          put(m0, notLoaded('the graph', gs.error, 'g-retry'));
         } else if ((!gs.loading || gs.quiet) && !rowsCache.length && gs.done) {
           var unborn = entry().head && entry().head.unborn;
           put(spacer.__msg || (spacer.__msg = spacer.appendChild(made('div', 'gt-gmsg'))), unborn ? empty('git-commit', 'No commits yet', 'The first commit starts the graph.', btn('See the changes', { gt: 'view', data: { v: 'changes' } }))
@@ -2316,7 +2332,7 @@
         put(top, '<div class="gt-loading"><span class="ds-spin"></span>Reading the commit</div>');
         var a = await st.show(U.repo, s.hash);
         if (gen !== Dt.gen || Dt.dead) return;
-        if (!a || !a.ok) { put(top, empty('alert-circle', a && a.error || 'Git could not do it', a && a.detail ? esc(a.detail) : '', btn('Try again', { gt: 'c-reload' }))); return; }
+        if (!a || !a.ok) { put(top, notLoaded('the commit', a, 'c-reload')); return; }
         Dt.data = a.commit || a;
         Dt.parent = 0;
         paint();
@@ -2569,7 +2585,7 @@
         return '<button type="button" class="gt-cl__r' + (sel ? ' is-sel' : '') + '" data-gt="' + gt + '" data-i="' + i + '" data-h="' + esc(c.hash) + '" title="' + esc((c.short || '') + ', ' + longTime(c.date) + (c.author ? ', ' + c.author : '')) + '">'
           + '<span class="gt-cl__s">' + esc(c.subject || '') + '</span><span class="gt-cl__m">' + esc((c.author || '') + ', ' + ago(c.date)) + (extra || '') + '</span>' + (gt === 't-hrow' ? plus(c.add, c.del) : mono(c.short || String(c.hash).slice(0, 7))) + '</button>';
       }
-      function failedHtml() { return empty('alert-circle', T.err.error || 'Git could not do it', T.err.detail ? esc(T.err.detail) : '', T.err.code === 'unsupported-server' ? '' : btn('Try again', { gt: 't-reload', icon: 'refresh' })); }
+      function failedHtml() { return notLoaded(T.kind === 'compare' ? 'the comparison' : T.kind === 'blame' ? 'who changed each line' : 'the history', T.err, 't-reload'); }
       function compareHtml() {
         var t = x(), d = T.data;
         if (!t.to || !t.from) return empty('git-compare', 'Choose what to compare', 'Two branches, tags or commits: what each has that the other does not, and what changed.');
@@ -2916,7 +2932,7 @@
         put(body, '<div class="gt-loading"><span class="ds-spin"></span>Reading the file</div>');
         var a = await st.conflict(repo, file);
         if (gen !== K.gen || K.dead) return;
-        if (!a || !a.ok) { put(body, empty('alert-circle', a && a.error || 'Git could not do it', a && a.detail ? esc(a.detail) : '', btn('Try again', { gt: 'k-reload' }))); return; }
+        if (!a || !a.ok) { put(body, notLoaded('the conflict', a, 'k-reload')); return; }
         K.data = a; K.choices = {}; K.base = {}; K.text = null; K.mode = 'choose';
         if (a.sides) U.csides[repo] = a.sides;
         var was = U.kept[keyK];
@@ -4073,7 +4089,7 @@
         if (entry().doing) readConflicts(U.repo);
         return;
       }
-      if (type === 'info') { if (U.layout && U.layout.indexOf('|') > 0) update(); return; }
+      if (type === 'info' || type === 'stale') { if (U.layout && U.layout.indexOf('|') > 0) update(); return; }
       if (type === 'graph') { if (graph && d.repo === graph.repo) graph.update(); return; }
       if (type === 'op') {
         var op = d.op, id = op.id, opRepo = op.repo || '', mineOp = U.mine[id], end = U.onEnd[id];

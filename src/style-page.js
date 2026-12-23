@@ -74,7 +74,7 @@ const COLOUR_ROLES = [
   ['--brand-1', 'The mark only'],
   ['--brand-2', 'The mark only'],
   ['--brand-warm', 'The mark only'],
-  ['--cru-listen', 'Cru\'s field: listening; also the plan pill\'s planning dot (the old --sky\'s one other use)'],
+  ['--cru-listen', 'Cru\'s field: listening; also the plan pill\'s planning dot'],
   ['--cru-think', 'Cru\'s field only: thinking'],
   ['--cru-speak', 'Cru\'s field only: speaking'],
 ];
@@ -107,50 +107,9 @@ const TYPE_ROLES = [
   ['Phone body', 'Geist 14 / 1.6, 400, --t1', 'the scope under 640', 'dsp-t-phone', 'A chat\'s title lives with its session, and comes back after a restart.'],
 ];
 
-// Every old variable, and what it is inside the scope (docs/build/redesign-1.md, section 3.3).
-// kind says how to draw what it resolves to here.
-const OLD_NAMES = [
-  ['--bg-primary', 'var(--bg0)', 'deleted', 'colour'],
-  ['--bg-secondary', 'var(--bg1)', 'deleted', 'colour'],
-  ['--bg-tertiary', 'var(--bg2)', 'deleted', 'colour'],
-  ['--bg-hover', 'var(--bg3)', 'deleted', 'colour'],
-  ['--bg-card', 'var(--bg2)', 'deleted', 'colour'],
-  ['--border', 'var(--line-2)', 'deleted', 'colour'],
-  ['--border-subtle', 'var(--line)', 'deleted', 'colour'],
-  ['--text-primary', 'var(--t1)', 'deleted', 'colour'],
-  ['--text-secondary', 'var(--t2)', 'deleted', 'colour'],
-  ['--text-muted', 'var(--t3)', 'deleted', 'colour'],
-  ['--accent', 'the same name, a new value', 'the page\'s block takes the new value', 'colour'],
-  ['--accent-hover', 'unchanged, no successor', 'deleted', 'colour'],
-  ['--accent-deep', 'unchanged; the value of --brand-2', 'deleted', 'colour'],
-  ['--amber', 'unchanged; the value of --brand-warm', 'deleted', 'colour'],
-  ['--accent-dim', 'unchanged, no successor', 'deleted', 'colour'],
-  ['--green', 'var(--ok)', 'deleted', 'colour'],
-  ['--green-dim', 'var(--ok-dim)', 'deleted', 'colour'],
-  ['--red', 'var(--bad)', 'deleted', 'colour'],
-  ['--red-dim', 'var(--bad-dim)', 'deleted', 'colour'],
-  ['--yellow', 'var(--warn)', 'deleted', 'colour'],
-  ['--sky', 'unchanged; the value of --cru-listen', 'deleted', 'colour'],
-  ['--yellow-dim', 'var(--warn-dim)', 'deleted', 'colour'],
-  ['--sidebar-width', 'unchanged', 'phase 2 replaces it with the shell\'s own sizes', 'size'],
-  ['--topbar-height', 'unchanged', 'phase 2, as above', 'size'],
-  ['--radius', 'var(--r-card)', 'deleted', 'radius'],
-  ['--radius-sm', 'var(--r-ctl)', 'deleted', 'radius'],
-  ['--mono', 'the same name, a new value', 'the page\'s block takes the Geist Mono stack', 'font'],
-  ['--accent-grad', 'unchanged, no successor', 'deleted', 'fill'],
-  ['--shadow-sm', 'none', 'deleted', 'shadow'],
-  ['--shadow-md', 'var(--shadow-float)', 'deleted', 'shadow'],
-  ['--shadow-lg', 'var(--shadow-float)', 'deleted', 'shadow'],
-  ['--surface-hi', 'unchanged, no successor', 'deleted', 'shadow'],
-  ['--ring', '0 0 0 2px var(--accent)', 'deleted', 'shadow'],
-  ['--glow', 'none', 'deleted', 'shadow'],
-];
-
 // What the build decided where the document was silent (the owner can overrule each; one place each in the code).
 const DECIDED = [
   ['Extra tokens (Q1)', 'Spacing --s-05 to --s-8, control heights --h-pill to --h-row, --scrim, and --ok-dim and --bad-dim at the 14% of --warn-dim.'],
-  ['Old names with no successor (Q2)', '--accent-hover, --accent-dim, --accent-grad and --surface-hi keep their old value inside the scope and each phase removes its screen\'s reads. --ring is 0 0 0 2px var(--accent); --glow and --shadow-sm are none; --shadow-md and --shadow-lg are --shadow-float. The two layout sizes wait for phase 2.'],
-  ['Five backgrounds into four (Q3)', '--bg-primary is --bg0, --bg-secondary --bg1, --bg-tertiary and --bg-card --bg2, --bg-hover --bg3.'],
   ['The widget guide (Q4)', 'The new names stay out of widget_guide\'s token list until the kit is restyled in phase 6.'],
   ['Component details (Q5)', 'A danger button is the default button with a --bad label, never a red fill. Primary hover is #fff. Pressed is scale .98 on buttons and the --bg3 fill elsewhere. Text field radius 8, composer 12, split button 8. Nested radii: a menu item is 6 (a menu is 12 with 6 padding), a sheet row is 8 (a sheet is 16 with 8). A row is 32 high, 28 small; on the phone a row is 48 and a small row stays 28. A sheet rises in 180 ms. Hover styles only where there is a hover. On touch a control keeps its size and takes a 44 px hit area; the 24 row icon button reaches 10 each side for it, and a menu item is at least 44 high. A disabled field or composer is faded once, at 40%, with the tools inside it. A sheet\'s destructive row is --bad.'],
   ['All sixteen components on Android (Q6)', 'Android has every shared component of this page as a Compose component, not only the ones the first phases need, with the same values and a screenshot test of each.'],
@@ -552,13 +511,6 @@ export function getStylePageHtml({ rootCss, dsCss, widgetsCss = '', icons, tag, 
   const swatch = (name, role, extra = '') =>
     '<div class="dsp-sw"><div class="dsp-sw__c" style="background: var(' + name + ')' + extra + '"></div><div class="dsp-sw__t"><div class="dsp-name">' + name + '</div><div class="dsp-val">' + esc(val(name)) + '</div><div class="dsp-role">' + esc(role) + '</div></div></div>';
   const bar = (name) => '<div class="dsp-bar"><span class="dsp-name">' + name + '</span><span class="dsp-val">' + esc(val(name)) + '</span><i style="width: var(' + name + ')"></i></div>';
-  const oldSample = (name, kind) =>
-    kind === 'colour' ? '<i class="dsp-old dsp-old--c" style="background: var(' + name + ')"></i>'
-      : kind === 'fill' ? '<i class="dsp-old dsp-old--c" style="background: var(' + name + ')"></i>'
-        : kind === 'radius' ? '<i class="dsp-old dsp-old--r" style="border-radius: var(' + name + ')"></i>'
-          : kind === 'shadow' ? '<i class="dsp-old dsp-old--s" style="box-shadow: var(' + name + ')"></i>'
-            : kind === 'font' ? '<span style="font-family: var(' + name + ')">Aa 0123</span>'
-              : '<span class="dsp-val">' + esc(root[name] || '') + '</span>';
 
   const S = { hover: 'is-hover', focus: 'is-focus', active: 'is-active' };
   // ─── Phase 2: the shell's components (docs/build/redesign-2.md, 2.4) ───
@@ -719,7 +671,7 @@ export function getStylePageHtml({ rootCss, dsCss, widgetsCss = '', icons, tag, 
         ['Executing', ...['', S.hover, S.focus, S.active].map((st) => plan('executing', { state: st, tool: false }))],
         ['Rejected', ...['', S.hover, S.focus, S.active].map((st) => plan('rejected', { state: st, tool: false }))],
       ], 88)
-      + '<p class="dsp-note">Today\'s words and colours: planning sky (--cru-listen, the old --sky\'s successor) while Claude works one out; then Plan, proposed --warn, executing --ok, sent back --t3. A plan to read is a button that opens it.</p>'
+      + '<p class="dsp-note">Today\'s words and colours: planning sky (--cru-listen) while Claude works one out; then Plan, proposed --warn, executing --ok, sent back --t3. A plan to read is a button that opens it.</p>'
       + live('Live: "Aa" opens the text size, "…" the panel\'s menu; Tab reaches every tool', panel(560, ph({ ...TERM, tools: [textSize('dsp-menu-size')], foldMenu: 'dsp-menu-panel' }))), { wide: true, id: 'c-panel' }),
 
     block('Open-panels strip and chip', 'ds-strip; ds-chip, --tools, __dot, __t, __mark, __time, __tools, __x', 'The phone\'s strip, 44, under the top bar: a chip per open panel, 32 high, at most 180 wide, the shown one selected. It scrolls sideways with no scrollbar.',
@@ -778,8 +730,8 @@ export function getStylePageHtml({ rootCss, dsCss, widgetsCss = '', icons, tag, 
       ], 104)
       + '<div class="dsp-topbars" inert>' + reconn('is-busy', 'Reconnecting') + reconn('is-off', 'This device is offline') + '<div class="dsp-held">' + reconn('is-back', 'Connected again (held at its start here; it fades in 1.6 s)') + '</div></div>', { wide: true, id: 'c-conn' }),
 
-    block('Markdown words', 'ds-md, __path', 'Claude\'s words drawn as Markdown outside a chat: Ask on the side\'s answer, on the workbench and the compact page alike (CrundiChat.md, then ds-md). A file path is plain code here (it opens nothing outside the chat).',
-      '<div class="ds-md" style="max-width:520px;font-size:14px;line-height:1.6;color:var(--t1)"><h3>The plan</h3><p>It is answered from the conversation so far, with <code>git status</code> and a <a href="#c-md">link</a>.</p><ul><li>One point</li><li>Another, in <span class="ds-md__path">src/webapp.js</span></li></ul><blockquote>A quoted line</blockquote><hr><pre><code>npm run check</code></pre></div>', { wide: true, id: 'c-md' }),
+    block('Markdown words', 'ds-md, __path, __tb', 'Claude\'s words drawn as Markdown outside a chat: Ask on the side\'s answer, on the workbench and the compact page alike (CrundiChat.md, then ds-md). A file path is plain code here (it opens nothing outside the chat).',
+      '<div class="ds-md" style="max-width:520px;font-size:14px;line-height:1.6;color:var(--t1)"><h3>The plan</h3><p>It is answered from the conversation so far, with <code>git status</code> and a <a href="#c-md">link</a>.</p><ul><li>One point<ul><li>One inside it</li></ul></li><li>Another, in <span class="ds-md__path">src/webapp.js</span></li></ul><div class="ds-md__tb"><table><thead><tr><th>Part</th><th>Tests</th></tr></thead><tbody><tr><td>Web</td><td>197</td></tr></tbody></table></div><blockquote>A quoted line</blockquote><hr><pre><code>npm run check</code></pre></div>', { wide: true, id: 'c-md' }),
   ].join('\n      ');
   // ─── Phase 3: the chat panel's components (docs/build/redesign-3.md, 1.1) ───
   // Drawn as the screens draw them; the context meter, the chat icons and the pull hint by CrundiDS itself.
@@ -1192,7 +1144,7 @@ export function getStylePageHtml({ rootCss, dsCss, widgetsCss = '', icons, tag, 
     + '<span class="ds-bar__sp"></span><div class="ds-bar__meta"><span>Time <span class="ds-mono">1:52</span> of 8:00</span><span class="ds-bar__sep"></span><span>Handoffs <span class="ds-mono">34</span> of 200</span><span class="ds-bar__sep"></span><span>Cost <span class="ds-mono">$18.40</span></span></div>'
     + segIc([['', 'Live'], ['', 'Detail']], 0, { label: 'Run view' }) + btn('Pause', { sm: true, ic: 'pause' }) + btn('Stop', { sm: true, v: 'ghost', ic: 'stop', state: 'ds-btn--danger' }) + '</div>';
   // Phase 7b: the question, the form and the menu at the pointer, as CrundiDS.ask, .form and .menuAt draw them.
-  const dlg = (kind, title, body, foot, { sheet: asSheet = false } = {}) => (asSheet ? '<div class="ds-scrim is-open"></div>' : '') + '<div class="ds-sheet ds-dlg ds-dlg--' + kind + ' is-open" role="' + (kind === 'ask' ? 'alertdialog' : 'dialog') + '" aria-label="' + esc(title) + '"><div class="ds-sheet__grab"></div><div class="ds-sheet__title ds-dlg__t">' + esc(title) + '</div><form class="ds-dlg__form"><div class="ds-dlg__body">' + body + '</div><div class="ds-dlg__foot">' + foot + '</div></form></div>';
+  const dlg = (kind, title, body, foot, { sheet: asSheet = false } = {}) => (asSheet ? '<div class="ds-scrim is-open"></div>' : '') + '<div class="ds-sheet ds-dlg ds-dlg--' + kind + ' is-open" role="' + (kind === 'ask' ? 'alertdialog' : 'dialog') + '" aria-label="' + esc(title) + '"><div class="ds-sheet__grab"></div><div class="ds-sheet__title ds-dlg__t">' + (kind === 'form' ? '<span class="ds-dlg__tt">' + esc(title) + '</span>' : esc(title)) + '</div><form class="ds-dlg__form"><div class="ds-dlg__body">' + body + '</div><div class="ds-dlg__foot">' + foot + '</div></form></div>';
   const loseFile = (s, f, a, d) => '<div class="ds-lose__r"><span class="ds-lose__s ds-lose__s--' + (s === '!' ? 'x' : s.toLowerCase()) + ' ds-mono">' + s + '</span><span class="ds-lose__n ds-mono">' + esc(f) + '</span>' + (a ? '<span class="ds-lose__add ds-mono">+' + a + '</span>' : '') + (d ? '<span class="ds-lose__del ds-mono">\u2212' + d + '</span>' : '') + '</div>';
   const loseCommit = (h, t, w) => '<div class="ds-lose__r"><span class="ds-lose__c ds-mono">' + h + '</span><span class="ds-lose__n">' + esc(t) + '</span><span class="ds-lose__k">' + w + '</span></div>';
   const losePlain = (i, f, s) => '<div class="ds-lose__r"><span class="ds-lose__ic">' + I(i) + '</span><span class="ds-lose__n ds-mono">' + esc(f) + '</span><span class="ds-lose__k ds-mono">' + s + '</span></div>';
@@ -1203,7 +1155,7 @@ export function getStylePageHtml({ rootCss, dsCss, widgetsCss = '', icons, tag, 
   const planningBlocks = [
     block('Question', 'ds-dlg, --ask, --wide, __t, __form, __body, __p, __foot; ds-lose, __r, __s, __ic, __n, __add, __del, __c, __k, __m', 'CrundiDS.ask, before anything is lost: a title that asks, what happens, and the files or commits it is about (8, then "and N more"). 440 wide, 680 with ds-dlg--wide, a sheet on the phone with buttons 40 high. The focus is on Cancel. While the work runs the button spins and nothing closes it; what goes wrong is said over the body; a question whose answer changed meanwhile is drawn again in place.',
       '<div class="dsp-pairrow"><div class="dsp-dlg" inert>' + dlg('ask', 'Discard 8 files?', askBody, askFoot) + '</div>'
-      + '<div class="dsp-dlg" inert>' + dlg('ask', 'Reset main to 4e6b90d?', '<div class="ds-alert"><span class="ds-alert__ic">' + I('alert-circle') + '</span><span class="ds-alert__t">This changed since you were asked. Check it again</span></div><p class="ds-dlg__p">These commits leave the branch:</p><div class="ds-lose">' + loseCommit('a7704de', 'Refund the card that paid, not the newest one', '15 Dec') + loseCommit('5e90ad3', 'Hold a seat for ten minutes', '14 Dec') + '</div>', btn('Cancel') + btn('Reset', { state: 'ds-btn--danger', busy: true })) + '</div>'
+      + '<div class="dsp-dlg" inert>' + dlg('ask', 'Reset main to 4e6b90d?', '<div class="ds-alert">' + I('alert-circle', 'ds-alert__ic') + '<span class="ds-alert__t">This changed since you were asked. Check it again</span></div><p class="ds-dlg__p">These commits leave the branch:</p><div class="ds-lose">' + loseCommit('a7704de', 'Refund the card that paid, not the newest one', '15 Dec') + loseCommit('5e90ad3', 'Hold a seat for ten minutes', '14 Dec') + '</div>', btn('Cancel') + btn('Reset', { state: 'ds-btn--danger', busy: true })) + '</div>'
       + '<div class="dsp-dlg dsp-dlg--wide" inert>' + dlg('ask ds-dlg--wide', 'Delete 2 files and 1 folder?', '<p class="ds-dlg__p">This permanently removes them from disk and cannot be undone. Everything in the folder goes too.</p><div class="ds-lose">' + losePlain('folder', 'src/seats/fixtures', '') + losePlain('code', 'src/seats/map.js', '11 KB') + losePlain('image', 'src/seats/lower-deck.svg', '18 KB') + '</div>', btn('Cancel') + btn('Delete', { state: 'ds-btn--danger', ic: 'trash' })) + '</div>'
       + '<div class="dsp-frame dsp-frame--tall" inert><div class="dsp-frame__bg">On the phone it is a sheet.</div>' + dlg('ask', 'Discard 8 files?', askBody, askFoot, { sheet: true }) + '</div></div>', { wide: true, id: 'p-ask' }),
     block('Form', 'ds-dlg--form, ds-dlg__f, __area, __d, __err, ds-opts--col', 'CrundiDS.form: a name to give, a card to edit. 560 wide, a sheet on the phone. Fields 32 (40 on the phone) or a text area at least 120 high; a select is the shared one. A reason under its field as it is typed keeps the button off; a refusal from the server lands in the same place. Enter saves from a text field.',
@@ -1236,7 +1188,7 @@ export function getStylePageHtml({ rootCss, dsCss, widgetsCss = '', icons, tag, 
       + '<p class="dsp-cap">A word at the right; a head that does not fold</p>' + sectH({ title: 'Handoffs', n: 34, open: true, right: 'Needs you' }) + sectH({ title: 'Rounds', n: 3 })
       + '</div>', { id: 'p-sect' }),
     block('Screen bar and breadcrumb', 'ds-bar, __sp, __meta, __sep; ds-crumbs, __ic, __c, __sep, __cur', 'The bar over a Factories screen: 48, padding 0 12 0 16, 12 apart, a hairline under. The crumbs (drawn by CrundiDS.crumbs): a 15 icon, earlier steps 13 --t2 as buttons, "/", the current 13/500, an id in mono, 8 apart. Then the meta, 12 --t3 with --t1 mono figures, 16 apart, 1 × 20 separators, then the bar\'s buttons.',
-      '<div class="dsp-scroll" inert><div style="min-width: 920px" class="dsp-box">' + barH() + '</div></div>'
+      '<div class="dsp-scroll dsp-scroll--side" inert><div style="min-width: 920px" class="dsp-box">' + barH() + '</div></div>'
       + grid(['Rest', 'Hover', 'Focus', 'Pressed'], [['An earlier step', ...['', 'is-hover', 'is-focus', 'is-active'].map((s) => crumbsH([{ icon: 'factory', text: 'Factories' }, { text: 'Crundi redesign' }], s))]]), { wide: true, id: 'p-bar' }),
     block('Segmented: icon, count, full width', 'ds-seg__ic, ds-seg__n, ds-seg--full', 'Tree | Canvas with their 13 icons 6 before the word; Board | List with a mono count 6 after; Live | Detail sharing the width (32 high at 13 on the phone). Under 447 Tree | Canvas keeps its two icons alone.',
       '<div class="dsp-col dsp-w400">' + segIc([['list', 'Tree'], ['network', 'Canvas']], 0, { label: 'Factory panel view' }) + segIc([['kanban', 'Board', 24], ['list', 'List']], 1, { label: 'Kanban view' })
@@ -1285,9 +1237,80 @@ export function getStylePageHtml({ rootCss, dsCss, widgetsCss = '', icons, tag, 
       + fbutton(28, 'Director', { ic: 'crown', state: 'is-hover' }) + fbutton(28, 'Director', { ic: 'crown', open: true })
       + '<textarea class="ds-area is-focus" rows="2" aria-label="Focus">Focused</textarea><textarea class="ds-area" rows="2" aria-label="Disabled" disabled>Disabled</textarea><textarea class="ds-area is-invalid" rows="2" aria-label="Invalid">Invalid</textarea></div></div>', { wide: true, id: 'p-field' }),
   ].join('\n      ');
+  // ─── Phase 7c: the page every remaining tab is built from (docs/build/redesign-7c.md, 1.1 and 1.2) ───
+  // Drawn by CrundiDS itself (on the server, as the pieces above are), put together as a tab does it. scripts/test-tabs-ui.mjs
+  // tries the same parts in a browser: what they do (the search row, Back, Copy, the eye) is held there.
+  const raw = (html) => new StyleRaw(html);
+  const setRow = (o) => P.set({ ...o, ...(typeof o.control === 'string' ? { control: raw(o.control) } : {}) }).html();
+  const listCard = (...rows) => '<div class="ds-card ds-card--list">' + rows.join('') + '</div>';
+  const pick = (size, value, label) => fbutton(size, value, { label });
+  const sectP = (title, body, n) => '<section>' + P.sect({ title, n }).html() + body + '</section>';
+  const searchH = ({ value = '', open = false } = {}) => { const n = P.search({ placeholder: 'Search services', value }); if (!open) n.classList.remove('is-open'); return n.html(); };
+  const SVC = [
+    ['ok', 'Harbour web', 'npm run dev', '3%', '142 MB'], ['warn', 'Harbour jobs', 'node jobs.js', '', 'Starting'], ['bad', 'Seat importer', 'python import.py', '', 'Stopped: exit 1'], ['idle', 'Docs preview', 'npx serve docs', '', 'Stopped'],
+  ];
+  const svcRows = (sel = -1) => SVC.map(([d, name, cmd, cpu, mem], i) => P.lrow({ dot: d, name, sub: [{ mono: cmd }], rt: cpu ? [[{ mono: cpu }], [{ mono: mem }]] : [[mem]], sel: i === sel }).html()).join('');
+  const addBtn = btn('Add', { v: 'primary', sm: true, ic: 'plus' });
+  const listBar = ({ q = {} } = {}) => '<div class="' + cls('ds-bar', q.open && 'ds-bar--find') + '"><span class="ds-bar__t">Services</span><span class="ds-t-meta"><span class="ds-mono">1</span> of <span class="ds-mono">4</span> running</span><span class="ds-bar__sp"></span>' + searchH(q) + addBtn + '</div>';
+  const back = '<button type="button" class="ds-ib ds-bar__back" title="Back" aria-label="Back">' + I('arrow-left') + '</button>';
+  const detBar = '<div class="ds-bar">' + back + P.crumbs([{ text: 'Harbour web' }]).html() + '<span class="ds-bar__sp"></span>' + ib('refresh', 'Restart') + ib('more', 'More') + btn('Stop', { sm: true, ic: 'stop' }) + '</div>';
+  const KV = [{ k: 'Address', v: 'https://harbour.example.com', href: 'https://harbour.example.com', copy: true }, { k: 'Folder', v: '/home/dev/projects/harbour/apps/web', copy: true }, { k: 'Port', v: '4310' }, { k: 'Added by', v: 'Ana, 14 Dec', words: true }];
+  const LOG = '09:12:04 listening on http://127.0.0.1:4310\n09:12:31 GET /seats 200 14 ms\n09:12:32 GET /seats/lower 200 9 ms\n';
+  const preH = ({ fill = false } = {}) => { const n = P.pre({ text: '', label: 'Log', fill }); n.append(LOG); n.append('09:13:02 seat 14C: hold expired twice\n', 'err'); n.append('09:13:04 seat 14C: slow answer, 2.1 s\n', 'warn'); n.append('09:13:05 GET /pay 200 41 ms\n'); return n.html(); };
+  const detPage = '<div class="ds-page"><div class="ds-page__col">' + P.notice({ tone: 'warn', text: 'The port changed: restart it to use 4311', action: { label: 'Restart', icon: 'refresh' } }).html()
+    + sectP('Service', listCard(P.kv(KV).html())) + sectP('Log', preH()) + '</div></div>';
+  const setPage = '<div class="ds-page ds-page--form"><div class="ds-page__col">'
+    + sectP('New chats', listCard(
+      setRow({ label: 'Permission mode', control: pick(32, 'Ask', 'Permission mode') }),
+      setRow({ label: 'Keep the 5-hour window warm', desc: 'Sends one short message when a window ends, so the next one starts at once', control: sw({ on: true, label: 'Keep the 5-hour window warm' }) }),
+      setRow({ label: 'Close idle panes', control: sw({ label: 'Close idle panes' }), off: true, desc: 'Only where chats have panes' }),
+      setRow({ label: 'PIN', value: 'Set', onClick() {} })))
+    + sectP('Skills', listCard(
+      setRow({ label: 'release-notes', note: 'included with Crundi', clip: true, desc: 'Write the release notes from the pull requests merged since the last tag, grouped by what they change for the person who reads them. Use when a version is about to be published, when somebody asks what changed since a date, or when a tag has no notes yet and its page would be empty.', onClick() {} })))
+    + sectP('Backup', listCard(
+      setRow({ label: 'Passphrase', desc: 'Without it a backup cannot be opened, by anyone', stack: true, control: P.field({ kind: 'secret', value: 'correct horse', id: 'dsp-pg-pass' }) }),
+      (() => { const n = P.set({ label: 'How many are kept', control: P.field({ kind: 'number', value: 400, unit: 'backups', id: 'dsp-pg-keep' }) }); n.setError('From 1 to 60'); return n.html(); })()))
+    + '</div></div><div class="ds-page__foot">' + btn('Cancel') + btn('Save', { v: 'primary' }) + '</div>';
+  const navRows = [['server', 'Updates'], ['settings', 'Configuration'], ['archive', 'Backup and restore']].map(([i, t], k) => row({ lead: I(i), name: t, value: '', on: k === 2, state: k === 2 ? 'is-active' : '' })).join('');
+  const viewH = (w, h, inner) => '<div class="dsp-view dsp-box" style="' + (w ? 'width: ' + w + 'px; ' : '') + 'height: ' + h + 'px" inert><div class="ds-view">' + inner + '</div></div>';
+  const colsH = (extra, listH, main) => '<div class="' + cls('ds-cols', extra) + '"><div class="ds-cols__list">' + listH + '</div><div class="ds-cols__main">' + main + '</div></div>';
+  const fldNode = (o) => { const n = P.field(o); if (o.lines) n.input.textContent = o.value; return n; };
+  const fld = (label, o, after = '') => '<div><label class="ds-label" for="' + o.id + '">' + label + '</label>' + fldNode(o).html() + after + '</div>';
+  const whenPick = (o, states = []) => { const n = P.whenParts.body({ today: '2026-12-15', first: 1, ...o }); n.querySelectorAll('.ds-when__d').filter((x) => x.getAttribute('disabled') === null && x.getAttribute('aria-selected') !== 'true').slice(4, 4 + states.length).forEach((x, i) => x.classList.add(states[i])); n.querySelectorAll('.ds-when__col').forEach((c) => { const at = c.kids.findIndex((x) => x.getAttribute('aria-selected') === 'true'); if (at > 1) c.kids[0].setAttribute('style', 'margin-top: calc(var(--dsp-row) * ' + (1 - Math.min(at, c.kids.length - 6)) + ')'); }); return n.html(); };
+  const whenPop = (o, states) => '<div class="dsp-static' + (o.kind === 'datetime' ? ' dsp-wideonly' : '') + '"><div class="ds-pop ds-pop--when is-open" role="dialog" aria-label="Day">' + whenPick(o, states) + '</div></div>';
+  const pageBlocks = [
+    block('A list and its detail', 'ds-view, ds-bar__t, __back; ds-cols, --nav, __list, __main; ds-page, __col', 'The tab\'s root holds its bar and one scroller. The list 300, a hairline, the detail, by the tab\'s own width: from 760 both, under it one at a time with Back in the bar. The column is at most 880, padding 16, 24 between sections (12 and edge to edge for a list on the phone). The name of the tab is in the bar on the phone only.',
+      viewH(0, 560, listBar() + colsH('', svcRows(0), detBar + detPage))
+      + '<h3 class="dsp-sub">The same at a phone\'s width: the list, its search open, and the detail over it</h3><div class="dsp-pairrow">' + viewH(390, 560, listBar() + colsH('', svcRows(), '')) + viewH(390, 560, listBar({ q: { value: 'harb', open: true } }) + colsH('', SVC.slice(0, 2).map(([d, name, cmd]) => P.lrow({ dot: d, name, sub: [{ mono: cmd }] }).html()).join(''), '')) + viewH(390, 560, colsH('is-open', svcRows(), detBar + detPage)) + '</div>', { wide: true, id: 'pg-cols' }),
+    block('A page of settings', 'ds-page--form, ds-page__foot; ds-cols--nav; ds-set, --go, --stack, --off, --note, __w, __l, __d, __d--clip, __e, __c, __v, __n, __chev', 'CrundiDS.set, in a list card: the label 13/500, a line under it only where the label does not say enough, the control at the right. A value with a chevron makes the row a button. --stack puts a wide control under the words. What is wrong is said under the row in --bad. Words that are not ours (a skill\'s, a server\'s) are two lines at most; --note puts a few small words on the name\'s line, so they have the full width. A form page is 720 wide and its buttons stay in view.',
+      viewH(0, 640, '<div class="ds-bar"><span class="ds-t-label">Backup and restore</span></div>' + colsH('ds-cols--nav', navRows, setPage)), { wide: true, id: 'pg-set' }),
+    block('Setting row, its states', 'ds-set--go', 'Only a row that opens something answers to the pointer.',
+      '<div class="dsp-col" inert>' + ['', 'is-hover', 'is-active', 'is-focus', 'is-disabled'].map((st, i) => listCard(pnode(P.set({ label: ['Default', 'Hover', 'Pressed', 'Focus', 'Disabled'][i], value: 'Not set', onClick() {} }), st, st === 'is-disabled' ? { disabled: '' } : {}))).join('') + '</div>', { id: 'pg-set-states' }),
+    block('Search in a bar', 'ds-search, __open, __row, __x; ds-bar--find', 'CrundiDS.search: 220 wide, a magnifier 13, a clear button while there are words. On the phone, or in a view under 560, an icon that opens a row of its own under the bar. Esc clears, then closes it. Nothing found says so: Nothing matches "harb".',
+      '<div class="dsp-col">' + viewH(0, 49, listBar()) + viewH(0, 49, listBar({ q: { value: 'harb' } })) + viewH(390, 98, listBar({ q: { value: 'harb', open: true } })) + '</div>', { id: 'pg-search' }),
+    block('Nothing here, waiting', 'ds-empty, __ic, __t, __s, __a; ds-load', 'CrundiDS.empty: an icon 20 --t3, a title, at most one line and the button that fills it. The same for a search that finds nothing, and for a server that does not support it. CrundiDS.loading: the spinner, only after 200 ms and only the first time; a refresh keeps what is shown.',
+      '<div class="dsp-pairrow"><div class="dsp-fill dsp-box" inert>' + P.empty({ icon: 'server', title: 'No services yet', body: 'A dev server or a bot that keeps running, with its log', actions: [{ label: 'Add', icon: 'plus', primary: true }] }).html() + '</div><div class="dsp-fill dsp-box" inert>' + P.empty({ icon: 'search', title: 'Nothing matches \u201charb\u201d' }).html() + '</div><div class="dsp-fill dsp-box ds-still" inert>' + P.loading().html() + '</div></div>', { id: 'pg-empty' }),
+    block('Notices', 'ds-alert--bad, --warn, --info, --done', 'CrundiDS.notice, one line at the top of the column with its action, all of its words shown; CrundiDS.failed is the first, with Retry. What was loaded before stays under it. The line over the composer is the plain ds-alert, which can be dismissed.',
+      '<div class="dsp-col" inert>' + P.failed('Could not read the services: the server did not answer', () => {}).html() + P.notice({ tone: 'warn', text: '1.22.1 is available', action: { label: 'Update' } }).html() + P.notice({ tone: 'info', text: 'Sent to the owner. It starts when they allow it' }).html() + P.notice({ tone: 'done', text: 'Restored 412 files from 14 Dec' }).html() + '</div>', { id: 'pg-notice' }),
+    block('Output', 'ds-pre, --copy, --fill, __t, __e, __w, __copy', 'CrundiDS.pre: mono 12/1.5 on --bg0, at most 320 high, or the whole of a detail page. It follows its end until it is scrolled up. stderr --bad, a warning --warn; Copy in its corner.',
+      '<div inert>' + preH() + '</div><h3 class="dsp-sub">A log that is the whole page</h3>' + viewH(0, 260, '<div class="ds-bar"><span class="ds-t-label">Log</span></div><div class="ds-page ds-page--wide"><div class="ds-page__col">' + preH({ fill: true }) + '</div></div>')
+      + '<h3 class="dsp-sub">A list that is the whole page, edge to edge on the phone</h3>' + viewH(0, 220, '<div class="ds-page ds-page--list"><div class="ds-page__col"><div>' + svcRows() + '</div></div></div>'), { id: 'pg-pre' }),
+    block('Keys and values', 'ds-kv, __r, __k, __v, __v--words, __a', 'CrundiDS.kv, in a list card: 32 a row, the key 12.5 --t2 in a column of 140, the value mono 12.5, which wraps and can be selected. Copy where one would paste it; an address can be a link.',
+      '<div inert>' + listCard(P.kv(KV).html()) + '</div>', { id: 'pg-kv' }),
+    block('A chart opens', 'ds-draw', 'On the group of a chart\u2019s lines: they appear from left to right in 600 ms, once, when it opens or its range changes. Never on a refresh; not at all under reduced motion.',
+      '<div class="ds-still" inert><svg viewBox="0 0 320 60" width="320" height="60" aria-hidden="true"><g class="ds-draw" fill="none" stroke-width="1.5"><path d="M0 50L80 40L160 34L240 18L320 10" stroke="var(--series-1)"/><path d="M0 54L80 50L160 30L240 36L320 24" stroke="var(--series-2)"/></g></svg></div>', { id: 'pg-draw' }),
+    block('Hidden, a number', 'ds-field__eye; ds-areabox, ds-area--hidden', 'CrundiDS.field, and the same kinds in CrundiDS.form: secret (an eye shows it; several lines too), number (its unit at the end, Up and Down step it), date, time and datetime (the picker below), and a note between fields.',
+      '<div class="dsp-pairrow"><div class="dsp-col dsp-w400" inert>' + fld('Token', { kind: 'secret', id: 'dsp-f1', value: 'sk-1234567890' }) + fld('Value', { kind: 'secret', id: 'dsp-f2', lines: 3, value: 'USER=ana\nPASS=harbour' }) + '</div><div class="dsp-col dsp-w400" inert>'
+      + fld('Close idle panes after', { kind: 'number', id: 'dsp-f3', value: 30, unit: 'minutes' }) + '</div></div>', { wide: true, id: 'pg-fields' }),
+    block('Date and time', 'ds-field--date, --time, --datetime, ds-when__none; ds-pop--when, ds-sheet--when; ds-when, __b, __cal, __h, __m, __g, __r, __w, __d, __d--far, __d--today, __t, __cols, __col, __o, __foot, __clear', 'CrundiDS.when, never the browser\'s own: a day, a time of 24 hours, or both. A day closes it; a time has Done. Any minute can be typed over the columns, which are by five. The arrows move a day or a week, Page Up and Down a month, Home and End the week; the week starts as the device\'s locale says. What is out of reach is at 40%.',
+      '<div class="dsp-pairrow" inert>' + [['Set', { value: '2026-12-24' }], ['Open', { value: '2026-12-24' }, 'aria-expanded'], ['Focus', { value: '2026-12-24' }, 'is-focus'], ['Not set', {}], ['Disabled', { value: '2026-12-24' }, 'is-disabled'], ['Wrong', { value: '2026-12-24' }, 'aria-invalid']].map(([cap, o, st]) => '<div class="dsp-w200"><p class="dsp-cap">' + cap + '</p>' + pnode(P.when({ kind: 'date', label: 'Day', ...o }), /^is-/.test(st || '') ? st : '', /^aria-/.test(st || '') ? { [st]: 'true' } : st === 'is-disabled' ? { disabled: '' } : {}) + '</div>').join('')
+      + '<div class="dsp-w200"><p class="dsp-cap">A time</p>' + P.when({ kind: 'time', label: 'At', value: '09:00' }).html() + '</div><div class="dsp-w240"><p class="dsp-cap">Both, 28 high</p>' + P.when({ kind: 'datetime', label: 'Expires', value: '2026-12-31T18:00', size: 28 }).html() + '</div></div>'
+      + '<h3 class="dsp-sub">Open</h3><div class="dsp-pairrow" inert>' + whenPop({ kind: 'date', value: '2026-12-24' }) + whenPop({ kind: 'date', value: '2026-12-10', min: '2026-12-07', max: '2026-12-28', optional: true }, ['is-hover', 'is-focus', 'is-active']) + whenPop({ kind: 'time', value: '09:07' }) + whenPop({ kind: 'datetime', value: '2026-12-31T18:00', optional: true }) + '</div>'
+      + '<h3 class="dsp-sub">On the phone a sheet, titled with the field\'s label</h3><div class="dsp-pairrow dsp-coarse" inert>' + ['date', 'time', 'datetime'].map((k) => '<div class="dsp-frame dsp-frame--tall"><div class="ds-scrim is-open"></div><div class="ds-sheet ds-sheet--when is-open" role="dialog" aria-label="Expires"><div class="ds-sheet__grab"></div><div class="ds-sheet__title">' + (k === 'time' ? 'At' : 'Expires') + '</div>' + whenPick({ kind: k, value: { date: '2026-12-24', time: '09:00', datetime: '2026-12-31T18:00' }[k], optional: k === 'datetime' }) + '</div></div>').join('') + '</div>', { wide: true, id: 'pg-when' }),
+  ].join('\n      ');
   const sections = [
     ['colour', 'Colour'], ['type', 'Type'], ['spacing', 'Spacing'], ['radii', 'Radii'], ['elevation', 'Elevation'], ['motion', 'Motion'],
-    ['icons', 'Icons'], ['components', 'Components'], ['shell', 'Shell components'], ['chat', 'Chat components'], ['sessions', 'Sessions'], ['cru', 'Cru'], ['widgets', 'Widgets'], ['native-widgets', 'Native widgets'], ['planning', 'Planning'], ['reduced-motion', 'Reduced motion'], ['old-names', 'Old names in the scope'], ['decided', 'Decided in phase 1'], ['decided-2', 'Decided in phase 2'], ['decided-6', 'Decided in phase 6'], ['decided-7a', 'Decided in phase 7a'],
+    ['icons', 'Icons'], ['components', 'Components'], ['shell', 'Shell components'], ['chat', 'Chat components'], ['sessions', 'Sessions'], ['cru', 'Cru'], ['widgets', 'Widgets'], ['native-widgets', 'Native widgets'], ['planning', 'Planning'], ['page', 'Page'], ['reduced-motion', 'Reduced motion'], ['decided', 'Decided in phase 1'], ['decided-2', 'Decided in phase 2'], ['decided-6', 'Decided in phase 6'], ['decided-7a', 'Decided in phase 7a'],
   ];
 
   return `<!DOCTYPE html>
@@ -1310,7 +1333,7 @@ ${NATIVE_STYLE_CSS}
 html, body { margin: 0; }
 html { scrollbar-color: var(--bg3) var(--bg0); }
 .dsp { background: var(--bg0); min-height: 100vh; }
-.dsp-scroll, .dsp-tablewrap { scrollbar-width: thin; scrollbar-color: var(--bg3) transparent; }
+.dsp-scroll { scrollbar-width: thin; scrollbar-color: var(--bg3) transparent; }
 .dsp-page { max-width: 1440px; margin: 0 auto; padding: 32px 32px 64px; }
 .dsp-head h1 { margin: 0; font-size: 20px; line-height: 1.3; font-weight: 500; }
 .dsp-head p { margin: 4px 0 0; color: var(--t2); max-width: 76ch; }
@@ -1428,15 +1451,6 @@ html { scrollbar-color: var(--bg3) var(--bg0); }
 .dsp-railsq .ds-dot { position: absolute; right: -2px; bottom: -2px; }
 .dsp-dots--rail { margin-top: 16px; }
 .dsp-dotl > .ic { width: 18px; height: 18px; color: var(--t2); }
-/* old names */
-.dsp-tablewrap { overflow-x: auto; }
-.dsp-table { width: 100%; min-width: 720px; border-collapse: collapse; font-size: 12px; }
-.dsp-table th { padding: 8px 12px 8px 0; text-align: left; font-weight: 400; color: var(--t3); border-bottom: 1px solid var(--line-2); white-space: nowrap; }
-.dsp-table td { padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line); vertical-align: middle; color: var(--t2); }
-.dsp-old { display: inline-block; width: 40px; height: 24px; vertical-align: middle; }
-.dsp-old--c { border-radius: 4px; border: 1px solid var(--line); }
-.dsp-old--r { background: var(--bg2); border: 1px solid var(--line-2); }
-.dsp-old--s { border-radius: 6px; background: var(--bg2); }
 .dsp-decided { display: grid; grid-template-columns: 216px minmax(0, 1fr); gap: 12px 24px; font-size: 12.5px; line-height: 1.55; max-width: 1040px; }
 .dsp-decided dt { color: var(--t1); font-weight: 500; }
 .dsp-decided dd { margin: 0; color: var(--t2); }
@@ -1493,6 +1507,17 @@ html { scrollbar-color: var(--bg3) var(--bg0); }
 .dsp-pkcomp { flex: none; display: flex; align-items: center; width: calc(100% - 16px); max-width: 820px; height: 44px; margin: 0 auto 8px; padding: 0 12px; }
 .dsp-w400 { width: 400px; max-width: 100%; }
 .dsp-w390 { width: 390px; max-width: 100%; }
+.dsp-view { max-width: 100%; }
+.dsp-w200 { width: 200px; }
+.dsp-w240 { width: 240px; }
+/* the time's columns stand where a script would have scrolled them; a day and a time are never side by side on the phone */
+#pg-when { --dsp-row: 32px; }
+#pg-when .dsp-coarse { --dsp-row: 44px; }
+@media (pointer: coarse) { #pg-when { --dsp-row: 44px; } }
+@media (max-width: 640px) { .dsp-wideonly { display: none; } }
+/* the phone's picker as a finger has it: 44 cells, also where this page is read with a mouse */
+.dsp-coarse .ds-when__h, .dsp-coarse .ds-when__d, .dsp-coarse .ds-when__o { height: 44px; }
+.dsp-coarse .ds-when__g { grid-template-columns: repeat(7, 44px); }
 .dsp-box { border: 1px solid var(--line); border-radius: var(--r-card); overflow: hidden; background: var(--bg0); }
 .dsp-navit { display: inline-flex; width: 78px; height: 60px; border: 1px solid var(--line); border-radius: var(--r-ctl); overflow: hidden; background: var(--bg1); }
 /* the jump list in place: in the page's flow, not floating over it */
@@ -1540,6 +1565,8 @@ html { scrollbar-color: var(--bg3) var(--bg0); }
   .dsp-mo:hover .dsp-mo__dot, .dsp-mo:focus-visible .dsp-mo__dot { transform: translateX(120px); }
   /* a grid becomes a list: each variant's name, then every state under its own name, so nothing is off to the side */
   .dsp-scroll { overflow: visible; margin: 0; padding: 0; }
+  /* A desktop bar shown whole has nothing to become: it scrolls in its own box. */
+  .dsp-scroll.dsp-scroll--side { overflow-x: auto; }
   /* Cru's desktop pictures, a 1440 by 900 screen at a fifth (288 by 180), and under 400 at .16 (230 by 144), so
      they sit inside the column down to a 320 window. */
   .dsp-cdesk { width: 288px; height: 180px; }
@@ -1559,16 +1586,6 @@ html { scrollbar-color: var(--bg3) var(--bg0); }
      samples take most of their block's padding and their bar has about a panel's room */
   .dsp-bleed { width: calc(100% + 24px); max-width: none; margin: 0 -12px; }
   .dsp-cell:has(> .dsp-bleed) { width: 100%; }
-  /* the old names: a block per name, each value under its column's name, so nothing is off to the side */
-  .dsp-tablewrap { overflow: visible; }
-  .dsp-table { display: block; min-width: 0; }
-  .dsp-table thead { display: none; }
-  .dsp-table tbody { display: block; }
-  .dsp-table tr { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 4px 12px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); }
-  .dsp-table td { display: contents; }
-  .dsp-table td:first-child > * { grid-column: 1 / -1; }
-  .dsp-table td[data-h]::before { content: attr(data-h); font-size: 11px; line-height: 1.5; color: var(--t3); }
-  .dsp-table td[data-h]:empty::after { content: ""; }
 }
 @media (max-width: 400px) {
   .dsp-cdesk { width: 231px; height: 144px; }
@@ -1846,6 +1863,14 @@ html { scrollbar-color: var(--bg3) var(--bg0); }
     </div>
   </section>
 
+  <section class="dsp-sec" id="page">
+    <h2>Page</h2>
+    <p class="dsp-lead">What every other tab is built from (phase 7c): the view and its one scroller, the list with its detail, the setting row, search in a bar, nothing here, notices, output, keys and values, and the fields a form was missing. Android's are in ui/ds/DsPage.kt, held to scripts/fixtures/page-components.json. At this page's phone width each shows its phone form.</p>
+    <div class="dsp-blocks">
+      ${pageBlocks}
+    </div>
+  </section>
+
   <section class="dsp-sec" id="reduced-motion">
     <h2>Reduced motion</h2>
     <p class="dsp-lead">Under the system's reduced-motion setting loops stop and rises go; fades and the switch's slide stay. Shown here with the class <span class="dsp-code">ds-still</span>, which does the same without the setting.</p>
@@ -1855,15 +1880,6 @@ html { scrollbar-color: var(--bg3) var(--bg0); }
       <div class="dsp-frame" inert><div class="dsp-frame__bg">The sheet appears without rising, and a sheet let go early is back at once.</div>${sheet({ id: 'dsp-sheet-still' })}</div>
       <div class="dsp-fill" inert><div class="dsp-topbars">${reconn('is-busy', 'Reconnecting: a still --warn line, no sweep')}</div><div class="dsp-ringbox">${ring()}</div><p class="dsp-note">The hold ring opens and closes at once and its slot grows without moving; the jump list fades in instead of rising.</p></div>
     </div>
-  </section>
-
-  <section class="dsp-sec" id="old-names">
-    <h2>Old names in the scope</h2>
-    <p class="dsp-lead">On the app's own token block every old name keeps its value until phase 7, so no screen changes. Inside the scope the old names resolve to the new palette, so a screen that gets the class is repainted without touching its rules. The sample is what the name resolves to on this page.</p>
-    <div class="dsp-tablewrap"><table class="dsp-table">
-      <thead><tr><th>Old name</th><th>On the app's block</th><th>Inside the scope</th><th>Here</th><th>Phase 7</th></tr></thead>
-      <tbody>${OLD_NAMES.map(([n, inScope, later, kind]) => '<tr><td><span class="dsp-name">' + n + '</span></td><td data-h="On the app\'s block"><span class="dsp-val">' + esc(root[n] || '') + '</span></td><td data-h="Inside the scope">' + esc(inScope) + '</td><td data-h="Here">' + oldSample(n, kind) + '</td><td data-h="Phase 7">' + esc(later) + '</td></tr>').join('')}</tbody>
-    </table></div>
   </section>
 
   <section class="dsp-sec" id="decided">

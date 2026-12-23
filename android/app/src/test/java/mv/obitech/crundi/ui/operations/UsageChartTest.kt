@@ -1,11 +1,13 @@
 package mv.obitech.crundi.ui.operations
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.text.AnnotatedString
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import mv.obitech.crundi.api.model.UsagePoint
+import mv.obitech.crundi.ui.ds.DsMeterKind
 import mv.obitech.crundi.ui.ds.Pacing
 import mv.obitech.crundi.ui.theme.DsType
 import org.junit.Assert.assertEquals
@@ -167,26 +169,71 @@ class UsageChartTest {
     }
 
     @Test fun spendLikeTheWeb() {
-        assertEquals("Jan 1", spendDay("2027-01-01"))
+        assertEquals("1 Jan", spendDay("2027-01-01"))
         assertEquals("soon", spendDay("soon"))
     }
 
     /**
-     * F162 (a), the design system's answer 30: one reset format on both clients, "Resets in 4h 8m, Sat 14:00",
-     * always the day and a 24-hour time, whatever the phone's own clock; the figures alone in mono.
+     * Each fact once, as the web's sheet: "72% of the window gone. Resets in 1h 23m, Wed 15:59", a 24-hour time
+     * whatever the phone's own clock, the figures alone in mono.
      */
-    @Test fun theResetTimeFollowsThePhonesClock() {
+    @Test fun aMetersLineSaysWhatIsGoneAndWhenItEnds() {
         val utc = ZoneId.of("UTC")
-        val at = Instant.parse("2026-12-19T14:00:00Z").toEpochMilli()
-        assertEquals("Sat 14:00", resetDay(at, zone = utc))
+        val at = Instant.parse("2026-12-23T14:36:00Z").toEpochMilli()
+        val end = Instant.parse("2026-12-23T15:59:00Z").toEpochMilli()
+        fun mono(t: AnnotatedString) = t.spanStyles.filter { it.item.fontFamily == DsType.Mono }.map { t.text.substring(it.start, it.end) }
+        fun five(resetsAt: Long, now: Long) = goneLine(Pacing.pace(39.0, resetsAt, Pacing.FIVE_HOURS_MS, now), DsMeterKind.FiveHours, now, utc)
         assertEquals("Tue 06:05", resetDay(Instant.parse("2026-12-15T06:05:00Z").toEpochMilli(), zone = utc))
-        val line = resetLine("4h 8m", at, zone = utc)
-        assertEquals("Resets in 4h 8m, Sat 14:00", line.text)
-        val mono = line.spanStyles.filter { it.item.fontFamily == DsType.Mono }.map { line.text.substring(it.start, it.end) }
-        assertEquals(listOf("4h 8m", "14:00"), mono)
+        val line = five(end, at)
+        assertEquals("72% of the window gone. Resets in 1h 23m, Wed 15:59", line.text)
+        assertEquals(listOf("72%", "1h 23m", "15:59"), mono(line))
         // Under a minute is words: only the time is in mono.
-        val soon = resetLine("<1m", at, zone = utc)
-        assertEquals("Resets in under a minute, Sat 14:00", soon.text)
-        assertEquals(listOf("14:00"), soon.spanStyles.filter { it.item.fontFamily == DsType.Mono }.map { soon.text.substring(it.start, it.end) })
+        val soon = five(end, end - 20_000)
+        assertEquals("100% of the window gone. Resets in under a minute, Wed 15:59", soon.text)
+        assertEquals(listOf("100%", "15:59"), mono(soon))
+        val week = goneLine(Pacing.pace(61.0, at + 3 * 24 * hour, Pacing.WEEK_MS, at), DsMeterKind.Week, at, utc)
+        assertEquals("57% of the week gone. Resets in 3d 0h, Sat 14:36", week.text)
+        assertEquals("It has reset since this sample", five(at - hour, at).text)
+        assertEquals("When it resets is not known", five(0, at).text)
+    }
+
+    @Test fun theSamplesAgeIsSaidOnceAndWhyItIsTheLastKnown() {
+        assertEquals("Updated 2 minutes ago", usageAge(now - 2 * 60_000, false, null, now))
+        assertEquals("Updated 2 hours ago. Last known: the live refresh failed, not signed in to Claude", usageAge(now - 2 * hour, true, "Not signed in to Claude (no OAuth token found)", now))
+        assertEquals("", usageAge(0, false, null, now))
+    }
+
+    @Test fun aMeterIsReadAsTheWebs() {
+        assertEquals("week 70%, 13 ahead of pace", meterSaid("Week", Pacing.pace(70.0, now + 3 * 24 * hour, Pacing.WEEK_MS, now)))
+        assertEquals("5 hours 10%, 30 under pace", meterSaid("5 hours", Pacing.pace(10.0, now + 3 * hour, Pacing.FIVE_HOURS_MS, now)))
+        assertEquals("5 hours unknown", meterSaid("5 hours", null))
+    }
+
+    /** Spec 7c (Usage): the read-out under a finger takes the sample nearest it, each drawn line's figures there. */
+    @Test fun theReadoutTakesTheNearestSample() {
+        val pts = listOf(
+            UsagePoint(at = now - 3 * hour, week = 10, weekOpt = 12, five = 30, fiveOpt = 20),
+            UsagePoint(at = now - 2 * hour, week = 20, weekOpt = 14, five = 40, fiveOpt = 40),
+            UsagePoint(at = now - hour, week = 30, weekOpt = 16),
+        )
+        val m = usageChartModel(pts, "day", showWeek = true, showFive = true, now = now)
+        val r = usageReadout(m, now - 2 * hour - 10 * 60_000L)!!
+        assertEquals(now - 2 * hour, r.at)
+        assertEquals(listOf(UsageMetric.Week, UsageMetric.Five), r.rows.map { it.metric })
+        assertEquals(listOf(20 to 14, 40 to 40), r.rows.map { it.actual to it.target })
+        // A sample only the week has: the five hours are left out there.
+        val last = usageReadout(m, now)!!
+        assertEquals(listOf(UsageMetric.Week), last.rows.map { it.metric })
+        assertNull(usageReadout(usageChartModel(pts, "day", showWeek = false, showFive = false, now = now), now))
+    }
+
+    @Test fun theReadoutsWords() {
+        assertEquals("6% over pace", usageVerdict(6))
+        assertEquals("12% under pace", usageVerdict(-12))
+        assertEquals("on pace", usageVerdict(0))
+        val z = ZoneId.of("UTC")
+        val t = ZonedDateTime.of(2026, 12, 23, 14, 5, 0, 0, z).toInstant().toEpochMilli()
+        assertEquals("14:05", usageReadoutWhen(t, 24 * hour, z))
+        assertEquals("23 Dec, 14:05", usageReadoutWhen(t, 7 * 24 * hour, z))
     }
 }

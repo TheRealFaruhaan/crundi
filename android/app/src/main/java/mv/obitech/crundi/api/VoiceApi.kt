@@ -66,6 +66,12 @@ class VoiceApi internal constructor(private val rpc: Rpc, private val transport:
         return rpc.read(rpc.post("/api/voice/settings", mapOf(key to value.trim())), null)
     }
 
+    /** Several keys in one call ([KEYS] to what was typed). */
+    suspend fun saveKeys(keys: Map<String, String>): VoiceSettings {
+        require(keys.isNotEmpty() && KEYS.containsAll(keys.keys)) { "Not voice keys: ${keys.keys}" }
+        return rpc.read(rpc.post("/api/voice/settings", keys.mapValues { it.value.trim() }), null)
+    }
+
     /**
      * The two brains compared: turns, speed, cost and cache use per brain and
      * model. Null from a server without the brain experiment (404).

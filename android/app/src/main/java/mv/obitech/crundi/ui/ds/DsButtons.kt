@@ -68,7 +68,9 @@ enum class DsButtonVariant {
  *
  * `hint` is what the web puts in the button's title (what pressing it does, at more length than the label): a
  * screen reader says it as the press's action. `iconOnly` draws the icon alone in a square as high as the
- * button (a short pane's "New session"), the label then its content description.
+ * button (a short pane's "New session"), the label then its content description. `touch` is the button of a
+ * full-screen page (signing in, pairing, a tour): 44 high, its label at 15, as the web's on a phone.
+ * `iconEnd` is an icon after the label: the way on (Next).
  */
 @Composable
 fun DsButton(
@@ -83,23 +85,29 @@ fun DsButton(
     interactionSource: MutableInteractionSource? = null,
     hint: String? = null,
     iconOnly: Boolean = false,
+    touch: Boolean = false,
+    iconEnd: String? = null,
+    /** A figure after the words (what it frees: "Free space 1.2 GB"), mono 12 in --t2 as the web's wk-amt. */
+    amount: String? = null,
+    /** A ghost that is on (Kept, the open pane: the web's aria-pressed): the --bg3 fill and a --t1 label, no outline. */
+    on: Boolean = false,
 ) {
     val src = dsSource(interactionSource)
     val pressed by src.collectIsPressedAsState()
     val focused by src.collectIsFocusedAsState()
     val live = dsEnabled(enabled) && !busy
     val bare = iconOnly && icon != null
-    val side = if (small) DsDimens.HSm else DsDimens.HCtl
+    val side = if (touch) DsDimens.Touch else if (small) DsDimens.HSm else DsDimens.HCtl
     val down = pressed && live
     val fill = when (variant) {
         DsButtonVariant.Primary -> DsColors.T1
-        DsButtonVariant.Ghost -> Color.Transparent
-        DsButtonVariant.GhostDanger -> if (down) DsColors.Pressed else Color.Transparent
+        DsButtonVariant.Ghost -> if (on) DsColors.Selected else Color.Transparent
+        DsButtonVariant.GhostDanger -> if (down || on) DsColors.Pressed else Color.Transparent
         DsButtonVariant.Default, DsButtonVariant.Danger -> DsColors.Bg2
     }
     val fg = when (variant) {
         DsButtonVariant.Primary -> DsColors.Bg0
-        DsButtonVariant.Ghost -> DsColors.T2
+        DsButtonVariant.Ghost -> if (on) DsColors.T1 else DsColors.T2
         DsButtonVariant.Danger, DsButtonVariant.GhostDanger -> DsColors.DangerLabel
         DsButtonVariant.Default -> DsColors.T1
     }
@@ -123,7 +131,9 @@ fun DsButton(
         if (busy) DsSpinner(onPrimary = variant == DsButtonVariant.Primary)
         else if (icon != null) DsIcon(icon, size = DsDimens.BtnIcon, tint = fg)
         // A label never breaks: a row that cannot fit its buttons wraps the buttons, not their words.
-        if (!bare) Text(text, style = (if (small) DsType.LabelSm else DsType.Label).copy(color = fg), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+        if (!bare) Text(text, style = (if (touch) DsType.PhTitlePhone else if (small) DsType.LabelSm else DsType.Label).copy(color = fg), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+        if (!bare && !amount.isNullOrEmpty()) Text(amount, style = DsType.Meta.merge(DsType.Figures).copy(fontFamily = DsType.Mono, color = if (live) DsColors.T2 else fg), maxLines = 1, softWrap = false)
+        if (!bare && iconEnd != null) DsIcon(iconEnd, size = DsDimens.BtnIcon, tint = fg)
     }
 }
 

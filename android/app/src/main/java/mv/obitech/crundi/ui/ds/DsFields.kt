@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import mv.obitech.crundi.ui.theme.DsColors
@@ -63,6 +64,12 @@ import mv.obitech.crundi.ui.theme.DsType
  * --bad; say what is wrong in words beside it (`errorText` is what a screen
  * reader is told).
  */
+/**
+ * The height of a form's fields and selects where the form sets one: a wide dialog sets 32, so its fields and selects
+ * are one height (the web's ds-field--32 in .ds-dlg); elsewhere null: fields 40, selects as [dsFieldHeight].
+ */
+val LocalDsFormFieldH = androidx.compose.runtime.staticCompositionLocalOf<Dp?> { null }
+
 @Composable
 fun DsTextField(
     value: String,
@@ -99,7 +106,7 @@ fun DsTextField(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .heightIn(min = DsDimens.HField)
+                    .heightIn(min = LocalDsFormFieldH.current ?: DsDimens.HField)
                     .background(DsColors.Bg2, DsDimens.ShapeField)
                     .border(DsDimens.Hairline, if (isError) DsColors.Bad else DsColors.Line2, DsDimens.ShapeField)
                     // The hairline lies outside the padding, as on the web: 1 + 12 to the text.
@@ -334,12 +341,20 @@ fun DsSelectField(
     icon: String? = null,
     /** The icon's colour: --t3, or a role's (the start form's Factory crown). */
     iconTint: androidx.compose.ui.graphics.Color = DsColors.T3,
+    iconSize: Dp = DsDimens.IconRow,
+    /** The value with its own spans (a date with its time in mono); [value] is still what a screen reader hears. */
+    rich: AnnotatedString? = null,
+    /** As high as the field beside it (40 on a phone's bar). */
+    height: Dp? = null,
+    /** The icon and the chevron alone, where the bar has no room for the value: [label] says it. */
+    iconOnly: Boolean = false,
 ) {
     val src = dsSource(interactionSource)
     val focused by src.collectIsFocusedAsState()
     val pressed by src.collectIsPressedAsState()
     val able = dsEnabled(enabled)
-    val h = if (small) DsPlanningDimens.Field28 else DsPlanningDimens.Field32
+    // A form's one height: 40 on the phone beside its 40 fields, 32 in a wide dialog (UAT 7c, part 1 line 1).
+    val h = height ?: if (small) DsPlanningDimens.Field28 else LocalDsFormFieldH.current ?: dsFieldHeight()
     val style = DsType.Control.copy(fontSize = if (small) DsPlanningDimens.FieldText28 else DsPlanningDimens.FieldText32)
     Row(
         modifier
@@ -354,15 +369,15 @@ fun DsSelectField(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(DsDimens.FieldGap),
     ) {
-        if (icon != null) DsIcon(icon, size = DsDimens.IconRow, tint = iconTint)
-        Text(value.ifEmpty { placeholder }, style = style.copy(color = if (value.isEmpty()) DsColors.T3 else DsColors.T1), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        if (icon != null) DsIcon(icon, size = iconSize, tint = iconTint)
+        if (!iconOnly) Text(rich ?: AnnotatedString(value.ifEmpty { placeholder }), style = style.copy(color = if (value.isEmpty()) DsColors.T3 else DsColors.T1), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         if (note != null) DsFieldNote(note)
         DsIcon("chevron-down", size = DsPlanningDimens.FieldChev, tint = DsColors.T3)
     }
 }
 
 /**
- * A text area (the web's ds-area): radius 12, padding 12 (8 12 with `panel`, in a side panel), the text at 12.5 /
+ * A text area (the web's ds-area): radius 8 as the fields, padding 12 (8 12 with `panel`, in a side panel), the text at 12.5 /
  * 1.6, on --bg2 with a --line-2 hairline, growing with its text from `minLines` to `maxLines` and then scrolling.
  * The focus ring while it has focus.
  */

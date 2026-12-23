@@ -16,12 +16,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
@@ -329,7 +327,7 @@ private fun ActorCard(st: FactoryEditorState, a: FactoryDryRun.Actor, send: (Jso
 @Composable
 private fun Head(icon: String, text: String) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
-        DsIcon(icon, size = DsDimens.IconRow + 1.dp, tint = DsColors.T2)
+        DsIcon(icon, size = DsDimens.IconBtn, tint = DsColors.T2)
         Text(text, style = DsType.Label.copy(color = DsColors.T1))
     }
 }

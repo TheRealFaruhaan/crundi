@@ -311,4 +311,12 @@ class PanelsLogicTest {
         assertEquals("It could not be loaded", tabDotWord(w("a"), failed = true))
         assertEquals("approve" to WidgetTone.Warn, tabBadge(w("a").copy(needsGrant = true), failed = true))
     }
+
+    /** Spec 7c, 3.4: after Make global, how many of the project's files it still reads, as the web's toast says. */
+    @Test fun scopeWordsSayWhatItStillReads() {
+        assertEquals("Now global: shown in every project", scopeWords(true))
+        assertEquals("Now global: shown in every project. It still reads 1 file from this project", scopeWords(true, 1))
+        assertEquals("Now global: shown in every project. It still reads 3 files from this project", scopeWords(true, 3))
+        assertEquals("Back in this project only", scopeWords(false, 2))
+    }
 }

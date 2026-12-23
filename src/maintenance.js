@@ -199,6 +199,10 @@ const TASKS = [
     // next build is slower, and nothing else changes.
     description: 'Layers kept to make rebuilds fast. Removing them frees the most space; the next build is slower.',
     probe: () => dockerReclaimable('Build Cache'),
+    why: async () => {
+      const r = await run('docker', ['version', '--format', '{{.Client.Version}}'], 5000);
+      return r.ok || (r.stdout || '').trim() ? 'Docker is installed but does not answer' : '';
+    },
     exec: () => run('docker', ['builder', 'prune', '-f']),
   },
   {
@@ -292,6 +296,7 @@ const TASKS = [
     linuxOnly: true,
     elevated: true,
     probe: () => dirSize('/var/cache/apt/archives', true),
+    why: async () => (existsSync('/var/cache/apt/archives') ? 'Needs sudo without a password for the user Crundi runs as' : ''),
     exec: () => run('sudo', ['-n', 'apt-get', 'clean'], 120000),
   },
   {
@@ -322,8 +327,9 @@ function applicable(t) {
 
 /**
  * Every task with its current reclaimable size.
- * A task whose probe fails (docker absent, no sudo) comes back available:false
- * with a reason, rather than as a button that fails when pressed.
+ * A task that is not on this machine is left out. One that is but cannot run
+ * now (no password-less sudo, Docker stopped) comes back available:false with a
+ * reason, rather than as a button that fails when pressed.
  */
 export async function listTasks() {
   const out = [];
@@ -338,6 +344,9 @@ export async function listTasks() {
     if (t.details && bytes != null) {
       try { details = await t.details(); } catch { details = []; }
     }
+    // There but out of reach (no password-less sudo, Docker stopped): said, with why, instead of left out.
+    let reason = '';
+    if (bytes == null && t.why) { try { reason = await t.why(); } catch { reason = ''; } }
     out.push({
       id: t.id,
       label: t.label,
@@ -346,12 +355,13 @@ export async function listTasks() {
       danger: !!t.danger,
       details,
       available: bytes != null,
+      ...(reason ? { reason } : {}),
       bytes: bytes == null ? 0 : bytes,
       order: TASKS.indexOf(t),
     });
   }));
   out.sort((a, b) => a.order - b.order);
-  return out.filter((t) => t.available).map(({ order, ...rest }) => rest);
+  return out.filter((t) => t.available || t.reason).map(({ order, ...rest }) => rest);
 }
 
 /**

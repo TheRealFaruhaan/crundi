@@ -96,7 +96,7 @@ class KanbanScreens : ScreenshotTest() {
         DsSheetSurface(Modifier.fillMaxWidth(), title = "Move to") { KanbanMoveSheetRows(ctx(), t1) }
     }
     @Test @Config(qualifiers = "w390dp-h844dp") fun edit390() = over("kanban7a-edit-390") {
-        DsSheetSurface(Modifier.fillMaxWidth(), title = "Edit task", form = true) { KanbanTaskForm(board.statuses, t1.status, t1.title, t1.description, confirm = "Save", onCancel = {}) { _, _, _ -> } }
+        DsSheetSurface(Modifier.fillMaxWidth(), title = "Edit task", form = true, dialog = true) { KanbanTaskForm(board.statuses, t1.status, t1.title, t1.description, confirm = "Save", onCancel = {}) { _, _, _ -> } }
     }
     @Test @Config(qualifiers = "w390dp-h844dp") fun attachments390() = over("kanban7a-attachments-390") {
         DsSheetSurface(Modifier.fillMaxWidth(), title = "Attachments", form = true) { MediaThumbs(media.byTask["t1"].orEmpty(), {}) {} }
@@ -110,7 +110,7 @@ class KanbanScreens : ScreenshotTest() {
     @Test @Config(qualifiers = "w390dp-h844dp") fun failed390() = shoot("kanban7a-failed-390") { screen(b = Load.Failed("Could not reach dev.faruhaan.com.")) }
     @Test @Config(qualifiers = "w390dp-h844dp") fun noProject390() = shoot("kanban7a-noproject-390", services = FakeServices.default(FakeServices.shellData.copy(currentProject = null))) { KanbanRoute() }
     @Test @Config(qualifiers = "w390dp-h844dp") fun media390() = over("kanban7a-media-390") {
-        DsSheetSurface(Modifier.fillMaxWidth(), title = "Kanban media", form = true) { KanbanMediaBody(media.items, KanbanCallbacks()) {} }
+        DsSheetSurface(Modifier.fillMaxWidth(), title = "Kanban media", form = true, dialog = true) { KanbanMediaBody(media.items, KanbanCallbacks()) {} }
     }
     /** A folded column (kept on this device, as the web's): its head alone, the rest 8 under their hairline. */
     @Test @Config(qualifiers = "w390dp-h844dp") fun folded390() = shoot("kanban7a-board-folded-390") { screen(ui = KanbanUi(setOf("col:backlog", "col:todo"))) }

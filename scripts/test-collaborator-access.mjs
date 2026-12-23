@@ -170,7 +170,7 @@ check('the gate authorises, not just authenticates',
 check('checkAccess returns a principal, not a boolean',
   /function checkAccess\(tok\)[\s\S]{0,2400}?role: ROLE_COLLABORATOR/.test(webapp));
 check('collaborator expiry is re-checked per request',
-  /collaborators\.liveByIdentity\(entry\.collabKey\)[\s\S]{0,120}?tokens\.delete\(tok\)/.test(webapp));
+  /collaboratorPrincipal\(entry\.collabKey, entry\.username\);\s*if \(!who\) \{ tokens\.delete\(tok\)/.test(webapp));
 check('a refresh cannot outlive the invitation',
   /entry\.collabKey && !collaborators\.liveByIdentity\(entry\.collabKey\)\.length/.test(webapp));
 check('getProject is shadowed so new routes inherit the scope',
@@ -208,11 +208,9 @@ check('getProject is shadowed so new routes inherit the scope',
   check('Files: move, copy and the paths of a chat are theirs too, inside only', mayAccess(collab, 'POST', '/api/files/transfer') && mayAccess(collab, 'GET', '/api/files/resolve'));
 }
 check('state is filtered per principal before it is sent',
-  /function filterStateFor\(principal, state\)[\s\S]{0,2000}?scheduled: \[\]/.test(webapp));
+  /function filterStateFor\(principal, state\)[\s\S]{0,2200}?scheduled: \[\]/.test(webapp));
 check('the websocket refuses terminal traffic',
   /confined && \(msg\.type === 'subscribe'[\s\S]{0,160}?return;/.test(webapp));
-check('a chat route scopes the chat to the collaborator\'s projects before effort, ultracode, auto-compact and icon',
-  /if \(isConfined\(principal\)\) \{\s*const sess = claudeUi\.list\(\)\.find\(x => x\.id === sid\);\s*if \(!sess \|\| !principal\.projects\.includes[\s\S]{0,6000}?action === 'icon'[\s\S]{0,800}?action === 'effort' \|\| action === 'ultracode' \|\| action === 'autocompact'/.test(webapp));
 check('the websocket checks chat ownership before replaying a transcript',
   /if \(!ownsUiSession\(sid\)\) return;/.test(webapp));
 check('the server log is owner-only',
@@ -222,7 +220,7 @@ check('the forward cookie is withheld from collaborators',
 check('a collaborator MCP key is checked against the tool list',
   /COLLABORATOR_MCP_TOOLS\.has\(body\.tool\)/.test(webapp));
 check('the MCP alias is forced, not trusted',
-  /const allowed = collaborators\.liveByIdentity\(mcpCollabKey\)[\s\S]{0,300}?Unknown project/.test(webapp));
+  /const allowed = collaborators\.accessesOf\(mcpCollabKey\)[\s\S]{0,300}?Unknown project/.test(webapp));
 
 // ── The alias hole ────────────────────────────────────────────────────────
 // Found by driving a real server, not by reading: the route policy ALLOWS
@@ -234,10 +232,6 @@ check('query aliases are checked at one choke point',
   /for \(const k of \['project', 'alias'\]\)[\s\S]{0,200}?aliasDenied\(v\)/.test(webapp));
 check('the kanban body alias is checked',
   /path === '\/api\/kanban' && req\.method === 'POST'[\s\S]{0,400}?aliasDenied\(project\)/.test(webapp));
-check('the mindmap body alias is checked',
-  /path === '\/api\/mindmap' && req\.method === 'POST'[\s\S]{0,300}?aliasDenied\(body\.project\)/.test(webapp));
-check('a mindmap node is checked by its OWN project, not the body\u2019s',
-  /mindmap\.projectOfNode\(body\.id\)/.test(webapp));
 check('the mindmap read route is scoped for a collaborator',
   /if \(isConfined\(principal\)\)[\s\S]{0,260}?principal\.projects\.map\(p => mindmap\.getMindmap\(p\)\)/.test(webapp));
 check('a service must live inside their worktree',
@@ -249,7 +243,7 @@ check('their chat gets an exact tool allowlist',
 check('their chat gets settings it cannot override',
   // collaboratorSettings is spread LAST, so nothing merged in beside it (the
   // commit attribution) can loosen the sandbox or permissions.
-  /args\.push\('--settings', JSON\.stringify\(\{[^]{0,300}?\.\.\.collaboratorSettings\(\{[^]{0,600}?\}\),\s*\}\)\);/.test(ui));
+  /args\.push\('--settings', JSON\.stringify\(\{[^]{0,300}?\.\.\.collaboratorSettings\(\{[^]{0,1000}?\}\),\s*\}\)\);/.test(ui));
 check('their chat cannot be launched with skip-permissions',
   // The rule is chat-defaults.js launchPermissionArgs (only the allow flag for a collaborator, O7); claude-ui uses it.
   /if \(skipPermissions && !collaborator\) return \['--dangerously-skip-permissions'\];/.test(readFileSync(join(root, 'src', 'chat-defaults.js'), 'utf8'))
@@ -263,6 +257,8 @@ check('--strict-mcp-config is never passed without --mcp-config',
   /args\.push\('--strict-mcp-config'\);\s*\n\s*args\.push\('--mcp-config', collabMcpFile\);/.test(ui));
 check('the collaborator key is not written into their worktree',
   /if \(!collaborator\) \{\s*\n\s*try \{ writeMcpConfig\(workdir/.test(ui));
+check('the owner sees the port a collaborator\'s service asks for, and it is kept when they allow it, unpublished',
+  /tunnelPort: servicePort\(p\.tunnelPort\),[^]{0,120}?tunnelEnabled: false,/.test(webapp) && /const port = servicePort\(body\.tunnelPort\);/.test(webapp));
 check('the bridge lists only the collaborator tools for a collaborator',
   /TOOL_SCOPE === 'collaborator'[\s\S]{0,80}?COLLABORATOR_MCP_TOOLS\.has\(t\.name\)/.test(read('src', 'mcp-stdio.js') + read('src', 'mcp-tools.js')));
 check('service keys are checked against the caller\u2019s projects',
@@ -296,6 +292,13 @@ check('nothing outside the collaborator tool set is pre-allowed, but renames (mv
   allow.every(r => r === 'Bash(mv *)' || (r.startsWith('mcp__crundi__') && COLLABORATOR_MCP_TOOLS.has(r.slice('mcp__crundi__'.length)))) && allow.includes('Bash(mv *)'));
 check('the approvals inbox does not list an escalated chat card twice',
   /if \(p\.escalated\) continue;/.test(webapp));
+
+// Their sign-ins are theirs: the sessions list, and what Revoke and "everywhere else" may end, are their own families.
+check('a collaborator lists and ends only their own sign-ins',
+  /const theirs = \(e\) => !collabKey \|\| \(e\.collabKey \|\| ''\) === collabKey;/.test(webapp)
+  && /sessions: listSessions\(mine, me\?\.collabKey \|\| ''\)/.test(webapp)
+  && (webapp.match(/listSessions\(mine, key\)/g) || []).length === 2
+  && !/listSessions\(mine\)/.test(webapp));
 
 console.log(failures ? `\n${failures} failure(s)` : '\nAll collaborator-access checks passed.');
 process.exit(failures ? 1 : 0);

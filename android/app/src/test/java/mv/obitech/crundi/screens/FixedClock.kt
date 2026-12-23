@@ -20,11 +20,9 @@ import java.util.TimeZone
  *
  * What this cannot reach is code that asks Java itself for the time
  * (Calendar.getInstance(), Instant.now(), Date()): it still gets the wall
- * clock. Keep what such code is given at least a day before [NOW]: then it
- * is never "today" on any day a test runs, and what is drawn is the same (a
- * full date, never a bare time or "3 h ago"). The inbox's message stamps are
- * the one such place today (InboxScreens). A test that needs the time itself
- * (a wait loop) calls FixedClock.realMillis(); only RestingScreenshotTest
+ * clock. Code that draws a day or a time takes its now from outside instead
+ * (System.currentTimeMillis() as the default, as the inbox's stamp() does).
+ * A test that needs the time itself (a wait loop) calls FixedClock.realMillis(); only RestingScreenshotTest
  * may (FixedClockTest checks).
  *
  * The clock the app reads does move while a test draws, by a few seconds at

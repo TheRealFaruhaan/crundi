@@ -1,10 +1,8 @@
 package mv.obitech.crundi.api
 
-
 /**
- * (Words only, no theme: the design-system screens and the old ones read the same; ui/components re-exports them.)
  * The one way the app words a failure, in every area: what happened and what
- * to do about it, in the interface's voice. Use it for ErrorState, banners
+ * to do about it, in the interface's voice. Use it for failed pages, banners
  * and toasts ("Upload failed: " + errorText(e)). Never show e.message raw.
  */
 object ErrorWords {

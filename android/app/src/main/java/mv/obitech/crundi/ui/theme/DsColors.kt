@@ -4,9 +4,7 @@ import androidx.compose.ui.graphics.Color
 
 /**
  * The design system's colours (docs/design-system.md, Foundations), one for
- * one with the new CSS tokens in src/webapp-html.js. They sit beside
- * CrundiColors until phase 7: a screen that has been restyled reads these
- * inside DsTheme, every other screen keeps CrundiColors.
+ * one with the CSS tokens in src/design-system/ds.css. The app has no others.
  *
  * Never a raw colour in a screen or a component: if one is missing, it is
  * added here, so a design answer changes one line.
@@ -47,6 +45,19 @@ object DsColors {
     val CruListen = Color(0xFF38BDF8)  // --cru-listen
     val CruThink = Color(0xFFC084FC)   // --cru-think
     val CruSpeak = Color(0xFF10B981)   // --cru-speak
+
+    /** --cru-listen's deeper end: what the mic runs to while it listens, and the mark of a chat with no colour of its own. */
+    val CruListenDeep = Color(0xFF6366F1)
+
+    /** Opaque black: behind a picture or a video at full size, a QR code's squares, a mask's solid part. */
+    val Ink = Color.Black
+    /** Opaque white: a document's paper, a QR code's ground, what stands on a picture or on Cru's mic. */
+    val Paper = Color.White
+    /** Cru's floating window: rgba(0,0,0,.6), deeper than --shadow-float. */
+    val ShadowDeep = Color.Black.copy(alpha = .6f)
+    /** What an app icon with clear parts stands on in a notification: a dark ground for a light one, and the other way. */
+    val IconGroundDark = Color(0xFF15151C)
+    val IconGroundLight = Color(0xFFF4F4F7)
 
     // The series palette (phase 6, O2): --series-1 to --series-8, for charts and pie slices only, in this
     // fixed order, never cycled (a ninth folds into "Other" in --t3). Never on chrome, never for a status.

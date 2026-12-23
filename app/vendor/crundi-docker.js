@@ -1,227 +1,32 @@
 /**
- * crundi-docker.js — the Docker tab.
+ * crundi-docker.js — the Docker tab, on the design system (docs/design-system.md, Patterns, Docker;
+ * docs/build/redesign-7c.md, 3.7). Styles: src/design-system/docker.css (dk-).
  *
- * Containers (with a per-container overview, live logs, charts, a shell and
- * the raw inspect), Compose stacks, images, volumes, networks and the engine
- * itself. The machine-wide view of Docker, owner-only; the server side is
- * src/docker.js and the /api/docker/* routes.
+ * The bar: a segment Containers, Stacks, Images, Volumes, Networks, Forwards, System (a select under 700 of the tab's
+ * own width), the filter, the view's one primary and "…" (Refresh, the clean-ups). On the phone the bar names the tab.
+ * Containers (with a page each: Overview, Logs, Stats, Shell, Inspect), Compose stacks (a tree: a stack folds its
+ * containers), images, volumes, networks, Crundi's forwards matched to containers by port, and the engine itself.
+ * Pull and compose jobs write into a drawer at the foot that can be put away while they run.
  *
- * Lives outside webapp-html.js for the reason claude-chat.js and
- * crundi-notes.js do: that file is one template literal, where a stray
- * backslash or backtick in browser JS silently breaks the whole page. This is a
- * plain script served from /vendor/.
+ * The machine-wide view of Docker, owner-only; the server side is src/docker.js and the /api/docker/* routes.
+ * Plain script outside webapp-html.js, which is one template literal.
  *
- *   window.CrundiDocker.mount(el, opts) -> view   { show(), hide() }
+ * Nothing is drawn while idle: a poll (only while the tab is shown, and only for a list that changes by itself) writes
+ * only what differs from what is on the page; a same answer touches nothing. Stats are read only while Stats is on
+ * screen. Each row is built again only when what it shows changed, so folds, the scroll, the focus and typed words stay.
+ *
+ *   window.CrundiDocker.mount(el, opts) -> view { show(), hide(), refresh() -> Promise, back() -> bool, onMessage(msg), onReconnect() }
  *   window.CrundiDocker.handleMessage(msg)        docker-* socket messages
  *   window.CrundiDocker.onReconnect()             after the socket comes back
  *
- * opts: apiFetch(path, init), toast(msg, kind), send(obj) -> bool (the host's
- * socket), icon(name) -> svg, Terminal, FitAddon, termTheme, termFont.
+ * opts: apiFetch(path, init), toast(msg, kind), send(obj) -> bool (the host's socket), icon(name) -> svg (when the
+ * design system's set has no such icon), Terminal, FitAddon, termTheme, termFont, poll (false: no timed reads; the
+ * screen tests read by hand).
  */
 (function () {
   'use strict';
 
-  // ─── Styles ───
-  var STYLE_ID = 'dk-styles';
-  var CSS = [
-    '.dk-root{display:flex;flex-direction:column;height:100%;min-height:0;position:relative;color:var(--text-primary)}',
-    '.dk-nav{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--border);flex:none;flex-wrap:wrap}',
-    '.dk-seg{display:flex;gap:2px;padding:2px;background:var(--bg-tertiary);border:1px solid var(--border);border-radius:8px;overflow-x:auto;scrollbar-width:none;max-width:100%}',
-    '.dk-seg::-webkit-scrollbar{display:none}',
-    '.dk-seg button{display:inline-flex;align-items:center;gap:6px;border:none;background:none;color:var(--text-secondary);font-size:.78rem;padding:6px 11px;border-radius:6px;cursor:pointer;white-space:nowrap}',
-    '.dk-seg button:hover{color:var(--text-primary)}',
-    '.dk-seg button.on{background:var(--bg-hover);color:var(--text-primary);box-shadow:inset 0 0 0 1px var(--border)}',
-    '.dk-seg button .n{font-family:var(--mono);font-size:.68rem;color:var(--text-muted)}',
-    '.dk-seg .ic{width:14px;height:14px}',
-    '.dk-spacer{flex:1}',
-    '.dk-filter{min-width:120px;width:180px;padding:6px 9px;border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--bg-tertiary);color:var(--text-primary);font-size:.78rem}',
-    '.dk-filter:focus{outline:none;border-color:var(--accent)}',
-    '.dk-body{flex:1;min-height:0;overflow:auto;padding:14px}',
-    '.dk-quiet{color:var(--text-muted);font-size:.8rem;padding:4px 2px}',
-    '.dk-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;padding:48px 20px;color:var(--text-muted);font-size:.85rem;line-height:1.5}',
-    '.dk-empty .ic{width:40px;height:40px;opacity:.45}',
-    '.dk-empty b{color:var(--text-primary);font-weight:600;font-size:.95rem}',
-    '.dk-empty code{font-family:var(--mono);font-size:.76rem;background:var(--bg-tertiary);padding:2px 6px;border-radius:4px;color:var(--text-secondary)}',
-
-    // Buttons
-    '.dk-btn{display:inline-flex;align-items:center;gap:5px;cursor:pointer;padding:5px 10px;border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--bg-tertiary);color:var(--text-secondary);font-size:.76rem;white-space:nowrap;line-height:1.2}',
-    '.dk-btn:hover{border-color:var(--accent);color:var(--text-primary)}',
-    '.dk-btn .ic{width:13px;height:13px}',
-    '.dk-btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}',
-    '.dk-btn.primary:hover{background:var(--accent-hover)}',
-    '.dk-btn.danger:hover,.dk-btn.armed{border-color:var(--red);color:var(--red);background:var(--red-dim)}',
-    '.dk-btn[disabled]{opacity:.45;cursor:not-allowed;pointer-events:none}',
-    '.dk-btn.icon{padding:5px 7px}',
-    '.dk-btns{display:flex;gap:6px;flex-wrap:wrap;align-items:center}',
-
-    // Summary + bay plan
-    '.dk-summary{display:flex;align-items:center;gap:18px;flex-wrap:wrap;margin-bottom:10px}',
-    '.dk-stat{display:flex;flex-direction:column;gap:1px}',
-    '.dk-stat .v{font-family:var(--mono);font-size:1.05rem;font-variant-numeric:tabular-nums;color:var(--text-primary)}',
-    '.dk-stat .l{font-size:.64rem;text-transform:uppercase;letter-spacing:.07em;color:var(--text-muted)}',
-    '.dk-bay{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 14px;padding:10px;border:1px solid var(--border-subtle);border-radius:var(--radius-sm);background:var(--bg-secondary)}',
-    '.dk-bay i{width:14px;height:14px;border-radius:3px;cursor:pointer;display:block;background:var(--bg-hover);transition:transform .12s}',
-    '.dk-bay i:hover{transform:scale(1.25)}',
-
-    // State colours (dots, bay, chips)
-    '.dk-s-running{background:var(--green)!important}',
-    '.dk-s-paused{background:var(--yellow)!important}',
-    '.dk-s-restarting{background:var(--accent)!important}',
-    '.dk-s-unhealthy{background:var(--yellow)!important}',
-    '.dk-s-dead{background:var(--red)!important}',
-    '.dk-s-exited,.dk-s-created,.dk-s-removing{background:var(--text-muted)!important}',
-    '.dk-dot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--text-muted)}',
-    '.dk-dot.dk-s-running{box-shadow:0 0 0 3px var(--green-dim)}',
-    '.dk-dot.dk-s-unhealthy,.dk-dot.dk-s-paused{box-shadow:0 0 0 3px var(--yellow-dim)}',
-    '.dk-chip{display:inline-flex;align-items:center;gap:5px;font-size:.64rem;font-family:var(--mono);padding:1px 7px;border-radius:999px;background:var(--bg-tertiary);color:var(--text-secondary);white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}',
-    '.dk-chip.ok{background:var(--green-dim);color:var(--green)}',
-    '.dk-chip.warn{background:var(--yellow-dim);color:var(--yellow)}',
-    '.dk-chip.bad{background:var(--red-dim);color:var(--red)}',
-    '.dk-chip.link{cursor:pointer}',
-    '.dk-chip .ic{width:11px;height:11px}',
-    '.dk-chip.fwd{background:var(--accent-dim);color:var(--accent-hover,#818cf8)}',
-    '.dk-port{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:7px 0;border-bottom:1px solid var(--border-subtle);font-size:.78rem}',
-    '.dk-port:last-child{border-bottom:none}',
-    '.dk-port .k{color:var(--text-muted);min-width:90px}',
-    '.dk-port .v{font-family:var(--mono);flex:1 1 auto;min-width:0;overflow-wrap:anywhere}',
-    '.dk-port .acts{display:flex;gap:6px;flex-wrap:wrap;align-items:center}',
-    '.dk-fwdform{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:10px;margin:6px 0 4px;border-radius:var(--radius-sm);background:var(--bg-tertiary);border:1px solid var(--border)}',
-    '.dk-fwdform input[type=text],.dk-fwdform select{padding:6px 9px;border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--bg-primary);color:var(--text-primary);font-size:.78rem}',
-    '.dk-fwdform input[type=text]{flex:1;min-width:120px;font-family:var(--mono)}',
-    '.dk-fwdform label{display:inline-flex;align-items:center;gap:5px;font-size:.76rem;color:var(--text-secondary)}',
-    '.dk-help{font-size:.74rem;color:var(--text-muted);margin:0 2px 10px;line-height:1.5}',
-    '.dk-chip.link:hover{color:var(--text-primary)}',
-
-    // Lists
-    '.dk-list{display:flex;flex-direction:column;border:1px solid var(--border);border-radius:var(--radius);background:var(--bg-card);overflow:hidden}',
-    '.dk-row{display:grid;grid-template-columns:14px minmax(0,1.6fr) minmax(0,1fr) 64px 76px auto;align-items:center;gap:12px;padding:9px 12px;border-bottom:1px solid var(--border-subtle);cursor:pointer}',
-    '.dk-row:last-child{border-bottom:none}',
-    '.dk-row:hover{background:var(--bg-hover)}',
-    '.dk-row.plain{cursor:default;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) auto}',
-    '.dk-row.plain:hover{background:none}',
-    '.dk-main{min-width:0}',
-    '.dk-name{font-size:.84rem;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
-    '.dk-sub{font-size:.7rem;color:var(--text-muted);font-family:var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:2px}',
-    '.dk-mid{min-width:0;display:flex;flex-wrap:wrap;gap:4px;align-items:center}',
-    '.dk-num{font-family:var(--mono);font-size:.76rem;font-variant-numeric:tabular-nums;color:var(--text-secondary);text-align:right}',
-    '.dk-num small{display:block;font-size:.6rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:.06em}',
-    '.dk-group{font-size:.66rem;text-transform:uppercase;letter-spacing:.07em;color:var(--text-muted);margin:16px 2px 6px}',
-    '.dk-group:first-child{margin-top:0}',
-    '.dk-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}',
-    '.dk-toolbar .dk-filter{flex:1;max-width:340px}',
-
-    // Stacks
-    '.dk-stack{border:1px solid var(--border);border-radius:var(--radius);background:var(--bg-card);margin-bottom:12px;overflow:hidden}',
-    '.dk-stack-head{display:flex;align-items:flex-start;gap:12px;padding:12px 14px;flex-wrap:wrap;border-bottom:1px solid var(--border-subtle)}',
-    '.dk-stack-head .dk-main{flex:1;min-width:180px}',
-    '.dk-stack-name{font-size:.95rem;font-weight:600;display:flex;align-items:center;gap:8px;flex-wrap:wrap}',
-    '.dk-svc{display:grid;grid-template-columns:14px minmax(0,1fr) minmax(0,1fr) auto;gap:12px;align-items:center;padding:8px 14px;border-bottom:1px solid var(--border-subtle);cursor:pointer;font-size:.8rem}',
-    '.dk-svc:last-child{border-bottom:none}',
-    '.dk-svc:hover{background:var(--bg-hover)}',
-
-    // Detail
-    '.dk-detail{display:flex;flex-direction:column;height:100%;min-height:0}',
-    '.dk-dhead{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--border);flex:none;flex-wrap:wrap}',
-    '.dk-dtitle{flex:1;min-width:140px}',
-    '.dk-dtitle .dk-name{font-size:1rem;font-weight:600;display:flex;align-items:center;gap:8px}',
-    '.dk-prompt{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 14px;background:var(--bg-secondary);border-bottom:1px solid var(--border);font-size:.8rem;flex:none}',
-    '.dk-prompt input[type=text]{flex:1;min-width:160px;padding:6px 9px;border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--bg-tertiary);color:var(--text-primary);font-size:.8rem;font-family:var(--mono)}',
-    '.dk-prompt label{display:inline-flex;align-items:center;gap:5px;color:var(--text-secondary)}',
-    '.dk-dtabs{display:flex;gap:2px;padding:0 10px;border-bottom:1px solid var(--border);flex:none;overflow-x:auto;scrollbar-width:none}',
-    '.dk-dtabs button{border:none;background:none;color:var(--text-secondary);font-size:.8rem;padding:9px 12px;cursor:pointer;border-bottom:2px solid transparent;white-space:nowrap}',
-    '.dk-dtabs button.on{color:var(--text-primary);border-bottom-color:var(--accent)}',
-    '.dk-pane{flex:1;min-height:0;display:none;flex-direction:column}',
-    '.dk-pane.on{display:flex}',
-    '.dk-pane.scroll{overflow:auto;padding:14px}',
-
-    // Overview
-    '.dk-sec{border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg-secondary);padding:12px 14px;margin-bottom:12px}',
-    '.dk-sec h5{margin:0 0 8px;font-size:.66rem;text-transform:uppercase;letter-spacing:.07em;color:var(--text-muted);font-weight:600}',
-    '.dk-kv{display:grid;grid-template-columns:minmax(90px,160px) minmax(0,1fr);gap:5px 14px;font-size:.78rem}',
-    '.dk-kv .k{color:var(--text-muted)}',
-    '.dk-kv .v{font-family:var(--mono);color:var(--text-primary);word-break:break-all;user-select:text;-webkit-user-select:text}',
-    '.dk-kv .v.hid{color:var(--text-muted);font-family:inherit;font-style:italic}',
-    '.dk-note{font-size:.72rem;color:var(--text-muted);margin-top:8px}',
-    '.dk-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}',
-    '.dk-cols .dk-sec{margin-bottom:0}',
-    '.dk-sec details summary{cursor:pointer;font-size:.78rem;color:var(--text-secondary)}',
-
-    // Logs
-    '.dk-logbar{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--border-subtle);flex:none;flex-wrap:wrap;font-size:.76rem}',
-    '.dk-logbar label{display:inline-flex;align-items:center;gap:5px;color:var(--text-secondary);cursor:pointer}',
-    '.dk-logs{flex:1;min-height:0;overflow:auto;background:var(--bg-primary);padding:8px 12px;font-family:var(--mono);font-size:.74rem;line-height:1.55;color:var(--text-secondary);user-select:text;-webkit-user-select:text}',
-    '.dk-logs.wrap .ln{white-space:pre-wrap;word-break:break-word}',
-    '.dk-logs .ln{white-space:pre}',
-    '.dk-logs .ln.err{color:#fca5a5}',
-    '.dk-logs .ts{color:var(--text-muted);margin-right:8px}',
-    '.dk-logs.nots .ts{display:none}',
-    '.dk-logs mark{background:var(--accent-dim);color:var(--text-primary);border-radius:2px}',
-    '.dk-logs .sys{color:var(--text-muted);font-style:italic}',
-    '.dk-a-b{font-weight:700}.dk-a-d{opacity:.65}',
-    '.dk-a-30{color:#5a5a78}.dk-a-31{color:#f87171}.dk-a-32{color:#34d399}.dk-a-33{color:#fbbf24}.dk-a-34{color:#818cf8}.dk-a-35{color:#c084fc}.dk-a-36{color:#22d3ee}.dk-a-37{color:#e8e8f0}',
-
-    // Stats
-    '.dk-charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}',
-    '.dk-chart{border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg-secondary);padding:12px 14px}',
-    '.dk-chart .h{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:8px}',
-    '.dk-chart .t{font-size:.66rem;text-transform:uppercase;letter-spacing:.07em;color:var(--text-muted)}',
-    '.dk-chart .v{font-family:var(--mono);font-size:.95rem;font-variant-numeric:tabular-nums}',
-    '.dk-chart .v small{font-size:.7rem;color:var(--text-muted);margin-left:4px}',
-    '.dk-chart svg{width:100%;height:84px;display:block}',
-    '.dk-chart .leg{display:flex;gap:12px;font-size:.68rem;color:var(--text-muted);margin-top:6px;font-family:var(--mono)}',
-    '.dk-chart .leg i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:4px;vertical-align:-1px}',
-
-    // Shell + inspect
-    '.dk-shell{flex:1;min-height:0;background:#0a0a0f;padding:6px 0 0 8px;position:relative}',
-    '.dk-shell .xterm{height:100%}',
-    '.dk-shellbar{display:flex;align-items:center;gap:8px;padding:8px 12px;font-size:.76rem;color:var(--text-secondary);border-bottom:1px solid var(--border-subtle);flex:none}',
-    '.dk-pre{flex:1;min-height:0;overflow:auto;margin:0;background:var(--bg-primary);padding:12px 14px;font-family:var(--mono);font-size:.72rem;line-height:1.5;color:var(--text-secondary);white-space:pre;user-select:text;-webkit-user-select:text}',
-
-    // System
-    '.dk-disk{width:100%;border-collapse:collapse;font-size:.8rem}',
-    '.dk-disk th{text-align:left;font-size:.64rem;text-transform:uppercase;letter-spacing:.07em;color:var(--text-muted);font-weight:600;padding:6px 8px;border-bottom:1px solid var(--border)}',
-    '.dk-disk td{padding:9px 8px;border-bottom:1px solid var(--border-subtle);font-variant-numeric:tabular-nums}',
-    '.dk-disk tr:last-child td{border-bottom:none}',
-    '.dk-disk td.n{font-family:var(--mono);text-align:right}',
-    '.dk-disk th.n{text-align:right}',
-    '.dk-warn{font-size:.74rem;color:var(--yellow);margin:4px 0;font-family:var(--mono)}',
-
-    // Job drawer
-    '.dk-job{position:absolute;left:12px;right:12px;bottom:12px;max-height:46%;display:flex;flex-direction:column;background:var(--bg-secondary);border:1px solid var(--border);border-radius:var(--radius);box-shadow:0 12px 40px rgba(0,0,0,.45);z-index:20}',
-    '.dk-job .h{display:flex;align-items:center;gap:10px;padding:9px 12px;border-bottom:1px solid var(--border-subtle);font-size:.8rem}',
-    '.dk-job .h b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}',
-    '.dk-job pre{flex:1;min-height:60px;overflow:auto;margin:0;padding:10px 12px;font-family:var(--mono);font-size:.72rem;line-height:1.5;color:var(--text-secondary);white-space:pre-wrap;word-break:break-word}',
-    '.dk-spin{width:12px;height:12px;border:2px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:dk-spin .8s linear infinite;flex:none}',
-    '@keyframes dk-spin{to{transform:rotate(360deg)}}',
-
-    '@media (max-width:768px){',
-    '  .dk-nav{padding:8px 10px}',
-    '  .dk-filter{flex:1;width:auto}',
-    '  .dk-nav.in-detail [data-a="refresh"],.dk-nav.in-detail .dk-spacer{display:none}',
-    '  .dk-body{padding:10px}',
-    '  .dk-row{grid-template-columns:14px minmax(0,1fr) auto;gap:10px}',
-    '  .dk-row .dk-mid,.dk-row .dk-num.mem{display:none}',
-    '  .dk-row .dk-acts{display:none}',
-    '  .dk-row.plain{grid-template-columns:minmax(0,1fr) auto}',
-    '  .dk-row.fwdrow .dk-mid{display:flex;grid-column:1/-1;order:3}',
-    '  .dk-port .acts{flex-basis:100%}',
-    '  .dk-svc{grid-template-columns:14px minmax(0,1fr) auto}',
-    '  .dk-svc .dk-sub.img{display:none}',
-    '  .dk-kv{grid-template-columns:minmax(0,1fr)}',
-    '  .dk-kv .k{margin-top:6px}',
-    '  .dk-job{left:6px;right:6px;bottom:6px;max-height:60%}',
-    '  .dk-disk .hide-m{display:none}',
-    '}',
-    '@media (prefers-reduced-motion:reduce){.dk-spin{animation:none}.dk-bay i{transition:none}}',
-  ].join('\n');
-
-  function injectStyles() {
-    if (document.getElementById(STYLE_ID)) return;
-    var s = document.createElement('style');
-    s.id = STYLE_ID;
-    s.textContent = CSS;
-    document.head.appendChild(s);
-  }
+  var SVG_NS = 'http://www.w3.org/2000/svg';
 
   // ─── Small helpers ───
 
@@ -230,25 +35,87 @@
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
   }
+  function mk(tag, cls, parent) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (parent) parent.appendChild(n);
+    return n;
+  }
+  /** Text, written only when it differs. */
+  function txt(n, s) { s = String(s == null ? '' : s); if (n.__t !== s) { n.__t = s; n.textContent = s; } }
+  function attr(n, k, v) {
+    if (v === null || v === undefined || v === false) { if (n.hasAttribute(k)) n.removeAttribute(k); return; }
+    v = String(v);
+    if (n.getAttribute(k) !== v) n.setAttribute(k, v);
+  }
+  function hide(n, on) { if (n.hidden !== !!on) n.hidden = !!on; }
+  function cls(n, c, on) { if (n.classList.contains(c) !== !!on) n.classList.toggle(c, !!on); }
+  /** A slot's content, made again only when its signature changed. */
+  function swap(slot, sig, make) {
+    if (slot.__sig === sig) return false;
+    slot.__sig = sig;
+    while (slot.firstChild) slot.removeChild(slot.firstChild);
+    var e = make && make();
+    if (e) [].concat(e).forEach(function (x) { if (x) slot.appendChild(x); });
+    return true;
+  }
+  /**
+   * A list of keyed children: a child is made again only when its signature changed, and moved only when the order did.
+   * items: [{ key, sig, make() -> Element }].
+   */
+  function keyed(host, items) {
+    var k = host.__dk || (host.__dk = { els: {}, sig: {}, order: [] });
+    var seen = {}, order = [];
+    items.forEach(function (it) {
+      var key = String(it.key);
+      seen[key] = true;
+      order.push(key);
+      if (k.sig[key] === it.sig && k.els[key]) return;
+      var fresh = it.make(), old = k.els[key];
+      if (old && old.parentNode === host) {
+        var focusAt = old.contains(document.activeElement) ? (document.activeElement.getAttribute('data-k') || '') : null;
+        host.replaceChild(fresh, old);
+        if (focusAt !== null) { var f = focusAt ? fresh.querySelector('[data-k="' + focusAt + '"]') : null; (f || fresh.querySelector('button, a, [tabindex]') || fresh).focus({ preventScroll: true }); }
+      }
+      k.els[key] = fresh;
+      k.sig[key] = it.sig;
+    });
+    Object.keys(k.els).forEach(function (key) {
+      if (seen[key]) return;
+      if (k.els[key].parentNode === host) host.removeChild(k.els[key]);
+      delete k.els[key]; delete k.sig[key];
+    });
+    var same = order.length === k.order.length && order.every(function (key, i) { return k.order[i] === key && k.els[key].parentNode === host; })
+      && host.childNodes.length === order.length;
+    if (!same) {
+      // Only what is out of place moves.
+      var at = host.firstChild;
+      order.forEach(function (key) {
+        var n = k.els[key];
+        if (n === at) { at = at.nextSibling; return; }
+        host.insertBefore(n, at);
+      });
+      while (at) { var nx = at.nextSibling; host.removeChild(at); at = nx; }
+    }
+    k.order = order;
+  }
 
   function bytes(n) {
     if (n == null || !isFinite(n)) return '—';
     if (n < 1024) return Math.round(n) + ' B';
-    var u = ['KB', 'MB', 'GB', 'TB'];
-    var v = n / 1024, i = 0;
+    var u = ['KB', 'MB', 'GB', 'TB'], v = n / 1024, i = 0;
     while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
-    return (v >= 100 ? Math.round(v) : v.toFixed(1)) + ' ' + u[i];
+    return (v >= 100 ? Math.round(v) : (Math.round(v * 10) / 10).toFixed(1).replace(/\.0$/, '')) + ' ' + u[i];
   }
-
   function pct(n) {
     if (n == null || !isFinite(n)) return '—';
     return (n >= 100 ? Math.round(n) : n.toFixed(1)) + '%';
   }
-
-  /** "3 days ago" from a unix-seconds number or an ISO string. */
+  function plural(n, one, many) { return n + ' ' + (n === 1 ? one : (many || one + 's')); }
+  /** "12 min ago", "5 h ago", "3 days ago" (Android's words) from a unix-seconds number or an ISO string. */
   function ago(t) {
     var ms = typeof t === 'number' ? t * 1000 : Date.parse(t);
-    if (!ms || ms < 0 || isNaN(ms)) return '—';
+    if (!ms || ms < 0 || isNaN(ms)) return '';
     var s = Math.max(0, Math.floor((Date.now() - ms) / 1000));
     if (s < 60) return 'just now';
     var m = Math.floor(s / 60); if (m < 60) return m + ' min ago';
@@ -257,48 +124,53 @@
     var mo = Math.floor(d / 30); if (mo < 24) return mo + ' months ago';
     return Math.floor(d / 365) + ' years ago';
   }
-
+  var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  /** "24 Oct, 14:05 (3 days ago)", the year only when it is not this one ("24 Oct 2025, 14:05"), as every date in Crundi. */
   function when(iso) {
     var ms = Date.parse(iso);
-    if (!ms || ms < 86400000) return '—';
-    return new Date(ms).toLocaleString() + ' (' + ago(iso) + ')';
+    if (!ms || ms < 86400000) return '';
+    var d = new Date(ms), two = function (x) { return (x < 10 ? '0' : '') + x; }, yr = d.getFullYear() !== new Date().getFullYear() ? ' ' + d.getFullYear() : '';
+    return d.getDate() + ' ' + MONTHS[d.getMonth()] + yr + ', ' + two(d.getHours()) + ':' + two(d.getMinutes()) + ' (' + ago(iso) + ')';
   }
-
   function stateKey(c) {
     if (c.health === 'unhealthy' && c.state === 'running') return 'unhealthy';
     return c.state || 'exited';
   }
-
+  /** The dot of a container's state: it never stands alone, the status is always in words beside it. */
+  function dotOf(c) {
+    var k = stateKey(c);
+    return k === 'running' ? 'ok' : k === 'paused' || k === 'restarting' || k === 'unhealthy' ? 'warn' : k === 'dead' ? 'bad' : 'idle';
+  }
   function portText(p) {
     if (!p.public) return p.private + '/' + p.type;
     var ip = p.ip && p.ip !== '0.0.0.0' && p.ip !== '::' ? p.ip + ':' : '';
     return ip + p.public + '→' + p.private + (p.type !== 'tcp' ? '/' + p.type : '');
   }
-
   function matches(filter, parts) {
     if (!filter) return true;
     var hay = parts.join(' ').toLowerCase();
     return filter.toLowerCase().split(/\s+/).every(function (w) { return !w || hay.indexOf(w) >= 0; });
   }
+  function slug(text) {
+    return String(text || '').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32).replace(/-+$/, '') || 'app';
+  }
 
-  // ANSI SGR colours (the common ones) to spans; everything else is dropped.
+  // ANSI SGR colours (the common ones) to spans of the palette's tones; everything else is dropped.
   var ESC = String.fromCharCode(27);
   var ANSI_RE = new RegExp(ESC + '\\[([0-9;?]*)([A-Za-z])', 'g');
   function ansiHtml(text, highlight) {
-    var out = '', open = 0, last = 0, m, cls = [];
+    var out = '', open = 0, last = 0, m, cl = [];
     ANSI_RE.lastIndex = 0;
     function piece(s) {
-      var h = esc(s);
-      if (highlight) {
-        var lower = s.toLowerCase(), hl = highlight.toLowerCase(), at = 0, built = '', idx;
-        while ((idx = lower.indexOf(hl, at)) >= 0) {
-          built += esc(s.slice(at, idx)) + '<mark>' + esc(s.slice(idx, idx + hl.length)) + '</mark>';
-          at = idx + hl.length;
-        }
-        h = built + esc(s.slice(at));
+      if (!highlight) return esc(s);
+      var lower = s.toLowerCase(), hl = highlight.toLowerCase(), at = 0, built = '', idx;
+      while ((idx = lower.indexOf(hl, at)) >= 0) {
+        built += esc(s.slice(at, idx)) + '<mark class="dk-mark">' + esc(s.slice(idx, idx + hl.length)) + '</mark>';
+        at = idx + hl.length;
       }
-      return h;
+      return built + esc(s.slice(at));
     }
+    var colour = function (x) { return !/^dk-a-\d/.test(x); };
     while ((m = ANSI_RE.exec(text))) {
       out += piece(text.slice(last, m.index));
       last = ANSI_RE.lastIndex;
@@ -306,521 +178,1279 @@
       var codes = (m[1] || '0').split(';');
       for (var i = 0; i < codes.length; i++) {
         var c = parseInt(codes[i] || '0', 10);
-        if (c === 0) cls = [];
-        else if (c === 1) cls.push('dk-a-b');
-        else if (c === 2) cls.push('dk-a-d');
-        else if (c === 39) cls = cls.filter(function (x) { return !/^dk-a-\d/.test(x); });
-        else if (c >= 30 && c <= 37) { cls = cls.filter(function (x) { return !/^dk-a-\d/.test(x); }); cls.push('dk-a-' + c); }
-        else if (c >= 90 && c <= 97) { cls = cls.filter(function (x) { return !/^dk-a-\d/.test(x); }); cls.push('dk-a-' + (c - 60)); }
+        if (c === 0) cl = [];
+        else if (c === 1) cl.push('dk-a-b');
+        else if (c === 2) cl.push('dk-a-d');
+        else if (c === 39) cl = cl.filter(colour);
+        else if (c >= 30 && c <= 37) { cl = cl.filter(colour); cl.push('dk-a-' + c); }
+        else if (c >= 90 && c <= 97) { cl = cl.filter(colour); cl.push('dk-a-' + (c - 60)); }
       }
       while (open) { out += '</span>'; open--; }
-      if (cls.length) { out += '<span class="' + cls.join(' ') + '">'; open++; }
+      if (cl.length) { out += '<span class="' + cl.join(' ') + '">'; open++; }
     }
     out += piece(text.slice(last));
     while (open) { out += '</span>'; open--; }
     return out;
   }
-  function stripAnsi(s) { ANSI_RE.lastIndex = 0; return s.replace(ANSI_RE, ''); }
+  function stripAnsi(s) { ANSI_RE.lastIndex = 0; return String(s).replace(ANSI_RE, ''); }
 
-  // ─── Charts ───
-
-  /** A small area chart. series: [{ values, color }]. Values share one scale. */
-  function chartSvg(series, maxHint) {
-    var W = 300, H = 84, n = 90;
-    var max = maxHint || 0;
-    series.forEach(function (s) { s.values.forEach(function (v) { if (v != null && v > max) max = v; }); });
+  /** A sparkline's path over a 300 by 60 box: the newest value at the right edge. */
+  var SW = 300, SH = 60, SN = 90;
+  function sparkPath(values, max) {
+    var vals = values.slice(-SN);
+    if (vals.length < 2) return '';
     if (!max) max = 1;
-    var parts = '';
-    // A faint mid line gives the eye a scale without numbers on the axis.
-    parts += '<line x1="0" y1="' + H / 2 + '" x2="' + W + '" y2="' + H / 2 + '" stroke="var(--border-subtle)" stroke-dasharray="3 4"/>';
-    series.forEach(function (s) {
-      var vals = s.values.slice(-n);
-      if (vals.length < 2) return;
-      var step = W / (n - 1), x0 = W - (vals.length - 1) * step;
-      var pts = vals.map(function (v, i) {
-        var y = H - 2 - ((v || 0) / max) * (H - 6);
-        return (x0 + i * step).toFixed(1) + ',' + y.toFixed(1);
-      });
-      parts += '<path d="M' + pts[0] + ' L' + pts.slice(1).join(' L') + ' L' + W + ',' + H + ' L' + x0.toFixed(1) + ',' + H + ' Z" fill="' + s.color + '" opacity="0.13"/>';
-      parts += '<path d="M' + pts[0] + ' L' + pts.slice(1).join(' L') + '" fill="none" stroke="' + s.color + '" stroke-width="1.6" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>';
-    });
-    return '<svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" aria-hidden="true">' + parts + '</svg>';
+    var step = SW / (SN - 1), x0 = SW - (vals.length - 1) * step;
+    return 'M' + vals.map(function (v, i) {
+      var y = SH - 2 - (Math.min(max, v || 0) / max) * (SH - 6);
+      return (x0 + i * step).toFixed(1) + ',' + y.toFixed(1);
+    }).join(' L');
   }
 
-  // ─── The view ───
+  // ─── The views ───
 
   var VIEWS = [
-    { key: 'containers', label: 'Containers', icon: 'docker' },
-    { key: 'stacks', label: 'Stacks', icon: 'layers' },
-    { key: 'images', label: 'Images', icon: 'archive' },
-    { key: 'volumes', label: 'Volumes', icon: 'hard-drive' },
-    { key: 'networks', label: 'Networks', icon: 'network' },
-    { key: 'forwards', label: 'Forwards', icon: 'globe' },
-    { key: 'system', label: 'System', icon: 'server' },
+    { key: 'containers', label: 'Containers', path: '/api/docker/containers?stats=1', field: 'containers', what: 'the list of containers' },
+    { key: 'stacks', label: 'Stacks', path: '/api/docker/stacks', field: 'stacks', what: 'Compose stacks' },
+    { key: 'images', label: 'Images', path: '/api/docker/images', field: 'images', what: 'images' },
+    { key: 'volumes', label: 'Volumes', path: '/api/docker/volumes', field: 'volumes', what: 'volumes' },
+    { key: 'networks', label: 'Networks', path: '/api/docker/networks', field: 'networks', what: 'networks' },
+    { key: 'forwards', label: 'Forwards', path: '/api/docker/forwards', field: 'forwards', what: 'forwards in the Docker tab' },
+    { key: 'system', label: 'System', path: '/api/docker/system', field: 'engine', what: 'the engine’s details' },
   ];
+  var VIEW = {}; VIEWS.forEach(function (v) { VIEW[v.key] = v; });
+  // How often a list that changes by itself is read again while it is shown; the others only when asked.
+  var POLL = { containers: 3000, stacks: 5000, forwards: 10000, detail: 4000, stats: 2000 };
+  var TABS = [['overview', 'Overview'], ['logs', 'Logs'], ['stats', 'Stats'], ['shell', 'Shell'], ['inspect', 'Inspect']];
+  var MAX_LINES = 5000;
+
+  var PRUNES = {
+    containers: { label: 'Remove stopped containers…', title: 'Remove every stopped container?', body: 'Their writable layers go; running ones are kept. A stopped container may be one someone means to start again.', confirm: 'Remove' },
+    images: { label: 'Clean untagged images…', title: 'Remove untagged images?', body: 'Images with no tag (left behind by builds and pulls) are removed.', confirm: 'Remove' },
+    'images-all': { label: 'Clean unused images…', title: 'Remove every unused image?', body: 'Every image no container uses is removed, tagged or not. It is pulled or built again when it is next needed.', confirm: 'Remove' },
+    volumes: { label: 'Clean unused volumes…', title: 'Delete every unused volume and its data?', body: 'Data in volumes no container uses is deleted for good, named volumes too.', confirm: 'Delete' },
+    networks: { label: 'Clean unused networks…', title: 'Remove unused networks?', body: 'Networks no container is on are removed. Docker’s own stay.', confirm: 'Remove' },
+    build: { label: 'Clear the build cache…', title: 'Clear the whole build cache?', body: 'It is made again by the next build, which is slower for it.', confirm: 'Clear' },
+  };
+
+  // The forwards' groups, by what is behind each: one list for Docker, Info and Android (crundi-forward-form.js).
+  function fwdGroups() { return (window.CrundiForwardForm && window.CrundiForwardForm.GROUPS) || []; }
 
   var active = null;   // the one mounted view, for socket messages
   var refSeq = 0;
 
   function mount(el, opts) {
-    injectStyles();
-    var api = opts.apiFetch;
-    var toast = opts.toast || function () {};
-    var icon = opts.icon || function () { return ''; };
+    opts = opts || {};
+    var D = window.CrundiDS;
     var send = opts.send || function () { return false; };
+    var pollOn = opts.poll !== false && opts.poll !== 0;
+    function toast(msg, kind) {
+      if (opts.toast) opts.toast(msg, kind);
+      else if (window.CrundiToast) window.CrundiToast.show(msg, kind);
+    }
+    function ic(name) { return (D && D.ic && D.ic(name)) || (opts.icon ? opts.icon(name) : ''); }
+    function ib(name, label, onClick, extra, parent) {
+      var b = mk('button', 'ds-ib' + (extra ? ' ' + extra : ''), parent);
+      b.type = 'button';
+      b.setAttribute('title', label);
+      b.setAttribute('aria-label', label);
+      b.innerHTML = ic(name);
+      if (onClick) b.addEventListener('click', onClick);
+      return b;
+    }
+    function btn(label, icon, onClick, extra, parent) {
+      var b = mk('button', 'ds-btn ds-btn--sm' + (extra ? ' ' + extra : ''), parent);
+      b.type = 'button';
+      b.innerHTML = (icon ? ic(icon) : '') + '<span class="ds-spin" aria-hidden="true"></span>';
+      mk('span', '', b).textContent = label;
+      if (onClick) b.addEventListener('click', function (e) {
+        if (b.getAttribute('aria-busy') === 'true') return;
+        var p = onClick(e);
+        if (p && typeof p.then === 'function') { b.setAttribute('aria-busy', 'true'); var done = function () { b.removeAttribute('aria-busy'); }; p.then(done, done); }
+      });
+      return b;
+    }
+    function wide() { return (root.clientWidth || window.innerWidth) >= 760; }
 
     var st = {
-      visible: false,
-      status: null,
-      view: 'containers',
-      filter: {},
-      data: {},
-      detail: null,      // { id, name, tab, ... }
-      // Crundi's forwards, matched to containers by port (see loadForwards).
-      fwd: { list: null, byPort: {}, at: 0, options: null },
-      job: null,         // { id, title, text, next, done, code }
-      timer: null,
+      visible: false, status: null, gated: false,
+      view: 'containers', filter: {}, scroll: {},
+      data: {}, sig: {}, err: {}, unsup: {}, loaded: {},
+      disk: null, diskErr: '', diskUnsup: false,
+      fwd: { list: null, byPort: {}, at: 0, options: null, sig: '' },
+      projects: null,
+      detail: null, job: null, timer: 0, folds: {},
     };
 
-    el.innerHTML = '<div class="dk-root">'
-      + '<div class="dk-nav"><div class="dk-seg" data-r="seg"></div><div class="dk-spacer"></div>'
-      + '<input class="dk-filter" data-r="filter" type="search" placeholder="Filter" autocomplete="off" spellcheck="false">'
-      + '<button class="dk-btn icon" data-a="refresh" title="Refresh">' + icon('refresh') + '</button></div>'
-      + '<div class="dk-body" data-r="body"></div>'
-      + '<div data-r="job"></div>'
-      + '</div>';
-    var root = el.firstChild;
-    var R = function (k) { return root.querySelector('[data-r="' + k + '"]'); };
-    var nav = root.querySelector('.dk-nav');
-    var body = R('body');
-    var filterEl = R('filter');
+    // ── The frame ──
+    el.innerHTML = '';
+    var root = mk('div', 'ds ds-view dk-tab', el);
+    var R = {};
+    R.bar = mk('div', 'ds-bar dk-bar', root);
+    mk('span', 'ds-bar__t', R.bar).textContent = 'Docker';
+    R.seg = mk('div', 'ds-seg dk-seg', R.bar);
+    R.seg.setAttribute('role', 'radiogroup');
+    R.seg.setAttribute('aria-label', 'Docker');
+    if (D.roving) D.roving(R.seg); else R.seg.setAttribute('data-ds-roving', '');
+    R.segItems = {};
+    VIEWS.forEach(function (v) {
+      var b = mk('button', 'ds-seg__item', R.seg);
+      b.type = 'button';
+      b.setAttribute('role', 'radio');
+      b.setAttribute('data-v', v.key);
+      b.setAttribute('aria-checked', v.key === st.view ? 'true' : 'false');
+      mk('span', '', b).textContent = v.label;
+      var n = mk('span', 'ds-seg__n', b);
+      n.hidden = true;
+      b.addEventListener('click', function () { setView(v.key); });
+      R.segItems[v.key] = { b: b, n: n };
+    });
+    R.sel = D.select({ options: VIEWS.map(function (v) { return [v.key, v.label]; }), value: st.view, label: 'View', size: 28, cls: 'dk-sel' });
+    R.bar.appendChild(R.sel);
+    R.sel.addEventListener('change', function () { setView(R.sel.value); });
+    mk('span', 'ds-bar__sp', R.bar);
+    R.meta = mk('span', 'ds-bar__meta dk-meta', R.bar);
+    R.meta.hidden = true;
+    R.search = D.search({ placeholder: 'Filter', onInput: function (v) { st.filter[st.view] = v; draw(st.view); } });
+    R.bar.appendChild(R.search);
+    R.refresh = ib('refresh', 'Refresh', function () { manualRefresh(); }, '', R.bar);
+    R.primary = mk('span', 'dk-primary', R.bar);
+    R.more = ib('more', 'More', function () { barMenu(); }, '', R.bar);
+    R.more.setAttribute('aria-haspopup', 'menu');
 
+    R.page = mk('div', 'ds-page dk-page', root);
+    R.col = mk('div', 'ds-page__col dk-col', R.page);
+    R.gate = mk('div', 'dk-gate', R.col);
+    R.notice = mk('div', 'dk-notice', R.col);
+    R.sec = {};
+    VIEWS.forEach(function (v) {
+      var s = mk('section', 'dk-v', R.col);
+      s.setAttribute('data-v', v.key);
+      s.hidden = v.key !== st.view;
+      var o = { el: s, sum: mk('p', 'dk-sum', s), body: mk('div', 'dk-list', s), slot: mk('div', 'dk-slot', s) };
+      o.sum.hidden = true;
+      R.sec[v.key] = o;
+    });
+
+    // The container's page.
+    R.detail = mk('div', 'dk-detail', root);
+    R.detail.hidden = true;
+    R.dbar = mk('div', 'ds-bar dk-dbar', R.detail);
+    R.back = ib('arrow-left', 'Back', function () { back(); }, 'ds-bar__back dk-back', R.dbar);
+    R.crumbs = mk('span', 'dk-crumbs', R.dbar);
+    R.dstate = mk('span', 'dk-dstate', R.dbar);
+    mk('span', 'ds-bar__sp', R.dbar);
+    R.dacts = mk('span', 'dk-dacts', R.dbar);
+    R.dmore = ib('more', 'More', function () { detailMenu(R.dmore); }, '', R.dbar);
+    R.dmore.setAttribute('aria-haspopup', 'menu');
+    R.dtabs = mk('div', 'dk-dtabs', R.detail);
+    R.dseg = mk('div', 'ds-seg dk-dseg', R.dtabs);
+    R.dseg.setAttribute('role', 'radiogroup');
+    R.dseg.setAttribute('aria-label', 'Container');
+    if (D.roving) D.roving(R.dseg);
+    R.dsegItems = {};
+    R.pane = {};
+    TABS.forEach(function (t) {
+      var b = mk('button', 'ds-seg__item', R.dseg);
+      b.type = 'button';
+      b.setAttribute('role', 'radio');
+      b.setAttribute('data-t', t[0]);
+      b.setAttribute('aria-checked', 'false');
+      b.textContent = t[1];
+      b.addEventListener('click', function () { selectTab(t[0]); });
+      R.dsegItems[t[0]] = b;
+    });
+    // Overview and Stats are pages; Logs, Shell and Inspect fill the space under the segment.
+    R.pane.overview = mk('div', 'ds-page dk-pane dk-pane--page', R.detail);
+    R.ov = mk('div', 'ds-page__col', R.pane.overview);
+    R.ovMain = mk('div', 'dk-ov', R.ov);
+    R.pane.logs = mk('div', 'dk-pane dk-pane--fill', R.detail);
+    R.logbar = mk('div', 'dk-logbar', R.pane.logs);
+    R.logFilter = D.field({ placeholder: 'Filter lines', label: 'Filter lines', icon: 'filter' });
+    R.logFilter.classList.add('dk-logfilter');
+    R.logbar.appendChild(R.logFilter);
+    R.follow = ib('arrow-down', 'Follow the end', function () { toggle(R.follow); if (pressed(R.follow)) logEnd(); }, '', R.logbar);
+    R.times = ib('clock', 'Times', function () { toggle(R.times); cls(R.logBox, 'dk-log--ts', pressed(R.times)); }, '', R.logbar);
+    R.wrap = ib('corner-down-left', 'Wrap long lines', function () { toggle(R.wrap); cls(R.logBox, 'dk-log--nowrap', !pressed(R.wrap)); }, '', R.logbar);
+    attr(R.follow, 'aria-pressed', 'true'); attr(R.times, 'aria-pressed', 'false'); attr(R.wrap, 'aria-pressed', 'true');
+    mk('span', 'ds-bar__sp', R.logbar);
+    ib('copy', 'Copy the log', function () { copyLog(); }, '', R.logbar);
+    ib('x', 'Clear', function () { if (st.detail) { st.detail.lines = []; R.logT.textContent = ''; } }, '', R.logbar);
+    R.logBox = D.pre({ fill: true, copy: false, label: 'Log' });
+    R.logBox.classList.add('dk-log');
+    R.pane.logs.appendChild(R.logBox);
+    R.logT = R.logBox.querySelector('.ds-pre__t');
+    R.pane.stats = mk('div', 'ds-page dk-pane dk-pane--page', R.detail);
+    R.statsCol = mk('div', 'ds-page__col', R.pane.stats);
+    R.statsBody = mk('div', 'dk-statsbody', R.statsCol);
+    R.pane.shell = mk('div', 'dk-pane dk-pane--fill', R.detail);
+    R.shellbar = mk('div', 'dk-shellbar', R.pane.shell);
+    R.term = mk('div', 'dk-term', R.pane.shell);
+    R.pane.inspect = mk('div', 'dk-pane dk-pane--fill dk-pane--pad', R.detail);
+    R.inspect = D.pre({ fill: true, label: 'Inspect' });
+    R.pane.inspect.appendChild(R.inspect);
+    Object.keys(R.pane).forEach(function (k) { R.pane[k].hidden = true; });
+
+    // The job drawer.
+    R.job = mk('div', 'dk-job', root);
+    R.job.hidden = true;
+    R.job.setAttribute('role', 'region');
+    R.job.setAttribute('aria-label', 'Job output');
+    R.jobHead = mk('div', 'dk-job__h', R.job);
+    R.jobHead.innerHTML = ic('terminal');
+    R.jobTitle = mk('span', 'dk-job__t', R.jobHead);
+    R.jobState = mk('span', 'dk-job__s', R.jobHead);
+    R.jobSpin = mk('span', 'ds-spin dk-job__spin', R.jobState);
+    R.jobSpin.setAttribute('aria-hidden', 'true');
+    R.jobDot = mk('span', 'ds-dot', R.jobState);
+    R.jobWord = mk('span', '', R.jobState);
+    R.jobFold = ib('chevron-down', 'Hide the output (the job keeps running)', function () { st.job.folded = !st.job.folded; drawJob(); }, '', R.jobHead);
+    R.jobClose = ib('x', 'Close', function () { st.job = null; drawJob(); }, '', R.jobHead);
+    R.jobPre = D.pre({ label: 'Job output' });
+    R.job.appendChild(R.jobPre);
+
+    function pressed(b) { return b.getAttribute('aria-pressed') === 'true'; }
+    function toggle(b) { attr(b, 'aria-pressed', pressed(b) ? 'false' : 'true'); }
+
+    // ── Talking to the server ──
     async function getJson(path, init) {
-      var res = await api(path, init);
-      var d = await res.json().catch(function () { return { ok: false, error: 'Bad reply from the server' }; });
+      var res;
+      try { res = await opts.apiFetch(path, init); } catch (e) { return { ok: false, error: (e && e.message) || 'No connection to the server' }; }
+      var d = null;
+      try { d = await res.json(); } catch (e) { d = null; }
+      if (!d || typeof d !== 'object') d = { ok: !!res.ok, error: res.ok ? '' : 'Bad reply from the server' };
+      if (res.status === 404 && (!d.error || d.error === 'Not found')) d.unsupported = true;
+      if (!res.ok && d.ok === undefined) d.ok = false;
       return d;
     }
-    function post(path, payload) {
-      return getJson(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload || {}) });
+    function post(path, payload, method) {
+      return getJson(path, { method: method || 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload || {}) });
+    }
+    function ask(preview, onOk) { return D.ask(preview, { onOk: onOk }); }
+    /** A server's refusal as what onOk gives back: the dialog says it and stays open. */
+    function refused(d, fallback) { return { ok: false, error: d.unsupported ? 'This server does not support that.' : (d.error || fallback) }; }
+
+    // ── The status gate ──
+    async function checkStatus() {
+      var s = await getJson('/api/docker/status');
+      st.status = s;
+      var g = null;
+      if (s.unsupported) g = { sig: 'unsup', make: function () { return D.empty({ icon: 'docker', title: 'This server does not support the Docker tab', body: 'Update the server to use it.' }); } };
+      else if (s.ok === false && s.installed === undefined) g = { sig: 'fail:' + s.error, make: function () { return D.failed(s.error || 'Could not ask the server about Docker', function () { return view.show(); }); } };
+      else if (!s.installed) g = { sig: 'none', make: function () { return D.empty({ icon: 'docker', title: 'Docker is not installed', body: 'Install Docker Engine on this machine and this tab will manage it.' }); } };
+      else if (!s.reachable) g = { sig: 'unreach:' + s.error, make: function () { return D.empty({ icon: 'docker', title: 'Docker is installed, but Crundi cannot reach it', body: s.error || '', actions: [{ label: 'Try again', icon: 'refresh', onClick: function () { return getJson('/api/docker/status?force=1').then(function () { return view.show(); }); } }] }); } };
+      st.gated = !!g;
+      swap(R.gate, g ? g.sig : '', g ? g.make : null);
+      hide(R.gate, !g);
+      cls(root, 'dk-tab--gated', !!g);
+      VIEWS.forEach(function (v) { hide(R.sec[v.key].el, !!g || v.key !== st.view); });
+      hide(R.notice, !!g);
+      drawBar();
+      return !g;
     }
 
-    // ── Navigation ──
-
-    function drawSeg() {
-      var counts = {
-        containers: st.data.containers ? st.data.containers.length : null,
-        stacks: st.data.stacks ? st.data.stacks.length : null,
-        images: st.data.images ? st.data.images.length : null,
-        volumes: st.data.volumes ? st.data.volumes.length : null,
-        networks: st.data.networks ? st.data.networks.length : null,
-        forwards: st.fwd.list ? st.fwd.list.length : null,
-      };
-      R('seg').innerHTML = VIEWS.map(function (v) {
-        var on = !st.detail && st.view === v.key;
-        var n = counts[v.key];
-        return '<button data-a="view" data-v="' + v.key + '" class="' + (on ? 'on' : '') + '">' + icon(v.icon)
-          + '<span>' + v.label + '</span>' + (n != null ? '<span class="n">' + n + '</span>' : '') + '</button>';
-      }).join('');
-      filterEl.style.display = (st.detail || st.view === 'system') ? 'none' : '';
-      nav.classList.toggle('in-detail', !!st.detail);
-      filterEl.value = st.filter[st.view] || '';
-    }
-
-    function setView(v) {
-      closeDetail();
-      st.view = v;
-      drawSeg();
-      body.innerHTML = '<div class="dk-quiet">Loading…</div>';
-      load(true).then(schedule);
-    }
-
-    // ── Loading and polling ──
-
-    // A poll skips its turn while a request is out; a first load (a view just
-    // opened) never waits behind one, it simply makes the slower reply stale.
-    var loading = false;
-    async function load(first) {
-      if (!st.visible || (loading && !first)) return;
-      loading = true;
-      try {
-        if (st.detail) { await refreshDetailHead(); return; }
-        var v = st.view;
-        var path = {
-          containers: '/api/docker/containers?stats=1',
-          stacks: '/api/docker/stacks',
-          images: '/api/docker/images',
-          volumes: '/api/docker/volumes',
-          networks: '/api/docker/networks',
-          system: '/api/docker/system',
-          forwards: '/api/docker/forwards',
-        }[v];
-        var d = await getJson(path);
-        if (v !== st.view || st.detail) return;   // moved on while it loaded
-        if (!d.ok) { body.innerHTML = '<div class="dk-empty">' + icon('docker') + '<b>Docker did not answer</b><span>' + esc(d.error || '') + '</span></div>'; return; }
-        st.data[v] = d[v] || d;
-        if (v === 'system') loadDisk();
-        if (v === 'forwards') takeForwards(d.forwards || []);
-        if (v === 'containers') loadForwards(false);
-        if (v === 'containers') {
-          // Stacks count follows from the container labels, so it stays honest
-          // on the nav without a second request.
-          var seen = {};
-          d.containers.forEach(function (c) { if (c.project) seen[c.project] = 1; });
-          if (!st.data.stacks || st.data.stacks.length !== Object.keys(seen).length) st.data.stacks = Object.keys(seen).map(function (k) { return { name: k }; });
+    // ── Loading ──
+    var inflight = {};
+    function loadView(v) {
+      if (inflight[v]) return inflight[v];
+      var spec = VIEW[v];
+      inflight[v] = getJson(spec.path).then(function (d) {
+        if (d.unsupported) { st.unsup[v] = true; st.err[v] = ''; }
+        else if (!d.ok) { st.unsup[v] = false; st.err[v] = d.error || 'Docker did not answer'; }
+        else {
+          st.unsup[v] = false; st.err[v] = '';
+          var payload = d[spec.field] || (v === 'system' ? null : []);
+          var sig = JSON.stringify(payload);
+          if (sig !== st.sig[v]) {
+            st.sig[v] = sig;
+            st.data[v] = payload;
+            if (v === 'forwards') takeForwards(payload);
+          }
         }
-        drawSeg();
-        draw();
-      } catch (err) {
-        if (first) body.innerHTML = '<div class="dk-empty">' + icon('docker') + '<b>Could not load</b><span>' + esc(err.message) + '</span></div>';
-      } finally {
-        loading = false;
-      }
+        st.loaded[v] = true;
+      }).then(function () { inflight[v] = null; }, function () { inflight[v] = null; });
+      return inflight[v];
     }
-
+    /** What a poll or an event does: the shown list (or the open container) read again, and only what differs written. */
+    async function refresh() {
+      if (!st.visible || st.gated) return;
+      if (st.detail) { await refreshDetail(); return; }
+      var v = st.view;
+      var waits = [loadView(v)];
+      if (v === 'containers') waits.push(loadForwards(false));
+      if (v === 'system' && !st.disk && !st.diskErr && !st.diskUnsup) loadDisk();
+      await Promise.all(waits);
+      if (st.view !== v || st.detail) return;
+      drawBar();
+      draw(v);
+    }
+    function manualRefresh() {
+      if (st.view === 'system') { st.disk = null; st.diskErr = ''; loadDisk(); }
+      st.fwd.at = 0;
+      return refresh().then(function () { schedule(); });
+    }
     function schedule() {
-      clearTimeout(st.timer);
-      if (!st.visible) return;
-      var every = st.detail ? 4000 : ({ containers: 3000, stacks: 5000, forwards: 10000 }[st.view] || 0);
+      clearTimeout(st.timer); st.timer = 0;
+      if (!st.visible || !pollOn || st.gated) return;
+      var every = st.detail ? POLL.detail : POLL[st.view];
       if (!every) return;
       st.timer = setTimeout(function () {
-        if (!document.hidden) load(false).then(schedule); else schedule();
+        st.timer = 0;
+        if (document.hidden) { schedule(); return; }
+        refresh().then(schedule, schedule);
       }, every);
     }
 
-    function draw() {
-      // Never repaint under someone halfway through a confirm or typing.
-      if (body.querySelector('.dk-btn.armed') || body.querySelector('.dk-fwdform')) return;
-      var fn = { containers: drawContainers, stacks: drawStacks, images: drawImages, volumes: drawVolumes, networks: drawNetworks, forwards: drawForwards, system: drawSystem }[st.view];
-      var top = body.scrollTop;
-      fn();
-      body.scrollTop = top;
+    // Crundi's forwards, matched to containers by port (shown on their rows and their ports).
+    function takeForwards(list) {
+      st.fwd.list = list || [];
+      var by = {};
+      st.fwd.list.forEach(function (fw) { (by[fw.port] = by[fw.port] || []).push(fw); });
+      st.fwd.byPort = by;
+    }
+    async function loadForwards(force) {
+      if (!force && st.fwd.at && Date.now() - st.fwd.at < 15000) return;
+      st.fwd.at = Date.now();
+      var d = await getJson('/api/docker/forwards');
+      if (!d.ok) return;
+      var sig = JSON.stringify(d.forwards || []);
+      if (sig === st.sig.forwards) return;
+      st.sig.forwards = sig;
+      st.data.forwards = d.forwards || [];
+      takeForwards(st.data.forwards);
+      if (st.detail) drawPorts();
+    }
+    function fwdsOf(c) {
+      var out = [];
+      (c.ports || []).forEach(function (p) { if (p.public) (st.fwd.byPort[p.public] || []).forEach(function (fw) { if (out.indexOf(fw) < 0) out.push(fw); }); });
+      return out;
+    }
+
+    // ── The bar ──
+    function counts() {
+      var d = st.data, c = d.containers;
+      var stacks = d.stacks ? d.stacks.length : null;
+      if (stacks === null && c) { var seen = {}; c.forEach(function (x) { if (x.project) seen[x.project] = 1; }); stacks = Object.keys(seen).length; }
+      return {
+        containers: c ? c.length : null, stacks: stacks, images: d.images ? d.images.length : null,
+        volumes: d.volumes ? d.volumes.length : null, networks: d.networks ? d.networks.length : null,
+        forwards: st.fwd.list ? st.fwd.list.length : null, system: null,
+      };
+    }
+    function drawBar() {
+      var gated = st.gated, n = counts(), v = st.view;
+      hide(R.seg, gated); hide(R.sel, gated); hide(R.more, gated);
+      VIEWS.forEach(function (x) {
+        var it = R.segItems[x.key];
+        attr(it.b, 'aria-checked', x.key === v ? 'true' : 'false');
+        attr(it.b, 'tabindex', x.key === v ? '0' : '-1');
+        hide(it.n, n[x.key] === null);
+        txt(it.n, n[x.key] === null ? '' : n[x.key]);
+      });
+      var opts2 = VIEWS.map(function (x) { return [x.key, x.label + (n[x.key] === null ? '' : ' · ' + n[x.key])]; });
+      var osig = JSON.stringify(opts2);
+      if (R.sel.__osig !== osig) { R.sel.__osig = osig; R.sel.setOptions(opts2, v); } else if (R.sel.value !== v) R.sel.value = v;
+      hide(R.search, gated || v === 'system');
+      hide(R.refresh, gated || v !== 'system');
+      var s = st.status;
+      var eng = s && s.reachable && s.version ? 'Engine ' + s.version : '';
+      hide(R.meta, gated || !eng);
+      swap(R.meta, eng, function () { var a = mk('span'); a.appendChild(document.createTextNode('Engine ')); mk('span', 'ds-mono', a).textContent = s.version; return a; });
+      var pr = gated ? '' : v === 'images' ? 'pull' : v === 'forwards' && st.loaded.forwards && !st.unsup.forwards ? 'fwd' : '';
+      swap(R.primary, pr, function () {
+        if (pr === 'pull') return btn('Pull', 'download', function () { return pullForm(); }, 'ds-btn--primary');
+        if (pr === 'fwd') return btn('Add forward', 'plus', function () { return forwardForm(null); }, 'ds-btn--primary');
+        return null;
+      });
+      hide(R.primary, !pr);
+    }
+    function barMenu() {
+      var v = st.view, items = [{ label: 'Refresh', icon: 'refresh', run: manualRefresh }];
+      var narrow = (root.clientWidth || window.innerWidth) < 900;
+      var pr = function (kind) { var p = PRUNES[kind]; return { label: p.label, icon: 'trash', danger: true, run: function () { prune(kind); } }; };
+      if (v === 'containers') items.push('-', pr('containers'));
+      if (v === 'images') { if (narrow) items.push('-', { label: 'Pull an image…', icon: 'download', run: pullForm }); items.push('-', pr('images'), pr('images-all')); }
+      if (v === 'volumes') items.push('-', pr('volumes'));
+      if (v === 'networks') items.push('-', pr('networks'));
+      if (v === 'forwards' && !st.unsup.forwards) {
+        var orph = (st.fwd.list || []).filter(function (f) { return f.state === 'orphaned'; });
+        if (narrow) items.push('-', { label: 'Add a forward…', icon: 'plus', run: function () { forwardForm(null); } });
+        items.push('-', { label: orph.length ? 'Remove ' + plural(orph.length, 'orphaned forward') + '…' : 'Remove orphaned forwards…', icon: 'trash', danger: true, off: !orph.length, desc: orph.length ? '' : 'Every forward has something behind it', run: removeOrphans });
+      }
+      if (v === 'system') items.push('-', pr('containers'), pr('images-all'), pr('volumes'), pr('networks'), pr('build'));
+      D.menuAt(0, 0, items, { trigger: R.more, title: VIEW[v].label, align: 'end' });
+    }
+
+    function setView(v) {
+      if (!VIEW[v]) return;
+      if (st.detail) closeDetail();
+      if (v === st.view) { drawBar(); return; }
+      st.scroll[st.view] = R.page.scrollTop;
+      st.view = v;
+      VIEWS.forEach(function (x) { hide(R.sec[x.key].el, st.gated || x.key !== v); });
+      drawBar();
+      R.search.value = st.filter[v] || '';
+      draw(v);
+      R.page.scrollTop = st.scroll[v] || 0;
+      if (st.visible) refresh().then(schedule);
+    }
+
+    // ── Drawing a list view ──
+    function draw(v) {
+      if (st.detail || st.gated) return;
+      var s = R.sec[v];
+      if (!s) return;
+      drawNotice(v);
+      if (st.unsup[v]) {
+        hide(s.sum, true); keyed(s.body, []);
+        swap(s.slot, 'unsup', function () { return D.empty({ icon: 'docker', title: 'This server does not support ' + VIEW[v].what, body: 'Update the server to use it.' }); });
+        return;
+      }
+      if (!st.data[v] && !(v === 'forwards' && st.fwd.list)) {
+        hide(s.sum, true);
+        if (st.err[v]) swap(s.slot, 'err:' + st.err[v], function () { return D.failed('Could not load the ' + VIEW[v].label.toLowerCase() + ': ' + st.err[v], function () { return refresh(); }); });
+        else swap(s.slot, 'loading', function () { return D.loading('Loading ' + VIEW[v].label.toLowerCase()); });
+        return;
+      }
+      ({ containers: drawContainers, stacks: drawStacks, images: drawImages, volumes: drawVolumes, networks: drawNetworks, forwards: drawForwards, system: drawSystem })[v](s);
+    }
+    /** A failure over what was loaded: it stays under it. */
+    function drawNotice(v) {
+      var e = st.data[v] && st.err[v] ? st.err[v] : '';
+      swap(R.notice, e, e ? function () { return D.failed('Could not refresh the ' + VIEW[v].label.toLowerCase() + ': ' + e, function () { return refresh(); }); } : null);
+      hide(R.notice, !e);
+    }
+    function sumLine(s, parts) {
+      var sig = JSON.stringify(parts);
+      hide(s.sum, !parts.length);
+      swap(s.sum, sig, function () {
+        var out = [];
+        parts.forEach(function (p, i) {
+          if (i) out.push(document.createTextNode(' · '));
+          if (Array.isArray(p)) { var m = mk('span', 'ds-mono'); m.textContent = p[0]; out.push(m); out.push(document.createTextNode(p[1] ? ' ' + p[1] : '')); }
+          else out.push(document.createTextNode(p));
+        });
+        return out;
+      });
+    }
+    function emptyOr(s, total, shown, empty) {
+      if (!total) { swap(s.slot, 'empty', function () { return D.empty(empty); }); return true; }
+      var q = st.filter[st.view] || '';
+      if (!shown) { swap(s.slot, 'none:' + q, function () { return D.empty({ icon: 'search', title: 'Nothing matches “' + q + '”' }); }); return true; }
+      swap(s.slot, '', null);
+      return false;
+    }
+
+    /**
+     * One row: a ds-lrow (opens the thing, or its menu), its chips beside it where there is room, and its "…".
+     * o: { dot, icon, name, id, note, sub, rt, chips: [{ text, href, open, mono, icon, title }], menu() -> items, onOpen, title }
+     */
+    function row(o) {
+      var w = mk('div', 'dk-row');
+      var menu = function (x, y, trigger) {
+        var items = o.menu ? o.menu() : null;
+        if (!items || !items.length) return;
+        if (trigger) D.menuAt(0, 0, items, { trigger: trigger, title: o.name, align: 'end' });
+        else D.menuAt(x, y, items, { title: o.name });
+      };
+      var r = D.lrow({ dot: o.icon ? null : o.dot, icon: o.icon, name: o.name, id: o.id, note: o.note, sub: o.sub, subTone: o.subTone, rt: o.rt, title: o.title, onClick: o.onOpen || function () { menu(0, 0, more); } });
+      r.setAttribute('data-k', 'open');
+      w.appendChild(r);
+      if ((o.chips && o.chips.length) || o.chipCol) {
+        var c = mk('div', 'dk-row__chips' + (o.chipCol ? ' dk-row__chips--col' : ''), w);
+        o.chips.forEach(function (ch) { chip(ch, c); });
+      }
+      var more = ib('more', 'More for ' + o.name, function () { menu(0, 0, more); }, 'ds-ib--row dk-row__more', w);
+      more.setAttribute('data-k', 'more');
+      more.setAttribute('aria-haspopup', 'menu');
+      w.addEventListener('contextmenu', function (e) { if (e.target.closest('a')) return; e.preventDefault(); menu(e.clientX, e.clientY); });
+      return w;
+    }
+    function chip(ch, parent) {
+      var n;
+      if (ch.href) { n = mk('a', 'ds-tag dk-chip dk-chip--go', parent); n.href = ch.href; n.target = '_blank'; n.rel = 'noopener'; }
+      else if (ch.open) { n = mk('button', 'ds-tag dk-chip dk-chip--go', parent); n.type = 'button'; n.addEventListener('click', function (e) { e.stopPropagation(); ch.open(); }); }
+      else n = mk('span', 'ds-tag dk-chip' + (ch.more ? ' dk-chip--more' : ''), parent);
+      if (ch.icon) n.innerHTML = ic(ch.icon);
+      mk('span', '', n).textContent = ch.text;
+      n.setAttribute('title', ch.title || ch.text);
+      return n;
+    }
+    function openItems(names, max) {
+      var list = (names || []).slice(0, max || 8).map(function (nm) { return { label: 'Open ' + nm, icon: 'docker', run: function () { openDetail(nm); } }; });
+      if ((names || []).length > (max || 8)) list.push({ label: 'and ' + (names.length - (max || 8)) + ' more', off: true });
+      return list;
+    }
+    function usedChips(names, max) {
+      var out = (names || []).slice(0, max).map(function (nm) { return { text: nm, open: function () { openDetail(nm); }, title: 'Open ' + nm }; });
+      if ((names || []).length > max) out.push({ text: '+' + (names.length - max), more: true, title: names.slice(max).join(', ') });
+      return out;
     }
 
     // ── Containers ──
-
-    function drawContainers() {
-      var list = st.data.containers || [];
-      if (!list.length) { body.innerHTML = '<div class="dk-empty">' + icon('docker') + '<b>No containers</b><span>Nothing has been created on this machine yet.</span></div>'; return; }
-      var f = st.filter.containers || '';
-      var count = { running: 0, paused: 0, stopped: 0 }, cpu = 0, mem = 0;
+    function drawContainers(s) {
+      var list = st.data.containers || [], f = st.filter.containers || '';
+      var n = { running: 0, paused: 0, stopped: 0 }, cpu = 0, mem = 0, measured = false;
       list.forEach(function (c) {
-        if (c.state === 'running') count.running++; else if (c.state === 'paused') count.paused++; else count.stopped++;
-        if (c.stats) { cpu += c.stats.cpuPct || 0; mem += c.stats.memory || 0; }
+        if (c.state === 'running') n.running++; else if (c.state === 'paused') n.paused++; else n.stopped++;
+        if (c.stats) { measured = true; cpu += c.stats.cpuPct || 0; mem += c.stats.memory || 0; }
       });
-      var html = '<div class="dk-summary">'
-        + stat(count.running, 'running') + stat(count.paused, 'paused') + stat(count.stopped, 'stopped')
-        + stat(pct(cpu), 'CPU, of one core') + stat(bytes(mem), 'memory')
-        + '</div>';
-      // The bay plan: every container at a glance, by state.
-      html += '<div class="dk-bay">' + list.map(function (c) {
-        return '<i class="dk-s-' + stateKey(c) + '" data-a="open" data-id="' + esc(c.id) + '" title="' + esc(c.name + ' — ' + c.status) + '"></i>';
-      }).join('') + '</div>';
+      var parts = list.length ? [[String(list.length), list.length === 1 ? 'container' : 'containers'], [String(n.running), 'running']] : [];
+      if (n.paused) parts.push([String(n.paused), 'paused']);
+      if (n.stopped) parts.push([String(n.stopped), 'stopped']);
+      if (measured) { parts.push([pct(cpu), 'CPU, of one core']); parts.push([bytes(mem), 'memory']); }
+      sumLine(s, parts);
       var shown = list.filter(function (c) { return matches(f, [c.name, c.image, c.project, c.service, c.status, c.state, c.id]); });
-      if (!shown.length) { body.innerHTML = html + '<div class="dk-quiet">Nothing matches the filter.</div>'; return; }
-      html += '<div class="dk-list">' + shown.map(containerRow).join('') + '</div>';
-      body.innerHTML = html;
+      if (emptyOr(s, list.length, shown.length, { icon: 'docker', title: 'No containers', body: 'Nothing has been created on this machine yet.' })) { keyed(s.body, []); return; }
+      keyed(s.body, shown.map(function (c) {
+        var fws = fwdsOf(c);
+        return {
+          key: c.id,
+          sig: JSON.stringify([c.name, c.image, c.status, c.state, c.health, c.project, c.ports, c.stats ? [pct(c.stats.cpuPct), bytes(c.stats.memory)] : null, fws.map(function (x) { return [x.host, x.url]; })]),
+          make: function () { return containerRow(c, fws); },
+        };
+      }));
     }
-
-    function stat(v, l) { return '<div class="dk-stat"><span class="v">' + esc(v) + '</span><span class="l">' + esc(l) + '</span></div>'; }
-
-    function containerRow(c) {
-      var s = c.stats;
-      var chips = '';
-      if (c.project) chips += '<span class="dk-chip">' + esc(c.project) + '</span>';
-      c.ports.filter(function (p) { return p.public; }).slice(0, 3).forEach(function (p) {
-        chips += '<span class="dk-chip">' + esc(portText(p)) + '</span>';
-        (st.fwd.byPort[p.public] || []).forEach(function (fw) { chips += fwdChip(fw); });
+    function containerRow(c, fws) {
+      var pub = (c.ports || []).filter(function (p) { return p.public; });
+      var chips = pub.slice(0, 3).map(function (p) { return { text: portText(p), title: 'Port ' + portText(p) }; });
+      fws.slice(0, 3).forEach(function (fw) { chips.push({ text: fw.host, href: fw.url, icon: 'external-link', title: 'Forward: ' + fw.url + (fw.public ? ' (public)' : '') }); });
+      return row({
+        dot: dotOf(c), name: c.name, id: c.id,
+        sub: [c.status, ' · ', c.image].concat(c.project ? [' · ', c.project] : []),
+        subTone: stateKey(c) === 'unhealthy' || c.state === 'dead' ? 'warn' : '',
+        rt: c.stats ? [[{ mono: pct(c.stats.cpuPct) }, ' CPU'], [{ mono: bytes(c.stats.memory) }]] : null,
+        chips: chips, chipCol: true,
+        onOpen: function () { openDetail(c.id); },
+        menu: function () { return containerMenu(c, fws, true); },
       });
-      if (c.health) chips += '<span class="dk-chip ' + (c.health === 'healthy' ? 'ok' : c.health === 'unhealthy' ? 'bad' : 'warn') + '">' + esc(c.health) + '</span>';
-      var act = c.running
-        ? '<button class="dk-btn icon" data-a="ctr" data-verb="stop" data-arm="Stop?" data-id="' + esc(c.id) + '" title="Stop">' + icon('stop') + '</button>'
-        : c.state === 'paused'
-          ? '<button class="dk-btn icon" data-a="ctr" data-verb="unpause" data-id="' + esc(c.id) + '" title="Resume">' + icon('play') + '</button>'
-          : '<button class="dk-btn icon" data-a="ctr" data-verb="start" data-id="' + esc(c.id) + '" title="Start">' + icon('play') + '</button>';
-      return '<div class="dk-row" data-a="open" data-id="' + esc(c.id) + '">'
-        + '<span class="dk-dot dk-s-' + stateKey(c) + '"></span>'
-        + '<div class="dk-main"><div class="dk-name">' + esc(c.name) + '</div><div class="dk-sub">' + esc(c.image) + ' · ' + esc(c.status) + '</div></div>'
-        + '<div class="dk-mid">' + chips + '</div>'
-        + '<div class="dk-num">' + (s ? pct(s.cpuPct) : '') + (s ? '<small>cpu</small>' : '') + '</div>'
-        + '<div class="dk-num mem">' + (s ? bytes(s.memory) : '') + (s ? '<small>mem</small>' : '') + '</div>'
-        + '<div class="dk-acts">' + act + '</div>'
-        + '</div>';
+    }
+    function verbItems(c) {
+      var out = [];
+      if (c.state === 'running') {
+        out.push({ label: 'Stop', icon: 'stop', run: function () { verb(c, 'stop'); } });
+        out.push({ label: 'Restart', icon: 'rotate-ccw', run: function () { verb(c, 'restart'); } });
+        out.push({ label: 'Pause', icon: 'pause', run: function () { verb(c, 'pause'); } });
+        out.push({ label: 'Kill', icon: 'zap', danger: true, run: function () { verb(c, 'kill'); } });
+      } else if (c.state === 'paused') {
+        out.push({ label: 'Resume', icon: 'play', run: function () { verb(c, 'unpause'); } });
+        out.push({ label: 'Stop', icon: 'stop', run: function () { verb(c, 'stop'); } });
+      } else out.push({ label: 'Start', icon: 'play', run: function () { verb(c, 'start'); } });
+      return out;
+    }
+    function containerMenu(c, fws, withOpen) {
+      var items = [];
+      if (withOpen) items.push({ label: 'Open', icon: 'docker', run: function () { openDetail(c.id); } }, '-');
+      items = items.concat(verbItems(c).filter(function (x) { return !x.danger; }));
+      if ((fws || []).length) { items.push('-'); fws.forEach(function (fw) { items.push({ label: 'Open ' + fw.host, icon: 'external-link', desc: fw.url, run: function () { window.open(fw.url, '_blank', 'noopener'); } }); }); }
+      items.push('-', { label: 'Rename…', icon: 'pencil', run: function () { renameForm(c); } });
+      verbItems(c).filter(function (x) { return x.danger; }).forEach(function (x) { items.push(x); });
+      items.push({ label: 'Remove…', icon: 'trash', danger: true, run: function () { removeForm(c); } });
+      return items;
+    }
+    var VERB_DONE = { start: 'Started ', stop: 'Stopped ', restart: 'Restarted ', pause: 'Paused ', unpause: 'Resumed ', kill: 'Killed ' };
+    function verb(c, v) {
+      var go = async function () {
+        var d = await post('/api/docker/containers/action', { id: c.id, action: v });
+        if (!d.ok) return refused(d, 'Could not ' + v + ' it');
+        toast(VERB_DONE[v] + (d.name || c.name), 'success');
+        afterChange(c, v);
+        return true;
+      };
+      var q = {
+        stop: { title: 'Stop ' + c.name + '?', body: 'What runs in it ends. Docker is shared: it may be someone else’s.', confirm: 'Stop', danger: true },
+        restart: { title: 'Restart ' + c.name + '?', body: 'What runs in it ends and starts again.', confirm: 'Restart', danger: true },
+        kill: { title: 'Kill ' + c.name + ' now?', body: 'It is ended at once, with no time to tidy up.', confirm: 'Kill', danger: true },
+      }[v];
+      if (q) return ask(q, go);
+      return go().then(function (r) { if (r && r.ok === false) toast(r.error, 'error'); });
+    }
+    function afterChange(c, v) {
+      var dt = st.detail;
+      if (dt && (dt.id === c.id || dt.c && dt.c.name === c.name)) {
+        refreshDetail(true).then(function () {
+          if (st.detail !== dt) return;
+          if ((v === 'start' || v === 'restart' || v === 'unpause') && dt.logStarted) followLogs();
+          if (v === 'start' || v === 'restart') { if (dt.tab === 'shell') openShell(); }
+        });
+      } else refresh();
+    }
+    function renameForm(c) {
+      return D.form({
+        title: 'Rename ' + c.name, okLabel: 'Rename', required: 'name',
+        fields: [{ name: 'name', label: 'New name', value: c.name, mono: true }],
+        onOk: async function (v) {
+          var d = await post('/api/docker/containers/rename', { id: c.id, name: String(v.name || '').trim() });
+          if (!d.ok) return { ok: false, error: d.error || 'Could not rename it', field: 'name' };
+          toast('Renamed to ' + d.name, 'success');
+          afterChange(c, 'rename');
+          return true;
+        },
+      });
+    }
+    function removeForm(c) {
+      var live = c.state === 'running' || c.state === 'paused';
+      var fields = [{ kind: 'note', text: 'This cannot be undone.' }, { name: 'volumes', label: 'Also its anonymous volumes', kind: 'check', value: false }];
+      if (live) fields.push({ name: 'force', label: 'Stop it first', kind: 'check', value: true, desc: 'It is running: without this the engine refuses.' });
+      return D.form({
+        title: 'Remove ' + c.name + '?', okLabel: 'Remove', danger: true, fields: fields,
+        onOk: async function (v) {
+          var d = await post('/api/docker/containers/remove', { id: c.id, volumes: !!v.volumes, force: !!v.force });
+          if (!d.ok) return refused(d, 'Could not remove it');
+          toast('Removed ' + (d.name || c.name), 'success');
+          if (st.detail) closeDetail();
+          refresh();
+          return true;
+        },
+      });
     }
 
-    async function containerVerb(id, verb, btn) {
-      if (btn) { btn.disabled = true; }
-      var d = await post('/api/docker/containers/action', { id: id, action: verb });
-      if (!d.ok) toast(d.error || ('Could not ' + verb + ' it'), 'error');
-      else toast({ start: 'Started ', stop: 'Stopped ', restart: 'Restarted ', pause: 'Paused ', unpause: 'Resumed ', kill: 'Killed ' }[verb] + d.name, 'success');
-      if (st.detail && st.detail.id === id) {
-        await refreshDetailHead(true);
-        if (verb === 'start' || verb === 'restart' || verb === 'unpause') { followLogs(); if (st.detail.tab === 'shell') openShell(); }
-      } else {
-        await load(false);
+    // ── Stacks ──
+    function drawStacks(s) {
+      var list = st.data.stacks || [], f = st.filter.stacks || '';
+      var live = list.reduce(function (a, x) { return a + x.live; }, 0), total = list.reduce(function (a, x) { return a + x.total; }, 0);
+      sumLine(s, list.length ? [[String(list.length), list.length === 1 ? 'stack' : 'stacks'], [live + ' of ' + total, 'containers running']] : []);
+      var shown = list.filter(function (x) { return matches(f, [x.name, x.directory].concat((x.containers || []).map(function (c) { return c.service + ' ' + c.name + ' ' + c.image; }))); });
+      if (emptyOr(s, list.length, shown.length, { icon: 'layers', title: 'No Compose projects', body: 'Projects started with docker compose show here, with their services.' })) { hide(stackTree(s), true); return; }
+      var rows = [];
+      shown.forEach(function (x) {
+        var where = x.files && x.files.length ? x.files.join(', ') : (x.directory || 'compose file unknown');
+        if (x.files && x.files.length && !x.filesPresent) where += ' (not found on this machine)';
+        rows.push({ id: 's:' + x.name, level: 0, icon: 'layers', name: x.name, sub: where, subTone: x.files && x.files.length && !x.filesPresent ? 'warn' : '',
+          state: { dot: x.live === x.total ? 'ok' : x.live ? 'warn' : 'idle', text: x.live + ' of ' + x.total + ' running' } });
+        (x.containers || []).forEach(function (c) {
+          var ports = (c.ports || []).filter(function (p) { return p.public; }).slice(0, 3).map(portText).join('  ');
+          rows.push({ id: 'c:' + c.id, parent: 's:' + x.name, level: 1, icon: 'docker', name: c.service || c.name, k: c.service ? c.name : '',
+            sub: c.image + (ports ? ' · ' + ports : ''), state: { dot: dotOf(c), text: c.status }, target: c.id });
+        });
+      });
+      var t = stackTree(s);
+      hide(t, false);
+      var sig = JSON.stringify(rows);
+      if (t.__rows !== sig) {
+        t.__rows = sig;
+        D.tree(rows, { el: t, label: 'Compose stacks', folds: st.folds, onPick: function (r) { if (r.target) openDetail(r.target); },
+          // A fold draws the stack's row again: its "…" goes back on once the tree is done.
+          onFold: function () { Promise.resolve().then(function () { stackMores(t, shown); }); } });
       }
-      if (btn) btn.disabled = false;
+      stackMores(t, shown);
+    }
+    /** Each stack's "…": put back on a row the tree made again. */
+    function stackMores(t, shown) {
+      shown.forEach(function (x) {
+        var n = t.__dsTree && t.__dsTree.els['s:' + x.name];
+        if (!n || n.querySelector('.dk-tn__more')) return;
+        var m = ib('more', 'More for ' + x.name, function (e) { e.stopPropagation(); D.menuAt(0, 0, stackMenu(x), { trigger: m, title: x.name, align: 'end' }); }, 'ds-ib--row dk-tn__more', n.querySelector('.ds-tn__rt') || n);
+        m.setAttribute('aria-haspopup', 'menu');
+        m.addEventListener('keydown', function (e) { e.stopPropagation(); });
+        n.addEventListener('contextmenu', function (e) { e.preventDefault(); D.menuAt(e.clientX, e.clientY, stackMenu(x), { title: x.name }); });
+      });
+    }
+    function stackTree(s) {
+      if (!s.tree) { s.tree = mk('div', 'ds-tree dk-tree'); s.tree.setAttribute('role', 'tree'); s.body.appendChild(s.tree); }
+      return s.tree;
+    }
+    function stackMenu(x) {
+      var noFile = !x.filesPresent, why = 'Needs the compose file, which was not found';
+      var it = function (a, label, icon, extra) { return Object.assign({ label: label, icon: icon, run: function () { stackAction(x, a); } }, extra || {}); };
+      var items = [it('up', 'Up', 'arrow-up', noFile ? { off: true, desc: why } : null), it('pull', 'Pull its images', 'download', noFile ? { off: true, desc: why } : null)];
+      if (x.live) items.push(it('restart', 'Restart', 'rotate-ccw'), it('stop', 'Stop', 'stop'));
+      else items.push(it('start', 'Start', 'play'));
+      items.push('-', it('down', 'Down…', 'trash', { danger: true, desc: 'Removes its containers' }));
+      return items;
+    }
+    function stackAction(x, a) {
+      var go = async function () {
+        var d = await post('/api/docker/stacks/action', { name: x.name, action: a });
+        if (!d.ok) return refused(d, 'Could not run it');
+        watchJob(d.job, x.name + ': compose ' + a);
+        return true;
+      };
+      var q = {
+        stop: { title: 'Stop ' + x.name + '?', body: 'Its ' + plural(x.live, 'running container') + ' stop. Docker is shared: it may be someone else’s.', confirm: 'Stop', danger: true },
+        restart: { title: 'Restart ' + x.name + '?', body: 'Its containers stop and start again.', confirm: 'Restart', danger: true },
+        down: { title: 'Down ' + x.name + '?', body: 'Its containers and networks are removed. Volumes stay.', confirm: 'Down', danger: true },
+      }[a];
+      if (q) return ask(q, go);
+      return go().then(function (r) { if (r && r.ok === false) toast(r.error, 'error'); });
     }
 
-    // ── Container detail ──
+    // ── Images ──
+    function drawImages(s) {
+      var list = st.data.images || [], f = st.filter.images || '';
+      var used = list.filter(function (i) { return i.usedBy.length; }).length;
+      var total = list.reduce(function (a, i) { return a + (i.size || 0); }, 0);
+      sumLine(s, list.length ? [[String(list.length), list.length === 1 ? 'image' : 'images'], [String(used), 'in use'], [bytes(total), '']] : []);
+      var shown = list.filter(function (i) { return matches(f, [i.name, i.tags.join(' '), i.id, i.usedBy.join(' ')]); });
+      if (emptyOr(s, list.length, shown.length, { icon: 'archive', title: 'No images', body: 'Pull one, or build one, and it shows here.', actions: [{ label: 'Pull', icon: 'download', primary: true, onClick: function () { return pullForm(); } }] })) { keyed(s.body, []); return; }
+      keyed(s.body, shown.map(function (i) {
+        return { key: i.fullId || i.id, sig: JSON.stringify([i.name, i.tags, i.size, ago(i.created), i.usedBy, i.dangling]), make: function () { return imageRow(i); } };
+      }));
+    }
+    function imageRow(i) {
+      var extra = i.tags.slice(1);
+      var word = i.usedBy.length ? 'used by ' + plural(i.usedBy.length, 'container') : i.dangling ? 'untagged' : 'unused';
+      return row({
+        icon: 'archive', name: i.name, id: i.id,
+        sub: [word, ' · ', { mono: bytes(i.size) }].concat(i.created ? [' · ', ago(i.created)] : []).concat(extra.length ? [' · also ', extra.join(', ')] : []),
+        chips: usedChips(i.usedBy, 3),
+        menu: function () {
+          var items = openItems(i.usedBy);
+          if (items.length) items.push('-');
+          items.push({ label: 'Remove…', icon: 'trash', danger: true, off: !!i.usedBy.length, desc: i.usedBy.length ? 'In use: remove its containers first' : '', run: function () { removeThing('image', i.name, '/api/docker/images/remove', { id: i.fullId }); } });
+          return items;
+        },
+      });
+    }
+    function pullForm() {
+      return D.form({
+        title: 'Pull an image', okLabel: 'Pull', okIcon: 'download', required: 'reference',
+        fields: [{ name: 'reference', label: 'Image', placeholder: 'nginx:alpine', mono: true }],
+        onOk: async function (v) {
+          var ref = String(v.reference || '').trim();
+          var d = await post('/api/docker/images/pull', { reference: ref });
+          if (!d.ok) return { ok: false, error: d.unsupported ? 'This server does not support pulling.' : (d.error || 'Could not pull it'), field: 'reference' };
+          watchJob(d.job, 'Pull ' + ref);
+          return true;
+        },
+      });
+    }
+    function removeThing(what, name, path, payload) {
+      return ask({ title: 'Remove the ' + what + ' ' + name + '?', body: what === 'volume' ? 'Its data is deleted for good.' : 'This cannot be undone.', confirm: what === 'volume' ? 'Delete' : 'Remove', danger: true }, async function () {
+        var d = await post(path, payload);
+        if (!d.ok) return refused(d, 'Could not remove the ' + what);
+        toast('Removed ' + (d.name || name), 'success');
+        refresh();
+        return true;
+      });
+    }
 
+    // ── Volumes ──
+    function drawVolumes(s) {
+      var list = st.data.volumes || [], f = st.filter.volumes || '';
+      var unused = list.filter(function (v) { return !v.usedBy.length; }).length;
+      sumLine(s, list.length ? [[String(list.length), list.length === 1 ? 'volume' : 'volumes'], [String(unused), 'not used by any container'], 'sizes are under System'] : []);
+      var shown = list.filter(function (v) { return matches(f, [v.name, v.project, v.driver, v.mountpoint, v.usedBy.join(' ')]); });
+      if (emptyOr(s, list.length, shown.length, { icon: 'hard-drive', title: 'No volumes' })) { keyed(s.body, []); return; }
+      keyed(s.body, shown.map(function (v) {
+        return { key: v.name, sig: JSON.stringify([v.driver, v.project, ago(v.created), v.mountpoint, v.usedBy, v.anonymous]), make: function () { return volumeRow(v); } };
+      }));
+    }
+    function volumeRow(v) {
+      var name = v.anonymous ? 'anonymous ' + v.name.slice(0, 12) : v.name;
+      var bits = [v.usedBy.length ? 'used by ' + plural(v.usedBy.length, 'container') : 'unused', v.driver];
+      if (v.project) bits.push(v.project);
+      if (v.created) bits.push(ago(v.created));
+      return row({
+        icon: 'hard-drive', name: name, title: v.name,
+        sub: [bits.join(' · ')].concat(v.mountpoint ? [' · ', { mono: v.mountpoint }] : []),
+        chips: usedChips(v.usedBy, 3),
+        menu: function () {
+          var items = [];
+          if (v.mountpoint) items.push({ label: 'Copy its folder', icon: 'copy', desc: v.mountpoint, run: function () { D.copy(v.mountpoint); } });
+          items = items.concat(openItems(v.usedBy));
+          items.push('-', { label: 'Remove…', icon: 'trash', danger: true, off: !!v.usedBy.length, desc: v.usedBy.length ? 'In use' : '', run: function () { removeThing('volume', name, '/api/docker/volumes/remove', { name: v.name }); } });
+          return items;
+        },
+      });
+    }
+
+    // ── Networks ──
+    function drawNetworks(s) {
+      var list = st.data.networks || [], f = st.filter.networks || '';
+      sumLine(s, list.length ? [[String(list.length), list.length === 1 ? 'network' : 'networks']] : []);
+      var shown = list.filter(function (n) { return matches(f, [n.name, n.driver, n.subnet, n.project, n.usedBy.join(' ')]); });
+      if (emptyOr(s, list.length, shown.length, { icon: 'network', title: 'No networks' })) { keyed(s.body, []); return; }
+      keyed(s.body, shown.map(function (n) {
+        return { key: n.fullId || n.id, sig: JSON.stringify([n.name, n.driver, n.scope, n.subnet, n.gateway, n.internal, n.builtin, n.usedBy]), make: function () { return networkRow(n); } };
+      }));
+    }
+    function networkRow(n) {
+      var notes = [n.builtin ? 'built in' : '', n.internal ? 'internal' : ''].filter(Boolean).join(', ');
+      var bits = [n.driver, n.scope];
+      if (n.subnet) bits.push(n.subnet + (n.gateway ? ' via ' + n.gateway : ''));
+      bits.push(n.usedBy.length ? plural(n.usedBy.length, 'container') : 'no containers');
+      var can = !n.builtin && !n.usedBy.length;
+      return row({
+        icon: 'network', name: n.name, id: n.id, note: notes, sub: bits.join(' · '),
+        chips: usedChips(n.usedBy, 3),
+        menu: function () {
+          var items = openItems(n.usedBy);
+          if (items.length) items.push('-');
+          items.push({ label: 'Remove…', icon: 'trash', danger: true, off: !can, desc: n.builtin ? 'Docker’s own' : n.usedBy.length ? 'In use' : '', run: function () { removeThing('network', n.name, '/api/docker/networks/remove', { id: n.fullId }); } });
+          return items;
+        },
+      });
+    }
+
+    // ── Forwards ──
+    //
+    // Crundi's own forwards (name.<domain> or /tunnel/name/ to 127.0.0.1:port), matched to containers by the host
+    // port they publish. The server says what is behind each one: a running container, a stopped one, some other
+    // program, or nothing at all, which makes the forward an orphan.
+    function drawForwards(s) {
+      var list = st.fwd.list || [], f = st.filter.forwards || '';
+      var orphans = list.filter(function (fw) { return fw.state === 'orphaned'; }).length;
+      var parts = list.length ? [[String(list.length), list.length === 1 ? 'forward' : 'forwards']] : [];
+      if (orphans) parts.push([String(orphans), 'with nothing behind them']);
+      sumLine(s, parts);
+      var shown = list.filter(function (fw) { return matches(f, [fw.host, fw.url, String(fw.port), fw.project, fw.description, fw.container ? fw.container.name : '', fw.state]); });
+      if (emptyOr(s, list.length, shown.length, { icon: 'globe', title: 'No forwards', body: 'A forward reaches a port on this machine through Crundi, by name: for a container, or for anything else listening here.', actions: [{ label: 'Add forward', icon: 'plus', primary: true, onClick: function () { return forwardForm(null); } }] })) { keyed(s.body, []); return; }
+      var items = [];
+      fwdGroups().forEach(function (g) {
+        var rows = shown.filter(function (fw) { return fw.state === g.state; });
+        if (!rows.length) return;
+        items.push({ key: 'g:' + g.state, sig: String(rows.length), make: function () {
+          var h = D.sect({ title: g.title, n: rows.length, right: g.state === 'orphaned' ? removeAllBtn() : '' });
+          h.classList.add('dk-group');
+          return h;
+        } });
+        if (g.help) items.push({ key: 'h:' + g.state, sig: g.help, make: function () { var p = mk('p', 'dk-help'); p.textContent = g.help; return p; } });
+        rows.forEach(function (fw) {
+          items.push({ key: 'f:' + fw.host, sig: JSON.stringify([fw.port, fw.mode, fw.public, fw.watch, fw.project, fw.description, fw.url, fw.state, fw.container]), make: function () { return forwardRow(fw, g); } });
+        });
+      });
+      keyed(s.body, items);
+    }
+    function removeAllBtn() { return btn('Remove all', 'trash', function () { return removeOrphans(); }, 'ds-btn--ghost ds-btn--danger'); }
+    function forwardRow(fw, g) {
+      var ctr = fw.container;
+      var bits = ['port ', { mono: String(fw.port) }, ' · ' + (fw.mode === 'path' ? 'path' : 'subdomain')];
+      bits.push(' · ' + (fw.project ? 'project ' + fw.project : 'no project'));
+      if (ctr) bits.push(' · ' + (ctr.running ? 'container ' : 'stopped container ') + ctr.name + (ctr.health === 'unhealthy' ? ', unhealthy' : ''));
+      if (fw.description && !(ctr && fw.description === 'Container ' + ctr.name)) bits.push(' · ' + fw.description);
+      var chips = [];
+      if (ctr) chips.push({ text: ctr.name, open: function () { openDetail(ctr.name); }, title: 'Open ' + ctr.name });
+      chips.push({ text: 'Open', href: fw.url, icon: 'external-link', title: fw.url });
+      return row({
+        dot: ctr && ctr.health === 'unhealthy' ? 'warn' : g.dot, name: fw.host,
+        note: [fw.public ? 'public' : '', fw.watch ? 'watched' : ''].filter(Boolean).join(', '),
+        sub: bits, chips: chips,
+        menu: function () {
+          var items = [{ label: 'Open ' + fw.host, icon: 'external-link', desc: fw.url, run: function () { window.open(fw.url, '_blank', 'noopener'); } }];
+          if (ctr) items.push({ label: 'Open ' + ctr.name, icon: 'docker', run: function () { openDetail(ctr.name); } });
+          items.push('-', { label: 'Warn me when it goes down', icon: 'bell', checked: !!fw.watch, desc: 'Its container stops or fails its health check, or nothing answers on the port', run: function () { setWatch(fw, !fw.watch); } });
+          items.push({ label: 'Project…', icon: 'folder', value: fw.project || 'None', run: function () { projectForm(fw); } });
+          items.push('-', { label: 'Remove…', icon: 'trash', danger: true, run: function () { removeForwardAsk(fw); } });
+          return items;
+        },
+      });
+    }
+    async function removeForward(host) {
+      var d = await getJson('/api/forwards/' + encodeURIComponent(host), { method: 'DELETE' });
+      return d;
+    }
+    function removeForwardAsk(fw) {
+      return ask({ title: 'Remove the forward ' + fw.host + '?', body: fw.url + ' stops answering. What runs behind it is left alone.', confirm: 'Remove', danger: true }, async function () {
+        var d = await removeForward(fw.host);
+        if (!d.ok) return refused(d, 'Could not remove ' + fw.host);
+        toast('Removed ' + fw.host, 'success');
+        st.fwd.at = 0;
+        refresh();
+        return true;
+      });
+    }
+    function removeOrphans() {
+      var orphans = (st.fwd.list || []).filter(function (fw) { return fw.state === 'orphaned'; });
+      if (!orphans.length) return Promise.resolve(false);
+      return ask({ title: 'Remove ' + plural(orphans.length, 'orphaned forward') + '?', body: 'Nothing is behind ' + (orphans.length === 1 ? 'it' : 'them') + ': ' + orphans.map(function (f) { return f.host; }).join(', ') + '.', confirm: 'Remove', danger: true }, async function () {
+        var n = 0, why = '';
+        for (var i = 0; i < orphans.length; i++) { var d = await removeForward(orphans[i].host); if (d.ok) n++; else why = d.error || why; }
+        toast('Removed ' + plural(n, 'orphaned forward'), n === orphans.length ? 'success' : 'error');
+        st.fwd.at = 0;
+        refresh();
+        if (n < orphans.length) return { ok: false, error: (orphans.length - n) + ' could not be removed' + (why ? ': ' + why : '') };
+        return true;
+      });
+    }
+    async function setWatch(fw, on) {
+      var d = await post('/api/forwards/' + encodeURIComponent(fw.host), { watch: on }, 'PATCH');
+      if (!d.ok) { toast(d.error || 'Could not change that', 'error'); return; }
+      toast(on ? 'You will be warned when ' + fw.host + ' goes down' : 'No longer watching ' + fw.host, 'success');
+      st.fwd.at = 0;
+      refresh();
+    }
+    async function projectForm(fw) {
+      if (!st.projects) {
+        var p = await getJson('/api/projects');
+        st.projects = (p.projects || []).map(function (x) { return x.alias; }).filter(Boolean);
+      }
+      var options = [['', 'No project']].concat(st.projects.map(function (a) { return [a, a]; }));
+      if (fw.project && st.projects.indexOf(fw.project) < 0) options.push([fw.project, fw.project]);
+      return D.form({
+        title: 'Which project does ' + fw.host + ' serve?', okLabel: 'Save',
+        fields: [{ name: 'project', label: 'Project', kind: 'select', options: options, value: fw.project || '', desc: 'Outside collaborators on that project can open it.' }],
+        onOk: async function (v) {
+          var d = await post('/api/forwards/' + encodeURIComponent(fw.host), { project: v.project || '' }, 'PATCH');
+          if (!d.ok) return refused(d, 'Could not change that');
+          toast(v.project ? fw.host + ' now serves ' + v.project : fw.host + ' is not linked to a project', 'success');
+          st.fwd.at = 0;
+          refresh();
+          return true;
+        },
+      });
+    }
+    /** Add a forward: to a container's published port, or (port null) to any port on this machine. The shared form (crundi-forward-form.js). */
+    async function forwardForm(port) {
+      var dt = st.detail, c = port && dt ? dt.c : null;
+      if (!window.CrundiForwardForm) { toast('The forward form did not load. Reload the page.', 'error'); return; }
+      if (!st.fwd.options) {
+        var o = await getJson('/api/forwards/options');
+        st.fwd.options = o && o.ok ? o : { choices: [] };
+      }
+      // A container's forward serves its stack's project; any other port picks one, the open project first.
+      if (!c && !st.projects) {
+        var p = await getJson('/api/projects');
+        st.projects = (p.projects || []).map(function (x) { return x.alias; }).filter(Boolean);
+      }
+      var project = c && dt.data ? (dt.data.overview.project || '') : '';
+      window.CrundiForwardForm.open({
+        apiFetch: opts.apiFetch, options: st.fwd.options, port: port || 0, name: c ? slug(c.service || c.name) : '',
+        projects: c ? null : st.projects.map(function (a) { return [a, a]; }), project: project,
+        description: c ? 'Container ' + c.name : '',
+        done: async function (d) {
+          if (d.pendingApproval) toast(d.error || 'Sent to the owner to approve', 'info');
+          else toast('Forward ready: ' + (d.forward && d.forward.url || ''), 'success');
+          await loadForwards(true);
+          if (!st.detail) refresh();
+        },
+      });
+    }
+
+    // ── System ──
+    var diskBusy = false;
+    async function loadDisk() {
+      if (diskBusy) return;
+      diskBusy = true;
+      var d = await getJson('/api/docker/system/df');
+      diskBusy = false;
+      if (d.unsupported) st.diskUnsup = true;
+      else if (!d.ok) st.diskErr = d.error || 'Could not measure';
+      else { st.disk = d.disk || {}; st.diskErr = ''; }
+      if (st.view === 'system' && !st.detail) draw('system');
+    }
+    function drawSystem(s) {
+      var e = st.data.system;
+      hide(s.sum, true);
+      if (!e) return;
+      // The spinner shown while it loaded goes once there is something to show.
+      swap(s.slot, '', null);
+      if (!s.parts) {
+        s.parts = { warn: mk('div', 'dk-warns', s.body), two: mk('div', 'dk-two', s.body), disk: mk('div', 'dk-disk', s.body) };
+        s.parts.eng = mk('div', '', s.parts.two); s.parts.cont = mk('div', '', s.parts.two);
+      }
+      var P = s.parts;
+      var warns = e.warnings || [];
+      swap(P.warn, JSON.stringify(warns), function () { return warns.map(function (w) { var n = D.notice({ tone: 'warn', text: w }); n.classList.add('dk-warn'); return n; }); });
+      hide(P.warn, !warns.length);
+      var engine = [
+        { k: 'Engine', v: e.version + (e.apiVersion ? ' (API ' + e.apiVersion + ')' : '') },
+        { k: 'Compose', v: e.compose || 'not installed' },
+        { k: 'System', v: e.os, words: true },
+        { k: 'Kernel', v: e.kernel },
+        { k: 'Machine', v: [e.cpus ? plural(e.cpus, 'CPU') : '', e.memory ? bytes(e.memory) : '', e.arch].filter(Boolean).join(' · ') },
+        { k: 'Storage', v: e.storageDriver },
+        { k: 'Cgroups', v: e.cgroup },
+        { k: 'Data', v: e.rootDir, copy: true },
+        { k: 'Name', v: e.name },
+      ].filter(function (r) { return r.v; });
+      swap(P.eng, JSON.stringify(engine), function () { return section('Engine', D.kv(engine)); });
+      var cont = [
+        { k: 'Containers', v: e.containers + ' (' + e.running + ' running, ' + e.paused + ' paused, ' + e.stopped + ' stopped)' },
+        { k: 'Images', v: String(e.images) },
+      ];
+      swap(P.cont, JSON.stringify(cont), function () { return section('Contents', D.kv(cont)); });
+      var k = st.disk;
+      var sig = st.diskUnsup ? 'unsup' : st.diskErr ? 'err:' + st.diskErr : !k ? 'wait' : JSON.stringify(k);
+      swap(P.disk, sig, function () {
+        if (st.diskUnsup) return D.empty({ icon: 'hard-drive', title: 'This server does not support measuring disk use' });
+        var out = [];
+        var head = D.sect({ title: 'Disk use' });
+        out.push(head);
+        if (st.diskErr) { out.push(D.failed(st.diskErr, function () { st.diskErr = ''; draw('system'); return loadDisk(); })); return out; }
+        if (!k) { var w = D.empty({ icon: 'hard-drive', title: 'Measuring', body: 'Docker walks every layer for this, which can take a while.' }); out.push(w); return out; }
+        var card = mk('div', 'ds-card ds-card--list');
+        [['Images', k.images, 'images-all', 'Cleaning removes every image no container uses'],
+          ['Stopped containers', k.containers, 'containers', 'Their writable layers; running ones are kept'],
+          ['Volumes', k.volumes, 'volumes', 'Data in volumes no container uses. Deleted for good'],
+          ['Build cache', k.build, 'build', 'Made again by the next build']].forEach(function (r) {
+          var x = r[1];
+          if (!x) return;
+          var desc = x.error ? x.error : plural(x.count, 'item') + ' · ' + bytes(x.size) + ', ' + bytes(x.reclaimable) + ' can be freed. ' + r[3];
+          var b = btn('Clean', 'trash', function () { return prune(r[2]); }, 'ds-btn--danger');
+          if (!x.error && !x.reclaimable && r[2] !== 'containers') { b.disabled = true; b.setAttribute('title', 'Nothing to free'); }
+          var set = D.set({ label: r[0], desc: desc, control: b });
+          if (x.error && x.detail) set.setAttribute('title', x.detail);
+          card.appendChild(set);
+        });
+        out.push(card);
+        var note = mk('p', 'dk-help');
+        note.textContent = 'Docker is shared by every project on this machine. A stopped container may be one someone means to start again.';
+        out.push(note);
+        return out;
+      });
+    }
+    function section(title, body) {
+      var w = mk('section', 'dk-sec');
+      w.appendChild(D.sect({ title: title }));
+      var card = mk('div', 'ds-card ds-card--list', w);
+      card.appendChild(body);
+      return w;
+    }
+    function prune(kind) {
+      var p = PRUNES[kind];
+      return ask({ title: p.title, body: p.body + ' Docker is shared by every project on this machine.', confirm: p.confirm, danger: true }, async function () {
+        var d = await post('/api/docker/prune', { kind: kind });
+        if (!d.ok) return refused(d, 'Clean-up failed');
+        toast('Removed ' + d.removed + (d.reclaimed ? ', freed ' + bytes(d.reclaimed) : ''), 'success');
+        st.disk = null;
+        if (st.view === 'system') loadDisk();
+        refresh();
+        return true;
+      });
+    }
+
+    // ── A container's page ──
     async function openDetail(id, tab) {
-      closeDetail();
-      st.detail = { id: id, tab: tab || 'overview', data: null, samples: [], logRef: null, shellRef: null, term: null, fit: null, lines: [], partial: {} };
-      drawSeg();
-      filterEl.style.display = 'none';
-      body.innerHTML = '<div class="dk-quiet">Loading…</div>';
+      var fromList = !st.detail && !R.page.hidden;
+      if (st.detail) closeDetail(true);
+      if (fromList) st.scroll[st.view] = R.page.scrollTop;
+      var known = (st.data.containers || []).filter(function (x) { return x.id === id || x.name === id; })[0] || null;
+      var dt = st.detail = { id: id, tab: tab || 'overview', data: null, c: known, lines: [], partial: {}, logRef: null, logStarted: false, shellRef: null, term: null, fit: null, ro: null, samples: [], statsOn: false, statsT: 0 };
+      clearTimeout(st.timer); st.timer = 0;
+      hide(R.bar, true); hide(R.page, true); hide(R.detail, false);
+      R.logT.textContent = '';
+      R.logFilter.input.value = '';
+      R.inspect.set('');
+      swap(R.statsBody, '', null);
+      drawHead();
+      TABS.forEach(function (t) { attr(R.dsegItems[t[0]], 'aria-checked', t[0] === dt.tab ? 'true' : 'false'); hide(R.pane[t[0]], t[0] !== dt.tab); });
+      swap(R.ovMain, 'loading', function () { return D.loading('Loading the container'); });
       var d = await getJson('/api/docker/containers/detail?id=' + encodeURIComponent(id));
-      if (!st.detail || st.detail.id !== id) return;
-      if (!d.ok) { body.innerHTML = '<div class="dk-quiet">' + esc(d.error || 'Could not open it') + '</div>'; return; }
-      st.detail.data = d;
-      st.detail.id = d.container.id;
-      drawDetail();
-      selectDetailTab(st.detail.tab);
-      loadForwards(false);   // its ports show their forwards; redrawn when they arrive
+      if (st.detail !== dt) return;
+      if (d.unsupported || !d.ok) {
+        swap(R.ovMain, 'fail:' + d.error, function () {
+          return d.unsupported ? D.empty({ icon: 'docker', title: 'This server does not support a container’s page' }) : D.failed(d.error || 'Could not open it', function () { return openDetail(id, dt.tab); });
+        });
+        return;
+      }
+      dt.data = d; dt.id = d.container.id; dt.c = d.container;
+      drawHead();
+      drawOverview();
+      R.inspect.set(JSON.stringify(d.inspect, null, 2));
+      selectTab(dt.tab);
+      loadForwards(false);
       schedule();
     }
-
-    function closeDetail() {
+    function closeDetail(quiet) {
       var dt = st.detail;
       if (!dt) return;
-      stopLogs();
-      closeShell();
-      if (dt.statsTimer) clearInterval(dt.statsTimer);
+      stopLogs(); stopStats(); closeShell();
       if (dt.ro) { try { dt.ro.disconnect(); } catch (e) { /* gone */ } }
       st.detail = null;
-      body.style.padding = '';
+      hide(R.detail, true);
+      if (quiet) return;
+      hide(R.bar, false); hide(R.page, false);
+      drawBar();
+      draw(st.view);
+      R.page.scrollTop = st.scroll[st.view] || 0;
+      var back = R.sec[st.view].body.__dk && R.sec[st.view].body.__dk.els[dt.id];
+      var b = back && back.querySelector('.ds-lrow');
+      if (b) b.focus({ preventScroll: true });
+      if (st.visible) refresh().then(schedule);
     }
-
-    function detailActions(c) {
-      var b = function (verb, label, ic, arm, cls) {
-        return '<button class="dk-btn ' + (cls || '') + '" data-a="ctr" data-verb="' + verb + '" data-id="' + esc(c.id) + '"' + (arm ? ' data-arm="' + esc(arm) + '"' : '') + '>' + icon(ic) + label + '</button>';
-      };
-      var h = '';
-      if (c.state === 'running') {
-        h += b('stop', 'Stop', 'stop', 'Stop ' + c.name + '?', 'danger') + b('restart', 'Restart', 'rotate-ccw') + b('pause', 'Pause', 'pause');
-        h += b('kill', 'Kill', 'zap', 'Kill it now?', 'danger');
-      } else if (c.state === 'paused') {
-        h += b('unpause', 'Resume', 'play') + b('stop', 'Stop', 'stop', 'Stop ' + c.name + '?', 'danger');
-      } else {
-        h += b('start', 'Start', 'play', '', 'primary');
-      }
-      h += '<button class="dk-btn" data-a="rename-open">' + icon('pencil') + 'Rename</button>';
-      h += '<button class="dk-btn danger" data-a="remove-open">' + icon('trash') + 'Remove</button>';
-      return h;
+    function back() {
+      if (!st.detail) return false;
+      closeDetail();
+      return true;
     }
-
-    function headHtml(c) {
-      return '<button class="dk-btn icon" data-a="back" title="Back to the list">' + icon('chevron-left') + '</button>'
-        + '<div class="dk-dtitle"><div class="dk-name"><span class="dk-dot dk-s-' + stateKey(c) + '"></span>' + esc(c.name) + '</div>'
-        + '<div class="dk-sub">' + esc(c.image) + ' · ' + esc(c.status) + (c.project ? ' · ' + esc(c.project) : '') + '</div></div>'
-        + '<div class="dk-btns" data-r="acts">' + detailActions(c) + '</div>';
+    function drawHead() {
+      var dt = st.detail, c = dt.c;
+      var name = c ? c.name : dt.id;
+      swap(R.crumbs, name, function () {
+        var cr = D.crumbs([{ text: VIEW[st.view].label, onClick: back, title: 'Back to the list' }, { text: name }], { label: 'Where you are' });
+        cr.classList.add('dk-crumbs__nav');
+        return cr;
+      });
+      swap(R.dstate, c ? dotOf(c) + c.status : '', function () {
+        if (!c) return null;
+        var out = [];
+        var d = mk('span', 'ds-dot ds-dot--' + dotOf(c)); d.setAttribute('aria-hidden', 'true'); out.push(d);
+        var w = mk('span', 'dk-dstate__w'); w.textContent = c.status; out.push(w);
+        return out;
+      });
+      var acts = c ? JSON.stringify([c.state, c.id]) : '';
+      swap(R.dacts, acts, function () {
+        if (!c) return null;
+        if (c.state === 'running') return [btn('Stop', 'stop', function () { return verb(c, 'stop'); }), btn('Restart', 'rotate-ccw', function () { return verb(c, 'restart'); }, 'dk-wide'), btn('Pause', 'pause', function () { return verb(c, 'pause'); }, 'dk-wide')];
+        if (c.state === 'paused') return [btn('Resume', 'play', function () { return verb(c, 'unpause'); }, 'ds-btn--primary'), btn('Stop', 'stop', function () { return verb(c, 'stop'); }, 'dk-wide')];
+        return [btn('Start', 'play', function () { return verb(c, 'start'); }, 'ds-btn--primary')];
+      });
+      hide(R.dmore, !c);
     }
-
-    function drawDetail() {
+    function detailMenu(trigger) {
       var dt = st.detail;
-      var c = dt.data.container;
-      body.style.padding = '0';
-      body.innerHTML = '<div class="dk-detail">'
-        + '<div class="dk-dhead" data-r="dhead">' + headHtml(c) + '</div>'
-        + '<div data-r="prompt"></div>'
-        + '<div class="dk-dtabs">' + ['overview', 'logs', 'stats', 'shell', 'inspect'].map(function (t) {
-          return '<button data-a="dtab" data-t="' + t + '">' + t.charAt(0).toUpperCase() + t.slice(1) + '</button>';
-        }).join('') + '</div>'
-        + '<div class="dk-pane scroll" data-p="overview">' + overviewHtml(dt.data.overview) + '</div>'
-        + '<div class="dk-pane" data-p="logs">'
-        + '<div class="dk-logbar"><input class="dk-filter" data-r="logfilter" type="search" placeholder="Filter lines" style="flex:1;max-width:280px">'
-        + '<label><input type="checkbox" data-r="logfollow" checked> Follow</label>'
-        + '<label><input type="checkbox" data-r="logts"> Times</label>'
-        + '<label><input type="checkbox" data-r="logwrap" checked> Wrap</label>'
-        + '<span class="dk-spacer"></span>'
-        + '<button class="dk-btn icon" data-a="log-copy" title="Copy">' + icon('copy') + '</button>'
-        + '<button class="dk-btn icon" data-a="log-clear" title="Clear">' + icon('x') + '</button></div>'
-        + '<div class="dk-logs wrap nots" data-r="logs"></div></div>'
-        + '<div class="dk-pane scroll" data-p="stats"><div data-r="stats"><div class="dk-quiet">Measuring…</div></div></div>'
-        + '<div class="dk-pane" data-p="shell"><div class="dk-shellbar" data-r="shellbar"></div><div class="dk-shell" data-r="shell"></div></div>'
-        + '<div class="dk-pane" data-p="inspect"><div class="dk-logbar"><span class="dk-spacer"></span><button class="dk-btn" data-a="inspect-copy">' + icon('copy') + 'Copy JSON</button></div>'
-        + '<pre class="dk-pre" data-r="inspect"></pre></div>'
-        + '</div>';
-      R2('inspect').textContent = JSON.stringify(dt.data.inspect, null, 2);
+      if (!dt || !dt.c) return;
+      var c = dt.c, narrow = !wide();
+      var shown = { running: narrow ? ['stop'] : ['stop', 'restart', 'pause'], paused: narrow ? ['unpause'] : ['unpause', 'stop'] }[c.state] || ['start'];
+      var items = verbItems(c).filter(function (x) { return !x.danger && shown.indexOf({ Stop: 'stop', Restart: 'restart', Pause: 'pause', Resume: 'unpause', Start: 'start' }[x.label]) < 0; });
+      if (items.length) items.push('-');
+      items.push({ label: 'Refresh', icon: 'refresh', run: function () { refreshDetail(); } });
+      items.push({ label: 'Rename…', icon: 'pencil', run: function () { renameForm(c); } });
+      items.push('-');
+      verbItems(c).filter(function (x) { return x.danger; }).forEach(function (x) { items.push(x); });
+      items.push({ label: 'Remove…', icon: 'trash', danger: true, run: function () { removeForm(c); } });
+      D.menuAt(0, 0, items, { trigger: trigger, title: c.name, align: 'end' });
     }
-    var R2 = function (k) { return body.querySelector('[data-r="' + k + '"]'); };
-
-    function overviewHtml(o) {
-      var kv = function (rows) {
-        return '<div class="dk-kv">' + rows.filter(function (r) { return r && r[1] !== '' && r[1] != null; }).map(function (r) {
-          return '<div class="k">' + esc(r[0]) + '</div><div class="v' + (r[2] ? ' hid' : '') + '">' + esc(r[1]) + '</div>';
-        }).join('') + '</div>';
-      };
-      var h = '<div class="dk-cols">';
-      h += '<div class="dk-sec"><h5>State</h5>' + kv([
-        ['Status', o.state + (o.health ? ' (' + o.health + ')' : '')],
-        ['Started', o.state === 'running' || o.state === 'paused' ? when(o.startedAt) : ''],
-        ['Finished', o.state !== 'running' && o.state !== 'paused' ? when(o.finishedAt) : ''],
-        ['Exit code', o.state === 'exited' ? String(o.exitCode) + (o.oomKilled ? ' (out of memory)' : '') : ''],
-        ['Error', o.error],
-        ['Restarts', String(o.restartCount)],
-        ['Restart policy', o.restartPolicy || 'no'],
-        ['Created', when(o.created)],
-      ]) + '</div>';
-      h += '<div class="dk-sec"><h5>Runs</h5>' + kv([
-        ['Image', o.image],
-        ['Image id', (o.imageId || '').replace('sha256:', '').slice(0, 12)],
-        ['Entrypoint', o.entrypoint],
-        ['Command', o.cmd],
-        ['Working dir', o.workingDir],
-        ['User', o.user],
-        ['Hostname', o.hostname],
-        ['Compose', o.project ? o.project + (o.service ? ' / ' + o.service : '') : ''],
-        ['Id', o.id],
-      ]) + '</div>';
-      h += '</div><div style="height:12px"></div><div class="dk-cols">';
-      h += '<div class="dk-sec"><h5>Ports</h5><div data-r="ports">' + portsHtml(o) + '</div></div>';
-      h += '<div class="dk-sec"><h5>Networks</h5>' + (o.networks.length
-        ? kv(o.networks.map(function (n) { return [n.name, (n.ip || 'no address') + (n.gateway ? '  via ' + n.gateway : '')]; }))
-        : '<div class="dk-quiet">Not on any network.</div>') + '</div>';
-      h += '</div><div style="height:12px"></div>';
-      h += '<div class="dk-sec"><h5>Mounts</h5>' + (o.mounts.length
-        ? kv(o.mounts.map(function (m) { return [m.destination, (m.type === 'volume' ? 'volume ' + (m.name.length > 40 ? m.name.slice(0, 12) + '…' : m.name) : m.source) + (m.rw ? '' : '  (read-only)')]; }))
-        : '<div class="dk-quiet">No mounts.</div>') + '</div>';
-      var hidden = o.env.some(function (e) { return e.hidden; });
-      h += '<div class="dk-sec"><h5>Environment</h5>' + (o.env.length
-        ? kv(o.env.map(function (e) { return [e.key, e.hidden ? 'hidden' : e.value, e.hidden]; }))
-          + (hidden ? '<div class="dk-note">Values that look like secrets are hidden here. Inspect shows everything.</div>' : '')
-        : '<div class="dk-quiet">None.</div>') + '</div>';
-      var labels = Object.keys(o.labels || {});
-      if (labels.length) {
-        h += '<div class="dk-sec"><details><summary>Labels (' + labels.length + ')</summary><div style="height:8px"></div>'
-          + kv(labels.sort().map(function (k) { return [k, o.labels[k]]; })) + '</details></div>';
-      }
-      return h;
+    /** The open container's state, read again: only what changed is written. Gone: back to the list. */
+    async function refreshDetail(force) {
+      var dt = st.detail;
+      if (!dt || !dt.data) return;
+      var d = await getJson('/api/docker/containers');
+      if (st.detail !== dt || !d.ok) return;
+      var c = (d.containers || []).filter(function (x) { return x.id === dt.id; })[0];
+      if (!c) { toast((dt.c && dt.c.name || 'The container') + ' is gone', ''); closeDetail(); return; }
+      var was = dt.c && dt.c.running, state = function (x) { return x ? [x.state, x.running, x.health].join('|') : ''; }, moved = state(c) !== state(dt.c);
+      if (JSON.stringify(c) !== JSON.stringify(dt.c)) { dt.c = c; drawHead(); }
+      // Overview and Inspect are the container's own page: read again when its state moved or something was done to it,
+      // so they do not say "running" with the old start time after a Stop, Start or Restart.
+      if (moved || force) await reloadDetail(dt);
+      if (st.detail !== dt) return;
+      if (was !== c.running && dt.tab === 'shell') { if (c.running && !dt.shellRef) openShell(); else shellBar(); }
     }
-
-    function selectDetailTab(t) {
+    async function reloadDetail(dt) {
+      var d = await getJson('/api/docker/containers/detail?id=' + encodeURIComponent(dt.id));
+      if (st.detail !== dt || !d.ok || !d.container) return;
+      dt.data = d; dt.c = d.container;
+      drawHead();
+      drawOverview();
+      var j = JSON.stringify(d.inspect, null, 2);
+      if (R.inspect.all() !== j) R.inspect.set(j);
+    }
+    function selectTab(t) {
       var dt = st.detail;
       if (!dt) return;
       dt.tab = t;
-      body.querySelectorAll('.dk-dtabs button').forEach(function (b) { b.classList.toggle('on', b.dataset.t === t); });
-      body.querySelectorAll('.dk-pane').forEach(function (p) { p.classList.toggle('on', p.dataset.p === t); });
-      if (t === 'logs' && !dt.logRef) followLogs();
+      TABS.forEach(function (x) { attr(R.dsegItems[x[0]], 'aria-checked', x[0] === t ? 'true' : 'false'); attr(R.dsegItems[x[0]], 'tabindex', x[0] === t ? '0' : '-1'); hide(R.pane[x[0]], x[0] !== t); });
+      if (!dt.data) return;
+      if (t === 'logs') { if (!dt.logStarted) followLogs(); else if (pressed(R.follow)) logEnd(); }
       if (t === 'stats') startStats(); else stopStats();
       if (t === 'shell') {
-        if (!dt.shellRef) openShell();
-        else setTimeout(fitShell, 30);
-        if (dt.term) dt.term.focus();
+        if (!dt.shellRef && !dt.term) openShell();
+        else { fitShell(); if (dt.term) dt.term.focus(); }
       }
     }
 
-    async function refreshDetailHead(force) {
-      var dt = st.detail;
-      if (!dt || !dt.data) return;
-      if (!force && R2('prompt') && R2('prompt').innerHTML) return;     // mid-rename/remove
-      if (!force && body.querySelector('.dk-dhead .dk-btn.armed')) return;
-      var d = await getJson('/api/docker/containers');
-      if (!st.detail || st.detail !== dt) return;
-      if (!d.ok) return;
-      var c = d.containers.filter(function (x) { return x.id === dt.id; })[0];
-      if (!c) {
-        // Removed from elsewhere (or by us): back to the list.
-        toast((dt.data.container.name || 'The container') + ' is gone', '');
-        setView('containers');
-        return;
-      }
-      var wasRunning = dt.data.container.running;
-      dt.data.container = c;
-      var head = R2('dhead');
-      if (head) head.innerHTML = headHtml(c);
-      if (!wasRunning && c.running && dt.tab === 'shell' && !dt.shellRef) openShell();
-      if (wasRunning !== c.running && dt.tab === 'shell') drawShellBar();
+    // Overview: State and Runs side by side where there is room, then Ports, Networks, Mounts, Environment, Labels.
+    function drawOverview() {
+      var dt = st.detail, o = dt.data.overview;
+      swap(R.ovMain, 'ov:' + dt.id + ':' + JSON.stringify(o), function () {
+        var out = [], two = mk('div', 'dk-two');
+        two.appendChild(section('State', D.kv([
+          { k: 'Status', v: o.state + (o.health ? ' (' + o.health + ')' : ''), words: true },
+          (o.state === 'running' || o.state === 'paused') && when(o.startedAt) ? { k: 'Started', v: when(o.startedAt), words: true } : null,
+          o.state !== 'running' && o.state !== 'paused' && when(o.finishedAt) ? { k: 'Finished', v: when(o.finishedAt), words: true } : null,
+          o.state === 'exited' ? { k: 'Exit code', v: String(o.exitCode) + (o.oomKilled ? ' (out of memory)' : '') } : null,
+          o.error ? { k: 'Error', v: o.error, words: true } : null,
+          { k: 'Restarts', v: String(o.restartCount || 0) },
+          { k: 'Restart policy', v: o.restartPolicy || 'no' },
+          when(o.created) ? { k: 'Created', v: when(o.created), words: true } : null,
+        ])));
+        two.appendChild(section('Runs', D.kv([
+          { k: 'Image', v: o.image, copy: true },
+          o.imageId ? { k: 'Image id', v: String(o.imageId).replace('sha256:', '').slice(0, 12) } : null,
+          o.entrypoint ? { k: 'Entrypoint', v: o.entrypoint } : null,
+          o.cmd ? { k: 'Command', v: o.cmd, copy: true } : null,
+          o.workingDir ? { k: 'Working dir', v: o.workingDir } : null,
+          o.user ? { k: 'User', v: o.user } : null,
+          o.hostname ? { k: 'Hostname', v: o.hostname } : null,
+          o.project ? { k: 'Compose', v: o.project + (o.service ? ' / ' + o.service : '') } : null,
+          { k: 'Id', v: o.id, copy: true },
+        ])));
+        out.push(two);
+        R.ports = mk('section', 'dk-sec');
+        R.ports.__sig = null;
+        out.push(R.ports);
+        out.push(section('Networks', o.networks.length ? D.kv(o.networks.map(function (n) { return { k: n.name, v: (n.ip || 'no address') + (n.gateway ? '  via ' + n.gateway : '') }; })) : quiet('Not on any network.')));
+        out.push(section('Mounts', o.mounts.length ? D.kv(o.mounts.map(function (m) { return { k: m.destination, v: (m.type === 'volume' ? 'volume ' + (m.name.length > 40 ? m.name.slice(0, 12) + '…' : m.name) : m.source) + (m.rw ? '' : '  (read-only)') }; })) : quiet('No mounts.')));
+        var env = section('Environment', o.env.length ? D.kv(o.env.map(function (e) { return { k: e.key, v: e.hidden ? 'hidden' : e.value, words: e.hidden }; })) : quiet('None.'));
+        if (o.env.some(function (e) { return e.hidden; })) { var p = mk('p', 'dk-help', env); p.textContent = 'Values that look like secrets are hidden here. Inspect shows everything.'; }
+        out.push(env);
+        var labels = Object.keys(o.labels || {}).sort();
+        if (labels.length) {
+          var lw = mk('section', 'dk-sec'), card = mk('div', 'ds-card ds-card--list');
+          card.id = 'dk-labels-' + (++refSeq);
+          card.appendChild(D.kv(labels.map(function (k) { return { k: k, v: o.labels[k] }; })));
+          lw.appendChild(D.sect({ title: 'Labels', n: labels.length, open: false, body: card }));
+          lw.appendChild(card);
+          out.push(lw);
+        }
+        return out;
+      });
+      drawPorts();
     }
-
-    // Rename / remove: an inline prompt under the header, not a dialog (an
-    // Android web view shows no prompt() or confirm()).
-    function openPrompt(kind) {
+    function quiet(text) { var p = mk('div', 'dk-quiet'); p.textContent = text; return p; }
+    /** The ports, each with its forwards and Add forward: drawn again when the forwards change. */
+    function drawPorts() {
       var dt = st.detail;
-      if (!dt) return;
-      var c = dt.data.container;
-      var box = R2('prompt');
-      if (kind === 'rename') {
-        box.innerHTML = '<div class="dk-prompt"><span>New name</span><input type="text" data-r="newname" value="' + esc(c.name) + '" spellcheck="false" autocomplete="off">'
-          + '<button class="dk-btn primary" data-a="rename-do">Rename</button><button class="dk-btn" data-a="prompt-close">Cancel</button></div>';
-        var inp = R2('newname'); inp.focus(); inp.select();
-        inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') doRename(); if (e.key === 'Escape') box.innerHTML = ''; });
-      } else {
-        box.innerHTML = '<div class="dk-prompt"><span>Remove <b>' + esc(c.name) + '</b>? This cannot be undone.</span>'
-          + '<label><input type="checkbox" data-r="rmvol"> Also its anonymous volumes</label>'
-          + (c.running || c.state === 'paused' ? '<label><input type="checkbox" data-r="rmforce" checked> Stop it first</label>' : '')
-          + '<span class="dk-spacer"></span><button class="dk-btn danger armed" data-a="remove-do">' + icon('trash') + 'Remove</button><button class="dk-btn" data-a="prompt-close">Cancel</button></div>';
-      }
-    }
-
-    async function doRename() {
-      var dt = st.detail, inp = R2('newname');
-      if (!dt || !inp) return;
-      var d = await post('/api/docker/containers/rename', { id: dt.id, name: inp.value.trim() });
-      if (!d.ok) { toast(d.error || 'Could not rename it', 'error'); return; }
-      toast('Renamed to ' + d.name, 'success');
-      R2('prompt').innerHTML = '';
-      refreshDetailHead(true);
-    }
-
-    async function doRemove() {
-      var dt = st.detail;
-      if (!dt) return;
-      var vol = R2('rmvol'), force = R2('rmforce');
-      var d = await post('/api/docker/containers/remove', { id: dt.id, volumes: !!(vol && vol.checked), force: !!(force && force.checked) });
-      if (!d.ok) { toast(d.error || 'Could not remove it', 'error'); return; }
-      toast('Removed ' + d.name, 'success');
-      setView('containers');
+      if (!dt || !dt.data || !R.ports) return;
+      var o = dt.data.overview;
+      var model = o.ports.map(function (p) { return [p.private, p.type, p.ip, p.public, p.public ? (st.fwd.byPort[p.public] || []).map(function (f) { return [f.host, f.url, f.public]; }) : []]; });
+      swap(R.ports, JSON.stringify(model), function () {
+        if (!o.ports.length) return [D.sect({ title: 'Ports' }), quiet('No ports.')];
+        var card = mk('div', 'ds-card ds-card--list');
+        o.ports.forEach(function (p) {
+          var ctl = mk('span', 'dk-portctl');
+          if (p.public) {
+            var fws = st.fwd.byPort[p.public] || [];
+            fws.forEach(function (fw) { chip({ text: fw.host, href: fw.url, icon: 'external-link', title: 'Forward: ' + fw.url + (fw.public ? ' (public)' : '') }, ctl); });
+            ctl.appendChild(btn(fws.length ? 'Another' : 'Add forward', 'plus', function () { return forwardForm(p.public); }));
+          }
+          card.appendChild(D.set({ label: p.private + '/' + p.type, desc: p.public ? (p.ip || '0.0.0.0') + ':' + p.public : 'Not published', control: p.public ? ctl : null }));
+        });
+        return [D.sect({ title: 'Ports' }), card];
+      });
     }
 
     // ── Logs ──
-
-    var MAX_LINES = 5000;
-
     function followLogs() {
       var dt = st.detail;
       if (!dt) return;
       stopLogs();
-      dt.lines = [];
-      dt.partial = {};
-      var box = R2('logs');
-      if (box) box.innerHTML = '';
+      dt.lines = []; dt.partial = {}; dt.logStarted = true;
+      R.logT.textContent = '';
       dt.logRef = 'l' + (++refSeq);
       if (!send({ type: 'docker-logs-follow', ref: dt.logRef, id: dt.id, tail: 500 })) {
-        // No live socket: fall back to a one-off read so the tab is not blank.
+        // No live socket: the log read once, so the page is not blank.
         dt.logRef = null;
         getJson('/api/docker/containers/logs?id=' + encodeURIComponent(dt.id) + '&tail=500').then(function (d) {
-          if (!st.detail || st.detail !== dt) return;
+          if (st.detail !== dt) return;
+          if (d.unsupported) { sysLine('This server does not support reading a log here.'); return; }
           if (!d.ok) { sysLine(d.error || 'Could not read the log'); return; }
-          addFrames([{ stream: 'stdout', text: d.text }]);
-          sysLine('Not live: the connection to the server is down.');
+          addFrames([{ stream: 'stdout', text: d.text || '' }]);
+          flushPartial();
+          sysLine('Not live: the connection to the server is down. This is the log as it was read once.');
         });
       }
     }
-
     function stopLogs() {
       var dt = st.detail;
       if (dt && dt.logRef) { send({ type: 'docker-logs-stop', ref: dt.logRef }); dt.logRef = null; }
     }
-
+    function logEnd() { R.logT.scrollTop = R.logT.scrollHeight; }
     function sysLine(text) {
-      var box = R2('logs');
-      if (!box) return;
-      var div = document.createElement('div');
-      div.className = 'ln sys';
+      var div = mk('div', 'dk-ln dk-ln--sys', R.logT);
       div.textContent = '— ' + text;
-      box.appendChild(div);
-      if (R2('logfollow') && R2('logfollow').checked) box.scrollTop = box.scrollHeight;
+      if (pressed(R.follow)) logEnd();
     }
-
+    function logFilter() { return String(R.logFilter.input.value || '').trim(); }
     function addFrames(frames) {
       var dt = st.detail;
       if (!dt) return;
       var fresh = [];
       frames.forEach(function (f) {
         var key = f.stream === 'stderr' ? 'e' : 'o';
-        var text = (dt.partial[key] || '') + f.text;
-        var parts = text.split('\n');
+        var parts = ((dt.partial[key] || '') + f.text).split('\n');
         dt.partial[key] = parts.pop();
         parts.forEach(function (line) {
           if (line.charAt(line.length - 1) === '\r') line = line.slice(0, -1);
@@ -832,708 +1462,38 @@
       });
       var dropped = 0;
       if (dt.lines.length > MAX_LINES) { dropped = dt.lines.length - MAX_LINES; dt.lines.splice(0, dropped); }
-      var box = R2('logs');
-      if (!box) return;
-      var filter = (R2('logfilter') && R2('logfilter').value.trim()) || '';
-      var frag = document.createDocumentFragment();
+      var filter = logFilter(), frag = document.createDocumentFragment();
       fresh.forEach(function (rec) { var n = lineNode(rec, filter); if (n) frag.appendChild(n); });
-      box.appendChild(frag);
-      while (dropped-- > 0 && box.firstChild) box.removeChild(box.firstChild);
-      if (R2('logfollow') && R2('logfollow').checked) box.scrollTop = box.scrollHeight;
+      R.logT.appendChild(frag);
+      while (R.logT.childNodes.length > MAX_LINES && R.logT.firstChild) R.logT.removeChild(R.logT.firstChild);
+      // Follow off only stops the scrolling: the lines still come in.
+      if (pressed(R.follow)) logEnd();
     }
-
     function lineNode(rec, filter) {
       if (filter && stripAnsi(rec.text).toLowerCase().indexOf(filter.toLowerCase()) < 0) return null;
       var div = document.createElement('div');
-      div.className = 'ln' + (rec.err ? ' err' : '');
-      div.innerHTML = (rec.ts ? '<span class="ts">' + esc(rec.ts.replace('T', ' ').slice(0, 23)) + '</span>' : '') + ansiHtml(rec.text, filter);
+      div.className = 'dk-ln' + (rec.err ? ' dk-ln--err' : '');
+      div.innerHTML = (rec.ts ? '<span class="dk-ts">' + esc(rec.ts.replace('T', ' ').slice(0, 23)) + ' </span>' : '') + ansiHtml(rec.text, filter);
       return div;
     }
-
     function redrawLogs() {
-      var dt = st.detail, box = R2('logs');
-      if (!dt || !box) return;
-      var filter = (R2('logfilter') && R2('logfilter').value.trim()) || '';
-      var frag = document.createDocumentFragment();
+      var dt = st.detail;
+      if (!dt) return;
+      var filter = logFilter(), frag = document.createDocumentFragment();
       dt.lines.forEach(function (rec) { var n = lineNode(rec, filter); if (n) frag.appendChild(n); });
-      box.innerHTML = '';
-      box.appendChild(frag);
-      box.scrollTop = box.scrollHeight;
+      R.logT.textContent = '';
+      R.logT.appendChild(frag);
+      logEnd();
     }
-
-    // ── Stats ──
-
-    function startStats() {
-      var dt = st.detail;
-      if (!dt || dt.statsTimer) return;
-      var tick = async function () {
-        if (!st.visible || document.hidden) return;
-        var d = await getJson('/api/docker/containers/stats?id=' + encodeURIComponent(dt.id));
-        if (!st.detail || st.detail !== dt) return;
-        if (!d.ok) { R2('stats').innerHTML = '<div class="dk-quiet">' + esc(d.error || 'No numbers') + '</div>'; return; }
-        if (!d.running) { R2('stats').innerHTML = '<div class="dk-quiet">The container is not running, so there is nothing to measure.</div>'; dt.samples = []; return; }
-        if (d.stats) { dt.samples.push(d.stats); if (dt.samples.length > 120) dt.samples.shift(); }
-        drawStats();
-      };
-      tick();
-      dt.statsTimer = setInterval(tick, 2000);
-    }
-
-    function stopStats() {
-      var dt = st.detail;
-      if (dt && dt.statsTimer) { clearInterval(dt.statsTimer); dt.statsTimer = null; }
-    }
-
-    function rates(samples, key) {
-      var out = [];
-      for (var i = 1; i < samples.length; i++) {
-        var dtSec = (samples[i].at - samples[i - 1].at) / 1000;
-        out.push(dtSec > 0 ? Math.max(0, (samples[i][key] - samples[i - 1][key]) / dtSec) : 0);
-      }
-      return out;
-    }
-
-    function drawStats() {
-      var dt = st.detail, s = dt.samples;
-      var box = R2('stats');
-      if (!box || !s.length) return;
-      var last = s[s.length - 1];
-      var cpu = s.map(function (x) { return x.cpuPct; });
-      var mem = s.map(function (x) { return x.memory; });
-      var rx = rates(s, 'netRx'), tx = rates(s, 'netTx'), br = rates(s, 'blkRead'), bw = rates(s, 'blkWrite');
-      var lastOf = function (a) { return a.length ? a[a.length - 1] : null; };
-      var card = function (title, value, sub, svg, legend) {
-        return '<div class="dk-chart"><div class="h"><span class="t">' + esc(title) + '</span><span class="v">' + esc(value) + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</span></div>'
-          + svg + (legend || '') + '</div>';
-      };
-      var leg = function (a, ca, b, cb) {
-        return '<div class="leg"><span><i style="background:' + ca + '"></i>' + esc(a) + '</span><span><i style="background:' + cb + '"></i>' + esc(b) + '</span></div>';
-      };
-      var memPct = last.memoryLimit ? (last.memory / last.memoryLimit) * 100 : null;
-      box.innerHTML = '<div class="dk-charts">'
-        + card('CPU', pct(last.cpuPct), last.cpus ? 'of one core · ' + last.cpus + ' available' : '', chartSvg([{ values: cpu, color: 'var(--accent)' }], 100))
-        + card('Memory', bytes(last.memory), last.memoryLimit ? 'of ' + bytes(last.memoryLimit) + (memPct != null ? ' (' + pct(memPct) + ')' : '') : '', chartSvg([{ values: mem, color: 'var(--green)' }]))
-        + card('Network', bytes(lastOf(rx)) + '/s', 'in', chartSvg([{ values: rx, color: '#22d3ee' }, { values: tx, color: '#c084fc' }]),
-          leg('in ' + bytes(lastOf(rx)) + '/s · ' + bytes(last.netRx) + ' total', '#22d3ee', 'out ' + bytes(lastOf(tx)) + '/s · ' + bytes(last.netTx) + ' total', '#c084fc'))
-        + card('Disk', bytes(lastOf(br)) + '/s', 'read', chartSvg([{ values: br, color: '#fbbf24' }, { values: bw, color: '#f87171' }]),
-          leg('read ' + bytes(last.blkRead) + ' total', '#fbbf24', 'write ' + bytes(last.blkWrite) + ' total', '#f87171'))
-        + '</div><div class="dk-note">' + last.pids + ' processes · a sample every 2 seconds, the last ' + Math.round(s.length * 2 / 60 * 10) / 10 + ' minutes</div>';
-    }
-
-    // ── Shell ──
-
-    function drawShellBar(text) {
-      var dt = st.detail, bar = R2('shellbar');
-      if (!dt || !bar) return;
-      var c = dt.data.container;
-      if (text) { bar.innerHTML = '<span style="flex:1">' + esc(text) + '</span>' + (c.running ? '<button class="dk-btn" data-a="shell-again">' + icon('terminal') + 'Open again</button>' : ''); return; }
-      if (!c.running) { bar.innerHTML = '<span>Start the container to open a shell in it.</span>'; return; }
-      bar.innerHTML = '<span style="flex:1">A shell inside <b>' + esc(c.name) + '</b> (bash when the image has it, else sh)</span>'
-        + '<button class="dk-btn" data-a="shell-again" title="Close this shell and open a fresh one">' + icon('rotate-ccw') + 'New shell</button>';
-    }
-
-    function openShell() {
+    var logT = 0;
+    R.logFilter.input.addEventListener('input', function () { clearTimeout(logT); logT = setTimeout(redrawLogs, 150); });
+    R.logFilter.input.addEventListener('keydown', function (e) { if (e.key === 'Escape' && R.logFilter.input.value) { e.preventDefault(); e.stopPropagation(); R.logFilter.input.value = ''; redrawLogs(); } });
+    function copyLog() {
       var dt = st.detail;
       if (!dt) return;
-      closeShell();
-      var c = dt.data.container;
-      drawShellBar();
-      if (!c.running) return;
-      if (!opts.Terminal) { drawShellBar('The terminal component did not load on this page.'); return; }
-      var mountEl = R2('shell');
-      mountEl.innerHTML = '';
-      var term = new opts.Terminal({
-        cursorBlink: true, fontSize: 13, fontFamily: opts.termFont, theme: opts.termTheme,
-        scrollback: 5000, convertEol: false, allowProposedApi: true,
-      });
-      var fit = opts.FitAddon ? new opts.FitAddon.FitAddon() : null;
-      if (fit) term.loadAddon(fit);
-      term.open(mountEl);
-      dt.term = term; dt.fit = fit;
-      try { fit && fit.fit(); } catch (e) { /* not laid out yet */ }
-      var ref = 's' + (++refSeq);
-      dt.shellRef = ref;
-      term.onData(function (data) { send({ type: 'docker-shell-input', ref: ref, data: data }); });
-      term.onResize(function (sz) { send({ type: 'docker-shell-resize', ref: ref, cols: sz.cols, rows: sz.rows }); });
-      if (!send({ type: 'docker-shell-open', ref: ref, id: dt.id, cols: term.cols, rows: term.rows })) {
-        drawShellBar('No connection to the server right now.');
-        dt.shellRef = null;
-        return;
-      }
-      if (window.ResizeObserver && !dt.ro) {
-        dt.ro = new ResizeObserver(function () { fitShell(); });
-        dt.ro.observe(mountEl);
-      }
-      setTimeout(function () { fitShell(); term.focus(); }, 40);
+      var ts = pressed(R.times);
+      D.copy(dt.lines.map(function (l) { return (ts && l.ts ? l.ts + ' ' : '') + stripAnsi(l.text); }).join('\n'));
     }
-
-    function fitShell() {
-      var dt = st.detail;
-      if (!dt || !dt.fit || !dt.term || dt.tab !== 'shell') return;
-      try { dt.fit.fit(); } catch (e) { /* hidden */ }
-    }
-
-    function closeShell() {
-      var dt = st.detail;
-      if (!dt) return;
-      if (dt.shellRef) { send({ type: 'docker-shell-close', ref: dt.shellRef }); dt.shellRef = null; }
-      if (dt.term) { try { dt.term.dispose(); } catch (e) { /* gone */ } dt.term = null; dt.fit = null; }
-    }
-
-    // ── Stacks ──
-
-    function drawStacks() {
-      var list = st.data.stacks || [];
-      if (!list.length || !list[0].containers) {
-        body.innerHTML = '<div class="dk-empty">' + icon('layers') + '<b>No Compose projects</b><span>Projects started with <code>docker compose</code> show here, with their services.</span></div>';
-        return;
-      }
-      var f = st.filter.stacks || '';
-      var shown = list.filter(function (s) { return matches(f, [s.name, s.directory].concat(s.containers.map(function (c) { return c.service + ' ' + c.name; }))); });
-      if (!shown.length) { body.innerHTML = '<div class="dk-quiet">Nothing matches the filter.</div>'; return; }
-      body.innerHTML = shown.map(function (s) {
-        var state = s.live === s.total ? 'ok' : s.live === 0 ? '' : 'warn';
-        var where = s.files.length ? s.files.join(', ') : 'compose file unknown';
-        if (s.files.length && !s.filesPresent) where += '  (not found on this machine)';
-        var noFile = s.filesPresent ? '' : ' disabled title="Needs the compose file, which was not found"';
-        var b = function (action, label, ic, cls, extra) {
-          return '<button class="dk-btn ' + (cls || '') + '" data-a="stack" data-name="' + esc(s.name) + '" data-act="' + action + '"' + (extra || '') + '>' + icon(ic) + label + '</button>';
-        };
-        var btns = b('up', 'Up', 'arrow-up', 'primary', noFile) + b('pull', 'Pull', 'download', '', noFile);
-        if (s.live) btns += b('restart', 'Restart', 'rotate-ccw') + b('stop', 'Stop', 'stop', 'danger', ' data-arm="Stop ' + esc(s.name) + '?"');
-        else btns += b('start', 'Start', 'play');
-        btns += b('down', 'Down', 'trash', 'danger', ' data-arm="Down: remove its containers?"');
-        return '<div class="dk-stack"><div class="dk-stack-head"><div class="dk-main">'
-          + '<div class="dk-stack-name">' + esc(s.name) + '<span class="dk-chip ' + state + '">' + s.live + '/' + s.total + ' running</span></div>'
-          + '<div class="dk-sub" title="' + esc(where) + '">' + esc(where) + '</div></div>'
-          + '<div class="dk-btns">' + btns + '</div></div>'
-          + s.containers.map(function (c) {
-            return '<div class="dk-svc" data-a="open" data-id="' + esc(c.id) + '"><span class="dk-dot dk-s-' + stateKey(c) + '"></span>'
-              + '<div class="dk-main"><div class="dk-name">' + esc(c.service || c.name) + '</div><div class="dk-sub">' + esc(c.name) + '</div></div>'
-              + '<div class="dk-sub img">' + esc(c.image) + (c.ports.filter(function (p) { return p.public; }).length ? ' · ' + esc(c.ports.filter(function (p) { return p.public; }).slice(0, 2).map(portText).join('  ')) : '') + '</div>'
-              + '<div class="dk-sub">' + esc(c.status) + '</div></div>';
-          }).join('')
-          + '</div>';
-      }).join('');
-    }
-
-    async function stackAction(name, action) {
-      var d = await post('/api/docker/stacks/action', { name: name, action: action });
-      if (!d.ok) { toast(d.error || 'Could not run it', 'error'); return; }
-      watchJob(d.job, name + ': compose ' + action);
-    }
-
-    // ── Images ──
-
-    function drawImages() {
-      var list = st.data.images || [];
-      var f = st.filter.images || '';
-      var used = list.filter(function (i) { return i.usedBy.length; }).length;
-      var total = list.reduce(function (a, i) { return a + i.size; }, 0);
-      var html = '<div class="dk-toolbar">'
-        + '<input class="dk-filter" data-r="pullref" type="text" placeholder="Pull an image, e.g. nginx:alpine" autocomplete="off" spellcheck="false" style="max-width:300px">'
-        + '<button class="dk-btn primary" data-a="pull">' + icon('download') + 'Pull</button><span class="dk-spacer"></span>'
-        + '<button class="dk-btn danger" data-a="prune" data-kind="images" data-arm="Remove untagged images?">' + icon('trash') + 'Clean untagged</button>'
-        + '<button class="dk-btn danger" data-a="prune" data-kind="images-all" data-arm="Remove every unused image?">' + icon('trash') + 'Clean unused</button>'
-        + '</div>'
-        + '<div class="dk-quiet" style="margin-bottom:8px">' + list.length + ' images, ' + used + ' in use · ' + bytes(total) + '</div>';
-      var shown = list.filter(function (i) { return matches(f, [i.name, i.tags.join(' '), i.id, i.usedBy.join(' ')]); });
-      if (!list.length) html += '<div class="dk-empty">' + icon('archive') + '<b>No images</b></div>';
-      else if (!shown.length) html += '<div class="dk-quiet">Nothing matches the filter.</div>';
-      else html += '<div class="dk-list">' + shown.map(function (i) {
-        var extra = i.tags.slice(1);
-        return '<div class="dk-row plain"><div class="dk-main"><div class="dk-name">' + esc(i.name) + '</div>'
-          + '<div class="dk-sub">' + esc(i.id) + ' · ' + bytes(i.size) + ' · ' + ago(i.created) + (extra.length ? ' · also ' + esc(extra.join(', ')) : '') + '</div></div>'
-          + '<div class="dk-mid">' + (i.usedBy.length ? i.usedBy.slice(0, 4).map(function (n) { return '<span class="dk-chip ok link" data-a="open" data-id="' + esc(n) + '">' + esc(n) + '</span>'; }).join('') + (i.usedBy.length > 4 ? '<span class="dk-chip">+' + (i.usedBy.length - 4) + '</span>' : '') : (i.dangling ? '<span class="dk-chip warn">untagged</span>' : '<span class="dk-chip">unused</span>')) + '</div>'
-          + '<div class="dk-btns">' + (i.usedBy.length
-            ? '<button class="dk-btn icon" disabled title="In use: remove its containers first">' + icon('trash') + '</button>'
-            : '<button class="dk-btn icon danger" data-a="rm-image" data-id="' + esc(i.fullId) + '" data-arm="Remove?" title="Remove">' + icon('trash') + '</button>') + '</div>'
-          + '</div>';
-      }).join('') + '</div>';
-      body.innerHTML = html;
-      var inp = R2('pullref');
-      if (inp) inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') pull(); });
-    }
-
-    async function pull() {
-      var inp = R2('pullref');
-      var ref = inp ? inp.value.trim() : '';
-      if (!ref) { if (inp) inp.focus(); return; }
-      var d = await post('/api/docker/images/pull', { reference: ref });
-      if (!d.ok) { toast(d.error || 'Could not pull it', 'error'); return; }
-      if (inp) inp.value = '';
-      watchJob(d.job, 'Pull ' + ref);
-    }
-
-    // ── Volumes ──
-
-    function drawVolumes() {
-      var list = st.data.volumes || [];
-      var f = st.filter.volumes || '';
-      var unused = list.filter(function (v) { return !v.usedBy.length; }).length;
-      var html = '<div class="dk-toolbar"><span class="dk-quiet">' + list.length + ' volumes, ' + unused + ' not used by any container. Sizes are under System.</span><span class="dk-spacer"></span>'
-        + '<button class="dk-btn danger" data-a="prune" data-kind="volumes" data-arm="Delete every unused volume and its data?">' + icon('trash') + 'Clean unused</button></div>';
-      var shown = list.filter(function (v) { return matches(f, [v.name, v.project, v.driver, v.usedBy.join(' ')]); });
-      if (!list.length) html += '<div class="dk-empty">' + icon('hard-drive') + '<b>No volumes</b></div>';
-      else if (!shown.length) html += '<div class="dk-quiet">Nothing matches the filter.</div>';
-      else html += '<div class="dk-list">' + shown.map(function (v) {
-        var name = v.anonymous ? 'anonymous ' + v.name.slice(0, 12) : v.name;
-        return '<div class="dk-row plain"><div class="dk-main"><div class="dk-name" title="' + esc(v.name) + '">' + esc(name) + '</div>'
-          + '<div class="dk-sub" title="' + esc(v.mountpoint) + '">' + esc(v.driver) + (v.project ? ' · ' + esc(v.project) : '') + ' · ' + ago(v.created) + '</div></div>'
-          + '<div class="dk-mid">' + (v.usedBy.length ? v.usedBy.map(function (n) { return '<span class="dk-chip ok link" data-a="open" data-id="' + esc(n) + '">' + esc(n) + '</span>'; }).join('') : '<span class="dk-chip">unused</span>') + '</div>'
-          + '<div class="dk-btns">' + (v.usedBy.length
-            ? '<button class="dk-btn icon" disabled title="In use">' + icon('trash') + '</button>'
-            : '<button class="dk-btn icon danger" data-a="rm-volume" data-id="' + esc(v.name) + '" data-arm="Delete its data?" title="Remove">' + icon('trash') + '</button>') + '</div></div>';
-      }).join('') + '</div>';
-      body.innerHTML = html;
-    }
-
-    // ── Forwards ──
-    //
-    // Crundi's own forwards (name.<domain> or /tunnel/name/ to 127.0.0.1:port),
-    // matched to containers by the host port they publish. The server says
-    // what is behind each forward's port: a running container, a stopped one,
-    // some other program, or nothing at all, which makes the forward an orphan.
-
-    function takeForwards(list) {
-      st.fwd.list = list;
-      st.fwd.at = Date.now();
-      var by = {};
-      list.forEach(function (fw) { (by[fw.port] = by[fw.port] || []).push(fw); });
-      st.fwd.byPort = by;
-    }
-
-    async function loadForwards(force) {
-      if (!force && st.fwd.list && Date.now() - st.fwd.at < 15000) return;
-      st.fwd.at = Date.now();   // one request at a time, not one per poll
-      var d = await getJson('/api/docker/forwards').catch(function () { return null; });
-      if (!d || !d.ok) return;
-      takeForwards(d.forwards || []);
-      drawSeg();
-      if (st.detail) drawPortsNow();
-      else if (st.view === 'containers' || st.view === 'forwards') draw();
-    }
-
-    function fwdChip(fw) {
-      return '<span class="dk-chip fwd link" data-a="open-url" data-url="' + esc(fw.url) + '" title="Forward: ' + esc(fw.url) + (fw.public ? ' (public)' : '') + '">'
-        + icon('external-link') + esc(fw.host) + '</span>';
-    }
-
-    function slug(text) {
-      return String(text || '').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32).replace(/-+$/, '') || 'app';
-    }
-
-    function portsHtml(o) {
-      if (!o.ports.length) return '<div class="dk-quiet">No ports.</div>';
-      return o.ports.map(function (p) {
-        var where = p.public ? (p.ip || '0.0.0.0') + ':' + p.public : 'not published';
-        var right = '';
-        if (p.public) {
-          var fws = st.fwd.byPort[p.public] || [];
-          right = fws.map(fwdChip).join('')
-            + '<button class="dk-btn" data-a="fwd-add" data-port="' + p.public + '" title="Reach this port through Crundi, by name">' + icon('plus') + (fws.length ? 'Another' : 'Add forward') + '</button>';
-        }
-        return '<div class="dk-port"><span class="k">' + esc(p.private + '/' + p.type) + '</span><span class="v">' + esc(where) + '</span>' + (right ? '<span class="acts">' + right + '</span>' : '') + '</div>'
-          + '<div data-r="fwdform-' + (p.public || 'x') + '"></div>';
-      }).join('');
-    }
-
-    function drawPortsNow() {
-      var dt = st.detail, box = R2('ports');
-      if (!dt || !dt.data || !box || box.querySelector('.dk-fwdform')) return;   // not under someone typing
-      box.innerHTML = portsHtml(dt.data.overview);
-    }
-
-    async function openFwdForm(port) {
-      var dt = st.detail;
-      var blind = port === 'any';   // from the Forwards view: any port, no container
-      if (!dt && !blind) return;
-      var box = R2('fwdform-' + port);
-      if (!box) return;
-      if (!st.fwd.options) {
-        var o = await getJson('/api/forwards/options').catch(function () { return null; });
-        st.fwd.options = o && o.ok ? o : { choices: [] };
-      }
-      var sub = (st.fwd.options.choices || []).filter(function (c) { return c.id === 'subdomain' && c.available; })[0];
-      var c = blind ? null : dt.data.container;
-      box.innerHTML = '<div class="dk-fwdform">'
-        + (blind ? '<input type="text" data-r="fwdport" inputmode="numeric" placeholder="Port" style="flex:0 0 90px;min-width:80px" autocomplete="off">' : '')
-        + '<input type="text" data-r="fwdname" value="' + esc(blind ? '' : slug(c.service || c.name)) + '" placeholder="name" spellcheck="false" autocomplete="off" title="Lowercase letters, digits and hyphens">'
-        + '<select data-r="fwdmode">' + (sub ? '<option value="subdomain">' + esc('name.' + (sub.suggestedDomain || st.fwd.options.domain || '')) + '</option>' : '')
-        + '<option value="path">/tunnel/name/ on this server</option></select>'
-        + '<label title="Reachable without signing in to Crundi. Leave off unless it has its own sign-in or must take webhooks."><input type="checkbox" data-r="fwdpublic"> Public</label>'
-        + '<label title="The way a service warns when it stops: when its container stops or fails its Docker health check, or, with no container behind it, when nothing answers on the port"><input type="checkbox" data-r="fwdwatch"> Warn if it goes down</label>'
-        + '<button class="dk-btn primary" data-a="fwd-create" data-port="' + port + '">' + icon('check') + 'Create</button>'
-        + '<button class="dk-btn" data-a="fwd-cancel" data-port="' + port + '">Cancel</button>'
-        + '</div><div class="dk-help">' + (blind ? 'Forwards 127.0.0.1 on the port you give: a container\u2019s published port, a dev server, anything listening on this machine.' : 'Forwards 127.0.0.1:' + port + '.')
-        + ' Private unless Public is ticked: only people signed in to Crundi can open it.</div>';
-      var inp = R2(blind ? 'fwdport' : 'fwdname');
-      [R2('fwdport'), R2('fwdname')].forEach(function (el) {
-        if (el) el.addEventListener('keydown', function (e) { if (e.key === 'Enter') createForward(port); if (e.key === 'Escape') { box.innerHTML = ''; } });
-      });
-      if (inp) { inp.focus(); inp.select(); }
-    }
-
-    async function createForward(port) {
-      var dt = st.detail;
-      var blind = port === 'any';
-      var name = R2('fwdname'), mode = R2('fwdmode'), pub = R2('fwdpublic');
-      if ((!dt && !blind) || !name) return;
-      var target = blind ? Number((R2('fwdport') || {}).value) : Number(port);
-      if (!(target >= 1 && target <= 65535)) { toast('Give the port to forward, 1 to 65535', 'error'); var pi = R2('fwdport'); if (pi) pi.focus(); return; }
-      var d = await post('/api/forwards', {
-        name: name.value.trim(), port: target, mode: mode ? mode.value : 'path', public: !!(pub && pub.checked),
-        project: blind ? '' : (dt.data.overview.project || ''),
-        description: blind ? '' : 'Container ' + dt.data.container.name,
-      });
-      if (!d.ok) { toast(d.error || 'Could not create the forward', 'error'); return; }
-      var w = R2('fwdwatch');
-      if (w && w.checked && d.forward) await setForwardWatch(d.forward.host, true, true);
-      toast('Forward ready: ' + (d.forward && d.forward.url || ''), 'success');
-      var box = R2('fwdform-' + port);
-      if (box) box.innerHTML = '';
-      await loadForwards(true);
-      if (blind && st.view === 'forwards' && !st.detail) load(true);
-    }
-
-    var FWD_GROUPS = [
-      { state: 'orphaned', title: 'Nothing behind it', help: 'No container publishes this port and nothing answers on it. Left over from something that is gone, most likely.' },
-      { state: 'stopped', title: 'Container stopped', help: 'The container that publishes this port is not running.' },
-      { state: 'container', title: 'Running container' },
-      { state: 'other', title: 'Another program', help: 'Something on this machine answers on the port, but not a container.' },
-    ];
-
-    function drawForwards() {
-      var list = st.fwd.list || st.data.forwards || [];
-      var f = st.filter.forwards || '';
-      if (!list.length) {
-        body.innerHTML = '<div class="dk-empty">' + icon('globe') + '<b>No forwards</b><span>A forward reaches a port on this machine through Crundi, by name: for a container, or for anything else listening here.</span>'
-          + '<button class="dk-btn primary" data-a="fwd-add" data-port="any">' + icon('plus') + 'Add forward</button><div data-r="fwdform-any" style="width:100%;max-width:640px;text-align:left"></div></div>';
-        return;
-      }
-      var shown = list.filter(function (fw) { return matches(f, [fw.host, fw.url, String(fw.port), fw.project, fw.container ? fw.container.name : '', fw.state]); });
-      var orphans = list.filter(function (fw) { return fw.state === 'orphaned'; });
-      var html = '<div class="dk-toolbar"><span class="dk-quiet">' + list.length + ' forwards' + (orphans.length ? ', ' + orphans.length + ' with nothing behind them' : '') + '</span><span class="dk-spacer"></span>'
-        + '<button class="dk-btn primary" data-a="fwd-add" data-port="any">' + icon('plus') + 'Add forward</button>'
-        + (orphans.length ? '<button class="dk-btn danger" data-a="rm-orphans" data-arm="Remove ' + orphans.length + ' orphaned?">' + icon('trash') + 'Remove orphaned</button>' : '') + '</div>'
-        + '<div data-r="fwdform-any"></div>';
-      FWD_GROUPS.forEach(function (g) {
-        var rows = shown.filter(function (fw) { return fw.state === g.state; });
-        if (!rows.length) return;
-        html += '<div class="dk-group">' + esc(g.title) + ' \u00b7 ' + rows.length + '</div>' + (g.help ? '<div class="dk-help">' + esc(g.help) + '</div>' : '');
-        html += '<div class="dk-list">' + rows.map(function (fw) {
-          var hc = fw.container ? (fw.container.health === 'unhealthy' ? 'bad' : fw.container.running ? 'ok' : '') : '';
-          var ctr = fw.container ? '<span class="dk-chip ' + hc + ' link" data-a="open" data-id="' + esc(fw.container.name) + '" title="' + esc(fw.container.running ? 'Running' + (fw.container.health ? ', ' + fw.container.health : '') : 'Stopped') + '">' + esc(fw.container.name) + (fw.container.health === 'unhealthy' ? ' \u00b7 unhealthy' : '') + '</span>' : '';
-          return '<div class="dk-row plain fwdrow"><div class="dk-main"><div class="dk-name">' + esc(fw.host) + (fw.public ? ' <span class="dk-chip warn">public</span>' : '') + (fw.watch ? ' <span class="dk-chip ok" title="You are warned when this goes down">' + icon('bell') + 'watched</span>' : '') + '</div>'
-            + '<div class="dk-sub">port ' + esc(fw.port) + ' \u00b7 ' + (fw.mode === 'path' ? 'path' : 'subdomain') + (fw.project ? ' \u00b7 ' + esc(fw.project) : '') + (fw.description ? ' \u00b7 ' + esc(fw.description) : '') + '</div></div>'
-            + '<div class="dk-mid">' + ctr + '<span class="dk-chip fwd link" data-a="open-url" data-url="' + esc(fw.url) + '">' + icon('external-link') + 'Open</span></div>'
-            + '<div class="dk-btns"><button class="dk-btn icon' + (fw.watch ? ' primary' : '') + '" data-a="fwd-watch" data-host="' + esc(fw.host) + '" data-on="' + (fw.watch ? '1' : '') + '" title="' + (fw.watch ? 'Stop warning when this goes down' : 'Warn me when this goes down, the way a service warns when it stops: its container stops or fails its Docker health check, or, with no container behind it, nothing answers on the port') + '">' + icon('bell') + '</button>'
-            + '<button class="dk-btn icon danger" data-a="rm-fwd" data-host="' + esc(fw.host) + '" data-arm="Remove?" title="Remove this forward">' + icon('trash') + '</button></div></div>';
-        }).join('') + '</div>';
-      });
-      if (!shown.length) html += '<div class="dk-quiet">Nothing matches the filter.</div>';
-      body.innerHTML = html;
-    }
-
-    async function removeForward(host, quiet) {
-      var res = await api('/api/forwards/' + encodeURIComponent(host), { method: 'DELETE' });
-      var d = await res.json().catch(function () { return { ok: res.ok }; });
-      if (!d.ok && !quiet) toast(d.error || 'Could not remove ' + host, 'error');
-      return !!d.ok;
-    }
-
-    async function setForwardWatch(host, on, quiet) {
-      var res = await api('/api/forwards/' + encodeURIComponent(host), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ watch: on }) });
-      var d = await res.json().catch(function () { return { ok: res.ok }; });
-      if (!d.ok) { toast(d.error || 'Could not change that', 'error'); return false; }
-      if (!quiet) toast(on ? 'You will be warned when ' + host + ' goes down' : 'No longer watching ' + host, 'success');
-      return true;
-    }
-
-    async function removeOrphans() {
-      var orphans = (st.fwd.list || []).filter(function (fw) { return fw.state === 'orphaned'; });
-      var n = 0;
-      for (var i = 0; i < orphans.length; i++) if (await removeForward(orphans[i].host, true)) n++;
-      toast('Removed ' + n + ' orphaned forward' + (n === 1 ? '' : 's'), 'success');
-      st.fwd.at = 0;
-      load(true);
-    }
-
-    // ── Networks ──
-
-    function drawNetworks() {
-      var list = st.data.networks || [];
-      var f = st.filter.networks || '';
-      var html = '<div class="dk-toolbar"><span class="dk-quiet">' + list.length + ' networks</span><span class="dk-spacer"></span>'
-        + '<button class="dk-btn danger" data-a="prune" data-kind="networks" data-arm="Remove unused networks?">' + icon('trash') + 'Clean unused</button></div>';
-      var shown = list.filter(function (n) { return matches(f, [n.name, n.driver, n.subnet, n.project, n.usedBy.join(' ')]); });
-      if (!shown.length) html += '<div class="dk-quiet">Nothing matches the filter.</div>';
-      else html += '<div class="dk-list">' + shown.map(function (n) {
-        var can = !n.builtin && !n.usedBy.length;
-        return '<div class="dk-row plain"><div class="dk-main"><div class="dk-name">' + esc(n.name) + (n.builtin ? ' <span class="dk-chip">built in</span>' : '') + (n.internal ? ' <span class="dk-chip">internal</span>' : '') + '</div>'
-          + '<div class="dk-sub">' + esc(n.driver) + ' · ' + esc(n.scope) + (n.subnet ? ' · ' + esc(n.subnet) : '') + (n.gateway ? ' via ' + esc(n.gateway) : '') + '</div></div>'
-          + '<div class="dk-mid">' + n.usedBy.slice(0, 6).map(function (c) { return '<span class="dk-chip ok link" data-a="open" data-id="' + esc(c) + '">' + esc(c) + '</span>'; }).join('') + (n.usedBy.length > 6 ? '<span class="dk-chip">+' + (n.usedBy.length - 6) + '</span>' : '') + '</div>'
-          + '<div class="dk-btns">' + (can
-            ? '<button class="dk-btn icon danger" data-a="rm-network" data-id="' + esc(n.fullId) + '" data-arm="Remove?" title="Remove">' + icon('trash') + '</button>'
-            : '<button class="dk-btn icon" disabled title="' + (n.builtin ? 'Docker’s own' : 'In use') + '">' + icon('trash') + '</button>') + '</div></div>';
-      }).join('') + '</div>';
-      body.innerHTML = html;
-    }
-
-    // ── System ──
-
-    var diskLoading = false;
-    async function loadDisk() {
-      if (diskLoading) return;
-      diskLoading = true;
-      try {
-        var d = await getJson('/api/docker/system/df');
-        st.data.disk = d.ok ? d.disk : { error: d.error || 'Could not measure' };
-      } catch (e) {
-        st.data.disk = { error: e.message };
-      } finally { diskLoading = false; }
-      if (st.view === 'system' && !st.detail) draw();
-    }
-
-    function drawSystem() {
-      var d = st.data.system;
-      if (!d || !d.engine) { body.innerHTML = '<div class="dk-quiet">Loading…</div>'; return; }
-      var e = d.engine, k = st.data.disk || null;
-      var kv = function (rows) {
-        return '<div class="dk-kv">' + rows.filter(function (r) { return r[1]; }).map(function (r) { return '<div class="k">' + esc(r[0]) + '</div><div class="v">' + esc(r[1]) + '</div>'; }).join('') + '</div>';
-      };
-      body.innerHTML = '<div class="dk-cols">'
-        + '<div class="dk-sec"><h5>Engine</h5>' + kv([
-          ['Docker', e.version + ' (API ' + e.apiVersion + ')'],
-          ['Compose', e.compose || 'not installed'],
-          ['System', e.os],
-          ['Kernel', e.kernel],
-          ['Machine', e.cpus + ' CPUs · ' + bytes(e.memory) + ' · ' + e.arch],
-          ['Storage', e.storageDriver],
-          ['Cgroups', e.cgroup],
-          ['Data', e.rootDir],
-        ]) + '</div>'
-        + '<div class="dk-sec"><h5>Contents</h5>' + kv([
-          ['Containers', e.containers + ' (' + e.running + ' running, ' + e.paused + ' paused, ' + e.stopped + ' stopped)'],
-          ['Images', String(e.images)],
-        ]) + (e.warnings.length ? '<div style="height:8px"></div>' + e.warnings.map(function (w) { return '<div class="dk-warn">' + esc(w) + '</div>'; }).join('') : '') + '</div>'
-        + '</div><div style="height:12px"></div>'
-        + '<div class="dk-sec"><h5>Disk use</h5>' + (!k ? '<div class="dk-quiet">Measuring\u2026 Docker walks every layer for this, which can take a while.</div></div>'
-          : k.error ? '<div class="dk-quiet">' + esc(k.error) + '</div></div>' : diskTable(k));
-    }
-
-    function diskTable(k) {
-      var row = function (label, x, kind, arm, note) {
-        if (!x) return '';
-        // Docker could not measure this one (see diskUsage): say so in place,
-        // and leave cleaning it available.
-        if (x.error) {
-          return '<tr><td>' + esc(label) + '<div class="dk-sub" title="' + esc(x.detail || '') + '">' + esc(x.error) + '</div></td><td class="n hide-m">\u2014</td><td class="n">\u2014</td><td class="n">\u2014</td>'
-            + '<td class="n"><button class="dk-btn danger" data-a="prune" data-kind="' + kind + '" data-arm="' + esc(arm) + '">' + icon('trash') + 'Clean</button></td></tr>';
-        }
-        return '<tr><td>' + esc(label) + (note ? '<div class="dk-sub">' + esc(note) + '</div>' : '') + '</td><td class="n hide-m">' + x.count + '</td><td class="n">' + bytes(x.size) + '</td><td class="n">' + bytes(x.reclaimable) + '</td>'
-          + '<td class="n"><button class="dk-btn danger" data-a="prune" data-kind="' + kind + '" data-arm="' + esc(arm) + '"' + (x.reclaimable || kind === 'containers' ? '' : ' disabled') + '>' + icon('trash') + 'Clean</button></td></tr>';
-      };
-      return '<table class="dk-disk"><thead><tr><th>What</th><th class="n hide-m">Count</th><th class="n">Size</th><th class="n">Reclaimable</th><th></th></tr></thead><tbody>'
-        + row('Images', k.images, 'images-all', 'Remove every image no container uses?', 'Cleaning removes every image no container uses')
-        + row('Stopped containers', k.containers, 'containers', 'Remove every stopped container?', 'Their writable layers; running ones are kept')
-        + row('Volumes', k.volumes, 'volumes', 'Delete every unused volume and its data?', 'Data in volumes no container uses. Deleted for good.')
-        + row('Build cache', k.build, 'build', 'Clear the whole build cache?', 'Rebuilt on the next build')
-        + '</tbody></table>'
-        + '<div class="dk-note">Docker is shared by every project on this machine. A stopped container may be one someone means to start again.</div></div>';
-    }
-
-    async function prune(kind) {
-      var d = await post('/api/docker/prune', { kind: kind });
-      if (!d.ok) { toast(d.error || 'Clean-up failed', 'error'); return; }
-      toast('Removed ' + d.removed + (d.reclaimed ? ', freed ' + bytes(d.reclaimed) : ''), 'success');
-      st.data.disk = null;
-      load(true);
-    }
-
-    async function removeThing(path, payload, what) {
-      var d = await post(path, payload);
-      if (!d.ok) { toast(d.error || ('Could not remove the ' + what), 'error'); }
-      else toast('Removed ' + d.name, 'success');
-      load(false);
-    }
-
-    // ── Jobs (compose and pull output) ──
-
-    function watchJob(id, title) {
-      st.job = { id: id, title: title, text: '', next: 0, done: false, code: null };
-      drawJob();
-      pollJob(st.job);
-    }
-
-    async function pollJob(job) {
-      while (st.job === job && !job.done) {
-        var d = await getJson('/api/docker/job?id=' + encodeURIComponent(job.id) + '&from=' + job.next).catch(function () { return null; });
-        if (st.job !== job) return;
-        if (!d || !d.ok) { job.done = true; job.code = -1; job.text += '\n(lost track of this job)'; drawJob(); break; }
-        job.text += d.text; job.next = d.next; job.done = d.done; job.code = d.code;
-        if (job.text.length > 400000) job.text = job.text.slice(-300000);
-        drawJob();
-        if (!job.done) await new Promise(function (r) { setTimeout(r, 700); });
-      }
-      if (st.job === job) {
-        toast(job.title + (job.code === 0 ? ' finished' : ' failed (exit ' + job.code + ')'), job.code === 0 ? 'success' : 'error');
-        load(false);
-      }
-    }
-
-    function drawJob() {
-      var host = R('job');
-      var job = st.job;
-      if (!job) { host.innerHTML = ''; return; }
-      var status = job.done
-        ? (job.code === 0 ? '<span class="dk-chip ok">done</span>' : '<span class="dk-chip bad">exit ' + esc(job.code) + '</span>')
-        : '<span class="dk-spin"></span>';
-      if (!host.firstChild) {
-        host.innerHTML = '<div class="dk-job"><div class="h">' + icon('terminal') + '<b></b><span data-r="jstat"></span>'
-          + '<button class="dk-btn icon" data-a="job-close" title="Hide (it keeps running)">' + icon('x') + '</button></div><pre></pre></div>';
-      }
-      host.querySelector('.h b').textContent = job.title;
-      host.querySelector('[data-r="jstat"]').innerHTML = status;
-      var pre = host.querySelector('pre');
-      var atEnd = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 20;
-      pre.textContent = job.text;
-      if (atEnd) pre.scrollTop = pre.scrollHeight;
-    }
-
-    // ── Confirm-by-second-click ──
-    // The daemon is shared: a stop or a remove here can be someone else's.
-    // Destructive buttons carry data-arm; the first click arms, the second acts.
-
-    function armed(btn) {
-      if (!btn.dataset.arm) return true;
-      if (btn.classList.contains('armed')) {
-        clearTimeout(btn._armT);
-        btn.classList.remove('armed');
-        return true;
-      }
-      btn._label = btn.innerHTML;
-      btn.classList.add('armed');
-      btn.innerHTML = icon('check') + esc(btn.dataset.arm);
-      btn._armT = setTimeout(function () {
-        btn.classList.remove('armed');
-        btn.innerHTML = btn._label;
-      }, 5000);
-      return false;
-    }
-
-    // ── Events ──
-
-    root.addEventListener('click', function (e) {
-      var t = e.target.closest('[data-a]');
-      if (!t || !root.contains(t)) return;
-      var a = t.dataset.a;
-      // A button inside a clickable row acts, it does not open the row.
-      if (a === 'open' && e.target.closest('button') && e.target.closest('button') !== t) return;
-      if (t.tagName === 'BUTTON' && t.disabled) return;
-      if (t.tagName === 'BUTTON') e.stopPropagation();
-      switch (a) {
-        case 'view': setView(t.dataset.v); break;
-        case 'refresh': if (st.detail) refreshDetailHead(true); else load(false); break;
-        case 'open': openDetail(t.dataset.id); break;
-        case 'back': setView(st.view); break;
-        case 'dtab': selectDetailTab(t.dataset.t); break;
-        case 'ctr': if (armed(t)) containerVerb(t.dataset.id, t.dataset.verb, t); break;
-        case 'rename-open': openPrompt('rename'); break;
-        case 'remove-open': openPrompt('remove'); break;
-        case 'prompt-close': R2('prompt').innerHTML = ''; break;
-        case 'rename-do': doRename(); break;
-        case 'remove-do': doRemove(); break;
-        case 'log-clear': if (st.detail) { st.detail.lines = []; R2('logs').innerHTML = ''; } break;
-        case 'log-copy': copyText(st.detail ? st.detail.lines.map(function (l) { return (R2('logts').checked && l.ts ? l.ts + ' ' : '') + stripAnsi(l.text); }).join('\n') : ''); break;
-        case 'inspect-copy': copyText(R2('inspect').textContent); break;
-        case 'shell-again': openShell(); break;
-        case 'stack': if (armed(t)) stackAction(t.dataset.name, t.dataset.act); break;
-        case 'pull': pull(); break;
-        case 'prune': if (armed(t)) prune(t.dataset.kind); break;
-        case 'rm-image': if (armed(t)) removeThing('/api/docker/images/remove', { id: t.dataset.id }, 'image'); break;
-        case 'rm-volume': if (armed(t)) removeThing('/api/docker/volumes/remove', { name: t.dataset.id }, 'volume'); break;
-        case 'rm-network': if (armed(t)) removeThing('/api/docker/networks/remove', { id: t.dataset.id }, 'network'); break;
-        case 'open-url': if (t.dataset.url) window.open(t.dataset.url, '_blank', 'noopener'); break;
-        case 'fwd-add': openFwdForm(t.dataset.port); break;
-        case 'fwd-create': createForward(t.dataset.port); break;
-        case 'fwd-cancel': { var fb = R2('fwdform-' + t.dataset.port); if (fb) fb.innerHTML = ''; } break;
-        case 'rm-fwd': if (armed(t)) removeForward(t.dataset.host).then(function (ok) { if (ok) toast('Removed ' + t.dataset.host, 'success'); st.fwd.at = 0; load(true); }); break;
-        case 'rm-orphans': if (armed(t)) removeOrphans(); break;
-        case 'fwd-watch': setForwardWatch(t.dataset.host, !t.dataset.on).then(function () { st.fwd.at = 0; load(true); }); break;
-        case 'job-close': st.job = null; drawJob(); break;
-      }
-    });
-
-    root.addEventListener('input', function (e) {
-      var t = e.target;
-      if (t === filterEl) { st.filter[st.view] = t.value; draw(); return; }
-      if (t.dataset.r === 'logfilter') { clearTimeout(t._t); t._t = setTimeout(redrawLogs, 150); }
-    });
-    root.addEventListener('change', function (e) {
-      var t = e.target, box = R2('logs');
-      if (!box) return;
-      if (t.dataset.r === 'logts') box.classList.toggle('nots', !t.checked);
-      if (t.dataset.r === 'logwrap') box.classList.toggle('wrap', t.checked);
-      if (t.dataset.r === 'logfollow' && t.checked) box.scrollTop = box.scrollHeight;
-    });
-
-    function copyText(s) {
-      if (!s) return;
-      var done = function () { toast('Copied'); };
-      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(s).then(done, fallback);
-      else fallback();
-      function fallback() {
-        var ta = document.createElement('textarea');
-        ta.value = s; ta.style.position = 'fixed'; ta.style.opacity = '0';
-        document.body.appendChild(ta); ta.select();
-        try { document.execCommand('copy'); done(); } catch (e) { toast('Could not copy', 'error'); }
-        ta.remove();
-      }
-    }
-
-    // ── Status gate ──
-
-    async function checkStatus() {
-      var s = await getJson('/api/docker/status');
-      st.status = s;
-      if (!s.installed) {
-        body.innerHTML = '<div class="dk-empty">' + icon('docker') + '<b>Docker is not installed</b><span>Install Docker Engine on this machine and this tab will manage it.</span></div>';
-        nav.style.display = 'none';
-        return false;
-      }
-      if (!s.reachable) {
-        body.innerHTML = '<div class="dk-empty">' + icon('docker') + '<b>Docker is installed, but Crundi cannot reach it</b><span>' + esc(s.error || '') + '</span>'
-          + '<button class="dk-btn" data-a="recheck">' + icon('refresh') + 'Try again</button></div>';
-        nav.style.display = 'none';
-        var b = body.querySelector('[data-a="recheck"]');
-        if (b) b.onclick = function () { getJson('/api/docker/status?force=1').then(function () { view.show(); }); };
-        return false;
-      }
-      nav.style.display = '';
-      return true;
-    }
-
-    // ── Socket messages ──
-
-    function onMessage(msg) {
-      var dt = st.detail;
-      if (!dt) return;
-      switch (msg.type) {
-        case 'docker-logs': if (msg.ref === dt.logRef) addFrames(msg.frames || []); break;
-        case 'docker-logs-end': if (msg.ref === dt.logRef) { dt.logRef = null; flushPartial(); sysLine(dt.data.container.running ? 'The log stream ended.' : 'The container stopped. Start it to follow the log again.'); } break;
-        case 'docker-logs-error': if (msg.ref === dt.logRef) { dt.logRef = null; sysLine(msg.error || 'Could not follow the log'); } break;
-        case 'docker-shell-data': if (msg.ref === dt.shellRef && dt.term) dt.term.write(msg.data); break;
-        case 'docker-shell-exit':
-          if (msg.ref === dt.shellRef) {
-            dt.shellRef = null;
-            drawShellBar(msg.code === 126 || msg.code === 127 ? 'This image may not include a shell (exit ' + msg.code + ').' : 'The shell ended (exit ' + msg.code + ').');
-          }
-          break;
-        case 'docker-shell-error': if (msg.ref === dt.shellRef) { dt.shellRef = null; drawShellBar(msg.error || 'Could not open a shell'); } break;
-      }
-    }
-
     function flushPartial() {
       var dt = st.detail;
       if (!dt) return;
@@ -1542,12 +1502,232 @@
       if (rest.length) addFrames(rest);
     }
 
+    // ── Stats: read every 2 s, only while Stats is on screen ──
+    function startStats() {
+      var dt = st.detail;
+      if (!dt || dt.statsOn) return;
+      dt.statsOn = true;
+      var tick = async function () {
+        if (st.detail !== dt || !dt.statsOn) return;
+        if (st.visible && !document.hidden) {
+          var d = await getJson('/api/docker/containers/stats?id=' + encodeURIComponent(dt.id));
+          if (st.detail !== dt || !dt.statsOn) return;
+          if (d.unsupported) { swap(R.statsBody, 'unsup', function () { return D.empty({ icon: 'bar-chart', title: 'This server does not support a container’s numbers' }); }); dt.statsOn = false; return; }
+          if (!d.ok) swap(R.statsBody, 'err:' + d.error, function () { return D.failed(d.error || 'No numbers', function () { stopStats(); startStats(); }); });
+          else if (!d.running) { dt.samples = []; swap(R.statsBody, 'off', function () { return D.empty({ icon: 'bar-chart', title: 'Not running', body: 'The container is not running, so there is nothing to measure.' }); }); }
+          else if (d.stats) { dt.samples.push(d.stats); if (dt.samples.length > 120) dt.samples.shift(); drawStats(); }
+        }
+        if (st.detail === dt && dt.statsOn) dt.statsT = setTimeout(tick, POLL.stats);
+      };
+      if (!dt.samples.length) swap(R.statsBody, 'wait', function () { return D.loading('Measuring'); });
+      tick();
+    }
+    function stopStats() {
+      var dt = st.detail;
+      if (dt) { dt.statsOn = false; clearTimeout(dt.statsT); dt.statsT = 0; }
+    }
+    function rates(samples, key) {
+      var out = [];
+      for (var i = 1; i < samples.length; i++) {
+        var sec = (samples[i].at - samples[i - 1].at) / 1000;
+        out.push(sec > 0 ? Math.max(0, (samples[i][key] - samples[i - 1][key]) / sec) : 0);
+      }
+      return out;
+    }
+    function chartCard(key, title, two) {
+      var card = mk('div', 'ds-card dk-chart');
+      card.setAttribute('data-c', key);
+      var h = mk('div', 'dk-chart__h', card);
+      mk('span', 'dk-chart__k', h).textContent = title;
+      var v = mk('span', 'dk-chart__v', h);
+      var val = mk('span', 'ds-mono', v), of = mk('span', 'dk-chart__of', v);
+      var svg = document.createElementNS(SVG_NS, 'svg');
+      svg.setAttribute('class', 'dk-spark');
+      svg.setAttribute('viewBox', '0 0 ' + SW + ' ' + SH);
+      svg.setAttribute('preserveAspectRatio', 'none');
+      svg.setAttribute('aria-hidden', 'true');
+      var mid = document.createElementNS(SVG_NS, 'line');
+      mid.setAttribute('class', 'dk-spark__mid');
+      mid.setAttribute('x1', '0'); mid.setAttribute('x2', String(SW)); mid.setAttribute('y1', String(SH / 2)); mid.setAttribute('y2', String(SH / 2));
+      svg.appendChild(mid);
+      var paths = (two ? ['a', 'b'] : ['a']).map(function (k) {
+        var p = document.createElementNS(SVG_NS, 'path');
+        p.setAttribute('class', 'dk-spark__' + k);
+        p.setAttribute('vector-effect', 'non-scaling-stroke');
+        svg.appendChild(p);
+        return p;
+      });
+      card.appendChild(svg);
+      var leg = mk('div', 'dk-chart__leg', card);
+      return { card: card, val: val, of: of, svg: svg, paths: paths, leg: leg };
+    }
+    function drawStats() {
+      var dt = st.detail, s = dt.samples;
+      if (!s.length) return;
+      var built = R.statsBody.__charts;
+      if (R.statsBody.__sig !== 'charts') {
+        swap(R.statsBody, 'charts', function () {
+          var grid = mk('div', 'dk-charts');
+          built = { cpu: chartCard('cpu', 'CPU'), mem: chartCard('mem', 'Memory'), net: chartCard('net', 'Network', true), disk: chartCard('disk', 'Disk', true) };
+          ['cpu', 'mem', 'net', 'disk'].forEach(function (k) { grid.appendChild(built[k].card); });
+          var note = mk('p', 'dk-help');
+          built.note = note;
+          return [grid, note];
+        });
+        R.statsBody.__charts = built;
+      }
+      var last = s[s.length - 1];
+      var cpu = s.map(function (x) { return x.cpuPct; }), mem = s.map(function (x) { return x.memory; });
+      var rx = rates(s, 'netRx'), tx = rates(s, 'netTx'), br = rates(s, 'blkRead'), bw = rates(s, 'blkWrite');
+      var lastOf = function (a) { return a.length ? a[a.length - 1] : 0; };
+      var maxOf = function () { var m = 0; [].slice.call(arguments).forEach(function (a) { a.forEach(function (v) { if (v > m) m = v; }); }); return m; };
+      var cpuMax = (last.cpus || 1) * 100, memPct = last.memoryLimit ? (last.memory / last.memoryLimit) * 100 : null;
+      var put = function (c, value, of, series, max, over, legend) {
+        txt(c.val, value); txt(c.of, of);
+        c.paths.forEach(function (p, i) { attr(p, 'd', sparkPath(series[i] || [], max)); });
+        // Grey unless the value is past its limit.
+        attr(c.svg, 'class', 'dk-spark' + (over ? ' is-over' : ''));
+        cls(c.val, 'dk-over', !!over);
+        swap(c.leg, JSON.stringify(legend || []), function () {
+          return (legend || []).map(function (l, i) { var sp = mk('span', 'dk-leg'); mk('i', 'dk-leg__sw dk-leg__sw--' + (i ? 'b' : 'a'), sp); sp.appendChild(document.createTextNode(l)); return sp; });
+        });
+      };
+      put(built.cpu, pct(last.cpuPct), last.cpus ? 'of one core, ' + last.cpus + ' available' : 'of one core', [cpu], Math.max(100, maxOf(cpu)), last.cpuPct > cpuMax * 0.9);
+      put(built.mem, bytes(last.memory), last.memoryLimit ? 'of ' + bytes(last.memoryLimit) + (memPct != null ? ' (' + pct(memPct) + ')' : '') : '', [mem], last.memoryLimit || maxOf(mem), memPct != null && memPct > 90);
+      put(built.net, bytes(lastOf(rx)) + '/s', 'in', [rx, tx], maxOf(rx, tx), false, ['in ' + bytes(lastOf(rx)) + '/s, ' + bytes(last.netRx) + ' in all', 'out ' + bytes(lastOf(tx)) + '/s, ' + bytes(last.netTx) + ' in all']);
+      put(built.disk, bytes(lastOf(br)) + '/s', 'read', [br, bw], maxOf(br, bw), false, ['read ' + bytes(last.blkRead) + ' in all', 'written ' + bytes(last.blkWrite) + ' in all']);
+      // Under a minute in seconds: it said "the last 0 minutes" at first.
+      var secs = s.length * 2;
+      txt(built.note, plural(last.pids || 0, 'process', 'processes') + ' · a sample every 2 seconds, the last ' + (secs < 60 ? plural(secs, 'second') : plural(Math.round(secs / 60 * 10) / 10, 'minute')));
+    }
+
+    // ── Shell ──
+    function shellBar(text) {
+      var dt = st.detail;
+      if (!dt) return;
+      var c = dt.c || {};
+      var sig = JSON.stringify([text || '', !!c.running, c.name]);
+      swap(R.shellbar, sig, function () {
+        var w = mk('span', 'dk-shellbar__t');
+        var out = [w];
+        if (text) { w.textContent = text; if (c.running) out.push(btn('Open again', 'terminal', function () { openShell(); })); return out; }
+        if (!c.running) { w.textContent = 'Start the container to open a shell in it.'; return out; }
+        w.textContent = 'A shell inside ' + c.name + ' (bash when the image has it, else sh)';
+        out.push(btn('New shell', 'rotate-ccw', function () { openShell(); }));
+        return out;
+      });
+    }
+    function openShell() {
+      var dt = st.detail;
+      if (!dt) return;
+      closeShell();
+      shellBar();
+      if (!dt.c || !dt.c.running) return;
+      if (!opts.Terminal) { shellBar('The terminal component did not load on this page.'); return; }
+      R.term.textContent = '';
+      // The caret does not blink: a blink would draw a still screen.
+      var term = new opts.Terminal({ cursorBlink: false, fontSize: 13, fontFamily: opts.termFont, theme: opts.termTheme, scrollback: 5000, convertEol: false, allowProposedApi: true });
+      var fit = opts.FitAddon ? new opts.FitAddon.FitAddon() : null;
+      if (fit) term.loadAddon(fit);
+      term.open(R.term);
+      dt.term = term; dt.fit = fit;
+      try { if (fit) fit.fit(); } catch (e) { /* not laid out yet */ }
+      var ref = 's' + (++refSeq);
+      dt.shellRef = ref;
+      term.onData(function (data) { send({ type: 'docker-shell-input', ref: ref, data: data }); });
+      term.onResize(function (sz) { send({ type: 'docker-shell-resize', ref: ref, cols: sz.cols, rows: sz.rows }); });
+      if (!send({ type: 'docker-shell-open', ref: ref, id: dt.id, cols: term.cols, rows: term.rows })) {
+        shellBar('No connection to the server right now.');
+        dt.shellRef = null;
+        return;
+      }
+      if (window.ResizeObserver && !dt.ro) { dt.ro = new ResizeObserver(function () { fitShell(); }); dt.ro.observe(R.term); }
+      fitShell();
+      term.focus();
+    }
+    function fitShell() {
+      var dt = st.detail;
+      if (!dt || !dt.fit || !dt.term || dt.tab !== 'shell') return;
+      try { dt.fit.fit(); } catch (e) { /* hidden */ }
+    }
+    function closeShell() {
+      var dt = st.detail;
+      if (!dt) return;
+      if (dt.shellRef) { send({ type: 'docker-shell-close', ref: dt.shellRef }); dt.shellRef = null; }
+      if (dt.term) { try { dt.term.dispose(); } catch (e) { /* gone */ } dt.term = null; dt.fit = null; }
+    }
+
+    // ── Jobs (compose and pull output), in the drawer at the foot ──
+    function watchJob(id, title) {
+      st.job = { id: id, title: title, next: 0, done: false, code: null, folded: false };
+      R.jobPre.clear();
+      drawJob();
+      pollJob(st.job);
+    }
+    async function pollJob(job) {
+      while (st.job === job && !job.done) {
+        var d = await getJson('/api/docker/job?id=' + encodeURIComponent(job.id) + '&from=' + job.next);
+        if (st.job !== job) return;
+        if (!d.ok) { job.done = true; job.code = -1; R.jobPre.append('\n(lost track of this job)\n', 'err'); drawJob(); break; }
+        if (d.text) R.jobPre.append(d.text);
+        job.next = d.next; job.done = !!d.done; job.code = d.code;
+        drawJob();
+        if (!job.done) await new Promise(function (r) { setTimeout(r, 700); });
+      }
+      if (st.job === job) {
+        toast(job.title + (job.code === 0 ? ' finished' : ' failed (exit ' + job.code + ')'), job.code === 0 ? 'success' : 'error');
+        if (!st.detail) refresh();
+      }
+    }
+    function drawJob() {
+      var job = st.job;
+      hide(R.job, !job);
+      if (!job) return;
+      txt(R.jobTitle, job.title);
+      var tone = !job.done ? '' : job.code === 0 ? 'ok' : 'bad';
+      hide(R.jobSpin, job.done);
+      hide(R.jobDot, !job.done);
+      attr(R.jobDot, 'class', 'ds-dot' + (tone ? ' ds-dot--' + tone : ''));
+      txt(R.jobWord, !job.done ? 'Running' : job.code === 0 ? 'Done' : 'Failed, exit ' + job.code);
+      cls(R.job, 'is-folded', !!job.folded);
+      var fl = job.folded ? 'Show the output' : job.done ? 'Hide the output' : 'Hide the output (the job keeps running)';
+      if (R.jobFold.__f !== !!job.folded) { R.jobFold.__f = !!job.folded; R.jobFold.innerHTML = ic(job.folded ? 'chevron-up' : 'chevron-down'); }
+      attr(R.jobFold, 'title', fl); attr(R.jobFold, 'aria-label', fl);
+      attr(R.jobFold, 'aria-expanded', job.folded ? 'false' : 'true');
+      hide(R.jobClose, !job.done);
+      // Not on every poll: that pulled a job scrolled up back down every 700 ms. The output's append follows the end only
+      // when it was at the end; unfolded (or new) it opens at its newest line.
+      var open = !job.folded;
+      if (open && !job.shown) R.jobPre.toEnd();
+      job.shown = open;
+    }
+
+    // ── Socket messages ──
+    function onMessage(msg) {
+      var dt = st.detail;
+      if (!dt || !msg) return;
+      switch (msg.type) {
+        case 'docker-logs': if (msg.ref === dt.logRef) addFrames(msg.frames || []); break;
+        case 'docker-logs-end': if (msg.ref === dt.logRef) { dt.logRef = null; flushPartial(); sysLine(dt.c && dt.c.running ? 'The log stream ended.' : 'The container stopped. Start it to follow the log again.'); } break;
+        case 'docker-logs-error': if (msg.ref === dt.logRef) { dt.logRef = null; sysLine(msg.error || 'Could not follow the log'); } break;
+        case 'docker-shell-data': if (msg.ref === dt.shellRef && dt.term) dt.term.write(msg.data); break;
+        case 'docker-shell-exit':
+          if (msg.ref === dt.shellRef) {
+            dt.shellRef = null;
+            shellBar(msg.code === 126 || msg.code === 127 ? 'This image may not include a shell (exit ' + msg.code + ').' : 'The shell ended (exit ' + msg.code + ').');
+          }
+          break;
+        case 'docker-shell-error': if (msg.ref === dt.shellRef) { dt.shellRef = null; shellBar(msg.error || 'Could not open a shell'); } break;
+      }
+    }
     function onReconnect() {
       var dt = st.detail;
-      if (!dt || !st.visible) return;
-      // The server dropped our streams with the old socket.
-      if (dt.logRef || dt.tab === 'logs') followLogs();
-      if (dt.shellRef) { dt.shellRef = null; drawShellBar('The connection dropped, which ended the shell.'); }
+      if (!dt) return;
+      // The server dropped our streams with the old socket: the shell is over, shown or not (it looked alive before).
+      if (dt.shellRef) { dt.shellRef = null; shellBar('The connection dropped, which ended the shell.'); }
+      var relog = !!(dt.logRef || dt.tab === 'logs');
+      if (!st.visible) { dt.relog = dt.relog || relog; return; }
+      if (relog) followLogs();
     }
 
     var view = {
@@ -1555,25 +1735,26 @@
         st.visible = true;
         if (!await checkStatus()) return;
         if (st.detail) {
-          selectDetailTab(st.detail.tab);
-          refreshDetailHead(true);
-          if (st.detail && !st.detail.logRef && st.detail.tab === 'logs') followLogs();
+          selectTab(st.detail.tab);
+          if (st.detail.relog) { st.detail.relog = false; followLogs(); }
+          await refreshDetail();
         } else {
-          drawSeg();
-          if (!st.data[st.view]) body.innerHTML = '<div class="dk-quiet">Loading…</div>';
-          else draw();
-          await load(true);
+          drawBar();
+          draw(st.view);
+          await refresh();
         }
         schedule();
       },
       hide: function () {
         st.visible = false;
-        clearTimeout(st.timer);
+        clearTimeout(st.timer); st.timer = 0;
         stopStats();
-        // Logs stop following while nobody looks; a shell is left alone, since
-        // whatever runs in it would die with it.
+        // Logs stop following while nobody looks; a shell is left alone, since whatever runs in it would die with it.
         stopLogs();
+        if (st.detail) st.detail.logStarted = false;
       },
+      refresh: refresh,
+      back: function () { return back(); },
       onMessage: onMessage,
       onReconnect: onReconnect,
     };
@@ -1585,5 +1766,6 @@
     mount: mount,
     handleMessage: function (msg) { if (active) active.onMessage(msg); },
     onReconnect: function () { if (active) active.onReconnect(); },
+    _: { bytes: bytes, pct: pct, ago: ago, portText: portText, matches: matches, slug: slug, ansiHtml: ansiHtml, sparkPath: sparkPath, dotOf: dotOf },
   };
 })();

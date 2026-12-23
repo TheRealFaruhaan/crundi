@@ -128,17 +128,9 @@ import mv.obitech.crundi.api.model.ChatState
 import mv.obitech.crundi.api.model.Pane
 import mv.obitech.crundi.api.model.PendingInjection
 import mv.obitech.crundi.api.rememberServerImage
-import mv.obitech.crundi.ui.components.ButtonKind
-import mv.obitech.crundi.ui.components.CrundiButton
-import mv.obitech.crundi.ui.components.CrundiDialog
-import mv.obitech.crundi.ui.components.DialogCard
-import mv.obitech.crundi.ui.components.ErrorWords
-import mv.obitech.crundi.ui.components.ListRow
-import mv.obitech.crundi.ui.components.LoadingState
-import mv.obitech.crundi.ui.components.LocalLinkTap
-import mv.obitech.crundi.ui.components.LocalPathTap
-import mv.obitech.crundi.ui.components.errorOrUnsupported
-import mv.obitech.crundi.ui.components.errorText
+import mv.obitech.crundi.api.ErrorWords
+import mv.obitech.crundi.api.errorOrUnsupported
+import mv.obitech.crundi.api.errorText
 import mv.obitech.crundi.ui.ds.DsDotKind
 import mv.obitech.crundi.ui.ds.DsIcon
 import mv.obitech.crundi.ui.ds.DsIconButton
@@ -158,12 +150,8 @@ import mv.obitech.crundi.ui.planning.FactoryRoutes
 import mv.obitech.crundi.ui.shell.ChatOnScreenEffect
 import mv.obitech.crundi.ui.shell.LocalAppServices
 import mv.obitech.crundi.ui.shell.LocalHost
-import mv.obitech.crundi.ui.theme.CrundiColors
-import mv.obitech.crundi.ui.theme.CrundiType
-import mv.obitech.crundi.ui.theme.Dimens
 import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.theme.DsDimens
-import mv.obitech.crundi.ui.theme.DsTheme
 import mv.obitech.crundi.ui.theme.DsType
 import mv.obitech.crundi.ui.workbench.DropKind
 import mv.obitech.crundi.ui.workbench.LocalPane
@@ -175,7 +163,6 @@ import mv.obitech.crundi.ui.workspace.files.FileViewDialog
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.compositionLocalOf
-import kotlinx.coroutines.delay
 
 /**
  * Asks the chat's log to bring one entry into view (build spec 3, 3.2.6:

@@ -16,6 +16,7 @@ import android.graphics.Typeface
 import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.os.Build
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
@@ -24,7 +25,7 @@ import androidx.core.content.LocusIdCompat
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
-import androidx.compose.ui.graphics.toArgb
+import mv.obitech.crundi.ui.theme.DsColors
 import org.json.JSONObject
 
 /** One chat, as much of it as a notification or a bubble needs. */
@@ -282,14 +283,14 @@ object Notifier {
         Icons.cached(ctx, chat.serverId, chat.icon)?.let { icon -> runCatching { Icons.head(icon, size, adaptive) }.getOrNull()?.let { return it } }
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        val a = runCatching { Color.parseColor(chat.color) }.getOrDefault(0xFF6366F1.toInt())
-        val b = runCatching { Color.parseColor(chat.colorDeep) }.getOrDefault(0xFF4F46E5.toInt())
+        val a = runCatching { Color.parseColor(chat.color) }.getOrDefault(DsColors.CruListenDeep.toArgb())
+        val b = runCatching { Color.parseColor(chat.colorDeep) }.getOrDefault(DsColors.Brand2.toArgb())
         val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = LinearGradient(0f, 0f, size.toFloat(), size.toFloat(), a, b, Shader.TileMode.CLAMP) }
         // An adaptive icon is cut to shape by the launcher and wants the whole
         // square filled; a plain one is drawn already round.
         if (adaptive) c.drawRect(0f, 0f, size.toFloat(), size.toFloat(), fill) else c.drawCircle(size / 2f, size / 2f, size / 2f, fill)
         val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
+            color = DsColors.Paper.toArgb()
             typeface = Typeface.DEFAULT_BOLD
             textAlign = Paint.Align.CENTER
             textSize = size * (if (adaptive) 0.26f else 0.36f) * (if (chat.initials.length > 1) 1f else 1.15f)
@@ -303,15 +304,15 @@ object Notifier {
         val paths = chat.chatIcon.takeIf { it.isNotEmpty() }?.let { mv.obitech.crundi.ui.icons.IconPaths.all[it] } ?: return null
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        val a = runCatching { Color.parseColor(chat.color) }.getOrDefault(0xFF6366F1.toInt())
-        val b = runCatching { Color.parseColor(chat.colorDeep) }.getOrDefault(0xFF4F46E5.toInt())
+        val a = runCatching { Color.parseColor(chat.color) }.getOrDefault(DsColors.CruListenDeep.toArgb())
+        val b = runCatching { Color.parseColor(chat.colorDeep) }.getOrDefault(DsColors.Brand2.toArgb())
         val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = LinearGradient(0f, 0f, size.toFloat(), size.toFloat(), a, b, Shader.TileMode.CLAMP) }
         if (adaptive) c.drawRect(0f, 0f, size.toFloat(), size.toFloat(), fill) else c.drawCircle(size / 2f, size / 2f, size / 2f, fill)
         // The icon's 24 grid: half the picture (a third in an adaptive one, which the launcher cuts to its middle), centred.
         val glyph = size * (if (adaptive) 0.34f else 0.5f)
         val k = glyph / 24f
         val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE; style = Paint.Style.STROKE; strokeWidth = 2f
+            color = DsColors.Paper.toArgb(); style = Paint.Style.STROKE; strokeWidth = 2f
             strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
         }
         c.save()
@@ -580,7 +581,7 @@ object Notifier {
         val size = Ui.dp(ctx, 108)
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF14141F.toInt() }
+        val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = DsColors.Bg2.toArgb() }
         if (adaptive) c.drawRect(0f, 0f, size.toFloat(), size.toFloat(), bg) else c.drawCircle(size / 2f, size / 2f, size / 2f, bg)
         runCatching {
             val d = androidx.core.content.ContextCompat.getDrawable(ctx, R.drawable.ic_logo)!!

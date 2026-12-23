@@ -5,28 +5,17 @@
  * or page-level selector and no "important" flag. scripts/test-design-system.mjs
  * holds that line.
  *
- * The scope: class "ds" on the root of a restyled surface, and on every floating
- * layer a shared component opens. Inside it the old variable names resolve to
- * the new palette; outside it nothing changes. Shared components (ds-…) are
- * only used inside a scope. Phase 7 moves the scope's values to the page's own
- * token block and deletes the class.
+ * The scope: class "ds" on the root of a surface, and on every floating layer a
+ * shared component opens: its type, selection and icon stroke. The tokens are the
+ * page's own block; the names of before them are gone from the app (a widget's
+ * frame still has them, src/widget-runtime/kit.css).
  */
 
 /* ─── The scope ─────────────────────────────────────────────────────────── */
 
 .ds {
-  --accent: #8b8ef5;
-  --mono: "Geist Mono", ui-monospace, "Cascadia Code", monospace;
-  --bg-primary: var(--bg0);  --bg-secondary: var(--bg1);  --bg-tertiary: var(--bg2);  --bg-card: var(--bg2);  --bg-hover: var(--bg3);
-  --border: var(--line-2);  --border-subtle: var(--line);
-  --text-primary: var(--t1);  --text-secondary: var(--t2);  --text-muted: var(--t3);
-  --green: var(--ok);  --yellow: var(--warn);  --red: var(--bad);
-  --green-dim: var(--ok-dim);  --yellow-dim: var(--warn-dim);  --red-dim: var(--bad-dim);
-  --radius: var(--r-card);  --radius-sm: var(--r-ctl);
-  --shadow-sm: none;  --shadow-md: var(--shadow-float);  --shadow-lg: var(--shadow-float);
   /* Cru floating (phase 5, 3.2): the one large shadow in Crundi. */
   --shadow-cru: 0 18px 60px rgba(0,0,0,.6);
-  --ring: 0 0 0 2px var(--accent);  --glow: none;
   font-family: var(--sans);  font-size: 13px;  line-height: 1.5;  color: var(--t1);
   -webkit-font-smoothing: antialiased;
 }
@@ -145,7 +134,7 @@
 /* The plan pill, first among a chat's header tools (spec 3.6): a status dot and a word on the plain pill. Planning
    (Claude working one out) is a plain pill, not a control; a plan to read (proposed, executing, rejected) is a
    button that opens it. The dot carries today's colours as tokens: planning --cru-listen (the successor of the old
-   --sky, Tokens and migration), proposed --warn, executing --ok, rejected --t3. */
+   Tokens), proposed --warn, executing --ok, rejected --t3. */
 .ds-pill--plan { gap: 6px; }
 .ds-pill--plan > .ds-dot { background: var(--t3); }
 .ds-pill--plan.is-planning > .ds-dot { background: var(--cru-listen); }
@@ -211,7 +200,8 @@
   -webkit-appearance: none; appearance: none;
 }
 .ds-field__input::placeholder { color: var(--t3); opacity: 1; }
-/* The ring is the box's (below), never the text's own: a page's older input:focus shadow does not reach in here. */
+.ds-mono.is-words::placeholder { font-family: var(--sans); }
+/* The ring is the box's (below), never the text's own. */
 .ds-field__input:focus, .ds-composer__text:focus { box-shadow: none; outline: 0; }
 /* Each :has() rule stands alone beside its class twin: an engine without :has() drops only that rule, never the twin. */
 .ds-field:has(.ds-field__input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -766,15 +756,19 @@
    at no weight, so a page's own rule for its box still wins. */
 .ds-md :where(p, ul, ol, pre, blockquote) { margin: 0 0 var(--s-2); }
 .ds-md :where(ul, ol) { padding-left: var(--s-5); }
-.ds-md :where(h1, h2, h3, h4, h5, h6) { margin: var(--s-3) 0 var(--s-1); font-size: 14px; font-weight: 650; line-height: 1.5; color: var(--t1); }
-.ds-md :where(blockquote) { padding-left: var(--s-3); border-left: 2px solid var(--line-2); color: var(--t2); }
+.ds-md :where(h1, h2, h3, h4, h5, h6) { margin: var(--s-3) 0 var(--s-1); font-size: 14px; font-weight: 600; line-height: 1.4; color: var(--t1); }
+.ds-md :where(blockquote) { padding-left: var(--s-3); border-left: 1px solid var(--line-2); color: var(--t2); }
 .ds-md :where(hr) { height: 1px; margin: var(--s-3) 0; border: 0; background: var(--line); }
-.ds-md :where(a) { color: var(--accent); text-decoration: none; }
-@media (hover: hover) { .ds-md :where(a):hover { text-decoration: underline; } }
-.ds-md :where(code), .ds-md__path { padding: 0 var(--s-1); border-radius: var(--r-ctl); background: var(--bg3); color: var(--t1); font: 400 13px/1.5 var(--mono); text-decoration: none; }
+.ds-md :where(a) { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.ds-md :where(code), .ds-md__path { padding: 0 var(--s-1); border-radius: 4px; background: var(--bg3); color: var(--t1); font: 400 13px/1.5 var(--mono); text-decoration: none; }
 .ds-md__path { cursor: text; }
 .ds-md :where(pre) { padding: var(--s-2); overflow: auto; border-radius: var(--r-ctl); background: var(--bg1); white-space: pre; }
 .ds-md :where(pre) :where(code) { padding: 0; background: none; }
+/* A table is as wide as it needs and scrolls in its own box (ds-md__tb, in a chat's words too). */
+.ds-md__tb { max-width: 100%; margin: 0 0 var(--s-2); overflow-x: auto; }
+.ds-md :where(table) { border-collapse: collapse; font-size: 12.5px; }
+.ds-md :where(th, td) { padding: var(--s-1) var(--s-2); border: 1px solid var(--line); text-align: left; vertical-align: top; overflow-wrap: normal; }
+.ds-md :where(th) { font-weight: 500; }
 
 /* ─── Crop view ─────────────────────────────────────────────────────────── */
 /* A square stage, the picture under a square frame, --scrim outside it. CrundiDS.crop draws the moves in its
@@ -836,6 +830,9 @@
 .ds-reconn.is-back { background: var(--ok); animation: ds-out 1.6s var(--ease) forwards; }
 @keyframes ds-sweep { from { transform: translateX(-100%); } to { transform: translateX(334%); } }
 @keyframes ds-out { to { opacity: 0; } }
+/* A chart's lines appear from left to right, once: on the group of lines, when the chart opens or its range changes. */
+@keyframes ds-draw { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+.ds-draw { animation: ds-draw .6s var(--ease); }
 
 /* ═══ Phase 3: the chat panel's shared components (docs/build/redesign-3.md, 1.1) ═══ */
 
@@ -1298,16 +1295,19 @@
 /* ─── Section head ──────────────────────────────────────────────────────── */
 /* "Earlier runs 12", "Departments and branches 6": 32 high, 12 --t2, the count mono --t3, a 12 chevron-down that
    turns −90° when the section is folded (120 ms), then a right slot (tools or a word), 8 under it. When it folds, the
-   part that folds is one button (ds-sect__tg, aria-expanded) the head's width less the right slot.
+   part that folds is one button (ds-sect__tg, aria-expanded) the head's width less the right slot. A head that is only
+   a label starts in line with the fields under it: the 4 at the sides are the button's, for its hover. No hairline
+   under it, on the phone either.
    Markup: div.ds-sect > (button.ds-sect__tg[aria-expanded] > (svg.ic.ds-sect__chev, span.ds-sect__t, span.ds-sect__n),
    span.ds-sect__r). CrundiDS.sect(o) draws it. */
 
 .ds-sect { box-sizing: border-box; display: flex; align-items: center; gap: var(--s-2); min-width: 0; height: var(--h-ctl); margin: 0 0 var(--s-2); color: var(--t2); font: 400 12px/1.5 var(--sans); }
 .ds-sect__tg {
-  position: relative; box-sizing: border-box; display: flex; align-items: center; flex: 1 1 auto; gap: 6px; min-width: 0; height: 100%; margin: 0; padding: 0 var(--s-1);
+  position: relative; box-sizing: border-box; display: flex; align-items: center; flex: 1 1 auto; gap: 6px; min-width: 0; height: 100%; margin: 0; padding: 0;
   border: 0; border-radius: var(--r-ctl); background: none; color: inherit; font: inherit; text-align: left;
 }
 .ds-sect__tg:is(button) {
+  padding: 0 var(--s-1);
   cursor: pointer; -webkit-appearance: none; appearance: none; -webkit-tap-highlight-color: transparent;
   transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
 }
@@ -1321,7 +1321,7 @@
 .ds-sect__tg:focus-visible, .ds-sect__tg.is-focus { outline: 2px solid var(--accent); outline-offset: -2px; }
 .ds-sect__tg:is(button):active, .ds-sect__tg.is-active { background: var(--bg2); }
 @media (max-width: 640px) {
-  .ds-sect { height: var(--h-row); margin-bottom: 0; border-bottom: 1px solid var(--line); color: var(--t1); font-size: 15px; font-weight: 500; }
+  .ds-sect { height: var(--h-row); margin-bottom: 0; color: var(--t1); font-size: 15px; font-weight: 500; }
   .ds-sect__n { font-size: 13px; font-weight: 400; }
 }
 
@@ -1630,15 +1630,23 @@
 .ds-menu--ctx .ds-mi__title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ds-dlg { display: flex; flex-direction: column; overflow: hidden; }
 .ds-dlg > .ds-dlg__t { flex: none; padding: var(--s-1) var(--s-3); color: var(--t1); font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }
+.ds-dlg__t:has(> .ds-dlg__tt) { display: flex; align-items: center; gap: var(--s-2); }
+.ds-dlg__tt { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ds-dlg__form { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; margin: 0; }
-.ds-dlg__body { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; flex: 1 1 auto; gap: var(--s-3); min-height: 0; overflow: auto; overscroll-behavior: contain; padding: var(--s-1) var(--s-3); }
+.ds-dlg__body { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; flex: 1 1 auto; gap: var(--s-3); min-height: 0; overflow: auto; overscroll-behavior: contain; padding: var(--s-1) var(--s-3); scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
 .ds-dlg__p { margin: 0; font-size: 12.5px; line-height: 1.55; color: var(--t2); overflow-wrap: anywhere; }
 .ds-dlg__foot { display: flex; align-items: center; justify-content: flex-end; flex: none; flex-wrap: wrap; gap: var(--s-2); padding: var(--s-3) var(--s-3) 0; }
 .ds-dlg__f { min-width: 0; }
-.ds-dlg__area { min-height: 120px; }
-.ds-dlg__d { display: block; margin-top: var(--s-05); font-size: 12px; line-height: 1.45; color: var(--t2); }
-.ds-dlg__err { margin-top: var(--s-1); font-size: 12px; line-height: 1.5; color: var(--bad); }
+/* Its rows say how high it is; pulled smaller, one line stays. */
+.ds-dlg__area { min-height: calc(1.6em + 2 * var(--s-3) + 2px); }
+/* 8 under its field, clear of the field's focus ring (2 and 2 off). */
+.ds-dlg__d { display: block; margin-top: var(--s-2); font-size: 12px; line-height: 1.45; color: var(--t3); }
+/* A hint of its own, between two fields: 8 under the one it is about. */
+.ds-dlg__body > .ds-dlg__d { margin-top: calc(-1 * var(--s-1)); }
+.ds-dlg__err { margin-top: var(--s-2); font-size: 12px; line-height: 1.5; color: var(--bad); }
 .ds-dlg__err[hidden] { display: none; }
+/* What is wrong takes the hint's place. */
+.ds-dlg__f:has(> .ds-dlg__err:not([hidden])) > .ds-dlg__d { display: none; }
 .ds-opts--col { grid-auto-flow: row; grid-auto-columns: auto; }
 .ds-lose { box-sizing: border-box; padding: var(--s-1) 0; border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--bg0); }
 .ds-lose__r { display: flex; align-items: center; gap: var(--s-2); min-height: 28px; padding: 0 var(--s-3); font-size: 13px; line-height: 1.5; color: var(--t1); }
@@ -1668,6 +1676,297 @@
   .ds-lose__r { min-height: 32px; }
 }
 
+/* ═══ Phase 7c: the page every remaining tab is built from (docs/build/redesign-7c.md, 1.1 and 1.2) ═══ */
+/* Android's twins are in ui/ds/DsPage.kt, held to the same numbers (scripts/fixtures/page-components.json). */
+
+/* ─── View and page ─────────────────────────────────────────────────────── */
+/* ds-view is a tab's root (or a panel's): the ds-bar, then the page or the columns, which fill it. It is what the parts
+   inside measure, so a tab in a narrow panel looks as it does on a phone. ds-page is the one scroller under the bar,
+   padding 16 (12 on the phone; ds-page--list has none there), its column (ds-page__col) in the middle, at most 880
+   (--form 720, --wide as wide as the page), 24 between sections. ds-page__foot: a form page's buttons, right, under the
+   scroller so they stay in view; in line with the 720 column.
+   Markup: div.ds.ds-view > (div.ds-bar, div.ds-page > div.ds-page__col > (section, …), div.ds-page__foot). */
+
+.ds-view { box-sizing: border-box; position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; min-width: 0; min-height: 0; background: var(--bg0); color: var(--t1); container: ds-view / inline-size; }
+.ds-view [hidden] { display: none; }
+.ds-page { box-sizing: border-box; flex: 1 1 auto; min-width: 0; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding: var(--s-4); scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
+.ds-page__col { display: flex; flex-direction: column; gap: var(--s-6); width: 100%; max-width: 880px; min-width: 0; min-height: 100%; margin: 0 auto; }
+.ds-page--form > .ds-page__col { max-width: 720px; }
+.ds-page--wide > .ds-page__col { max-width: none; }
+.ds-page__foot { box-sizing: border-box; display: flex; align-items: center; justify-content: flex-end; flex: none; flex-wrap: wrap; gap: var(--s-2); padding: var(--s-3) max(var(--s-4), calc((100% - 720px) / 2)); border-top: 1px solid var(--line); }
+@media (max-width: 640px) {
+  .ds-page { padding: var(--s-3); }
+  .ds-page--list { padding: 0; }
+  .ds-page .ds-field--32 { height: 40px; }
+  .ds-page__foot { padding: var(--s-3); }
+  .ds-page__foot > .ds-btn { flex: 1 1 0; height: 40px; }
+}
+
+/* The bar's name of the tab, on the phone only (the tab strip shows it elsewhere): 15/500. The bar's Back, before the
+   name of the thing that is open: an icon button, 44 on the phone; beside its list (ds-cols, wide) it is not needed. */
+.ds-bar__t { display: none; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; line-height: 1.5; font-weight: 500; color: var(--t1); }
+.ds-bar__back { margin-left: calc(-1 * var(--s-2)); margin-right: calc(-1 * var(--s-1)); }
+@media (max-width: 640px) {
+  .ds-bar__t { display: block; }
+  .ds-bar__back { width: 44px; height: 44px; margin-left: calc(-1 * var(--s-3)); margin-right: calc(-1 * var(--s-1)); color: var(--t2); }
+  .ds-bar__back:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; }
+  .ds-bar__back > .ic { width: 18px; height: 18px; }
+  .ds-view .ds-crumbs__cur { font-size: 15px; }
+  /* The phone: the arrow and the opened thing's own name; the way back is the arrow. */
+  .ds-bar__back ~ .ds-crumbs > :is(.ds-crumbs__c, .ds-crumbs__sep) { display: none; }
+}
+/* Wider: the crumbs, whose first one goes back, so no arrow before them. */
+@media (min-width: 641px) { .ds-bar__back:has(~ .ds-crumbs > .ds-crumbs__c) { display: none; } }
+
+/* ─── Two columns ───────────────────────────────────────────────────────── */
+/* A list and the thing opened from it: the list 300 (ds-cols--nav, Settings' pages, 240), a hairline, the detail. By its
+   own width: from 760 both; under it one at a time, the list until ds-cols is-open. The screen sets is-open and takes
+   it off (Back); the list stays in the page, so it keeps its scroll.
+   Markup: div.ds-cols[.is-open] > (div.ds-cols__list, div.ds-cols__main > (div.ds-bar > button.ds-bar__back …, div.ds-page)). */
+
+.ds-cols { display: flex; flex: 1 1 auto; width: 100%; min-width: 0; min-height: 0; container: ds-cols / inline-size; }
+.ds-cols__list { box-sizing: border-box; display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding: var(--s-2); scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
+.ds-cols__list > :where(:not(.ds-empty, .ds-load)) { flex: none; }
+.ds-cols__main { display: none; flex-direction: column; flex: 1 1 0; min-width: 0; min-height: 0; }
+.ds-cols:where(.is-open) > .ds-cols__list { display: none; }
+.ds-cols:where(.is-open) > .ds-cols__main { display: flex; }
+/* One at a time: nothing is open beside the list, so no row of it is the chosen one. */
+@container ds-cols (max-width: 759px) {
+  .ds-cols__list :where(.ds-lrow--sel) { background: none; }
+  .ds-cols__list .ds-lrow--sel::after { display: none; }
+}
+@container ds-cols (min-width: 760px) {
+  .ds-cols > .ds-cols__list { display: flex; flex: 0 0 300px; border-right: 1px solid var(--line); background: var(--bg1); }
+  .ds-cols--nav > .ds-cols__list { flex-basis: 240px; }
+  .ds-cols > .ds-cols__main { display: flex; }
+  .ds-cols__main > .ds-bar > .ds-bar__back { display: none; }
+}
+@media (max-width: 640px) { .ds-cols__list { padding: 0; } }
+/* One at a time, the open thing's own bar is the only one: the view's stands back (two bars would say the same twice). */
+@container ds-view (max-width: 759px) { .ds-bar:has(+ .ds-cols.is-open) { display: none; } }
+
+/* ─── Setting row ───────────────────────────────────────────────────────── */
+/* A row of a list card: the label 13/500 (14 on the phone), under it one line 12.5 --t2 only where the label does not say
+   enough, the control at the right: a switch, a select 200 wide (152 on the phone), a button, or a value 13 --t2 with a chevron
+   (then the row itself is a button, ds-set--go). --stack: the control under the words, as wide as the row. 48 high at
+   least, 56 on the phone, padding 8 12, a hairline between. ds-set__e: what went wrong, 12 --bad, under all of the row.
+   --note: a few words 12 --t3 on the name's line (ds-set__n) and the words under it over the row's full width. ds-set__d--clip:
+   words that are not ours (a skill's, a server's, a list from outside), two lines and then an ellipsis; is-more: longer than
+   that, a press opens it (is-open); in a row that opens a page they are whole there.
+   Markup: div.ds-set > (span.ds-set__w > (label.ds-set__l, span.ds-set__d), span.ds-set__c, span.ds-set__e); --stack keeps the e
+   in the w. CrundiDS.set(o). */
+
+.ds-set {
+  position: relative; box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--s-2) var(--s-4);
+  width: 100%; min-height: var(--h-row); margin: 0; padding: var(--s-2) var(--s-3); border: 0; background: none; color: var(--t1); font: 400 13px/1.5 var(--sans); text-align: left;
+}
+.ds-card--list > .ds-set + .ds-set, .ds-card--list > .ds-card__head + .ds-set, .ds-card--list > .ds-card__row + .ds-set, .ds-card--list > .ds-kv + .ds-set { border-top: 1px solid var(--line); }
+.ds-card--list > .ds-card__row:first-child { border-top: 0; }
+.ds-set__w { display: flex; flex-direction: column; gap: var(--s-05); min-width: 0; }
+.ds-set__l { font-weight: 500; color: var(--t1); overflow-wrap: anywhere; }
+.ds-set__d { font-size: 12.5px; line-height: 1.5; color: var(--t2); overflow-wrap: anywhere; }
+.ds-set__d--clip { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.ds-set__d--clip[hidden] { display: none; }
+.ds-set__d--clip.is-more { cursor: pointer; }
+.ds-set__d--clip.is-open { display: block; }
+.ds-set__d--clip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.ds-set__e { font-size: 12px; line-height: 1.5; color: var(--bad); overflow-wrap: anywhere; }
+.ds-set > .ds-set__e { grid-column: 1 / -1; margin-top: calc(-1 * var(--s-1)); }
+.ds-set__c { display: inline-flex; align-items: center; justify-content: flex-end; gap: var(--s-2); min-width: 0; }
+.ds-set__c > .ds-field { width: 200px; }
+.ds-set__v { min-width: 0; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--t2); }
+.ds-set__chev { width: 14px; height: 14px; color: var(--t3); }
+.ds-set__n { min-width: 0; font-size: 12px; color: var(--t3); white-space: nowrap; }
+.ds-set--note { align-content: center; row-gap: var(--s-05); }
+.ds-set--note > .ds-set__w { display: contents; }
+.ds-set--note > .ds-set__c { grid-row: 1; grid-column: 2; }
+.ds-set--note > .ds-set__w > .ds-set__d { grid-row: 2; grid-column: 1 / -1; }
+.ds-set--stack { grid-template-columns: minmax(0, 1fr); padding: var(--s-3); }
+.ds-set--stack > .ds-set__c { display: flex; flex-wrap: wrap; justify-content: flex-start; }
+.ds-set--stack > .ds-set__c > .ds-field { flex: 1 1 160px; width: auto; }
+.ds-set--off > .ds-set__w { opacity: .4; }
+.ds-set--go { cursor: pointer; -webkit-appearance: none; appearance: none; -webkit-tap-highlight-color: transparent; transition: background-color var(--t-fast) var(--ease); }
+@media (hover: hover) { .ds-set--go:hover { background: var(--bg3); } }
+.ds-set--go.is-hover { background: var(--bg3); }
+.ds-set--go:focus-visible, .ds-set--go.is-focus { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--r-card); }
+.ds-set--go:active, .ds-set--go.is-active { background: var(--bg3); }
+.ds-set--go:disabled, .ds-set--go.is-disabled { opacity: .4; cursor: default; pointer-events: none; }
+@media (max-width: 640px) {
+  .ds-set { min-height: 56px; }
+  .ds-set__l, .ds-set__v { font-size: 14px; }
+  .ds-set__c > .ds-field { width: 152px; }
+  .ds-set__v { max-width: 160px; }
+}
+
+/* ─── Search in a bar ───────────────────────────────────────────────────── */
+/* A ds-field--28, 220 wide, a 13 magnifier before the words and a clear button after them while there are any. On the phone,
+   and in a view under 560, an icon that opens a row of its own under the bar, 48 high and as wide: the bar makes room for
+   it (ds-bar--find). Esc clears, then closes it.
+   Markup: div.ds-search > (button.ds-ib.ds-search__open, div.ds-search__row > label.ds-field.ds-field--28 > (svg.ic, input, button)).
+   CrundiDS.search(o). */
+
+.ds-search { display: flex; flex: 0 1 220px; min-width: 120px; }
+.ds-search__open { display: none; }
+.ds-search__row { display: flex; flex: 1 1 auto; min-width: 0; }
+.ds-search__row > .ds-field { flex: 1 1 auto; min-width: 0; padding-right: var(--s-05); }
+.ds-search__row > .ds-field > .ic { width: 13px; height: 13px; }
+.ds-search__x { width: 24px; height: 24px; }
+@media (max-width: 640px) {
+  .ds-bar--find { position: relative; margin-bottom: var(--h-row); }
+  .ds-search { flex: none; min-width: 0; }
+  .ds-search__open { display: inline-flex; }
+  .ds-search__row { display: none; }
+  .ds-search:where(.is-open) > .ds-search__row { position: absolute; z-index: 1; top: calc(100% + 1px); left: 0; right: 0; box-sizing: border-box; display: flex; align-items: center; height: var(--h-row); padding: 0 var(--s-3); border-bottom: 1px solid var(--line); background: var(--bg0); }
+  .ds-search__row > .ds-field { height: var(--h-ctl); }
+}
+@container ds-view (max-width: 559px) {
+  .ds-bar--find { position: relative; margin-bottom: var(--h-row); }
+  .ds-search { flex: none; min-width: 0; }
+  .ds-search__open { display: inline-flex; }
+  .ds-search__row { display: none; }
+  .ds-search:where(.is-open) > .ds-search__row { position: absolute; z-index: 1; top: calc(100% + 1px); left: 0; right: 0; box-sizing: border-box; display: flex; align-items: center; height: var(--h-row); padding: 0 var(--s-3); border-bottom: 1px solid var(--line); background: var(--bg0); }
+  .ds-search__row > .ds-field { height: var(--h-ctl); }
+}
+
+/* In a dialog there is room: always the whole field, on its own line. */
+.ds-dlg__body > .ds-search { flex: none; min-width: 0; }
+.ds-dlg__body > .ds-search > .ds-search__open { display: none; }
+.ds-dlg__body .ds-search__row { position: static; display: flex; height: auto; padding: 0; border: 0; background: none; }
+
+/* ─── Empty, loading, a notice ──────────────────────────────────────────── */
+/* ds-empty: a 20 icon --t3, a title 13/500 (14 on the phone) 8 under it, at most one line 12.5 --t2 4 under that, and the
+   buttons that fill it 16 under, in the middle of what it is put in. ds-load: the spinner in the same place, which shows
+   itself only when 200 ms have passed; it is for the first time only, a refresh keeps what is shown.
+   ds-alert's tones are the notices that stay, all of their words shown (no two-line limit): --bad (failed, with Retry),
+   --warn, --info (--bg3, words --t2) and --done. CrundiDS.empty, loading, failed, notice. */
+
+.ds-empty { box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; flex: 1 1 auto; min-width: 0; padding: var(--s-6); text-align: center; }
+.ds-empty__ic { display: inline-flex; margin-bottom: var(--s-2); }
+.ds-empty__ic > .ic { width: 20px; height: 20px; color: var(--t3); }
+.ds-empty__t { max-width: 46ch; font-size: 13px; line-height: 1.5; font-weight: 500; color: var(--t1); overflow-wrap: anywhere; }
+.ds-empty__s { max-width: 46ch; margin-top: var(--s-1); font-size: 12.5px; line-height: 1.55; color: var(--t2); overflow-wrap: anywhere; }
+.ds-empty__a { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s-2); margin-top: var(--s-4); }
+.ds-load { box-sizing: border-box; display: flex; align-items: center; justify-content: center; flex: 1 1 auto; padding: var(--s-6); animation: ds-fade var(--t-fast) var(--ease) 200ms backwards; }
+@media (max-width: 640px) { .ds-empty__t { font-size: 14px; } }
+.ds-alert--bad > .ds-alert__t, .ds-alert--warn > .ds-alert__t, .ds-alert--info > .ds-alert__t, .ds-alert--done > .ds-alert__t { display: block; overflow: visible; -webkit-line-clamp: none; }
+.ds-alert--warn { background: var(--warn-dim); }
+.ds-alert--warn > .ds-alert__ic { color: var(--warn); }
+.ds-alert--info { background: var(--bg3); }
+.ds-alert--info > .ds-alert__ic, .ds-alert--info > .ds-alert__t { color: var(--t2); }
+.ds-alert--done { background: var(--bg2); }
+.ds-alert--done > .ds-alert__ic { color: var(--ok); }
+
+/* ─── Output ────────────────────────────────────────────────────────────── */
+/* A log, a command's output, a revealed value: mono 12/1.5 --t1 on --bg0, a --line edge, radius 8, padding 8 12, at most 320
+   high (--fill: the whole of a detail page). It follows its end until it is scrolled up, and again once it is back at the
+   end. stderr --bad, a warning --warn. Copy, a 24 icon button, in its top right corner. Markup: div.ds-pre > (pre.ds-pre__t > (text, span.ds-pre__e, span.ds-pre__w),
+   button.ds-ib.ds-ib--row.ds-pre__copy). CrundiDS.pre(o). */
+
+.ds-pre { position: relative; box-sizing: border-box; display: flex; min-width: 0; border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--bg0); }
+.ds-pre__t { box-sizing: border-box; flex: 1 1 auto; min-width: 0; min-height: 36px; max-height: 320px; margin: 0; padding: var(--s-2) var(--s-3); overflow: auto; overscroll-behavior: contain; border-radius: inherit; color: var(--t1); font: 400 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
+.ds-pre__t:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ds-pre--copy > .ds-pre__t { padding-right: 36px; }
+.ds-pre--fill { flex: 1 1 auto; min-height: 0; }
+.ds-pre--fill > .ds-pre__t { max-height: none; }
+.ds-pre__e { color: var(--bad); }
+.ds-pre__w { color: var(--warn); }
+.ds-pre__copy { position: absolute; top: var(--s-1); right: var(--s-1); background: var(--bg0); }
+
+/* ─── Key and value ─────────────────────────────────────────────────────── */
+/* In a list card: rows of 32 at least, the key 12.5 --t2 in a column of 140 (112 on the phone), the value mono 12.5 --t1, which wraps
+   and can be selected (--words: not a figure, an address or a path, so not mono), Copy (a 24 icon button) where one would paste it.
+   Markup: div.ds-kv > div.ds-kv__r > (span.ds-kv__k, span.ds-kv__v, button.ds-ib.ds-ib--row). CrundiDS.kv(rows). */
+
+.ds-kv { min-width: 0; }
+.ds-kv__r { box-sizing: border-box; display: grid; grid-template-columns: 140px minmax(0, 1fr) auto; align-items: baseline; column-gap: var(--s-3); min-height: 32px; padding: 6px var(--s-3); }
+.ds-kv__r + .ds-kv__r, .ds-card--list > .ds-card__head + .ds-kv, .ds-card--list > .ds-set + .ds-kv, .ds-card--list > .ds-kv + .ds-kv { border-top: 1px solid var(--line); }
+.ds-kv__k { font-size: 12.5px; line-height: 1.5; color: var(--t2); overflow-wrap: anywhere; }
+.ds-kv__v { min-width: 0; font: 400 12.5px/1.5 var(--mono); font-variant-numeric: tabular-nums; color: var(--t1); overflow-wrap: anywhere; user-select: text; }
+.ds-kv__v--words { font-family: var(--sans); }
+.ds-kv__a { color: var(--accent); text-decoration: none; }
+@media (hover: hover) { .ds-kv__a:hover { text-decoration: underline; } }
+.ds-kv__a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.ds-kv__r > .ds-ib { align-self: start; margin: -2px calc(-1 * var(--s-1)) -3px 0; }
+@media (max-width: 640px) { .ds-kv__r { grid-template-columns: 112px minmax(0, 1fr) auto; } }
+
+/* ─── A hidden field ────────────────────────────────────────────────────── */
+/* ds-field__eye shows and hides what a hidden field holds: at the end of the field, or in the corner of an area of several
+   lines (ds-areabox), whose words ds-area--hidden draws as dots. CrundiDS.field({ kind: 'secret' }), and in CrundiDS.form. */
+
+.ds-field__eye { width: 24px; height: 24px; }
+.ds-areabox { position: relative; }
+.ds-areabox > .ds-area { padding-right: 36px; }
+.ds-areabox > .ds-field__eye { position: absolute; top: var(--s-2); right: var(--s-2); }
+.ds-area--hidden { -webkit-text-security: disc; }
+
+/* ─── Date and time picker ──────────────────────────────────────────────── */
+/* CrundiDS.when (1.4), never the browser's own. The field is the select's: a calendar or a clock 14, the value (the time in
+   mono), a chevron; "Not set" --t3. It opens a ds-pop as wide as what is in it, on the phone a sheet with the field's label.
+   The month 13/500 between two 28 chevrons; weekday letters 12 --t3; 7 by 6 cells of 32 (44 on touch), radius 8, 12.5 mono:
+   today a --line-2 edge, the chosen day a --t1 fill with --bg0 words, another month's days --t3, what is out of reach 40%.
+   The time: a field for any minute over two columns, 00 to 23 and by five, rows 32 (44 on touch), the chosen one --bg3.
+   Date and time side by side, on the phone under each other. The foot: Clear at the left, Done at the right.
+   Markup: div.ds-when > (div.ds-when__b > (div.ds-when__cal, div.ds-when__t), div.ds-when__foot). */
+
+.ds-when { min-width: 0; }
+.ds-when__none { color: var(--t3); }
+.ds-pop--when { min-width: 0; padding: var(--s-2); }
+.ds-when__b { display: flex; align-items: flex-start; justify-content: center; gap: var(--s-3); }
+.ds-when__cal { flex: none; min-width: 0; }
+.ds-when__h { display: flex; align-items: center; gap: var(--s-1); height: var(--h-sm); margin-bottom: var(--s-1); }
+.ds-when__m { flex: 1 1 auto; min-width: 0; text-align: center; font-size: 13px; line-height: 1.5; font-weight: 500; color: var(--t1); }
+.ds-when__g { display: grid; grid-template-columns: repeat(7, 32px); }
+.ds-when__r { display: contents; }
+.ds-when__w { height: 24px; font-size: 12px; line-height: 24px; text-align: center; color: var(--t3); }
+.ds-when__d {
+  box-sizing: border-box; width: 100%; height: 32px; margin: 0; padding: 0; border: 1px solid transparent; border-radius: var(--r-ctl); background: none; color: var(--t1);
+  font: 400 12.5px/1 var(--mono); font-variant-numeric: tabular-nums; cursor: pointer; -webkit-appearance: none; appearance: none; -webkit-tap-highlight-color: transparent;
+}
+.ds-when__d--far { color: var(--t3); }
+.ds-when__d--today { border-color: var(--line-2); }
+@media (hover: hover) { .ds-when__d:hover { background: var(--bg3); } }
+.ds-when__d.is-hover { background: var(--bg3); }
+.ds-when__d:active, .ds-when__d.is-active { background: var(--bg3); }
+.ds-when__d[aria-selected="true"] { border-color: transparent; background: var(--t1); color: var(--bg0); }
+.ds-when__d:focus-visible, .ds-when__d.is-focus { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ds-when__d[aria-selected="true"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ds-when__d:disabled, .ds-when__d.is-disabled { opacity: .4; cursor: default; pointer-events: none; }
+.ds-when__t { display: flex; flex-direction: column; gap: var(--s-1); flex: none; width: 112px; }
+.ds-field__input.ds-mono { font-family: var(--mono); }
+.ds-when__t .ds-field__input { font-family: var(--mono); text-align: center; }
+.ds-when__cols { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-1); height: 216px; }
+.ds-when__col { position: relative; min-width: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.ds-when__col::-webkit-scrollbar { display: none; }
+.ds-when__o {
+  box-sizing: border-box; display: block; width: 100%; height: 32px; margin: 0; padding: 0; border: 0; border-radius: var(--r-ctl); background: none; color: var(--t2);
+  font: 400 12.5px/1 var(--mono); font-variant-numeric: tabular-nums; cursor: pointer; -webkit-appearance: none; appearance: none; -webkit-tap-highlight-color: transparent;
+}
+@media (hover: hover) { .ds-when__o:hover { background: var(--bg3); color: var(--t1); } }
+.ds-when__o.is-hover { background: var(--bg3); color: var(--t1); }
+.ds-when__o:active, .ds-when__o.is-active, .ds-when__o[aria-selected="true"] { background: var(--bg3); color: var(--t1); }
+.ds-when__o:focus-visible, .ds-when__o.is-focus { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ds-when__o:disabled, .ds-when__o.is-disabled { opacity: .4; cursor: default; pointer-events: none; }
+.ds-when__foot { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); margin-top: var(--s-2); }
+.ds-when__foot > :only-child:not(.ds-when__clear) { margin-left: auto; }
+@media (pointer: coarse) {
+  .ds-when__h { height: 44px; }
+  .ds-when__g { grid-template-columns: repeat(7, minmax(0, 44px)); }
+  .ds-when__d, .ds-when__o { height: 44px; }
+  .ds-when__cols { height: 308px; }
+}
+.ds-sheet--when .ds-when__b { flex-direction: column; align-items: center; }
+.ds-sheet--when .ds-when__cal { width: 100%; }
+.ds-sheet--when .ds-when__h { max-width: 308px; margin: 0 auto var(--s-1); }
+.ds-sheet--when .ds-when__g { justify-content: center; }
+.ds-sheet--when .ds-when__t { width: 100%; max-width: 308px; }
+.ds-sheet--when .ds-when__cols { height: 220px; }
+.ds-sheet--when .ds-when__cal + .ds-when__t > .ds-when__cols { height: 132px; }
+.ds-sheet--when .ds-when__t > .ds-field { height: 40px; }
+.ds-sheet--when .ds-when__foot { padding: 0 var(--s-2); }
+.ds-sheet--when .ds-when__foot > .ds-btn { height: 40px; }
+.ds-set__c > .ds-field--datetime { width: 240px; }
+@media (max-width: 640px) { .ds-set__c > .ds-field--date { width: 184px; } .ds-set__c > .ds-field--time { width: 112px; } }
+
 /* ─── Planning on touch: 44 to a finger ─────────────────────────────────── */
 
 
@@ -1690,9 +1989,11 @@
   .ds-pop--sheet.is-open { animation-name: ds-fade; }
   .ds-sect__chev { transition: none; }
   .ds-tn__tg > .ic { transition: none; }
+  .ds-draw { animation: none; }
 }
 .ds-still .ds-dot.is-live { animation: none; }
 .ds-still .ds-spin { animation: none; }
+.ds-still .ds-draw { animation: none; }
 .ds-still .ds-btn:active, .ds-still .ds-btn.is-active { transform: none; }
 .ds-still .ds-meters:active, .ds-still .ds-meters.is-active { transform: none; }
 .ds-still .ds-split__main:active, .ds-still .ds-split__main.is-active, .ds-still .ds-split__more:active, .ds-still .ds-split__more.is-active { transform: none; }

@@ -28,7 +28,7 @@ import { listTasks as listMaintenanceTasks, runTask as runMaintenanceTask } from
 import * as collaborators from './collaborators.js';
 import * as approvals from './approvals.js';
 import {
-  mayAccess, isConfined, ROLE_OWNER, ROLE_COLLABORATOR,
+  mayAccess, isConfined, browserKeyIn, isWebAddress, collaboratorChatOptions, ROLE_OWNER, ROLE_COLLABORATOR,
   COLLABORATOR_MCP_TOOLS,
 } from './access-policy.js';
 import * as dockerMod from './docker.js';
@@ -245,8 +245,8 @@ const WEB_MANIFEST = JSON.stringify({
   // No `orientation` key: a standalone PWA that declares an orientation (even
   // 'any') overrides the device's auto-rotate lock. Omitting it makes Crundi
   // follow the OS rotation setting like every other app.
-  background_color: '#0a0a0f',
-  theme_color: '#0a0a0f',
+  background_color: '#0e0f11',
+  theme_color: '#0e0f11',
   // 'any' icons are the rounded tile on a transparent ground. The maskable one
   // is full-bleed with the robot inside the safe zone, so a launcher that cuts
   // its own shape does not cut the robot.
@@ -626,15 +626,21 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     for (const [t, e] of refreshTokens) if (gone.has(e.familyId)) refreshTokens.delete(t);
     for (const fid of gone) families.delete(fid);
     saveSessions();   // a revoked login must not come back on restart
+    // What it has open was let in once, when it connected, and would go on hearing everything and typing in terminals.
+    for (const client of [...sseClients]) if (gone.has(client.family)) { sseClients.delete(client); try { client.res.end(); } catch { /* gone */ } }
+    for (const ws of [...(wss ? wss.clients : []), ...(voiceWss ? voiceWss.clients : [])]) if (gone.has(ws.family)) { try { ws.close(1008, 'Signed out'); } catch { /* closing */ } }
     // A phone that has been cut off must stop being told things as well.
     if (m?.device?.id) mobilePush.removeDevice(m.device.id);
   }
 
   /** Every sign-in still able to authenticate, newest activity first. */
-  function listSessions(currentFamilyId) {
+  function listSessions(currentFamilyId, collabKey = '') {
     const live = new Set();
-    for (const [, e] of tokens) live.add(e.familyId);
-    for (const [, e] of refreshTokens) live.add(e.familyId);
+    // A collaborator sees, and can end, only their own sign-ins: the owner's devices, addresses and browsers are not
+    // theirs to read, and "sign out everywhere else" must not sign the owner out. The owner sees every one, as before.
+    const theirs = (e) => !collabKey || (e.collabKey || '') === collabKey;
+    for (const [, e] of tokens) if (theirs(e)) live.add(e.familyId);
+    for (const [, e] of refreshTokens) if (theirs(e)) live.add(e.familyId);
     const out = [];
     // A paired device is ONE row however many logins it holds: its page login
     // stands for it, unless only another is left, or the caller is one of them.
@@ -854,25 +860,29 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     // invitations are re-read on every request. So a project granted after
     // they signed in appears without a new login, and one revoked disappears
     // without waiting for anything.
-    let invitations = [];
+    let who = null;
     if (entry.collabKey) {
-      invitations = collaborators.liveByIdentity(entry.collabKey);
-      if (!invitations.length) { tokens.delete(tok); return null; }
+      who = collaboratorPrincipal(entry.collabKey, entry.username);
+      if (!who) { tokens.delete(tok); return null; }
     }
     // In memory only. "Last seen" is worth having in the session list, but not
     // worth a disk write per request; the periodic refresh persists it.
     const fam = families.get(entry.familyId);
     if (fam) fam.lastSeenAt = Date.now();
     answerArrived(entry);
-    if (!invitations.length) {
-      return { username: entry.username, role: ROLE_OWNER, collabKey: '', projects: [], roots: {} };
-    }
+    return who || { username: entry.username, role: ROLE_OWNER, collabKey: '', projects: [], roots: {} };
+  }
+
+  /** A collaborator as their accesses stand now, or null once they have none. */
+  function collaboratorPrincipal(collabKey, username) {
+    const invitations = collaborators.accessesOf(collabKey);   // one for each project, whatever old data holds
+    if (!invitations.length) return null;
     const roots = {};
     for (const c of invitations) roots[c.project] = c.worktreePath;
     return {
-      username: entry.username,
+      username,
       role: ROLE_COLLABORATOR,
-      collabKey: entry.collabKey,
+      collabKey,
       name: invitations[0].name,
       projects: invitations.map(c => c.project),
       roots,
@@ -995,7 +1005,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     const hit = collabProjectsCache.get(key);
     if (hit && Date.now() - hit.at < FORWARD_LOOKUP_TTL_MS) return hit.projects;
     let projects = [];
-    try { projects = collaborators.liveByIdentity(key).map(c => String(c.project || '').toLowerCase()); } catch { projects = []; }
+    try { projects = collaborators.accessesOf(key).map(c => String(c.project || '').toLowerCase()); } catch { projects = []; }
     collabProjectsCache.set(key, { at: Date.now(), projects });
     if (collabProjectsCache.size > 200) collabProjectsCache.delete(collabProjectsCache.keys().next().value);
     return projects;
@@ -1367,8 +1377,15 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
   };
   // Triggers: schedules, kanban cards, webhooks start runs by themselves.
   const factoryTriggers = createTriggerStore(config.dataDir);
+  // A run a card starts is the owner's: it works as him, outside every sandbox, on the card's words. So only a card he
+  // (or his own Claude) moves starts one; a collaborator's change to the board is a change to the board. The store calls
+  // its listeners before it returns, so this is set for exactly that long.
+  let collaboratorOnBoard = false;
+  const onBoard = (isCollaborator, change) => { collaboratorOnBoard = isCollaborator; try { return change(); } finally { collaboratorOnBoard = false; } };
   // Scheduled chats started by a webhook; set by index.js (setScheduleHooks).
   let scheduleHooks = null;
+  /** Is this browser one a collaborator with these projects may use? */
+  const theirBrowser = (who, projects, key) => browserKeyIn(projects, key) && browserMod.openedBy(String(key), who) && browserMod.isOnServer(String(key));
   const triggerDispatch = factoryRunner ? createTriggerDispatcher({
     store: factoryTriggers,
     startRun: (a) => factoryRunner.startRun(a),
@@ -1381,6 +1398,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
   if (triggerDispatch) {
     setInterval(() => { triggerDispatch.tick().catch(err => console.error('[factory] triggers:', err.message)); }, 20_000).unref?.();
     kanban.onStatusChange((project, card, status) => {
+      if (collaboratorOnBoard) return;
       // Not from inside the kanban call: the move finishes first.
       setTimeout(() => triggerDispatch.onKanban(project, card, status).catch(err => console.error('[factory] kanban trigger:', err.message)), 0);
     });
@@ -1562,7 +1580,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     alwaysOn: true,
     passive: true,
     enabledByDefault: true,
-    describe: () => 'Always on. Messages, pictures, files, questions and reports for you are kept here first, in the envelope at the bottom of the projects list.',
+    describe: () => 'Always on. Messages, pictures, files, questions and reports for you are kept here first.',
     send: async () => true,
   });
   channels.register({
@@ -2113,6 +2131,8 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
 
   const collabChatSweep = setInterval(() => {
     try { closeLapsedCollaboratorChats(); } catch { /* next minute */ }
+    try { dropLapsedPush(); } catch { /* next minute */ }
+    try { dropLapsedSignIns(); } catch { /* next minute */ }
     try { stopLapsedCollaboratorServices(); } catch { /* next minute */ }
   }, 60_000);
   if (collabChatSweep.unref) collabChatSweep.unref();
@@ -2258,9 +2278,47 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     }
   }
 
+  /**
+   * The events a collaborator's pages are sent, each with whether this one is about a project of theirs. An allowlist,
+   * like their routes: an event that is not here is the owner's alone. Their services, chats and access come with
+   * `state`, which is narrowed for each of them (filterStateFor).
+   */
+  const COLLABORATOR_EVENTS = {
+    kanban: (principal, data) => principal.projects.includes(data.project),
+    mindmap: (principal, data, moved) => principal.projects.some(moved),
+    media: (principal, data, moved) => principal.projects.some(moved),
+  };
+  // `mindmap` and `media` name no project (every page reads its own list again), so what a collaborator may see of
+  // them is compared with the last look: they hear of a change to theirs, and not that somebody is at work elsewhere.
+  const planSeen = new Map();   // 'mindmap mine' -> digest
+  function planMoved(kind, project) {
+    const now = createHash('sha256').update(JSON.stringify(kind === 'media' ? media.listMedia({ project }) : mindmap.getMindmap(project))).digest('hex');
+    const was = planSeen.get(kind + ' ' + project);
+    planSeen.set(kind + ' ' + project, now);
+    return was !== now;
+  }
+  /**
+   * Who this page is showing Crundi to, as their access stands now: a stream is authorised once and stays open for
+   * hours. Null when a collaborator's access has ended (their stream ends with it).
+   */
+  function pagePrincipal(client) {
+    if (!isConfined(client.principal)) return client.principal;
+    const now = collaboratorPrincipal(client.principal.collabKey, client.principal.username);
+    if (now) client.principal = now;
+    else { sseClients.delete(client); try { client.res.end(); } catch { /* gone */ } }
+    return now;
+  }
+
   function broadcastSSE(event, data) {
     const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
-    for (const client of sseClients) {
+    const looked = new Map();
+    const moved = (project) => { if (!looked.has(project)) looked.set(project, planMoved(event, project)); return looked.get(project); };
+    for (const client of [...sseClients]) {
+      if (isConfined(client.principal)) {
+        const may = Object.hasOwn(COLLABORATOR_EVENTS, event) && COLLABORATOR_EVENTS[event];
+        const who = may && pagePrincipal(client);
+        if (!who || !may(who, data, moved)) continue;
+      }
       try { client.res.write(payload); } catch { sseClients.delete(client); }
     }
   }
@@ -2290,8 +2348,9 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       // Their checkout, not the original: every path the UI shows them should
       // be one they can actually reach.
       .map(p => ({ ...stripForCollaborator(p), path: principal.roots[String(p.alias || '').toLowerCase()] || p.path }));
+    // Named one by one, never the whole state: what is added to it later is the owner's until it is given here.
     return {
-      ...state,
+      uptime: state.uptime,
       role: ROLE_COLLABORATOR,
       collab: {
         name: principal.name,
@@ -2307,7 +2366,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       // Their projects' services, with "mine" in place of who created each.
       services: (state.services || [])
         .filter(x => mine.has(String(x.alias || '').toLowerCase()))
-        .map(({ createdBy, byCollaborator, ...x }) => ({ ...x, mine: !!createdBy && createdBy === principal.collabKey })),
+        .map(({ createdBy, createdByName, byCollaborator, ...x }) => ({ ...x, mine: !!createdBy && createdBy === principal.collabKey })),
       // Chats belonging to them. Terminal cells are refused at the route level
       // anyway, but a collaborator must not even see that others are running.
       // Only THEIR OWN chats. Filtering by project alone showed them the
@@ -2321,24 +2380,37 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     };
   }
 
+  /**
+   * The open chat with this id, when it is this collaborator's own; null for anyone else's and for one that does not
+   * exist, which must read alike. The project is not enough: the owner's chats and other people's are in it too, and
+   * the owner's run outside every sandbox. Their accesses are read again each time, for a socket outlives a change.
+   */
+  function ownChatOf(principal, sid) {
+    const sess = claudeUi ? claudeUi.list().find(x => x.id === sid) : null;
+    if (!sess || !principal.collabKey || sess.collaborator?.key !== principal.collabKey) return null;
+    const project = String(sess.project || '').toLowerCase();
+    return collaborators.accessesOf(principal.collabKey).some(c => c.project === project) ? sess : null;
+  }
+
   // On the way down every chat and terminal is closed (they come back parked). An open page must not be told of a
   // workbench emptying: it would take each panel out of its layout, and lose where it was and the sizes.
   let goingDown = false;
   function broadcastState() {
     if (goingDown || !sseClients.size) return;
-    // Built once for the owner, then narrowed per collaborator. Memoised by id
-    // so ten tabs of the same collaborator cost one filter, not ten.
+    // Built once for the owner, then narrowed per collaborator. Memoised by
+    // person so ten tabs of the same collaborator cost one filter, not ten.
     const full = buildState();
     const ownerPayload = `event: state\ndata: ${JSON.stringify(filterStateFor(null, full))}\n\n`;
     const perCollab = new Map();
-    for (const client of sseClients) {
+    for (const client of [...sseClients]) {
       let payload = ownerPayload;
-      const p = client.principal;
+      const p = pagePrincipal(client);
+      if (!p) continue;
       if (isConfined(p)) {
-        if (!perCollab.has(p.collabId)) {
-          perCollab.set(p.collabId, `event: state\ndata: ${JSON.stringify(filterStateFor(p, full))}\n\n`);
+        if (!perCollab.has(p.collabKey)) {
+          perCollab.set(p.collabKey, `event: state\ndata: ${JSON.stringify(filterStateFor(p, full))}\n\n`);
         }
-        payload = perCollab.get(p.collabId);
+        payload = perCollab.get(p.collabKey);
       }
       try { client.res.write(payload); } catch { sseClients.delete(client); }
     }
@@ -2371,7 +2443,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       // push replaced the list with one that had none, and a collaborator's
       // buttons flickered on and off.
       createdBy: (() => { try { return (getRegistered(s.key) || {}).createdBy || ''; } catch { return ''; } })(),
-    })).map(x => ({ ...x, byCollaborator: !!x.createdBy }));
+    })).map(x => ({ ...x, byCollaborator: !!x.createdBy, createdByName: collaborators.nameOfIdentity(x.createdBy) }));
     const liveTerms = claudeTerminals ? claudeTerminals.list() : [];
     // Chat sessions carry their own kind/agentState (derived from the message
     // stream), so they need no hook-state bookkeeping — only inclusion.
@@ -2431,6 +2503,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
   // A Claude terminal pane takes the title Claude Code shows for its session.
   if (claudeTerminals && claudeTerminals.onAutoTitle) claudeTerminals.onAutoTitle(() => { broadcastState(); retitleLiveCards(); });
   // What a chat waits on changed (a homepool request, a PC, a question answered): its live card says so.
+  if (claudeUi && claudeUi.setSecretWaits) claudeUi.setSecretWaits((id) => [...pendingSecretRequests.values()].filter((r) => r.sessionId === id).map((r) => r.secretName));
   if (claudeUi && claudeUi.onWaitingChange) claudeUi.onWaitingChange(() => { try { retitleLiveCards(); } catch { /* the next change tells it */ } });
   // A terminal on a PC: no hooks reach from there, so its state comes from its
   // output (claude-terminals.js), and a notice from its PC shows in its bar.
@@ -2720,8 +2793,13 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     }));
   }
 
+  let secretAskers = new Set();   // the chats that had a request waiting at the last look
   function broadcastSecretRequests() {
-    broadcastSSE('secret-requests', { requests: publicSecretRequests() });
+    broadcastOwnerSSE('secret-requests', { requests: publicSecretRequests() });
+    // The chat that asked waits on the person until it is answered: its header, its line and the lists say so.
+    const asking = new Set([...pendingSecretRequests.values()].map((r) => r.sessionId).filter(Boolean));
+    for (const id of new Set([...secretAskers, ...asking])) { try { if (claudeUi && claudeUi.secretWaitsChanged) claudeUi.secretWaitsChanged(id); } catch { /* a view */ } }
+    secretAskers = asking;
     // The indicator counts secrets too, so a new secret request has to move it.
     broadcastApprovals();
   }
@@ -2733,6 +2811,24 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
    * are owned elsewhere and already know their own state, and a copy here
    * would eventually disagree with them about what is still pending.
    */
+  /** The owner's answer to one of a collaborator's requests, in the browsers they subscribed. */
+  function pushAnswerToCollaborator(rec, approved) {
+    if (!rec.collabKey || !collaborators.liveByIdentity(rec.collabKey).length) return;
+    webPush.send(`The owner ${approved ? 'approved' : 'declined'}: ${rec.title || 'your request'}`, { tag: 'collab-answer' }, rec.collabKey).catch(() => { /* the page shows it too */ });
+  }
+  /**
+   * A collaborator's sign-ins end with their access. Left alone, one that is not used in between would be good again
+   * once somebody is invited under the same name: a lost phone, or another person who had that name before.
+   */
+  function dropLapsedSignIns() {
+    const ended = new Set();
+    for (const e of [...tokens.values(), ...refreshTokens.values()]) if (e.collabKey && !collaborators.liveByIdentity(e.collabKey).length) ended.add(e.familyId);
+    for (const fid of ended) revokeFamily(fid, 'the collaborator access ended');
+    // What they had open on the server goes too: it would be there for the next invitation under the name.
+    browserMod.closeLapsed((by, alias) => collaborators.accessesOf(by).some(c => c.project === String(alias || '').toLowerCase())).catch(() => { /* next minute */ });
+  }
+  /** A collaborator's push subscriptions go with their access. */
+  const dropLapsedPush = () => webPush.dropLapsed((key) => collaborators.liveByIdentity(key).length > 0);
   /**
    * Tell a collaborator's chat how the owner answered one of their requests —
    * sent AS the collaborator, so their Claude simply carries on with it instead
@@ -3765,7 +3861,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     for (const ws of desktopSockets) { try { if (ws.readyState === 1) ws.send(m); } catch { /* gone */ } }
   }
   function pcLockStart(mode = 'full', by = 'settings') {
-    if (!voiceSettings.kidPinHash()) return { ok: false, error: 'Set your PIN first (Settings, Voice assistant, Your PIN): it is the only way to unlock.' };
+    if (!voiceSettings.kidPinHash()) return { ok: false, error: 'Set your PIN first (Settings, PIN and PC lock): it is the only way to unlock.' };
     if (kidOn()) return { ok: false, error: 'Kid mode is on: the PC is already locked.' };
     pcLock = { on: true, mode: mode === 'visible' ? 'visible' : 'full', since: Date.now(), by: String(by || '').slice(0, 20) };
     console.log(`[lock] the PC is locked (${pcLock.mode}, ${pcLock.by || 'owner'})`);
@@ -3792,7 +3888,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
   /** Is it the owner asking (typed, or his recognised voice when one is enrolled)? Set per turn in beforeTurn. */
   let voiceTurnOwner = false;
   const kidStartTool = makeStartKidTool({
-    canStart: () => (!voiceSettings.kidPinHash() ? 'No kid-mode PIN is set yet. The owner sets one in Settings, Voice assistant, Kid mode; say so.'
+    canStart: () => (!voiceSettings.kidPinHash() ? 'No PIN is set yet. The owner sets it in Settings, PIN and PC lock; say so.'
       : kidOn() ? 'Kid mode is already on.'
         : voiceCtx.locked() ? 'The phone is locked: kid mode waits for an unlock.'
           : !voiceTurnOwner ? 'Only the owner can switch kid mode on: typed, or said in his recognised voice.' : ''),
@@ -4661,7 +4757,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         return json(res, { ok: false, error: 'That name and passcode do not match, or the access has ended' }, 401);
       }
       collaborators.markSeen(key);
-      const invites = collaborators.liveByIdentity(key);
+      const invites = collaborators.accessesOf(key);
       console.log(`[crundi] Collaborator "${invites[0].name}" signed in for ${invites.map(i => `"${i.project}"`).join(', ')}`);
       // No forward cookie: that credential exists to reach proxied apps on
       // other hostnames, which is not part of what is being shared.
@@ -4757,13 +4853,19 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     }
 
     // First-run setup. Reachable unauthenticated ONLY while nothing is
-    // configured; once a method exists this falls through to the auth gate and
-    // becomes an ordinary authenticated settings change.
+    // configured; once a method exists it is the owner's alone. It runs before
+    // the route policy, so it asks for the owner itself: this answers with an
+    // OWNER session, and "somebody signed in" once let a collaborator take it.
     if (path === '/api/auth/setup' && req.method === 'POST') {
-      const open = authConfig.isOpen();
-      if (!open && !validateToken(req)) return json(res, { error: 'Unauthorized' }, 401);
       let body;
       try { body = JSON.parse(await readBody(req)); } catch { body = null; }
+      // Asked once the body is in: a request begun while nothing was set up
+      // must not still count as the first run when it ends after somebody did.
+      if (!authConfig.isOpen()) {
+        const who = validateToken(req);
+        if (!who) return json(res, { error: 'Unauthorized' }, 401);
+        if (who.role !== ROLE_OWNER) return json(res, { ok: false, error: 'Only the owner can change how people sign in here.', collaborator: true }, 403);
+      }
       if (!body) return json(res, { ok: false, error: 'Bad request body' }, 400);
 
       if (body.method === 'password') {
@@ -4846,14 +4948,17 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     // which row is this device — revoking the wrong one is otherwise easy.
     if (path === '/api/auth/sessions' && req.method === 'GET') {
       if (!validateToken(req)) return json(res, { error: 'Unauthorized' }, 401);
-      const mine = tokens.get(extractToken(req))?.familyId || '';
-      return json(res, { ok: true, sessions: listSessions(mine) });
+      const me = tokens.get(extractToken(req));
+      const mine = me?.familyId || '';
+      return json(res, { ok: true, sessions: listSessions(mine, me?.collabKey || '') });
     }
 
     // Revoke one session, or every session except this one.
     if (path === '/api/auth/sessions/revoke' && req.method === 'POST') {
       if (!validateToken(req)) return json(res, { error: 'Unauthorized' }, 401);
-      const mine = tokens.get(extractToken(req))?.familyId || '';
+      const me = tokens.get(extractToken(req));
+      const mine = me?.familyId || '';
+      const key = me?.collabKey || '';
       // If we cannot tell WHICH session is asking, "everything except mine"
       // has no meaning and the loop below would revoke every session including
       // the caller's — signing you out of the thing you are holding.
@@ -4863,14 +4968,14 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       if (body.others === true) {
         // Deliberately spares this device: "sign out everywhere else" that also
         // signs YOU out is a good way to lock yourself out of a remote server.
-        for (const sess of listSessions(mine)) {
+        for (const sess of listSessions(mine, key)) {
           if (sess.id !== mine) { revokeFamily(sess.id, 'signed out everywhere else, from another session'); revoked++; }
         }
       } else {
         const id = String(body.id || '');
         if (!id) return json(res, { ok: false, error: 'No session given' }, 400);
         if (id === mine) return json(res, { ok: false, error: 'That is this device — use Sign out instead.' }, 400);
-        if (!listSessions(mine).some((x) => x.id === id)) return json(res, { ok: false, error: 'No such session' }, 404);
+        if (!listSessions(mine, key).some((x) => x.id === id)) return json(res, { ok: false, error: 'No such session' }, 404);
         revokeFamily(id, 'revoked from another session');
         revoked = 1;
       }
@@ -5063,7 +5168,9 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       for (let i = 0; i < 24; i++) res.write(padding);
       // Captured at connect: a long-lived socket is authorised once, and the
       // filtering below has to know whose socket this is for its whole life.
-      const client = { res, principal: validateToken(req) };
+      const client = { res, principal: validateToken(req), family: tokens.get(extractToken(req))?.familyId || '' };
+      // What their map and media look like as they start listening, so the first change is told from none.
+      if (isConfined(client.principal)) for (const p of client.principal.projects) { planMoved('mindmap', p); planMoved('media', p); }
       sseClients.add(client);
       req.on('close', () => sseClients.delete(client));
       broadcastState();
@@ -5224,6 +5331,8 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
      * string cannot be parsed reliably — but the owner approving it should see
      * the warning rather than spot "80" themselves.
      */
+    /** A service's port as asked for: a whole number a port can have, or 0 for none. */
+    const servicePort = (v) => { const n = Number(v); return Number.isInteger(n) && n > 0 && n < 65536 ? n : 0; };
     const reservedPortNote = (cmd) => (/(^|[^0-9])(80|443|8888|22|53)([^0-9]|$)/.test(String(cmd || ''))
       ? 'Note: this command mentions a port this machine reserves (80, 443, 8888, 22 or 53).\n\n' : '');
 
@@ -5311,8 +5420,17 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     }
 
     if (path === '/api/status' && req.method === 'GET') {
-      const services = getAllServiceStatus();
-      const projects = listProjects();
+      const theirs = (alias) => !isConfined(principal) || principal.projects.includes(String(alias || '').toLowerCase());
+      const services = getAllServiceStatus().filter(s => theirs(s.alias));
+      const projects = listProjects().filter(p => theirs(p.alias));
+      // A collaborator's: their own projects counted, and nothing of the owner's bot.
+      if (isConfined(principal)) {
+        return json(res, {
+          uptime: formatUptime(Date.now() - startedAt),
+          totalServices: services.length, runningServices: services.filter(s => s.status === 'running').length,
+          projectCount: projects.length, botConnected: false, botUsername: '', botConfigured: false,
+        });
+      }
       return json(res, {
         uptime: formatUptime(Date.now() - startedAt),
         totalServices: services.length,
@@ -5443,7 +5561,9 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       const project = url.searchParams.get('project');
       if (!project) return json(res, { ok: false, error: 'project is required' }, 400);
       const includeDeleted = url.searchParams.get('includeDeleted') === '1';
-      return json(res, { ok: true, board: withCardRuns(project, enrichBoardWithMindmap(project, kanban.getBoard(project, { includeDeleted }))) });
+      const board = enrichBoardWithMindmap(project, kanban.getBoard(project, { includeDeleted }));
+      // The factory run a card started is the owner's, like every run.
+      return json(res, { ok: true, board: isConfined(principal) ? board : withCardRuns(project, board) });
     }
 
     if (path === '/api/kanban' && req.method === 'POST') {
@@ -5452,12 +5572,13 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       if (!project) return json(res, { ok: false, error: 'project is required' }, 400);
       if (aliasDenied(project)) return json(res, { ok: false, error: 'Unknown project' }, 403);
       let result;
+      const by = isConfined(principal);
       switch (action) {
-        case 'addTask': result = kanban.addTask(project, { title: body.title, description: body.description, status: body.status, todos: body.todos }); break;
-        case 'updateTask': result = kanban.updateTask(project, body.taskId, { title: body.title, description: body.description, status: body.status }); break;
-        case 'moveTask': result = kanban.moveTask(project, body.taskId, body.status, body.index); break;
+        case 'addTask': result = onBoard(by, () => kanban.addTask(project, { title: body.title, description: body.description, status: body.status, todos: body.todos })); break;
+        case 'updateTask': result = onBoard(by, () => kanban.updateTask(project, body.taskId, { title: body.title, description: body.description, status: body.status })); break;
+        case 'moveTask': result = onBoard(by, () => kanban.moveTask(project, body.taskId, body.status, body.index)); break;
         case 'deleteTask': result = kanban.deleteTask(project, body.taskId); break;
-        case 'restoreTask': result = kanban.restoreTask(project, body.taskId); break;
+        case 'restoreTask': result = onBoard(by, () => kanban.restoreTask(project, body.taskId)); break;
         case 'addTodo': result = kanban.addTodo(project, body.taskId, body.text); break;
         case 'updateTodo': result = kanban.updateTodo(project, body.taskId, body.todoId, { text: body.text, done: body.done }); break;
         case 'deleteTodo': result = kanban.deleteTodo(project, body.taskId, body.todoId); break;
@@ -5811,16 +5932,19 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     if (path === '/api/mindmap' && req.method === 'POST') {
       const body = JSON.parse(await readBody(req));
       const { action } = body;
-      if (aliasDenied(body.project)) return json(res, { ok: false, error: 'Unknown project' }, 403);
       // A node is reachable by id alone, so membership has to be checked
-      // against the node, not just against whatever project the body names.
-      if (isConfined(principal) && body.id) {
-        const owner = mindmap.projectOfNode(body.id);
-        if (aliasDenied(owner || '')) return json(res, { ok: false, error: 'Unknown node' }, 403);
+      // against every node named (the one changed and the one it goes under),
+      // not just against whatever project the body names.
+      let home = '';   // a collaborator's: the project this is in
+      if (isConfined(principal)) {
+        for (const id of [body.id, body.parentId]) if (id && aliasDenied(mindmap.projectOfNode(id))) return json(res, { ok: false, error: 'Unknown node' }, 403);
+        // The clients name no project (the map is one map to the owner): it is the node's, or the only one they have.
+        home = String(body.project || mindmap.projectOfNode(body.id || body.parentId) || (principal.projects.length === 1 ? principal.projects[0] : '')).toLowerCase();
+        if (aliasDenied(home)) return json(res, { ok: false, error: 'Unknown project' }, 403);
       }
       let result;
       switch (action) {
-        case 'addNode': result = mindmap.addNode({ text: body.text, parentId: body.parentId, note: body.note, notes: body.notes, project: body.project, taskId: body.taskId, todoId: body.todoId }); break;
+        case 'addNode': result = mindmap.addNode({ text: body.text, parentId: body.parentId, note: body.note, notes: body.notes, project: body.project, taskId: body.taskId, todoId: body.todoId, scope: home }); break;
         case 'updateNode': result = mindmap.updateNode(body.id, { text: body.text, note: body.note, notes: body.notes }); break;
         case 'addNote': result = mindmap.addNote(body.id, body.text); break;
         case 'removeNote': result = mindmap.removeNote(body.id, body.index); break;
@@ -5831,6 +5955,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         case 'deleteNode': result = mindmap.deleteNode(body.id); break;
         default: return json(res, { ok: false, error: `Unknown mindmap action: ${action}` }, 400);
       }
+      if (home && result.ok) mindmap.keepInProject(body.id, home);
       if (result.ok) broadcastMindmap();
       return json(res, result);
     }
@@ -5968,7 +6093,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     if (path === '/api/lock/check' && req.method === 'POST') {
       let body;
       try { body = JSON.parse(await readBody(req)); } catch { return json(res, { ok: false, error: 'Bad request body' }, 400); }
-      if (!voiceSettings.kidPinHash()) return json(res, { ok: false, noPin: true, error: 'Set your PIN first (Settings, Voice assistant, Your PIN).' }, 400);
+      if (!voiceSettings.kidPinHash()) return json(res, { ok: false, noPin: true, error: 'Set your PIN first (Settings, PIN and PC lock).' }, 400);
       const r = kidPins.attempt(String(body.pin ?? ''), voiceSettings.kidPinHash());
       if (!r.ok) return json(res, { ok: false, ...r, error: r.locked ? `Too many tries. Try again in ${Math.ceil(r.retryInMs / 1000)} seconds.` : 'That is not the PIN' }, r.locked ? 429 : 403);
       return json(res, { ok: true });
@@ -6538,6 +6663,8 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
           // time — but a chat they already had open is a running process that no
           // request touches. Close it too.
           closeLapsedCollaboratorChats();
+          dropLapsedPush();
+          dropLapsedSignIns();
           broadcastState();
           return json(res, r);
         }
@@ -6546,6 +6673,8 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
           // from under a running Claude leaves it working in nothing.
           closeLapsedCollaboratorChats(body.id);
           const r = await collaborators.remove(body.id);
+          dropLapsedPush();
+          dropLapsedSignIns();
           broadcastState();
           return json(res, r);
         }
@@ -6629,12 +6758,16 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         }
       }
       const r = approvals.resolve(String(body.id || ''), !!body.approve, 'owner', body.note);
+      if (r.ok) pushAnswerToCollaborator(r.request, !!body.approve);
       // A merge is approved here and performed here: approving it and then
       // having to go and do it would be two steps for one decision.
       if (r.ok && body.approve && r.request.kind === 'service' && r.request.payload) {
         const p = r.request.payload;
         const reg = registerService({
           alias: p.alias, name: p.name, command: p.command, cwd: p.cwd, stopCommand: p.stopCommand || '',
+          tunnelPort: servicePort(p.tunnelPort),
+          // The port is known; publishing it stays a request of its own.
+          tunnelEnabled: false,
           // Recorded so the collaborator can later change or delete THIS one.
           createdBy: r.request.collabKey || '',
         });
@@ -6979,7 +7112,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
 
     if (path === '/api/ui-sessions/create' && req.method === 'POST') {
       if (!claudeUi) return json(res, { ok: false, error: 'Chat manager not available' });
-      const body = JSON.parse(await readBody(req));
+      let body = JSON.parse(await readBody(req));
       if (!body.project) return json(res, { ok: false, error: 'project is required' }, 400);
       delete body.id; delete body.order;   // see /api/terminals/create
       // Everything a collaborator could otherwise choose here is decided for
@@ -6993,6 +7126,10 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         if (lim && lim.over) {
           return json(res, { ok: false, error: 'Your token limit has been reached. Ask the owner to raise it.' }, 403);
         }
+        if (body.where && body.where !== 'server') return json(res, { ok: false, error: 'Chats on a PC are the owner\'s only.' }, 403);
+        // What they may choose, named one by one: anything else a chat can be started with (a factory's employee,
+        // a background job, a prompt, tools, folders, a permission mode) is the owner's, and so is the next such option.
+        body = collaboratorChatOptions(body);
         body.cwd = inv.root;
         body.skipPermissions = false;
         // The launcher names a skip-permissions chat "Chat (skip perms)". The
@@ -7038,12 +7175,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       // A session id names a conversation, not a permission. Without this a
       // collaborator could read or drive somebody else's chat simply by
       // holding its id — including its whole transcript, via `history`.
-      if (isConfined(principal)) {
-        const sess = claudeUi.list().find(x => x.id === sid);
-        if (!sess || !principal.projects.includes(String(sess.project || '').toLowerCase())) {
-          return json(res, { ok: false, error: 'No such session' }, 404);
-        }
-      }
+      if (isConfined(principal) && !ownChatOf(principal, sid)) return json(res, { ok: false, error: 'No such session' }, 404);
 
       if (action === 'history' && req.method === 'GET') {
         const h = claudeUi.history(sid);
@@ -7092,7 +7224,15 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       // with cancelled true/false, and that distinction is the whole point:
       // "recalled" and "too late, Claude already has it" must not look alike.
       if (action === 'cancel-queued') return json(res, await claudeUi.cancelMessage(sid, body.uuid));
-      if (action === 'respond') return json(res, claudeUi.respond(sid, body));
+      if (action === 'respond') {
+        // A collaborator answers Claude's questions. What Claude asks leave for in their chat is the owner's to allow
+        // (it was sent to him, see onEscalation): they can take it back, never grant it to themselves.
+        if (isConfined(principal) && body.behavior !== 'deny') {
+          const ask = (ownChatOf(principal, sid)?.pending || []).find(p => p.requestId === body.requestId);
+          if (ask && ask.kind !== 'question') return json(res, { ok: false, error: 'Only the owner can allow this. It was sent to them.' }, 403);
+        }
+        return json(res, claudeUi.respond(sid, body));
+      }
       // Answering a question the CLI can no longer be told about directly.
       if (action === 'answer-closed') return json(res, claudeUi.answerClosed(sid, body));
       // A rename from a client is the person's (see /api/terminals/<id>/rename).
@@ -7128,12 +7268,8 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         return json(res, result);
       }
       // The chat's icon (capability 'chat-icons'): the owner's, or a
-      // collaborator's on their own chat only.
+      // collaborator's on their own chat only (checked above for every action).
       if (action === 'icon') {
-        if (isConfined(principal)) {
-          const sess = claudeUi.list().find(x => x.id === sid);
-          if (!sess || !sess.collaborator || sess.collaborator.key !== principal.collabKey) return json(res, { ok: false, error: 'Only the owner can change this' }, 403);
-        }
         const { status, ...out } = claudeUi.setIcon(sid, body) || {};
         if (out.ok) { broadcastState(); retitleLiveCards(); }
         return json(res, out, status || 200);
@@ -7167,7 +7303,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         tunnelUrl: s.tunnel?.url || null,
       }));
       // Who registered each one. Collaborators get only "is it mine" — never
-      // anyone's identity; the owner gets whether a collaborator created it.
+      // anyone's identity; the owner gets whether a collaborator created it, and their name.
       const createdByOf = (k) => { try { return (getRegistered(k) || {}).createdBy || ''; } catch { return ''; } };
       // Every project's services, commands included, went to every caller.
       if (isConfined(principal)) {
@@ -7177,7 +7313,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
             .map(x => ({ ...x, mine: !!createdByOf(x.key) && createdByOf(x.key) === principal.collabKey })),
         });
       }
-      return json(res, { services: all.map(x => ({ ...x, byCollaborator: !!createdByOf(x.key) })) });
+      return json(res, { services: all.map(x => { const by = createdByOf(x.key); return { ...x, byCollaborator: !!by, createdByName: collaborators.nameOfIdentity(by) }; }) });
     }
 
     // Machine + per-service usage, polled by whichever tab is open. Kept apart
@@ -7313,14 +7449,16 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         // and outside every deny rule their Claude has — it is simply the
         // server running a shell command. On a machine with passwordless sudo,
         // registering one is the whole machine. So it is asked, not done.
+        const port = servicePort(body.tunnelPort);
         const rec = approvals.add({
           kind: 'service',
           collabKey: principal.collabKey,
           name: principal.name,
           project: String(alias).toLowerCase(),
           title: `Run a service in ${alias}: ${body.name}`,
-          detail: `${reservedPortNote(body.command)}command: ${body.command}\ncwd: ${want}`,
-          payload: { alias: String(alias).toLowerCase(), name: body.name, command: body.command, cwd: want, stopCommand: body.stopCommand || '' },
+          // The port it asked for is in the words the owner approves, and is what gets registered.
+          detail: `${reservedPortNote(body.command)}command: ${body.command}\ncwd: ${want}${port ? `\nport: ${port}` : ''}`,
+          payload: { alias: String(alias).toLowerCase(), name: body.name, command: body.command, cwd: want, stopCommand: body.stopCommand || '', tunnelPort: port },
         });
         broadcastApprovals();
         return json(res, {
@@ -7375,9 +7513,11 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
           // A tunnel publishes the service to the internet. Setting its port is
           // an edit of their own service; switching it on is the owner's call.
           // A tunnel is public. A collaborator asking for one on their own
-          // service sends it to the owner to approve.
-          if (isConfined(principal) && body.enabled) {
-            const port = body.port !== undefined ? (parseInt(body.port, 10) || 0) : ((reg && reg.tunnelPort) || 0);
+          // service sends it to the owner to approve. So does another port for
+          // one that is on: he approved that port, not whatever this names next.
+          const port = body.port !== undefined ? (parseInt(body.port, 10) || 0) : ((reg && reg.tunnelPort) || 0);
+          const isOn = !!reg && (reg.tunnelEnabled !== undefined ? !!reg.tunnelEnabled : reg.tunnelPort > 0);
+          if (isConfined(principal) && (body.enabled || (body.enabled === undefined && isOn && port > 0 && port !== reg.tunnelPort))) {
             if (!reg || port <= 0) return json(res, { ok: false, error: 'Set a port before asking for a tunnel' }, 400);
             const rec = approvals.add({
               kind: 'tunnel',
@@ -7430,23 +7570,39 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     }
 
     // ─── Browsers ───
+    // A collaborator's are those they or their Claude opened, in their projects and on the server: never the owner's,
+    // who may be signed in there, nor another's, nor one on the owner's PCs, from where a page reaches his network.
     if (path === '/api/browsers' && req.method === 'GET') {
       const alias = url.searchParams.get('alias') || '';
-      return json(res, { browsers: browserMod.listBrowsers(alias), places: browserMod.browserPlaces() });
+      const list = browserMod.listBrowsers(alias), places = browserMod.browserPlaces();
+      // A collaborator's: their own, and not which PCs the owner has.
+      if (isConfined(principal)) return json(res, { browsers: list.filter(b => theirBrowser(principal.collabKey, principal.projects, b.key)), places: { server: places.server, desktop: false } });
+      return json(res, { browsers: list, places });
     }
 
     if (path === '/api/browsers/open' && req.method === 'POST') {
       const body = JSON.parse(await readBody(req));
       if (!body.url) return json(res, { ok: false, error: 'url is required' }, 400);
+      if (aliasDenied(body.alias)) return json(res, { ok: false, error: 'Unknown project' }, 403);
+      if (isConfined(principal) && !isWebAddress(body.url)) return json(res, { ok: false, error: 'Only a web address (http or https) can be opened here.' }, 403);
       const result = await browserMod.openBrowser({
         alias: body.alias || '',
         name: body.name || 'default',
         url: body.url,
         width: body.width || 1280,
         height: body.height || 720,
-        on: body.on === 'server' || body.on === 'desktop' ? body.on : undefined,
+        on: isConfined(principal) ? 'server' : body.on === 'server' || body.on === 'desktop' ? body.on : undefined,
+        by: isConfined(principal) ? principal.collabKey : '',
       });
       return json(res, result);
+    }
+
+    // The key names the browser and says whose it is (`alias:name`): another project's is answered as one that is not
+    // open. The drawer's tabs (`drawer:<n>`) are the owner's own browser, never a collaborator's.
+    const browserKeyMatch = path.match(/^\/api\/browsers\/([^/]+)\/(?:close|screenshot|navigate)$/);
+    if (browserKeyMatch && isConfined(principal)) {
+      const key = decodeURIComponent(browserKeyMatch[1]);
+      if (!theirBrowser(principal.collabKey, principal.projects, key)) return json(res, { ok: false, error: `No browser found with key '${key}'.` }, 404);
     }
 
     const browserCloseMatch = path.match(/^\/api\/browsers\/([^/]+)\/close$/);
@@ -7467,6 +7623,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     if (browserNavMatch && req.method === 'POST') {
       const key = decodeURIComponent(browserNavMatch[1]);
       const body = JSON.parse(await readBody(req));
+      if (isConfined(principal) && !isWebAddress(body.url)) return json(res, { ok: false, error: 'Only a web address (http or https) can be opened here.' }, 403);
       const result = await browserMod.navigateBrowser(key, body.url);
       return json(res, result);
     }
@@ -7862,8 +8019,11 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     if (path === '/api/push/subscribe' && req.method === 'POST') {
       let body;
       try { body = JSON.parse(await readBody(req)); } catch { body = null; }
-      const r = webPush.addSubscription(body?.subscription ? { ...body.subscription, label: body.label } : body);
-      if (r.ok) {
+      // A collaborator's is kept as theirs: it gets the answers to their own requests, and neither joins the owner's
+      // notifications nor turns that channel on.
+      const theirs = isConfined(principal) ? principal.collabKey : '';
+      const r = webPush.addSubscription(body?.subscription ? { ...body.subscription, label: body.label } : body, theirs);
+      if (r.ok && !theirs) {
         // Subscribing is the act of asking for these, so turn the channel on
         // rather than making it a second, easily-missed step.
         channels.setEnabled('webpush', true);
@@ -8702,7 +8862,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         const editions = whatsNew.listEditions(WHATSNEW_DIR);
         const state = whatsNew.loadState(WHATSNEW_STATE(), { usedBefore: true });
         const p = whatsNew.plan({ editions, current: APP_VERSION, channel: serverUpdate.getChannel(), state, all: url.searchParams.get('all') === '1' });
-        return json(res, { ok: true, version: APP_VERSION, steps: p.steps });
+        return json(res, { ok: true, version: APP_VERSION, steps: p.steps, palette: whatsNew.PALETTE });
       } catch (err) { return json(res, { ok: false, error: err.message, steps: [] }); }
     }
     // The phone says what happened to an urgent alert (alert-user.js answer):
@@ -8921,7 +9081,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         }
         // Their own projects, whatever alias the caller put in the args. The
         // alias is a client-supplied default from .mcp.json, never a check.
-        const allowed = collaborators.liveByIdentity(mcpCollabKey).map(c => c.project);
+        const allowed = collaborators.accessesOf(mcpCollabKey).map(c => c.project);
         const want = String(a.alias || '').toLowerCase();
         if (!want) a.alias = allowed[0];
         else if (!allowed.includes(want)) {
@@ -8936,6 +9096,19 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         // The browser drawer is the owner's own browser in the desktop app,
         // signed in as them: not something a collaborator's Claude may drive.
         a._noDrawer = true;
+        // On the server, wherever it asks: a page on one of the owner's PCs would be in his network, and at his desk.
+        if (body.tool === 'browser_open') { a.on = 'server'; a.by = mcpCollabKey; }
+        // Every browser tool but these two names its browser by key, and a key can name any project's.
+        if (String(body.tool).startsWith('browser_') && !['browser_open', 'browser_list'].includes(body.tool) && !theirBrowser(mcpCollabKey, allowed, a.key)) {
+          return json(res, { ok: false, error: `No browser found with key '${String(a.key || '')}'.` }, 403);
+        }
+        if ((body.tool === 'browser_open' || body.tool === 'browser_navigate') && a.url && !isWebAddress(a.url)) {
+          return json(res, { ok: false, error: 'Only a web address (http or https) can be opened here.' }, 403);
+        }
+        // An idea is named by its id alone, whosever it is.
+        if (String(body.tool).startsWith('mindmap_') && [a.id, a.parentId].some(id => id && !allowed.includes(mindmap.projectOfNode(id)))) {
+          return json(res, { ok: false, error: 'No such idea in this project' }, 403);
+        }
         // Service keys are `alias:name` and can name any project's service.
         if (['start_service', 'stop_service', 'restart_service', 'get_service_logs', 'delete_service'].includes(body.tool)
             && !allowed.includes(String(a.key || '').split(':')[0].toLowerCase())) {
@@ -8950,7 +9123,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         }
         // Registering runs a command outside every sandbox this session has.
         if (body.tool === 'register_service') {
-          const inv = collaborators.liveByIdentity(mcpCollabKey).find(c => c.project === String(a.alias).toLowerCase());
+          const inv = collaborators.accessesOf(mcpCollabKey).find(c => c.project === String(a.alias).toLowerCase());
           const home = inv ? resolve(inv.worktreePath) : '';
           // Their worktree or any folder inside it; a relative cwd ("frontend")
           // is taken from the worktree, not from the server's directory.
@@ -8992,7 +9165,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         if (body.tool === 'request_owner_command') {
           const command = String(a.command || '').trim();
           if (!command) return json(res, { ok: false, error: 'command is required' }, 400);
-          const invs = collaborators.liveByIdentity(mcpCollabKey);
+          const invs = collaborators.accessesOf(mcpCollabKey);
           const inv = invs.find(c => c.project === String(a.alias || '').toLowerCase()) || invs[0] || null;
           if (!inv) return json(res, { ok: false, error: 'Unknown project' }, 403);
           // The chat to post the output into: the one this request came from.
@@ -9223,16 +9396,16 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
           }
           case 'kanban_add_task': {
             const c = kanban.checkAddArgs(a);
-            r = c.ok ? kanban.addTask(alias, c.task) : c;
+            r = c.ok ? onBoard(!!mcpCollabKey, () => kanban.addTask(alias, c.task)) : c;
             break;
           }
-          case 'kanban_update_task': r = kanban.updateTask(alias, a.taskId, { title: a.title, description: a.description, status: a.status }); break;
+          case 'kanban_update_task': r = onBoard(!!mcpCollabKey, () => kanban.updateTask(alias, a.taskId, { title: a.title, description: a.description, status: a.status })); break;
           case 'kanban_move_task':
-            r = kanban.moveTask(alias, a.taskId, a.status, a.index);
+            r = onBoard(!!mcpCollabKey, () => kanban.moveTask(alias, a.taskId, a.status, a.index));
             if (r.ok) { const gt = kanban.getTask(alias, a.taskId); notifyEvent('kanbanTask', `📋 Task "${gt.ok ? gt.task.title : a.taskId}" → ${a.status}${alias ? ` (${alias})` : ''}.`); }
             break;
           case 'kanban_delete_task': r = kanban.deleteTask(alias, a.taskId); break;
-          case 'kanban_restore_task': r = kanban.restoreTask(alias, a.taskId); break;
+          case 'kanban_restore_task': r = onBoard(!!mcpCollabKey, () => kanban.restoreTask(alias, a.taskId)); break;
           case 'kanban_add_todo': r = kanban.addTodo(alias, a.taskId, a.text); break;
           case 'kanban_update_todo':
             r = kanban.updateTodo(alias, a.taskId, a.todoId, { text: a.text, done: a.done });
@@ -9276,6 +9449,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
           default: return json(res, { ok: false, error: `Unknown mindmap tool: ${body.tool}` }, 404);
         }
         const mindmapReadOnly = ['mindmap_list', 'mindmap_search', 'mindmap_get_subtree', 'mindmap_get_children', 'mindmap_get_ancestors'].includes(body.tool);
+        if (r.ok && !mindmapReadOnly && mcpCollabKey) mindmap.keepInProject(a.id, a.alias);
         if (r.ok && !mindmapReadOnly) broadcastMindmap();
         return json(res, r);
       }
@@ -9636,7 +9810,14 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       // Delegate to external dispatch handler (for browser, screenshots, etc.)
       if (mcpDispatch) {
         try {
+          if (!mcpCollabKey) delete (body.args || {}).by;   // whose a browser is, is said here and not by the caller
           const result = await mcpDispatch(body.tool, body.args || {});
+          // Which PCs the owner has is not told to a collaborator's Claude.
+          // Nor what he has open on them: the list is the one their page gets (GET /api/browsers).
+          if (mcpCollabKey && body.tool === 'browser_list' && result) {
+            for (const k of Object.keys(result)) if (!['ok', 'error', 'browsers'].includes(k)) delete result[k];
+            result.browsers = (result.browsers || []).filter(b => theirBrowser(mcpCollabKey, mcpAllowedProjects || [], b.key));
+          }
           return json(res, result);
         } catch (err) {
           return json(res, { ok: false, error: err.message });
@@ -9688,6 +9869,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
           return;
         }
         voiceWss.handleUpgrade(req, socket, head, (ws) => {
+          ws.family = tokens.get(extractToken(req))?.familyId || '';   // the sign-in it goes with (revokeFamily)
           // An open voice screen: reports are said here.
           voiceListeners.add(ws);
           ws.on('close', () => voiceListeners.delete(ws));
@@ -9752,6 +9934,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       // whole server log.
       const principal = req ? validateToken(req) : null;
       const confined = isConfined(principal);
+      ws.family = (req && tokens.get(extractToken(req))?.familyId) || '';   // the sign-in it goes with (revokeFamily)
       // The owner's pages hear about workers changing, and may open a
       // terminal on one of his PCs (relayed by src/workers.js).
       const workerTerms = confined ? null : workers.uiTerminals((m) => { if (ws.readyState === 1) ws.send(JSON.stringify(m)); });
@@ -9761,12 +9944,20 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         desktopSockets.add(ws);
         ws.on('close', () => desktopSockets.delete(ws));
       }
+      // A collaborator's ends with their access, to the second, as their event stream does: one that asks for nothing
+      // would hear their chat until the sweep closes it. A longer access is seen when the old end comes.
+      if (confined) {
+        let end = null;
+        const arm = () => {
+          const now = collaboratorPrincipal(principal.collabKey, principal.username);
+          if (!now) { ws.close(); return; }
+          if (Number.isFinite(now.expiresAt)) { end = setTimeout(arm, Math.min(2 ** 31 - 1, Math.max(0, now.expiresAt - Date.now()) + 50)); if (end.unref) end.unref(); }
+        };
+        arm();
+        ws.on('close', () => clearTimeout(end));
+      }
       /** A chat this caller is allowed to watch. */
-      const ownsUiSession = (sid) => {
-        if (!confined) return true;
-        const sess = claudeUi ? claudeUi.list().find(x => x.id === sid) : null;
-        return !!sess && principal.projects.includes(String(sess.project || '').toLowerCase());
-      };
+      const ownsUiSession = (sid) => !confined || !!ownChatOf(principal, sid);
       // One socket can watch several terminals at once: id → output handler.
       const subs = new Map();
       // …and several chat sessions: id → event handler.

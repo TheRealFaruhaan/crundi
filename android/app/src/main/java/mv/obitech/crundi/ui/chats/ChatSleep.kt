@@ -5,7 +5,7 @@ import kotlinx.coroutines.delay
 import mv.obitech.crundi.api.ApiException
 import mv.obitech.crundi.api.model.Pane
 import mv.obitech.crundi.api.model.SendResult
-import mv.obitech.crundi.ui.components.errorText
+import mv.obitech.crundi.api.errorText
 
 /**
  * A chat put to sleep (parked: for idleness, by hand, or by a restart). Its

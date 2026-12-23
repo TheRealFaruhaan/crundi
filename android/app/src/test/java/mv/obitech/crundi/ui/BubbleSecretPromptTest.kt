@@ -75,7 +75,7 @@ class BubbleSecretPromptTest {
         t.on("GET /api/secrets", """{"ok":true,"secrets":[],"requests":[${reqJson("r1", chat, "DEPLOY_TOKEN")},${reqJson("r2", "another-chat", "OTHER_TOKEN")}]}""")
         open(t)
         assertTrue("the waiting request is shown", settleUntil { shows("DEPLOY_TOKEN") })
-        assertTrue("with Approve", shows("Approve"))
+        assertTrue("with Allow", shows("Allow"))
         assertTrue("another chat's request is not", !shows("OTHER_TOKEN"))
     }
 

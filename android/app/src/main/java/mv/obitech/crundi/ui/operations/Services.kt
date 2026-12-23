@@ -1,35 +1,24 @@
 package mv.obitech.crundi.ui.operations
 
-import mv.obitech.crundi.ui.components.errorText
-
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,52 +26,91 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import mv.obitech.crundi.api.ApiException
+import mv.obitech.crundi.api.CrundiClient
+import mv.obitech.crundi.api.errorText
 import mv.obitech.crundi.api.model.Forward
+import mv.obitech.crundi.api.model.ForwardOptions
 import mv.obitech.crundi.api.model.NewForward
 import mv.obitech.crundi.api.model.NewService
 import mv.obitech.crundi.api.model.Service
 import mv.obitech.crundi.api.model.ServiceStats
-import mv.obitech.crundi.ui.components.BadgeKind
-import mv.obitech.crundi.ui.components.ButtonKind
-import mv.obitech.crundi.ui.components.CrundiButton
-import mv.obitech.crundi.ui.components.CrundiChip
-import mv.obitech.crundi.ui.components.CrundiDialog
-import mv.obitech.crundi.ui.components.CrundiIconButton
-import mv.obitech.crundi.ui.components.CrundiTextField
-import mv.obitech.crundi.ui.components.EmptyState
-import mv.obitech.crundi.ui.components.ErrorState
-import mv.obitech.crundi.ui.components.LoadingState
-import mv.obitech.crundi.ui.components.PanelHeader
-import mv.obitech.crundi.ui.components.StatusBadge
-import mv.obitech.crundi.ui.icons.CrundiIcon
+import mv.obitech.crundi.ui.ds.DsFormLeave
+import mv.obitech.crundi.ui.ds.DsLeave
+import mv.obitech.crundi.ui.ds.DsActItem
+import mv.obitech.crundi.ui.ds.DsActionMenu
+import mv.obitech.crundi.ui.ds.DsAlertLine
+import mv.obitech.crundi.ui.ds.DsAlertTone
+import mv.obitech.crundi.ui.ds.DsAsk
+import mv.obitech.crundi.ui.ds.DsAskSpec
+import mv.obitech.crundi.ui.ds.DsButton
+import mv.obitech.crundi.ui.ds.DsButtonVariant
+import mv.obitech.crundi.ui.ds.DsCopyButton
+import mv.obitech.crundi.ui.ds.DsDotKind
+import mv.obitech.crundi.ui.ds.DsEmpty
+import mv.obitech.crundi.ui.ds.DsFailed
+import mv.obitech.crundi.ui.ds.DsIcon
+import mv.obitech.crundi.ui.ds.DsIconButton
+import mv.obitech.crundi.ui.ds.DsKeyValue
+import mv.obitech.crundi.ui.ds.DsListCard
+import mv.obitech.crundi.ui.ds.DsListPage
+import mv.obitech.crundi.ui.ds.DsListRow
+import mv.obitech.crundi.ui.ds.DsLoading
+import mv.obitech.crundi.ui.ds.DsOutLine
+import mv.obitech.crundi.ui.ds.DsOutputBox
+import mv.obitech.crundi.ui.ds.DsPage
+import mv.obitech.crundi.ui.ds.DsPageBar
+import mv.obitech.crundi.ui.ds.DsPageDimens
+import mv.obitech.crundi.ui.ds.DsSectionHead
+import mv.obitech.crundi.ui.ds.DsSegmented
+import mv.obitech.crundi.ui.ds.DsSettingRow
+import mv.obitech.crundi.ui.ds.DsSmallField
+import mv.obitech.crundi.ui.ds.DsStatusDot
+import mv.obitech.crundi.ui.ds.DsTwoPane
+import mv.obitech.crundi.ui.ds.dsActs
+import mv.obitech.crundi.ui.ds.dsFieldHeight
+import mv.obitech.crundi.ui.ds.dsFigures
+import mv.obitech.crundi.ui.ds.dsPhone
+import mv.obitech.crundi.ui.ds.dsTagInline
 import mv.obitech.crundi.ui.shell.LocalAppServices
 import mv.obitech.crundi.ui.shell.LocalHost
-import mv.obitech.crundi.ui.theme.CrundiColors
-import mv.obitech.crundi.ui.theme.CrundiType
-import mv.obitech.crundi.ui.theme.Dimens
+import mv.obitech.crundi.ui.theme.DsColors
+import mv.obitech.crundi.ui.theme.DsDimens
+import mv.obitech.crundi.ui.theme.DsTheme
+import mv.obitech.crundi.ui.theme.DsType
 
-/** How a service is reached from outside: the desktop's four-way switch. */
 enum class Exposure(val label: String) { Off("Off"), Tunnel("Tunnel"), Subdomain("Subdomain"), Path("Path") }
+
+/** The words for a collaborator's change that went to the owner (202, pendingApproval): a notice, not an error. */
+const val SENT_TO_OWNER = "Sent to the owner to approve"
+const val SENT_SERVICE = "$SENT_TO_OWNER. The service is registered once they do."
+const val SENT_ADDRESS = "$SENT_TO_OWNER: a public address needs their OK."
+const val SENT_TUNNEL = "$SENT_TO_OWNER: a tunnel is public, so it needs their OK."
 
 /** Everything the Services screen draws. */
 data class ServicesState(
     val services: Load<List<Service>> = Load.Loading,
-    /** Live cpu/memory with history, by service key (GET /api/stats every 2 s). */
+    /** Live cpu/memory with history, by service key (GET /api/stats every 2 s, only while on screen). */
     val stats: Map<String, ServiceStats> = emptyMap(),
     val forwards: List<Forward> = emptyList(),
     /** The subdomain domain, or "" when subdomains are not available. */
@@ -90,10 +118,16 @@ data class ServicesState(
     val project: String? = null,
     val allProjects: Boolean = false,
     val collaborator: Boolean = false,
-    /** Logs open under a card, by key. */
+    /** Each opened service's log (its last lines), by key. */
     val logs: Map<String, Load<List<String>>> = emptyMap(),
     val busy: String? = null,
     val note: Actions.Note? = null,
+    /** The service whose page is open (its key). */
+    val open: String? = null,
+    /** The projects a forward can serve. */
+    val projects: List<String> = emptyList(),
+    /** Why Subdomain cannot be chosen, when it cannot (the server's setup words). */
+    val subdomainWhy: String? = null,
 ) {
     val shown: List<Service> get() = services.valueOrNull.orEmpty().filter { allProjects || project == null || it.alias.equals(project, true) }
     fun forwardOf(s: Service): Forward? = if (s.tunnelPort > 0) forwards.firstOrNull { it.port == s.tunnelPort } else null
@@ -104,31 +138,120 @@ data class ServicesState(
             val ports = services.valueOrNull.orEmpty().mapNotNull { it.tunnelPort.takeIf { p -> p > 0 } }.toSet()
             return forwards.filter { it.port !in ports && (allProjects || project == null || it.project.isEmpty() || it.project.equals(project, true)) }
         }
+    /** "3 of 7 running". */
+    val runningWords: String get() = "${shown.count { it.running }} of ${shown.size} running"
 }
 
 /** What the person can do on the Services screen. */
 class ServicesEvents(
     val onAllProjects: (Boolean) -> Unit = {},
-    val onRegister: (NewService) -> Unit = {},
+    /** The forms wait for these three: each throws when it was refused. */
+    val onRegister: suspend (NewService) -> Unit = {},
     val onStart: (Service) -> Unit = {},
     val onStop: (Service) -> Unit = {},
     val onRestart: (Service) -> Unit = {},
     val onDelete: (Service) -> Unit = {},
+    /** Read the service's log again. */
     val onToggleLogs: (Service) -> Unit = {},
-    val onSetPort: (Service, Int) -> Unit = { _, _ -> },
-    /** Off or Tunnel at once; Subdomain and Path with the name and Public chosen in the card. */
-    val onExpose: (Service, Exposure, String, Boolean) -> Unit = { _, _, _, _ -> },
+    val onSetPort: suspend (Service, Int) -> Unit = { _, _ -> },
+    /** A subdomain or a path, with its name and Public. */
+    val onAddress: suspend (Service, Exposure, String, Boolean) -> Unit = { _, _, _, _ -> },
+    /** Off or a tunnel, at once. */
+    val onExpose: (Service, Exposure) -> Unit = { _, _ -> },
     val onRemoveForward: (Forward) -> Unit = {},
+    val onForwardProject: (Forward, String) -> Unit = { _, _ -> },
+    /** "Warn me if it goes down" on a forward no service has, or off. */
+    val onWatchForward: (Forward, Boolean) -> Unit = { _, _ -> },
     val onOpen: (String) -> Unit = {},
     val onCloseNote: () -> Unit = {},
     val onRetry: () -> Unit = {},
+    /** Open a service's page, or close it (null). */
+    val onSelect: (String?) -> Unit = {},
 )
-
-private val NAME_RX = Regex("^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$")
 
 /** The desktop's default name for a forward: the last ":" part of the service name, made safe. */
 fun forwardSlug(name: String): String =
     name.substringAfterLast(':').lowercase().replace(Regex("[^a-z0-9-]+"), "-").trim('-').take(32).ifEmpty { "app" }
+
+/** Whether Subdomain can be chosen, and the domain; else why not (from GET /api/forwards/options). */
+fun subdomainWhy(o: ForwardOptions?): String? {
+    val c = o?.choices?.firstOrNull { it.id == "subdomain" } ?: return NEEDS_DOMAIN
+    return if (c.available) null else c.setup.ifBlank { NEEDS_DOMAIN }
+}
+
+private const val NEEDS_DOMAIN = "Needs a domain: set TLS_DOMAIN or FORWARD_DOMAIN."
+
+/**
+ * Changes how [s] is reached, one way at a time, and says how it is now. The new way is there before [now], the forward
+ * it had, goes: refused, the service keeps the address it has. Only a forward of the same [name] must go first (the
+ * server holds one of a name); it is put back when the new one is refused.
+ */
+internal suspend fun changeReach(api: CrundiClient, s: Service, now: Forward?, mode: Exposure, name: String = "", public: Boolean = false): String = when (mode) {
+    Exposure.Off -> {
+        if (now != null) api.forwards.remove(now.host)
+        if (now == null || s.tunnelEnabled) api.services.setTunnel(s.key, false, s.tunnelPort)
+        "No longer reachable from outside"
+    }
+    Exposure.Tunnel -> {
+        api.services.setTunnel(s.key, true, s.tunnelPort)
+        if (now != null) api.forwards.remove(now.host)
+        "Starting a tunnel"
+    }
+    else -> {
+        val new = NewForward(port = s.tunnelPort, name = name, mode = mode.name.lowercase(), public = public, project = s.key.substringBefore(':'))
+        val same = now?.takeIf { it.host == name }
+        if (same != null) api.forwards.remove(same.host)
+        val f = try { api.forwards.add(new) } catch (e: Exception) {
+            // Waiting for the owner, the name stays free for them to approve; refused, the old address is back as it was.
+            if (same != null && (e as? ApiException)?.pendingApproval != true) withContext(NonCancellable) {
+                runCatching { api.forwards.add(NewForward(port = same.port, name = same.host, mode = same.mode, public = same.public, project = same.project)); if (same.watch) api.forwards.setWatch(same.host, true) }
+            }
+            throw e
+        }
+        if (now != null && same == null) api.forwards.remove(now.host)
+        if (s.tunnelEnabled) api.services.setTunnel(s.key, false, s.tunnelPort)
+        "Reachable at ${f.url}"
+    }
+}
+
+/** CPU past 85% of one core is the one figure in colour. */
+fun cpuTone(pct: Double?): Color? = DsColors.Bad.takeIf { (pct ?: 0.0) >= 85.0 }
+
+/** A service's state as a dot: running, starting, failed, stopped. */
+fun serviceDot(s: Service): DsDotKind = when (s.status) {
+    "running" -> DsDotKind.Ok
+    "starting" -> DsDotKind.Warn
+    "crashed", "error", "failed" -> DsDotKind.Bad
+    else -> DsDotKind.Idle
+}
+
+/** Who added it, in words: "Added by Ana" to the owner; to a collaborator, theirs or the owner's and what that allows. */
+fun addedBy(s: Service, collaborator: Boolean = false): String? = when {
+    collaborator -> if (s.mine) "Added by you" else "Added by the owner: you can start and stop it and read its log"
+    s.byCollaborator -> "Added by " + s.createdByName.ifBlank { "an outside collaborator" }
+    else -> null
+}
+
+/** Its page's state line: "Running, up 2h 3m", a failure with where to look, and who added it. */
+fun serviceLine(s: Service, collaborator: Boolean = false): String {
+    val word = when (serviceDot(s)) { DsDotKind.Ok -> "Running"; DsDotKind.Warn -> "Starting"; DsDotKind.Bad -> "Failed"; else -> "Stopped" }
+    return word + (if (s.running && !s.uptime.isNullOrEmpty()) ", up ${s.uptime}" else "") +
+        (if (s.status == "crashed") ": it ended with an error. Its log says why." else "") + (addedBy(s, collaborator)?.let { " · $it" } ?: "")
+}
+
+/** What the figures were measured on: its process, or its containers; null when it does not run. */
+fun measuredOn(s: Service, st: ServiceStats?): String? = when {
+    !s.running -> null
+    s.containers != null -> when (val n = s.containers.size) { 0 -> "No container is up"; 1 -> "1 container"; else -> "$n containers" }
+    else -> (st?.pid ?: s.pid)?.let { "pid $it" }
+}
+
+/** Runs [block]; a change that went to the owner says so as a notice instead of failing. */
+internal suspend fun Actions.orSentToOwner(words: String = SENT_TO_OWNER, block: suspend () -> Unit) {
+    try { block() } catch (e: ApiException) {
+        if (e.pendingApproval) note = Actions.Note(words, false) else throw e
+    }
+}
 
 @Composable
 fun ServicesRoute() {
@@ -137,9 +260,10 @@ fun ServicesRoute() {
     val host = LocalHost.current
     val shell by app.shell.state.collectAsStateWithLifecycle()
     val live by api.events.state.collectAsStateWithLifecycle(initialValue = null)
-    var all by remember { mutableStateOf(false) }
+    var all by rememberSaveable { mutableStateOf(false) }
+    var open by rememberSaveable { mutableStateOf<String?>(null) }
     val actions = rememberActions()
-    val list = rememberLoad { api.services.list() }
+    val list = rememberLoad(what = "the services") { api.services.list() }
     val fwd = rememberLoad { api.forwards.list() }
     val options = rememberLoad { runCatching { api.forwards.options() }.getOrNull() }
     var stats by remember { mutableStateOf<Map<String, ServiceStats>>(emptyMap()) }
@@ -153,15 +277,21 @@ fun ServicesRoute() {
         }
         else -> live?.services?.let { Load.Ready(it) } ?: l
     }
-    LaunchedEffect(Unit) {
-        while (true) {
-            runCatching { stats = api.system.stats().services }
-            delay(2000)
-        }
-    }
+    // The figures every 2 s, only while on screen with the app in front (the first at once); written only when they differ.
+    suspend fun readStats() { runCatching { api.system.stats().services }.getOrNull()?.let { if (it != stats) stats = it } }
+    LaunchedEffect(Unit) { readStats() }
+    PollWhileShown(2000) { readStats() }
     val reload = { list.reload(); fwd.reload() }
-    val domain = options.value.valueOrNull?.let { o -> if (o.choices.any { it.id == "subdomain" && it.available }) o.domain.ifEmpty { o.choices.first { it.id == "subdomain" }.suggestedDomain } else "" }
+    fun forwardOf(s: Service) = ServicesState(forwards = fwd.value.valueOrNull?.forwards.orEmpty()).forwardOf(s)
+    val opts = options.value.valueOrNull
+    val domain = opts?.let { o -> if (o.choices.any { it.id == "subdomain" && it.available }) o.domain.ifEmpty { o.choices.first { it.id == "subdomain" }.suggestedDomain } else "" }
         ?: fwd.value.valueOrNull?.domain.orEmpty()
+    fun readLog(key: String) {
+        if (logs[key] !is Load.Ready) logs[key] = Load.Loading
+        actions.run(key) { logs[key] = try { Load.Ready(api.services.logs(key)) } catch (e: ApiException) { Load.Failed(errorText(e)) } }
+    }
+    // An opened service's log is read once as it opens (and again by Refresh), never on a timer.
+    LaunchedEffect(open) { open?.let { if (logs[it] == null) readLog(it) } }
 
     ServicesScreen(
         state = ServicesState(
@@ -175,217 +305,446 @@ fun ServicesRoute() {
             logs = logs.toMap(),
             busy = actions.busy,
             note = actions.note,
+            open = open,
+            projects = shell.projects.map { it.alias },
+            subdomainWhy = if (options.value is Load.Ready) subdomainWhy(opts) else null,
         ),
         events = ServicesEvents(
             onAllProjects = { all = it },
             onRegister = { s ->
-                actions.run("register", after = reload) {
-                    val r = api.services.register(s.copy(alias = shell.currentProject))
-                    actions.note = Actions.Note(if (r.pendingApproval) "Sent to the owner to approve" else "Registered ${s.name}", false)
-                }
+                val r = api.services.register(s.copy(alias = shell.currentProject))
+                actions.note = Actions.Note(if (r.pendingApproval) SENT_SERVICE else "Registered ${s.name}", false)
+                reload()
             },
             onStart = { s -> actions.run(s.key, "Started ${s.name}", reload) { api.services.start(s.key) } },
             onStop = { s -> actions.run(s.key, "Stopped ${s.name}", reload) { api.services.stop(s.key) } },
             onRestart = { s -> actions.run(s.key, "Restarted ${s.name}", reload) { api.services.restart(s.key) } },
-            onDelete = { s -> actions.run(s.key, "Deleted ${s.key}", reload) { api.services.delete(s.key) } },
-            onToggleLogs = { s ->
-                if (logs.containsKey(s.key)) logs.remove(s.key) else {
-                    logs[s.key] = Load.Loading
-                    actions.run(s.key) {
-                        logs[s.key] = try { Load.Ready(api.services.logs(s.key)) } catch (e: ApiException) { Load.Failed(errorText(e)) }
-                    }
-                }
-            },
+            onDelete = { s -> if (open == s.key) open = null; actions.run(s.key, "Deleted ${s.key}", reload) { api.services.delete(s.key) } },
+            onToggleLogs = { s -> readLog(s.key) },
             onSetPort = { s, port ->
-                actions.run(s.key, if (port > 0) "Tunnel port set to :$port" else "Tunnel port cleared", reload) {
+                actions.orSentToOwner(SENT_TUNNEL) {
                     api.services.setTunnel(s.key, s.tunnelEnabled && port > 0, port)
+                    actions.note = Actions.Note(if (port > 0) "Port set to $port" else "Port cleared", false)
                 }
+                reload()
             },
-            onExpose = { s, mode, name, public ->
-                val current = ServicesState(forwards = fwd.value.valueOrNull?.forwards.orEmpty()).forwardOf(s)
-                actions.run(s.key, after = reload) {
-                    if (current != null) api.forwards.remove(current.host)
-                    when (mode) {
-                        Exposure.Off -> { api.services.setTunnel(s.key, false, s.tunnelPort); actions.note = Actions.Note("No longer exposed", false) }
-                        Exposure.Tunnel -> { api.services.setTunnel(s.key, true, s.tunnelPort); actions.note = Actions.Note("Starting a tunnel", false) }
-                        else -> {
-                            if (s.tunnelEnabled) api.services.setTunnel(s.key, false, s.tunnelPort)
-                            val f = api.forwards.add(NewForward(port = s.tunnelPort, name = name, mode = mode.name.lowercase(), public = public, project = s.key.substringBefore(':')))
-                            actions.note = Actions.Note("Reachable at ${f.url}", false)
-                        }
-                    }
-                }
+            onAddress = { s, mode, name, public ->
+                actions.orSentToOwner(SENT_ADDRESS) { actions.note = Actions.Note(changeReach(api, s, forwardOf(s), mode, name, public), false) }
+                reload()
             },
-            onRemoveForward = { f -> actions.run(f.host, "Removed", reload) { api.forwards.remove(f.host) } },
+            onExpose = { s, mode -> actions.run(s.key, after = reload) { actions.orSentToOwner(SENT_TUNNEL) { actions.note = Actions.Note(changeReach(api, s, forwardOf(s), mode), false) } } },
+            onRemoveForward = { f -> actions.run(f.host, "Removed ${f.host}", reload) { api.forwards.remove(f.host) } },
+            onForwardProject = { f, p ->
+                actions.run(f.host, if (p.isEmpty()) "${f.host} is not linked to a project" else "${f.host} now serves $p", reload) { api.forwards.setProject(f.host, p) }
+            },
+            onWatchForward = { f, on ->
+                actions.run(f.host, if (on) "You will be warned when ${f.host} goes down" else "No longer watching ${f.host}", reload) { api.forwards.setWatch(f.host, on) }
+            },
             onOpen = host::openExternal,
             onCloseNote = actions::clear,
             onRetry = reload,
+            onSelect = { open = it },
         ),
     )
 }
 
+/** The tab's own sizes. */
+object SvDimens {
+    /** The list's column beside a service's page (Workers' too). */
+    val ListW = 340.dp
+    /** From this width of the list its figures have their lines; under it the figures alone. */
+    val LinesFrom = 560.dp
+    /** A figure's line in a row. */
+    val LineW = 48.dp
+    val LineH = 14.dp
+    /** A usage line at the end of its row on the page, and on the phone. */
+    val UsageLineW = 160.dp
+    val UsageLineWPhone = 72.dp
+    val UsageLineH = 20.dp
+}
+
+/** How a service is reached now: by its forward's mode, its tunnel, or not at all. */
+fun exposureOf(s: Service, fwd: Forward?): Exposure = when {
+    fwd != null -> if (fwd.mode == "subdomain") Exposure.Subdomain else Exposure.Path
+    s.tunnelEnabled -> Exposure.Tunnel
+    else -> Exposure.Off
+}
+
+/** The line under How: what the way it is reached now means; [why], when Subdomain is greyed, says so. The web's words. */
+fun reachWords(mode: Exposure, domain: String, why: String? = null): String = when (mode) {
+    Exposure.Off -> "Not reachable from outside."
+    Exposure.Tunnel -> "A cloudflared process with a random trycloudflare.com address."
+    Exposure.Subdomain -> "name.${domain.ifEmpty { "your domain" }}, served by this server on its own certificate."
+    Exposure.Path -> "A path on this server: /tunnel/name/."
+} + (why?.let { " $it" } ?: "")
+
+/** The address it answers on now, or null. */
+fun reachAddress(s: Service, fwd: Forward?): String? =
+    fwd?.url?.ifEmpty { null } ?: s.tunnelUrl?.takeIf { s.tunnelEnabled && s.tunnelStatus == "active" && it.isNotEmpty() }
+
+/** What the Address row says when there is none. */
+fun reachStatus(s: Service): String = when {
+    !s.tunnelEnabled -> "Not reachable from outside"
+    s.tunnelStatus == "connecting" -> "The tunnel is starting"
+    s.tunnelStatus == "error" -> "The tunnel failed. Choose Tunnel again to retry."
+    else -> "The tunnel starts with the service"
+}
+
+/**
+ * The Services tab (spec 7c, 3.6): "3 of 7 running", the project or All projects, Add; each service a row (dot,
+ * name, command, CPU and memory, with their lines from 560 of the list's width, Start or Stop, "…"); its page beside
+ * the list (340) from 760 (alone on the phone), with Stop or Start and "…" in its bar; under the list the
+ * forwards that belong to no service.
+ */
 @Composable
-fun ServicesScreen(state: ServicesState, events: ServicesEvents = ServicesEvents(), registering: Boolean = false) {
+fun ServicesScreen(state: ServicesState, events: ServicesEvents = ServicesEvents(), registering: Boolean = false, phone: Boolean = dsPhone()) = DsTheme {
     var showRegister by remember { mutableStateOf(registering) }
-    Column(Modifier.fillMaxSize()) {
-        PanelHeader(
-            title = if (state.project == null || state.allProjects) "Services · all projects" else "Services",
-            meta = state.services.valueOrNull?.let { "${state.shown.count { it.running }} of ${state.shown.size} running" },
-        ) {
-            if (!state.collaborator || state.project != null)
-                CrundiButton("Register service", { showRegister = true }, kind = ButtonKind.Primary, icon = "plus")
-        }
-        if (state.project != null) Row(Modifier.padding(horizontal = Dimens.ScreenPad, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            CrundiChip(state.project, selected = !state.allProjects, onClick = { events.onAllProjects(false) }, icon = "folder")
-            CrundiChip("All projects", selected = state.allProjects, onClick = { events.onAllProjects(true) }, icon = "layers")
-        }
-        NoteBanner(state.note, events.onCloseNote)
-        when (val s = state.services) {
-            Load.Loading -> LoadingState(text = "Loading services")
-            is Load.Failed -> ErrorState(s.message, onRetry = events.onRetry)
-            is Load.Ready -> {
-                val shown = state.shown
-                LazyColumn(
-                    Modifier.fillMaxSize(),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(Dimens.ScreenPad),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    if (shown.isEmpty()) item {
-                        Box(Modifier.fillMaxWidth().height(300.dp)) {
-                            EmptyState(
-                                "server",
-                                if (state.project != null && !state.allProjects) "No services registered for this project" else "No services registered",
-                                body = "Register a dev server, a worker or a compose stack to start, stop and expose it from here.",
-                                action = "Register service",
-                                onAction = { showRegister = true },
-                            )
+    val open = state.open?.let { k -> state.services.valueOrNull?.firstOrNull { it.key == k } }
+    // "Log" in a service's menu opens its page at its log, read again.
+    var toLog by remember { mutableStateOf<String?>(null) }
+    val onLog: (Service) -> Unit = { events.onSelect(it.key); events.onToggleLogs(it); toLog = it.key }
+    BoxWithConstraints(Modifier.fillMaxSize().background(DsColors.Bg0)) {
+        val narrow = maxWidth < DsPageDimens.TwoFrom
+        Column(Modifier.fillMaxSize()) {
+            if (narrow && open != null) DsPageBar(open.name.ifEmpty { open.key }, onBack = { events.onSelect(null) }, phone = phone, actions = { ServiceBarActions(open, state, events, phone) { onLog(open) } })
+            else DsPageBar(
+                "Services", phone = phone,
+                left = {
+                    state.services.valueOrNull?.let { Text(dsFigures("", state.runningWords.substringBefore(" of"), " of ", state.shown.size.toString(), " running"), style = DsType.Meta, maxLines = 1) }
+                    if (state.project != null && !phone) DsSegmented(listOf(state.project, "All projects"), if (state.allProjects) 1 else 0, { events.onAllProjects(it == 1) })
+                },
+                actions = { if (!state.collaborator || state.project != null) DsButton("Add", { showRegister = true }, variant = DsButtonVariant.Primary, small = true, icon = "plus", hint = "Register a service") },
+            )
+            // On the phone the project or All projects goes under the bar, so the bar keeps the tab's name.
+            if (phone && state.project != null && !(narrow && open != null)) DsSegmented(
+                listOf(state.project, "All projects"), if (state.allProjects) 1 else 0, { events.onAllProjects(it == 1) },
+                Modifier.padding(horizontal = DsDimens.S3, vertical = DsDimens.S2),
+            )
+            state.note?.let { n ->
+                DsAlertLine(if (n.error) DsAlertTone.Bad else DsAlertTone.Done, n.text, Modifier.fillMaxWidth().padding(DsDimens.S2), actionLabel = "Dismiss", onAction = events.onCloseNote)
+            }
+            when (val s = state.services) {
+                Load.Loading -> DsLoading()
+                is Load.Failed -> NotLoaded("the services", s.message, "server", events.onRetry)
+                is Load.Ready -> DsTwoPane(
+                    open = open?.key, onBack = { events.onSelect(null) }, listWidth = SvDimens.ListW,
+                    none = { DsEmpty("No service open", icon = "server", body = "Open a service to see its figures, address, exposure and log.") },
+                    list = { both -> ServicesList(state, events, both, phone, onLog) { showRegister = true } },
+                    detail = { _, both ->
+                        open?.let {
+                            // Beside the list the page has a bar of its own: its name, Stop or Start, "…".
+                            if (both) Column(Modifier.fillMaxSize()) {
+                                DsPageBar(it.name.ifEmpty { it.key }, phone = phone, titleAlways = true, actions = { ServiceBarActions(it, state, events, phone) { onLog(it) } })
+                                Box(Modifier.weight(1f)) { ServicePage(it, state, events, toLog == it.key) { toLog = null } }
+                            } else ServicePage(it, state, events, toLog == it.key) { toLog = null }
                         }
-                    }
-                    items(shown, key = { it.key }) { svc -> ServiceCard(svc, state, events) }
-                    val others = state.otherForwards
-                    if (others.isNotEmpty() && !state.collaborator) item { OtherForwards(others, events) }
-                }
+                    },
+                )
             }
         }
     }
-    if (showRegister) RegisterServiceDialog(state.project, onDismiss = { showRegister = false }, onRegister = { showRegister = false; events.onRegister(it) })
+    if (showRegister) {
+        val send = rememberFormSend()
+        FormDialog("Register a service", { showRegister = false }, send.busy) { leave ->
+            RegisterServiceForm(state.project, leave, events.onRegister, send = send, onDone = { showRegister = false })
+        }
+    }
+}
+
+/** A service page's bar: Stop (Start when it is stopped), Restart beside it on a wide screen, and "…" with the rest. */
+@Composable
+private fun ServiceBarActions(s: Service, state: ServicesState, events: ServicesEvents, phone: Boolean, onLog: () -> Unit) {
+    val busy = state.busy == s.key
+    var menu by remember(s.key) { mutableStateOf(false) }
+    if (s.running) DsButton("Stop", { events.onStop(s) }, small = true, icon = "stop", enabled = !busy)
+    else DsButton("Start", { events.onStart(s) }, variant = DsButtonVariant.Primary, small = true, icon = "play", enabled = !busy)
+    if (!phone) DsButton("Restart", { events.onRestart(s) }, small = true, icon = "refresh", enabled = s.running && !busy)
+    Box {
+        DsIconButton("more", "What to do with ${s.name.ifEmpty { s.key }}", { menu = true }, open = menu, phone = phone)
+        ServiceMenu(menu, { menu = false }, s, state, events, onLog)
+    }
+}
+
+/** What to do with a service, the same in its row and on its page: Stop or Start, Restart; Port…, Log; Delete…. */
+@Composable
+private fun ServiceMenu(open: Boolean, onDismiss: () -> Unit, s: Service, state: ServicesState, events: ServicesEvents, onLog: () -> Unit) {
+    var asking by remember(s.key) { mutableStateOf(false) }
+    var port by remember(s.key) { mutableStateOf(false) }
+    val busy = if (state.busy == s.key) "Busy" else null
+    val theirs = if (state.canEdit(s)) null else "Only for services you added"
+    DsActionMenu(
+        open, onDismiss, title = s.name.ifEmpty { s.key }, alignEnd = true,
+        items = dsActs(
+            listOf(
+                if (s.running) DsActItem("Stop", "stop", why = busy) { events.onStop(s) } else DsActItem("Start", "play", why = busy) { events.onStart(s) },
+                DsActItem("Restart", "refresh", why = if (!s.running) "It is not running" else busy) { events.onRestart(s) },
+            ),
+            listOf(
+                DsActItem("Port…", "globe", value = if (s.tunnelPort > 0) "${s.tunnelPort}" else null, why = theirs) { port = true },
+                DsActItem("Log", "file-text", onClick = onLog),
+            ),
+            listOf(DsActItem("Delete…", "trash", danger = true, why = theirs ?: busy) { asking = true }),
+        ),
+    )
+    if (asking) DeleteAsk(s, { asking = false }) { asking = false; events.onDelete(s) }
+    if (port) PortDialog(s, onDismiss = { port = false }, onSave = { events.onSetPort(s, it) })
 }
 
 @Composable
-private fun ServiceCard(s: Service, state: ServicesState, events: ServicesEvents) {
+private fun ServicesList(state: ServicesState, events: ServicesEvents, both: Boolean, phone: Boolean, onLog: (Service) -> Unit, onRegister: () -> Unit) = BoxWithConstraints {
+    val shown = state.shown
+    val lines = maxWidth >= SvDimens.LinesFrom
+    DsListPage(Modifier.background(if (both) DsColors.Bg1 else DsColors.Bg0), inColumns = both) {
+        if (shown.isEmpty()) item(key = "none") {
+            DsEmpty(
+                if (state.project != null && !state.allProjects) "No services in ${state.project}" else "No services yet", icon = "server", fill = false,
+                body = "Register a dev server, a worker or a compose stack to start, stop and reach it from here.",
+                action = "Register a service", onAction = onRegister,
+            )
+        }
+        items(shown, key = { it.key }) { s -> ServiceRow(s, state, events, selected = both && state.open == s.key, divider = phone && !both, lines = lines) { onLog(s) } }
+        val others = state.otherForwards
+        if (others.isNotEmpty() && !state.collaborator) {
+            item(key = "fwd-head") { DsSectionHead("Forwards", Modifier.padding(top = DsDimens.S4, start = if (phone && !both) DsDimens.S3 else 0.dp), count = "${others.size}") }
+            item(key = "fwd-words") {
+                Text("Not tied to a service. Outside collaborators on a forward’s project can open it.", style = DsType.Meta, modifier = Modifier.padding(bottom = DsDimens.S2).padding(horizontal = if (phone && !both) DsDimens.S3 else 0.dp))
+            }
+            items(others, key = { "fwd:" + it.host }) { f -> ForwardRow(f, state, events, divider = phone && !both) }
+        }
+    }
+}
+
+/** A figure over its 48 line, at a row's end. */
+@Composable
+private fun RowFigure(value: String, values: List<Float?>, max: Float?, tone: Color? = null) =
+    // At least the line's width; a longer figure ("384 MB") widens it rather than wrapping.
+    Column(Modifier.widthIn(min = SvDimens.LineW), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(DsDimens.S05)) {
+        Text(dsFigures("", value, figure = tone ?: DsColors.T2), style = DsType.Meta, maxLines = 1, softWrap = false)
+        Sparkline(values, tone ?: DsColors.T2, max, Modifier.width(SvDimens.LineW).height(SvDimens.LineH))
+    }
+
+@Composable
+private fun ServiceRow(s: Service, state: ServicesState, events: ServicesEvents, selected: Boolean, divider: Boolean, lines: Boolean, onLog: () -> Unit) {
     val st = state.stats[s.key]
     val busy = state.busy == s.key
-    val edit = state.canEdit(s)
-    val fwd = state.forwardOf(s)
-    var confirmDelete by remember { mutableStateOf(false) }
-    var portDialog by remember { mutableStateOf(false) }
-    var naming by remember { mutableStateOf<Exposure?>(null) }
-    val statusKind = when (s.status) { "running" -> BadgeKind.Good; "crashed", "error" -> BadgeKind.Bad; else -> BadgeKind.Neutral }
-
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(Dimens.Shape)
-            .background(CrundiColors.BgCard)
-            .border(Dimens.Hairline, CrundiColors.Border, Dimens.Shape)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.size(14.dp), contentAlignment = Alignment.Center) {
-                if (s.running) Box(Modifier.size(14.dp).clip(CircleShape).background(CrundiColors.GreenDim))
-                Box(Modifier.size(8.dp).clip(CircleShape).background(statusKind.fg.takeIf { statusKind != BadgeKind.Neutral } ?: CrundiColors.TextMuted))
-            }
-            Column(Modifier.weight(1f)) {
-                Text(s.name.ifEmpty { s.key }, style = CrundiType.Heading, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (state.allProjects || state.project == null) Text(s.alias, style = CrundiType.Meta)
-            }
-            StatusBadge(s.status.uppercase(), statusKind)
-        }
-        Text(
-            buildString { append(s.command); if (!s.uptime.isNullOrEmpty() && s.running) append(" · up ${s.uptime}") },
-            style = CrundiType.Meta.copy(fontSize = 12.sp),
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        if (s.running) StatStrip(s, st)
-        @OptIn(ExperimentalLayoutApi::class)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (s.running) {
-                CrundiButton("Stop", { events.onStop(s) }, icon = "stop", enabled = !busy)
-                CrundiButton("Restart", { events.onRestart(s) }, icon = "rotate-ccw", enabled = !busy)
-            } else {
-                CrundiButton("Start", { events.onStart(s) }, kind = ButtonKind.Primary, icon = "play", enabled = !busy)
-            }
-            CrundiButton(if (state.logs.containsKey(s.key)) "Hide logs" else "Logs", { events.onToggleLogs(s) }, icon = "file-text")
-            if (edit && s.tunnelPort <= 0 && !s.tunnelEnabled) CrundiButton("Expose", { portDialog = true }, icon = "globe")
-            if (edit) CrundiButton("Delete", { confirmDelete = true }, kind = ButtonKind.Danger, icon = "trash", enabled = !busy)
-        }
-        if (s.tunnelPort > 0 || s.tunnelEnabled || fwd != null) {
-            ExposureRow(s, fwd, edit, state.domain, events, onPort = { portDialog = true }, onPick = { mode ->
-                when (mode) {
-                    Exposure.Off, Exposure.Tunnel -> { naming = null; events.onExpose(s, mode, "", false) }
-                    else -> naming = mode
-                }
-            }, naming = naming)
-            naming?.let { mode ->
-                NamingForm(mode, state.domain, initial = fwd?.host ?: forwardSlug(s.name.ifEmpty { s.key }), initialPublic = fwd?.public == true,
-                    onCancel = { naming = null }, onSave = { name, pub -> naming = null; events.onExpose(s, mode, name, pub) })
-            }
-        }
-        state.logs[s.key]?.let { LogBox(it) }
-    }
-
-    if (confirmDelete) CrundiDialog(
-        title = "Delete service \"${s.key}\"?",
-        message = "It is stopped and taken off this list. Its project and files stay.",
-        confirm = "Delete service",
-        danger = true,
-        onConfirm = { confirmDelete = false; events.onDelete(s) },
-        onDismiss = { confirmDelete = false },
-    )
-    if (portDialog) PortDialog(s.tunnelPort, onDismiss = { portDialog = false }, onSave = { portDialog = false; events.onSetPort(s, it) })
-}
-
-@Composable
-private fun StatStrip(s: Service, st: ServiceStats?) {
+    val name = s.name.ifEmpty { s.key }
+    var menu by remember { mutableStateOf(false) }
     val cpu = st?.cpuPct ?: s.cpuPct
     val mem = st?.memory ?: s.memory
-    Row(
-        Modifier.fillMaxWidth().clip(Dimens.ShapeSm).background(CrundiColors.BgPrimary).padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        StatCell("CPU", Fmt.pct(cpu), st?.cpuHistory.orEmpty().map { it?.toFloat() }, sparkColor(cpu), max = 100f, Modifier.weight(1f))
-        StatCell("Memory", Fmt.bytes(mem), st?.memHistory.orEmpty().map { it?.toFloat() }, CrundiColors.Sky, max = null, Modifier.weight(1f))
-        val badge = when {
-            s.containers != null -> s.containers.size.let { if (it == 0) "no containers" else if (it == 1) "1 container" else "$it containers" }
-            (st?.pid ?: s.pid) != null -> "pid ${st?.pid ?: s.pid}"
-            else -> ""
-        }
-        if (badge.isNotEmpty()) Text(badge, style = CrundiType.Meta)
-    }
-}
-
-private fun sparkColor(cpu: Double?): Color = when {
-    cpu == null -> CrundiColors.Green
-    cpu >= 85 -> CrundiColors.Red
-    cpu >= 60 -> CrundiColors.Yellow
-    else -> CrundiColors.Green
+    val figures = s.running && (cpu != null || mem != null)
+    DsListRow(
+        name,
+        id = if (state.allProjects || state.project == null) s.alias else null,
+        subRich = monoWords(s.command),
+        lead = { DsStatusDot(serviceDot(s)) },
+        // Under 560 of the list's width the figures alone; from it each with its line (in [trailing]).
+        rt = if (figures && !lines) listOf(dsFigures("", Fmt.pct(cpu), figure = cpuTone(cpu) ?: DsColors.T2), dsFigures("", Fmt.bytes(mem))) else emptyList(),
+        selected = selected, divider = divider,
+        onClick = { events.onSelect(s.key) }, onLongClick = { menu = true }, onClickLabel = "Open",
+        trailing = {
+            if (figures && lines) {
+                RowFigure(Fmt.pct(cpu), st?.cpuHistory.orEmpty().map { it?.toFloat() }, 100f, cpuTone(cpu))
+                RowFigure(Fmt.bytes(mem), st?.memHistory.orEmpty().map { it?.toFloat() }, null)
+            }
+            // Start or Stop is the row's own button at every width.
+            if (s.running) DsIconButton("stop", "Stop $name", { events.onStop(s) }, row = true, enabled = !busy)
+            else DsIconButton("play", "Start $name", { events.onStart(s) }, row = true, enabled = !busy)
+            Box {
+                DsIconButton("more", "What to do with $name", { menu = true }, row = true, open = menu)
+                ServiceMenu(menu, { menu = false }, s, state, events, onLog)
+            }
+        },
+    )
 }
 
 @Composable
-private fun StatCell(label: String, value: String, history: List<Float?>, color: Color, max: Float?, modifier: Modifier) {
-    Column(modifier) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(label.uppercase(), style = CrundiType.Section.copy(fontSize = 10.sp))
-            Text(value, style = CrundiType.Code.copy(fontSize = 12.sp))
+private fun DeleteAsk(s: Service, onCancel: () -> Unit, onOk: () -> Unit) = DsAsk(
+    DsAskSpec("Delete ${s.key}?", body = "It is stopped and taken off this list. Its project and files stay.", confirm = "Delete service", danger = true),
+    onOk = onOk, onCancel = onCancel, icon = "trash",
+)
+
+/**
+ * A forward no service has: its name, the address under it; "port 3000" and its project at the right; Copy, and "…"
+ * with Open, Project…, Warn me if it goes down, Remove (asked first).
+ */
+@Composable
+private fun ForwardRow(f: Forward, state: ServicesState, events: ServicesEvents, divider: Boolean) {
+    var menu by remember { mutableStateOf(false) }
+    var pick by remember { mutableStateOf(false) }
+    var asking by remember { mutableStateOf(false) }
+    val wait = if (state.busy == f.host) "Working on it…" else null
+    val none = if (f.url.isEmpty()) "It has no address yet" else null
+    DsListRow(
+        f.host,
+        note = if (f.public) "public" else null,
+        sub = if (f.url.isEmpty()) "No address yet" else null, subRich = monoWords(f.url),
+        lead = { DsIcon("globe") },
+        rt = listOf(dsFigures("port ", "${f.port}"), AnnotatedString(f.project.ifEmpty { "No project" })),
+        divider = divider,
+        onClick = if (f.url.isNotEmpty()) { { events.onOpen(f.url) } } else null, onLongClick = { menu = true }, onClickLabel = "Open the address",
+        trailing = {
+            if (f.url.isNotEmpty()) DsCopyButton({ f.url }, label = "Copy the address")
+            Box {
+                DsIconButton("more", "What to do with ${f.host}", { menu = true }, row = true, open = menu)
+                DsActionMenu(
+                    menu, { menu = false }, title = f.host, alignEnd = true,
+                    items = dsActs(
+                        listOf(
+                            DsActItem("Open", icon = "external-link", why = none) { events.onOpen(f.url) },
+                            DsActItem("Project…", icon = "folder", value = f.project.ifEmpty { "None" }, why = wait ?: if (state.projects.isEmpty()) "No projects on this server" else null) { pick = true },
+                            DsActItem("Warn me if it goes down", icon = "bell", ticked = f.watch, why = wait) { events.onWatchForward(f, !f.watch) },
+                        ),
+                        listOf(DsActItem("Remove", icon = "trash", danger = true, why = wait) { asking = true }),
+                    ),
+                )
+                DsActionMenu(
+                    pick, { pick = false }, title = "Which project does ${f.host} serve?", alignEnd = true,
+                    items = dsActs(
+                        listOf(DsActItem("None", icon = "minus", ticked = f.project.isEmpty()) { events.onForwardProject(f, "") }),
+                        state.projects.map { p -> DsActItem(p, icon = "folder", ticked = p.equals(f.project, true), description = "Its outside collaborators can open it") { events.onForwardProject(f, p) } },
+                    ),
+                )
+            }
+        },
+    )
+    if (asking) DsAsk(
+        DsAskSpec("Remove ${f.host}?", body = "${f.url.ifEmpty { f.host }} stops answering. Port ${f.port} itself is left alone.", confirm = "Remove forward", danger = true),
+        onOk = { asking = false; events.onRemoveForward(f) }, onCancel = { asking = false }, icon = "trash",
+    )
+}
+
+/** A service's page, in this order: its state, what it is, its usage, how it is reached from outside, containers, log. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ServicePage(s: Service, state: ServicesState, events: ServicesEvents, toLog: Boolean = false, onAtLog: () -> Unit = {}) {
+    val st = state.stats[s.key]
+    val edit = state.canEdit(s)
+    val fwd = state.forwardOf(s)
+    var port by remember(s.key) { mutableStateOf(false) }
+    val logView = remember(s.key) { BringIntoViewRequester() }
+    LaunchedEffect(toLog) { if (toLog) { logView.bringIntoView(); onAtLog() } }
+    DsPage {
+        // 1. Its state in a word, and who added it.
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S3)) {
+            DsStatusDot(serviceDot(s))
+            Text(serviceLine(s, state.collaborator), style = DsType.Desc, modifier = Modifier.weight(1f))
         }
-        Sparkline(history, color, max, Modifier.fillMaxWidth().height(18.dp).padding(top = 2.dp))
+        // 2. What it is.
+        DsListCard(null) {
+            if (s.alias.isNotEmpty()) DsKeyValue("Project", s.alias, mono = false)
+            if (s.command.isNotEmpty()) DsKeyValue("Command", s.command, copy = true)
+            if (s.projectPath.isNotEmpty()) DsKeyValue("Folder", s.projectPath, copy = true)
+            DsKeyValue("Port", if (s.tunnelPort > 0) "${s.tunnelPort}" else "Not set", mono = s.tunnelPort > 0)
+            measuredOn(s, st)?.let { DsKeyValue("Measured", it, mono = s.containers == null) }
+        }
+        // 3. Usage: CPU and memory, each with its line.
+        if (s.running) SettingsPart("Usage") {
+            DsListCard(null) {
+                val line = Modifier.size(if (dsPhone()) SvDimens.UsageLineWPhone else SvDimens.UsageLineW, SvDimens.UsageLineH)
+                DsKeyValue("CPU", Fmt.pct(st?.cpuPct ?: s.cpuPct)) { Sparkline(st?.cpuHistory.orEmpty().map { it?.toFloat() }, cpuTone(st?.cpuPct ?: s.cpuPct) ?: DsColors.T2, 100f, line.align(Alignment.CenterVertically)) }
+                DsKeyValue("Memory", Fmt.bytes(st?.memory ?: s.memory)) { Sparkline(st?.memHistory.orEmpty().map { it?.toFloat() }, DsColors.T2, null, line.align(Alignment.CenterVertically)) }
+            }
+        }
+        // 4. How it is reached from outside.
+        ReachCard(s, fwd, state, events, edit) { port = true }
+        // 5. Its containers, by name.
+        s.containers?.takeIf { s.running && it.isNotEmpty() }?.let { cs ->
+            SettingsPart("Containers", count = "${cs.size}") {
+                DsListCard(null) {
+                    for (c in cs) DsKeyValue(c.name.ifEmpty { c.service }, listOfNotNull(c.cpuPct?.let { Fmt.pct(it) }, c.rssBytes?.let { Fmt.bytes(it) }).joinToString(" · ").ifEmpty { "—" })
+                }
+            }
+        }
+        // 6. Its log.
+        SettingsPart("Log", modifier = Modifier.bringIntoViewRequester(logView), end = { DsButton("Refresh", { events.onToggleLogs(s) }, small = true, variant = DsButtonVariant.Ghost, icon = "refresh") }) {
+            when (val l = state.logs[s.key]) {
+                null, Load.Loading -> DsLoading(fill = false)
+                is Load.Failed -> DsFailed(notLoaded("the log", l.message), { events.onToggleLogs(s) })
+                is Load.Ready -> DsOutputBox(serviceLogLines(l.value), empty = "Nothing logged yet")
+            }
+        }
+    }
+    if (port) PortDialog(s, onDismiss = { port = false }, onSave = { events.onSetPort(s, it) })
+}
+
+/** A log's last 100 lines, stderr ("[err] ") marked bad. */
+fun serviceLogLines(lines: List<String>): List<DsOutLine> =
+    lines.takeLast(100).map { DsOutLine(AnnotatedString(it.removePrefix("[err] ")), bad = it.startsWith("[err] ")) }
+
+/**
+ * "Reach it from outside", as the web's: the Port with Change; How, what it means now under its name, then Off,
+ * Tunnel, Subdomain and Path; the Address as a link with its "public" tag, Copy, and Remove for a forward (asked first).
+ */
+@Composable
+private fun ReachCard(s: Service, fwd: Forward?, state: ServicesState, events: ServicesEvents, edit: Boolean, onPort: () -> Unit) {
+    var naming by remember(s.key) { mutableStateOf<Exposure?>(null) }
+    var removing by remember(s.key) { mutableStateOf(false) }
+    val now = exposureOf(s, fwd)
+    val active = naming ?: now
+    val subOff = state.domain.isEmpty() && fwd?.mode != "subdomain"
+    val address = reachAddress(s, fwd)
+    val pick: (Exposure) -> Unit = { mode ->
+        when {
+            mode == Exposure.Subdomain && subOff -> {}
+            // A tunnel that failed is started again by choosing it again, as its Address says.
+            mode == active && !(mode == Exposure.Tunnel && s.tunnelStatus == "error") -> {}
+            // Turning a forward off removes it: asked first.
+            mode == Exposure.Off && fwd != null -> removing = true
+            mode == Exposure.Off || mode == Exposure.Tunnel -> { naming = null; events.onExpose(s, mode) }
+            else -> naming = mode
+        }
+    }
+    SettingsPart("Reach it from outside") {
+        DsListCard(null) {
+            val port = s.tunnelPort > 0
+            DsSettingRow(
+                "Port", desc = if (port) null else "The local port it listens on. Set it to reach the service from outside.", value = if (port) "${s.tunnelPort}" else null,
+                control = if (edit) { { DsButton(if (port) "Change" else "Set port", onPort, small = true) } } else null,
+            )
+            if (port && (edit || now != Exposure.Off)) DsSettingRow(
+                "How", stack = true, desc = reachWords(active, state.domain, if (edit && subOff) "Subdomain needs a domain: set TLS_DOMAIN or FORWARD_DOMAIN." else null),
+                control = { DsSegmented(Exposure.entries.map { it.label }, active.ordinal, { pick(Exposure.entries[it]) }, enabled = edit, disabled = Exposure.entries.map { it == Exposure.Subdomain && subOff }) },
+            )
+            if (address != null) AddressRow(address, public = fwd == null || fwd.public, onOpen = { events.onOpen(address) }, onRemove = if (fwd != null && edit) { { removing = true } } else null, busy = state.busy == s.key)
+            else if (port) DsKeyValue("Address", AnnotatedString(reachStatus(s), SpanStyle(color = DsColors.T3)), mono = false)
+        }
+    }
+    // The address's name and Public, in the shared add-forward form (AddForward.kt): the port is the service's.
+    naming?.let { mode ->
+        AddForwardDialog(
+            ForwardForm(
+                domain = state.domain, subdomains = state.domain.isNotEmpty(), subdomainWhy = state.subdomainWhy,
+                port = s.tunnelPort, fixedPort = true, name = fwd?.host ?: forwardSlug(s.name.ifEmpty { s.key }),
+                mode = mode.name.lowercase(), public = fwd?.public == true, watch = false, nameRequired = true, okLabel = "Save",
+            ),
+            onDismiss = { naming = null },
+            onCreate = { f, _ -> events.onAddress(s, if (f.mode == "subdomain") Exposure.Subdomain else Exposure.Path, f.name.orEmpty(), f.public == true) },
+            title = "The address of ${s.name.ifEmpty { s.key }}",
+        )
+    }
+    if (removing && fwd != null) DsAsk(
+        DsAskSpec("Remove ${fwd.host}?", body = "Its address stops working. The service itself keeps running.", confirm = "Remove", danger = true),
+        onOk = { removing = false; events.onExpose(s, Exposure.Off) }, onCancel = { removing = false }, icon = "trash",
+    )
+}
+
+/** Where it answers: the address, a link; "public" after it when it is reached without signing in; Copy and Remove. */
+@Composable
+private fun AddressRow(address: String, public: Boolean, onOpen: () -> Unit, onRemove: (() -> Unit)?, busy: Boolean) {
+    val open by rememberUpdatedState(onOpen)
+    val text = remember(address, public) {
+        buildAnnotatedString {
+            withLink(LinkAnnotation.Clickable("address", TextLinkStyles(SpanStyle(textDecoration = TextDecoration.Underline))) { open() }) { append(address) }
+            if (public) appendInlineContent("public", " public")
+        }
+    }
+    DsKeyValue("Address", text, inline = if (public) mapOf("public" to dsTagInline("public")) else emptyMap()) {
+        DsCopyButton({ address }, label = "Copy the address")
+        if (onRemove != null) DsIconButton("trash", "Remove this forward", onRemove, row = true, enabled = !busy)
     }
 }
 
-/** A line of recent values (needs two points), scaled to [max] or 1.25 times the largest. */
+/** A line of recent values (needs two points), scaled to [max] or 1.25 times the largest: a 1.5 line, no fill. */
 @Composable
 fun Sparkline(values: List<Float?>, color: Color, max: Float?, modifier: Modifier = Modifier) {
     val pts = values.filterNotNull()
@@ -398,206 +757,56 @@ fun Sparkline(values: List<Float?>, color: Color, max: Float?, modifier: Modifie
             val p = Offset(i * step, size.height - (v / top) * size.height)
             if (i == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y)
         }
-        drawPath(path, color, style = Stroke(width = 1.5.dp.toPx()))
+        drawPath(path, color, style = Stroke(width = DsDimens.Drawn.toPx()))
     }
 }
 
 @Composable
-private fun ExposureRow(s: Service, fwd: Forward?, edit: Boolean, domain: String, events: ServicesEvents, onPort: () -> Unit, onPick: (Exposure) -> Unit, naming: Exposure?) {
-    val active = naming ?: when {
-        fwd != null -> if (fwd.mode == "subdomain") Exposure.Subdomain else Exposure.Path
-        s.tunnelEnabled -> Exposure.Tunnel
-        else -> Exposure.Off
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        DashedRule()
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            CrundiIcon("globe", size = Dimens.IconSm, tint = CrundiColors.TextSecondary)
-            if (edit) CrundiChip(if (s.tunnelPort > 0) "Port ${s.tunnelPort}" else "Set port", selected = false, onClick = onPort)
-            else StatusBadge("port ${s.tunnelPort}")
-            Box(Modifier.weight(1f))
-            if (fwd != null && edit) CrundiIconButton("trash", { events.onRemoveForward(fwd) }, contentDescription = "Remove this forward", tint = CrundiColors.Red, size = Dimens.IconSm, touch = 36.dp)
-        }
-        if (edit) Segments(
-            Exposure.entries.filter { it != Exposure.Subdomain || domain.isNotEmpty() || fwd?.mode == "subdomain" }.map { it.name to it.label },
-            active.name,
-            { id ->
-                val mode = Exposure.valueOf(id)
-                if (s.tunnelPort <= 0 && mode != Exposure.Off) onPort() else onPick(mode)
-            },
-            Modifier.fillMaxWidth(),
-        )
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            when {
-                fwd != null -> {
-                    Text(fwd.url, style = CrundiType.Meta.copy(color = CrundiColors.AccentHover, fontSize = 12.sp), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false).clickable { events.onOpen(fwd.url) })
-                    if (fwd.public) StatusBadge("PUBLIC", BadgeKind.Warn)
-                }
-                s.tunnelStatus == "active" && !s.tunnelUrl.isNullOrEmpty() ->
-                    Text(s.tunnelUrl, style = CrundiType.Meta.copy(color = CrundiColors.AccentHover, fontSize = 12.sp), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.clickable { events.onOpen(s.tunnelUrl) })
-                s.tunnelStatus == "connecting" -> Text("starting…", style = CrundiType.Meta.copy(color = CrundiColors.Yellow, fontSize = 12.sp))
-                s.tunnelStatus == "error" -> Text("error", style = CrundiType.Meta.copy(color = CrundiColors.Red, fontSize = 12.sp))
-                s.tunnelEnabled -> Text("idle", style = CrundiType.Meta.copy(fontSize = 12.sp))
-                else -> Text("off: not reachable from outside", style = CrundiType.Meta.copy(fontSize = 12.sp))
-            }
-        }
-    }
+private fun PortDialog(s: Service, onDismiss: () -> Unit, onSave: suspend (Int) -> Unit) {
+    val send = rememberFormSend()
+    var text by remember { mutableStateOf(if (s.tunnelPort > 0) s.tunnelPort.toString() else "") }
+    SettingsForm(
+        "Port of ${s.name.ifEmpty { s.key }}", "Save", { send.go(onDismiss) { onSave(text.toIntOrNull()?.coerceIn(0, 65535) ?: 0) } }, onDismiss, send.busy, send.error,
+        intro = "The local port it listens on, to reach it from outside. Leave it empty to clear it, which also takes the tunnel down.",
+    ) { SettingsField("Port") { PortField(text, { text = it }, "3000") } }
 }
 
 @Composable
-fun DashedRule(modifier: Modifier = Modifier) {
-    Canvas(modifier.fillMaxWidth().height(1.dp)) {
-        drawLine(CrundiColors.Border, Offset(0f, 0f), Offset(size.width, 0f), strokeWidth = 1.dp.toPx(),
-            pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(6f, 5f)))
-    }
-}
+private fun PortField(value: String, onChange: (String) -> Unit, placeholder: String = "") =
+    FormInput(value, onChange, placeholder = placeholder, digits = 5)
 
-@Composable
-private fun NamingForm(mode: Exposure, domain: String, initial: String, initialPublic: Boolean, onCancel: () -> Unit, onSave: (String, Boolean) -> Unit) {
-    var name by remember { mutableStateOf(initial) }
-    var public by remember { mutableStateOf(initialPublic) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var confirmPublic by remember { mutableStateOf(false) }
-    fun save() {
-        val n = name.trim().lowercase()
-        error = when {
-            n.isEmpty() -> "A name is required"
-            !NAME_RX.matches(n) -> "Lowercase letters, digits and hyphens only, not starting or ending with one."
-            else -> null
-        }
-        if (error == null) { if (public) confirmPublic = true else onSave(n, false) }
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        DashedRule()
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (mode == Exposure.Path) Text("/tunnel/", style = CrundiType.Code)
-            CrundiTextField(name, { name = it.take(32) }, Modifier.weight(1f), placeholder = "name", mono = true)
-            Text(if (mode == Exposure.Path) "/" else ".$domain", style = CrundiType.Code, maxLines = 1)
-        }
-        CheckRow("Public: reachable without signing in to Crundi", public) { public = it }
-        error?.let { Text(it, style = CrundiType.Small.copy(color = CrundiColors.Red)) }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            CrundiButton("Save", { save() }, kind = ButtonKind.Primary, icon = "check")
-            CrundiButton("Cancel", onCancel)
-        }
-    }
-    if (confirmPublic) CrundiDialog(
-        title = "Publish ${name.trim().lowercase()}?",
-        message = "Anyone who knows the address reaches it without signing in to Crundi. Only do this for something that has its own sign-in.",
-        confirm = "Publish",
-        danger = true,
-        onConfirm = { confirmPublic = false; onSave(name.trim().lowercase(), true) },
-        onDismiss = { confirmPublic = false },
-    )
-}
+/** What a row's second line runs or answers on, in the figures' face; null for nothing. */
+private fun monoWords(text: String): AnnotatedString? = text.ifEmpty { null }?.let { AnnotatedString(it, SpanStyle(fontFamily = DsType.Mono)) }
 
-/** A checkbox with its words, the whole row tappable. */
+/** The form that registers one. It stays until [onRegister] has come back; what that throws is said over its fields. */
 @Composable
-fun CheckRow(label: String, checked: Boolean, modifier: Modifier = Modifier, onChange: (Boolean) -> Unit) {
-    Row(modifier.fillMaxWidth().clip(Dimens.ShapeSm).clickable { onChange(!checked) }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(checked, onChange, colors = CheckboxDefaults.colors(checkedColor = CrundiColors.Accent, uncheckedColor = CrundiColors.Border, checkmarkColor = Color.White))
-        Text(label, style = CrundiType.Small.copy(color = CrundiColors.TextPrimary))
-    }
-}
-
-@Composable
-private fun LogBox(logs: Load<List<String>>) {
-    val scroll = rememberScrollState()
-    LaunchedEffect(logs) { scroll.scrollTo(scroll.maxValue) }
-    Box(
-        Modifier.fillMaxWidth().heightIn(max = 220.dp).clip(Dimens.ShapeSm).background(CrundiColors.BgPrimary)
-            .border(Dimens.Hairline, CrundiColors.BorderSubtle, Dimens.ShapeSm).verticalScroll(scroll).padding(10.dp),
-    ) {
-        when (logs) {
-            Load.Loading -> Text("Loading…", style = CrundiType.Meta)
-            is Load.Failed -> Text("Error: ${logs.message}", style = CrundiType.Meta.copy(color = CrundiColors.Red))
-            is Load.Ready -> SelectionContainer {
-                Column {
-                    if (logs.value.isEmpty()) Text("(no logs)", style = CrundiType.Meta)
-                    for (line in logs.value) Text(
-                        line,
-                        style = CrundiType.Meta.copy(fontSize = 11.5.sp, color = if (line.startsWith("[err] ")) CrundiColors.Red.copy(alpha = 0.85f) else CrundiColors.TextSecondary),
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun OtherForwards(list: List<Forward>, events: ServicesEvents) {
-    Column(
-        Modifier.fillMaxWidth().clip(Dimens.Shape).background(CrundiColors.BgSecondary).border(Dimens.Hairline, CrundiColors.Border, Dimens.Shape).padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text("Other forwards", style = CrundiType.Heading)
-        Text("Not linked to a service. Manage them under Forwards.", style = CrundiType.Small)
-        for ((i, f) in list.withIndex()) {
-            if (i > 0) DashedRule()
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Column(Modifier.weight(1f)) {
-                    Text(f.url.ifEmpty { f.host }, style = CrundiType.Meta.copy(color = CrundiColors.AccentHover, fontSize = 12.sp), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.clickable { events.onOpen(f.url) })
-                    Text("port ${f.port}" + (f.project.takeIf { it.isNotEmpty() }?.let { " · $it" } ?: ""), style = CrundiType.Meta)
-                }
-                if (f.public) StatusBadge("PUBLIC", BadgeKind.Warn)
-                CrundiIconButton("trash", { events.onRemoveForward(f) }, contentDescription = "Remove this forward", tint = CrundiColors.Red, size = Dimens.IconSm, touch = 36.dp)
-            }
-        }
-    }
-}
-
-@Composable
-private fun PortDialog(current: Int, onDismiss: () -> Unit, onSave: (Int) -> Unit) {
-    var text by remember { mutableStateOf(if (current > 0) current.toString() else "") }
-    CrundiDialog(
-        title = "Tunnel port",
-        message = "Local port to expose. Enter 0 (or leave it blank) to clear.",
-        confirm = "Save port",
-        onConfirm = { onSave(text.trim().toIntOrNull()?.coerceIn(0, 65535) ?: 0) },
-        onDismiss = onDismiss,
-    ) {
-        CrundiTextField(text, { t -> text = t.filter(Char::isDigit).take(5) }, placeholder = "3000", mono = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-    }
-}
-
-@Composable
-fun RegisterServiceForm(project: String?, onCancel: () -> Unit, onRegister: (NewService) -> Unit, modifier: Modifier = Modifier) {
+fun RegisterServiceForm(
+    project: String?, onCancel: () -> Unit, onRegister: suspend (NewService) -> Unit, send: FormSend = rememberFormSend(), onDone: () -> Unit = onCancel,
+) {
     var name by remember { mutableStateOf("") }
     var command by remember { mutableStateOf("") }
     var cwd by remember { mutableStateOf("") }
     var stop by remember { mutableStateOf("") }
     var port by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (project != null) Text("In $project", style = CrundiType.Meta)
-        CrundiTextField(name, { name = it }, placeholder = "Service name", mono = true)
-        CrundiTextField(command, { command = it }, placeholder = "Command (e.g. npm run dev)", mono = true)
-        CrundiTextField(cwd, { cwd = it }, placeholder = "Working directory (optional)", mono = true)
-        CrundiTextField(stop, { stop = it }, placeholder = "Stop command (optional, e.g. docker compose down)", mono = true)
-        CrundiTextField(port, { t -> port = t.filter(Char::isDigit).take(5) }, placeholder = "Port to expose (optional)", mono = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-        error?.let { Text(it, style = CrundiType.Small.copy(color = CrundiColors.Red)) }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End)) {
-            CrundiButton("Cancel", onCancel)
-            CrundiButton("Register", {
-                error = when {
-                    name.isBlank() -> "Service name is required"
-                    command.isBlank() -> "Command is required"
-                    else -> null
-                }
-                if (error == null) onRegister(NewService(name.trim(), command.trim(), project, cwd.trim().ifEmpty { null }, stop.trim().ifEmpty { null }, port.toIntOrNull()?.takeIf { it > 0 }))
-            }, kind = ButtonKind.Primary, icon = "check")
+    var tried by remember { mutableStateOf(false) }
+    DsFormLeave(DsLeave.of(send.busy, "" to name, "" to command, "" to cwd, "" to stop, "" to port))
+    SettingsFormBody(
+        "Register", {
+            tried = true
+            if (name.isNotBlank() && command.isNotBlank()) send.go(onDone) {
+                onRegister(NewService(name.trim(), command.trim(), project, cwd.trim().ifEmpty { null }, stop.trim().ifEmpty { null }, port.toIntOrNull()?.takeIf { it > 0 }))
+            }
+        },
+        onCancel, send.busy, send.error, okIcon = "check", intro = (if (project != null) "In $project. It" else "It") + " is not started until you start it.",
+    ) {
+        SettingsField("Name", error = if (tried && name.isBlank()) "A name is required" else null) { FormInput(name, { name = it }, placeholder = "web", error = if (tried && name.isBlank()) "A name is required" else null) }
+        SettingsField("Command", error = if (tried && command.isBlank()) "A command is required" else null) {
+            DsSmallField(command, { command = it }, Modifier.fillMaxWidth(), placeholder = "npm run dev", mono = true, height = dsFieldHeight(), keyboard = PlainKeys)
         }
-    }
-}
-
-@Composable
-private fun RegisterServiceDialog(project: String?, onDismiss: () -> Unit, onRegister: (NewService) -> Unit) {
-    CrundiDialog(title = "Register a service", onDismiss = onDismiss, dismiss = null) {
-        RegisterServiceForm(project, onDismiss, onRegister)
+        SettingsField("Working folder", "Optional") { DsSmallField(cwd, { cwd = it }, Modifier.fillMaxWidth(), placeholder = "The project’s folder", mono = cwd.isNotEmpty(), height = dsFieldHeight(), keyboard = PlainKeys) }
+        SettingsField("Stop command", "Optional: what stops it, when stopping the process is not enough") {
+            DsSmallField(stop, { stop = it }, Modifier.fillMaxWidth(), placeholder = "docker compose down", mono = true, height = dsFieldHeight(), keyboard = PlainKeys)
+        }
+        SettingsField("Port", "Optional: the port it listens on, to reach it from outside") { PortField(port, { port = it }) }
     }
 }

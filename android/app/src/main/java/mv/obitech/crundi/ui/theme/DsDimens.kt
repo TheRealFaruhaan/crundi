@@ -5,15 +5,18 @@ import androidx.compose.ui.unit.dp
 
 /**
  * The design system's spacing, control heights, radii and icon sizes
- * (docs/design-system.md; the build spec's sections 2.3, 2.4 and 5.2). They
- * sit beside Dimens until phase 7. Shared components read these and nothing
- * else, so a design answer changes one line.
+ * (docs/design-system.md; the build spec's sections 2.3, 2.4 and 5.2). Shared
+ * components read these and nothing else, so a design answer changes one line.
  */
 object DsDimens {
     // Spacing: --s-05 to --s-8.
     val S05 = 2.dp
     val S1 = 4.dp
+    /** Between --s-1 and --s-2: the gap inside a small row, a pill or a chip. */
+    val S15 = 6.dp
     val S2 = 8.dp
+    /** Between --s-2 and --s-3: a small button's and a menu row's inner room. */
+    val S25 = 10.dp
     val S3 = 12.dp
     val S4 = 16.dp
     val S5 = 20.dp
@@ -27,6 +30,8 @@ object DsDimens {
     val HCtl = 32.dp
     val HField = 40.dp
     val HRow = 48.dp
+    /** How far inline code's fill goes past its words. */
+    val InlineCodeOut = 2.dp
     /** Smallest touch target. Controls keep their drawn size; DsTheme widens the area that takes a touch to this. */
     val Touch = 44.dp
 
@@ -49,9 +54,20 @@ object DsDimens {
     val Icon = 16.dp        // the default
     val IconRow = 13.dp     // in rows, select pills and card meta
     val IconSheet = 18.dp   // in sheet rows
+    val IconSm = 12.dp      // a chevron or a kind at the end of small text
+    val IconLg = 20.dp      // over a page's own bar, a problem
+    val IconXl = 24.dp      // play over a picture, the alert's bell
+    val TickIcon = 10.dp    // the check inside a small round tick
+    /** How far a row's icon comes down to stand beside the first line of its words. */
+    val IconTop = 3.dp
     const val IconStroke = 1.5f
+    /** A drawn line: a small chart's, a pattern's. */
+    val Drawn = 1.5.dp
 
     val Hairline = 1.dp
+    /** A picture or a video in a chat, at its widest and highest. */
+    val MediaMaxW = 360.dp
+    val MediaMaxH = 420.dp
 
     /** The focus outline: 2 wide, 2 away from the control. */
     val FocusWidth = 2.dp
@@ -169,6 +185,8 @@ object DsDimens {
     val PhoneMaxWidth = 640.dp
     /** An empty state's words, at most this wide (DsEmpty). */
     val EmptyMaxW = 320.dp
+    /** The icon over them. */
+    val EmptyIcon = 20.dp
     val RowPadH = 8.dp
     val RowGap = 8.dp
     // Status dot.
@@ -281,6 +299,13 @@ object DsDimens {
     val UsageLegendSwatchR = 2.dp
     /** The voice spend's bar: 8 high, radius 4, on --bg0. */
     val UsageSpendBarH = S2
+    /** The read-out under a finger (design-system.md, Charts, Hover and tap): the menu's surface, padding 6 8,
+     *  radius 8, inside the chart's box 8 from its top and 12 right of the crosshair; a point on each line, 3 across. */
+    val UsageTipPadH = S2
+    val UsageTipPadV = 6.dp
+    val UsageTipTop = S2
+    val UsageTipGap = S3
+    val UsageTipPoint = 3.dp
 
     // Panel header and frame.
     val PhPadStart = 12.dp

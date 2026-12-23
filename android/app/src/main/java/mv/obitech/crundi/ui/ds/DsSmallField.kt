@@ -25,6 +25,8 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import mv.obitech.crundi.ui.theme.DsColors
@@ -60,22 +62,31 @@ fun DsSmallField(
     height: Dp? = null,
     /** Shown, selectable, not editable (the web's ff-field--ro: a person's department worked out from the flow), its words in --t2. */
     readOnly: Boolean = false,
+    /** The [leading] icon's size: 14, 13 in a search. */
+    leadingSize: Dp = DsDimens.FieldIcon,
+    /** The text in the field's middle (the time over a picker's columns). */
+    centred: Boolean = false,
+    /** How the text is shown (a secret's dots: DsSecretField). */
+    shownAs: VisualTransformation = VisualTransformation.None,
+    /** With [multiline]: this high at least (a secret's value, 3). */
+    minLines: Int = 1,
 ) {
     val src = remember { MutableInteractionSource() }
     val focused by src.collectIsFocusedAsState()
     val small = height != null && height < DsPlanningDimens.Field32
     val text = if (small) DsType.Control.copy(fontSize = DsPlanningDimens.FieldText28) else DsType.Control
-    val style = (if (mono) text.merge(DsType.Figures).copy(fontFamily = DsType.Mono) else text).let { if (readOnly) it.copy(color = DsColors.T2) else it }
+    val style = (if (mono) text.merge(DsType.Figures).copy(fontFamily = DsType.Mono) else text).let { if (readOnly) it.copy(color = DsColors.T2) else it }.let { if (centred) it.copy(textAlign = TextAlign.Center) else it }
     BasicTextField(
         value = value,
         onValueChange = onChange,
         enabled = enabled,
         readOnly = readOnly,
         singleLine = !multiline,
-        minLines = 1,
+        minLines = if (multiline) minLines else 1,
         maxLines = if (multiline) DsWidgetDimens.MultilineLines else 1,
         textStyle = style,
         cursorBrush = SolidColor(DsColors.T1),
+        visualTransformation = shownAs,
         keyboardOptions = keyboard,
         keyboardActions = actions,
         interactionSource = src,
@@ -94,9 +105,9 @@ fun DsSmallField(
                 verticalAlignment = if (multiline) Alignment.Top else Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(DsDimens.FieldGap),
             ) {
-                if (leading != null) DsIcon(leading, size = DsDimens.FieldIcon, tint = DsColors.T3)
-                Box(Modifier.weight(1f), contentAlignment = if (multiline) Alignment.TopStart else Alignment.CenterStart) {
-                    if (value.isEmpty()) Text(placeholder, style = style.copy(color = DsColors.T3), maxLines = 1)
+                if (leading != null) DsIcon(leading, size = leadingSize, tint = DsColors.T3)
+                Box(Modifier.weight(1f), contentAlignment = if (multiline) Alignment.TopStart else Alignment.CenterStart, propagateMinConstraints = centred) {
+                    if (value.isEmpty()) Text(placeholder, style = style.copy(color = DsColors.T3), maxLines = 1, modifier = if (centred) Modifier.fillMaxWidth() else Modifier)
                     inner()
                 }
                 trailing?.invoke()

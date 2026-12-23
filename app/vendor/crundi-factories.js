@@ -317,13 +317,13 @@
 
   // ─── Fields ───
 
-  /** A label over a control: kind 'input' (ds-field), 'area' (ds-area), 'select' (the shared CrundiDS.select, never a native one). */
+  /** A label over a control: kind 'input' (ds-field), 'area' (ds-area), 'select' (the shared CrundiDS.select, never a native one), 'when' (CrundiDS.when; o.when: date, time or datetime). */
   function field(parent, text, kind, o) {
     o = o || {};
     var wrap = make('div', 'fac-fld' + (o.cls ? ' ' + o.cls : ''), parent);
     var id = 'fac-f-' + Math.random().toString(36).slice(2, 8);
     var lab = make('label', 'ds-label', wrap, text);
-    if (kind !== 'select') lab.htmlFor = id;
+    if (kind !== 'select' && kind !== 'when') lab.htmlFor = id;
     if (o.req) make('span', 'fac-fld__req', lab, 'required');
     var input, box = null;
     if (kind === 'area') {
@@ -331,6 +331,9 @@
       input.rows = o.rows || 2;
     } else if (kind === 'select') {
       box = input = DS().select({ labelEl: lab, icon: o.icon, iconCls: o.iconCls, note: o.note });
+      wrap.appendChild(box);
+    } else if (kind === 'when') {
+      box = input = DS().when({ kind: o.when, labelEl: lab });
       wrap.appendChild(box);
     } else {
       box = make('div', 'ds-field ds-field--32' + (o.mono ? ' fac-fld--mono' : ''), wrap);
@@ -938,7 +941,7 @@
       clear(kindBox);
       var k = kind.get();
       if (k === 'schedule') {
-        fAt = field(kindBox, 'At (this server\'s time)', 'input', { type: 'time', mono: true }); fAt.input.value = cur.schedule.at;
+        fAt = field(kindBox, 'At (this server\'s time)', 'when', { when: 'time' }); fAt.input.value = cur.schedule.at;
         var dw = make('div', 'fac-fld', kindBox);
         make('span', 'ds-label', dw, 'On (none = every day)');
         var row = make('div', 'fac-days', dw); row.setAttribute('role', 'group'); row.setAttribute('aria-label', 'Days');

@@ -35,7 +35,7 @@ import mv.obitech.crundi.ui.theme.DsType
  * [DsOption] (value, title, description), the same as a [DsSelect]'s.
  */
 @Composable
-fun DsOptionTile(option: DsOption, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+fun DsOptionTile(option: DsOption, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, brief: Boolean = false) {
     val src = dsSource(null)
     val pressed by src.collectIsPressedAsState()
     val focused by src.collectIsFocusedAsState()
@@ -52,7 +52,7 @@ fun DsOptionTile(option: DsOption, selected: Boolean, onClick: () -> Unit, modif
         verticalArrangement = Arrangement.spacedBy(DsDimens.S05, Alignment.CenterVertically),
     ) {
         Text(option.title, style = DsType.Label.copy(lineHeight = DsPlanningDimens.OptTitleLine), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (!option.description.isNullOrEmpty()) Text(option.description, style = DsType.Meta.copy(color = DsColors.T2, lineHeight = DsPlanningDimens.OptDescLine))
+        if (!option.description.isNullOrEmpty()) Text(option.description, style = DsType.Meta.copy(color = DsColors.T2, lineHeight = DsPlanningDimens.OptDescLine), maxLines = if (brief && !selected) DsPageDimens.SetBriefLines else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
     }
 }
 

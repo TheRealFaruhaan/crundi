@@ -464,7 +464,7 @@
       '<button type="button" class="ds-ib crv-dockb" hidden></button>' +
       '<button type="button" class="ds-ib crv-menub" title="More" aria-label="More" aria-haspopup="menu" aria-expanded="false">' + icon('more') + '</button>' +
       '<button type="button" class="ds-ib crv-close" title="Close (Esc)" aria-label="Close">' + icon('x') + '</button>' +
-      '<button type="button" class="ds-ib crv-lock" title="Grown-ups" aria-label="Grown-ups">' + icon('lock') + '</button></div>' +
+      '<button type="button" class="ds-ib crv-lock" title="Grown-ups" aria-label="Grown-ups">' + icon('lock') + '</button></div><div class="crv-kidnote"></div>' +
       '<div class="crv-confirm" hidden><span class="crv-confirm__t">Compact Cru\'s conversation? It carries on from a summary; its notebook and memory search keep everything.</span><button type="button" class="ds-btn ds-btn--sm ds-btn--primary yes">Compact</button><button type="button" class="ds-btn ds-btn--sm ds-btn--ghost no">Cancel</button></div>' +
       '<div class="crv-field"><canvas aria-hidden="true"></canvas><div class="crv-cells" aria-hidden="true"></div>' +
       '<button type="button" class="crv-disc"><svg class="crv-rings" viewBox="0 0 104 104" aria-hidden="true"></svg><span class="crv-disc__mark">' + headMark() + '</span></button></div>' +
@@ -577,6 +577,8 @@
     // Where focus was (the mark, as a rule): it goes back there when Cru closes (D16).
     S.focusBack = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
     placeRoot(S, host, form, opts.formWhy);
+    // The parent's kid mode note (the page's: crundi-kid.js), seen in the phone form, where Cru covers the page's own card.
+    if (!kid && opts.kidNote) { try { S.noteOff = opts.kidNote(q('.crv-kidnote')); } catch (x) { /* the page's own */ } }
     // Without a page's frame (a layer, floating or phone) Cru is its own dialog.
     if (!host && !kid) { ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', 'Cru'); }
     // Its own entrance only as a layer: a page's frame has its own.
@@ -893,6 +895,7 @@
     announce('crundi-voice-close', { form: s.kid ? 'kid' : s.form });
     if (s.host) { delete s.host.dataset.screen; delete s.host.dataset.form; delete s.host.dataset.why; }
     if (s.onUsage) window.removeEventListener('crundi-usage', s.onUsage);
+    if (s.noteOff) { try { s.noteOff(); } catch (e) { /* the page's own */ } }
     if (s.onOnline) window.removeEventListener('online', s.onOnline);
     try { if (s.wake) s.wake.release(); } catch (e) { /* gone */ }
     if (s.onVis) document.removeEventListener('visibilitychange', s.onVis);
@@ -2621,10 +2624,10 @@
     '.crv.kid,.crv.kid *{cursor:url("' + KID_CURSOR + '") 5 3,auto}.crv.kid button,.crv.kid .crv-mic,.crv.kid [role=button]{cursor:url("' + KID_POINTER + '") 28 28,pointer}' +
     '.crv.kid.vid .crv-talk{display:block;position:absolute;left:50%;bottom:14px;transform:translateX(-50%);padding:14px 26px;border-radius:999px;border:0;background:#f59e0b;color:#111;font:700 20px ' + KID_FONT + ';box-shadow:0 6px 0 rgba(0,0,0,.3);z-index:3}' +
     '.crv.kid.nofs .crv-fs{display:block;margin:6px auto 0;padding:8px 16px;border-radius:999px;border:1px solid #a5b4fc;background:#fff;color:#312e81;font:700 14px ' + KID_FONT + '}' +
-    '.crv-pin{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;background:rgba(10,10,15,.94)}.crv-pin-box{display:flex;flex-direction:column;align-items:center;gap:12px;color:#e8e8f0}.crv-pin-box p{margin:0;font:400 14px/1.5 system-ui,sans-serif;color:#a8a8c0}' +
-    '.crv-pin-in{width:220px;padding:8px;border:1px solid #2a2a3d;border-radius:10px;background:#1a1a28;color:#e8e8f0;font:600 26px ui-monospace,monospace;letter-spacing:.4em;text-align:center}' +
-    '.crv-pin-k{display:grid;grid-template-columns:repeat(3,64px);gap:10px}.crv-pin-k button{height:56px;border:1px solid #2a2a3d;border-radius:12px;background:#1a1a28;color:#e8e8f0;font-size:20px}.crv-pin-e{min-height:18px;font-size:13px;color:#f87171}' +
-    '.crv-break{position:absolute;inset:0;z-index:4;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:rgba(10,10,15,.92);font:700 26px ' + KID_FONT + ';color:#fde68a}';
+    '.crv-pin{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;background:color-mix(in srgb,var(--bg0) 94%,transparent)}.crv-pin-box{display:flex;flex-direction:column;align-items:center;gap:12px;color:var(--t1)}.crv-pin-box p{margin:0;font:400 14px/1.5 var(--sans);color:var(--t2)}' +
+    '.crv-pin-in{width:220px;padding:8px;border:1px solid var(--line-2);border-radius:var(--r-ctl);background:var(--bg2);color:var(--t1);font:500 26px var(--mono);letter-spacing:.4em;text-align:center}.crv-pin-in:focus{outline:2px solid var(--accent);outline-offset:-1px}' +
+    '.crv-pin-k{display:grid;grid-template-columns:repeat(3,64px);gap:10px}.crv-pin-k button{height:56px;border:1px solid var(--line-2);border-radius:var(--r-card);background:var(--bg2);color:var(--t1);font:400 20px var(--mono)}.crv-pin-e{min-height:18px;font-size:13px;color:var(--bad)}' +
+    '.crv-break{position:absolute;inset:0;z-index:4;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:color-mix(in srgb,var(--bg0) 92%,transparent);font:700 26px ' + KID_FONT + ';color:#fde68a}';
   function kidCss() {
     if (document.getElementById('crv-kid-css')) return;
     var st = el('style'); st.id = 'crv-kid-css'; st.textContent = KID_CSS;

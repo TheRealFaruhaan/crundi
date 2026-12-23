@@ -1,5 +1,6 @@
 package mv.obitech.crundi.voice
 
+import mv.obitech.crundi.ui.theme.DsTextLook
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,7 +23,6 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import mv.obitech.crundi.ui.components.fadeEdges
 import mv.obitech.crundi.ui.components.MarkdownText
 import mv.obitech.crundi.ui.ds.DsIcon
 import mv.obitech.crundi.ui.ds.DsSpinner
@@ -55,7 +55,7 @@ internal fun CruFoldRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(DsDimens.S2),
     ) {
-        if (live) DsSpinner(Modifier.size(13.dp)) else DsIcon(if (open) "chevron-down" else "chevron-right", size = 13.dp, tint = DsColors.T3)
+        if (live) DsSpinner(Modifier.size(DsDimens.IconRow)) else DsIcon(if (open) "chevron-down" else "chevron-right", size = DsDimens.IconRow, tint = DsColors.T3)
         Text(label, style = DsType.LabelSm.copy(color = DsColors.T2))
         if (count.isNotEmpty()) Text(count, style = DsType.Meta.merge(DsType.Figures))
         trailing()
@@ -79,11 +79,11 @@ internal fun CruDetails(speak: String, detail: String, opened: Boolean, onToggle
             // words area's), so a long detail never runs under the hint or the bar.
             if (card) Box(Modifier.fillMaxWidth().background(DsColors.Bg2, DsDimens.ShapeCard).border(DsDimens.Hairline, DsColors.Line, DsDimens.ShapeCard)) {
                 Box(
-                    Modifier.fillMaxWidth().heightIn(max = DETAIL_MAX).fadeEdges(top = 0.dp, bottom = 16.dp)
-                        .verticalScroll(rememberScrollState()).padding(horizontal = DsDimens.S3, vertical = 10.dp),
-                ) { MarkdownText(detail, compact = true) }
+                    Modifier.fillMaxWidth().heightIn(max = DETAIL_MAX)
+                        .verticalScroll(rememberScrollState()).padding(horizontal = DsDimens.S3, vertical = DsDimens.S25),
+                ) { MarkdownText(detail, look = DsTextLook.CruBox) }
             }
-            else MarkdownText(detail, compact = true)
+            else MarkdownText(detail, look = DsTextLook.Cru)
         }
     }
 }

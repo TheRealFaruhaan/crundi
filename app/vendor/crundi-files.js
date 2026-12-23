@@ -81,7 +81,8 @@
   async function post(path, body) { return answer(await C.apiFetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })); }
   function said(err) { return (err && err.message) || String(err || 'Something went wrong'); }
   // Node's own words for the two refusals a disk gives, as a person would say them.
-  function plain(s, path) { s = String(s || ''); return /^(EACCES|EPERM)/.test(s) ? 'Permission denied: ' + norm(path) : /^ENOENT/.test(s) ? 'It is not there: ' + norm(path) : s; }
+  // The path is not known for a project's own folder asked for the first time.
+  function plain(s, path) { s = String(s || ''); var at = norm(path); at = at ? ': ' + at : ''; return /^(EACCES|EPERM)/.test(s) ? 'Permission denied' + at : /^ENOENT/.test(s) ? 'It is not there' + at : s; }
   function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many || one + 's'); }
 
   // ─── Paths (the server's own, absolute; either slash) ───
@@ -187,6 +188,13 @@
     if (acts && acts.length) { var a = make('div', 'fl-empty__a', n); acts.forEach(function (x) { btn(x.label, '', x.icon, a, x.run); }); }
     return n;
   }
+  // A first load that failed: the one red line with Retry, or that the server has no such route.
+  // [over]: it is over what is still there ("Could not refresh").
+  function notLoaded(what, why, again, no, over) {
+    var n = DS().notLoaded(what, no ? { missing: true } : why, again, { icon: 'folder', name: 'files', again: over });
+    n.classList.add(no ? 'fl-none' : 'fl-failed');
+    return n;
+  }
   // F11: why it is not shown, and Download.
   function blocked(d, why) {
     d.state = 'none'; d.why = why;
@@ -195,7 +203,7 @@
   }
   function broken(d, title, why) {
     d.state = 'err'; d.why = why;
-    only(d.body, empty('alert-circle', title, why, [{ label: 'Try again', icon: 'refresh', run: function () { load(d); } }]));
+    only(d.body, title ? empty('alert-circle', title, why, [{ label: 'Retry', icon: 'refresh', run: function () { load(d); } }]) : notLoaded(nameOf(d), why, function () { load(d); }));
     drawDoc(d);
   }
   function binaryWords(d) { return 'It looks like a binary file' + (d.size !== null ? ', ' + size(d.size) : '') + '.'; }
@@ -215,7 +223,7 @@
         if (seq !== d.seq) return;
         if (!a.ok) {
           if (/too large/i.test(a.error || '')) { await sizeOf(d); if (seq === d.seq) blocked(d, 'It is larger than 1 MB' + (d.size !== null ? ': ' + size(d.size) : '') + '.'); return; }
-          broken(d, a.status === 404 ? 'This file is not there' : 'This file could not be read', a.status === 404 ? norm(d.path) : a.error || '');
+          broken(d, a.status === 404 ? 'This file is not there' : '', a.status === 404 ? norm(d.path) : a.error || '');
           return;
         }
         if (typeof a.size === 'number') d.size = a.size;
@@ -228,7 +236,7 @@
       }
       var l = await post('/api/files/download-link', { project: d.project, file: d.path });
       if (seq !== d.seq) return;
-      if (!l.ok) { broken(d, /not found/i.test(l.error || '') ? 'This file is not there' : 'This file could not be read', l.error || ''); return; }
+      if (!l.ok) { broken(d, /not found/i.test(l.error || '') ? 'This file is not there' : '', l.error || ''); return; }
       var url = location.origin + l.url + '?inline=1';
       d.state = 'ok';
       d.body.textContent = '';
@@ -236,7 +244,7 @@
       else picture(d, url);
       drawDoc(d);
       askGit(d);
-    } catch (err) { if (seq === d.seq) broken(d, 'This file could not be read', said(err)); }
+    } catch (err) { if (seq === d.seq) broken(d, '', said(err)); }
   }
   // The size of a file opened by its path alone (a chat's link), for what F11 says; nothing where it is not answered.
   async function sizeOf(d) {
@@ -249,7 +257,7 @@
   var cmLook = null;
   function look() {
     if (cmLook) return cmLook;
-    var CM = window.CM, t = CM.tags;
+    var CM = window.CM;
     var theme = CM.EditorView.theme({
       '&': { color: 'var(--t1)', backgroundColor: 'transparent', height: '100%', fontSize: '12px' },
       '&.cm-focused': { outline: 'none' },
@@ -282,25 +290,7 @@
       '.cm-tooltip': { backgroundColor: 'var(--bg2)', border: '1px solid var(--line-2)', borderRadius: 'var(--r-ctl)', color: 'var(--t1)' },
       '.cm-tooltip-autocomplete ul li[aria-selected]': { backgroundColor: 'var(--bg3)', color: 'var(--t1)' },
     }, { dark: true });
-    // Code colours are the categorical palette's (0.3): the one place besides charts and the graph's lanes.
-    var hl = CM.HighlightStyle.define([
-      { tag: [t.keyword, t.modifier, t.self, t.operatorKeyword, t.null, t.bool, t.definitionKeyword, t.moduleKeyword, t.controlKeyword], color: 'var(--series-5)' },
-      { tag: [t.string, t.special(t.string), t.regexp, t.inserted, t.attributeValue], color: 'var(--series-7)' },
-      { tag: [t.number, t.atom, t.constant(t.name), t.standard(t.name), t.color, t.escape, t.changed], color: 'var(--series-2)' },
-      { tag: [t.function(t.variableName), t.function(t.propertyName), t.labelName, t.macroName], color: 'var(--series-1)' },
-      { tag: [t.typeName, t.namespace, t.annotation], color: 'var(--series-3)' },
-      { tag: [t.tagName, t.deleted, t.heading], color: 'var(--series-8)' },
-      { tag: [t.attributeName], color: 'var(--series-6)' },
-      { tag: [t.propertyName, t.definition(t.propertyName), t.variableName, t.className, t.name], color: 'var(--t1)' },
-      { tag: [t.comment, t.meta, t.processingInstruction, t.quote], color: 'var(--t3)' },
-      { tag: [t.link, t.url], color: 'var(--series-1)', textDecoration: 'underline' },
-      { tag: t.heading, fontWeight: '500' },
-      { tag: t.strong, fontWeight: '500' },
-      { tag: t.emphasis, fontStyle: 'italic' },
-      { tag: t.strikethrough, textDecoration: 'line-through' },
-      { tag: t.invalid, color: 'var(--bad)' },
-    ]);
-    cmLook = [theme, CM.syntaxHighlighting(hl)];
+    cmLook = [theme, DS().codeLook(CM)];
     return cmLook;
   }
 
@@ -670,70 +660,13 @@
 
   function picture(d, url) {
     var box = make('div', 'fl-pic', d.body), img = make('img', 'fl-pic__i', box);
-    var bar = make('div', 'fl-zoom', d.body), z = { k: 1, x: 0, y: 0 }, pts = {}, start = null;
-    img.alt = nameOf(d); img.draggable = false;
-    box.tabIndex = 0;
+    var bar = make('div', 'fl-zoom', d.body);
+    img.alt = nameOf(d);
     box.setAttribute('aria-label', nameOf(d) + '. Plus and minus zoom, 0 fits it');
-    ib('minus', 'Zoom out', bar, function () { by(1 / 1.5); });
-    var pct = btn('', 'ds-btn--ghost ds-btn--sm fl-zoom__n', '', bar, function () { if (z.k === 1) { var r = full(); if (Math.abs(r - 1) > 0.01) set(r); else set(2); } else fit(); }, 'Fit it, or its own size');
-    ib('plus', 'Zoom in', bar, function () { by(1.5); });
+    // The zoom and the moves are the design system's, the same as the media viewer's (CrundiDS.zoom).
+    window.CrundiDS.zoom(box, img, { bar: bar, pctCls: 'fl-zoom__n' });
     img.onerror = function () { if (d.state === 'ok') blocked(d, 'It is not a picture this browser can draw' + (d.size !== null ? ', ' + size(d.size) : '') + '.'); };
-    img.onload = write;
     img.src = url;
-
-    // Fitted is k 1: the picture never larger than its own size, and never larger than the box. Its own size is full().
-    function full() { return img.naturalWidth && img.offsetWidth ? img.naturalWidth / img.offsetWidth : 1; }
-    function hold() {
-      var ex = Math.max(0, (img.offsetWidth * z.k - box.clientWidth) / 2), ey = Math.max(0, (img.offsetHeight * z.k - box.clientHeight) / 2);
-      z.x = Math.max(-ex, Math.min(ex, z.x)); z.y = Math.max(-ey, Math.min(ey, z.y));
-    }
-    function write() {
-      hold();
-      img.style.transform = z.k === 1 ? '' : 'translate(' + z.x.toFixed(1) + 'px,' + z.y.toFixed(1) + 'px) scale(' + z.k.toFixed(4) + ')';
-      cls(box, 'is-zoomed', z.k > 1);
-      text(pct.querySelector('.fl-btn__t'), Math.round(z.k / full() * 100) + '%');
-    }
-    function set(k, px, py) {
-      var max = Math.max(8, full() * 8);
-      k = Math.max(1, Math.min(max, k));
-      // The point under the pointer stays where it is.
-      var r = box.getBoundingClientRect(), cx = (px === undefined ? r.left + r.width / 2 : px) - r.left - r.width / 2, cy = (py === undefined ? r.top + r.height / 2 : py) - r.top - r.height / 2;
-      z.x = cx - (cx - z.x) * (k / z.k); z.y = cy - (cy - z.y) * (k / z.k); z.k = k;
-      write();
-    }
-    function by(f, px, py) { set(z.k * f, px, py); }
-    function fit() { z.k = 1; z.x = z.y = 0; write(); }
-
-    box.addEventListener('wheel', function (e) { e.preventDefault(); by(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.002)), e.clientX, e.clientY); }, { passive: false });
-    box.addEventListener('dblclick', function (e) { if (z.k > 1) fit(); else set(Math.max(2, full()), e.clientX, e.clientY); });
-    box.addEventListener('keydown', function (e) {
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.key === '+' || e.key === '=') by(1.5); else if (e.key === '-') by(1 / 1.5); else if (e.key === '0') fit();
-      else if (z.k > 1 && /^Arrow/.test(e.key)) { z.x += e.key === 'ArrowLeft' ? 40 : e.key === 'ArrowRight' ? -40 : 0; z.y += e.key === 'ArrowUp' ? 40 : e.key === 'ArrowDown' ? -40 : 0; write(); }
-      else return;
-      e.preventDefault();
-    });
-    function two() { var k = Object.keys(pts); return k.length < 2 ? null : [pts[k[0]], pts[k[1]]]; }
-    function begin() {
-      var t = two(), k = Object.keys(pts);
-      start = t ? { d: Math.hypot(t[0].x - t[1].x, t[0].y - t[1].y) || 1, k: z.k } : k.length ? { x: pts[k[0]].x - z.x, y: pts[k[0]].y - z.y } : null;
-    }
-    box.addEventListener('pointerdown', function (e) {
-      if (e.pointerType === 'mouse' && e.button !== 0) return;
-      pts[e.pointerId] = { x: e.clientX, y: e.clientY };
-      try { box.setPointerCapture(e.pointerId); } catch (err) { /* fine */ }
-      begin();
-    });
-    box.addEventListener('pointermove', function (e) {
-      if (!pts[e.pointerId] || !start) return;
-      pts[e.pointerId] = { x: e.clientX, y: e.clientY };
-      var t = two();
-      if (t && start.d) set(start.k * Math.hypot(t[0].x - t[1].x, t[0].y - t[1].y) / start.d, (t[0].x + t[1].x) / 2, (t[0].y + t[1].y) / 2);
-      else if (z.k > 1 && start.x !== undefined) { z.x = e.clientX - start.x; z.y = e.clientY - start.y; write(); }
-    });
-    function lift(e) { if (pts[e.pointerId]) { delete pts[e.pointerId]; begin(); } }
-    box.addEventListener('pointerup', lift);
-    box.addEventListener('pointercancel', lift);
   }
 
   // ── What is said over a file, and its tools ──
@@ -1123,6 +1056,7 @@
     var two = make('div', 'fl-two', r);
     S.left = make('div', 'fl-left', two);
     S.note = make('div', 'fl-note', S.left);
+    S.old = make('div', 'fl-old', S.left);
     S.list = make('div', 'fl-list', S.left);
     S.list.addEventListener('click', onClick);
     S.list.addEventListener('dblclick', onDouble);
@@ -1189,7 +1123,7 @@
   function setProject(alias) {
     alias = alias || '';
     if (alias === S.project && S.dir && alias) { if (S.shown) refresh(); return; }
-    S.project = alias; S.dir = null; S.want = null; S.err = S.lost = ''; S.kids = {}; S.open = {}; S.seq++; S.asking = null;
+    S.project = alias; S.dir = null; S.want = null; S.err = S.lost = S.stale = ''; S.kids = {}; S.open = {}; S.seq++; S.asking = null;
     S.q = ''; S.input.value = ''; S.found = null; window.clearTimeout(S.qT); hide(S.clear, true);
     S.sel = []; S.pick = false; S.cur = ''; S.side = 'list';
     draw();
@@ -1221,7 +1155,10 @@
     if (seq !== S.seq || project !== S.project) return;
     S.list.removeAttribute('aria-busy');
     S.want = S.asking = null;
-    if (!a.ok) { S.err = plain(a.error, path) || 'It could not be read'; S.errAt = path; S.lost = path || ''; draw(); return; }
+    // The folder on show, asked again: what is there stays, and it is said over it.
+    if (!a.ok && S.dir && !S.lost && same(S.dir.path, path || S.dir.path)) { S.stale = plain(a.error, path) || 'It could not be read'; draw(); return; }
+    S.stale = '';
+    if (!a.ok) { S.err = plain(a.error, path) || 'It could not be read'; S.errAt = path; S.noRoute = missing(a); S.lost = path || ''; draw(); return; }
     var moved = !S.dir || !same(S.dir.path, a.path);
     S.err = S.lost = '';
     S.dir = { path: a.path, root: a.root, parent: shut() && same(a.path, a.root) ? null : a.parent, inside: a.inside !== false, entries: a.entries || [], crumbs: a.crumbs || [], shell: a.localShell || null };
@@ -1259,7 +1196,7 @@
     try { a = await get('/api/files/search', { project: project, q: v }); } catch (err) { a = { ok: false, error: said(err) }; }
     if (S.q.trim() !== v || project !== S.project) return;     // typed on, or cleared, meanwhile
     var was = S.found;
-    S.found = a.ok ? { q: v, entries: a.entries || [], more: !!a.truncated, ignored: !!a.gitignoreApplied } : { q: v, entries: [], err: a.error || 'It could not be searched' };
+    S.found = a.ok ? { q: v, entries: a.entries || [], more: !!a.truncated, ignored: !!a.gitignoreApplied } : { q: v, entries: [], err: a.error || 'It could not be searched', no: missing(a) };
     if (!was || was.q !== v) { S.sel = []; S.pick = false; S.list.scrollTop = 0; }
     draw();
   }
@@ -1352,15 +1289,18 @@
   function drawList(out) {
     var rows = S.rows = rowsNow(), d = S.dir, f = S.found, say = null, note = '';
     if (!S.project) say = ['no', function () { return empty('folder', 'No project is open', 'Open one to see its files.'); }];
-    else if (S.lost || (S.err && !d)) say = ['err' + S.err, function () { var at = S.errAt; return empty('alert-circle', 'This folder could not be read', S.err, [{ label: 'Try again', icon: 'refresh', run: function () { load1(at, true); } }]); }];
+    else if (S.lost || (S.err && !d)) say = ['err' + S.err, function () { var at = S.errAt; return notLoaded('the folder', S.err, function () { load1(at, true); }, S.noRoute); }];
     else if (!d) say = ['load', function () { return make('div', 'fl-load', null, 'Loading\u2026'); }];
-    else if (f && f.err) say = ['ferr' + f.err, function () { return empty('alert-circle', 'The search did not work', f.err, [{ label: 'Try again', icon: 'refresh', run: runSearch }]); }];
+    else if (f && f.err) say = ['ferr' + f.err, function () { return notLoaded('what the search found', f.err, runSearch, f.no); }];
     else if (f && !f.entries.length) say = ['none' + f.q + f.ignored, function () { return empty('search', 'Nothing here is called \u201c' + f.q + '\u201d', f.ignored ? 'Ignored files are not searched.' : ''); }];
     else if (!f && !d.entries.length) say = ['empty' + d.inside, function () { return empty('folder', 'This folder is empty', '', d.inside ? [{ label: 'New file', icon: 'plus', run: function () { create('file', d.path); } }, { label: 'Upload', icon: 'upload', run: function () { pickFiles(d.path); } }] : []); }];
     
     if (f && f.entries.length) note = f.entries.length + (f.more ? '+' : '') + (f.entries.length === 1 && !f.more ? ' match' : ' matches') + (f.ignored ? '. Ignored files are not searched.' : '');
     else if (out && !f) note = 'Outside this project. Search, New file and Upload work inside it.';
     text(S.note, note); hide(S.note, !note);
+    var old = S.dir && !S.lost ? S.stale || '' : '';
+    if (S.old.__of !== old) { S.old.__of = old; S.old.textContent = ''; if (old) S.old.appendChild(notLoaded('the folder', old, function () { refresh(true); }, false, true)); }
+    hide(S.old, !old);
     var tree = asTree();
     attr(S.list, 'role', tree ? 'tree' : 'listbox'); attr(S.list, 'aria-label', 'Files'); attr(S.list, 'aria-multiselectable', 'true');
     cls(S.list, 'fl-list--tree', tree); cls(S.list, 'is-pick', S.pick);

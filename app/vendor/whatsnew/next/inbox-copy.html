@@ -1,0 +1,33 @@
+<div class="wna a-ibc">
+  <div class="bg"></div>
+  <div class="cd">
+    <div class="hd"><b>Nightly report</b><span>07:05</span><u class="cp"><i></i><i></i></u></div>
+    <p>All 412 tests passed. The build is in the release folder.</p>
+    <p>Two packages have updates. Nothing needs you.</p>
+  </div>
+  <div class="fd"><b>Message to the team</b><p class="ps">All 412 tests passed. The build is in the release folder. Two packages have updates. Nothing needs you.</p></div>
+  <div class="tt">Copied</div>
+  <style>
+    .a-ibc{position:absolute;inset:0;font-family:system-ui,sans-serif;color:var(--text-primary);font-size:13px;line-height:1.5}
+    .a-ibc .bg{position:absolute;inset:0;background:var(--bg-primary)}
+    .a-ibc p{margin:8px 0 0;color:var(--text-secondary)}
+    .a-ibc .cd{position:absolute;left:96px;right:96px;top:54px;padding:14px 16px 16px;border:1px solid var(--border);border-radius:12px;background:var(--bg-card)}
+    .a-ibc .hd{display:flex;align-items:center;gap:10px}
+    .a-ibc b{font-weight:500}
+    .a-ibc .hd b{flex:1}
+    .a-ibc .hd span{color:var(--text-muted);font:12px var(--mono)}
+    .a-ibc .cp{position:relative;width:26px;height:26px;border-radius:6px;animation:ibP 5s both}
+    .a-ibc .cp i{position:absolute;width:9px;height:9px;border:1.5px solid var(--text-secondary);border-radius:3px;background:var(--bg-card)}
+    .a-ibc .cp i:first-child{left:6px;top:6px}
+    .a-ibc .cp i:last-child{left:9px;top:9px}
+    .a-ibc .fd{position:absolute;left:96px;right:96px;top:226px;height:88px;padding:12px 16px;box-sizing:border-box;border:1px solid var(--border);border-radius:12px;background:var(--bg-secondary)}
+    .a-ibc .fd b{color:var(--text-muted);font-weight:400;font-size:12px}
+    .a-ibc .fd p{margin-top:4px;color:var(--text-primary);animation:ibT 5s both}
+    .a-ibc .tt{position:absolute;left:50%;top:180px;transform:translateX(-50%);padding:5px 12px;border:1px solid var(--border);border-radius:8px;background:var(--bg-tertiary);opacity:0;animation:ibC 5s both}
+    @keyframes ibP{0%,24%{background:transparent}30%,38%{background:var(--accent-dim)}46%,100%{background:transparent}}
+    @keyframes ibC{0%,34%{opacity:0}40%,58%{opacity:1}66%,100%{opacity:0}}
+    @keyframes ibT{0%,62%{opacity:0}74%,100%{opacity:1}}
+    /* Plays once and stays on its last frame; with reduced motion it starts there. */
+    @media (prefers-reduced-motion:reduce){.a-ibc *{animation:none !important}}
+  </style>
+</div>

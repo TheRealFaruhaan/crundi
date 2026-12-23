@@ -187,7 +187,7 @@ const PAGE_JS = 'window.__FAC_PHONE_ORDER = ' + FAC_PHONE_ORDER.replace('functio
   }
   // The "…" rows (webapp-html.js shlRowHtml), as a sheet on the phone and a menu on a desktop.
   function rowHtml(r, sheet) {
-    if (r.sep) return '<div class="' + (sheet ? 'shl-sheet__sep' : 'ds-menu__sep') + '" role="separator"></div>';
+    if (r.sep) return '<div class="' + (sheet ? 'ds-sheet__sep' : 'ds-menu__sep') + '" role="separator"></div>';
     if (r.info) return '<div class="' + (sheet ? 'ds-sheet__info' : 'ds-menu__desc') + '">' + esc(r.info) + '</div>';
     var data = ' data-action="' + r.act + '"' + Object.keys(r.data || {}).map(function (k) { return ' data-' + k + '="' + esc(r.data[k]) + '"'; }).join('');
     if (sheet) return '<button type="button" class="ds-sheet__row shl-row' + (r.danger ? ' ds-sheet__row--danger' : '') + (r.radio ? ' is-on' : '') + '"' + (r.radio !== undefined ? ' aria-current="' + !!r.radio + '"' : '') + data + '>' + ic(r.icon) + '<span class="shl-row__t"><span class="shl-row__title">' + esc(r.title) + '</span></span>' + (r.radio ? '<span class="ds-sheet__value">' + ic('check') + '</span>' : '') + '</button>';

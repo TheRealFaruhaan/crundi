@@ -621,6 +621,19 @@ export const CAPABILITIES = Object.freeze([
   // frame may post { t: 'meta', text } (crundi.meta). An older server sends no
   // meta, and the header shows the title alone, as before.
   'widget-meta',
+  // Phase 7c: GET /api/maintenance also lists a task this machine has but
+  // cannot run, available: false with reason (why, in words). An older server
+  // leaves such a task out.
+  'maintenance-reason',
+  // Phase 7c: a service in the state push and in GET /api/services carries
+  // createdByName, the name of the collaborator who registered it ('' for the
+  // owner's own, and never sent to a collaborator). An older server says only
+  // byCollaborator, and the clients then say "a collaborator".
+  'service-created-by',
+  // Phase 7c: GET /api/whatsnew carries palette, the colours (token name to
+  // value) a step's art may use, so a client that draws the art itself does
+  // not keep its own copy. An older server has none and the client's own are used.
+  'whatsnew-palette',
   // (widgets-native comes after widget-meta: NATIVE_CAPABILITY below, named only while native widgets are on.)
 ]);
 
@@ -779,7 +792,7 @@ export function isUnpairedSignIn(req, path) {
 export const PAIR_REQUIRED = {
   ok: false,
   code: 'pair_required',
-  error: 'The Crundi app signs in by pairing. On another device, open Settings, then Connect a phone, and scan the picture with this app.',
+  error: 'The Crundi app signs in by pairing. On another device, open Settings, then Phone app, press Connect, and scan the picture with this app.',
 };
 
 /** The body of a refusal, the same on HTTP and in the handshake. */

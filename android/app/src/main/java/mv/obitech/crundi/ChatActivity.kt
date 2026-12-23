@@ -17,7 +17,7 @@ import mv.obitech.crundi.ui.chats.BubbleChat
 import mv.obitech.crundi.ui.shell.Host
 import mv.obitech.crundi.ui.shell.LocalAppServices
 import mv.obitech.crundi.ui.shell.LocalHost
-import mv.obitech.crundi.ui.theme.CrundiColors
+import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.theme.CrundiTheme
 
 /**
@@ -64,7 +64,7 @@ class ChatActivity : androidx.fragment.app.FragmentActivity() {
         setContent {
             CrundiTheme {
                 CompositionLocalProvider(LocalAppServices provides services, LocalHost provides host, LocalPinKeeper provides pinKeeper) {
-                    Box(Modifier.fillMaxSize().background(CrundiColors.BgPrimary).safeDrawingPadding()) {
+                    Box(Modifier.fillMaxSize().background(DsColors.Bg0).safeDrawingPadding()) {
                         // The chat, and Claude asking for a secret from it (ui.chats.BubbleChat).
                         BubbleChat(startChat, shownChat)
                         mv.obitech.crundi.ui.shell.KeyboardBackCloses()

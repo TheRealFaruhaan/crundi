@@ -1,5 +1,16 @@
 package mv.obitech.crundi.ui.chats
 
+import androidx.compose.ui.platform.LocalConfiguration
+import mv.obitech.crundi.ui.ds.DsButton
+import mv.obitech.crundi.ui.ds.DsButtonVariant
+import mv.obitech.crundi.ui.ds.DsCheckbox
+import mv.obitech.crundi.ui.ds.DsDialog
+import mv.obitech.crundi.ui.ds.DsFoot
+import mv.obitech.crundi.ui.ds.DsTag
+import mv.obitech.crundi.ui.theme.DsChatLog
+import mv.obitech.crundi.ui.theme.DsColors
+import mv.obitech.crundi.ui.theme.DsDimens
+import mv.obitech.crundi.ui.theme.DsType
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,9 +27,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,15 +40,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -56,14 +61,8 @@ import mv.obitech.crundi.api.model.PullPreview
 import mv.obitech.crundi.api.model.PullResult
 import mv.obitech.crundi.api.model.PullRow
 import mv.obitech.crundi.api.str
-import mv.obitech.crundi.ui.components.ButtonKind
-import mv.obitech.crundi.ui.components.CrundiButton
-import mv.obitech.crundi.ui.components.DialogCard
-import mv.obitech.crundi.ui.components.errorText
+import mv.obitech.crundi.api.errorText
 import mv.obitech.crundi.ui.icons.CrundiIcon
-import mv.obitech.crundi.ui.theme.CrundiColors
-import mv.obitech.crundi.ui.theme.CrundiType
-import mv.obitech.crundi.ui.theme.Dimens
 
 /**
  * "Bring changes back" from a chat (or a terminal) on a PC, as the web's
@@ -392,79 +391,79 @@ class PcPullActions(
     val onClose: () -> Unit = {},
 )
 
-/** The sheet's body. Stateless, for tests and screenshots. */
+/** "Bring changes back", over the page: a dialog, a sheet on the phone. */
 @Composable
-fun PcPullCard(ui: PcPullUi, a: PcPullActions, modifier: Modifier = Modifier) {
-    DialogCard(PcPulls.title(ui.pc), modifier, confirm = null, dismiss = null) {
+fun PcPullDialog(ui: PcPullUi, a: PcPullActions) = DsDialog(a.onClose, PcPulls.title(ui.pc), closeButton = false) { PcPullBody(ui, a) }
+
+/** What is in it. Stateless (also what pictures draw). */
+@Composable
+fun PcPullBody(ui: PcPullUi, a: PcPullActions) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = DsDimens.S2), verticalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
         when (val s = ui.screen) {
             PullScreen.Asking -> {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Spinner(12.dp)
-                    Text("Asking ${ui.pc.ifEmpty { "the PC" }} what would come back…", style = CrundiType.Body)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
+                    Spinner(DsDimens.IconRow)
+                    Text("Asking ${ui.pc.ifEmpty { "the PC" }} what would come back…", style = DsType.Body)
                 }
-                Buttons { CrundiButton("Close", a.onClose) }
+                DsFoot { size -> DsButton("Close", a.onClose, size) }
             }
             is PullScreen.Preview -> PreviewBody(ui, s, a)
             is PullScreen.OldWorker -> {
-                Text(s.reason, style = CrundiType.Body)
-                PcPulls.whereText(s.destination).takeIf { it.isNotEmpty() }?.let { Text(it, style = CrundiType.Small) }
-                Buttons {
-                    CrundiButton("Cancel", a.onClose)
-                    CrundiButton("Bring everything back", a.onBringAll, kind = ButtonKind.Primary)
+                Text(s.reason, style = DsType.Body)
+                PcPulls.whereText(s.destination).takeIf { it.isNotEmpty() }?.let { Text(it, style = DsType.Desc) }
+                DsFoot { size ->
+                    DsButton("Cancel", a.onClose, size)
+                    DsButton("Bring everything back", a.onBringAll, size, variant = DsButtonVariant.Primary)
                 }
             }
             PullScreen.Nothing -> {
-                Text("Nothing to bring back.", style = CrundiType.Body)
-                Text("${ui.pc.ifEmpty { "The PC" }} has no changes for this chat that are not here already.", style = CrundiType.Small)
-                Buttons { CrundiButton("Close", a.onClose, kind = ButtonKind.Primary) }
+                Text("Nothing to bring back.", style = DsType.Body)
+                Text("${ui.pc.ifEmpty { "The PC" }} has no changes for this chat that are not here already.", style = DsType.Desc)
+                DsFoot { size -> DsButton("Close", a.onClose, size, variant = DsButtonVariant.Primary) }
             }
             is PullScreen.Going -> {
-                Text(PcPulls.progressLine(s), style = CrundiType.Body)
-                PullBar(PcPulls.fraction(s))
-                Text(PcPulls.progressNote(s, ui.pc, ui.waiting), style = CrundiType.Small)
-                Buttons {
-                    CrundiButton("Hide", a.onClose)
+                // A pull of unknown size: the shared spinner beside its line, no sliding bar; a known size: the meter.
+                val fraction = PcPulls.fraction(s)
+                if (fraction == null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
+                    Spinner(DsDimens.IconRow)
+                    Text(PcPulls.progressLine(s), style = DsType.Body)
+                } else {
+                    Text(PcPulls.progressLine(s), style = DsType.Body)
+                    PullBar(fraction)
+                }
+                Text(PcPulls.progressNote(s, ui.pc, ui.waiting), style = DsType.Desc)
+                DsFoot { size ->
+                    DsButton("Hide", a.onClose, size)
                     // Once it has all arrived it is put in place, and that is seen through.
-                    if (!s.pull.applying) CrundiButton(if (s.cancelling) "Cancelling…" else "Cancel", a.onCancel, kind = ButtonKind.Danger, enabled = PcPulls.canCancel(s))
+                    if (!s.pull.applying) DsButton(if (s.cancelling) "Cancelling…" else "Cancel", a.onCancel, size, variant = DsButtonVariant.Danger, enabled = PcPulls.canCancel(s))
                 }
             }
             is PullScreen.Done -> DoneBody(s.result, a)
             is PullScreen.Cancelled -> {
-                Text("Cancelled.", style = CrundiType.Body)
-                Text(s.text, style = CrundiType.Small)
-                Buttons { CrundiButton("Close", a.onClose, kind = ButtonKind.Primary) }
+                Text("Cancelled.", style = DsType.Body)
+                Text(s.text, style = DsType.Desc)
+                DsFoot { size -> DsButton("Close", a.onClose, size, variant = DsButtonVariant.Primary) }
             }
             is PullScreen.Failed -> {
-                Text(s.text, style = CrundiType.Body.copy(color = CrundiColors.Red))
-                Buttons {
-                    if (s.again) CrundiButton("Try again", a.onAgain)
-                    CrundiButton("Close", a.onClose, kind = ButtonKind.Primary)
+                Text(s.text, style = DsType.Body.copy(color = DsColors.Bad))
+                DsFoot { size ->
+                    if (s.again) DsButton("Try again", a.onAgain, size)
+                    DsButton("Close", a.onClose, size, variant = DsButtonVariant.Primary)
                 }
             }
         }
     }
 }
 
-/** The buttons, on the right; they wrap under each other rather than run off a narrow screen. */
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun Buttons(content: @Composable () -> Unit) {
-    androidx.compose.foundation.layout.FlowRow(
-        Modifier.fillMaxWidth().padding(top = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) { content() }
-}
-
-@Composable
-private fun androidx.compose.foundation.layout.ColumnScope.PreviewBody(ui: PcPullUi, s: PullScreen.Preview, a: PcPullActions) {
+private fun PreviewBody(ui: PcPullUi, s: PullScreen.Preview, a: PcPullActions) {
     val pv = s.preview
     val pc = ui.pc.ifEmpty { "the PC" }
-    Text(listOf(PcPulls.whereText(pv.destination), "What you untick stays on $pc.").filter { it.isNotEmpty() }.joinToString(" "), style = CrundiType.Small)
-    // The list scrolls in whatever room is left, so the totals and the buttons
-    // are always on screen, however long it is and however short the window.
+    Text(listOf(PcPulls.whereText(pv.destination), "What you untick stays on $pc.").filter { it.isNotEmpty() }.joinToString(" "), style = DsType.Desc)
+    // The list scrolls in a share of the window, so the totals and the buttons are on screen, however long it is.
     LazyColumn(
-        Modifier.weight(1f, fill = false).heightIn(max = 420.dp).fillMaxWidth()
-            .background(CrundiColors.BgPrimary, Dimens.ShapeSm).border(Dimens.Hairline, CrundiColors.Border, Dimens.ShapeSm),
+        Modifier.heightIn(max = minOf(PullListMaxH, LocalConfiguration.current.screenHeightDp.dp * PULL_LIST_SHARE)).fillMaxWidth()
+            .background(DsColors.Bg1, DsDimens.ShapeCtl).border(DsDimens.Hairline, DsColors.Line, DsDimens.ShapeCtl),
     ) {
         pv.commits?.takeIf { it.count > 0 }?.let { c ->
             item(key = "\u0000commits") { FixedRow("git-branch", PcPulls.commits(c), "Commits come whole.", c.bytes?.let { PcPulls.size(it) }.orEmpty()) }
@@ -475,19 +474,19 @@ private fun androidx.compose.foundation.layout.ColumnScope.PreviewBody(ui: PcPul
         }
     }
     val t = PcPulls.totals(s)
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Bring back", style = CrundiType.Small.copy(color = CrundiColors.TextPrimary))
-            Text(t.bring, style = CrundiType.Small.copy(color = CrundiColors.TextPrimary, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End), modifier = Modifier.weight(1f))
+    Column(verticalArrangement = Arrangement.spacedBy(DsDimens.S05)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(DsDimens.S3)) {
+            Text("Bring back", style = DsType.Label)
+            Text(t.bring, style = DsType.Label.merge(DsType.Figures).copy(textAlign = TextAlign.End), modifier = Modifier.weight(1f))
         }
-        if (t.stayFiles > 0) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Stays on $pc", style = CrundiType.Small)
-            Text(t.stay, style = CrundiType.Small.copy(textAlign = TextAlign.End), modifier = Modifier.weight(1f))
+        if (t.stayFiles > 0) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(DsDimens.S3)) {
+            Text("Stays on $pc", style = DsType.Desc)
+            Text(t.stay, style = DsType.Desc.merge(DsType.Figures).copy(textAlign = TextAlign.End), modifier = Modifier.weight(1f))
         }
     }
-    Buttons {
-        CrundiButton("Cancel", a.onClose)
-        CrundiButton("Bring back", a.onBring, kind = ButtonKind.Primary, enabled = t.any)
+    DsFoot { size ->
+        DsButton("Cancel", a.onClose, size)
+        DsButton("Bring back", a.onBring, size, variant = DsButtonVariant.Primary, enabled = t.any)
     }
 }
 
@@ -497,75 +496,67 @@ private fun breakable(path: String): String = path.replace("/", "/\u200B")
 @Composable
 private fun PullRowLine(r: PullRow, ticked: Boolean, pc: String, onTick: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClickLabel = if (ticked) "Leave on the PC" else "Bring back") { onTick(!ticked) }.padding(end = 10.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+        Modifier.fillMaxWidth().clickable(onClickLabel = if (ticked) "Leave on the PC" else "Bring back") { onTick(!ticked) }.padding(start = DsDimens.S3, end = DsDimens.S3),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2),
     ) {
-        Checkbox(ticked, onTick, colors = CheckboxDefaults.colors(checkedColor = CrundiColors.Accent, uncheckedColor = CrundiColors.Border, checkmarkColor = Color.White))
-        CrundiIcon(if (r.cache) "archive" else if (r.dir) "folder" else "file", size = 14.dp, tint = CrundiColors.TextMuted)
-        Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+        DsCheckbox(ticked, onTick)
+        CrundiIcon(if (r.cache) "archive" else if (r.dir) "folder" else "file", size = DsDimens.IconRow, tint = DsColors.T3)
+        Column(Modifier.weight(1f).padding(vertical = DsDimens.S2)) {
             Text(
                 breakable(r.path),
-                style = CrundiType.Code.copy(fontSize = 12.sp, lineHeight = 16.sp, color = if (r.removed) CrundiColors.TextSecondary else CrundiColors.TextPrimary, textDecoration = if (r.removed) TextDecoration.LineThrough else null),
+                style = DsChatLog.CodeText.copy(color = if (r.removed) DsColors.T2 else DsColors.T1, textDecoration = if (r.removed) TextDecoration.LineThrough else null),
             )
             // The marks sit under the name, not beside it: on a narrow phone the name keeps the row's width.
             val note = PcPulls.rowNote(r, pc)
-            if (r.cache || r.large || note.isNotEmpty()) Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (r.cache) Mark("cache", CrundiColors.Sky)
-                if (r.large) Mark("large", CrundiColors.Yellow)
-                if (note.isNotEmpty()) Text(note, style = CrundiType.Small.copy(fontSize = 11.sp, lineHeight = 14.sp, color = CrundiColors.TextMuted))
+            if (r.cache || r.large || note.isNotEmpty()) Row(Modifier.padding(top = DsDimens.S05), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
+                if (r.cache) DsTag("cache")
+                if (r.large) DsTag("large", color = DsColors.Warn)
+                if (note.isNotEmpty()) Text(note, style = DsType.Meta)
             }
         }
-        Text(if (r.removed) "" else PcPulls.size(r.size), style = CrundiType.Small.copy(fontSize = 12.sp, textAlign = TextAlign.End), maxLines = 1, modifier = Modifier.widthIn(min = 52.dp))
+        Text(if (r.removed) "" else PcPulls.size(r.size), style = DsType.Meta.merge(DsType.Figures).copy(color = DsColors.T2, textAlign = TextAlign.End), maxLines = 1, modifier = Modifier.widthIn(min = SizeMinW))
     }
-    Box(Modifier.fillMaxWidth().height(Dimens.Hairline).background(CrundiColors.BorderSubtle))
+    Box(Modifier.fillMaxWidth().height(DsDimens.Hairline).background(DsColors.Line))
 }
 
 /** A line that always comes (the commits, what did not fit the list): no tick box. */
 @Composable
 private fun FixedRow(icon: String, text: String, note: String, size: String) {
-    Row(Modifier.fillMaxWidth().padding(start = 48.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        CrundiIcon(icon, size = 14.dp, tint = CrundiColors.TextMuted)
-        Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
-            Text(text, style = CrundiType.Code.copy(fontSize = 12.sp, lineHeight = 16.sp))
-            Text(note, style = CrundiType.Small.copy(fontSize = 11.sp, lineHeight = 14.sp, color = CrundiColors.TextMuted))
+    // Its icon under the ticked rows' icons (the box's 16 and the gap after it).
+    Row(Modifier.fillMaxWidth().padding(start = DsDimens.S3 + DsDimens.S4 + DsDimens.S2, end = DsDimens.S3), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
+        CrundiIcon(icon, size = DsDimens.IconRow, tint = DsColors.T3)
+        Column(Modifier.weight(1f).padding(vertical = DsDimens.S2)) {
+            Text(text, style = DsChatLog.CodeText)
+            Text(note, style = DsType.Meta)
         }
-        Text(size, style = CrundiType.Small.copy(fontSize = 12.sp, textAlign = TextAlign.End), maxLines = 1, modifier = Modifier.widthIn(min = 52.dp))
+        Text(size, style = DsType.Meta.merge(DsType.Figures).copy(color = DsColors.T2, textAlign = TextAlign.End), maxLines = 1, modifier = Modifier.widthIn(min = SizeMinW))
     }
-    Box(Modifier.fillMaxWidth().height(Dimens.Hairline).background(CrundiColors.BorderSubtle))
+    Box(Modifier.fillMaxWidth().height(DsDimens.Hairline).background(DsColors.Line))
 }
 
 @Composable
-private fun Mark(text: String, color: Color) {
-    val pill = RoundedCornerShape(99.dp)
-    Text(text, style = CrundiType.Small.copy(fontSize = 10.sp, lineHeight = 13.sp, fontWeight = FontWeight.Bold, color = color), maxLines = 1, modifier = Modifier.border(Dimens.Hairline, color, pill).padding(horizontal = 6.dp, vertical = 1.dp))
-}
-
-@Composable
-private fun PullBar(fraction: Float?) {
-    val m = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(99.dp))
-    // Still in inspection mode (screenshot tests): a moving bar never lets Robolectric go idle.
-    if (fraction != null) LinearProgressIndicator(progress = { fraction }, color = CrundiColors.Accent, trackColor = CrundiColors.BgTertiary, modifier = m)
-    else if (LocalInspectionMode.current) LinearProgressIndicator(progress = { 0.08f }, color = CrundiColors.Accent, trackColor = CrundiColors.BgTertiary, modifier = m)
-    else LinearProgressIndicator(color = CrundiColors.Accent, trackColor = CrundiColors.BgTertiary, modifier = m)
+private fun PullBar(fraction: Float) {
+    // The meters' track (4, --bg3) and fill (--t2); it moves only when the PC says more has come.
+    LinearProgressIndicator(progress = { fraction }, color = DsColors.T2, trackColor = DsColors.MeterTrack, modifier = Modifier.fillMaxWidth().height(DsDimens.S1).clip(DsDimens.ShapeKbd), drawStopIndicator = {}, gapSize = 0.dp)
 }
 
 @Composable
 private fun DoneBody(r: PullResult, a: PcPullActions) {
-    Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Box(Modifier.size(26.dp).background(CrundiColors.GreenDim, CircleShape), contentAlignment = Alignment.Center) { CrundiIcon("check", size = 15.dp, tint = CrundiColors.Green) }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(r.text.ifEmpty { "The changes are back." }, style = CrundiType.Body)
-            if (r.leftText.isNotEmpty()) Text(r.leftText, style = CrundiType.Small)
+    Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(DsDimens.S3)) {
+        Box(Modifier.size(DsDimens.HSm).background(DsColors.OkDim, CircleShape), contentAlignment = Alignment.Center) { CrundiIcon("check", size = DsDimens.IconBtn, tint = DsColors.Ok) }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(DsDimens.S1)) {
+            Text(r.text.ifEmpty { "The changes are back." }, style = DsType.Body)
+            if (r.leftText.isNotEmpty()) Text(r.leftText, style = DsType.Desc)
         }
     }
     val dest = r.destination?.takeIf { it.path.isNotEmpty() && !(r.nothing && !it.isBranch) }
     // Where this window cannot open the place itself, the path is here to copy.
-    if (dest != null && a.onOpen == null) Text(breakable(dest.path), style = CrundiType.Code.copy(fontSize = 12.sp, lineHeight = 16.sp, color = CrundiColors.TextSecondary))
-    Buttons {
-        CrundiButton("Close", a.onClose)
+    if (dest != null && a.onOpen == null) Text(breakable(dest.path), style = DsChatLog.CodeText.copy(color = DsColors.T2))
+    DsFoot { size ->
+        DsButton("Close", a.onClose, size)
         if (dest != null) {
-            if (a.onOpen != null) CrundiButton("Open the folder", { a.onOpen.invoke(dest) }, kind = ButtonKind.Primary, icon = "folder")
-            else CrundiButton("Copy the path", { a.onCopy(dest.path) }, kind = ButtonKind.Primary, icon = "copy")
+            if (a.onOpen != null) DsButton("Open the folder", { a.onOpen.invoke(dest) }, size, variant = DsButtonVariant.Primary, icon = "folder")
+            else DsButton("Copy the path", { a.onCopy(dest.path) }, size, variant = DsButtonVariant.Primary, icon = "copy")
         }
     }
 }
@@ -647,7 +638,7 @@ fun PcPullRoute(api: CrundiClient, chatId: String, pcName: String, onOpen: ((Pul
             }
         }
     }
-    PcPullCard(ui, PcPullActions(
+    PcPullDialog(ui, PcPullActions(
         onTick = { path, on -> ui = PcPulls.tick(ui, path, on) },
         onBring = { start(all = false) },
         onBringAll = { start(all = true) },
@@ -717,3 +708,10 @@ fun PcPullFollow(api: CrundiClient, chatId: String, on: Boolean, pulling: Boolea
         onPauseOrDispose {}
     }
 }
+
+// ─── Its own sizes ───
+
+private val PullListMaxH = 420.dp
+private const val PULL_LIST_SHARE = 0.4f
+/** A file's size, so the sizes stand under each other. */
+private val SizeMinW = 52.dp

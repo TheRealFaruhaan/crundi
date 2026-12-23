@@ -1,5 +1,8 @@
 package mv.obitech.crundi.ui.chats
 
+import mv.obitech.crundi.ui.ds.DsFoot
+import mv.obitech.crundi.ui.ds.dsPhone
+import mv.obitech.crundi.ui.theme.DsTextLook
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -218,7 +221,7 @@ fun RecapCard(recap: ChatRecap, onDismiss: () -> Unit, modifier: Modifier = Modi
             .padding(start = DsChatLog.CardPad, top = DsChatLog.CardPad, bottom = DsChatLog.CardPad, end = DsDimens.S1),
         verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2),
     ) {
-        DsIcon("clock", Modifier.padding(top = 3.dp), size = DsDimens.IconRow, tint = DsColors.T3)
+        DsIcon("clock", Modifier.padding(top = DsDimens.IconTop), size = DsDimens.IconRow, tint = DsColors.T3)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(DsDimens.S05)) {
             Text(recap.caption, style = DsType.Meta)
             // A recap is a sentence or two; a long one scrolls rather than pushing the box off screen.
@@ -268,7 +271,7 @@ fun AsideSheet(s: ChatSheet.Aside, actions: ChatActions, onDismiss: () -> Unit) 
                         .pointerInput(Unit) { detectTapGestures { } },
                 ) {
                     // No grab on the floating card (the compact page hides .ds-sheet__grab wider than a phone).
-                    DsSheetSurface(title = ASIDE_TITLE, grab = !wide) { AsideBody(s, actions, onDismiss) }
+                    DsSheetSurface(title = ASIDE_TITLE, grab = !wide, dialog = true) { AsideBody(s, actions, onDismiss) }
                 }
             }
         }
@@ -289,9 +292,9 @@ private fun ColumnScope.AsideBody(s: ChatSheet.Aside, actions: ChatActions, onDi
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
             keyboardActions = KeyboardActions(onSend = { if (s.question.isNotBlank()) actions.askAside(s.question) }),
         )
-        Row(Modifier.fillMaxWidth().padding(start = DsDimens.S3, top = DsDimens.S3, end = DsDimens.S3), horizontalArrangement = Arrangement.spacedBy(DsDimens.S2, Alignment.End)) {
-            DsButton("Close", onDismiss, variant = DsButtonVariant.Ghost)
-            DsButton("Ask", { actions.askAside(s.question) }, variant = DsButtonVariant.Primary, enabled = s.question.isNotBlank())
+        DsFoot(modifier = Modifier.padding(start = DsDimens.S3, top = DsDimens.S2, end = DsDimens.S3)) { tall ->
+            DsButton("Close", onDismiss, tall, variant = DsButtonVariant.Ghost)
+            DsButton("Ask", { actions.askAside(s.question) }, tall, variant = DsButtonVariant.Primary, enabled = s.question.isNotBlank())
         }
         return
     }
@@ -314,13 +317,13 @@ private fun ColumnScope.AsideBody(s: ChatSheet.Aside, actions: ChatActions, onDi
         }
         else -> SelectionContainer {
             Column(pad.padding(top = DsDimens.S2).heightIn(max = (LocalConfiguration.current.screenHeightDp * ASIDE_ANSWER_SHARE).dp).verticalScroll(rememberScrollState())) {
-                MarkdownText(s.answer, compact = true)
+                MarkdownText(s.answer, look = DsTextLook.chat(dsPhone()))
             }
         }
     }
-    Row(Modifier.fillMaxWidth().padding(start = DsDimens.S3, top = DsDimens.S3, end = DsDimens.S3), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
-        Text(ChatAside.NOT_ADDED, style = DsType.Meta, modifier = Modifier.weight(1f))
-        if (s.error != null || s.answer != null) DsButton("Ask another", { actions.sheet(ChatSheet.Aside(question = if (s.error != null) s.question else "")) }, variant = DsButtonVariant.Ghost)
-        DsButton("Close", onDismiss)
+    Text(ChatAside.NOT_ADDED, style = DsType.Meta, modifier = pad.padding(top = DsDimens.S3))
+    DsFoot(modifier = Modifier.padding(start = DsDimens.S3, top = DsDimens.S2, end = DsDimens.S3)) { tall ->
+        if (s.error != null || s.answer != null) DsButton("Ask another", { actions.sheet(ChatSheet.Aside(question = if (s.error != null) s.question else "")) }, tall, variant = DsButtonVariant.Ghost)
+        DsButton("Close", onDismiss, tall)
     }
 }

@@ -243,6 +243,7 @@ ok(!/wg-chip-toggle|term-head-btn term-close/.test(read('app/vendor/crundi-widge
 ok(/metaKey/.test(src.slice(src.indexOf('const shlMac'), src.indexOf('const shlMac') + 200)), 'on a Mac only Cmd K opens the jump list (F195)');
 ok(cssRule(shell, '.xterm-viewport', 'var(--bg0)') && /getPropertyValue\('--bg0'\)/.test(src) && !/background: '#0e0f11'/.test(src), 'a terminal\'s output is on --bg0, read from the token, to its full height (F170, F241)');
 ok(!/208,\s*115,\s*108|245,\s*158,\s*11|#f59e0b,var\(--bad\)/.test(fnBody('renderUsageChart') + fnBody('ucOverColor') + (src.match(/const UC_PAL = \{[\s\S]*?\n {4}\};/) || [''])[0]), 'the chart\'s over-pace colours come from the design system, not copied (F241)');
+ok(has(fnBody('openUsageModal'), 'ucDrawIn = true') && has(fnBody('renderUsageChart'), "ucDrawIn ? ' class=\"ds-draw\"' : ''", 'ucDrawIn = false') && !/@keyframes uc/.test(src), 'the chart\'s lines draw in when it opens or its range changes, once, never on a refresh (phase 7c, O5)');
 ok(!/class="(?:[^"]*\s)?lh-(font|rename)\b/.test(page) && !src.includes("'ds-field lh-rename'"), 'the live header\'s classes carry the shl- prefix (F200)');
 ok(src.includes('Checking what this server supports'), 'Icon… waits, unavailable, while the server\'s list is not known (F182)');
 ok(has(fnBody('shlTopFit'), 'shlTopSet', 'scrollWidth', 'takeRecords') && !/setInterval|setTimeout/.test(fnBody('shlTopFit')) && cssRule(shell, '.shl-top--f2', 'display: none') && cssRule(shell, '.shl-top--f4 .ds-conn__t', 'display: none') && cssRule(shell, '.shl-top--f5 .shl-tg', 'display: none') && /\b5\b/.test(fnBody('shlTopFit')) && cssRule(shell, '.shl-where', 'min-width: 152px') && /shlTopLevel >= 3/.test(fnBody('drawMeters')) && /shlTopLevel >= 1/.test(fnBody('shlChipsFit')),
@@ -254,7 +255,7 @@ ok(!/shlCaps\.ready\(\)\.then/.test(fnBody('shlProjectMenu') + fnBody('shlSwitch
 ok(has(fnBody('shlFitCut'), 'scrollWidth', 'room') && cssRule(shell, '.shl-title__cut', 'max-width'), 'a cut title ends its name in an ellipsis with the "?" right after it (F285)');
 ok(!src.includes("desc: 'Its files stay where they are.'") && src.includes("desc: 'Its files stay where they are'"), 'the Remove confirm\'s one-line description has no full stop (F292)');
 ok(!/'Answered from this chat without adding to it'/.test(src) && src.includes("'shl-ask__why ds-t-desc'"), 'Ask on the side is one row with no subtitle, its explanation in --t2 (ds-t-desc) (F280)');
-ok(has(fnBody('renderUsageChart'), 'setHours(0, 0, 0, 0)', 'Math.ceil(48 / dayPx)', '% step === 0') && src.includes('No usage recorded in this range yet. The chart fills in as samples come in.'), 'the chart\'s days fall on local midnights, and the empty chart says so plainly (F283, F284)');
+ok(has(fnBody('renderUsageChart'), 'setHours(0, 0, 0, 0)', 'Math.ceil(48 / dayPx)', '% step === 0') && src.includes("title: 'No usage recorded in this range yet', body: 'The chart fills in as samples come in.'"), 'the chart\'s days fall on local midnights, and the empty chart says so plainly (F283, F284)');
 ok(!/blur\(/.test(src.slice(src.indexOf('/* Parked pane (phase 4'), src.indexOf('/* A divider next to a pinned pane'))) && src.includes('<div class="pk-view ds-pk-log">') && /\.ds-pk-host:not\(\.is-peek\) > \.ds-pk-log \{[^}]*opacity: \.45;/.test(read('src/design-system/ds.css')),
   'a parked panel\'s transcript is at 45% with a fade (ds-pk-log), never blurred (F287, phase 4)');
 ok(cssRule(shell, '.shl-icon__path', 'var(--t2)'), 'the found picture\'s path is mono in --t2 (F286)');
@@ -267,12 +268,18 @@ ok(/\b6\b/.test(fnBody('shlTopFit')) && cssRule(shell, ':not(.shl-top--f6) .ds-m
 
 ok(src.includes("'Not added to the conversation'") && src.includes("this can take a few seconds'") && !src.includes("Not added to the conversation.'") && read('app/vendor/crundi-chat-page.js').includes("'Not added to the conversation'"), 'Ask on the side\'s one-line notes have no full stop, on both pages (F332)');
 ok(!/\.uc-api/.test(src) && src.includes('class="shl-spend"') && cssRule(shell, '.shl-spend', 'var(--line-2)') && cssRule(shell, '.shl-spend__amt', 'var(--mono)') && src.includes('shl-spend__meta ds-t-meta'), 'the voice spend blocks are built from tokens, as Android\'s (F333)');
-ok(has(fnBody('renderUsageChart'), 'getHours()', "padStart(2, '0')") && !/toLocaleTimeString\(\[\], \{ hour: '2-digit', minute: '2-digit' \}\)/.test(fnBody('renderUsageChart')) && fnBody('bindUsageHover').includes('hour12: false'), 'the chart\'s times are 24-hour, HH:mm (F335)');
+ok(has(fnBody('renderUsageChart'), 'getHours()', "padStart(2, '0')") && !/toLocaleTimeString\(\[\], \{ hour: '2-digit', minute: '2-digit' \}\)/.test(fnBody('renderUsageChart')) && fnBody('bindUsageHover').includes('CrundiDS.dateText(t, { today: span > MS_DAY') && fnBody('renderUsageChart').includes('CrundiDS.dateText(dt, { clock: false'), 'the chart\'s times are 24-hour, HH:mm, its days the day first (F335, ruling 29)');
 ok(has(fnBody('shlIconNotSupported'), "r.status === 405", "'Not found'"), 'a 404 is not supported only from the router; this server\'s own error is said (F318)');
 
 ok(src.includes('id="uc-api-warn"') && src.includes('id="uc-dg-warn"') && src.includes("'Limit reached: voice stops until it restarts'") && src.includes('recogniser take over') && !src.includes('limit reached: the phone voice') && cssRule(shell, '.shl-spend__warn', 'var(--bad)') && !cssRule(shell, '.shl-spend__warn', '6px'),
   'past a limit, each spend block has its own warning line in --bad, in Android\'s words (F337)');
-ok(has(fnBody('spendDay'), "'Jan'", "'Dec'") && !/toLocaleDateString\(undefined, \{ day: 'numeric', month: 'short'/.test(src) && fnBody('loadAccountUsage').includes('spendDay(a.since)'), 'spend dates are MMM d, as Android, in every browser (F339)');
+{
+  // The page is one template literal: a pattern's \\d with one backslash reaches the browser as a plain d and never matches.
+  const script = src.slice(src.indexOf('<body'));
+  const lost = [...script.matchAll(/(?<!\\)\\[dswDSWB.()[\]*+?^$|]/g)].map((m) => src.slice(0, src.indexOf('<body') + m.index).split('\n').length);
+  ok(lost.length === 0, 'no pattern in the page loses its backslash on the way to the browser' + (lost.length ? ': lines ' + lost.join(', ') : ''));
+}
+ok(fnBody('spendDay').includes('CrundiDS.dateText(') && !/toLocaleDateString\(|toLocaleString\(\)/.test(fnBody('spendDay') + fnBody('renderCollabBar') + fnBody('kanWhen') + fnBody('kanAgo') + fnBody('renderUsageChart') + fnBody('bindUsageHover')) && fnBody('loadAccountUsage').includes('spendDay(a.since)'), 'spend dates, the chart\'s and the board\'s are the shared ones, day first (F339, ruling 29)');
 ok(!/Voice assistant\.'/.test(src), 'the account line has no full stop (F341)');
 ok(!/shl-sheet__info/.test(src + shell) && cssRule(read('src/design-system/ds.css'), '.ds-sheet__info', 'var(--t2)') && read('src/chat-page.js').includes('class="ds-sheet__info" id="cp-plan-info"'), 'a sheet\'s info line is one shared ds-sheet__info on both pages (F340)');
 
@@ -292,9 +299,9 @@ ok(!/shl-sheet__info/.test(src + shell) && cssRule(read('src/design-system/ds.cs
     'before the first reading, the sheet says \'Claude usage: loading\u2026\' with no Retry, as Android\'s Load.Loading; the failed row only once it has failed (F348)');
   {
     // F349: a first fetch that cannot reach the server says so in Android's words (ErrorWords.OFFLINE), the same string.
-    // The words live in the api package's ErrorWords; the components' ErrorWords may only point at them.
+    // The words live in the api package's ErrorWords.
     const words = (f) => (read(f).match(/const val OFFLINE = "([^"]*)"/) || [])[1];
-    const android = words('android/app/src/main/java/mv/obitech/crundi/ui/components/ErrorText.kt') || words('android/app/src/main/java/mv/obitech/crundi/api/ErrorText.kt');
+    const android = words('android/app/src/main/java/mv/obitech/crundi/api/ErrorText.kt');
     const web = (src.match(/const USAGE_OFFLINE = '([^']*)';/) || [])[1];
     ok(!!android && web === android && /renderUsage\(\{ ok: false, error: USAGE_OFFLINE \}\)/.test(fnBody('loadUsage')) && !src.includes("'could not reach this server'"),
       'a server that cannot be reached reads as Android\'s ErrorWords.OFFLINE, word for word (F349)', JSON.stringify({ android, web }));
@@ -460,7 +467,7 @@ ok(has(fnBody('shlOpenRows'), 'rowKey', 'Object.keys(n.dataset)', 'CrundiDS.plac
     'Cru is opened with the contract of 1.1: host, form, formWhy, onDock, onClose, usage, the rings\' usage dialog and the way back to the workbench');
   ok(!/spend:|cruSpend/.test(fnBody('cruFrameOpts')) && !src.includes('function cruSpend'), '  and no spend: the menu\'s spending line is Cru\'s own, one rule on both clients (F11)');
   ok(has(fnBody('openUsageModal'), 'usageFrom = from && from.focus ? from : null') && has(fnBody('closeUsageModal'), 'usageFrom.isConnected', 'back.focus()'), 'the usage dialog opened from the rings gives focus back to them when it closes (F61)');
-  ok(cssRule(shell, '.shl-usage.input-modal', 'z-index: 1000'), 'the usage dialog sits above floating Cru (900), its scrim over Cru too (F47)');
+  ok(cssRule(shell, '.shl-usage', 'z-index: 1000'), 'the usage dialog sits above floating Cru (900), its scrim over Cru too (F47)');
   const mark = fnBody('shlMarkLabel');
   ok(has(mark, "'Talk to Cru, ' + n + ' unheard'", "'Talk to Cru'", 'b.title !== label') && !mark.includes('Hey Cru, or tap') && src.includes("attributeFilter: ['title', 'class']"), 'the mark says "Talk to Cru" or "Talk to Cru, N unheard", title and label alike, following the unread class (F57)');
   ok(page.includes('id="shl-cru-split" role="separator" aria-orientation="vertical"') && page.includes('aria-valuenow="380" tabindex="0"') && has(fnBody('cruSetWidth'), "setAttribute('aria-valuenow'")

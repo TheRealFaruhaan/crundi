@@ -51,22 +51,17 @@ const noComments = (css) => css.replace(/\/\*[\s\S]*?\*\//g, '');
 
 // ─── What is frozen ─────────────────────────────────────────────────────
 
-// T1. Every old variable, with the value it has today. Until phase 7 none of these moves.
-const OLD = {
-  '--bg-primary': '#0a0a0f', '--bg-secondary': '#12121a', '--bg-tertiary': '#1a1a28', '--bg-hover': '#22223a', '--bg-card': '#14141f',
-  '--border': '#2a2a3d', '--border-subtle': '#1e1e30',
-  '--text-primary': '#e8e8f0', '--text-secondary': '#8888a8', '--text-muted': '#5a5a78',
-  '--accent': '#6366f1', '--accent-hover': '#818cf8', '--accent-deep': '#4f46e5', '--amber': '#fbbf24', '--accent-dim': 'rgba(99, 102, 241, 0.15)',
-  '--green': '#10b981', '--green-dim': 'rgba(16, 185, 129, 0.15)', '--red': '#ef4444', '--red-dim': 'rgba(239, 68, 68, 0.15)',
-  '--yellow': '#f59e0b', '--sky': '#38bdf8', '--yellow-dim': 'rgba(245, 158, 11, 0.15)',
-  '--sidebar-width': '240px', '--topbar-height': '48px', '--radius': '10px', '--radius-sm': '6px',
-  '--mono': '"Cascadia Code", "Fira Code", "JetBrains Mono", "Consolas", monospace',
-  '--accent-grad': 'linear-gradient(135deg, #6366f1 0%, #818cf8 100%)',
-  '--shadow-sm': '0 1px 2px rgba(0,0,0,0.45)', '--shadow-md': '0 6px 20px rgba(0,0,0,0.5)', '--shadow-lg': '0 24px 60px rgba(0,0,0,0.6)',
-  '--surface-hi': 'inset 0 1px 0 rgba(255,255,255,0.045)', '--ring': '0 0 0 3px rgba(99,102,241,0.28)', '--glow': '0 0 24px rgba(99,102,241,0.35)',
-};
+// T1. The names before the design system (phase 7c, 5.1: gone from the app). A widget's frame still has all of them but
+// the two layout sizes, for the widgets made with them.
+const LAYOUT_OLD = ['--sidebar-width', '--topbar-height'];
+const OLD = Object.fromEntries(['--bg-primary', '--bg-secondary', '--bg-tertiary', '--bg-hover', '--bg-card', '--border', '--border-subtle',
+  '--text-primary', '--text-secondary', '--text-muted', '--accent-hover', '--accent-deep', '--amber', '--accent-dim',
+  '--green', '--green-dim', '--red', '--red-dim', '--yellow', '--sky', '--yellow-dim', ...LAYOUT_OLD, '--radius', '--radius-sm',
+  '--accent-grad', '--shadow-sm', '--shadow-md', '--shadow-lg', '--surface-hi', '--ring', '--glow'].map((n) => [n, true]));
+// The two that kept their name, at the design system's values.
+const KEPT = { '--accent': '#8b8ef5', '--mono': '"Geist Mono", ui-monospace, "Cascadia Code", monospace' };
 
-// T2. The design system's names beside them (docs/build/redesign-1.md, section 2.1).
+// T2. The design system's names (docs/build/redesign-1.md, section 2.1).
 const NEW = {
   '--bg0': '#0e0f11', '--bg1': '#141518', '--bg2': '#1a1b1f', '--bg3': '#212226',
   '--line': 'rgba(230,232,238,.07)', '--line-2': 'rgba(230,232,238,.12)',
@@ -86,23 +81,10 @@ const NEW = {
   '--series-5': '#b699eb', '--series-6': '#c0aa54', '--series-7': '#7dbd7f', '--series-8': '#e39096',
 };
 
-// T3. What the scope makes of the old names (section 3.2).
-const SCOPE = {
-  '--accent': '#8b8ef5', '--mono': '"Geist Mono", ui-monospace, "Cascadia Code", monospace',
-  '--bg-primary': 'var(--bg0)', '--bg-secondary': 'var(--bg1)', '--bg-tertiary': 'var(--bg2)', '--bg-card': 'var(--bg2)', '--bg-hover': 'var(--bg3)',
-  '--border': 'var(--line-2)', '--border-subtle': 'var(--line)',
-  '--text-primary': 'var(--t1)', '--text-secondary': 'var(--t2)', '--text-muted': 'var(--t3)',
-  '--green': 'var(--ok)', '--yellow': 'var(--warn)', '--red': 'var(--bad)',
-  '--green-dim': 'var(--ok-dim)', '--yellow-dim': 'var(--warn-dim)', '--red-dim': 'var(--bad-dim)',
-  '--radius': 'var(--r-card)', '--radius-sm': 'var(--r-ctl)',
-  '--shadow-sm': 'none', '--shadow-md': 'var(--shadow-float)', '--shadow-lg': 'var(--shadow-float)',
-  '--ring': '0 0 0 2px var(--accent)', '--glow': 'none',
-  // Phase 5 (docs/build/redesign-5.md 3.2): the one large shadow, Cru floating's, a new name of the scope's own.
-  '--shadow-cru': '0 18px 60px rgba(0,0,0,.6)',
-};
+// T3. What the scope sets: phase 5's one large shadow, Cru floating's (docs/build/redesign-5.md 3.2). Nothing else.
+const SCOPE = { '--shadow-cru': '0 18px 60px rgba(0,0,0,.6)' };
 
-// T4. The font stack of every existing page's body.
-const BODY_FONT = '-apple-system, "Segoe UI", system-ui, sans-serif';
+// T4. The font stack of the What's new page's body.
 const BODY_FONT_TIGHT = '-apple-system,"Segoe UI",system-ui,sans-serif';
 
 // T11. The components and their classes (section 5.2), and which of them answer to hover, focus, press, disabled.
@@ -141,7 +123,7 @@ const SHELL_CLASSES = [
   'ds-conn', 'ds-conn__t',
   'ds-reconn',
   // Claude's words as Markdown outside a chat (Ask on the side, F321).
-  'ds-md', 'ds-md__path',
+  'ds-md', 'ds-md__path', 'ds-md__tb',
   // A sheet's info line, shared by the workbench and the compact page (F340).
   'ds-sheet__info',
   // A destructive menu item, the twin of ds-sheet__row--danger (F99, phase 2).
@@ -183,10 +165,22 @@ const PLANNING_CLASSES = [
   'ds-field--28', 'ds-field--select', 'ds-menu--select', 'ds-sheet--select', 'ds-sheet__list', 'ds-scrim--over', 'ds-sheet--over', 'ds-field__v', 'ds-field__chev', 'ds-field__note', 'ds-label', 'ds-area', 'ds-area--side',
   'ds-opts', 'ds-opt', 'ds-opt__t', 'ds-opt__d',
   // Phase 7b: the question, the form and the menu at the pointer (CrundiDS.ask, form, menuAt).
-  'ds-menu--ctx', 'ds-dlg', 'ds-dlg__t', 'ds-dlg__form', 'ds-dlg__body', 'ds-dlg__p', 'ds-dlg__foot', 'ds-dlg__f', 'ds-dlg__area', 'ds-dlg__d', 'ds-dlg__err', 'ds-dlg--form', 'ds-dlg--wide',
+  'ds-menu--ctx', 'ds-dlg', 'ds-dlg__t', 'ds-dlg__tt', 'ds-dlg__form', 'ds-dlg__body', 'ds-dlg__p', 'ds-dlg__foot', 'ds-dlg__f', 'ds-dlg__area', 'ds-dlg__d', 'ds-dlg__err', 'ds-dlg--form', 'ds-dlg--wide',
   // The short message (app/vendor/crundi-toast.js).
   'ds-toast', 'ds-toast--ok', 'ds-toast--bad', 'ds-toast__t',
   'ds-opts--col', 'ds-lose', 'ds-lose__r', 'ds-lose__ic', 'ds-lose__s', 'ds-lose__s--m', 'ds-lose__s--r', 'ds-lose__s--a', 'ds-lose__s--u', 'ds-lose__s--d', 'ds-lose__s--x', 'ds-lose__n', 'ds-lose__add', 'ds-lose__del', 'ds-lose__c', 'ds-lose__k', 'ds-lose__m',
+];
+// Phase 7c, the page every remaining tab is built from (docs/build/redesign-7c.md, 1.1, 1.2 and 1.4): the style page's Page section.
+const PAGE_CLASSES = [
+  'ds-view', 'ds-page', 'ds-page--form', 'ds-page--wide', 'ds-page--list', 'ds-page__col', 'ds-page__foot', 'ds-bar__t', 'ds-bar__back', 'ds-bar--find',
+  'ds-cols', 'ds-cols--nav', 'ds-cols__list', 'ds-cols__main',
+  'ds-set', 'ds-set--go', 'ds-set--stack', 'ds-set--off', 'ds-set__w', 'ds-set__l', 'ds-set__d', 'ds-set__e', 'ds-set__c', 'ds-set__v', 'ds-set__chev', 'ds-set--note', 'ds-set__n', 'ds-set__d--clip',
+  'ds-search', 'ds-search__open', 'ds-search__row', 'ds-search__x',
+  'ds-empty', 'ds-empty__ic', 'ds-empty__t', 'ds-empty__s', 'ds-empty__a', 'ds-load', 'ds-alert--bad', 'ds-alert--warn', 'ds-alert--info', 'ds-alert--done',
+  'ds-pre', 'ds-pre--copy', 'ds-pre--fill', 'ds-pre__t', 'ds-pre__e', 'ds-pre__w', 'ds-pre__copy', 'ds-draw', 'ds-kv', 'ds-kv__a', 'ds-kv__r', 'ds-kv__k', 'ds-kv__v', 'ds-kv__v--words',
+  'ds-field__eye', 'ds-areabox', 'ds-area--hidden',
+  'ds-field--date', 'ds-field--time', 'ds-field--datetime', 'ds-when', 'ds-when__none', 'ds-pop--when', 'ds-sheet--when', 'ds-when__b', 'ds-when__cal', 'ds-when__h', 'ds-when__m', 'ds-when__g', 'ds-when__r', 'ds-when__w', 'ds-when__d', 'ds-when__d--far', 'ds-when__d--today',
+  'ds-when__t', 'ds-when__cols', 'ds-when__col', 'ds-when__o', 'ds-when__foot', 'ds-when__clear',
 ];
 // The icons the shell draws that the set did not have (2.3).
 const SHELL_ICONS = ['search', 'chevron-down', 'keyboard', 'key', 'shield', 'minimize', 'homepool', 'workers', 'grid', 'crop', 'zoom-in', 'zoom-out', 'move', 'arrow-down', 'arrow-left', 'minus', 'heartbeat', 'dock', 'float', 'mic-off'];
@@ -198,6 +192,8 @@ const STATES = {
   'ds-pill--plan': 'hfa', 'ds-meters': 'hfa', 'ds-row__main': 'hfa', 'ds-keys-tg': 'hfad', 'ds-wait': 'hfa', 'ds-rail__it': 'hfa', 'ds-chip': 'hfad', 'ds-nav__it': 'hfa', 'ds-conn': 'hfa', 'ds-crop__zoom': 'fd',
   // Phase 7a's planning pieces.
   'ds-lrow': 'hfa', 'ds-sect__tg': 'hfa', 'ds-crumbs__c': 'hfa', 'ds-card__row': 'hfa', 'ds-check': 'fd', 'ds-issues': 'hfa', 'ds-pill__x': 'hfad', 'ds-area': 'fd',
+  // Phase 7c's page.
+  'ds-set--go': 'hfad', 'ds-when__d': 'hfad', 'ds-when__o': 'hfad',
 };
 
 // ─── A small reader of CSS: rules, and the at-rules round them ──────────
@@ -269,17 +265,23 @@ const webappJs = read('src', 'webapp.js');
 // ─── T1, T2: the page's token block ─────────────────────────────────────
 {
   const got = readTokens(noComments(rootBlock));
-  const moved = Object.keys(OLD).filter((k) => got[k] !== OLD[k]);
-  ok(Object.keys(OLD).length === 34 && moved.length === 0, 'T1  every old variable (34) keeps today\'s value on the page\'s token block' + (moved.length ? ': ' + moved.map((k) => `${k} is "${got[k]}"`).join(', ') : ''));
+  const left = Object.keys(OLD).filter((k) => k in got);
+  ok(Object.keys(OLD).length === 32 && left.length === 0, 'T1  no old name is on the page\'s token block' + (left.length ? ': ' + left.join(', ') : ''));
+  // Every place the app draws from: the page, its scripts (not a released What's new step, which has its own palette), the stylesheets, the compact page.
+  const vendor = readdirSync(join(root, 'app', 'vendor')).filter((f) => /^(crundi-|claude-|factory-).*\.(js|css)$/.test(f)).map((f) => ['app', 'vendor', f]);
+  const sheets = readdirSync(join(root, 'src', 'design-system')).filter((f) => f.endsWith('.css')).map((f) => ['src', 'design-system', f]);
+  const readers = [['src', 'webapp-html.js'], ['src', 'chat-page.js'], ['src', 'style-page.js'], ['src', 'style-layout.js'], ...vendor, ...sheets]
+    .flatMap((f) => { const text = read(...f); return Object.keys(OLD).filter((n) => new RegExp('var\\(\\s*' + n + '\\s*[,)]|(^|[\\s;{])' + n + '\\s*:', 'm').test(text)).map((n) => f[f.length - 1] + ' ' + n); });
+  ok(vendor.length > 20 && sheets.length > 10 && readers.length === 0, 'T1  and nothing of the app reads or sets one' + (readers.length ? ': ' + readers.slice(0, 8).join(', ') : ''));
 
   const wrong = Object.keys(NEW).filter((k) => got[k] !== NEW[k]);
   ok(wrong.length === 0, 'T2  every new name is in the same block with its value' + (wrong.length ? ': ' + wrong.join(', ') : ''));
   ok(JSON.stringify([...DS_TOKEN_NAMES]) === JSON.stringify(Object.keys(NEW)), 'T2  DS_TOKEN_NAMES is exactly those names, in order');
-  const extra = Object.keys(got).filter((k) => !(k in OLD) && !(k in NEW));
+  const extra = Object.keys(got).filter((k) => !(k in KEPT) && !(k in NEW));
   ok(extra.length === 0, 'T2  the block holds nothing else' + (extra.length ? ': ' + extra.join(', ') : ''));
   ok((rootBlock.match(/\{/g) || []).length === 1 && (rootBlock.match(/\}/g) || []).length === 1 && !rootBlock.includes('${') && !rootBlock.includes('`'),
     'T2  the block has no brace, interpolation or backtick inside it (the pages that lift it stop at the first closing brace)');
-  ok(got['--accent'] === '#6366f1' && got['--mono'] === OLD['--mono'], 'T2  --accent and --mono are still the old ones there');
+  ok(Object.keys(KEPT).every((k) => got[k] === KEPT[k]), 'T2  --accent and --mono have the design system\'s values there');
   ok(rootRendered.replace(/\s+/g, ' ') === rootBlock.replace(/\s+/g, ' '), 'T2  the rendered page starts with the same block');
 }
 
@@ -287,25 +289,25 @@ const webappJs = read('src', 'webapp.js');
 {
   const got = readTokens(scopeBlock(DS_COMPONENT_CSS));
   const wrong = Object.keys(SCOPE).filter((k) => got[k] !== SCOPE[k]);
-  ok(wrong.length === 0, 'T3  the scope holds the new --accent, the new --mono and every alias' + (wrong.length ? ': ' + wrong.map((k) => `${k} is "${got[k]}"`).join(', ') : ''));
+  ok(wrong.length === 0, 'T3  the scope holds Cru floating\'s shadow' + (wrong.length ? ': ' + wrong.map((k) => `${k} is "${got[k]}"`).join(', ') : ''));
   const unlisted = Object.keys(got).filter((k) => !(k in SCOPE));
   ok(unlisted.length === 0, 'T3  and sets no other variable' + (unlisted.length ? ': ' + unlisted.join(', ') : ''));
-  const stray = Object.keys(SCOPE).filter((k) => k !== '--accent' && k !== '--mono' && k !== '--shadow-cru' && !(k in OLD));
-  ok(stray.length === 0, 'T3  every name it sets is an old name (but the new --accent, --mono and --shadow-cru)');
 }
 
 // ─── T4: body fonts ─────────────────────────────────────────────────────
 {
   const body = /\n\s*body\s*\{([^}]*)\}/.exec(main);
-  ok(!!body && new RegExp('font-family:\\s*' + BODY_FONT.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ';').test(body[1]), 'T4  the main page\'s body keeps its font stack');
-  ok(/html,body\{[^}]*font-family:-apple-system,"Segoe UI",system-ui,sans-serif[;}]/.test(chatWith) && chatWith.includes('font-family:' + BODY_FONT_TIGHT), 'T4  the compact chat page keeps its font stack');
+  ok(!!body && body[1].includes('font: 400 13px/1.5 var(--sans);') && body[1].includes('background: var(--bg0);') && body[1].includes('color: var(--t1);'), 'T4  the main page\'s body: Geist 13 / 1.5, --t1 on --bg0');
+  const own = noComments(read('src', 'webapp-html.js').split('<style>')[1].split('</style>')[0]);
+  ok(!/backdrop-filter|-gradient\(|button\.primary|input:focus/.test(own), 'T4  no blur, no glow behind the page, no focus ring for every field');
+  ok(/html,body\{[^}]*font-family:var\(--sans\)[;}]/.test(chatWith), 'T4  the compact chat page is in the design system\'s font (phase 7c)');
   ok(artPage('<p>x</p>', { title: 't', nonce: 'n' }).includes('font-family:' + BODY_FONT_TIGHT + '}'), 'T4  the What\'s new page keeps its font stack');
 }
 
 // ─── T5: nothing outside the design system names Geist ──────────────────
 {
   ok(main.includes(DS_CSS), 'T5  the main page carries the design system\'s stylesheet');
-  const newLines = (text) => text.split('\n').filter((l) => !Object.keys(NEW).some((k) => l.includes(k + ':'))).join('\n');
+  const newLines = (text) => text.split('\n').filter((l) => ![...Object.keys(NEW), ...Object.keys(KEPT)].some((k) => l.includes(k + ':'))).join('\n');
   ok(!newLines(main.replace(DS_CSS, '')).includes('Geist'), 'T5  with that and the new token lines taken out, the main page does not name Geist');
   ok(!newLines(chatWith.replace(DS_CSS, '')).includes('Geist') && !newLines(chatWithout).includes('Geist'), 'T5  nor does the compact chat page');
   ok(!/font-family:[^;}]*Geist/.test(noComments(DS_COMPONENT_CSS).replace(/\.ds\s*\{[^}]*\}/, '')), 'T5  the components name the fonts only through --sans and --mono');
@@ -341,18 +343,21 @@ const webappJs = read('src', 'webapp.js');
 
 // ─── T7: what lifts the token block still gets what it expects ──────────
 {
-  ok(chatWith.includes('--accent: #6366f1') && chatWith.includes('--bg0: #0e0f11') && chatWith.includes('.ds-btn {'), 'T7  the compact chat page carries the old --accent, the new names and the stylesheet');
-  ok(chatWithout.includes('--accent: #6366f1') && !chatWithout.includes('undefined') && !chatWithout.includes('.ds-btn'), 'T7  and still works without the stylesheet');
+  ok(chatWith.includes('--accent: #8b8ef5') && chatWith.includes('--bg0: #0e0f11') && chatWith.includes('.ds-btn {'), 'T7  the compact chat page carries --accent, the new names and the stylesheet');
+  ok(chatWithout.includes('--accent: #8b8ef5') && !chatWithout.includes('undefined') && !chatWithout.includes('.ds-btn'), 'T7  and still works without the stylesheet');
   // factory.css (the fac- cards and dialogs) builds on the stylesheet's ds- classes, so it is part of the stylesheet: carried with it, gone without it.
   ok(chatWith.includes(FACTORY_CSS_7A) && chatWith.includes(FILES_CSS) && !chatWithout.includes(FACTORY_CSS_7A.slice(0, 200)) && !chatWithout.includes(FILES_CSS.slice(0, 200)), 'T7  factory.css and files.css (a file opened from the chat) come with the stylesheet, and only with it');
-  ok(chatWith.replace(DS_CSS, '').replace(FACTORY_CSS_7A + '\n' + FILES_CSS, '') === chatWithout, 'T7  with it or without it the page\'s own CSS is the same, byte for byte: the stylesheet (and factory.css and files.css with it) is the only difference');
+  // media.css (the viewer a widget's picture opens in, crundi-media.js, loaded when first needed) comes with them.
+  const MEDIA_CSS = read('src', 'design-system', 'media.css');
+  ok(chatWith.includes(MEDIA_CSS) && !chatWithout.includes(MEDIA_CSS.slice(0, 200)), 'T7  media.css (the viewer a widget\'s picture opens in) comes with the stylesheet, and only with it');
+  ok(chatWith.replace(DS_CSS, '').replace(FACTORY_CSS_7A + '\n' + FILES_CSS + '\n' + MEDIA_CSS, '') === chatWithout, 'T7  with it or without it the page\'s own CSS is the same, byte for byte: the stylesheet (and factory.css, files.css and media.css with it) is the only difference');
   ok(/<style>\n:root \{[^}]*\}\n@font-face/.test(chatWith), 'T7  the stylesheet sits right after the token block, before the page\'s own rules');
   // Phase 2 gives the compact chat page the shared script (P10, part C3): once, and the stylesheet is still the only difference the scope makes.
   ok((chatWith.match(/<script /g) || []).length === (chatWithout.match(/<script /g) || []).length && (chatWith.match(/\/vendor\/crundi-ds\.js/g) || []).length <= 1, 'T7  the compact chat page loads the same scripts with or without the stylesheet, and the shared script at most once');
 
   const tokens = await tokenList();
   const byName = Object.fromEntries(tokens.map((t) => [t.name, t.value]));
-  ok(byName['--accent'] === '#6366f1' && byName['--mono'] === OLD['--mono'], 'T7  the widget frame\'s tokens have the old --accent and --mono');
+  ok(Object.keys(KEPT).every((k) => byName[k] === KEPT[k]) && !Object.keys(OLD).some((k) => k in byName), 'T7  the page\'s tokens a frame is given: --accent and --mono, and no old name');
   ok(byName['--bg0'] === '#0e0f11', 'T7  and the new names too, so a frame can use them');
   const guide = guideTokenLines(tokens);
   // Phase 6 (redesign-6.md 1.1): the guide lists the new names first, as a frame sees them, then the old ones under
@@ -361,8 +366,10 @@ const webappJs = read('src', 'webapp.js');
   const [fresh = '', older = ''] = guide.split(/\n?[^\n]*Older names, kept as aliases[^\n]*\n?/);
   const missingNew = DS_TOKEN_NAMES.filter((n) => !new RegExp('(^|\\n)' + n + ':').test(fresh));
   ok(missingNew.length === 0 && DS_TOKEN_NAMES.indexOf('--series-1') >= 0, 'T7  the widget guide lists every new name first, the series too' + (missingNew.length ? ': ' + missingNew.join(', ') : ''));
-  ok(/(^|\n)--accent: #8b8ef5(\n|$)/.test(fresh) && /(^|\n)--mono: "Geist Mono"/.test(fresh), 'T7  with --accent and --mono at the values a frame has (the design system\'s, not the page\'s old ones)');
+  ok(/(^|\n)--accent: #8b8ef5(\n|$)/.test(fresh) && /(^|\n)--mono: "Geist Mono"/.test(fresh), 'T7  with --accent and --mono at the values a frame has (the design system\'s)');
   ok(/(^|\n)--bg-primary: var\(--bg0\)(\n|$)/.test(older) && /(^|\n)--text-muted: var\(--t3\)(\n|$)/.test(older), 'T7  and the old names after them, each at its alias');
+  const lostOld = Object.keys(OLD).filter((n) => !LAYOUT_OLD.includes(n) && !new RegExp('(^|\\n)' + n + ': (?!undefined)').test(older));
+  ok(lostOld.length === 0, 'T7  and every one of them is still there, so a frame has all the names it had' + (lostOld.length ? ': ' + lostOld.join(', ') : ''));
   ok(!/--(sidebar|topbar)/.test(guide) && !/-rgb:/.test(guide) && !DS_TOKEN_NAMES.some((n) => new RegExp('(^|\\n)' + n + ':').test(older)), 'T7  without the two layout sizes, the -rgb helpers, or a new name listed twice');
   ok(/accent: '#6366f1'/.test(read('src', 'whatsnew.js')), 'T7  What\'s new keeps its own palette with the old accent');
   ok(/const root = \/:root\\s\*\\\{\[\^\}\]\*\\\}\/\.exec\(htmlCache\);/.test(webappJs), 'T7  the server lifts the first token block as before');
@@ -468,11 +475,11 @@ const webappJs = read('src', 'webapp.js');
 // ─── T11: every component, every state, and the style page shows them ───
 {
   const css = noComments(DS_COMPONENT_CSS);
-  const missing = [...CLASSES, ...SHELL_CLASSES, ...CHAT_CLASSES, ...SESSION_CLASSES, ...PLANNING_CLASSES].filter((c) => !new RegExp('\\.' + c + '(?![A-Za-z0-9_-])').test(css));
+  const missing = [...CLASSES, ...SHELL_CLASSES, ...CHAT_CLASSES, ...SESSION_CLASSES, ...PLANNING_CLASSES, ...PAGE_CLASSES].filter((c) => !new RegExp('\\.' + c + '(?![A-Za-z0-9_-])').test(css));
   ok(/\.ds-mi--danger, \.ds-mi--danger > \.ic \{ color: var\(--bad\); \}/.test(css) && /\.ds-mi\.is-armed, \.ds-sheet__row\.is-armed \{ background: var\(--bad-dim\); color: var\(--bad\); \}/.test(css),
     'T13 a menu item can be destructive (ds-mi--danger), and an item or a sheet row armed for its second press (is-armed) is --bad on --bad-dim (F99)');
   ok(missing.length === 0, `T11 the stylesheet defines every class of the components tables (${CLASSES.length} of phase 1, ${SHELL_CLASSES.length} of the shell, ${CHAT_CLASSES.length} of the chat)` + (missing.length ? ': ' + missing.join(', ') : ''));
-  const unknown = [...new Set([...css.matchAll(/\.(ds-[a-z0-9_-]+)/g)].map((m) => m[1]))].filter((c) => !CLASSES.includes(c) && !SHELL_CLASSES.includes(c) && !CHAT_CLASSES.includes(c) && !SESSION_CLASSES.includes(c) && !PLANNING_CLASSES.includes(c) && c !== 'ds-still');
+  const unknown = [...new Set([...css.matchAll(/\.(ds-[a-z0-9_-]+)/g)].map((m) => m[1]))].filter((c) => !CLASSES.includes(c) && !SHELL_CLASSES.includes(c) && !CHAT_CLASSES.includes(c) && !SESSION_CLASSES.includes(c) && !PLANNING_CLASSES.includes(c) && !PAGE_CLASSES.includes(c) && c !== 'ds-still');
   ok(unknown.length === 0, 'T11 and no ds- class the table does not have' + (unknown.length ? ': ' + unknown.join(', ') : ''));
 
   const has = (re) => re.test(css);
@@ -548,7 +555,7 @@ const webappJs = read('src', 'webapp.js');
   const body = stylePage.slice(stylePage.indexOf('<body'));
   const tokensMissing = [...Object.keys(NEW), '--accent', '--mono'].filter((n) => !new RegExp(n.replace(/[-]/g, '\\-') + '(?![A-Za-z0-9-])').test(body));
   ok(tokensMissing.length === 0, 'T11 the style page shows every token by name' + (tokensMissing.length ? ': ' + tokensMissing.join(', ') : ''));
-  const used = [...CLASSES, ...SHELL_CLASSES, ...CHAT_CLASSES, ...SESSION_CLASSES, ...PLANNING_CLASSES].filter((c) => !new RegExp('class="[^"]*(?<![A-Za-z0-9_-])' + c + '(?![A-Za-z0-9_-])[^"]*"').test(body));
+  const used = [...CLASSES, ...SHELL_CLASSES, ...CHAT_CLASSES, ...SESSION_CLASSES, ...PLANNING_CLASSES, ...PAGE_CLASSES].filter((c) => !new RegExp('class="[^"]*(?<![A-Za-z0-9_-])' + c + '(?![A-Za-z0-9_-])[^"]*"').test(body));
   ok(used.length === 0, 'T11 uses every component class, phase 1\'s, the shell\'s and the chat\'s' + (used.length ? ': ' + used.join(', ') : ''));
   // The shell's section (part D4): its meters are CrundiDS.meters' own drawing (run on the server at 14 Dec 12:00), never a copy.
   ok(/id="shell"/.test(body) && body.includes('title="5 hours: 3% used, 16% of the window gone, 13 points under pace. Resets in 4h 12m\nWeek: 70% used, 51% of the week gone, 19 points ahead of pace. Resets in 3d 10h. Updated 2 minutes ago"')
@@ -558,7 +565,7 @@ const webappJs = read('src', 'webapp.js');
   ok(['is-hover', 'is-focus', 'is-active', 'is-disabled', 'is-open', 'is-on', 'is-unavailable', 'is-live', 'ds-still'].every((s) => new RegExp('class="[^"]*\\b' + s + '\\b').test(body))
     && ['disabled', 'aria-busy="true"', 'aria-pressed="true"', 'aria-expanded="true"', 'aria-checked="true"', 'aria-selected="true"', 'aria-disabled="true"', 'aria-invalid="true"'].every((a) => body.includes(a)),
     'T11 and draws every forced state and every real one');
-  ok(Object.keys(OLD).every((n) => body.includes('>' + n + '<')), 'T11 its last table lists every old name');
+  ok(!/id="old-names"/.test(body) && !Object.keys(OLD).some((n) => body.includes('>' + n + '<')), 'T11 its table of old names is gone with them');
   ok(Object.keys(icons).length >= 60 && Object.keys(icons).every((n) => body.includes('<span>' + n + '</span>')), `T11 it draws the whole icon set (${Object.keys(icons).length})`);
   const scripts = [...stylePage.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
   // Code only from vendor files: the native section's renderer (6b), then the icon set and crundi-ds.js at the end; the
@@ -816,12 +823,9 @@ const webappJs = read('src', 'webapp.js');
     && decl('.ds-sheet__row > .ds-sheet__tick', 'width') === '14px' && decl('.ds-sheet__row > .ds-sheet__tick', 'visibility') === 'hidden'
     && decl('.ds-sheet__row[aria-checked="true"] > .ds-sheet__tick', 'visibility') === 'visible' && decl('.ds-sheet__row[aria-disabled="true"]', 'color') === 'var(--t3)',
     'T14 a sheet row with a description: 56, the title 14/500 over 12.5 --t2 (two lines), the 14 tick in its 16 column shown when checked, greyed when unavailable');
-  const shellFlat = flatRules(parseCss(SHELL_CSS));
-  const shellDecl = (sel, prop) => { const r = shellFlat.find((x) => splitSelectors(x.prelude).includes(sel) && new RegExp('(^|[;\\s])' + prop + '\\s*:').test(x.body)); const m = r && new RegExp('(?:^|[;\\s])' + prop + '\\s*:\\s*([^;]+)').exec(r.body); return m ? m[1].trim() : ''; };
   ok(decl('.ds-sheet__sep', 'height') === '1px' && decl('.ds-sheet__sep', 'margin') === 'var(--s-1) 0' && decl('.ds-sheet__sep', 'background') === 'var(--line)'
-    && decl('.ds-sheet__grp', 'font-size') === '12px' && decl('.ds-sheet__grp', 'color') === 'var(--t3)' && decl('.ds-sheet__note', 'font-size') === '12.5px' && decl('.ds-sheet__note', 'color') === 'var(--t2)'
-    && ['margin', 'height', 'background'].every((p) => shellDecl('.shl-sheet__sep', p) === decl('.ds-sheet__sep', p)) && ['padding', 'font-size', 'color'].every((p) => shellDecl('.shl-sheet__grp', p) === decl('.ds-sheet__grp', p)),
-    'T14 the sheet\'s separator, group label and closing note; the shell\'s shl-sheet__sep and __grp are their aliases, the same values');
+    && decl('.ds-sheet__grp', 'font-size') === '12px' && decl('.ds-sheet__grp', 'color') === 'var(--t3)' && decl('.ds-sheet__note', 'font-size') === '12.5px' && decl('.ds-sheet__note', 'color') === 'var(--t2)',
+    'T14 the sheet\'s separator, group label and closing note');
   ok(decl('.ds-pop', 'border-radius') === '12px' && decl('.ds-pop', 'padding') === '6px' && decl('.ds-pop', 'min-width') === '240px' && decl('.ds-pop', 'max-width') === 'min(392px, calc(100vw - 16px))'
     && decl('.ds-pop', 'background') === 'var(--bg2)' && decl('.ds-pop', 'border') === '1px solid var(--line-2)' && decl('.ds-pop', 'box-shadow') === 'var(--shadow-float)'
     && decl('.ds-pop', 'z-index') === decl('.ds-menu', 'z-index') && decl('.ds-pop.is-open', 'animation') === 'ds-rise var(--t-enter) var(--ease)'
@@ -896,7 +900,7 @@ const webappJs = read('src', 'webapp.js');
     '--radius': 'var(--r-card)', '--radius-sm': 'var(--r-ctl)',
     '--shadow-sm': 'none', '--shadow-md': 'var(--shadow-float)', '--shadow-lg': 'var(--shadow-float)',
     '--ring': '0 0 0 2px var(--accent)', '--glow': 'none',
-    '--accent-hover': 'var(--accent)', '--accent-dim': 'rgba(139,142,245,.14)', '--accent-grad': 'var(--t2)', '--surface-hi': 'none', '--sky': 'var(--cru-listen)',
+    '--accent-hover': 'var(--accent)', '--accent-deep': 'var(--brand-2)', '--amber': 'var(--brand-warm)', '--accent-dim': 'rgba(139,142,245,.14)', '--accent-grad': 'var(--t2)', '--surface-hi': 'none', '--sky': 'var(--cru-listen)',
     '--bg-primary-rgb': '14,15,17',
   };
   // Every class of the kit at the base commit (ac39f817), so no widget made before phase 6 loses one.
@@ -1095,6 +1099,72 @@ const webappJs = read('src', 'webapp.js');
   ];
   const off = held.filter(([, a, b]) => a !== b);
   ok(off.length === 0, 'T16 ds.css holds the sizes the fixture gives Android' + (off.length ? ': ' + off.map(([k, a, b]) => k + ' ' + a + ' vs ' + b).join(', ') : ''));
+}
+
+// ─── T17: phase 7c, the page every remaining tab is built from (docs/build/redesign-7c.md, 1.1, 1.2 and 1.4) ───
+{
+  const SET_7C = ['bold', 'italic', 'underline', 'strikethrough', 'quote', 'list-ordered', 'table', 'grip', 'indent', 'outdent', 'unlink', 'monitor', 'smartphone', 'share', 'volume-2', 'battery', 'wifi', 'qr', 'unlock', 'log-out', 'user-plus', 'eye', 'eye-off', 'calendar', 'clock', 'calendar', 'x'];
+  const lacking = SET_7C.filter((x) => !icons[x]);
+  ok(lacking.length === 0, 'T17 the icon set has every icon the tabs of phase 7c name' + (lacking.length ? ': ' + lacking.join(', ') : ''));
+  const vendor = read('app', 'vendor', 'crundi-ds.js');
+  const offered = ['empty', 'failed', 'notice', 'loading', 'set', 'kv', 'pre', 'search', 'field', 'when'].filter((f) => !new RegExp('\\n    ' + f + ': ' + f + ',').test(vendor));
+  ok(offered.length === 0 && /\n    copy: copyText,/.test(vendor), 'T17 CrundiDS offers the page\'s parts' + (offered.length ? ': not ' + offered.join(', ') : ''));
+  ok(!/type['"]?\s*[,=:]\s*['"](date|time|datetime-local)['"]/.test(vendor + read('app', 'vendor', 'crundi-factories.js')), 'T17 no browser date or time input in the shared parts or in the Factories tab');
+  const p7c = DS_COMPONENT_CSS.slice(DS_COMPONENT_CSS.indexOf('Phase 7c: the page every remaining tab'), DS_COMPONENT_CSS.indexOf('Planning on touch: 44 to a finger'));
+  ok(p7c.length > 5000 && !/#[0-9a-f]{3,8}\b|rgba?\(/i.test(noComments(p7c)) && Object.keys(OLD).filter((x) => x !== '--accent' && x !== '--mono').every((x) => !p7c.includes('var(' + x + ')')), 'T17 the page\'s parts read tokens only: no colour of their own, no old name');
+
+  // The sizes Android has too.
+  const fx = JSON.parse(read('scripts', 'fixtures', 'page-components.json'));
+  const TOK = { 'var(--s-05)': 2, 'var(--s-1)': 4, 'var(--s-2)': 8, 'var(--s-3)': 12, 'var(--s-4)': 16, 'var(--s-6)': 24, 'var(--h-sm)': 28, 'var(--h-ctl)': 32, 'var(--h-row)': 48, 'var(--r-ctl)': 8 };
+  const n = (v) => (v in TOK ? TOK[v] : /^\.?\d[\d.]*(px)?$/.test(v) ? parseFloat(v) : v);
+  const flat = flatRules(parseCss(DS_COMPONENT_CSS));
+  // The last rule for a selector that sets a property: with no at-rule round it, or inside the one that matches `inside`.
+  const at = (sel, prop, inside) => {
+    let got = '';
+    for (const r of flat) {
+      if (inside ? !r.inside.some((a) => inside.test(a)) : r.inside.length) continue;
+      if (!splitSelectors(r.prelude).includes(sel)) continue;
+      const m = new RegExp('(?:^|[;\\s])' + prop + '\\s*:\\s*([^;]+)').exec(r.body);
+      if (m) got = m[1].trim();
+    }
+    return n(got);
+  };
+  const PHONE = /max-width: 640px/, TOUCH = /pointer: coarse/;
+  const held = [
+    ['page maxW', at('.ds-page__col', 'max-width'), fx.page.maxW], ['page formW', at('.ds-page--form > .ds-page__col', 'max-width'), fx.page.formW], ['page pad', at('.ds-page', 'padding'), fx.page.pad], ['page pad phone', at('.ds-page', 'padding', PHONE), fx.page.padPhone], ['page gap', at('.ds-page__col', 'gap'), fx.page.sectionGap], ['page list phone', at('.ds-page--list', 'padding', PHONE), fx.page.listPadPhone],
+    ['page field phone', at('.ds-page .ds-field--32', 'height', PHONE), fx.page.fieldPhone], ['bar title', at('.ds-bar__t', 'font-size'), fx.bar.titlePhone], ['bar back', at('.ds-bar__back', 'width', PHONE), fx.bar.backPhone], ['bar back icon', at('.ds-bar__back > .ic', 'width', PHONE), fx.bar.backIconPhone],
+    ['cols list', at('.ds-cols > .ds-cols__list', 'flex', /ds-cols/), '0 0 ' + fx.columns.list + 'px'], ['cols nav', at('.ds-cols--nav > .ds-cols__list', 'flex-basis', /ds-cols/), fx.columns.nav], ['cols from', DS_COMPONENT_CSS.includes('@container ds-cols (min-width: ' + fx.columns.from + 'px)'), true], ['cols pad', at('.ds-cols__list', 'padding'), fx.columns.listPad],
+    ['set minH', at('.ds-set', 'min-height'), fx.set.minH], ['set minH phone', at('.ds-set', 'min-height', PHONE), fx.set.minHPhone], ['set label', /400 13px/.test(at('.ds-set', 'font')) ? 13 : 0, fx.set.label], ['set label phone', at('.ds-set__l', 'font-size', PHONE), fx.set.labelPhone], ['set desc', at('.ds-set__d', 'font-size'), fx.set.desc], ['set error', at('.ds-set__e', 'font-size'), fx.set.error], ['set control', at('.ds-set__c > .ds-field', 'width'), fx.set.controlW], ['set control phone', at('.ds-set__c > .ds-field', 'width', PHONE), fx.set.controlWPhone], ['set date phone', at('.ds-set__c > .ds-field--date', 'width', PHONE), fx.set.dateWPhone], ['set time phone', at('.ds-set__c > .ds-field--time', 'width', PHONE), fx.set.timeWPhone], ['set datetime', at('.ds-set__c > .ds-field--datetime', 'width'), fx.set.datetimeW], ['set line gap', at('.ds-set__w', 'gap'), fx.set.lineGap], ['set chev', at('.ds-set__chev', 'width'), fx.set.chev],
+    ['search w', at('.ds-search', 'flex'), '0 1 ' + fx.search.w + 'px'], ['search icon', at('.ds-search__row > .ds-field > .ic', 'width'), fx.search.icon], ['search clear', at('.ds-search__x', 'width'), fx.search.clear], ['search under', DS_COMPONENT_CSS.includes('@container ds-view (max-width: ' + (fx.search.iconUnder - 1) + 'px)'), true], ['search row', at('.ds-search:where(.is-open) > .ds-search__row', 'height', PHONE), fx.search.rowH],
+    ['empty icon', at('.ds-empty__ic > .ic', 'width'), fx.empty.icon], ['empty title', at('.ds-empty__t', 'font-size'), fx.empty.title], ['empty title phone', at('.ds-empty__t', 'font-size', PHONE), fx.empty.titlePhone], ['empty body', at('.ds-empty__s', 'font-size'), fx.empty.body], ['empty body gap', at('.ds-empty__s', 'margin-top'), fx.empty.bodyGap], ['empty icon gap', at('.ds-empty__ic', 'margin-bottom'), fx.empty.iconGap], ['empty action gap', at('.ds-empty__a', 'margin-top'), fx.empty.actionGap], ['empty pad', at('.ds-empty', 'padding'), fx.empty.pad],
+    ['loading', new RegExp(' ' + fx.loading.afterMs + 'ms ').test(at('.ds-load', 'animation')), true], ['alert icon', at('.ds-alert > .ds-alert__ic', 'width'), fx.alert.icon], ['alert text', at('.ds-alert__t', 'font-size'), fx.alert.text],
+    ['output font', at('.ds-pre__t', 'font'), '400 ' + fx.output.text + 'px/' + fx.output.line + ' var(--mono)'], ['output maxH', at('.ds-pre__t', 'max-height'), fx.output.maxH], ['output radius', at('.ds-pre', 'border-radius'), fx.output.radius], ['kv minH', at('.ds-kv__r', 'min-height'), fx.keyValue.minH], ['kv key', at('.ds-kv__k', 'font-size'), fx.keyValue.key], ['kv keyW', at('.ds-kv__r', 'grid-template-columns'), fx.keyValue.keyW], ['kv keyW phone', at('.ds-kv__r', 'grid-template-columns', PHONE), fx.keyValue.keyWPhone], ['eye', at('.ds-field__eye', 'width'), fx.hidden.eye],
+    ['when cell', at('.ds-when__d', 'height'), fx.when.cell], ['when cell touch', at('.ds-when__d', 'height', TOUCH), fx.when.cellTouch], ['when grid', at('.ds-when__g', 'grid-template-columns'), 'repeat(7, ' + fx.when.cell + 'px)'], ['when month', at('.ds-when__m', 'font-size'), fx.when.month], ['when weekday', at('.ds-when__w', 'font-size'), fx.when.weekday], ['when row', at('.ds-when__o', 'height'), fx.when.row], ['when row touch', at('.ds-when__o', 'height', TOUCH), fx.when.rowTouch], ['when timeW', at('.ds-when__t', 'width'), fx.when.timeW], ['when colsH', at('.ds-when__cols', 'height'), fx.when.colsH], ['when colsH phone', at('.ds-sheet--when .ds-when__cols', 'height'), fx.when.colsHPhone], ['when colsH both', at('.ds-sheet--when .ds-when__cal + .ds-when__t > .ds-when__cols', 'height'), fx.when.colsHPhoneBoth], ['when off', at('.ds-when__d.is-disabled', 'opacity'), fx.when.offAlpha],
+  ];
+  const off = held.filter(([, a, b]) => a !== b && !(typeof a === 'string' && typeof b === 'number' && parseFloat(a) === b));
+  ok(off.length === 0, `T17 ds.css holds the ${held.length} sizes page-components.json gives Android` + (off.length ? ': ' + off.map(([k, a, b]) => k + ' ' + a + ' vs ' + b).join(', ') : ''));
+  const TONE = { badDim: '--bad-dim', warnDim: '--warn-dim', bg3: '--bg3', bg2: '--bg2' };
+  const tones = Object.keys(fx.alert.fill).filter((k) => (at('.ds-alert--' + k, 'background') || at('.ds-alert', 'background')) !== 'var(' + TONE[fx.alert.fill[k]] + ')' || (at('.ds-alert--' + k + ' > .ds-alert__ic', 'color') || at('.ds-alert > .ds-alert__ic', 'color')) !== 'var(--' + fx.alert.iconColor[k] + ')' || !new RegExp('\\b' + k + ": '" + fx.alert.iconName[k] + "'").test(vendor));
+  ok(tones.length === 0, 'T17 and the notices\' four tones, their icons and their words' + (tones.length ? ': ' + tones.join(', ') : ''));
+
+  // The picker's pure parts, by the cases Android reads too.
+  const vm = (await import('node:vm')).default;
+  const doc = { addEventListener() {}, removeEventListener() {}, documentElement: { contains: () => false } };
+  const win = { addEventListener() {}, matchMedia: () => ({ matches: false }), setTimeout, clearTimeout };
+  vm.runInContext(vendor, vm.createContext({ window: win, document: doc, navigator: { language: 'en-GB' }, Intl, Date, Math, Number, String, Array, Object, Promise, isFinite }), { filename: 'crundi-ds.js' });
+  const W = win.CrundiDS.whenParts, w = JSON.parse(read('scripts', 'fixtures', 'when.json')), wrong = [];
+  const is = (a, b, what) => { if (JSON.stringify(a) !== JSON.stringify(b)) wrong.push(what + ' gives ' + JSON.stringify(a)); };
+  w.text.forEach((c) => is({ ...W.text(c.kind, c.value) }, { day: c.day, time: c.time }, 'text ' + c.value));
+  w.value.forEach((c) => is(W.value(c.kind, c.in), c.out, c.kind + ' ' + c.in));
+  w.typed.forEach((c) => is(W.typed(c.in), c.out, 'typed ' + c.in));
+  w.grid.forEach((c) => { const g = W.grid(c.year, c.month - 1, c.first); is([g.length, new Set(g).size, g[0], g[41]], [42, 42, c.from, c.to], 'grid ' + c.year + '-' + c.month); });
+  w.clamp.forEach((c) => is(W.clamp(c.kind, c.value, c.min, c.max), c.out, 'clamp ' + c.value));
+  is([W.firstDay('en-US'), W.firstDay('en-GB'), W.firstDay('de-DE')], [0, 1, 1], 'the first day of the week');
+  ok(wrong.length === 0, 'T17 the date and time picker gives what when.json says: its words, its days, what is typed, its limits' + (wrong.length ? ': ' + wrong.join(' | ') : ''));
+
+  const body = stylePage.slice(stylePage.indexOf('id="page"'), stylePage.indexOf('id="reduced-motion"'));
+  const undrawn = PAGE_CLASSES.filter((c) => !new RegExp('class="[^"]*(?<![\\w-])' + c + '(?![\\w-])').test(body));
+  ok(undrawn.length === 0, 'T17 the style page draws every one of them in its Page section' + (undrawn.length ? ': not ' + undrawn.join(', ') : ''));
 }
 
 if (failed) { console.log(`\n${failed} failed`); process.exit(1); }

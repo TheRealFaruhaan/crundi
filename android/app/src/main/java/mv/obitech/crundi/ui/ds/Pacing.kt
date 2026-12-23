@@ -168,14 +168,7 @@ object Pacing {
 
     /** "just now", "1 minute ago", "2 minutes ago", "3 hours ago", "2 days ago". */
     fun ago(at: Long, now: Long): String {
-        val s = ((now - at) / 1000).coerceAtLeast(0)
-        if (s < 60) return "just now"
-        val m = s / 60
-        if (m < 60) return if (m == 1L) "1 minute ago" else "$m minutes ago"
-        val h = m / 60
-        if (h < 24) return if (h == 1L) "1 hour ago" else "$h hours ago"
-        val d = h / 24
-        return if (d == 1L) "1 day ago" else "$d days ago"
+        return DsAgo.LONG.words(at, now)
     }
 
     /** JavaScript's Math.round: halves go up (towards +infinity), so -1.5 is -1, as on the web. */

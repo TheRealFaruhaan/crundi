@@ -1,5 +1,13 @@
 package mv.obitech.crundi.ui.components
 
+import mv.obitech.crundi.ui.theme.DsType
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.em
 import mv.obitech.crundi.ui.theme.DsDimens
 import mv.obitech.crundi.ui.theme.DsChatLog
 import mv.obitech.crundi.ui.ds.dsFloatShadow
@@ -16,8 +24,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -31,23 +37,18 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.dp
-import mv.obitech.crundi.ui.theme.CrundiColors
 import mv.obitech.crundi.ui.theme.DsColors
-import mv.obitech.crundi.ui.theme.CrundiType
-import mv.obitech.crundi.ui.theme.Dimens
 
-/** The colours code is drawn in. One set for the whole app: chats, files, diffs. */
+/** The colours code is drawn in, the Files tab's own (FileCode). */
 object SyntaxColors {
-    val Plain = CrundiColors.TextPrimary
-    val Keyword = CrundiColors.AccentHover
-    val Str = CrundiColors.Green
-    val Comment = CrundiColors.TextMuted
-    val Number = CrundiColors.Yellow
-    val Type = CrundiColors.Sky
-    val Punct = CrundiColors.TextSecondary
+    val Plain = DsColors.T1
+    val Keyword = DsColors.Series5
+    val Str = DsColors.Series7
+    val Comment = DsColors.T3
+    val Number = DsColors.Series2
+    val Type = DsColors.Series3
+    val Punct = DsColors.T2
 }
 
 /**
@@ -74,19 +75,18 @@ object Highlighter {
         return buildAnnotatedString {
             var i = 0
             val n = code.length
-            fun put(s: String, c: androidx.compose.ui.graphics.Color, italic: Boolean = false) =
-                withStyle(SpanStyle(color = c, fontStyle = if (italic) FontStyle.Italic else null)) { append(s) }
+            fun put(s: String, c: Color) = withStyle(SpanStyle(color = c)) { append(s) }
             while (i < n) {
                 val ch = code[i]
                 when {
                     slashComments && ch == '/' && i + 1 < n && code[i + 1] == '/' -> {
-                        val e = code.indexOf('\n', i).let { if (it < 0) n else it }; put(code.substring(i, e), SyntaxColors.Comment, true); i = e
+                        val e = code.indexOf('\n', i).let { if (it < 0) n else it }; put(code.substring(i, e), SyntaxColors.Comment); i = e
                     }
                     slashComments && ch == '/' && i + 1 < n && code[i + 1] == '*' -> {
-                        val e = code.indexOf("*/", i + 2).let { if (it < 0) n else it + 2 }; put(code.substring(i, e), SyntaxColors.Comment, true); i = e
+                        val e = code.indexOf("*/", i + 2).let { if (it < 0) n else it + 2 }; put(code.substring(i, e), SyntaxColors.Comment); i = e
                     }
                     hashComments && ch == '#' -> {
-                        val e = code.indexOf('\n', i).let { if (it < 0) n else it }; put(code.substring(i, e), SyntaxColors.Comment, true); i = e
+                        val e = code.indexOf('\n', i).let { if (it < 0) n else it }; put(code.substring(i, e), SyntaxColors.Comment); i = e
                     }
                     ch == '"' || ch == '\'' || ch == '`' -> {
                         var e = i + 1
@@ -115,81 +115,75 @@ object Highlighter {
     }
 }
 
-/** `code` in running text: mono, tertiary background, accent-hover text. */
-val InlineCodeStyle = SpanStyle(fontFamily = CrundiType.Mono, background = CrundiColors.BgTertiary, color = CrundiColors.AccentHover)
-
 /**
- * The fill code takes where a screen sets one (the chat: the web's --cc-code,
- * --bg1 on a phone and --bg0 in a panel); null keeps the look above. Inline
- * code then takes the fill alone, in the text's own colour, as the web's.
+ * `code` in running text, on every screen and both clients (owner's ruling, 7c): mono in --t1, 12 beside 14, on --bg3
+ * with corners of 4. The fill is drawn by [InlineText], which marks the words with [INLINE_CODE].
  */
-val LocalCodeFill = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.ui.graphics.Color?> { null }
+val InlineCodeStyle = SpanStyle(fontFamily = DsType.Mono, color = DsColors.T1, fontSize = (12f / 14f).em)
+const val INLINE_CODE = "code"
 
-/** The inline code style where it is drawn: [InlineCodeStyle], or the screen's code fill. */
+/** Text from [Markdown.inline], with the fill behind its code: it stands a little past the words, and moves nothing. */
 @Composable
-fun inlineCodeStyle(): SpanStyle = LocalCodeFill.current?.let { SpanStyle(fontFamily = CrundiType.Mono, background = it) } ?: InlineCodeStyle
-
-/**
- * A block of code: --bg-primary, 1px border, radius 6, scrolls sideways
- * rather than wrapping, selectable. The language (if any) and a copy button
- * sit in a thin header.
- */
-@Composable
-fun CodeBlock(code: String, modifier: Modifier = Modifier, language: String? = null, highlight: Boolean = true, showHeader: Boolean = true) {
-    val text = remember(code, language, highlight) { if (highlight) Highlighter.highlight(code, language) else AnnotatedString(code) }
-    val clipboard = LocalClipboardManager.current
-    // In the chat (its code fill given): the web's block, with or without a language (owner, issue 14).
-    LocalCodeFill.current?.let { fill -> ChatCodeBlock(text, fill, modifier) { clipboard.setText(AnnotatedString(code)) }; return }
-    Column(
-        modifier
-            .fillMaxWidth()
-            .background(LocalCodeFill.current ?: CrundiColors.BgPrimary, Dimens.ShapeSm)
-            .border(Dimens.Hairline, CrundiColors.Border, Dimens.ShapeSm),
-    ) {
-        if (showHeader) {
-            Row(Modifier.fillMaxWidth().padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(language.orEmpty(), style = CrundiType.Meta, modifier = Modifier.weight(1f))
-                // Says it copied: the tick for a moment, as the web's copy button.
-                var copied by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-                androidx.compose.runtime.LaunchedEffect(copied) { if (copied) { kotlinx.coroutines.delay(1500); copied = false } }
-                CrundiIconButton(if (copied) "check" else "copy", { clipboard.setText(AnnotatedString(code)); copied = true }, contentDescription = "Copy", size = 14.dp, touch = 32.dp, tint = if (copied) CrundiColors.Green else CrundiColors.TextMuted)
+fun InlineText(text: AnnotatedString, style: TextStyle, modifier: Modifier = Modifier) {
+    val spans = remember(text) { text.getStringAnnotations(INLINE_CODE, 0, text.length) }
+    if (spans.isEmpty()) { Text(text, style = style, modifier = modifier); return }
+    var laid by remember { mutableStateOf<TextLayoutResult?>(null) }
+    Text(text, style = style, onTextLayout = { laid = it }, modifier = modifier.drawBehind {
+        val l = laid ?: return@drawBehind
+        val size = style.fontSize.toPx()
+        val out = DsDimens.InlineCodeOut.toPx()
+        val r = CornerRadius(DsDimens.S1.toPx())
+        for (s in spans) {
+            // A layout from before the text changed: its next one is on its way.
+            if (s.end > l.layoutInput.text.length || s.start >= s.end) continue
+            for (line in l.getLineForOffset(s.start)..l.getLineForOffset(s.end - 1)) {
+                val from = if (s.start > l.getLineStart(line)) l.getHorizontalPosition(s.start, true) else l.getLineLeft(line)
+                val to = if (s.end < l.getLineEnd(line)) l.getHorizontalPosition(s.end, true) else l.getLineRight(line)
+                val base = l.getLineBaseline(line)
+                val top = base - size * CODE_UP
+                drawRoundRect(DsColors.Bg3, Offset(minOf(from, to) - out, top), Size(kotlin.math.abs(to - from) + 2 * out, size * (CODE_UP + CODE_DOWN)), r)
             }
-            CrundiDivider()
         }
-        Box(Modifier.ownScrollBox().horizontalScroll(rememberScrollState()).padding(10.dp)) {
-            SelectionContainer { Text(text, style = CrundiType.Code, softWrap = false) }
-        }
-    }
+    })
 }
 
+/** How far the fill goes over and under the line the words stand on, in the text's own size (18 high beside 14, the web's). */
+private const val CODE_UP = 0.95f
+private const val CODE_DOWN = 0.34f
+
 /**
- * A code block in the chat, as the web's (.cc-assistant pre and its
- * cc-copyhint; issue 14): no header band and no language line, whether it has
- * a language or not; the code on the chat's code [fill] (Bg1 on a phone, Bg0
- * in a panel), radius 8, padding 8 12, mono 12, scrolling sideways on its
- * own. Copy sits over its top right corner, 6 in: a 24 button on --bg2 with a
- * --line-2 hairline whose icon turns to a tick for a moment once copied.
+ * The fill a block of code takes where a screen sets one (the chat: the web's --cc-code, --bg1 on a phone and --bg0
+ * in a panel); null is --bg1, a page's (the web's .ds-md). Code in a line has one look everywhere ([InlineCodeStyle]).
+ */
+val LocalCodeFill = androidx.compose.runtime.staticCompositionLocalOf<Color?> { null }
+
+/**
+ * A block of code, the web's (.cc-assistant pre; issue 14): no header and no language line, whether it has a language
+ * or not; the code on its fill ([LocalCodeFill]), radius 8, padding 8 12, mono 12, scrolling sideways on its own
+ * rather than wrapping, selectable. Copy sits over its top right corner, 6 in. [language] only colours the code.
  */
 @Composable
-private fun ChatCodeBlock(text: AnnotatedString, fill: Color, modifier: Modifier, onCopy: () -> Unit) {
-    Box(modifier.fillMaxWidth().clip(DsChatLog.CodeShape).background(fill, DsChatLog.CodeShape)) {
+fun CodeBlock(code: String, modifier: Modifier = Modifier, language: String? = null) {
+    val text = remember(code, language) { Highlighter.highlight(code, language) }
+    val clipboard = LocalClipboardManager.current
+    Box(modifier.fillMaxWidth().background(LocalCodeFill.current ?: DsColors.Bg1, DsChatLog.CodeShape).clip(DsChatLog.CodeShape)) {
         Box(Modifier.ownScrollBox().horizontalScroll(rememberScrollState()).padding(horizontal = DsChatLog.CodePadH, vertical = DsChatLog.CodePadV)) {
             SelectionContainer { Text(text, style = DsChatLog.CodeText, softWrap = false) }
         }
-        var copied by remember { mutableStateOf(false) }
-        // Back to the copy icon after a moment; nothing runs until it is pressed.
-        LaunchedEffect(copied) { if (copied) { delay(COPIED_MS); copied = false } }
-        Box(
-            Modifier.align(Alignment.TopEnd).padding(DsChatLog.CodeCopyInset)
-                .dsFloatShadow(DsDimens.RCtl)
-                .background(DsColors.Bg2, DsDimens.ShapeCtl)
-                .border(DsDimens.Hairline, DsColors.Line2, DsDimens.ShapeCtl),
-        ) {
-            DsIconButton(if (copied) "check" else "copy", if (copied) "Copied" else "Copy code", { onCopy(); copied = true }, Modifier.testTag("code-copy"), row = true)
-        }
+        CornerCopy("Copy code", Modifier.align(Alignment.TopEnd).padding(DsChatLog.CodeCopyInset).testTag("code-copy")) { clipboard.setText(AnnotatedString(code)) }
     }
+}
+
+/** Copy over a block's corner: a 24 button on --bg2 with a --line-2 hairline, its icon a tick for a moment once copied. */
+@Composable
+internal fun CornerCopy(label: String, modifier: Modifier, onCopy: () -> Unit) {
+    var copied by remember { mutableStateOf(false) }
+    // Back to the copy icon after a moment; nothing runs until it is pressed.
+    LaunchedEffect(copied) { if (copied) { delay(COPIED_MS); copied = false } }
+    Box(
+        modifier.dsFloatShadow(DsDimens.RCtl).background(DsColors.Bg2, DsDimens.ShapeCtl).border(DsDimens.Hairline, DsColors.Line2, DsDimens.ShapeCtl),
+    ) { DsIconButton(if (copied) "check" else "copy", if (copied) "Copied" else label, { onCopy(); copied = true }, row = true) }
 }
 
 /** How long Copy shows its tick. */
 private const val COPIED_MS = 1500L
-

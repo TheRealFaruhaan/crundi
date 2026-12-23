@@ -62,6 +62,9 @@ class FilesLogicTest {
     @Test fun badNames() {
         assertNotNull(fileNameError("a/b")); assertNotNull(fileNameError("a\\b")); assertNotNull(fileNameError("..")); assertNull(fileNameError(".env"))
         assertEquals("Permission denied: /p/x", plainError("EACCES: permission denied, scandir '/p/x'", "/p/x"))
+        // The path not known (a project's own folder, a first load): no colon and no path, as the web's.
+        assertEquals("Permission denied", plainError("EACCES: permission denied", ""))
+        assertEquals("It is not there", plainError("ENOENT: no such file or directory", ""))
     }
 
     @Test fun pathWithALine() {
@@ -116,6 +119,28 @@ class FilesLogicTest {
         assertEquals("$SEATS/icons", s.lost); assertEquals("Permission denied: $SEATS/icons", s.error); assertEquals(listOf<FileRow>(FileRow.Up(SEATS)), s.rows)
         port.refuse.clear(); s.refresh()
         assertNull(s.lost); assertEquals("$SEATS/icons", s.folder?.path)
+    }
+
+    /** F77: a second look at the folder on show that fails, offline too, keeps its rows and says why over them; the next answer, or another folder, clears it. */
+    private val OFFLINE = "The server cannot be reached. Check the connection and try again."
+
+    @Test fun aRefreshThatFailsKeepsTheRows() = run { s ->
+        s.go(SEATS)
+        val rows = s.rows
+        port.refuse["list $SEATS"] = ApiException(0, "Could not reach the server")
+        s.refresh()
+        assertEquals(SEATS, s.folder?.path); assertTrue(rows == s.rows); assertNull(s.lost); assertNull(s.error)
+        assertEquals(OFFLINE, s.stale)
+        assertTrue("no toast for it", port.toasts.none { it == OFFLINE })
+        port.refuse["list $SEATS"] = ApiException(500, "EACCES: permission denied")
+        s.refresh()
+        assertEquals("Permission denied: $SEATS", s.stale); assertTrue(rows == s.rows)
+        port.refuse.clear(); s.refresh()
+        assertNull(s.stale)
+        port.refuse["list $SEATS"] = ApiException(0, "Could not reach the server")
+        s.refresh(); assertEquals(OFFLINE, s.stale)
+        port.refuse.clear(); s.go("$ROOT/src")
+        assertNull("another folder clears it", s.stale)
     }
 
     @Test fun aFolderThatIsGone() = run { s ->

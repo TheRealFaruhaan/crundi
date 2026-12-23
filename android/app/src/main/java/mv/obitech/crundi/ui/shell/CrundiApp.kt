@@ -5,15 +5,12 @@ import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.isImeVisible
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -38,7 +35,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.unit.dp
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -51,27 +47,26 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.api.LiveClientEffects
 import mv.obitech.crundi.api.VoiceApi
 import mv.obitech.crundi.ui.chats.ApprovalsDropdownRoute
 import mv.obitech.crundi.ui.chats.chatsGraph
-import mv.obitech.crundi.ui.components.CrundiDialog
-import mv.obitech.crundi.ui.components.CrundiTextField
-import mv.obitech.crundi.ui.components.errorText
+import mv.obitech.crundi.api.errorText
 import mv.obitech.crundi.ui.inbox.inboxGraph
 import mv.obitech.crundi.ui.nav.LocalNavigator
 import mv.obitech.crundi.ui.nav.Navigator
 import mv.obitech.crundi.ui.nav.Routes
+import mv.obitech.crundi.ui.operations.BackupDueRoute
 import mv.obitech.crundi.ui.operations.LocalWhatsNew
 import mv.obitech.crundi.ui.operations.SecretPromptRoute
+import mv.obitech.crundi.ui.operations.SettingsPage
 import mv.obitech.crundi.ui.operations.UsageSheetRoute
 import mv.obitech.crundi.ui.operations.WhatsNewOverlay
 import mv.obitech.crundi.ui.operations.WhatsNewTour
 import mv.obitech.crundi.ui.operations.operationsGraph
 import mv.obitech.crundi.ui.panels.PanelChipsPopover
 import mv.obitech.crundi.ui.planning.planningGraph
-import mv.obitech.crundi.ui.theme.CrundiColors
-import mv.obitech.crundi.ui.theme.CrundiType
 import mv.obitech.crundi.ui.workbench.LocalWorkbench
 import mv.obitech.crundi.ui.workbench.LocalWorkbenchStore
 import mv.obitech.crundi.ui.workbench.rememberWorkbench
@@ -145,7 +140,7 @@ fun CrundiApp(
     // Presence, reconnect on resume, pair again when signed out (API engineer).
     LiveClientEffects(services.api, data.currentProject, host)
     // Cru's unread reports (capability "voice-unread"): the count now, then as it changes.
-    val cruUnread = VoiceApi.UNREAD in data.capabilities
+    val cruUnread = VoiceApi.UNREAD in data.capabilities && !data.confined
     LaunchedEffect(services.api, cruUnread) {
         if (!cruUnread) { CruUnread.set(0); return@LaunchedEffect }
         runCatching { services.api.voice.unread() }.getOrNull()?.let { CruUnread.set(it.count) }
@@ -161,7 +156,9 @@ fun CrundiApp(
     val phone = LocalConfiguration.current.screenWidthDp < CruForms.PHONE_BELOW
     // Cru's report tapped (a notification) while this tablet window is in front: Cru's own form here (MainActivity).
     val asked by CruAsks.asked.collectAsStateWithLifecycle()
-    LaunchedEffect(asked, phone) { if (asked && !phone && CruAsks.take()) cru.show() }
+    LaunchedEffect(asked, phone, data.confined) { if (asked && !phone && !data.confined && CruAsks.take()) cru.show() }
+    // On a tab that is not a collaborator's (their role came late, or a link to it): the Workbench (the web's applyRoleToUi).
+    LaunchedEffect(data.collaborator, route) { ShellTabs.collabLanding(data.collaborator, route)?.let(navigator::area) }
     var lastBack by remember { mutableLongStateOf(0L) }
     // Back with the keyboard up closes the keyboard (KeyboardBackCloses).
     KeyboardBackCloses()
@@ -204,13 +201,14 @@ fun CrundiApp(
                 onProject = { services.shell.selectProject(it); navigator.area(Area.Workbench) },
                 onApprovals = { approvalsOpen = !approvalsOpen },
                 onUsage = { usageOpen = true },
-                // The mark opens Cru when the server has the voice assistant (or before its capabilities are known).
-                onVoice = if (data.capabilities.isEmpty() || VoiceApi.CAPABILITY in data.capabilities) {
+                // The mark opens Cru when the server has the voice assistant (or before its capabilities are known); Cru is
+                // the owner's, so for a collaborator (or before it is known who is signed in) it is the logo alone.
+                onVoice = if (data.cruOffered) {
                     { if (phone) ctx.startActivity(Intent(ctx, VoiceActivity::class.java)) else cru.toggle() }
                 } else null,
                 onChip = { chipOpen = it; panelsOpen = true },
                 onAddProject = { addingProject = true },
-                onAppSettings = host::openAppSettings,
+                onAppSettings = { navigator.to(SettingsPage.Device.route) },
                 onInbox = { navigator.to(Routes.inbox()) },
                 onPairAnother = host::pairAnother,
                 onJump = { jumpOpen = true },
@@ -240,21 +238,27 @@ fun CrundiApp(
             ),
             overlay = {
                 // Kid mode on (on the PC): the parent's card, on the front pages (capability "voice-kid").
-                KidCardRoute(visible = atRoot && !approvalsOpen)
+                KidCardRoute(visible = atRoot && !approvalsOpen, onAsk = { approvalsOpen = true })
+                BackupDueRoute(visible = atRoot && !approvalsOpen)
                 // Cru's background-listening order confirmed on another device: done here too.
                 PhoneActionsRoute()
                 if (approvalsOpen && atRoot) ApprovalsDropdownRoute { approvalsOpen = false }
             },
             modifier = modifier,
-            cru = if (data.capabilities.isEmpty() || VoiceApi.CAPABILITY in data.capabilities) CruShell(cru, data.usage, cruBody) else null,
+            cru = if (data.cruOffered) CruShell(cru, data.usage, cruBody) else null,
         ) {
-            NavHost(navController = nav, startDestination = Area.Workbench.key) {
-                workbenchGraph(onAddProject = { addingProject = true })
-                chatsGraph()
-                workspaceGraph()
-                planningGraph()
-                operationsGraph()
-                inboxGraph()
+            Box(Modifier.fillMaxSize()) {
+                NavHost(navController = nav, startDestination = Area.Workbench.key) {
+                    workbenchGraph(onAddProject = { addingProject = true })
+                    chatsGraph()
+                    workspaceGraph()
+                    planningGraph()
+                    operationsGraph()
+                    inboxGraph()
+                }
+                // A link to a tab a collaborator does not have, before it is known who is signed in (the first sign-in on
+                // this phone): nothing of it is drawn until then; the owner then sees it, a collaborator the Workbench.
+                if (!data.roleKnown && ShellTabs.hiddenFrom(route)) Box(Modifier.fillMaxSize().background(DsColors.Bg0))
             }
         }
         // The widget chips ("Widgets n"): their widgets (ui.panels).
@@ -271,8 +275,8 @@ fun CrundiApp(
         }
         // What's new, over everything but a secret request (ui.operations.WhatsNew).
         WhatsNewOverlay(tour)
-        // Claude asking to use a secret: a card over every screen, answered with the PIN (ui.operations).
-        SecretPromptRoute()
+        // Claude asking to use a secret: a card over every screen but Secrets, which has it in its page (ui.operations).
+        if (route == null || Routes.areaOf(route) != Area.Secrets) SecretPromptRoute(overNav = atRoot)
         if (addingProject) AddProjectDialog(services, onDone = { alias ->
             addingProject = false
             if (alias != null) { services.shell.selectProject(alias); navigator.area(Area.Workbench) }
@@ -280,39 +284,6 @@ fun CrundiApp(
     }
     }
 }
-
-/** "Add project" from the rail or the project sheet: a name, and the folder if it is not the default one. */
-@Composable
-private fun AddProjectDialog(services: AppServices, onDone: (String?) -> Unit) {
-    var alias by remember { mutableStateOf("") }
-    var path by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    CrundiDialog(
-        "Add project", onDismiss = { onDone(null) },
-        message = "A short name for it, and its folder on the server. Leave the folder empty to make a new one in the projects folder.",
-        confirm = if (busy) "Adding…" else "Add project",
-        onConfirm = confirm@{
-            val a = alias.trim().lowercase()
-            if (!Regex("^[a-z0-9][a-z0-9._-]{0,63}$").matches(a)) { error = "Use letters, digits, dots, dashes or underscores."; return@confirm }
-            busy = true
-            scope.launch {
-                try {
-                    services.api.projects.add(a, path = path.trim().ifEmpty { null }, create = if (path.isBlank()) true else null)
-                    onDone(a)
-                } catch (e: Exception) { error = errorText(e); busy = false }
-            }
-        },
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            CrundiTextField(alias, { alias = it; error = null }, placeholder = "Name, e.g. my-app", mono = true, modifier = Modifier.fillMaxWidth())
-            CrundiTextField(path, { path = it }, placeholder = "/home/you/projects/my-app (optional)", mono = true, modifier = Modifier.fillMaxWidth())
-            error?.let { Text(it, style = CrundiType.Small.copy(color = CrundiColors.Red)) }
-        }
-    }
-}
-
 
 /**
  * Back with the keyboard up closes the keyboard, on every screen, and

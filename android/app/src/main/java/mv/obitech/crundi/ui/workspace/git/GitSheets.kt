@@ -22,6 +22,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import mv.obitech.crundi.api.GIT_UNSUPPORTED
 import mv.obitech.crundi.api.model.GitRepo
 import mv.obitech.crundi.ui.ds.DsActionMenu
+import mv.obitech.crundi.ui.ds.DsLeave
+import mv.obitech.crundi.ui.ds.dsFormCancel
 import mv.obitech.crundi.ui.ds.DsAskButtons
 import mv.obitech.crundi.ui.ds.DsButton
 import mv.obitech.crundi.ui.ds.DsButtonVariant
@@ -183,7 +185,10 @@ internal fun GitNameAtForm(
     val same = rename && clean == initial
     val bad = gitBadName(clean)
     val go = { if (clean.isNotEmpty() && !bad && !same) { onDismiss(); onOk(clean, other.trim(), checkout && check) } }
-    DsDialog(onDismiss, title, closeButton = false) {
+    // Name, Start at and Check it out: with all three changed, closing asks first (ruling 34).
+    val leave = DsLeave.of(false, listOfNotNull(initial to name, if (second != null) secondValue to other else null, if (checkout) true to check else null))
+    DsDialog(onDismiss, title, closeButton = false, leave = leave) {
+        val cancel = dsFormCancel(onDismiss)
         Column(Modifier.fillMaxWidth().padding(horizontal = DsDimens.S2), verticalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
             DsFieldLabel(if (rename) "New name" else "Name")
             DsSmallField(
@@ -197,7 +202,7 @@ internal fun GitNameAtForm(
                 DsSmallField(other, { other = it }, Modifier.fillMaxWidth(), placeholder = "A branch, a tag or a commit", mono = true, keyboard = KeyboardOptions(imeAction = ImeAction.Go), actions = KeyboardActions(onGo = { go() }))
             }
             if (checkout) mv.obitech.crundi.ui.ds.DsCheckbox(check, { check = it }, label = "Check it out")
-            DsAskButtons(ok, go, onDismiss, enabled = clean.isNotEmpty() && !bad && !same)
+            DsAskButtons(ok, go, cancel, enabled = clean.isNotEmpty() && !bad && !same)
         }
     }
 }

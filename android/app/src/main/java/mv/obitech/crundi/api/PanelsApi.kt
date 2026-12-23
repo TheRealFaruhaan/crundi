@@ -109,8 +109,14 @@ class WidgetsApi internal constructor(private val rpc: Rpc) {
         rpc.post("/api/widgets/fault", mapOf("project" to project, "id" to id, "message" to message.take(500), "where" to where.take(120)))
     }
 
-    /** Show it in every project, or back in its own. */
-    suspend fun setGlobal(project: String, id: String, global: Boolean): Widget = rpc.read(rpc.post("/api/widgets/scope", mapOf("project" to project, "id" to id, "global" to global)), "widget")
+    /**
+     * Show it in every project, or back in its own. The answer's in-place count is how many files of the project
+     * it still reads (inPlace; none from an older server, which does not send it).
+     */
+    suspend fun setGlobal(project: String, id: String, global: Boolean): WidgetScoped {
+        val o = rpc.post("/api/widgets/scope", mapOf("project" to project, "id" to id, "global" to global))
+        return WidgetScoped(rpc.read(o, "widget"), (o["inPlace"] as? kotlinx.serialization.json.JsonArray)?.size ?: 0)
+    }
 
     /** Delete it (its source folder too unless [keepSource]). */
     suspend fun delete(project: String, id: String, keepSource: Boolean = false) { rpc.post("/api/widgets/delete", mapOf("project" to project, "id" to id, "keepSource" to keepSource)) }
@@ -122,7 +128,13 @@ class WidgetsApi internal constructor(private val rpc: Rpc) {
     suspend fun renders(project: String, id: String): JsonObject? = rpc.get("/api/widgets/renders", mapOf("project" to project, "id" to id)).obj("renders")
     fun renderImagePath(project: String, id: String, name: String) =
         "/api/widgets/render-image?project=${URLEncoder.encode(project, "UTF-8")}&id=${URLEncoder.encode(id, "UTF-8")}&name=${URLEncoder.encode(name, "UTF-8")}"
+    /** One check render saved (the viewer's Download). */
+    suspend fun downloadRender(project: String, id: String, name: String, sink: java.io.OutputStream): DownloadInfo =
+        rpc.transport.download(ApiRequest("GET", "/api/widgets/render-image", mapOf("project" to project, "id" to id, "name" to name), headers = mapOf("Accept" to "*/*")), sink)
 }
+
+/** A widget moved in or out of every project, and how many project files it still reads where they are. */
+data class WidgetScoped(val widget: Widget, val inPlace: Int = 0)
 
 /** The query of GET /api/widgets/file: the widget, and the path it names (./x, files/x or project-relative). */
 internal fun fileQuery(project: String, id: String, path: String, download: Boolean = false): Map<String, String?> =

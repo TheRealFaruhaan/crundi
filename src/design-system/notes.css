@@ -1,0 +1,194 @@
+/* Notes tab, its workbench panel and floating notes: nt-... classes only (docs/build/redesign-7c.md). Reads only the new tokens, has no colour and no keyframes
+   of its own; a component two tabs need goes into ds.css instead. Held by scripts/test-tabs-css.mjs. */
+
+/* Every size of a page's words is multiplied by --nt-fs (the text size the person chose, on any ancestor; 1 is 14 px). */
+
+/* ─── The tab: ds-view > ds-cols; the list (300) with its own bar and Trash at the foot, the page at the right ─── */
+.nt-view { overflow: hidden; }
+.nt-side { padding: 0; overflow: hidden; }
+.nt-side__t { display: none; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; line-height: 1.5; font-weight: 500; color: var(--t1); }
+.nt-pages { box-sizing: border-box; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding: var(--s-2); scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
+.nt-item { position: relative; flex: none; }
+.nt-item > .ds-lrow { padding-right: 36px; }
+.nt-item__more { position: absolute; top: 50%; right: 6px; margin-top: -12px; }
+.nt-side--trash .nt-side__t { display: block; flex: none; }
+.nt-pages > .ds-empty, .nt-pages > .ds-load { flex: 1 1 auto; }
+.nt-pages > .ds-alert { flex: none; margin-bottom: var(--s-2); }
+.nt-foot { box-sizing: border-box; flex: none; padding: var(--s-1) var(--s-2); border-top: 1px solid var(--line); }
+.nt-foot > .ds-lrow { min-height: 36px; }
+/* Its one line stands in the middle of the row, beside the icon and the count (the row has room for a second line). */
+.nt-foot .ds-lrow__name { grid-row: 1 / 3; }
+/* A trashed page's row: its two buttons under its words. */
+.nt-trow { box-sizing: border-box; display: flex; flex-direction: column; gap: var(--s-1); flex: none; padding: var(--s-2); border-radius: var(--r-ctl); }
+.nt-trow + .nt-trow { border-top: 1px solid var(--line); border-radius: 0; }
+.nt-trow__h { display: flex; align-items: baseline; gap: var(--s-2); min-width: 0; }
+.nt-trow__at { flex: none; margin-left: auto; font-size: 12px; line-height: 1.5; color: var(--t3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.nt-trow__t { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 1.5; font-weight: 500; color: var(--t1); }
+.nt-trow__s { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 1.5; color: var(--t3); }
+.nt-trow__a { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-top: var(--s-1); }
+.nt-main { min-width: 0; }
+.nt-main > .ds-bar { gap: var(--s-2); }
+.nt-state { flex: none; font-size: 12px; line-height: 1.5; color: var(--t3); white-space: nowrap; }
+.nt-state--bad { color: var(--bad); }
+.nt-size { display: inline-flex; flex: none; }
+.nt-host { position: relative; flex: 1 1 auto; min-width: 0; min-height: 0; }
+.nt-host > .ds-empty, .nt-host > .ds-load { height: 100%; }
+@container ds-cols (min-width: 760px) {
+  .nt-side > .ds-bar > .ds-bar__sp { display: none; }
+  .nt-side > .ds-bar > .ds-search { flex: 1 1 auto; }
+}
+@container ds-cols (max-width: 759px) {
+  .nt-side__t { display: block; }
+  .nt-pages { padding: 0; }
+  .nt-item + .nt-item > .ds-lrow { border-top: 1px solid var(--line); }
+  .nt-pages > .ds-alert { margin: var(--s-3); }
+  .nt-foot { padding: 0; }
+  .nt-foot > .ds-lrow { min-height: var(--h-row); padding: 0 var(--s-4); border-radius: 0; }
+  .nt-trow { padding: var(--s-3) var(--s-4); border-radius: 0; }
+}
+@media (max-width: 640px) {
+  .nt-item > .ds-lrow { padding: var(--s-2) 44px var(--s-2) var(--s-4); }
+  .nt-item__more { right: var(--s-3); }
+  .nt-trow__t { font-size: 15px; }
+  .nt-trow__s { font-size: 13px; }
+  .nt-trow__a > .ds-btn { height: 40px; }
+}
+/* The text size's buttons go into "…" where the bar has no room for them. */
+@container ds-cols (max-width: 520px) { .nt-size { display: none; } }
+
+/* ─── A page ─── */
+.nt-root { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: hidden; background: var(--bg0); color: var(--t1); font-family: var(--sans); font-size: calc(14px * var(--nt-fs, 1)); line-height: 1.6; }
+.nt-root:focus { outline: none; }
+/* A save the server refused: why, with Retry, over the page. */
+.nt-warn { flex: none; padding: var(--s-2) var(--s-3) 0; }
+.nt-scroll { flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
+/* The page's column: 720 of words, with the margin at its left for the handles and folds. */
+.nt-page { position: relative; box-sizing: border-box; max-width: calc(720px + 56px + 24px); margin: 0 auto; padding: var(--s-6) var(--s-6) 160px 56px; }
+/* In a pane the saved state stands at the top right, over the page. */
+.nt-bar { position: absolute; top: var(--s-2); right: var(--s-3); z-index: 5; display: flex; align-items: center; gap: var(--s-2); font-size: 12px; line-height: 1.5; color: var(--t3); pointer-events: none; }
+.nt-bar[hidden] { display: none; }
+.nt-save { display: inline-flex; align-items: center; gap: 6px; pointer-events: auto; }
+.nt-save--bad { color: var(--bad); }
+.nt-title { margin: 0 0 var(--s-4); outline: none; font-size: calc(22px * var(--nt-fs, 1)); font-weight: 600; line-height: 1.3; word-break: break-word; }
+.nt-title:empty::before { content: "Untitled"; color: var(--t3); }
+.nt-msg { padding: var(--s-6) 0; }
+
+/* A block: the handles (add, grip) and the fold in the margin left of its words (they follow the level), in --t3, only on hover or focus. */
+.nt-block { position: relative; display: flex; align-items: flex-start; gap: 6px; margin: 0; padding: 1px 0; border-radius: 0; }
+.nt-gutter { position: absolute; left: calc(var(--nt-in, 0px) - 48px); top: 1px; display: flex; gap: 0; opacity: 0; transition: opacity var(--t-fast) var(--ease); }
+.nt-block:hover > .nt-gutter, .nt-block:focus-within > .nt-gutter, .nt-block.menu-open > .nt-gutter { opacity: 1; }
+.nt-gutter > .ds-ib { width: 24px; height: 24px; color: var(--t3); }
+.nt-gutter > .ds-ib > .ic { width: 14px; height: 14px; }
+.nt-grip { cursor: grab; touch-action: none; user-select: none; }
+.nt-fold { position: absolute; left: calc(var(--nt-in, 0px) - 64px); top: 1px; display: none; width: 16px; height: 24px; opacity: 0; transition: opacity var(--t-fast) var(--ease); }
+.nt-fold > .ic { width: 12px; height: 12px; transition: transform var(--t-fast) var(--ease); }
+.nt-block.kids > .nt-fold { display: inline-flex; }
+.nt-block:hover > .nt-fold, .nt-block:focus-within > .nt-fold, .nt-block.menu-open > .nt-fold, .nt-block.folded > .nt-fold { opacity: 1; }
+.nt-block.folded > .nt-fold > .ic { transform: rotate(-90deg); }
+.nt-block.nt-hid { display: none; }
+
+.nt-text { flex: 1; min-width: 0; padding: 2px 0; outline: none; white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere; }
+.nt-text:empty::before { content: attr(data-ph); color: var(--t3); pointer-events: none; }
+.nt-text:not(:focus):empty::before { content: ""; }
+.nt-block.t-h1 .nt-text { margin-top: var(--s-4); font-size: calc(20px * var(--nt-fs, 1)); font-weight: 600; line-height: 1.35; }
+.nt-block.t-h2 .nt-text { margin-top: var(--s-3); font-size: calc(16px * var(--nt-fs, 1)); font-weight: 600; line-height: 1.4; }
+.nt-block.t-h3 .nt-text { margin-top: var(--s-2); font-size: calc(14px * var(--nt-fs, 1)); font-weight: 600; }
+.nt-block.t-quote .nt-text { padding-left: var(--s-3); border-left: 2px solid var(--line-2); color: var(--t2); }
+.nt-mark { display: flex; flex: none; justify-content: center; width: 22px; padding-top: 2px; color: var(--t2); user-select: none; }
+.nt-block.t-bullet .nt-mark::before { content: ""; width: 5px; height: 5px; margin-top: .66em; border-radius: 50%; background: currentColor; }
+.nt-block.t-number .nt-mark { justify-content: flex-end; padding-right: 2px; font-variant-numeric: tabular-nums; }
+/* A to-do's tick is the design system's check (ds-check), set on the line of its words. */
+.nt-block > .ds-check { flex: none; margin: calc((1.6em - 16px) / 2 + 1px) var(--s-1) 0 var(--s-05); }
+.nt-block.t-todo.done .nt-text { color: var(--t3); text-decoration: line-through; }
+.nt-block[data-level="1"] { --nt-in: 28px; padding-left: var(--nt-in); }
+.nt-block[data-level="2"] { --nt-in: 56px; padding-left: var(--nt-in); }
+.nt-block[data-level="3"] { --nt-in: 84px; padding-left: var(--nt-in); }
+.nt-block[data-level="4"] { --nt-in: 112px; padding-left: var(--nt-in); }
+.nt-block[data-level="5"] { --nt-in: 140px; padding-left: var(--nt-in); }
+
+/* Code: the output's look (ds-pre): mono 12/1.5 on --bg0, a --line edge, radius 8, padding 8 12. Its language, wrap and copy stand in a row of its own over the code, always (a touch has no hover). */
+.nt-code-wrap { position: relative; flex: 1; min-width: 0; margin: var(--s-1) 0; border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--bg0); }
+.nt-code-wrap:focus-within { border-color: var(--line-2); }
+.nt-code { flex: 1; min-width: 0; margin: 0; padding: var(--s-2) var(--s-3); outline: none; font-family: var(--mono); font-size: calc(12px * var(--nt-fs, 1)); line-height: 1.5; white-space: pre; overflow-x: auto; tab-size: 2; }
+.nt-block.wrap .nt-code { white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere; }
+.nt-code-head { display: flex; align-items: center; gap: 2px; padding: 2px var(--s-1) 0; }
+.nt-code-head > .nt-langbtn { margin-right: auto; }
+.nt-code-head > .ds-ib { width: auto; min-width: 24px; height: 22px; padding: 0 6px; gap: 6px; font-size: 12px; font-weight: 400; color: var(--t3); }
+.nt-code-head > .ds-ib > .ic { width: 13px; height: 13px; }
+.nt-code-head > .ds-ib[aria-pressed="true"] { color: var(--t1); background: var(--bg3); }
+.nt-cm .cm-editor { background: transparent; }
+.nt-cm .cm-editor.cm-focused { outline: none; }
+.nt-cm .cm-scroller { font-family: var(--mono); font-size: calc(12px * var(--nt-fs, 1)); line-height: 1.5; }
+.nt-cm .cm-content { padding: var(--s-05) 0 var(--s-2); }
+.nt-cm .cm-editor, .nt-cm .cm-scroller { border-radius: 7px; }
+.nt-cm .cm-line { padding: 0 var(--s-3); }
+.nt-cm .cm-placeholder { color: var(--t3); }
+
+.nt-hr { flex: 1; margin: var(--s-3) 0; border: 0; border-top: 1px solid var(--line-2); cursor: pointer; }
+.nt-hr:focus { outline: none; }
+.nt-block.t-divider.sel .nt-hr { border-top-color: var(--t2); }
+
+.nt-table-wrap { flex: 1; min-width: 0; margin: 6px 0; }
+.nt-table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.nt-table td { min-width: 40px; padding: 6px var(--s-2); border: 1px solid var(--line-2); outline: none; vertical-align: top; white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere; }
+.nt-table.head tr:first-child td { background: var(--bg1); font-weight: 600; }
+.nt-table td:focus { box-shadow: inset 0 0 0 2px var(--accent); }
+.nt-tbar { display: none; flex-wrap: wrap; gap: var(--s-1); margin-top: 6px; }
+.nt-table-wrap:focus-within .nt-tbar { display: flex; }
+
+.nt-root a { color: var(--t1); text-decoration: underline; text-decoration-color: var(--t3); text-underline-offset: 2px; cursor: text; }
+.nt-root code { padding: 0 4px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg2); font-family: var(--mono); font-size: .88em; }
+.nt-add-end { display: block; width: 100%; min-height: 80px; cursor: text; }
+.nt-dropline { position: absolute; left: 44px; right: 0; z-index: 4; display: none; height: 2px; margin-top: -1px; border-radius: 1px; background: var(--accent); pointer-events: none; }
+
+/* Blocks chosen together: one --bg3 run, rounded only at its ends; a bar over the page with what can be done with them. */
+.nt-block.bsel { background: var(--bg3); }
+.nt-block.bsel:not(.bsel + .bsel) { border-top-left-radius: 6px; border-top-right-radius: 6px; }
+.nt-block.bsel:not(:has(+ .bsel)) { border-bottom-left-radius: 6px; border-bottom-right-radius: 6px; }
+.nt-root.nt-blockmode .nt-text, .nt-root.nt-dragsel .nt-text { -webkit-user-select: none; user-select: none; }
+.nt-selbar { position: absolute; top: 0; left: 0; right: 0; z-index: 7; box-sizing: border-box; display: none; align-items: center; gap: var(--s-1); height: var(--h-row); padding: 0 var(--s-3); border-bottom: 1px solid var(--line); background: var(--bg1); font-size: 12.5px; }
+.nt-selbar.on { display: flex; }
+.nt-selbar__n { margin: 0 6px 0 var(--s-1); color: var(--t2); white-space: nowrap; }
+.nt-selbar__sp { flex: 1 1 0; min-width: 0; }
+
+/* The format bar over selected words (and, on a touch screen, the format keys over the keyboard). */
+.nt-fmt { position: fixed; z-index: 1002; display: flex; align-items: center; gap: 2px; padding: var(--s-1); border: 1px solid var(--line-2); border-radius: 10px; background: var(--bg2); box-shadow: var(--shadow-float); }
+.nt-fmt > .ds-ib[aria-pressed="true"] { color: var(--t1); background: var(--bg3); }
+.nt-fmt__sep { align-self: stretch; width: 1px; margin: 3px var(--s-1); background: var(--line); }
+.nt-fmt > .ds-field { width: 220px; }
+.nt-keys { position: fixed; left: 0; right: 0; bottom: 0; z-index: 900; box-sizing: border-box; display: flex; align-items: center; gap: var(--s-1); height: var(--h-row); padding: 0 var(--s-2); overflow-x: auto; border-top: 1px solid var(--line); background: var(--bg1); scrollbar-width: none; }
+.nt-keys[hidden] { display: none; }
+.nt-keys > .ds-ib { width: 40px; height: 40px; }
+.nt-keys > .ds-ib > .ic { width: 18px; height: 18px; }
+.nt-keys__sp { flex: 1 1 0; }
+
+/* The slash menu and the language list: the design system's menu, with a search field in the second. */
+.nt-menu { max-height: 320px; }
+.nt-menu > .ds-field { width: 100%; margin-bottom: var(--s-1); }
+.nt-menu__k { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 16px; height: 16px; margin-top: var(--s-05); font: 500 10px/1 var(--mono); color: var(--t3); }
+.nt-menu__k > .ic { width: 16px; height: 16px; }
+.nt-menu__d { margin-left: auto; padding-left: var(--s-3); font: 400 12px/1.5 var(--mono); color: var(--t3); }
+.nt-menu__none { padding: var(--s-2); font-size: 12.5px; line-height: 1.5; color: var(--t3); }
+
+/* ─── A pane with no page yet: start one, or open one of the project's ─── */
+.nt-pick { box-sizing: border-box; height: 100%; overflow-y: auto; padding: var(--s-4); }
+.nt-pick__col { display: flex; flex-direction: column; gap: var(--s-3); width: 100%; max-width: 520px; margin: 0 auto; }
+.nt-pick__head { display: flex; align-items: center; gap: var(--s-2); }
+.nt-pick__head > .ds-search { flex: 1 1 auto; max-width: none; }
+.nt-pick__list { display: flex; flex-direction: column; }
+
+/* Narrow: a margin of 48 holds the fold and the grip (Add below is the slash key's, or Enter's, there). */
+@media (max-width: 700px) {
+  .nt-page { padding: var(--s-4) var(--s-4) 120px 48px; }
+  .nt-gutter { left: calc(var(--nt-in, 0px) - 28px); }
+  .nt-gutter > .ds-ib:first-child { display: none; }
+  .nt-fold { left: calc(var(--nt-in, 0px) - 48px); width: 20px; }
+}
+/* A touch phone: the words start 16 in, as on Android. The grip goes (the format keys over the keyboard have the block's
+   menu, Turn into and the indents); the fold stands in those 16, beside its own level, and never pushes the words. */
+@media (max-width: 640px) and (pointer: coarse) {
+  .nt-page { padding-left: var(--s-4); }
+  .nt-gutter { display: none; }
+  .nt-fold { left: calc(var(--nt-in, 0px) - 16px); width: 16px; }
+}
+@media (prefers-reduced-motion: reduce) { .nt-gutter, .nt-fold, .nt-fold > .ic { transition: none; } }

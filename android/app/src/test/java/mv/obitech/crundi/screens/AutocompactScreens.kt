@@ -15,13 +15,9 @@ import androidx.compose.ui.Modifier
 import mv.obitech.crundi.api.ChatsApi
 import mv.obitech.crundi.api.model.ChatContext
 import mv.obitech.crundi.api.model.ChatDefaults
-import mv.obitech.crundi.api.model.ClaudeAutocompact
-import mv.obitech.crundi.api.model.ClaudeAutocompactModel
 import mv.obitech.crundi.ui.chats.ComposerInfo
 import mv.obitech.crundi.ui.chats.ComposerMenu
 import mv.obitech.crundi.ui.chats.ComposerMenuPanel
-import mv.obitech.crundi.ui.operations.ChatsGroup
-import mv.obitech.crundi.ui.operations.SettingsChats
 import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.theme.DsDimens
 import mv.obitech.crundi.ui.theme.DsTheme
@@ -85,48 +81,5 @@ class AutocompactScreens : ScreenshotTest() {
 
     @Test fun modelOlderServer() = shoot("p4-model-autocompact-older") {
         Menu(ComposerMenu.Model, info.copy(caps = caps - ChatsApi.Caps.AUTOCOMPACT_LIVE, autocompact = "400000"))
-    }
-
-    // ─── Settings › Chats (O6) ───
-
-    private val list = ClaudeAutocompact(
-        listOf(
-            ClaudeAutocompactModel("fable", "claude-fable-5-2", "Fable 5.2", 1_000_000),
-            ClaudeAutocompactModel("opus", "claude-opus-5-5", "Opus 5.5", 1_000_000, "400000", "model"),
-            ClaudeAutocompactModel("sonnet", "claude-sonnet-5-5", "Sonnet 5.5", 1_000_000, "300000", "all"),
-            ClaudeAutocompactModel("haiku", "claude-haiku-5-5", "Haiku 5.5", 1_000_000),
-        ),
-        sizes = ChatsApi.AUTOCOMPACT_SIZES,
-    )
-    private fun chats(c: ClaudeAutocompact? = list, load: String? = null, owner: Boolean = true, error: String? = null) =
-        SettingsChats(supported = true, owner = owner, defaults = ChatDefaults("acceptEdits", ""), claudeSupported = true, claude = c, claudeLoad = load, claudeError = error)
-
-    @Test fun settings() = shoot("p4-settings-autocompact") {
-        Labelled(
-            "Set for two models" to { ChatsGroup(chats(), {}, {}) },
-            "Every model Auto" to { ChatsGroup(chats(list.copy(models = list.models.map { it.copy(value = "auto", from = "none") })), {}, {}) },
-            "Loading" to { ChatsGroup(chats(null), {}, {}) },
-            "A refused change" to { ChatsGroup(chats(error = "Claude Code's settings file is not valid JSON. Fix it on the server first."), {}, {}) },
-        )
-    }
-
-    @Test fun settingsUnavailable() = shoot("p4-settings-autocompact-unavailable") {
-        Labelled(
-            "A collaborator" to { ChatsGroup(chats(null, owner = false), {}, {}) },
-            "CLAUDE_CODE_AUTO_COMPACT_WINDOW set" to { ChatsGroup(chats(list.copy(env = 200_000)), {}, {}) },
-            "Settings file not valid JSON" to { ChatsGroup(chats(null, load = "invalid"), {}, {}) },
-            "Failed to load" to { ChatsGroup(chats(null, load = "failed"), {}, {}) },
-            "An older server (today's row)" to { ChatsGroup(SettingsChats(supported = true, defaults = ChatDefaults("acceptEdits", "400000")), {}, {}) },
-        )
-    }
-
-    /** The sheet: the plan's models, each with its value and a chevron. */
-    @Test fun settingsSheet() = shoot("p4-settings-autocompact-sheet") {
-        DsTheme { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { Column { ChatsGroup(chats(), {}, {}, openAt = "claude") } } }
-    }
-
-    /** A model's sizes, opened in the sheet's place. */
-    @Test fun settingsSizes() = shoot("p4-settings-autocompact-sizes") {
-        DsTheme { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { Column { ChatsGroup(chats(), {}, {}, openAt = "claude:claude-opus-5-5") } } }
     }
 }

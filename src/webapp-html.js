@@ -9,7 +9,7 @@
 import { statSync } from 'fs';
 import { join, dirname } from 'path';
 import { miniSvg, headSvg, wordSvg, BRAND_CSS } from './brand.js';
-import { DS_CSS, SHELL_CSS, CHAT_CSS, WIDGETS_CSS, WIDGET_NATIVE_CSS, CRU_CSS, KANBAN_CSS, FACTORY_CSS, GIT_CSS, FILES_CSS } from './design-system.js';
+import { DS_CSS, SHELL_CSS, CHAT_CSS, WIDGETS_CSS, WIDGET_NATIVE_CSS, CRU_CSS, KANBAN_CSS, FACTORY_CSS, GIT_CSS, FILES_CSS, TABS_CSS } from './design-system.js';
 import { fileURLToPath } from 'url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -49,7 +49,7 @@ export function getWebappHtml(botUsername, appVersion = '') {
   <title>Crundi</title>
   <!-- PWA -->
   <link rel="manifest" href="/manifest.webmanifest">
-  <meta name="theme-color" content="#0a0a0f">
+  <meta name="theme-color" content="#0e0f11">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -67,42 +67,9 @@ export function getWebappHtml(botUsername, appVersion = '') {
     .ic { width: 1em; height: 1em; display: inline-block; vertical-align: -0.125em; flex-shrink: 0; pointer-events: none; }
 
     :root {
-      --bg-primary: #0a0a0f;
-      --bg-secondary: #12121a;
-      --bg-tertiary: #1a1a28;
-      --bg-hover: #22223a;
-      --bg-card: #14141f;
-      --border: #2a2a3d;
-      --border-subtle: #1e1e30;
-      --text-primary: #e8e8f0;
-      --text-secondary: #8888a8;
-      --text-muted: #5a5a78;
-      --accent: #6366f1;
-      --accent-hover: #818cf8;
-      --accent-deep: #4f46e5;   /* the dark end of the mark */
-      --amber: #fbbf24;         /* the mark's warm parts; the one warm colour here */
-      --accent-dim: rgba(99, 102, 241, 0.15);
-      --green: #10b981;
-      --green-dim: rgba(16, 185, 129, 0.15);
-      --red: #ef4444;
-      --red-dim: rgba(239, 68, 68, 0.15);
-      --yellow: #f59e0b;
-      --sky: #38bdf8;
-      --yellow-dim: rgba(245, 158, 11, 0.15);
-      --sidebar-width: 240px;
-      --topbar-height: 48px;
-      --radius: 10px;
-      --radius-sm: 6px;
-      --mono: "Cascadia Code", "Fira Code", "JetBrains Mono", "Consolas", monospace;
-      /* depth + signature accent (terminal-native console aesthetic) */
-      --accent-grad: linear-gradient(135deg, #6366f1 0%, #818cf8 100%);
-      --shadow-sm: 0 1px 2px rgba(0,0,0,0.45);
-      --shadow-md: 0 6px 20px rgba(0,0,0,0.5);
-      --shadow-lg: 0 24px 60px rgba(0,0,0,0.6);
-      --surface-hi: inset 0 1px 0 rgba(255,255,255,0.045);  /* top edge highlight */
-      --ring: 0 0 0 3px rgba(99,102,241,0.28);               /* focus glow */
-      --glow: 0 0 24px rgba(99,102,241,0.35);
-      /* ─── Design system (docs/design-system.md). New names only: every name above keeps its value until phase 7. ─── */
+      /* The design system's tokens (docs/design-system.md). The names of before it are gone from the app: a widget's
+         frame still has them (src/widget-runtime/kit.css), and What's new its own list (src/whatsnew.js). */
+      --accent: #8b8ef5;  --mono: "Geist Mono", ui-monospace, "Cascadia Code", monospace;
       --bg0: #0e0f11;  --bg1: #141518;  --bg2: #1a1b1f;  --bg3: #212226;
       --line: rgba(230,232,238,.07);  --line-2: rgba(230,232,238,.12);
       --t1: #e7e8eb;  --t2: #a2a4ac;  --t3: #6b6e77;
@@ -129,185 +96,27 @@ ${KANBAN_CSS}
 ${FACTORY_CSS}
 ${GIT_CSS}
 ${FILES_CSS}
+${TABS_CSS}
 
     body {
-      font-family: -apple-system, "Segoe UI", system-ui, sans-serif;
-      /* atmospheric depth: faint indigo glows in opposite corners over near-black */
-      background:
-        radial-gradient(1100px 560px at 82% -12%, rgba(99,102,241,0.10), transparent 60%),
-        radial-gradient(820px 480px at -8% 112%, rgba(129,140,248,0.06), transparent 60%),
-        var(--bg-primary);
-      background-attachment: fixed;
-      color: var(--text-primary);
+      font: 400 13px/1.5 var(--sans);
+      background: var(--bg0);
+      color: var(--t1);
+      -webkit-font-smoothing: antialiased;
       height: 100dvh;
       overflow: hidden;
       -webkit-tap-highlight-color: transparent;
     }
 
+    /* The keyboard's focus, where a thing has no rule of its own: the design system's ring, at no weight. */
+    :where(a, button, input, textarea, select, summary, [tabindex]):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
     /* ─── The mark, and how it moves ─── */
     ${BRAND_CSS}
 
-    /* ─── Start-up screen ───
-       Up from the first paint until the page knows whether to show the app or
-       the sign-in form. Without it the sign-in form flashed on every load,
-       signed in or not. */
-    #boot {
-      position: fixed; inset: 0; z-index: 100000;
-      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px;
-      background:
-        radial-gradient(700px 420px at 50% 38%, rgba(99,102,241,0.13), transparent 70%),
-        var(--bg-primary);
-      transition: opacity 0.28s ease, visibility 0s linear 0.28s;
-    }
-    #boot.gone { opacity: 0; visibility: hidden; pointer-events: none; }
-    #boot .cb-mini { width: 104px; height: 104px; }
-    #boot .cb-word { height: 30px; width: auto; color: var(--text-primary); }
-    #boot .boot-note { font-family: var(--mono); font-size: 0.72rem; letter-spacing: 0.06em; color: var(--text-secondary); min-height: 1.2em; }
-    @media (prefers-reduced-motion: reduce) { #boot { transition: none; } }
+    /* Start-up, signing in and the first run, the notices, the download tray, Connect a phone: src/design-system/around.css. */
 
     /* ─── Reconnecting ─── the line is ds-reconn in the top bar (src/design-system/shell.css). */
-
-    /* ─── Login Screen ─── */
-    #login-screen {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      min-height: 100dvh;
-      overflow-y: auto;
-      padding: 20px 12px;
-      box-sizing: border-box;
-      gap: 32px;
-    }
-    #login-screen .login-logo {
-      width: 112px;
-      height: 112px;
-      margin-bottom: -18px;
-      filter: drop-shadow(0 12px 34px rgba(99, 102, 241, 0.45));
-    }
-    #login-screen h1 { margin: 0; line-height: 0; color: var(--text-primary); }
-    #login-screen h1 .cb-word { height: 44px; width: auto; }
-    #login-screen .subtitle {
-      color: var(--text-secondary);
-      font-size: 0.95rem;
-      margin-top: -20px;
-      animation: loginReveal 0.6s cubic-bezier(0.22,1,0.36,1) 0.16s both;
-    }
-    #login-screen .login-box {
-      background: linear-gradient(180deg, rgba(255,255,255,0.025), transparent 40%), var(--bg-secondary);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 40px 48px;
-      text-align: center;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 24px;
-      box-shadow: var(--shadow-lg), var(--surface-hi);
-      animation: loginReveal 0.6s cubic-bezier(0.22,1,0.36,1) 0.24s both;
-    }
-    @keyframes loginReveal { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
-    @media (prefers-reduced-motion: reduce) {
-      #login-screen .subtitle, #login-screen .login-box { animation: none; }
-    }
-    #login-screen .login-box p {
-      color: var(--text-secondary);
-      font-size: 0.9rem;
-    }
-    #telegram-login-container {
-      min-height: 44px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-
-    /* ─── The collaborator's way in ─── */
-
-    #collab-login-link a, #collab-login-back {
-      font-size: 0.78rem; color: var(--text-muted); text-decoration: none;
-    }
-    #collab-login-link a:hover, #collab-login-back:hover { color: var(--accent-hover); }
-    #collab-login-back { text-align: center; margin-top: 2px; }
-    #collab-login-head {
-      color: var(--text-primary); font-size: 0.95rem; font-weight: 600; text-align: center;
-    }
-    /* Shown INSTEAD of the owner's options, not underneath them. Overrides the
-       inline display the password form sets for itself. */
-    .login-box.collab-mode #login-prompt,
-    .login-box.collab-mode #telegram-login-container,
-    .login-box.collab-mode #login-or,
-    .login-box.collab-mode #password-login,
-    .login-box.collab-mode #collab-login-link,
-    .login-box.collab-mode #oauth-login,
-    .login-box.restore-mode #oauth-login { display: none !important; }
-    /* Google / GitHub buttons: flat, the provider's mark in the text colour. */
-    #oauth-login { flex-direction: column; gap: 10px; width: 260px; }
-    .oauth-btn {
-      display: flex; align-items: center; justify-content: center; gap: 10px;
-      padding: 9px 12px; border-radius: 8px; border: 1px solid var(--border);
-      background: var(--bg-primary); color: var(--text-primary);
-      font: inherit; font-size: 0.9rem; font-weight: 600; cursor: pointer;
-    }
-    .oauth-btn:hover { border-color: var(--accent); background: var(--bg-tertiary, var(--bg-primary)); }
-    .oauth-btn:disabled { opacity: 0.55; cursor: default; }
-    .oauth-btn svg { width: 18px; height: 18px; flex: none; }
-    #oauth-wait { color: var(--text-secondary); font-size: 0.8rem; line-height: 1.5; text-align: center; }
-    #oauth-wait b { display: block; font-family: var(--mono); font-size: 1.4rem; letter-spacing: 0.3em; color: var(--text-primary); margin: 6px 0; }
-    #oauth-wait a { color: var(--accent-hover); cursor: pointer; }
-
-    /* ─── Room for the on-screen keyboard ─── */
-    /*
-       The screen was height:100dvh and centred, so when a phone keyboard opened
-       the fields it was there to fill went under it with no way to scroll up.
-       Now it scrolls, and "safe" keeps the top reachable when the content is
-       taller than the viewport — plain centring clips both ends.
-    */
-    #login-screen {
-      justify-content: center;
-      justify-content: safe center;
-    }
-    #login-screen.compact { gap: 14px; }
-    #login-screen.compact .login-logo { display: none; }
-    #login-screen.compact h1 .cb-word { height: 26px; }
-    #login-screen.compact .subtitle { display: none; }
-    #login-screen.compact .login-box { padding: 20px 22px; gap: 14px; }
-
-    /* ─── Import Dialog ─── */
-    #import-dialog {
-      display: none;
-      position: fixed; inset: 0;
-      background: rgba(0,0,0,0.7);
-      z-index: 1000;
-      align-items: center;
-      justify-content: center;
-    }
-    #import-dialog.visible { display: flex; }
-    #import-dialog .dialog {
-      background: var(--bg-secondary);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 32px;
-      max-width: 440px;
-      width: 90%;
-    }
-    #import-dialog h2 { margin-bottom: 12px; font-size: 1.2rem; }
-    #import-dialog p { color: var(--text-secondary); font-size: 0.9rem; margin-bottom: 20px; line-height: 1.5; }
-    #import-dialog .buttons { display: flex; gap: 12px; justify-content: flex-end; }
-    #import-dialog button {
-      padding: 8px 20px;
-      border-radius: var(--radius-sm);
-      border: 1px solid var(--border);
-      background: var(--bg-tertiary);
-      color: var(--text-primary);
-      cursor: pointer;
-      font-size: 0.9rem;
-    }
-    #import-dialog button:hover { background: var(--bg-hover); }
-    #import-dialog button.primary {
-      background: var(--accent);
-      border-color: var(--accent);
-    }
-    #import-dialog button.primary:hover { background: var(--accent-hover); }
 
     /* ─── Main App ─── */
     #app {
@@ -327,82 +136,6 @@ ${FILES_CSS}
     }
 
     /* ─── Sidebar ─── the project rail is .shl-rail (src/design-system/shell.css). */
-
-    /* ─── Inbox view: threads on the left, the open one as a conversation ─── */
-    .inbox-panel { padding: 0; }
-    .ibx { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-    .ibx-head { display: flex; align-items: center; gap: 10px; padding: 14px 18px; border-bottom: 1px solid var(--border-subtle); flex-wrap: wrap; }
-    .ibx-title { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 1rem; color: var(--text-primary); }
-    .ibx-sub { color: var(--text-muted); font-size: 0.78rem; }
-    .ibx-head .spacer, .ibx-chead .spacer { flex: 1; }
-    .ibx-btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--bg-tertiary); color: var(--text-secondary); font-size: 0.78rem; cursor: pointer; white-space: nowrap; }
-    .ibx-btn:hover { border-color: var(--accent); color: var(--text-primary); }
-    .ibx-btn.danger:hover { border-color: var(--red); color: var(--red); }
-    .ibx-body { display: flex; flex: 1; min-height: 0; }
-    .ibx-list { width: 360px; flex-shrink: 0; overflow-y: auto; border-right: 1px solid var(--border-subtle); }
-    .ibx-row { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 12px 14px; border: 0; border-bottom: 1px solid var(--border-subtle); background: transparent; color: var(--text-secondary); text-align: left; cursor: pointer; font: inherit; }
-    .ibx-row:hover { background: var(--bg-hover); }
-    .ibx-row.active { background: var(--accent-dim); }
-    .ibx-ic { flex-shrink: 0; width: 34px; height: 34px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--bg-tertiary); color: var(--text-secondary); }
-    .ibx-ic { position: relative; }
-    .ibx-ic.has-pico { background: transparent; }
-    .ibx-ic .ibx-pico { width: 34px; height: 34px; border-radius: 9px; object-fit: cover; }
-    .ibx-ic .ibx-pbadge { position: absolute; right: -3px; bottom: -3px; width: 16px; height: 16px; border-radius: 5px; overflow: hidden; display: flex; align-items: center; justify-content: center; background: var(--accent); color: #fff; font-size: 8px; font-weight: 700; border: 1.5px solid var(--bg-secondary); }
-    .ibx-ic .ibx-pbadge img { width: 100%; height: 100%; object-fit: cover; }
-    .ibx-ic .ic { width: 16px; height: 16px; }
-    .ibx-ic.t-chat { color: var(--accent-hover); }
-    .ibx-ic.t-project { color: var(--sky); }
-    .ibx-ic.t-cru { color: var(--green); }
-    .ibx-ic.t-system { color: var(--amber); }
-    .ibx-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-    .ibx-t { font-size: 0.86rem; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .ibx-row.unread .ibx-t { font-weight: 600; }
-    .ibx-s { font-size: 0.7rem; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .ibx-m { font-size: 0.76rem; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
-    .ibx-row.unread .ibx-m { color: var(--text-secondary); }
-    .ibx-when { flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; font-size: 0.7rem; color: var(--text-muted); }
-    .ibx-count { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 0.66rem; font-weight: 700; line-height: 18px; text-align: center; }
-    .ibx-more { width: 100%; padding: 10px; border: 0; background: transparent; color: var(--accent-hover); cursor: pointer; font-size: 0.8rem; }
-    .ibx-detail { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
-    .ibx-chead { display: flex; align-items: center; gap: 10px; padding: 12px 18px; border-bottom: 1px solid var(--border-subtle); flex-wrap: wrap; }
-    .ibx-chead .ibx-ct { display: flex; flex-direction: column; min-width: 0; }
-    .ibx-chead .ibx-ct b { color: var(--text-primary); font-size: 0.95rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .ibx-chead .ibx-ct span { color: var(--text-muted); font-size: 0.74rem; }
-    .ibx-back { display: none; }
-    .ibx-conv { flex: 1; overflow-y: auto; padding: 16px 18px 24px; display: flex; flex-direction: column; gap: 12px; }
-    .ibx-msg { position: relative; max-width: 760px; background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: var(--radius); padding: 10px 14px 12px; }
-    .ibx-msg.new { border-left: 3px solid var(--accent); }
-    .ibx-msg.focus { box-shadow: var(--ring); border-color: var(--accent); }
-    .ibx-mh { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; padding-right: 22px; }
-    .ibx-mh .ic { width: 14px; height: 14px; color: var(--text-muted); flex-shrink: 0; }
-    .ibx-mh .k-alert, .ibx-mh .k-permission { color: var(--amber); }
-    .ibx-mh .k-question { color: var(--sky); }
-    .ibx-mt { color: var(--text-primary); font-weight: 600; font-size: 0.86rem; word-break: break-word; }
-    .ibx-mtime { margin-left: auto; color: var(--text-muted); font-size: 0.7rem; white-space: nowrap; }
-    .ibx-mdel { position: absolute; top: 8px; right: 8px; width: 22px; height: 22px; border: 0; border-radius: 50%; background: transparent; color: var(--text-muted); cursor: pointer; display: flex; align-items: center; justify-content: center; opacity: 0.55; }
-    .ibx-mdel:hover { opacity: 1; color: var(--red); background: var(--red-dim); }
-    .ibx-mdel .ic { width: 13px; height: 13px; }
-    .ibx-text { white-space: pre-wrap; word-break: break-word; color: var(--text-secondary); font-size: 0.85rem; line-height: 1.55; }
-    .ibx-media { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
-    .ibx-img img { max-width: 100%; max-height: 50vh; border-radius: var(--radius-sm); border: 1px solid var(--border-subtle); display: block; }
-    .ibx-file { display: inline-flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--bg-tertiary); color: var(--text-primary); text-decoration: none; font-size: 0.82rem; max-width: 100%; }
-    .ibx-file:hover { border-color: var(--accent); }
-    .ibx-file .ibx-fn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .ibx-file .ibx-fs { color: var(--text-muted); font-size: 0.74rem; }
-    .ibx-file.missing { color: var(--text-muted); }
-    .ibx-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: var(--text-muted); text-align: center; padding: 24px; font-size: 0.84rem; }
-    .ibx-empty .ic { width: 34px; height: 34px; opacity: 0.6; }
-    .ibx-list .ibx-empty { padding: 40px 20px; }
-    @media (max-width: 768px) {
-      .ibx-head { padding: 10px 12px; }
-      .ibx-list { width: 100%; border-right: 0; }
-      .ibx.has-open .ibx-list { display: none; }
-      .ibx.has-open .ibx-head { display: none; }
-      .ibx:not(.has-open) .ibx-detail { display: none; }
-      .ibx-chead { padding: 10px 12px; }
-      .ibx-back { display: inline-flex; }
-      .ibx-conv { padding: 12px 10px 20px; }
-    }
 
     /* ─── Terminal Area ─── */
     .terminal-area {
@@ -437,16 +170,8 @@ ${FILES_CSS}
       overflow: hidden;
     }
     .term-cell.term-drop-hover { outline: 2px dashed var(--accent); outline-offset: -2px; }
-    .fl-f[data-drag-ref], .media-card[data-drag-ref] { cursor: grab; }
+    .fl-f[data-drag-ref] { cursor: grab; }
     body.wb-drag-armed .term-cell[data-tid] { outline: 2px dashed var(--accent); outline-offset: -2px; }
-    /* The old header, until Web chat moves the live chat and terminal headers onto panelHeadHtml (then ds-ph). */
-    .term-head:not(.ds-ph) {
-      display: flex; align-items: center; gap: 4px;
-      padding: 3px 4px 3px 2px;
-      background: var(--bg-secondary);
-      border-bottom: 1px solid var(--border);
-      flex-shrink: 0; user-select: none;
-    }
     .term-cell.pane-full {
       position: fixed !important; inset: 0 !important; z-index: 390;
       width: auto !important; height: auto !important; max-width: none !important; max-height: none !important;
@@ -466,19 +191,6 @@ ${FILES_CSS}
     .term-cell.pane-full .term-close { display: none; }
     /* On a phone the mosaic's floating split buttons sat over the header, on top of the title and the buttons. */
     @media (max-width: 640px) { .term-grid.mosaic.mobile .leaf-ctrls { display: none; } }
-    .term-head-spacer { flex: 1; }
-    .term-font-btn, .term-head-btn {
-      border: 1px solid var(--border); background: var(--bg-primary);
-      color: var(--text-secondary); cursor: pointer; border-radius: var(--radius-sm);
-      font-size: 11px; line-height: 1; padding: 3px 6px; flex-shrink: 0;
-    }
-    .term-font-btn:hover, .term-head-btn:hover { color: var(--text-primary); border-color: var(--accent); }
-    .svc-pub-tag { flex: none; font-size: 0.66rem; text-transform: uppercase; letter-spacing: 0.04em;
-      padding: 2px 6px; border-radius: 4px; background: var(--yellow-dim, rgba(234,179,8,0.15));
-      color: var(--yellow, #eab308); }
-    .svc-fwd-pub { display: flex; align-items: center; gap: 7px; flex-basis: 100%;
-      margin-top: 6px; font-size: 0.74rem; color: var(--text-muted); cursor: pointer; }
-    .svc-fwd-pub input { accent-color: var(--accent); margin: 0; }
     .term-body { position: relative; flex: 1; padding: 4px; overflow: hidden; min-height: 0; }
     .term-mount { height: 100%; }
     .term-body .xterm { height: 100%; }
@@ -502,9 +214,8 @@ ${FILES_CSS}
     .term-launch .ds-btn--primary.tl-last::after { background: var(--bg0); }
     /* The resume chooser is the shell's (shl-cr in shell.css, phase 4). What stays here is the launch's own busy look. */
     /* Launching: the pressed button gets a spinner, the rest grey out. */
-    .cr-choice button:disabled { cursor: default; }
     button:disabled:not(.cr-busy) { cursor: default; }
-    .cr-choice button:disabled:not(.cr-busy), .term-launch button:disabled:not(.cr-busy) { opacity: 0.4; }
+    .term-launch button:disabled:not(.cr-busy) { opacity: 0.4; }
     /* Any button that spawns a terminal or chat, not just the resume choice. */
     button.cr-busy {
       position: relative; color: transparent !important;
@@ -512,110 +223,19 @@ ${FILES_CSS}
     button.cr-busy svg, button.cr-busy .tl-txt { visibility: hidden; }
     button.cr-busy::after {
       content: ''; position: absolute; top: 50%; left: 50%;
-      width: 15px; height: 15px; margin: -7.5px 0 0 -7.5px;
-      border: 2px solid rgba(255,255,255,0.35); border-top-color: #fff;
+      width: 14px; height: 14px; margin: -7px 0 0 -7px; box-sizing: border-box;
+      border: 1.5px solid var(--line-2); border-top-color: var(--t2);
       border-radius: 50%; animation: crSpin 0.7s linear infinite;
     }
+    /* On the white button it is dark, as ds-spin there. */
+    button.ds-btn--primary.cr-busy::after { border-color: rgba(0,0,0,.2); border-top-color: var(--bg0); }
     @keyframes crSpin { to { transform: rotate(360deg); } }
     @media (prefers-reduced-motion: reduce) {
-      button.cr-busy::after { animation-duration: 2s; }
+      button.cr-busy::after { animation: none; }
     }
     /* Chat cells fill their body edge-to-edge (the renderer owns its own padding). */
     .term-cell[data-chat] .term-body { padding: 0; }
     .chat-mount { height: 100%; min-height: 0; }
-    /* The credentials handed over when access is created.
-       A browser alert() cannot be selected on a phone and cannot be copied at
-       all in some browsers — which made the one thing you have to pass on the
-       one thing you had to retype from memory. */
-    .inv-back {
-      position: fixed; inset: 0; background: rgba(0,0,0,0.55); z-index: 900;
-      display: flex; align-items: center; justify-content: center; padding: 16px;
-    }
-    .inv-box {
-      background: var(--bg-secondary); border: 1px solid var(--border);
-      border-radius: var(--radius-md); box-shadow: var(--shadow-md);
-      width: min(460px, 100%); max-height: 86vh; overflow-y: auto; padding: 16px;
-    }
-    .inv-box h3 { margin: 0 0 3px; font-size: 0.95rem; color: var(--text-primary); }
-    .inv-sub { font-size: 0.76rem; color: var(--text-muted); margin-bottom: 12px; }
-    .inv-row { margin-bottom: 9px; }
-    .inv-lab { display: block; font-size: 0.7rem; font-weight: 600; color: var(--text-secondary); margin-bottom: 3px; }
-    .inv-field { display: flex; gap: 6px; }
-    .inv-field input {
-      flex: 1; min-width: 0; background: var(--bg-primary); border: 1px solid var(--border);
-      border-radius: var(--radius-sm); color: var(--text-primary);
-      font-family: var(--mono); font-size: 0.82rem; padding: 7px 9px;
-    }
-    .inv-field input.big { font-size: 0.95rem; letter-spacing: 0.02em; color: var(--yellow); }
-    .inv-copy {
-      flex: none; background: var(--bg-primary); border: 1px solid var(--border);
-      border-radius: var(--radius-sm); color: var(--text-secondary); cursor: pointer;
-      font-size: 0.74rem; padding: 0 11px; white-space: nowrap;
-    }
-    .inv-copy:hover { color: var(--accent-hover); border-color: var(--accent); }
-    .inv-copy.done { color: var(--green); border-color: var(--green); }
-    .inv-warn {
-      background: var(--yellow-dim); border: 1px solid var(--yellow); border-radius: var(--radius-sm);
-      color: var(--text-primary); font-size: 0.74rem; padding: 7px 9px; margin: 10px 0; line-height: 1.45;
-    }
-    .inv-acts { display: flex; gap: 8px; margin-top: 12px; }
-    .inv-acts button { flex: 1; border-radius: var(--radius-sm); border: 1px solid var(--border);
-      background: var(--bg-primary); color: var(--text-secondary); cursor: pointer; font-size: 0.8rem; padding: 8px; }
-    .inv-acts button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
-    .inv-list { font-size: 0.74rem; color: var(--text-secondary); margin: 6px 0 0; line-height: 1.5; }
-
-    /* Outside collaborators, in the Info tab. One block per person, one row
-       per project they hold — that is how access is granted and revoked. */
-    .collab-person { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 7px 8px; margin-bottom: 7px; }
-    .collab-who { display: flex; align-items: center; gap: 7px; margin-bottom: 5px; }
-    .collab-name { font-weight: 600; font-size: 0.82rem; color: var(--text-primary); }
-    .collab-tg { font-size: 0.7rem; color: var(--text-muted); flex: 1; }
-    .collab-row {
-      display: flex; align-items: center; gap: 7px; padding: 4px 0;
-      border-top: 1px solid var(--border-subtle); font-size: 0.75rem; flex-wrap: wrap;
-    }
-    .collab-row.gone { opacity: 0.5; }
-    .collab-proj { color: var(--text-primary); font-weight: 600; min-width: 90px; }
-    .collab-branch { font-family: var(--mono); font-size: 0.68rem; color: var(--sky); }
-    .collab-exp { color: var(--text-muted); flex: 1; text-align: right; }
-    .collab-acts { display: flex; gap: 4px; flex-wrap: wrap; }
-    .collab-usage { font-size: 0.7rem; color: var(--text-muted); display: flex; align-items: center; gap: 6px; margin: -2px 0 5px; flex-wrap: wrap; }
-    .collab-usage.over { color: var(--red); }
-    .collab-meter { flex: 1; min-width: 60px; max-width: 160px; height: 4px; border-radius: 2px; background: var(--bg-primary); overflow: hidden; }
-    .collab-meter > span { display: block; height: 100%; background: var(--accent); }
-    .collab-usage.over .collab-meter > span { background: var(--red); }
-    .collab-sb {
-      border: 1px solid var(--yellow); background: var(--yellow-dim); border-radius: var(--radius-sm);
-      padding: 7px 9px; margin-bottom: 8px; font-size: 0.74rem; line-height: 1.45; color: var(--text-primary);
-    }
-    .collab-sb.ok { border-color: var(--border); background: transparent; color: var(--text-muted); }
-    .collab-sb ul { margin: 4px 0 6px 16px; padding: 0; }
-    .collab-invite { border-top: 1px solid var(--border); padding-top: 8px; margin-top: 6px; }
-    .collab-invite h5 { margin: 0 0 8px; font-size: 0.78rem; color: var(--text-secondary); }
-    .collab-lab {
-      display: block; font-size: 0.72rem; font-weight: 600; color: var(--text-primary);
-      margin-bottom: 3px;
-    }
-    .collab-opt { font-weight: 400; color: var(--text-muted); }
-    .collab-hint { font-size: 0.68rem; color: var(--text-muted); margin: -2px 0 8px; line-height: 1.4; }
-    .collab-days-row { display: flex; align-items: center; gap: 7px; margin-bottom: 5px; }
-    .collab-days-row .collab-in { width: 84px; margin-bottom: 0; }
-    .collab-unit { font-size: 0.76rem; color: var(--text-secondary); }
-    .collab-unit-sel { width: auto; margin-bottom: 0; padding: 5px 6px; }
-    .collab-in {
-      display: block; width: 100%; margin-bottom: 5px; background: var(--bg-primary);
-      border: 1px solid var(--border); border-radius: var(--radius-sm);
-      color: var(--text-primary); font-size: 0.78rem; padding: 5px 7px;
-    }
-    .svc-btn.danger:hover { color: var(--red); border-color: var(--red); }
-
-    .collab-sites { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; font-size: 0.7rem; color: var(--text-muted); margin: -2px 0 5px; }
-    .collab-site {
-      display: inline-flex; align-items: center; gap: 3px; font-family: var(--mono); font-size: 0.66rem;
-      border: 1px solid var(--border); border-radius: 99px; padding: 1px 3px 1px 7px; color: var(--text-secondary);
-    }
-    .collab-site button { background: none; border: none; color: var(--text-muted); cursor: pointer; font-size: 0.8rem; line-height: 1; padding: 0 3px; }
-    .collab-site button:hover { color: var(--red); }
     /* Runs on: the launcher's first choice, above everything (it applies to all three). A ds-seg as wide as the
        launch rows; it wraps in a narrow cell. */
     .term-launch .tl-where { display: flex; flex-direction: column; gap: var(--s-2); width: 300px; max-width: 100%; margin-bottom: var(--s-1); }
@@ -633,6 +253,7 @@ ${FILES_CSS}
     body.is-collab .collab-hide { display: none !important; }
     /* A collaborator's only way into the CLI is Chat. The shell and terminal
        launchers hit routes that refuse them: offering them is offering a dead end. */
+    body.is-collab [data-action="add-project"], body.is-collab .shl-empty__s,
     body.is-collab .term-launch .btn-shell,
     body.is-collab .term-launch [data-mode="normal"] { display: none !important; }
 
@@ -740,10 +361,10 @@ ${FILES_CSS}
     .term-cell.pinned .pane-pin .ic { transform: rotate(-30deg); }
     .mosaic-split.row > .mosaic-gutter { cursor: col-resize; }
     .mosaic-split.col > .mosaic-gutter { cursor: row-resize; }
-    .mosaic-gutter::after { content: ''; position: absolute; background: var(--border); transition: background 0.12s; }
+    .mosaic-gutter::after { content: ''; position: absolute; background: var(--line-2); transition: background-color var(--t-fast) var(--ease); }
     .mosaic-split.row > .mosaic-gutter::after { top: 0; bottom: 0; left: 3px; width: 1px; }
     .mosaic-split.col > .mosaic-gutter::after { left: 0; right: 0; top: 3px; height: 1px; }
-    .mosaic-gutter:hover::after, body.mosaic-resizing .mosaic-gutter::after { background: var(--accent); }
+    .mosaic-gutter:hover::after, body.mosaic-resizing .mosaic-gutter::after { background: var(--t3); }
     .mosaic-empty {
       flex: 1 1 0; position: relative; margin: 3px; display: flex; flex-direction: column; gap: 10px;
       align-items: center; justify-content: center; border: 1px dashed var(--line-2);
@@ -760,13 +381,14 @@ ${FILES_CSS}
     .leaf-ctrls { position: absolute; top: 3px; left: 50%; transform: translateX(-50%); z-index: 6; display: flex; gap: 3px; opacity: 0; transition: opacity 0.12s; }
     .mosaic-leaf:hover .leaf-ctrls { opacity: 1; }
     .leaf-ctrls button {
-      display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 18px;
-      padding: 0; cursor: pointer; border: 1px solid var(--border); background: var(--bg-secondary);
-      color: var(--text-secondary); border-radius: 5px;
+      display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 20px;
+      padding: 0; cursor: pointer; border: 1px solid var(--line-2); background: var(--bg2);
+      color: var(--t2); border-radius: 6px;
     }
-    .leaf-ctrls button:hover { border-color: var(--accent); color: var(--accent-hover); }
+    @media (hover: hover) { .leaf-ctrls button:hover { background: var(--bg3); color: var(--t1); } }
+    .leaf-ctrls button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
     .leaf-ctrls button .lay-ic { width: 14px; height: 11px; }
-    body.mosaic-cell-drag .mosaic-leaf { outline: 1px dashed var(--border); outline-offset: -2px; }
+    body.mosaic-cell-drag .mosaic-leaf { outline: 1px dashed var(--line-2); outline-offset: -2px; }
     body.mosaic-cell-drag .mosaic-leaf.drop-hover { outline: 2px solid var(--accent); }
     /* ── Mobile mosaic: horizontal scroll of fixed full-width columns that snap;
        only the rows (vertical splits) inside a column are resizable. ── */
@@ -808,449 +430,41 @@ ${FILES_CSS}
       align-items: center;
       justify-content: center;
       height: 100%;
-      color: var(--text-muted);
-      gap: 16px;
+      color: var(--t3);
+      gap: var(--s-4);
     }
-    .terminal-placeholder .icon { font-size: 3rem; opacity: 0.3; }
-    .terminal-placeholder p { font-size: 0.95rem; }
-    .terminal-placeholder .hint { font-size: 0.8rem; color: var(--text-muted); }
-
     /* ─── Tab Bar ─── the tabs are .shl-tabs (src/design-system/shell.css). */
 
     /* ─── Tab Panels ─── */
     .tab-panel { display: none; flex: 1; overflow: auto; }
-    /* Notes: the tab and the panes host crundi-notes.js, which scrolls itself. */
+    /* Notes: the tab and the panes host crundi-notes.js, which scrolls itself (src/design-system/notes.css). */
     .notes-tab { overflow: hidden; }
-    .widgets-tab { overflow: hidden; }
-    /* Docker: crundi-docker.js scrolls its own body, so its header stays put. */
-    .docker-tab { overflow: hidden; }
+    .widgets-tab, .settings-tab { overflow: hidden; }
+    /* Services, Docker, Homepool, Workers: each view (ds-view) scrolls its own page, so its bar stays put. */
+    #services-panel, #docker-panel, #homepool-panel, #workers-panel { overflow: hidden; }
     /* Factories: crundi-factories.js scrolls its own body; the editor and live graph fill it. */
     .factories-tab { overflow: hidden; }
     .factories-tab.visible { display: flex; flex-direction: column; }
     .factory-panel { overflow-y: auto; }
-    .fx-mark { display: inline-flex; color: var(--green); margin-left: 2px; }
-    .fx-mark.needs { color: var(--yellow); }
-    .fx-mark svg { width: 14px; height: 14px; }
     .tab-btn.dk-absent { display: none !important; }
-    .nt-tabbar { display: flex; align-items: center; gap: 6px; padding: 6px 12px; border-bottom: 1px solid var(--border); flex: none; }
-    .nt-tabbar-t { font-size: 0.82rem; font-weight: 600; color: var(--text-secondary); }
-    .nt-tabhost { flex: 1; min-height: 0; }
     .wb-cell-body.nt-cell-body { overflow: hidden; }
     .tab-panel.visible { display: flex; flex-direction: column; }
 
-    /* ─── Services Panel ─── */
-    .services-panel { padding: 16px; gap: 12px; }
-    .services-empty {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      flex: 1;
-      color: var(--text-muted);
-      gap: 12px;
-    }
-    .services-empty .icon { display: inline-flex; opacity: 0.4; }
-    .services-empty .icon .ic { width: 40px; height: 40px; }
-    /* Toolbar: title + primary register button (matches the kanban/mindmap toolbars). */
-    .svc-toolbar { display: flex; align-items: center; gap: 8px; padding-bottom: 12px; }
-    .svc-toolbar .svc-title { font-size: 0.82rem; font-weight: 600; color: var(--text-secondary); }
-    .svc-toolbar .spacer { flex: 1; }
-    .svc-add-btn {
-      display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
-      padding: 7px 13px; border-radius: var(--radius-sm);
-      border: 1px solid var(--accent); background: var(--accent); color: #fff; font-size: 0.8rem; font-weight: 500;
-    }
-    .svc-add-btn:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
-    .svc-add-btn .ic { width: 15px; height: 15px; }
-    .svc-card {
-      background: var(--bg-card);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 14px 16px;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-    .svc-card .svc-header { display: flex; align-items: center; gap: 9px; }
-    .svc-card .svc-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; background: var(--text-muted); }
-    .svc-card .svc-dot.running { background: var(--green); box-shadow: 0 0 0 3px var(--green-dim); }
-    .svc-card .svc-dot.error { background: var(--red); box-shadow: 0 0 0 3px var(--red-dim); }
-    .svc-card .svc-name { font-weight: 600; font-size: 0.9rem; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .svc-card .svc-status {
-      font-size: 0.68rem; padding: 2px 9px; border-radius: 999px; font-family: var(--mono);
-      text-transform: uppercase; letter-spacing: 0.04em;
-    }
-    .svc-card .svc-status.running { background: var(--green-dim); color: var(--green); }
-    .svc-card .svc-status.stopped { background: var(--bg-tertiary); color: var(--text-muted); }
-    .svc-card .svc-status.error { background: var(--red-dim); color: var(--red); }
-    .svc-card .svc-meta {
-      font-size: 0.76rem; color: var(--text-muted); font-family: var(--mono);
-      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    }
-    .svc-card .svc-meta .svc-up { color: var(--text-secondary); }
-
-    /* ── Live usage ───────────────────────────────────────────────────────
-       Two readouts share one visual language: the strip inside a service card
-       and the machine panel in Info. Numbers are mono and tabular so a column
-       of them reads as a column and digits stop jittering as they tick.
-
-       Colour is a signal, not decoration. Bars sit green and only climb through
-       yellow to red as load rises, so a healthy box shows no alarm anywhere and
-       a hot one is obvious without reading a single number. */
-    .stat-strip {
-      display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
-      padding: 8px 10px; background: var(--bg-primary);
-      border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);
-    }
-    .stat-cell { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 160px; }
-    .stat-k {
-      flex: none; font-size: 0.6rem; font-weight: 700; letter-spacing: 0.08em;
-      text-transform: uppercase; color: var(--text-muted);
-    }
-    .stat-v {
-      flex: none; min-width: 64px; font-family: var(--mono); font-size: 0.78rem;
-      color: var(--text-primary); font-variant-numeric: tabular-nums;
-    }
-    .stat-pid { flex: none; font-family: var(--mono); font-size: 0.68rem; color: var(--text-muted); }
-    /* The sparkline. Zero-anchored area + line, drawn from the real 3-minute
-       history so the shape means something; preserveAspectRatio="none" lets one
-       100x20 viewBox stretch to whatever width the card gives it. */
-    .stat-spark { flex: 1 1 40px; height: 20px; min-width: 36px; display: block; }
-    .stat-spark path.line { fill: none; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
-    .stat-spark path.area { stroke: none; opacity: 0.15; }
-
-    /* Machine panel */
-    .sys-block { display: flex; flex-direction: column; gap: 6px; }
-    .sys-block + .sys-block { margin-top: 14px; }
-    .sys-line { display: flex; align-items: baseline; gap: 8px; font-size: 0.8rem; }
-    .sys-line .sys-k { color: var(--text-secondary); }
-    .sys-line .sys-v {
-      margin-left: auto; font-family: var(--mono); font-size: 0.8rem;
-      color: var(--text-primary); font-variant-numeric: tabular-nums;
-    }
-    .sys-bar { height: 6px; border-radius: 999px; background: var(--bg-tertiary); overflow: hidden; }
-    .sys-bar i { display: block; height: 100%; width: 0; border-radius: 999px; transition: width 0.4s ease, background-color 0.4s ease; }
-    /* Per-core strip: one bar per core, so the panel shows the real shape of
-       this machine rather than a single averaged number that hides a pegged
-       core sitting next to five idle ones. */
-    .sys-cores { display: flex; align-items: flex-end; gap: 3px; height: 28px; }
-    .sys-core { flex: 1; height: 100%; background: var(--bg-tertiary); border-radius: 2px; position: relative; overflow: hidden; }
-    .sys-core i { position: absolute; left: 0; right: 0; bottom: 0; display: block; height: 0; transition: height 0.4s ease, background-color 0.4s ease; }
-    .sys-spark { width: 100%; height: 40px; display: block; }
-    .sys-spark path.line { fill: none; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
-    .sys-spark path.area { stroke: none; opacity: 0.14; }
-    .sys-quiet { color: var(--text-muted); font-size: 0.8rem; }
-
-    /* Reclaim rows. The size sits between the description and the button so the
-       eye lands on what the button is worth before it reaches the button. */
-    .maint-row {
-      display: flex; align-items: center; gap: 12px;
-      padding: 10px 0; border-bottom: 1px solid var(--border-subtle);
-    }
-    .maint-row:last-child { border-bottom: none; }
-    .maint-text { flex: 1; min-width: 0; }
-    .maint-label { font-size: 0.82rem; color: var(--text-primary); display: flex; align-items: center; gap: 6px; }
-    .maint-desc { font-size: 0.73rem; color: var(--text-muted); margin-top: 2px; }
-    .maint-size {
-      flex: none; font-family: var(--mono); font-size: 0.82rem;
-      color: var(--text-primary); font-variant-numeric: tabular-nums; text-align: right; min-width: 68px;
-    }
-    .maint-size.none { color: var(--text-muted); }
-    .maint-root {
-      flex: none; font-size: 0.58rem; text-transform: uppercase; letter-spacing: 0.06em;
-      padding: 1px 6px; border-radius: 999px; background: var(--bg-tertiary); color: var(--text-muted);
-    }
-    .maint-total { font-size: 0.78rem; color: var(--text-secondary); margin-bottom: 4px; }
-    /* The named casualties of a prune, always visible — not hidden behind the
-       confirm, because it is what decides whether you press at all. */
-    .maint-detail { font-size: 0.73rem; color: var(--yellow); margin-top: 3px; font-family: var(--mono); }
-    .maint-danger {
-      flex: none; font-size: 0.58rem; text-transform: uppercase; letter-spacing: 0.06em;
-      padding: 1px 6px; border-radius: 999px; background: var(--red-dim); color: var(--red);
-    }
-
-    .ctr-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
-    .svc-btn.confirming { border-color: var(--red); color: var(--red); background: var(--red-dim); }
-    @media (max-width: 640px) {
-      .maint-row { flex-wrap: wrap; }
-      .maint-text { flex: 1 1 100%; }
-    }
-    .lv-ok { background: var(--green); }
-    .lv-warn { background: var(--yellow); }
-    .lv-hot { background: var(--red); }
-    @media (prefers-reduced-motion: reduce) {
-      .sys-bar i, .sys-core i { transition: none; }
-    }
-    /* Action buttons — one consistent button style across the card. The bare
-       .svc-actions button selector also covers panels that reuse this row
-       (Browsers) without needing the explicit class. */
-    .svc-card .svc-actions, .svc-actions { display: flex; gap: 6px; flex-wrap: wrap; }
-    .svc-btn, .svc-actions button {
-      display: inline-flex; align-items: center; gap: 5px; cursor: pointer;
-      padding: 5px 10px; border-radius: var(--radius-sm);
-      border: 1px solid var(--border); background: var(--bg-tertiary); color: var(--text-secondary);
-      font-size: 0.76rem; white-space: nowrap;
-    }
-    .svc-actions button:hover { border-color: var(--accent); color: var(--text-primary); }
-    .svc-actions button.danger:hover { border-color: var(--red); color: var(--red); background: var(--red-dim); }
-    .svc-btn .ic, .svc-actions button .ic { width: 13px; height: 13px; }
-    .svc-btn:hover { border-color: var(--accent); color: var(--text-primary); }
-    .svc-btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-    .svc-btn.primary:hover { background: var(--accent-hover); }
-    .svc-btn.danger:hover { border-color: var(--red); color: var(--red); background: var(--red-dim); }
-    .svc-btn.on { border-color: var(--green); color: var(--green); }
-    .svc-btn[disabled] { opacity: 0.5; cursor: not-allowed; }
-    /* Tunnel controls grouped on their own row. */
-    .svc-tunnel { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; padding-top: 9px; border-top: 1px dashed var(--border-subtle); }
-    .svc-tunnel .svc-tunnel-ic { display: inline-flex; color: var(--text-muted); }
-    .svc-tunnel .svc-tunnel-ic .ic { width: 14px; height: 14px; }
-    .svc-tunnel .svc-tunnel-badge { font-size: 0.72rem; font-family: var(--mono); color: var(--text-muted); }
-    .svc-tunnel .tunnel-link { color: var(--accent); text-decoration: none; }
-    .svc-tunnel .tunnel-link:hover { text-decoration: underline; }
-    .svc-other-fwd { margin-top: 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 10px; }
-    .svc-other-head { font-size: 0.74rem; font-weight: 600; color: var(--text-secondary); margin-bottom: 4px; }
-    .svc-other-hint { font-size: 0.68rem; color: var(--text-muted); margin-bottom: 6px; line-height: 1.4; }
-    .svc-other-row { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; padding: 5px 0; border-top: 1px dashed var(--border-subtle); font-size: 0.74rem; }
-    .svc-other-row .tunnel-link { color: var(--accent); text-decoration: none; word-break: break-all; }
-    .svc-fwd-proj { background: var(--bg-primary); border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--text-primary); font-size: 0.72rem; padding: 3px 5px; }
-    /* Register-service form — matches the card + input system. */
-    .svc-register-form { padding: 14px; background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); margin: 0 0 12px; display: flex; flex-direction: column; gap: 9px; }
-    .svc-register-form .srf-title { font-size: 0.82rem; font-weight: 600; color: var(--text-primary); }
-    .svc-reg-input { padding: 8px 10px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--bg-primary); color: var(--text-primary); font-size: 0.82rem; font-family: var(--mono); }
-    .svc-reg-input::placeholder { color: var(--text-muted); }
-    .svc-reg-input:focus { border-color: var(--accent); outline: none; }
-    .svc-register-form .srf-actions { display: flex; gap: 6px; margin-top: 2px; }
-
-    /* ─── Service Logs ─── */
-    .svc-logs {
-      display: none;
-      background: var(--bg-primary);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-sm);
-      padding: 10px;
-      max-height: 200px;
-      overflow-y: auto;
-      font-family: var(--mono);
-      font-size: 0.72rem;
-      line-height: 1.5;
-      color: var(--text-muted);
-      white-space: pre-wrap;
-      word-break: break-all;
-    }
-    .svc-logs.visible { display: block; }
-
-    /* ─── Info Panel ─── */
-    .info-panel { padding: 20px; gap: 16px; }
-    .info-section {
-      background: var(--bg-secondary);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-sm);
-      padding: 16px;
-    }
-    .info-section h4 {
-      font-size: 0.78rem;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      color: var(--text-muted);
-      margin-bottom: 10px;
-    }
-    /* Settings: sections in groups, each collapsed until opened. */
-    .set-group { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-muted); margin: 18px 2px 6px; }
-    .set-group:first-child { margin-top: 2px; }
-    .info-section.set-fold { padding: 0; }
-    .info-section.set-fold > h4 { display: flex; align-items: center; gap: 8px; margin: 0; padding: 13px 16px; cursor: pointer; user-select: none; color: var(--text-primary); text-transform: none; letter-spacing: 0; font-size: 0.88rem; font-weight: 500; }
-    .info-section.set-fold > h4:hover { color: var(--accent); }
-    .info-section.set-fold > h4 .ic { width: 14px; height: 14px; margin-left: auto; transition: transform 0.15s ease; }
-    .info-section.set-fold.open > h4 .ic { transform: rotate(90deg); }
-    .info-section.set-fold > .set-body { padding: 0 16px 16px; }
-    .info-section.set-fold:not(.open) > .set-body { display: none; }
-    .info-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 6px 0;
-      font-size: 0.85rem;
-      border-bottom: 1px solid var(--border-subtle);
-    }
-    .info-row:last-child { border-bottom: none; }
-    .info-row .label { color: var(--text-secondary); }
-    .info-row .value { color: var(--text-primary); font-family: var(--mono); font-size: 0.8rem; text-align: right; word-break: break-all; max-width: 60%; }
-    .info-row .value a { color: var(--accent); text-decoration: none; }
-    .info-row .value a:hover { text-decoration: underline; }
-
-    /* ─── Add Project Modal ─── */
-    #add-project-modal {
-      display: none;
-      position: fixed; inset: 0;
-      background: rgba(0,0,0,0.7);
-      z-index: 900;
-      align-items: center;
-      justify-content: center;
-    }
-    #add-project-modal.visible { display: flex; }
-    #add-project-modal .modal {
-      background: var(--bg-secondary);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 28px;
-      width: 90%;
-      max-width: 400px;
-    }
-    #add-project-modal h3 { margin-bottom: 16px; font-size: 1.1rem; }
-    #add-project-modal label {
-      display: block;
-      font-size: 0.8rem;
-      color: var(--text-muted);
-      margin-bottom: 4px;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-    }
-    #add-project-modal input {
-      width: 100%;
-      padding: 8px 12px;
-      border-radius: var(--radius-sm);
-      border: 1px solid var(--border);
-      background: var(--bg-tertiary);
-      color: var(--text-primary);
-      font-size: 0.9rem;
-      margin-bottom: 12px;
-      outline: none;
-    }
-    #add-project-modal input:focus { border-color: var(--accent); }
-    #add-project-modal .modal-buttons { display: flex; gap: 10px; justify-content: flex-end; margin-top: 8px; }
-    #add-project-modal button {
-      padding: 8px 18px;
-      border-radius: var(--radius-sm);
-      border: 1px solid var(--border);
-      background: var(--bg-tertiary);
-      color: var(--text-primary);
-      cursor: pointer;
-      font-size: 0.88rem;
-    }
-    #add-project-modal button:hover { background: var(--bg-hover); }
-    #add-project-modal button.primary { background: var(--accent); border-color: var(--accent); }
-    #add-project-modal button.primary:hover { background: var(--accent-hover); }
-
-    /* ─── An app signing in through this page (src/app-login.js) ───
-       Above the What's-new tour (5000): someone signing an app in came for this. */
-    #app-login-modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.7); z-index: 5100; align-items: center; justify-content: center; }
-    #app-login-modal.visible { display: flex; }
-    #app-login-modal .modal { background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius); padding: 28px; width: 90%; max-width: 400px; }
-    #app-login-modal h3 { margin-bottom: 10px; font-size: 1.1rem; }
-    #app-login-modal p { font-size: 0.85rem; color: var(--text-secondary); line-height: 1.5; margin-bottom: 14px; }
-    #app-login-modal .al-code { font-family: var(--mono); font-size: 1.4rem; letter-spacing: 0.3em; text-align: center; color: var(--text-primary); margin: 4px 0 18px; }
-    #app-login-modal .modal-buttons { display: flex; justify-content: flex-end; gap: 8px; }
-    #app-login-modal button { padding: 8px 18px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--bg-tertiary); color: var(--text-primary); cursor: pointer; font-size: 0.88rem; }
-    #app-login-modal button:hover { background: var(--bg-hover); }
-    #app-login-modal button.primary { background: var(--accent); border-color: var(--accent); }
-    #app-login-modal button.primary:hover { background: var(--accent-hover); }
-
     /* The short message (toast) is the design system's: ds-toast, app/vendor/crundi-toast.js. */
-
-    /* ─── PWA update banner (on-device sync prompt) ─── */
-    .pwa-upd {
-      position: fixed;
-      left: 50%;
-      bottom: max(20px, env(safe-area-inset-bottom));
-      z-index: 99999;
-      display: flex;
-      align-items: center;
-      gap: 13px;
-      width: min(440px, calc(100vw - 24px));
-      padding: 12px 13px 12px 12px;
-      /* console-card surface with a faint accent glow pooling under the icon */
-      background:
-        radial-gradient(130px 90px at 30px 50%, rgba(99,102,241,0.18), transparent 72%),
-        var(--bg-secondary);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      box-shadow: var(--shadow-lg), var(--surface-hi);
-      color: var(--text-primary);
-      animation: pwaUpdIn 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
-    }
-    .pwa-upd.pwa-upd--out { animation: pwaUpdOut 0.2s ease forwards; }
-    .pwa-upd__icon {
-      flex: 0 0 auto;
-      width: 34px; height: 34px;
-      display: grid; place-items: center;
-      border-radius: 9px;
-      background: var(--accent-dim);
-      color: var(--accent-hover);
-      box-shadow: inset 0 0 0 1px rgba(99, 102, 241, 0.4), var(--glow);
-    }
-    .pwa-upd__icon .ic { width: 18px; height: 18px; animation: pwaSync 0.9s cubic-bezier(0.4, 0, 0.2, 1) 0.16s both; }
-    .pwa-upd__text { flex: 1 1 auto; display: flex; flex-direction: column; gap: 2px; min-width: 0; line-height: 1.3; }
-    .pwa-upd__title { font-size: 0.84rem; font-weight: 650; letter-spacing: -0.01em; }
-    .pwa-upd__sub { font-size: 0.72rem; color: var(--text-secondary); }
-    .pwa-upd__actions { display: flex; align-items: center; gap: 4px; margin-left: 2px; }
-    .pwa-upd__btn {
-      padding: 7px 15px;
-      border: none; border-radius: 8px;
-      background: var(--accent-grad);
-      color: #fff; font-weight: 600; font-size: 0.8rem;
-      white-space: nowrap; cursor: pointer;
-      box-shadow: 0 2px 10px rgba(99, 102, 241, 0.4);
-      transition: transform 0.15s, box-shadow 0.15s, filter 0.15s;
-    }
-    .pwa-upd__btn:hover { transform: translateY(-1px); filter: brightness(1.07); box-shadow: 0 6px 18px rgba(99, 102, 241, 0.5); }
-    .pwa-upd__btn:active { transform: translateY(0); }
-    .pwa-upd__x {
-      flex: 0 0 auto;
-      width: 30px; height: 30px;
-      display: grid; place-items: center;
-      border: none; border-radius: 8px;
-      background: transparent; color: var(--text-muted);
-      cursor: pointer; transition: background 0.15s, color 0.15s;
-    }
-    .pwa-upd__x:hover { background: var(--bg-hover); color: var(--text-primary); }
-    .pwa-upd__x .ic { width: 15px; height: 15px; }
-    @keyframes pwaUpdIn { from { opacity: 0; transform: translateX(-50%) translateY(16px) scale(0.97); } to { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); } }
-    @keyframes pwaUpdOut { from { opacity: 1; transform: translateX(-50%) translateY(0); } to { opacity: 0; transform: translateX(-50%) translateY(8px); } }
-    @keyframes pwaSync { from { transform: rotate(0); } to { transform: rotate(-360deg); } }
-    @media (prefers-reduced-motion: reduce) {
-      .pwa-upd, .pwa-upd.pwa-upd--out { animation: none; transform: translateX(-50%); }
-      .pwa-upd__icon .ic { animation: none; }
-    }
 
     /* ─── Git Panel & Files Panel layout ─── */
     .git-panel, .files-panel { flex-direction: column; height: 100%; overflow: hidden; }
 
-    /* ─── Git Panel ─── */
-    .git-empty { padding: 20px 12px; text-align: center; color: var(--text-muted); font-size: 12px; }
-
     /* The Files tab, its file windows and the menus are the design system's: src/design-system/files.css, ds.css. */
     body.file-dragging iframe { pointer-events: none !important; }
-
-    /* ─── Mobile ─── */
-    /* The shell's phone form (the top bar, the project sheet, the bottom bar) is at 640, in src/design-system/shell.css.
-       What stays here is inside tabs, at 768 until the phase that restyles each screen (Q1). */
-    @media (max-width: 768px) {
-      .svc-card { padding: 12px; }
-      .stat-strip { gap: 8px 12px; padding: 8px; }
-      .stat-cell { flex: 1 1 100%; }
-      .info-panel { padding: 12px; }
-      .info-row { flex-direction: column; gap: 2px; }
-      .info-row .value { text-align: left; max-width: 100%; }
-      /* Terminal touch scrolling */
-      .terminal-container .xterm .xterm-viewport { overflow-y: scroll !important; -webkit-overflow-scrolling: touch; touch-action: pan-y; }
-      .terminal-container .xterm .xterm-screen { touch-action: pan-y; pointer-events: auto; }
-
-      /* Mindmap: tap a node to open its detail modal (no hover on touch). */
-      .mindmap-panel .mm-node { width: 168px; }
-
-      /* Secrets: let request actions wrap nicely */
-      .secret-request .sec-actions { width: 100%; }
-      .secret-item { flex-wrap: wrap; }
-      .secret-item .sec-actions { width: 100%; justify-content: flex-end; }
-    }
 
     /* ─── Terminal overlays (outside media query) ─── */
     .term-select-overlay {
       position: absolute; inset: 0; z-index: 10;
       overflow: auto; -webkit-overflow-scrolling: touch;
       white-space: pre; font-family: var(--mono); font-size: 14px;
-      line-height: 1.2; color: var(--text-primary);
-      background: var(--bg-primary); padding: 4px;
+      line-height: 1.2; color: var(--t1);
+      background: var(--bg0); padding: 4px;
       user-select: text; -webkit-user-select: text;
       display: none;
     }
@@ -1260,66 +474,6 @@ ${FILES_CSS}
     .term-select-toggle { display: none; position: absolute; top: 8px; right: 8px; z-index: 11; }
     .term-select-toggle.active { background: var(--t1); color: var(--bg0); }
     @media (max-width: 640px), (pointer: coarse) { .term-select-toggle { display: inline-flex; } }
-    /* Segmented preference control (settings) — refined pill toggle. */
-    .seg-pref { display: inline-flex; gap: 3px; padding: 3px; background: var(--bg-tertiary); border: 1px solid var(--border); border-radius: 8px; }
-    .seg-pref button {
-      appearance: none; border: none; background: transparent; cursor: pointer;
-      font: inherit; font-size: 0.76rem; font-weight: 500; letter-spacing: 0.01em;
-      color: var(--text-secondary); padding: 6px 14px; border-radius: 6px;
-      transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
-    }
-    .seg-pref button:hover:not(.active) { color: var(--text-primary); background: var(--accent-dim); }
-    .seg-pref button.active { background: var(--accent); color: #fff; box-shadow: 0 1px 7px rgba(99, 102, 241, 0.4); }
-    .seg-pref button kbd {
-      font-family: var(--mono); font-size: 0.92em; font-weight: 600;
-      padding: 1px 5px; border-radius: 4px; background: rgba(255, 255, 255, 0.08);
-      border: 1px solid var(--border); color: inherit;
-    }
-    .seg-pref button.active kbd { background: rgba(255, 255, 255, 0.18); border-color: rgba(255, 255, 255, 0.25); }
-    /* Notification matrix — a control-panel grid of tri-state "lamps". Each event
-       is a row; the active mode lights up in its column colour (green=Always,
-       indigo=When Away, dim=Never) so the whole board reads at a glance. */
-    /* Naming a forward happens in the card, not in a browser prompt(). */
-    .svc-fwd { display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-      margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border); }
-    .svc-fwd input {
-      flex: 1 1 130px; min-width: 0; padding: 6px 10px; border-radius: 6px;
-      border: 1px solid var(--border); background: var(--bg-primary);
-      color: var(--text-primary); font-size: 0.8rem; font-family: var(--mono);
-    }
-    .svc-fwd input:focus { outline: none; border-color: var(--accent); }
-    .svc-fwd-suffix { color: var(--text-muted); font-size: 0.76rem; font-family: var(--mono); white-space: nowrap; }
-    .seg-expose { padding: 2px; gap: 2px; }
-    .seg-expose button { padding: 4px 10px; font-size: 0.72rem; }
-    .seg-pref-row { display: flex; align-items: flex-start; gap: 14px; }
-    .seg-pref-row > div:first-child { flex: 1; min-width: 0; }
-    .set-tgl-lbl { color: var(--text-primary); font-size: 0.85rem; margin-bottom: 4px; }
-    .set-tgl { flex: none; margin-top: 2px; width: 40px; height: 22px; border-radius: 999px; border: 1px solid var(--border);
-      background: var(--bg-tertiary); cursor: pointer; padding: 0; position: relative; transition: background .16s, border-color .16s; }
-    .set-tgl.on { background: var(--accent); border-color: var(--accent); }
-    .set-tgl-knob { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%;
-      background: var(--text-primary); transition: transform .16s; }
-    .set-tgl.on .set-tgl-knob { transform: translateX(18px); background: #fff; }
-    .ntf-matrix { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--bg-secondary); }
-    .ntf-row { display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, 62px); align-items: stretch; border-top: 1px solid var(--border); }
-    .ntf-matrix > .ntf-row:first-child { border-top: none; }
-    .ntf-row.head { background: var(--bg-tertiary); }
-    .ntf-row.event { animation: ntfRise 0.4s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
-    .ntf-row.event:hover { background: rgba(255, 255, 255, 0.025); }
-    @keyframes ntfRise { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
-    .ntf-h { font-family: var(--mono); font-size: 0.56rem; letter-spacing: 0.09em; text-transform: uppercase; color: var(--text-muted); text-align: center; padding: 11px 2px 9px; align-self: center; }
-    .ntf-h.lbl { text-align: left; padding-left: 14px; letter-spacing: 0.12em; }
-    .ntf-h:not(.lbl), .ntf-cell { border-left: 1px solid var(--border); }
-    .ntf-cat { font-size: 0.6rem; font-weight: 700; letter-spacing: 0.13em; text-transform: uppercase; color: var(--accent); background: var(--bg-tertiary); padding: 6px 14px; border-top: 1px solid var(--border); }
-    .ntf-lbl { padding: 11px 14px; font-size: 0.82rem; color: var(--text-primary); line-height: 1.3; display: flex; align-items: center; }
-    .ntf-cell { display: flex; align-items: center; justify-content: center; padding: 9px 0; cursor: pointer; }
-    .ntf-lamp { width: 15px; height: 15px; border-radius: 50%; border: 2px solid var(--border); background: transparent; transition: background 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease; }
-    .ntf-cell:hover .ntf-lamp { border-color: var(--text-secondary); transform: scale(1.14); }
-    .ntf-cell.on .ntf-lamp { border-color: transparent; }
-    .ntf-cell.on[data-val="always"] .ntf-lamp { background: var(--green); box-shadow: 0 0 9px rgba(16, 185, 129, 0.55); }
-    .ntf-cell.on[data-val="away"] .ntf-lamp { background: var(--accent); box-shadow: 0 0 9px rgba(99, 102, 241, 0.6); }
-    .ntf-cell.on[data-val="never"] .ntf-lamp { background: var(--text-muted); }
-    @media (max-width: 768px) { .ntf-row { grid-template-columns: minmax(0, 1fr) repeat(3, 50px); } }
     .term-scroll-bottom { display: none; position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 11; background: var(--bg2); border: 1px solid var(--line-2); }
     .term-scroll-bottom.visible { display: inline-flex; }
     /* Phone: the panels are stacked (All stacked) with a floor on their height; a lone one still fills the space.
@@ -1335,924 +489,56 @@ ${FILES_CSS}
 
     /* ─── Kanban ─── */
     .kanban-panel { padding: 0; container-type: inline-size; }
-    .kanban-toolbar {
-      display: flex; align-items: center; gap: 8px; padding: 10px 14px;
-      border-bottom: 1px solid var(--border); flex-wrap: wrap;
-    }
-    .kanban-toolbar .spacer { flex: 1; }
-    .kanban-btn {
-      background: var(--bg-tertiary); border: 1px solid var(--border); color: var(--text-primary);
-      border-radius: var(--radius-sm); padding: 6px 12px; font-size: 0.82rem; cursor: pointer;
-    }
-    .kanban-btn:hover { background: var(--bg-hover); }
-    .kanban-btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-    .kanban-btn.primary:hover { background: var(--accent-hover); }
-    .kanban-btn.toggled { background: var(--accent-dim); border-color: var(--accent); color: var(--accent-hover); }
-    /* When the panel is narrow, condense the toolbar to one tight row so the
-       board / mindmap canvas keeps the vertical space: smaller buttons, the
-       Media label folds to icon-only, the usage hint drops, and the mindmap
-       filter input + project bar tighten. Container-scoped to the panel width. */
-    @container (max-width: 480px) {
-      .mindmap-panel .kanban-toolbar { padding: 6px 8px; gap: 5px; }
-      .mindmap-panel .kanban-toolbar .spacer { display: none; }
-      .mindmap-panel .kanban-btn { padding: 5px 8px; font-size: 0.74rem; border-radius: 6px; gap: 0; }
-      .mindmap-panel .kanban-btn .tb-lbl { display: none; }
-      .mindmap-panel .mm-search { flex: 1 1 80px; min-width: 0; padding: 5px 8px; font-size: 0.76rem; }
-      .mindmap-panel .mm-proj-bar { padding: 5px 8px; gap: 5px; }
-      .mindmap-panel .mm-proj-label { display: none; }
-      .mindmap-panel .mm-proj-chip { font-size: 0.72rem; padding: 2px 8px; }
-    }
     /* The board itself: src/design-system/kanban.css (kan-, phase 7a). */
 
-    /* ─── Schedule tab ─── */
-    .schedule-panel { padding: 0; }
-    .sched-list { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; }
-    .sched-item { display: flex; align-items: flex-start; gap: 10px; background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px 12px; }
-    .sched-item.off { opacity: 0.55; }
-    .sched-power { flex-shrink: 0; width: 30px; height: 18px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg-tertiary); position: relative; cursor: pointer; margin-top: 2px; transition: background 0.15s, border-color 0.15s; }
-    .sched-power::after { content: ''; position: absolute; top: 1px; left: 1px; width: 14px; height: 14px; border-radius: 50%; background: var(--text-muted); transition: transform 0.15s, background 0.15s; }
-    .sched-power.on { background: var(--accent-dim); border-color: var(--accent); }
-    .sched-power.on::after { transform: translateX(12px); background: var(--accent); }
-    .sched-body { flex: 1; min-width: 0; cursor: pointer; }
-    .sched-name { font-weight: 600; font-size: 0.9rem; word-break: break-word; }
-    .sched-name .sched-proj { font-size: 0.66rem; font-weight: 600; color: var(--accent-hover); background: var(--accent-dim); border-radius: 8px; padding: 0 6px; margin-left: 4px; }
-    .sched-sum { font-size: 0.8rem; color: var(--text-secondary); margin-top: 2px; word-break: break-word; }
-    .sched-conds { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
-    .sched-cond { font-size: 0.68rem; color: var(--text-secondary); background: var(--bg-tertiary); border: 1px solid var(--border-subtle); border-radius: 6px; padding: 1px 7px; }
-    .sched-last { font-size: 0.66rem; color: var(--text-muted); margin-top: 6px; }
-    .sched-rowacts { display: flex; gap: 2px; flex-shrink: 0; }
+    /* Schedule: app/vendor/crundi-schedule.js, which scrolls its own list and editor (src/design-system/schedule.css). */
+    .schedule-panel { padding: 0; overflow: hidden; }
 
-    /* Schedule add/edit modal */
-    #sched-modal { display: none; position: fixed; inset: 0; z-index: 2100; background: rgba(0,0,0,0.55); align-items: center; justify-content: center; }
-    #sched-modal.visible { display: flex; }
-    .sched-modal-card { background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius); width: min(560px, 94vw); max-height: 90vh; display: flex; flex-direction: column; box-shadow: 0 24px 70px -12px rgba(0,0,0,0.7); }
-    .sm-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px; border-bottom: 1px solid var(--border); }
-    .sm-head h3 { font-size: 1.05rem; }
-    .sm-x { background: none; border: none; color: var(--text-muted); font-size: 1.2rem; cursor: pointer; line-height: 1; }
-    .sm-x:hover { color: var(--text-primary); }
-    .sm-bodyscroll { padding: 14px 16px; overflow-y: auto; }
-    .sm-label { display: block; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); margin: 12px 0 5px; }
-    .sm-label:first-child { margin-top: 0; }
-    .sm-hint { text-transform: none; letter-spacing: 0; color: var(--text-muted); opacity: 0.8; }
-    .sm-input { width: 100%; padding: 7px 10px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--bg-tertiary); color: var(--text-primary); font-size: 0.86rem; outline: none; }
-    .sm-input:focus { border-color: var(--accent); }
-    textarea.sm-input { resize: vertical; font-family: var(--mono); }
-    .sm-row2 { display: flex; gap: 10px; }
-    .sm-row2 > div { flex: 1; }
-    .sm-seg { display: flex; gap: 6px; flex-wrap: wrap; }
-    .sm-segb { padding: 6px 12px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--bg-tertiary); color: var(--text-secondary); cursor: pointer; font-size: 0.82rem; }
-    .sm-segb.on { background: var(--accent-dim); border-color: var(--accent); color: var(--accent-hover); }
-    .sm-segb[disabled] { opacity: 0.8; cursor: default; }
-    .sm-cond { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; background: var(--bg-tertiary); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); padding: 7px 9px; margin-bottom: 6px; }
-    .sm-cond .sm-condt { font-size: 0.74rem; font-weight: 600; color: var(--text-secondary); }
-    .sm-cond .sm-input { width: auto; flex: 0 1 auto; }
-    .sm-cond select.sm-input { min-width: 90px; }
-    .sm-condx { margin-left: auto; background: none; border: none; color: var(--text-muted); cursor: pointer; font-size: 1rem; line-height: 1; }
-    .sm-condx:hover { color: var(--red); }
-    .sm-addcond { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
-    .sm-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--border); }
-    .sm-note { font-size: 0.74rem; color: var(--text-muted); line-height: 1.45; margin-top: 6px; }
-    .sm-note code { font-family: var(--mono); background: var(--bg-tertiary); border: 1px solid var(--border-subtle); border-radius: 4px; padding: 0 5px; color: var(--accent-hover); }
-    .sm-when { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 6px; }
-    .sm-when .sm-input { width: auto; }
-    .sm-days { display: flex; gap: 4px; flex-wrap: wrap; }
-    .sm-day { width: 34px; height: 32px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--bg-tertiary); color: var(--text-secondary); cursor: pointer; font-size: 0.76rem; font-weight: 600; }
-    .sm-day.on { background: var(--accent-dim); border-color: var(--accent); color: var(--accent-hover); }
-    .kanban-empty, .secrets-empty { color: var(--text-muted); padding: 24px; text-align: center; font-size: 0.85rem; }
-
-    /* ─── Secrets ─── */
-    .secrets-panel { padding: 14px; gap: 16px; }
-    /* A secret request has to be answerable from wherever you are. It used to
-       live only in the Secrets tab, so approving meant leaving the chat that was
-       blocked waiting for you. */
-    .sreq-dock {
-      position: fixed; right: 16px; bottom: 16px; z-index: 400;
-      display: flex; flex-direction: column; gap: 10px; max-width: min(460px, calc(100vw - 32px));
-    }
-    .sreq-card {
-      background: var(--bg-card); border: 1px solid var(--accent); border-radius: var(--radius);
-      box-shadow: var(--shadow-lg), var(--surface-hi); padding: 14px 16px;
-      display: flex; flex-direction: column; gap: 8px;
-      animation: sreqIn 0.18s ease-out;
-    }
-    @keyframes sreqIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-    @media (prefers-reduced-motion: reduce) { .sreq-card { animation: none; } }
-    .sreq-head { display: flex; align-items: center; gap: 7px; font-size: 0.82rem; font-weight: 600; color: var(--text-primary); }
-    .sreq-head .ic { width: 15px; height: 15px; color: var(--accent-hover); }
-    .sreq-name { font-family: var(--mono); color: var(--accent-hover); }
-    .sreq-why { font-size: 0.76rem; color: var(--text-secondary); }
-    /* The command is the decision. It gets room to be read, and wraps rather
-       than truncating — approving a command you cannot see is not consent. */
-    .sreq-cmd {
-      font-family: var(--mono); font-size: 0.72rem; line-height: 1.5;
-      background: var(--bg-primary); border: 1px solid var(--border); border-radius: var(--radius-sm);
-      padding: 8px; max-height: 140px; overflow: auto;
-      white-space: pre-wrap; word-break: break-word; color: var(--text-primary);
-      user-select: text; -webkit-user-select: text;
-    }
-    .sreq-bind { font-size: 0.7rem; color: var(--text-muted); font-family: var(--mono); }
-    .sreq-actions { display: flex; gap: 6px; margin-top: 2px; }
-    /* The PIN lives IN the card. It used to open the shared centre-screen modal,
-       which the card then covered on a phone — the Unlock button sat behind it. */
-    .sreq-pin { display: flex; gap: 6px; margin-top: 2px; }
-    .sreq-pin input {
-      flex: 1; min-width: 0; padding: 7px 10px; border-radius: var(--radius-sm);
-      border: 1px solid var(--border); background: var(--bg-primary); color: var(--text-primary);
-      font-family: var(--mono); font-size: 0.9rem; letter-spacing: 0.3em; text-align: center;
-    }
-    .sreq-pin input:focus { outline: none; border-color: var(--accent); box-shadow: var(--ring); }
-    .sreq-err { font-size: 0.73rem; color: var(--red); }
-    @media (max-width: 640px) {
-      .sreq-dock { left: 12px; right: 12px; bottom: 12px; max-width: none; }
-    }
-    .secret-badge {
-      display: inline-flex; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px;
-      background: var(--red); color: #fff; font-size: 0.65rem; font-weight: 700;
-      align-items: center; justify-content: center; margin-left: 2px;
-    }
-    /* Update-available dot on the Settings tab + the Updates settings section. */
-    .update-badge { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 3px rgba(16,185,129,0.18); }
-    .sw { position: relative; width: 42px; height: 24px; flex-shrink: 0; padding: 0; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-tertiary); cursor: pointer; transition: background 0.16s, border-color 0.16s; }
-    .sw .sw-knob { position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: var(--text-muted); transition: transform 0.18s cubic-bezier(0.2,0.7,0.2,1), background 0.18s; }
-    .sw.on { background: var(--accent); border-color: var(--accent); }
-    .sw.on .sw-knob { transform: translateX(18px); background: #fff; }
-    .upd-status { display: inline-flex; align-items: center; gap: 7px; font-size: 0.82rem; color: var(--text-secondary); }
-    .upd-status .upd-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); }
-    .upd-status.avail { color: var(--accent-hover); }
-    .upd-status.avail .upd-dot { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-dim); }
-    .secrets-section-title { font-size: 0.8rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-secondary); margin-bottom: 8px; }
-    .secrets-requests { background: var(--yellow-dim); border: 1px solid var(--yellow); border-radius: var(--radius); padding: 12px; margin-bottom: 16px; }
-    .secret-request { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid rgba(245,158,11,0.25); flex-wrap: wrap; }
-    .secret-request:last-child { border-bottom: none; }
-    .secret-request .req-info { flex: 1; min-width: 160px; }
-    .secret-request .req-name { font-weight: 600; font-size: 0.9rem; }
-    .secret-request .req-meta { font-size: 0.76rem; color: var(--text-secondary); }
-    .secret-list { display: flex; flex-direction: column; gap: 8px; }
-    .secret-item {
-      background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-sm);
-      padding: 10px 12px; display: flex; align-items: center; gap: 10px;
-    }
-    .secret-item .sec-info { flex: 1; min-width: 0; }
-    .secret-item .sec-name { font-weight: 600; font-size: 0.9rem; word-break: break-word; }
-    .secret-item .sec-desc { font-size: 0.78rem; color: var(--text-secondary); word-break: break-word; }
-    .secret-item .sec-value { font-family: var(--mono); font-size: 0.8rem; color: var(--green); margin-top: 4px; word-break: break-all; }
-    .secret-item .sec-actions { display: flex; gap: 6px; flex-shrink: 0; }
-    .secret-item .sec-actions button {
-      background: var(--bg-tertiary); border: 1px solid var(--border); color: var(--text-secondary);
-      border-radius: 4px; font-size: 0.74rem; padding: 4px 9px; cursor: pointer;
-    }
-    .secret-item .sec-actions button:hover { color: var(--text-primary); }
-    .secret-item .sec-actions button.danger:hover { color: var(--red); border-color: var(--red); }
-    .secrets-add {
-      background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius);
-      padding: 14px; display: flex; flex-direction: column; gap: 8px;
-    }
-    .secrets-add input, .secrets-add textarea {
-      background: var(--bg-primary); border: 1px solid var(--border); color: var(--text-primary);
-      border-radius: var(--radius-sm); padding: 8px 10px; font-size: 0.85rem; font-family: inherit;
-    }
-    .secrets-add textarea { resize: vertical; min-height: 44px; }
-    .secrets-add input:focus, .secrets-add textarea:focus { border-color: var(--accent); outline: none; }
-    .secrets-add .hint { font-size: 0.74rem; color: var(--text-muted); }
-    .secrets-add .hint.warn { color: var(--yellow); }
-    .secrets-add .kanban-btn:disabled { opacity: 0.5; cursor: default; }
-    .secret-item .sec-tag {
-      display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 99px; vertical-align: 1px;
-      font-size: 0.66rem; font-weight: 600; color: var(--yellow); border: 1px solid var(--yellow); background: var(--yellow-dim);
-    }
-    .pin-modal input.pass, .sreq-pin input.pass { letter-spacing: normal; font-family: inherit; font-size: 0.95rem; }
-
-    /* ─── PIN modal ─── */
-    .pin-modal {
-      display: none; position: fixed; inset: 0; z-index: 200;
-      background: rgba(0,0,0,0.6); align-items: center; justify-content: center; padding: 20px;
-    }
-    .pin-modal.visible { display: flex; }
-    .pin-modal .pin-box {
-      background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius);
-      padding: 22px; width: 100%; max-width: 320px; text-align: center;
-    }
-    .pin-modal h3 { font-size: 1rem; margin-bottom: 6px; }
-    .pin-modal p { font-size: 0.82rem; color: var(--text-secondary); margin-bottom: 14px; word-break: break-word; }
-    .pin-modal input {
-      width: 100%; text-align: center; letter-spacing: 0.5em; font-size: 1.4rem; font-family: var(--mono);
-      background: var(--bg-primary); border: 1px solid var(--border); color: var(--text-primary);
-      border-radius: var(--radius-sm); padding: 10px; margin-bottom: 12px;
-    }
-    .pin-modal input:focus { border-color: var(--accent); outline: none; }
-    .pin-modal .pin-error { color: var(--red); font-size: 0.78rem; min-height: 16px; margin-bottom: 8px; }
-    .pin-modal .pin-buttons { display: flex; gap: 10px; }
-    .pin-modal .pin-buttons button { flex: 1; border-radius: var(--radius-sm); padding: 9px; font-size: 0.85rem; cursor: pointer; border: 1px solid var(--border); background: var(--bg-tertiary); color: var(--text-primary); }
-    .pin-modal .pin-buttons button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-
-    /* ─── Mindmap ─── */
-    /* ─── Media library ─── */
-    /* Visibility/flex come from .tab-panel / .tab-panel.visible — do NOT force
-       display here or the panel stays in the layout while hidden and steals
-       height from the workbench. */
-    .media-panel { padding: 0; }
-    .media-body { flex: 1; overflow: auto; padding: 12px; }
-    .media-toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 10px 12px; border-bottom: 1px solid var(--border); }
-    .media-toolbar .spacer { flex: 1; }
-    /* Search field — cohesive with the mono/dark system + accent focus ring. */
-    .media-search {
-      flex: 1 1 150px; max-width: 280px; min-width: 130px;
-      background: var(--bg-primary); border: 1px solid var(--border); color: var(--text-primary);
-      border-radius: var(--radius-sm); padding: 6px 10px; font-size: 0.8rem; font-family: var(--mono);
-    }
-    .media-search::placeholder { color: var(--text-muted); }
-    .media-search:focus { border-color: var(--accent); outline: none; }
-    .media-chip {
-      display: inline-flex; align-items: center; gap: 5px; font-size: 0.78rem; cursor: pointer;
-      padding: 5px 11px; border-radius: 999px; border: 1px solid var(--border);
-      background: var(--bg-tertiary); color: var(--text-secondary);
-    }
-    .media-chip:hover { border-color: var(--accent); color: var(--text-primary); }
-    .media-chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
-    .media-chip .ic { width: 14px; height: 14px; }
-    .media-upload-btn {
-      display: inline-flex; align-items: center; gap: 6px; font-size: 0.8rem; cursor: pointer;
-      padding: 7px 13px; border-radius: var(--radius-sm); border: 1px solid var(--accent);
-      background: var(--accent); color: #fff;
-    }
-    .media-upload-btn:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
-    .media-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
-    .media-empty { color: var(--text-muted); text-align: center; padding: 40px 12px; font-size: 0.88rem; }
-    .media-card {
-      position: relative; border: 1px solid var(--border); border-radius: var(--radius);
-      background: var(--bg-card); overflow: hidden; display: flex; flex-direction: column;
-    }
-    .media-card.dropping { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-dim); }
-    .media-thumb {
-      position: relative; height: 110px; cursor: pointer; background:
-        repeating-conic-gradient(var(--bg-secondary) 0% 25%, var(--bg-primary) 0% 50%) 50% / 18px 18px;
-      display: flex; align-items: center; justify-content: center; overflow: hidden;
-    }
-    .media-thumb img { width: 100%; height: 100%; object-fit: cover; }
-    .media-thumb .media-glyph { color: var(--text-muted); display: flex; flex-direction: column; align-items: center; gap: 6px; }
-    .media-thumb .media-glyph .ic { width: 34px; height: 34px; }
-    .media-thumb .media-glyph .ext { font-size: 0.66rem; text-transform: uppercase; letter-spacing: 0.06em; }
-    .media-kindbadge {
-      position: absolute; top: 6px; left: 6px; background: rgba(0,0,0,0.55); color: #fff;
-      border-radius: 6px; padding: 2px 5px; display: inline-flex; align-items: center;
-    }
-    .media-kindbadge .ic { width: 13px; height: 13px; }
-    .media-info { padding: 7px 9px; display: flex; flex-direction: column; gap: 3px; }
-    .media-name { font-size: 0.76rem; font-weight: 600; word-break: break-word; line-height: 1.25;
-      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-    .media-sub { font-size: 0.66rem; color: var(--text-muted); display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
-    .media-link-tag { display: inline-flex; align-items: center; gap: 3px; color: var(--green); cursor: pointer; }
-    .media-link-tag:hover:not(.deleted) { text-decoration: underline; }
-    .media-link-tag.deleted { color: var(--text-muted); text-decoration: line-through; cursor: default; }
-    .media-actions { display: flex; gap: 4px; padding: 0 9px 9px; }
-    .media-actions button {
-      flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 4px;
-      font-size: 0.68rem; padding: 5px; border-radius: var(--radius-sm); cursor: pointer;
-      border: 1px solid var(--border); background: var(--bg-tertiary); color: var(--text-secondary);
-    }
-    .media-actions button:hover { border-color: var(--accent); color: var(--text-primary); }
-    .media-actions button.danger:hover { border-color: var(--red); color: var(--red); }
-    .media-actions button .ic { width: 13px; height: 13px; }
-    /* Lightbox */
-    .media-lightbox {
-      display: none; position: fixed; inset: 0; z-index: 2200; background: rgba(0,0,0,0.86);
-      align-items: center; justify-content: center; flex-direction: column; padding: 24px;
-    }
-    .media-lightbox.visible { display: flex; }
-    .media-lightbox .ml-head { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 10px; padding: 12px 16px; color: #fff; }
-    .media-lightbox .ml-title { font-size: 0.86rem; font-weight: 600; word-break: break-word; }
-    .media-lightbox .ml-head .spacer { flex: 1; }
-    .media-lightbox .ml-btn { background: rgba(255,255,255,0.12); color: #fff; border: none; border-radius: var(--radius-sm); padding: 7px 10px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; font-size: 0.78rem; }
-    .media-lightbox .ml-btn:hover { background: rgba(255,255,255,0.25); }
-    .media-lightbox .ml-stage { max-width: 100%; max-height: 100%; display: flex; align-items: center; justify-content: center; }
-    .media-lightbox .ml-stage img { max-width: 90vw; max-height: 82vh; object-fit: contain; box-shadow: 0 8px 30px rgba(0,0,0,0.6); }
-    .media-lightbox .ml-stage iframe { width: 90vw; height: 82vh; border: none; background: #fff; border-radius: 6px; }
-    .media-lightbox .ml-stage video, .media-lightbox .ml-stage audio { max-width: 90vw; max-height: 82vh; }
-    /* Inline media strip on kanban cards / mindmap detail */
-    .card-media { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; margin: 6px 0 2px; }
-    .media-mini {
-      width: 38px; height: 38px; border-radius: 7px; overflow: hidden; cursor: pointer;
-      border: 1px solid var(--border); background: var(--bg-tertiary);
-      display: flex; align-items: center; justify-content: center; color: var(--text-muted); flex-shrink: 0;
-    }
-    .media-mini:hover { border-color: var(--accent); }
-    .media-mini img { width: 100%; height: 100%; object-fit: cover; }
-    .media-mini .ic { width: 18px; height: 18px; }
-    .card-media-add {
-      display: inline-flex; align-items: center; gap: 2px; cursor: pointer;
-      border: 1px dashed var(--border); background: transparent; color: var(--text-muted);
-      border-radius: 7px; padding: 0 6px; height: 24px; font-size: 0.66rem;
-    }
-    .card-media-add { width: 38px; height: 38px; justify-content: center; border-radius: 7px; }
-    .card-media-add:hover { border-color: var(--accent); color: var(--accent-hover); }
-    .card-media-add .ic { width: 14px; height: 14px; }
-    /* Media browser inside the modal */
-    #media-modal .media-modal-body { display: flex; flex-direction: column; min-height: 0; flex: 1; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
-    #media-modal .media-toolbar { border-bottom: 1px solid var(--border); }
-    #media-modal .media-body { max-height: 58vh; }
+    /* Mindmap: app/vendor/crundi-mindmap.js; Media: crundi-media.js (their own stylesheets, src/design-system). */
     /* Cru pointing at something on the page (show_in_crundi) */
-    #cru-spot { position: fixed; z-index: 2147483000; pointer-events: none; border: 2px solid var(--accent-hover); border-radius: 10px; box-shadow: 0 0 0 4px var(--accent-dim), 0 0 28px 6px var(--accent-dim); animation: cruSpot 1.6s ease-in-out infinite; transition: left .12s, top .12s, width .12s, height .12s; }
-    @keyframes cruSpot { 0%, 100% { box-shadow: 0 0 0 3px var(--accent-dim), 0 0 18px 4px var(--accent-dim); } 50% { box-shadow: 0 0 0 7px var(--accent-dim), 0 0 34px 10px var(--accent-dim); } }
-    #cru-spot-note { position: fixed; z-index: 2147483001; pointer-events: none; max-width: 320px; padding: 8px 12px; border-radius: 12px; background: var(--bg-card); border: 1px solid var(--accent); color: var(--text-primary); font-size: 13px; line-height: 1.4; box-shadow: 0 10px 30px rgba(0,0,0,.45); display: flex; gap: 8px; align-items: baseline; }
-    #cru-spot-note b { color: var(--accent-hover); font-weight: 600; flex: none; }
-    /* highlight pulse used by jump-to-source */
+    #cru-spot { position: fixed; z-index: 2147483000; pointer-events: none; border: 2px solid var(--accent); border-radius: 10px; box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 20%, transparent); }
+    #cru-spot-note { position: fixed; z-index: 2147483001; pointer-events: none; max-width: 320px; padding: var(--s-2) var(--s-3); border-radius: var(--r-card); background: var(--bg2); border: 1px solid var(--line-2); color: var(--t1); font: 400 13px/1.5 var(--sans); box-shadow: var(--shadow-float); display: flex; gap: var(--s-2); align-items: baseline; }
+    #cru-spot-note b { color: var(--accent); font-weight: 500; flex: none; }
+    /* What a jump landed on, ringed once and let go. */
     .jump-flash { animation: jumpFlash 2.2s ease-out; }
     @keyframes jumpFlash {
-      0%, 60% { box-shadow: 0 0 0 3px var(--accent), 0 0 18px 4px var(--accent-dim); }
+      0%, 60% { box-shadow: 0 0 0 2px var(--accent); }
       100% { box-shadow: 0 0 0 0 transparent; }
     }
-    .mindmap-panel { padding: 0; container-type: inline-size; }
-    .mindmap-canvas { position: relative; flex: 1; overflow: auto; background:
-      radial-gradient(circle, var(--border-subtle) 1px, transparent 1px) 0 0 / 22px 22px; }
-    .mindmap-inner { position: relative; min-width: 100%; min-height: 100%; }
-    /* Scaled content layer (zoom). Base-sized; transform: scale applied via JS. */
-    .mm-scale { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
-    /* A zoom step from the keyboard glides; the wheel and a pinch stay direct. */
-    .mindmap-canvas.mm-zooming .mm-scale { transition: transform 0.18s ease; }
-    .mindmap-edges { position: absolute; top: 0; left: 0; pointer-events: none; overflow: visible; }
-    .mm-node {
-      /* --mm-shift: set while a node near the top is opened up (hovered or
-         edited), to keep the part that grows upward on the canvas. */
-      position: absolute; transform: translateY(calc(-50% + var(--mm-shift, 0px)));
-      background: var(--bg-card); border: 1px solid var(--border); border-radius: 14px;
-      padding: 8px 11px; width: 180px; box-shadow: 0 2px 8px rgba(0,0,0,0.35);
-      cursor: pointer; transition: opacity 0.12s, box-shadow 0.12s, border-color 0.12s;
-    }
-    .mm-node:hover { border-color: var(--accent); box-shadow: 0 4px 14px rgba(0,0,0,0.5); }
-    /* Nodes keep their element across a redraw, so a change of place is a glide. */
-    .mm-scale > .mm-node { transition: top 0.22s ease, left 0.22s ease, opacity 0.12s, box-shadow 0.12s, border-color 0.12s; }
-    @keyframes mmNodeIn { from { opacity: 0; transform: translateY(-50%) scale(0.92); } to { opacity: 1; transform: translateY(-50%) scale(1); } }
-    .mm-node.mm-enter:not(.mm-ghost) { animation: mmNodeIn 0.2s ease both; }
-    .mm-node.mm-ghost.mm-enter { animation: mmGhostIn 0.25s ease 0.1s both; }
-    .mindmap-edges.mm-redraw { animation: mmFadeIn 0.28s ease 0.08s both; }
-    .mm-node.mm-pending { border-style: dashed; }
-    /* Dragging to rearrange: the idea in hand fades where it was, and a
-       placeholder holds open the place it would take. */
-    .mm-node.mm-lifted { opacity: 0.3; }
-    @keyframes mmHold { 0%, 100% { background-color: var(--accent-dim); } 50% { background-color: transparent; } }
-    .mm-node.mm-placeholder {
-      border: 2px dashed var(--accent); background: var(--accent-dim); box-shadow: none; cursor: copy; padding: 0;
-      animation: mmNodeIn 0.18s ease both, mmHold 1.1s ease-in-out 0.18s infinite;
-    }
-    /* The ring that marks where the keyboard is; it glides from idea to idea. */
-    .mm-cursor {
-      position: absolute; transform: translateY(calc(-50% + var(--mm-shift, 0px))); pointer-events: none; z-index: 19; opacity: 0;
-      border: 2px solid var(--accent); border-radius: 17px; box-shadow: 0 0 0 4px var(--accent-dim);
-      transition: left 0.18s ease, top 0.18s ease, width 0.18s ease, height 0.18s ease, opacity 0.15s ease;
-    }
-    .mm-cursor.on { opacity: 1; }
-    /* A first press of Delete: amber, and what a second press would remove. */
-    @keyframes mmWarn { 0%, 100% { box-shadow: 0 0 0 4px var(--yellow-dim); } 50% { box-shadow: 0 0 0 7px var(--yellow-dim); } }
-    .mm-cursor.warn { border-color: var(--yellow); animation: mmWarn 0.9s ease-in-out infinite; z-index: 23; }
-    .mm-cursor.warn::after {
-      content: attr(data-msg); position: absolute; left: 0; top: calc(100% + 8px); white-space: nowrap;
-      font-size: 0.72rem; font-weight: 600; color: #1a1205; background: var(--yellow); padding: 3px 8px; border-radius: 6px;
-      box-shadow: 0 2px 8px rgba(0,0,0,0.45);
-    }
-    /* The idea being typed. */
-    .mm-node.mm-draft { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-dim), 0 4px 14px rgba(0,0,0,0.5); cursor: text; z-index: 21; padding: 7px 9px 5px; }
-    .mm-draft-input {
-      display: block; width: 100%; box-sizing: border-box; resize: none; border: 0; outline: 0; background: transparent;
-      color: var(--text-primary); font: inherit; font-size: 0.83rem; font-weight: 600; line-height: 1.3; padding: 0; margin: 0; overflow: hidden;
-    }
-    .mm-draft-input:focus, .mm-edit-input:focus { outline: 0; box-shadow: none; }
-    /* Editing an idea: open as it is under the pointer, about seven lines, then it scrolls. */
-    .mm-node.mm-editing { z-index: 22; border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-dim), 0 4px 14px rgba(0,0,0,0.5); cursor: text; }
-    .mm-edit-input {
-      display: block; width: 100%; box-sizing: border-box; resize: none; border: 0; outline: 0; background: transparent;
-      color: var(--text-primary); font: inherit; font-size: 0.83rem; font-weight: 600; line-height: 1.3; padding: 0; margin: 0;
-      max-height: calc(1.3em * 7); overflow-y: auto; overscroll-behavior: contain; word-break: break-word;
-    }
-    .mm-draft-input::placeholder { color: var(--text-muted); font-weight: 500; }
-    .mm-draft-hint { margin-top: 4px; font-size: 0.62rem; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .mm-draft-hint b { font-weight: 600; color: var(--text-secondary); }
-    @media (hover: none) { .mm-draft-hint { display: none; } }
-    .mm-node.root { border-color: var(--accent); background: var(--accent-dim); }
-    .mm-node.linked { border-color: var(--green); }
-    .mm-node.scoped { border-color: var(--accent); }
-    .mm-node .mm-text {
-      /* pre-wrap: an idea can have lines of its own (Shift+Enter while typing). */
-      font-size: 0.83rem; font-weight: 600; word-break: break-word; line-height: 1.3; white-space: pre-wrap;
-      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
-    }
-    /* Hovered: the whole idea, up to about seven lines (then it scrolls). The
-       node is centred on its anchor, so it grows equally up and down over its
-       neighbours and its edges still meet it in the middle. */
-    .mm-node:not(.mm-ghost):hover { z-index: 20; }
-    .mm-node:not(.mm-ghost):hover .mm-text {
-      display: block; -webkit-line-clamp: unset; line-clamp: none;
-      max-height: calc(1.3em * 7); overflow-y: auto; overscroll-behavior: contain;
-    }
-    /* compact meta chips row */
-    .mm-node .mm-meta { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 6px; }
-    .mm-node .mm-meta:empty { display: none; }
-    .mm-chip {
-      display: inline-flex; align-items: center; gap: 3px; max-width: 100%;
-      font-size: 0.66rem; padding: 1px 7px; border-radius: 8px; white-space: nowrap;
-      overflow: hidden; text-overflow: ellipsis;
-    }
-    .mm-chip.link { color: var(--green); background: var(--green-dim); }
-    .mm-chip.link.missing { color: var(--text-muted); background: var(--bg-tertiary); }
-    .mm-chip.scope { color: var(--accent-hover); background: var(--accent-dim); }
-    .mm-chip.inherited { color: var(--text-muted); background: var(--bg-tertiary); border: 1px dashed var(--border); }
-    .mm-chip.note { color: var(--text-secondary); background: var(--bg-tertiary); }
-    /* search filter states */
-    .mm-node.mm-dim { opacity: 0.18; }
-    .mm-node.mm-hit { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
-    /* persistent dashed "add idea" ghost node */
-    .mm-node.mm-ghost {
-      border: 1.5px dashed var(--border); background: transparent; box-shadow: none;
-      display: flex; align-items: center; justify-content: center; gap: 6px;
-      min-height: 40px; opacity: 0.5; color: var(--text-muted);
-    }
-    .mm-node.mm-ghost:hover { border-color: var(--accent); color: var(--accent-hover); opacity: 1; box-shadow: none; }
-    .mm-ghost .mm-ghost-plus { font-size: 1.05rem; font-weight: 700; line-height: 1; }
-    .mm-ghost .mm-ghost-label { font-size: 0.74rem; font-weight: 500; }
-    /* mindmap entrance (only on a fresh render — gated by .mm-anim) */
-    @keyframes mmFadeIn { from { opacity: 0; } to { opacity: 1; } }
-    @keyframes mmGhostIn { from { opacity: 0; } to { opacity: 0.5; } }
-    @keyframes mmChipIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
-    .mindmap-canvas.mm-anim .mm-node:not(.mm-ghost) { animation: mmFadeIn 0.34s ease both; }
-    .mindmap-canvas.mm-anim .mm-ghost { animation: mmGhostIn 0.4s ease 0.12s both; }
-    .mindmap-canvas.mm-anim .mindmap-edges { animation: mmFadeIn 0.5s ease both; }
-    .mm-proj-bar.mm-anim .mm-proj-chip { animation: mmChipIn 0.3s ease both; }
-    @media (prefers-reduced-motion: reduce) {
-      .mindmap-canvas.mm-anim .mm-node:not(.mm-ghost), .mindmap-canvas.mm-anim .mindmap-edges, .mm-proj-bar.mm-anim .mm-proj-chip { animation: none; opacity: 1; transform: none; }
-      .mindmap-canvas.mm-anim .mm-ghost { animation: none; opacity: 0.5; }
-    }
-    .mm-collapse {
-      position: absolute; right: -9px; top: 50%; transform: translateY(-50%);
-      width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--border);
-      background: var(--bg-tertiary); color: var(--text-secondary); font-size: 0.7rem;
-      cursor: pointer; display: flex; align-items: center; justify-content: center; padding: 0;
-    }
-
-    /* ─── Drag & drop (kanban cards + mindmap nodes; mouse + long-press touch) ─── */
-    .drag-clone { box-shadow: 0 12px 32px rgba(0,0,0,0.55); pointer-events: none; }
-    .mm-node.dragging { opacity: 0.35; }
-    .mm-node.mm-drop-target { outline: 2px solid var(--accent); outline-offset: 1px; }
+    /* ─── Drag & drop (kanban cards; mouse + long-press touch) ─── */
+    .drag-clone { box-shadow: var(--shadow-float); pointer-events: none; }
     body.dragging-active, body.dragging-active * { cursor: grabbing !important; }
     body.dragging-active { user-select: none; -webkit-user-select: none; }
-
-    /* ─── Text input modal (replaces window.prompt, which Electron doesn't support) ─── */
-    .input-modal { display: none; position: fixed; inset: 0; z-index: 210; background: rgba(0,0,0,0.6); align-items: center; justify-content: center; padding: 20px; }
-    .input-modal.visible { display: flex; }
-    .input-modal .im-box { background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; width: 100%; max-width: 440px; }
-    .input-modal h3 { font-size: 1rem; margin-bottom: 8px; }
-    .input-modal .im-label { font-size: 0.82rem; color: var(--text-secondary); margin-bottom: 10px; white-space: pre-wrap; max-height: 220px; overflow: auto; }
-    .input-modal input, .input-modal textarea { width: 100%; background: var(--bg-primary); border: 1px solid var(--border); color: var(--text-primary); border-radius: var(--radius-sm); padding: 9px 11px; font-size: 0.9rem; font-family: inherit; }
-    .input-modal textarea { resize: vertical; min-height: 70px; }
-    .input-modal input:focus, .input-modal textarea:focus { border-color: var(--accent); outline: none; }
-    .input-modal .im-buttons { display: flex; gap: 10px; margin-top: 12px; }
-    .input-modal .im-choice { margin-top: 12px; }
-    .input-modal .im-choice .lbl { font-size: 0.78rem; color: var(--text-secondary); margin-bottom: 6px; }
-    .input-modal .im-choice .opts { display: flex; flex-wrap: wrap; gap: 6px; }
-    .input-modal .im-choice button {
-      padding: 6px 12px; border-radius: 999px; cursor: pointer; font-size: 0.8rem;
-      border: 1px solid var(--border); background: var(--bg-primary); color: var(--text-secondary);
-    }
-    .input-modal .im-choice button:hover { color: var(--text-primary); border-color: #3c3c58; }
-    .input-modal .im-choice button[aria-checked="true"] { background: var(--accent-dim); border-color: var(--accent); color: var(--accent-hover); }
-    .input-modal .im-buttons button { flex: 1; border-radius: var(--radius-sm); padding: 9px; font-size: 0.85rem; cursor: pointer; border: 1px solid var(--border); background: var(--bg-tertiary); color: var(--text-primary); }
-    .input-modal .im-buttons button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-    /* link picker */
-    .input-modal select { background: var(--bg-primary); border: 1px solid var(--border); color: var(--text-primary); border-radius: var(--radius-sm); padding: 8px 10px; font-size: 0.85rem; max-width: 45%; }
-    .input-modal .lm-row { display: flex; gap: 8px; margin-bottom: 8px; }
-    .input-modal .lm-list { max-height: 320px; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); }
-    .input-modal .lm-item { padding: 8px 10px; cursor: pointer; border-bottom: 1px solid var(--border-subtle); font-size: 0.85rem; }
-    .input-modal .lm-item:last-child { border-bottom: none; }
-    .input-modal .lm-item:hover { background: var(--bg-hover); }
-    .input-modal .lm-item.todo { padding-left: 28px; font-size: 0.8rem; color: var(--text-secondary); }
-    .input-modal .lm-item .st { color: var(--text-muted); font-size: 0.72rem; }
-    .input-modal .lm-empty { padding: 16px; text-align: center; color: var(--text-muted); font-size: 0.82rem; }
-    .input-modal .lm-locked { font-size: 0.76rem; color: var(--amber, #f59e0b); margin-bottom: 8px; }
-    .input-modal .lm-scope-btn { width: 100%; text-align: left; padding: 9px 11px; border-radius: var(--radius-sm); border: 1px solid var(--accent); background: var(--accent-dim); color: var(--text-primary); font-size: 0.85rem; cursor: pointer; }
-    .input-modal .lm-scope-btn:hover { background: var(--accent); color: #fff; }
-    .input-modal .lm-or { text-align: center; font-size: 0.72rem; color: var(--text-muted); margin: 10px 0 8px; }
-
-    /* mindmap drag: sibling insert indicators */
-    .mm-node.mm-insert-above { box-shadow: 0 -3px 0 0 var(--accent); }
-    .mm-node.mm-insert-below { box-shadow: 0 3px 0 0 var(--accent); }
-
-    /* mindmap node detail modal */
-    /* notes as a list — view */
-    /* The Mindmap shortcut sheet. */
-    .mm-help-head { font-weight: 700; }
-    .wb-cell-body .mm-help-btn { display: none; }      /* the pane header has its own */
-    .mmh-box { max-width: 560px !important; padding: 0 !important; display: flex; flex-direction: column; max-height: min(86vh, 720px); }
-    .mmh-head { display: flex; align-items: center; gap: 8px; padding: 14px 16px 10px; border-bottom: 1px solid var(--border); }
-    .mmh-head h3 { margin: 0; flex: 1; font-size: 1rem; }
-    .mmh-all, .mmh-x { appearance: none; border: 1px solid var(--border); background: transparent; color: var(--text-secondary); border-radius: var(--radius-sm); font-size: 0.74rem; padding: 4px 9px; cursor: pointer; display: inline-flex; align-items: center; }
-    .mmh-all:hover, .mmh-x:hover { color: var(--text-primary); border-color: var(--accent); }
-    .mmh-body { overflow-y: auto; padding: 4px 16px 16px; }
-    .mmh-body h4 { margin: 14px 0 4px; font-size: 0.7rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted); }
-    .mmh-row { border-bottom: 1px solid var(--border-subtle, var(--border)); }
-    .mmh-row summary, .mmh-row .mmh-sum { display: flex; align-items: baseline; gap: 10px; padding: 8px 2px; list-style: none; }
-    .mmh-row summary { cursor: pointer; }
-    .mmh-row summary::-webkit-details-marker { display: none; }
-    .mmh-row summary:hover .mmh-text { color: var(--text-primary); }
-    .mmh-combo { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
-    .mmh-keys { flex: 0 0 176px; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 3px; }
-    .mmh-keys kbd { font: 600 0.7rem var(--mono, monospace); padding: 2px 6px; border-radius: 5px; border: 1px solid var(--border); border-bottom-width: 2px; background: var(--bg-primary); color: var(--text-primary); white-space: nowrap; }
-    .mmh-plus, .mmh-or { font-size: 0.68rem; color: var(--text-muted); margin: 0 1px; }
-    .mmh-word { font-size: 0.76rem; font-weight: 600; color: var(--accent-hover); }
-    .mmh-text { flex: 1; font-size: 0.8rem; color: var(--text-secondary); line-height: 1.4; }
-    .mmh-more { align-self: center; color: var(--text-muted); display: inline-flex; transition: transform 0.15s ease; }
-    details.mmh-row[open] .mmh-more { transform: rotate(90deg); color: var(--accent-hover); }
-    .mmh-dia { margin: 0 0 10px 186px; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-primary); overflow-x: auto; }
-    .mmh-dia svg { display: block; max-width: none; }
-    .mmh-note { margin-top: 8px; font-size: 0.74rem; color: var(--text-secondary); line-height: 1.4; }
-    @media (max-width: 560px) {
-      .mmh-row summary, .mmh-row .mmh-sum { flex-wrap: wrap; gap: 4px 10px; }
-      .mmh-keys { flex-basis: 100%; }
-      .mmh-dia { margin-left: 0; }
-    }
-    #mm-detail-modal #mmd-title { white-space: pre-wrap; word-break: break-word; }
-    #mm-detail-modal #mmd-text-input { min-height: 44px; }
-    #mm-detail-modal .mmd-notes { list-style: none; margin: 6px 0 10px; padding: 0; max-height: 42vh; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
-    #mm-detail-modal .mmd-notes:empty { display: none; }
-    #mm-detail-modal .mmd-notes li {
-      position: relative; font-size: 0.86rem; color: var(--text-secondary); white-space: pre-wrap; word-break: break-word;
-      padding: 8px 10px 8px 26px; background: var(--bg-tertiary); border-radius: var(--radius-sm); border: 1px solid var(--border-subtle);
-    }
-    #mm-detail-modal .mmd-notes li::before { content: ''; position: absolute; left: 11px; top: 14px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
-    /* notes editor */
-    #mm-detail-modal .mmd-notes-edit { display: flex; flex-direction: column; gap: 6px; }
-    #mm-detail-modal .mmd-note-row { display: flex; gap: 6px; align-items: flex-start; }
-    #mm-detail-modal .mmd-note-row textarea { flex: 1; min-height: 38px; }
-    #mm-detail-modal .mmd-note-row .mmd-note-del { flex-shrink: 0; align-self: stretch; padding: 0 10px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--bg-tertiary); color: var(--text-muted); cursor: pointer; }
-    #mm-detail-modal .mmd-note-row .mmd-note-del:hover { color: var(--red); border-color: var(--red); }
-    #mm-detail-modal .mmd-add-note { margin-top: 8px; width: 100%; padding: 7px; border-radius: var(--radius-sm); border: 1px dashed var(--border); background: transparent; color: var(--text-secondary); cursor: pointer; font-size: 0.82rem; }
-    #mm-detail-modal .mmd-add-note:hover { border-color: var(--accent); color: var(--accent-hover); }
-    #mm-detail-modal .mmd-link { font-size: 0.82rem; color: var(--green); background: var(--green-dim); border-radius: 8px; padding: 7px 10px; margin-bottom: 6px; word-break: break-word; }
-    #mm-detail-modal .mmd-link.missing { color: var(--text-muted); background: var(--bg-tertiary); }
-    #mm-detail-modal .mmd-link:empty { display: none; }
-    #mm-detail-modal .mmd-link .st { color: var(--text-muted); }
-    #mm-detail-modal label.im-label { display: block; font-size: 0.78rem; color: var(--text-secondary); margin: 0 0 4px; }
-    /* Shared by the mindmap detail modal AND the media modal's action row. */
-    .mmd-actions { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
-    .mmd-actions button { flex: 1; min-width: 72px; border-radius: var(--radius-sm); padding: 8px; font-size: 0.82rem; cursor: pointer; border: 1px solid var(--border); background: var(--bg-tertiary); color: var(--text-primary); }
-    .mmd-actions button:hover { border-color: var(--accent); color: var(--text-primary); }
-    .mmd-actions button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-    .mmd-actions button.danger { color: var(--red); }
-    .mmd-actions button.danger:hover { border-color: var(--red); background: rgba(255,80,80,0.12); }
-
-    /* mindmap toolbar search */
-    .mm-search { background: var(--bg-primary); border: 1px solid var(--border); color: var(--text-primary); border-radius: var(--radius-sm); padding: 6px 10px; font-size: 0.82rem; min-width: 160px; }
-    .mm-search:focus { border-color: var(--accent); outline: none; }
-    /* mindmap project filter bar */
-    .mm-proj-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--bg-secondary); }
-    .mm-proj-label { font-size: 0.74rem; color: var(--text-muted); margin-right: 2px; }
-    .mm-proj-chip { display: inline-flex; align-items: center; gap: 5px; font-size: 0.76rem; padding: 3px 10px; border-radius: 20px; cursor: pointer; border: 1px solid var(--border); background: var(--bg-tertiary); color: var(--text-primary); }
-    .mm-proj-chip .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); }
-    .mm-proj-chip.off { color: var(--text-muted); text-decoration: line-through; opacity: 0.7; }
-    .mm-proj-chip.reset { border-style: dashed; color: var(--text-secondary); }
-    .mm-proj-flag { font-size: 0.74rem; color: var(--amber, #f59e0b); margin-left: 4px; }
-
-    /* usage last-updated badge (click → history chart) */
-    /* usage history chart modal */
-    #usage-modal.visible .im-box { animation: ucBoxIn 0.26s cubic-bezier(0.22,1,0.36,1); }
-    @keyframes ucBoxIn { from { opacity: 0; transform: translateY(10px) scale(0.985); } to { opacity: 1; transform: none; } }
-    @media (prefers-reduced-motion: reduce) { #usage-modal.visible .im-box { animation: none; } }
-    .uc-controls { display: flex; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
-    .uc-chart-wrap { position: relative; width: 100%; }
-    .uc-chart { width: 100%; }
-    .uc-svg { width: 100%; height: auto; display: block; touch-action: none; }
-    .uc-svg .uc-axis { fill: var(--t3); font-size: 12px; font-family: var(--mono); }
-    .uc-svg .uc-now { fill: var(--t2); font-size: 12px; font-family: var(--sans); }
-    /* choreographed reveal: bands fade up, target fades, actual line draws in */
-    @keyframes ucDraw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
-    @keyframes ucFade { from { opacity: 0; } to { opacity: 1; } }
-    @keyframes ucRise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
-    .uc-svg .uc-band { opacity: 0; transform-box: fill-box; animation: ucRise 0.5s cubic-bezier(0.22,1,0.36,1) 0.1s forwards; }
-    .uc-svg .uc-line-target { opacity: 0; animation: ucFade 0.5s ease 0.28s forwards; }
-    .uc-svg .uc-line-actual { stroke-dasharray: 1; stroke-dashoffset: 1; animation: ucDraw 0.75s cubic-bezier(0.65,0,0.35,1) forwards; }
-    .uc-svg .uc-lbl-a, .uc-svg .uc-lbl-o { opacity: 0; animation: ucFade 0.4s ease 0.6s forwards; }
-    @media (prefers-reduced-motion: reduce) {
-      .uc-svg .uc-band, .uc-svg .uc-line-target, .uc-svg .uc-line-actual, .uc-svg .uc-lbl-a, .uc-svg .uc-lbl-o { animation: none; opacity: 1; stroke-dashoffset: 0; transform: none; }
-    }
-    .uc-svg .uc-dot { fill: #fff; stroke: #7da2f0; stroke-width: 1.5; }
-    .uc-svg .uc-dot.dim { fill: rgba(255,255,255,0.85); stroke: none; }
-    .uc-svg .uc-lbl-a { fill: #7da2f0; font-size: 12px; font-weight: 500; font-family: var(--sans); }
-    .uc-svg .uc-lbl-o { fill: var(--t1); font-size: 12px; font-weight: 500; font-family: var(--sans); }
-    .uc-tip { position: absolute; display: none; pointer-events: none; background: var(--bg-primary); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 10px; font-size: 0.74rem; color: var(--text-secondary); box-shadow: 0 6px 20px rgba(0,0,0,0.5); z-index: 5; min-width: 150px; }
-    .uc-tip .uc-tip-t { color: var(--text-primary); font-weight: 600; margin-bottom: 5px; }
-    .uc-tip .uc-tip-row { display: flex; align-items: center; gap: 6px; }
-    .uc-tip .uc-tip-row b { color: var(--text-primary); margin-left: auto; }
-    .uc-tip .uc-tip-tg { color: var(--text-muted); margin-left: 0; }
-    .uc-tip i { width: 14px; height: 6px; border-radius: 2px; display: inline-block; }
-    .uc-tip .uc-tip-v { display: block; margin: 1px 0 6px 20px; }
-    .uc-tip .uc-tip-v:last-child { margin-bottom: 0; }
-    .uc-legend { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 12px; font-size: 12px; color: var(--t2); }
-    .uc-legend .uc-lg-group { display: inline-flex; align-items: center; gap: 5px; }
-    .uc-legend .uc-lg-group b { font-weight: 500; margin-right: 3px; color: var(--t1); }
-    .uc-legend i { width: 15px; height: 9px; border-radius: 3px; display: inline-block; }
-    .uc-legend i.dash { height: 0; width: 15px; border-top: 2px dashed; background: none !important; border-radius: 0; }
-    .uc-empty { padding: 60px 16px; text-align: center; color: var(--text-muted); font-size: 0.84rem; }
 
     /* ─── Scrollbar ─── */
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-track { background: transparent; }
-    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
-    ::-webkit-scrollbar-thumb:hover { background: var(--text-muted); }
+    ::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--t3); }
 
-    /* ─── UI polish pass (depth, signature accent, micro-interactions) ─── */
-    /* primary actions: signature indigo gradient + glow (overrides flat fills) */
-    button.primary, .kanban-btn.primary {
-      background: var(--accent-grad) !important; border-color: transparent !important; color: #fff;
-      box-shadow: 0 2px 12px rgba(99,102,241,0.35); transition: filter 0.15s, box-shadow 0.15s, transform 0.1s;
-    }
-    button.primary:hover, .kanban-btn.primary:hover { filter: brightness(1.08); box-shadow: 0 4px 18px rgba(99,102,241,0.5); }
-    button.primary:active, .kanban-btn.primary:active { transform: translateY(1px); }
-
-    /* surfaces: subtle elevation + top highlight, tactile hover lift */
-    .svc-card, .info-section, .secret-item {
-      box-shadow: var(--shadow-sm), var(--surface-hi);
-      transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
-    }
-    .svc-card:hover, .info-section:hover, .secret-item:hover {
-      transform: translateY(-1px); box-shadow: var(--shadow-md), var(--surface-hi); border-color: #34344d;
-    }
-
-    /* modals: deep shadow + faint backdrop blur */
-    #add-project-modal .modal, #import-dialog .dialog, .input-modal .im-box, .pin-modal .pin-box, #mm-detail-modal .im-box {
-      box-shadow: var(--shadow-lg), var(--surface-hi);
-    }
-    #add-project-modal, #import-dialog, .input-modal, .pin-modal { backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); }
-
-    /* form fields: soft accent focus ring everywhere (xterm helper is offscreen) */
-    input:focus, textarea:focus, select:focus { outline: none; box-shadow: var(--ring); border-color: var(--accent) !important; }
-
-    /* ─── Backup & restore ─── */
-    .bk-status { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; margin-bottom: 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-primary); }
-    .bk-line { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; font-size: 0.8rem; color: var(--text-secondary); }
-    .bk-line b { color: var(--text-primary); font-weight: 600; }
-    .bk-line .bk-k { min-width: 92px; color: var(--text-muted); }
-    .bk-line.bad b, .bk-err { color: var(--red); }
-    .bk-line.good b { color: var(--green); }
-    .bk-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 6px; }
-    .bk-bar { height: 4px; border-radius: 2px; background: var(--bg-tertiary); overflow: hidden; margin-top: 4px; }
-    .bk-bar > i { display: block; height: 100%; background: var(--accent); width: 0; transition: width .4s ease; }
-    .bk-bar.indet > i { width: 30%; animation: bkSlide 1.2s ease-in-out infinite; }
-    @keyframes bkSlide { 0% { transform: translateX(-100%); } 100% { transform: translateX(340%); } }
-    .bk-group { margin: 4px 0 18px; }
-    .bk-group > h5 { margin: 0 0 10px; font-size: 0.82rem; font-weight: 600; color: var(--text-primary); }
-    .bk-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; }
-    .bk-grid .full { grid-column: 1 / -1; }
-    @media (max-width: 640px) { .bk-grid { grid-template-columns: 1fr; } }
-    .bk-grid label, .bk-field label { display: block; color: var(--text-secondary); font-size: 0.76rem; margin-bottom: 4px; }
-    .bk-in { width: 100%; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-primary); color: var(--text-primary); font-size: 13px; box-sizing: border-box; font-family: inherit; }
-    .bk-in:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-    .bk-hint { color: var(--text-muted); font-size: 0.72rem; margin-top: 4px; line-height: 1.5; max-width: 70ch; }
-    .bk-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-    .bk-check { display: inline-flex; align-items: center; gap: 8px; font-size: 0.82rem; color: var(--text-primary); cursor: pointer; }
-    .bk-check input { accent-color: var(--accent); width: 15px; height: 15px; }
-    .bk-list { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
-    .bk-item { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: center; padding: 10px 12px; border-top: 1px solid var(--border-subtle, var(--border)); }
-    .bk-item:first-child { border-top: none; }
-    .bk-item .bk-when { font-size: 0.84rem; color: var(--text-primary); }
-    .bk-item .bk-meta { display: flex; gap: 10px; font-size: 0.72rem; color: var(--text-muted); }
-    .bk-item .bk-tag { padding: 0 6px; border-radius: 4px; background: var(--bg-tertiary); color: var(--text-secondary); }
-    .bk-item .bk-btns { display: flex; gap: 6px; grid-row: 1 / span 2; grid-column: 2; }
-    .bk-item .bk-btns .svc-btn .ic { width: 13px; height: 13px; }
-    .bk-confirm { grid-column: 1 / -1; margin-top: 8px; padding: 10px 12px; border-radius: 8px; border: 1px solid rgba(245, 158, 11, 0.35); background: rgba(245, 158, 11, 0.06); }
-    .bk-confirm p { margin: 0 0 8px; font-size: 0.76rem; color: var(--text-secondary); line-height: 1.5; }
-    .bk-empty { padding: 14px; font-size: 0.8rem; color: var(--text-muted); }
-    /* ─── Skills ─── */
-    .sk-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
-    .sk-bar label { font-size: 0.76rem; color: var(--text-secondary); }
-    .sk-bar select.bk-in { width: auto; flex: 1 1 150px; min-width: 0; max-width: 260px; }
-    .sk-link { margin-top: 10px; }
-    .sk-link .bk-in { flex: 3 1 240px; font-family: var(--mono); font-size: 0.74rem; }
-    .sk-pick { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
-    .sk-pick-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-primary); }
-    .sk-pick-row > span { flex: 1; min-width: 0; font-size: 0.76rem; color: var(--text-secondary); overflow-wrap: anywhere; }
-    .sk-pick-row b { color: var(--text-primary); }
-    .sk-src a { color: var(--accent); overflow-wrap: anywhere; }
-    .sk-src code { font-family: var(--mono); font-size: 0.7rem; }
-    .sk-group { margin-top: 16px; }
-    .sk-group > h5 { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin: 0 0 8px; font-size: 0.82rem; font-weight: 600; color: var(--text-primary); }
-    .sk-group > h5 code { font-family: var(--mono); font-size: 0.68rem; font-weight: 400; color: var(--text-muted); overflow-wrap: anywhere; }
-    .sk-group > h5 .svc-btn { margin-left: auto; }
-    .sk-item { border-top: 1px solid var(--border); }
-    .sk-item:first-child { border-top: none; }
-    .sk-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 10px; align-items: baseline; width: 100%; padding: 10px 12px; background: none; border: none; text-align: left; color: inherit; font: inherit; cursor: pointer; }
-    .sk-head:hover, .sk-item.open > .sk-head { background: var(--bg-hover); }
-    .sk-head:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-    .sk-name { display: flex; align-items: center; gap: 6px 8px; flex-wrap: wrap; min-width: 0; font-size: 0.86rem; font-weight: 600; color: var(--text-primary); overflow-wrap: anywhere; }
-    .sk-tag { font-size: 0.66rem; font-weight: 500; padding: 1px 6px; border-radius: 4px; background: var(--bg-tertiary); color: var(--text-secondary); white-space: nowrap; }
-    .sk-tag.warn { background: rgba(245, 158, 11, 0.14); color: #d97706; }
-    .sk-meta { font-size: 0.72rem; color: var(--text-muted); white-space: nowrap; }
-    .sk-desc { grid-column: 1 / -1; font-size: 0.76rem; line-height: 1.45; color: var(--text-secondary); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-    .sk-item.open .sk-desc { display: block; }
-    .sk-detail { display: flex; flex-direction: column; gap: 10px; padding: 4px 12px 14px; }
-    .sk-note { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border-radius: 6px; font-size: 0.76rem; line-height: 1.5; color: var(--text-secondary); background: var(--bg-tertiary); }
-    .sk-note .ic { flex: none; margin-top: 3px; }
-    .sk-note.warn { border: 1px solid rgba(245, 158, 11, 0.35); background: rgba(245, 158, 11, 0.06); }
-    .sk-note.warn .bk-actions { margin-top: 8px; }
-    .sk-form { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; padding: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-primary); }
-    .sk-form .bk-in { flex: 1 1 160px; width: auto; min-width: 0; }
-    .sk-form .sk-form-label { flex: 1 1 100%; font-size: 0.76rem; color: var(--text-secondary); }
-    .sk-files { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
-    .sk-frow { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--border); }
-    .sk-frow:first-child { border-top: none; }
-    .sk-fopen { flex: 1; min-width: 0; padding: 8px 10px; background: none; border: none; text-align: left; color: var(--text-primary); font-family: var(--mono); font-size: 0.74rem; cursor: pointer; overflow-wrap: anywhere; }
-    .sk-fopen:hover, .sk-frow.on .sk-fopen { background: var(--bg-hover); }
-    .sk-fopen:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-    .sk-fsize { font-size: 0.7rem; color: var(--text-muted); white-space: nowrap; }
-    .sk-frow .svc-btn { margin-right: 6px; }
-    .sk-editor { display: flex; flex-direction: column; gap: 8px; }
-    .sk-editor .sk-epath { font-family: var(--mono); font-size: 0.76rem; color: var(--text-primary); overflow-wrap: anywhere; }
-    .sk-editor textarea { width: 100%; min-height: 280px; padding: 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-primary); color: var(--text-primary); font-family: var(--mono); font-size: 12.5px; line-height: 1.5; box-sizing: border-box; resize: vertical; tab-size: 2; }
-    .sk-editor textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-    .sk-editor textarea[readonly] { color: var(--text-secondary); }
-    /* The "waiting for you to leave" notice: the toast's sibling, with actions. */
-    #bk-notice { position: fixed; left: 16px; bottom: 16px; z-index: 950; display: none; max-width: 360px; padding: 12px 14px; border-radius: 10px; background: var(--bg-secondary); border: 1px solid var(--border); border-left: 3px solid var(--accent); box-shadow: var(--shadow-md); font-size: 0.8rem; color: var(--text-secondary); line-height: 1.45; }
-    #bk-notice.visible { display: block; }
-    #bk-notice b { color: var(--text-primary); display: block; margin-bottom: 2px; font-size: 0.84rem; }
-    #bk-notice .bk-actions { margin-top: 10px; }
-    #bk-notice .bk-x { position: absolute; top: 6px; right: 6px; border: none; background: none; color: var(--text-muted); cursor: pointer; width: 24px; height: 24px; border-radius: 5px; }
-    #bk-notice .bk-x:hover { background: var(--bg-hover); color: var(--text-primary); }
-    /* First-run restore form on the sign-in screen */
-    #login-restore { display: none; flex-direction: column; gap: 8px; width: 340px; max-width: 100%; text-align: left; }
-    #login-restore .bk-in { padding: 8px 10px; }
-    #login-restore .lr-pick { display: flex; flex-direction: column; max-height: 200px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; }
-    #login-restore .lr-pick label { display: flex; gap: 8px; align-items: center; padding: 8px 10px; font-size: 0.8rem; color: var(--text-primary); border-top: 1px solid var(--border); cursor: pointer; }
-    #login-restore .lr-pick label:first-child { border-top: none; }
-    #login-restore .lr-pick input, #login-restore input[type=checkbox] { accent-color: var(--accent); }
-    #login-restore .lr-pick small { color: var(--text-muted); margin-left: auto; }
-    .login-box.restore-mode #telegram-login-container, .login-box.restore-mode #login-or, .login-box.restore-mode #collab-login-link { display: none !important; }
-    .lr-link { background: none; border: none; color: var(--accent-hover); font-size: 0.8rem; cursor: pointer; padding: 4px; text-decoration: underline; text-underline-offset: 3px; }
-
-    /* In-app downloads: a small stack in the top corner. Anchored by its
-       top edge on a phone, where the bottom of the layout can sit under the
-       browser's bars. */
-    .dl-tray { position: fixed; right: 16px; top: calc(var(--topbar-height) + 64px); z-index: 1250; display: flex; flex-direction: column; gap: 8px; width: min(320px, calc(100vw - 32px)); pointer-events: none; }
-    .dl-row {
-      pointer-events: auto; display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 12px;
-      background: var(--bg2); border: 1px solid var(--line-2); border-radius: var(--r-ctl); font-family: var(--sans);
-      box-shadow: var(--shadow-float); transition: opacity 0.2s ease, transform 0.2s ease;
-    }
-    .dl-row.out { opacity: 0; transform: translateY(6px); }
-    .dl-ic { color: var(--accent-hover); font-size: 15px; flex-shrink: 0; display: inline-flex; }
-    .dl-row.done .dl-ic { color: var(--green); } .dl-row.failed .dl-ic { color: var(--red); }
-    .dl-meta { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-    .dl-name { font-size: 12.5px; font-weight: 600; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .dl-sub { font-size: 11px; color: var(--text-secondary); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .dl-bar { height: 3px; border-radius: 99px; background: var(--bg-tertiary); overflow: hidden; }
-    .dl-bar > span { display: block; height: 100%; width: 0; background: var(--accent); transition: width 0.15s linear; }
-    .dl-row.done .dl-bar > span { background: var(--green); } .dl-row.failed .dl-bar { display: none; }
-    .dl-x { background: none; border: 0; color: var(--text-muted); font-size: 17px; line-height: 1; cursor: pointer; padding: 6px 8px; border-radius: 6px; flex-shrink: 0; }
-    .dl-x:hover { color: var(--text-primary); background: var(--bg-tertiary); }
-    @media (max-width: 768px) { .dl-tray { right: 8px; left: 8px; width: auto; bottom: auto; top: calc(var(--topbar-height) + 64px); } .dl-x { padding: 10px 12px; } }
-
-    @media (prefers-reduced-motion: reduce) {
-      .svc-card, .info-section, .secret-item { transition: none; }
-      .svc-card:hover, .info-section:hover, .secret-item:hover { transform: none; }
-    }
   </style>
 </head>
 <body>
   <!-- ─── Start-up screen ─── -->
-  <div id="boot" role="status" aria-live="polite">
+  <div id="boot" class="ds ar-boot" role="status" aria-live="polite">
     ${miniSvg('bt', 'cb-load', 'Crundi is loading')}
     ${wordSvg()}
-    <div class="boot-note" id="boot-note"></div>
+    <div class="ar-boot__note" id="boot-note"></div>
   </div>
-  <!-- ─── Login Screen ─── -->
-  <div id="login-screen">
-    ${miniSvg('lg', 'login-logo cb-intro', 'Crundi')}
-    <h1>${wordSvg('cb-intro')}</h1>
-    <p class="subtitle">Claude Code terminal in your browser</p>
-    <div class="login-box">
-      <p id="login-prompt">Sign in to continue</p>
-      <div id="telegram-login-container"></div>
-      <!-- Google / GitHub, through the owner's own OAuth app. Each button
-           shows only when that method is set up and turned on. -->
-      <div id="oauth-login" style="display:none;">
-        <button type="button" class="oauth-btn" id="oauth-btn-telegram" data-provider="telegram" style="display:none;">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M11.944 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.056 0zm4.962 7.224c.1-.002.321.023.465.14a.506.506 0 0 1 .171.325c.016.093.036.306.02.472-.18 1.898-.962 6.502-1.36 8.627-.168.9-.499 1.201-.82 1.23-.696.065-1.225-.46-1.9-.902-1.056-.693-1.653-1.124-2.678-1.8-1.185-.78-.417-1.21.258-1.91.177-.184 3.247-2.977 3.307-3.23.007-.032.014-.15-.056-.212s-.174-.041-.249-.024c-.106.024-1.793 1.14-5.061 3.345-.48.33-.913.49-1.302.48-.428-.008-1.252-.241-1.865-.44-.752-.245-1.349-.374-1.297-.789.027-.216.325-.437.893-.663 3.498-1.524 5.83-2.529 6.998-3.014 3.332-1.386 4.025-1.627 4.476-1.635z"/></svg>
-          <span>Sign in with Telegram</span>
-        </button>
-        <button type="button" class="oauth-btn" id="oauth-btn-google" data-provider="google" style="display:none;">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12.48 10.92v3.28h7.84c-.24 1.84-.853 3.187-1.787 4.133-1.147 1.147-2.933 2.4-6.053 2.4-4.827 0-8.6-3.893-8.6-8.72s3.773-8.72 8.6-8.72c2.6 0 4.507 1.027 5.907 2.347l2.307-2.307C18.747 1.44 16.133 0 12.48 0 5.867 0 .307 5.387.307 12s5.56 12 12.173 12c3.573 0 6.267-1.173 8.373-3.36 2.16-2.16 2.84-5.213 2.84-7.667 0-.76-.053-1.467-.173-2.053H12.48z"/></svg>
-          <span>Sign in with Google</span>
-        </button>
-        <button type="button" class="oauth-btn" id="oauth-btn-github" data-provider="github" style="display:none;">
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
-          <span>Sign in with GitHub</span>
-        </button>
-        <div id="oauth-wait" style="display:none;"></div>
-        <div id="oauth-error" style="color:var(--red);font-size:0.78rem;text-align:center;"></div>
-      </div>
-      <div id="login-or" style="display:none;color:var(--text-muted);font-size:0.76rem;letter-spacing:0.08em;">OR</div>
-      <!-- First run: nothing is configured, and nothing else is reachable
-           until something is. -->
-      <form id="login-setup" style="display:none;flex-direction:column;gap:10px;width:300px;text-align:left;">
-        <div style="color:var(--yellow);font-size:0.8rem;line-height:1.5;">
-          No sign-in method is set up yet. Choose one now &mdash; nothing else on this
-          server works until you do.
-        </div>
-        <input type="password" id="setup-pw" placeholder="Choose a password (12+ characters)" autocomplete="new-password"
-               style="width:100%;box-sizing:border-box;padding:9px 11px;border-radius:8px;border:1px solid var(--border);background:var(--bg-primary);color:var(--text-primary);font-size:0.9rem;">
-        <button type="submit" id="setup-submit"
-                style="padding:9px 11px;border-radius:8px;border:0;background:var(--accent);color:#fff;font-size:0.9rem;font-weight:600;cursor:pointer;">Set password</button>
-        <div id="setup-error" style="color:var(--red);font-size:0.78rem;min-height:1em;"></div>
-      </form>
-      <button type="button" class="lr-link" id="setup-restore-link" style="display:none;">Restore from a backup instead</button>
-
-      <!-- First run, the other way: bring back a whole Crundi from a backup in
-           S3-compatible storage. Only offered while nothing is set up. -->
-      <form id="login-restore" autocomplete="off">
-        <div style="color:var(--text-secondary);font-size:0.78rem;line-height:1.5;">
-          Enter the storage your backups are in. The restore brings back the settings and sign-in they were made with.
-        </div>
-        <input class="bk-in" id="lr-endpoint" placeholder="Endpoint, e.g. https://ACCOUNT.r2.cloudflarestorage.com">
-        <div style="display:flex;gap:8px;">
-          <input class="bk-in" id="lr-bucket" placeholder="Bucket">
-          <input class="bk-in" id="lr-region" placeholder="Region (auto)" style="max-width:120px;">
-        </div>
-        <input class="bk-in" id="lr-prefix" placeholder="Folder (crundi/)" value="crundi/">
-        <input class="bk-in" id="lr-key" placeholder="Access key ID">
-        <input class="bk-in" id="lr-secret" type="password" placeholder="Secret access key" autocomplete="new-password">
-        <label class="bk-check" style="font-size:0.76rem;color:var(--text-secondary);"><input type="checkbox" id="lr-vhost"> Virtual-hosted addresses (bucket in the hostname)</label>
-        <button type="button" class="kanban-btn" id="lr-find">Find backups</button>
-        <div id="lr-pick" class="lr-pick" style="display:none;"></div>
-        <input class="bk-in" id="lr-pass" type="password" placeholder="Backup passphrase" style="display:none;" autocomplete="off">
-        <button type="submit" id="lr-go" style="display:none;padding:9px 11px;border-radius:8px;border:0;background:var(--accent);color:#fff;font-size:0.9rem;font-weight:600;cursor:pointer;">Restore</button>
-        <div id="lr-progress" style="display:none;"><div id="lr-phase" style="font-size:0.78rem;color:var(--text-secondary);"></div><div class="bk-bar"><i></i></div></div>
-        <div id="lr-error" style="color:var(--red);font-size:0.78rem;min-height:1em;"></div>
-        <button type="button" class="lr-link" id="lr-back">Set up a new password instead</button>
-      </form>
-
-      <!-- Shown once, right after the password is set: the code source must be
-           enrolled now or the next sign-in is impossible. -->
-      <div id="setup-enrol" style="display:none;flex-direction:column;gap:10px;width:320px;text-align:left;">
-        <div style="color:var(--text-primary);font-weight:600;">Add this to your authenticator app</div>
-        <div style="color:var(--text-secondary);font-size:0.8rem;line-height:1.5;">
-          Signing in needs a 6-digit code as well as the password. Save this now &mdash;
-          it is shown once, and without it you will not be able to sign in again.
-        </div>
-        <code id="setup-secret" style="font-family:var(--mono);font-size:0.95rem;letter-spacing:0.12em;background:var(--bg-primary);border:1px solid var(--border);border-radius:8px;padding:10px;word-break:break-all;text-align:center;"></code>
-        <a id="setup-uri" href="#" style="font-size:0.78rem;color:var(--accent-hover);word-break:break-all;"></a>
-        <label style="display:flex;gap:8px;align-items:flex-start;font-size:0.8rem;color:var(--text-secondary);cursor:pointer;">
-          <input type="checkbox" id="setup-saved" style="margin-top:2px;accent-color:var(--accent);">
-          <span>I have added it to my authenticator app</span>
-        </label>
-        <button id="setup-done" disabled
-                style="padding:9px 11px;border-radius:8px;border:0;background:var(--accent);color:#fff;font-size:0.9rem;font-weight:600;cursor:pointer;opacity:0.5;">Continue</button>
-      </div>
-
-      <form id="password-login" style="display:none;flex-direction:column;gap:10px;width:260px;" autocomplete="on">
-        <input type="password" id="login-password" placeholder="Password" autocomplete="current-password"
-               style="width:100%;box-sizing:border-box;padding:9px 11px;border-radius:8px;border:1px solid var(--border);background:var(--bg-primary);color:var(--text-primary);font-size:0.9rem;">
-        <input type="text" id="login-code" placeholder="6-digit code" inputmode="numeric" autocomplete="one-time-code"
-               maxlength="6" pattern="[0-9]{6}"
-               style="width:100%;box-sizing:border-box;padding:9px 11px;border-radius:8px;border:1px solid var(--border);background:var(--bg-primary);color:var(--text-primary);font-size:0.9rem;font-family:var(--mono);letter-spacing:0.18em;text-align:center;">
-        <button type="submit" id="login-submit"
-                style="padding:9px 11px;border-radius:8px;border:0;background:var(--accent);color:#fff;font-size:0.9rem;font-weight:600;cursor:pointer;">Sign in</button>
-        <div id="login-error" style="color:var(--red);font-size:0.78rem;min-height:1em;"></div>
-      </form>
-
-      <!-- Outside collaborators. Their own door: no password, no authenticator,
-           just the name they were given and a phrase that expires. Kept behind
-           a link so the ordinary sign-in stays the obvious one. -->
-      <div id="collab-login-link">
-        <a href="#" data-action="collab-login-show">I was invited to a project</a>
-      </div>
-      <!-- Replaces the owner's sign-in rather than sitting under it: a
-           collaborator has no Telegram account here and no password, so
-           showing them three ways in is three chances to try the wrong one. -->
-      <form id="collab-login" style="display:none;flex-direction:column;gap:10px;width:260px;">
-        <div id="collab-login-head">Invited to a project</div>
-        <input type="text" id="collab-login-name" placeholder="Your name" autocomplete="username" style="width:100%;box-sizing:border-box;padding:9px 11px;border-radius:8px;border:1px solid var(--border);background:var(--bg-primary);color:var(--text-primary);font-size:0.9rem;">
-        <input type="password" id="collab-login-pass" placeholder="Passcode" autocomplete="current-password" style="width:100%;box-sizing:border-box;padding:9px 11px;border-radius:8px;border:1px solid var(--border);background:var(--bg-primary);color:var(--text-primary);font-size:0.9rem;">
-        <button type="submit" id="collab-login-submit"
-                style="padding:9px 11px;border-radius:8px;border:0;background:var(--accent);color:#fff;font-size:0.9rem;font-weight:600;cursor:pointer;">Sign in</button>
-        <div id="collab-login-error" style="color:var(--red);font-size:0.78rem;min-height:1em;"></div>
-        <a href="#" data-action="collab-login-hide" id="collab-login-back">Back to the normal sign-in</a>
-      </form>
+  <!-- ─── Signing in, the first run ─── the screens are drawn in the column by app/vendor/crundi-signin.js. -->
+  <div id="login-screen" class="ds ar-in">
+    <div class="ar-in__mark">
+      ${miniSvg('lg', '', 'Crundi')}
+      ${wordSvg()}
     </div>
-  </div>
-
-  <!-- ─── Import Dialog ─── -->
-  <div id="import-dialog">
-    <div class="dialog">
-      <h2>Import existing configuration?</h2>
-      <p>We found data from a previous Claude Telegram Bot installation.
-         Would you like to import your projects and services?</p>
-      <div class="buttons">
-        <button data-action="import-skip">Skip</button>
-        <button data-action="import-yes" class="primary">Import</button>
-      </div>
-    </div>
+    <div class="ar-col"></div>
   </div>
 
   <!-- ─── Main App ─── -->
   <div id="app" class="shl-app">
     <!-- ─── The shell: top bar (docs/build/redesign-2.md 3.1). Icons are drawn by shlPaintIcons at start-up. ─── -->
     <header class="ds shl-top topbar" id="topbar">
-      <button type="button" class="shl-mark logo" id="shl-mark" data-action="voice-open" title="Talk to Cru" aria-label="Talk to Cru"><span class="shl-mark__in">${headSvg('tb', 'cb-idle')}</span><span class="shl-mark__un" aria-hidden="true"></span></button>
+      <button type="button" class="shl-mark logo" id="shl-mark" data-action="voice-open" title="Talk to Cru" aria-label="Talk to Cru"><span class="shl-mark__in">${headSvg('tb')}</span><span class="shl-mark__un" aria-hidden="true"></span></button>
       <div class="shl-where">
         <span class="shl-word" id="shl-word">crundi</span><span class="shl-slash" aria-hidden="true">/</span>
         <button type="button" class="shl-proj" id="shl-proj" data-action="shl-proj" aria-haspopup="menu" aria-expanded="false" title="Switch project"><span class="ds-pic ds-pic--16" id="shl-proj-pic" aria-hidden="true"></span><span class="shl-proj__n" id="current-project">No project</span><i data-ic="chevron-down"></i></button>
@@ -2349,20 +635,20 @@ ${FILES_CSS}
         <div class="files-panel tab-panel" id="files-panel" data-panel="files"></div>
         <div class="ds kanban-panel tab-panel" id="kanban-panel" data-panel="kanban"></div>
         <div class="notes-tab tab-panel" id="notes-panel" data-panel="notes"></div>
-        <div class="secrets-panel tab-panel" id="secrets-panel" data-panel="secrets"></div>
+        <div class="tab-panel" id="secrets-panel" data-panel="secrets"></div>
         <div class="mindmap-panel tab-panel" id="mindmap-panel" data-panel="mindmap"></div>
-        <div class="media-panel tab-panel" id="media-panel" data-panel="media"></div>
+        <div class="ds media-panel md-panel tab-panel" id="media-panel" data-panel="media"></div>
         <div class="widgets-tab tab-panel" id="widgets-panel" data-panel="widgets"></div>
         <div class="schedule-panel tab-panel" id="schedule-panel" data-panel="schedule"></div>
-        <div class="services-panel tab-panel" id="services-panel" data-panel="services"></div>
-        <div class="tab-panel docker-tab" id="docker-panel" data-panel="docker"></div>
-        <div class="tab-panel docker-tab" id="homepool-panel" data-panel="homepool"></div>
-        <div class="tab-panel docker-tab" id="workers-panel" data-panel="workers"></div>
+        <div class="tab-panel" id="services-panel" data-panel="services"></div>
+        <div class="tab-panel" id="docker-panel" data-panel="docker"></div>
+        <div class="tab-panel" id="homepool-panel" data-panel="homepool"></div>
+        <div class="tab-panel" id="workers-panel" data-panel="workers"></div>
         <div class="tab-panel factories-tab" id="factories-panel" data-panel="factories"></div>
         <div class="factory-panel tab-panel" id="factory-panel" data-panel="factory"></div>
-        <div class="services-panel tab-panel" id="browsers-panel" data-panel="browsers"></div>
-        <div class="info-panel tab-panel" id="info-panel" data-panel="info"></div>
-        <div class="info-panel tab-panel" id="settings-panel" data-panel="settings"></div>
+        <div class="tab-panel" id="browsers-panel" data-panel="browsers"></div>
+        <div class="tab-panel" id="info-panel" data-panel="info"></div>
+        <div class="settings-tab tab-panel" id="settings-panel" data-panel="settings"></div>
         <div class="inbox-panel tab-panel" id="inbox-panel" data-panel="inbox"></div>
       </div>
       <!-- The browser drawer (desktop app): beside the whole project area, below the top bar.
@@ -2387,146 +673,12 @@ ${FILES_CSS}
     </nav>
   </div>
 
-  <!-- ─── Schedule add/edit modal ─── -->
-  <div id="sched-modal"><div class="sched-modal-card" id="sched-modal-card"></div></div>
 
-  <!-- ─── File Editor Modal ─── -->
-  <!-- ─── Add Project Modal ─── -->
-  <div id="app-login-modal">
-    <div class="modal">
-      <h3 id="al-title">Sign in an app?</h3>
-      <p id="al-text"></p>
-      <div class="al-code" id="al-code"></div>
-      <div id="al-err" style="color:var(--red);font-size:0.8rem;margin-bottom:10px;"></div>
-      <div class="modal-buttons">
-        <button id="al-deny">Deny</button>
-        <button id="al-allow" class="primary">Allow</button>
-      </div>
-    </div>
-  </div>
-  <div id="add-project-modal">
-    <div class="modal">
-      <h3>Add Project</h3>
-      <!-- Single mode: just a name field -->
-      <div id="modal-single-fields" style="display:none;">
-        <label for="proj-name-single">Project Name</label>
-        <input type="text" id="proj-name-single" placeholder="my-project" autocomplete="off">
-        <div id="modal-single-hint" style="font-size:0.78rem;color:var(--text-muted);margin-top:-8px;margin-bottom:12px;"></div>
-      </div>
-      <!-- Multi mode: path + name fields -->
-      <div id="modal-multi-fields" style="display:none;">
-        <label for="proj-alias">Alias</label>
-        <input type="text" id="proj-alias" placeholder="my-project" autocomplete="off">
-        <label for="proj-path">Path</label>
-        <input type="text" id="proj-path" placeholder="C:\\\\Projects\\\\my-project" autocomplete="off">
-        <label for="proj-name">Display Name (optional)</label>
-        <input type="text" id="proj-name" placeholder="My Project" autocomplete="off">
-      </div>
-      <div class="modal-buttons">
-        <button data-action="modal-cancel">Cancel</button>
-        <button data-action="modal-add" class="primary">Add</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- ─── PIN Modal ─── -->
-  <div class="pin-modal" id="pin-modal">
-    <div class="pin-box">
-      <h3 id="pin-title">Enter PIN</h3>
-      <p id="pin-subtitle"></p>
-      <input type="password" id="pin-input" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" placeholder="••••••">
-      <div class="pin-error" id="pin-error"></div>
-      <div class="pin-buttons">
-        <button id="pin-cancel-btn">Cancel</button>
-        <button id="pin-submit-btn" class="primary">Unlock</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- ─── Text Input Modal (replaces window.prompt) ─── -->
-  <div class="input-modal" id="input-modal">
-    <div class="im-box">
-      <h3 id="im-title">Input</h3>
-      <div class="im-label" id="im-label"></div>
-      <input type="text" id="im-input" autocomplete="off">
-      <textarea id="im-textarea" style="display:none"></textarea>
-      <div class="im-choice" id="im-choice" role="radiogroup" style="display:none"></div>
-      <div class="im-buttons">
-        <button id="im-cancel">Cancel</button>
-        <button id="im-ok" class="primary">OK</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- ─── Link Picker Modal (browse/search tasks & subtasks to link) ─── -->
-  <div class="input-modal" id="link-modal">
-    <div class="im-box" style="max-width:520px">
-      <h3>Scope to a project — or link a task</h3>
-      <div class="lm-row">
-        <select id="lm-project"></select>
-        <input type="text" id="lm-search" placeholder="Search tasks &amp; subtasks…" autocomplete="off" style="flex:1">
-      </div>
-      <div class="lm-locked" id="lm-locked" style="display:none"></div>
-      <button class="lm-scope-btn" id="lm-scope-project"></button>
-      <div class="lm-or">— or link a specific task —</div>
-      <div class="lm-list" id="lm-list"></div>
-      <div class="im-buttons"><button id="lm-cancel">Cancel</button></div>
-    </div>
-  </div>
-
-  <!-- ─── Mindmap Node Detail Modal ─── -->
-  <div class="input-modal" id="mm-detail-modal">
-    <div class="im-box" style="max-width:520px">
-      <h3 id="mmd-title">Idea</h3>
-      <div id="mmd-view">
-        <div class="mmd-link" id="mmd-link"></div>
-        <ul class="mmd-notes" id="mmd-notes"></ul>
-        <div class="card-media" id="mmd-media"></div>
-      </div>
-      <div id="mmd-edit" style="display:none">
-        <label class="im-label">Idea</label>
-        <textarea id="mmd-text-input" rows="2" autocomplete="off"></textarea>
-        <label class="im-label" style="margin-top:10px">Notes</label>
-        <div class="mmd-notes-edit" id="mmd-notes-edit"></div>
-        <button type="button" class="mmd-add-note" id="mmd-add-note">+ Add note</button>
-      </div>
-      <div class="mmd-actions">
-        <button id="mmd-edit-btn">Edit</button>
-        <button id="mmd-save-btn" class="primary" style="display:none">Save</button>
-        <button id="mmd-addchild-btn">+ Child</button>
-        <button id="mmd-link-btn">Link</button>
-        <button id="mmd-media-btn">Media</button>
-        <button id="mmd-del-btn" class="danger">Delete</button>
-        <button id="mmd-close-btn">Close</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- ─── Media lightbox (large preview) ─── -->
-  <div class="media-lightbox" id="media-lightbox">
-    <div class="ml-head">
-      <span class="ml-title" id="ml-title"></span>
-      <div class="spacer"></div>
-      <button class="ml-btn" id="ml-download">Download</button>
-      <button class="ml-btn" id="ml-close">Close</button>
-    </div>
-    <div class="ml-stage" id="ml-stage"></div>
-  </div>
-  <!-- hidden input used for media uploads -->
-  <input type="file" id="media-file-input" multiple style="display:none">
-
-  <!-- ─── Media library modal (used by Kanban / Mindmap "Media" buttons) ─── -->
-  <div class="input-modal" id="media-modal">
-    <div class="im-box" style="max-width:780px;width:96%;display:flex;flex-direction:column;max-height:88vh">
-      <h3 id="media-modal-title" style="margin-bottom:10px">Media</h3>
-      <div class="media-modal-body" id="media-modal-body"></div>
-      <div class="mmd-actions" style="margin-top:12px"><button id="media-modal-close">Close</button></div>
-    </div>
-  </div>
+  <!-- The media viewer (#media-lightbox) and one card's or idea's media (#media-modal) are made by crundi-media.js. -->
 
   <!-- ─── Usage History Chart Modal ─── -->
-  <div class="input-modal shl-usage" id="usage-modal">
-    <div class="ds im-box shl-usage__box" role="dialog" aria-modal="true" aria-labelledby="shl-usage-h">
+  <div class="shl-usage" id="usage-modal">
+    <div class="ds shl-usage__box" role="dialog" aria-modal="true" aria-labelledby="shl-usage-h">
       <div class="shl-usage__body" id="shl-usage-body">
         <h3 class="shl-usage__h" id="shl-usage-h">Usage</h3>
         <div class="shl-usage__meters" id="shl-usage-meters"></div>
@@ -2544,8 +696,8 @@ ${FILES_CSS}
             <button type="button" class="ds-seg__item" role="radio" aria-checked="false" data-range="month">Month</button>
           </div></span>
         </div>
-        <div class="uc-chart-wrap"><div class="uc-chart" id="uc-chart"></div><div class="uc-tip" id="uc-tip"></div></div>
-        <div class="uc-legend" id="uc-legend"></div>
+        <div class="inf-ucw"><div id="uc-chart"></div><div class="inf-uc__tip" id="uc-tip"></div></div>
+        <div class="inf-uc__legend" id="uc-legend"></div>
         <div class="shl-usage__models" id="shl-usage-models" hidden></div>
         <div class="shl-spend" id="uc-api" hidden>
           <div class="shl-spend__head"><span class="shl-spend__t ds-t-label">Claude API · voice assistant</span><span class="shl-spend__amt" id="uc-api-amount"></span></div>
@@ -2565,8 +717,6 @@ ${FILES_CSS}
     </div>
   </div>
 
-  <div id="bk-notice" role="status" aria-live="polite"></div>
-
   <script src="/vendor/xterm.js?v=${vendorTag('xterm.js')}"><\/script>
   <script src="/vendor/addon-fit.js?v=${vendorTag('addon-fit.js')}"><\/script>
   <script src="/vendor/codemirror.js?v=${vendorTag('codemirror.js')}"><\/script>
@@ -2577,9 +727,14 @@ ${FILES_CSS}
   <script src="/vendor/crundi-chat-secrets.js?v=${vendorTag('crundi-chat-secrets.js')}"><\/script>
   <script src="/vendor/crundi-pc-pull.js?v=${vendorTag('crundi-pc-pull.js')}"><\/script>
   <script src="/vendor/crundi-notes.js?v=${vendorTag('crundi-notes.js')}"><\/script>
+  <script src="/vendor/crundi-schedule.js?v=${vendorTag('crundi-schedule.js')}"><\/script>
+  <script src="/vendor/crundi-mindmap.js?v=${vendorTag('crundi-mindmap.js')}"><\/script>
+  <script src="/vendor/crundi-media.js?v=${vendorTag('crundi-media.js')}"><\/script>
   <script src="/vendor/crundi-docker.js?v=${vendorTag('crundi-docker.js')}"><\/script>
   <script src="/vendor/crundi-homepool.js?v=${vendorTag('crundi-homepool.js')}"><\/script>
   <script src="/vendor/crundi-workers.js?v=${vendorTag('crundi-workers.js')}"><\/script>
+  <script src="/vendor/crundi-forward-form.js?v=${vendorTag('crundi-forward-form.js')}"><\/script>
+  <script src="/vendor/crundi-services.js?v=${vendorTag('crundi-services.js')}"><\/script>
   <script src="/vendor/crundi-browser-drawer.js?v=${vendorTag('crundi-browser-drawer.js')}"><\/script>
   <script src="/vendor/crundi-factories.js?v=${vendorTag('crundi-factories.js')}"><\/script>
   <script src="/vendor/crundi-factory-cards.js?v=${vendorTag('crundi-factory-cards.js')}"><\/script>
@@ -2587,6 +742,10 @@ ${FILES_CSS}
   <script src="/vendor/crundi-diff.js?v=${vendorTag('crundi-diff.js')}"><\/script>
   <script src="/vendor/crundi-git.js?v=${vendorTag('crundi-git.js')}"><\/script>
   <script src="/vendor/crundi-files.js?v=${vendorTag('crundi-files.js')}"><\/script>
+  <script src="/vendor/crundi-inbox.js?v=${vendorTag('crundi-inbox.js')}"><\/script>
+  <script src="/vendor/crundi-secrets.js?v=${vendorTag('crundi-secrets.js')}"><\/script>
+  <script src="/vendor/crundi-browsers.js?v=${vendorTag('crundi-browsers.js')}"><\/script>
+  <script src="/vendor/crundi-info.js?v=${vendorTag('crundi-info.js')}"><\/script>
   <script src="/vendor/crundi-widgets.js?v=${vendorTag('crundi-widgets.js')}"><\/script>
   <script src="/vendor/crundi-native-widgets.js?v=${vendorTag('crundi-native-widgets.js')}"><\/script>
   <script src="/vendor/crundi-whatsnew.js?v=${vendorTag('crundi-whatsnew.js')}"><\/script>
@@ -2594,7 +753,13 @@ ${FILES_CSS}
   <script src="/vendor/crundi-phone.js?v=${vendorTag('crundi-phone.js')}"><\/script>
   <script src="/vendor/crundi-icons.js?v=${vendorTag('crundi-icons.js')}"><\/script>
   <script src="/vendor/crundi-ds.js?v=${vendorTag('crundi-ds.js')}"><\/script>
+  <script src="/vendor/crundi-settings.js?v=${vendorTag('crundi-settings.js')}"><\/script>
+  <script src="/vendor/crundi-settings-cru.js?v=${vendorTag('crundi-settings-cru.js')}"><\/script>
+  <script src="/vendor/crundi-settings-store.js?v=${vendorTag('crundi-settings-store.js')}"><\/script>
+  <script src="/vendor/crundi-kid.js?v=${vendorTag('crundi-kid.js')}"><\/script>
   <script src="/vendor/crundi-toast.js?v=${vendorTag('crundi-toast.js')}"><\/script>
+  <script src="/vendor/crundi-signin.js?v=${vendorTag('crundi-signin.js')}"><\/script>
+  <script src="/vendor/crundi-notices.js?v=${vendorTag('crundi-notices.js')}"><\/script>
   <script>
     // ─── The shell's breakpoints (docs/build/redesign-2.md 2.1) ───
     // One phone breakpoint for the whole shell, the design system's 640. The key tools and the hold ring follow
@@ -2772,7 +937,7 @@ ${FILES_CSS}
       }
       const s = wbByProject[currentProject] || {};
       // The browser is no longer a workbench pane (it is the drawer now).
-      wbCells = Array.isArray(s.cells) ? s.cells.filter(c => c && c.kind !== 'browser') : [];
+      wbCells = Array.isArray(s.cells) ? s.cells.filter(c => c && c.kind !== 'browser' && !wbHidden(c.kind)) : [];
       wbOrder = Array.isArray(s.order) ? s.order.slice() : [];
       pendingCells = Array.isArray(s.pending) ? s.pending.slice() : [];
       wbStateProject = currentProject; pendingProject = currentProject;
@@ -2852,498 +1017,15 @@ ${FILES_CSS}
     const CHAT_FONT_BASE = 13; // claude-chat.js root font-size
     const fontDefaults = Object.assign({ term: TERM_FONT_BASE, chat: CHAT_FONT_BASE },
       keptObject('crundi_font_default'));
-    // Per-event Telegram notification policy ('always' | 'away' | 'never'),
-    // mirrored from the server in renderSettings and applied instantly on change.
-    const NOTIFY_DEFAULTS_CLIENT = {
-      finished: 'away', needsInput: 'away',
-      kanbanTask: 'never', kanbanSubtask: 'never',
-      scheduleRun: 'away',
-      serviceDown: 'always', serviceUp: 'away',
-      forwardDown: 'always', forwardUp: 'away',
-      updateAvailable: 'away',
-      scheduledChat: 'always',
-      mindmapAdd: 'never', mindmapDelete: 'never',
-      browserLaunch: 'never', browserStop: 'never',
-      secretRequest: 'always',
-      limitReset: 'always',
-      collabPermission: 'away',
-      factory: 'always',
-    };
-    let notifyPrefs = { ...NOTIFY_DEFAULTS_CLIENT };
-
     // ─── Auto-update (desktop app only; driven by Electron main via window.api) ───
     let updateState = { enabled: true, available: false, downloading: false, downloaded: false, percent: 0, version: '', current: '', launch: false };
-    // Apply state IN PLACE (never re-render the whole Settings panel — that would
-    // reset the user's scroll position on every status push / toggle).
+    // Who draws from it: the badge here, and Settings, This device (crundi-settings.js) while it is open.
+    const updateHears = new Set();
     function applyUpdateState(s) {
       if (s) updateState = Object.assign(updateState, s);
       const b = document.getElementById('update-badge');
       if (b) b.style.display = updateState.available ? '' : 'none';
-      const swU = document.querySelector('#settings-panel .sw[data-action="update-toggle"]');
-      if (swU) { swU.classList.toggle('on', !!updateState.enabled); swU.setAttribute('aria-checked', updateState.enabled ? 'true' : 'false'); }
-      const swS = document.querySelector('#settings-panel .sw[data-action="startup-toggle"]');
-      if (swS) { swS.classList.toggle('on', !!updateState.launch); swS.setAttribute('aria-checked', updateState.launch ? 'true' : 'false'); }
-      const row = document.getElementById('upd-statusrow');
-      if (row) row.innerHTML = updStatusRowHtml();
-      document.querySelectorAll('#upd-chanrow [data-action="upd-channel"]').forEach(btn => btn.classList.toggle('active', btn.dataset.val === (updateState.channel || 'production')));
-    }
-    // ─── Release channels (both the desktop app and the server) ───
-    function channelSegHtml(cur, action) {
-      const b = (v, label) => '<button type="button" data-action="' + action + '" data-val="' + v + '"' + (cur === v ? ' class="active"' : '') + '>' + label + '</button>';
-      return '<div class="seg-pref">' + b('production', 'Production') + b('dev', 'Dev') + '</div>';
-    }
-    // Leaving production is the one-way step: nothing ever installs an older
-    // version, so going back waits for a production release newer than the dev
-    // build you end up on. Said before the switch, not discovered after it.
-    function confirmDevChannel(what) {
-      return confirm('Switch ' + what + ' to dev releases?\\n\\n'
-        + 'Dev builds are previews of what is coming and may be less stable.\\n\\n'
-        + 'You cannot go back to production until a production release newer than your dev build is published: '
-        + 'Crundi never installs an older version. A newer production release is always offered on the dev channel too.');
-    }
-    function updAvailableLabel(channel, kind, v) {
-      if (channel === 'dev') return (kind === 'production' ? 'Production release available \u2014 v' : 'Dev build available \u2014 v') + escHtml(v || '');
-      return 'Update available \u2014 v' + escHtml(v || '');
-    }
-
-    function updStatusRowHtml() {
-      const us = updateState;
-      const status = us.downloading
-        ? '<div class="upd-status avail"><span class="upd-dot"></span>Downloading\\u2026 ' + (us.percent || 0) + '%</div>'
-        : us.available
-          ? '<div class="upd-status avail"><span class="upd-dot"></span>' + updAvailableLabel(us.channel, us.latestKind, us.version) + (us.downloaded ? ' (ready)' : '') + '</div>'
-          : '<div class="upd-status"><span class="upd-dot"></span>Up to date' + (us.current ? ' \\u2014 v' + escHtml(us.current) : '') + '</div>';
-      const action = us.available
-        ? '<button class="kanban-btn primary"' + (us.downloading ? ' disabled' : '') + ' data-action="update-install">' + (us.downloaded ? 'Restart \\u0026 install' : us.downloading ? 'Downloading\\u2026' : 'Download \\u0026 install') + '</button>'
-        : '<button class="kanban-btn" data-action="update-check">Check now</button>';
-      return status + action;
-    }
-    // ─── Server updates ───
-    // The desktop app has electron-updater; a server does not, so it asks
-    // GitHub. Applying is never automatic: it restarts the server and takes
-    // every running session and terminal with it, which is the user's call.
-    let srvUpdatePoll = null;
-
-    // Settings was showing whatever the last six-hourly check found, with no way
-    // to refresh once an update was available. Opening the panel now asks again.
-    let srvUpdateCheckedAt = 0;
-    /**
-     * Claude Code's version row.
-     *
-     * It updates itself when it can write to its own install. Installed as root
-     * with Crundi running unprivileged it cannot, and it fails quietly in a
-     * terminal — "Auto-update failed: no write permission" — while falling
-     * further behind. This says so, and offers to do it with sudo.
-     */
-    // ─── Signed-in devices ───
-    //
-    // Hidden until asked for: most of the time there is one, and a list of one
-    // is noise. It matters when it is not one.
-
-    let sessOpen = false;
-
-    async function toggleSessions() {
-      sessOpen = !sessOpen;
-      const btn = $('#sess-toggle');
-      const body = $('#sess-body');
-      if (btn) btn.textContent = sessOpen ? 'Hide' : 'Show';
-      if (!body) return;
-      body.style.display = sessOpen ? '' : 'none';
-      if (sessOpen) await loadSessions();
-    }
-
-    async function loadSessions() {
-      const body = $('#sess-body');
-      if (!body) return;
-      body.innerHTML = '<div class="sys-quiet">Loading…</div>';
-      let list;
-      try {
-        const r = await apiFetch('/api/auth/sessions');
-        const d = await r.json();
-        if (!d.ok) throw new Error(d.error || 'Failed');
-        list = d.sessions || [];
-      } catch (err) {
-        body.innerHTML = '<div class="sys-quiet">Could not load sessions: ' + escHtml(err.message) + '</div>';
-        return;
-      }
-      if (!list.length) { body.innerHTML = '<div class="sys-quiet">No active sessions.</div>'; return; }
-      let h = '';
-      for (const x of list) {
-        h += '<div class="maint-row">'
-          + '<div class="maint-text">'
-          + '<div class="maint-label">' + escHtml(x.device && x.device.name ? x.device.name + ' (Crundi app)' : describeAgent(x.userAgent))
-          + (x.current ? '<span class="maint-root">this device</span>' : '') + '</div>'
-          + '<div class="maint-desc">'
-          + (x.ip ? escHtml(x.ip) + ' · ' : '')
-          + 'signed in ' + escHtml(relTime(x.createdAt))
-          + (x.lastSeenAt ? ' · last used ' + escHtml(relTime(x.lastSeenAt)) : '')
-          + '</div></div>'
-          + (x.current
-            ? '<span class="maint-size none">—</span>'
-            : '<button class="svc-btn danger" data-action="sess-revoke" data-id="' + escHtml(x.id) + '">Revoke</button>')
-          + '</div>';
-      }
-      const others = list.filter((x) => !x.current).length;
-      if (others) {
-        h += '<div style="margin-top:10px;display:flex;justify-content:flex-end;">'
-          + '<button class="svc-btn danger" data-action="sess-revoke-others">Sign out the other '
-          + (others === 1 ? 'device' : others + ' devices') + '</button></div>';
-      }
-      body.innerHTML = h;
-    }
-
-    /** A user-agent string is unreadable; the device and browser are the point. */
-    function describeAgent(ua) {
-      const s = String(ua || '');
-      if (!s) return 'Unknown device';
-      const os = /Android/i.test(s) ? 'Android'
-        : /iPhone|iPad|iOS/i.test(s) ? 'iOS'
-          : /Windows/i.test(s) ? 'Windows'
-            : /Mac OS X|Macintosh/i.test(s) ? 'macOS'
-              : /Linux/i.test(s) ? 'Linux' : '';
-      // Substring tests, not regexes: a literal slash inside a regex needs
-      // escaping, and this file is one big template literal that eats the
-      // backslash — /Edg\//i arrived in the browser as /Edg//i and threw.
-      // Order matters: Edge and Opera both contain "Chrome/", and Chrome
-      // contains "Safari/".
-      const has = (n) => s.indexOf(n) >= 0;
-      const browser = has('Edg/') ? 'Edge'
-        : has('OPR/') ? 'Opera'
-          : has('Electron/') ? 'Desktop app'
-            : has('Chrome/') ? 'Chrome'
-              : has('Firefox/') ? 'Firefox'
-                : has('Safari/') ? 'Safari' : '';
-      if (browser && os) return browser + ' on ' + os;
-      return browser || os || 'Unknown device';
-    }
-
-    async function revokeSession(id, btn) {
-      if (!id) return;
-      if (btn && btn.dataset.armed !== '1') {
-        btn.dataset.armed = '1';
-        btn.classList.add('confirming');
-        btn.textContent = 'Revoke?';
-        clearTimeout(btn._armTimer);
-        btn._armTimer = setTimeout(() => {
-          btn.dataset.armed = ''; btn.classList.remove('confirming'); btn.textContent = 'Revoke';
-        }, 5000);
-        return;
-      }
-      if (btn) { clearTimeout(btn._armTimer); btn.disabled = true; btn.textContent = 'Revoking…'; }
-      try {
-        const r = await apiFetch('/api/auth/sessions/revoke', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: id }),
-        });
-        const d = await r.json();
-        if (!d.ok) throw new Error(d.error || 'Failed');
-        toast('Session revoked', 'success');
-      } catch (err) { toast(err.message, 'error'); }
-      loadSessions();
-    }
-
-    async function revokeOtherSessions(btn) {
-      if (btn && btn.dataset.armed !== '1') {
-        btn.dataset.armed = '1';
-        btn.classList.add('confirming');
-        btn.textContent = 'Sign them all out?';
-        clearTimeout(btn._armTimer);
-        btn._armTimer = setTimeout(() => {
-          btn.dataset.armed = ''; btn.classList.remove('confirming'); btn.textContent = 'Sign out the others';
-        }, 5000);
-        return;
-      }
-      if (btn) { clearTimeout(btn._armTimer); btn.disabled = true; btn.textContent = 'Signing out…'; }
-      try {
-        const r = await apiFetch('/api/auth/sessions/revoke', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ others: true }),
-        });
-        const d = await r.json();
-        if (!d.ok) throw new Error(d.error || 'Failed');
-        toast(d.revoked ? 'Signed out ' + d.revoked + ' other session(s)' : 'Nothing else was signed in', 'success');
-      } catch (err) { toast(err.message, 'error'); }
-      loadSessions();
-    }
-
-    /**
-     * End this sign-in. Two-step, because it is easy to hit by accident and the
-     * way back is the login screen.
-     */
-    async function signOut(btn) {
-      if (btn && btn.dataset.armed !== '1') {
-        btn.dataset.armed = '1';
-        btn.textContent = 'Sign out?';
-        btn.classList.add('confirming');
-        clearTimeout(btn._armTimer);
-        btn._armTimer = setTimeout(() => {
-          btn.dataset.armed = '';
-          btn.classList.remove('confirming');
-          btn.textContent = 'Sign out';
-        }, 5000);
-        return;
-      }
-      if (btn) { clearTimeout(btn._armTimer); btn.disabled = true; btn.textContent = 'Signing out…'; }
-      // Tell the server first so the tokens are revoked even if the reload is
-      // interrupted; a local clear alone would leave a usable refresh token.
-      try {
-        await apiFetch('/api/auth/logout', { method: 'POST' });
-      } catch (err) { /* still clear locally — a stale token is worse than a failed call */ }
-      try { clearSession(); } catch (err) { /* ignore */ }
-      location.reload();
-    }
-
-    async function renderClaudeUpdate(force) {
-      const body = document.getElementById('cc-update-body');
-      if (!body) return;
-      let c;
-      try {
-        const r = await apiFetch('/api/claude-update/status' + (force ? '?force=1' : ''));
-        const d = await r.json();
-        if (!d.ok) throw new Error(d.error || 'Failed');
-        c = d.claude;
-      } catch (err) {
-        body.innerHTML = '<span style="color:var(--text-muted);">Could not check: ' + escHtml(err.message) + '</span>';
-        return;
-      }
-      const btn = 'padding:7px 14px;border-radius:6px;border:1px solid var(--border);'
-        + 'background:var(--bg-tertiary);color:var(--text-secondary);cursor:pointer;font-size:12.5px;white-space:nowrap;';
-      const primary = 'padding:8px 18px;border-radius:6px;border:none;background:var(--accent);'
-        + 'color:#fff;cursor:pointer;font-size:13px;font-weight:600;white-space:nowrap;';
-      const warn = 'padding:8px 18px;border-radius:6px;border:1px solid var(--yellow);'
-        + 'background:var(--yellow-dim,rgba(245,158,11,0.16));color:var(--yellow);cursor:pointer;font-size:13px;font-weight:600;white-space:nowrap;';
-
-      let sub;
-      if (c.applying) sub = 'Installing…';
-      else if (!c.installed) sub = 'Not installed, or not on the server\u2019s PATH.';
-      else if (c.error) sub = 'Last check failed: ' + escHtml(c.error);
-      else if (c.available) sub = 'Version ' + escHtml(c.latest) + ' is available.';
-      else sub = 'Up to date.';
-
-      let h = '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">'
-        + '<div><div style="font-size:0.86rem;color:var(--text-primary);">Version ' + escHtml(c.installed || '—') + '</div>'
-        + '<div style="font-size:0.72rem;color:var(--text-muted);margin-top:2px;">' + sub + '</div></div>';
-
-      if (c.applying) {
-        h += '<span style="font-size:0.75rem;color:var(--text-muted);">Working…</span>';
-      } else if (c.available && c.canUpdate) {
-        // Past the tested version is a different button in a different colour,
-        // so the two decisions never look like the same click.
-        h += '<span style="display:flex;gap:8px;align-items:center;">'
-          + '<button type="button" style="' + btn + '" data-action="cc-update-check">Check</button>'
-          + '<button type="button" style="' + (c.beyondTested ? warn : primary) + '" data-action="cc-update-apply"'
-          + ' data-beyond="' + (c.beyondTested ? '1' : '') + '" data-version="' + escHtml(c.latest) + '">'
-          + 'Update to ' + escHtml(c.latest) + '</button></span>';
-      } else {
-        h += '<button type="button" style="' + btn + '" data-action="cc-update-check">Check now</button>';
-      }
-      h += '</div>';
-
-      if (c.tested) {
-        h += '<div style="font-size:0.72rem;color:var(--text-muted);margin-top:8px;">'
-          + 'This Crundi build was tested with ' + escHtml(c.tested) + '.'
-          + (c.beyondTested && c.available
-              ? ' <span style="color:var(--yellow);">' + escHtml(c.latest) + ' is newer than that — it will ask first.</span>'
-              : '')
-          + (c.runningBeyondTested
-              ? ' <span style="color:var(--yellow);">You are already running ' + escHtml(c.installed) + ', past it.</span>'
-              : '')
-          + '</div>';
-      }
-      if (!c.canUpdate && c.blocker) {
-        h += '<div style="font-size:0.72rem;color:var(--yellow);margin-top:6px;">' + escHtml(c.blocker) + '</div>';
-      } else if (c.needsSudo) {
-        h += '<div style="font-size:0.72rem;color:var(--text-muted);margin-top:6px;">'
-          + 'Installed system-wide, so updating uses sudo — which is also why Claude Code cannot update itself here.</div>';
-      }
-      if (c.lastResult) {
-        h += '<div style="font-size:0.72rem;color:var(--text-muted);margin-top:6px;">' + escHtml(c.lastResult) + '</div>';
-      }
-      body.innerHTML = h;
-    }
-
-    async function applyClaudeUpdate(version, beyond) {
-      if (beyond && !confirm('Claude Code ' + version + ' is newer than the version this Crundi build was tested with.'
-        + String.fromCharCode(10) + String.fromCharCode(10)
-        + 'Claude Code is what every chat and terminal runs on, so a problem there affects all of them.'
-        + String.fromCharCode(10) + String.fromCharCode(10) + 'Install it anyway?')) return;
-      const body = document.getElementById('cc-update-body');
-      if (body) body.innerHTML = '<span style="color:var(--text-muted);">Installing… this can take a minute.</span>';
-      try {
-        const r = await apiFetch('/api/claude-update/apply', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ version: version, allowBeyondTested: !!beyond }),
-        });
-        const d = await r.json();
-        if (!d.ok) toast(d.error || 'Update failed', 'error');
-        else toast('Claude Code updated to ' + d.installed, 'success');
-      } catch (err) {
-        toast(err.message, 'error');
-      }
-      renderClaudeUpdate(true);
-    }
-
-    async function renderServerUpdate(force) {
-      if (!force && Date.now() - srvUpdateCheckedAt > 60_000) force = true;
-      if (force) srvUpdateCheckedAt = Date.now();
-      const body = document.getElementById('srv-update-body');
-      if (!body) { clearInterval(srvUpdatePoll); srvUpdatePoll = null; return; }
-      // Everything the render needs must be captured HERE, not left in the try
-      // block: reading a block-scoped d further down threw a ReferenceError
-      // after the catch, so the section never rendered and sat on
-      // "Checking for updates" forever.
-      let u, log = '', canRestart = false;
-      try {
-        const r = await apiFetch('/api/update/status' + (force ? '?force=1' : ''));
-        const d = await r.json();
-        if (!d.ok) throw new Error(d.error || 'Failed');
-        // The server inside the desktop app updates with the app: one update, not two.
-        if (d.embedded && window.api && window.api.getUpdateState) {
-          const sec = document.getElementById('srv-update-section'); if (sec) sec.remove();
-          return;
-        }
-        u = d.update; log = d.log || ''; canRestart = !!d.canRestart;
-      } catch (err) {
-        body.innerHTML = '<span style="color:var(--text-muted);">Could not check for updates: ' + escHtml(err.message) + '</span>';
-        return;
-      }
-      const btn = 'padding:7px 14px;border-radius:6px;border:1px solid var(--border);'
-        + 'background:var(--bg-tertiary);color:var(--text-secondary);cursor:pointer;font-size:12.5px;white-space:nowrap;';
-      const primary = 'padding:8px 18px;border-radius:6px;border:none;background:var(--accent);'
-        + 'color:#fff;cursor:pointer;font-size:13px;font-weight:600;white-space:nowrap;';
-
-      let h = '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">'
-        + '<div><div style="font-size:0.86rem;color:var(--text-primary);">Version ' + escHtml(u.current) + '</div>'
-        + '<div style="font-size:0.72rem;color:var(--text-muted);margin-top:2px;">'
-        + (u.applying
-            ? 'Updating… the server will restart on its own.'
-            : u.available
-              ? (u.channel === 'dev'
-                  ? (u.latestKind === 'production' ? 'Production release ' + escHtml(u.latest) + ' is available.' : 'Dev build ' + escHtml(u.latest) + ' is available.')
-                  : ('Version ' + escHtml(u.latest) + ' is available.'))
-              : u.error
-                ? ('Last check failed: ' + escHtml(u.error))
-                : ('Up to date' + (u.checkedAt ? ' \u00b7 checked ' + escHtml(relTime(u.checkedAt)) : '') + '.'))
-        + '</div></div>';
-
-      if (u.applying) {
-        h += '<span style="font-size:0.75rem;color:var(--text-muted);">Working…</span>';
-      } else if (u.available && !u.blocker) {
-        h += '<span style="display:flex;gap:8px;align-items:center;">'
-          + '<button type="button" style="' + btn + '" data-action="srv-update-check" title="Ask GitHub again">Check</button>'
-          + '<button type="button" style="' + primary + '" data-action="srv-update-apply">Update to ' + escHtml(u.latest) + '</button>'
-          + '</span>';
-      } else {
-        h += '<button type="button" style="' + btn + '" data-action="srv-update-check">Check now</button>';
-      }
-      h += '</div>';
-
-      h += '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:12px;">'
-        + '<div><div style="font-size:0.86rem;color:var(--text-primary);">Release channel</div>'
-        + '<div style="font-size:0.72rem;color:var(--text-muted);margin-top:2px;">Dev gets preview builds early. A newer production release is offered either way.</div></div>'
-        + channelSegHtml(u.channel || 'production', 'srv-channel') + '</div>';
-      // On production while running a dev build: nothing older is installed, so
-      // say why no update is offered yet.
-      if (u.channel !== 'dev' && u.currentIsDev && !u.available) {
-        h += '<p style="font-size:0.72rem;color:var(--text-muted);margin-top:8px;">This server runs a dev build. Production updates resume once a production release is newer than ' + escHtml(u.current) + '.</p>';
-      }
-
-      // Say plainly why the button is not there, rather than hiding the fact
-      // that an update exists and this install cannot take it.
-      if (u.available && u.blocker) {
-        h += '<p style="font-size:0.72rem;color:var(--yellow, #eab308);margin-top:10px;">' + escHtml(u.blocker) + '</p>';
-      }
-      if (u.available && u.notesUrl) {
-        h += '<p style="font-size:0.72rem;margin-top:8px;"><a href="' + escHtml(u.notesUrl) + '" target="_blank" rel="noopener" style="color:var(--accent);">Release notes</a></p>';
-      }
-      // An update that did not finish: the server's sentence as it is (it
-      // says whether nothing was installed, or it was and needs a restart),
-      // with the log kept in view. The old version is still the one running.
-      const failed = !u.applying && u.failure && u.failure.reason;
-      if (failed) {
-        h += '<p style="font-size:0.72rem;color:var(--red, #ef4444);margin-top:10px;overflow-wrap:anywhere;">'
-          + escHtml(u.failure.reason) + '</p>';
-      }
-      if ((u.applying || failed) && log) {
-        h += '<pre style="margin-top:10px;padding:8px;border-radius:6px;background:var(--bg-primary);border:1px solid var(--border);'
-          + 'font-size:0.68rem;color:var(--text-muted);max-height:150px;overflow:auto;white-space:pre-wrap;">'
-          + escHtml(log.slice(-1200)) + '</pre>';
-      }
-      // Several settings only apply on a restart, and on a server you reach from
-      // a phone there is otherwise no way to do one.
-      if (canRestart) {
-        h += '<div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border);'
-          + 'display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">'
-          + '<div style="font-size:0.72rem;color:var(--text-muted);">'
-          + 'Settings like the Telegram token and TLS only take effect after a restart.</div>'
-          + '<button type="button" style="' + btn + '" data-action="srv-restart">Restart server</button>'
-          + '</div>';
-      }
-      body.innerHTML = h;
-
-      // While an update runs the server restarts underneath us, so keep polling
-      // until it answers again with a new version.
-      if (u.applying && !srvUpdatePoll) {
-        srvUpdatePoll = setInterval(() => renderServerUpdate(), 5000);
-      } else if (!u.applying && srvUpdatePoll) {
-        clearInterval(srvUpdatePoll); srvUpdatePoll = null;
-      }
-    }
-
-    async function restartServer() {
-      if (!confirm('Restart the server?\\n\\nThis ends every running chat and terminal on it. '
-          + 'It comes back on its own in a few seconds.')) return;
-      try {
-        const r = await apiFetch('/api/restart', { method: 'POST' });
-        const d = await r.json();
-        if (!d.ok) { toast(d.error || 'Could not restart', 'error'); return; }
-        toast('Restarting\u2026', 'success');
-      } catch (err) {
-        // The connection dropping IS the restart, so this is not an error.
-        toast('Restarting\u2026', 'success');
-      }
-      // Poll until it answers again, then reload so the new build is loaded.
-      const until = Date.now() + 60000;
-      const wait = async () => {
-        if (Date.now() > until) { toast('Server has not come back \u2014 check it', 'error'); return; }
-        try {
-          const r = await fetch('/api/auth/methods', { cache: 'no-store' });
-          if (r.ok) { location.reload(); return; }
-        } catch { /* still down */ }
-        setTimeout(wait, 1500);
-      };
-      setTimeout(wait, 2500);
-    }
-
-    async function applyServerUpdate() {
-      if (!confirm('Update the server now?\\n\\nThis restarts Crundi when it finishes, which ends every running chat and terminal on it.')) return;
-      const body = document.getElementById('srv-update-body');
-      if (body) body.innerHTML = '<span style="color:var(--text-muted);">Starting the update…</span>';
-      try {
-        const r = await apiFetch('/api/update/apply', { method: 'POST' });
-        const d = await r.json();
-        if (!d.ok) { toast(d.error || 'Could not start the update', 'error'); renderServerUpdate(); return; }
-        toast('Updating to ' + d.version, 'success');
-      } catch (err) {
-        toast('Could not start the update: ' + err.message, 'error');
-      }
-      renderServerUpdate();
-    }
-
-    function buildUpdatesSection() {
-      const us = updateState;
-      const sw = (on, act, title) => '<button type="button" class="sw' + (on ? ' on' : '') + '" data-action="' + act + '" role="switch" aria-checked="' + (on ? 'true' : 'false') + '" title="' + title + '"><span class="sw-knob"></span></button>';
-      const row = (title, sub, control) => '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;">'
-        + '<div><div style="font-size:0.86rem;color:var(--text-primary);">' + title + '</div>'
-        + '<div style="font-size:0.72rem;color:var(--text-muted);margin-top:2px;">' + sub + '</div></div>' + control + '</div>';
-      return '<div class="info-section"><h4>Desktop App</h4>'
-        + row('Launch at startup', 'Start Crundi in the tray when Windows starts.', sw(us.launch, 'startup-toggle', 'Launch at startup'))
-        + row('Automatic updates', 'Check on launch and once a day. Always asks before installing.', sw(us.enabled, 'update-toggle', 'Automatic updates'))
-        // Older desktop apps have no channel switch to drive.
-        + (window.api && window.api.setUpdateChannel
-          ? '<div id="upd-chanrow">' + row('Release channel', 'Dev gets preview builds early. A newer production release is offered either way.', channelSegHtml(us.channel || 'production', 'upd-channel')) + '</div>'
-          : '')
-        + '<div id="upd-statusrow" style="display:flex;align-items:center;justify-content:space-between;gap:12px;">' + updStatusRowHtml() + '</div></div>';
+      updateHears.forEach((f) => { try { f(updateState); } catch { /* that page is gone */ } });
     }
     async function initUpdateUi() {
       if (!window.api || !window.api.getUpdateState) return;
@@ -3371,35 +1053,9 @@ ${FILES_CSS}
     let projectsDir = '';
     let kanbanBoard = null;
     let kanbanView = 'board'; // 'board' | 'trash' | 'history'
-    let kanbanDragTaskId = null;
-    let secretsList = [];
-    let secretRequests = [];
-    const revealedSecrets = {}; // secretId → decrypted value (in-memory only)
-    let pinOnSubmit = null;     // async (pin) => { ok, error }
-    let mindmapNodes = [];
-    const mindmapCollapsed = {}; // nodeId → true when its children are hidden
-    let mindmapZoom = 1;          // current zoom scale
-    let mindmapZoomInit = false;  // whether initial fit-vertical zoom was applied
-    let mindmapBaseW = 0, mindmapBaseH = 0; // unscaled content size
-    let mindmapSearch = '';       // active filter query
-    let mmSearchSavedCollapsed = null; // collapse snapshot to restore when search clears
-    let lastMmDrag = 0;           // timestamp of last node drag-end (suppress click-after-drag)
-    let mmDetailId = null;        // node id open in detail modal
-    let mmAnimate = false;        // play entrance animation on the next render (fresh load only)
-    const mindmapHiddenProjects = new Set(); // project keys toggled off ('' = general)
-    // Resolved scope from the backend (link > parent inheritance > own); '' = general.
-    function mmNodeProjectKey(n) { return n.effectiveProject || ''; }
-    // A node is hidden if its own project OR any ancestor's project is toggled
-    // off — so hiding a project hides its whole subtree (children never orphan).
-    function mmNodePassesProject(n) {
-      let cur = n; const seen = new Set();
-      while (cur && !seen.has(cur.id)) {
-        seen.add(cur.id);
-        if (mindmapHiddenProjects.has(cur.effectiveProject || '')) return false;
-        cur = cur.parentId ? mindmapNodes.find(x => x.id === cur.parentId) : null;
-      }
-      return true;
-    }
+    let secretsView = null;     // crundi-secrets.js, made when it is first needed (secretsTab)
+    let mindmapNodes = [];        // the map's ideas as crundi-mindmap.js last had them (Cru, Brainstorm read them)
+    let mindmapTab = null;        // crundi-mindmap.js, mounted once into #mindmap-panel (mindmapMount)
 
     const $ = (s) => document.querySelector(s);
     const $$ = (s) => document.querySelectorAll(s);
@@ -3561,204 +1217,57 @@ ${FILES_CSS}
       loop: '<path d="M17 2l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/>',
       // A webhook trigger's row (phase 7a, 3.2): two links of a chain.
       link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+      // The tabs of phase 7c (docs/build/redesign-7c.md, 3): the notes' marks and blocks, a machine, a phone, a network, a way out.
+      bold: '<path d="M6 4h8a4 4 0 0 1 0 8H6z"/><path d="M6 12h9a4 4 0 0 1 0 8H6z"/>',
+      italic: '<path d="M19 4h-9M14 20H5M15 4 9 20"/>',
+      underline: '<path d="M6 3v7a6 6 0 0 0 12 0V3"/><path d="M4 21h16"/>',
+      strikethrough: '<path d="M16 4H9a3 3 0 0 0-2.83 4"/><path d="M14 12a4 4 0 0 1 0 8H6"/><path d="M4 12h16"/>',
+      quote: '<path d="M17 6H3"/><path d="M21 12H8"/><path d="M21 18H8"/><path d="M3 12v6"/>',
+      'list-ordered': '<path d="M10 6h11M10 12h11M10 18h11"/><path d="M4 6h1v4M4 10h2"/><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/>',
+      table: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M12 3v18"/>',
+      grip: '<path d="M9 5h.01M9 12h.01M9 19h.01M15 5h.01M15 12h.01M15 19h.01"/>',
+      indent: '<path d="M3 8l4 4-4 4"/><path d="M21 12H11M21 6H11M21 18H11"/>',
+      outdent: '<path d="M7 8l-4 4 4 4"/><path d="M21 12H11M21 6H11M21 18H11"/>',
+      unlink: '<path d="M18.84 12.25l1.72-1.71a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M5.17 11.75l-1.71 1.71a5 5 0 0 0 7.07 7.07l1.71-1.71"/><path d="M8 2v3M2 8h3M16 19v3M19 16h3"/>',
+      monitor: '<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/>',
+      smartphone: '<rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/>',
+      share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/>',
+      'volume-2': '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>',
+      battery: '<rect x="2" y="7" width="16" height="10" rx="2"/><path d="M22 11v2"/>',
+      wifi: '<path d="M5 12.55a11 11 0 0 1 14.08 0M1.42 9a16 16 0 0 1 21.16 0M8.53 16.11a6 6 0 0 1 6.95 0M12 20h.01"/>',
+      qr: '<rect x="3" y="3" width="6" height="6" rx="1"/><rect x="15" y="3" width="6" height="6" rx="1"/><rect x="3" y="15" width="6" height="6" rx="1"/><path d="M15 15h2v2M21 15v.01M21 19v2h-2M15 21v-2M12 3v6M12 12h9M3 12h9v9"/>',
+      unlock: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/>',
+      'log-out': '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/>',
+      'user-plus': '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/>',
     };
     function ic(name) {
       const p = ICON_PATHS[name]; if (!p) return '';
       return '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + p + '</svg>';
     }
 
-    // ─── Telegram Login Widget ───
-    window.onTelegramAuth = async function(user) {
-      try {
-        const res = await apiFetch('/api/auth', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ telegramLogin: user }),
-        });
-        const data = await res.json();
-        if (data.ok && storeSession(data)) {
-          showApp();
-        } else {
-          toast('Login failed: ' + (data.error || 'Unknown error'), 'error');
-        }
-      } catch (err) {
-        toast('Login error: ' + err.message, 'error');
-      }
-    };
-
-    // Which sign-in methods this server actually offers. Asked rather than
-    // assumed: the same page is served by an all-in-one desktop install (where
-    // Telegram is the norm) and by a container that may have no bot at all.
-    async function initLogin() {
-      let methods = { telegram: true, password: false };
-      try {
-        const r = await fetch('/api/auth/methods');
-        const d = await r.json();
-        if (d && d.ok) methods = d;
-      } catch { /* fall back to Telegram, which is the older behaviour */ }
-
-      const prompt = $('#login-prompt');
-      const form = $('#password-login');
-      const orEl = $('#login-or');
-
-      // Nothing configured: the server will refuse everything else anyway, so
-      // do not pretend there is a choice.
-      if (methods.setupRequired) {
-        prompt.textContent = 'Set up a way to sign in';
-        $('#login-setup').style.display = 'flex';
-        $('#login-setup').addEventListener('submit', submitSetup);
-        initLoginRestore();
-        if (/[?&]restore=1/.test(location.search)) showLoginRestore(true);
-        else setTimeout(() => { try { $('#setup-pw').focus(); } catch {} }, 60);
-        return;
-      }
-
-      // Telegram is a button like the others, driving Telegram's own widget
-      // script (Telegram.Login.auth, its popup flow). The old embedded widget
-      // stays the way in when that cannot work: no bot id from the server,
-      // or the desktop app, where a popup opens in the system browser and
-      // can never answer this page.
-      const tgButton = methods.telegram && /^[0-9]+$/.test(String(methods.telegramBotId || '')) && !isDesktopApp();
-      if (methods.telegram && !tgButton) injectTelegramWidget();
-      else $('#telegram-login-container').style.display = 'none';
-      if (tgButton) loadTelegramLib();
-      if (methods.password) form.style.display = 'flex';
-      // One button each, only for what is on. An older server sends no
-      // google/github field, so those do not show.
-      const oauthOn = ['google', 'github'].filter((k) => methods[k] === true);
-      if (tgButton || oauthOn.length) {
-        $('#oauth-login').style.display = 'flex';
-        if (tgButton) {
-          const tb = $('#oauth-btn-telegram');
-          tb.style.display = '';
-          tb.addEventListener('click', () => telegramLogin(methods.telegramBotId));
-        }
-        for (const k of oauthOn) {
-          const b = $('#oauth-btn-' + k);
-          b.style.display = '';
-          b.addEventListener('click', () => oauthLogin(k));
-        }
-        if (window.__crundiAuthErr) $('#oauth-error').textContent = window.__crundiAuthErr;
-      }
-      if ((methods.telegram || oauthOn.length) && methods.password) orEl.style.display = '';
-
-      prompt.textContent = (tgButton || oauthOn.length) ? 'Sign in to continue'
-        : methods.telegram && methods.password
-        ? 'Sign in with Telegram, or with your password'
-        : methods.password ? 'Sign in with your password and authenticator code'
-        : 'Sign in with your Telegram account to continue';
-
-      if (methods.password) setTimeout(() => { try { $('#login-password').focus(); } catch {} }, 60);
+    // ─── Signing in ───
+    // The screens are app/vendor/crundi-signin.js. What stays here is this page's own: keeping the session, opening the
+    // app, and what a sign-in that left the page brings back in the address.
+    let signinView = null;
+    function signin() {
+      if (!signinView) signinView = window.CrundiSignin.mount($('#login-screen'), {
+        store: storeSession, desktop: isDesktopApp, bot: ${JSON.stringify(botUsername || '')}, bytes: fmtBytes,
+        problem: window.__crundiAuthErr || '', refused: onClientRefused,
+        done: () => { showApp(); connectSSE(); checkImport(); },
+      });
+      return signinView;
     }
-
-    // ─── Google / GitHub sign-in ───
-    // The desktop app runs the flow in the system browser (Google refuses
-    // embedded browsers), and so does any page not on the server's public
-    // address, since the provider can only send people back there. Those wait
-    // by polling; an ordinary browser on the public address is redirected.
     function isDesktopApp() {
       return !!(window.api && typeof window.api === 'object') || navigator.userAgent.indexOf('Electron/') >= 0;
     }
-    let oauthPollTimer = null;
-    function oauthStopWaiting() {
-      if (oauthPollTimer) { clearTimeout(oauthPollTimer); oauthPollTimer = null; }
-      const w = $('#oauth-wait');
-      if (w) { w.style.display = 'none'; w.textContent = ''; }
-      for (const b of document.querySelectorAll('.oauth-btn')) b.disabled = false;
-    }
-    async function oauthLogin(provider) {
-      const err = $('#oauth-error');
-      const wait = $('#oauth-wait');
-      err.textContent = '';
-      oauthStopWaiting();
-      for (const b of document.querySelectorAll('.oauth-btn')) b.disabled = true;
-      let d = null;
+    /** Trade what a provider sent back for a session. Why not, when it was refused, is said over the sign-in. */
+    async function tradeForSession(path, body) {
       try {
-        const r = await fetch('/api/auth/oauth/start', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ provider, origin: location.origin, desktop: isDesktopApp() }),
-        });
-        d = await r.json();
-      } catch (ex) { err.textContent = 'Could not reach the server: ' + ex.message; oauthStopWaiting(); return; }
-      if (!d || !d.ok) { err.textContent = (d && d.error) || 'Could not start the sign-in'; oauthStopWaiting(); return; }
-      if (d.mode === 'redirect') { location.href = d.url; return; }
-      const label = provider === 'google' ? 'Google' : 'GitHub';
-      // A browser may block a window opened after an await, so the page also
-      // offers a link the person can click themselves.
-      wait.innerHTML = 'Finish signing in with ' + label + ' in your browser. When it asks, check it shows this code:'
-        + '<b>' + escHtml(d.confirmCode || '') + '</b>'
-        + '<a id="oauth-open">Open the sign-in page</a> &middot; <a id="oauth-cancel">Cancel</a>';
-      wait.style.display = '';
-      const openIt = () => { try { window.open(d.url, '_blank', 'noopener'); } catch (e) { /* the link is still there */ } };
-      $('#oauth-open').addEventListener('click', openIt);
-      $('#oauth-cancel').addEventListener('click', () => oauthStopWaiting());
-      openIt();
-      const until = Date.now() + 10 * 60 * 1000;
-      const tick = async () => {
-        oauthPollTimer = null;
-        if (Date.now() > until) { oauthStopWaiting(); err.textContent = 'The sign-in timed out. Try again.'; return; }
-        let p = null;
-        try {
-          const r = await fetch('/api/auth/oauth/poll', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pollId: d.pollId }) });
-          p = await r.json();
-        } catch (ex) { /* the network blinked; try again */ }
-        if ($('#oauth-wait').style.display === 'none') return;   // cancelled meanwhile
-        if (p && p.status === 'done' && storeSession(p)) { oauthStopWaiting(); showApp(); return; }
-        if (p && (p.status === 'failed' || p.status === 'expired')) {
-          oauthStopWaiting();
-          err.textContent = p.status === 'expired' ? 'The sign-in expired. Try again.' : (p.error || 'Sign-in failed');
-          return;
-        }
-        oauthPollTimer = setTimeout(tick, 1500);
-      };
-      oauthPollTimer = setTimeout(tick, 1500);
-    }
-
-    // ─── Telegram sign-in ───
-    // Telegram's widget script, loaded on its own (no data-telegram-login, so
-    // it draws nothing) for its Telegram.Login.auth popup flow. The user it
-    // hands back is posted to /api/auth exactly as the widget's own data is,
-    // and the server checks it the same way (hash signed with the bot token,
-    // the allowed username).
-    let tgLibLoading = null;
-    function loadTelegramLib() {
-      if (window.Telegram && window.Telegram.Login && window.Telegram.Login.auth) return Promise.resolve(true);
-      if (tgLibLoading) return tgLibLoading;
-      tgLibLoading = new Promise((resolve) => {
-        const s = document.createElement('script');
-        s.async = true;
-        s.src = 'https://telegram.org/js/telegram-widget.js?22';
-        s.onload = () => resolve(!!(window.Telegram && window.Telegram.Login && window.Telegram.Login.auth));
-        s.onerror = () => { tgLibLoading = null; resolve(false); };
-        document.head.appendChild(s);
-      });
-      return tgLibLoading;
-    }
-    /** The old embedded widget, in place of the button, when the popup cannot be used. */
-    function telegramFallback(msg) {
-      const c = $('#telegram-login-container');
-      if (c && !c.childElementCount) injectTelegramWidget();
-      if (c) c.style.display = '';
-      const b = $('#oauth-btn-telegram');
-      if (b) b.style.display = 'none';
-      if (msg) $('#oauth-error').textContent = msg;
-    }
-    async function telegramLogin(botId) {
-      const err = $('#oauth-error');
-      err.textContent = '';
-      const ok = await loadTelegramLib();
-      if (!ok) { telegramFallback('Could not load Telegram’s sign-in. Use the Telegram button above.'); return; }
-      window.Telegram.Login.auth({ bot_id: botId, request_access: 'write' }, async (user) => {
-        // false: the popup was closed, cancelled, or blocked by the browser.
-        if (!user) { telegramFallback('Telegram sign-in did not finish. Try the Telegram button above.'); return; }
-        try {
-          const r = await fetch('/api/auth', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ telegramLogin: user }) });
-          const d = await r.json();
-          if (d && d.ok && storeSession(d)) { showApp(); connectSSE(); checkImport(); return; }
-          err.textContent = (d && d.error) || 'Sign-in failed';
-        } catch (ex) { err.textContent = 'Could not reach the server: ' + ex.message; }
-      });
+        const d = await window.CrundiSignin.send(path, body, { what: 'this way of signing in' });
+        if (d.ok) return storeSession(d);
+        window.__crundiAuthErr = d.error || 'Sign-in failed';
+      } catch (ex) { window.__crundiAuthErr = ex.message; }
+      return false;
     }
     // Harmless leftover: a page that comes back with #tgAuthResult (Telegram
     // can do that when its popup opens as a tab) is still signed in.
@@ -3769,13 +1278,7 @@ ${FILES_CSS}
       let data = null;
       try { data = JSON.parse(decodeURIComponent(escape(atob(m[1].replace(/-/g, '+').replace(/_/g, '/'))))); } catch (e) { data = null; }
       if (!data || typeof data !== 'object') { window.__crundiAuthErr = 'Telegram sign-in was cancelled.'; return false; }
-      try {
-        const r = await fetch('/api/auth', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ telegramLogin: data }) });
-        const d = await r.json();
-        if (d && d.ok) return storeSession(d);
-        window.__crundiAuthErr = (d && d.error) || 'Sign-in failed';
-      } catch (ex) { window.__crundiAuthErr = 'Could not reach the server: ' + ex.message; }
-      return false;
+      return tradeForSession('/api/auth', { telegramLogin: data });
     }
 
     // Arrived back from the provider: swap the one-time code for a session.
@@ -3784,136 +1287,7 @@ ${FILES_CSS}
       const m = location.hash.match(/(?:^#|&)oauth=([A-Za-z0-9_-]+)/);
       if (!m) return false;
       history.replaceState(null, '', location.pathname);
-      try {
-        const r = await fetch('/api/auth/oauth/exchange', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: m[1] }) });
-        const d = await r.json();
-        if (d && d.ok) return storeSession(d);
-        window.__crundiAuthErr = (d && d.error) || 'Sign-in failed';
-      } catch (ex) { window.__crundiAuthErr = 'Could not reach the server: ' + ex.message; }
-      return false;
-    }
-
-    async function submitSetup(e) {
-      if (e) e.preventDefault();
-      const btn = $('#setup-submit');
-      const err = $('#setup-error');
-      if (btn.disabled) return;
-      btn.disabled = true;
-      err.textContent = '';
-      try {
-        const r = await fetch('/api/auth/setup', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ method: 'password', password: $('#setup-pw').value }),
-        });
-        const d = await r.json();
-        if (!d.ok) { err.textContent = d.error || 'Could not set that'; return; }
-        // The server hands back a session too, so setting it up signs you in
-        // rather than immediately locking you out of your own change.
-        storeSession(d);
-        $('#setup-pw').value = '';
-        $('#login-setup').style.display = 'none';
-        $('#setup-secret').textContent = d.totpSecret;
-        const a = $('#setup-uri');
-        a.href = d.uri;
-        a.textContent = d.uri;
-        $('#setup-enrol').style.display = 'flex';
-        $('#login-prompt').textContent = 'One more step';
-      } catch (ex) {
-        err.textContent = 'Could not reach the server: ' + ex.message;
-      } finally {
-        btn.disabled = false;
-      }
-    }
-
-    async function submitPasswordLogin(e) {
-      if (e) e.preventDefault();
-      const btn = $('#login-submit');
-      const err = $('#login-error');
-      if (btn.disabled) return;
-      btn.disabled = true;
-      err.textContent = '';
-      try {
-        const r = await fetch('/api/auth/password', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            password: $('#login-password').value,
-            code: $('#login-code').value.trim(),
-          }),
-        });
-        const d = await r.json();
-        if (!d.ok) {
-          err.textContent = d.error || 'Sign-in failed';
-          $('#login-code').value = '';   // codes are single-use in practice
-          $('#login-code').focus();
-          return;
-        }
-        if (storeSession(d)) { $('#login-password').value = ''; $('#login-code').value = ''; showApp(); }
-      } catch (ex) {
-        err.textContent = 'Could not reach the server: ' + ex.message;
-      } finally {
-        btn.disabled = false;
-      }
-    }
-
-    async function submitCollabLogin(e) {
-      if (e) e.preventDefault();
-      const btn = $('#collab-login-submit');
-      const err = $('#collab-login-error');
-      if (!btn || btn.disabled) return;
-      btn.disabled = true;
-      err.textContent = '';
-      try {
-        const r = await fetch('/api/auth/collab', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            name: $('#collab-login-name').value.trim(),
-            passcode: $('#collab-login-pass').value,
-          }),
-        });
-        const d = await r.json();
-        if (!d.ok) {
-          // The server deliberately does not say which part was wrong, or
-          // whether the access has simply run out — repeating that here keeps
-          // the endpoint from becoming a way to enumerate who has access.
-          err.textContent = d.error || 'Sign-in failed';
-          $('#collab-login-pass').value = '';
-          $('#collab-login-pass').focus();
-          return;
-        }
-        if (storeSession(d)) { $('#collab-login-pass').value = ''; showApp(); }
-      } catch (ex) {
-        err.textContent = 'Could not reach the server: ' + ex.message;
-      } finally {
-        btn.disabled = false;
-      }
-    }
-
-    function injectTelegramWidget() {
-      const container = $('#telegram-login-container');
-      if (!container) return;
-      const botUser = ${JSON.stringify(botUsername || '')};
-      if (!botUser) {
-        container.innerHTML = '<p style="color:var(--red)">Bot username not configured</p>';
-        return;
-      }
-      const script = document.createElement('script');
-      script.async = true;
-      script.src = 'https://telegram.org/js/telegram-widget.js?22';
-      script.setAttribute('data-telegram-login', botUser);
-      script.setAttribute('data-size', 'large');
-      script.setAttribute('data-radius', '8');
-      // Use the redirect flow (data-auth-url) instead of the JS callback
-      // (data-onauth). The callback flow relies on a cross-site popup and
-      // postMessage, which Microsoft Edge's tracking prevention blocks; the
-      // redirect does a top-level navigation that works in every browser.
-      // The server validates the auth params and bounces back with the token
-      // in the URL fragment (handled by consumeRedirectToken on load).
-      script.setAttribute('data-auth-url', location.origin + '/auth/telegram/callback');
-      script.setAttribute('data-request-access', 'write');
-      container.appendChild(script);
+      return tradeForSession('/api/auth/oauth/exchange', { code: m[1] });
     }
 
     // ─── Browser push ───
@@ -3930,64 +1304,28 @@ ${FILES_CSS}
       var ios = /iPad|iPhone|iPod/.test(ua);
       var installed = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
         || window.navigator.standalone === true;
-      var lines = [
-        'Notifications are blocked for ' + location.origin + '.',
-        '',
-        'The browser will not ask again until that block is cleared, which is',
-        'why pressing the button does nothing and no prompt appears.',
-        '',
-      ];
+      var say = 'The browser does not ask again until the block is taken off.', steps, note = '';
       if (android) {
-        lines = lines.concat([
-          'On Android there are TWO switches, and the browser owns only one.',
-          '',
-          'If the site info sheet says "Turned off in Android settings", the',
-          'block is at the OS level and nothing you tap in the page will clear',
-          'it. Push is delivered BY the browser, and Chrome keeps a separate',
-          'Android notification channel for each website:',
-          '',
-          '1. Android Settings > Apps > Chrome > Notifications.',
-          '2. Turn Chrome notifications on, then find the channel named',
-          '   ' + location.host + ' - Chrome lists sites individually.',
-          '',
-          'If it simply says blocked instead:',
-          '',
-          '1. Open the site permissions - the icon left of the address, or the',
-          '   menu > Permissions when installed as an app.',
-          '2. Tap "Reset permissions".',
-          '3. Close the app completely (swipe it from recents), reopen, and',
-          '   press Enable again - the prompt returns.',
-          '',
-          'An installed Crundi app and Chrome are separate Android apps with',
-          'their own notification settings; enabling one does nothing for the',
-          'other.',
-        ]);
+        say = 'There are two switches on Android: the site’s own, and the browser’s in Android’s settings.';
+        steps = ['Tap the icon beside the address (in the installed app: the menu, then Permissions) and choose Reset permissions.',
+          'If it says “Turned off in Android settings”: open Android settings, Apps, Chrome, Notifications, turn them on, then turn on ' + location.host + ' in the list there.',
+          'Close the app completely, open it again and press Allow.'];
+        note = 'The Crundi app and Chrome each have their own notification settings.';
       } else if (ios) {
-        lines = lines.concat([
-          'On iOS, web push only works when the site is added to the Home',
-          'Screen and opened from that icon. Add it, open it there, then press',
-          'Enable again.',
-        ]);
+        say = 'An iPhone or iPad sends web notifications only to a site on the Home Screen.';
+        steps = ['Add Crundi to the Home Screen.', 'Open it from that icon and press Allow.'];
       } else if (installed) {
-        lines = lines.concat([
-          'Crundi is installed as an app, so the permission belongs to the app',
-          'rather than the site - that is the "managed by" note.',
-          '',
-          '1. Open the menu (top right) > App info.',
-          '2. Set Notifications to Allow.',
-          '',
-          'If that is not offered: uninstall the app, reset the permission for',
-          location.host + ' in your browser settings, then reinstall.',
-        ]);
+        say = 'Crundi is installed as an app, so the permission belongs to the app, not to the site.';
+        steps = ['Open the menu at the top right, then App info.', 'Set Notifications to Allow.'];
+        note = 'If that is not offered: uninstall the app, reset the permission for ' + location.host + ' in the browser’s settings, then install it again.';
       } else {
-        lines = lines.concat([
-          '1. Open your browser\u2019s notification settings',
-          '   (Chrome: chrome://settings/content/notifications).',
-          '2. Find ' + location.host + ' under the blocked list.',
-          '3. Reset or allow it, then press the button again.',
-        ]);
+        steps = ['Open the browser’s notification settings (in Chrome: chrome://settings/content/notifications).', 'Find ' + location.host + ' among the blocked sites and allow it.', 'Press Allow here again.'];
       }
-      alert(lines.join('\\n'));
+      const list = document.createElement('ol');
+      list.className = 'st-steps';
+      steps.forEach((t) => { const li = document.createElement('li'); li.textContent = t; list.appendChild(li); });
+      if (note) { const n = document.createElement('p'); n.className = 'ds-dlg__p'; n.textContent = note; const w = document.createElement('div'); w.append(list, n); CrundiDS.ask({ title: 'Notifications are blocked here', body: say, confirm: 'OK' }, { extra: w }); return; }
+      CrundiDS.ask({ title: 'Notifications are blocked here', body: say, confirm: 'OK' }, { extra: list });
     }
 
     async function subscribeToPush() {
@@ -4058,7 +1396,6 @@ ${FILES_CSS}
         const dd = await r.json();
         if (!dd.ok) { toast(dd.error || 'Could not subscribe', 'error'); return; }
         toast('This browser will now receive notifications', 'success');
-        renderSettings();
       } catch (err) {
         toast('Could not subscribe: ' + err.message, 'error');
       }
@@ -4092,72 +1429,11 @@ ${FILES_CSS}
     }
 
     function showUpdateRequired(body, kind) {
-      if (document.getElementById('update-required')) return;
-      const have = (body.client && body.client.version) || 'unknown';
-      const el = (tag, css, text) => { const n = document.createElement(tag); if (css) n.style.cssText = css; if (text) n.textContent = text; return n; };
-      const wrap = el('div', 'position:fixed;inset:0;z-index:100000;display:flex;align-items:center;justify-content:center;background:var(--bg-primary);padding:20px;');
-      wrap.id = 'update-required';
-      wrap.setAttribute('role', 'alertdialog');
-      const box = el('div', 'background:var(--bg-secondary);border:1px solid var(--border);border-radius:var(--radius);padding:28px;width:100%;max-width:420px;');
-      box.appendChild(el('h3', 'margin:0 0 12px;font-size:1.1rem;color:var(--text-primary);', 'Update required'));
-      const what = kind === 'web' ? 'This page' : kind === 'desktop' ? 'This Crundi client' : 'This app';
-      box.appendChild(el('p', 'margin:0 0 8px;color:var(--text-secondary);font-size:0.9rem;line-height:1.5;',
-        what + ' is version ' + have + '. This server needs version ' + body.minimum + ' or newer.'));
-      const status = el('p', 'margin:0 0 18px;color:var(--text-muted);font-size:0.82rem;line-height:1.5;min-height:1.2em;');
-      box.appendChild(status);
-      const row = el('div', 'display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;');
-      const btnCss = 'padding:9px 16px;border-radius:8px;border:1px solid var(--border);background:var(--bg-tertiary);color:var(--text-primary);font:inherit;font-size:0.88rem;cursor:pointer;';
-      const primaryCss = btnCss + 'background:var(--accent);border-color:var(--accent);color:#fff;';
-      const updater = kind === 'desktop' && window.api && window.api.checkForUpdates ? window.api : null;
-
-      if (updater) {
-        const check = el('button', btnCss, 'Check for update');
-        const install = el('button', primaryCss, 'Install update');
-        install.style.display = 'none';
-        // The version the server needs may be a dev build, which a client
-        // following production releases is never offered. Without a way to
-        // follow dev builds from HERE, such a client would sit on this screen
-        // with nothing to find and no way to reach its own settings.
-        const needsDev = String(body.minimum).indexOf('-') >= 0;
-        const toDev = el('button', btnCss, 'Switch to dev builds');
-        toDev.style.display = 'none';
-        const show = (s) => {
-          if (!s) return;
-          const found = s.available || s.downloaded || s.downloading;
-          const offerDev = !found && needsDev && s.channel !== 'dev' && !!updater.setUpdateChannel;
-          if (s.downloaded) status.textContent = 'Version ' + (s.version || '') + ' is ready to install.';
-          else if (s.downloading) status.textContent = 'Downloading the update: ' + Math.round(s.percent || 0) + '%';
-          else if (s.available) status.textContent = 'Version ' + (s.version || '') + ' is available.';
-          else if (offerDev) status.textContent = 'The version this server needs is a dev build, and this client follows production releases only. Switch it to dev builds to get the update.';
-          else status.textContent = 'No newer client was found yet. If the server was only just updated, the client build may still be on its way: check again in a few minutes.';
-          install.style.display = (s.available || s.downloaded) ? '' : 'none';
-          toDev.style.display = offerDev ? '' : 'none';
-        };
-        toDev.onclick = () => {
-          status.textContent = 'Switching to dev builds...';
-          Promise.resolve(updater.setUpdateChannel('dev')).then(() => check.onclick()).catch(() => { status.textContent = 'Could not switch the update channel.'; });
-        };
-        check.onclick = () => {
-          status.textContent = 'Checking for an update...';
-          Promise.resolve(updater.checkForUpdates()).then(show).catch(() => { status.textContent = 'Could not check for an update.'; });
-        };
-        install.onclick = () => { try { updater.installUpdate(); } catch (e) { status.textContent = 'Could not start the update.'; } };
-        if (updater.onUpdateStatus) { try { updater.onUpdateStatus(show); } catch (e) { /* status stays manual */ } }
-        row.appendChild(check); row.appendChild(toDev); row.appendChild(install);
-        check.onclick();
-      } else if (kind === 'web') {
-        status.textContent = 'Reloading did not bring the newer page. Close this tab or window and open Crundi again.';
-        const again = el('button', primaryCss, 'Reload');
-        again.onclick = () => { try { sessionStorage.removeItem('crundi_gate_reload'); } catch (e) { /* ignore */ } location.reload(); };
-        row.appendChild(again);
-      } else {
-        status.textContent = kind === 'desktop'
-          ? 'Open the client\u2019s own update option, or install the newest client.'
-          : 'Update the app, then open it again.';
-      }
-      box.appendChild(row);
-      wrap.appendChild(box);
-      document.body.appendChild(wrap);
+      window.CrundiNotices.outdated({
+        kind, have: (body.client && body.client.version) || 'unknown', needs: body.minimum, mark: ${JSON.stringify(miniSvg('ur', '', 'Crundi') + wordSvg())},
+        updater: kind === 'desktop' && window.api && window.api.checkForUpdates ? window.api : null,
+        reload: () => { try { sessionStorage.removeItem('crundi_gate_reload'); } catch (e) { /* ignore */ } location.reload(); },
+      });
     }
 
     // ─── API ───
@@ -4307,9 +1583,9 @@ ${FILES_CSS}
       const up = hasLimit ? Math.min(100, Math.round(u.used / u.limit * 100)) : 0;
       const model = CrundiDS.pace({ used: up, resetsAt: end || null, windowMs: (end > start && start) ? end - start : 0, segments: 7 });
       if (model.reset) model.reset = model.reset + ' left';
-      CrundiDS.meter(el.firstChild, { label: 'Access', short: 'Acc', model, showReset: true, empty: !hasLimit }, { compact });
+      CrundiDS.meter(el.firstChild, { label: 'Access', short: 'Access', model, showReset: true, empty: !hasLimit }, { compact });
       const gone = model.known ? Math.round(model.gone) : null;
-      const sentence = (end ? 'Access: ' + (gone !== null ? gone + '% of your time used, ' : '') + 'ends ' + new Date(end).toLocaleString() : 'Access')
+      const sentence = (end ? 'Access: ' + (gone !== null ? gone + '% of your time used, ' : '') + 'ends ' + CrundiDS.dateText(end, { today: true }) : 'Access')
         + '. ' + (hasLimit ? 'Tokens: ' + fmtTok(u.used) + ' of ' + fmtTok(u.limit) + ' (' + up + '%)' : 'No token limit');
       if (el.title !== sentence) { el.title = sentence; el.setAttribute('aria-label', sentence); }
     }
@@ -4347,34 +1623,32 @@ ${FILES_CSS}
       const d = new Date(t);
       return { day: d.toLocaleDateString(undefined, { weekday: 'short' }), time: String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') };
     }
-    function usageMeterRow(host, key, label, win, windowMs, segs, opts) {
+    function usageMeterRow(host, key, label, win, windowMs, segs, note) {
       let row = host.querySelector('[data-um="' + key + '"]');
       if (!row) {
         row = document.createElement('div');
         row.className = 'shl-um';
         row.dataset.um = key;
-        row.innerHTML = '<span class="ds-meter"></span><div class="shl-um__s"></div><div class="shl-um__r"></div>';
+        row.innerHTML = '<span class="ds-meter"></span><div class="shl-um__s"></div>';
         host.appendChild(row);
       }
       const known = !!usageWin(win);
       const model = paceOf(known ? win : null, windowMs, segs);
       // A window with no sample: an empty track, no percentage, and the words say it is not known.
-      CrundiDS.meter(row.firstChild, { label, short: label, model, showReset: true, empty: !known });
-      const s = known ? CrundiDS.paceSentence(label, model, opts || {}) : label + ': not known yet';
+      CrundiDS.meter(row.firstChild, { label, short: label, model, empty: !known });
       row.firstChild.setAttribute('role', 'img');
       const said = CrundiDS.meterLabel({ label, model, empty: !known });
       if (row.firstChild.getAttribute('aria-label') !== said) row.firstChild.setAttribute('aria-label', said);
-      // "Resets in 4h 8m, Sat 14:00": the words in the sans, only the figures in mono.
+      // Each fact once: the meter has what is used and the pace; under it the window's share gone and its end,
+      // "72% of the window gone. Resets in 1h 23m, Wed 15:59", the figures in mono; then, once, how old the sample is.
       const when = model.known ? usageWhen(win.resetsAt) : null;
-      const left = model.known ? (model.reset === '<1m' ? '' : model.reset) : '';
-      const r = model.known ? 'Resets in ' + (left || 'under a minute') + (when ? ', ' + when.day + ' ' + when.time : '') : '';
-      const sEl = row.children[1], rEl = row.children[2];
-      if (sEl.textContent !== s) sEl.textContent = s;
-      if (rEl.textContent !== r) {
-        const m = (t) => '<span class="shl-um__fig">' + escHtml(t) + '</span>';
-        rEl.innerHTML = !model.known ? '' : 'Resets in ' + (left ? m(left) : 'under a minute') + (when ? ', ' + escHtml(when.day) + ' ' + m(when.time) : '');
-      }
-      if (rEl.hidden !== !r) rEl.hidden = !r;
+      const left = model.known && model.reset !== '<1m' ? model.reset : '';
+      const m = (t) => '<span class="shl-um__fig">' + escHtml(t) + '</span>';
+      const html = (!known ? 'Not known yet' : !model.known ? (model.past ? 'It has reset since this sample' : 'When it resets is not known') : m(Math.round(model.gone) + '%') + ' of ' + (key === 'five' ? 'the window' : 'the week') + ' gone. Resets in ' + (left ? m(left) : 'under a minute') + (when ? ', ' + escHtml(when.day) + ' ' + m(when.time) : ''))
+        + (note ? '<div class="shl-um__n">' + escHtml(note) + '</div>' : '');
+      const sEl = row.children[1];
+      if (sEl.__html !== html) { sEl.__html = html; sEl.innerHTML = html; }
+      if (sEl.hidden !== !html) sEl.hidden = !html;
     }
     // The plan the server reports ('max', 'pro') in words, 'Max plan'; '' when it sends none (Android: usagePlanWords).
     function usagePlanWords(type) {
@@ -4430,8 +1704,8 @@ ${FILES_CSS}
         fail.remove();
         if (had) { const next = document.querySelector('#uc-metric .ds-seg__item.active') || document.querySelector('#uc-metric .ds-seg__item'); if (next) next.focus({ preventScroll: true }); }
       }
-      const last = { updatedAt: usageUpdatedAt, stale: !!usageStale, error: usageStale ? usageStale.error : '' };
-      usageMeterRow(host, 'five', '5 hours', usageData.fiveHour, PACE_WINDOWS.five, 5, {});
+      const last = CrundiDS.paceAge({ updatedAt: usageUpdatedAt, stale: !!usageStale, error: usageStale ? usageStale.error : '' });
+      usageMeterRow(host, 'five', '5 hours', usageData.fiveHour, PACE_WINDOWS.five, 5);
       usageMeterRow(host, 'week', 'Week', usageData.week, PACE_WINDOWS.week, 7, last);
       // The account's plan under the two meters, 'Max plan' (F345, Android's usagePlanWords); nothing without one.
       const plan = usagePlanWords(usageData.subscriptionType);
@@ -4444,9 +1718,9 @@ ${FILES_CSS}
       if (models) {
         const any = !!(usageData.weekOpus || usageData.weekSonnet);
         models.hidden = !any;
-        if (usageData.weekOpus) usageMeterRow(models, 'opus', 'Week, Opus', usageData.weekOpus, PACE_WINDOWS.week, 7, { span: 'the week' });
+        if (usageData.weekOpus) usageMeterRow(models, 'opus', 'Week, Opus', usageData.weekOpus, PACE_WINDOWS.week, 7);
         else { const o = models.querySelector('[data-um="opus"]'); if (o) o.remove(); }
-        if (usageData.weekSonnet) usageMeterRow(models, 'sonnet', 'Week, Sonnet', usageData.weekSonnet, PACE_WINDOWS.week, 7, { span: 'the week' });
+        if (usageData.weekSonnet) usageMeterRow(models, 'sonnet', 'Week, Sonnet', usageData.weekSonnet, PACE_WINDOWS.week, 7);
         else { const o = models.querySelector('[data-um="sonnet"]'); if (o) o.remove(); }
       }
     }
@@ -4457,24 +1731,13 @@ ${FILES_CSS}
     // Each metric toggles independently so both can be viewed at once or alone.
     const usageChartShow = { week: true, five: false };
     let usageChartRecords = [];
+    // The lines draw in once when the chart opens or its range changes (O5), never when the same data is drawn again.
+    let ucDrawIn = false, ucAsked = 0;
     const UC = { W: 660, H: 300, padL: 40, padR: 58, padT: 16, padB: 28 };
-    // Distinct palette per metric so the two never interfere. Semantics:
-    // over target = warm (warning), under target = cool (good).
+    // Each window has a colour of the chart palette; what lies between the lines is good (under pace) or the over-pace ramp.
     const UC_PAL = {
-      week: {
-        key: 'week', name: 'Week', short: 'Wk', aKey: 'week', oKey: 'weekOpt',
-        line: '#6366f1', target: 'rgba(129,140,248,0.8)',
-        under: 'rgba(16,185,129,0.4)',
-        underGrad: ['rgba(16,185,129,0.46)', 'rgba(16,185,129,0.06)'],
-        overName: 'over pace', underName: 'under pace',
-      },
-      five: {
-        key: 'five', name: '5 hours', short: '5h', aKey: 'five', oKey: 'fiveOpt',
-        line: '#a78bfa', target: 'rgba(196,181,253,0.8)',
-        under: 'rgba(56,189,248,0.42)',
-        underGrad: ['rgba(56,189,248,0.46)', 'rgba(56,189,248,0.06)'],
-        overName: 'over pace', underName: 'under pace',
-      },
+      week: { key: 'week', name: 'Week', short: 'Wk', aKey: 'week', oKey: 'weekOpt', line: 'var(--series-1)' },
+      five: { key: 'five', name: '5 hours', short: '5h', aKey: 'five', oKey: 'fiveOpt', line: 'var(--series-2)' },
     };
 
     // The voice assistant (D39), Cru: the mark opens it in its form (phase 5, docs/build/redesign-5.md 1.1, 3.1 to 3.4).
@@ -4503,6 +1766,7 @@ ${FILES_CSS}
     function cruDrawerOpen() { return !!(brd && brd.isOpen()); }
     // One model for every client (1.1): CrundiDS.cruForm, which crundi-ds.js (loaded before this script) always has.
     function cruFormNow() {
+      if (pcLockOn() && !isPhone()) return { form: 'float', why: '' };
       const a = { width: window.innerWidth, phone: isPhone(), dock: cruDocked(), drawerOpen: cruDrawerOpen(), rail: cruRailW(), cru: cruWidth(), browser: brd && brd.width ? brd.width() : CRU_BRD_W };
       const r = CrundiDS.cruForm(a);
       return { form: r.form, why: r.why || '' };
@@ -4678,687 +1942,7 @@ ${FILES_CSS}
     }
     // The PC's wake word opens voice through this (app/voice-wake/controller.js).
     window.crundiOpenVoice = () => { if (window.CrundiVoice && !cruIsOpen()) openVoice(); };
-    // The PC's wake word (app/voice-wake/controller.js). A client that can
-    // train it is told apart by its training calls; an older one has only
-    // get/set/status and listens for "Hey Crundi" untrained.
-    function vwCan() {
-      const v = window.api && window.api.voiceWake;
-      return !!(v && v.train && v.trainBegin && v.trainEnd && v.check && v.forget);
-    }
-    let vwStyles = { btn: '', subtle: '', hint: '', label: '' };
-    let vwLast = null;            // the client’s last status
-    let vwSubscribed = false;
-    async function showVoiceWake() {
-      const box = document.getElementById('voice-wake-on'), st = document.getElementById('voice-wake-status');
-      if (!box || !window.api || !window.api.voiceWake) return;
-      try {
-        if (!vwCan()) box.checked = !!(await window.api.voiceWake.get());
-        const s = await window.api.voiceWake.status();
-        if (!vwCan() && st) st.textContent = typeof s === 'string' ? s : (s && (s.label || s.state)) || '';
-        if (vwCan()) vwApply(s);
-        if (!vwSubscribed && vwCan() && window.api.voiceWake.onStatus) {
-          vwSubscribed = true;
-          window.api.voiceWake.onStatus((x) => vwApply(x));
-        }
-      } catch { /* an older client */ }
-    }
-    // This PC as a worker (the PC client only): its switch and state.
-    let pcWorkerSubscribed = false;
-    function pcWorkerApply(s) {
-      const box = document.getElementById('pc-worker-on'), st = document.getElementById('pc-worker-status'), dir = document.getElementById('pc-worker-dir');
-      if (!box || !s) return;
-      box.checked = !!s.enabled;
-      box.disabled = !s.available && !s.enabled;
-      if (dir && document.activeElement !== dir) dir.value = s.workDir || '';
-      const words = { off: s.enabled ? 'Starting' : 'Off', starting: 'Starting', connecting: 'Connecting', online: 'Online', offline: 'Offline, retrying', paused: 'Paused', restarting: 'Restarting', refused: 'Removed by the server', replaced: 'Replaced by another copy', missing: 'Not in this build', error: 'Could not start', conflict: 'Another worker on this PC is connected' };
-      if (st) st.textContent = !s.available ? 'This build of the app has no worker program in it yet.' : (words[s.state] || s.state || '') + (s.detail ? ': ' + s.detail : '') + (s.job ? ' · running: ' + s.job.command : '');
-    }
-    async function showPcWorker() {
-      if (!window.api || !window.api.worker) return;
-      try {
-        pcWorkerApply(await window.api.worker.status());
-        if (!pcWorkerSubscribed && window.api.worker.onStatus) { pcWorkerSubscribed = true; window.api.worker.onStatus((x) => pcWorkerApply(x)); }
-      } catch { /* an older client */ }
-    }
-    async function pcWorkerToggle(on) {
-      const w = window.api && window.api.worker;
-      if (!w) return;
-      try {
-        if (!on) { await w.disable(); return showPcWorker(); }
-        const s = await w.status();
-        if (s.configured && s.server === location.origin) { await w.start(); return showPcWorker(); }
-        const r = await apiFetch('/api/workers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'join-self', name: s.name, deviceId: s.deviceId, kind: 'electron', version: s.version, os: s.os }) });
-        if (r.status === 404) throw new Error('This server does not support workers yet. Update the server to use them.');
-        const d = await r.json();
-        if (!r.ok || d.ok === false) throw new Error(d.error || 'Could not join');
-        const e = await w.enable({ server: location.origin, key: d.key, id: d.id, workDir: (document.getElementById('pc-worker-dir') || {}).value || '' });
-        if (!e.ok) throw new Error(e.error || 'Could not start');
-        toast('This PC is now a worker', 'success');
-      } catch (err) { toast(err.message, 'error'); }
-      showPcWorker();
-    }
-
-    // Cru's settings, shared by every device (the server keeps them): the
-    // brain, model, voice, how it listens, when the screen closes, spending,
-    // keys, the conversation, the notebook, and the two brains compared.
-    // An older server reports fewer fields: those rows are left out.
-    let voiceModels = [];
-    let vsVoices = null, vsPlayer = null;
-    async function vsGet(path) { const r = await apiFetch(path); return r.json(); }
     async function vsPost(path, body) { const r = await apiFetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }); return r.json(); }
-    function vsNote(id, text, bad) { const el = document.getElementById(id); if (el) { el.textContent = text || ''; el.style.color = bad ? 'var(--red)' : 'var(--text-muted)'; } }
-    async function showVoiceServer() {
-      const el = document.getElementById('voice-server-set');
-      if (!el) return;
-      let s;
-      try { s = await vsGet('/api/voice/settings'); } catch { return; }
-      if (!s || !s.ok) { el.innerHTML = ''; return; }
-      voiceModels = s.models || [];
-      const st = vwStyles;
-      const selStyle = 'width:100%;max-width:340px;padding:6px 8px;border:1px solid var(--border);border-radius:6px;background:var(--bg-tertiary);color:var(--text-primary);';
-      const inStyle = 'width:100%;max-width:340px;padding:6px 8px;border:1px solid var(--border);border-radius:6px;background:var(--bg-primary);color:var(--text-primary);box-sizing:border-box;';
-      const opt = (v, label, cur) => '<option value="' + v + '"' + (String(v) === String(cur) ? ' selected' : '') + '>' + escHtml(label) + '</option>';
-      const choices = (list, cur) => { const l = list.slice(); if (cur && !l.some((x) => String(x) === String(cur))) l.push(cur); return l.sort((a, b) => a - b); };
-      const hint = (t) => t ? '<p style="' + st.hint + ';margin:4px 0 0;">' + t + '</p>' : '';
-      const row = (label, id, opts, h) => '<div style="margin-top:10px;"><label for="' + id + '" style="' + st.label + '">' + label + '</label><select id="' + id + '" style="' + selStyle + '">' + opts + '</select>' + hint(h) + '</div>';
-      const field = (label, id, type, value, attrs, h) => '<div style="margin-top:10px;"><label for="' + id + '" style="' + st.label + '">' + label + '</label><input id="' + id + '" type="' + type + '" value="' + escHtml(value == null ? '' : String(value)) + '" ' + (attrs || '') + ' style="' + inStyle + '">' + hint(h) + '</div>';
-      const sub = (t) => '<h5 style="margin:18px 0 2px;font-size:0.82rem;color:var(--text-primary);">' + t + '</h5>';
-      const secLabel = (n) => n < 60 ? n + ' seconds' : (n % 60 ? Math.floor(n / 60) + ' min ' + (n % 60) + ' s' : (n / 60) + (n === 60 ? ' minute' : ' minutes'));
-      const rateLabel = (r) => Math.abs(r - 1) < 0.001 ? 'Normal' : (Math.round(r * 100) / 100) + 'x';
-      const keyState = (on) => on ? '<span style="color:var(--green);">set</span>' : '<span style="color:var(--text-muted);">not set</span>';
-      const sp = s.spend || {};
-      let html = '';
-      // How Cru thinks
-      html += sub('Brain and model');
-      if (s.brain) html += row('Brain', 'vs-brain', opt('api', 'Claude API (the key)', s.brain) + opt('claude-code', 'Claude Code (your subscription)', s.brain), 'An experiment: the same tools, rules and notebook either way. Each keeps its own conversation.');
-      html += row('Model', 'vs-model', voiceModels.map((m) => opt(m.id, m.label, s.model)).join(''), 'Haiku is the quickest and cheapest. A change applies from the next conversation.');
-      // Thinking effort (capability 'voice-effort'): how hard the model thinks before it answers.
-      if (Array.isArray(s.efforts) && s.effort) {
-        const effortLabel = { low: 'Low (quickest)', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max (most thorough)' };
-        const cur = voiceModels.find((m) => m.id === s.model) || {};
-        const takes = Array.isArray(cur.efforts) && cur.efforts.length ? cur.efforts : s.efforts;
-        html += row('Thinking effort', 'vs-effort', takes.map((e) => opt(e, effortLabel[e] || e, s.effort)).join(''),
-          'How hard Cru thinks before it answers: lower is faster and cheaper, higher is more thorough. ' + (cur.label || 'This model') + ' takes every level' + (cur.apiDefaultEffort ? ' (its own default is ' + cur.apiDefaultEffort + '; Cru runs at low unless you choose)' : '') + '. You can also ask Cru to change it. It applies from the next answer.');
-      }
-      if (s.brain) html += row('Stop Claude Code after', 'vs-cidle', choices([5, 10, 15, 30, 60, 120], s.cliIdleMinutes).map((n) => opt(n, n + ' minutes idle', s.cliIdleMinutes)).join(''), 'Your next message starts it again and carries on the same conversation.');
-      // How Cru sounds and listens
-      html += sub('Voice and listening');
-      html += '<div style="margin-top:10px;"><span style="' + st.label + '">Voice</span><div id="vs-voice-now" style="font-size:0.82rem;"></div>'
-        + '<div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-top:6px;font-size:0.78rem;color:var(--text-secondary);"><label><input type="checkbox" id="vs-brit" checked> British only</label><label><input type="checkbox" id="vs-male"> Male only</label><button type="button" class="svc-btn" id="vs-device">Use the device voice</button></div>'
-        + '<div id="vs-voices" style="margin-top:6px;max-height:260px;overflow-y:auto;"></div></div>';
-      html += row('Talking speed', 'vs-rate', choices([0.85, 1, 1.15, 1.3, 1.5], s.speechRate || 1).map((r) => opt(r, rateLabel(r), s.speechRate || 1)).join(''), '');
-      if (s.volume !== undefined) html += row('Volume', 'vs-vol', choices([25, 40, 55, 70, 85, 100], s.volume).map((v) => opt(v, v + '%', s.volume)).join(''), 'How loud Cru talks, everywhere. Cru can change it too: say louder or quieter.');
-      html += row('Pause before sending', 'vs-pause', choices([1500, 2000, 2500, 3000, 4000], s.pauseMs || 2000).map((ms) => opt(ms, (ms / 1000) + ' seconds', s.pauseMs || 2000)).join(''), 'How long you may pause before what you said is sent.');
-      if (s.screenCloseSeconds) html += row('Close the voice screen after', 'vs-sclose', choices([30, 45, 60, 120, 300], s.screenCloseSeconds).map((n) => opt(n, secLabel(n) + ' of silence', s.screenCloseSeconds)).join(''), 'On the phone, the web and the PC. Hey Cru opens it again.');
-      // Whose voice Cru acts on (capability 'voice-speaker'; an older server: left out), then admin mode.
-      html += '<details id="vs-spk-box" style="margin-top:14px;display:none;"><summary style="cursor:pointer;font-size:0.82rem;font-weight:600;color:var(--text-primary);">Your voice</summary><div id="vs-spk" style="margin-top:6px;"></div></details>';
-      if (s.adminMode !== undefined) {
-        html += '<div style="margin-top:12px;"><label style="display:flex;gap:8px;align-items:center;font-size:0.82rem;color:var(--text-primary);"><input type="checkbox" id="vs-admin"' + (s.adminMode ? ' checked' : '') + '> ' + ic('shield-alert') + ' Admin mode</label>'
-          + hint('Cru can run any command on this server as the Crundi user, with no confirmation, including on its own (the heartbeat, its tickers and triggers) to look after the server while you are away, every command logged. A spoken request is obeyed only in your voice. On its own it never restarts Crundi.' + (s.adminCapable === false ? ' It needs Sonnet or above: choose another model first.' : '')) + '</div>';
-      }
-      // Cru on its own (capability 'voice-away'): what it may do when nobody is talking to it.
-      if (s.away && Array.isArray(s.awayClasses)) {
-        html += '<div style="margin-top:12px;"><label style="display:flex;gap:8px;align-items:center;font-size:0.82rem;color:var(--text-primary);"><input type="checkbox" id="vs-away"' + (s.away.on ? ' checked' : '') + '> ' + ic('zap') + ' Cru on its own</label>'
-          + hint('When nobody is talking to it (a wake-up, the heartbeat, a job it took on), Cru may do what is ticked below without asking. Anything else comes to your phone to approve or decline. With chats ticked, Cru also closes a chat without asking, even while you talk to it, once it has read what the chat is doing. Cru can switch this off, never on.')
-          + '<div id="vs-away-list" style="margin:6px 0 0 24px;' + (s.away.on ? '' : 'opacity:0.55;') + '">'
-          + s.awayClasses.map(function (c) { return '<label style="display:flex;gap:8px;align-items:center;font-size:0.8rem;color:var(--text-primary);margin:3px 0;"><input type="checkbox" class="vs-away-c" data-id="' + escHtml(c.id) + '"' + (s.away.allow.indexOf(c.id) >= 0 ? ' checked' : '') + '> ' + escHtml(c.label) + '</label>'; }).join('')
-          + '</div><div style="display:flex;gap:8px;align-items:center;margin-top:8px;"><button type="button" class="svc-btn danger" id="vs-away-stop">' + ic('pause') + ' Stop everything</button><span id="vs-away-note" style="font-size:0.78rem;"></span></div>'
-          + hint('Switches this off, pauses every ticker and trigger Cru keeps (the heartbeat too), drops its questions and pauses its jobs.') + '</div>';
-      }
-      // Spending
-      html += sub('Spending');
-      html += '<p style="' + st.hint + ';margin:4px 0 0;">Claude API: $' + (Number(sp.claudeUsd) || 0).toFixed(2) + ' of $' + s.monthlyLimitUsd + ', ' + (Number(sp.turns) || 0) + ' requests, restarts ' + escHtml(s.nextReset || '') + (s.limitReached ? ' (limit reached)' : '') + '. Deepgram: $' + (Number(sp.deepgramUsd) || 0).toFixed(2) + ' of $' + s.deepgramLimitUsd + ', restarts ' + escHtml(s.deepgramNextReset || '') + (s.deepgramLimitReached ? ' (limit reached)' : '') + '.</p>';
-      html += field('Claude API monthly limit (US$)', 'vs-limit', 'number', s.monthlyLimitUsd, 'min="0" step="1"', 'Cru stops answering through the API at it.');
-      html += field('Claude API billing day', 'vs-bday', 'number', s.billingDay || 1, 'min="1" max="31" step="1"', 'The day of the month the API is billed; its spend restarts then.');
-      html += field('Deepgram monthly limit (US$)', 'vs-dlimit', 'number', s.deepgramLimitUsd, 'min="0" step="1"', 'At it, the device voice and recogniser take over.');
-      html += field('Deepgram billing day', 'vs-dday', 'number', s.deepgramBillingDay || 1, 'min="1" max="31" step="1"', '');
-      html += '<div style="display:flex;gap:8px;align-items:center;margin-top:10px;"><button type="button" class="svc-btn" id="vs-save-spend">Save spending</button><span id="vs-spend-note" style="font-size:0.78rem;"></span></div>';
-      // Keys
-      html += sub('Keys');
-      html += field('Claude API key (' + keyState(s.anthropicKeySet) + ')', 'vs-akey', 'password', '', 'autocomplete="off" placeholder="Leave empty to keep the current key"', '');
-      html += field('Deepgram API key (' + keyState(s.deepgramKeySet) + ')', 'vs-dkey', 'password', '', 'autocomplete="off" placeholder="Leave empty to keep the current key"', 'Listening and speaking.');
-      html += field('Anthropic Admin API key, optional (' + keyState(s.anthropicAdminKeySet) + ')', 'vs-xkey', 'password', '', 'autocomplete="off" placeholder="Leave empty to keep the current key"', 'Only to show the whole account usage.');
-      html += '<div style="display:flex;gap:8px;align-items:center;margin-top:10px;"><button type="button" class="svc-btn" id="vs-save-keys">Save keys</button><span id="vs-keys-note" style="font-size:0.78rem;"></span></div>';
-      // The conversation and the notebook
-      html += sub('Conversation and notebook');
-      html += '<div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap;"><button type="button" class="svc-btn" id="vs-reset">Start a fresh conversation</button><span id="vs-reset-note" style="font-size:0.78rem;"></span></div>' + hint('Nothing is lost: memory search keeps every earlier turn.');
-      html += '<div id="vs-mem-info" style="' + st.hint + ';margin-top:10px;"></div>';
-      html += field('Search what was said before', 'vs-mem-q', 'text', '', 'placeholder="e.g. the kanban card about the home screen"', '');
-      html += '<div id="vs-mem-hits"></div><div style="margin-top:10px;"><span style="' + st.label + '">Notebook (what Cru keeps for good; edit or empty a file to change it)</span><div id="vs-mem-files"></div></div>';
-      // Cru's own tickers and triggers (an older server has none: left out)
-      html += '<details id="vs-wake-box" style="margin-top:18px;display:none;"><summary style="cursor:pointer;font-size:0.82rem;font-weight:600;color:var(--text-primary);">Tickers and triggers</summary>'
-        + hint('Reasons for Cru to wake up on its own: a ticker repeats on a schedule, a trigger fires when something happens. Each is off until switched on; on each wake-up Cru decides whether to stay quiet, tell you, or alert you. Ask Cru to add one.')
-        + '<div id="vs-wake" style="margin-top:6px;"></div></details>';
-      // Kid mode (an older server has none: left out)
-      // Your PIN (kid mode and the PC lock) and the PC lock itself (capability 'pc-lock').
-      if (s.kidMode !== undefined) html += '<details id="vs-pin-box" style="margin-top:18px;"><summary style="cursor:pointer;font-size:0.82rem;font-weight:600;color:var(--text-primary);">Your PIN and the PC lock</summary><div id="vs-pin" style="margin-top:6px;"></div></details>';
-      if (s.kidMode !== undefined) html += '<details id="vs-kid-box" style="margin-top:18px;display:none;"><summary style="cursor:pointer;font-size:0.82rem;font-weight:600;color:var(--text-primary);">Kid mode</summary><div id="vs-kid" style="margin-top:6px;"></div></details>';
-      // The experiment
-      if (s.brain) html += sub('Brains compared') + '<div id="vs-stats" style="margin-top:6px;"></div>';
-      html += '<div id="vs-status" style="font-size:0.78rem;color:var(--text-muted);margin-top:8px;"></div>';
-      el.innerHTML = html;
-
-      const save = async (body, note) => {
-        try { const d = await vsPost('/api/voice/settings', body); vsNote('vs-status', d && d.ok ? note : ((d && d.error) || 'Not saved'), !(d && d.ok)); return d; }
-        catch { vsNote('vs-status', 'Not saved', true); return null; }
-      };
-      const on = (id, fn) => { const x = document.getElementById(id); if (x) x.onchange = () => fn(x.value); };
-      on('vs-brain', (v) => save({ brain: v }, v === 'claude-code' ? 'Cru answers through Claude Code now' : 'Cru answers through the Claude API now').then(showVoiceStats));
-      on('vs-model', (v) => save({ model: v }, 'Model saved. It applies from the next conversation.'));
-      on('vs-effort', (v) => save({ effort: v }, 'Thinking effort saved. It applies from the next answer.'));
-      on('vs-cidle', (v) => save({ cliIdleMinutes: Number(v) }, 'Saved'));
-      on('vs-rate', (v) => save({ speechRate: Number(v) }, 'Cru talks at ' + rateLabel(Number(v))));
-      on('vs-vol', (v) => save({ volume: Number(v) }, 'Cru talks at ' + v + '%'));
-      on('vs-pause', (v) => save({ pauseMs: Number(v) }, 'Saved'));
-      on('vs-sclose', (v) => save({ screenCloseSeconds: Number(v) }, 'Saved'));
-      const val = (id) => (document.getElementById(id) || {}).value;
-      document.getElementById('vs-save-spend').onclick = async () => {
-        const d = await vsPost('/api/voice/settings', { monthlyLimitUsd: Number(val('vs-limit')), deepgramLimitUsd: Number(val('vs-dlimit')), billingDay: Number(val('vs-bday')) || 1, deepgramBillingDay: Number(val('vs-dday')) || 1 }).catch(() => null);
-        vsNote('vs-spend-note', d && d.ok ? 'Saved' : ((d && d.error) || 'Not saved'), !(d && d.ok));
-      };
-      document.getElementById('vs-save-keys').onclick = async () => {
-        const body = {};
-        for (const [id, k] of [['vs-akey', 'anthropicKey'], ['vs-dkey', 'deepgramKey'], ['vs-xkey', 'anthropicAdminKey']]) { const v = String(val(id) || '').trim(); if (v) body[k] = v; }
-        if (!Object.keys(body).length) { vsNote('vs-keys-note', 'Type a key to change it'); return; }
-        const d = await vsPost('/api/voice/settings', body).catch(() => null);
-        if (d && d.ok) showVoiceServer(); else vsNote('vs-keys-note', (d && d.error) || 'Not saved', true);
-      };
-      document.getElementById('vs-reset').onclick = async () => {
-        const d = await vsPost('/api/voice/reset', {}).catch(() => null);
-        vsNote('vs-reset-note', d && d.ok !== false ? 'Cru starts a fresh conversation' : 'Could not reset', !(d && d.ok !== false));
-      };
-      const away = document.getElementById('vs-away');
-      const awaySave = async (msg) => {
-        const allow = Array.prototype.slice.call(document.querySelectorAll('.vs-away-c')).filter(function (b) { return b.checked; }).map(function (b) { return b.dataset.id; });
-        const d = await save({ away: { on: !!(away && away.checked), allow: allow } }, msg);
-        const list = document.getElementById('vs-away-list');
-        if (list) list.style.opacity = away && away.checked ? '' : '0.55';
-        return d;
-      };
-      if (away) away.onchange = async () => {
-        const want = away.checked;
-        const d = await awaySave(want ? 'Cru may now act on its own, as ticked' : 'Cru asks before every change again');
-        if (!(d && d.ok)) away.checked = !want;
-      };
-      document.querySelectorAll('.vs-away-c').forEach(function (b) { b.onchange = function () { awaySave('Saved'); }; });
-      const awayStop = document.getElementById('vs-away-stop');
-      if (awayStop) awayStop.onclick = async () => {
-        if (!confirm('Stop everything Cru does on its own? Its tickers, triggers and jobs pause until switched on again.')) return;
-        const d = await vsPost('/api/voice/away/stop', { everything: true }).catch(() => null);
-        if (d && d.ok) { if (away) away.checked = false; const list = document.getElementById('vs-away-list'); if (list) list.style.opacity = '0.55'; vsNote('vs-away-note', 'Stopped: ' + (d.wakeupsPaused || 0) + ' wake-ups paused, ' + (d.jobsPaused || 0) + ' jobs paused'); vsLoadWakeups(); }
-        else vsNote('vs-away-note', (d && d.error) || 'Could not stop', true);
-      };
-      const adm = document.getElementById('vs-admin');
-      if (adm) adm.onchange = async () => {
-        const want = adm.checked;
-        const d = await save({ adminMode: want }, want ? 'Admin mode is on: Cru can run any command, also on its own; spoken requests need your voice' : 'Admin mode is off');
-        if (!(d && d.ok)) adm.checked = !want;
-      };
-      vsLoadSpeaker();
-      vsShowVoices(s);
-      vsLoadMemory();
-      vsLoadWakeups();
-      vsLoadPin();
-      vsLoadKid();
-      let memTimer = null;
-      const q = document.getElementById('vs-mem-q');
-      if (q) q.oninput = () => { clearTimeout(memTimer); memTimer = setTimeout(vsSearchMemory, 350); };
-      if (s.brain) showVoiceStats();
-    }
-    // The owner's voice (voice/speaker.js): enrolled here with this browser's
-    // microphone, one phrase at a time (16 kHz mono WAV), each checked by the
-    // server; "Only act on my voice"; forgetting it.
-    const spk = { st: null, active: false, mode: 'phrases', pos: 0, results: [], rec: null, mic: null, busy: false, msg: '', bad: false, watch: null };
-    const SPK_MAX_S = 15;
-    async function vsLoadSpeaker() {
-      const box = document.getElementById('vs-spk-box');
-      if (!box) return;
-      let r = null;
-      try { const res = await apiFetch('/api/voice/speaker'); r = res.ok ? await res.json() : null; } catch { r = null; }
-      if (!r || !r.ok) { box.style.display = 'none'; return; }
-      spk.st = r;
-      box.style.display = '';
-      vsSpkRender();
-    }
-    function vsSpkRender() {
-      const el = document.getElementById('vs-spk');
-      if (!el || !spk.st) return;
-      const st = spk.st, S = vwStyles;
-      const say = (t, bad) => t ? '<p style="' + S.hint + ';margin:8px 0 0;' + (bad ? 'color:var(--red);' : '') + '">' + escHtml(t) + '</p>' : '';
-      let h = '';
-      if (!spk.active) {
-        if (!st.available) h += say('The voice check is not available on this server: onnxruntime-node is not installed.', false);
-        else if (st.enrolled) {
-          const when = st.enrolledAt ? new Date(st.enrolledAt) : null;
-          h += '<div style="font-size:0.78rem;color:var(--text-secondary);display:flex;gap:6px;align-items:center;margin-top:4px;">' + ic('check') + 'Enrolled'
-            + (when && !isNaN(when.getTime()) ? ' on ' + escHtml(when.toLocaleDateString()) : '') + ': ' + st.phrases + ' phrases, ' + st.seconds + ' s of speech</div>';
-          // Short replies (capability 'voice-short-words'; an older server: no line).
-          if (st.shortWords) h += '<div style="font-size:0.78rem;color:var(--text-secondary);display:flex;gap:6px;align-items:center;margin-top:4px;">' + ic(st.shortWords.trained ? 'check' : 'info')
-            + (st.shortWords.trained ? 'Short replies taught: ' + st.shortWords.words + ' of ' + (st.wordPrompts || []).length + ', so a bare yes or no is recognised' : 'Short replies not taught: a bare yes or no is too short to tell') + '</div>';
-        } else h += say('Not enrolled yet: Cru acts on any voice. Read a few short phrases so it knows yours (about a minute).', false);
-        if (st.available) {
-          h += '<label style="display:flex;gap:8px;align-items:center;margin-top:10px;font-size:0.82rem;color:var(--text-primary);"><input type="checkbox" id="vs-spk-only"' + (st.ownerOnly ? ' checked' : '') + (st.enrolled ? '' : ' disabled') + '> Only act on my voice</label>'
-            + '<p style="' + S.hint + ';margin:4px 0 0;">Anyone may still ask Cru questions; only your voice, or typing, changes anything. Admin mode always needs your voice.</p>'
-            + '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;"><button type="button" data-spk="start" style="' + (st.enrolled ? S.subtle : S.btn) + '">' + (st.enrolled ? 'Enrol again' : 'Enrol my voice') + '</button>'
-            + (st.enrolled && st.shortWords ? '<button type="button" data-spk="words" style="' + S.subtle + '">' + (st.shortWords.trained ? 'Teach short replies again' : 'Teach short replies') + '</button>' : '')
-            + (st.enrolled ? '<button type="button" data-spk="forget" style="' + S.subtle + '">Forget my voice</button>' : '') + '</div>';
-        }
-        el.innerHTML = h + say(spk.msg, spk.bad);
-      } else if (spk.mode === 'words') {
-        const words = st.wordPrompts || [], kept = spk.results.filter((r) => r.accepted).length, min = st.minWords || 5, times = st.wordRepeats || 3;
-        if (spk.pos < words.length) {
-          h += '<p style="' + S.label + ';margin-top:10px;">Short reply ' + (spk.pos + 1) + ' of ' + words.length + ': click Record, say it ' + times + ' times with a short pause between, then Stop</p>'
-            + '<p style="font-size:1.1rem;font-weight:600;color:var(--text-primary);margin:6px 0 10px;">' + escHtml(words[spk.pos]) + '</p>'
-            + '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">'
-            + '<button type="button" data-spk="rec" style="' + S.btn + '"' + (spk.busy ? ' disabled' : '') + '>' + (spk.rec ? ic('stop') + ' Stop' : ic('mic') + ' Record') + '</button>'
-            + '<div style="width:160px;height:6px;border-radius:3px;background:var(--bg-tertiary);overflow:hidden;"><div id="vs-spk-meter" style="height:100%;width:0%;background:var(--accent);transition:width 60ms linear;"></div></div>'
-            + (!spk.rec ? '<button type="button" data-spk="skip" style="' + S.subtle + '"' + (spk.busy ? ' disabled' : '') + '>Skip</button>' : '')
-            + (kept >= min && !spk.rec ? '<button type="button" data-spk="finish" style="' + S.subtle + '">Finish now</button>' : '')
-            + '<button type="button" data-spk="cancel" style="' + S.subtle + '">' + (st.shortWords && st.shortWords.trained ? 'Cancel' : 'Not now') + '</button></div>';
-        } else if (kept >= min) {
-          h += '<p style="' + S.label + ';margin-top:10px;">All short replies said.</p><div style="display:flex;gap:8px;flex-wrap:wrap;">'
-            + '<button type="button" data-spk="finish" style="' + S.btn + '"' + (spk.busy ? ' disabled' : '') + '>Finish</button><button type="button" data-spk="cancel" style="' + S.subtle + '">Cancel</button></div>';
-        } else {
-          h += '<p style="' + S.label + ';margin-top:10px;">At least ' + min + ' short replies are needed (' + kept + ' so far).</p><div style="display:flex;gap:8px;flex-wrap:wrap;">'
-            + '<button type="button" data-spk="words" style="' + S.btn + '">Start over</button><button type="button" data-spk="cancel" style="' + S.subtle + '">Cancel</button></div>';
-        }
-        h += spk.results.map((r) => '<div style="display:flex;gap:6px;align-items:center;font-size:0.75rem;margin-top:4px;color:' + (r.accepted ? 'var(--text-secondary)' : 'var(--red)') + ';">'
-          + ic(r.accepted ? 'check' : 'x') + escHtml(words[r.n] || '') + (r.accepted ? ': learnt from ' + r.sayings + ' saying' + (r.sayings === 1 ? '' : 's') : '')
-          + (r.problem ? ': ' + escHtml(r.problem) : '') + '</div>').join('');
-        el.innerHTML = h + say(spk.rec ? 'Listening…' : spk.msg, !spk.rec && spk.bad);
-      } else {
-        const prompts = st.prompts || [], kept = spk.results.filter((r) => r.accepted).length, min = st.minPhrases || 5;
-        if (spk.pos < prompts.length) {
-          h += '<p style="' + S.label + ';margin-top:10px;">Phrase ' + (spk.pos + 1) + ' of ' + prompts.length + ': click Record, read it as you would say it to Cru, then Stop</p>'
-            + '<p style="font-size:0.95rem;color:var(--text-primary);margin:6px 0 10px;">' + escHtml(prompts[spk.pos]) + '</p>'
-            + '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">'
-            + '<button type="button" data-spk="rec" style="' + S.btn + '"' + (spk.busy ? ' disabled' : '') + '>' + (spk.rec ? ic('stop') + ' Stop' : ic('mic') + ' Record') + '</button>'
-            + '<div style="width:160px;height:6px;border-radius:3px;background:var(--bg-tertiary);overflow:hidden;"><div id="vs-spk-meter" style="height:100%;width:0%;background:var(--accent);transition:width 60ms linear;"></div></div>'
-            + (kept >= min && !spk.rec ? '<button type="button" data-spk="finish" style="' + S.subtle + '">Finish now</button>' : '')
-            + '<button type="button" data-spk="cancel" style="' + S.subtle + '">Cancel</button></div>';
-        } else {
-          h += '<p style="' + S.label + ';margin-top:10px;">All phrases read.</p><div style="display:flex;gap:8px;flex-wrap:wrap;">'
-            + '<button type="button" data-spk="finish" style="' + S.btn + '"' + (spk.busy ? ' disabled' : '') + '>Finish</button><button type="button" data-spk="cancel" style="' + S.subtle + '">Cancel</button></div>';
-        }
-        h += spk.results.map((r, i) => '<div style="display:flex;gap:6px;align-items:center;font-size:0.75rem;margin-top:4px;color:' + (r.accepted ? 'var(--text-secondary)' : 'var(--red)') + ';">'
-          + ic(r.accepted ? 'check' : 'x') + 'Phrase ' + (r.n + 1) + ': ' + r.seconds + ' s of speech'
-          + (r.consistency != null ? ', ' + Math.round(r.consistency * 100) + '% like the others' : '') + (r.problem ? '. ' + escHtml(r.problem) : '') + '</div>').join('');
-        el.innerHTML = h + say(spk.rec ? 'Listening…' : spk.msg, !spk.rec && spk.bad);
-      }
-      const only = document.getElementById('vs-spk-only');
-      if (only) only.onchange = async () => {
-        const d = await vsPost('/api/voice/settings', { ownerOnly: only.checked }).catch(() => null);
-        if (d && d.ok) { st.ownerOnly = only.checked; vsNote('vs-status', only.checked ? 'Cru acts on your voice only' : 'Cru acts on any voice'); }
-        else { only.checked = !only.checked; vsNote('vs-status', (d && d.error) || 'Not saved', true); }
-      };
-      el.onclick = (e) => {
-        const b = e.target.closest('[data-spk]');
-        if (!b) return;
-        const a = b.getAttribute('data-spk');
-        if (a === 'start') vsSpkStart();
-        else if (a === 'rec') { if (spk.rec) vsSpkStop(); else vsSpkRecord(); }
-        else if (a === 'finish') vsSpkFinish();
-        else if (a === 'cancel') vsSpkEnd(spk.mode === 'words' ? 'Short replies not changed.' : 'Enrolment cancelled: nothing changed.', false);
-        else if (a === 'words') vsSpkStart('words');
-        else if (a === 'skip') { spk.pos++; spk.msg = ''; spk.bad = false; vsSpkRender(); }
-        else if (a === 'forget') vsSpkForget();
-      };
-    }
-    function vsSpkStart(mode, msg) {
-      Object.assign(spk, { active: true, mode: mode === 'words' ? 'words' : 'phrases', pos: 0, results: [], rec: null, busy: false, msg: msg || '', bad: false });
-      if (spk.watch) clearInterval(spk.watch);
-      // Closing Settings lets go of the microphone.
-      spk.watch = setInterval(() => { if (!document.getElementById('vs-spk')) vsSpkEnd('', false); }, 1000);
-      vsSpkRender();
-    }
-    function vsSpkEnd(msg, bad) {
-      vsSpkCloseMic();
-      if (spk.watch) { clearInterval(spk.watch); spk.watch = null; }
-      Object.assign(spk, { active: false, rec: null, busy: false, msg: msg || '', bad: !!bad });
-      vsSpkRender();
-    }
-    async function vsSpkOpenMic() {
-      if (spk.mic) return spk.mic;
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
-      let ctx = null;
-      try {
-        // 16 kHz where the browser can; otherwise its own rate (the server resamples).
-        try { ctx = new AudioContext({ sampleRate: 16000 }); } catch { ctx = new AudioContext(); }
-        const src = ctx.createMediaStreamSource(stream);
-        const proc = ctx.createScriptProcessor(2048, 1, 1);
-        const mute = ctx.createGain(); mute.gain.value = 0;
-        src.connect(proc); proc.connect(mute); mute.connect(ctx.destination);
-        proc.onaudioprocess = (e) => { if (spk.rec) vsSpkFeed(e.inputBuffer.getChannelData(0)); };
-        if (ctx.state === 'suspended') await ctx.resume();
-        spk.mic = { stream, ctx, proc };
-        return spk.mic;
-      } catch (err) {
-        stream.getTracks().forEach((t) => t.stop());
-        if (ctx) { try { ctx.close(); } catch { /* gone */ } }
-        throw err;
-      }
-    }
-    function vsSpkCloseMic() {
-      const m = spk.mic; spk.mic = null;
-      if (!m) return;
-      try { m.proc.onaudioprocess = null; } catch { /* gone */ }
-      try { m.stream.getTracks().forEach((t) => t.stop()); } catch { /* gone */ }
-      try { m.ctx.close(); } catch { /* gone */ }
-    }
-    async function vsSpkRecord() {
-      if (!spk.active || spk.busy || spk.rec) return;
-      try { await vsSpkOpenMic(); }
-      catch (err) { spk.msg = 'Could not open the microphone: ' + ((err && (err.message || err.name)) || err); spk.bad = true; vsSpkRender(); return; }
-      if (!spk.active) { vsSpkCloseMic(); return; }
-      spk.rec = { chunks: [], n: 0, rate: spk.mic.ctx.sampleRate };
-      vsSpkRender();
-    }
-    function vsSpkFeed(ch) {
-      const r = spk.rec;
-      const c = new Float32Array(ch);
-      r.chunks.push(c); r.n += c.length;
-      let sum = 0;
-      for (let k = 0; k < c.length; k++) sum += c[k] * c[k];
-      const m = document.getElementById('vs-spk-meter');
-      if (m) m.style.width = Math.min(100, Math.round(Math.sqrt(Math.sqrt(sum / (c.length || 1))) * 250)) + '%';
-      if (r.n >= r.rate * SPK_MAX_S) vsSpkStop();
-    }
-    // 16-bit mono WAV of the recording.
-    function vsSpkWav(chunks, n, rate) {
-      const buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
-      const tag = (o, t) => { for (let i = 0; i < 4; i++) v.setUint8(o + i, t.charCodeAt(i)); };
-      tag(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); tag(8, 'WAVE'); tag(12, 'fmt ');
-      v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true);
-      v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); tag(36, 'data'); v.setUint32(40, n * 2, true);
-      let o = 44;
-      for (const c of chunks) for (let i = 0; i < c.length; i++) { const x = Math.max(-1, Math.min(1, c[i])); v.setInt16(o, x < 0 ? x * 32768 : x * 32767, true); o += 2; }
-      return new Blob([buf], { type: 'audio/wav' });
-    }
-    async function vsSpkStop() {
-      const r = spk.rec;
-      if (!r) return;
-      spk.rec = null; spk.busy = true; spk.msg = 'Checking…'; spk.bad = false;
-      vsSpkRender();
-      const first = !spk.results.some((x) => x.accepted), words = spk.mode === 'words';
-      let d = null;
-      try {
-        const url = words ? '/api/voice/speaker/words?word=' + spk.pos + (first ? '&restart=1' : '') : '/api/voice/speaker/enrol' + (first ? '?restart=1' : '');
-        const res = await apiFetch(url, { method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: vsSpkWav(r.chunks, r.n, r.rate) });
-        d = await res.json();
-      } catch { d = null; }
-      spk.busy = false;
-      if (!spk.active) return;
-      if (!d || !d.ok) { spk.msg = (d && d.error) || 'Could not reach the server'; spk.bad = true; vsSpkRender(); return; }
-      spk.results.push({ n: spk.pos, accepted: !!d.accepted, seconds: d.seconds, consistency: d.consistency, sayings: d.sayings || 0, likeYou: d.likeYou, problem: d.problem || '' });
-      if (d.accepted) { spk.pos++; spk.msg = ''; } else { spk.msg = d.problem || 'Try that one again.'; spk.bad = true; }
-      vsSpkRender();
-    }
-    async function vsSpkFinish() {
-      if (spk.busy) return;
-      spk.busy = true; vsSpkRender();
-      let d = null;
-      const words = spk.mode === 'words';
-      try { d = await vsPost(words ? '/api/voice/speaker/words/finish' : '/api/voice/speaker/finish', {}); } catch { d = null; }
-      spk.busy = false;
-      if (!d || !d.ok) { spk.msg = (d && d.error) || 'Not saved'; spk.bad = true; vsSpkRender(); return; }
-      spk.st = Object.assign({}, spk.st, d);
-      if (words) { vsSpkEnd('Cru knows your short replies now.', false); return; }
-      // Then the short replies, if this server takes them (optional: Not now ends it).
-      if (spk.st.shortWords && (spk.st.wordPrompts || []).length) { vsSpkStart('words', 'Cru knows your voice now. Next, optionally: short replies, so a bare yes or no is recognised too.'); return; }
-      vsSpkEnd('Cru knows your voice now.', false);
-    }
-    async function vsSpkForget() {
-      if (!confirm('Forget your voice? Cru will act on any voice again, and admin mode will not check who is speaking.')) return;
-      let d = null;
-      try { const res = await apiFetch('/api/voice/speaker', { method: 'DELETE' }); d = await res.json(); } catch { d = null; }
-      if (d && d.ok) { spk.st = Object.assign({}, spk.st, d); spk.msg = 'Your voice is forgotten.'; spk.bad = false; }
-      else { spk.msg = (d && d.error) || 'Not changed'; spk.bad = true; }
-      vsSpkRender();
-    }
-    async function vsShowVoices(s) {
-      const box = document.getElementById('vs-voices'), now = document.getElementById('vs-voice-now');
-      if (!box) return;
-      let current = s.ttsVoice || '';
-      if (!s.deepgramKeySet) { box.innerHTML = '<p style="' + vwStyles.hint + '">Add a Deepgram key below to hear its voices.</p>'; }
-      else if (!vsVoices) {
-        box.innerHTML = '<p style="' + vwStyles.hint + '">Loading voices...</p>';
-        try { const r = await vsGet('/api/voice/voices'); vsVoices = r && r.ok ? (r.voices || []) : []; } catch { vsVoices = []; }
-      }
-      const draw = () => {
-        const brit = (document.getElementById('vs-brit') || {}).checked, male = (document.getElementById('vs-male') || {}).checked;
-        const named = (vsVoices || []).find((v) => v.model === current);
-        if (now) now.textContent = 'Spoken with: ' + (current ? (named ? named.name : current) + ' (Deepgram)' : 'the device voice');
-        if (!s.deepgramKeySet) return;
-        const list = (vsVoices || []).filter((v) => (!brit || /brit|uk|england/i.test(v.accent || '') || !v.accent) && (!male || v.gender === 'male' || !v.gender));
-        box.innerHTML = list.length ? list.map((v) => '<div style="display:flex;gap:8px;align-items:center;padding:5px 0;border-bottom:1px solid var(--border);"><div style="flex:1;min-width:0;"><div style="font-size:0.82rem;' + (v.model === current ? 'color:var(--accent);' : '') + '">' + escHtml(v.name) + '</div><div style="' + vwStyles.hint + '">' + escHtml([v.accent || 'accent not listed', v.gender].filter(Boolean).join(', ')) + '</div></div>'
-          + '<button type="button" class="svc-btn" data-vs-play="' + escHtml(v.model) + '">Hear</button><button type="button" class="svc-btn" data-vs-use="' + escHtml(v.model) + '"' + (v.model === current ? ' disabled' : '') + '>' + (v.model === current ? 'In use' : 'Use') + '</button></div>').join('') : '<p style="' + vwStyles.hint + '">No voices match. Untick the filters.</p>';
-      };
-      const use = async (model) => {
-        const d = await vsPost('/api/voice/settings', { ttsVoice: model }).catch(() => null);
-        if (d && d.ok) { current = d.ttsVoice || ''; draw(); vsNote('vs-status', 'Voice saved'); } else vsNote('vs-status', (d && d.error) || 'Not saved', true);
-      };
-      box.onclick = async (e) => {
-        const p = e.target.closest('[data-vs-play]'), u = e.target.closest('[data-vs-use]');
-        if (u) use(u.getAttribute('data-vs-use'));
-        if (p) {
-          try {
-            const r = await apiFetch('/api/voice/speak', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: 'Yes, Sir. Your weekly usage is at forty two percent, and all four services are running.', voice: p.getAttribute('data-vs-play') }) });
-            if (!r.ok) { vsNote('vs-status', 'Could not play that voice', true); return; }
-            const url = URL.createObjectURL(await r.blob());
-            if (vsPlayer) vsPlayer.pause();
-            vsPlayer = new Audio(url);
-            vsPlayer.onended = () => URL.revokeObjectURL(url);
-            vsPlayer.play().catch(() => {});
-          } catch { vsNote('vs-status', 'Could not play that voice', true); }
-        }
-      };
-      const brit = document.getElementById('vs-brit'), male = document.getElementById('vs-male'), dev = document.getElementById('vs-device');
-      if (brit) brit.onchange = draw;
-      if (male) male.onchange = draw;
-      if (dev) dev.onclick = () => use('');
-      draw();
-    }
-    async function vsLoadMemory() {
-      const info = document.getElementById('vs-mem-info'), files = document.getElementById('vs-mem-files');
-      if (!files) return;
-      let r;
-      try { r = await vsGet('/api/voice/memory'); } catch { r = null; }
-      if (!r || !r.ok) { if (info) info.textContent = (r && r.error) || 'The notebook is not available on this server.'; return; }
-      if (info) info.textContent = r.entries + ' things remembered. Meaning search: ' + r.meaning + '.';
-      files.innerHTML = r.files.length ? '' : '<p style="' + vwStyles.hint + '">Nothing in the notebook yet.</p>';
-      for (const f of r.files) {
-        const box = document.createElement('div');
-        box.style.marginTop = '8px';
-        box.innerHTML = '<div style="font-family:var(--mono);font-size:0.75rem;color:var(--text-secondary);">' + escHtml(f.path) + '</div><textarea rows="5" spellcheck="false" style="width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid var(--border);border-radius:6px;background:var(--bg-primary);color:var(--text-primary);font-size:0.78rem;"></textarea><div style="display:flex;gap:8px;align-items:center;"><button type="button" class="svc-btn">Save</button><span style="font-size:0.75rem;color:var(--text-muted);"></span></div>';
-        box.querySelector('textarea').value = f.text;
-        box.querySelector('button').onclick = async () => {
-          const d = await vsPost('/api/voice/memory', { path: f.path, text: box.querySelector('textarea').value }).catch(() => null);
-          box.querySelector('span').textContent = d && d.ok ? 'Saved' : ((d && d.error) || 'Not saved');
-          if (d && d.ok) setTimeout(vsLoadMemory, 600);
-        };
-        files.appendChild(box);
-      }
-    }
-    // Tickers and triggers: GET /api/voice/wakeups, POST { id, action }.
-    // Kid mode (capability 'voice-kid', voice/kid.js): the PIN, starting it,
-    // how kid Cru talks, the overnight games workshop, what the child is
-    // learning over time, the games, and kid Cru's notes about the child.
-    // Nothing here is ever shown on the kid screen.
-    let vsKidRange = 'month';
-    function vsSpark(series, w, h) {
-      const pts = (series || []).filter((p) => p && typeof p.mastery === 'number');
-      if (pts.length < 2) return '<span style="font-size:0.72rem;color:var(--text-muted);">' + (pts.length ? 'one day so far' : 'no play yet') + '</span>';
-      const x = (i) => Math.round((i / (pts.length - 1)) * (w - 4)) + 2;
-      const y = (v) => Math.round((1 - Math.max(0, Math.min(1, v))) * (h - 4)) + 2;
-      const d = pts.map((p, i) => (i ? 'L' : 'M') + x(i) + ' ' + y(p.mastery)).join(' ');
-      const last = pts[pts.length - 1];
-      return '<svg width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + ' ' + h + '" role="img" aria-label="Mastery over time"><path d="M2 ' + (h - 2) + 'H' + (w - 2) + '" stroke="var(--border)" stroke-width="1"/><path d="' + d + '" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="' + x(pts.length - 1) + '" cy="' + y(last.mastery) + '" r="3" fill="var(--accent)"/></svg>';
-    }
-    /** Your PIN (one PIN: kid mode and the PC lock), and locking the PC. */
-    async function vsLoadPin() {
-      const el = document.getElementById('vs-pin');
-      if (!el) return;
-      let k = null, lock = null;
-      try { k = await vsGet('/api/voice/kid'); } catch { k = null; }
-      try { const r = await apiFetch('/api/lock'); lock = r.ok ? await r.json() : null; } catch { lock = null; }
-      if (!k || !k.ok) { document.getElementById('vs-pin-box').style.display = 'none'; return; }
-      const st = vwStyles;
-      const hint = (t) => '<p style="' + st.hint + ';margin:4px 0 0;">' + t + '</p>';
-      const sub = (t) => '<h5 style="margin:16px 0 4px;font-size:0.8rem;color:var(--text-primary);">' + t + '</h5>';
-      const inp = 'padding:5px 8px;border:1px solid var(--border);border-radius:6px;background:var(--bg-tertiary);color:var(--text-primary);width:160px;';
-      let h = '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><input id="vs-pin-in" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password" placeholder="' + (k.pinSet ? 'New PIN (4-8 digits)' : '4-8 digits') + '" style="' + inp + '"' + (k.on ? ' disabled' : '') + '><button type="button" class="svc-btn" id="vs-pin-set"' + (k.on ? ' disabled' : '') + '>' + (k.pinSet ? 'Change PIN' : 'Set PIN') + '</button><span id="vs-pin-note" style="font-size:0.78rem;"></span></div>';
-      h += hint('One PIN for kid mode and the PC lock. Five wrong tries lock it for a minute, then longer.');
-      if (lock && lock.ok) {
-        h += sub('Lock the PC');
-        if (lock.on) h += '<p style="margin:6px 0 0;font-size:0.82rem;color:var(--yellow);">The PC is locked (' + (lock.mode === 'visible' ? 'visible' : 'full') + ') since ' + escHtml(new Date(lock.since).toLocaleTimeString()) + '.</p>';
-        h += '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px;">'
-          + (lock.on ? '<button type="button" class="svc-btn" id="vs-lock-end">Unlock the PC</button>'
-            : '<button type="button" class="svc-btn" id="vs-lock-vis"' + (k.pinSet ? '' : ' disabled') + '>' + ic('lock') + ' Lock, visible</button><button type="button" class="svc-btn" id="vs-lock-full"' + (k.pinSet ? '' : ' disabled') + '>' + ic('lock') + ' Lock, full</button>')
-          + '</div>';
-        const au = lock.auto || { on: false, minutes: 10, mode: 'full' };
-        h += '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px;font-size:0.8rem;color:var(--text-primary);"><label style="display:flex;gap:6px;align-items:center;"><input type="checkbox" id="vs-auto-on"' + (au.on ? ' checked' : '') + (k.pinSet ? '' : ' disabled') + '> Lock by itself after</label>'
-          + '<select id="vs-auto-min" style="' + inp.replace('width:160px;', '') + '">' + (lock.autoMinutes || [1, 2, 5, 10, 15, 30, 60]).map((m) => '<option value="' + m + '"' + (m === au.minutes ? ' selected' : '') + '>' + (m >= 60 ? (m / 60) + ' hour' : m + ' min') + '</option>').join('') + '</select>'
-          + '<span>idle, as</span><select id="vs-auto-mode" style="' + inp.replace('width:160px;', '') + '"><option value="full"' + (au.mode === 'full' ? ' selected' : '') + '>full lock</option><option value="visible"' + (au.mode === 'visible' ? ' selected' : '') + '>visible lock</option></select></div>';
-        h += hint('Idle: no keyboard or mouse on the PC. It also locks when the computer itself locks.');
-        h += hint('On the PC app: Ctrl+Shift+L locks it with the screen still visible behind a see-through overlay; Super+Shift+L (the Windows key) locks it with an opaque lock screen. Only your PIN unlocks it there; from here or your phone you can unlock it straight away. While it is locked, Hey Cru still works as usual: your voice recognition decides what Cru may change.');
-      }
-      el.innerHTML = h;
-      const note = (t, bad) => vsNote('vs-pin-note', t, bad);
-      const setBtn = document.getElementById('vs-pin-set');
-      if (setBtn) setBtn.onclick = async () => {
-        const v = String((document.getElementById('vs-pin-in') || {}).value || '').trim();
-        if (!/^[0-9]{4,8}$/.test(v)) { note('The PIN is 4 to 8 digits', true); return; }
-        const d = await vsPost('/api/voice/kid/pin', { pin: v }).catch(() => null);
-        if (d && d.ok) { vsLoadPin(); vsLoadKid(); } else note((d && d.error) || 'Not saved', true);
-      };
-      const lockWith = async (mode) => { const d = await vsPost('/api/lock/start', { mode: mode, by: 'settings' }).catch(() => null); if (d && d.ok) vsLoadPin(); else note((d && d.error) || 'Not locked', true); };
-      const lv = document.getElementById('vs-lock-vis'); if (lv) lv.onclick = () => lockWith('visible');
-      const lf = document.getElementById('vs-lock-full'); if (lf) lf.onclick = () => lockWith('full');
-      const autoSave = async () => {
-        const d = await vsPost('/api/lock/auto', { on: !!(document.getElementById('vs-auto-on') || {}).checked, minutes: Number((document.getElementById('vs-auto-min') || {}).value) || 10, mode: (document.getElementById('vs-auto-mode') || {}).value || 'full' }).catch(() => null);
-        note(d && d.ok ? (d.auto.on ? 'Auto lock on' : 'Auto lock off') : ((d && d.error) || 'Not saved'), !(d && d.ok));
-      };
-      ['vs-auto-on', 'vs-auto-min', 'vs-auto-mode'].forEach((id) => { const x = document.getElementById(id); if (x) x.onchange = autoSave; });
-      const le = document.getElementById('vs-lock-end'); if (le) le.onclick = async () => { const d = await vsPost('/api/lock/end', {}).catch(() => null); if (d && d.ok) vsLoadPin(); else note((d && d.error) || 'Not unlocked', true); };
-    }
-    async function vsLoadKid() {
-      const box = document.getElementById('vs-kid-box'), el = document.getElementById('vs-kid');
-      if (!box || !el) return;
-      let k = null, s = null, games = null, prog = null, friend = null;
-      try {
-        const res = await apiFetch('/api/voice/kid');
-        k = res.ok ? await res.json() : null;
-      } catch { k = null; }
-      if (!k || !k.ok) { box.style.display = 'none'; return; }
-      box.style.display = '';
-      try { s = await vsGet('/api/voice/settings'); } catch { s = null; }
-      try { games = await vsGet('/api/voice/kid/games'); } catch { games = null; }
-      try { prog = await vsGet('/api/voice/kid/progress?range=' + vsKidRange); } catch { prog = null; }
-      try { friend = await vsGet('/api/voice/kid/friend'); } catch { friend = null; }
-      const st = vwStyles;
-      const hint = (t) => '<p style="' + st.hint + ';margin:4px 0 0;">' + t + '</p>';
-      const sub = (t) => '<h5 style="margin:16px 0 4px;font-size:0.8rem;color:var(--text-primary);">' + t + '</h5>';
-      const selStyle = 'padding:5px 8px;border:1px solid var(--border);border-radius:6px;background:var(--bg-tertiary);color:var(--text-primary);';
-      const opt = (v, label, cur) => '<option value="' + escHtml(String(v)) + '"' + (String(v) === String(cur) ? ' selected' : '') + '>' + escHtml(label) + '</option>';
-      let h = '';
-      h += hint('A locked, full-screen screen where Cru is your child\\'s friend: learning games (letters, sounds, matching, counting, shapes, colours, the world), chats and stories, and only the YouTube channels you approve. It has its own conversation and never sees your work. Only the PIN leaves it. If your child says something worrying (hurt, scared, unsafe), Cru answers kindly, tells them to find a grown-up they trust, and sends you a short note here and on your phone; nothing is recorded.');
-      if (k.on) h += '<p style="margin:10px 0 0;font-size:0.82rem;color:var(--yellow);">Kid mode is on' + (k.since ? ' since ' + escHtml(new Date(k.since).toLocaleTimeString()) : '') + '. On the kid screen it ends only with the PIN; from here you can end it, pause it or add time (the Kid mode card at the top).</p>';
-      h += '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px;"><button type="button" class="svc-btn" id="vs-kid-start"' + (k.on || !k.pinSet ? ' disabled' : '') + '>Start kid mode</button><span id="vs-kid-note" style="font-size:0.78rem;"></span></div>';
-      h += hint(k.pinSet ? 'Kid mode ends only with your PIN (set above, under Your PIN and the PC lock). Keep it from your child. Cru can also start kid mode when you ask it (typed, or in your recognised voice).' : 'Set your PIN first (above, under Your PIN and the PC lock): it is the only way out of kid mode.');
-      if (s && s.ok) {
-        h += sub('How kid Cru talks');
-        h += '<div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;font-size:0.8rem;">'
-          + '<label>Chattiness <select id="vs-kid-chat" style="' + selStyle + '">' + opt('quiet', 'Quiet', s.kidChattiness) + opt('normal', 'Normal', s.kidChattiness) + opt('chatty', 'Chatty', s.kidChattiness) + '</select></label>'
-          + '<label>Voice <select id="vs-kid-voice" style="' + selStyle + '">' + opt('flux-gemma-en', 'Gemma (lively)', s.kidVoice) + opt('flux-heather-en', 'Heather', s.kidVoice) + opt('flux-brooke-en', 'Brooke', s.kidVoice) + opt('flux-meghan-en', 'Meghan', s.kidVoice) + opt('flux-cole-en', 'Cole', s.kidVoice) + opt('', 'Same as Cru', s.kidVoice) + '</select></label>'
-          + '<label>Wait before answering <select id="vs-kid-pause" style="' + selStyle + '">' + [2500, 3200, 4000, 5000].map((n) => opt(n, (n / 1000) + ' s', s.kidPauseMs)).join('') + '</select></label>'
-          + '<label><input type="checkbox" id="vs-kid-reflex"' + (s.kidReflex !== false ? ' checked' : '') + '> Instant cheers in games</label></div>';
-        h += hint('Small children pause longer, so kid Cru waits longer before answering. Instant cheers are quick lines said the moment your child gets something right or tries again.');
-        const g = s.kidGames || {};
-        h += sub('Improve games overnight');
-        h += '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;font-size:0.8rem;"><label><input type="checkbox" id="vs-kid-ws"' + (g.improve !== false ? ' checked' : '') + '> On a night after kid mode was used</label>'
-          + '<label>from <input id="vs-kid-from" type="time" value="' + escHtml(g.from || '01:00') + '" style="' + selStyle + '"></label><label>to <input id="vs-kid-to" type="time" value="' + escHtml(g.to || '05:00') + '" style="' + selStyle + '"></label></div>';
-        h += hint('Your own Claude Code improves a game or two and makes one new learning game, from what your child played. Every change is safety-checked before it goes live; a failed one stays off.');
-      }
-      // Progress over time
-      h += sub('Progress');
-      h += '<div style="display:flex;gap:6px;margin-bottom:6px;">' + ['week', 'month', 'all'].map((r) => '<button type="button" class="svc-btn' + (r === vsKidRange ? ' active' : '') + '" data-kid-range="' + r + '"' + (r === vsKidRange ? ' style="border-color:var(--accent);color:var(--text-primary);"' : '') + '>' + (r === 'all' ? 'All' : r === 'week' ? 'Week' : 'Month') + '</button>').join('') + '</div>';
-      if (prog && prog.ok) {
-        const played = (prog.areas || []).filter((a) => a.level || a.series.length);
-        if (prog.notes && prog.notes.length) h += prog.notes.map((n) => '<p style="margin:2px 0;font-size:0.8rem;color:var(--text-secondary);">' + escHtml(n) + '</p>').join('');
-        const trendWord = { up: ['rising', 'var(--green)'], down: ['dipping', 'var(--yellow)'], steady: ['steady', 'var(--text-muted)'], none: ['', 'var(--text-muted)'] };
-        h += played.map((a) => {
-          const t = trendWord[a.trend] || trendWord.none;
-          return '<div style="border:1px solid var(--border);border-radius:8px;padding:8px 10px;margin-top:6px;">'
-            + '<div style="display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;"><div><div style="font-size:0.84rem;font-weight:600;color:var(--text-primary);">' + escHtml(a.label) + '</div><div style="font-size:0.72rem;color:var(--text-muted);">' + escHtml(a.about) + '</div></div>'
-            + '<div style="display:flex;gap:10px;align-items:center;"><span style="font-size:0.78rem;">Level ' + escHtml(String(a.level || '-')) + ' of 5</span>' + (t[0] ? '<span style="font-size:0.75rem;color:' + t[1] + ';">' + t[0] + '</span>' : '') + vsSpark(a.series, 140, 32) + '</div></div>'
-            + (a.mastered.length ? '<div style="font-size:0.76rem;margin-top:4px;"><span style="color:var(--green);">Mastered:</span> ' + escHtml(a.mastered.join('; ')) + '</div>' : '')
-            + (a.learning.length ? '<div style="font-size:0.76rem;margin-top:2px;"><span style="color:var(--accent);">Learning now:</span> ' + escHtml(a.learning.join('; ')) + '</div>' : '')
-            + '</div>';
-        }).join('') || hint('Nothing measured yet: levels come from the games your child plays.');
-        const pt = prog.playTime || [];
-        if (pt.length) {
-          const max = Math.max(1, ...pt.map((p) => p.minutes));
-          const total = Math.round(pt.reduce((x, p) => x + p.minutes, 0));
-          h += '<div style="margin-top:8px;font-size:0.76rem;color:var(--text-secondary);">Play time: ' + total + ' minutes in this period</div><div style="display:flex;gap:3px;align-items:flex-end;height:48px;margin-top:4px;">'
-            + pt.slice(-31).map((p) => '<div title="' + escHtml(p.date + ': ' + p.minutes + ' min') + '" style="flex:1;min-width:4px;max-width:18px;height:' + Math.max(2, Math.round((p.minutes / max) * 46)) + 'px;background:var(--accent);border-radius:2px 2px 0 0;opacity:.8;"></div>').join('') + '</div>';
-        }
-        h += '<div style="margin-top:8px;"><button type="button" class="svc-btn danger" id="vs-kid-reset"' + (k.on ? ' disabled' : '') + '>Reset progress</button></div>';
-      }
-      // Games
-      if (games && games.ok) {
-        h += sub('Games');
-        h += (games.games || []).map((g) => '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:5px 0;border-bottom:1px solid var(--border);font-size:0.8rem;">'
-          + '<span style="flex:1;min-width:140px;color:var(--text-primary);">' + escHtml(g.title) + (g.isNew ? ' <span style="font-size:0.68rem;padding:1px 6px;border-radius:999px;background:var(--accent);color:#fff;">new</span>' : '') + (g.changedByWorkshop ? ' <span style="font-size:0.68rem;color:var(--text-muted);">updated v' + escHtml(String(g.version)) + '</span>' : '') + '<br><span style="font-size:0.72rem;color:var(--text-muted);">' + escHtml((g.skills || []).join(', ')) + (g.ageRange ? ' · ages ' + escHtml(g.ageRange) : '') + (g.createdBy === 'workshop' ? ' · made overnight' : '') + '</span></span>'
-          + '<button type="button" class="sched-power' + (g.enabled !== false ? ' on' : '') + '" data-kid-game="' + (g.enabled !== false ? 'disable' : 'enable') + '" data-id="' + escHtml(g.id) + '" title="' + (g.enabled !== false ? 'On: click to switch off' : 'Off: click to switch on') + '"' + (k.on ? ' disabled' : '') + '></button>'
-          + (g.hasPrev ? '<button type="button" class="svc-btn" data-kid-game="rollback" data-id="' + escHtml(g.id) + '"' + (k.on ? ' disabled' : '') + '>Roll back</button>' : '') + '</div>').join('');
-        const run = games.workshop && games.workshop.runs && games.workshop.runs[0];
-        if (run) h += hint('Last overnight run ' + escHtml(new Date(run.at).toLocaleString()) + ': ' + (run.created || []).length + ' new, ' + (run.updated || []).length + ' improved, ' + (run.failed || []).length + ' refused by the checks.' + (run.summary ? ' ' + escHtml(run.summary.slice(0, 300)) : ''));
-      }
-      // Kid Cru's notes about the child, and the parent's instructions
-      h += sub('What kid Cru remembers');
-      h += '<pre style="white-space:pre-wrap;font-size:0.76rem;background:var(--bg-tertiary);border-radius:6px;padding:8px;margin:0;max-height:160px;overflow:auto;">' + escHtml((friend && friend.text) || 'Nothing yet.') + '</pre>';
-      h += '<div style="margin-top:6px;"><button type="button" class="svc-btn danger" id="vs-kid-forget"' + (k.on ? ' disabled' : '') + '>Clear it</button></div>';
-      h += hint('First name and likes only; kid Cru never keeps addresses, schools or other private details.');
-      h += sub('How your child calls you');
-      h += '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><input id="vs-kid-parent" type="text" maxlength="60" value="' + escHtml(k.parentName || '') + '" placeholder="e.g. Daddy, Mummy, Baba" style="' + selStyle + 'width:200px;"' + (k.on ? ' disabled' : '') + '><button type="button" class="svc-btn" id="vs-kid-parent-save"' + (k.on ? ' disabled' : '') + '>Save</button></div>';
-      h += hint('Kid Cru uses it when it asks you something ("Let me ask Daddy!"). Empty: "your grown-up".');
-      h += sub('Your instructions for kid Cru');
-      h += '<pre style="white-space:pre-wrap;font-size:0.76rem;background:var(--bg-tertiary);border-radius:6px;padding:8px;margin:0;max-height:200px;overflow:auto;">' + escHtml(k.instructions || '') + '</pre>';
-      h += hint('Tell Cru what to change outside kid mode ("the kid\\'s name is Sara", "add Blippi to the approved channels", "no videos after 7 pm"), or edit kid-mode.md in the notebook. Kid mode can only read it.');
-      el.innerHTML = h;
-
-      const note = (t, bad) => vsNote('vs-kid-note', t, bad);
-      const save = async (body, msg) => { const d = await vsPost('/api/voice/settings', body).catch(() => null); note(d && d.ok ? msg : ((d && d.error) || 'Not saved'), !(d && d.ok)); };
-      const on = (id, fn) => { const x = document.getElementById(id); if (x) x.onchange = () => fn(x); };
-      const startBtn = document.getElementById('vs-kid-start');
-      if (startBtn) startBtn.onclick = async () => {
-        const d = await vsPost('/api/voice/kid/start', { by: 'settings' }).catch(() => null);
-        if (d && d.ok) { markKidDevice(true); applyKidMode(d); } else note((d && d.error) || 'Not started', true);
-      };
-      on('vs-kid-chat', (x) => save({ kidChattiness: x.value }, 'Saved'));
-      on('vs-kid-voice', (x) => save({ kidVoice: x.value }, 'Saved'));
-      on('vs-kid-pause', (x) => save({ kidPauseMs: Number(x.value) }, 'Saved'));
-      on('vs-kid-reflex', (x) => save({ kidReflex: !!x.checked }, x.checked ? 'Instant cheers on' : 'Instant cheers off'));
-      const wsSave = () => save({ kidGames: { improve: !!(document.getElementById('vs-kid-ws') || {}).checked, from: (document.getElementById('vs-kid-from') || {}).value || '01:00', to: (document.getElementById('vs-kid-to') || {}).value || '05:00' } }, 'Saved');
-      on('vs-kid-ws', wsSave); on('vs-kid-from', wsSave); on('vs-kid-to', wsSave);
-      el.querySelectorAll('[data-kid-range]').forEach((b) => { b.onclick = () => { vsKidRange = b.getAttribute('data-kid-range'); vsLoadKid(); }; });
-      const pSave = document.getElementById('vs-kid-parent-save');
-      if (pSave) pSave.onclick = async () => { const d = await vsPost('/api/voice/kid/parent-name', { name: (document.getElementById('vs-kid-parent') || {}).value || '' }).catch(() => null); if (d && d.ok) vsLoadKid(); else note((d && d.error) || 'Not saved', true); };
-      const reset = document.getElementById('vs-kid-reset');
-      if (reset) reset.onclick = async () => { if (!confirm('Forget every level and the progress history?')) return; await vsPost('/api/voice/kid/progress/reset', {}).catch(() => null); vsLoadKid(); };
-      const forget = document.getElementById('vs-kid-forget');
-      if (forget) forget.onclick = async () => { if (!confirm('Clear what kid Cru remembers about your child?')) return; await apiFetch('/api/voice/kid/friend', { method: 'DELETE' }).catch(() => null); vsLoadKid(); };
-      el.querySelectorAll('[data-kid-game]').forEach((b) => {
-        b.onclick = async () => {
-          b.disabled = true;
-          const d = await vsPost('/api/voice/kid/games', { id: b.getAttribute('data-id'), action: b.getAttribute('data-kid-game') }).catch(() => null);
-          if (d && d.ok) vsLoadKid(); else { b.disabled = false; note((d && d.error) || 'Not changed', true); }
-        };
-      });
-      // Seen: new games stop being marked new.
-      if (games && games.ok && (games.games || []).some((g) => g.isNew) && !k.on) vsPost('/api/voice/kid/games', { action: 'seen', id: '' }).catch(() => {});
-    }
-    // Kid mode from the server (at load and on 'voice-kid'): the kid screen opens over everything, or goes.
     // The kid screen comes up on the device kid mode runs on: the PC app, or
     // the browser that started it. Every other signed-in device gets the
     // parent's card instead: what is on, time used, Pause, Add time, End.
@@ -5368,37 +1952,11 @@ ${FILES_CSS}
       try { return localStorage.getItem(KID_DEVICE_KEY) === '1'; } catch { return false; }
     }
     function markKidDevice(on) { try { if (on) localStorage.setItem(KID_DEVICE_KEY, '1'); else localStorage.removeItem(KID_DEVICE_KEY); } catch { /* private mode */ } }
-    let kidCardTimer = null;
-    function kidCard(st) {
-      let card = document.getElementById('kid-card');
-      if (!st || !st.on || isKidDevice()) { if (card) card.remove(); clearInterval(kidCardTimer); return; }
-      if (!card) {
-        card = document.createElement('div');
-        card.id = 'kid-card';
-        card.style.cssText = 'position:fixed;top:56px;left:50%;transform:translateX(-50%);z-index:8500;background:var(--bg-secondary);border:1px solid var(--border);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.4);padding:10px 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:0.82rem;max-width:calc(100vw - 24px);';
-        document.body.appendChild(card);
-      }
-      const draw = () => {
-        const mins = st.since ? Math.round((Date.now() - st.since) / 60000) : 0;
-        card.innerHTML = '<span style="color:var(--text-primary);font-weight:600;">Kid mode is on</span>'
-          + '<span style="color:var(--text-muted);">' + mins + ' min' + (st.extraMinutes ? ', +' + st.extraMinutes + ' added' : '') + (st.playing ? ' · ' + escHtml(st.playing) : '') + (st.paused ? ' · paused' : '') + '</span>'
-          + '<button type="button" class="svc-btn" data-kid-card="pause">' + (st.paused ? 'Resume' : 'Pause') + '</button>'
-          + '<button type="button" class="svc-btn" data-kid-card="time">Add 15 min</button>'
-          + '<button type="button" class="svc-btn danger" data-kid-card="end">End kid mode</button>';
-        card.querySelectorAll('[data-kid-card]').forEach((b) => {
-          b.onclick = async () => {
-            const a = b.getAttribute('data-kid-card');
-            if (a === 'end' && !confirm('End kid mode on the kid screen now?')) return;
-            const d = a === 'pause' ? await vsPost('/api/voice/kid/pause', { paused: !st.paused }).catch(() => null)
-              : a === 'time' ? await vsPost('/api/voice/kid/time', { minutes: 15 }).catch(() => null)
-                : await vsPost('/api/voice/kid/end', {}).catch(() => null);
-            if (!(d && d.ok)) toast((d && d.error) || 'That did not work', 'error');
-          };
-        });
-      };
-      draw();
-      clearInterval(kidCardTimer);
-      kidCardTimer = setInterval(draw, 30000);
+    // The card and Cru's note are drawn by app/vendor/crundi-kid.js.
+    let kidFrames = null;
+    function kidParent() {
+      if (!kidFrames && window.CrundiKid) kidFrames = window.CrundiKid.frames({ post: vsPost, openAsk: () => shlApprOpen() });
+      return kidFrames;
     }
     function applyKidMode(st) {
       if (userRole === 'collaborator' || !window.CrundiVoice || !window.CrundiVoice.kidMode) return;
@@ -5406,8 +1964,9 @@ ${FILES_CSS}
       if (!st.on) markKidDevice(false);
       if (isKidDevice() || !st.on) window.CrundiVoice.kidMode(st, voiceOpts());
       if (window.CrundiVoice.kidPaused) window.CrundiVoice.kidPaused(!!st.paused);
-      kidCard(st);
-      if (document.getElementById('vs-kid')) vsLoadKid();
+      const f = kidParent();
+      if (f) f.put(st.on && !isKidDevice() ? st : null);
+      settingsEvent('voice-kid', st);
     }
     function checkKidMode() {
       if (userRole === 'collaborator') return;
@@ -5418,53 +1977,26 @@ ${FILES_CSS}
     // "visible": the app stays in view behind a see-through overlay; "full": an
     // opaque lock screen. Hey Cru still works as always (Cru's screen sits above
     // it; the owner's voice check decides what it may change).
-    let pcLockState = null;
-    let pcLockTimer = null;
-    function pcLockOn() { return !!pcLockState; }
+    // The screen itself is app/vendor/crundi-kid.js's.
+    let pcLock = null;
+    function pcLockOn() { return !!pcLock && pcLock.isOn(); }
     function applyPcLock(st) {
-      if (!window.api || !window.api.kidLock || userRole === 'collaborator') return;
+      if (!window.api || !window.api.kidLock || !window.CrundiKid || userRole === 'collaborator') return;
       st = st || {};
       if (st.auto && window.api.setAutoLock) window.api.setAutoLock(st.auto);
-      const was = !!pcLockState;
-      pcLockState = st.on ? st : null;
-      let el = document.getElementById('pc-lock');
-      if (!st.on) {
-        clearInterval(pcLockTimer);
-        if (el) el.remove();
-        if (was && !kidDeviceLocked()) window.api.kidLock(false);
-        return;
-      }
-      if (!document.getElementById('pc-lock-css')) { const cs = document.createElement('style'); cs.id = 'pc-lock-css'; cs.textContent = '#pc-lock{position:fixed;inset:0;z-index:8990;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:7vh 0 5vh;color:#fff;font-family:system-ui,sans-serif;user-select:none}#pc-lock.full{background:radial-gradient(1200px 700px at 30% 20%,#3b3f8f 0,transparent 60%),radial-gradient(900px 600px at 80% 90%,#0e7490 0,transparent 60%),#0b1022}#pc-lock.vis{background:rgba(8,10,24,.38);justify-content:flex-end;padding-bottom:5vh}#pc-lock.vis .pcl-mid,#pc-lock.vis .pcl-keys{display:none}#pc-lock.vis{box-shadow:inset 0 0 0 4px rgba(165,180,252,.55)}#pc-lock.vis .pcl-box{flex-direction:row;padding:10px 14px;gap:10px}#pc-lock.vis .pcl-in{width:160px;font-size:18px;padding:8px 10px}#pc-lock.vis .pcl-hint{display:none}.pcl-top{position:absolute;top:18px;left:0;right:0;display:flex;justify-content:center}.pcl-badge{display:inline-flex;align-items:center;gap:8px;padding:8px 16px;border-radius:999px;background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.25);font-weight:600;font-size:14px}.pcl-badge svg{width:16px;height:16px}.pcl-mid{text-align:center;margin-top:3vh}.pcl-time{font-size:clamp(48px,min(11vw,14vh),140px);line-height:1.05;font-weight:300;letter-spacing:-2px;text-shadow:0 4px 30px rgba(0,0,0,.35)}.pcl-date{font-size:clamp(18px,2.2vw,28px);opacity:.9}.pcl-box{display:flex;flex-direction:column;align-items:center;gap:clamp(6px,1.4vh,12px);padding:clamp(12px,2.4vh,20px) 22px;border-radius:18px;background:rgba(15,18,40,.72);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.14);box-shadow:0 20px 60px rgba(0,0,0,.4)}.pcl-in{width:220px;text-align:center;font-size:24px;letter-spacing:8px;padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.3);background:rgba(255,255,255,.08);color:#fff;outline:none}.pcl-in:focus{border-color:#a5b4fc}.pcl-keys{display:grid;grid-template-columns:repeat(3,64px);gap:10px}.pcl-keys button{height:clamp(38px,6.5vh,52px);border-radius:12px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.08);color:#fff;font-size:20px;cursor:pointer;display:flex;align-items:center;justify-content:center}.pcl-keys button:hover{background:rgba(255,255,255,.16)}.pcl-keys svg{width:20px;height:20px}.pcl-err{min-height:18px;font-size:13px;color:#fca5a5}.pcl-hint{font-size:12px;opacity:.7}#pc-lock.shake .pcl-box{animation:pclsh .4s}@keyframes pclsh{20%,60%{transform:translateX(-8px)}40%,80%{transform:translateX(8px)}}'; document.head.appendChild(cs); }
-      if (!el) {
-        el = document.createElement('div'); el.id = 'pc-lock';
-        el.innerHTML = '<div class="pcl-top"><span class="pcl-badge">' + ic('lock') + ' Locked</span></div>'
-          + '<div class="pcl-mid"><div class="pcl-time"></div><div class="pcl-date"></div></div>'
-          + '<div class="pcl-box"><div class="pcl-dots"></div><input class="pcl-in" type="password" inputmode="numeric" maxlength="8" autocomplete="off" aria-label="PIN" placeholder="PIN">'
-          + '<div class="pcl-keys">' + ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'del', '0', 'ok'].map(function (k) { return '<button type="button" data-k="' + k + '">' + (k === 'del' ? ic('chevron-left') : k === 'ok' ? ic('check') : k) + '</button>'; }).join('') + '</div>'
-          + '<div class="pcl-err"></div><div class="pcl-hint">Say Hey Cru to talk to Cru</div></div>';
-        document.body.appendChild(el);
-        const inp = el.querySelector('.pcl-in'), err = el.querySelector('.pcl-err');
-        const tryPin = async () => {
-          const v = inp.value.trim(); if (!v) return;
-          const d = await vsPost('/api/lock/unlock', { pin: v }).catch(() => null);
-          inp.value = '';
-          if (d && d.ok) { applyPcLock(d); return; }
-          err.textContent = (d && d.error) || 'That did not work'; el.classList.add('shake'); setTimeout(() => el.classList.remove('shake'), 450);
-        };
-        el.querySelectorAll('.pcl-keys button').forEach((b) => { b.onclick = (e) => { e.stopPropagation(); const k = b.getAttribute('data-k'); if (k === 'del') inp.value = inp.value.slice(0, -1); else if (k === 'ok') tryPin(); else if (inp.value.length < 8) inp.value += k; err.textContent = ''; inp.focus(); }; });
-        inp.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); tryPin(); } else err.textContent = ''; });
-        el.addEventListener('mousedown', (e) => { if (!e.target.closest('.pcl-box')) { e.preventDefault(); } setTimeout(() => { try { inp.focus(); } catch { /* gone */ } }, 0); });
-      }
-      el.className = st.mode === 'visible' ? 'vis' : 'full';
-      const tick = () => { const n = new Date(); el.querySelector('.pcl-time').textContent = n.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); el.querySelector('.pcl-date').textContent = n.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' }); };
-      tick(); clearInterval(pcLockTimer); pcLockTimer = setInterval(tick, 10000);
-      window.api.kidLock(true);
-      setTimeout(() => { try { el.querySelector('.pcl-in').focus(); } catch { /* gone */ } }, 50);
+      const was = pcLockOn();
+      if (!pcLock) pcLock = window.CrundiKid.lock({ post: vsPost, onOpen: applyPcLock });
+      pcLock.put(st);
+      // Cru stays usable: it floats above the lock while it is up (cruFormNow, .shl-locked in shell.css).
+      document.body.classList.toggle('shl-locked', pcLockOn());
+      cruRefit();
+      if (st.on) window.api.kidLock(true);
+      else if (was && !kidDeviceLocked()) window.api.kidLock(false);
     }
     function kidDeviceLocked() { try { return !!(window.CrundiVoice && window.CrundiVoice.isKid); } catch { return false; } }
     // Every key and click outside the lock screen and Cru's screen goes nowhere while it is locked.
     ['keydown', 'keyup', 'keypress'].forEach((t) => document.addEventListener(t, (e) => {
-      if (!pcLockState) return;
+      if (!pcLockOn()) return;
       const ok = e.target && e.target.closest && (e.target.closest('#pc-lock') || e.target.closest('.cv-ov'));
       if (!ok) { e.stopPropagation(); e.preventDefault(); }
     }, true));
@@ -5476,239 +2008,10 @@ ${FILES_CSS}
     }, 0);
     // The PC app's shortcuts (Ctrl+Shift+L visible, Super+Shift+L full) and its tray items.
     if (window.api && window.api.onPcLock) window.api.onPcLock((mode, by) => {
-      if (pcLockState) return;
-      vsPost('/api/lock/start', { mode: mode === 'visible' ? 'visible' : 'full', by: by === 'auto' ? 'auto' : 'shortcut' }).then((d) => { if (d && d.ok) applyPcLock(d); else toast((d && d.error) || 'The PC lock needs your PIN: set it in Settings, Voice assistant', 'error'); }).catch(() => {});
+      if (pcLockOn()) return;
+      vsPost('/api/lock/start', { mode: mode === 'visible' ? 'visible' : 'full', by: by === 'auto' ? 'auto' : 'shortcut' }).then((d) => { if (d && d.ok) applyPcLock(d); else toast((d && d.error) || 'The PC lock needs your PIN: set it in Settings, PIN and PC lock', 'error'); }).catch(() => {});
     });
-    if (window.api && window.api.onKidStart) window.api.onKidStart(() => { vsPost('/api/voice/kid/start', { by: 'tray' }).then((d) => { if (d && d.ok) { markKidDevice(true); applyKidMode(d); } else toast((d && d.error) || 'Kid mode needs a PIN: set one in Settings, Voice assistant, Kid mode'); }).catch(() => {}); });
-    async function vsLoadWakeups(r) {
-      const el = document.getElementById('vs-wake'), box = document.getElementById('vs-wake-box');
-      if (!el || !box) return;
-      if (!r) { try { r = await vsGet('/api/voice/wakeups'); } catch { r = null; } }
-      if (!r || !r.ok) { box.style.display = 'none'; return; }
-      box.style.display = '';
-      const when = (ms) => ms ? new Date(ms).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'never';
-      const item = (x) => '<div class="sched-item' + (x.enabled ? '' : ' off') + '" style="display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-bottom:1px solid var(--border);">'
-        + '<button type="button" class="sched-power' + (x.enabled ? ' on' : '') + '" data-vs-wake="' + (x.enabled ? 'disable' : 'enable') + '" data-id="' + escHtml(x.id) + '" title="' + (x.enabled ? 'On: click to switch off' : 'Off: click to switch on') + '"></button>'
-        + '<div style="flex:1;min-width:0;"><div style="font-size:0.82rem;color:var(--text-primary);">' + escHtml(x.name) + '</div>'
-        + '<div style="' + vwStyles.hint + '">' + escHtml(x.summary || '') + '</div>'
-        + '<div style="' + vwStyles.hint + '">' + escHtml(x.purpose || '') + '</div>'
-        + '<div style="' + vwStyles.hint + '">Last woke Cru: ' + escHtml(when(x.lastFiredAt)) + (x.fires ? ' (' + x.fires + ' in all)' : '') + ' · made by ' + (x.createdBy === 'owner' ? 'you' : 'Cru') + '</div></div>'
-        + (x.builtin ? '' : '<button type="button" class="svc-btn danger" data-vs-wake="delete" data-id="' + escHtml(x.id) + '" title="Delete">' + ic('trash') + '</button>') + '</div>';
-      const group = (title, list, none) => '<div style="' + vwStyles.label + ';margin-top:10px;">' + title + '</div>' + (list.length ? list.map(item).join('') : '<p style="' + vwStyles.hint + ';margin:4px 0 0;">' + none + '</p>');
-      const lim = r.limits || {};
-      el.innerHTML = group('Tickers', r.tickers || [], 'No tickers yet. Try: Cru, wake me with a briefing at half seven on weekdays.')
-        + group('Triggers', r.triggers || [], 'No triggers yet. Try: Cru, tell me if the CPU stays above 90 percent.')
-        + '<p style="' + vwStyles.hint + ';margin:8px 0 0;">At most ' + (lim.perHour || 12) + ' wake-ups an hour (' + (lim.firedLastHour || 0) + ' in the last hour), and none once the monthly limit is reached.</p><div id="vs-wake-note" style="font-size:0.75rem;"></div>';
-      el.onclick = async (e) => {
-        const b = e.target.closest('[data-vs-wake]');
-        if (!b) return;
-        const action = b.getAttribute('data-vs-wake');
-        if (action === 'delete' && !confirm('Delete this? Cru can make it again if you ask.')) return;
-        b.disabled = true;
-        const d = await vsPost('/api/voice/wakeups', { id: b.getAttribute('data-id'), action }).catch(() => null);
-        if (d && d.ok) vsLoadWakeups(d); else { b.disabled = false; vsNote('vs-wake-note', (d && d.error) || 'Not changed', true); }
-      };
-    }
-    async function vsSearchMemory() {
-      const q = String((document.getElementById('vs-mem-q') || {}).value || '').trim(), out = document.getElementById('vs-mem-hits');
-      if (!out) return;
-      if (!q) { out.innerHTML = ''; return; }
-      let r;
-      try { r = await vsGet('/api/voice/memory/search?q=' + encodeURIComponent(q)); } catch { r = null; }
-      out.innerHTML = (r && r.results || []).map((h) => '<div style="' + vwStyles.hint + ';margin-top:6px;"><b>' + escHtml(h.kind) + '</b> ' + escHtml(String(h.at || '').slice(0, 16).replace('T', ' ')) + '<br>' + escHtml(String(h.text || '').slice(0, 400)) + '</div>').join('') || '<p style="' + vwStyles.hint + '">Nothing found.</p>';
-    }
-    async function showVoiceStats() {
-      const el = document.getElementById('vs-stats');
-      if (!el) return;
-      let r;
-      try { r = await (await apiFetch('/api/voice/brain-stats')).json(); } catch { return; }
-      if (!r || !r.ok || !r.stats || !r.stats.length) { el.innerHTML = '<p style="' + vwStyles.hint + ';margin:0;">The two brains are compared here once Cru has answered with them.</p>'; return; }
-      const sec = (ms) => (ms / 1000).toFixed(1) + ' s';
-      const td = 'padding:4px 6px;border-bottom:1px solid var(--border);white-space:nowrap;';
-      const name = (id) => ((voiceModels.find((m) => m.id === id) || {}).label || String(id || '')).replace(/^Claude /, '');
-      el.innerHTML = '<div style="overflow-x:auto;"><table style="border-collapse:collapse;font-size:0.78rem;"><tr><th style="' + td + 'text-align:left;">Brain</th><th style="' + td + '">Turns</th><th style="' + td + '">Time</th><th style="' + td + '">Per turn</th></tr>'
-        + r.stats.map((g) => '<tr><td style="' + td + '">' + (g.brain === 'claude-code' ? 'Claude Code' : 'API') + '<br><span style="color:var(--text-muted);font-size:0.7rem;">' + escHtml(name(g.model)) + '</span></td><td style="' + td + 'text-align:right;">' + g.turns + (g.failed ? '<br><span style="color:var(--text-muted);font-size:0.7rem;">' + g.failed + ' failed</span>' : '') + '</td><td style="' + td + 'text-align:right;">' + sec(g.medianMs) + '<br><span style="color:var(--text-muted);font-size:0.7rem;">up to ' + sec(g.p90Ms) + '</span></td><td style="' + td + 'text-align:right;">$' + g.costPerTurnUsd.toFixed(4) + '<br><span style="color:var(--text-muted);font-size:0.7rem;">' + Math.round(g.cacheReadShare * 100) + '% cached</span></td></tr>').join('')
-        + '</table></div><p style="' + vwStyles.hint + ';margin:4px 0 0;">Time: the median turn, and up to the slowest tenth. Claude Code costs are list prices, for comparison: your subscription pays them, within its usage limits.</p>';
-    }
-    function vwApply(s) {
-      if (s && typeof s === 'object') vwLast = s;
-      s = vwLast || {};
-      const box = document.getElementById('voice-wake-on'), st = document.getElementById('voice-wake-status');
-      const hint = document.getElementById('voice-wake-hint');
-      if (box) { box.checked = !!s.enabled; box.disabled = !s.trained || vwt.active; }
-      if (hint) hint.style.display = s.trained ? 'none' : '';
-      if (st) st.textContent = vwt.active ? '' : (s.enabled ? (s.label || '') : (s.error || ''));
-      renderVoiceTrain();
-    }
-
-    // Training "Hey Cru": five recordings of the owner, made here (16 kHz
-    // mono, as the client’s listener hears it), each checked by the client,
-    // then trained there (app/voice-wake/enroll.js). The client lets go of
-    // the microphone while this runs and takes it back after.
-    const VW_N = 5, VW_RATE = 16000;
-    const VW_MAX = VW_RATE * 3, VW_TAIL = VW_RATE * 0.6;
-    const vwt = { active: false, recs: [], todo: [], pos: 0, rec: null, mic: null, msg: '', bad: false, busy: false, watch: null };
-    function renderVoiceTrain() {
-      const el = document.getElementById('voice-wake-train');
-      if (!el) return;
-      const s = vwLast || {}, S = vwStyles;
-      const say = (t, bad) => t ? '<p style="' + S.hint + 'font-size:0.78rem;margin-top:8px;' + (bad ? 'color:var(--red);' : '') + '">' + escHtml(t) + '</p>' : '';
-      let h = '';
-      if (!vwt.active) {
-        if (s.trained) {
-          const when = s.trainedAt ? new Date(s.trainedAt) : null;
-          h += '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px;">'
-            + '<span style="font-size:0.78rem;color:var(--text-secondary);display:inline-flex;gap:6px;align-items:center;">' + ic('check') + 'Trained'
-            + (when && !isNaN(when.getTime()) ? ' on ' + escHtml(when.toLocaleDateString()) : '') + '</span>'
-            // The owner's voice check on each Hey Cru (a client that reports it): on, or a profile from before it.
-            + (s.voiceCheck === 'on' ? '<span style="font-size:0.78rem;color:var(--text-secondary);">Only your voice wakes Cru</span>' : '')
-            + '<button data-action="voice-wake-train" style="' + S.subtle + '">Train again</button>'
-            + '<button data-action="voice-wake-forget" style="' + S.subtle + '">Forget</button></div>';
-        } else {
-          h += '<div style="margin-top:8px;"><button data-action="voice-wake-train" style="' + S.btn + '">Train Hey Cru</button></div>';
-        }
-        if (s.trained && s.voiceCheck === 'off' && !vwt.msg) h += say('Train again so that only your voice wakes Cru: the voice check is not set up for this training.', false);
-        el.innerHTML = h + say(vwt.msg, vwt.bad);
-        return;
-      }
-      if (vwt.busy) {
-        el.innerHTML = '<p style="' + S.label + 'margin-top:10px;">Setting up…</p>'
-          + say(s.installing ? 'Downloading the wake word model first, then a few seconds more.' : 'This takes a few seconds.', false);
-        return;
-      }
-      const i = vwt.todo[vwt.pos];
-      h += '<p style="' + S.label + 'margin-top:10px;font-size:0.9rem;color:var(--text-primary);">Say “Hey Cru” — ' + (i + 1) + ' of ' + VW_N + '</p>'
-        + '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">'
-        + '<button data-action="voice-wake-rec" style="' + S.btn + '">' + (vwt.rec ? ic('stop') + ' Stop' : 'Record') + '</button>'
-        + '<div style="width:160px;height:6px;border-radius:3px;background:var(--bg-tertiary);overflow:hidden;">'
-        + '<div id="voice-wake-meter" style="height:100%;width:0%;background:var(--accent);transition:width 60ms linear;"></div></div>'
-        + '<button data-action="voice-wake-cancel" style="' + S.subtle + '">Cancel</button></div>';
-      el.innerHTML = h + say(vwt.rec ? 'Listening…' : vwt.msg, !vwt.rec && vwt.bad);
-    }
-    async function vwStart() {
-      if (!vwCan() || vwt.active) return;
-      Object.assign(vwt, { active: true, recs: new Array(VW_N).fill(null), todo: [0, 1, 2, 3, 4], pos: 0, rec: null, busy: false, bad: false,
-        msg: 'Click Record, then say “Hey Cru” the way you normally would.' });
-      vwApply();
-      try { const s = await window.api.voiceWake.trainBegin(); if (s) vwLast = s; } catch { /* it will say so on Record */ }
-      // Closing Settings ends it, so the client listens again.
-      if (vwt.watch) clearInterval(vwt.watch);
-      vwt.watch = setInterval(() => { if (!document.getElementById('voice-wake-train')) vwStop(); }, 1000);
-      vwApply();
-    }
-    async function vwOpenMic() {
-      if (vwt.mic) return vwt.mic;
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false,
-      });
-      let ctx = null;
-      try {
-        ctx = new AudioContext({ sampleRate: VW_RATE });
-        if (ctx.sampleRate !== VW_RATE) throw new Error('This device cannot record at 16 kHz');
-        const src = ctx.createMediaStreamSource(stream);
-        const proc = ctx.createScriptProcessor(1024, 1, 1);
-        const mute = ctx.createGain(); mute.gain.value = 0;
-        src.connect(proc); proc.connect(mute); mute.connect(ctx.destination);
-        proc.onaudioprocess = (e) => { if (vwt.rec) vwFeed(e.inputBuffer.getChannelData(0)); };
-        if (ctx.state === 'suspended') await ctx.resume();
-        vwt.mic = { stream, ctx, proc };
-        return vwt.mic;
-      } catch (err) {
-        stream.getTracks().forEach((t) => t.stop());
-        if (ctx) { try { ctx.close(); } catch { /* gone */ } }
-        throw err;
-      }
-    }
-    function vwCloseMic() {
-      const m = vwt.mic; vwt.mic = null;
-      if (!m) return;
-      try { m.proc.onaudioprocess = null; } catch { /* gone */ }
-      try { m.stream.getTracks().forEach((t) => t.stop()); } catch { /* gone */ }
-      try { m.ctx.close(); } catch { /* gone */ }
-    }
-    async function vwRecord() {
-      if (!vwt.active || vwt.busy || vwt.rec) return;
-      try { await vwOpenMic(); }
-      catch (err) { vwt.msg = 'Could not open the microphone: ' + ((err && (err.message || err.name)) || err); vwt.bad = true; renderVoiceTrain(); return; }
-      if (!vwt.active) { vwCloseMic(); return; }
-      vwt.rec = { chunks: [], n: 0, floor: 1, spoke: false, quiet: 0 };
-      renderVoiceTrain();
-    }
-    // Each piece from the microphone: kept, shown on the meter, and the
-    // recording ends at 3 s or after a short quiet once something was said.
-    function vwFeed(ch) {
-      const r = vwt.rec;
-      const c = new Float32Array(ch);
-      r.chunks.push(c); r.n += c.length;
-      let sum = 0;
-      for (let k = 0; k < c.length; k++) sum += c[k] * c[k];
-      const rms = Math.sqrt(sum / (c.length || 1));
-      const m = document.getElementById('voice-wake-meter');
-      if (m) m.style.width = Math.min(100, Math.round(Math.sqrt(rms) * 250)) + '%';
-      if (rms < r.floor) r.floor = rms;
-      if (rms > Math.max(0.02, r.floor * 4)) { r.spoke = true; r.quiet = 0; } else if (r.spoke) r.quiet += c.length;
-      if ((r.spoke && r.quiet >= VW_TAIL) || r.n >= VW_MAX) vwFinish();
-    }
-    async function vwFinish() {
-      const r = vwt.rec;
-      if (!r) return;
-      vwt.rec = null;
-      const all = new Float32Array(r.n);
-      let o = 0;
-      for (const c of r.chunks) { all.set(c, o); o += c.length; }
-      const i = vwt.todo[vwt.pos];
-      vwt.msg = 'Checking…'; vwt.bad = false;
-      renderVoiceTrain();
-      let c;
-      try { c = await window.api.voiceWake.check(all); }
-      catch (err) { c = { ok: false, why: 'Could not check it: ' + ((err && err.message) || err) }; }
-      if (!vwt.active) return;
-      if (!c || !c.ok) { vwt.msg = ((c && c.why) || 'That did not work.') + ' Record it again.'; vwt.bad = true; renderVoiceTrain(); return; }
-      vwt.recs[i] = all;
-      vwt.pos++;
-      if (vwt.pos < vwt.todo.length) { vwt.msg = 'Got it.'; renderVoiceTrain(); return; }
-      vwTrain();
-    }
-    async function vwTrain() {
-      vwt.busy = true; vwt.msg = '';
-      vwCloseMic();
-      renderVoiceTrain();
-      let r;
-      try { r = await window.api.voiceWake.train(vwt.recs); }
-      catch (err) { r = { ok: false, why: 'Setting up failed: ' + ((err && err.message) || err), redo: [] }; }
-      vwt.busy = false;
-      if (!vwt.active) return;
-      if (r && r.ok) {
-        vwt.msg = r.voiceCheck === 'on' ? 'Done. Only your voice wakes Cru. With listening on, say “Hey Cru” while the computer is plugged in.'
-          : r.note ? 'Done. ' + r.note : 'Done. With listening on, say “Hey Cru” while the computer is plugged in.';
-        vwt.bad = !!(r.note && r.voiceCheck !== 'on');
-        vwStop();
-        return;
-      }
-      const redo = r && Array.isArray(r.redo) ? r.redo.filter((n) => n >= 0 && n < VW_N) : [];
-      vwt.todo = redo.length ? redo : [0, 1, 2, 3, 4];
-      vwt.pos = 0;
-      vwt.msg = (r && r.why) || 'That did not work. Record them again.';
-      vwt.bad = true;
-      renderVoiceTrain();
-    }
-    async function vwStop() {
-      if (!vwt.active) return;
-      vwt.active = false; vwt.rec = null;
-      if (vwt.watch) { clearInterval(vwt.watch); vwt.watch = null; }
-      vwCloseMic();
-      try { const s = await window.api.voiceWake.trainEnd(); if (s) vwLast = s; } catch { /* the client gives it back by itself */ }
-      showVoiceWake();
-    }
-    async function vwForget() {
-      if (!vwCan() || vwt.active) return;
-      if (!confirm('Forget your “Hey Cru” training? Listening turns off until you train it again.')) return;
-      try {
-        const s = await window.api.voiceWake.forget();
-        vwt.msg = s && s.error ? s.error : ''; vwt.bad = !!(s && s.error);
-        vwApply(s);
-      } catch (err) { vwt.msg = 'Could not forget it: ' + ((err && err.message) || err); vwt.bad = true; renderVoiceTrain(); }
-    }
+    if (window.api && window.api.onKidStart) window.api.onKidStart(() => { vsPost('/api/voice/kid/start', { by: 'tray' }).then((d) => { if (d && d.ok) { markKidDevice(true); applyKidMode(d); } else toast((d && d.error) || 'Kid mode needs your PIN: set it in Settings, PIN and PC lock'); }).catch(() => {}); });
     // ─── Cru shows the owner things on this page (show_in_crundi, voice/ui-nav.js) ───
     // This page's own id, sent with each turn: Cru moves only the page the owner talked from.
     const crundiPageId = 'pg' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -5774,7 +2077,8 @@ ${FILES_CSS}
       if (up && cruVisible(up)) { const r = up.getBoundingClientRect(); if (r.height <= 260 && r.width <= window.innerWidth * 0.9) return up; }
       return best;
     }
-    /** A ring around [el] with Cru's note beside it, following it as the page scrolls; gone after a while or on a click. */
+    /** A ring around [el] with Cru's note beside it, following it as the page scrolls or its size changes; gone after a while or on a press.
+     *  It is still: placed when something moved, never frame by frame. */
     function cruSpotlight(el, note) {
       cruSpotOff();
       try { el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' }); } catch { el.scrollIntoView(); }
@@ -5782,11 +2086,12 @@ ${FILES_CSS}
       document.body.appendChild(ring);
       let tip = null;
       if (note) { tip = document.createElement('div'); tip.id = 'cru-spot-note'; tip.innerHTML = '<b>Cru</b><span></span>'; tip.querySelector('span').textContent = note; document.body.appendChild(tip); }
-      const until = Date.now() + 12000;
+      let was = '';
       const place = () => {
-        if (!ring.isConnected) return;
-        if (Date.now() > until || !el.isConnected) { cruSpotOff(); return; }
-        const r = el.getBoundingClientRect(), pad = 6;
+        if (!el.isConnected) { cruSpotOff(); return; }
+        const r = el.getBoundingClientRect(), pad = 6, now = [r.left, r.top, r.width, r.height, window.innerWidth, window.innerHeight].join(' ');
+        if (now === was) return;
+        was = now;
         ring.style.left = (r.left - pad) + 'px'; ring.style.top = (r.top - pad) + 'px';
         ring.style.width = (r.width + pad * 2) + 'px'; ring.style.height = (r.height + pad * 2) + 'px';
         if (tip) {
@@ -5794,14 +2099,18 @@ ${FILES_CSS}
           let top = r.bottom + 12; if (top + th > window.innerHeight - 8) top = Math.max(8, r.top - th - 12);
           tip.style.top = top + 'px'; tip.style.left = Math.max(8, Math.min(window.innerWidth - tw - 8, r.left)) + 'px';
         }
-        cruSpotRaf = requestAnimationFrame(place);
       };
       place();
-      setTimeout(() => document.addEventListener('pointerdown', cruSpotOff, { once: true, capture: true }), 300);
+      const quiet = new AbortController(), on = { capture: true, passive: true, signal: quiet.signal };
+      window.addEventListener('scroll', place, on); window.addEventListener('resize', place, on);
+      // What moves it with neither (rows arriving above it): looked at twice a second, written only when it moved.
+      const look = setInterval(place, 500), end = setTimeout(cruSpotOff, 12000);
+      const press = setTimeout(() => document.addEventListener('pointerdown', cruSpotOff, on), 300);
+      cruSpotEnd = () => { quiet.abort(); clearInterval(look); clearTimeout(end); clearTimeout(press); };
     }
-    let cruSpotRaf = 0;
+    let cruSpotEnd = null;
     function cruSpotOff() {
-      cancelAnimationFrame(cruSpotRaf);
+      if (cruSpotEnd) { cruSpotEnd(); cruSpotEnd = null; }
       ['cru-spot', 'cru-spot-note'].forEach(id => { const e = document.getElementById(id); if (e) e.remove(); });
     }
     /** One move from Cru: project, tab, then what to open, then what to ring. Answers the server. */
@@ -5873,6 +2182,8 @@ ${FILES_CSS}
         pageId: crundiPageId, uiWhere: cruUiWhere,
         // The PC lock: Cru works as usual; only its history and files are out of view.
         isLocked: () => pcLockOn(),
+        // Cru's own screen on a phone covers the kid mode card: the same frame at its top.
+        kidNote: (host) => { const f = kidParent(); return f ? f.note(host) : null; },
         cells: () => projects.map(p => {
           const ts = terminals.filter(t => t.project === p.alias && t.status === 'running');
           const svc = services.filter(sv => sv.alias === p.alias);
@@ -5897,6 +2208,7 @@ ${FILES_CSS}
       const body = document.getElementById('shl-usage-body');
       if (isPhone()) {
         const sh = shlSheet('shl-usage-sheet', 'Usage');
+        sh.classList.add('shl-sheet--long');
         const slot = sh.querySelector('.shl-sheet__body');
         if (body && body.parentNode !== slot) slot.appendChild(body);
         drawUsageSheetMeters();
@@ -5911,6 +2223,7 @@ ${FILES_CSS}
         usageFrom = from && from.focus ? from : null;
         const c = document.getElementById('uc-close'); if (c) c.focus();
       }
+      ucDrawIn = true;
       loadUsageChart(usageChartRange);
       loadApiSpend();
     }
@@ -5921,11 +2234,9 @@ ${FILES_CSS}
       const v = Number(n) || 0;
       return '$' + (v > 0 && v < 0.01 ? v.toFixed(4) : v.toFixed(2));
     }
-    // A spend's day, 'Jan 1' (MMM d), the same in every browser as on Android (spendDay), whatever the locale (F339).
+    // A spend's day, '1 Jan': the day first, as every date (ruling 29); it is never a year away, so without the year.
     function spendDay(iso) {
-      const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ''));
-      if (!m) return String(iso || '');
-      return ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(m[2]) - 1] + ' ' + Number(m[3]);
+      return CrundiDS.dateText(String(iso || '').slice(0, 10) + 'T12:00', { clock: false, year: false }) || String(iso || '');
     }
     async function loadApiSpend() {
       const box = $('#uc-api');
@@ -6000,12 +2311,16 @@ ${FILES_CSS}
       usageChartRange = range;
       $$('#uc-ranges button').forEach(b => { const on = b.dataset.range === range; b.classList.toggle('active', on); b.setAttribute('aria-checked', on ? 'true' : 'false'); });
       $$('#uc-metric button').forEach(b => { const on = !!usageChartShow[b.dataset.metric]; b.classList.toggle('active', on); b.setAttribute('aria-checked', on ? 'true' : 'false'); });
-      $('#uc-chart').innerHTML = '<div class="uc-empty">Loading…</div>';
+      const asked = ++ucAsked, host = $('#uc-chart');
+      if (host && !host.querySelector('.inf-uc')) { host.textContent = ''; host.appendChild(CrundiDS.loading('Loading the chart')); }
+      let got = [];
       try {
         const r = await apiFetch('/api/usage/history?range=' + encodeURIComponent(range));
         const d = await r.json();
-        usageChartRecords = (d && d.records) || [];
-      } catch { usageChartRecords = []; }
+        got = (d && d.records) || [];
+      } catch { /* drawn as nothing recorded */ }
+      if (asked !== ucAsked) return;   // another range was chosen meanwhile
+      usageChartRecords = got;
       renderUsageChart();
     }
 
@@ -6072,11 +2387,11 @@ ${FILES_CSS}
       const linePath = (key) => 'M' + S.map(s => s.px + ',' + s[key]).join(' L');
       // No per-point dots (they clutter); exact values come from the hover tooltip.
       const last = pts[pts.length - 1];
-      const label = '<text x="' + (x(last.at) + 8) + '" y="' + (y(last[aKey]) + 4) + '" class="uc-lbl-a" style="fill:' + pal.line + '">' + pal.short + '</text>';
-      const band = '<path d="' + underP + '" fill="url(#uc-g-' + pal.key + '-under)" class="uc-band"/>'
-        + '<path d="' + overP + '" fill="url(#uc-g-' + pal.key + '-over)" class="uc-band"/>';
-      const lines = '<path d="' + linePath('oy') + '" fill="none" stroke="' + pal.target + '" stroke-width="1.8" stroke-dasharray="6 5" stroke-linecap="round" class="uc-line-target"/>'
-        + '<path d="' + linePath('ay') + '" pathLength="1" fill="none" stroke="' + pal.line + '" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" class="uc-line-actual"/>';
+      const label = '<text x="' + (x(last.at) + 8) + '" y="' + (y(last[aKey]) + 4) + '" class="inf-uc__lbl" style="fill:' + pal.line + '">' + pal.short + '</text>';
+      const band = '<path d="' + underP + '" fill="url(#uc-g-' + pal.key + '-under)"/>'
+        + '<path d="' + overP + '" fill="url(#uc-g-' + pal.key + '-over)"/>';
+      const lines = '<path d="' + linePath('oy') + '" class="inf-uc__line inf-uc__line--target" style="stroke:' + pal.line + '"/>'
+        + '<path d="' + linePath('ay') + '" class="inf-uc__line" style="stroke:' + pal.line + '"/>';
       return { band, lines, dotsLabel: label };
     }
 
@@ -6103,8 +2418,8 @@ ${FILES_CSS}
       const y = (v) => padT + (H - padT - padB) * (1 - Math.max(0, Math.min(100, v)) / 100);
       const now = Date.now();
       const nowMark = (now > t0 && now < t1)
-        ? '<line x1="' + x(now) + '" y1="' + padT + '" x2="' + x(now) + '" y2="' + (H - padB) + '" stroke="rgba(255,255,255,0.32)" stroke-dasharray="2 3"/>'
-          + '<text x="' + x(now) + '" y="' + (padT + 9) + '" text-anchor="middle" class="uc-now">now</text>'
+        ? '<line x1="' + x(now) + '" y1="' + padT + '" x2="' + x(now) + '" y2="' + (H - padB) + '" class="inf-uc__mark"/>'
+          + '<text x="' + x(now) + '" y="' + (padT + 9) + '" text-anchor="middle" class="inf-uc__now">now</text>'
         : '';
 
       $$('#uc-metric button').forEach(b => { const on = !!usageChartShow[b.dataset.metric]; b.classList.toggle('active', on); b.setAttribute('aria-checked', on ? 'true' : 'false'); });
@@ -6112,14 +2427,14 @@ ${FILES_CSS}
       let grid = '';
       for (let v = 0; v <= 100; v += 25) {
         const yy = y(v);
-        grid += '<line x1="' + padL + '" y1="' + yy + '" x2="' + (W - padR) + '" y2="' + yy + '" stroke="rgba(255,255,255,0.08)"/>';
-        grid += '<text x="' + (padL - 6) + '" y="' + (yy + 3) + '" text-anchor="end" class="uc-axis">' + v + '%</text>';
+        grid += '<line x1="' + padL + '" y1="' + yy + '" x2="' + (W - padR) + '" y2="' + yy + '" class="inf-uc__grid"/>';
+        grid += '<text x="' + (padL - 6) + '" y="' + (yy + 3) + '" text-anchor="end" class="inf-uc__axis">' + v + '%</text>';
       }
       // A day or less: the time on a 24-hour clock, HH:mm, whatever the browser's locale (F335, as Android's chart).
       const hhmm = (dt) => String(dt.getHours()).padStart(2, '0') + ':' + String(dt.getMinutes()).padStart(2, '0');
-      const fmtT = (t) => { const dt = new Date(t); return span <= MS_DAY ? hhmm(dt) : (dt.getMonth() + 1) + '/' + dt.getDate(); };
+      const fmtT = (t) => { const dt = new Date(t); return span <= MS_DAY ? hhmm(dt) : CrundiDS.dateText(dt, { clock: false, year: false }); };
       let xlabels = '';
-      const tick = (t) => { xlabels += '<text x="' + x(t) + '" y="' + (H - 8) + '" text-anchor="middle" class="uc-axis">' + fmtT(t) + '</text>'; };
+      const tick = (t) => { xlabels += '<text x="' + x(t) + '" y="' + (H - 8) + '" text-anchor="middle" class="inf-uc__axis">' + fmtT(t) + '</text>'; };
       if (span <= MS_DAY) { for (let i = 0; i <= 4; i++) tick(t0 + span * i / 4); }
       else {
         // Days on local midnights, as Android's chart (F283, F300): a midnight takes its date where its day number
@@ -6137,7 +2452,7 @@ ${FILES_CSS}
       const enabled = ['week', 'five'].filter(m => usageChartShow[m]);
       const lg = $('#uc-legend');
       if (!enabled.length) {
-        host.innerHTML = '<div class="uc-empty">Choose Week or 5 hours under Window to see the chart.</div>';
+        host.innerHTML = ''; host.appendChild(CrundiDS.empty({ icon: 'bar-chart', title: 'No window chosen', body: 'Choose Week or 5 hours under Window to see the chart.' }));
         if (lg) lg.innerHTML = '';
         return;
       }
@@ -6151,33 +2466,32 @@ ${FILES_CSS}
         if (!layers) continue;
         bands += layers.band; lines += layers.lines; dotsLabels += layers.dotsLabel;
         activePals.push(pal);
-        legend += '<span class="uc-lg-group"><b>' + pal.name + '</b>'
+        legend += '<span class="inf-uc__lg"><b>' + pal.name + '</b>'
           + '<i style="background:' + pal.line + '"></i>actual'
-          + '<i class="dash" style="border-color:' + pal.target + '"></i>target'
-          + '<i style="background:' + pal.under + '"></i>' + pal.underName
-          + '<i style="background:linear-gradient(90deg,' + ucOverColor(0.01) + ',' + ucOverColor(25) + ')"></i>' + pal.overName + '</span>';
+          + '<i class="is-dash" style="border-color:' + pal.line + '"></i>target</span>';
       }
       if (!activePals.length) {
-        host.innerHTML = '<div class="uc-empty">No usage recorded in this range yet. The chart fills in as samples come in.</div>';
+        host.innerHTML = ''; host.appendChild(CrundiDS.empty({ icon: 'bar-chart', title: 'No usage recorded in this range yet', body: 'The chart fills in as samples come in.' }));
         if (lg) lg.innerHTML = '';
         return;
       }
 
       const grad = (id, stops) => '<linearGradient id="' + id + '" x1="0" y1="' + padT + '" x2="0" y2="' + (H - padB)
-        + '" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="' + stops[0] + '"/><stop offset="1" stop-color="' + stops[1] + '"/></linearGradient>';
+        + '" gradientUnits="userSpaceOnUse"><stop offset="0" style="stop-color:' + stops[0] + '"/><stop offset="1" style="stop-color:' + stops[1] + '"/></linearGradient>';
       let defs = '';
       for (const pal of activePals) {
         // Over pace: the ramp's far end (--bad) at the top, fading to its near end, as the meters colour it.
-        defs += grad('uc-g-' + pal.key + '-under', pal.underGrad) + grad('uc-g-' + pal.key + '-over', [ucAlpha(ucOverColor(25), 0.5), ucAlpha(ucOverColor(0.01), 0.1)]);
+        defs += grad('uc-g-' + pal.key + '-under', ['color-mix(in srgb, var(--ok) 40%, transparent)', 'color-mix(in srgb, var(--ok) 6%, transparent)']) + grad('uc-g-' + pal.key + '-over', [ucAlpha(ucOverColor(25), 0.5), ucAlpha(ucOverColor(0.01), 0.1)]);
       }
       host.innerHTML =
-        '<svg viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" class="uc-svg">'
+        '<svg viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" class="inf-uc">'
         + '<defs>' + defs + '</defs>'
-        + '<g>' + grid + xlabels + '</g>' + bands + lines + dotsLabels + nowMark
-        + '<line id="uc-guide" x1="0" y1="' + padT + '" x2="0" y2="' + (H - padB) + '" stroke="rgba(255,255,255,0.25)" stroke-dasharray="3 3" style="display:none"/>'
+        + '<g>' + grid + xlabels + '</g><g' + (ucDrawIn ? ' class="ds-draw"' : '') + '>' + bands + lines + '</g>' + dotsLabels + nowMark
+        + '<line id="uc-guide" x1="0" y1="' + padT + '" x2="0" y2="' + (H - padB) + '" class="inf-uc__mark" style="display:none"/>'
         + '</svg>';
-      if (lg) lg.innerHTML = legend;
+      if (lg) lg.innerHTML = legend + '<span class="inf-uc__lg"><i class="is-band is-under"></i>under pace</span><span class="inf-uc__lg"><i class="is-band" style="background:linear-gradient(90deg,' + ucOverColor(0.01) + ',' + ucOverColor(25) + ')"></i>over pace</span>';
 
+      ucDrawIn = false;
       bindUsageHover(host, activePals, x, t0, span);
     }
 
@@ -6186,7 +2500,7 @@ ${FILES_CSS}
       if (ucSizeObs || !window.ResizeObserver) return;
       ucSizeObs = new ResizeObserver(() => {
         const w = Math.round(host.clientWidth || 0);
-        if (w >= 200 && Math.abs(w - UC.W) > 4 && host.querySelector('.uc-svg')) renderUsageChart();
+        if (w >= 200 && Math.abs(w - UC.W) > 4 && host.querySelector('.inf-uc')) renderUsageChart();
       });
       ucSizeObs.observe(host);
     }
@@ -6203,13 +2517,12 @@ ${FILES_CSS}
       return m ? 'rgba(' + parseInt(m[1], 16) + ',' + parseInt(m[2], 16) + ',' + parseInt(m[3], 16) + ',' + a + ')' : hex;
     }
     function bindUsageHover(host, pals, x, t0, span) {
-      const svg = host.querySelector('.uc-svg');
+      const svg = host.querySelector('.inf-uc');
       const guide = host.querySelector('#uc-guide');
       const tip = $('#uc-tip');
       if (!svg) return;
       const inRange = usageChartRecords.filter(r => r.at >= t0);
-      // 24-hour times here too (F335).
-      const fmtFull = (t) => { const dt = new Date(t); return span <= MS_DAY ? dt.toLocaleString([], { hour: '2-digit', minute: '2-digit', hour12: false }) : dt.toLocaleDateString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }); };
+      const fmtFull = (t) => CrundiDS.dateText(t, { today: span > MS_DAY, year: false });
       const onMove = (ev) => {
         const rect = svg.getBoundingClientRect();
         const relX = (ev.clientX - rect.left) / rect.width * UC.W;
@@ -6218,15 +2531,15 @@ ${FILES_CSS}
         if (!best) return;
         const gx = x(best.at);
         guide.setAttribute('x1', gx); guide.setAttribute('x2', gx); guide.style.display = '';
-        let rows = '<div class="uc-tip-t">' + fmtFull(best.at) + '</div>';
+        let rows = '<div class="inf-uc__tip-t">' + fmtFull(best.at) + '</div>';
         for (const pal of pals) {
           const a = best[pal.aKey], o = best[pal.oKey];
           if (a == null || o == null) continue;
           const over = a - o;
           // Ahead of pace takes the over-pace ramp (just ahead to --bad at 25 points), as the meters do.
-          const verdict = over > 0 ? '<span style="color:' + ucOverColor(over) + '">' + over + '% over pace</span>' : (over < 0 ? '<span style="color:var(--t2)">' + (-over) + '% under pace</span>' : 'on pace');
-          rows += '<div class="uc-tip-row"><i style="background:' + pal.line + '"></i><span>' + pal.name + '</span><b>' + a + '%</b> <span class="uc-tip-tg">/ ' + o + '%</span></div>'
-            + '<div class="uc-tip-v">' + verdict + '</div>';
+          const verdict = over > 0 ? '<span style="color:' + ucOverColor(over) + '">' + over + '% over pace</span>' : (over < 0 ? '<span>' + (-over) + '% under pace</span>' : 'on pace');
+          rows += '<div class="inf-uc__tip-r"><i style="background:' + pal.line + '"></i><span>' + pal.name + '</span><span class="inf-uc__tip-f">' + a + '%, target ' + o + '%</span></div>'
+            + '<div class="inf-uc__tip-v">' + verdict + '</div>';
         }
         tip.innerHTML = rows;
         tip.style.display = 'block';
@@ -6237,6 +2550,8 @@ ${FILES_CSS}
       const onLeave = () => { guide.style.display = 'none'; tip.style.display = 'none'; };
       svg.addEventListener('mousemove', onMove);
       svg.addEventListener('mouseleave', onLeave);
+      svg.addEventListener('touchend', onLeave);
+      svg.addEventListener('touchcancel', onLeave);
       svg.addEventListener('touchstart', (e) => { if (e.touches[0]) onMove(e.touches[0]); }, { passive: true });
       svg.addEventListener('touchmove', (e) => { if (e.touches[0]) onMove(e.touches[0]); }, { passive: true });
     }
@@ -6246,7 +2561,7 @@ ${FILES_CSS}
       document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeUsageModal(); });
       $('#uc-close').addEventListener('click', closeUsageModal);
       $('#usage-modal').addEventListener('click', (e) => { if (e.target.id === 'usage-modal') closeUsageModal(); });
-      $('#uc-ranges').addEventListener('click', (e) => { const b = e.target.closest('button[data-range]'); if (b) loadUsageChart(b.dataset.range); });
+      $('#uc-ranges').addEventListener('click', (e) => { const b = e.target.closest('button[data-range]'); if (b && b.dataset.range !== usageChartRange) { ucDrawIn = true; loadUsageChart(b.dataset.range); } });
       $('#uc-metric').addEventListener('click', (e) => {
         const b = e.target.closest('button[data-metric]');
         if (!b) return;
@@ -6266,7 +2581,7 @@ ${FILES_CSS}
     async function maybeShowWhatsNew() {
       if (!window.CrundiWhatsNew || window.CrundiWhatsNew.isOpen()) return;
       // Not on top of a dialog, a full-screen pane, or a page still loading.
-      const busy = document.readyState !== 'complete' || document.querySelector('.input-modal.visible, .modal.visible, .pin-modal.visible, #add-project-modal.visible, .wg-zoom') || document.fullscreenElement;
+      const busy = document.readyState !== 'complete' || document.querySelector('.ds-dlg.is-open, .ds-sheet.is-open, .shl-usage.visible, #media-lightbox.visible') || document.fullscreenElement;
       if (busy) { if (++whatsNewTries < 20) setTimeout(maybeShowWhatsNew, 1500); return; }
       openWhatsNew(false);
     }
@@ -6283,12 +2598,10 @@ ${FILES_CSS}
     // The start-up screen goes once there is something real to show: the app,
     // or the sign-in form. If start-up is slow it says so, so a stuck server
     // does not look like a frozen page.
-    let bootSlowTimer = setTimeout(function () {
-      const n = document.getElementById('boot-note');
-      if (n) n.textContent = 'Starting your workbench';
-    }, 1500);
+    const bootNote = (text) => { const n = document.getElementById('boot-note'); if (n) n.textContent = text; };
+    const bootSlowTimers = [setTimeout(bootNote, 1500, 'Starting your workbench'), setTimeout(bootNote, 6000, 'The server is taking a while to answer')];
     function hideBoot() {
-      clearTimeout(bootSlowTimer);
+      bootSlowTimers.forEach(clearTimeout);
       const b = document.getElementById('boot');
       if (b) {
         b.classList.add('gone');
@@ -6313,36 +2626,28 @@ ${FILES_CSS}
       if (!id || userRole === 'collaborator') return;
       var r = null;
       try { r = await (await apiFetch('/api/auth/app/info', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: id }) })).json(); } catch (e) { return; }
-      var modal = document.getElementById('app-login-modal');
-      var live = !!(r && r.ok);
-      var name = (live && r.device && r.device.name) || 'this computer';
-      document.getElementById('al-title').textContent = live ? 'Sign in Crundi on ' + name + '?' : 'Sign-in request';
-      document.getElementById('al-text').textContent = live
-        ? 'The Crundi app on ' + name + ' asked to sign in as you. Allow it only if you started this, and the code below matches the one the app shows.'
-        : ((r && r.error) || 'This sign-in request has expired.');
-      document.getElementById('al-code').textContent = live ? r.confirmCode : '';
-      document.getElementById('al-err').textContent = '';
-      var allow = document.getElementById('al-allow'), deny = document.getElementById('al-deny');
-      allow.style.display = live ? '' : 'none';
-      deny.textContent = live ? 'Deny' : 'Close';
-      var answer = async function (yes) {
-        if (!live) { modal.classList.remove('visible'); return; }
-        allow.disabled = deny.disabled = true;
-        try {
-          var a = await (await apiFetch('/api/auth/app/' + (yes ? 'approve' : 'deny'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: id }) })).json();
-          if (a && a.ok) {
-            modal.classList.remove('visible');
-            toast(yes ? 'Crundi on ' + name + ' is signed in. You can go back to the app.' : 'Sign-in denied', yes ? 'success' : '');
-          } else {
-            document.getElementById('al-err').textContent = (a && a.error) || 'That did not work.';
-          }
-        } catch (e) { document.getElementById('al-err').textContent = 'Could not reach the server.'; }
-        allow.disabled = deny.disabled = false;
-      };
-      allow.onclick = function () { answer(true); };
-      deny.onclick = function () { answer(false); };
-      modal.classList.add('visible');
+      askInTurn(async function () {
+        var name = (r && r.device && r.device.name) || 'this computer';
+        if (!r || !r.ok) { await CrundiDS.form({ title: 'Sign-in request', intro: (r && r.error) || 'This sign-in request has expired.', noOk: true, cancel: 'Close' }); return; }
+        var code = document.createElement('div');
+        code.className = 'ar-code ar-code--ask ds-mono';
+        code.textContent = r.confirmCode;
+        var answer = async function (how) {
+          var a = await postJson('/api/auth/app/' + how, { id: id }).catch(function () { throw new Error('Could not reach the server'); });
+          if (!a.ok) throw new Error(a.error || 'That did not work');
+        };
+        var yes = await CrundiDS.ask({
+          title: 'Sign in Crundi on ' + name + '?', confirm: 'Allow',
+          body: 'The Crundi app on ' + name + ' asked to sign in as you. Allow it only if you started this, and the code below matches the one the app shows.',
+        }, { cancel: 'Deny', extra: code, onOk: function () { return answer('approve'); } });
+        // Put away without a yes is a no: the request does not stay open.
+        if (yes) { toast('Crundi on ' + name + ' is signed in. You can go back to the app.', 'success'); return; }
+        try { await answer('deny'); toast('Sign-in denied'); } catch (e) { toast(e.message, 'error'); }
+      });
     }
+    // What start-up has to ask (an app signing in, an older bot's data) is asked one after the other.
+    var startAsk = Promise.resolve();
+    function askInTurn(fn) { startAsk = startAsk.then(fn, fn); return startAsk; }
 
     // ─── The top bar (docs/build/redesign-2.md 3.1, 3.11) ───
     // Drawn from the static markup once; afterwards each part is written only when what it shows changes.
@@ -6943,7 +3248,8 @@ ${FILES_CSS}
         });
         const own = currentProject ? shlProjectRows(currentProject, false) : [];
         if (own.length) rows.push({ sep: true }, ...own);
-        rows.push({ sep: true }, { icon: 'plus', title: 'Add project', act: 'add-project' });
+        // Adding a project is the owner's (the server refuses a collaborator).
+        if (userRole !== 'collaborator') rows.push({ sep: true }, { icon: 'plus', title: 'Add project', act: 'add-project' });
         const p = projects.find(x => x.alias === currentProject);
         return { title: p ? p.name || p.alias : 'Projects', desc: p ? shlProjectLine(p, shlProjectFacts(p), false) : '', rows, label: 'Switch project' };
       };
@@ -6980,8 +3286,8 @@ ${FILES_CSS}
     }
     function shlPhoneProjectsHtml() {
       let h = projects.map(p => shlPhoneProjectRow(p, shlProjectFacts(p))).join('');
-      h += '<div class="shl-sheet__sep" role="separator"></div>';
-      h += shlRowHtml({ icon: 'plus', title: 'Add project', act: 'add-project' }, true);
+      h += '<div class="ds-sheet__sep" role="separator"></div>';
+      if (userRole !== 'collaborator') h += shlRowHtml({ icon: 'plus', title: 'Add project', act: 'add-project' }, true);
       if (NATIVE_CAN.indexOf('settings') >= 0) h += shlRowHtml({ icon: 'settings', title: 'App settings', act: 'app-settings' }, true);
       return h;
     }
@@ -7687,16 +3993,6 @@ ${FILES_CSS}
       if (days < 7) return Math.max(1, days) + 'd ago';
       return at.getDate() + ' ' + CR_MONTHS[at.getMonth()] + (at.getFullYear() !== today.getFullYear() ? ' ' + at.getFullYear() : '');
     }
-    function relTime(iso) {
-      const t = new Date(iso).getTime();
-      if (!t) return '';
-      const s = Math.max(0, (Date.now() - t) / 1000);
-      if (s < 60) return 'just now';
-      if (s < 3600) return Math.floor(s / 60) + 'm ago';
-      if (s < 86400) return Math.floor(s / 3600) + 'h ago';
-      if (s < 2592000) return Math.floor(s / 86400) + 'd ago';
-      return new Date(t).toLocaleDateString();
-    }
 
     // Base path for a live cell's REST actions — chat cells and PTY terminals
     // are managed by different server-side collections.
@@ -7859,8 +4155,8 @@ ${FILES_CSS}
     //     check: true|false (a switch), radio: true|false (picked; tick: its icon is the tick column), monoTitle (a figure: 200k), tip, keep (the sheet stays open) }
     //   { sep: true }   { group: 'This server' }   { info: 'a line of text' }
     function shlRowHtml(r, sheet) {
-      if (r.sep) return sheet ? '<div class="shl-sheet__sep" role="separator"></div>' : '<div class="ds-menu__sep" role="separator"></div>';
-      if (r.group) return '<div class="' + (sheet ? 'shl-sheet__grp' : 'shl-menu__grp') + '">' + escHtml(r.group) + '</div>';
+      if (r.sep) return sheet ? '<div class="ds-sheet__sep" role="separator"></div>' : '<div class="ds-menu__sep" role="separator"></div>';
+      if (r.group) return '<div class="' + (sheet ? 'ds-sheet__grp' : 'shl-menu__grp') + '">' + escHtml(r.group) + '</div>';
       if (r.info) return '<div class="' + (sheet ? 'ds-sheet__info' : 'ds-menu__desc') + '">' + escHtml(r.info) + '</div>';
       const data = Object.assign({}, r.data || {});
       if (r.act) data.action = r.act;
@@ -8340,7 +4636,7 @@ ${FILES_CSS}
       const chip = (kind, icon, label, tip) =>
         '<button type="button" class="ds-btn ds-btn--sm me-chip" data-action="wb-add" data-kind="' + kind + '" title="' + (tip || 'Add ' + label) + '">'
         + ic(icon) + '<span>' + label + '</span></button>';
-      const chips = Object.keys(WB_KIND_META).filter(k => !open.has(k) || k === 'notes')
+      const chips = Object.keys(WB_KIND_META).filter(k => (!open.has(k) || k === 'notes') && !wbHidden(k))
         .map(k => chip(k, WB_KIND_META[k].icon, WB_KIND_META[k].label)).join('');
       return '<div class="ds mosaic-empty" data-leaf-drop="' + id + '">'
         + '<div class="me-msg">Drop a panel here or launch a new one</div>'
@@ -8697,9 +4993,9 @@ ${FILES_CSS}
       const text = cell.pageId ? (cell.title || 'Untitled') : 'Notes';
       const buttons = [];
       if (cell.pageId) buttons.push({ icon: 'pages', label: 'Pages: open another page here', act: 'notes-switch', data: { wbid: cell.id } });
-      buttons.push({ icon: 'minus', html: '<span class="shl-ph__txt">A\u2212</span>', label: 'Smaller text (all notes)', act: 'notes-font', data: { dir: '-1' } });
+      buttons.push({ icon: 'zoom-out', label: 'Smaller text (all notes)', act: 'notes-font', data: { dir: '-1' } });
       buttons.push({ icon: 'rotate-ccw', label: 'Reset text size', act: 'notes-font', data: { dir: '0' } });
-      buttons.push({ icon: 'plus', html: '<span class="shl-ph__txt">A+</span>', label: 'Larger text (all notes)', act: 'notes-font', data: { dir: '1' } });
+      buttons.push({ icon: 'zoom-in', label: 'Larger text (all notes)', act: 'notes-font', data: { dir: '1' } });
       return panelHeadHtml({ icon: 'note', title: { html: '<span class="ds-ph__title" data-nt-title="' + cell.id + '">' + escHtml(text) + '</span>' },
         buttons, more: shlPaneMore(), pin: true, full: true, close: { act: 'wb-close', data: { wbid: cell.id }, label: 'Close panel' } });
     }
@@ -8707,7 +5003,7 @@ ${FILES_CSS}
     // ─── Notes (app/vendor/crundi-notes.js) ───
     // Panes in the workbench (one page each) and the Notes tab (every page).
     // A page is open in one place at a time; the text size is shared by all.
-    const NOTES_FONT_BASE = 15;
+    const NOTES_FONT_BASE = 14;
     let notesFont = parseInt(localStorage.getItem('crundi_notes_font') || '', 10) || NOTES_FONT_BASE;
     function applyNotesFont() { document.documentElement.style.setProperty('--nt-fs', String(notesFont / NOTES_FONT_BASE)); }
     applyNotesFont();
@@ -8761,7 +5057,7 @@ ${FILES_CSS}
       if (prev && prev.body === body && prev.pageId === (cell.pageId || null)) return;
       if (prev) { try { prev.view.destroy(); } catch { /* ignore */ } notesViews.delete(cell.id); }
       body.innerHTML = '';
-      if (!window.CrundiNotes) { body.innerHTML = '<div class="kanban-empty">Notes did not load. Reload the page.</div>'; return; }
+      if (!window.CrundiNotes) { body.innerHTML = ''; if (window.CrundiDS) body.appendChild(CrundiDS.empty({ icon: 'alert-triangle', title: 'Notes did not load', body: 'Reload the page.' })); return; }
       if (cell.pageId) {
         const view = window.CrundiNotes.mountEditor(body, Object.assign(notesCommon(), {
           pageId: cell.pageId, focus: notesFresh.delete(cell.id),
@@ -8809,17 +5105,15 @@ ${FILES_CSS}
     function loadNotesTab() {
       const panel = document.getElementById('notes-panel');
       if (!panel) return;
-      if (!currentProject) { closeNotesTab(); panel.innerHTML = '<div class="kanban-empty">Select a project to see its notes.</div>'; return; }
+      const say = (o) => { panel.innerHTML = ''; const v = document.createElement('div'); v.className = 'ds ds-view'; if (window.CrundiDS) v.appendChild(CrundiDS.empty(o)); panel.appendChild(v); };
+      if (!currentProject) { closeNotesTab(); say({ icon: 'file-text', title: 'Choose a project to see its notes' }); return; }
       if (notesTab && notesTab.project === currentProject) return;
       closeNotesTab();
-      if (!window.CrundiNotes) { panel.innerHTML = '<div class="kanban-empty">Notes did not load. Reload the page.</div>'; return; }
-      panel.innerHTML = '<div class="nt-tabbar"><span class="nt-tabbar-t">Notes</span><span class="term-head-spacer"></span>'
-        + '<button class="term-font-btn" data-action="notes-font" data-dir="-1" title="Smaller text (all notes)">A-</button>'
-        + '<button class="term-font-btn" data-action="notes-font" data-dir="0" title="Reset text size">' + ic('rotate-ccw') + '</button>'
-        + '<button class="term-font-btn" data-action="notes-font" data-dir="1" title="Larger text (all notes)">A+</button></div>'
-        + '<div class="nt-tabhost"></div>';
+      if (!window.CrundiNotes) { say({ icon: 'alert-triangle', title: 'Notes did not load', body: 'Reload the page.' }); return; }
+      panel.innerHTML = '';
       const key = 'crundi_notes_last_' + currentProject;
-      const mgr = window.CrundiNotes.mountManager(panel.querySelector('.nt-tabhost'), Object.assign(notesCommon(), {
+      const mgr = window.CrundiNotes.mountManager(panel, Object.assign(notesCommon(), {
+        onFont: (dir) => setNotesFont(dir),
         initialPageId: (() => { const id = localStorage.getItem(key); return id && !notesBusyIds(null, false)[id] ? id : null; })(),
         busyIds: () => notesBusyIds(null, false),
         onCurrent: (id) => { try { localStorage.setItem(key, id); } catch { /* ignore */ } },
@@ -9396,7 +5690,7 @@ ${FILES_CSS}
       const t = e.target;
       // (A link's context menu, a file window and the media viewer can be opened from inside a full-screen chat,
       // and close on Esc of their own, F316.)
-      const held = !!(document.querySelector('.ds-menu.is-open, .ds-sheet.is-open, .input-modal.visible, .modal.visible, .pin-modal.visible, #shl-jump.is-open, #appr-panel:not([hidden]), .fw, .media-lightbox.visible')
+      const held = !!(document.querySelector('.ds-menu.is-open, .ds-sheet.is-open, .shl-usage.visible, #shl-jump.is-open, #appr-panel:not([hidden]), .fw, .media-lightbox.visible')
         || (t && t.closest && t.closest('.xterm, .shl-lh-rename')));
       if (held) return;
       setTimeout(() => { if (paneFull.key && !e.defaultPrevented) setPaneFull(null, false); }, 0);
@@ -9970,12 +6264,12 @@ ${FILES_CSS}
         close: { act: 'fac-dock-close', data: { tid: t.id }, label: 'Close the Director’s chat', tip: 'Close the Director’s chat (the run screen brings it back)' },
       });
     }
-    // Rename from the dock: its header shows the role, so the chat's name is asked for in the shared text dialog.
+    // Rename from the dock: its header shows the role, so the chat's name is asked for in the shared form.
     async function facDockRename(id) {
       const t = terminals.find((x) => x.id === id);
       const cur = (t && t.title) || 'Chat';
-      const val = await askText({ title: 'Rename', label: 'Chat name', value: cur, okLabel: 'Rename' });
-      const v = String(val || '').trim();
+      const got = await CrundiDS.form({ title: 'Rename chat', okLabel: 'Rename', required: 'name', fields: [{ name: 'name', label: 'Name', value: cur, select: true }] });
+      const v = String((got && got.name) || '').trim();
       if (!v || v === cur) return;
       if (t) { t.title = v; t.longTitle = ''; t.titleBy = 'person'; }
       try { await apiFetch(cellApiBase(id) + '/rename', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: v }) }); } catch { /* ignore */ }
@@ -11444,7 +7738,6 @@ ${FILES_CSS}
     }
 
     // Back-compat alias: a few callers still say "fit the terminal".
-    function fitTerminal() { fitAllTerms(); }
 
     // Per-terminal selection overlay (mobile: lets you select/copy text without
     // the touch-scroll interceptor fighting the selection).
@@ -11552,6 +7845,7 @@ ${FILES_CSS}
         for (const [, c] of chatViews) { try { c.resubscribe(); } catch { /* ignore */ } }
         fitAllTerms();
         if (window.CrundiDocker) window.CrundiDocker.onReconnect();
+        if (infoView && currentTab === 'info') infoView.live();
         reportPresence(true); // re-assert presence on a fresh socket
       };
 
@@ -11575,7 +7869,7 @@ ${FILES_CSS}
           if (dv) { try { dv.applyEvent(msg.event); } catch { /* gone */ } }
         }
         if (msg.type === 'server-log') {
-          appendServerLog(msg);
+          if (infoView) infoView.log(msg);
         }
         // The PC app: Cru has news (a watched chat finished or waits on the
         // owner) and no voice screen is open, so it opens and says it.
@@ -11585,11 +7879,11 @@ ${FILES_CSS}
           window.CrundiVoice.report(String(msg.speak || ''), String(msg.show || ''), voiceOpts(), Array.isArray(msg.media) ? msg.media : null);
         }
         if (msg.type === 'kid-mode' && msg.kid) applyKidMode(msg.kid);
-        if (msg.type === 'pc-lock' && msg.lock) { applyPcLock(msg.lock); if (document.getElementById('vs-pin')) vsLoadPin(); }
+        if (msg.type === 'pc-lock' && msg.lock) { applyPcLock(msg.lock); settingsEvent('pc-lock', msg.lock); }
         if (typeof msg.type === 'string' && msg.type.indexOf('docker-') === 0 && window.CrundiDocker) {
           window.CrundiDocker.handleMessage(msg);
         }
-        if ((msg.type === 'workers' || (typeof msg.type === 'string' && msg.type.indexOf('worker-term-') === 0)) && window.CrundiWorkers) {
+        if ((msg.type === 'workers' || msg.type === 'worker-storage' || (typeof msg.type === 'string' && msg.type.indexOf('worker-term-') === 0)) && window.CrundiWorkers) {
           window.CrundiWorkers.handleMessage(msg);
         }
         // A PC came, went or changed its switches: the "Runs on" choice follows.
@@ -11661,8 +7955,9 @@ ${FILES_CSS}
      * that is the control — this exists so they are not shown doors that open
      * onto a 403.
      */
-    const COLLAB_HIDDEN_TABS = ['secrets', 'schedule', 'docker', 'homepool', 'workers', 'info', 'settings', 'widgets', 'factories'];
-    const COLLAB_HIDDEN_WB = ['factory'];
+    const COLLAB_HIDDEN_TABS = ['secrets', 'schedule', 'docker', 'homepool', 'workers', 'info', 'settings', 'widgets', 'factories', 'notes'];
+    const COLLAB_HIDDEN_WB = ['factory', 'notes'];
+    const wbHidden = (kind) => userRole === 'collaborator' && COLLAB_HIDDEN_WB.indexOf(kind) >= 0;
 
     function applyRoleToUi() {
       const collab = userRole === 'collaborator';
@@ -11675,8 +7970,9 @@ ${FILES_CSS}
       // The workbench add menu and the empty-leaf chips both offer panels; a
       // collaborator gets no terminal cell and no git panel.
       for (const el of $$('[data-action="wb-add"]')) {
-        el.classList.toggle('collab-hide', collab && COLLAB_HIDDEN_WB.indexOf(el.dataset.kind) >= 0);
+        el.classList.toggle('collab-hide', wbHidden(el.dataset.kind));
       }
+      if (wbCells.some(c => wbHidden(c.kind))) { wbCells = wbCells.filter(c => !wbHidden(c.kind)); renderTermGrid(); }   // kept from the owner's visit
       // Standing on a tab that has just been taken away.
       if (collab && COLLAB_HIDDEN_TABS.indexOf(currentTab) >= 0) switchTab('workbench');
       const push = document.getElementById('collab-push');
@@ -11701,219 +7997,72 @@ ${FILES_CSS}
     // Everything the server meant for the owner, kept on the server whatever
     // channels are on, in THREADS: one per chat, one per project (what came
     // with no chat), Cru's reports, and Crundi itself. Opened from the
-    // envelope at the bottom of the projects list. The server pushes
+    // envelope. The server pushes
     // 'inbox' { unread, item?, thread? } whenever it changes.
-    const IBX_KIND = {
-      message: ['message-square', 'Message'], photo: ['image', 'Picture'], file: ['file', 'File'],
-      alert: ['bell', 'Alert'], question: ['help-circle', 'Question'], permission: ['shield-alert', 'Permission'],
-      report: ['mic', 'Report'], schedule: ['clock', 'Scheduled job'], system: ['info', 'Crundi'],
-    };
-    const IBX_THREAD_IC = { chat: 'message-square', project: 'folder', cru: 'mic', system: 'info' };
-    const IBX_INLINE = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
-    const ibx = { threads: [], unread: 0, openKey: '', msgs: [], fresh: {}, more: false, focusId: '', pin: true, loading: false, supported: true, hashDone: false, timer: null };
-    function ibxKind(k) { return IBX_KIND[k] || IBX_KIND.message; }
-    function ibxWhen(at, full) {
-      const d = new Date(Number(at) || 0);
-      if (full) return d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-      const s = (Date.now() - d.getTime()) / 1000;
-      if (s < 60) return 'now';
-      if (s < 3600) return Math.floor(s / 60) + 'm';
-      if (s < 86400) return Math.floor(s / 3600) + 'h';
-      if (s < 6 * 86400) return d.toLocaleDateString(undefined, { weekday: 'short' });
-      return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    // The list, the conversations and Copy are app/vendor/crundi-inbox.js (ibx- in src/design-system/inbox.css).
+    let ibxView = null;
+    let ibxHashDone = false;
+    function ibx() {
+      if (!ibxView && window.CrundiInbox) {
+        ibxView = CrundiInbox.mount(document.getElementById('inbox-panel'), {
+          apiFetch: (path, o) => apiFetch(path, o),
+          toast: (text, kind) => toast(text, kind),
+          copy: (text) => CrundiDS.copy(text),
+          visible: () => currentTab === 'inbox',
+          allowed: () => userRole !== 'collaborator',
+          count: ibxBadge,
+          mediaUrl: (m, download) => m.url + (m.url.indexOf('?') >= 0 ? '&' : '?') + 'token=' + encodeURIComponent(token || '') + (download ? '&download=1' : ''),
+          download: (o) => crundiDownload(o),
+          picture: (m) => {
+            const q = m.url + (m.url.indexOf('?') >= 0 ? '&' : '?');
+            openMediaLightbox({ kind: 'image', originalName: m.name, url: q + 'token=' + encodeURIComponent(token || ''), save: () => crundiDownload({ url: q + 'download=1', name: m.name, size: m.size }) });
+          },
+          pic: (t) => {
+            const key = String(t.project || '').toLowerCase();
+            const p = projects.find(x => String(x.alias || '').toLowerCase() === key) || projects.find(x => String(x.name || '').toLowerCase() === key);
+            return shlPicHtml(p || { name: t.project }, 16);
+          },
+          openChat: (id, project) => {
+            if (goToChat(id)) return;
+            switchTab('workbench');
+            if (project) selectProject(project);
+            toast('That chat is not open any more');
+          },
+          openLink: (link) => {
+            const run = (/^\\/factories\\/run\\/([\\w-]+)\\/?$/.exec(link) || [])[1];
+            if (run && window.CrundiFactoryBench && window.CrundiFactoryBench.openRunAt) window.CrundiFactoryBench.openRunAt(factoryCtx(), run, {});
+            else window.open(link, '_blank', 'noopener');
+          },
+        });
+      }
+      return ibxView;
     }
-    function ibxSize(n) {
-      n = Number(n) || 0;
-      if (n < 1024) return n + ' B';
-      if (n < 1048576) return Math.round(n / 1024) + ' KB';
-      return (n / 1048576).toFixed(1) + ' MB';
-    }
-    function ibxMediaUrl(m, download) {
-      return m.url + (m.url.indexOf('?') >= 0 ? '&' : '?') + 'token=' + encodeURIComponent(token || '') + (download ? '&download=1' : '');
-    }
-    function ibxBadge() {
+    function ibxHere() { return userRole !== 'collaborator' && !(ibxView && !ibxView.supported); }
+    function ibxBadge(unread) {
+      const n = ibxHere() ? unread : 0;
       const btn = document.getElementById('inbox-btn');
       const b = document.getElementById('inbox-badge');
       if (btn) {
-        btn.style.display = (ibx.supported && userRole !== 'collaborator') ? '' : 'none';
-        btn.classList.toggle('has-unread', ibx.unread > 0);
-        btn.title = ibx.unread ? 'Inbox: ' + ibx.unread + ' unread' : 'Inbox';
+        btn.style.display = ibxHere() ? '' : 'none';
+        btn.classList.toggle('has-unread', n > 0);
+        btn.title = n ? 'Inbox: ' + n + ' unread' : 'Inbox';
+        ibxLit();
       }
-      if (b) { b.textContent = ibx.unread > 99 ? '99+' : String(ibx.unread); b.style.display = ibx.unread > 0 ? '' : 'none'; }
-      shlInboxCount(ibx.supported && userRole !== 'collaborator' ? ibx.unread : 0);
-      const sub = document.getElementById('ibx-sub');
-      if (sub) sub.textContent = ibx.unread ? (ibx.unread + ' unread') : (ibx.threads.length ? 'All read' : '');
+      if (b) { b.textContent = n > 99 ? '99+' : String(n); b.style.display = n > 0 ? '' : 'none'; }
+      shlInboxCount(n);
     }
-    function ibxGet(path) {
-      return apiFetch(path).then(r => {
-        // 404: a server from before the inbox. 403: a collaborator's page.
-        if (r.status === 404 || r.status === 403) { ibx.supported = false; ibxBadge(); return null; }
-        return r.json();
-      });
-    }
-    function ibxPost(path, body) {
-      return apiFetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-        .then(r => r.json())
-        .then(d => { if (d && typeof d.unread === 'number') { ibx.unread = d.unread; ibxBadge(); } return d; });
-    }
-    // The thread list (and the unread total).
-    async function ibxLoad() {
-      if (userRole === 'collaborator') { ibxBadge(); return; }
-      try {
-        const d = await ibxGet('/api/inbox/threads');
-        if (!d || !d.ok) return;
-        ibx.threads = d.threads || [];
-        ibx.unread = d.unread || 0;
-        ibxBadge();
-        if (currentTab === 'inbox') ibxRender();
-      } catch (err) { /* the badge catches up on the next push */ }
-    }
-    // The open thread's items, newest first as the server gives them.
-    async function ibxLoadThread(more) {
-      const key = ibx.openKey;
-      if (!key || ibx.loading) return;
-      ibx.loading = true;
-      try {
-        const oldest = more && ibx.msgs.length ? ibx.msgs[ibx.msgs.length - 1].id : '';
-        const d = await ibxGet('/api/inbox?limit=100&thread=' + encodeURIComponent(key) + (oldest ? '&before=' + encodeURIComponent(oldest) : ''));
-        if (!d || !d.ok || key !== ibx.openKey) return;
-        const got = d.items || [];
-        ibx.msgs = more ? ibx.msgs.concat(got) : got;
-        ibx.more = got.length >= 100;
-        for (const it of got) if (!it.read) ibx.fresh[it.id] = true;
-      } catch (err) { /* shown as it was */ }
-      finally { ibx.loading = false; }
-    }
-    // A thread's picture: a project thread shows the project's own icon where
-    // it has one; a chat thread keeps its glyph with the project's icon (or
-    // initials) as a small badge, as the phone app does.
-    function ibxThreadIcon(t) {
-      const glyph = ic(IBX_THREAD_IC[t.kind] || 'mail');
-      if (t.kind !== 'chat' && t.kind !== 'project') return '<span class="ibx-ic t-' + escHtml(t.kind) + '">' + glyph + '</span>';
-      const key = String(t.project || '').toLowerCase();
-      const p = projects.find(x => String(x.alias || '').toLowerCase() === key) || projects.find(x => String(x.name || '').toLowerCase() === key);
-      const src = p ? projIconSrc(p.icon) : '';
-      if (t.kind === 'project' && src) return '<span class="ibx-ic has-pico t-project"><img class="ibx-pico" src="' + escHtml(src) + '" alt=""></span>';
-      const badge = '<span class="ibx-pbadge">' + (src ? '<img src="' + escHtml(src) + '" alt="">' : escHtml(projectInitials((p && (p.name || p.alias)) || t.project || '?'))) + '</span>';
-      return '<span class="ibx-ic t-' + escHtml(t.kind) + '">' + glyph + (t.project ? badge : '') + '</span>';
-    }
-    function ibxThreadRow(t) {
-      return '<button type="button" class="ibx-row' + (t.unread ? ' unread' : '') + (t.key === ibx.openKey ? ' active' : '') + '" data-ibx="thread" data-key="' + escHtml(t.key) + '">'
-        + ibxThreadIcon(t)
-        + '<span class="ibx-main"><span class="ibx-t">' + escHtml(t.title) + '</span>'
-        + (t.subtitle ? '<span class="ibx-s">' + escHtml(t.subtitle) + '</span>' : '')
-        + '<span class="ibx-m">' + escHtml(t.last ? t.last.title : '') + '</span></span>'
-        + '<span class="ibx-when">' + escHtml(ibxWhen(t.last && t.last.at)) + (t.unread ? '<span class="ibx-count">' + (t.unread > 99 ? '99+' : t.unread) + '</span>' : '') + '</span>'
-        + '</button>';
-    }
-    function ibxMediaHtml(it) {
-      return (it.media || []).map(m => {
-        if (!m.url) return '<div class="ibx-file missing">' + ic('file') + '<span class="ibx-fn">' + escHtml(m.name) + '</span><span class="ibx-fs">not kept</span></div>';
-        if (IBX_INLINE.indexOf(m.mime) >= 0) {
-          return '<a class="ibx-img" href="' + escHtml(ibxMediaUrl(m)) + '" target="_blank" rel="noopener"><img src="' + escHtml(ibxMediaUrl(m)) + '" alt="' + escHtml(m.name) + '"></a>';
-        }
-        return '<a class="ibx-file" href="' + escHtml(ibxMediaUrl(m, true)) + '" download="' + escHtml(m.name) + '">' + ic('file') + '<span class="ibx-fn">' + escHtml(m.name) + '</span><span class="ibx-fs">' + ibxSize(m.size) + '</span>' + ic('download') + '</a>';
-      }).join('');
-    }
-    function ibxMsgHtml(it) {
-      const k = ibxKind(it.kind);
-      const media = ibxMediaHtml(it);
-      return '<div class="ibx-msg' + (ibx.fresh[it.id] ? ' new' : '') + (it.id === ibx.focusId ? ' focus' : '') + '" id="ibx-msg-' + escHtml(it.id) + '">'
-        + '<div class="ibx-mh"><span class="k-' + escHtml(it.kind) + '" title="' + escHtml(k[1]) + '">' + ic(k[0]) + '</span>'
-        + '<span class="ibx-mt">' + escHtml(it.title) + '</span><span class="ibx-mtime">' + escHtml(ibxWhen(it.at, true)) + '</span></div>'
-        + '<button type="button" class="ibx-mdel" data-ibx="del-msg" data-id="' + escHtml(it.id) + '" title="Delete this message" aria-label="Delete this message">' + ic('x') + '</button>'
-        + (it.text ? '<div class="ibx-text">' + escHtml(it.text) + '</div>' : '')
-        + (media ? '<div class="ibx-media">' + media + '</div>' : '')
-        + '</div>';
-    }
-    function ibxConvHtml(t) {
-      if (!t) {
-        return '<div class="ibx-empty">' + ic('mail') + '<p>' + (ibx.threads.length ? 'Choose a conversation to read it.' : 'Nothing here yet.') + '</p></div>';
-      }
-      const msgs = ibx.msgs.slice().reverse();
-      return '<div class="ibx-chead">'
-        + '<button type="button" class="ibx-btn ibx-back" data-ibx="back" aria-label="Back to the inbox">' + ic('chevron-left') + '</button>'
-        + '<span class="ibx-ic t-' + escHtml(t.kind) + '">' + ic(IBX_THREAD_IC[t.kind] || 'mail') + '</span>'
-        + '<span class="ibx-ct"><b>' + escHtml(t.title) + '</b>' + (t.subtitle ? '<span>' + escHtml(t.subtitle) + '</span>' : '') + '</span>'
-        + '<span class="spacer"></span>'
-        + (t.kind === 'chat' && t.chatId ? '<button type="button" class="ibx-btn" data-ibx="chat" data-id="' + escHtml(t.chatId) + '">' + ic('message-square') + ' Open chat</button>' : '')
-        + '<button type="button" class="ibx-btn" data-ibx="read-thread">' + ic('check') + ' Mark read</button>'
-        + '<button type="button" class="ibx-btn danger" data-ibx="del-thread">' + ic('trash') + ' Delete thread</button>'
-        + '</div>'
-        + '<div class="ibx-conv" id="ibx-conv">'
-        + (ibx.more ? '<button type="button" class="ibx-more" data-ibx="older">Show older</button>' : '')
-        + msgs.map(ibxMsgHtml).join('')
-        + '</div>';
-    }
-    function ibxRender(scroll) {
-      const panel = document.getElementById('inbox-panel');
-      if (!panel) return;
-      if (!document.getElementById('ibx')) {
-        panel.innerHTML = '<div class="ibx" id="ibx">'
-          + '<div class="ibx-head"><span class="ibx-title">' + ic('mail') + ' Inbox</span><span class="ibx-sub" id="ibx-sub"></span><span class="spacer"></span>'
-          + '<button type="button" class="ibx-btn" data-ibx="read-all">' + ic('check') + ' Mark all read</button></div>'
-          + '<div class="ibx-body"><div class="ibx-list" id="ibx-list"></div><div class="ibx-detail" id="ibx-detail"></div></div></div>';
-      }
-      const list = document.getElementById('ibx-list');
-      const keep = list.scrollTop;
-      list.innerHTML = ibx.threads.length
-        ? ibx.threads.map(ibxThreadRow).join('')
-        : '<div class="ibx-empty">' + ic('mail') + '<p>Nothing here yet. Messages, pictures and files from your chats land here, with questions, alerts and reports.</p></div>';
-      list.scrollTop = keep;
-      const t = ibx.threads.find(x => x.key === ibx.openKey) || null;
-      const det = document.getElementById('ibx-detail');
-      const conv0 = document.getElementById('ibx-conv');
-      const was = conv0 ? { top: conv0.scrollTop, atEnd: conv0.scrollHeight - conv0.scrollTop - conv0.clientHeight < 40 } : null;
-      det.innerHTML = ibxConvHtml(t);
-      document.getElementById('ibx').classList.toggle('has-open', !!t);
-      const conv = document.getElementById('ibx-conv');
-      if (conv) {
-        // Kept at the newest message (or at the one a link named) until the
-        // owner scrolls away; pictures take their height as they load.
-        if (scroll) ibx.pin = true;
-        else if (was && !was.atEnd && !ibx.focusId) ibx.pin = false;
-        const place = () => {
-          const f = ibx.focusId && document.getElementById('ibx-msg-' + ibx.focusId);
-          if (f) f.scrollIntoView({ block: 'center' });
-          else if (ibx.pin) conv.scrollTop = conv.scrollHeight;
-          else if (was) conv.scrollTop = was.top;
-        };
-        place();
-        conv.querySelectorAll('img').forEach(im => { if (!im.complete) im.addEventListener('load', () => { if (ibx.pin || ibx.focusId) place(); }, { once: true }); });
-        conv.addEventListener('wheel', () => { ibx.focusId = ''; }, { once: true, passive: true });
-        conv.addEventListener('touchmove', () => { ibx.focusId = ''; }, { once: true, passive: true });
-        conv.addEventListener('scroll', () => { if (!ibx.focusId) ibx.pin = conv.scrollHeight - conv.scrollTop - conv.clientHeight < 40; }, { passive: true });
-      }
-      ibxBadge();
-    }
-    async function ibxOpenThread(key, focusId) {
-      ibx.openKey = key || '';
-      ibx.focusId = focusId || '';
-      ibx.msgs = [];
-      ibx.fresh = {};
-      ibx.more = false;
-      ibxRender();
-      if (!ibx.openKey) return;
-      await ibxLoadThread(false);
-      const t = ibx.threads.find(x => x.key === key);
-      const unread = t && t.unread;
-      if (t) t.unread = 0;
-      ibx.msgs.forEach(x => { x.read = true; });
-      ibxRender(true);
-      if (unread) ibxPost('/api/inbox/read', { thread: key }).then(() => ibxLoad()).catch(() => {});
+    // The envelope is lit while the inbox is open, on the desktop as in the phone's bottom bar.
+    function ibxLit() {
+      const btn = document.getElementById('inbox-btn'), on = currentTab === 'inbox';
+      if (!btn || btn.classList.contains('is-on') === on) return;
+      btn.classList.toggle('is-on', on); btn.classList.toggle('is-active', on);
+      if (on) btn.setAttribute('aria-current', 'page'); else btn.removeAttribute('aria-current');
     }
     function openInbox(itemId) {
       switchTab('inbox');
-      ibxRender();
-      ibxLoad().then(async () => {
-        if (!itemId) return;
-        // A link to one item opens its thread, scrolled to it.
-        try {
-          const d = await ibxGet('/api/inbox/' + encodeURIComponent(itemId));
-          if (d && d.ok && d.item) { await ibxLoad(); ibxOpenThread(d.item.thread, d.item.id); }
-          else toast('That message is no longer in the inbox');
-        } catch (err) { /* stays on the list */ }
-      });
+      if (ibx()) ibx().open(itemId);
+      // Opened at a message, by a link: Back goes to the list even when nothing was touched first.
+      if (itemId) backArm();
     }
     // #inbox or #inbox/<id> (the link in a Telegram copy, a browser push).
     function ibxFromHash() {
@@ -11929,69 +8078,10 @@ ${FILES_CSS}
       if (!d) return;
       // A new message: its first line in the project name's place, once (Q9a).
       if (d.item && userRole !== 'collaborator') shlFlash(d.item);
-      if (typeof d.unread === 'number') { ibx.unread = d.unread; ibxBadge(); }
-      // Coalesced: one answer can change several items at once.
-      clearTimeout(ibx.timer);
-      ibx.timer = setTimeout(async () => {
-        const open = currentTab === 'inbox' && ibx.openKey && (!d.thread || d.thread === ibx.openKey);
-        if (open) {
-          await ibxLoadThread(false);
-          // Arriving in the thread being read: read.
-          if (d.item && document.visibilityState === 'visible') ibxPost('/api/inbox/read', { thread: ibx.openKey }).catch(() => {});
-        }
-        await ibxLoad();
-      }, 150);
+      if (ibx()) ibx().event(d);
     }
     document.addEventListener('click', (e) => {
-      const el = e.target && e.target.closest ? e.target.closest('[data-ibx]') : null;
-      if (!el) return;
-      const act = el.getAttribute('data-ibx');
-      const key = ibx.openKey;
-      if (act === 'show') { openInbox(''); return; }
-      if (act === 'thread') { ibxOpenThread(el.getAttribute('data-key'), ''); return; }
-      if (act === 'back') { ibx.openKey = ''; ibx.focusId = ''; ibxRender(); return; }
-      if (act === 'older') { ibx.focusId = ''; ibxLoadThread(true).then(() => ibxRender()); return; }
-      if (act === 'read-all') {
-        ibx.threads.forEach(t => { t.unread = 0; });
-        ibx.unread = 0;
-        ibxRender();
-        ibxPost('/api/inbox/read', { all: true }).then(() => ibxLoad()).catch(err => toast('Could not mark them read: ' + err.message, 'error'));
-        return;
-      }
-      if (act === 'read-thread' && key) {
-        ibxPost('/api/inbox/read', { thread: key }).then(() => ibxLoad()).catch(err => toast('Could not mark it read: ' + err.message, 'error'));
-        return;
-      }
-      if (act === 'del-thread' && key) {
-        if (!confirm('Delete this whole conversation from the inbox?')) return;
-        ibxPost('/api/inbox/delete', { thread: key })
-          .then(d => { if (!d.ok) throw new Error(d.error || 'failed'); ibx.openKey = ''; ibx.msgs = []; return ibxLoad(); })
-          .then(() => ibxRender())
-          .catch(err => toast('Could not delete: ' + err.message, 'error'));
-        return;
-      }
-      if (act === 'del-msg') {
-        const id = el.getAttribute('data-id');
-        ibxPost('/api/inbox/delete', { ids: [id] })
-          .then(d => {
-            if (!d.ok) throw new Error(d.error || 'failed');
-            ibx.msgs = ibx.msgs.filter(x => x.id !== id);
-            if (!ibx.msgs.length) ibx.openKey = '';
-            return ibxLoad();
-          })
-          .then(() => ibxRender())
-          .catch(err => toast('Could not delete: ' + err.message, 'error'));
-        return;
-      }
-      if (act === 'chat') {
-        const sid = el.getAttribute('data-id');
-        const t = ibx.threads.find(x => x.key === key);
-        switchTab('workbench');
-        if (!goToChat(sid)) {
-          if (t && t.project && typeof selectProject === 'function') selectProject(t.project);
-          toast('That chat is not open any more');
-        }
-      }
+      if (e.target && e.target.closest && e.target.closest('[data-ibx="show"]')) openInbox('');
     });
 
     // ─── Approvals inbox ───
@@ -12018,59 +8108,59 @@ ${FILES_CSS}
       if (!n) shlApprClose();
       shlPhoneSync();
       let h = '';
-      // The rows in the system's look (F223): a pill for where it comes from, in sentence case, ds buttons.
-      const SRC = { secret: 'Secret', collab: 'Collaborator', kid: 'Kid mode', cru: 'Cru', chat: 'Chat', homepool: 'Homepool' };
+      // The rows as the phone draws them (Approvals.kt): where it comes from in a word, ds buttons, the first yes primary.
+      const SRC = { secret: 'Secret', collab: 'Collaborator', kid: 'Kid', cru: 'Cru', chat: 'Chat', homepool: 'Homepool' };
       const B = (cls) => 'ds-btn ds-btn--sm' + (cls ? ' ' + cls : '');
-      if (!n) h = '<div class="shl-appr__empty">Nothing is waiting.</div>';
-      else h = '<div class="shl-appr__bar"><span>' + n + ' waiting</span>'
+      if (!n) { panel.textContent = ''; panel.appendChild(CrundiDS.empty({ icon: 'shield', title: 'Nothing is waiting' })); return; }
+      h = '<div class="shl-appr__bar"><span>' + n + ' waiting</span>'
         + '<button type="button" class="' + B('ds-btn--ghost') + '" data-action="appr-clear-all" title="Dismiss everything in this list">Clear all</button></div>';
       for (const it of approvalItems) {
-        const who = it.name ? escHtml(it.name) + ' \u2014 ' : '';
+        const who = it.name ? escHtml(it.name) + ': ' : '';
         const src = SRC[it.source] || String(it.source || '').replace(/^./, (c) => c.toUpperCase());
         h += '<div class="shl-appr__it" data-appr="' + escHtml(it.id) + '">'
-          + '<div class="shl-appr__head"><span class="ds-pill shl-appr__src">' + escHtml(src) + '</span>'
+          + '<div class="shl-appr__head"><span class="shl-appr__src">' + escHtml(src) + '</span>'
           + '<span class="shl-appr__t">' + who + escHtml(it.title || '') + '</span></div>';
         if (it.project) h += '<div class="shl-appr__proj">' + escHtml(it.project) + '</div>';
-        if (it.detail) h += '<div class="shl-appr__detail">' + escHtml(String(it.detail).slice(0, 1200)) + '</div>';
+        if (it.detail) h += '<div class="shl-appr__detail' + (it.command || (it.source === 'collab' && it.kind === 'command') ? ' is-code' : '') + '">' + escHtml(String(it.detail).slice(0, 1200)) + '</div>';
         h += '<div class="shl-appr__acts">';
         if (it.source === 'collab' && it.host) {
           // A website. Once is often not what you mean: allowing it for the
           // chat, or for this person from now on, saves the next wait.
-          h += '<button type="button" class="' + B() + '" data-action="appr-yes" data-id="' + escHtml(it.id) + '" title="Only this request">Allow once</button>'
+          h += '<button type="button" class="' + B('ds-btn--primary') + '" data-action="appr-yes" data-id="' + escHtml(it.id) + '" title="Only this request">Allow once</button>'
             + '<button type="button" class="' + B() + '" data-action="appr-yes-session" data-id="' + escHtml(it.id) + '" title="Until this chat closes">This session</button>'
             + '<button type="button" class="' + B() + '" data-action="appr-yes-always" data-id="' + escHtml(it.id) + '" title="Add ' + escHtml(it.host) + ' to their allowed sites">Always</button>'
             + '<button type="button" class="' + B() + '" data-action="appr-no" data-id="' + escHtml(it.id) + '">Decline</button>';
         } else if (it.source === 'collab' && it.kind === 'command') {
           // A command you asked for in a collaborator's chat. Runs outside the
           // sandbox; the output goes to their chat.
-          h += '<button type="button" class="' + B() + '" data-action="appr-yes" data-id="' + escHtml(it.id) + '" title="Runs outside the sandbox as the server user; the output goes to their chat">Run</button>'
+          h += '<button type="button" class="' + B('ds-btn--primary') + '" data-action="appr-yes" data-id="' + escHtml(it.id) + '" title="Runs outside the sandbox as the server user; the output goes to their chat">Run</button>'
             + '<button type="button" class="' + B() + '" data-action="appr-no" data-id="' + escHtml(it.id) + '">Decline</button>';
         } else if (it.source === 'collab' && it.kind === 'tool') {
           // Any other permission from a collaborator's chat: once, or for the
           // rest of that chat (the CLI keeps the rule until the chat closes).
-          h += '<button type="button" class="' + B() + '" data-action="appr-yes" data-id="' + escHtml(it.id) + '" title="Only this request">Allow once</button>'
+          h += '<button type="button" class="' + B('ds-btn--primary') + '" data-action="appr-yes" data-id="' + escHtml(it.id) + '" title="Only this request">Allow once</button>'
             + '<button type="button" class="' + B() + '" data-action="appr-yes-session" data-id="' + escHtml(it.id) + '" title="Allow this kind of request until the chat closes">This session</button>'
             + '<button type="button" class="' + B() + '" data-action="appr-no" data-id="' + escHtml(it.id) + '">Decline</button>';
         } else if (it.source === 'collab') {
-          h += '<button type="button" class="' + B() + '" data-action="appr-yes" data-id="' + escHtml(it.id) + '">Approve</button>'
+          h += '<button type="button" class="' + B('ds-btn--primary') + '" data-action="appr-yes" data-id="' + escHtml(it.id) + '">Approve</button>'
             + '<button type="button" class="' + B() + '" data-action="appr-no" data-id="' + escHtml(it.id) + '">Decline</button>';
         } else if (it.source === 'kid' || it.source === 'cru') {
           // Kid Cru asking the parent, or Cru asking from a wake-up: each answer the question offers.
-          h += (it.choices || []).map(function (c) { return '<button type="button" class="' + B() + '" data-action="' + (it.source === 'cru' ? 'appr-cru' : 'appr-kid') + '" data-id="' + escHtml(it.id) + '" data-choice="' + escHtml(c.id) + '">' + escHtml(c.label) + '</button>'; }).join('');
+          h += (it.choices || []).map(function (c, k) { return '<button type="button" class="' + B(k === 0 && c.id !== 'no' ? 'ds-btn--primary' : '') + '" data-action="' + (it.source === 'cru' ? 'appr-cru' : 'appr-kid') + '" data-id="' + escHtml(it.id) + '" data-choice="' + escHtml(c.id) + '">' + escHtml(c.label) + '</button>'; }).join('');
         } else if (it.source === 'homepool') {
-          h += '<button type="button" class="' + B('ds-btn--primary') + '" data-action="appr-goto" data-sid="' + escHtml(it.sessionId || '')
-            + '" data-proj="' + escHtml(it.project || '') + '" title="Its card in the chat sets the networks, the expiry and a daily cap">Open the chat</button>'
-            + '<button type="button" class="' + B() + '" data-action="appr-yes" data-id="' + escHtml(it.id) + '" title="As the chat asked: its networks, no expiry, no cap">Approve</button>'
-            + '<button type="button" class="' + B() + '" data-action="appr-no" data-id="' + escHtml(it.id) + '">Refuse</button>';
+          h += '<button type="button" class="' + B('ds-btn--primary') + '" data-action="appr-yes" data-id="' + escHtml(it.id) + '" title="As the chat asked: its networks, no expiry, no cap">Approve</button>'
+            + '<button type="button" class="' + B() + '" data-action="appr-no" data-id="' + escHtml(it.id) + '">Refuse</button>'
+            + '<button type="button" class="' + B('ds-btn--ghost') + '" data-action="appr-goto" data-sid="' + escHtml(it.sessionId || '')
+            + '" data-proj="' + escHtml(it.project || '') + '" title="Its card in the chat sets the networks, the expiry and a daily cap">Open the chat</button>';
           h += '</div></div>';
           continue;
         } else if (it.source === 'chat') {
           // Answered in the chat, where the full input and the always-allow
           // choice live. Duplicating that here would mean two half-answers.
-          h += '<button type="button" class="' + B('ds-btn--primary') + '" data-action="appr-goto" data-sid="' + escHtml(it.sessionId || '')
+          h += '<button type="button" class="' + B() + '" data-action="appr-goto" data-sid="' + escHtml(it.sessionId || '')
             + '" data-proj="' + escHtml(it.project || '') + '">Open the chat</button>';
         } else {
-          h += '<button type="button" class="' + B('ds-btn--primary') + '" data-action="appr-goto-secrets">Open secrets</button>';
+          h += '<button type="button" class="' + B() + '" data-action="appr-goto-secrets">Open secrets</button>';
         }
         // Everything can be dismissed. A chat card only leaves this list (it is
         // still answerable in its chat); anything that exists only here — a
@@ -12250,7 +8340,7 @@ ${FILES_CSS}
       renderCollabBar();
       checkDockerPresence();
       terminals = state.terminals || [];
-      if (state.services) services = state.services;   // keep sidebar heartbeat fresh
+      if (state.services) { services = state.services; if (servicesView) servicesView.state(services); }   // the sidebar's marks, and the tab follows
       if (state.scheduled) scheduledProjects = state.scheduled;
       if (state.factoryRuns) { factoryRuns = state.factoryRuns; renderFactoryBadge(); }
       if (state.projects) projects = state.projects;
@@ -12319,7 +8409,7 @@ ${FILES_CSS}
       });
       // The unread count now (and again after every reconnect), and a link
       // that opened the page on #inbox.
-      ibxLoad().then(() => { if (!ibx.hashDone) { ibx.hashDone = true; ibxFromHash(); } });
+      if (ibx()) ibx().load().then(() => { if (!ibxHashDone) { ibxHashDone = true; ibxFromHash(); } });
       es.addEventListener('approvals', (e) => {
         try {
           const d = JSON.parse(e.data);
@@ -12334,20 +8424,18 @@ ${FILES_CSS}
       es.addEventListener('secret-requests', (e) => {
         try {
           const d = JSON.parse(e.data);
-          secretRequests = d.requests || [];
-          updateSecretBadge();
-          renderSecretPrompt();
-          if (currentTab === 'secrets') renderSecrets();
+          if (secretsTab()) secretsTab().event(d);
         } catch { /* ignore */ }
       });
       es.addEventListener('schedule', () => { if (currentTab === 'schedule') loadSchedules(); });
       // A scheduled message was added, edited, cancelled or sent: {projects, chats}. The open chats hear it on their own stream; an open Scheduled messages list (claude-chat.js, Region C) listens here, as it does in a chat whose Claude has ended.
       es.addEventListener('chat-schedule', (e) => { let d = {}; try { d = JSON.parse(e.data || '{}'); } catch (err) { /* ignore */ } try { window.dispatchEvent(new CustomEvent('crundi-chat-schedule', { detail: d })); } catch (err) { /* old browser */ } });
-      es.addEventListener('voice-wakeups', () => { if (document.getElementById('vs-wake')) vsLoadWakeups(); });
+      es.addEventListener('voice-wakeups', () => settingsEvent('voice-wakeups'));
+      es.addEventListener('claude-autocompact', (e) => { let d = null; try { d = JSON.parse(e.data); } catch (err) { /* read again */ } settingsEvent('claude-autocompact', d); });
       // Kid mode switched on or off anywhere: the kid screen follows.
-      es.addEventListener('pc-lock', (e) => { try { const st = JSON.parse(e.data || '{}'); applyPcLock(st); if (document.getElementById('vs-pin')) vsLoadPin(); } catch (err) { /* ignore */ } });
+      es.addEventListener('pc-lock', (e) => { try { const st = JSON.parse(e.data || '{}'); applyPcLock(st); settingsEvent('pc-lock', st); } catch (err) { /* ignore */ } });
       es.addEventListener('voice-kid', (e) => { try { applyKidMode(JSON.parse(e.data || '{}')); } catch (err) { /* ignore */ } });
-      es.addEventListener('voice-kid-games', () => { if (document.getElementById('vs-kid')) vsLoadKid(); });
+      es.addEventListener('voice-kid-games', () => settingsEvent('voice-kid-games'));
       // Cru moving a page (show_in_crundi): only the page the owner talked to Cru from acts.
       es.addEventListener('cru-ui', (e) => { try { const d = JSON.parse(e.data || '{}'); if (d && d.page === crundiPageId && userRole !== 'collaborator') cruUiGo(d); } catch (err) { /* malformed */ } });
       // Cru's unread messages: the dot on its mark.
@@ -12362,7 +8450,8 @@ ${FILES_CSS}
         if (window.CrundiWidgets) window.CrundiWidgets.handleEvent(d);
       });
       es.addEventListener('mindmap', () => {
-        if (currentTab === 'mindmap') loadMindmap();
+        // Also when the map is in a workbench pane rather than the tab.
+        if (currentTab === 'mindmap' || mindmapInPane()) loadMindmap();
       });
       es.addEventListener('media', () => {
         // Refresh any open media browser (tab/panel or modal) and embedded views.
@@ -12417,7 +8506,7 @@ ${FILES_CSS}
         if (!token || !$('#app').classList.contains('visible')) return;
         if (kanbanVisible()) loadKanban();
         else if (currentTab === 'mindmap') loadMindmap();
-        else if (currentTab === 'secrets') loadSecrets();
+        else if (currentTab === 'secrets' && secretsTab()) secretsTab().load();
         else if (currentTab === 'services') loadServices();
       }, 400);
     }
@@ -12451,8 +8540,7 @@ ${FILES_CSS}
     // jump list, the usage history or the panel of things waiting on you.
     function shlBackClose() {
       if (shlJump && shlJump.isOpen && shlJump.isOpen()) { shlJump.close(); return true; }
-      if (document.querySelector('.ds-menu.is-open')) { CrundiDS.closeMenu(); return true; }
-      if (document.querySelector('.ds-sheet.is-open')) { CrundiDS.closeSheet(); return true; }
+      if (document.querySelector('.ds-menu.is-open, .ds-sheet.is-open')) { CrundiDS.back(); return true; }
       // Cru on the phone's whole screen: Back leaves it, as its own Back arrow does (3.4).
       if (cruFrame.on && cruFrame.form === 'phone' && cruClose()) return true;
       const ap = document.getElementById('appr-panel');
@@ -12462,134 +8550,55 @@ ${FILES_CSS}
       return false;
     }
 
-    // ─── Add Project Modal ───
-    function showAddModal() {
-      const modal = $('#add-project-modal');
-      modal.classList.add('visible');
-
-      if (projectMode === 'single') {
-        $('#modal-single-fields').style.display = '';
-        $('#modal-multi-fields').style.display = 'none';
-        $('#proj-name-single').value = '';
-        const sep = projectsDir.includes('/') ? '/' : '\\\\';
-        $('#modal-single-hint').textContent = 'Folder: ' + projectsDir + sep + '...';
-        setTimeout(() => $('#proj-name-single').focus(), 100);
-      } else {
-        $('#modal-single-fields').style.display = 'none';
-        $('#modal-multi-fields').style.display = '';
-        $('#proj-alias').value = '';
-        $('#proj-path').value = '';
-        $('#proj-name').value = '';
-        setTimeout(() => $('#proj-alias').focus(), 100);
-      }
+    // ─── Add a project ───
+    const slug = (s) => String(s || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
+    const postJson = async (path, body) => (await apiFetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
+    /** One folder of projects: a name is enough. Projects anywhere: an alias and the folder, made if it is not there. */
+    async function showAddModal() {
+      const single = projectMode === 'single';
+      const sep = projectsDir.includes('/') ? '/' : '\\\\';
+      const v = await CrundiDS.form(single ? {
+        title: 'Add project', okLabel: 'Add',
+        fields: [{ name: 'name', label: 'Name', placeholder: 'my-project', required: true, desc: 'Its folder is made in ' + projectsDir + sep, check: (t) => /[\\\\/]/.test(t) ? 'Its name only, not a path' : slug(t) ? '' : 'A name needs a letter or a number' }],
+        onOk: (f) => postJson('/api/projects', { alias: slug(f.name), name: f.name.trim(), create: true }),
+      } : {
+        title: 'Add project', okLabel: 'Add',
+        fields: [
+          { name: 'alias', label: 'Alias', placeholder: 'my-project', required: true, mono: true, desc: 'Letters, numbers, _ and -', check: (t) => t.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '') ? '' : 'An alias needs a letter or a number' },
+          { name: 'path', label: 'Folder', placeholder: navigator.platform.indexOf('Win') === 0 ? 'C:\\\\Projects\\\\my-project' : '/home/me/my-project', required: true, mono: true },
+          { name: 'name', label: 'Name', placeholder: 'My project', desc: 'What it is called on screen. Empty: the alias.' },
+        ],
+        onOk: async (f) => {
+          const alias = f.alias.trim().toLowerCase().replace(/[^a-z0-9_-]/g, ''), path = f.path.trim();
+          let there = true;
+          try { there = (await postJson('/api/projects/check-path', { path })).exists; } catch { /* the server says it when it adds it */ }
+          if (there === false && !(await CrundiDS.ask({ title: 'Make this folder?', body: path + ' is not there yet.', confirm: 'Make it' }))) return { ok: false, error: 'This folder is not there', field: 'path' };
+          return postJson('/api/projects', { alias, path, name: f.name.trim() || alias, create: there === false });
+        },
+      });
+      if (!v) return;
+      toast(single ? 'Project created' : 'Project added', 'success');
+      await loadProjects();
+      selectProject(single ? slug(v.name) : v.alias.trim().toLowerCase().replace(/[^a-z0-9_-]/g, ''));
     }
 
-    function hideAddModal() {
-      $('#add-project-modal').classList.remove('visible');
-    }
-
-    async function addProject() {
-      if (projectMode === 'single') {
-        return addProjectSingle();
-      }
-      return addProjectMulti();
-    }
-
-    async function addProjectSingle() {
-      const rawName = $('#proj-name-single').value.trim();
-      if (!rawName) { toast('Project name is required', 'error'); return; }
-      const alias = rawName.toLowerCase().replace(/[^a-z0-9_-]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
-      if (!alias) { toast('Invalid project name', 'error'); return; }
-      try {
-        const res = await apiFetch('/api/projects', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ alias, name: rawName, create: true }),
-        });
-        const data = await res.json();
-        if (data.ok) {
-          hideAddModal();
-          toast('Project created', 'success');
-          await loadProjects();
-          selectProject(alias);
-        } else {
-          toast(data.error || 'Failed', 'error');
-        }
-      } catch (err) {
-        toast('Error: ' + err.message, 'error');
-      }
-    }
-
-    async function addProjectMulti() {
-      const alias = $('#proj-alias').value.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
-      const path = $('#proj-path').value.trim();
-      const name = $('#proj-name').value.trim() || alias;
-      if (!alias || !path) { toast('Alias and path are required', 'error'); return; }
-
-      // Check if path exists
-      let pathExists = true;
-      try {
-        const checkRes = await apiFetch('/api/projects/check-path', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ path }),
-        });
-        const checkData = await checkRes.json();
-        pathExists = checkData.exists;
-      } catch { /* assume exists */ }
-
-      let shouldCreate = false;
-      if (!pathExists) {
-        if (!confirm('Path does not exist. Create empty folder?')) return;
-        shouldCreate = true;
-      }
-
-      try {
-        const res = await apiFetch('/api/projects', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ alias, path, name, create: shouldCreate }),
-        });
-        const data = await res.json();
-        if (data.ok) {
-          hideAddModal();
-          toast('Project added', 'success');
-          await loadProjects();
-          selectProject(alias);
-        } else {
-          toast(data.error || 'Failed', 'error');
-        }
-      } catch (err) {
-        toast('Error: ' + err.message, 'error');
-      }
-    }
-
-    // ─── Import ───
+    // ─── Import from an older install ───
     async function checkImport() {
       try {
         const res = await apiFetch('/api/import/check');
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.available) {
-          $('#import-dialog').classList.add('visible');
-        }
-      } catch { /* ignore */ }
-    }
-
-    async function doImport() {
-      try {
-        const res = await apiFetch('/api/import', { method: 'POST' });
-        const data = await res.json();
-        if (data.ok) {
-          toast('Imported ' + (data.projects || 0) + ' projects', 'success');
-          await loadProjects();
-        } else {
-          toast('Import failed: ' + (data.error || 'Unknown'), 'error');
-        }
-      } catch (err) {
-        toast('Import error: ' + err.message, 'error');
-      }
-      $('#import-dialog').classList.remove('visible');
+        if (!res.ok || !(await res.json()).available) return;
+      } catch { return; }
+      let got = null;
+      askInTurn(async () => {
+        const yes = await CrundiDS.ask({
+          title: 'Import your projects and services?', confirm: 'Import',
+          body: 'There is data here from an earlier Claude Telegram Bot install.',
+        }, { cancel: 'Skip', onOk: async () => { got = await postJson('/api/import'); return got; } });
+        if (!yes) return;
+        const n = (got && got.projects) || 0;
+        toast('Imported ' + n + (n === 1 ? ' project' : ' projects'), 'success');
+        await loadProjects();
+      });
     }
 
     // ─── Tabs ───
@@ -12633,10 +8642,6 @@ ${FILES_CSS}
       // A panel's menu or popover (a chat's "…", Agents, Secrets) belongs to the tab being left: it closes with it,
       // never staying over the next one (F70).
       if (tab !== currentTab && window.CrundiDS) { try { CrundiDS.closeMenu(false); if (CrundiDS.closePop) CrundiDS.closePop(false); } catch { /* none open */ } }
-      // Leaving the Secrets tab — forget any revealed values for safety.
-      if (currentTab === 'secrets' && tab !== 'secrets') {
-        for (const k in revealedSecrets) delete revealedSecrets[k];
-      }
       // Return any workbench-embedded panel nodes to their tab slots before we
       // toggle tab visibility (so the destination tab can show its panel). When
       // re-entering the Workbench tab, renderTermGrid() re-embeds them.
@@ -12646,10 +8651,15 @@ ${FILES_CSS}
       if (currentTab === 'docker' && tab !== 'docker' && dockerView) dockerView.hide();
       if (currentTab === 'homepool' && tab !== 'homepool' && homepoolView) homepoolView.hide();
       if (currentTab === 'workers' && tab !== 'workers' && workersView) workersView.hide();
+      if (currentTab === 'settings' && tab !== 'settings' && settingsView) settingsView.hide();
       if (currentTab === 'factories' && tab !== 'factories' && factoriesView) factoriesView.hide();
       if (gitTab && tab !== 'git' && !(tab === 'workbench' && wbCells.some(c => c.kind === 'git'))) gitTab.hide();
       if (filesView && tab !== 'files' && !(tab === 'workbench' && wbCells.some(c => c.kind === 'files'))) filesView.hide();
+      if (servicesView && tab !== 'services') servicesView.hide();
       currentTab = tab;
+      ibxLit();
+      // Secrets left: a value shown is gone from the page. What Claude waits for floats over every tab but that one.
+      if (secretsView && tab !== 'secrets') secretsView.leave(); else if (secretsView) secretsView.draw();
       $$('#tab-bar .tab-btn').forEach(b => { const on = b.dataset.tab === tab; b.classList.toggle('active', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
       $$('.tab-panel').forEach(p => p.classList.toggle('visible', p.dataset.panel === tab));
       // The open tab never folds into More, and the phone's bottom bar and strip follow it.
@@ -12662,18 +8672,18 @@ ${FILES_CSS}
       if (tab === 'homepool') loadHomepoolTab();
       if (tab === 'workers') loadWorkersTab();
       if (tab === 'factories') loadFactoriesTab();
-      if (tab === 'browsers') loadBrowsers();
+      if (tab === 'browsers' && browsersTab()) browsersTab().show();
       if (tab === 'git') gitTabShow();
       if (tab === 'files') filesShow();
       if (tab === 'kanban') loadKanban();
       if (tab === 'notes') loadNotesTab();
-      if (tab === 'secrets') loadSecrets();
+      if (tab === 'secrets' && secretsTab()) secretsTab().show();
       if (tab === 'mindmap') loadMindmap();
       if (tab === 'media') loadMedia();
       if (tab === 'widgets') loadWidgetsTab();
       if (tab === 'schedule') loadSchedules();
-      if (tab === 'info') renderInfo();
-      if (tab === 'settings') renderSettings();
+      if (tab === 'info' && infoTab()) infoTab().show();
+      if (tab === 'settings') settingsShow();
       ensureStatsPolling();
     }
 
@@ -12855,7 +8865,7 @@ ${FILES_CSS}
           // Only what this person has: a collaborator has no Git tab and no inbox (both the owner's).
           const which = b.dataset.shlNav;
           const tab = document.querySelector('#tab-bar .tab-btn[data-tab="' + which + '"]');
-          const off = which === 'inbox' ? (userRole === 'collaborator' || !ibx.supported)
+          const off = which === 'inbox' ? !ibxHere()
             : (which === 'git' || which === 'kanban') ? !!(tab && (tab.classList.contains('collab-hide') && document.body.classList.contains('is-collab'))) : false;
           if (b.hidden !== off) b.hidden = off;
         });
@@ -13315,7 +9325,7 @@ ${FILES_CSS}
         extra.push({ icon: 'git-branch', title: 'Ask the owner to merge', act: 'collab-merge' });
       }
       if (shlTg.configured && !shlTg.connected) extra.push({ icon: 'send', title: 'Telegram offline', act: 'conn-open', desc: 'The bot is set up but not connected' });
-      if (userRole !== 'collaborator') extra.push({ icon: 'zap', title: 'What\\u2019s new', act: 'whats-new' });
+      if (userRole !== 'collaborator') extra.push({ icon: 'star', title: 'What\\u2019s new', act: 'whats-new' });
       if (extra.length) rows.push({ sep: true }, ...extra);
       const body = sh.querySelector('.shl-sheet__body');
       const html = rows.map(r => shlRowHtml(r, true)).join('');
@@ -13332,9 +9342,8 @@ ${FILES_CSS}
       const kinds = [['terminal', 'terminal', 'Terminal'], ['files', 'folder', 'Files'], ['git', 'git-branch', 'Git'], ['kanban', 'kanban', 'Kanban'], ['notes', 'note', 'Notes'],
         ['mindmap', 'mindmap', 'Mindmap'], ['media', 'images', 'Media'], ['factory', 'factory', 'Factory']];
       if (widgetsOn()) kinds.push(['widget', 'grid', 'Widget']);
-      const collab = userRole === 'collaborator';
       const rows = [{ group: 'Add a panel' }];
-      for (const [k, icn, label] of kinds) if (!(collab && COLLAB_HIDDEN_WB.indexOf(k) >= 0)) rows.push({ icon: icn, title: label, act: 'wb-add', data: { kind: k } });
+      for (const [k, icn, label] of kinds) if (!wbHidden(k)) rows.push({ icon: icn, title: label, act: 'wb-add', data: { kind: k } });
       rows.push({ group: 'Layout' });
       rows.push({ icon: 'square', title: 'One at a time', act: 'shl-wb-layout', data: { v: 'cols' }, radio: mobileMosaic });
       rows.push({ icon: 'layers', title: 'All stacked', act: 'shl-wb-layout', data: { v: 'stack' }, radio: !mobileMosaic });
@@ -13405,7 +9414,7 @@ ${FILES_CSS}
       const v = gitTabView();
       if (!v) {
         const el = document.getElementById('git-panel');
-        if (el) el.innerHTML = '<div class="git-empty">The Git tab could not load. Reload the page</div>';
+        if (el) el.innerHTML = '<div class="ds-empty"><div class="ds-empty__t">The Git tab could not load</div><div class="ds-empty__s">Reload the page</div></div>';
         return false;
       }
       v.show();
@@ -13458,11 +9467,6 @@ ${FILES_CSS}
     // The whole file is held in memory to do that, so past a size it is not
     // worth the risk on a phone and the old way is used.
     const DL_INAPP_MAX = 600 * 1024 * 1024;
-    let dlTray = null;
-    function dlTrayEl() {
-      if (!dlTray) { dlTray = document.createElement('div'); dlTray.className = 'dl-tray'; dlTray.setAttribute('aria-live', 'polite'); document.body.appendChild(dlTray); }
-      return dlTray;
-    }
     function fmtDlSize(n) { const v = Number(n) || 0; return v >= 1048576 ? (v / 1048576).toFixed(1) + ' MB' : v >= 1024 ? Math.round(v / 1024) + ' KB' : v + ' B'; }
     /** @param {{url:string, name:string, size?:number, quiet?:boolean}} o  url is an /api path; the sign-in header is added
      *  here. quiet: the caller says a failure itself, so the tray's row goes without one. -> { ok, error?, cancelled? } */
@@ -13489,16 +9493,8 @@ ${FILES_CSS}
         toast('Downloading ' + name + ' in the browser (too large to do in the app)');
         return { ok: true };
       }
-      const row = document.createElement('div');
-      row.className = 'dl-row';
-      row.innerHTML = '<span class="dl-ic">' + ic('download') + '</span><span class="dl-meta"><span class="dl-name"></span><span class="dl-sub">Starting…</span><span class="dl-bar"><span></span></span></span><button class="dl-x" title="Cancel" aria-label="Cancel">×</button>';
-      row.querySelector('.dl-name').textContent = name;
-      const sub = row.querySelector('.dl-sub'), bar = row.querySelector('.dl-bar > span'), x = row.querySelector('.dl-x');
-      dlTrayEl().appendChild(row);
       const ctl = new AbortController();
-      let finished = false;
-      const leave = (ms) => setTimeout(() => { row.classList.add('out'); setTimeout(() => row.remove(), 220); }, ms);
-      x.addEventListener('click', () => { if (finished) { row.remove(); return; } ctl.abort(); });
+      const row = window.CrundiNotices.download(name, () => ctl.abort());
       try {
         const res = await apiFetch(o.url, { signal: ctl.signal });
         if (!res.ok) {
@@ -13517,8 +9513,7 @@ ${FILES_CSS}
             const now = Date.now();
             if (now - lastPaint > 120) {
               lastPaint = now;
-              sub.textContent = total ? fmtDlSize(got) + ' of ' + fmtDlSize(total) : fmtDlSize(got);
-              if (total) bar.style.width = Math.min(100, (got / total) * 100).toFixed(1) + '%';
+              row.going(total ? fmtDlSize(got) + ' of ' + fmtDlSize(total) : fmtDlSize(got), total ? got / total : null);
             }
           }
         } else { const b = await res.blob(); chunks.push(b); got = b.size; }
@@ -13528,20 +9523,13 @@ ${FILES_CSS}
         a.href = href; a.download = name;
         document.body.appendChild(a); a.click(); a.remove();
         setTimeout(() => URL.revokeObjectURL(href), 60000);
-        finished = true;
-        bar.style.width = '100%';
-        row.classList.add('done');
-        sub.textContent = 'Saved · ' + fmtDlSize(got);
-        leave(4500);
+        row.saved('Saved, ' + fmtDlSize(got));
         return { ok: true };
       } catch (err) {
-        finished = true;
         const cancelled = !!(err && err.name === 'AbortError');
         // A caller that shows the failure itself (a widget's alert line with Retry, o.quiet) gets it said once, there.
-        if (o.quiet && !cancelled) { row.remove(); return { ok: false, error: (err && err.message) || 'Download failed' }; }
-        row.classList.add('failed');
-        sub.textContent = cancelled ? 'Cancelled' : ((err && err.message) || 'Download failed');
-        leave(cancelled ? 1200 : 7000);
+        if (o.quiet && !cancelled) { row.gone(); return { ok: false, error: (err && err.message) || 'Download failed' }; }
+        if (cancelled) row.cancelled(); else row.failed((err && err.message) || 'Download failed');
         // What it says, for a caller that shows it (a widget's alert line with Retry); a cancel is no failure.
         return cancelled ? { ok: true, cancelled: true } : { ok: false, error: (err && err.message) || 'Download failed' };
       }
@@ -13595,19 +9583,24 @@ ${FILES_CSS}
     /** Close the topmost thing that is open. True if something was. */
     function backCloseTop() {
       if (shlBackClose()) return true;
-      const zoom = document.querySelector('.wg-zoom');
-      if (zoom) { if (zoom._close) zoom._close(); else zoom.remove(); return true; }
       const lb = document.getElementById('media-lightbox');
       if (lb && lb.classList.contains('visible')) { closeMediaLightbox(); return true; }
       const fs = document.fullscreenElement || document.webkitFullscreenElement;
       if (fs && fs !== document.documentElement) { if (fs._wgLeaveFull) fs._wgLeaveFull(); else { try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch { /* already out */ } } return true; }
       if (window.CrundiFiles && CrundiFiles.back()) return true;
+      if (currentTab === 'workers' && workersView && workersView.back()) return true;
+      if (currentTab === 'services' && servicesView && servicesView.back()) return true;
+      if (currentTab === 'docker' && dockerView && dockerView.back()) return true;
+      if (currentTab === 'homepool' && homepoolView && homepoolView.back()) return true;
+      if (currentTab === 'inbox' && ibxView && ibxView.back()) return true;
+      if (currentTab === 'notes' && notesTab && notesTab.mgr && notesTab.mgr.back()) return true;
+      if (currentTab === 'schedule' && scheduleTab && scheduleTab.back()) return true;
+      if (currentTab === 'mindmap' && mindmapTab && mindmapTab.back()) return true;
+      if (currentTab === 'settings' && settingsView && settingsView.back()) return true;
       if (gitVisible()) {   // only the tab on view
         if (gitTab && gitTab.back && gitTab.back()) return true;
       }
       if (window.CrundiWhatsNew && window.CrundiWhatsNew.isOpen()) { window.CrundiWhatsNew.close(); return true; }
-      const mmHelp = document.getElementById('mm-help-modal');
-      if (mmHelp && mmHelp.classList.contains('visible')) { mmHelp.classList.remove('visible'); return true; }
       if (paneFull.key) { setPaneFull(null, false); return true; }
       return false;
     }
@@ -13689,93 +9682,27 @@ ${FILES_CSS}
       openLinkMenu(a, e.clientX || r.left, (e.clientY || r.bottom) + 10);
     }, true);
 
-    // ─── Services ───
-    // How a port is exposed is a property of the port, not of the service, so
-    // forwards live in their own store and are matched back by port here.
-    let forwards = [];
-    let forwardOpts = null;
-    // Which card is currently naming a forward: { key, port, mode }.
-    let exposeEdit = null;
-
-    // Service keys look like "playground:Test"; hostnames may only be
-    // lowercase letters, digits and hyphens, so the key cannot be the default.
-    function defaultForwardName(s) {
-      const raw = String(s.name || s.key || '').split(':').pop();
-      return raw.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32) || 'app';
-    }
-
-    async function loadForwards() {
-      try {
-        const [fr, or_] = await Promise.all([
-          apiFetch('/api/forwards'),
-          forwardOpts ? Promise.resolve(null) : apiFetch('/api/forwards/options'),
-        ]);
-        const fd = await fr.json();
-        forwards = (fd && fd.forwards) || [];
-        if (or_) { const od = await or_.json(); if (od && od.ok) forwardOpts = od; }
-      } catch { /* the card falls back to tunnel-only */ }
-    }
-
-    // Forwards no service card shows: made directly (by Claude, say) on a port
-    // no service records. Listed so the owner can see them, say which project
-    // each serves (outside collaborators on that project may open it while it
-    // is private), or remove them.
-    function otherForwardsHtml() {
-      if (userRole === 'collaborator') return '';
-      const shownPorts = new Set((services || []).map(function (s) { return Number(s.tunnelPort || 0); }).filter(Boolean));
-      const loose = (forwards || []).filter(function (f) {
-        return !shownPorts.has(Number(f.port)) && (!currentProject || !f.project || f.project === currentProject);
-      });
-      if (!loose.length) return '';
-      const aliases = (projects || []).map(function (p) { return p.alias; });
-      return '<div class="svc-other-fwd"><div class="svc-other-head">Other forwards</div>'
-        + '<div class="svc-other-hint">Not linked to a service. Pick the project each one serves: outside collaborators on that project can open it.</div>'
-        + loose.map(function (f) {
-          return '<div class="svc-other-row">'
-            + '<a class="tunnel-link" href="' + escHtml(f.url || '') + '" target="_blank">' + escHtml(f.url || f.host) + '</a>'
-            + (f.public ? '<span class="svc-pub-tag" title="Reachable without signing in to Crundi">public</span>' : '')
-            + '<span class="svc-tunnel-badge">port ' + escHtml(String(f.port)) + '</span>'
-            + '<select class="svc-fwd-proj" data-fwd-project="1" data-host="' + escHtml(f.host) + '" title="Outside collaborators on this project may open it">'
-            + '<option value="">No project</option>'
-            + aliases.map(function (a) { return '<option value="' + escHtml(a) + '"' + (f.project === a ? ' selected' : '') + '>' + escHtml(a) + '</option>'; }).join('')
-            + '</select>'
-            + '<button class="svc-btn danger" data-action="fwd-remove" data-host="' + escHtml(f.host) + '" title="Remove this forward">' + ic('trash') + '</button>'
-            + '</div>';
-        }).join('')
-        + '</div>';
-    }
-
-    async function setForwardProject(host, project) {
-      try {
-        const r = await apiFetch('/api/forwards/' + encodeURIComponent(host), {
-          method: 'PATCH', body: JSON.stringify({ project: project }),
-        }).then(function (x) { return x.json(); });
-        if (!r.ok) toast(r.error || 'Could not save that', 'error');
-        else toast(project ? host + ' now serves ' + project : host + ' is not linked to a project', 'success');
-      } catch (e) { toast('Could not save that', 'error'); }
-      await loadServices();
-    }
-
-    document.addEventListener('change', function (e) {
-      const sel = e.target && e.target.closest ? e.target.closest('select[data-fwd-project]') : null;
-      if (sel) setForwardProject(sel.getAttribute('data-host'), sel.value);
-    });
-
-    function forwardForPort(port) {
-      return forwards.find(f => Number(f.port) === Number(port)) || null;
-    }
-
-    async function loadServices() {
-      try {
-        const res = await apiFetch('/api/services');
-        const data = await res.json();
-        services = data.services || [];
-        await loadForwards();
-        renderServices();
-        renderProjects(); // refresh sidebar heartbeats
-      } catch (err) {
-        toast('Failed to load services: ' + err.message, 'error');
+    // ─── Services (app/vendor/crundi-services.js) ───
+    //
+    // The project's services, how each is reached from outside, and the forwards no service shows: the module draws the
+    // tab (docs/design-system.md, Patterns, Services). The page keeps the list in services for the sidebar's marks, hands
+    // it the state pushes, and feeds it the stats poll below, which Info shares.
+    let servicesView = null;
+    function loadServices() {
+      if (!window.CrundiServices) { toast('The Services view did not load. Reload the page.', 'error'); return; }
+      if (!servicesView) {
+        servicesView = window.CrundiServices.mount(document.getElementById('services-panel'), {
+          apiFetch: apiFetch,
+          toast: toast,
+          icon: ic,
+          role: () => userRole,
+          project: () => currentProject || '',
+          projects: () => (projects || []).map(p => ({ alias: p.alias, name: p.name })),
+          changed: (list) => { services = list; renderProjects(); },
+        });
       }
+      servicesView.show();
+      if (lastStats) servicesView.stats(lastStats.services);
     }
 
     // ─── Live usage ───
@@ -13795,760 +9722,14 @@ ${FILES_CSS}
       return (v >= 100 ? Math.round(v) : v.toFixed(1)) + ' ' + u[i];
     }
 
-    function fmtPct(n) { return n == null ? '\\u2014' : (n >= 100 ? Math.round(n) : n.toFixed(1)) + '%'; }
+    /** The services' numbers go to the tab, which writes only what changed. */
+    function applyServiceStats(map) { if (servicesView) servicesView.stats(map); }
 
-    function fmtDur(sec) {
-      if (sec == null || !isFinite(sec)) return '\\u2014';
-      var d = Math.floor(sec / 86400), h = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60);
-      if (d) return d + 'd ' + h + 'h';
-      if (h) return h + 'h ' + m + 'm';
-      return m + 'm';
-    }
-
-    // Green until it matters. These thresholds are the whole colour system.
-    function lvl(pct) { return pct >= 85 ? 'lv-hot' : pct >= 60 ? 'lv-warn' : 'lv-ok'; }
-    function lvlColor(pct) {
-      return pct >= 85 ? 'var(--red)' : pct >= 60 ? 'var(--yellow)' : 'var(--green)';
-    }
-
-    /**
-     * Zero-anchored sparkline over the values, scaled to max.
-     * Returns an empty chart below two points: one sample is not a trend, and
-     * drawing a flat line for it would imply history that does not exist yet.
-     */
-    function sparkSvg(vals, max, color, cls) {
-      var klass = cls || 'stat-spark';
-      var open = '<svg class="' + klass + '" viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden="true">';
-      if (!vals || vals.length < 2 || !(max > 0)) return open + '</svg>';
-      var n = vals.length, d = '';
-      for (var i = 0; i < n; i++) {
-        var x = (i / (n - 1)) * 100;
-        var r = Math.max(0, Math.min(1, vals[i] / max));
-        var y = 19 - r * 18;
-        d += (i ? 'L' : 'M') + x.toFixed(2) + ' ' + y.toFixed(2);
-      }
-      return open
-        + '<path class="area" d="' + d + 'L100 20L0 20Z" fill="' + color + '"/>'
-        + '<path class="line" d="' + d + '" stroke="' + color + '"/>'
-        + '</svg>';
-    }
-
-    function maxOf(vals, floor) {
-      var m = floor || 0;
-      for (var i = 0; i < (vals || []).length; i++) if (vals[i] > m) m = vals[i];
-      return m;
-    }
-
-    /**
-     * The usage strip for one running service.
-     *
-     * CPU is a share of ONE core, the same figure top(1) reports, so a service
-     * using two cores reads 200% rather than being silently capped at 100.
-     */
-    function statStripInner(st) {
-      if (!st) return '';
-      var cpuH = st.cpuHistory || [];
-      var memH = st.memHistory || [];
-      // Anchored at one full core so idle noise is not amplified into a mountain
-      // range, but still grows for a service that genuinely uses more.
-      var cpuMax = maxOf(cpuH, 100);
-      var memMax = maxOf(memH, 0) * 1.25;
-      var cpuC = lvlColor(st.cpuPct == null ? 0 : st.cpuPct);
-      // A compose service is measured by its containers, not by the process
-      // Crundi spawned, so the badge names what was actually read. Showing a
-      // pid there would point at the compose client, which owns none of it.
-      var badge = '';
-      var memTip = 'Resident memory across the whole process tree';
-      if (st.containers) {
-        var n = st.containers.length;
-        memTip = 'Total across the containers this service started';
-        if (!n) {
-          badge = '<span class="stat-pid" title="This service runs docker compose, but none of its containers are up">no containers</span>';
-        } else {
-          var names = [];
-          for (var ci = 0; ci < n; ci++) names.push(st.containers[ci].name);
-          badge = '<span class="stat-pid" title="' + escHtml(names.join(', ')) + '">'
-            + n + (n === 1 ? ' container' : ' containers') + '</span>';
-        }
-      } else if (st.pid) {
-        badge = '<span class="stat-pid">pid ' + st.pid + '</span>';
-      }
-      return '<div class="stat-cell" title="Share of one CPU core, as top reports it">'
-        + '<span class="stat-k">CPU</span>'
-        + '<span class="stat-v">' + fmtPct(st.cpuPct) + '</span>'
-        + sparkSvg(cpuH, cpuMax, cpuC)
-        + '</div>'
-        + '<div class="stat-cell" title="' + memTip + '">'
-        + '<span class="stat-k">Memory</span>'
-        + '<span class="stat-v">' + fmtBytes(st.memory) + '</span>'
-        + sparkSvg(memH, memMax, 'var(--sky)')
-        + '</div>'
-        + badge;
-    }
-
-    /** Patch the strips in place — a full re-render would close open logs. */
-    function applyServiceStats(map) {
-      var m = map || {};
-      // Every strip on screen, not just the ones in the payload: a service that
-      // stopped between polls drops out of the payload entirely, and skipping it
-      // would leave its last numbers frozen on the card looking live.
-      var strips = document.querySelectorAll('.stat-strip');
-      for (var i = 0; i < strips.length; i++) {
-        // The id was written through escHtml, but the parser decodes attribute
-        // entities, so .id reads back as the raw key the payload is keyed by.
-        var key = strips[i].id.slice('svc-stat-'.length);
-        strips[i].innerHTML = m[key] ? statStripInner(m[key]) : '';
-      }
-    }
-
-    function sysBar(pct) {
-      var p = Math.max(0, Math.min(100, pct || 0));
-      return '<div class="sys-bar"><i class="' + lvl(p) + '" style="width:' + p.toFixed(1) + '%"></i></div>';
-    }
-
-    function sysLine(label, value) {
-      return '<div class="sys-line"><span class="sys-k">' + escHtml(label) + '</span>'
-        + '<span class="sys-v">' + escHtml(value) + '</span></div>';
-    }
-
-    /** The machine panel in Info. */
-    function renderSystemStats(sys) {
-      var el = $('#sys-stats-body');
-      if (!el || !sys) return;
-      var cpu = sys.cpu || {};
-      var mem = sys.mem || {};
-      var disk = sys.disk || {};
-      var host = sys.host || {};
-
-      // Per-core strip: the signature of this panel.
-      var cores = cpu.cores || [];
-      var coreBars = '';
-      for (var i = 0; i < cores.length; i++) {
-        var c = cores[i] == null ? 0 : cores[i];
-        coreBars += '<div class="sys-core" title="Core ' + i + ' \\u00b7 ' + fmtPct(cores[i]) + '">'
-          + '<i class="' + lvl(c) + '" style="height:' + c.toFixed(1) + '%"></i></div>';
-      }
-
-      var memPct = mem.total ? (mem.used / mem.total) * 100 : 0;
-      var diskPct = disk.total ? (disk.used / disk.total) * 100 : 0;
-      var hist = (sys.history && sys.history.cpu) || [];
-
-      var html = '<div class="sys-block">'
-        + sysLine('CPU', fmtPct(cpu.overall))
-        + (coreBars ? '<div class="sys-cores">' + coreBars + '</div>' : '')
-        + sparkSvg(hist, 100, lvlColor(cpu.overall || 0), 'sys-spark')
-        + '</div>';
-
-      html += '<div class="sys-block">'
-        + sysLine('Memory', fmtBytes(mem.used) + ' of ' + fmtBytes(mem.total))
-        + sysBar(memPct)
-        + '</div>';
-
-      if (mem.swapTotal > 0) {
-        html += '<div class="sys-block">'
-          + sysLine('Swap', fmtBytes(mem.swapUsed) + ' of ' + fmtBytes(mem.swapTotal))
-          + sysBar((mem.swapUsed / mem.swapTotal) * 100)
-          + '</div>';
-      }
-
-      html += '<div class="sys-block">'
-        + sysLine('Disk', fmtBytes(disk.used) + ' of ' + fmtBytes(disk.total))
-        + sysBar(diskPct)
-        + '</div>';
-
-      html += '<div class="sys-block">';
-      // Windows has no load average and no /proc/net/dev; those rows are left
-      // out entirely rather than shown as a convincing zero.
-      if (sys.load) {
-        html += sysLine('Load', sys.load.one.toFixed(2) + '  ' + sys.load.five.toFixed(2) + '  ' + sys.load.fifteen.toFixed(2));
-      }
-      if (sys.net && sys.net.rxPerSec != null) {
-        html += sysLine('Traffic', 'down ' + fmtBytes(sys.net.rxPerSec) + '/s   up ' + fmtBytes(sys.net.txPerSec) + '/s');
-      }
-      html += sysLine('Uptime', fmtDur(sys.uptimeSec));
-      html += sysLine('Crundi', fmtDur(sys.processUptimeSec) + ' \\u00b7 ' + fmtBytes(sys.processRssBytes));
-      html += sysLine('Machine', host.hostname || '\\u2014');
-      html += sysLine('Processor', (host.cores || 0) + ' cores \\u00b7 ' + (host.cpuModel || '\\u2014'));
-      html += '</div>';
-
-      // Addresses. One line per interface, because "which IP is this box on"
-      // has more than one right answer on a machine hosting containers.
-      var ifs = sys.interfaces || [];
-      if (ifs.length) {
-        html += '<div class="sys-block">';
-        for (var n = 0; n < ifs.length; n++) {
-          html += sysLine(ifs[n].name, ifs[n].addresses.map(function (a) { return a.address; }).join('  '));
-        }
-        html += '</div>';
-      }
-
-      el.innerHTML = html;
-    }
-
-    var sreqArmed = null;    // request id whose PIN field is open
-    var sreqAuto = false;    // opened by itself (the first card), so not focused
-    var sreqAllow = { on: false, duration: '1h' };   // "Allow for this chat" on that card
-    var sreqError = '';      // inline PIN error for that card
-
-    // ─── Reclaim disk space ───
-    //
-    // Probing costs real work (a directory walk, a docker query), so this loads
-    // when Info opens and after a task runs, never on the 2s stats tick.
-
-    // ─── Outside collaborators (Info tab) ───
-    //
-    // One row per PERSON, with their projects underneath — because that is how
-    // you think about it ("who has access to what"), not one row per
-    // invitation, which is how it is stored.
-    function collabTimeLeft(ms) {
-      const left = ms - Date.now();
-      if (left <= 0) return 'expired';
-      const d = Math.floor(left / 86400000);
-      if (d >= 1) return d + (d === 1 ? ' day left' : ' days left');
-      const h = Math.floor(left / 3600000);
-      if (h >= 1) return h + (h === 1 ? ' hour left' : ' hours left');
-      // Rounding up to "1 hour left" with four minutes to go is the kind of
-      // small lie that gets someone locked out mid-sentence.
-      const m = Math.max(1, Math.round(left / 60000));
-      return m + (m === 1 ? ' minute left' : ' minutes left');
-    }
-
-    /**
-     * Copy text, and say so on the button that was pressed.
-     *
-     * navigator.clipboard needs a secure context, which a plain-http LAN
-     * address is not — so there is a fallback, because "Copy" that silently
-     * does nothing is worse than no button.
-     */
-    function copyToClipboard(text, btn) {
-      const done = () => {
-        if (!btn) { toast('Copied'); return; }
-        const was = btn.textContent;
-        btn.textContent = 'Copied';
-        btn.classList.add('done');
-        setTimeout(() => { btn.textContent = was; btn.classList.remove('done'); }, 1400);
-      };
-      if (navigator.clipboard && window.isSecureContext) {
-        navigator.clipboard.writeText(text).then(done, () => fallback());
-        return;
-      }
-      fallback();
-      function fallback() {
-        const ta = document.createElement('textarea');
-        ta.value = text;
-        ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
-        document.body.appendChild(ta);
-        ta.select();
-        let ok = false;
-        try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
-        document.body.removeChild(ta);
-        if (ok) done();
-        else toast('Could not copy — select the text and copy it by hand', 'error');
-      }
-    }
-
-    /**
-     * Show the credentials for a new invitation.
-     *
-     * Every value is in a real input: selectable, copyable, and readable on a
-     * phone. The passcode exists exactly once, here — it is stored as a scrypt
-     * hash, so this dialog is the only time anyone will ever see it.
-     */
-    function showInviteModal(o) {
-      const url = location.origin;
-      const block = [
-        'Crundi access for ' + o.name,
-        '',
-        'Sign in: ' + url,
-        'Name: ' + o.name,
-        'Passcode: ' + o.passcode,
-        o.projects && o.projects.length ? 'Projects: ' + o.projects.join(', ') : '',
-        o.endsAt ? 'Access ends: ' + o.endsAt : '',
-        '',
-        'Open the link, choose "I was invited to a project", and use the name and passcode above.',
-      ].filter(Boolean).join('\\n');
-
-      const back = document.createElement('div');
-      back.className = 'inv-back';
-      const field = (lab, val, big, id) =>
-        '<div class="inv-row"><label class="inv-lab">' + escHtml(lab) + '</label>'
-        + '<div class="inv-field"><input id="' + id + '" readonly value="' + escHtml(val) + '"'
-        + (big ? ' class="big"' : '') + '>'
-        + '<button class="inv-copy" data-copy="' + id + '">Copy</button></div></div>';
-
-      back.innerHTML = '<div class="inv-box">'
-        + '<h3>' + escHtml(o.title || ('Access created for ' + o.name)) + '</h3>'
-        + '<div class="inv-sub">Send these three things to them however you like.</div>'
-        + field('Sign in at', url, false, 'inv-url')
-        + field('Name', o.name, false, 'inv-name')
-        + field('Passcode', o.passcode, true, 'inv-pass')
-        + '<div class="inv-warn">The passcode is shown only here. It is stored hashed, so it cannot be looked up later &mdash; only replaced with a new one.</div>'
-        + (o.projects && o.projects.length
-          ? '<div class="inv-list"><b>Projects:</b> ' + escHtml(o.projects.join(', '))
-            + (o.endsAt ? '<br><b>Access ends:</b> ' + escHtml(o.endsAt) : '') + '</div>'
-          : '')
-        + '<div class="inv-acts">'
-        + '<button data-copy-all="1">Copy everything</button>'
-        + '<button class="primary" data-close="1">Done</button>'
-        + '</div></div>';
-
-      back.addEventListener('click', (ev) => {
-        const c = ev.target.closest('[data-copy]');
-        if (c) { copyToClipboard(document.getElementById(c.dataset.copy).value, c); return; }
-        if (ev.target.closest('[data-copy-all]')) {
-          copyToClipboard(block, ev.target.closest('[data-copy-all]'));
-          return;
-        }
-        // Closing on the backdrop is deliberate, but only the backdrop: a
-        // stray click inside must not take the one copy of the passcode away.
-        if (ev.target === back || ev.target.closest('[data-close]')) back.remove();
-      });
-      document.body.appendChild(back);
-      const pass = document.getElementById('inv-pass');
-      if (pass) { pass.focus(); pass.select(); }
-    }
-
-    var collabSandboxOk = true;
     function fmtTok(n) {
       n = Number(n) || 0;
       if (n >= 1e6) return (Math.round(n / 1e5) / 10) + 'M';
       if (n >= 1e3) return Math.round(n / 1e3) + 'k';
       return String(n);
-    }
-    // "2M", "500k", "1,500,000" -> tokens. null when it is not a number.
-    function parseTok(raw) {
-      var m = String(raw || '').trim().toLowerCase().replace(/,/g, '').match(/^(\\d+(?:\\.\\d+)?)\\s*([km]?)$/);
-      if (!m) return null;
-      return Math.round(parseFloat(m[1]) * (m[2] === 'm' ? 1e6 : m[2] === 'k' ? 1e3 : 1));
-    }
-
-    async function collabSandboxSetup(btn) {
-      if (!confirm('Set up the collaborator sandbox?\\n\\nThis uses sudo on the server to install bubblewrap and socat, and adds an AppArmor profile that lets bubblewrap create sandboxes.')) return;
-      if (btn) { btn.disabled = true; btn.textContent = 'Setting up\\u2026'; }
-      try {
-        const r = await apiFetch('/api/collaborators', { method: 'POST', body: JSON.stringify({ action: 'sandboxSetup' }) }).then(x => x.json());
-        if (r.ok) toast('Sandbox ready', 'success');
-        else toast(r.error || 'Setup failed', 'error');
-      } catch (e) { toast('Setup failed', 'error'); }
-      loadCollaborators();
-    }
-
-    async function loadCollaborators() {
-      const box = document.getElementById('collab-body');
-      if (!box) return;
-      let d;
-      try { d = await apiFetch('/api/collaborators').then(r => r.json()); }
-      catch (e) { box.innerHTML = '<div class="sys-quiet">Could not load collaborators.</div>'; return; }
-      if (!d.ok) { box.innerHTML = '<div class="sys-quiet">Could not load collaborators.</div>'; return; }
-
-      const people = new Map();
-      for (const c of (d.collaborators || [])) {
-        const key = c.telegram ? 'tg:' + c.telegram : 'pc:' + c.name.toLowerCase();
-        if (!people.has(key)) people.set(key, { name: c.name, telegram: c.telegram, rows: [] });
-        people.get(key).rows.push(c);
-      }
-
-      let h = '';
-      // The sandbox is what keeps a collaborator's shell inside their worktree.
-      // Without it nothing is handed out, so say so first and offer the fix.
-      const sb = d.sandbox || { ok: false, problems: ['Could not check the sandbox'] };
-      collabSandboxOk = !!sb.ok;
-      if (sb.ok) {
-        h += '<div class="collab-sb ok">Sandbox ready. Collaborators\\u2019 shells are confined to their own worktree.</div>';
-      } else {
-        h += '<div class="collab-sb"><b>Sandbox not set up.</b> Invites are disabled and collaborator chats will not start until it is.'
-          + '<ul>' + (sb.problems || []).map(function (p) { return '<li>' + escHtml(p) + '</li>'; }).join('') + '</ul>'
-          + (sb.canAutoFix
-            ? '<button class="svc-btn" data-action="collab-sandbox-setup">Set up sandbox</button>'
-            : (sb.supported === false
-              ? '<div>Outside collaborators need Crundi running on Linux; this server cannot host them.</div>'
-              : '<div>On the server run: <code>sudo apt-get install -y bubblewrap socat</code></div>'))
-          + '</div>';
-      }
-      if (!people.size) h += '<div class="sys-quiet">Nobody outside has access right now.</div>';
-      for (const p of people.values()) {
-        h += '<div class="collab-person"><div class="collab-who">'
-          + '<span class="collab-name">' + escHtml(p.name) + '</span>'
-          + (p.telegram ? '<span class="collab-tg">@' + escHtml(p.telegram) + '</span>' : '<span class="collab-tg">passcode only</span>')
-          + '<button class="svc-btn" data-action="collab-reissue" data-id="' + escHtml(p.rows[0].id) + '">New passcode</button>'
-          + '</div>';
-        // Usage is per person, summed over every project they hold.
-        var used = 0, lim = 0;
-        p.rows.forEach(function (r) { used += (r.tokensUsed || 0); lim = Math.max(lim, r.tokenLimit || 0); });
-        var over = lim > 0 && used >= lim;
-        h += '<div class="collab-usage' + (over ? ' over' : '') + '">'
-          + '<span>' + escHtml(fmtTok(used)) + ' tokens' + (lim ? ' of ' + escHtml(fmtTok(lim)) : ' \\u00b7 no limit') + (over ? ' \\u00b7 limit reached' : '') + '</span>'
-          + (lim ? '<span class="collab-meter"><span style="width:' + Math.min(100, Math.round(used / lim * 100)) + '%"></span></span>' : '')
-          + '<button class="svc-btn" data-action="collab-limit" data-id="' + escHtml(p.rows[0].id) + '" data-limit="' + lim + '">' + (lim ? 'Change limit' : 'Set limit') + '</button>'
-          + (used ? '<button class="svc-btn" data-action="collab-reset-usage" data-id="' + escHtml(p.rows[0].id) + '">Reset</button>' : '')
-          + '</div>';
-        // Websites you chose "Always" for. Removing one takes effect in their
-        // next chat (a running chat keeps what it started with).
-        var sites = [];
-        p.rows.forEach(function (r) { (r.allowedDomains || []).forEach(function (x) { if (sites.indexOf(x) < 0) sites.push(x); }); });
-        if (sites.length) {
-          h += '<div class="collab-sites"><span>Allowed sites:</span>'
-            + sites.sort().map(function (x) {
-              return '<span class="collab-site">' + escHtml(x)
-                + '<button data-action="collab-domain-remove" data-id="' + escHtml(p.rows[0].id) + '" data-host="' + escHtml(x) + '" title="Remove">\\u00d7</button></span>';
-            }).join('')
-            + '</div>';
-        }
-        for (const r of p.rows) {
-          h += '<div class="collab-row' + (r.expired ? ' gone' : '') + '">'
-            + '<span class="collab-proj">' + escHtml(r.project) + '</span>'
-            + '<span class="collab-branch" title="Their branch in that project">' + escHtml(r.branch || '') + '</span>'
-            + '<span class="collab-exp">' + escHtml(r.revoked ? 'revoked' : collabTimeLeft(r.expiresAt)) + '</span>'
-            + '<span class="collab-acts">'
-            + '<button class="svc-btn" data-action="collab-extend" data-id="' + escHtml(r.id) + '">Extend</button>'
-            + '<button class="svc-btn" data-action="collab-merge-owner" data-id="' + escHtml(r.id) + '">Merge</button>'
-            + (r.revoked
-              ? '<button class="svc-btn" data-action="collab-unrevoke" data-id="' + escHtml(r.id) + '">Restore</button>'
-              : '<button class="svc-btn" data-action="collab-revoke" data-id="' + escHtml(r.id) + '">Revoke</button>')
-            + '<button class="svc-btn danger" data-action="collab-remove" data-id="' + escHtml(r.id) + '">Remove</button>'
-            + '</span></div>';
-        }
-        h += '</div>';
-      }
-
-      // Invite form. Projects is a multi-select because access is usually
-      // granted a repository at a time, and a second one later — each gets its
-      // own worktree, branch and expiry.
-      // Every field labelled. A bare number box with "7" in it does not say
-      // whether it means days, minutes or projects — and the one control here
-      // that silently decides when someone loses access is the last one that
-      // should be guessed at.
-      var projCount = (projects || []).length;
-      h += '<div class="collab-invite"><h5>Invite someone</h5>'
-        + '<label class="collab-lab" for="collab-name">Their name</label>'
-        + '<input class="collab-in" id="collab-name" placeholder="e.g. Sam" />'
-        + '<div class="collab-hint">They type this to sign in.</div>'
-        + '<label class="collab-lab" for="collab-tg">Telegram username <span class="collab-opt">optional</span></label>'
-        + '<input class="collab-in" id="collab-tg" placeholder="without the @" />'
-        + '<div class="collab-hint">Lets them use the Telegram button instead of a passcode.</div>'
-        + '<label class="collab-lab" for="collab-projects">Projects <span class="collab-opt">pick one or more</span></label>'
-        // Sized to the list so a sixth project is not hidden behind a scroll
-        // inside a four-row box.
-        + '<select class="collab-in" id="collab-projects" multiple size="' + Math.min(8, Math.max(3, projCount)) + '">'
-        + (projects || []).map(function (p) {
-          return '<option value="' + escHtml(p.alias) + '">' + escHtml(p.name || p.alias) + '</option>';
-        }).join('')
-        + '</select>'
-        + '<div class="collab-hint">Ctrl or Cmd click for several. Each gets its own git worktree and branch.</div>'
-        + '<label class="collab-lab" for="collab-days">Access lasts</label>'
-        + '<div class="collab-days-row">'
-        + '<input class="collab-in" id="collab-days" type="number" min="1" max="8760" value="7" />'
-        // Hours as well as days: "four hours to look at this" is as ordinary a
-        // request as "a fortnight to build it", and days alone cannot say it.
-        + '<select class="collab-in collab-unit-sel" id="collab-unit">'
-        + '<option value="days" selected>days</option>'
-        + '<option value="hours">hours</option>'
-        + '</select>'
-        + '</div>'
-        + '<div class="collab-hint" id="collab-expiry"></div>'
-        + '<label class="collab-lab" for="collab-limit">Token limit <span class="collab-opt">optional</span></label>'
-        + '<input class="collab-in" id="collab-limit" placeholder="e.g. 2M or 500k \\u2014 blank for no limit" />'
-        + '<div class="collab-hint">Counted across all their projects. Their chat stops the moment it is reached, and you can change it later.</div>'
-        + '<button class="svc-btn" data-action="collab-create"' + (collabSandboxOk ? '' : ' disabled title="Set up the sandbox first"') + '>Create access</button>'
-        + '<div class="sys-quiet" style="margin-top:6px">They see only the projects you pick, and nothing else on this machine.</div>'
-        + '</div>';
-      box.innerHTML = h;
-
-      // Say the actual date the access ends, not just the number of days.
-      // "7" is a quantity; "ends Sat 19 Sep" is a decision you can check.
-      var daysEl = document.getElementById('collab-days');
-      var unitEl = document.getElementById('collab-unit');
-      var expEl = document.getElementById('collab-expiry');
-      function showExpiry() {
-        var n = parseInt(daysEl.value, 10);
-        var unit = unitEl.value;
-        if (!n || n < 1) { expEl.textContent = 'Enter how long, at least 1 ' + unit.replace(/s$/, '') + '.'; return; }
-        var hours = unit === 'hours' ? n : n * 24;
-        if (hours > 8760) { expEl.textContent = 'That is over a year. The most is 365 days.'; return; }
-        var d = new Date(Date.now() + hours * 3600000);
-        // Short windows need the clock time to be checkable at all: "ends
-        // Sat" is useless when the whole grant is four hours long.
-        var txt = hours < 48
-          ? d.toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })
-          : d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
-        expEl.textContent = 'Ends ' + txt + '. You can extend or revoke it at any time.';
-      }
-      if (daysEl && expEl && unitEl) {
-        daysEl.addEventListener('input', showExpiry);
-        unitEl.addEventListener('change', showExpiry);
-        showExpiry();
-      }
-    }
-
-    async function collabAction(action, id, extra) {
-      const body = { id };
-      if (action === 'collab-extend') {
-        // Accepts "6h", "3d" or a bare number (days), because the grant it is
-        // extending could have been either.
-        const raw = prompt('Extend access by how long?\\n\\ne.g. 6h, 3d, or 7 for seven days', '7d');
-        if (raw === null) return;
-        const m = String(raw).trim().match(/^(\\d+(?:\\.\\d+)?)\\s*([hd]?)/i);
-        if (!m) { toast('Try something like 6h or 3d', 'error'); return; }
-        const n = parseFloat(m[1]);
-        if (!n || n <= 0) { toast('Try something like 6h or 3d', 'error'); return; }
-        body.action = 'update';
-        body.hours = (m[2] || 'd').toLowerCase() === 'h' ? n : n * 24;
-      } else if (action === 'collab-revoke') { body.action = 'revoke'; }
-      else if (action === 'collab-unrevoke') { body.action = 'update'; body.revoked = false; }
-      else if (action === 'collab-limit') {
-        const btn = document.querySelector('[data-action="collab-limit"][data-id="' + id + '"]');
-        const cur = btn ? Number(btn.getAttribute('data-limit')) || 0 : 0;
-        const raw = prompt('Token limit for this person, across all their projects.\\n\\ne.g. 2M or 500k. Leave empty for no limit.', cur ? fmtTok(cur) : '');
-        if (raw === null) return;
-        const n = raw.trim() ? parseTok(raw) : 0;
-        if (raw.trim() && !n) { toast('Try something like 2M or 500k', 'error'); return; }
-        body.action = 'setLimit';
-        body.tokenLimit = n;
-      }
-      else if (action === 'collab-domain-remove') {
-        const hb = document.querySelector('[data-action="collab-domain-remove"][data-id="' + id + '"]');
-        body.action = 'removeDomain';
-        body.host = (extra && extra.host) || (hb ? hb.getAttribute('data-host') : '');
-      }
-      else if (action === 'collab-reset-usage') {
-        if (!confirm('Reset their token count to zero?')) return;
-        body.action = 'resetUsage';
-      }
-      else if (action === 'collab-reissue') { body.action = 'reissue'; }
-      else if (action === 'collab-merge-owner') { body.action = 'merge'; }
-      else if (action === 'collab-remove') {
-        if (!confirm('Remove this access?\\n\\nTheir working copy is deleted. Their branch and commits are kept.')) return;
-        body.action = 'remove';
-      } else return;
-
-      try {
-        const r = await apiFetch('/api/collaborators', { method: 'POST', body: JSON.stringify(body) }).then(x => x.json());
-        if (!r.ok) { toast(r.error || 'That did not work', 'error'); return; }
-        if (r.passcode) {
-          showInviteModal({
-            title: 'New passcode',
-            name: r.name || 'them',
-            passcode: r.passcode,
-          });
-        }
-        if (body.action === 'merge') toast('Merged ' + r.merged + ' into ' + r.into, 'success');
-        else toast('Done', 'success');
-        loadCollaborators();
-      } catch (e) { toast('That did not work', 'error'); }
-    }
-
-    /**
-     * Offer to make a project a repository, once you can see what that means.
-     *
-     * Never silently: this writes a .gitignore and makes a commit in a folder
-     * that is not currently under version control, and the only way to judge
-     * that is to be shown the file count and anything sensitive first.
-     */
-    async function offerGitInit(project, thenCreate) {
-      let p;
-      try {
-        p = await apiFetch('/api/collaborators', {
-          method: 'POST', body: JSON.stringify({ action: 'gitPreview', project }),
-        }).then(x => x.json());
-      } catch (e) { toast('Could not inspect that project', 'error'); return; }
-      if (!p.ok) { toast(p.error || 'Could not inspect that project', 'error'); return; }
-      if (p.alreadyGit) { thenCreate(); return; }
-
-      const mb = (p.bytes / 1048576).toFixed(1);
-      const back = document.createElement('div');
-      back.className = 'inv-back';
-      back.innerHTML = '<div class="inv-box">'
-        + '<h3>' + escHtml(project) + ' is not a git repository yet</h3>'
-        + '<div class="inv-sub">Sharing gives each person their own branch, so it needs one. '
-        + 'Setting it up makes a first commit of what is in the folder now.</div>'
-        + '<div class="inv-list"><b>Would commit:</b> ' + p.files + ' files, ' + mb + ' MB'
-        + (p.truncated ? ' (stopped counting at 20,000)' : '')
-        + (p.ignoring && p.ignoring.length
-          ? '<br><b>Skipping:</b> ' + escHtml(p.ignoring.join(', ')) : '')
-        + '</div>'
-        + (p.excluded && p.excluded.length
-          ? '<div class="inv-list" style="margin-top:6px"><b>Kept out of git:</b><br>'
-            + p.excluded.map(function (x) {
-              return '<span style="font-family:var(--mono);font-size:0.7rem">' + escHtml(x.path)
-                + '</span> <span style="color:var(--text-muted)">(' + escHtml(x.why) + ')</span>';
-            }).join('<br>') + '</div>'
-          : '')
-        + (p.risky && p.risky.length
-          ? '<div class="inv-warn"><b>These would be committed and look sensitive:</b><br>'
-            + p.risky.map(function (x) { return escHtml(x.path) + ' (' + escHtml(x.why) + ')'; }).join('<br>')
-            + '<br><br>Move or delete them first if that is not what you want.</div>'
-          : '')
-        + (p.wouldWriteIgnore
-          ? '<div class="inv-sub" style="margin-top:8px">A .gitignore will be written first, '
-            + 'keeping dependencies, build output and secrets out. You can edit it afterwards.</div>'
-          : '<div class="inv-sub" style="margin-top:8px">This project already has a .gitignore, so git decides what is included.</div>')
-        + '<div class="inv-acts">'
-        + '<button data-close="1">Cancel</button>'
-        + '<button class="primary" data-go="1">Set up git and share</button>'
-        + '</div></div>';
-
-      back.addEventListener('click', async (ev) => {
-        if (ev.target === back || ev.target.closest('[data-close]')) { back.remove(); return; }
-        const go = ev.target.closest('[data-go]');
-        if (!go) return;
-        go.disabled = true;
-        go.textContent = 'Setting up…';
-        try {
-          const r = await apiFetch('/api/collaborators', {
-            method: 'POST', body: JSON.stringify({ action: 'initGit', project }),
-          }).then(x => x.json());
-          if (!r.ok) { toast(r.error || 'git init failed', 'error'); go.disabled = false; go.textContent = 'Set up git and share'; return; }
-          back.remove();
-          toast('Set up git in ' + project, 'success');
-          thenCreate();
-        } catch (e) {
-          toast('git init failed', 'error');
-          go.disabled = false; go.textContent = 'Set up git and share';
-        }
-      });
-      document.body.appendChild(back);
-    }
-
-    async function collabCreate() {
-      const name = (document.getElementById('collab-name') || {}).value || '';
-      const tg = (document.getElementById('collab-tg') || {}).value || '';
-      const amount = parseInt((document.getElementById('collab-days') || {}).value, 10) || 7;
-      const unit = (document.getElementById('collab-unit') || {}).value || 'days';
-      const hours = unit === 'hours' ? amount : amount * 24;
-      const sel = document.getElementById('collab-projects');
-      const chosen = sel ? Array.from(sel.selectedOptions).map(function (o) { return o.value; }) : [];
-      if (!name.trim()) { toast('Give them a name', 'error'); return; }
-      if (!chosen.length) { toast('Pick at least one project', 'error'); return; }
-      const limRaw = (document.getElementById('collab-limit') || {}).value || '';
-      const tokenLimit = limRaw.trim() ? parseTok(limRaw) : 0;
-      if (limRaw.trim() && !tokenLimit) { toast('Token limit: try something like 2M or 500k', 'error'); return; }
-      try {
-        const r = await apiFetch('/api/collaborators', {
-          method: 'POST',
-          body: JSON.stringify({ action: 'create', name, telegram: tg, hours, projects: chosen, tokenLimit }),
-        }).then(x => x.json());
-        if (!r.ok) {
-          // One project, not a repo yet: offer to fix it rather than stop.
-          if (r.needsGit && r.needsGit.length === 1) {
-            offerGitInit(r.needsGit[0], function () { collabCreate(); });
-            return;
-          }
-          toast(r.error || 'Could not create that', 'error');
-          return;
-        }
-        const made = (r.collaborators || []);
-        if (r.passcode) {
-          showInviteModal({
-            name,
-            passcode: r.passcode,
-            projects: made.map(function (c) { return c.project; }),
-            endsAt: made[0] ? new Date(made[0].expiresAt).toLocaleString(undefined, {
-              weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit',
-            }) : '',
-          });
-        } else if (r.sharesExisting) {
-          toast('Added to their existing access — their passcode is unchanged', 'success');
-        }
-        if (r.failed && r.failed.length) toast(r.failed.join('; '), 'error');
-        loadCollaborators();
-      } catch (e) { toast('Could not create that', 'error'); }
-    }
-
-    async function loadMaintenance() {
-      const el = $('#maint-body');
-      if (!el) return;
-      try {
-        const res = await apiFetch('/api/maintenance');
-        const d = await res.json();
-        renderMaintenance(d.tasks || []);
-      } catch (err) {
-        el.innerHTML = '<div class="sys-quiet">Could not read reclaimable space.</div>';
-      }
-    }
-
-    function renderMaintenance(tasks) {
-      const el = $('#maint-body');
-      if (!el) return;
-      if (!tasks.length) {
-        el.innerHTML = '<div class="sys-quiet">Nothing on this machine to reclaim.</div>';
-        return;
-      }
-      var total = 0;
-      for (var i = 0; i < tasks.length; i++) if (tasks[i].available) total += tasks[i].bytes;
-      var html = '<div class="maint-total">'
-        + (total > 0 ? fmtBytes(total) + ' can be reclaimed' : 'Nothing to reclaim right now')
-        + '</div>';
-      for (var j = 0; j < tasks.length; j++) {
-        var t = tasks[j];
-        var names = t.details || [];
-        // A prune row can be worth pressing while freeing almost no space, so
-        // "is there anything to do" is not the same question as "are there
-        // bytes". Gating on bytes alone left it disabled with work to do.
-        var has = t.available && (t.bytes > 0 || names.length > 0);
-        html += '<div class="maint-row">'
-          + '<div class="maint-text">'
-          + '<div class="maint-label">' + escHtml(t.label)
-          + (t.elevated ? '<span class="maint-root">root</span>' : '')
-          + (t.danger ? '<span class="maint-danger">destructive</span>' : '') + '</div>'
-          + '<div class="maint-desc">' + escHtml(t.description) + '</div>'
-          + (names.length ? '<div class="maint-detail">Will remove: ' + escHtml(names.join(', ')) + '</div>' : '')
-          + '</div>'
-          + '<span class="maint-size' + (t.bytes > 0 ? '' : ' none') + '">'
-          + (t.available ? fmtBytes(t.bytes) : '\u2014') + '</span>'
-          + '<button class="svc-btn' + (t.danger ? ' danger' : '') + '" data-action="maint-run"'
-          + ' data-id="' + escHtml(t.id) + '" data-count="' + names.length + '"'
-          + (has ? '' : ' disabled') + '>' + ic('trash') + (t.danger ? 'Remove' : 'Clear') + '</button>'
-          + '</div>';
-      }
-      el.innerHTML = html;
-    }
-
-    /**
-     * Two-step, in place: the first press arms the button, the second runs it.
-     * Same shape as stopping a terminal — no modal, but no single misplaced tap
-     * wiping a build cache either.
-     */
-    async function runMaintenance(id, btn) {
-      if (!btn) return;
-      const danger = btn.classList.contains('danger');
-      const count = parseInt(btn.dataset.count || '0', 10);
-      const idle = ic('trash') + (danger ? 'Remove' : 'Clear');
-      if (btn.dataset.armed !== '1') {
-        btn.dataset.armed = '1';
-        btn.classList.add('confirming');
-        // Name the number, not just the intent. What actually goes is listed on
-        // the row above, so the armed button only has to count.
-        btn.innerHTML = count > 0
-          ? 'Remove ' + count + (count === 1 ? ' container?' : ' containers?')
-          : (danger ? 'Prune it?' : 'Clear it?');
-        clearTimeout(btn._armTimer);
-        // Longer for a destructive one: there is a list to read first.
-        btn._armTimer = setTimeout(() => {
-          btn.dataset.armed = '';
-          btn.classList.remove('confirming');
-          btn.innerHTML = idle;
-        }, danger ? 9000 : 4000);
-        return;
-      }
-      clearTimeout(btn._armTimer);
-      btn.dataset.armed = '';
-      btn.classList.remove('confirming');
-      btn.disabled = true;
-      btn.innerHTML = danger ? 'Removing\u2026' : 'Clearing\u2026';
-      try {
-        const res = await apiFetch('/api/maintenance', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: id }),
-        });
-        const d = await res.json();
-        if (!res.ok || !d.ok) throw new Error(d.error || 'The command failed');
-        toast(d.freed == null ? 'Done.' : 'Freed ' + fmtBytes(d.freed), 'success');
-      } catch (err) {
-        toast(err.message, 'error');
-      }
-      loadMaintenance();
-      pollStats();   // the disk bar above should move at the same moment
     }
 
     async function pollStats() {
@@ -14562,7 +9743,7 @@ ${FILES_CSS}
         if (!d || typeof d !== 'object' || d.error) return;
         lastStats = d;
         if (currentTab === 'services') applyServiceStats(d.services);
-        if (currentTab === 'info') renderSystemStats(d.system);
+        if (currentTab === 'info' && infoView) infoView.stats(d.system);
       } catch (err) { /* one dropped tick is not worth interrupting anyone */ }
     }
 
@@ -14579,568 +9760,20 @@ ${FILES_CSS}
       }
     }
 
-    function renderServices() {
-      const panel = $('#services-panel');
-      const projectServices = currentProject
-        ? services.filter(s => s.alias === currentProject)
-        : services;
-
-      const toolbar = '<div class="svc-toolbar">'
-        + '<span class="svc-title">Services' + (currentProject ? '' : ' \\u00b7 all projects') + '</span>'
-        + '<div class="spacer"></div>'
-        + '<button class="svc-add-btn" data-action="svc-register">' + ic('plus') + 'Register service</button>'
-        + '</div>';
-
-      if (projectServices.length === 0) {
-        panel.innerHTML = toolbar + '<div class="services-empty">'
-          + '<div class="icon">' + ic('server') + '</div>'
-          + '<p>No services registered' + (currentProject ? ' for this project' : '') + '</p>'
-          + '</div>' + otherForwardsHtml();
-        return;
-      }
-
-      panel.innerHTML = toolbar + projectServices.map(s => {
-        const k = escHtml(s.key);
-        // A collaborator may change or delete only services they registered;
-        // exposing a port (forwards, tunnels) is the owner's alone. The server
-        // enforces both — this just does not offer buttons that would refuse.
-        const isCollab = userRole === 'collaborator';
-        const canEdit = !isCollab || !!s.mine;
-        const running = s.status === 'running';
-        const statusClass = running ? 'running' : (s.status === 'error' ? 'error' : 'stopped');
-        // Tunnel port and on/off are independent. The runtime badge reflects the
-        // actual tunnel status — a stopped service shows "(idle)", not "(starting…)".
-        const tPort = s.tunnelPort || 0;
-        const tEnabled = !!s.tunnelEnabled;
-        const tStatus = s.tunnelStatus;
-        // Three ways to reach a port, chosen with the same segmented control as
-        // Settings. A tunnel is a separate cloudflared process with a random
-        // hostname; the other two are this server answering on its own
-        // certificate, which is the whole point of having a wildcard.
-        const fwd = forwardForPort(tPort);
-        const mode = fwd ? fwd.mode : (tEnabled ? 'tunnel' : '');
-        const subOpt = forwardOpts && (forwardOpts.choices || []).find(c => c.id === 'subdomain');
-        const subAvailable = !!(subOpt && subOpt.available);
-        const subDomain = (subOpt && subOpt.suggestedDomain) || (forwardOpts && forwardOpts.domain) || '';
-
-        let tunnelRow = '';
-        if (tPort > 0 || tEnabled || fwd) {
-          let badge;
-          if (fwd) badge = '<a class="tunnel-link" href="' + escHtml(fwd.url) + '" target="_blank">' + escHtml(fwd.url) + '</a>'
-            + (fwd.public
-                ? '<span class="svc-pub-tag" title="Reachable without signing in to Crundi">public</span>'
-                : '');
-          else if (tEnabled && s.tunnelUrl && tStatus === 'active') badge = '<a class="tunnel-link" href="' + escHtml(s.tunnelUrl) + '" target="_blank">' + escHtml(s.tunnelUrl) + '</a>';
-          else if (tEnabled && tStatus === 'connecting') badge = '<span class="svc-tunnel-badge" style="color:var(--yellow)">starting…</span>';
-          else if (tEnabled && tStatus === 'error') badge = '<span class="svc-tunnel-badge" style="color:var(--red)">error</span>';
-          else if (tEnabled) badge = '<span class="svc-tunnel-badge">idle</span>';
-          else badge = '<span class="svc-tunnel-badge">off</span>';
-
-          const seg = (id, label, on, title) => '<button type="button" data-action="svc-expose"'
-            + ' data-key="' + k + '" data-port="' + tPort + '" data-mode="' + id + '"'
-            + (on ? ' class="active"' : '') + ' title="' + escHtml(title) + '">' + label + '</button>';
-
-          tunnelRow = '<div class="svc-tunnel">'
-            + '<span class="svc-tunnel-ic">' + ic('globe') + '</span>'
-            + (canEdit
-              ? '<button class="svc-btn" data-action="svc-tunnel-port" data-key="' + k + '" data-port="' + tPort + '">' + (tPort > 0 ? 'Port ' + tPort : 'Set port') + '</button>'
-              : (tPort > 0 ? '<span class="svc-tunnel-badge">port ' + tPort + '</span>' : ''))
-            + (isCollab && !canEdit ? '' : '<div class="seg-pref seg-expose">'
-              + seg('off', 'Off', !mode, 'Not reachable from outside')
-              + seg('tunnel', 'Tunnel', mode === 'tunnel', 'A cloudflared process with a random trycloudflare.com hostname')
-              + seg('subdomain', 'Subdomain', mode === 'subdomain',
-                  subAvailable ? 'name.' + subDomain + ' — served by this server on its own certificate'
-                               : 'Needs a domain: set TLS_DOMAIN or FORWARD_DOMAIN')
-              + seg('path', 'Path', mode === 'path', 'A path on this server: /tunnel/name/')
-              + '</div>')
-            + badge
-            + (fwd && canEdit ? '<button class="svc-btn danger" data-action="fwd-remove" data-host="' + escHtml(fwd.host) + '" title="Remove this forward">' + ic('trash') + '</button>' : '')
-            + '</div>';
-
-          if (exposeEdit && exposeEdit.key === s.key) {
-            const editing = exposeEdit.mode;
-            const suffix = editing === 'subdomain' ? '.' + subDomain : '';
-            const prefix = editing === 'path' ? '/tunnel/' : '';
-            tunnelRow += '<div class="svc-fwd">'
-              + (prefix ? '<span class="svc-fwd-suffix">' + escHtml(prefix) + '</span>' : '')
-              + '<input type="text" id="fwd-name-' + k + '" value="' + escHtml(exposeEdit.name || '') + '"'
-              + ' placeholder="name" spellcheck="false" autocapitalize="off" autocomplete="off"'
-              + ' maxlength="32" data-key="' + k + '">'
-              + '<span class="svc-fwd-suffix">' + escHtml(suffix || '/') + '</span>'
-              + '<button class="svc-btn primary" data-action="fwd-save" data-key="' + k + '">' + ic('check') + 'Save</button>'
-              + '<button class="svc-btn" data-action="fwd-cancel">Cancel</button>'
-              + '</div>'
-              // Private by default: a forward is usually "let me look at this on
-              // my phone", and quietly publishing a dev database is not a
-              // default worth having. Public is for an app with its own sign-in,
-              // or an OAuth callback that cannot carry a Crundi session.
-              + '<label class="svc-fwd-pub"><input type="checkbox" id="fwd-pub-' + k + '"'
-              + (exposeEdit.isPublic ? ' checked' : '') + '>'
-              + '<span>Public \u2014 reachable without signing in to Crundi</span></label>';
-          }
-        }
-        return '<div class="svc-card" data-svc-key="' + k + '">'
-          + '<div class="svc-header">'
-          + '<span class="svc-dot ' + statusClass + '"></span>'
-          + '<span class="svc-name">' + escHtml(s.name || s.key) + '</span>'
-          + '<span class="svc-status ' + statusClass + '">' + escHtml(s.status) + '</span>'
-          + '</div>'
-          + '<div class="svc-meta">' + escHtml(s.command || '')
-          + (s.uptime ? ' <span class="svc-up">&middot; up ' + escHtml(s.uptime) + '</span>' : '') + '</div>'
-          + (running ? '<div class="stat-strip" id="svc-stat-' + k + '">'
-              + statStripInner(Object.assign(
-                  { cpuPct: s.cpuPct, memory: s.memory, pid: s.pid, containers: s.containers },
-                  // The stats poll is both fresher and richer than the service
-                  // listing, so where it has an entry it wins outright.
-                  (lastStats && lastStats.services && lastStats.services[s.key]) || {}))
-              + '</div>' : '')
-          + '<div class="svc-actions">'
-          + (running
-            ? '<button class="svc-btn" data-action="svc-stop" data-key="' + k + '">' + ic('stop') + 'Stop</button>'
-              + '<button class="svc-btn" data-action="svc-restart" data-key="' + k + '">' + ic('refresh') + 'Restart</button>'
-            : '<button class="svc-btn primary" data-action="svc-start" data-key="' + k + '">' + ic('play') + 'Start</button>')
-          + '<button class="svc-btn" data-action="svc-logs" data-key="' + k + '">' + ic('file-text') + 'Logs</button>'
-          + (canEdit ? '<button class="svc-btn" data-action="svc-tunnel-port" data-key="' + k + '" data-port="' + tPort + '"' + (tPort > 0 || tEnabled ? ' style="display:none"' : '') + '>' + ic('globe') + 'Tunnel</button>' : '')
-          + (canEdit ? '<button class="svc-btn danger" data-action="svc-delete" data-key="' + k + '">' + ic('trash') + 'Delete</button>' : '')
-          + '</div>'
-          + tunnelRow
-          + '<div class="svc-logs" id="svc-logs-' + k + '"></div>'
-          + '</div>';
-      }).join('') + otherForwardsHtml();
-    }
-
-    // Switching how a port is exposed. Only one route at a time: leaving two
-    // live would mean two public URLs for one port, one of which the user did
-    // not think they had.
-    async function exposeService(key, port, mode) {
-      if (!port) { toast('Set a port first', 'error'); return; }
-      const existing = forwardForPort(port);
-
-      // Tear down whatever is there now, whichever kind it is.
-      const clear = async () => {
-        if (existing) {
-          await apiFetch('/api/forwards/' + encodeURIComponent(existing.host), { method: 'DELETE' }).catch(() => {});
-        }
-        const r = await apiFetch('/api/services/' + encodeURIComponent(key) + '/tunnel', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ enabled: false, port }),
+    // ─── Browsers (app/vendor/crundi-browsers.js, br- in src/design-system/browsers.css) ───
+    let browsersView = null;
+    function browsersTab() {
+      if (!browsersView && window.CrundiBrowsers) {
+        browsersView = CrundiBrowsers.mount(document.getElementById('browsers-panel'), {
+          apiFetch: (path, o) => apiFetch(path, o),
+          toast: (text, kind) => toast(text, kind),
+          project: () => currentProject,
+          projectName: (alias) => (projects.find(p => p.alias === alias) || {}).name || alias,
+          drawer: () => brd,
+          picture: (o) => openMediaLightbox({ kind: 'image', originalName: o.name, url: o.url, save: o.save }),
         });
-        const d = await r.json().catch(() => ({}));
-        if (d && d.ok === false) throw new Error(d.error || 'could not turn the tunnel off');
-      };
-
-      try {
-        if (mode === 'off') {
-          await clear();
-          toast('No longer exposed', 'success');
-        } else if (mode === 'tunnel') {
-          await clear();
-          const r = await apiFetch('/api/services/' + encodeURIComponent(key) + '/tunnel', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ enabled: true, port }),
-          });
-          const d = await r.json();
-          // A collaborator's tunnel is public, so it goes to the owner first.
-          if (d.pendingApproval) { toast('Sent to the owner to approve', 'success'); await loadServices(); return; }
-          if (!d.ok) { toast(d.error || 'Could not start the tunnel', 'error'); return; }
-          toast('Starting a tunnel', 'success');
-        }
-      } catch (err) {
-        toast('Failed: ' + err.message, 'error');
       }
-      await loadServices();
-    }
-
-    // Picking subdomain or path opens the naming form inside the card. Nothing
-    // is created until Save, so switching between the two costs nothing.
-    function beginExpose(key, port, mode) {
-      if (!port) { toast('Set a port first', 'error'); return; }
-      const sub = forwardOpts && (forwardOpts.choices || []).find(c => c.id === 'subdomain');
-      if (mode === 'subdomain' && !(sub && sub.available)) {
-        toast('No domain is configured. Set TLS_DOMAIN or FORWARD_DOMAIN, or use Path.', 'error');
-        return;
-      }
-      const svc = services.find(x => x.key === key);
-      const existing = forwardForPort(port);
-      exposeEdit = {
-        key, port, mode,
-        name: (existing && existing.host) || (svc ? defaultForwardName(svc) : 'app'),
-        // Seeded from the existing forward. Without this the box opens unticked
-        // for a forward that IS public, and saving silently republishes it as
-        // private - which would break an OAuth callback that depends on it.
-        isPublic: !!(existing && existing.public),
-      };
-      renderServices();
-      const input = document.getElementById('fwd-name-' + key);
-      if (input) { input.focus(); input.select(); }
-    }
-
-    async function saveExpose(key) {
-      if (!exposeEdit || exposeEdit.key !== key) return;
-      const input = document.getElementById('fwd-name-' + key);
-      const name = (input ? input.value : '').trim().toLowerCase();
-      if (!name) { toast('A name is required', 'error'); return; }
-      // The same rule the server enforces, checked here so the answer is
-      // instant instead of a round trip.
-      if (!/^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$/.test(name)) {
-        toast('Lowercase letters, digits and hyphens only, not starting or ending with one.', 'error');
-        return;
-      }
-      const port = exposeEdit.port, mode = exposeEdit.mode;
-      const existing = forwardForPort(port);
-      try {
-        if (existing) {
-          await apiFetch('/api/forwards/' + encodeURIComponent(existing.host), { method: 'DELETE' }).catch(() => {});
-        }
-        await apiFetch('/api/services/' + encodeURIComponent(key) + '/tunnel', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ enabled: false, port }),
-        }).catch(() => { /* no tunnel to stop is fine; the forward is what matters */ });
-        const pubEl = document.getElementById('fwd-pub-' + key);
-        const isPublic = !!(pubEl && pubEl.checked);
-        if (isPublic && !confirm('Publish ' + name + '?' + '\\n\\n' + 'Anyone who knows the address reaches it '
-            + 'without signing in to Crundi. Only do this for something that has its own sign-in.')) return;
-        const r = await apiFetch('/api/forwards', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          // The service's project, so collaborators on it can open the forward.
-          body: JSON.stringify({ name, port, mode, public: isPublic, project: String(key).split(':')[0] }),
-        });
-        const d = await r.json();
-        // A collaborator publishing a forward: the owner approves it first.
-        if (d.pendingApproval) { exposeEdit = null; toast('Sent to the owner to approve', 'success'); await loadServices(); return; }
-        if (!d.ok) { toast(d.error || 'Could not create the forward', 'error'); return; }
-        exposeEdit = null;
-        toast('Reachable at ' + (d.forward && d.forward.url ? d.forward.url : name), 'success');
-      } catch (err) {
-        toast('Failed: ' + err.message, 'error');
-        return;
-      }
-      await loadServices();
-    }
-
-    async function removeForward(host) {
-      if (!host) return;
-      try {
-        const r = await apiFetch('/api/forwards/' + encodeURIComponent(host), { method: 'DELETE' });
-        const d = await r.json();
-        if (!d.ok) { toast(d.error || 'Could not remove it', 'error'); return; }
-        toast('Removed', 'success');
-      } catch (err) {
-        toast('Failed: ' + err.message, 'error');
-      }
-      await loadServices();
-    }
-
-    async function svcAction(action, key) {
-      try {
-        const res = await apiFetch('/api/services/' + encodeURIComponent(key) + '/' + action, { method: 'POST' });
-        const data = await res.json();
-        if (!data.ok) toast(data.error || 'Failed', 'error');
-        else toast(action + ' ' + key, 'success');
-        setTimeout(loadServices, 500);
-      } catch (err) {
-        toast('Error: ' + err.message, 'error');
-      }
-    }
-
-    async function svcLogs(key) {
-      const el = document.getElementById('svc-logs-' + key);
-      if (!el) return;
-      if (el.classList.contains('visible')) { el.classList.remove('visible'); return; }
-      try {
-        const res = await apiFetch('/api/services/' + encodeURIComponent(key) + '/logs');
-        const data = await res.json();
-        el.textContent = (data.logs || []).join('\\n') || '(no logs)';
-        el.classList.add('visible');
-        el.scrollTop = el.scrollHeight;
-      } catch (err) {
-        el.textContent = 'Error: ' + err.message;
-        el.classList.add('visible');
-      }
-    }
-
-    async function svcTunnelPost(key, body, okMsg) {
-      try {
-        const res = await apiFetch('/api/services/' + encodeURIComponent(key) + '/tunnel', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-        });
-        const d = await res.json();
-        if (!d.ok) toast(d.error || 'Failed', 'error');
-        else toast(okMsg || 'Tunnel updated', 'success');
-        setTimeout(loadServices, 600);
-      } catch (err) { toast('Error: ' + err.message, 'error'); }
-    }
-    // Set/change the tunnel port (separate from on/off). 0 clears it (and turns off).
-    async function svcTunnelSetPort(key, currentPort) {
-      const cur = parseInt(currentPort, 10) || 0;
-      const val = await askText({
-        title: 'Tunnel port',
-        label: 'Local port to expose via Cloudflare. Enter 0 (or blank) to clear.',
-        value: cur > 0 ? String(cur) : '',
-      });
-      if (val === null) return;
-      const port = parseInt(val, 10) || 0;
-      svcTunnelPost(key, { port }, port > 0 ? 'Tunnel port set to :' + port : 'Tunnel port cleared');
-    }
-    // Toggle the tunnel on/off. Blocked when no port is set.
-    async function svcTunnelToggle(key, enabled, port) {
-      const p = parseInt(port, 10) || 0;
-      if (!enabled && p <= 0) { toast('Set a tunnel port first', 'error'); return; }
-      svcTunnelPost(key, { enabled: !enabled }, !enabled ? 'Tunnel on' : 'Tunnel off');
-    }
-
-    async function svcDelete(key) {
-      if (!confirm('Delete service "' + key + '"?')) return;
-      try {
-        const res = await apiFetch('/api/services/' + encodeURIComponent(key) + '/delete', { method: 'POST' });
-        const data = await res.json();
-        if (!data.ok) toast(data.error || 'Failed', 'error');
-        else toast('Deleted ' + key, 'success');
-        setTimeout(loadServices, 500);
-      } catch (err) {
-        toast('Error: ' + err.message, 'error');
-      }
-    }
-
-    function showRegisterServiceForm() {
-      const panel = $('#services-panel');
-      // Check if form already visible
-      if (panel.querySelector('.svc-register-form')) return;
-      const form = document.createElement('div');
-      form.className = 'svc-register-form';
-      form.innerHTML = '<div class="srf-title">Register a service</div>'
-        + '<input type="text" id="svc-reg-name" class="svc-reg-input" placeholder="Service name" />'
-        + '<input type="text" id="svc-reg-cmd" class="svc-reg-input" placeholder="Command (e.g. npm run dev)" />'
-        + '<input type="text" id="svc-reg-cwd" class="svc-reg-input" placeholder="Working directory (optional)" />'
-        + '<input type="text" id="svc-reg-stop" class="svc-reg-input" placeholder="Stop command (optional, e.g. docker compose down)" />'
-        + '<input type="number" id="svc-reg-tunnel" class="svc-reg-input" placeholder="Tunnel port (optional) — expose via Cloudflare" min="0" />'
-        + '<div class="srf-actions">'
-        + '<button class="svc-btn primary" data-action="svc-reg-submit">' + ic('check') + 'Register</button>'
-        + '<button class="svc-btn" data-action="svc-reg-cancel">Cancel</button>'
-        + '</div>';
-      // Insert after first element (the toolbar/button area)
-      const firstChild = panel.firstElementChild;
-      if (firstChild) firstChild.after(form);
-      else panel.appendChild(form);
-      const nameInput = document.getElementById('svc-reg-name');
-      if (nameInput) nameInput.focus();
-    }
-
-    async function submitRegisterService() {
-      const name = (document.getElementById('svc-reg-name') || {}).value || '';
-      const command = (document.getElementById('svc-reg-cmd') || {}).value || '';
-      const cwd = (document.getElementById('svc-reg-cwd') || {}).value || '';
-      const stopCommand = (document.getElementById('svc-reg-stop') || {}).value || '';
-      const tunnelPort = parseInt((document.getElementById('svc-reg-tunnel') || {}).value, 10) || 0;
-      if (!name.trim()) { toast('Service name is required', 'error'); return; }
-      if (!command.trim()) { toast('Command is required', 'error'); return; }
-      try {
-        const res = await apiFetch('/api/services', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ alias: currentProject, name: name.trim(), command: command.trim(), cwd: cwd.trim(), stopCommand: stopCommand.trim(), tunnelPort }),
-        });
-        const data = await res.json();
-        if (!data.ok) toast(data.error || 'Failed', 'error');
-        else toast('Registered ' + name.trim(), 'success');
-        setTimeout(loadServices, 500);
-      } catch (err) {
-        toast('Error: ' + err.message, 'error');
-      }
-    }
-
-    function cancelRegisterService() {
-      const form = document.querySelector('.svc-register-form');
-      if (form) form.remove();
-    }
-
-    // ─── Device Profiles ───
-    const DEVICE_PROFILES = [
-      { name: 'Desktop 1280\\u00d7720', w: 1280, h: 720, dpr: 1, mobile: false, type: 'desktop', ua: '' },
-      { name: 'Full HD 1920\\u00d71080', w: 1920, h: 1080, dpr: 1, mobile: false, type: 'desktop', ua: '' },
-      { name: 'iPhone SE', w: 375, h: 667, dpr: 2, mobile: true, type: 'apple', ua: 'Mozilla/5.0 (iPhone; CPU iPhone OS 13_2_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/13.0.3 Mobile/15E148 Safari/604.1' },
-      { name: 'iPhone X', w: 375, h: 812, dpr: 3, mobile: true, type: 'apple', ua: 'Mozilla/5.0 (iPhone; CPU iPhone OS 13_2_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/13.0.3 Mobile/15E148 Safari/604.1' },
-      { name: 'iPhone 12 Pro', w: 390, h: 844, dpr: 3, mobile: true, type: 'apple', ua: 'Mozilla/5.0 (iPhone; CPU iPhone OS 13_2_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/13.0.3 Mobile/15E148 Safari/604.1' },
-      { name: 'iPhone 14 Pro', w: 393, h: 852, dpr: 3, mobile: true, type: 'apple', ua: 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/537.51.2 (KHTML, like Gecko) Version/7.0 Mobile/11D257 Safari/9537.53' },
-      { name: 'iPhone 15 Pro', w: 393, h: 852, dpr: 3, mobile: true, type: 'apple', ua: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1' },
-      { name: 'iPhone 16 Pro', w: 393, h: 852, dpr: 3, mobile: true, type: 'apple', ua: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' },
-      { name: 'iPhone 16 Pro Max', w: 430, h: 932, dpr: 3, mobile: true, type: 'apple', ua: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' },
-      { name: 'iPad Air', w: 820, h: 1180, dpr: 2, mobile: true, type: 'apple', ua: 'Mozilla/5.0 (iPad; CPU OS 13_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/87.0.4280.77 Mobile/15E148 Safari/604.1' },
-      { name: 'iPad Pro', w: 1024, h: 1366, dpr: 2, mobile: true, type: 'apple', ua: 'Mozilla/5.0 (iPad; CPU OS 11_0 like Mac OS X) AppleWebKit/604.1.34 (KHTML, like Gecko) Version/11.0 Mobile/15A5341f Safari/604.1' },
-      { name: 'Pixel 7', w: 412, h: 915, dpr: 2.625, mobile: true, type: 'google', ua: 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.120 Mobile Safari/537.36' },
-      { name: 'Pixel 9 Pro', w: 430, h: 932, dpr: 2.625, mobile: true, type: 'google', ua: 'Mozilla/5.0 (Linux; Android 15; Pixel 9 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Mobile Safari/537.36' },
-      { name: 'Galaxy S24 Ultra', w: 412, h: 915, dpr: 2.625, mobile: true, type: 'samsung', ua: 'Mozilla/5.0 (Linux; Android 14; SM-S928B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36' },
-      { name: 'Galaxy Z Fold 5', w: 344, h: 882, dpr: 1, mobile: true, type: 'samsung', ua: 'Mozilla/5.0 (Linux; Android 13; SM-F946B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.5735.131 Mobile Safari/537.36' },
-      { name: 'Surface Pro 9', w: 1200, h: 1800, dpr: 2, mobile: true, type: 'microsoft', ua: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36' },
-    ];
-
-    // ─── Browsers Panel ───
-    async function loadBrowsers() {
-      try {
-        const alias = currentProject || '';
-        const res = await apiFetch('/api/browsers?alias=' + encodeURIComponent(alias));
-        const data = await res.json();
-        browserPlaces = data.places || null;
-        renderBrowsers(data.browsers || []);
-      } catch (err) {
-        toast('Failed to load browsers: ' + err.message, 'error');
-      }
-    }
-
-    // Where a new browser may run (server, desktop), from the last listing.
-    let browserPlaces = null;
-    let browserOn = '';
-
-    function renderBrowsers(browsers) {
-      const panel = $('#browsers-panel');
-      // A choice only when there is one: both this server and a desktop app.
-      const pl = browserPlaces || {};
-      const onSelect = (pl.server && pl.desktop)
-        ? '<select id="browser-on-select" title="Which machine runs it: this server reaches its own localhost, the desktop app reaches your network" style="min-width:130px;padding:6px 8px;border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--bg-tertiary);color:var(--text-primary);font-size:12px;">'
-          + '<option value="">Run on: default</option>'
-          + '<option value="server"' + (browserOn === 'server' ? ' selected' : '') + '>Run on this server</option>'
-          + '<option value="desktop"' + (browserOn === 'desktop' ? ' selected' : '') + '>Run on the desktop app</option>'
-          + '</select>'
-        : '';
-
-      // Device selector + open button toolbar
-      let deviceOpts = '';
-      const groups = { desktop: 'Desktop', apple: 'Apple', google: 'Google', samsung: 'Samsung', microsoft: 'Microsoft' };
-      for (const [type, label] of Object.entries(groups)) {
-        const devs = DEVICE_PROFILES.filter(d => d.type === type);
-        if (devs.length) {
-          deviceOpts += '<optgroup label="' + label + '">';
-          devs.forEach((d, i) => {
-            const idx = DEVICE_PROFILES.indexOf(d);
-            deviceOpts += '<option value="' + idx + '">' + escHtml(d.name) + ' (' + d.w + '\\u00d7' + d.h + ')</option>';
-          });
-          deviceOpts += '</optgroup>';
-        }
-      }
-
-      const defIdx = DEVICE_PROFILES.findIndex(d => d.name === 'iPhone 16 Pro');
-      const toolbar = '<div style="padding:0 0 8px;display:flex;flex-direction:column;gap:6px;">'
-        + '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">'
-        + '<select id="browser-device-select" style="flex:1;min-width:140px;padding:6px 8px;border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--bg-tertiary);color:var(--text-primary);font-size:12px;">'
-        + deviceOpts + '</select>'
-        + onSelect
-        + '</div>'
-        + '<div style="display:flex;gap:6px;align-items:center;">'
-        + '<input type="text" id="browser-new-url" value="http://localhost:3000" placeholder="URL to open" style="flex:1;padding:6px 8px;border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--bg-tertiary);color:var(--text-primary);font-size:12px;font-family:var(--mono);" />'
-        + '<button data-action="browser-open" style="padding:6px 14px;border-radius:var(--radius-sm);border:1px solid var(--accent);background:var(--accent);color:#fff;cursor:pointer;font-size:12px;white-space:nowrap;">+ Open</button>'
-        + '</div>'
-        + '</div>';
-
-      if (browsers.length === 0) {
-        panel.innerHTML = toolbar + '<div class="services-empty">'
-          + '<div class="icon">' + ic('globe') + '</div>'
-          + '<p>No browser instances open</p>'
-          + '</div>';
-        if (defIdx >= 0) { const sel = $('#browser-device-select'); if (sel) sel.value = String(defIdx); }
-        return;
-      }
-
-      panel.innerHTML = toolbar + browsers.map(b => {
-        const ek = escHtml(b.key);
-        return '<div class="svc-card" data-browser-key="' + ek + '">'
-          + '<div class="svc-header">'
-          + '  <span class="svc-name">' + escHtml(b.name || b.key || 'browser') + '</span>'
-          + '  <span class="svc-status running">' + (b.on === 'server' ? 'on the server' : b.on === 'desktop' ? 'on the desktop app' : 'open') + '</span>'
-          + '</div>'
-          + '<div class="svc-meta">'
-          + '  <div style="display:flex;gap:4px;align-items:center;margin-bottom:4px;">'
-          + '    <input type="text" class="browser-url-input" data-bkey="' + ek + '" value="' + escHtml(b.url || '') + '" placeholder="URL" style="flex:1;padding:4px 8px;border-radius:4px;border:1px solid var(--border);background:var(--bg-primary);color:var(--text-primary);font-size:11px;font-family:var(--mono);" />'
-          + '    <button data-action="browser-navigate" data-key="' + ek + '" style="padding:4px 8px;border-radius:4px;border:1px solid var(--border);background:var(--bg-tertiary);color:var(--text-primary);cursor:pointer;font-size:11px;">Go</button>'
-          + '  </div>'
-          + '</div>'
-          + '<div class="browser-screenshot" id="browser-ss-' + ek + '" style="background:var(--bg-primary);border:1px solid var(--border);border-radius:4px;overflow:hidden;cursor:pointer;" data-action="browser-screenshot" data-key="' + ek + '">'
-          + '  <div style="padding:20px;text-align:center;color:var(--text-muted);font-size:11px;">Click to take screenshot</div>'
-          + '</div>'
-          + '<div class="svc-actions">'
-          + '<button class="svc-btn" data-action="browser-screenshot" data-key="' + ek + '">' + ic('image') + 'Screenshot</button>'
-          + '<button class="svc-btn danger" data-action="browser-close" data-key="' + ek + '">' + ic('x') + 'Close</button>'
-          + '</div>'
-          + '</div>';
-      }).join('');
-
-      if (defIdx >= 0) { const sel = $('#browser-device-select'); if (sel) sel.value = String(defIdx); }
-    }
-
-    async function showOpenBrowserForm() {
-      const urlInput = $('#browser-new-url');
-      const url = urlInput ? urlInput.value.trim() : '';
-      if (!url) { toast('Enter a URL first', 'error'); return; }
-      const name = 'browser-' + Date.now();
-      const selIdx = parseInt(($('#browser-device-select') || {}).value || '0');
-      const onSel = $('#browser-on-select');
-      browserOn = onSel ? onSel.value : '';
-      const profile = DEVICE_PROFILES[selIdx] || DEVICE_PROFILES[0];
-      try {
-        const res = await apiFetch('/api/browsers/open', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ alias: currentProject, name, url, width: profile.w, height: profile.h, on: browserOn || undefined }),
-        });
-        const data = await res.json();
-        if (!data.ok) toast(data.error || 'Failed to open browser', 'error');
-        else toast('Browser opened (' + profile.name + ')', 'success');
-        setTimeout(loadBrowsers, 500);
-      } catch (err) {
-        toast('Error: ' + err.message, 'error');
-      }
-    }
-
-    async function closeBrowserInstance(key) {
-      try {
-        const res = await apiFetch('/api/browsers/' + encodeURIComponent(key) + '/close', { method: 'POST' });
-        const data = await res.json();
-        if (!data.ok) toast(data.error || 'Failed', 'error');
-        else toast('Browser closed', 'success');
-        setTimeout(loadBrowsers, 500);
-      } catch (err) {
-        toast('Error: ' + err.message, 'error');
-      }
-    }
-
-    async function browserNavigate(key) {
-      const input = document.querySelector('.browser-url-input[data-bkey="' + key + '"]');
-      if (!input) return;
-      let url = input.value.trim();
-      if (!url) return;
-      if (!/^https?:\\/\\//i.test(url) && !url.startsWith('about:')) {
-        url = (/^localhost(:|$)/i.test(url) ? 'http://' : 'https://') + url;
-      }
-      try {
-        const res = await apiFetch('/api/browsers/' + encodeURIComponent(key) + '/navigate', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ url }),
-        });
-        const data = await res.json();
-        if (!data.ok) toast(data.error || 'Navigate failed', 'error');
-      } catch (err) {
-        toast('Error: ' + err.message, 'error');
-      }
-    }
-
-    async function browserScreenshot(key) {
-      const container = document.getElementById('browser-ss-' + key);
-      if (container) container.innerHTML = '<div style="padding:20px;text-align:center;color:var(--text-muted);font-size:11px;">Loading...</div>';
-      try {
-        const res = await apiFetch('/api/browsers/' + encodeURIComponent(key) + '/screenshot');
-        const data = await res.json();
-        if (data.ok && data.data) {
-          if (container) container.innerHTML = '<img src="data:image/png;base64,' + data.data + '" style="width:100%;display:block;" />';
-        } else {
-          if (container) container.innerHTML = '<div style="padding:20px;text-align:center;color:var(--red);font-size:11px;">' + escHtml(data.error || 'Screenshot failed') + '</div>';
-        }
-      } catch (err) {
-        if (container) container.innerHTML = '<div style="padding:20px;text-align:center;color:var(--red);font-size:11px;">Error: ' + escHtml(err.message) + '</div>';
-      }
+      return browsersView;
     }
 
     // ─── Docker (app/vendor/crundi-docker.js) ───
@@ -15183,6 +9816,7 @@ ${FILES_CSS}
     // ─── Workers (app/vendor/crundi-workers.js, src/workers.js) ───
     //
     // The owner's PCs joined as workers: what each is, its switches, labels,
+    // what Crundi keeps on it and cleaning it up (capability worker-storage),
     // and a terminal on it. Owner only (the routes refuse anyone else too).
     let workersView = null;
     function loadWorkersTab() {
@@ -15198,6 +9832,7 @@ ${FILES_CSS}
           termTheme: TERM_THEME,
           termFont: TERM_FONT_FAMILY,
           serverUrl: () => location.origin,
+          caps: shlCaps,
         });
       }
       workersView.show();
@@ -15384,1807 +10019,82 @@ ${FILES_CSS}
       factoryPanelView.load(currentProject);
     }
 
-    // ─── Info Panel ───
-    async function renderInfo() {
-      const projectTerminals = terminals.filter(t => t.project === currentProject && t.kind !== 'parked');
-      const projectServices = services.filter(s => s.alias === currentProject);
-
-      // Fetch tunnel info
-      let tunnelHtml = '';
-      try {
-        const tres = await apiFetch('/api/tunnel');
-        const tdata = await tres.json();
-        const tUrl = tdata.tunnelUrl || '—';
-        const tunnels = tdata.tunnels || {};
-        const tunnelKeys = Object.keys(tunnels);
-        const activeTunnels = tunnelKeys.filter(k => tunnels[k].status === 'active').length;
-        tunnelHtml = '<div class="info-section"><h4>Tunnel</h4>'
-          + infoRow('URL', tUrl !== '—' ? '<a href="' + escHtml(tUrl) + '" target="_blank">' + escHtml(tUrl) + '</a>' : '—', true)
-          + infoRow('Status', activeTunnels > 0 ? 'Connected' : (tunnelKeys.length > 0 ? 'Connecting...' : 'Not configured'))
-          // A named tunnel's hostname is set in Cloudflare, not here, and has
-          // to point at this port. Shown so a "Bad gateway" (502) can be
-          // checked against it at a glance.
-          + (tdata.named && tdata.target
-            ? infoRow('Cloudflare service', '<code title="In Cloudflare: Zero Trust, Networks, Tunnels, this tunnel, Public Hostname. Use 127.0.0.1, not localhost.">HTTP \u2192 ' + escHtml(tdata.target) + '</code>', true)
-            : '')
-          + '</div>';
-      } catch { /* ignore */ }
-
-      // Project info (if selected)
-      let projectHtml = '';
-      const p = projects.find(x => x.alias === currentProject);
-      if (p) {
-        projectHtml = '<div class="info-section"><h4>Project</h4>'
-          + infoRow('Alias', p.alias)
-          + infoRow('Name', p.name || p.alias)
-          + infoRow('Path', p.path || '—')
-          + '</div>'
-          + '<div class="info-section"><h4>Status</h4>'
-          + infoRow('Claude Terminal', projectTerminals.length ? 'Active' : 'Not started')
-          + infoRow('Services', projectServices.length + ' registered, '
-            + projectServices.filter(s => s.status === 'running').length + ' running')
-          + '</div>';
-      }
-
-      // Server logs
-      let logsHtml = '<div class="info-section">'
-        + '<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;"><h4 style="margin:0;flex:1;">Server Logs</h4>'
-        + '<button class="svc-btn" data-action="copy-logs" onmousedown="event.preventDefault()" title="Copy selection, or all logs">' + ic('copy') + 'Copy</button></div>'
-        + '<div id="server-logs-area" style="user-select:text;-webkit-user-select:text;max-height:300px;overflow-y:auto;background:var(--bg-primary);'
-        + 'border:1px solid var(--border);border-radius:var(--radius-sm);padding:8px;'
-        + 'font-family:var(--mono);font-size:0.75rem;line-height:1.5;color:var(--text-muted);">'
-        + '(loading...)</div></div>';
-
-      const sysHtml = '<div class="info-section"><h4>This machine</h4>'
-        + '<div id="sys-stats-body"><div class="sys-quiet">Reading the machine\\u2026</div></div></div>'
-        + '<div class="info-section"><h4>Reclaim disk space</h4>'
-        + '<div id="maint-body"><div class="sys-quiet">Measuring\\u2026</div></div></div>'
-        + '<div class="info-section"><h4>Outside collaborators</h4>'
-        + '<div id="collab-body"><div class="sys-quiet">Loading\\u2026</div></div></div>';
-
-      $('#info-panel').innerHTML = projectHtml + sysHtml + tunnelHtml + logsHtml;
-      // Paint immediately from the last poll so the panel is not blank on open.
-      if (lastStats) renderSystemStats(lastStats.system);
-      ensureStatsPolling();
-      loadMaintenance();
-      loadCollaborators();
-      // Load server logs
-      try {
-        const lres = await apiFetch('/api/server-logs');
-        const ldata = await lres.json();
-        renderServerLogs(ldata.logs || []);
-      } catch { /* ignore */ }
-
-      // Subscribe to live server logs via WebSocket
-      if (ws && ws.readyState === 1) {
-        ws.send(JSON.stringify({ type: 'subscribe-logs' }));
-      }
-    }
-
-    // Copy the current selection if it's within the logs box, otherwise all logs.
-    // (Ctrl+C is dead in the frameless Electron window; this uses the clipboard API.)
-    function copyServerLogs() {
-      const area = document.getElementById('server-logs-area');
-      if (!area) return;
-      const sel = window.getSelection && window.getSelection();
-      const text = (sel && !sel.isCollapsed && sel.toString().trim() && area.contains(sel.anchorNode))
-        ? sel.toString() : area.innerText;
-      navigator.clipboard.writeText(text).then(() => toast('Logs copied'), () => toast('Copy failed', 'error'));
-    }
-
-    function renderServerLogs(logs) {
-      const area = document.getElementById('server-logs-area');
-      if (!area) return;
-      area.innerHTML = logs.map(l => {
-        const t = new Date(l.time).toLocaleTimeString();
-        const cls = l.level === 'error' ? 'color:var(--red)' : (l.level === 'warn' ? 'color:var(--yellow)' : '');
-        return '<div style="' + cls + '">[' + escHtml(t) + '] ' + escHtml(l.text) + '</div>';
-      }).join('');
-      area.scrollTop = area.scrollHeight;
-    }
-
-    function appendServerLog(entry) {
-      const area = document.getElementById('server-logs-area');
-      if (!area) return;
-      const t = new Date(entry.time).toLocaleTimeString();
-      const cls = entry.level === 'error' ? 'color:var(--red)' : (entry.level === 'warn' ? 'color:var(--yellow)' : '');
-      const div = document.createElement('div');
-      div.style.cssText = cls;
-      div.textContent = '[' + t + '] ' + entry.text;
-      area.appendChild(div);
-      area.scrollTop = area.scrollHeight;
-    }
-
-    function infoRow(label, value, raw) {
-      return '<div class="info-row"><span class="label">' + escHtml(label) + '</span>'
-        + '<span class="value">' + (raw ? value : escHtml(value)) + '</span></div>';
-    }
-
-    // ─── Settings Panel ───
-    // ─── First-run restore (sign-in screen, nothing set up yet) ───
-    let lrBound = false;
-    function lrStorage() {
-      return {
-        endpoint: $('#lr-endpoint').value.trim(), bucket: $('#lr-bucket').value.trim(),
-        region: $('#lr-region').value.trim() || 'auto', prefix: $('#lr-prefix').value.trim(),
-        accessKeyId: $('#lr-key').value.trim(), secretAccessKey: $('#lr-secret').value.trim(),
-        pathStyle: !$('#lr-vhost').checked,
-      };
-    }
-    function showLoginRestore(on) {
-      $('#login-setup').style.display = on ? 'none' : 'flex';
-      $('#setup-restore-link').style.display = on ? 'none' : '';
-      $('#login-restore').style.display = on ? 'flex' : 'none';
-      $('#login-prompt').textContent = on ? 'Restore from a backup' : 'Set up a way to sign in';
-      $('#login-screen .login-box').classList.toggle('restore-mode', on);
-      setTimeout(() => { try { (on ? $('#lr-endpoint') : $('#setup-pw')).focus(); } catch {} }, 60);
-    }
-    function initLoginRestore() {
-      $('#setup-restore-link').style.display = '';
-      if (lrBound) return;
-      lrBound = true;
-      $('#setup-restore-link').addEventListener('click', () => showLoginRestore(true));
-      $('#lr-back').addEventListener('click', () => showLoginRestore(false));
-      $('#lr-find').addEventListener('click', async () => {
-        const err = $('#lr-error'), btn = $('#lr-find');
-        err.textContent = ''; btn.disabled = true; btn.textContent = 'Looking…';
-        try {
-          const d = await (await fetch('/api/backup/setup/list', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ storage: lrStorage() }) })).json();
-          if (!d.ok) { err.textContent = d.error || 'Could not list the bucket'; return; }
-          const pick = $('#lr-pick');
-          if (!d.items.length) { pick.style.display = ''; pick.innerHTML = '<div class="bk-empty">No backups in this folder. Check the folder name.</div>'; return; }
-          pick.innerHTML = d.items.map((it, i) => '<label><input type="radio" name="lr-item" value="' + escHtml(it.key) + '"' + (i === 0 ? ' checked' : '') + '>'
-            + escHtml(new Date(it.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })) + (it.host ? ' <small>' + escHtml(it.host) + '</small>' : '')
-            + '<small>' + escHtml(fmtBytes(it.size)) + '</small></label>').join('');
-          pick.style.display = ''; $('#lr-pass').style.display = ''; $('#lr-go').style.display = '';
-          $('#lr-pass').focus();
-        } catch (ex) { err.textContent = 'Could not reach the server: ' + ex.message; }
-        finally { btn.disabled = false; btn.textContent = 'Find backups'; }
-      });
-      $('#login-restore').addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const err = $('#lr-error'), go = $('#lr-go');
-        const sel = document.querySelector('input[name="lr-item"]:checked');
-        if (!sel) { err.textContent = 'Choose a backup'; return; }
-        if (!$('#lr-pass').value) { err.textContent = 'Enter the passphrase the backup was made with'; return; }
-        err.textContent = ''; go.disabled = true;
-        try {
-          const d = await (await fetch('/api/backup/setup/restore', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ storage: lrStorage(), key: sel.value, passphrase: $('#lr-pass').value }) })).json();
-          if (!d.ok) { err.textContent = d.error || 'Could not start the restore'; go.disabled = false; return; }
-          $('#lr-progress').style.display = '';
-          lrPoll(d.restartMode);
-        } catch (ex) { err.textContent = 'Could not reach the server: ' + ex.message; go.disabled = false; }
-      });
-    }
-    function bkPhaseText(r) {
-      const pct = r.total ? ' ' + Math.round(100 * r.done / r.total) + '%' : '';
-      return ({ collecting: 'Gathering files…', packing: 'Packing and encrypting…' + pct, uploading: 'Uploading…' + pct,
-        tidying: 'Removing old backups…', downloading: 'Downloading…' + pct, unpacking: 'Decrypting and unpacking…' })[r.phase] || 'Working…';
-    }
-    function bkBar(el, r) {
-      const bar = el.querySelector('.bk-bar');
-      if (!bar) return;
-      const known = r && r.total && r.phase !== 'unpacking' && r.phase !== 'collecting' && r.phase !== 'tidying';
-      bar.classList.toggle('indet', !known);
-      bar.firstElementChild.style.width = known ? Math.min(100, Math.round(100 * r.done / r.total)) + '%' : '';
-    }
-    async function lrPoll(mode) {
-      let d = null;
-      try { d = await (await fetch('/api/backup/setup/status')).json(); } catch { d = null; }
-      const phase = $('#lr-phase');
-      if (d && d.running) { phase.textContent = bkPhaseText(d.running); bkBar($('#lr-progress'), d.running); setTimeout(() => lrPoll(mode), 800); return; }
-      const a = d && d.restoreAttempt;
-      if (a && !a.ok) { $('#lr-progress').style.display = 'none'; $('#lr-error').textContent = a.error; $('#lr-go').disabled = false; return; }
-      if (a && a.ok) {
-        if (!mode) { phase.textContent = 'The backup is ready. Restart Crundi to finish restoring it.'; bkBar($('#lr-progress'), null); return; }
-        phase.textContent = 'Restored. Crundi is restarting; sign in with the backup’s password when it is back.';
-        bkBar($('#lr-progress'), null);
-        lrWaitBack(Date.now());
-        return;
-      }
-      // Not started yet, or the server is already restarting.
-      setTimeout(() => lrPoll(mode), 800);
-    }
-    async function lrWaitBack(since) {
-      await new Promise(r => setTimeout(r, 2500));
-      try {
-        const m = await (await fetch('/api/auth/methods', { cache: 'no-store' })).json();
-        if (m && m.ok && !m.setupRequired) { location.href = location.pathname; return; }
-      } catch { /* still restarting */ }
-      if (Date.now() - since < 180000) lrWaitBack(since);
-      else $('#lr-phase').textContent = 'Crundi has not come back yet. Reload this page in a moment.';
-    }
-
-    // ─── Backup & restore (Settings) ───
-    // ─── Skills ───
-    // Claude skills are folders with a SKILL.md, read by Claude Code from the
-    // home directory (every project) and from each project. This section is a
-    // view of those folders; the server holds no list of its own.
-    let skData = null;          // { skills, scopes, limits }
-    let skOpen = null;          // { scope, name } of the skill shown in detail
-    let skDetail = null;        // that skill's file list
-    let skFile = null;          // { path, text, saved, binary, readOnly, size } in the editor
-    let skForm = '';            // the inline form that is open: new | rename | transfer | newfile
-    let skPending = null;       // something waiting on an answer: replace it? what name?
-    let skTarget = 'global';    // where Upload and New put a skill
-    let skShowSynced = false;
-    let skError = '';
-    let skLinkOk = null;        // does the server install from a link? null until known
-    let skLinkText = '';        // what is in the link field
-    let skLinkBusy = false;
-
-    function skQuery(o) {
-      const q = new URLSearchParams();
-      Object.keys(o).forEach(k => { if (o[k] !== undefined && o[k] !== null && o[k] !== '') q.set(k, o[k]); });
-      return q.toString();
-    }
-    async function skPost(path, body) {
-      try { return await (await apiFetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) })).json(); }
-      catch (e) { return { ok: false, error: e.message }; }
-    }
-    function skScopeLabel(id) {
-      const sc = ((skData && skData.scopes) || []).find(x => x.id === id);
-      if (id === 'synced') return 'your Claude account';
-      return sc ? sc.label : id;
-    }
-    function skIs(a, b) { return !!a && !!b && a.scope === b.scope && a.name === b.name; }
-    function skDirty() { const ta = $('#sk-text'); return !!(skFile && !skFile.binary && !skFile.readOnly && ta && ta.dataset.path === skFile.path && ta.value !== skFile.saved); }
-    // The textarea on screen may belong to the file that was open a moment ago.
-    function skKeepText() { const ta = $('#sk-text'); if (ta && skFile && !skFile.binary && ta.dataset.path === skFile.path) skFile.text = ta.value; }
-    function skLeaveFile() { return !skDirty() || confirm('Discard the changes you have not saved?'); }
-
-    async function renderSkillsSection() {
-      const body = $('#skills-body');
-      if (!body) return;
-      if (!body.dataset.bound) {
-        body.dataset.bound = '1';
-        body.addEventListener('click', onSkillsClick);
-        body.addEventListener('change', onSkillsChange);
-        body.addEventListener('keydown', (e) => {
-          if (e.key !== 'Enter' || e.target.tagName !== 'INPUT') return;
-          const go = e.target.closest('.sk-form') && e.target.closest('.sk-form').querySelector('[data-sk-default]');
-          if (go) { e.preventDefault(); go.click(); }
+    // ─── Info (app/vendor/crundi-info.js, inf- in src/design-system/info.css) ───
+    let infoView = null;
+    function infoTab() {
+      if (!infoView && window.CrundiInfo) {
+        infoView = CrundiInfo.mount(document.getElementById('info-panel'), {
+          apiFetch: (path, o) => apiFetch(path, o),
+          toast: (text, kind) => toast(text, kind),
+          project: () => projects.find(p => p.alias === currentProject) || null,
+          projects: () => projects.map(p => ({ alias: p.alias, name: p.name || p.alias })),
+          counts: () => {
+            const mine = services.filter(s => s.alias === currentProject);
+            return { chats: terminals.filter(t => t.project === currentProject && t.kind !== 'parked').length, services: mine.length, running: mine.filter(s => s.status === 'running').length };
+          },
+          subscribe: () => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'subscribe-logs' })); },
+          polled: () => pollStats(),
         });
+        // The last poll's figures at once, so the tab does not open empty.
+        if (lastStats) infoView.stats(lastStats.system);
       }
-      await skLoad();
-    }
-    async function skLoad() {
-      const body = $('#skills-body');
-      if (!body) return;
-      try {
-        const d = await (await apiFetch('/api/skills')).json();
-        if (!d.ok) throw new Error(d.error || 'Could not load the skills');
-        skData = d; skError = '';
-      } catch (e) { skError = e.message; }
-      if (skLinkOk === null) {
-        // Install from a link is newer than the rest of this section: ask the
-        // server whether it has it, so an older one says so instead of failing.
-        try {
-          const hs = await (await apiFetch('/api/handshake')).json();
-          const caps = (hs && hs.server && hs.server.capabilities) || [];
-          skLinkOk = caps.indexOf('skills-install-link') >= 0;
-        } catch (e) { /* unknown: try, and a 404 will say */ }
-      }
-      if (skData && !skData.scopes.some(x => x.id === skTarget)) skTarget = 'global';
-      if (skOpen && skData && !skData.skills.some(x => skIs(x, skOpen))) { skOpen = null; skDetail = null; skFile = null; skForm = ''; }
-      if (skOpen) await skLoadDetail();
-      drawSkills();
-    }
-    async function skLoadDetail() {
-      if (!skOpen) return;
-      try {
-        const d = await (await apiFetch('/api/skills/detail?' + skQuery(skOpen))).json();
-        skDetail = d.ok ? d : { error: d.error || 'Could not open this skill' };
-      } catch (e) { skDetail = { error: e.message }; }
-      if (skFile && skDetail.files && !skDetail.files.some(f => f.path === skFile.path)) skFile = null;
+      return infoView;
     }
 
-    function skTags(sk) {
-      let t = '';
-      if (sk.origin === 'bundled') t += '<span class="sk-tag">Included with Crundi</span>';
-      if (sk.origin === 'synced') t += '<span class="sk-tag">Synced</span>';
-      if (sk.origin === 'linked') t += '<span class="sk-tag">Link</span>';
-      if (sk.source) t += '<span class="sk-tag">GitHub</span>';
-      if (sk.problem) t += '<span class="sk-tag warn">Needs attention</span>';
-      return t;
+    // ─── Settings ───
+    // The view is app/vendor/crundi-settings.js (its list and pages), -cru.js (Cru, Kid mode, the PIN) and -store.js
+    // (Skills, Backup). The page gives it what is this page's own, and sends it the server's events.
+    let settingsView = null, settingsProject = '';
+    function settingsEvent(type, data) { if (settingsView) settingsView.event(type, data || null); }
+    function settingsTab() {
+      if (settingsView || !window.CrundiSettings) return settingsView;
+      const api = window.api || {}, V = window.CrundiVoice;
+      settingsView = window.CrundiSettings.mount($('#settings-panel'), {
+        apiFetch, toast,
+        role: () => userRole,
+        caps: () => shlCaps.ready(),
+        // The system prompt's second box is the open project's; its text is kept in step with what is saved.
+        project: () => { const p = projects.find((x) => x.alias === currentProject); return p ? { alias: p.alias, name: p.name || p.alias, systemPrompt: p.systemPrompt || '', saved: (t) => { p.systemPrompt = t; } } : null; },
+        updates: api.getUpdateState ? { api, get: () => updateState, put: applyUpdateState, on: (f) => { updateHears.add(f); return () => updateHears.delete(f); } } : null,
+        worker: api.worker || null,
+        newlineKey: { get: () => termNewlineKey, set: (v) => { setTermNewlineKey(v); shlTermHints(); } },
+        clearSession,
+        whatsNew: () => openWhatsNew(true),
+        chatDefaults: chatDefaultsGet,
+        chatDefaultsChanged: fillStartsAll,
+        pushSubscribe: subscribeToPush,
+        // The PC app cannot open a blank window first, so it opens the provider's page once it has the address.
+        oauth: { desktop: isDesktopApp() },
+        voice: Object.assign({ wake: api.voiceWake || null }, V && V.shortcutLabel ? { shortcutLabel: V.shortcutLabel, recordShortcut: V.recordShortcut, resetShortcut: V.resetShortcut } : {}),
+        kid: { started: (d) => { markKidDevice(true); applyKidMode(d); } },
+      });
+      return settingsView;
     }
-    function skRow(sk) {
-      const open = skIs(sk, skOpen);
-      const at = ' data-scope="' + escHtml(sk.scope) + '" data-name="' + escHtml(sk.name) + '"';
-      let h = '<div class="sk-item' + (open ? ' open' : '') + '">'
-        + '<button type="button" class="sk-head" data-sk="open"' + at + ' aria-expanded="' + (open ? 'true' : 'false') + '">'
-        + '<span class="sk-name">' + escHtml(sk.name) + skTags(sk) + '</span>'
-        + '<span class="sk-meta">' + (sk.more ? 'over ' + sk.files + ' files' : sk.files + (sk.files === 1 ? ' file' : ' files') + ', ' + escHtml(fmtBytes(sk.size))) + '</span>'
-        + '<span class="sk-desc">' + escHtml(sk.description || sk.problem || 'No description') + '</span>'
-        + '</button>';
-      if (open) h += skDetailHtml(sk);
-      return h + '</div>';
-    }
-    function skDetailHtml(sk) {
-      if (!skDetail) return '<div class="sk-detail"><span class="bk-hint">Loading…</span></div>';
-      if (skDetail.error) return '<div class="sk-detail"><p class="bk-err">' + escHtml(skDetail.error) + '</p></div>';
-      const ro = sk.readOnly;
-      let h = '<div class="sk-detail">';
-      if (skDetail.readOnlyReason) h += '<div class="sk-note">' + ic('lock') + '<span>' + escHtml(skDetail.readOnlyReason) + '</span></div>';
-      if (sk.problem) h += '<div class="sk-note warn">' + ic('info') + '<span>' + escHtml(sk.problem) + '.</span></div>';
-      if (sk.source) h += skSourceHtml(sk.source);
-      h += '<div class="bk-actions">'
-        + (!ro && sk.source && skLinkOk !== false ? '<button type="button" class="svc-btn" data-sk="update">' + ic('refresh') + ' Update</button>' : '')
-        + (ro ? '' : '<button type="button" class="svc-btn" data-sk="rename">' + ic('pencil') + ' Rename</button>')
-        + '<button type="button" class="svc-btn" data-sk="transfer">' + ic('copy') + (ro ? ' Copy to…' : ' Copy or move…') + '</button>'
-        + '<button type="button" class="svc-btn" data-sk="download">' + ic('download') + ' Download</button>'
-        + (sk.origin === 'user' || sk.origin === 'linked' ? '<button type="button" class="svc-btn danger" data-sk="delete">' + ic('trash') + ' Delete</button>' : '')
-        + '</div>';
-      if (skForm === 'rename') {
-        h += '<div class="sk-form"><label class="sk-form-label" for="sk-rename">New name. Lowercase letters, digits and hyphens.</label>'
-          + '<input class="bk-in" id="sk-rename" value="' + escHtml(sk.name) + '" maxlength="64" autocomplete="off" spellcheck="false">'
-          + '<button type="button" class="svc-btn primary" data-sk="rename-go" data-sk-default>Rename</button>'
-          + '<button type="button" class="svc-btn" data-sk="form-close">Cancel</button></div>';
-      }
-      if (skForm === 'transfer') {
-        const opts = skData.scopes.map(x => '<option value="' + escHtml(x.id) + '">' + escHtml(x.label) + '</option>').join('');
-        h += '<div class="sk-form"><label class="sk-form-label" for="sk-to">Where to, and under what name. A copy leaves this one where it is.</label>'
-          + '<select class="bk-in" id="sk-to">' + opts + '</select>'
-          + '<input class="bk-in" id="sk-as" value="' + escHtml(sk.name) + '" maxlength="64" autocomplete="off" spellcheck="false" aria-label="Name">'
-          + '<button type="button" class="svc-btn primary" data-sk="copy-go" data-sk-default>Copy</button>'
-          + (ro ? '' : '<button type="button" class="svc-btn" data-sk="move-go">Move</button>')
-          + '<button type="button" class="svc-btn" data-sk="form-close">Cancel</button></div>';
-      }
-      h += '<div class="sk-files">' + skDetail.files.map(f => {
-        const on = skFile && skFile.path === f.path;
-        return '<div class="sk-frow' + (on ? ' on' : '') + '">'
-          + '<button type="button" class="sk-fopen" data-sk="file" data-path="' + escHtml(f.path) + '">' + escHtml(f.path) + '</button>'
-          + '<span class="sk-fsize">' + escHtml(fmtBytes(f.size)) + '</span>'
-          + (ro || f.path === 'SKILL.md' ? '<span style="width:6px"></span>' : '<button type="button" class="svc-btn danger" data-sk="file-delete" data-path="' + escHtml(f.path) + '" title="Delete this file" aria-label="Delete ' + escHtml(f.path) + '">' + ic('trash') + '</button>')
-          + '</div>';
-      }).join('') + '</div>';
-      if (skDetail.more) h += '<div class="bk-hint">Only the first ' + skDetail.files.length + ' files are listed. This folder holds more.</div>';
-      if (skDetail.skippedLinks) h += '<div class="bk-hint">' + skDetail.skippedLinks + (skDetail.skippedLinks === 1 ? ' link in this folder is' : ' links in this folder are') + ' not shown.</div>';
-      if (!ro) {
-        h += '<div class="bk-actions">'
-          + '<button type="button" class="svc-btn" data-sk="newfile">' + ic('plus') + ' New file</button>'
-          + '<button type="button" class="svc-btn" data-sk="asset">' + ic('upload') + ' Upload file</button>'
-          + '<input type="file" id="sk-asset" hidden></div>';
-        if (skForm === 'newfile') {
-          h += '<div class="sk-form"><label class="sk-form-label" for="sk-newfile">Path inside the skill, for example reference/notes.md</label>'
-            + '<input class="bk-in" id="sk-newfile" placeholder="reference/notes.md" autocomplete="off" spellcheck="false">'
-            + '<button type="button" class="svc-btn primary" data-sk="newfile-go" data-sk-default>Create</button>'
-            + '<button type="button" class="svc-btn" data-sk="form-close">Cancel</button></div>';
-        }
-      }
-      if (skFile) {
-        h += '<div class="sk-editor"><div class="bk-row" style="justify-content:space-between;"><span class="sk-epath">' + escHtml(skFile.path) + '</span>'
-          + '<span class="sk-fsize">' + escHtml(fmtBytes(skFile.size)) + '</span></div>';
-        if (skFile.binary) {
-          h += '<div class="sk-note">' + ic('file') + '<span>' + (skFile.tooLarge ? 'This file is too large to open here.' : 'This is not a text file, so it cannot be edited here.') + ' Download it to look at it.</span></div>';
-        } else {
-          h += '<textarea id="sk-text" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="' + escHtml(skFile.path) + '"' + (skFile.readOnly ? ' readonly' : '') + '></textarea>';
-        }
-        h += '<div class="bk-actions">'
-          + (skFile.binary || skFile.readOnly ? '' : '<button type="button" class="svc-btn primary" data-sk="save">Save</button>')
-          + '<button type="button" class="svc-btn" data-sk="file-download">' + ic('download') + ' Download</button>'
-          + '<button type="button" class="svc-btn" data-sk="file-close">Close</button></div></div>';
-      }
-      return h + '</div>';
-    }
-    function skSourceHtml(src) {
-      const when = src.installedAt ? new Date(src.installedAt) : null;
-      return '<div class="sk-note sk-src">' + ic('git-branch') + '<span>From <a href="' + escHtml(src.url || ('https://github.com/' + src.repo)) + '" target="_blank" rel="noopener noreferrer">' + escHtml(src.repo) + '</a>'
-        + (src.ref ? ', ' + escHtml(src.ref) : '')
-        + (src.path ? ', <code>' + escHtml(src.path) + '</code>' : '')
-        + (src.commit ? ' at <code>' + escHtml(src.commit.slice(0, 7)) + '</code>' : '')
-        + (when && !isNaN(when) ? '. Installed ' + escHtml(when.toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })) : '')
-        + '. Update installs it again from there.</span></div>';
-    }
-    function skLinkHtml() {
-      const off = skLinkOk === false;
-      return '<div class="sk-form sk-link"><label class="sk-form-label" for="sk-link">Or install from a GitHub link, or paste an npx skills add line. Only the skill’s files are copied; nothing from the repository is run.</label>'
-        + '<input class="bk-in" id="sk-link" placeholder="https://github.com/owner/repo --skill name" autocomplete="off" spellcheck="false" autocapitalize="off" value="' + escHtml(skLinkText) + '"' + (off || skLinkBusy ? ' disabled' : '') + '>'
-        + '<button type="button" class="svc-btn primary" data-sk="link-go" data-sk-default' + (off || skLinkBusy ? ' disabled' : '') + '>' + ic('git-branch') + (skLinkBusy ? ' Fetching…' : ' Install from link') + '</button>'
-        + (off ? '<div class="bk-hint" style="flex:1 1 100%;">This server does not support this yet. Update the server to use it. Upload still works.</div>' : '')
-        + '</div>';
-    }
-    function skPendingHtml() {
-      const p = skPending;
-      if (!p) return '';
-      if (p.kind === 'link-choose') {
-        return '<div class="sk-note warn" style="margin-top:10px;">' + ic('info') + '<div style="flex:1;min-width:0;"><span>' + escHtml(p.message) + '</span>'
-          + '<div class="sk-pick">' + p.skills.map(x => '<div class="sk-pick-row"><span><b>' + escHtml(x.name) + '</b>' + (x.description ? ' ' + escHtml(x.description) : '') + '</span>'
-            + '<button type="button" class="svc-btn" data-sk="link-pick" data-name="' + escHtml(x.name) + '">Install</button></div>').join('') + '</div>'
-          + '<div class="bk-actions"><button type="button" class="svc-btn primary" data-sk="link-all">Install all ' + p.skills.length + '</button>'
-          + '<button type="button" class="svc-btn" data-sk="pending-cancel">Cancel</button></div></div></div>';
-      }
-      if (p.needsName) {
-        return '<div class="sk-form" style="margin-top:10px;"><label class="sk-form-label" for="sk-pname">' + escHtml(p.message) + '</label>'
-          + '<input class="bk-in" id="sk-pname" placeholder="skill-name" maxlength="64" autocomplete="off" spellcheck="false">'
-          + '<button type="button" class="svc-btn primary" data-sk="pending-name" data-sk-default>Install</button>'
-          + '<button type="button" class="svc-btn" data-sk="pending-cancel">Cancel</button></div>';
-      }
-      const many = p.existing.length > 1;
-      return '<div class="sk-note warn" style="margin-top:10px;">' + ic('info') + '<div><span>'
-        + (many ? 'These skills already exist in ' : 'A skill called <b>' + escHtml(p.existing[0]) + '</b> already exists in ')
-        + escHtml(skScopeLabel(p.scope)) + (many ? ': <b>' + escHtml(p.existing.join(', ')) + '</b>' : '')
-        + '. Replacing ' + (many ? 'them' : 'it') + ' removes every file in ' + (many ? 'them' : 'it') + ' first.</span>'
-        + '<div class="bk-actions"><button type="button" class="svc-btn danger" data-sk="pending-replace">Replace</button>'
-        + '<button type="button" class="svc-btn" data-sk="pending-cancel">Cancel</button></div></div></div>';
-    }
-    function drawSkills() {
-      const body = $('#skills-body');
-      if (!body) return;
-      skKeepText();
-      if (!skData) { body.innerHTML = '<p class="bk-err">' + escHtml(skError || 'Could not load the skills') + '</p>'; return; }
-      const d = skData;
-      let h = '<div class="bk-hint" style="margin:0 0 12px;">A skill is a folder with a SKILL.md that tells Claude how to do one kind of task. A chat loads its skills when it starts, so changes here reach new chats. Chats that are already running keep the skills they started with.</div>'
-        + '<div class="sk-bar"><label for="sk-target">Add to</label>'
-        + '<select class="bk-in" id="sk-target">' + d.scopes.map(x => '<option value="' + escHtml(x.id) + '"' + (x.id === skTarget ? ' selected' : '') + '>' + escHtml(x.label) + '</option>').join('') + '</select>'
-        + '<button type="button" class="svc-btn primary" data-sk="upload">' + ic('upload') + ' Upload</button>'
-        + '<button type="button" class="svc-btn" data-sk="new">' + ic('plus') + ' New</button>'
-        + '<input type="file" id="sk-upload" accept=".zip,.skill,.md,application/zip" hidden></div>'
-        + '<div class="bk-hint">Upload a .zip or .skill archive holding one or more skills, or a single SKILL.md. Up to ' + Math.round((d.limits ? d.limits.upload : 52428800) / 1048576) + ' MB.</div>'
-        + skLinkHtml();
-      if (skError) h += '<p class="bk-err" style="margin-top:8px;">' + escHtml(skError) + '</p>';
-      h += skPendingHtml();
-      if (skForm === 'new') {
-        h += '<div class="sk-form" style="margin-top:10px;"><label class="sk-form-label" for="sk-new-name">A new, empty skill in ' + escHtml(skScopeLabel(skTarget)) + '. The description is how Claude decides when to use it.</label>'
-          + '<input class="bk-in" id="sk-new-name" placeholder="skill-name" maxlength="64" autocomplete="off" spellcheck="false" aria-label="Name">'
-          + '<input class="bk-in" id="sk-new-desc" placeholder="What it does and when to use it" maxlength="1024" style="flex:3 1 240px;" aria-label="Description">'
-          + '<button type="button" class="svc-btn primary" data-sk="new-go" data-sk-default>Create</button>'
-          + '<button type="button" class="svc-btn" data-sk="form-close">Cancel</button></div>';
-      }
-      const group = (title, path, items, extra) => '<div class="sk-group"><h5>' + escHtml(title)
-        + (path ? '<code>' + escHtml(path) + '</code>' : '') + (extra || '') + '</h5>'
-        + (items === null ? '' : items.length ? '<div class="bk-list">' + items.map(skRow).join('') + '</div>' : '<div class="bk-list"><div class="bk-empty">None yet.</div></div>') + '</div>';
-      const inScope = (id) => d.skills.filter(x => x.scope === id);
-      h += group('All projects', (d.scopes[0] || {}).path, inScope('global'));
-      d.scopes.slice(1).forEach(sc => { const it = inScope(sc.id); if (it.length) h += group(sc.label, sc.path, it); });
-      const synced = inScope('synced');
-      if (synced.length) {
-        h += group('Synced from your Claude account (' + synced.length + ')', '', skShowSynced ? synced : null,
-          '<button type="button" class="svc-btn" data-sk="synced-toggle" aria-expanded="' + (skShowSynced ? 'true' : 'false') + '">' + (skShowSynced ? 'Hide' : 'Show') + '</button>');
-      }
-      body.innerHTML = h;
-      const ta = $('#sk-text');
-      if (ta && skFile) { ta.value = skFile.text || ''; ta.dataset.path = skFile.path; }
-      const to = $('#sk-to');
-      if (to && skOpen) { const other = d.scopes.find(x => x.id !== skOpen.scope); to.value = skOpen.scope === 'global' || skOpen.scope === 'synced' ? (other ? other.id : 'global') : 'global'; }
-      const focus = { new: '#sk-new-name', rename: '#sk-rename', newfile: '#sk-newfile', transfer: '#sk-to' }[skForm];
-      const el = (skPending && skPending.needsName && $('#sk-pname')) || (focus && $(focus));
-      if (el && document.activeElement !== el && !skFile) { try { el.focus({ preventScroll: true }); } catch { el.focus(); } }
+    function settingsShow() {
+      const v = settingsTab();
+      if (!v) return;
+      if (settingsProject !== (currentProject || '')) { settingsProject = currentProject || ''; settingsEvent('project'); }
+      v.show();
     }
 
-    async function skDownload(url, name) {
-      try {
-        const res = await apiFetch(url);
-        if (!res.ok) { let m = 'Could not download'; try { m = (await res.json()).error || m; } catch { /* not json */ } toast(m, 'error'); return; }
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(await res.blob());
-        a.download = name;
-        document.body.appendChild(a); a.click(); a.remove();
-        setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-      } catch (e) { toast(e.message, 'error'); }
+    // ─── Backup: what is said over any tab ───
+    let backupState = null, backupDue = null;
+    function backupNotice() {
+      if (!backupDue && window.CrundiSettings && window.CrundiSettings.backupNotice) backupDue = window.CrundiSettings.backupNotice({ apiFetch, toast });
+      if (backupDue) backupDue.put(backupState);
     }
-    // One upload, possibly asked twice: again with a name, or again to replace.
-    async function skUpload(p) {
-      const q = skQuery({ scope: p.scope, filename: p.file.name, name: p.name, overwrite: p.overwrite ? '1' : '' });
-      let d;
-      try { d = await (await apiFetch('/api/skills/upload?' + q, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: p.file })).json(); }
-      catch (e) { d = { ok: false, error: e.message }; }
-      if (d.ok) {
-        skPending = null;
-        const n = d.installed.map(x => x.name);
-        toast('Installed ' + (n.length === 1 ? n[0] : n.length + ' skills') + '. New chats will have ' + (n.length === 1 ? 'it' : 'them') + '.');
-        if (d.dropped && d.dropped.length) skError = 'Left out of the upload: ' + d.dropped.join(', '); else skError = '';
-        if (n.length === 1) { skOpen = { scope: d.installed[0].scope, name: n[0] }; skFile = null; skForm = ''; }
-        const keep = skError; await skLoad(); if (keep) { skError = keep; drawSkills(); }
-        return;
-      }
-      if (d.conflict) { skPending = { kind: 'upload', file: p.file, scope: p.scope, name: p.name, existing: d.existing }; skError = ''; drawSkills(); return; }
-      if (d.needsName) { skPending = { kind: 'upload', file: p.file, scope: p.scope, needsName: true, message: 'This upload does not say what the skill is called. Give it a name: lowercase letters, digits and hyphens.' }; skError = ''; drawSkills(); return; }
-      skPending = null; skError = d.error || 'Could not install that'; drawSkills();
-    }
-    // From a GitHub link, possibly asked again: which skill, or to replace.
-    async function skLinkInstall(p) {
-      let d;
-      skLinkBusy = true; drawSkills();
-      try {
-        const res = await apiFetch('/api/skills/install-from-link', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: p.url, scope: p.scope, skill: p.skill || '', all: !!p.all, overwrite: !!p.overwrite }) });
-        if (res.status === 404) { skLinkOk = false; d = { ok: false, error: 'This server does not support this yet. Update the server to use it.' }; }
-        else d = await res.json();
-      } catch (e) { d = { ok: false, error: e.message }; }
-      skLinkBusy = false;
-      if (d.ok) {
-        skPending = null; skLinkText = '';
-        const n = d.installed.map(x => x.name);
-        toast('Installed ' + (n.length === 1 ? n[0] : n.length + ' skills') + '. New chats will have ' + (n.length === 1 ? 'it' : 'them') + '.');
-        skError = '';
-        if (n.length === 1) { skOpen = { scope: d.installed[0].scope, name: n[0] }; skFile = null; skForm = ''; }
-        await skLoad();
-        return;
-      }
-      if (d.choose) { skPending = { kind: 'link-choose', url: p.url, scope: p.scope, skills: d.skills || [], message: d.error }; skError = ''; drawSkills(); return; }
-      if (d.conflict) { skPending = { kind: 'link', url: p.url, scope: p.scope, skill: p.skill, all: p.all, existing: d.existing }; skError = ''; drawSkills(); return; }
-      skPending = null; skError = d.error || 'Could not install that'; drawSkills();
-    }
-    async function skUpdate(sk) {
-      let d;
-      try {
-        const res = await apiFetch('/api/skills/update-from-source', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ scope: sk.scope, name: sk.name }) });
-        if (res.status === 404) { skLinkOk = false; d = { ok: false, error: 'This server does not support this yet. Update the server to use it.' }; }
-        else d = await res.json();
-      } catch (e) { d = { ok: false, error: e.message }; }
-      if (!d.ok) { toast(d.error || 'Could not update it', 'error'); drawSkills(); return; }
-      if (d.upToDate) { toast(sk.name + ' is up to date'); return; }
-      toast('Updated ' + sk.name + (d.source && d.source.commit ? ' to ' + d.source.commit.slice(0, 7) : '') + '. New chats will have it.');
-      skFile = null;
-      await skLoad();
-    }
-    async function skTransfer(p) {
-      const d = await skPost('/api/skills/transfer', { scope: p.from.scope, name: p.from.name, to: p.scope, as: p.as, move: p.move, overwrite: !!p.overwrite });
-      if (d.ok) {
-        skPending = null; skForm = ''; skFile = null;
-        toast((p.move ? 'Moved to ' : 'Copied to ') + skScopeLabel(d.skill.scope));
-        skOpen = { scope: d.skill.scope, name: d.skill.name };
-        await skLoad();
-        return;
-      }
-      if (d.conflict) { skPending = { kind: 'transfer', from: p.from, scope: p.scope, as: p.as, move: p.move, existing: d.existing }; drawSkills(); return; }
-      skPending = null; toast(d.error || 'Could not do that', 'error'); drawSkills();
-    }
-    async function onSkillsChange(e) {
-      const t = e.target;
-      if (t.id === 'sk-target') { skTarget = t.value; if (skForm === 'new') drawSkills(); return; }
-      if (t.id === 'sk-link') { skLinkText = t.value; return; }
-      if (t.id === 'sk-upload') {
-        const file = t.files && t.files[0]; t.value = '';
-        if (!file) return;
-        if (skData.limits && file.size > skData.limits.upload) { skError = 'That file is too large (the limit is ' + Math.round(skData.limits.upload / 1048576) + ' MB)'; drawSkills(); return; }
-        skForm = ''; skError = '';
-        await skUpload({ file: file, scope: skTarget });
-        return;
-      }
-      if (t.id === 'sk-asset') {
-        const file = t.files && t.files[0]; t.value = '';
-        if (!file || !skOpen) return;
-        if (skDetail && skDetail.files && skDetail.files.some(f => f.path === file.name) && !confirm('Replace ' + file.name + ' in this skill?')) return;
-        let d;
-        try { d = await (await apiFetch('/api/skills/file-upload?' + skQuery({ scope: skOpen.scope, name: skOpen.name, path: file.name }), { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file })).json(); }
-        catch (err) { d = { ok: false, error: err.message }; }
-        if (!d.ok) { toast(d.error || 'Could not add that file', 'error'); return; }
-        toast('Added ' + file.name);
-        await skLoad();
-      }
-    }
-    async function onSkillsClick(e) {
-      const b = e.target.closest('[data-sk]');
-      if (!b || b.disabled) return;
-      const act = b.dataset.sk;
-      const val = (sel) => (($(sel) || {}).value || '').trim();
-
-      if (act === 'upload') { $('#sk-upload').click(); return; }
-      if (act === 'asset') { $('#sk-asset').click(); return; }
-      if (act === 'synced-toggle') { skShowSynced = !skShowSynced; drawSkills(); return; }
-      if (act === 'form-close') { skForm = ''; drawSkills(); return; }
-      if (act === 'pending-cancel') { skPending = null; drawSkills(); return; }
-      if (act === 'new') { skForm = skForm === 'new' ? '' : 'new'; skPending = null; drawSkills(); return; }
-      if (act === 'open') {
-        const next = { scope: b.dataset.scope, name: b.dataset.name };
-        if (!skLeaveFile()) return;
-        skFile = null; skForm = ''; skDetail = null;
-        if (skIs(skOpen, next)) { skOpen = null; drawSkills(); return; }
-        skOpen = next; drawSkills();
-        await skLoadDetail(); drawSkills();
-        return;
-      }
-      if (act === 'rename' || act === 'transfer' || act === 'newfile') { skForm = skForm === act ? '' : act; drawSkills(); return; }
-
-      b.disabled = true;
-      try {
-        if (act === 'new-go') {
-          const d = await skPost('/api/skills/create', { scope: skTarget, name: val('#sk-new-name'), description: val('#sk-new-desc') });
-          if (!d.ok) { toast(d.error, 'error'); return; }
-          skForm = ''; skOpen = { scope: d.skill.scope, name: d.skill.name };
-          await skLoad();
-          await skOpenFile('SKILL.md');
-          return;
-        }
-        if (act === 'pending-replace' && skPending) {
-          const p = Object.assign({}, skPending, { overwrite: true });
-          if (p.kind === 'upload') await skUpload(p); else if (p.kind === 'link') await skLinkInstall(p); else await skTransfer(p);
-          return;
-        }
-        if (act === 'pending-name' && skPending) { await skUpload({ file: skPending.file, scope: skPending.scope, name: val('#sk-pname') }); return; }
-        if (act === 'link-go') {
-          skLinkText = val('#sk-link');
-          if (!skLinkText) { $('#sk-link').focus(); return; }
-          skForm = ''; skError = ''; skPending = null;
-          await skLinkInstall({ url: skLinkText, scope: skTarget });
-          return;
-        }
-        if ((act === 'link-pick' || act === 'link-all') && skPending && skPending.kind === 'link-choose') {
-          const p = skPending;
-          await skLinkInstall({ url: p.url, scope: p.scope, skill: act === 'link-pick' ? b.dataset.name : '', all: act === 'link-all' });
-          return;
-        }
-        if (!skOpen) return;
-        if (act === 'update') {
-          if (!skLeaveFile()) return;
-          if (!confirm('Install "' + skOpen.name + '" again from where it came from? This replaces its files, including any changes made here.')) return;
-          await skUpdate(skOpen);
-          return;
-        }
-        if (act === 'download') { await skDownload('/api/skills/download?' + skQuery(skOpen), skOpen.name + '.zip'); return; }
-        if (act === 'delete') {
-          if (!confirm('Delete the skill "' + skOpen.name + '" and all its files? This cannot be undone.')) return;
-          const d = await skPost('/api/skills/delete', skOpen);
-          if (!d.ok) { toast(d.error, 'error'); return; }
-          toast('Deleted ' + skOpen.name);
-          skOpen = null; skDetail = null; skFile = null; skForm = '';
-          await skLoad();
-          return;
-        }
-        if (act === 'rename-go') {
-          if (!skLeaveFile()) return;
-          const d = await skPost('/api/skills/rename', { scope: skOpen.scope, name: skOpen.name, to: val('#sk-rename') });
-          if (!d.ok) { toast(d.error, 'error'); return; }
-          skForm = ''; skFile = null; skOpen = { scope: d.skill.scope, name: d.skill.name };
-          await skLoad();
-          return;
-        }
-        if (act === 'copy-go' || act === 'move-go') {
-          if (act === 'move-go' && !skLeaveFile()) return;
-          await skTransfer({ from: skOpen, scope: val('#sk-to'), as: val('#sk-as'), move: act === 'move-go' });
-          return;
-        }
-        if (act === 'file') { if (skFile && skFile.path === b.dataset.path) return; if (!skLeaveFile()) return; await skOpenFile(b.dataset.path); return; }
-        if (act === 'file-close') { if (!skLeaveFile()) return; skFile = null; drawSkills(); return; }
-        if (act === 'file-download' && skFile) {
-          await skDownload('/api/skills/file-download?' + skQuery({ scope: skOpen.scope, name: skOpen.name, path: skFile.path }), skFile.path.split('/').pop());
-          return;
-        }
-        if (act === 'save' && skFile) {
-          const text = ($('#sk-text') || {}).value || '';
-          const d = await skPost('/api/skills/file', { scope: skOpen.scope, name: skOpen.name, path: skFile.path, content: text });
-          if (!d.ok) { toast(d.error, 'error'); return; }
-          skFile.saved = text; skFile.text = text; skFile.size = d.size;
-          toast('Saved ' + skFile.path);
-          await skLoad();
-          return;
-        }
-        if (act === 'newfile-go') {
-          const path = val('#sk-newfile');
-          if (!path) return;
-          if (skDetail && skDetail.files && skDetail.files.some(f => f.path === path)) { toast('That file already exists', 'error'); return; }
-          if (!skLeaveFile()) return;
-          const d = await skPost('/api/skills/file', { scope: skOpen.scope, name: skOpen.name, path: path, content: '' });
-          if (!d.ok) { toast(d.error, 'error'); return; }
-          skForm = '';
-          await skLoad();
-          await skOpenFile(d.path);
-          return;
-        }
-        if (act === 'file-delete') {
-          const path = b.dataset.path;
-          if (!confirm('Delete ' + path + ' from this skill?')) return;
-          const d = await skPost('/api/skills/file-delete', { scope: skOpen.scope, name: skOpen.name, path: path });
-          if (!d.ok) { toast(d.error, 'error'); return; }
-          if (skFile && skFile.path === path) skFile = null;
-          await skLoad();
-          return;
-        }
-      } finally { if (b.isConnected) b.disabled = false; }
-    }
-    async function skOpenFile(path) {
-      if (!skOpen) return;
-      let d;
-      try { d = await (await apiFetch('/api/skills/file?' + skQuery({ scope: skOpen.scope, name: skOpen.name, path: path }))).json(); }
-      catch (e) { d = { ok: false, error: e.message }; }
-      if (!d.ok) { toast(d.error || 'Could not open that file', 'error'); return; }
-      skFile = { path: d.path, text: d.text || '', saved: d.text || '', binary: !!d.binary, tooLarge: !!d.tooLarge, readOnly: !!d.readOnly, size: d.size };
-      drawSkills();
-      const ed = document.querySelector('#skills-body .sk-editor');
-      if (ed && ed.scrollIntoView) ed.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    }
-
-    let backupState = null;
-    let backupItems = null;     // the bucket listing, once asked for
-    let bkConfirmKey = '';      // the backup whose restore is being confirmed
-    let bkNoticeHidden = 0;     // slot the notice was closed for
-    function bkWhen(ms) {
-      if (!ms) return '';
-      const d = new Date(ms), now = new Date();
-      const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
-      const diff = Math.round((day(d) - day(now)) / 86400000);
-      const t = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-      if (diff === 0) return 'today at ' + t;
-      if (diff === 1) return 'tomorrow at ' + t;
-      if (diff === -1) return 'yesterday at ' + t;
-      return d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }) + ' at ' + t;
-    }
-    async function renderBackupSection() {
-      const body = $('#backup-body');
-      if (!body) return;
-      try {
-        const d = await (await apiFetch('/api/backup')).json();
-        if (!d.ok) throw new Error(d.error || 'Could not load the backup settings');
-        backupState = d;
-      } catch (e) { body.innerHTML = '<p class="bk-err" style="font-size:0.8rem;">' + escHtml(e.message) + '</p>'; return; }
-      drawBackupForm();
-    }
-    function bkStatusHtml() {
-      const d = backupState;
-      const out = [];
-      if (d.running) {
-        out.push('<div class="bk-line"><b>' + escHtml(d.running.reason === 'restore' ? 'Restoring' : 'Backing up') + '</b><span>' + escHtml(bkPhaseText(d.running)) + '</span></div><div class="bk-bar"><i></i></div>');
-      } else if (d.waiting) {
-        out.push('<div class="bk-line"><b>A scheduled backup is due.</b><span>It starts once you have left Crundi.</span></div>'
-          + '<div class="bk-actions"><button type="button" class="kanban-btn" data-bk="run">Back up now</button><button type="button" class="svc-btn" data-bk="skip">Skip this one</button></div>');
-      }
-      if (d.staged) {
-        out.push('<div class="bk-line"><b>A restore is ready.</b><span>It finishes when Crundi restarts.</span></div>'
-          + '<div class="bk-actions">' + (d.restartMode ? '<button type="button" class="kanban-btn" data-bk="restart">Restart now</button>' : '<span class="bk-hint">Restart Crundi the way you started it.</span>')
-          + '<button type="button" class="svc-btn" data-bk="cancel-restore">Cancel the restore</button></div>');
-      }
-      const a = d.restoreAttempt;
-      if (a && !a.ok && !d.running) out.push('<div class="bk-line bad"><span class="bk-k">Restore</span><b>' + escHtml(a.error) + '</b></div>');
-      const l = d.last;
-      if (l) {
-        out.push(l.ok
-          ? '<div class="bk-line good"><span class="bk-k">Last backup</span><b>' + escHtml(bkWhen(l.at)) + '</b><span>' + escHtml(fmtBytes(l.size)) + ', ' + escHtml(String(l.files)) + ' files, ' + (l.reason === 'scheduled' ? 'scheduled' : 'made by hand') + '</span></div>'
-          : '<div class="bk-line bad"><span class="bk-k">Last backup</span><b>Failed ' + escHtml(bkWhen(l.at)) + '</b><span>' + escHtml(l.error || '') + '</span></div>');
-      } else if (d.configured) out.push('<div class="bk-line"><span class="bk-k">Last backup</span><span>None yet</span></div>');
-      out.push('<div class="bk-line"><span class="bk-k">Next backup</span>' + (d.nextAt ? '<b>' + escHtml(bkWhen(d.nextAt)) + '</b><span>' + escHtml(d.timezone || '') + ' time</span>' : '<span>' + (d.configured ? 'Scheduled backups are off' : 'Set up the storage and a passphrase below') + '</span>') + '</div>');
-      if (d.restored && Date.now() - d.restored.at < 7 * 86400000) {
-        out.push('<div class="bk-line"><span class="bk-k">Restored</span><span>' + escHtml(bkWhen(d.restored.at)) + ' from the backup made ' + escHtml(bkWhen(Date.parse(d.restored.backupCreatedAt))) + (d.restored.fromHost ? ' on ' + escHtml(d.restored.fromHost) : '') + '. What it replaced is in ' + escHtml(d.restored.safetyCopy) + '.</span></div>');
-      }
-      if (!d.running && !d.waiting) out.push('<div class="bk-actions"><button type="button" class="kanban-btn" data-bk="run"' + (d.configured ? '' : ' disabled') + '>' + ic('upload') + ' Back up now</button></div>');
-      return out.join('');
-    }
-    function drawBackupStatus() {
-      const el = $('#bk-status');
-      if (!el || !backupState) return;
-      el.innerHTML = bkStatusHtml();
-      if (backupState.running) bkBar(el, backupState.running);
-    }
-    function drawBackupForm() {
-      const body = $('#backup-body');
-      if (!body || !backupState) return;
-      const d = backupState, st = d.storage, sch = d.schedule;
-      const v = (x) => escHtml(x == null ? '' : String(x));
-      const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-      body.innerHTML = '<div class="bk-status" id="bk-status"></div>'
-        + '<div class="bk-group"><h5>Storage</h5><div class="bk-grid">'
-        + '<div class="full"><label for="bk-endpoint">Endpoint</label><input class="bk-in" id="bk-endpoint" value="' + v(st.endpoint) + '" placeholder="https://ACCOUNT.r2.cloudflarestorage.com">'
-        + '<div class="bk-hint">Any S3-compatible storage: Cloudflare R2, AWS S3, Backblaze B2, MinIO, Wasabi…</div></div>'
-        + '<div><label for="bk-bucket">Bucket</label><input class="bk-in" id="bk-bucket" value="' + v(st.bucket) + '"></div>'
-        + '<div><label for="bk-region">Region</label><input class="bk-in" id="bk-region" value="' + v(st.region) + '" placeholder="auto"><div class="bk-hint">R2 uses <b>auto</b>; AWS needs the bucket’s region.</div></div>'
-        + '<div><label for="bk-prefix">Folder</label><input class="bk-in" id="bk-prefix" value="' + v(st.prefix) + '" placeholder="crundi/"></div>'
-        + '<div><label>Addresses</label><div class="seg-pref" id="bk-style"><button type="button" data-v="path"' + (st.pathStyle !== false ? ' class="active"' : '') + '>Path</button><button type="button" data-v="vhost"' + (st.pathStyle === false ? ' class="active"' : '') + '>Virtual-hosted</button></div></div>'
-        + '<div><label for="bk-keyid">Access key ID</label><input class="bk-in" id="bk-keyid" value="' + v(st.accessKeyId) + '" autocomplete="off"></div>'
-        + '<div><label for="bk-secret">Secret access key</label><input class="bk-in" id="bk-secret" type="password" autocomplete="new-password" placeholder="' + (st.hasSecret ? 'Saved. Type to replace it' : '') + '"></div>'
-        + '</div><div class="bk-actions"><button type="button" class="svc-btn" data-bk="test">Test the connection</button><span id="bk-test-out" class="bk-hint" style="margin:0;"></span></div></div>'
-        + '<div class="bk-group"><h5>Passphrase</h5><div class="bk-grid">'
-        + '<div><label for="bk-pass">' + (d.hasPassphrase ? 'New passphrase' : 'Passphrase') + '</label><input class="bk-in" id="bk-pass" type="password" autocomplete="new-password" placeholder="' + (d.hasPassphrase ? 'Set. Type to change it' : 'At least 8 characters') + '"></div>'
-        + '<div><label for="bk-pass2">Again</label><input class="bk-in" id="bk-pass2" type="password" autocomplete="new-password"></div>'
-        + '</div><div class="bk-hint">Backups hold your sign-in and settings, so they are encrypted with this. You need it to restore; without it a backup cannot be opened. Keep it somewhere other than this server.</div></div>'
-        + '<div class="bk-group"><h5>Schedule</h5>'
-        + '<label class="bk-check"><input type="checkbox" id="bk-on"' + (sch.enabled ? ' checked' : '') + '> Back up automatically</label>'
-        + '<div class="bk-row" style="margin-top:10px;">'
-        + '<div class="seg-pref" id="bk-freq"><button type="button" data-v="daily"' + (sch.frequency === 'daily' ? ' class="active"' : '') + '>Daily</button><button type="button" data-v="weekly"' + (sch.frequency === 'weekly' ? ' class="active"' : '') + '>Weekly</button><button type="button" data-v="hours"' + (sch.frequency === 'hours' ? ' class="active"' : '') + '>Every few hours</button></div>'
-        + '<select class="bk-in" id="bk-weekday" style="width:auto;">' + days.map((n, i) => '<option value="' + i + '"' + (Number(sch.weekday) === i ? ' selected' : '') + '>' + n + '</option>').join('') + '</select>'
-        + '<span id="bk-every-wrap" class="bk-row" style="gap:6px;font-size:0.8rem;color:var(--text-secondary);">every <input class="bk-in" id="bk-hours" type="number" min="1" max="168" value="' + v(sch.everyHours) + '" style="width:70px;"> hours from</span>'
-        + '<span id="bk-at" style="font-size:0.8rem;color:var(--text-secondary);">at</span><input class="bk-in" id="bk-time" type="time" value="' + v(sch.time) + '" style="width:auto;">'
-        + '<span class="bk-hint" style="margin:0;">' + escHtml(d.timezone || '') + ' time</span></div>'
-        + '<div class="bk-field" style="margin-top:12px;"><label for="bk-keep">Keep the last</label><div class="bk-row"><input class="bk-in" id="bk-keep" type="number" min="0" max="1000" value="' + v(d.keep) + '" style="width:90px;"><span style="font-size:0.8rem;color:var(--text-secondary);">scheduled backups</span></div>'
-        + '<div class="bk-hint">Older scheduled backups of this machine are deleted after each new one. 0 keeps them all. Backups you make by hand are kept until you delete them.</div></div>'
-        + '<div class="bk-hint">If you are using Crundi when a backup is due, it tells you and waits until you have left.</div></div>'
-        + '<div class="bk-actions" style="margin-bottom:18px;"><button type="button" class="kanban-btn" data-bk="save">Save</button><span id="bk-save-out" class="bk-hint" style="margin:0;"></span></div>'
-        + '<div class="bk-group"><div class="bk-row" style="justify-content:space-between;"><h5 style="margin:0;">Backups in storage</h5><button type="button" class="svc-btn" data-bk="list">' + (backupItems ? 'Refresh' : 'Show') + '</button></div>'
-        + '<div id="bk-items" style="margin-top:10px;"></div></div>';
-      drawBackupStatus();
-      drawBackupItems();
-      bkSyncScheduleUi();
-      body.querySelectorAll('.seg-pref button').forEach(b => b.addEventListener('click', () => {
-        b.parentElement.querySelectorAll('button').forEach(x => x.classList.toggle('active', x === b));
-        bkSyncScheduleUi();
-      }));
-      if (!body.dataset.bound) {
-        body.dataset.bound = '1';
-        body.addEventListener('click', onBackupClick);
-      }
-    }
-    function bkSyncScheduleUi() {
-      const f = (document.querySelector('#bk-freq button.active') || {}).dataset;
-      const freq = f ? f.v : 'daily';
-      const wd = $('#bk-weekday'), ev = $('#bk-every-wrap'), at = $('#bk-at');
-      if (!wd) return;
-      wd.style.display = freq === 'weekly' ? '' : 'none';
-      ev.style.display = freq === 'hours' ? '' : 'none';
-      at.style.display = freq === 'hours' ? 'none' : '';
-    }
-    function bkFormStorage() {
-      return {
-        endpoint: $('#bk-endpoint').value.trim(), bucket: $('#bk-bucket').value.trim(), region: $('#bk-region').value.trim() || 'auto',
-        prefix: $('#bk-prefix').value.trim(), accessKeyId: $('#bk-keyid').value.trim(), secretAccessKey: $('#bk-secret').value.trim(),
-        pathStyle: (document.querySelector('#bk-style button.active') || {}).dataset.v !== 'vhost',
-      };
-    }
-    function drawBackupItems() {
-      const box = $('#bk-items');
-      if (!box) return;
-      if (!backupItems) { box.innerHTML = ''; return; }
-      if (backupItems.error) { box.innerHTML = '<p class="bk-err" style="font-size:0.8rem;">' + escHtml(backupItems.error) + '</p>'; return; }
-      if (!backupItems.length) { box.innerHTML = '<div class="bk-list"><div class="bk-empty">No backups in this folder yet. Back up now to make the first.</div></div>'; return; }
-      box.innerHTML = '<div class="bk-list">' + backupItems.map(it => {
-        const k = escHtml(it.key);
-        return '<div class="bk-item"><div class="bk-when">' + escHtml(new Date(it.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })) + '</div>'
-          + '<div class="bk-btns"><button type="button" class="svc-btn" data-bk="restore-ask" data-key="' + k + '">' + ic('download') + ' Restore</button>'
-          + '<button type="button" class="svc-btn" data-bk="delete" data-key="' + k + '" title="Delete this backup" aria-label="Delete this backup">' + ic('trash') + '</button></div>'
-          + '<div class="bk-meta"><span class="bk-tag">' + (it.reason === 'scheduled' ? 'Scheduled' : 'By hand') + '</span><span>' + escHtml(fmtBytes(it.size)) + '</span>' + (it.host ? '<span>' + escHtml(it.host) + '</span>' : '') + '</div>'
-          + (bkConfirmKey === it.key ? '<div class="bk-confirm"><p>This replaces this Crundi’s settings, sign-in, projects, layouts, kanban, notes, mindmap, media, schedules and services with the backup’s, and adds back its Claude transcripts and any global skills that are not already here. What it replaces is kept in a pre-restore folder. Crundi restarts to finish.</p>'
-            + '<div class="bk-row"><input class="bk-in" id="bk-restore-pass" type="password" placeholder="Passphrase (blank: the saved one)" style="flex:1;min-width:180px;" autocomplete="off">'
-            + '<button type="button" class="kanban-btn" data-bk="restore-go" data-key="' + k + '">Restore and restart</button><button type="button" class="svc-btn" data-bk="restore-cancel">Cancel</button></div></div>' : '')
-          + '</div>';
-      }).join('') + '</div>';
-      const rp = $('#bk-restore-pass'); if (rp) rp.focus();
-    }
-    async function bkPost(path, body) {
-      return (await apiFetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) })).json();
-    }
-    async function bkLoadItems() {
-      try { const d = await (await apiFetch('/api/backup/list')).json(); backupItems = d.ok ? d.items : { error: d.error }; }
-      catch (e) { backupItems = { error: e.message }; }
-      drawBackupItems();
-    }
-    async function onBackupClick(e) {
-      const b = e.target.closest('[data-bk]');
-      if (!b || b.disabled) return;
-      const act = b.dataset.bk;
-      if (act === 'run') {
-        b.disabled = true;
-        const d = await bkPost('/api/backup/run');
-        if (!d.ok) { toast(d.error, 'error'); b.disabled = false; }
-        return;
-      }
-      if (act === 'skip') { await bkPost('/api/backup/skip'); return; }
-      if (act === 'restart') { const d = await bkPost('/api/backup/restart'); if (!d.ok) toast(d.error, 'error'); else toast('Restarting to finish the restore'); return; }
-      if (act === 'cancel-restore') { await bkPost('/api/backup/cancel-restore'); renderBackupSection(); return; }
-      if (act === 'test') {
-        const out = $('#bk-test-out');
-        out.textContent = 'Checking…'; out.style.color = '';
-        const d = await bkPost('/api/backup/test', { storage: bkFormStorage() });
-        out.textContent = d.ok ? 'Connected. The bucket can be listed.' : d.error;
-        out.style.color = d.ok ? 'var(--green)' : 'var(--red)';
-        return;
-      }
-      if (act === 'save') {
-        const out = $('#bk-save-out');
-        const p1 = $('#bk-pass').value, p2 = $('#bk-pass2').value;
-        if (p1 !== p2) { out.textContent = 'The two passphrases differ'; out.style.color = 'var(--red)'; return; }
-        const freq = (document.querySelector('#bk-freq button.active') || {}).dataset;
-        const d = await bkPost('/api/backup/settings', {
-          storage: bkFormStorage(), passphrase: p1,
-          schedule: { enabled: $('#bk-on').checked, frequency: freq ? freq.v : 'daily', time: $('#bk-time').value || '03:00', weekday: Number($('#bk-weekday').value), everyHours: Number($('#bk-hours').value) },
-          keep: Number($('#bk-keep').value),
-        });
-        if (!d.ok) { out.textContent = d.error; out.style.color = 'var(--red)'; return; }
-        toast('Backup settings saved', 'success');
-        backupState = Object.assign(backupState, d.config);
-        renderBackupSection();
-        return;
-      }
-      if (act === 'list') { b.textContent = 'Loading…'; await bkLoadItems(); b.textContent = 'Refresh'; return; }
-      if (act === 'restore-ask') { bkConfirmKey = b.dataset.key; drawBackupItems(); return; }
-      if (act === 'restore-cancel') { bkConfirmKey = ''; drawBackupItems(); return; }
-      if (act === 'restore-go') {
-        b.disabled = true;
-        const d = await bkPost('/api/backup/restore', { key: b.dataset.key, passphrase: ($('#bk-restore-pass') || {}).value || '' });
-        if (!d.ok) { toast(d.error, 'error'); b.disabled = false; return; }
-        bkConfirmKey = ''; drawBackupItems();
-        toast('Restoring. Crundi restarts when the backup is unpacked.');
-        return;
-      }
-      if (act === 'delete') {
-        if (!confirm('Delete this backup from storage? This cannot be undone.')) return;
-        const d = await bkPost('/api/backup/delete', { key: b.dataset.key });
-        if (!d.ok) { toast(d.error, 'error'); return; }
-        toast('Backup deleted');
-        bkLoadItems();
-      }
-    }
-    /** A status push from the server: Settings, and the waiting notice. */
     function onBackupStatus(st) {
-      const prevRunning = backupState && backupState.running;
+      const ran = backupState && backupState.running;
       backupState = Object.assign(backupState || {}, st);
-      drawBackupStatus();
-      if (prevRunning && !st.running && st.last && $('#bk-items') && backupItems) bkLoadItems();
-      if (prevRunning && prevRunning.reason !== 'restore' && !st.running && st.last) {
-        toast(st.last.ok ? 'Backup uploaded' : 'Backup failed: ' + st.last.error, st.last.ok ? 'success' : 'error');
-      }
+      if (ran && ran.reason !== 'restore' && !st.running && st.last) toast(st.last.ok ? 'Backup uploaded' : 'Backup failed: ' + st.last.error, st.last.ok ? 'success' : 'error');
       if (st.restarting) toast('Restore ready. Crundi is restarting…');
-      if (st.restoreAttempt && !st.restoreAttempt.ok && prevRunning && prevRunning.reason === 'restore') toast('Restore failed: ' + st.restoreAttempt.error, 'error');
-      drawBackupNotice();
+      if (st.restoreAttempt && !st.restoreAttempt.ok && ran && ran.reason === 'restore') toast('Restore failed: ' + st.restoreAttempt.error, 'error');
+      backupNotice();
+      settingsEvent('backup', st);
     }
-    function drawBackupNotice() {
-      const n = $('#bk-notice');
-      if (!n) return;
-      const w = backupState && backupState.waiting;
-      if (!w || bkNoticeHidden === w.slot) { n.classList.remove('visible'); return; }
-      n.innerHTML = '<button type="button" class="bk-x" data-bkn="hide" aria-label="Hide">' + ic('x') + '</button>'
-        + '<b>Scheduled backup waiting</b>It starts once you have left Crundi, so it does not slow down your work.'
-        + '<div class="bk-actions"><button type="button" class="kanban-btn" data-bkn="run">Back up now</button><button type="button" class="svc-btn" data-bkn="skip">Skip this one</button></div>';
-      n.classList.add('visible');
-    }
-    document.addEventListener('click', async (e) => {
-      const b = e.target.closest && e.target.closest('[data-bkn]');
-      if (!b) return;
-      const act = b.dataset.bkn;
-      if (act === 'hide') { bkNoticeHidden = backupState && backupState.waiting ? backupState.waiting.slot : 0; drawBackupNotice(); return; }
-      b.disabled = true;
-      const d = await bkPost(act === 'run' ? '/api/backup/run' : '/api/backup/skip');
-      if (!d.ok) toast(d.error, 'error');
-      else if (act === 'skip') toast('Skipped. The next backup runs on schedule.');
-    });
     async function refreshBackupNotice() {
       if (userRole !== 'owner') return;
-      try { const d = await (await apiFetch('/api/backup')).json(); if (d.ok) { backupState = Object.assign(backupState || {}, d); drawBackupNotice(); } } catch { /* ignore */ }
-    }
-
-    // The Settings page in groups, in this order; each section collapsed
-    // until opened. Which are open is kept while the page is in use, so a
-    // section re-rendered after a save stays open; a fresh visit starts closed.
-    const SETTINGS_GROUPS = [
-      ['Crundi', ['Server', 'Claude Code', 'What\u2019s new']],
-      ['Claude', ['System prompt', 'Skills', 'Usage']],
-      ['Cru', ['Voice assistant']],
-      ['Notifications', ['Notification Channels', 'Notification Settings']],
-      ['Access', ['Sign-in', 'Phone app', 'Session']],
-      ['This server', ['Configuration', 'Terminal', 'Backup & restore']],
-      ['Chats', ['New chats']],
-    ];
-    const settingsOpen = new Set();
-    function organizeSettings(panel) {
-      const byTitle = new Map();
-      for (const sec of Array.from(panel.children)) {
-        const h = sec.classList && sec.classList.contains('info-section') ? sec.querySelector(':scope > h4') : null;
-        if (h) byTitle.set(h.textContent.trim(), sec);
-      }
-      const fold = (sec, title) => {
-        // A flat section (Settings › Chats' two rows) is not folded: its rows show under the group's name.
-        if (sec.dataset.flat === '1') { const fh = sec.querySelector(':scope > h4'); if (fh) fh.remove(); return; }
-        const h = sec.querySelector(':scope > h4');
-        const body = document.createElement('div');
-        body.className = 'set-body';
-        while (h.nextSibling) body.appendChild(h.nextSibling);
-        sec.appendChild(body);
-        sec.classList.add('set-fold');
-        h.insertAdjacentHTML('beforeend', ic('chevron-right'));
-        h.setAttribute('role', 'button');
-        h.setAttribute('tabindex', '0');
-        const set = (open) => { sec.classList.toggle('open', open); h.setAttribute('aria-expanded', open ? 'true' : 'false'); if (open) settingsOpen.add(title); else settingsOpen.delete(title); };
-        set(settingsOpen.has(title));
-        h.onclick = () => set(!sec.classList.contains('open'));
-        h.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); h.onclick(); } };
-      };
-      const frag = document.createDocumentFragment();
-      const placed = new Set();
-      for (const [group, titles] of SETTINGS_GROUPS) {
-        const secs = titles.map((t) => [t, byTitle.get(t)]).filter((x) => x[1]);
-        if (!secs.length) continue;
-        const g = document.createElement('div');
-        g.className = 'set-group';
-        g.textContent = group;
-        frag.appendChild(g);
-        for (const [t, sec] of secs) { fold(sec, t); frag.appendChild(sec); placed.add(sec); }
-      }
-      // Anything not listed (a section added later) still shows, at the end.
-      const rest = Array.from(byTitle.entries()).filter((x) => !placed.has(x[1]));
-      if (rest.length) {
-        const g = document.createElement('div');
-        g.className = 'set-group';
-        g.textContent = 'More';
-        frag.appendChild(g);
-        for (const [t, sec] of rest) { fold(sec, t); frag.appendChild(sec); }
-      }
-      panel.appendChild(frag);
-    }
-
-    // ─── Settings → Sign-in: Google and GitHub ───
-    // The client secret is write-only: the server says only whether one is
-    // saved, and a blank field keeps it. A method must pass Test before its
-    // switch can be turned on.
-    const OAUTH_MARKS = {
-      google: '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" style="vertical-align:-2px;margin-right:6px;"><path fill="currentColor" d="M12.48 10.92v3.28h7.84c-.24 1.84-.853 3.187-1.787 4.133-1.147 1.147-2.933 2.4-6.053 2.4-4.827 0-8.6-3.893-8.6-8.72s3.773-8.72 8.6-8.72c2.6 0 4.507 1.027 5.907 2.347l2.307-2.307C18.747 1.44 16.133 0 12.48 0 5.867 0 .307 5.387.307 12s5.56 12 12.173 12c3.573 0 6.267-1.173 8.373-3.36 2.16-2.16 2.84-5.213 2.84-7.667 0-.76-.053-1.467-.173-2.053H12.48z"/></svg>',
-      github: '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" style="vertical-align:-2px;margin-right:6px;"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>',
-    };
-    const TELEGRAM_MARK = '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" style="vertical-align:-2px;margin-right:6px;"><path fill="currentColor" d="M11.944 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.056 0zm4.962 7.224c.1-.002.321.023.465.14a.506.506 0 0 1 .171.325c.016.093.036.306.02.472-.18 1.898-.962 6.502-1.36 8.627-.168.9-.499 1.201-.82 1.23-.696.065-1.225-.46-1.9-.902-1.056-.693-1.653-1.124-2.678-1.8-1.185-.78-.417-1.21.258-1.91.177-.184 3.247-2.977 3.307-3.23.007-.032.014-.15-.056-.212s-.174-.041-.249-.024c-.106.024-1.793 1.14-5.061 3.345-.48.33-.913.49-1.302.48-.428-.008-1.252-.241-1.865-.44-.752-.245-1.349-.374-1.297-.789.027-.216.325-.437.893-.663 3.498-1.524 5.83-2.529 6.998-3.014 3.332-1.386 4.025-1.627 4.476-1.635z"/></svg>';
-    // Settings → Sign-in → Telegram. The bot it uses is also the Telegram
-    // notification channel's, so it is entered once, here.
-    function authTelegramSettings(authCfg, st) {
-      const tb = authCfg.telegramBot;
-      const on = !!authCfg.telegram;
-      const canOn = !!authCfg.telegramAvailable;
-      const toggle = '<button type="button" class="set-tgl' + (on ? ' on' : '') + '" id="auth-tgl-telegram"'
-        + ((canOn || on) ? '' : ' disabled style="opacity:0.4;cursor:default;"')
-        + ' role="switch" aria-checked="' + (on ? 'true' : 'false') + '" data-action="auth-toggle" data-method="telegram"><span class="set-tgl-knob"></span></button>';
-      // An older server: only the switch, as before.
-      if (!tb) return '<div class="seg-pref-row" style="margin-top:14px;"><div><div class="set-tgl-lbl">' + TELEGRAM_MARK + 'Telegram</div></div>' + toggle + '</div>';
-      const status = !tb.tokenSet
-        ? 'Not set up. Create a bot with @BotFather, then enter its token and your Telegram username, and Save.'
-        : tb.restartRequired
-          ? 'Saved. Restart Crundi to start the bot with these settings; it can be turned on after that.'
-          : tb.status === 'connected'
-            ? 'Bot ' + (tb.botUsername ? '@' + escHtml(tb.botUsername) + ' ' : '') + 'is connected. Sign in with the Telegram account you set here.'
-            : 'The bot is offline. Check the token, and that no other server is using the same bot.';
-      return '<div id="auth-telegram-block" style="margin-top:18px;padding-top:14px;border-top:1px solid var(--border);">'
-        + '<div class="seg-pref-row" style="margin-bottom:10px;">'
-        + '<div><div class="set-tgl-lbl">' + TELEGRAM_MARK + 'Telegram</div>'
-        + '<p style="' + st.hintStyle + '">' + status + '</p></div>'
-        + toggle
-        + '</div>'
-        + '<p style="' + st.hintStyle + ';margin-bottom:10px;">In Telegram, message @BotFather, send /newbot and copy the token it gives you. The same bot sends the Telegram notification channel. <a href="https://t.me/BotFather" target="_blank" rel="noopener" style="color:var(--accent-hover);">Open</a></p>'
-        + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;">'
-        + '<div><label style="' + st.labelStyle + '">Bot token</label><input id="auth-telegram-token" type="password" autocomplete="new-password" spellcheck="false" placeholder="' + (tb.tokenSet ? 'Saved (leave blank to keep)' : '123456:ABC-DEF...') + '" style="' + st.monoStyle + '"></div>'
-        + '<div><label style="' + st.labelStyle + '">Allowed Telegram username</label><input id="auth-telegram-user" value="' + escHtml(tb.allowedUsername || '') + '" placeholder="your-username" autocomplete="off" spellcheck="false" style="' + st.inputStyle + '"></div>'
-        + '</div>'
-        + '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">'
-        + '<button type="button" data-action="auth-telegram-save" style="' + st.btnStyle + '">Save</button>'
-        + (tb.restartRequired ? '<button type="button" class="kanban-btn" data-action="srv-restart">Restart now</button>' : '')
-        + (tb.tokenSet ? '<button type="button" class="kanban-btn" data-action="auth-telegram-clear">Remove</button>' : '')
-        + '</div>'
-        + '</div>';
-    }
-    // Settings → Notification Channels → Telegram: the bot's state, and the
-    // chat it sends to. The bot is the one set under Sign-in → Telegram.
-    function telegramChannelExtra(t, st) {
-      const dot = (c) => '<span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:' + c + ';margin-right:6px;vertical-align:1px;"></span>';
-      const state = !t.tokenSet
-        ? dot('var(--text-muted)') + 'Not set up'
-        : t.restartRequired
-          ? dot('var(--yellow)') + 'Saved, waiting for a restart'
-          : t.botStatus === 'connected'
-            ? dot('var(--green)') + 'Connected' + (t.botUsername ? ' as @' + escHtml(t.botUsername) : '')
-            : dot('var(--red)') + 'Offline';
-      return '<div style="margin-top:8px;font-size:0.78rem;color:var(--text-secondary);">Bot: ' + state
-        + ' <span style="color:var(--text-muted);">&middot; token ' + (t.tokenSet ? 'set' : 'not set') + ',</span> '
-        + '<button type="button" class="lr-link" data-action="goto-signin-telegram" style="padding:0;font-size:0.78rem;">' + (t.tokenSet ? 'edit under Sign-in' : 'set it up under Sign-in') + '</button></div>'
-        + '<div style="display:flex;gap:8px;align-items:center;margin-top:8px;">'
-        + '<input id="tg-chat-id" value="' + escHtml(t.chatId || '') + '" placeholder="Chat ID (filled in when you send /start)" inputmode="numeric" spellcheck="false" style="' + st.monoStyle + 'max-width:260px;">'
-        + '<button type="button" data-action="telegram-chat-save" style="' + st.btnSubtleStyle + '">Save</button>'
-        + '</div>'
-        + '<p style="' + st.hintStyle + '">Where messages go. Send /start to the bot and it fills itself in, or enter it by hand.</p>';
-    }
-    /** Open Settings → Sign-in and bring the Telegram block into view. */
-    function gotoSigninTelegram() {
-      const h = Array.from(document.querySelectorAll('#settings-panel h4')).find((x) => x.textContent.trim().indexOf('Sign-in') === 0);
-      if (h && h.parentElement && !h.parentElement.classList.contains('open')) h.click();
-      const b = $('#auth-telegram-block');
-      if (b) setTimeout(() => { try { b.scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch (e) { b.scrollIntoView(); } }, 60);
-    }
-    function authOAuthSettings(authCfg, st) {
-      // An older server sends no oauth block: say nothing rather than offer
-      // fields it cannot save.
-      if (!authCfg || !authCfg.oauth) return '';
-      const P = [
-        { k: 'google', label: 'Google', acct: 'Allowed Google email', ph: 'you@gmail.com',
-          where: 'Google Cloud console, APIs and Services, Credentials: create an OAuth client ID of type Web application, and add this as an authorised redirect URI.',
-          link: 'https://console.cloud.google.com/apis/credentials' },
-        { k: 'github', label: 'GitHub', acct: 'Allowed GitHub username', ph: 'your-username',
-          where: 'GitHub, Settings, Developer settings, OAuth Apps, New OAuth App: use this as the authorisation callback URL.',
-          link: 'https://github.com/settings/applications/new' },
-      ];
-      const urls = authCfg.callbackUrls || {};
-      return P.map((p) => {
-        const o = authCfg.oauth[p.k] || {};
-        const on = !!authCfg[p.k];
-        const canOn = !!(o.configured && o.verified);
-        const status = !o.configured
-          ? 'Not set up. Create an OAuth app with ' + p.label + ', then fill this in, Save and Test.'
-          : !o.verified
-            ? 'Saved, not tested since the last change. Run Test before turning it on.'
-            : 'Tested: signed in as ' + escHtml(o.verifiedAs || o.allowed) + '.' + (o.idPinned ? ' Pinned to that account\\u2019s id, so a renamed username cannot take it over.' : '');
-        const url = urls[p.k] || '';
-        const local = /^http:\\/\\/localhost[:\\/]/.test(url);
-        return '<div style="margin-top:18px;padding-top:14px;border-top:1px solid var(--border);">'
-          + '<div class="seg-pref-row" style="margin-bottom:10px;">'
-          + '<div><div class="set-tgl-lbl">' + OAUTH_MARKS[p.k] + p.label + '</div>'
-          + '<p style="' + st.hintStyle + '">' + status + '</p></div>'
-          + '<button type="button" class="set-tgl' + (on ? ' on' : '') + '" id="auth-tgl-' + p.k + '"'
-          + ((canOn || on) ? '' : ' disabled style="opacity:0.4;cursor:default;"')
-          + ' role="switch" aria-checked="' + (on ? 'true' : 'false') + '" data-action="auth-toggle" data-method="' + p.k + '"><span class="set-tgl-knob"></span></button>'
-          + '</div>'
-          + '<label style="' + st.labelStyle + '">Callback URL to give ' + p.label + '</label>'
-          + '<div style="display:flex;gap:8px;align-items:center;margin-bottom:4px;">'
-          + '<code id="auth-' + p.k + '-cb" style="flex:1;min-width:0;font-family:var(--mono);font-size:0.74rem;background:var(--bg-primary);border:1px solid var(--border);border-radius:6px;padding:8px 10px;word-break:break-all;color:var(--text-primary);">' + escHtml(url || 'Unknown until this server has a public address') + '</code>'
-          + (url ? '<button type="button" class="kanban-btn" data-action="auth-oauth-copy" data-provider="' + p.k + '">Copy</button>' : '')
-          + '</div>'
-          + '<p style="' + st.hintStyle + ';margin-bottom:10px;">' + escHtml(p.where) + ' <a href="' + p.link + '" target="_blank" rel="noopener" style="color:var(--accent-hover);">Open</a>'
-          + (local ? ' This is a local address: it only works when signing in on this computer.' : '') + '</p>'
-          + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;">'
-          + '<div><label style="' + st.labelStyle + '">Client ID</label><input id="auth-' + p.k + '-id" value="' + escHtml(o.clientId || '') + '" autocomplete="off" spellcheck="false" style="' + st.monoStyle + '"></div>'
-          + '<div><label style="' + st.labelStyle + '">Client secret</label><input id="auth-' + p.k + '-secret" type="password" autocomplete="new-password" placeholder="' + (o.secretSet ? 'Saved (leave blank to keep)' : 'Not set') + '" style="' + st.monoStyle + '"></div>'
-          + '</div>'
-          + '<div style="margin-bottom:10px;"><label style="' + st.labelStyle + '">' + p.acct + '</label><input id="auth-' + p.k + '-allowed" value="' + escHtml(o.allowed || '') + '" placeholder="' + p.ph + '" autocomplete="off" spellcheck="false" style="' + st.inputStyle + '"></div>'
-          + '<div style="display:flex;gap:8px;flex-wrap:wrap;">'
-          + '<button type="button" data-action="auth-oauth-save" data-provider="' + p.k + '" style="' + st.btnStyle + '">Save</button>'
-          + '<button type="button" class="kanban-btn" data-action="auth-oauth-test" data-provider="' + p.k + '"' + (o.configured ? '' : ' disabled style="opacity:0.5;"') + '>Test</button>'
-          + (o.configured ? '<button type="button" class="kanban-btn" data-action="auth-oauth-clear" data-provider="' + p.k + '">Remove</button>' : '')
-          + '<span id="auth-' + p.k + '-test" style="font-size:0.78rem;color:var(--text-muted);align-self:center;"></span>'
-          + '</div>'
-          + '</div>';
-      }).join('');
-    }
-    async function authOAuthTest(provider) {
-      const out = $('#auth-' + provider + '-test');
-      const label = provider === 'google' ? 'Google' : 'GitHub';
-      // Opened now, while the click still counts as one, then pointed at the
-      // provider once the server has made the URL. The desktop app cannot
-      // open a blank window, so it opens the real one afterwards instead.
-      const desktop = isDesktopApp();
-      let win = null;
-      if (!desktop) { try { win = window.open('about:blank', '_blank'); } catch (e) { win = null; } }
-      let d = null;
-      try {
-        const r = await apiFetch('/api/auth/oauth/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ provider, purpose: 'test', origin: location.origin, desktop }) });
-        d = await r.json();
-      } catch (ex) { d = { ok: false, error: ex.message }; }
-      if (!d || !d.ok) { if (win) win.close(); toast((d && d.error) || 'Could not start the test', 'error'); return; }
-      if (win && !win.closed) { try { win.opener = null; win.location.href = d.url; } catch (e) { window.open(d.url, '_blank', 'noopener'); } }
-      else window.open(d.url, '_blank', 'noopener');
-      if (out) out.textContent = 'Waiting for the sign-in in the other window\\u2026';
-      const until = Date.now() + 10 * 60 * 1000;
-      const tick = async () => {
-        if (Date.now() > until) { if (out) out.textContent = 'The test timed out.'; return; }
-        let p = null;
-        try { p = await (await apiFetch('/api/auth/oauth/poll', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pollId: d.pollId }) })).json(); } catch (e) { p = null; }
-        if (p && p.status === 'done') { toast(label + ' sign-in works (' + (p.account || '') + ')', 'success'); renderSettings(); return; }
-        if (p && p.status === 'failed') {
-          const msg = (p.error || 'The test did not pass') + (p.account ? ' (signed in as ' + p.account + ')' : '');
-          if (out) out.textContent = msg;
-          toast(msg, 'error');
-          return;
-        }
-        if (p && p.status === 'expired') { if (out) out.textContent = 'The test expired.'; return; }
-        setTimeout(tick, 1500);
-      };
-      setTimeout(tick, 1500);
-    }
-
-    async function renderSettings() {
-      const panel = $('#settings-panel');
-      panel.innerHTML = '<div class="info-section"><h4>Loading...</h4></div>';
-      try {
-        const r = await apiFetch('/api/settings');
-        const data = await r.json();
-        if (!data.ok) { panel.innerHTML = '<div class="info-section"><h4>Error</h4><p>' + escHtml(data.error) + '</p></div>'; return; }
-        const s = data.settings;
-        const warmStatus = data.limitWarmup || { enabled: false };
-        // How you sign in. Fetched separately because it is managed at runtime
-        // rather than living in .env like the fields above.
-        let authCfg = { telegram: false, password: false, telegramAvailable: false, passwordSet: false };
-        try {
-          const ar = await apiFetch('/api/auth/config');
-          const ad = await ar.json();
-          if (ad && ad.ok) authCfg = ad;
-        } catch { /* leave the defaults; the section will show as unavailable */ }
-        // Where notifications go. A list, not a pair of flags, so adding a
-        // channel later needs no change here.
-        let chans = [];
-        try {
-          const cr = await apiFetch('/api/notify/channels');
-          const cd = await cr.json();
-          if (cd && cd.ok) chans = cd.channels || [];
-        } catch { /* section renders empty */ }
-        const inputStyle = 'width:100%;padding:8px 10px;border-radius:6px;border:1px solid var(--border);background:var(--bg-primary);color:var(--text-primary);font-size:13px;box-sizing:border-box;';
-        const monoStyle = inputStyle + 'font-family:var(--mono);';
-        const labelStyle = 'display:block;color:var(--text-secondary);font-size:0.78rem;margin-bottom:4px;';
-        const hintStyle = 'color:var(--text-muted);font-size:0.7rem;margin-top:2px;';
-        const fieldStyle = 'margin-bottom:14px;';
-        const taStyle = inputStyle + 'min-height:96px;resize:vertical;line-height:1.45;font-family:inherit;';
-        // Buttons in this panel are styled inline from the same variables as the
-        // fields above, matching the existing Save button. There is no shared
-        // .btn class in the stylesheet — a bare class="btn" renders as an
-        // unstyled browser default, which is exactly what it looks like.
-        const btnStyle = 'padding:8px 20px;border-radius:6px;border:none;background:var(--accent);'
-          + 'color:#fff;cursor:pointer;font-size:13px;font-weight:600;white-space:nowrap;';
-        const btnSubtleStyle = 'padding:7px 14px;border-radius:6px;border:1px solid var(--border);'
-          + 'background:var(--bg-tertiary);color:var(--text-secondary);cursor:pointer;font-size:12.5px;white-space:nowrap;';
-
-        // Notification policy matrix, reflecting server state. Each event row gets
-        // three lamps (Always / When Away / Never); the active one lights up.
-        notifyPrefs = Object.assign({}, NOTIFY_DEFAULTS_CLIENT, data.notifyPrefs || {});
-        const NOTIFY_MODES_UI = [['always', 'Always'], ['away', 'When Away'], ['never', 'Never']];
-        const NOTIFY_GROUPS = [
-          ['Agent', [['finished', 'When agent finishes'], ['needsInput', 'When agent needs input']]],
-          ['Kanban', [['kanbanTask', 'Main task status change'], ['kanbanSubtask', 'Sub task status change']]],
-          ['Schedule', [['scheduleRun', 'When a schedule executes'], ['scheduledChat', 'Result of a scheduled chat']]],
-          ['Services', [['serviceDown', 'When a service crashes / stops'], ['serviceUp', 'When a service starts']]],
-          ['Forwards', [['forwardDown', 'When a watched forward goes down'], ['forwardUp', 'When a watched forward is back']]],
-          ['Mindmap', [['mindmapAdd', 'When a node is added'], ['mindmapDelete', 'When a node is deleted']]],
-          ['MCP Browser', [['browserLaunch', 'When a browser launches'], ['browserStop', 'When a browser stops']]],
-          ['Security', [['secretRequest', 'Secret access requested']]],
-          ['Collaborators', [['collabPermission', 'When a collaborator\\u2019s Claude asks for permission']]],
-          ['Updates', [['updateAvailable', 'When a new Claude Code version is out']]],
-          ['Usage', [['limitReset', 'When a usage limit resets']]],
-        ];
-        const buildNotifyMatrix = () => {
-          let m = '<div class="ntf-matrix"><div class="ntf-row head"><div class="ntf-h lbl">Event</div>'
-            + NOTIFY_MODES_UI.map(([, l]) => '<div class="ntf-h">' + l + '</div>').join('') + '</div>';
-          let di = 0;
-          for (const [cat, evs] of NOTIFY_GROUPS) {
-            m += '<div class="ntf-cat">' + cat + '</div>';
-            for (const [key, label] of evs) {
-              const cur = notifyPrefs[key] || 'never';
-              m += '<div class="ntf-row event" data-notify-field="' + key + '" role="radiogroup" aria-label="' + escHtml(label) + '" style="animation-delay:' + (di++ * 22) + 'ms">'
-                + '<div class="ntf-lbl">' + label + '</div>'
-                + NOTIFY_MODES_UI.map(([v, l]) => '<div class="ntf-cell' + (cur === v ? ' on' : '') + '" role="radio" aria-checked="' + (cur === v) + '" title="' + l + '" data-action="notify-pref" data-field="' + key + '" data-val="' + v + '"><span class="ntf-lamp"></span></div>').join('')
-                + '</div>';
-            }
-          }
-          return m + '</div>';
-        };
-
-        // The open project's own layer. Only offered when a project is open —
-        // there is otherwise no way to say which project it would belong to.
-        const spMax = Number(data.systemPromptMax) || 8000;
-        const spProj = projects.find(p => p.alias === currentProject);
-        const spProjField = spProj
-          ? ('<div style="' + fieldStyle + '"><label style="' + labelStyle + '">Just ' + escHtml(spProj.name || spProj.alias) + '</label>'
-            + '<textarea id="set-proj-sysprompt" rows="5" spellcheck="false" maxlength="' + spMax + '" style="' + taStyle + '" placeholder="e.g. This repo deploys on merge to main. Never push directly.">' + escHtml(spProj.systemPrompt || '') + '</textarea>'
-            + '<p style="' + hintStyle + '">Read last, so it wins where it disagrees with the box above.</p></div>')
-          : ('<p style="' + hintStyle + ';margin-bottom:14px;">Open a project to give it its own additional prompt.</p>');
-
-        let html = '<div class="info-section"><h4>Configuration</h4>'
-          + '<p style="color:var(--text-muted);font-size:0.78rem;margin-bottom:16px;">Changes are saved to <code style="font-family:var(--mono);font-size:0.72rem;background:var(--bg-tertiary);padding:2px 5px;border-radius:3px;">' + escHtml(data.envPath) + '</code></p>'
-          + '<div style="' + fieldStyle + '"><label style="' + labelStyle + '">Projects Directory</label>'
-          + '<input type="text" id="set-projects-dir" style="' + monoStyle + '" value="' + escHtml(s.PROJECTS_DIR || '') + '" placeholder="C:\\\\Projects" />'
-          + '<p style="' + hintStyle + '">Single mode: subfolders auto-discovered. Leave empty for multi mode (add projects individually).</p></div>'
-          + '<div style="' + fieldStyle + '"><label style="' + labelStyle + '">Web Port</label>'
-          + '<input type="text" id="set-web-port" style="' + monoStyle + '" value="' + escHtml(s.WEB_PORT || '') + '" placeholder="0 (auto)" />'
-          + '<p style="' + hintStyle + '">Port for the web UI. 0 = auto-assign.</p></div>'
-          + '<div style="' + fieldStyle + '"><label style="' + labelStyle + '">Cloudflare Tunnel Token</label>'
-          + '<input type="password" id="set-tunnel-token" style="' + monoStyle + '" value="' + escHtml(s.CLOUDFLARE_TUNNEL_TOKEN || '') + '" placeholder="(optional)" />'
-          + '<p style="' + hintStyle + '">For a persistent custom domain. Leave empty for random quick tunnel.</p></div>'
-          + '<div style="' + fieldStyle + '"><label style="' + labelStyle + '">Cloudflare Tunnel URL</label>'
-          + '<input type="text" id="set-tunnel-url" style="' + monoStyle + '" value="' + escHtml(s.CLOUDFLARE_TUNNEL_URL || '') + '" placeholder="https://crundi.example.com" />'
-          + '<p style="' + hintStyle + '">Your public tunnel URL (used with named tunnel token above).</p></div>'
-          + '<div style="' + fieldStyle + '"><label style="' + labelStyle + '">Data Directory</label>'
-          + '<input type="text" id="set-data-dir" style="' + monoStyle + '" value="' + escHtml(s.DATA_DIR || '') + '" placeholder="(default: platform app dir)" />'
-          + '<p style="' + hintStyle + '">Override data storage location. Leave empty for default.</p></div>'
-          + '<div style="display:flex;gap:8px;align-items:center;margin-top:8px;">'
-          + '<button data-action="settings-save" style="' + btnStyle + '">Save</button>'
-          + '<span id="settings-status" style="font-size:0.78rem;color:var(--text-muted);"></span>'
-          + '</div></div>'
-          // What every Crundi-started Claude is told before it reads anything
-          // else. Saved on its own button rather than with the fields above,
-          // because it applies live and must not claim a restart is needed.
-          + '<div class="info-section"><h4>System prompt</h4>'
-          + '<p style="' + hintStyle + ';margin-bottom:14px;">Added to every chat and terminal Crundi starts, after its own description of this machine and the tools available here. Scheduled jobs deliberately get only that description, so an edit here cannot change what an unattended job does.</p>'
-          + '<div style="' + fieldStyle + '"><label style="' + labelStyle + '">Everywhere</label>'
-          + '<textarea id="set-sysprompt" rows="5" spellcheck="false" maxlength="' + spMax + '" style="' + taStyle + '" placeholder="e.g. Prefer small commits. Ask before installing anything globally.">' + escHtml(data.systemPrompt || '') + '</textarea>'
-          + '<p style="' + hintStyle + '">Applies to every project.</p></div>'
-          + spProjField
-          + '<p style="' + hintStyle + ';margin-bottom:10px;">Takes effect for <strong>new</strong> conversations. Claude Code records a conversation\u2019s system prompt the first time it runs and replays that recording on every later turn and on resume, so a chat already open keeps the wording it started with.</p>'
-          + '<div style="display:flex;gap:8px;align-items:center;">'
-          + '<button data-action="sysprompt-save" style="' + btnStyle + '">Save prompts</button>'
-          + '<span id="sysprompt-status" style="font-size:0.78rem;color:var(--text-muted);"></span>'
-          + '</div></div>'
-          // The voice assistant on this device: the push-to-talk shortcut (kept
-          // per device), and where its server settings live.
-          + (window.CrundiVoice ? '<div class="info-section"><h4>Voice assistant</h4>'
-          + '<p style="' + hintStyle + ';margin-bottom:12px;">Click the mark at the top left (or hover over it), say Hey Cru, or hold the shortcut anywhere to talk to Cru, the voice assistant. What follows applies to Cru on every device.</p>'
-          + '<div id="voice-server-set" style="margin-bottom:12px;"></div>'
-          + '<h5 style="margin:18px 0 8px;font-size:0.82rem;color:var(--text-primary);">On this device</h5>'
-          + '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">'
-          + '<span style="' + labelStyle + ';margin:0;">Push to talk</span>'
-          + '<kbd id="voice-ptt-key" style="font-family:var(--mono);font-size:0.8rem;padding:4px 8px;border:1px solid var(--border);border-radius:6px;background:var(--bg-tertiary);">' + escHtml(window.CrundiVoice.shortcutLabel()) + '</kbd>'
-          + '<button data-action="voice-ptt-change" style="' + btnStyle + '">Change</button>'
-          + '<button data-action="voice-ptt-reset" style="' + btnStyle + '">Reset</button>'
-          + '<span id="voice-ptt-status" style="font-size:0.78rem;color:var(--text-muted);"></span>'
-          + '</div>'
-          // The PC client only (D40): its wake word, while the PC is on charge.
-          // A client that can train it (vwCan) listens for "Hey Cru" only once
-          // trained from the owner's voice; an older one still listens for
-          // "Hey Crundi" and has no training.
-          + (window.api && window.api.voiceWake ? '<div style="display:flex;gap:8px;align-items:center;margin-top:12px;flex-wrap:wrap;">'
-            + '<label style="' + labelStyle + ';margin:0;display:flex;gap:8px;align-items:center;cursor:pointer;"><input type="checkbox" id="voice-wake-on" data-action="voice-wake-toggle"' + (vwCan() ? ' disabled' : '') + '> Listen for “' + (vwCan() ? 'Hey Cru' : 'Hey Crundi') + '” while plugged in</label>'
-            + '<span id="voice-wake-status" style="font-size:0.78rem;color:var(--text-muted);"></span></div>'
-            + (vwCan() ? '<p id="voice-wake-hint" style="' + hintStyle + '">Train Hey Cru first: say it five times so it knows your voice.</p>'
-              + '<div id="voice-wake-train"></div>' : '') : '')
-          + '</div>' : '')
-          // The PC client only: this PC as a worker (app/main.js runs the
-          // bundled crundi-worker; src/workers.js on the server).
-          + (window.api && window.api.worker && userRole !== 'collaborator' ? '<div class="info-section"><h4>This PC as a worker</h4>'
-            + '<p style="' + hintStyle + ';margin-bottom:10px;">Lets this server use this PC for heavy work: builds, renders, and later whole chats. It shows in the Workers tab, with a terminal on this PC for you. Turn it off at any time.</p>'
-            + '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">'
-            + '<label style="' + labelStyle + ';margin:0;display:flex;gap:8px;align-items:center;cursor:pointer;"><input type="checkbox" id="pc-worker-on" data-action="pc-worker-toggle"> Use this PC as a worker</label>'
-            + '<span id="pc-worker-status" style="font-size:0.78rem;color:var(--text-muted);"></span></div>'
-            + '<div style="display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap;"><span style="' + labelStyle + ';margin:0;">Work folder</span>'
-            + '<input id="pc-worker-dir" style="flex:1;min-width:200px;font-family:var(--mono);font-size:0.78rem;padding:5px 8px;background:var(--bg-primary);border:1px solid var(--border);border-radius:6px;color:var(--text-primary);">'
-            + '<button data-action="pc-worker-dir" style="' + btnStyle + '">Save</button></div>'
-            + '<p style="' + hintStyle + ';margin-top:6px;">Where projects are cloned or copied for work on this PC.</p>'
-            + '</div>' : '')
-          // Sign-in methods. At least one must stay on; the server refuses to
-          // disable the last, so these toggles can fail and say why.
-          + '<div class="info-section"><h4>Sign-in</h4>'
-          + '<p style="' + hintStyle + ';margin-bottom:14px;">Any one of these is enough, any mix can be on, and one must always stay on.</p>'
-
-          + '<div class="seg-pref-row" style="margin-bottom:10px;">'
-          + '<div><div class="set-tgl-lbl">Password + authenticator code</div>'
-          + '<p style="' + hintStyle + '">'
-          + (authCfg.passwordSet
-              ? 'A password and a 6-digit code. Setting a new password issues a new code source.'
-              : 'Not set up yet. Choose a password below to enable it.')
-          + '</p></div>'
-          + '<button type="button" class="set-tgl' + (authCfg.password ? ' on' : '') + '" id="auth-tgl-password"'
-          + (authCfg.passwordSet ? '' : ' disabled style="opacity:0.4;cursor:default;"')
-          + ' role="switch" aria-checked="' + (authCfg.password ? 'true' : 'false') + '" data-action="auth-toggle" data-method="password"><span class="set-tgl-knob"></span></button>'
-          + '</div>'
-
-          + '<div style="display:flex;gap:8px;align-items:center;">'
-          + '<input type="password" id="auth-new-password" placeholder="' + (authCfg.passwordSet ? 'New password (12+ characters)' : 'Choose a password (12+ characters)') + '" autocomplete="new-password" style="' + inputStyle + 'flex:1;">'
-          + '<button type="button" data-action="auth-set-password" style="' + btnStyle + '">' + (authCfg.passwordSet ? 'Change' : 'Set') + '</button>'
-          + '</div>'
-          + '<div id="auth-enrol" style="display:none;margin-top:12px;padding:12px;border:1px solid var(--accent);border-radius:8px;background:var(--accent-dim);">'
-          + '<div style="font-weight:600;color:var(--text-primary);margin-bottom:6px;">Add this to your authenticator app</div>'
-          + '<p style="' + hintStyle + ';margin-bottom:8px;">Shown once. Without it you will not be able to sign in with the new password.</p>'
-          + '<code id="auth-enrol-secret" style="display:block;font-family:var(--mono);font-size:0.95rem;letter-spacing:0.12em;background:var(--bg-primary);border:1px solid var(--border);border-radius:6px;padding:9px;text-align:center;word-break:break-all;"></code>'
-          + '</div>'
-          + authTelegramSettings(authCfg, { inputStyle, monoStyle, labelStyle, hintStyle, btnStyle })
-          + authOAuthSettings(authCfg, { inputStyle, monoStyle, labelStyle, hintStyle, btnStyle })
-          + '</div>'
-
-          // Where notifications go. Unlike sign-in, having none on is a valid
-          // choice — it means "do not tell me".
-          + '<div class="info-section"><h4>Notification Channels</h4>'
-          + '<p style="' + hintStyle + ';margin-bottom:14px;">Which of these get told. Everything for you lands in the Crundi inbox first, and it is always on; turn on as many of the others as you like, or none at all. The table below decides <em>which events</em> are worth telling you about.</p>'
-          + chans.map(c =>
-              '<div class="seg-pref-row" style="margin-bottom:12px;">'
-              + '<div><div class="set-tgl-lbl">' + escHtml(c.label) + '</div>'
-              + '<p style="' + hintStyle + '">' + escHtml(c.available ? c.describe : (c.unavailableReason || c.describe)) + '</p>'
-              + (c.id === 'webpush'
-                  ? '<div style="display:flex;gap:8px;margin-top:8px;">'
-                    + '<button type="button" data-action="push-subscribe" style="' + btnSubtleStyle + '">Allow in this browser</button>'
-                    + (c.available ? '<button type="button" data-action="push-test" style="' + btnSubtleStyle + '">Send a test</button>' : '')
-                    + '</div>'
-                  : '')
-              + (c.id === 'telegram' && c.telegram ? telegramChannelExtra(c.telegram, { monoStyle, hintStyle, btnSubtleStyle }) : '')
-              + '</div>'
-              + '<button type="button" class="set-tgl' + (c.enabled ? ' on' : '') + '"'
-              + ' id="chan-tgl-' + escHtml(c.id) + '"'
-              + (c.alwaysOn ? ' disabled title="Always on" style="opacity:0.75;cursor:default;"' : c.available ? '' : ' disabled style="opacity:0.4;cursor:default;"')
-              + ' role="switch" aria-checked="' + (c.enabled ? 'true' : 'false')
-              + '" data-action="channel-toggle" data-id="' + escHtml(c.id) + '"><span class="set-tgl-knob"></span></button>'
-              + '</div>').join('')
-          + '</div>'
-
-          // Notification policy — applied instantly, no restart. "When Away" only
-          // pings when you are NOT focused on Crundi (browser tab / Electron app).
-          + '<div class="info-section"><h4>Notification Settings</h4>'
-          + '<p style="' + hintStyle + ';margin-bottom:14px;">Which events are worth a notification, sent on whichever channels are on above. \\u201cAlways\\u201d sends every time; \\u201cWhen Away\\u201d only while you\\u2019re not focused on Crundi (browser tab / desktop app); \\u201cNever\\u201d is off.</p>'
-          + buildNotifyMatrix()
-          + '</div>'
-          // Pre-start the rolling 5h window while idle. Off by default: it
-          // spends the user's own quota, so it must be asked for.
-          + '<div class="info-section"><h4>Usage</h4>'
-          + '<div class="seg-pref-row">'
-          + '<div><div class="set-tgl-lbl">Keep the 5-hour window warm</div>'
-          + '<p style="' + hintStyle + '">Claude’s 5-hour allowance is a rolling window that starts on your first message — so beginning real work also starts the clock, and it can run out mid-session. '
-          + 'When on, Crundi checks about once a minute and, if the window has lapsed while you were idle, sends a one-word message to open the next one. '
-          + 'Never while a session is working, and never if your own work already opened a window.</p>'
-          + (warmStatus.lastWarmAt ? '<p style="' + hintStyle + '">Last: ' + escHtml(warmStatus.lastWarmResult || '—') + ' · ' + escHtml(new Date(warmStatus.lastWarmAt).toLocaleString()) + '</p>' : '')
-          // A reset time in the PAST is not the current window - it is the last
-          // one we saw, already finished. Saying "current window resets" of a
-          // past moment is how a dormant warmer looked healthy.
-          + (warmStatus.lastKnownReset
-              ? '<p style="' + hintStyle + '">'
-                + (Date.parse(warmStatus.lastKnownReset) > Date.now()
-                    ? 'Current window resets ' + escHtml(new Date(warmStatus.lastKnownReset).toLocaleString())
-                    : 'No window open \u00b7 last one ended ' + escHtml(new Date(warmStatus.lastKnownReset).toLocaleString()))
-                + '</p>'
-              : '')
-          + '</div>'
-          + '<button type="button" class="set-tgl' + (warmStatus.enabled ? ' on' : '') + '" id="set-limit-warmup" role="switch" aria-checked="' + (warmStatus.enabled ? 'true' : 'false') + '" data-action="toggle-limit-warmup"><span class="set-tgl-knob"></span></button>'
-          + '</div></div>'
-          // Client-side terminal preferences — applied instantly, no restart.
-          + '<div class="info-section"><h4>Terminal</h4>'
-          + '<div style="' + fieldStyle + '"><label style="' + labelStyle + '">New Line Key</label>'
-          + '<div class="seg-pref" id="set-newline-key">'
-          + '<button type="button" data-action="term-newline-key" data-val="shift"' + (termNewlineKey === 'shift' ? ' class="active"' : '') + '><kbd>Shift</kbd> + <kbd>Enter</kbd></button>'
-          + '<button type="button" data-action="term-newline-key" data-val="ctrl"' + (termNewlineKey === 'ctrl' ? ' class="active"' : '') + '><kbd>Ctrl</kbd> + <kbd>Enter</kbd></button>'
-          + '</div>'
-          + '<p style="' + hintStyle + '">Inserts a newline in the terminal instead of submitting \\u2014 the other key still submits. Applies instantly to all terminals.</p></div>'
-          + '<div style="' + fieldStyle + '"><label style="' + labelStyle + '" for="set-autopark">Close idle panes after (minutes)</label>'
-          + '<input type="number" id="set-autopark" min="0" step="5" value="' + escHtml(String(data.autoParkMinutes != null ? data.autoParkMinutes : 60)) + '" style="' + inputStyle + 'width:110px;">'
-          + '<p style="' + hintStyle + '">A chat or Claude terminal with nothing going on closes once you have also been away this long. It keeps its place, shows what it was, and Resume picks the conversation back up. 0 turns it off; otherwise at least ' + (data.autoParkMin || 10) + '. Shells are never closed for being idle. After a restart, every pane that was open comes back the same way.</p></div></div>';
-
-        // The Claude skills on this machine: upload, edit, move between "every
-        // project" and one project, delete.
-        html += '<div class="info-section" id="skills-section"><h4>Skills</h4><div id="skills-body" style="font-size:0.8rem;color:var(--text-muted);">Loading…</div></div>';
-
-        // Backups of the whole of Crundi to S3-compatible storage, and restoring them.
-        html += '<div class="info-section" id="backup-section"><h4>Backup &amp; restore</h4><div id="backup-body" style="font-size:0.8rem;color:var(--text-muted);">Loading…</div></div>';
-
-        // The tour of what the last update brought, to see again whenever.
-        html += '<div class="info-section" id="whatsnew-section"><h4>What\u2019s new</h4>'
-          + '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">'
-          + '<div style="font-size:0.8rem;color:var(--text-muted);">A short tour of what the latest update added. It shows by itself once after each update.</div>'
-          + '<button data-action="whats-new" style="padding:7px 14px;border-radius:6px;border:1px solid var(--border);background:var(--bg-tertiary);color:var(--text-secondary);cursor:pointer;font-size:12.5px;white-space:nowrap;">Show it again</button>'
-          + '</div></div>';
-
-        // Desktop app update (Electron's auto-updater) — the app itself.
-        if (window.api && window.api.getUpdateState) html += buildUpdatesSection();
-        // Server update — the server this page is talking to, which asks GitHub.
-        // Shown in the desktop app too: the client-only Windows app talks to a
-        // remote server, and updating the app never touched it. Hidden again by
-        // renderServerUpdate when the server is the one built into the desktop
-        // app, which the app's own update already covers. Rendered as a
-        // placeholder because the check is a network call.
-        html += '<div class="info-section" id="srv-update-section"><h4>Server</h4>'
-          + '<div id="srv-update-body" style="font-size:0.8rem;color:var(--text-muted);">Checking for updates…</div></div>';
-        // Claude Code sits next to the server update because it is the other
-        // thing whose version decides what your sessions can do.
-        html += '<div class="info-section" id="cc-update-section"><h4>Claude Code</h4>'
-          + '<div id="cc-update-body" style="font-size:0.8rem;color:var(--text-muted);">Checking…</div></div>';
-        // Signing out had no button and no endpoint, so a session could not be
-        // ended from the browser at all — and sign-ins survive restarts now, so
-        // not even a restart ended one.
-        // The phone app: pair one, and give this server the key that lets
-        // notifications reach it. Both are drawn by app/vendor/crundi-phone.js.
-        // Not for a collaborator: what is sent to a phone is the owner's.
-        if (userRole !== 'collaborator' && window.CrundiPhone) {
-          html += '<div class="info-section" id="phone-section"><h4>Phone app</h4>'
-            + '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">'
-            + '<div style="font-size:0.72rem;color:var(--text-muted);max-width:60ch;">'
-            + 'Pair the Crundi app on a phone with this server. It shows a picture for the phone to scan, so no password is typed on the phone.</div>'
-            + '<button type="button" class="kanban-btn" data-action="phone-connect">Connect a phone</button>'
-            + '</div>'
-            + '<div class="ctr-head" style="margin-top:12px;"><span style="flex:1;font-size:0.78rem;color:var(--text-secondary);">Notifications on the phone</span></div>'
-            + '<div id="phone-push"></div>'
-            + '</div>';
-        }
-        html += '<div class="info-section"><h4>Session</h4>'
-          + '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">'
-          + '<div style="font-size:0.72rem;color:var(--text-muted);max-width:60ch;">'
-          + 'Ends this sign-in on this device and revokes its tokens, so they cannot be refreshed. '
-          + 'Also clears the cookie that reaches private forwards.</div>'
-          + '<button type="button" class="kanban-btn" id="signout-btn" data-action="sign-out">Sign out</button>'
-          + '</div>'
-          + '<div class="ctr-head" style="margin-top:12px;">'
-          + '<span style="flex:1;font-size:0.78rem;color:var(--text-secondary);">Signed in devices</span>'
-          + '<button type="button" class="svc-btn" id="sess-toggle" data-action="sess-toggle">Show</button></div>'
-          + '<div id="sess-body" style="display:none"></div>'
-          + '</div>';
-        if (userRole !== 'collaborator') html += settingsChatsHtml();
-
-        vwStyles = { btn: btnStyle, subtle: btnSubtleStyle, hint: hintStyle, label: labelStyle };
-        panel.innerHTML = html;
-        organizeSettings(panel);
-        showVoiceWake();
-        showPcWorker();
-        showVoiceServer();
-        const pushHost = document.getElementById('phone-push');
-        if (pushHost && window.CrundiPhone) window.CrundiPhone.renderPush(pushHost, { apiFetch, toast });
-        renderSkillsSection();
-        renderBackupSection();
-        renderServerUpdate();
-        renderClaudeUpdate();
-        settingsChatsFill();
-        const ap = document.getElementById('set-autopark');
-        if (ap) ap.addEventListener('change', async () => {
-          const n = Math.round(Number(ap.value));
-          const min = data.autoParkMin || 10;
-          if (!Number.isFinite(n) || n < 0 || (n > 0 && n < min)) {
-            toast('Use 0 to turn it off, or ' + min + ' minutes or more', 'error');
-            ap.value = String(data.autoParkMinutes);
-            return;
-          }
-          try {
-            const r = await (await apiFetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ autoParkMinutes: n }) })).json();
-            if (!r.ok) throw new Error(r.error || 'Could not save');
-            data.autoParkMinutes = n;
-            toast(n ? 'Idle panes close after ' + n + ' minutes' : 'Idle panes stay open', 'success');
-          } catch (err) { toast(err.message, 'error'); ap.value = String(data.autoParkMinutes); }
-        });
-      } catch (err) {
-        panel.innerHTML = '<div class="info-section"><h4>Error</h4><p>' + escHtml(err.message) + '</p></div>';
-      }
-    }
-
-    async function saveSettings() {
-      // The Telegram bot is not here any more: it is set under Sign-in, and
-      // where it sends under Notification Channels. Keys left out are kept.
-      const settings = {
-        PROJECTS_DIR: ($('#set-projects-dir') || {}).value || '',
-        WEB_PORT: ($('#set-web-port') || {}).value || '',
-        CLOUDFLARE_TUNNEL_TOKEN: ($('#set-tunnel-token') || {}).value || '',
-        CLOUDFLARE_TUNNEL_URL: ($('#set-tunnel-url') || {}).value || '',
-        DATA_DIR: ($('#set-data-dir') || {}).value || '',
-      };
-      const status = $('#settings-status');
-      if (status) status.textContent = 'Saving...';
-      try {
-        const r = await apiFetch('/api/settings', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ settings }),
-        });
-        const data = await r.json();
-        if (data.ok) {
-          toast('Settings saved. Restart required for changes to take effect.');
-          if (status) status.textContent = 'Saved — restart required';
-          if (status) status.style.color = 'var(--yellow)';
-        } else {
-          toast(data.error || 'Failed to save', 'error');
-          if (status) status.textContent = 'Error: ' + (data.error || 'unknown');
-        }
-      } catch (err) {
-        toast('Failed to save: ' + err.message, 'error');
-        if (status) status.textContent = 'Error';
-      }
-    }
-
-    // Saved apart from the env fields above: these apply live, so telling the
-    // user a restart is required (as saveSettings does) would be wrong.
-    async function saveSystemPrompts() {
-      const status = $('#sysprompt-status');
-      const setMsg = (t, c) => { if (status) { status.textContent = t; status.style.color = c || 'var(--text-muted)'; } };
-      setMsg('Saving...');
-      try {
-        const r = await apiFetch('/api/settings', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ systemPrompt: ($('#set-sysprompt') || {}).value || '' }),
-        });
-        const d = await r.json();
-        if (!d.ok) { toast(d.error || 'Failed to save', 'error'); setMsg('Error', 'var(--red)'); return; }
-        const pt = $('#set-proj-sysprompt');
-        if (pt && currentProject) {
-          const pr = await apiFetch('/api/projects/system-prompt', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ project: currentProject, text: pt.value || '' }),
-          });
-          const pd = await pr.json();
-          if (!pd.ok) { toast(pd.error || 'Could not save the project prompt', 'error'); setMsg('Error', 'var(--red)'); return; }
-          // Keep the cached list in step, or reopening Settings shows the old
-          // text and looks like the save silently failed.
-          const entry = projects.find(p => p.alias === currentProject);
-          if (entry) entry.systemPrompt = pt.value || '';
-        }
-        toast('System prompt saved');
-        setMsg('Saved \u2014 applies to new conversations');
-      } catch (err) {
-        toast('Failed to save: ' + err.message, 'error');
-        setMsg('Error', 'var(--red)');
-      }
-    }
-
-    // Persist the notification policy on its own (applies live, no env rewrite).
-    async function saveNotifyPrefs() {
-      try {
-        await apiFetch('/api/settings', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ notifyPrefs }),
-        });
-      } catch (err) { toast('Failed to save notification setting: ' + err.message, 'error'); }
-    }
-
-    // ─── Settings › Chats (phase 3; auto-compact phase 4, redesign-4.md 3.5 and O6) ───
-    // What a new chat starts with (3.12, D6): its permission mode, kept on the server (/api/chat-defaults) so every
-    // client, the launcher and an older client's launch agree. Owner only.
-    // Auto-compact is Claude Code's own setting since phase 4: one row "Auto-compact" showing Claude's saved window
-    // per model (/api/claude-autocompact, capability claude-autocompact-settings), a list of the plan's models that
-    // opens each one's sizes in place. A server without the capability keeps phase 3's row on /api/chat-defaults.
-    // Two rows, as Android's Settings › Chats has them (F5): the title, its explanation under it, the value on the
-    // right; a press opens the choices (a menu, a sheet on the phone), each with its description. Unavailable, a row
-    // stays greyed and says why in Android's words; a failed load says so, with Retry.
-    const CHAT_DEFAULT_MODES = [
-      ['', 'Claude Code’s own setting', 'As Claude Code’s permissions.defaultMode says'],
-      ['default', 'Manual', 'Asks before edits and most commands'],
-      ['acceptEdits', 'Accept edits', 'Edits and deletes project files without asking'],
-      ['plan', 'Plan', 'Explores and presents a plan before editing'],
-      ['auto', 'Auto', 'Runs what it judges lower-risk, blocks the rest, rarely asks'],
-      ['dontAsk', 'Don’t ask', 'Never asks. Anything not already allowed is refused.'],
-      ['bypassPermissions', 'Bypass checks', 'Claude never pauses, even for unsafe actions'],
-    ];
-    const CHAT_DEFAULT_COMPACT = [['', 'Auto', 'As Claude Code decides for the model'], ['200000', '200k'], ['300000', '300k'], ['400000', '400k'], ['600000', '600k'], ['800000', '800k'], ['1000000', '1M']];
-    const CHAT_DEFAULT_ROWS = {
-      mode: { icon: 'shield', title: 'Permission mode for new chats', opts: CHAT_DEFAULT_MODES, desc: 'A new chat or Claude terminal starts in this mode. Every one can still switch to Bypass checks later, in its own mode menu.' },
-      compact: { icon: 'layers', title: 'Auto-compact for new chats', opts: CHAT_DEFAULT_COMPACT, desc: 'How full the context gets before Claude Code compacts it. A chat can change its own in the model menu, from its next start.', note: 'Takes effect when a chat starts. Each chat can choose its own in its model menu.' },
-    };
-    let chatDefaultsNow = null;   // what the server said last: { ok, permissionMode, autocompact } | { unsupported } | { error }
-    function chatDefaultValue(which, d) { return which === 'mode' ? (d.permissionMode || '') : (d.autocompact && d.autocompact !== 'auto' ? String(d.autocompact) : ''); }
-    function settingsChatsRow(which) {
-      const r = CHAT_DEFAULT_ROWS[which];
-      return '<button type="button" class="ds-sheet__row ds-sheet__row--2 shl-chats__row" id="set-chat-' + which + '" data-action="set-chat-default" data-which="' + which + '" aria-haspopup="menu" aria-disabled="true">'
-        + ic(r.icon) + '<span class="ds-sheet__body"><span id="set-chat-' + which + '-t">' + escHtml(r.title) + '</span><span class="ds-sheet__desc" id="set-chat-' + which + '-desc">' + escHtml(r.desc) + '</span></span>'
-        + '<span class="ds-sheet__value" id="set-chat-' + which + '-v">Loading…</span>' + ic('chevron-right') + '</button>';
-    }
-    function settingsChatsHtml() {
-      return '<div class="info-section shl-chats" id="chats-section" data-flat="1"><h4>New chats</h4><div class="ds shl-chats__list">'
-        + settingsChatsRow('mode') + settingsChatsRow('compact')
-        + '<div class="shl-chats__err" id="set-chat-err" hidden><span>Could not load it</span><button type="button" class="ds-btn ds-btn--sm" data-action="set-chat-retry">Retry</button></div>'
-        + '<div class="ds-alert shl-chats__alert" id="set-ac-alert" role="alert" hidden>' + ic('alert-triangle', 'ds-alert__ic') + '<span class="ds-alert__t"></span>'
-        + '<button type="button" class="ds-ib ds-ib--row ds-alert__x" data-action="set-ac-dismiss" title="Dismiss" aria-label="Dismiss">' + ic('x') + '</button></div>'
-        + '</div></div>';
-    }
-    // Claude Code's saved window per model. null: asking; { ok, models, env, sizes } | { unavailable: words, retry }.
-    let claudeAcNow = null;
-    let claudeAcOpen = '';        // the model whose sizes the open list shows, '' for the list of models
-    const CLAUDE_AC_SIZES = [200000, 300000, 400000, 600000, 800000, 1000000];
-    const CLAUDE_AC_ENV = 'Set on the server by CLAUDE_CODE_AUTO_COMPACT_WINDOW';
-    const CLAUDE_AC_DESC = 'Claude Code’s setting for each model. Every chat and terminal of that model uses it.';
-    // With the capability, and unless the route itself is missing (404 or 405): then phase 3's row stays, as on a server without it.
-    function claudeAcOn() { return !!shlCapsNow && shlCapsNow.indexOf('claude-autocompact-settings') >= 0 && !(claudeAcNow && claudeAcNow.missing); }
-    function claudeAcWords(v) { return v === 'auto' || v === undefined || v === null || v === '' ? 'Auto' : CrundiDS.ctxFigures.size(Number(v)); }
-    // The answer, or why there is none, in Android's words.
-    async function claudeAcRead(res) {
-      const x = await res.json().catch(() => null);
-      if (res.status === 404 || res.status === 405) return { missing: true, unavailable: 'This server does not support it' };
-      if (res.status === 403) return { unavailable: 'Only the owner can set this' };
-      const said = (x && x.error) || '';
-      // 409 is the settings file (invalid) or, on a pick, the server's own words (the env variable): said as they come.
-      // The file did load: the row says what is wrong with it, and no "Could not load it" beside it.
-      if ((x && x.invalid) || /not valid JSON/i.test(said)) return { unavailable: 'Claude Code’s settings file is not valid JSON. Fix it on the server first.' };
-      if (res.status === 409 && said) return { unavailable: said };
-      if (!res.ok || !x || x.ok === false) return { unavailable: said || 'Could not load it', retry: true, failed: !said };
-      return { ok: true, models: Array.isArray(x.models) ? x.models : [], env: x.env || null, sizes: Array.isArray(x.sizes) && x.sizes.length ? x.sizes : CLAUDE_AC_SIZES };
-    }
-    async function claudeAcGet() {
-      try { return await claudeAcRead(await apiFetch('/api/claude-autocompact')); } catch { return { unavailable: 'Could not load it', retry: true, failed: true }; }
-    }
-    function settingsChatsPaint() {
-      const d = chatDefaultsNow;
-      const ac = claudeAcOn();
-      for (const which of ['mode', 'compact']) {
-        const row = document.getElementById('set-chat-' + which);
-        if (!row) return;
-        const r = CHAT_DEFAULT_ROWS[which];
-        let off, why, say, val, mono;
-        if (which === 'compact' && ac) {
-          const c = claudeAcNow;
-          why = c && c.unavailable && !c.failed ? c.unavailable : c && c.ok && c.env ? CLAUDE_AC_ENV : '';
-          off = !c || !c.ok || !!c.env;
-          say = why || CLAUDE_AC_DESC;
-          const set = c && c.ok ? c.models.filter((m) => m.value !== 'auto' && m.value !== undefined && m.value !== null && m.value !== '').length : 0;
-          val = c && c.ok && !c.env ? (set ? 'Set for ' + set + ' model' + (set === 1 ? '' : 's') : 'Auto') : !c ? 'Loading…' : '';
-          mono = false;
-        } else {
-          why = d && d.unavailable ? d.unavailable : d && d.unsupported ? 'This server does not support it' : '';
-          off = !d || !d.ok;
-          say = why || r.desc;
-          val = d && d.ok ? ((r.opts.find((o) => o[0] === chatDefaultValue(which, d)) || r.opts[0])[1]) : !d ? 'Loading…' : '';
-          // A size is a figure (200k): mono, as everywhere a size is shown.
-          mono = which === 'compact' && !!(d && d.ok && chatDefaultValue(which, d));
-        }
-        if ((row.getAttribute('aria-disabled') === 'true') !== off) row.setAttribute('aria-disabled', off ? 'true' : 'false');
-        row.classList.toggle('is-unavailable', !!why);
-        const t = document.getElementById('set-chat-' + which + '-t');
-        const title = which === 'compact' && ac ? 'Auto-compact' : r.title;
-        if (t && t.textContent !== title) t.textContent = title;
-        const desc = document.getElementById('set-chat-' + which + '-desc');
-        if (desc && desc.textContent !== say) desc.textContent = say;
-        const v = document.getElementById('set-chat-' + which + '-v');
-        if (v && v.textContent !== val) v.textContent = val;
-        if (v) v.classList.toggle('ds-mono', mono);
-      }
-      const err = document.getElementById('set-chat-err');
-      const failed = (d && d.error) || (ac && claudeAcNow && claudeAcNow.retry);
-      if (err) err.hidden = !failed;
-    }
-    function settingsAcAlert(words) {
-      const a = document.getElementById('set-ac-alert');
-      if (!a) return;
-      const t = a.querySelector('.ds-alert__t');
-      if (t && t.textContent !== (words || '')) t.textContent = words || '';
-      a.hidden = !words;
-    }
-    async function settingsChatsFill() {
-      if (!document.getElementById('set-chat-mode')) return;
-      chatDefaultsNow = null;
-      claudeAcNow = null;
-      settingsAcAlert('');
-      settingsChatsPaint();
-      // A change made elsewhere (another client, a chat's model menu) arrives as the event (2.5).
-      if (sse && !sse.__claudeAc) {
-        sse.__claudeAc = true;
-        sse.addEventListener('claude-autocompact', (e) => {
-          if (!document.getElementById('set-chat-compact') || !claudeAcOn()) return;
-          let x; try { x = JSON.parse(e.data); } catch { x = null; }
-          // The list in the event when it carries one, else read again.
-          const got = x && Array.isArray(x.models) ? Promise.resolve({ ok: true, models: x.models, env: x.env || null, sizes: Array.isArray(x.sizes) && x.sizes.length ? x.sizes : CLAUDE_AC_SIZES }) : claudeAcGet();
-          got.then((c) => { claudeAcNow = c; settingsChatsPaint(); settingsAcRedraw(); });
-        });
-      }
-      const [d, caps] = await Promise.all([chatDefaultsGet(true), shlCaps.ready()]);
-      chatDefaultsNow = d;
-      if (caps && caps.indexOf('claude-autocompact-settings') >= 0) claudeAcNow = await claudeAcGet();
-      settingsChatsPaint();
-    }
-    function settingsChatsOpen(row) {
-      const which = row.dataset.which, r = CHAT_DEFAULT_ROWS[which], d = chatDefaultsNow;
-      if (which === 'compact' && claudeAcOn()) { claudeAcOpen = ''; settingsAcOpen(row, false); return; }
-      if (!r || !d || !d.ok) return;
-      const now = chatDefaultValue(which, d);
-      // The tick column (the chat's own mode and model menus have it): the chosen one ticked, the rest in line.
-      const tick = ic('check').replace('class="ic"', 'class="ic ' + (isPhone() ? 'ds-sheet__tick' : 'ds-mi__tick') + '"');
-      const rows = r.opts.map((o) => ({ iconHtml: tick, tick: true, title: o[1], monoTitle: which === 'compact' && !!o[0], desc: o[2] || '', radio: o[0] === now, act: 'set-chat-pick', data: { which, v: o[0] } }));
-      if (r.note) rows.push({ info: r.note });
-      shlOpenRows(row, 'set-chat-choice', { title: r.title, rows, align: 'end' });
-    }
-    // O6: the plan's models in the model menu's order, each with its value and a chevron; a model opens its sizes in
-    // place under "Claude Code's setting for every Opus 5.5 chat" (Auto, then D13's sizes not over its window; the
-    // current one ticked, inserted in order when not a listed one), as Android's sheet.
-    function settingsAcRows() {
-      const c = claudeAcNow;
-      if (!c || !c.ok) return [];
-      const m = claudeAcOpen ? c.models.find((x) => (x.full || x.id) === claudeAcOpen) : null;
-      const note = { info: 'Saved in Claude Code’s settings on the server. A running chat takes a change from its model menu at once.' };
-      if (!m) {
-        return c.models.map((x) => ({ title: x.name || x.full || x.id, valueHtml: '<span class="' + (isPhone() ? 'ds-sheet__value' : 'ds-mi__value') + (x.value !== 'auto' ? ' ds-mono' : '') + '">' + escHtml(claudeAcWords(x.value)) + '</span>' + ic('chevron-right', 'shl-ac__chev'),
-          act: 'set-ac-model', data: { model: x.full || x.id }, keep: true })).concat([{ sep: true }, note]);
-      }
-      const win = Number(m.window) || 0;
-      const sizes = c.sizes.filter((n) => !win || n <= win);
-      const cur = m.value === 'auto' || m.value === undefined || m.value === null || m.value === '' ? 'auto' : Number(m.value);
-      if (cur !== 'auto' && sizes.indexOf(cur) < 0) { sizes.push(cur); sizes.sort((a, b) => a - b); }
-      const tick = ic('check').replace('class="ic"', 'class="ic ' + (isPhone() ? 'ds-sheet__tick' : 'ds-mi__tick') + '"');
-      // "‹ Auto-compact" first, on the desktop and the phone alike: back to the models in place (the model menu's
-      // sizes have "‹ Model"; every sizes list has its back row).
-      return [{ icon: 'chevron-left', title: 'Auto-compact', act: 'set-ac-back', keep: true }, { sep: true },
-        { iconHtml: tick, tick: true, title: 'Auto', radio: cur === 'auto', act: 'set-ac-pick', data: { model: m.full || m.id, v: 'auto' } }]
-        .concat(sizes.map((n) => ({ iconHtml: tick, tick: true, title: claudeAcWords(n), monoTitle: true, radio: cur === n, act: 'set-ac-pick', data: { model: m.full || m.id, v: String(n) } })))
-        .concat([{ sep: true }, note]);
-    }
-    function settingsAcDesc() {
-      const c = claudeAcNow, m = c && c.ok && claudeAcOpen ? c.models.find((x) => (x.full || x.id) === claudeAcOpen) : null;
-      return m ? 'Claude Code’s setting for every ' + (m.name || m.full || m.id) + ' chat' : 'Claude Code’s setting for each model';
-    }
-    function settingsAcOpen(trigger, refresh) {
-      const o = { title: 'Auto-compact', desc: settingsAcDesc(), rows: settingsAcRows(), align: 'end' };
-      o.rebuild = () => ({ title: o.title, desc: settingsAcDesc(), rows: settingsAcRows(), align: 'end' });
-      if (refresh) o.refresh = true;
-      const el = shlOpenRows(trigger, 'set-ac-choice', o);
-      if (el && !el.hidden) { const first = el.querySelector('[data-action]'); if (first && refresh) first.focus(); }
-    }
-    function settingsAcRedraw() {
-      const el = document.getElementById('set-ac-choice');
-      if (el && !el.hidden) settingsAcOpen(document.getElementById('set-chat-compact'), true);
-    }
-    // A model: its sizes, in the same menu. A desktop menu closes on any item it is given
-    // (crundi-ds), so when it has, it opens again at once, on the new view; a sheet is drawn again in place.
-    function settingsAcStep(model) {
-      claudeAcOpen = model || '';
-      const el = document.getElementById('set-ac-choice');
-      if (el && !el.hidden) { settingsAcRedraw(); return; }
-      setTimeout(() => { if (!document.getElementById('set-ac-choice') || document.getElementById('set-ac-choice').hidden) settingsAcOpen(document.getElementById('set-chat-compact')); }, 0);
-    }
-    async function settingsAcPick(model, v) {
-      const c = claudeAcNow;
-      const m = c && c.ok ? c.models.find((x) => (x.full || x.id) === model) : null;
-      const name = (m && (m.name || m.full)) || model;
-      settingsAcAlert('');
-      try {
-        const res = await apiFetch('/api/claude-autocompact', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model, value: v === 'auto' ? 'auto' : Number(v) }) });
-        const x = await claudeAcRead(res);
-        if (!x.ok) throw new Error(x.unavailable || 'Could not save it');
-        claudeAcNow = x;
-        settingsChatsPaint();
-        toast(name + ': auto-compact ' + (v === 'auto' ? 'Auto' : 'at ' + claudeAcWords(Number(v))), 'success');
-      } catch (err) { settingsAcAlert((err && err.message) || 'Could not save it'); }
-    }
-    async function settingsChatsPick(which, v) {
-      const r = CHAT_DEFAULT_ROWS[which];
-      const body = which === 'mode' ? { permissionMode: v } : { autocompact: v ? Number(v) : '' };
-      try {
-        const res = await apiFetch('/api/chat-defaults', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-        if (res.status === 404 || res.status === 405) throw new Error('This server does not support it');
-        const x = await res.json().catch(() => null);
-        if (!x || x.ok === false) throw new Error((x && x.error) || 'Could not save it');
-        chatDefaultsNow = await chatDefaultsGet(true);
-        settingsChatsPaint();
-        fillStartsAll();
-        const name = (r.opts.find((o) => o[0] === v) || r.opts[0])[1];
-        toast('New chats: ' + (which === 'mode' ? (v ? 'start in ' + name : 'start with Claude Code’s own setting') : 'auto-compact ' + name), 'success');
-      } catch (err) { toast(err.message, 'error'); }
+      try { const d = await (await apiFetch('/api/backup')).json(); if (d.ok) { backupState = Object.assign(backupState || {}, d); backupNotice(); } } catch { /* ignore */ }
     }
 
     // ─── Jump search (phase 2) ───
@@ -17336,321 +10246,6 @@ ${FILES_CSS}
       if (actionEl && actionEl.closest('.ds-sheet.shl-sheet') && !d.keep && actionEl.getAttribute('role') !== 'switch') CrundiDS.closeSheet();
       switch (action) {
         case 'add-project': showAddModal(); break;
-        case 'modal-cancel': hideAddModal(); break;
-        case 'modal-add': addProject(); break;
-        case 'import-yes': doImport(); break;
-        case 'import-skip': $('#import-dialog').classList.remove('visible'); break;
-        case 'svc-start': svcAction('start', d.key); break;
-        case 'svc-stop': svcAction('stop', d.key); break;
-        case 'svc-restart': svcAction('restart', d.key); break;
-        case 'svc-logs': svcLogs(d.key); break;
-        case 'svc-tunnel-port': svcTunnelSetPort(d.key, d.port); break;
-        case 'svc-tunnel-toggle': svcTunnelToggle(d.key, d.enabled === '1', d.port); break;
-        case 'svc-delete': svcDelete(d.key); break;
-        case 'maint-run': runMaintenance(d.id, e.target.closest('button')); break;
-        case 'svc-register': showRegisterServiceForm(); break;
-        case 'svc-reg-submit': submitRegisterService(); break;
-        case 'svc-reg-cancel': cancelRegisterService(); break;
-        case 'settings-save': saveSettings(); break;
-        case 'sysprompt-save': saveSystemPrompts(); break;
-        case 'term-newline-key':
-          setTermNewlineKey(d.val);
-          $$('#set-newline-key button').forEach(b => b.classList.toggle('active', b.dataset.val === termNewlineKey));
-          shlTermHints();
-          break;
-        case 'svc-expose':
-          if (d.mode === 'subdomain' || d.mode === 'path') beginExpose(d.key, parseInt(d.port || '0', 10), d.mode);
-          else { exposeEdit = null; exposeService(d.key, parseInt(d.port || '0', 10), d.mode); }
-          break;
-        case 'fwd-save':
-          saveExpose(d.key);
-          break;
-        case 'fwd-cancel':
-          exposeEdit = null; renderServices();
-          break;
-        case 'fwd-remove':
-          removeForward(d.host);
-          break;
-        case 'srv-restart':
-          restartServer();
-          break;
-        case 'srv-channel': {
-          const want = d.val === 'dev' ? 'dev' : 'production';
-          const cur = (document.querySelector('[data-action="srv-channel"].active') || {}).dataset;
-          if (cur && cur.val === want) break;
-          if (want === 'dev' && !confirmDevChannel('this server')) break;
-          apiFetch('/api/update/channel', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ channel: want }) })
-            .then(r => r.json())
-            .then(r => { if (!r.ok) throw new Error(r.error || 'Could not switch'); toast(want === 'dev' ? 'Server follows dev releases' : 'Server follows production releases', 'success'); renderServerUpdate(); })
-            .catch(err => toast(err.message, 'error'));
-          break;
-        }
-        case 'upd-channel': {
-          const want = d.val === 'dev' ? 'dev' : 'production';
-          if ((updateState.channel || 'production') === want || !window.api || !window.api.setUpdateChannel) break;
-          if (want === 'dev' && !confirmDevChannel('the desktop app')) break;
-          window.api.setUpdateChannel(want).then(applyUpdateState).catch(err => toast(err.message, 'error'));
-          break;
-        }
-        case 'srv-update-check':
-          renderServerUpdate(true);
-          break;
-        case 'srv-update-apply':
-          applyServerUpdate();
-          break;
-        case 'sign-out':
-          signOut(e.target.closest('button'));
-          break;
-        case 'sess-toggle':
-          toggleSessions();
-          break;
-        case 'phone-connect':
-          if (window.CrundiPhone) {
-            window.CrundiPhone.connect({
-              apiFetch, toast,
-              // A new phone is a new signed-in device; refresh the list if it is open.
-              onPaired: () => { if (sessOpen) loadSessions(); },
-            });
-          }
-          break;
-        case 'sess-revoke':
-          revokeSession(d.id, e.target.closest('button'));
-          break;
-        case 'sess-revoke-others':
-          revokeOtherSessions(e.target.closest('button'));
-          break;
-        case 'cc-update-check':
-          renderClaudeUpdate(true);
-          break;
-        case 'cc-update-apply':
-          applyClaudeUpdate(d.version, d.beyond === '1');
-          break;
-        case 'update-toggle':
-          if (window.api && window.api.setAutoUpdate) window.api.setAutoUpdate(!updateState.enabled).then(applyUpdateState).catch(() => {});
-          break;
-        case 'startup-toggle':
-          if (window.api && window.api.setStartup) window.api.setStartup(!updateState.launch).then(applyUpdateState).catch(() => {});
-          break;
-        case 'update-check':
-          if (window.api && window.api.checkForUpdates) { toast('Checking for updates\\u2026'); window.api.checkForUpdates().then(applyUpdateState).catch(() => {}); }
-          break;
-        case 'update-install':
-          if (window.api && window.api.installUpdate) window.api.installUpdate().catch(() => {});
-          break;
-        case 'channel-toggle': {
-          const id = d.id;
-          const btn = $('#chan-tgl-' + id);
-          if (!btn || btn.disabled) break;
-          const on = !btn.classList.contains('on');
-          apiFetch('/api/notify/channels', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ id, enabled: on }),
-          })
-            .then(r => r.json())
-            .then(dd => {
-              if (!dd.ok) { toast(dd.error || 'Could not change that', 'error'); return; }
-              btn.classList.toggle('on', on);
-              btn.setAttribute('aria-checked', on ? 'true' : 'false');
-            })
-            .catch(err => toast('Could not change that: ' + err.message, 'error'));
-          break;
-        }
-        case 'push-subscribe': {
-          subscribeToPush();
-          break;
-        }
-        case 'push-test': {
-          apiFetch('/api/push/test', { method: 'POST' })
-            .then(r => r.json())
-            .then(dd => toast(dd.ok ? 'Test sent' : (dd.error || 'Could not send'), dd.ok ? 'success' : 'error'))
-            .catch(err => toast('Could not send: ' + err.message, 'error'));
-          break;
-        }
-        case 'auth-toggle': {
-          const method = d.method;
-          const btn = $('#auth-tgl-' + method);
-          if (!btn || btn.disabled) break;
-          const on = !btn.classList.contains('on');
-          apiFetch('/api/auth/config', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ action: on ? 'enable' : 'disable', method }),
-          })
-            .then(r => r.json())
-            .then(dd => {
-              // The server refuses to leave you with no way in, so a failure
-              // here is expected and worth showing plainly.
-              if (!dd.ok) { toast(dd.error || 'Could not change that', 'error'); return; }
-              btn.classList.toggle('on', on);
-              btn.setAttribute('aria-checked', on ? 'true' : 'false');
-              const mlabel = { telegram: 'Telegram', password: 'Password', google: 'Google', github: 'GitHub' }[method] || method;
-              toast(mlabel + ' sign-in ' + (on ? 'enabled' : 'disabled'), 'success');
-            })
-            .catch(err => toast('Could not change that: ' + err.message, 'error'));
-          break;
-        }
-        case 'auth-oauth-save': {
-          const k = d.provider;
-          const sec = $('#auth-' + k + '-secret');
-          apiFetch('/api/auth/config', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ action: 'oauth-save', provider: k, clientId: $('#auth-' + k + '-id').value, clientSecret: sec ? sec.value : '', allowed: $('#auth-' + k + '-allowed').value }),
-          })
-            .then(r => r.json())
-            .then(dd => {
-              if (!dd.ok) { toast(dd.error || 'Could not save that', 'error'); return; }
-              toast('Saved. Run Test to check it works.', 'success');
-              renderSettings();
-            })
-            .catch(err => toast('Could not save that: ' + err.message, 'error'));
-          break;
-        }
-        case 'auth-oauth-test': {
-          authOAuthTest(d.provider);
-          break;
-        }
-        case 'auth-oauth-clear': {
-          const k = d.provider;
-          if (!confirm('Remove ' + (k === 'google' ? 'Google' : 'GitHub') + ' sign-in and forget its client ID and secret?')) break;
-          apiFetch('/api/auth/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'oauth-clear', provider: k }) })
-            .then(r => r.json())
-            .then(dd => { if (!dd.ok) { toast(dd.error || 'Could not remove that', 'error'); return; } toast('Removed', 'success'); renderSettings(); })
-            .catch(err => toast('Could not remove that: ' + err.message, 'error'));
-          break;
-        }
-        case 'auth-oauth-copy': {
-          const el = $('#auth-' + d.provider + '-cb');
-          const txt = el ? el.textContent : '';
-          if (navigator.clipboard && txt) navigator.clipboard.writeText(txt).then(() => toast('Copied', 'success'), () => toast('Select it and copy it by hand', 'error'));
-          break;
-        }
-        case 'auth-telegram-save': {
-          const tok = $('#auth-telegram-token');
-          apiFetch('/api/auth/config', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ action: 'telegram-save', botToken: tok ? tok.value : '', allowedUsername: ($('#auth-telegram-user') || {}).value || '' }),
-          })
-            .then(r => r.json())
-            .then(dd => {
-              if (!dd.ok) { toast(dd.error || 'Could not save that', 'error'); return; }
-              toast(dd.restartRequired ? 'Saved. Restart required for the bot to use it.' : 'Saved', 'success');
-              renderSettings();
-            })
-            .catch(err => toast('Could not save that: ' + err.message, 'error'));
-          break;
-        }
-        case 'auth-telegram-clear': {
-          if (!confirm('Remove the Telegram bot? Telegram sign-in and Telegram notifications both stop after the next restart.')) break;
-          apiFetch('/api/auth/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'telegram-clear' }) })
-            .then(r => r.json())
-            .then(dd => { if (!dd.ok) { toast(dd.error || 'Could not remove that', 'error'); return; } toast('Removed. Restart required.', 'success'); renderSettings(); })
-            .catch(err => toast('Could not remove that: ' + err.message, 'error'));
-          break;
-        }
-        case 'goto-signin-telegram': {
-          gotoSigninTelegram();
-          break;
-        }
-        case 'telegram-chat-save': {
-          apiFetch('/api/notify/telegram/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chatId: ($('#tg-chat-id') || {}).value || '' }) })
-            .then(r => r.json())
-            .then(dd => { if (!dd.ok) { toast(dd.error || 'Could not save that', 'error'); return; } toast('Chat ID saved', 'success'); renderSettings(); })
-            .catch(err => toast('Could not save that: ' + err.message, 'error'));
-          break;
-        }
-        case 'auth-set-password': {
-          const input = $('#auth-new-password');
-          const pw = input ? input.value : '';
-          if (!pw) { toast('Type a password first', 'error'); return; }
-          apiFetch('/api/auth/config', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ action: 'set-password', password: pw }),
-          })
-            .then(r => r.json())
-            .then(dd => {
-              if (!dd.ok) { toast(dd.error || 'Could not set that', 'error'); return; }
-              input.value = '';
-              // A new secret is minted with every password change, so the old
-              // authenticator entry stops working — show the new one at once.
-              $('#auth-enrol-secret').textContent = dd.totpSecret;
-              $('#auth-enrol').style.display = '';
-              const tgl = $('#auth-tgl-password');
-              if (tgl) { tgl.disabled = false; tgl.style.opacity = ''; tgl.style.cursor = ''; tgl.classList.add('on'); tgl.setAttribute('aria-checked', 'true'); }
-              toast('Password set — add the new code to your authenticator', 'success');
-            })
-            .catch(err => toast('Could not set that: ' + err.message, 'error'));
-          break;
-        }
-        case 'toggle-limit-warmup': {
-          const btn = $('#set-limit-warmup');
-          if (!btn) break;
-          const on = !btn.classList.contains('on');
-          const apply = (queued) => {
-            // The warm-up is what notices the reset and opens the window these
-            // run into, so switching it off retires the trigger with it. Say so
-            // before it happens rather than reporting the loss afterwards.
-            if (!on && queued > 0) {
-              const subject = queued === 1
-                ? '1 scheduled message is'
-                : queued + ' scheduled messages are';
-              const them = queued === 1 ? 'it' : 'them';
-              if (!confirm('Turn off window warm-up?\\n\\n' + subject
-                + ' waiting to send when the limit resets. Warm-up is what notices'
-                + ' the reset, so turning it off clears ' + them + '.')) return;
-            }
-            btn.classList.toggle('on', on);
-            btn.setAttribute('aria-checked', on ? 'true' : 'false');
-            apiFetch('/api/settings', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ limitWarmup: on }),
-            })
-              .then(r => r.json())
-              .then(dd => {
-                if (!dd.ok) throw new Error(dd.error || 'Failed');
-                const gone = (dd && dd.clearedLimitReset) || 0;
-                if (on) toast('Crundi will keep the 5-hour window warm', 'success');
-                else if (gone) toast('Window warm-up off - cleared ' + gone
-                  + (gone === 1 ? ' queued message' : ' queued messages'), 'success');
-                else toast('Window warm-up off', 'success');
-                if (typeof loadSched === 'function') { try { loadSched(); } catch (e) {} }
-              })
-              .catch(err => {
-                btn.classList.toggle('on', !on);
-                btn.setAttribute('aria-checked', !on ? 'true' : 'false');
-                toast('Could not change that: ' + err.message, 'error');
-              });
-          };
-          // Ask what is queued NOW rather than trusting the count this panel
-          // was rendered with, which may be minutes old.
-          if (on) { apply(0); break; }
-          apiFetch('/api/settings')
-            .then(r => r.json())
-            .then(dd => apply((dd && dd.queuedLimitReset) || 0))
-            .catch(() => apply(0));
-          break;
-        }
-        case 'notify-pref': {
-          const field = d.field, val = d.val;
-          if (!field || !['always', 'away', 'never'].includes(val)) break;
-          notifyPrefs[field] = val;
-          $$('.ntf-row[data-notify-field="' + field + '"] .ntf-cell').forEach(c => {
-            const on = c.dataset.val === val;
-            c.classList.toggle('on', on);
-            c.setAttribute('aria-checked', on ? 'true' : 'false');
-          });
-          saveNotifyPrefs();
-          break;
-        }
-        case 'copy-logs': copyServerLogs(); break;
-        case 'browser-open': showOpenBrowserForm(); break;
-        case 'browser-close': closeBrowserInstance(d.key); break;
-        case 'browser-navigate': browserNavigate(d.key); break;
-        case 'browser-screenshot': browserScreenshot(d.key); break;
         case 'term-select': if (d.tid) termToggleSelect(d.tid); break;
         case 'term-scroll-bottom': { const v = d.tid && termViews.get(d.tid); if (v) v.term.scrollToBottom(); break; }
         case 'term-send': termSendInput(d.tid); break;
@@ -17719,36 +10314,6 @@ ${FILES_CSS}
         case 'term-close': if (d.tid) { e.stopPropagation(); tryCloseTerminal(e.target.closest('.term-close'), d.tid); } break;
         case 'term-close-pending': if (d.lid) { e.stopPropagation(); closePendingCell(d.lid); } break;
         case 'term-rename': if (d.tid) renameTerminal(d.tid); break;
-        case 'voice-ptt-change': {
-          const st = document.getElementById('voice-ptt-status');
-          if (st) st.textContent = 'Press the keys you want (Esc to cancel)';
-          window.CrundiVoice && window.CrundiVoice.recordShortcut((lbl) => {
-            if (lbl) { const k = document.getElementById('voice-ptt-key'); if (k) k.textContent = lbl; }
-            if (st) st.textContent = lbl ? 'Saved on this device' : '';
-          });
-          break;
-        }
-        case 'pc-worker-toggle': pcWorkerToggle(!!(document.getElementById('pc-worker-on') || {}).checked); break;
-        case 'pc-worker-dir': {
-          const w = window.api && window.api.worker, v = ((document.getElementById('pc-worker-dir') || {}).value || '').trim();
-          if (!w || !v) break;
-          if (w.setDir) w.setDir(v).then((r) => { if (r && r.ok) toast('Saved', 'success'); else toast((r && r.error) || 'Could not save', 'error'); showPcWorker(); });
-          break;
-        }
-        case 'voice-wake-toggle': {
-          const on = !!(document.getElementById('voice-wake-on') || {}).checked;
-          if (window.api && window.api.voiceWake) window.api.voiceWake.set(on).then(() => showVoiceWake());
-          break;
-        }
-        case 'voice-wake-train': vwStart(); break;
-        case 'voice-wake-rec': if (vwt.rec) vwFinish(); else vwRecord(); break;
-        case 'voice-wake-cancel': vwt.msg = ''; vwStop(); break;
-        case 'voice-wake-forget': vwForget(); break;
-        case 'voice-ptt-reset': {
-          const lbl = window.CrundiVoice && window.CrundiVoice.resetShortcut();
-          const k = document.getElementById('voice-ptt-key'); if (k && lbl) k.textContent = lbl;
-          break;
-        }
         case 'voice-open': if (!(window.CrundiVoice && window.CrundiVoice.attach && voiceAttached)) openVoice(); break;
         case 'cru-back': cruClose(); break;
         case 'approvals-toggle': {
@@ -17760,8 +10325,8 @@ ${FILES_CSS}
         case 'appr-clear-all': {
           const all = approvalItems.map(function (it) { return { id: it.id, source: it.source }; });
           const declines = all.filter(function (x) { return x.source !== 'chat'; }).length;
-          if (declines && !confirm('Clear all ' + all.length + '?\\n\\n' + declines + ' of them will be declined. Chat cards are only hidden and stay answerable in their chats.')) break;
-          dismissApprovals(all);
+          if (!declines) { dismissApprovals(all); break; }
+          CrundiDS.ask({ title: 'Clear all ' + all.length + '?', body: declines + ' of them will be declined. Chat cards are only hidden: they can still be answered in their chats.', confirm: 'Clear all', danger: true }).then((yes) => { if (yes) dismissApprovals(all); });
           break;
         }
         case 'appr-yes': if (d.id) decideApproval(d.id, true); break;
@@ -17806,16 +10371,6 @@ ${FILES_CSS}
         }
         case 'usage-retry': usageRetry(actionEl); break;
         case 'collab-push': shlCollabAsk('push', actionEl); break;
-        case 'collab-create': collabCreate(); break;
-        case 'collab-sandbox-setup': collabSandboxSetup(e.target.closest('button')); break;
-        case 'collab-domain-remove':
-          if (d.id) collabAction(d.action, d.id, { host: d.host || '' });
-          break;
-        case 'collab-limit': case 'collab-reset-usage':
-        case 'collab-extend': case 'collab-revoke': case 'collab-unrevoke':
-        case 'collab-reissue': case 'collab-remove': case 'collab-merge-owner':
-          if (d.id) collabAction(d.action, d.id);
-          break;
         case 'collab-merge': shlCollabAsk('merge', actionEl); break;
         case 'app-settings':
           try { appBridge().openSettings(); } catch (err) { toast('This app has no settings screen', 'error'); }
@@ -17974,13 +10529,6 @@ ${FILES_CSS}
           actionEl.setAttribute('aria-checked', on ? 'true' : 'false');
           break;
         }
-        case 'set-chat-default': settingsChatsOpen(actionEl); break;
-        case 'set-chat-pick': try { CrundiDS.closeSheet(); CrundiDS.closeMenu(); } catch { /* closed */ } settingsChatsPick(d.which, d.v || ''); break;
-        case 'set-chat-retry': settingsChatsFill(); break;
-        case 'set-ac-model': settingsAcStep(d.model); break;
-        case 'set-ac-back': settingsAcStep(''); break;
-        case 'set-ac-pick': try { CrundiDS.closeSheet(); CrundiDS.closeMenu(); } catch { /* closed */ } settingsAcPick(d.model, d.v || 'auto'); break;
-        case 'set-ac-dismiss': settingsAcAlert(''); break;
         case 'chat-sid': { const lv = chatLive.get(d.tid); if (lv && lv.sid) copyText(lv.sid, 'Session id copied'); break; }
         case 'chat-icon': {
           const t = terminals.find((x) => x.id === d.tid);
@@ -17995,23 +10543,13 @@ ${FILES_CSS}
       }
     });
 
-    // Enter key in modal
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
-        hideAddModal();
         // A menu, a question or the editor's own search took this Esc already.
         if (!e.defaultPrevented && window.CrundiFiles) CrundiFiles.closeTop();
-        $('#import-dialog').classList.remove('visible');
       }
       // Ctrl S saves the file in front (in the text itself the editor has done it).
       if (e.key === 's' && (e.ctrlKey || e.metaKey) && !e.defaultPrevented && window.CrundiFiles && CrundiFiles.saveTop()) e.preventDefault();
-      if (e.key === 'Enter' && $('#add-project-modal').classList.contains('visible')) {
-        addProject();
-      }
-      // Enter in browser URL bar
-      if (e.key === 'Enter' && e.target.classList.contains('browser-url-input')) {
-        browserNavigate(e.target.dataset.bkey);
-      }
     });
 
     // ─── Kanban (phase 7a, docs/build/redesign-7a.md 3.1) ───
@@ -18046,14 +10584,10 @@ ${FILES_CSS}
       if (s < 3600) return n(Math.floor(s / 60), 'minute');
       if (s < 86400) return n(Math.floor(s / 3600), 'hour');
       if (s < 2592000) return n(Math.floor(s / 86400), 'day');
-      return 'on ' + new Date(t).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
+      return 'on ' + CrundiDS.dateText(t, { clock: false });
     }
     function kanWhen(ts) {
-      const d = new Date(ts);
-      if (isNaN(d.getTime())) return '';
-      const hm = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
-      if (d.toDateString() === new Date().toDateString()) return hm;
-      return d.toLocaleDateString([], { day: 'numeric', month: 'short' }) + ' ' + hm;
+      return CrundiDS.dateText(ts);
     }
     function kanTask(id) { return kanbanBoard ? (kanbanBoard.tasks || []).find(t => t.id === id) : null; }
     function kanTodos(t) { return (t.todos || []).filter(td => !td.deleted); }
@@ -18091,9 +10625,9 @@ ${FILES_CSS}
     function kanShowError(why) {
       const panel = $('#kanban-panel');
       // A board already on screen stays where it is; the failure is said once.
-      if (kanbanBoard && kanLoadedFor === currentProject && !panel.querySelector('.kan-state')) { toast('Could not load the board: ' + why, 'error'); return; }
-      panel.innerHTML = '<div class="kan-root"><div class="kan-state"><p>Could not load the board: ' + escHtml(why) + '</p>'
-        + '<button type="button" class="ds-btn ds-btn--sm" data-kact="retry">' + ic('refresh') + '<span>Retry</span></button></div></div>';
+      if (kanbanBoard && kanLoadedFor === currentProject && !panel.querySelector('.kan-state')) { toast('Could not refresh the board: ' + why, 'error'); return; }
+      panel.innerHTML = '<div class="kan-root"><div class="kan-state kan-state--bad"></div></div>';
+      panel.querySelector('.kan-state').appendChild(CrundiDS.notLoaded('the board', why, () => loadKanban()));
     }
 
     // Attached media for the current board, grouped by task id and todo id, so
@@ -18115,10 +10649,6 @@ ${FILES_CSS}
         else if (it.link.type === 'todo') (byTodo[it.link.todoId] = byTodo[it.link.todoId] || []).push(it);
       }
       kanbanMediaByTask = byTask; kanbanMediaByTodo = byTodo;
-    }
-    function mediaMiniThumb(it) {
-      const inner = it.kind === 'image' ? '<img loading="lazy" src="' + mediaRawUrl(it.id) + '">' : ic(MEDIA_KIND_ICON[it.kind] || 'file');
-      return '<span class="media-mini" data-media-open="' + it.id + '" title="' + escHtml(it.originalName) + '">' + inner + '</span>';
     }
 
     // ─── The toolbar ───
@@ -18712,7 +11242,9 @@ ${FILES_CSS}
         const ghost = h.ghost && h.ghost();
         clone = ghost || el.cloneNode(true);
         clone.classList.add('drag-clone');
-        Object.assign(clone.style, { position: 'fixed', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', margin: '0', pointerEvents: 'none', zIndex: '9999', opacity: '0.92', transform: 'rotate(1.5deg)' });
+        // Drawn as large as it is on screen: on a zoomed map its own size and the zoom, so its words are the zoom's size too.
+        const k = !ghost && el.offsetWidth ? r.width / el.offsetWidth : 1, zoomed = Math.abs(k - 1) > 0.02;
+        Object.assign(clone.style, { position: 'fixed', left: r.left + 'px', top: r.top + 'px', width: (zoomed ? el.offsetWidth : r.width) + 'px', height: (zoomed ? el.offsetHeight : r.height) + 'px', margin: '0', pointerEvents: 'none', zIndex: '9999', opacity: '0.92', transform: (zoomed ? 'scale(' + k + ') ' : '') + 'rotate(1.5deg)', transformOrigin: zoomed ? '0 0' : '' });
         cdx = r.left - x; cdy = r.top - y;
         if (ghost) { Object.assign(clone.style, { left: (x + 12) + 'px', top: (y + 8) + 'px', width: '', height: '', opacity: '', transform: '' }); cdx = 12; cdy = 8; }
         bx = x; by = y; wandered = false;
@@ -18737,7 +11269,15 @@ ${FILES_CSS}
       function onMD(e) { if (e.button !== 0 || interactive(e.target)) return; armed = true; sx = e.clientX; sy = e.clientY; document.addEventListener('mousemove', onMM); document.addEventListener('mouseup', onMU); }
       function onMM(e) { if (dragging) { e.preventDefault(); move(e.clientX, e.clientY); } else if (armed && (Math.abs(e.clientX - sx) > THRESH || Math.abs(e.clientY - sy) > THRESH)) begin(e.clientX, e.clientY); }
       function onMU() { if (dragging) finish(true); else { armed = false; document.removeEventListener('mousemove', onMM); document.removeEventListener('mouseup', onMU); } }
-      function onTS(e) { if (e.touches.length !== 1 || interactive(e.target)) return; const t = e.touches[0]; armed = true; sx = t.clientX; sy = t.clientY; holdTimer = setTimeout(() => { holdTimer = null; if (armed) begin(sx, sy); }, HOLD); }
+      // A touch sends all its events to the element it began on, also once a redraw has taken that off the page, and
+      // then they no longer come up here: they are listened for there too, so a drag always ends.
+      function follow(node) {
+        const gone = () => !trigger.contains(node);
+        const mv = (e) => { if (gone()) onTM(e); };
+        const end = (e) => { if (e.touches.length) return; node.removeEventListener('touchmove', mv); node.removeEventListener('touchend', end); node.removeEventListener('touchcancel', end); if (gone()) onTE(e); };
+        node.addEventListener('touchmove', mv, { passive: false }); node.addEventListener('touchend', end); node.addEventListener('touchcancel', end);
+      }
+      function onTS(e) { if (e.touches.length !== 1 || interactive(e.target)) return; if (e.target !== trigger) follow(e.target); const t = e.touches[0]; armed = true; sx = t.clientX; sy = t.clientY; holdTimer = setTimeout(() => { holdTimer = null; if (armed) begin(sx, sy); }, HOLD); }
       function onTM(e) { const t = e.touches[0]; if (dragging) { e.preventDefault(); move(t.clientX, t.clientY); } else if (armed && (Math.abs(t.clientX - sx) > 10 || Math.abs(t.clientY - sy) > 10)) { if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; } armed = false; } }
       function onTE(e) { if (dragging) { e.preventDefault(); finish(true); } else { if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; } armed = false; } }
       trigger.addEventListener('mousedown', onMD);
@@ -18808,114 +11348,6 @@ ${FILES_CSS}
       wireDragRefs(panel); // subtasks: onto a chat or terminal
     }
 
-    // ─── Mindmap drag (reparent: drop on a node = become its child; drop on empty = root) ───
-    function clearMmDropTargets() {
-      document.querySelectorAll('.mm-node.mm-drop-target, .mm-node.mm-insert-above, .mm-node.mm-insert-below')
-        .forEach(n => n.classList.remove('mm-drop-target', 'mm-insert-above', 'mm-insert-below'));
-    }
-    // Dragging an idea.
-    //   Onto the MIDDLE of another: it becomes a child of that one (the target
-    //   is outlined).
-    //   Onto the top or bottom EDGE of another: it goes just before or after
-    //   it. A dashed placeholder opens up where it will land and the ideas
-    //   around make room, so the result is seen before letting go.
-    //   Onto a chat or terminal: a reference to it is inserted.
-    // The placeholder is part of the layout (see mmDropAt in layoutMindmap),
-    // which moves things under the pointer. Two things keep that from turning
-    // into a flicker: the placeholder itself counts as "still here", and a new
-    // spot has to be held for a moment before the map rearranges for it.
-    function mindmapDragHandlers(nodeEl) {
-      let target = null, nodeId = '', want = '', wantT = 0;
-      const show = (at) => {
-        const key = at ? (at.parentId || '') + '#' + at.index : '';
-        if (key === want) return;
-        want = key;
-        clearTimeout(wantT);
-        wantT = setTimeout(() => {
-          const now = mmDropAt ? (mmDropAt.parentId || '') + '#' + mmDropAt.index : '';
-          if (now === key) return;
-          mmDropAt = at ? { parentId: at.parentId || null, index: at.index, dragId: nodeId, h: nodeEl.offsetHeight } : null;
-          renderMindmap();
-        }, 70);
-      };
-      return {
-        onStart: () => { nodeId = nodeEl.dataset.node; want = ''; nodeEl.classList.add('mm-lifted'); mmClearSel(); },
-        onMove: (x, y) => {
-          if (!nodeId) nodeId = nodeEl.dataset.node;
-          clearMmDropTargets();
-          // Dragging a node out onto a terminal / input inserts its node id.
-          const ext = wbDropTargetAt(x, y);
-          if (ext) { target = { ext }; show(null); return; }
-          const elAt = document.elementFromPoint(x, y);
-          const over = elAt && elAt.closest ? elAt.closest('.mm-node') : null;
-          if (over && over.classList.contains('mm-placeholder')) return;       // on the gap it opened: stay as we are
-          // Back on itself: put it down where it was. Nothing moves. (This
-          // used to count as "dropped on nothing" and sent it to the top level.)
-          if (over && over.dataset.node === nodeId) { target = null; show(null); return; }
-          if (!over) { target = { parentId: null }; show(null); return; } // empty canvas → top level
-          if (over.classList.contains('mm-ghost')) {
-            // The dashed "add idea" box stands for "under this idea".
-            const pid = over.dataset.addparent;
-            const pEl = pid && pid !== nodeId ? mmNodeEl(pid) : null;
-            if (pEl) { pEl.classList.add('mm-drop-target'); target = { parentId: pid }; } else target = null;   // its own "add idea" box: nothing moves
-            show(null);
-            return;
-          }
-          const overId = over.dataset.node;
-          const r = over.getBoundingClientRect();
-          const rel = (y - r.top) / r.height;
-          if (rel < 0.30 || rel > 0.70) {
-            // drop above/below a node → reorder as its sibling
-            const overNode = mindmapNodes.find(n => n.id === overId);
-            const parentId = (overNode && overNode.parentId) || null;
-            const sibs = mindmapNodes.filter(n => (n.parentId || null) === parentId && n.id !== nodeId);
-            const pos = sibs.findIndex(n => n.id === overId);
-            const before = rel < 0.30;
-            target = { parentId, index: before ? pos : pos + 1 };
-            show(target);
-          } else {
-            // drop onto a node → make it a child (append)
-            over.classList.add('mm-drop-target');
-            target = { parentId: overId };
-            show(null);
-          }
-        },
-        onEnd: async (commit) => {
-          clearMmDropTargets();
-          clearTimeout(wantT); want = '';
-          nodeEl.classList.remove('mm-lifted');
-          lastMmDrag = Date.now(); // suppress the click that follows a drag
-          const t = target; target = null;
-          const hadGap = !!mmDropAt; mmDropAt = null;
-          if (commit && t && t.ext) { if (hadGap) renderMindmap(); insertRefToTarget(t.ext, formatDragRef('mindmap', nodeId)); return; }
-          if (!(commit && t)) { if (hadGap) renderMindmap(); return; }
-          // Put it there at once, so it glides into the gap it was shown,
-          // then tell the server and take its word for the result.
-          const node = mindmapNodes.find(n => n.id === nodeId);
-          const under = (id) => { let p = id && mindmapNodes.find(n => n.id === id); while (p) { if (p.id === nodeId) return true; p = p.parentId && mindmapNodes.find(n => n.id === p.parentId); } return false; };
-          if (node && !under(t.parentId)) {
-            const rest = mindmapNodes.filter(n => n.id !== nodeId);
-            const sibs = rest.filter(n => (n.parentId || null) === (t.parentId || null));
-            const ref = t.index != null ? sibs[t.index] : null;
-            node.parentId = t.parentId || null;
-            if (ref) rest.splice(rest.indexOf(ref), 0, node); else rest.push(node);
-            mindmapNodes = rest;
-            if (t.parentId) mindmapCollapsed[t.parentId] = false;
-          }
-          renderMindmap();
-          await mindmapPost({ action: 'moveNode', id: nodeId, parentId: t.parentId, index: t.index });
-          loadMindmap();
-        },
-      };
-    }
-    function attachMindmapDrag(inner) {
-      inner.querySelectorAll('.mm-node:not(.mm-ghost):not(.mm-draft):not(.mm-placeholder)').forEach(node => {
-        if (node._mmDrag) return;       // nodes outlive a redraw now; wire each once
-        node._mmDrag = true;
-        makeDraggable(node, mindmapDragHandlers(node));
-      });
-    }
-
     function setupKanbanHandlers() {
       const panel = $('#kanban-panel');
       panel.classList.add('ds');
@@ -18956,7 +11388,6 @@ ${FILES_CSS}
         if (!btn) return;
         const act = btn.dataset.kact;
         const taskId = btn.dataset.task;
-        if (act === 'retry') { loadKanban(); return; }
         if (act === 'media') { openMediaModal('Media · Kanban', { scope: 'project', kind: 'kanban' }); return; }
         if (act === 'layout') {
           const lay = btn.dataset.layout === 'list' ? 'list' : 'board';
@@ -19046,344 +11477,68 @@ ${FILES_CSS}
     }
 
     // ─── Secrets ───
-    // How a lock is typed (6-digit PIN or passphrase), the upgrade prompt and
-    // the edit dialog: app/vendor/crundi-secret-lock.js.
-    function secretLock() {
-      const L = window.CrundiSecretLock;
-      if (L) L.configure({ apiFetch, toast });
-      return L || null;
-    }
-    function lockOfSecret(id) {
-      const s = secretsList.find(x => x.id === id);
-      return s && s.lock === 'passphrase' ? 'passphrase' : 'pin';
-    }
-    async function loadSecrets() {
-      try {
-        const res = await apiFetch('/api/secrets');
-        const d = await res.json();
-        if (d.ok) { secretsList = d.secrets || []; secretRequests = d.requests || []; renderSecretPrompt(); }
-        updateSecretBadge();
-        renderSecrets();
-      } catch (err) {
-        $('#secrets-panel').innerHTML = '<div class="secrets-empty">Failed to load: ' + escHtml(err.message) + '</div>';
-      }
-    }
-
-    function updateSecretBadge() {
-      const el = $('#secret-badge');
-      if (!el) return;
-      if (secretRequests.length) { el.style.display = ''; el.textContent = String(secretRequests.length); }
-      else el.style.display = 'none';
-    }
-
-    /**
-     * Pending secret requests, shown wherever you are.
-     *
-     * The MCP server knows which PROJECT asked but not which session: .mcp.json
-     * is written per project and shared by every chat and terminal in it. So
-     * this is anchored to the workbench rather than to one cell, and names the
-     * project instead of pretending to know the exact chat.
-     */
-    function renderSecretPrompt() {
-      let dock = $('#sreq-dock');
-      if (!secretRequests.length) { if (dock) dock.remove(); return; }
-      // The PIN box is on the card from the start: typing the PIN is the
-      // approval. The first request is open without a click (not focused,
-      // so it never takes the keyboard from the composer); Approve on another
-      // card moves the box there.
-      if (!sreqArmed || !secretRequests.some(x => x.id === sreqArmed)) { sreqArmed = secretRequests[0].id; sreqAuto = true; }
-      if (!dock) {
-        dock = document.createElement('div');
-        dock.className = 'sreq-dock';
-        dock.id = 'sreq-dock';
-        document.body.appendChild(dock);
-        dock.addEventListener('click', onSecretPromptClick);
-      }
-      let h = '';
-      for (const r of secretRequests) {
-        const isRun = r.kind === 'run';
-        h += '<div class="sreq-card">'
-          + '<div class="sreq-head">' + ic('lock')
-          + (isRun ? 'Run a command with ' : 'Release ')
-          + '<span class="sreq-name">' + escHtml(r.secretName) + '</span></div>'
-          + (r.project ? '<div class="sreq-why">project: ' + escHtml(r.project) + '</div>' : '')
-          + (r.reason ? '<div class="sreq-why">' + escHtml(r.reason) + '</div>' : '')
-          + (isRun
-            ? '<div class="sreq-cmd">' + escHtml(r.command) + '</div>'
-              + '<div class="sreq-bind">the value is bound to $' + escHtml(r.envName)
-              + ' and never shown to Claude</div>'
-            : '<div class="sreq-why">Claude will be able to read this value.</div>')
-          + (sreqArmed === r.id
-            ? '<div class="sreq-pin">'
-              + (r.lock === 'passphrase'
-                ? '<input id="sreq-pin" class="pass" type="password" placeholder="Passphrase" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Passphrase" data-lock="passphrase">'
-                : '<input id="sreq-pin" inputmode="numeric" maxlength="6" placeholder="PIN" autocomplete="off" aria-label="6-digit PIN">')
-              + '<button class="kanban-btn primary" data-sp-confirm="' + escHtml(r.id) + '">Approve</button>'
-              + '<button class="kanban-btn" data-sp-deny="' + escHtml(r.id) + '">Reject</button>'
-              + '</div>'
-              + (sreqCanAllow(r) ? '<div id="sreq-allow"></div>' : '')
-              + (sreqError ? '<div class="sreq-err">' + escHtml(sreqError) + '</div>' : '')
-            : '<div class="sreq-actions">'
-              + '<button class="kanban-btn primary" data-sp-approve="' + escHtml(r.id) + '">Approve</button>'
-              + '<button class="kanban-btn" data-sp-deny="' + escHtml(r.id) + '">Reject</button>'
-              + '</div>')
-          + '</div>';
-      }
-      // An SSE push re-renders this dock. Rebuilding innerHTML underneath
-      // someone mid-PIN would silently eat their digits, so carry them over.
-      const typed = ($('#sreq-pin') || {}).value || '';
-      const hadFocus = document.activeElement && document.activeElement.id === 'sreq-pin';
-      dock.innerHTML = h;
-      const allowHost = $('#sreq-allow');
-      if (allowHost) allowHost.appendChild(window.CrundiChatSecrets.allowRow(sreqAllow));
-      const pin = $('#sreq-pin');
-      if (pin) {
-        pin.value = typed;
-        if (hadFocus || sreqError) { pin.focus(); pin.select(); }
-        else if (!sreqAuto) setTimeout(() => pin.focus(), 30);
-        pin.addEventListener('keydown', (ev) => {
-          if (ev.key === 'Enter') { ev.preventDefault(); confirmSecretPin(sreqArmed); }
-          if (ev.key === 'Escape') { sreqError = ''; pin.blur(); }
+    // The tab and what Claude asks for over every other tab: app/vendor/crundi-secrets.js (sec- in src/design-system/secrets.css).
+    // The lock's dialogs are crundi-secret-lock.js, the request card crundi-chat-secrets.js, both on the compact page too.
+    function secretsTab() {
+      if (!secretsView && window.CrundiSecrets && window.CrundiSecretLock && window.CrundiChatSecrets && userRole !== 'collaborator') {
+        secretsView = CrundiSecrets.mount(document.getElementById('secrets-panel'), {
+          apiFetch: (path, o) => apiFetch(path, o),
+          toast: (text, kind) => toast(text, kind),
+          visible: () => currentTab === 'secrets',
+          count: (n) => {
+            const el = $('#secret-badge');
+            if (!el || el.textContent === String(n || '')) return;
+            el.style.display = n ? '' : 'none';
+            el.textContent = n ? String(n) : '';
+          },
+          // Known when a chat asked; a request made outside one has the project only.
+          who: (r) => {
+            const t = r.sessionId && terminals.find(x => x.id === r.sessionId);
+            const p = r.project && projects.find(x => String(x.alias || '').toLowerCase() === String(r.project).toLowerCase());
+            return [t && (t.longTitle || t.title), r.project && ((p && p.name) || r.project)].filter(Boolean).join(', ');
+          },
+          // On a run request a chat of the owner's made.
+          canAllow: (r) => !!r && r.kind === 'run' && !!r.sessionId && chatSecretsFor(terminals.find(x => x.id === r.sessionId) || { kind: 'ui' }),
         });
       }
-    }
-
-    /** "Allow for this chat" is offered on a run request a chat of the owner's made. */
-    function sreqCanAllow(r) {
-      if (!r || r.kind !== 'run' || !r.sessionId) return false;
-      const t = terminals.find(x => x.id === r.sessionId);
-      return chatSecretsFor(t || { kind: 'ui' });
-    }
-    async function confirmSecretPin(reqId) {
-      const el = $('#sreq-pin');
-      if (!el || !reqId) return;
-      const pass = el.dataset.lock === 'passphrase';
-      const pin = pass ? String(el.value || '') : String(el.value || '').trim();
-      if (pass ? !pin : !/^\\d{6}$/.test(pin)) { sreqError = pass ? 'Enter the passphrase' : 'Enter a 6-digit PIN'; renderSecretPrompt(); return; }
-      const btn = $('[data-sp-confirm]');
-      if (btn) { btn.disabled = true; btn.textContent = 'Approving\\u2026'; }
-      let d;
-      const req = secretRequests.find(x => x.id === reqId);
-      const allow = sreqCanAllow(req) && window.CrundiChatSecrets ? window.CrundiChatSecrets.allowForChat(sreqAllow) : null;
-      try { d = await secretsPost(Object.assign({ action: 'approve', reqId: reqId, pin: pin }, allow ? { allowForChat: allow } : {})); }
-      catch (err) { d = { ok: false, error: err.message }; }
-      // A wrong PIN leaves the request pending on purpose, so the card stays up
-      // and says why rather than vanishing.
-      if (!d || !d.ok) {
-        sreqError = (d && d.error) || 'Wrong PIN';
-        renderSecretPrompt();
-        return;
-      }
-      sreqArmed = null;
-      sreqError = '';
-      sreqAllow = { on: false, duration: sreqAllow.duration };
-      toast(allow && d.preauthorised ? 'Approved, and allowed for this chat' : 'Approved', 'success');
-      renderSecretPrompt();
-      // An old lock: offer to set a passphrase now, with the one just typed.
-      const L = secretLock();
-      if (L && req && (d.needsUpgrade || req.needsUpgrade)) L.upgrade({ id: req.secretId, name: req.secretName, lock: req.lock, pin, onUpdated: loadSecrets });
-    }
-
-    async function onSecretPromptClick(e) {
-      const ok = e.target.closest('[data-sp-approve]');
-      if (ok) {
-        sreqArmed = ok.dataset.spApprove;
-        sreqAuto = false;
-        sreqAllow = { on: false, duration: sreqAllow.duration };
-        sreqError = '';
-        renderSecretPrompt();
-        return;
-      }
-      const confirm = e.target.closest('[data-sp-confirm]');
-      if (confirm) { await confirmSecretPin(confirm.dataset.spConfirm); return; }
-      const cancel = e.target.closest('[data-sp-cancel]');
-      if (cancel) { sreqArmed = null; sreqError = ''; renderSecretPrompt(); return; }
-      const no = e.target.closest('[data-sp-deny]');
-      if (no) {
-        sreqArmed = null;
-        sreqError = '';
-        await secretsPost({ action: 'deny', reqId: no.dataset.spDeny });
-        toast('Rejected', 'info');
-      }
-    }
-
-    function renderSecrets() {
-      const panel = $('#secrets-panel');
-      let h = '';
-      if (secretRequests.length) {
-        h += '<div class="secrets-requests"><div class="secrets-section-title">Pending access requests</div>';
-        for (const r of secretRequests) {
-          h += '<div class="secret-request"><div class="req-info">'
-            + '<div class="req-name">' + escHtml(r.secretName) + '</div>'
-            + '<div class="req-meta">' + (r.project ? 'project: ' + escHtml(r.project) + ' · ' : '') + (r.reason ? escHtml(r.reason) : 'Claude requested access') + '</div>'
-            + '</div><div class="sec-actions">'
-            + '<button class="kanban-btn primary" data-sreq-approve="' + r.id + '" data-sname="' + escHtml(r.secretName) + '">Approve</button>'
-            + '<button class="kanban-btn" data-sreq-deny="' + r.id + '">Deny</button>'
-            + '</div></div>';
-        }
-        h += '</div>';
-      }
-      h += '<div class="secrets-add">'
-        + '<div class="secrets-section-title">Add a secret</div>'
-        + '<input id="sec-add-name" placeholder="Name (e.g. AWS Access Key)" autocomplete="off">'
-        + '<textarea id="sec-add-desc" placeholder="Description — Claude searches names &amp; descriptions"></textarea>'
-        + '<textarea id="sec-add-value" placeholder="Secret value"></textarea>'
-        + '<input id="sec-add-pin" type="password" placeholder="Passphrase to encrypt this secret" autocomplete="new-password" autocapitalize="off" spellcheck="false" aria-label="Passphrase">'
-        + '<input id="sec-add-pin2" type="password" placeholder="Confirm the passphrase" autocomplete="new-password" autocapitalize="off" spellcheck="false" aria-label="Confirm the passphrase">'
-        + '<div class="hint" id="sec-add-rule">At least 8 characters, and not only digits.</div>'
-        + '<div class="hint">The passphrase is never stored. If you lose it, this secret can only be deleted &amp; recreated.</div>'
-        + '<button class="kanban-btn primary" data-sact="add" id="sec-add-save" style="align-self:flex-start" disabled>Save secret</button>'
-        + '</div>';
-      h += '<div><div class="secrets-section-title">Secrets (' + secretsList.length + ')</div><div class="secret-list">';
-      if (!secretsList.length) h += '<div class="secrets-empty">No secrets yet.</div>';
-      for (const s of secretsList) {
-        const revealed = revealedSecrets[s.id];
-        const isRevealed = revealed !== undefined;
-        h += '<div class="secret-item"><div class="sec-info">'
-          + '<div class="sec-name">' + escHtml(s.name)
-          + (s.needsUpgrade ? '<span class="sec-tag" title="' + (s.lock === 'passphrase' ? 'Sealed with an older, weaker key. Edit it to seal it again.' : 'Locked with an old 6-digit PIN. Edit it to set a passphrase.') + '">' + (s.lock === 'passphrase' ? 'Old lock' : 'Old PIN') + '</span>' : '')
-          + '</div>'
-          + (s.description ? '<div class="sec-desc">' + escHtml(s.description) + '</div>' : '')
-          + (isRevealed ? '<div class="sec-value">' + escHtml(revealed) + '</div>' : '')
-          + '</div><div class="sec-actions">'
-          + (isRevealed
-              ? '<button data-sact="copy" data-sid="' + s.id + '">Copy</button><button data-sact="hide" data-sid="' + s.id + '">Hide</button>'
-              : '<button data-sact="reveal" data-sid="' + s.id + '" data-sname="' + escHtml(s.name) + '">Reveal</button>')
-          + '<button data-sact="edit" data-sid="' + s.id + '">Edit</button>'
-          + '<button class="danger" data-sact="delete" data-sid="' + s.id + '" data-sname="' + escHtml(s.name) + '">Delete</button>'
-          + '</div></div>';
-      }
-      h += '</div></div>';
-      panel.innerHTML = h;
-    }
-
-    async function secretsPost(payload) {
-      const res = await apiFetch('/api/secrets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-      return res.json();
-    }
-
-    function secretPassphraseOk(t) {
-      const L = window.CrundiSecretLock;
-      if (L) return L.passphraseOk(t);
-      return Array.from(String(t || '')).length >= 8 && /[^0-9]/.test(String(t || ''));
-    }
-    function setupSecretsHandlers() {
-      const panel = $('#secrets-panel');
-      // The add form's Save waits for a passphrase that meets the rule, typed twice.
-      panel.addEventListener('input', (e) => {
-        if (!e.target.closest('.secrets-add')) return;
-        const a = ($('#sec-add-pin') || {}).value || '', b = ($('#sec-add-pin2') || {}).value || '';
-        const rule = $('#sec-add-rule'), save = $('#sec-add-save');
-        const why = !a ? '' : !secretPassphraseOk(a) ? 'At least 8 characters, and not only digits.' : (b && a !== b ? 'The two do not match.' : '');
-        if (rule) { rule.textContent = why || 'At least 8 characters, and not only digits.'; rule.classList.toggle('warn', !!why); }
-        if (save) save.disabled = !(secretPassphraseOk(a) && a === b && ($('#sec-add-name').value || '').trim() && ($('#sec-add-value').value || ''));
-      });
-      panel.addEventListener('click', async (e) => {
-        const approveBtn = e.target.closest('[data-sreq-approve]');
-        if (approveBtn) {
-          const reqId = approveBtn.dataset.sreqApprove;
-          const req = secretRequests.find(x => x.id === reqId) || {};
-          const lock = req.lock === 'passphrase' ? 'passphrase' : 'pin';
-          openPinModal({
-            title: 'Approve access',
-            subtitle: 'Enter the ' + (lock === 'passphrase' ? 'passphrase' : 'PIN') + ' for "' + approveBtn.dataset.sname + '" to release it to Claude.',
-            submitLabel: 'Approve',
-            lock,
-            onSubmit: async (pin) => {
-              const d = await secretsPost({ action: 'approve', reqId, pin });
-              if (d.ok) {
-                toast('Approved', 'success'); loadSecrets();
-                const L = secretLock();
-                if (L && (d.needsUpgrade || req.needsUpgrade)) L.upgrade({ id: req.secretId, name: req.secretName, lock, pin, onUpdated: loadSecrets });
-              }
-              return d;
-            },
-          });
-          return;
-        }
-        const denyBtn = e.target.closest('[data-sreq-deny]');
-        if (denyBtn) {
-          await secretsPost({ action: 'deny', reqId: denyBtn.dataset.sreqDeny });
-          loadSecrets();
-          return;
-        }
-        const btn = e.target.closest('[data-sact]');
-        if (!btn) return;
-        const act = btn.dataset.sact;
-        const sid = btn.dataset.sid;
-        if (act === 'add') {
-          const name = $('#sec-add-name').value.trim();
-          const description = $('#sec-add-desc').value;
-          const value = $('#sec-add-value').value;
-          const pin = $('#sec-add-pin').value;
-          if (!name) { toast('Name is required', 'error'); return; }
-          if (!value) { toast('Value is required', 'error'); return; }
-          if (!secretPassphraseOk(pin)) { toast('Passphrase: at least 8 characters, and not only digits', 'error'); return; }
-          if (pin !== $('#sec-add-pin2').value) { toast('The two passphrases do not match', 'error'); return; }
-          const d = await secretsPost({ action: 'add', name, description, value, pin });
-          if (d.ok) { toast('Secret saved', 'success'); loadSecrets(); }
-          else toast(d.error || 'Failed to save', 'error');
-        } else if (act === 'reveal') {
-          const lock = lockOfSecret(sid);
-          openPinModal({
-            title: 'Reveal secret',
-            subtitle: 'Enter the ' + (lock === 'passphrase' ? 'passphrase' : 'PIN') + ' for "' + btn.dataset.sname + '".',
-            submitLabel: 'Reveal',
-            lock,
-            onSubmit: async (pin) => {
-              const d = await secretsPost({ action: 'reveal', id: sid, pin });
-              if (d.ok) {
-                revealedSecrets[sid] = d.value; renderSecrets();
-                const L = secretLock();
-                if (L && d.needsUpgrade) L.upgrade({ id: sid, name: btn.dataset.sname, lock, pin, onUpdated: loadSecrets });
-              }
-              return { ok: d.ok, error: d.error };
-            },
-          });
-        } else if (act === 'edit') {
-          const L = secretLock();
-          const s = secretsList.find(x => x.id === sid);
-          if (!L || !s) return;
-          L.supports('secret-edit').then((yes) => {
-            if (!yes) { toast(L.UNSUPPORTED, 'error'); return; }
-            L.edit(s, { onSaved: () => { delete revealedSecrets[sid]; loadSecrets(); } });
-          });
-        } else if (act === 'hide') {
-          delete revealedSecrets[sid]; renderSecrets();
-        } else if (act === 'copy') {
-          try { await navigator.clipboard.writeText(revealedSecrets[sid] || ''); toast('Copied', 'success'); }
-          catch { toast('Copy failed', 'error'); }
-        } else if (act === 'delete') {
-          if (!confirm('Delete secret "' + btn.dataset.sname + '"? This cannot be undone.')) return;
-          const d = await secretsPost({ action: 'delete', id: sid });
-          if (d.ok) { delete revealedSecrets[sid]; toast('Deleted', 'success'); loadSecrets(); }
-          else toast(d.error || 'Failed to delete', 'error');
-        }
-      });
+      return secretsView;
     }
 
     // ─── Mindmap (global) ───
-    const MM_COL_W = 235, MM_ROW_H = 90, MM_PAD = 24, MM_NODE_W = 180;
 
-    async function loadMindmap() {
-      // Ideas typed a moment ago and still on their way to the server are not
-      // in what it would send back: reloading now would make them vanish and
-      // reappear. Wait for them (see mmDraftCommit).
-      if (mmSaving > 0) { mmReloadWanted = true; return; }
-      try {
-        const res = await apiFetch('/api/mindmap');
-        const d = await res.json();
-        if (mmSaving > 0) { mmReloadWanted = true; return; }
-        mindmapNodes = (d.ok && d.mindmap && d.mindmap.nodes) ? d.mindmap.nodes : [];
-        // The entrance plays when the map first appears, not on every change:
-        // after that the map is updated in place (see layoutMindmap).
-        mmAnimate = !document.getElementById('mm-scale');
-        renderMindmap();
-      } catch (err) {
-        $('#mindmap-panel').innerHTML = '<div class="kanban-empty">Failed to load mindmap: ' + escHtml(err.message) + '</div>';
-      }
+    // ─── Mindmap tab (app/vendor/crundi-mindmap.js) ───
+    // Mounted once into the panel, which the workbench may move into a pane and back; loadMindmap() asks the server
+    // again (the tab opening, the "mindmap" event) and the module writes only what changed.
+    function mindmapMount() {
+      const panel = $('#mindmap-panel'); if (!panel || !window.CrundiMindmap) return null;
+      if (mindmapTab && panel.contains(mindmapTab.root)) return mindmapTab;
+      if (mindmapTab) mindmapTab.destroy();
+      panel.textContent = '';
+      mindmapTab = CrundiMindmap.mount(panel, {
+        apiFetch: (u, i) => apiFetch(u, i),
+        projects: () => projects,
+        project: () => currentProject || '',
+        collab: () => userRole === 'collaborator',
+        toast: (t, k) => toast(t, k),
+        onNodes: (n) => { mindmapNodes = n; },
+        draggable: (el, h) => makeDraggable(el, h),
+        dropTarget: (x, y) => wbDropTargetAt(x, y),
+        dropRef: (target, id) => insertRefToTarget(target, formatDragRef('mindmap', id)),
+        openCard: (project, taskId) => mmOpenCard(project, taskId),
+        openMapMedia: () => openMediaModal('Media \\u00b7 Mindmap', { scope: 'project', kind: 'mindmap' }),
+        attachMedia: (id) => openNodeMediaModal(id),
+        openViewer: (items, i) => openMediaLightbox(items, i),
+        flashEl: (el) => flashEl(el),
+      });
+      return mindmapTab;
     }
-
+    /** Ask the server for the map again; resolves once it is drawn (Cru waits for it, then looks for an idea). */
+    function loadMindmap() {
+      const was = mindmapTab, t = mindmapMount();
+      if (!t) return Promise.resolve();
+      return t === was ? t.load() : t.ready;
+    }
+    function mindmapInPane() { const p = $('#mindmap-panel'); return !!(p && p.closest('.wb-cell-body')); }
     async function mindmapPost(payload) {
       try {
         const res = await apiFetch('/api/mindmap', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
@@ -19392,1166 +11547,32 @@ ${FILES_CSS}
         return d;
       } catch (err) { toast('Action failed: ' + err.message, 'error'); return { ok: false }; }
     }
-
-    function renderMindmap() {
-      const anim = mmAnimate; mmAnimate = false; // entrance plays once per fresh load
-      const panel = $('#mindmap-panel');
-      let h = '<div class="kanban-toolbar">'
-        + '<button class="kanban-btn primary" data-mact="add-root">+ Add idea</button>'
-        + '<button class="kanban-btn" data-mact="media">' + ic('images') + '<span class="tb-lbl"> Media</span></button>'
-        + '<input type="text" class="mm-search" id="mm-search" placeholder="Filter ideas…" autocomplete="off" value="' + escHtml(mindmapSearch) + '">'
-        + '<div class="spacer"></div>'
-        + '<button class="kanban-btn mm-help-btn" data-mact="help" title="Mindmap shortcuts" aria-label="Mindmap shortcuts">?<span class="tb-lbl"> Shortcuts</span></button>'
-        + '</div>';
-      const empty = !mindmapNodes.length && !mmDraft;
-      // Already drawn: keep the toolbar, the canvas and where it is scrolled
-      // to, and move the nodes to their new places. Rebuilding the panel on
-      // every change made the whole map blink and threw away the scroll.
-      const scaleNow = panel.querySelector('#mm-scale');
-      if (scaleNow && !empty && !anim) {
-        const bar = panel.querySelector('.mm-proj-bar'), barHtml = renderMindmapProjectBar(false);
-        if ((bar ? bar.outerHTML : '') !== barHtml) {
-          if (bar) bar.remove();
-          if (barHtml) panel.querySelector('#mindmap-canvas').insertAdjacentHTML('beforebegin', barHtml);
-        }
-        panel.querySelector('#mindmap-canvas').classList.remove('mm-anim');
-        layoutMindmap(scaleNow);
-        return;
+    /** The help: from the pane's own button too. */
+    function openMmHelp() { const t = mindmapMount(); if (t) t.help(); }
+    /** The media changed (refreshAllMediaViews): the open idea's strip loads again. */
+    function mmMediaChanged() { if (mindmapTab) mindmapTab.mediaChanged(); }
+    /** An idea's linked card, on its board: its project first if it is another, then the card, flashed. */
+    async function mmOpenCard(project, taskId) {
+      if (project && project !== currentProject) {
+        if (projects.find(p => p.alias === project)) await selectProject(project);
+        else { toast('That project is not available here', 'error'); return; }
       }
-      if (empty) {
-        h += '<div class="kanban-empty">No ideas yet. Add one, or hit “Brainstorm” on a Kanban card to extend a task here.</div>';
-        panel.innerHTML = h;
-        return;
-      }
-      h += renderMindmapProjectBar(anim);
-      h += '<div class="mindmap-canvas' + (anim ? ' mm-anim' : '') + '" id="mindmap-canvas"><div class="mindmap-inner" id="mindmap-inner"><div class="mm-scale" id="mm-scale"></div></div></div>';
-      panel.innerHTML = h;
-      layoutMindmap($('#mm-scale'));
-      const search = $('#mm-search');
-      if (search) {
-        search.addEventListener('input', () => setMindmapSearch(search.value));
-        if (mindmapSearch) { search.focus(); search.setSelectionRange(search.value.length, search.value.length); }
-      }
-    }
-
-    // Project filter chips. All projects shown by default; toggle any off to
-    // hide its nodes. Shows a "filtered" indicator when a filter is active.
-    function renderMindmapProjectBar(anim) {
-      const keys = [...new Set(mindmapNodes.map(mmNodeProjectKey))];
-      // Show the filter when there's anything to filter by: 2+ groups, or even a
-      // single real project (so it's discoverable). Hide only when everything is
-      // General (one '' group → no projects to filter).
-      const realKeys = keys.filter(k => k !== '');
-      if (realKeys.length === 0) return '';
-      keys.sort((a, b) => (a === '' ? 1 : b === '' ? -1 : a.localeCompare(b))); // Unlinked last
-      const projName = (k) => k === '' ? 'General' : ((projects.find(p => p.alias === k) || {}).name || k);
-      const hiddenCount = keys.filter(k => mindmapHiddenProjects.has(k)).length;
-      let chips = keys.map(k => {
-        const off = mindmapHiddenProjects.has(k);
-        return '<button class="mm-proj-chip' + (off ? ' off' : '') + '" data-mmproj="' + escHtml(k) + '">'
-          + (off ? '' : '<span class="dot"></span>') + escHtml(projName(k)) + '</button>';
-      }).join('');
-      const indicator = hiddenCount
-        ? '<span class="mm-proj-flag">🔽 filtered (' + hiddenCount + ' hidden)</span>'
-          + '<button class="mm-proj-chip reset" data-mmproj-all="1">Show all</button>'
-        : '';
-      return '<div class="mm-proj-bar' + (anim ? ' mm-anim' : '') + '"><span class="mm-proj-label">Projects:</span>' + chips + indicator + '</div>';
-    }
-
-    function layoutMindmap(inner) {
-      // Responsive spacing: on touch/narrow screens node actions are always
-      // shown (no hover), so rows need more vertical room to avoid overlap.
-      const isMobile = window.innerWidth <= 768;
-      const COL_W = isMobile ? 200 : MM_COL_W;
-      const NODE_W = isMobile ? 168 : MM_NODE_W;
-      const GAP = isMobile ? 22 : 16;   // vertical gap between stacked nodes
-      const MIN_H = isMobile ? 60 : 48; // fallback height before measuring
-      // Work only with nodes whose project (and every ancestor's project) is
-      // enabled — hiding a project hides its whole subtree, no orphaned children.
-      const nodes = mindmapNodes.filter(mmNodePassesProject);
-      const byId = {}; nodes.forEach(n => { byId[n.id] = n; });
-      const children = {};
-      const roots = [];
-      for (const n of nodes) {
-        const hasParent = n.parentId && byId[n.parentId];
-        if (hasParent) { (children[n.parentId] = children[n.parentId] || []).push(n); }
-        else roots.push(n);
-      }
-      // A node is visible only if no ancestor is collapsed.
-      const isVisible = (n) => {
-        let p = n.parentId && byId[n.parentId];
-        while (p) { if (mindmapCollapsed[p.id]) return false; p = p.parentId && byId[p.parentId]; }
-        return true;
-      };
-      const depthOf = (n) => {
-        let d = 0, p = n;
-        while (p.parentId && byId[p.parentId]) { d++; p = byId[p.parentId]; }
-        return d;
-      };
-
-      // The idea being typed: a node like any other as far as the layout goes,
-      // placed where it will be once saved.
-      const DRAFT = '__draft__';
-      let draftNode = null;
-      if (mmDraft) {
-        const pid = mmDraft.parentId && byId[mmDraft.parentId] ? mmDraft.parentId : null;
-        if (mmDraft.parentId && !pid) mmDraft = null;        // its parent has gone
-        else {
-          draftNode = { id: DRAFT, parentId: pid, draft: true, text: '' };
-          byId[DRAFT] = draftNode;
-          const list = pid ? (children[pid] = children[pid] || []) : roots;
-          const at = mmDraft.afterId ? list.findIndex(n => n.id === mmDraft.afterId) : -1;
-          list.splice(at >= 0 ? at + 1 : list.length, 0, draftNode);
-          if (pid) mindmapCollapsed[pid] = false;
-        }
-      }
-
-      // Where a dragged idea would land: a placeholder that takes its place in
-      // the layout, so the ideas around it move aside.
-      const DROP = '__drop__';
-      let dropNode = null;
-      if (mmDropAt) {
-        const pid = mmDropAt.parentId && byId[mmDropAt.parentId] ? mmDropAt.parentId : null;
-        if (!mmDropAt.parentId || pid) {
-          const list = pid ? (children[pid] = children[pid] || []) : roots;
-          const ref = list.filter(n => n.id !== mmDropAt.dragId && !n.draft)[mmDropAt.index];
-          dropNode = { id: DROP, parentId: pid, drop: true, text: '' };
-          byId[DROP] = dropNode;
-          list.splice(ref ? list.indexOf(ref) : list.length, 0, dropNode);
-          if (pid) mindmapCollapsed[pid] = false;
-        }
-      }
-
-      const px = (x) => MM_PAD + x * COL_W;
-
-      // --- pass 1: build compact markup for VISIBLE nodes (left from depth;
-      // top deferred until we've measured real heights). ---
-      const trunc = (s, m) => { s = String(s || ''); return s.length > m ? s.slice(0, m - 1) + '…' : s; };
-      const pos = {}; // id → {x(depth), y(center-px)}
-      let maxDepth = 0;
-      const visNodes = nodes.filter(isVisible);
-      if (draftNode) visNodes.push(draftNode);
-      if (dropNode) visNodes.push(dropNode);
-      visNodes.forEach(n => { pos[n.id] = { x: depthOf(n), y: 0 }; maxDepth = Math.max(maxDepth, pos[n.id].x); });
-
-      // A persistent dashed "add idea" ghost under every visible, expanded node —
-      // one tap adds a child linked/scoped to it. Appended after real children.
-      const phantomFor = {};
-      const phantoms = [];
-      for (const n of visNodes) {
-        if (mindmapCollapsed[n.id] || n.draft || n.drop) continue;
-        const ph = { id: '__add__' + n.id, parentId: n.id, ghost: true };
-        phantomFor[n.id] = ph; phantoms.push(ph);
-        pos[ph.id] = { x: pos[n.id].x + 1, y: 0 };
-        maxDepth = Math.max(maxDepth, pos[ph.id].x);
-      }
-      const hasRealKids = (id) => !mindmapCollapsed[id] && children[id] && children[id].length;
-      // For packing: a parent's ghost appends after its real children (drives a
-      // row below them); a leaf's ghost sits BESIDE it (placed later) so the
-      // leaf still reserves its own height and siblings never overlap.
-      const kidsOf = (node) => {
-        const real = hasRealKids(node.id) ? children[node.id] : [];
-        return (phantomFor[node.id] && real.length) ? real.concat(phantomFor[node.id]) : real;
-      };
-
-      const ghostHtml = (ph) => '<div class="mm-node mm-ghost" style="left:' + px(pos[ph.id].x) + 'px" data-node="' + ph.id + '" data-addparent="' + ph.parentId + '" title="Add a child idea here">'
-        + '<span class="mm-ghost-plus">+</span><span class="mm-ghost-label">add idea</span></div>';
-
-      const draftHtml = (n) => '<div class="mm-node mm-draft" style="left:' + px(pos[n.id].x) + 'px" data-node="' + DRAFT + '">'
-        + '<textarea class="mm-draft-input" rows="1" maxlength="2000" placeholder="New idea" autocomplete="off" spellcheck="true"></textarea>'
-        + '<div class="mm-draft-hint"><b>Enter</b> save \u00b7 <b>Ctrl+Enter</b> next \u00b7 <b>Tab</b> nested</div></div>';
-      const nodeHtml = (n) => {
-        if (n.draft) return draftHtml(n);
-        if (n.drop) return '<div class="mm-node mm-placeholder" style="left:' + px(pos[n.id].x) + 'px;height:' + Math.max(30, Math.round(mmDropAt.h || 40)) + 'px" data-node="' + DROP + '"></div>';
-        const isRoot = !(n.parentId && byId[n.parentId]);
-        const info = n.linkedTaskInfo;
-        const linked = !!(n.linkedTask);
-        const hasKids = !!(children[n.id] && children[n.id].length);
-        const collapsed = !!mindmapCollapsed[n.id];
-        let chip = '';
-        if (linked) {
-          if (info && !info.missing) {
-            if (info.kind === 'todo') chip = '<span class="mm-chip link">🔗 ' + (info.done ? '☑' : '☐') + ' ' + escHtml(trunc(info.text || info.taskTitle || 'subtask', 20)) + '</span>';
-            else chip = '<span class="mm-chip link">🔗 ' + escHtml(trunc(info.title || info.project || 'task', 20)) + '</span>';
-          } else {
-            chip = '<span class="mm-chip link missing">🔗 removed</span>';
-          }
-        } else if (n.project) {
-          // scoped to a project without a task link
-          const nm = (projects.find(p => p.alias === n.project) || {}).name || n.project;
-          chip = '<span class="mm-chip scope">📁 ' + escHtml(trunc(nm, 18)) + '</span>';
-        } else if (n.effectiveProject) {
-          // in a project's scope via an ancestor (no link/scope of its own)
-          const nm = (projects.find(p => p.alias === n.effectiveProject) || {}).name || n.effectiveProject;
-          chip = '<span class="mm-chip inherited" title="In ' + escHtml(nm) + ' (inherited from parent)">↳ ' + escHtml(trunc(nm, 16)) + '</span>';
-        }
-        const nNotes = (n.notes && n.notes.length) || 0;
-        const noteChip = nNotes ? '<span class="mm-chip note">📝 ' + nNotes + (nNotes === 1 ? ' note' : ' notes') + '</span>' : '';
-        return '<div class="mm-node' + (isRoot ? ' root' : '') + (linked ? ' linked' : (n.project ? ' scoped' : '')) + (n.pending ? ' mm-pending' : '') + '" style="left:' + px(pos[n.id].x) + 'px" data-node="' + n.id + '">'
-          + '<div class="mm-text">' + escHtml(n.text) + '</div>'
-          + '<div class="mm-meta">' + chip + noteChip + '</div>'
-          + (hasKids ? '<button class="mm-collapse" data-mact="toggle" data-node="' + n.id + '" title="Collapse/expand">' + (collapsed ? '+' : '−') + '</button>' : '')
-          + '</div>';
-      };
-      // Bring what is on screen in line with what is wanted, node by node:
-      // one that is still wanted stays the same element (so it glides to its
-      // new place, and the box being typed in keeps its caret), a new one is
-      // added, one that is gone is removed. Nothing else is touched.
-      const have = {};
-      inner.querySelectorAll(':scope > .mm-node').forEach(el => { have[el.dataset.node] = el; });
-      const firstDraw = !Object.keys(have).length;
-      const tpl = document.createElement('template');
-      const wanted = visNodes.map(n => [n.id, nodeHtml(n)]).concat(phantoms.map(ph => [ph.id, ghostHtml(ph)]));
-      for (const [id, html] of wanted) {
-        const el = have[id]; delete have[id];
-        // The idea being edited is left exactly as it is, text box and all.
-        if (el && mmEdit && mmEdit.el === el) { tpl.innerHTML = html; el.style.left = tpl.content.firstElementChild.style.left; continue; }
-        if (el && el._mmHtml === html) continue;
-        tpl.innerHTML = html;
-        const fresh = tpl.content.firstElementChild;
-        if (!el) { fresh._mmHtml = html; if (!firstDraw) fresh.classList.add('mm-enter'); inner.appendChild(fresh); continue; }
-        el.style.left = fresh.style.left;
-        el._mmHtml = html;
-        if (id === DRAFT) continue;                   // never rebuild what is being typed in
-        el.className = fresh.className;
-        el.innerHTML = fresh.innerHTML;
-        if (fresh.title) el.title = fresh.title; else el.removeAttribute('title');
-        if (fresh.dataset.addparent) el.dataset.addparent = fresh.dataset.addparent;
-      }
-      for (const id in have) have[id].remove();
-      const oldEdges = inner.querySelector(':scope > .mindmap-edges');
-      if (oldEdges) oldEdges.remove();
-
-      // measure rendered heights (real nodes + ghosts)
-      const nodeEls = {};
-      inner.querySelectorAll('.mm-node').forEach(el => { nodeEls[el.dataset.node] = el; });
-      const heights = {};
-      const allNodes = visNodes.concat(phantoms);
-      // (_mmH: a node being edited is taller for the moment, the way a hovered
-      // one is. It lies over its neighbours rather than pushing them about.)
-      allNodes.forEach(n => { const el = nodeEls[n.id]; heights[n.id] = (el && (el._mmH || el.offsetHeight)) || MIN_H; });
-
-      // --- pass 2: pack vertical centers using real heights (post-order) ---
-      let cursor = MM_PAD;
-      const placeY = (node) => {
-        const kids = kidsOf(node);
-        if (kids.length) {
-          const cs = kids.map(placeY);
-          // Center the parent over its REAL children only. The trailing "add
-          // idea" ghost still gets packed into its own row (so nothing overlaps),
-          // but it must NOT drag the parent — and thus its edge endpoints — below
-          // the children's true vertical middle.
-          const realCs = cs.filter((_, i) => !kids[i].ghost);
-          const span = realCs.length ? realCs : cs;
-          pos[node.id].y = (span[0] + span[span.length - 1]) / 2;
-        } else {
-          pos[node.id].y = cursor + heights[node.id] / 2;
-          cursor += heights[node.id] + GAP;
-        }
-        return pos[node.id].y;
-      };
-      roots.forEach(placeY);
-      // Leaf ghosts weren't packed (so the leaf reserves its own height) — sit
-      // them beside their parent at the same row.
-      for (const n of visNodes) {
-        const ph = phantomFor[n.id];
-        if (ph && !hasRealKids(n.id)) pos[ph.id].y = pos[n.id].y;
-      }
-      const contentH = Math.max(cursor + MM_PAD, 120);
-      const width = MM_PAD + maxDepth * COL_W + NODE_W + MM_PAD;
-
-      // apply vertical positions
-      allNodes.forEach(n => { if (nodeEls[n.id]) nodeEls[n.id].style.top = pos[n.id].y + 'px'; });
-
-      // edges: solid to real children, dashed to the "add idea" ghosts
-      const edge = (n, k, dash) => {
-        const x1 = px(pos[n.id].x) + NODE_W, y1 = pos[n.id].y;
-        const x2 = px(pos[k.id].x), y2 = pos[k.id].y;
-        const mid = (x1 + x2) / 2;
-        return '<path d="M' + x1 + ',' + y1 + ' C' + mid + ',' + y1 + ' ' + mid + ',' + y2 + ' ' + x2 + ',' + y2 + '" fill="none" stroke="var(--border)" stroke-width="2"' + dash + '/>';
-      };
-      let paths = '';
-      for (const n of visNodes) {
-        if (hasRealKids(n.id)) for (const k of children[n.id]) { if (pos[k.id]) paths += edge(n, k, ''); }
-      }
-      for (const ph of phantoms) {
-        const n = byId[ph.parentId];
-        if (n && pos[n.id] && pos[ph.id]) paths += edge(n, ph, ' stroke-dasharray="5 5" opacity="0.45"');
-      }
-      inner.insertAdjacentHTML('afterbegin', '<svg class="mindmap-edges' + (firstDraw ? '' : ' mm-redraw') + '" width="' + width + '" height="' + contentH + '">' + paths + '</svg>');
-
-      mindmapBaseW = width; mindmapBaseH = contentH;
-      inner.style.width = width + 'px';
-      inner.style.height = contentH + 'px';
-
-      // initial zoom: fit everything vertically on first render
-      const canvas = $('#mindmap-canvas');
-      if (!mindmapZoomInit && canvas && canvas.clientHeight > 0) {
-        const avail = canvas.clientHeight - 16;
-        mindmapZoom = (contentH > avail) ? Math.max(0.25, avail / contentH) : 1;
-        mindmapZoomInit = true;
-      }
-      applyMindmapZoom();
-      attachMindmapDrag(inner);
-      attachMindmapZoom(canvas, inner);
-      applyMindmapSearch();
-      mmWireDraft(inner.querySelector(':scope > .mm-draft'));
-      mmPlaceCursor();
-    }
-
-    // ─── Moving about the map with the keyboard ───
-    // Ctrl + Shift + arrows walk the tree, from the idea last clicked, typed or walked
-    // to. Up and down stay on one level and carry on past the end of one
-    // parent's ideas into the next parent's; left goes to the parent; right
-    // goes to the middle child (the earlier of the two middles when the count
-    // is even). A ring glides from idea to idea and the view follows it. An
-    // idea being edited is saved first, and the editing moves along with you.
-    // The ring is only ever on the idea being worked with. It goes when a new
-    // idea is being typed, on a click anywhere else, when another idea is
-    // picked up, and on Escape. Where it last was is remembered (mmAnchor) so
-    // that the arrows can carry on from there.
-    let mmSel = '';                 // id of the idea the ring is on
-    let mmAnchor = '';              // where the arrows start from when there is no ring
-    let mmActive = false;           // was the last press inside the mindmap?
-    document.addEventListener('pointerdown', (e) => {
-      mmActive = !!(e.target.closest && e.target.closest('#mindmap-panel'));
-      if (mmDelArmed) mmDisarmDelete();
-      // A press that is not on an idea (empty canvas, the toolbar, anywhere
-      // else in the app) lets go of the ring. A press on an idea is about to
-      // edit or drag it, and those say for themselves where the ring goes.
-      if (mmSel && !(e.target.closest && e.target.closest('#mm-scale > .mm-node:not(.mm-ghost)'))) mmClearSel();
-    }, true);
-    function mmClearSel() { if (!mmSel) return; mmAnchor = mmSel; mmSel = ''; mmPlaceCursor(); }
-    let mmDelArmed = '', mmDelT = 0;      // the idea a first Delete press has warned about
-    function mmDisarmDelete() {
-      clearTimeout(mmDelT); mmDelArmed = '';
-      const ring = document.querySelector('#mm-scale > .mm-cursor');
-      if (ring) { ring.classList.remove('warn'); ring.removeAttribute('data-msg'); }
-    }
-    function mmDeleteKey() {
-      const id = mmSel, n = mindmapNodes.find(x => x.id === id), el = mmNodeEl(id);
-      if (!n || !el || n.pending) return;
-      // Everything under it goes too.
-      const gone = new Set([id]);
-      let grew = true;
-      while (grew) { grew = false; for (const x of mindmapNodes) if (x.parentId && gone.has(x.parentId) && !gone.has(x.id)) { gone.add(x.id); grew = true; } }
-      if (mmDelArmed !== id) {
-        mmDisarmDelete();
-        mmDelArmed = id;
-        const ring = document.querySelector('#mm-scale > .mm-cursor');
-        if (ring) {
-          const under = gone.size - 1;
-          ring.dataset.msg = 'Press Delete again to delete' + (under ? ' it and the ' + under + (under === 1 ? ' idea' : ' ideas') + ' under it' : '');
-          ring.classList.add('warn');
-        }
-        mmDelT = setTimeout(mmDisarmDelete, 3000);
-        return;
-      }
-      mmDisarmDelete();
-      // Where the ring goes next: the idea below on this level, else the one above, else the parent.
-      const next = mmStepTarget(id, 'down') || mmStepTarget(id, 'up') || (n.parentId || '');
-      mindmapNodes = mindmapNodes.filter(x => !gone.has(x.id));
-      mmSel = gone.has(next) ? '' : next;
-      renderMindmap();
-      mmSelect(mmSel, true);
-      mindmapPost({ action: 'deleteNode', id }).then(() => loadMindmap());
-    }
-    function mmNodeEl(id) { return id ? document.querySelector('#mm-scale > .mm-node[data-node="' + id + '"]') : null; }
-    function mmPlaceCursor() {
-      const scale = document.getElementById('mm-scale'); if (!scale) return;
-      let ring = scale.querySelector(':scope > .mm-cursor');
-      const el = mmNodeEl(mmSel);
-      if (!el) { if (ring) ring.classList.remove('on'); if (mmRingRO) mmRingRO.disconnect(); mmRingSees = null; return; }
-      if (!ring) { ring = document.createElement('div'); ring.className = 'mm-cursor'; scale.appendChild(ring); ring.getBoundingClientRect(); }
-      ring.style.left = ((parseFloat(el.style.left) || 0) - 4) + 'px';
-      ring.style.top = el.style.top;
-      ring.style.width = (el.offsetWidth + 8) + 'px';
-      // The idea as it is right now: opened up under the pointer or for
-      // editing, or back to its resting size, and nudged down if it is.
-      ring.style.height = (el.offsetHeight + 8) + 'px';
-      const shift = el.style.getPropertyValue('--mm-shift');
-      if (shift) ring.style.setProperty('--mm-shift', shift); else ring.style.removeProperty('--mm-shift');
-      ring.classList.add('on');
-      // An idea changes size by itself (hover opens it, leaving closes it,
-      // typing grows it); the ring follows whenever it does.
-      if (window.ResizeObserver && mmRingSees !== el) {
-        if (!mmRingRO) mmRingRO = new ResizeObserver(() => mmPlaceCursor());
-        mmRingRO.disconnect();
-        mmRingRO.observe(el);
-        mmRingSees = el;
-      }
-    }
-    let mmRingRO = null, mmRingSees = null;
-    function mmSelect(id, follow) {
-      if (mmDelArmed && mmDelArmed !== id) mmDisarmDelete();
-      mmSel = id || '';
-      if (mmSel) mmAnchor = mmSel;
-      mmPlaceCursor();
-      const el = mmNodeEl(mmSel), canvas = document.getElementById('mindmap-canvas');
-      if (!follow || !el || !canvas) return;
-      // Bring it comfortably into view, and only as far as needed: a step to a
-      // neighbour that is already in plain sight should not move the map.
-      const z = mindmapZoom, m = 70;
-      const x0 = (parseFloat(el.style.left) || 0) * z, x1 = x0 + el.offsetWidth * z;
-      const yc = (parseFloat(el.style.top) || 0) * z, hh = el.offsetHeight * z / 2;
-      let sl = canvas.scrollLeft, st = canvas.scrollTop;
-      if (x0 - m < sl) sl = x0 - m; else if (x1 + m > sl + canvas.clientWidth) sl = x1 + m - canvas.clientWidth;
-      if (yc - hh - m < st) st = yc - hh - m; else if (yc + hh + m > st + canvas.clientHeight) st = yc + hh + m - canvas.clientHeight;
-      if (sl !== canvas.scrollLeft || st !== canvas.scrollTop) canvas.scrollTo({ left: Math.max(0, sl), top: Math.max(0, st), behavior: 'smooth' });
-    }
-    /** The idea to step to from the given one, or '' when there is nowhere to go that way. */
-    function mmStepTarget(id, dir) {
-      const shown = [...document.querySelectorAll('#mm-scale > .mm-node:not(.mm-ghost):not(.mm-draft):not(.mm-placeholder)')];
-      const from = mmNodeEl(id);
-      if (!from) {
-        // Nowhere yet: start at the top-left idea.
-        const first = shown.slice().sort((a, b) => (parseFloat(a.style.left) - parseFloat(b.style.left)) || (parseFloat(a.style.top) - parseFloat(b.style.top)))[0];
-        return first ? first.dataset.node : '';
-      }
-      const n = mindmapNodes.find(x => x.id === id);
-      if (dir === 'up' || dir === 'down') {
-        // Everything on this level, top to bottom, whoever its parent is.
-        const level = shown.filter(e => e.style.left === from.style.left).sort((a, b) => parseFloat(a.style.top) - parseFloat(b.style.top));
-        const to = level[level.indexOf(from) + (dir === 'down' ? 1 : -1)];
-        return to ? to.dataset.node : '';
-      }
-      if (dir === 'left') return (n && n.parentId && mmNodeEl(n.parentId)) ? n.parentId : '';
-      // right: unfold it if need be, then the middle one of what is under it.
-      const kids = mindmapNodes.filter(x => x.parentId === id && mmNodePassesProject(x));
-      if (!kids.length) return '';
-      if (mindmapCollapsed[id]) { mindmapCollapsed[id] = false; renderMindmap(); }
-      return kids[Math.floor((kids.length - 1) / 2)].id;
-    }
-    function mmStep(dir) {
-      let from = mmSel || (mmNodeEl(mmAnchor) ? mmAnchor : ''), wasEditing = false;
-      if (mmEdit) { from = mmEdit.id; wasEditing = true; mmFinishEdit(true); }
-      else if (mmDraft) {
-        // A new idea being typed: keep it if there is anything in it, then go
-        // on from it; an empty box is simply closed.
-        const ta = document.querySelector('#mm-scale > .mm-draft .mm-draft-input');
-        const origin = mmDraft.afterId || mmDraft.parentId || '';
-        if (ta && ta.value.trim()) { mmDraftCommit('next'); from = (mmDraft && mmDraft.afterId) || origin; }
-        else from = origin;
-        mmEndDraft();
-        wasEditing = true;
-      }
-      const to = mmStepTarget(from, dir);
-      if (!to) { mmSelect(from, true); const el = mmNodeEl(from); if (wasEditing && el) mmStartEdit(el); return; }
-      mmSelect(to, true);
-      if (wasEditing) { const el = mmNodeEl(to); if (el) mmStartEdit(el); }
-    }
-    document.addEventListener('keydown', (e) => {
-      const panel = document.getElementById('mindmap-panel');
-      if (!panel || panel.offsetParent === null || !document.getElementById('mm-scale')) return;
-      const a = document.activeElement;
-      const inMap = !!(a && panel.contains(a));
-      const elsewhere = !!(a && a !== document.body && !inMap && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || a.isContentEditable || (a.closest && a.closest('.xterm'))));
-      if (elsewhere || (!inMap && !mmActive) || document.querySelector('.input-modal.visible')) return;
-      if (e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && /^Arrow(Up|Down|Left|Right)$/.test(e.key)) {
-        if (a && a.id === 'mm-search') return;
-        e.preventDefault(); e.stopPropagation();            // in a text box this would otherwise select by word
-        mmStep(e.key.slice(5).toLowerCase());
-        return;
-      }
-      // Delete, with the ring on an idea and nothing being typed: the first
-      // press turns the ring amber and says what would go; a second press
-      // while it is amber deletes. Left alone, the warning passes.
-      if (e.key === 'Delete' && !e.altKey && !e.ctrlKey && !e.metaKey && !mmEdit && !mmDraft && (!a || a === document.body) && mmSel) {
-        e.preventDefault();
-        mmDeleteKey();
-        return;
-      }
-      if (mmDelArmed && e.key !== 'Shift' && e.key !== 'Control' && e.key !== 'Alt') mmDisarmDelete();
-      // Escape with nothing being typed lets go of the ring.
-      if (e.key === 'Escape' && !mmEdit && !mmDraft && mmSel) { e.preventDefault(); mmClearSel(); return; }
-      // Ctrl and + or - zoom the map, about its middle. (Otherwise the browser
-      // would zoom the whole page.) These work while typing too.
-      const plus = e.key === '+' || e.key === '=' || e.code === 'NumpadAdd', minus = e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract';
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && (plus || minus)) {
-        const c = document.getElementById('mindmap-canvas');
-        if (!c) return;
-        e.preventDefault(); e.stopPropagation();
-        const r = c.getBoundingClientRect();
-        c.classList.add('mm-zooming');
-        setMindmapZoom(mindmapZoom * (plus ? 1.2 : 1 / 1.2), r.left + r.width / 2, r.top + r.height / 2);
-        clearTimeout(c._mmZoomT); c._mmZoomT = setTimeout(() => c.classList.remove('mm-zooming'), 220);
-        return;
-      }
-      if (mmEdit || mmDraft || (a && a !== document.body) || !mmSel || e.altKey || e.metaKey) return;
-      // From here on: the ring is on an idea and nothing is being typed.
-      const n = mindmapNodes.find(x => x.id === mmSel), el = mmNodeEl(mmSel);
-      if (!n || !el || n.pending) return;
-      if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); mmStartDraft(n.parentId || null, n.id); return; }   // the next idea at its level
-      if (e.ctrlKey) return;
-      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); mmStartEdit(el); return; }                          // edit it (Enter again saves)
-      if (e.key === 'Tab') {
-        e.preventDefault();
-        const par = n.parentId ? mindmapNodes.find(x => x.id === n.parentId) : null;
-        if (!e.shiftKey) mmStartDraft(n.id, null);
-        else if (par) mmStartDraft(par.parentId || null, par.id);
-        else mmStartDraft(null, n.id);
-        return;
-      }
-      // + unfolds what is under it, - folds it away. Each only does its own
-      // half, so pressing one twice changes nothing the second time.
-      if (plus || minus) {
-        const hasKids = mindmapNodes.some(x => x.parentId === n.id);
-        if (!hasKids || !!mindmapCollapsed[n.id] === minus) return;
-        e.preventDefault();
-        mindmapCollapsed[n.id] = minus;
-        renderMindmap();
-      }
-    }, true);
-
-    // ─── Adding ideas in place ───
-    // "Add idea" opens a node you type into, where the idea will sit. Enter
-    // saves it and opens the next one at the same level; Tab saves it and
-    // opens one nested under it; Shift+Tab steps back out a level. Escape, a
-    // click elsewhere or losing focus closes it.
-    //
-    // A saved idea is shown at once, before the server has answered, and the
-    // saves are sent one after another in the order they were typed: the next
-    // idea may hang off one whose real id is not known yet.
-    let mmDropAt = null;            // { parentId, index, dragId, h } while a dragged idea hovers over a place between others
-    let mmDraft = null;             // { parentId, afterId } while an idea is being typed
-    let mmSaving = 0, mmReloadWanted = false, mmTmpSeq = 0;
-    let mmSaveChain = Promise.resolve();
-    const mmRealId = {};            // temporary id -> the id the server gave it
-    function mmStartDraft(parentId, afterId) {
-      // Typing a new idea: the box is what is in hand now, so the ring goes.
-      if (mmSel) mmAnchor = mmSel;
-      mmSel = '';
-      if (afterId || parentId) mmAnchor = afterId || parentId;
-      mmDraft = { parentId: parentId || null, afterId: afterId || null };
-      renderMindmap();
-    }
-    function mmEndDraft() {
-      if (!mmDraft) return;
-      mmDraft = null;
-      renderMindmap();
-    }
-    function mmWireDraft(el) {
-      if (!el) return;
-      const ta = el.querySelector('.mm-draft-input');
-      if (!el._mmWired) {
-        el._mmWired = true;
-        const grow = () => { const h0 = el.offsetHeight; ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 120) + 'px'; if (el.offsetHeight !== h0) renderMindmap(); mmKeepOnCanvas(el); };
-        ta.addEventListener('input', grow);
-        ta.addEventListener('keydown', (e) => {
-          if (e.isComposing) return;
-          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.stopPropagation(); mmDraftCommit('next'); }
-          else if (e.key === 'Enter' && !e.shiftKey) {
-            // Save this one and stop adding, with the ring left on it.
-            // (Ctrl+Enter, above, saves and opens the next.)
-            e.preventDefault(); e.stopPropagation();
-            const had = !!ta.value.trim();
-            if (had) mmDraftCommit('next');
-            const saved = had && mmDraft ? mmDraft.afterId : '';
-            mmEndDraft();
-            if (saved) mmSelect(saved, false);
-          }
-          else if (e.key === 'Tab') { e.preventDefault(); mmDraftCommit(e.shiftKey ? 'up' : 'nested'); }
-          else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); mmEndDraft(); }
-        });
-        // Clicked elsewhere, or the window lost focus: close it. (A save keeps
-        // this same box and its focus, so it does not come through here.)
-        ta.addEventListener('blur', () => { setTimeout(() => { if (mmDraft && document.activeElement !== ta) mmEndDraft(); }, 0); });
-        // The node's own handlers (open details, drag) are not for this one.
-        ['mousedown', 'touchstart', 'click'].forEach(n => el.addEventListener(n, (e) => e.stopPropagation()));
-        ta.focus({ preventScroll: true });
-      }
-      // Once it has glided to where it belongs, make sure it can be seen.
-      clearTimeout(el._mmSeeT);
-      el._mmSeeT = setTimeout(() => { if (el.isConnected) el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' }); }, 240);
-    }
-    // ─── Editing an idea in place ───
-    // One click on an idea edits its text where it is; two open its details.
-    // While edited the node opens up the way it does under the pointer (up to
-    // about seven lines, then it scrolls). Enter or a click elsewhere saves,
-    // Escape puts the old text back.
-    let mmEdit = null;              // { id, el, ta }
-    function mmStartEdit(nodeEl) {
-      if (mmEdit) mmFinishEdit(true);
-      const id = nodeEl && nodeEl.dataset.node;
-      const n = mindmapNodes.find(x => x.id === id);
-      const textEl = nodeEl && nodeEl.querySelector('.mm-text');
-      if (!n || n.pending || !textEl) return;
-      if (mmDraft) { mmDraft = null; renderMindmap(); }
-      mmSel = id; mmPlaceCursor();
-      nodeEl._mmH = nodeEl.offsetHeight;
-      const ta = document.createElement('textarea');
-      ta.className = 'mm-edit-input'; ta.rows = 1; ta.maxLength = 2000; ta.value = n.text; ta.spellcheck = true;
-      textEl.style.display = 'none';
-      textEl.insertAdjacentElement('afterend', ta);
-      nodeEl.classList.add('mm-editing');
-      const fit = () => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; mmKeepOnCanvas(nodeEl); };   // the stylesheet caps it and scrolls beyond
-      fit();
-      ta.addEventListener('input', fit);
-      ta.addEventListener('keydown', (e) => {
-        if (e.isComposing) return;
-        // Enter, Tab and Shift+Tab do here what they do while adding: save
-        // this idea and open the next one (same level, nested, one level out).
-        // Enter is the switch for editing: here it saves and stops, ring still
-        // on the idea. Ctrl+Enter saves and starts the next idea at this level.
-        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.stopPropagation(); mmFinishEdit(true); mmStartDraft(n.parentId || null, n.id); }
-        else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); mmFinishEdit(true); mmSelect(id, false); }
-        // Escape: the edit is thrown away and the idea reads as it did.
-        else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); mmFinishEdit(false); }
-        else if (e.key === 'Tab') {
-          // Save this one and carry on typing, as when adding. Tab: a new idea
-          // nested under it. Shift+Tab: a new idea at its parent's level, just
-          // after the parent; an idea with no parent, or whose parent is at
-          // the top, gets a new top-level idea.
-          e.preventDefault();
-          const par = n.parentId ? mindmapNodes.find(x => x.id === n.parentId) : null;
-          mmFinishEdit(true);
-          if (!e.shiftKey) mmStartDraft(n.id, null);
-          else if (par) mmStartDraft(par.parentId || null, par.id);
-          else mmStartDraft(null, n.id);
-        }
-      });
-      ta.addEventListener('blur', () => { setTimeout(() => { if (mmEdit && mmEdit.ta === ta && document.activeElement !== ta) mmFinishEdit(true); }, 0); });
-      // Clicks and drags inside the box are for the text, not the node.
-      ['mousedown', 'touchstart', 'click', 'dblclick', 'wheel'].forEach(k => ta.addEventListener(k, (e) => e.stopPropagation(), { passive: true }));
-      mmEdit = { id, el: nodeEl, ta };
-      ta.focus({ preventScroll: true });
-      try { ta.setSelectionRange(ta.value.length, ta.value.length); } catch { /* not a text field */ }
-    }
-    function mmFinishEdit(save) {
-      const e = mmEdit; if (!e) return;
-      mmEdit = null;
-      const text = e.ta.value.trim();
-      e.ta.remove();
-      const textEl = e.el.querySelector('.mm-text'); if (textEl) textEl.style.display = '';
-      e.el.classList.remove('mm-editing');
-      e.el.style.removeProperty('--mm-shift');
-      delete e.el._mmH;
-      const n = mindmapNodes.find(x => x.id === e.id);
-      if (!save || !n || !text || text === n.text) return;
-      n.text = text;
-      renderMindmap();
-      mindmapPost({ action: 'updateNode', id: n.id, text }).then(() => loadMindmap());
-    }
-
-    function mmDraftCommit(mode) {
-      const el = document.querySelector('#mm-scale > .mm-draft');
-      const ta = el && el.querySelector('.mm-draft-input');
-      if (!mmDraft || !ta) return;
-      const text = ta.value.trim();
-      const parentId = mmDraft.parentId, afterId = mmDraft.afterId;
-      const parentNode = parentId ? mindmapNodes.find(n => n.id === parentId) : null;
-      if (!text) {
-        // Nothing typed. Shift+Tab still steps out a level; anything else closes.
-        if (mode === 'up' && parentNode) { mmDraft = { parentId: parentNode.parentId || null, afterId: parentNode.id }; renderMindmap(); }
-        else mmEndDraft();
-        return;
-      }
-      const tmpId = 'tmp' + Date.now().toString(36) + (mmTmpSeq++);
-      const local = { id: tmpId, text, parentId: parentId || null, notes: [], pending: true, effectiveProject: parentNode ? (parentNode.effectiveProject || '') : '' };
-      // Order among siblings is order in the list.
-      const afterAt = afterId ? mindmapNodes.findIndex(n => n.id === afterId) : -1;
-      if (afterAt >= 0) mindmapNodes.splice(afterAt + 1, 0, local); else mindmapNodes.push(local);
-      ta.value = ''; ta.style.height = '';
-      mmAnchor = tmpId;
-      mmDraft = mode === 'nested' ? { parentId: tmpId, afterId: null }
-        : (mode === 'up' && parentNode) ? { parentId: parentNode.parentId || null, afterId: parentNode.id }
-        : { parentId: parentId || null, afterId: tmpId };
-      renderMindmap();
-
-      mmSaving++;
-      mmSaveChain = mmSaveChain.then(async () => {
-        const real = (id) => (id && mmRealId[id]) || id || null;
-        let d = null;
-        try { d = await mindmapPost({ action: 'addNode', text, parentId: real(parentId) || undefined }); } catch { d = null; }
-        const newId = d && d.ok && d.node && d.node.id;
-        if (!newId) {
-          // Not saved (mindmapPost has said why). Take it back off the map,
-          // with anything already hung under it.
-          const gone = new Set([tmpId]);
-          let grew = true;
-          while (grew) { grew = false; for (const n of mindmapNodes) if (n.parentId && gone.has(n.parentId) && !gone.has(n.id)) { gone.add(n.id); grew = true; } }
-          mindmapNodes = mindmapNodes.filter(n => !gone.has(n.id));
-          if (mmDraft && (gone.has(mmDraft.parentId) || gone.has(mmDraft.afterId))) mmDraft = null;
-          return;
-        }
-        // A new idea is added at the end of its level. If it belongs earlier
-        // (after a sibling that is not the last), move it there.
-        const sibs = mindmapNodes.filter(n => (n.parentId || null) === (parentId || null));
-        const at = sibs.indexOf(local);
-        if (at >= 0 && at < sibs.length - 1) { try { await mindmapPost({ action: 'moveNode', id: newId, parentId: real(parentId), index: at }); } catch { /* it stays at the end */ } }
-        // From here on it goes by its real id: in the list, on the page, and
-        // wherever the next idea refers to it.
-        mmRealId[tmpId] = newId;
-        local.id = newId; delete local.pending;
-        for (const n of mindmapNodes) if (n.parentId === tmpId) n.parentId = newId;
-        const nodeEl = document.querySelector('#mm-scale > .mm-node[data-node="' + tmpId + '"]');
-        if (nodeEl) nodeEl.dataset.node = newId;
-        document.querySelectorAll('#mm-scale > .mm-ghost[data-addparent="' + tmpId + '"]').forEach(g => { g.dataset.addparent = newId; g.dataset.node = '__add__' + newId; });
-        if (mmDraft) { if (mmDraft.parentId === tmpId) mmDraft.parentId = newId; if (mmDraft.afterId === tmpId) mmDraft.afterId = newId; }
-        if (mmSel === tmpId) mmSel = newId;
-        if (mmAnchor === tmpId) mmAnchor = newId;
-      }).then(() => {
-        mmSaving--;
-        renderMindmap();
-        // All sent: take the server's own copy (projects, links, order), quietly.
-        if (!mmSaving) { mmReloadWanted = false; loadMindmap(); }
-      });
-    }
-
-    // Apply current zoom: scale the content layer, size the scroll wrapper to match.
-    function applyMindmapZoom() {
-      const scale = $('#mm-scale'), inner = $('#mindmap-inner');
-      if (!scale || !inner) return;
-      scale.style.transform = 'scale(' + mindmapZoom + ')';
-      inner.style.width = (mindmapBaseW * mindmapZoom) + 'px';
-      inner.style.height = (mindmapBaseH * mindmapZoom) + 'px';
-    }
-
-    function setMindmapZoom(z, cx, cy) {
-      const canvas = $('#mindmap-canvas');
-      const prev = mindmapZoom;
-      mindmapZoom = Math.min(3, Math.max(0.15, z));
-      if (canvas && cx != null) {
-        // keep the point under the cursor stationary
-        const rect = canvas.getBoundingClientRect();
-        const ox = cx - rect.left + canvas.scrollLeft;
-        const oy = cy - rect.top + canvas.scrollTop;
-        const ratio = mindmapZoom / prev;
-        applyMindmapZoom();
-        canvas.scrollLeft = ox * ratio - (cx - rect.left);
-        canvas.scrollTop = oy * ratio - (cy - rect.top);
-      } else {
-        applyMindmapZoom();
-      }
-    }
-
-    let _mmZoomBound = null;
-    function attachMindmapZoom(canvas, inner) {
-      if (!canvas || canvas === _mmZoomBound) return;
-      _mmZoomBound = canvas;
-      canvas.addEventListener('wheel', (e) => {
-        if (!e.ctrlKey) return;          // Ctrl+scroll to zoom
-        e.preventDefault();
-        // A trackpad pinch arrives as a stream of small ctrl+wheel steps, a
-        // mouse wheel as a few big ones. A fixed 12% per event made the pinch
-        // race; scale by the distance instead, and cap any single step.
-        let dy = e.deltaY;
-        if (e.deltaMode === 1) dy *= 16; else if (e.deltaMode === 2) dy *= 120;
-        const step = Math.max(-0.2, Math.min(0.2, -dy * (Math.abs(dy) < 40 ? 0.006 : 0.0012)));
-        setMindmapZoom(mindmapZoom * Math.exp(step), e.clientX, e.clientY);
-      }, { passive: false });
-      // pinch zoom
-      let pinchStart = 0, pinchZoom0 = 1;
-      const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
-      canvas.addEventListener('touchstart', (e) => {
-        if (e.touches.length === 2) { pinchStart = dist(e.touches); pinchZoom0 = mindmapZoom; }
-      }, { passive: true });
-      canvas.addEventListener('touchmove', (e) => {
-        if (e.touches.length === 2 && pinchStart) {
-          e.preventDefault();
-          const mx = (e.touches[0].clientX + e.touches[1].clientX) / 2;
-          const my = (e.touches[0].clientY + e.touches[1].clientY) / 2;
-          setMindmapZoom(pinchZoom0 * (dist(e.touches) / pinchStart), mx, my);
-        }
-      }, { passive: false });
-      canvas.addEventListener('touchend', (e) => { if (e.touches.length < 2) pinchStart = 0; });
-    }
-
-    // ─── Mindmap search/filter (highlight matches, dim the rest) ───
-    function setMindmapSearch(q) {
-      const had = !!mindmapSearch;
-      mindmapSearch = q || '';
-      const has = !!mindmapSearch.trim();
-      if (has && !had) {
-        // expand everything so matches in collapsed subtrees become visible
-        mmSearchSavedCollapsed = { ...mindmapCollapsed };
-        for (const k of Object.keys(mindmapCollapsed)) delete mindmapCollapsed[k];
-        renderMindmap();
-      } else if (!has && had) {
-        if (mmSearchSavedCollapsed) { Object.assign(mindmapCollapsed, mmSearchSavedCollapsed); mmSearchSavedCollapsed = null; }
-        renderMindmap();
-      } else {
-        applyMindmapSearch();
-      }
-    }
-    function nodeMatches(n, q) {
-      if ((n.text || '').toLowerCase().includes(q)) return true;
-      if ((n.notes || []).join(' ').toLowerCase().includes(q)) return true;
-      const i = n.linkedTaskInfo;
-      if (i && ((i.title || '') + ' ' + (i.text || '') + ' ' + (i.taskTitle || '') + ' ' + (i.project || '')).toLowerCase().includes(q)) return true;
-      return false;
-    }
-    function applyMindmapSearch() {
-      const inner = $('#mm-scale'); if (!inner) return;
-      const q = mindmapSearch.trim().toLowerCase();
-      inner.querySelectorAll('.mm-node:not(.mm-ghost)').forEach(el => {
-        if (!q) { el.classList.remove('mm-dim', 'mm-hit'); return; }
-        const n = mindmapNodes.find(x => x.id === el.dataset.node);
-        const hit = n && nodeMatches(n, q);
-        el.classList.toggle('mm-hit', !!hit);
-        el.classList.toggle('mm-dim', !hit);
-      });
-      // hide the "add idea" ghosts while filtering, to keep results clean
-      inner.querySelectorAll('.mm-ghost').forEach(el => { el.style.display = q ? 'none' : ''; });
-    }
-
-    // ─── Link picker (browse / search / filter tasks & subtasks) ───
-    let linkPickNodeId = null;
-    let linkPickBoard = null;
-    function openLinkPicker(nodeId) {
-      linkPickNodeId = nodeId;
-      const node = mindmapNodes.find(n => n.id === nodeId);
-      const parent = node && node.parentId ? mindmapNodes.find(n => n.id === node.parentId) : null;
-      const locked = parent ? (parent.effectiveProject || '') : ''; // child strictly inherits parent's project
-      const sel = $('#lm-project');
-      let opts = (projects || []).map(p => '<option value="' + escHtml(p.alias) + '">' + escHtml(p.name || p.alias) + '</option>');
-      if (locked && !(projects || []).some(p => p.alias === locked)) opts.unshift('<option value="' + escHtml(locked) + '">' + escHtml(locked) + '</option>');
-      sel.innerHTML = opts.join('');
-      const note = $('#lm-locked');
-      if (locked) {
-        sel.value = locked; sel.disabled = true;
-        const nm = (projects.find(p => p.alias === locked) || {}).name || locked;
-        note.textContent = '🔒 Scoped to “' + nm + '” (inherited from parent) — can only link tasks in this project.';
-        note.style.display = '';
-      } else {
-        sel.disabled = false;
-        if (currentProject) sel.value = currentProject;
-        note.style.display = 'none';
-      }
-      $('#lm-search').value = '';
-      updateScopeBtn();
-      $('#link-modal').classList.add('visible');
-      loadLinkBoard();
-      setTimeout(() => $('#lm-search').focus(), 50);
-    }
-    function updateScopeBtn() {
-      const sel = $('#lm-project'), btn = $('#lm-scope-project');
-      if (!sel || !btn) return;
-      const nm = (projects.find(p => p.alias === sel.value) || {}).name || sel.value;
-      btn.textContent = '📁 Scope to “' + nm + '” (no task)';
-    }
-    async function loadLinkBoard() {
-      updateScopeBtn();
-      const proj = $('#lm-project').value;
-      $('#lm-list').innerHTML = '<div class="lm-empty">Loading…</div>';
-      try {
-        const res = await apiFetch('/api/kanban?project=' + encodeURIComponent(proj));
-        const d = await res.json();
-        linkPickBoard = (d.ok && d.board) ? d.board : { tasks: [] };
-      } catch { linkPickBoard = { tasks: [] }; }
-      renderLinkList();
-    }
-    function renderLinkList() {
-      const proj = $('#lm-project').value;
-      const q = $('#lm-search').value.trim().toLowerCase();
-      const tasks = (linkPickBoard && linkPickBoard.tasks) || [];
-      let h = '';
-      for (const t of tasks) {
-        const tMatch = !q || (t.title || '').toLowerCase().includes(q);
-        const todos = (t.todos || []).filter(td => !td.deleted);
-        const matchTodos = todos.filter(td => !q || (td.text || '').toLowerCase().includes(q));
-        if (!tMatch && matchTodos.length === 0) continue;
-        h += '<div class="lm-item" data-project="' + escHtml(proj) + '" data-task="' + t.id + '">' + escHtml(t.title) + ' <span class="st">[' + (t.status || '').replace('_', ' ') + ']</span></div>';
-        for (const td of (q ? matchTodos : todos)) {
-          h += '<div class="lm-item todo" data-project="' + escHtml(proj) + '" data-task="' + t.id + '" data-todo="' + td.id + '">' + (td.done ? '☑' : '☐') + ' ' + escHtml(td.text) + '</div>';
-        }
-      }
-      $('#lm-list').innerHTML = h || '<div class="lm-empty">No matching tasks or subtasks.</div>';
-    }
-
-    // A node is centred on its anchor, so when it opens up (under the pointer,
-    // or to be edited) it grows up as much as down. Near the top of the map
-    // the upper half would leave the canvas, where it cannot be scrolled to:
-    // push it down by however much would be cut off.
-    function mmKeepOnCanvas(el) {
-      if (!el || !el.isConnected) return;
-      const over = 4 - ((parseFloat(el.style.top) || 0) - el.offsetHeight / 2);
-      if (over > 0) el.style.setProperty('--mm-shift', Math.round(over) + 'px'); else el.style.removeProperty('--mm-shift');
-      if (el.dataset.node === mmSel) mmPlaceCursor();
-    }
-    // ─── The shortcut sheet ───
-    // Every way of working the map, in one place, each with a small picture of
-    // what it does that opens under it. Built when first asked for.
-    //
-    // A picture is a little tree: boxes in columns (depth) and rows, the lines
-    // between them, and one box drawn as "the new one" or "the one you hold".
-    function mmDiagram(boxes, links, note) {
-      const CW = 92, RH = 30, BW = 74, BH = 20, PAD = 6;
-      const cols = Math.max.apply(null, boxes.map(b => b[0])) + 1, rows = Math.max.apply(null, boxes.map(b => b[1])) + 1;
-      const W = PAD * 2 + (cols - 1) * CW + BW, H = PAD * 2 + (rows - 1) * RH + BH;
-      const bx = (b) => PAD + b[0] * CW, by = (b) => PAD + b[1] * RH;
-      let g = '';
-      for (const l of links) {
-        const a = boxes[l[0]], b = boxes[l[1]];
-        const x1 = bx(a) + BW, y1 = by(a) + BH / 2, x2 = bx(b), y2 = by(b) + BH / 2, m = (x1 + x2) / 2;
-        g += '<path d="M' + x1 + ',' + y1 + ' C' + m + ',' + y1 + ' ' + m + ',' + y2 + ' ' + x2 + ',' + y2 + '" fill="none" stroke="var(--border)" stroke-width="1.5"' + (l[2] ? ' stroke-dasharray="3 3"' : '') + '/>';
-      }
-      for (const b of boxes) {
-        const kind = b[3] || '';
-        const stroke = kind ? 'var(--accent)' : 'var(--border)';
-        g += '<rect x="' + bx(b) + '" y="' + by(b) + '" width="' + BW + '" height="' + BH + '" rx="7" fill="' + (kind === 'new' ? 'var(--accent-dim)' : 'var(--bg-card)') + '" stroke="' + stroke + '" stroke-width="' + (kind ? 1.6 : 1) + '"' + (kind === 'held' ? ' stroke-dasharray="4 3"' : '') + '/>'
-          + '<text x="' + (bx(b) + BW / 2) + '" y="' + (by(b) + BH / 2 + 3.5) + '" text-anchor="middle" font-size="9.5" font-weight="600" fill="' + (kind ? 'var(--accent-hover)' : 'var(--text-secondary)') + '">' + escHtml(b[2]) + '</text>';
-      }
-      return '<div class="mmh-dia"><svg viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" role="img" aria-label="' + escHtml(note) + '">' + g + '</svg><div class="mmh-note">' + escHtml(note) + '</div></div>';
-    }
-    function mmHelpHtml() {
-      // One combination stays on one line.
-      const key = (k) => '<span class="mmh-combo">' + k.split('+').map(x => '<kbd>' + escHtml(x.trim()) + '</kbd>').join('<span class="mmh-plus">+</span>') + '</span>';
-      // [keys, what it does, picture or '']
-      const row = (keys, text, dia) => dia
-        ? '<details class="mmh-row"><summary><span class="mmh-keys">' + keys + '</span><span class="mmh-text">' + escHtml(text) + '</span><span class="mmh-more">' + ic('chevron-right') + '</span></summary>' + dia + '</details>'
-        : '<div class="mmh-row plain"><div class="mmh-sum"><span class="mmh-keys">' + keys + '</span><span class="mmh-text">' + escHtml(text) + '</span></div></div>';
-      const word = (w) => '<span class="mmh-word">' + escHtml(w) + '</span>';
-      const T = [[0, 1, 'Trip'], [1, 0, 'Flights'], [1, 1, 'Hotel']];
-      let h = '';
-      h += '<h4>Adding ideas</h4>';
-      h += row(word('+ Add idea'), 'Start a new top-level idea, typed in place. A dashed "add idea" box starts one under that idea.', '');
-      h += row(key('Enter'), 'Save it and stop adding. The ring stays on it.', '');
-      h += row(key('Ctrl+Enter'), 'Save it and start the next idea at the same level.',
-        mmDiagram(T.concat([[1, 2, 'next idea', 'new']]), [[0, 1], [0, 2], [0, 3, 1]], 'You typed "Hotel" and pressed Ctrl+Enter: the next box opens below it, under the same parent.'));
-      h += row(key('Tab'), 'Save it and start an idea nested under it.',
-        mmDiagram(T.concat([[2, 1, 'nested idea', 'new']]), [[0, 1], [0, 2], [2, 3, 1]], 'You typed "Hotel" and pressed Tab: the next box opens one level in, under "Hotel".'));
-      h += row(key('Shift+Tab'), 'Save it and start an idea one level out, beside its parent. From the top level, a new top-level idea.',
-        mmDiagram([[0, 0, 'Trip'], [1, 0, 'Hotel'], [2, 0, 'Near beach'], [1, 1, 'next idea', 'new']], [[0, 1], [1, 2], [0, 3, 1]], 'You typed "Near beach" and pressed Shift+Tab: the next box steps back out, beside "Hotel".'));
-      h += row(key('Shift+Enter'), 'A new line inside the idea.', '');
-      h += row(key('Esc'), 'Close the box without saving what is in it. Clicking elsewhere does the same.', '');
-      h += '<h4>Editing</h4>';
-      h += row(word('Click'), 'Edit the idea where it is. It opens to about seven lines, then scrolls.', '');
-      h += row(key('Enter'), 'Save the edit and stop. Clicking elsewhere saves it too.', '');
-      h += row(key('Ctrl+Enter'), 'Save the edit and start the next idea at the same level, as when adding.', '');
-      h += row(key('Esc'), 'Throw the edit away; the idea reads as it did.', '');
-      h += row(key('Tab') + '<span class="mmh-or">or</span>' + key('Shift+Tab'), 'Save the edit and carry on adding: nested under it, or one level out.', '');
-      h += row(word('Double-click'), 'Open the details: notes, a link to a task, media, delete.', '');
-      h += '<h4>Moving about</h4>';
-      h += row(key('Ctrl+Shift+Up / Down'), 'The idea above or below on the same level, carrying on into the next parent when one runs out.',
-        mmDiagram([[0, 0, 'Trip'], [1, 0, 'Hotel', 'held'], [0, 1, 'Work'], [1, 1, 'Budget', 'new']], [[0, 1], [2, 3]], 'From "Hotel", Ctrl+Shift+Down goes to "Budget": the next idea on that level, though it belongs to "Work".'));
-      h += row(key('Ctrl+Shift+Left'), 'Its parent.', '');
-      h += row(key('Ctrl+Shift+Right'), 'The middle idea under it (the earlier of the two middles when there is an even number).',
-        mmDiagram([[0, 1, 'Trip', 'held'], [1, 0, 'Flights'], [1, 1, 'Hotel', 'new'], [1, 2, 'Visa']], [[0, 1], [0, 2], [0, 3]], 'From "Trip", Ctrl+Shift+Right lands on "Hotel", the middle of its three.'));
-      h += row(key('Enter'), 'With the ring on an idea: switch editing on. Enter again saves and switches it off. While editing, Ctrl+Shift and an arrow saves and takes the editing with you.', '');
-      h += row(key('Ctrl+Enter') + '<span class="mmh-or">,</span>' + key('Tab') + '<span class="mmh-or">,</span>' + key('Shift+Tab'), 'With the ring on an idea and nothing being typed, these start a new idea just as they do while typing: at its level, nested under it, or one level out.', '');
-      h += row(key('Esc'), 'Let go of the ring. A click anywhere that is not an idea does the same.', '');
-      h += row(key('Delete'), 'With the ring on an idea: the ring turns amber and says what would go. Press Delete again while it is amber to delete the idea and everything under it. Any other key, a click, or a few seconds cancels.',
-        mmDiagram([[0, 0, 'Trip'], [1, 0, 'Hotel', 'held'], [2, 0, 'Near beach'], [1, 1, 'Visa']], [[0, 1], [1, 2], [0, 3]], 'With the ring on "Hotel", Delete twice removes "Hotel" and "Near beach". "Visa" stays.'));
-      h += '<h4>Moving ideas</h4>';
-      h += row(word('Drag onto an idea'), 'It becomes a child of that idea.',
-        mmDiagram([[0, 0, 'Trip'], [1, 0, 'Hotel'], [0, 1, 'Visa', 'held'], [1, 1, 'Visa', 'new']], [[0, 1], [0, 3, 1]], 'Drop "Visa" on the middle of "Trip": it moves under "Trip".'));
-      h += row(word('Drag to the edge of an idea'), 'Dropped on the top or bottom edge of an idea, it goes just before or after it.',
-        mmDiagram([[0, 1, 'Trip'], [1, 0, 'Visa', 'new'], [1, 1, 'Flights'], [1, 2, 'Hotel']], [[0, 1, 1], [0, 2], [0, 3]], 'Drop "Visa" on the top edge of "Flights": it becomes the one before it.'));
-      h += row(word('Drag onto a chat or terminal'), 'Puts a reference to the idea in the message.', '');
-      h += '<h4>Looking around</h4>';
-      h += row(key('Ctrl+Scroll') + '<span class="mmh-or">or</span>' + word('pinch'), 'Zoom, around the pointer.', '');
-      h += row('<span class="mmh-combo"><kbd>Ctrl</kbd><span class="mmh-plus">+</span><kbd>+</kbd></span><span class="mmh-or">or</span><span class="mmh-combo"><kbd>Ctrl</kbd><span class="mmh-plus">+</span><kbd>\u2212</kbd></span>', 'Zoom in or out, about the middle of the map.', '');
-      h += row('<span class="mmh-combo"><kbd>+</kbd></span><span class="mmh-or">or</span><span class="mmh-combo"><kbd>\u2212</kbd></span>', 'With the ring on an idea: + unfolds what is under it, \u2212 folds it away.', '');
-      h += row(word('\u2212 / +'), 'The small button on an idea folds or unfolds what is under it.',
-        mmDiagram([[0, 0, 'Trip  +', 'held'], [1, 0, 'Flights'], [1, 1, 'Hotel']], [[0, 1, 1], [0, 2, 1]], 'Folded, "Trip" keeps its ideas but hides them until you unfold it.'));
-      h += row(word('Hover'), 'Shows the whole of a long idea.', '');
-      h += row(word('Filter ideas'), 'Lights up the ideas that match and dims the rest.', '');
-      return h;
-    }
-    function openMmHelp() {
-      let m = document.getElementById('mm-help-modal');
-      if (!m) {
-        m = document.createElement('div');
-        m.className = 'input-modal'; m.id = 'mm-help-modal';
-        m.innerHTML = '<div class="im-box mmh-box" role="dialog" aria-label="Mindmap shortcuts">'
-          + '<div class="mmh-head"><h3>Mindmap shortcuts</h3><button class="mmh-all" type="button">Show all pictures</button><button class="mmh-x" type="button" title="Close" aria-label="Close">' + ic('x') + '</button></div>'
-          + '<div class="mmh-body">' + mmHelpHtml() + '</div></div>';
-        document.body.appendChild(m);
-        const close = () => m.classList.remove('visible');
-        m.addEventListener('click', (e) => { if (e.target === m) close(); });
-        m.querySelector('.mmh-x').addEventListener('click', close);
-        const all = m.querySelector('.mmh-all');
-        all.addEventListener('click', () => {
-          const rows = [...m.querySelectorAll('details.mmh-row')], open = rows.some(r => !r.open);
-          rows.forEach(r => { r.open = open; });
-          all.textContent = open ? 'Hide all pictures' : 'Show all pictures';
-        });
-        document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && m.classList.contains('visible')) { e.stopPropagation(); close(); } }, true);
-      }
-      m.classList.add('visible');
-    }
-
-    const mmClick = { id: '', at: 0, timer: 0 };
-    function setupMindmapHandlers() {
-      const panel = $('#mindmap-panel');
-      panel.addEventListener('click', async (e) => {
-        // project filter chips
-        const projBtn = e.target.closest('[data-mmproj]');
-        if (projBtn) {
-          const k = projBtn.dataset.mmproj;
-          if (mindmapHiddenProjects.has(k)) mindmapHiddenProjects.delete(k); else mindmapHiddenProjects.add(k);
-          renderMindmap();
-          return;
-        }
-        if (e.target.closest('[data-mmproj-all]')) { mindmapHiddenProjects.clear(); renderMindmap(); return; }
-        // dashed "add idea" ghost → add a child to its parent
-        if (e.target.closest('.mm-draft')) return;
-        const ghost = e.target.closest('.mm-ghost');
-        if (ghost) { mmStartDraft(ghost.dataset.addparent, null); return; }
-        const btn = e.target.closest('[data-mact]');
-        if (btn) {
-          const act = btn.dataset.mact;
-          const id = btn.dataset.node;
-          if (act === 'help') { openMmHelp(); return; }
-          if (act === 'media') {
-            openMediaModal('Media \\u00b7 Mindmap', { scope: 'project', kind: 'mindmap' });
-          } else if (act === 'add-root') {
-            mmStartDraft(null, null);
-          } else if (act === 'toggle') {
-            mindmapCollapsed[id] = !mindmapCollapsed[id];
-            renderMindmap();
-          }
-          return;
-        }
-        // A node: one click edits its text in place, two open its details.
-        // The edit waits a moment for a second click, so a double click does
-        // not flash the text box open first. Counted here rather than left to
-        // the browser's dblclick, which a phone does not always send. (The
-        // click that ends a drag-reorder is ignored.)
-        const nodeEl = e.target.closest('.mm-node');
-        if (!nodeEl || Date.now() - lastMmDrag <= 300 || nodeEl.classList.contains('mm-editing')) return;
-        const nid = nodeEl.dataset.node, now = Date.now();
-        clearTimeout(mmClick.timer);
-        if (mmClick.id === nid && now - mmClick.at < 350) {
-          mmClick.id = '';
-          if (mmEdit) mmFinishEdit(true);
-          openMmDetail(nid);
-          return;
-        }
-        mmClick.id = nid; mmClick.at = now;
-        mmClick.timer = setTimeout(() => { mmClick.id = ''; if (nodeEl.isConnected) mmStartEdit(nodeEl); }, 240);
-      });
-      // Hovering opens a node up (see the stylesheet); keep it on the canvas.
-      panel.addEventListener('mouseover', (e) => {
-        const n = e.target.closest && e.target.closest('.mm-node:not(.mm-ghost):not(.mm-draft)');
-        if (!n || (e.relatedTarget && n.contains(e.relatedTarget))) return;
-        requestAnimationFrame(() => mmKeepOnCanvas(n));
-      });
-      panel.addEventListener('mouseout', (e) => {
-        const n = e.target.closest && e.target.closest('.mm-node:not(.mm-ghost):not(.mm-draft)');
-        if (!n || (e.relatedTarget && n.contains(e.relatedTarget)) || n.classList.contains('mm-editing')) return;
-        n.style.removeProperty('--mm-shift');
-        if (n.dataset.node === mmSel) requestAnimationFrame(mmPlaceCursor);
-      });
-      setupMmDetailModal();
-      setupMediaHandlers();
-    }
-
-    // Action helpers shared by the detail modal.
-    async function mmAddChild(id) {
-      // Typed in place, under the idea, like every other new idea.
-      closeMmDetail();
-      mmStartDraft(id, null);
-    }
-    async function mmToggleLink(id) {
-      const node = mindmapNodes.find(n => n.id === id);
-      // "Unlink" clears both a task link and a project-only scope.
-      if (node && (node.linkedTask || node.project)) { await mindmapPost({ action: 'unlinkNode', id }); loadMindmap(); }
-      else openLinkPicker(id);
-    }
-    async function mmDelete(id) {
-      if (!confirm('Delete this idea and all its sub-ideas?')) return;
-      await mindmapPost({ action: 'deleteNode', id }); loadMindmap();
-    }
-
-    // ─── Mindmap node detail modal ───
-    function mmLinkHtml(n) {
-      const info = n.linkedTaskInfo;
-      if (!n.linkedTask) {
-        if (n.project) {
-          const nm = (projects.find(p => p.alias === n.project) || {}).name || n.project;
-          return '📁 Scoped to project “' + escHtml(nm) + '” <span class="st">(no task linked)</span>';
-        }
-        return '';
-      }
-      if (info && !info.missing) {
-        if (info.kind === 'todo') return '🔗 Subtask ' + (info.done ? '☑' : '☐') + ' ' + escHtml(info.text || '') + ' <span class="st">· in ' + escHtml(info.taskTitle || '') + '</span>';
-        return '🔗 Kanban: ' + escHtml(info.project || '') + ' · ' + escHtml(info.title || '') + ' <span class="st">[' + escHtml((info.status || '').replace('_', ' ')) + (info.deleted ? ', deleted' : '') + ']</span>';
-      }
-      return '🔗 Linked item no longer exists';
-    }
-    function openMmDetail(id) {
-      const n = mindmapNodes.find(x => x.id === id);
-      if (!n) return;
-      mmDetailId = id;
-      $('#mmd-title').textContent = n.text || 'Idea';
-      const linkEl = $('#mmd-link');
-      linkEl.innerHTML = mmLinkHtml(n);
-      linkEl.className = 'mmd-link' + (n.linkedTask && (!n.linkedTaskInfo || n.linkedTaskInfo.missing) ? ' missing' : '');
-      $('#mmd-notes').innerHTML = (n.notes || []).map(t => '<li>' + escHtml(t) + '</li>').join('');
-      $('#mmd-link-btn').textContent = (n.linkedTask || n.project) ? 'Unlink' : 'Link / scope';
-      mmDetailSetEditing(false);
-      loadMmDetailMedia(id);
-      $('#mm-detail-modal').classList.add('visible');
-    }
-    // Thumbnail strip of media attached to a node, shown in its detail modal.
-    async function loadMmDetailMedia(nodeId) {
-      const host = $('#mmd-media'); if (!host) return;
-      host.innerHTML = '';
-      const items = await fetchMedia({ scope: 'project', linkFilter: { type: 'node', nodeId } });
-      host.innerHTML = items.slice(0, 10).map(mediaMiniThumb).join('')
-        + '<button class="card-media-add" data-kmedia-node="' + nodeId + '" title="Attach / view media">' + ic('paperclip') + '</button>';
-    }
-    function closeMmDetail() { $('#mm-detail-modal').classList.remove('visible'); mmDetailId = null; }
-    function addMmNoteRow(value) {
-      const row = document.createElement('div');
-      row.className = 'mmd-note-row';
-      const ta = document.createElement('textarea');
-      ta.value = value || ''; ta.placeholder = 'Note…';
-      const autosize = () => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; };
-      ta.addEventListener('input', autosize);
-      const del = document.createElement('button');
-      del.type = 'button'; del.className = 'mmd-note-del'; del.textContent = '✕'; del.title = 'Remove note';
-      del.addEventListener('click', () => row.remove());
-      row.appendChild(ta); row.appendChild(del);
-      $('#mmd-notes-edit').appendChild(row);
-      setTimeout(autosize, 0);
-      return ta;
-    }
-    function mmDetailSetEditing(on) {
-      $('#mmd-view').style.display = on ? 'none' : '';
-      $('#mmd-edit').style.display = on ? '' : 'none';
-      $('#mmd-edit-btn').style.display = on ? 'none' : '';
-      $('#mmd-save-btn').style.display = on ? '' : 'none';
-      if (on) {
-        const n = mindmapNodes.find(x => x.id === mmDetailId);
-        $('#mmd-text-input').value = n ? (n.text || '') : '';
-        $('#mmd-notes-edit').innerHTML = '';
-        ((n && n.notes) || []).forEach(t => addMmNoteRow(t));
-        setTimeout(() => $('#mmd-text-input').focus(), 30);
-      }
-    }
-    let _mmDetailBound = false;
-    function setupMmDetailModal() {
-      if (_mmDetailBound) return; _mmDetailBound = true;
-      $('#mmd-close-btn').addEventListener('click', closeMmDetail);
-      $('#mm-detail-modal').addEventListener('click', (e) => { if (e.target.id === 'mm-detail-modal') closeMmDetail(); });
-      $('#mmd-edit-btn').addEventListener('click', () => mmDetailSetEditing(true));
-      $('#mmd-add-note').addEventListener('click', () => addMmNoteRow('').focus());
-      $('#mmd-save-btn').addEventListener('click', async () => {
-        const id = mmDetailId; if (!id) return;
-        const text = $('#mmd-text-input').value.trim();
-        if (!text) { toast('Idea text is required', 'error'); return; }
-        const notes = [...$('#mmd-notes-edit').querySelectorAll('textarea')].map(t => t.value.trim()).filter(Boolean);
-        await mindmapPost({ action: 'updateNode', id, text, notes });
-        closeMmDetail(); loadMindmap();
-      });
-      $('#mmd-addchild-btn').addEventListener('click', () => { const id = mmDetailId; closeMmDetail(); mmAddChild(id); });
-      $('#mmd-link-btn').addEventListener('click', () => { const id = mmDetailId; closeMmDetail(); mmToggleLink(id); });
-      $('#mmd-media-btn').addEventListener('click', () => { const id = mmDetailId; if (id) openNodeMediaModal(id); });
-      $('#mmd-del-btn').addEventListener('click', () => { const id = mmDetailId; closeMmDetail(); mmDelete(id); });
+      switchTab('kanban');
+      await loadKanban();
+      setTimeout(() => flashKanbanTarget({ type: 'task', taskId }), 250);
     }
 
     // ─── Media library ───
-    // One reusable browser renders into a host element driven by a state object
-    // ({ scope:'project'|'all', kind:'all'|'kanban'|'mindmap'|'unlinked' }). Used
-    // by the Media tab/panel (#media-panel) and the Media modal (kanban/mindmap).
-    const mediaTabState = { scope: 'project', kind: 'all' };
+    // The tab (#media-panel, also the workbench's Media pane), the media viewer, one card's or idea's media in a dialog
+    // and an idea's strip are app/vendor/crundi-media.js (window.CrundiMedia, src/design-system/media.css). These are the
+    // page's names for them, which Kanban, Mindmap, the Inbox and the chats call: fetchMedia, openMediaModal,
+    // openNodeMediaModal, openMediaLightbox, mediaDownload, mediaRawUrl,
+    // refreshAllMediaViews, loadMedia, mediaJump.
     const _mediaCache = new Map(); // id -> last-seen enriched item (for click handlers)
     function findLoadedMedia(id) { return _mediaCache.get(id) || null; }
     const MEDIA_KIND_ICON = { image: 'image', pdf: 'file-text', video: 'film', audio: 'music', other: 'file' };
-    function mtrunc(s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n - 1) + '\\u2026' : s; }
+    // The page's addresses (with its token), download and jump, for a strip or a viewer opened without them.
+    if (window.CrundiMedia) CrundiMedia.setup({ rawUrl: (id, dl) => mediaRawUrl(id, dl), download: (it) => mediaDownload(it.id), jump: (it) => mediaJump(it) });
 
     function mediaRawUrl(id, download) {
       return '/api/media/raw/' + encodeURIComponent(id) + '?token=' + encodeURIComponent(token || '') + (download ? '&download=1' : '');
@@ -20574,210 +11595,98 @@ ${FILES_CSS}
       try {
         const res = await apiFetch(mediaListUrl(state));
         const d = await res.json();
-        return d.ok ? d.items : [];
+        if (!d.ok) return [];
+        for (const it of d.items) _mediaCache.set(it.id, it);
+        return d.items;
       } catch { return []; }
     }
-
-    function mediaThumbHtml(it) {
-      if (it.kind === 'image') return '<img loading="lazy" src="' + mediaRawUrl(it.id) + '" alt="">';
-      const glyph = MEDIA_KIND_ICON[it.kind] || 'file';
-      const ext = (it.ext || '').replace('.', '') || it.kind;
-      return '<div class="media-glyph">' + ic(glyph) + '<span class="ext">' + escHtml(ext) + '</span></div>';
+    // What crundi-media.js needs from the page, for the tab and for the dialog.
+    function mediaOpts(extra) {
+      return Object.assign({
+        apiFetch: (u, i) => apiFetch(u, i),
+        project: () => currentProject || '',
+        projects: () => projects,
+        rawUrl: mediaRawUrl,
+        toast: (t, k) => toast(t, k || 'success'),
+        jump: (it) => mediaJump(it),
+        download: (it) => mediaDownload(it.id),
+        // A tile dragged onto a terminal or a chat puts in its path, as a Files row does.
+        drawn: (root) => wireDragRefs(root),
+        seen: (items) => { for (const it of items) _mediaCache.set(it.id, it); },
+        // An upload or a delete changes the board's thumbnails.
+        changed: () => { if (kanbanVisible()) loadKanban(); },
+      }, extra || {});
     }
-    function mediaLinkSubHtml(it) {
-      if (!it.link) return '<span>Unlinked</span>';
-      const word = it.link.type === 'node' ? 'Idea' : it.link.type === 'todo' ? 'Subtask' : 'Task';
-      if (it.linkStatus === 'deleted') return '<span class="media-link-tag deleted">' + ic('external-link') + word + ' (deleted)</span>';
-      return '<span class="media-link-tag" data-media-jump="' + it.id + '" title="Jump to ' + word.toLowerCase() + '">' + ic('external-link') + escHtml(mtrunc(it.linkLabel || word, 22)) + '</span>';
-    }
-    function mediaCardHtml(it) {
-      const previewable = it.kind !== 'other';
-      // Whole card is draggable onto a terminal / input (inserts the file path),
-      // just like the Files panel.
-      const drag = it.path ? ' data-drag-ref="' + escHtml(it.path) + '" data-drag-kind="media" title="Drag onto a terminal to insert this path"' : '';
-      let h = '<div class="media-card" data-media="' + it.id + '"' + drag + '>';
-      h += '<div class="media-thumb" data-media-open="' + it.id + '">'
-        + '<span class="media-kindbadge">' + ic(MEDIA_KIND_ICON[it.kind] || 'file') + '</span>'
-        + mediaThumbHtml(it) + '</div>';
-      h += '<div class="media-info"><div class="media-name" title="' + escHtml(it.originalName) + '">' + escHtml(it.originalName) + '</div>'
-        + '<div class="media-sub">' + (it.projectName ? '<span>' + escHtml(mtrunc(it.projectName, 16)) + '</span>' : '') + mediaLinkSubHtml(it) + '</div></div>';
-      h += '<div class="media-actions">';
-      if (previewable) h += '<button data-media-open="' + it.id + '" title="Preview">' + ic('image') + 'View</button>';
-      else h += '<button data-media-dl="' + it.id + '" title="Download">' + ic('download') + 'Get</button>';
-      if (it.path) h += '<button data-media-copy="' + it.id + '" title="Copy file path">' + ic('copy') + '</button>';
-      if (it.link) h += '<button data-media-jump="' + it.id + '" title="Jump to source"' + (it.linkStatus === 'deleted' ? ' disabled' : '') + '>' + ic('external-link') + '</button>';
-      h += '<button class="danger" data-media-del="' + it.id + '" title="Delete">' + ic('trash') + '</button>';
-      h += '</div></div>';
-      return h;
-    }
-    // Filter loaded items by the search query (name, link label, project, type).
-    function mediaFilter(items, q) {
-      q = (q || '').trim().toLowerCase();
-      if (!q) return items;
-      return items.filter(it => (
-        (it.originalName || '').toLowerCase().includes(q)
-        || (it.linkLabel || '').toLowerCase().includes(q)
-        || (it.projectName || '').toLowerCase().includes(q)
-        || (it.ext || '').toLowerCase().includes(q)
-        || (it.kind || '').toLowerCase().includes(q)
-      ));
-    }
-    // Re-render just the grid for the current search query (keeps the search box
-    // focused while typing — no refetch).
-    function mediaApplyFilter(host) {
-      const body = host.querySelector('.media-body'); if (!body) return;
-      const items = host._mediaItems || [];
-      const filtered = mediaFilter(items, host._mediaState.q);
-      if (!items.length) body.innerHTML = '<div class="media-empty">No media here yet. Upload files, or attach them to a Kanban task/subtask or a Mindmap idea.</div>';
-      else if (!filtered.length) body.innerHTML = '<div class="media-empty">No media matches “' + escHtml(host._mediaState.q) + '”.</div>';
-      else body.innerHTML = '<div class="media-grid">' + filtered.map(mediaCardHtml).join('') + '</div>';
-      wireDragRefs(host);
-    }
-    function renderMediaBrowser(host, state, items) {
-      let h = '<div class="media-toolbar">';
-      h += '<button class="media-upload-btn" data-media-upload="1">' + ic('upload') + 'Upload</button>';
-      h += '<input type="text" class="media-search" placeholder="Search media…" autocomplete="off" value="' + escHtml(state.q || '') + '">';
-      if (state.linkFilter) {
-        // Target-specific view (one task / subtask / idea): no filter chips.
-        h += '<span class="spacer"></span><span style="font-size:0.74rem;color:var(--text-muted)">Attached here</span>';
-      } else {
-        const chip = (k, label, icon) => '<button class="media-chip' + (state.kind === k ? ' on' : '') + '" data-media-kind="' + k + '">' + (icon ? ic(icon) : '') + label + '</button>';
-        h += chip('all', 'All') + chip('kanban', 'Kanban', 'kanban') + chip('mindmap', 'Mindmap', 'mindmap') + chip('unlinked', 'Unlinked');
-        h += '<div class="spacer"></div>';
-        if (currentProject) h += '<button class="media-chip' + (state.scope === 'project' ? ' on' : '') + '" data-media-scope="project">This project</button>';
-        h += '<button class="media-chip' + (state.scope === 'all' ? ' on' : '') + '" data-media-scope="all">All projects</button>';
-      }
-      h += '</div><div class="media-body"></div>';
-      host.innerHTML = h;
-      host._mediaState = state;
-      host._mediaItems = items;
-      for (const it of items) _mediaCache.set(it.id, it);
-      if (!state.linkFilter && state.scope === 'project' && !currentProject) {
-        host.querySelector('.media-body').innerHTML = '<div class="media-empty">Select a project, or switch to <b>All projects</b>.</div>';
-      } else {
-        mediaApplyFilter(host);
-      }
-      const search = host.querySelector('.media-search');
-      if (search) search.addEventListener('input', () => { host._mediaState.q = search.value; mediaApplyFilter(host); });
-    }
-    // Mount/refresh a media browser into a host element; remembers how to reload.
-    async function mountMediaBrowser(host, state) {
-      const reload = async () => {
-        const items = (state.scope === 'project' && !currentProject) ? [] : await fetchMedia(state);
-        renderMediaBrowser(host, state, items);
-        host._mediaReload = reload;
-      };
-      host._mediaReload = reload;
-      await reload();
-      return reload;
-    }
-    // The Media tab / workbench panel (single #media-panel node, moved like the
-    // other workbench panels).
+    // The Media tab and the workbench's Media pane: one #media-panel node, moved like the other panels, mounted once;
+    // loadMedia() asks the server again (the tab opening, the "media" event) and the module writes only what changed.
+    let mediaTab = null, mediaModal = null;
     function loadMedia() {
-      const host = $('#media-panel'); if (!host) return;
-      // With no project open, "this project" can only ever be empty — start on
-      // All projects rather than showing an empty shelf and a nudge to pick a
-      // scope the user cannot satisfy yet.
-      if (!currentProject && mediaTabState.scope === 'project') mediaTabState.scope = 'all';
-      mountMediaBrowser(host, mediaTabState);
+      const host = $('#media-panel'); if (!host || !window.CrundiMedia) return;
+      if (!mediaTab || !host.contains(mediaTab.root)) {
+        host.textContent = '';
+        // With no project open, "this project" can only ever be empty: it starts on All.
+        mediaTab = CrundiMedia.mount(host, mediaOpts({ state: { scope: currentProject ? 'project' : 'all' } }));
+        return;
+      }
+      mediaTab.load();
     }
-    // Refresh every mounted media browser (tab/panel + open modal) after a change.
     // The board is on screen on its own tab, or embedded in a workbench pane.
     function kanbanVisible() {
       if (currentTab === 'kanban') return true;
       const kp = document.getElementById('kanban-panel');
       return !!(kp && kp.classList.contains('wb-embedded') && currentTab === 'workbench');
     }
+    // After a change: the tab or pane, the open dialog, and the Mindmap's own (its details column's strip).
     function refreshAllMediaViews() {
-      document.querySelectorAll('.media-panel, .media-modal-body').forEach(h => { if (h._mediaReload) h._mediaReload(); });
-      // Refresh the mindmap node-detail thumbnail strip if it's open.
-      if (mmDetailId && $('#mm-detail-modal').classList.contains('visible')) loadMmDetailMedia(mmDetailId);
+      if (mediaTab && document.contains(mediaTab.root)) mediaTab.load();
+      if (mediaModal) mediaModal.load();
+      if (typeof mmMediaChanged === 'function') mmMediaChanged();
     }
 
-    // ── Upload ──
-    let mediaUploadCtx = null; // { project?, link?, reload? }
-    function mediaTriggerUpload(ctx) {
-      mediaUploadCtx = ctx || {};
-      const inp = $('#media-file-input'); if (!inp) return;
-      inp.value = ''; inp.click();
-    }
-    function fileToBase64(file) {
-      return new Promise((resolve, reject) => {
-        const r = new FileReader();
-        r.onload = () => resolve(String(r.result).split(',')[1] || '');
-        r.onerror = reject;
-        r.readAsDataURL(file);
-      });
-    }
-    async function mediaUploadFiles(files) {
-      const ctx = mediaUploadCtx || {};
-      let ok = 0;
-      for (const f of files) {
-        try {
-          const data = await fileToBase64(f);
-          const body = { name: f.name, data };
-          if (ctx.link) body.link = ctx.link;
-          // Scope: explicit ctx.project wins; else current project (so it shows
-          // under the project) unless this is a link (server derives it then).
-          if (ctx.project) body.project = ctx.project;
-          else if (!ctx.link && currentProject) body.project = currentProject;
-          const res = await apiFetch('/api/media/upload', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-          const d = await res.json();
-          if (d.ok) ok++; else toast(d.error || 'Upload failed', 'error');
-        } catch (err) { toast('Upload error: ' + err.message, 'error'); }
-      }
-      if (ok) toast('Uploaded ' + ok + ' file' + (ok === 1 ? '' : 's'), 'success');
+    // ── Upload: ctx { project, link, reload }, onto a card or an idea, or into the open project ──
+    async function mediaUploadFiles(files, ctx) {
+      ctx = ctx || {};
+      // Scope: an explicit ctx.project wins; else the open project (so it shows under it), unless it is a link (the
+      // server derives it then).
+      const project = ctx.project || (!ctx.link && currentProject) || null;
+      const r = await CrundiMedia.upload(files, { apiFetch: (u, i) => apiFetch(u, i), project, link: ctx.link || null });
+      if (r.done) toast('Uploaded ' + r.done + ' file' + (r.done === 1 ? '' : 's'), 'success');
+      if (r.failed.length) toast('Could not upload ' + r.failed[0].file.name + ': ' + r.failed[0].error, 'error');
       if (ctx.reload) ctx.reload();
       refreshAllMediaViews();
-      // refresh attachment strips on cards/nodes if shown
+      // The attachment strips on cards and ideas, where they are shown.
       if (kanbanVisible()) loadKanban();
     }
 
-    // ── Delete ──
-    async function mediaDelete(id) {
-      if (!confirm('Delete this media file? This permanently removes it and cannot be undone.')) return;
-      try {
-        const res = await apiFetch('/api/media/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) });
-        const d = await res.json();
-        if (!d.ok) { toast(d.error || 'Delete failed', 'error'); return; }
-        toast('Deleted', 'success');
-        refreshAllMediaViews();
-        if (kanbanVisible()) loadKanban();
-      } catch (err) { toast('Error: ' + err.message, 'error'); }
-    }
     function mediaDownload(id) {
       const a = document.createElement('a');
       a.href = mediaRawUrl(id, true); a.download = '';
       document.body.appendChild(a); a.click(); a.remove();
     }
 
-    // ── Lightbox ──
-    function openMediaLightbox(it) {
-      if (!it) return;
-      if (it.kind === 'other') { mediaDownload(it.id); return; }
-      const stage = $('#ml-stage'); const u = mediaRawUrl(it.id);
-      $('#ml-title').textContent = it.originalName || '';
-      if (it.kind === 'image') stage.innerHTML = '<img src="' + u + '" alt="">';
-      else if (it.kind === 'pdf') stage.innerHTML = '<iframe src="' + u + '"></iframe>';
-      else if (it.kind === 'video') stage.innerHTML = '<video src="' + u + '" controls autoplay></video>';
-      else if (it.kind === 'audio') stage.innerHTML = '<audio src="' + u + '" controls autoplay></audio>';
-      $('#ml-download').onclick = () => mediaDownload(it.id);
-      $('#media-lightbox').classList.add('visible');
+    // ── The media viewer (CrundiMedia.view): it is { kind, originalName, url, save } (the Inbox's and a chat's pictures)
+    // or a media item with an id; list and index, when given, are what Previous and Next go through. ──
+    function openMediaLightbox(it, list, index) {
+      // (items, index), as the Mindmap's strip calls it.
+      if (Array.isArray(it)) { index = typeof list === 'number' ? list : 0; list = it; it = list[index]; }
+      if (!it || !window.CrundiMedia) return;
+      let all = Array.isArray(list) && list.length ? list.filter(Boolean) : [it];
+      let at = typeof index === 'number' && all[index] === it ? index : all.indexOf(it);
+      if (at < 0) { all = [it]; at = 0; }
+      CrundiMedia.view(all, at, { rawUrl: mediaRawUrl, download: (x) => mediaDownload(x.id), jump: (x) => mediaJump(x) });
     }
-    function closeMediaLightbox() {
-      $('#media-lightbox').classList.remove('visible');
-      $('#ml-stage').innerHTML = ''; // stop any playing media
-    }
+    function closeMediaLightbox() { if (window.CrundiMedia) CrundiMedia.closeView(); }
 
-    // ── Media modal (kanban / mindmap "Media" buttons) ──
+    // ── One card's, subtask's or idea's media, or the board's, in a dialog (Kanban's and Mindmap's "Media") ──
     function openMediaModal(title, state) {
-      $('#media-modal-title').textContent = title || 'Media';
-      $('#media-modal').classList.add('visible');
-      mountMediaBrowser($('#media-modal-body'), state);
+      if (!window.CrundiMedia) return;
+      closeMediaModal();
+      const m = CrundiMedia.dialog(title || 'Media', mediaOpts({ state: state || {}, onClose: () => { if (mediaModal === m) mediaModal = null; } }));
+      mediaModal = m;
     }
     function closeMediaModal() {
-      $('#media-modal').classList.remove('visible');
-      const b = $('#media-modal-body'); if (b) { b.innerHTML = ''; b._mediaReload = null; }
+      const m = mediaModal; mediaModal = null;
+      if (m) m.close();
     }
     function openNodeMediaModal(nodeId) {
       openMediaModal('Idea media', { scope: 'project', kind: 'all', linkFilter: { type: 'node', nodeId }, uploadLink: { type: 'node', nodeId } });
@@ -20831,652 +11740,52 @@ ${FILES_CSS}
       kanUnfoldAround(card);
       flashEl(card);
     }
-    /** Scroll to an idea, select and flash it; its note opens only when [open] says so. Folded ideas above it unfold. */
-    function flashMindmapNode(nodeId, open) {
-      const find = () => $('#mindmap-panel') && $('#mindmap-panel').querySelector('.mm-node[data-node="' + nodeId + '"]');
-      let el = find();
-      if (!el) {
-        let unfolded = false;
-        let n = mindmapNodes.find(x => x.id === nodeId);
-        while (n && n.parentId) {
-          if (mindmapCollapsed[n.parentId]) { mindmapCollapsed[n.parentId] = false; unfolded = true; }
-          n = mindmapNodes.find(x => x.id === n.parentId);
-        }
-        if (unfolded) { renderMindmap(); el = find(); }
-      }
-      if (el) { mmSelect(nodeId, false); flashEl(el); }
-      if (open) openMmDetail(nodeId);
-      return el || null;
-    }
+    /** Scroll to an idea, select and flash it; its details open only when [open] says so. Folded ideas above it unfold. */
+    function flashMindmapNode(nodeId, open) { const t = mindmapMount(); return t ? t.flash(nodeId, open) : null; }
 
-    // ── One delegated handler for all media UI (tab, panel, modal, cards) ──
+    // ── Thumbnails elsewhere (a card's, an idea's): [data-media-open] opens the viewer among its neighbours, and
+    // [data-kmedia-node] an idea's media. The tab and the dialog have their own listeners (crundi-media.js). ──
     let _mediaBound = false;
     function setupMediaHandlers() {
       if (_mediaBound) return; _mediaBound = true;
       document.addEventListener('click', (e) => {
         const t = e.target;
-        const hostOf = (el) => el.closest('.media-panel, .media-modal-body');
         let m;
-        if ((m = t.closest('[data-media-kind]'))) {
-          const host = hostOf(m); if (host && host._mediaState) { host._mediaState.kind = m.dataset.mediaKind; host._mediaReload(); }
-          return;
-        }
-        if ((m = t.closest('[data-media-scope]'))) {
-          const host = hostOf(m); if (host && host._mediaState) { host._mediaState.scope = m.dataset.mediaScope; host._mediaReload(); }
-          return;
-        }
-        if ((m = t.closest('[data-media-upload]'))) {
-          const host = hostOf(m);
-          const st = (host && host._mediaState) || {};
-          mediaTriggerUpload({ link: st.uploadLink || null, project: st.uploadProject || null, reload: host && host._mediaReload });
-          return;
-        }
         if ((m = t.closest('[data-kmedia-node]'))) { openNodeMediaModal(m.dataset.kmediaNode); return; }
-        if ((m = t.closest('[data-media-copy]'))) { const it = findLoadedMedia(m.dataset.mediaCopy); if (it && it.path) navigator.clipboard.writeText(it.path).then(() => toast('Path copied'), () => toast('Copy failed', 'error')); return; }
-        if ((m = t.closest('[data-media-open]'))) { openMediaLightbox(findLoadedMedia(m.dataset.mediaOpen)); return; }
-        if ((m = t.closest('[data-media-dl]'))) { mediaDownload(m.dataset.mediaDl); return; }
-        if ((m = t.closest('[data-media-jump]'))) { mediaJump(findLoadedMedia(m.dataset.mediaJump)); return; }
-        if ((m = t.closest('[data-media-del]'))) { mediaDelete(m.dataset.mediaDel); return; }
+        if ((m = t.closest('[data-media-open]'))) {
+          const it = findLoadedMedia(m.dataset.mediaOpen); if (!it) return;
+          const row = m.parentElement ? [...m.parentElement.querySelectorAll(':scope > [data-media-open]')].map(n => findLoadedMedia(n.dataset.mediaOpen)).filter(Boolean) : [];
+          openMediaLightbox(it, row.length ? row : [it], Math.max(0, row.indexOf(it)));
+        }
       });
-      const inp = $('#media-file-input');
-      if (inp) inp.addEventListener('change', () => { if (inp.files && inp.files.length) mediaUploadFiles([...inp.files]); });
-      $('#ml-close').addEventListener('click', closeMediaLightbox);
-      $('#media-lightbox').addEventListener('click', (e) => { if (e.target.id === 'media-lightbox') closeMediaLightbox(); });
-      $('#media-modal-close').addEventListener('click', closeMediaModal);
-      $('#media-modal').addEventListener('click', (e) => { if (e.target.id === 'media-modal') closeMediaModal(); });
-    }
-
-    // ─── Text input modal (window.prompt replacement; Electron has no prompt) ───
-    let imResolve = null;
-    let imChoice = null; // { value } while a choice row is shown
-    // choice ({ label, options: [[value, text]...], value }) adds a row of
-    // pills under the field; the promise then resolves to { value, choice }.
-    function askText({ title = 'Input', label = '', value = '', multiline = false, okLabel = 'OK', choice = null } = {}) {
-      return new Promise((resolve) => {
-        imResolve = resolve;
-        const ch = $('#im-choice');
-        imChoice = choice ? { value: choice.value } : null;
-        if (choice) {
-          ch.innerHTML = (choice.label ? '<div class="lbl">' + escHtml(choice.label) + '</div>' : '')
-            + '<div class="opts">' + choice.options.map(o => '<button type="button" role="radio" data-im-choice="' + escHtml(o[0]) + '" aria-checked="' + (o[0] === choice.value ? 'true' : 'false') + '">' + escHtml(o[1]) + '</button>').join('') + '</div>';
-          ch.style.display = '';
-        } else { ch.innerHTML = ''; ch.style.display = 'none'; }
-        $('#im-title').textContent = title;
-        const lbl = $('#im-label');
-        lbl.textContent = label || '';
-        lbl.style.display = label ? '' : 'none';
-        const inp = $('#im-input'), ta = $('#im-textarea');
-        inp.style.display = multiline ? 'none' : '';
-        ta.style.display = multiline ? '' : 'none';
-        const field = multiline ? ta : inp;
-        field.value = value || '';
-        $('#im-ok').textContent = okLabel;
-        $('#input-modal').classList.add('visible');
-        setTimeout(() => { field.focus(); if (field.select) field.select(); }, 50);
-      });
-    }
-    function imSubmit() {
-      const ml = $('#im-textarea').style.display !== 'none';
-      const val = (ml ? $('#im-textarea') : $('#im-input')).value;
-      $('#input-modal').classList.remove('visible');
-      const out = imChoice ? { value: val, choice: imChoice.value } : val;
-      imChoice = null;
-      const r = imResolve; imResolve = null; if (r) r(out);
-    }
-    function imCancel() {
-      imChoice = null;
-      $('#input-modal').classList.remove('visible');
-      const r = imResolve; imResolve = null; if (r) r(null);
-    }
-
-    // ─── PIN modal ───
-    let pinLock = 'pin';
-    function openPinModal({ title, subtitle, submitLabel = 'Unlock', onSubmit, lock = 'pin' }) {
-      pinOnSubmit = onSubmit;
-      pinLock = lock === 'passphrase' ? 'passphrase' : 'pin';
-      const pi = $('#pin-input');
-      if (pinLock === 'passphrase') {
-        pi.removeAttribute('inputmode'); pi.removeAttribute('pattern'); pi.removeAttribute('maxlength');
-        pi.placeholder = 'Passphrase'; pi.classList.add('pass'); pi.setAttribute('aria-label', 'Passphrase');
-      } else {
-        pi.setAttribute('inputmode', 'numeric'); pi.setAttribute('pattern', '[0-9]*'); pi.setAttribute('maxlength', '6');
-        pi.placeholder = '\u2022\u2022\u2022\u2022\u2022\u2022'; pi.classList.remove('pass'); pi.setAttribute('aria-label', '6-digit PIN');
-      }
-      $('#pin-title').textContent = title || 'Enter PIN';
-      $('#pin-subtitle').textContent = subtitle || '';
-      $('#pin-error').textContent = '';
-      $('#pin-submit-btn').textContent = submitLabel;
-      const inp = $('#pin-input');
-      inp.value = '';
-      $('#pin-modal').classList.add('visible');
-      setTimeout(() => inp.focus(), 50);
-    }
-    function closePinModal() {
-      $('#pin-modal').classList.remove('visible');
-      pinOnSubmit = null;
-    }
-    async function submitPin() {
-      if (!pinOnSubmit) return;
-      const raw = $('#pin-input').value;
-      const pin = pinLock === 'passphrase' ? raw : raw.trim();
-      if (pinLock === 'passphrase' ? !pin : !/^\\d{6}$/.test(pin)) { $('#pin-error').textContent = pinLock === 'passphrase' ? 'Enter the passphrase' : 'Enter a 6-digit PIN'; return; }
-      $('#pin-submit-btn').disabled = true;
-      let r;
-      try { r = await pinOnSubmit(pin); } catch (err) { r = { ok: false, error: err.message }; }
-      $('#pin-submit-btn').disabled = false;
-      if (r && r.ok) { closePinModal(); }
-      else { $('#pin-error').textContent = (r && r.error) || 'Failed'; const i = $('#pin-input'); i.select(); i.focus(); }
     }
 
     // Wire panel + modal handlers once.
     setupKanbanHandlers();
-    setupSecretsHandlers();
-    setupMindmapHandlers();
+    setupMediaHandlers();
     setupUsageModal();
     setupReconnectHandlers();
-    setupScheduleHandlers();
     // The meters have no clock of their own (rule 2): they redraw when a sample arrives, this poll included.
     setInterval(pollStoredUsage, 90000);  // periodic check against the stored sample
-    $('#pin-submit-btn').addEventListener('click', submitPin);
-    $('#pin-cancel-btn').addEventListener('click', closePinModal);
-    $('#pin-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submitPin(); } });
-    $('#im-ok').addEventListener('click', imSubmit);
-    $('#im-cancel').addEventListener('click', imCancel);
-    $('#im-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); imSubmit(); } });
-    $('#im-choice').addEventListener('click', (e) => {
-      const b = e.target.closest('[data-im-choice]'); if (!b || !imChoice) return;
-      imChoice.value = b.dataset.imChoice;
-      $('#im-choice').querySelectorAll('[data-im-choice]').forEach(x => x.setAttribute('aria-checked', x === b ? 'true' : 'false'));
-      const f = $('#im-input').style.display !== 'none' ? $('#im-input') : $('#im-textarea'); f.focus();
-    });
-    $('#im-textarea').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); imSubmit(); } });
-    // Link picker
-    $('#lm-project').addEventListener('change', loadLinkBoard);
-    $('#lm-search').addEventListener('input', renderLinkList);
-    $('#lm-cancel').addEventListener('click', () => $('#link-modal').classList.remove('visible'));
-    $('#lm-scope-project').addEventListener('click', async () => {
-      const proj = $('#lm-project').value;
-      if (!proj) return;
-      const d = await mindmapPost({ action: 'scopeProject', id: linkPickNodeId, project: proj });
-      if (d && d.ok) { $('#link-modal').classList.remove('visible'); loadMindmap(); }
-    });
-    $('#lm-list').addEventListener('click', async (e) => {
-      const it = e.target.closest('.lm-item');
-      if (!it) return;
-      const d = await mindmapPost({ action: 'linkNode', id: linkPickNodeId, project: it.dataset.project, taskId: it.dataset.task, todoId: it.dataset.todo || undefined });
-      if (d && d.ok) { $('#link-modal').classList.remove('visible'); loadMindmap(); }
-    });
 
-    // ─── Schedule tab ───
-    let schedules = [];
-    let scheduleServices = [];
-    let scheduleFilter = true;        // default: filter to current project
-    let scheduleDraft = null;         // the schedule being added/edited
-    let schedBoard = null;            // kanban board for the draft's project (for kanban conditions)
-    const SCHED_MODELS = ['opus', 'sonnet', 'haiku', 'fable', 'mythos'];
-    const SCHED_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
-
-    async function loadSchedules() {
-      const panel = $('#schedule-panel'); if (!panel) return;
-      const proj = scheduleFilter && currentProject ? currentProject : '';
-      try {
-        const res = await apiFetch('/api/schedules' + (proj ? '?project=' + encodeURIComponent(proj) : ''));
-        const data = await res.json();
-        if (!data.ok) { panel.innerHTML = '<div class="git-empty">' + escHtml(data.error || 'Failed') + '</div>'; return; }
-        schedules = data.schedules || [];
-        scheduleServices = data.services || [];
-        renderSchedules();
-      } catch (err) { panel.innerHTML = '<div class="git-empty">Error: ' + escHtml(err.message) + '</div>'; }
-    }
-
-    function schedActionSummary(a) {
-      a = a || {};
-      if (a.kind === 'agent') {
-        const bits = ['Claude', a.mode === 'skip' ? 'skip-perms' : 'normal'];
-        if (a.model) bits.push(a.model);
-        if (a.effort) bits.push(a.effort);
-        bits.push(a.session === 'continue' ? 'continue' : a.session === 'resume' ? ('resume ' + (a.sessionId || '').slice(0, 8)) : 'new session');
-        return 'Agent · ' + bits.join(' · ');
-      }
-      if (a.kind === 'command') return 'Run: ' + (a.command || '');
-      if (a.kind === 'service') {
-        const svc = scheduleServices.find(s => s.key === a.serviceKey);
-        return (a.op || 'start') + ' service · ' + (svc ? svc.name : (a.serviceKey || '?'));
-      }
-      return '';
-    }
-    function schedCondSummary(c) {
-      if (c.type === 'time') return 'at ' + (c.at || '?');
-      if (c.type === 'usage') return (c.metric === 'week' ? 'weekly' : '5h') + ' usage ' + (c.op || 'below') + ' ' + (c.value || 0) + '%';
-      if (c.type === 'terminals') return 'open terminals ' + (c.op || 'below') + ' ' + (c.value || 0);
-      if (c.type === 'kanban') return 'kanban ' + (c.todoId ? 'subtask' : 'task') + ' = ' + (c.status || '?');
-      return '';
-    }
-
-    function renderSchedules() {
-      const panel = $('#schedule-panel'); if (!panel) return;
-      let h = '<div class="kanban-toolbar">'
-        + '<button class="kanban-btn primary" data-sched="add">+ Add schedule</button>'
-        + '<div class="spacer"></div>';
-      if (currentProject) {
-        h += '<button class="kanban-btn' + (scheduleFilter ? ' toggled' : '') + '" data-sched="filter">'
-          + (scheduleFilter ? 'This project' : 'All projects') + '</button>';
-      }
-      h += '</div>';
-      if (!schedules.length) {
-        h += '<div class="services-empty"><div class="icon">' + ic('clock') + '</div><p>No scheduled tasks'
-          + (scheduleFilter && currentProject ? ' for this project' : '') + '</p></div>';
-      } else {
-        h += '<div class="sched-list">';
-        for (const s of schedules) {
-          h += '<div class="sched-item' + (s.enabled ? '' : ' off') + '">'
-            + '<button class="sched-power' + (s.enabled ? ' on' : '') + '" data-sched="enable" data-id="' + s.id + '" title="' + (s.enabled ? 'Enabled — click to disable' : 'Disabled — click to enable') + '"></button>'
-            + '<div class="sched-body" data-sched="edit" data-id="' + s.id + '">'
-            + '<div class="sched-name">' + escHtml(s.name) + (!scheduleFilter ? ' <span class="sched-proj">' + escHtml(s.project) + '</span>' : '') + '</div>'
-            + '<div class="sched-sum">' + escHtml(schedActionSummary(s.action)) + '</div>'
-            + '<div class="sched-conds"><span class="sched-cond when">' + escHtml(schedWhenSummary(effectiveWhen(s))) + '</span>'
-            + (s.conditions || []).filter(c => c.type !== 'time').map(c => '<span class="sched-cond">' + escHtml(schedCondSummary(c)) + '</span>').join('') + '</div>'
-            + (s.lastRun ? '<div class="sched-last">last run ' + escHtml(new Date(s.lastRun).toLocaleString()) + '</div>' : '')
-            + '</div>'
-            + '<div class="sched-rowacts">'
-            + '<button class="term-head-btn" data-sched="edit" data-id="' + s.id + '" title="Edit">' + ic('pencil') + '</button>'
-            + '<button class="term-head-btn" data-sched="delete" data-id="' + s.id + '" title="Delete">' + ic('trash') + '</button>'
-            + '</div></div>';
-        }
-        h += '</div>';
-      }
-      panel.innerHTML = h;
-    }
-
-    const SCHED_DAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
-    function defaultSchedule() {
-      return {
-        id: null, name: '', project: currentProject || '', enabled: true,
-        action: { kind: 'agent', agent: 'claude', mode: 'normal', model: '', effort: '', session: 'new', sessionId: '', prompt: '', command: '', serviceKey: '', op: 'start' },
-        when: { mode: 'recurring', time: '09:00', date: '', days: [0, 1, 2, 3, 4, 5, 6] },
-        conditions: [],
-        webhook: { auth: 'key', signatureHeader: 'x-crundi-signature', timestampHeader: '', idempotency: '' },
-      };
-    }
-    // Resolve a schedule's time gate, migrating any legacy time-type condition.
-    function effectiveWhen(s) {
-      if (s.when && s.when.time) return s.when;
-      const t = (s.conditions || []).find(c => c.type === 'time');
-      if (t && t.at) return { mode: 'recurring', days: [0, 1, 2, 3, 4, 5, 6], time: t.at };
-      return null;
-    }
-    function schedWhenSummary(w) {
-      if (w && w.mode === 'webhook') return 'When its webhook is called';
-      if (!w || !w.time) return 'no time set';
-      if (w.mode === 'once') return (w.date || '(no date)') + ' ' + w.time;
-      const days = Array.isArray(w.days) ? w.days : [];
-      if (!days.length) return 'no days · ' + w.time;
-      if (days.length === 7) return 'Daily ' + w.time;
-      return days.slice().sort((a, b) => a - b).map(d => SCHED_DAYS[d]).join(',') + ' ' + w.time;
-    }
-    async function openSchedModal(id) {
-      if (id) {
-        const s = schedules.find(x => x.id === id);
-        if (!s) return;
-        scheduleDraft = JSON.parse(JSON.stringify(s));
-        // merge defaults so all action fields exist
-        scheduleDraft.action = Object.assign(defaultSchedule().action, scheduleDraft.action || {});
-        // Ensure a when-gate exists (migrate any legacy time-type condition).
-        scheduleDraft.when = Object.assign(defaultSchedule().when, effectiveWhen(scheduleDraft) || {});
-        scheduleDraft.conditions = (scheduleDraft.conditions || []).filter(c => c.type !== 'time');
-        scheduleDraft.webhook = Object.assign(defaultSchedule().webhook, scheduleDraft.webhook || {});
-      } else {
-        scheduleDraft = defaultSchedule();
-        scheduleDraft.project = currentProject || (projects[0] && projects[0].alias) || '';
-      }
-      // Default a service key if needed
-      const svcs = scheduleServices.filter(s => String(s.alias || '').toLowerCase() === String(scheduleDraft.project).toLowerCase());
-      if (!scheduleDraft.action.serviceKey && svcs[0]) scheduleDraft.action.serviceKey = svcs[0].key;
-      schedBoard = null;
-      try {
-        const r = await apiFetch('/api/kanban?project=' + encodeURIComponent(scheduleDraft.project));
-        const d = await r.json();
-        if (d.ok) schedBoard = d.board;
-      } catch { /* ignore */ }
-      $('#sched-modal').classList.add('visible');
-      renderSchedModal();
-    }
-    function closeSchedModal() { $('#sched-modal').classList.remove('visible'); scheduleDraft = null; }
-
-    function schedSeg(group, val, label, cur) {
-      return '<button class="sm-segb' + (cur === val ? ' on' : '') + '" data-seg="' + group + '" data-val="' + val + '">' + escHtml(label) + '</button>';
-    }
-    function schedOpts(values, cur, blank) {
-      return values.map(v => '<option value="' + escHtml(v) + '"' + (v === cur ? ' selected' : '') + '>' + escHtml(v === '' ? blank : v) + '</option>').join('');
-    }
-    function schedCondRow(c, i) {
-      let inner = '';
-      if (c.type === 'time') {
-        inner = '<span class="sm-condt">Time</span><input type="time" class="sm-input cc" data-f="at" value="' + escHtml(c.at || '09:00') + '">';
-      } else if (c.type === 'usage') {
-        inner = '<span class="sm-condt">' + (c.metric === 'week' ? 'Weekly usage' : '5h usage') + '</span>'
-          + '<select class="sm-input cc" data-f="op">' + schedOpts(['below', 'above', 'equal'], c.op || 'below') + '</select>'
-          + '<input type="number" class="sm-input cc" data-f="value" min="0" max="100" value="' + escHtml(c.value != null ? c.value : 50) + '" style="width:64px"> %';
-      } else if (c.type === 'terminals') {
-        inner = '<span class="sm-condt">Open terminals</span>'
-          + '<select class="sm-input cc" data-f="op">' + schedOpts(['below', 'above', 'equal'], c.op || 'below') + '</select>'
-          + '<input type="number" class="sm-input cc" data-f="value" min="0" value="' + escHtml(c.value != null ? c.value : 1) + '" style="width:64px">';
-      } else if (c.type === 'kanban') {
-        const tasks = (schedBoard && schedBoard.tasks) || [];
-        const statuses = (schedBoard && schedBoard.statuses) || ['backlog', 'todo', 'in_progress', 'done'];
-        const task = tasks.find(t => t.id === c.taskId);
-        const todos = task ? (task.todos || []) : [];
-        inner = '<span class="sm-condt">Kanban</span>'
-          + '<select class="sm-input cc restruct" data-f="taskId"><option value="">— pick task —</option>'
-          + tasks.map(t => '<option value="' + t.id + '"' + (t.id === c.taskId ? ' selected' : '') + '>' + escHtml(t.title) + '</option>').join('') + '</select>'
-          + '<select class="sm-input cc restruct" data-f="todoId"><option value="">whole task</option>'
-          + todos.map(td => '<option value="' + td.id + '"' + (td.id === c.todoId ? ' selected' : '') + '>' + escHtml(td.text) + '</option>').join('') + '</select>'
-          + '<select class="sm-input cc" data-f="status">'
-          + (c.todoId ? schedOpts(['done', 'pending'], c.status || 'done') : statuses.map(st => '<option value="' + st + '"' + (st === c.status ? ' selected' : '') + '>' + escHtml((KANBAN_STATUS_LABELS && KANBAN_STATUS_LABELS[st]) || st) + '</option>').join(''))
-          + '</select>';
-      }
-      return '<div class="sm-cond" data-ci="' + i + '">' + inner + '<button class="sm-condx" data-sched="remove-cond" data-ci="' + i + '" title="Remove">' + '\\u00d7' + '</button></div>';
-    }
-    function renderSchedModal() {
-      const card = $('#sched-modal-card'); if (!card || !scheduleDraft) return;
-      const d = scheduleDraft, a = d.action, w = d.when;
-      // Shown as the folder placeholder, so "blank means the project root"
-      // names the actual folder rather than leaving you to guess it.
-      const projPath = (projects.find((x) => x.alias === d.project) || {}).path || '';
-      const svcs = scheduleServices.filter(s => String(s.alias || '').toLowerCase() === String(d.project).toLowerCase());
-      let h = '<div class="sm-head"><h3>' + (d.id ? 'Edit schedule' : 'New schedule') + '</h3>'
-        + '<button class="sm-x" data-sched="close" title="Close">\\u00d7</button></div><div class="sm-bodyscroll">';
-      h += '<label class="sm-label">Name</label><input class="sm-input" id="sm-name" value="' + escHtml(d.name || '') + '" placeholder="My scheduled task">';
-
-      // Project picker (defaults to the current project).
-      h += '<label class="sm-label">Project</label><select class="sm-input" id="sm-project">'
-        + (projects.length ? projects.map(p => '<option value="' + escHtml(p.alias) + '"' + (String(p.alias).toLowerCase() === String(d.project).toLowerCase() ? ' selected' : '') + '>' + escHtml(p.name || p.alias) + '</option>').join('') : '<option value="">No projects</option>')
-        + '</select>';
-
-      // When (mandatory, singular): one-time date+time OR recurring days+time.
-      h += '<label class="sm-label">When</label><div class="sm-seg">'
-        + schedSeg('whenmode', 'once', 'One-time', w.mode) + schedSeg('whenmode', 'recurring', 'Recurring', w.mode) + schedSeg('whenmode', 'webhook', 'When called', w.mode) + '</div>';
-      if (w.mode === 'webhook') {
-        // Called, not timed: a public URL for alerts (Grafana), CI and the like.
-        const wh = d.webhook || {};
-        h += '<p class="sm-note">Runs a background chat (or a service action) when its URL is called. Calls that arrive while it is still working go into the same chat, marked Mid-run, so it can tell whether it is the same issue. With One ongoing chat, every run comes back to the same conversation.</p>';
-        h += '<label class="sm-label">Security</label><div class="sm-seg">' + schedSeg('hookauth', 'key', 'Key in the URL', wh.auth || 'key') + schedSeg('hookauth', 'signature', 'Signed with a secret', wh.auth || 'key') + '</div>';
-        if (wh.auth === 'signature') {
-          h += '<div class="sm-row2"><div><label class="sm-label">Signature header</label><input class="sm-input" id="sm-hook-sigh" value="' + escHtml(wh.signatureHeader || 'x-crundi-signature') + '"></div>'
-            + '<div><label class="sm-label">Timestamp header <span class="sm-hint">(optional)</span></label><input class="sm-input" id="sm-hook-tsh" value="' + escHtml(wh.timestampHeader || '') + '" placeholder="X-Grafana-Alerting-Signature-Timestamp"></div></div>';
-        }
-        h += '<label class="sm-label">Idempotency key <span class="sm-hint">(a call with a key already seen is not processed again)</span></label>'
-          + '<input class="sm-input" id="sm-hook-idem" value="' + escHtml(wh.idempotency || '') + '" placeholder="{{payload.messageId}}">';
-        if (d.id && wh.key) {
-          const signed = wh.auth === 'signature';
-          const u = location.origin + '/api/schedule-hook/' + d.id + (signed ? '' : '?key=' + wh.key);
-          h += '<label class="sm-label">URL <span class="sm-hint">(POST, JSON body)</span></label><input class="sm-input" readonly onfocus="this.select()" value="' + escHtml(u) + '">';
-          if (signed) {
-            h += '<label class="sm-label">Secret <span class="sm-hint">(HMAC-SHA256 of the raw body' + (wh.timestampHeader ? ', or of time:body with the timestamp header, as Grafana does' : '') + '; hex or sha256=hex)</span></label><input class="sm-input" readonly onfocus="this.select()" value="' + escHtml(wh.secret || '') + '">';
-          }
-          h += '<p class="sm-note"><button class="kanban-btn" data-sched="rotate-hook" data-which="' + (signed ? 'secret' : 'key') + '" type="button">' + (signed ? 'New secret' : 'New key') + '</button></p>';
-        } else {
-          h += '<p class="sm-note">Save the schedule to get its URL.</p>';
-        }
-      } else {
-        h += '<div class="sm-when">';
-        if (w.mode === 'once') {
-          h += '<input type="date" class="sm-input" id="sm-when-date" value="' + escHtml(w.date || '') + '">';
-        } else {
-          h += '<div class="sm-days">' + SCHED_DAYS.map((lbl, i) => '<button class="sm-day' + ((w.days || []).includes(i) ? ' on' : '') + '" data-day="' + i + '" type="button">' + lbl + '</button>').join('') + '</div>';
-        }
-        h += '<input type="time" class="sm-input" id="sm-when-time" value="' + escHtml(w.time || '09:00') + '"></div>';
-      }
-
-      // Action: pick what to run.
-      h += '<label class="sm-label">Action</label><div class="sm-seg">'
-        + schedSeg('kind', 'agent', 'Agent', a.kind) + schedSeg('kind', 'chat', 'Background chat', a.kind)
-        + schedSeg('kind', 'command', 'CLI command', a.kind) + schedSeg('kind', 'service', 'Service', a.kind) + '</div>';
-      if (a.kind === 'agent') {
-        // Choose the agent, then that agent's specific options. (Claude only for now.)
-        h += '<label class="sm-label">Agent</label><div class="sm-seg">' + schedSeg('agent', 'claude', 'Claude', a.agent || 'claude') + '</div>';
-        if ((a.agent || 'claude') === 'claude') {
-          h += '<div class="sm-row2">'
-            + '<div><label class="sm-label">Model</label><select class="sm-input" id="sm-model">' + schedOpts(['', ...SCHED_MODELS], a.model, 'Default') + '</select></div>'
-            + '<div><label class="sm-label">Effort</label><select class="sm-input" id="sm-effort">' + schedOpts(['', ...SCHED_EFFORTS], a.effort, 'Default') + '</select></div></div>';
-          h += '<label class="sm-label">Mode</label><div class="sm-seg">' + schedSeg('mode', 'normal', 'Normal', a.mode) + schedSeg('mode', 'skip', 'Skip permissions', a.mode) + '</div>';
-          h += '<label class="sm-label">Session</label><div class="sm-seg">' + schedSeg('session', 'new', 'New', a.session) + schedSeg('session', 'continue', 'Continue last', a.session) + schedSeg('session', 'resume', 'Resume id', a.session) + '</div>';
-          if (a.session === 'resume') h += '<input class="sm-input" id="sm-sessionId" value="' + escHtml(a.sessionId || '') + '" placeholder="session id e.g. 8441d374-fd1a-...">';
-          h += '<label class="sm-label">Prompt</label><textarea class="sm-input" id="sm-prompt" rows="3" placeholder="What should the agent do?">' + escHtml(a.prompt || '') + '</textarea>';
-          h += '<p class="sm-note">Tip: you can include slash commands like <code>/frontend-design</code> or <code>/loop</code> right in the prompt — they run just like typing them in the terminal.</p>';
-        }
-      } else if (a.kind === 'chat') {
-        // Unlike Agent, which opens a terminal panel and leaves it, this one
-        // closes itself once the work is genuinely finished.
-        h += '<p class="sm-note">Opens a chat, runs the prompt, and closes itself when the work finishes. '
-          + 'It stays open if it needs you or hits an error, and it will not close while it is waiting on a background command.</p>';
-        h += '<div class="sm-row2">'
-          + '<div><label class="sm-label">Model</label><select class="sm-input" id="sm-model">' + schedOpts(['', ...SCHED_MODELS], a.model, 'Default') + '</select></div>'
-          + '<div><label class="sm-label">Effort</label><select class="sm-input" id="sm-effort">' + schedOpts(['', ...SCHED_EFFORTS], a.effort, 'Default') + '</select></div></div>';
-        h += '<label class="sm-label">Mode</label><div class="sm-seg">' + schedSeg('mode', 'normal', 'Normal', a.mode) + schedSeg('mode', 'skip', 'Skip permissions', a.mode) + '</div>';
-        h += '<label class="sm-label">Folder <span class="sm-hint">(blank = the project root)</span></label>'
-          + '<input class="sm-input" id="sm-cwd" value="' + escHtml(a.cwd || '') + '" placeholder="' + escHtml(projPath || '/absolute/path') + '">';
-        h += '<label class="sm-label">Conversation</label><div class="sm-seg">'
-          + schedSeg('session', 'new', 'Fresh each run', a.session === 'resume' ? 'resume' : 'new')
-          + schedSeg('session', 'resume', 'One ongoing chat', a.session === 'resume' ? 'resume' : 'new') + '</div>';
-        if (a.session === 'resume') {
-          // The CLI only reveals a session id once it has started one, so the
-          // conversation is created here and its id kept — that is what makes
-          // "remember what you did last time" possible at all.
-          h += a.sessionId
-            ? '<p class="sm-note">Resuming <code>' + escHtml(a.sessionId.slice(0, 8)) + '…</code>'
-              + ' <button class="kanban-btn" data-sched="provision" type="button">Start a new one</button></p>'
-            : '<p class="sm-note">' + (d.id
-                ? 'No conversation yet. <button class="kanban-btn primary" data-sched="provision" type="button">Create it now</button>'
-                  + ' — this opens a chat, says hello, and keeps its id.'
-                : 'Save the schedule first, then create the conversation.') + '</p>';
-        }
-        h += '<label class="sm-label">Prompt</label><textarea class="sm-input" id="sm-prompt" rows="3" placeholder="' + (w.mode === 'webhook' ? 'Look into this alert: {{payload.message}}' : 'What should it do each time?') + '">' + escHtml(a.prompt || '') + '</textarea>';
-        if (w.mode === 'webhook') h += '<p class="sm-note">Read the call with <code>{{payload.some.field}}</code> (arrays by index: <code>{{payload.alerts.0.labels.alertname}}</code>), <code>{{headers.name}}</code>, <code>{{date}}</code>. Anything a call does not have comes out empty and never stops it, and the chat always gets the full request as well.</p>';
-        h += '<p class="sm-note">The job can rewrite this prompt for its next run with the <code>schedule_update</code> tool, so it can leave notes for itself.</p>';
-      } else if (a.kind === 'command') {
-        h += '<label class="sm-label">Command</label><input class="sm-input" id="sm-command" value="' + escHtml(a.command || '') + '" placeholder="e.g. npm run build">';
-      } else if (a.kind === 'service') {
-        h += '<label class="sm-label">Service</label><select class="sm-input" id="sm-service">'
-          + (svcs.length ? svcs.map(s => '<option value="' + escHtml(s.key) + '"' + (s.key === a.serviceKey ? ' selected' : '') + '>' + escHtml(s.name) + '</option>').join('') : '<option value="">No services for this project</option>') + '</select>';
-        h += '<label class="sm-label">Operation</label><div class="sm-seg">' + schedSeg('op', 'start', 'Start if stopped', a.op) + schedSeg('op', 'stop', 'Stop if running', a.op) + schedSeg('op', 'toggle', 'Toggle', a.op) + '</div>';
-      }
-
-      // Extra conditions (all must also be true). Time is NOT here — see When.
-      h += '<label class="sm-label">Extra conditions <span class="sm-hint">(optional — all must be true)</span></label>';
-      h += '<div id="sm-conds">' + d.conditions.map((c, i) => schedCondRow(c, i)).join('') + '</div>';
-      h += '<div class="sm-addcond">'
-        + '<button class="kanban-btn" data-sched="add-cond" data-type="usage">+ 5h usage</button>'
-        + '<button class="kanban-btn" data-sched="add-cond" data-type="usage-week">+ Weekly usage</button>'
-        + '<button class="kanban-btn" data-sched="add-cond" data-type="terminals">+ Open terminals</button>'
-        + '<button class="kanban-btn" data-sched="add-cond" data-type="kanban">+ Kanban status</button></div>';
-      h += '</div><div class="sm-foot"><button class="kanban-btn" data-sched="close">Cancel</button><button class="kanban-btn primary" data-sched="save">Save</button></div>';
-      card.innerHTML = h;
-    }
-    function captureSchedForm() {
-      const card = $('#sched-modal-card'); if (!card || !scheduleDraft) return;
-      const a = scheduleDraft.action;
-      const val = (id) => { const el = card.querySelector('#' + id); return el ? el.value : undefined; };
-      if (val('sm-name') !== undefined) scheduleDraft.name = val('sm-name');
-      if (val('sm-project') !== undefined) scheduleDraft.project = val('sm-project');
-      if (val('sm-when-time') !== undefined) scheduleDraft.when.time = val('sm-when-time');
-      if (val('sm-when-date') !== undefined) scheduleDraft.when.date = val('sm-when-date');
-      if (card.querySelector('.sm-day')) scheduleDraft.when.days = [...card.querySelectorAll('.sm-day.on')].map(el => +el.dataset.day);
-      if (val('sm-model') !== undefined) a.model = val('sm-model');
-      if (val('sm-effort') !== undefined) a.effort = val('sm-effort');
-      if (val('sm-sessionId') !== undefined) a.sessionId = val('sm-sessionId');
-      if (val('sm-prompt') !== undefined) a.prompt = val('sm-prompt');
-      if (val('sm-command') !== undefined) a.command = val('sm-command');
-      if (val('sm-cwd') !== undefined) a.cwd = val('sm-cwd');
-      if (val('sm-service') !== undefined) a.serviceKey = val('sm-service');
-      if (!scheduleDraft.webhook) scheduleDraft.webhook = defaultSchedule().webhook;
-      if (val('sm-hook-sigh') !== undefined) scheduleDraft.webhook.signatureHeader = val('sm-hook-sigh');
-      if (val('sm-hook-tsh') !== undefined) scheduleDraft.webhook.timestampHeader = val('sm-hook-tsh');
-      if (val('sm-hook-idem') !== undefined) scheduleDraft.webhook.idempotency = val('sm-hook-idem');
-      card.querySelectorAll('.sm-cond').forEach(row => {
-        const c = scheduleDraft.conditions[+row.dataset.ci]; if (!c) return;
-        row.querySelectorAll('[data-f]').forEach(el => { c[el.dataset.f] = el.value; });
-      });
-    }
-    /**
-     * Create the conversation a resuming chat job comes back to.
-     *
-     * The CLI only reveals a session id once it has actually started one, so
-     * this opens the chat, says hello so a transcript exists, keeps the id and
-     * closes it again. Without it, "one ongoing chat" has nothing to resume.
-     */
-    async function provisionChatConversation(btn) {
-      if (!scheduleDraft || !scheduleDraft.id) { toast('Save the schedule first', 'error'); return; }
-      // Persist what is on screen before spawning: the server reads the saved
-      // schedule, so an unsaved folder or prompt would not be used.
-      captureSchedForm();
-      const label = btn ? btn.textContent : '';
-      if (btn) { btn.disabled = true; btn.textContent = 'Creating…'; }
-      try {
-        const save = await apiFetch('/api/schedules', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'update', id: scheduleDraft.id, schedule: {
-            name: scheduleDraft.name, project: scheduleDraft.project, enabled: scheduleDraft.enabled,
-            action: scheduleDraft.action, when: scheduleDraft.when, conditions: scheduleDraft.conditions,
-          } }),
+    // ─── Schedule tab (app/vendor/crundi-schedule.js) ───
+    // The list and its editor, mounted once into the panel; loadSchedules() asks the server again (the tab opening, the
+    // "schedule" event), and the module writes only the rows that changed.
+    let scheduleTab = null;
+    function loadSchedules() {
+      const panel = $('#schedule-panel'); if (!panel || !window.CrundiSchedule) return;
+      if (!scheduleTab || !panel.contains(scheduleTab.root || panel.firstChild)) {
+        panel.textContent = '';
+        scheduleTab = CrundiSchedule.mount(panel, {
+          apiFetch: (u, i) => apiFetch(u, i),
+          project: () => currentProject || '',
+          projects: () => projects,
+          statusLabel: (st) => KANBAN_STATUS_LABELS[st] || st,
+          toast: (t, k) => toast(t, k),
         });
-        const sd = await save.json();
-        if (!sd.ok) throw new Error(sd.error || 'Could not save first');
-        const r = await apiFetch('/api/schedules', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'provisionChat', id: scheduleDraft.id }),
-        });
-        const d = await r.json();
-        if (!d.ok) throw new Error(d.error || 'Failed');
-        scheduleDraft.action.session = 'resume';
-        scheduleDraft.action.sessionId = d.sessionId;
-        toast('Conversation created', 'success');
-        renderSchedModal();
-      } catch (err) {
-        toast(err.message, 'error');
-        if (btn) { btn.disabled = false; btn.textContent = label; }
+        return;
       }
-    }
-
-    async function saveSchedule() {
-      captureSchedForm();
-      const d = scheduleDraft;
-      if (!d.name.trim()) { toast('Give the schedule a name', 'error'); return; }
-      if (!d.project) { toast('Pick a project', 'error'); return; }
-      const hook = d.when.mode === 'webhook';
-      if (hook && d.action.kind !== 'chat' && d.action.kind !== 'service') { toast('A webhook can run a background chat or a service action', 'error'); return; }
-      if (!hook && !d.when.time) { toast('Set a time', 'error'); return; }
-      if (d.when.mode === 'once' && !d.when.date) { toast('Pick a date for the one-time run', 'error'); return; }
-      if (d.when.mode === 'recurring' && !(d.when.days || []).length) { toast('Pick at least one day', 'error'); return; }
-      if (d.action.kind === 'agent' && !d.action.prompt.trim()) { toast('Agent needs a prompt', 'error'); return; }
-      if (d.action.kind === 'chat' && !(d.action.prompt || '').trim()) { toast('The chat needs a prompt', 'error'); return; }
-      if (d.action.kind === 'command' && !d.action.command.trim()) { toast('Enter a command', 'error'); return; }
-      if (d.action.kind === 'service' && !d.action.serviceKey) { toast('Pick a service', 'error'); return; }
-      // Send the zone this time was written in. The server may be in another
-      // country, and "09:00" means nine o'clock HERE.
-      let tz = '';
-      try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch { /* older browser */ }
-      const payload = { name: d.name, project: d.project, enabled: d.enabled, tz, action: d.action, when: d.when, conditions: d.conditions, webhook: d.webhook };
-      const body = d.id ? { action: 'update', id: d.id, schedule: payload } : { action: 'add', schedule: payload };
-      try {
-        const r = await apiFetch('/api/schedules', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-        const res = await r.json();
-        if (!res.ok) { toast('Save failed: ' + (res.error || 'unknown'), 'error'); return; }
-        loadSchedules();
-        // A new webhook schedule stays open: its URL only exists now.
-        if (hook && !d.id && res.schedule) {
-          scheduleDraft.id = res.schedule.id;
-          scheduleDraft.webhook = Object.assign(defaultSchedule().webhook, res.schedule.webhook || {});
-          toast('Saved. Its URL is below.', 'success');
-          renderSchedModal();
-          return;
-        }
-        closeSchedModal();
-      } catch (err) { toast('Error: ' + err.message, 'error'); }
-    }
-    async function schedPost(body) {
-      try {
-        const r = await apiFetch('/api/schedules', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-        const res = await r.json();
-        if (!res.ok) toast(res.error || 'Failed', 'error');
-        loadSchedules();
-      } catch (err) { toast('Error: ' + err.message, 'error'); }
-    }
-
-    function setupScheduleHandlers() {
-      const panel = $('#schedule-panel');
-      if (panel) panel.addEventListener('click', (e) => {
-        const b = e.target.closest('[data-sched]'); if (!b) return;
-        const act = b.dataset.sched, id = b.dataset.id;
-        if (act === 'add') openSchedModal();
-        else if (act === 'filter') { scheduleFilter = !scheduleFilter; loadSchedules(); }
-        else if (act === 'edit') openSchedModal(id);
-        else if (act === 'delete') { const s = schedules.find(x => x.id === id); if (s && confirm('Delete schedule "' + s.name + '"?')) schedPost({ action: 'delete', id }); }
-        else if (act === 'enable') { const s = schedules.find(x => x.id === id); if (s) schedPost({ action: 'enable', id, enabled: !s.enabled }); }
-      });
-      const modal = $('#sched-modal');
-      if (modal) {
-        modal.addEventListener('click', (e) => {
-          if (e.target === modal) { closeSchedModal(); return; }
-          const day = e.target.closest('.sm-day');
-          if (day) { day.classList.toggle('on'); return; } // toggled in place; read at capture
-          const seg = e.target.closest('[data-seg]');
-          if (seg) {
-            captureSchedForm();
-            const g = seg.dataset.seg, v = seg.dataset.val;
-            // Capture first: switching a segment re-renders the form, and
-            // anything typed but not yet read back would be lost.
-            captureSchedForm();
-            if (g === 'kind') scheduleDraft.action.kind = v;
-            else if (g === 'whenmode') scheduleDraft.when.mode = v;
-            else if (g === 'hookauth') scheduleDraft.webhook.auth = v;
-            else scheduleDraft.action[g] = v; // mode | session | op | agent
-            renderSchedModal();
-            return;
-          }
-          const b = e.target.closest('[data-sched]'); if (!b) return;
-          const act = b.dataset.sched;
-          if (act === 'close') closeSchedModal();
-          else if (act === 'save') saveSchedule();
-          else if (act === 'provision') provisionChatConversation(b);
-          else if (act === 'rotate-hook') {
-            const which = b.dataset.which;
-            if (!confirm(which === 'secret' ? 'Calls signed with the old secret stop working. Make a new one?' : 'The old URL stops working. Make a new key?')) return;
-            apiFetch('/api/schedules', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'rotateHook', id: scheduleDraft.id, which }) })
-              .then(r => r.json()).then(res => {
-                if (!res.ok) { toast(res.error || 'Failed', 'error'); return; }
-                captureSchedForm();
-                scheduleDraft.webhook.key = res.schedule.webhook.key;
-                scheduleDraft.webhook.secret = res.schedule.webhook.secret;
-                renderSchedModal();
-              }).catch(err => toast(err.message, 'error'));
-          }
-          else if (act === 'add-cond') {
-            captureSchedForm();
-            const t = b.dataset.type;
-            const def = t === 'usage' ? { type: 'usage', metric: '5h', op: 'below', value: 50 }
-              : t === 'usage-week' ? { type: 'usage', metric: 'week', op: 'below', value: 50 }
-              : t === 'terminals' ? { type: 'terminals', op: 'below', value: 1 }
-              : { type: 'kanban', taskId: '', todoId: '', status: (schedBoard && schedBoard.statuses && schedBoard.statuses[0]) || 'todo' };
-            scheduleDraft.conditions.push(def);
-            renderSchedModal();
-          } else if (act === 'remove-cond') {
-            captureSchedForm();
-            scheduleDraft.conditions.splice(+b.dataset.ci, 1);
-            renderSchedModal();
-          }
-        });
-        // Kanban task/subtask selects restructure the dependent fields; changing
-        // the project reloads its kanban board (for kanban conditions) + services.
-        modal.addEventListener('change', async (e) => {
-          if (e.target.id === 'sm-project') {
-            captureSchedForm();
-            schedBoard = null;
-            try { const r = await apiFetch('/api/kanban?project=' + encodeURIComponent(scheduleDraft.project)); const d = await r.json(); if (d.ok) schedBoard = d.board; } catch { /* ignore */ }
-            renderSchedModal();
-          } else if (e.target.classList.contains('restruct')) { captureSchedForm(); renderSchedModal(); }
-        });
-      }
+      scheduleTab.load();
     }
 
     // ─── Util ───
@@ -21548,8 +11857,7 @@ ${FILES_CSS}
       const err = params.get('auth_error');
       if (err) {
         history.replaceState(null, '', location.pathname);
-        toast('Login failed: ' + err, 'error');
-        window.__crundiAuthErr = err;   // shown under the Google / GitHub buttons too
+        window.__crundiAuthErr = err;   // said over the sign-in
       }
       return false;
     }
@@ -21577,24 +11885,9 @@ ${FILES_CSS}
 
     /** The sign-in screen as the phone app sees it: no form, one way forward. */
     function showPairAgain() {
-      const box = document.querySelector('#login-screen .login-box');
-      if (!box) return;
       const can = (typeof NATIVE_CAN !== 'undefined') ? NATIVE_CAN : [];
       const canPair = can.indexOf('pair') >= 0;
-      box.textContent = '';
-      const add = (tag, text, css) => { const el = document.createElement(tag); el.textContent = text; if (css) el.style.cssText = css; box.appendChild(el); return el; };
-      add('p', 'This phone is not paired with this server', 'font-weight:600;color:var(--text-primary);');
-      add('p', 'Its sign-in ended, or was removed from another device. The app signs in by pairing, not with a password.', 'max-width:300px;');
-      add('p', 'On a computer, or in the browser on this phone, open Crundi, then Settings, then Connect a phone.'
-        + (canPair ? '' : ' In this app, remove this server in the app settings first, then pair again.'), 'max-width:300px;');
-      const btn = add('button', canPair ? 'Pair this phone' : 'Open app settings',
-        'padding:11px 18px;border-radius:var(--radius-sm);border:0;background:var(--accent);color:#fff;font:inherit;font-weight:600;cursor:pointer;');
-      btn.type = 'button';
-      btn.addEventListener('click', () => {
-        try {
-          if (canPair) appBridge().pair(); else appBridge().openSettings();
-        } catch (err) { toast('Open the app settings to pair this phone again', 'error'); }
-      });
+      signin().pair({ can: canPair, go: () => { if (canPair) appBridge().pair(); else appBridge().openSettings(); } });
       // The app is told as well, so it can stop offering what cannot work
       // (bubbles, replies) until the phone is paired again.
       try { if (canPair && appBridge() && appBridge().unpaired) appBridge().unpaired(); } catch (err) { /* an older app */ }
@@ -21624,56 +11917,16 @@ ${FILES_CSS}
         // password typed here would leave an app that looks signed in and
         // gets no notifications. The server refuses it as well.
         if (appBridge() || navigator.userAgent.indexOf('CrundiAndroid/') >= 0) { showPairAgain(); return; }
-        initLogin();
-        $('#password-login').addEventListener('submit', submitPasswordLogin);
-        const cf = $('#collab-login');
-        if (cf) cf.addEventListener('submit', submitCollabLogin);
-        const box = document.querySelector('.login-box');
-        const showCollab = (on) => {
-          if (box) box.classList.toggle('collab-mode', on);
-          if (cf) cf.style.display = on ? 'flex' : 'none';
-          if (on) { const n = $('#collab-login-name'); if (n) n.focus(); }
-        };
-        const cl = $('#collab-login-link');
-        if (cl) cl.addEventListener('click', (ev) => { ev.preventDefault(); showCollab(true); });
-        const cb = $('#collab-login-back');
-        if (cb) cb.addEventListener('click', (ev) => { ev.preventDefault(); showCollab(false); });
-
-        // ─── Keep the focused field above the keyboard ───
-        //
-        // visualViewport shrinks when the on-screen keyboard opens, which is
-        // the only reliable signal for it. Below roughly a phone's keyboard-up
-        // height, the logo and tagline are dropped — they are decoration, and
-        // the field being typed into is not.
-        const screenEl = document.getElementById('login-screen');
-        const vv = window.visualViewport;
-        const fitKeyboard = () => {
-          if (!screenEl || !vv) return;
-          screenEl.classList.toggle('compact', vv.height < 520);
-        };
-        if (vv) { vv.addEventListener('resize', fitKeyboard); fitKeyboard(); }
-        // Belt and braces: even compacted, a field near the bottom can sit
-        // under the keyboard, and browsers disagree about scrolling it up.
-        for (const el of document.querySelectorAll('#login-screen input')) {
-          el.addEventListener('focus', () => {
-            setTimeout(() => {
-              try { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) { /* older browser */ }
-            }, 250);
-          });
-        }
-        $('#setup-saved').addEventListener('change', (ev) => {
-          const btn = $('#setup-done');
-          btn.disabled = !ev.target.checked;
-          btn.style.opacity = ev.target.checked ? '1' : '0.5';
-        });
-        $('#setup-done').addEventListener('click', () => { showApp(); connectSSE(); checkImport(); });
+        signin().start();
       }
     }
 
     // Whatever happens during start-up, never leave the start-up screen over a
     // page that failed to finish: show what is underneath instead.
-    init().catch(function (e) { hideBoot(); throw e; });
-    setTimeout(hideBoot, 12000);
+    // With no answer from the server that is the way in, saying so.
+    function bootGaveUp() { hideBoot(); if (!appReady) signin().stuck(); }
+    init().catch(function (e) { bootGaveUp(); throw e; });
+    setTimeout(() => { if (!appReady) bootGaveUp(); }, 12000);
     initUpdateUi();
 
     // ─── PWA service worker + update watcher ───
@@ -21708,28 +11961,6 @@ ${FILES_CSS}
         w.postMessage({ type: 'SKIP_WAITING' }); // → activate → controllerchange → reload
       };
 
-      const showBanner = (onUpdate) => {
-        if (document.getElementById('pwa-update-banner')) return;
-        const bar = document.createElement('div');
-        bar.id = 'pwa-update-banner';
-        bar.className = 'pwa-upd';
-        bar.setAttribute('role', 'status');
-        bar.innerHTML =
-          '<span class="pwa-upd__icon">' + ic('refresh') + '</span>'
-          + '<span class="pwa-upd__text">'
-          +   '<span class="pwa-upd__title">Sync this device</span>'
-          +   '<span class="pwa-upd__sub">Refreshes this device to match the server. The server itself isn\\u2019t changed.</span>'
-          + '</span>'
-          + '<span class="pwa-upd__actions">'
-          +   '<button class="pwa-upd__btn" type="button">Update</button>'
-          +   '<button class="pwa-upd__x" type="button" title="Dismiss \\u2014 updates automatically on next launch" aria-label="Dismiss">' + ic('x') + '</button>'
-          + '</span>';
-        const close = () => { bar.classList.add('pwa-upd--out'); setTimeout(() => bar.remove(), 220); };
-        bar.querySelector('.pwa-upd__btn').onclick = () => { close(); onUpdate(); };
-        bar.querySelector('.pwa-upd__x').onclick = close;
-        document.body.appendChild(bar);
-      };
-
       navigator.serviceWorker.register('/sw.js').catch((err) => {
         // Silent before: a rejected registration meant push never worked and
         // nothing anywhere said why.
@@ -21748,7 +11979,7 @@ ${FILES_CSS}
           sw.addEventListener('statechange', () => {
             if (sw.state === 'installed' && navigator.serviceWorker.controller && !prompted) {
               prompted = true;
-              showBanner(() => applyUpdate(reg));
+              window.CrundiNotices.sync(() => applyUpdate(reg));
             }
           });
         });

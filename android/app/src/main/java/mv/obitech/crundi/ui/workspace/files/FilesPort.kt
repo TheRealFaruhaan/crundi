@@ -13,10 +13,10 @@ import android.media.ExifInterface
 import android.os.ParcelFileDescriptor
 import android.widget.Toast
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +31,7 @@ import mv.obitech.crundi.api.model.FileText
 import mv.obitech.crundi.api.model.Folder
 import mv.obitech.crundi.api.model.ResolvedFile
 import mv.obitech.crundi.api.model.TransferResult
+import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.workspace.PickedFile
 
 /** A repository of the project: what its routes take ([repo]) and where it is ([dir], absolute). */
@@ -206,7 +207,7 @@ internal object FileDraw {
                 if (closed) return@withLock null
                 val w = width.coerceIn(1, MOST)
                 val bmp = Bitmap.createBitmap(w, (w * ratios[page]).toInt().coerceIn(1, MOST * 2), Bitmap.Config.ARGB_8888)
-                bmp.eraseColor(android.graphics.Color.WHITE)
+                bmp.eraseColor(DsColors.Paper.toArgb())
                 pdf.openPage(page).use { it.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY) }
                 bmp.asImageBitmap()
             }

@@ -1,11 +1,20 @@
 package mv.obitech.crundi.ui.chats
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -21,18 +30,27 @@ import mv.obitech.crundi.api.model.ChatContext
 import mv.obitech.crundi.api.model.ChatModel
 import mv.obitech.crundi.api.model.ChatSettingChange
 import mv.obitech.crundi.api.model.ChatState
+import mv.obitech.crundi.ui.ds.DsFoot
 import mv.obitech.crundi.ui.ds.DsBottomSheet
+import mv.obitech.crundi.ui.ds.DsButton
+import mv.obitech.crundi.ui.ds.DsButtonVariant
 import mv.obitech.crundi.ui.ds.DsContext
+import mv.obitech.crundi.ui.ds.DsFieldError
 import mv.obitech.crundi.ui.ds.DsMenu
 import mv.obitech.crundi.ui.ds.DsMenuItem
 import mv.obitech.crundi.ui.ds.DsMenuPanel
 import mv.obitech.crundi.ui.ds.DsMenuSeparator
 import mv.obitech.crundi.ui.ds.DsMenuValue
+import mv.obitech.crundi.ui.ds.DsPopover
+import mv.obitech.crundi.ui.ds.DsPopoverPanel
 import mv.obitech.crundi.ui.ds.DsSheetNote
 import mv.obitech.crundi.ui.ds.DsSheetRow
 import mv.obitech.crundi.ui.ds.DsSheetSeparator
 import mv.obitech.crundi.ui.ds.DsSheetSurface
+import mv.obitech.crundi.ui.ds.DsWhenField
+import mv.obitech.crundi.ui.ds.DsWhenKind
 import mv.obitech.crundi.ui.ds.dsPhone
+import mv.obitech.crundi.ui.theme.DsDimens
 import mv.obitech.crundi.ui.theme.DsType
 
 /*
@@ -479,10 +497,41 @@ internal fun SendLaterMenu(
             if (c == SendLaterChoice.TurnEnd) ChoiceSeparator()
             val why = SendLater.unavailable(c, draft, limitWarmup, now)
             ChoiceItem(
-                SendLater.title(c), { if (why == null) { actions.sendLater(c); close() } },
+                SendLater.title(c), { if (why == null) { if (c != SendLaterChoice.Pick) close(); actions.sendLater(c) } },
                 description = why, value = SendLater.time(c, now), mono = true, unavailable = why != null, tick = false,
             )
         }
+    }
+}
+
+/**
+ * "Pick a date and time…": in the menu's place, one field that opens the shared picker (a round moment half an hour
+ * ahead to begin with), then Cancel and Schedule. A moment that has passed says so under the field.
+ */
+@Composable
+internal fun SendLaterPick(actions: ComposerActions, close: () -> Unit, inPlace: Boolean = false, phone: Boolean = dsPhone(), now: Long = System.currentTimeMillis()) {
+    val opened = remember { now }
+    var at by remember { mutableStateOf(SendLater.soon(opened)) }
+    var why by remember { mutableStateOf<String?>(null) }
+    val title = "Send later"
+    val description = "Pick a date and time"
+    val body: @Composable ColumnScope.() -> Unit = {
+        Column(Modifier.fillMaxWidth().padding(DsDimens.S2), verticalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
+            DsWhenField(at, { at = it; why = null }, DsWhenKind.DateTime, "Date and time", Modifier.fillMaxWidth(), min = SendLater.soon(opened - SendLater.SOON).take(10))
+            why?.let { DsFieldError(it) }
+            DsFoot(phone) { tall ->
+                DsButton("Cancel", close, tall, variant = DsButtonVariant.Ghost)
+                DsButton("Schedule", {
+                    val ms = SendLater.picked(at, System.currentTimeMillis())
+                    if (ms == null) why = "That time has already passed" else { close(); actions.sendLaterAt(ms) }
+                }, tall, variant = DsButtonVariant.Primary)
+            }
+        }
+    }
+    when {
+        phone && inPlace -> DsSheetSurface(title = title, description = description, form = true, dialog = true, content = body)
+        inPlace -> DsPopoverPanel(title, description = description, content = body)
+        else -> DsPopover(true, close, title, description = description, content = body)
     }
 }
 
@@ -511,6 +560,7 @@ fun ComposerMenuPanel(menu: ComposerMenu, info: ComposerInfo, phone: Boolean, dr
     when (menu) {
         ComposerMenu.Mode -> ModeMenu(true, info, none, {}, inPlace = true, phone = phone)
         ComposerMenu.SendLater -> SendLaterMenu(true, draft, info.limitWarmup, editing, none, {}, inPlace = true, phone = phone, now = now)
+        ComposerMenu.SendLaterPick -> SendLaterPick(none, {}, inPlace = true, phone = phone, now = now)
         else -> ModelMenu(menu, info, busy, none, {}, inPlace = true, phone = phone)
     }
 }

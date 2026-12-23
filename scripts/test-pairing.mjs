@@ -126,13 +126,15 @@ ok(cv.CAPABILITIES.includes('pairing'), 'the handshake says this server can pair
 // ─── The screen that shows the code ───
 const pageSrc = readFileSync(join(root, 'src', 'webapp-html.js'), 'utf8');
 const phone = readFileSync(join(root, 'app', 'vendor', 'crundi-phone.js'), 'utf8');
-ok(pageSrc.includes('data-action="phone-connect"') && pageSrc.includes("case 'phone-connect':") && pageSrc.includes('/vendor/crundi-phone.js'), 'Settings has a Connect a phone button, and it is wired to the dialog');
-ok(/if \(userRole !== 'collaborator' && window\.CrundiPhone\)/.test(pageSrc), 'the section is not drawn for a collaborator');
+const settings = readFileSync(join(root, 'app', 'vendor', 'crundi-settings.js'), 'utf8').replace(/\r\n/g, '\n');
+const phonePage = settings.slice(settings.indexOf("id: 'phone',"), settings.indexOf("id: 'device',"));
+ok(phonePage.includes('window.CrundiPhone.connect(') && pageSrc.includes('/vendor/crundi-phone.js'), 'Settings has a Connect a phone button, and it is wired to the dialog');
+ok(/when: function \(k\) \{ return k\.role !== 'collaborator'; \}/.test(phonePage), 'the page is not drawn for a collaborator');
 ok(/doneClass: crundiCodeDoneClass\(\), doneMs: CRUNDI_CODE_DONE_MS/.test(src), 'the server tells the page how to play the ending');
 ok(phone.includes("'/api/pair/start'") && phone.includes("'/api/pair/status'") && phone.includes("'/api/pair/cancel'") && phone.includes('svg.classList.add(d.doneClass)'), 'the dialog asks for a code, watches it, plays the ending, and takes back a code it closes on');
 ok(/if \(code && !paired\) post\(apiFetch, '\/api\/pair\/cancel'/.test(phone), 'a code is only withdrawn if no phone used it');
-ok(phone.includes("'/api/push/mobile/key'") && phone.includes("input.type = 'password'") && !/keyHint[^;]*input\.value/.test(phone), 'the push key is entered in a masked field and never filled back in');
-ok(pageSrc.includes("x.device && x.device.name ? x.device.name + ' (Crundi app)'"), 'a paired phone is listed by its name among the signed-in devices');
+ok(phonePage.includes("'/api/push/mobile/key'") && /name: 'key', kind: 'secret'/.test(phonePage) && !/value: s\.keyHint/.test(phonePage), 'the push key is entered in a masked field and never filled back in');
+ok(/label: x\.device && x\.device\.name|x\.device && x\.device\.name \? x\.device\.name/.test(settings) && settings.includes("x.device && x.device.name ? 'Crundi app'"), 'a paired phone is listed by its name among the signed-in devices');
 
 // A phone opening "localhost" opens itself. A pairing link made where Crundi
 // is open at a loopback address (the desktop app) uses the public address,

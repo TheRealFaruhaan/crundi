@@ -228,6 +228,19 @@
 /* Checks and History: ds-cards in a column. */
 .wf-tab__side { display: flex; flex-direction: column; gap: var(--s-3); max-width: 920px; padding: var(--s-3); }
 .wf-tab__side .ds-card { display: flex; flex-direction: column; gap: var(--s-2); }
+/* The Checks' pictures (shotsNode: the Widgets tab and a transcript's widget_render): a row that scrolls sideways (on purpose), each picture
+   150 high (180 on the phone) on --bg0 under a --line edge, its frame and state under it in mono 12 --t3. Pressed, it opens
+   large in the media viewer. */
+.wf-shots { display: flex; gap: var(--s-2); overflow-x: auto; padding: var(--s-2) var(--s-05) var(--s-1); }
+.wf-shot {
+  display: flex; flex: none; flex-direction: column; align-items: flex-start; gap: var(--s-1); margin: 0; padding: 0; border: 0; border-radius: var(--r-ctl);
+  background: none; color: var(--t3); font: 12px/1.5 var(--mono); text-align: left; cursor: zoom-in; -webkit-appearance: none; appearance: none;
+}
+.wf-shot__i { box-sizing: border-box; display: block; width: auto; height: 150px; border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--bg0); -webkit-user-drag: none; }
+@media (hover: hover) { .wf-shot:hover .wf-shot__i { border-color: var(--line-2); } }
+.wf-shot:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.wf-shot__t { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 640px) { .wf-shot__i { height: 180px; } }
 .wf-tab__stage > .wf-view { position: absolute; inset: 0; height: auto; }
 /* The phone: the list is a strip of chips, and the bar's buttons are in its "…" sheet. */
 @media (max-width: 640px) {

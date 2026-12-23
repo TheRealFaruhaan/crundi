@@ -215,6 +215,7 @@ internal fun repoFigures(x: GitRepo): String? = listOfNotNull(
 @Composable
 internal fun GitBands(state: GitTabState, repo: GitRepo, ui: GitUi, w: GitWhere) {
     val r = repo.repo
+    GitStale(state, ui)
     state.opIn(r)?.let { GitRunning(it, ui, w) }
     state.failures[r]?.let { GitFailure(it, state, repo, ui, w) }
     repo.error?.let { DsAlertLine(DsAlertTone.Bad, it, Modifier.padding(horizontal = DsDimens.S3, vertical = DsDimens.S2), actionLabel = "Try again", onAction = ui::refresh, actionIcon = "refresh") }
@@ -227,9 +228,17 @@ internal fun GitBands(state: GitTabState, repo: GitRepo, ui: GitUi, w: GitWhere)
     if (repo.head?.detached == true && repo.doing == null && !state.collaborator) GitDetached(repo, ui)
 }
 
+/** The repositories on show could not be asked for again: they stay, why over them, with Retry (F91, as Files' F77). */
+@Composable
+private fun GitStale(state: GitTabState, ui: GitUi) {
+    val why = state.stale ?: return
+    DsAlertLine(DsAlertTone.Bad, "Could not refresh the repository: " + why.trim().trimEnd('.'), Modifier.padding(horizontal = DsDimens.S3, vertical = DsDimens.S2), actionLabel = "Retry", onAction = ui::refresh, icon = "alert-circle")
+}
+
 /** Over a page on the phone and in a panel (F57): what runs, with its Cancel, and what failed, with its ways on. */
 @Composable
 internal fun GitPageBands(state: GitTabState, repo: GitRepo, ui: GitUi, w: GitWhere) {
+    GitStale(state, ui)
     state.opIn(repo.repo)?.let { GitRunning(it, ui, w) }
     state.failures[repo.repo]?.let { GitFailure(it, state, repo, ui, w) }
 }
