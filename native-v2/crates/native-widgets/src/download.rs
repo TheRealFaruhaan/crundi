@@ -5,6 +5,7 @@
 use crate::eval::{s, Eval, Row, Zone};
 use crate::host::{Action, Do, Done, Export};
 use crate::leaf::Hand;
+use crate::model::Env;
 use crate::look::{self, body, icon, mono};
 use crate::runtime::Native;
 use crate::sizes::ROW_2;
@@ -20,17 +21,17 @@ use std::rc::Rc;
 const MOST: usize = 20 * 1024 * 1024;
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct Dl { label: SharedString, row: bool, web: bool, name: SharedString, size: Option<u64>,
+pub struct Dl { label: SharedString, row: bool, low: bool, web: bool, name: SharedString, size: Option<u64>,
     /// Its file, whose size the host knows.
     pub file: Option<String>,
 }
 
 impl Dl {
-    pub fn read(p: &Value, ev: &Eval) -> Dl {
+    pub fn read(p: &Value, ev: &Eval, env: Env) -> Dl {
         let from = p.get("from").cloned().unwrap_or_default();
         let kept = s(&from, "draw").or(s(&from, "file")).and_then(|c| ev.path(c)).map(|v| match v { Value::Array(a) => a.first().cloned().unwrap_or_default(), v => v });
         Dl {
-            label: ev.text(p.get("label")), row: s(p, "style") == Some("row"), web: from.get("url").is_some(), name: name(&from, p.get("name"), ev, "").into(), size: kept.and_then(|k| k.get("size")?.as_u64()),
+            label: ev.text(p.get("label")), row: s(p, "style") == Some("row"), low: env.low || env.compact, web: from.get("url").is_some(), name: name(&from, p.get("name"), ev, "").into(), size: kept.and_then(|k| k.get("size")?.as_u64()),
             file: from.get("path").map(|t| ev.text(Some(t)).trim().to_string()).filter(|p| !p.is_empty() && !elsewhere(p)),
         }
     }
@@ -46,14 +47,14 @@ impl Dl {
         let col = div().w_full().flex().flex_col().items_start().gap(T::S_2);
         if !self.row {
             let words = if saved { "Saved".into() } else { self.label.clone() };
-            let b = if busy { w::busy("go", "Preparing…", Kind::Default, Ctl::Normal) } else { crate::button::face("go", &words, Ico::from_name("download"), Kind::Default, Ctl::Normal, false, false).on_click(hand.press(None)) };
+            let b = if busy { w::busy("go", "Preparing…", Kind::Default, Ctl::Small) } else { crate::button::face("go", &words, Ico::from_name("download"), Kind::Default, Ctl::Small, false, false).on_click(hand.press(None)) };
             return col.child(b.max_w_full()).children(failed);
         }
         let sub = self.sub(size);
-        let row = crate::list::li("go", if sub.is_empty() { T::H_CTL } else { ROW_2 }, true, false, true)
+        let row = crate::list::li("go", if !sub.is_empty() { ROW_2 } else if self.low { T::H_SM } else { T::H_CTL }, true, false, true)
             .child(icon(if self.web { "globe" } else { "file" }, T::IC_ROW, T::t3()))
             .child(div().flex_1().min_w_0().flex().flex_col().child(body(self.label.clone(), T::t1()).truncate()).when(!sub.is_empty(), |d| d.child(mono(sub, T::t2()).truncate())))
-            .child(if busy { w::spinner(T::SPIN).into_any_element() } else { icon("download", px(16.), T::t3()) })
+            .child(if busy { w::spinner(T::SPIN).into_any_element() } else { div().w(px(16.)).flex().justify_center().child(icon("download", T::IC_ROW, T::t3())).into_any_element() })
             .when(!busy, |d| d.on_click(hand.press(None)));
         col.child(row).children(failed)
     }

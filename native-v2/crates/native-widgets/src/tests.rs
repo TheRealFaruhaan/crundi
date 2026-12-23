@@ -282,6 +282,28 @@ fn every_input_is_reached_by_keys(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn tab_goes_through_the_fields_in_order(cx: &mut TestAppContext) {
+    let _g = alone();
+    init(cx);
+    let view = json!({ "type": "stack", "children": [
+        { "type": "input", "id": "name", "label": "Name" }, { "type": "choice", "id": "size", "label": "Size", "options": [{ "value": "s", "label": "S" }, { "value": "m", "label": "M" }] },
+        { "type": "switch", "id": "on", "label": "On" }, { "type": "slider", "id": "level", "label": "Level", "min": 0, "max": 10 },
+        { "type": "choice", "id": "one", "label": "One", "multiple": true, "options": [{ "value": 1, "label": "One" }] }, { "type": "rating", "id": "stars", "label": "Stars" },
+    ] });
+    let host = widget(view, json!({}), json!({}));
+    let (native, cx) = mount(&host, 360., cx);
+    focus(&native, "name", cx);
+    let mut at = vec![];
+    for _ in 0..5 {
+        cx.update(|window, cx| window.focus_next(cx));
+        cx.run_until_parked();
+        let on = cx.update(|window, cx| ["size", "on", "level", "one", "stars"].into_iter().find(|i| native.read(cx).leaf_of(i).is_some_and(|l| l.read(cx).field.as_ref().unwrap().focus.is_focused(window))));
+        at.extend(on);
+    }
+    assert_eq!(at, ["size", "on", "level", "one", "stars"]);
+}
+
+#[gpui::test]
 fn a_chart_says_what_is_under_the_pointer(cx: &mut TestAppContext) {
     let _g = alone();
     init(cx);
@@ -354,8 +376,8 @@ fn downloads_are_made_from_the_widgets_own_data(cx: &mut TestAppContext) {
     ] });
     let host = widget(view, json!({ "d": { "day": "mon", "rows": [{ "n": "a & b", "v": 1 }, { "n": "c", "v": 2 }] } }), json!({}));
     let (native, cx) = mount(&host, 560., cx);
-    // Buttons of 32 with 12 between.
-    let mut go = |i: usize| { cx.simulate_click(point(px(20.), px(16. + 44. * i as f32)), Modifiers::default()); cx.run_until_parked(); host.asked.borrow_mut().pop() };
+    // Buttons of 28 with 12 between.
+    let mut go = |i: usize| { cx.simulate_click(point(px(20.), px(14. + 40. * i as f32)), Modifiers::default()); cx.run_until_parked(); host.asked.borrow_mut().pop() };
     let made = |d: Option<Do>| match d { Some(Do::Download { name, from: crate::Export::Made(b) }) => (name, b.to_vec()), d => panic!("{d:?}") };
     let (name, csv) = made(go(0));
     assert_eq!((name.as_str(), String::from_utf8(csv).unwrap().as_str()), ("t.csv", "Name\r\na & b\r\nc\r\n"));

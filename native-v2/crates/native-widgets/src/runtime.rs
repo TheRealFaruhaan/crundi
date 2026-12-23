@@ -353,7 +353,7 @@ impl Native {
             Kind::List => {
                 let rows = ev.rows(p.get("items"), s(p, "key"), false);
                 let more = rows.len().saturating_sub(crate::sizes::DRAWN);
-                let slots = self.each(&rows, &slot("item"), path, plain, world, cx);
+                let slots = self.each(&rows, &slot("item"), path, Env { low: yes(p, "dense"), ..plain }, world, cx);
                 let rows = rows.into_iter().take(crate::sizes::DRAWN).map(|r| { let on = p.get("selected").is_some_and(|c| ev.on(&r).cond(c)); (r, on) }).collect();
                 (Face::Rows { rows, more, empty: ev.text_or(p.get("empty"), "Nothing to show") }, slots)
             }

@@ -440,7 +440,7 @@ impl Code {
         };
         let bar = div().flex_none().h(CODE_BAR).mt(px(-2.)).mr(-T::S_2).flex().items_center().gap(T::S_2)
             .when(!self.language.is_empty(), |d| d.child(words(self.language.clone(), T::TX_SMALL, 1., T::t3()).font_family(T::MONO_DS).font_weight(T::W_500)))
-            .child(w::row_icon_button("copy", w::IconName::Copy, "Copy").on_click(copy));
+            .child(w::row_icon_button("copy", w::IconName::Copy, "Copy").p_0().on_click(copy));
         panel(ground).child(div().w_full().flex().items_start().gap(T::S_2).child(text).child(bar))
     }
 }

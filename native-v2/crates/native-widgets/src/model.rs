@@ -19,6 +19,8 @@ pub struct Env {
     pub card: bool,
     /// `density: compact`, the view's or the nearest card's.
     pub compact: bool,
+    /// In a dense list's row: a row in it is low too.
+    pub low: bool,
     /// The form it is in.
     pub form: Option<NodeId>,
 }
@@ -117,7 +119,7 @@ pub fn read(view: &View, id: NodeId, ev: &Eval, env: Env, path: &str) -> Model {
         Kind::Graph => Model::Graph(graph::Graph::read(p, ev)),
         Kind::Svg => Model::Svg(svg::Svg::read(p, ev)),
         Kind::Button => Model::Button(button::Btn::read(p, ev, env)),
-        Kind::Download => Model::Download(download::Dl::read(p, ev)),
+        Kind::Download => Model::Download(download::Dl::read(p, ev, env)),
         Kind::Divider => Model::Divider,
         k if inputs::is_field(k) => Model::Field(Rc::new(inputs::FieldM::read(view, k, p, ev, env))),
         _ => Model::Nothing,

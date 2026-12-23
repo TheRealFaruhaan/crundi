@@ -207,7 +207,7 @@ impl Field {
     pub fn new(m: &FieldM, cx: &mut App) -> Field {
         Field {
             value: m.value.clone(), sent: Some(m.value.clone()), dirty: false, editing: false, error: None, retry: false, status: "", seq: 0, later: None, clock: None, text: None, given: String::new(), push: true, hex: None,
-            subs: vec![], focus: cx.focus_handle(), want: false, drag: Rc::default(), anchor: Rc::default(),
+            subs: vec![], focus: cx.focus_handle().tab_stop(true), want: false, drag: Rc::default(), anchor: Rc::default(),
         }
     }
     /// A value from the store or from us, not from the person's keys.
@@ -543,7 +543,7 @@ impl Leaf {
                     let me = me.clone();
                     cx.defer(move |cx| { me.update(cx, |me, cx| me.changes(v, How::Now, cx)).ok(); });
                 }).full();
-                div().w_full().track_focus(&focus).when(bad, |d| d.rounded(T::R_CTL).border_1().border_color(T::bad())).child(d).into_any_element()
+                div().w_full().track_focus(&focus.clone().tab_stop(false)).when(bad, |d| d.rounded(T::R_CTL).border_1().border_color(T::bad())).child(d).into_any_element()
             }
         }
     }
