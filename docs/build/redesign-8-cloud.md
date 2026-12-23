@@ -1,6 +1,6 @@
 # Phase 8: jobs for cloud sessions
 
-Jobs A to E are done and joined (24 Dec). **The second batch, F to I, is at the
+Jobs A to E are done and joined (24 Dec). **The second batch, F to J, is at the
 end, with rules of its own; read "For every job" first, then those.**
 
 Five jobs the owner runs as Claude cloud sessions, beside the factory. Each is
@@ -131,7 +131,7 @@ folders, `native-v2/crates/planning/src/{mindmap,schedule}/**`. Not `settings*`,
 
 ---
 
-# The second batch: F, G, H, I
+# The second batch: F, G, H, I, J
 
 The shared controls (buttons, fields, menus, dialogs, forms, lists of choices) are
 in `crates/widgets` now, in the design system's look. Every rule of "For every
@@ -244,3 +244,62 @@ places come from there.
 3. 9.2: a value that changes redraws only what is bound to it. A test that counts.
 4. `capture/`: only an empty `mod.rs`; others write it.
 5. The web's `/dev/style#native-widgets` at 360, 560 and 960 wide beside yours.
+
+## Job J: the factory editor never loses an edit
+
+Repairs from the Tech lead's reading of job B; no new look, so the first batch's
+"restyle nothing" holds here. Files: `native-v2/crates/planning/src/factories/**` but
+`canvas/` (job G is there; of `mod.rs` leave its one line to it),
+`native-v2/crates/core/src/{time,days}.rs` (added to, nothing changed), one feature in
+`native-v2/Cargo.toml` (17), `native-v2/test/planning/factories.mjs`. Found by reading,
+none reproduced: check each in the code first, and say so if one is wrong. Each of 1
+to 9 gets a test that fails on today's code. In this order:
+
+1. `edit.rs` `save_now`: nothing stops a second save while one is out (autosave,
+   Ctrl S, Back): the same `baseVersion` goes twice, our own save comes back as
+   "Changed elsewhere", or its answer is dropped and the edits are gone. A `saving`
+   flag; "again" is remembered and sent with the new version; `then` runs after the last.
+2. `edit.rs` `"e-back"` ignores the save's answer. Close only when saved; else stay,
+   show the reason, offer "Leave without saving" and "Stay". The error page's own
+   Back still closes.
+3. `edit.rs` `open` replaces the editor's state without looking at `dirty`
+   (`mod.rs` `open_run_in_tab`, `open_sub` leave it behind): the same save-or-ask first.
+4. `mod.rs` `on_signed_out` uses `reset_quiet`: up to 1.2 s of edits go. Save first; a
+   dirty editor counts as unfinished work. Give one function that says whether
+   something is unsaved and one that saves it: quitting and sign-out call them
+   (another builder writes that side).
+5. `view.rs` `typing in a run's Usage limits` (854, 541; `parts.rs` 388): the old
+   number comes back in the box while Apply sends the typed one.
+6. `parts.rs` `sync` fights the typing wherever the model cleans the value at each
+   key: numbers (`edit.rs` 856 to 903: "8" becomes 50), lists (rules 892, pinned, allow
+   and deny 809: a new line, comma or space is eaten). While the box has the focus its
+   own text stands; clamp and tidy on leaving. One repair in `parts`; tests: typing
+   "80", a new line in rules.
+7. `parts.rs` 337 `look` compares only the number of rows, so old names stay drawn
+   while Enter picks from the new list. Compare the whole `Slash`.
+8. `view.rs` 207 `showing` leaves out a hidden or minimised window: the 60 s read,
+   the minute words and the waits go on. As `workspace/src/git/poll.rs` does; one read
+   when it comes back.
+9. `mod.rs` 325 `run_event`: a `factories` event without a project is dropped while a run
+   is on (`app/vendor/crundi-factory-bench.js`); a burst is gathered for 250 ms, one
+   request out plus one "again"; triggers are read only when idle.
+10. `mod.rs` 559 `panel_load`, 391 `load_library`: a failed read is taken for an empty list.
+    Keep what is shown; with nothing shown, say it could not load, with Retry.
+11. `mod.rs` 598: any event opens Triggers again after it was folded. Only on a
+    project's first load.
+12. `edit.rs` 1151, the Gatekeeper's models in the web's order: Haiku, Sonnet, Opus,
+    Fable, then an unknown one.
+13. `edit.rs` 693: Ctrl S saves only when something changed; only the button forces.
+14. After a conflict "Changed elsewhere" and Reload stay, and nothing is saved by
+    itself until it is reloaded.
+15. `reload`: a failed read says why, in a toast.
+16. `dlg.rs`: the forms that hold a PIN, a passphrase or a webhook's secret get a
+    `Debug` that leaves them out.
+17. serde_json's `float_roundtrip`, so a long number goes back as it came.
+18. A Reload during a drag ends the drag first.
+19. What `words.rs` has twice goes, and `core/src/flow/live.rs` is called: `clock`
+    (`work_time`), `money`, `run_short` (`short`), `LIVE`, `is_live` and `model.rs`'s `ACTIVE`,
+    `is_active` (`active`), `waiting_of` (`open_waiting`), `WaitLine`, `wait_line`, `Tone`,
+    `RunTime` (`Figures`: core's clock is the right one). `MONTHS` and `days_back` are in
+    `core/src/days.rs`. `day_word`, `when`, `ago`, `short_ago`, `to_midnight` move to
+    `core/src/time.rs`, held by the web's cases.
