@@ -32,3 +32,14 @@ pub mod tools;
 pub mod voice;
 pub mod voiceio;
 pub mod webmd;
+
+// Redesign phase 8: the pure rules the redesign's screens share with the web and Android, each held by the
+// fixture they pass (scripts/fixtures, read through `fixtures`).
+pub mod crop;
+#[cfg(test)]
+pub mod fixtures;
+pub mod fit;
+pub mod jump;
+pub mod pace;
+pub mod project;
+pub mod usage_chart;

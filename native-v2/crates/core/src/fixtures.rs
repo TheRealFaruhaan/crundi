@@ -1,0 +1,25 @@
+//! The shared fixtures of scripts/fixtures/ (the ones the web's scripts/test-*.mjs and Android pass), read for
+//! core's tests with their line endings normalised, so a Windows checkout (CRLF) passes as Linux does.
+
+use std::path::PathBuf;
+
+/// The repository's scripts/fixtures folder.
+pub fn dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../scripts/fixtures")
+}
+
+/// One fixture's text, "\r\n" made "\n". `name` is relative to scripts/fixtures ("usage-pace.json", "git/x.json").
+pub fn text(name: &str) -> String {
+    let p = dir().join(name);
+    std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("fixture {}: {e}", p.display())).replace("\r\n", "\n")
+}
+
+/// One fixture parsed as JSON.
+pub fn json(name: &str) -> serde_json::Value {
+    serde_json::from_str(&text(name)).unwrap_or_else(|e| panic!("fixture {name}: {e}"))
+}
+
+/// Numbers compared as the fixtures' notes say: to 4 decimals.
+pub fn near(a: f64, b: f64) -> bool {
+    (a - b).abs() < 1e-4
+}
