@@ -1182,7 +1182,7 @@ if (!headless.isSupported()) {
         host.querySelector('.gt-f[data-conflict]').click();
         await wait(() => host.querySelectorAll('.gt-cf').length >= 1);
         await frames();
-        const out = { band, n: host.querySelectorAll('.gt-cf').length, uses: [...host.querySelectorAll('.gt-cf [data-gt="k-pick"]')].map((b) => b.textContent.trim()).slice(0, 4), over: over() };
+        const out = { band, n: host.querySelectorAll('.gt-cf').length, uses: [...host.querySelectorAll('.gt-cf [data-gt="k-pick"]')].map((b) => b.textContent.trim()).slice(0, 4), whole: [...host.querySelectorAll('.gt-whole [data-gt="k-whole"]')].map((b) => b.textContent.trim()), over: over() };
         host.querySelector('.gt-cf [data-gt="k-pick"][data-v="b"]').click();
         await frames();
         out.done = host.querySelectorAll('.gt-cf--done').length;
@@ -1190,6 +1190,7 @@ if (!headless.isSupported()) {
       ok(/Merging feature\/x into dev/.test(r.band || ''), label + ': mid-merge: the band says so', J(r));
       const CS = fx('conflict').sides;
       ok(r.n === fx('conflict').parts.filter((x) => x.n != null).length && J(r.uses) === J(['Use ' + CS.a.label, 'Use ' + CS.b.label, 'Both, ' + CS.a.label + ' first', 'Both, ' + CS.b.label + ' first']), label + ': a conflict: each side, named, and both orders', J(r));
+      ok(J(r.whole) === J(['Use ' + CS.a.label, 'Use ' + CS.b.label]), label + ': the whole file from one side, in the same words', J(r.whole));
       ok(r.done === 1, label + ': a choice is kept and shown', J(r));
       ok(!r.over, label + ': the conflict fits', J(r));
       await shotOf(key, '7-conflict');

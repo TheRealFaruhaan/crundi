@@ -13,8 +13,17 @@
 
 .ff-editor { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--bg0); }
 /* The bar (3.3.1): ds-bar, its pieces in a row. */
-.ff-bar { background: var(--bg1); }
-.ff-bar > .ds-crumbs { min-width: 0; flex: 0 1 auto; }
+.ff-bar { container: ff-bar / inline-size; background: var(--bg1); }
+/* Never drawn under what follows: short of room the name ends in "…", then the crumbs are cut at their own edge. */
+.ff-bar > .ds-crumbs { min-width: 0; flex: 0 1 auto; overflow: clip; overflow-clip-margin: 4px; }
+/* The bar's folds, so the names keep their room (24 Dec): first the words of Open all and Close all and the limits
+   ("of 8:00:00"), then the handoffs and the issues' words, last the figures, "Saved" and the words of Start. */
+@container ff-bar (max-width: 1239px) { .ff-bar__all > .ff-btn__t, .ff-bar__of { display: none; } .ff-bar__all { width: 28px; padding: 0; } }
+@container ff-bar (max-width: 1039px) { .ff-bar__hand, .ff-issues__w { display: none; } }
+@container ff-bar (max-width: 859px) {
+  .ff-bar > .ds-bar__meta, .ff-bar__start > .ff-btn__t, .ff-save--saved, .ff-save--dirty, .ff-save--saving { display: none; }
+  .ff-bar__start { width: 28px; padding: 0; }
+}
 .ff-save { display: inline-flex; align-items: center; gap: var(--s-2); flex: none; font-size: 12px; line-height: 1.5; color: var(--t3); white-space: nowrap; }
 .ff-save--conflict, .ff-save--error { color: var(--bad); }
 .ff-bar--phone { gap: var(--s-2); padding: 0 var(--s-2); }
@@ -248,7 +257,7 @@
 .ff-warnmark { position: absolute; top: -7px; right: -7px; display: flex; color: var(--ff-amber); background: var(--ff-bg); border-radius: 50%; padding: 1px; }
 /* An error's first words beside its node (the rest in its tooltip and the Issues list). */
 .ff-icard { position: absolute; left: calc(100% + 8px); top: 0; width: 148px; display: flex; gap: 6px; align-items: flex-start; padding: 6px 8px;
-  border-radius: 8px; background: var(--ff-bad-dim); border: 1px solid color-mix(in srgb, var(--ff-red) 50%, transparent); color: var(--ff-red); font-size: 12px; line-height: 16px; pointer-events: none; }
+  border-radius: 8px; background: linear-gradient(var(--ff-bad-dim), var(--ff-bad-dim)), var(--ff-bg); border: 1px solid color-mix(in srgb, var(--ff-red) 50%, var(--ff-bg)); color: var(--ff-red); font-size: 12px; line-height: 16px; pointer-events: none; }
 .ff-icard .ff-ic { margin-top: 1px; }
 
 /* Ports: 8 round, hollow; a Finish's edge in --ok. An unwired output says its name under it. */
@@ -373,7 +382,11 @@
 /* ─── The run view (3.4) and its Detail (3.5) ─── */
 /* The change request's title gives way first; then the factory's name; "Factories" and the short id never (F200). */
 .ff-host .ff-crumb-keep { flex: none; overflow: visible; }
-.ff-bar__cr { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 1.5; color: var(--t2); }
+/* (Shares this far apart: even a tenth of a pixel off the name would end it in "…".) */
+.ff-bar__cr { flex: 0 1000000000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 1.5; color: var(--t2); }
+/* The Detail's facts give way after the change request's title and before the names. */
+.ff-bar > .ds-bar__meta:has(> .ff-bar__tree) { flex: 0 100000 auto; min-width: 0; }
+.ff-bar__tree { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ff-runstate { display: inline-flex; align-items: center; gap: 6px; flex: none; font-size: 12px; color: var(--t2); white-space: nowrap; }
 .ff-bar--panel { gap: var(--s-2); padding: 0 var(--s-2); }
 .ff-viewer .ff-needs { flex: none; }

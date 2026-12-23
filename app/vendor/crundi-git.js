@@ -2819,7 +2819,7 @@
         if (!d) return;
         if (isResolved) { put(body, empty('check', 'Resolved', 'This file is marked resolved and staged. Put the conflict back to choose again.')); return; }
         var A = useLabel('a'), Bn = useLabel('b');
-        if (d.tooBig) { put(body, '<div class="gt-dbody--pad">' + empty('file', 'This file is too large to show here', 'Keep one side whole, or edit it by hand in Files.', '<span class="gt-empty__a">' + btn('Use ' + A + '’s', { gt: 'k-whole', data: { v: 'a' } }) + btn('Use ' + Bn + '’s', { gt: 'k-whole', data: { v: 'b' } }) + '</span>') + '</div>'); return; }
+        if (d.tooBig) { put(body, '<div class="gt-dbody--pad">' + empty('file', 'This file is too large to show here', 'Keep one side whole, or edit it by hand in Files.', '<span class="gt-empty__a">' + btn('Use ' + A, { gt: 'k-whole', data: { v: 'a' } }) + btn('Use ' + Bn, { gt: 'k-whole', data: { v: 'b' } }) + '</span>') + '</div>'); return; }
         if (/deleted/.test(d.kind || '') || oneSided()) {
           // Deleted in one side, or added in one side only: keep the file, or not; the side by its own name.
           var sides = K.data.sides || {}, added = oneSided();
@@ -2837,8 +2837,8 @@
         }
         if (d.binary) {
           put(body, '<div class="gt-dbody--pad"><div class="gt-ask"><div class="gt-ask__t">Both sides changed this file. It is not text, so choose one whole.</div><div class="gt-ask__o">'
-            + '<button type="button" class="ds-opt" data-gt="k-whole" data-v="a"><span class="ds-opt__t">' + esc('Use ' + A + '’s') + '</span><span class="ds-opt__d">' + esc((K.data.sides.a || {}).sub || '') + '</span></button>'
-            + '<button type="button" class="ds-opt" data-gt="k-whole" data-v="b"><span class="ds-opt__t">' + esc('Use ' + Bn + '’s') + '</span><span class="ds-opt__d">' + esc((K.data.sides.b || {}).sub || '') + '</span></button></div></div></div>');
+            + '<button type="button" class="ds-opt" data-gt="k-whole" data-v="a"><span class="ds-opt__t">' + esc('Use ' + A) + '</span><span class="ds-opt__d">' + esc((K.data.sides.a || {}).sub || '') + '</span></button>'
+            + '<button type="button" class="ds-opt" data-gt="k-whole" data-v="b"><span class="ds-opt__t">' + esc('Use ' + Bn) + '</span><span class="ds-opt__d">' + esc((K.data.sides.b || {}).sub || '') + '</span></button></div></div></div>');
           return;
         }
         if (K.mode === 'edit') { drawEdit(); return; }
@@ -2862,7 +2862,7 @@
             + (baseL ? btn(K.base[i] ? 'Hide how it was' : 'As it was before', { kind: 'ghost', icon: 'eye', gt: 'k-base', data: { i: i }, title: 'Show the lines as they were before either changed them' }) : '') + '</div></div>';
           n += Math.max(lines(p.a).length, lines(p.b).length);
         });
-        h += '</div><div class="gt-whole"><span>Whole file</span>' + btn('Use ' + A + '’s', { kind: 'ghost', gt: 'k-whole', data: { v: 'a' } }) + btn('Use ' + Bn + '’s', { kind: 'ghost', gt: 'k-whole', data: { v: 'b' } }) + '</div>';
+        h += '</div><div class="gt-whole"><span>Whole file</span>' + btn('Use ' + A, { kind: 'ghost', gt: 'k-whole', data: { v: 'a' } }) + btn('Use ' + Bn, { kind: 'ghost', gt: 'k-whole', data: { v: 'b' } }) + '</div>';
         put(body, h);
       }
       // The file as text: what is chosen in place; what is not, with git's markers (to edit, and to save as text).

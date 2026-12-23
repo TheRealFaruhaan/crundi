@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { genId, MANAGER_ID, PERMISSION_PRESETS, branchesOf, rosterOfNode, shownName, shownLabel } from '../../../src/factory-model.js';
-import { Field, Text, Num, Select, Toggle, SkillText, ChoiceList, RunsOnField } from './fields.jsx';
+import { Field, Text, Num, ListField, Select, Toggle, SkillText, ChoiceList, RunsOnField } from './fields.jsx';
 import { Btn, Sect, Alert, PanelHead, copyJson } from './ui.jsx';
 import { stepName } from './convert.js';
 import { Icon } from './icons.jsx';
@@ -142,14 +142,14 @@ export function NodeInspector({ f, node, issues, skills, mutate, remove, openRos
               { value: 'until', label: 'A time of day' },
             ]} />
           </Field>
-          {node.wait.kind === 'time' && <Field label="Minutes"><Num value={node.wait.minutes} min={1} max={10080} onChange={v => set(n => { n.wait.minutes = v || 1; }, 'wm:' + node.id)} /></Field>}
+          {node.wait.kind === 'time' && <Field label="Minutes"><Num value={node.wait.minutes} min={1} max={10080} none={1} onChange={v => set(n => { n.wait.minutes = v; }, 'wm:' + node.id)} /></Field>}
           {node.wait.kind === 'until' && <Field label="Until (this server's time)" hint="The next time the clock says this; tomorrow if it has passed today"><Text value={node.wait.at} placeholder="07:30" onChange={v => set(n => { n.wait.at = v; }, 'wa:' + node.id)} /></Field>}
           {node.wait.kind === 'command' && (
             <>
               <Field label="Command" hint="Run in the run's worktree; the wait is over when it exits 0. E.g. gh run watch --exit-status, curl -fs localhost:4310/health, npm test.">
                 <Text mono value={node.wait.command} placeholder="gh run watch --exit-status" onChange={v => set(n => { n.wait.command = v; }, 'wc:' + node.id)} />
               </Field>
-              <Field label="Try every (seconds)"><Num value={node.wait.every} min={15} max={3600} onChange={v => set(n => { n.wait.every = v || 60; }, 'we:' + node.id)} /></Field>
+              <Field label="Try every (seconds)"><Num value={node.wait.every} min={15} max={3600} none={60} onChange={v => set(n => { n.wait.every = v; }, 'we:' + node.id)} /></Field>
             </>
           )}
           {node.wait.kind === 'signal' && (
@@ -159,7 +159,7 @@ export function NodeInspector({ f, node, issues, skills, mutate, remove, openRos
           )}
           {(node.wait.kind === 'command' || node.wait.kind === 'signal') && (
             <>
-              <Field label="Give up after (minutes)" hint="Then it goes down Timed out, so the run never waits forever"><Num value={node.wait.timeout} min={1} max={10080} onChange={v => set(n => { n.wait.timeout = v || 60; }, 'wt:' + node.id)} /></Field>
+              <Field label="Give up after (minutes)" hint="Then it goes down Timed out, so the run never waits forever"><Num value={node.wait.timeout} min={1} max={10080} none={60} onChange={v => set(n => { n.wait.timeout = v; }, 'wt:' + node.id)} /></Field>
             </>
           )}
           <p className="ff-hint">What came in (the last summary, any note) goes on to whoever is next, with what happened during the wait. Waits survive a restart.</p>
@@ -338,7 +338,7 @@ export function FactorySettings({ f, mutate, skills, secretList = null, onClose 
       </>)}
       {s.teamMode !== 'bypass' && sect('rules', 'Rules', <>
         <Field label="More rules for everyone" hint="One per line, Claude Code style: Bash(docker compose up:*), WebFetch(domain:docs.example.com). Too broad or forbidden rules are ignored.">
-            <textarea className="ds-area ds-area--side ds-mono" rows={3} value={s.rules.join('\n')} onChange={e => set(d => { d.settings.rules = e.target.value.split('\n').map(x => x.trim()).filter(Boolean); }, 'rules')} />
+            <ListField mono rows={3} value={s.rules} onChange={v => set(d => { d.settings.rules = v; }, 'rules')} />
           </Field>
         <Toggle checked={s.managerRules} label="The Director may set standing rules" onChange={v => set(d => { d.settings.managerRules = v; })} />
         <p className="ff-hint">{s.managerRules ? 'So it is not asked the same thing again and again: a rule it grants applies to that person (or everyone, if it says so) for the rest of the run' : 'It answers every request on its own'}</p>
@@ -352,27 +352,27 @@ export function FactorySettings({ f, mutate, skills, secretList = null, onClose 
       </>)}
       {sect('limits', 'Limits', <>
       <div className="ff-grid2">
-        <Field label="Max handoffs"><Num value={s.caps.maxHandoffs} min={1} max={10000} onChange={v => set(d => { d.settings.caps.maxHandoffs = v || 1; }, 'caps1')} /></Field>
-        <Field label="Max minutes"><Num value={s.caps.maxMinutes} min={1} max={10080} onChange={v => set(d => { d.settings.caps.maxMinutes = v || 1; }, 'caps2')} /></Field>
+        <Field label="Max handoffs"><Num value={s.caps.maxHandoffs} min={1} max={10000} none={1} onChange={v => set(d => { d.settings.caps.maxHandoffs = v; }, 'caps1')} /></Field>
+        <Field label="Max minutes"><Num value={s.caps.maxMinutes} min={1} max={10080} none={1} onChange={v => set(d => { d.settings.caps.maxMinutes = v; }, 'caps2')} /></Field>
       </div>
       <p className="ff-hint">When a limit is reached the run waits for you; you can let it carry on</p>
       <Field label="Director check-in every (minutes)" hint={s.tickMinutes ? `A wake-up every ${s.tickMinutes} minutes, only while the Director is idle; skipped otherwise. Each one is a short Director turn.` : 'Blank: the Director chooses at the start of each run (5 minutes to 24 hours). A wake-up only while it is idle, so it can check on things.'}>
-        <Num value={s.tickMinutes || ''} min={0} max={1440} placeholder="The Director chooses" onChange={v => set(d => { d.settings.tickMinutes = v ? Math.min(1440, Math.max(5, v)) : 0; }, 'tick')} />
+        <Num value={s.tickMinutes || ''} min={0} max={1440} least={5} placeholder="The Director chooses" onChange={v => set(d => { d.settings.tickMinutes = v; }, 'tick')} />
       </Field>
       <Field label="PC offline: offer to move to this server after (minutes)" hint={(s.workerOfflineMinutes ?? 30) === 0 ? '0: steps on a PC that goes offline wait for it however long it takes' : `When a PC holding steps has been offline ${s.workerOfflineMinutes ?? 30} minutes, you are told and can move its steps to this server (the run's Details). Only matters for people who run on a PC.`}>
-        <Num value={s.workerOfflineMinutes ?? 30} min={0} max={1440} onChange={v => set(d => { d.settings.workerOfflineMinutes = Math.min(1440, Math.max(0, v || 0)); }, 'pcAway')} />
+        <Num value={s.workerOfflineMinutes ?? 30} min={0} max={1440} onChange={v => set(d => { d.settings.workerOfflineMinutes = v; }, 'pcAway')} />
       </Field>
       </>)}
       {sect('usage', 'Usage', <>
       <p className="ff-hint">Your Claude usage is shared with your own chats. These keep a run inside what you choose; each can also be changed on a running run.</p>
       <div className="ff-grid2">
-        <Field label="5-hour, pause at %"><Num value={s.limits.pauseAt5h} min={50} max={100} onChange={v => set(d => { d.settings.limits = { ...d.settings.limits, pauseAt5h: v || 100 }; }, 'lim1')} /></Field>
-        <Field label="Weekly, pause at %"><Num value={s.limits.pauseAtWeek} min={50} max={100} onChange={v => set(d => { d.settings.limits = { ...d.settings.limits, pauseAtWeek: v || 100 }; }, 'lim2')} /></Field>
+        <Field label="5-hour, pause at %"><Num value={s.limits.pauseAt5h} min={50} max={100} none={100} onChange={v => set(d => { d.settings.limits = { ...d.settings.limits, pauseAt5h: v }; }, 'lim1')} /></Field>
+        <Field label="Weekly, pause at %"><Num value={s.limits.pauseAtWeek} min={50} max={100} none={100} onChange={v => set(d => { d.settings.limits = { ...d.settings.limits, pauseAtWeek: v }; }, 'lim2')} /></Field>
       </div>
       <Toggle checked={!!s.limits.paceOnly} label="Pause only when ahead of pace" onChange={v => set(d => { d.settings.limits = { ...d.settings.limits, paceOnly: v }; }, 'lim5')} />
       {s.limits.paceOnly ? (
         <div className="ff-grid2">
-          <Field label="Always pause at %" hint="The hard ceiling, whatever the pace"><Num value={s.limits.paceCeiling ?? 100} min={50} max={100} onChange={v => set(d => { d.settings.limits = { ...d.settings.limits, paceCeiling: v || 100 }; }, 'lim6')} /></Field>
+          <Field label="Always pause at %" hint="The hard ceiling, whatever the pace"><Num value={s.limits.paceCeiling ?? 100} min={50} max={100} none={100} onChange={v => set(d => { d.settings.limits = { ...d.settings.limits, paceCeiling: v }; }, 'lim6')} /></Field>
           <Field label="Resume when behind pace by" hint="Points. 0: wait for the reset"><Num value={s.limits.paceResumeBehind || 0} min={0} max={50} onChange={v => set(d => { d.settings.limits = { ...d.settings.limits, paceResumeBehind: v || 0 }; }, 'lim7')} /></Field>
         </div>
       ) : null}

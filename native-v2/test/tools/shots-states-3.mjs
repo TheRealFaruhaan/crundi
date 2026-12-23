@@ -59,7 +59,7 @@ export const scenes = {
   'cru': cru(), 'cru-heard': cru({ voice: words }), 'cru-think': cru({ voice: said(C.ASKED) }), 'cru-speak': cru({ voice: said(C.ASKED), turn: C.ANSWER }), 'cru-long': cru({ voice: said('Can the small boats sail?'), turn: { ok: true, speak: C.LONG, show: '' } }),
   'cru-queued': cru({ voice: said(C.ASKED, 'And is there room for a car?') }), 'cru-ask': cru({ voice: said('Cancel the eleven o\'clock.'), turn: { ok: true, speak: 'Shall I write to the six people who booked it?', show: '', pending: [{ question: 'Shall I write to the six people who booked it?' }] } }),
   // 6, 7
-  'cru-steps': cru({ history: C.DETAILS }), 'cru-talk': cru({ history: C.history(SHOWN) }), 'cru-lost': cru({ history: C.DETAILS, voice: said('And the first one tomorrow?'), turn: { status: 500, body: { ok: false, error: 'Could not reach the server' } } }),
+  'cru-steps': cru({ history: C.DETAILS }), 'cru-talk': cru({ history: C.history(SHOWN) }), 'cru-lost': cru({ history: C.DETAILS, voice: said('And the first one tomorrow?'), turn: { status: 502, body: { ok: false, error: 'HTTP 502' } } }),
   // 11 to 16
   'cru-screen': cru({ screen: C.SCREEN, history: C.DETAILS }), 'cru-screen-full': cru({ screen: { ...C.SCREEN, full: true }, history: C.DETAILS }), 'cru-unread': cru({ unread: 2, history: C.history(SHOWN) }), 'cru-locked': locked('full', { voice: words }),
   // 17 to 20
@@ -221,7 +221,7 @@ export const states = [
   ['cru-steps-open', at('Listening', 'quiet', press('.crv-wk__h[data-wk]'), press('.crv-wk__s:nth-of-type(2)')), cc('cru-steps')], ['cru-details', at('Listening', 'quiet', press('.crv-dt')), cc('cru-steps')], ['cru-details-voice', at('Speaking', 'speak', press('.crv-dt')), cv('cru-speak')],
   // 7
   ['cru-chat', at('Listening', 'quiet', see('.crv-mm img'), (p) => p.quiet(700)), cc('cru-talk', { small: true })], ['cru-chat-top', at('Listening', 'quiet', see('.crv-mm img'), (p) => p.quiet(700), ask(`document.querySelector('.crv-chat').scrollTop = 0`)), cc('cru-talk')],
-  ['cru-lost', at('Listening', 'quiet', see('.crv-note')), cc('cru-lost', { small: true })],
+  ['cru-lost', at('Listening', 'quiet', see('.crv-again', 40000)), cc('cru-lost', { small: true })],
   // 8, 9; 10 is the second of them at 1200 wide
   ['cru-docked', at('Listening', 'quiet', see('.crv-mm img')), { scene: 'cru-talk', store: DOCKED }],
   ['cru-docked-drawer', chain(drawer, at('Listening', 'quiet', see('.crv-mm img'))), K('cru-talk', { store: DOCKED, small: true })],

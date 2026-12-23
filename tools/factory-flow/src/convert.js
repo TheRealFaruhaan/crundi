@@ -499,7 +499,13 @@ export function toFlow(f, { validation, selection, run, readOnly, sizes = {}, cl
   // A lane's words stay inside its own department's frame (F23): the frame it runs in.
   const laneFrame = new Map();
   for (const [home, list] of lanesIn) { const b = boxes.get(home); if (b && !b.closed) for (const e of list) laneFrame.set(e.id, b); }
-  const labelAt = placeSideWords({ f, visible: drawn, nodeRoles, lane, laneIdx, at, zOf, boxes, laneFrame, laneRuns, stepRects });
+  // In the editor an error's card stands right of its step (nodes.jsx IssueMark, .ff-icard: 8 from it, 148 wide, 16 a
+  // line of about 17 letters), over the lines: words keep clear of it as of a step.
+  const cards = run ? [] : stepRects.filter(r => !shownClosed(r.id)).flatMap(r => {
+    const err = (by.nodes.get(r.id) || []).find(i => i.level === 'error');
+    return err ? [{ x0: r.x1 + 8, y0: r.y0, x1: r.x1 + 156, y1: r.y0 + 14 + 16 * Math.ceil(String(err.message).length / 17) }] : [];
+  });
+  const labelAt = placeSideWords({ f, visible: drawn, nodeRoles, lane, laneIdx, at, zOf, boxes, laneFrame, laneRuns, stepRects: [...stepRects, ...cards] });
 
   // The words of every other line, on the line as it is drawn: where React Flow puts them (the middle of its route),
   // or the nearest free place along the same line, never on a step, a closed box, other words, or across a frame's
@@ -507,6 +513,7 @@ export function toFlow(f, { validation, selection, run, readOnly, sizes = {}, cl
   // When the line has no free place, beside it.
   const entryWords = new Map();
   const runs = [...route].flatMap(([id, p]) => p.slice(1).map((q, i) => ({ id, x0: Math.min(q.x, p[i].x), x1: Math.max(q.x, p[i].x), y0: Math.min(q.y, p[i].y), y1: Math.max(q.y, p[i].y) })));
+  const clearOf = (id, o) => !runs.some(q => q.id !== id && q.x0 < o.x1 && q.x1 > o.x0 && q.y0 < o.y1 && q.y1 > o.y0);
   const plain = drawn.filter(({ e }) => !lane.has(e.id) && !labelAt.has(e.id))
     .sort((p, q) => (nodeRoles.get(q.e.id)?.role === 'branch') - (nodeRoles.get(p.e.id)?.role === 'branch') || String(p.e.id).localeCompare(String(q.e.id)));
   for (const { e, s, t } of plain) {
@@ -521,13 +528,8 @@ export function toFlow(f, { validation, selection, run, readOnly, sizes = {}, cl
     // A routed branch's: on its last run across, by the step it goes to, never on the way it shares with others.
     // Along the line, from React Flow's middle outwards, 4 px a step; then beside each upright and over each run.
     const mid = smoothIds.has(e.id) ? smoothLabel(a, a.side, inPt(t), 'top', offOf(e, s)) : (r.role === 'branch' && lastAcross(pts)) || middleOf(pts);
-    const along = [];
-    for (let i = 1; i < pts.length; i++) {
-      const p = pts[i - 1], q = pts[i], n = Math.max(1, Math.floor(Math.hypot(q.x - p.x, q.y - p.y) / 4));
-      for (let k = 0; k <= n; k++) along.push([p.x + ((q.x - p.x) * k) / n, p.y + ((q.y - p.y) * k) / n, p.x === q.x, (Math.abs(q.y - p.y) * Math.min(k, n - k)) / n]);
-    }
     // Words on an upright are centred on it; on a run, the run goes through them.
-    const fromMid = along.map((x) => ({ x, d: Math.hypot(x[0] - mid.x, x[1] - mid.y) })).sort((p, q) => p.d - q.d).map(o => o.x);
+    const fromMid = alongLine(pts, mid);
     // A routed branch's: every place by its own stretch (40 up or down of it) before any on the shared way.
     const own = r.role === 'branch' && !smoothIds.has(e.id);
     for (const g of own ? [fromMid.filter(o => Math.abs(o[1] - mid.y) <= 40), fromMid.filter(o => Math.abs(o[1] - mid.y) > 40)] : [fromMid]) {
@@ -537,13 +539,30 @@ export function toFlow(f, { validation, selection, run, readOnly, sizes = {}, cl
     }
     // Clear of every other line where it may stand (F261); a Finish's first on its own upright, off its corners; a
     // branch's only over the frame it goes into or on its own last run across, else as it was: it stays by its step.
-    const clear = (o) => !runs.some(q => q.id !== e.id && q.x0 < o.x1 && q.x1 > o.x0 && q.y0 < o.y1 && q.y1 > o.y0);
+    const clear = (o) => clearOf(e.id, o);
     const best = r.role === 'finish' ? [...fromMid.filter(o => o[2] && o[3] >= half), ...spots]
       : r.role === 'branch' ? [...entry, ...fromMid.filter(o => !o[2] && Math.abs(o[1] - mid.y) < 1)] : spots;
     const pick = best.find(([x, y]) => { const o = rect(x, y); return clear(o) && labelAt.free(o); }) || spots.find(([x, y]) => labelAt.free(rect(x, y)));
     const [x, y] = pick || [mid.x, mid.y];
     labelAt.taken.push(rect(x, y));
     entryWords.set(e.id, { x: Math.round(x), y: Math.round(y) });
+  }
+
+  // A note's words on its own dashed line (nodes.jsx draws it as a smooth step, left side to left side): in its
+  // middle, else the nearest free place along it, else beside it; they were under whatever step the middle fell on.
+  const noteWords = new Map();
+  for (const { e, s, t } of visible) {
+    const r = e.kind === 'note' && at(s) && at(t) ? nodeRoles.get(e.id) : null;
+    if (!r || !r.label) continue;
+    const side = (id, down) => { const p = at(id), z = zOf(id); return { x: p.x - HANDLE_OFF, y: p.y + z.h * (shownClosed(id) ? 0.5 : down) }; };
+    const a = side(s, 0.72), b = side(t, 0.3), pts = smoothPoints(a, 'left', b, 'left'), mid = smoothLabel(a, 'left', b, 'left');
+    const w = wordsWidth(r.label), half = WORDS_H / 2 + WORDS_GAP / 2;
+    const rect = ([x, y]) => ({ x0: x - w / 2 - WORDS_GAP / 2, y0: y - half, x1: x + w / 2 + WORDS_GAP / 2, y1: y + half });
+    const on = alongLine(pts, mid);
+    const spots = [[mid.x, mid.y], ...on, ...on.filter(o => o[2]).flatMap(([x, y]) => [[x - w / 2 - 6, y], [x + w / 2 + 6, y]])];
+    const pick = spots.find(o => clearOf(e.id, rect(o)) && labelAt.free(rect(o))) || spots.find(o => labelAt.free(rect(o))) || spots[0];
+    labelAt.taken.push(rect(pick));
+    noteWords.set(e.id, { x: Math.round(pick[0]), y: Math.round(pick[1]) });
   }
 
   const nodes = f.nodes.filter(n => !hidden(n.id) && !shownClosed(n.id)).map(n => ({
@@ -633,6 +652,7 @@ export function toFlow(f, { validation, selection, run, readOnly, sizes = {}, cl
       data: { edge: e, role: r.role, label: r.label, branch: r.branch || null, issues: by.edges.get(e.id) || [], used: run ? (run.edgeCounts?.[e.id] || 0) : null, laneX: lane.get(e.id), laneIdx: laneIdx.get(e.id) || 0, ...(laneRuns.has(e.id) ? { laneDown: laneRuns.get(e.id).down, laneUp: laneRuns.get(e.id).up } : {}),
         ...(labelAt.has(e.id) ? { labelX: labelAt.get(e.id).x, labelY: labelAt.get(e.id).y } : {}),
         ...(entryWords.has(e.id) ? { wordsX: entryWords.get(e.id).x, wordsY: entryWords.get(e.id).y } : {}),
+        ...(noteWords.has(e.id) ? { wordsX: noteWords.get(e.id).x, wordsY: noteWords.get(e.id).y } : {}),
         ...(route.has(e.id) ? { route: route.get(e.id).map(p => ({ x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10 })) } : {}) },
     };
   });
@@ -682,6 +702,15 @@ export function headRects(b, title, sub, director = false, headW = null) {
 export const SIDE_IN = 8;
 /** How far a loop runs under its source and over its target before it turns (loopPath). */
 export const LOOP_DROP = 16;
+/** Every 4 px along a line's points, the nearest to `mid` first: [x, y, on an upright, how far from that upright's end]. */
+function alongLine(pts, mid) {
+  const along = [];
+  for (let i = 1; i < pts.length; i++) {
+    const p = pts[i - 1], q = pts[i], n = Math.max(1, Math.floor(Math.hypot(q.x - p.x, q.y - p.y) / 4));
+    for (let k = 0; k <= n; k++) along.push([p.x + ((q.x - p.x) * k) / n, p.y + ((q.y - p.y) * k) / n, p.x === q.x, (Math.abs(q.y - p.y) * Math.min(k, n - k)) / n]);
+  }
+  return along.map((x) => ({ x, d: Math.hypot(x[0] - mid.x, x[1] - mid.y) })).sort((p, q) => p.d - q.d).map(o => o.x);
+}
 /** The room words on a line take: 11 px type, 6 px each side, 20 px high (.ff-elabel). */
 export const wordsWidth = (s) => Math.ceil(String(s || '').length * 6.2) + 14;
 const WORDS_H = 20, WORDS_GAP = 8;
@@ -799,6 +828,12 @@ export function cannotDeleteNode(f, nodeId) {
   if (!why) return '';
   const person = f.roster.find(r => r.id === n.employeeId);
   return `${(person && shownName(person)) || 'This manager'}'s node cannot be deleted yet. ${why}.`;
+}
+
+/** The connection an output already has to that very step (a note's: from one person to the other), or null. */
+export function connected(f, c) {
+  const note = c.sourceHandle === 'note';
+  return f.edges.find(e => e.source === c.source && e.target === c.target && (note ? e.kind === 'note' : e.kind !== 'note' && e.sourceHandle === c.sourceHandle)) || null;
 }
 
 /**

@@ -722,20 +722,20 @@ function Inner({ apiFetch, runId, subscribe, openChat, onClose, mode = 'full', o
       <span className="ff-runstate"><span className={cx('ds-dot', dot)} aria-hidden="true" />{live ? stateLabel : (shortId ? 'Replay of ' + shortId : 'Replay')}</span>
       <Seg label="Run view" value={view} onChange={setView} items={[{ id: 'live', label: 'Live' }, { id: 'detail', label: 'Detail' }]} />
       <span className="ds-bar__sp" />
-      {hasDepts && view === 'live' && !compact && <Btn v="ghost" sm icon="max" title="Open every department" onClick={() => keepClosed(new Set())}>Open all</Btn>}
-      {hasDepts && view === 'live' && !compact && <Btn v="ghost" sm icon="min" title="Close every department" onClick={() => keepClosed(allDepartments(f))}>Close all</Btn>}
+      {hasDepts && view === 'live' && !compact && <Btn v="ghost" sm icon="max" className="ff-bar__all" title="Open every department" onClick={() => keepClosed(new Set())}>Open all</Btn>}
+      {hasDepts && view === 'live' && !compact && <Btn v="ghost" sm icon="min" className="ff-bar__all" title="Close every department" onClick={() => keepClosed(allDepartments(f))}>Close all</Btn>}
       {run && !compact && view === 'detail' && (
         <span className="ds-bar__meta">
-          {run.createdAt ? <span>Started <span className="ds-mono">{dayTime(run.createdAt)}</span>{startedFrom}</span> : null}
+          {run.createdAt ? <span>Started <span className="ds-mono">{dayTime(run.createdAt)}</span>{startedFrom ? <span className="ff-bar__of">{startedFrom}</span> : null}</span> : null}
           {run.createdAt && run.branch ? <span className="ds-bar__sep" /> : null}
-          {run.branch ? <span>Worktree <span className="ds-mono">{run.branch}</span></span> : null}
+          {run.branch ? <span className="ff-bar__tree" title={run.branch}>Worktree <span className="ds-mono">{run.branch}</span></span> : null}
         </span>
       )}
       {run && !compact && view !== 'detail' && (
         <span className="ds-bar__meta">
-          <span>Time {elapsed}{maxMs ? <> of <span className="ds-mono">{clock(maxMs)}</span></> : null}</span>
-          <span className="ds-bar__sep" />
-          <span>Handoffs <span className="ds-mono">{run.handoffs}</span>{caps ? <> of <span className="ds-mono">{caps.maxHandoffs}</span></> : null}</span>
+          <span>Time {elapsed}{maxMs ? <span className="ff-bar__of"> of <span className="ds-mono">{clock(maxMs)}</span></span> : null}</span>
+          <span className="ds-bar__sep ff-bar__hand" />
+          <span className="ff-bar__hand">Handoffs <span className="ds-mono">{run.handoffs}</span>{caps ? <span className="ff-bar__of"> of <span className="ds-mono">{caps.maxHandoffs}</span></span> : null}</span>
           {run.usage && run.usage.costUsd ? <><span className="ds-bar__sep" /><span className="ds-mono">${run.usage.costUsd.toFixed(2)}</span></> : null}
         </span>
       )}
