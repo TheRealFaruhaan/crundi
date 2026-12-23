@@ -12,6 +12,8 @@ Written from the code on the base, before deliveries 1 to 3 have joined. Native 
 
 None. What he sees was decided in phase 7 (R7a 0.1, R7b 0.1 and 0.3) and in the two approved mockups.
 
+**Fast mode (owner, 23 Dec):** the contract is in `redesign-8-2.md` section 0. Here: the switch per employee beside auto-compact in the editor (N), kept through an edit, and shown where a person's model is shown in the run.
+
 ### 0.2 For the Director
 
 Numbered K, so they do not meet the numbers of deliveries 3 and 4b, written at the same time.

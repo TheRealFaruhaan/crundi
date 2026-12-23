@@ -12,6 +12,8 @@ What it holds: the chat panel, the parked card and gauge, the resume chooser, th
 
 None. What he sees was decided in phases 3 and 4.
 
+**Fast mode (owner, 23 Dec, added while the run was going).** A switch on the launcher and on each factory employee, off by default. The contract, the same for every client: capability `fast-mode`; `fast: true|false` when a chat or Claude terminal is created (absent: the default); `fastMode` in `/api/chat-defaults`; `fast: true` on a model in `chat-models` that has it; `fastMode: 'on'|'cooldown'|'off'` in a chat's snapshot, `meta` and list rows; `fast: true` on a factory's roster entry. The web is built first and is what the PC client matches. Here: the launcher's switch and the row in Settings › Chats (P1d, P1c), the chat's state and words (N4), the fields (P2c).
+
 ### 0.2 For the Director
 
 **Director, 23 Dec: D6 to D10 as recommended.** D7 is corrected in `redesign-8.md` section 9; D8 is built by P2 with P2b in delivery 1. The pure logic with fixtures (`core/src/{gauge,days,parked,upload_error}.rs`, the homepool card, the header's and composer's folds) is being ported now by Android developer 2 as new files: the parts below build on those files and do not write them again; their owners here take them over once joined.
