@@ -1035,4 +1035,52 @@ mod tests {
         assert_eq!(sizes, &vec![40.0, 20.0, 40.0]);
     }
 
+
+    /// N2 (redesign-8.md): a session.json written by today's client (its
+    /// layouts as they were on 24 Dec, the project names and the sign-in's
+    /// fields blanked) opens as before, and what this client writes back an
+    /// older one reads: the same fields, the same tree.
+    #[test]
+    fn todays_session_json_opens_as_before_and_an_older_client_reads_ours() {
+        fn fields(v: &serde_json::Value, out: &mut std::collections::BTreeSet<String>) {
+            match v {
+                serde_json::Value::Object(m) => for (k, x) in m { out.insert(k.clone()); fields(x, out); },
+                serde_json::Value::Array(a) => for x in a { fields(x, out); },
+                _ => {}
+            }
+        }
+        let raw = include_str!("../tests/data/session-2026-12-24.json");
+        let saved: crate::store::Saved = serde_json::from_str(raw).expect("today's session.json");
+        assert!(saved.layouts.len() >= 12, "{}", saved.layouts.len());
+        let known: std::collections::BTreeSet<String> = ["root", "next_id", "t", "_id", "dir", "sizes", "kids", "key", "pin", "w", "h"].iter().map(|s| s.to_string()).collect();
+        let none = HashSet::new();
+        for (p, v) in &saved.layouts {
+            let m: Mosaic = serde_json::from_value(v.clone()).unwrap_or_else(|e| panic!("{p}: {e}"));
+            // Opens as before: nothing held elsewhere, the same rectangles.
+            assert_eq!(m.layout_without(1440.0, 860.0, &none), m.layout(1440.0, 860.0), "{p}");
+            assert_eq!(m.keys_here(&none), m.keys(), "{p}");
+            assert_eq!(m.content_width_without(1440.0, &none), m.content_width(1440.0), "{p}");
+            // Written back, it reads as the same tree, with the same fields.
+            let back = serde_json::to_value(&m).unwrap();
+            let (mut a, mut b) = (Default::default(), Default::default());
+            fields(v, &mut a);
+            fields(&back, &mut b);
+            assert_eq!(a, b, "{p}");
+            assert_eq!(serde_json::from_value::<Mosaic>(back).unwrap().root, m.root, "{p}");
+            // After this client's own changes (Move, Share the width out
+            // again, a pin), still only what an older client knows.
+            let mut n = m.clone();
+            for k in n.keys() { let _ = n.move_by(&k, 1, &none); }
+            n.fit_without(&none);
+            if let Some(l) = n.layout(1440.0, 860.0).0.into_iter().find(|l| l.key.is_some()) { n.toggle_pin(l.id, l.w, l.h); }
+            let ours = serde_json::to_value(&n).unwrap();
+            let mut f = Default::default();
+            fields(&ours, &mut f);
+            assert!(f.is_subset(&known), "{p}: {f:?}");
+            assert_eq!(serde_json::from_value::<Mosaic>(ours).unwrap().root, n.root, "{p}");
+        }
+        // The pinned pane of today's file keeps its size.
+        let pinned: Mosaic = serde_json::from_value(saved.layouts["project-pinned"].clone()).unwrap();
+        assert_eq!(pinned.pin_of("term:0c1d2e3f40516273"), Some(Pin { w: 420.0, h: 610.0 }));
+    }
 }
