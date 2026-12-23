@@ -311,6 +311,45 @@ fn departments_close_and_open(cx: &mut TestAppContext) {
     assert_eq!(b.state()["cards"].as_u64().unwrap(), all);
 }
 
+#[gpui::test]
+fn the_menus_offer_what_the_mode_allows(cx: &mut TestAppContext) {
+    let f = json!({ "id": "f", "roster": [{ "id": "manager", "name": "Director" }, { "id": "e1", "name": "Ada" }],
+        "nodes": [{ "id": "s", "type": "start", "position": { "x": 0, "y": 0 } }, { "id": "a", "type": "employee", "employeeId": "e1", "position": { "x": 0, "y": 160 } }, { "id": "z", "type": "end", "position": { "x": 0, "y": 320 } }],
+        "edges": [{ "id": "x", "kind": "flow", "source": "s", "sourceHandle": "out", "target": "a" }], "settings": {} });
+    let mut b = Bench::new(Source::of_factory(f), Mode::Edit, cx);
+    let v = b.view.clone();
+    let mut offers = |h: Hit| b.cx.update(|_, cx| v.read(cx).offers(&h, cx));
+    let has = |l: &[(String, bool)], w: &str| l.iter().find(|r| r.0 == w).map(|r| r.1);
+    let a = offers(Hit::Node("a".into()));
+    assert_eq!((has(&a, "Connect to\u{2026}"), has(&a, "Leave a note for\u{2026}"), has(&a, "Delete")), (Some(true), Some(true), Some(true)), "{a:?}");
+    assert_eq!(has(&offers(Hit::Node("s".into())), "Delete"), Some(false), "what cannot go says why");
+    assert_eq!(has(&offers(Hit::Line("x".into())), "Remove"), Some(true));
+    let g = offers(Hit::Ground);
+    assert_eq!((has(&g, "Join"), has(&g, "Undo"), has(&g, "Tidy the layout")), (Some(true), Some(false), Some(true)));
+    // Added in the middle of the view, and chosen.
+    assert!(b.act(|v, _, cx| v.add("wait", None, cx)));
+    let n = b.factory()["nodes"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!((n["type"].clone(), b.state()["selected"].clone()), (json!("wait"), n["id"].clone()));
+}
+
+#[gpui::test]
+fn a_dry_run_shows_who_holds_what(cx: &mut TestAppContext) {
+    let f = example();
+    let id = first_person(&f);
+    let mut b = Bench::new(Source::of_factory(f), Mode::Dry, cx);
+    let s = b.source.clone();
+    let hold = |b: &mut Bench, st: &str| { let d = json!({ "tokens": [{ "nodeId": id, "status": st }] }); b.cx.update(|_, cx| s.update(cx, |s, cx| s.set_dry(&d, cx))); };
+    let (d, _) = b.drew(|b| hold(b, "work"));
+    assert!(count(&d, "canvas-content") >= 1);
+    let (d, made) = b.drew(|b| hold(b, "work"));
+    assert_eq!((count(&d, "canvas-content"), made), (0, Made::default()));
+    // It changes nothing, and nothing of it moves.
+    b.act(|v, _, cx| v.select(Some(Pick::Node(id.clone())), cx));
+    let was = b.factory();
+    b.key("delete");
+    assert_eq!((b.factory(), b.state()["marks"].clone()), (was, json!(0)));
+}
+
 #[test]
 fn small_kinds() { assert!(scene::small(&NodeKind::Join) && !scene::small(&NodeKind::Manager)); }
 

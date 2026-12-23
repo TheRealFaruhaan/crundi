@@ -1,6 +1,6 @@
 //! The canvas by itself, in the driver's hands: until the editor (N7) and the run screen (N8) take it, this is how it
 //! is looked at in the client. `factories-canvas open <mode> <file>` shows it in a window of its own, over the
-//! client's (the file: `{ factory, validation, run, live, times, holders, onward, folds }`), the other actions press,
+//! client's (the file: `{ factory, validation, run, live, events, dry, onward }`), the other actions press,
 //! read and close it. Only the driver reaches this: no button of the client opens it.
 
 use super::{edit::Edit, CanvasView, Mode, Source};
@@ -9,7 +9,7 @@ use crundi_widgets as w;
 use gpui::*;
 use serde_json::{json, Value};
 
-struct Shown { view: Entity<CanvasView>, source: Entity<Source>, window: WindowHandle<Frame> }
+struct Shown { view: Entity<CanvasView>, source: Entity<Source>, window: AnyWindowHandle }
 impl Global for Shown {}
 
 /// The canvas filling a window, under the client's menus and toasts.
@@ -75,13 +75,14 @@ fn open(mode: &str, file: &str, wide: f32, high: f32, cx: &mut App) -> Value {
     let mut s = match (part("run"), part("factory")) { (Some(r), _) => Source::of_run(r, v.get("live") != Some(&json!(false))), (None, Some(f)) => Source::of_factory(f), _ => return json!({ "error": "no factory in the file" }) };
     if let Some(x) = part("validation") { s.validation = std::sync::Arc::new(x); }
     s.onward = v.get("onward") == Some(&json!(true));
-    s.holders = part("holders").and_then(|x| serde_json::from_value(x).ok()).unwrap_or_default();
+    if let (Some(run), Some(Value::Array(e))) = (&s.run, part("events")) { s.times = std::sync::Arc::new(crundi_core::flow::replay::times(&crundi_core::flow::replay::Line::of_run(run), &e)); }
+    if let Some(d) = part("dry") { s.take_dry(&d); }
     if let Some(old) = cx.try_global::<Shown>().map(|s| s.window) { let _ = old.update(cx, |_, window, _| window.remove_window()); }
     let source = cx.new(|_| s);
     let view = cx.new(|cx| CanvasView::new(source.clone(), mode, cx));
     let (bounds, inner) = (Bounds { origin: point(px(0.), px(0.)), size: size(px(if wide > 0.0 { wide } else { 1440.0 }), px(if high > 0.0 { high } else { 900.0 })) }, view.clone());
     match cx.open_window(WindowOptions { window_bounds: Some(WindowBounds::Windowed(bounds)), titlebar: None, ..Default::default() }, |_, cx| { let (ask, toast) = (w::ask_layer(cx), w::toast_layer(cx)); cx.new(|_| Frame { view: inner, ask, toast }) }) {
-        Ok(window) => { cx.set_global(Shown { view, source, window }); json!({ "ok": true }) }
+        Ok(window) => { cx.set_global(Shown { view, source, window: window.into() }); json!({ "ok": true }) }
         Err(e) => json!({ "error": e.to_string() }),
     }
 }

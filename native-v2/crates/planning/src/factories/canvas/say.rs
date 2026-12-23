@@ -255,11 +255,18 @@ fn used_rounds(run: &Value, v: &RunView, e: &Value) -> i64 {
     v.loop_of(node_id(e)).map_or(taken, |l| l.used).min(tree::max_rounds(e))
 }
 
-/// What a Dry run says at the steps themselves: who holds each, in core's words, warn while one waits on the person.
-pub fn of_dry(tokens: &[(String, String)]) -> Live {
+/// What a Dry run says at the steps themselves: who holds each, in core's words, warn while one waits on the person;
+/// the ways taken so far, and a loop's rounds (`taken`: how often each connection was, by its id).
+pub fn of_dry(f: &Value, tokens: &[(String, String)], taken: &HashMap<String, i64>) -> Live {
     let mut at: HashMap<&str, Vec<&str>> = HashMap::new();
     for (id, s) in tokens { at.entry(id).or_default().push(s); }
-    Live { cards: at.into_iter().map(|(id, l)| (id.to_string(), holder(&l))).collect(), ..Default::default() }
+    let lines = if tokens.is_empty() && taken.is_empty() { HashMap::new() } else {
+        tree::edges(f).into_iter().map(|e| {
+            let (n, max) = (taken.get(node_id(e)).copied().unwrap_or(0), tree::max_rounds(e));
+            (node_id(e).to_string(), LineLive { used: n > 0, words: (max > 0).then(|| format!("{} of {max}", n.min(max))), ..Default::default() })
+        }).collect()
+    };
+    Live { cards: at.into_iter().map(|(id, l)| (id.to_string(), holder(&l))).collect(), lines, ..Default::default() }
 }
 
 /// And in the closed departments, once it is known what each one hides.
@@ -288,6 +295,15 @@ pub fn live_words(own: &str, live: Option<&LineLive>) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_dry_run_says_who_holds_and_the_rounds() {
+        let f = json!({ "roster": [], "nodes": [{ "id": "a", "type": "employee" }, { "id": "b", "type": "decision" }], "edges": [{ "id": "x", "kind": "flow", "source": "a", "sourceHandle": "out", "target": "b" }, { "id": "y", "kind": "flow", "source": "b", "sourceHandle": "no", "target": "a", "maxRounds": 3 }] });
+        let l = of_dry(&f, &[("a".into(), "work".into()), ("b".into(), "ask".into())], &HashMap::from([("y".to_string(), 1)]));
+        assert_eq!((l.cards["a"].dot, l.cards["b"].dot), (Dot::Ok, Dot::Warn));
+        assert_eq!((l.lines["x"].used, l.lines["y"].used, l.lines["y"].words.as_deref()), (false, true, Some("1 of 3")));
+        assert!(of_dry(&f, &[], &HashMap::new()).lines.is_empty());
+    }
 
     #[test]
     fn waits_in_a_few_words() {

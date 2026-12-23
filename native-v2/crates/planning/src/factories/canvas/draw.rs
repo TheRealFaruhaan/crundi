@@ -77,6 +77,9 @@ struct Set { size: f32, line: f32, medium: bool, mono: bool }
 const fn set((size, line): (f32, f32), medium: bool) -> Set { Set { size, line, medium, mono: false } }
 const fn mono((size, line): (f32, f32), medium: bool) -> Set { Set { size, line, medium, mono: true } }
 
+/// Words this much too long still fit (a small size is set a little wider than its share).
+const FITS: f32 = 2.0;
+
 impl<'a> Pen<'a> {
     fn new(k: &Look, window: &'a mut Window, cx: &'a App) -> Self { Pen { d: Drawn::default(), step: of_step(k.step), alpha: 1.0, words: k.words, over: false, window, cx } }
     fn c(&self, c: Hsla) -> Hsla { Hsla { a: c.a * self.alpha, ..c } }
@@ -94,9 +97,12 @@ impl<'a> Pen<'a> {
     fn text(&mut self, t: &str, s: Set, c: Hsla, x: f32, y: f32, max: Option<f32>, lines: usize) -> (f32, f32) {
         if t.is_empty() || !self.words { return (0.0, s.line); }
         let c = self.c(c);
-        let clamp = max.map(|_| lines);
-        let t = Txt::shape_in(if s.mono { T::MONO_DS } else { T::SANS }, t, px(s.size * self.step), if s.medium { T::W_500 } else { T::W_400 }, c, s.line / s.size, max.map(|m| px((m * self.step).max(1.0))), clamp, self.window, self.cx);
-        kept::shaped();
+        let (step, w, cx) = (self.step, &mut *self.window, self.cx);
+        let mut shape = |max: Option<f32>| { kept::shaped(); Txt::shape_in(if s.mono { T::MONO_DS } else { T::SANS }, t, px(s.size * step), if s.medium { T::W_500 } else { T::W_400 }, c, s.line / s.size, max.map(|m| px((m * step).max(1.0))), max.map(|_| lines), w, cx) };
+        // One line is cut only if it is too long as it is set: the cut goes by each letter's own width, without the
+        // kerning the card was measured with, and would take the end off words that fit.
+        let whole = max.filter(|_| lines == 1).map(|m| (m, shape(None))).filter(|(m, t)| f32::from(t.w) <= (m + FITS) * step);
+        let t = match whole { Some((_, t)) => t, None => shape(max) };
         let (w, n) = (f32::from(t.w) / self.step, t.lines.iter().map(|l| l.size(t.lh).height / t.lh).sum::<f32>().round().max(1.0));
         let line = f32::from(t.lh) / self.step;
         self.put(Op::Words { x, y: y + (s.line - line) / 2.0, t });

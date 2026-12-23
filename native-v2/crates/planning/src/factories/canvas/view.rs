@@ -163,7 +163,7 @@ impl CanvasView {
             let Some(f) = s.factory.clone() else { self.clear(cx); return };
             let live = match self.mode {
                 Mode::Edit => Live::default(),
-                Mode::Dry => say::of_dry(&s.holders),
+                Mode::Dry => say::of_dry(&f, &s.holders, &s.taken),
                 Mode::Run | Mode::Panel => s.run.as_ref().map(|r| say::of_run(&f, r, s.live, &s.times, *chrono::Local::now().offset())).unwrap_or_default(),
             };
             (f, s.validation.clone(), live)
@@ -487,6 +487,12 @@ impl CanvasView {
                 true
             }
         }
+    }
+    /// A step of a kind (`Edit::Add`) at a place in the window (dropped there), or in the middle of the view.
+    pub fn add(&mut self, kind: &str, at: Option<Point<Pixels>>, cx: &mut Context<Self>) -> bool {
+        let q = { let s = self.stage.read(cx); let (x, y) = at.map_or((s.size.0 / 2.0, s.size.1 / 2.0), |p| (f32::from(p.x - s.at.x), f32::from(p.y - s.at.y))); s.world(x, y) };
+        self.auto = false;
+        self.edit(Edit::Add { kind: kind.into(), x: q.x, y: q.y }, cx)
     }
     pub fn delete(&mut self, p: Pick, cx: &mut Context<Self>) -> bool {
         let why = self.source.read(cx).factory.as_ref().and_then(|f| edit::cannot_delete(f, &p));

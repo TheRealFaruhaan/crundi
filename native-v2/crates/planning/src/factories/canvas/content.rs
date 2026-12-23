@@ -238,7 +238,9 @@ impl Ink {
             if let Some(h) = &f.head { h.paint(pl.at(p(f.r.x, f.r.y)), zoom, window, cx); }
         });
         let o = pl.at(p(0.0, 0.0));
-        if !self.lines.is_empty() { window.paint_layer(b, |window| for (path, c) in &self.lines { paint_path(path, o, zoom, *c, window); }); }
+        // (No layer: GPUI lays each path's own box over the picture, so in one layer two whose boxes cross would be laid
+        // twice, and a see-through line comes out near white. Each of its own order, they are laid once, together.)
+        for (path, c) in &self.lines { paint_path(path, o, zoom, *c, window); }
         if !self.words.is_empty() { window.paint_layer(b, |window| for (q, d) in &self.words { d.paint(pl.at(*q), zoom, window, cx); }); }
         window.paint_layer(b, |window| for (q, d) in &self.cards { d.paint(pl.at(*q), zoom, window, cx); });
         window.paint_layer(b, |window| {
@@ -283,6 +285,12 @@ impl Render for Over {
                 Some((path, d))
             });
             let mut ports: Vec<(P, Hsla, bool, bool)> = vec![];
+            // (The ring goes under a step's ports, so they are drawn again over it.)
+            for id in [s.ring.as_deref(), match &s.sel { Some(Pick::Node(i)) => Some(i.as_str()), _ => None }].into_iter().flatten().filter(|id| !held(id)) {
+                let mut own = vec![];
+                if let Some(c) = scene.card(id) { card_ports(c, &mut own); } else if let Some(f) = scene.closed(id) { own.push((p(f.at.rect.cx(), f.at.rect.y), T::line_2(), false)); own.push((p(f.at.rect.r(), f.at.rect.cy()), T::ok(), false)); }
+                ports.extend(own.into_iter().map(|(q, c, on)| (q, c, on, false)));
+            }
             let hot_step = match &s.hot { Some(Hit::Node(i) | Hit::Port { node: i, .. }) => Some(i.as_str()), _ => None };
             if s.mode.edits() {
                 let on = |id: &str, h: &str| matches!(&s.hot, Some(Hit::Port { node, handle }) if node == id && handle == h);
@@ -366,7 +374,7 @@ impl Render for InHand {
         canvas(|_, _, _| {}, move |b, _, window, cx| {
             let pl = Place::new(b, zoom, &sheet);
             let o = pl.at(p(0.0, 0.0));
-            if !lines.is_empty() { window.paint_layer(b, |window| for (path, c) in &lines { paint_path(path, o, zoom, *c, window); }); }
+            for (path, c) in &lines { paint_path(path, o, zoom, *c, window); }
             if !words.is_empty() { window.paint_layer(b, |window| for (q, d) in &words { d.paint(pl.at(*q), zoom, window, cx); }); }
             if let Some((r, rad, d, ports)) = &card {
                 window.paint_layer(b, |window| { d.paint(pl.at(p(r.x, r.y)), zoom, window, cx); ring(&pl, r, *rad, T::accent(), window); });

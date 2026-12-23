@@ -35,11 +35,20 @@ impl CanvasView {
         let world = { let s = self.stage.read(cx); s.world(f32::from(at.x - s.at.x), f32::from(at.y - s.at.y)) };
         let mut r = Rows::default();
         match &hit {
-            Hit::Node(id) | Hit::Head(id) | Hit::Toggle(id) | Hit::Port { node: id, .. } => self.step_rows(&f, id, matches!(hit, Hit::Head(_) | Hit::Toggle(_)), cx, &mut r),
+            Hit::Node(id) | Hit::Head(id) | Hit::Toggle(id) | Hit::Port { node: id, .. } => self.step_rows(&f, id, matches!(hit, Hit::Head(_) | Hit::Toggle(_)), &mut r),
             Hit::Line(id) => self.line_rows(&f, id, &mut r),
             Hit::Ground => self.ground_rows(&f, (world.x, world.y), cx, &mut r),
         }
         self.open_rows(r, at, keyboard, window, cx);
+    }
+
+    /// What the menu of `hit` offers: each row's words, and whether it can be picked (for the tests).
+    #[cfg(test)]
+    pub(super) fn offers(&self, hit: &Hit, cx: &App) -> Vec<(String, bool)> {
+        let f = self.source.read(cx).factory.clone().unwrap_or_default();
+        let mut r = Rows::default();
+        match hit { Hit::Line(id) => self.line_rows(&f, id, &mut r), Hit::Ground => self.ground_rows(&f, (0.0, 0.0), cx, &mut r), h => if let Some(p) = h.pick() { self.step_rows(&f, p.id(), matches!(h, Hit::Head(_)), &mut r) } }
+        r.rows.into_iter().filter(|r| !r.id.is_empty()).map(|r| (r.label.to_string(), !r.off)).collect()
     }
 
     fn open_rows(&mut self, r: Rows, at: Point<Pixels>, keyboard: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -72,7 +81,7 @@ impl CanvasView {
         }
     }
 
-    fn step_rows(&self, f: &Value, id: &str, dept: bool, cx: &App, r: &mut Rows) {
+    fn step_rows(&self, f: &Value, id: &str, dept: bool, r: &mut Rows) {
         let Some(n) = tree::node(f, id) else { return };
         r.head(MenuRow::title(if dept { tree::dept_name(f, id) } else { say::name_of(f, id) }));
         let edits = self.mode.edits();
@@ -95,7 +104,6 @@ impl CanvasView {
             // (Never off without a reason: its line says it, and a press says it again.)
             r.item("Delete", Do::Delete(p), |x| { let x = x.icon(IconName::Trash).key("Del").danger().sep(); match why { Some(t) => x.off(true).desc(t), None => x } });
         }
-        let _ = cx;
     }
 
     fn line_rows(&self, f: &Value, id: &str, r: &mut Rows) {

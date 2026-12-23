@@ -76,6 +76,8 @@ pub struct Source {
     pub(crate) times: Arc<HashMap<i64, i64>>,
     /// Who holds what in a Dry run: a step's id and its token's status.
     pub(crate) holders: Vec<(String, String)>,
+    /// How often each connection was taken in it.
+    pub(crate) taken: HashMap<String, i64>,
     /// The server runs a manager's Finish on into its parent's branch ('factory-finish-onward').
     pub(crate) onward: bool,
     history: History,
@@ -87,7 +89,7 @@ pub struct Edited { pub edit: Option<Edit>, pub factory: Arc<Value> }
 impl EventEmitter<Edited> for Source {}
 
 impl Default for Source {
-    fn default() -> Self { Source { factory: None, validation: Arc::new(Value::Null), run: None, live: true, times: Arc::default(), holders: vec![], onward: false, history: History::default() } }
+    fn default() -> Self { Source { factory: None, validation: Arc::new(Value::Null), run: None, live: true, times: Arc::default(), holders: vec![], taken: HashMap::new(), onward: false, history: History::default() } }
 }
 
 impl Source {
@@ -104,7 +106,16 @@ impl Source {
     pub fn set_factory(&mut self, f: Value, cx: &mut Context<Self>) { self.factory = Some(Arc::new(f)); self.history.clear(); cx.notify(); }
     pub fn set_validation(&mut self, v: Value, cx: &mut Context<Self>) { if *self.validation != v { self.validation = Arc::new(v); cx.notify(); } }
     pub fn set_onward(&mut self, on: bool) { self.onward = on; }
-    pub fn set_holders(&mut self, h: Vec<(String, String)>, cx: &mut Context<Self>) { if self.holders != h { self.holders = h; cx.notify(); } }
+    /// The Dry run as the server left it (`{ tokens, edgeCounts }`); null when it ended.
+    pub fn set_dry(&mut self, state: &Value, cx: &mut Context<Self>) { if self.take_dry(state) { cx.notify(); } }
+    pub(crate) fn take_dry(&mut self, state: &Value) -> bool {
+        let text = |t: &Value, k: &str| t.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+        let holders: Vec<_> = state.get("tokens").and_then(Value::as_array).into_iter().flatten().map(|t| (text(t, "nodeId"), text(t, "status"))).collect();
+        let taken: HashMap<_, _> = state.get("edgeCounts").and_then(Value::as_object).into_iter().flatten().filter_map(|(k, v)| Some((k.clone(), v.as_i64()?))).collect();
+        if self.holders == holders && self.taken == taken { return false; }
+        (self.holders, self.taken) = (holders, taken);
+        true
+    }
     pub fn set_times(&mut self, t: HashMap<i64, i64>, cx: &mut Context<Self>) { if *self.times != t { self.times = Arc::new(t); cx.notify(); } }
 
     /// The run as it is now (`live`), or as it was (a replay).
