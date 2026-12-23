@@ -140,7 +140,7 @@ pub mod drop_mark; pub use drop_mark::{drop_into, drop_mark, drop_rect, paint_dr
 pub mod foot_band; pub use foot_band::{band_narrow, foot_band, FootBand};
 pub mod split_pane; pub use split_pane::{split_at, split_pane, SplitPane};
 pub mod code_view; pub use code_view::{code_text, code_view, CodeTint, CodeView};
-pub mod code_row; pub use code_row::{code_row, CodeCache, CodeKind, CodeLine, CodeLook, CodeRow};
+pub mod code_row; pub use code_row::{code_area, code_row, CodeArea, CodeBox, CodeKind, CodeLine, CodeLook, CodeRow, NumberPress};
 pub mod issues_pill; pub use issues_pill::{issue_words, issues_pill};
 pub mod zoom_view; pub use zoom_view::{Zoom, ZoomView};
 pub mod watch; pub use watch::{watch, Asked, Watch};

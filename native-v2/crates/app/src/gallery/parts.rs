@@ -49,7 +49,7 @@ pub(super) struct Parts {
     tree: Entity<w::Tree>, lit: Entity<w::Tree>, deep: Entity<w::Tree>,
     outs: [Entity<w::LogView>; 3], log: Entity<w::LogPane>,
     code: [Entity<w::EditorState>; 2], tints: Rc<Vec<w::CodeTint>>,
-    diff: Vec<Rc<w::CodeLine>>, sides: [Vec<Rc<w::CodeLine>>; 2], cache: [w::CodeCache; 4], picked: Option<(usize, usize)>,
+    diff: Vec<Rc<w::CodeLine>>, sides: [Vec<Rc<w::CodeLine>>; 2], areas: [w::CodeArea; 3], picked: Option<(usize, usize)>,
     zoom: Entity<w::ZoomView>, small: Entity<w::ZoomView>,
     split: Pixels, folds: [bool; 2], open: Option<usize>, scroll: [ScrollHandle; 2], tiles: UniformListScrollHandle,
     figs: [Entity<w::Figure>; 2], step: usize, watch: Option<w::Watch>, asked: usize, since: i64,
@@ -57,6 +57,7 @@ pub(super) struct Parts {
 }
 
 const W400: Pixels = px(400.);
+const W640: Pixels = px(640.);
 
 /// The picture the zoom is tried on, drawn here so the gallery needs no file.
 const DECK: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000" viewBox="0 0 1600 1000"><rect width="1600" height="1000" fill="#1b1b1b"/><g fill="none" stroke="#8a8a8a" stroke-width="4"><rect x="80" y="80" width="1440" height="840" rx="60"/><path d="M80 500h1440"/></g><g fill="#d6d6d6"><rect x="160" y="160" width="120" height="120" rx="16"/><rect x="340" y="160" width="120" height="120" rx="16"/><rect x="520" y="160" width="120" height="120" rx="16"/><rect x="700" y="160" width="120" height="120" rx="16"/><rect x="160" y="720" width="120" height="120" rx="16"/><rect x="340" y="720" width="120" height="120" rx="16"/><rect x="520" y="720" width="120" height="120" rx="16"/></g><circle cx="1300" cy="300" r="90" fill="#6d9eff"/></svg>"##;
@@ -161,7 +162,7 @@ impl Parts {
                 w::CodeTint { lines: 1..2, color: T::accent().opacity(0.24) }, w::CodeTint { lines: 2..3, color: T::accent().opacity(0.08) },
                 w::CodeTint { lines: 4..5, color: T::ok().opacity(0.08) }, w::CodeTint { lines: 5..6, color: T::ok().opacity(0.24) },
             ]),
-            diff, sides, cache: Default::default(), picked: Some((3, 3)),
+            diff, sides, areas: std::array::from_fn(|_| w::CodeArea::new(cx)), picked: Some((3, 3)),
             zoom: zoom(true, cx), small: zoom(false, cx),
             split: W400, folds: [true, false], open: Some(0), scroll: Default::default(), tiles: Default::default(),
             figs: [cx.new(|_| w::Figure::new(true)), cx.new(|_| w::Figure::new(true))], step: 0, watch: None, asked: 0, since: w::elapsed::now_ms() - 38_000,
@@ -437,20 +438,34 @@ impl Gallery {
         let p = &self.parts;
         let (all, [a, b]) = (&p.diff, &p.sides);
         let look = w::CodeLook { digits: 2, pane: false, compact: false };
-        let rows = |lines: &[Rc<w::CodeLine>], look: w::CodeLook, cache: &w::CodeCache, pick: bool| -> Vec<AnyElement> {
-            lines.iter().enumerate().map(|(i, l)| {
-                let r = w::code_row(i, l.clone(), look, cache);
-                if !pick || l.numbers.iter().all(|n| n.is_none()) { return r.into_any_element(); }
-                let e = cx.entity().downgrade();
-                r.picked(p.picked.is_some_and(|(a, b)| (a.min(b)..=a.max(b)).contains(&i)))
-                    .on_number(move |ev, _, cx| { let more = ev.modifiers.shift; let _ = e.update(cx, |g, cx| { g.parts.picked = match g.parts.picked { Some((a, _)) if more => Some((a, i)), Some((a, b)) if a == i && b == i => None, _ => Some((i, i)) }; cx.notify(); }); }).into_any_element()
-            }).collect()
+        let row = |side: usize, i: usize, l: &Rc<w::CodeLine>, look: w::CodeLook, area: &w::CodeArea| {
+            let r = w::code_row(i, l.clone(), look, area).side(side);
+            if side > 0 || look.pane || l.numbers.iter().all(|n| n.is_none()) { return r; }
+            let e = cx.entity().downgrade();
+            r.picked(p.picked.is_some_and(|(a, b)| (a.min(b)..=a.max(b)).contains(&i))).on_number(move |ev, _, cx| {
+                let _ = e.update(cx, |g, cx| {
+                    g.parts.picked = match (ev, g.parts.picked) {
+                        (w::NumberPress::Up, p) => p,
+                        (w::NumberPress::Over, Some((a, _))) => Some((a, i)),
+                        (w::NumberPress::Down { modifiers, .. }, Some((a, _))) if modifiers.shift => Some((a, i)),
+                        (_, Some((a, b))) if a == i && b == i => None,
+                        _ => Some((i, i)),
+                    };
+                    cx.notify();
+                });
+            })
         };
-        block(title, "Rows of 20: the numbers, the sign, the text with its colours, the changed words at 32% on the line's 8%. A press on a number picks its line, with Shift up to it.", div().flex().flex_col().gap(T::S_3)
-            .child(cap("In one pane; it scrolls to a long line's end")).child(code_ground().id("gp-cw").overflow_x_scroll().children(rows(all, look, &p.cache[0], true)))
-            .child(cap("In two panes; what one side has not is hatched"))
-            .child(code_ground().flex().child(div().id("gp-ca").flex_1().min_w_0().overflow_x_scroll().border_r_1().border_color(T::line()).children(rows(a, w::CodeLook { pane: true, ..look }, &p.cache[1], false))).child(div().id("gp-cb").flex_1().min_w_0().overflow_x_scroll().children(rows(b, w::CodeLook { pane: true, ..look }, &p.cache[2], false))))
-            .child(cap("In a panel; a long line breaks")).child(code_ground().w(W400).children(rows(all, w::CodeLook { compact: true, ..look }, &p.cache[3], false)))).into_any_element()
+        let list = |area: &w::CodeArea, look: w::CodeLook, sides: Vec<Vec<Rc<w::CodeLine>>>| {
+            let rows: Vec<AnyElement> = (0..sides[0].len()).map(|i| div().flex().w_full().children(sides.iter().enumerate().map(|(s, l)| {
+                div().flex_1().min_w_0().when(s + 1 < sides.len(), |d| d.border_r_1().border_color(T::line())).child(row(s, i, &l[i], look, area))
+            })).into_any_element()).collect();
+            let (n, longest) = (sides[0].len(), sides.iter().flatten().map(|l| l.text.chars().count()).max().unwrap_or(0));
+            w::code_area(area, n, move |s, k| sides.get(s)?.get(k).cloned()).longest(look, longest).child(div().children(rows))
+        };
+        block(title, "Rows of 20: the numbers, the sign, the text with its colours, the changed words at 32% on the line's 8%. A press on a number picks its line, held or with Shift up to it. The words can be selected and copied, without the numbers.", div().flex().flex_col().gap(T::S_3)
+            .child(cap("In one pane; a long line's text moves under the still numbers")).child(code_ground().child(list(&p.areas[0], look, vec![all.clone()])))
+            .child(cap("In two panes, which move together; what one side has not is hatched")).child(code_ground().w(W640).child(list(&p.areas[1], w::CodeLook { pane: true, ..look }, vec![a.clone(), b.clone()])))
+            .child(cap("In a panel; a long line breaks")).child(code_ground().w(W400).child(list(&p.areas[2], w::CodeLook { compact: true, ..look }, vec![all.clone()])))).into_any_element()
     }
 
     fn p_tiles(&self, title: &str, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {

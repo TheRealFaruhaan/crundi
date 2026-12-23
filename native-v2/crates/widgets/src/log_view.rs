@@ -26,7 +26,7 @@ use gpui::{prelude::FluentBuilder as _, *};
 use std::{ops::Range, time::{Duration, Instant}};
 
 /// A row this often while a selection is held past an edge.
-const DRAG_TICK: Duration = Duration::from_millis(40);
+pub(crate) const DRAG_TICK: Duration = Duration::from_millis(40);
 /// Four draws a second at most while lines pour in.
 const DRAW_EVERY: Duration = Duration::from_millis(250);
 
