@@ -24,6 +24,7 @@
 //! words model.rs.
 
 pub mod model;
+mod words;
 mod data;
 mod parts;
 mod view;
