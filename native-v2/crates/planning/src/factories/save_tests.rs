@@ -222,7 +222,7 @@ fn quitting_saves_an_edit_first_and_asks_when_it_could_not_be(cx: &mut TestAppCo
     go(&mut t);
     t.wait(2_000);
     let a = t.cx.update(|_, cx| w::ask_props(cx));
-    assert_eq!((s(&a, "title"), s(&a, "message")), ("Quit without saving?".into(), "Your last changes to \u{201c}Pair 2\u{201d} are not saved. The server could not be reached.".into()), "{a}");
+    assert_eq!((s(&a, "title"), s(&a, "message")), ("Quit without saving?".into(), "Your last changes to \u{201c}Pair 2\u{201d} are not saved. The server cannot be reached. Check the connection and try again.".into()), "{a}");
     assert_eq!((a["buttons"].clone(), quit.get()), (json!(["Quit", "Stay"]), 2));
     t.cx.update(|window, cx| assert!(w::ask_pick("Stay", window, cx)));
     t.run();

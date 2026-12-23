@@ -1,8 +1,8 @@
 # Phase 8: jobs for cloud sessions
 
 Jobs A to E are done and joined (24 Dec). **The second batch, F to K, and the
-repairs after it, L to P, are at the end; read "For every job" first, then the
-second batch's rules, which hold for L to P too.**
+jobs after it, L to Q, are at the end; read "For every job" first, then the
+second batch's rules, which hold for L to Q too.**
 
 Five jobs the owner runs as Claude cloud sessions, beside the factory. Each is
 code that waits for nobody and that nobody else is writing. Your prompt names
@@ -640,3 +640,21 @@ After job O has joined, not before (it needs O's `Doc` with `when`). Files: `nat
 3. The **`file`** and **`draw`** fields up to `Host::upload`: size and kind checked as on the web, progress, failure with Retry, removal.
 
 Not in it: mic, camera, the sound behind `Do::Sound` and `Do::Speak`, and the widgets on the screens (delivery 3).
+
+## Job Q: core follows the rules the web corrected
+
+Files: `native-v2/crates/core/src/{nw_names,sched_words,hp_words,nw_chart}.rs`, `native-v2/crates/core/src/flow/model.rs`, one new file for a
+table if you need it with its `mod` line, `scripts/fixtures/native-widgets/chart-ticks.json` (a row). No screens, no pictures: `test -p
+crundi-core`, then `check` of the whole client. On this branch four fixture tests of core are red, because the web's faults were
+repaired and the fixtures with them; the code follows, never the fixtures.
+
+1. `nw_safe_names_fixture`: a saved file's name keeps every combining mark (`\p{M}`) of any script beside letters and digits. std has no
+   general category: a table of ranges, made by a small script in `native-v2/tools/` from node's own `\p{M}`, and a test that the table is
+   what the script gives.
+2. `schedule_words_fixture` and `homepool_words_fixture`: what the web says when a value is missing or odd. The web's code is
+   `app/vendor/crundi-schedule.js` and `crundi-homepool.js` as they are now; port what changed, not row by row.
+3. `canvas_fixture` (`flow/model.rs`), two rules of `tools/factory-flow/src/convert.js`: a note's words stand in the middle of its line, else in
+   the nearest free place along it, else beside it; in the editor a card of errors (8 right of the step, 148 wide, 14 and 16 for each line
+   of 17 letters) is in the way of words like a step.
+4. Two nearly equal values on a chart's axis: the web widens the range by 10%, core draws it flat. As the web, with a row in the fixture;
+   Android's test reads its own copy, leave that.
