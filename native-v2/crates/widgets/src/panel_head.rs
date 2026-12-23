@@ -35,6 +35,7 @@ pub fn panel_head(id: impl Into<ElementId>, icon: IconName, title: impl Into<Sha
         id: id.into(), icon, title: title.into(), mark: false, kind: None, state: None, tools: Vec::new(), width: None,
         full: false, armed: false, pinned: false, title_focus: None, title_ring: false, on_title: None, on_more: None, on_pin: None,
         on_full: None, on_close: None, on_icon_down: None, more_open: false,
+        title_el: None, fold: None, since: None, live: false, icon_tip: None,
     }
 }
 
@@ -60,9 +61,27 @@ pub struct PanelHead {
     on_close: Option<Click>,
     on_icon_down: Option<Rc<dyn Fn(&MouseDownEvent, &mut Window, &mut App)>>,
     more_open: bool,
+    title_el: Option<AnyElement>,
+    fold: Option<(bool, bool)>,
+    since: Option<i64>,
+    live: bool,
+    icon_tip: Option<SharedString>,
 }
 
 impl PanelHead {
+    /// In the title's place (a rename's field).
+    pub fn title_el(mut self, e: impl IntoElement) -> Self { self.title_el = Some(e.into_any_element()); self }
+    /// The folds as the caller worked them out (a chat's own steps, its
+    /// width set by its host): (the kind goes, Pin and Full screen go). The
+    /// tools given are then drawn as given (the caller left out what folded).
+    pub fn fold(mut self, kind: bool, controls: bool) -> Self { self.fold = Some((kind, controls)); self }
+    /// A working state's clock after its word ("Working 0:42", mono), since
+    /// this time (ms since 1970): the one shared clock (`elapsed`).
+    pub fn since(mut self, ms: i64) -> Self { self.since = Some(ms); self }
+    /// The state's dot breathes (a chat at work).
+    pub fn live(mut self, on: bool) -> Self { self.live = on; self }
+    /// The icon's tooltip ("Drag to move").
+    pub fn icon_tip(mut self, t: impl Into<SharedString>) -> Self { self.icon_tip = Some(t.into()); self }
     /// The "You named this" pencil after the title.
     pub fn mark(mut self, on: bool) -> Self { self.mark = on; self }
     /// The kind ("Chat", "Terminal"; folds under 520).
@@ -112,10 +131,13 @@ impl RenderOnce for PanelHead {
         let seen = window.use_keyed_state(sub(&id, "width"), cx, |_, _| None::<Pixels>);
         let own = *seen.read(cx);
         let (kind_gone, tools_gone) = self.width.or(own.map(|w| w + px(2.))).map(folds).unwrap_or((false, false));
+        // The caller's own folds: its tools as given, Pin and Full by its word.
+        let (kind_gone, tools_gone, controls_gone) = match self.fold { Some((k, c)) => (k, false, c), None => (kind_gone, tools_gone, tools_gone) };
         let measure = (self.width.is_none()).then(|| { let seen = seen.clone(); canvas(move |b, window, cx| {
             if *seen.read(cx) != Some(b.size.width) { seen.update(cx, |w, _| *w = Some(b.size.width)); let v = window.current_view(); cx.notify(v); }
         }, |_, _, _, _| {}).absolute().inset_0() });
         let title_ring = self.title_ring || self.title_focus.as_ref().is_some_and(|f| looks::key_focused(f, window));
+        let title_el = self.title_el;
         let title = div().id(sub(&id, "title")).relative().flex_initial().min_w_0().rounded(T::R_KEY).cursor_pointer()
             .text_size(T::TX).font_weight(T::W_500).text_color(T::t1())
             .when_some(self.title_focus.clone(), |d, f| d.track_focus(&f))
@@ -124,7 +146,8 @@ impl RenderOnce for PanelHead {
             .when(title_ring, |d| d.child(looks::ring_box(T::R_KEY)))
             .when_some(self.on_title.clone(), |d, f| d.on_click(move |e, w, cx| f(e, w, cx)));
         let icon = div().id(sub(&id, "icon")).flex().flex_none().text_color(T::t3()).child(crate::icon(self.icon, T::IC_TAB))
-            .when_some(self.on_icon_down.clone(), |d, f| d.cursor(CursorStyle::OpenHand).on_mouse_down(MouseButton::Left, move |e, w, cx| f(e, w, cx)));
+            .when_some(self.on_icon_down.clone(), |d, f| d.cursor(CursorStyle::OpenHand).on_mouse_down(MouseButton::Left, move |e, w, cx| f(e, w, cx)))
+            .when_some(self.icon_tip.clone(), |d, t| d.tooltip(crate::tooltip(t)));
         let more = with(icon_button(sub(&id, "more"), IconName::Ellipsis, "More"), &self.on_more);
         let more = if self.more_open { looks::look(more, Kind::Open) } else { more };
         let pin = with(icon_toggle(sub(&id, "pin"), IconName::Pin, "Pin size and position", self.pinned), &self.on_pin);
@@ -138,16 +161,17 @@ impl RenderOnce for PanelHead {
         div().relative().flex().flex_none().items_center().gap(T::S_2).h(T::PH_H).min_w_0().pl(T::S_3).pr(T::S_1)
             .border_b_1().border_color(T::line()).text_color(T::t1())
             .child(icon)
-            .child(title)
+            .map(|d| match title_el { Some(e) => d.child(e), None => d.child(title) })
             .when(self.mark, |d| d.child(div().id(sub(&id, "mark")).flex().flex_none().text_color(T::t3()).child(crate::icon(IconName::Pencil, T::PH_MARK)).tooltip(crate::tooltip("You named this"))))
             .when_some(self.kind.filter(|_| !kind_gone), |d, k| d.child(div().flex_none().text_size(T::TX_META).text_color(T::t3()).whitespace_nowrap().child(k)))
-            .when_some(self.state, |d, (tone, word)| d.child(div().flex().flex_none().items_center().gap(T::SP_6).text_size(T::TX_META).text_color(T::t2()).whitespace_nowrap()
-                .child(crate::status_dot(&tone, false)).child(word)))
+            .when_some(self.state, |d, (tone, word)| { let shown = !word.is_empty(); d.child(div().flex().flex_none().items_center().gap(T::SP_6).text_size(T::TX_META).text_color(T::t2()).whitespace_nowrap()
+                .child(crate::status_dot(&tone, self.live)).when(shown, |d| d.child(word))
+                .when_some(self.since.filter(|_| shown), |d, ms| d.child(div().font_family(T::MONO).child(crate::elapsed(sub(&id, "since"), ms))))) })
             .child(div().flex_1().min_w_0())
             .child(div().flex().flex_none().items_center().gap(T::S_05)
                 .when(!tools_gone, |d| d.children(self.tools))
                 .child(more)
-                .when(!tools_gone, |d| d.child(pin).child(full))
+                .when(!controls_gone, |d| d.child(pin).child(full))
                 .when(!self.full, |d| d.child(close)))
             .children(measure)
     }

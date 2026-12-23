@@ -61,7 +61,7 @@ pub mod scrollbar; pub use scrollbar::scrollbar;
 pub mod ref_drag; pub use ref_drag::{drag_ref, drag_ref_row, edge_scroll, edge_step, EDGE_TICK, ref_target, ref_target_drag, ref_text, RefDrag, Scroller};
 pub mod textarea; pub use textarea::{code_editor, code_state, message_box, textarea, Editor, EditorState, Textarea, TextareaState};
 pub mod square; pub use square::{square_button, SquareLook};
-pub mod dropdown; pub use dropdown::{dropdown, dropdown_groups, dropdown_of, dropdown_off};
+pub mod dropdown; pub use dropdown::{dropdown, dropdown_groups, dropdown_of, dropdown_off, SelectField};
 pub mod tone_button; pub use tone_button::tone_button;
 pub mod stop_button; pub use stop_button::stop_button;
 pub mod choice; pub use choice::{choice_card, choice_mark};
@@ -379,6 +379,18 @@ pub fn input(state: &Entity<InputState>) -> Input {
 /// keycap (`suffix`) go on as on any Input.
 pub fn field(state: &Entity<InputState>) -> Input {
     Styled::h(Input::new(state), T::H_FIELD).px(T::S_3).text_size(T::TX).rounded(T::R_CTL)
+}
+
+/// Invalid (DS › Text field; ds.css `.ds-field.is-invalid`, `.ds-area.is-invalid`):
+/// a text field's or an area's edge in `bad`. A select takes `.invalid(on)`.
+/// Its message goes under it (`field_msg`).
+pub fn invalid<E: Styled>(e: E, on: bool) -> E { if on { e.border_color(T::bad()) } else { e } }
+
+/// The message under an invalid field: 12/1.5 `bad`, 4 below it, read out
+/// as it shows (an alert to assistive technology).
+pub fn field_msg(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Stateful<Div> {
+    let text = text.into();
+    div().id(id).role(gpui::Role::Alert).aria_label(text.clone()).mt(T::S_1).text_size(T::TX_META).line_height(relative(1.5)).text_color(T::bad()).child(text)
 }
 
 /// A form field's label: small, upper case, muted, wide.

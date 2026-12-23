@@ -317,6 +317,17 @@ impl T {
     pub const PH_MARK: Pixels = px(12.);
     pub const PH_FOLD_KIND: Pixels = px(520.);
     pub const PH_FOLD_TOOLS: Pixels = px(360.);
+    /// A chat's own folds (Web chat, Q13): Text size, Pin and Full screen
+    /// under 591, the kind under 531, the state's word under 496, Secrets
+    /// under 439.
+    pub const PH_CHAT_FOLD_SIZE: f32 = 591.;
+    pub const PH_CHAT_FOLD_KIND: f32 = 531.;
+    pub const PH_CHAT_FOLD_WORD: f32 = 496.;
+    pub const PH_CHAT_FOLD_SECRETS: f32 = 439.;
+    /// Full screen: a chat's column at most 820, centred (Panels).
+    pub const FULL_CHAT_W: Pixels = px(820.);
+    /// The pages before the app (sign-in, around.css `ar-`): a column 360 wide.
+    pub const AR_COL: Pixels = px(360.);
     /// The jump list: 560 wide, 56 from the window's top, 80 less than the
     /// window at most; its list at most 60% of the window; a row's lead in a
     /// 16 box; the meta at most 45% of the row.

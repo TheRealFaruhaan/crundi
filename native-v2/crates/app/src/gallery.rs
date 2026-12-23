@@ -77,6 +77,8 @@ pub struct Gallery {
     search: Entity<w::InputState>,
     secret: Entity<w::InputState>,
     area: Entity<w::TextareaState>,
+    /// The invalid area (the fields block).
+    area_bad: Entity<w::TextareaState>,
     sw: [bool; 2],
     chk: bool,
     seg: [usize; 2],
@@ -136,9 +138,10 @@ impl Gallery {
         let search = field("", "Jump to", window, cx);
         let secret = cx.new(|cx| { let mut s = w::secret_state(w::InputState::new(window, cx).placeholder("Its value")); s.set_value("ghp_4e6b90d7c1", window, cx); s });
         let area = cx.new(|cx| { let mut s = w::TextareaState::new(window, cx).auto_grow(3, 6).placeholder("What should change?"); s.set_value("Keep the hold for ten minutes, then let the seat go.", window, cx); s });
+        let area_bad = cx.new(|cx| w::TextareaState::new(window, cx).auto_grow(3, 6).placeholder("What should change?"));
         let parts = parts::Parts::new(window, cx);
         Gallery {
-            section: 0, filled, bad, search, secret, area,
+            section: 0, filled, bad, search, secret, area, area_bad,
             sw: [true, false], chk: true, seg: [0, 1], pick: 0,
             when: ["2026-12-15".into(), "09:30".into(), "2026-12-15T22:00".into(), String::new()],
             split_open: false, pill_open: false, last: SharedString::default(), parts, native: cx.new(|_| native::Samples::new()),
@@ -452,7 +455,7 @@ impl Gallery {
         let clear = |n: usize| w::row_icon_button(("g-tf-x", n), w::IconName::X, "Clear");
         let state = |e: w::Input, k: usize, n: usize| match k {
             2 => focus(e).w_full().into_any_element(),
-            3 => e.border_color(T::bad()).into_any_element(),
+            3 => w::invalid(e, true).into_any_element(),
             4 => e.disabled(true).into_any_element(),
             _ => { let _ = n; e.into_any_element() }
         };
@@ -470,7 +473,14 @@ impl Gallery {
                 div().w(T::S_8 * 8.).child(f(18).suffix(clear(18))).into_any_element(),
             ])))
             .child(live("The search and secret boxes of a form (32)", row_of(vec![at(w::search_field(&self.search).into_any_element()), at(w::secret_field(&self.secret).into_any_element())])))
-            .child(live("Text area: at least 120 high", div().w(T::FORM_W).child(w::textarea(&self.area))))).into_any_element()
+            .child(live("Text area: at least 120 high", div().w(T::FORM_W).child(w::textarea(&self.area))))
+            // Invalid: the `bad` edge (ds.css 211, 1607, 1621), the reason under it.
+            .child(live("Invalid: a select and a text area, the reason under each", row_of(vec![
+                div().flex().flex_col().w(T::FORM_W).child(w::field_label("Runs on")).child(w::dropdown("g-sel-bad", &["Choose a PC", "farhan-RP-15"], 0, false, |_, _, _| {}).invalid(true))
+                    .child(w::field_msg("g-sel-bad-msg", "Choose where it runs")).into_any_element(),
+                div().flex().flex_col().w(T::FORM_W).child(w::field_label("What should change")).child(w::invalid(w::textarea(&self.area_bad), true))
+                    .child(w::field_msg("g-area-bad-msg", "Say what should change")).into_any_element(),
+            ])))).into_any_element()
     }
 
     fn switches(&self, title: &str, cx: &mut Context<Self>) -> AnyElement {
@@ -603,8 +613,8 @@ impl Gallery {
         block(title, "A name to give, a card to edit. 560 wide. A reason under its field keeps the button off; a refusal from the server lands in the same place. Enter saves from a text field.",
             div().flex().flex_col().gap(T::S_4)
                 .child(div().flex().flex_col().gap(T::S_1).child(w::field_label("Name")).child(at(w::input(&self.filled).into_any_element())))
-                .child(div().flex().flex_col().gap(T::S_1).child(w::field_label("Name")).child(at(w::input(&self.bad).border_color(T::bad()).into_any_element()))
-                    .child(div().text_size(T::TX_META).text_color(T::bad()).child("hold.js is already here")))
+                .child(div().flex().flex_col().gap(T::S_1).child(w::field_label("Name")).child(at(w::invalid(w::input(&self.bad), true).into_any_element()))
+                    .child(w::field_msg("g-form-bad-msg", "hold.js is already here")))
                 .child(live("Live: hold.js is refused, \"stale\" asks again, any other name is made", w::primary("g-form", "New file").on_click(new_file)))).into_any_element()
     }
 
