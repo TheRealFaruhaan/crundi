@@ -1902,6 +1902,7 @@ dependencies = [
  "futures",
  "gpui-component",
  "gpui-pre",
+ "gpui-pre-platform",
  "image",
  "log",
  "rfd",
@@ -1915,6 +1916,7 @@ dependencies = [
  "chrono",
  "cpal",
  "gethostname",
+ "libc",
  "log",
  "nnnoiseless",
  "rodio",
@@ -1925,6 +1927,7 @@ dependencies = [
  "tungstenite",
  "two-face",
  "ureq 3.5.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -3958,8 +3961,6 @@ dependencies = [
 [[package]]
 name = "gpui-pre-windows"
 version = "0.3.12"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7201762420222d5b5ce5bdf0056996199212a3349bfb2457a3a0238c688681f3"
 dependencies = [
  "accesskit",
  "accesskit_windows",
