@@ -12,6 +12,9 @@
 //! arrives (`derive`), never while drawing; the list draws only the rows on
 //! screen (`uniform_list`: every row is a control's height).
 
+pub mod doc;
+pub mod kept;
+
 use crate::{toast, wins};
 use crundi_theme::{IconName, T};
 use crundi_widgets as w;

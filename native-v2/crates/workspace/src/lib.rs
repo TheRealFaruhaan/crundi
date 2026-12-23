@@ -34,6 +34,31 @@ use gpui::*;
 use serde_json::{json, Value};
 use std::rc::Rc;
 
+/// What the server can do (its handshake's capabilities), asked when first
+/// needed and again after each connection: it may be another version then.
+/// (4a: delivery 2's `caps::has` takes this place.)
+pub(crate) mod caps {
+    use crundi_core::api::Api;
+    use std::sync::Mutex;
+    static KNOWN: Mutex<Option<(String, Vec<String>)>> = Mutex::new(None);
+
+    /// Blocking when it is not known yet: off the UI thread. A server that does not answer has none, and is asked again.
+    pub fn has(api: &Api, name: &str) -> bool {
+        let known = KNOWN.lock().unwrap_or_else(|e| e.into_inner()).clone().filter(|(b, _)| b == api.base());
+        let list = match known {
+            Some((_, l)) => l,
+            None => {
+                let Ok(h) = crundi_core::api::handshake(api.base()) else { return false };
+                let l: Vec<String> = h.pointer("/server/capabilities").and_then(|c| c.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+                *KNOWN.lock().unwrap_or_else(|e| e.into_inner()) = Some((api.base().to_string(), l.clone()));
+                l
+            }
+        };
+        list.iter().any(|c| c == name)
+    }
+    pub fn forget() { *KNOWN.lock().unwrap_or_else(|e| e.into_inner()) = None; }
+}
+
 /// A query-string value.
 pub(crate) fn enc(s: &str) -> String {
     s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
@@ -209,17 +234,22 @@ pub fn init(cx: &mut App) {
         .tab("media", |stores, window, cx| { watch_tab_switch(stores, cx); let v = media_view(window, cx); cx.new(|_| Tab(v)).into() })
         .on_batch(|stores, batch, cx| {
             terms::route(batch, cx);
-            if batch.iter().any(|e| matches!(e, Event::Connected(true))) { terms::resubscribe(cx); }
+            if batch.iter().any(|e| matches!(e, Event::Connected(true))) { caps::forget(); terms::resubscribe(cx); }
             if batch.iter().any(|e| matches!(e, Event::State(_))) { terms::sync(stores, cx); }
         })
-        .on_project(|stores, _, cx| {
+        .on_project(|stores, alias, cx| {
+            if let Some(l) = wins::layer(cx) { l.update(cx, |l, cx| l.reopen(alias, cx)); }
             if let Some(g) = git::view(cx) { g.update(cx, |g, cx| { g.clear(cx); g.load(cx); }); }
             if let Some(f) = files::view(cx) { f.update(cx, |f, cx| { f.clear(cx); f.load(None, cx); }); }
             if let Some(m) = media::view(cx) { m.update(cx, |m, cx| m.load(cx)); }
             terms::clear(cx);
             terms::sync(stores, cx);
         })
-        .on_signed_out(|_, cx| terms::clear(cx))
+        .on_signed_in(|_, cx| { caps::forget(); if let Some(l) = wins::layer(cx) { l.update(cx, |l, cx| l.signed_in(cx)); } })
+        .on_signed_out(|_, cx| {
+            if let Some(l) = wins::layer(cx) { l.update(cx, |l, cx| l.keep_now(cx)); }
+            terms::clear(cx);
+        })
         // A path clicked in a chat: in the file viewer (the web's openPathFromChat).
         .action("open-path", |_, _, cx| {
             let p = cx.try_global::<crundi_shell::OpenPath>().map(|o| o.0.clone()).unwrap_or_default();
