@@ -75,7 +75,7 @@ impl crundi_core::host::NativeHost for Host {
 type Reply = Box<dyn FnOnce(Value) + 'static>;
 
 /// What this client can do as a host (the server gates tools on these).
-pub const CAPABILITIES: [&str; 4] = ["notify", "browser-touch", "browser-drawer", "browser-mouse"];
+pub const CAPABILITIES: [&str; 5] = ["notify", "browser-touch", "browser-drawer", "browser-mouse", "browser-wheel"];
 /// At most this many hidden browsers (main.js).
 pub const MAX_HIDDEN: usize = 20;
 
@@ -238,6 +238,8 @@ fn timeout_of(ty: &str, m: &Value) -> u64 {
         "browserWait" => m.get("timeout").and_then(|t| t.as_u64()).unwrap_or(30000) + 3000,
         "browserOpen" | "browserNavigate" | "browserDrawerOpen" | "browserDrawerSetNetwork" => 35000,
         "browserMouse" => m.get("duration").and_then(|t| t.as_u64()).unwrap_or(0).min(10000) + 25000,
+        // (Its ticks' waits, and time to aim before each.)
+        "browserWheel" => m.get("ticks").and_then(|s| s.as_array()).map(|a| a.iter().take(60).map(|x| x.get("wait").and_then(|w| w.as_u64()).unwrap_or(0).min(500) + 250).sum::<u64>()).unwrap_or(0) + 25000,
         "browserTouch" => m.get("steps").and_then(|s| s.as_array()).map(|a| a.iter().map(|x| x.get("wait").and_then(|w| w.as_u64()).unwrap_or(0)).sum::<u64>()).unwrap_or(0) + 25000,
         _ => 25000,
     }
@@ -364,6 +366,7 @@ fn dispatch(ty: &str, key: &str, m: Value, reply: Reply) {
         })),
         "browserMouse" => crate::pointer::mouse(i, key, &m, reply),
         "browserTouch" => crate::pointer::touch(i, &m, reply),
+        "browserWheel" => crate::pointer::wheel(i, key, &m, reply),
         "browserResize" => {
             let (w, h) = (n(&m, "width").unwrap_or(1280.0) as i32, n(&m, "height").unwrap_or(720.0) as i32);
             if let Some(id) = key.strip_prefix("drawer:") { drawer::set_custom(id, w, h); } else { browser::resize(i, w.clamp(200, 1920), h.clamp(200, 1080)); }

@@ -61,6 +61,59 @@ pub fn cef_root() -> std::path::PathBuf {
     cache.join("crundi-v2")
 }
 
+/// The proxy preference a network's profile gets (Chrome's "proxy"): every
+/// request through the app's proxy on `port` (net.rs), loopback included
+/// (`<-loopback>`: the server's localhost is reached through it, not this
+/// PC's).
+pub fn proxy_pref(port: u16) -> serde_json::Value {
+    serde_json::json!({ "mode": "fixed_servers", "server": format!("http://127.0.0.1:{port}"), "bypass_list": "<-loopback>" })
+}
+
+/// What a tab on `network` says when its proxy could not be set, so it did
+/// not load (and never went out on this PC's own network instead).
+pub fn network_failed(network: &str, why: &str) -> String {
+    let name = match network {
+        "server" => "the Server network".to_string(),
+        n => match n.strip_prefix("hp:") { Some(h) => format!("the homepool network {h}"), None => format!("the {n} network") },
+    };
+    format!("This page was not loaded: {name} could not be set up ({why}). It was not opened on this PC's own network instead.")
+}
+
+/// A page made here, with nothing to fetch (a blocked network still shows it).
+pub fn local_page(url: &str) -> bool {
+    let u = url.trim_start().to_ascii_lowercase();
+    u.starts_with("data:") || u.starts_with("about:") || u.starts_with("devtools:") || u.starts_with("chrome-error:")
+}
+
+/// One DevTools message as the host reads it. CEF's own split of a message
+/// into a method result or an event can hand its callback a size it never
+/// set (the host aborted in cef-rs's from_raw_parts once a page ran on a
+/// proxied profile), so the host reads the raw message itself.
+#[derive(Debug, PartialEq)]
+pub enum Devtools {
+    /// A reply to call `call`: its "result", or its "error" when it failed.
+    Result { call: i32, ok: bool, result: serde_json::Value },
+    /// An event: its method and params.
+    Event { method: String, params: serde_json::Value },
+    /// Not JSON, or neither.
+    Other,
+}
+
+pub fn devtools_message(raw: &[u8]) -> Devtools {
+    let Ok(serde_json::Value::Object(mut m)) = serde_json::from_slice::<serde_json::Value>(raw) else { return Devtools::Other };
+    if let Some(call) = m.get("id").and_then(|v| v.as_i64()) {
+        let (ok, result) = match m.remove("error") {
+            Some(e) => (false, e),
+            None => (true, m.remove("result").unwrap_or(serde_json::Value::Null)),
+        };
+        return Devtools::Result { call: call as i32, ok, result };
+    }
+    match m.remove("method") {
+        Some(serde_json::Value::String(method)) => Devtools::Event { method, params: m.remove("params").unwrap_or(serde_json::Value::Null) },
+        _ => Devtools::Other,
+    }
+}
+
 pub fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
@@ -83,4 +136,50 @@ pub mod cursor {
     pub const GRABBING: i32 = 12;
     pub const HELP: i32 = 13;
     pub const NONE: i32 = 14;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn devtools_messages_split() {
+        use serde_json::json;
+        assert_eq!(devtools_message(br#"{"id":7,"result":{"a":1}}"#), Devtools::Result { call: 7, ok: true, result: json!({"a":1}) });
+        assert_eq!(devtools_message(br#"{"id":8,"error":{"code":-32000,"message":"no"}}"#), Devtools::Result { call: 8, ok: false, result: json!({"code":-32000,"message":"no"}) });
+        assert_eq!(devtools_message(br#"{"id":9}"#), Devtools::Result { call: 9, ok: true, result: serde_json::Value::Null });
+        assert_eq!(devtools_message(br#"{"method":"Network.requestWillBeSent","params":{"requestId":"1"}}"#), Devtools::Event { method: "Network.requestWillBeSent".into(), params: json!({"requestId":"1"}) });
+        assert_eq!(devtools_message(b"not json"), Devtools::Other);
+        assert_eq!(devtools_message(b"[1]"), Devtools::Other);
+    }
+
+    #[test]
+    fn proxy_pref_sends_loopback_through() {
+        let p = proxy_pref(4123);
+        assert_eq!(p["mode"], "fixed_servers");
+        assert_eq!(p["server"], "http://127.0.0.1:4123");
+        assert_eq!(p["bypass_list"], "<-loopback>");
+    }
+
+    #[test]
+    fn a_failed_network_says_so() {
+        let t = network_failed("server", "refused");
+        assert!(t.contains("the Server network could not be set up (refused)"), "{t}");
+        assert!(t.contains("not opened on this PC's own network"), "{t}");
+        assert!(network_failed("hp:abc", "x").contains("the homepool network abc"));
+    }
+
+    #[test]
+    fn only_local_pages_pass_a_blocked_network() {
+        for u in ["data:text/html,x", "about:blank", " About:blank", "chrome-error://chromewebdata/"] { assert!(local_page(u), "{u}"); }
+        for u in ["http://127.0.0.1:4800/", "https://ifconfig.me", "ws://x", "blob:https://a/b", ""] { assert!(!local_page(u), "{u}"); }
+    }
+
+    #[test]
+    fn profiles_by_network() {
+        assert_eq!(profile_dir("client"), "");
+        assert_eq!(profile_dir("server"), "drawer-srv");
+        assert_eq!(profile_dir("hp:n1"), "drawer-hp-n1");
+        assert_eq!(profile_dir("mem:x"), "");
+    }
 }

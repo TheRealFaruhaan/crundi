@@ -64,6 +64,10 @@ pub enum Cmd {
     /// Where a download the host told of (`Ev::Download`) is saved: the
     /// whole path the person picked, or "" to cancel it.
     DownloadTo { id: u64, dl: u32, path: String },
+    /// An edit command on the view's focused frame (the drawer's right-click
+    /// menu): "selectAll", "undo", "redo", "delete". (Copy, cut and paste go
+    /// through the page with the app's clipboard: webview's clip.rs.)
+    Edit { id: u64, op: String },
     /// Close every view and leave.
     Quit,
 }
@@ -108,6 +112,10 @@ pub enum Ev {
     /// A GPU frame's texture (gpu.rs `Mode::Texture`, Windows): CEF's NT
     /// handle duplicated into the app's process, `w` x `h`. The app closes it.
     Texture { id: u64, handle: u64, w: u32, h: u32 },
+    /// A right click the page let through (a drawer page): where (view px),
+    /// what may be done there (CEF's edit flags: 4 cut, 8 copy, 16 paste,
+    /// 64 select all), whether it is a field, and the link and image under it.
+    Menu { id: u64, x: i32, y: i32, edit: u32, editable: bool, link: String, image: String, selection: String },
     /// The host's frame counters (every 2 s while they move): frames sent,
     /// frames not sent because nothing in them changed, frames of hidden
     /// views not sent, bytes copied into segments, GPU frames read back,
