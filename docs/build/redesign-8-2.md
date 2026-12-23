@@ -14,6 +14,8 @@ None. What he sees was decided in phases 3 and 4.
 
 ### 0.2 For the Director
 
+**Director, 23 Dec: D6 to D10 as recommended.** D7 is corrected in `redesign-8.md` section 9; D8 is built by P2 with P2b in delivery 1. The pure logic with fixtures (`core/src/{gauge,days,parked,upload_error}.rs`, the homepool card, the header's and composer's folds) is being ported now by Android developer 2 as new files: the parts below build on those files and do not write them again; their owners here take them over once joined.
+
 | # | Question | Recommendation, used below until you say otherwise |
 | --- | --- | --- |
 | **D6** | PC builder 1 has GPU frames (32b245c3) from the end of delivery 1, and a third of this delivery. Both need his time and the one build lock | His part here first. GPU frames start when it has joined; until then he only writes for them, never builds |

@@ -309,7 +309,11 @@ Web to match: W 5362 to 5760 (one header, "…", pin, full screen), 4270 to 4830
 - **Full screen**: on `bg0`, "Leave full screen", close hidden, a chat's column centred at 820. Esc leaves it only when nothing else used the key (F307): menus, dialogs, rename, a terminal and the slash list come first.
 - **Empty pane** and **no project**: `redesign-2.md` 3.12. "Select a project to open the workbench", "Or add a new project" with Add project.
 - **"+" menu**: W 6893; "Share the width out again" for "Fit to screen", Layout as a submenu. "Panel" says "Widget" from delivery 3.
-- **Launcher**: the web's layout with the shared buttons (`shell.css` 460): Empty shell; Claude in UI mode or a terminal, each with Skip permissions; "Last used for this project" stays. Still: no drift, no caret. Runs on: delivery 2.
+- **Launcher**: the web's layout with the shared buttons (`shell.css` 460): Empty shell, Chat, Terminal, with **no Skip permissions halves** (the owner removed them on 15 Dec, `redesign-3.md` 3.12; corrected 23 Dec, D7); "Last used for this project" stays. Still: no drift, no caret. Runs on: delivery 2.
+
+### 9.1 Added to P2b on 23 Dec (D8, `redesign-8-2.md` 7.6)
+
+The PC client tells the server that somebody is there (the web's `reportPresence`): new `shell/src/presence.rs`, no look, sent on the person's own input and never by a timer that runs while he is away.
 
 ## 10. P1b: around the tabs
 
