@@ -520,13 +520,32 @@ fn load_from(path: &str, cx: &mut App) {
             }
             Ok(v) => {
                 let nodes = if truthy(&v["ok"]) { tree::parse(&v) } else { vec![] };
-                with(cx, |s| {
+                let typed = edit_text(cx);
+                let rescue = with(cx, |s| {
+                    let was = s.edit.as_ref().and_then(|e| s.nodes.iter().find(|n| n.id == *e)).map(|n| n.text.clone());
                     s.nodes = save::over(nodes, &s.nodes, &mut s.kept);
                     s.loaded = true;
-                    if let Some(e) = s.edit.clone() { if !s.nodes.iter().any(|n| n.id == e) { s.edit = None; } }
+                    let mut rescue = None;
+                    if let Some(e) = s.edit.clone() {
+                        if !s.nodes.iter().any(|n| n.id == e) {
+                            s.edit = None;
+                            // Deleted elsewhere while its words were being
+                            // changed: the new words stay, a new idea at the top.
+                            if was.is_some_and(|w| w.trim() != typed.trim()) && !typed.trim().is_empty() { rescue = Some(typed.clone()); }
+                        }
+                    }
                     if s.edit.is_none() { s.edit_on = false; }
+                    rescue
                 });
-                in_window(cx, |window, cx| { render(window, cx); refresh_detail(cx); });
+                in_window(cx, move |window, cx| {
+                    if let Some(t) = rescue {
+                        start_draft(None, None, window, cx);
+                        let e = with(cx, |s| s.ui.as_ref().map(|u| u.draft.clone()));
+                        set_area(e, &t, window, cx);
+                    }
+                    render(window, cx);
+                    refresh_detail(cx);
+                });
                 // Words held over a sign-in that ended: sent now.
                 if with(cx, |s| std::mem::take(&mut s.send_held)) { in_window(cx, send_kept); }
             }
@@ -644,12 +663,15 @@ fn render(window: &mut Window, cx: &mut App) {
         });
     }
     let d = dims();
+    let typed = !draft_text(cx).trim().is_empty();
     let (closed, open_now) = with(cx, |s| {
         let mut collapsed = std::mem::take(&mut s.collapsed);
         let mut lay = tree::layout(&s.nodes, &mut collapsed, &s.hidden, s.draft.as_ref(), s.drop.as_ref(), &s.heights, &d);
         if lay.draft_lost {
-            s.draft = None;
-            lay = tree::layout(&s.nodes, &mut collapsed, &s.hidden, None, s.drop.as_ref(), &s.heights, &d);
+            // The idea it went under was deleted elsewhere: what is typed
+            // stays, in a box at the top (H10); an empty box just goes.
+            s.draft = typed.then(|| tree::Draft { parent: None, after: None });
+            lay = tree::layout(&s.nodes, &mut collapsed, &s.hidden, s.draft.as_ref(), s.drop.as_ref(), &s.heights, &d);
         }
         s.collapsed = collapsed;
         let q = s.search.trim().to_lowercase();
@@ -1581,6 +1603,11 @@ fn open_media(id: &str, window: &mut Window, cx: &mut App) {
     crate::media::lightbox(it, Some(back), cx);
 }
 
+/// The details' words take the keys again (after a question).
+fn refocus_detail(window: &mut Window, cx: &mut App) {
+    if let Some(e) = with(cx, |s| s.ui.as_ref().filter(|_| s.d_editing).map(|u| u.d_text.clone())) { e.update(cx, |st, cx| st.focus(window, cx)); }
+}
+
 fn close_detail(window: &mut Window, cx: &mut App) {
     let was = with(cx, |s| { let w = s.d_open; s.detail = None; s.d_open = false; s.d_editing = false; w });
     // The modal layer closes (and its on_close finds the dialog closed).
@@ -1632,7 +1659,8 @@ fn d_act(a: &str, window: &mut Window, cx: &mut App) {
             if !d_edited(cx) { close_detail(window, cx); return; }
             if a == "dismiss" { draw::open_dialog(draw::Dlg::Detail, window, cx); }
             w::ask_buttons(window, cx, "Leave this page?", "What you changed here is not saved.", &["Leave", "Stay"], 0, 1, |i, _, cx| {
-                if i == 0 { cx.defer(|cx| in_window(cx, close_detail)); }
+                // Stay: the keys go back to the words (a second Esc asks again).
+                if i == 0 { cx.defer(|cx| in_window(cx, close_detail)); } else { cx.defer(|cx| in_window(cx, refocus_detail)); }
             });
         }
         // The editor's Cancel: back to the idea as it is.

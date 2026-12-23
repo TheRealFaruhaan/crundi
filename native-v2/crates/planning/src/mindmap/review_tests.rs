@@ -257,3 +257,39 @@ fn the_details_ask_before_dropping_what_is_typed(cx: &mut TestAppContext) {
     at(cx, |window, cx| d_act("cancel", window, cx));
     assert_eq!((&detail(cx)["editing"], &detail(cx)["title"]), (&json!(false), &json!("Trip")));
 }
+
+/// H10: the idea a new one was being typed under is deleted elsewhere; the
+/// words stay, in a box at the top, and go in from there.
+#[gpui::test]
+fn a_new_idea_under_one_deleted_elsewhere_keeps_its_words(cx: &mut TestAppContext) {
+    let srv = Srv::start();
+    let cx = open(cx, &srv);
+    at(cx, |window, cx| { start_draft(Some("trip".into()), None, window, cx); write(|u| &u.draft, "Visa", window, cx); });
+    srv.set(|m| m.nodes.clear());
+    at(cx, |_, cx| load(cx));
+    let d = st(cx)["draft"].clone();
+    assert!(d.is_object() && d["parent"].is_null(), "the box stays, at the top: {d}");
+    at(cx, |window, cx| draft_commit("next", window, cx));
+    assert_eq!(srv.texts(), ["Visa"]);
+}
+
+/// The same for an idea whose words were being changed: the new words
+/// become an idea of their own; an edit with nothing changed just goes.
+#[gpui::test]
+fn an_edit_of_an_idea_deleted_elsewhere_keeps_its_words(cx: &mut TestAppContext) {
+    let srv = Srv::start();
+    let cx = open(cx, &srv);
+    at(cx, |window, cx| { start_edit("trip", window, cx); write(|u| &u.edit, "Trip to Rome", window, cx); });
+    srv.set(|m| m.nodes.clear());
+    at(cx, |_, cx| load(cx));
+    assert!(st(cx)["draft"].is_object(), "a box with the words");
+    at(cx, |window, cx| draft_commit("next", window, cx));
+    assert_eq!(srv.texts(), ["Trip to Rome"]);
+    // Nothing typed: nothing made.
+    srv.set(|m| m.nodes = vec![json!({ "id": "x", "text": "X", "parentId": null, "notes": [] })]);
+    at(cx, |_, cx| load(cx));
+    at(cx, |window, cx| start_edit("x", window, cx));
+    srv.set(|m| m.nodes.clear());
+    at(cx, |_, cx| load(cx));
+    assert!(st(cx)["draft"].is_null());
+}
