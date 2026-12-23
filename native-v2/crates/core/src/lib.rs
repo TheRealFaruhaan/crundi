@@ -62,6 +62,7 @@ pub mod nw_chart;
 pub mod nw_format;
 pub mod nw_graph;
 pub mod nw_layout;
+mod nw_marks;
 pub mod nw_names;
 pub mod nw_view;
 pub mod pace;
