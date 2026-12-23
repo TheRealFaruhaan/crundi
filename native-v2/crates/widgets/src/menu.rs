@@ -1,0 +1,355 @@
+//! The one menu (DS › Menu, Menu item, Select; `.ds-menu`, `.ds-mi`): every
+//! menu the client opens is drawn here, by the ask layer (ask.rs), one at a
+//! time for the window: `select`, `dropdown*`, `pick_menu*`, `more_menu`,
+//! `menu_button`, `menu_at` all open it.
+//!
+//! The card: `bg2`, a `line_2` edge, radius 12, 6 in, the float shadow, at
+//! least 240 wide (a select's at least 160 and its field's width, at most
+//! 320 high), kept 8 inside the window. Its rows: a title (13/500) and a
+//! one-line description (12 `t2`); items (radius 6, 8 in, 10 apart: a tick
+//! column of 16 when any can be ticked, an icon 16 `t3`, the title 13/500, a
+//! description 12 `t2`, a value 12 `t3` or a keycap on the right; hover and
+//! on `bg3`; unavailable all `t3` and still reachable by key; danger `bad`;
+//! armed `bad` on `bad_dim`); separators (a `line` hairline 4 apart); a
+//! closing note (12 `t2`).
+//!
+//! Keys (DS › Keyboard): ↑ ↓ move, Home / End, PageUp / PageDown by eight,
+//! letters jump to the next item starting with what was typed, Enter and
+//! Space pick, Esc and Tab close (Esc closes this menu only: one layer per
+//! press). The keys are taken before anything else hears them (the ask
+//! layer's interceptor), so the focus never leaves what opened the menu and
+//! is there again when it closes. A menu opened by the pointer shows no
+//! ring until an arrow is pressed (F165); a select opens on its choice.
+
+use crundi_theme::{IconName, T};
+use gpui::{prelude::FluentBuilder as _, *};
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+/// What a row of a menu is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum RowKind {
+    /// Something to pick.
+    #[default]
+    Item,
+    /// The menu's title (13/500), first.
+    Title,
+    /// The title's one line (12 `t2`).
+    Desc,
+    /// A heading over a group of items (a separator before it).
+    Group,
+    /// A line of words, last (12 `t2`).
+    Note,
+}
+
+/// One row of a menu.
+#[derive(Clone, Default, Debug)]
+pub struct MenuRow {
+    pub id: String,
+    pub kind: RowKind,
+    pub label: SharedString,
+    /// An item's second line.
+    pub desc: SharedString,
+    pub icon: Option<IconName>,
+    /// A value on the right (12 `t3`).
+    pub value: SharedString,
+    /// A keycap on the right ("⌘K").
+    pub key: SharedString,
+    /// Ticked (a select's choice, a checked item).
+    pub on: bool,
+    pub danger: bool,
+    /// Unavailable: drawn `t3`, reachable by key, not pickable.
+    pub off: bool,
+    /// A danger item waiting for its second press.
+    pub armed: bool,
+    /// A separator before it.
+    pub sep: bool,
+}
+
+impl MenuRow {
+    pub fn item(id: impl Into<String>, label: impl Into<SharedString>) -> Self { MenuRow { id: id.into(), label: label.into(), ..Default::default() } }
+    pub fn title(t: impl Into<SharedString>) -> Self { MenuRow { kind: RowKind::Title, label: t.into(), ..Default::default() } }
+    pub fn desc_line(t: impl Into<SharedString>) -> Self { MenuRow { kind: RowKind::Desc, label: t.into(), ..Default::default() } }
+    pub fn group(t: impl Into<SharedString>) -> Self { MenuRow { kind: RowKind::Group, label: t.into(), sep: true, ..Default::default() } }
+    pub fn note(t: impl Into<SharedString>) -> Self { MenuRow { kind: RowKind::Note, label: t.into(), sep: true, ..Default::default() } }
+    pub fn icon(mut self, i: IconName) -> Self { self.icon = Some(i); self }
+    pub fn desc(mut self, d: impl Into<SharedString>) -> Self { self.desc = d.into(); self }
+    pub fn value(mut self, v: impl Into<SharedString>) -> Self { self.value = v.into(); self }
+    pub fn key(mut self, k: impl Into<SharedString>) -> Self { self.key = k.into(); self }
+    pub fn on(mut self, on: bool) -> Self { self.on = on; self }
+    pub fn danger(mut self) -> Self { self.danger = true; self }
+    pub fn off(mut self, off: bool) -> Self { self.off = off; self }
+    pub fn armed(mut self, a: bool) -> Self { self.armed = a; self }
+    pub fn sep(mut self) -> Self { self.sep = true; self }
+    fn reachable(&self) -> bool { self.kind == RowKind::Item }
+}
+
+/// Where a menu opens.
+#[derive(Clone, Copy, Debug)]
+pub enum Placement {
+    /// Under its button or field, 4 below, its left edge on theirs.
+    Below(Bounds<Pixels>),
+    /// Beside a row (a submenu), 4 to its right, its first item level with it.
+    Beside(Bounds<Pixels>),
+    /// At a point (a right click).
+    At(Point<Pixels>),
+}
+
+impl Placement {
+    /// The menu's top left as asked (before it is kept inside the window).
+    pub fn origin(&self) -> Point<Pixels> {
+        match *self {
+            Placement::Below(b) => point(b.origin.x, b.origin.y + b.size.height + T::S_1),
+            Placement::Beside(b) => point(b.origin.x + b.size.width + T::S_1, b.origin.y - px(6.) - px(1.)),
+            Placement::At(p) => p,
+        }
+    }
+}
+
+pub(crate) type Picked = Rc<dyn Fn(String, &mut Window, &mut App)>;
+
+/// How a menu opens.
+#[derive(Clone, Default)]
+pub struct MenuOpts {
+    /// A select's menu: at least 160 and its field's width, at most 320 high,
+    /// opening on its ticked choice.
+    pub select: bool,
+    /// Opened by a key: the ring shows from the start.
+    pub keyboard: bool,
+    /// The opener's id: a press on it while its menu is open closes the menu
+    /// (and does not open it again), and it can draw itself open.
+    pub opener: Option<SharedString>,
+    /// Told when the menu closes, picked or not.
+    pub closed: Option<Rc<dyn Fn(&mut Window, &mut App)>>,
+}
+
+/// The menu on show.
+pub(crate) struct Open {
+    pub rows: Vec<MenuRow>,
+    pub place: Placement,
+    pub opts: MenuOpts,
+    /// The item under the keys (or the pointer).
+    pub hi: Option<usize>,
+    /// The focus ring shows (a key moved it).
+    pub ring: bool,
+    typed: String,
+    typed_at: Option<Instant>,
+    pub then: Picked,
+    pub scroll: ScrollHandle,
+}
+
+impl Open {
+    pub(crate) fn new(rows: Vec<MenuRow>, place: Placement, opts: MenuOpts, then: Picked) -> Self {
+        let first = rows.iter().position(|r| r.reachable());
+        let on = rows.iter().position(|r| r.reachable() && r.on);
+        // A select opens on its choice; a menu opened by a key on its first item.
+        let hi = if opts.select { on.or(first) } else if opts.keyboard { first } else { None };
+        let ring = opts.keyboard;
+        Open { rows, place, opts, hi, ring, typed: String::new(), typed_at: None, then, scroll: ScrollHandle::new() }
+    }
+    fn ticks(&self) -> bool { self.opts.select || self.rows.iter().any(|r| r.on) }
+}
+
+/// What a key did to the open menu.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum KeyOut {
+    /// Not a menu key: it goes on.
+    Pass,
+    /// Taken; the highlight may have moved.
+    Moved,
+    /// Pick this item.
+    Pick(String),
+    /// Close the menu.
+    Close,
+}
+
+/// A key on the open menu (`key` as GPUI names it, `ch` the typed letter).
+pub(crate) fn key(m: &mut Open, key: &str, ch: Option<&str>, now: Instant) -> KeyOut {
+    let reach: Vec<usize> = m.rows.iter().enumerate().filter(|(_, r)| r.reachable()).map(|(i, _)| i).collect();
+    if reach.is_empty() { return if matches!(key, "escape" | "tab") { KeyOut::Close } else { KeyOut::Pass }; }
+    let at = m.hi.and_then(|h| reach.iter().position(|&i| i == h));
+    let go = |m: &mut Open, k: usize| { m.hi = Some(reach[k.min(reach.len() - 1)]); m.ring = true; KeyOut::Moved };
+    match key {
+        "escape" | "tab" => KeyOut::Close,
+        "down" => go(m, at.map(|a| (a + 1) % reach.len()).unwrap_or(0)),
+        "up" => go(m, at.map(|a| (a + reach.len() - 1) % reach.len()).unwrap_or(reach.len() - 1)),
+        "home" => go(m, 0),
+        "end" => go(m, reach.len() - 1),
+        "pagedown" => go(m, at.map(|a| a + 8).unwrap_or(0)),
+        "pageup" => go(m, at.map(|a| a.saturating_sub(8)).unwrap_or(0)),
+        "enter" | "space" => match m.hi.and_then(|h| m.rows.get(h)) {
+            Some(r) if !r.off => KeyOut::Pick(r.id.clone()),
+            _ => KeyOut::Moved,
+        },
+        _ => {
+            let Some(c) = ch.filter(|c| c.chars().count() == 1 && !c.chars().all(char::is_whitespace)) else { return KeyOut::Pass };
+            // Letters typed within 0.7 s of each other are one word.
+            if m.typed_at.is_none_or(|t| now.duration_since(t) > Duration::from_millis(700)) { m.typed.clear(); }
+            m.typed_at = Some(now);
+            m.typed.push_str(&c.to_lowercase());
+            let n = reach.len();
+            // One letter goes on to the next item with it; a word stays while it still fits.
+            let from = match at { Some(a) if m.typed.chars().count() == 1 => a + 1, Some(a) => a, None => 0 };
+            let hit = (0..n).map(|k| (from + k) % n).find(|&k| m.rows[reach[k]].label.to_lowercase().starts_with(&m.typed));
+            match hit { Some(k) => go(m, k), None => KeyOut::Moved }
+        }
+    }
+}
+
+/// The card (drawn by the ask layer, over the window; a press outside closes
+/// it and goes on to what it pressed: the web's capturing pointerdown).
+pub(crate) fn draw(m: &Open, vp: Size<Pixels>, on_out: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static) -> AnyElement {
+    let rows = body(&m.rows, m.ticks(), m.hi, m.ring, true);
+    let max_h = if m.opts.select { T::MENU_MAX_H.min(vp.height - T::S_4) } else { vp.height - T::S_4 };
+    let min_w = match (m.opts.select, m.place) {
+        (true, Placement::Below(b)) => px(160.).max(b.size.width),
+        (true, _) => px(160.),
+        _ => T::MENU_W,
+    };
+    let card = div().id("ask-menu-card").occlude().min_w(min_w).max_w(vp.width - T::S_4).max_h(max_h)
+        .flex().flex_col().p(px(6.)).overflow_y_scroll().track_scroll(&m.scroll)
+        .bg(T::bg2()).border_1().border_color(T::line_2()).rounded(T::R_CARD).shadow(T::shadow_float())
+        .on_mouse_down_out(on_out)
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .children(rows);
+    deferred(anchored().position(m.place.origin()).snap_to_window_with_margin(T::S_2).child(card)).with_priority(2).into_any_element()
+}
+
+/// The card's rows: titles, lines, groups, notes and items, a hairline
+/// before each row that asks for one (not the first).
+fn body(list: &[MenuRow], ticks: bool, hi: Option<usize>, ring: bool, live: bool) -> Vec<AnyElement> {
+    let mut rows: Vec<AnyElement> = vec![];
+    for (i, r) in list.iter().enumerate() {
+        if r.sep && i > 0 { rows.push(div().flex_none().h(px(1.)).my(T::S_1).bg(T::line()).into_any_element()); }
+        rows.push(match r.kind {
+            RowKind::Title => div().pt(px(6.)).px(T::S_2).pb(T::S_05).text_size(T::TX).line_height(relative(1.5)).font_weight(T::W_500).text_color(T::t1()).child(r.label.clone()).into_any_element(),
+            RowKind::Desc => div().px(T::S_2).pb(T::S_2).text_size(T::TX_META).line_height(relative(1.5)).text_color(T::t2()).child(r.label.clone()).into_any_element(),
+            RowKind::Note => div().pt(px(6.)).px(T::S_2).pb(T::S_1).text_size(T::TX_META).line_height(relative(1.5)).text_color(T::t2()).child(r.label.clone()).into_any_element(),
+            RowKind::Group => div().pt(px(6.)).px(T::S_2).pb(T::S_05).text_size(T::TX_META).font_weight(T::W_500).text_color(T::t3()).child(r.label.clone()).into_any_element(),
+            RowKind::Item => item(i, r, ticks, hi == Some(i), ring, live).into_any_element(),
+        });
+    }
+    rows
+}
+
+/// The menu's card drawn in place, not floating and not open (the gallery,
+/// and a screen that shows a menu as it would open): `hi` lit, with the ring
+/// after a key. Its items answer nothing and light on no hover.
+pub fn still_menu(id: impl Into<ElementId>, rows: &[MenuRow], hi: Option<usize>, ring: bool) -> Stateful<Div> {
+    let ticks = rows.iter().any(|r| r.on);
+    div().id(id).flex_none().w(T::MENU_W).flex().flex_col().p(px(6.))
+        .bg(T::bg2()).border_1().border_color(T::line_2()).rounded(T::R_CARD).shadow(T::shadow_float())
+        .children(body(rows, ticks, hi, ring, false))
+}
+
+fn item(i: usize, r: &MenuRow, ticks: bool, hi: bool, ring: bool, live: bool) -> Stateful<Div> {
+    let off = r.off;
+    let fg = if off { T::t3() } else if r.danger || r.armed { T::bad() } else { T::t1() };
+    let icon_fg = if off { T::t3() } else if r.danger || r.armed { T::bad() } else { T::t3() };
+    let id = r.id.clone();
+    div().id(("ask-menu", i)).flex().flex_none().items_start().gap(px(10.)).p(T::S_2).rounded(T::R_ITEM)
+        .text_size(T::TX).line_height(relative(1.5)).text_color(fg)
+        .when(r.armed, |d| d.bg(T::bad_dim()))
+        .when(!r.armed && !off && (r.on || hi), |d| d.bg(T::bg3()))
+        // The ring inside the item, only after a key (DS: a menu item under
+        // keyboard focus shows bg3 and the ring inside it).
+        .when(hi && ring, |d| d.border_2().border_color(T::accent()).p(T::S_2 - px(2.)))
+        .when(live && !off, |d| d.cursor_pointer().hover(|d| d.bg(T::bg3())))
+        .when(ticks, |d| d.child(div().flex_none().w(px(16.)).h(px(19.5)).flex().items_center().text_color(T::t1())
+            .when(r.on, |d| d.child(crate::icon(IconName::Check, px(16.))))))
+        .when_some(r.icon.clone(), |d, ic| d.child(div().flex_none().mt(T::S_05).text_color(icon_fg).child(crate::icon(ic, px(16.)))))
+        .child(div().flex_1().min_w_0().flex().flex_col()
+            .child(div().font_weight(T::W_500).child(r.label.clone()))
+            .when(!r.desc.is_empty(), |d| d.child(div().mt(T::S_05).text_size(T::TX_META).line_height(relative(1.45)).text_color(if off { T::t3() } else { T::t2() }).child(r.desc.clone()))))
+        .when(!r.value.is_empty(), |d| d.child(div().flex_none().ml_auto().text_size(T::TX_META).line_height(px(19.5)).text_color(T::t3()).whitespace_nowrap().child(r.value.clone())))
+        .when(!r.key.is_empty(), |d| d.child(div().flex_none().ml_auto().mt(px(1.)).child(crate::kbd(r.key.clone()))))
+        .when(live, |d| d.on_hover(move |over, _, cx| if *over { crate::ask::menu_hover(i, cx); }))
+        // A plain closure: menu_pick updates the layer, so a listener on it
+        // would lease it twice (F227).
+        .when(live && !off, |d| d.on_click(move |_, w, cx| { crate::ask::menu_pick(&id, w, cx); }))
+}
+
+/// A button or field that opens a menu under itself: it keeps its bounds
+/// as it is drawn (no redraw: a cell), so the menu opens below it.
+#[derive(Clone, Default)]
+pub struct Anchor(Rc<std::cell::Cell<Bounds<Pixels>>>);
+
+impl Anchor {
+    /// The anchor of the element with this id (it lives while that is drawn).
+    pub fn of(id: impl Into<ElementId>, window: &mut Window, cx: &mut App) -> Anchor {
+        window.use_keyed_state(id, cx, |_, _| Anchor::default()).read(cx).clone()
+    }
+    pub fn bounds(&self) -> Bounds<Pixels> { self.0.get() }
+    /// The invisible element that measures: a child of the opener (it fills it).
+    pub fn measure(&self) -> impl IntoElement {
+        let me = self.0.clone();
+        canvas(move |b, _, _| me.set(b), |_, _, _, _| {}).absolute().inset_0()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{key, KeyOut, MenuOpts, MenuRow, Open, Placement};
+    use gpui::{point, px};
+    use std::rc::Rc;
+    use std::time::{Duration, Instant};
+
+    fn menu(select: bool) -> Open {
+        let rows = vec![
+            MenuRow::title("Move to"),
+            MenuRow::item("a", "Alpha"),
+            MenuRow::item("b", "Beta").off(true),
+            MenuRow::item("c", "Bravo").on(true),
+            MenuRow::item("d", "Delete").danger().sep(),
+            MenuRow::note("Three projects"),
+        ];
+        Open::new(rows, Placement::At(point(px(0.), px(0.))), MenuOpts { select, ..Default::default() }, Rc::new(|_, _, _| {}))
+    }
+
+    #[test]
+    fn keys_move_pick_and_close() {
+        let now = Instant::now();
+        // By the pointer: no item and no ring until a key.
+        let mut m = menu(false);
+        assert_eq!((m.hi, m.ring), (None, false));
+        assert_eq!(key(&mut m, "down", None, now), KeyOut::Moved);
+        assert_eq!((m.hi, m.ring), (Some(1), true));
+        // Unavailable items are reached, never picked.
+        key(&mut m, "down", None, now);
+        assert_eq!(m.hi, Some(2));
+        assert_eq!(key(&mut m, "enter", None, now), KeyOut::Moved);
+        key(&mut m, "end", None, now);
+        assert_eq!(m.hi, Some(4));
+        assert_eq!(key(&mut m, "down", None, now), KeyOut::Moved);
+        assert_eq!(m.hi, Some(1), "it wraps");
+        key(&mut m, "up", None, now);
+        assert_eq!(m.hi, Some(4));
+        key(&mut m, "home", None, now);
+        assert_eq!(key(&mut m, "space", None, now), KeyOut::Pick("a".into()));
+        assert_eq!(key(&mut m, "escape", None, now), KeyOut::Close);
+        assert_eq!(key(&mut m, "tab", None, now), KeyOut::Close);
+        assert_eq!(key(&mut m, "f5", None, now), KeyOut::Pass);
+    }
+
+    #[test]
+    fn letters_jump() {
+        let now = Instant::now();
+        let mut m = menu(false);
+        key(&mut m, "b", Some("b"), now);
+        assert_eq!(m.hi, Some(2));
+        key(&mut m, "b", Some("b"), now + Duration::from_secs(1));
+        assert_eq!(m.hi, Some(3), "the same letter again: the next one");
+        // "br" typed quickly stays on Bravo.
+        let mut m = menu(false);
+        key(&mut m, "b", Some("b"), now);
+        key(&mut m, "r", Some("r"), now + Duration::from_millis(100));
+        assert_eq!(m.hi, Some(3));
+    }
+
+    #[test]
+    fn a_select_opens_on_its_choice() {
+        let m = menu(true);
+        assert_eq!(m.hi, Some(3));
+        assert!(!m.ring);
+    }
+}

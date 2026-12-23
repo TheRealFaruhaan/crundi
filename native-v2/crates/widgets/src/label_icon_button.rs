@@ -6,7 +6,7 @@
 use crate::control::{icon_of, Ctl};
 use crundi_theme::{IconName, T};
 use gpui::{prelude::FluentBuilder as _, *};
-use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::button::Button;
 
 /// The button's look.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -21,9 +21,10 @@ pub enum Look {
 /// large control size (BTN_H_LG, CONTROL_LG high).
 pub fn label_icon_button(id: impl Into<ElementId>, label: impl Into<SharedString>, icon: IconName, trailing: bool, look: Look, large: bool) -> Button {
     let ctl = if large { Ctl::Large } else { Ctl::Normal };
+    // DS › Button at 32 or 40 (the tour's Next): one look, the system's sizes.
     let (h, pad, weight, text, radius) = match ctl {
-        Ctl::Normal => (T::BTN_H, T::BTN_PAD_X, T::BTN_WEIGHT, T::BTN_TEXT, T::BTN_RADIUS),
-        Ctl::Large => (T::CONTROL_LG, T::SP_16, T::W_SEMIBOLD, T::TEXT_14, T::R_BUBBLE),
+        Ctl::Large => (T::BTN_H_LG, T::BTN_PAD_X_LG, T::BTN_WEIGHT_LG, T::BTN_TEXT, T::BTN_RADIUS),
+        _ => (T::BTN_H, T::BTN_PAD_X, T::BTN_WEIGHT, T::BTN_TEXT, T::BTN_RADIUS),
     };
     let ic = icon_of(icon, T::BTN_ICON);
     let label: SharedString = label.into();
@@ -31,16 +32,12 @@ pub fn label_icon_button(id: impl Into<ElementId>, label: impl Into<SharedString
         .when(!trailing, |d| d.child(ic.clone()))
         .child(label)
         .when(trailing, |d| d.child(ic));
-    let b = Button::new(id);
-    let b = if look == Look::Primary { b.primary() } else { b };
+    let b = crate::look(Button::new(id), if look == Look::Primary { crate::Kind::Primary } else { crate::Kind::Default });
     b.rounded(radius).flex_none().h(h).px(pad).child(inner)
-        // The large primary (the tour's Next and Done) as the web's .wn-btn.primary:
-        // its accent glow under it, and the focus ring it has from opening.
+        // The large primary (the tour's Next and Done) opens with the focus
+        // ring: DS's 2 px accent ring, 2 px away.
         .when(look == Look::Primary && large, |b| b.shadow(vec![
-            BoxShadow { color: T::accent().opacity(0.35), offset: point(px(0.), T::SP_8), blur_radius: T::SP_24, spread_radius: px(0.), inset: false },
-            // The focus ring as the PC client shows it (the browser's own):
-            // a light ring outside a dark gap.
-            BoxShadow { color: T::text(), offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: T::SP_4, inset: false },
-            BoxShadow { color: T::bg(), offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: T::SP_2, inset: false },
+            BoxShadow { color: T::accent(), offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: T::S_1, inset: false },
+            BoxShadow { color: T::bg1(), offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: T::S_05, inset: false },
         ]))
 }
