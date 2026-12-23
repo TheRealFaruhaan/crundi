@@ -13,6 +13,11 @@
 //! page's texture and answers `Release`, and only then is that half the
 //! host's again. Meanwhile the host writes the other one
 //! (docs/build/redesign-8-gpu.md section 4).
+//!
+//! On the GPU path (Linux, gpu.rs) a view has three slots, images of the
+//! host's whose fds came once with `Slot`; `Frame` says which holds the
+//! newest picture and the rectangle to copy, and `Release` gives the slot
+//! back once the app's GPU copy of it is done (section 3).
 
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::Value;
@@ -27,9 +32,17 @@ pub struct Proxy { pub port: u16, pub user: String, pub pass: String }
 #[serde(tag = "c")]
 pub enum Cmd {
     /// The first command: the host may start CEF (on Windows only once it
-    /// is in the app's job object). `textures`: the app takes GPU textures
-    /// too (gpu.rs `Mode::Texture`: `Ev::Texture`).
-    Hello { #[serde(default)] textures: bool },
+    /// is in the app's job object). `gpu`: the app's window's GPU, for the
+    /// GPU path's check (3.6: the host answers `Ev::Probe`); None: the CPU
+    /// path, `why` says why. `port`: macOS's bootstrap name (step 6).
+    Hello { #[serde(default)] gpu: Option<crate::gpu::GpuIdentity>, #[serde(default)] port: String, #[serde(default)] why: String },
+    /// The check's answer (3.6): shared slots work, or why not. Sent again
+    /// later with `shared: false` when the app's side gives up (its device
+    /// lost twice within a minute): the host reads frames back from then on.
+    Frames { shared: bool, why: String },
+    /// The app could not import or copy slot `slot` of the view's `epoch`th
+    /// set: the host makes new slots once, then reads frames back.
+    SlotFailed { id: u64, epoch: u32, slot: u32, why: String },
     /// A view at `url`, `w` x `h` CSS px at `dpr`. `frame`: a chat's or a
     /// panel's live frame (transparent, no menus or dialogs, new windows to
     /// the system's browser, the referrer `origin` on its first request);
@@ -61,7 +74,8 @@ pub enum Cmd {
     /// DevTools for the view, in a window of its own (or closed when open).
     DevTools { id: u64 },
     /// The app has taken a frame out of half `slot` of the view's `epoch`th
-    /// segment: the host may write that half again.
+    /// segment (the GPU path: its GPU copy of slot `slot` of the `epoch`th
+    /// set is done): the host may write it again.
     Release { id: u64, epoch: u32, slot: u32 },
     /// One whole frame, please (the page's texture was made again: another
     /// window, a lost device).
@@ -120,18 +134,36 @@ pub enum Ev {
     Download { id: u64, dl: u32, name: String, url: String },
     /// A download ended: saved at `path` (ok) or cancelled or failed.
     Downloaded { id: u64, dl: u32, path: String, ok: bool },
-    /// A GPU frame's texture (gpu.rs `Mode::Texture`, Windows): CEF's NT
-    /// handle duplicated into the app's process, `w` x `h`. The app closes it.
-    Texture { id: u64, handle: u64, w: u32, h: u32 },
+    /// The check's slot (3.6), its fd with this message: `PROBE_SIDE`
+    /// square, `probe_pixels` on it. `cef`: CEF's version (browser-gpu.json).
+    Probe { slot: crate::gpu::SlotDesc, cef: String },
+    /// Slot `slot` of the view's `epoch`th set (three, of one size), its fd
+    /// with this message (Linux). The older sets' are let go.
+    Slot { id: u64, epoch: u32, slot: u32, desc: crate::gpu::SlotDesc },
+    /// The view's slots of `epoch` are gone (hidden for 10 s): its imports go too.
+    Unslot { id: u64, epoch: u32 },
+    /// A GPU frame: slot `slot` of the `epoch`th set holds the newest
+    /// picture, `w` x `h` of it; `rect` (x, y, width, height) is what the
+    /// page's texture is behind by (all of it into a new texture).
+    Frame { id: u64, epoch: u32, slot: u32, w: u32, h: u32, rect: [u32; 4] },
+    /// The host's mode now (gpu.rs `Mode`'s name) and, in words, why: once
+    /// CEF starts, and at every fallback.
+    Mode { mode: String, why: String },
     /// A right click the page let through (a drawer page): where (view px),
     /// what may be done there (CEF's edit flags: 4 cut, 8 copy, 16 paste,
     /// 64 select all), whether it is a field, and the link and image under it.
     Menu { id: u64, x: i32, y: i32, edit: u32, editable: bool, link: String, image: String, selection: String },
     /// The host's frame counters (every 2 s while they move): frames sent,
     /// frames not sent because nothing in them changed, frames of hidden
-    /// views not sent, bytes copied into segments, GPU frames read back,
-    /// and the GPU path's mode and last error.
-    Stats { sent: u64, unchanged: u64, hidden: u64, copied: u64, gpu: u64, mode: String, error: String },
+    /// views not sent, bytes copied into segments, GPU frames (through
+    /// slots or read back), slots made, frames that found no slot free,
+    /// frames a resize scaled (dropped), the longest time in CEF's callback
+    /// (ms), and the GPU path's mode, why, and last error.
+    Stats {
+        sent: u64, unchanged: u64, hidden: u64, copied: u64, gpu: u64,
+        #[serde(default)] slots: u64, #[serde(default)] no_free: u64, #[serde(default)] scaled: u64, #[serde(default)] longest_ms: f64,
+        mode: String, #[serde(default)] why: String, error: String,
+    },
 }
 
 /// Most rectangles a `Paint` carries; more are sent as their union.
@@ -333,6 +365,25 @@ mod tests {
         assert!(check_paint(cap, 0, 100, 50, &[[95, 0, 6, 5]]).is_err());
         assert!(check_paint(cap, 0, 100, 50, &[[0, 49, 5, 2]]).is_err());
         assert!(check_paint(cap, 0, 100, 50, &[[u32::MAX, 0, 2, 2]]).is_err());
+    }
+
+    #[test]
+    fn the_gpu_messages_round_trip() {
+        let id = crate::gpu::GpuIdentity { render_node: "/dev/dri/renderD128".into(), driver: "radv Mesa 26.2.4".into(), modifiers: vec![0x0200_0000_0040_1a01, 0], adapter: 0 };
+        let desc = crate::gpu::SlotDesc { w: 64, h: 64, format: "bgra".into(), stride: 256, offset: 0, modifier: 0x0200_0000_0040_1a01, handle: 0 };
+        let mut d = Decoder::default();
+        d.push(&encode(&Cmd::Hello { gpu: Some(id.clone()), port: String::new(), why: String::new() }));
+        d.push(&encode(&Ev::Slot { id: 3, epoch: 2, slot: 1, desc: desc.clone() }));
+        d.push(&encode(&Ev::Frame { id: 3, epoch: 2, slot: 1, w: 60, h: 50, rect: [0, 0, 60, 50] }));
+        match d.next::<Cmd>() { Some(Ok(Cmd::Hello { gpu: Some(g), .. })) => assert_eq!(g, id), x => panic!("{x:?}") }
+        match d.next::<Ev>() { Some(Ok(Ev::Slot { id: 3, epoch: 2, slot: 1, desc: s })) => assert_eq!(s, desc), x => panic!("{x:?}") }
+        assert!(matches!(d.next::<Ev>(), Some(Ok(Ev::Frame { id: 3, epoch: 2, slot: 1, w: 60, h: 50, rect: [0, 0, 60, 50] }))));
+        // An older Hello (no GPU fields) still reads: the CPU path.
+        let mut d = Decoder::default();
+        let old = br#"{"c":"Hello","textures":false}"#;
+        d.push(&(old.len() as u32).to_le_bytes());
+        d.push(old);
+        assert!(matches!(d.next::<Cmd>(), Some(Ok(Cmd::Hello { gpu: None, .. }))));
     }
 
     #[test]

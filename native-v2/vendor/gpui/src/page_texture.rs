@@ -37,7 +37,7 @@ pub struct PageTile {
 }
 
 /// Which GPU a window draws with, for a page's frames to come straight from it (step 4 of
-/// the spec; `None` everywhere until then).
+/// the spec: the wgpu renderer on Vulkan with dma-buf import; `None` elsewhere).
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct GpuIdentity {
     /// Linux: the render node (`/dev/dri/renderD128`).
@@ -50,9 +50,44 @@ pub struct GpuIdentity {
     pub adapter: u64,
 }
 
+/// A shared image another process made (the browser host's slot, step 4), described as it
+/// came: its size, byte order and, on Linux, the dma-buf's layout.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PageSlotDesc {
+    /// Its size in device pixels.
+    pub width: u32,
+    /// Its size in device pixels.
+    pub height: u32,
+    /// Its pixels' byte order.
+    pub format: PageFormat,
+    /// Bytes from one row to the next (plane 0).
+    pub stride: u32,
+    /// Where plane 0 starts in the buffer.
+    pub offset: u32,
+    /// The DRM format modifier (0: linear).
+    pub modifier: u64,
+}
+
+/// What a slot's memory comes as: a dma-buf's fd on Linux (the atlas keeps it).
+#[cfg(unix)]
+pub type PageSlotHandle = std::os::fd::OwnedFd;
+/// What a slot's memory comes as: a handle the renderer of that system knows (steps 5 and 6).
+#[cfg(not(unix))]
+pub type PageSlotHandle = u64;
+
+/// An atlas's handle on an imported slot. Never reused, so a slot let go with a lost device
+/// is never taken for a new one (`Window::page_slot_live`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct PageSlot(pub u64);
+
+/// Called once the GPU has finished a slot's copy (from any thread): the slot may be given
+/// back. False: the copy was never run (the device was lost).
+pub type PageCopyDone = Box<dyn FnOnce(bool) + Send>;
+
 struct Inner {
     tile: PageTile,
     size: Size<DevicePixels>,
+    format: Option<PageFormat>,
     window: WindowId,
     atlas: Arc<dyn PlatformAtlas>,
 }
@@ -70,11 +105,13 @@ impl Drop for Inner {
 pub struct PageTexture(Arc<Inner>);
 
 impl PageTexture {
-    pub(crate) fn new(tile: PageTile, size: Size<DevicePixels>, window: WindowId, atlas: Arc<dyn PlatformAtlas>) -> Self {
-        Self(Arc::new(Inner { tile, size, window, atlas }))
+    pub(crate) fn new(tile: PageTile, size: Size<DevicePixels>, format: Option<PageFormat>, window: WindowId, atlas: Arc<dyn PlatformAtlas>) -> Self {
+        Self(Arc::new(Inner { tile, size, format, window, atlas }))
     }
     /// Its size in device pixels.
     pub fn size(&self) -> Size<DevicePixels> { self.0.size }
+    /// The format it was made in (`Window::new_page_texture_as`); None: the renderer's own.
+    pub fn format(&self) -> Option<PageFormat> { self.0.format }
     /// The window whose renderer holds it.
     pub fn window(&self) -> WindowId { self.0.window }
     /// The renderer still has it (false after a lost device or a cleared atlas: make a new one

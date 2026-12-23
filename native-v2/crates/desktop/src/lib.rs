@@ -258,6 +258,9 @@ pub fn init_window(shell: &Entity<crundi_shell::Shell>, window: &mut Window, cx:
         if window.is_window_active() { host::window_active(cx); }
     }).detach());
     WINDOW.with(|w| w.set(Some(window.window_handle())));
+    // The GPU this window draws with: the browser host's frames come
+    // straight to it when the GPU path is on (webview page.rs, 3.5).
+    web::page::set_gpu_window(window);
     // Opened again (Wayland's hide closed it): the same entities, the same pump.
     if ONCE.with(|o| o.replace(true)) { web::wake(); return; }
     // The drawer's width is the person's and is kept across relaunches
@@ -565,6 +568,14 @@ fn test_input(name: &str, args: &[String], window: &mut Window, cx: &mut App) ->
             if kind != "down" && kind != "move" { window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button, position: at, modifiers, click_count: 1 }), cx); }
             pump(window, cx);
             Some(json!({ "ok": true, "at": [f32::from(at.x), f32::from(at.y)] }))
+        }
+        // The picture is right (redesign-8-gpu.md 7.1): the tab's page
+        // texture read back here, its colours at the points asked
+        // (fractions "x,y"), with its size, whichever path drew it.
+        "page-colors" => {
+            let i = drawer::find(&a(0)).and_then(|(_, t)| t.panel)?;
+            let at: Vec<(f32, f32)> = args.iter().skip(1).filter_map(|p| { let (x, y) = p.split_once(',')?; Some((x.parse().ok()?, y.parse().ok()?)) }).collect();
+            Some(match web::engine::colors_at(i, window, &at) { Some(v) => json!({ "ok": true, "picture": v }), None => json!({ "ok": false, "error": "no picture" }) })
         }
         "net-retry" => {
             let i = drawer::find(&a(0)).and_then(|(_, t)| t.panel)?;

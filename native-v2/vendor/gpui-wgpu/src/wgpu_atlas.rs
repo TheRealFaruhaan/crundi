@@ -3,7 +3,7 @@ use anyhow::{Context as _, Result};
 use etagere::{BucketedAtlasAllocator, size2};
 use gpui::{
     AtlasBackend, AtlasKey, AtlasState, AtlasTextureId, AtlasTextureKind, AtlasTextureList,
-    AtlasTile, Bounds, DevicePixels, PageFormat, PageTile, PlatformAtlas, Point, Size,
+    AtlasTile, Bounds, DevicePixels, GpuIdentity, PageCopyDone, PageFormat, PageSlot, PageSlotDesc, PageSlotHandle, PageTile, PlatformAtlas, Point, Size,
 };
 use parking_lot::Mutex;
 use std::{borrow::Cow, ops, sync::Arc};
@@ -37,6 +37,9 @@ struct WgpuAtlasTextures {
     storage: WgpuAtlasStorage,
     pending_uploads: Vec<PendingUpload>,
     next_texture_generation: u64,
+    /// crundi patch (h): the browser host's slots imported here, and which GPU this is.
+    slots: crate::page_slots::Slots,
+    gpu: Option<GpuIdentity>,
 }
 
 pub struct WgpuTextureInfo {
@@ -60,15 +63,31 @@ impl WgpuAtlas {
             storage: WgpuAtlasStorage::default(),
             pending_uploads: Vec::new(),
             next_texture_generation: 0,
+            slots: Default::default(),
+            gpu: None,
         })))
     }
 
     pub fn from_context(context: &WgpuContext) -> Self {
-        Self::new(
+        let atlas = Self::new(
             context.device.clone(),
             context.queue.clone(),
             context.color_texture_format(),
-        )
+        );
+        // crundi patch (h): which GPU this is, for the browser host's slots.
+        atlas.0.lock().backend.gpu = crate::page_slots::identity(&context.adapter, &context.device);
+        atlas
+    }
+
+    /// crundi patch (h): which GPU the atlas's device is (`page_gpu`), from its adapter (an
+    /// atlas made by `new` knows none).
+    pub fn with_gpu_of(self, adapter: &wgpu::Adapter) -> Self {
+        {
+            let mut lock = self.0.lock();
+            let device = lock.backend.device.clone();
+            lock.backend.gpu = crate::page_slots::identity(adapter, &device);
+        }
+        self
     }
 
     pub fn before_frame(&self) {
@@ -107,6 +126,9 @@ impl WgpuAtlas {
             textures.color_texture_format = context.color_texture_format();
             textures.storage = WgpuAtlasStorage::default();
             textures.pending_uploads.clear();
+            // crundi patch (h): the old device's slots are gone with it.
+            textures.slots.clear();
+            textures.gpu = crate::page_slots::identity(&context.adapter, &context.device);
         });
     }
 }
@@ -128,7 +150,46 @@ impl PlatformAtlas for WgpuAtlas {
     // polychrome list, so the renderer draws it as any image; written in place by
     // `Queue::write_texture`, whose staging copy is the only one.
     fn new_page_texture(&self, size: Size<DevicePixels>) -> Result<Option<PageTile>> {
-        self.0.lock().backend.push_page_texture(size).map(Some)
+        let mut lock = self.0.lock();
+        let format = lock.backend.color_texture_format;
+        lock.backend.push_page_texture(size, format).map(Some)
+    }
+
+    fn new_page_texture_as(&self, size: Size<DevicePixels>, format: PageFormat) -> Result<Option<PageTile>> {
+        self.0.lock().backend.push_page_texture(size, crate::page_slots::texture_format(format)).map(Some)
+    }
+
+    fn page_gpu(&self) -> Option<GpuIdentity> {
+        self.0.lock().backend.gpu.clone()
+    }
+
+    fn import_page_slot(&self, desc: &PageSlotDesc, handle: PageSlotHandle) -> Result<Option<PageSlot>> {
+        let mut lock = self.0.lock();
+        let b = &mut lock.backend;
+        anyhow::ensure!(desc.width <= b.max_texture_size && desc.height <= b.max_texture_size, "a slot of {}x{} does not fit this device", desc.width, desc.height);
+        // Only a layout this device named: an explicit modifier it cannot take is undefined
+        // behaviour in Vulkan (RADV crashes on one), so it never reaches the driver.
+        let Some(gpu) = &b.gpu else { return Ok(None) };
+        anyhow::ensure!(desc.modifier == 0 || gpu.modifiers.contains(&desc.modifier), "the layout 0x{:016x} is not one this device can import", desc.modifier);
+        let device = b.device.clone();
+        b.slots.import(&device, desc, handle)
+    }
+
+    fn drop_page_slot(&self, slot: PageSlot) {
+        self.0.lock().backend.slots.drop_slot(slot);
+    }
+
+    fn page_slot_live(&self, slot: PageSlot) -> bool {
+        self.0.lock().backend.slots.live(slot)
+    }
+
+    fn copy_page_slot(&self, page: &PageTile, slot: PageSlot, rect: Bounds<DevicePixels>, done: PageCopyDone) -> Result<bool> {
+        let mut lock = self.0.lock();
+        let b = &mut lock.backend;
+        let Some(texture) = b.storage.get(page.tile.texture_id).filter(|t| t.generation == page.generation).map(|t| t.texture.clone()) else { return Ok(false) };
+        let at = (page.tile.bounds.origin.x.0 as u32, page.tile.bounds.origin.y.0 as u32);
+        let (device, queue) = (b.device.clone(), b.queue.clone());
+        b.slots.copy(&device, &queue, &texture, at, slot, rect, done)
     }
 
     fn write_page_texture(
@@ -194,10 +255,14 @@ impl PlatformAtlas for WgpuAtlas {
     }
 
     fn read_page_texture(&self, page: &PageTile) -> Result<Option<Vec<u8>>> {
+        self.read_page_texture_part(page, Bounds { origin: Point::default(), size: page.tile.bounds.size })
+    }
+
+    fn read_page_texture_part(&self, page: &PageTile, rect: Bounds<DevicePixels>) -> Result<Option<Vec<u8>>> {
         let lock = self.0.lock();
         let b = &lock.backend;
         let Some(texture) = b.page(page) else { return Ok(None) };
-        let (w, h) = (page.tile.bounds.size.width.0 as u32, page.tile.bounds.size.height.0 as u32);
+        let (w, h) = (rect.size.width.0 as u32, rect.size.height.0 as u32);
         let padded = (w * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
         let buffer = b.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("page texture readback"),
@@ -210,7 +275,7 @@ impl PlatformAtlas for WgpuAtlas {
             wgpu::TexelCopyTextureInfo {
                 texture: &texture.texture,
                 mip_level: 0,
-                origin: wgpu::Origin3d { x: page.tile.bounds.origin.x.0 as u32, y: page.tile.bounds.origin.y.0 as u32, z: 0 },
+                origin: wgpu::Origin3d { x: (page.tile.bounds.origin.x.0 + rect.origin.x.0) as u32, y: (page.tile.bounds.origin.y.0 + rect.origin.y.0) as u32, z: 0 },
                 aspect: wgpu::TextureAspect::All,
             },
             wgpu::TexelCopyBufferInfo {
@@ -381,14 +446,13 @@ impl WgpuAtlasTextures {
 
     // crundi patch (h): a page texture, of exactly its size and filled by one tile, so no
     // image is ever placed in it; readable for `read_page_texture`.
-    fn push_page_texture(&mut self, size: Size<DevicePixels>) -> Result<PageTile> {
+    fn push_page_texture(&mut self, size: Size<DevicePixels>, format: wgpu::TextureFormat) -> Result<PageTile> {
         anyhow::ensure!(
             size.width.0 > 0 && size.height.0 > 0 && size.width.0 as u32 <= self.max_texture_size && size.height.0 as u32 <= self.max_texture_size,
             "a page texture of {}x{} does not fit this device",
             size.width.0,
             size.height.0
         );
-        let format = self.color_texture_format;
         let texture = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("page"),
             size: wgpu::Extent3d { width: size.width.0 as u32, height: size.height.0 as u32, depth_or_array_layers: 1 },

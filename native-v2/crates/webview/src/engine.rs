@@ -928,6 +928,13 @@ pub fn window_snapshot() -> Option<String> {
     Some(base64::engine::general_purpose::STANDARD.encode(out.stdout))
 }
 
+/// The panel's page texture at points of it (fractions of its size), read
+/// back now in `window`: the driver's "picture is right" check (page.rs
+/// `colors_at`). None: no picture in that window.
+pub fn colors_at(i: usize, window: &gpui::Window, at: &[(f32, f32)]) -> Option<serde_json::Value> {
+    crate::page::colors_at(view_of(i)?, window, at)
+}
+
 /// A BGRA frame as a base64 PNG.
 pub fn png_base64(bgra: &[u8], w: u32, h: u32) -> Option<String> {
     let mut rgba = bgra.to_vec();

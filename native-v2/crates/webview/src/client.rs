@@ -18,8 +18,18 @@
 //! Threads: the reader maps each view's frame segment (two halves), checks
 //! each `Paint` and hands it to page.rs, whose UI-thread part writes the
 //! changed rectangles straight from the segment into the view's page
-//! texture and gives the half back (`Release`); every other event is
-//! queued, and the app's pump (main thread) hands them to their views.
+//! texture and gives the half back (`Release`); on the GPU path (Linux) it
+//! keeps each view's slots' fds (`Slot`), checks each `Frame` against its
+//! slot and hands it to page.rs too, which copies it on the GPU. Every
+//! other event is queued, and the app's pump (main thread) hands them to
+//! their views.
+//!
+//! The GPU path's decisions on the app's side (redesign-8-gpu.md 3.6):
+//! `Hello` names the window's GPU only when CRUNDI_BROWSER_GPU wants it and
+//! nothing ruled it out this run (the host died twice within 10 minutes off
+//! the CPU path, or a host fell back to the readback); the check's crash
+//! guard is browser-gpu.json in the config folder ("trying" before the
+//! check, "passed" after, with the driver and CEF's version).
 
 use crate::ipc::{self, Cmd, Ev, Fd};
 use crate::shm::Segment;
@@ -46,9 +56,6 @@ enum In { Ev(u32, Ev), Gone(u32), Started(u32, Child), NotStarted(u32, String) }
 static INBOX: Mutex<Vec<In>> = Mutex::new(Vec::new());
 /// Frames the app took from the host (every view, every host this run).
 static FRAMES: AtomicU64 = AtomicU64::new(0);
-/// GPU textures the host handed over and the app opened (gpu.rs `Mode::Texture`), and the last error.
-static TEXTURES: AtomicU64 = AtomicU64::new(0);
-static TEXTURE_ERROR: Mutex<String> = Mutex::new(String::new());
 
 struct Client {
     state: State,
@@ -73,6 +80,15 @@ struct Client {
     started_at: Option<Instant>,
     /// The host's last counters (`Ev::Stats`).
     stats: Value,
+    /// The running host's GPU mode and why (`Ev::Mode`), and what `Hello` said.
+    mode: String,
+    why: String,
+    hello: String,
+    /// The GPU path is off for the rest of this run, and why (3.6: the host
+    /// died twice within 10 minutes off the CPU path; a host fell back).
+    gpu_off: Option<String>,
+    /// When hosts off the CPU path died.
+    gpu_deaths: Vec<Instant>,
 }
 
 thread_local! {
@@ -80,6 +96,7 @@ thread_local! {
         state: State::Off, epoch: 0, child: None, pid: 0, out: None, owners: HashMap::new(), next: 1,
         idle_since: None, stop_at: None, starts: 0, crashes: 0, failures: 0, available: true,
         config_dir: PathBuf::new(), reaped: None, last_error: String::new(), started_at: None, stats: Value::Null,
+        mode: String::new(), why: String::new(), hello: String::new(), gpu_off: None, gpu_deaths: Vec::new(),
     });
     static KEEP_ALIVE: Cell<fn() -> bool> = const { Cell::new(|| false) };
 }
@@ -186,6 +203,66 @@ pub fn close_view(id: u64) {
 /// The link now (frames from an older one are dropped).
 pub(crate) fn link() -> u32 { with(|c| c.epoch) }
 
+/// A command on link `link`, if it is still the one (the check's answer:
+/// sent while the host is starting).
+pub(crate) fn send_link(link: u32, cmd: Cmd) { if with(|c| c.epoch == link) { send(cmd); } }
+
+/// What `Hello` says of the GPU (3.5, 3.6): the window's, or none and why.
+fn hello_gpu() -> (Option<crate::gpu::GpuIdentity>, String) {
+    if !cfg!(target_os = "linux") { return (None, String::new()); }
+    if !crate::gpu::wanted() {
+        return (None, if crate::gpu::asked() == Some(false) { "CRUNDI_BROWSER_GPU=0".into() } else { "the GPU path is off by default (CRUNDI_BROWSER_GPU=1 turns it on)".into() });
+    }
+    if let Some(why) = with(|c| c.gpu_off.clone()) { return (None, why); }
+    match crate::page::gpu() {
+        None => (None, "no window's renderer can take the host's slots (Vulkan with dma-buf import)".into()),
+        Some(g) => (Some(crate::gpu::GpuIdentity { render_node: g.render_node, driver: g.driver, modifiers: g.modifiers, adapter: g.adapter }), String::new()),
+    }
+}
+
+fn gpu_json() -> PathBuf { with(|c| c.config_dir.join("browser-gpu.json")) }
+
+/// The check is about to run with this driver and CEF (3.6). Err: it did
+/// not finish last time with both the same (a crash): the CPU path until
+/// one of them changes.
+pub(crate) fn gpu_check_start(driver: &str, cef: &str) -> Result<(), String> {
+    let path = gpu_json();
+    let had: Value = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
+    if had["state"] == "trying" && had["driver"] == driver && had["cef"] == cef {
+        return Err(format!("the last check did not finish (driver {driver}, CEF {cef}): the CPU path until one of them changes"));
+    }
+    let _ = std::fs::write(&path, json!({ "state": "trying", "driver": driver, "cef": cef }).to_string());
+    Ok(())
+}
+
+/// The check ended (passed or not, it did not crash).
+pub(crate) fn gpu_check_end(passed: bool) {
+    let path = gpu_json();
+    let mut v: Value = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(json!({}));
+    v["state"] = json!(if passed { "passed" } else { "failed" });
+    let _ = std::fs::write(&path, v.to_string());
+}
+
+/// The app's side gives up the GPU path (3.8): the host reads frames back
+/// from now on, and the next one starts on the CPU path.
+pub(crate) fn gpu_give_up(why: &str) {
+    eprintln!("[browser] {why}: the host reads frames back from now on");
+    with(|c| c.gpu_off = Some(format!("{why} (earlier this run)")));
+    send_running(Cmd::Frames { shared: false, why: why.into() });
+}
+
+/// A slot's buffer's real size (a dma-buf's end).
+pub(crate) fn buffer_size(h: &gpui::PageSlotHandle) -> u64 {
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsRawFd;
+        let n = unsafe { libc::lseek(h.as_raw_fd(), 0, libc::SEEK_END) };
+        if n < 0 { 0 } else { n as u64 }
+    }
+    #[cfg(not(unix))]
+    { let _ = h; u64::MAX }
+}
+
 /// The host holds view `id` for the app.
 pub(crate) fn has(id: u64) -> bool { with(|c| c.owners.contains_key(&id)) }
 
@@ -255,9 +332,11 @@ fn spawn() -> bool {
     }
     with(|c| {
         c.state = State::Starting; c.child = None; c.pid = 0; c.out = Some(otx); c.started_at = Some(Instant::now());
-        c.starts += 1; c.idle_since = None; c.stop_at = None; c.stats = Value::Null;
+        c.starts += 1; c.idle_since = None; c.stop_at = None; c.stats = Value::Null; c.mode.clear(); c.why.clear();
     });
-    send(Cmd::Hello { textures: crate::gpu::mode() == crate::gpu::Mode::Texture });
+    let (gpu, why) = hello_gpu();
+    with(|c| c.hello = if gpu.is_some() { "gpu".into() } else { why.clone() });
+    send(Cmd::Hello { gpu, port: String::new(), why });
     true
 }
 
@@ -270,9 +349,8 @@ fn reader(epoch: u32, recv: &mut ipc::RecvFn, out: mpsc::Sender<Vec<u8>>) {
     let mut fds: VecDeque<Fd> = VecDeque::new();
     // Each view's segment, with its epoch (the host's count of segments for it).
     let mut maps: HashMap<u64, (u32, Arc<Segment>)> = HashMap::new();
-    #[cfg(windows)]
-    let mut textures = crate::gpu::AppTextures::default();
     let push = |m: In| { INBOX.lock().unwrap().push(m); crate::wake(); };
+    let release = |id: u64, epoch: u32, slot: u32| { let _ = out.send(ipc::encode(&Cmd::Release { id, epoch, slot })); };
     'read: loop {
         let n = match recv(&mut buf, &mut fds) { Ok(0) | Err(_) => break, Ok(n) => n };
         d.push(&buf[..n]);
@@ -303,20 +381,51 @@ fn reader(epoch: u32, recv: &mut ipc::RecvFn, out: mpsc::Sender<Vec<u8>>) {
                         }
                         (_, Err(e)) => {
                             eprintln!("[browser] view {id}: a frame that does not fit: {e}");
-                            let _ = out.send(ipc::encode(&Cmd::Release { id, epoch: seg_epoch, slot: half }));
+                            release(id, seg_epoch, half);
                         }
                         (None, Ok(())) => {}
                     }
                 }
+                // The GPU path (Linux): the check's slot and each view's slots
+                // come with their fd; each is checked before it is used.
                 #[allow(unused_variables)]
-                Ev::Texture { id, handle, w, h } => {
-                    #[cfg(windows)]
+                Ev::Probe { slot, cef } => {
+                    #[cfg(unix)]
+                    match fds.pop_front() {
+                        Some(fd) => crate::page::probe(crate::page::Probe { link: epoch, desc: slot, fd, cef }),
+                        None => { let _ = out.send(ipc::encode(&Cmd::Frames { shared: false, why: "the check's slot came without its fd".into() })); }
+                    }
+                }
+                #[allow(unused_variables)]
+                Ev::Slot { id, epoch: set, slot, desc } => {
+                    #[cfg(unix)]
                     {
-                        let r = unsafe { textures.open(handle) };
-                        match r {
-                            Ok(_) => { TEXTURES.fetch_add(1, Ordering::Relaxed); }
-                            Err(e) => *TEXTURE_ERROR.lock().unwrap() = e,
+                        let fd = fds.pop_front();
+                        let mods = crate::page::gpu().map(|g| g.modifiers).unwrap_or_default();
+                        let checked = match &fd {
+                            Some(fd) => crate::gpu::check_slot(&desc, buffer_size(fd), &mods).map(|_| ()),
+                            None => Err("no fd came with it".to_string()),
+                        };
+                        match (fd, checked) {
+                            (Some(fd), Ok(())) if slot < 3 => crate::page::slot(id, set, slot, crate::page::SlotFd { desc, fd }),
+                            (_, r) => {
+                                let why = r.err().unwrap_or_else(|| format!("slot {slot}"));
+                                eprintln!("[browser] view {id}: a slot that does not fit: {why}");
+                                let _ = out.send(ipc::encode(&Cmd::SlotFailed { id, epoch: set, slot, why }));
+                            }
                         }
+                    }
+                }
+                Ev::Unslot { id, epoch: set } => crate::page::unslot(id, set),
+                Ev::Frame { id, epoch: set, slot, w, h, rect } => {
+                    match crate::page::slot_size(id, set, slot).map(|(sw, sh)| crate::gpu::check_frame(sw, sh, w, h, rect)) {
+                        Some(Ok(())) => {
+                            FRAMES.fetch_add(1, Ordering::Relaxed);
+                            crate::page::arrived_gpu(crate::page::GpuFrame { link: epoch, id, epoch: set, slot, w, h, rect });
+                        }
+                        Some(Err(e)) => { eprintln!("[browser] view {id}: a GPU frame that does not fit: {e}"); release(id, set, slot); }
+                        // An older set's: given back, not drawn.
+                        None => release(id, set, slot),
                     }
                 }
                 Ev::Closed { id } => { maps.remove(&id); push(In::Ev(epoch, Ev::Closed { id })); }
@@ -361,9 +470,15 @@ pub fn pump() {
                 with(|c| { c.available = false; c.last_error = e; });
                 gone();
             }
-            In::Ev(_, Ev::Stats { sent, unchanged, hidden, copied, gpu, mode, error }) => {
+            In::Ev(_, Ev::Stats { sent, unchanged, hidden, copied, gpu, slots, no_free, scaled, longest_ms, mode, why, error }) => {
                 if !error.is_empty() && with(|c| c.stats.get("error").and_then(|e| e.as_str()) != Some(error.as_str())) { eprintln!("[browser] frames: {error}"); }
-                with(|c| c.stats = json!({ "sent": sent, "unchanged": unchanged, "hidden": hidden, "copied": copied, "gpu": gpu, "mode": mode, "error": error }));
+                with(|c| c.stats = json!({ "sent": sent, "unchanged": unchanged, "hidden": hidden, "copied": copied, "gpu": gpu, "slots": slots, "noFree": no_free, "scaled": scaled, "longestMs": longest_ms, "mode": mode, "why": why, "error": error }));
+            }
+            In::Ev(_, Ev::Mode { mode, why }) => {
+                eprintln!("[browser] pages: {mode} ({why})");
+                // A host that fell back to the readback: the next one starts on the CPU path (3.6).
+                if mode == "readback" && cfg!(target_os = "linux") { with(|c| c.gpu_off = Some(format!("a host fell back to the readback earlier this run ({why})"))); }
+                with(|c| { c.mode = mode; c.why = why; });
             }
             In::Ev(_, Ev::Ready { pid }) => { with(|c| { if c.state == State::Starting { c.state = State::Up; } c.failures = 0; }); eprintln!("[browser] browser host {pid} is up"); }
             In::Ev(_, Ev::Failed { why }) => { eprintln!("[browser] {why}"); with(|c| { c.last_error = why; c.available = false; }); }
@@ -387,9 +502,10 @@ fn ev_id(e: &Ev) -> Option<u64> {
     Some(match e {
         Ev::Shm { id, .. } | Ev::Paint { id, .. } | Ev::Loading { id, .. } | Ev::LoadError { id, .. } | Ev::LoadEnd { id, .. }
         | Ev::Title { id, .. } | Ev::Address { id, .. } | Ev::Cursor { id, .. } | Ev::Console { id, .. } | Ev::Popup { id, .. }
-        | Ev::Scrolled { id } | Ev::Net { id, .. } | Ev::CdpResult { id, .. } | Ev::Gone { id, .. } | Ev::Closed { id } | Ev::Texture { id, .. }
+        | Ev::Scrolled { id } | Ev::Net { id, .. } | Ev::CdpResult { id, .. } | Ev::Gone { id, .. } | Ev::Closed { id }
         | Ev::Download { id, .. } | Ev::Downloaded { id, .. } | Ev::Menu { id, .. } => *id,
-        Ev::Ready { .. } | Ev::Failed { .. } | Ev::Stats { .. } => return None,
+        Ev::Slot { id, .. } | Ev::Unslot { id, .. } | Ev::Frame { id, .. } => *id,
+        Ev::Ready { .. } | Ev::Failed { .. } | Ev::Stats { .. } | Ev::Probe { .. } | Ev::Mode { .. } => return None,
     })
 }
 
@@ -406,6 +522,13 @@ fn gone() {
         if was != State::Stopping {
             c.crashes += 1;
             if was == State::Starting { c.failures += 1; if c.failures >= 3 { c.available = false; } }
+            // 3.6: a host off the CPU path that died twice within 10 minutes: the next one on it.
+            if !c.mode.is_empty() && c.mode != "cpu" {
+                let now = Instant::now();
+                c.gpu_deaths.retain(|t| now.duration_since(*t) < Duration::from_secs(600));
+                c.gpu_deaths.push(now);
+                if c.gpu_deaths.len() >= 2 && c.gpu_off.is_none() { c.gpu_off = Some("the browser host died twice within 10 minutes in GPU mode".into()); }
+            }
         }
         c.owners.clear();
         (was, owners)
@@ -523,7 +646,13 @@ pub fn props() -> Value {
         // copied into segments, GPU frames); the GPU path's mode.
         "frames": FRAMES.load(Ordering::Relaxed),
         "host": c.stats,
-        "gpu": { "asked": crate::gpu::name(crate::gpu::asked()), "mode": crate::gpu::name(crate::gpu::mode()), "textures": TEXTURES.load(Ordering::Relaxed), "textureError": TEXTURE_ERROR.lock().unwrap().clone() },
+        // The GPU path (3.6): what was asked, what Hello said, the running
+        // host's mode and why, whether it is off for the rest of the run,
+        // and the app's side (page.rs).
+        "gpu": {
+            "asked": match crate::gpu::asked() { Some(true) => "1", Some(false) => "0", None => "" }, "wanted": crate::gpu::wanted(),
+            "hello": c.hello, "mode": c.mode, "why": c.why, "off": c.gpu_off, "app": crate::page::props(),
+        },
         "libcef": libcef_mapped(),
         // tools/measure-pages.mjs's key page: each number with when it arrived (measure.rs; null when off).
         "measure": crate::measure::props(),

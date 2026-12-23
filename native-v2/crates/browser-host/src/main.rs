@@ -12,6 +12,7 @@
 mod host;
 #[cfg(target_os = "macos")]
 mod mac;
+mod slots;
 mod views;
 
 pub(crate) use crundi_browser_link::{common, gpu, halves, ipc, proc, shm};
@@ -34,11 +35,19 @@ mod cef_app {
                 let Some(cl) = command_line else { return };
                 // The CPU path by default (the Slint client's): software
                 // compositing, frames to on_paint as buffers. The GPU path
-                // (gpu.rs, CRUNDI_BROWSER_GPU) keeps the GPU: frames come to
-                // on_accelerated_paint as shared textures.
-                let gpu = crate::gpu::mode() != crate::gpu::Mode::Off;
+                // (gpu.rs, slots/mod.rs: the mode the check decided) keeps
+                // the GPU: frames come to on_accelerated_paint as shared
+                // textures.
+                let gpu = crate::slots::mode() != crate::gpu::Mode::Cpu;
                 let switches: &[&str] = if gpu { &["enable-begin-frame-scheduling"] } else { &["disable-gpu", "disable-gpu-compositing", "enable-begin-frame-scheduling"] };
                 for s in switches { cl.append_switch(Some(&CefString::from(*s))); }
+                // Linux's GPU mode (redesign-8-gpu.md 3.3): ANGLE on EGL and
+                // X11, as CEF's own sample adds them (CEF issue 3953); on
+                // Wayland CEF gives no frame at all (5.1 finding 3).
+                if gpu && cfg!(target_os = "linux") {
+                    cl.append_switch_with_value(Some(&CefString::from("use-angle")), Some(&CefString::from("gl-egl")));
+                    cl.append_switch_with_value(Some(&CefString::from("ozone-platform")), Some(&CefString::from("x11")));
+                }
                 // Sign-ins to CEF's GetAuthCredentials (views.rs: the Server
                 // and homepool proxies answer there). Without it CEF 156
                 // hands them to Chrome's own prompt, which a windowless view

@@ -1,4 +1,6 @@
 mod cosmic_text_system;
+// crundi patch (h): the browser host's slots (page_slots.rs).
+mod page_slots;
 mod wgpu_atlas;
 mod wgpu_context;
 mod wgpu_renderer;

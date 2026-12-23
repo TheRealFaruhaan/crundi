@@ -1874,11 +1874,9 @@ dependencies = [
  "ash",
  "cef",
  "crundi-browser-link",
- "futures",
  "libc",
  "objc2 0.6.5",
  "serde_json",
- "wgpu",
 ]
 
 [[package]]
@@ -3974,6 +3972,7 @@ name = "gpui-pre-wgpu"
 version = "0.3.12"
 dependencies = [
  "anyhow",
+ "ash",
  "bytemuck",
  "cosmic-text",
  "etagere",
@@ -3981,6 +3980,7 @@ dependencies = [
  "gpui-pre-collections",
  "gpui-pre-util",
  "itertools 0.14.0",
+ "libc",
  "log",
  "parking_lot",
  "profiling",

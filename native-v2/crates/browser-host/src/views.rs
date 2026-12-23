@@ -26,20 +26,33 @@ struct HView {
     w: i32,
     h: i32,
     dpr: f32,
-    /// The frame segment, how many were made (a bigger frame makes a new
-    /// one), and its two halves (browser-link's halves.rs: which the app
-    /// holds, what each is behind by).
+    /// The frame segment, its epoch (a bigger frame makes a new one), and
+    /// its two halves (browser-link's halves.rs: which the app holds, what
+    /// each is behind by).
     seg: Option<Segment>,
-    epoch: u32,
+    seg_epoch: u32,
     halves: Halves,
-    /// Not on screen (`Cmd::Hidden`): no frames sent.
+    /// Epochs given so far: segments and slot sets share them, so a
+    /// `Release` names exactly one.
+    epochs: u32,
+    /// The GPU path's slots (slots/mod.rs), and whether a GPU frame of
+    /// this view was sent yet (then the person may have seen it).
+    #[cfg(target_os = "linux")]
+    slots: crate::slots::ViewSlots,
+    sent_gpu: bool,
+    /// Not on screen (`Cmd::Hidden`): no frames sent. `hide_gen` tells
+    /// the hide its 10 s timer was set at (slots freed: 3.2).
     hidden: bool,
+    hide_gen: u64,
+    /// How the browser was made, to make it again without shared textures
+    /// (3.6: its first frame could not be opened).
+    origin: String,
     _obs: Option<Registration>,
 }
 
 /// The host's frame counters (`Ev::Stats`).
 #[derive(Default, Clone, PartialEq)]
-struct Stats { sent: u64, unchanged: u64, hidden: u64, copied: u64, gpu: u64, error: String }
+struct Stats { sent: u64, unchanged: u64, hidden: u64, copied: u64, gpu: u64, slots: u64, no_free: u64, scaled: u64, longest_ms: f64, error: String }
 
 thread_local! {
     static VIEWS: RefCell<HashMap<u64, HView>> = RefCell::new(HashMap::new());
@@ -56,21 +69,24 @@ thread_local! {
     /// Browsers made and not yet gone (on_before_close).
     static LIVE: Cell<usize> = const { Cell::new(0) };
     static STATS: RefCell<(Stats, Stats)> = RefCell::new(Default::default());
-    /// The app takes GPU textures (`Hello`).
-    static TEXTURES: Cell<bool> = const { Cell::new(false) };
     #[cfg(any(windows, target_os = "macos"))]
     static READER: RefCell<crate::gpu::Reader> = RefCell::new(crate::gpu::Reader::new());
 }
 
 fn count(f: impl FnOnce(&mut Stats)) { STATS.with(|s| f(&mut s.borrow_mut().0)); }
 
-pub fn set_textures(on: bool) { TEXTURES.with(|t| t.set(on)); }
+/// A GPU frame given up: counted, and said once per new reason.
+fn gpu_error(id: u64, e: String) {
+    if STATS.with(|s| s.borrow().0.error != e) { eprintln!("[browser host] view {id}: a GPU frame was not shown: {e}"); }
+    count(|s| s.error = e);
+}
 
 /// The counters to the app when they moved.
 pub fn send_stats() {
     let now = STATS.with(|s| { let mut s = s.borrow_mut(); if s.0 == s.1 { None } else { s.1 = s.0.clone(); Some(s.0.clone()) } });
     if let Some(s) = now {
-        emit(&Ev::Stats { sent: s.sent, unchanged: s.unchanged, hidden: s.hidden, copied: s.copied, gpu: s.gpu, mode: crate::gpu::name(crate::gpu::mode()).into(), error: s.error });
+        let (mode, why) = crate::slots::words();
+        emit(&Ev::Stats { sent: s.sent, unchanged: s.unchanged, hidden: s.hidden, copied: s.copied, gpu: s.gpu, slots: s.slots, no_free: s.no_free, scaled: s.scaled, longest_ms: s.longest_ms, mode, why, error: s.error });
     }
 }
 
@@ -104,6 +120,8 @@ pub fn close_all() {
 
 fn close(id: u64) {
     let Some(v) = with(|v| v.remove(&id)) else { return };
+    #[cfg(target_os = "linux")]
+    drop(v.slots);
     if let Some(h) = v.browser.and_then(|b| b.host()) { h.close_browser(1); }
     drop(v.seg);
     emit(&Ev::Closed { id });
@@ -112,13 +130,29 @@ fn close(id: u64) {
 /// One command from the app. False: leave.
 pub fn handle(c: Cmd) -> bool {
     match c {
-        Cmd::Hello { .. } => {}
+        Cmd::Hello { .. } | Cmd::Frames { shared: true, .. } => {}
+        // The app gave up its side of the GPU path (its device lost twice): read back from now on.
+        Cmd::Frames { shared: false, why } => if crate::slots::mode() == crate::gpu::Mode::Gpu {
+            crate::slots::set_mode(crate::gpu::Mode::Readback, &why);
+            to_readback();
+        },
+        Cmd::SlotFailed { id, epoch, slot, why } => {
+            let _ = slot;
+            #[cfg(target_os = "linux")]
+            {
+                let before = crate::slots::mode();
+                let renewed = with(|v| v.get_mut(&id).filter(|x| x.slots.epoch == epoch).map(|x| { x.slots.renew(&format!("the app could not take a slot: {why}")); x.slots.halves.all(); }).is_some());
+                if before != crate::slots::mode() { to_readback(); } else if renewed { if let Some(hh) = host_of(id) { hh.invalidate(PaintElementType::VIEW); } }
+            }
+            #[cfg(not(target_os = "linux"))]
+            let _ = (id, epoch, why);
+        }
         Cmd::Quit => return false,
         Cmd::Open { id, url, frame, network, proxy, origin, w, h, dpr } => open(id, &url, frame, &network, proxy, &origin, w, h, dpr),
         Cmd::Close { id } => { WAITING.with(|p| for v in p.borrow_mut().values_mut() { v.retain(|o| o.id != id); }); close(id) }
         Cmd::Size { id, w, h, dpr, screen } => {
             let known = with(|v| v.get_mut(&id).map(|x| { x.w = w.max(1); x.h = h.max(1); x.dpr = dpr.max(0.5); }).is_some());
-            if known { with(|v| if let Some(x) = v.get_mut(&id) { x.halves.all(); }); if let Some(hh) = host_of(id) { if screen { hh.notify_screen_info_changed(); } hh.was_resized(); } }
+            if known { with(|v| if let Some(x) = v.get_mut(&id) { behind_all(x); }); if let Some(hh) = host_of(id) { if screen { hh.notify_screen_info_changed(); } hh.was_resized(); } }
         }
         Cmd::Navigate { id, url } => if let Some(f) = browser_of(id).and_then(|b| b.main_frame()) { f.load_url(Some(&CefString::from(url.as_str()))); },
         Cmd::History { id, h } => if let Some(b) = browser_of(id) { match h { -1 => b.go_back(), 1 => b.go_forward(), _ => b.reload() } },
@@ -140,7 +174,13 @@ pub fn handle(c: Cmd) -> bool {
         Cmd::Ime { id, text } => if let Some(hh) = host_of(id) { hh.ime_commit_text(Some(&CefString::from(text.as_str())), None, 0); },
         Cmd::Focus { id, on } => if let Some(hh) = host_of(id) { hh.set_focus(on as i32); },
         Cmd::Hidden { id, on } => {
-            let ch = with(|v| v.get_mut(&id).map(|x| { let ch = x.hidden != on; x.hidden = on; if on { x.halves.all(); } ch }).unwrap_or(false));
+            let ch = with(|v| v.get_mut(&id).map(|x| { let ch = x.hidden != on; x.hidden = on; if on { behind_all(x); } if ch { x.hide_gen += 1; } ch }).unwrap_or(false));
+            // Hidden: its slots go after 10 s, from a timer set now that runs once (3.2).
+            #[cfg(target_os = "linux")]
+            if ch && on {
+                let hide = with(|v| v.get(&id).map(|x| x.hide_gen)).unwrap_or(0);
+                post_delayed_task(ThreadId::UI, Some(&mut FreeSlots::new(id, hide)), 10_000);
+            }
             if let (true, Some(hh)) = (ch, host_of(id)) {
                 // Hidden: Chromium stops drawing (and throttles the page as a
                 // background tab); the frame rate down besides. Shown: the
@@ -165,11 +205,17 @@ pub fn handle(c: Cmd) -> bool {
         },
         // A half back: a frame that found none free is drawn again now (one repaint).
         Cmd::Release { id, epoch, slot } => {
-            let redraw = with(|v| v.get_mut(&id).filter(|x| x.epoch == epoch).map(|x| x.halves.release(slot as usize)).unwrap_or(false));
+            let redraw = with(|v| v.get_mut(&id).map(|x| {
+                if x.seg_epoch == epoch { return x.halves.release(slot as usize); }
+                #[cfg(target_os = "linux")]
+                { x.slots.release(epoch, slot) }
+                #[cfg(not(target_os = "linux"))]
+                false
+            }).unwrap_or(false));
             if redraw { if let Some(hh) = host_of(id) { hh.invalidate(PaintElementType::VIEW); } }
         }
         Cmd::Repaint { id } => {
-            with(|v| if let Some(x) = v.get_mut(&id) { x.halves.all(); });
+            with(|v| if let Some(x) = v.get_mut(&id) { behind_all(x); });
             if let Some(hh) = host_of(id) { hh.invalidate(PaintElementType::VIEW); }
         }
         Cmd::ClearCookies { site } => clear_cookies(site.as_deref()),
@@ -192,7 +238,20 @@ fn open(id: u64, url: &str, frame: bool, network: &str, proxy: Option<Proxy>, or
         WAITING.with(|p| p.borrow_mut().entry(network.to_string()).or_default().push(PendingOpen { id, url: url.to_string(), network: network.to_string(), proxy, origin: origin.to_string(), w, h, dpr }));
         return;
     }
-    with(|v| v.insert(id, HView { browser: None, frame, network: if frame { String::new() } else { network.to_string() }, w: w.max(1), h: h.max(1), dpr: dpr.max(0.5), seg: None, epoch: 0, halves: Halves::new(0, 0), hidden: false, _obs: None }));
+    with(|v| v.insert(id, HView {
+        browser: None, frame, network: if frame { String::new() } else { network.to_string() }, w: w.max(1), h: h.max(1), dpr: dpr.max(0.5),
+        seg: None, seg_epoch: 0, halves: Halves::new(0, 0), epochs: 0,
+        #[cfg(target_os = "linux")]
+        slots: Default::default(),
+        sent_gpu: false, hidden: false, hide_gen: 0, origin: origin.to_string(), _obs: None,
+    }));
+    make_browser(id, url);
+}
+
+/// View `id`'s browser at `url`, with or without shared textures as the
+/// GPU path stands (slots/mod.rs).
+fn make_browser(id: u64, url: &str) {
+    let Some((frame, network, origin)) = with(|v| v.get(&id).map(|x| (x.frame, x.network.clone(), x.origin.clone()))) else { return };
     let referrer = if frame && !origin.is_empty() { origin.to_string() } else { String::new() };
     let mut client = ViewClient::new(
         ViewRender::new(id), ViewLife::new(id), ViewLoad::new(id), ViewDisplay::new(id),
@@ -200,11 +259,11 @@ fn open(id: u64, url: &str, frame: bool, network: &str, proxy: Option<Proxy>, or
         ViewDownloads::new(id),
     );
     let mut window_info = WindowInfo::default().set_as_windowless(Default::default());
-    // The GPU path (gpu.rs): frames as shared textures.
-    window_info.shared_texture_enabled = (crate::gpu::mode() != crate::gpu::Mode::Off) as i32;
+    // The GPU path (gpu.rs, slots/mod.rs): frames as shared textures.
+    window_info.shared_texture_enabled = crate::slots::shared_textures() as i32;
     // A frame is transparent: a page without a background shows its box's colour.
     let settings = BrowserSettings { windowless_frame_rate: FPS, background_color: if frame { 0x0000_0000 } else { 0xffff_ffff }, ..Default::default() };
-    let mut ctx = if frame { None } else { context_for(network, proxy.as_ref()) };
+    let mut ctx = if frame { None } else { context_for(&network, None) };
     match browser_host_create_browser_sync(Some(&window_info), Some(&mut client), Some(&CefString::from(url)), Some(&settings), None, ctx.as_mut()) {
         Some(b) => {
             let mut obs = ViewDevTools::new(id);
@@ -463,8 +522,16 @@ fn paint(id: u64, buffer: *const u8, width: i32, height: i32, dirty: &[Rect]) {
             }
         }
         count(|s| { s.copied += copied as u64; s.sent += 1; });
-        emit(&Ev::Paint { id, epoch: x.epoch, half: t as u32, w, h, rects: rects.iter().map(|r| r.xywh()).collect() });
+        emit(&Ev::Paint { id, epoch: x.seg_epoch, half: t as u32, w, h, rects: rects.iter().map(|r| r.xywh()).collect() });
     });
+}
+
+/// Everything behind by everything (the next frame goes whole): the
+/// segment's halves and the slots.
+fn behind_all(x: &mut HView) {
+    x.halves.all();
+    #[cfg(target_os = "linux")]
+    x.slots.halves.all();
 }
 
 /// The view's segment holds two `w` x `h` frames (a new one made and sent
@@ -472,59 +539,153 @@ fn paint(id: u64, buffer: *const u8, width: i32, height: i32, dirty: &[Rect]) {
 fn segment_for(id: u64, x: &mut HView, w: u32, h: u32) -> bool {
     let (_, need) = ipc::frame_at(w, h, 0);
     if x.seg.as_ref().is_some_and(|s| s.cap() >= 2 * need) { return true; }
-    x.epoch += 1;
+    x.epochs += 1;
+    x.seg_epoch = x.epochs;
     x.halves = Halves::new(w, h);
-    match Segment::create(2 * need, id, x.epoch) {
-        Ok((s, fd, name)) => { x.seg = Some(s); emit_fd(&Ev::Shm { id, cap: 2 * need, name, epoch: x.epoch }, fd); true }
+    match Segment::create(2 * need, id, x.seg_epoch) {
+        Ok((s, fd, name)) => { x.seg = Some(s); emit_fd(&Ev::Shm { id, cap: 2 * need, name, epoch: x.seg_epoch }, fd); true }
         Err(e) => { eprintln!("[browser host] view {id}: no frame segment: {e}"); x.seg = None; false }
     }
 }
 
-/// A frame from CEF's GPU (gpu.rs): read back into the view's segment
-/// inside this callback (the texture is CEF's only until it returns), then
-/// `Paint`, as a CPU frame; with `Mode::Texture` the texture goes to the
-/// app as well.
-#[cfg(any(windows, target_os = "macos"))]
-fn paint_gpu(id: u64, tex: *mut std::ffi::c_void) {
-    if tex.is_null() { return; }
+/// A frame from CEF's GPU read back into a free half of the view's
+/// segment inside the callback (the texture is CEF's only until it
+/// returns), then `Paint`, as a CPU frame: Windows and macOS (gpu.rs
+/// `Reader`), and Linux's readback fallback (slots/mod.rs). `read(place)`
+/// reads it into what `place(w, h)` gives (None: skip it).
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+fn paint_read(id: u64, read: impl FnOnce(&mut HView, &mut dyn FnMut(&mut HView, u32, u32) -> Option<*mut [u8]>) -> Result<(u32, u32), String>) {
     with(|v| {
         let Some(x) = v.get_mut(&id) else { return };
-        if x.hidden { x.halves.all(); count(|s| s.hidden += 1); return; }
+        if x.hidden { behind_all(x); count(|s| s.hidden += 1); return; }
         // Read back whole into a free half; the other is then behind by everything.
         let mut placed = None;
-        let r = READER.with(|r| unsafe {
-            r.borrow_mut().read(tex, &mut |w, h| {
-                if !segment_for(id, x, w, h) { return None; }
-                if x.halves.size() != (w, h) { x.halves.resize(w, h); }
-                let Some(t) = x.halves.pick() else { x.halves.want = true; return None };
-                placed = Some(t);
-                let (at, need) = ipc::frame_at(w, h, t as u32);
-                x.seg.as_mut().map(|s| &mut s.bytes_mut()[at..at + need] as *mut [u8])
-            })
+        let r = read(x, &mut |x, w, h| {
+            if !segment_for(id, x, w, h) { return None; }
+            if x.halves.size() != (w, h) { x.halves.resize(w, h); }
+            let Some(t) = x.halves.pick() else { x.halves.want = true; return None };
+            placed = Some(t);
+            let (at, need) = ipc::frame_at(w, h, t as u32);
+            x.seg.as_mut().map(|s| &mut s.bytes_mut()[at..at + need] as *mut [u8])
         });
-        match r {
-            Ok((w, h)) if placed.is_some() => {
-                let t = placed.unwrap_or(0);
+        match (r, placed) {
+            (Ok((w, h)), Some(t)) => {
                 x.halves.all();
                 x.halves.write(t);
                 count(|s| { s.sent += 1; s.gpu += 1; s.copied += (w as u64) * (h as u64) * 4; });
-                emit(&Ev::Paint { id, epoch: x.epoch, half: t as u32, w, h, rects: vec![[0, 0, w, h]] });
-                #[cfg(windows)]
-                if TEXTURES.with(|t| t.get()) {
-                    let parent: u32 = std::env::var("CRUNDI_HOST_PARENT").ok().and_then(|p| p.parse().ok()).unwrap_or(0);
-                    match unsafe { crate::gpu::duplicate_into(parent, tex) } {
-                        Ok(handle) => emit(&Ev::Texture { id, handle, w, h }),
-                        Err(e) => count(|s| s.error = e),
-                    }
-                }
+                emit(&Ev::Paint { id, epoch: x.seg_epoch, half: t as u32, w, h, rects: vec![[0, 0, w, h]] });
             }
-            Ok(_) => {}
-            Err(e) => {
-                if STATS.with(|s| s.borrow().0.error != e) { eprintln!("[browser host] view {id}: a GPU frame was not read: {e}"); }
-                count(|s| s.error = e);
+            (Ok(_), None) => {}
+            (Err(e), placed) => {
+                // A half taken for nothing is free again.
+                if let Some(t) = placed { x.halves.release(t); }
+                gpu_error(id, e);
             }
         }
     });
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+fn paint_gpu(id: u64, tex: *mut std::ffi::c_void) {
+    if tex.is_null() { return; }
+    paint_read(id, |x, place| READER.with(|r| unsafe { r.borrow_mut().read(tex, &mut |w, h| place(x, w, h)) }));
+}
+
+/// Linux: a frame of CEF's, through a slot to the app's GPU (slots/mod.rs),
+/// or read back into the segment (the fallback).
+#[cfg(target_os = "linux")]
+fn paint_linux(id: u64, info: &AcceleratedPaintInfo) {
+    use crate::gpu::Mode;
+    use crate::slots::Outcome;
+    let t0 = std::time::Instant::now();
+    let f = match crate::slots::linux::parse(info) { Ok(f) => f, Err(e) => return gpu_error(id, e) };
+    match with(|v| v.get_mut(&id).map(|x| { if x.hidden { behind_all(x); } x.hidden })) {
+        None => return,
+        Some(true) => return count(|s| s.hidden += 1),
+        Some(false) => {}
+    }
+    // CEF's drawing done: the dma-buf's fence, 100 ms at most.
+    if let Err(e) = f.wait() { return gpu_error(id, e); }
+    let before = crate::slots::mode();
+    match before {
+        Mode::Gpu => {
+            let made = with(|v| v.get_mut(&id).map(|x| {
+                let first = !x.sent_gpu;
+                let (s0, out) = (x.slots.epoch, x.slots.frame(id, &mut x.epochs, &f, first));
+                if matches!(out, Outcome::Sent) { x.sent_gpu = true; }
+                (out, x.slots.epoch != s0)
+            }));
+            match made {
+                None => {}
+                Some((Outcome::Sent, new_set)) => count(|s| { s.sent += 1; s.gpu += 1; if new_set { s.slots += 3; } }),
+                Some((Outcome::Noted, _)) => count(|s| s.no_free += 1),
+                Some((Outcome::Scaled, _)) => count(|s| s.scaled += 1),
+                Some((Outcome::Failed(e), _)) => gpu_error(id, e),
+                Some((Outcome::OpenFailed(e), _)) => remake_without_shared(id, &e),
+            }
+            if crate::slots::mode() != before { to_readback(); }
+        }
+        Mode::Readback => {
+            if f.scaled() { return count(|s| s.scaled += 1); }
+            let (w, h) = f.size();
+            paint_read(id, |x, place| {
+                let Some(dst) = place(x, w, h) else { return Ok((w, h)) };
+                x.slots.read_back(&f, unsafe { &mut *dst }).map(|_| (w, h))
+            });
+        }
+        Mode::Cpu => {}
+    }
+    let ms = t0.elapsed().as_secs_f64() * 1000.0;
+    count(|s| if ms > s.longest_ms { s.longest_ms = (ms * 100.0).round() / 100.0; });
+}
+
+/// 3.6: CEF's texture could not be opened at view `id`'s first frame, so
+/// nothing was shown: its browser is made again without shared textures,
+/// at its address, and so is every later view.
+#[cfg(target_os = "linux")]
+fn remake_without_shared(id: u64, why: &str) {
+    crate::slots::with(|s| s.no_shared = true);
+    crate::slots::set_mode(crate::gpu::Mode::Cpu, &format!("CEF's texture could not be opened at a view's first frame ({why}): browsers are made without shared textures"));
+    let Some(old) = with(|v| v.get_mut(&id).and_then(|x| { x.slots.free(); x.browser.take() })) else { return };
+    let url = old.main_frame().map(|f| CefString::from(&f.url()).to_string()).filter(|u| !u.is_empty()).unwrap_or_default();
+    if let Some(h) = old.host() { h.close_browser(1); }
+    eprintln!("[browser host] view {id}: made again without shared textures at {url}");
+    make_browser(id, &url);
+}
+
+/// The GPU path became the readback (3.6): every view's slots go (the
+/// app's imports with them), and each view draws one whole frame again.
+#[cfg(target_os = "linux")]
+fn to_readback() {
+    let ids: Vec<u64> = with(|v| v.iter_mut().map(|(id, x)| {
+        if let Some(e) = x.slots.free() { emit(&Ev::Unslot { id: *id, epoch: e }); }
+        behind_all(x);
+        *id
+    }).collect());
+    for id in ids { if let Some(hh) = host_of(id) { hh.invalidate(PaintElementType::VIEW); } }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn to_readback() {}
+
+// A hidden view's slots, 10 s after the hide (3.2): freed if it is still
+// hidden since that hide.
+#[cfg(target_os = "linux")]
+wrap_task! {
+    pub struct FreeSlots {
+        id: u64,
+        hide: u64,
+    }
+    impl Task {
+        fn execute(&self) {
+            let (id, hide) = (self.id, self.hide);
+            with(|v| if let Some(x) = v.get_mut(&id) {
+                if x.hidden && x.hide_gen == hide {
+                    if let Some(e) = x.slots.free() { emit(&Ev::Unslot { id, epoch: e }); }
+                }
+            });
+        }
+    }
 }
 
 fn cursor_index(t: CursorType) -> i32 {
@@ -590,6 +751,8 @@ wrap_render_handler! {
         fn on_accelerated_paint(&self, _browser: Option<&mut Browser>, type_: PaintElementType, _dirty: Option<&[Rect]>, info: Option<&AcceleratedPaintInfo>) {
             if type_ != PaintElementType::VIEW { return; }
             let Some(_info) = info else { return };
+            #[cfg(target_os = "linux")]
+            paint_linux(self.id, _info);
             #[cfg(windows)]
             paint_gpu(self.id, _info.shared_texture_handle as *mut std::ffi::c_void);
             #[cfg(target_os = "macos")]

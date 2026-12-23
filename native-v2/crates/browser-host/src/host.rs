@@ -4,7 +4,10 @@
 //! shared memory (shm.rs).
 //!
 //! Its life: it waits for `Hello` (on Windows the app puts it in its job
-//! object first), starts CEF, says `Ready`, then pumps CEF and the app's
+//! object first), on Linux runs the GPU path's check with the app when it
+//! names its GPU (redesign-8-gpu.md 3.6: `Ev::Probe`, `Cmd::Frames`, 3 s at
+//! most; the commands that come meanwhile wait), starts CEF in the mode it
+//! decided, says `Ready`, then pumps CEF and the app's
 //! commands on its main thread until `Quit` (views closed, CEF shut down)
 //! or until the link closes (the app is gone: it leaves at once, and CEF's
 //! helpers follow it). On Linux it also dies with the app (PDEATHSIG); on
@@ -79,8 +82,9 @@ pub fn run() -> ! {
         // see the host go and leave too.
         std::process::exit(0);
     });
+    let mut early: Vec<Cmd> = Vec::new();
     match crx.recv_timeout(Duration::from_secs(30)) {
-        Ok(In::Cmd(Cmd::Hello { textures })) => views::set_textures(textures),
+        Ok(In::Cmd(Cmd::Hello { gpu, why, .. })) => decide(gpu, &why, &crx, &mut early),
         _ => std::process::exit(0),
     }
     if let Err(why) = start_cef() {
@@ -89,8 +93,8 @@ pub fn run() -> ! {
         std::process::exit(1);
     }
     emit(&Ev::Ready { pid: std::process::id() });
-    let mode = crate::gpu::mode();
-    if crate::gpu::asked() != mode { eprintln!("[browser host] CRUNDI_BROWSER_GPU={}: not on this OS, the CPU path instead", crate::gpu::name(crate::gpu::asked())); }
+    // The commands that came during the check, in order.
+    for c in early { if !views::handle(c) { quit(); } }
     // Asleep until a command comes or CEF's work is due (it says when:
     // external_message_pump), at most MAX_SLEEP; the counters every 2 s,
     // sent only when they moved.
@@ -122,6 +126,56 @@ pub fn run() -> ! {
             last_work = now;
             cef::do_message_loop_work();
         }
+    }
+}
+
+/// The mode CEF starts in (3.6). Linux with the app's GPU named: the check
+/// (a slot of the check's picture to the app, which imports, copies and
+/// reads it back), its answer within 3 s deciding. Elsewhere, or with no GPU
+/// named: the CPU path, or on Windows and macOS with CRUNDI_BROWSER_GPU the
+/// readback as before.
+#[allow(unused_variables)]
+fn decide(gpu: Option<crate::gpu::GpuIdentity>, why: &str, crx: &mpsc::Receiver<In>, early: &mut Vec<Cmd>) {
+    use crate::gpu::Mode;
+    use crate::slots::set_mode;
+    #[cfg(target_os = "linux")]
+    {
+        let Some(app) = gpu else { return set_mode(Mode::Cpu, if why.is_empty() { "the app named no GPU" } else { why }) };
+        // CEF shares its textures on X11 only (main.rs: ozone-platform=x11): a Wayland
+        // session without Xwayland has nowhere for Chromium to start in this mode.
+        if std::env::var_os("DISPLAY").is_none_or(|d| d.is_empty()) { return set_mode(Mode::Cpu, "no X display (DISPLAY) for Chromium's shared textures, which need X11"); }
+        crate::slots::with(|s| s.app = Some(app.clone()));
+        let made = crate::slots::linux::open(&app.render_node).and_then(|g| g.probe(&app.modifiers).map(|p| (g, p)).map_err(|e| e.why));
+        let (dev, (slot, fd)) = match made {
+            Ok(x) => x,
+            Err(e) => return set_mode(Mode::Cpu, &format!("the GPU check could not start: {e}")),
+        };
+        emit_fd(&Ev::Probe { slot: slot.desc.clone(), cef: crate::slots::cef_version() }, Some(fd));
+        let end = Instant::now() + Duration::from_secs(3);
+        let answer = loop {
+            match crx.recv_timeout(end.saturating_duration_since(Instant::now())) {
+                Ok(In::Cmd(Cmd::Frames { shared, why })) => break Some((shared, why)),
+                Ok(In::Cmd(c)) => early.push(c),
+                Ok(In::Pump) => {}
+                Err(mpsc::RecvTimeoutError::Timeout) => break None,
+                Err(mpsc::RecvTimeoutError::Disconnected) => std::process::exit(0),
+            }
+        };
+        drop(slot);
+        match answer {
+            Some((true, _)) => {
+                let words = dev.words.clone();
+                crate::slots::with(|s| s.gpu = Some(dev));
+                set_mode(Mode::Gpu, &format!("the check passed on {words}"));
+            }
+            Some((false, why)) => set_mode(Mode::Cpu, &why),
+            None => set_mode(Mode::Cpu, "no answer to the GPU check in 3 s"),
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        if crate::gpu::wanted() { set_mode(Mode::Readback, "Chromium on the GPU, each frame read back (no slots on this system yet)") }
+        else { set_mode(Mode::Cpu, "CRUNDI_BROWSER_GPU is off") }
     }
 }
 
