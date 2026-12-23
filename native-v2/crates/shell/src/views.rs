@@ -338,7 +338,7 @@ pub fn driver_state(stores: &Stores, cx: &App) -> Value {
         "rail": p.list.iter().map(|x| json!({ "alias": x.alias, "dot": x.dot, "line": x.line() })).collect::<Vec<_>>(),
         "signin": { "setupRequired": s.setup_required, "enrol": s.enrol.is_some(), "enrolSecret": s.enrol.as_ref().map(|e| e.0.clone()), "collab": s.collab, "bootSlow": s.boot_slow, "serverOver": s.server_over, "serverNote": s.server_note,
             "rects": crate::signin::rects(),
-            "prompt": crate::signin::prompt(s.setup_required, s.offer_telegram, s.offer_google, s.offer_github, s.offer_password) },
+            "prompt": crate::signin::prompt(s.setup_required, s.offer_telegram, s.offer_google, s.offer_github, s.offer_password), "screen": crate::signin::said() },
         "localScreen": local_props(cx),
     })
 }
