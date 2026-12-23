@@ -115,29 +115,31 @@ fn plan_of(t: &extra::HeadTag) -> Option<(&'static str, bool)> {
 
 /// One row of a header's "…", by what it is (the ids `menu_pick` reads).
 #[derive(Clone, PartialEq, Debug)]
-pub struct MoreRow { pub id: String, pub label: String, pub value: String, pub off: bool, pub sep: bool }
+pub struct MoreRow { pub id: String, pub label: String, pub value: String, pub off: bool, pub sep: bool, /** Why it is off (under it). */ pub desc: String }
 
 /// The rows of a header's "…" in the web's one order: what folded (the
 /// kind's word, the plan, Secrets, the kind's buttons, Text size, Pin,
 /// Full screen), then Split right, Split down, Move left, Move right, (the
 /// place of "Open in its own window"), Rename, the kind's own rows.
 pub fn menu_rows(fo: Folds, f: Frame, kind: Option<&str>, plan: Option<(&str, bool)>, secrets: Option<usize>, buttons: &[(String, String)], size: Option<String>, rename: bool, own: usize) -> Vec<MoreRow> {
-    let r = |id: &str, label: &str| MoreRow { id: id.into(), label: label.into(), value: String::new(), off: false, sep: false };
+    let r = |id: &str, label: &str| MoreRow { id: id.into(), label: label.into(), value: String::new(), off: false, sep: false, desc: String::new() };
     let mut rows = vec![];
-    if fo.kind { if let Some(k) = kind { rows.push(MoreRow { off: true, ..r("info-kind", k) }); } }
+    // (The kind's word, folded, is not listed: the web's "…" leaves it out.)
+    let _ = kind;
     if fo.tools { if let Some((st, read)) = plan { rows.push(if read { r("fold-plan", "Show the plan") } else { MoreRow { off: true, ..r("info-plan", if st == "planning" { "Planning" } else { "Plan" }) } }); } }
     if fo.secrets { if let Some(n) = secrets { rows.push(MoreRow { value: if n > 0 { n.to_string() } else { String::new() }, ..r("fold-secrets", "Secrets for this chat") }); } }
     if fo.tools { for (a, label) in buttons { rows.push(r(&format!("fold-btn:{a}"), label)); } }
     if fo.size { if let Some(v) = size { rows.push(MoreRow { value: v, ..r("fold-size", "Text size") }); } }
     if fo.controls {
-        rows.push(r("pin", if f.pinned { "Unpin" } else { "Pin size and position" }));
+        rows.push(r("pin", "Pin size and position"));
         rows.push(r("full", if f.full { "Leave full screen" } else { "Full screen" }));
     }
     let first = rows.len();
     rows.push(r("split-right", "Split right"));
     rows.push(r("split-down", "Split down"));
-    rows.push(MoreRow { off: !f.can_left, ..r("move-left", "Move left") });
-    rows.push(MoreRow { off: !f.can_right, ..r("move-right", "Move right") });
+    // (Off, with the web's reason under it.)
+    rows.push(if f.can_left { r("move-left", "Move left") } else { MoreRow { off: true, desc: "Nothing to its left".into(), ..r("move-left", "Move left") } });
+    rows.push(if f.can_right { r("move-right", "Move right") } else { MoreRow { off: true, desc: "Nothing to its right".into(), ..r("move-right", "Move right") } });
     if first > 0 { rows[first].sep = true; }
     // (The place of "Open in its own window": not shown yet.)
     if rename { rows.push(MoreRow { sep: true, ..r("rename", "Rename") }); }
@@ -184,6 +186,12 @@ pub(crate) fn rename_path(key: &str) -> Option<String> {
 }
 
 /// A working chat's "since" (ms), from the server's list (workingSince).
+/// "You named this": the person gave its title (the web's tbyMarked).
+fn named_by_person(p: &Projects, key: &str) -> bool {
+    let Some(id) = key.strip_prefix("live:").or_else(|| key.strip_prefix("term:")) else { return false };
+    p.terminals.iter().find(|t| t.get("id").and_then(|i| i.as_str()) == Some(id)).and_then(|t| t.get("titleBy")).and_then(|v| v.as_str()) == Some("person")
+}
+
 fn working_since(p: &Projects, key: &str) -> Option<i64> {
     let id = key.strip_prefix("live:").or_else(|| key.strip_prefix("term:"))?;
     let t = p.terminals.iter().find(|t| t.get("id").and_then(|i| i.as_str()) == Some(id))?;
@@ -238,6 +246,10 @@ impl PaneHead {
     /// "Sure?" is showing.
     pub(crate) fn armed(&self) -> bool { self.armed }
 
+    /// A chat (not a terminal): its own fold widths (591, 531, 496, 439);
+    /// a terminal folds as every panel (520, 360), as the web's.
+    fn is_chat(&self) -> bool { self.key.starts_with("live:") }
+
     fn size_of(&self, cx: &App) -> Option<TextSize> { self.kind.as_ref().and_then(|k| k.size.clone()).and_then(|f| f(&self.key, cx)) }
 
     fn buttons(&self, e: &HeadExtra) -> Vec<extra::HeadButton> {
@@ -247,7 +259,7 @@ impl PaneHead {
     /// The "…" rows as they would show now.
     fn rows_now(&self, cx: &App) -> (Vec<MoreRow>, Vec<MenuRow>) {
         let (_, e) = self.last.clone().unwrap_or_else(|| ((self.info)(cx), self.extra(cx)));
-        let fo = folds(self.chat, self.frame.w);
+        let fo = folds(self.is_chat(), self.frame.w);
         let kind = kind_word(&self.key, self.kind.as_ref().and_then(|k| k.kind.as_deref()), &e.tags);
         let plan = e.tags.iter().find_map(plan_of);
         let buttons: Vec<(String, String)> = self.buttons(&e).iter().map(|b| (b.action.to_string(), b.tip.to_string())).collect();
@@ -260,7 +272,7 @@ impl PaneHead {
     /// rows, menus and rename box.
     pub(crate) fn props(&self, cx: &App) -> serde_json::Value {
         let (i, e) = self.last.clone().unwrap_or_default();
-        let fo = folds(self.chat, self.frame.w);
+        let fo = folds(self.is_chat(), self.frame.w);
         let (more, own) = self.rows_now(cx);
         let kind = kind_word(&self.key, self.kind.as_ref().and_then(|k| k.kind.as_deref()), &e.tags);
         let (_, word, _) = state_word(&i.state);
@@ -273,7 +285,8 @@ impl PaneHead {
             "icon": self.kind.as_ref().and_then(|k| k.icon).is_some(),
             "size": self.zoom, "folds": { "kind": fo.kind, "word": fo.word, "size": fo.size, "controls": fo.controls, "secrets": fo.secrets, "tools": fo.tools },
             "more": more.iter().map(|r| { let label = r.id.strip_prefix("own:").and_then(|i| i.parse::<usize>().ok()).and_then(|i| own.get(i)).map(|o| o.label.to_string()).unwrap_or_else(|| r.label.clone());
-                serde_json::json!({ "id": r.id, "label": label, "value": r.value, "off": r.off }) }).collect::<Vec<_>>(),
+                serde_json::json!({ "id": r.id, "label": label, "value": r.value, "off": r.off, "desc": r.desc }) }).collect::<Vec<_>>(),
+            "mark": self.renaming.is_none() && (self.renamed.is_some() || named_by_person(self.projects.read(cx), &self.key)),
             "menu": self.more_open, "sizeMenu": self.size_open, "armed": self.armed, "renaming": self.renaming.is_some(),
             "rect": { "x": f32::from(b.origin.x), "y": f32::from(b.origin.y), "w": f32::from(b.size.width), "h": f32::from(b.size.height) },
         })
@@ -334,9 +347,10 @@ impl PaneHead {
         let menu: Vec<MenuRow> = rows.iter().map(|r| {
             let base = match r.id.strip_prefix("own:").and_then(|i| i.parse::<usize>().ok()).and_then(|i| own.get(i)) {
                 Some(o) => o.clone(),
-                None => MenuRow::item(r.id.clone(), r.label.clone()).icon(row_icon(&r.id, self.frame)).value(r.value.clone()).off(r.off),
+                None => MenuRow::item(r.id.clone(), r.label.clone()).icon(row_icon(&r.id, self.frame)).value(r.value.clone()).desc(r.desc.clone()).off(r.off),
             };
-            let base = if r.id == "pin" { base.on(self.frame.pinned) } else { base };
+            // Pin is a switch item, as the web's.
+            let base = if r.id == "pin" { base.switch(self.frame.pinned) } else { base };
             if r.sep { base.sep() } else { base }
         }).collect();
         let me = cx.entity().downgrade();
@@ -382,12 +396,14 @@ impl PaneHead {
         let (lo_ok, hi_ok) = s.map_or((true, true), |s| (s.now > s.lo, s.now < s.hi));
         let v = |d: i32| s.map(|s| format!("{} px", (s.now + d).clamp(s.lo, s.hi))).unwrap_or_default();
         let reset = s.map(|s| format!("Reset to {} px", s.base)).unwrap_or_else(|| "Reset text size".into());
-        let rows = vec![
-            MenuRow::title("Text size"),
+        let mut rows = vec![MenuRow::title("Text size")];
+        // The size now under the title, when the kind says it.
+        if let Some(s) = s { rows.push(MenuRow::desc_line(format!("{} px", s.now))); }
+        rows.extend([
             MenuRow::item("a-", "A\u{2212}").icon(IconName::Minus).value(v(-1)).off(!lo_ok),
             MenuRow::item("a+", "A+").icon(IconName::Plus).value(v(1)).off(!hi_ok),
             MenuRow::item("a0", reset).icon(IconName::RotateCcw).sep(),
-        ];
+        ]);
         let me = cx.entity().downgrade();
         let opener: SharedString = format!("ph-{}-size", self.key).into();
         let closed = { let (me, o) = (me.clone(), opener.clone()); Rc::new(move |_: &mut Window, cx: &mut App| { let still = w::menu_opener(cx).as_ref() == Some(&o); let _ = me.update(cx, |h, cx| if h.size_open && !still { h.size_open = false; cx.notify(); }); }) as Rc<dyn Fn(&mut Window, &mut App)> };
@@ -445,7 +461,7 @@ fn row_icon(id: &str, f: Frame) -> IconName {
         "rename" => IconName::Pencil, "pin" => IconName::Pin,
         "full" => { let _ = f; IconName::Maximize }
         "fold-secrets" => IconName::Key, "fold-size" => IconName::Type, "fold-plan" => IconName::List,
-        "info-kind" | "info-plan" => IconName::Info,
+        "info-plan" => IconName::Info,
         _ => IconName::Square,
     }
 }
@@ -459,7 +475,7 @@ impl Render for PaneHead {
         self.last = Some((info.clone(), e.clone()));
         // A rename shows until the server's title moves on.
         if self.renamed.as_ref().is_some_and(|(_, old)| *old != info.title) { self.renamed = None; }
-        let fo = folds(self.chat, f.w);
+        let fo = folds(self.is_chat(), f.w);
         let id: SharedString = format!("ph-{}", self.key).into();
         let shown = self.shown_title(&info.title).to_string();
         let (title, _) = rules::title_shown(&shown, if self.renamed.is_some() { "" } else { &info.long }, f.w);
@@ -468,6 +484,8 @@ impl Render for PaneHead {
             .full(f.full).armed(self.armed).pinned(f.pinned).more_open(self.more_open)
             .icon_tip("Drag to move").on_icon_down(|_, _, _| {});
         if let Some(k) = kind_word(&self.key, self.kind.as_ref().and_then(|k| k.kind.as_deref()), &e.tags) { head = head.kind(k); }
+        // The pencil after a title the person gave (or just gave here).
+        if self.renaming.is_none() && (self.renamed.is_some() || named_by_person(self.projects.read(cx), &self.key)) { head = head.mark(true); }
         if self.chat {
             let (tone, word, live) = state_word(&info.state);
             head = head.state(tone, if fo.word { "" } else { word }).live(live);
@@ -570,15 +588,16 @@ mod tests {
         let r = menu_rows(folds(true, 900.), f, Some("Chat"), None, Some(2), &[], Some("13 px".into()), true, 2);
         assert_eq!(ids(r.clone()), ["split-right", "split-down", "move-left", "move-right", "rename", "own:0", "own:1"]);
         assert!(r[2].off && !r[3].off, "nothing to its left");
+        assert_eq!((r[2].desc.as_str(), r[3].desc.as_str()), ("Nothing to its left", ""), "the reason under it, as the web's");
         assert!(r[4].sep && r[5].sep && !r[6].sep);
         // A chat under 591: Text size, Pin and Full first.
         let r = menu_rows(folds(true, 580.), f, Some("Chat"), None, Some(2), &[], Some("13 px".into()), true, 0);
         assert_eq!(ids(r.clone())[..4], ["fold-size", "pin", "full", "split-right"]);
         assert!(r[3].sep && r[0].value == "13 px");
-        // Under 360: the kind, the plan, Secrets, the buttons, Text size, Pin, Full.
+        // Under 360 (the kind's word not listed): the plan, Secrets, the buttons, Text size, Pin, Full.
         let r = menu_rows(folds(true, 340.), f, Some("Chat, Aisha"), Some(("proposed", true)), Some(3), &[("help".into(), "Shortcuts".into())], Some(String::new()), true, 0);
-        assert_eq!(ids(r.clone())[..8], ["info-kind", "fold-plan", "fold-secrets", "fold-btn:help", "fold-size", "pin", "full", "split-right"]);
-        assert_eq!(r[2].value, "3");
+        assert_eq!(ids(r.clone())[..7], ["fold-plan", "fold-secrets", "fold-btn:help", "fold-size", "pin", "full", "split-right"]);
+        assert_eq!(r[1].value, "3");
         // A panel: no rename, no size.
         let r = menu_rows(folds(false, 700.), f, None, None, None, &[], None, false, 0);
         assert_eq!(ids(r), ["split-right", "split-down", "move-left", "move-right"]);

@@ -443,5 +443,9 @@ From `~/.cache/crundi-native-logs/builds.tsv` on the PC (`tools/pc-build.sh` wri
 | 23 Dec 23:55, P2b r0 | ccbb40f7+ | the same, fixed | 6 | 33 s | 0.7 GB | 9.8 GB | 0 |
 | 23 Dec 23:57, P2b r0 | ccbb40f7+ | client | 6 | 73 s | 2.0 GB | 8.6 GB | 0 |
 | 24 Dec 00:09, P2b r0 | ccbb40f7+ | `test -p shell chat operations planning` | 6 | 70 s | 1.9 GB | 7.5 GB | 0 |
+| 24 Dec 02:32, N2 | 0f9c579e+ | `test -p crundi-shell --test gpui_patch` (patch i; 9 tries to make it fail without the fix, then pass) | 6 | 40 to 59 s | 1.6 GB | 8.0 GB | 0 |
+| 24 Dec 03:06, N2 | 5478b7c5+ | `test -p crundi-workbench`, `test -p crundi-core mosaic` | 6 | 58 s, 16 s | 1.4 GB | 7.3 GB | 0 |
+| 24 Dec 03:22 to 04:26, N2 | ee5a07d6 to e43f300f+ | client, five times (header; workbench.mjs fixes; wb-layout; picture fixes twice) | 6 | 70 to 90 s | 2.2 GB | 5.8 GB | 0 |
+| 24 Dec 04:20, N2 | e43f300f+ | `test -p crundi-workbench` | 6 | 40 s | 1.5 GB | 7.3 GB | 0 |
 
-**Setting in use: -j6** (Director, 23 Dec, the default in `tools/pc-build.sh`): the three builds at -j4 left over 8 GB free; back to -j2 after any kill or under 2 GB free. The peak is far under the 7 GB rustc once took; the cap of 10 GB stays. Shared target folder: `~/.cache/crundi-native-target`, never another.
+**Setting in use: -j6** (Director, 23 Dec, the default in `tools/pc-build.sh`; N2, 24 Dec: kept, peaks 2.2 GB, though the least free fell to 5.1 to 5.9 GB with three builders and the owner's work on the PC, so the 8 GB wait in `pc-build.sh` held some starts): the three builds at -j4 left over 8 GB free; back to -j2 after any kill or under 2 GB free. The peak is far under the 7 GB rustc once took; the cap of 10 GB stays. Shared target folder: `~/.cache/crundi-native-target`, never another.

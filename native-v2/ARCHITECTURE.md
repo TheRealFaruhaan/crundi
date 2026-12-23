@@ -183,8 +183,9 @@ Root (gpui-component)
    ├─ ProjectBar         cached   the tabs, "+", Browser
    ├─ <tab's root>       layout   one per tab, made when first shown; the workbench tab's is the Workbench
    │  └─ Workbench       layout   the mosaic's rectangles, gutters, empty panes
-   │     ├─ (leaf)       elements one per pane: its panel's box, placed by the mosaic
-   │     ├─ PaneHead     cached   one per pane: grip, dot, title, badge, tools, ×
+   │     ├─ (leaf)       elements one per pane: placed by the mosaic
+   │     ├─ PanelFrame   cached   one per pane (make_panel): the frame (w::panel_frame), its head and body; its Frame set by the host
+   │     ├─ PaneHead     cached   one per pane, on w::panel_head: icon, title, kind, state, tools, "…", pin, full, ×; it asks its host through HeadAct
    │     ├─ (chat body)  elements (a pane kind's body, no view) log over composer
    │     │  ├─ LogView   cached   the virtualised log (list): only visible rows
    │     │  ├─ TailView  cached   while a reply streams at the log's end: its last block

@@ -15,6 +15,11 @@
 //! the terminal area's (`set_terminal_launcher`; PLAN.md): until it is in,
 //! they do nothing.
 //!
+//! Under the group, the mode a new chat starts in ("Starts in Plan", or
+//! "Starts with Claude Code's own setting"; the web's fillStarts), from
+//! GET /api/chat-defaults, asked once a minute at most for every launcher;
+//! a server without it, or one that refuses, shows nothing.
+//!
 //! The button this project launched last carries the web's "last used"
 //! mark (tl-last: a 6 dot, and "Last used for this project" in its tooltip).
 //! As the web's localStorage crundi_last_mode_<project>, it is kept on this
@@ -58,6 +63,39 @@ pub fn set_busy(cx: &mut App, key: &str, busy: u8) {
     l.update(cx, |l, cx| if l.busy != busy { l.busy = busy; cx.notify(); });
 }
 
+/// The words under the group, shared by every launcher, and when they were
+/// asked (the web's chatDefaultsGet: a minute).
+#[derive(Default)]
+struct Starts { words: String, at: Option<std::time::Instant>, asking: bool }
+impl Global for Starts {}
+
+/// The web's CHAT_MODE_WORDS and chatStartsWords.
+fn starts_words(v: &serde_json::Value) -> String {
+    if v.get("ok").and_then(|o| o.as_bool()) != Some(true) { return String::new(); }
+    let word = match v.get("permissionMode").and_then(|m| m.as_str()).unwrap_or("") {
+        "default" => "Manual", "acceptEdits" => "Accept edits", "plan" => "Plan", "auto" => "Auto", "dontAsk" => "Don\u{2019}t ask", "bypassPermissions" => "Bypass checks", _ => "",
+    };
+    if word.is_empty() { "Starts with Claude Code\u{2019}s own setting".into() } else { format!("Starts in {word}") }
+}
+
+/// Ask the server what a new chat starts in, unless asked in the last
+/// minute; every launcher on show draws the answer (once, when it changes).
+fn ask_starts(cx: &mut App) {
+    let s = cx.default_global::<Starts>();
+    if s.asking || s.at.is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(60)) { return; }
+    s.asking = true;
+    crundi_shell::call(cx, |api| api.get("/api/chat-defaults"), |r, cx| {
+        let words = r.map(|v| starts_words(&v)).unwrap_or_default();
+        let s = cx.default_global::<Starts>();
+        s.asking = false;
+        s.at = Some(std::time::Instant::now());
+        if s.words == words { return; }
+        s.words = words;
+        let all: Vec<_> = cx.try_global::<Launchers>().map(|l| l.0.values().filter_map(|w| w.upgrade()).collect()).unwrap_or_default();
+        for l in all { l.update(cx, |_, cx| cx.notify()); }
+    });
+}
+
 pub struct Launcher {
     key: String,
     /// The pressed button while its launch is under way: 1 Chat, 3 Empty
@@ -98,6 +136,7 @@ impl Launcher {
         launchers.0.retain(|_, w| w.upgrade().is_some());
         launchers.0.insert(key.to_string(), me);
         let last = match last_mode(&crundi_shell::project(cx)).as_str() { "chat" | "chat-skip" => "chat", "normal" | "skip" => "normal", _ => "" }.to_string();
+        ask_starts(cx);
         Launcher { key: key.to_string(), busy: 0, last }
     }
 
@@ -196,11 +235,24 @@ impl Render for Launcher {
         let claude = div().flex().flex_col().items_center().gap(T::S_2).mt(T::S_1).py(T::S_4).px(T::S_5)
             .rounded(T::R_CARD).border_1().border_color(T::line())
             .child(div().text_size(T::TX_META).text_color(T::t3()).child("Claude"))
-            .child(div().flex().gap(T::S_2).w(T::LAUNCH_ROW_W).max_w_full().child(chat).child(term));
+            .child(div().flex().gap(T::S_2).w(T::LAUNCH_ROW_W).max_w_full().child(chat).child(term))
+            .when_some(cx.try_global::<Starts>().map(|s| s.words.clone()).filter(|w| !w.is_empty()), |d, w| d.child(div().text_size(T::TX_META).text_color(T::t3()).child(w)));
         div().id("launcher").size_full().flex().flex_col().items_center().justify_center().gap(T::S_3).text_color(T::t3())
             .child(div().flex().child(w::icon(IconName::Terminal, T::IC_EMPTY)))
             .child(shell)
             .child(claude)
             .when(off, |d| d.cursor_default())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn starts_words_as_the_web() {
+        let w = |v: serde_json::Value| super::starts_words(&v);
+        assert_eq!(w(serde_json::json!({ "ok": true, "permissionMode": "plan" })), "Starts in Plan");
+        assert_eq!(w(serde_json::json!({ "ok": true, "permissionMode": "bypassPermissions" })), "Starts in Bypass checks");
+        assert_eq!(w(serde_json::json!({ "ok": true, "permissionMode": "" })), "Starts with Claude Code\u{2019}s own setting");
+        assert_eq!(w(serde_json::json!({ "ok": false, "error": "no" })), "");
     }
 }

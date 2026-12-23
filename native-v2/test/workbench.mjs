@@ -85,6 +85,7 @@ await snap('rename-box');
 await T.key('Renamed chat');
 await T.key('Return');
 await T.until('Enter saves: the head shows the new title at once', (s) => !s.headProps?.[chat]?.renaming && s.heads?.[chat] === 'Renamed chat', 3000);
+await T.until('…with the pencil after it: "You named this" (the web\'s tbyMarked)', (s) => s.headProps?.[chat]?.mark === true, 5000);
 await t.sleep(800);
 const list = await T.api.http('GET', '/api/ui-sessions');
 const onServer = JSON.stringify(list.body || '').includes('Renamed chat');
@@ -171,8 +172,8 @@ cl = leafOf(s, chat);
 {
   const hp = s.headProps[chat], ids = hp.more.map((r) => r.id);
   t.check('under 439 a chat folds its kind, its word, its size, Pin, Full screen and Secrets', ['kind', 'word', 'size', 'controls', 'secrets'].every((k) => hp.folds[k]) && hp.kind == null && hp.state === '', hp);
-  const want = ['info-kind', 'fold-size', 'pin', 'full', 'split-right', 'split-down', 'move-left', 'move-right', 'rename'];
-  t.check('…"…" holds what folded first, then the web\'s rows', JSON.stringify(ids.filter((i) => want.includes(i))) === JSON.stringify(want.filter((i) => i !== 'fold-size' || ids.includes('fold-size'))) && ids[0] === 'info-kind', ids);
+  const want = ['fold-size', 'pin', 'full', 'split-right', 'split-down', 'move-left', 'move-right', 'rename'];
+  t.check('…"…" holds what folded first (not the kind\'s word, as the web), then the web\'s rows', JSON.stringify(ids.filter((i) => want.includes(i))) === JSON.stringify(want.filter((i) => i !== 'fold-size' || ids.includes('fold-size'))) && !ids.includes('info-kind'), ids);
 }
 // "…": left of × (Pin and Full screen folded): × 28 wide, 4 from the edge, 2 between.
 const headR = () => s.headProps[chat].rect;

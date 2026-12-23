@@ -1090,6 +1090,9 @@ pub fn init(cx: &mut App) {
                 "pane-rename" => { let h = head_at(&w, &s(0), cx)?; let t = s(1); h.update(cx, |h, cx| h.rename_to(&t, cx)); }
                 "pane-menu" => { let h = head_at(&w, &s(0), cx)?; if s(1) != "false" { h.update(cx, |h, cx| h.open_more(window, cx)); } else { w::menu_close(window, cx); } }
                 "leaf-chip" => { let l: u32 = s(0).parse().ok()?; let k = s(1); Workbench::chip(&w, l, &k, window, cx); }
+                // The open project's layout as given (a saved Mosaic's JSON):
+                // the picture pairs lay the workbench out as the web's.
+                "wb-layout" => { let m: Mosaic = serde_json::from_str(&s(0)).ok()?; w.update(cx, |w, cx| { w.full = None; *w.mosaic() = m; w.changed(cx); }); }
                 _ => return None,
             }
             Some(serde_json::json!({ "ok": true }))

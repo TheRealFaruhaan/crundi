@@ -313,15 +313,22 @@ impl RenderOnce for Switch {
         // `line_2` edge inside, the knob `t3`; on: the `t1` track, the knob `bg0`
         // 14 along. (`tone("green")` is Homepool's: the `ok` track.)
         let (on, off, f, green) = (self.on, self.disabled, self.toggled, self.green);
-        let track = if green { T::ok() } else { T::t1() };
-        div().id(self.id).relative().flex_none().w(T::SWITCH_W).h(T::SWITCH_H).rounded(T::SWITCH_H / 2.)
-            .bg(if on { track } else { T::bg3() })
-            .when(!on, |d| d.shadow(vec![BoxShadow { color: T::line_2(), offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: px(1.), inset: true }]))
+        switch_face(on, green).id(self.id)
             .when(off, |d| d.opacity(T::O_OFF))
             .when(!off, |d| d.cursor_pointer().on_click(move |_, window, cx| f(&!on, window, cx)))
-            .child(div().absolute().top(T::TOGGLE_INSET).left(T::TOGGLE_INSET + if on { T::SWITCH_W - T::SWITCH_H } else { px(0.) })
-                .size(T::SWITCH_KNOB).rounded_full().bg(if on { T::bg0() } else { T::t3() }))
     }
+}
+
+/// The switch as drawn, nothing to press: the switch's own face, and the
+/// one a menu item that is the control draws (DS › Switch: "inside a menu
+/// item the row is the control and the switch is drawn").
+pub(crate) fn switch_face(on: bool, green: bool) -> Div {
+    let track = if green { T::ok() } else { T::t1() };
+    div().relative().flex_none().w(T::SWITCH_W).h(T::SWITCH_H).rounded(T::SWITCH_H / 2.)
+        .bg(if on { track } else { T::bg3() })
+        .when(!on, |d| d.shadow(vec![BoxShadow { color: T::line_2(), offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: px(1.), inset: true }]))
+        .child(div().absolute().top(T::TOGGLE_INSET).left(T::TOGGLE_INSET + if on { T::SWITCH_W - T::SWITCH_H } else { px(0.) })
+            .size(T::SWITCH_KNOB).rounded_full().bg(if on { T::bg0() } else { T::t3() }))
 }
 
 /// A ticked row: the box and its label.

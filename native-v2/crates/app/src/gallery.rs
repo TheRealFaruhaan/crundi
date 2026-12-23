@@ -476,9 +476,9 @@ impl Gallery {
             .child(live("Text area: at least 120 high", div().w(T::FORM_W).child(w::textarea(&self.area))))
             // Invalid: the `bad` edge (ds.css 211, 1607, 1621), the reason under it.
             .child(live("Invalid: a select and a text area, the reason under each", row_of(vec![
-                div().flex().flex_col().w(T::FORM_W).child(w::field_label("Runs on")).child(w::dropdown("g-sel-bad", &["Choose a PC", "farhan-RP-15"], 0, false, |_, _, _| {}).invalid(true))
+                div().flex().flex_col().w(T::FORM_W).child(div().flex().flex_col().gap(T::S_1).child(w::field_label("Runs on")).child(w::dropdown("g-sel-bad", &["Choose a PC", "farhan-RP-15"], 0, false, |_, _, _| {}).invalid(true)))
                     .child(w::field_msg("g-sel-bad-msg", "Choose where it runs")).into_any_element(),
-                div().flex().flex_col().w(T::FORM_W).child(w::field_label("What should change")).child(w::invalid(w::textarea(&self.area_bad), true))
+                div().flex().flex_col().w(T::FORM_W).child(div().flex().flex_col().gap(T::S_1).child(w::field_label("What should change")).child(w::invalid(w::textarea(&self.area_bad), true)))
                     .child(w::field_msg("g-area-bad-msg", "Say what should change")).into_any_element(),
             ])))).into_any_element()
     }
@@ -512,6 +512,8 @@ impl Gallery {
             ("With keycap", vec![MenuRow::item("a", "Accept edits").desc("Edits and deletes project files without asking").key("2")]),
             ("With value", vec![MenuRow::item("a", "Tonight").value("22:00")]),
             ("Destructive", vec![MenuRow::item("a", "Delete").icon(IconName::Trash).danger()]),
+            // A switch item: the row is the control, its switch drawn (a panel's Pin, a chat's Enter sends).
+            ("With a switch", vec![MenuRow::item("a", "Enter sends").switch(true)]),
         ];
         let still = |id: (&'static str, usize), rows: &[MenuRow], hi: Option<usize>, ring: bool| w::still_menu(id, rows, hi, ring).w(T::S_8 * 5.5).shadow(vec![]).into_any_element();
         let mut n = 0;

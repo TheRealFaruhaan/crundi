@@ -162,7 +162,7 @@ impl RenderOnce for PanelHead {
             .border_b_1().border_color(T::line()).text_color(T::t1())
             .child(icon)
             .map(|d| match title_el { Some(e) => d.child(e), None => d.child(title) })
-            .when(self.mark, |d| d.child(div().id(sub(&id, "mark")).flex().flex_none().text_color(T::t3()).child(crate::icon(IconName::Pencil, T::PH_MARK)).tooltip(crate::tooltip("You named this"))))
+            .when(self.mark, |d| d.child(div().id(sub(&id, "mark")).flex().flex_none().text_color(T::t3()).child(crate::icon(IconName::Pencil, T::PH_MARK)).tooltip(crate::tooltip("You named this. Claude will not rename it."))))
             .when_some(self.kind.filter(|_| !kind_gone), |d, k| d.child(div().flex_none().text_size(T::TX_META).text_color(T::t3()).whitespace_nowrap().child(k)))
             .when_some(self.state, |d, (tone, word)| { let shown = !word.is_empty(); d.child(div().flex().flex_none().items_center().gap(T::SP_6).text_size(T::TX_META).text_color(T::t2()).whitespace_nowrap()
                 .child(crate::status_dot(&tone, self.live)).when(shown, |d| d.child(word))
