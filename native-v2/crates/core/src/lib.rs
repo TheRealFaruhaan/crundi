@@ -41,6 +41,7 @@ pub mod cru_forms;
 pub mod cru_rings;
 pub mod day;
 pub mod days;
+pub mod files;
 #[cfg(test)]
 pub mod fixtures;
 pub mod fit;

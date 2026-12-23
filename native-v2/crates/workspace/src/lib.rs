@@ -7,11 +7,11 @@
 //!
 //!   terms.rs     3.2 the Claude terminal panes (term:<id>): state, screen, cursor, input bar
 //!   vt.rs        their terminal emulator (native-gpui's, unchanged)
-//!   git.rs       3.3 Git: status, staging, discard, commit, pull, push
+//!   git/         3.3 Git: status, staging, discard, commit, pull, push
 //!   diff.rs      the line diff, its chunks and patches (native-gpui's, unchanged)
 //!   diffview.rs  the diff (a file window) with staging per chunk
 //!   frames.rs    pages shown live (a PDF, a video, audio): the Desktop area's browser hook
-//!   files.rs     3.4 Files: browse, search, the row menu, upload, download
+//!   files/       3.4 Files: browse, search, the row menu, upload, download
 //!   wins.rs      the floating file windows: the editor, the viewer, the diff; the Arrange bar
 //!   media.rs     3.5 Media: the library, its cards and the lightbox
 
@@ -33,6 +33,37 @@ use crundi_workbench::{self as wb, HeadInfo, PaneHead, PaneKind, PaneParts};
 use gpui::*;
 use serde_json::{json, Value};
 use std::rc::Rc;
+
+/// What the server can do (its handshake's capabilities), asked when first
+/// needed and again after each connection: it may be another version then.
+/// (4a: delivery 2's `caps::has` takes this place.)
+pub(crate) mod caps {
+    use crundi_core::api::Api;
+    use std::sync::Mutex;
+    static KNOWN: Mutex<Option<(String, Vec<String>)>> = Mutex::new(None);
+
+    /// Blocking when it is not known yet: off the UI thread. A server that does not answer has none, and is asked again.
+    pub fn has(api: &Api, name: &str) -> bool {
+        let known = KNOWN.lock().unwrap_or_else(|e| e.into_inner()).clone().filter(|(b, _)| b == api.base());
+        let list = match known {
+            Some((_, l)) => l,
+            None => {
+                let Ok(h) = crundi_core::api::handshake(api.base()) else { return false };
+                let l: Vec<String> = h.pointer("/server/capabilities").and_then(|c| c.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+                *KNOWN.lock().unwrap_or_else(|e| e.into_inner()) = Some((api.base().to_string(), l.clone()));
+                l
+            }
+        };
+        list.iter().any(|c| c == name)
+    }
+    pub fn forget() { *KNOWN.lock().unwrap_or_else(|e| e.into_inner()) = None; }
+}
+
+/// The server ended the sign-in.
+pub(crate) fn signed_out(cx: &mut App) {
+    let s = crundi_shell::stores(cx);
+    s.session.update(cx, |s, cx| s.sign_out("Your sign-in ended. Sign in again.", cx));
+}
 
 /// A query-string value.
 pub(crate) fn enc(s: &str) -> String {
@@ -119,8 +150,9 @@ fn refresh(prefix: &str, cx: &mut App) {
 struct ShownTab { last: String }
 impl Global for ShownTab {}
 
-/// Reload Git, Files (the folder on show) and Media each time their tab is
-/// shown, as the web's switchTab (loadGitInfo, loadFiles, loadMedia).
+/// Reload Files (the folder on show) and Media each time their tab is
+/// shown, as the web's switchTab (loadFiles, loadMedia); Git watches for
+/// itself (git/poll.rs).
 /// Watched from the first workspace tab made; that first show loads in ensure.
 fn watch_tab_switch(stores: &crundi_shell::Stores, cx: &mut App) {
     if cx.has_global::<ShownTab>() { return; }
@@ -131,7 +163,6 @@ fn watch_tab_switch(stores: &crundi_shell::Stores, cx: &mut App) {
         if cx.global::<ShownTab>().last == tab { return; }
         cx.global_mut::<ShownTab>().last = tab.clone();
         match tab.as_str() {
-            "git" => if let Some(g) = git::view(cx) { g.update(cx, |g, cx| g.load(cx)); },
             "files" => if let Some(f) = files::view(cx) { f.update(cx, |f, cx| f.load(None, cx)); },
             "media" => if let Some(m) = media::view(cx) { m.update(cx, |m, cx| m.load(cx)); },
             // The Workbench shown again: each panel in its layout reloads,
@@ -139,7 +170,7 @@ fn watch_tab_switch(stores: &crundi_shell::Stores, cx: &mut App) {
             "workbench" => {
                 let Some(w) = wb::workbench(cx) else { return };
                 let keys = w.update(cx, |w, _| w.keys());
-                for p in ["panel:git", "panel:files", "panel:media"] {
+                for p in ["panel:files", "panel:media"] {
                     if keys.iter().any(|k| k == p) { refresh(p, cx); }
                 }
             }
@@ -209,17 +240,27 @@ pub fn init(cx: &mut App) {
         .tab("media", |stores, window, cx| { watch_tab_switch(stores, cx); let v = media_view(window, cx); cx.new(|_| Tab(v)).into() })
         .on_batch(|stores, batch, cx| {
             terms::route(batch, cx);
-            if batch.iter().any(|e| matches!(e, Event::Connected(true))) { terms::resubscribe(cx); }
+            if batch.iter().any(|e| matches!(e, Event::Connected(true))) { caps::forget(); terms::resubscribe(cx); }
             if batch.iter().any(|e| matches!(e, Event::State(_))) { terms::sync(stores, cx); }
+            // A repository moved: the Git on screen asks once, however many say so.
+            let open = crundi_shell::project(cx);
+            if batch.iter().any(|e| matches!(e, Event::Server(n, v) if n == "git" && v.get("project").and_then(|p| p.as_str()) == Some(open.as_str()))) {
+                if let Some(g) = git::view(cx) { g.update(cx, |g, cx| g.moved(&open, cx)); }
+            }
         })
-        .on_project(|stores, _, cx| {
+        .on_project(|stores, alias, cx| {
+            if let Some(l) = wins::layer(cx) { l.update(cx, |l, cx| l.reopen(alias, cx)); }
             if let Some(g) = git::view(cx) { g.update(cx, |g, cx| { g.clear(cx); g.load(cx); }); }
             if let Some(f) = files::view(cx) { f.update(cx, |f, cx| { f.clear(cx); f.load(None, cx); }); }
             if let Some(m) = media::view(cx) { m.update(cx, |m, cx| m.load(cx)); }
             terms::clear(cx);
             terms::sync(stores, cx);
         })
-        .on_signed_out(|_, cx| terms::clear(cx))
+        .on_signed_in(|_, cx| { caps::forget(); if let Some(l) = wins::layer(cx) { l.update(cx, |l, cx| l.signed_in(cx)); } })
+        .on_signed_out(|_, cx| {
+            if let Some(l) = wins::layer(cx) { l.update(cx, |l, cx| l.keep_now(cx)); }
+            terms::clear(cx);
+        })
         // A path clicked in a chat: in the file viewer (the web's openPathFromChat).
         .action("open-path", |_, _, cx| {
             let p = cx.try_global::<crundi_shell::OpenPath>().map(|o| o.0.clone()).unwrap_or_default();
@@ -258,43 +299,8 @@ fn test_ui(stores: &crundi_shell::Stores, name: &str, a: &[String], window: &mut
         _ => {}
     }
     if name.starts_with("term-") { return terms::act(name, a, window, cx); }
-    if let Some(op) = name.strip_prefix("git-") {
-        let g = git::ensure(window, cx);
-        g.update(cx, |g, cx| match op {
-            "refresh" => g.load(cx),
-            "stage" => g.stage(&s(0), cx),
-            "unstage" => g.unstage(&s(0), cx),
-            "stage-all" => g.stage_all(cx),
-            "unstage-all" => g.unstage_all(cx),
-            "discard" => g.discard(&s(0), window, cx),
-            "diff" => g.diff(&s(0), s(1) == "1" || s(1) == "true", cx),
-            "commit" => g.commit(&s(0), window, cx),
-            "push" => g.push(cx),
-            "pull" => g.pull(cx),
-            _ => {}
-        });
-        return ok;
-    }
-    if let Some(op) = name.strip_prefix("files-") {
-        let f = files::ensure(window, cx);
-        f.update(cx, |f, cx| match op {
-            "nav" => f.load(Some(s(0)), cx),
-            "up" => f.up(cx),
-            "refresh" => f.load(None, cx),
-            "search" => f.type_search(&s(0), window, cx),
-            "open" => f.open(&s(0), cx),
-            "menu" => f.menu(&s(0), point(px(0.), px(0.)), cx),
-            "paste" => f.paste_here(cx),
-            "upload" => f.upload(cx),
-            "download" => files::download(&s(0), cx),
-            "source" => wins::open_source(&crundi_shell::project(cx), &s(0), cx),
-            // A row dropped on a folder (from, to, the folder's name): the Move / Copy menu.
-            "drop-on" => f.drop_on_folder(&s(0), &s(1), &s(2), point(px(200.), px(200.)), cx),
-            "escape" => { f.search_escape(window, cx); }
-            _ => {}
-        });
-        return ok;
-    }
+    if let Some(op) = name.strip_prefix("git-") { return git::act(op, a, window, cx); }
+    if let Some(op) = name.strip_prefix("files-") { return files::act(op, a, window, cx); }
     if let Some(op) = name.strip_prefix("media-") {
         let m = media::ensure(window, cx);
         m.update(cx, |m, cx| match op {
@@ -313,30 +319,7 @@ fn test_ui(stores: &crundi_shell::Stores, name: &str, a: &[String], window: &mut
         return ok;
     }
     let _ = stores;
-    let id: u32 = s(0).parse().unwrap_or(0);
-    match name {
-        "diff-step" => { let d: i32 = s(1).parse().unwrap_or(0); diffview::find(cx, id)?.update(cx, |w, cx| w.step(d, cx)); }
-        "diff-stage" => { let c: usize = s(1).parse().unwrap_or(0); diffview::find(cx, id)?.update(cx, |w, cx| w.stage(c, cx)); }
-        "win-close" => { let l = wins::layer(cx)?; if !l.read(cx).has(id) { return None; } l.update(cx, |l, cx| l.close(id, cx)); }
-        "win-edit" => { let t = s(1); wins::layer(cx)?.update(cx, |l, cx| l.set_text(id, &t, window, cx)); }
-        "win-save" => { let t = s(1); wins::layer(cx)?.update(cx, |l, cx| { if !t.is_empty() { l.set_text(id, &t, window, cx); } l.save(id, cx) }); }
-        "win-expand" => { wins::layer(cx)?.update(cx, |l, cx| l.expand(id, cx)); }
-        "win-front" => { wins::layer(cx)?.update(cx, |l, cx| l.front(id, cx)); }
-        "win-arrange" => { let m = s(0); wins::layer(cx)?.update(cx, |l, cx| l.arrange(&m, cx)); }
-        // A resize by a handle (e, s or c): from (x0, y0) to (x1, y1).
-        "win-resize" => {
-            let n = |i: usize| s(i).parse::<f32>().unwrap_or(0.);
-            let d = s(1).chars().next().unwrap_or('c');
-            wins::layer(cx)?.update(cx, |l, cx| { l.size(id, d, 0, n(2), n(3), cx); l.size(id, d, 1, n(4), n(5), cx); l.size(id, d, 2, n(4), n(5), cx); });
-        }
-        // A drag by the title bar: from (x0, y0) to (x1, y1), dropped there.
-        "win-drag" => {
-            let n = |i: usize| s(i).parse::<f32>().unwrap_or(0.);
-            wins::layer(cx)?.update(cx, |l, cx| { l.drag(id, 0, n(1), n(2), cx); l.drag(id, 1, n(3), n(4), cx); l.drag(id, 2, n(3), n(4), cx); });
-        }
-        _ => return None,
-    }
-    ok
+    wins::act(name, a, window, cx)
 }
 
 /// The area's part of the driver's state ("workspace").
