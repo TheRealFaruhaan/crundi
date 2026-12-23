@@ -143,7 +143,7 @@ Read in the code (a missing endpoint, word or state in `native-v2/crates`). Each
 | 4 | Token gauge, the parked card at 45% without a dark cover, Peek strip, resume chooser with meters and its long step, Put away | 2 |
 | 5 | Cru floating from the left mark and docked; header states, rings, still field, drafts, workings, hold and slide to cancel | 3 |
 | 6 | Widget frames, chip tones and native chip faces, Keep, native components, "widgets" | 3 |
-| 7a | Kanban list view, tags, media, a run on a card; Factory list, editor, run, detail and panel of the mockup; branches, dry run, run view data (`factory-run-view`), person's permission, auto-compact per employee, Finish onward | 4a |
+| 7a | Kanban list view, media, a run on a card; Factory list, editor, run, detail and panel of the mockup; branches, dry run, run view data (`factory-run-view`), person's permission, auto-compact per employee, Finish onward | 4a |
 | 7b | The whole Git screen (it calls `info`, `diff`, `stage`, `commit`, `push`, `pull` and a hunk only: no repositories, history, graph, branches, stash, conflicts); Files' tree, windows and search as rebuilt | 4a |
 | 7c | The page frame on every tab; the Workers tab; Settings as pages with a list, Skills as rebuilt, Phone app, PIN and PC lock; Cru's page (brains compared, notebook, tickers); inbox; secrets with passphrase and edit; page frames of Docker, Services, Homepool, Info, Media, Schedule, Notes, Mindmap; lock screen; the start-up, sign-in and version screens | 4b, but start-up, sign-in and version in 1, lock screen in 3 |
 

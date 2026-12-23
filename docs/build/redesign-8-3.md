@@ -156,7 +156,7 @@ Found by reading the two side by side. UAT walks this list.
 | K2 | The field moves while listening, thinking, speaking; dots only while thinking | Everything always | P1f |
 | K3 | PIN pad with the system's keys, Back, 0, OK, 60 s | Its own old look | P1f |
 | K4 | Break scene, "Wait for me!", Talk to Cru | Old look, or missing words | P1f |
-| K5 | **The kid mode card** on a grown-up's screen: how long, what the child does, Give a break, 15 more minutes, End; folded to a pill | **None at all** | P1f |
+| K5 | **The kid mode card** on a grown-up's screen: how long, what the child does, what it asks, Pause, Add 15 min, End; folded to a pill | **None at all** | P1f |
 | K6 | Lock screen of R7c 2.3: clock 24 h, one line, keypad, no movement | Glows, a badge, a shake, clock by the system's locale | P1f |
 | K7 | "The PC lock needs your PIN: set it in Settings, PIN and PC lock" | "Settings, Voice assistant…" in `pclock.rs`, `passwords.rs`, `tray.rs`, `cru_kid.rs` | P1f |
 
@@ -310,7 +310,7 @@ Web: `KID_CSS` and `render` in CV; DS: "its own bright palette and cursor; it is
 Web: CK `frames`, R7c 2.4, `kid.css`. Shown to the owner on this client while the child is on **another** device; never on the child's own, never to a collaborator.
 
 - In the side bar above its foot; with the bar folded, the pill "Kid mode · 12 min".
-- Rows and words as CK: since when, what is played, the game's picture when there is one; Give a break or End the break; 15 more minutes; End kid mode; one action at a time, the pressed one says so, a refusal in the card.
+- Rows and words as CK (`line`, `build`): "Kid mode is on"; "12 min, +15 added · Letters · paused"; "Asking you: …" with Open when something waits; Pause or Resume, Add 15 min, End kid mode (asks); one action at a time, the pressed one says so, a refusal in the card.
 - `POST /api/voice/kid/pause {paused}`, `/time {minutes: 15}`, `/end {}`. State from `GET /api/voice/kid` and `voice-kid`.
 - Folded or open is kept while the client runs. "12 min" changes once a minute, one timer for the next minute, only while the card is on screen.
 - The approvals for games (`extras.rs`) take the same frame and stay where they are.
