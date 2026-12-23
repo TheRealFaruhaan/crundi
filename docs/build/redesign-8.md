@@ -375,6 +375,8 @@ Windows: the spinners (69a19e4d) and the delivery's other Windows items are chec
 
 ### 12.1 One build at a time
 
+**Nobody does large builds on their own (owner, 23 Dec).** Everyday turns are `check -p` and `test -p` of your own crates. The whole client at most once a step, when your work is ready to try (`CRUNDI_FULL="why"`). `--workspace` and `--release` only by the Director or UAT, once, on the joined tree. `tools/pc-build.sh` refuses the rest.
+
 The PC has one build lock. Write first, `tools/build.sh check -p <crate>` through `pc-build.sh` for errors, a full client only to try it. `cargo check` is the cheap turn; hand the lock back between turns. No suite with CEF runs beside a build.
 
 | Turn | Has the lock | Meanwhile |

@@ -3,9 +3,15 @@
 # tools/build.sh, one at a time on the machine's build lock, inside a memory
 # cap so an overrun ends the build and never the PC, measured every time.
 #
-#   tools/pc-build.sh                          the client (as tools/build.sh)
-#   tools/pc-build.sh -p crundi-chat           one crate
-#   tools/pc-build.sh test -p crundi-core      tests, the same way
+#   tools/pc-build.sh check -p crundi-chat     your own crates: the everyday turn
+#   tools/pc-build.sh test -p crundi-core      their tests, the same way
+#   CRUNDI_FULL="why" tools/pc-build.sh        the whole client: once a step,
+#                                              when your work is ready to try
+#   CRUNDI_JOINED=1 tools/pc-build.sh ...      --workspace or --release: only the
+#                                              Director's or UAT's, on the joined tree
+#
+# Nobody does large builds on their own (owner, 23 Dec): the last two are
+# refused without their variable.
 #
 #   CRUNDI_BUILD_JOBS=<n>   jobs (default 6 since 23 Dec: the first builds at -j4
 #                           left over 8 GB free; 2 after any kill)
@@ -21,6 +27,9 @@ mem() { awk -v k="$1:" '$1==k {print int($2/1024)}' /proc/meminfo; }
 [ "$(mem MemTotal)" -ge 13000 ] || { echo "not here: native-v2 is built on the owner's PC only" >&2; exit 3; }
 export CRUNDI_BUILD_JOBS="${CRUNDI_BUILD_JOBS:-6}"
 CAP="${CRUNDI_BUILD_CAP:-10G}"
+KIND=full; for a in "$@"; do case "$a" in -p|--package|-p?*|--package=*) [ $KIND = joined ] || KIND=crate;; --workspace|--all|--release|-r) KIND=joined;; esac; done
+if [ $KIND = joined ] && [ -z "${CRUNDI_JOINED:-}" ]; then echo "--workspace and --release are run once, on the joined tree (CRUNDI_JOINED=1: the Director's or UAT's). Use -p <your crate>." >&2; exit 5; fi
+if [ $KIND = full ] && [ -z "${CRUNDI_FULL:-}${CRUNDI_JOINED:-}" ]; then echo "the whole client: once a step, when your work is ready to try (CRUNDI_FULL=\"why\"). Use check or test -p <your crate>." >&2; exit 5; fi
 LOGS="$HOME/.cache/crundi-native-logs"; mkdir -p "$LOGS"
 exec 8>/tmp/crundi-build.lock
 flock -n 8 || { echo "waiting for the build lock" >&2; flock 8; }
@@ -45,6 +54,6 @@ rm -f "$OUT"; wait $SP 2>/dev/null
 read -r PEAK LOW < "$OUT.v"; rm -f "$OUT.v"
 SECS=$(( $(date +%s) - S ))
 printf '%s\t%s\t-j%s\t%ss\tpeak %s MB\tleast free %s MB\texit %s\t%s\n' "$(date -Is)" "$(git rev-parse --short HEAD)" \
-  "$CRUNDI_BUILD_JOBS" "$SECS" "$PEAK" "$LOW" "$RC" "${*:-client}" | tee -a "$LOGS/builds.tsv"
+  "$CRUNDI_BUILD_JOBS" "$SECS" "$PEAK" "$LOW" "$RC" "${*:-client}${CRUNDI_FULL:+ ($CRUNDI_FULL)}" | tee -a "$LOGS/builds.tsv"
 journalctl -k --since "@$S" --no-pager 2>/dev/null | grep -i 'out of memory\|oom-kill' | tail -3
 exit $RC
