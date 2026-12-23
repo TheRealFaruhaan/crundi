@@ -16,6 +16,9 @@ serde_json.workspace = true
 chrono.workspace = true
 # A log's level patterns and an input's own pattern (the lint compiles them; already in the tree through gpui).
 regex = "1"
+# A line's round ends and corners (the version GPUI draws its paths with), and an svg component's elements (GPUI's svg reader has it).
+lyon = "1.0"
+roxmltree = "0.21"
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }

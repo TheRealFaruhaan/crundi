@@ -3,7 +3,7 @@
 //! the same value again redraws nothing.
 
 use crate::eval::{Eval, Row};
-use crate::{button, calendar, chart, content, inputs, list, table};
+use crate::{button, calendar, chart, content, graph, inputs, list, svg, table};
 use crundi_core::nw_view::{Kind, NodeId, View};
 use gpui::SharedString;
 use std::rc::Rc;
@@ -45,6 +45,9 @@ pub enum Model {
     Calendar(calendar::Calendar),
     Heatmap(chart::heatmap::Heat),
     Spark(chart::spark::Spark),
+    Chart(Rc<chart::plot::Chart>),
+    Graph(graph::Graph),
+    Svg(svg::Svg),
     Button(button::Btn),
     Field(Rc<inputs::FieldM>),
     Divider,
@@ -105,6 +108,9 @@ pub fn read(view: &View, id: NodeId, ev: &Eval, env: Env, path: &str) -> Model {
         Kind::Calendar => Model::Calendar(calendar::Calendar::read(p, ev)),
         Kind::Heatmap => Model::Heatmap(chart::heatmap::Heat::read(p, ev)),
         Kind::Chart if p.get("kind").is_some_and(|k| k == "spark") => Model::Spark(chart::spark::Spark::read(p, ev)),
+        Kind::Chart => Model::Chart(Rc::new(chart::plot::Chart::read(p, ev))),
+        Kind::Graph => Model::Graph(graph::Graph::read(p, ev)),
+        Kind::Svg => Model::Svg(svg::Svg::read(p, ev)),
         Kind::Button => Model::Button(button::Btn::read(p, ev, env)),
         Kind::Divider => Model::Divider,
         k if inputs::is_field(k) => Model::Field(Rc::new(inputs::FieldM::read(view, k, p, ev, env))),

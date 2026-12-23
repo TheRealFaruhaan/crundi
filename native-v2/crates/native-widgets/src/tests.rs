@@ -278,3 +278,39 @@ fn every_input_is_reached_by_keys(cx: &mut TestAppContext) {
     assert_eq!(keys("stars", "enter"), Some(json!(1)));
     assert_eq!(keys("n", "9 enter"), Some(json!(5)), "kept to its limits");
 }
+
+#[gpui::test]
+fn a_chart_says_what_is_under_the_pointer(cx: &mut TestAppContext) {
+    let _g = alone();
+    init(cx);
+    let view = json!({ "type": "stack", "children": [
+        { "type": "chart", "kind": "bar", "items": "run.rows", "x": "d", "series": [{ "name": "In", "y": "a" }, { "name": "Out", "y": "b" }] },
+        { "type": "text", "text": "Up {{run.up}}" },
+    ] });
+    let rows = |last: i64| json!([{ "d": "Mon", "a": 4, "b": 2 }, { "d": "Tue", "a": 8, "b": last }]);
+    let host = widget(view, json!({ "run": { "up": 1, "rows": rows(3) } }), json!({}));
+    let (_, cx) = mount(&host, 560., cx);
+    let one = |s: &str| (s.to_string(), 1);
+    let go = |x: f32, y: f32| move |cx: &mut VisualTestContext| cx.simulate_mouse_move(point(px(x), px(y)), None, Modifiers::default());
+    assert_eq!(drawn(cx, go(150., 80.)), [one("nw:chart")], "over it, it alone");
+    assert_eq!(drawn(cx, go(150., 80.)), [], "the same place again");
+    assert_eq!(drawn(cx, go(150., 900.)), [one("nw:chart")], "and away");
+    assert_eq!(drawn(cx, go(160., 900.)), []);
+    assert_eq!(drawn(cx, |cx| cx.update(|_, cx| host.push("run", json!({ "up": 1, "rows": rows(5) }), cx))), [one("nw:chart")]);
+}
+
+#[gpui::test]
+fn a_graphs_node_is_pressed_by_keys_too(cx: &mut TestAppContext) {
+    let _g = alone();
+    init(cx);
+    let view = json!({ "type": "graph", "nodes": [{ "id": "a", "title": "Plan" }, { "id": "b", "title": "Build", "sub": "running", "tone": "ok" }], "edges": [{ "from": "a", "to": "b", "label": "then" }], "action": { "kind": "prompt", "text": "Tell me of {{row.id}}" } });
+    let host = widget(view, json!({}), json!({}));
+    let (_, cx) = mount(&host, 560., cx);
+    cx.simulate_click(point(px(30.), px(30.)), Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(*host.asked.borrow(), [Do::Prompt { text: "Tell me of a".into(), attach: vec![] }]);
+    cx.simulate_keystrokes("tab tab enter");
+    cx.simulate_event(gpui::KeyUpEvent { keystroke: gpui::Keystroke::parse("enter").unwrap() });
+    cx.run_until_parked();
+    assert_eq!(host.asked.borrow().len(), 2);
+}

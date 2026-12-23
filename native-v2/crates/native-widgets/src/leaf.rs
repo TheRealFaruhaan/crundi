@@ -5,6 +5,7 @@
 
 use crate::calendar::iso;
 use crate::eval::Row;
+use crate::chart::{self, plot::{Chart, Plot}};
 use crate::host::{Host, Place};
 use crate::inputs::Field;
 use crate::look;
@@ -79,7 +80,7 @@ impl Hand {
             Model::Sub => match self.subs.borrow().get(&p.key) { Some(l) => Seat { leaf: l.clone(), fit: Fit::Hug(room.max(1.)), base: self.base }.into_any_element(), None => div().into_any_element() },
             m => {
                 let failed = hand.failed().map(|w| look::alert(Tone::Bad, w, None).mt(T::S_2));
-                let e = simple(m, &hand, room);
+                let e = simple(m, &hand);
                 if failed.is_none() { return e; }
                 div().flex().flex_col().min_w_0().child(e).children(failed).into_any_element()
             }
@@ -88,7 +89,7 @@ impl Hand {
 }
 
 /// The components that keep nothing of their own, drawn from their model.
-fn simple(m: &Model, hand: &Hand, room: f32) -> AnyElement {
+fn simple(m: &Model, hand: &Hand) -> AnyElement {
     let r = hand.base as f64;
     match m {
         Model::Text(x) => x.draw().into_any_element(),
@@ -131,6 +132,10 @@ pub struct Leaf {
     open: bool,
     shift: i32,
     heat: Rc<Cell<Option<(usize, usize)>>>,
+    /// A chart as drawn at a width, where the pointer is over it, and where it stands.
+    plot: Option<Rc<Plot>>,
+    over: Option<(f32, f32)>,
+    plot_at: Rc<Cell<Bounds<Pixels>>>,
     tick: Option<(i64, Task<()>)>,
     pub seen: bool,
 }
@@ -139,13 +144,13 @@ pub struct Leaf {
 fn counted(k: Kind) -> &'static str {
     macro_rules! names { ($($k:ident $n:literal),*) => { match k { $(Kind::$k => concat!("nw:", $n),)* _ => "nw:other" } } }
     names!(Text "text", Heading "heading", Icon "icon", Badge "badge", Alert "alert", Empty "empty", Metric "metric", Kv "kv", Progress "progress", Countdown "countdown", Log "log", Code "code",
-        Image "image", List "list", Checklist "checklist", Timeline "timeline", Table "table", Calendar "calendar", Heatmap "heatmap", Chart "chart", Button "button", Divider "divider", Input "input", Choice "choice", Date "date", Slider "slider", Switch "switch", Stepper "stepper", Rating "rating", Color "color")
+        Image "image", List "list", Checklist "checklist", Timeline "timeline", Table "table", Calendar "calendar", Heatmap "heatmap", Chart "chart", Button "button", Divider "divider", Input "input", Choice "choice", Date "date", Slider "slider", Switch "switch", Stepper "stepper", Rating "rating", Color "color", Graph "graph", Svg "svg")
 }
 
 impl Leaf {
     pub fn new(host: Rc<dyn Host>, kind: Kind, model: Model, env: Env, hand: Hand, seen: bool, cx: &mut Context<Self>) -> Leaf {
         let field = match &model { Model::Field(m) => Some(Box::new(Field::new(m, cx))), _ => None };
-        Leaf { field, at: Rc::default(), native: hand.native.clone(), host, kind, model, env, hand, room: 0., memo: vec![], table: Default::default(), open: false, shift: 0, heat: Rc::default(), tick: None, seen }
+        Leaf { field, at: Rc::default(), native: hand.native.clone(), host, kind, model, env, hand, room: 0., memo: vec![], table: Default::default(), open: false, shift: 0, heat: Rc::default(), plot: None, over: None, plot_at: Rc::default(), tick: None, seen }
     }
 
     /// What it shows now; the same again draws nothing.
@@ -162,7 +167,7 @@ impl Leaf {
         self.changed(cx);
     }
     /// Its size may be another now.
-    pub fn changed(&mut self, cx: &mut Context<Self>) { self.memo.clear(); cx.notify(); }
+    pub fn changed(&mut self, cx: &mut Context<Self>) { self.memo.clear(); self.plot = None; cx.notify(); }
 
     /// Its size in a place, and the width it is drawn for from then on.
     pub fn size_for(&mut self, fit: Fit, base: f32, window: &mut Window, cx: &mut Context<Self>) -> Size<Pixels> {
@@ -228,14 +233,41 @@ impl Leaf {
                 }).into_any_element()
             }
             Model::Field(m) => { self.settle_field(window, cx); self.draw_field(&m, room, window, cx) }
+            Model::Chart(c) => self.draw_chart(&c, room, ground, cx),
+            Model::Graph(g) => {
+                let failed = hand.failed_row().map(|(_, w)| look::alert(Tone::Bad, w, None).mt(T::S_2));
+                g.draw(&hand, window).children(failed).into_any_element()
+            }
+            Model::Svg(v) => v.draw(room),
             Model::Heatmap(h) => h.draw(room, compact, &self.heat).into_any_element(),
             m => {
                 let failed = hand.failed().map(|w| look::alert(Tone::Bad, w, None).mt(T::S_2).w_full());
-                let e = simple(&m, &hand, room);
+                let e = simple(&m, &hand);
                 if failed.is_none() { return div().w_full().flex().flex_col().map(|d| if matches!(m, Model::Icon(_)) { d.items_start() } else { d }).child(e).into_any_element(); }
                 div().w_full().flex().flex_col().items_start().child(e).children(failed).into_any_element()
             }
         }
+    }
+
+    /// A chart: its legend, the drawing kept while nothing changes, and what
+    /// is under the pointer over it.
+    fn draw_chart(&mut self, c: &Rc<Chart>, room: f32, ground: Hsla, cx: &mut Context<Self>) -> AnyElement {
+        let w = room.floor();
+        let col = div().w_full().flex().flex_col().gap(T::S_2);
+        if c.is_empty() { return col.child(div().w_full().h(px(c.high(w))).flex().items_center().justify_center().child(look::none(c.empty.clone()))).into_any_element(); }
+        let plot = match &self.plot { Some(p) if p.w == w => p.clone(), _ => { let p = Rc::new(c.plot(w, ground)); self.plot = Some(p.clone()); p } };
+        let hit = self.over.and_then(|(x, y)| Some((plot.pick(x, y)?, (x, y))));
+        let at = self.plot_at.clone();
+        let drawn = div().id("plot").relative().w(px(w)).h(px(plot.h)).child(chart::plot::lines(&plot, at))
+            .on_mouse_move(cx.listener(|me, e: &MouseMoveEvent, _, cx| {
+                let b = me.plot_at.get();
+                let p = (f32::from(e.position.x - b.left()), f32::from(e.position.y - b.top()));
+                if me.over != Some(p) { me.over = Some(p); cx.notify(); }
+            }))
+            .on_hover(cx.listener(|me, on: &bool, _, cx| if !on && me.over.take().is_some() { cx.notify(); }))
+            .when_some(hit, |d, (h, p)| d.child(crate::draw::drawing(Rc::new(h.marks.clone()), w, plot.h).absolute().top_0().left_0()).child(chart::tip::tip(&h, p)));
+        let legend = chart::legend::legend(c.entries());
+        if c.legend == "bottom" { col.child(drawn).children(legend) } else { col.children(legend).child(drawn) }.into_any_element()
     }
 
     pub fn sort(&mut self, by: &str, order: &str, cx: &mut Context<Self>) {

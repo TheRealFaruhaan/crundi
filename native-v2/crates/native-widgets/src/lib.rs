@@ -24,7 +24,9 @@ mod calendar;
 pub mod capture;
 mod chart;
 mod content;
+mod draw;
 mod eval;
+mod graph;
 pub mod host;
 mod inputs;
 mod layout;
@@ -35,6 +37,7 @@ mod model;
 mod runtime;
 pub mod samples;
 mod sizes;
+mod svg;
 mod table;
 
 pub use host::{Action, Doc, Do, Done, Export, FileRef, Host, Place, Upload, UploadId};

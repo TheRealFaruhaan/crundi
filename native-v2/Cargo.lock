@@ -1988,7 +1988,9 @@ dependencies = [
  "crundi-widgets",
  "gpui-component",
  "gpui-pre",
+ "lyon",
  "regex",
+ "roxmltree 0.21.2",
  "serde_json",
 ]
 
