@@ -14,16 +14,23 @@
 //! action is a free function here, which updates it through `with`.
 
 mod rules;
+#[cfg(test)]
+pub(crate) mod testkit;
 
 use crate::compat::{session, AreaEvent};
 use crundi_theme::{IconName, T};
 use crundi_widgets as w;
 use gpui::{prelude::FluentBuilder as _, *};
-use rules::{arr, home_nets, ss, t, use_line, Model, Use};
+use rules::{arr, home_nets, ss, t, use_line, Model, Typed, TypedErrs, Use};
 use serde_json::{json, Value};
 use std::{cell::RefCell, collections::HashSet, rc::Rc, time::Duration};
 
 const STEM: &str = "homepool";
+
+/// The kinds of access the dialog can give, in the order of its dropdown. A key
+/// of another kind (the PC browser's, or one this client does not know) is
+/// shown after them, under its own name, and cannot become one of these.
+const KINDS: [&str; 3] = ["software", "project", "chat"];
 
 /// What the open dialog is for.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -64,6 +71,8 @@ pub struct Hp {
     // The access dialog.
     k_kind: usize,
     k_kind_locked: bool,
+    /// The name of a kind that is not of KINDS ("" for none), and then k_kind is past them.
+    k_kind_other: String,
     k_project: usize,
     k_projects: Vec<String>,
     k_project_ids: Vec<String>,
@@ -72,6 +81,10 @@ pub struct Hp {
     k_nets_on: Vec<bool>,
     k_fb: bool,
     k_block: bool,
+    /// What the boxes of a key being changed opened with, and what was wrong
+    /// with them at the last press (with what they held then).
+    k_was: Typed,
+    k_errs: (Typed, TypedErrs),
     // The show dialog.
     show_warn: String,
     show_items: Vec<Use>,
@@ -90,8 +103,8 @@ impl Hp {
             shown: false, data: None, error: String::new(), tab: "networks".into(), open_key: String::new(),
             dlg: Dlg::None, dlg_title: String::new(), dlg_label: String::new(), inputs: None,
             n_net: 0, n_nets: vec![], n_net_ids: vec![],
-            k_kind: 0, k_kind_locked: false, k_project: 0, k_projects: vec![], k_project_ids: vec![], k_project_locked: false,
-            k_net_ids: vec![], k_nets_on: vec![], k_fb: false, k_block: false,
+            k_kind: 0, k_kind_locked: false, k_kind_other: String::new(), k_project: 0, k_projects: vec![], k_project_ids: vec![], k_project_locked: false,
+            k_net_ids: vec![], k_nets_on: vec![], k_fb: false, k_block: false, k_was: Typed::default(), k_errs: Default::default(),
             show_warn: String::new(), show_items: vec![], qr: None, show_warn2: String::new(), copied: String::new(),
             poll: None, focus: cx.focus_handle(), scroll: ScrollHandle::new(), page_scroll: ScrollHandle::new(),
         }
@@ -99,6 +112,13 @@ impl Hp {
     fn model(&self) -> Option<Model> { self.data.as_ref().map(|d| rules::model(d, now_ms(), &self.open_key)) }
     fn val(&self, f: impl Fn(&Inputs) -> &Entity<w::InputState>, cx: &App) -> String {
         self.inputs.as_ref().map(|i| f(i).read(cx).value().to_string()).unwrap_or_default()
+    }
+    fn typed(&self, cx: &App) -> Typed { Typed { expires: self.val(|i| &i.k_exp, cx), cap: self.val(|i| &i.k_cap, cx), slots: self.val(|i| &i.k_slots, cx) } }
+    /// The line under each box: what was wrong with it, until it is written again.
+    fn errs(&self, cx: &App) -> TypedErrs {
+        let (now, (at, e)) = (self.typed(cx), &self.k_errs);
+        let keep = |now: &str, at: &str, e: &str| if now == at { e.to_string() } else { String::new() };
+        Typed { expires: keep(&now.expires, &at.expires, &e.expires), cap: keep(&now.cap, &at.cap, &e.cap), slots: keep(&now.slots, &at.slots, &e.slots) }
     }
 }
 
@@ -348,7 +368,8 @@ fn open_node_dialog(window: &mut Window, cx: &mut App) {
 fn open_key_dialog(k: Option<Value>, request: Option<String>, window: &mut Window, cx: &mut App) {
     let edit = k.as_ref().filter(|k| !ss(k, "id").is_empty() && request.is_none()).map(|k| ss(k, "id"));
     let k = k.unwrap_or_else(|| json!({ "kind": "software", "networks": ["server"], "slots": 8 }));
-    let kind = ["software", "project", "chat"].iter().position(|x| *x == ss(&k, "kind")).unwrap_or(0);
+    let kind_key = ss(&k, "kind");
+    let kind = KINDS.iter().position(|x| *x == kind_key);
     let projects = session::get(cx).projects.clone();
     let labels: Vec<String> = std::iter::once("\u{2014}".to_string()).chain(projects.iter().map(|p| { let n = ss(p, "name"); if n.is_empty() { ss(p, "alias") } else { n } })).collect();
     let pids: Vec<String> = std::iter::once(String::new()).chain(projects.iter().map(|p| ss(p, "alias"))).collect();
@@ -365,9 +386,10 @@ fn open_key_dialog(k: Option<Value>, request: Option<String>, window: &mut Windo
     set_input(window, cx, |i| &i.k_slots, &slots);
     set_input(window, cx, |i| &i.k_from, &from);
     let (title, ok) = if edit.is_some() { (format!("Change access \"{}\"", ss(&k, "name")), "Save") } else if request.is_some() { ("Approve with changes".to_string(), "Approve") } else { ("Give access".to_string(), "Give access") };
-    with(cx, |h, _| {
-        h.k_kind = kind;
-        h.k_kind_locked = edit.is_some();
+    with(cx, |h, cx| {
+        h.k_kind = kind.unwrap_or(KINDS.len());
+        h.k_kind_other = if kind.is_some() { String::new() } else { match kind_key.as_str() { "" => "Other", "browser" => "PC browser", x => x }.to_string() };
+        h.k_kind_locked = edit.is_some() || kind.is_none();
         h.k_projects = labels;
         h.k_project_ids = pids;
         h.k_project = psel;
@@ -376,33 +398,36 @@ fn open_key_dialog(k: Option<Value>, request: Option<String>, window: &mut Windo
         h.k_net_ids = nets;
         h.k_fb = t(&k, "fallbackToServer");
         h.k_block = t(&k, "portBlock");
+        h.k_was = h.typed(cx);
+        h.k_errs = Default::default();
         set_dlg(h, Dlg::Key { edit, request }, &title, ok);
     });
 }
 
-/// readKey(): the access dialog as the server takes it.
-fn read_key(cx: &mut App) -> Value {
-    let e = handle(cx);
-    let h = e.read(cx);
-    let kind = ["software", "project", "chat"][h.k_kind.min(2)];
-    let nets: Vec<String> = h.k_net_ids.iter().zip(&h.k_nets_on).filter(|(_, on)| **on).map(|(id, _)| id.clone()).collect();
-    let project = h.k_project_ids.get(h.k_project).cloned().unwrap_or_default();
+/// readKey(): the access dialog as the server takes it, or what cannot be read
+/// in it. A key being changed has its kind and whose it is for good, so they
+/// are not sent (nor is what the dialog does not show): the server keeps what
+/// is left out, a browsing key's lists among it.
+fn read_key(h: &Hp, cx: &App) -> Result<Value, TypedErrs> {
+    let Dlg::Key { edit, .. } = &h.dlg else { return Ok(Value::Null) };
+    let edit = edit.is_some();
+    let kind = KINDS.get(h.k_kind).copied();
+    let mut out = rules::read_typed(&h.typed(cx), edit.then_some(&h.k_was))?;
+    let mut set = |k: &str, v: Value| { out.insert(k.into(), v); };
+    set("networks", json!(h.k_net_ids.iter().zip(&h.k_nets_on).filter(|(_, on)| **on).map(|(id, _)| id.clone()).collect::<Vec<_>>()));
+    set("fallbackToServer", json!(h.k_fb));
     let name = h.val(|i| &i.k_name, cx).trim().to_string();
-    let mut out = json!({
-        "kind": kind,
-        "name": name,
-        "project": project,
-        "chatId": h.val(|i| &i.k_chat, cx).trim(),
-        "networks": nets,
-        "fallbackToServer": h.k_fb,
-        "expiresAt": rules::parse_local(&h.val(|i| &i.k_exp, cx)),
-        "dailyCapMb": h.val(|i| &i.k_cap, cx).trim().parse::<f64>().unwrap_or(0.0),
-        "slots": h.val(|i| &i.k_slots, cx).trim().parse::<f64>().unwrap_or(0.0),
-        "portBlock": kind == "software" && h.k_block,
-        "allowFrom": h.val(|i| &i.k_from, cx).split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect::<Vec<_>>(),
-    });
-    if name.is_empty() { out.as_object_mut().unwrap().remove("name"); }
-    out
+    if !name.is_empty() { set("name", json!(name)); }
+    if let Some(kind) = kind.filter(|_| !edit) {
+        set("kind", json!(kind));
+        set("project", json!(h.k_project_ids.get(h.k_project).cloned().unwrap_or_default()));
+        set("chatId", json!(h.val(|i| &i.k_chat, cx).trim()));
+    }
+    if kind == Some("software") {
+        set("portBlock", json!(h.k_block));
+        set("allowFrom", json!(h.val(|i| &i.k_from, cx).split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect::<Vec<_>>()));
+    }
+    Ok(Value::Object(out))
 }
 
 fn dlg_ok(cx: &mut App) {
@@ -417,7 +442,12 @@ fn dlg_ok(cx: &mut App) {
             });
         }
         Dlg::Key { edit, request } => {
-            let key = read_key(cx);
+            let read = read_key(e.read(cx), cx);
+            let typed = e.read(cx).typed(cx);
+            let key = match read {
+                Ok(k) => k,
+                Err(errs) => { with(cx, |h, _| h.k_errs = (typed, errs)); return; }
+            };
             if arr(&key, "networks").is_empty() { toast(cx, "Pick at least one network", w::Toast::Error); return; }
             if let Some(req) = request {
                 act(cx, json!({ "action": "request-decide", "id": req, "approve": true, "changes": key }), "Approved", |r, cx| { if r.is_some() { close_dlg(cx); } });
@@ -605,13 +635,18 @@ fn activity(m: &Model) -> Vec<AnyElement> {
     vec![d.into_any_element()]
 }
 
+/// A field whose value could not be read: the reason under it. // 4a: the shared field's error line.
+fn field_err(d: Div, err: &str) -> Div {
+    d.when(!err.is_empty(), |d| d.child(div().text_size(T::TEXT_12).text_color(T::red()).child(err.to_string())))
+}
+
 /// A field: its label over the control (and a hint under it).
 fn field(label: &str, control: impl IntoElement, hint: &str) -> Div {
     div().flex().flex_col().gap(T::SP_4).child(w::field_label(label.to_string())).child(control).when(!hint.is_empty(), |d| d.child(meta(hint.to_string())))
 }
 
 impl Hp {
-    fn dialog_body(&self) -> Vec<AnyElement> {
+    fn dialog_body(&self, cx: &App) -> Vec<AnyElement> {
         let Some(i) = &self.inputs else { return vec![] };
         let mut out: Vec<AnyElement> = vec![];
         match &self.dlg {
@@ -622,10 +657,13 @@ impl Hp {
                     "A friend\u{2019}s line is a network of its own: make one first if it does not exist (Network button).").into_any_element());
             }
             Dlg::Key { .. } => {
-                out.push(field("FOR", div().flex().child(w::dropdown("hp-k-kind", &["Software", "Project", "Chat"], self.k_kind, self.k_kind_locked, |i, _, cx| with(cx, |h, _| h.k_kind = i))),
+                let errs = self.errs(cx);
+                let mut kinds = vec!["Software", "Project", "Chat"];
+                if !self.k_kind_other.is_empty() { kinds.push(intern(&self.k_kind_other)); }
+                out.push(field("FOR", div().flex().child(w::dropdown("hp-k-kind", &kinds, self.k_kind, self.k_kind_locked, |i, _, cx| with(cx, |h, _| h.k_kind = i))),
                     "Software: a scraper, script or container, with a login of its own. Project: every chat of a project. Chat: one chat.").into_any_element());
-                if self.k_kind == 0 { out.push(field("NAME", w::input(&i.k_name), "").into_any_element()); }
-                if self.k_kind != 0 {
+                if self.k_kind == 0 || self.k_kind >= KINDS.len() { out.push(field("NAME", w::input(&i.k_name), "").into_any_element()); }
+                if self.k_kind == 1 || self.k_kind == 2 {
                     let projects = interned(&self.k_projects);
                     out.push(field("PROJECT", div().flex().child(w::dropdown("hp-k-project", &projects, self.k_project, self.k_project_locked, |i, _, cx| with(cx, |h, _| h.k_project = i))), "").into_any_element());
                 }
@@ -638,10 +676,10 @@ impl Hp {
                 out.push(div().flex().flex_col().gap(T::SP_4)
                     .child(w::check("hp-k-fb", "Fall back to the server when none of them is up", self.k_fb, |on, _, cx| { let on = *on; with(cx, |h, _| h.k_fb = on) }))
                     .child(meta("Off: with no exit up, connections are refused rather than quietly leaving from the server.")).into_any_element());
-                out.push(field("EXPIRES", w::input(&i.k_exp), "Empty: until you revoke it.").into_any_element());
+                out.push(field_err(field("EXPIRES", w::input(&i.k_exp), "Empty: until you revoke it."), &errs.expires).into_any_element());
                 out.push(div().flex().gap(T::SP_12)
-                    .child(field("DATA CAP PER DAY (MB, 0 = NONE)", w::input(&i.k_cap), "").flex_1().min_w_0())
-                    .child(field("SLOTS", w::input(&i.k_slots), "").flex_1().min_w_0()).into_any_element());
+                    .child(field_err(field("DATA CAP PER DAY (MB, 0 = NONE)", w::input(&i.k_cap), ""), &errs.cap).flex_1().min_w_0())
+                    .child(field_err(field("SLOTS", w::input(&i.k_slots), ""), &errs.slots).flex_1().min_w_0()).into_any_element());
                 out.push(meta("Slots: identities that should each keep one exit (one per account).").into_any_element());
                 if self.k_kind == 0 {
                     out.push(div().flex().flex_col().gap(T::SP_6)
@@ -669,7 +707,7 @@ impl Hp {
         out
     }
 
-    fn dialog(&self, window: &Window) -> AnyElement {
+    fn dialog(&self, window: &Window, cx: &App) -> AnyElement {
         let mut acts = div().flex().justify_end().gap(T::SP_8).pt(T::SP_12).px(T::SP_8).pb(T::SP_4);
         if self.dlg_label.is_empty() {
             acts = acts.child(w::primary("hp-dlg-done", "Done").on_click(|_, _, cx| close_dlg(cx)));
@@ -680,7 +718,7 @@ impl Hp {
         let children = vec![
             // .hp-dlg h3: the title alone (no ×: Cancel / Done, Esc and the scrim close it).
             div().px(T::SP_8).pt(T::SP_8).pb(T::SP_10).text_size(T::TEXT_16).font_weight(T::W_BOLD).text_color(T::text()).child(self.dlg_title.clone()).into_any_element(),
-            div().flex().flex_col().gap(T::SP_12).px(T::SP_8).children(self.dialog_body()).into_any_element(),
+            div().flex().flex_col().gap(T::SP_12).px(T::SP_8).children(self.dialog_body(cx)).into_any_element(),
             acts.into_any_element(),
         ];
         let m = w::Modal {
@@ -693,7 +731,7 @@ impl Hp {
 }
 
 impl Render for Hp {
-    fn render(&mut self, window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crundi_core::driver::rendered("homepool");
         let Some(m) = self.model() else {
             let text = if self.error.is_empty() { "Loading\u{2026}".to_string() } else { self.error.clone() };
@@ -720,7 +758,7 @@ impl Render for Hp {
         div().size_full().flex().flex_col().bg(T::bg())
             .child(bar)
             .child(w::page("hp-page").track_scroll(&self.page_scroll).child(sum).children(body))
-            .when(self.dlg != Dlg::None, |d| d.child(self.dialog(window)))
+            .when(self.dlg != Dlg::None, |d| d.child(self.dialog(window, cx)))
             .into_any_element()
     }
 }
@@ -779,6 +817,7 @@ pub fn props(_window: &mut Window, cx: &mut App) -> Value {
     let m = h.model();
     let state = if m.is_some() { "data" } else if h.error.is_empty() { "loading" } else { "error" };
     let m = m.unwrap_or_default();
+    let errs = { let e = h.errs(cx); json!({ "expires": e.expires, "cap": e.cap, "slots": e.slots }) };
     let node = |n: &rules::Node| json!({ "id": n.id, "name": n.name, "state": n.state, "meta": n.meta, "net": n.net, "on": n.on });
     let d = h.data.clone().unwrap_or_default();
     let dlg = match h.dlg { Dlg::None => "", Dlg::Node => "node", Dlg::Key { .. } => "key", Dlg::Show => "show" };
@@ -796,7 +835,107 @@ pub fn props(_window: &mut Window, cx: &mut App) -> Value {
         "dlg": dlg, "dlgTitle": h.dlg_title, "dlgOk": h.dlg_label, "modal": dlg != "",
         "kNets": h.k_net_ids.iter().zip(&h.k_nets_on).map(|(id, on)| json!([rules::net_name(&d, id), on])).collect::<Vec<_>>(),
         "kKind": h.k_kind, "kKindLocked": h.k_kind_locked, "kName": h.val(|i| &i.k_name, cx),
+        "kErrs": errs,
         "show": h.show_items.iter().map(|u| json!([u.label, u.text])).collect::<Vec<_>>(),
         "showWarn": h.show_warn, "qr": h.qr.is_some(), "qrN": h.qr.as_ref().map(|q| q.1).unwrap_or(0.0),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{action, data, dlg_ok, load, props, ready, set_input, testkit, with};
+    use serde_json::{json, Value};
+
+    /// Homepool as the server tells it: a browsing key with its lists, one of
+    /// a program, and a chat's request.
+    fn overview() -> Value {
+        json!({
+            "ok": true,
+            "networks": [{ "id": "server", "name": "Server" }, { "id": "home", "name": "Home" }],
+            "nodes": [],
+            "keys": [
+                { "id": "b1", "name": "PC browser", "kind": "browser", "networks": ["home"], "slots": 8, "browserChats": ["c1"], "browserProjects": ["demo"] },
+                { "id": "s1", "name": "scraper", "kind": "software", "networks": ["server"], "slots": 4, "dailyCapMb": 0.5, "expiresAt": 1893553445678i64 }
+            ],
+            "requests": [{ "id": "r1", "kind": "software", "name": "bot", "status": "pending", "chatId": "abcdef123456", "networks": ["home"] }],
+        })
+    }
+    fn fake() -> testkit::Fake { testkit::Fake::start(|_, _| overview()) }
+    /// The keys sent to be changed, in order.
+    fn changes(f: &testkit::Fake) -> Vec<Value> {
+        f.posts("/api/homepool").into_iter().filter(|b| b["action"] == "key-update").map(|b| b["key"].clone()).collect()
+    }
+
+    // H5
+    #[gpui::test]
+    fn a_change_of_a_key_keeps_its_kind_and_its_lists(cx: &mut gpui::TestAppContext) {
+        let f = fake();
+        let cx = testkit::window(cx, &f);
+        cx.update(|_, cx| load(cx));
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            assert_eq!(data(cx)["keys"].as_array().map(|k| k.len()), Some(2));
+            action("key-edit", "b1", window, cx);
+            with(cx, |h, _| h.k_fb = true);
+            dlg_ok(cx);
+        });
+        cx.run_until_parked();
+        let sent = changes(&f);
+        assert_eq!(sent.len(), 1);
+        for k in ["kind", "project", "chatId", "portBlock", "allowFrom", "browserChats", "browserProjects"] { assert!(sent[0].get(k).is_none(), "{k} is not the dialog's to send: {}", sent[0]); }
+        assert_eq!((&sent[0]["fallbackToServer"], &sent[0]["networks"]), (&json!(true), &json!(["home"])));
+    }
+
+    // H5: what the boxes cannot hold exactly (half a MB, the seconds) is not sent back rounded.
+    #[gpui::test]
+    fn what_was_not_changed_in_a_key_is_not_sent(cx: &mut gpui::TestAppContext) {
+        let f = fake();
+        let cx = testkit::window(cx, &f);
+        cx.update(|_, cx| load(cx));
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            action("key-edit", "s1", window, cx);
+            set_input(window, cx, |i| &i.k_name, "scraper two");
+            dlg_ok(cx);
+        });
+        cx.run_until_parked();
+        let sent = changes(&f);
+        assert_eq!(sent[0]["name"], "scraper two");
+        for k in ["kind", "expiresAt", "dailyCapMb", "slots"] { assert!(sent[0].get(k).is_none(), "{k}: {}", sent[0]); }
+    }
+
+    // H6
+    #[gpui::test]
+    fn an_expiry_or_a_cap_that_cannot_be_read_is_an_error_under_its_field(cx: &mut gpui::TestAppContext) {
+        let f = fake();
+        let cx = testkit::window(cx, &f);
+        cx.update(|_, cx| load(cx));
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            action("key-edit", "s1", window, cx);
+            set_input(window, cx, |i| &i.k_exp, "next friday");
+            set_input(window, cx, |i| &i.k_cap, "1 GB");
+            dlg_ok(cx);
+        });
+        cx.run_until_parked();
+        assert!(changes(&f).is_empty(), "nothing is sent");
+        let hp = cx.update(|window, cx| props(window, cx));
+        assert_eq!(hp["dlg"], "key", "the dialog stays");
+        assert!(hp["kErrs"]["expires"].as_str().is_some_and(|e| !e.is_empty()));
+        assert!(hp["kErrs"]["cap"].as_str().is_some_and(|e| !e.is_empty()));
+        assert_eq!(hp["kErrs"]["slots"], "");
+        // It is drawn, and goes once the field is written again.
+        let view = cx.update(|window, cx| ready(window, cx));
+        testkit::show(cx, view.into());
+        cx.update(|window, cx| {
+            set_input(window, cx, |i| &i.k_exp, "");
+            set_input(window, cx, |i| &i.k_cap, "200");
+            assert_eq!(props(window, cx)["kErrs"], json!({ "expires": "", "cap": "", "slots": "" }));
+            dlg_ok(cx);
+        });
+        cx.run_until_parked();
+        let sent = changes(&f);
+        assert_eq!((&sent[0]["expiresAt"], &sent[0]["dailyCapMb"]), (&Value::Null, &json!(200.0)));
+        assert!(sent[0].as_object().unwrap().contains_key("expiresAt"), "never is said, not left out");
+    }
 }

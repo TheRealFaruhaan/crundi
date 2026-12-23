@@ -90,11 +90,43 @@ pub fn parse_local(s: &str) -> Option<f64> {
     if s.is_empty() { return None; }
     let n = chrono::NaiveDateTime::parse_from_str(&s, "%Y-%m-%d %H:%M").ok()?;
     use chrono::TimeZone;
-    chrono::Local.from_local_datetime(&n).single().map(|d| d.timestamp_millis() as f64)
+    // An hour the clocks repeat is the first of the two.
+    chrono::Local.from_local_datetime(&n).earliest().map(|d| d.timestamp_millis() as f64)
 }
 
 pub fn show_local(ms: f64) -> String {
     chrono::DateTime::from_timestamp_millis(ms as i64).map(|d| d.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M").to_string()).unwrap_or_default()
+}
+
+/// The access dialog's numbers and time, as they stand in its boxes.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Typed { pub expires: String, pub cap: String, pub slots: String }
+
+/// What is wrong with them, a line under each ("" for none).
+pub type TypedErrs = Typed;
+
+/// The boxes as the server takes them (`expiresAt`, `dailyCapMb`, `slots`), or
+/// what cannot be read. `was`: what a key being changed opened with; a box
+/// left as it was is not sent, so what it cannot show exactly (the seconds, a
+/// part of a MB) stays as the server has it.
+pub fn read_typed(now: &Typed, was: Option<&Typed>) -> Result<serde_json::Map<String, Value>, TypedErrs> {
+    let mut out = serde_json::Map::new();
+    let mut errs = TypedErrs::default();
+    let same = |f: fn(&Typed) -> &String| was.is_some_and(|w| f(w).trim() == f(now).trim());
+    // An empty box is 0, as the web's.
+    let num = |s: &str| if s.trim().is_empty() { Some(0.0) } else { s.trim().parse::<f64>().ok().filter(|x| x.is_finite() && *x >= 0.0) };
+    if !same(|t| &t.expires) {
+        if now.expires.trim().is_empty() { out.insert("expiresAt".into(), Value::Null); }
+        else if let Some(ms) = parse_local(&now.expires) { out.insert("expiresAt".into(), ms.into()); }
+        else { errs.expires = "Write it as YYYY-MM-DD HH:MM, or leave it empty".into(); }
+    }
+    if !same(|t| &t.cap) {
+        match num(&now.cap) { Some(x) => { out.insert("dailyCapMb".into(), x.into()); } None => errs.cap = "Write a number of MB, or 0 for none".into() }
+    }
+    if !same(|t| &t.slots) {
+        match num(&now.slots) { Some(x) => { out.insert("slots".into(), x.into()); } None => errs.slots = "Write a number, 0 to 32".into() }
+    }
+    if errs == TypedErrs::default() { Ok(out) } else { Err(errs) }
 }
 
 /// The QR's dark runs (x, y, width; one module high) and its size in
@@ -311,8 +343,8 @@ pub fn tag_tone(t: &str) -> &'static str { match t { "ok" => "ok", "warn" => "wa
 
 #[cfg(test)]
 mod tests {
-    use super::{ago_at, bytes, dur, log_what, model, parse_local, qr_runs, show_local, who_of};
-    use serde_json::json;
+    use super::{ago_at, bytes, dur, log_what, model, parse_local, read_typed, Typed, qr_runs, show_local, who_of};
+    use serde_json::{json, Value};
 
     #[::core::prelude::v1::test]
     fn formats() {
@@ -347,6 +379,19 @@ mod tests {
         let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 29 29" shape-rendering="crispEdges"><rect width="29" height="29" fill="#fff"/><path d="M4 4h7v1h-7zM12 5h1v1h-1z" fill="#000"/></svg>"##;
         assert_eq!(qr_runs(svg), Some((vec![(4.0, 4.0, 7.0), (12.0, 5.0, 1.0)], 29.0)));
         assert_eq!(qr_runs(""), None);
+    }
+
+    #[::core::prelude::v1::test]
+    fn typed() {
+        let t = |e: &str, c: &str, s: &str| Typed { expires: e.into(), cap: c.into(), slots: s.into() };
+        let all = read_typed(&t("", "", "8"), None).unwrap();
+        assert_eq!((&all["expiresAt"], &all["dailyCapMb"], &all["slots"]), (&Value::Null, &json!(0.0), &json!(8.0)));
+        let was = t("2030-01-01 10:00", "100", "8");
+        assert!(read_typed(&was, Some(&was)).unwrap().is_empty());
+        assert_eq!(read_typed(&t("2030-01-01 10:00", "200", "8"), Some(&was)).unwrap().len(), 1);
+        for bad in ["100MB", "1,000", "-5", "NaN", "inf"] { assert!(!read_typed(&t("", bad, "8"), None).unwrap_err().cap.is_empty(), "{bad}"); }
+        let e = read_typed(&t("2030-13-01 10:00", "1", "many"), None).unwrap_err();
+        assert!(!e.expires.is_empty() && e.cap.is_empty() && !e.slots.is_empty());
     }
 
     #[::core::prelude::v1::test]
