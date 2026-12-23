@@ -330,3 +330,42 @@ web's side is run in node to get the expected values, never worked out by hand.
    from `api.rs` and `live.rs` afterwards.
 10. "Left to the caller" of the same document: each of those a line in the module's own documentation, where the caller looks.
 11. `plain_text`: thousands of nested marks do not end the client: a depth limit, a test with 100,000.
+
+## Job L: the factories' second repair, and the canvas's first
+
+Files: `native-v2/crates/planning/src/factories/**` (of `mod.rs` leave the keeper: PC builder 1 adds it now),
+`native-v2/crates/core/src/flow/{edit,live}.rs` (`edit.rs` new), `native-v2/test/planning/factories.mjs`. From the Tech lead's reading of
+jobs J and G; none reproduced: check each in the code first, and say so if one is wrong. Each point whose number is **bold** gets a test
+that fails on today's code. F is `factories/`, C is `factories/canvas/`. The web's canvas is `tools/factory-flow/src/`.
+
+Saving (F/edit.rs):
+
+1. **J1** `on_signed_in`: a kept factory leaves `Kept` only when it is really shown (inside the closure), not before `leave` runs.
+2. **J2** `leave`, `ask_leave`: with the question up a second leave only replaces the destination; `let_go` only when there is one. A
+   replaced question's "cancelled" must not take the new destination away.
+3. **J4** `unsaved`: for a sign-out this person's only; for quitting everybody's, with whose it is.
+4. **J5** a sign-out answers the waiting callers of `save_unsaved` with false.
+5. **J8** text that is no number is empty, not the smallest value: "abc", "80%" (80), "7.5"; `clamp_num`, F/view.rs `percent`.
+6. J10 a full stop after the server's words in the question (`flow::live::sentence`).
+
+The canvas, worst first:
+
+7. **G1** C/map.rs: the minimap moves the view only for a press that began on it, never while something is held. As on the web it is dragged
+   relatively and takes the wheel.
+8. **G2** `take_scene`: a new scene that comes late does not leave the dropped step drawn "in hand".
+9. **G4** arrow keys: presses on one step within 1.5 s are one undo step.
+10. **G5** in Edit the view is fitted when opened, on Tidy, on Fit and on a new size, not at every change of the outline.
+11. **G6** leading an output to the step it already leads to is no edit, and that step is not offered in "Connect somewhere else…".
+12. **G9** closing a department moves the choice to it; Delete does nothing to a step that is not seen.
+13. G3 `glide_to` obeys `cx.reduce_motion()`.
+14. G7 one tooltip for the canvas with the web's words (nodes.jsx 83 to 176): questions, warnings and their fix, frames, note ports.
+15. G8 a note port on a closed department. G10 in a run the view is fitted again when Out now comes or goes. G11 a click without a drag
+    does not stop a glide. G12 the time of a return in Returns to read. G13 a second line where two steps have one name.
+    **G14** every line break and control character in a name is one space.
+16. **G17** C/edit.rs moves to `core/src/flow/edit.rs` with its tests, as `redesign-8-4a.md` 7 says; the old editor's own `can_connect`,
+    `connect`, `remove_nodes`, `tidy` and `lanes` go, and it calls core's.
+17. G18 `keep_folds` keeps one watcher. 
+18. A step's card in a run shows the server's own row where there is one ("Panel dev waits for a permission"), as on the web; core's
+    words only without it (`flow/live.rs`, about 1037).
+19. Pictures of what changed on screen, in `native-v2/screens/redesign-8/cloud/L/`.
+
