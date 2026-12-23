@@ -26,6 +26,8 @@ pub fn code_ready(cx: &mut App) {
     let mut look = (*t.highlight_theme).clone();
     look.style.editor_gutter_background = Some(T::bg0());
     t.highlight_theme = std::sync::Arc::new(look);
+    // The caret reads the base layer's policy: without this it kept blinking.
+    gpui_component::Theme::sync_base(cx);
 }
 
 /// The state for `file`'s text: its language by its name, line numbers, and
@@ -97,9 +99,10 @@ mod tests {
         assert!(tint_rows(&[t(0..1), t(3..4), t(2..2)], b, px(-40.), rows).is_empty());
     }
 
-    struct One(Entity<EditorState>);
+    struct One(Entity<EditorState>, usize);
     impl Render for One {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            self.1 += 1;
             div().w(px(300.)).h(px(200.)).child(code_view(&self.0).tints(Rc::new(vec![CodeTint { lines: 1..2, color: T::ok() }])))
         }
     }
@@ -107,7 +110,7 @@ mod tests {
     #[gpui::test]
     fn the_rows_are_20_and_stand_where_the_tints_are(cx: &mut TestAppContext) {
         cx.update(|cx| { gpui_component::init(cx); code_ready(cx); });
-        let (v, cx) = cx.add_window_view(|window, cx| One(cx.new(|cx| code_text("a.txt", format!("one\n{}\nthree\n", "word ".repeat(30)), true, window, cx))));
+        let (v, cx) = cx.add_window_view(|window, cx| One(cx.new(|cx| code_text("a.txt", format!("one\n{}\nthree\n", "word ".repeat(30)), true, window, cx)), 0));
         cx.run_until_parked();
         v.read_with(cx, |v, cx| {
             let s = v.0.read(cx);
@@ -118,5 +121,17 @@ mod tests {
             assert_eq!(at(1), at(0) + 20.);
             assert_eq!(at(2), at(0) + 20. * rows.end as f32);
         });
+    }
+
+    #[gpui::test]
+    fn a_caret_at_rest_draws_nothing(cx: &mut TestAppContext) {
+        cx.update(|cx| { gpui_component::init(cx); code_ready(cx); });
+        let (v, cx) = cx.add_window_view(|window, cx| One(cx.new(|cx| code_text("a.txt", "one", true, window, cx)), 0));
+        v.update_in(cx, |v, window, cx| v.0.update(cx, |s, cx| s.focus(window, cx)));
+        cx.executor().advance_clock(std::time::Duration::from_secs(1));
+        cx.run_until_parked();
+        let drawn = v.read_with(cx, |v, _| v.1);
+        for _ in 0..6 { cx.executor().advance_clock(std::time::Duration::from_millis(500)); cx.run_until_parked(); }
+        assert_eq!(v.read_with(cx, |v, _| v.1), drawn);
     }
 }
