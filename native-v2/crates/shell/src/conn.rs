@@ -178,14 +178,15 @@ impl ConnBadge {
 }
 
 /// The connection's popover under `at` (its rows say, they do nothing).
-pub fn open_pop(at: Point<Pixels>, cx: &mut App) {
+pub fn open_pop(place: w::Placement, cx: &mut App) {
     let s = crate::stores(cx);
     let host = s.session.read(cx).api.as_ref().map(|a| crate::views::host_of(a.base())).unwrap_or_default();
     let tg = s.usage.read(cx).tg.clone();
     let collab = s.projects.read(cx).collaborator();
     let rows = conn(cx).read(cx).pop_rows(&host, tg.as_ref(), collab);
-    let items = rows.into_iter().enumerate().map(|(i, r)| { let mut e = w::MenuEntry::new(&format!("conn-{i}"), r); e.disabled = true; e }).collect();
-    w::menu_at(cx, at, items, |_, _, _| {});
+    // Lines of words (the web's info rows): nothing to pick.
+    let rows = rows.into_iter().map(w::MenuRow::desc_line).collect();
+    w::open_menu(cx, place, rows, w::MenuOpts { opener: Some("conn-pop".into()), ..Default::default() }, |_, _, _| {});
 }
 
 impl Render for ConnBadge {
@@ -198,7 +199,7 @@ impl Render for ConnBadge {
             .child(w::tip(w::status_pill("conn", None, label, tone), tip))
             .child(canvas(move |b, _, _| at.set(Some(b)), |_, _, _, _| {}).absolute().inset_0())
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_click(move |_, _, cx| { let p = at2.get().map(|b| b.bottom_left()).unwrap_or_default(); open_pop(p, cx); })))
+            .on_click(move |_, _, cx| { if let Some(b) = at2.get() { open_pop(w::Placement::Below(b), cx); } })))
     }
 }
 

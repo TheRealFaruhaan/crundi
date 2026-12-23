@@ -297,7 +297,7 @@ pub fn init(cx: &mut App) -> Stores {
                 // This device's network, as P2a's signal would say it.
                 // A usage sample, as the server's `usage` event brings it.
                 "usage-sample" => { let v: Value = serde_json::from_str(&a(0)).unwrap_or(Value::Null); stores.usage.update(cx, |u, cx| u.set_usage(v, cx)) }
-                "conn-pop" => conn::open_pop(point(px(1200.), T_TOP), cx),
+                "conn-pop" => conn::open_pop(crundi_widgets::Placement::At(point(px(1200.), T_TOP)), cx),
                 "conn-offline" => { let c = conn::conn(cx); c.update(cx, |c, cx| c.set_offline(a(0) == "true", cx)) }
                 // The jump list's model (its view draws it): open or close, type, Up/Down, Enter.
                 "jump" => jump::toggle(stores, cx),
@@ -307,8 +307,8 @@ pub fn init(cx: &mut App) -> Stores {
                 "jump-close" => { let j = jump::jump(cx); j.update(cx, |j, cx| j.close(cx)) }
                 "remove-project" => project_menu::remove(stores, &a(0), window, cx),
                 // The project's menu as a right-click on its rail item opens it, and the switcher (Project ▾).
-                "project-menu" => project_menu::open_for(stores, &a(0), point(px(240.), px(120.)), cx),
-                "switcher" => project_menu::open_switcher(stores, point(px(80.), T_TOP), cx),
+                "project-menu" => project_menu::open_for(stores, &a(0), crundi_widgets::Placement::At(point(px(240.), px(120.))), cx),
+                "switcher" => project_menu::open_switcher(stores, crundi_widgets::Placement::At(point(px(80.), T_TOP)), cx),
                 _ => return None,
             }
             Some(serde_json::json!({ "ok": true }))

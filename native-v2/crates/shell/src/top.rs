@@ -90,9 +90,17 @@ impl Render for TopBar {
             .child(div().text_color(T::text_muted()).child("/"))
             .children(picon.map(w::project_icon))
             // Project ▾: the switcher, under it (project_menu.rs).
-            .child(div().id("current-project").min_w_0().truncate().cursor_pointer().text_color(T::text_secondary()).hover(|s| s.text_color(T::text())).child(if name.is_empty() { "No project".to_string() } else { name })
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_click(cx.listener(|this, e: &ClickEvent, _, cx| { let at = point(e.position().x, T::TOPBAR_H); crate::project_menu::open_switcher(&this.stores, at, cx); })))
+            .child({
+                let anchor = w::Anchor::of("shl-proj", window, cx);
+                let a2 = anchor.clone();
+                div().id("shl-proj").relative().flex().items_center().gap(T::S_1).min_w_0().cursor_pointer().text_color(T::text_secondary()).hover(|s| s.text_color(T::text()))
+                    .child(div().id("current-project").min_w_0().truncate().child(if name.is_empty() { "No project".to_string() } else { name }))
+                    .child(div().flex_none().text_size(T::TEXT_12).child(IconName::ChevronDown))
+                    .child(anchor.measure())
+                    .tooltip(w::tooltip("Switch project"))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(move |this, _, _, cx| crate::project_menu::open_switcher(&this.stores, w::Placement::Below(a2.bounds()), cx)))
+            })
             .child(div().flex_1())
             .children(chips))
     }

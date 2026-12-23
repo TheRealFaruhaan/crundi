@@ -135,8 +135,8 @@ impl Render for Sidebar {
                 } }))
                 // The project's menu, beside the item (8.3).
                 .on_mouse_down(MouseButton::Right, cx.listener({ let alias = pr.alias.clone(); move |this, e: &MouseDownEvent, _, cx| {
-                    let at = this.rows.borrow().iter().find(|(a, _)| *a == alias).map(|(_, b)| point(b.right(), b.top())).unwrap_or(e.position);
-                    crate::project_menu::open_for(&this.stores, &alias, at, cx);
+                    let place = this.rows.borrow().iter().find(|(a, _)| *a == alias).map(|(_, b)| w::Placement::Beside(*b)).unwrap_or(w::Placement::At(e.position));
+                    crate::project_menu::open_for(&this.stores, &alias, place, cx);
                 } }))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     // The click that trails a drag is not a pick.

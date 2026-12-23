@@ -66,14 +66,23 @@ pub fn switcher_rows(projects: &[(String, String)], open: &str, collab: bool, mu
     rows
 }
 
-fn entries(rows: &[Row]) -> Vec<w::MenuEntry> {
-    rows.iter().map(|r| {
-        let mut e = w::MenuEntry::new(&r.id, r.title.clone());
-        if let Some(i) = &r.icon { e = e.icon(i.clone()); }
-        e.danger = r.danger; e.sep = r.sep; e.disabled = r.disabled;
-        e
-    }).collect()
+/// The menu's rows (menu.rs): its title and line, then the rows.
+fn menu_rows(title: &str, line: &str, rows: &[Row]) -> Vec<w::MenuRow> {
+    let mut out = vec![w::MenuRow::title(title.to_string())];
+    if !line.is_empty() { out.push(w::MenuRow::desc_line(line.to_string())); }
+    out.extend(rows.iter().map(|r| {
+        let mut m = w::MenuRow::item(r.id.clone(), r.title.clone()).off(r.disabled).on(r.ticked);
+        if let Some(i) = &r.icon { m = m.icon(i.clone()); }
+        if r.danger { m = m.danger(); }
+        if r.sep { m = m.sep(); }
+        // Icon… unavailable says why (as the web's reason).
+        if r.id == "icon" && r.disabled { m = m.desc("Not supported by this server"); }
+        m
+    }));
+    out
 }
+
+fn opts(opener: &'static str) -> w::MenuOpts { w::MenuOpts { opener: Some(opener.into()), ..Default::default() } }
 
 /// What a row does, for the project `alias`.
 fn act(stores: &Stores, alias: &str, id: &str, window: &mut Window, cx: &mut App) {
@@ -87,23 +96,25 @@ fn act(stores: &Stores, alias: &str, id: &str, window: &mut Window, cx: &mut App
     }
 }
 
-/// The rail item's menu, beside it (`at`: its right edge).
-pub fn open_for(stores: &Stores, alias: &str, at: Point<Pixels>, cx: &mut App) {
+/// The rail item's menu, beside it: its name, its line, its rows.
+pub fn open_for(stores: &Stores, alias: &str, place: w::Placement, cx: &mut App) {
     let p = stores.projects.read(cx);
-    if !p.list.iter().any(|x| x.alias == alias) { return; }
+    let Some(pr) = p.list.iter().find(|x| x.alias == alias) else { return };
+    let (title, line) = (pr.name.clone(), crundi_core::project::line(&pr.name, &pr.facts, false));
     let rows = project_rows(true, p.collaborator(), p.mode != "single", can_icon(cx));
     let (s, a) = (stores.clone(), alias.to_string());
-    w::menu_at(cx, at, entries(&rows), move |id, window, cx| act(&s, &a, &id, window, cx));
+    w::open_menu(cx, place, menu_rows(&title, &line, &rows), w::MenuOpts::default(), move |id, window, cx| act(&s, &a, &id, window, cx));
 }
 
-/// `Project ▾`: the switcher, under it.
-pub fn open_switcher(stores: &Stores, at: Point<Pixels>, cx: &mut App) {
+/// `Project ▾`: the switcher, under it ("Switch project").
+pub fn open_switcher(stores: &Stores, place: w::Placement, cx: &mut App) {
     let p = stores.projects.read(cx);
     let list: Vec<(String, String)> = p.list.iter().map(|x| (x.alias.clone(), x.name.clone())).collect();
     let open = p.open.clone();
+    let (title, line) = p.list.iter().find(|x| x.alias == open).map(|x| (x.name.clone(), crundi_core::project::line(&x.name, &x.facts, false))).unwrap_or_else(|| ("Projects".into(), String::new()));
     let rows = switcher_rows(&list, &open, p.collaborator(), p.mode != "single", can_icon(cx));
     let s = stores.clone();
-    w::menu_at(cx, at, entries(&rows), move |id, window, cx| act(&s, &open, &id, window, cx));
+    w::open_menu(cx, place, menu_rows(&title, &line, &rows), opts("shl-proj"), move |id, window, cx| act(&s, &open, &id, window, cx));
 }
 
 /// Remove a project (removeProject), asked first: "Remove Atlas?", its files stay.

@@ -112,24 +112,23 @@ impl ProjectBar {
 
     /// More's menu (the folded tabs, "This server" and its own), under More.
     fn open_more(&mut self, cx: &mut Context<Self>) {
-        let at = self.measured.borrow().more_at.map(|b| b.bottom_left()).unwrap_or_default();
+        let Some(at) = self.measured.borrow().more_at else { return };
+        let on_tab = self.stores.nav.read(cx).tab.clone();
         let folded: Vec<(&str, bool)> = self.fold.folded.iter().map(|k| (k.as_str(), registry::server_tab(k))).collect();
-        let mut items: Vec<w::MenuEntry> = Vec::new();
-        let mut sep = false;
+        let mut rows: Vec<w::MenuRow> = Vec::new();
         for r in fit::more_rows(&folded) {
             match r {
-                fit::MoreRow::Sep => sep = true,
-                fit::MoreRow::Group(g) => { let mut e = w::MenuEntry::new("group", g); e.disabled = true; e.sep = std::mem::take(&mut sep); items.push(e); }
+                // (A group's heading carries its own separator.)
+                fit::MoreRow::Sep => {}
+                fit::MoreRow::Group(g) => rows.push(w::MenuRow::group(g)),
                 fit::MoreRow::Tab(k) => {
                     let Some((id, label, icon, _)) = TABS.iter().find(|t| t.0 == k) else { continue };
-                    let mut e = w::MenuEntry::new(id, *label).icon(icon.clone());
-                    e.sep = std::mem::take(&mut sep);
-                    items.push(e);
+                    rows.push(w::MenuRow::item(*id, *label).icon(icon.clone()).on(*id == on_tab));
                 }
             }
         }
         let nav = self.stores.nav.clone();
-        w::menu_at(cx, at, items, move |id, _, cx| { if id != "group" { nav.update(cx, |n, cx| n.show_tab(&id, cx)); } });
+        w::open_menu(cx, w::Placement::Below(at), rows, w::MenuOpts { opener: Some("tab-more".into()), ..Default::default() }, move |id, _, cx| nav.update(cx, |n, cx| n.show_tab(&id, cx)));
     }
 }
 
