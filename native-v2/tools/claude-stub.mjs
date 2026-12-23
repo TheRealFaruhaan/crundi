@@ -22,6 +22,12 @@
 // (can_use_tool, waiting for the answer); "plan please" proposes a plan
 // (ExitPlanMode); "suggest next" ends with a prompt_suggestion. A side
 // question (side_question that is not the retitle's) is answered in markdown.
+//
+// For the pictures of a factory's run (test/tools/shots-seed-4a.mjs): "keep at
+// it" reads and edits the first file the message names, then leaves a command
+// running and stays in its turn, for as long as nobody stops it (interrupt);
+// "lose the connection" ends its turn with an error and works on from the next
+// message; a factory's word to its Director is answered in one line.
 import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline';
 
@@ -85,9 +91,38 @@ if (args.includes('-p')) {
     out({ type: 'assistant', session_id: session, message: { id, type: 'message', role: 'assistant', model: 'claude-stub', content: [{ type: 'text', text: full }], stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 10 } } });
   };
   const done = (started, text) => (drain(), out({ type: 'result', subtype: 'success', is_error: false, duration_ms: Date.now() - started, duration_api_ms: 1, num_turns: 1, result: text, session_id: session, total_cost_usd: 0.0123, usage: { input_tokens: 10, output_tokens: 10 } }));
+  // A turn that goes on until it is stopped: resolved by an interrupt.
+  let stop = null, lost = '';
+  const DIRECTS = ['I have read what came back. The rest is still out, so I wait for it.', 'Noted. Nothing for you to decide yet.', 'That is one less out. I carry on when the next comes back.'];
   const special = async (text) => {
     const t = text.toLowerCase();
     const started = Date.now();
+    const factory = process.env.CRUNDI_FACTORY_RUN && /^\[?(factory|crundi)/i.test(text.trim());
+    if (t.includes('lose the connection') && !lost) {
+      lost = text;
+      await say('I will start with the list.');
+      drain();
+      const why = 'API Error: the connection was closed before the answer was complete';
+      out({ type: 'result', subtype: 'success', is_error: true, duration_ms: Date.now() - started, duration_api_ms: 1, num_turns: 1, result: why, session_id: session, total_cost_usd: 0.0123 });
+      return true;
+    }
+    if (t.includes('keep at it') || lost) {
+      const file = (/[\w./-]+\.(?:js|css|kt|md|html)\b/.exec(text) || /[\w./-]+\.(?:js|css|kt|md|html)\b/.exec(lost) || ['src/index.js'])[0];
+      const call = (name, input) => { const id = 'toolu_' + randomUUID().slice(0, 8); out({ type: 'assistant', session_id: session, message: { id: 'msg_' + randomUUID().replace(/-/g, '').slice(0, 20), type: 'message', role: 'assistant', model: 'claude-stub', content: [{ type: 'tool_use', id, name, input }], usage: { input_tokens: 10, output_tokens: 10 } } }); return id; };
+      const back = (id, content) => out({ type: 'user', session_id: session, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content }] } });
+      await say(`I start with \`${file}\`.`);
+      back(call('Read', { file_path: file }), '1\t// ' + file);
+      await new Promise((r) => setTimeout(r, 150));
+      back(call('Edit', { file_path: file, old_string: '// ' + file, new_string: '// ' + file + ', the first pass' }), 'The file ' + file + ' has been updated.');
+      await new Promise((r) => setTimeout(r, 150));
+      const id = call('Bash', { command: 'npm test', description: 'Run the tests' });
+      await new Promise((r) => { stop = r; });
+      stop = null;
+      back(id, 'Stopped');
+      done(started, 'Stopped');
+      return true;
+    }
+    if (factory && !t.includes('need permission')) { const words = DIRECTS[n % DIRECTS.length]; await say(words); done(started, words); return true; }
     if (t.includes('use tools')) {
       // A thought, streamed.
       const mid = 'msg_' + randomUUID().replace(/-/g, '').slice(0, 20);
@@ -184,6 +219,7 @@ if (args.includes('-p')) {
         out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { cancelled: i >= 0 } } });
         return;
       }
+      if (sub === 'interrupt' && stop) stop();
       const response = sub === 'initialize' ? { commands: [], models: [], account: {} } : sub === 'generate_session_title' ? { title: titleFor(m.request.description) }
         // side_question: the retitle's "a different job?" (a placeholder title is).
         : sub === 'side_question' ? { response: /titled "chat( \(new\))?"/i.test(m.request.question || '') ? 'DIFFERENT' : /titled "/i.test(m.request.question || '') ? 'SAME' : 'Writing **design.md** now, then the tests.' } : {};
