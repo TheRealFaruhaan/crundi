@@ -238,8 +238,7 @@ fn failed(at: &At, act: &'static str, f: &Fail, redo: Option<Redo>, cx: &mut App
 fn output(t: &str) -> String {
     let counts = |l: &str| l.contains("% (") || ["Enumerating objects:", "Delta compression using", "Total "].iter().any(|p| l.trim_start_matches("remote: ").starts_with(p));
     let lines: Vec<&str> = t.lines().map(|l| l.trim_end().rsplit('\r').find(|x| !x.trim().is_empty()).unwrap_or("").trim_end()).filter(|l| !counts(l)).collect();
-    let said = lines.join("\n").trim().to_string();
-    if said.is_empty() { t.trim().to_string() } else { said }
+    lines.join("\n").trim().to_string()
 }
 
 /// Say it: to who shows failures, else here.
@@ -1601,7 +1600,7 @@ mod tests {
     #[test]
     fn gits_output_as_a_terminal_shows_it() {
         assert_eq!(output("Enumerating objects: 52, done.\nCounting objects:   1% (1/52)\rCounting objects: 100% (52/52), done.\nTotal 5 (delta 0)\nremote: Ask first.        \nremote: Working\rremote: No tags from here.\r\nerror: failed"), "remote: Ask first.\nremote: No tags from here.\nerror: failed");
-        assert_eq!((output("Counting objects: 1% (1/52)"), output("")), ("Counting objects: 1% (1/52)".into(), String::new()));
+        assert_eq!((output("Counting objects: 1% (1/52)\rCounting objects: 3% ("), output("")), (String::new(), String::new()));
     }
 
     /// Changes in the way after the question of a checkout: its own two answers, the stash and "Discard them…".
