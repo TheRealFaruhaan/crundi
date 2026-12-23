@@ -38,3 +38,11 @@ pub fn zones() -> Vec<chrono::FixedOffset> {
     let here = chrono::Local::now().offset().fix();
     [here.local_minus_utc(), 0, 5 * 3600, -8 * 3600 - 30 * 60].iter().map(|s| chrono::FixedOffset::east_opt(*s).unwrap()).collect()
 }
+
+/// One of Android's API fixtures (android/app/src/test/resources/api/<name>, made by android/tools/gen-factory-data.mjs
+/// and its kin; nobody edits them), "\r\n" made "\n", parsed as JSON. `name` without the folder ("factory-canvas.json").
+pub fn android(name: &str) -> serde_json::Value {
+    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../android/app/src/test/resources/api").join(name);
+    let t = std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("fixture {}: {e}", p.display())).replace("\r\n", "\n");
+    serde_json::from_str(&t).unwrap_or_else(|e| panic!("fixture {name}: {e}"))
+}

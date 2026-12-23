@@ -1,0 +1,1710 @@
+{
+ "_note": "The Homepool tab's words (app/vendor/crundi-homepool.js): bytes, stamp, localValue, plural, exitOf, nodeState, poolWhy, overCap, logWords, answeredWhere, chatName, plainOf, and the tab's netName, named, whoOf and whoLine, run in node by native-v2/tools/fixtures/gen-homepool-words.mjs (never edit by hand: run it again). A case: fn, name, input (the arguments by their names) and expect (what the web returned; exitOf and nodeState { dot, word }). A time in an input is { \"$local\": \"YYYY-MM-DD HH:MM\" } (that local time as ms) or { \"$iso\": \"YYYY-MM-DD HH:MM\" } (that local time as an ISO string in UTC); now is a local time; the words are the same in every zone (made in UTC and Asia/Kolkata). stamp and nodeState are given now; answeredWhere reads Date.now, which is now. logWords looks names up in data: named(data.nodes), named(data.keys) and netName; netName and named read data too (named: input.list is the list). chatName, whoOf and whoLine give markup: the text escaped (& < > \" ').",
+ "now": "2026-12-23 10:00",
+ "data": {
+  "networks": [
+   {
+    "id": "server",
+    "name": "The server"
+   },
+   {
+    "id": "home",
+    "name": "Home Wi-Fi"
+   },
+   {
+    "id": "office",
+    "name": "Office"
+   },
+   {
+    "id": "bare"
+   }
+  ],
+  "nodes": [
+   {
+    "id": "n1",
+    "name": "Living room PC"
+   },
+   {
+    "id": "n2",
+    "name": "Phone"
+   },
+   {
+    "id": "n3"
+   }
+  ],
+  "keys": [
+   {
+    "id": "k1",
+    "name": "Read the posts"
+   },
+   {
+    "id": "k2",
+    "name": "scraper"
+   }
+  ]
+ },
+ "cases": [
+  {
+   "fn": "bytes",
+   "name": "nothing",
+   "input": {
+    "b": null
+   },
+   "expect": "0 B"
+  },
+  {
+   "fn": "bytes",
+   "name": "zero",
+   "input": {
+    "b": 0
+   },
+   "expect": "0 B"
+  },
+  {
+   "fn": "bytes",
+   "name": "bytes",
+   "input": {
+    "b": 412
+   },
+   "expect": "412 B"
+  },
+  {
+   "fn": "bytes",
+   "name": "a fraction rounds",
+   "input": {
+    "b": 1.5
+   },
+   "expect": "2 B"
+  },
+  {
+   "fn": "bytes",
+   "name": "a half goes up",
+   "input": {
+    "b": 2.5
+   },
+   "expect": "3 B"
+  },
+  {
+   "fn": "bytes",
+   "name": "just under 1 KB rounds to 1024 B",
+   "input": {
+    "b": 1023.6
+   },
+   "expect": "1024 B"
+  },
+  {
+   "fn": "bytes",
+   "name": "below zero is 0",
+   "input": {
+    "b": -5
+   },
+   "expect": "0 B"
+  },
+  {
+   "fn": "bytes",
+   "name": "1 KB, no .0",
+   "input": {
+    "b": 1024
+   },
+   "expect": "1 KB"
+  },
+  {
+   "fn": "bytes",
+   "name": "one decimal",
+   "input": {
+    "b": 3174
+   },
+   "expect": "3.1 KB"
+  },
+  {
+   "fn": "bytes",
+   "name": "99.96 KB is 100 KB",
+   "input": {
+    "b": 102359
+   },
+   "expect": "100 KB"
+  },
+  {
+   "fn": "bytes",
+   "name": "whole from 100",
+   "input": {
+    "b": 102400
+   },
+   "expect": "100 KB"
+  },
+  {
+   "fn": "bytes",
+   "name": "just under 1 MB is 1024 KB",
+   "input": {
+    "b": 1048575
+   },
+   "expect": "1024 KB"
+  },
+  {
+   "fn": "bytes",
+   "name": "MB",
+   "input": {
+    "b": 859832320
+   },
+   "expect": "820 MB"
+  },
+  {
+   "fn": "bytes",
+   "name": "GB",
+   "input": {
+    "b": 15247133491
+   },
+   "expect": "14.2 GB"
+  },
+  {
+   "fn": "bytes",
+   "name": "TB",
+   "input": {
+    "b": 3848290697216
+   },
+   "expect": "3.5 TB"
+  },
+  {
+   "fn": "bytes",
+   "name": "past TB stays TB",
+   "input": {
+    "b": 5497558138880000
+   },
+   "expect": "5000 TB"
+  },
+  {
+   "fn": "bytes",
+   "name": "a number as text",
+   "input": {
+    "b": "2048"
+   },
+   "expect": "2 KB"
+  },
+  {
+   "fn": "bytes",
+   "name": "not a number",
+   "input": {
+    "b": "lots"
+   },
+   "expect": "0 B"
+  },
+  {
+   "fn": "stamp",
+   "name": "nothing",
+   "input": {
+    "t": null
+   },
+   "expect": ""
+  },
+  {
+   "fn": "stamp",
+   "name": "zero",
+   "input": {
+    "t": 0
+   },
+   "expect": ""
+  },
+  {
+   "fn": "stamp",
+   "name": "empty",
+   "input": {
+    "t": ""
+   },
+   "expect": ""
+  },
+  {
+   "fn": "stamp",
+   "name": "today",
+   "input": {
+    "t": {
+     "$local": "2026-12-23 14:05"
+    }
+   },
+   "expect": "14:05"
+  },
+  {
+   "fn": "stamp",
+   "name": "today at 00:00",
+   "input": {
+    "t": {
+     "$local": "2026-12-23 00:00"
+    }
+   },
+   "expect": "00:00"
+  },
+  {
+   "fn": "stamp",
+   "name": "today as ISO",
+   "input": {
+    "t": {
+     "$iso": "2026-12-23 08:07"
+    }
+   },
+   "expect": "08:07"
+  },
+  {
+   "fn": "stamp",
+   "name": "yesterday at 23:59",
+   "input": {
+    "t": {
+     "$local": "2026-12-22 23:59"
+    }
+   },
+   "expect": "22 Dec, 23:59"
+  },
+  {
+   "fn": "stamp",
+   "name": "this year",
+   "input": {
+    "t": {
+     "$local": "2026-03-07 08:00"
+    }
+   },
+   "expect": "7 Mar, 08:00"
+  },
+  {
+   "fn": "stamp",
+   "name": "another year",
+   "input": {
+    "t": {
+     "$local": "2025-12-24 14:05"
+    }
+   },
+   "expect": "24 Dec 2025, 14:05"
+  },
+  {
+   "fn": "stamp",
+   "name": "a later day",
+   "input": {
+    "t": {
+     "$local": "2026-12-24 00:00"
+    }
+   },
+   "expect": "24 Dec, 00:00"
+  },
+  {
+   "fn": "stamp",
+   "name": "not a time",
+   "input": {
+    "t": "soon"
+   },
+   "expect": "NaN undefined NaN, NaN:NaN"
+  },
+  {
+   "fn": "localValue",
+   "name": "nothing",
+   "input": {
+    "ms": null
+   },
+   "expect": ""
+  },
+  {
+   "fn": "localValue",
+   "name": "zero",
+   "input": {
+    "ms": 0
+   },
+   "expect": ""
+  },
+  {
+   "fn": "localValue",
+   "name": "a time",
+   "input": {
+    "ms": {
+     "$local": "2026-01-05 07:03"
+    }
+   },
+   "expect": "2026-01-05T07:03"
+  },
+  {
+   "fn": "localValue",
+   "name": "ISO",
+   "input": {
+    "ms": {
+     "$iso": "2027-11-30 23:59"
+    }
+   },
+   "expect": "2027-11-30T23:59"
+  },
+  {
+   "fn": "localValue",
+   "name": "not a time",
+   "input": {
+    "ms": "soon"
+   },
+   "expect": "NaN-NaN-NaNTNaN:NaN"
+  },
+  {
+   "fn": "plural",
+   "name": "one",
+   "input": {
+    "n": 1,
+    "one": "slot"
+   },
+   "expect": "1 slot"
+  },
+  {
+   "fn": "plural",
+   "name": "none",
+   "input": {
+    "n": 0,
+    "one": "slot"
+   },
+   "expect": "0 slots"
+  },
+  {
+   "fn": "plural",
+   "name": "many",
+   "input": {
+    "n": 3,
+    "one": "connection"
+   },
+   "expect": "3 connections"
+  },
+  {
+   "fn": "plural",
+   "name": "its own many",
+   "input": {
+    "n": 2,
+    "one": "child",
+    "many": "children"
+   },
+   "expect": "2 children"
+  },
+  {
+   "fn": "plural",
+   "name": "one with its own many",
+   "input": {
+    "n": 1,
+    "one": "child",
+    "many": "children"
+   },
+   "expect": "1 child"
+  },
+  {
+   "fn": "plural",
+   "name": "a fraction",
+   "input": {
+    "n": 1.5,
+    "one": "slot"
+   },
+   "expect": "1.5 slots"
+  },
+  {
+   "fn": "exitOf",
+   "name": "switched off",
+   "input": {
+    "k": {
+     "enabled": false,
+     "refusal": "expired",
+     "status": {
+      "egressAvailable": true
+     }
+    }
+   },
+   "expect": {
+    "dot": "idle",
+    "word": "off"
+   }
+  },
+  {
+   "fn": "exitOf",
+   "name": "refused",
+   "input": {
+    "k": {
+     "refusal": "expired",
+     "status": {
+      "egressAvailable": true
+     }
+    }
+   },
+   "expect": {
+    "dot": "bad",
+    "word": "none, expired"
+   }
+  },
+  {
+   "fn": "exitOf",
+   "name": "using the server",
+   "input": {
+    "k": {
+     "enabled": true,
+     "status": {
+      "fallbackInUse": true,
+      "egressAvailable": true
+     }
+    }
+   },
+   "expect": {
+    "dot": "warn",
+    "word": "using the server"
+   }
+  },
+  {
+   "fn": "exitOf",
+   "name": "up",
+   "input": {
+    "k": {
+     "status": {
+      "egressAvailable": true
+     }
+    }
+   },
+   "expect": {
+    "dot": "ok",
+    "word": "up"
+   }
+  },
+  {
+   "fn": "exitOf",
+   "name": "none, with the status's why",
+   "input": {
+    "k": {
+     "status": {
+      "refusal": "no node is up"
+     }
+    }
+   },
+   "expect": {
+    "dot": "bad",
+    "word": "none, no node is up"
+   }
+  },
+  {
+   "fn": "exitOf",
+   "name": "none",
+   "input": {
+    "k": {
+     "status": {}
+    }
+   },
+   "expect": {
+    "dot": "bad",
+    "word": "none"
+   }
+  },
+  {
+   "fn": "exitOf",
+   "name": "no status",
+   "input": {
+    "k": {}
+   },
+   "expect": {
+    "dot": "bad",
+    "word": "none"
+   }
+  },
+  {
+   "fn": "exitOf",
+   "name": "a status that is not an object",
+   "input": {
+    "k": {
+     "status": "up"
+    }
+   },
+   "expect": {
+    "dot": "bad",
+    "word": "none"
+   }
+  },
+  {
+   "fn": "exitOf",
+   "name": "enabled null is not off",
+   "input": {
+    "k": {
+     "enabled": null,
+     "status": {
+      "egressAvailable": true
+     }
+    }
+   },
+   "expect": {
+    "dot": "ok",
+    "word": "up"
+   }
+  },
+  {
+   "fn": "nodeState",
+   "name": "switched off",
+   "input": {
+    "n": {
+     "enabled": false,
+     "up": true
+    }
+   },
+   "expect": {
+    "dot": "idle",
+    "word": "Switched off"
+   }
+  },
+  {
+   "fn": "nodeState",
+   "name": "paused with why",
+   "input": {
+    "n": {
+     "up": true,
+     "paused": true,
+     "info": {
+      "pauseReason": "on mobile data"
+     }
+    }
+   },
+   "expect": {
+    "dot": "warn",
+    "word": "Paused: on mobile data"
+   }
+  },
+  {
+   "fn": "nodeState",
+   "name": "paused",
+   "input": {
+    "n": {
+     "up": true,
+     "paused": true
+    }
+   },
+   "expect": {
+    "dot": "warn",
+    "word": "Paused"
+   }
+  },
+  {
+   "fn": "nodeState",
+   "name": "connected",
+   "input": {
+    "n": {
+     "up": true,
+     "enabled": true
+    }
+   },
+   "expect": {
+    "dot": "ok",
+    "word": "Connected"
+   }
+  },
+  {
+   "fn": "nodeState",
+   "name": "paused but not up is offline",
+   "input": {
+    "n": {
+     "paused": true,
+     "lastSeenAt": {
+      "$local": "2026-12-23 09:12"
+     }
+    }
+   },
+   "expect": {
+    "dot": "idle",
+    "word": "Offline, last seen 09:12"
+   }
+  },
+  {
+   "fn": "nodeState",
+   "name": "offline, seen today",
+   "input": {
+    "n": {
+     "up": false,
+     "lastSeenAt": {
+      "$local": "2026-12-23 09:12"
+     }
+    }
+   },
+   "expect": {
+    "dot": "idle",
+    "word": "Offline, last seen 09:12"
+   }
+  },
+  {
+   "fn": "nodeState",
+   "name": "offline, seen another day",
+   "input": {
+    "n": {
+     "lastSeenAt": {
+      "$iso": "2026-11-02 18:40"
+     }
+    }
+   },
+   "expect": {
+    "dot": "idle",
+    "word": "Offline, last seen 2 Nov, 18:40"
+   }
+  },
+  {
+   "fn": "nodeState",
+   "name": "never connected",
+   "input": {
+    "n": {}
+   },
+   "expect": {
+    "dot": "idle",
+    "word": "Never connected"
+   }
+  },
+  {
+   "fn": "poolWhy",
+   "name": "nothing",
+   "input": {
+    "e": null
+   },
+   "expect": ""
+  },
+  {
+   "fn": "poolWhy",
+   "name": "empty",
+   "input": {
+    "e": ""
+   },
+   "expect": ""
+  },
+  {
+   "fn": "poolWhy",
+   "name": "refused, with where",
+   "input": {
+    "e": "connect ECONNREFUSED 127.0.0.1:1099"
+   },
+   "expect": "It does not answer: nothing listens on 127.0.0.1:1099. Start homepool-relay there, or switch the bridge off."
+  },
+  {
+   "fn": "poolWhy",
+   "name": "refused, spaces and a line before where",
+   "input": {
+    "e": "ECONNREFUSED  \n 10.0.0.2:80 (retrying)"
+   },
+   "expect": "It does not answer: nothing listens on 10.0.0.2:80. Start homepool-relay there, or switch the bridge off."
+  },
+  {
+   "fn": "poolWhy",
+   "name": "refused twice, where on the second",
+   "input": {
+    "e": "ECONNREFUSED; ECONNREFUSED [::1]:1099"
+   },
+   "expect": "It does not answer: nothing listens on [::1]:1099. Start homepool-relay there, or switch the bridge off."
+  },
+  {
+   "fn": "poolWhy",
+   "name": "refused, no where",
+   "input": {
+    "e": "connect ECONNREFUSED"
+   },
+   "expect": "connect ECONNREFUSED"
+  },
+  {
+   "fn": "poolWhy",
+   "name": "ETIMEDOUT",
+   "input": {
+    "e": "connect ETIMEDOUT 1.2.3.4:443"
+   },
+   "expect": "It did not answer in time."
+  },
+  {
+   "fn": "poolWhy",
+   "name": "timed out",
+   "input": {
+    "e": "Request Timed Out"
+   },
+   "expect": "It did not answer in time."
+  },
+  {
+   "fn": "poolWhy",
+   "name": "timeout",
+   "input": {
+    "e": "TIMEOUT after 10s"
+   },
+   "expect": "It did not answer in time."
+  },
+  {
+   "fn": "poolWhy",
+   "name": "time out",
+   "input": {
+    "e": "time out"
+   },
+   "expect": "It did not answer in time."
+  },
+  {
+   "fn": "poolWhy",
+   "name": "ENOTFOUND",
+   "input": {
+    "e": "getaddrinfo ENOTFOUND pool.example"
+   },
+   "expect": "Its address could not be found."
+  },
+  {
+   "fn": "poolWhy",
+   "name": "EAI_AGAIN",
+   "input": {
+    "e": "getaddrinfo EAI_AGAIN pool"
+   },
+   "expect": "Its address could not be found."
+  },
+  {
+   "fn": "poolWhy",
+   "name": "enotfound is not",
+   "input": {
+    "e": "enotfound"
+   },
+   "expect": "enotfound"
+  },
+  {
+   "fn": "poolWhy",
+   "name": "ECONNRESET",
+   "input": {
+    "e": "read ECONNRESET"
+   },
+   "expect": "It closed the connection."
+  },
+  {
+   "fn": "poolWhy",
+   "name": "socket hang up",
+   "input": {
+    "e": "Socket Hang Up"
+   },
+   "expect": "It closed the connection."
+  },
+  {
+   "fn": "poolWhy",
+   "name": "anything else as it is",
+   "input": {
+    "e": "The relay said: bad key"
+   },
+   "expect": "The relay said: bad key"
+  },
+  {
+   "fn": "overCap",
+   "name": "no info",
+   "input": {
+    "n": {}
+   },
+   "expect": false
+  },
+  {
+   "fn": "overCap",
+   "name": "no cap",
+   "input": {
+    "n": {
+     "info": {
+      "mobileCapMb": 0,
+      "mobileBytesToday": 5000000000
+     }
+    }
+   },
+   "expect": false
+  },
+  {
+   "fn": "overCap",
+   "name": "under",
+   "input": {
+    "n": {
+     "info": {
+      "mobileCapMb": 100,
+      "mobileBytesToday": 104857599
+     }
+    }
+   },
+   "expect": false
+  },
+  {
+   "fn": "overCap",
+   "name": "at the cap",
+   "input": {
+    "n": {
+     "info": {
+      "mobileCapMb": 100,
+      "mobileBytesToday": 104857600
+     }
+    }
+   },
+   "expect": true
+  },
+  {
+   "fn": "overCap",
+   "name": "over",
+   "input": {
+    "n": {
+     "info": {
+      "mobileCapMb": 1,
+      "mobileBytesToday": 2000000
+     }
+    }
+   },
+   "expect": true
+  },
+  {
+   "fn": "overCap",
+   "name": "numbers as text",
+   "input": {
+    "n": {
+     "info": {
+      "mobileCapMb": "1",
+      "mobileBytesToday": "1048576"
+     }
+    }
+   },
+   "expect": true
+  },
+  {
+   "fn": "overCap",
+   "name": "nothing used",
+   "input": {
+    "n": {
+     "info": {
+      "mobileCapMb": 1
+     }
+    }
+   },
+   "expect": false
+  },
+  {
+   "fn": "overCap",
+   "name": "a cap that is not a number",
+   "input": {
+    "n": {
+     "info": {
+      "mobileCapMb": "lots",
+      "mobileBytesToday": 1000000000000
+     }
+    }
+   },
+   "expect": false
+  },
+  {
+   "fn": "logWords",
+   "name": "network added",
+   "input": {
+    "e": {
+     "what": "network-added",
+     "network": "office"
+    }
+   },
+   "expect": "Network Office added"
+  },
+  {
+   "fn": "logWords",
+   "name": "network added, not in the list",
+   "input": {
+    "e": {
+     "what": "network-added",
+     "network": "gone"
+    }
+   },
+   "expect": "Network gone added"
+  },
+  {
+   "fn": "logWords",
+   "name": "network added, none named",
+   "input": {
+    "e": {
+     "what": "network-added"
+    }
+   },
+   "expect": "Network No network added"
+  },
+  {
+   "fn": "logWords",
+   "name": "network renamed",
+   "input": {
+    "e": {
+     "what": "network-renamed",
+     "network": "home"
+    }
+   },
+   "expect": "Network Home Wi-Fi renamed"
+  },
+  {
+   "fn": "logWords",
+   "name": "network renamed, it has no name",
+   "input": {
+    "e": {
+     "what": "network-renamed",
+     "network": "bare"
+    }
+   },
+   "expect": "Network undefined renamed"
+  },
+  {
+   "fn": "logWords",
+   "name": "network removed: its id",
+   "input": {
+    "e": {
+     "what": "network-removed",
+     "network": "old"
+    }
+   },
+   "expect": "Network old removed"
+  },
+  {
+   "fn": "logWords",
+   "name": "network removed, no id",
+   "input": {
+    "e": {
+     "what": "network-removed"
+    }
+   },
+   "expect": "Network undefined removed"
+  },
+  {
+   "fn": "logWords",
+   "name": "node added to a network",
+   "input": {
+    "e": {
+     "what": "node-added",
+     "node": "n1",
+     "network": "home"
+    }
+   },
+   "expect": "Node Living room PC added to Home Wi-Fi"
+  },
+  {
+   "fn": "logWords",
+   "name": "node added",
+   "input": {
+    "e": {
+     "what": "node-added",
+     "node": "n9"
+    }
+   },
+   "expect": "Node n9 added"
+  },
+  {
+   "fn": "logWords",
+   "name": "node up",
+   "input": {
+    "e": {
+     "what": "node-up",
+     "node": "n1"
+    }
+   },
+   "expect": "Living room PC connected"
+  },
+  {
+   "fn": "logWords",
+   "name": "node up, no node",
+   "input": {
+    "e": {
+     "what": "node-up"
+    }
+   },
+   "expect": " connected"
+  },
+  {
+   "fn": "logWords",
+   "name": "node down",
+   "input": {
+    "e": {
+     "what": "node-down",
+     "node": "n2"
+    }
+   },
+   "expect": "Phone disconnected"
+  },
+  {
+   "fn": "logWords",
+   "name": "node down, it has no name",
+   "input": {
+    "e": {
+     "what": "node-down",
+     "node": "n3"
+    }
+   },
+   "expect": "undefined disconnected"
+  },
+  {
+   "fn": "logWords",
+   "name": "node moved",
+   "input": {
+    "e": {
+     "what": "node-moved",
+     "node": "n1",
+     "from": "home",
+     "to": "office"
+    }
+   },
+   "expect": "Living room PC moved from Home Wi-Fi to Office"
+  },
+  {
+   "fn": "logWords",
+   "name": "node moved to none",
+   "input": {
+    "e": {
+     "what": "node-moved",
+     "node": "n1",
+     "from": "home"
+    }
+   },
+   "expect": "Living room PC moved from Home Wi-Fi to no network"
+  },
+  {
+   "fn": "logWords",
+   "name": "node moved from none",
+   "input": {
+    "e": {
+     "what": "node-moved",
+     "node": "n2",
+     "to": "home"
+    }
+   },
+   "expect": "Phone moved to Home Wi-Fi"
+  },
+  {
+   "fn": "logWords",
+   "name": "node enabled",
+   "input": {
+    "e": {
+     "what": "node-enabled",
+     "node": "n1"
+    }
+   },
+   "expect": "Living room PC switched on"
+  },
+  {
+   "fn": "logWords",
+   "name": "node disabled",
+   "input": {
+    "e": {
+     "what": "node-disabled",
+     "node": "n1"
+    }
+   },
+   "expect": "Living room PC switched off"
+  },
+  {
+   "fn": "logWords",
+   "name": "node key reissued",
+   "input": {
+    "e": {
+     "what": "node-key-reissued",
+     "node": "n2"
+    }
+   },
+   "expect": "Phone given a new key"
+  },
+  {
+   "fn": "logWords",
+   "name": "node removed",
+   "input": {
+    "e": {
+     "what": "node-removed",
+     "node": "n7"
+    }
+   },
+   "expect": "Node n7 removed"
+  },
+  {
+   "fn": "logWords",
+   "name": "key added, by, through",
+   "input": {
+    "e": {
+     "what": "key-added",
+     "key": "k1",
+     "by": "chat",
+     "networks": [
+      "home",
+      "server",
+      "gone",
+      ""
+     ]
+    }
+   },
+   "expect": "Access Read the posts granted by chat through Home Wi-Fi, The server, gone, No network"
+  },
+  {
+   "fn": "logWords",
+   "name": "key added",
+   "input": {
+    "e": {
+     "what": "key-added",
+     "key": "k2",
+     "networks": []
+    }
+   },
+   "expect": "Access scraper granted"
+  },
+  {
+   "fn": "logWords",
+   "name": "key changed",
+   "input": {
+    "e": {
+     "what": "key-changed",
+     "key": "k1"
+    }
+   },
+   "expect": "Access Read the posts changed"
+  },
+  {
+   "fn": "logWords",
+   "name": "key reissued",
+   "input": {
+    "e": {
+     "what": "key-reissued",
+     "key": "k2"
+    }
+   },
+   "expect": "Access scraper given a new secret"
+  },
+  {
+   "fn": "logWords",
+   "name": "key revoked, gone",
+   "input": {
+    "e": {
+     "what": "key-revoked",
+     "key": "k8"
+    }
+   },
+   "expect": "Access k8 revoked"
+  },
+  {
+   "fn": "logWords",
+   "name": "browser revoked",
+   "input": {
+    "e": {
+     "what": "browser-revoked"
+    }
+   },
+   "expect": "Access to the PC browser taken back"
+  },
+  {
+   "fn": "logWords",
+   "name": "request in a project",
+   "input": {
+    "e": {
+     "what": "request",
+     "project": "atlas",
+     "kind": "software"
+    }
+   },
+   "expect": "A chat in atlas asked for software access"
+  },
+  {
+   "fn": "logWords",
+   "name": "request",
+   "input": {
+    "e": {
+     "what": "request"
+    }
+   },
+   "expect": "A chat asked for chat access"
+  },
+  {
+   "fn": "logWords",
+   "name": "request approved",
+   "input": {
+    "e": {
+     "what": "request-approved",
+     "key": "k1"
+    }
+   },
+   "expect": "Request approved: Read the posts"
+  },
+  {
+   "fn": "logWords",
+   "name": "request approved, no key",
+   "input": {
+    "e": {
+     "what": "request-approved"
+    }
+   },
+   "expect": "Request approved"
+  },
+  {
+   "fn": "logWords",
+   "name": "request refused",
+   "input": {
+    "e": {
+     "what": "request-refused",
+     "key": "k1"
+    }
+   },
+   "expect": "Request refused"
+  },
+  {
+   "fn": "logWords",
+   "name": "settings changed",
+   "input": {
+    "e": {
+     "what": "settings-changed"
+    }
+   },
+   "expect": "Settings changed"
+  },
+  {
+   "fn": "logWords",
+   "name": "refused login",
+   "input": {
+    "e": {
+     "what": "refused-login",
+     "user": "bob",
+     "from": "203.0.113.9"
+    }
+   },
+   "expect": "Refused a proxy login as bob from 203.0.113.9"
+  },
+  {
+   "fn": "logWords",
+   "name": "refused login, nothing known",
+   "input": {
+    "e": {
+     "what": "refused-login"
+    }
+   },
+   "expect": "Refused a proxy login"
+  },
+  {
+   "fn": "logWords",
+   "name": "a newer kind, its details",
+   "input": {
+    "e": {
+     "at": {
+      "$local": "2026-12-23 09:00"
+     },
+     "what": "pool-bridge-up",
+     "port": 1099,
+     "host": "relay",
+     "ok": true,
+     "gone": null,
+     "list": [
+      1,
+      2
+     ],
+     "o": {
+      "a": 1
+     }
+    }
+   },
+   "expect": "Pool bridge up (port 1099, host relay, ok true, gone null, list 1,2, o [object Object])"
+  },
+  {
+   "fn": "logWords",
+   "name": "a newer kind alone",
+   "input": {
+    "e": {
+     "what": "quota-reset",
+     "at": {
+      "$local": "2026-12-23 09:00"
+     }
+    }
+   },
+   "expect": "Quota reset"
+  },
+  {
+   "fn": "logWords",
+   "name": "no kind at all",
+   "input": {
+    "e": {
+     "node": "n1"
+    }
+   },
+   "expect": " (node n1)"
+  },
+  {
+   "fn": "answeredWhere",
+   "name": "in the chat, with when",
+   "input": {
+    "r": {
+     "status": "approved",
+     "decidedBy": "chat",
+     "decidedAt": {
+      "$local": "2026-12-23 09:41"
+     }
+    }
+   },
+   "expect": ". Approved in the chat, 09:41"
+  },
+  {
+   "fn": "answeredWhere",
+   "name": "here, another day",
+   "input": {
+    "r": {
+     "status": "refused",
+     "decidedBy": "settings",
+     "decidedAt": {
+      "$iso": "2026-12-20 17:00"
+     }
+    }
+   },
+   "expect": ". Refused here, 20 Dec, 17:00"
+  },
+  {
+   "fn": "answeredWhere",
+   "name": "in Things waiting on you, no when",
+   "input": {
+    "r": {
+     "status": "approved",
+     "decidedBy": "approvals"
+    }
+   },
+   "expect": ". Approved in Things waiting on you"
+  },
+  {
+   "fn": "answeredWhere",
+   "name": "an older server: when only",
+   "input": {
+    "r": {
+     "status": "approved",
+     "decidedAt": {
+      "$local": "2025-06-01 08:00"
+     }
+    }
+   },
+   "expect": ". Approved, 1 Jun 2025, 08:00"
+  },
+  {
+   "fn": "answeredWhere",
+   "name": "nothing known",
+   "input": {
+    "r": {
+     "status": "approved"
+    }
+   },
+   "expect": ""
+  },
+  {
+   "fn": "answeredWhere",
+   "name": "an unknown place, nothing else",
+   "input": {
+    "r": {
+     "status": "refused",
+     "decidedBy": "phone"
+    }
+   },
+   "expect": ""
+  },
+  {
+   "fn": "answeredWhere",
+   "name": "any other status reads Refused",
+   "input": {
+    "r": {
+     "status": "expired",
+     "decidedBy": "chat"
+    }
+   },
+   "expect": ". Refused in the chat"
+  },
+  {
+   "fn": "chatName",
+   "name": "by its title",
+   "input": {
+    "x": {
+     "chatTitle": "Read the posts",
+     "chatId": "abcdef1234"
+    }
+   },
+   "expect": "the chat “Read the posts”"
+  },
+  {
+   "fn": "chatName",
+   "name": "by its title, bare",
+   "input": {
+    "x": {
+     "chatTitle": "Read the posts"
+    },
+    "bare": true
+   },
+   "expect": "“Read the posts”"
+  },
+  {
+   "fn": "chatName",
+   "name": "a title with marks",
+   "input": {
+    "x": {
+     "chatTitle": "Fix <b> & \"quotes\" 'n' stuff"
+    }
+   },
+   "expect": "the chat “Fix &lt;b&gt; &amp; &quot;quotes&quot; &#39;n&#39; stuff”"
+  },
+  {
+   "fn": "chatName",
+   "name": "by its id",
+   "input": {
+    "x": {
+     "chatId": "abcdef1234567890"
+    }
+   },
+   "expect": "chat abcdef12"
+  },
+  {
+   "fn": "chatName",
+   "name": "by its id, bare",
+   "input": {
+    "x": {
+     "chatId": "abc"
+    },
+    "bare": true
+   },
+   "expect": "chat abc"
+  },
+  {
+   "fn": "chatName",
+   "name": "neither",
+   "input": {
+    "x": {}
+   },
+   "expect": "chat "
+  },
+  {
+   "fn": "plainOf",
+   "name": "tags go",
+   "input": {
+    "html": "Chat: <b>“Read”</b> in <span class=\"x\">atlas</span>"
+   },
+   "expect": "Chat: “Read” in atlas"
+  },
+  {
+   "fn": "plainOf",
+   "name": "the five marks come back",
+   "input": {
+    "html": "&amp; &lt; &gt; &quot; &#39;"
+   },
+   "expect": "& < > \" '"
+  },
+  {
+   "fn": "plainOf",
+   "name": "twice escaped reads once",
+   "input": {
+    "html": "&amp;lt;b&amp;gt;"
+   },
+   "expect": "<b>"
+  },
+  {
+   "fn": "plainOf",
+   "name": "a < with no > stays",
+   "input": {
+    "html": "a < b and c<d"
+   },
+   "expect": "a < b and c<d"
+  },
+  {
+   "fn": "plainOf",
+   "name": "a tag over lines",
+   "input": {
+    "html": "x<a\nhref=\"y\">z</a>"
+   },
+   "expect": "xz"
+  },
+  {
+   "fn": "plainOf",
+   "name": "empty",
+   "input": {
+    "html": ""
+   },
+   "expect": ""
+  },
+  {
+   "fn": "whoOf",
+   "name": "a chat in a project",
+   "input": {
+    "k": {
+     "kind": "chat",
+     "chatTitle": "Read the posts",
+     "project": "atlas"
+    }
+   },
+   "expect": "“Read the posts” in atlas"
+  },
+  {
+   "fn": "whoOf",
+   "name": "a chat by its id",
+   "input": {
+    "k": {
+     "kind": "chat",
+     "chatId": "1234567890"
+    }
+   },
+   "expect": "chat 12345678"
+  },
+  {
+   "fn": "whoOf",
+   "name": "a project",
+   "input": {
+    "k": {
+     "kind": "project",
+     "project": "atlas"
+    }
+   },
+   "expect": "every chat of atlas"
+  },
+  {
+   "fn": "whoOf",
+   "name": "a project, none named",
+   "input": {
+    "k": {
+     "kind": "project"
+    }
+   },
+   "expect": "every chat of "
+  },
+  {
+   "fn": "whoOf",
+   "name": "the browser",
+   "input": {
+    "k": {
+     "kind": "browser"
+    }
+   },
+   "expect": "the PC browser"
+  },
+  {
+   "fn": "whoOf",
+   "name": "software, port block",
+   "input": {
+    "k": {
+     "kind": "software",
+     "portBlock": {
+      "from": 20000
+     }
+    }
+   },
+   "expect": "a port block"
+  },
+  {
+   "fn": "whoOf",
+   "name": "software, own login",
+   "input": {
+    "k": {
+     "kind": "software"
+    }
+   },
+   "expect": "its own login"
+  },
+  {
+   "fn": "whoLine",
+   "name": "a chat in a project",
+   "input": {
+    "k": {
+     "kind": "chat",
+     "chatTitle": "Read <the> posts",
+     "project": "a&b"
+    }
+   },
+   "expect": "Chat: “Read &lt;the&gt; posts” in a&amp;b"
+  },
+  {
+   "fn": "whoLine",
+   "name": "a project",
+   "input": {
+    "k": {
+     "kind": "project",
+     "project": "atlas"
+    }
+   },
+   "expect": "Project: every chat of atlas"
+  },
+  {
+   "fn": "whoLine",
+   "name": "the browser",
+   "input": {
+    "k": {
+     "kind": "browser"
+    }
+   },
+   "expect": "The PC browser"
+  },
+  {
+   "fn": "whoLine",
+   "name": "software, port block",
+   "input": {
+    "k": {
+     "kind": "software",
+     "portBlock": {
+      "from": 20000
+     }
+    }
+   },
+   "expect": "Software, port block"
+  },
+  {
+   "fn": "whoLine",
+   "name": "software, own login",
+   "input": {
+    "k": {
+     "kind": "software"
+    }
+   },
+   "expect": "Software, own login"
+  },
+  {
+   "fn": "whoLine",
+   "name": "a kind it does not know",
+   "input": {
+    "k": {
+     "kind": "robot"
+    }
+   },
+   "expect": "robot: its own login"
+  },
+  {
+   "fn": "whoLine",
+   "name": "no kind",
+   "input": {
+    "k": {}
+   },
+   "expect": ": its own login"
+  },
+  {
+   "fn": "netName",
+   "name": "none",
+   "input": {
+    "id": ""
+   },
+   "expect": "No network"
+  },
+  {
+   "fn": "netName",
+   "name": "by name",
+   "input": {
+    "id": "home"
+   },
+   "expect": "Home Wi-Fi"
+  },
+  {
+   "fn": "netName",
+   "name": "not there: its id",
+   "input": {
+    "id": "gone"
+   },
+   "expect": "gone"
+  },
+  {
+   "fn": "netName",
+   "name": "there with no name",
+   "input": {
+    "id": "bare"
+   },
+   "expect": null
+  },
+  {
+   "fn": "named",
+   "name": "a node by name",
+   "input": {
+    "list": "nodes",
+    "id": "n2"
+   },
+   "expect": "Phone"
+  },
+  {
+   "fn": "named",
+   "name": "a key by name",
+   "input": {
+    "list": "keys",
+    "id": "k1"
+   },
+   "expect": "Read the posts"
+  },
+  {
+   "fn": "named",
+   "name": "gone: its id",
+   "input": {
+    "list": "keys",
+    "id": "k9"
+   },
+   "expect": "k9"
+  },
+  {
+   "fn": "named",
+   "name": "there with no name",
+   "input": {
+    "list": "nodes",
+    "id": "n3"
+   },
+   "expect": null
+  }
+ ]
+}

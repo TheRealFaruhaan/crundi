@@ -175,8 +175,7 @@ impl Scale {
         let Some(start) = tz.timestamp_millis_opt(self.t0).earliest() else { return out };
         let mut date = start.date_naive();
         loop {
-            let Some(mid) = tz.from_local_datetime(&date.and_time(NaiveTime::MIN)).earliest() else { break };
-            let t = mid.timestamp_millis();
+            let Some(t) = midnight(tz, date) else { break };
             if t > self.t1 {
                 break;
             }
@@ -191,6 +190,12 @@ impl Scale {
         }
         out
     }
+}
+
+/// A local day's first moment, as the web's setHours(0, 0, 0, 0) gives it: midnight, or where clocks go forward at
+/// midnight (Chile, Cuba, Egypt, Lebanon, the Azores) the first minute after the gap, so that day keeps its label.
+fn midnight<Tz: TimeZone>(tz: &Tz, date: chrono::NaiveDate) -> Option<i64> {
+    (0..24 * 60).find_map(|m| tz.from_local_datetime(&(date.and_time(NaiveTime::MIN) + chrono::Duration::minutes(m))).earliest()).map(|d| d.timestamp_millis())
 }
 
 const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -391,7 +396,7 @@ pub struct ReadRow {
     pub over: Option<f64>,
 }
 
-/// The read-out at a sample: its time, then a row per window on that it has.
+/// The read-out at a sample: its time, then a row per window drawn (one with a line) that the sample has.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ReadOut {
     pub title: String,
@@ -404,7 +409,9 @@ fn js_num(v: f64) -> String {
 }
 
 /// The read-out. Its time: "17 Dec, 14:05" over a day's range; a day or less, today's samples by the clock alone.
-pub fn read_out<Tz: TimeZone>(r: &Rec, on: &[Metric], span: i64, tz: &Tz, now: i64) -> ReadOut {
+/// The windows are the drawn layers' (`chart`), never every window switched on: one with too few samples for a
+/// line has no row, as on the web.
+pub fn read_out<Tz: TimeZone>(r: &Rec, drawn: &[Layers], span: i64, tz: &Tz, now: i64) -> ReadOut {
     let title = match (tz.timestamp_millis_opt(r.at).earliest(), tz.timestamp_millis_opt(now).earliest()) {
         (Some(d), Some(n)) => {
             let clock = format!("{:02}:{:02}", d.hour(), d.minute());
@@ -412,9 +419,10 @@ pub fn read_out<Tz: TimeZone>(r: &Rec, on: &[Metric], span: i64, tz: &Tz, now: i
         }
         _ => String::new(),
     };
-    let rows = on
+    let rows = drawn
         .iter()
-        .filter_map(|m| {
+        .filter_map(|l| {
+            let m = &l.metric;
             let (a, o) = r.pair(*m)?;
             let d = a - o;
             let verdict = if d > 0.0 {
@@ -540,16 +548,87 @@ mod tests {
         let recs = [rec(T - MS_DAY, 10.0, 22.5), rec(T + 14 * MS_HOUR + 5 * 60_000, 70.0, 51.0)];
         let s = Scale::new(PLOT, Range::Week, &recs, T);
         let r = nearest(&recs, &s, s.x(T as f64 + 20.0 * MS_HOUR as f64)).unwrap();
-        let o = read_out(r, &[Metric::Week, Metric::Five], s.span, &utc, T);
+        let drawn = chart(&recs, true, true, &s).unwrap();
+        let o = read_out(r, &drawn, s.span, &utc, T);
         assert_eq!(o.title, "15 Dec, 14:05");
         assert_eq!(o.rows, [ReadRow { metric: Metric::Week, figures: "70%, target 51%".into(), verdict: "19% over pace".into(), over: Some(19.0) }]);
-        let o = read_out(&recs[0], &[Metric::Week], s.span, &utc, T);
+        let o = read_out(&recs[0], &drawn, s.span, &utc, T);
         assert_eq!(o.rows[0].verdict, "12.5% under pace");
         // A day or less: today's by the clock alone.
         assert_eq!(read_out(&recs[1], &[], MS_DAY, &utc, T).title, "14:05");
         assert_eq!(read_out(&recs[0], &[], MS_DAY, &utc, T).title, "14 Dec, 00:00");
         let back = Rec::from_json(&serde_json::json!({ "at": T, "week": 3, "weekOpt": 4, "five": null, "weekReset": "2026-12-15T00:00:00.000Z" })).unwrap();
         assert_eq!((back.week, back.five, back.week_reset), (Some(3.0), None, Some(T)));
+    }
+
+    #[test]
+    fn the_read_out_lists_only_the_windows_with_a_line() {
+        // Both windows are on and this sample has the five hours too, but one sample of it draws no line: the web's
+        // tip lists the drawn layers' windows (src/webapp-html.js, activePals), so the five hours has no row.
+        let utc = FixedOffset::east_opt(0).unwrap();
+        let mut recs = vec![rec(T - MS_DAY, 10.0, 22.5), rec(T + 14 * MS_HOUR, 70.0, 51.0)];
+        recs[1].five = Some(40.0);
+        recs[1].five_opt = Some(30.0);
+        let s = Scale::new(PLOT, Range::Week, &recs, T);
+        let drawn = chart(&recs, true, true, &s).unwrap();
+        assert_eq!(drawn.iter().map(|l| l.metric).collect::<Vec<_>>(), [Metric::Week]);
+        let o = read_out(&recs[1], &drawn, s.span, &utc, T);
+        assert_eq!(o.rows.iter().map(|r| r.metric).collect::<Vec<_>>(), [Metric::Week]);
+        // With a second sample the five hours has its line, and its row.
+        recs.insert(1, Rec { at: T + 13 * MS_HOUR, five: Some(30.0), five_opt: Some(25.0), ..rec(T + 13 * MS_HOUR, 60.0, 50.0) });
+        let drawn = chart(&recs, true, true, &s).unwrap();
+        let o = read_out(&recs[2], &drawn, s.span, &utc, T);
+        assert_eq!(o.rows.iter().map(|r| r.metric).collect::<Vec<_>>(), [Metric::Week, Metric::Five]);
+        assert_eq!(o.rows[1].verdict, "10% over pace");
+    }
+
+    /// A zone whose clocks go forward from `before` to `after` at `at` (ms, UTC), as Chile's do at midnight.
+    #[derive(Clone, Copy)]
+    struct Jump {
+        at: i64,
+        before: FixedOffset,
+        after: FixedOffset,
+    }
+
+    impl TimeZone for Jump {
+        type Offset = FixedOffset;
+        fn from_offset(o: &FixedOffset) -> Self {
+            Jump { at: 0, before: *o, after: *o }
+        }
+        fn offset_from_local_date(&self, d: &chrono::NaiveDate) -> chrono::MappedLocalTime<FixedOffset> {
+            self.offset_from_local_datetime(&d.and_time(NaiveTime::MIN))
+        }
+        fn offset_from_local_datetime(&self, l: &chrono::NaiveDateTime) -> chrono::MappedLocalTime<FixedOffset> {
+            let fits: Vec<FixedOffset> =
+                [self.before, self.after].into_iter().filter(|o| self.offset_from_utc_datetime(&(*l - chrono::Duration::seconds(o.local_minus_utc() as i64))) == *o).collect();
+            match fits.as_slice() {
+                [] => chrono::MappedLocalTime::None,
+                [o] => chrono::MappedLocalTime::Single(*o),
+                [a, b, ..] if a == b => chrono::MappedLocalTime::Single(*a),
+                [a, b, ..] => chrono::MappedLocalTime::Ambiguous(*a, *b),
+            }
+        }
+        fn offset_from_utc_date(&self, d: &chrono::NaiveDate) -> FixedOffset {
+            self.offset_from_utc_datetime(&d.and_time(NaiveTime::MIN))
+        }
+        fn offset_from_utc_datetime(&self, u: &chrono::NaiveDateTime) -> FixedOffset {
+            if u.and_utc().timestamp_millis() < self.at { self.before } else { self.after }
+        }
+    }
+
+    #[test]
+    fn a_day_whose_midnight_is_skipped_keeps_its_label() {
+        // Santiago, 6 Sep 2026: at 00:00 (UTC-4) the clocks go to 01:00 (UTC-3), so that day starts at 01:00 local,
+        // 04:00 UTC. The web's setHours(0, 0, 0, 0) gives that moment; the labels go on to the days after it.
+        let at = 1_788_667_200_000; // 2026-09-06T04:00:00Z
+        let chile = Jump { at, before: FixedOffset::west_opt(4 * 3600).unwrap(), after: FixedOffset::west_opt(3 * 3600).unwrap() };
+        assert!(chile.from_local_datetime(&chrono::NaiveDate::from_ymd_opt(2026, 9, 6).unwrap().and_time(NaiveTime::MIN)).earliest().is_none());
+        let w = Scale { plot: PLOT, t0: at - 3 * MS_DAY - 2 * MS_HOUR, t1: at + 4 * MS_DAY - 2 * MS_HOUR, span: 7 * MS_DAY };
+        let ticks = w.ticks(&chile);
+        let words: Vec<&str> = ticks.iter().map(|t| t.1.as_str()).collect();
+        assert_eq!(words, ["3 Sep", "4 Sep", "5 Sep", "6 Sep", "7 Sep", "8 Sep", "9 Sep"]);
+        assert!((ticks[3].0 - w.x(at as f64)).abs() < 1e-9, "6 Sep stands at 01:00 local");
+        assert!((ticks[4].0 - w.x((at + 23 * MS_HOUR) as f64)).abs() < 1e-9, "7 Sep at its midnight, UTC-3");
     }
 
     #[test]
