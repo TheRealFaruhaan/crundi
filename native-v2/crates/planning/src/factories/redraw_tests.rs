@@ -20,7 +20,7 @@ impl Told {
     fn take(&self, cx: &mut TestAppContext) -> Vec<&'static str> { cx.run_until_parked(); std::mem::take(&mut *self.0.borrow_mut()).into_keys().collect() }
 }
 
-fn factory() -> Value {
+pub(super) fn factory() -> Value {
     json!({ "id": "f1", "name": "Pair", "version": 3, "roster": [{ "id": "manager", "name": "Manager" }, { "id": "e1", "name": "Ada" }],
         "nodes": [
             { "id": "s", "type": "start", "position": { "x": 0, "y": 0 } },

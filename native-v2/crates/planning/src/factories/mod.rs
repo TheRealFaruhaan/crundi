@@ -33,6 +33,8 @@ mod engine;
 mod journal;
 #[cfg(test)]
 mod redraw_tests;
+#[cfg(test)]
+mod save_tests;
 
 use crundi_core::live::Event;
 use crundi_shell::Stores;
@@ -267,13 +269,24 @@ pub fn on_signed_in(_: &Stores, cx: &mut App) {
     with(cx, |s| { s.caps = None; s.cur_tab = t; });
     if tab_visible(cx) { show_tab_view(cx); }
     if panel_visible(cx) { panel_load(cx); }
+    // A factory whose last changes could not be saved before is in the editor again.
+    edit::on_signed_in(cx);
 }
+
+/// Something in the factory editor is not with the server yet: unfinished
+/// work. Whoever quits or signs out asks this first, then `save_unsaved`.
+pub fn unsaved(cx: &mut App) -> bool { edit::unsaved(cx) }
+
+/// Save it; `then(true)` once all of it is with the server, `then(false)`
+/// when it could not be (the caller asks before going on). To be called
+/// before the sign-in is let go. It asks nothing and has no limit of time.
+pub fn save_unsaved(cx: &mut App, then: impl FnOnce(bool, &mut App) + 'static) { edit::save(cx, then) }
 
 pub fn on_signed_out(_: &Stores, cx: &mut App) {
     with(cx, |s| { let view = s.tab.view.clone(); let t = s.cur_tab.clone(); *s = fresh(); s.tab.view = if view.is_empty() { "library".into() } else { view }; s.cur_tab = t; });
     store::handles(cx).lists.update(cx, |l, _| *l = Default::default());
     view::reset(cx);
-    edit::reset_quiet(cx);
+    edit::on_signed_out(cx);
     dlg::close_all(cx);
     publish(cx);
 }
@@ -367,25 +380,33 @@ fn set_view(v: &str, cx: &mut App) {
     show_tab_view(cx);
 }
 
-/// Open the editor or a run's graph in the tab (openSub()).
-pub(crate) fn open_sub(kind: &str, id: &str, cx: &mut App) {
-    with(cx, |s| { s.tab.sub = kind.to_string(); s.tab.sub_id = id.to_string(); });
-    if kind == "viewer" { view::open(id, false, cx); } else { edit::open(id, cx); }
+/// Open the editor or a run's graph in the tab (openSub()), once the factory
+/// that is in the editor is saved or let go.
+pub(crate) fn open_sub(kind: &'static str, id: &str, cx: &mut App) {
+    let id = id.to_string();
+    edit::leave(cx, move |cx| {
+        with(cx, |s| { s.tab.sub = kind.to_string(); s.tab.sub_id = id.clone(); });
+        if kind == "viewer" { edit::reset_quiet(cx); view::open(&id, false, cx); } else { edit::open(&id, cx); }
+        publish(cx);
+    });
 }
 
-/// closeSub() and show(current).
+/// The tab shows the editor, on a factory it has already.
+fn show_editor(id: &str, cx: &mut App) { with(cx, |s| { s.tab.sub = "editor".into(); s.tab.sub_id = id.to_string(); }); }
+
+/// closeSub() and show(current). (The editor is left through `edit::leave`.)
 pub(crate) fn close_sub(cx: &mut App) {
     let was = with(cx, |s| { let w = s.tab.sub.clone(); s.tab.sub.clear(); s.tab.sub_id.clear(); w });
     if was == "viewer" { view::close(cx); }
-    if was == "editor" { edit::reset(cx); }
+    if was == "editor" { edit::reset_quiet(cx); }
     show_tab_view(cx);
 }
 
 /// ctx.openTab(runId): the Factories tab, on that run's graph.
 pub(crate) fn open_run_in_tab(id: &str, cx: &mut App) {
-    with(cx, |s| s.tab.view = "runs".into());
     crate::util::show_tab(cx, "factories");
-    open_sub("viewer", id, cx);
+    let id = id.to_string();
+    edit::leave(cx, move |cx| { with(cx, |s| s.tab.view = "runs".into()); open_sub("viewer", &id, cx); });
 }
 
 fn load_library(cx: &mut App) {

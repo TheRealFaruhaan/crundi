@@ -20,6 +20,7 @@ use super::model::{self, arr, b, n, s, Rect};
 use super::parts::{self, btn, field, note, sub, Check, CrSec, Edge, Issue, Node, Opt, Out, Person};
 use super::store::{self, EditStore, Leaf, Part, Shared};
 use super::{act as fact, edit_field};
+use crundi_core::api::{Api, ApiError};
 use crundi_theme::{IconName, T};
 use crundi_widgets as w;
 use gpui::{prelude::FluentBuilder as _, *};
@@ -86,6 +87,21 @@ pub(crate) struct E {
     drag: Option<(String, f64, f64, Value, bool)>,
     conn: Option<String>,
     save_gen: u64,
+    /// A save is out: no second one leaves beside it. Whoever asks meanwhile
+    /// waits here and is told once the last one is answered.
+    saving: bool,
+    waits: Vec<Then>,
+    /// The request whose answer counts (a Reload makes the one out old news).
+    flight: u64,
+    /// Why the last save did not go through.
+    why: String,
+    /// Where the person goes once the edits are saved, or thrown away.
+    to: Option<Box<dyn FnOnce(&mut App)>>,
+    leaving: bool,
+    /// Who opened it, and their sign-in (a sign-out takes the shell's away first).
+    me: Option<(String, Api)>,
+    /// Not on show: kept from a sign-in that ended.
+    kept: bool,
     /// The narrow editor's first draw closed its sheet (the web starts a phone with no tab).
     phone_seen: bool,
     state: String,
@@ -116,18 +132,26 @@ pub(crate) struct E {
     insp: Option<Shared<Insp>>,
 }
 
+/// Told when a save is over: whether everything is saved.
+type Then = Box<dyn FnOnce(bool, &mut App)>;
+
+impl E {
+    /// Changed elsewhere: nothing is sent until it is reloaded.
+    fn conflict(&self) -> bool { self.save == "conflict" }
+    /// Something typed here is not with the server yet.
+    fn unsaved(&self) -> bool { self.open && self.state == "ok" && (self.dirty || self.saving) }
+    /// Changed here.
+    fn touched(&mut self) { self.dirty = true; if !self.conflict() { self.save = "dirty".into(); } }
+    /// What is not saved is let go.
+    fn let_go(&mut self) { self.save_gen += 1; self.flight += 1; self.saving = false; self.dirty = false; self.save = "saved".into(); self.why.clear(); }
+}
+
 pub(crate) fn blank() -> E { E { z: 1.0, ..Default::default() } }
 fn with<R>(cx: &mut App, f: impl FnOnce(&mut E) -> R) -> R { store::handles(cx).edit.update(cx, |x, _| f(&mut x.e)) }
 
 fn data() -> Value { serde_json::from_str(super::data::DATA).unwrap_or(Value::Null) }
 const EDIT_TOOLS: [&str; 4] = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
 
-/// Closing the editor: what is unsaved is saved first.
-pub fn reset(cx: &mut App) {
-    let (open, dirty) = with(cx, |e| (e.open, e.dirty));
-    if open && dirty { save_now(cx, |_, _| {}); }
-    reset_quiet(cx);
-}
 /// Nothing open.
 pub fn reset_quiet(cx: &mut App) { let e = with(cx, |e| E { z: 1.0, cw: e.cw, ch: e.ch, gn: e.gn + 1, ..Default::default() }); store::show_edit(e, cx); }
 pub fn zoom(cx: &mut App) -> f32 { with(cx, |e| e.z) }
@@ -135,7 +159,8 @@ pub fn zoom(cx: &mut App) -> f32 { with(cx, |e| e.z) }
 /// mountEditor(): load the factory, then the skills and the secrets.
 pub fn open(id: &str, cx: &mut App) {
     let (cw, ch, gn) = with(cx, |e| (e.cw, e.ch, e.gn + 1));
-    store::show_edit(E { open: true, id: id.to_string(), z: 1.0, cw, ch, tab: "edit".into(), save: "saved".into(), state: "loading".into(), gn, ..Default::default() }, cx);
+    let me = me(cx);
+    store::show_edit(E { open: true, id: id.to_string(), me, z: 1.0, cw, ch, tab: "edit".into(), save: "saved".into(), state: "loading".into(), gn, ..Default::default() }, cx);
     parts::pwith(cx, |p| parts::forget(p, "ed|"));
     push_ed(cx);
     parts::get(cx, format!("/api/factories/get?id={}", parts::enc(id)), move |j, cx| {
@@ -180,18 +205,18 @@ fn mutate(key: &str, cx: &mut App, f: impl FnOnce(&mut Value)) {
         let coalesce = !key.is_empty() && e.last_key == key && now - e.last_at < 1500.0;
         e.last_key = key.to_string(); e.last_at = now;
         if !coalesce { e.past.push(before); if e.past.len() > 100 { e.past.remove(0); } e.future.clear(); }
-        e.dirty = true; e.save = "dirty".into();
+        e.touched();
         true
     });
     if ok { schedule_save(cx); render_model(cx); }
 }
 
 fn undo(cx: &mut App) {
-    let ok = with(cx, |e| { if e.run.is_some() { return false; } let Some(p) = e.past.pop() else { return false }; let cur = std::mem::replace(&mut e.f, p); e.future.push(cur); e.last_key.clear(); e.dirty = true; e.save = "dirty".into(); true });
+    let ok = with(cx, |e| { if e.run.is_some() { return false; } let Some(p) = e.past.pop() else { return false }; let cur = std::mem::replace(&mut e.f, p); e.future.push(cur); e.last_key.clear(); e.touched(); true });
     if ok { schedule_save(cx); render_model(cx); }
 }
 fn redo(cx: &mut App) {
-    let ok = with(cx, |e| { if e.run.is_some() { return false; } let Some(p) = e.future.pop() else { return false }; let cur = std::mem::replace(&mut e.f, p); e.past.push(cur); e.last_key.clear(); e.dirty = true; e.save = "dirty".into(); true });
+    let ok = with(cx, |e| { if e.run.is_some() { return false; } let Some(p) = e.future.pop() else { return false }; let cur = std::mem::replace(&mut e.f, p); e.past.push(cur); e.last_key.clear(); e.touched(); true });
     if ok { schedule_save(cx); render_model(cx); }
 }
 
@@ -205,23 +230,175 @@ fn schedule_save(cx: &mut App) {
 /// What a save sends: the factory as it stands, whatever is in it.
 fn save_body(id: &str, f: Value, version: i64) -> Value { json!({ "action": "save", "id": id, "definition": f, "baseVersion": version }) }
 
-/// doSave(): true when saved (or nothing to save).
+/// doSave(): `then` hears whether everything is saved (nothing to save: it
+/// is). One save at a time: asked while one is out, what changed meanwhile
+/// goes after it, on the version its answer gave, and `then` runs after that.
 fn save_now(cx: &mut App, then: impl FnOnce(bool, &mut App) + 'static) {
-    let job = with(cx, |e| {
+    enum Now { Send, Wait, Is(bool) }
+    let mut then: Option<Then> = Some(Box::new(then));
+    let now = with(cx, |e| {
         e.save_gen += 1;
-        if !e.dirty || !e.open { return None; }
-        e.dirty = false; e.save = "saving".into();
-        Some((e.id.clone(), e.f.clone(), e.version, e.gn))
+        if !e.open { return Now::Is(true); }
+        if e.saving { e.waits.extend(then.take()); return Now::Wait; }
+        // Until it is reloaded: what is here is made of a version that is gone.
+        if e.conflict() { return Now::Is(false); }
+        if !e.dirty { return Now::Is(true); }
+        e.waits.extend(then.take());
+        Now::Send
     });
-    let Some((id, f, version, gn)) = job else { then(true, cx); return };
+    match now {
+        Now::Send => { let gn = with(cx, |e| e.gn); send(gn, cx); }
+        Now::Wait => {}
+        Now::Is(saved) => if let Some(then) = then { then(saved, cx) },
+    }
+}
+
+/// The factory as it stands goes to the server: the one open, or one kept
+/// from a sign-in that ended.
+fn send(gn: u64, cx: &mut App) {
+    let api = crundi_shell::api(cx);
+    let Some((api, body, flight)) = at(cx, gn, |e| {
+        e.saving = true; e.dirty = false; e.save = "saving".into(); e.flight += 1;
+        let own = e.me.as_ref().map(|m| m.1.clone());
+        (if e.kept { own } else { api.or(own) }, save_body(&e.id, e.f.clone(), e.version), e.flight)
+    }) else { return };
     push_ed(cx);
-    parts::post(cx, "/api/factories", save_body(&id, f, version), move |r, cx| {
-        let saved = if with(cx, |e| e.gn != gn) { false } else if b(&r, "ok") {
-            with(cx, |e| { e.version = n(&r["factory"], "version") as i64; if r.get("validation").is_some() { e.validation = r["validation"].clone(); } e.save = if e.dirty { "dirty".into() } else { "saved".into() }; });
-            true
-        } else if b(&r, "conflict") { with(cx, |e| e.save = "conflict".into()); false } else { with(cx, |e| { e.dirty = true; e.save = "error".into(); }); let why = s(&r, "error"); if !why.is_empty() { flash(&why, cx); } false };
+    let work = move || api.map_or(Err(ApiError::SignedOut), |a| a.post("/api/factories", &body));
+    crundi_shell::run(cx, work, move |r, cx| { answered(gn, flight, r, cx); super::publish(cx); });
+}
+
+/// The server's answer to one save. More waits: the next one goes; else
+/// whoever waited is told.
+fn answered(gn: u64, flight: u64, r: Result<Value, ApiError>, cx: &mut App) {
+    let ended = matches!(r, Err(ApiError::SignedOut));
+    let r = r.unwrap_or_else(|e| json!({ "ok": false, "error": e.to_string() }));
+    let Some((saved, more, waits)) = at(cx, gn, |e| {
+        if e.flight != flight { return None; }
+        e.saving = false;
+        let saved = b(&r, "ok");
+        if saved {
+            e.version = n(&r["factory"], "version") as i64;
+            if r.get("validation").is_some() { e.validation = r["validation"].clone(); }
+            e.save = if e.dirty { "dirty".into() } else { "saved".into() };
+            e.why.clear();
+        } else {
+            e.dirty = true;
+            e.save = if b(&r, "conflict") { "conflict".into() } else { "error".into() };
+            e.why = s(&r, "error");
+        }
+        let more = saved && e.dirty && (e.kept || !e.waits.is_empty());
+        Some((saved, more, if more { vec![] } else { std::mem::take(&mut e.waits) }))
+    }).flatten() else { return };
+    if more { send(gn, cx); return; }
+    if with(cx, |e| e.gn != gn) { kept_answer(gn, saved, cx); return; }
+    // (Whoever is leaving reads the reason in the question.)
+    let why = with(cx, |e| if e.leaving || e.conflict() { String::new() } else { e.why.clone() });
+    if !saved && !why.is_empty() { flash(&why, cx); }
+    render_model(cx);
+    for then in waits { then(saved, cx); }
+    if ended && crundi_shell::api(cx).is_some() { crundi_shell::stores(cx).session.update(cx, |s, cx| s.sign_out("Your sign-in ended. Sign in again.", cx)); }
+}
+
+// ─── Leaving it ───
+
+/// The factory open has something the server does not have, or one does that
+/// was kept when a sign-in ended: unfinished work, for whoever quits or signs out.
+pub fn unsaved(cx: &mut App) -> bool { with(cx, |e| e.unsaved()) || kept(cx, |k| !k.is_empty()) }
+
+/// Save it now, for whoever quits or signs out (while the sign-in still
+/// holds): `then` hears whether all of it is with the server. Nothing is
+/// asked: false is the caller's to ask about.
+pub fn save(cx: &mut App, then: impl FnOnce(bool, &mut App) + 'static) { save_now(cx, move |saved, cx| { let all = saved && !unsaved(cx); then(all, cx); }); }
+
+/// Before the editor closes or shows something else: what is unsaved is
+/// saved, then `to`. It could not be: the person is told why, and stays or
+/// lets it go. Asked again meanwhile, the last place asked for is the one.
+pub fn leave(cx: &mut App, to: impl FnOnce(&mut App) + 'static) {
+    if !with(cx, |e| e.unsaved()) { to(cx); return; }
+    if with(cx, |e| { e.to = Some(Box::new(to)); std::mem::replace(&mut e.leaving, true) }) { return; }
+    save_now(cx, |saved, cx| {
+        let to = with(cx, |e| { e.leaving = false; if saved { e.to.take() } else { None } });
+        if let Some(to) = to { to(cx); } else if !saved { ask_leave(cx); }
+    });
+}
+
+fn ask_leave(cx: &mut App) {
+    // The sign-in ended: it is kept (on_signed_out), nobody is asked.
+    if crundi_shell::api(cx).is_none() { with(cx, |e| e.to = None); return; }
+    let words = with(cx, |e| {
+        let name = { let x = s(&e.f, "name"); if x.is_empty() { "this factory".to_string() } else { format!("\u{201c}{x}\u{201d}") } };
+        if e.conflict() { format!("{name} was changed elsewhere, so your last changes are not saved. Stay to look at them; Reload then shows the other version.") }
+        else { format!("Your last changes to {name} are not saved. {}", if e.why.is_empty() { "The server could not be reached." } else { e.why.as_str() }) }
+    });
+    let f = w::Form { title: "Leave without saving?".into(), intro: words.into(), ok: "Leave without saving".into(), danger: true, cancel: "Stay".into(), ..Default::default() };
+    parts::with_window(cx, move |window, cx| w::form(window, cx, f, |_, reply, w, cx| reply.done(w, cx), |left, _, cx| {
+        let to = with(cx, |e| { if left { e.let_go(); } e.to.take() });
+        if let (true, Some(to)) = (left, to) { to(cx); }
+        super::publish(cx);
+    }));
+}
+
+// ─── A sign-in that ends ───
+
+/// Factories whose last changes could not be saved when their person was
+/// signed out: they are here again when the same person signs in.
+#[derive(Default)]
+struct Kept(Vec<E>);
+impl Global for Kept {}
+fn kept<R>(cx: &mut App, f: impl FnOnce(&mut Vec<E>) -> R) -> R { f(&mut cx.default_global::<Kept>().0) }
+
+/// The factory open, or one that is kept, by its number.
+fn at<R>(cx: &mut App, gn: u64, f: impl FnOnce(&mut E) -> R) -> Option<R> {
+    if with(cx, |e| e.gn == gn) { return Some(with(cx, f)); }
+    kept(cx, |k| k.iter_mut().find(|e| e.gn == gn).map(f))
+}
+
+/// Who is signed in, as the notes know them.
+fn me(cx: &App) -> Option<(String, Api)> {
+    let api = crundi_shell::api(cx)?;
+    let st = crundi_shell::stores(cx);
+    let x = st.session.read(cx);
+    Some((format!("{}\n{}\n{}", api.base(), x.username, x.collab), api))
+}
+
+/// Signed out: what is unsaved goes with the sign-in that just ended (the
+/// shell took its own away before it told us), and is kept until it is there.
+pub fn on_signed_out(cx: &mut App) {
+    let gn = with(cx, |e| e.unsaved().then(|| {
+        let next = E { gn: e.gn, ..blank() };
+        let old = std::mem::replace(e, next);
+        (old, e.gn)
+    }));
+    let gn = gn.map(|(mut e, gn)| {
+        e.kept = true; e.leaving = false; e.to = None; e.waits.clear(); e.drag = None; e.conn = None;
+        let idle = !e.saving && !e.conflict();
+        kept(cx, |k| k.push(e));
+        (gn, idle)
+    });
+    reset_quiet(cx);
+    if let Some((gn, true)) = gn { send(gn, cx); }
+}
+
+/// The last answer for a kept one: it is saved and goes, or it waits for its person.
+fn kept_answer(gn: u64, saved: bool, cx: &mut App) {
+    if saved { kept(cx, |k| k.retain(|e| e.gn != gn)); } else { on_signed_in(cx); }
+}
+
+/// Signed in: what this person could not save is in the editor again, and is saved.
+pub fn on_signed_in(cx: &mut App) {
+    let Some(me) = me(cx) else { return };
+    let e = kept(cx, |k| k.iter().position(|e| !e.saving && e.me.as_ref().is_some_and(|m| m.0 == me.0)).map(|i| k.remove(i)));
+    let Some(mut e) = e else { return };
+    leave(cx, move |cx| {
+        let (cw, ch, gn) = with(cx, |e| (e.cw, e.ch, e.gn + 1));
+        e.kept = false; e.gn = gn; e.cw = cw; e.ch = ch; e.me = Some(me);
+        let id = e.id.clone();
+        store::show_edit(e, cx);
+        parts::pwith(cx, |p| parts::forget(p, "ed|"));
+        super::show_editor(&id, cx);
         render_model(cx);
-        then(saved, cx);
+        save_now(cx, |_, _| {});
+        super::publish(cx);
     });
 }
 
@@ -549,7 +726,7 @@ pub fn node_up(_id: &str, moved: bool, cx: &mut App) {
     let changed = with(cx, |e| {
         let Some((_, _, _, snap, did)) = e.drag.take() else { return false };
         if !(moved && did) || snap == e.f { return false; }
-        e.past.push(snap); if e.past.len() > 100 { e.past.remove(0); } e.future.clear(); e.dirty = true; e.save = "dirty".into(); e.last_key.clear();
+        e.past.push(snap); if e.past.len() > 100 { e.past.remove(0); } e.future.clear(); e.touched(); e.last_key.clear();
         true
     });
     if changed { schedule_save(cx); render_model(cx); }
@@ -689,7 +866,7 @@ fn add_person(key: &str, cx: &mut App) {
 
 pub fn act(a: &str, x: &str, y: &str, cx: &mut App) {
     match a {
-        "e-back" => save_now(cx, |_, cx| super::close_sub(cx)),
+        "e-back" => leave(cx, super::close_sub),
         "e-save" => { with(cx, |e| e.dirty = true); save_now(cx, |_, _| {}); }
         "e-reload" => reload(cx),
         "e-undo" => undo(cx),
