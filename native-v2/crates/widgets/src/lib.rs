@@ -116,7 +116,7 @@ pub mod chat_controls; pub use chat_controls::{agent_list_row, agent_row, call_a
 
 // The page parts (docs/build/redesign-8.md 6.3, redesign-8-4a.md 4, redesign-8-4b.md 4).
 mod sizes;
-pub mod part; pub use part::{act, ico, mono, words, Act, Show, Words};
+pub mod part; pub use part::{act, mono, words, Act, Show, Words};
 pub mod elapsed; pub use elapsed::elapsed;
 pub mod lrow; pub use lrow::{lrow, LRow};
 pub mod row2; pub use row2::{row2, Row2};
@@ -241,7 +241,7 @@ pub fn word_button(id: impl Into<ElementId>, word: impl Into<SharedString>, tip:
 /// row's remove, a list's "…".
 pub fn row_icon_button(id: impl Into<ElementId>, icon: IconName, tip: impl Into<SharedString>) -> Button {
     let tip = tip.into();
-    inner(look(Button::new(id), Kind::Icon).w(T::ICON_BTN_ROW).h(T::ICON_BTN_ROW).rounded(T::R_CTL)
+    inner(look(Button::new(id), Kind::Icon).w(T::ICON_BTN_ROW).h(T::ICON_BTN_ROW).px(px(0.)).flex_none().rounded(T::R_CTL)
         .child(control::icon_of(icon, T::IC_ROW)).child(find::label_mark(tip.clone())).tooltip(tip))
 }
 

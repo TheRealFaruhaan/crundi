@@ -3,7 +3,7 @@
 //! hover, press and focus looks, and those looks held still for the gallery
 //! (`Show`, the web's `is-hover`, `is-focus` and `is-active`).
 
-use crundi_theme::{Ico, T};
+use crundi_theme::T;
 use gpui::*;
 use std::rc::Rc;
 
@@ -18,11 +18,8 @@ pub fn act(f: impl Fn(&mut Window, &mut App) + 'static) -> Act { Rc::new(f) }
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 pub enum Show { #[default] Live, Hover, Focus, Press }
 
-/// A Crundi icon at a size, in the text's colour round it.
-pub fn ico(name: Ico, size: Pixels) -> gpui_component::Icon {
-    use gpui_component::Sizable as _;
-    gpui_component::Icon::new(name).with_size(gpui_component::Size::Size(size))
-}
+/// A Crundi icon at a size: the one of `icon.rs`.
+pub use crate::icon::ico;
 
 /// A line of words: plain ones, and figures in Geist Mono between them.
 #[derive(Clone, Default, PartialEq, Eq, Debug)]

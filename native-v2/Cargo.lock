@@ -1845,6 +1845,7 @@ dependencies = [
  "crundi-chat",
  "crundi-core",
  "crundi-desktop",
+ "crundi-native-widgets",
  "crundi-operations",
  "crundi-planning",
  "crundi-shell",
@@ -1978,6 +1979,24 @@ dependencies = [
  "windows-sys 0.59.0",
  "x11rb",
  "zbus 5.19.0",
+]
+
+[[package]]
+name = "crundi-native-widgets"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "crundi-core",
+ "crundi-theme",
+ "crundi-widgets",
+ "gpui-component",
+ "gpui-pre",
+ "image",
+ "log",
+ "lyon",
+ "regex",
+ "roxmltree 0.21.2",
+ "serde_json",
 ]
 
 [[package]]

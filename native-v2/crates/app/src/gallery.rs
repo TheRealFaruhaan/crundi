@@ -12,6 +12,8 @@
 //! the live dot are drawn in their own sections only, and stop when another
 //! section shows.
 
+mod native;
+
 use crundi_theme::{IconName, Ico, T};
 use crundi_widgets::{self as w, looks, Ctl, Kind, MenuRow, MenuOpts, Placement};
 use gpui::{prelude::FluentBuilder as _, *};
@@ -49,12 +51,13 @@ pub const SECTIONS: &[(&str, &str, &str)] = &[
     ("crop", "Crop view", "c-crop"),
     ("conn", "Connection dot and reconnect line", "c-conn"),
     ("mark", "The mark", "c-crumark"),
+    ("native", "Native widgets", "native-widgets"),
 ];
 
 /// The sections that draw something moving (a spinner, a live dot, the
 /// reconnect line's sweep): every other one draws no frame while nothing
 /// changes.
-pub const MOVING: &[&str] = &["button", "dot", "count", "conn"];
+pub const MOVING: &[&str] = &["button", "dot", "count", "conn", "native"];
 
 /// Every section: the controls', then the page parts'.
 fn sections() -> impl Iterator<Item = &'static (&'static str, &'static str, &'static str)> { SECTIONS.iter().chain(parts::SECTIONS) }
@@ -92,6 +95,7 @@ pub struct Gallery {
     conn_open: bool,
     /// The Text field block's boxes: four rows of five, then the two live ones.
     tf: Vec<Entity<w::InputState>>,
+    native: Entity<native::Samples>,
 }
 
 /// The gallery window's root view.
@@ -104,8 +108,10 @@ pub fn open(window: &mut Window, cx: &mut App) -> Entity<Gallery> {
 /// The driver's `ui gallery <key>`: that section (false: no gallery, or no such section).
 pub fn show(key: &str, window: &mut Window, cx: &mut App) -> bool {
     let Some(g) = cx.try_global::<Handle>().and_then(|h| h.0.upgrade()) else { return false };
+    // "native:table/560": what the native widgets' section shows.
+    let (key, what) = key.split_once(':').unwrap_or((key, ""));
     let Some(i) = sections().position(|s| s.0 == key) else { return false };
-    g.update(cx, |g, cx| { g.section = i; cx.notify(); });
+    g.update(cx, |g, cx| { if key == "native" { g.native.update(cx, |n, cx| n.show(what, cx)); } g.section = i; cx.notify(); });
     window.blur(cx);
     true
 }
@@ -135,7 +141,7 @@ impl Gallery {
             section: 0, filled, bad, search, secret, area,
             sw: [true, false], chk: true, seg: [0, 1], pick: 0,
             when: ["2026-12-15".into(), "09:30".into(), "2026-12-15T22:00".into(), String::new()],
-            split_open: false, pill_open: false, last: SharedString::default(), parts,
+            split_open: false, pill_open: false, last: SharedString::default(), parts, native: cx.new(|_| native::Samples::new()),
             jump: [field("re", crundi_core::jump::PLACEHOLDER, window, cx), field("relese", crundi_core::jump::PLACEHOLDER, window, cx)],
             jump_scroll: [ScrollHandle::new(), ScrollHandle::new()],
             pic: Arc::new(Image::from_bytes(ImageFormat::Png, include_bytes!("../assets/icon-256.png").to_vec())),
@@ -289,6 +295,7 @@ impl Gallery {
             "crop" => self.crops(title),
             "conn" => self.conns(title, cx),
             "mark" => self.marks(title),
+            "native" => { self.native.update(cx, |n, cx| n.first(cx)); self.native.clone().into_any_element() }
             _ => self.part_body(key, title, window, cx),
         }
     }
