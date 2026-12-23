@@ -5,7 +5,7 @@
 //! own action (Dismiss) is a 24 icon button beside it, never inside it; only
 //! the open part lights.
 
-use crate::part::{ico, one_line, pressed, Act, Feel, Show, Words};
+use crate::part::{ico, one_line, pressed, words_in, Act, Feel, Show, Words};
 use crate::sizes::*;
 use crundi_theme::{Ico, T};
 use gpui::{prelude::FluentBuilder as _, *};
@@ -45,7 +45,7 @@ impl RenderOnce for Row2 {
                 .child(div().flex_none().w(ROW2_LEAD).flex().items_center().justify_center().child(crate::lrow::dot(dot.0, dot.1)))
                 .child(div().flex_1().min_w_0().flex().flex_col()
                     .child(one_line(div(), T::TX).font_weight(T::W_500).child(name))
-                    .when(!sub.is_empty(), |d| d.child(one_line(div(), T::TX_META).text_color(T::t2()).child(sub.el(None)))))
+                    .when(!sub.is_empty(), |d| d.child(words_in(one_line(div(), T::TX_META).id("sub").text_color(T::t2()), &sub))))
                 .child(div().flex_none().font_family(T::MONO_DS).text_size(T::TX_META).text_color(T::t2())
                     .map(|d| match since { Some(ms) => d.child(crate::elapsed("time", ms)), None => d.child(time) }))
                 .child(div().flex_none().flex().text_color(T::t3()).child(ico(Ico::ChevronRight, T::IC_ROW))))

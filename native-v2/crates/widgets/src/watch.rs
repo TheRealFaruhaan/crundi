@@ -9,26 +9,31 @@
 //! cached view that is not drawn again.
 
 use gpui::*;
-use std::{rc::{Rc, Weak}, time::Duration};
+use std::{cell::RefCell, rc::{Rc, Weak}, task::{Poll, Waker}, time::Duration};
 
 type Ask = Rc<dyn Fn(Asked, &mut App)>;
 
 /// A request that runs: kept until its answer is in, then dropped. While it
 /// is kept, no other one starts.
 #[derive(Clone)]
-pub struct Asked(#[allow(dead_code)] Rc<()>);
+pub struct Asked(#[allow(dead_code)] Rc<Out>);
+
+/// The request that is out; let go, it wakes who waits to ask after it.
+struct Out(Next);
+type Next = Rc<RefCell<Option<Waker>>>;
+impl Drop for Out { fn drop(&mut self) { if let Some(w) = self.0.borrow_mut().take() { w.wake(); } } }
 
 /// The guard: the asking ends when it is dropped.
 #[derive(Clone)]
 pub struct Watch(Entity<Watching>);
 
-struct Watching { every: Duration, ask: Ask, seen: Weak<()>, busy: Weak<()>, looked_at: bool, run: Option<Task<()>>, _subs: Vec<Subscription> }
+struct Watching { every: Duration, ask: Ask, seen: Weak<()>, busy: Weak<Out>, next: Next, _then: Option<Task<()>>, looked_at: bool, run: Option<Task<()>>, _subs: Vec<Subscription> }
 
 /// Asks with `f` every `every`. `f` hands `Asked` to its request and lets it go with the answer.
 pub fn watch(every: Duration, window: &mut Window, cx: &mut App, f: impl Fn(Asked, &mut App) + 'static) -> Watch {
     let looked_at = window.is_window_active() && window.is_visible();
     Watch(cx.new(|cx: &mut Context<Watching>| Watching {
-        every, ask: Rc::new(f), seen: Weak::new(), busy: Weak::new(), looked_at, run: None,
+        every, ask: Rc::new(f), seen: Weak::new(), busy: Weak::new(), next: Default::default(), _then: None, looked_at, run: None,
         _subs: vec![
             cx.observe_window_activation(window, |w, window, cx| w.look(window.is_window_active() && window.is_visible(), cx)),
             cx.observe_window_visibility(window, |w, _, window, cx| w.look(window.is_window_active() && window.is_visible(), cx)),
@@ -40,6 +45,8 @@ impl Watch {
     /// Drawn inside the watched place (it takes no room).
     pub fn mark(&self) -> impl IntoElement { Mark(self.0.clone()) }
     /// Ask now (what is shown was changed here), and from here every so often.
+    /// While a request is out, its answer may be older than the change: it is
+    /// asked again as soon as that one is let go.
     pub fn now(&self, cx: &mut App) { self.0.update(cx, |w, cx| if w.on() { w.start(cx) }) }
     /// Is it asking? (The tests of an idle screen.)
     pub fn asking(&self, cx: &App) -> bool { self.0.read(cx).run.is_some() }
@@ -55,13 +62,20 @@ impl Watching {
 
     /// Asks at once, then every `every` while it is looked at.
     fn start(&mut self, cx: &mut Context<Self>) {
+        if self.busy.strong_count() > 0 {
+            let (busy, next) = (self.busy.clone(), self.next.clone());
+            self._then = Some(cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                std::future::poll_fn(|c| if busy.strong_count() == 0 { Poll::Ready(()) } else { *next.borrow_mut() = Some(c.waker().clone()); Poll::Pending }).await;
+                let _ = this.update(cx, |w, cx| if w.on() { w.start(cx) });
+            }));
+        }
         self.run = Some(cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             loop {
                 // What to ask with; nothing while the last one still runs.
                 let Ok(next) = this.update(cx, |w, _| {
                     if !w.on() { w.run = None; return None; }
                     if w.busy.strong_count() > 0 { return Some((None, w.every)); }
-                    let one = Rc::new(());
+                    let one = Rc::new(Out(w.next.clone()));
                     w.busy = Rc::downgrade(&one);
                     Some((Some((w.ask.clone(), Asked(one))), w.every))
                 }) else { return };
@@ -159,5 +173,29 @@ mod tests {
         cx.run_until_parked();
         wait(60, cx);
         assert_eq!(asked.get(), 7);
+    }
+
+    #[gpui::test]
+    fn asked_while_one_is_out_it_asks_again_when_that_is_in(cx: &mut TestAppContext) {
+        let held: Rc<RefCell<Vec<Asked>>> = Default::default();
+        let asked = Rc::new(Cell::new(0));
+        let (n, h) = (asked.clone(), held.clone());
+        let (v, cx) = cx.add_window_view(|window, cx| Place { on: true, watch: Some(watch(Duration::from_secs(60), window, cx, move |a, _| { n.set(n.get() + 1); h.borrow_mut().push(a); })) });
+        v.update(cx, |v, cx| v.watch.as_ref().unwrap().0.update(cx, |w, cx| w.look(true, cx)));
+        cx.run_until_parked();
+        assert_eq!(asked.get(), 1);
+        // Two changes here while the first answer is on its way.
+        for _ in 0..2 { v.update(cx, |v, cx| v.watch.as_ref().unwrap().now(cx)); cx.run_until_parked(); }
+        assert_eq!(asked.get(), 1, "one at a time");
+        held.borrow_mut().clear();
+        cx.run_until_parked();
+        assert_eq!(asked.get(), 2, "at once, not a minute later");
+        // That one's answer asks nothing more until the next turn.
+        held.borrow_mut().clear();
+        cx.run_until_parked();
+        assert_eq!(asked.get(), 2);
+        cx.executor().advance_clock(Duration::from_secs(60));
+        cx.run_until_parked();
+        assert_eq!(asked.get(), 3);
     }
 }

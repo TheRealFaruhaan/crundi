@@ -11,15 +11,13 @@
 //! what it draws (`Snap`), taken by `pump` when the panel changed, and
 //! notifies itself only when that copy changed. A new frame from the
 //! browser host notifies this view alone: never the drawer's bars, never
-//! the window. The frame is the image the link's reader made from the
-//! host's shared segment (the one copy on the app's side); GPUI uploads it
-//! from there.
+//! the window. The picture is the view's page texture (page.rs), written in
+//! place from the host's shared segment: only the changed rectangles.
 
 use crate::clip;
 use crate::engine::{self, Ann};
 use crundi_theme::T;
 use gpui::{prelude::FluentBuilder as _, *};
-use std::sync::Arc;
 
 /// What the view draws of its panel (a copy, taken when the panel changed).
 #[derive(Clone, PartialEq, Default)]
@@ -65,7 +63,8 @@ pub struct PageView {
     pub panel: Option<usize>,
     /// The drawer is annotating: the pointer makes marks.
     pub annotating: bool,
-    image: Option<Arc<RenderImage>>,
+    /// The host's view drawn (the panel's browser): its page texture is the picture.
+    view: Option<u64>,
     shown: Option<(usize, u64)>,
     stage: (f32, f32),
     origin: Point<Pixels>,
@@ -91,7 +90,7 @@ pub struct PageView {
 
 impl PageView {
     pub fn new(cx: &mut Context<Self>) -> Self {
-        PageView { panel: None, annotating: false, image: None, shown: None, stage: (0., 0.), origin: Point::default(), focus: cx.focus_handle(), snap: Snap { k: 1., ..Snap::default() }, cur_from: None, cur_last: None, cur_seq: 0, cur_in: false, rip: None, finger: None, middle_pasting: false, pinch_from: None }
+        PageView { panel: None, annotating: false, view: None, shown: None, stage: (0., 0.), origin: Point::default(), focus: cx.focus_handle(), snap: Snap { k: 1., ..Snap::default() }, cur_from: None, cur_last: None, cur_seq: 0, cur_in: false, rip: None, finger: None, middle_pasting: false, pinch_from: None }
     }
 
     /// Show another panel (or none).
@@ -122,7 +121,7 @@ impl PageView {
 
     /// After a pump: the panel's new frame becomes the image, and what is
     /// drawn over it is copied; a notify only when either moved.
-    pub fn pump(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn pump(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         // What the page gave for the clipboard (a copy, a cut, Copy image).
         for o in clip::take_out() {
             match o {
@@ -133,7 +132,7 @@ impl PageView {
         // A right click the page let through: the menu, where it was.
         if let Some((i, m)) = clip::take_menu() { if self.panel == Some(i) { self.menu(i, m, cx); } }
         let Some(i) = self.panel else {
-            if let Some(old) = self.image.take() { let _ = window.drop_image(old); cx.notify(); }
+            if self.view.take().is_some() { cx.notify(); }
             return;
         };
         let snap = Snap::of(i);
@@ -155,12 +154,12 @@ impl PageView {
         // The panel's slot made again under this view (closed and reused:
         // a network switch): it is shown, as it is drawn here.
         if !engine::is_shown(i) { engine::set_shown(i, true); }
-        let (n, img) = engine::with(|st| st.panels.get(i).map(|p| (p.frames, p.frame.clone())).unwrap_or((0, None)));
-        if self.shown == Some((i, n)) { return; }
+        let (n, view) = engine::with(|st| st.panels.get(i).map(|p| (p.frames, p.browser)).unwrap_or((0, None)));
+        if self.shown == Some((i, n)) && self.view == view { return; }
         self.shown = Some((i, n));
-        // The panel's image itself (made from the segment by the link's
-        // reader): the one before it leaves GPUI's atlas.
-        if let Some(old) = std::mem::replace(&mut self.image, img) { if self.image.as_ref().is_none_or(|n| n.id != old.id) { let _ = window.drop_image(old); } }
+        // The picture itself is in the view's page texture (page.rs), written
+        // in place: a new frame only draws again.
+        self.view = view;
         cx.notify();
     }
 
@@ -183,7 +182,8 @@ impl PageView {
         let mods = (if m.shift { engine::EVENTFLAG_SHIFT_DOWN } else { 0 }) | (if m.control { engine::EVENTFLAG_CONTROL_DOWN } else { 0 })
             | (if m.alt { engine::EVENTFLAG_ALT_DOWN } else { 0 }) | (if m.platform { engine::EVENTFLAG_COMMAND_DOWN } else { 0 });
         let clicks = clicks.clamp(1, 3) as i32;
-        engine::defer(move || engine::pointer(i, kind, x, y, b, ann, mods, clicks));
+        // At once on every system: a line on the link's pipe (no CEF in the app to re-enter).
+        engine::pointer(i, kind, x, y, b, ann, mods, clicks);
     }
 
     /// The drawer page's right-click menu (389cbd68): Cut, Copy, Paste as
@@ -241,7 +241,7 @@ impl PageView {
                 })));
             }
             (false, _) if std::mem::take(&mut self.middle_pasting) => {}
-            (d, _) => { let k = if d { 1 } else { 2 }; engine::defer(move || engine::pointer(i, k, x, y, 1, false, mods, 1)); }
+            (d, _) => engine::pointer(i, if d { 1 } else { 2 }, x, y, 1, false, mods, 1),
         }
     }
 
@@ -258,7 +258,7 @@ impl PageView {
             None => match &ks.key_char { Some(c) => c.clone(), None if ks.key.chars().count() == 1 => ks.key.clone(), None => return },
         };
         let (ctrl, shift) = (ks.modifiers.control || ks.modifiers.platform, ks.modifiers.shift);
-        engine::defer(move || engine::key(i, &text, down, ctrl, shift));
+        engine::key(i, &text, down, ctrl, shift);
     }
 }
 
@@ -308,8 +308,9 @@ pub(crate) fn cursor_style(kind: i32) -> CursorStyle {
 }
 
 impl Render for PageView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crundi_core::driver::rendered("page");
+        let picture = if self.panel.is_some() { self.view.and_then(|id| crate::page::texture(id, window)) } else { None };
         let me = cx.entity();
         // What is drawn (the copy `pump` took): the page's place, the marks, the hover, the chat's cursor.
         let Snap { vw, vh, k, ox, oy, anns, hover, chat_at, cursor, sized, crashed, waiting, diag, net_failed, touch, chat_ms, chat_down, .. } = if self.panel.is_some() { self.snap.clone() } else { Snap { k: 1., ..Snap::default() } };
@@ -319,7 +320,7 @@ impl Render for PageView {
             .bg(if sized { T::bg() } else { T::white() })
             .track_focus(&self.focus)
             .cursor(if self.annotating || touch { CursorStyle::Crosshair } else { cursor_style(cursor) })
-            .when_some(self.image.clone(), |d, img| d.child(gpui::img(ImageSource::Render(img)).absolute()
+            .when_some(picture, |d, t| d.child(gpui::page_picture(Some(t)).absolute()
                 .left(px(ox)).top(px(oy)).w(px(vw as f32 * k)).h(px(vh as f32 * k))));
         // The marks' shapes, the hover, and the stage's size (for the page).
         let (a2, h2) = (anns.clone(), hover.clone());
@@ -489,7 +490,7 @@ impl Render for PageView {
                 let (dx, dy) = (f32::from(dl.x), f32::from(dl.y));
                 // (T7: a page takes a sideways scroll: the workbench strip doesn't.)
                 if dx.abs() > dy.abs() || e.modifiers.shift { window.claim_x(); }
-                engine::defer(move || engine::wheel(i, x, y, dx, dy));
+                engine::wheel(i, x, y, dx, dy);
             }))
             .on_mouse_down(MouseButton::Middle, cx.listener(|this, e: &MouseDownEvent, window, cx| { window.focus(&this.focus, cx); this.middle(true, e.position, &e.modifiers, cx) }))
             .on_mouse_up(MouseButton::Middle, cx.listener(|this, e: &MouseUpEvent, _, cx| this.middle(false, e.position, &e.modifiers, cx)))

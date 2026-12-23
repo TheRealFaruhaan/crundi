@@ -168,17 +168,39 @@ pub fn conn_read(cx: &App) -> Option<&Conn> { cx.try_global::<ConnHandle>().map(
 /// The badge: a leaf of its own (its dot blinks while reconnecting). A
 /// click opens its popover (conn_pop, the web's shlConnRows): the server
 /// it is connected to and Telegram's state.
-pub struct ConnBadge { conn: Entity<Conn>, at: std::rc::Rc<std::cell::Cell<Option<Bounds<Pixels>>>>, _sub: Subscription }
+pub struct ConnBadge { conn: Entity<Conn>, at: std::rc::Rc<std::cell::Cell<Option<Bounds<Pixels>>>>, word: bool, open: bool, _subs: Vec<Subscription> }
 
 impl ConnBadge {
     pub fn new(conn: Entity<Conn>, cx: &mut Context<Self>) -> Self {
-        let _sub = cx.observe(&conn, |_, _, cx| cx.notify());
-        ConnBadge { conn, at: Default::default(), _sub }
+        let fit = crate::top_fit(cx);
+        let _subs = vec![
+            cx.observe(&conn, |_, _, cx| cx.notify()),
+            // Step 4 of the bar's fold: the word goes, the dot stays.
+            cx.observe(&fit, |this: &mut Self, f, cx| { let w = !f.read(cx).fold().conn_word; if w != this.word { this.word = w; cx.notify(); } }),
+        ];
+        ConnBadge { conn, at: Default::default(), word: true, open: false, _subs }
     }
 }
 
+/// The DS dot's state for the badge, and where it is (its tooltip).
+fn dot_of(b: Badge) -> w::Conn {
+    match b { Badge::Connected => w::Conn::Connected, Badge::Reconnecting | Badge::Slow => w::Conn::Reconnecting, Badge::Disconnected | Badge::Offline => w::Conn::Offline }
+}
+
 /// The connection's popover under `at` (its rows say, they do nothing).
-pub fn open_pop(place: w::Placement, cx: &mut App) {
+pub fn open_pop(place: w::Placement, cx: &mut App) { open_pop_then(place, None, cx); }
+
+thread_local! { static BADGE_AT: std::cell::Cell<Option<Bounds<Pixels>>> = const { std::cell::Cell::new(None) }; }
+
+/// The popover under the dot where it was last drawn (the test driver's
+/// press on it); at `or` before it was drawn.
+pub fn open_pop_at_badge(or: Point<Pixels>, cx: &mut App) {
+    let place = BADGE_AT.with(|a| a.get()).map(w::Placement::BelowEnd).unwrap_or(w::Placement::At(or));
+    open_pop(place, cx);
+}
+
+/// The same, telling `closed` when it closes (the dot draws itself open meanwhile).
+fn open_pop_then(place: w::Placement, closed: Option<std::rc::Rc<dyn Fn(&mut Window, &mut App)>>, cx: &mut App) {
     let s = crate::stores(cx);
     let host = s.session.read(cx).api.as_ref().map(|a| crate::views::host_of(a.base())).unwrap_or_default();
     let tg = s.usage.read(cx).tg.clone();
@@ -186,31 +208,53 @@ pub fn open_pop(place: w::Placement, cx: &mut App) {
     let rows = conn(cx).read(cx).pop_rows(&host, tg.as_ref(), collab);
     // "Connection", then lines of words (the web's info rows): nothing to pick.
     let rows = std::iter::once(w::MenuRow::title("Connection")).chain(rows.into_iter().map(w::MenuRow::desc_line)).collect();
-    w::open_menu(cx, place, rows, w::MenuOpts { opener: Some("conn-pop".into()), ..Default::default() }, |_, _, _| {});
+    w::open_menu(cx, place, rows, w::MenuOpts { opener: Some("conn-pop".into()), closed, ..Default::default() }, |_, _, _| {});
 }
 
 impl Render for ConnBadge {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crundi_core::driver::rendered("conn-badge");
-        let (label, tone, tip) = self.conn.read(cx).badge_look();
+        let c = self.conn.read(cx);
+        let (_, _, why) = c.badge_look();
+        let dot = dot_of(c.badge);
+        let host = crate::stores(cx).session.read(cx).api.as_ref().map(|a| crate::views::host_of(a.base())).unwrap_or_default();
+        // Where (the web's title): "Connected to <host>", and what a long wait means.
+        let place = match dot { w::Conn::Connected => format!("Connected to {host}"), w::Conn::Reconnecting => format!("Reconnecting to {host}"), w::Conn::Offline => format!("Not connected to {host}") };
+        let tip = if why.is_empty() || why == "Reconnecting" { place } else { format!("{place}. {why}") };
         let (at, at2) = (self.at.clone(), self.at.clone());
+        let me = cx.entity().downgrade();
+        // What step 4 gives back: the word's room, from a hidden copy with it.
+        let probe = |word: bool, k: usize, ws: std::rc::Rc<std::cell::Cell<[f32; 2]>>| div().flex().flex_none().child(w::conn_dot(("conn-m", k), dot, word, false))
+            .child(canvas(move |b, _, _| { let mut a = ws.get(); a[k] = f32::from(b.size.width); ws.set(a); }, |_, _, _, _| {}).absolute().inset_0());
+        let ws: std::rc::Rc<std::cell::Cell<[f32; 2]>> = Default::default();
+        let w2 = ws.clone();
+        // (items_start: a column stretches its children to the widest, and every copy would measure the same.)
+        let hidden = div().absolute().top_0().left_0().invisible().flex().flex_col().items_start()
+            .child(probe(true, 0, ws.clone())).child(probe(false, 1, ws.clone()))
+            .child(canvas(move |_, _, cx| { let a = w2.get(); if a[0] > 0. { crate::fold_saves(4, px((a[0] - a[1]).max(0.)), cx); } }, |_, _, _, _| {}).size_0());
         // (pl: the top bar's gap before it, part of the measured width.)
-        measured("conn", div().pl(T::S_2).child(div().id("conn-pop").relative().cursor_pointer()
-            .child(w::tip(w::status_pill("conn", None, label, tone), tip))
-            .child(canvas(move |b, _, _| at.set(Some(b)), |_, _, _, _| {}).absolute().inset_0())
+        measured("conn", div().relative().pl(T::S_2).child(w::conn_dot("conn-pop", dot, self.word, self.open)
+            .tooltip(w::tooltip(tip))
+            .child(canvas(move |b, _, _| { at.set(Some(b)); BADGE_AT.with(|a| a.set(Some(b))); }, |_, _, _, _| {}).absolute().inset_0())
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_click(move |_, _, cx| { if let Some(b) = at2.get() { open_pop(w::Placement::Below(b), cx); } })))
+            .on_click(move |_, _, cx| {
+                let Some(b) = at2.get() else { return };
+                let _ = me.update(cx, |t, cx| { t.open = true; cx.notify(); });
+                let me2 = me.clone();
+                let closed: std::rc::Rc<dyn Fn(&mut Window, &mut App)> = std::rc::Rc::new(move |_, cx| { let _ = me2.update(cx, |t, cx| if t.open { t.open = false; cx.notify(); }); });
+                open_pop_then(w::Placement::BelowEnd(b), Some(closed), cx);
+            })).child(hidden))
     }
 }
 
 /// The line along the top bar's bottom edge (2 px): amber, sweeping while
 /// it tries; green for a moment when it is back; nothing otherwise.
-pub struct ReconnLine { conn: Entity<Conn>, _sub: Subscription }
+pub struct ReconnLine { conn: Entity<Conn>, backs: usize, last: Line, _sub: Subscription }
 
 impl ReconnLine {
     pub fn new(conn: Entity<Conn>, cx: &mut Context<Self>) -> Self {
         let _sub = cx.observe(&conn, |_, _, cx| cx.notify());
-        ReconnLine { conn, _sub }
+        ReconnLine { conn, backs: 0, last: Line::Off, _sub }
     }
 }
 
@@ -218,21 +262,16 @@ impl Render for ReconnLine {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crundi_core::driver::rendered("reconn-line");
         let line = self.conn.read(cx).line;
-        let root = div().id("reconn-line").relative().size_full().overflow_hidden();
+        // Each return of the connection fades once: a new id when it turns back.
+        if line == Line::Back && self.last != Line::Back { self.backs += 1; }
+        self.last = line;
+        let root = div().id("reconn-line").relative().size_full();
+        // DS › Reconnect line: the sweep only while reconnecting; back fades once (a new id each time).
         match line {
             Line::Off => root.into_any_element(),
-            // reconnSweep: a 40% wide amber glow from -40% to 100%, 1.4 s, ease-in-out.
-            Line::On => root.child(div().absolute().top_0().bottom_0().w(relative(0.4)).flex()
-                .child(div().flex_1().h_full().bg(linear_gradient(90., linear_color_stop(T::yellow().opacity(0.), 0.), linear_color_stop(T::yellow(), 1.))))
-                .child(div().flex_1().h_full().bg(linear_gradient(90., linear_color_stop(T::yellow(), 0.), linear_color_stop(T::yellow().opacity(0.), 1.))))
-                .with_animation("reconn-sweep", Animation::new(Duration::from_millis(1400)).repeat().with_max_fps(T::ANIM_FPS).with_easing(ease_in_out),
-                    |d, t| d.left(relative(-0.4 + 1.4 * t)))).into_any_element(),
-            // reconnBack: opaque for half of 1.6 s, then fading out.
-            // This device is offline: still, in red (is-off).
-            Line::Offline => root.child(div().absolute().inset_0().bg(T::red())).into_any_element(),
-            Line::Back => root.child(div().absolute().inset_0().bg(T::green())
-                .with_animation("reconn-back", Animation::new(Duration::from_millis(1600)).with_max_fps(T::ANIM_FPS),
-                    |d, t| d.opacity(if t < 0.5 { 1.0 } else { 2.0 * (1.0 - t) }))).into_any_element(),
+            Line::On => root.child(w::reconn_line("reconn-busy", w::Reconn::Busy)).into_any_element(),
+            Line::Offline => root.child(w::reconn_line("reconn-off", w::Reconn::Off)).into_any_element(),
+            Line::Back => { root.child(w::reconn_line(("reconn-back", self.backs), w::Reconn::Back)).into_any_element() }
         }
     }
 }

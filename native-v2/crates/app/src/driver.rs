@@ -245,6 +245,19 @@ fn give_keys(window: &Window) {
 #[cfg(not(target_os = "linux"))]
 fn give_keys(_: &Window) {}
 
+/// The window's top left on the root, as X has it.
+#[cfg(target_os = "linux")]
+fn x_place(id: u64) -> Option<(i64, i64)> {
+    use x11rb::protocol::xproto::ConnectionExt as _;
+    use x11rb::connection::Connection as _;
+    let (c, n) = x11rb::connect(None).ok()?;
+    let root = c.setup().roots.get(n)?.root;
+    let t = c.translate_coordinates(id as u32, root, 0, 0).ok()?.reply().ok()?;
+    Some((t.dst_x.max(0) as i64, t.dst_y.max(0) as i64))
+}
+#[cfg(not(target_os = "linux"))]
+fn x_place(_: u64) -> Option<(i64, i64)> { None }
+
 /// The window as drawn: xwd of its X window, as a PNG (ImageMagick's
 /// convert; under Xvfb on the server). GPUI draws with wgpu: no snapshot of its own.
 pub fn snapshot(window: &mut Window, path: &str) -> Value {
@@ -266,7 +279,9 @@ pub fn snapshot(window: &mut Window, path: &str) -> Value {
     // window reaching past its edge would make a sized grab fail).
     let (b, k) = (window.bounds(), window.scale_factor());
     let at = |v: Pixels| (f32::from(v) * k).round().max(0.) as i64;
-    let (x, y) = (at(b.origin.x), at(b.origin.y));
+    // Where X has it (GPUI's origin was 2 px off it under Xvfb: a strip of
+    // the root at the left, and the window's right edge cut).
+    let (x, y) = x_place(id).unwrap_or((at(b.origin.x), at(b.origin.y)));
     let display = std::env::var("DISPLAY").unwrap_or_else(|_| ":0".into());
     let grab = std::process::Command::new("ffmpeg")
         .args(["-loglevel", "error", "-y", "-f", "x11grab", "-draw_mouse", "0", "-i"]).arg(&display)

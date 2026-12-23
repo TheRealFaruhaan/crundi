@@ -36,6 +36,9 @@ mod add_menu;
 mod extra;
 mod head;
 pub mod launcher;
+// Parked panes (10; P2e) and Bring changes back (9.7; P1d).
+pub mod parked;
+pub mod pull;
 
 pub use add_menu::{set_open as set_add_menu, toggle as toggle_add_menu};
 pub use extra::{register_head, ExtraFn, HeadAction, HeadButton, HeadExtra, HeadTag, KindHead, MoreFn, SizeFn, TextSize};

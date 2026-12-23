@@ -37,6 +37,10 @@ pub struct Session {
     /// Signing in through the browser: the code to compare with the page's ("" none).
     pub oauth_code: String,
     oauth_cancel: Option<Arc<AtomicBool>>,
+    /// Open while this sign-in is the current one: its Api stores the
+    /// tokens it renews only through it (shut at sign-out, so a late renewal
+    /// never writes over the next person's).
+    tokens_gate: Option<TokenGate>,
     /// The project to open after sign-in (the saved one).
     pub want_project: String,
     /// The start-up screen has been up a while: its note says so (1.5 s).
@@ -71,6 +75,24 @@ pub struct Session {
     pub hold: bool,
     /// The live link's channel, until the hub takes it.
     events: Option<futures::channel::mpsc::UnboundedReceiver<Event>>,
+    // ─── The pages before the app (P1b, design-system.md "Around the tabs") ───
+    /// A sign-in call has been out 6 s: "The server is taking a while to answer".
+    pub signin_slow: bool,
+    busy_gen: u64,
+    /// The start-up screen at 6 s ("The server is taking a while to
+    /// answer"), and from 12 s standing still with Try again.
+    pub boot_late: bool,
+    pub boot_stuck: bool,
+    boot_gen: u64,
+    /// The server could not be reached before there was anything to sign in
+    /// to: a screen of its own, these words (what happened. What to do.).
+    pub unreachable: String,
+    /// Asking the server how it is signed in to (the web's "Loading").
+    pub checking: bool,
+    /// Waiting for a provider in the browser: its name ("" the server's own
+    /// page) and the page to open again.
+    pub oauth_label: String,
+    pub oauth_url: String,
 }
 
 /// Signed in (the live link's channel waits in `take_events`) or out.
@@ -99,6 +121,7 @@ impl Session {
             self.resume(saved, cx);
         } else {
             let s = saved.server.clone();
+            self.step = Step::Login;
             self.check_server(&s, cx);
         }
         cx.notify();
@@ -107,7 +130,30 @@ impl Session {
     fn busy(&mut self, on: bool, error: &str, cx: &mut Context<Self>) {
         self.signin_busy = on;
         self.signin_error = error.to_string();
+        // A call out 6 s says so (crundi-signin.js SLOW): one timer, which
+        // ends; a newer call or its answer makes it nothing.
+        self.busy_gen += 1;
+        self.signin_slow = false;
+        if on {
+            let g = self.busy_gen;
+            let t = cx.background_executor().timer(SLOW);
+            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                t.await;
+                let _ = this.update(cx, |s, cx| if s.busy_gen == g && s.signin_busy { s.signin_slow = true; cx.notify(); });
+            }).detach();
+        }
         cx.notify();
+    }
+
+    /// Try again on the start-up screen that stood still, or on a server
+    /// that could not be reached: the saved login, or the server, asked again.
+    pub fn retry_start(&mut self, cx: &mut Context<Self>) {
+        self.unreachable.clear();
+        self.boot_stuck = false;
+        let saved = store::load();
+        if !saved.refresh_token.is_empty() { return self.resume(saved, cx); }
+        let srv = if saved.server.is_empty() { self.signin_base() } else { saved.server };
+        self.check_server(&srv, cx);
     }
 
     /// Blocking work off the UI thread, then `done` on it with this store.
@@ -122,24 +168,44 @@ impl Session {
     fn resume(&mut self, saved: store::Saved, cx: &mut Context<Self>) {
         // The start-up screen until it is known which to show; slow, it says so.
         self.step = Step::Boot;
-        self.boot_slow = false;
-        let t = cx.background_executor().timer(std::time::Duration::from_millis(1500));
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            t.await;
-            let _ = this.update(cx, |s, cx| if s.step == Step::Boot && !s.boot_slow { s.boot_slow = true; cx.notify(); });
-        }).detach();
+        (self.boot_slow, self.boot_late, self.boot_stuck) = (false, false, false);
+        self.boot_gen += 1;
+        let g = self.boot_gen;
+        // Words only when it is slow: 1.5 s, 6 s, then from 12 s it stands
+        // still with Try again (design-system.md "Start-up"). Three timers
+        // that end; an answer or a Try again makes them nothing.
+        for (ms, k) in [(1500u64, 0u8), (6000, 1), (12000, 2)] {
+            let t = cx.background_executor().timer(std::time::Duration::from_millis(ms));
+            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                t.await;
+                let _ = this.update(cx, |s, cx| if s.step == Step::Boot && s.boot_gen == g {
+                    match k { 0 => s.boot_slow = true, 1 => s.boot_late = true, _ => s.boot_stuck = true }
+                    cx.notify();
+                });
+            }).detach();
+        }
         self.busy(true, "", cx);
         // (The saved name and who it is hold for the saved login alone.)
         let (base, token, username, who) = (saved.server.clone(), saved.refresh_token.clone(), saved.username.clone(), saved.who.clone());
-        Self::run(cx, move || api::refresh(&base, &token).map(|tokens| SignedIn { base, tokens, username, who }), |s, r, cx| match r {
+        Self::run(cx, move || api::refresh(&base, &token).map(|tokens| SignedIn { base, tokens, username, who }), move |s, r, cx| if s.boot_gen == g { match r {
             Ok(si) => { s.busy(false, "", cx); s.start_session(si, cx); }
+            // Not reached: the login stays for the next try (the screen
+            // that could not reach the server says so, with Try again).
+            Err(ApiError::Net(raw)) => {
+                s.busy(false, "", cx);
+                s.boot_stuck = false;
+                s.step = Step::Login;
+                s.unreachable = net_words(&raw);
+                cx.notify();
+            }
             Err(_) => {
                 store::update(|s| s.refresh_token.clear());
                 s.busy(false, "", cx);
                 let srv = store::load().server;
+                s.step = Step::Login;
                 s.check_server(&srv, cx);
             }
-        });
+        } });
     }
 
     /// The server step: what this server offers for signing in.
@@ -148,6 +214,8 @@ impl Session {
         let saved = store::load();
         if saved.server == base && !saved.refresh_token.is_empty() { return self.resume(saved, cx); }
         self.busy(true, "", cx);
+        self.checking = true;
+        self.unreachable.clear();
         Self::run(cx, move || {
             let m = api::methods(&base)?;
             let caps = api::handshake(&base).ok().and_then(|h| h.pointer("/server/capabilities").cloned()).unwrap_or(Value::Null);
@@ -155,6 +223,7 @@ impl Session {
             Ok::<_, ApiError>((base, m, app_login))
         }, |s, r, cx| {
             s.busy(false, "", cx);
+            s.checking = false;
             match r {
                 Ok((base, m, app_login)) => {
                     let on = |k: &str| m.get(k).and_then(|v| v.as_bool()).unwrap_or(false);
@@ -170,10 +239,13 @@ impl Session {
                     s.enrol = None;
                     store::update(|st| { if st.server != base { st.refresh_token.clear(); } st.server = base.clone(); });
                 }
+                // Out of reach before there is anything to sign in to: a
+                // screen of its own with Try again (the server step, where
+                // the address was typed, says it under the address).
+                Err(ApiError::Net(raw)) if s.step != Step::Server => { s.step = Step::Login; s.unreachable = net_words(&raw); }
                 Err(e) => {
-                    // A saved server that cannot be reached: its step, with why.
                     if s.step == Step::Boot { s.step = Step::Server; }
-                    s.signin_error = e.to_string();
+                    s.signin_error = web_error(e, "Could not reach the server");
                 }
             }
             cx.notify();
@@ -243,6 +315,16 @@ impl Session {
         });
     }
 
+    /// A pairing link from a signed-in device ("<server>/pair#<code>", the
+    /// web's Settings, Connect a device), pasted in the server step: this
+    /// computer is signed in to that server with it.
+    pub fn sign_in_pair(&mut self, link: &str, cx: &mut Context<Self>) {
+        let link = link.trim().to_string();
+        if let Some((base, _)) = api::split_pair_link(&link) { self.signin_server = host_of(&base); }
+        self.busy(true, "", cx);
+        Self::run(cx, move || api::pair_claim(&link), |s, r, cx| s.finish_sign_in(r, cx));
+    }
+
     /// The server being signed in to (its base URL).
     pub fn signin_base(&self) -> String { api::normalize_base(&self.signin_server) }
 
@@ -303,12 +385,15 @@ impl Session {
         self.busy(true, "", cx);
         let cancel = self.new_cancel();
         let provider = provider.to_string();
+        let label = match provider.as_str() { "google" => "Google", "github" => "GitHub", _ => "Telegram" }.to_string();
         Self::run(cx, move || api::oauth_start(&base, &provider).map(|v| (base, v)), move |s, r, cx| {
-            let (base, v) = match r { Ok(x) => x, Err(e) => return s.busy(false, &e.to_string(), cx) };
+            let (base, v) = match r { Ok(x) => x, Err(e) => return s.busy(false, &web_error(e, "Could not start the sign-in"), cx) };
             let (url, poll_id, code) = (st(&v, "url"), st(&v, "pollId"), st(&v, "confirmCode"));
             if url.is_empty() || poll_id.is_empty() { return s.busy(false, "The server did not start the sign-in", cx); }
             if let Err(e) = open_url(&url) { return s.busy(false, &format!("Could not open the browser: {e}"), cx); }
             s.oauth_code = if code.is_empty() { "…".into() } else { code };
+            s.oauth_label = label;
+            s.oauth_url = url;
             s.signin_busy = false;
             cx.notify();
             Self::run(cx, move || {
@@ -336,11 +421,13 @@ impl Session {
         self.busy(true, "", cx);
         let cancel = self.new_cancel();
         Self::run(cx, move || api::app_login_start(&base).map(|v| (base, v)), move |s, r, cx| {
-            let (base, v) = match r { Ok(x) => x, Err(e) => return s.busy(false, &e.to_string(), cx) };
+            let (base, v) = match r { Ok(x) => x, Err(e) => return s.busy(false, &web_error(e, "Could not start the sign-in"), cx) };
             let (url, poll_id, code) = (st(&v, "url"), st(&v, "pollId"), st(&v, "confirmCode"));
             if url.is_empty() || poll_id.is_empty() { return s.busy(false, "The server did not start the sign-in", cx); }
             if let Err(e) = open_url(&url) { return s.busy(false, &format!("Could not open the browser: {e}"), cx); }
             s.oauth_code = code;
+            s.oauth_label.clear();
+            s.oauth_url = url;
             s.signin_busy = false;
             cx.notify();
             Self::run(cx, move || {
@@ -370,6 +457,7 @@ impl Session {
     pub fn cancel_browser(&mut self, cx: &mut Context<Self>) {
         if let Some(c) = self.oauth_cancel.take() { c.store(true, Ordering::Relaxed); }
         self.oauth_code.clear();
+        self.oauth_url.clear();
         self.signin_busy = false;
         cx.notify();
     }
@@ -382,6 +470,7 @@ impl Session {
 
     fn browser_done(&mut self, r: Result<SignedIn, ApiError>, cx: &mut Context<Self>) {
         self.oauth_code.clear();
+        self.oauth_url.clear();
         self.oauth_cancel = None;
         match r {
             Err(ApiError::Status(0, m)) if m.is_empty() => self.busy(false, "", cx),
@@ -420,7 +509,9 @@ impl Session {
             s.who = keep.clone();
         });
         self.who = who;
-        let api = Api::new(&base, tokens, |t| store::update(|s| s.refresh_token = t.refresh.clone()));
+        let gate = TokenGate::default();
+        let api = Api::new(&base, tokens, gate.writer(|t| store::update(|s| s.refresh_token = t.refresh.clone())));
+        if let Some(old) = self.tokens_gate.replace(gate) { old.shut(); }
         // The live link's one channel to the UI thread (the hub takes what is
         // waiting once per frame).
         let (tx, rx) = futures::channel::mpsc::unbounded();
@@ -449,6 +540,7 @@ impl Session {
             return;
         }
         let (api, live) = (self.api.take(), self.live.take());
+        if let Some(g) = self.tokens_gate.take() { g.shut(); }
         if let Some(l) = live { l.stop(); }
         self.events = None;
         if let (Some(api), true) = (api, why.is_empty()) {
@@ -507,6 +599,8 @@ struct Leaving {
     keepers: Vec<Keeper>,
     /// A leave is under way (a second one while it waits or asks is dropped).
     busy: bool,
+    /// This leave quits the client (else it signs out).
+    quitting: bool,
     /// The person let go of what was left ("Quit" pressed): the areas'
     /// last sends on the way out stand down.
     let_go: bool,
@@ -532,6 +626,10 @@ pub fn set_window_opener(cx: &mut App, f: impl Fn(&mut App) + 'static) { leaving
 /// sends on the way out (on_app_quit) skip it.
 pub fn let_go(cx: &App) -> bool { cx.try_global::<Leaving>().is_some_and(|l| l.let_go) }
 
+/// The leave under way quits the client: what is kept of people who signed
+/// out goes too, not only this person's.
+pub fn quitting(cx: &App) -> bool { cx.try_global::<Leaving>().is_some_and(|l| l.quitting) }
+
 /// What would be lost now, every keeper's sentence in turn (None: nothing).
 pub fn left_words(cx: &mut App) -> Option<String> {
     let ks = leaving(cx).keepers.clone();
@@ -544,6 +642,7 @@ pub fn left_words(cx: &mut App) -> Option<String> {
 /// with nothing left it runs at once.
 pub fn before_leaving(cx: &mut App, title: &str, ok: &str, then: impl Fn(&mut App) + 'static) {
     if std::mem::replace(&mut leaving(cx).busy, true) { return; }
+    leaving(cx).quitting = ok == "Quit";
     let then: std::rc::Rc<dyn Fn(&mut App)> = std::rc::Rc::new(then);
     let (title, ok) = (title.to_string(), ok.to_string());
     let asked = std::rc::Rc::new(std::cell::Cell::new(false));
@@ -639,10 +738,34 @@ pub fn open_url(url: &str) -> Result<(), String> {
     }
 }
 
+/// The pages before the app: a call that got no answer in time, or none at
+/// all (crundi-signin.js send). The raw text went to the log (reach::net).
+fn net_words(raw: &str) -> String {
+    let r = raw.to_ascii_lowercase();
+    if r.contains("timed out") || r.contains("timeout") { "The server did not answer. Try again.".into() } else { crundi_core::reach::SIGN_IN.into() }
+}
+
+/// A call out this long says so (crundi-signin.js SLOW).
+const SLOW: std::time::Duration = std::time::Duration::from_secs(6);
+
+/// One sign-in's say over the stored tokens: open until it ends. The
+/// check and the write are one step under its lock, so a renewal that is
+/// writing finishes before a sign-out goes on, and none starts after.
+#[derive(Clone)]
+struct TokenGate(Arc<std::sync::Mutex<bool>>);
+impl Default for TokenGate { fn default() -> Self { TokenGate(Arc::new(std::sync::Mutex::new(true))) } }
+impl TokenGate {
+    fn writer(&self, write: impl Fn(&api::Tokens) + Send + Sync + 'static) -> impl Fn(&api::Tokens) + Send + Sync + 'static {
+        let g = self.0.clone();
+        move |t| { let open = g.lock().unwrap_or_else(|p| p.into_inner()); if *open { write(t); } }
+    }
+    fn shut(&self) { *self.0.lock().unwrap_or_else(|p| p.into_inner()) = false; }
+}
+
 /// A sign-in call's failure in the web's words.
 fn web_error(e: ApiError, fallback: &str) -> String {
     match e {
-        ApiError::Net(m) => format!("Could not reach the server: {m}"),
+        ApiError::Net(raw) => net_words(&raw),
         ApiError::Status(_, m) if !m.is_empty() => m,
         _ => fallback.to_string(),
     }
@@ -652,7 +775,13 @@ fn st(v: &Value, k: &str) -> String { v.get(k).and_then(|x| x.as_str()).unwrap_o
 
 #[cfg(test)]
 mod tests {
-    use super::{add_keeper, api, collab_who, let_go, name_for, quit_then, store, Api, Keeper, Session, LEAVE_WAIT};
+    use super::{add_keeper, api, collab_who, let_go, name_for, net_words, quit_then, store, Api, Keeper, Session, TokenGate, LEAVE_WAIT};
+
+    #[test]
+    fn no_answer_and_no_server_in_the_web_words() {
+        assert_eq!(net_words("io: Connection refused (os error 111)"), "Could not reach the server. Check the connection and try again.");
+        assert_eq!(net_words("timeout: global"), "The server did not answer. Try again.");
+    }
     use gpui::{App, AppContext as _, TestAppContext};
     use serde_json::Value;
     use std::{cell::Cell, rc::Rc};
@@ -769,5 +898,27 @@ mod tests {
         cx.update(|cx| s.update(cx, |s, cx| s.sign_out("Your sign-in ended. Sign in again.", cx)));
         assert!(!cx.update(|cx| s.read(cx).signed_in()));
         assert!(dialog(cx).is_null());
+    }
+
+    /// A signed-out Api stores no tokens: a renewal that comes after the
+    /// sign-out (the logout call's own, a request still out) cannot write
+    /// its refresh token over the stored one, the next person's maybe.
+    #[gpui::test]
+    fn a_signed_out_api_stores_no_tokens(cx: &mut TestAppContext) {
+        use std::sync::{Arc, Mutex};
+        let tok = |r: &str| api::Tokens { access: "a".into(), refresh: r.into(), expires_at: std::time::Instant::now() };
+        let stored: Arc<Mutex<Vec<String>>> = Arc::default();
+        let gate = TokenGate::default();
+        let w = { let st = stored.clone(); gate.writer(move |t| st.lock().unwrap().push(t.refresh.clone())) };
+        w(&tok("r1"));
+        let s = cx.update(|cx| cx.new(|_| Session { api: Some(Api::new("http://127.0.0.1:9", tok("r0"), |_| {})), who: "owner".into(), tokens_gate: Some(gate.clone()), hold: true, ..Default::default() }));
+        cx.update(|cx| s.update(cx, |s, cx| s.sign_out("Your sign-in ended. Sign in again.", cx)));
+        assert!(!cx.update(|cx| s.read(cx).signed_in()));
+        w(&tok("r2"));
+        assert_eq!(*stored.lock().unwrap(), vec!["r1".to_string()], "after the sign-out the old sign-in writes nothing");
+        let next = TokenGate::default();
+        let w2 = { let st = stored.clone(); next.writer(move |t| st.lock().unwrap().push(t.refresh.clone())) };
+        w2(&tok("n1"));
+        assert_eq!(stored.lock().unwrap().last().map(String::as_str), Some("n1"), "the next sign-in's own renewals are stored");
     }
 }

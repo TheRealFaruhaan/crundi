@@ -10,8 +10,9 @@
 //! apart from the auth and resource handlers (CEF's IO thread), which hold
 //! what they need or read a lock.
 
+use crate::halves::{Halves, R};
 use crate::host::{emit, emit_fd};
-use crate::ipc::{Cmd, Ev, Proxy};
+use crate::ipc::{self, Cmd, Ev, Proxy};
 use crate::shm::Segment;
 use cef::*;
 use serde_json::{json, Value};
@@ -26,18 +27,11 @@ struct HView {
     h: i32,
     dpr: f32,
     /// The frame segment, how many were made (a bigger frame makes a new
-    /// one), and the handshake: a frame waits for the app's Ack; one that
-    /// came meanwhile is drawn again once it does.
+    /// one), and its two halves (browser-link's halves.rs: which the app
+    /// holds, what each is behind by).
     seg: Option<Segment>,
     epoch: u32,
-    busy: bool,
-    dirty: bool,
-    /// The segment no longer holds the page's last frame (new, resized, a
-    /// frame was let go): the next one is copied whole, not by its dirty
-    /// rects.
-    full: bool,
-    /// The size of the frame in the segment.
-    seg_wh: (u32, u32),
+    halves: Halves,
     /// Not on screen (`Cmd::Hidden`): no frames sent.
     hidden: bool,
     _obs: Option<Registration>,
@@ -95,6 +89,13 @@ fn browser_of(id: u64) -> Option<Browser> { with(|v| v.get(&id).and_then(|x| x.b
 /// Browsers still there (the host waits for them to go before it shuts CEF down).
 pub fn live() -> usize { LIVE.with(|l| l.get()) }
 
+/// A DevTools window is open on some view (the loop then wakes every 8 ms:
+/// its window's events come outside CEF's pump calls on some systems).
+pub fn devtools_open() -> bool {
+    let hosts: Vec<BrowserHost> = with(|v| v.values().filter_map(|x| x.browser.as_ref().and_then(|b| b.host())).collect());
+    hosts.iter().any(|h| h.has_dev_tools() != 0)
+}
+
 /// Close every view (the host is leaving).
 pub fn close_all() {
     let all: Vec<u64> = with(|v| v.keys().copied().collect());
@@ -117,7 +118,7 @@ pub fn handle(c: Cmd) -> bool {
         Cmd::Close { id } => { WAITING.with(|p| for v in p.borrow_mut().values_mut() { v.retain(|o| o.id != id); }); close(id) }
         Cmd::Size { id, w, h, dpr, screen } => {
             let known = with(|v| v.get_mut(&id).map(|x| { x.w = w.max(1); x.h = h.max(1); x.dpr = dpr.max(0.5); }).is_some());
-            if known { with(|v| if let Some(x) = v.get_mut(&id) { x.full = true; }); if let Some(hh) = host_of(id) { if screen { hh.notify_screen_info_changed(); } hh.was_resized(); } }
+            if known { with(|v| if let Some(x) = v.get_mut(&id) { x.halves.all(); }); if let Some(hh) = host_of(id) { if screen { hh.notify_screen_info_changed(); } hh.was_resized(); } }
         }
         Cmd::Navigate { id, url } => if let Some(f) = browser_of(id).and_then(|b| b.main_frame()) { f.load_url(Some(&CefString::from(url.as_str()))); },
         Cmd::History { id, h } => if let Some(b) = browser_of(id) { match h { -1 => b.go_back(), 1 => b.go_forward(), _ => b.reload() } },
@@ -139,7 +140,7 @@ pub fn handle(c: Cmd) -> bool {
         Cmd::Ime { id, text } => if let Some(hh) = host_of(id) { hh.ime_commit_text(Some(&CefString::from(text.as_str())), None, 0); },
         Cmd::Focus { id, on } => if let Some(hh) = host_of(id) { hh.set_focus(on as i32); },
         Cmd::Hidden { id, on } => {
-            let ch = with(|v| v.get_mut(&id).map(|x| { let ch = x.hidden != on; x.hidden = on; if on { x.full = true; } ch }).unwrap_or(false));
+            let ch = with(|v| v.get_mut(&id).map(|x| { let ch = x.hidden != on; x.hidden = on; if on { x.halves.all(); } ch }).unwrap_or(false));
             if let (true, Some(hh)) = (ch, host_of(id)) {
                 // Hidden: Chromium stops drawing (and throttles the page as a
                 // background tab); the frame rate down besides. Shown: the
@@ -162,9 +163,14 @@ pub fn handle(c: Cmd) -> bool {
                 hh.show_dev_tools(Some(&wi), None, Some(&BrowserSettings::default()), None);
             } }
         },
-        Cmd::Ack { id } => {
-            let redraw = with(|v| v.get_mut(&id).map(|x| { x.busy = false; std::mem::take(&mut x.dirty) }).unwrap_or(false));
+        // A half back: a frame that found none free is drawn again now (one repaint).
+        Cmd::Release { id, epoch, slot } => {
+            let redraw = with(|v| v.get_mut(&id).filter(|x| x.epoch == epoch).map(|x| x.halves.release(slot as usize)).unwrap_or(false));
             if redraw { if let Some(hh) = host_of(id) { hh.invalidate(PaintElementType::VIEW); } }
+        }
+        Cmd::Repaint { id } => {
+            with(|v| if let Some(x) = v.get_mut(&id) { x.halves.all(); });
+            if let Some(hh) = host_of(id) { hh.invalidate(PaintElementType::VIEW); }
         }
         Cmd::ClearCookies { site } => clear_cookies(site.as_deref()),
         Cmd::DownloadTo { dl, path, .. } => download_to(dl, &path),
@@ -186,7 +192,7 @@ fn open(id: u64, url: &str, frame: bool, network: &str, proxy: Option<Proxy>, or
         WAITING.with(|p| p.borrow_mut().entry(network.to_string()).or_default().push(PendingOpen { id, url: url.to_string(), network: network.to_string(), proxy, origin: origin.to_string(), w, h, dpr }));
         return;
     }
-    with(|v| v.insert(id, HView { browser: None, frame, network: if frame { String::new() } else { network.to_string() }, w: w.max(1), h: h.max(1), dpr: dpr.max(0.5), seg: None, epoch: 0, busy: false, dirty: false, full: true, seg_wh: (0, 0), hidden: false, _obs: None }));
+    with(|v| v.insert(id, HView { browser: None, frame, network: if frame { String::new() } else { network.to_string() }, w: w.max(1), h: h.max(1), dpr: dpr.max(0.5), seg: None, epoch: 0, halves: Halves::new(0, 0), hidden: false, _obs: None }));
     let referrer = if frame && !origin.is_empty() { origin.to_string() } else { String::new() };
     let mut client = ViewClient::new(
         ViewRender::new(id), ViewLife::new(id), ViewLoad::new(id), ViewDisplay::new(id),
@@ -406,60 +412,70 @@ fn clear_cookies(site: Option<&str>) {
 // nothing more; a hidden view drops to 1 (above).
 const FPS: i32 = 60;
 
-/// A frame from CEF (the CPU path): into the view's segment, then `Paint`;
-/// or, while the app has not taken the last one, noted and drawn again on
-/// its Ack. Only the dirty rects are copied when the segment holds the
-/// page's last frame, and a frame whose dirty rects hold the same pixels
-/// as before is not sent at all. A hidden view's frames are not sent.
+/// A frame from CEF (the CPU path), into a free half of the view's segment
+/// (browser-link's halves.rs), then `Paint` with the rectangles copied. Only
+/// rows that differ from the newest half count as changed: a frame whose
+/// dirty rects hold the same pixels as before is not sent at all. With both
+/// halves the app's, the frame is noted (its damage added up) and drawn
+/// again on the next `Release`. A hidden view's frames are not sent.
 fn paint(id: u64, buffer: *const u8, width: i32, height: i32, dirty: &[Rect]) {
     if buffer.is_null() || width <= 0 || height <= 0 { return; }
     let (w, h) = (width as u32, height as u32);
-    let need = (w as usize) * (h as usize) * 4;
+    let (_, need) = ipc::frame_at(w, h, 0);
     with(|v| {
         let Some(x) = v.get_mut(&id) else { return };
-        if x.hidden { x.full = true; count(|s| s.hidden += 1); return; }
-        if x.busy { x.dirty = true; x.full = true; return; }
-        if !segment_for(id, x, need) { return; }
-        if x.seg_wh != (w, h) { x.full = true; }
+        if x.hidden { x.halves.all(); count(|s| s.hidden += 1); return; }
+        if !segment_for(id, x, w, h) { return; }
+        if x.halves.size() != (w, h) { x.halves.resize(w, h); }
         let Some(seg) = x.seg.as_mut() else { return };
         let src = unsafe { std::slice::from_raw_parts(buffer, need) };
-        let dst = &mut seg.bytes_mut()[..need];
         let row = w as usize * 4;
-        let mut copied = 0usize;
-        let changed = if x.full || dirty.is_empty() {
-            dst.copy_from_slice(src);
-            copied = need;
-            true
-        } else {
-            let mut changed = false;
-            for r in dirty {
-                let (x0, y0) = (r.x.clamp(0, width) as usize, r.y.clamp(0, height) as usize);
-                let (x1, y1) = ((r.x + r.width).clamp(0, width) as usize, (r.y + r.height).clamp(0, height) as usize);
-                if x1 <= x0 || y1 <= y0 { continue; }
-                for y in y0..y1 {
-                    let (a, b) = (y * row + x0 * 4, y * row + x1 * 4);
-                    if dst[a..b] != src[a..b] { dst[a..b].copy_from_slice(&src[a..b]); copied += b - a; changed = true; }
-                }
+        // What changed: by row, against the newest half; everything when there is none.
+        let changed: Vec<R> = match x.halves.newest() {
+            None => vec![R::whole(w, h)],
+            Some(n) => {
+                let (at, _) = ipc::frame_at(w, h, n as u32);
+                let old = &seg.bytes()[at..at + need];
+                let rects: Vec<Rect> = if dirty.is_empty() { vec![Rect { x: 0, y: 0, width, height }] } else { dirty.to_vec() };
+                rects.iter().filter_map(|r| {
+                    let (x0, y0) = (r.x.clamp(0, width) as usize, r.y.clamp(0, height) as usize);
+                    let (x1, y1) = ((r.x + r.width).clamp(0, width) as usize, (r.y + r.height).clamp(0, height) as usize);
+                    if x1 <= x0 || y1 <= y0 { return None; }
+                    let differs = |y: &usize| { let (a, b) = (y * row + x0 * 4, y * row + x1 * 4); old[a..b] != src[a..b] };
+                    let top = (y0..y1).find(differs)?;
+                    let bottom = (y0..y1).rev().find(differs)? + 1;
+                    Some(R { x0: x0 as u32, y0: top as u32, x1: x1 as u32, y1: bottom as u32 })
+                }).collect()
             }
-            changed
         };
-        x.full = false;
-        x.seg_wh = (w, h);
-        count(|s| s.copied += copied as u64);
-        if !changed { count(|s| s.unchanged += 1); return; }
-        x.busy = true;
-        count(|s| s.sent += 1);
-        emit(&Ev::Paint { id, w, h });
+        if changed.is_empty() { count(|s| s.unchanged += 1); return; }
+        x.halves.changed(&changed);
+        let Some(t) = x.halves.pick() else { x.halves.want = true; return; };
+        let rects = x.halves.write(t);
+        let (at, _) = ipc::frame_at(w, h, t as u32);
+        let dst = &mut seg.bytes_mut()[at..at + need];
+        let mut copied = 0usize;
+        for r in &rects {
+            for y in r.y0 as usize..r.y1 as usize {
+                let (a, b) = (y * row + r.x0 as usize * 4, y * row + r.x1 as usize * 4);
+                dst[a..b].copy_from_slice(&src[a..b]);
+                copied += b - a;
+            }
+        }
+        count(|s| { s.copied += copied as u64; s.sent += 1; });
+        emit(&Ev::Paint { id, epoch: x.epoch, half: t as u32, w, h, rects: rects.iter().map(|r| r.xywh()).collect() });
     });
 }
 
-/// The view's segment holds `need` bytes (a new one made and sent when it doesn't).
-fn segment_for(id: u64, x: &mut HView, need: usize) -> bool {
-    if x.seg.as_ref().is_some_and(|s| s.cap() >= need) { return true; }
+/// The view's segment holds two `w` x `h` frames (a new one made and sent
+/// when it doesn't: its halves start free and behind by everything).
+fn segment_for(id: u64, x: &mut HView, w: u32, h: u32) -> bool {
+    let (_, need) = ipc::frame_at(w, h, 0);
+    if x.seg.as_ref().is_some_and(|s| s.cap() >= 2 * need) { return true; }
     x.epoch += 1;
-    x.full = true;
-    match Segment::create(need, id, x.epoch) {
-        Ok((s, fd, name)) => { x.seg = Some(s); emit_fd(&Ev::Shm { id, cap: need, name }, fd); true }
+    x.halves = Halves::new(w, h);
+    match Segment::create(2 * need, id, x.epoch) {
+        Ok((s, fd, name)) => { x.seg = Some(s); emit_fd(&Ev::Shm { id, cap: 2 * need, name, epoch: x.epoch }, fd); true }
         Err(e) => { eprintln!("[browser host] view {id}: no frame segment: {e}"); x.seg = None; false }
     }
 }
@@ -473,23 +489,26 @@ fn paint_gpu(id: u64, tex: *mut std::ffi::c_void) {
     if tex.is_null() { return; }
     with(|v| {
         let Some(x) = v.get_mut(&id) else { return };
-        if x.hidden { count(|s| s.hidden += 1); return; }
-        if x.busy { x.dirty = true; return; }
-        let mut placed = false;
+        if x.hidden { x.halves.all(); count(|s| s.hidden += 1); return; }
+        // Read back whole into a free half; the other is then behind by everything.
+        let mut placed = None;
         let r = READER.with(|r| unsafe {
             r.borrow_mut().read(tex, &mut |w, h| {
-                let need = (w as usize) * (h as usize) * 4;
-                if !segment_for(id, x, need) { return None; }
-                placed = true;
-                x.seg.as_mut().map(|s| &mut s.bytes_mut()[..need] as *mut [u8])
+                if !segment_for(id, x, w, h) { return None; }
+                if x.halves.size() != (w, h) { x.halves.resize(w, h); }
+                let Some(t) = x.halves.pick() else { x.halves.want = true; return None };
+                placed = Some(t);
+                let (at, need) = ipc::frame_at(w, h, t as u32);
+                x.seg.as_mut().map(|s| &mut s.bytes_mut()[at..at + need] as *mut [u8])
             })
         });
         match r {
-            Ok((w, h)) if placed => {
-                x.busy = true;
-                x.seg_wh = (w, h);
+            Ok((w, h)) if placed.is_some() => {
+                let t = placed.unwrap_or(0);
+                x.halves.all();
+                x.halves.write(t);
                 count(|s| { s.sent += 1; s.gpu += 1; s.copied += (w as u64) * (h as u64) * 4; });
-                emit(&Ev::Paint { id, w, h });
+                emit(&Ev::Paint { id, epoch: x.epoch, half: t as u32, w, h, rects: vec![[0, 0, w, h]] });
                 #[cfg(windows)]
                 if TEXTURES.with(|t| t.get()) {
                     let parent: u32 = std::env::var("CRUNDI_HOST_PARENT").ok().and_then(|p| p.parse().ok()).unwrap_or(0);

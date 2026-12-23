@@ -1,7 +1,8 @@
 # Phase 8: jobs for cloud sessions
 
-Jobs A to E are done and joined (24 Dec). **The second batch, F to K, is at the
-end, with rules of its own; read "For every job" first, then those.**
+Jobs A to E are done and joined (24 Dec). **The second batch, F to K, and the
+jobs after it, L to Q, are at the end; read "For every job" first, then the
+second batch's rules, which hold for L to Q too.**
 
 Five jobs the owner runs as Claude cloud sessions, beside the factory. Each is
 code that waits for nobody and that nobody else is writing. Your prompt names
@@ -330,3 +331,330 @@ web's side is run in node to get the expected values, never worked out by hand.
    from `api.rs` and `live.rs` afterwards.
 10. "Left to the caller" of the same document: each of those a line in the module's own documentation, where the caller looks.
 11. `plain_text`: thousands of nested marks do not end the client: a depth limit, a test with 100,000.
+
+## Job L: the factories' second repair, and the canvas's first
+
+Files: `native-v2/crates/planning/src/factories/**` (of `mod.rs` leave the keeper: PC builder 1 adds it now),
+`native-v2/crates/core/src/flow/{edit,live}.rs` (`edit.rs` new), `native-v2/test/planning/factories.mjs`. From the Tech lead's reading of
+jobs J and G; none reproduced: check each in the code first, and say so if one is wrong. Each point whose number is **bold** gets a test
+that fails on today's code. F is `factories/`, C is `factories/canvas/`. The web's canvas is `tools/factory-flow/src/`.
+
+Saving (F/edit.rs):
+
+1. **J1** `on_signed_in`: a kept factory leaves `Kept` only when it is really shown (inside the closure), not before `leave` runs.
+2. **J2** `leave`, `ask_leave`: with the question up a second leave only replaces the destination; `let_go` only when there is one. A
+   replaced question's "cancelled" must not take the new destination away.
+3. **J4** `unsaved`: for a sign-out this person's only; for quitting everybody's, with whose it is.
+4. **J5** a sign-out answers the waiting callers of `save_unsaved` with false.
+5. **J8** text that is no number is empty, not the smallest value: "abc", "80%" (80), "7.5"; `clamp_num`, F/view.rs `percent`.
+6. J10 a full stop after the server's words in the question (`flow::live::sentence`).
+
+The canvas, worst first:
+
+7. **G1** C/map.rs: the minimap moves the view only for a press that began on it, never while something is held. As on the web it is dragged
+   relatively and takes the wheel.
+8. **G2** `take_scene`: a new scene that comes late does not leave the dropped step drawn "in hand".
+9. **G4** arrow keys: presses on one step within 1.5 s are one undo step.
+10. **G5** in Edit the view is fitted when opened, on Tidy, on Fit and on a new size, not at every change of the outline.
+11. **G6** leading an output to the step it already leads to is no edit, and that step is not offered in "Connect somewhere else…".
+12. **G9** closing a department moves the choice to it; Delete does nothing to a step that is not seen.
+13. G3 `glide_to` obeys `cx.reduce_motion()`.
+14. G7 one tooltip for the canvas with the web's words (nodes.jsx 83 to 176): questions, warnings and their fix, frames, note ports.
+15. G8 a note port on a closed department. G10 in a run the view is fitted again when Out now comes or goes. G11 a click without a drag
+    does not stop a glide. G12 the time of a return in Returns to read. G13 a second line where two steps have one name.
+    **G14** every line break and control character in a name is one space.
+16. **G17** C/edit.rs moves to `core/src/flow/edit.rs` with its tests, as `redesign-8-4a.md` 7 says; the old editor's own `can_connect`,
+    `connect`, `remove_nodes`, `tidy` and `lanes` go, and it calls core's.
+17. G18 `keep_folds` keeps one watcher. 
+18. A step's card in a run shows the server's own row where there is one ("Panel dev waits for a permission"), as on the web; core's
+    words only without it (`flow/live.rs`, about 1037).
+19. Pictures of what changed on screen, in `native-v2/screens/redesign-8/cloud/L/`.
+
+## Job M: Git's repairs
+
+Files: `native-v2/crates/workspace/src/git/**` and `native-v2/crates/core/src/git/**`. Nothing on the server or the web: their half is done by
+the web builder. From a reading of job H by the web builder, not run: check each in the code first and say so if one is wrong. Paths are in
+`workspace/src/git/`. A test that fails on today's code for H2, H3, H5, H6, H7, H8, H9, H11, H12, H13, H14 and H20. The web's code is
+`app/vendor/crundi-git.js` and `src/git/`. Pictures of what changed on screen in `native-v2/screens/redesign-8/cloud/M/`.
+
+- **H1** "On origin too" of Delete: the server (being repaired by the web builder in this run) deletes the remote branch the local
+  one FOLLOWS, which can have another name. Where the names differ, the choice and the question name it ("Delete feature/x here
+  and dev on origin"); take the server's own title and body where it sends them.
+- **H2** asks.rs:650 (w::modal) with modal.rs:77. A press outside the question closes it while the act is still going; the web
+  locks it. If the answer is then `stale`/`confirm`, asks.rs:190 draws on a closed sheet: nothing is said, and the person believes
+  the reset or delete was done. The same act can also be started again. Repair: refuse the scrim (and Esc) while busy; if the
+  sheet is gone when an answer comes, ask again or say it was not done. Also free `busy` if the session ends during the act, or
+  Esc stays dead.
+- **H3** asks.rs:387-396 (with_refs), 398, 409, 427, 458-522, 92-99, 154-175. An answer that comes after the person went to
+  another project or repository still opens its form or question over the new one, and acts in the one they left (branch names are
+  often the same). The web checks the project after each read. Repair: after each await compare the store's project and repository
+  with what is on screen; drop it, or name the project in the title.
+- **H4** asks.rs:833-851 (Is::Tiles). Reset's three choices stand side by side, about 133 wide each in the 440 question, with
+  `.truncate()` titles: "Keep the changes, not staged" and "Throw the changes away" are cut, so the destructive one cannot be told
+  from the others. The web stacks them (ds-opts--col). Repair: a column, titles whole.
+- **H5** branches.rs:153-158 (derive). The row under the keys is found again by `*r == w`, the whole row. When the read started by
+  opening brings a new count or date, the row is "lost"; Enter with something typed then takes "Create <typed>" and makes and
+  checks out a new branch instead of the chosen one. Repair: find it by kind and name.
+- **H6** store.rs:936 with asks.rs:261-262. On an older server Push and Pull never go: the old route is used only when args has no
+  keys, but `go` always sends {"how":null} or {"remote":null,...}, so it answers "does not support it yet". Repair: count only
+  args that are not null, as `body` does.
+- **H7** asks.rs:274 with store.rs:932-937. On an older server Discard answers "not supported", though the menu shows it live. The
+  web's olderAct asks, then uses /api/git/discard per file with "This server also throws away what is staged." A feature of today
+  is lost. Repair: the same path and note.
+- **H8** asks.rs:464. A merge into the branch checked out sends no `into`; a terminal or another chat may check out another one
+  meanwhile. Always send `into` (the server accepts the current one). For cherry-pick and revert: read the branch again just
+  before, and ask again when it changed.
+- **H9** asks.rs:413-416. Upstream for a branch not on the remote yet: the guess is not in the list, so the FIRST remote branch is
+  chosen and Save makes the branch follow an unrelated one. Start on "None" (the web is changed the same way).
+- **H10** asks.rs:141-143. After "Stash them, then try again" nothing says the changes are in the stash; the web does ("Your
+  changes wait in the stash..."). They look lost. Repair: say it, also when the retry stops on a conflict.
+- **H11** asks.rs:103-104. An operation the store no longer has (server restarted) counts as done: `then` hears Ok, so picks are
+  cleared and a stash-then-retry goes on. The web drops it. Repair: end it as unknown, without then(Ok). The subscription kept in
+  MINE stays after such a reset too: drop it.
+- **H12** acts.rs:117 with store.rs:416, 932, 952. Until capabilities are known (caps None), every act is greyed "Not supported by
+  this server" and refused. Repair: `older` only when caps are known to lack it.
+- **H13** asks.rs:387-396. Refs read are given to the caller but not stored, so at.now(cx) after it knows no remotes when no graph
+  was shown: New tag has no "Push it to origin", Merge no "Into", tag Delete no "On origin too", Push to says "origin" when the
+  only remote has another name, and no-upstream offers no way on (127, 130). Repair: store what was read, or give it to Now.
+- **H14** graph.rs:152 (`picks.retain`). A search or filter that hides a commit chosen for cherry-pick drops it without a word;
+  the web keeps it. Repair: keep picks until Clear, Esc or Picked, and order those not in the rows by date (asks.rs:371-375 puts
+  them last).
+- **H15** commit_view.rs:288 (failed: None) with asks.rs:166. With nobody listening, the server's detail (hook output, why the
+  remote refused) is never shown, only a toast, and Try again is dropped. Repair: a way out for the detail and for Try again,
+  which the bands of 4a take. Also pass(Do::Conflicts) names no repository; when that screen is gone a conflict leaves only a
+  toast. The web opens the repository's conflicts.
+- **H16** asks.rs:192-193. A checkout that answers `dirty` after a confirmed question offers only the general "Stash them, then
+  try again"; the checkout's own "Discard them..." (292-303) is missing. Repair: send that answer through `checkout`'s own arm.
+- **H17** asks.rs:394, 412, 431. The retry is an empty closure, so "Try again" can show and do nothing. Repair: no retry (the web
+  gives null), or the real one.
+- **H18** commit_view.rs:296-308. After Pop or Drop of the open stash, the view stays with live buttons on a stash that is gone;
+  the web closes it (crundi-git.js:3967). Repair: Says::Close when they succeed.
+- **H19** asks.rs:155. A cancelled operation ends without a word; the web says "Cancelled".
+- **H20** branches.rs:141. News for all repositories comes with repo "", and only stashes.rs:28 handles that. For a nested
+  repository "Your n changed files come with you" goes stale. Repair: the same condition as stashes.rs.
+- **H21** graph.rs:207-233. The filter menu opens with the refs held (none the first time) and does not fill when they come.
+  Repair: read, then open, or redraw on Kind::Refs.
+- **H22** menus.rs:139. "Copy the message" copies the subject only; the web adds the body. commit_view.rs:138 (as_row) drops it.
+- **H23** diff/model.rs:331 (Commit). The server's `truncated` is not read, so "Cut short: the commit is too large to show whole"
+  (crundi-git.js:2365) is missing.
+- **H24** asks.rs:847. Danger buttons ignore their icon (web: trash, rotate, arrow up).
+- **H25** asks.rs:553 with form.rs lose_list. A lost commit's date at the row's end and its full text as a tooltip are missing.
+- **H26** asks.rs:437 with 799-804. Push to's branches lack their second line ("Follows ...", "Not pushed yet"); the dropdown
+  takes labels only.
+- **H27** commit_view.rs:193. The open stash's Drop is a solid danger button; the web's is ghost danger.
+- **H28** commit_view.rs:290-293. Lists (Stashes, Tags, branches) open at the mouse even when opened by the keys. Repair: the
+  button's bounds.
+- **H29** The commit's hash button shows twice when the view is narrow (commit_view.rs).
+
+## Job N: the page parts' repairs
+
+Files: the part files of `native-v2/crates/widgets/src/` that job F wrote (`code_row`, `code_view`, `cols`, `crumbs`, `drop_mark`, `figure`,
+`foot_band`, `kv`, `log_buf`, `log_view`, `lrow`, `meter_line`, `notice`, `row2`, `sect`, `sel_text`, `set_row`, `split_pane`, `stat`,
+`tile_grid`, `tree`, `view_page`, `watch`, `zoom_view`), new files beside them, their lines in `lib.rs`, their sizes in `sizes.rs`,
+`app/src/gallery/parts.rs`, and the `Dirty` of F24 in `form.rs` and `modal.rs`. No other shared control: the Native client developer works on
+those. From a reading of job F, not run: check each first and say so if one is wrong. **F1 and F2 first: they draw while idle.** A test that
+fails on today's code for F1, F2, F3, F8, F11, F14, F15, F16, F20 and F30. Every changed part is shown in the gallery in its new states.
+Pictures in `native-v2/screens/redesign-8/cloud/N/`. A caller in another crate that no longer compiles is adjusted, and named in your last
+message. Also the five small widget repairs job F named in its own last message, if they are in these files.
+
+- **F1** code_view.rs:23 (code_ready). Called only by the gallery (app/src/gallery/parts.rs:146). The app keeps
+  theme/src/lib.rs:1397, a caret blinking each 500 ms until 10 s without typing, so a still screen draws. 4a section 4 wants a
+  still caret for every field, set in widgets::init. Repair: call it from init (lib.rs:185), remove the theme's blinking and the
+  gallery's call, which hides this. Blocking by the idle rule. You may change those lines of theme/src/lib.rs.
+- **F2** log_view.rs:75 (`set`). It compares the cleaned words (no colour codes, tabs expanded, no \r, old lines dropped) with the
+  raw text. An output with any of these, or over 4000 lines, is never "the same": each poll clears it, drops the selection and
+  draws again though nothing changed. Blocking by the idle rule. Repair: keep the last text given and compare that; when the new
+  text starts with the old, append the rest.
+- **F3** log_view.rs:109-111 (`gone`). The selection is dropped each time old lines leave the top, even if its lines are still
+  there: in a busy full log nothing can be selected for long. Repair: move it by the rows dropped; clear only if it was in them.
+- **F4** code_row.rs. Painted code cannot be selected or copied; the web bars only the numbers and the sign. Code in a diff, blame
+  or conflict can no longer be copied. Repair: a selection over the list's rows, as log_view has.
+- **F5** code_row.rs:152-233. The numbers scroll away sideways with the text (4a 11.5: text scrolls under still numbers, both
+  halves together), and only a press on a number is told, not a drag over them. Repair: a text offset with the numbers held and
+  the text clipped after them, and moves told while the button is held.
+- **F6** cols.rs:37. The list side is itself the scroller, so a uniform_list cannot stand in it and every row is laid out (images,
+  secrets, schedules, media). Repair: let the caller give a list that scrolls itself.
+- **F7** cols.rs:14-37. Under 760 with a detail open, the view's own bar must stand back (ds.css `.ds-bar:has(+
+  .ds-cols.is-open)`), but the bar is outside cols and its caller does not know the width: a narrow panel shows two bars. Repair:
+  cols(..).bar(..), left out then.
+- **F8** foot_band.rs:52. The band's id is its words. While a job runs they change ("Rebasing ..., 2 of 5"), so Cancel or Stop
+  loses focus, tooltip and a press in progress: take a key. foot_band.rs:30 drops a fourth button silently: a git failure has its
+  helps, Details and Dismiss, so Dismiss can vanish; keep all. Its lead can be a spinner (the web's running band). Two sizes as on
+  the web: the page's 48, and Files' slim one, 40/12.5/14 (files.css:125).
+- **F9** lrow.rs:37 (`rt`). Takes words only, so it cannot hold a figure with its line (4b SV4, the web's service rows) or an
+  elapsed (a live run's clock). Repair: let a right line be an element.
+- **F10** tree.rs:44 (TreeRow). No "…", right click or Menu key per row; Docker's stacks need them (4b DK4). Repair: an optional
+  RowMenu per row.
+- **F11** tree.rs:190 (`go`). Arrows, Home and End move the ring but never bring the row into view: in a long tree the keys leave
+  the screen. Repair: scroll to the row.
+- **F12** field.rs:14. "Search in a bar" is half there: under 560 the web folds it to an icon that opens a row of its own under
+  the bar, and Esc clears, then closes. No part offers this. Repair: a shared bar_search.
+- **F13** notice.rs:100-102 (not_loaded). One `what` for two sentences and no icon: a missing route reads "This server does not
+  support the notes" (web: "support notes", with the tab's icon). Repair: add name and icon.
+- **F14** watch.rs:43, 63. `now()` while a request is out asks nothing until the next turn, so after an own change the old answer
+  can stand a whole period. Repair: remember it and ask when Asked is let go.
+- **F15** view_page.rs:76. The keys are taken when `alone` first becomes true, so a panel narrowed under 760 while one types loses
+  the field. Back does not return the keys to the row (web crundi-services.js:539). Repair: take them only on opening; give them
+  back.
+- **F16** tile_grid.rs:72-98. A click does not move the keyed tile, so after the viewer closes the arrows start at tile 0. It is
+  kept by index, so a new file at the front moves the ring to another file. `menu` (65) gives no place, so by the keys it opens at
+  the mouse. Repair: set it on mouse down, keep it by id, pass the tile's bounds.
+- **F17** tile_grid.rs:18 (media). Under 560 the web has three across, 8 apart (media.css:52-58); missing. A cut tile name has no
+  tooltip.
+- **F18** lrow.rs:80 and tree.rs. A cut second line has no tooltip with the whole of it (the web has).
+- **F19** view_page.rs:86, cols.rs:37, tile_grid.rs. No scrollbar, though the web shows a thin one and redesign-8.md:210 lists
+  w::scrollbar.
+- **F20** split_pane.rs:29. Only the LEFT keeps its width. The graph's commit detail (the web's 720 on the right) must keep the
+  right one. Repair: say which side is held.
+- **F21** log_view.rs:465. "Copy the log" copies only the filtered lines; the web copies all. PRE_MAX is 4000 against 5000 for the
+  web's Docker log.
+- **F22** zoom_view.rs:74 (`set`). The replaced picture is never dropped from the window's atlas, so going through many photos
+  likely keeps their memory (read, not measured). A GIF or moving WebP stands still. Repair: drop_image on the old one; frames
+  while it is on screen.
+- **F23** figure.rs:30, 41. Past its limit always `bad`; Docker's stats are `warn` on the web. Repair: a tone. Docker's larger
+  chart (300 by 60, two series) is not offered.
+- **F24** view_page.rs (Dirty). Not used by form or modal; 4b 4.2 wants a form with three changed fields to ask at Esc, scrim and
+  Cancel.
+- **F25** code_row.rs:214. The removed sign is "-"; the web's is "−" (U+2212). Hover lights both numbers of a row; the web only
+  the one pointed at.
+- **F26** lrow.rs:66. A quiet or off row with a warn or bad line stays coloured; the web makes it t3.
+- **F27** log_view.rs / log_buf.rs. Bold is ignored; End at the end with Follow off follows again but the button still shows off
+  (140); set_find (95-100) turns Follow on though it was turned off; the filter stays 280 under 560; selecting past an edge
+  scrolls only while the pointer moves; tabs are copied as spaces.
+- **F28** kv.rs:23. Copy on an empty value is a dead button (web hides it). kv.rs:41 opens any address unchecked; other places
+  allow only http(s).
+- **F29** set_row.rs:39. A field is always 200; a date and time field is 240 on the web.
+- **F30** sel_text.rs:24. The selection is byte places, so when the value changes it covers other letters. Repair: clear it when
+  the text differs.
+- **F31** log_view.rs. One very long line is copied and wrapped whole at each draw. Kept in mind, not blocking.
+
+## Job O: native widgets' repairs
+
+Files: `native-v2/crates/native-widgets/**`; new states in `native-v2/crates/app/src/gallery/native.rs`. Core's `nw_*` only for I9
+(one function that names the sources a view reads). No shared control in `crates/widgets`. From a reading of job I, not run: check
+each first and say so if one is wrong. A test that fails on today's code for I1 to I14, I17 and I18. Pictures in
+`native-v2/screens/redesign-8/cloud/O/` (job I's folder is a lower-case `i`: never add an `I` beside it).
+
+**Serious**
+- **I1** leaf.rs:158-160 with 45-57 (`Hand::press`). A press acts on the wrong row. When a row's data changes but the button looks
+  the same, `set` stores the new row and returns without drawing, so the drawn click still holds the OLD row. Rows known by place
+  (`i:0`): a new item comes in front, "Open" with `params: {id: "row.id"}` runs for the item that stood there before. The same for
+  an alert's, an empty state's and a download's button. Repair: read the row at press time (keep it in a shared cell the click
+  reads), or draw again when the row changed.
+- **I2** inputs.rs:248 (`later`). Text typed less than 800 ms ago is lost when its field goes: the widget closes, a new view
+  comes, its row goes, a tab turns (runtime.rs:210). 9.4 asks for a save "when it goes". Repair: on release and before a part is
+  dropped, send an unsaved draft straight to the host (the `Native` may be gone by then). A form's draft is not sent.
+- **I3** runtime.rs:210, 307, 317, 331. A folded section, another tab or a shut accordion item inside a ROW loses its parts:
+  drafts, form drafts, a table's sort, an opened log. `recs.retain` drops every unvisited key with `@`. Outside rows they are
+  kept, and the web keeps bodies built and hidden. Repair: drop a part only when its row is gone.
+- **I4** runtime.rs:451-456 (`r.visited`), 505-522. A form split over tabs or sections leaves out what was typed on a tab that is
+  not showing: neither checked nor saved, and it says "Saved". The web sends every field built so far. Repair: count fields that
+  are only folded away; leave out those a `show` hides, as now. When a folded one is wrong, open its tab or section first, then
+  focus it.
+- **I5** layout.rs:372, 405; table.rs:159, 188. A press on a control inside a clickable card, list row or table row also runs the
+  card's or row's action. Only `Hand::press` stops the click. These do not: switch, slider, pills, segments, stars, swatches, the
+  stepper, text and date fields (placing the caret is enough), section and accordion heads, tabs, sort heads, calendar arrows and
+  days, "Show all", Copy, a field's Retry. The web ignores presses on `button, a, input, select, textarea, label`. Repair: one
+  helper that stops the click, on every control of this crate.
+- **I6** runtime.rs:384 and inputs.rs:231. gpui-component's button takes no focus (button.rs:878), so a field does not blur when a
+  button is pressed. Two harms. (a) Type, then press "Send" at once: `run`, `prompt` and `emit` read the value from before the
+  last 800 ms; the web's blur saves first. (b) A button that empties the field (`set store.q ""`) does nothing visible: the field
+  is still `editing`, ignores the new value and keeps the old words. Repair: before a press's actions run, send all due drafts
+  into the store. A key set by an action always replaces what a field shows.
+- **I7** runtime.rs:485-486. A form inside a row submits with `row: None`: `row.id` in its actions is empty or null, and so is a
+  label with `row.*`. Repair: keep the row with the form's key and pass it.
+- **I8** svg.rs:24, `walk`, `marks`; draw.rs:110. A drawing can end or freeze the client, and the server's check has no limit on
+  nesting or on numbers (src/widget-native.js:818). `walk` calls itself per level: thousands of nested `<g>` fit in the 64 KB
+  allowed, more when the svg comes by a path, and would overflow the stack (surely on Windows' 1 MB, not sure on Linux).
+  `stroke-dasharray="0.0001"` makes millions of dashes at each draw. A viewBox of 1 by 1000000 is that high. Repair: no more than
+  64 KB also for one by a path, 32 levels, 5000 elements, a dash no shorter than 0.5 px as drawn (else a solid line), at most 2000
+  high. Tests with each.
+- **I9** host.rs:36-58, runtime.rs:94-99, chip.rs:35-41. What `/api/widgets/doc` really answers cannot be used. It has no
+  `sources`, so `world_of` reads none: every value already pushed is missing until it next changes, in a second copy and in the
+  chip too. Also `chipView` (not `chip.view`), `storeDefaults` (not `store`) and `when` are not read. Repair: `Doc::of_answer`,
+  tested with an answer of src/widget-api.js:492; at the start read every source the view, the chip's face and `when` name,
+  declared or not; `Doc` gets `when`.
+- **I10** runtime.rs:395-406. A checklist with `bind` and an action never marks its row busy: a quick second press unticks it and
+  sends the action again while the first runs. Repair: the same busy guard as other presses, from before the save.
+
+**Medium**
+- **I11** runtime.rs:372, 466. `check` (and sort, filter, download by id) finds only parts outside rows. A button in a row with
+  `check: "note"`, the field beside it, checks nothing and sends an empty required field. The other way round, a field hidden by
+  `show` IS checked: the press then does nothing and says nothing. Repair: look in the press's own row first, then outwards; count
+  only fields that `show` lets be.
+- **I12** inputs.rs:637-658 with layout.rs:318; layout.rs:320; inputs.rs:478, 502, 513; calendar.rs:84. Arrows (9.4). In tabs
+  drawn as segments the first arrow turns the tab but focus stays behind, so the second does nothing. The tab bar, pills, stars,
+  swatches and the calendar's days have none, and each item is a Tab stop of its own (42 in a calendar). Repair: one stop a group
+  and arrows that move the focus; Home and End; in the calendar a day, a week, Page Up and Down a month, as the date picker.
+- **I13** content.rs:414, 439; graph.rs:74; inputs.rs:473; layout.rs:320; table.rs:199; heatmap.rs:118. The wheel up and down over
+  a wide table, log, code, graph, heatmap, tab bar or segments moves it sideways too: GPUI turns the wheel unless
+  `restrict_scroll_to_axis` is set. 9.3 says the wheel goes on to the page. Repair: set it on all seven (planning's notes do).
+- **I14** inputs.rs:552-571. A choice with `from`: the picked row's NUMBER is looked up in the options of now. If the data changed
+  while the menu was open, another option is chosen. Repair: keep the values with the menu. Also its `opener` is the bare
+  component key ("12"), the same in two widgets: opening B's menu within 300 ms of closing A's is swallowed. Put the copy's entity
+  id in it.
+- **I15** leaf.rs:264-269. Each mouse move over a chart paints its lines, axis and legend again (9.5: only the tip and the
+  crosshair). tests.rs:319 expects today's behaviour and changes with it. Repair: a small view of its own for tip and crosshair,
+  told only when another point is hit. svg.rs:24 parses and works out the drawing at every draw and measure (9.6: kept while
+  nothing changes): keep it with the leaf, as `plot` is.
+- **I16** layout.rs:395-412, 204-226; content.rs:409, 438. `list` with `item`, `grid` with `items`, a wrapped log and code lay out
+  all rows or lines on every change (up to 500 rows, code with no limit), seen or not. Repair: `cull_of` with remembered heights
+  for lists and for logs and code that do not wrap; a cap on words drawn from data (about 20,000 characters a part, "…" after).
+- **I17** inputs.rs:231. A value that comes from another device while the person only stands in the field, nothing typed, is not
+  shown after he leaves either; the old one stays until the next change. Repair: on blur, when nothing was typed, show what the
+  key holds. The web has the same fault (inputCtl).
+- **I18** inputs.rs:264. A second save of the same value while the first is still under way answers "done" at once, also if the
+  first then fails: `[save, run]` runs on a value that was not saved. Repair: wait for the save under way.
+- **I19** leaf.rs:65-68; runtime.rs:390, 454. When two rows failed, a list shows either one's line, by chance; a table's and a
+  graph's line does not say which row. The failure of a row that is gone is never forgotten, and one kept by place moves to
+  another row. Fields in rows are ordered by key as text ("i:10" before "i:2"), so the wrong "first" bad field gets the focus.
+  Repair: all failed rows, each under its own; forget a row's failure with its row; order by place.
+- **I20** layout.rs:287-347. Section and accordion open at once; 9.3 and 9.11 want 120 ms, once, none under reduced motion.
+
+**Small**
+- **I21** inputs.rs:326-331: a placeholder that reads data is set once and never again.
+- **I22** inputs.rs:364-370: past `maxLength` the whole text is set again and the caret jumps to the end; typing in the middle
+  breaks.
+- **I23** runtime.rs:527: after a form's save every field counts as saved, also one typed in while it went; a reset clears it too.
+  Compare with what was sent.
+- **I24** download.rs:46: its Retry has no refresh icon (a field's Retry and the web's have).
+- **I25** heatmap.rs: a column's name is cut to two letters with no tooltip (the web gives the whole name).
+- **I26** table.rs:216-227: rows with cells are as high as the tallest of 16; a taller one further down is cut.
+- **I27** runtime.rs:561, 567 and leaf.rs:233: a tab, a fold or a calendar day kept in the store whose save fails says nothing
+  (the web too). At least a line in the log.
+- **I28** inputs.rs:584-600, not sure: a slider let go outside the window may stay "in drag" and ignore new values. Check on the
+  PC.
+
+One more, small: a chart's click runs no action (struck from `redesign-8-3.md` 9.5: no client has it, the schema neither). Date fields keep the
+design system's words ("Not set", "Thu 24 Dec 2026"); the web follows.
+
+## Job P: native widgets' missing parts
+
+After job O has joined, not before (it needs O's `Doc` with `when`). Files: `native-v2/crates/native-widgets/**`,
+`native-v2/crates/app/src/gallery/native.rs`. `docs/build/redesign-8-3.md` section 9 is the spec, `app/vendor/crundi-native-widgets.js` the web.
+
+1. The **audio player**: every look, the position, the line when it fails; playing goes through a new call of the host (a fake one in the
+   gallery and the tests). The position is told four times a second, only while it plays and is in view.
+2. The **`when` rules**, as logic: never at the first values, only `sound` and `speak`, once for all copies of a widget by revisions, as the
+   web's `whenTriggers`.
+3. The **`file`** and **`draw`** fields up to `Host::upload`: size and kind checked as on the web, progress, failure with Retry, removal.
+
+Not in it: mic, camera, the sound behind `Do::Sound` and `Do::Speak`, and the widgets on the screens (delivery 3).
+
+## Job Q: core follows the rules the web corrected
+
+Files: `native-v2/crates/core/src/{nw_names,sched_words,hp_words,nw_chart}.rs`, `native-v2/crates/core/src/flow/model.rs`, one new file for a
+table if you need it with its `mod` line, `scripts/fixtures/native-widgets/chart-ticks.json` (a row). No screens, no pictures: `test -p
+crundi-core`, then `check` of the whole client. On this branch four fixture tests of core are red, because the web's faults were
+repaired and the fixtures with them; the code follows, never the fixtures.
+
+1. `nw_safe_names_fixture`: a saved file's name keeps every combining mark (`\p{M}`) of any script beside letters and digits. std has no
+   general category: a table of ranges, made by a small script in `native-v2/tools/` from node's own `\p{M}`, and a test that the table is
+   what the script gives.
+2. `schedule_words_fixture` and `homepool_words_fixture`: what the web says when a value is missing or odd. The web's code is
+   `app/vendor/crundi-schedule.js` and `crundi-homepool.js` as they are now; port what changed, not row by row.
+3. `canvas_fixture` (`flow/model.rs`), two rules of `tools/factory-flow/src/convert.js`: a note's words stand in the middle of its line, else in
+   the nearest free place along it, else beside it; in the editor a card of errors (8 right of the step, 148 wide, 14 and 16 for each line
+   of 17 letters) is in the way of words like a step.
+4. Two nearly equal values on a chart's axis: the web widens the range by 10%, core draws it flat. As the web, with a row in the fixture;
+   Android's test reads its own copy, leave that.

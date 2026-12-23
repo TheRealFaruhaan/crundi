@@ -165,7 +165,7 @@
      "time": "09:00"
     }
    },
-   "expect": "Once,  at 09:00"
+   "expect": "Once, no date set"
   },
   {
    "fn": "whenWords",
@@ -474,7 +474,7 @@
   },
   {
    "fn": "whenWords",
-   "name": "a fraction alone has no name",
+   "name": "a fraction alone is no day",
    "input": {
     "w": {
      "mode": "recurring",
@@ -484,11 +484,11 @@
      ]
     }
    },
-   "expect": "Every undefined at 09:00"
+   "expect": "No days chosen"
   },
   {
    "fn": "whenWords",
-   "name": "a fraction among days is left out of the names",
+   "name": "a fraction among days is left out",
    "input": {
     "w": {
      "mode": "recurring",
@@ -499,11 +499,11 @@
      ]
     }
    },
-   "expect": "Tue at 09:00"
+   "expect": "Every Tuesday at 09:00"
   },
   {
    "fn": "whenWords",
-   "name": "seven with a fraction is every day",
+   "name": "six and a fraction are not every day",
    "input": {
     "w": {
      "mode": "recurring",
@@ -519,7 +519,7 @@
      ]
     }
    },
-   "expect": "Every day at 09:00"
+   "expect": "Mon, Tue, Wed, Thu, Fri, Sun at 09:00"
   },
   {
    "fn": "whenWords",
@@ -615,7 +615,7 @@
      "session": "resume"
     }
    },
-   "expect": "Agent · resumes "
+   "expect": "Agent · resumes a session"
   },
   {
    "fn": "doesWords",
@@ -840,7 +840,7 @@
      }
     ]
    },
-   "expect": "Starts undefined if it is stopped"
+   "expect": "Starts web if it is stopped"
   },
   {
    "fn": "doesWords",
@@ -1009,7 +1009,7 @@
     },
     "label": true
    },
-   "expect": "a card is "
+   "expect": "a card, no status chosen"
   },
   {
    "fn": "condWords",
@@ -1030,7 +1030,7 @@
      "type": "kanban"
     }
    },
-   "expect": "a card is "
+   "expect": "a card, no status chosen"
   },
   {
    "fn": "condWords",

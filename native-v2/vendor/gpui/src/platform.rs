@@ -1807,6 +1807,40 @@ pub trait PlatformAtlas {
     fn contains(&self, _key: &AtlasKey) -> bool {
         false
     }
+
+    // crundi patch (h): page textures (page_texture.rs). Each answers "not supported" here;
+    // the wgpu, Direct3D 11 and Metal atlases implement them.
+    /// A colour texture of its own, `size` device pixels, as one tile. None: not supported.
+    fn new_page_texture(&self, _size: Size<DevicePixels>) -> Result<Option<crate::PageTile>> {
+        Ok(None)
+    }
+    /// `rect` of `bytes` (rows of `stride` bytes, the whole picture, in `format`) into the
+    /// same rectangle of the page texture. No other copy than the renderer's own staging.
+    fn write_page_texture(
+        &self,
+        _page: &crate::PageTile,
+        _rect: Bounds<DevicePixels>,
+        _stride: usize,
+        _bytes: &[u8],
+        _format: crate::PageFormat,
+    ) -> Result<bool> {
+        Ok(false)
+    }
+    /// Let the texture go (the renderer keeps it for a frame already submitted).
+    fn drop_page_texture(&self, _page: &crate::PageTile) {}
+    /// The texture is still the renderer's (not lost with its device or a cleared atlas).
+    fn page_texture_live(&self, _page: &crate::PageTile) -> bool {
+        false
+    }
+    /// The texture's pixels, BGRA, rows of 4 x width bytes (screenshots, the self-check,
+    /// tests). None: not supported.
+    fn read_page_texture(&self, _page: &crate::PageTile) -> Result<Option<Vec<u8>>> {
+        Ok(None)
+    }
+    /// Which GPU the atlas's device is (step 4). None: pages come as pixels.
+    fn page_gpu(&self) -> Option<crate::GpuIdentity> {
+        None
+    }
 }
 
 #[doc(hidden)]

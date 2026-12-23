@@ -3,7 +3,7 @@
 //! no press: the button it stands in is the bar's. It is a view of its own,
 //! so a value draws the chip again and not the bar.
 
-use crate::host::{Doc, Host};
+use crate::host::Host;
 use crate::eval::{Eval, World};
 use crate::model::{self, Env, Model};
 use crate::runtime::{now_ms, source, world_of};
@@ -23,7 +23,6 @@ const MOST: Pixels = px(200.);
 
 pub struct ChipFace {
     host: Rc<dyn Host>,
-    doc: Rc<Doc>,
     view: View,
     world: World,
     parts: Vec<Model>,
@@ -39,7 +38,7 @@ pub fn chip_face(host: Rc<dyn Host>, cx: &mut App) -> Entity<ChipFace> {
     let view = View::parse(&json!({ "sources": sources, "view": doc.chip_view }));
     let world = world_of(&*host, &doc);
     cx.new(|cx| {
-        let mut c = ChipFace { host, doc, view, world, parts: vec![], timer: None, seen: true };
+        let mut c = ChipFace { host, view, world, parts: vec![], timer: None, seen: true };
         c.work_out(cx);
         c
     })
@@ -48,8 +47,9 @@ pub fn chip_face(host: Rc<dyn Host>, cx: &mut App) -> Entity<ChipFace> {
 impl ChipFace {
     /// A source has another value (or fails, or works again).
     pub fn data_changed(&mut self, name: &str, cx: &mut Context<Self>) {
-        if !self.doc.sources.iter().any(|s| s == name) { return; }
-        self.world.data[name] = source(&*self.host, name);
+        let v = source(&*self.host, name);
+        if self.world.data.get(name) == Some(&v) { return; }
+        self.world.data[name] = v;
         self.work_out(cx);
     }
     /// A key was saved.

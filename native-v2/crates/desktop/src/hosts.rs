@@ -19,7 +19,7 @@
 use crundi_operations::web as ops;
 use crundi_webview::{engine, frames};
 use gpui::{prelude::FluentBuilder as _, *};
-use std::{cell::RefCell, collections::HashMap, rc::Rc, sync::Arc, time::{Duration, Instant}};
+use std::{cell::RefCell, collections::HashMap, rc::Rc, time::{Duration, Instant}};
 
 /// How many chat frames are live at once.
 const MAX_LIVE: usize = 4;
@@ -192,7 +192,7 @@ impl ops::Host for OpsHost {
     fn frame_failed(&self, key: &str) -> bool { frames::failed(key) }
     fn frame_painted(&self, key: &str) -> bool { frames::painted(key) }
     fn frame_crashed(&self, key: &str) -> bool { frames::crashed(key) }
-    fn frame_image(&self, key: &str) -> Option<Arc<RenderImage>> { frames::image(key) }
+    fn frame_texture(&self, key: &str, window: &mut Window) -> Option<PageTexture> { frames::texture(key, window) }
     fn frame_url(&self, key: &str) -> String { frames::url(key) }
     fn frame_title(&self, key: &str) -> String { frames::title(key) }
     fn frame_loads(&self, key: &str) -> u64 { frames::loads(key) }
@@ -249,20 +249,18 @@ pub struct LiveFrame {
     origin: Point<Pixels>,
     size: (f32, f32),
     look: Option<frames::Look>,
-    image: Option<Arc<RenderImage>>,
 }
 
 impl LiveFrame {
     fn new(key: String, cx: &mut Context<Self>) -> Self {
-        LiveFrame { key, url: String::new(), focus: cx.focus_handle(), origin: Point::default(), size: (0., 0.), look: None, image: None }
+        LiveFrame { key, url: String::new(), focus: cx.focus_handle(), origin: Point::default(), size: (0., 0.), look: None }
     }
 
     /// The page moved (painted, loaded, crashed): draw again.
     fn pump(&mut self, cx: &mut Context<Self>) {
         let look = frames::look(&self.key);
         if look == self.look { return; }
-        if look.map(|l| l.frames) != self.look.map(|l| l.frames) { self.image = frames::image(&self.key); }
-        if look.is_none() { self.size = (0., 0.); self.image = None; }
+        if look.is_none() { self.size = (0., 0.); }
         self.look = look;
         cx.notify();
     }
@@ -271,15 +269,17 @@ impl LiveFrame {
 }
 
 impl Render for LiveFrame {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crundi_core::driver::rendered("chat-frame");
+        // The picture: the page's texture in this window (page.rs), written in place.
+        let picture = self.look.and_then(|_| frames::texture(&self.key, window));
         let me = cx.entity();
         let (key, url, look) = (self.key.clone(), self.url.clone(), self.look);
         let over = frames::overlay(&key);
         div().id(SharedString::from(format!("live-{key}"))).relative().size_full().overflow_hidden()
             .track_focus(&self.focus)
             .cursor(frames::cursor_of(look.map(|l| l.cursor).unwrap_or(0)))
-            .when_some(self.image.clone(), |d, i| d.child(gpui::img(ImageSource::Render(i)).absolute().inset_0().size_full()))
+            .when_some(picture, |d, t| d.child(gpui::page_picture(Some(t)).absolute().inset_0().size_full()))
             // The box's size: the page is made (or resized) to it as it is laid out.
             .child(canvas(move |bounds, window, cx| {
                 let scale = window.scale_factor();

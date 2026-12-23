@@ -3,7 +3,7 @@
 //!
 //! - `Source` holds what is drawn: the factory with its undo, its checks, the run or the Dry run's holders. The editor
 //!   and the run screen own one each and put the server's answers in; a change made on the canvas comes out of it as an
-//!   `Edited` (`edit.rs`), saved by whoever listens. The canvas saves nothing.
+//!   `Edited` (core's `flow::edit`), saved by whoever listens. The canvas saves nothing.
 //! - `CanvasView::new(source, mode, cx)` draws it: `view.rs` the frame (pointer, keys, wheel, pan and zoom), `content.rs`
 //!   the drawing (a cached view: a pan inside its margin replays it) and what lies over it while something is hovered,
 //!   chosen or dragged, `marks.rs` the dots and clocks of people at work, `bar.rs` the legend, the zoom and Out now,
@@ -25,7 +25,6 @@ mod bar;
 mod content;
 mod demo;
 mod draw;
-pub mod edit;
 mod map;
 mod marks;
 mod menus;
@@ -37,7 +36,7 @@ mod tests;
 mod view;
 
 pub use demo::drive;
-pub use edit::{Edit, Pick};
+pub use crundi_core::flow::edit::{self, Edit, Pick};
 pub use view::{CanvasEvent, CanvasView};
 
 use edit::{Done, History};
@@ -131,11 +130,12 @@ impl Source {
         self.run = Some(Arc::new(run));
     }
 
-    /// Do an edit: one step to undo. Err: the sentence that says why not ("" for nothing to say).
-    pub fn edit(&mut self, e: Edit, cx: &mut Context<Self>) -> Result<Done, String> {
+    /// Do an edit: one step to undo; within 1.5 s of the last with the same `run` ("move:<id>": an arrow held down), the
+    /// same step. Err: the sentence that says why not ("" for nothing to say).
+    pub fn edit(&mut self, e: Edit, run: Option<&str>, cx: &mut Context<Self>) -> Result<Done, String> {
         let was = self.factory.clone().ok_or_else(String::new)?;
         let done = edit::apply(&was, &e, self.onward)?;
-        self.put(done.factory.clone(), None, Some(e), cx);
+        self.put(done.factory.clone(), run, Some(e), cx);
         Ok(done)
     }
     /// A change made in a panel. `typing`: the field it is typed in; within 1.5 s it is the same step.

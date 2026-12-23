@@ -5722,6 +5722,83 @@ impl Window {
         Ok(())
     }
 
+    // crundi patch (h): page textures (page_texture.rs). From here to the end of
+    // `page_gpu`.
+    /// A page texture of `size` device pixels in this window's renderer. None when the
+    /// renderer has none (a headless or test window) or it could not be made.
+    pub fn new_page_texture(&self, size: Size<DevicePixels>) -> Option<crate::PageTexture> {
+        if size.width.0 <= 0 || size.height.0 <= 0 {
+            return None;
+        }
+        let tile = self.sprite_atlas.new_page_texture(size).ok().flatten()?;
+        Some(crate::PageTexture::new(tile, size, self.handle.window_id(), self.sprite_atlas.clone()))
+    }
+
+    /// `rect` of `bytes` (rows of `stride` bytes holding the whole picture, in `format`)
+    /// into the same rectangle of `texture`. False when it is another window's, lost, or the
+    /// rectangle or the bytes do not fit.
+    pub fn write_page_texture(
+        &self,
+        texture: &crate::PageTexture,
+        rect: Bounds<DevicePixels>,
+        stride: usize,
+        bytes: &[u8],
+        format: crate::PageFormat,
+    ) -> bool {
+        let size = texture.size();
+        let (x, y, w, h) = (rect.origin.x.0, rect.origin.y.0, rect.size.width.0, rect.size.height.0);
+        let fits = texture.window() == self.handle.window_id()
+            && x >= 0 && y >= 0 && w > 0 && h > 0
+            && x + w <= size.width.0 && y + h <= size.height.0
+            && stride >= (x + w) as usize * 4
+            && bytes.len() >= (y + h - 1) as usize * stride + (x + w) as usize * 4;
+        fits && self
+            .sprite_atlas
+            .write_page_texture(&texture.tile(), rect, stride, bytes, format)
+            .unwrap_or(false)
+    }
+
+    /// The texture's pixels, BGRA, rows of 4 x width bytes. Only for screenshots, the GPU
+    /// path's self-check and tests: it waits for the GPU.
+    pub fn read_page_texture(&self, texture: &crate::PageTexture) -> Option<Vec<u8>> {
+        if texture.window() != self.handle.window_id() {
+            return None;
+        }
+        self.sprite_atlas.read_page_texture(&texture.tile()).ok().flatten()
+    }
+
+    /// Which GPU this window draws with (step 4 of the spec). None: pages come as pixels.
+    pub fn page_gpu(&self) -> Option<crate::GpuIdentity> {
+        self.sprite_atlas.page_gpu()
+    }
+
+    /// Paint a page texture over `bounds`, scaled to them. Skipped when the texture is
+    /// another window's or no longer the renderer's.
+    pub fn paint_page(&mut self, bounds: Bounds<Pixels>, corner_radii: Corners<Pixels>, texture: &crate::PageTexture) {
+        self.invalidator.debug_assert_paint();
+        if texture.window() != self.handle.window_id() || !Arc::ptr_eq(texture.atlas(), &self.sprite_atlas) || !texture.is_live() {
+            return;
+        }
+        let visible = bounds.intersect(&self.content_mask().bounds);
+        if bounds.size.width <= Pixels::ZERO || bounds.size.height <= Pixels::ZERO || visible.size.width <= Pixels::ZERO || visible.size.height <= Pixels::ZERO {
+            return;
+        }
+        let content_mask = self.snapped_content_mask();
+        let corner_radii = corner_radii.clamp_radii_for_quad_size(bounds.size).scale(self.scale_factor());
+        let opacity = self.element_opacity();
+        self.next_frame.scene.insert_primitive(PolychromeSprite {
+            order: 0,
+            pad: 0,
+            grayscale: false.into(),
+            bounds: self.snap_bounds(bounds),
+            content_mask,
+            corner_radii,
+            tile: texture.tile().tile,
+            opacity,
+        });
+    }
+    // crundi patch (h) ends.
+
     /// Paint a surface into the scene for the next frame at the current z-index.
     ///
     /// This method should only be called as part of the paint phase of element drawing.

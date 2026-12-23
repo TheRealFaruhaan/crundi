@@ -418,7 +418,7 @@ pub fn build(cx: &mut App) {
     let finished = if live { !run.get("outcome").map(|o| o.is_null()).unwrap_or(true) } else { truthy(&rec["state"]["outcome"]) };
     let prev = with(cx, |v| std::mem::replace(&mut v.counts, counts.clone()));
     let pulse: HashSet<String> = counts.iter().filter(|(k2, c)| **c > prev.get(*k2).copied().unwrap_or(0) && !prev.is_empty()).map(|(k2, _)| k2.clone()).collect();
-    let lanes = model::lanes(&f);
+    let lanes = model::lanes(&f, rects.iter().map(|r| (&r.0, &r.1)));
     let rect_of: HashMap<String, Rect> = rects.iter().cloned().collect();
     let mut out_edges: Vec<Edge> = vec![];
     for e in arr(&f, "edges") {
@@ -431,7 +431,7 @@ pub fn build(cx: &mut App) {
         let sh_name = s(e, "sourceHandle");
         let (sx, sy) = model::out_point(sr, outs_of.get(&src).map(|v| v.as_slice()).unwrap_or(&[]), if note { "note" } else { sh_name.as_str() });
         let (tx, ty) = model::in_point(tr, note);
-        let (path, lx, ly) = match lanes.get(&id) { Some(l) if !note => model::loop_path(sx, sy, tx, ty, *l), _ => model::bezier(sx, sy, tx, ty, note) };
+        let (path, lx, ly) = match lanes.get(&id) { Some(l) if !note => model::loop_path(sx, sy, tx, ty, *l as f32), _ => model::bezier(sx, sy, tx, ty, note) };
         let label = model::edge_label(e, Some(used));
         let tone = if used > 0 { "used" } else if n(e, "maxRounds") > 0.0 && !note { "loop" } else if note { "note" } else { "flow" };
         out_edges.push(Edge {
@@ -694,9 +694,9 @@ pub struct ChatView {
     pub id: String,
     pub pane: crundi_chat::pane::ChatPane,
     head: Entity<ChatHead>,
-    /// The chat area held this chat too when it was made (it unsubscribes
-    /// the chat when it lets go of it; then this area subscribes again).
-    shared: bool,
+    /// This transcript's hold on the chat's stream (3.3): the chat area holds
+    /// its own, and the stream goes only when the last is dropped.
+    _held: crundi_core::live::Held,
 }
 
 impl ChatView { pub(crate) fn head(&self) -> Entity<ChatHead> { self.head.clone() } }
@@ -711,7 +711,8 @@ fn wanted_chats(cx: &mut App) -> Vec<String> {
 }
 
 /// Transcripts no longer on show let go of their chat (from a handler:
-/// `publish`). Unsubscribed unless the chat area holds it too.
+/// `publish`): their hold goes with them (unsubscribed unless the chat area
+/// holds it too).
 pub(crate) fn release_chats(cx: &mut App) {
     if fwith(cx, |f| f.chats.is_empty()) { return; }
     let want = wanted_chats(cx);
@@ -720,7 +721,7 @@ pub(crate) fn release_chats(cx: &mut App) {
         f.chats.retain(|c| want.contains(&c.id));
         gone
     });
-    for id in gone { if crundi_chat::find(cx, &id).is_none() { crundi_shell::unsubscribe(cx, &id); } }
+    drop(gone);
 }
 
 /// The frame's messages for the chats on show (ui-history, ui-event), in one
@@ -735,15 +736,6 @@ pub(crate) fn route_chat(batch: &[crundi_core::live::Event], cx: &mut App) {
             _ => None,
         }).collect();
         if !msgs.is_empty() { st.update(cx, |s2, cx| s2.apply_batch(&msgs, cx)); }
-    }
-    // The chat area unsubscribes a chat it drops (its pane closed): ours
-    // stays subscribed.
-    if batch.iter().any(|e| matches!(e, crundi_core::live::Event::State(_))) {
-        let gone: Vec<String> = stores.iter().map(|(id, _)| id.clone()).filter(|id| crundi_chat::find(cx, id).is_none()).collect();
-        for id in gone {
-            let was_shared = fwith(cx, |f| f.chats.iter_mut().find(|c| c.id == id).map(|c| std::mem::replace(&mut c.shared, false)).unwrap_or(false));
-            if was_shared { crundi_shell::subscribe(cx, &id); }
-        }
     }
 }
 
@@ -760,10 +752,11 @@ fn chat_of(id: &str, back: &'static str, project: &str, window: &mut Window, cx:
     // ⋯'s "Show the plan" opens this transcript's plan panel.
     let log = pane.log.downgrade();
     head.update(cx, |h, _| h.plan_log = Some(log));
-    // The server replays the conversation on subscribe (ui-history).
-    crundi_shell::subscribe(cx, id);
-    let shared = crundi_chat::find(cx, id).is_some();
-    fwith(cx, |f| f.chats.push(ChatView { id: id.to_string(), pane: pane.clone(), head: head.clone(), shared }));
+    // The server replays the conversation on subscribe (ui-history): held
+    // already (the chat area's), it is asked for again for this store.
+    let held = crundi_shell::subscribe(cx, id);
+    if !held.first() { crundi_shell::resubscribe(cx, id); }
+    fwith(cx, |f| f.chats.push(ChatView { id: id.to_string(), pane: pane.clone(), head: head.clone(), _held: held }));
     (pane, head)
 }
 
@@ -853,7 +846,7 @@ pub fn act(a: &str, x: &str, y: &str, cx: &mut App) {
 }
 
 /// A usage limit as typed (empty, or no number: 0; the server keeps it in its range).
-fn percent(v: &str) -> i64 { v.trim().parse().unwrap_or(0) }
+fn percent(v: &str) -> i64 { super::edit::typed(v).unwrap_or(0) }
 
 pub fn edit(cx: &mut App, form: &str, k: &str, v: &str) {
     match form {

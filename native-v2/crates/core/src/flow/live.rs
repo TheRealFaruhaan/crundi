@@ -516,6 +516,11 @@ pub fn info_line(f: &Figures, now: i64) -> String {
     format!("Time {}{} \u{b7} Handoffs {}{} \u{b7} {}", w.time, of(&w.time_of), w.handoffs, of(&w.handoffs_of), w.cost)
 }
 
+/// A name or a line of words as one line shows it: each line break and each control character is one space.
+pub fn one_line(s: &str) -> String {
+    s.replace("\r\n", " ").chars().map(|c| if c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') { ' ' } else { c }).collect()
+}
+
 /// A sentence ends with its stop.
 pub fn sentence(s: &str) -> String {
     let t = s.trim();
@@ -786,13 +791,13 @@ pub struct Doing {
     pub job: Option<String>,
 }
 
-/// What a node shows in a run: its dot, the sub line (`warn` when it waits on the person; "" keeps the node's own
-/// line), the tick when `done`, faded when `not_started`, and the start of its timer (only while live).
+/// What a node shows in a run: its dot, the sub line and its tone (Warn when it waits on the person; "" keeps the
+/// node's own line), the tick when `done`, faded when `not_started`, and the start of its timer (only while live).
 #[derive(Clone, Debug, PartialEq)]
 pub struct NodeLive {
     pub dot: Dot,
     pub sub: String,
-    pub warn: bool,
+    pub tone: Tone,
     pub done: bool,
     pub not_started: bool,
     pub since: Option<i64>,
@@ -822,11 +827,12 @@ pub struct OutRow {
     pub node_id: String,
 }
 
-/// A return its manager has not read yet: "UI", "back from UI reviewer, for Mobile lead".
+/// A return its manager has not read yet: "UI", "back from UI reviewer, for Mobile lead", and when it came (ms).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ReturnRow {
     pub name: String,
     pub words: String,
+    pub at: Option<i64>,
     pub node_id: String,
 }
 
@@ -1033,13 +1039,45 @@ impl<'a> RunView<'a> {
         format!("{out} of {} out{}", b.list.len(), if b.unread > 0 { format!(", {} unread", b.unread) } else { String::new() })
     }
 
-    /// What a node shows in the run; None without a run.
+    /// What the server's view says of a node: its first tree row there, where that has a state (live.js liveDecor).
+    /// Nothing is green and no clock runs while the run stands still.
+    fn row_live(&self, id: &str) -> Option<NodeLive> {
+        let r = self.view.as_ref()?.tree.iter().find(|r| r.target.as_ref().is_some_and(|t| t.node_id == id))?;
+        let s = r.state.as_ref()?;
+        let dot = match s.dot.as_str() {
+            "live" if self.still() => Dot::Parked,
+            "live" => Dot::Ok,
+            "ok" | "done" => Dot::Idle,
+            "warn" => Dot::Warn,
+            "bad" => Dot::Bad,
+            _ => Dot::Parked,
+        };
+        Some(NodeLive { dot, sub: r.sub.clone(), tone: r.sub_tone, done: s.tick, not_started: s.dot.is_empty() && !s.tick && self.tokens(id).is_empty(), since: s.since.filter(|_| self.moving) })
+    }
+
+    /// What a node shows in the run: the server's own row on it ("Panel dev waits for a permission"), else (an older
+    /// server, the replay) these words. A job drawn on a person's step shows there while nothing else is at work, and
+    /// the Director's step says how a run that is over ended. None without a run.
     pub fn node_live(&self, id: &str) -> Option<NodeLive> {
         self.run?;
+        let mut out = match self.row_live(id) {
+            Some(x) => match self.doing(id).filter(|d| d.job.is_some() && x.dot != Dot::Ok) {
+                Some(d) => NodeLive { dot: Dot::Ok, sub: d.text, tone: Tone::Plain, done: false, not_started: false, ..x },
+                None => x,
+            },
+            None => self.own_live(id),
+        };
+        if let Some(how) = self.ended().filter(|_| is_director_node(self.node(id))) {
+            (out.sub, out.tone) = (how.into(), Tone::Plain);
+        }
+        Some(out)
+    }
+
+    fn own_live(&self, id: &str) -> NodeLive {
         let b = self.branches_at(id).filter(|b| !b.list.is_empty());
         let clock = if self.moving { self.since.get(id).copied() } else { None };
-        let shown = |dot, sub: String, done, not_started| NodeLive { dot, sub, warn: false, done, not_started, since: None };
-        Some(match self.state(id) {
+        let shown = |dot, sub: String, done, not_started| NodeLive { dot, sub, tone: Tone::Plain, done, not_started, since: None };
+        match self.state(id) {
             NodeState::Active => {
                 let mut t = self.tokens(id);
                 if t.is_empty() {
@@ -1065,12 +1103,12 @@ impl<'a> RunView<'a> {
                     (w.into(), false)
                 };
                 let dot = if warn { Dot::Warn } else if self.still() { Dot::Parked } else { Dot::Ok };
-                NodeLive { dot, sub, warn, done: false, not_started: false, since: clock }
+                NodeLive { dot, sub, tone: if warn { Tone::Warn } else { Tone::Plain }, done: false, not_started: false, since: clock }
             }
             NodeState::Retired => shown(Dot::Idle, "Retired".into(), true, false),
             NodeState::Visited => shown(Dot::Idle, b.map(Self::branches_line).unwrap_or_default(), true, false),
             NodeState::Idle => shown(Dot::Parked, String::new(), false, true),
-        })
+        }
     }
 
     fn hm(&self, ms: i64) -> String {
@@ -1137,9 +1175,8 @@ impl<'a> RunView<'a> {
         Some(FrameLine { text: "Not started".into(), tone: Tone::Idle })
     }
 
-    /// The Director's frame's line: how a run that is over ended, else the server's line in its tone ("Mobile and
-    /// Web out", "1 waiting on you" in warn); None without either, or when not live.
-    pub fn director_line(&self) -> Option<FrameLine> {
+    /// How a run that is over ended ("Merged"); None while it is not, or when not live.
+    fn ended(&self) -> Option<&'static str> {
         let r = self.run.filter(|_| self.live)?;
         let how = match r.get("outcome").map(|o| text(o, "how")).unwrap_or("") {
             "merged" | "auto" => "Merged",
@@ -1159,7 +1196,14 @@ impl<'a> RunView<'a> {
                 _ => "",
             }
         };
-        if !over.is_empty() {
+        Some(over).filter(|o| !o.is_empty())
+    }
+
+    /// The Director's frame's line: how a run that is over ended, else the server's line in its tone ("Mobile and
+    /// Web out", "1 waiting on you" in warn); None without either, or when not live.
+    pub fn director_line(&self) -> Option<FrameLine> {
+        self.run.filter(|_| self.live)?;
+        if let Some(over) = self.ended() {
             return Some(FrameLine::plain(over));
         }
         self.view.as_ref().filter(|v| !v.line.is_empty()).map(|v| FrameLine { text: v.line.clone(), tone: v.line_tone })
@@ -1170,29 +1214,11 @@ impl<'a> RunView<'a> {
     pub fn closed_live(&self, id: &str) -> Option<NodeLive> {
         let own = self.node_live(id)?;
         let line = self.dept_line(id);
-        let row = self.view.as_ref().and_then(|v| v.tree.iter().find(|r| r.target.as_ref().is_some_and(|t| t.node_id == id)));
-        let x = row
-            .and_then(|r| r.state.as_ref().map(|s| (r, s)))
-            .map(|(r, s)| NodeLive {
-                dot: match s.dot.as_str() {
-                    "live" if self.still() => Dot::Parked,
-                    "live" => Dot::Ok,
-                    "ok" | "done" => Dot::Idle,
-                    "warn" => Dot::Warn,
-                    "bad" => Dot::Bad,
-                    _ => Dot::Parked,
-                },
-                sub: String::new(),
-                warn: r.sub_tone == Tone::Warn,
-                done: s.tick,
-                not_started: false,
-                since: s.since.filter(|_| self.moving),
-            })
-            .unwrap_or(own);
+        let x = self.row_live(id).unwrap_or(own);
         let tone = line.as_ref().map(|l| l.tone);
         Some(NodeLive {
             sub: line.as_ref().map(|l| l.text.clone()).unwrap_or_default(),
-            warn: tone == Some(Tone::Warn) || (tone != Some(Tone::Idle) && x.warn),
+            tone: match tone { Some(Tone::Warn) => Tone::Warn, Some(Tone::Idle) => Tone::Plain, _ => x.tone },
             not_started: tone == Some(Tone::Idle),
             ..x
         })
@@ -1263,7 +1289,7 @@ impl<'a> RunView<'a> {
             for h in self.unread_returns(&b.node_id) {
                 let from = or(&h.from, &h.after);
                 let from = if from.is_empty() { String::new() } else { format!(" from {from}") };
-                rows.push(ReturnRow { name: or(&h.name, &h.branch).into(), words: format!("back{from}, for {reader}"), node_id: b.node_id.clone() });
+                rows.push(ReturnRow { name: or(&h.name, &h.branch).into(), words: format!("back{from}, for {reader}"), at: self.times.get(&h.seq).copied(), node_id: b.node_id.clone() });
             }
         }
         rows
@@ -1300,7 +1326,7 @@ pub fn server_out(view: &View, f: &Value) -> Vec<OutRow> {
 
 /// "Design system read by the Director now", "Tokens queued for Web lead".
 pub fn server_returns(view: &View) -> Vec<ReturnRow> {
-    view.returns.iter().map(|r| ReturnRow { name: r.name.clone(), words: r.words.clone(), node_id: r.home.clone() }).collect()
+    view.returns.iter().map(|r| ReturnRow { name: r.name.clone(), words: r.words.clone(), at: crate::pace::to_ms(&Value::String(r.at.clone())), node_id: r.home.clone() }).collect()
 }
 
 #[cfg(test)]
@@ -1627,7 +1653,7 @@ mod tests {
         assert_eq!(still.state("n_work"), NodeState::Visited);
         // What each step says (nodeLive).
         let ops = v.node_live("n_ops").unwrap();
-        assert_eq!((ops.dot, ops.sub.as_str(), ops.warn), (Dot::Warn, "Needs you: a permission", true));
+        assert_eq!((ops.dot, ops.sub.as_str(), ops.tone), (Dot::Warn, "Needs you: a permission", Tone::Warn));
         assert_eq!(v.node_live("n_chats").unwrap().sub, "Editing Composer.kt");
         let lead = v.node_live("n_lead").unwrap();
         assert_eq!((lead.dot, lead.done, lead.not_started), (Dot::Idle, true, false));
@@ -1640,6 +1666,36 @@ mod tests {
         let c = rv(Some(&crashed), true);
         assert!(c.still() && c.doing("n_chats").is_none());
         assert_eq!(c.node_live("n_chats").unwrap().dot, Dot::Parked);
+    }
+
+    /// Phase 8, job L, 18: a step says the server's own row where there is one, as on the web (live.js, Viewer.jsx).
+    #[test]
+    fn a_step_says_the_servers_row() {
+        let f = json("factory-finish-onward.json");
+        let o = fx("waiting-kinds.json");
+        let token = |n: &str| json!({ "id": format!("t-{n}"), "nodeId": n, "status": "work", "employee": n, "employeeId": n });
+        let mut run = json!({ "status": "running", "snapshot": f, "view": o["view"], "tokens": [token("shelldev"), token("paneldev")] });
+        let v = rv(Some(&run), true);
+        let dev = v.node_live("paneldev").unwrap();
+        assert_eq!((dev.dot, dev.sub.as_str(), dev.tone, dev.since.is_some()), (Dot::Warn, "Panel dev waits for a permission", Tone::Warn, true));
+        let lead = v.node_live("weblead").unwrap();
+        assert_eq!((lead.dot, lead.sub.as_str()), (Dot::Parked, "2 of 2 out"));
+        assert_eq!(v.node_live("designer").map(|x| (x.sub, x.not_started)), Some(("Not sent yet".into(), false)));
+        // Its own words: the step's line stays the card's where the row has none; a step without a row is core's.
+        run["view"]["tree"] = json!([{ "name": "Panel dev", "sub": "", "state": { "dot": "ok", "tick": true }, "target": { "nodeId": "paneldev" } }, { "name": "Shell", "sub": "It failed", "subTone": "bad", "state": { "dot": "bad" }, "target": { "nodeId": "designer" } }]);
+        let v = rv(Some(&run), true);
+        let dev = v.node_live("paneldev").unwrap();
+        assert_eq!((dev.dot, dev.sub.as_str(), dev.done), (Dot::Idle, "", true));
+        assert_eq!(v.node_live("designer").map(|x| (x.dot, x.tone)), Some((Dot::Bad, Tone::Bad)));
+        assert_eq!(v.node_live("shelldev").map(|x| x.sub), Some("Starting".into()));
+        // A job of the Director's, on the step of its person while nothing else is at work there.
+        run["tokens"] = json!([{ "id": "j1", "status": "work", "employeeId": text(f["nodes"].as_array().unwrap().iter().find(|n| n["id"] == "designer").unwrap(), "employeeId"), "job": "Draw the icon" }]);
+        let x = rv(Some(&run), true).node_live("designer").unwrap();
+        assert_eq!((x.dot, x.sub.as_str(), x.tone), (Dot::Ok, "Job: Draw the icon", Tone::Plain));
+        // Over: the Director's step says how.
+        run["status"] = json!("merged");
+        assert_eq!(rv(Some(&run), true).node_live("dir").map(|x| x.sub), Some("Merged".into()));
+        assert_ne!(rv(Some(&run), false).node_live("dir").map(|x| x.sub), Some("Merged".into()));
     }
 
     /// FactoryLiveTest usedConnectionsFollowTheServersCount.
@@ -1703,7 +1759,7 @@ mod tests {
             let row = View::from_json(&o["view"]).tree.into_iter().find(|r| r.target.as_ref().is_some_and(|t| t.node_id == "weblead")).unwrap();
             let c = v.closed_live("weblead").unwrap();
             all += 1;
-            if c.sub != want || c.done != row.state.as_ref().unwrap().tick || (tone == Tone::Warn) != c.warn {
+            if c.sub != want || c.done != row.state.as_ref().unwrap().tick || (tone == Tone::Warn) != (c.tone == Tone::Warn) {
                 wrong.push(format!("{name}: closed {c:?}"));
             }
             all += 1;

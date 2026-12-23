@@ -12,6 +12,7 @@ use crundi_core::driver::rendered;
 use crundi_core::flow::model::{Line, NodeKind, Rect};
 use crundi_core::flow::route::{p, P};
 use crundi_theme::{Ico, T};
+use crundi_widgets as w;
 use gpui::*;
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -32,6 +33,8 @@ pub struct Stage {
     /// The step the keyboard is on.
     pub ring: Option<String>,
     pub hot: Option<Hit>,
+    /// The words of what the pointer is on, and its box.
+    pub tip: Option<(Rect, String)>,
     /// The ground in hand: a pan.
     pub panning: bool,
     /// A step in hand: left out of the drawing, drawn over it instead.
@@ -59,7 +62,7 @@ pub enum Hand {
 
 impl Stage {
     pub fn new(mode: Mode) -> Self {
-        Stage { mode, scene: None, live: Rc::default(), zoom: 1.0, pan: (0.0, 0.0), at: Point::default(), size: (0.0, 0.0), sel: None, ring: None, hot: None, panning: false, lifted: None, connect: None, hand: Hand::None, kept: Kept::default() }
+        Stage { mode, scene: None, live: Rc::default(), zoom: 1.0, pan: (0.0, 0.0), at: Point::default(), size: (0.0, 0.0), sel: None, ring: None, hot: None, tip: None, panning: false, lifted: None, connect: None, hand: Hand::None, kept: Kept::default() }
     }
     pub fn look(&self) -> Look { Look::at(self.zoom, self.mode.runs()) }
     /// The factory's point under a place on the canvas.
@@ -77,6 +80,12 @@ impl Stage {
     pub fn view(&self, (mx, my): (f32, f32)) -> Rect {
         let (a, b) = (self.world(-mx, -my), self.world(self.size.0 + mx, self.size.1 + my));
         Rect { x: a.x, y: a.y, w: b.x - a.x, h: b.y - a.y }
+    }
+    /// The steps whose note ports show: the one the pointer is on, and the chosen one.
+    pub fn noted(&self) -> Vec<&str> {
+        let hot = match &self.hot { Some(Hit::Node(i) | Hit::Port { node: i, .. }) => Some(i.as_str()), _ => None };
+        let sel = match &self.sel { Some(Pick::Node(i)) => Some(i.as_str()), _ => None };
+        hot.into_iter().chain(sel).collect()
     }
     /// The pointer over what it is on: a hand on the ground (closed while it pans), a cross on a port, a finger else.
     fn cursor(&self) -> CursorStyle {
@@ -265,7 +274,7 @@ impl Over { pub fn new(stage: Entity<Stage>) -> Self { Over { stage } } }
 impl Render for Over {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         rendered("canvas-over");
-        let cursor = self.stage.read(cx).cursor();
+        let (cursor, tip) = { let s = self.stage.read(cx); (s.cursor(), s.tip.clone()) };
         let (rings, line, ports, toggle, zoom, sheet) = self.stage.update(cx, |s, cx| {
             let (zoom, sheet, look) = (s.zoom, s.sheet(), s.look());
             let Some(scene) = s.scene.clone() else { return (vec![], None, vec![], None, zoom, sheet) };
@@ -302,13 +311,23 @@ impl Render for Over {
                     if let Some(c) = scene.card(id) {
                         if c.agent { ports.push((note_port(&c.at.rect, true), T::warn(), false, true)); ports.push((note_port(&c.at.rect, false), T::warn(), on(id, "note"), true)); }
                         for t in &c.at.ports { if on(id, &t.handle) { ports.push((port_at(&t.handle, t.at), T::accent(), true, false)); } }
-                    } else if let Some(f) = scene.closed(id) && on(id, "finish") { ports.push((p(f.at.rect.r(), f.at.rect.cy()), T::accent(), true, false)); }
+                    } else if let Some(f) = scene.closed(id) {
+                        // (Its manager's: a note for the department is one for them.)
+                        ports.push((note_port(&f.at.rect, true), T::warn(), false, true));
+                        ports.push((note_port(&f.at.rect, false), T::warn(), on(id, "note"), true));
+                        if on(id, "finish") { ports.push((p(f.at.rect.r(), f.at.rect.cy()), T::accent(), true, false)); }
+                    }
                 }
             }
             let toggle = match &s.hot { Some(Hit::Toggle(id)) => scene.frame(id).map(|f| (toggle_rect(&f.at.rect), f.at.closed)), _ => None };
             (rings, line, ports, toggle, zoom, sheet)
         });
-        canvas(|b, window, _| window.insert_hitbox(b, HitboxBehavior::Normal), move |b, hitbox, window, cx| {
+        // (Its words are a box of its own over what they are about: another thing's start their wait again.)
+        let tip = tip.map(|(r, words)| {
+            let at = |v: f64, o: f64| px((v - o) as f32 * zoom);
+            w::tip(div().id(SharedString::from(format!("canvas-tip-{}-{}", r.x, r.y))).absolute().left(at(r.x, sheet.x)).top(at(r.y, sheet.y)).w(px(r.w as f32 * zoom)).h(px(r.h as f32 * zoom)), words)
+        });
+        let drawn = canvas(|b, window, _| window.insert_hitbox(b, HitboxBehavior::Normal), move |b, hitbox, window, cx| {
             window.set_cursor_style(cursor, &hitbox);
             let pl = Place::new(b, zoom, &sheet);
             if let Some((path, d)) = &line {
@@ -327,7 +346,8 @@ impl Render for Over {
                     let _ = window.paint_svg(Bounds { origin: t.origin + point((t.size.width - s) / 2., (t.size.height - s) / 2.), size: size(s, s) }, SharedString::from(format!("{}{}.svg", crundi_theme::ICO_DIR, i.name())), None, TransformationMatrix::unit(), T::t1(), cx);
                 }
             });
-        }).size_full()
+        }).size_full();
+        div().relative().size_full().child(drawn).children(tip)
     }
 }
 

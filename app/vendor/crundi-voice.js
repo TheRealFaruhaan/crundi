@@ -460,6 +460,8 @@
       '<button type="button" class="crv-ubars" hidden><svg class="crv-ubars__s" aria-hidden="true"></svg></button>' +
       // Admin mode (O10): the shield in --bad; hover or a tap says what it means.
       '<span class="crv-admin" hidden role="button" tabindex="0" aria-label="Admin mode is on" title="Admin mode is on: Cru can run any command. Turn it off in Settings, or say: admin mode off">' + icon('shield') + '<span class="crv-tip">Admin mode is on: Cru can run any command on the server. Turn it off in Settings, or say "admin mode off".</span></span>' +
+      // Her voice off on this device (the switch is in the menu): seen without opening it.
+      '<span class="crv-voff" hidden role="img" aria-label="Cru\'s voice is off" title="Cru\'s voice is off: she answers in writing. Turn it on in the menu">' + icon('volume-x', 'mic-off') + '</span>' +
       '<button type="button" class="ds-btn ds-btn--sm crv-fullx" hidden title="Back to the normal view">' + icon('minimize') + '<span>Normal view</span></button>' +
       '<button type="button" class="ds-ib crv-dockb" hidden></button>' +
       '<button type="button" class="ds-ib crv-menub" title="More" aria-label="More" aria-haspopup="menu" aria-expanded="false">' + icon('more') + '</button>' +
@@ -476,7 +478,7 @@
       '<div class="crv-chat"><button type="button" class="ds-btn ds-btn--sm ds-btn--ghost crv-more" hidden>Earlier messages</button><div class="crv-msgs"></div></div>' +
       '<div class="crv-words"><div class="crv-heard"><span class="crv-ht"></span><button type="button" class="ds-ib ds-ib--row crv-cx" hidden title="Cancel what I said" aria-label="Cancel what I said">' + icon('x') + '</button></div>' +
       '<div class="crv-q" hidden></div><div class="crv-reply"></div><div class="crv-over" hidden><button type="button" class="ds-btn ds-btn--sm ds-btn--ghost crv-overb">' + icon('message-square') + '<span>Chat view</span></button></div>' +
-      '<div class="crv-detail" hidden></div><div class="crv-yesno" hidden><span class="crv-yesno__t">Say yes or no</span><button type="button" class="ds-btn ds-btn--sm crv-yn" data-yn="Yes, go ahead.">Yes</button><button type="button" class="ds-btn ds-btn--sm crv-yn" data-yn="No, don\'t.">No</button></div><div class="crv-note" hidden></div></div>' +
+      '<div class="crv-detail" hidden></div><div class="crv-yesno" hidden><span class="crv-yesno__t">Say yes or no</span><button type="button" class="ds-btn ds-btn--sm crv-yn" data-yn="Yes, go ahead.">Yes</button><button type="button" class="ds-btn ds-btn--sm crv-yn" data-yn="No, don\'t.">No</button></div><div class="crv-note" hidden></div><div class="crv-again" hidden><button type="button" class="ds-btn ds-btn--sm crv-resend">Resend</button></div></div>' +
       '<div class="crv-hint"><span class="crv-hint__w">Say <kbd class="ds-kbd">Hey Cru</kbd>, or hold the mic<span class="crv-hint__ptt" hidden> or <span class="crv-pttk">' + keycaps(label()) + '</span></span> to talk</span><span class="crv-hint__hold" hidden></span></div>' +
       '<button type="button" class="crv-fs">Full screen</button>' +
       '<div class="crv-att" hidden></div><input class="crv-file" type="file" multiple hidden>' +
@@ -654,12 +656,14 @@
     q('.crv-voiceb').onclick = function (e) { e.stopPropagation(); if (S && S.kid) { keyboard(false, false); return; } keyboard(false, true); };
     // Kid mode: the microphone off (Cru still talks, taps and games still work); tap again to listen.
     q('.crv-mute').onclick = function (e) { e.stopPropagation(); if (S) kidMute(!S.muted); };
+    q('.crv-resend').onclick = function (e) { e.stopPropagation(); if (S) resendLost(S.lost); };
     q('.crv-more').onclick = function (e) { e.stopPropagation(); loadChat(true); };
     q('.crv-detail').onclick = function (e) { var b = e.target && e.target.closest ? e.target.closest('[data-dt]') : null; if (!b || !S) return; e.stopPropagation(); S.detailOpen = !S.detailOpen; S.ownScroll = true; render(); };
     q('.crv-msgs').onclick = function (e) {
       var t = e.target && e.target.closest ? e.target : null;
       if (!t) return;
       var yn = t.closest('[data-yn]'); if (yn) { e.stopPropagation(); if (S && S.question) utter(yn.getAttribute('data-yn'), true, true); return; }
+      var ag = t.closest('[data-resend]'); if (ag) { e.stopPropagation(); var lm = S && (S.msgs || []).filter(function (x) { return x.lost && x.key === ag.getAttribute('data-resend'); })[0]; if (lm) resendLost(lm.lost); return; }
       var d = t.closest('.crv-drop'); if (d) { e.stopPropagation(); dropTapped(d.getAttribute('data-drop')); return; }
       // Opening or folding a turn's workings (or a step's result) leaves the conversation where it is.
       var dt = t.closest('[data-dt]'); if (dt) { e.stopPropagation(); var dk = dt.getAttribute('data-dt'); S.openD[dk] = !S.openD[dk]; keepScroll(); return; }
@@ -1359,6 +1363,8 @@
       if (m.said) {
         if (req && m.key === req.id) h += workingsHtml(m.key, req.steps || [], 0, true);
         else if (m.workings && m.workings.length) h += workingsHtml(m.key || ('t' + m.at + ':' + i), m.workings, m.at, false);
+        // It never got an answer: said so in its place, and the same message can be sent again from here.
+        if (m.lost) h += '<div class="crv-again"><span class="crv-note">' + LOST + '</span><button type="button" class="ds-btn ds-btn--sm" data-resend="' + esc(m.key) + '">Resend</button></div>';
       }
       // The speaking head at the reply's right edge, on the line with its time: says this reply aloud on a tap (a
       // typed turn's reply is not said on its own), and is on while this reply is being said (tap again: stop).
@@ -1381,7 +1387,7 @@
     if (hearing) h += '<div class="crv-lw">' + (S.cancellable ? drop('hearing') : '') + '<div class="crv-m me live">' + esc(hearing) + '</div></div>';
     // What the voice view shows under the reply: a question's Yes and No, and a note (an error, "compacted").
     if (S.question && S.phase !== 'think') h += '<div class="crv-yesno"><span class="crv-yesno__t">' + (S.kb ? 'Type yes or no' : 'Say yes or no') + '</span><button type="button" class="ds-btn ds-btn--sm" data-yn="Yes, go ahead.">Yes</button><button type="button" class="ds-btn ds-btn--sm" data-yn="No, don\'t.">No</button></div>';
-    if (S.notice) h += '<div class="crv-note">' + esc(S.notice) + '</div>';
+    if (S.notice && !(S.lost && S.notice === LOST)) h += '<div class="crv-note">' + esc(S.notice) + '</div>';
     // Rebuilt only when it changed: render() runs on every word heard.
     if (h === S.chatHtml && !toEnd) return;
     S.chatHtml = h;
@@ -1660,6 +1666,29 @@
     }).join('<br>');
   }
 
+  /** A soft "sent", then, while Cru thinks, a calm pulse every few seconds (no spoken "let me check"). */
+  function thinkSounds(turn) {
+    tone('sent');
+    clearTimeout(S.thinkTimer);
+    var s0 = S, pulse = function () { if (S !== s0 || S.phase !== 'think' || S.turn !== turn) return; tone('think'); S.thinkTimer = setTimeout(pulse, 4000); };
+    S.thinkTimer = setTimeout(pulse, 1400);
+  }
+  var LOST = 'Could not reach the server';
+  /**
+   * Resend, on a turn that was lost: the same request (voice/turns.js: had it arrived after all, its answer comes and it
+   * is not run again), its answer in its place in the conversation. Not while another turn is being answered.
+   */
+  function resendLost(rq) {
+    if (!S || !rq || !rq.done || S.kid || S.phase === 'think') return;
+    if (S.phase === 'speak') cutIn();
+    rq.turn = ++S.turn; rq.done = false; rq.lost = 0; rq.again = false; rq.at = Date.now(); rq.resent = true;
+    if (rq.mine) rq.mine.lost = null;
+    S.req = rq; S.updQ = []; S.lost = null; S.phase = 'think'; S.asked = S.heard = rq.mine ? rq.mine.said : ''; S.reply = ''; S.detail = ''; S.question = ''; S.notice = ''; S.quietSince = Date.now();
+    thinkSounds(rq.turn);
+    render(); renderChat();
+    post('/api/voice/turn', rq.body).then(rq.handle).catch(rq.fail);
+  }
+
   function ask(t, keep, typed, hidden) {
     // Words held while Cru spoke (holdUtterance), then he talked over it: one request, his words in order.
     if (!hidden && S.phase !== 'think' && String(S.pending || '').trim()) { t = (S.pending + ' ' + (t || '')).trim(); typed = !!typed && !!S.pendingTyped; S.pending = ''; S.pendingTyped = false; }
@@ -1667,13 +1696,9 @@
     if (!hidden) { S.reportOnly = false; S.reportCloseAt = 0; }
     // Sent: the chat view goes to it, wherever it was scrolled (renderChat, from render below).
     if (!hidden) S.chatStick = true;
-    S.phase = 'think'; S.asked = hidden ? '' : t; S.heard = hidden ? '' : t; if (!keep) { S.reply = ''; S.detail = ''; } S.question = ''; S.notice = ''; S.quietSince = Date.now();
+    S.phase = 'think'; S.asked = hidden ? '' : t; S.heard = hidden ? '' : t; if (!keep) { S.reply = ''; S.detail = ''; } S.question = ''; S.notice = ''; S.lost = null; S.quietSince = Date.now();
     var turn = ++S.turn;
-    // A soft "sent", then, while Cru thinks, a calm pulse every few seconds (no spoken "let me check").
-    tone('sent');
-    clearTimeout(S.thinkTimer);
-    var s0 = S, pulse = function () { if (S !== s0 || S.phase !== 'think' || S.turn !== turn) return; tone('think'); S.thinkTimer = setTimeout(pulse, 4000); };
-    S.thinkTimer = setTimeout(pulse, 1400);
+    thinkSounds(turn);
     render();
     var att = hidden ? { attachments: [], refs: [] } : takeAtt();
     if (att.attachments.length || att.refs.length) { S.asked = att.label + (t ? '\n' + t : ''); S.heard = S.asked; render(); }
@@ -1689,9 +1714,12 @@
     // again (the same request: the same answer), a few times over NET_TRIES_MS and whenever the line comes back
     // (resendTurn); only when that fails too is the error shown.
     rq.fail = function (e) {
-      if (!S || rq.done || S.turn !== turn || S.phase !== 'think') return;
+      if (!S || rq.done || S.turn !== rq.turn || S.phase !== 'think') return;
       if (lostOnWay(e) && retryLost(rq)) return;
-      rq.done = true; settleWorkings(rq, null); S.notice = (e && e.message && !lostOnWay(e) ? e.message : '') || 'Could not reach the server'; afterSpeech(); render();
+      rq.done = true; settleWorkings(rq, null); S.notice = (e && e.message && !lostOnWay(e) ? e.message : '') || LOST;
+      // Lost: it can be sent again (Resend), by his words and in the voice view.
+      if (mine && !S.kid && (!e || lostOnWay(e))) { mine.lost = rq; S.lost = rq; }
+      afterSpeech(); render();
     };
     rq.handle = function handle(r) {
       if (!S) return;
@@ -1700,18 +1728,18 @@
       // A gateway's error (the tunnel between, not Cru): as a lost response, asked for again.
       if (r && r.ok === false && /^HTTP 50[234]$/.test(r.error || '')) { rq.fail({ name: 'TypeError', message: r.error }); return; }
       // Cru is still saying a line of this turn (say_now): the answer comes once it has been said.
-      if (S.turn === turn && S.phase === 'speak' && S.midTurn === turn) { S.heldReply = function () { handle(r); }; return; }
+      if (S.turn === rq.turn && S.phase === 'speak' && S.midTurn === rq.turn) { S.heldReply = function () { handle(r); }; return; }
       // Cancelled: never said or shown as an error, just what it had already done; the message goes. Still waited
       // on (cancelled from elsewhere: the server, another screen), the turn ends here, back to listening.
       if (r && r.cancelled) {
         rq.done = true; settleWorkings(rq, r);
         if (mine && S.msgs) { S.msgs = S.msgs.filter(function (m) { return m !== mine; }); renderChat(); }
-        if (S.turn === turn && S.phase === 'think') { clearTimeout(S.thinkTimer); stopCue(); dropUpdQ(); S.question = ''; S.closing = false; S.notice = cancelledNotice(r.acted); afterSpeech(); render(); return; }
+        if (S.turn === rq.turn && S.phase === 'think') { clearTimeout(S.thinkTimer); stopCue(); dropUpdQ(); S.question = ''; S.closing = false; S.notice = cancelledNotice(r.acted); afterSpeech(); render(); return; }
         if (S.phase === 'listen' && !S.heard) { S.notice = cancelledNotice(r.acted); render(); }
         return;
       }
       // Taken back meanwhile (or a newer question): not this answer's place.
-      if (S.turn !== turn || S.phase !== 'think') { rq.done = true; settleWorkings(rq, r); renderChat(); return; }
+      if (S.turn !== rq.turn || S.phase !== 'think') { rq.done = true; settleWorkings(rq, r); renderChat(); return; }
       rq.done = true;
       var ok = r && r.ok;
       // The turn's Workings row: finished now, from the answer (or the steps seen, from an older server), whatever
@@ -1741,7 +1769,7 @@
       else if (ok) { S.lastChatAsked = S.asked; if (mine && S.msgs && S.msgs.indexOf(mine) >= 0) { mine.speak = S.reply; mine.show = S.detail; mine.media = mediaOf(r.media); if (S.chat) renderChat(true); } else chatAdd(S.asked, S.reply, S.detail, r.media); }
       api('/api/voice/settings').then(function (s) { if (S && s && s.ok !== false) { var v = S.settings && S.settings.ttsVoice, r = S.settings && S.settings.speechRate; S.settings = s; applyVolume(); refreshData(); if (s.ttsVoice !== v || s.speechRate !== r || s.deepgramLimitReached) loadCues(); } });
       var go = function () {
-        if (!S || S.turn !== turn || S.phase !== 'think') return;
+        if (!S || S.turn !== rq.turn || S.phase !== 'think') return;
         // The owner spoke again while Crundi thought: that goes now, the answer stays on screen unsaid.
         if (S.pending) { var p = S.pending, pt = !!S.pendingTyped; S.pending = ''; S.pendingTyped = false; S.closing = false; stopCue(); ask(p, true, pt); render(); return; }
         // Typed: the answer is read, not said (no speech is made for it, so Cru works
@@ -1840,7 +1868,8 @@
     if (S.phase === 'listen' || S.phase === 'start') { S.heard = ''; S.quietSince = Date.now(); render(); return; }
     if (S.phase !== 'think') return;
     S.turn++; S.phase = 'listen'; S.heard = ''; S.pending = ''; S.notice = 'Cancelled.'; S.quietSince = Date.now();
-    if (S.msgs && S.msgs.length) { var lastM = S.msgs[S.msgs.length - 1]; if (lastM.live && lastM.key && !lastM.speak && !lastM.show) S.msgs.pop(); }
+    if (S.req && S.req.resent && S.req.mine && S.msgs) { var again = S.req.mine; S.msgs = S.msgs.filter(function (m) { return m !== again; }); }
+    else if (S.msgs && S.msgs.length) { var lastM = S.msgs[S.msgs.length - 1]; if (lastM.live && lastM.key && !lastM.speak && !lastM.show) S.msgs.pop(); }
     stopCue();
     var s = S;
     post('/api/voice/cancel', {}).then(function (r) {
@@ -2605,7 +2634,7 @@
     '.crv.kid{position:fixed;inset:0;z-index:2147483000;border:0;border-radius:0;box-shadow:none;color:#312e81;--crv-a:#facc15;--crv-b:#f472b6;' +
     'background:radial-gradient(circle at 10% 16%,rgba(251,191,36,.45) 0 8%,transparent 8.5%),radial-gradient(circle at 90% 22%,rgba(244,114,182,.38) 0 6%,transparent 6.5%),radial-gradient(circle at 82% 88%,rgba(52,211,153,.40) 0 7%,transparent 7.5%),radial-gradient(circle at 16% 86%,rgba(167,139,250,.40) 0 5.5%,transparent 6%),linear-gradient(175deg,#bae6fd 0%,#e0f2fe 45%,#fef9c3 100%)}' +
     '.crv.kid[data-st=think]{--crv-a:#a3e635;--crv-b:#22d3ee}.crv.kid[data-st=speak]{--crv-a:#f472b6;--crv-b:#facc15}.crv.kid[data-st=start]{--crv-a:#22d3ee;--crv-b:#a78bfa}' +
-    '.crv.kid .crv-back,.crv.kid .crv-state,.crv.kid .crv-admin,.crv.kid .crv-fullx,.crv.kid .crv-dockb,.crv.kid .crv-menub,.crv.kid .crv-close,.crv.kid .crv-confirm,.crv.kid .crv-hint,.crv.kid .crv-attb,.crv.kid .crv-att,.crv.kid .crv-chatb,.crv.kid .crv-sleepb,.crv.kid .crv-voiceb,.crv.kid .crv-cells,.crv.kid .crv-chat,.crv.kid .crv-detail,.crv.kid .crv-over,.crv.kid .crv-scr-x,.crv.kid .crv-scr-full,.crv.kid .crv-scr-min,.crv.kid .crv-scr-h,.crv.kid .crv-heard .crv-cx{display:none!important}' +
+    '.crv.kid .crv-back,.crv.kid .crv-state,.crv.kid .crv-admin,.crv.kid .crv-voff,.crv.kid .crv-again,.crv.kid .crv-fullx,.crv.kid .crv-dockb,.crv.kid .crv-menub,.crv.kid .crv-close,.crv.kid .crv-confirm,.crv.kid .crv-hint,.crv.kid .crv-attb,.crv.kid .crv-att,.crv.kid .crv-chatb,.crv.kid .crv-sleepb,.crv.kid .crv-voiceb,.crv.kid .crv-cells,.crv.kid .crv-chat,.crv.kid .crv-detail,.crv.kid .crv-over,.crv.kid .crv-scr-x,.crv.kid .crv-scr-full,.crv.kid .crv-scr-min,.crv.kid .crv-scr-h,.crv.kid .crv-heard .crv-cx{display:none!important}' +
     '.crv.kid .crv-head{padding:18px 28px 0;height:auto}.crv.kid .crv-mark,.crv.kid .crv-mark svg{width:44px;height:44px}.crv.kid .crv-name{font:700 24px/1 ' + KID_FONT + ';color:#312e81}' +
     '.crv.kid .crv-lock{display:inline-flex;color:#6366f1;opacity:.5}.crv.kid .crv-lock:hover{opacity:.9}' +
     '.crv.kid .crv-words{max-width:min(1100px,92vw);margin:0 auto;padding:4px 24px 18px;overflow:visible;flex:none;text-align:center}' +
@@ -2721,6 +2750,7 @@
     var ph = S.phase;
     // Admin mode on: always in view while it is.
     var adm = q('.crv-admin'); if (adm) adm.hidden = !(S.settings && S.settings.adminMode === true) || S.kid;
+    var vo = q('.crv-voff'); if (vo) vo.hidden = !S.voiceOff || !!S.kid;
     // The PC lock: Cru works as always (your voice decides what it changes); its history and files stay out of view.
     var lockedNow = !!(S.opts.isLocked && S.opts.isLocked()); S.ov.classList.toggle('locked', lockedNow); if (lockedNow && S.chat) { S.chat = false; S.ov.classList.remove('chat'); }
     // The state: a dot in its colour and its word, in the header (Unavailable and Offline when the mic says so).
@@ -2738,7 +2768,8 @@
     }
     // Listening: the words as they come; thinking: what was asked, and what is queued for next under it.
     var h = ph === 'listen' ? S.heard : S.asked;
-    var qd = S.kid ? '' : [queuedOf(S), hearingOf(S)].filter(Boolean).join(' '), qe = q('.crv-q');
+    // (While she listens the words being heard are the line above already: nothing is queued then.)
+    var qd = S.kid ? '' : [queuedOf(S), ph === 'listen' ? '' : hearingOf(S)].filter(Boolean).join(' '), qe = q('.crv-q');
     if (qe) { qe.hidden = !qd; qe.textContent = qd ? 'Queued, answered next: “' + qd + '”' : ''; }
     // Kid mode: what the child said, while Cru thinks about it or while it waits for Cru to finish talking.
     if (S.kid) h = ph === 'speak' ? '' : ph === 'think' ? (S.heard || S.asked) : S.heard;
@@ -2758,6 +2789,7 @@
     if (S.detailHtml !== dh) { S.detailHtml = dh; d.innerHTML = dh; }
     q('.crv-yesno').hidden = !(S.question && ph !== 'think');
     var n = q('.crv-words .crv-note'); n.hidden = !S.notice; n.textContent = S.notice;
+    var ag = q('.crv-words .crv-again'); if (ag) ag.hidden = !S.lost || S.notice !== LOST || ph === 'think';
     var mic = q('.crv-mic');
     mic.setAttribute('aria-label', ph === 'speak' ? 'Stop talking' : S.micOff ? 'Wake Cru' : 'Talk');
     mic.classList.toggle('is-off', tn === 'problem');
@@ -3304,7 +3336,7 @@
     tell(say, show, media);
   }
 
-  window.CrundiVoice = { _test: { isEcho: isEcho, talksOver: talksOver, pickCue: pickCue, CUE_TEXTS: CUE_TEXTS, voicedShare: voicedShare, createGate: createGate, createPreroll: createPreroll, createVad: createVad, parseVad: parseVad, shownLevel: shownLevel, SPEECH_MS: SPEECH_MS, VAD_WARM: VAD_WARM, makeLoopback: makeLoopback, richOpus: richOpus, isDiscard: isDiscard, cancelledNotice: cancelledNotice, canCancel: canCancel, createVideoGate: createVideoGate, blocksHtml: blocksHtml, replyMediaHtml: replyMediaHtml, mediaOf: mediaOf, isCalling: isCalling, speakingIndex: speakingIndex, speaks: speaks, staleOutput: staleOutput, speechOver: speechOver, idleSince: idleSince, SILENCE_MS: SILENCE_MS, queuedOf: queuedOf, hearingOf: hearingOf, dropLive: dropLive, canTell: canTell, nextReport: nextReport, holdUtterance: holdUtterance, talking: talking, speechSign: speechSign, expandTurns: expandTurns, usageSides: usageSides, nextDue: nextDue, stepValue: stepValue, letters: letters, DRAFT_KEY: DRAFT_KEY, draftGet: draftGet, draftPut: draftPut, formOf: formOf, peek: function () { return S; }, micTone: micTone, whenQuiet: whenQuiet, afterSpeech: function () { afterSpeech(); }, render: function () { render(); }, detailCount: detailCount, NET_TRIES_MS: NET_TRIES_MS, HELD_MAX_MS: HELD_MAX_MS, stepIcon: stepIcon, compactField: compactField, contourCount: contourCount, ringGap: ringGap }, open: open, close: function () { close(); },
+  window.CrundiVoice = { _test: { isEcho: isEcho, talksOver: talksOver, pickCue: pickCue, CUE_TEXTS: CUE_TEXTS, voicedShare: voicedShare, createGate: createGate, createPreroll: createPreroll, createVad: createVad, parseVad: parseVad, shownLevel: shownLevel, SPEECH_MS: SPEECH_MS, VAD_WARM: VAD_WARM, makeLoopback: makeLoopback, richOpus: richOpus, isDiscard: isDiscard, cancelledNotice: cancelledNotice, canCancel: canCancel, createVideoGate: createVideoGate, blocksHtml: blocksHtml, replyMediaHtml: replyMediaHtml, mediaOf: mediaOf, isCalling: isCalling, speakingIndex: speakingIndex, speaks: speaks, staleOutput: staleOutput, speechOver: speechOver, idleSince: idleSince, SILENCE_MS: SILENCE_MS, queuedOf: queuedOf, hearingOf: hearingOf, dropLive: dropLive, canTell: canTell, nextReport: nextReport, holdUtterance: holdUtterance, talking: talking, speechSign: speechSign, expandTurns: expandTurns, usageSides: usageSides, nextDue: nextDue, stepValue: stepValue, letters: letters, DRAFT_KEY: DRAFT_KEY, draftGet: draftGet, draftPut: draftPut, formOf: formOf, peek: function () { return S; }, micTone: micTone, whenQuiet: whenQuiet, afterSpeech: function () { afterSpeech(); }, render: function () { render(); }, detailCount: detailCount, NET_TRIES_MS: NET_TRIES_MS, HELD_MAX_MS: HELD_MAX_MS, stepIcon: stepIcon, compactField: compactField, contourCount: contourCount, ringGap: ringGap, resendLost: resendLost, voiceOff: voiceOff }, open: open, close: function () { close(); },
     /** Kid mode from the page: { on, ... } (GET /api/voice/kid, SSE 'voice-kid'); opts as for open(). */
     kidMode: kidMode, get isKid() { return !!(S && S.kid); }, kidPaused: function (on) { kidPaused(on); }, attach: attach, tone: tone, setUnread: setUnread, get unread() { return unread; }, report: report,
     /** A reference dragged from Crundi (a kanban card, a file row...): into the typing box when typing, else a chip for the next turn. */

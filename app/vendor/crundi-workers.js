@@ -57,6 +57,10 @@
     if (s < 86400) return Math.floor(s / 3600) + ' h ago';
     return Math.floor(s / 86400) + ' d ago';
   }
+  /** 11:56:00 here: a line of the PC's log. */
+  function clockSec(t) { var d = new Date(t); return [d.getHours(), d.getMinutes(), d.getSeconds()].map(function (n) { return ('0' + n).slice(-2); }).join(':'); }
+  /** "2026-12-23 11:56:00" here: a line of the history (Android's historyTime). */
+  function dayClock(t) { var d = new Date(t); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2) + ' ' + clockSec(t); }
   /** "24 Oct 2026", as dates are written everywhere in Crundi. */
   function day(t) { var d = new Date(toMs(t)); return d.getDate() + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()] + ' ' + d.getFullYear(); }
   function clock(t) { var d = new Date(toMs(t)); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
@@ -357,7 +361,8 @@
       t = node.querySelector('[data-r="' + key + '"]');
       if (t) t.scrollTop = end ? t.scrollHeight : y;
     }
-    function logText(l) { return String(l.at || '').slice(11, 19) + '  ' + l.text; }
+    // The server's times are UTC: here they are this place's, a line of the log with its seconds.
+    function logText(l) { var a = toMs(l.at); return (a ? clockSec(a) : '') + '  ' + l.text; }
 
     // The tab's bar: its name on the phone only (the tab strip shows it elsewhere), how many PCs and how many online, Add a PC.
     function drawBar() {
@@ -483,7 +488,7 @@
       }).join(''), 'From the PC', logs.map(logText).join('\n'), 'log') : '<p class="wk-meta">Nothing logged yet.</p>') + '</section>', 'log');
       var hist = st.history[w.id];
       put(R['d-hist'], '<section class="wk-sec">' + sect('History', btn('history', hist ? 'Refresh' : 'Show', 'history', 'ds-btn--ghost', st.pend.history ? ' aria-busy="true"' : ''))
-        + (hist ? (hist.length ? (function () { var lines = hist.map(function (e) { return String(e.at || '').replace('T', ' ').slice(0, 19) + '  ' + e.type + (e.by ? ' (' + e.by + ')' : '') + (e.to ? ': ' + e.to : ''); }); return preHtml(esc(lines.join('\n')), 'History', lines.join('\n'), 'hist'); })() : '<p class="wk-meta">Nothing yet.</p>') : '') + '</section>');
+        + (hist ? (hist.length ? (function () { var lines = hist.map(function (e) { return (toMs(e.at) ? dayClock(toMs(e.at)) : '') + '  ' + e.type + (e.by ? ' (' + e.by + ')' : '') + (e.to ? ': ' + e.to : ''); }); return preHtml(esc(lines.join('\n')), 'History', lines.join('\n'), 'hist'); })() : '<p class="wk-meta">Nothing yet.</p>') : '') + '</section>');
       var url = (opts.serverUrl && opts.serverUrl()) || location.origin;
       put(R['d-key'], '<section class="wk-sec">' + sect('Its key', '')
         + '<p class="wk-meta">Revoke cuts it off at once and keeps its record; Remove forgets it, with its history.</p><div class="wk-acts">'

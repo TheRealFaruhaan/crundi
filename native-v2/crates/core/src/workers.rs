@@ -9,8 +9,15 @@
 //! Everything reads the server's JSON as it comes (the list's workers, a PC's storage status, its report's copies
 //! and own files, a cleanup's results), a field left out by an older server or PC app read as the web reads it.
 //! Where the web and Android differ the web's words and rules hold. `now` is an argument; nothing reads the clock.
+//!
+//! Left to the caller (the web's tab does it, nothing here does):
+//! - every report that comes is given to one [`CopyNames`], kept as long as the tab, and a cleanup's rows are named by
+//!   it: the server takes a removed copy out of its report at once;
+//! - the disk ([`storage_disk`]) is shown only when its `total` is not 0;
+//! - a result has up to 10 `errors` ([`result_words`]): the first 5 are shown.
 
 use serde_json::Value;
+use std::collections::HashMap;
 
 use crate::pace::round_half_up;
 
@@ -704,18 +711,49 @@ pub fn clean_rows(storage: &Value) -> Vec<CleanRow<'_>> {
     rows
 }
 
-/// A cleanup row's name: its result's title, the copy's name with its folder, an own file's name, else what kind of
-/// thing it was (never the raw id).
+/// A copy's name with its folder: "Shared clone (crundi)".
+fn copy_and_folder(c: &Value) -> String {
+    format!("{} ({})", copy_name(c), if s(c, "folder").is_empty() { s(c, "id") } else { s(c, "folder") })
+}
+
+/// The names of the copies and own files of every report there has been (the web's `st.names`). A copy that is removed
+/// is gone from the next report, and its row in the cleanup keeps its name by this.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CopyNames(HashMap<String, String>);
+
+impl CopyNames {
+    /// A report that came (null: none): what it has goes by its name in it from now on.
+    pub fn note(&mut self, report: &Value) {
+        for c in list(report, "copies") {
+            self.0.insert(s(c, "id").into(), copy_and_folder(c));
+        }
+        for x in list(report, "temp") {
+            self.0.insert(s(x, "id").into(), own_name(x));
+        }
+    }
+
+    /// A cleanup row's name: its result's title, its name in the report there is now, the one it had in an earlier
+    /// report, else what kind of thing it was (never the raw id).
+    pub fn row_name(&self, id: &str, result: Option<&Value>, report: &Value) -> String {
+        let title = result.map(|r| s(r, "title")).filter(|t| !t.is_empty()).map(String::from);
+        title.or_else(|| name_in(id, report)).or_else(|| self.0.get(id).cloned()).unwrap_or_else(|| kind_name(id))
+    }
+}
+
+/// The name of a copy or an own file in a report.
+fn name_in(id: &str, report: &Value) -> Option<String> {
+    let find = |k: &str| list(report, k).iter().find(|q| s(q, "id") == id);
+    find("copies").map(copy_and_folder).or_else(|| find("temp").map(own_name))
+}
+
+/// [`CopyNames::row_name`] with no report but this one. A copy that is removed loses its name with it: a screen uses
+/// [`CopyNames`].
 pub fn clean_row_name(id: &str, result: Option<&Value>, report: &Value) -> String {
-    if let Some(t) = result.map(|r| s(r, "title")).filter(|t| !t.is_empty()) {
-        return t.into();
-    }
-    if let Some(x) = list(report, "copies").iter().find(|q| s(q, "id") == id) {
-        return format!("{} ({})", copy_name(x), if s(x, "folder").is_empty() { id } else { s(x, "folder") });
-    }
-    if let Some(x) = list(report, "temp").iter().find(|q| s(q, "id") == id) {
-        return own_name(x);
-    }
+    CopyNames::default().row_name(id, result, report)
+}
+
+/// What kind of thing an id was, in words.
+fn kind_name(id: &str) -> String {
     if let Some(rest) = id.strip_prefix("temp:") {
         let n = cap(&rest.replace(['-', '_'], " "));
         return if n.is_empty() { "The worker\u{2019}s own files".into() } else { n };
@@ -861,6 +899,26 @@ mod tests {
         let keys: BTreeSet<&str> = e.as_object().unwrap().keys().map(String::as_str).collect();
         assert_eq!(seen, keys, "every key of expect checked");
         assert!(wrong.is_empty(), "{} of {checks} checks wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+
+    /// The names a cleanup's rows have after some reports, as the web's setStorage and cleanCard give them.
+    #[test]
+    fn a_removed_copy_keeps_its_name() {
+        let f = json("port-repairs.json");
+        let cases = f["copyNames"].as_array().unwrap();
+        assert_eq!(cases.len(), 5);
+        for c in cases {
+            let reports = c["reports"].as_array().unwrap();
+            let mut names = CopyNames::default();
+            reports.iter().for_each(|r| names.note(r));
+            let got: Vec<String> = c["ids"].as_array().unwrap().iter().map(|id| names.row_name(id.as_str().unwrap(), None, reports.last().unwrap())).collect();
+            assert_eq!(json!(got), c["expect"], "{}", c["name"]);
+        }
+        // Its result's own title comes first, as before.
+        let mut names = CopyNames::default();
+        names.note(&json!({ "copies": [{ "id": "clone:crundi", "kind": "clone", "folder": "crundi" }] }));
+        assert_eq!(names.row_name("clone:crundi", Some(&json!({ "title": "Crundi" })), &Value::Null), "Crundi");
+        assert_eq!(names.row_name("clone:crundi", Some(&json!({ "ok": true })), &Value::Null), "Shared clone (crundi)");
     }
 
     /// WorkersModelTest's assertions beyond the fixture's expect, and the web's tab's words.

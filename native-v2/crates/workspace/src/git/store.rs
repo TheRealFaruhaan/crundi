@@ -47,6 +47,8 @@ pub struct Fail {
 impl Fail {
     pub fn new(code: &str, error: &str) -> Fail { Fail { code: code.into(), error: error.into(), ..Default::default() } }
     pub fn older() -> Fail { Fail::new("unsupported-server", OLDER) }
+    /// The sign-in ended before the answer came: nobody is told of it.
+    pub fn late() -> Fail { Fail::new("signed-out", "") }
     fn read(v: Value) -> Fail {
         let code = match v["code"].as_str() { Some(c) => c, None => "git" };
         let error = match v["error"].as_str() { Some(e) if !e.is_empty() => e, _ => "Git could not do it" };
@@ -67,7 +69,7 @@ pub fn read(r: ApiResult) -> Option<Answer> {
         Err(ApiError::Status(404, m)) => Err(Fail::new("no-project", &m)),
         Err(ApiError::Status(403, m)) => Err(Fail::new("forbidden", if m.is_empty() { "Git could not do it" } else { &m })),
         Err(ApiError::Status(n, m)) => Err(Fail { detail: if m.is_empty() { format!("The server answered {n}") } else { m }, ..Fail::new("git", "Git could not do it") }),
-        Err(ApiError::Net(e)) => Err(Fail { detail: e, ..Fail::new("offline", "The server cannot be reached") }),
+        Err(ApiError::Net(_)) => Err(Fail::new("offline", "The server cannot be reached")),
     })
 }
 
@@ -335,6 +337,8 @@ pub enum Kind {
     Ops,
     /// It moved: what is on show of it and was read apart (a commit, a comparison) may be old.
     Moved,
+    /// An act stopped on conflicts and the screen it was asked from is gone: `take_conflicts` says where.
+    Conflicts,
 }
 
 /// What changed, and of which repository.
@@ -388,6 +392,8 @@ pub struct GitStore {
     timer: Option<Task<()>>,
     op_timer: Option<Task<()>>,
     asking_ops: Vec<String>,
+    /// Whose conflicts wait to be shown.
+    conflicts: Option<String>,
     asks: Vec<Ask>,
     news: Vec<News>,
     _session: Option<Subscription>,
@@ -397,7 +403,7 @@ impl EventEmitter<News> for GitStore {}
 
 impl GitStore {
     pub fn new(project: &str) -> GitStore {
-        GitStore { project: project.into(), caps: None, list: None, error: None, stale: None, places: Default::default(), ops: vec![], asker: Default::default(), asked: 0, turn: 0, fresh: false, waits: false, timer: None, op_timer: None, asking_ops: vec![], asks: vec![], news: vec![], _session: None }
+        GitStore { project: project.into(), caps: None, list: None, error: None, stale: None, places: Default::default(), ops: vec![], asker: Default::default(), asked: 0, turn: 0, fresh: false, waits: false, timer: None, op_timer: None, asking_ops: vec![], conflicts: None, asks: vec![], news: vec![], _session: None }
     }
 
     fn tell(&mut self, repo: &str, kind: Kind) { let n = News { repo: repo.into(), kind }; if !self.news.contains(&n) { self.news.push(n); } }
@@ -414,6 +420,12 @@ impl GitStore {
     pub fn running(&self, repo: &str) -> Option<&Op> { self.ops.iter().find(|o| o.runs() && o.repo == repo) }
 
     pub fn has_graph(&self) -> bool { self.caps.is_some_and(|c| c.graph) }
+    /// The server is known to have none of the newer routes. (Not asked yet is not that.)
+    pub fn older(&self) -> bool { self.caps.is_some_and(|c| !c.graph) }
+
+    /// An act stopped on conflicts here, and nobody is there to show them: the next screen of this project does.
+    pub fn leave_conflicts(&mut self, repo: &str) { self.conflicts = Some(repo.into()); self.tell(repo, Kind::Conflicts); }
+    pub fn take_conflicts(&mut self) -> Option<String> { self.conflicts.take() }
 
     // ── the repositories ──
 
@@ -562,6 +574,14 @@ impl GitStore {
         if caps.is_some_and(|c| !c.graph) { if p.refs.took(load, Err(Fail::older())) { self.tell(repo, Kind::Refs); } return; }
         p.refs.reading = true;
         self.asks.push(Ask::Refs { repo: repo.into(), load });
+    }
+    /// What a question read of them for itself is what is known of them now.
+    pub fn put_refs(&mut self, repo: &str, r: Rc<Refs>) {
+        let p = &mut self.place(repo).refs;
+        let same = p.held.as_ref() == Some(&r);
+        if p.error.take().is_none() && same { return; }
+        if !same { p.held = Some(r); }
+        self.tell(repo, Kind::Refs);
     }
     pub fn read_stashes(&mut self, repo: &str) {
         let caps = self.caps;
@@ -824,6 +844,46 @@ impl GitStore {
 
 // ─── The part that sends ───
 
+/// Somebody is signed in, so there is a server to ask.
+pub fn online(cx: &App) -> bool {
+    #[cfg(test)]
+    if wired::on() { return true; }
+    crundi_shell::api(cx).is_some()
+}
+/// One question to the server ("" asks only what it can do), off the UI thread: what it can do, and its answer (None:
+/// the sign-in ended).
+fn wire(cx: &mut App, path: String, body: Option<Value>, done: impl FnOnce(Caps, Option<Answer>, &mut App) + 'static) {
+    #[cfg(test)]
+    if wired::on() { return wired::put(path, body, Box::new(done)); }
+    let Some(api) = crundi_shell::api(cx) else { return };
+    crundi_shell::run(cx, move || {
+        let caps = Caps::read(&api);
+        (caps, if path.is_empty() { Some(Ok(Value::Null)) } else { read(match body { Some(b) => api.post(&path, &b), None => api.get(&path) }) })
+    }, move |(caps, r), cx| done(caps, r, cx));
+}
+
+/// The tests' server: what is asked waits here until the test answers it, in the order it likes.
+#[cfg(test)]
+pub mod wired {
+    use super::*;
+    type Done = Box<dyn FnOnce(Caps, Option<Answer>, &mut App)>;
+    pub struct Sent { pub path: String, pub body: Value, done: Done }
+    thread_local! { static WIRE: std::cell::RefCell<Option<Vec<Sent>>> = const { std::cell::RefCell::new(None) }; }
+
+    pub fn start() { WIRE.with(|w| *w.borrow_mut() = Some(vec![])); }
+    pub fn stop() { WIRE.with(|w| *w.borrow_mut() = None); }
+    pub fn on() -> bool { WIRE.with(|w| w.borrow().is_some()) }
+    pub fn put(path: String, body: Option<Value>, done: Done) { WIRE.with(|w| w.borrow_mut().as_mut().unwrap().push(Sent { path, body: body.unwrap_or_default(), done })); }
+    /// What waits for an answer, as "path act".
+    pub fn waiting() -> Vec<String> { WIRE.with(|w| w.borrow().iter().flatten().map(|s| format!("{} {}", s.path.split('?').next().unwrap(), s.body["act"].as_str().unwrap_or("")).trim().to_string()).collect()) }
+    /// Answer the first question whose path has `what` in it; gives back what was sent with it. None: the sign-in ended.
+    pub fn answer(what: &str, caps: Caps, r: Option<Answer>, cx: &mut App) -> Value {
+        let s = WIRE.with(|w| { let mut w = w.borrow_mut(); let w = w.as_mut().unwrap(); let i = w.iter().position(|s| s.path.contains(what)).unwrap_or_else(|| panic!("nothing asked of {what}")); w.remove(i) });
+        (s.done)(caps, r, cx);
+        s.body
+    }
+}
+
 #[derive(Default)]
 struct Kept(Vec<Entity<GitStore>>);
 impl Global for Kept {}
@@ -866,7 +926,7 @@ impl GitStore {
     }
 
     fn pump(&mut self, cx: &mut Context<Self>) {
-        if !self.asks.is_empty() && crundi_shell::api(cx).is_none() { self.reset(); }
+        if !self.asks.is_empty() && !online(cx) { self.reset(); }
         for n in std::mem::take(&mut self.news) { cx.emit(n); }
         // What a question looks like hangs on what the server can do: that is asked for first.
         let asks = if self.caps.is_some() { std::mem::take(&mut self.asks) } else {
@@ -874,20 +934,17 @@ impl GitStore {
             self.asks = wait;
             if first.is_empty() && !self.asks.is_empty() && !self.waits { vec![Ask::Caps] } else { first }
         };
-        if !asks.is_empty() {
-            let Some(api) = crundi_shell::api(cx) else { return };
-            let turn = self.turn;
-            for ask in asks {
-                let (path, api, me) = (self.path(&ask), api.clone(), cx.entity().downgrade());
-                crundi_shell::run(cx, move || (Caps::read(&api), if path.is_empty() { Some(Ok(Value::Null)) } else { read(api.get(&path)) }), move |(caps, r), cx| {
-                    let Some(r) = r else { return crate::signed_out(cx) };
-                    let _ = me.update(cx, |s, cx| {
-                        s.caps = Some(caps);
-                        if s.took(turn, ask, r) == Next::Arm { s.arm(cx); }
-                        s.pump(cx);
-                    });
+        let turn = self.turn;
+        for ask in asks {
+            let (path, me) = (self.path(&ask), cx.entity().downgrade());
+            wire(cx, path, None, move |caps, r, cx| {
+                let Some(r) = r else { return crate::signed_out(cx) };
+                let _ = me.update(cx, |s, cx| {
+                    s.caps = Some(caps);
+                    if s.took(turn, ask, r) == Next::Arm { s.arm(cx); }
+                    s.pump(cx);
                 });
-            }
+            });
         }
         self.arm_ops(cx);
     }
@@ -905,17 +962,29 @@ impl GitStore {
         }));
     }
 
-    /// A read of the screens' own (a commit, a comparison): `path` from `route`.
-    pub fn get(this: &Entity<Self>, path: String, cx: &mut App, done: impl FnOnce(Answer, &mut App) + 'static) { Self::send(this, path, None, cx, done) }
+    /// A read of the screens' own (a commit, a comparison): `path` from `route`. One that comes too late is not told.
+    pub fn get(this: &Entity<Self>, path: String, cx: &mut App, done: impl FnOnce(Answer, &mut App) + 'static) { Self::send(this, path, None, cx, move |r, cx| if let Some(r) = r { done(r, cx) }) }
 
-    fn send(this: &Entity<Self>, path: String, body: Option<Value>, cx: &mut App, done: impl FnOnce(Answer, &mut App) + 'static) {
-        let Some(api) = crundi_shell::api(cx) else { return };
+    /// `done` always hears: None when the sign-in ended meanwhile, or another began.
+    fn send(this: &Entity<Self>, path: String, body: Option<Value>, cx: &mut App, done: impl FnOnce(Option<Answer>, &mut App) + 'static) {
+        if !online(cx) { return done(None, cx); }
         let (turn, me) = (this.read(cx).turn, this.downgrade());
-        crundi_shell::run(cx, move || read(match body { Some(b) => api.post(&path, &b), None => api.get(&path) }), move |r, cx| {
-            let Some(r) = r else { return crate::signed_out(cx) };
-            // (Another sign-in meanwhile: too late.)
-            if me.upgrade().is_some_and(|s| s.read(cx).turn == turn) { done(r, cx); }
+        wire(cx, path, body, move |caps, r, cx| {
+            if r.is_none() { crate::signed_out(cx); }
+            let r = r.filter(|_| me.upgrade().is_some_and(|s| s.read(cx).turn == turn));
+            if r.is_some() { let _ = me.update(cx, |s, _| { s.caps.get_or_insert(caps); }); }
+            done(r, cx);
         });
+    }
+    /// The same for what a question waits on: it hears that it came too late as `Fail::late`.
+    fn say(this: &Entity<Self>, path: &str, body: Value, cx: &mut App, done: impl FnOnce(Answer, &mut App) + 'static) {
+        Self::send(this, path.into(), Some(body), cx, move |r, cx| done(r.unwrap_or_else(|| Err(Fail::late())), cx));
+    }
+
+    /// Once it is known what the server can do: now, or after asking it. False: the sign-in ended meanwhile.
+    pub fn known(this: &Entity<Self>, cx: &mut App, then: impl FnOnce(bool, &mut App) + 'static) {
+        if this.read(cx).caps.is_some() { return then(true, cx); }
+        Self::send(this, String::new(), None, cx, move |r, cx| then(r.is_some(), cx));
     }
 
     /// `{ project, repo, act, …args }`.
@@ -930,34 +999,57 @@ impl GitStore {
 
     /// Do it (`POST /api/git/do`). The operation it starts is followed; what it moved is asked for.
     pub fn act(this: &Entity<Self>, repo: &str, act: &str, args: &Value, cx: &mut App, done: impl FnOnce(Answer, &mut App) + 'static) {
-        let s = this.read(cx);
-        let (path, body) = if s.has_graph() { ("/api/git/do".to_string(), s.body(repo, act, args)) }
-            // An older server pushes and pulls, and no more than that.
-            else if repo.is_empty() && matches!(act, "push" | "pull") && args.as_object().is_none_or(|a| a.is_empty()) { (format!("/api/git/{act}"), json!({ "project": s.project })) }
-            else { return done(Err(Fail::older()), cx) };
-        let (me, repo, old) = (this.clone(), repo.to_string(), !s.has_graph());
-        let said = if act == "push" { "Pushed" } else { "Pulled" };
-        Self::send(this, path, Some(body), cx, move |r, cx| {
-            let r = if old { r.map(|v| json!({ "ok": true, "op": { "id": "", "state": "done", "said": said, "result": v } })) } else { r };
-            Self::run(&me, cx, |s| {
-                match &r { Ok(v) if v["op"].is_object() => s.track(Op::read(&v["op"], &repo)), _ => {} }
-                if r.as_ref().map_or_else(|f| f.code == "conflict", |_| true) { s.refresh(false); }
+        let (me, repo, act, args) = (this.clone(), repo.to_string(), act.to_string(), args.clone());
+        Self::known(this, cx, move |ok, cx| {
+            if !ok { return done(Err(Fail::late()), cx); }
+            let s = me.read(cx);
+            let old = s.older();
+            // An older server pushes and pulls, and no more than that. (What is not said, or said to be off, asks nothing of it.)
+            let plain = || args.as_object().is_none_or(|a| a.values().all(|v| v.is_null() || *v == json!(false)));
+            let (path, body) = if !old { ("/api/git/do".to_string(), s.body(&repo, &act, &args)) }
+                else if repo.is_empty() && matches!(act.as_str(), "push" | "pull") && plain() { (format!("/api/git/{act}"), json!({ "project": s.project })) }
+                else { return done(Err(Fail::older()), cx) };
+            let said = if act == "push" { "Pushed" } else { "Pulled" };
+            let store = me.clone();
+            Self::say(&store, &path, body, cx, move |r, cx| {
+                let r = if old { r.map(|v| json!({ "ok": true, "op": { "id": "", "state": "done", "said": said, "result": v } })) } else { r };
+                Self::run(&me, cx, |s| {
+                    match &r { Ok(v) if v["op"].is_object() => s.track(Op::read(&v["op"], &repo)), _ => {} }
+                    if r.as_ref().map_or_else(|f| f.code == "conflict", |_| true) { s.refresh(false); }
+                });
+                done(r, cx);
             });
-            done(r, cx);
         });
+    }
+
+    /// An older server throws changes away one file at a time (`POST /api/git/discard`); it stops at the first it cannot.
+    pub fn discard_older(this: &Entity<Self>, files: Vec<String>, cx: &mut App, done: impl FnOnce(Answer, &mut App) + 'static) {
+        fn next(me: Entity<GitStore>, mut files: std::vec::IntoIter<String>, last: Answer, done: Box<dyn FnOnce(Answer, &mut App)>, cx: &mut App) {
+            let Some(file) = files.next().filter(|_| last.is_ok()) else {
+                GitStore::run(&me, cx, |s| s.refresh(false));
+                return done(last, cx);
+            };
+            let body = json!({ "project": me.read(cx).project, "file": file });
+            GitStore::say(&me.clone(), "/api/git/discard", body, cx, move |r, cx| next(me, files, r, done, cx));
+        }
+        next(this.clone(), files.into_iter(), Ok(Value::Null), Box::new(done), cx);
     }
 
     /// What it would do and lose (`POST /api/git/preview`): the answer's preview.
     pub fn preview(this: &Entity<Self>, repo: &str, act: &str, args: &Value, cx: &mut App, done: impl FnOnce(Answer, &mut App) + 'static) {
-        if !this.read(cx).has_graph() { return done(Err(Fail::older()), cx); }
-        let body = this.read(cx).body(repo, act, args);
-        Self::send(this, "/api/git/preview".into(), Some(body), cx, move |r, cx| done(r.map(|v| v["preview"].clone()), cx));
+        let (me, repo, act, args) = (this.clone(), repo.to_string(), act.to_string(), args.clone());
+        Self::known(this, cx, move |ok, cx| {
+            if !ok { return done(Err(Fail::late()), cx); }
+            if me.read(cx).older() { return done(Err(Fail::older()), cx); }
+            let body = me.read(cx).body(&repo, &act, &args);
+            Self::say(&me, "/api/git/preview", body, cx, move |r, cx| done(r.map(|v| v["preview"].clone()), cx));
+        });
     }
 
     pub fn cancel(this: &Entity<Self>, id: &str, cx: &mut App, done: impl FnOnce(Answer, &mut App) + 'static) {
         let body = json!({ "project": this.read(cx).project, "id": id });
         let me = this.clone();
-        Self::send(this, "/api/git/cancel".into(), Some(body), cx, move |r, cx| { Self::run(&me, cx, |s| s.ask_ops()); done(r, cx) });
+        Self::say(this, "/api/git/cancel", body, cx, move |r, cx| { Self::run(&me, cx, |s| s.ask_ops()); done(r, cx) });
     }
 }
 
@@ -1018,6 +1110,14 @@ pub mod tests {
         assert!(s.asks.is_empty());
         told(&mut s);
         s
+    }
+    impl GitStore {
+        /// It turns out to be an older server's, with these changes.
+        pub fn older_for_tests(&mut self, info: Value) { self.caps = Some(Caps::default()); self.took_older(Ok(info)); told(self); }
+        /// The branches were not read yet.
+        pub fn forget_refs_for_tests(&mut self) { for p in self.places.values_mut() { p.refs = Read::default(); } }
+        /// The server started again: it does not know this one.
+        pub fn forget_for_tests(&mut self, id: &str) { self.took_op(id, Err(Fail::new("not-found", "x"))); }
     }
     /// The graph read again.
     pub fn again(s: &mut GitStore, rows: Value) { s.reread_graph(""); give(s, Ok(json!({ "ok": true, "rev": "h", "cursor": null, "rows": rows }))); }
@@ -1241,5 +1341,18 @@ pub mod tests {
         assert_eq!((g.flat, g.done, g.rows[0].refs.len(), g.rows[0].refs[0].current), (true, true, 2, true));
         s.read_refs("");
         assert_eq!(s.refs("").unwrap().error.as_ref().unwrap().error, OLDER);
+    }
+
+    /// An older server's Push and Pull: what is not asked for (null, off) is not a reason to refuse them.
+    #[gpui::test]
+    fn push_and_pull_on_an_older_server(cx: &mut TestAppContext) {
+        wired::start();
+        let s = cx.update(|cx| cx.new(|_| { let mut s = GitStore::new("demo"); s.caps = Some(Caps::default()); s }));
+        let got: Rc<std::cell::RefCell<Vec<Answer>>> = Rc::default();
+        let act = |act: &str, args: Value| { let g = got.clone(); cx.update(|cx| GitStore::act(&s, "", act, &args, cx, move |r, _| g.borrow_mut().push(r))); wired::waiting() };
+        assert_eq!(act("push", json!({ "remote": null, "branch": null, "setUpstream": null, "force": false })), ["/api/git/push"]);
+        assert_eq!(act("pull", json!({ "how": null })), ["/api/git/push", "/api/git/pull"]);
+        assert_eq!(act("push", json!({ "force": true })).len(), 2);
+        assert_eq!(got.borrow().as_slice(), [Err(Fail::older())]);
     }
 }

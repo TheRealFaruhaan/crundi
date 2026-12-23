@@ -376,6 +376,15 @@ impl T {
     pub const SHL_MENU_MIN: Pixels = px(240.);
     pub const SHL_MENU_MAX: Pixels = px(360.);
     pub const SHL_MENU_MAX_H: Pixels = px(560.);
+    /// The rail with its names (.shl-rail--wide): 240; under 1024 it lies
+    /// over the workbench. Its marks (.shl-mk): icons 13, 6 apart.
+    pub const SHL_RAIL_WIDE: Pixels = px(240.);
+    pub const RAIL_OVER_BELOW: Pixels = px(1024.);
+    pub const IC_MK: Pixels = px(13.);
+    pub const MK_GAP: Pixels = px(6.);
+    /// The tab strip (.shl-tabs): 12 in; the group's word 12 in after its edge, 6 before the tabs.
+    pub const SHL_TABS_PAD: Pixels = Self::S_3;
+    pub const TAB_IC: Pixels = px(15.);
     pub const MARK_UNREAD_IN: Pixels = px(4.);
 
     // ═══ The names of before: aliases of the system's values so every
@@ -1512,10 +1521,7 @@ pub fn init(cx: &mut App) {
     // The code editor's highlighting for a dark ground (the config has no
     // highlight of its own, so it kept the light one: dark blue on dark).
     gpui_component::Theme::global_mut(cx).highlight_theme = code_look();
-    // The caret blinks, then rests after a while without typing (as editors
-    // do): each blink draws the window again, twice a second for as long as
-    // a box had the keys, the window in the background included.
-    gpui_component::Theme::global_mut(cx).cursor_blink = gpui_component::input::CursorBlink::blinking(std::time::Duration::from_millis(500)).with_idle_timeout(std::time::Duration::from_secs(10));
+    // The carets stand still: `crundi_widgets::init` says so for every field.
     // The toast where the web puts it: under the top bar, at the right edge
     // (top: the bar's height and sp-10; right sp-16), at most a dialog's width wide.
     let n = &mut gpui_component::Theme::global_mut(cx).notification;
@@ -1523,8 +1529,7 @@ pub fn init(cx: &mut App) {
     n.margins.right = T::SP_16;
     n.width = T::DIALOG_W_LG;
     // What was written through global_mut reaches the base layer only when
-    // pushed down: the caret (gpui_base's BlinkCursor) reads the base's
-    // cursor_blink, so without this it never rested (F109).
+    // pushed down (F109).
     gpui_component::Theme::sync_base(cx);
 }
 

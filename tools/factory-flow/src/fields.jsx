@@ -1,7 +1,8 @@
 import { useState, useRef } from 'react';
+import { typedStands, numberFrom, listFrom } from './typed.js';
 import { findMentions } from '../../../src/factory-skills.js';
 import { Icon } from './icons.jsx';
-import { SelectField } from './ui.jsx';
+import { SelectField, TextField } from './ui.jsx';
 
 export function Field({ label, hint, children, row }) {
   return (
@@ -21,13 +22,38 @@ export function Text({ value, onChange, placeholder, mono }) {
   );
 }
 
-export function Num({ value, onChange, min = 0, max = 100000, placeholder }) {
+/**
+ * A box whose value is cleaned as it is typed (a number held to its range, a
+ * list split up): while it is typed in, what was typed stands and the model
+ * has the clean value; on leaving, the box shows the clean one. A value that
+ * comes from elsewhere (undo, another step) shows at once.
+ */
+function useTyped(value, { clean, show, onChange }) {
+  const [typed, setTyped] = useState(null);
+  return {
+    value: typedStands(typed, value, clean) ? typed : show(value),
+    onChange: (t) => { setTyped(t); onChange(clean(t)); },
+    onBlur: () => setTyped(null),
+  };
+}
+
+/** none: what an emptied box is; least: the smallest number above 0 (0 is "none" there). */
+export function Num({ value, onChange, min = 0, max = 100000, none = 0, least = 0, placeholder }) {
+  const box = useTyped(value === 0 || value ? value : '', { clean: (t) => numberFrom(t, { min, max, none, least }), show: (v) => v, onChange });
   return (
     <label className="ds-field ds-field--32">
-      <input className="ds-field__input ds-mono" type="number" inputMode="numeric" min={min} max={max} value={value === 0 || value ? value : ''} placeholder={placeholder}
-        onChange={e => onChange(e.target.value === '' ? 0 : Math.max(min, Math.min(max, Math.round(+e.target.value || 0))))} />
+      <input className="ds-field__input ds-mono" type="number" inputMode="numeric" min={min} max={max} value={box.value} placeholder={placeholder}
+        onChange={e => box.onChange(e.target.value)} onBlur={box.onBlur} />
     </label>
   );
+}
+
+/** A list in one box: one a line (rows given), else with commas between. slash: names, without their "/". */
+export function ListField({ value, onChange, rows = 0, slash = false, mono = false, placeholder }) {
+  const box = useTyped(value || [], { clean: (t) => listFrom(t, rows ? '\n' : ',', slash), show: (v) => v.join(rows ? '\n' : ', '), onChange });
+  return rows
+    ? <textarea className={'ds-area ds-area--side' + (mono ? ' ds-mono' : '')} rows={rows} value={box.value} placeholder={placeholder} onChange={e => box.onChange(e.target.value)} onBlur={box.onBlur} />
+    : <TextField mono={mono} value={box.value} placeholder={placeholder} onChange={box.onChange} onBlur={box.onBlur} />;
 }
 
 /** The inspector's select: the design system's menu, never the browser's list (O-2). */

@@ -583,6 +583,34 @@ try {
     const loose = at('HEAD');
     r = await act('oth', { act: 'merge', ref: 'clash', into: 'ready' });
     ok(!r.d.ok && at('HEAD') === loose && /no branch/.test(r.d.error || ''), 'commits that belong to no branch are not left behind unasked', r.d);
+
+    // Which branch an act was asked on is said with it (phase 8, 9.3): a checkout made meanwhile does not take it elsewhere.
+    sb.sh(oth, 'checkout', '-q', '-B', 'asked', 'ready'); sb.sh(oth, 'checkout', '-q', '-b', 'side'); sb.change(oth, { 'side.txt': 's\n' }, 'Side');
+    const side = at('side'), readyIs = at('ready');
+    sb.sh(oth, 'checkout', '-q', 'ready');
+    r = await act('oth', { act: 'merge', ref: 'side', into: 'asked' });
+    ok(r.d.ok && at('asked') === side && at('ready') === readyIs, 'a merge asked on a branch goes into that one, though another is checked out now', r.d);
+    sb.sh(oth, 'checkout', '-q', 'ready');
+    r = await post('/api/git/do', { project: 'oth', act: 'cherry-pick', hashes: [side], on: 'asked' });
+    ok(r.d.code === 'stale' && r.d.preview.title === `Cherry-pick ${side.slice(0, 7)} on ready?` && /You asked on asked/.test(r.d.preview.body) && at('ready') === readyIs, 'a cherry-pick asked on another branch: stale, asked again, nothing done', r.d);
+    r = await act('oth', { act: 'cherry-pick', hashes: [side], on: 'asked', token: r.d.preview.token });
+    ok(r.d.ok && at('ready') !== readyIs && at('ready^') === readyIs, 'and done with the yes', r.d);
+    const pickedIs = at('ready');
+    r = await post('/api/git/do', { project: 'oth', act: 'revert', hash: pickedIs, on: 'asked' });
+    ok(r.d.code === 'stale' && r.d.preview.title === `Revert ${pickedIs.slice(0, 7)} on ready?` && at('ready') === pickedIs, 'a revert the same', r.d);
+    r = await act('oth', { act: 'revert', hash: pickedIs, on: 'ready' });
+    ok(r.d.ok && at('ready^') === pickedIs, 'asked on the branch checked out: done at once', r.d);
+    r = await act('oth', { act: 'revert', hash: at('ready') });
+    ok(r.d.ok, 'and an older client, which does not say it, as before', r.d);
+
+    // Delete with "On origin too" where the followed branch has another name: the question and the answer name it.
+    const bare = sb.repo('oth-origin.git', { bare: true });
+    sb.sh(oth, 'remote', 'add', 'origin', bare); sb.sh(oth, 'push', '-q', 'origin', 'side:work', 'ready:side'); sb.sh(oth, 'branch', '-q', '-u', 'origin/work', 'side');
+    r = await post('/api/git/preview', { project: 'oth', act: 'branch-delete', name: 'side', remote: 'origin' });
+    ok(r.d.ok && r.d.preview.title === 'Delete side here and work on origin?' && /loses work/.test(r.d.preview.body), 'the branch on the remote is named when it is called something else', r.d);
+    r = await act('oth', { act: 'branch-delete', name: 'side', remote: 'origin', token: r.d.preview.token });
+    const left = String(sb.sh(oth, 'ls-remote', '--heads', 'origin'));
+    ok(r.d.ok && /^Deleted side here and work on origin /.test(r.d.op?.said || '') && !/heads\/work/.test(left) && /heads\/side/.test(left), 'and that one goes, not the one of its own name', JSON.stringify(r.d) + left);
   }
 
   // ─── A collaborator, signed in for real (F9, and the routes they may call) ───

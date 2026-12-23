@@ -228,6 +228,10 @@ pub fn set_update_state(cx: &mut App, u: &Value) {
         if cur.is_empty() { "Up to date".to_string() } else { format!("Up to date \u{2014} v{cur}") }
     };
     let chan = if st("channel") == "dev" { 1 } else { 0 };
+    // The updater says its status at each step of a check (its first 8 s after start), mostly the same again:
+    // only a change redraws the page and the tab's dot.
+    let same = get(cx, |s| s.upd_avail == avail && s.upd_downloading == dl && s.upd_downloaded == ready && s.upd_status == status && s.auto_update == enabled && s.upd_channel == chan);
+    if same { return; }
     upd(cx, |s| { s.upd_avail = avail; s.upd_downloading = dl; s.upd_downloaded = ready; s.upd_status = status; s.auto_update = enabled; s.upd_channel = chan; });
 }
 

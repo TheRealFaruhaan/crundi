@@ -16,11 +16,11 @@ pub struct CodeTint { pub lines: Range<usize>, pub color: Hsla }
 /// The editor's top padding (gpui-component's `input_py` at its small size).
 const PAD_TOP: Pixels = px(2.);
 
-/// The kit's part of how code looks, for every field (4a, section 4); said
-/// once, after the theme. The carets stand still instead of blinking: a
+/// The kit's part of how code and every field's caret look (4a, section 4):
+/// `widgets::init` says it once, after the theme. The carets stand still instead of blinking: a
 /// steady one starts no timer, so a focused field at rest draws nothing. The
 /// numbers stand on the text's own ground.
-pub fn code_ready(cx: &mut App) {
+pub(crate) fn code_ready(cx: &mut App) {
     let t = gpui_component::Theme::global_mut(cx);
     t.cursor_blink = CursorBlink::steady();
     let mut look = (*t.highlight_theme).clone();
@@ -121,6 +121,24 @@ mod tests {
             assert_eq!(at(1), at(0) + 20.);
             assert_eq!(at(2), at(0) + 20. * rows.end as f32);
         });
+    }
+
+    struct Field(Entity<crate::InputState>, usize);
+    impl Render for Field {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement { self.1 += 1; div().size_full().child(crate::input(&self.0)) }
+    }
+
+    /// As the client starts: a field with the keys in it draws nothing while nobody types.
+    #[gpui::test]
+    fn every_fields_caret_stands_still(cx: &mut TestAppContext) {
+        cx.update(|cx| { gpui_component::init(cx); crundi_theme::init(cx); crate::init(cx); });
+        let (v, cx) = cx.add_window_view(|window, cx| Field(cx.new(|cx| crate::InputState::new(window, cx)), 0));
+        v.update_in(cx, |v, window, cx| v.0.update(cx, |s, cx| s.focus(window, cx)));
+        cx.executor().advance_clock(std::time::Duration::from_secs(1));
+        cx.run_until_parked();
+        let drawn = v.read_with(cx, |v, _| v.1);
+        for _ in 0..6 { cx.executor().advance_clock(std::time::Duration::from_millis(500)); cx.run_until_parked(); }
+        assert_eq!(v.read_with(cx, |v, _| v.1), drawn);
     }
 
     #[gpui::test]

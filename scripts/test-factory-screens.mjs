@@ -244,6 +244,19 @@ if (noBrowser) {
     ok(r.firstSel, 'on arrival the first factory is selected and open, as the mockup (WS-14)', JSON.stringify(r));
     ok(/^6 departments, 21 people, 38 steps · edited 1 h ago$/.test(r.sub) && /4 people, 6 steps/.test(r.sub2), 'a saved factory\'s line keeps its steps (stepCount; an older server\'s nodeCount) and when it was edited (WS-26, F195)', r.sub);
 
+    // Recent runs in the panel a window of 1024 gives it (268): when, how long and the cost on a line of their own, so
+    // the name is not cut and the change's title can be read; nothing is left out.
+    r = await evalJs(key, `
+      const pn = document.querySelector('.fac-pn--runs'), row = pn.querySelector('.ds-lrow'), R = (e) => e.getBoundingClientRect(), ff = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const wide = R(row.querySelector('.ds-lrow__rt')).left > R(row.querySelector('.ds-lrow__name')).right;
+      const text = row.textContent;
+      row.querySelector('.ds-lrow__nm').textContent = 'Orchard website'; row.querySelector('.ds-lrow__note').textContent = 'Sell a crate of plums';
+      pn.style.cssText = 'width:268px;flex:none'; await ff();
+      const nm = row.querySelector('.ds-lrow__nm'), out = { wide, name: nm.scrollWidth <= nm.clientWidth + 1, note: Math.round(R(row.querySelector('.ds-lrow__note')).width), under: R(row.querySelector('.ds-lrow__rt')).top >= R(row.querySelector('.ds-lrow__sub')).bottom - 1, same: text.length > 10, over: pn.querySelector('.fac-pn__body').scrollWidth > pn.querySelector('.fac-pn__body').clientWidth };
+      pn.style.cssText = ''; row.querySelector('.ds-lrow__nm').textContent = 'x'; return out;
+    `);
+    ok(!r.thrown && r.wide && r.name && r.note >= 60 && r.under && !r.over, 'Recent runs in a narrow panel: the name whole, the title readable, the times under them', JSON.stringify(r));
+
     // The design system's fonts (the owner's 7a check): the tab is drawn in Geist and its figures in Geist Mono.
     r = await evalJs(key, `
       await document.fonts.ready;

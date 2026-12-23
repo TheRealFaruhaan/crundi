@@ -7,8 +7,15 @@
 //! model, cost, the last error, the text size) is a separate entity,
 //! `ChatMeta`, notified only when it changes: a streamed delta redraws the
 //! log alone.
+//!
+//! 3.1 of docs/build/redesign-8-2.md splits that small part in two, each its
+//! own entity compared before it notifies: `HeadMeta` (what the header
+//! draws) and `ComposerMeta` (what the composer draws), so a token count
+//! never redraws the header, nor a title the composer. `ChatMeta` stays as
+//! the sum of both until its readers have moved to the halves. Errors have
+//! one place, [ChatStore::alert].
 
-use crundi_core::chat::{Conversation, Shown};
+use crundi_core::chat::{Bypass, Conversation, Ctx, Shown, WaitingOn};
 use crundi_core::webmd::{self, Block, Inline, Kind};
 use crundi_theme::T;
 use gpui::*;
@@ -67,9 +74,75 @@ pub struct Meta {
     pub slots: Vec<crundi_core::chat::Slot>,
     pub slash: Vec<Value>,
     pub has_plan: bool,
+    /// The alert line's (ChatStore::alert): `error` is its text, for the
+    /// readers of before.
+    pub alert: Option<Alert>,
 }
 
 pub struct ChatMeta(pub Meta);
+
+/// What a refused action offers to do again (the alert line's Retry, 9.4).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Retry {
+    /// Send this text again.
+    Send(String),
+    /// Upload this file again (its id in the composer's uploads).
+    Upload(String),
+}
+
+/// The chat's one alert: the server's words for a refused answer,
+/// permission, send or upload, and what Retry does.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Alert { pub text: String, pub retry: Option<Retry> }
+
+/// What the chat's header draws (chat/src/head.rs, workbench/src/head.rs).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct HeadMeta {
+    pub title: String,
+    /// person | auto (None: the server does not say).
+    pub title_by: Option<String>,
+    pub icon: Option<String>,
+    /// idle | working | waiting | needs-input.
+    pub state: String,
+    /// The header's timer: when the turn started (ms since the epoch).
+    pub working_since: Option<u64>,
+    pub waiting_on: Option<WaitingOn>,
+    /// The plan's status and the permission mode, while there is a plan.
+    pub plan: Option<(String, String)>,
+    pub factory_role: Option<String>,
+    /// running | exited, and how its Claude ended.
+    pub status: Option<String>,
+    pub exit_code: Option<Option<i64>>,
+}
+
+/// What the composer draws (chat/src/composer).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ComposerMeta {
+    pub state: String,
+    pub sending: bool,
+    pub zoom: i32,
+    pub mode: String,
+    pub skip: bool,
+    pub bypass: Option<Bypass>,
+    pub model: String,
+    pub model_id: Option<String>,
+    pub effort: Option<String>,
+    pub per_turn_effort: Option<bool>,
+    pub ultracode: Option<bool>,
+    pub ultracode_available: Option<bool>,
+    pub context: Option<Ctx>,
+    pub autocompact: Option<String>,
+    pub cost: f64,
+    pub session_id: String,
+    pub slots: Vec<crundi_core::chat::Slot>,
+    pub slash: Vec<Value>,
+    pub has_plan: bool,
+    pub running: bool,
+    pub alert: Option<Alert>,
+}
+
+pub struct ChatHead(pub HeadMeta);
+pub struct ChatComposer(pub ComposerMeta);
 
 /// An assistant text's last cut into blocks (the base the next one extends).
 #[derive(Clone)]
@@ -95,6 +168,9 @@ pub struct ChatStore {
     /// (thinking rules, groups, side questions, question picks: crate::log).
     pub log: crate::log::Shared,
     pub meta: Entity<ChatMeta>,
+    /// The two halves of it (3.1), each notified only when it changes.
+    pub head: Entity<ChatHead>,
+    pub composer: Entity<ChatComposer>,
     /// Batches applied (the driver's count) and the rows spliced.
     pub batches: u64,
     pub spliced: u64,
@@ -119,7 +195,9 @@ impl ChatStore {
         let list = ListState::new(0, ListAlignment::Top, T::LOG_OVERDRAW);
         list.set_follow_mode(FollowMode::Tail);
         let meta = cx.new(|_| ChatMeta(Meta::default()));
-        ChatStore { id: id.to_string(), conv, rows: vec![], span: HashMap::new(), cuts: HashMap::new(), jobs: HashMap::new(), budget: INLINE_PARSE, list, log: Default::default(), meta, batches: 0, spliced: 0, touch: Touch::default() }
+        let head = cx.new(|_| ChatHead(HeadMeta::default()));
+        let composer = cx.new(|_| ChatComposer(ComposerMeta::default()));
+        ChatStore { id: id.to_string(), conv, rows: vec![], span: HashMap::new(), cuts: HashMap::new(), jobs: HashMap::new(), budget: INLINE_PARSE, list, log: Default::default(), meta, head, composer, batches: 0, spliced: 0, touch: Touch::default() }
     }
 
     /// This frame's messages for this chat (ui-history, ui-event), applied in
@@ -373,8 +451,57 @@ impl ChatStore {
         self.set_meta(m, cx);
     }
 
-    pub fn set_meta(&self, m: Meta, cx: &mut App) {
+    /// The meta, and its two halves from it and the conversation, each
+    /// notified only when it changed. `error` and `alert` are one: a reader
+    /// of before that sets or clears `error` sets or clears the alert.
+    pub fn set_meta(&self, mut m: Meta, cx: &mut App) {
+        if m.error.is_empty() { m.alert = None; }
+        else if m.alert.as_ref().is_none_or(|a| a.text != m.error) { m.alert = Some(Alert { text: m.error.clone(), retry: None }); }
+        let new_alert = m.alert.as_ref().filter(|a| self.meta.read(cx).0.alert.as_ref() != Some(*a)).map(|a| a.text.clone());
+        let (h, c) = self.halves(&m);
         self.meta.update(cx, |x, cx| if x.0 != m { x.0 = m; cx.notify(); });
+        self.head.update(cx, |x, cx| if x.0 != h { x.0 = h; cx.notify(); });
+        self.composer.update(cx, |x, cx| if x.0 != c { x.0 = c; cx.notify(); });
+        // Until the composer draws the alert line (9.4), a new alert is a
+        // toast: never silent.
+        if let Some(t) = new_alert { crate::composer::toast(cx, &t, true); }
+    }
+
+    fn halves(&self, m: &Meta) -> (HeadMeta, ComposerMeta) {
+        let i = &self.conv.info;
+        let h = HeadMeta {
+            title: m.title.clone(), title_by: i.title_by.clone(), icon: i.icon.clone(), state: m.state.clone(),
+            working_since: i.working_since.filter(|&w| w > 0), waiting_on: i.waiting_on.clone().flatten(), plan: m.plan.clone(),
+            factory_role: i.factory_role.clone(), status: i.status.clone(), exit_code: i.exit_code,
+        };
+        let c = ComposerMeta {
+            state: m.state.clone(), sending: m.sending, zoom: m.zoom, mode: m.mode.clone(), skip: m.skip, bypass: i.bypass.clone(),
+            model: m.model.clone(), model_id: i.model_id.clone(), effort: i.effort.clone(), per_turn_effort: i.per_turn_effort,
+            ultracode: i.ultracode, ultracode_available: i.ultracode_available, context: i.context.clone().flatten(), autocompact: i.autocompact.clone(),
+            cost: m.cost, session_id: m.session_id.clone(), slots: m.slots.clone(), slash: m.slash.clone(), has_plan: m.has_plan,
+            running: i.status.as_deref() != Some("exited"), alert: m.alert.clone(),
+        };
+        (h, c)
+    }
+
+    /// The chat's alert line (9.4): the server's words for a refused
+    /// answer, permission, send or upload, and what Retry does. Everybody
+    /// calls this; the composer draws it.
+    pub fn alert(&mut self, text: impl Into<String>, retry: Option<Retry>, cx: &mut Context<Self>) {
+        let text = text.into();
+        let mut m = self.meta(cx);
+        m.error = text.clone();
+        m.alert = (!text.is_empty()).then_some(Alert { text, retry });
+        self.set_meta(m, cx);
+    }
+
+    /// The alert line goes (the next good send or upload, its x).
+    pub fn clear_alert(&mut self, cx: &mut Context<Self>) {
+        let mut m = self.meta(cx);
+        if m.alert.is_none() && m.error.is_empty() { return; }
+        m.error.clear();
+        m.alert = None;
+        self.set_meta(m, cx);
     }
 
     pub fn meta(&self, cx: &App) -> Meta { self.meta.read(cx).0.clone() }
@@ -387,17 +514,19 @@ impl ChatStore {
         m.sending = true;
         self.set_meta(m, cx);
         let path = format!("/api/ui-sessions/{}/send", self.id);
+        let body = text.clone();
         let me = cx.entity().downgrade();
-        crundi_shell::call(cx, move |api| api.post(&path, &serde_json::json!({ "text": text })), move |r, cx| {
+        crundi_shell::call(cx, move |api| api.post(&path, &serde_json::json!({ "text": body })), move |r, cx| {
             let _ = me.update(cx, |s, cx| {
                 let mut m = s.meta(cx);
                 m.sending = false;
-                match r {
-                    Err(e) => m.error = e,
-                    Ok(v) if v.get("ok").and_then(|o| o.as_bool()) == Some(false) => m.error = v.get("error").and_then(|e| e.as_str()).unwrap_or("Not sent").to_string(),
-                    Ok(_) => {}
-                }
                 s.set_meta(m, cx);
+                let refused = match r {
+                    Err(e) => Some(e),
+                    Ok(v) if v.get("ok").and_then(|o| o.as_bool()) == Some(false) => Some(v.get("error").and_then(|e| e.as_str()).unwrap_or("Not sent").to_string()),
+                    Ok(_) => None,
+                };
+                if let Some(e) = refused { s.alert(e, Some(Retry::Send(text)), cx); }
             });
         });
     }
@@ -581,5 +710,46 @@ mod tests {
         // The same history again (a reconnect): nothing is cut again.
         store.update(cx, |s, cx| s.apply_batch(&[history], cx));
         store.read_with(cx, |s, _| { assert_eq!(s.rows.len(), 402); assert!(s.jobs.is_empty()); });
+    }
+
+    /// 3.1: the header and the composer are told only of their own
+    /// changes (a token count never redraws the header, nor a title the
+    /// composer); a refused send is the alert line, cleared by the next.
+    #[gpui::test]
+    fn each_half_is_told_only_of_its_own(cx: &mut TestAppContext) {
+        use super::{Alert, Retry};
+        use std::cell::Cell;
+        let store = cx.new(|cx| ChatStore::new("c1", cx));
+        let ev = |e: serde_json::Value| json!({ "type": "ui-event", "id": "c1", "event": e });
+        store.update(cx, |s, cx| s.apply_batch(&[json!({ "type": "ui-history", "id": "c1", "session": { "id": "c1", "title": "T", "state": "idle", "messages": [] } })], cx));
+        let (heads, comps) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
+        let (h, c) = store.read_with(cx, |s, _| (s.head.clone(), s.composer.clone()));
+        let (h2, c2) = (heads.clone(), comps.clone());
+        let _subs = cx.update(|cx| (cx.observe(&h, move |_, _| h2.set(h2.get() + 1)), cx.observe(&c, move |_, _| c2.set(c2.get() + 1))));
+        let counts = || (heads.get(), comps.get());
+        store.update(cx, |s, cx| s.apply_batch(&[ev(json!({ "type": "meta", "context": { "tokens": 10, "window": 100, "compactAt": 80, "max": 100, "source": "user" } }))], cx));
+        assert_eq!(counts(), (0, 1), "a token count: the composer alone");
+        store.update(cx, |s, cx| s.apply_batch(&[ev(json!({ "type": "meta", "title": "New", "titleBy": "person" }))], cx));
+        assert_eq!(counts(), (1, 1), "a title: the header alone");
+        store.update(cx, |s, cx| s.apply_batch(&[ev(json!({ "type": "meta", "title": "New" }))], cx));
+        assert_eq!(counts(), (1, 1), "the same again: nobody");
+        store.update(cx, |s, cx| s.apply_batch(&[ev(json!({ "type": "state", "state": "working", "since": 5 }))], cx));
+        assert_eq!(counts(), (2, 2), "a state: both");
+        store.read_with(cx, |s, cx| { assert_eq!(s.head.read(cx).0.working_since, Some(5)); assert_eq!(s.composer.read(cx).0.context.as_ref().map(|c| c.tokens), Some(10)); });
+        // The alert: set with its retry, the same again tells nobody, cleared.
+        store.update(cx, |s, cx| s.alert("Not sent: the chat has ended", Some(Retry::Send("hi".into())), cx));
+        assert_eq!(counts(), (2, 3));
+        store.read_with(cx, |s, cx| {
+            assert_eq!(s.composer.read(cx).0.alert, Some(Alert { text: "Not sent: the chat has ended".into(), retry: Some(Retry::Send("hi".into())) }));
+            assert_eq!(s.meta(cx).error, "Not sent: the chat has ended", "the readers of before see it as the error");
+        });
+        store.update(cx, |s, cx| s.alert("Not sent: the chat has ended", Some(Retry::Send("hi".into())), cx));
+        assert_eq!(counts(), (2, 3));
+        // A reader of before that clears `error` (the composer's next send) clears the alert.
+        store.update(cx, |s, cx| { let mut m = s.meta(cx); m.error.clear(); s.set_meta(m, cx); });
+        store.read_with(cx, |s, cx| assert_eq!(s.composer.read(cx).0.alert, None));
+        assert_eq!(counts(), (2, 4));
+        store.update(cx, |s, cx| s.clear_alert(cx));
+        assert_eq!(counts(), (2, 4), "nothing to clear");
     }
 }

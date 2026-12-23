@@ -16,7 +16,8 @@
  *     description,           // the forward's words ("Container web-1")
  *     public, watch,         // Public at first; watch: false leaves "Warn me if it goes down" out (a service's address)
  *     title, okLabel,
- *     before,                // async, before it is added (Services: take the other way down)
+ *     before,                // async (name), before it is added; what it answers, a function, is called when the server refuses it
+ *     after,                 // async (answer), once it is there (Services: take the other way down); not while the owner is asked
  *     done,                  // (answer) after it is added, or sent to the owner (answer.pendingApproval)
  *   })
  *
@@ -96,11 +97,15 @@
           // Not published: the form stays as it was, and says why nothing happened.
           if (yes !== true) return { ok: false, error: 'Not published. Untick Public to add it for signed-in people only.', field: 'public' };
         }
-        if (o.before) await o.before();
+        var undo = o.before ? await o.before(name) : null;
         var body = { name: name, port: p, mode: m, public: !!v.public, project: o.projects && o.projects.length ? (v.project || '') : (o.project || '') };
         if (o.description) body.description = o.description;
         var d = await json(o.apiFetch, '/api/forwards', 'POST', body);
-        if (!d.pendingApproval && (!d.ok || d.error)) return { ok: false, error: d.error || 'Could not add the forward', field: /name|reserved/i.test(d.error || '') ? 'name' : /port/i.test(d.error || '') && !o.fixedPort ? 'port' : undefined };
+        if (!d.pendingApproval && (!d.ok || d.error)) {
+          if (typeof undo === 'function') await undo();
+          return { ok: false, error: d.error || 'Could not add the forward', field: /name|reserved/i.test(d.error || '') ? 'name' : /port/i.test(d.error || '') && !o.fixedPort ? 'port' : undefined };
+        }
+        if (o.after && !d.pendingApproval) await o.after(d);
         // The forward is made; a refused "Warn me" is said, not dropped (the forward stays, the rest can be done in its menu).
         if (v.watch && d.forward && d.forward.host) {
           var w = await json(o.apiFetch, '/api/forwards/' + encodeURIComponent(d.forward.host), 'PATCH', { watch: true });

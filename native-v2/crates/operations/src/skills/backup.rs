@@ -35,6 +35,7 @@ pub(crate) struct Bk {
     lr_base: String, lr_items: Vec<Value>, lr_since: f64,
     lr_open: bool, lr_list: String, lr_error: String, lr_progress: bool, lr_going: bool, lr_finding: bool,
     pub(crate) lr_picked: usize, lr_phase: String, lr_frac: f32, pub(crate) lr_vhost: bool, lr_epoch: u64,
+    lr_found_for: Value, lr_pass_wrong: bool, lr_focused: u64,
 }
 
 impl Bk {
@@ -406,23 +407,22 @@ fn lr_storage(s: &Sk) -> Value {
 /// An unauthenticated call to the server being restored, off the UI thread.
 fn open(cx: &mut App, method: &'static str, path: &'static str, body: Option<Value>, done: impl FnOnce(Result<Value, String>, &mut App) + 'static) {
     let base = get(cx, |s| s.b.lr_base.clone());
-    crundi_shell::run(cx, move || crundi_core::api::open_call(&base, method, path, body.as_ref()).map_err(|e| match e {
-        crundi_core::api::ApiError::Net(m) => format!("Could not reach the server: {m}"),
-        e => e.to_string(),
-    }), done);
+    crundi_shell::run(cx, move || crundi_core::api::open_call(&base, method, path, body.as_ref()).map_err(|e| crundi_core::reach::says(&e)), done);
 }
 
 pub fn lr_act(cx: &mut App, action: &str) {
     match action {
         "lr-back" => upd(cx, |s| { s.b.lr_open = false; s.b.lr_epoch += 1; }),
         "lr-find" => {
-            let st = upd(cx, |s| { s.b.lr_error.clear(); s.b.lr_finding = true; lr_storage(s) });
+            let st = upd(cx, |s| { s.b.lr_error.clear(); s.b.lr_pass_wrong = false; s.b.lr_finding = true; lr_storage(s) });
             open(cx, "POST", "/api/backup/setup/list", Some(json!({ "storage": st })), |r, cx| upd(cx, |s| {
                 s.b.lr_finding = false;
                 let d = match r { Ok(d) => d, Err(e) => { s.b.lr_error = e; return; } };
                 if !ok(&d) { s.b.lr_error = c::err_of(&d, "Could not list the bucket"); return; }
+                s.b.lr_found_for = lr_storage(s);
                 let items = d.get("items").and_then(|x| x.as_array()).cloned().unwrap_or_default();
                 s.b.lr_list = if items.is_empty() { "empty" } else { "data" }.into();
+                if items.is_empty() { s.b.lr_error = LR_EMPTY.into(); }
                 s.b.lr_items = items;
                 s.b.lr_picked = 0;
             }));
@@ -431,8 +431,8 @@ pub fn lr_act(cx: &mut App, action: &str) {
             let key = get(cx, |s| s.b.lr_items.get(s.b.lr_picked).map(|x| c::s(x, "key")));
             let Some(key) = key else { upd(cx, |s| s.b.lr_error = "Choose a backup".into()); return };
             let pass = get(cx, |s| s.f.get("lr-pass"));
-            if pass.is_empty() { upd(cx, |s| s.b.lr_error = "Enter the passphrase the backup was made with".into()); return; }
-            let (st, epoch) = upd(cx, |s| { s.b.lr_error.clear(); s.b.lr_going = true; (lr_storage(s), s.b.lr_epoch) });
+            if pass.is_empty() { upd(cx, |s| { s.b.lr_error.clear(); s.b.lr_pass_wrong = true; }); return; }
+            let (st, epoch) = upd(cx, |s| { s.b.lr_error.clear(); s.b.lr_pass_wrong = false; s.b.lr_going = true; (lr_storage(s), s.b.lr_epoch) });
             open(cx, "POST", "/api/backup/setup/restore", Some(json!({ "storage": st, "key": key, "passphrase": pass })), move |r, cx| {
                 let d = match r { Ok(d) => d, Err(e) => { upd(cx, |s| { s.b.lr_error = e; s.b.lr_going = false; }); return; } };
                 if !ok(&d) { upd(cx, |s| { s.b.lr_error = c::err_of(&d, "Could not start the restore"); s.b.lr_going = false; }); return; }
@@ -512,6 +512,8 @@ fn restore_key(k: &'static str, arg: &str, cx: &mut App) {
     match k {
         "bk-restore-pass" => { let key = get(cx, |s| s.b.confirm_key.clone()); act(cx, "bk-restore-go", &key); }
         "lr-pass" => lr_act(cx, "lr-go"),
+        // Enter in the storage's boxes looks for the backups (the web form's submit).
+        "lr-endpoint" | "lr-bucket" | "lr-region" | "lr-prefix" | "lr-key" | "lr-secret" => lr_act(cx, "lr-find"),
         _ => {}
     }
 }
@@ -658,50 +660,85 @@ pub fn notice_render(_window: &mut Window, cx: &mut App) -> Option<AnyElement> {
 /// in the setup form's place while open (the Shell titles the box).
 pub fn lr_render(window: &mut Window, cx: &mut App) -> Option<AnyElement> {
     if !get(cx, |s| s.b.lr_open) { return None; }
+    // The sign-in page's restore form (crundi-signin.js restore()), in its 360
+    // column: labelled 40 fields, the storage's in mono, as the web's.
     let ln = |window: &mut Window, cx: &mut App, k: &'static str, ph: &str, masked: bool| c::line::<Sk>(window, cx, k, ph, masked, Some(restore_key));
-    let ep = ln(window, cx, "lr-endpoint", "Endpoint, e.g. https://ACCOUNT.r2.cloudflarestorage.com", false);
-    let bu = ln(window, cx, "lr-bucket", "Bucket", false);
-    let rg = ln(window, cx, "lr-region", "Region (auto)", false);
-    let pf = ln(window, cx, "lr-prefix", "Folder (crundi/)", false);
-    let ky = ln(window, cx, "lr-key", "Access key ID", false);
-    let se = ln(window, cx, "lr-secret", "Secret access key", true);
-    let ps = ln(window, cx, "lr-pass", "Backup passphrase", true);
+    let ep = ln(window, cx, "lr-endpoint", "https://ACCOUNT.r2.cloudflarestorage.com", false);
+    let bu = ln(window, cx, "lr-bucket", "", false);
+    let rg = ln(window, cx, "lr-region", "auto", false);
+    let pf = ln(window, cx, "lr-prefix", "", false);
+    let ky = ln(window, cx, "lr-key", "", false);
+    let se = ln(window, cx, "lr-secret", "", true);
+    let ps = ln(window, cx, "lr-pass", "", true);
+    // Opened: the keyboard in the first box, once (as the web's show()).
+    if super::quiet(cx, |s| { let f = s.b.lr_focused != s.b.lr_epoch; s.b.lr_focused = s.b.lr_epoch; f }) { ep.update(cx, |i, cx| i.focus(window, cx)); }
     let s = super::st(cx);
     let b = &s.b;
-    let mut card = col(T::SP_8).id("login-restore").w(T::SKILLS_RESTORE_W).max_w_full()
-        .child(div().text_size(T::TEXT_12).text_color(T::text_secondary())
-            .child("Enter the storage your backups are in. The restore brings back the settings and sign-in they were made with."))
-        .child(w::input(&ep))
-        .child(row().child(div().flex_1().min_w_0().child(w::input(&bu))).child(div().w(T::SP_48 + T::SP_48 + T::SP_24).child(w::input(&rg))))
-        .child(w::input(&pf)).child(w::input(&ky)).child(w::input(&se))
-        .child(w::check("lr-vhost", "Virtual-hosted addresses (bucket in the hostname)", b.lr_vhost, |v, _, cx| upd(cx, |s| s.b.lr_vhost = *v)))
-        .child(div().flex().justify_center().child(btn("lr-find", if b.lr_finding { "Looking…" } else { "Find backups" }, None, true, b.lr_finding, |cx| lr_act(cx, "lr-find"))));
-    if b.lr_list == "empty" {
-        card = card.child(div().p(T::SP_12).rounded(T::R_FIELD).border_1().border_color(T::border()).text_size(T::TEXT_12).text_color(T::text_muted()).child("No backups in this folder. Check the folder name."));
+    // Another storage is another list: what was found goes, and Find backups is the thing to press again.
+    let found = b.lr_list == "data" && lr_storage(s) == b.lr_found_for;
+    let busy = b.lr_progress;
+    let mut card = col(T::S_3).id("login-restore").w_full().min_w_0()
+        .when(!b.lr_error.is_empty(), |d| d.child(w::notice("lr-say", if b.lr_list == "empty" && b.lr_error == LR_EMPTY { w::Tone::Warn } else { w::Tone::Bad }, b.lr_error.clone())))
+        .when(!busy, |d| d.child(div().text_size(T::TX).line_height(relative(T::LH)).text_color(T::t2())
+            .child("The storage your backups are in. The settings and the sign-in they were made with come back.")));
+    if !busy {
+        card = card
+            .child(lr_field("Endpoint", lr_box(&ep, true, false)))
+            .child(div().flex().gap(T::S_2).min_w_0()
+                .child(lr_field("Bucket", lr_box(&bu, true, false)).flex_1())
+                .child(lr_field("Region", lr_box(&rg, true, false)).flex_none().w(T::SP_48 + T::SP_48 + T::SP_24)))
+            .child(lr_field("Folder", lr_box(&pf, true, false)))
+            .child(lr_field("Access key ID", lr_box(&ky, true, false)))
+            .child(lr_field("Secret access key", lr_box(&se, true, true)))
+            .child(w::check("lr-vhost", "Virtual-hosted addresses (bucket in the hostname)", b.lr_vhost, |v, _, cx| upd(cx, |s| s.b.lr_vhost = *v)))
+            .child(lr_wide(if b.lr_finding { w::busy("lr-find", "Find backups", if found { w::Kind::Default } else { w::Kind::Primary }, w::Ctl::Normal) }
+                else if found { w::button("lr-find", "Find backups").on_click(|_, _, cx| lr_act(cx, "lr-find")) }
+                else { w::primary("lr-find", "Find backups").on_click(|_, _, cx| lr_act(cx, "lr-find")) }));
     }
-    if b.lr_list == "data" {
-        let mut list = div().flex().flex_col().rounded(T::R_FIELD).border_1().border_color(T::border()).overflow_hidden();
+    if found && !busy {
+        // The backups as options (DS › Options, a radio group): when, then where from and how big.
+        let mut list = col(T::S_2).child(w::field_label("Backups"));
         for (i, it) in b.lr_items.iter().enumerate() {
-            let host = c::s(it, "host");
-            list = list.child(div().id(("lr-item", i)).flex().items_center().gap(T::SP_8).h(T::CONTROL).px(T::SP_10).cursor_pointer()
-                .when(i > 0, |d| d.border_t_1().border_color(T::border())).hover(|d| d.bg(T::bg_hover()))
-                .child(w::choice_mark(false, i == b.lr_picked, false))
-                .child(div().text_size(T::TEXT_12).text_color(T::text()).child(c::ms_of(it, "at").map(c::medium_short).unwrap_or_default()))
-                .when(!host.is_empty(), |d| d.child(small(host.clone(), "")))
-                .child(div().flex_1().min_w_0())
-                .child(small(c::fmt_bytes(c::n(it, "size")), ""))
+            let desc = [c::s(it, "host"), c::fmt_bytes(c::n(it, "size"))].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" · ");
+            list = list.child(w::choice_card(("lr-item", i), i == b.lr_picked)
+                .child(div().pt(T::S_05).child(w::choice_mark(false, i == b.lr_picked, false)))
+                .child(div().flex().flex_col().min_w_0()
+                    .child(div().text_size(T::TX).line_height(relative(T::LH)).text_color(T::t1()).child(c::ms_of(it, "at").map(c::medium_short).unwrap_or_default()))
+                    .child(div().text_size(T::TX_META).line_height(relative(T::LH)).text_color(T::t3()).child(desc)))
                 .on_click(move |_, _, cx| upd(cx, |s| s.b.lr_picked = i)));
         }
-        card = card.child(list).child(w::input(&ps))
-            .child(div().flex().justify_center().child(btn("lr-go", "Restore", None, true, b.lr_going, |cx| lr_act(cx, "lr-go"))));
+        card = card.child(list)
+            .child(lr_field("Backup passphrase", lr_box(&ps, false, true))
+                .when(b.lr_pass_wrong, |d| d.child(div().text_size(T::TX_META).line_height(relative(T::LH)).text_color(T::bad()).child(LR_PASS))))
+            .child(lr_wide(if b.lr_going { w::busy("lr-go", "Restore", w::Kind::Primary, w::Ctl::Normal) } else { w::primary("lr-go", "Restore").on_click(|_, _, cx| lr_act(cx, "lr-go")) }));
     }
-    if b.lr_progress {
-        card = card.child(col(T::SP_4).child(lbl(b.lr_phase.clone())).child(bar(b.lr_frac)));
+    if busy {
+        // How far it is, or the spinner where that cannot be known (.ar-run).
+        let known = b.lr_frac >= 0.0;
+        card = card.child(col(T::S_2)
+            .child(div().flex().items_center().gap(T::S_2).text_size(T::TX).line_height(relative(T::LH)).text_color(T::t2())
+                .when(!known, |d| d.child(w::spinner(T::IC)))
+                .child(if b.lr_phase.is_empty() { "Starting".to_string() } else { b.lr_phase.clone() }))
+            .when(known && b.lr_frac > 0.0, |d| d.child(w::meter_line(b.lr_frac, None, ""))));
+    } else {
+        card = card.child(lr_wide(w::ghost("lr-back", "Set up a new password instead").on_click(|_, _, cx| lr_act(cx, "lr-back"))));
     }
-    card = card.child(div().min_h(T::SP_16).text_size(T::TEXT_12).text_color(T::red()).child(b.lr_error.clone()))
-        .child(div().flex().justify_center().child(w::link("lr-back", "Set up a new password instead").on_click(|_, _, cx| lr_act(cx, "lr-back"))));
     Some(card.into_any_element())
 }
+
+const LR_EMPTY: &str = "No backups in this folder. Check its name.";
+const LR_PASS: &str = "Enter the passphrase the backup was made with";
+/// A labelled field of the restore form (the sign-in column's `.ar-field`).
+fn lr_field(label: &str, input: impl IntoElement) -> Div {
+    div().flex().flex_col().gap(T::S_2).min_w_0().child(w::field_label(label.to_string())).child(input)
+}
+/// The column's 40 box: the storage's words in mono; a secret with its eye.
+fn lr_box(state: &Entity<w::InputState>, mono: bool, secret: bool) -> AnyElement {
+    let i = if secret { Styled::h(w::secret_field(state), T::H_FIELD).px(T::S_3).text_size(T::TX).rounded(T::R_CTL) } else { w::field(state) };
+    i.w_full().when(mono, |i| i.font_family(T::MONO)).into_any_element()
+}
+/// A button as wide as the column, 40 high.
+fn lr_wide(b: gpui_component::button::Button) -> gpui_component::button::Button { Styled::h(b.w_full(), T::H_FIELD) }
 
 // ─── The driver ───
 

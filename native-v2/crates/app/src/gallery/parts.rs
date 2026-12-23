@@ -7,7 +7,7 @@ use super::{block, grid, live, row_of, Gallery};
 use crundi_theme::{Ico, IconName, T};
 use crundi_widgets::{self as w, mono, words, Kind, MenuRow, Show, Tone, TreeKind};
 use gpui::{prelude::FluentBuilder as _, *};
-use gpui_component::Disableable as _;
+use gpui_component::{date_picker::DatePickerState, Disableable as _};
 use std::{rc::Rc, sync::Arc, time::Duration};
 
 /// (key, the block's title, its id on /dev/style; "" where the web has none).
@@ -39,27 +39,43 @@ pub const SECTIONS: &[(&str, &str, &str)] = &[
     ("figure", "A figure and its line", ""),
     ("rowmenu", "A row's menu", ""),
     ("live", "Time that counts, and asking again", ""),
+    ("leaving", "A form with changes in it", ""),
 ];
 
 /// Those with something moving while they show: a live dot, a count.
-pub const MOVING: &[&str] = &["tree", "live"];
+pub const MOVING: &[&str] = &["tree", "live", "zoom", "band"];
+
+/// A part's own form in a dialog.
+struct ServiceForm([Entity<w::InputState>; 3]);
+impl Render for ServiceForm {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().flex().flex_col().gap(T::S_4).child(div().font_weight(T::W_600).child("Edit the service"))
+            .children(self.0.iter().zip(["Command", "Port", "Environment"]).map(|(f, l)| div().flex().flex_col().gap(T::S_1).child(w::field_label(l)).child(w::input(f))))
+            .child(div().flex().justify_end().gap(T::S_2).child(w::ghost("gp-lv3", "Cancel").on_click(|_, wn, cx| wn.defer(cx, w::modal_leave))).child(w::primary("gp-lv4", "Save").on_click(|_, wn, cx| wn.defer(cx, |wn, cx| { w::close_dialog(wn, cx); }))))
+    }
+}
 
 /// What the parts with a state of their own keep.
 pub(super) struct Parts {
-    tree: Entity<w::Tree>, lit: Entity<w::Tree>, deep: Entity<w::Tree>,
+    tree: Entity<w::Tree>, lit: Entity<w::Tree>, deep: Entity<w::Tree>, stacks: Entity<w::Tree>, low: ScrollHandle,
     outs: [Entity<w::LogView>; 3], log: Entity<w::LogPane>,
     code: [Entity<w::EditorState>; 2], tints: Rc<Vec<w::CodeTint>>,
-    diff: Vec<Rc<w::CodeLine>>, sides: [Vec<Rc<w::CodeLine>>; 2], cache: [w::CodeCache; 4], picked: Option<(usize, usize)>,
+    diff: Vec<Rc<w::CodeLine>>, sides: [Vec<Rc<w::CodeLine>>; 2], areas: [w::CodeArea; 3], picked: Option<(usize, usize)>,
     zoom: Entity<w::ZoomView>, small: Entity<w::ZoomView>,
-    split: Pixels, folds: [bool; 2], open: Option<usize>, scroll: [ScrollHandle; 2], tiles: UniformListScrollHandle,
+    split: Pixels, folds: [bool; 2], open: Option<usize>, scroll: [ScrollHandle; 2], tiles: [UniformListScrollHandle; 2], long: UniformListScrollHandle,
     figs: [Entity<w::Figure>; 2], step: usize, watch: Option<w::Watch>, asked: usize, since: i64,
-    keep: [Entity<w::InputState>; 2], warm: bool,
+    keep: [Entity<w::InputState>; 2], warm: bool, ends: Entity<DatePickerState>,
+    row: FocusHandle, search: [Entity<w::BarSearch>; 2], near: Pixels, last: usize, moving: Entity<w::ZoomView>, jobs: usize,
 }
 
 const W400: Pixels = px(400.);
+const W640: Pixels = px(640.);
 
 /// The picture the zoom is tried on, drawn here so the gallery needs no file.
 const DECK: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000" viewBox="0 0 1600 1000"><rect width="1600" height="1000" fill="#1b1b1b"/><g fill="none" stroke="#8a8a8a" stroke-width="4"><rect x="80" y="80" width="1440" height="840" rx="60"/><path d="M80 500h1440"/></g><g fill="#d6d6d6"><rect x="160" y="160" width="120" height="120" rx="16"/><rect x="340" y="160" width="120" height="120" rx="16"/><rect x="520" y="160" width="120" height="120" rx="16"/><rect x="700" y="160" width="120" height="120" rx="16"/><rect x="160" y="720" width="120" height="120" rx="16"/><rect x="340" y="720" width="120" height="120" rx="16"/><rect x="520" y="720" width="120" height="120" rx="16"/></g><circle cx="1300" cy="300" r="90" fill="#6d9eff"/></svg>"##;
+
+/// A GIF of six frames, 200 ms each: a square that walks along a line.
+const WALK: &[u8] = &[71, 73, 70, 56, 57, 97, 96, 0, 64, 0, 241, 0, 0, 27, 27, 27, 109, 158, 255, 138, 138, 138, 0, 0, 0, 33, 255, 11, 78, 69, 84, 83, 67, 65, 80, 69, 50, 46, 48, 3, 1, 0, 0, 0, 33, 249, 4, 4, 20, 0, 0, 0, 33, 255, 11, 73, 109, 97, 103, 101, 77, 97, 103, 105, 99, 107, 14, 103, 97, 109, 109, 97, 61, 48, 46, 52, 53, 52, 53, 52, 53, 0, 44, 0, 0, 0, 0, 96, 0, 64, 0, 0, 2, 161, 132, 143, 169, 203, 237, 15, 163, 156, 180, 218, 139, 179, 222, 188, 251, 15, 134, 226, 72, 150, 230, 137, 166, 234, 202, 182, 238, 11, 199, 242, 76, 215, 246, 141, 231, 250, 206, 247, 254, 15, 12, 166, 2, 196, 162, 241, 40, 188, 28, 151, 198, 164, 133, 9, 117, 86, 160, 76, 41, 133, 186, 180, 78, 176, 72, 109, 132, 219, 244, 66, 192, 69, 241, 152, 28, 48, 63, 208, 105, 117, 131, 45, 136, 203, 231, 244, 186, 253, 142, 207, 235, 183, 104, 189, 255, 15, 24, 40, 192, 71, 38, 104, 120, 24, 72, 8, 134, 200, 216, 88, 167, 200, 229, 246, 134, 38, 201, 192, 86, 185, 112, 137, 153, 160, 185, 121, 208, 233, 9, 0, 234, 57, 186, 89, 138, 121, 26, 170, 186, 202, 218, 234, 250, 10, 27, 43, 59, 75, 91, 107, 123, 139, 155, 171, 187, 203, 219, 235, 187, 82, 0, 0, 33, 249, 4, 5, 20, 0, 3, 0, 33, 255, 11, 73, 109, 97, 103, 101, 77, 97, 103, 105, 99, 107, 14, 103, 97, 109, 109, 97, 61, 48, 46, 52, 53, 52, 53, 52, 53, 0, 44, 8, 0, 20, 0, 28, 0, 24, 0, 0, 2, 75, 132, 143, 55, 19, 237, 239, 146, 52, 11, 218, 54, 101, 189, 48, 167, 205, 69, 158, 194, 132, 226, 8, 128, 38, 74, 149, 102, 192, 166, 238, 202, 170, 97, 108, 115, 194, 206, 247, 124, 126, 241, 9, 119, 64, 203, 80, 88, 132, 28, 125, 201, 7, 110, 118, 171, 65, 57, 207, 23, 70, 106, 133, 97, 173, 85, 238, 246, 213, 5, 127, 105, 168, 166, 163, 0, 0, 33, 249, 4, 5, 20, 0, 3, 0, 33, 255, 11, 73, 109, 97, 103, 101, 77, 97, 103, 105, 99, 107, 14, 103, 97, 109, 109, 97, 61, 48, 46, 52, 53, 52, 53, 52, 53, 0, 44, 21, 0, 20, 0, 28, 0, 24, 0, 0, 2, 75, 132, 143, 55, 19, 237, 239, 146, 52, 11, 218, 54, 101, 189, 48, 167, 205, 69, 158, 194, 132, 226, 8, 128, 38, 74, 149, 102, 192, 166, 238, 202, 170, 97, 108, 115, 194, 206, 247, 124, 126, 241, 9, 119, 64, 203, 80, 88, 132, 28, 125, 201, 7, 110, 118, 171, 65, 57, 207, 23, 70, 106, 133, 97, 173, 85, 238, 246, 213, 5, 127, 105, 168, 166, 163, 0, 0, 33, 249, 4, 5, 20, 0, 3, 0, 33, 255, 11, 73, 109, 97, 103, 101, 77, 97, 103, 105, 99, 107, 14, 103, 97, 109, 109, 97, 61, 48, 46, 52, 53, 52, 53, 52, 53, 0, 44, 34, 0, 20, 0, 28, 0, 24, 0, 0, 2, 75, 132, 143, 55, 19, 237, 239, 146, 52, 11, 218, 54, 101, 189, 48, 167, 205, 69, 158, 194, 132, 226, 8, 128, 38, 74, 149, 102, 192, 166, 238, 202, 170, 97, 108, 115, 194, 206, 247, 124, 126, 241, 9, 119, 64, 203, 80, 88, 132, 28, 125, 201, 7, 110, 118, 171, 65, 57, 207, 23, 70, 106, 133, 97, 173, 85, 238, 246, 213, 5, 127, 105, 168, 166, 163, 0, 0, 33, 249, 4, 5, 20, 0, 3, 0, 33, 255, 11, 73, 109, 97, 103, 101, 77, 97, 103, 105, 99, 107, 14, 103, 97, 109, 109, 97, 61, 48, 46, 52, 53, 52, 53, 52, 53, 0, 44, 47, 0, 20, 0, 28, 0, 24, 0, 0, 2, 75, 132, 143, 55, 19, 237, 239, 146, 52, 11, 218, 54, 101, 189, 48, 167, 205, 69, 158, 194, 132, 226, 8, 128, 38, 74, 149, 102, 192, 166, 238, 202, 170, 97, 108, 115, 194, 206, 247, 124, 126, 241, 9, 119, 64, 203, 80, 88, 132, 28, 125, 201, 7, 110, 118, 171, 65, 57, 207, 23, 70, 106, 133, 97, 173, 85, 238, 246, 213, 5, 127, 105, 168, 166, 163, 0, 0, 33, 249, 4, 5, 20, 0, 3, 0, 33, 255, 11, 73, 109, 97, 103, 101, 77, 97, 103, 105, 99, 107, 14, 103, 97, 109, 109, 97, 61, 48, 46, 52, 53, 52, 53, 52, 53, 0, 44, 60, 0, 20, 0, 28, 0, 24, 0, 0, 2, 75, 132, 143, 55, 19, 237, 239, 146, 52, 11, 218, 54, 101, 189, 48, 167, 205, 69, 158, 194, 132, 226, 8, 128, 38, 74, 149, 102, 192, 166, 238, 202, 170, 97, 108, 115, 194, 206, 247, 124, 126, 241, 9, 119, 64, 203, 80, 88, 132, 28, 125, 201, 7, 110, 118, 171, 65, 57, 207, 23, 70, 106, 133, 97, 173, 85, 238, 246, 213, 5, 127, 105, 168, 166, 163, 0, 0, 59];
 
 const LOG: &str = "09:12:04 listening on http://127.0.0.1:4310\n09:12:31 GET /seats 200 14 ms\n09:12:32 GET /seats/lower 200 9 ms\n";
 
@@ -104,6 +120,16 @@ fn people_rows() -> Vec<w::TreeRow> {
     ]
 }
 
+/// Docker's stacks: a row's menu, and more rows than their place holds.
+fn stack_rows(said: Rc<dyn Fn(String, &mut Window, &mut App)>) -> Vec<w::TreeRow> {
+    let menu = |r: w::TreeRow| { let (said, n) = (said.clone(), r.name.clone()); r.menu(|_| vec![MenuRow::item("logs", "Logs").icon(IconName::FileText), MenuRow::item("restart", "Restart").icon(IconName::RefreshCw), MenuRow::item("stop", "Stop").icon(IconName::Square)], move |id, w, cx| said(format!("{id} {n}"), w, cx)) };
+    (0..4).flat_map(|i| {
+        let id = format!("s{i}");
+        let one = |k: &str, sub: &str| w::tree_row(format!("{id}{k}"), format!("{}-{k}-1", ["harbour", "fares", "docs", "mail"][i]), 1, TreeKind::Step).icon(Ico::Server).under(id.clone()).sub(mono(sub)).dot("ok");
+        vec![w::tree_row(id.clone(), ["harbour", "fares", "docs", "mail"][i], 0, TreeKind::Step).icon(Ico::Archive).says("2 running"), one("web", "node:22-alpine, 0.0.0.0:4310->4310/tcp, 0.0.0.0:4311->4311/tcp, up 3 days"), one("db", "postgres:17, 5432/tcp")]
+    }).map(menu).collect()
+}
+
 /// A change to a file: its lines, coloured as the highlighter colours them.
 fn change() -> (Vec<Rc<w::CodeLine>>, [Vec<Rc<w::CodeLine>>; 2]) {
     use w::{CodeKind::*, CodeLine as L};
@@ -134,16 +160,19 @@ fn change() -> (Vec<Rc<w::CodeLine>>, [Vec<Rc<w::CodeLine>>; 2]) {
 
 impl Parts {
     pub(super) fn new(window: &mut Window, cx: &mut Context<Gallery>) -> Self {
+        let low = ScrollHandle::new();
         let tree = |rows: Vec<w::TreeRow>, name: &'static str, cx: &mut Context<Gallery>| {
             let said = Gallery::said(cx);
-            cx.new(|cx| { let mut t = w::Tree::new(name, cx).on_pick(move |r, w, cx| said(format!("opened {}", r.name), w, cx)); t.set_rows(rows, cx); t })
+            let into = low.clone();
+            cx.new(|cx| { let mut t = w::Tree::new(name, cx).in_scroll(&into).on_pick(move |r, w, cx| said(format!("opened {}", r.name), w, cx)); t.set_rows(rows, cx); t })
         };
         let out = |cx: &mut Context<Gallery>| cx.new(|cx| { let mut l = w::LogView::output("Log", cx); log_text(&mut l, cx); l });
         let conflict = "function hold(seat, by) {\n<<<<<<< fares\n  const until = now() + 10 * MINUTE;\n=======\n  const until = now() + settings.holdMinutes * MINUTE; // what the owner of the bus chose for it, ten minutes unless they changed it\n>>>>>>> main\n  return { seat, by, until };\n}\n";
         let (diff, sides) = change();
         let deck = Arc::new(Image::from_bytes(ImageFormat::Svg, DECK.as_bytes().to_vec())).to_image_data(cx.svg_renderer()).ok();
         let zoom = |bar: bool, cx: &mut Context<Gallery>| { let pic = deck.clone(); cx.new(|cx| { let mut z = w::ZoomView::new(cx); if !bar { z = z.no_bar(); } z.set(pic, "lower-deck.svg", cx); z.own_size(Some((1600., 1000.)), cx); z }) };
-        w::code_ready(cx);
+        let walk = Arc::new(Image::from_bytes(ImageFormat::Gif, WALK.to_vec())).to_image_data(cx.svg_renderer()).ok();
+        let moving = cx.new(|cx| { let mut z = w::ZoomView::new(cx).no_bar(); z.set(walk, "walk.gif", cx); z });
         let field = |v: &str, window: &mut Window, cx: &mut Context<Gallery>| { let v = v.to_string(); cx.new(|cx| { let mut s = w::InputState::new(window, cx); s.set_value(v, window, cx); s }) };
         let log = cx.new(|cx| w::LogPane::new("Log", true, true, window, cx));
         log.update(cx, |p, cx| p.log.update(cx, |l, cx| l.push((0..400).map(|i| {
@@ -152,7 +181,7 @@ impl Parts {
             w::LogLine::timed(&format!("{h:02}:{m:02}:04"), match kind { w::LineKind::Bad => "seat 14C: hold expired twice", w::LineKind::Warn => "seat 14C: slow answer, 2.1 s", _ => "GET /seats/lower 200 9 ms" }, kind)
         }), cx)));
         Parts {
-            tree: tree(run_rows(), "Departments and branches", cx), lit: tree(run_rows(), "Departments and branches, with the keys", cx), deep: tree(people_rows(), "People", cx),
+            tree: tree(run_rows(), "Departments and branches", cx), lit: tree(run_rows(), "Departments and branches, with the keys", cx), deep: tree(people_rows(), "People", cx), stacks: tree(stack_rows(Gallery::said(cx)), "Stacks", cx), low,
             outs: [out(cx), out(cx), cx.new(|cx| w::LogView::output("Log", cx).with("\u{1b}[32mok\u{1b}[0m 14 tests\n\u{1b}[31mfailed\u{1b}[0m seats/hold.test.js\n"))], log,
             code: [
                 cx.new(|cx| w::code_text("hold.js", "// A seat is held for ten minutes, then it goes.\nexport function hold(seat, by) {\n  const until = now() + 10 * MINUTE;\n  if (seat.heldBy && seat.heldBy !== by) throw new Error('held');\n  return { ...seat, heldBy: by, until };\n}\n", false, window, cx)),
@@ -162,11 +191,12 @@ impl Parts {
                 w::CodeTint { lines: 1..2, color: T::accent().opacity(0.24) }, w::CodeTint { lines: 2..3, color: T::accent().opacity(0.08) },
                 w::CodeTint { lines: 4..5, color: T::ok().opacity(0.08) }, w::CodeTint { lines: 5..6, color: T::ok().opacity(0.24) },
             ]),
-            diff, sides, cache: Default::default(), picked: Some((3, 3)),
+            diff, sides, areas: std::array::from_fn(|_| w::CodeArea::new(cx)), picked: Some((3, 3)),
             zoom: zoom(true, cx), small: zoom(false, cx),
-            split: W400, folds: [true, false], open: Some(0), scroll: Default::default(), tiles: Default::default(),
+            split: W400, folds: [true, false], open: Some(0), scroll: Default::default(), tiles: Default::default(), long: Default::default(),
             figs: [cx.new(|_| w::Figure::new(true)), cx.new(|_| w::Figure::new(true))], step: 0, watch: None, asked: 0, since: w::elapsed::now_ms() - 38_000,
-            keep: [field("400", window, cx), field("Harbour", window, cx)], warm: true,
+            keep: [field("400", window, cx), field("Harbour", window, cx)], warm: true, ends: w::datetime_state(window, cx, "2026-12-31T23:59"),
+            row: cx.focus_handle(), search: [cx.new(|cx| w::BarSearch::new("Search services", window, cx)), cx.new(|cx| w::BarSearch::with("Search services", "har", window, cx))], near: W400, last: 0, moving, jobs: 2,
         }
     }
 
@@ -192,7 +222,7 @@ fn svc(i: usize, key: (&'static str, usize)) -> w::LRow {
 }
 
 fn facts() -> Vec<w::Kv> {
-    vec![w::kv_row("Address", "https://harbour.example.com").href("https://harbour.example.com").copy(), w::kv_row("Folder", "/home/dev/projects/harbour/apps/web").copy(), w::kv_row("Port", "4310"), w::kv_row("Added by", "Ana, 14 Dec").words()]
+    vec![w::kv_row("Address", "https://harbour.example.com").href("https://harbour.example.com").copy(), w::kv_row("Folder", "/home/dev/projects/harbour/apps/web").copy(), w::kv_row("Port", "4310"), w::kv_row("Id", "").copy(), w::kv_row("Added by", "Ana, 14 Dec").words()]
 }
 
 impl Gallery {
@@ -232,7 +262,7 @@ impl Gallery {
                     div().flex().items_start().gap(T::S_4)
                         .child(at(w::empty_state("No services yet").icon(Ico::Server).body("A dev server or a bot that keeps running, with its log").action(w::looks::look(w::icon_label_button("gp-add", IconName::Plus, "Add"), Kind::Primary).on_click({ let f = Self::part_said(cx, "add"); move |_, w, cx| f(w, cx) }))))
                         .child(at(w::empty_state("Nothing matches “harb”").icon(Ico::Search)))
-                        .child(div().flex_1().min_w_0().border_1().border_color(T::line()).rounded(T::R_CTL).bg(T::bg0()).child(w::not_loaded("gp-miss", "services", &w::LoadError::Missing, None, false)))).into_any_element()
+                        .child(div().flex_1().min_w_0().border_1().border_color(T::line()).rounded(T::R_CTL).bg(T::bg0()).child(w::not_loaded("gp-miss", "the services", &w::LoadError::Missing, None).name("services").icon(Ico::Server)))).into_any_element()
             }
             "set" => self.p_set(title, cx),
             "setstates" => {
@@ -245,27 +275,46 @@ impl Gallery {
                 div().flex().flex_col().gap(T::S_3).child(w::output_box(&self.parts.outs[0])).child(cap("With a program's own colours, and no Copy")).child(w::output_box(&self.parts.outs[2]).no_copy())
                     .child(cap("A log that is the whole page"))
                     .child(place(px(260.)).child(w::view_page("gp-logp").bar(w::page_bar().child(div().font_weight(T::W_500).child("Log"))).wide().body(div().flex().flex_col().size_full().p(T::S_4).child(w::output_box(&self.parts.outs[1]).fill()))))).into_any_element(),
-            "kv" => block(title, "In a list card: 32 a row, the key 12.5 t2 in a column of 140, the value mono 12.5, which wraps and can be selected. Copy where one would paste it; an address can be a link.", w::list_card().block(w::kv("gp-kv", facts()))).into_any_element(),
+            "kv" => block(title, "In a list card: 32 a row, the key 12.5 t2 in a column of 140, the value mono 12.5, which wraps and can be selected. Copy where one would paste it; an address of the web can be a link. A value that is empty has no Copy.", w::list_card().block(w::kv("gp-kv", facts()))).into_any_element(),
             "cols" => self.p_cols(title, cx),
             "drop" => self.p_drop(title),
             "band" => self.p_band(title, cx),
             "splitpane" => {
                 let moved = { let e = cx.entity().downgrade(); move |to: Pixels, _: &mut Window, cx: &mut App| { let _ = e.update(cx, |g, cx| { g.parts.split = to; cx.notify(); }); } };
                 let side = |t: &'static str| move |_: &mut Window, _: &mut App| div().size_full().p(T::S_4).bg(T::bg0()).text_color(T::t2()).child(t);
+                let near = { let e = cx.entity().downgrade(); move |to: Pixels, _: &mut Window, cx: &mut App| { let _ = e.update(cx, |g, cx| { g.parts.near = to; cx.notify(); }); } };
                 block(title, "The handle is 6, its line 2 in the accent under the pointer, while it is dragged and when the keys are on it. The arrows move it by 16; a double click puts it back at 400. Each side keeps 240 of the place's own width.",
-                    place(px(240.)).child(w::split_pane("gp-split", self.parts.split, side("The list keeps its width"), side("The rest"), moved).name("Resize the list"))).into_any_element()
+                    div().flex().flex_col().gap(T::S_3).child(place(px(240.)).child(w::split_pane("gp-split", self.parts.split, side("The list keeps its width"), side("The rest"), moved).name("Resize the list")))
+                    .child(cap("The right one held, as a commit beside its graph")).child(place(px(240.)).child(w::split_pane("gp-split2", self.parts.near, side("The rest"), side("The detail keeps its width"), near).held(w::SplitSide::Right).name("Resize the detail")))).into_any_element()
             }
             "codeview" => block(title, "Geist Mono 12 in rows of 20, a caret that stands still. In a conflict long lines break and the sides' colours fill their whole rows.",
                 div().flex().flex_col().gap(T::S_3).child(place(px(200.)).child(w::code_view(&self.parts.code[0]).label("hold.js"))).child(cap("A conflict, to edit"))
                     .child(div().flex().gap(T::S_4).child(place(px(260.)).w(px(720.)).child(w::code_view(&self.parts.code[1]).tints(self.parts.tints.clone()).label("hold.js, in conflict"))))).into_any_element(),
             "coderow" => self.p_code(title, cx),
             "zoom" => block(title, "Fitted, never larger than its own size. The wheel, a pinch, + and - and a double click zoom about the point; a drag or the arrows move it while it is zoomed; 0 fits it.",
-                div().flex().gap(T::S_4).child(place(px(420.)).flex_1().child(self.parts.zoom.clone())).child(place(px(420.)).w(px(300.)).flex_none().child(self.parts.small.clone()))).into_any_element(),
+                div().flex().gap(T::S_4).child(place(px(420.)).flex_1().child(self.parts.zoom.clone())).child(div().flex().flex_col().gap(T::S_3).w(px(300.)).flex_none().child(place(px(200.)).child(self.parts.small.clone())).child(cap("A GIF moves while it shows")).child(place(px(160.)).child(self.parts.moving.clone())))).into_any_element(),
             "log" => block(title, "Only the lines on the screen are made. A filter that marks what it finds, Follow (which lets go when it is scrolled up), wrap, times, Clear and Copy.", place(px(420.)).child(self.parts.log.clone())).into_any_element(),
             "tiles" => self.p_tiles(title, window, cx),
             "figure" => self.p_figure(title, cx),
             "rowmenu" => self.p_menu(title, window, cx),
             "live" => self.p_live(title, window, cx),
+            "leaving" => {
+                let (said, said2) = (Self::said(cx), Self::said(cx));
+                let form = move |_: &ClickEvent, wn: &mut Window, cx: &mut App| {
+                    let s = said.clone();
+                    let fields = [("name", "Name", "Night build"), ("at", "Time", "02:00"), ("dir", "Folder", "harbour"), ("say", "What to run", "npm test")].map(|(k, l, v)| w::FormField::new(k, l, v)).to_vec();
+                    w::form(wn, cx, w::Form { title: "Edit the schedule".into(), ok: "Save".into(), fields, ..Default::default() }, |_, reply, wn, cx| reply.done(wn, cx), move |ok, wn, cx| s(if ok { "saved".into() } else { "form closed".into() }, wn, cx));
+                };
+                let modal = move |_: &ClickEvent, wn: &mut Window, cx: &mut App| {
+                    let (s, body) = (said2.clone(), cx.new(|cx| ServiceForm(["npm run dev", "4310", "production"].map(|v| cx.new(|cx| w::InputState::new(wn, cx).default_value(v))))));
+                    let (f, of) = (body.read(cx).0.clone(), ["npm run dev", "4310", "production"]);
+                    w::modal(wn, cx, T::FORM_W, body.into(), move |wn, cx| s("dialog closed".into(), wn, cx));
+                    f[0].update(cx, |f, cx| f.focus(wn, cx));
+                    w::modal_asks(cx, move |cx| w::Dirty { changed: f.iter().zip(of).filter(|(f, v)| f.read(cx).value().as_ref() != *v).count(), of: f.len() });
+                };
+                block(title, "Three fields changed, or any in a form of five or more: Esc, a press outside and Cancel ask first. With less changed it closes at once. Stay brings it back as it was.",
+                    live("Live", row_of(vec![w::button("gp-lv1", "Edit the schedule").on_click(form).into_any_element(), w::button("gp-lv2", "Edit the service").on_click(modal).into_any_element()])).child(w::modal_layer(cx))).into_any_element()
+            }
             _ => div().into_any_element(),
         }
     }
@@ -281,8 +330,12 @@ impl Gallery {
         let second = col400()
             .child(cap("Runs: live, over, failed; a quiet line; off")).child(run(6)).child(done(7, "Android parity").id("r6").sub("Merged into dev"))
             .child(w::lrow(("gp-lr", 8usize), "Native client").id("r5").dot("bad", false).sub("Stopped: a test failed three rounds").sub_tone("bad").rt(mono("9 Dec"), mono("58:02").text(" · ").mono("$7.95")))
-            .child(done(9, "Android parity").id("r6").sub("Merged into dev").quiet(true)).child(done(10, "Old triggers").id("r2").sub("Factory deleted").off(true))
-            .child(cap("A run with its change request's title as a note")).child(run(11).note("Kanban and Factory"));
+            .child(done(9, "Android parity").id("r6").sub("Merged into dev").quiet(true))
+            .child(w::lrow(("gp-lr", 12usize), "Seat importer").id("r4").dot("idle", false).sub("Stopped: a test failed three rounds").sub_tone("bad").quiet(true).rt(mono("2 Dec"), mono("12:30"))).child(done(10, "Old triggers").id("r2").sub("Factory deleted").off(true))
+            .child(cap("A run with its change request's title as a note")).child(run(11).note("Kanban and Factory"))
+            .child(cap("Figures with their lines at the right; a cut line says all of it under the pointer"))
+            .child(w::lrow(("gp-lr", 13usize), "Harbour web").tip("Running since 09:12").dot("ok", false).sub(mono("npm run dev -- --host 127.0.0.1 --port 4310 --config apps/web/vite.config.js"))
+                .rt(w::figure(&w::Fig::new("3%", vec![2., 3., 2., 5., 3., 3.]).floor(100.), true).into_any_element(), w::figure(&w::Fig::new("142 MB", vec![120., 124., 131., 140., 142.]), true).into_any_element()));
         block(title, "16, the words, the rest; 12 apart, padding 6 8, at least 44, radius 8. Selected where its detail shows beside it: bg2 and a 2 px accent bar inside the left edge.", div().flex().items_start().gap(T::S_8).child(first).child(second)).into_any_element()
     }
 
@@ -335,7 +388,8 @@ impl Gallery {
     fn p_tree(&self, title: &str) -> AnyElement {
         block(title, "Rows at least 44 between hairlines, a 20 toggle column; 16 of indent a level with a guide. A department's name is the accent and the rows inside an open one sit on 4% of it; not started at 55%. Left and Right fold, Up and Down move.",
             div().flex().items_start().gap(T::S_8).child(col400().child(self.parts.tree.clone()))
-                .child(col400().child(cap("Press here, then use the arrows")).child(self.parts.lit.clone()).child(cap("A factory's people: four levels, a row that opens its person")).child(self.parts.deep.clone()))).into_any_element()
+                .child(col400().child(cap("Press here, then use the arrows")).child(self.parts.lit.clone()).child(cap("A factory's people: four levels, a row that opens its person")).child(self.parts.deep.clone())
+                    .child(cap("Each row with its menu, in a low place: the arrows bring their row into view")).child(place(px(200.)).relative().child(div().id("gp-low").size_full().overflow_y_scroll().track_scroll(&self.parts.low).child(self.parts.stacks.clone())).child(w::bar_over("gp-low-y", &self.parts.low))))).into_any_element()
     }
 
     fn p_card(&self, title: &str, cx: &Context<Self>) -> AnyElement {
@@ -356,8 +410,8 @@ impl Gallery {
             .child(n(1, Tone::Info, "Sent to the owner. It starts when they allow it")).child(n(2, Tone::Done, "Restored 412 files from 14 Dec"))
             .child(cap("Closed by its cross; while its action runs; a list that did not come, and one that did not come again"))
             .child(n(3, Tone::Bad, "The message did not go: the server cannot be reached").close(Self::part_said(cx, "closed")))
-            .child(w::not_loaded("gp-nl", "the notes", &w::LoadError::Said("the server had a problem (520)".into()), Some(w::act(|_, _| {})), false))
-            .child(w::not_loaded("gp-nl2", "the notes", &w::LoadError::Said("the server cannot be reached".into()), Some(w::act(|_, _| {})), true))
+            .child(w::not_loaded("gp-nl", "the notes", &w::LoadError::Said("the server had a problem (520)".into()), Some(w::act(|_, _| {}))))
+            .child(w::not_loaded("gp-nl2", "the notes", &w::LoadError::Said("the server cannot be reached".into()), Some(w::act(|_, _| {}))).again(true))
             .child(cap("Two lines at most, over the message box"))
             .child(div().w(W400).child(n(4, Tone::Bad, "Could not upload Screenshot from the phone, 16 December 2026 at 09.41.22.jpg: the server cannot be reached. Check the connection and try again").brief().action("Retry", None, |_, _| {}).close(|_, _| {})))).into_any_element()
     }
@@ -376,6 +430,7 @@ impl Gallery {
                 .row(w::set_row("gp-st0", "Permission mode").field(w::select("gp-mode", vec!["Ask".into(), "Auto".into()], Some(0), "", false, |_, _, _| {})))
                 .row(w::set_row("gp-st1", "Keep the 5-hour window warm").desc("Sends one short message when a window ends, so the next one starts at once").control(w::switch("gp-sw1", warm, flip)))
                 .row(w::set_row("gp-st2", "Close idle panes").desc("Only where chats have panes").off(true).control(w::switch("gp-sw2", false, |_, _, _| {}).disabled(true)))
+                .row(w::set_row("gp-st7", "Ends").field_datetime(w::datetime_input(&self.parts.ends)))
                 .row(w::set_row("gp-st3", "PIN").value("Set").go(Self::part_said(cx, "PIN")))))
             .section(div().child(w::sect("gp-se1", "Skills")).child(w::list_card().row(w::set_row("gp-st4", "release-notes").note("included with Crundi").clip()
                 .desc("Write the release notes from the pull requests merged since the last tag, grouped by what they change for the person who reads them. Use when a version is about to be published, when somebody asks what changed since a date, or when a tag has no notes yet and its page would be empty.").go(Self::part_said(cx, "release-notes")))))
@@ -403,15 +458,23 @@ impl Gallery {
         };
         let close = w::act(Self::part_set(cx, |p| p.open = None));
         let list = |key: &'static str, open: Option<usize>, cx: &Context<Self>| {
-            let picks: Vec<w::Act> = (0..SVC.len()).map(|i| w::act(Self::part_set(cx, move |p| p.open = Some(i)))).collect();
-            move |beside: bool, _: &mut Window, _: &mut App| div().flex().flex_col().children(picks.into_iter().enumerate().map(|(i, f)| svc(i, (key, i)).sel(beside && open == Some(i)).on(move |w, cx| f(w, cx))))
+            let (row, last) = (self.parts.row.clone(), self.parts.last);
+            let picks: Vec<w::Act> = (0..SVC.len()).map(|i| w::act(Self::part_set(cx, move |p| { p.open = Some(i); p.last = i; }))).collect();
+            move |beside: bool, _: &mut Window, _: &mut App| div().flex().flex_col().children(picks.into_iter().enumerate().map(|(i, f)| { let r = svc(i, (key, i)).sel(beside && open == Some(i)).on(move |w, cx| f(w, cx)); if last == i { r.keys(&row) } else { r } }))
         };
         let out = self.parts.outs[0].clone();
         let (c1, c2) = (close.clone(), close);
-        let wide = place(px(560.)).flex_1().child(w::page_bar().child(div().text_size(T::TX_META).text_color(T::t3()).child(mono("1").text(" of ").mono("4").text(" running").el(None))).child(w::bar_space()).child(w::small_button("gp-cadd", "Add", Some(IconName::Plus), Kind::Primary)))
-            .child(w::cols("gp-cols", open.is_some(), &self.parts.scroll[0], list("gp-cl", open, cx), move |beside, _, _| match open { Some(i) => page("gp-cp", beside, i, Some(out), c1).into_any_element(), None => w::empty_state("Choose a service").into_any_element() }));
-        let narrow = place(px(560.)).w(px(340.)).flex_none().child(w::cols("gp-cols2", open.is_some(), &self.parts.scroll[1], list("gp-cn", open, cx), move |beside, _, _| match open { Some(i) => page("gp-cq", beside, i, None, c2).into_any_element(), None => div().into_any_element() }));
-        block(title, "The list 300, a hairline, the detail, by the place's own width: from 760 both, under it one at a time with Back in the bar. Esc in the detail goes back.", div().flex().gap(T::S_4).child(wide).child(narrow)).into_any_element()
+        let bar = |key: &'static str, n: usize, narrow: bool| w::search_bar(w::page_bar().child(div().flex_none().text_size(T::TX_META).text_color(T::t3()).child(mono("1").text(" of ").mono("4").text(" running").el(None))).child(w::bar_space())
+            .child(w::bar_search(&self.parts.search[n], narrow)).child(w::small_button(key, "Add", Some(IconName::Plus), Kind::Primary)), &self.parts.search[n], narrow);
+        let wide = place(px(560.)).flex_1().child(w::cols("gp-cols", open.is_some(), &self.parts.scroll[0], list("gp-cl", open, cx), move |beside, _, _| match open { Some(i) => page("gp-cp", beside, i, Some(out), c1).into_any_element(), None => w::empty_state("Choose a service").into_any_element() })
+            .bar(bar("gp-cadd", 0, false)));
+        let narrow = place(px(560.)).w(px(340.)).flex_none().child(w::cols("gp-cols2", open.is_some(), &self.parts.scroll[1], list("gp-cn", open, cx), move |beside, _, _| match open { Some(i) => page("gp-cq", beside, i, None, c2).into_any_element(), None => div().into_any_element() })
+            .bar(bar("gp-cadd2", 1, true)).back_to(&self.parts.row));
+        // Five hundred rows: only those on the screen are made.
+        let (said, long) = (Self::said(cx), self.parts.long.clone());
+        let many = place(px(260.)).child(w::cols("gp-cols3", false, &self.parts.scroll[0], move |_, _, _| div().relative().size_full().child(uniform_list("rows", 500, move |r, _, _| r.map(|i| { let said = said.clone(); div().px(T::S_2).child(w::lrow(("gp-many", i), format!("Image {:03}", i + 1)).sub(mono("node:22-alpine")).on(move |w, cx| said(format!("opened image {}", i + 1), w, cx))) }).collect()).track_scroll(&long).size_full()).child(w::bar_over_list("gp-many-y", &long)),
+            |_, _, _| w::empty_state("Choose an image")).list_scrolls());
+        block(title, "The list 300, a hairline, the detail, by the place's own width: from 760 both, under it one at a time with Back in the bar. Esc in the detail goes back, and the keys to its row. The view's own bar stands back for the detail's. In a narrow one the search is a button that opens a row under the bar.", div().flex().flex_col().gap(T::S_4).child(div().flex().gap(T::S_4).child(wide).child(narrow)).child(cap("A list that scrolls itself: 500 rows")).child(many)).into_any_element()
     }
 
     fn p_drop(&self, title: &str) -> AnyElement {
@@ -425,33 +488,49 @@ impl Gallery {
 
     fn p_band(&self, title: &str, cx: &Context<Self>) -> AnyElement {
         let b = |k: &'static str, l: &'static str| w::small_button(k, l, None, Kind::Default);
+        let on = |k: &'static str, l: &'static str| b(k, l).on_click({ let f = Self::part_said(cx, l); move |_, w, cx| f(w, cx) });
         let at = |narrow: bool| div().flex().flex_col().border_1().border_color(T::line()).children([
-            w::foot_band(Ico::GitMerge, "Merging fares into main").tone("warn").words("2 of 5 files settled").at(0.4).action(b("gp-b0", "Abort")).action(b("gp-b1", "Continue")).narrow(narrow),
-            w::foot_band(Ico::Upload, "Uploading 12 files").words(words("lower-deck.svg, ").mono("41%")).at(0.41).action(w::icon_button("gp-b2", IconName::X, "Stop the upload").on_click({ let f = Self::part_said(cx, "stopped"); move |_, w, cx| f(w, cx) })).narrow(narrow),
-            w::foot_band(Ico::AlertCircle, "The push was refused").tone("bad").words("main has 3 commits you do not have").action(b("gp-b3", "Pull")).action(b("gp-b4", "Dismiss")).narrow(narrow),
-            w::foot_band(Ico::Archive, "3 files selected").action(b("gp-b5", "Move")).foot().narrow(narrow),
+            w::foot_band("merge", Ico::GitMerge, "Merging fares into main").tone("warn").words("2 of 5 files settled").at(0.4).action(b("gp-b0", "Abort")).action(b("gp-b1", "Continue")).narrow(narrow),
+            w::foot_band("rebase", Ico::GitMerge, format!("Rebasing fares, {} of 5", self.parts.jobs)).busy(true).at(self.parts.jobs as f32 / 5.).action(b("gp-b6", "Next").on_click({ let f = Self::part_set(cx, |p| p.jobs = p.jobs % 5 + 1); move |_, w, cx| f(w, cx) })).action(on("gp-b7", "Stop")).narrow(narrow),
+            w::foot_band("refused", Ico::AlertCircle, "The push was refused").tone("bad").words("main has 3 commits you do not have").action(on("gp-b3", "Pull")).action(b("gp-b8", "Push over it")).action(b("gp-b9", "Details")).action(on("gp-b4", "Dismiss")).narrow(narrow),
+            w::foot_band("upload", Ico::Upload, "Uploading 12 files").words(words("lower-deck.svg, ").mono("41%")).slim().action(w::row_icon_button("gp-b2", IconName::X, "Stop the upload").px_0().on_click({ let f = Self::part_said(cx, "stopped"); move |_, w, cx| f(w, cx) })).narrow(narrow),
+            w::foot_band("picked", Ico::Archive, "3 files selected").action(b("gp-b5", "Move")).foot().narrow(narrow),
         ].into_iter().enumerate().map(|(i, e)| div().id(("gp-band", i)).child(e)));
-        block(title, "48 across the screen: the icon, the words, a line of 240 by 4 with how far it is, up to three buttons. In a narrow place they stand under each other.", div().flex().flex_col().gap(T::S_4).child(div().id("w").child(at(false))).child(div().id("n").w(W400).child(at(true)))).into_any_element()
+        block(title, "48 across the screen: the icon, the words, a line of 240 by 4 with how far it is, all of its buttons; the spinner while it runs. Files' own is 40. In a narrow place they stand under each other.", div().flex().flex_col().gap(T::S_4).child(div().id("w").child(at(false))).child(div().id("n").w(W400).child(at(true)))).into_any_element()
     }
 
     fn p_code(&self, title: &str, cx: &Context<Self>) -> AnyElement {
         let p = &self.parts;
         let (all, [a, b]) = (&p.diff, &p.sides);
         let look = w::CodeLook { digits: 2, pane: false, compact: false };
-        let rows = |lines: &[Rc<w::CodeLine>], look: w::CodeLook, cache: &w::CodeCache, pick: bool| -> Vec<AnyElement> {
-            lines.iter().enumerate().map(|(i, l)| {
-                let r = w::code_row(i, l.clone(), look, cache);
-                if !pick || l.numbers.iter().all(|n| n.is_none()) { return r.into_any_element(); }
-                let e = cx.entity().downgrade();
-                r.picked(p.picked.is_some_and(|(a, b)| (a.min(b)..=a.max(b)).contains(&i)))
-                    .on_number(move |ev, _, cx| { let more = ev.modifiers.shift; let _ = e.update(cx, |g, cx| { g.parts.picked = match g.parts.picked { Some((a, _)) if more => Some((a, i)), Some((a, b)) if a == i && b == i => None, _ => Some((i, i)) }; cx.notify(); }); }).into_any_element()
-            }).collect()
+        let row = |side: usize, i: usize, l: &Rc<w::CodeLine>, look: w::CodeLook, area: &w::CodeArea| {
+            let r = w::code_row(i, l.clone(), look, area).side(side);
+            if side > 0 || look.pane || l.numbers.iter().all(|n| n.is_none()) { return r; }
+            let e = cx.entity().downgrade();
+            r.picked(p.picked.is_some_and(|(a, b)| (a.min(b)..=a.max(b)).contains(&i))).on_number(move |ev, _, cx| {
+                let _ = e.update(cx, |g, cx| {
+                    g.parts.picked = match (ev, g.parts.picked) {
+                        (w::NumberPress::Up, p) => p,
+                        (w::NumberPress::Over, Some((a, _))) => Some((a, i)),
+                        (w::NumberPress::Down { modifiers, .. }, Some((a, _))) if modifiers.shift => Some((a, i)),
+                        (_, Some((a, b))) if a == i && b == i => None,
+                        _ => Some((i, i)),
+                    };
+                    cx.notify();
+                });
+            })
         };
-        block(title, "Rows of 20: the numbers, the sign, the text with its colours, the changed words at 32% on the line's 8%. A press on a number picks its line, with Shift up to it.", div().flex().flex_col().gap(T::S_3)
-            .child(cap("In one pane; it scrolls to a long line's end")).child(code_ground().id("gp-cw").overflow_x_scroll().children(rows(all, look, &p.cache[0], true)))
-            .child(cap("In two panes; what one side has not is hatched"))
-            .child(code_ground().flex().child(div().id("gp-ca").flex_1().min_w_0().overflow_x_scroll().border_r_1().border_color(T::line()).children(rows(a, w::CodeLook { pane: true, ..look }, &p.cache[1], false))).child(div().id("gp-cb").flex_1().min_w_0().overflow_x_scroll().children(rows(b, w::CodeLook { pane: true, ..look }, &p.cache[2], false))))
-            .child(cap("In a panel; a long line breaks")).child(code_ground().w(W400).children(rows(all, w::CodeLook { compact: true, ..look }, &p.cache[3], false)))).into_any_element()
+        let list = |area: &w::CodeArea, look: w::CodeLook, sides: Vec<Vec<Rc<w::CodeLine>>>| {
+            let rows: Vec<AnyElement> = (0..sides[0].len()).map(|i| div().flex().w_full().children(sides.iter().enumerate().map(|(s, l)| {
+                div().flex_1().min_w_0().when(s + 1 < sides.len(), |d| d.border_r_1().border_color(T::line())).child(row(s, i, &l[i], look, area))
+            })).into_any_element()).collect();
+            let (n, longest) = (sides[0].len(), sides.iter().flatten().map(|l| l.text.chars().count()).max().unwrap_or(0));
+            w::code_area(area, n, move |s, k| sides.get(s)?.get(k).cloned()).longest(look, longest).child(div().children(rows))
+        };
+        block(title, "Rows of 20: the numbers, the sign, the text with its colours, the changed words at 32% on the line's 8%. A press on a number picks its line, held or with Shift up to it. The words can be selected and copied, without the numbers.", div().flex().flex_col().gap(T::S_3)
+            .child(cap("In one pane; a long line's text moves under the still numbers")).child(code_ground().child(list(&p.areas[0], look, vec![all.clone()])))
+            .child(cap("In two panes, which move together; what one side has not is hatched")).child(code_ground().w(W640).child(list(&p.areas[1], w::CodeLook { pane: true, ..look }, vec![a.clone(), b.clone()])))
+            .child(cap("In a panel; a long line breaks")).child(code_ground().w(W400).child(list(&p.areas[2], w::CodeLook { compact: true, ..look }, vec![all.clone()])))).into_any_element()
     }
 
     fn p_tiles(&self, title: &str, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -460,18 +539,20 @@ impl Gallery {
         let said = Self::said(cx);
         let menu = move |i: usize| { let s = said.clone(); let n = name(i); w::row_menu(("gp-tm", i), n.clone(), |_| vec![MenuRow::item("open", "Open").icon(IconName::Eye), MenuRow::item("rename", "Rename").icon(IconName::Pencil), MenuRow::item("delete", "Delete").icon(IconName::Trash).danger().sep()], move |id, w, cx| s(format!("{id} {n}"), w, cx)) };
         let (said, m2) = (Self::said(cx), menu.clone());
-        let g = w::tile_grid("gp-tiles", 500, w::TileLook::media(), &self.parts.tiles, w::tile_h, move |i, _, ring, window, cx| {
-            let (_, icon, ext, size) = KIND[i % 5];
-            let (m, s) = (menu(i), said.clone());
-            let t = w::tile(("gp-t", i), name(i), mono(size)).face(icon, ext).ring(ring).more(m.button(window, cx)).on(w::act(move |w, cx| s(format!("opened {}", name(i)), w, cx)));
-            m.on(div().id(("gp-tw", i)), window, cx).child(t)
-        }).pad(T::S_4).name("Media");
-        let said = Self::said(cx);
-        let g = g.open(move |i, w, cx| said(format!("opened {}", name(i)), w, cx)).menu(move |i, window, cx| m2(i).open(w::Placement::At(window.mouse_position()), true, cx));
+        let grid = |key: &'static str, scroll: &UniformListScrollHandle| {
+            let (said, menu, m2, s2) = (said.clone(), menu.clone(), m2.clone(), said.clone());
+            w::tile_grid(key, 500, move |i| name(i).into(), w::TileLook::media(), scroll, w::tile_h, move |i, at, ring, window, cx| {
+                let (_, icon, ext, size) = KIND[i % 5];
+                let (m, s) = (menu(i), said.clone());
+                let t = w::tile((key, i), name(i), mono(size)).face(icon, ext).ring(ring).narrow(at.narrow).more(m.button(window, cx)).on(w::act(move |w, cx| s(format!("opened {}", name(i)), w, cx)));
+                m.on(div().id(("gp-tw", i)), window, cx).child(t)
+            }).pad(T::S_4).name("Media").open(move |i, w, cx| s2(format!("opened {}", name(i)), w, cx)).menu(move |i, at, _, cx| m2(i).open(w::Placement::Below(at), true, cx))
+        };
         let one = |k: usize, s: Show| div().w(px(160.)).child(w::tile(("gp-ts", k), "lower-deck.svg", mono("18 KB")).face(Ico::Image, "svg").show(s)).into_any_element();
         let _ = window;
-        block(title, "160 at least and as many as fit, 12 apart, 16 from row to row; only the rows on the screen are made (these are 500). The arrows go over them, Enter opens one.",
-            div().flex().flex_col().gap(T::S_3).child(row_of(vec![one(0, Show::Live), one(1, Show::Hover), one(2, Show::Focus)])).child(place(px(480.)).child(g))).into_any_element()
+        block(title, "160 at least and as many as fit, 12 apart, 16 from row to row; only the rows on the screen are made (these are 500). The arrows go over them, Enter opens one; they go on from the one last pressed. Under 560 three across, 8 apart.",
+            div().flex().flex_col().gap(T::S_3).child(row_of(vec![one(0, Show::Live), one(1, Show::Hover), one(2, Show::Focus)]))
+                .child(div().flex().items_start().gap(T::S_4).child(place(px(480.)).flex_1().min_w_0().child(grid("gp-tiles", &self.parts.tiles[0]))).child(place(px(480.)).w(W400).flex_none().child(grid("gp-tiles2", &self.parts.tiles[1]))))).into_any_element()
     }
 
     fn p_figure(&mut self, title: &str, cx: &mut Context<Self>) -> AnyElement {
@@ -480,9 +561,11 @@ impl Gallery {
         let step = self.parts.step;
         for (i, f) in self.parts.figs.iter().enumerate() { f.update(cx, |v, cx| v.set(fig(step + i * 5), cx)); }
         let hot = w::Fig::new("93%", vec![40., 44., 60., 71., 88., 93.]).floor(100.).limit(93., 80.);
-        block(title, "The words in mono and the last minutes as a 1.5 line of 48 by 12, grey, red once past its limit. A leaf: its own number draws it again and nothing round it.", div().flex().flex_col().gap(T::S_3)
-            .child(row_of(vec![w::figure(&w::Fig::new("3%", vec![2., 3., 2., 5., 3., 3.]).floor(100.), true).into_any_element(), w::figure(&w::Fig::new("142 MB", vec![120., 124., 131., 140., 142.]), true).into_any_element(), w::figure(&hot, true).into_any_element(), w::figure(&hot, false).into_any_element(), w::figure(&w::Fig::new("—", vec![]), true).into_any_element()]))
+        block(title, "The words in mono and the last minutes as a 1.5 line of 48 by 12, grey, red once past its limit, or amber (Docker's, over 90%). A leaf: its own number draws it again and nothing round it.", div().flex().flex_col().gap(T::S_3)
+            .child(row_of(vec![w::figure(&w::Fig::new("3%", vec![2., 3., 2., 5., 3., 3.]).floor(100.), true).into_any_element(), w::figure(&w::Fig::new("142 MB", vec![120., 124., 131., 140., 142.]), true).into_any_element(), w::figure(&hot, true).into_any_element(), w::figure(&hot, false).into_any_element(), w::figure(&hot.clone().warns(), true).into_any_element(), w::figure(&w::Fig::new("—", vec![]), true).into_any_element()]))
             .child(cap("In a row of facts")).child(div().w(W400).child(row_of(vec![div().w(T::S_8 * 3.).child("Memory").into_any_element(), w::figure_line(&w::Fig::new("142 MB", vec![120., 124., 131., 140., 142.])).map_or(div().into_any_element(), |d| d.into_any_element())])))
+            .child(cap("Docker's: 60 high, the last 90 samples from the right, two series, over its limit in amber"))
+            .child(div().flex().gap(T::S_4).child(place(px(92.)).w(px(332.)).p(T::S_4).child(w::chart(line(0), vec![], 100., false))).child(place(px(92.)).w(px(332.)).p(T::S_4).child(w::chart((0..5).flat_map(line).collect(), (3..8).flat_map(line).map(|v| v * 0.4).collect(), 90., false))).child(place(px(92.)).flex_1().p(T::S_4).child(w::chart((0..5).flat_map(line).collect(), vec![], 80., true))))
             .child(live("Live", row_of(vec![self.parts.figs[0].clone().into_any_element(), self.parts.figs[1].clone().into_any_element(), w::small_button("gp-fs", "Next sample", None, Kind::Default).on_click({ let f = Self::part_set(cx, |p| p.step += 1); move |_, w, cx| f(w, cx) }).into_any_element()])))).into_any_element()
     }
 
@@ -512,6 +595,7 @@ impl Gallery {
             .children(self.parts.watch.as_ref().map(|w| w.mark()))
             .child(row_of(vec![div().flex().gap(T::S_2).child("Running").child(div().font_family(T::MONO_DS).text_color(T::t2()).child(w::elapsed("gp-el", since))).into_any_element()]))
             .child(div().w(W400).child(w::row2("gp-lr2", "Read the seat map").sub("Reading src/seats/map.js").dot("ok", false).since(since)))
+            .child(div().w(W400).child(w::lrow("gp-lr3", "Crundi redesign").id("r7").dot("ok", false).sub("Web shell out").rt(w::RtLine::since(since), mono("$18.40"))))
             .child(div().w(W400).child(w::stats([w::stat("Time", "").since(since).of("of 8:00")])))
             .child(format!("Asked {} times", self.parts.asked))).into_any_element()
     }

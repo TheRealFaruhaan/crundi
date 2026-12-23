@@ -115,10 +115,29 @@ if (CN) {
   const steps = T.yTicks.map((c) => c.expect.length - 1);
   ok(tb.length === 0 && steps.every((k) => k >= 3 && k <= 5) && T.xLabels.every((c) => c.n < 2 || (c.expect[0] === 0 && c.expect[c.expect.length - 1] === c.n - 1)), `chart-ticks.json: all ${T.yTicks.length + T.xLabels.length} cases (3 to 5 steps; the first and last x label always)`, tb.slice(0, 6).join('\n       '));
 
+  // It always ends, with an axis that can be drawn: two values nearer than a tick's 12 digits are one value. (In a
+  // context of its own with a limit: before 24 Dec 2026 the first of these never came back.)
+  {
+    const src = VENDOR.slice(VENDOR.indexOf('const NICE = ['), VENDOR.indexOf('/** Which of n points (0'));
+    let bad = [];
+    try {
+      bad = vm.runInNewContext(src + `; (() => {
+        const out = [], ends = [0.1 + 0.2, 1e16 + 2, -0.1 - 0.2, 1e-309, 1.7e308, 5e-324, 1.7976931348623157e308, 1234567.0000000002, -1e16 - 2, 1 + 2e-16];
+        const starts = [0.3, 1e16, -0.3, 0, 5e-324, -1.7e308, 1e308, 1234567, -1e16, 1, -5e-324, 1e15];
+        for (const lo of starts) for (const hi of ends) for (const zero of [false, true]) {
+          const t = niceTicks(lo, hi, zero), low = Math.min(lo, hi), high = Math.max(lo, hi), near = Math.max(Math.abs(low), Math.abs(high)) * 1e-9;
+          if (!(t.lo < t.hi) || !t.ticks.length || t.ticks.length > 7 || !t.ticks.every(Number.isFinite) || t.lo > low + near || t.hi < high - near) out.push([lo, hi, zero, t]);
+        }
+        return JSON.stringify(out.slice(0, 5)) + ' ' + out.length;
+      })()`, { Math, Number }, { timeout: 5000 });
+    } catch (e) { bad = String(e && e.message); }
+    ok(bad === '[] 0', 'niceTicks ends for any two finite numbers, nearly equal, huge, tiny or negative, on an axis that takes both in', bad);
+  }
+
   // A file's name as it is kept and saved (F236): the cases Android's safeName is held to as well.
   const SN = readJson(...FX, 'safe-names.json');
   const sb = SN.names.filter((c) => CN.safeName(c.in) !== c.out).map((c) => JSON.stringify(c.in) + ' gave ' + JSON.stringify(CN.safeName(c.in)));
-  ok(sb.length === 0 && SN.names.every((c) => c.out.length <= 80), `safe-names.json: all ${SN.names.length} names (any script's letters kept, the extension kept when cut to 80)`, sb.slice(0, 6).join('\n       '));
+  ok(sb.length === 0 && SN.names.every((c) => c.out.length <= 80 && !/[\/\\:\p{Cc}\p{Cf}]/u.test(c.out)), `safe-names.json: all ${SN.names.length} names (any script's letters and vowel signs kept, no separator, control or direction character, the extension kept when cut to 80)`, sb.slice(0, 6).join('\n       '));
 
   const L = readJson(...FX, 'layout.json');
   const lb = [];
@@ -401,6 +420,46 @@ if (noBrowser) {
         return out;
       `);
       ok(!r.thrown && r[300] === 1 && r[479] === 1 && r[480] === 2 && r[899] === 2 && r[900] === 3 && r[1100] === 3, 'width classes switch at 479/480 and 899/900 by the container (a 300 column in a 1200 window is narrow)', JSON.stringify(r));
+
+      // A span never makes the row wider than the grid's columns, given or auto-fit.
+      const kid = (t, span) => ({ type: 'card', children: [{ type: 'text', text: t }], ...(span ? { span } : {}) });
+      const grids = {
+        given: { type: 'grid', gap: 8, columns: { wide: 4, medium: 2, narrow: 1 }, children: [kid('a'), kid('b', { wide: 2 }), kid('c', 2), kid('d')] },
+        over: { type: 'grid', gap: 8, columns: 3, children: [kid('a', 5), kid('b')] },
+        auto: { type: 'grid', gap: 8, children: [kid('a', 2), kid('b', 2)] },
+        full: { type: 'grid', gap: 8, children: [kid('a', 'full'), kid('b')] },
+        narrowAuto: { type: 'grid', gap: 8, columns: { wide: 4 }, children: [kid('a', 2), kid('b')] },
+      };
+      r = await evalJs(key, `
+        const out = {}, grids = ${JSON.stringify(Object.fromEntries(Object.entries(grids).map(([k, v]) => [k, lv(v)])))};
+        for (const [name, w] of [['given', 400], ['given', 800], ['given', 1000], ['over', 400], ['auto', 200], ['auto', 800], ['full', 800], ['narrowAuto', 200], ['narrowAuto', 1000]]) {
+          const host = document.createElement('div'); host.style.width = w + 'px'; document.getElementById('probe').appendChild(host);
+          const m = CrundiNative.mount(host, { view: grids[name], data: {}, now: 0, utc: true });
+          for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r));
+          const g = host.querySelector('.wv-grid');
+          out[name + ' ' + w] = Array.from(g.children).map((k) => Math.round(k.getBoundingClientRect().width)).join(' ');
+          m.destroy(); host.remove();
+        }
+        return out;
+      `);
+      const want = { 'given 400': '400 400 400 400', 'given 800': '396 800 800 396', 'given 1000': '244 496 496 244', 'over 400': '400 128', 'auto 200': '200 200', 'auto 800': '800 800', 'full 800': '800 396', 'narrowAuto 200': '200 200', 'narrowAuto 1000': '496 244' };
+      ok(!r.thrown && same(r, want), 'a span is held to the row, in a grid with columns and in one that auto-fits', r.thrown || JSON.stringify(r));
+
+      // The heatmap's key keeps the cells' size at every width (12, 10 compact, 2 apart).
+      const heat = lv({ type: 'heatmap', items: 'a.rows', x: 'x', y: 'y', value: 'v', columns: 'category' });
+      r = await evalJs(key, `
+        const out = [];
+        for (const [w, compact] of [[360, false], [960, false], [960, true]]) {
+          const host = document.createElement('div'); host.style.width = w + 'px'; if (compact) host.className = 'wv-compact'; document.getElementById('probe').appendChild(host);
+          const m = CrundiNative.mount(host, { view: ${JSON.stringify(heat)}, data: { a: { rows: [{ x: 'A', y: 'B', v: 1 }, { x: 'C', y: 'B', v: 4 }] } }, now: 0, utc: true });
+          await new Promise((r) => requestAnimationFrame(r));
+          const c = Array.from(host.querySelectorAll('.wv-heat__key .wv-heat__cell')).map((x) => x.getBoundingClientRect());
+          out.push(c.length + ': ' + c[0].width + 'x' + c[0].height + ' by ' + (c[1].left - c[0].left));
+          m.destroy(); host.remove();
+        }
+        return out;
+      `);
+      ok(!r.thrown && same(r, ['5: 12x12 by 14', '5: 12x12 by 14', '5: 10x10 by 12']), 'the heatmap key\'s cells are 12 (10 compact), 2 apart, never stretched', r.thrown || JSON.stringify(r));
 
       // A row that stacks under its own width, and a split that stacks under 600.
       const v4 = lv({ type: 'split', sidebar: [{ type: 'text', text: 'side' }], main: [{ type: 'text', text: 'main' }] });

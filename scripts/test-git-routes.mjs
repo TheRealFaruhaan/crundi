@@ -219,6 +219,13 @@ try {
   const cm = r.d.commit;
   ok(r.d.ok && cm.parents.length === 2 && cm.committer === 'Ada Lovelace' && cm.committedAt && cm.subject === 'Merge feature/x' && cm.refs.some((x) => x.name === 'merged' && x.kind === 'branch') && cm.files.length === 1 && cm.files[0].file === 'src/x.js' && cm.files[0].from === null && cm.more === 0 && !('diff' in cm),
     'show parts=1: a merge commit with committer, refs as objects, files and no patch', cm);
+  const first = cm.parents[0].hash || cm.parents[0], second = cm.parents[1].hash || cm.parents[1];
+  r = await get('/api/git/show', { project: 'multi', hash: mergeHash, parts: '1', against: second });
+  ok(r.d.ok && r.d.commit.against === second && !r.d.commit.files.some((x) => x.file === 'src/x.js'), 'show against the merge\'s other parent: its own files, not what the branch brought', r.d.commit);
+  r = await get('/api/git/show', { project: 'multi', hash: mergeHash, parts: '1', against: first });
+  ok(r.d.ok && r.d.commit.files.length === 1 && r.d.commit.files[0].file === 'src/x.js', 'against its first parent: as without', r.d.commit);
+  r = await get('/api/git/show', { project: 'multi', hash: mergeHash, parts: '1', against: mergeHash });
+  ok(r.d.ok === false && r.d.code === 'bad-input', 'against a commit that is no parent of it: refused', r.d);
   r = await get('/api/git/show', { project: 'multi', hash: mergeHash });
   ok(r.d.ok && typeof r.d.commit.diff === 'string' && Array.isArray(r.d.commit.refs) && typeof r.d.commit.refs[0] === 'string', 'show without parts: today\'s shape');
 

@@ -40,15 +40,16 @@ const PATCH_LIMIT = 400 * 1024;
  * One commit: who, when, the message, which files, and the patch (cut at 400 KB).
  * { hash, short, parents, author, email, date, refs: [decoration strings], subject, body,
  *   files: [{ file, add, del, binary, status, from? }], diff, truncated }
- * A merge shows its changes against its first parent; the first commit against nothing.
+ * A merge shows its changes against its first parent, or the one named by `against`; the first commit against nothing.
  */
-export async function showCommit(dir, hash, { signal } = {}) {
+export async function showCommit(dir, hash, { signal, against = null } = {}) {
   const top = await topOf(dir);
   const h = checkHash(hash);
   const r = await git(top, ['show', '-s', `--format=${SHOW_FORMAT}`, h, '--'], { signal }).catch((e) => { throw e.code === 'bad-ref' || e.code === 'git' ? new GitError('not-found', 'That commit is not in this repository.', e.detail) : e; });
   const [full, parents, author, email, date, refs, subject, body] = r.stdout.replace(/^[\r\n]+/, '').split(RS)[0].split(FS);
   const ps = parents.split(' ').filter(Boolean);
-  const from = ps[0] || EMPTY_TREE;
+  if (against && !ps.includes(against)) throw new GitError('bad-input', 'against is one of the commit\'s parents.');
+  const from = against || ps[0] || EMPTY_TREE;
   const files = (await changedFiles(top, from, full, { signal })).map(({ file, add, del, binary, status: st, from: old }) => ({ file, add, del, binary, status: st, ...(old ? { from: old } : {}) }));
   const p = await git(top, ['diff', ...DIFF, '-M', from, full], { signal, maxBuffer: PATCH_LIMIT + 1, truncate: true });
   let diff = p.stdout;

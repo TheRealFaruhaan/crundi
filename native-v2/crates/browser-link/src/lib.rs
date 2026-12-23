@@ -3,7 +3,8 @@
 //! links it with libcef.
 //!
 //! - `ipc`: the link's protocol (commands, events) and its two ends;
-//! - `shm`: a view's frame segment (shared memory);
+//! - `shm`: a view's frame segment (shared memory), and `halves`: the host's
+//!   bookkeeping of its two halves;
 //! - `proc`: starting the host so that it dies with the app, its PID file,
 //!   reaping what a crashed run left;
 //! - `common`: devices, cache folders, cursor kinds;
@@ -12,6 +13,7 @@
 
 pub mod common;
 pub mod gpu;
+pub mod halves;
 pub mod ipc;
 pub mod proc;
 pub mod shm;

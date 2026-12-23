@@ -8,7 +8,12 @@
 //! keeps its own state, focus and keys (it is a view). `modal_pinned` opens
 //! a body drawn with `dialog(head, body, foot)`: no card padding, the head
 //! and footer pinned, the body alone scrolling.
+//!
+//! A body with fields says what is changed in it (`modal_asks`): Esc and the
+//! scrim then close it too, and with much changed (`Dirty::asks`) "Leave
+//! this page?" comes first. Its Cancel and its × call `modal_leave`.
 
+use crate::Dirty;
 use crate::overlay::{overlay_dialog_view, overlay_modal, Modal};
 use gpui::*;
 use std::rc::Rc;
@@ -20,6 +25,8 @@ struct Open {
     focus: FocusHandle,
     scroll: ScrollHandle,
     pinned: bool,
+    /// What of its fields is changed (`modal_asks`).
+    dirty: Option<Rc<dyn Fn(&App) -> Dirty>>,
 }
 
 /// The modal layer (v2): one view, over the window, that draws the open
@@ -51,12 +58,29 @@ pub fn modal_pinned(_window: &mut Window, cx: &mut App, width: Pixels, body: Any
 }
 
 fn open(cx: &mut App, width: Pixels, body: AnyView, on_close: Rc<dyn Fn(&mut Window, &mut App)>, pinned: bool) {
-    let open = Open { width, body, on_close, focus: cx.focus_handle(), scroll: ScrollHandle::new(), pinned };
+    let open = Open { width, body, on_close, focus: cx.focus_handle(), scroll: ScrollHandle::new(), pinned, dirty: None };
     modal_layer(cx).update(cx, |l, cx| { l.0 = Some(open); cx.notify(); });
 }
 
 /// A view modal is open.
 pub fn modal_open(cx: &App) -> bool { cx.try_global::<Host>().is_some_and(|h| h.0.read(cx).0.is_some()) }
+
+/// The open modal's body is a form: `f` counts its changed fields when it is
+/// about to close. Call it after `modal` or `modal_pinned`.
+pub fn modal_asks(cx: &mut App, f: impl Fn(&App) -> Dirty + 'static) { modal_layer(cx).update(cx, |l, _| if let Some(o) = l.0.as_mut() { o.dirty = Some(Rc::new(f)); }) }
+
+/// What Esc, the scrim, Cancel and × of a form do: close it, or ask first
+/// when much would be lost.
+pub fn modal_leave(window: &mut Window, cx: &mut App) {
+    let Some(h) = cx.try_global::<Host>().map(|h| h.0.clone()) else { return };
+    let Some((asks, body, keys)) = h.read(cx).0.as_ref().map(|o| (o.dirty.as_ref().is_some_and(|f| f(cx).asks()), o.body.entity_id(), window.focused(cx))) else { return };
+    if !asks { close(window, cx); return; }
+    crate::leave(window, cx, None, move |yes, window, cx| {
+        // Another one may have taken its place while it was asked.
+        if h.read(cx).0.as_ref().is_none_or(|o| o.body.entity_id() != body) { return; }
+        if yes { close(window, cx); } else if let (Some(k), false) = (&keys, crate::overlay::keys_held()) { k.focus(window, cx); }
+    });
+}
 
 /// Close it (Esc, the driver, the body's own answer); `on_close` runs.
 pub(crate) fn close(window: &mut Window, cx: &mut App) -> bool {
@@ -69,20 +93,68 @@ pub(crate) fn close(window: &mut Window, cx: &mut App) -> bool {
 impl Render for ModalLayer {
     fn render(&mut self, window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         let Some(h) = self.0.as_ref() else { return div().into_any_element() };
+        let form = h.dirty.is_some();
         let m = Modal {
             id: "view-modal",
             width: h.width,
             focus: h.focus.clone(),
             scroll: h.scroll.clone(),
             // A press on the scrim closes it (deferred: not while the
-            // layer is being dispatched to); Esc does not.
-            on_close: Rc::new(|window, cx| window.defer(cx, |window, cx| { close(window, cx); })),
-            on_key: Rc::new(|_: &KeyDownEvent, _, _| {}),
+            // layer is being dispatched to); Esc only a form (`modal_asks`).
+            on_close: Rc::new(|window, cx| window.defer(cx, modal_leave)),
+            on_key: Rc::new(move |e: &KeyDownEvent, window, cx| if form && e.keystroke.key == "escape" && !e.keystroke.modifiers.modified() { cx.stop_propagation(); window.defer(cx, modal_leave) }),
         };
         if h.pinned {
             let body = div().flex().flex_col().w_full().min_h_0().max_h_full().child(h.body.clone());
             return overlay_dialog_view(m, window, body.into_any_element()).into_any_element();
         }
         overlay_modal(m, window, vec![h.body.clone().into_any_element()]).into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core::prelude::v1::test;
+    use std::cell::{Cell, RefCell};
+
+    struct Win;
+    impl Render for Win { fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement { div().size_full().child(modal_layer(cx)).child(crate::ask_layer(cx)) } }
+    struct Body(FocusHandle);
+    impl Render for Body { fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement { div().size(px(100.)).track_focus(&self.0) } }
+
+    #[gpui::test]
+    fn a_form_in_it_asks_when_much_would_be_lost(cx: &mut TestAppContext) {
+        cx.update(|cx| { gpui_component::init(cx); crundi_theme::init(cx); crate::init(cx); });
+        let (_, cx) = cx.add_window_view(|_, _| Win);
+        let (closed, changed) = (Rc::new(RefCell::new(0)), Rc::new(Cell::new(0)));
+        let open = |form: bool, cx: &mut VisualTestContext| {
+            let (c, n) = (closed.clone(), changed.clone());
+            cx.update(|window, cx| {
+                let body = cx.new(|cx| Body(cx.focus_handle()));
+                body.read(cx).0.clone().focus(window, cx);
+                modal(window, cx, px(300.), body.into(), move |_, _| *c.borrow_mut() += 1);
+                if form { modal_asks(cx, move |_| Dirty { changed: n.get(), of: 4 }); }
+            });
+            cx.run_until_parked();
+        };
+        let press = |k: &str, cx: &mut VisualTestContext| { cx.simulate_keystrokes(k); cx.run_until_parked(); cx.update(|_, cx| (modal_open(cx), crate::ask_props(cx)["title"].as_str().is_some())) };
+        // One that is no form ignores Esc, as before.
+        open(false, cx);
+        assert_eq!(press("escape", cx), (true, false));
+        cx.update(|window, cx| { close(window, cx); });
+        // Little changed: it goes. Much: it asks; Esc there is Stay, and the keys are back in it.
+        open(true, cx);
+        changed.set(2);
+        assert_eq!(press("escape", cx), (false, false));
+        open(true, cx);
+        changed.set(3);
+        assert_eq!(press("escape", cx), (true, true));
+        assert_eq!(press("escape", cx), (true, false));
+        assert_eq!(press("escape", cx), (true, true));
+        cx.update(|window, cx| { crate::ask_answer(true, None, window, cx); });
+        cx.run_until_parked();
+        assert!(!cx.update(|_, cx| modal_open(cx)));
+        assert_eq!(*closed.borrow(), 3);
     }
 }

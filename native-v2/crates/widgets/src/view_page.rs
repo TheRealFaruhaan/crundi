@@ -7,7 +7,8 @@
 //! With something changed and not saved (`dirty`), Esc asks "Leave this
 //! page?" before it goes back, and so does what `leave_if` guards (Back, a
 //! crumb, another tab). `Dirty` counts what a form's Esc, scrim and Cancel
-//! need: they ask with three fields changed, or any in a form of five or more.
+//! need (form.rs, modal.rs): they ask with three fields changed, or any in a
+//! form of five or more.
 
 use crate::part::Act;
 use crundi_theme::T;
@@ -67,23 +68,29 @@ impl ViewPage {
     pub fn back(mut self, f: impl Fn(&mut Window, &mut App) + 'static) -> Self { self.back = Some(crate::part::act(f)); self }
     /// It took the place of what opened it (a detail over its list): the keys
     /// come to it as it opens, so Esc goes back and Tab starts at its Back.
+    /// One that was open beside its list and is alone now, because its place
+    /// became narrow, leaves them where they are. (`Cols::back_to` gives them
+    /// back to the row.)
     pub fn alone(mut self, on: bool) -> Self { self.alone = on; self }
 }
 
 impl RenderOnce for ViewPage {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let ViewPage { key, bar, notice, width, sections, body, foot, scroll, unsaved, back, alone } = self;
-        let focus = alone.then(|| window.use_keyed_state(ElementId::from((key.clone(), "keys")), cx, |window, cx| {
+        // Kept from its first frame, alone or not: only one that opens alone takes the keys.
+        let keys = window.use_keyed_state(ElementId::from((key.clone(), "keys")), cx, |window, cx| {
             let f = cx.focus_handle();
-            let to = f.clone();
-            window.defer(cx, move |window, cx| to.focus(window, cx));
+            if alone { let to = f.clone(); window.defer(cx, move |window, cx| to.focus(window, cx)); }
             f
-        }).read(cx).clone());
+        }).read(cx).clone();
+        let focus = alone.then_some(keys);
+        let scroll = scroll.unwrap_or_else(|| window.use_keyed_state(ElementId::from((key.clone(), "scroll")), cx, |_, _| ScrollHandle::new()).read(cx).clone());
         let page = body.unwrap_or_else(|| {
             let col = div().flex().flex_col().gap(T::S_6).w_full().min_w_0().min_h_full().mx_auto()
                 .map(|d| match width { PageWidth::Column => d.max_w(T::PAGE_COL), PageWidth::Form => d.max_w(T::PAGE_COL_FORM), PageWidth::Wide => d })
                 .children(sections);
-            div().id("page").flex().flex_col().flex_1().min_w_0().min_h_0().overflow_y_scroll().when_some(scroll, |d, h| d.track_scroll(&h)).p(T::S_4).child(col.flex_none()).into_any_element()
+            let page = div().id("page").flex().flex_col().flex_1().min_w_0().min_h_0().overflow_y_scroll().track_scroll(&scroll).p(T::S_4).child(col.flex_none());
+            div().relative().flex().flex_col().flex_1().min_w_0().min_h_0().child(page).child(crate::bar_over("page-y", &scroll)).into_any_element()
         });
         div().id(key).relative().size_full().min_w_0().min_h_0().flex().flex_col().bg(T::bg0()).text_color(T::t1())
             .when_some(focus, |d, f| d.track_focus(&f))

@@ -87,8 +87,8 @@ pub struct Panel {
     pub device: usize,
     /// A size set by the server (browserResize), instead of a named device.
     pub custom: Option<(i32, i32)>,
-    /// The newest frame (BGRA, device px), as the image a view draws.
-    pub frame: Option<std::sync::Arc<gpui::RenderImage>>,
+    /// The wheel's fractions not sent yet (px), carried to the next event.
+    pub wheel_rest: (f32, f32),
     /// Frames so far (a view picks up a new one when this moves).
     pub frames: u64,
     pub title: String,
@@ -321,10 +321,13 @@ pub(crate) fn on_event(i: usize, id: u64, ev: crate::ipc::Ev) {
 }
 
 /// A frame for panel [i] from its view [id].
-pub(crate) fn on_frame(i: usize, id: u64, img: std::sync::Arc<gpui::RenderImage>) {
+/// (Its picture is in the view's page texture, page.rs, whose view a new
+/// frame notifies by itself: only the first frame, which ends the waiting
+/// state, is a change for the panel's views and bars.)
+pub(crate) fn on_frame(i: usize, id: u64) {
     if view_of(i) != Some(id) { return; }
-    with(|st| { let p = &mut st.panels[i]; p.frame = Some(img); p.frames += 1; });
-    sync(i);
+    let first = with(|st| { let p = &mut st.panels[i]; p.frames += 1; p.frames == 1 });
+    if first { sync(i); }
 }
 
 /// How long a panel never shown stays shown in the host (made before its
@@ -402,7 +405,7 @@ pub(crate) fn host_gone(i: usize) {
     let had = with(|st| {
         let Some(p) = st.panels.get_mut(i) else { return false };
         if p.closed { return false; }
-        p.browser = None; p.crashed = true; p.frame = None; p.hidden_sent = None; p.loading = false; p.can_back = false; p.can_fwd = false;
+        p.browser = None; p.crashed = true; p.hidden_sent = None; p.loading = false; p.can_back = false; p.can_fwd = false;
         p.hover = None; p.hover_busy = false; p.mouse_held = None; p.sent = (0, 0, 0.0); p.last_ua.clear();
         true
     });
@@ -438,7 +441,7 @@ pub fn reload(i: usize) {
 pub fn retry_network(i: usize) {
     let Some((url, network, sized)) = with(|st| st.panels.get(i).filter(|p| !p.closed).map(|p| (p.url.clone(), p.network.clone(), p.device != 0 || p.custom.is_some()))) else { return };
     if let Some(id) = with(|st| st.panels[i].browser.take()) { client::close_view(id); }
-    with(|st| { let p = &mut st.panels[i]; p.load_error = None; p.net_failed = false; p.frames = 0; p.frame = None; p.crashed = false; });
+    with(|st| { let p = &mut st.panels[i]; p.load_error = None; p.net_failed = false; p.frames = 0; p.crashed = false; });
     let url = if url.is_empty() { "about:blank".to_string() } else { url };
     create_on(i, &url, &network);
     if sized { crate::later(std::time::Duration::from_millis(300), move || apply_device(i)); }
@@ -498,7 +501,7 @@ pub fn close_panel(i: usize) {
     let b = with(|st| {
         let p = st.panels.get_mut(i)?;
         if p.closed { return None; }
-        p.closed = true; p.tab = None; p.key = None; p.ann.clear(); p.frame = None; p.title.clear(); p.url.clear(); p.crashed = false;
+        p.closed = true; p.tab = None; p.key = None; p.ann.clear(); p.title.clear(); p.url.clear(); p.crashed = false;
         let w: Vec<_> = std::mem::take(&mut p.load_waiters);
         let c: Vec<_> = std::mem::take(&mut p.cdp_waiters).into_values().collect();
         Some((p.browser.take(), w, c))
@@ -515,9 +518,11 @@ thread_local! {
     static DEFERRED: RefCell<Vec<Box<dyn FnOnce()>>> = RefCell::new(Vec::new());
 }
 
-/// Run a call that comes from a GPUI handler. On macOS and Windows it waits
-/// for the next pump, outside the window's event handling (as when CEF ran
-/// in the app, which it must not re-enter); on Linux it runs now.
+/// Run a call that opens or closes a view from a GPUI handler. On macOS and
+/// Windows it waits for the next pump, outside the window's event handling
+/// (as when CEF ran in the app, which it must not re-enter); on Linux it
+/// runs now. Input (mouse, wheel, keys, text, focus) never waits: since the
+/// host has its own process, a call is a line on a pipe.
 pub fn defer(f: impl FnOnce() + 'static) {
     if cfg!(any(target_os = "macos", target_os = "windows")) {
         DEFERRED.with(|d| d.borrow_mut().push(Box::new(f)));
@@ -830,8 +835,18 @@ pub fn pointer(i: usize, kind: i32, x: f32, y: f32, b: i32, annotating: bool, mo
 }
 
 pub fn wheel(i: usize, x: f32, y: f32, dx: f32, dy: f32) {
-    let (vx, vy) = with(|st| st.panels[i].to_view(x, y));
-    to_view(i, |id| Cmd::Wheel { id, x: vx as i32, y: vy as i32, dx: dx as i32, dy: dy as i32 });
+    let (vx, vy, dx, dy) = with(|st| { let p = &mut st.panels[i]; let (vx, vy) = p.to_view(x, y); let (dx, dy) = carry(&mut p.wheel_rest, dx, dy); (vx, vy, dx, dy) });
+    if dx == 0 && dy == 0 { return; }
+    to_view(i, |id| Cmd::Wheel { id, x: vx as i32, y: vy as i32, dx, dy });
+}
+
+/// The whole px of a wheel delta, the fraction kept in `rest` for the next
+/// event (a slow touchpad's steps under 1 px add up instead of being lost).
+pub(crate) fn carry(rest: &mut (f32, f32), dx: f32, dy: f32) -> (i32, i32) {
+    let (tx, ty) = (rest.0 + dx, rest.1 + dy);
+    let (wx, wy) = (tx.trunc(), ty.trunc());
+    *rest = (tx - wx, ty - wy);
+    (wx as i32, wy as i32)
 }
 
 /// Named keys as text (private-use characters, as the Slint client's) to Windows key codes.
@@ -897,11 +912,12 @@ pub fn navigate(i: usize, url: &str, done: Box<dyn FnOnce()>) {
     }
 }
 
-/// The panel's current frame as a PNG (what the person sees, at device pixels), base64.
-pub fn screenshot(i: usize) -> Option<String> {
-    let f = with(|st| st.panels.get(i).and_then(|p| p.frame.clone()))?;
-    let sz = f.size(0);
-    png_base64(f.as_bytes(0)?, sz.width.0 as u32, sz.height.0 as u32)
+/// The panel's current picture as a PNG (what the person sees, at device
+/// pixels), base64: its page texture read back (page.rs `read`), so it
+/// comes at the next frame's take. None: no picture.
+pub fn screenshot(i: usize, done: Box<dyn FnOnce(Option<String>)>) {
+    let Some(id) = view_of(i) else { return done(None) };
+    crate::page::read(id, Box::new(move |px| done(px.and_then(|(b, w, h)| png_base64(&b, w, h)))));
 }
 
 /// The whole screen the window is on, as a base64 PNG (X11's xwd: Xvfb in
@@ -1024,6 +1040,20 @@ fn net_event(i: usize, method: &str, v: &Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A slow touchpad's steps under 1 px add up and are sent (they were cut to 0 before).
+    #[test]
+    fn the_wheel_carries_its_fractions_to_the_next_event() {
+        let mut rest = (0.0, 0.0);
+        let sent: Vec<(i32, i32)> = (0..12).map(|_| carry(&mut rest, 0.0, 0.25)).collect();
+        assert_eq!(sent.iter().map(|d| d.1).sum::<i32>(), 3, "twelve steps of a quarter px move 3 px");
+        assert!(sent[..3].iter().all(|d| *d == (0, 0)), "not before a whole px");
+        // Whole deltas pass as they are; the other way takes back the fraction first.
+        let mut rest = (0.0, 0.0);
+        assert_eq!(carry(&mut rest, 2.5, -40.0), (2, -40));
+        assert_eq!(carry(&mut rest, -0.75, 0.0), (0, 0));
+        assert_eq!(carry(&mut rest, -0.75, 0.0), (-1, 0));
+    }
 
     /// Shift + drag on a touch device (f17310621): two fingers, the second
     /// the first's mirror about the press, apart by the start gap at once.

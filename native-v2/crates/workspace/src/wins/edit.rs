@@ -35,8 +35,8 @@ impl Default for Keep { fn default() -> Self { Keep { who: String::new(), at: ke
 pub fn lost_words(names: &[String]) -> Option<String> {
     match names {
         [] => None,
-        [one] => Some(format!("{one} is not kept: its changes would be lost.")),
-        [one, rest @ ..] => Some(format!("{one} and {} are not kept: their changes would be lost.", if rest.len() == 1 { "1 more file".to_string() } else { format!("{} more files", rest.len()) })),
+        [one] => Some(format!("{one} could not be saved: its changes would be lost.")),
+        [one, rest @ ..] => Some(format!("{one} and {} could not be saved: their changes would be lost.", if rest.len() == 1 { "1 more file".to_string() } else { format!("{} more files", rest.len()) })),
     }
 }
 
@@ -678,8 +678,8 @@ mod tests {
         let _ = std::fs::remove_file(&at);
         std::fs::create_dir_all(&at).unwrap();
         assert!(!l.update(cx, |l, cx| l.keep_now(cx)));
-        assert_eq!(lost_words(&l.read_with(cx, |l, _| l.keep.lost.clone())).as_deref(), Some("a.md is not kept: its changes would be lost."));
-        assert_eq!(lost_words(&["a".into(), "b".into(), "c".into()]).as_deref(), Some("a and 2 more files are not kept: their changes would be lost."));
+        assert_eq!(lost_words(&l.read_with(cx, |l, _| l.keep.lost.clone())).as_deref(), Some("a.md could not be saved: its changes would be lost."));
+        assert_eq!(lost_words(&["a".into(), "b".into(), "c".into()]).as_deref(), Some("a and 2 more files could not be saved: their changes would be lost."));
         let _ = std::fs::remove_dir_all(at.parent().unwrap());
     }
 

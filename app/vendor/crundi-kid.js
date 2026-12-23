@@ -4,8 +4,9 @@
  * window.CrundiKid. Its styles are the kid- rules of src/design-system/kid.css.
  *
  *   CrundiKid.line(st, now) -> "12 min, +15 added · Letters · paused" (Android's kidLine, KidCard.kt)
- *   CrundiKid.frames({ post(path, body), openAsk() }) -> { put(st), note(host) -> undo }
- *     put(null) or put({ on: false }): the card goes. note(host): the same frame in Cru's screen, while it is there.
+ *   CrundiKid.frames({ post(path, body), openAsk(), host }) -> { put(st), note(host) -> undo }
+ *     host: where the card stands (the page's .shl-notices). put(null) or put({ on: false }): the card goes. note(host): the same
+ *     frame in Cru's screen or in Settings, while it is there.
  *   CrundiKid.lock({ post(path, body), onOpen(st) }) -> { put(st), isOn() }
  *
  * Nothing here ticks but the minute: one timer, set for the next one, and only what reads differently is written.
@@ -43,7 +44,7 @@
   function foldPut(on) { try { if (on) sessionStorage.setItem(FOLD, '1'); else sessionStorage.removeItem(FOLD); } catch (e) { /* private mode */ } }
 
   function frames(o) {
-    var st = null, card = null, note = null, timer = 0, folded = foldGet(), failed = '', going = false;
+    var st = null, card = null, notes = [], timer = 0, folded = foldGet(), failed = '', going = false;
 
     /** One at a time: a second press while the first is on its way does nothing (two of "Add 15 min" are 30). */
     async function act(b, path, body) {
@@ -116,7 +117,14 @@
       var to = card && card.el.querySelector(on ? '.kid-pill' : '.kid-top .ds-ib');
       if (to) to.focus({ preventScroll: true });
     }
-    function paint() { if (!st) return; if (card) card.put(); if (note) note.put(); }
+    /** Cru's or Settings' note, made when there is something to say. */
+    function raise(n) {
+      if (!st || n.el) return;
+      var f = build(true);
+      n.el = f.el; n.put = f.put;
+      n.put(); n.host.appendChild(n.el);
+    }
+    function paint() { if (!st) return; if (card) card.put(); notes.forEach(function (n) { if (n.put) n.put(); }); }
     function tick() {
       clearTimeout(timer);
       if (!st || !st.since) return;
@@ -129,22 +137,20 @@
           failed = '';
           clearTimeout(timer);
           if (card) { card.el.remove(); card = null; }
-          if (note) note.el.remove();
-          note = note ? { host: note.host, el: note.el, put: function () {} } : null;
+          notes.forEach(function (n) { if (n.el) n.el.remove(); n.el = n.put = null; });
           return;
         }
-        if (!card) { card = build(false); card.put(); document.body.appendChild(card.el); }
-        if (note && !note.el.isConnected) this.note(note.host);
+        if (!card) { card = build(false); card.put(); (o.host || document.body).appendChild(card.el); }
+        notes.forEach(raise);
         paint(); tick();
       },
-      /** The same frame in Cru's own screen, which covers the card on a phone. */
+      /** The same frame in Cru's own screen, which covers the card on a phone, and in Settings' kid mode page. */
       note: function (host) {
-        if (note && note.el.parentNode) note.el.remove();
-        var n = st ? build(true) : { el: h('span'), put: function () {} };
-        n.host = host;
-        note = n;
-        if (st) { n.put(); host.appendChild(n.el); }
-        return function () { if (note && note.host === host) { note.el.remove(); note = null; } };
+        notes = notes.filter(function (n) { if (n.host === host && n.el) n.el.remove(); return n.host !== host; });
+        var n = { host: host, el: null, put: null };
+        notes.push(n);
+        raise(n);
+        return function () { if (n.el) n.el.remove(); notes = notes.filter(function (x) { return x !== n; }); };
       },
     };
   }

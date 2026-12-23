@@ -17,35 +17,45 @@ export async function run(T, t) {
   const act = (...a) => T.act(...a);
   const port = new URL(T.SERVER).port;
 
-  // ── Add project ──
+  // ── Add project ── (the shared form: typed into, Tab to the next field, Enter adds)
   const cfg = (await http('GET', '/api/projects/config')).body || {};
+  const single = cfg.mode === 'single';
   await act('extras-add-open');
   let p = await until('the dialog opens', (x) => x.add !== null, 5000);
-  if (p) check('the mode is the server\'s', X(p).add.single === (cfg.mode === 'single'), { add: X(p).add, cfg });
+  if (p) check('the mode is the server\'s', X(p).add.single === single, { add: X(p).add, cfg });
   check('a covering dialog: the area is modal', p && X(p).modal === true);
+  let q = await T.until('the shared form "Add project", Add its action', (q) => q.dialog?.title === 'Add project' && q.dialog?.form && q.dialog?.ok === 'Add', 5000);
+  check('its fields, as the web\'s', q && q.dialog.fields.map((f) => f.name).join() === (single ? 'name' : 'alias,path,name'), q?.dialog?.fields);
   await T.snap('extras-add');
-  await act('extras-add-submit');
-  await T.until('nothing typed: the required fields', (q) => q.toast === (cfg.mode === 'single' ? 'Project name is required' : 'Alias and path are required'), 5000);
-  if (cfg.mode === 'single') {
-    await act('extras-add-set', 'name', 'Second Proj');
-    await act('extras-add-submit');
+  await T.key('Enter');
+  await t.sleep(500);
+  q = await T.until('nothing typed: Add waits for the required fields (it stays open)', (q) => X(q).add !== null && q.dialog?.title === 'Add project', 3000);
+  if (single) {
+    await T.key('a/b'); await T.key('Enter');
+    await T.until('a path for a name: "Its name only, not a path" under it', (q) => q.dialog?.fields?.[0]?.error === 'Its name only, not a path', 5000);
+    for (let i = 0; i < 3; i++) await T.key('Backspace');
+    await T.key('Second Proj'); await T.key('Enter');
     p = await until('created and opened', (x, q) => x.add === null && q.toast === 'Project created' && q.currentProject === 'second-proj', 15000);
   } else {
-    await act('extras-add-set', 'alias', 'Second Proj');
-    await act('extras-add-set', 'path', `/tmp/crundi-devtest-${port}/proj2`);
-    await act('extras-add-set', 'dname', 'Second');
-    await act('extras-add-submit');
-    p = await T.until('a missing path asks to create it', (q) => q.dialog?.message === 'Path does not exist. Create empty folder?', 5000);
+    await T.key('!!'); await T.key('Tab'); await T.key(`/tmp/crundi-devtest-${port}/proj2`); await T.key('Enter');
+    await T.until('an alias of no letter: "An alias needs a letter or a number" under it', (q) => q.dialog?.fields?.[0]?.error === 'An alias needs a letter or a number', 5000);
+    await T.key('Tab', ['shift']); await T.key('Backspace'); await T.key('Backspace'); await T.key('Second Proj');
+    await T.key('Tab'); await T.key('Tab'); await T.key('Second'); await T.key('Enter');
+    q = await T.until('a missing folder: "Make this folder?"', (q) => q.dialog?.title === 'Make this folder?' && q.dialog?.message === `/tmp/crundi-devtest-${port}/proj2 is not there yet.` && q.dialog?.ok === 'Make it', 8000);
+    await T.dialog(false);
+    q = await T.until('Cancel: the form again, its words kept', (q) => q.dialog?.title === 'Add project' && q.dialog?.fields?.[1]?.value === `/tmp/crundi-devtest-${port}/proj2`, 5000);
+    await T.key('Enter');
+    await T.until('asked again', (q) => q.dialog?.title === 'Make this folder?', 8000);
     await T.dialog(true);
-    p = await until('added and opened', (x, q) => x.add === null && q.currentProject === 'secondproj', 15000);
+    p = await until('made, added and opened', (x, q) => x.add === null && q.toast === 'Project added' && q.currentProject === 'secondproj', 15000);
   }
   const projects = (await http('GET', '/api/projects')).body?.projects || [];
   check('the server lists it', projects.some((x) => x.alias === 'second-proj' || x.alias === 'secondproj'), projects.map((x) => x.alias));
   await T.ui('select-project', 'demo');
   await T.until('back on demo', (q) => q.currentProject === 'demo');
   await act('extras-add-open');
-  await until('open again', (x) => x.add !== null, 5000);
-  check('the fields start empty', (await T.mine()).extras.add.alias === '' && (await T.mine()).extras.add.name === '');
+  q = await T.until('open again, the fields empty', (q) => q.dialog?.title === 'Add project' && q.dialog.fields.every((f) => f.value === ''), 5000);
+  check('the fields start empty', !!q);
   await T.key('Escape');
   await until('Esc closes it', (x) => x.add === null && !x.modal, 5000);
 

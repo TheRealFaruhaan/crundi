@@ -16,6 +16,28 @@ use std::{collections::VecDeque, sync::{mpsc, Mutex, OnceLock}, time::{Duration,
 
 static OUT: OnceLock<Mutex<mpsc::Sender<(Vec<u8>, Option<Fd>)>>> = OnceLock::new();
 
+/// What wakes the loop: a command from the app, or CEF asking for its work.
+enum In { Cmd(Cmd), Pump }
+
+/// The loop's wake, and when CEF wants its work done next (external message
+/// pump: `on_schedule_message_pump_work`, from any thread).
+static WAKE: OnceLock<Mutex<mpsc::Sender<In>>> = OnceLock::new();
+static PUMP_AT: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// The longest the loop sleeps with nothing asked (a safety net), and with a
+/// DevTools window open (its window's events come outside CEF's pump calls
+/// on some systems).
+const MAX_SLEEP: Duration = Duration::from_secs(1);
+const DEVTOOLS_SLEEP: Duration = Duration::from_millis(8);
+
+/// CEF wants `do_message_loop_work` in `delay_ms` (now when 0 or less); a
+/// newer call replaces an older one (cef_browser_process_handler_t).
+pub(crate) fn schedule_pump(delay_ms: i64) {
+    let at = Instant::now() + Duration::from_millis(delay_ms.max(0) as u64);
+    *PUMP_AT.lock().unwrap() = Some(at);
+    if let Some(w) = WAKE.get() { let _ = w.lock().unwrap().send(In::Pump); }
+}
+
 /// An event to the app.
 pub(crate) fn emit(ev: &Ev) { emit_fd(ev, None) }
 
@@ -36,7 +58,8 @@ pub fn run() -> ! {
     std::thread::spawn(move || {
         for (b, fd) in orx { if send(&b, fd).is_err() { std::process::exit(0); } }
     });
-    let (ctx, crx) = mpsc::channel::<Cmd>();
+    let (ctx, crx) = mpsc::channel::<In>();
+    let _ = WAKE.set(Mutex::new(ctx.clone()));
     std::thread::spawn(move || {
         let mut d = ipc::Decoder::default();
         let mut buf = vec![0u8; 64 * 1024];
@@ -47,7 +70,7 @@ pub fn run() -> ! {
                 Ok(n) => {
                     d.push(&buf[..n]);
                     while let Some(m) = d.next::<Cmd>() {
-                        match m { Ok(c) => if ctx.send(c).is_err() { break 'read; }, Err(e) => { eprintln!("[browser host] a bad message: {e}"); break 'read; } }
+                        match m { Ok(c) => if ctx.send(In::Cmd(c)).is_err() { break 'read; }, Err(e) => { eprintln!("[browser host] a bad message: {e}"); break 'read; } }
                     }
                 }
             }
@@ -57,7 +80,7 @@ pub fn run() -> ! {
         std::process::exit(0);
     });
     match crx.recv_timeout(Duration::from_secs(30)) {
-        Ok(Cmd::Hello { textures }) => views::set_textures(textures),
+        Ok(In::Cmd(Cmd::Hello { textures })) => views::set_textures(textures),
         _ => std::process::exit(0),
     }
     if let Err(why) = start_cef() {
@@ -68,18 +91,37 @@ pub fn run() -> ! {
     emit(&Ev::Ready { pid: std::process::id() });
     let mode = crate::gpu::mode();
     if crate::gpu::asked() != mode { eprintln!("[browser host] CRUNDI_BROWSER_GPU={}: not on this OS, the CPU path instead", crate::gpu::name(crate::gpu::asked())); }
-    let mut stats_at = Instant::now();
+    // Asleep until a command comes or CEF's work is due (it says when:
+    // external_message_pump), at most MAX_SLEEP; the counters every 2 s,
+    // sent only when they moved.
+    const STATS_EVERY: Duration = Duration::from_secs(2);
+    let mut stats_at = Instant::now() + STATS_EVERY;
+    let mut last_work = Instant::now();
     loop {
-        if stats_at.elapsed() >= Duration::from_secs(2) { stats_at = Instant::now(); views::send_stats(); }
-        match crx.recv_timeout(Duration::from_millis(4)) {
-            Ok(c) => {
-                if !views::handle(c) { quit(); }
-                while let Ok(c) = crx.try_recv() { if !views::handle(c) { quit(); } }
+        let now = Instant::now();
+        let cap = last_work + if views::devtools_open() { DEVTOOLS_SLEEP } else { MAX_SLEEP };
+        let due = PUMP_AT.lock().unwrap().map_or(cap, |t| t.min(cap));
+        let wait = due.min(stats_at).saturating_duration_since(now);
+        let mut commands = false;
+        let take = |m: In, commands: &mut bool| if let In::Cmd(c) = m { *commands = true; if !views::handle(c) { quit(); } };
+        match crx.recv_timeout(wait) {
+            Ok(m) => {
+                take(m, &mut commands);
+                while let Ok(m) = crx.try_recv() { take(m, &mut commands); }
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => std::process::exit(0),
         }
-        cef::do_message_loop_work();
+        let now = Instant::now();
+        if now >= stats_at { stats_at = now + STATS_EVERY; views::send_stats(); }
+        // CEF's work: when it asked for now, after the app's commands (they
+        // post CEF tasks), and at the safety net. What CEF asks for while it
+        // works comes in as a new due time.
+        let asked = { let mut p = PUMP_AT.lock().unwrap(); if p.is_some_and(|t| t <= now) { p.take().is_some() } else { false } };
+        if asked || commands || now >= cap {
+            last_work = now;
+            cef::do_message_loop_work();
+        }
     }
 }
 
@@ -109,7 +151,9 @@ fn start_cef() -> Result<(), String> {
         no_sandbox: 1,
         windowless_rendering_enabled: 1,
         multi_threaded_message_loop: 0,
-        external_message_pump: 0,
+        // CEF says when it has work (cef_app's on_schedule_message_pump_work):
+        // the loop sleeps until then (or a command), not on a 4 ms tick.
+        external_message_pump: 1,
         root_cache_path: cef::CefString::from(cache.to_string_lossy().as_ref()),
         log_severity: cef::LogSeverity::WARNING,
         ..Default::default()

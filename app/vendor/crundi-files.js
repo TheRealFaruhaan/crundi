@@ -832,7 +832,7 @@
       w.t = make('span', 'ds-ph__title', h);
       w.k = make('span', 'ds-ph__kind fw__k', h);
       make('span', 'ds-ph__sp', h);
-      w.tools = make('span', 'ds-ph__tools', h);
+      w.tools = make('span', 'ds-ph__tools fw__t', h);
       var ends = make('span', 'ds-ph__tools', h);
       w.max = ib('maximize', 'Fill the window', ends, function () { fill(w); });
       ib('x', 'Close', ends, function () { closeWin(w); });

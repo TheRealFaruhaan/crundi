@@ -505,6 +505,12 @@ export async function run(T, t) {
   await T.act('notes-type', '', '0', 'typed with the server away');
   await T.ui('select-project', 'notes-other');
   await T.until('H1, offline: the other project shows', (p) => p.project === 'notes-other' && !blocks(p).some((b) => b.src.startsWith('typed with')));
+  // An empty project's list with the server stopped: why, with Retry; the
+  // page's side is not "Loading…" for ever, and no raw network text shows.
+  await T.until('offline: the list says it could not load', (p) => N(p).tab.listErr === 'Could not load the notes: the server cannot be reached'
+    && N(p).tab.listMsg === '' && tabPage(p)?.mode === 'empty' && tabPage(p).msg === '', 25000);
+  t.check('offline: no raw network text on the screen', !/os error|Connection refused|io:/i.test(JSON.stringify(N(await T.props()))));
+  await snap('notes-not-loaded');
   await T.act('notes-before-quit');
   await T.until('B12, offline: asked once, after 2 s at most', (p) => p.dialog?.title === 'Quit without saving?'
     && p.dialog.message === 'Safe (your copy) is not on the server yet.' && JSON.stringify(p.dialog.buttons) === '["Quit","Stay"]' && p.dialog.cancel === 'Stay', 8000);
@@ -517,6 +523,9 @@ export async function run(T, t) {
   let got = '';
   for (let i = 0; i < 120 && got !== 'typed with the server away'; i++) { got = (await page(copy.id))?.blocks?.[0]?.text; if (got !== 'typed with the server away') await t.sleep(500); }
   t.check('H1, offline: once the server is back the words reach the project they were typed in', got === 'typed with the server away', got);
+  await T.act('notes-retry', '');
+  await T.until('Retry, with the server back: the empty project says how to start', (p) => N(p).tab.listErr === '' && N(p).tab.listMsg === 'No pages yet. Start one with New page.'
+    && tabPage(p).msg === 'No pages yet. Start one with New page.');
   await T.ui('select-project', 'demo');
   await T.ui('tab', 'notes');
   await T.until('back, the page shows them', (p) => tabPage(p).title === 'Safe (your copy)' && blocks(p)[0]?.src === 'typed with the server away');

@@ -79,6 +79,18 @@ the lines marked `crundi patch (a)` to `crundi patch (e)` (and the
   (`Window::claim_x`, `claimed_x`, the field reset per scroll event in
   `dispatch_mouse_event`), so a workbench pane passes an unclaimed sideways
   scroll to the strip
+- (h) the page texture (docs/build/redesign-8-gpu.md section 2): the new
+  file `src/page_texture.rs` (`PageTexture`, `PageTile`, `PageFormat`,
+  `GpuIdentity`, `page_picture`, `page_picture_rounded`), its `mod` and
+  `pub use` in `src/gpui.rs`; in `src/platform.rs` the `PlatformAtlas`
+  methods `new_page_texture`, `write_page_texture`, `drop_page_texture`,
+  `page_texture_live`, `read_page_texture` and `page_gpu`, each with a
+  default answer ("not supported"), so the headless and test atlases are
+  unchanged; in `src/window.rs` one block, `Window::new_page_texture`,
+  `write_page_texture`, `read_page_texture`, `page_gpu` and `paint_page`.
+  The three renderers implement the atlas methods, each in its own vendored
+  crate (`vendor/gpui-wgpu`, `vendor/gpui-windows`, `vendor/gpui-apple`;
+  their PATCH.md say where)
 - (i, N2) in `src/window/a11y.rs` `A11ySave`, `A11yNodeBuilder::seen_log`,
   `savepoint`, `rollback` and `A11y::crundi_on`; in `src/window.rs` the two
   lines of `transact` that call them and `crundi_a11y_on`: a prepaint tried again takes its a11y nodes
@@ -402,6 +414,32 @@ own momentum for a precision touchpad, so nothing is added there (`cfg`
 Linux only). The test driver's wheel never glides unless asked (`precise`),
 so the suites' exact offsets stay; test/workbench.mjs "Kinetic scrolling"
 checks the glide, its stop, the edge, a press catching it and the wheel.
+
+## (h) A page's picture is a texture of its own, written in place
+
+The web pages of the PC client (Chromium off screen, in the browser host)
+were drawn as a new `RenderImage` per frame: the app copied the frame out of
+shared memory, GPUI uploaded it into a new atlas tile, and the old one was
+freed. A page texture is one texture per page and window, the size of the
+frame, made by the window's renderer and kept in its atlas as an ordinary
+colour (polychrome) texture holding one tile. `write_page_texture` writes a
+rectangle into it in place, straight from the frame's bytes (wgpu
+`Queue::write_texture`; Direct3D 11 `UpdateSubresource`; Metal a shared
+buffer and a blit at the start of the next frame's command buffer, never
+`replaceRegion`, which would change a texture the GPU may still read).
+`paint_page` draws it as a `PolychromeSprite`, so clipping, round corners,
+opacity, layers and cached views work as for any image, and a cached view
+that is replayed shows the newest picture.
+
+A texture belongs to one window's renderer (`PageTexture::window`); a page
+drawn in another window gets a new one there. Each texture has a
+generation, so a handle to a texture that was dropped or lost with the
+device (`page_texture_live`) is never mistaken for a new texture in the
+same slot; a sprite whose texture is gone is skipped, as upstream skips a
+removed image's. Dropping the last `PageTexture` clone frees it.
+`read_page_texture` (screenshots and tests only) waits for the GPU.
+`page_gpu` says `None` everywhere for now: the GPU path (slots shared with
+the browser host) comes in steps 4 to 6 of the build spec.
 
 ## (i) A prepaint tried again takes its a11y nodes back
 

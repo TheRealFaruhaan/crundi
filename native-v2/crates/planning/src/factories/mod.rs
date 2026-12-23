@@ -300,6 +300,7 @@ pub fn tab(_: &Stores, window: &mut Window, cx: &mut App) -> AnyView {
 
 /// At start: the tab's badge, the panel's pane kind.
 pub fn init(cx: &mut App) {
+    crundi_shell::session::add_keeper(cx, keeper());
     let badge = store::handles(cx).shown.badge;
     let b2 = badge.clone();
     crundi_shell::register_tab_badge(cx, "factories", &badge, move |_, cx| { let b = b2.read(cx).get().to_string(); (!b.is_empty()).then(|| w::tab_count(b).into_any_element()) });
@@ -334,14 +335,32 @@ pub fn on_signed_in(_: &Stores, cx: &mut App) {
     edit::on_signed_in(cx);
 }
 
-/// Something in the factory editor is not with the server yet: unfinished
-/// work. Whoever quits or signs out asks this first, then `save_unsaved`.
+/// Something this person changed in the factory editor is not with the server
+/// yet: unfinished work. Their sign-out asks this first, then `save_unsaved`.
 pub fn unsaved(cx: &mut App) -> bool { edit::unsaved(cx) }
 
+/// The same for quitting: everybody's (a sign-in that ended keeps what it
+/// could not save), each with whose it is.
+pub fn unsaved_all(cx: &mut App) -> Vec<Unsaved> { edit::unsaved_all(cx) }
+pub use edit::Unsaved;
+
 /// Save it; `then(true)` once all of it is with the server, `then(false)`
-/// when it could not be (the caller asks before going on). To be called
+/// when it could not be, or a sign-out came first (the caller asks before going on). To be called
 /// before the sign-in is let go. It asks nothing and has no limit of time.
 pub fn save_unsaved(cx: &mut App, then: impl FnOnce(bool, &mut App) + 'static) { edit::save(cx, then) }
+
+/// The editor's keeper for leaving (crundi_shell::session, B12): quitting
+/// and signing out save an edit first, and ask when it could not be.
+fn keeper() -> crundi_shell::session::Keeper {
+    crundi_shell::session::Keeper {
+        send: std::rc::Rc::new(|cx, done| {
+            if !unsaved(cx) { return false; }
+            save_unsaved(cx, move |_, cx| done(cx));
+            true
+        }),
+        left: std::rc::Rc::new(|cx| edit::left_words(crundi_shell::session::quitting(cx), cx)),
+    }
+}
 
 pub fn on_signed_out(_: &Stores, cx: &mut App) {
     with(cx, |s| { let view = s.tab.view.clone(); let t = s.cur_tab.clone(); let gn = (s.tab.gn + 1, s.panel.gn + 1); *s = fresh(); (s.tab.gn, s.panel.gn) = gn; s.tab.view = if view.is_empty() { "library".into() } else { view }; s.cur_tab = t; });

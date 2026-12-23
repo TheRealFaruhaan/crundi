@@ -69,7 +69,9 @@ enum Grab {
     Pan { from: Point<Pixels>, pan: (f32, f32), press: Option<Hit>, moved: bool },
     Step { id: String, from: Point<Pixels>, rect: Rect, at: P, by: P, moved: bool },
     Line { from: Point<Pixels>, node: String, handle: String, start: P, moved: bool },
-    Press(Hit),
+    Press { hit: Hit, from: Point<Pixels> },
+    /// The map: the view goes as far as the pointer does on it.
+    Map { from: Point<Pixels>, pan: (f32, f32), moved: bool },
 }
 
 /// Someone at work, or a clock: what `marks.rs` draws on a card.
@@ -91,8 +93,9 @@ pub struct CanvasView {
     says: HashMap<String, Rc<Say>>,
     says_of: Option<(Arc<Value>, Arc<Value>)>,
     ruler: Ruler,
-    /// The factory whose folds are kept on this PC ("": only here).
+    /// The factory whose folds are kept on this PC ("": only here), and its watcher.
     folds: String,
+    folds_sub: Option<Subscription>,
     closed: HashSet<String>,
     made: Option<(Arc<Value>, SceneIn)>,
     seq: u64,
@@ -110,6 +113,8 @@ pub struct CanvasView {
     auto: bool,
     /// The canvas has been fitted once.
     placed: bool,
+    /// Tidied, its scene still on its way: it is fitted when it comes.
+    refit: bool,
     glide: Option<Task<()>>,
     fast: bool,
     last: Option<(f32, f32, f32)>,
@@ -129,8 +134,8 @@ impl CanvasView {
             source, mode,
             content: cx.new(|_| Content::new(stage.clone())), over: cx.new(|_| Over::new(stage.clone())), hand: cx.new(|_| InHand::new(stage.clone())), ground: cx.new(|_| Ground),
             bar: cx.new(|_| Bar::new(mode, me)), picture: cx.new(|_| Picture::new(stage.clone())), on_show: cx.new(|_| OnShow::new(stage.clone())), stage,
-            focus: cx.focus_handle().tab_stop(true), says: HashMap::new(), says_of: None, ruler: Ruler::default(), folds: String::new(), closed: HashSet::new(), made: None, seq: 0, build: None,
-            busy: vec![], marks: HashMap::new(), follow: mode == Mode::Panel, active: vec![], followed: None, grab: None, auto: true, placed: false, glide: None, fast: false, last: None, last_at: None, settle: None, _subs: subs,
+            focus: cx.focus_handle().tab_stop(true), says: HashMap::new(), says_of: None, ruler: Ruler::default(), folds: String::new(), folds_sub: None, closed: HashSet::new(), made: None, seq: 0, build: None,
+            busy: vec![], marks: HashMap::new(), follow: mode == Mode::Panel, active: vec![], followed: None, grab: None, auto: true, placed: false, refit: false, glide: None, fast: false, last: None, last_at: None, settle: None, _subs: subs,
         };
         v.sync(cx);
         v
@@ -140,10 +145,10 @@ impl CanvasView {
     pub fn keep_folds(&mut self, factory: &str, cx: &mut Context<Self>) {
         if self.folds == factory { return; }
         self.folds = factory.to_string();
-        if !factory.is_empty() {
+        self.folds_sub = (!factory.is_empty()).then(|| {
             let folds = super::super::store::handles(cx).folds;
-            self._subs.push(cx.observe(&folds, |v, _, cx| v.read_folds(cx)));
-        }
+            cx.observe(&folds, |v, _, cx| v.read_folds(cx))
+        });
         self.read_folds(cx);
     }
     fn read_folds(&mut self, cx: &mut Context<Self>) {
@@ -210,26 +215,50 @@ impl CanvasView {
         self.seq += 1;
         self.busy.clear();
         self.marks.clear();
-        (self.placed, self.auto) = (false, true);
-        self.stage.update(cx, |s, _| { s.scene = None; s.live = Rc::default(); s.hand = Hand::None; s.lifted = None; });
+        (self.placed, self.auto, self.refit) = (false, true, false);
+        self.stage.update(cx, |s, _| { s.scene = None; s.live = Rc::default(); s.hand = Hand::None; s.lifted = None; s.tip = None; });
         self.tell_drawn(cx);
         cx.notify();
     }
 
     fn take_scene(&mut self, scene: Scene, live: Live, cx: &mut Context<Self>) {
         let scene = Rc::new(scene);
-        let dragging = self.grab.is_some();
+        let (was, sel, ring) = { let s = self.stage.read(cx); (s.scene.clone(), s.sel.clone(), s.ring.clone()) };
+        // A step that was seen and went into a closed department: the department stands for it.
+        let stands = |i: &String| if was.as_ref().is_some_and(|w| w.card(i).is_some()) && scene.card(i).is_none() { scene.hidden_by.get(i).unwrap_or(i).clone() } else { i.clone() };
+        // (What went with an undo or a delete is not chosen any more.)
+        let sel = sel.and_then(|p| match p { Pick::Node(i) => scene.rect(&i).map(|_| Pick::Node(stands(&i))), Pick::Edge(i) => scene.line(&i).map(|_| Pick::Edge(i)) });
+        let ring = ring.filter(|i| scene.rect(i).is_some()).map(|i| stands(&i));
+        // What is in hand goes on from where it stands now. A step dropped before this scene came is not in hand.
+        let mut held = None;
+        let gone = match &mut self.grab {
+            Some(Grab::Step { id, rect, at, by, moved, .. }) => match scene.rect(id) {
+                Some(r) => {
+                    *rect = r;
+                    if let Some((x, y)) = tree::node(&scene.factory, id).map(tree::position) { *at = crundi_core::flow::route::p(x, y); }
+                    if *moved { held = Some((id.clone(), r, *by)); }
+                    false
+                }
+                None => true,
+            },
+            _ => false,
+        };
+        if gone { self.grab = None; }
+        let line = match &self.grab { Some(Grab::Line { node, handle, moved: true, .. }) => Some((node.clone(), handle.clone())), _ => None };
         self.stage.update(cx, |s, _| {
-            // What went with an undo or a delete is not chosen any more.
-            if s.sel.as_ref().is_some_and(|p| !match p { Pick::Node(i) => scene.rect(i).is_some(), Pick::Edge(i) => scene.line(i).is_some() }) { s.sel = None; }
-            if s.ring.as_ref().is_some_and(|i| scene.rect(i).is_none()) { s.ring = None; }
-            s.hot = None;
-            if !dragging { s.hand = Hand::None; s.lifted = None; }
+            s.ring = ring;
+            (s.hot, s.tip) = (None, None);
+            s.lifted = held.as_ref().map(|h| h.0.clone());
+            if line.is_none() { s.hand = Hand::None; }
             s.scene = Some(scene);
         });
+        self.select(sel, cx);
+        if let Some((id, r, by)) = held { self.carry(&id, &r, by, cx); }
+        if let Some((node, handle)) = line { self.begin_connect(&node, &handle, cx); }
         self.set_live(live, cx);
         self.tell_drawn(cx);
-        if self.auto || !self.placed { self.fit(false, cx); }
+        // The editor's view stays where it is while the factory changes under it; a run's shows all of it.
+        if !self.placed || (self.auto && !self.mode.edits()) { self.fit(false, cx); } else if std::mem::take(&mut self.refit) { self.fit(true, cx); }
         self.follow_on(cx);
         cx.notify();
     }
@@ -237,7 +266,10 @@ impl CanvasView {
     /// The run's news on a scene that stays: only the views whose words changed are told.
     fn take_live(&mut self, live: Live, cx: &mut Context<Self>) {
         let was = self.stage.read(cx).live.clone();
+        let had_out = self.bar.read(cx).has_out();
         self.set_live(live, cx);
+        // Out now came or went: the room it leaves is another.
+        if self.auto && self.placed && had_out != self.bar.read(cx).has_out() { self.fit(true, cx); }
         let now = self.stage.read(cx).live.clone();
         if !was.draws_as(&now) {
             self.content.update(cx, |_, cx| cx.notify());
@@ -386,8 +418,16 @@ impl CanvasView {
         self.glide_to(zoom, pan, 150, cx);
     }
 
+    pub(super) fn map_down(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
+        if self.grab.is_none() { self.grab = Some(Grab::Map { from: at, pan: self.stage.read(cx).pan, moved: false }); }
+    }
+    /// The wheel over the map: nearer or farther, the middle staying.
+    pub(super) fn map_wheel(&mut self, e: &ScrollEvent, window: &Window, cx: &mut Context<Self>) {
+        let (dy, notch, (w_, h)) = (f32::from(e.delta.pixel_delta(window.line_height()).y), 3.0 * f32::from(window.line_height()), self.stage.read(cx).size);
+        self.zoom_at((z::MAP_WHEEL * dy / notch).exp2(), w_ / 2.0, h / 2.0, cx);
+    }
     /// The map was pressed: that place in the middle.
-    pub(super) fn map_to(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
+    fn map_to(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
         let s = self.stage.read(cx);
         let Some(scene) = &s.scene else { return };
         let left = f32::from(s.at.x) + s.size.0 - f32::from(z::MAP_IN) - z::MAP_W;
@@ -397,11 +437,13 @@ impl CanvasView {
         self.look(zoom, pan, cx);
     }
 
-    /// There in `ms`: the middle moves straight, the zoom by equal shares.
+    /// There in `ms`: the middle moves straight, the zoom by equal shares. At once where the PC asks for no motion.
     fn glide_to(&mut self, zoom: f32, pan: (f32, f32), ms: u64, cx: &mut Context<Self>) {
         let s = self.stage.read(cx);
         let (z0, p0, (w_, h)) = (s.zoom, s.pan, s.size);
+        self.glide = None;
         if z0 == zoom && p0 == pan { return; }
+        if cx.reduce_motion() { self.look(zoom, pan, cx); return; }
         let mid = |z: f32, p: (f32, f32)| ((w_ / 2.0 - p.0) / z, (h / 2.0 - p.1) / z);
         let (a, b) = (mid(z0, p0), mid(zoom, pan));
         let n = (ms / 16).max(1) as i32;
@@ -462,8 +504,24 @@ impl CanvasView {
     pub(super) fn hit(&self, at: Point<Pixels>, cx: &App) -> Hit {
         let s = self.stage.read(cx);
         let Some(scene) = &s.scene else { return Hit::Ground };
-        let notes: Vec<&str> = [match &s.hot { Some(Hit::Node(i) | Hit::Port { node: i, .. }) => Some(i.as_str()), _ => None }, match &s.sel { Some(Pick::Node(i)) => Some(i.as_str()), _ => None }].into_iter().flatten().collect();
-        scene.hit(s.world(f32::from(at.x - s.at.x), f32::from(at.y - s.at.y)), s.zoom, self.mode.edits(), &notes)
+        scene.hit(s.world(f32::from(at.x - s.at.x), f32::from(at.y - s.at.y)), s.zoom, self.mode.edits(), &s.noted())
+    }
+    /// The pointer is here with nothing in hand: what it is on, and that thing's words.
+    fn point_at(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
+        let h = self.hit(at, cx);
+        let tip = {
+            let s = self.stage.read(cx);
+            let q = s.world(f32::from(at.x - s.at.x), f32::from(at.y - s.at.y));
+            let noted = if self.mode.edits() { s.noted() } else { vec![] };
+            s.scene.as_ref().and_then(|c| c.tip(q, s.zoom, &h, &s.live, self.mode.edits(), &noted))
+        };
+        self.set_tip(tip, cx);
+        self.set_hot(Some(h), cx);
+    }
+    fn set_tip(&mut self, t: Option<(Rect, String)>, cx: &mut Context<Self>) {
+        if self.stage.read(cx).tip == t { return; }
+        self.stage.update(cx, |s, _| s.tip = t);
+        self.over.update(cx, |_, cx| cx.notify());
     }
 
     // ─── Changes ───
@@ -475,9 +533,11 @@ impl CanvasView {
     }
 
     /// Do an edit and choose what it made. False: it was not done (and said why).
-    pub fn edit(&mut self, e: Edit, cx: &mut Context<Self>) -> bool {
+    pub fn edit(&mut self, e: Edit, cx: &mut Context<Self>) -> bool { self.edit_in(e, None, cx) }
+    /// `run`: as `Source::edit` has it.
+    fn edit_in(&mut self, e: Edit, run: Option<&str>, cx: &mut Context<Self>) -> bool {
         if !self.mode.edits() { return false; }
-        match self.source.update(cx, |s, cx| s.edit(e, cx)) {
+        match self.source.update(cx, |s, cx| s.edit(e, run, cx)) {
             Err(why) => { self.said(why, w::Toast::Error, cx); false }
             Ok(done) => {
                 // (Its scene is made before the new step is chosen: a choice of what is not there is dropped.)
@@ -494,14 +554,24 @@ impl CanvasView {
         self.auto = false;
         self.edit(Edit::Add { kind: kind.into(), x: q.x, y: q.y }, cx)
     }
+    /// The step is inside a closed department.
+    fn unseen(&self, id: &str, cx: &App) -> bool {
+        !self.closed.is_empty() && self.source.read(cx).factory.as_ref().is_some_and(|f| tree::departments(f).iter().any(|d| d.id != id && self.closed.contains(&d.id) && d.holds(id)))
+    }
     pub fn delete(&mut self, p: Pick, cx: &mut Context<Self>) -> bool {
+        // (Nothing goes that the person does not see.)
+        if matches!(&p, Pick::Node(i) if self.unseen(i, cx)) { return false; }
         let why = self.source.read(cx).factory.as_ref().and_then(|f| edit::cannot_delete(f, &p));
         if let Some(why) = why { self.said(why, w::Toast::Info, cx); return false; }
         let ok = self.edit(match &p { Pick::Node(i) => Edit::DeleteNode(i.clone()), Pick::Edge(i) => Edit::DeleteEdge(i.clone()) }, cx);
         if ok { self.select(None, cx); }
         ok
     }
-    pub fn tidy(&mut self, cx: &mut Context<Self>) { if self.edit(Edit::Tidy, cx) { self.fit(true, cx); } }
+    pub fn tidy(&mut self, cx: &mut Context<Self>) {
+        if !self.mode.edits() { return; }
+        self.edit(Edit::Tidy, cx);
+        if self.build.is_some() { self.refit = true; } else { self.fit(true, cx); }
+    }
     pub fn undo(&mut self, cx: &mut Context<Self>) { if self.mode.edits() { self.source.update(cx, |s, cx| s.undo(cx)); } }
     pub fn redo(&mut self, cx: &mut Context<Self>) { if self.mode.edits() { self.source.update(cx, |s, cx| s.redo(cx)); } }
 
@@ -524,10 +594,10 @@ impl CanvasView {
 
     // ─── The pointer ───
 
-    fn down(&mut self, e: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn down(&mut self, e: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus, cx);
         self.set_ring(None, cx);
-        self.glide = None;
+        // (A glide goes on: a press alone does not stop it, a drag does.)
         let pan = self.stage.read(cx).pan;
         if e.button == MouseButton::Middle { self.grab = Some(Grab::Pan { from: e.position, pan, press: None, moved: false }); return; }
         let h = self.hit(e.position, cx);
@@ -546,31 +616,41 @@ impl CanvasView {
                 let at = s.scene.as_ref().and_then(|c| tree::node(&c.factory, &id).map(tree::position)).unwrap_or((rect.x, rect.y));
                 Grab::Step { id, from: e.position, rect, at: crundi_core::flow::route::p(at.0, at.1), by: crundi_core::flow::route::p(0.0, 0.0), moved: false }
             }
-            h @ (Hit::Toggle(_) | Hit::Line(_)) => Grab::Press(h),
+            hit @ (Hit::Toggle(_) | Hit::Line(_)) => Grab::Press { hit, from: e.position },
             h => Grab::Pan { from: e.position, pan, press: Some(h), moved: false },
         });
     }
 
-    fn moved(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
+    pub(super) fn moved(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
         let Some(mut g) = self.grab.take() else { return };
-        let far = |from: Point<Pixels>| { let d = at - from; f32::from(d.x).abs().max(f32::from(d.y).abs()) >= DRAG_AT };
+        let far = |from: Point<Pixels>| far(at, from);
         match &mut g {
-            Grab::Press(_) => {}
-            Grab::Pan { from, pan, moved, .. } => if *moved || far(*from) {
-                if !std::mem::replace(moved, true) { self.panning(true, cx); }
+            Grab::Press { .. } => {}
+            Grab::Map { from, pan, moved } => if *moved || far(*from) {
                 self.by_hand(cx);
-                let zoom = self.stage.read(cx).zoom;
+                let s = self.stage.read(cx);
+                if !std::mem::replace(moved, true) { *pan = s.pan; }
+                let by = s.zoom * s.scene.as_ref().map_or(0.0, |c| map::per_px(&c.bounds));
+                let (zoom, to) = (s.zoom, (pan.0 - f32::from(at.x - from.x) * by, pan.1 - f32::from(at.y - from.y) * by));
+                self.look(zoom, to, cx);
+            },
+            Grab::Pan { from, pan, moved, .. } => if *moved || far(*from) {
+                self.by_hand(cx);
+                let (zoom, now) = { let s = self.stage.read(cx); (s.zoom, s.pan) };
+                // (A glide may have gone on since the press.)
+                if !std::mem::replace(moved, true) { *pan = now; self.panning(true, cx); }
                 let to = (pan.0 + f32::from(at.x - from.x), pan.1 + f32::from(at.y - from.y));
                 self.look(zoom, to, cx);
             },
             Grab::Step { id, from, rect, at: stood, by, moved } => if *moved || far(*from) {
                 let first = !std::mem::replace(moved, true);
+                if first && self.glide.take().is_some() { *from = at; }
                 let zoom = self.stage.read(cx).zoom;
                 let to = |v: f64, d: Pixels| edit::snap(v + (f32::from(d) / zoom) as f64) - v;
                 let now = crundi_core::flow::route::p(to(stood.x, at.x - from.x), to(stood.y, at.y - from.y));
                 if first || now != *by { *by = now; self.carry(id, rect, now, cx); }
                 if first {
-                    self.stage.update(cx, |s, _| { s.lifted = Some(id.clone()); s.hot = None; });
+                    self.stage.update(cx, |s, _| { s.lifted = Some(id.clone()); (s.hot, s.tip) = (None, None); });
                     self.content.update(cx, |_, cx| cx.notify());
                     self.over.update(cx, |_, cx| cx.notify());
                     cx.notify();
@@ -578,7 +658,7 @@ impl CanvasView {
             },
             Grab::Line { from, node, handle, start, moved } => if *moved || far(*from) {
                 let first = !std::mem::replace(moved, true);
-                if first { self.begin_connect(node, handle, cx); }
+                if first { self.glide = None; self.begin_connect(node, handle, cx); }
                 let (node, handle, start) = (node.clone(), handle.clone(), *start);
                 self.stage.update(cx, |s, _| {
                     let q = s.world(f32::from(at.x - s.at.x), f32::from(at.y - s.at.y));
@@ -600,7 +680,7 @@ impl CanvasView {
     fn begin_connect(&mut self, node: &str, handle: &str, cx: &mut Context<Self>) {
         let s = self.source.read(cx);
         let allowed = s.factory.as_ref().map(|f| edit::targets(f, node, handle, s.onward)).unwrap_or_default();
-        self.stage.update(cx, |s, _| { s.connect = Some(Connect { from: node.into(), handle: handle.into(), allowed, over: None }); s.hot = None; });
+        self.stage.update(cx, |s, _| { s.connect = Some(Connect { from: node.into(), handle: handle.into(), allowed, over: None }); (s.hot, s.tip) = (None, None); });
         self.content.update(cx, |_, cx| cx.notify());
         self.over.update(cx, |_, cx| cx.notify());
     }
@@ -626,12 +706,13 @@ impl CanvasView {
         self.hand.update(cx, |_, cx| cx.notify());
     }
 
-    fn up(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
+    pub(super) fn up(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
         let Some(g) = self.grab.take() else { return };
         self.panning(false, cx);
         match g {
-            Grab::Press(h) => if self.hit(at, cx) == h {
-                match h { Hit::Toggle(id) => { let close = !self.is_closed(&id); self.fold(&[id], close, cx); } h => self.select(h.pick(), cx) }
+            Grab::Map { moved, .. } => if !moved { self.map_to(at, cx); },
+            Grab::Press { hit, from } => if !far(at, from) || self.hit(at, cx) == hit {
+                match hit { Hit::Toggle(id) => { let close = !self.is_closed(&id); self.fold(&[id], close, cx); } h => self.select(h.pick(), cx) }
             },
             Grab::Pan { press, moved, .. } => if !moved && let Some(h) = press { self.select(h.pick(), cx); },
             Grab::Step { id, at: stood, by, moved, .. } => {
@@ -710,7 +791,7 @@ impl CanvasView {
                     Some(Pick::Node(id)) if edits => {
                         let Some((x, y)) = self.source.read(cx).factory.as_ref().and_then(|f| tree::node(f, id).map(tree::position)) else { return false };
                         self.auto = false;
-                        self.edit(Edit::Move { id: id.clone(), x: x + dx * SNAP, y: y + dy * SNAP }, cx);
+                        self.edit_in(Edit::Move { id: id.clone(), x: x + dx * SNAP, y: y + dy * SNAP }, Some(&format!("move:{id}")), cx);
                     }
                     _ => self.pan_by((-dx * SNAP * 4.0) as f32, (-dy * SNAP * 4.0) as f32, cx),
                 }
@@ -739,7 +820,7 @@ impl CanvasView {
         serde_json::json!({
             "zoom": s.zoom, "x": s.pan.0, "y": s.pan.1, "w": s.size.0, "h": s.size.1, "left": f32::from(s.at.x), "top": f32::from(s.at.y),
             "selected": s.sel.as_ref().map(|p| p.id().to_string()), "ring": s.ring, "follow": self.follow, "active": self.active, "marks": self.marks.len(),
-            "cards": s.scene.as_ref().map_or(0, |c| c.cards.len()), "closed": self.closed.iter().cloned().collect::<Vec<_>>(), "lifted": s.lifted, "connecting": s.connect.is_some(),
+            "cards": s.scene.as_ref().map_or(0, |c| c.cards.len()), "closed": self.closed.iter().cloned().collect::<Vec<_>>(), "lifted": s.lifted, "hand": !matches!(s.hand, Hand::None), "tip": s.tip.as_ref().map(|t| t.1.clone()), "connecting": s.connect.is_some(),
         })
     }
     /// Where a step is in the window: its middle, or one of its ports ("finish", "out", "note"…).
@@ -748,7 +829,7 @@ impl CanvasView {
         let scene = s.scene.as_ref()?;
         let q = match (port, scene.card(id)) {
             ("", _) => { let r = scene.rect(id)?; crundi_core::flow::route::p(r.cx(), r.cy()) }
-            ("note", Some(c)) => scene::note_port(&c.at.rect, false),
+            ("note" | "notein", _) => scene::note_port(&scene.rect(id)?, port == "notein"),
             (h, Some(c)) => c.at.ports.iter().find(|t| t.handle == h).map(|t| scene::port_at(h, t.at))?,
             (_, None) => { let r = scene.rect(id)?; crundi_core::flow::route::p(r.r(), r.cy()) }
         };
@@ -756,6 +837,9 @@ impl CanvasView {
         Some(s.at + point(px(x), px(y)))
     }
 }
+
+/// The pointer went far enough from where it was pressed to be dragging.
+fn far(at: Point<Pixels>, from: Point<Pixels>) -> bool { let d = at - from; f32::from(d.x).abs().max(f32::from(d.y).abs()) >= DRAG_AT }
 
 /// React Flow's share of the view kept clear on each side.
 fn shares(w_: f32, h: f32, share: f32) -> [f32; 4] {
@@ -821,8 +905,8 @@ impl Render for CanvasView {
                 v.menu(h, e.position, false, window, cx);
                 cx.stop_propagation();
             }))
-            .on_mouse_move(cx.listener(|v, e: &MouseMoveEvent, _, cx| if v.grab.is_none() { let h = v.hit(e.position, cx); v.set_hot(Some(h), cx); }))
-            .on_hover(cx.listener(|v, on: &bool, _, cx| if !*on && v.grab.is_none() { v.set_hot(None, cx); }))
+            .on_mouse_move(cx.listener(|v, e: &MouseMoveEvent, _, cx| if v.grab.is_none() { v.point_at(e.position, cx); }))
+            .on_hover(cx.listener(|v, on: &bool, _, cx| if !*on && v.grab.is_none() { v.set_tip(None, cx); v.set_hot(None, cx); }))
             .on_scroll(cx.listener(|v, e, window, cx| { v.wheel(e, window, cx); cx.stop_propagation(); }))
             .on_pinch(cx.listener(|v, e: &PinchEvent, _, cx| { let at = v.stage.read(cx).at; v.zoom_at(1.0 + e.delta, f32::from(e.position.x - at.x), f32::from(e.position.y - at.y), cx); cx.stop_propagation(); }));
         // Its size; and while something is held, its moves and its release wherever they are.

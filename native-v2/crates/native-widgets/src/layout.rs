@@ -169,12 +169,13 @@ impl Native {
         let wants: Vec<(Want, f32)> = items.iter().map(|i| {
             let (props, kind) = { let n = self.node(i); (n.props.clone(), n.kind) };
             let min = nw_layout::min_width(props.get("minWidth"), c).unwrap_or(0.) as f32;
-            let given = nw_layout::resolve(props.get("width"), c).is_some();
             let want = match nw_layout::row_width(props.get("width"), c) {
                 RowWidth::Px(x) => Want::Is(x as f32),
                 RowWidth::Share(n) => Want::Share(n as f32),
-                RowWidth::Auto if shares(kind) && (!given || matches!(i, Item::Box(_))) => Want::Share(1.),
-                RowWidth::Auto => match i { Item::Leaf { key, .. } if self.leaf(key).is_some_and(|l| matches!(&l.read(cx).model, Model::Button(b) if b.wide(wide))) => Want::Is(wide), _ => Want::Is(self.natural(i, if wrap { wide } else { 4000. }, window, cx)) },
+                RowWidth::Unset if shares(kind) => Want::Share(1.),
+                // (A box has no width of its own to ask for: it shares.)
+                RowWidth::Auto if matches!(i, Item::Box(_)) => Want::Share(1.),
+                RowWidth::Unset | RowWidth::Auto => match i { Item::Leaf { key, .. } if self.leaf(key).is_some_and(|l| matches!(&l.read(cx).model, Model::Button(b) if b.wide(wide))) => Want::Is(wide), _ => Want::Is(self.natural(i, if wrap { wide } else { 4000. }, window, cx)) },
             };
             (want, min)
         }).collect();

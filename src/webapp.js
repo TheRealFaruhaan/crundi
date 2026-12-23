@@ -7762,7 +7762,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     if (path === '/api/inbox' || path.startsWith('/api/inbox/')) {
       if (isConfined(principal)) return json(res, { ok: false, error: 'Not available to collaborator access.', collaborator: true }, 403);
       if (path === '/api/inbox/threads' && req.method === 'GET') {
-        return json(res, { ok: true, threads: inbox.threads(), unread: inbox.unread() });
+        return json(res, { ok: true, threads: inbox.threads((a) => (a && getProjectUnscoped(a) || {}).name || a), unread: inbox.unread() });
       }
       if (path === '/api/inbox' && req.method === 'GET') {
         const r = inbox.list({ limit: url.searchParams.get('limit'), before: url.searchParams.get('before'), thread: url.searchParams.get('thread') || '' });

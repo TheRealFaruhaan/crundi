@@ -173,7 +173,7 @@ screen): `button`, `primary`, `danger`, `ghost`, `icon_button`,
 `select` (one control with `dropdown`: `dropdown::choices`), `toggled` (the web's `.kanban-btn` / `.toggled`), `dot`, `state_color`, `badge`, `count_badge`, `tag`, `chip`,
 `status_badge`, `card`, `panel` / `panel_box`, `pane_head`, `head_button`, `menu_item`,
 `menu_panel`, `toolbar`, `title_bar`, `page`, `tab_row`, `tab`, `nav_tab`,
-`sidebar_item`, `rail_avatar`, `dashed_button`, `outline_button`, `empty`,
+`dashed_button`, `outline_button`, `empty`,
 `error_state`, `loading`, `list_row`, `confirm`, `ask`, `ask_confirm`,
 `menu_at` (the one ask layer, drawn once by the shell), `modal` /
 `modal_pinned` (the one modal layer, drawn once by the shell), `overlay_modal`,
@@ -238,11 +238,12 @@ project, jump, crop, fit}`), never by hand:
 - `looks::faded(c, under, ground, o)`: a disabled control with a fill is drawn in flat faded colours (GPUI fades each primitive, so a faded box under faded words dimmed them twice).
 - Tokens: `METER_*`, `PIC_*`, `RAIL_*`, `PH_*`, `JUMP_*`, `CROP_*`, `RANGE_*`, `RECONN_*`, `MARK_*`, `SHL_*` (the shell's sizes: the top bar 44, 48 on the phone; the rail, tabs, header, strip and nav; the window buttons, the splitter, Cru's dock width, the shell's menus).
 
-Their old counterparts stay, unchanged, until the shell and the panels
-move onto these (then they go): `rail_avatar` (now `rail_item`),
-`sidebar_item`, `project_icon` (`project_pic`), `dashed_button`
-(`rail_add`), `head_button`, `head_tag`, `state_badge` (`panel_head`),
-`ecg_mark` (`mark_button`). New code uses the new ones.
+The shell is on these: `rail_avatar`, `sidebar_item`, `project_icon` and
+`ecg_mark` are gone (P2b). The old counterparts that stay, unchanged, until
+the panels move onto the new ones (then they go): `dashed_button`
+(`rail_add`; still in notes, kanban, mindmap), `head_button`, `head_tag`,
+`state_badge` (`panel_head`; still in workbench/head.rs and notes). New code
+uses the new ones.
 
 Every answer and close of a dialog or menu runs in `cx.defer`, and an ask
 that replaces an open one tells the old one "cancelled" after the caller has

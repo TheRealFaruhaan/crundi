@@ -128,7 +128,7 @@ impl ProjectBar {
             }
         }
         let nav = self.stores.nav.clone();
-        w::open_menu(cx, w::Placement::Below(at), rows, w::MenuOpts { opener: Some("tab-more".into()), ..Default::default() }, move |id, _, cx| nav.update(cx, |n, cx| n.show_tab(&id, cx)));
+        w::open_menu(cx, w::Placement::BelowEnd(at), rows, w::MenuOpts { opener: Some("tab-more".into()), ..Default::default() }, move |id, _, cx| nav.update(cx, |n, cx| n.show_tab(&id, cx)));
     }
 }
 
@@ -141,7 +141,7 @@ impl Render for ProjectBar {
         let me = cx.entity().downgrade();
         let m = self.measured.clone();
         let refit: fn(&mut Self, &mut Context<Self>) = Self::refit;
-        let mut tabs = div().id("tabbar").flex().flex_1().min_w_0().h_full().items_center().overflow_hidden();
+        let mut tabs = div().id("tabbar").flex().flex_1().min_w_0().h_full().items_center().gap(T::S_05).overflow_hidden();
         let mut marked: Vec<(&'static str, Option<fit::Mark>)> = Vec::new();
         let mut group_drawn = false;
         for (i, (id, label, icon, _)) in TABS.iter().enumerate() {
@@ -156,7 +156,7 @@ impl Render for ProjectBar {
                 group_drawn = true;
                 // "This server": a divider and the group's label before the machine's tabs.
                 // (.shl-tabs__grp: 12 before the line, 12 after it, 6 after the words; 400 12 `t3`.)
-                tabs = tabs.child(div().relative().flex_none().flex().items_center().ml(T::S_3).mr(T::SP_6).pl(T::S_3).border_l_1().border_color(T::line())
+                tabs = tabs.child(div().relative().flex_none().flex().items_center().ml(T::S_3).mr(T::MK_GAP).pl(T::S_3).border_l_1().border_color(T::line())
                     .text_size(T::TX_META).line_height(relative(1.)).text_color(T::t3()).whitespace_nowrap().child("This server")
                     .child(measure(&m, &me, "group", true, refit)));
             }
@@ -167,7 +167,7 @@ impl Render for ProjectBar {
                 .on_click(move |_, _, cx| nav.update(cx, |n, cx| n.show_tab(&tid, cx))));
             if i == 0 {
                 let s = self.stores.clone();
-                tabs = tabs.child(div().relative().flex_none().child(w::icon_button("add-pane", IconName::Plus, "Add to workbench").on_click(move |_, window, cx| { registry::run_action(&s, "add-menu", window, cx); }))
+                tabs = tabs.child(div().relative().flex_none().text_color(T::t3()).child(w::icon_button("add-pane", IconName::Plus, "Add to workbench").text_color(T::t3()).on_click(move |_, window, cx| { registry::run_action(&s, "add-menu", window, cx); }))
                     .child(measure(&m, &me, "plus", true, refit)));
             }
         }
@@ -179,7 +179,7 @@ impl Render for ProjectBar {
             // (.shl-tabs__more: the grid, its word, a 12 chevron.)
             tabs = tabs.child(w::tip(w::nav_tab(IconName::LayoutGrid, "More", mk.inside).relative()
                 .child(div().flex_none().text_color(T::t3()).child(w::icon(IconName::ChevronDown, T::IC_CHEV)))
-                .when_some(mk.dot, |d, warn| d.child(w::dot(if warn { T::yellow() } else { T::green() }).self_start().mt(T::SP_8)))
+                .when_some(mk.dot, |d, warn| d.child(w::status_dot(if warn { "warn" } else { "ok" }, false)))
                 .child(measure(&m, &me, "more", true, refit))
                 .child(canvas(move |b, _, _| { m2.borrow_mut().more_at = Some(b); }, |_, _, _, _| {}).absolute().inset_0())
                 .id("tab-more").flex_none().cursor_pointer(), title)
@@ -192,15 +192,15 @@ impl Render for ProjectBar {
             let changed = { let mut mm = m3.borrow_mut(); let c = (mm.room - w).abs() > 0.5; mm.room = w; c };
             if changed { let me = me3.clone(); cx.defer(move |cx| { let _ = me.update(cx, |v: &mut Self, cx| v.refit(cx)); }); }
         }, |_, _, _, _| {}).absolute().inset_0();
-        let mut bar = div().relative().flex().size_full().items_center().px(T::SP_12).bg(T::bg_secondary()).border_b_1().border_color(T::border())
-            .child(div().absolute().top_0().bottom_0().left(T::SP_12).right(T::SP_12).child(room))
+        let mut bar = div().relative().flex().size_full().items_center().px(T::SHL_TABS_PAD).bg(T::bg0()).border_b_1().border_color(T::line())
+            .child(div().absolute().top_0().bottom_0().left(T::SHL_TABS_PAD).right(T::SHL_TABS_PAD).child(room))
             .child(tabs);
         if !drawer_open {
             let s = self.stores.clone();
             // Hidden with its pages still open: a dot after the label, and the
             // tooltip says so (VD updateToggle, .brd-toggle.brd-running::after).
             bar = bar.child(w::tip(w::nav_tab(IconName::Globe, "Browser", false)
-                .when(running, |d| d.child(w::dot(T::accent()).self_start().ml(T::WS_BRD_DOT_GAP - T::WS_BRD_DOT_RING).size(T::WS_BRD_DOT + T::WS_BRD_DOT_RING * 2.).border(T::WS_BRD_DOT_RING).border_color(T::bg_secondary())))
+                .when(running, |d| d.child(w::dot(T::accent()).self_start().ml(T::WS_BRD_DOT_GAP - T::WS_BRD_DOT_RING).size(T::WS_BRD_DOT + T::WS_BRD_DOT_RING * 2.).border(T::WS_BRD_DOT_RING).border_color(T::bg0())))
                 .relative().child(measure(&m, &me, "browser", true, refit))
                 .id("browser").flex_none().cursor_pointer(),
                 if running { "Browser: hidden, its pages still open (click to show)" } else { "Browser (desktop app)" })

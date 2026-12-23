@@ -289,7 +289,7 @@ ${TABS_CSS}
     /* A title has two forms: short (20 characters) and long (50). Where the panel is 560 or wider (and never on a
        phone) the long one is drawn from its attribute; the short text stays in the element (rename reads it). */
     @media (min-width: 641px) {
-      @container ds-ph (min-width: 541px) {
+      @container ds-ph (min-width: 542px) {
         .term-head .ds-ph__title[data-long] { font-size: 0; }
         .term-head .ds-ph__title[data-long]::after { content: attr(data-long); font-size: 13px; }
       }
@@ -624,6 +624,8 @@ ${TABS_CSS}
           <button type="button" class="ds-mi" role="menuitem" data-action="wb-layout" data-mlayout="left-right2"><svg class="lay-ic" viewBox="0 0 24 18" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="1" y="1" width="10" height="16" rx="1.2"/><rect x="13" y="1" width="10" height="7.5" rx="1.2"/><rect x="13" y="9.5" width="10" height="7.5" rx="1.2"/></svg><span class="ds-mi__body"><span class="ds-mi__title">Left + right split</span></span></button>
           <button type="button" class="ds-mi" role="menuitem" data-action="wb-layout" data-mlayout="top-bottom2"><svg class="lay-ic" viewBox="0 0 24 18" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="1" y="1" width="22" height="7.5" rx="1.2"/><rect x="1" y="9.5" width="10" height="7.5" rx="1.2"/><rect x="13" y="9.5" width="10" height="7.5" rx="1.2"/></svg><span class="ds-mi__body"><span class="ds-mi__title">Top + bottom split</span></span></button>
         </div>
+        <!-- Kid mode's card and "A backup is due": over every tab, in a place of their own. -->
+        <div class="ds shl-notices" id="shl-notices"></div>
         <div class="terminal-wrap tab-panel visible" data-panel="workbench">
           <!-- The phone's open-panels strip (3.8), on the Workbench only. -->
           <div class="ds ds-strip shl-strip" id="shl-strip" role="tablist" aria-label="Open panels" hidden></div>
@@ -1955,7 +1957,7 @@ ${TABS_CSS}
     // The card and Cru's note are drawn by app/vendor/crundi-kid.js.
     let kidFrames = null;
     function kidParent() {
-      if (!kidFrames && window.CrundiKid) kidFrames = window.CrundiKid.frames({ post: vsPost, openAsk: () => shlApprOpen() });
+      if (!kidFrames && window.CrundiKid) kidFrames = window.CrundiKid.frames({ post: vsPost, openAsk: () => shlApprOpen(), host: $('#shl-notices') });
       return kidFrames;
     }
     function applyKidMode(st) {
@@ -5062,6 +5064,7 @@ ${TABS_CSS}
         const view = window.CrundiNotes.mountEditor(body, Object.assign(notesCommon(), {
           pageId: cell.pageId, focus: notesFresh.delete(cell.id),
           onTitle: (t) => setNotesCellTitle(cell.id, t),
+          onMoved: (id) => { cell.pageId = id; persistWbState(); renderNotesCellHead(cell); mountNotesCell(cell, body); },
           onMissing: () => { cell.pageId = null; persistWbState(); renderNotesCellHead(cell); mountNotesCell(cell, body); },
         }));
         notesViews.set(cell.id, { kind: 'editor', view, body, pageId: cell.pageId });
@@ -6711,6 +6714,7 @@ ${TABS_CSS}
         split: document.getElementById('brd-split'),
         toggleBtn: btn,
         api: BRD_API.drawer,
+        projects: () => projects || [],
         ic, esc: escHtml, toast,
         // Opened, closed or resized: Cru may change form (under 1280 a docked Cru floats beside it, D2).
         onLayout: () => { try { fitAllTerms(); } catch { /* no terminals */ } cruRefit(); },
@@ -8684,6 +8688,7 @@ ${TABS_CSS}
       if (tab === 'schedule') loadSchedules();
       if (tab === 'info' && infoTab()) infoTab().show();
       if (tab === 'settings') settingsShow();
+      noticesFit();
       ensureStatsPolling();
     }
 
@@ -9800,6 +9805,7 @@ ${TABS_CSS}
       if (!window.CrundiDocker) { toast('The Docker view did not load. Reload the page.', 'error'); return; }
       if (!dockerView) {
         dockerView = window.CrundiDocker.mount(document.getElementById('docker-panel'), {
+          projects: () => projects || [],
           apiFetch: apiFetch,
           toast: toast,
           icon: ic,
@@ -10066,10 +10072,13 @@ ${TABS_CSS}
         // The PC app cannot open a blank window first, so it opens the provider's page once it has the address.
         oauth: { desktop: isDesktopApp() },
         voice: Object.assign({ wake: api.voiceWake || null }, V && V.shortcutLabel ? { shortcutLabel: V.shortcutLabel, recordShortcut: V.recordShortcut, resetShortcut: V.resetShortcut } : {}),
-        kid: { started: (d) => { markKidDevice(true); applyKidMode(d); } },
+        kid: { started: (d) => { markKidDevice(true); applyKidMode(d); }, note: (host) => { const f = kidParent(); return f ? f.note(host) : null; } },
+        paged: noticesFit,
       });
       return settingsView;
     }
+    // A notice over the tabs is not there while the Settings page that says the same is open.
+    function noticesFit() { const n = $('#shl-notices'), id = currentTab === 'settings' && settingsView ? settingsView.page : ''; if (n && (n.dataset.page || '') !== id) n.dataset.page = id; }
     function settingsShow() {
       const v = settingsTab();
       if (!v) return;
@@ -10080,7 +10089,7 @@ ${TABS_CSS}
     // ─── Backup: what is said over any tab ───
     let backupState = null, backupDue = null;
     function backupNotice() {
-      if (!backupDue && window.CrundiSettings && window.CrundiSettings.backupNotice) backupDue = window.CrundiSettings.backupNotice({ apiFetch, toast });
+      if (!backupDue && window.CrundiSettings && window.CrundiSettings.backupNotice) backupDue = window.CrundiSettings.backupNotice({ apiFetch, toast, host: $('#shl-notices') });
       if (backupDue) backupDue.put(backupState);
     }
     function onBackupStatus(st) {
@@ -10787,8 +10796,8 @@ ${TABS_CSS}
     function kanRunHtml(run) {
       const inner = '<span class="ds-dot ' + kanRunDot(run) + '" aria-hidden="true"></span><span class="kan-run__f">Factory <span class="ds-mono">' + escHtml(run.short || run.id) + '</span></span>'
         + (run.line ? '<span class="kan-run__l' + (run.tone === 'warn' ? ' kan-run__l--warn' : run.tone === 'bad' ? ' kan-run__l--bad' : '') + '">' + escHtml(run.line) + '</span>' : '');
-      if (userRole === 'collaborator') return '<span class="kan-run">' + inner + '</span>';
-      return '<button type="button" class="kan-run" data-krun="' + escHtml(run.id) + '" title="Open the run">' + inner + '</button>';
+      if (userRole === 'collaborator') return '<span class="kan-run"' + (run.line ? ' title="' + escHtml(run.line) + '"' : '') + '>' + inner + '</span>';
+      return '<button type="button" class="kan-run" data-krun="' + escHtml(run.id) + '" title="Open the run' + (run.line ? ': ' + escHtml(run.line) : '') + '">' + inner + '</button>';
     }
 
     function renderKanbanCard(t) {

@@ -79,7 +79,7 @@ function run(zone) {
   });
 }
 
-if (process.argv[2]) {
+if (process.argv[2] && process.argv[2] !== '--check') {
   process.stdout.write(JSON.stringify(run(process.argv[2])));
 } else {
   const cases = ZONES.flatMap((zone) => {
@@ -93,6 +93,15 @@ if (process.argv[2]) {
     + '(null when it is none), which gives the same answer; input.now is ms; input.options the options passed; input.zone the IANA '
     + 'zone it ran in and input.offset its offset in minutes east of UTC (the zones have no clock change, so it holds for every '
     + 'time here); atLocal and nowLocal are those times read in that zone, for the reader. expect: what dateText gave.';
-  writeFileSync(path.join(ROOT, 'scripts/fixtures/date-text.json'), JSON.stringify({ _note: note, zones: ZONES, cases }, null, 1) + '\n');
-  console.log(`date-text.json: ${cases.length} cases in ${ZONES.length} zones`);
+  const file = path.join(ROOT, 'scripts/fixtures/date-text.json'), text = JSON.stringify({ _note: note, zones: ZONES, cases }, null, 1) + '\n';
+  // --check (scripts/test-tab-words.mjs): nothing is written; the rows that are no longer what the web says, and exit 1.
+  if (process.argv.includes('--check')) {
+    const had = JSON.parse(readFileSync(file, 'utf8')), now = JSON.parse(text);
+    const off = now.cases.filter((c, i) => JSON.stringify(c) !== JSON.stringify(had.cases[i])).map((c) => `${c.fn || ''} ${c.name}: ${JSON.stringify(c.expect)}`);
+    if (had.cases.length !== now.cases.length) off.push(`${had.cases.length} cases in the file, ${now.cases.length} here`);
+    if (off.length) { console.error(off.join('\n')); process.exitCode = 1; }
+  } else {
+    writeFileSync(file, text);
+    console.log(`date-text.json: ${cases.length} cases in ${ZONES.length} zones`);
+  }
 }

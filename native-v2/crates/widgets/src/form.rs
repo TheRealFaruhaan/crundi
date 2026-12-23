@@ -16,7 +16,9 @@
 //!
 //! A question starts on Cancel, so Enter never destroys anything; a form
 //! starts in its first field. Every answer runs in `defer`, once the layer
-//! is let go.
+//! is let go. With much typed in it (`Dirty::asks`: three changed fields, or
+//! any of five or more), Esc, the scrim and Cancel ask "Leave this page?"
+//! first; Stay brings it back as it was.
 
 use crundi_theme::{IconName, T};
 use gpui::{prelude::FluentBuilder as _, *};
@@ -94,6 +96,11 @@ impl FormReply {
 }
 
 pub(crate) type Submit = Rc<dyn Fn(Vec<(String, String)>, FormReply, &mut Window, &mut App)>;
+
+/// How much of a form's fields is changed since it opened.
+pub(crate) fn dirty<'a>(fields: impl IntoIterator<Item = (&'a FormField, &'a Entity<crate::InputState>)>, cx: &App) -> crate::Dirty {
+    fields.into_iter().fold(crate::Dirty::default(), |d, (f, st)| crate::Dirty { changed: d.changed + (st.read(cx).value().as_ref() != f.value) as usize, of: d.of + 1 })
+}
 
 /// The words a stale question shows.
 pub const STALE: &str = "This changed since you were asked. Check it again";

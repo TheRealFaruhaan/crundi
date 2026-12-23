@@ -102,7 +102,8 @@ pub fn file(x: &File, n: &Now) -> Vec<Item> {
     ])
 }
 
-pub fn commit(c: &Rc<GraphRow>, n: &Now) -> Vec<Item> {
+/// `body`: the rest of its message, where that was read (a row of the graph has the subject alone).
+pub fn commit(c: &Rc<GraphRow>, body: &str, n: &Now) -> Vec<Item> {
     let (b, onto) = (n.on(), n.off(What::Write));
     let head = &n.repo.head;
     let here = !c.hash.is_empty() && c.hash == head.hash;
@@ -136,7 +137,7 @@ pub fn commit(c: &Rc<GraphRow>, n: &Now) -> Vec<Item> {
         ],
         vec![
             Some(it(IconName::Copy, "Copy the hash", Do::Copy { text: hash, said: "Copied the hash" }).value(short)),
-            Some(it(IconName::Copy, "Copy the message", Do::Copy { text: c.subject.clone(), said: "Copied the message" })),
+            Some(it(IconName::Copy, "Copy the message", Do::Copy { text: if body.is_empty() { c.subject.clone() } else { format!("{}\n\n{body}", c.subject) }, said: "Copied the message" })),
         ],
     ])
 }
@@ -180,7 +181,7 @@ pub fn branch(name: &str, n: &Now) -> Vec<Item> {
             Some(it(IconName::Server, "Upstream…", Do::Upstream { branch: own(), now: up.into() }).value(up).off(graph.clone()).unless(none, NO_REMOTE).off(away.clone())),
             Some(it(IconName::Copy, "Copy the name", Do::Copy { text: own(), said: "Copied the name" })),
         ],
-        vec![Some(it(IconName::Trash, "Delete…", Do::DeleteBranch { name: own(), remote: up.split_once('/').map_or("", |(r, _)| r).into() }).danger().unless(here, ON_IT).off(away).off(graph))],
+        vec![Some(it(IconName::Trash, "Delete…", Do::DeleteBranch { name: own(), upstream: up.into() }).danger().unless(here, ON_IT).off(away).off(graph))],
     ])
 }
 
@@ -335,7 +336,7 @@ mod tests {
                 add("remote", json!({ "name": "origin/feature/x" }), remote("origin/feature/x", &n));
                 add("tag", refs["tags"][0].clone(), tag(&Refs::read(&refs).tags[0], &n));
                 add("more", json!({}), more(&n, 0));
-                for c in [row("1234567890", 1), row("1234567891", 2), row(repo["head"]["hash"].as_str().unwrap(), 1)] { add("commit", c.clone(), commit(&Rc::new(GraphRow::from_json(&c)), &n)); }
+                for c in [row("1234567890", 1), row("1234567891", 2), row(repo["head"]["hash"].as_str().unwrap(), 1)] { add("commit", c.clone(), commit(&Rc::new(GraphRow::from_json(&c)), "", &n)); }
                 for (status, staged) in [("modified", false), ("modified", true), ("untracked", false), ("deleted", false), ("conflicted", false)] {
                     let f = File { file: "a/b".into(), status: status.into(), staged, ..Default::default() };
                     add("file", json!({ "file": "a/b", "status": status, "staged": staged }), file(&f, &n));
@@ -361,9 +362,12 @@ mod tests {
         }
         let row = |h: &str| Rc::new(GraphRow { hash: h.into(), ..Default::default() });
         n.picks = vec![row("a"), row("b")];
-        assert_eq!(commit(&row("a"), &n)[0].label, "Cherry-pick 2 commits onto dev");
-        assert_eq!(commit(&row("a"), &n)[1].label, "Take it out of the choice");
-        assert_eq!(commit(&row("c"), &n)[0].act, Do::CherryPick(vec![row("c")]));
+        assert_eq!(commit(&row("a"), "", &n)[0].label, "Cherry-pick 2 commits onto dev");
+        assert_eq!(commit(&row("a"), "", &n)[1].label, "Take it out of the choice");
+        assert_eq!(commit(&row("c"), "", &n)[0].act, Do::CherryPick(vec![row("c")]));
+        // The whole message is copied, where it is known.
+        let said = |body: &str| commit(&Rc::new(GraphRow { subject: "One".into(), ..Default::default() }), body, &n).into_iter().find_map(|i| match i.act { Do::Copy { text, said: "Copied the message" } => Some(text), _ => None });
+        assert_eq!((said("").as_deref(), said("Two\nthree").as_deref()), (Some("One"), Some("One\n\nTwo\nthree")));
         // Off: the reason takes the description's place; picked by its place in the list.
         let i = branch("dev", &n);
         let r = &rows(&i)[0];
