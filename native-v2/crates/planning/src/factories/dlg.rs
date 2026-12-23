@@ -6,13 +6,18 @@
 //! transcript (a sheet on the right). Drawn with the one modal look
 //! (w::overlay_modal).
 //!
+//! What is drawn (store.rs): one view for the dialogs that are open (`Open`)
+//! and one for the transcript's sheet (`Sheet`); typing in a dialog draws
+//! the dialog alone.
+//!
 //! Known gaps (as the Slint client): files cannot be dropped or pasted on
 //! the change request (Attach picks them). The transcript is the person's
 //! live chat (view.rs transcript_body).
 
 use super::model::{self, arr, b, n, s};
-use super::parts::{self, btn, field, note, prefs, FileChip, Line, Sec};
-use super::{act as fact, edit_field, with as fwith, Fx};
+use super::parts::{self, btn, field, note, prefs, FileChip, Line, Sec, P};
+use super::store::{self, Part};
+use super::{act as fact, edit_field, with as fwith};
 use crundi_theme::{IconName, T};
 use crundi_widgets as w;
 use gpui::{prelude::FluentBuilder as _, *};
@@ -52,7 +57,8 @@ struct St {
     to_unlock: Vec<Value>,
     gn: u64,
     save_gen: u64,
-    focus: bool,
+    /// An ask for the keys in the title (its number; 0: none).
+    focus: u64,
 }
 
 /// After a start: secrets unlocked with an old lock, offered a passphrase
@@ -83,20 +89,15 @@ struct Tr {
     gn: u64,
 }
 
-#[derive(Default, Clone)]
-struct Hook { url: String, signed: bool, secret: String, hint: String, curl: String, seen: String }
+#[derive(Default, Clone, PartialEq, Debug)]
+pub struct Hook { url: String, signed: bool, secret: String, hint: String, curl: String, seen: String }
 
 type PinThen = Box<dyn FnOnce(Option<Value>, &mut App)>;
 
 #[derive(Default)]
-pub(crate) struct D { st: St, pin: Pin, up: Up, tr: Tr, pin_then: Option<PinThen>, handles: HashMap<&'static str, Handles> }
+pub struct D { st: St, pin: Pin, up: Up, tr: Tr, pin_then: Option<PinThen>, asks: u64 }
 
-struct Handles { focus: FocusHandle, scroll: ScrollHandle }
-
-fn with<R>(cx: &mut App, f: impl FnOnce(&mut D) -> R) -> R { super::with_fx(cx, |x| f(&mut x.d)) }
-/// While drawing: the dialogs' state and the tab's, from the store being drawn.
-fn rd<R>(fx: &mut Fx, f: impl FnOnce(&mut D) -> R) -> R { f(&mut fx.d) }
-fn rf<R>(fx: &mut Fx, f: impl FnOnce(&mut super::F) -> R) -> R { f(&mut fx.f) }
+fn with<R>(cx: &mut App, f: impl FnOnce(&mut D) -> R) -> R { store::handles(cx).dialogs.update(cx, |d, _| f(d)) }
 
 const MAX_ATTACH: usize = 10;
 const MAX_BYTES: u64 = 25 * 1024 * 1024;
@@ -108,8 +109,9 @@ const KINDS: [&str; 3] = ["kanban", "schedule", "webhook"];
 pub fn modal_open(cx: &mut App) -> bool { with(cx, |d| d.st.open || d.tr.open || d.pin.open || d.up.open) || fwith(cx, |f| f.chat_open) }
 
 pub fn close_all(cx: &mut App) {
-    with(cx, |d| *d = D::default());
-    with(cx, |d| d.pin_then.take());
+    // (Dropped once the entity is let go: what waited for a PIN may hold anything.)
+    let old = with(cx, |d| { let asks = d.asks; std::mem::replace(d, D { asks, ..Default::default() }) });
+    drop(old);
     fwith(cx, |f| { f.chat_open = false; f.chat = None; });
 }
 
@@ -125,7 +127,7 @@ pub fn open_start(o: StartOpts, cx: &mut App) {
     let project = if !o.project.is_empty() { o.project.clone() } else { let c = crundi_shell::project(cx); if !c.is_empty() { c } else { projects.first().map(|p| p.0.clone()).unwrap_or_default() } };
     let pi = projects.iter().position(|p| p.0.eq_ignore_ascii_case(&project)).unwrap_or(0);
     parts::pwith(cx, |p| parts::forget(p, "start|"));
-    let gn = with(cx, |d| { let g2 = d.st.gn + 1; d.st = St { open: true, loading: true, then: o.then, projects: projects.clone(), project_i: pi, go_label: "Start".into(), gn: g2, focus: true, ..Default::default() }; g2 });
+    let gn = with(cx, |d| { let g2 = d.st.gn + 1; d.asks += 1; d.st = St { open: true, loading: true, then: o.then, projects: projects.clone(), project_i: pi, go_label: "Start".into(), gn: g2, focus: d.asks, ..Default::default() }; g2 });
     let want = o.factory.clone();
     parts::get(cx, "/api/factories".into(), move |lib, cx| {
         if with(cx, |d| d.st.gn != gn || !d.st.open) { return; }
@@ -196,7 +198,7 @@ fn schedule_draft(cx: &mut App) {
 
 fn field_error(id: &str, msg: &str, cx: &mut App) {
     parts::toast_error(cx, msg);
-    with(cx, |d| { if id == "title" { d.st.title_bad = true; d.st.focus = true; } else { d.st.bad = id.to_string(); } });
+    with(cx, |d| { if id == "title" { d.st.title_bad = true; d.asks += 1; d.st.focus = d.asks; } else { d.st.bad = id.to_string(); } });
     refresh_rows(cx);
     let gn = with(cx, |d| d.st.gn);
     parts::after(cx, 2500, move |cx| { if with(cx, |d| d.st.gn == gn) { with(cx, |d| { d.st.title_bad = false; d.st.bad.clear(); }); refresh_rows(cx); } });
@@ -254,7 +256,7 @@ fn start2(anyway: bool, pins: Option<Value>, cx: &mut App) {
         match api.post("/api/factory-runs", &body) { Ok(r) => Ok(r), Err(e) => Ok(json!({ "ok": false, "error": e.to_string() })) }
     }, move |r, cx| {
         let r = r.unwrap_or_else(|e| json!({ "ok": false, "error": e }));
-        super::bump(cx);
+        super::publish(cx);
         if with(cx, |d| d.st.gn != gn) { return; }
         with(cx, |d| { d.st.go_label = "Start".into(); d.st.go_enabled = true; });
         if !s(&r, "upload").is_empty() { parts::toast_error(cx, &format!("Could not upload {}: {}", s(&r, "upload"), s(&r, "error"))); return; }
@@ -310,7 +312,7 @@ fn add_files(paths: Vec<PathBuf>, cx: &mut App) {
         if size > MAX_BYTES { parts::toast_error(cx, &format!("{} is over 25 MB.", p.file_name().map(|x| x.to_string_lossy().to_string()).unwrap_or_default())); continue; }
         with(cx, |d| d.st.files.push(p));
     }
-    super::bump(cx);
+    super::publish(cx);
 }
 
 /// A paste in the change request: copied files, or a picture (saved as
@@ -435,7 +437,8 @@ fn up_later(cx: &mut App) {
 // ─── A trigger ───
 
 pub fn open_trigger(project: &str, id: &str, cx: &mut App) {
-    let saved = fwith(cx, |s2| s2.panel.triggers.iter().find(|t| s(t, "id") == id && !id.is_empty()).cloned());
+    let of = { let p = fwith(cx, |f| f.panel.project.clone()); store::handles(cx).lists.read(cx).of(&p) };
+    let saved = of.triggers.iter().find(|t| s(t, "id") == id && !id.is_empty()).cloned();
     parts::pwith(cx, |p| parts::forget(p, "trig|"));
     let gn = with(cx, |d| { let g2 = d.tr.gn + 1; d.tr = Tr { open: true, loading: true, title: if saved.is_some() { "Trigger".into() } else { "New trigger".into() }, project: project.to_string(), saved: saved.clone(), gn: g2, ..Default::default() }; g2 });
     parts::get(cx, "/api/factories".into(), move |lib, cx| {
@@ -716,12 +719,8 @@ pub fn props(cx: &mut App) -> Value {
 
 // ─── Drawing ───
 
-fn handles(fx: &mut Fx, id: &'static str, cx: &mut App) -> (FocusHandle, ScrollHandle) {
-    let x = fx.d.handles.entry(id).or_insert_with(|| Handles { focus: cx.focus_handle(), scroll: ScrollHandle::new() }); (x.focus.clone(), x.scroll.clone())
-}
-
-fn modal(id: &'static str, width: Pixels, close: &'static str, title: &str, body: Vec<AnyElement>, fx: &mut Fx, window: &mut Window, cx: &mut Context<Fx>) -> AnyElement {
-    let (focus, scroll) = handles(fx, id, cx);
+fn modal(id: &'static str, width: Pixels, close: &'static str, title: &str, body: Vec<AnyElement>, p: &mut P, window: &mut Window, cx: &mut Context<P>) -> AnyElement {
+    let (focus, scroll) = p.dialog(id, cx);
     let m = w::Modal {
         id, width, focus, scroll,
         on_close: Rc::new(move |_, cx| fact(close, "", "", cx)),
@@ -741,24 +740,93 @@ fn pair(stack: bool, a: impl IntoElement, b: impl IntoElement) -> Div {
     if stack { div().flex().flex_col().gap(T::SP_10).child(a).child(b) } else { div().flex().gap(T::SP_10).child(div().flex_1().min_w_0().child(a)).child(div().flex_1().min_w_0().child(b)) }
 }
 
-/// Every dialog of the screen that is open, drawn over the window.
-pub fn render(fx: &mut Fx, window: &mut Window, cx: &mut Context<Fx>) -> Vec<AnyElement> {
-    let mut out = vec![];
-    let (st, tr, pin, up) = rd(fx, |d| (d.st.open, d.tr.open, d.pin.open, d.up.open));
-    let in_graph = rf(fx, |f| f.chat_open);
-    if in_graph { out.push(chat_sheet(fx, window, cx)); }
-    if tr { out.push(trigger_dialog(fx, window, cx)); }
-    if st { out.push(start_dialog(fx, window, cx)); }
-    if pin { out.push(pin_dialog(fx, window, cx)); }
-    if up { out.push(upgrade_dialog(fx, window, cx)); }
-    out
+/// Start a factory, as it stands.
+#[derive(Clone, Default, PartialEq, Debug)]
+pub struct StartForm {
+    loading: bool, empty: bool, projects: Vec<String>, factories: Vec<String>, off: Vec<bool>, project_i: usize, factory_i: usize, merge_i: usize,
+    title: String, title_bad: bool, rows: Vec<Sec>, files: Vec<PathBuf>, info: Vec<(String, String, String)>, go_label: String, go_enabled: bool, focus: u64,
 }
 
-fn start_dialog(fx: &mut Fx, window: &mut Window, cx: &mut Context<Fx>) -> AnyElement {
-    let off = rd(fx, |d| d.st.factory_off.clone());
-    let d = rd(fx, |d| (d.st.loading, d.st.empty, d.st.projects.iter().map(|p| p.1.clone()).collect::<Vec<_>>(), d.st.factory_labels.clone(), d.st.project_i, d.st.factory_i, d.st.merge_i,
-        d.st.title.clone(), d.st.title_bad, d.st.rows.clone(), d.st.files.clone(), d.st.info.clone(), d.st.go_label.clone(), d.st.go_enabled, std::mem::take(&mut d.st.focus)));
-    let (loading, empty, projects, factories, pi, fi, mi, title, title_bad, rows, files, info, go_label, go_enabled, focus) = d;
+/// A trigger, as it stands.
+#[derive(Clone, Default, PartialEq, Debug)]
+pub struct TriggerForm {
+    loading: bool, empty: bool, title: String, cur: Value, factories: Vec<Value>, rows: Vec<Sec>, preview: Vec<Line>, history: Vec<String>,
+    sample_open: bool, history_open: bool, hook: Option<Hook>, editing: bool,
+}
+
+/// The PIN box.
+#[derive(Clone, Default, PartialEq, Debug)]
+pub struct PinForm { name: String, step: String, sub: String, pass: bool, value: String, err: String, busy: bool }
+
+/// A secret's new lock.
+#[derive(Clone, Default, PartialEq, Debug)]
+pub struct LockForm { name: String, lock: String, a: String, b: String, err: String, busy: bool }
+
+/// The dialogs that are open, each as it stands.
+#[derive(Clone, Default, PartialEq, Debug)]
+pub struct Open { trigger: Option<TriggerForm>, start: Option<StartForm>, pin: Option<PinForm>, lock: Option<LockForm> }
+impl Open { pub fn any(&self) -> bool { self.trigger.is_some() || self.start.is_some() || self.pin.is_some() || self.lock.is_some() } }
+
+/// A person's transcript in its sheet: their chat ("" for none), its name and project.
+#[derive(Clone, Default, PartialEq, Debug)]
+pub struct Sheet { open: bool, name: String, chat: String, project: String }
+
+/// Put in what the dialogs and the sheet look like now. (Is a dialog open, is the sheet.)
+pub(crate) fn publish(cx: &mut App) -> (bool, bool) {
+    let h = store::handles(cx);
+    let d = h.dialogs.read(cx);
+    let (st, tr) = (&d.st, &d.tr);
+    let open = Open {
+        trigger: tr.open.then(|| TriggerForm { loading: tr.loading, empty: tr.empty, title: tr.title.clone(), cur: tr.cur.clone(), factories: tr.factories.clone(), rows: tr.rows.clone(), preview: tr.preview.clone(),
+            history: tr.history.clone(), sample_open: tr.sample_open, history_open: tr.history_open, hook: tr.hook.clone(), editing: tr.saved.is_some() }),
+        start: st.open.then(|| StartForm { loading: st.loading, empty: st.empty, projects: st.projects.iter().map(|p| p.1.clone()).collect(), factories: st.factory_labels.clone(), off: st.factory_off.clone(),
+            project_i: st.project_i, factory_i: st.factory_i, merge_i: st.merge_i, title: st.title.clone(), title_bad: st.title_bad, rows: st.rows.clone(), files: st.files.clone(), info: st.info.clone(),
+            go_label: st.go_label.clone(), go_enabled: st.go_enabled, focus: st.focus }),
+        pin: d.pin.open.then(|| PinForm { name: d.pin.name.clone(), step: d.pin.step.clone(), sub: d.pin.sub.clone(), pass: d.pin.pass, value: d.pin.value.clone(), err: d.pin.err.clone(), busy: d.pin.busy }),
+        lock: d.up.open.then(|| { let x = d.up.queue.first().cloned().unwrap_or_default(); LockForm { name: x.1, lock: x.2, a: d.up.a.clone(), b: d.up.b.clone(), err: d.up.err.clone(), busy: d.up.busy } }),
+    };
+    let f = h.place.read(cx);
+    let sheet = if f.chat_open {
+        let run = h.run.read(cx).v.project();
+        Sheet { open: true, name: f.chat_name.clone(), chat: f.chat.as_ref().map(|c| c.0.clone()).unwrap_or_default(), project: if run.is_empty() { f.panel.project.clone() } else { run } }
+    } else { Sheet::default() };
+    let on = (open.any(), sheet.open);
+    Part::set(&h.shown.dialogs, open, cx);
+    Part::set(&h.shown.sheet, sheet, cx);
+    on
+}
+
+/// Every dialog of the screen that is open, drawn over the window.
+pub fn dialogs_view(o: &Open, p: &mut P, window: &mut Window, cx: &mut Context<P>) -> AnyElement {
+    let mut out = vec![];
+    if let Some(x) = &o.trigger { out.push(trigger_dialog(x, p, window, cx)); }
+    if let Some(x) = &o.start { out.push(start_dialog(x, p, window, cx)); }
+    if let Some(x) = &o.pin { out.push(pin_dialog(x, p, window, cx)); }
+    if let Some(x) = &o.lock { out.push(upgrade_dialog(x, p, window, cx)); }
+    div().size_full().children(out).into_any_element()
+}
+
+/// The transcript's sheet (layout: the chat's own views are in it).
+pub struct SheetView { part: Entity<Part<Sheet>>, fields: Entity<P>, _sub: Subscription }
+impl SheetView {
+    pub fn new(cx: &mut App) -> Entity<SheetView> {
+        let h = store::handles(cx);
+        let part = h.shown.sheet;
+        cx.new(|cx| SheetView { _sub: cx.observe(&part, |_, _, cx| cx.notify()), part, fields: h.fields })
+    }
+}
+impl Render for SheetView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let x = self.part.read(cx).get();
+        let (focus, _) = self.fields.update(cx, |p, cx| p.dialog("fx-chat", cx));
+        chat_sheet(&x, focus, window, cx)
+    }
+}
+
+fn start_dialog(x: &StartForm, p: &mut P, window: &mut Window, cx: &mut Context<P>) -> AnyElement {
+    let focus = p.asked("fx-start", x.focus);
+    let (loading, empty, projects, factories, pi, fi, mi, title_bad) = (x.loading, x.empty, x.projects.clone(), x.factories.clone(), x.project_i, x.factory_i, x.merge_i, x.title_bad);
+    let (off, title, rows, files, info, go_label, go_enabled) = (&x.off, &x.title, &x.rows, &x.files, &x.info, &x.go_label, x.go_enabled);
     let stack = window.viewport_size().width < T::FACTORIES_PAIR_STACK;
     let mut body: Vec<AnyElement> = vec![];
     if loading { body.push(note("note", "Loading…").into_any_element()); }
@@ -766,20 +834,20 @@ fn start_dialog(fx: &mut Fx, window: &mut Window, cx: &mut Context<Fx>) -> AnyEl
         body.push(note("note", "There are no factories yet. Create one in the Factories tab first.").into_any_element());
         body.push(div().flex().justify_end().child(btn("st-close-e", "Close", None, "ghost", true, false).on_click(|_, _, cx| fact("st-close", "", "", cx))).into_any_element());
     } else {
-        body.push(pair(stack, field("Project", "", "", sel("st-project", "start", "project", projects, pi)), field("Factory", "", "", w::dropdown_off("st-factory", factories.into_iter().map(SharedString::from).collect(), &off, fi, false, true, |i, _, cx| set("start", "factory", &i.to_string(), cx)))).into_any_element());
+        body.push(pair(stack, field("Project", "", "", sel("st-project", "start", "project", projects, pi)), field("Factory", "", "", w::dropdown_off("st-factory", factories.into_iter().map(SharedString::from).collect(), off, fi, false, true, |i, _, cx| set("start", "factory", &i.to_string(), cx)))).into_any_element());
         // .fx-cr: the change request.
         // A paste in any of its fields: files and pictures attach.
-        parts::on_paste(&mut fx.p, "start|", |item, _, cx| paste_files(item, cx));
-        let title_box = parts::line(&mut fx.p, "start|title", &title, "One line: what should change", false, false, parts::Commit::Change, window, cx, |v, cx| set("start", "title", &v, cx));
-        if focus { parts::focus(&mut fx.p, "start|title", window, cx); }
+        parts::on_paste(p, "start|", |item, _, cx| paste_files(item, cx));
+        let title_box = parts::line(p, "start|title", title, "One line: what should change", false, false, parts::Commit::Change, window, cx, |v, cx| set("start", "title", &v, cx));
+        if focus { parts::focus(p, "start|title", window, cx); }
         let mut cr = div().flex().flex_col().gap(T::SP_10).p(T::SP_12).rounded(T::R_CARD).border_1().border_color(T::border()).bg(T::bg())
             .child(div().flex().flex_col().gap(T::SP_2)
                 .child(div().text_size(T::TEXT_13).font_weight(T::W_BOLD).child("Change request"))
                 .child(div().text_size(T::TEXT_12).text_color(T::text_secondary()).child("The Manager gets all of it; every step gets the title, goal and the checks for done, and can open the rest.")))
             .child(field("Title", "required", "", div().rounded(T::R_CONTROL).when(title_bad, |d| d.border_2().border_color(T::red())).child(title_box)));
-        for sec in &rows {
+        for sec in rows {
             let k = format!("sec:{}", sec.id);
-            let ta = parts::area(&mut fx.p, &format!("start|{k}"), &sec.value, &sec.hint, sec.rows as usize, false, window, cx, move |v, cx| set("start", &k, &v, cx));
+            let ta = parts::area(p, &format!("start|{k}"), &sec.value, &sec.hint, sec.rows as usize, false, window, cx, move |v, cx| set("start", &k, &v, cx));
             cr = cr.child(field(&sec.label, if sec.required { "required" } else { "" }, "", div().rounded(T::R_CONTROL).when(sec.bad, |d| d.border_2().border_color(T::red())).child(ta)));
         }
         let mut att = div().flex().flex_wrap().items_center().gap(T::SP_6).child(div().text_size(T::TEXT_12).text_color(T::text_secondary()).child("Attachments"));
@@ -811,16 +879,16 @@ fn start_dialog(fx: &mut Fx, window: &mut Window, cx: &mut Context<Fx>) -> AnyEl
             .child(btn("st-clear", "Clear form", None, "ghost", true, false).on_click(|_, _, cx| fact("st-clear", "", "", cx)))
             .child(div().flex_1())
             .child(btn("st-cancel", "Cancel", None, "ghost", true, false).on_click(|_, _, cx| fact("st-close", "", "", cx)))
-            .child(btn("st-go", &go_label, Some(IconName::Play), "primary", go_enabled, false).on_click(|_, _, cx| fact("st-go", "", "", cx))).into_any_element());
+            .child(btn("st-go", go_label, Some(IconName::Play), "primary", go_enabled, false).on_click(|_, _, cx| fact("st-go", "", "", cx))).into_any_element());
     }
-    modal("fx-start", T::FACTORIES_MODAL_WIDE, "st-close", "Start a factory", body, fx, window, cx)
+    modal("fx-start", T::FACTORIES_MODAL_WIDE, "st-close", "Start a factory", body, p, window, cx)
 }
 
-fn pin_dialog(fx: &mut Fx, window: &mut Window, cx: &mut Context<Fx>) -> AnyElement {
-    let (name, step, subt, pass, value, err, busy) = rd(fx, |d| (d.pin.name.clone(), d.pin.step.clone(), d.pin.sub.clone(), d.pin.pass, d.pin.value.clone(), d.pin.err.clone(), d.pin.busy));
-    let input = parts::line(&mut fx.p, "pin|value", &value, if pass { "Passphrase" } else { "••••••" }, false, true, parts::Commit::Change, window, cx, |v, cx| set("pin", "value", &v, cx));
-    parts::on_enter(&mut fx.p, "pin|value", |_, cx| fact("pin-unlock", "", "", cx));
-    parts::focus(&mut fx.p, "pin|value", window, cx);
+fn pin_dialog(x: &PinForm, p: &mut P, window: &mut Window, cx: &mut Context<P>) -> AnyElement {
+    let PinForm { name, step, sub: subt, pass, value, err, busy } = x.clone();
+    let input = parts::line(p, "pin|value", &value, if pass { "Passphrase" } else { "••••••" }, false, true, parts::Commit::Change, window, cx, |v, cx| set("pin", "value", &v, cx));
+    parts::on_enter(p, "pin|value", |_, cx| fact("pin-unlock", "", "", cx));
+    parts::focus(p, "pin|value", window, cx);
     let body = vec![
         div().flex().items_center().justify_center().gap(T::SP_6).child(w::icon(IconName::Lock, T::ICON_LG)).child(div().text_size(T::TEXT_15).font_weight(T::W_SEMIBOLD).child(name)).into_any_element(),
         div().when(!step.is_empty(), |d| d.flex().justify_center().text_size(T::TEXT_11).text_color(T::text_muted()).child(step)).into_any_element(),
@@ -833,16 +901,16 @@ fn pin_dialog(fx: &mut Fx, window: &mut Window, cx: &mut Context<Fx>) -> AnyElem
             .child(div().flex_1().child(btn("pin-unlock", "Unlock", Some(IconName::Lock), "primary", !busy, false).on_click(|_, _, cx| fact("pin-unlock", "", "", cx)))).into_any_element(),
     ];
     // The web's .fx-pin box: no title; its head is the lock and the secret's name.
-    modal("fx-pin", T::FACTORIES_PIN_W, "pin-cancel", "", body, fx, window, cx)
+    modal("fx-pin", T::FACTORIES_PIN_W, "pin-cancel", "", body, p, window, cx)
 }
 
 /// "Update this secret’s lock" (crundi-secret-lock.js drawUpgrade).
-fn upgrade_dialog(fx: &mut Fx, window: &mut Window, cx: &mut Context<Fx>) -> AnyElement {
-    let (name, lock, a, b2, err, busy) = rd(fx, |d| { let x = d.up.queue.first().cloned().unwrap_or_default(); (x.1, x.2, d.up.a.clone(), d.up.b.clone(), d.up.err.clone(), d.up.busy) });
+fn upgrade_dialog(x: &LockForm, p: &mut P, window: &mut Window, cx: &mut Context<P>) -> AnyElement {
+    let LockForm { name, lock, a, b: b2, err, busy } = x.clone();
     let why = up_why(&a, &b2);
     let ready = passphrase_ok(&a) && a == b2;
-    let first = parts::line(&mut fx.p, "up|a", &a, "New passphrase", false, true, parts::Commit::Change, window, cx, |v, cx| set("pin", "up-a", &v, cx));
-    let second = parts::line(&mut fx.p, "up|b", &b2, "Confirm the passphrase", false, true, parts::Commit::Change, window, cx, |v, cx| set("pin", "up-b", &v, cx));
+    let first = parts::line(p, "up|a", &a, "New passphrase", false, true, parts::Commit::Change, window, cx, |v, cx| set("pin", "up-a", &v, cx));
+    let second = parts::line(p, "up|b", &b2, "Confirm the passphrase", false, true, parts::Commit::Change, window, cx, |v, cx| set("pin", "up-b", &v, cx));
     let body = vec![
         div().flex().items_center().gap(T::SP_8).child(w::icon(IconName::Lock, T::ICON_LG)).child(div().text_size(T::TEXT_15).font_weight(T::W_SEMIBOLD).child("Update this secret\u{2019}s lock")).into_any_element(),
         div().text_size(T::TEXT_13).font_weight(T::W_SEMIBOLD).child(if name.is_empty() { "This secret".to_string() } else { name }).into_any_element(),
@@ -854,28 +922,27 @@ fn upgrade_dialog(fx: &mut Fx, window: &mut Window, cx: &mut Context<Fx>) -> Any
             .child(btn("pin-up-later", "Not now", None, "", !busy, false).on_click(|_, _, cx| fact("pin-up-later", "", "", cx)))
             .child(btn("pin-up-go", if busy { "Updating…" } else { "Update" }, None, "primary", ready && !busy, false).on_click(|_, _, cx| fact("pin-up-go", "", "", cx))).into_any_element(),
     ];
-    modal("fx-upgrade", T::FACTORIES_PIN_W, "pin-up-later", "", body, fx, window, cx)
+    modal("fx-upgrade", T::FACTORIES_PIN_W, "pin-up-later", "", body, p, window, cx)
 }
 
-fn trigger_dialog(fx: &mut Fx, window: &mut Window, cx: &mut Context<Fx>) -> AnyElement {
-    let (loading, empty, title, cur, factories, rows, preview, history, sample_open, history_open, hook, editing) = rd(fx, |d| { let t = &d.tr;
-        (t.loading, t.empty, t.title.clone(), t.cur.clone(), t.factories.clone(), t.rows.clone(), t.preview.clone(), t.history.clone(), t.sample_open, t.history_open, t.hook.clone(), t.saved.is_some()) });
+fn trigger_dialog(x: &TriggerForm, p: &mut P, window: &mut Window, cx: &mut Context<P>) -> AnyElement {
+    let TriggerForm { loading, empty, title, cur, factories, rows, preview, history, sample_open, history_open, hook, editing } = x.clone();
     let stack = window.viewport_size().width < T::FACTORIES_PAIR_STACK;
     let mut body: Vec<AnyElement> = vec![];
-    if loading { body.push(note("note", "Loading…").into_any_element()); return modal("fx-trig", T::FACTORIES_MODAL_WIDE, "tr-close", &title, body, fx, window, cx); }
+    if loading { body.push(note("note", "Loading…").into_any_element()); return modal("fx-trig", T::FACTORIES_MODAL_WIDE, "tr-close", &title, body, p, window, cx); }
     if empty {
         body.push(note("note", "There are no runnable factories yet. Create one in the Factories tab first.").into_any_element());
         body.push(div().child(btn("tr-close-e", "Close", None, "ghost", true, false).on_click(|_, _, cx| fact("tr-close", "", "", cx))).into_any_element());
-        return modal("fx-trig", T::FACTORIES_MODAL_WIDE, "tr-close", &title, body, fx, window, cx);
+        return modal("fx-trig", T::FACTORIES_MODAL_WIDE, "tr-close", &title, body, p, window, cx);
     }
     let kind = KINDS.iter().position(|k| *k == s(&cur, "kind")).unwrap_or(0);
-    let tline = |k: &'static str, v: &str, ph: &str, mono: bool, fx: &mut Fx, window: &mut Window, cx: &mut App| parts::line(&mut fx.p, &format!("trig|{k}"), v, ph, mono, false, parts::Commit::Change, window, cx, move |t, cx| set("trig", k, &t, cx));
+    let tline = |k: &'static str, v: &str, ph: &str, mono: bool, p: &mut P, window: &mut Window, cx: &mut App| parts::line(p, &format!("trig|{k}"), v, ph, mono, false, parts::Commit::Change, window, cx, move |t, cx| set("trig", k, &t, cx));
     let fi = factories.iter().position(|x| s(x, "id") == s(&cur, "factoryId")).unwrap_or(0);
-    body.push(pair(stack, field("Name", "", "", tline("name", &s(&cur, "name"), "Cards to the team", false, fx, window, cx)),
+    body.push(pair(stack, field("Name", "", "", tline("name", &s(&cur, "name"), "Cards to the team", false, p, window, cx)),
         field("Factory", "", "", sel("tr-factory", "trig", "factory", factories.iter().map(|f| s(f, "name")).collect(), fi))).into_any_element());
     body.push(field("Start when", "", "", sel("tr-kind", "trig", "kind", vec!["A kanban card enters a column".into(), "A time of day".into(), "A webhook is called".into()], kind)).into_any_element());
     if kind == 1 {
-        body.push(field("At (this server's time)", "", "", tline("at", &{ let a = s(&cur["schedule"], "at"); if a.is_empty() { "09:00".into() } else { a } }, "09:00", false, fx, window, cx)).into_any_element());
+        body.push(field("At (this server's time)", "", "", tline("at", &{ let a = s(&cur["schedule"], "at"); if a.is_empty() { "09:00".into() } else { a } }, "09:00", false, p, window, cx)).into_any_element());
         let days: Vec<i64> = arr(&cur["schedule"], "days").iter().filter_map(|x| x.as_i64()).collect();
         let mut row = div().flex().gap(T::SP_4);
         for (i, dn) in model::DAYS.iter().enumerate() {
@@ -893,10 +960,10 @@ fn trigger_dialog(fx: &mut Fx, window: &mut Window, cx: &mut Context<Fx>) -> Any
         .child(div().flex().flex_col().gap(T::SP_2)
             .child(div().text_size(T::TEXT_13).font_weight(T::W_BOLD).child("Change request"))
             .child(div().text_size(T::TEXT_12).text_color(T::text_secondary()).child(model::trigger_cr_head(&s(&cur, "kind")))))
-        .child(field("Title", "required", "", tline("title", &s(&cur["cr"], "title"), "", false, fx, window, cx)));
+        .child(field("Title", "required", "", tline("title", &s(&cur["cr"], "title"), "", false, p, window, cx)));
     for sec in &rows {
         let k = format!("sec:{}", sec.id);
-        cr = cr.child(field(&sec.label, "", "", parts::area(&mut fx.p, &format!("trig|{k}"), &sec.value, &sec.hint, sec.rows as usize, false, window, cx, move |v, cx| set("trig", &k, &v, cx))));
+        cr = cr.child(field(&sec.label, "", "", parts::area(p, &format!("trig|{k}"), &sec.value, &sec.hint, sec.rows as usize, false, window, cx, move |v, cx| set("trig", &k, &v, cx))));
     }
     body.push(cr.into_any_element());
     body.push(pair(stack,
@@ -915,14 +982,14 @@ fn trigger_dialog(fx: &mut Fx, window: &mut Window, cx: &mut Context<Fx>) -> Any
                 .child(div().text_size(T::TEXT_12).text_color(T::text_secondary()).child("Public URL, so every call must prove it is from you: the key, or a signature made with the secret. Calls are answered at once; the change request above is filled from the call's JSON.")))
             .child(field("Security", "", "", sel("tr-auth", "trig", "auth", vec!["A key in the URL (or X-Crundi-Key / Bearer header)".into(), "Signed with a secret (HMAC-SHA256)".into()], auth_i)));
         if auth_i == 1 {
-            c = c.child(pair(stack, field("Signature header", "", "", tline("sig-h", &{ let x = s(wh, "signatureHeader"); if x.is_empty() { "x-crundi-signature".into() } else { x } }, "x-crundi-signature", true, fx, window, cx)),
-                field("Timestamp header (optional)", "", "", tline("ts-h", &s(wh, "timestampHeader"), "None (Grafana: X-Grafana-Alerting-Signature-Timestamp)", true, fx, window, cx))));
+            c = c.child(pair(stack, field("Signature header", "", "", tline("sig-h", &{ let x = s(wh, "signatureHeader"); if x.is_empty() { "x-crundi-signature".into() } else { x } }, "x-crundi-signature", true, p, window, cx)),
+                field("Timestamp header (optional)", "", "", tline("ts-h", &s(wh, "timestampHeader"), "None (Grafana: X-Grafana-Alerting-Signature-Timestamp)", true, p, window, cx))));
         }
-        c = c.child(field("Idempotency key", "a call with a key already seen is not processed again", "", tline("idem", &s(wh, "idempotency"), "{{payload.messageId}}", true, fx, window, cx)))
+        c = c.child(field("Idempotency key", "a call with a key already seen is not processed again", "", tline("idem", &s(wh, "idempotency"), "{{payload.messageId}}", true, p, window, cx)))
             .child(w::disclosure("tr-sample", "Try it with a sample payload", sample_open).on_click(|_, _, cx| fact("tr-sample", "", "", cx)));
         if sample_open {
             let mut sp = div().flex().flex_col().gap(T::SP_8)
-                .child(parts::area(&mut fx.p, "trig|sample", &s(&cur, "_sample"), "{\"messageId\": \"a1\", \"message\": \"CPU above 90% on web-1\"}", 4, true, window, cx, |v, cx| set("trig", "sample", &v, cx)))
+                .child(parts::area(p, "trig|sample", &s(&cur, "_sample"), "{\"messageId\": \"a1\", \"message\": \"CPU above 90% on web-1\"}", 4, true, window, cx, |v, cx| set("trig", "sample", &v, cx)))
                 .child(div().child(btn("tr-preview", "Preview", None, "ghost", true, false).on_click(|_, _, cx| fact("tr-preview", "", "", cx))));
             for l in &preview { sp = sp.child(note(&l.kind, l.text.clone())); }
             c = c.child(sp);
@@ -931,8 +998,8 @@ fn trigger_dialog(fx: &mut Fx, window: &mut Window, cx: &mut Context<Fx>) -> Any
     }
     if let Some(h) = hook {
         let mut c = div().flex().flex_col().gap(T::SP_8)
-            .child(field("Webhook URL (POST, JSON body)", "", "", parts::line(&mut fx.p, "trig|hook-url", &h.url, "", true, false, parts::Commit::Leave, window, cx, |_, _| {})));
-        if h.signed { c = c.child(field("Secret (sign the raw body with HMAC-SHA256)", "", "", parts::line(&mut fx.p, "trig|hook-secret", &h.secret, "", true, false, parts::Commit::Leave, window, cx, |_, _| {}))); }
+            .child(field("Webhook URL (POST, JSON body)", "", "", parts::line(p, "trig|hook-url", &h.url, "", true, false, parts::Commit::Leave, window, cx, |_, _| {})));
+        if h.signed { c = c.child(field("Secret (sign the raw body with HMAC-SHA256)", "", "", parts::line(p, "trig|hook-secret", &h.secret, "", true, false, parts::Commit::Leave, window, cx, |_, _| {}))); }
         if !h.hint.is_empty() { c = c.child(note("meta", h.hint.clone())); }
         if !h.curl.is_empty() { c = c.child(div().font_family(T::MONO).text_size(T::TEXT_11).text_color(T::text_muted()).child(h.curl.clone())); }
         if !h.seen.is_empty() { c = c.child(note("meta", h.seen.clone())); }
@@ -949,16 +1016,14 @@ fn trigger_dialog(fx: &mut Fx, window: &mut Window, cx: &mut Context<Fx>) -> Any
         .child(div().flex_1())
         .child(btn("tr-close", "Close", None, "ghost", true, false).on_click(|_, _, cx| fact("tr-close", "", "", cx)))
         .child(btn("tr-save", "Save", Some(IconName::Check), "primary", true, false).on_click(|_, _, cx| fact("tr-save", "", "", cx))).into_any_element());
-    modal("fx-trig", T::FACTORIES_MODAL_WIDE, "tr-close", &title, body, fx, window, cx)
+    modal("fx-trig", T::FACTORIES_MODAL_WIDE, "tr-close", &title, body, p, window, cx)
 }
 
 /// A person's transcript (.fx-chatwrap): a sheet on the right, over the scrim.
-fn chat_sheet(fx: &mut Fx, window: &mut Window, cx: &mut Context<Fx>) -> AnyElement {
-    let (name, chat) = rf(fx, |f| (f.chat_name.clone(), f.chat.as_ref().map(|c| c.0.clone()).unwrap_or_default()));
-    let (focus, _) = handles(fx, "fx-chat", cx);
+fn chat_sheet(x: &Sheet, focus: FocusHandle, window: &mut Window, cx: &mut App) -> AnyElement {
     let vp = window.viewport_size();
     // The chat page in the frame (.fx-chatbox iframe): its header, the conversation, the box.
-    let page = super::view::transcript_body(fx, &chat, "chat-close", window, cx);
+    let page = super::view::transcript_body(&x.chat, "chat-close", &x.project, window, cx);
     deferred(anchored().position(point(px(0.), px(0.))).child(
         div().id("fx-chat-scrim").occlude().w(vp.width).h(vp.height).bg(T::scrim()).flex().justify_end()
             .on_mouse_down(MouseButton::Left, |_, _, cx| fact("chat-close", "", "", cx))
@@ -966,7 +1031,7 @@ fn chat_sheet(fx: &mut Fx, window: &mut Window, cx: &mut Context<Fx>) -> AnyElem
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_key_down(|e, _, cx| if e.keystroke.key == "escape" { fact("chat-close", "", "", cx) })
                 .child(div().flex().flex_none().items_center().gap(T::SP_8).px(T::SP_10).py(T::SP_8).border_b_1().border_color(T::border())
-                    .child(div().flex_1().min_w_0().truncate().text_size(T::TEXT_14).font_weight(T::W_BOLD).child(name))
+                    .child(div().flex_1().min_w_0().truncate().text_size(T::TEXT_14).font_weight(T::W_BOLD).child(x.name.clone()))
                     .child(btn("chat-tab", "Open in a new tab", None, "ghost", true, false).on_click(|_, _, cx| fact("chat-tab", "", "", cx)))
                     .child(btn("chat-close", "Close", Some(IconName::X), "ghost", true, false).on_click(|_, _, cx| fact("chat-close", "", "", cx))))
                 .child(div().flex().flex_col().flex_1().min_h_0().child(page))),

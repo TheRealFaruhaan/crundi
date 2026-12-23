@@ -3,8 +3,7 @@
 //! panel's (Follow, Details as a drawer, a transcript over the graph): never
 //! both on show. It reads the run (/api/factory-runs/get: the summary, the
 //! factory's snapshot and the history) and its journal (/events, only what
-//! is new), on the server's factoryRun event and every few seconds while on
-//! show (a missed push must not leave it behind).
+//! is new), on the server's factoryRun event.
 //!
 //! The web folds the journal with the server's reducer to replay any
 //! moment; so does this client (journal.rs, on the same engine as the Dry
@@ -12,9 +11,16 @@
 //! its asks and its history as they were then. Live, it draws the run from
 //! the server's record.
 //!
-//! What ticks while on show: the run's duration with the poll (every 3 s,
-//! as the web's re-render on each poll) and a Wait's countdown every second
-//! (the web's WaitCard), each drawing only when its words change.
+//! What ticks, only while on show and live: one read a minute in case an
+//! event was missed (`Tick::Read`; the server's events do the rest, and one
+//! that comes during a read asks once more after it), the run's duration when
+//! its minute turns (`Tick::Words`), a Wait's countdown each second
+//! (`Tick::Waits`, the web's WaitCard). Each draws only the part whose words
+//! changed.
+//!
+//! What is drawn (store.rs): `RunView` places the parts of a run, each a view
+//! of its own. A count of tokens is in the figures and the facts, never in
+//! the canvas; panning is the canvas alone.
 //!
 //! A person's transcript is their live chat (the web's /chat/<id> page in a
 //! frame): the chat area's log and box (crundi_chat), on a store of its own
@@ -22,7 +28,8 @@
 
 use super::model::{self, arr, b, n, s, truthy, Rect};
 use super::parts::{self, btn, kv, note, AskRow, Edge, Kv, Node, Opt, Out, StepRow, Tl, Wait, Worker};
-use super::{act as fact, with as fwith, Fx};
+use super::store::{self, Leaf, Part, RunStore, Shared};
+use super::{act as fact, with as fwith};
 use crundi_theme::{IconName, T};
 use crundi_widgets as w;
 use gpui::{prelude::FluentBuilder as _, *};
@@ -73,10 +80,8 @@ pub(crate) struct V {
     limits_open: bool,
     limits: Value,
     findings_open: bool,
-    /// The poll while the graph is on show (F52): none while it is hidden.
-    timer: Option<Task<()>>,
-    /// A Wait's countdown (every second) while one is on show, live.
-    wait_timer: Option<Task<()>>,
+    /// What ticks (`Tick`), each only while it is wanted.
+    ticking: [Option<Task<()>>; 3],
     /// The journal folded (journal.rs): recs[i] is the run after i events
     /// (recs[0] none), made as far as a replay asked.
     recs: Vec<Value>,
@@ -90,56 +95,96 @@ pub(crate) struct V {
     state: String,
     error: String,
     fetching: bool,
+    /// Something happened during the read: read once more after it.
+    again: bool,
     moved: bool,
     base: String,
     // What it shows.
     ui: Vx,
-    nodes: Vec<Node>,
-    edges: Vec<Edge>,
-    working: Vec<Worker>,
-    kv: Vec<Kv>,
-    asks: Vec<AskRow>,
-    waits: Vec<Wait>,
-    findings: Vec<String>,
-    timeline: Vec<Tl>,
-    steps: Vec<StepRow>,
+    nodes: Shared<Vec<Node>>,
+    edges: Shared<Vec<Edge>>,
+    working: Shared<Vec<Worker>>,
+    kv: Shared<Vec<Kv>>,
+    asks: Shared<Vec<AskRow>>,
+    waits: Shared<Vec<Wait>>,
+    findings: Shared<Vec<String>>,
+    timeline: Shared<Vec<Tl>>,
+    steps: Shared<Vec<StepRow>>,
+}
+
+impl V {
+    /// No longer the run on show.
+    pub(crate) fn stop_timers(&mut self) { self.ticking = Default::default(); }
+    pub(crate) fn project(&self) -> String { self.run.as_ref().map(|r| s(r, "project")).unwrap_or_default() }
+    /// Its run still moves (nothing known of it yet: it may).
+    fn moving(&self) -> bool { self.run.as_ref().is_none_or(model::is_active) }
 }
 
 pub(crate) fn blank() -> V { V { z: 1.0, tab: "run".into(), ..Default::default() } }
 
-fn with<R>(cx: &mut App, f: impl FnOnce(&mut V) -> R) -> R { super::with_fx(cx, |x| f(&mut x.v)) }
-/// While drawing: the graph's state and the tab's, from the store being drawn.
-fn rv<R>(fx: &mut Fx, f: impl FnOnce(&mut V) -> R) -> R { f(&mut fx.v) }
+fn with<R>(cx: &mut App, f: impl FnOnce(&mut V) -> R) -> R { store::handles(cx).run.update(cx, |r, _| f(&mut r.v)) }
 
-/// Every few seconds while the graph is on show (ACTIVITY_MS): a missed push
-/// must not leave it behind. The poll runs only while the graph shows (F52):
-/// started when it is shown, dropped when it is hidden or closed; with no
-/// graph on show there is no timer at all.
-pub fn sync_timer(cx: &mut App) {
-    let on = showing(cx);
-    let has = with(cx, |v| v.timer.is_some());
-    if on == has { return; }
-    if !on { with(cx, |v| v.timer = None); return; }
-    let t = cx.spawn(async move |cx: &mut AsyncApp| loop {
-        cx.background_executor().timer(std::time::Duration::from_millis(3000)).await;
-        let go = cx.update(|cx| { if showing(cx) { tick_progress(cx); fetch(cx); true } else { with(cx, |v| { v.timer = None; v.wait_timer = None; }); false } });
-        if !go { break; }
-    });
-    with(cx, |v| v.timer = Some(t));
+// ─── What ticks ───
+
+/// What ticks while the graph is on show, and how often.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Tick {
+    /// A read in case an event was missed: a minute.
+    Read,
+    /// The run's duration: when its minute turns.
+    Words,
+    /// A Wait's countdown: a second.
+    // 4a: `w::elapsed` counts by itself; this one goes then.
+    Waits,
+}
+const TICKS: [Tick; 3] = [Tick::Read, Tick::Words, Tick::Waits];
+const READ_MS: u64 = 60_000;
+
+impl Tick {
+    /// Wanted now: on show, and something of it moves.
+    fn wanted(self, v: &V) -> bool {
+        match self { Tick::Read => v.moving(), Tick::Words => v.ui.state == "ok" && v.moving(), Tick::Waits => v.at.is_none() && !v.waits.is_empty() }
+    }
+    fn wait_ms(self, v: &V) -> u64 {
+        match self {
+            Tick::Read => READ_MS,
+            Tick::Words => model::iso_ms(&v.run.as_ref().map(|r| s(r, "createdAt")).unwrap_or_default()).map(|t| next_minute(model::now_ms() - t)).unwrap_or(60_000),
+            Tick::Waits => 1000,
+        }
+    }
+    fn go(self, cx: &mut App) {
+        let changed = match self {
+            Tick::Read => { fetch(cx); return; }
+            Tick::Words => with(cx, |v| { let p = v.run.as_ref().map(|r| model::progress(r, model::now_ms())).unwrap_or_default(); let c = p != v.ui.progress; v.ui.progress = p; c }),
+            Tick::Waits => with(cx, |v| { let now = v.run.as_ref().map(|r| waits_of(r, model::now_ms(), &v.base)).unwrap_or_default(); v.waits.put(now) }),
+        };
+        if changed { super::publish(cx); }
+    }
 }
 
-/// The run's duration as the web's progress line reads it now (Date.now()
-/// at each poll's re-render): drawn again only when its words changed.
-fn tick_progress(cx: &mut App) {
-    let changed = with(cx, |v| {
-        let Some(run) = v.run.as_ref() else { return false };
-        if v.ui.state != "ok" { return false; }
-        let p = model::progress(run, model::now_ms());
-        if p == v.ui.progress { return false; }
-        v.ui.progress = p;
-        true
-    });
-    if changed { super::bump(cx); }
+/// When a duration in whole minutes (rounded, model::dur_round) next reads otherwise.
+fn next_minute(ms: f64) -> u64 { (60_000.0 - (ms.max(0.0) + 30_000.0) % 60_000.0) as u64 + 20 }
+
+/// Start what is wanted, stop what is not: with no graph on show, or a run
+/// that ended, nothing ticks at all.
+pub fn sync_ticks(cx: &mut App) {
+    let shown = showing(cx);
+    for t in TICKS {
+        let (want, has) = with(cx, |v| (shown && t.wanted(v), v.ticking[t as usize].is_some()));
+        if want == has { continue; }
+        if !want { with(cx, |v| v.ticking[t as usize] = None); continue; }
+        let task = cx.spawn(async move |cx: &mut AsyncApp| loop {
+            let ms = cx.update(|cx| with(cx, |v| t.wait_ms(v)));
+            cx.background_executor().timer(std::time::Duration::from_millis(ms)).await;
+            let go = cx.update(|cx| {
+                if !(showing(cx) && with(cx, |v| t.wanted(v))) { with(cx, |v| v.ticking[t as usize] = None); return false; }
+                t.go(cx);
+                true
+            });
+            if !go { break; }
+        });
+        with(cx, |v| v.ticking[t as usize] = Some(task));
+    }
 }
 
 /// The Waits in progress as the run pane shows them (WaitCard), at `now`.
@@ -153,33 +198,8 @@ fn waits_of(run: &Value, now: f64, base: &str) -> Vec<Wait> {
     }).collect()
 }
 
-/// A Wait's countdown ticks every second while one shows, live (WaitCard's
-/// interval); no timer otherwise. Drawn only when its words change.
-fn sync_wait_timer(cx: &mut App) {
-    let want = showing(cx) && with(cx, |v| v.at.is_none() && !v.waits.is_empty());
-    let has = with(cx, |v| v.wait_timer.is_some());
-    if want == has { return; }
-    if !want { with(cx, |v| v.wait_timer = None); return; }
-    let t = cx.spawn(async move |cx: &mut AsyncApp| loop {
-        cx.background_executor().timer(std::time::Duration::from_millis(1000)).await;
-        let go = cx.update(|cx| {
-            if !showing(cx) || with(cx, |v| v.at.is_some() || v.waits.is_empty()) { with(cx, |v| v.wait_timer = None); return false; }
-            let changed = with(cx, |v| {
-                let Some(run) = v.run.as_ref() else { return false };
-                let now = waits_of(run, model::now_ms(), &v.base);
-                if now == v.waits { return false; }
-                v.waits = now;
-                true
-            });
-            if changed { super::bump(cx); }
-            true
-        });
-        if !go { break; }
-    });
-    with(cx, |v| v.wait_timer = Some(t));
-}
-
-pub fn reset(cx: &mut App) { with(cx, |v| *v = blank()); }
+/// Nothing open (signed out).
+pub fn reset(cx: &mut App) { let gn = with(cx, |v| v.gn + 1); store::show_run(V { gn, ..blank() }, cx); }
 pub fn run_id(cx: &mut App) -> String { with(cx, |v| v.id.clone()) }
 pub fn is_panel(cx: &mut App) -> bool { with(cx, |v| v.open && v.panel) }
 
@@ -197,52 +217,75 @@ pub fn open(id: &str, panel: bool, cx: &mut App) {
         // The canvas reports its own size (the tab's and the panel's differ): fit after that.
         let base = parts::base(cx);
         let (cw, ch) = parts::bounds_in(cx, "cv-v").map(|b| (f32::from(b.size.width), f32::from(b.size.height))).unwrap_or((0.0, 0.0));
-        with(cx, |v| { *v = V { open: true, id: id.to_string(), panel, z: 1.0, tab: "run".into(), follow: panel, state: "loading".into(), base, cw, ch, ..Default::default() }; });
+        let gn = with(cx, |v| v.gn + 1);
+        store::show_run(V { open: true, id: id.to_string(), panel, z: 1.0, tab: "run".into(), follow: panel, state: "loading".into(), base, cw, ch, gn, ..Default::default() }, cx);
         build(cx);
         super::caps(cx, |c, cx| { with(cx, |v| v.pause_opts = c.iter().any(|x| x == "factory-pause-options")); });
     }
     fetch(cx);
-    sync_timer(cx);
+    sync_ticks(cx);
 }
 
 pub fn close(cx: &mut App) {
-    with(cx, |v| { v.open = false; v.chat = None; v.ui.chat = false; v.timer = None; v.wait_timer = None; });
+    with(cx, |v| { v.open = false; v.chat = None; v.ui.chat = false; v.stop_timers(); });
 }
 
-/// The journal (only what is new) and the run's record, then drawn.
+/// A read of a run: which, from where in its journal, for which opening of it.
+pub(crate) struct Ask { id: String, from: usize, gn: u64 }
+
+/// A read begins, unless one is going: that one asks once more when it ends
+/// (what happened since may not be in its answer).
+fn begin(v: &mut V) -> Option<Ask> {
+    if v.id.is_empty() { return None; }
+    if v.fetching { v.again = true; return None; }
+    v.fetching = true;
+    Some(Ask { id: v.id.clone(), from: v.events.len(), gn: v.gn })
+}
+
+/// The journal (only what is new) and the run's record.
 pub fn fetch(cx: &mut App) {
-    let (id, from, gn, busy) = with(cx, |v| { let b = v.fetching; v.fetching = true; (v.id.clone(), v.events.len(), v.gn, b) });
-    if id.is_empty() || busy { if id.is_empty() { with(cx, |v| v.fetching = false); } return; }
-    let ep = format!("/api/factory-runs/events?id={}&from={from}", parts::enc(&id));
-    let rp = format!("/api/factory-runs/get?id={}", parts::enc(&id));
+    let Some(ask) = with(cx, begin) else { return };
+    #[cfg(test)]
+    test::counted();
+    let ep = format!("/api/factory-runs/events?id={}&from={}", parts::enc(&ask.id), ask.from);
+    let rp = format!("/api/factory-runs/get?id={}", parts::enc(&ask.id));
     crundi_shell::call(cx, move |api| {
         let e = api.get(&ep).unwrap_or_else(|e| json!({ "ok": false, "error": e.to_string() }));
         let r = api.get(&rp).unwrap_or_else(|e| json!({ "ok": false, "error": e.to_string() }));
         Ok(json!({ "e": e, "r": r }))
-    }, move |res, cx| {
-        with(cx, |v| v.fetching = false);
-        let Ok(x) = res else { return };
-        if with(cx, |v| v.id != id || v.gn != gn || !v.open) { return; }
-        let (e, r) = (&x["e"], &x["r"]);
-        let mut again = false;
-        // What the graph showed: an answer that changes nothing draws nothing
-        // (the timer's fetch, every few seconds while on show, is usually that).
-        let before = with(cx, |v| (v.run.clone(), v.events.len(), v.state.clone(), v.error.clone()));
-        with(cx, |v| {
-            if b(r, "ok") { v.run = Some(r["run"].clone()); v.state = "ok".into(); }
-            else if v.run.is_none() { let er = parts::err_text(r, ""); if !er.is_empty() { v.state = "error".into(); v.error = er; } }
-            if b(e, "ok") {
-                let evs = arr(e, "events");
-                if !evs.is_empty() && n(e, "from") as usize == v.events.len() { v.events.extend(evs.iter().cloned()); }
-                else if (n(e, "total") as usize) < v.events.len() { v.events.clear(); v.recs.clear(); again = true; }
-            }
-        });
-        if with(cx, |v| (v.run.clone(), v.events.len(), v.state.clone(), v.error.clone())) != before {
-            build(cx);
-            super::bump(cx);
+    }, move |res, cx| if answered(&ask, res.ok(), cx) { fetch(cx) });
+}
+
+/// The answer, put in; what differs is drawn, and an answer that changes
+/// nothing draws nothing. True: read once more.
+fn answered(ask: &Ask, res: Option<Value>, cx: &mut App) -> bool {
+    // Another run is on show since (or this one, opened again): late.
+    let Some(mut again) = with(cx, |v| { if v.id != ask.id || v.gn != ask.gn { return None; } v.fetching = false; let a = std::mem::take(&mut v.again); v.open.then_some(a) }) else { return false };
+    let Some(x) = res else { return again };
+    let (e, r) = (&x["e"], &x["r"]);
+    let changed = with(cx, |v| {
+        let mut changed = false;
+        if b(r, "ok") {
+            changed = v.state != "ok" || v.run.as_ref() != Some(&r["run"]);
+            if changed { v.run = Some(r["run"].clone()); v.state = "ok".into(); }
+        } else if v.run.is_none() {
+            let er = parts::err_text(r, "");
+            if !er.is_empty() && (v.state != "error" || v.error != er) { v.state = "error".into(); v.error = er; changed = true; }
         }
-        if again { fetch(cx); }
+        if b(e, "ok") {
+            let evs = arr(e, "events");
+            if !evs.is_empty() && n(e, "from") as usize == v.events.len() { v.events.extend(evs.iter().cloned()); changed = true; }
+            // A shorter journal than the one held: from its start.
+            else if (n(e, "total") as usize) < v.events.len() { v.events.clear(); v.recs.clear(); again = true; changed = true; }
+        }
+        changed
     });
+    if changed {
+        build(cx);
+        super::publish(cx);
+        sync_ticks(cx);
+    }
+    again
 }
 
 // ─── Building what it shows ───
@@ -438,9 +481,9 @@ pub fn build(cx: &mut App) {
     vx.bx = bounds.x; vx.by = bounds.y; vx.bw = bounds.w; vx.bh = bounds.h;
     with(cx, |v| {
         vx.zoom = v.z; vx.pan_x = v.px; vx.pan_y = v.py;
-        v.ui = vx; v.nodes = out_nodes; v.edges = out_edges; v.kv = kv; v.asks = asks; v.waits = waits; v.findings = findings; v.steps = steps; v.timeline = timeline; v.working = working;
+        v.ui = vx; v.nodes.put(out_nodes); v.edges.put(out_edges); v.kv.put(kv); v.asks.put(asks); v.waits.put(waits); v.findings.put(findings); v.steps.put(steps); v.timeline.put(timeline); v.working.put(working);
     });
-    sync_wait_timer(cx);
+    sync_ticks(cx);
 }
 
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
@@ -636,7 +679,7 @@ pub fn open_chat(chat: &str, name: &str, cx: &mut App) {
         return;
     }
     fwith(cx, |s2| { s2.chat = Some((chat.to_string(), name.to_string())); s2.chat_name = if name.is_empty() { "Chat".into() } else { name.to_string() }; s2.chat_open = true; });
-    super::bump(cx);
+    super::publish(cx);
 }
 
 // ─── A person's live chat (the web's /chat/<id> page in a frame) ───
@@ -656,20 +699,22 @@ pub struct ChatView {
 impl ChatView { pub(crate) fn head(&self) -> Entity<ChatHead> { self.head.clone() } }
 
 /// The chats a transcript shows now: the panel's (over the graph), the tab's sheet.
-fn wanted_chats(fx: &Fx) -> Vec<String> {
-    let mut out = vec![];
-    if fx.v.open && fx.v.panel && let Some((id, _)) = &fx.v.chat { out.push(id.clone()); }
-    if fx.f.chat_open && let Some((id, _)) = &fx.f.chat && !out.contains(id) { out.push(id.clone()); }
+fn wanted_chats(cx: &mut App) -> Vec<String> {
+    let over = with(cx, |v| v.chat.as_ref().filter(|_| v.open && v.panel).map(|c| c.0.clone()));
+    let sheet = fwith(cx, |f| f.chat.as_ref().filter(|_| f.chat_open).map(|c| c.0.clone()));
+    let mut out: Vec<String> = over.into_iter().collect();
+    if let Some(id) = sheet && !out.contains(&id) { out.push(id); }
     out
 }
 
-/// Transcripts no longer on show let go of their chat (from a handler: the
-/// store's `bump`). Unsubscribed unless the chat area holds it too.
+/// Transcripts no longer on show let go of their chat (from a handler:
+/// `publish`). Unsubscribed unless the chat area holds it too.
 pub(crate) fn release_chats(cx: &mut App) {
-    let gone: Vec<String> = super::with_fx(cx, |fx| {
-        let want = wanted_chats(fx);
-        let gone: Vec<String> = fx.f.chats.iter().filter(|c| !want.contains(&c.id)).map(|c| c.id.clone()).collect();
-        fx.f.chats.retain(|c| want.contains(&c.id));
+    if fwith(cx, |f| f.chats.is_empty()) { return; }
+    let want = wanted_chats(cx);
+    let gone: Vec<String> = fwith(cx, |f| {
+        let gone: Vec<String> = f.chats.iter().filter(|c| !want.contains(&c.id)).map(|c| c.id.clone()).collect();
+        f.chats.retain(|c| want.contains(&c.id));
         gone
     });
     for id in gone { if crundi_chat::find(cx, &id).is_none() { crundi_shell::unsubscribe(cx, &id); } }
@@ -679,7 +724,7 @@ pub(crate) fn release_chats(cx: &mut App) {
 /// update per chat; a chat the chat area let go of is subscribed again.
 pub(crate) fn route_chat(batch: &[crundi_core::live::Event], cx: &mut App) {
     for e in batch { if let crundi_core::live::Event::SecretRequests(v) = e { super::cp_head::on_requests(v, cx); } }
-    let stores: Vec<(String, Entity<crundi_chat::store::ChatStore>)> = super::with_fx(cx, |fx| fx.f.chats.iter().map(|c| (c.id.clone(), c.pane.store.clone())).collect());
+    let stores: Vec<(String, Entity<crundi_chat::store::ChatStore>)> = fwith(cx, |f| f.chats.iter().map(|c| (c.id.clone(), c.pane.store.clone())).collect());
     if stores.is_empty() { return; }
     for (id, st) in &stores {
         let msgs: Vec<Value> = batch.iter().filter_map(|e| match e {
@@ -693,16 +738,15 @@ pub(crate) fn route_chat(batch: &[crundi_core::live::Event], cx: &mut App) {
     if batch.iter().any(|e| matches!(e, crundi_core::live::Event::State(_))) {
         let gone: Vec<String> = stores.iter().map(|(id, _)| id.clone()).filter(|id| crundi_chat::find(cx, id).is_none()).collect();
         for id in gone {
-            let was_shared = super::with_fx(cx, |fx| fx.f.chats.iter_mut().find(|c| c.id == id).map(|c| std::mem::replace(&mut c.shared, false)).unwrap_or(false));
+            let was_shared = fwith(cx, |f| f.chats.iter_mut().find(|c| c.id == id).map(|c| std::mem::replace(&mut c.shared, false)).unwrap_or(false));
             if was_shared { crundi_shell::subscribe(cx, &id); }
         }
     }
 }
 
 /// The chat's view for a transcript, made (and subscribed) the first time.
-fn chat_of(fx: &mut Fx, id: &str, back: &'static str, project: &str, window: &mut Window, cx: &mut Context<Fx>) -> (crundi_chat::pane::ChatPane, Entity<ChatHead>) {
-    if let Some(c) = fx.f.chats.iter().find(|c| c.id == id) {
-        let (pane, head) = (c.pane.clone(), c.head.clone());
+fn chat_of(id: &str, back: &'static str, project: &str, window: &mut Window, cx: &mut App) -> (crundi_chat::pane::ChatPane, Entity<ChatHead>) {
+    if let Some((pane, head)) = fwith(cx, |f| f.chats.iter().find(|c| c.id == id).map(|c| (c.pane.clone(), c.head.clone()))) {
         head.update(cx, |h, cx| h.set_place(back, project, cx));
         return (pane, head);
     }
@@ -716,7 +760,7 @@ fn chat_of(fx: &mut Fx, id: &str, back: &'static str, project: &str, window: &mu
     // The server replays the conversation on subscribe (ui-history).
     crundi_shell::subscribe(cx, id);
     let shared = crundi_chat::find(cx, id).is_some();
-    fx.f.chats.push(ChatView { id: id.to_string(), pane: pane.clone(), head: head.clone(), shared });
+    fwith(cx, |f| f.chats.push(ChatView { id: id.to_string(), pane: pane.clone(), head: head.clone(), shared }));
     (pane, head)
 }
 
@@ -727,7 +771,7 @@ pub use super::cp_head::ChatHead;
 pub(crate) fn open_in_crundi(chat: &str, cx: &mut App) {
     fwith(cx, |s2| { if s2.chat.as_ref().is_some_and(|c| c.0 == chat) { s2.chat_open = false; } });
     with(cx, |v| if v.chat.as_ref().is_some_and(|c| c.0 == chat) { v.chat = None; });
-    super::bump(cx);
+    super::publish(cx);
     crate::util::show_tab(cx, "workbench");
     let key = format!("live:{chat}");
     cx.defer(move |cx| if let Some(wb) = crundi_workbench::workbench(cx) { wb.update(cx, |w, cx| { if !w.keys().contains(&key) { w.place(&key, cx); } w.focus_key(&key, cx); }); });
@@ -816,7 +860,7 @@ pub fn edit(cx: &mut App, form: &str, k: &str, v: &str) {
 
 pub fn props(cx: &mut App) -> Value {
     // The transcripts' conversations, as their stores hold them (rows, entries, state).
-    let chats: Vec<Value> = super::with_fx(cx, |fx| fx.f.chats.iter().map(|c| (c.id.clone(), c.pane.store.clone(), c.head.clone())).collect::<Vec<_>>()).into_iter().map(|(id, st, head)| {
+    let chats: Vec<Value> = fwith(cx, |f| f.chats.iter().map(|c| (c.id.clone(), c.pane.store.clone(), c.head.clone())).collect::<Vec<_>>()).into_iter().map(|(id, st, head)| {
         let s2 = st.read(cx);
         let m = &s2.meta.read(cx).0;
         // The page's header (#cp-head) and its approval cards (#cp-ask).
@@ -828,8 +872,10 @@ pub fn props(cx: &mut App) -> Value {
 }
 
 fn props_of(cx: &mut App) -> Value {
-    super::with_fx(cx, |fx| {
-        let v = &mut fx.v;
+    let place = store::handles(cx).place;
+    let run = store::handles(cx).run;
+    {
+        let v = &run.read(cx).v;
         let u = &v.ui;
         let mut o = json!({
             "state": u.state, "error": u.error, "panel": u.panel, "name": u.name, "live": u.live, "status": u.st, "stateLabel": u.st_label,
@@ -848,12 +894,12 @@ fn props_of(cx: &mut App) -> Value {
             "asks": v.asks.iter().map(|a| a.prompt.clone()).collect::<Vec<_>>(),
             "waits": v.waits.iter().map(|w| w.head.clone()).collect::<Vec<_>>(),
             "transcript": (|f: &super::F| json!({ "open": f.chat_open || v.chat.is_some(), "name": v.chat.as_ref().map(|c| c.1.clone()).unwrap_or_else(|| f.chat_name.clone()),
-                "chat": v.chat.as_ref().or(f.chat.as_ref()).map(|c| c.0.clone()).unwrap_or_default(), "views": f.chats.iter().map(|c| c.id.clone()).collect::<Vec<_>>() }))(&fx.f),
-            "waitTimer": v.wait_timer.is_some(),
+                "chat": v.chat.as_ref().or(f.chat.as_ref()).map(|c| c.0.clone()).unwrap_or_default(), "views": f.chats.iter().map(|c| c.id.clone()).collect::<Vec<_>>() }))(place.read(cx)),
+            "waitTimer": v.ticking[Tick::Waits as usize].is_some(),
         });
         if let (Value::Object(a), Value::Object(b)) = (&mut o, lists) { a.extend(b); }
         o
-    })
+    }
 }
 
 // ─── Drawing ───
@@ -879,18 +925,217 @@ fn calls() -> Rc<parts::CanvasCalls> {
 fn a(what: &'static str, x: String, y: String) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static { move |_, _, cx| fact(what, &x, &y, cx) }
 fn a0(what: &'static str) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static { a(what, String::new(), String::new()) }
 
-/// The graph (in the tab or the panel).
-pub fn render(fx: &mut Fx, window: &mut Window, cx: &mut Context<Fx>) -> AnyElement {
-    let (u, nodes, edges, working, z, px, py) = rv(fx, |v| (v.ui.clone(), v.nodes.clone(), v.edges.clone(), v.working.clone(), v.z, v.px, v.py));
-    if u.state == "loading" || u.state.is_empty() { return div().p(T::SP_24).child(note("note", "Loading the run…")).into_any_element(); }
-    if u.state == "error" {
-        return div().flex().flex_col().p(T::SP_16).gap(T::SP_10).child(note("err", u.error.clone()))
-            .when(u.back, |d| d.child(div().child(btn("v-back-err", "Back", None, "", true, false).on_click(a0("v-back"))))).into_any_element();
+// ─── What is drawn, part by part ───
+
+/// Which parts are placed, and where (`RunView`).
+#[derive(Clone, Default, PartialEq, Debug)]
+pub struct Frame {
+    pub state: String, pub error: String, pub panel: bool,
+    pub width: f32, pub height: f32,
+    /// The transcript over the graph (the panel's): the chat and its project.
+    pub chat: Option<(String, String)>,
+    pub drawer: bool, pub replay: bool, pub timeline: bool, pub step: bool, pub waits: bool,
+}
+
+/// The run's bars: its name, state and figures, its buttons, what it needs,
+/// who is at work.
+#[derive(Clone, Default, PartialEq, Debug)]
+pub struct Figures {
+    pub panel: bool, pub back: bool, pub compact: bool, pub name: String, pub live: bool, pub st: String, pub st_label: String, pub progress: String,
+    pub follow: bool, pub drawer: bool, pub chat: bool, pub can_pause: bool, pub can_resume: bool, pub can_stop: bool, pub busy: bool,
+    pub pause_menu: bool, pub pause_reset: bool, pub needs_kind: String, pub needs_text: String, pub needs_act: String,
+    pub working: Shared<Vec<Worker>>,
+}
+
+/// The run pane above its Waits: the facts, the limits, the questions.
+#[derive(Clone, Default, PartialEq, Debug)]
+pub struct Facts {
+    pub kv: Shared<Vec<Kv>>, pub live: bool, pub busy: bool,
+    pub has_limits: bool, pub limits_open: bool, pub limits_sum: String, pub l5h: String, pub lweek: String, pub lpar: String, pub lone: String,
+    pub manager_talks: bool, pub manager_chat: bool, pub asks: Shared<Vec<AskRow>>, pub ask_note: String,
+}
+
+/// The Waits: alone, their countdown is each second's.
+#[derive(Clone, Default, PartialEq, Debug)]
+pub struct Waiting { pub waits: Shared<Vec<Wait>>, pub busy: bool }
+
+/// The run pane under them: findings, a crash, a limit reached, an error.
+#[derive(Clone, Default, PartialEq, Debug)]
+pub struct Detail {
+    pub findings: String, pub findings_open: bool, pub list: Shared<Vec<String>>, pub crashed: bool, pub crash: String, pub note: String,
+    pub cap: String, pub err: String, pub hint: String, pub busy: bool,
+}
+
+#[derive(Clone, Default, PartialEq, Debug)]
+pub struct Tabs { pub step: bool, pub timeline: bool }
+
+/// A step's pane.
+#[derive(Clone, Default, PartialEq, Debug)]
+pub struct Step { pub title: String, pub who: String, pub now: String, pub visits: String, pub open_chat: String, pub no_chat: String, pub steps: Shared<Vec<StepRow>> }
+
+/// The replay bar.
+#[derive(Clone, Default, PartialEq, Debug)]
+pub struct Replay { pub at: i32, pub events: i32, pub at_label: String, pub live: bool }
+
+/// A run's parts (store.rs), each drawn by its own view.
+#[derive(Clone)]
+pub struct RunParts {
+    pub frame: Entity<Part<Frame>>, pub figures: Entity<Part<Figures>>, pub canvas: Entity<Part<parts::Canvas>>, pub tabs: Entity<Part<Tabs>>,
+    pub facts: Entity<Part<Facts>>, pub waiting: Entity<Part<Waiting>>, pub detail: Entity<Part<Detail>>, pub step: Entity<Part<Step>>,
+    pub timeline: Entity<Part<Shared<Vec<Tl>>>>, pub replay: Entity<Part<Replay>>,
+    /// The run's tree, as the server lays it out (`run.view.tree`).
+    pub tree: Entity<Part<Value>>,
+}
+impl RunParts {
+    pub fn new(cx: &mut App) -> RunParts {
+        RunParts { frame: Part::new(cx), figures: Part::new(cx), canvas: Part::new(cx), tabs: Part::new(cx), facts: Part::new(cx), waiting: Part::new(cx),
+            detail: Part::new(cx), step: Part::new(cx), timeline: Part::new(cx), replay: Part::new(cx), tree: Part::new(cx) }
     }
-    let key: &'static str = if u.panel { "fx-v-panel" } else { "fx-v-tab" };
-    let width = parts::bounds_of(&fx.p, key).map(|b| b.size.width).unwrap_or(T::FACTORIES_NARROW);
-    let compact = width < T::FACTORIES_COMPACT;
-    let panel = u.panel;
+}
+
+/// Where the graph measures itself.
+fn size_key(panel: bool) -> &'static str { if panel { "fx-v-panel" } else { "fx-v-tab" } }
+
+/// Put in what the run on show looks like now: only the parts that differ
+/// tell their views.
+pub(crate) fn publish(cx: &mut App) {
+    let h = store::handles(cx);
+    let r = h.run.read(cx);
+    let (v, u) = (&r.v, &r.v.ui);
+    if !v.open { return; }
+    let to = r.parts.clone();
+    let room = parts::bounds_of(h.fields.read(cx), size_key(u.panel)).map(|b| b.size).unwrap_or(gpui::size(T::FACTORIES_NARROW, T::FACTORIES_NARROW));
+    let compact = room.width < T::FACTORIES_COMPACT;
+    let project = { let p = v.project(); if p.is_empty() { h.place.read(cx).panel.project.clone() } else { p } };
+    let frame = Frame {
+        state: u.state.clone(), error: u.error.clone(), panel: u.panel, width: room.width.into(), height: room.height.into(),
+        chat: v.chat.as_ref().filter(|_| u.panel && u.chat).map(|c| (c.0.clone(), project)),
+        drawer: u.drawer, replay: !u.panel && u.events > 1, timeline: u.tab == "timeline", step: !u.sel.is_empty(), waits: !v.waits.is_empty(),
+    };
+    let figures = Figures {
+        panel: u.panel, back: u.back, compact, name: u.name.clone(), live: u.live, st: u.st.clone(), st_label: u.st_label.clone(), progress: if compact { String::new() } else { u.progress.clone() },
+        follow: u.follow, drawer: u.drawer, chat: u.chat, can_pause: u.can_pause, can_resume: u.can_resume, can_stop: u.can_stop, busy: u.busy,
+        pause_menu: u.pause_menu, pause_reset: u.pause_reset, needs_kind: u.needs_kind.clone(), needs_text: u.needs_text.clone(), needs_act: u.needs_act.clone(), working: v.working.clone(),
+    };
+    let canvas = parts::Canvas {
+        which: "v", nodes: v.nodes.clone(), edges: v.edges.clone(), zoom: v.z, pan_x: v.px, pan_y: v.py, editable: false, minimap: !u.panel, controls_top: false,
+        bounds: (u.bx, u.by, u.bw, u.bh), conn: None, size: parts::canvas_size(h.fields.read(cx), "v"),
+    };
+    let tabs = Tabs { step: !u.sel.is_empty(), timeline: u.tab == "timeline" };
+    let facts = Facts {
+        kv: v.kv.clone(), live: u.live, busy: u.busy, has_limits: u.has_limits, limits_open: u.limits_open, limits_sum: u.limits_sum.clone(),
+        l5h: u.l5h.clone(), lweek: u.lweek.clone(), lpar: u.lpar.clone(), lone: u.lone.clone(), manager_talks: u.manager_talks, manager_chat: u.manager_chat,
+        asks: v.asks.clone(), ask_note: v.ask_note.clone(),
+    };
+    let waiting = Waiting { waits: v.waits.clone(), busy: u.busy };
+    let detail = Detail {
+        findings: u.findings.clone(), findings_open: v.findings_open, list: v.findings.clone(), crashed: u.crashed, crash: u.crash.clone(), note: v.note.clone(),
+        cap: u.cap.clone(), err: u.err.clone(), hint: u.hint.clone(), busy: u.busy,
+    };
+    let step = Step { title: u.sel_title.clone(), who: u.who.clone(), now: u.now.clone(), visits: u.visits.clone(), open_chat: u.open_chat.clone(), no_chat: u.no_chat.clone(), steps: v.steps.clone() };
+    let replay = Replay { at: u.at, events: u.events, at_label: u.at_label.clone(), live: u.live };
+    let tree = v.run.as_ref().map(|r| r["view"]["tree"].clone()).unwrap_or_default();
+    let timeline = v.timeline.clone();
+    Part::set(&to.frame, frame, cx);
+    Part::set(&to.figures, figures, cx);
+    Part::set(&to.canvas, canvas, cx);
+    Part::set(&to.tabs, tabs, cx);
+    Part::set(&to.facts, facts, cx);
+    Part::set(&to.waiting, waiting, cx);
+    Part::set(&to.detail, detail, cx);
+    Part::set(&to.step, step, cx);
+    Part::set(&to.timeline, timeline, cx);
+    Part::set(&to.replay, replay, cx);
+    Part::set(&to.tree, tree, cx);
+}
+
+/// The graph (in the tab or the panel): layout, placing its parts' views.
+/// One for each run opened.
+pub struct RunView {
+    pub store: Entity<RunStore>,
+    frame: Entity<Part<Frame>>,
+    fields: Entity<parts::P>,
+    figures: Entity<Leaf<Figures>>,
+    canvas: Entity<Leaf<parts::Canvas>>,
+    tabs: Entity<Leaf<Tabs>>,
+    facts: Entity<Leaf<Facts>>,
+    waiting: Entity<Leaf<Waiting>>,
+    detail: Entity<Leaf<Detail>>,
+    step: Entity<Leaf<Step>>,
+    timeline: Entity<Leaf<Shared<Vec<Tl>>>>,
+    replay: Entity<Leaf<Replay>>,
+    _sub: Subscription,
+}
+
+impl RunView {
+    pub fn new(store: &Entity<RunStore>, cx: &mut App) -> Entity<RunView> {
+        let (p, f) = (store.read(cx).parts.clone(), store::handles(cx).fields);
+        let store = store.clone();
+        let view = (Leaf::new("factory-figures", &p.figures, &f, figures_view, cx), Leaf::new("factory-canvas", &p.canvas, &f, graph_view, cx), Leaf::new("factory-tabs", &p.tabs, &f, tabs_view, cx));
+        let run = (Leaf::new("factory-facts", &p.facts, &f, facts_view, cx), Leaf::new("factory-waits", &p.waiting, &f, waits_view, cx), Leaf::new("factory-detail", &p.detail, &f, detail_view, cx));
+        let more = (Leaf::new("factory-step", &p.step, &f, step_pane, cx), Leaf::new("factory-timeline", &p.timeline, &f, timeline_pane, cx), Leaf::new("factory-replay", &p.replay, &f, replay, cx));
+        cx.new(|cx| RunView {
+            store, _sub: cx.observe(&p.frame, |_, _, cx| cx.notify()), frame: p.frame, fields: f,
+            figures: view.0, canvas: view.1, tabs: view.2, facts: run.0, waiting: run.1, detail: run.2, step: more.0, timeline: more.1, replay: more.2,
+        })
+    }
+
+    /// The right side (.ff-right): the tabs (Run / Step, Timeline) and the pane.
+    fn side(&self, f: &Frame, cx: &mut App) -> AnyElement {
+        let pane = if f.timeline { Leaf::full(&self.timeline) } else if f.step { Leaf::full(&self.step) } else {
+            pane("v-pane").child(Leaf::fit(&self.facts, cx)).when(f.waits, |d| d.child(Leaf::fit(&self.waiting, cx))).child(Leaf::fit(&self.detail, cx)).into_any_element()
+        };
+        div().flex().flex_col().size_full().min_h_0().bg(T::bg_secondary()).child(Leaf::fit(&self.tabs, cx)).child(div().flex().flex_col().flex_1().min_h_0().child(pane)).into_any_element()
+    }
+}
+
+/// A pane of the side: it scrolls by itself.
+fn pane(id: &'static str) -> Stateful<Div> { div().id(id).flex().flex_col().flex_1().min_h_0().overflow_y_scroll().p(T::SP_12).gap(T::SP_10) }
+
+impl Render for RunView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let f = self.frame.read(cx).get();
+        if f.state == "loading" || f.state.is_empty() { return div().p(T::SP_24).child(note("note", "Loading the run…")).into_any_element(); }
+        if f.state == "error" {
+            return div().flex().flex_col().p(T::SP_16).gap(T::SP_10).child(note("err", f.error.clone()))
+                .when(!f.panel, |d| d.child(div().child(btn("v-back-err", "Back", None, "", true, false).on_click(a0("v-back"))))).into_any_element();
+        }
+        let (width, height) = (px(f.width), px(f.height));
+        let mut col = div().relative().flex().flex_col().size_full().min_h_0().child(parts::probe(self.fields.clone(), size_key(f.panel), |_, _| {})).child(Leaf::fit(&self.figures, cx));
+        // The transcript over the graph (.ff-chatover): the graph under it is
+        // not drawn (a streamed reply then redraws the panel without it).
+        if let Some((chat, project)) = &f.chat {
+            return col.child(div().relative().flex().flex_col().flex_1().min_h_0().bg(T::bg()).child(transcript_body(chat, "v-chat-close", project, window, cx))).into_any_element();
+        }
+        let cv = Leaf::full(&self.canvas);
+        let mut bodyd = div().relative().flex().flex_1().min_h_0();
+        if !f.panel && width < T::FACTORIES_NARROW {
+            bodyd = bodyd.flex_col().child(div().flex_none().h(height * T::FACTORIES_CANVAS_SHARE).child(cv)).child(w::rule()).child(div().flex().flex_col().flex_1().min_h_0().child(self.side(&f, cx)));
+        } else {
+            bodyd = bodyd.child(div().flex().flex_1().min_w_0().child(cv));
+            if !f.panel { bodyd = bodyd.child(div().flex().flex_col().flex_none().w(T::FACTORIES_RIGHT).border_l_1().border_color(T::border()).child(self.side(&f, cx))); }
+        }
+        if f.panel && f.drawer {
+            bodyd = bodyd.child(div().absolute().top_0().bottom_0().right_0().w((T::FACTORIES_RIGHT + T::SP_20).min(width * T::FACTORIES_DRAWER_SHARE))
+                .flex().flex_col().border_l_1().border_color(T::border()).shadow_lg()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_scroll(|_, _, cx| cx.stop_propagation())
+                .child(self.side(&f, cx)));
+        }
+        col = col.child(bodyd);
+        if f.replay { col = col.child(Leaf::row(&self.replay, T::CONTROL + T::SP_8)); }
+        col.into_any_element()
+    }
+}
+
+fn graph_view(c: &parts::Canvas, p: &mut parts::P, window: &mut Window, cx: &mut Context<parts::P>) -> AnyElement {
+    let st = cx.entity();
+    parts::canvas_view(p, st, c, calls(), window, cx)
+}
+
+/// The bars over the graph (.ff-top and what comes under it).
+fn figures_view(u: &Figures, _: &mut parts::P, _: &mut Window, _: &mut Context<parts::P>) -> AnyElement {
+    let (compact, panel) = (u.compact, u.panel);
     let chat_over = panel && u.chat;
     // .ff-top
     let top = div().flex().flex_none().items_center().gap(T::SP_6).px(T::SP_8).py(T::SP_6).min_h(T::CONTROL + T::SP_10).bg(T::bg_secondary()).border_b_1().border_color(T::border())
@@ -898,13 +1143,13 @@ pub fn render(fx: &mut Fx, window: &mut Window, cx: &mut Context<Fx>) -> AnyElem
         .when(chat_over, |d| d.child(btn("v-graph", "Graph", Some(IconName::ArrowLeft), "primary", true, compact).tooltip("Back to the graph").on_click(a0("v-chat-close"))))
         .child(div().id("v-name").min_w(T::SP_48).truncate().text_size(T::TEXT_14).font_weight(T::W_SEMIBOLD).tooltip(w::tooltip(u.name.clone())).child(u.name.clone()))
         .child(w::tag(u.st_label.clone(), if u.live { parts::tone(parts::state_tone(&u.st)) } else { "" }))
-        .child(div().flex_1().min_w_0().truncate().text_size(T::TEXT_11).text_color(T::text_muted()).when(!compact, |d| d.child(u.progress.clone())))
+        .child(div().flex_1().min_w_0().truncate().text_size(T::TEXT_11).text_color(T::text_muted()).child(u.progress.clone()))
         .when(panel && !u.chat, |d| d.child(btn("v-follow", "Follow", Some(IconName::Route), if u.follow { "primary" } else { "" }, true, compact).tooltip("Follow: keep the view on where people are working").on_click(a0("v-follow"))))
         .when(panel, |d| d.child(btn("v-drawer", "Details", Some(IconName::SlidersHorizontal), if u.drawer { "primary" } else { "" }, true, compact).tooltip("Details: the run and its timeline").on_click(a0("v-drawer"))))
         .when(u.can_pause, |d| d.child(btn("v-pause", "Pause", compact.then_some(IconName::Pause), "", !u.busy, compact).tooltip("Pause").on_click(a0("v-pause"))))
         .when(u.can_resume, |d| d.child(btn("v-resume", "Resume", compact.then_some(IconName::Play), "", !u.busy, compact).tooltip("Resume").on_click(a0("v-resume"))))
         .when(u.can_stop, |d| d.child(btn("v-stop", "Stop", compact.then_some(IconName::Square), "ghost", !u.busy, compact).tooltip("Stop").on_click(a0("v-stop"))));
-    let mut col = div().relative().flex().flex_col().size_full().min_h_0().child(parts::probe(cx.entity(), key, |_, _| {})).child(top);
+    let mut col = div().flex().flex_col().w_full().child(top);
     if u.pause_menu {
         col = col.child(div().flex().flex_col().gap(T::SP_6).px(T::SP_12).py(T::SP_8).bg(T::bg_card()).border_b_1().border_color(T::border())
             .child(div().text_size(T::TEXT_12).text_color(T::text_secondary()).child("Pause: nobody new starts a step."))
@@ -922,9 +1167,9 @@ pub fn render(fx: &mut Fx, window: &mut Window, cx: &mut Context<Fx>) -> AnyElem
             .child(div().flex_1().min_w_0().text_size(T::TEXT_12).text_color(fg).child(u.needs_text.clone()))
             .when(!u.needs_act.is_empty(), |d| d.child(btn("v-needs", &u.needs_act, None, "primary", !u.busy, false).on_click(a0("v-needs")))));
     }
-    if !working.is_empty() {
+    if !u.working.is_empty() {
         let mut row = div().flex().flex_none().flex_wrap().gap(T::SP_6).p(T::SP_6);
-        for (i, wk) in working.iter().enumerate() {
+        for (i, wk) in u.working.iter().enumerate() {
             let (chat, name) = (wk.chat.clone(), wk.name.clone());
             // .ff-worker: who, and what they are at; busy green, blocked yellow.
             let tone = if wk.blocked { w::PillTone::Reconnecting } else if wk.busy { w::PillTone::Connected } else { w::PillTone::Neutral };
@@ -935,46 +1180,18 @@ pub fn render(fx: &mut Fx, window: &mut Window, cx: &mut Context<Fx>) -> AnyElem
         }
         col = col.child(row);
     }
-    // The transcript over the graph (.ff-chatover): the graph under it is
-    // not drawn (a streamed reply then redraws the panel without it).
-    if chat_over {
-        let id = rv(fx, |v| v.chat.as_ref().map(|c| c.0.clone()).unwrap_or_default());
-        return col.child(div().relative().flex().flex_col().flex_1().min_h_0().bg(T::bg()).child(transcript_body(fx, &id, "v-chat-close", window, cx))).into_any_element();
-    }
-    let cv = parts::canvas_view(&mut fx.p, cx.entity(), parts::Canvas { which: "v", nodes, edges, zoom: z, pan_x: px, pan_y: py, editable: false, minimap: !panel, controls_top: false, bounds: (u.bx, u.by, u.bw, u.bh), conn: None, cb: calls() }, window, cx);
-    let column = !panel && width < T::FACTORIES_NARROW;
-    let mut bodyd = div().relative().flex().flex_1().min_h_0();
-    if column {
-        let h = parts::bounds_of(&fx.p, key).map(|b| b.size.height).unwrap_or(T::FACTORIES_NARROW) * T::FACTORIES_CANVAS_SHARE;
-        bodyd = bodyd.flex_col().child(div().flex_none().h(h).child(cv)).child(w::rule()).child(div().flex().flex_col().flex_1().min_h_0().child(side_view(&u, fx, window, cx)));
-    } else {
-        bodyd = bodyd.child(div().flex().flex_1().min_w_0().child(cv));
-        if !panel { bodyd = bodyd.child(div().flex().flex_col().flex_none().w(T::FACTORIES_RIGHT).border_l_1().border_color(T::border()).child(side_view(&u, fx, window, cx))); }
-    }
-    if panel && u.drawer {
-        bodyd = bodyd.child(div().absolute().top_0().bottom_0().right_0().w((T::FACTORIES_RIGHT + T::SP_20).min(width * T::FACTORIES_DRAWER_SHARE))
-            .flex().flex_col().border_l_1().border_color(T::border()).shadow_lg()
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_scroll(|_, _, cx| cx.stop_propagation())
-            .child(side_view(&u, fx, window, cx)));
-    }
-    col = col.child(bodyd);
-    if !panel && u.events > 1 { col = col.child(replay(&u)); }
     col.into_any_element()
 }
 
-/// The right side (.ff-right): the tabs (Run / Step, Timeline) and the pane.
-fn side_view(u: &Vx, fx: &mut Fx, window: &mut Window, cx: &mut Context<Fx>) -> AnyElement {
-    // .ff-tabs: Run (or Step), Timeline.
+/// .ff-tabs: Run (or Step), Timeline.
+fn tabs_view(u: &Tabs, _: &mut parts::P, _: &mut Window, _: &mut Context<parts::P>) -> AnyElement {
     let segs = vec![
-        w::SegTab { icon: Some(IconName::SlidersHorizontal), label: if u.sel.is_empty() { "Run".into() } else { "Step".into() }, ..Default::default() },
+        w::SegTab { icon: Some(IconName::SlidersHorizontal), label: if u.step { "Step".into() } else { "Run".into() }, ..Default::default() },
         w::SegTab { icon: Some(IconName::Route), label: "Timeline".into(), ..Default::default() },
     ];
-    let tabs = div().flex().flex_none().p(T::SP_6).border_b_1().border_color(T::border())
-        .child(w::seg_tabs("v-tab", segs, if u.tab == "timeline" { 1 } else { 0 }, |i, _, cx| fact("v-tab", if i == 1 { "timeline" } else { "run" }, "", cx)));
-    let pane = div().id("v-pane").flex().flex_col().flex_1().min_h_0().overflow_y_scroll().p(T::SP_12).gap(T::SP_10);
-    let pane = if u.tab == "timeline" { timeline_pane(fx, pane) } else if !u.sel.is_empty() { step_pane(fx, pane, u) } else { run_pane(pane, u, fx, window, cx) };
-    div().flex().flex_col().size_full().min_h_0().bg(T::bg_secondary()).child(tabs).child(pane).into_any_element()
+    div().flex().flex_none().p(T::SP_6).border_b_1().border_color(T::border())
+        .child(w::seg_tabs("v-tab", segs, if u.timeline { 1 } else { 0 }, |i, _, cx| fact("v-tab", if i == 1 { "timeline" } else { "run" }, "", cx)))
+        .into_any_element()
 }
 
 fn actor(icon: IconName, head: String) -> Div {
@@ -982,35 +1199,44 @@ fn actor(icon: IconName, head: String) -> Div {
         .child(div().flex().gap(T::SP_6).child(div().pt(T::SP_2).child(w::icon(icon, T::ICON_MD))).child(div().flex_1().text_size(T::TEXT_13).font_weight(T::W_SEMIBOLD).child(head)))
 }
 
-fn run_pane(mut d: Stateful<Div>, u: &Vx, fx: &mut Fx, window: &mut Window, cx: &mut Context<Fx>) -> Stateful<Div> {
-    let (kvs, asks, waits, findings, fopen, ask_note) = rv(fx, |v| (v.kv.clone(), v.asks.clone(), v.waits.clone(), v.findings.clone(), v.findings_open, v.ask_note.clone()));
-    for x in &kvs { d = d.child(kv(&x.k, &x.v)); }
+/// A group of the run pane: the pane's own column and gaps.
+fn group() -> Div { div().flex().flex_col().w_full().gap(T::SP_10) }
+
+fn facts_view(u: &Facts, p: &mut parts::P, window: &mut Window, cx: &mut Context<parts::P>) -> AnyElement {
+    let mut d = group();
+    for x in u.kv.iter() { d = d.child(kv(&x.k, &x.v)); }
     if u.has_limits {
         d = d.child(w::disclosure("v-limits-open", format!("Usage limits: {}", u.limits_sum), u.limits_open).on_click(a0("v-limits-open")));
         if u.limits_open {
-            let f = |key: &str, label: &str, val: &str, fx: &mut Fx, window: &mut Window, cx: &mut App| {
+            let f = |key: &str, label: &str, val: &str, p: &mut parts::P, window: &mut Window, cx: &mut App| {
                 let k = key.to_string();
-                parts::field(label, "", "", parts::line(&mut fx.p, &format!("limits|{key}"), val, "", false, false, parts::Commit::Change, window, cx, move |v, cx| super::edit_field("limits", &k, &v, cx)))
+                parts::field(label, "", "", parts::line(p, &format!("limits|{key}"), val, "", false, false, parts::Commit::Change, window, cx, move |v, cx| super::edit_field("limits", &k, &v, cx)))
             };
             d = d.child(div().flex().flex_col().gap(T::SP_8)
-                .child(div().flex().gap(T::SP_8).child(f("pauseAt5h", "5-hour, pause at %", &u.l5h, fx, window, cx)).child(f("pauseAtWeek", "Weekly, pause at %", &u.lweek, fx, window, cx)))
-                .child(div().flex().gap(T::SP_8).child(f("maxParallel", "People at once (0: any)", &u.lpar, fx, window, cx)).child(f("oneAtATimeAbove", "One at a time above %", &u.lone, fx, window, cx)))
+                .child(div().flex().gap(T::SP_8).child(f("pauseAt5h", "5-hour, pause at %", &u.l5h, p, window, cx)).child(f("pauseAtWeek", "Weekly, pause at %", &u.lweek, p, window, cx)))
+                .child(div().flex().gap(T::SP_8).child(f("maxParallel", "People at once (0: any)", &u.lpar, p, window, cx)).child(f("oneAtATimeAbove", "One at a time above %", &u.lone, p, window, cx)))
                 .child(div().child(btn("v-limits", "Apply to this run", None, "primary", !u.busy, false).on_click(a0("v-limits")))));
         }
     }
     if u.manager_talks { d = d.child(note("hint", "The Manager is talking to you in its chat.")); }
     if u.manager_chat { d = d.child(div().child(btn("v-manager-chat", "Open the Manager's chat", Some(IconName::Crown), "", true, false).on_click(a0("v-manager-chat")))); }
-    for (i, q) in asks.iter().enumerate() {
+    for (i, q) in u.asks.iter().enumerate() {
         let mut c = actor(IconName::MessageCircleQuestionMark, q.prompt.clone());
         if u.live {
-            c = c.child(parts::area(&mut fx.p, "viewer|ask-note", &ask_note, "Optional note", 2, false, window, cx, |v, cx| super::edit_field("viewer", "ask-note", &v, cx)));
+            c = c.child(parts::area(p, "viewer|ask-note", &u.ask_note, "Optional note", 2, false, window, cx, |v, cx| super::edit_field("viewer", "ask-note", &v, cx)));
             let mut row = div().flex().flex_wrap().gap(T::SP_6);
             for (j, r) in q.replies.iter().enumerate() { row = row.child(btn(("v-reply", i * 100 + j), &r.label, None, "", !u.busy, false).on_click(a("v-ask", q.token.clone(), r.id.clone()))); }
             c = c.child(row);
         }
         d = d.child(c);
     }
-    for (i, wt) in waits.iter().enumerate() {
+    d.into_any_element()
+}
+
+/// The Waits (WaitCard), counting down.
+fn waits_view(u: &Waiting, p: &mut parts::P, window: &mut Window, cx: &mut Context<parts::P>) -> AnyElement {
+    let mut d = group();
+    for (i, wt) in u.waits.iter().enumerate() {
         let mut c = actor(IconName::Clock, wt.head.clone());
         if !wt.gives.is_empty() { c = c.child(note("hint", wt.gives.clone())); }
         if !wt.last.is_empty() { c = c.child(div().p(T::SP_6).rounded(T::R_CONTROL).bg(T::bg()).font_family(T::MONO).text_size(T::TEXT_11).text_color(T::text_secondary()).child(wt.last.clone())); }
@@ -1018,7 +1244,7 @@ fn run_pane(mut d: Stateful<Div>, u: &Vx, fx: &mut Fx, window: &mut Window, cx: 
             c = c.child(div().flex().flex_col().gap(T::SP_4)
                 .child(div().text_size(T::TEXT_12).text_color(T::text_secondary()).child("Signal URL (POST)"))
                 .child(div().flex().items_center().gap(T::SP_6)
-                    .child(div().flex_1().min_w_0().child(parts::line(&mut fx.p, &format!("viewer|url:{i}"), &wt.url, "", true, false, parts::Commit::Leave, window, cx, |_, _| {})))
+                    .child(div().flex_1().min_w_0().child(parts::line(p, &format!("viewer|url:{i}"), &wt.url, "", true, false, parts::Commit::Leave, window, cx, |_, _| {})))
                     .child(btn(("v-curl", i), "curl", Some(IconName::Copy), "", true, false).on_click(a("v-copy-curl", wt.token.clone(), wt.url.clone()))))
                 .child(note("hint", "Body optional: {\"note\": \"…\"}, or {\"outcome\": \"failed\"} for Timed out.")));
         }
@@ -1027,13 +1253,18 @@ fn run_pane(mut d: Stateful<Div>, u: &Vx, fx: &mut Fx, window: &mut Window, cx: 
             .when(wt.two, |d| d.child(btn(("v-timeout", i), "Treat as timed out", None, "ghost", !u.busy, false).on_click(a("v-end-wait", wt.token.clone(), "timeout".into())))));
         d = d.child(c);
     }
+    d.into_any_element()
+}
+
+fn detail_view(u: &Detail, p: &mut parts::P, window: &mut Window, cx: &mut Context<parts::P>) -> AnyElement {
+    let mut d = group();
     if !u.findings.is_empty() {
-        d = d.child(w::disclosure("v-findings", u.findings.clone(), fopen).on_click(a0("v-findings")));
-        if fopen { let mut l = div().flex().flex_col().gap(T::SP_4); for f in &findings { l = l.child(note("hint", f.clone())); } d = d.child(l); }
+        d = d.child(w::disclosure("v-findings", u.findings.clone(), u.findings_open).on_click(a0("v-findings")));
+        if u.findings_open { let mut l = div().flex().flex_col().gap(T::SP_4); for f in u.list.iter() { l = l.child(note("hint", f.clone())); } d = d.child(l); }
     }
     if u.crashed {
         d = d.child(actor(IconName::TriangleAlert, format!("It stopped: {}", u.crash))
-            .child(parts::area(&mut fx.p, "viewer|note", &u.note, "Anything the team should know (optional)", 2, false, window, cx, |v, cx| super::edit_field("viewer", "note", &v, cx)))
+            .child(parts::area(p, "viewer|note", &u.note, "Anything the team should know (optional)", 2, false, window, cx, |v, cx| super::edit_field("viewer", "note", &v, cx)))
             .child(div().child(btn("v-recover", "Recover", None, "primary", !u.busy, false).on_click(a0("v-recover")))));
     }
     if !u.cap.is_empty() {
@@ -1041,30 +1272,31 @@ fn run_pane(mut d: Stateful<Div>, u: &Vx, fx: &mut Fx, window: &mut Window, cx: 
             .child(div().child(btn("v-carry", "Let it carry on", None, "primary", !u.busy, false).on_click(a0("v-resume")))));
     }
     if !u.err.is_empty() { d = d.child(parts::issue("v-err", "error", &u.err, "")); }
-    d.child(note("hint", u.hint.clone()))
+    d.child(note("hint", u.hint.clone())).into_any_element()
 }
 
-fn step_pane(fx: &mut Fx, mut d: Stateful<Div>, u: &Vx) -> Stateful<Div> {
-    d = d.child(div().flex().items_center().gap(T::SP_8)
+fn step_pane(u: &Step, _: &mut parts::P, _: &mut Window, _: &mut Context<parts::P>) -> AnyElement {
+    let mut d = pane("v-pane").size_full().child(div().flex().items_center().gap(T::SP_8)
         .child(w::icon_button("v-unselect", IconName::ArrowLeft, "Back").on_click(a0("v-unselect")))
-        .child(div().flex_1().min_w_0().truncate().text_size(T::TEXT_13).font_weight(T::W_SEMIBOLD).child(u.sel_title.clone())));
+        .child(div().flex_1().min_w_0().truncate().text_size(T::TEXT_13).font_weight(T::W_SEMIBOLD).child(u.title.clone())));
     if !u.who.is_empty() { d = d.child(kv("Who", &u.who)); }
     d = d.child(kv("Now", &u.now));
     if !u.visits.is_empty() { d = d.child(kv("Visits", &u.visits)); }
     if !u.open_chat.is_empty() { d = d.child(div().child(btn("v-step-chat", &u.open_chat, Some(IconName::MessageCircleQuestionMark), "primary", true, false).on_click(a0("v-step-chat")))); }
     if !u.no_chat.is_empty() { d = d.child(note("hint", u.no_chat.clone())); }
-    for st in rv(fx, |v| v.steps.clone()) {
+    for st in u.steps.iter() {
         d = d.child(div().flex().flex_col().gap(T::SP_4).p(T::SP_10).rounded(T::R_FIELD).border_1().border_color(T::border()).bg(T::bg_card())
             .child(div().flex().text_size(T::TEXT_11).text_color(T::text_muted()).child(div().flex_1().truncate().child(st.who.clone())).child(st.num.clone()))
             .child(div().text_size(T::TEXT_12).child(st.summary.clone()))
             .when(!st.answers.is_empty(), |d| d.child(note("hint", st.answers.clone())))
             .when(!st.skills.is_empty(), |d| d.child(div().text_size(T::TEXT_10).text_color(T::green()).child(st.skills.clone()))));
     }
-    d
+    d.into_any_element()
 }
 
-fn timeline_pane(fx: &mut Fx, mut d: Stateful<Div>) -> Stateful<Div> {
-    for (j, t) in rv(fx, |v| v.timeline.clone()).into_iter().enumerate() {
+fn timeline_pane(l: &Shared<Vec<Tl>>, _: &mut parts::P, _: &mut Window, _: &mut Context<parts::P>) -> AnyElement {
+    let mut d = pane("v-pane").size_full();
+    for (j, t) in l.iter().enumerate() {
         let dotc = match t.k.as_str() { "start" | "finish" | "merged" => T::green(), "escalate" => T::yellow(), "crash" => T::red(), "handoff" => T::accent(), _ => T::text_muted() };
         let fg = match t.k.as_str() { "escalate" | "crash" => T::yellow(), "merged" | "finish" => T::green(), _ => T::text() };
         let i = t.i.to_string();
@@ -1078,13 +1310,13 @@ fn timeline_pane(fx: &mut Fx, mut d: Stateful<Div>) -> Stateful<Div> {
                 .when(!t.sub.is_empty(), |d| d.child(div().text_size(T::TEXT_11).text_color(T::text_muted()).line_clamp(2).text_ellipsis().child(t.sub.clone()))))
             .on_click(move |_, _, cx| fact("v-at", &i, "", cx)));
     }
-    d
+    d.into_any_element()
 }
 
 /// The replay bar (.ff-replay): step back, the track, step forward, where.
-fn replay(u: &Vx) -> AnyElement {
+fn replay(u: &Replay, _: &mut parts::P, _: &mut Window, _: &mut Context<parts::P>) -> AnyElement {
     let (nn, total) = (u.at, u.events);
-    div().flex().flex_none().items_center().gap(T::SP_8).px(T::SP_8).h(T::CONTROL + T::SP_8).bg(T::bg_secondary()).border_t_1().border_color(T::border())
+    div().w_full().flex().flex_none().items_center().gap(T::SP_8).px(T::SP_8).h(T::CONTROL + T::SP_8).bg(T::bg_secondary()).border_t_1().border_color(T::border())
         .child(w::disabled(w::icon_button("v-back1", IconName::Undo2, "Step back"), nn <= 1).on_click(a("v-at", (nn - 1).max(1).to_string(), String::new())))
         .child(w::slider("v-track", 1.0, total.max(1) as f32, 1.0, nn.max(1) as f32, false, |v, _, cx| fact("v-at", &(v.round() as i32).to_string(), "", cx)))
         .child(w::disabled(w::icon_button("v-fwd1", IconName::Redo2, "Step forward"), u.live).on_click(a("v-at", (nn + 1).to_string(), String::new())))
@@ -1097,10 +1329,9 @@ fn replay(u: &Vx) -> AnyElement {
 /// frame (its header; the conversation as the workbench draws it, Markdown
 /// and all, live; the message box). `back` is the header's back arrow's
 /// action (the panel's "back to the graph", the sheet's close).
-pub fn transcript_body(fx: &mut Fx, chat: &str, back: &'static str, window: &mut Window, cx: &mut Context<Fx>) -> AnyElement {
+pub fn transcript_body(chat: &str, back: &'static str, project: &str, window: &mut Window, cx: &mut App) -> AnyElement {
     if chat.is_empty() { return div().into_any_element(); }
-    let project = { let p = fx.v.run.as_ref().map(|r| s(r, "project")).unwrap_or_default(); if p.is_empty() { fx.f.panel.project.clone() } else { p } };
-    let (pane, head) = chat_of(fx, chat, back, &project, window, cx);
+    let (pane, head) = chat_of(chat, back, project, window, cx);
     let asks = head.read(cx).asks.clone();
     // (#cp-head: 8 px above and below a 38 px button.)
     div().id("fx-transcript").flex().flex_col().flex_1().min_h_0().size_full()
@@ -1112,4 +1343,26 @@ pub fn transcript_body(fx: &mut Fx, chat: &str, back: &'static str, window: &mut
         .child(div().w_full().flex_none().child(asks))
         .child(div().flex().flex_col().flex_1().min_h_0().child(pane.body(cx)))
         .into_any_element()
+}
+
+/// The reads by hand (redraw_tests.rs): what is asked, and the answers.
+#[cfg(test)]
+pub(crate) mod test {
+    use super::{answered, begin, with, Ask, Value, V};
+    use gpui::App;
+
+    thread_local! { static READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+    pub fn counted() { READS.with(|r| r.set(r.get() + 1)); }
+    pub fn forget_reads(cx: &mut App) { READS.with(|r| r.set(0)); with(cx, |v| v.fetching = false); }
+    pub fn reads(_: &mut App) -> usize { READS.with(|r| r.get()) }
+
+    /// Ask for a read, as an event does. True: it goes out.
+    pub fn read(cx: &mut App) -> bool { with(cx, |v| begin(v).is_some()) }
+    fn ask(v: &V) -> Ask { Ask { id: v.id.clone(), from: v.events.len(), gn: v.gn } }
+    pub fn asked(cx: &mut App) -> Ask { with(cx, |v| ask(v)) }
+    pub fn answer(x: Option<Value>, cx: &mut App) -> bool { let a = asked(cx); answered(&a, x, cx) }
+    pub fn answer_to(a: &Ask, x: Option<Value>, cx: &mut App) -> bool { answered(a, x, cx) }
+    pub fn run(cx: &mut App) -> Value { with(cx, |v| v.run.clone()).unwrap_or_default() }
+    pub fn events(cx: &mut App) -> usize { with(cx, |v| v.events.len()) }
+    pub fn ticking(cx: &mut App) -> [bool; 3] { with(cx, |v| [0, 1, 2].map(|i| v.ticking[i].is_some())) }
 }
