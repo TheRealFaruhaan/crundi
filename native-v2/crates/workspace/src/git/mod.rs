@@ -13,7 +13,9 @@
 mod poll;
 pub mod diff;
 pub mod acts;
+pub mod graph;
 pub mod menus;
+pub mod sizes;
 pub mod store;
 
 use crate::diffview;

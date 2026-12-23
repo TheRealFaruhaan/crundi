@@ -1,0 +1,56 @@
+//! The sizes of Git's screens that the tokens do not have, each read from the
+//! web's src/design-system/git.css (the rule is named), never by eye. What is
+//! drawn on the graph's lanes comes from the core (`Geometry`).
+
+use gpui::{px, Pixels};
+
+/// From this width of its own on, a screen is wide (the web's WIDE_AT).
+pub const WIDE: Pixels = px(900.);
+
+// ── The graph ──
+/// `.gt-gbar`: the bar over the graph.
+pub const BAR: Pixels = px(44.);
+/// `.gt-search`.
+pub const SEARCH: Pixels = px(320.);
+/// `.gt-g`: the columns of the author, the time and the hash.
+pub const WHO: Pixels = px(88.);
+pub const WHEN: Pixels = px(80.);
+pub const HASH: Pixels = px(68.);
+/// `@container gtg`: under these widths of the graph's own the author goes, then the time.
+pub const NO_WHO: Pixels = px(760.);
+pub const NO_WHEN: Pixels = px(560.);
+/// `.gt-g__m`: between marks, and before the subject.
+pub const GAP: Pixels = px(6.);
+/// `.gt-g__m .gt-g__s` (flex 1 0 120px): what a subject keeps beside its marks.
+pub const SUBJECT_MIN: Pixels = px(120.);
+/// `.gt-graph--flat`: the column in the lanes' place when there are none.
+pub const FLAT: Pixels = px(8.);
+/// `.is-sel::after`: the bar of the one that is chosen.
+pub const SEL_W: Pixels = px(2.);
+pub const SEL_INSET: Pixels = px(6.);
+
+// ── A mark (`.gt-ref`) ──
+pub const MARK_H: Pixels = px(18.);
+pub const MARK_PX: Pixels = px(5.);
+pub const MARK_IC: Pixels = px(11.);
+pub const MARK_MAX: Pixels = px(160.);
+pub const MARK_MIN: Pixels = px(24.);
+
+// ── A commit (`.gt-two--graph`, `.gt-cd`) ──
+pub const DETAIL: Pixels = px(720.);
+/// `.gt-cd p` (68ch of 12.5).
+pub const BODY_MAX: Pixels = px(476.);
+/// `.gt-hash .ic`.
+pub const HASH_IC: Pixels = px(12.);
+/// `.gt-f`: a file's row.
+pub const FILE: Pixels = px(28.);
+
+// ── The popovers (`.gt-pop`, `.gt-bi`, `.gt-st`) ──
+pub const POP: Pixels = px(420.);
+pub const POP_LIST: Pixels = px(420.);
+pub const BRANCH_ROW: Pixels = px(32.);
+pub const STASH_ROW: Pixels = px(48.);
+/// `.gt-rem .ds-card__row`.
+pub const REMOTE_ROW: Pixels = px(72.);
+/// `.gt-empty__s` (46ch of 12.5).
+pub const EMPTY_MAX: Pixels = px(322.);

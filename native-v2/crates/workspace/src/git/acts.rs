@@ -4,7 +4,7 @@
 //! gives one back, git/asks.rs does it.
 
 use super::store::{self, Branch, GitStore, Refs, Repo};
-use crundi_core::git_graph::{GraphRow, Worktree};
+use crundi_core::{day, git_graph::{GraphRow, Worktree}};
 use std::rc::Rc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -193,22 +193,18 @@ pub fn ago_at(t: i64, now: i64) -> String {
     let s = (now - t).max(0);
     if s < 60 { return "now".into(); }
     if s < 3600 { return format!("{} min", s / 60); }
-    let (Some((days, d, y)), Some((today, _, this))) = (day_of(t), day_of(now)) else { return String::new() };
-    match today - days {
-        0 => format!("{} h", s / 3600),
-        1 => "Yesterday".into(),
-        _ if y == this => d,
-        _ => format!("{d} {y}"),
+    // (This crate has no date library: here is where the core's times are.)
+    let Some(here) = crundi_core::sched::parse_at("1/1/2020, 12:00 PM").map(|d| d.timezone()) else { return String::new() };
+    match crundi_core::days::days_between(&here, t * 1000, now * 1000) {
+        Some(0) => format!("{} h", s / 3600),
+        Some(1) => "Yesterday".into(),
+        _ => day::date_text(&here, t * 1000, now * 1000, day::DateOpts { clock: false, ..Default::default() }),
     }
 }
-/// A time's day here: its number, "22 Dec", and the year. (This crate has no date library: the core's local time is
-/// counted from.)
-fn day_of(t: i64) -> Option<(i64, String, String)> {
-    let at = |s| crundi_core::sched::parse_at(s);
-    let noon = at("1/1/2020, 12:00 PM")?;
-    let minute = at("1/1/2020, 12:01 PM")? - noon;
-    let d = noon + minute * i32::try_from((t - noon.timestamp()).div_euclid(60)).ok()?;
-    Some(((d.date_naive() - noon.date_naive()).num_days(), d.format("%-d %b").to_string(), d.format("%Y").to_string()))
+/// A time in full ("22 Dec, 14:02"), for a tooltip.
+pub fn long_time(date: &str) -> String {
+    let (Some(t), Some(here)) = (crundi_core::time::parse_iso(date), crundi_core::sched::parse_at("1/1/2020, 12:00 PM").map(|d| d.timezone())) else { return String::new() };
+    day::date_text(&here, t as i64 * 1000, now() * 1000, day::DateOpts { today: true, ..Default::default() })
 }
 /// The same with "ago" where it is a length of time.
 pub fn since(t: i64, now: i64) -> String { let w = ago_at(t, now); if w.ends_with(" min") || w.ends_with(" h") { w + " ago" } else { w } }
@@ -243,9 +239,7 @@ pub(crate) mod tests {
 
     #[test]
     fn when_something_was() {
-        let at = |s: &str| day_of(crundi_core::sched::parse_at(s).unwrap().timestamp()).unwrap();
         let t = |s: &str| crundi_core::sched::parse_at(s).unwrap().timestamp();
-        assert_eq!((at("12/22/2026, 11:59 PM").1, at("1/1/2027, 12:00 AM").0 - at("12/31/2026, 11:59 PM").0), ("22 Dec".to_string(), 1));
         let now = t("12/23/2026, 3:00 PM");
         for (when, words, long) in [("12/23/2026, 2:59 PM", "1 min", "1 min ago"), ("12/23/2026, 3:00 PM", "now", "now"), ("12/23/2026, 9:30 AM", "5 h", "5 h ago"), ("12/22/2026, 11:59 PM", "Yesterday", "Yesterday"), ("12/9/2026, 8:00 AM", "9 Dec", "9 Dec"), ("12/9/2025, 8:00 AM", "9 Dec 2025", "9 Dec 2025")] {
             assert_eq!((ago_at(t(when), now).as_str(), since(t(when), now).as_str()), (words, long));

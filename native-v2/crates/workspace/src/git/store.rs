@@ -987,7 +987,7 @@ pub fn mark_elsewhere<'a>(repo: Option<&'a Repo>, m: &'a RefMark) -> Option<&'a 
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use core::prelude::v1::test;
     use crate::git::diff::web::fixture;
@@ -1004,6 +1004,23 @@ mod tests {
     }
     /// The first question asked gets this answer.
     fn give(s: &mut GitStore, r: Answer) -> Next { let (a, t) = (s.asks.remove(0), s.turn); s.took(t, a, r) }
+    /// A store that has read everything of its first repository, its graph `rows`; `repo` changes that repository first.
+    pub fn filled(rows: Value, repo: impl FnOnce(&mut Value)) -> GitStore {
+        let mut list = fixture("repos-several");
+        repo(&mut list["repos"][0]);
+        let mut s = store(list);
+        s.see_graph("");
+        give(&mut s, Ok(json!({ "ok": true, "rev": "g", "cursor": null, "rows": rows })));
+        s.read_refs("");
+        give(&mut s, Ok(fixture("refs")));
+        s.read_stashes("");
+        give(&mut s, Ok(fixture("stash")));
+        assert!(s.asks.is_empty());
+        told(&mut s);
+        s
+    }
+    /// The graph read again.
+    pub fn again(s: &mut GitStore, rows: Value) { s.reread_graph(""); give(s, Ok(json!({ "ok": true, "rev": "h", "cursor": null, "rows": rows }))); }
     fn told(s: &mut GitStore) -> Vec<(String, Kind)> { std::mem::take(&mut s.news).into_iter().map(|n| (n.repo, n.kind)).collect() }
     fn page(names: &[&str], cursor: Option<&str>) -> Value {
         json!({ "ok": true, "rev": "g", "cursor": cursor, "rows": names.iter().map(|n| json!({ "hash": n, "short": n, "subject": n, "parents": [], "lane": 0, "color": 0, "lines": [] })).collect::<Vec<_>>() })
