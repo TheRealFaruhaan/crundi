@@ -282,7 +282,7 @@ The old "updated … ago" pill, the bar-wide usage fills and the always-shown be
 
 ### 8.4 Jump list (`jump.rs`, DS › Jump list)
 
-Ctrl K anywhere, also in a text box and a terminal, but not while a dialog is open or a page in the drawer has the keys. Groups, order, matching and words of `redesign-2.md` 3.9: Panels, Chats, Cards (fetched once when it opens), Projects, Tabs; at most 8 a group, then "Show 12 more"; empty: the last five places, then open panels; "Nothing matches “foo”". Up, Down, Enter, Esc. The recent five are kept in `session.json`. Filtering is a pure function in `core`.
+Ctrl K anywhere, also in a text box, but not while a dialog is open, a page in the drawer has the keys, or a terminal's own screen has them: there Ctrl K is the shell's, as on the web (Director, 23 Dec; the terminal panel's input box is a text box, so it opens there). Groups, order, matching and words of `redesign-2.md` 3.9: Panels, Chats, Cards (fetched once when it opens), Projects, Tabs; at most 8 a group, then "Show 12 more"; empty: the last five places, then open panels; "Nothing matches “foo”". Up, Down, Enter, Esc. The recent five are kept in `session.json`. Filtering is a pure function in `core`.
 
 ### 8.5 Tabs (`tabs.rs`, `registry.rs`)
 
@@ -309,7 +309,7 @@ Web to match: W 5362 to 5760 (one header, "…", pin, full screen), 4270 to 4830
 - **"…"** on every panel, in the web's one order: what folded, then Split right, Split down, Move left, Move right, Rename, the kind's rows. The hovered split buttons in the corner stay for an empty pane only, as on the web.
 - **Folds** by the panel's width: DS › Panels, 520 and 360 for all, and the chat's 591, 531, 496, 439. The order is the web's; the old narrow row of tools under the header goes.
 - **Full screen**: on `bg0`, "Leave full screen", close hidden, a chat's column centred at 820. Esc leaves it only when nothing else used the key (F307): menus, dialogs, rename, a terminal and the slash list come first.
-- **Empty pane** and **no project**: `redesign-2.md` 3.12. "Select a project to open the workbench", "Or add a new project" with Add project.
+- **Empty pane** and **no project**: `redesign-2.md` 3.12. with no project chosen the client goes where the web goes: Info, with only the server's tabs (picture `no-project`; Director, 23 Dec). "Select a project to open the workbench", "Or add a new project" with Add project stay for a workbench that is asked for all the same.
 - **"+" menu**: W 6893; "Share the width out again" for "Fit to screen", Layout as a submenu. "Panel" says "Widget" from delivery 3.
 - **Launcher**: the web's layout with the shared buttons (`shell.css` 460): Empty shell, Chat, Terminal, with **no Skip permissions halves** (the owner removed them on 15 Dec, `redesign-3.md` 3.12; corrected 23 Dec, D7); "Last used for this project" stays. Still: no drift, no caret. Runs on: delivery 2.
 
