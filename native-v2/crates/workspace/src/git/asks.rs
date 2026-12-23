@@ -11,13 +11,16 @@
 //!   the answers. A question starts on Cancel, a form in its first field. Esc
 //!   and a press outside close it, but not while it works.
 //! - What failed is given to whoever shows it (`At::failed`); with nobody there
-//!   it is said here, with its way on where the web has one.
+//!   it is said here, with git's own words and its way on where the web has one.
+//! - An answer that comes after the person went to another project or repository
+//!   opens nothing over that one (`At::here`); how an act ended is then said
+//!   with the name of where it was.
 
 use super::{
     acts::{plural, Do, Now},
     graph::Says,
     sizes as S,
-    store::{Ask, Fail, GitStore, Kind, News, Refs},
+    store::{online, Ask, Fail, GitStore, Kind, News, Refs},
 };
 use crundi_core::git_graph::GraphRow;
 use crundi_theme::{Ico, T};
@@ -38,11 +41,40 @@ pub struct At {
     pub pass: Rc<dyn Fn(Says, &mut Window, &mut App)>,
     /// Shows a failure (the band over the changes); nobody: it is said here.
     pub failed: Option<Rc<dyn Fn(Failure, &mut App)>>,
+    /// Whether the screen it was asked from still shows this repository. (Its project is compared here.)
+    pub shows: Rc<dyn Fn(&App) -> bool>,
 }
 
 impl At {
     pub fn now(&self, cx: &App) -> Now { Now::of(self.store.read(cx), &self.repo) }
     fn pass(&self, s: Says, cx: &mut App) { let p = self.pass.clone(); crate::with_window(cx, move |window, cx| p(s, window, cx)); }
+    fn same_project(&self, cx: &App) -> bool { self.store.read(cx).project == crundi_shell::project(cx) }
+    /// What is asked here is still what is on show.
+    pub fn here(&self, cx: &App) -> bool { self.same_project(cx) && (self.shows)(cx) }
+    /// Its project, and its repository when it is not the project's own.
+    fn name(&self, cx: &App) -> String {
+        let s = self.store.read(cx);
+        let repo = if self.repo.is_empty() { "" } else { s.repo(&self.repo).map_or(self.repo.as_str(), |r| &r.name) };
+        [s.project.as_str(), repo].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(", ")
+    }
+    /// How something ended, with where that was when something else is on show.
+    fn says(&self, words: String, cx: &App) -> String { if self.here(cx) { words } else { format!("{}: {words}", self.name(cx)) } }
+    /// The person went elsewhere before `what` was done: that is said, and it is not done.
+    fn left(&self, what: &str, cx: &mut App) -> bool {
+        if self.here(cx) { return false; }
+        crate::toast(cx, format!("{} was not done: {} is no longer on show", what.trim_end_matches(['?', '…']), self.name(cx)), w::Toast::Info);
+        true
+    }
+}
+
+/// An act in words (the web's ACT_WORDS).
+fn act_words(act: &str) -> &str {
+    match act {
+        "push" => "Push", "pull" => "Pull", "fetch" => "Fetch", "merge" => "Merge", "rebase" => "Rebase", "cherry-pick" => "Cherry-pick", "revert" => "Revert", "reset" => "Reset", "checkout" => "Check out",
+        "discard" => "Discard", "abort" => "Abort", "skip" => "Skip", "stash-save" => "Stash", "stash-apply" => "Apply the stash", "stash-pop" => "Pop the stash", "stash-drop" => "Drop the stash",
+        "stash-branch" => "New branch from the stash", "branch-create" => "New branch", "branch-delete" => "Delete the branch", "branch-rename" => "Rename", "upstream" => "Upstream", "tag-create" => "New tag",
+        "tag-push" => "Push the tag", "tag-delete" => "Delete the tag", "remote-branch-delete" => "Delete on the remote", a => a,
+    }
 }
 
 /// What failed, in the server's words, and what can be done about it.
@@ -52,13 +84,20 @@ pub struct Failure { pub repo: String, pub act: &'static str, pub fail: Fail, pu
 #[derive(Clone)]
 pub struct Way { pub label: String, pub danger: bool, pub retry: bool, pub go: Rc<dyn Fn(&mut App)> }
 type Then = Rc<dyn Fn(&Result<Value, Fail>, &mut App)>;
-type Redo = Rc<dyn Fn(&mut App)>;
+/// The same act again; what is given hears how that went, besides whoever heard of the first.
+type Redo = Rc<dyn Fn(Option<Then>, &mut App)>;
+/// Ends an act: its answer, once no question is left.
+type Done = Rc<dyn Fn(&At, Result<Value, Fail>, &mut App)>;
+/// A preview as a question, for the arguments it is of.
+type Draw = Rc<dyn Fn(&Value, &Value) -> Question>;
+
+fn both(a: Option<Then>, b: Option<Then>) -> Option<Then> { match (a, b) { (Some(a), Some(b)) => Some(Rc::new(move |r, cx| { a(r, cx); b(r, cx) })), (a, b) => a.or(b) } }
 
 thread_local! {
     /// The acts under way, by name and repository: a second press does nothing.
     static BUSY: RefCell<HashSet<String>> = RefCell::default();
-    /// The operations started here, until they end.
     static LAST: RefCell<WeakEntity<Sheet>> = RefCell::new(WeakEntity::new_invalid());
+    /// The operations started here, until they end.
     static MINE: RefCell<HashMap<String, Subscription>> = RefCell::default();
 }
 struct Held(String);
@@ -76,24 +115,30 @@ pub fn run(at: &At, act: &'static str, args: Value, cx: &mut App) { run_then(at,
 pub fn run_then(at: &At, act: &'static str, args: Value, then: Option<Then>, cx: &mut App) {
     let Some(held) = Held::take(key(act, at, cx)) else { return };
     let me = at.clone();
-    let (redo_at, redo_args, redo_then) = (at.clone(), args.clone(), then.clone());
-    let redo: Redo = Rc::new(move |cx| run_then(&redo_at, act, redo_args.clone(), redo_then.clone(), cx));
+    let redo: Redo = { let (at, args, then) = (at.clone(), args.clone(), then.clone()); Rc::new(move |more, cx| run_then(&at, act, args.clone(), both(then.clone(), more), cx)) };
     let body = args.clone();
     GitStore::act(&at.store, &at.repo, act, &args, cx, move |r, cx| {
         drop(held);
         match r {
-            Err(f) if asks(&f) => { let stale = f.code == "stale"; ask_first(&me, act, body, &f.answer["preview"], stale, vec![], redo, then, cx) }
-            r => settle(&me, act, r, redo, then, cx),
+            Err(f) if asks(&f) => {
+                if me.left(act_words(act), cx) { return; }
+                let done: Done = Rc::new(move |at, r, cx| settle(at, act, r, Some(redo.clone()), then.clone(), cx));
+                ask_first(&me, act, body, &f.answer["preview"], f.code == "stale", vec![], plain(), done, cx)
+            }
+            r => settle(&me, act, r, Some(redo), then, cx),
         }
     });
 }
 fn asks(f: &Fail) -> bool { matches!(f.code.as_str(), "confirm" | "stale") && f.answer["preview"].is_object() }
+fn plain() -> Draw { Rc::new(|_, p| asked(p)) }
+/// The server's words for what was done.
+fn said_of(v: &Value) -> Option<String> { [&v["said"], &v["op"]["said"]].into_iter().filter_map(Value::as_str).find(|s| !s.is_empty()).map(str::to_string) }
 
 /// How it went: its words, its operation followed to its end, its failure and the way on.
-fn settle(at: &At, act: &'static str, r: Result<Value, Fail>, redo: Redo, then: Option<Then>, cx: &mut App) {
+fn settle(at: &At, act: &'static str, r: Result<Value, Fail>, redo: Option<Redo>, then: Option<Then>, cx: &mut App) {
     let end = move |at: &At, r: Result<Value, Fail>, cx: &mut App| {
         match &r {
-            Ok(v) => { let said = [&v["said"], &v["op"]["said"]].into_iter().filter_map(Value::as_str).find(|s| !s.is_empty()).map(str::to_string); if let Some(s) = said { crate::toast(cx, s, w::Toast::Success); } }
+            Ok(v) => if let Some(s) = said_of(v) { let s = at.says(s, cx); crate::toast(cx, s, w::Toast::Success); },
             Err(f) => failed(at, act, f, redo.clone(), cx),
         }
         if let Some(t) = &then { t(&r, cx); }
@@ -101,16 +146,19 @@ fn settle(at: &At, act: &'static str, r: Result<Value, Fail>, redo: Redo, then: 
     let id = r.as_ref().ok().and_then(|v| v["op"]["id"].as_str()).unwrap_or("").to_string();
     // (The store has it: how it stands now, an event of its may have come first.)
     let ended = |s: &GitStore, id: &str| match s.ops.iter().find(|o| o.id == id) {
-        None => Some(Ok(json!({ "ok": true }))),
+        // The server started again, or another sign-in did: how it ended is not known, so it is not said to be done.
+        None => Some(Err(Fail::new("unknown", ""))),
         Some(o) if o.runs() => None,
         Some(o) if o.state == "done" => Some(Ok(json!({ "ok": true, "said": o.said }))),
-        Some(o) => Some(Err(o.error.clone().unwrap_or_else(|| Fail::new(if o.state == "cancelled" { "cancelled" } else { "git" }, "Git could not do it")))),
+        Some(o) if o.state == "cancelled" => Some(Err(Fail::new("cancelled", if o.said.is_empty() { "Cancelled" } else { &o.said }))),
+        Some(o) => Some(Err(o.error.clone().unwrap_or_else(|| Fail::new("git", FAILED)))),
     };
     if id.is_empty() || r.is_err() { return end(at, r, cx); }
     if let Some(r) = ended(at.store.read(cx), &id) { return end(at, r, cx); }
     let (me, i, end) = (at.clone(), id.clone(), RefCell::new(Some(end)));
     let sub = cx.subscribe(&at.store, move |s, n: &News, cx| {
-        if n.kind != Kind::Ops || n.repo != me.repo { return; }
+        // (A store that starts afresh tells of its repositories alone.)
+        if !(n.kind == Kind::Ops && n.repo == me.repo || n.kind == Kind::Repos && n.repo.is_empty()) { return; }
         let Some(r) = ended(s.read(cx), &i) else { return };
         let Some(end) = end.borrow_mut().take() else { return };
         let (me, i) = (me.clone(), i.clone());
@@ -119,10 +167,23 @@ fn settle(at: &At, act: &'static str, r: Result<Value, Fail>, redo: Redo, then: 
     MINE.with(|m| m.borrow_mut().insert(id, sub));
 }
 
-/// The ways on after a failure, by its code.
-fn ways(at: &At, f: &Fail, redo: &Redo, cx: &App) -> Vec<Way> {
-    let way = |label: String, danger: bool, go: Redo| Way { label, danger, retry: false, go };
-    let act = |act: &'static str, args: Value| -> Redo { let at = at.clone(); Rc::new(move |cx| run(&at, act, args.clone(), cx)) };
+const FAILED: &str = "Git could not do it";
+/// After "Stash them, then try again": where the changes are now, with how the second try went.
+const STASHED: &str = "Your changes wait in the stash: Stashes… brings them back";
+fn stashed(at: &At) -> Then {
+    let at = at.clone();
+    Rc::new(move |r, cx| {
+        let how = match r { Ok(v) => said_of(v).unwrap_or_default(), Err(f) if f.code == "signed-out" => return, Err(f) => f.error.clone() };
+        let words = if how.is_empty() { STASHED.to_string() } else { format!("{}. {STASHED}", how.trim_end_matches('.')) };
+        // (One toast is on show at a time: this one says both.)
+        crate::toast(cx, at.says(words, cx), if r.is_ok() { w::Toast::Success } else { w::Toast::Info });
+    })
+}
+
+/// The ways on after a failure, by its code. `redo`: none where the same again is no way on.
+fn ways(at: &At, f: &Fail, redo: Option<&Redo>, cx: &App) -> Vec<Way> {
+    let way = |label: String, danger: bool, go: Rc<dyn Fn(&mut App)>| Way { label, danger, retry: false, go };
+    let act = |act: &'static str, args: Value| -> Rc<dyn Fn(&mut App)> { let at = at.clone(); Rc::new(move |cx| run(&at, act, args.clone(), cx)) };
     let n = at.now(cx);
     let (branch, remote) = (n.branch().to_string(), n.remote().unwrap_or("").to_string());
     match f.code.as_str() {
@@ -135,62 +196,99 @@ fn ways(at: &At, f: &Fail, redo: &Redo, cx: &App) -> Vec<Way> {
             vec![way(format!("Push to {r}/{b} and track it"), false, act("push", json!({ "remote": r, "branch": b, "setUpstream": true })))]
         }
         "diverged" => { let at = at.clone(); vec![way("Merge or rebase…".into(), false, Rc::new(move |cx| pull_how(&at, cx)))] }
-        "dirty" => {
+        "dirty" => redo.map(|redo| {
             let (at, redo) = (at.clone(), redo.clone());
-            vec![way("Stash them, then try again".into(), false, Rc::new(move |cx| {
-                let redo = redo.clone();
-                run_then(&at, "stash-save", json!({ "message": "Before trying again", "untracked": true }), Some(Rc::new(move |r, cx| if r.is_ok() { redo(cx) })), cx);
-            }))]
-        }
+            way("Stash them, then try again".into(), false, Rc::new(move |cx| {
+                let (redo, after) = (redo.clone(), stashed(&at));
+                run_then(&at, "stash-save", json!({ "message": "Before trying again", "untracked": true }), Some(Rc::new(move |r, cx| if r.is_ok() { redo(Some(after.clone()), cx) })), cx);
+            }))
+        }).into_iter().collect(),
         "empty" => {
             let Some(d) = &n.repo.doing else { return vec![] };
             d.can_skip.then(|| way("Skip this commit…".into(), false, act("skip", json!({})))).into_iter().chain([way("Abort…".into(), true, act("abort", json!({})))]).collect()
         }
-        "network" | "auth" | "timeout" | "offline" | "locked" | "busy" | "git" => vec![Way { label: "Try again".into(), danger: false, retry: true, go: redo.clone() }],
+        "network" | "auth" | "timeout" | "offline" | "locked" | "busy" | "git" => redo.map(|redo| { let redo = redo.clone(); Way { label: "Try again".into(), danger: false, retry: true, go: Rc::new(move |cx| redo(None, cx)) } }).into_iter().collect(),
         _ => vec![],
     }
 }
 
-fn failed(at: &At, act: &'static str, f: &Fail, redo: Redo, cx: &mut App) {
-    if f.code == "cancelled" { return; }
-    // A conflict is a state of the repository: its screen shows it.
-    if f.code == "conflict" { crate::toast(cx, f.error.clone(), w::Toast::Info); return at.pass(Says::Do(Do::Conflicts), cx); }
+fn failed(at: &At, act: &'static str, f: &Fail, redo: Option<Redo>, cx: &mut App) {
+    match f.code.as_str() {
+        "signed-out" | "unknown" => return,
+        "cancelled" => return crate::toast(cx, at.says(if f.error.is_empty() { "Cancelled".into() } else { f.error.clone() }, cx), w::Toast::Info),
+        // A conflict is a state of the repository: its screen shows it, this one or the next there is.
+        "conflict" => {
+            crate::toast(cx, at.says(f.error.clone(), cx), w::Toast::Info);
+            if at.here(cx) { return at.pass(Says::Do(Do::Conflicts(at.repo.clone())), cx); }
+            let repo = at.repo.clone();
+            return GitStore::run(&at.store, cx, move |s| s.leave_conflicts(&repo));
+        }
+        // Its way on names the remote: which there are is read first.
+        "no-upstream" if at.now(cx).remote().is_none() => {
+            let f = f.clone();
+            return read_refs(at, cx, move |at, _, cx| tell(at, act, &f, redo, cx));
+        }
+        _ => {}
+    }
+    tell(at, act, f, redo, cx)
+}
+
+/// Say it: to who shows failures, else here.
+fn tell(at: &At, act: &'static str, f: &Fail, redo: Option<Redo>, cx: &mut App) {
     let mut fail = f.clone();
-    if fail.error.is_empty() { fail.error = "Git could not do it".into(); }
+    if fail.error.is_empty() { fail.error = FAILED.into(); }
     // A pull or a push with nowhere to go: there is no remote, and nothing to offer.
     if fail.code == "no-upstream" && at.now(cx).remote() == Some("") { fail.error = super::acts::NO_REMOTE.into(); fail.code = "no-remote".into(); }
-    let ways = ways(at, &fail, &redo, cx);
-    if let Some(f) = at.failed.clone() { return f(Failure { repo: at.repo.clone(), act, fail, ways }, cx); }
-    // Nobody shows it: what can be done about it is asked, the rest is said.
-    let mut on = ways.into_iter().filter(|w| !w.retry);
-    let Some(first) = on.next() else { return crate::toast(cx, fail.error, w::Toast::Error) };
-    if fail.code == "diverged" { return (first.go)(cx); }
-    let other = on.next();
-    let q = Question { title: fail.error.clone().into(), says: files(&fail.answer["files"], 0).into_iter().collect(), ok: first.label.clone().into(), danger: first.danger, alt: other.as_ref().map(|w| (w.label.clone().into(), w.danger)), ..Default::default() };
+    let ways = ways(at, &fail, redo.as_ref(), cx);
+    if let Some(f) = at.failed.clone().filter(|_| at.same_project(cx)) { return f(Failure { repo: at.repo.clone(), act, fail, ways }, cx); }
+    if !at.here(cx) { return crate::toast(cx, at.says(fail.error, cx), w::Toast::Error); }
+    // Nobody shows it: git's own words, the files in the way and what can be done about it make a question of it.
+    if fail.code == "diverged" && let Some(first) = ways.first() { return (first.go)(cx); }
+    let detail = Some(fail.detail.trim()).filter(|d| !d.is_empty() && *d != fail.error).map(|d| Say::Git(d.to_string().into()));
+    let says: Vec<Say> = files(&fail.answer["files"], 0).into_iter().chain(detail).collect();
+    if says.is_empty() && ways.is_empty() { return crate::toast(cx, fail.error, w::Toast::Error); }
+    let mut on = ways.into_iter();
+    let (first, other) = (on.next(), on.next());
+    let q = Question { title: fail.error.clone().into(), says, ok: first.as_ref().map(|w| w.label.clone()).unwrap_or_default().into(), danger: first.as_ref().is_some_and(|w| w.danger), alt: other.as_ref().map(|w| (w.label.clone().into(), w.danger)), ..Default::default() };
+    let me = at.clone();
     let go = Rc::new(move |a: Answer, _: &Vals, h: Hand, cx: &mut App| {
         h.close(cx);
-        match (a, &other) { (Answer::Alt, Some(o)) => (o.go)(cx), _ => (first.go)(cx) }
+        let Some(w) = (if a == Answer::Alt { &other } else { &first }) else { return };
+        if !me.left(&w.label, cx) { (w.go)(cx) }
     });
     open(q, go, None, cx);
 }
 
-/// The server's question, its token kept for the yes. `top`: the choice it turns on.
+/// The server's question, its token kept for the yes. `top`: the choice it turns on; `draw`: its words.
 #[allow(clippy::too_many_arguments)]
-fn ask_first(at: &At, act: &'static str, args: Value, p: &Value, stale: bool, top: Vec<Field>, redo: Redo, then: Option<Then>, cx: &mut App) {
-    let q = Question { stale, top, ..asked(p) };
+fn ask_first(at: &At, act: &'static str, args: Value, p: &Value, stale: bool, top: Vec<Field>, draw: Draw, done: Done, cx: &mut App) {
+    let q = Question { stale, top: top.clone(), ..draw(&args, p) };
     let has_top = !q.top.is_empty();
     // What is asked now: the arguments with the choice made, and the preview's token.
     let cur = Rc::new(RefCell::new((args, p["token"].clone())));
-    let (me, now) = (at.clone(), cur.clone());
+    let (me, now, d2) = (at.clone(), cur.clone(), draw.clone());
     let yes = Rc::new(move |_: Answer, _: &Vals, h: Hand, cx: &mut App| {
-        let (mut body, token) = now.borrow().clone();
+        if me.left(act_words(act), cx) { return h.close(cx); }
+        let Some(held) = Held::take(key(act, &me, cx)) else { return h.refuse("Another git operation is running here".into(), cx) };
+        let (args, token) = now.borrow().clone();
+        let mut body = args.clone();
         body["token"] = token;
-        let (me2, now, redo, then) = (me.clone(), now.clone(), redo.clone(), then.clone());
-        GitStore::act(&me.store, &me.repo, act, &body, cx, move |r, cx| match r {
-            Err(f) if asks(&f) => { let p = &f.answer["preview"]; now.borrow_mut().1 = p["token"].clone(); h.draw(asked(p), true, cx); }
-            // What the tab helps with closes the question; anything else is said in it.
-            Err(f) if h.open() && !matches!(f.code.as_str(), "conflict" | "non-fast-forward" | "no-upstream" | "diverged" | "in-progress" | "dirty") => h.refuse(if f.error.is_empty() { "Git could not do it".into() } else { f.error }, cx),
-            r => { h.close(cx); settle(&me2, act, r, redo, then, cx) }
+        let (me2, now, top, draw, done) = (me.clone(), now.clone(), top.clone(), draw.clone(), done.clone());
+        GitStore::act(&me.store, &me.repo, act, &body, cx, move |r, cx| {
+            drop(held);
+            match r {
+                Err(f) if f.code == "signed-out" => h.close(cx),
+                Err(f) if asks(&f) => {
+                    let p = &f.answer["preview"];
+                    now.borrow_mut().1 = p["token"].clone();
+                    if h.open(cx) { return h.draw(draw(&args, p), true, cx); }
+                    // Its dialog is gone, and nothing was done: it is asked again.
+                    if !me2.left(act_words(act), cx) { ask_first(&me2, act, args.clone(), p, true, chosen(top, &args), draw, done, cx) }
+                }
+                // What the tab helps with closes the question; anything else is said in it.
+                Err(f) if h.open(cx) && !matches!(f.code.as_str(), "conflict" | "non-fast-forward" | "no-upstream" | "diverged" | "in-progress" | "dirty") => h.refuse(if f.error.is_empty() { FAILED.into() } else { f.error }, cx),
+                r => { h.close(cx); done(&me2, r, cx) }
+            }
         });
     });
     let me = at.clone();
@@ -202,27 +300,37 @@ fn ask_first(at: &At, act: &'static str, args: Value, p: &Value, stale: bool, to
         for (k, x) in &v.0 { body[*k] = match x.as_str() { "1" => json!(true), "" => Value::Null, x => json!(x) }; }
         cur.borrow_mut().0 = body.clone();
         h.hold(true, cx);
-        let (turn, cur) = (turn.clone(), cur.clone());
+        let (turn, cur, draw, args) = (turn.clone(), cur.clone(), d2.clone(), body.clone());
         GitStore::preview(&me.store, &me.repo, act, &body, cx, move |r, cx| {
             if turn.get() != mine { return; }
             match r {
-                Ok(p) => { cur.borrow_mut().1 = p["token"].clone(); h.draw(asked(&p), false, cx); }
+                Ok(p) => { cur.borrow_mut().1 = p["token"].clone(); h.draw(draw(&args, &p), false, cx); }
+                Err(f) if f.code == "signed-out" => h.close(cx),
                 Err(f) => h.refuse_held(f.error, cx),
             }
         });
     }) });
     open(q, yes, change, cx);
 }
+/// The choices as they were made.
+fn chosen(mut top: Vec<Field>, args: &Value) -> Vec<Field> {
+    for f in &mut top { f.value = match &args[f.name] { Value::Bool(true) => "1".into(), Value::String(s) => s.clone(), _ => String::new() }; }
+    top
+}
 
 /// An act whose question carries a choice: its preview first, whatever it loses.
-fn choose(at: &At, act: &'static str, args: Value, top: Vec<Field>, cx: &mut App) {
+fn choose(at: &At, act: &'static str, args: Value, top: Vec<Field>, draw: Draw, then: Option<Then>, cx: &mut App) {
     let Some(held) = Held::take(key(act, at, cx)) else { return };
     let (me, body) = (at.clone(), args.clone());
     GitStore::preview(&at.store, &at.repo, act, &args, cx, move |r, cx| {
         drop(held);
-        let (a2, b2, t2) = (me.clone(), body.clone(), top.clone());
-        let redo: Redo = Rc::new(move |cx| choose(&a2, act, b2.clone(), t2.clone(), cx));
-        match r { Ok(p) => ask_first(&me, act, body, &p, false, top, redo, None, cx), Err(f) => failed(&me, act, &f, redo, cx) }
+        // (Nothing was asked yet: gone elsewhere, nothing comes of it.)
+        if !me.here(cx) { return; }
+        let redo: Redo = { let (at, args, top, draw, then) = (me.clone(), body.clone(), top.clone(), draw.clone(), then.clone()); Rc::new(move |more, cx| choose(&at, act, args.clone(), top.clone(), draw.clone(), both(then.clone(), more), cx)) };
+        match r {
+            Ok(p) => ask_first(&me, act, body, &p, false, top, draw, Rc::new(move |at, r, cx| settle(at, act, r, Some(redo.clone()), then.clone(), cx)), cx),
+            Err(f) => failed(&me, act, &f, Some(redo), cx),
+        }
     });
 }
 
@@ -240,38 +348,48 @@ pub fn go(d: Do, at: &At, window: &mut Window, cx: &mut App) {
             form(at, q, move |at, v, cx| run(at, "branch-rename", json!({ "name": name, "to": v.get("to") }), cx), cx);
         }
         Do::Upstream { branch, now } => upstream(at, branch, now, cx),
-        Do::DeleteBranch { name, remote } => delete(at, "branch-delete", &name, &remote, cx),
+        // (Which branch it follows was not known where it was asked: that is read first.)
+        Do::DeleteBranch { name, upstream } if upstream.is_empty() && at.now(cx).refs.is_none() => with_refs(at, false, "branch-delete", cx, move |at, r, cx| delete_branch(at, &name, r.branch(&name).and_then(|b| b.upstream.as_deref()).unwrap_or(""), cx)),
+        Do::DeleteBranch { name, upstream } => delete_branch(at, &name, &upstream, cx),
         Do::DeleteRemote(name) => run(at, "remote-branch-delete", json!({ "name": name }), cx),
         Do::Merge { from, label, into } => merge(at, &from, &label, into, cx),
         Do::Rebase { onto, branch, .. } => run(at, "rebase", json!({ "onto": onto, "branch": branch }), cx),
         Do::CherryPick(rows) => cherry_pick(at, rows, cx),
         Do::Revert(c) => {
-            if !c.is_merge() { return run(at, "revert", json!({ "hash": c.hash }), cx); }
+            let was = standing(at, cx);
+            if !c.is_merge() { return still_on(at, "revert", "Revert", was, json!({ "hash": c.hash }), None, cx); }
             let hash = c.hash.clone();
-            form(at, side_of(&c, "Revert"), move |at, v, cx| run(at, "revert", json!({ "hash": hash, "parent": v.num("parent") }), cx), cx);
+            form(at, side_of(&c, "Revert"), move |at, v, cx| still_on(at, "revert", "Revert", was.clone(), json!({ "hash": hash, "parent": v.num("parent") }), None, cx), cx);
         }
         Do::Reset(c) => {
             let (b, to) = (at.now(cx).on().to_string(), c.short.clone());
-            choose(at, "reset", json!({ "hash": c.hash, "mode": "mixed" }), vec![reset_modes(&b, &to)], cx);
+            choose(at, "reset", json!({ "hash": c.hash, "mode": "mixed" }), vec![reset_modes(&b, &to)], plain(), None, cx);
         }
         Do::NewTag { at: from, label } => new_tag(at, from, label, cx),
         Do::TagPush(name) => run(at, "tag-push", json!({ "name": name }), cx),
-        Do::TagDelete { name, remote } => delete(at, "tag-delete", &name, &remote, cx),
+        Do::TagDelete { name, remote } if remote.is_empty() && at.now(cx).remote().is_none() => with_refs(at, false, "tag-delete", cx, move |at, _, cx| { let r = at.now(cx).remote().unwrap_or("").to_string(); delete_tag(at, &name, &r, cx) }),
+        Do::TagDelete { name, remote } => delete_tag(at, &name, &remote, cx),
         Do::Fetch { remote, prune } => run(at, "fetch", json!({ "remote": s(&remote), "prune": prune.then_some(true) }), cx),
         Do::Pull { how } => run(at, "pull", json!({ "how": s(how) }), cx),
         Do::Push(p) => run(at, "push", json!({ "remote": s(&p.remote), "branch": s(&p.branch), "setUpstream": p.track.then_some(true), "tags": p.tags.then_some(true), "force": p.force.then_some(true) }), cx),
         Do::PushTo => push_to(at, cx),
         Do::StashApply(h) => run(at, "stash-apply", json!({ "hash": h }), cx),
-        Do::StashPop(h) => run_then(at, "stash-pop", json!({ "hash": h }), Some(Rc::new(|r, cx| if r.as_ref().is_err_and(|f| f.code == "conflict") { crate::toast(cx, "The stash is kept until its conflicts are resolved".into(), w::Toast::Info) })), cx),
-        Do::StashDrop(h) => run(at, "stash-drop", json!({ "hash": h }), cx),
+        Do::StashPop(h) => {
+            let gone = stash_gone(at, &h);
+            run_then(at, "stash-pop", json!({ "hash": h }), Some(Rc::new(move |r, cx| if r.as_ref().is_err_and(|f| f.code == "conflict") { crate::toast(cx, "The stash is kept until its conflicts are resolved".into(), w::Toast::Info) } else { gone(r, cx) })), cx)
+        }
+        Do::StashDrop(h) => { let gone = stash_gone(at, &h); run_then(at, "stash-drop", json!({ "hash": h }), Some(gone), cx) }
         Do::StashBranch(h) => {
             let q = Question { title: "New branch from this stash".into(), ok: "Create".into(), fields: vec![Field::text("name", "Name", "", "feature/…").name_of_git()], form: true, ..Default::default() };
             form(at, q, move |at, v, cx| {
-                let me = at.clone();
-                run_then(at, "stash-branch", json!({ "hash": h, "name": v.get("name") }), Some(Rc::new(move |r, cx| if r.is_ok() { me.pass(Says::Changes, cx) })), cx)
+                let (me, gone) = (at.clone(), stash_gone(at, &h));
+                run_then(at, "stash-branch", json!({ "hash": h, "name": v.get("name") }), Some(Rc::new(move |r, cx| { gone(r, cx); if r.is_ok() { me.pass(Says::Changes, cx) } })), cx)
             }, cx);
         }
-        Do::Discard(files) => run(at, "discard", json!({ "files": files }), cx),
+        Do::Discard(files) => {
+            let me = at.clone();
+            GitStore::known(&at.store, cx, move |ok, cx| if ok && me.store.read(cx).older() { discard_older(&me, files, cx) } else if ok { run(&me, "discard", json!({ "files": files }), cx) })
+        }
         Do::Refresh => { let r = at.repo.clone(); GitStore::run(&at.store, cx, |s| { s.refresh(true); s.reread_graph(&r); if s.refs(&r).is_some_and(|x| x.held.is_some()) { s.read_refs(&r); } }) }
         Do::Copy { text, said } => { cx.write_to_clipboard(ClipboardItem::new_string(text)); w::toast(window, cx, said, w::Toast::Success); }
         Do::Remotes => super::branches::remotes(at, cx),
@@ -281,30 +399,72 @@ pub fn go(d: Do, at: &At, window: &mut Window, cx: &mut App) {
     }
 }
 
+/// The stash of this hash is no more: what shows it closes.
+fn stash_gone(at: &At, hash: &str) -> Then { let (at, h) = (at.clone(), hash.to_string()); Rc::new(move |r, cx| if r.is_ok() { at.pass(Says::StashGone(h.clone()), cx) }) }
+
+/// What an older server's Discard does, as a question (the web's olderAct). `info`: the changes it told of.
+fn older_discard(files: &[String], info: Option<&Value>) -> Value {
+    let all = info.and_then(|v| v["files"].as_array()).map(Vec::as_slice).unwrap_or(&[]);
+    let has = |f: &String, k: &str, v: Value| all.iter().any(|x| x["file"] == **f && x[k] == v);
+    let new = files.iter().filter(|f| has(f, "status", json!("untracked"))).count();
+    let staged = files.iter().any(|f| has(f, "staged", json!(true)));
+    let what = discarded(files);
+    let body = match (files.len(), new) { (1, 0) | (_, 0) => "This cannot be undone".into(), (1, _) => "The file is new, so it is deleted".into(), (_, n) => format!("{n} of them are new and are deleted. This cannot be undone.") };
+    json!({ "act": "discard", "title": format!("Discard your changes to {what}?"), "body": body, "note": if staged { "This server also throws away what is staged." } else { "" }, "confirm": "Discard", "danger": true,
+        "files": files.iter().map(|f| { let x = all.iter().find(|x| x["file"] == **f).cloned().unwrap_or_default(); json!({ "file": f, "status": x["status"], "add": x["add"], "del": x["del"] }) }).collect::<Vec<_>>() })
+}
+fn discarded(files: &[String]) -> String { match files { [one] => one.rsplit('/').next().unwrap_or(one).to_string(), l => format!("{} files", l.len()) } }
+fn discard_older(at: &At, files: Vec<String>, cx: &mut App) {
+    if !at.repo.is_empty() { return failed(at, "discard", &Fail::older(), None, cx); }
+    if !at.here(cx) || files.is_empty() { return; }
+    let p = older_discard(&files, at.store.read(cx).info("").map(|i| &**i));
+    let me = at.clone();
+    open(asked(&p), Rc::new(move |_, _, h, cx| {
+        if me.left("Discard", cx) { return h.close(cx); }
+        let (me2, said) = (me.clone(), format!("Discarded your changes to {}", discarded(&files)));
+        GitStore::discard_older(&me.store, files.clone(), cx, move |r, cx| match r {
+            Err(f) if f.code != "signed-out" && h.open(cx) => h.refuse(f.error, cx),
+            r => { h.close(cx); settle(&me2, "discard", r.map(|_| json!({ "said": said })), None, None, cx) }
+        });
+    }), None, cx);
+}
+
 /// Check out `label`; changes in the way are stashed or thrown away, as the person says.
-pub fn checkout(at: &At, args: Value, label: &str, cx: &mut App) {
+pub fn checkout(at: &At, args: Value, label: &str, cx: &mut App) { checkout_then(at, args, label.to_string(), None, cx) }
+fn checkout_then(at: &At, args: Value, label: String, then: Option<Then>, cx: &mut App) {
     let Some(held) = Held::take(key("checkout", at, cx)) else { return };
-    let (me, body, label) = (at.clone(), args.clone(), label.to_string());
-    GitStore::act(&at.store, &at.repo, "checkout", &args, cx, move |r, cx| {
-        drop(held);
-        let redo: Redo = { let (me, body, label) = (me.clone(), body.clone(), label.clone()); Rc::new(move |cx| checkout(&me, body.clone(), &label, cx)) };
-        match r {
-            Err(f) if f.code == "dirty" => {
-                let q = Question {
-                    title: format!("Check out {label}?").into(), says: [Some(Say::Words(if f.error.is_empty() { "Your changes are in the way".into() } else { f.error.clone().into() })), files(&f.answer["files"], 0)].into_iter().flatten().collect(),
-                    ok: "Stash and check out".into(), alt: Some(("Discard them…".into(), true)), ..Default::default()
-                };
-                open(q, Rc::new(move |a, _, h, cx| {
-                    h.close(cx);
-                    let mut b = body.clone();
-                    b["changes"] = json!(if a == Answer::Alt { "discard" } else { "stash" });
-                    checkout(&me, b, &label, cx);
-                }), None, cx);
-            }
-            Err(f) if asks(&f) => { let stale = f.code == "stale"; ask_first(&me, "checkout", body, &f.answer["preview"], stale, vec![], redo, None, cx) }
-            r => settle(&me, "checkout", r, redo, None, cx),
+    let (me, body) = (at.clone(), args.clone());
+    GitStore::act(&at.store, &at.repo, "checkout", &args, cx, move |r, cx| { drop(held); checked_out(&me, body, label, r, then, cx) });
+}
+/// A checkout's answer, the first one's and the one after its question.
+fn checked_out(at: &At, body: Value, label: String, r: Result<Value, Fail>, then: Option<Then>, cx: &mut App) {
+    match r {
+        Err(f) if f.code == "dirty" => {
+            if at.left(act_words("checkout"), cx) { return; }
+            let q = Question {
+                title: format!("Check out {label}?").into(), says: [Some(Say::Words(if f.error.is_empty() { "Your changes are in the way".into() } else { f.error.clone().into() })), files(&f.answer["files"], 0)].into_iter().flatten().collect(),
+                ok: "Stash and check out".into(), alt: Some(("Discard them…".into(), true)), ..Default::default()
+            };
+            let me = at.clone();
+            open(q, Rc::new(move |a, _, h, cx| {
+                h.close(cx);
+                if me.left(act_words("checkout"), cx) { return; }
+                let mut b = body.clone();
+                b["changes"] = json!(if a == Answer::Alt { "discard" } else { "stash" });
+                checkout_then(&me, b, label.clone(), then.clone(), cx);
+            }), None, cx);
         }
-    });
+        Err(f) if asks(&f) => {
+            if at.left(act_words("checkout"), cx) { return; }
+            let args = body.clone();
+            let done: Done = Rc::new(move |at, r, cx| checked_out(at, body.clone(), label.clone(), r, then.clone(), cx));
+            ask_first(at, "checkout", args, &f.answer["preview"], f.code == "stale", vec![], plain(), done, cx)
+        }
+        r => {
+            let redo: Redo = { let (at, then) = (at.clone(), then.clone()); Rc::new(move |more, cx| checkout_then(&at, body.clone(), label.clone(), both(then.clone(), more), cx)) };
+            settle(at, "checkout", r, Some(redo), then, cx)
+        }
+    }
 }
 
 /// Pull when both sides have new commits.
@@ -340,9 +500,23 @@ pub fn make_branch(at: &At, name: String, from: Option<String>, checkout: bool, 
     run(at, "branch-create", json!({ "name": name, "at": from, "checkout": checkout }), cx);
 }
 
-fn delete(at: &At, act: &'static str, name: &str, remote: &str, cx: &mut App) {
-    if remote.is_empty() { return run(at, act, json!({ "name": name }), cx); }
-    choose(at, act, json!({ "name": name }), vec![Field::check("remote", &format!("On {remote} too"), false, "")], cx);
+fn delete_tag(at: &At, name: &str, remote: &str, cx: &mut App) {
+    if remote.is_empty() { return run(at, "tag-delete", json!({ "name": name }), cx); }
+    choose(at, "tag-delete", json!({ "name": name }), vec![Field::check("remote", &format!("On {remote} too"), false, "")], plain(), None, cx);
+}
+/// The server deletes the remote branch this one follows, whose name can be another: then the choice and the question name it.
+fn delete_branch(at: &At, name: &str, upstream: &str, cx: &mut App) {
+    let Some((remote, theirs)) = upstream.split_once('/') else { return run(at, "branch-delete", json!({ "name": name }), cx) };
+    let (own, there) = (theirs == name, format!("{theirs} on {remote}"));
+    let choice = if own { format!("On {remote} too") } else { format!("Also delete {there}") };
+    choose(at, "branch-delete", json!({ "name": name }), vec![Field::check("remote", &choice, false, "")], delete_words(name.into(), (!own).then_some(there)), None, cx);
+}
+/// The server's words; one that does not name the other branch yet has it named here. `there`: "dev on origin".
+fn delete_words(name: String, there: Option<String>) -> Draw {
+    Rc::new(move |args, p| {
+        let q = asked(p);
+        match &there { Some(t) if args["remote"] == true && !q.title.contains(t.as_str()) => Question { title: format!("Delete {name} here and {t}?").into(), ..q }, _ => q }
+    })
 }
 
 fn reset_modes(branch: &str, to: &str) -> Field {
@@ -367,31 +541,71 @@ fn side_of(c: &GraphRow, verb: &'static str) -> Question {
     }
 }
 
-/// The commits chosen, oldest first as they were made (the graph lists the newest first).
-pub fn oldest_first(mut rows: Vec<Rc<GraphRow>>, graph: &[Rc<GraphRow>]) -> Vec<String> {
-    let place = |h: &str| graph.iter().position(|g| g.hash == h);
-    rows.sort_by_key(|r| std::cmp::Reverse(place(&r.hash)));
-    rows.into_iter().map(|r| r.hash.clone()).collect()
+/// The commits chosen, oldest first as they were made: by their places in the graph, which lists the newest first; one it
+/// does not list (a search hides it) by its date.
+pub fn oldest_first(rows: Vec<Rc<GraphRow>>, graph: &[Rc<GraphRow>]) -> Vec<String> {
+    let when = |r: &GraphRow| crundi_core::time::parse_iso(&r.date).unwrap_or_default();
+    let place = |r: &GraphRow| graph.iter().position(|g| g.hash == r.hash);
+    let (mut out, mut rest): (Vec<_>, Vec<_>) = rows.into_iter().partition(|r| place(r).is_some());
+    out.sort_by_key(|r| std::cmp::Reverse(place(r)));
+    rest.sort_by(|a, b| when(a).total_cmp(&when(b)));
+    for r in rest { let i = out.iter().position(|o| when(o) > when(&r)).unwrap_or(out.len()); out.insert(i, r); }
+    out.into_iter().map(|r| r.hash.clone()).collect()
 }
 fn cherry_pick(at: &At, rows: Vec<Rc<GraphRow>>, cx: &mut App) {
-    let done = { let at = at.clone(); move |r: &Result<Value, Fail>, cx: &mut App| if r.as_ref().map_or_else(|f| f.code == "conflict", |_| true) { at.pass(Says::Picked, cx) } };
+    let done: Then = { let at = at.clone(); Rc::new(move |r, cx| if r.as_ref().map_or_else(|f| f.code == "conflict", |_| true) { at.pass(Says::Picked, cx) }) };
     let merge = match rows.as_slice() { [one] if one.is_merge() => Some(one.clone()), _ => None };
     let hashes = oldest_first(rows, at.store.read(cx).graph(&at.repo).map(|g| g.rows.as_slice()).unwrap_or(&[]));
+    let was = standing(at, cx);
     match merge {
-        Some(c) => form(at, side_of(&c, "Cherry-pick"), move |at, v, cx| run_then(at, "cherry-pick", json!({ "hashes": hashes, "parent": v.num("parent") }), Some(Rc::new(done.clone())), cx), cx),
-        None => run_then(at, "cherry-pick", json!({ "hashes": hashes }), Some(Rc::new(done)), cx),
+        Some(c) => form(at, side_of(&c, "Cherry-pick"), move |at, v, cx| still_on(at, "cherry-pick", "Cherry-pick", was.clone(), json!({ "hashes": hashes, "parent": v.num("parent") }), Some(done.clone()), cx), cx),
+        None => still_on(at, "cherry-pick", "Cherry-pick", was, json!({ "hashes": hashes }), Some(done), cx),
     }
 }
 
-/// The branches, remotes and tags, read now (`fresh`) or as they are held.
+/// The branch checked out, as the person sees it ("HEAD" for none); None when nothing is known of it.
+fn standing(at: &At, cx: &App) -> Option<String> { at.store.read(cx).repo(&at.repo).map(|_| at.now(cx).on().to_string()) }
+/// Do what writes to the branch checked out, `was` when it was asked. A terminal or another chat may have checked out
+/// another one since: it is read again just before, and that one is asked about.
+fn still_on(at: &At, act: &'static str, verb: &'static str, was: Option<String>, args: Value, then: Option<Then>, cx: &mut App) {
+    let Some(held) = Held::take(key(act, at, cx)) else { return };
+    read_refs(at, cx, move |at, r, cx| {
+        drop(held);
+        let r = match r {
+            Ok(r) => r,
+            Err(f) => { let me = at.clone(); return failed(at, act, &f, Some(Rc::new(move |more, cx| still_on(&me, act, verb, was.clone(), args.clone(), both(then.clone(), more), cx))), cx); }
+        };
+        if at.left(verb, cx) { return; }
+        let on = if r.head.detached || r.head.branch.is_empty() { "HEAD".to_string() } else { r.head.branch.clone() };
+        let Some(was) = was.filter(|w| *w != on) else { return run_then(at, act, args, then, cx) };
+        GitStore::run(&at.store, cx, |s| s.refresh(false));
+        let say = |b: &str| if b == "HEAD" { "no branch".to_string() } else { b.to_string() };
+        let to = format!("{verb} {} {on}", if act == "revert" { "on" } else { "onto" });
+        let q = Question { title: format!("{to}?").into(), says: vec![Say::Words(format!("When you chose this, {} was checked out. Now it is {}.", say(&was), say(&on)).into())], ok: to.into(), ..Default::default() };
+        let me = at.clone();
+        // (What it is asked about is `on` now: held against the folder once more.)
+        open(q, Rc::new(move |_, _, h, cx| { h.close(cx); if !me.left(verb, cx) { still_on(&me, act, verb, Some(on.clone()), args.clone(), then.clone(), cx) } }), None, cx);
+    });
+}
+
+/// The branches, remotes and tags, read now: the store holds them from then on, so what is asked next knows them too.
+fn read_refs(at: &At, cx: &mut App, f: impl FnOnce(&At, Result<Rc<Refs>, Fail>, &mut App) + 'static) {
+    let path = at.store.read(cx).path(&Ask::Refs { repo: at.repo.clone(), load: 0 });
+    let me = at.clone();
+    GitStore::get(&at.store, path, cx, move |r, cx| {
+        let r = r.map(|v| Rc::new(Refs::read(&v)));
+        if let Ok(r) = &r { let (r, repo) = (r.clone(), me.repo.clone()); GitStore::run(&me.store, cx, move |s| s.put_refs(&repo, r)); }
+        f(&me, r, cx)
+    });
+}
+/// The same, read now (`fresh`) or as they are held, for a list or a form: gone elsewhere meanwhile, nothing comes of it.
 pub fn with_refs(at: &At, fresh: bool, act: &'static str, cx: &mut App, f: impl FnOnce(&At, Rc<Refs>, &mut App) + 'static) {
     let held = at.store.read(cx).refs(&at.repo).and_then(|r| r.held.clone());
     if let Some(r) = held.filter(|_| !fresh) { return f(at, r, cx); }
-    let path = at.store.read(cx).path(&Ask::Refs { repo: at.repo.clone(), load: 0 });
-    let me = at.clone();
-    GitStore::get(&at.store, path, cx, move |r, cx| match r {
-        Ok(v) => f(&me, Rc::new(Refs::read(&v)), cx),
-        Err(e) => failed(&me, act, &e, Rc::new(|_| {}), cx),
+    read_refs(at, cx, move |at, r, cx| match r {
+        _ if !at.here(cx) => {}
+        Ok(r) => f(at, r, cx),
+        Err(e) => failed(at, act, &e, None, cx),
     });
 }
 
@@ -408,14 +622,14 @@ fn new_tag(at: &At, from: String, label: String, cx: &mut App) {
 
 fn upstream(at: &At, branch: String, now: String, cx: &mut App) {
     with_refs(at, true, "upstream", cx, move |at, r, cx| {
-        let mut opts: Vec<(String, String)> = r.remotes.iter().flat_map(|m| &m.branches).map(|b| (b.name.clone(), b.name.clone())).collect();
-        if opts.is_empty() { return failed(at, "upstream", &Fail::new("no-remote", super::acts::NO_REMOTE), Rc::new(|_| {}), cx); }
+        let mut opts: Vec<(String, String, String)> = r.remotes.iter().flat_map(|m| &m.branches).map(|b| (b.name.clone(), b.name.clone(), String::new())).collect();
+        if opts.is_empty() { return failed(at, "upstream", &Fail::new("no-remote", super::acts::NO_REMOTE), None, cx); }
         let guess = format!("{}/{branch}", r.remotes[0].name);
         let on = if now.is_empty() { guess } else { now.clone() };
-        // (One that is not there cannot be shown as chosen: the first stands then, as in the web's list.)
-        let on = if opts.iter().any(|o| o.0 == on) { on } else { opts[0].0.clone() };
-        opts.push((String::new(), "None".into()));
-        let q = Question { title: format!("Upstream of {branch}").into(), ok: "Save".into(), icon: Some(Ico::Cloud), fields: vec![Field::select("upstream", "It follows", &on, opts, "Pull takes from it and Push sends to it; ahead and behind count against it")], form: true, ..Default::default() };
+        // One that is not there is not chosen, nor is another in its place: a Save would make the branch follow that.
+        let on = if opts.iter().any(|o| o.0 == on) { on } else { String::new() };
+        opts.push((String::new(), "None".into(), "It follows no remote branch".into()));
+        let q = Question { title: format!("Upstream of {branch}").into(), ok: "Save".into(), icon: Some(Ico::Cloud), fields: vec![Field::choice("upstream", "It follows", &on, opts, "Pull takes from it and Push sends to it; ahead and behind count against it")], form: true, ..Default::default() };
         form(at, q, move |at, v, cx| {
             let to = v.get("upstream");
             // (null is said: it follows nothing from now on.)
@@ -428,13 +642,13 @@ fn push_to(at: &At, cx: &mut App) {
     with_refs(at, true, "push", cx, |at, r, cx| {
         let n = at.now(cx);
         let (cur, remote) = (n.branch().to_string(), n.remote().filter(|r| !r.is_empty()).unwrap_or("origin").to_string());
-        let Some(first) = r.branches.first() else { return failed(at, "push", &Fail::new("", "No branch to push"), Rc::new(|_| {}), cx) };
+        let Some(first) = r.branches.first() else { return failed(at, "push", &Fail::new("", "No branch to push"), None, cx) };
         let on = if cur.is_empty() { first.name.clone() } else { cur.clone() };
         let many = r.remotes.len() > 1;
         let mut fields = vec![];
         if many { fields.push(Field::select("remote", "Remote", &remote, r.remotes.iter().map(|m| (m.name.clone(), m.name.clone())).collect(), "")); }
         fields.extend([
-            Field::select("branch", "Branch", &on, r.branches.iter().map(|b| (b.name.clone(), b.name.clone())).collect(), ""),
+            Field::choice("branch", "Branch", &on, r.branches.iter().map(|b| (b.name.clone(), b.name.clone(), b.upstream.as_ref().map_or("Not pushed yet".into(), |u| format!("Follows {u}")))).collect(), ""),
             Field::check("setUpstream", "Track it there", r.branch(&cur).is_some_and(|b| b.upstream.is_none()), "Pull and Push then go there by themselves"),
             Field::check("tags", "With the tags", false, ""),
             Field::check("force", "Force", false, "Their commits that you do not have are lost: you are asked first"),
@@ -459,15 +673,16 @@ fn merge(at: &At, from: &str, label: &str, into: Option<String>, cx: &mut App) {
     let (from, name) = (from.to_string(), if label.is_empty() { from.to_string() } else { label.to_string() });
     with_refs(at, false, "merge", cx, move |at, refs, cx| {
         let n = at.now(cx);
-        let here = n.on().to_string();
-        let b = into.clone().unwrap_or_else(|| here.clone());
-        let args = { let (from, here) = (from.clone(), here.clone()); move |t: &str| if t.is_empty() || t == here { json!({ "ref": from }) } else { json!({ "ref": from, "into": t }) } };
+        let b = into.clone().unwrap_or_else(|| n.on().to_string());
+        // (Always said, the one checked out too: another may be by the time this is done. HEAD is no branch to name.)
+        let args = { let from = from.clone(); move |t: &str| if t.is_empty() || t == "HEAD" { json!({ "ref": from }) } else { json!({ "ref": from, "into": t }) } };
         let me = at.clone();
         let first = args(&b);
         GitStore::preview(&at.store, &at.repo, "merge", &first, cx, move |r, cx| {
+            if !me.here(cx) { return; }
             let p = match r {
                 Ok(p) => p,
-                Err(f) => { let me2 = me.clone(); return failed(&me, "merge", &f, Rc::new(move |cx| merge(&me2, &from, &name, into.clone(), cx)), cx); }
+                Err(f) => { let me2 = me.clone(); return failed(&me, "merge", &f, Some(Rc::new(move |_, cx| merge(&me2, &from, &name, into.clone(), cx))), cx); }
             };
             let targets = me.now(cx).targets(&from);
             let nothing = |p: &Value| p["commits"].as_array().is_none_or(|c| c.is_empty());
@@ -509,6 +724,7 @@ fn merge(at: &At, from: &str, label: &str, into: Option<String>, cx: &mut App) {
             });
             let go = Rc::new(move |_: Answer, v: &Vals, h: Hand, cx: &mut App| {
                 h.close(cx);
+                if me.left(act_words("merge"), cx) { return; }
                 let to = if v.has("into") { v.get("into") } else { b.clone() };
                 let msg = v.get("message").trim().to_string();
                 let mut body = args(&to);
@@ -575,20 +791,26 @@ fn commit_list(l: &[Commit], more: usize) -> Div {
     let left = l.len().saturating_sub(8) + more;
     let small = |t: SharedString, c: Hsla| div().flex_none().text_size(T::TX_META).text_color(c).child(t);
     div().flex().flex_col().py(T::S_1).rounded(T::R_CTL).border_1().border_color(T::line()).bg(T::bg0())
-        .children(l.iter().take(8).map(|c| div().flex().items_center().gap(T::S_2).min_h(T::H_SM).px(T::S_3).text_size(T::TX).line_height(relative(1.5)).text_color(T::t1())
-            .child(small(c.short.clone(), T::t2()).font_family(T::MONO_DS)).child(div().flex_1().min_w_0().truncate().child(c.subject.clone())).child(small(c.when.clone(), T::t3()))))
+        .children(l.iter().take(8).enumerate().map(|(i, c)| div().flex().items_center().gap(T::S_2).min_h(T::H_SM).px(T::S_3).text_size(T::TX).line_height(relative(1.5)).text_color(T::t1())
+            .child(small(c.short.clone(), T::t2()).font_family(T::MONO_DS)).child(w::tip(div().id(("git-ask-commit", i)).flex_1().min_w_0().truncate().child(c.subject.clone()), c.subject.clone())).child(small(c.when.clone(), T::t3()))))
         .when(left > 0, |d| d.child(div().py(T::S_1).px(T::S_3).text_size(T::TX_META).line_height(relative(1.5)).text_color(T::t2()).child(format!("and {left} more"))))
+}
+
+/// Git's own words (`.gt-words`), as it printed them; long ones scroll in their place.
+fn git_words(t: SharedString) -> Stateful<Div> {
+    div().id("git-ask-words").max_h(S::WORDS_MAX).overflow_y_scroll().rounded(T::R_CTL).border_1().border_color(T::line()).bg(T::bg1()).py(T::S_2).px(T::S_3)
+        .text_size(T::TX_META).line_height(relative(1.55)).font_family(T::MONO_DS).text_color(T::t2()).child(t)
 }
 
 /// What a question says over its fields.
 #[derive(Clone)]
-pub enum Say { Words(SharedString), Lose(Vec<w::Lose>, usize), Commits(Vec<Commit>, usize) }
+pub enum Say { Words(SharedString), Lose(Vec<w::Lose>, usize), Commits(Vec<Commit>, usize), /** What git itself printed. */ Git(SharedString) }
 /// A commit of such a list. (The shared list's rows have no place for its day.)
 #[derive(Clone, Default)]
 pub struct Commit { short: SharedString, subject: SharedString, when: SharedString }
 
 #[derive(Clone, Debug, PartialEq)]
-enum Is { Text { hint: SharedString, git: bool, mono: bool, not: String }, Area, Check, Select(Vec<(String, String)>), Tiles(Vec<(String, String, String)>) }
+enum Is { Text { hint: SharedString, git: bool, mono: bool, not: String }, Area, Check, /** Each its value, its words and a line under them. */ Select(Vec<(String, String, String)>), Tiles(Vec<(String, String, String)>) }
 /// A field: what is in it is a word ("1" and "" of a check).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Field { name: &'static str, label: SharedString, desc: SharedString, value: String, is: Is }
@@ -604,7 +826,8 @@ impl Field {
     fn not(mut self, now: &str) -> Field { if let Is::Text { not, .. } = &mut self.is { *not = now.into(); } self }
     pub fn area(name: &'static str, label: &str, value: &str, desc: &str) -> Field { Self::of(name, label, value, desc, Is::Area) }
     pub fn check(name: &'static str, label: &str, on: bool, desc: &str) -> Field { Self::of(name, label, if on { "1" } else { "" }, desc, Is::Check) }
-    pub fn select(name: &'static str, label: &str, on: &str, opts: Vec<(String, String)>, desc: &str) -> Field { Self::of(name, label, on, desc, Is::Select(opts)) }
+    pub fn select(name: &'static str, label: &str, on: &str, opts: Vec<(String, String)>, desc: &str) -> Field { Self::choice(name, label, on, opts.into_iter().map(|(v, t)| (v, t, String::new())).collect(), desc) }
+    pub fn choice(name: &'static str, label: &str, on: &str, opts: Vec<(String, String, String)>, desc: &str) -> Field { Self::of(name, label, on, desc, Is::Select(opts)) }
     fn tiles<const N: usize>(name: &'static str, label: &str, on: &str, opts: [(&str, String, String); N]) -> Field { Self::of(name, label, on, "", Is::Tiles(opts.into_iter().map(|(v, a, b)| (v.to_string(), a, b)).collect())) }
 
     /// Why its words do not do, "" when they do; `None`: there are none and it waits.
@@ -666,23 +889,34 @@ pub fn open(q: Question, submit: Submit, change: Option<Change>, cx: &mut App) {
         let q_first = q.fields.first().filter(|_| q.form).map(|f| f.name);
         let sheet = cx.new(|cx| Sheet::new(q, submit, change, window, cx));
         let first = sheet.read(cx).first(cx);
-        let (layer, s2) = (sheet.downgrade(), sheet.clone());
-        LAST.with(|l| *l.borrow_mut() = layer.clone());
-        w::modal_pinned(window, cx, width, sheet.into(), move |window, cx| {
-            let _ = layer.update(cx, |s, _| s.gone = true);
-            if let Some(b) = &back { window.focus(b, cx); }
-        });
+        let s2 = sheet.clone();
+        LAST.with(|l| *l.borrow_mut() = sheet.downgrade());
+        put(sheet, width, back, window, cx);
         window.focus(&first, cx);
         // What a first field holds is chosen: a letter takes its place.
         if let Some(Input::Text(e)) = q_first.and_then(|n| s2.read(cx).boxes.get(n)) { e.clone().update(cx, |e, cx| e.select_all(window, cx)); }
+    });
+}
+/// On the shared layer, which closes at a press outside whatever goes on in it: one that works is put back at once, as
+/// Esc does not close it either. (Signed out, nothing is waited for.)
+fn put(sheet: Entity<Sheet>, width: Pixels, back: Option<FocusHandle>, window: &mut Window, cx: &mut App) {
+    let me = sheet.downgrade();
+    w::modal_pinned(window, cx, width, sheet.into(), move |window, cx| {
+        if let Some(s) = me.upgrade().filter(|s| s.read(cx).busy.is_some() && online(cx)) {
+            let no = s.read(cx).no.clone();
+            put(s, width, back.clone(), window, cx);
+            return window.focus(&no, cx);
+        }
+        let _ = me.update(cx, |s, _| s.gone = true);
+        if let Some(b) = &back { window.focus(b, cx); }
     });
 }
 /// For the driver: the question that is open, or Null.
 pub fn props(cx: &App) -> Value { LAST.with(|l| l.borrow().upgrade()).filter(|s| !s.read(cx).gone).map_or(Value::Null, |s| s.read(cx).props(cx)) }
 /// A form that closes at its yes, and then does it.
 pub fn form(at: &At, q: Question, done: impl Fn(&At, &Vals, &mut App) + 'static, cx: &mut App) {
-    let at = at.clone();
-    open(q, Rc::new(move |_, v, h, cx| { h.close(cx); done(&at, v, cx) }), None, cx);
+    let (at, what) = (at.clone(), q.title.clone());
+    open(q, Rc::new(move |_, v, h, cx| { h.close(cx); if !at.left(&what, cx) { done(&at, v, cx) } }), None, cx);
 }
 
 /// The caller's hand on the open dialog; once it is closed it does nothing.
@@ -690,11 +924,11 @@ pub fn form(at: &At, q: Question, done: impl Fn(&At, &Vals, &mut App) + 'static,
 pub struct Hand(WeakEntity<Sheet>);
 impl Hand {
     fn with(&self, cx: &mut App, f: impl FnOnce(&mut Sheet, &mut Context<Sheet>) + 'static) { let s = self.0.clone(); cx.defer(move |cx| { let _ = s.update(cx, |s, cx| if !s.gone { f(s, cx); cx.notify(); }); }); }
-    pub fn open(&self) -> bool { self.0.upgrade().is_some() }
+    pub fn open(&self, cx: &App) -> bool { self.0.upgrade().is_some_and(|s| !s.read(cx).gone) }
     /// Close it.
     pub fn close(&self, cx: &mut App) {
         let s = self.0.clone();
-        crate::with_window(cx, move |window, cx| if s.upgrade().is_some_and(|s| !s.read(cx).gone) { w::close_dialog(window, cx) });
+        crate::with_window(cx, move |window, cx| if s.update(cx, |s, _| { s.busy = None; !s.gone }).unwrap_or(false) { w::close_dialog(window, cx) });
     }
     /// It did not go: why, in it.
     fn refuse(&self, why: String, cx: &mut App) { self.with(cx, |s, _| { s.busy = None; s.alert = why.into(); }) }
@@ -793,7 +1027,7 @@ impl Sheet {
     }
     fn close(&self, cx: &mut Context<Self>) { if self.busy.is_none() { Hand(cx.weak_entity()).close(cx); } }
 
-    fn field(&self, f: &Field, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    fn field(&self, f: &Field, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let name = f.name;
         let small = |t: SharedString, c: Hsla| div().text_size(T::TX_META).line_height(relative(1.45)).text_color(c).child(t);
         let ring = self.foci.get(name).is_some_and(|h| h.is_focused(window)) && window.last_input_was_keyboard();
@@ -821,10 +1055,26 @@ impl Sheet {
             }
             Is::Select(opts) => {
                 let on = opts.iter().position(|o| o.0 == f.value).unwrap_or(0);
-                let (me, vals) = (cx.weak_entity(), opts.iter().map(|o| o.0.clone()).collect::<Vec<_>>());
+                let vals: Rc<Vec<String>> = Rc::new(opts.iter().map(|o| o.0.clone()).collect());
+                let pick = { let (me, vals) = (cx.weak_entity(), vals.clone()); move |i: usize, cx: &mut App| if let Some(v) = vals.get(i).cloned() { let _ = me.update(cx, |s, cx| s.put(name, v, cx)); } };
                 // (Tab does not stop at the shared one: here it does, and the arrows choose.)
-                let keys: Vec<String> = opts.iter().map(|o| o.0.clone()).collect();
-                let list = w::dropdown_of(id(0), opts.iter().map(|o| o.1.clone().into()).collect(), on, self.busy.is_some(), true, move |i, _, cx| { let v = vals[i].clone(); let _ = me.update(cx, |s, cx| s.put(name, v, cx)); });
+                let keys = vals;
+                let p2 = pick.clone();
+                let list = w::dropdown_of(id(0), opts.iter().map(|o| o.1.clone().into()).collect(), on, self.busy.is_some(), true, move |i, _, cx| p2(i, cx));
+                // The shared field's own list has labels alone: where a choice has a line under it, a press opens the shared
+                // menu with those. 4a: the shared select, once it takes them.
+                let lines = opts.iter().any(|o| !o.2.is_empty()).then(|| {
+                    let rows: Vec<w::MenuRow> = opts.iter().enumerate().map(|(i, o)| w::MenuRow::item(i.to_string(), o.1.clone()).desc(o.2.clone()).on(i == on)).collect();
+                    let at = w::Anchor::of(id(102), window, cx);
+                    let a2 = at.clone();
+                    let opener: SharedString = id(0).to_string().into();
+                    div().id(id(101)).absolute().inset_0().when(self.busy.is_none(), |d| d.cursor_pointer()).child(at.measure()).on_click(cx.listener(move |s, _: &ClickEvent, _, cx| {
+                        cx.stop_propagation();
+                        if s.busy.is_some() { return; }
+                        let (rows, at, opener, pick) = (rows.clone(), a2.bounds(), opener.clone(), pick.clone());
+                        cx.defer(move |cx| w::open_menu(cx, w::Placement::Below(at), rows, w::MenuOpts { select: true, opener: Some(opener), ..Default::default() }, move |i, _, cx| if let Ok(i) = i.parse() { pick(i, cx) }));
+                    }))
+                });
                 let list = div().id(id(100)).relative().when_some(self.foci.get(name), |d, h| d.track_focus(h))
                     .on_key_down(cx.listener(move |s, e: &KeyDownEvent, _, cx| {
                         let to = match e.keystroke.key.as_str() { "down" => (on + 1).min(keys.len() - 1), "up" => on.saturating_sub(1), "home" => 0, "end" => keys.len() - 1, "enter" if s.q.form => { cx.stop_propagation(); return s.answer(Answer::Yes, cx) } _ => return };
@@ -832,15 +1082,15 @@ impl Sheet {
                         s.put(name, keys[to].clone(), cx);
                     }))
                     .when(ring, |d| d.child(div().absolute().top(-S::RING).left(-S::RING).right(-S::RING).bottom(-S::RING).rounded(T::R_CTL + S::RING).border_2().border_color(T::accent())))
-                    .child(list);
-                lined(div().flex().flex_col()).child(list).into_any_element()
+                    .child(list).children(lines);
+                lined(div().flex().flex_col()).child(list).when(!f.desc.is_empty(), |d| d.child(small(f.desc.clone(), T::t3()).mt(T::S_2))).into_any_element()
             }
             Is::Tiles(opts) => {
                 let on = opts.iter().position(|o| o.0 == f.value).unwrap_or(0);
                 let vals: Rc<Vec<String>> = Rc::new(opts.iter().map(|o| o.0.clone()).collect());
                 let keys = vals.clone();
-                // In a row where there is room for one, under each other in a question's narrow box.
-                let row = div().id(id(100)).flex().when(!self.q.form, |d| d.flex_col()).gap(T::S_2).when_some(self.foci.get(name), |d, h| d.track_focus(h).tab_index(0))
+                // Under each other, each with its whole words (`ds-opts--col`).
+                let row = div().id(id(100)).flex().flex_col().gap(T::S_2).when_some(self.foci.get(name), |d, h| d.track_focus(h).tab_index(0))
                     .on_key_down(cx.listener(move |s, e: &KeyDownEvent, _, cx| {
                         let d = match e.keystroke.key.as_str() { "right" | "down" => 1, "left" | "up" => keys.len() - 1, "enter" if s.q.form => { cx.stop_propagation(); return s.answer(Answer::Yes, cx) } _ => return };
                         cx.stop_propagation();
@@ -848,11 +1098,11 @@ impl Sheet {
                     }))
                     .children(opts.iter().enumerate().map(|(i, (_, title, desc))| {
                         let v = vals[i].clone();
-                        div().id(id(i)).relative().when(self.q.form, |d| d.flex_1()).min_w_0().flex().flex_col().justify_center().gap(T::S_05).min_h(S::TILE_H).py(T::S_2).px(T::S_3).rounded(T::R_CTL).border_1().cursor_pointer()
+                        div().id(id(i)).relative().min_w_0().flex().flex_col().justify_center().gap(T::S_05).min_h(S::TILE_H).py(T::S_2).px(T::S_3).rounded(T::R_CTL).border_1().cursor_pointer()
                             .border_color(if i == on { T::accent() } else { T::line_2() }).bg(if i == on { T::bg3() } else { T::bg2() }).hover(|d| d.bg(T::bg3()))
                             .when(ring && i == on, |d| d.child(div().absolute().top(-S::RING).left(-S::RING).right(-S::RING).bottom(-S::RING).rounded(T::R_CTL + S::RING).border_2().border_color(T::accent())))
                             .on_click(cx.listener(move |s, _, _, cx| s.put(name, v.clone(), cx)))
-                            .child(div().text_size(T::TX).line_height(relative(1.3)).font_weight(T::W_500).text_color(T::t1()).truncate().child(title.clone()))
+                            .child(div().text_size(T::TX).line_height(relative(1.3)).font_weight(T::W_500).text_color(T::t1()).child(title.clone()))
                             .child(div().text_size(T::TX_META).line_height(relative(1.4)).text_color(T::t2()).child(desc.clone()))
                     }));
                 lined(div().flex().flex_col()).child(row).into_any_element()
@@ -862,8 +1112,8 @@ impl Sheet {
 
     /// For the driver.
     pub fn props(&self, cx: &App) -> Value {
-        json!({ "title": self.q.title.to_string(), "ok": self.q.ok.to_string(), "alert": self.alert.to_string(), "busy": self.busy.is_some(), "waits": self.waits(cx), "vals": self.vals(cx).0.into_iter().collect::<HashMap<_, _>>(),
-            "says": self.q.says.iter().map(|s| match s { Say::Words(t) => json!(t.to_string()), Say::Lose(l, more) => json!({ "rows": l.iter().map(|l| format!("{} {}", l.mark, l.name)).collect::<Vec<_>>(), "more": more }), Say::Commits(l, more) => json!({ "rows": l.iter().map(|l| format!("{} {}", l.short, l.subject)).collect::<Vec<_>>(), "more": more }) }).collect::<Vec<_>>() })
+        json!({ "title": self.q.title.to_string(), "ok": self.q.ok.to_string(), "alt": self.q.alt.as_ref().map(|a| a.0.to_string()), "alert": self.alert.to_string(), "busy": self.busy.is_some(), "waits": self.waits(cx), "vals": self.vals(cx).0.into_iter().collect::<HashMap<_, _>>(),
+            "says": self.q.says.iter().map(|s| match s { Say::Words(t) => json!(t.to_string()), Say::Lose(l, more) => json!({ "rows": l.iter().map(|l| format!("{} {}", l.mark, l.name)).collect::<Vec<_>>(), "more": more }), Say::Commits(l, more) => json!({ "rows": l.iter().map(|l| format!("{} {}", l.short, l.subject)).collect::<Vec<_>>(), "more": more }), Say::Git(t) => json!({ "git": t.to_string() }) }).collect::<Vec<_>>() })
     }
 }
 
@@ -877,7 +1127,7 @@ impl Render for Sheet {
         // (Over a form's fields its list keeps 12 more under it.)
         let form = q.form;
         let intro = move |d: Div| d.when(form, |d| d.mb(T::S_3));
-        let says = q.says.iter().map(|s| match s { Say::Words(t) => words(t.clone()).into_any_element(), Say::Lose(l, more) => intro(w::lose_list(l, *more)).into_any_element(), Say::Commits(l, more) => intro(commit_list(l, *more)).into_any_element() });
+        let says = q.says.iter().map(|s| match s { Say::Words(t) => words(t.clone()).into_any_element(), Say::Lose(l, more) => intro(w::lose_list(l, *more)).into_any_element(), Say::Commits(l, more) => intro(commit_list(l, *more)).into_any_element(), Say::Git(t) => git_words(t.clone()).into_any_element() });
         let waits = self.waits(cx);
         let button = |id: &'static str, a: Answer, label: SharedString, icon: Option<Ico>, kind: w::Kind| {
             if busy == Some(a) { return w::busy(id, label, kind, w::Ctl::Normal); }
@@ -900,12 +1150,12 @@ impl Render for Sheet {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::super::store::tests::filled;
+    use super::super::store::{tests::filled, wired, Caps};
     use crate::git::diff::web::{fixture, run as web};
     use core::prelude::v1::test;
 
     fn text(q: &Question) -> Vec<String> {
-        q.says.iter().map(|s| match s { Say::Words(w) => w.to_string(), Say::Lose(l, more) => format!("{} rows, {} {}, {more} more", l.len(), l[0].mark, l[0].name), Say::Commits(l, more) => format!("{} rows, {} {}, {more} more", l.len(), l[0].short, l[0].subject) }).collect()
+        q.says.iter().map(|s| match s { Say::Words(w) => w.to_string(), Say::Lose(l, more) => format!("{} rows, {} {}, {more} more", l.len(), l[0].mark, l[0].name), Say::Commits(l, more) => format!("{} rows, {} {}, {more} more", l.len(), l[0].short, l[0].subject), Say::Git(t) => format!("git: {t}") }).collect()
     }
 
     /// The server's own words, in its order: what it does, the commits, the files, the note.
@@ -939,6 +1189,10 @@ mod tests {
         let row = |h: &str| Rc::new(GraphRow { hash: h.into(), ..Default::default() });
         let graph = [row("new"), row("mid"), row("old")];
         assert_eq!(oldest_first(vec![graph[0].clone(), graph[2].clone(), graph[1].clone()], &graph), ["old", "mid", "new"]);
+        // One that a search hides stands where its date puts it.
+        let on = |h: &str, day: u32| Rc::new(GraphRow { hash: h.into(), date: format!("2026-01-{day:02}T09:00:00Z"), ..Default::default() });
+        let graph = [on("d", 8), on("b", 4)];
+        assert_eq!(oldest_first(vec![on("e", 9), graph[0].clone(), on("a", 2), on("c", 6), graph[1].clone()], &graph), ["a", "b", "c", "d", "e"]);
         let two = GraphRow { short: "abc".into(), parents: vec!["1111111aa".into(), "2222222bb".into()], ..Default::default() };
         let Is::Tiles(t) = side_of(&two, "Revert").fields.remove(0).is else { panic!() };
         assert_eq!((t[0].2.as_str(), t[1].2.as_str()), ("First parent 1111111: what the merge brought in is taken out", "Second parent 2222222: what the other side lacked is taken out"));
@@ -952,8 +1206,8 @@ mod tests {
         let (_, cx) = cx.add_window_view(|_, cx| { let v = cx.new(|_| gpui::Empty); Win(v.into()) });
         cx.simulate_resize(size(px(1000.), px(700.)));
         cx.update(|window, _| window.activate_window());
-        cx.run_until_parked();
-        (At { store, repo: String::new(), place: Default::default(), pass: Rc::new(|_, _, _| {}), failed: None }, cx)
+        open_project("demo", cx);
+        (At { store, repo: String::new(), place: Default::default(), pass: Rc::new(|_, _, _| {}), failed: None, shows: Rc::new(|_| true) }, cx)
     }
     fn sheet(cx: &mut VisualTestContext) -> Value { cx.run_until_parked(); cx.update(|_, cx| props(cx)) }
 
@@ -1040,5 +1294,371 @@ mod tests {
         cx.run_until_parked();
         assert!(!cx.update(|_, cx| super::super::branches::pop_open(cx)));
         assert!(refs.branches.len() > 1);
+    }
+
+    // ── with a server that the test answers for ──
+
+    const ALL: Caps = Caps { repos: true, graph: true, commit_act: true };
+    /// The window, with "demo" open and its server in the test's hands; what is said to the screen it was asked from.
+    fn served<'a>(cx: &'a mut TestAppContext) -> (At, Rc<RefCell<Vec<String>>>, &'a mut VisualTestContext) {
+        wired::start();
+        let (mut at, cx) = window(cx);
+        let said: Rc<RefCell<Vec<String>>> = Rc::default();
+        let s = said.clone();
+        at.pass = Rc::new(move |x, _, _| s.borrow_mut().push(format!("{x:?}")));
+        (at, said, cx)
+    }
+    fn open_project(name: &str, cx: &mut VisualTestContext) { cx.update(|_, cx| crundi_shell::stores(cx).projects.update(cx, |p, _| p.open = name.into())); cx.run_until_parked(); }
+    fn answer(what: &str, r: Value, cx: &mut VisualTestContext) -> Value {
+        cx.run_until_parked();
+        let r = if r["ok"] == true { Ok(r) } else { Err(fail(r)) };
+        let sent = cx.update(|_, cx| wired::answer(what, ALL, Some(r), cx));
+        cx.run_until_parked();
+        sent
+    }
+    fn fail(v: Value) -> Fail { let t = |k: &str| v[k].as_str().unwrap_or("").to_string(); Fail { code: t("code"), error: t("error"), detail: t("detail"), answer: v } }
+    fn act(d: Do, at: &At, cx: &mut VisualTestContext) { let at = at.clone(); cx.update(|window, cx| go(d, &at, window, cx)); cx.run_until_parked(); }
+    fn press(a: Answer, cx: &mut VisualTestContext) { let s = LAST.with(|l| l.borrow().upgrade()).expect("a question"); s.update(cx, |s, cx| s.answer(a, cx)); cx.run_until_parked(); }
+    fn toast(cx: &mut VisualTestContext) -> String { cx.run_until_parked(); cx.update(|_, cx| w::toast_text(cx).to_string()) }
+    fn row(hash: &str) -> Rc<GraphRow> { Rc::new(GraphRow { hash: hash.into(), short: hash.into(), parents: vec!["p".into()], ..Default::default() }) }
+    fn confirm(act: &str) -> Value { let mut v = fixture("do-confirm"); v["preview"]["act"] = json!(act); v }
+    fn no_refs(at: &At, cx: &mut VisualTestContext) { at.store.update(cx, |s, _| *s = { let mut n = GitStore::new("demo"); (n.caps, n.list) = (s.caps, s.list.clone()); n }); }
+    fn all_refs() -> Value { let mut v = fixture("refs"); v["ok"] = json!(true); v }
+
+    /// While a yes is under way neither Esc nor a press outside closes its question, so what the server says to it is heard.
+    #[gpui::test]
+    fn a_press_outside_does_not_close_what_works(cx: &mut TestAppContext) {
+        let (at, _, cx) = served(cx);
+        act(Do::StashDrop("s1".into()), &at, cx);
+        answer("/do", confirm("stash-drop"), cx);
+        press(Answer::Yes, cx);
+        for _ in 0..2 {
+            cx.simulate_click(point(px(5.), px(5.)), Modifiers::default());
+            cx.simulate_keystrokes("escape");
+            assert_eq!(sheet(cx)["busy"], true, "it stays, and works on");
+        }
+        act(Do::StashDrop("s1".into()), &at, cx);
+        assert_eq!(wired::waiting(), ["/api/git/do stash-drop"], "once");
+        answer("/do", fixture("do-stale"), cx);
+        assert_eq!((sheet(cx)["alert"].as_str(), sheet(cx)["busy"].as_bool()), (Some(w::form::STALE), Some(false)));
+        cx.simulate_click(point(px(5.), px(5.)), Modifiers::default());
+        assert!(sheet(cx).is_null(), "it works no more: a press outside is Cancel");
+
+        // Its dialog gone all the same (another took its place), it asks again.
+        act(Do::StashDrop("s1".into()), &at, cx);
+        answer("/do", confirm("stash-drop"), cx);
+        press(Answer::Yes, cx);
+        cx.update(|_, cx| open(Question { title: "Another".into(), ..Default::default() }, Rc::new(|_, _, _, _| {}), None, cx));
+        answer("/do", fixture("do-stale"), cx);
+        assert_eq!((sheet(cx)["title"].as_str(), sheet(cx)["alert"].as_str()), (Some("Discard your changes to 2 files?"), Some(w::form::STALE)));
+
+        // The sign-in ends meanwhile: nothing waits for ever.
+        press(Answer::Yes, cx);
+        cx.update(|_, cx| wired::answer("/do", ALL, None, cx));
+        assert!(sheet(cx).is_null());
+        assert!(!cx.update(|_, cx| busy("stash-drop", &at, cx)));
+    }
+
+    /// What comes after the person went to another project opens nothing there, and does nothing in the one they left.
+    #[gpui::test]
+    fn an_answer_for_a_project_left_meanwhile(cx: &mut TestAppContext) {
+        let (at, _, cx) = served(cx);
+        no_refs(&at, cx);
+        let merge = || Do::Merge { from: "feature/x".into(), label: String::new(), into: None };
+        act(merge(), &at, cx);
+        open_project("other", cx);
+        answer("/refs", all_refs(), cx);
+        assert!(sheet(cx).is_null() && !wired::waiting().contains(&"/api/git/preview merge".into()), "the refs");
+        open_project("demo", cx);
+        act(merge(), &at, cx);
+        open_project("other", cx);
+        answer("/preview", json!({ "ok": true, "preview": { "title": "Merge", "commits": [{ "hash": "a" }] } }), cx);
+        assert!(sheet(cx).is_null(), "the preview");
+        for d in [Do::PushTo, Do::Upstream { branch: "dev".into(), now: String::new() }] {
+            open_project("demo", cx);
+            act(d, &at, cx);
+            open_project("other", cx);
+            answer("/refs", all_refs(), cx);
+            assert!(sheet(cx).is_null());
+        }
+        open_project("demo", cx);
+        act(Do::Rebase { onto: "main".into(), label: String::new(), branch: None }, &at, cx);
+        open_project("other", cx);
+        answer("/do", confirm("rebase"), cx);
+        assert!(sheet(cx).is_null());
+        assert_eq!(toast(cx), "Rebase was not done: demo is no longer on show");
+        // A form left open: its yes does nothing there.
+        open_project("demo", cx);
+        act(Do::NewBranch { at: "abc".into(), label: String::new() }, &at, cx);
+        cx.simulate_input("x");
+        open_project("other", cx);
+        press(Answer::Yes, cx);
+        assert!(sheet(cx).is_null() && !wired::waiting().iter().any(|w| w.contains("branch-create")), "{:?}", wired::waiting());
+        // Another repository of the same project.
+        open_project("demo", cx);
+        let at = At { shows: Rc::new(|_| false), ..at };
+        act(Do::PushTo, &at, cx);
+        answer("/refs", all_refs(), cx);
+        assert!(sheet(cx).is_null());
+        // How it ended is said with where it was; conflicts wait for the next screen of that project.
+        act(Do::Pull { how: "" }, &at, cx);
+        answer("/do", json!({ "ok": false, "code": "conflict", "error": "2 files are in conflict" }), cx);
+        assert_eq!(toast(cx), "demo: 2 files are in conflict");
+        assert_eq!(at.store.update(cx, |s, _| s.take_conflicts()), Some(String::new()));
+    }
+
+    /// An older server throws away one file at a time, after a question that says what else goes.
+    #[gpui::test]
+    fn discard_on_an_older_server(cx: &mut TestAppContext) {
+        let (at, _, cx) = served(cx);
+        let info = json!({ "ok": true, "files": [{ "file": "src/a.js", "status": "modified", "staged": false, "add": 2, "del": 1 }, { "file": "src/a.js", "status": "modified", "staged": true }, { "file": "new.txt", "status": "untracked", "staged": false }] });
+        assert_eq!(older_discard(&["new.txt".into()], Some(&info))["body"], "The file is new, so it is deleted");
+        cx.update(|_, cx| at.store.update(cx, |s, _| s.older_for_tests(info)));
+        act(Do::Discard(vec!["src/a.js".into(), "new.txt".into()]), &at, cx);
+        let q = sheet(cx);
+        assert_eq!((q["title"].as_str(), q["says"][0].as_str(), q["says"][2].as_str()), (Some("Discard your changes to 2 files?"), Some("1 of them are new and are deleted. This cannot be undone."), Some("This server also throws away what is staged.")));
+        press(Answer::Yes, cx);
+        assert_eq!(answer("/discard", json!({ "ok": true }), cx), json!({ "project": "demo", "file": "src/a.js" }));
+        assert_eq!(answer("/discard", json!({ "ok": true }), cx)["file"], "new.txt");
+        assert!(sheet(cx).is_null());
+        assert_eq!(toast(cx), "Discarded your changes to 2 files");
+    }
+
+    /// The branch it goes into is always said; a cherry-pick asks again when another one is checked out by now.
+    #[gpui::test]
+    fn the_branch_that_was_meant(cx: &mut TestAppContext) {
+        let (at, said, cx) = served(cx);
+        act(Do::Merge { from: "feature/x".into(), label: String::new(), into: None }, &at, cx);
+        assert_eq!(answer("/preview", json!({ "ok": true, "preview": { "title": "Merge feature/x into dev", "commits": [{ "hash": "a" }] } }), cx)["into"], "dev");
+        press(Answer::Yes, cx);
+        assert_eq!(answer("/do", json!({ "ok": true, "said": "Merged" }), cx)["into"], "dev");
+
+        act(Do::CherryPick(vec![row("a1")]), &at, cx);
+        answer("/refs", all_refs(), cx);
+        assert_eq!(answer("/do", json!({ "ok": true }), cx)["hashes"], json!(["a1"]), "it is still dev");
+        assert_eq!(said.borrow().as_slice(), ["Picked"]);
+        let mut moved = all_refs();
+        moved["head"]["branch"] = json!("main");
+        for (d, title) in [(Do::CherryPick(vec![row("a1")]), "Cherry-pick onto main?"), (Do::Revert(row("a1")), "Revert on main?")] {
+            act(d, &at, cx);
+            answer("/refs", moved.clone(), cx);
+            assert!(!wired::waiting().iter().any(|w| w.contains("/do")));
+            let q = sheet(cx);
+            assert_eq!((q["title"].as_str(), q["says"][0].as_str()), (Some(title), Some("When you chose this, dev was checked out. Now it is main.")));
+            press(Answer::Yes, cx);
+            answer("/refs", moved.clone(), cx);
+            answer("/do", json!({ "ok": true }), cx);
+        }
+    }
+
+    /// A branch that is not on the remote yet follows nothing until the person says what.
+    #[gpui::test]
+    fn no_upstream_is_guessed(cx: &mut TestAppContext) {
+        let (at, _, cx) = served(cx);
+        for (branch, now, on) in [("feature/old", "", ""), ("feature/x", "", "origin/feature/x"), ("dev", "origin/dev", "origin/dev"), ("dev", "origin/gone", "")] {
+            act(Do::Upstream { branch: branch.into(), now: now.into() }, &at, cx);
+            answer("/refs", all_refs(), cx);
+            assert_eq!(sheet(cx)["vals"]["upstream"], on, "{branch} {now}");
+            cx.simulate_keystrokes("escape");
+        }
+    }
+
+    /// An operation the server no longer knows is not said to be done: nothing goes on from it, and nobody waits for it.
+    #[gpui::test]
+    fn an_operation_nobody_knows(cx: &mut TestAppContext) {
+        let (at, said, cx) = served(cx);
+        let running = |id: &str| json!({ "ok": true, "op": { "id": id, "act": "cherry-pick", "state": "running" } });
+        for reset in [false, true] {
+            act(Do::CherryPick(vec![row("a1")]), &at, cx);
+            answer("/refs", all_refs(), cx);
+            answer("/do", running("g1"), cx);
+            assert_eq!(MINE.with(|m| m.borrow().len()), 1);
+            cx.update(|_, cx| GitStore::run(&at.store, cx, |s| if reset { let l = s.list.clone(); s.reset(); (s.caps, s.list) = (Some(ALL), l) } else { s.forget_for_tests("g1") }));
+            cx.run_until_parked();
+            assert_eq!((said.borrow().len(), MINE.with(|m| m.borrow().len())), (0, 0), "reset {reset}");
+        }
+        // One that was cancelled says so.
+        act(Do::Fetch { remote: String::new(), prune: false }, &at, cx);
+        answer("/do", running("g2"), cx);
+        cx.update(|_, cx| GitStore::run(&at.store, cx, |s| s.track(super::super::store::Op::read(&json!({ "id": "g2", "act": "fetch", "state": "cancelled" }), ""))));
+        assert_eq!(toast(cx), "Cancelled");
+    }
+
+    /// Before it is known what the server can do nothing is called unsupported: that is asked, and then the act goes.
+    #[gpui::test]
+    fn a_server_not_asked_yet_is_not_an_older_one(cx: &mut TestAppContext) {
+        let (at, _, cx) = served(cx);
+        at.store.update(cx, |s, _| s.caps = None);
+        let n = cx.update(|_, cx| at.now(cx));
+        assert_eq!((n.older, n.off(super::super::acts::What::Graph), n.off(super::super::acts::What::Write)), (false, None, None));
+        act(Do::TagPush("v1".into()), &at, cx);
+        assert_eq!(wired::waiting(), [""], "what it can do");
+        answer("", json!({ "ok": true }), cx);
+        assert_eq!(answer("/do", json!({ "ok": true, "said": "Pushed v1" }), cx)["act"], "tag-push");
+        assert_eq!(toast(cx), "Pushed v1");
+    }
+
+    /// What a question read of the branches is known from then on: which remote there is, and what can be done about a push.
+    #[gpui::test]
+    fn what_was_read_is_known(cx: &mut TestAppContext) {
+        let (at, _, cx) = served(cx);
+        let mut refs = all_refs();
+        refs["remotes"][0]["name"] = json!("upstream");
+        let lone = |s: &mut GitStore| { let mut l = (**s.list.as_ref().unwrap()).clone(); l.repos[0].upstream = None; s.list = Some(Rc::new(l)); };
+        no_refs(&at, cx);
+        at.store.update(cx, |s, _| lone(s));
+        act(Do::NewTag { at: "abc".into(), label: String::new() }, &at, cx);
+        answer("/refs", refs.clone(), cx);
+        assert_eq!(sheet(cx)["vals"]["push"], "", "it offers to push it");
+        assert!(at.store.read_with(cx, |s, _| s.refs("").unwrap().held.is_some()));
+        cx.simulate_keystrokes("escape");
+        no_refs(&at, cx);
+        act(Do::PushTo, &at, cx);
+        answer("/refs", refs.clone(), cx);
+        assert_eq!(sheet(cx)["title"], "Push to upstream");
+        cx.simulate_keystrokes("escape");
+        // A push with nowhere to go: the remote is read, and the way on names it.
+        no_refs(&at, cx);
+        act(Do::Push(Default::default()), &at, cx);
+        answer("/do", json!({ "ok": false, "code": "no-upstream", "error": "dev follows nothing" }), cx);
+        answer("/refs", refs.clone(), cx);
+        assert_eq!(sheet(cx)["ok"], "Push and track upstream/dev");
+        cx.simulate_keystrokes("escape");
+        no_refs(&at, cx);
+        act(Do::TagDelete { name: "v1".into(), remote: String::new() }, &at, cx);
+        answer("/refs", refs, cx);
+        answer("/preview", json!({ "ok": true, "preview": { "act": "tag-delete", "title": "Delete the tag v1?", "confirm": "Delete" } }), cx);
+        assert_eq!(sheet(cx)["vals"]["remote"], "");
+    }
+
+    /// The remote branch that goes too is named where it is called something else.
+    #[gpui::test]
+    fn delete_names_the_other_branch(cx: &mut TestAppContext) {
+        let (at, _, cx) = served(cx);
+        let p = |title: &str| json!({ "ok": true, "preview": { "act": "branch-delete", "title": title, "body": "B", "confirm": "Delete", "danger": true, "token": "t" } });
+        for (upstream, sent, title) in [("origin/dev", "Delete feature/x here and on origin?", "Delete feature/x here and dev on origin?"), ("origin/dev", "Delete feature/x and dev on origin, both?", "Delete feature/x and dev on origin, both?"), ("origin/feature/x", "Delete feature/x here and on origin?", "Delete feature/x here and on origin?")] {
+            act(Do::DeleteBranch { name: "feature/x".into(), upstream: upstream.into() }, &at, cx);
+            answer("/preview", p("Delete feature/x?"), cx);
+            let s = LAST.with(|l| l.borrow().upgrade()).unwrap();
+            assert_eq!((sheet(cx)["title"].as_str(), s.read_with(cx, |s, _| s.q.top[0].label.to_string())), (Some("Delete feature/x?"), if upstream == "origin/dev" { "Also delete dev on origin".into() } else { "On origin too".into() }));
+            s.update(cx, |s, cx| s.put("remote", "1".into(), cx));
+            assert_eq!(answer("/preview", p(sent), cx)["remote"], true);
+            assert_eq!(sheet(cx)["title"], title);
+            cx.simulate_keystrokes("escape");
+        }
+    }
+
+    /// A failure nobody shows: git's own words and Try again are there; the changes put away for a second try are not lost to sight.
+    #[gpui::test]
+    fn a_failure_and_its_ways_on(cx: &mut TestAppContext) {
+        let (at, said, cx) = served(cx);
+        act(Do::TagPush("v1".into()), &at, cx);
+        answer("/do", json!({ "ok": false, "code": "git", "error": "Git could not do it", "detail": "remote: the hook said no" }), cx);
+        let q = sheet(cx);
+        assert_eq!((q["title"].as_str(), q["ok"].as_str(), q["says"][0]["git"].as_str()), (Some("Git could not do it"), Some("Try again"), Some("remote: the hook said no")));
+        press(Answer::Yes, cx);
+        assert_eq!(wired::waiting(), ["/api/git/do tag-push"]);
+        answer("/do", json!({ "ok": false, "code": "exists", "error": "It is there already" }), cx);
+        assert!(sheet(cx).is_null());
+        assert_eq!(toast(cx), "It is there already");
+
+        for (second, words) in [(json!({ "ok": true, "said": "Pulled" }), "Pulled. "), (json!({ "ok": false, "code": "conflict", "error": "1 file is in conflict" }), "1 file is in conflict. ")] {
+            act(Do::Pull { how: "" }, &at, cx);
+            answer("/do", fixture("do-dirty"), cx);
+            assert_eq!(sheet(cx)["ok"], "Stash them, then try again");
+            press(Answer::Yes, cx);
+            assert_eq!(answer("/do", json!({ "ok": true, "said": "Stashed" }), cx)["act"], "stash-save");
+            assert_eq!(answer("/do", second, cx)["act"], "pull");
+            assert_eq!(toast(cx), format!("{words}Your changes wait in the stash: Stashes… brings them back"));
+        }
+        assert_eq!(said.borrow().as_slice(), [r#"Do(Conflicts(""))"#]);
+
+        // Somebody shows it: they are given all of it, and no question comes.
+        let got: Rc<RefCell<Vec<Failure>>> = Rc::default();
+        let g = got.clone();
+        let at = At { failed: Some(Rc::new(move |f, _| g.borrow_mut().push(f))), ..at };
+        act(Do::TagPush("v1".into()), &at, cx);
+        answer("/do", json!({ "ok": false, "code": "git", "error": "No", "detail": "why" }), cx);
+        assert!(sheet(cx).is_null());
+        let f = got.borrow()[0].clone();
+        assert_eq!((f.fail.detail.as_str(), f.ways[0].label.as_str(), f.ways[0].retry), ("why", "Try again", true));
+        // Branches that could not be read: no Try again that does nothing.
+        act(Do::PushTo, &at, cx);
+        answer("/refs", json!({ "ok": false, "code": "git", "error": "No" }), cx);
+        assert_eq!((got.borrow().len(), got.borrow()[1].ways.len()), (2, 0));
+    }
+
+    /// Changes in the way after the question of a checkout: its own two answers, the stash and "Discard them…".
+    #[gpui::test]
+    fn a_checkout_in_the_way_twice(cx: &mut TestAppContext) {
+        let (at, _, cx) = served(cx);
+        act(Do::Checkout("main".into()), &at, cx);
+        answer("/do", confirm("checkout"), cx);
+        press(Answer::Yes, cx);
+        assert_eq!(answer("/do", fixture("do-dirty"), cx)["token"], "tok-1");
+        let q = sheet(cx);
+        assert_eq!((q["title"].as_str(), q["ok"].as_str(), q["alt"].as_str()), (Some("Check out main?"), Some("Stash and check out"), Some("Discard them…")));
+        press(Answer::Alt, cx);
+        assert_eq!(answer("/do", json!({ "ok": true }), cx)["changes"], "discard");
+    }
+
+    /// A stash that was popped or dropped is said to be gone, for what shows it; one kept for its conflicts is not.
+    #[gpui::test]
+    fn a_stash_that_is_gone(cx: &mut TestAppContext) {
+        let (at, said, cx) = served(cx);
+        act(Do::StashPop("s1".into()), &at, cx);
+        answer("/do", json!({ "ok": true }), cx);
+        act(Do::StashPop("s2".into()), &at, cx);
+        answer("/do", json!({ "ok": false, "code": "conflict", "error": "x" }), cx);
+        act(Do::StashDrop("s3".into()), &at, cx);
+        answer("/do", json!({ "ok": true }), cx);
+        assert_eq!(said.borrow().as_slice(), [r#"StashGone("s1")"#, r#"Do(Conflicts(""))"#, r#"StashGone("s3")"#]);
+    }
+
+    /// The branch under the keys stays there when a read brings it a new commit; one that is gone leaves nothing to Enter.
+    #[gpui::test]
+    fn the_branch_under_the_keys_stays(cx: &mut TestAppContext) {
+        let (at, _, cx) = served(cx);
+        let v = cx.update(|window, cx| {
+            let v = cx.new(|cx| super::super::branches::Branches::new(at.clone(), window, cx));
+            let f = v.read(cx).focus(cx);
+            super::super::branches::pop(Bounds::default(), v.clone().into(), &f, window, cx);
+            v
+        });
+        cx.run_until_parked();
+        cx.simulate_input("feature");
+        cx.simulate_keystrokes("down down down");
+        let on = |v: &Entity<super::super::branches::Branches>, cx: &mut VisualTestContext| v.read_with(cx, |v, cx| { let p = v.props(cx); p["key"].as_u64().map(|k| p["rows"][k as usize].as_str().unwrap().to_string()) });
+        assert_eq!(on(&v, cx).as_deref(), Some("feature/old"));
+        let mut refs = all_refs();
+        refs["branches"][1]["date"] = json!("2026-01-02T09:03:00Z");
+        refs["branches"][1]["ahead"] = json!(3);
+        let put = |refs: &Value, cx: &mut VisualTestContext| { let r = Rc::new(Refs::read(refs)); cx.update(|_, cx| GitStore::run(&at.store, cx, |s| s.put_refs("", r))); cx.run_until_parked(); };
+        put(&refs, cx);
+        assert_eq!(on(&v, cx).as_deref(), Some("feature/old"));
+        refs["branches"].as_array_mut().unwrap().remove(1);
+        put(&refs, cx);
+        assert_eq!(on(&v, cx), None);
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        assert!(wired::waiting().iter().all(|w| !w.contains("/do")), "no new branch in its place: {:?}", wired::waiting());
+        put(&all_refs(), cx);
+        cx.simulate_keystrokes("down down down enter");
+        assert_eq!(answer("/do", json!({ "ok": true }), cx)["act"], "checkout");
+    }
+
+    /// News of all repositories redraws a nested one's branches too: how many changed files come with a new branch.
+    #[gpui::test]
+    fn the_branches_hear_of_every_repository(cx: &mut TestAppContext) {
+        let (at, _, cx) = served(cx);
+        let at = At { repo: "libs/shared".into(), ..at };
+        let v = cx.update(|window, cx| cx.new(|cx| super::super::branches::Branches::new(at.clone(), window, cx)));
+        let n = Rc::new(std::cell::Cell::new(0));
+        let m = n.clone();
+        let _sub = cx.update(|_, cx| cx.observe(&v, move |_, _| m.set(m.get() + 1)));
+        cx.run_until_parked();
+        at.store.update(cx, |_, cx| cx.emit(News { repo: String::new(), kind: Kind::Repos }));
+        cx.run_until_parked();
+        assert_eq!(n.get(), 1);
     }
 }

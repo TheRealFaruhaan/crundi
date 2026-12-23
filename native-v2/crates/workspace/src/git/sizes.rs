@@ -74,6 +74,8 @@ pub const REMOTE_ROW: Pixels = px(72.);
 pub const EMPTY_MAX: Pixels = px(322.);
 
 // ── The questions (ds.css) ──
+/// Git's own words in a question: so high at most (eight lines of `.gt-words`).
+pub const WORDS_MAX: Pixels = px(168.);
 /// `.ds-opt`: an option tile.
 pub const TILE_H: Pixels = px(56.);
 /// The focus ring lies so far out (2 off, 2 wide).
