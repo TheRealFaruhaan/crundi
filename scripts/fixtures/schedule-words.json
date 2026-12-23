@@ -1,0 +1,1185 @@
+{
+ "_note": "The Schedule tab's words: whenWords(w), doesWords(a, services) and condWords(c, statusLabel) of app/vendor/crundi-schedule.js, with past(w) and dateWords(s) that they call, run in node by native-v2/tools/fixtures/gen-schedule-words.mjs (never edit by hand: run it again). A case: fn, name, input (the arguments by their names) and expect (what the web returned). now is a local time (\"YYYY-MM-DD HH:MM\"), the same words in every zone (made in UTC and Asia/Kolkata). condWords: input.label true means statusLabel maps todo, doing and done to the names in labels and gives any other status back as it is (\"\" for none); else no statusLabel.",
+ "now": "2026-12-23 10:00",
+ "labels": {
+  "todo": "To do",
+  "doing": "In progress",
+  "done": "Done"
+ },
+ "cases": [
+  {
+   "fn": "whenWords",
+   "name": "nothing",
+   "input": {
+    "w": null
+   },
+   "expect": "No time set"
+  },
+  {
+   "fn": "whenWords",
+   "name": "a webhook",
+   "input": {
+    "w": {
+     "mode": "webhook"
+    }
+   },
+   "expect": "When called"
+  },
+  {
+   "fn": "whenWords",
+   "name": "a webhook with a time",
+   "input": {
+    "w": {
+     "mode": "webhook",
+     "time": "09:00"
+    }
+   },
+   "expect": "When called"
+  },
+  {
+   "fn": "whenWords",
+   "name": "no time",
+   "input": {
+    "w": {
+     "mode": "recurring",
+     "days": [
+      1
+     ]
+    }
+   },
+   "expect": "No time set"
+  },
+  {
+   "fn": "whenWords",
+   "name": "an empty time",
+   "input": {
+    "w": {
+     "mode": "recurring",
+     "time": "",
+     "days": [
+      1
+     ]
+    }
+   },
+   "expect": "No time set"
+  },
+  {
+   "fn": "whenWords",
+   "name": "not an object",
+   "input": {
+    "w": "soon"
+   },
+   "expect": "No time set"
+  },
+  {
+   "fn": "whenWords",
+   "name": "once, no date",
+   "input": {
+    "w": {
+     "mode": "once",
+     "date": "",
+     "time": "09:00"
+    }
+   },
+   "expect": "Once, no date set"
+  },
+  {
+   "fn": "whenWords",
+   "name": "once, tomorrow",
+   "input": {
+    "w": {
+     "mode": "once",
+     "date": "2026-12-24",
+     "time": "23:00"
+    }
+   },
+   "expect": "Once, Thu 24 Dec at 23:00"
+  },
+  {
+   "fn": "whenWords",
+   "name": "once, next year",
+   "input": {
+    "w": {
+     "mode": "once",
+     "date": "2027-01-01",
+     "time": "09:00"
+    }
+   },
+   "expect": "Once, Fri 1 Jan 2027 at 09:00"
+  },
+  {
+   "fn": "whenWords",
+   "name": "once, today later",
+   "input": {
+    "w": {
+     "mode": "once",
+     "date": "2026-12-23",
+     "time": "18:30"
+    }
+   },
+   "expect": "Once, Wed 23 Dec at 18:30"
+  },
+  {
+   "fn": "whenWords",
+   "name": "once, two minutes ago: past",
+   "input": {
+    "w": {
+     "mode": "once",
+     "date": "2026-12-23",
+     "time": "09:58"
+    }
+   },
+   "expect": "Once, Wed 23 Dec at 09:58, past"
+  },
+  {
+   "fn": "whenWords",
+   "name": "once, a minute ago: not yet past",
+   "input": {
+    "w": {
+     "mode": "once",
+     "date": "2026-12-23",
+     "time": "09:59"
+    }
+   },
+   "expect": "Once, Wed 23 Dec at 09:59"
+  },
+  {
+   "fn": "whenWords",
+   "name": "once, last year: past with its year",
+   "input": {
+    "w": {
+     "mode": "once",
+     "date": "2025-12-23",
+     "time": "09:00"
+    }
+   },
+   "expect": "Once, Tue 23 Dec 2025 at 09:00, past"
+  },
+  {
+   "fn": "whenWords",
+   "name": "once, a date that is not one",
+   "input": {
+    "w": {
+     "mode": "once",
+     "date": "24/12/2026",
+     "time": "09:00"
+    }
+   },
+   "expect": "Once,  at 09:00"
+  },
+  {
+   "fn": "whenWords",
+   "name": "once, 31 Feb rolls into March",
+   "input": {
+    "w": {
+     "mode": "once",
+     "date": "2026-02-31",
+     "time": "09:00"
+    }
+   },
+   "expect": "Once, Tue 3 Mar at 09:00, past"
+  },
+  {
+   "fn": "whenWords",
+   "name": "once, year 0050 reads as 1950",
+   "input": {
+    "w": {
+     "mode": "once",
+     "date": "0050-01-01",
+     "time": "09:00"
+    }
+   },
+   "expect": "Once, Sun 1 Jan 1950 at 09:00, past"
+  },
+  {
+   "fn": "whenWords",
+   "name": "once, 25:00 is the next day at 01:00",
+   "input": {
+    "w": {
+     "mode": "once",
+     "date": "2026-12-22",
+     "time": "25:00"
+    }
+   },
+   "expect": "Once, Tue 22 Dec at 25:00, past"
+  },
+  {
+   "fn": "whenWords",
+   "name": "once, 34:30 the day before is 10:30 today, to come",
+   "input": {
+    "w": {
+     "mode": "once",
+     "date": "2026-12-22",
+     "time": "34:30"
+    }
+   },
+   "expect": "Once, Tue 22 Dec at 34:30"
+  },
+  {
+   "fn": "whenWords",
+   "name": "once, a time that is not one counts as 00:00",
+   "input": {
+    "w": {
+     "mode": "once",
+     "date": "2026-12-23",
+     "time": "noon"
+    }
+   },
+   "expect": "Once, Wed 23 Dec at noon, past"
+  },
+  {
+   "fn": "whenWords",
+   "name": "once, seconds are left out",
+   "input": {
+    "w": {
+     "mode": "once",
+     "date": "2026-12-23",
+     "time": "09:59:59"
+    }
+   },
+   "expect": "Once, Wed 23 Dec at 09:59:59"
+  },
+  {
+   "fn": "whenWords",
+   "name": "once, hours alone",
+   "input": {
+    "w": {
+     "mode": "once",
+     "date": "2026-12-23",
+     "time": "9"
+    }
+   },
+   "expect": "Once, Wed 23 Dec at 9, past"
+  },
+  {
+   "fn": "whenWords",
+   "name": "no days",
+   "input": {
+    "w": {
+     "mode": "recurring",
+     "time": "09:00"
+    }
+   },
+   "expect": "No days chosen"
+  },
+  {
+   "fn": "whenWords",
+   "name": "days not a list",
+   "input": {
+    "w": {
+     "mode": "recurring",
+     "time": "09:00",
+     "days": "1,2"
+    }
+   },
+   "expect": "No days chosen"
+  },
+  {
+   "fn": "whenWords",
+   "name": "an empty list of days",
+   "input": {
+    "w": {
+     "mode": "recurring",
+     "time": "09:00",
+     "days": []
+    }
+   },
+   "expect": "No days chosen"
+  },
+  {
+   "fn": "whenWords",
+   "name": "every day",
+   "input": {
+    "w": {
+     "mode": "recurring",
+     "time": "09:00",
+     "days": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+     ]
+    }
+   },
+   "expect": "Every day at 09:00"
+  },
+  {
+   "fn": "whenWords",
+   "name": "every day, any order and twice",
+   "input": {
+    "w": {
+     "mode": "recurring",
+     "time": "09:00",
+     "days": [
+      6,
+      5,
+      4,
+      3,
+      2,
+      1,
+      0,
+      3
+     ]
+    }
+   },
+   "expect": "Every day at 09:00"
+  },
+  {
+   "fn": "whenWords",
+   "name": "weekdays",
+   "input": {
+    "w": {
+     "mode": "recurring",
+     "time": "09:00",
+     "days": [
+      5,
+      4,
+      3,
+      2,
+      1
+     ]
+    }
+   },
+   "expect": "Every weekday at 09:00"
+  },
+  {
+   "fn": "whenWords",
+   "name": "weekdays as strings",
+   "input": {
+    "w": {
+     "mode": "recurring",
+     "time": "09:00",
+     "days": [
+      "1",
+      "2",
+      "3",
+      "4",
+      "5"
+     ]
+    }
+   },
+   "expect": "Every weekday at 09:00"
+  },
+  {
+   "fn": "whenWords",
+   "name": "weekends",
+   "input": {
+    "w": {
+     "mode": "recurring",
+     "time": "09:00",
+     "days": [
+      6,
+      0
+     ]
+    }
+   },
+   "expect": "Weekends at 09:00"
+  },
+  {
+   "fn": "whenWords",
+   "name": "one day",
+   "input": {
+    "w": {
+     "mode": "recurring",
+     "time": "07:15",
+     "days": [
+      3
+     ]
+    }
+   },
+   "expect": "Every Wednesday at 07:15"
+  },
+  {
+   "fn": "whenWords",
+   "name": "Sunday alone",
+   "input": {
+    "w": {
+     "mode": "recurring",
+     "time": "09:00",
+     "days": [
+      0
+     ]
+    }
+   },
+   "expect": "Every Sunday at 09:00"
+  },
+  {
+   "fn": "whenWords",
+   "name": "some days, Monday first",
+   "input": {
+    "w": {
+     "mode": "recurring",
+     "time": "09:00",
+     "days": [
+      5,
+      1,
+      3
+     ]
+    }
+   },
+   "expect": "Mon, Wed, Fri at 09:00"
+  },
+  {
+   "fn": "whenWords",
+   "name": "Sunday comes last",
+   "input": {
+    "w": {
+     "mode": "recurring",
+     "time": "09:00",
+     "days": [
+      0,
+      1
+     ]
+    }
+   },
+   "expect": "Mon, Sun at 09:00"
+  },
+  {
+   "fn": "whenWords",
+   "name": "out of range, twice, not numbers",
+   "input": {
+    "w": {
+     "mode": "recurring",
+     "time": "09:00",
+     "days": [
+      "1",
+      1,
+      7,
+      -1,
+      "x",
+      null,
+      2,
+      true
+     ]
+    }
+   },
+   "expect": "Mon, Tue, Sun at 09:00"
+  },
+  {
+   "fn": "whenWords",
+   "name": "null is Sunday",
+   "input": {
+    "w": {
+     "mode": "recurring",
+     "time": "09:00",
+     "days": [
+      null
+     ]
+    }
+   },
+   "expect": "Every Sunday at 09:00"
+  },
+  {
+   "fn": "whenWords",
+   "name": "a fraction alone has no name",
+   "input": {
+    "w": {
+     "mode": "recurring",
+     "time": "09:00",
+     "days": [
+      1.5
+     ]
+    }
+   },
+   "expect": "Every undefined at 09:00"
+  },
+  {
+   "fn": "whenWords",
+   "name": "a fraction among days is left out of the names",
+   "input": {
+    "w": {
+     "mode": "recurring",
+     "time": "09:00",
+     "days": [
+      1.5,
+      2
+     ]
+    }
+   },
+   "expect": "Tue at 09:00"
+  },
+  {
+   "fn": "whenWords",
+   "name": "seven with a fraction is every day",
+   "input": {
+    "w": {
+     "mode": "recurring",
+     "time": "09:00",
+     "days": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      0.5
+     ]
+    }
+   },
+   "expect": "Every day at 09:00"
+  },
+  {
+   "fn": "whenWords",
+   "name": "a time that is a number",
+   "input": {
+    "w": {
+     "mode": "recurring",
+     "time": 900,
+     "days": [
+      1
+     ]
+    }
+   },
+   "expect": "Every Monday at 900"
+  },
+  {
+   "fn": "whenWords",
+   "name": "a recurring date is not read",
+   "input": {
+    "w": {
+     "mode": "recurring",
+     "time": "09:00",
+     "date": "2020-01-01",
+     "days": [
+      2
+     ]
+    }
+   },
+   "expect": "Every Tuesday at 09:00"
+  },
+  {
+   "fn": "doesWords",
+   "name": "nothing",
+   "input": {
+    "a": null
+   },
+   "expect": ""
+  },
+  {
+   "fn": "doesWords",
+   "name": "an unknown kind",
+   "input": {
+    "a": {
+     "kind": "robot"
+    }
+   },
+   "expect": ""
+  },
+  {
+   "fn": "doesWords",
+   "name": "an agent, nothing set",
+   "input": {
+    "a": {
+     "kind": "agent"
+    }
+   },
+   "expect": "Agent"
+  },
+  {
+   "fn": "doesWords",
+   "name": "an agent, all of it",
+   "input": {
+    "a": {
+     "kind": "agent",
+     "model": "opus",
+     "effort": "high",
+     "mode": "skip",
+     "session": "continue"
+    }
+   },
+   "expect": "Agent · opus · high effort · skips permissions · continues the last session"
+  },
+  {
+   "fn": "doesWords",
+   "name": "an agent resumes",
+   "input": {
+    "a": {
+     "kind": "agent",
+     "model": "sonnet",
+     "mode": "normal",
+     "session": "resume",
+     "sessionId": "abcdef1234567890"
+    }
+   },
+   "expect": "Agent · sonnet · resumes abcdef12"
+  },
+  {
+   "fn": "doesWords",
+   "name": "an agent resumes no session",
+   "input": {
+    "a": {
+     "kind": "agent",
+     "session": "resume"
+    }
+   },
+   "expect": "Agent · resumes "
+  },
+  {
+   "fn": "doesWords",
+   "name": "an agent, a new session and no effort",
+   "input": {
+    "a": {
+     "kind": "agent",
+     "model": "",
+     "effort": "",
+     "session": "new"
+    }
+   },
+   "expect": "Agent"
+  },
+  {
+   "fn": "doesWords",
+   "name": "an agent, a model that is a number",
+   "input": {
+    "a": {
+     "kind": "agent",
+     "model": 5
+    }
+   },
+   "expect": "Agent · 5"
+  },
+  {
+   "fn": "doesWords",
+   "name": "a chat, all of it",
+   "input": {
+    "a": {
+     "kind": "chat",
+     "model": "haiku",
+     "effort": "low",
+     "mode": "skip",
+     "session": "resume"
+    }
+   },
+   "expect": "Background chat · haiku · low effort · skips permissions · one ongoing chat"
+  },
+  {
+   "fn": "doesWords",
+   "name": "a chat does not continue",
+   "input": {
+    "a": {
+     "kind": "chat",
+     "session": "continue"
+    }
+   },
+   "expect": "Background chat"
+  },
+  {
+   "fn": "doesWords",
+   "name": "a chat, nothing set",
+   "input": {
+    "a": {
+     "kind": "chat"
+    }
+   },
+   "expect": "Background chat"
+  },
+  {
+   "fn": "doesWords",
+   "name": "a command",
+   "input": {
+    "a": {
+     "kind": "command",
+     "command": "npm test"
+    }
+   },
+   "expect": "Runs npm test"
+  },
+  {
+   "fn": "doesWords",
+   "name": "a command, none set",
+   "input": {
+    "a": {
+     "kind": "command",
+     "command": ""
+    }
+   },
+   "expect": "Runs a command"
+  },
+  {
+   "fn": "doesWords",
+   "name": "a service by its name",
+   "input": {
+    "a": {
+     "kind": "service",
+     "serviceKey": "atlas:web",
+     "op": "start"
+    },
+    "services": [
+     {
+      "key": "atlas:db",
+      "name": "Database"
+     },
+     {
+      "key": "atlas:web",
+      "name": "Web server"
+     }
+    ]
+   },
+   "expect": "Starts Web server if it is stopped"
+  },
+  {
+   "fn": "doesWords",
+   "name": "a service stops",
+   "input": {
+    "a": {
+     "kind": "service",
+     "serviceKey": "atlas:web",
+     "op": "stop"
+    },
+    "services": [
+     {
+      "key": "atlas:web",
+      "name": "Web server"
+     }
+    ]
+   },
+   "expect": "Stops Web server if it is running"
+  },
+  {
+   "fn": "doesWords",
+   "name": "a service toggles",
+   "input": {
+    "a": {
+     "kind": "service",
+     "serviceKey": "atlas:web",
+     "op": "toggle"
+    },
+    "services": [
+     {
+      "key": "atlas:web",
+      "name": "Web server"
+     }
+    ]
+   },
+   "expect": "Starts or stops Web server"
+  },
+  {
+   "fn": "doesWords",
+   "name": "a service, an unknown op starts",
+   "input": {
+    "a": {
+     "kind": "service",
+     "serviceKey": "atlas:web",
+     "op": "pause"
+    },
+    "services": [
+     {
+      "key": "atlas:web",
+      "name": "Web server"
+     }
+    ]
+   },
+   "expect": "Starts Web server if it is stopped"
+  },
+  {
+   "fn": "doesWords",
+   "name": "a service gone: the key after its last colon",
+   "input": {
+    "a": {
+     "kind": "service",
+     "serviceKey": "atlas:api:worker",
+     "op": "stop"
+    },
+    "services": []
+   },
+   "expect": "Stops worker if it is running"
+  },
+  {
+   "fn": "doesWords",
+   "name": "a service, no services list",
+   "input": {
+    "a": {
+     "kind": "service",
+     "serviceKey": "redis"
+    }
+   },
+   "expect": "Starts redis if it is stopped"
+  },
+  {
+   "fn": "doesWords",
+   "name": "a service, no key",
+   "input": {
+    "a": {
+     "kind": "service",
+     "op": "toggle"
+    },
+    "services": [
+     {
+      "key": "x",
+      "name": "X"
+     }
+    ]
+   },
+   "expect": "Starts or stops a service"
+  },
+  {
+   "fn": "doesWords",
+   "name": "a service, a key ending in a colon",
+   "input": {
+    "a": {
+     "kind": "service",
+     "serviceKey": "atlas:"
+    }
+   },
+   "expect": "Starts a service if it is stopped"
+  },
+  {
+   "fn": "doesWords",
+   "name": "a service found with no name",
+   "input": {
+    "a": {
+     "kind": "service",
+     "serviceKey": "atlas:web"
+    },
+    "services": [
+     {
+      "key": "atlas:web"
+     }
+    ]
+   },
+   "expect": "Starts undefined if it is stopped"
+  },
+  {
+   "fn": "doesWords",
+   "name": "a service with no key matches one with none",
+   "input": {
+    "a": {
+     "kind": "service"
+    },
+    "services": [
+     {
+      "name": "Keyless"
+     }
+    ]
+   },
+   "expect": "Starts Keyless if it is stopped"
+  },
+  {
+   "fn": "condWords",
+   "name": "usage, 5h below",
+   "input": {
+    "c": {
+     "type": "usage",
+     "metric": "five",
+     "op": "below",
+     "value": 80
+    }
+   },
+   "expect": "5h usage below 80%"
+  },
+  {
+   "fn": "condWords",
+   "name": "usage, weekly above",
+   "input": {
+    "c": {
+     "type": "usage",
+     "metric": "week",
+     "op": "above",
+     "value": 50
+    }
+   },
+   "expect": "weekly usage above 50%"
+  },
+  {
+   "fn": "condWords",
+   "name": "usage, equal is \"at\"",
+   "input": {
+    "c": {
+     "type": "usage",
+     "op": "equal",
+     "value": 12.5
+    }
+   },
+   "expect": "5h usage at 12.5%"
+  },
+  {
+   "fn": "condWords",
+   "name": "usage, no op is below",
+   "input": {
+    "c": {
+     "type": "usage",
+     "value": "40"
+    }
+   },
+   "expect": "5h usage below 40%"
+  },
+  {
+   "fn": "condWords",
+   "name": "usage, an unknown op is below",
+   "input": {
+    "c": {
+     "type": "usage",
+     "op": "over",
+     "value": 0
+    }
+   },
+   "expect": "5h usage below 0%"
+  },
+  {
+   "fn": "condWords",
+   "name": "usage, no value is 0",
+   "input": {
+    "c": {
+     "type": "usage",
+     "op": "above"
+    }
+   },
+   "expect": "5h usage above 0%"
+  },
+  {
+   "fn": "condWords",
+   "name": "terminals",
+   "input": {
+    "c": {
+     "type": "terminals",
+     "op": "above",
+     "value": 3
+    }
+   },
+   "expect": "open terminals above 3"
+  },
+  {
+   "fn": "condWords",
+   "name": "terminals, no value",
+   "input": {
+    "c": {
+     "type": "terminals",
+     "op": "equal"
+    }
+   },
+   "expect": "open terminals at 0"
+  },
+  {
+   "fn": "condWords",
+   "name": "a subtask with its status",
+   "input": {
+    "c": {
+     "type": "kanban",
+     "todoId": "t1",
+     "status": "open"
+    }
+   },
+   "expect": "a subtask is open"
+  },
+  {
+   "fn": "condWords",
+   "name": "a subtask, done by default",
+   "input": {
+    "c": {
+     "type": "kanban",
+     "todoId": "t1"
+    }
+   },
+   "expect": "a subtask is done"
+  },
+  {
+   "fn": "condWords",
+   "name": "a card by its column name",
+   "input": {
+    "c": {
+     "type": "kanban",
+     "taskId": "k1",
+     "status": "doing"
+    },
+    "label": true
+   },
+   "expect": "a card is in progress"
+  },
+  {
+   "fn": "condWords",
+   "name": "a card, a column the board does not name",
+   "input": {
+    "c": {
+     "type": "kanban",
+     "status": "Review"
+    },
+    "label": true
+   },
+   "expect": "a card is review"
+  },
+  {
+   "fn": "condWords",
+   "name": "a card, no status, a label",
+   "input": {
+    "c": {
+     "type": "kanban"
+    },
+    "label": true
+   },
+   "expect": "a card is "
+  },
+  {
+   "fn": "condWords",
+   "name": "a card without a label",
+   "input": {
+    "c": {
+     "type": "kanban",
+     "status": "Review"
+    }
+   },
+   "expect": "a card is review"
+  },
+  {
+   "fn": "condWords",
+   "name": "a card, no status, no label",
+   "input": {
+    "c": {
+     "type": "kanban"
+    }
+   },
+   "expect": "a card is "
+  },
+  {
+   "fn": "condWords",
+   "name": "a time condition has no words",
+   "input": {
+    "c": {
+     "type": "time",
+     "at": "09:00"
+    }
+   },
+   "expect": ""
+  },
+  {
+   "fn": "condWords",
+   "name": "an unknown type",
+   "input": {
+    "c": {
+     "type": "weather",
+     "op": "below",
+     "value": 3
+    }
+   },
+   "expect": ""
+  },
+  {
+   "fn": "past",
+   "name": "not once",
+   "input": {
+    "w": {
+     "mode": "recurring",
+     "time": "09:00",
+     "days": [
+      1
+     ]
+    }
+   },
+   "expect": false
+  },
+  {
+   "fn": "past",
+   "name": "nothing",
+   "input": {
+    "w": null
+   },
+   "expect": false
+  },
+  {
+   "fn": "past",
+   "name": "once, no time",
+   "input": {
+    "w": {
+     "mode": "once",
+     "date": "2026-12-01",
+     "time": ""
+    }
+   },
+   "expect": false
+  },
+  {
+   "fn": "past",
+   "name": "once, gone by",
+   "input": {
+    "w": {
+     "mode": "once",
+     "date": "2026-12-01",
+     "time": "08:00"
+    }
+   },
+   "expect": true
+  },
+  {
+   "fn": "past",
+   "name": "once, to come",
+   "input": {
+    "w": {
+     "mode": "once",
+     "date": "2026-12-30",
+     "time": "08:00"
+    }
+   },
+   "expect": false
+  },
+  {
+   "fn": "past",
+   "name": "once, a date that is not one",
+   "input": {
+    "w": {
+     "mode": "once",
+     "date": "soon",
+     "time": "08:00"
+    }
+   },
+   "expect": false
+  },
+  {
+   "fn": "dateWords",
+   "name": "this year",
+   "input": {
+    "s": "2026-03-07"
+   },
+   "expect": "Sat 7 Mar"
+  },
+  {
+   "fn": "dateWords",
+   "name": "today, still the date",
+   "input": {
+    "s": "2026-12-23"
+   },
+   "expect": "Wed 23 Dec"
+  },
+  {
+   "fn": "dateWords",
+   "name": "another year",
+   "input": {
+    "s": "2025-12-20"
+   },
+   "expect": "Sat 20 Dec 2025"
+  },
+  {
+   "fn": "dateWords",
+   "name": "not a date",
+   "input": {
+    "s": "2026-3-7"
+   },
+   "expect": ""
+  },
+  {
+   "fn": "dateWords",
+   "name": "empty",
+   "input": {
+    "s": ""
+   },
+   "expect": ""
+  },
+  {
+   "fn": "dateWords",
+   "name": "month 00 is the December before",
+   "input": {
+    "s": "2026-00-10"
+   },
+   "expect": "Wed 10 Dec 2025"
+  },
+  {
+   "fn": "dateWords",
+   "name": "day 00 is the last of the month before",
+   "input": {
+    "s": "2026-03-00"
+   },
+   "expect": "Sat 28 Feb"
+  }
+ ]
+}

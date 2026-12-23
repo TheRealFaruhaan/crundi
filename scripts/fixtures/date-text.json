@@ -1,0 +1,1504 @@
+{
+ "_note": "CrundiDS.dateText(at, { now, ...options }) of app/vendor/crundi-ds.js, as the web answers it: made by native-v2/tools/fixtures/gen-date-text.mjs, which runs the web's own function in node once per zone (TZ set), so nobody edits this file. Each case: input.at is what dateText was given (ISO, ms, or a bad value); input.atMs the same time in ms (null when it is none), which gives the same answer; input.now is ms; input.options the options passed; input.zone the IANA zone it ran in and input.offset its offset in minutes east of UTC (the zones have no clock change, so it holds for every time here); atLocal and nowLocal are those times read in that zone, for the reader. expect: what dateText gave.",
+ "zones": [
+  "UTC",
+  "Indian/Maldives",
+  "Pacific/Marquesas"
+ ],
+ "cases": [
+  {
+   "name": "today",
+   "input": {
+    "at": "2026-12-23T14:02:00.000Z",
+    "atMs": 1798034520000,
+    "atLocal": "2026-12-23 14:02",
+    "now": 1798036200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {},
+    "zone": "UTC",
+    "offset": 0
+   },
+   "expect": "14:02"
+  },
+  {
+   "name": "today at 00:00",
+   "input": {
+    "at": "2026-12-23T00:00:00.000Z",
+    "atMs": 1797984000000,
+    "atLocal": "2026-12-23 00:00",
+    "now": 1798036200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {},
+    "zone": "UTC",
+    "offset": 0
+   },
+   "expect": "00:00"
+  },
+  {
+   "name": "now itself",
+   "input": {
+    "at": "2026-12-23T14:30:00.000Z",
+    "atMs": 1798036200000,
+    "atLocal": "2026-12-23 14:30",
+    "now": 1798036200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {},
+    "zone": "UTC",
+    "offset": 0
+   },
+   "expect": "14:30"
+  },
+  {
+   "name": "yesterday at 23:59",
+   "input": {
+    "at": "2026-12-22T23:59:00.000Z",
+    "atMs": 1797983940000,
+    "atLocal": "2026-12-22 23:59",
+    "now": 1798036200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {},
+    "zone": "UTC",
+    "offset": 0
+   },
+   "expect": "22 Dec, 23:59"
+  },
+  {
+   "name": "yesterday",
+   "input": {
+    "at": "2026-12-22T09:05:00.000Z",
+    "atMs": 1797930300000,
+    "atLocal": "2026-12-22 09:05",
+    "now": 1798036200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {},
+    "zone": "UTC",
+    "offset": 0
+   },
+   "expect": "22 Dec, 09:05"
+  },
+  {
+   "name": "this year",
+   "input": {
+    "at": "2026-03-07T08:00:00.000Z",
+    "atMs": 1772870400000,
+    "atLocal": "2026-03-07 08:00",
+    "now": 1798036200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {},
+    "zone": "UTC",
+    "offset": 0
+   },
+   "expect": "7 Mar, 08:00"
+  },
+  {
+   "name": "another year",
+   "input": {
+    "at": "2025-12-20T14:02:00.000Z",
+    "atMs": 1766239320000,
+    "atLocal": "2025-12-20 14:02",
+    "now": 1798036200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {},
+    "zone": "UTC",
+    "offset": 0
+   },
+   "expect": "20 Dec 2025, 14:02"
+  },
+  {
+   "name": "the same day a year before",
+   "input": {
+    "at": "2025-12-23T14:30:00.000Z",
+    "atMs": 1766500200000,
+    "atLocal": "2025-12-23 14:30",
+    "now": 1798036200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {},
+    "zone": "UTC",
+    "offset": 0
+   },
+   "expect": "23 Dec 2025, 14:30"
+  },
+  {
+   "name": "a later day",
+   "input": {
+    "at": "2026-12-24T00:00:00.000Z",
+    "atMs": 1798070400000,
+    "atLocal": "2026-12-24 00:00",
+    "now": 1798036200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {},
+    "zone": "UTC",
+    "offset": 0
+   },
+   "expect": "24 Dec, 00:00"
+  },
+  {
+   "name": "now at 00:00, at 23:59 the day before",
+   "input": {
+    "at": "2026-12-22T23:59:00.000Z",
+    "atMs": 1797983940000,
+    "atLocal": "2026-12-22 23:59",
+    "now": 1797984000000,
+    "nowLocal": "2026-12-23 00:00",
+    "options": {},
+    "zone": "UTC",
+    "offset": 0
+   },
+   "expect": "22 Dec, 23:59"
+  },
+  {
+   "name": "now at 00:00, at the same minute",
+   "input": {
+    "at": "2026-12-23T00:00:00.000Z",
+    "atMs": 1797984000000,
+    "atLocal": "2026-12-23 00:00",
+    "now": 1797984000000,
+    "nowLocal": "2026-12-23 00:00",
+    "options": {},
+    "zone": "UTC",
+    "offset": 0
+   },
+   "expect": "00:00"
+  },
+  {
+   "name": "now at 23:59, at 00:00 that day",
+   "input": {
+    "at": "2026-12-23T00:00:00.000Z",
+    "atMs": 1797984000000,
+    "atLocal": "2026-12-23 00:00",
+    "now": 1798070340000,
+    "nowLocal": "2026-12-23 23:59",
+    "options": {},
+    "zone": "UTC",
+    "offset": 0
+   },
+   "expect": "00:00"
+  },
+  {
+   "name": "now at 23:59, at 00:00 the next day",
+   "input": {
+    "at": "2026-12-24T00:00:00.000Z",
+    "atMs": 1798070400000,
+    "atLocal": "2026-12-24 00:00",
+    "now": 1798070340000,
+    "nowLocal": "2026-12-23 23:59",
+    "options": {},
+    "zone": "UTC",
+    "offset": 0
+   },
+   "expect": "24 Dec, 00:00"
+  },
+  {
+   "name": "year end: 31 Dec 23:59 seen on 1 Jan 00:00",
+   "input": {
+    "at": "2025-12-31T23:59:00.000Z",
+    "atMs": 1767225540000,
+    "atLocal": "2025-12-31 23:59",
+    "now": 1767225600000,
+    "nowLocal": "2026-01-01 00:00",
+    "options": {},
+    "zone": "UTC",
+    "offset": 0
+   },
+   "expect": "31 Dec 2025, 23:59"
+  },
+  {
+   "name": "year end: 1 Jan 00:00 seen on 31 Dec 23:59",
+   "input": {
+    "at": "2026-01-01T00:00:00.000Z",
+    "atMs": 1767225600000,
+    "atLocal": "2026-01-01 00:00",
+    "now": 1767225540000,
+    "nowLocal": "2025-12-31 23:59",
+    "options": {},
+    "zone": "UTC",
+    "offset": 0
+   },
+   "expect": "1 Jan 2026, 00:00"
+  },
+  {
+   "name": "year end: 31 Dec 23:59 seen then",
+   "input": {
+    "at": "2025-12-31T23:59:00.000Z",
+    "atMs": 1767225540000,
+    "atLocal": "2025-12-31 23:59",
+    "now": 1767225540000,
+    "nowLocal": "2025-12-31 23:59",
+    "options": {},
+    "zone": "UTC",
+    "offset": 0
+   },
+   "expect": "23:59"
+  },
+  {
+   "name": "year end: 1 Jan 00:00 seen then",
+   "input": {
+    "at": "2026-01-01T00:00:00.000Z",
+    "atMs": 1767225600000,
+    "atLocal": "2026-01-01 00:00",
+    "now": 1767225600000,
+    "nowLocal": "2026-01-01 00:00",
+    "options": {},
+    "zone": "UTC",
+    "offset": 0
+   },
+   "expect": "00:00"
+  },
+  {
+   "name": "clock false, today",
+   "input": {
+    "at": "2026-12-23T14:02:00.000Z",
+    "atMs": 1798034520000,
+    "atLocal": "2026-12-23 14:02",
+    "now": 1798036200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {
+     "clock": false
+    },
+    "zone": "UTC",
+    "offset": 0
+   },
+   "expect": "23 Dec"
+  },
+  {
+   "name": "clock false, this year",
+   "input": {
+    "at": "2026-03-07T08:00:00.000Z",
+    "atMs": 1772870400000,
+    "atLocal": "2026-03-07 08:00",
+    "now": 1798036200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {
+     "clock": false
+    },
+    "zone": "UTC",
+    "offset": 0
+   },
+   "expect": "7 Mar"
+  },
+  {
+   "name": "clock false, another year",
+   "input": {
+    "at": "2025-12-20T14:02:00.000Z",
+    "atMs": 1766239320000,
+    "atLocal": "2025-12-20 14:02",
+    "now": 1798036200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {
+     "clock": false
+    },
+    "zone": "UTC",
+    "offset": 0
+   },
+   "expect": "20 Dec 2025"
+  },
+  {
+   "name": "clock true",
+   "input": {
+    "at": "2026-12-23T14:02:00.000Z",
+    "atMs": 1798034520000,
+    "atLocal": "2026-12-23 14:02",
+    "now": 1798036200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {
+     "clock": true
+    },
+    "zone": "UTC",
+    "offset": 0
+   },
+   "expect": "14:02"
+  },
+  {
+   "name": "today true, today",
+   "input": {
+    "at": "2026-12-23T14:02:00.000Z",
+    "atMs": 1798034520000,
+    "atLocal": "2026-12-23 14:02",
+    "now": 1798036200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {
+     "today": true
+    },
+    "zone": "UTC",
+    "offset": 0
+   },
+   "expect": "23 Dec, 14:02"
+  },
+  {
+   "name": "today true, yesterday",
+   "input": {
+    "at": "2026-12-22T09:05:00.000Z",
+    "atMs": 1797930300000,
+    "atLocal": "2026-12-22 09:05",
+    "now": 1798036200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {
+     "today": true
+    },
+    "zone": "UTC",
+    "offset": 0
+   },
+   "expect": "22 Dec, 09:05"
+  },
+  {
+   "name": "today false",
+   "input": {
+    "at": "2026-12-23T14:02:00.000Z",
+    "atMs": 1798034520000,
+    "atLocal": "2026-12-23 14:02",
+    "now": 1798036200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {
+     "today": false
+    },
+    "zone": "UTC",
+    "offset": 0
+   },
+   "expect": "14:02"
+  },
+  {
+   "name": "today true and clock false",
+   "input": {
+    "at": "2026-12-23T14:02:00.000Z",
+    "atMs": 1798034520000,
+    "atLocal": "2026-12-23 14:02",
+    "now": 1798036200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {
+     "today": true,
+     "clock": false
+    },
+    "zone": "UTC",
+    "offset": 0
+   },
+   "expect": "23 Dec"
+  },
+  {
+   "name": "year false, another year",
+   "input": {
+    "at": "2025-12-20T14:02:00.000Z",
+    "atMs": 1766239320000,
+    "atLocal": "2025-12-20 14:02",
+    "now": 1798036200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {
+     "year": false
+    },
+    "zone": "UTC",
+    "offset": 0
+   },
+   "expect": "20 Dec, 14:02"
+  },
+  {
+   "name": "year false and clock false, another year",
+   "input": {
+    "at": "2025-12-20T14:02:00.000Z",
+    "atMs": 1766239320000,
+    "atLocal": "2025-12-20 14:02",
+    "now": 1798036200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {
+     "year": false,
+     "clock": false
+    },
+    "zone": "UTC",
+    "offset": 0
+   },
+   "expect": "20 Dec"
+  },
+  {
+   "name": "ISO with an offset of +05:00",
+   "input": {
+    "at": "2026-12-23T03:30:00+05:00",
+    "atMs": 1797978600000,
+    "atLocal": "2026-12-22 22:30",
+    "now": 1798036200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {},
+    "zone": "UTC",
+    "offset": 0
+   },
+   "expect": "22 Dec, 22:30"
+  },
+  {
+   "name": "ISO with an offset of -09:30",
+   "input": {
+    "at": "2026-12-23T09:15:00.000-09:30",
+    "atMs": 1798051500000,
+    "atLocal": "2026-12-23 18:45",
+    "now": 1798036200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {},
+    "zone": "UTC",
+    "offset": 0
+   },
+   "expect": "18:45"
+  },
+  {
+   "name": "ISO in UTC with ms",
+   "input": {
+    "at": "2026-12-23T00:30:00.250Z",
+    "atMs": 1797985800250,
+    "atLocal": "2026-12-23 00:30",
+    "now": 1798036200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {},
+    "zone": "UTC",
+    "offset": 0
+   },
+   "expect": "00:30"
+  },
+  {
+   "name": "at 0 is 1970, not nothing",
+   "input": {
+    "at": 0,
+    "atMs": 0,
+    "atLocal": "1970-01-01 00:00",
+    "now": 1798036200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {},
+    "zone": "UTC",
+    "offset": 0
+   },
+   "expect": "1 Jan 1970, 00:00"
+  },
+  {
+   "name": "null",
+   "input": {
+    "at": null,
+    "atMs": null,
+    "atLocal": null,
+    "now": 1798036200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {},
+    "zone": "UTC",
+    "offset": 0
+   },
+   "expect": ""
+  },
+  {
+   "name": "empty",
+   "input": {
+    "at": "",
+    "atMs": null,
+    "atLocal": null,
+    "now": 1798036200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {},
+    "zone": "UTC",
+    "offset": 0
+   },
+   "expect": ""
+  },
+  {
+   "name": "not a time",
+   "input": {
+    "at": "nonsense",
+    "atMs": null,
+    "atLocal": null,
+    "now": 1798036200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {},
+    "zone": "UTC",
+    "offset": 0
+   },
+   "expect": ""
+  },
+  {
+   "name": "today",
+   "input": {
+    "at": "2026-12-23T09:02:00.000Z",
+    "atMs": 1798016520000,
+    "atLocal": "2026-12-23 14:02",
+    "now": 1798018200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {},
+    "zone": "Indian/Maldives",
+    "offset": 300
+   },
+   "expect": "14:02"
+  },
+  {
+   "name": "today at 00:00",
+   "input": {
+    "at": "2026-12-22T19:00:00.000Z",
+    "atMs": 1797966000000,
+    "atLocal": "2026-12-23 00:00",
+    "now": 1798018200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {},
+    "zone": "Indian/Maldives",
+    "offset": 300
+   },
+   "expect": "00:00"
+  },
+  {
+   "name": "now itself",
+   "input": {
+    "at": "2026-12-23T09:30:00.000Z",
+    "atMs": 1798018200000,
+    "atLocal": "2026-12-23 14:30",
+    "now": 1798018200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {},
+    "zone": "Indian/Maldives",
+    "offset": 300
+   },
+   "expect": "14:30"
+  },
+  {
+   "name": "yesterday at 23:59",
+   "input": {
+    "at": "2026-12-22T18:59:00.000Z",
+    "atMs": 1797965940000,
+    "atLocal": "2026-12-22 23:59",
+    "now": 1798018200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {},
+    "zone": "Indian/Maldives",
+    "offset": 300
+   },
+   "expect": "22 Dec, 23:59"
+  },
+  {
+   "name": "yesterday",
+   "input": {
+    "at": "2026-12-22T04:05:00.000Z",
+    "atMs": 1797912300000,
+    "atLocal": "2026-12-22 09:05",
+    "now": 1798018200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {},
+    "zone": "Indian/Maldives",
+    "offset": 300
+   },
+   "expect": "22 Dec, 09:05"
+  },
+  {
+   "name": "this year",
+   "input": {
+    "at": "2026-03-07T03:00:00.000Z",
+    "atMs": 1772852400000,
+    "atLocal": "2026-03-07 08:00",
+    "now": 1798018200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {},
+    "zone": "Indian/Maldives",
+    "offset": 300
+   },
+   "expect": "7 Mar, 08:00"
+  },
+  {
+   "name": "another year",
+   "input": {
+    "at": "2025-12-20T09:02:00.000Z",
+    "atMs": 1766221320000,
+    "atLocal": "2025-12-20 14:02",
+    "now": 1798018200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {},
+    "zone": "Indian/Maldives",
+    "offset": 300
+   },
+   "expect": "20 Dec 2025, 14:02"
+  },
+  {
+   "name": "the same day a year before",
+   "input": {
+    "at": "2025-12-23T09:30:00.000Z",
+    "atMs": 1766482200000,
+    "atLocal": "2025-12-23 14:30",
+    "now": 1798018200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {},
+    "zone": "Indian/Maldives",
+    "offset": 300
+   },
+   "expect": "23 Dec 2025, 14:30"
+  },
+  {
+   "name": "a later day",
+   "input": {
+    "at": "2026-12-23T19:00:00.000Z",
+    "atMs": 1798052400000,
+    "atLocal": "2026-12-24 00:00",
+    "now": 1798018200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {},
+    "zone": "Indian/Maldives",
+    "offset": 300
+   },
+   "expect": "24 Dec, 00:00"
+  },
+  {
+   "name": "now at 00:00, at 23:59 the day before",
+   "input": {
+    "at": "2026-12-22T18:59:00.000Z",
+    "atMs": 1797965940000,
+    "atLocal": "2026-12-22 23:59",
+    "now": 1797966000000,
+    "nowLocal": "2026-12-23 00:00",
+    "options": {},
+    "zone": "Indian/Maldives",
+    "offset": 300
+   },
+   "expect": "22 Dec, 23:59"
+  },
+  {
+   "name": "now at 00:00, at the same minute",
+   "input": {
+    "at": "2026-12-22T19:00:00.000Z",
+    "atMs": 1797966000000,
+    "atLocal": "2026-12-23 00:00",
+    "now": 1797966000000,
+    "nowLocal": "2026-12-23 00:00",
+    "options": {},
+    "zone": "Indian/Maldives",
+    "offset": 300
+   },
+   "expect": "00:00"
+  },
+  {
+   "name": "now at 23:59, at 00:00 that day",
+   "input": {
+    "at": "2026-12-22T19:00:00.000Z",
+    "atMs": 1797966000000,
+    "atLocal": "2026-12-23 00:00",
+    "now": 1798052340000,
+    "nowLocal": "2026-12-23 23:59",
+    "options": {},
+    "zone": "Indian/Maldives",
+    "offset": 300
+   },
+   "expect": "00:00"
+  },
+  {
+   "name": "now at 23:59, at 00:00 the next day",
+   "input": {
+    "at": "2026-12-23T19:00:00.000Z",
+    "atMs": 1798052400000,
+    "atLocal": "2026-12-24 00:00",
+    "now": 1798052340000,
+    "nowLocal": "2026-12-23 23:59",
+    "options": {},
+    "zone": "Indian/Maldives",
+    "offset": 300
+   },
+   "expect": "24 Dec, 00:00"
+  },
+  {
+   "name": "year end: 31 Dec 23:59 seen on 1 Jan 00:00",
+   "input": {
+    "at": "2025-12-31T18:59:00.000Z",
+    "atMs": 1767207540000,
+    "atLocal": "2025-12-31 23:59",
+    "now": 1767207600000,
+    "nowLocal": "2026-01-01 00:00",
+    "options": {},
+    "zone": "Indian/Maldives",
+    "offset": 300
+   },
+   "expect": "31 Dec 2025, 23:59"
+  },
+  {
+   "name": "year end: 1 Jan 00:00 seen on 31 Dec 23:59",
+   "input": {
+    "at": "2025-12-31T19:00:00.000Z",
+    "atMs": 1767207600000,
+    "atLocal": "2026-01-01 00:00",
+    "now": 1767207540000,
+    "nowLocal": "2025-12-31 23:59",
+    "options": {},
+    "zone": "Indian/Maldives",
+    "offset": 300
+   },
+   "expect": "1 Jan 2026, 00:00"
+  },
+  {
+   "name": "year end: 31 Dec 23:59 seen then",
+   "input": {
+    "at": "2025-12-31T18:59:00.000Z",
+    "atMs": 1767207540000,
+    "atLocal": "2025-12-31 23:59",
+    "now": 1767207540000,
+    "nowLocal": "2025-12-31 23:59",
+    "options": {},
+    "zone": "Indian/Maldives",
+    "offset": 300
+   },
+   "expect": "23:59"
+  },
+  {
+   "name": "year end: 1 Jan 00:00 seen then",
+   "input": {
+    "at": "2025-12-31T19:00:00.000Z",
+    "atMs": 1767207600000,
+    "atLocal": "2026-01-01 00:00",
+    "now": 1767207600000,
+    "nowLocal": "2026-01-01 00:00",
+    "options": {},
+    "zone": "Indian/Maldives",
+    "offset": 300
+   },
+   "expect": "00:00"
+  },
+  {
+   "name": "clock false, today",
+   "input": {
+    "at": "2026-12-23T09:02:00.000Z",
+    "atMs": 1798016520000,
+    "atLocal": "2026-12-23 14:02",
+    "now": 1798018200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {
+     "clock": false
+    },
+    "zone": "Indian/Maldives",
+    "offset": 300
+   },
+   "expect": "23 Dec"
+  },
+  {
+   "name": "clock false, this year",
+   "input": {
+    "at": "2026-03-07T03:00:00.000Z",
+    "atMs": 1772852400000,
+    "atLocal": "2026-03-07 08:00",
+    "now": 1798018200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {
+     "clock": false
+    },
+    "zone": "Indian/Maldives",
+    "offset": 300
+   },
+   "expect": "7 Mar"
+  },
+  {
+   "name": "clock false, another year",
+   "input": {
+    "at": "2025-12-20T09:02:00.000Z",
+    "atMs": 1766221320000,
+    "atLocal": "2025-12-20 14:02",
+    "now": 1798018200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {
+     "clock": false
+    },
+    "zone": "Indian/Maldives",
+    "offset": 300
+   },
+   "expect": "20 Dec 2025"
+  },
+  {
+   "name": "clock true",
+   "input": {
+    "at": "2026-12-23T09:02:00.000Z",
+    "atMs": 1798016520000,
+    "atLocal": "2026-12-23 14:02",
+    "now": 1798018200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {
+     "clock": true
+    },
+    "zone": "Indian/Maldives",
+    "offset": 300
+   },
+   "expect": "14:02"
+  },
+  {
+   "name": "today true, today",
+   "input": {
+    "at": "2026-12-23T09:02:00.000Z",
+    "atMs": 1798016520000,
+    "atLocal": "2026-12-23 14:02",
+    "now": 1798018200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {
+     "today": true
+    },
+    "zone": "Indian/Maldives",
+    "offset": 300
+   },
+   "expect": "23 Dec, 14:02"
+  },
+  {
+   "name": "today true, yesterday",
+   "input": {
+    "at": "2026-12-22T04:05:00.000Z",
+    "atMs": 1797912300000,
+    "atLocal": "2026-12-22 09:05",
+    "now": 1798018200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {
+     "today": true
+    },
+    "zone": "Indian/Maldives",
+    "offset": 300
+   },
+   "expect": "22 Dec, 09:05"
+  },
+  {
+   "name": "today false",
+   "input": {
+    "at": "2026-12-23T09:02:00.000Z",
+    "atMs": 1798016520000,
+    "atLocal": "2026-12-23 14:02",
+    "now": 1798018200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {
+     "today": false
+    },
+    "zone": "Indian/Maldives",
+    "offset": 300
+   },
+   "expect": "14:02"
+  },
+  {
+   "name": "today true and clock false",
+   "input": {
+    "at": "2026-12-23T09:02:00.000Z",
+    "atMs": 1798016520000,
+    "atLocal": "2026-12-23 14:02",
+    "now": 1798018200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {
+     "today": true,
+     "clock": false
+    },
+    "zone": "Indian/Maldives",
+    "offset": 300
+   },
+   "expect": "23 Dec"
+  },
+  {
+   "name": "year false, another year",
+   "input": {
+    "at": "2025-12-20T09:02:00.000Z",
+    "atMs": 1766221320000,
+    "atLocal": "2025-12-20 14:02",
+    "now": 1798018200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {
+     "year": false
+    },
+    "zone": "Indian/Maldives",
+    "offset": 300
+   },
+   "expect": "20 Dec, 14:02"
+  },
+  {
+   "name": "year false and clock false, another year",
+   "input": {
+    "at": "2025-12-20T09:02:00.000Z",
+    "atMs": 1766221320000,
+    "atLocal": "2025-12-20 14:02",
+    "now": 1798018200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {
+     "year": false,
+     "clock": false
+    },
+    "zone": "Indian/Maldives",
+    "offset": 300
+   },
+   "expect": "20 Dec"
+  },
+  {
+   "name": "ISO with an offset of +05:00",
+   "input": {
+    "at": "2026-12-23T03:30:00+05:00",
+    "atMs": 1797978600000,
+    "atLocal": "2026-12-23 03:30",
+    "now": 1798018200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {},
+    "zone": "Indian/Maldives",
+    "offset": 300
+   },
+   "expect": "03:30"
+  },
+  {
+   "name": "ISO with an offset of -09:30",
+   "input": {
+    "at": "2026-12-23T09:15:00.000-09:30",
+    "atMs": 1798051500000,
+    "atLocal": "2026-12-23 23:45",
+    "now": 1798018200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {},
+    "zone": "Indian/Maldives",
+    "offset": 300
+   },
+   "expect": "23:45"
+  },
+  {
+   "name": "ISO in UTC with ms",
+   "input": {
+    "at": "2026-12-23T00:30:00.250Z",
+    "atMs": 1797985800250,
+    "atLocal": "2026-12-23 05:30",
+    "now": 1798018200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {},
+    "zone": "Indian/Maldives",
+    "offset": 300
+   },
+   "expect": "05:30"
+  },
+  {
+   "name": "at 0 is 1970, not nothing",
+   "input": {
+    "at": 0,
+    "atMs": 0,
+    "atLocal": "1970-01-01 05:00",
+    "now": 1798018200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {},
+    "zone": "Indian/Maldives",
+    "offset": 300
+   },
+   "expect": "1 Jan 1970, 05:00"
+  },
+  {
+   "name": "null",
+   "input": {
+    "at": null,
+    "atMs": null,
+    "atLocal": null,
+    "now": 1798018200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {},
+    "zone": "Indian/Maldives",
+    "offset": 300
+   },
+   "expect": ""
+  },
+  {
+   "name": "empty",
+   "input": {
+    "at": "",
+    "atMs": null,
+    "atLocal": null,
+    "now": 1798018200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {},
+    "zone": "Indian/Maldives",
+    "offset": 300
+   },
+   "expect": ""
+  },
+  {
+   "name": "not a time",
+   "input": {
+    "at": "nonsense",
+    "atMs": null,
+    "atLocal": null,
+    "now": 1798018200000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {},
+    "zone": "Indian/Maldives",
+    "offset": 300
+   },
+   "expect": ""
+  },
+  {
+   "name": "today",
+   "input": {
+    "at": "2026-12-23T23:32:00.000Z",
+    "atMs": 1798068720000,
+    "atLocal": "2026-12-23 14:02",
+    "now": 1798070400000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {},
+    "zone": "Pacific/Marquesas",
+    "offset": -570
+   },
+   "expect": "14:02"
+  },
+  {
+   "name": "today at 00:00",
+   "input": {
+    "at": "2026-12-23T09:30:00.000Z",
+    "atMs": 1798018200000,
+    "atLocal": "2026-12-23 00:00",
+    "now": 1798070400000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {},
+    "zone": "Pacific/Marquesas",
+    "offset": -570
+   },
+   "expect": "00:00"
+  },
+  {
+   "name": "now itself",
+   "input": {
+    "at": "2026-12-24T00:00:00.000Z",
+    "atMs": 1798070400000,
+    "atLocal": "2026-12-23 14:30",
+    "now": 1798070400000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {},
+    "zone": "Pacific/Marquesas",
+    "offset": -570
+   },
+   "expect": "14:30"
+  },
+  {
+   "name": "yesterday at 23:59",
+   "input": {
+    "at": "2026-12-23T09:29:00.000Z",
+    "atMs": 1798018140000,
+    "atLocal": "2026-12-22 23:59",
+    "now": 1798070400000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {},
+    "zone": "Pacific/Marquesas",
+    "offset": -570
+   },
+   "expect": "22 Dec, 23:59"
+  },
+  {
+   "name": "yesterday",
+   "input": {
+    "at": "2026-12-22T18:35:00.000Z",
+    "atMs": 1797964500000,
+    "atLocal": "2026-12-22 09:05",
+    "now": 1798070400000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {},
+    "zone": "Pacific/Marquesas",
+    "offset": -570
+   },
+   "expect": "22 Dec, 09:05"
+  },
+  {
+   "name": "this year",
+   "input": {
+    "at": "2026-03-07T17:30:00.000Z",
+    "atMs": 1772904600000,
+    "atLocal": "2026-03-07 08:00",
+    "now": 1798070400000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {},
+    "zone": "Pacific/Marquesas",
+    "offset": -570
+   },
+   "expect": "7 Mar, 08:00"
+  },
+  {
+   "name": "another year",
+   "input": {
+    "at": "2025-12-20T23:32:00.000Z",
+    "atMs": 1766273520000,
+    "atLocal": "2025-12-20 14:02",
+    "now": 1798070400000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {},
+    "zone": "Pacific/Marquesas",
+    "offset": -570
+   },
+   "expect": "20 Dec 2025, 14:02"
+  },
+  {
+   "name": "the same day a year before",
+   "input": {
+    "at": "2025-12-24T00:00:00.000Z",
+    "atMs": 1766534400000,
+    "atLocal": "2025-12-23 14:30",
+    "now": 1798070400000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {},
+    "zone": "Pacific/Marquesas",
+    "offset": -570
+   },
+   "expect": "23 Dec 2025, 14:30"
+  },
+  {
+   "name": "a later day",
+   "input": {
+    "at": "2026-12-24T09:30:00.000Z",
+    "atMs": 1798104600000,
+    "atLocal": "2026-12-24 00:00",
+    "now": 1798070400000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {},
+    "zone": "Pacific/Marquesas",
+    "offset": -570
+   },
+   "expect": "24 Dec, 00:00"
+  },
+  {
+   "name": "now at 00:00, at 23:59 the day before",
+   "input": {
+    "at": "2026-12-23T09:29:00.000Z",
+    "atMs": 1798018140000,
+    "atLocal": "2026-12-22 23:59",
+    "now": 1798018200000,
+    "nowLocal": "2026-12-23 00:00",
+    "options": {},
+    "zone": "Pacific/Marquesas",
+    "offset": -570
+   },
+   "expect": "22 Dec, 23:59"
+  },
+  {
+   "name": "now at 00:00, at the same minute",
+   "input": {
+    "at": "2026-12-23T09:30:00.000Z",
+    "atMs": 1798018200000,
+    "atLocal": "2026-12-23 00:00",
+    "now": 1798018200000,
+    "nowLocal": "2026-12-23 00:00",
+    "options": {},
+    "zone": "Pacific/Marquesas",
+    "offset": -570
+   },
+   "expect": "00:00"
+  },
+  {
+   "name": "now at 23:59, at 00:00 that day",
+   "input": {
+    "at": "2026-12-23T09:30:00.000Z",
+    "atMs": 1798018200000,
+    "atLocal": "2026-12-23 00:00",
+    "now": 1798104540000,
+    "nowLocal": "2026-12-23 23:59",
+    "options": {},
+    "zone": "Pacific/Marquesas",
+    "offset": -570
+   },
+   "expect": "00:00"
+  },
+  {
+   "name": "now at 23:59, at 00:00 the next day",
+   "input": {
+    "at": "2026-12-24T09:30:00.000Z",
+    "atMs": 1798104600000,
+    "atLocal": "2026-12-24 00:00",
+    "now": 1798104540000,
+    "nowLocal": "2026-12-23 23:59",
+    "options": {},
+    "zone": "Pacific/Marquesas",
+    "offset": -570
+   },
+   "expect": "24 Dec, 00:00"
+  },
+  {
+   "name": "year end: 31 Dec 23:59 seen on 1 Jan 00:00",
+   "input": {
+    "at": "2026-01-01T09:29:00.000Z",
+    "atMs": 1767259740000,
+    "atLocal": "2025-12-31 23:59",
+    "now": 1767259800000,
+    "nowLocal": "2026-01-01 00:00",
+    "options": {},
+    "zone": "Pacific/Marquesas",
+    "offset": -570
+   },
+   "expect": "31 Dec 2025, 23:59"
+  },
+  {
+   "name": "year end: 1 Jan 00:00 seen on 31 Dec 23:59",
+   "input": {
+    "at": "2026-01-01T09:30:00.000Z",
+    "atMs": 1767259800000,
+    "atLocal": "2026-01-01 00:00",
+    "now": 1767259740000,
+    "nowLocal": "2025-12-31 23:59",
+    "options": {},
+    "zone": "Pacific/Marquesas",
+    "offset": -570
+   },
+   "expect": "1 Jan 2026, 00:00"
+  },
+  {
+   "name": "year end: 31 Dec 23:59 seen then",
+   "input": {
+    "at": "2026-01-01T09:29:00.000Z",
+    "atMs": 1767259740000,
+    "atLocal": "2025-12-31 23:59",
+    "now": 1767259740000,
+    "nowLocal": "2025-12-31 23:59",
+    "options": {},
+    "zone": "Pacific/Marquesas",
+    "offset": -570
+   },
+   "expect": "23:59"
+  },
+  {
+   "name": "year end: 1 Jan 00:00 seen then",
+   "input": {
+    "at": "2026-01-01T09:30:00.000Z",
+    "atMs": 1767259800000,
+    "atLocal": "2026-01-01 00:00",
+    "now": 1767259800000,
+    "nowLocal": "2026-01-01 00:00",
+    "options": {},
+    "zone": "Pacific/Marquesas",
+    "offset": -570
+   },
+   "expect": "00:00"
+  },
+  {
+   "name": "clock false, today",
+   "input": {
+    "at": "2026-12-23T23:32:00.000Z",
+    "atMs": 1798068720000,
+    "atLocal": "2026-12-23 14:02",
+    "now": 1798070400000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {
+     "clock": false
+    },
+    "zone": "Pacific/Marquesas",
+    "offset": -570
+   },
+   "expect": "23 Dec"
+  },
+  {
+   "name": "clock false, this year",
+   "input": {
+    "at": "2026-03-07T17:30:00.000Z",
+    "atMs": 1772904600000,
+    "atLocal": "2026-03-07 08:00",
+    "now": 1798070400000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {
+     "clock": false
+    },
+    "zone": "Pacific/Marquesas",
+    "offset": -570
+   },
+   "expect": "7 Mar"
+  },
+  {
+   "name": "clock false, another year",
+   "input": {
+    "at": "2025-12-20T23:32:00.000Z",
+    "atMs": 1766273520000,
+    "atLocal": "2025-12-20 14:02",
+    "now": 1798070400000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {
+     "clock": false
+    },
+    "zone": "Pacific/Marquesas",
+    "offset": -570
+   },
+   "expect": "20 Dec 2025"
+  },
+  {
+   "name": "clock true",
+   "input": {
+    "at": "2026-12-23T23:32:00.000Z",
+    "atMs": 1798068720000,
+    "atLocal": "2026-12-23 14:02",
+    "now": 1798070400000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {
+     "clock": true
+    },
+    "zone": "Pacific/Marquesas",
+    "offset": -570
+   },
+   "expect": "14:02"
+  },
+  {
+   "name": "today true, today",
+   "input": {
+    "at": "2026-12-23T23:32:00.000Z",
+    "atMs": 1798068720000,
+    "atLocal": "2026-12-23 14:02",
+    "now": 1798070400000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {
+     "today": true
+    },
+    "zone": "Pacific/Marquesas",
+    "offset": -570
+   },
+   "expect": "23 Dec, 14:02"
+  },
+  {
+   "name": "today true, yesterday",
+   "input": {
+    "at": "2026-12-22T18:35:00.000Z",
+    "atMs": 1797964500000,
+    "atLocal": "2026-12-22 09:05",
+    "now": 1798070400000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {
+     "today": true
+    },
+    "zone": "Pacific/Marquesas",
+    "offset": -570
+   },
+   "expect": "22 Dec, 09:05"
+  },
+  {
+   "name": "today false",
+   "input": {
+    "at": "2026-12-23T23:32:00.000Z",
+    "atMs": 1798068720000,
+    "atLocal": "2026-12-23 14:02",
+    "now": 1798070400000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {
+     "today": false
+    },
+    "zone": "Pacific/Marquesas",
+    "offset": -570
+   },
+   "expect": "14:02"
+  },
+  {
+   "name": "today true and clock false",
+   "input": {
+    "at": "2026-12-23T23:32:00.000Z",
+    "atMs": 1798068720000,
+    "atLocal": "2026-12-23 14:02",
+    "now": 1798070400000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {
+     "today": true,
+     "clock": false
+    },
+    "zone": "Pacific/Marquesas",
+    "offset": -570
+   },
+   "expect": "23 Dec"
+  },
+  {
+   "name": "year false, another year",
+   "input": {
+    "at": "2025-12-20T23:32:00.000Z",
+    "atMs": 1766273520000,
+    "atLocal": "2025-12-20 14:02",
+    "now": 1798070400000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {
+     "year": false
+    },
+    "zone": "Pacific/Marquesas",
+    "offset": -570
+   },
+   "expect": "20 Dec, 14:02"
+  },
+  {
+   "name": "year false and clock false, another year",
+   "input": {
+    "at": "2025-12-20T23:32:00.000Z",
+    "atMs": 1766273520000,
+    "atLocal": "2025-12-20 14:02",
+    "now": 1798070400000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {
+     "year": false,
+     "clock": false
+    },
+    "zone": "Pacific/Marquesas",
+    "offset": -570
+   },
+   "expect": "20 Dec"
+  },
+  {
+   "name": "ISO with an offset of +05:00",
+   "input": {
+    "at": "2026-12-23T03:30:00+05:00",
+    "atMs": 1797978600000,
+    "atLocal": "2026-12-22 13:00",
+    "now": 1798070400000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {},
+    "zone": "Pacific/Marquesas",
+    "offset": -570
+   },
+   "expect": "22 Dec, 13:00"
+  },
+  {
+   "name": "ISO with an offset of -09:30",
+   "input": {
+    "at": "2026-12-23T09:15:00.000-09:30",
+    "atMs": 1798051500000,
+    "atLocal": "2026-12-23 09:15",
+    "now": 1798070400000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {},
+    "zone": "Pacific/Marquesas",
+    "offset": -570
+   },
+   "expect": "09:15"
+  },
+  {
+   "name": "ISO in UTC with ms",
+   "input": {
+    "at": "2026-12-23T00:30:00.250Z",
+    "atMs": 1797985800250,
+    "atLocal": "2026-12-22 15:00",
+    "now": 1798070400000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {},
+    "zone": "Pacific/Marquesas",
+    "offset": -570
+   },
+   "expect": "22 Dec, 15:00"
+  },
+  {
+   "name": "at 0 is 1970, not nothing",
+   "input": {
+    "at": 0,
+    "atMs": 0,
+    "atLocal": "1969-12-31 14:30",
+    "now": 1798070400000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {},
+    "zone": "Pacific/Marquesas",
+    "offset": -570
+   },
+   "expect": "31 Dec 1969, 14:30"
+  },
+  {
+   "name": "null",
+   "input": {
+    "at": null,
+    "atMs": null,
+    "atLocal": null,
+    "now": 1798070400000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {},
+    "zone": "Pacific/Marquesas",
+    "offset": -570
+   },
+   "expect": ""
+  },
+  {
+   "name": "empty",
+   "input": {
+    "at": "",
+    "atMs": null,
+    "atLocal": null,
+    "now": 1798070400000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {},
+    "zone": "Pacific/Marquesas",
+    "offset": -570
+   },
+   "expect": ""
+  },
+  {
+   "name": "not a time",
+   "input": {
+    "at": "nonsense",
+    "atMs": null,
+    "atLocal": null,
+    "now": 1798070400000,
+    "nowLocal": "2026-12-23 14:30",
+    "options": {},
+    "zone": "Pacific/Marquesas",
+    "offset": -570
+   },
+   "expect": ""
+  }
+ ]
+}
