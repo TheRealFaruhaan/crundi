@@ -21,7 +21,7 @@ cached view keeps its clean cached children and a cached view that only
 moved is replayed at an offset (and a replayed view keeps its draw
 orders instead of going back through the scene's bounds tree, and inside a
 wide clip a view is recorded past the clip, so one coming into view or
-panned within the margin is replayed too), with `gpui-component` / `gpui-kit-assets =0.10.0`; CEF `=156.4.0` only in
+panned within the margin is replayed too), with `gpui-component` / `gpui-kit-assets =0.10.0`; CEF `=156.7.0` (CEF 156.0.31) only in
 the browser host (`crates/browser-host`), started lazily in a process of
 its own.
 

@@ -27,7 +27,7 @@ gpui_platform = { package = "gpui-pre-platform", version = "=0.3.12", features =
 gpui-component = { version = "=0.10.0", features = ["syntect"] }
 gpui-kit-assets = "=0.10.0"
 # The browser (off-screen): only in crates/browser-host, started lazily.
-cef = "=156.4.0"
+cef = "=156.7.0"
 futures = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }

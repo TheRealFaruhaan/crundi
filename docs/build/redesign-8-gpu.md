@@ -252,6 +252,29 @@ Then once more with the NVIDIA as the device of 2 and 3 (an argument of the prob
 
 The probe runs on CEF 156.0.26 as it is: Mesa attaches the fences, so the AMD is not touched by issue 4313. Only `-p crundi-browser-host` is built (0.7 GB, 30 s last time). It runs with the display free and nothing beside it.
 
+### 5.1 The probe's result (24 Dec, Android developer 2): **GO**
+
+Run on the owner's PC with CEF 156.0.26 as it is (`crates/browser-host/examples/gpu_probe.rs`, `--features gpu-probe`), off screen, X11 (`ozone-platform=x11`, `use-angle=gl-egl`), at 1920x1080, then 1280x720, 800x600 and 1920x1080 again, hidden and shown once in the last quarter.
+
+| | AMD Renoir (RADV, Mesa 26.2.4), `/dev/dri/renderD128` |
+| --- | --- |
+| CEF's frame | one plane, stride 7680, offset 0, BGRA, coded size = visible size. **Modifier: none given** (`DRM_FORMAT_MOD_INVALID`): an implicit layout |
+| The slot | exportable, one plane, the first uncompressed tiling of the device's list: AMD `0x0200000000401a01`. The second process (wgpu 30, `VULKAN_EXTERNAL_MEMORY_DMA_BUF`) imported it **tiled**; linear was never needed |
+| Pixels | **300 of 300 right in each of five runs in a row**, after every change of size and the hide and show; never an older picture after a newer one. A run with the copy left out (`PROBE_BREAK=1`) finds 60 of 60 wrong, so the check does catch a broken path |
+| Time in the callback at 1920x1080 | median **2.20 to 2.35 ms**, 95th **2.91 to 3.23 ms**, worst 3.41 to 4.75 ms (limits 4 and 8). Of it, the fence: median 0.8 ms. All sizes: median 1.6 ms |
+| No slot free | 0 to 2 frames a run (noted, a repaint asked: 3.2) |
+| The second process | import once per slot; its copy and readback (the readback only for the check) median 2.7 ms, not in the callback |
+
+Found on the way, and what the build does with it:
+
+1. **CEF names no modifier on this AMD** (`0x00ffffffffffffff`). Importing it with explicit-modifier tiling crashes RADV. It is imported as an **optimally tiled image with a dedicated allocation**, for which RADV reads the layout from the buffer's own metadata. So 3.3's "import by the modifier CEF names" has a second case, *none named*. That case is Mesa's behaviour; a driver that cannot do it fails the check of 3.6 and falls back. Our own slots always carry an explicit modifier.
+2. **At a resize, Chromium's capturer sends one frame at the old size with the new page scaled into it**: `source_size` is the new size, and `content_rect` is letterboxed when the shape changed (1280x720 into the old 1920x1080; 800x600 at `[160,0,960,720]` of 1280x720). The next frame comes at the new size 6 to 30 ms later. This adds a rule to 3.7: **a frame whose `source_size` or `content_rect` is not its visible size is not shown** (dropped and counted, 0 to 3 a run); the old page texture stays until the first right frame. Without the rule, 2 or 3 frames a run were wrong.
+3. `ozone-platform=wayland`: CEF gives no frame at all ("Unable to allocate frame for first frame capture"). X11 stays, as 9 says.
+
+**The NVIDIA could not be tried**: on this PC it has no driver loaded (neither `nvidia` nor `nouveau`; only one render node, and Vulkan lists only RADV and llvmpipe). The probe says so (`--gpu nvidia`: "no Vulkan device of vendor 10de"). That run was for information only; a PC with the NVIDIA driver loaded meets the case of 3.5 (another GPU than the compositor's), which falls back.
+
+The probe stays in the tree until step 4, where its parts become the tests of 7.1, then goes (8.9).
+
 ## 6. The steps
 
 Each ends with a client that works and can be merged alone. One build at a time (`redesign-8.md` 12.1); `check -p` and `test -p` of the crates in the table, the whole client once per step.
@@ -270,6 +293,8 @@ Each ends with a client that works and can be merged alone. One build at a time 
 Steps 5 and 6 can be written while another holds the build lock, since neither can be compiled on the PC: they are compiled by CI. Ask the Director for one push of the run's branch with both, not one each.
 
 **Changed on 24 Dec (Director):** Android developer 2 builds the GPU frames, not PC builder 1, who goes on with the shell. Read his name for PC builder 1's below. Step 0 (the probe) and step 1 first; the *before* numbers of 7.3 are taken when delivery 1's tree is built whole, with the script written now.
+
+**Step 1, done (24 Dec, Android developer 2): CEF 156.0.31, not 156.0.35.** No Rust binding exists for 156.0.35: the newest `cef-dll-sys` of the 156 branch is `156.7.0+156.0.31`, and its build refuses a newer CEF folder (`download-cef`'s `check_archive_json` takes an archive only up to the binding's own version, else it downloads that version itself). So D11's fallback: `156.0.31+ge603d97+chromium-156.0.8078.100`, which is what the bindings were made from and holds the fix for CEF issue 4313 (first in 156.0.28). `cef` goes to `=156.7.0` (the same source as 156.4.0; only its `cef-dll-sys` requirement differs), `cef-dll-sys` stays at 156.7.0, the cache keys say 156.0.31. 156.0.35 comes when cef-rs publishes its binding. The browser suites on it are in the step's handoff.
 
 **Ownership.** `browser-host`, `browser-link`, `webview`, `desktop/{hosts,cru_frame,page_wake}.rs` and all of `vendor/gpui-pre-*` are PC builder 1's. `vendor/gpui/src/{platform,window}.rs`: he adds, in one block marked `(h)`, and tells the Native client developer before he starts step 2. `operations/{web,extras}.rs` and `desktop/{lib,browsers}.rs` belong to 4b's parts: if those are out, his few lines there are agreed first, or go in at the join. `cru_frame.rs` is touched by delivery 3 (Cru): step 2 comes after that part has joined, or leaves it for the join.
 
@@ -306,6 +331,8 @@ One script, `tools/measure-pages.mjs`, not in any suite, run by PC builder 1 on 
 - Pages, each at the drawer's size and at 1920x1080, from a local file: a long text page scrolled by the wheel, a canvas that repaints all of itself, a playing video, a small moving square on a still page, a page that shows a key as it is pressed.
 - Numbers: from input to the frame that shows it (the page draws the event's number as blocks, the app reads them when it takes the frame), pages' frames shown per second, processor time of app, host and Chromium together per frame, bytes copied by the processor.
 - Written to `perf/pages-<date>.md`. Not compared with Electron and not turned into limits.
+
+**Written (24 Dec, Android developer 2):** `tools/measure-pages.mjs`, usage in its head. The key page's number is read by the client as it takes a frame (`crates/webview/src/measure.rs`, only with `CRUNDI_MEASURE_PAGES=1`, which the script sets); with the GPU path (step 4) the read moves to where the slot is taken. Tried on a debug client under Xvfb: every page at both sizes, every key seen. No numbers kept: there the app draws with lavapipe (software), most of the app's processor time, and the GPU mode needs a display on the GPU, so where the release runs happen is the Director's to say. It writes to `perf/` only with `MEASURE_PERF=1`, and only from a release client.
 
 **What decides the default on Linux:** GPU mode is on if, against step 3, the canvas and the video cost clearly less processor time and the key page is not slower by more than one refresh of his 144 Hz screen (7 ms). If only the second fails, tell the Director: it is a choice between smoother pages and a slightly later key, and his to put to the owner.
 

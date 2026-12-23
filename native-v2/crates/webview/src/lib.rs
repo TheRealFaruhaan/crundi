@@ -29,6 +29,7 @@ pub mod clip;
 mod client;
 pub mod engine;
 pub mod frames;
+mod measure;
 pub mod net;
 pub mod shot;
 mod view;
