@@ -145,7 +145,8 @@ impl Box_ {
     fn focus(&self, window: &mut Window, cx: &mut App) { match self { Box_::Line(e) => e.update(cx, |s, cx| s.focus(window, cx)), Box_::Area(e) => e.update(cx, |s, cx| s.focus(window, cx)) } }
 }
 
-struct FieldState { b: Box_, synced: String, _sub: Subscription }
+/// `synced`: the text the box and the model last agreed on. `seen`: the model's value when last drawn.
+struct FieldState { b: Box_, synced: String, seen: String, _sub: Subscription }
 
 /// What drawing keeps between two draws, for every screen: the text fields,
 /// the sizes the probes saw, the canvases' pointer and focus, the dialogs'
@@ -229,7 +230,7 @@ pub fn line(p: &mut P, key: &str, value: &str, placeholder: &str, mono: bool, ma
                     _ => {}
                 }
             });
-            p.fields.insert(key.to_string(), FieldState { b: Box_::Line(e.clone()), synced: value.to_string(), _sub: sub });
+            p.fields.insert(key.to_string(), FieldState { b: Box_::Line(e.clone()), synced: value.to_string(), seen: value.to_string(), _sub: sub });
             e
         }
     };
@@ -261,7 +262,7 @@ pub fn area(p: &mut P, key: &str, value: &str, placeholder: &str, rows: usize, m
                     _ => {}
                 }
             });
-            p.fields.insert(key.to_string(), FieldState { b: Box_::Area(e.clone()), synced: value.to_string(), _sub: sub });
+            p.fields.insert(key.to_string(), FieldState { b: Box_::Area(e.clone()), synced: value.to_string(), seen: value.to_string(), _sub: sub });
             e
         }
     };
@@ -295,7 +296,7 @@ pub fn skill_area(p: &mut P, key: &str, value: &str, placeholder: &str, rows: us
                 w::InputEvent::Blur => { let k = k.clone(); after(cx, 150, move |cx| close_slash(&k, cx)); }
                 _ => {}
             });
-            p.fields.insert(key.to_string(), FieldState { b: Box_::Area(e.clone()), synced: value.to_string(), _sub: sub });
+            p.fields.insert(key.to_string(), FieldState { b: Box_::Area(e.clone()), synced: value.to_string(), seen: value.to_string(), _sub: sub });
             e
         }
     };
@@ -416,9 +417,12 @@ fn tidy_up(key: &str, window: &mut Window, cx: &mut App) {
 /// The model's value changed from elsewhere (a reload, undo, another step selected): show it.
 fn sync(p: &mut P, key: &str, value: &str, window: &mut Window, cx: &mut App) {
     let Some(x) = p.fields.get_mut(key) else { return };
+    let news = x.seen != value;
+    if news { x.seen = value.to_string(); }
     if x.synced == value { return; }
-    // (What the model made of these very words, which are still being typed.)
-    if p.tidy.get(key).is_some_and(|f| x.b.focused(window, cx) && f(&x.b.text(cx)) == value) { return; }
+    // (What the model made of these very words, which are still being typed;
+    // or it has not heard of the last of them yet, and is as it was.)
+    if p.tidy.get(key).is_some_and(|f| x.b.focused(window, cx) && (!news || f(&x.b.text(cx)) == value)) { return; }
     x.synced = value.to_string();
     x.b.set(value.to_string(), window, cx);
 }

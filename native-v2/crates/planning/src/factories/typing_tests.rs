@@ -34,6 +34,13 @@ impl Box_<'_> {
     }
     /// One key at a time, each drawn.
     fn keys(&mut self, t: &str) { for c in t.chars() { if c == '\n' { self.cx.simulate_keystrokes("enter"); } else { self.cx.simulate_input(&c.to_string()); } self.cx.run_until_parked(); } }
+    /// A key down and up in one go, as the driver sends them: the window is drawn between
+    /// the box's new text and the editor hearing of it.
+    fn struck(&mut self, c: &str) {
+        let keystroke = gpui::Keystroke { key: c.into(), key_char: Some(c.into()), ..Default::default() };
+        self.cx.update(|window, cx| { window.dispatch_keystroke(keystroke.clone(), cx); window.dispatch_event(gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }), cx); });
+        self.cx.run_until_parked();
+    }
     fn shows(&mut self) -> String { let k = self.key.clone(); self.cx.update(|_, cx| parts::shown(&k, cx)) }
     fn leave(&mut self) { self.cx.update(|window, cx| window.blur(cx)); self.cx.run_until_parked(); }
     fn settings(&mut self) -> Value { self.cx.update(|_, cx| edit::test::factory(cx))["settings"].clone() }
@@ -50,6 +57,11 @@ fn a_number_is_typed_through_and_clamped_on_leaving(cx: &mut TestAppContext) {
     assert_eq!((b.shows(), b.settings()["limits"]["pauseAt5h"].clone()), ("800".into(), json!(100)));
     b.leave();
     assert_eq!(b.shows(), "100");
+    // Drawn before the editor has heard of the key: the old number stays out.
+    let mut b = Box_::pick(b.cx, "ed|l5h");
+    b.struck("8");
+    b.struck("0");
+    assert_eq!((b.shows(), b.settings()["limits"]["pauseAt5h"].clone()), ("80".into(), json!(80)));
     // Emptied: what it is without one.
     let mut b = Box_::pick(b.cx, "ed|max-minutes");
     b.keys("90");
