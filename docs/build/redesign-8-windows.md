@@ -1,0 +1,274 @@
+# Build spec: panels in their own window (PC client)
+
+Card `875a1d36bfcf117b`, the owner, 24 Dec: "make it able to drag workbench windows out as separate windows, re attach to workbench when closed." The PC client only: a phone has no windows, a browser has tabs. Base `23a6492d`. The rules of `redesign-8.md` hold and are not repeated. Everything is in `native-v2/`; `vendor/`, `test/` and `crates/` below are in it.
+
+**Read in the source, nothing built or run.** What only running can prove is marked *prove first*. The look is `docs/design-system.md` › Panels in their own window.
+
+Words: **main window**, the client's own; **panel window**, a window with one panel in it; **out**, a panel that is in a panel window; **header**, the panel's.
+
+In one paragraph: a panel's view can be drawn by another window and keeps everything in it, with one small patch to GPUI. The panel's place stays in the saved layout, so putting it back is showing it again, and an older client just shows the panel in its workbench. Three things need care: the layers (menus, dialogs, toasts) are one set for the whole app today; Git, Files, Kanban and others hold one project at a time; and on GNOME with Wayland no app may know or choose where its windows are.
+
+## 0. Questions
+
+### 0.1 For the owner
+
+| # | Question | Recommendation |
+| --- | --- | --- |
+| **O6** | On your desktop (GNOME on Wayland) an app cannot say where a window goes. A panel pulled out opens where GNOME puts it, not under the pointer, and after a restart its size comes back but not its place or screen. On Windows and X11 both come back. Running the client through X11 instead would give the place, but its text is blurred when the screen is scaled to 125% or the like | **Stay on Wayland and accept it.** Nothing else in the client gets worse for this |
+| **O7** | Choose another project in the main window while a Git, Files, Kanban or Notes window of the first is open. Chats and terminals stay live. The others hold one project at a time today | **Bring chats and terminals first, live at all times. The other panels follow in the same feature as each learns to hold two projects** (section 6). Until then such a window stays, keeps its place, and says "Open crundi in the main window to see this", with a button that does it |
+
+### 0.2 For the Director
+
+| # | Question | Recommendation, used below until you say otherwise |
+| --- | --- | --- |
+| **W1** | Your default 2 lets a window be dragged back over the workbench. Moving a window by its bar tells a Wayland client nothing: no place, no end | In a panel window the header's **empty part moves the window** (it is the title bar) and the **icon takes the panel back**: press it, drag over the workbench, let go. The same on every system, and a window moved across the main one never lands in it by mistake |
+| **W2** | GPUI ties focus, activation and visibility listeners to the window they were made in, so after a move a text box would have no caret and send no Blur | A patch (i) in `vendor/gpui`, about 80 lines (3.1). It also repairs what is probably a fault today: after × to the tray and Open on Wayland, kept chats' boxes listen to a window that is gone (*prove first*) |
+| **W3** | A window that sticks to the pointer while it is torn off (as a browser's tab) needs `xdg-toplevel-drag-v1`. Mutter has it since 48, GPUI does not, and GNOME Shell 49 crashed with Chrome's use of it, which ends the whole session ([2397256](https://bugzilla.redhat.com/show_bug.cgi?id=2397256), [2399795](https://bugzilla.redhat.com/show_bug.cgi?id=2399795)) | Not now. A dashed outline inside the window, and the window opens on letting go |
+| **W4** | When the PC is locked in full, or kid mode starts, are panel windows covered or closed | **Closed, and opened again after.** A minimised or hidden window draws no new picture, so its last one, with the chat in it, would stay in the desktop's overview. Cost on GNOME: after an unlock they stand where GNOME puts them |
+
+## 1. For N2, from the start
+
+For the Native client developer, before the rest. Nothing here opens a window or changes what is seen; it keeps N2 from being written twice. All in `crates/workbench/**` and `core/src/mosaic.rs`.
+
+1. **A panel does not know the Workbench.** `PaneHead` holds a `WeakEntity<Workbench>` and asks `frame_of(key)`. Give it a host instead:
+   ```rust
+   pub enum Host { Workbench(WeakEntity<Workbench>), Window }       // Window: filled by step W-B
+   pub enum HeadAct { Focus, Press(Point<Pixels>), Close, Pin, Full, SplitRight, SplitDown, MoveLeft, MoveRight, Maximize, TextSize(i8), OwnWindow }
+   ```
+   The header calls one `host_act(HeadAct, window, cx)`. No other line of it names `Workbench`.
+2. **Header and body are one view**, `PanelFrame { key, head, body }`, held by the host and drawn with `.child(frame.clone())`. Making it (`pane()`: `kind_of`, `make`, `PaneHead::new`) is a free function that takes the key and gives a `PanelFrame`; the Workbench only keeps it.
+3. **`Frame` comes in from outside** (width, full, pinned, armed, focused), set by the host on the header when it changes. The header's folds use the width of its own bounds, never the main window's `viewport_size`.
+4. **Panels are found by `(project, key)`**: `PanelId { project, key }` in the map of frames, even while `project` is always the open one. P2d needs the same (`redesign-8-2.md` 7.2).
+5. **The layout can leave panels out.** `Mosaic::layout_without(w, h, out: &HashSet<String>)`: a leaf in `out` takes no space and gets no gutter; a split with nothing left takes none; the gutter knows the two children it stands between (`a`, `b`), not `index` and `index + 1`; shares are not changed. `layout` calls it with an empty set. Tests in core: first, middle, last, a whole split, a pinned neighbour, dragging the gutter across the gap, all out. `leaves()`, Move left and right, Even out, "Share the width out again" and `focus_key` go by what is laid out; `keys()` stays all, `keys_here()` is what is laid out.
+6. **One question, one function**: `workbench::place_of(cx, project, key) -> Place { None, Workbench, Window(AnyWindowHandle) }`, today never `Window`. "Is it open", "put it in front" and "is it seen" go through it.
+7. **A drag has three ends**, not two: on a leaf, inside the window beside every leaf (nothing), outside the window (`Dropped::Outside(size)`, today nothing). The drag's code does not cut the pointer to the window. And the drop on a leaf is a function that takes a point, `drop_at(id, point)`, so a panel can come from elsewhere.
+8. **"…"** keeps a place for "Open in its own window": after Move right, before Rename. Not shown until W-B.
+9. **No `cx.active_window()` or `cx.windows().first()`** in new code. Use the `window` of the event, or `place_of`.
+10. **Nothing of a panel in `Shell` or in a `thread_local`** by "the" panel: hover, rename, armed close belong to the header or the frame.
+11. "Sure?", rename, the "Aa" menu and the state's clock must work with `Host::Window`: they need no neighbour and no grid.
+
+## 2. What the code does today
+
+- **One window is taken for granted**: `main.rs` `open_main`; `desktop/lib.rs` `WINDOW` with `ctx::on_app`; about 20 places with `active_window().or(windows().first())`, five with `windows().first()` alone (`chat/composer/mod.rs` 373, 378, `planning/schedule/mod.rs` 77, `operations/{vault,homepool}.rs`); the test driver takes the first window. With two, "first" may be either.
+- **The layers are the app's, not a window's**: `modal`, `ask` and menus, `toast`, `tip`, `find`, `ref_drag` in `crates/widgets` are one global each, drawn by `Shell`. A second window that draws them shows each menu twice; one that does not shows none.
+- **Drag**: `head_press`, `drag_move`, `drag_end` (`workbench/lib.rs` 452 to 575). Let go outside: `leaf_at` finds nothing, nothing happens.
+- **Layouts** are in `session.json` by project. An older client reads the file whole and writes it back **without fields it does not know**, so a new field there would be lost.
+- **By id, so good for two projects at once**: chats, terminals (after P2d keeps them). **One for the open project**: Git, Files, Media, Kanban, Mindmap, Notes, Schedule, the factory panel, widgets' state.
+- **× on Wayland closes the main window** and Open makes another (F127); on X11 it is unmapped, on Windows hidden, on macOS the whole app is hidden (`cx.hide()`), which would take panel windows with it.
+- **We run natively on Wayland** when there is one (`guess_compositor`); only the browser host's Chromium is on X11, drawing off screen. So a web page goes into any window. The owner's PC, looked at on 24 Dec: GNOME Shell 50.1, Wayland, Mutter 50.1.
+
+### 2.1 What each system allows
+
+| | GNOME, Wayland | X11 | Windows | macOS (built, not tried) |
+| --- | --- | --- | --- | --- |
+| Let go outside the window is seen | yes: the pointer stays ours while the button is down (*prove first*) | yes | yes | yes |
+| The new window under the pointer | **no**, GNOME chooses | yes | yes | yes |
+| Size back after a restart | yes | yes | yes | yes |
+| Place and screen back | **no** | yes | yes | yes |
+| Dock by moving the window | **no** | possible, not used (W1) | possible, not used | possible, not used |
+| Dock with the icon | yes (3.4) | yes | yes | yes |
+| Raise a window | by a token from the person's press; else GNOME says "is ready" | yes | yes | yes |
+| Know it is covered | yes (`suspended`) | **no**, only minimised | yes | yes |
+
+## 3. Design
+
+### 3.1 GPUI patch (i): listeners follow the view
+
+A view drawn in another window works already for what upstream looks up by entity: `subscribe_in`, `observe_in`, `defer_in`, `with_window` (`current_window_by_entity`, the last window that drew it). `notify` wakes only windows that show the view, so no window makes another draw. The first frame in the new window builds the panel whole once; scroll positions, lists, selections and terminals are entities and handles and come along.
+
+These do not follow, and patch (i) makes them: `Context::on_focus`, `on_blur`, `on_focus_in`, `on_focus_out`, `observe_window_activation`, `observe_window_bounds`, `observe_window_visibility`. The subscription keeps the view's entity id. A window that has an event calls those whose view it shows now; a view not drawn anywhere yet counts as the window it was made in. No caller changes. In `vendor/gpui/src/{window.rs, app/context.rs}`, beside patch (h) and not in its places; written down in `PATCH.md`.
+
+Not covered, changed by hand: `window.subscribe` (`planning/kanban/mod.rs` 299, `planning/factories/parts.rs` 212, 246, 276) becomes `subscribe_in`; stored `AnyWindowHandle`s (`workspace/files/mod.rs` 160, `planning/factories/cp_head.rs` 432, `operations/info.rs` 456) ask for the window of their view when used; `pclock`, `cru_ui`, `WINDOW` are the main window's and stay.
+
+**Order of a move**: the old host lets go and is drawn or closed first, then the new window opens with the view. The last to draw wins, so both must never have it. While it is in neither, its frame is held by the map of 1.4: nothing is rebuilt.
+
+**What is not carried over**: the texture of a web page (`redesign-8-gpu.md` section 2: the new window makes its own and asks for a whole frame; the page itself is not loaded again), a hover, an open menu (closed by the move), a drag of text in progress. If a kind cannot be moved after all, that is a finding, not a reason to make it again in silence.
+
+### 3.2 A window has its own layers (`crates/widgets`)
+
+`modal`, `ask`, menus, `toast`, `tip`, `find`, `ref_drag`, each keyed by `WindowId`. `modal(window, …)` and `toast(window, …)` have the window already; menus take the window of the press. A new `w::layers(window, cx)` draws the set in today's order (dialogs, menus, toasts, tooltip) and is what `Shell` and a panel window both call. A window that closes drops its set, and a dialog in it is answered as Cancel. A toast with no window (an answer from the server) goes to the window that has the panel it is about, else to the main one. Notices of the server (update, lost connection) are the main window's only.
+
+### 3.3 The panel window (`crates/workbench/src/window.rs`)
+
+`PanelWindow { id: PanelId, frame: Entity<PanelFrame> }` is the root view: the header, the body, `w::layers`, the frame's edges to resize by, key context `CrundiWindow` and `focus_root`, as `Shell::new` does. **One row**: the header is the title bar.
+
+- Options: client-drawn, the same `app_id` and icon, so the desktop groups them with Crundi; at least 360 by 240; its title for the system is `<panel>, <project>` and follows a rename.
+- The header is `w::panel_head` in the mode `Host::Window`: icon, title, the project's name in `--t3` where the kind stands (the kind goes in the tooltip), state, the kind's tools, "…", minimise, maximise, ×. No pin, no Full screen: they are about the workbench. Text buttons fold as in the workbench, by width.
+- "…": what folded, **Back to the workbench**, Rename, the kind's rows, and last **Close panel**. No splits, no moves. Close panel asks "Sure?" in the row where the header's × asks it today, and is the only thing here that ends or closes the panel itself.
+- × , the system's close, Alt F4 and "Back to the workbench" all put it back.
+- Double click on the empty part maximises. Windows: the caption area through `winctl::start_move`, as in the top bar.
+- Size at the start: the panel's in the workbench. In X11, Windows and macOS its corner lies where the dashed outline was, moved onto the screen the pointer is on if it hangs over.
+
+**Every panel kind**, by the registry: nothing is listed by name here, so a new kind has it for free. Left out: an empty leaf and a pending launcher (`pend:`), which have nothing to show. A file, a diff or a picture opened from a panel in a panel window opens over **that** window (`workspace/wins.rs` gets the window as `w::layers` does); it is not a panel and cannot be pulled out itself.
+
+### 3.4 Out and back (`crates/workbench`)
+
+**Out by dragging.** As N2's drag; outside the main window's bounds the ghost stays at the edge and reads "Let go to open in its own window". Let go there: 1.7's `Outside`. Esc ends a drag. Out over a panel window counts as out.
+
+**Out by the row** "Open in its own window": always there, also for a maximised window.
+
+**The place is kept by leaving the leaf where it is.** The saved layout still has the key; this client lays out without it. So the gap closes, and coming back gives the same place, share and pin. An older client sees an ordinary layout with the panel in it. If the leaf is gone (a preset, a layout chosen again): `place()`, as for a new panel.
+
+**Back by the icon** (W1). Press the icon in the panel window and drag. On letting go outside it, whichever of our windows next gets the pointer has it at that point: the main one docks the panel there by `drop_at`, with the rules of a move within the workbench (a pinned leaf says so and the panel goes back to its own place). None of ours within 250 ms: nothing happens. This needs no position of any window: a Wayland compositor sends "enter" with the place to the window under the pointer as soon as the button is up, and GPUI already makes a mouse move of it (`gpui-pre-linux`, `wayland/client.rs` 2407; *prove first*, on GNOME). X11, Windows and macOS go by the windows' positions and `window_stack()`: GPUI drops X11's enter after a grab (`x11/client.rs` 1396). While dragging the panel window shows "Let go over the workbench". The leaf that will be hit cannot be lit on Wayland before the button is up; X11 and Windows can light it. For Wayland that would need a private drag type in `gpui-pre-linux`, not vendored today: not in this card.
+
+**Where it is asked for elsewhere**: the "+" menu, the jump list, a notification and Cru's `show_in_crundi` go by `place_of`; a panel that is out is raised, never opened twice. The "+" menu marks it "In its own window".
+
+### 3.5 What is remembered (`core/src/panel_windows.rs`)
+
+A file of its own, `windows.json` in the config folder, by server and person: project, key, size, maximised, and where the system tells it, position and the screen's name. Not in `session.json` (section 2). Written 500 ms after the last change and at quitting; a file that cannot be read is empty. An older client never looks at it.
+
+At start, after sign-in and once the projects are known: a window for each panel that still exists, at most 12, not in front of the main one. A pure function places it: on its screen if there, else on the main window's; not larger than the screen; the header always in reach. A chat that has ended while the client was closed is dropped from the list as from a layout.
+
+### 3.6 The project (default 5)
+
+- A project with a panel window counts as open for `keep::plan` (`redesign-8-2.md` 3.3): never let go, its chats and terminals subscribed.
+- Title and header say the project. Choosing one in the main window changes no panel window.
+- A panel asks **its** project, not `shell::project(cx)`. Rule for all code of a panel's: the project is given to it by `PanelId`. That is the work of section 6 for each kind.
+- Until a kind can (O7): the window keeps its header; its body is one `empty` line, "Open <project> in the main window to see this", and the button "Open <project>". Nothing of the wrong project is ever drawn: `PanelWindow` compares the project before drawing the body. When its project is the open one it is live again.
+- **Project removed, or access taken away**: the window closes, its entry is dropped, the main window's toast says "<panel> closed: <project> is no longer there." or "…you no longer have access to <project>." Words not sent are treated as when the panel itself is closed.
+
+### 3.7 Tray, quit, restart (default 6)
+
+- Main window's ×: hidden as today; panel windows stay. macOS: the window alone is hidden (`orderOut`), not the app, when there are panel windows.
+- **The pump must run without a main window.** `desktop/lib.rs` runs in the main window or `windowless`. With panel windows open and the main one closed (Wayland), chats' notifications, web pages, lock and tray go on through `windowless`; *prove first* which effects open the main window for no reason. Pages drawn in panel windows go on.
+- Without a tray, × on the main window quits today. With panel windows open it still quits, with the one question if something is unsaved; the panels are there again after a start.
+- Quit, once for all: B12's question of 4b, "Quit without saving?", with one line for each thing unsaved, whichever window it is in; shown over the main window, or over the window in front when the main one is hidden. Panel windows do not ask one by one.
+
+### 3.8 What must never be shown (default 7)
+
+**One gate**, `shell/src/gate.rs`: `gate(cx) -> Gate { Open, ReadOnly, Shut }`. `PanelWindow::render` asks it first, and is the only place that draws a panel in a panel window. Shut draws an empty `--bg0` with nothing else, so that a mistake in the order below still shows nothing. The gate is set **before** the state is told to anyone else.
+
+| # | When | Panel windows | Test |
+| --- | --- | --- | --- |
+| S1 | PC locked in full; by the tray, a key, the idle time, another client | closed at once, before the main window goes full screen; opened again after the right PIN, not in front | lock with two out: the driver lists no panel window, and none can be raised or typed in |
+| S2 | PC locked, screen visible | stay in sight, as the main one does; no press, wheel or key reaches them, their tooltips and menus are closed, the main window takes the focus back | type and click in one while locked: nothing changes, no request goes out |
+| S3 | Kid mode, from its first frame to the PIN | as S1. The watchdog looks for panel windows too | start it with one out and one minimised |
+| S4 | Locked or in kid mode at the start of the client | none is opened until it is over | start with `windows.json` and a locked server |
+| S5 | Sign-in over, signed out, another server, another person | closed, their views and data dropped with everything else; remembered for that person on that server and for nobody else | sign out and in as another person: none; as the same: back |
+| S6 | "Too old", either way; the server screen | closed; back when the main window shows the workbench again | a stub server with a high minimum |
+| S7 | Server lost | stay, with the last content, as the main window's; a grey dot and "Reconnecting" in the header; the main window's line says the rest | cut the stub: words typed stay |
+| S8 | Access to a project taken away, or the project removed | 3.6 at the server's event, before anything of it is asked again | collaborator loses a project |
+| S9 | A menu's or notification's press, Cru, the driver, the "+" menu while Shut | open and raise nothing | each once, while locked |
+| S10 | Where Cru leaves Crundi's own windows out of what it sees (`docs/cru-pc.md`) | every window of the process, never one by title or by the first handle | when that code is written, a case with a panel window |
+
+The titles for the taskbar go with the windows. A notification's own text follows today's rules.
+
+### 3.9 Keys (default 8)
+
+Table in `workbench/window.rs`, one place:
+
+| Key | In a panel window |
+| --- | --- |
+| Typing, Esc, copy, paste, undo, find, a panel's own keys | the panel, as in the workbench |
+| Ctrl K (jump) | raises the main window with the list open |
+| The "+" menu, a project, a tab | nothing: they have no keys today. A key added later goes in this table |
+| Alt F4, Cmd W | back to the workbench |
+| Ctrl Shift L, Super Shift L (lock) | locks, from any window |
+| Cru's push to talk | works; Cru answers in the main window, which is not raised |
+| Notes' and voice's app-wide keys (`intercept_keystrokes`: `notes/mod.rs` 368, `voice.rs` 143, `ask.rs` 110, `wins.rs` 216) | only for the window that has their view: each compares `window` first |
+
+### 3.10 Who asks which window
+
+- `shell::main_window(cx)` and `workbench::window_of(cx, project, key)` replace every `active_window().or(first())` of section 2. An answer that comes later goes to the window of the panel that asked.
+- **Notification**: its press raises the window with the chat. Raising on Wayland wants the token of that press; `notify.rs` hands it on if the desktop gave one, else GNOME says "is ready" (today's behaviour for the main window too).
+- **Seen**: a chat counts as read and gives no notification if its window has the focus. `presence.rs` (D8) and `host::window_active` count any of our windows, with its project.
+- **Cru**: `ui_where` says "chat X in its own window" for a panel window in front; `show_in_crundi` raises that window and rings there (`cru_spot`, `w::find` by window). Cru's own screen stays in the main one.
+- **Driver**: `state` gets `windows: [{ id, main, project, panel, title, bounds, active, visible, draws }]`; every command takes `"window": "<project>/<key>"`, without it the main one, never the first. `draws` counts frames, for the tests of 5.
+
+### 3.11 Drawing (default 9)
+
+Each window has its own frames, and `notify` reaches only those that show the view. What is needed: a poll or a clock goes by "is my view in a visible window" (4b's `shell::watch` and `w::elapsed` ask `place_of`, not the tab; and `watch` asks whether the window is **visible**, not active: of two windows in sight only one is active); a panel that is out does not count as hidden because another tab or project is chosen; a minimised or suspended panel window stops its web page's frames as a hidden panel does. On X11 with a compositor "covered" cannot be known: there a covered window counts as seen, and draws only when its content changes.
+
+## 4. Files, owners and steps
+
+Three steps. **W-B waits for N2, P2b, P2d and delivery 1**; W-A only for cloud job F and GPU step 2 (below), and for a free PC build.
+
+| Step | What | Owner | Files |
+| --- | --- | --- | --- |
+| **N2** | section 1 | N | `crates/workbench/**`, `core/src/mosaic.rs` |
+| **W-A** Ground | 0: the probe of 4.1. Patch (i); layers by window; `main_window`, `gate.rs`, the driver's `window` and `windows`. Nothing to see | N | `vendor/gpui/src/{window,app/context}.rs`, `PATCH.md`; `widgets/src/{modal,ask,menu,toast,tip,find,ref_drag,layer,lib}.rs`; `shell/src/{gate.rs (new),lib.rs,views.rs}`; `app/src/{main,driver}.rs` |
+| **W-B** The windows | 3.3 to 3.11 for chats and terminals, and for every other kind while its project is the open one; O7's line for the rest | N | `workbench/src/window.rs` (new), `lib.rs`, `head.rs`, `add_menu.rs`; `core/src/panel_windows.rs` (new); `desktop/src/{lib,ctx,pclock,kidlock,cru_kid,notify,cru,cru_spot}.rs`; `test/windows.mjs` (new) |
+| **W-C** Every project | section 6, kind by kind, and the leftovers of section 2's list | the kind's owner in 4a and 4b | the kind's own files |
+
+**Meeting others.** GPU steps 2 to 4 (Android developer 2) hold `webview`, `browser-*`, `desktop/{hosts,cru_frame,page_wake}.rs`, `vendor/gpui-pre-*` and block (h) of `vendor/gpui/src/{platform,window}.rs`: patch (i) is in other functions, and W-A waits until his step 2 is joined. Cloud jobs: F has new files in `widgets` and lines in its `lib.rs`; G and J `planning/factories`; H `workspace/git`; I the new crate `native-widgets`: W-A and W-B touch none of them but `widgets/src/lib.rs` (W-A after F is joined). `window.subscribe` in `factories/parts.rs` is handed to W-C, after J. 4b's P1k has `desktop/src/{hosts,lib,ctx}.rs` and P2's parts `inbox*`, Cru and the lock: **W-B comes before 4b's turn for those, or after it, never beside it**; the Director puts it in the order. Best place: after delivery 2, before 4a, so 4a and 4b write their stores by `PanelId` at once and W-C is little work.
+
+### 4.1 Prove first (half a day, before W-A, a throwaway example, on the PC)
+
+1. On GNOME: press in window A, let go outside it: does A get the release with a point outside its bounds?
+2. The same let go over window B of ours: does B get a mouse move within 250 ms, at the right point?
+3. An `InputState` made in A and drawn in B: which of caret, Focus, Blur, the input method work without the patch, and all of them with it.
+4. After × to the tray and Open, on Wayland: does a chat's box blink and send Blur? If not, patch (i) also closes that fault: say so in the changelog.
+5. Is a chat with a playing web page still playing after a move.
+
+If 1 fails: out only by the row on Wayland. If 2 fails: back by dragging only on X11 and Windows. Neither stops the card; both are told to the owner.
+
+## 5. Tests
+
+| Where | What |
+| --- | --- |
+| `core` unit | `layout_without` (1.5); `windows.json` read, written, broken, from another person; placing on screens: gone, smaller, two; the keys' table |
+| Patch (i), `vendor/gpui` with its test platform | a view moved from window 1 to 2: focus, blur, activation, visibility come once and from 2 only; a view never drawn; window 1 closed |
+| `widgets` | a menu, a dialog, a toast in 2 leave 1's set empty; closing 2 answers its dialog |
+| `test/windows.mjs`, Xvfb **with a window manager** | out by drag and by the row; words, caret, selection, scroll, a terminal's screen kept; back by ×, by the row, by the icon onto a chosen leaf, onto a pinned one; back when the leaf is gone; close and "Sure?"; rename and title; two panels out; every registered kind opens and comes back (a loop over the registry); restart with size and place, and with a smaller screen; main hidden; quit's one question; S1 to S9; 3.9's keys; `draws` stands still for 3 s with a window idle, and when only the other window changes |
+| An older client | a `session.json` written with panels out, read by the test of today's `store` and `mosaic` |
+
+**The window manager.** Neither the PC nor CI has one on Xvfb; without one a window has no focus, no minimise and no order. CI: `openbox` in the `apt-get install` line of `native-v2.yml`. The PC, without sudo: `apt-get download openbox` and its two libraries, unpacked with `dpkg -x` into the run's build folder. `give_keys` in the driver is then not used.
+
+**Wayland by machine**, tried once: `gnome-shell --headless --virtual-monitor 1600x1000` with its own `dbus-run-session`, `XDG_RUNTIME_DIR` and config, as the GPU spec's 7.3 does, the client on Wayland in it, the pointer through Mutter's `RemoteDesktop` interface. If it runs, 4.1 and out and back are tested there and the owner is not needed for them. If not in an hour, leave it.
+
+**Only the owner, on GNOME**: where GNOME puts a window; dragging with his own hand between two screens; a notification's press; a scaled screen; the overview while locked. A list of six lines at the end of W-B.
+
+**The Windows VM**: out, back by × and by the icon, moving, snapping to an edge, lock, restart with place. No speed. **macOS**: builds.
+
+## 6. Kinds that hold one project today (W-C)
+
+A kind is done when its view takes `PanelId.project`, its store is by project, and `test/windows.mjs` shows two projects of it at once.
+
+| Kind | What there is, or is planned | With |
+| --- | --- | --- |
+| Chat, Terminal | by id; P2d keeps them | W-B |
+| Git, Files | `GitStore` and `FilesStore` by project (4a 3.2; Git's is cloud job H); the panel's view must take the store it is given | 4a |
+| Factory panel, Director's chat | run view by project in P2d 7.5; `FactoriesHandle` is one | 4a |
+| Media | `media::Store` by project | 4b, P1h |
+| Notes, Mindmap, Schedule | kept by project in 4b 7 to 9 | 4b, N10 to N12 |
+| Kanban | one board; `load`, `on_batch` and the open card by project | 4b, whoever has it |
+| Widgets | by id; `on_project` clears | with delivery 3's widgets, else W-B |
+
+One line for each of those owners, from now on: **a store is found by project, a view is given its project, nothing under a panel calls `shell::project(cx)`.**
+
+## 7. Done when
+
+| The card | Shown by |
+| --- | --- |
+| A panel's header dragged out opens it in its own window, live, with what was typed, chosen and scrolled | `windows.mjs`; the owner on GNOME |
+| The row in "…" does the same | `windows.mjs` |
+| Closing puts it back where it was; no chat or terminal stops | `windows.mjs`: the chat's process is the same before and after |
+| Dragged back onto the workbench it goes where it is dropped | by the icon (W1); `windows.mjs`, GNOME by 4.1 or the owner |
+| Every kind works | the loop over the registry; section 6 for two projects |
+| Back after a restart, also without a screen | unit tests, `windows.mjs`; on GNOME the size only (O6) |
+| Hidden, covered or idle, a window draws nothing | `draws`; covered on X11 as 3.11 says |
+| Linux and Windows; builds on macOS | CI, the VM |
+| Never more than the main window shows | S1 to S10 |
+
+What's new gets one step with a picture (`app/vendor/whatsnew/<version>/`), for the PC client only.
+
+## 8. Of the Director's defaults: what cannot be, or is different
+
+1. **Place on Wayland** (1, 6): neither under the pointer nor back after a restart. O6.
+2. **Docking by dragging the window** (2): not possible on Wayland; by the icon instead, everywhere. W1.
+3. **Lit target while dragging back** (2): not on Wayland; on X11 and Windows yes.
+4. **Live in every project** (5): at once for chats and terminals; the others with section 6. O7.
+5. **Covered** (9): cannot be known on X11 with a compositor. Drawing nothing while idle holds there too.
+6. **Moved, not made again** (3): possible, with patch (i). Only the page's texture is made again.
+7. **Lock and place** (7): closed rather than covered, so on GNOME the windows are placed anew after an unlock. W4.
+
+## 9. Risks
+
+| Risk | What to do |
+| --- | --- |
+| A view drawn by two windows for one frame: focus goes to the wrong one | 3.1's order; a debug assertion in `PanelWindow` and the Workbench that a frame has one host |
+| Closing the last window while the main one is hidden | `QuitMode::Explicit` is set already; a test |
+| GNOME refuses focus to a new window ("is ready") | it opens from the person's own press, which gives a token; with the row *prove first* |
+| A resize of a panel window makes a terminal send a new size | as a gutter does today: sent once at the end; the server has one size per terminal, and a panel is in one place only |
+| Another owner's new code asks for "the first window" | a line in `tools/check.sh` that finds `windows().first()` and `active_window().or` outside `shell/src/lib.rs` |
+| Two people's `windows.json` on one PC account | keyed by server and person (S5) |
