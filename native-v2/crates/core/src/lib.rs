@@ -18,6 +18,7 @@ pub mod live;
 pub mod md;
 pub mod media;
 pub mod mosaic;
+pub mod netwatch;
 pub mod questions;
 pub mod resume;
 pub mod sched;

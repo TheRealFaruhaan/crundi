@@ -21,6 +21,7 @@
 //! SILENT_FOR + a read timeout + a connect, under the 45 s the CR allows.
 
 use crate::api::{Api, ApiError};
+use crate::netwatch::{self, NetWatch};
 use serde_json::{json, Value};
 use std::{
     net::TcpStream,
@@ -38,6 +39,9 @@ pub const PING_EVERY: Duration = Duration::from_secs(10);
 pub const SILENT_FOR: Duration = Duration::from_secs(25);
 /// How long a read waits before the thread looks at what it has to send.
 const READ_SLICE: Duration = Duration::from_millis(50);
+/// A change of network opens a new socket at most this often (the web's
+/// netChanged); one that comes sooner is kept and acted on when it is due.
+pub const NET_EVERY: Duration = Duration::from_secs(1);
 
 /// What the link has done, for the driver and the connection badge.
 #[derive(Default)]
@@ -48,6 +52,10 @@ pub struct Stats {
     pub silent_drops: AtomicU64,
     /// Event streams started.
     pub streams: AtomicU64,
+    /// New sockets opened because the network changed (netwatch).
+    pub net_changes: AtomicU64,
+    /// The device has no network to reach the server on (as last seen).
+    pub offline: AtomicBool,
 }
 
 pub struct Live {
@@ -55,6 +63,7 @@ pub struct Live {
     subs: Arc<Mutex<Vec<String>>>,
     stop: Arc<AtomicBool>,
     pub stats: Arc<Stats>,
+    net: Arc<NetWatch>,
 }
 
 impl Live {
@@ -79,6 +88,13 @@ impl Live {
     pub fn stop(&self) {
         self.stop.store(true, Ordering::Relaxed);
     }
+
+    /// The network changed (the system's notice does this; so may a test):
+    /// a new socket at once, at most once a second.
+    pub fn network_changed(&self) { self.net.changed(self.net.offline()); }
+
+    /// No network to reach the server on, as the system last said.
+    pub fn offline(&self) -> bool { self.net.offline() }
 }
 
 impl Drop for Live {
@@ -101,6 +117,9 @@ pub enum Event {
     /// The secret requests waiting on the owner: {requests}.
     SecretRequests(Value),
     SignedOut,
+    /// The device's network changed: whether it is offline now (the
+    /// reconnect line says so); a new socket is already on its way.
+    Network { offline: bool },
     /// Any other /api/events event (its name, its data) and any other /ws
     /// message (its type, the whole message): the areas'.
     Server(String, Value),
@@ -108,9 +127,11 @@ pub enum Event {
 }
 
 /// The heartbeat's timing (the defaults above; tests shorten it).
+/// `hold_after_open`: the link's thread waits this long after a connection's
+/// subscriptions are sent (0; a test widens the gap a change may land in).
 #[derive(Clone, Copy, Debug)]
-pub struct Timing { pub ping_every: Duration, pub silent_for: Duration }
-impl Default for Timing { fn default() -> Self { Timing { ping_every: PING_EVERY, silent_for: SILENT_FOR } } }
+pub struct Timing { pub ping_every: Duration, pub silent_for: Duration, pub hold_after_open: Duration }
+impl Default for Timing { fn default() -> Self { Timing { ping_every: PING_EVERY, silent_for: SILENT_FOR, hold_after_open: Duration::ZERO } } }
 
 /// Start both links; `to_ui` hears every event, on the links' own threads.
 pub fn start(api: Api, to_ui: impl Fn(Event) + Send + Sync + 'static) -> Live { start_with(api, Timing::default(), to_ui) }
@@ -123,12 +144,19 @@ pub fn start_with(api: Api, timing: Timing, to_ui: impl Fn(Event) + Send + Sync 
     let stop = Arc::new(AtomicBool::new(false));
     let stats = Arc::new(Stats::default());
     let to_ui: Arc<dyn Fn(Event) + Send + Sync> = Arc::new(to_ui);
+    // The system's notices of a network change (netwatch): told to the UI
+    // here, acted on by the socket's thread (it compares the generation).
+    let net = {
+        let (stats, to_ui) = (stats.clone(), to_ui.clone());
+        netwatch::watch(move |offline| { stats.offline.store(offline, Ordering::SeqCst); to_ui(Event::Network { offline }); })
+    };
+    stats.offline.store(net.offline(), Ordering::SeqCst);
     {
-        let (api, subs, stop, stats) = (api.clone(), subs.clone(), stop.clone(), stats.clone());
+        let (api, subs, stop, stats, net) = (api.clone(), subs.clone(), stop.clone(), stats.clone(), net.clone());
         let to_ui = to_ui.clone();
-        thread::Builder::new().name("live-ws".into()).spawn(move || socket_loop(api, timing, rx, resub, subs, stop, stats, to_ui)).ok();
+        thread::Builder::new().name("live-ws".into()).spawn(move || socket_loop(api, timing, rx, resub, subs, stop, stats, net, to_ui)).ok();
     }
-    Live { out, subs, stop, stats }
+    Live { out, subs, stop, stats, net }
 }
 
 fn set_timeout(ws: &mut WebSocket<MaybeTlsStream<TcpStream>>) {
@@ -184,15 +212,25 @@ fn connect(url: &str) -> Result<WebSocket<MaybeTlsStream<TcpStream>>, tungstenit
 }
 
 #[allow(clippy::too_many_arguments)]
-fn socket_loop(api: Api, timing: Timing, rx: mpsc::Receiver<String>, resub: mpsc::Sender<String>, subs: Arc<Mutex<Vec<String>>>, stop: Arc<AtomicBool>, stats: Arc<Stats>, to_ui: Arc<dyn Fn(Event) + Send + Sync>) {
+fn socket_loop(api: Api, timing: Timing, rx: mpsc::Receiver<String>, resub: mpsc::Sender<String>, subs: Arc<Mutex<Vec<String>>>, stop: Arc<AtomicBool>, stats: Arc<Stats>, net: Arc<NetWatch>, to_ui: Arc<dyn Fn(Event) + Send + Sync>) {
     let (host_tx, host_rx) = mpsc::channel::<Value>();
     let generation = Arc::new(AtomicU64::new(0));
     start_stream(&api, &stop, &generation, &stats, &to_ui, None);
     // Failed attempts since the last connection (the backoff's step).
     let mut failed: u32 = 0;
-    // Sleep in slices, so a stop is heard.
-    let wait = |d: Duration, stop: &AtomicBool| { let t = Instant::now(); while t.elapsed() < d && !stop.load(Ordering::Relaxed) { thread::sleep(Duration::from_millis(100)); } };
+    // When the network last made a new socket (at most once a second).
+    let mut net_at: Option<Instant> = None;
+    // The network changed since `n0` and a new socket is due now.
+    let net_due = |n0: u64, net_at: &Option<Instant>| net.generation() != n0 && net_at.is_none_or(|t| t.elapsed() >= NET_EVERY);
+    // Sleep in slices, so a stop is heard; a change of network ends the wait
+    // (back online: connect now, not at the backoff's next step).
+    let wait = |d: Duration, stop: &AtomicBool, n0: u64, net_at: &Option<Instant>| { let t = Instant::now(); while t.elapsed() < d && !stop.load(Ordering::Relaxed) && !net_due(n0, net_at) { thread::sleep(Duration::from_millis(100)); } };
     while !stop.load(Ordering::Relaxed) {
+        // Read before connecting (Android's LiveDropRaceTest): a change that
+        // lands while this connection opens, or before its loop below starts
+        // looking, differs from it at once, and that connection is dropped
+        // for another; one opened across a change is as suspect as the old.
+        let n0 = net.generation();
         let url = match api.ws_url() {
             Ok(u) => u,
             Err(ApiError::SignedOut) => { to_ui(Event::SignedOut); return; }
@@ -201,7 +239,7 @@ fn socket_loop(api: Api, timing: Timing, rx: mpsc::Receiver<String>, resub: mpsc
                 failed += 1;
                 log::warn!("live: cannot reach the server ({e:?}), attempt {failed}, next in {d:?}");
                 to_ui(Event::Connected(false));
-                wait(d, &stop);
+                wait(d, &stop, n0, &net_at);
                 continue;
             }
         };
@@ -219,7 +257,7 @@ fn socket_loop(api: Api, timing: Timing, rx: mpsc::Receiver<String>, resub: mpsc
                 failed += 1;
                 log::warn!("live: cannot connect: {e} (attempt {failed}, next in {d:?})");
                 to_ui(Event::Connected(false));
-                wait(d, &stop);
+                wait(d, &stop, n0, &net_at);
                 continue;
             }
         };
@@ -240,10 +278,19 @@ fn socket_loop(api: Api, timing: Timing, rx: mpsc::Receiver<String>, resub: mpsc
         for id in subs.lock().unwrap().clone() {
             let _ = ws.send(Message::text(json!({ "type": "subscribe-ui", "id": id }).to_string()));
         }
+        // The route to the server is part of what the network watch compares.
+        if let Some(a) = peer(&ws) { net.set_target(a); }
         to_ui(Event::Connected(true));
+        if !timing.hold_after_open.is_zero() { thread::sleep(timing.hold_after_open); }
         let (mut heard, mut pinged) = (Instant::now(), Instant::now());
         let mut silent = false;
+        let mut moved = false;
         while !stop.load(Ordering::Relaxed) {
+            if net_due(n0, &net_at) {
+                log::info!("live: the network changed, a new connection");
+                moved = true;
+                break;
+            }
             if pinged.elapsed() >= timing.ping_every { let _ = ws.send(Message::Ping(Default::default())); pinged = Instant::now(); }
             if heard.elapsed() >= timing.silent_for {
                 log::warn!("live: nothing heard for {:?}, connecting again", timing.silent_for);
@@ -273,6 +320,15 @@ fn socket_loop(api: Api, timing: Timing, rx: mpsc::Receiver<String>, resub: mpsc
                 Err(_) => break,
             }
         }
+        // A socket on the old network is as good as dead: shut it, and a new
+        // one now (no backoff, no "reconnecting": the next connect says).
+        if moved {
+            stats.net_changes.fetch_add(1, Ordering::Relaxed);
+            net_at = Some(Instant::now());
+            shut(&mut ws);
+            crate::host::set_binary_out(None);
+            continue;
+        }
         // A silent socket may never answer a close: shut the stream instead.
         if silent {
             stats.silent_drops.fetch_add(1, Ordering::Relaxed);
@@ -285,7 +341,25 @@ fn socket_loop(api: Api, timing: Timing, rx: mpsc::Receiver<String>, resub: mpsc
         if stop.load(Ordering::Relaxed) { break; }
         log::warn!("live: the connection dropped ({}), connecting again", if silent { "silent" } else { "closed" });
         to_ui(Event::Connected(false));
-        if !silent { wait(backoff(0), &stop); }
+        if !silent { wait(backoff(0), &stop, n0, &net_at); }
+    }
+}
+
+/// The server's address (the network watch follows the route to it).
+fn peer(ws: &WebSocket<MaybeTlsStream<TcpStream>>) -> Option<std::net::SocketAddr> {
+    match ws.get_ref() {
+        MaybeTlsStream::Plain(s) => s.peer_addr().ok(),
+        MaybeTlsStream::Rustls(s) => s.sock.peer_addr().ok(),
+        _ => None,
+    }
+}
+
+/// Shut a socket that may never answer a close.
+fn shut(ws: &mut WebSocket<MaybeTlsStream<TcpStream>>) {
+    match ws.get_mut() {
+        MaybeTlsStream::Plain(s) => { let _ = s.shutdown(std::net::Shutdown::Both); }
+        MaybeTlsStream::Rustls(s) => { let _ = s.sock.shutdown(std::net::Shutdown::Both); }
+        _ => {}
     }
 }
 
@@ -363,7 +437,7 @@ mod tests {
         let api = Api::new(&format!("http://127.0.0.1:{port}"), tokens, |_| {});
         let ups = Arc::new(AtomicUsize::new(0));
         let u = ups.clone();
-        let live = start_with(api, Timing { ping_every: Duration::from_millis(100), silent_for: Duration::from_millis(600) }, move |ev| if let Event::Connected(true) = ev { u.fetch_add(1, Ordering::SeqCst); });
+        let live = start_with(api, Timing { ping_every: Duration::from_millis(100), silent_for: Duration::from_millis(600), ..Timing::default() }, move |ev| if let Event::Connected(true) = ev { u.fetch_add(1, Ordering::SeqCst); });
         let t0 = Instant::now();
         while ws_conns.load(Ordering::SeqCst) < 2 && t0.elapsed() < Duration::from_secs(5) { thread::sleep(Duration::from_millis(20)); }
         let took = t0.elapsed();
@@ -447,6 +521,102 @@ mod tests {
         // On connect, and again once the reconnect's event stream brought the state.
         until("the chat re-subscribed after the restart", 10, &|| subs_heard.load(Ordering::SeqCst) >= 3);
         assert!(live.stats.streams.load(Ordering::Relaxed) >= 2, "a new event stream with the reconnect");
+        live.stop();
+    }
+
+    /// A server that keeps every /ws connection alive (it reads, so pings are
+    /// answered) and counts them; `subs` hears each subscribe-ui it reads.
+    fn live_server() -> (u16, Arc<AtomicUsize>, mpsc::Receiver<()>) {
+        use std::io::Write;
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let conns = Arc::new(AtomicUsize::new(0));
+        let (tx, rx) = mpsc::channel::<()>();
+        let c = conns.clone();
+        thread::spawn(move || {
+            let mut held = vec![];
+            for mut s in l.incoming().flatten() {
+                let mut head = [0u8; 16];
+                let n = s.peek(&mut head).unwrap_or(0);
+                if String::from_utf8_lossy(&head[..n]).starts_with("GET /ws") {
+                    c.fetch_add(1, Ordering::SeqCst);
+                    let tx = tx.clone();
+                    thread::spawn(move || {
+                        let Ok(mut ws) = tungstenite::accept(s) else { return };
+                        loop {
+                            match ws.read() {
+                                Ok(Message::Text(m)) if m.as_str().contains("subscribe-ui") => { let _ = tx.send(()); }
+                                Ok(_) => {}
+                                Err(_) => return,
+                            }
+                        }
+                    });
+                } else {
+                    let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\nevent: state\ndata: {}\n\n");
+                    held.push(s);
+                }
+            }
+        });
+        (port, conns, rx)
+    }
+
+    fn link(port: u16, hold: Duration) -> Live {
+        let tokens = Tokens { access: "a".into(), refresh: "r".into(), expires_at: Instant::now() + Duration::from_secs(3600) };
+        let api = Api::new(&format!("http://127.0.0.1:{port}"), tokens, |_| {});
+        let live = start_with(api, Timing { hold_after_open: hold, ..Timing::default() }, |_| {});
+        live.subscribe("c1");
+        live
+    }
+
+    fn until(what: &str, ms: u64, f: &dyn Fn() -> bool) {
+        let t = Instant::now();
+        while !f() && t.elapsed() < Duration::from_millis(ms) { thread::sleep(Duration::from_millis(10)); }
+        assert!(f(), "{what}");
+    }
+
+    /// Phase 8, the network change (Android's LiveDropRaceTest): a change
+    /// that lands just after a connection opened, while the link's thread is
+    /// held up before it watches (the gap), is not lost: a new socket at once.
+    #[test]
+    fn a_network_change_in_the_gap_opens_a_new_socket() {
+        let (port, conns, subs) = live_server();
+        let live = link(port, Duration::from_millis(400));
+        subs.recv_timeout(Duration::from_secs(5)).expect("the first connection's subscription");
+        // In the gap: the subscription is sent, the thread held up 400 ms.
+        live.network_changed();
+        until("a second connection within 3 s", 3000, &|| conns.load(Ordering::SeqCst) >= 2);
+        assert_eq!(live.stats.net_changes.load(Ordering::Relaxed), 1);
+        // One change, one new socket: no third.
+        thread::sleep(Duration::from_millis(1500));
+        assert_eq!(conns.load(Ordering::SeqCst), 2);
+        // The new socket subscribed the chat again.
+        subs.recv_timeout(Duration::from_secs(2)).expect("the chat subscribed on the new socket");
+        live.stop();
+    }
+
+    /// After the gap too; and changes close together make a new socket at
+    /// most once a second, the later one kept and acted on when due.
+    #[test]
+    fn network_changes_open_a_socket_at_most_once_a_second() {
+        let (port, conns, subs) = live_server();
+        let live = link(port, Duration::ZERO);
+        subs.recv_timeout(Duration::from_secs(5)).expect("the first connection's subscription");
+        thread::sleep(Duration::from_millis(300));
+        let t = Instant::now();
+        live.network_changed();
+        until("a new socket at once", 1000, &|| conns.load(Ordering::SeqCst) >= 2);
+        let first = t.elapsed();
+        assert!(first < Duration::from_millis(500), "the new socket took {first:?}");
+        // Wi-Fi off, then mobile data 200 ms later: the second waits for the second.
+        thread::sleep(Duration::from_millis(200));
+        live.network_changed();
+        thread::sleep(Duration::from_millis(400));
+        assert_eq!(conns.load(Ordering::SeqCst), 2, "a second new socket within the second");
+        until("…and then it comes (not lost)", 2000, &|| conns.load(Ordering::SeqCst) >= 3);
+        assert!(t.elapsed() >= NET_EVERY, "at most once a second: {:?}", t.elapsed());
+        thread::sleep(Duration::from_millis(1200));
+        assert_eq!(conns.load(Ordering::SeqCst), 3);
+        assert_eq!(live.stats.net_changes.load(Ordering::Relaxed), 2);
         live.stop();
     }
 

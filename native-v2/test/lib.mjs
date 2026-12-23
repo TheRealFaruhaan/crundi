@@ -121,23 +121,29 @@ export function driver(port, alive) {
 /**
  * A TCP proxy to the server. `freeze()` makes every connection open now go
  * silent both ways without closing (a network that died under it); new
- * connections pass as usual.
+ * connections pass as usual. `hold('GET /api/events')` drops what the server
+ * sends on the event stream only (its pushes lost), `hold()` ends it.
  */
 export function proxy(target) {
   const u = new URL(target);
   const pairs = new Set();
+  let held = '';
   const srv = net.createServer((c) => {
     const up = net.connect(Number(u.port || 80), u.hostname);
-    const p = { c, up, frozen: false };
+    const p = { c, up, frozen: false, first: '' };
     pairs.add(p);
-    c.on('data', (d) => { if (!p.frozen) up.write(d); });
-    up.on('data', (d) => { if (!p.frozen) c.write(d); });
+    c.on('data', (d) => { if (!p.first) p.first = String(d).split('\r\n')[0]; if (!p.frozen) up.write(d); });
+    // (A held connection drops what the server sends, as a dead stream would.)
+    up.on('data', (d) => { if (!p.frozen && !(held && p.first.startsWith(held))) c.write(d); });
     const end = () => { pairs.delete(p); c.destroy(); up.destroy(); };
     c.on('error', end); up.on('error', end); c.on('close', end); up.on('close', end);
   });
   return new Promise((resolve) => srv.listen(0, '127.0.0.1', () => resolve({
     url: `http://127.0.0.1:${srv.address().port}`,
     freeze: () => { for (const p of pairs) p.frozen = true; return pairs.size; },
+    /** Drop what the server sends on connections whose request line starts with `line`
+     *  ('GET /api/events': the event stream goes quiet, the socket and the API stay); '' lets it through again. */
+    hold: (line = '') => { held = line; return [...pairs].filter((p) => line && p.first.startsWith(line)).length; },
     close: () => { for (const p of pairs) { p.c.destroy(); p.up.destroy(); } srv.close(); },
   })));
 }

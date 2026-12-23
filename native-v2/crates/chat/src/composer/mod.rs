@@ -237,10 +237,7 @@ impl Composer {
                 Ok(v) if v.get("ok").and_then(|o| o.as_bool()) != Some(false) => {
                     let injected = v.get("injected").and_then(|x| x.as_bool()).unwrap_or(false);
                     let uuid = v.get("uuid").and_then(|x| x.as_str()).unwrap_or("").to_string();
-                    this.store.update(cx, |s, cx| s.edit_conv(|c| {
-                        if injected && !c.slots.iter().any(|x| x.text == text && x.uuid.is_empty()) { c.add_slot(&text); }
-                        c.sent(&text, injected, &uuid);
-                    }, cx));
+                    this.store.update(cx, |s, cx| s.edit_conv(|c| c.sent(&text, injected, &uuid), cx));
                 }
                 Ok(v) => { let e = v.get("error").and_then(|e| e.as_str()).filter(|e| !e.is_empty()).unwrap_or("Failed to send").to_string(); this.refused(text, e, cx) }
                 Err(e) => this.refused(text, e, cx),

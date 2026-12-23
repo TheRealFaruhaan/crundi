@@ -26,7 +26,7 @@ use std::{cell::{Cell, RefCell}, collections::HashMap, rc::Rc, sync::Arc, time::
 // ─── State ───
 
 /// The sections, by key, in the page's order.
-pub const SECTIONS: &[&str] = &["server", "cc", "whatsnew", "sysprompt", "skills", "usage", "voice", "channels", "notify", "signin", "phone", "session", "config", "terminal", "backup", "desktop"];
+pub const SECTIONS: &[&str] = &["server", "cc", "whatsnew", "sysprompt", "skills", "usage", "voice", "channels", "notify", "signin", "phone", "session", "config", "terminal", "backup", "pcworker", "desktop"];
 
 /// The text boxes the driver can type into (its names), and the screen's own.
 const FIELDS: &[&str] = &["projects-dir", "web-port", "tunnel-token", "tunnel-url", "data-dir", "sysprompt", "proj-sysprompt",
@@ -2136,5 +2136,19 @@ mod gpui_tests {
         });
         cx.run_until_parked();
         assert_eq!(n.get(), 1, "one section opened: one notify; a quiet change none");
+    }
+
+    /// dabc3906: every section the page shows opens (This PC as a worker was
+    /// on the page but not in SECTIONS, so its head's press did nothing).
+    #[gpui::test]
+    fn every_section_on_the_page_opens(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            for it in super::ITEMS {
+                if let super::Item::Fold(k, title) = it {
+                    assert!(set_open(cx, k, true), "{title} ({k}) does not open");
+                    assert!(is_open(cx, k), "{title} ({k})");
+                }
+            }
+        });
     }
 }

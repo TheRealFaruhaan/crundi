@@ -318,5 +318,14 @@ export async function run(T_, t) {
   await sleep(300); await T.snap('planning', 'factories-cleanup');
   await fx('cleanup-delete');
   await T.until('Delete selected without a pick says so', (p) => /Choose what to delete first/.test(JSON.stringify(p.toast || '')));
+  // A plain refusal of a save is shown whole (fe2e4a70), as the branches' one would be: here the factory is deleted elsewhere while open.
+  await fx('view', 'library');
+  const tw = F(await T.until('the library again', (p) => F(p).view === 'library' && F(p).library.factories.length === 2)).library.factories.find((f) => f.name === 'Two step');
+  await fx('edit', tw.id);
+  const twe = await T.until('Two step opens in the editor', (p) => F(p).sub === 'editor' && E(p)?.state === 'ok' && E(p).name === 'Two step');
+  await T.api.http('POST', '/api/factories', { action: 'delete', id: tw.id });
+  await T.act('factories-node-click', 'e', E(twe).nodes.find((n) => n.kind === 'employee').id);
+  await fe('ed', 'label', 'Gone elsewhere');
+  await T.until('the server\'s refusal is shown whole', (p) => E(p).saveLabel === 'Not saved' && E(p).toast === 'Factory not found', 10000);
   await fx('view', 'library');
 }

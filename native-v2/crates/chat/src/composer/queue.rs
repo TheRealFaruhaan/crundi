@@ -40,8 +40,11 @@ pub fn on_state(c: &mut Composer, st: &str, cx: &mut Context<Composer>) {
     if st == "exited" { c.give_back(&text, cx); } else { c.post(text, true, cx); }
 }
 
+/// Each message that can still be taken back, once by its server id.
 fn recallable(c: &Composer) -> Vec<(String, String)> {
-    c.meta.slots.iter().filter(|x| !x.uuid.is_empty() && x.state == "queued").map(|x| (x.uuid.clone(), x.text.clone())).collect()
+    let mut conv = cchat::Conversation::default();
+    conv.slots = c.meta.slots.clone();
+    conv.recallable()
 }
 
 fn handed(c: &Composer) -> Option<(Handed, String)> {

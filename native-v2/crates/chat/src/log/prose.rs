@@ -40,7 +40,9 @@ pub fn plain(v: &LogView, ix: usize, r: &Row, fs: f32) -> AnyElement {
     let inl = r.plain.clone().unwrap_or_default();
     let notice = r.shown.kind == "notice";
     let t = v.text(ix, 0, r, &inl, Look { color: if notice { T::text_muted() } else { T::red() }, mono: false, bold: false, link: None });
-    if notice { div().w_full().flex().justify_center().text_size(T::TEXT_12 * fs).italic().child(t).into_any_element() } else { error_box(fs).child(t).into_any_element() }
+    // (A notice wraps within the pane, each line centred, as the web's
+    // .cc-notice: never one line wider than the pane, d25b0d2b.)
+    if notice { div().w_full().min_w_0().text_center().text_size(T::TEXT_12 * fs).italic().child(t).into_any_element() } else { error_box(fs).child(t).into_any_element() }
 }
 
 /// A turn's end: a hairline, its time and cost centred; a failed turn: the box.
