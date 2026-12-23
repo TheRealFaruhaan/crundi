@@ -1,8 +1,8 @@
 # Phase 8: jobs for cloud sessions
 
-Three jobs the owner runs as Claude cloud sessions, beside the factory. Each is
+Five jobs the owner runs as Claude cloud sessions, beside the factory. Each is
 code that waits for nobody and that nobody else is writing. Your prompt names
-one job, A, B or C. Do that one only.
+one job, A to E. Do that one only.
 
 ## For every job
 
@@ -12,7 +12,8 @@ one job, A, B or C. Do that one only.
 - This repository is public: no secrets, no private addresses, in code or commits.
 - What it is: `native-v2/` is Crundi's PC client, Rust on GPUI. Read
   `native-v2/ARCHITECTURE.md` and `AREAS.md` first, then your sections of
-  `docs/build/redesign-8-4a.md`. The web page is the reference for behaviour.
+  `docs/build/redesign-8-4a.md` (A to C) or `redesign-8-4b.md` (D and E). The web
+  page is the reference for behaviour.
 - **Only your files**, listed in the job. Others are changing `crates/chat`,
   `shell`, `widgets`, `theme`, `core`, `webview`, `desktop` and `operations` now.
 - The new shared controls are not there yet. Use what `crates/widgets` has
@@ -90,3 +91,37 @@ and `diffview.rs` as they are; copy what you need. No screen, no GPUI types.
    and rows are taken by index without copying the text.
 5. Colours of the code by `core/src/syntax.rs`, as a function that can run off
    the UI thread. Tests against every fixture, with the web's result as the truth.
+
+## Job D: Notes that never lose a word
+
+Files: `native-v2/crates/planning/src/notes/**` and `native-v2/test/planning/notes.mjs`.
+Read `docs/build/redesign-8-4b.md` 6.1 and 7.3. Today's look stays; the screen is
+redrawn later.
+
+1. **H1 to H4**: every request carries the project and page it was made for; the
+   answer to a page that was left is not dropped; on a conflict the copy is made
+   first; a trash, a project switch and a sign-out save first; no editor without
+   a page. Quitting as ruling B12 (0.2) says, as far as it can be done in
+   these files; say what is needed elsewhere.
+2. **H14**: only blocks that were touched are written again. Its four cases.
+3. The retry every 4 s for ever (6.2, the Notes row).
+4. Put the line of saves in its own `save.rs`, with no GPUI in the part that
+   decides, so each of these has a unit test that fails on today's code.
+
+## Job E: small faults in five tabs that do harm
+
+Files: `native-v2/crates/operations/src/{homepool,info,docker}.rs` with their
+folders, `native-v2/crates/planning/src/{mindmap,schedule}/**`. Not `settings*`,
+`extras.rs`, `panels*`, `services*` or `notes`. Read `docs/build/redesign-8-4b.md`
+6.1, 8.3, 9.2 and the rows of 14 and 15 named there. Today's look stays.
+
+1. **H5, H6** Homepool: a change of a key never sends its kind and keeps its
+   lists; an expiry or a cap that cannot be read is an error under the field.
+2. **H7** Info: Merge shows the commits and conflicts and asks; Revoke and New
+   passcode ask. **H8** Docker's and Homepool's Public forward and Refuse ask.
+   Use today's `w::ask`, and run every answer in `cx.defer`: a dialog's answer
+   that updates its own view from inside its listener crashes the client.
+3. **H10** Mindmap: a refused idea stays with everything under it, a refused edit
+   is kept, Details closes only when the save was accepted.
+4. **H11** Schedule: drawing the editor never changes the draft.
+5. A unit test for each that fails on today's code.

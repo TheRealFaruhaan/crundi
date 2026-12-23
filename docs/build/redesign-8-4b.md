@@ -31,6 +31,15 @@ Numbered B, so they do not meet D, K or O.
 | **B11** | It is a very large delivery | It can be tried in two: turns 1 to 5 (section 20) are Media, Notes, Services, Docker, Secrets, the Inbox and Settings but for Cru, Kid mode, the PIN, Skills and Backup; the rest and the sweep follow. Nothing in the first depends on the second |
 | **B12** | Quitting with words the server does not have (offline, refused). DS is silent; the web only tries to send them as the page goes | Send, wait at most 2 s, then ask once: "Quit without saving?", "<title> is not on the server yet.", Quit, Stay. A shutdown of the PC does not wait. Nothing is written to disk: a note may be private, and no other client keeps a copy |
 
+### 0.3 The Director's rulings (23 Dec)
+
+- **B1, B4, B7, B8, B10, B11**: as recommended. B4's rules are Android developer 2's, after his groups 3 and 4. The cut of B11 is decided when 4a is in.
+- **B2**: repaired early. H1 to H4 and H14 are job D, H5 to H8, H10 and H11 job E of `redesign-8-cloud.md`; H9 goes with the next work in Settings, H12, H13 and H15 stay here. What is not joined by 4b's start is in its first turn, as section 6 says.
+- **B3**: done, in `src/schedule-store.js` with its test.
+- **B5**: "since" is on the PC client, since the card asks for it. The web and Android get the same words in the same delivery.
+- **B6, B12**: as recommended; told to the owner on 23 Dec.
+- **B9**: the Tech lead corrects DS in one commit.
+
 ## 1. What is in it
 
 | Item | Where |

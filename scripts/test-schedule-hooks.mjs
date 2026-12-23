@@ -39,6 +39,12 @@ const rot = store.rotateHookKey(sch.id, 'key');
 ok(rot.ok && rot.schedule.webhook.key !== sch.webhook.key && rot.schedule.webhook.secret === sch.webhook.secret, 'store: the key is replaced on its own');
 ok(!isDue({ ...rot.schedule, when: { mode: 'webhook', time: new Date().toTimeString().slice(0, 5), days: [0, 1, 2, 3, 4, 5, 6] } }), 'scheduler: the clock never fires a webhook schedule');
 
+// ─── The time zone follows the one who edits ───
+const zoned = store.addSchedule({ name: 'Zoned', project: 'Demo', tz: 'Indian/Maldives', when: { mode: 'daily', time: '09:00' }, action: { kind: 'chat', prompt: 'hello' } }).schedule;
+ok(store.updateSchedule(zoned.id, { when: { mode: 'daily', time: '10:00' }, tz: 'Europe/London' }).schedule.tz === 'Europe/London', 'store: an edit takes the time zone it is sent with');
+ok(store.updateSchedule(zoned.id, { enabled: false }).schedule.tz === 'Europe/London', 'store: an update without a time zone keeps it');
+store.deleteSchedule?.(zoned.id);
+
 // ─── Hooks ───
 const sessions = [];
 const sent = [];
