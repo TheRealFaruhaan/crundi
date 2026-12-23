@@ -173,6 +173,41 @@ pub fn validate(d: &Value) -> Result<(), &'static str> {
     Ok(())
 }
 
+/// What a drop-down says for a value its list does not have (a deleted
+/// service, card, project): it stays as it is until another is picked.
+pub const GONE: &str = "No longer there";
+
+/// The place in `list` of what the draft holds: `found`, else a last entry
+/// of its own, `gone` for a value (`none` where there is none).
+pub fn or_gone(list: &mut Vec<String>, found: Option<usize>, value: &str, none: &str, gone: &str) -> usize {
+    if let Some(i) = found { return i; }
+    list.push(if value.is_empty() { none } else { gone }.to_string());
+    list.len() - 1
+}
+
+/// Is what the draft points at still there? The one to pick again, or Ok.
+/// `services`: this project's; what has not loaded (None) cannot be told.
+pub fn still_there(d: &Value, projects: &[Value], services: Option<&[Value]>, board: Option<&Value>) -> Result<(), &'static str> {
+    let has = |list: &[Value], k: &str, v: &str| list.iter().any(|x| s(x, k) == v);
+    let project = s(d, "project").to_lowercase();
+    if !projects.is_empty() && !projects.iter().any(|p| s(p, "alias").to_lowercase() == project) { return Err("This project is no longer there: pick another"); }
+    let a = &d["action"];
+    if s(a, "kind") == "service" && services.is_some_and(|l| !has(l, "key", &s(a, "serviceKey"))) { return Err("This service is no longer there: pick another"); }
+    let Some(tasks) = board.map(|b| b["tasks"].as_array().cloned().unwrap_or_default()) else { return Ok(()) };
+    for c in d["conditions"].as_array().into_iter().flatten().filter(|c| s(c, "type") == "kanban" && !s(c, "taskId").is_empty()) {
+        let Some(t) = tasks.iter().find(|t| s(t, "id") == s(c, "taskId")) else { return Err("This card is no longer there: pick another") };
+        let todo = s(c, "todoId");
+        if !todo.is_empty() && !has(t["todos"].as_array().map(Vec::as_slice).unwrap_or_default(), "id", &todo) { return Err("This subtask is no longer there: pick another"); }
+        if s(c, "status").is_empty() { return Err("Pick a status for the card"); }
+    }
+    Ok(())
+}
+
+/// The statuses a card's condition can wait for: a column's, or a subtask's.
+pub fn cond_statuses(c: &Value, board: &[String]) -> Vec<String> {
+    if s(c, "todoId").is_empty() { board.to_vec() } else { TODO_STATUSES.iter().map(|x| x.to_string()).collect() }
+}
+
 /// The webhook's URL: `<origin>/api/schedule-hook/<id>`, `?key=` unless signed.
 pub fn hook_url(base: &str, id: &str, key: &str, signed: bool) -> String {
     let b = base.trim_end_matches('/');
@@ -205,7 +240,7 @@ pub fn local_tz() -> String {
 #[cfg(test)]
 mod tests {
     // Names, not a glob: a glob would pull gpui's `test` macro over std's.
-    use super::{action_summary, cond_summary, default_schedule, effective_when, hook_url, label, norm_date, norm_time, statuses, validate, when_summary};
+    use super::{action_summary, cond_summary, default_schedule, effective_when, hook_url, label, norm_date, norm_time, or_gone, statuses, still_there, validate, when_summary, GONE};
     use serde_json::{json, Value};
 
     #[test]
@@ -244,6 +279,27 @@ mod tests {
         assert_eq!(cond_summary(&json!({ "type": "terminals", "op": "equal", "value": 2 })), "open terminals equal 2");
         assert_eq!(cond_summary(&json!({ "type": "kanban", "todoId": "x", "status": "done" })), "kanban subtask = done");
         assert_eq!(cond_summary(&json!({ "type": "kanban", "status": "" })), "kanban task = ?");
+    }
+
+    #[test]
+    fn what_is_gone_is_shown_and_asked_for() {
+        let mut l = vec!["web".to_string()];
+        assert_eq!((or_gone(&mut l, Some(0), "k", "pick", GONE), l.len()), (0, 1));
+        assert_eq!((or_gone(&mut l, None, "k", "pick", GONE), l[1].as_str()), (1, GONE));
+        assert_eq!((or_gone(&mut l, None, "", "pick", GONE), l[2].as_str()), (2, "pick"));
+
+        let mut d = default_schedule("Demo");
+        let ps = [json!({ "alias": "demo" })];
+        assert_eq!(still_there(&d, &ps, Some(&[]), None), Ok(()));
+        assert!(still_there(&d, &[json!({ "alias": "other" })], None, None).is_err());
+        assert_eq!(still_there(&d, &[], None, None), Ok(()), "no list: it cannot be told");
+        d["action"] = json!({ "kind": "service", "serviceKey": "demo:web" });
+        assert!(still_there(&d, &ps, Some(&[]), None).is_err());
+        assert_eq!(still_there(&d, &ps, Some(&[json!({ "key": "demo:web" })]), None), Ok(()));
+        d["conditions"] = json!([{ "type": "kanban", "taskId": "t1", "status": "todo" }]);
+        assert_eq!(still_there(&d, &ps, None, None), Ok(()));
+        assert!(still_there(&d, &ps, None, Some(&json!({ "tasks": [] }))).is_err());
+        assert_eq!(still_there(&d, &ps, None, Some(&json!({ "tasks": [{ "id": "t1" }] }))), Ok(()));
     }
 
     #[test]

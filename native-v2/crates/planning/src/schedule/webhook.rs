@@ -85,7 +85,9 @@ pub(super) fn rotate(s: &mut Sched, window: &mut Window, cx: &mut Context<Sched>
     w::ask_confirm(window, cx, w::Ask { title: msg.into(), ok: "OK".into(), ..Default::default() }, move |ok, _, cx| {
         if !ok { return; }
         let body = json!({ "action": "rotateHook", "id": id, "which": which });
-        let _ = me.update(cx, |s, cx| s.post(body, cx, |res, s, window, cx| {
+        // (Deferred: the answer may come from inside this screen's own update.)
+        let me = me.clone();
+        cx.defer(move |cx| { let _ = me.update(cx, |s, cx| s.post(body, cx, |res, s, window, cx| {
             if !truthy(&res["ok"]) { return; }
             s.capture(cx);
             if let Some(d) = s.draft.as_mut() {
@@ -94,6 +96,6 @@ pub(super) fn rotate(s: &mut Sched, window: &mut Window, cx: &mut Context<Sched>
             }
             let _ = window;
             cx.notify();
-        }));
+        })); });
     });
 }

@@ -110,6 +110,10 @@ pub struct Sched {
     /// The schedule on the dialog (None: closed) and its project's board (kanban conditions).
     draft: Option<Value>,
     board: Option<Value>,
+    /// Why the board did not load ("" while it does, and once it has).
+    board_err: String,
+    /// The board asked for last (an answer for the one before is old news).
+    board_gen: u64,
     /// The dialog on show (once the draft's board has loaded).
     open_flag: bool,
     /// The folder's and the prompt's placeholders on show.
@@ -165,6 +169,7 @@ struct Row {
     todo_opts: Vec<String>,
     status: usize,
     status_opts: Vec<String>,
+    task_opts: Vec<String>,
 }
 
 impl Sched {
@@ -186,7 +191,7 @@ impl Sched {
         };
         Sched {
             schedules: vec![], services: vec![], all: false, load_gen: 0, state: "loading", error: String::new(),
-            draft: None, board: None, open_flag: false, ph: (String::new(), ""), provisioning: false, f, cond_vals: vec![],
+            draft: None, board: None, board_err: String::new(), board_gen: 0, open_flag: false, ph: (String::new(), ""), provisioning: false, f, cond_vals: vec![],
             focus: cx.focus_handle(), list: ListState::new(0, ListAlignment::Top, T::SP_48 * 4.),
         }
     }
@@ -245,8 +250,9 @@ impl Sched {
                 let me = cx.entity().downgrade();
                 w::ask_confirm(window, cx, w::Ask { title: format!("Delete schedule \"{name}\"?").into(), ok: "Delete".into(), danger: true, ..Default::default() }, move |ok, _, cx| {
                     if !ok { return; }
-                    let id = id.clone();
-                    let _ = me.update(cx, |s, cx| s.post(json!({ "action": "delete", "id": id }), cx, |_, _, _, _| {}));
+                    // (Deferred: the answer may come from inside this screen's own update.)
+                    let (id, me) = (id.clone(), me.clone());
+                    cx.defer(move |cx| { let _ = me.update(cx, |s, cx| s.post(json!({ "action": "delete", "id": id }), cx, |_, _, _, _| {})); });
                 });
             }
             "enable" => {
@@ -287,13 +293,13 @@ impl Sched {
                 rules::default_schedule(&p)
             }
         };
-        // A service key by default (the project's first service).
-        if ss(&draft["action"], "serviceKey").is_empty() {
-            if let Some(k) = self.project_services(&ss(&draft, "project")).first().map(|s| ss(s, "key")) { draft["action"]["serviceKey"] = json!(k); }
+        // A comparison by default, and a service (below): drawing puts nothing in.
+        for c in draft["conditions"].as_array_mut().into_iter().flatten() {
+            if ["usage", "terminals"].contains(&ss(c, "type").as_str()) && ss(c, "op").is_empty() { c["op"] = json!(rules::OPS[0]); }
         }
         let project = ss(&draft, "project");
         self.draft = Some(draft);
-        self.board = None;
+        self.first_service();
         self.provisioning = false;
         self.load_board(&project, cx, |s, window, cx| {
             if s.draft.is_none() { return; }
@@ -304,11 +310,27 @@ impl Sched {
         });
     }
 
+    /// The project's first service, where the draft names none.
+    fn first_service(&mut self) {
+        let Some(d) = self.draft.as_ref().filter(|d| ss(&d["action"], "serviceKey").is_empty()) else { return };
+        let Some(k) = self.project_services(&ss(d, "project")).first().map(|s| ss(s, "key")) else { return };
+        if let Some(d) = self.draft.as_mut() { d["action"]["serviceKey"] = json!(k); }
+    }
+
     fn load_board(&mut self, project: &str, cx: &mut Context<Self>, then: impl FnOnce(&mut Sched, &mut Window, &mut Context<Sched>) + 'static) {
         let path = format!("/api/kanban?project={}", enc(project));
+        self.board = None;
+        self.board_err.clear();
+        self.board_gen += 1;
+        let asked = self.board_gen;
         crundi_shell::call(cx, move |api| api.get(&path), move |r, cx| {
             in_view(cx, move |s, window, cx| {
-                if let Ok(v) = r { if truthy(&v["ok"]) { s.board = Some(v["board"].clone()); } }
+                if s.board_gen != asked { return; }
+                match r {
+                    Ok(v) if truthy(&v["ok"]) && v["board"].is_object() => s.board = Some(v["board"].clone()),
+                    Ok(v) => { let e = ss(&v, "error"); s.board_err = if e.is_empty() { "the server did not say why".into() } else { e }; }
+                    Err(e) => s.board_err = e,
+                }
                 then(s, window, cx);
             });
         });
@@ -317,6 +339,8 @@ impl Sched {
     fn close(&mut self, cx: &mut Context<Self>) {
         self.draft = None;
         self.board = None;
+        self.board_err.clear();
+        self.board_gen += 1;
         self.open_flag = false;
         self.provisioning = false;
         cx.notify();
@@ -401,72 +425,42 @@ impl Sched {
         }
     }
 
-    /// renderSchedModal: the derived parts; drop-downs that show their first
-    /// option when the draft's value is not among them (a <select>'s way)
-    /// take that value, as the web's next capture would.
-    fn model(&mut self, cx: &App) -> Dm {
+    /// renderSchedModal: the derived parts. The draft is only read: what it
+    /// holds and a list does not have is shown as "No longer there" (`save`
+    /// asks for another), and a board that has not loaded says so.
+    fn model(&self, cx: &App) -> Dm {
         let projects = projects(cx);
         let tasks = self.tasks();
         let statuses = self.statuses();
         let base = base(cx);
-        let Some(mut d) = self.draft.clone() else { return Dm::default() };
+        let Some(d) = self.draft.as_ref() else { return Dm::default() };
         let mut m = Dm::default();
 
-        let pi = projects.iter().position(|p| ss(p, "alias").to_lowercase() == ss(&d, "project").to_lowercase());
-        if pi.is_none() { if let Some(p) = projects.first() { d["project"] = json!(ss(p, "alias")); } }
-        m.pi = pi.unwrap_or(0);
-        let project = ss(&d, "project");
-        m.popts = if projects.is_empty() { vec!["No projects".into()] } else {
-            projects.iter().map(|p| { let n = ss(p, "name"); if n.is_empty() { ss(p, "alias") } else { n } }).collect()
-        };
-        m.cwd_hint = projects.iter().find(|p| ss(p, "alias") == project).map(|p| ss(p, "path")).filter(|x| !x.is_empty()).unwrap_or_else(|| "/absolute/path".into());
+        let project = ss(d, "project");
+        let pi = projects.iter().position(|p| ss(p, "alias").to_lowercase() == project.to_lowercase());
+        if projects.is_empty() { m.popts = vec!["No projects".into()]; } else {
+            m.popts = projects.iter().map(|p| { let n = ss(p, "name"); if n.is_empty() { ss(p, "alias") } else { n } }).collect();
+            m.pi = rules::or_gone(&mut m.popts, pi, &project, "\u{2014} pick project \u{2014}", rules::GONE);
+        }
+        m.cwd_hint = pi.map(|i| ss(&projects[i], "path")).filter(|x| !x.is_empty()).unwrap_or_else(|| "/absolute/path".into());
 
         let svcs = self.project_services(&project);
-        let mut si = svcs.iter().position(|x| ss(x, "key") == ss(&d["action"], "serviceKey"));
-        if ss(&d["action"], "kind") == "service" && si.is_none() {
-            d["action"]["serviceKey"] = json!(svcs.first().map(|x| ss(x, "key")).unwrap_or_default());
-            si = if svcs.is_empty() { None } else { Some(0) };
-        }
+        let key = ss(&d["action"], "serviceKey");
         m.has_services = !svcs.is_empty();
-        m.svcs = if svcs.is_empty() { vec!["No services for this project".into()] } else { svcs.iter().map(|x| ss(x, "name")).collect() };
-        m.si = si.unwrap_or(0);
+        m.svcs = svcs.iter().map(|x| ss(x, "name")).collect();
+        m.si = rules::or_gone(&mut m.svcs, svcs.iter().position(|x| ss(x, "key") == key), &key, if svcs.is_empty() { "No services for this project" } else { "\u{2014} pick service \u{2014}" }, rules::GONE);
 
-        if let Some(cs) = d["conditions"].as_array_mut() {
-            for c in cs.iter_mut() {
-                let t = ss(c, "type");
-                let op = rules::OPS.iter().position(|o| *o == { let o = ss(c, "op"); if o.is_empty() { "below".to_string() } else { o } }).unwrap_or(0);
-                if t != "kanban" { c["op"] = json!(rules::OPS[op]); }
-                match t.as_str() {
-                    "usage" | "terminals" => m.rows.push(Row {
-                        kind: t.clone(),
-                        title: if t == "terminals" { "Open terminals".into() } else if ss(c, "metric") == "week" { "Weekly usage".into() } else { "5h usage".into() },
-                        op, ..Default::default()
-                    }),
-                    "kanban" => {
-                        let ti = tasks.iter().position(|x| ss(x, "id") == ss(c, "taskId"));
-                        if ti.is_none() { c["taskId"] = json!(""); }
-                        let todos: Vec<Value> = ti.and_then(|i| tasks[i]["todos"].as_array().cloned()).unwrap_or_default();
-                        let di = todos.iter().position(|x| ss(x, "id") == ss(c, "todoId"));
-                        if di.is_none() { c["todoId"] = json!(""); }
-                        let (keys, labels): (Vec<String>, Vec<String>) = if di.is_some() {
-                            (rules::TODO_STATUSES.iter().map(|x| x.to_string()).collect(), rules::TODO_STATUSES.iter().map(|x| x.to_string()).collect())
-                        } else {
-                            (statuses.clone(), statuses.iter().map(|x| rules::label(x)).collect())
-                        };
-                        let sti = match keys.iter().position(|k| *k == ss(c, "status")) {
-                            Some(i) => i,
-                            None => { c["status"] = json!(keys.first().cloned().unwrap_or_default()); 0 }
-                        };
-                        m.rows.push(Row {
-                            kind: "kanban".into(), title: "Kanban".into(), op: 0,
-                            task: ti.map(|i| i + 1).unwrap_or(0),
-                            todo: di.map(|i| i + 1).unwrap_or(0),
-                            todo_opts: std::iter::once("whole task".to_string()).chain(todos.iter().map(|x| ss(x, "text"))).collect(),
-                            status: sti, status_opts: labels,
-                        });
-                    }
-                    _ => m.rows.push(Row { kind: t.clone(), title: t.clone(), ..Default::default() }),
-                }
+        m.task_opts = std::iter::once("\u{2014} pick task \u{2014}".to_string()).chain(tasks.iter().map(|t| ss(t, "title"))).collect();
+        for c in d["conditions"].as_array().into_iter().flatten() {
+            let t = ss(c, "type");
+            match t.as_str() {
+                "usage" | "terminals" => m.rows.push(Row {
+                    kind: t.clone(),
+                    title: if t == "terminals" { "Open terminals".into() } else if ss(c, "metric") == "week" { "Weekly usage".into() } else { "5h usage".into() },
+                    op: rules::OPS.iter().position(|o| *o == ss(c, "op")).unwrap_or(0), ..Default::default()
+                }),
+                "kanban" => m.rows.push(self.card_row(c, &tasks, &statuses, &m.task_opts)),
+                _ => m.rows.push(Row { kind: t.clone(), title: t.clone(), ..Default::default() }),
             }
         }
         let wm = &d["when"];
@@ -474,17 +468,37 @@ impl Sched {
         let idx = |list: &[&str], v: &str| list.iter().position(|x| *x == v).map(|i| i + 1).unwrap_or(0);
         m.model = idx(&rules::MODELS, &ss(&d["action"], "model"));
         m.effort = idx(&rules::EFFORTS, &ss(&d["action"], "effort"));
-        m.task_opts = std::iter::once("\u{2014} pick task \u{2014}".to_string()).chain(tasks.iter().map(|t| ss(t, "title"))).collect();
-        (m.url, m.secret) = webhook::url_secret(&d, &base);
-        self.draft = Some(d);
+        (m.url, m.secret) = webhook::url_secret(d, &base);
         m
+    }
+
+    /// A card's condition as its row shows it.
+    fn card_row(&self, c: &Value, tasks: &[Value], statuses: &[String], task_opts: &[String]) -> Row {
+        let mut r = Row { kind: "kanban".into(), title: "Kanban".into(), ..Default::default() };
+        let (task, todo, st) = (ss(c, "taskId"), ss(c, "todoId"), ss(c, "status"));
+        if self.board.is_none() {
+            // Nothing to pick from, and nothing is changed. (A press on the one that did not load asks again.)
+            r.task_opts = vec![if self.board_err.is_empty() { BOARD_WAIT } else { BOARD_FAILED }.into()];
+            r.todo_opts = vec![if todo.is_empty() { "whole task" } else { "a subtask" }.into()];
+        } else {
+            r.task_opts = task_opts.to_vec();
+            let ti = tasks.iter().position(|x| ss(x, "id") == task);
+            r.task = rules::or_gone(&mut r.task_opts, if task.is_empty() { Some(0) } else { ti.map(|i| i + 1) }, &task, "", rules::GONE);
+            let todos: Vec<Value> = ti.and_then(|i| tasks[i]["todos"].as_array().cloned()).unwrap_or_default();
+            r.todo_opts = std::iter::once("whole task".to_string()).chain(todos.iter().map(|x| ss(x, "text"))).collect();
+            r.todo = rules::or_gone(&mut r.todo_opts, if todo.is_empty() { Some(0) } else { todos.iter().position(|x| ss(x, "id") == todo).map(|i| i + 1) }, &todo, "", rules::GONE);
+        }
+        let keys = rules::cond_statuses(c, statuses);
+        r.status_opts = if todo.is_empty() { keys.iter().map(|x| rules::label(x)).collect() } else { keys.clone() };
+        r.status = rules::or_gone(&mut r.status_opts, keys.iter().position(|k| *k == st), &st, "\u{2014} pick status \u{2014}", &rules::label(&st));
+        r
     }
 
     fn seg(&mut self, group: &str, v: &str, cx: &mut Context<Self>) {
         self.capture(cx);
         let Some(d) = self.draft.as_mut() else { return };
         match group {
-            "kind" => d["action"]["kind"] = json!(v),
+            "kind" => { d["action"]["kind"] = json!(v); self.first_service(); }
             "whenmode" => d["when"]["mode"] = json!(v),
             "hookauth" => d["webhook"]["auth"] = json!(v),
             g => d["action"][g] = json!(v), // mode | session | op | agent
@@ -506,9 +520,10 @@ impl Sched {
         match field {
             "project" => {
                 let Some(p) = projects(cx).get(i).map(|p| ss(p, "alias")) else { return };
-                if let Some(d) = self.draft.as_mut() { d["project"] = json!(p); }
-                // A new project: its board (for kanban conditions) and services.
-                self.board = None;
+                if self.draft.as_ref().is_some_and(|d| ss(d, "project") == p) { return; }
+                // A new project: its board (for kanban conditions) and its first service. The conditions stay.
+                if let Some(d) = self.draft.as_mut() { d["project"] = json!(p); d["action"]["serviceKey"] = json!(""); }
+                self.first_service();
                 self.load_board(&p, cx, |_, _, cx| cx.notify());
             }
             "model" | "effort" => {
@@ -528,21 +543,36 @@ impl Sched {
 
     fn cond_pick(&mut self, ci: usize, field: &str, i: usize, cx: &mut Context<Self>) {
         self.capture(cx);
+        if matches!(field, "task" | "todo") && self.board.is_none() {
+            if self.board_err.is_empty() { return; }
+            let p = self.draft.as_ref().map(|d| ss(d, "project")).unwrap_or_default();
+            self.load_board(&p, cx, |_, _, cx| cx.notify());
+            cx.notify();
+            return;
+        }
         let tasks = self.tasks();
         let statuses = self.statuses();
         let Some(c) = self.draft.as_mut().and_then(|d| d["conditions"].get_mut(ci)) else { return };
+        // The first entry is none; the one past the end is what is no longer there, and stays.
+        let id_at = |list: &[Value]| if i == 0 { Some(String::new()) } else { list.get(i - 1).map(|t| ss(t, "id")) };
         match field {
             "op" => c["op"] = json!(rules::OPS.get(i).copied().unwrap_or("below")),
-            "task" => c["taskId"] = json!(if i == 0 { String::new() } else { tasks.get(i - 1).map(|t| ss(t, "id")).unwrap_or_default() }),
+            "task" => {
+                let Some(id) = id_at(&tasks) else { return };
+                if id != ss(c, "taskId") { c["taskId"] = json!(id); c["todoId"] = json!(""); }
+            }
             "todo" => {
                 let todos = tasks.iter().find(|t| ss(t, "id") == ss(c, "taskId")).and_then(|t| t["todos"].as_array().cloned()).unwrap_or_default();
-                c["todoId"] = json!(if i == 0 { String::new() } else { todos.get(i - 1).map(|t| ss(t, "id")).unwrap_or_default() });
+                let Some(id) = id_at(&todos) else { return };
+                c["todoId"] = json!(id);
             }
-            "status" => {
-                let v = if ss(c, "todoId").is_empty() { statuses.get(i).cloned().unwrap_or_default() } else { rules::TODO_STATUSES.get(i).map(|x| x.to_string()).unwrap_or_default() };
-                c["status"] = json!(v);
-            }
+            "status" => { let Some(v) = rules::cond_statuses(c, &statuses).get(i).cloned() else { return }; c["status"] = json!(v); }
             _ => {}
+        }
+        // Another card or subtask: a status it cannot have gives way to its first.
+        if matches!(field, "task" | "todo") {
+            let keys = rules::cond_statuses(c, &statuses);
+            if !keys.contains(&ss(c, "status")) { c["status"] = json!(keys.first().cloned().unwrap_or_default()); }
         }
         cx.notify();
     }
@@ -567,12 +597,13 @@ impl Sched {
     /// open to show its URL.
     fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.capture(cx);
-        let _ = self.model(cx);
         let Some(mut d) = self.draft.clone() else { return };
         // The web's time and date inputs only ever hold a valid value or nothing.
         d["when"]["time"] = json!(rules::norm_time(&ss(&d["when"], "time")));
         d["when"]["date"] = json!(rules::norm_date(&ss(&d["when"], "date")));
         if let Err(e) = rules::validate(&d) { toast_err(window, cx, e); return; }
+        let services = self.project_services(&ss(&d, "project"));
+        if let Err(e) = rules::still_there(&d, &projects(cx), (self.state == "ok").then_some(&services[..]), self.board.as_ref()) { toast_err(window, cx, e); return; }
         self.draft = Some(d.clone());
         let hook = ss(&d["when"], "mode") == "webhook";
         let id = ss(&d, "id");
@@ -639,6 +670,10 @@ impl Sched {
 }
 
 // ─── What it draws ───
+
+/// A card's condition while its board has not loaded.
+const BOARD_WAIT: &str = "Loading the board\u{2026}";
+const BOARD_FAILED: &str = "The board did not load. Try again";
 
 /// A field's label (.sm-label) with its hint (.sm-hint, not upper case).
 fn label(text: &'static str, hint: &str, first: bool) -> Div {
@@ -748,7 +783,7 @@ impl Sched {
     }
 
     /// An extra condition (.sm-cond): its label, its fields, × to remove.
-    fn cond_row(&self, i: usize, r: &Row, m: &Dm, cx: &mut Context<Self>) -> AnyElement {
+    fn cond_row(&self, i: usize, r: &Row, cx: &mut Context<Self>) -> AnyElement {
         let mut d = w::inset()
             .child(div().text_size(T::TEXT_12).font_weight(T::W_SEMIBOLD).text_color(T::text_secondary()).child(r.title.clone()));
         if r.kind != "kanban" {
@@ -758,7 +793,7 @@ impl Sched {
             if r.kind == "usage" { d = d.child(div().text_size(T::TEXT_13).text_color(T::text_secondary()).child("%")); }
             d = d.child(div().flex_1());
         } else {
-            d = d.child(div().flex_1().min_w_0().child(w::dropdown_of(("sched-ctask", i), opts(&m.task_opts), r.task, false, true, Self::weak_pick(cx, move |s, k, _, cx| s.cond_pick(i, "task", k, cx)))))
+            d = d.child(div().flex_1().min_w_0().child(w::dropdown_of(("sched-ctask", i), opts(&r.task_opts), r.task, false, true, Self::weak_pick(cx, move |s, k, _, cx| s.cond_pick(i, "task", k, cx)))))
                 .child(div().flex_1().min_w_0().child(w::dropdown_of(("sched-ctodo", i), opts(&r.todo_opts), r.todo, false, true, Self::weak_pick(cx, move |s, k, _, cx| s.cond_pick(i, "todo", k, cx)))))
                 .child(div().flex_1().min_w_0().child(w::dropdown_of(("sched-cst", i), opts(&r.status_opts), r.status, false, true, Self::weak_pick(cx, move |s, k, _, cx| s.cond_pick(i, "status", k, cx)))));
         }
@@ -871,7 +906,7 @@ impl Sched {
 
         body = body.child(label("EXTRA CONDITIONS", "(optional — all must be true)", false));
         let mut conds = div().flex().flex_col().gap(T::SP_6);
-        for (i, r) in m.rows.iter().enumerate() { conds = conds.child(self.cond_row(i, r, &m, cx)); }
+        for (i, r) in m.rows.iter().enumerate() { conds = conds.child(self.cond_row(i, r, cx)); }
         body = body.child(conds).child(div().flex().flex_wrap().gap(T::SP_6).pt(if m.rows.is_empty() { T::SP_4 } else { T::SP_6 })
             .child(w::button("sched-c-usage", "+ 5h usage").on_click(cx.listener(|s, _, window, cx| s.add_cond("usage", window, cx))))
             .child(w::button("sched-c-week", "+ Weekly usage").on_click(cx.listener(|s, _, window, cx| s.add_cond("usage-week", window, cx))))
@@ -1037,6 +1072,7 @@ pub fn state(_: &Stores, _window: &mut Window, cx: &mut App) -> Value {
                 c.insert("kind".into(), json!(r.kind)); c.insert("title".into(), json!(r.title)); c.insert("op".into(), json!(r.op));
                 c.insert("value".into(), json!(s.cond_vals.get(i).map(|e| Sched::val(e, cx)).unwrap_or_default()));
                 c.insert("task".into(), json!(r.task)); c.insert("todo".into(), json!(r.todo)); c.insert("todos".into(), json!(r.todo_opts));
+                c.insert("tasks".into(), json!(r.task_opts));
                 c.insert("status".into(), json!(r.status)); c.insert("statuses".into(), json!(r.status_opts));
                 Value::Object(c)
             }).collect();
@@ -1062,4 +1098,126 @@ pub fn state(_: &Stores, _window: &mut Window, cx: &mut App) -> Value {
             "ask": ask,
         })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ensure, state, Sched};
+    use crate::mindmap::testkit;
+    use crundi_widgets as w;
+    use gpui::{Context, TestAppContext, VisualTestContext, Window};
+    use serde_json::{json, Value};
+
+    /// A server with two projects' services, demo's board (one task, one
+    /// subtask; `board` false: it does not load), and a schedule that points at
+    /// a service, a card and a subtask that are gone.
+    fn server(board: bool) -> testkit::Fake {
+        testkit::Fake::start(move |path, _| match path {
+            "/api/kanban?project=demo" if !board => json!({ "error": "The disk is full" }),
+            "/api/kanban?project=demo" => json!({ "ok": true, "board": { "statuses": ["todo", "done"], "tasks": [{ "id": "t1", "title": "Ship it", "todos": [{ "id": "d1", "text": "Tests pass" }] }] } }),
+            "/api/kanban?project=other" => json!({ "ok": true, "board": { "statuses": ["todo", "done"], "tasks": [] } }),
+            p if p.starts_with("/api/schedules") => json!({ "ok": true,
+                "services": [{ "key": "demo:web", "name": "web", "alias": "demo" }, { "key": "other:api", "name": "api", "alias": "other" }],
+                "schedules": [{
+                    "id": "s1", "name": "Nightly", "project": "demo", "enabled": true,
+                    "action": { "kind": "service", "serviceKey": "demo:old", "op": "start" },
+                    "when": { "mode": "recurring", "time": "09:00", "days": [1] },
+                    "conditions": [
+                        { "type": "kanban", "taskId": "gone", "todoId": "", "status": "review" },
+                        { "type": "kanban", "taskId": "t1", "todoId": "gone", "status": "pending" },
+                        { "type": "kanban", "taskId": "t1", "todoId": "d1", "status": "done" },
+                    ],
+                }] }),
+            _ => json!({ "ok": true }),
+        })
+    }
+    fn on(cx: &mut VisualTestContext, f: impl FnOnce(&mut Sched, &mut Window, &mut Context<Sched>)) {
+        cx.update(|window, cx| ensure(window, cx).update(cx, |s, cx| f(s, window, cx)));
+        cx.run_until_parked();
+    }
+    /// The schedule's editor, open and drawn.
+    fn edit<'a>(cx: &'a mut TestAppContext, f: &testkit::Fake) -> &'a mut VisualTestContext {
+        let cx = testkit::window(cx, f);
+        cx.update(|_, cx| crundi_shell::stores(cx).projects.update(cx, |p, cx| p.set_projects(vec![json!({ "alias": "other", "name": "Other" }), json!({ "alias": "demo", "name": "Demo" })], cx)));
+        on(cx, |_, _, _| {});
+        on(cx, |s, window, cx| s.act("edit", "s1", window, cx));
+        let view = cx.update(|_, cx| w::modal_layer(cx));
+        testkit::show(cx, view.into());
+        cx
+    }
+    fn dialog(cx: &mut VisualTestContext) -> Value { cx.update(|window, cx| { let s = crundi_shell::stores(cx); state(&s, window, cx)["dialog"].clone() }) }
+    /// Everything of the draft that a list could change.
+    fn chosen(cx: &mut VisualTestContext) -> Value { let d = dialog(cx)["draft"].clone(); json!([d["project"], d["action"]["serviceKey"], d["conditions"]]) }
+    fn saved() -> Value {
+        json!(["demo", "demo:old", [
+            { "type": "kanban", "taskId": "gone", "todoId": "", "status": "review" },
+            { "type": "kanban", "taskId": "t1", "todoId": "gone", "status": "pending" },
+            { "type": "kanban", "taskId": "t1", "todoId": "d1", "status": "done" },
+        ]])
+    }
+
+    // H11
+    #[gpui::test]
+    fn drawing_the_editor_never_changes_the_draft(cx: &mut TestAppContext) {
+        let f = server(true);
+        let cx = edit(cx, &f);
+        assert_eq!(chosen(cx), saved());
+        let d = dialog(cx);
+        let shown = |list: &Value, i: &Value| list[i.as_u64().unwrap() as usize].clone();
+        assert_eq!(shown(&d["services"], &d["service"]), "No longer there");
+        assert_eq!(shown(&d["conds"][0]["tasks"], &d["conds"][0]["task"]), "No longer there");
+        assert_eq!(shown(&d["conds"][0]["statuses"], &d["conds"][0]["status"]), "review");
+        assert_eq!(shown(&d["conds"][1]["todos"], &d["conds"][1]["todo"]), "No longer there");
+        assert_eq!(shown(&d["conds"][2]["todos"], &d["conds"][2]["todo"]), "Tests pass");
+        // Save asks for others, and sends nothing until they are picked.
+        on(cx, |s, window, cx| s.save(window, cx));
+        assert!(cx.update(|_, cx| w::toast_text(cx)).contains("service is no longer there"));
+        on(cx, |s, window, cx| { s.pick("service", 0, cx); s.save(window, cx); });
+        assert!(cx.update(|_, cx| w::toast_text(cx)).contains("card is no longer there"));
+        on(cx, |s, window, cx| { s.cond_pick(0, "task", 1, cx); s.save(window, cx); });
+        assert!(cx.update(|_, cx| w::toast_text(cx)).contains("subtask is no longer there"));
+        assert!(f.posts("/api/schedules").is_empty());
+        on(cx, |s, window, cx| { s.cond_pick(1, "todo", 1, cx); s.save(window, cx); });
+        let sent = f.posts("/api/schedules");
+        assert_eq!((sent.len(), &sent[0]["schedule"]["action"]["serviceKey"]), (1, &json!("demo:web")));
+        assert_eq!(sent[0]["schedule"]["conditions"][0], json!({ "type": "kanban", "taskId": "t1", "todoId": "", "status": "todo" }));
+        assert_eq!(sent[0]["schedule"]["conditions"][1], json!({ "type": "kanban", "taskId": "t1", "todoId": "d1", "status": "pending" }));
+    }
+
+    // H11
+    #[gpui::test]
+    fn a_board_that_did_not_load_says_so_and_changes_nothing(cx: &mut TestAppContext) {
+        let f = server(false);
+        let cx = edit(cx, &f);
+        assert_eq!(chosen(cx), saved());
+        assert!(dialog(cx)["conds"][0]["tasks"][0].as_str().unwrap().contains("did not load"));
+        on(cx, |s, _, cx| { s.cond_pick(1, "todo", 0, cx); s.pick("service", 0, cx); });
+        on(cx, |s, window, cx| s.save(window, cx));
+        assert_eq!(f.posts("/api/schedules")[0]["schedule"]["conditions"], saved()[2], "what cannot be told is saved as it was");
+    }
+
+    // H11
+    #[gpui::test]
+    fn another_project_keeps_the_conditions(cx: &mut TestAppContext) {
+        let f = server(true);
+        let cx = edit(cx, &f);
+        on(cx, |s, _, cx| s.pick("project", 0, cx));
+        assert_eq!(chosen(cx), json!(["other", "other:api", saved()[2]]));
+        on(cx, |s, _, cx| s.pick("project", 1, cx));
+        assert_eq!(chosen(cx), json!(["demo", "demo:web", saved()[2]]));
+    }
+
+    // H11: what drawing used to put in is put in by the press that asks for it.
+    #[gpui::test]
+    fn a_new_one_starts_with_what_its_lists_show(cx: &mut TestAppContext) {
+        let f = server(true);
+        let cx = edit(cx, &f);
+        on(cx, |s, window, cx| s.close_in(window, cx));
+        on(cx, |s, window, cx| s.act("add", "", window, cx));
+        on(cx, |s, window, cx| { s.pick("project", 1, cx); s.seg("kind", "service", cx); s.add_cond("kanban", window, cx); });
+        on(cx, |s, _, cx| { s.cond_pick(0, "task", 1, cx); s.cond_pick(0, "todo", 1, cx); });
+        assert_eq!(chosen(cx), json!(["demo", "demo:web", [{ "type": "kanban", "taskId": "t1", "todoId": "d1", "status": "done" }]]));
+        on(cx, |s, _, cx| s.cond_pick(0, "todo", 0, cx));
+        assert_eq!(chosen(cx)[2][0], json!({ "type": "kanban", "taskId": "t1", "todoId": "", "status": "done" }));
+    }
 }
