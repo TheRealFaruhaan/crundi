@@ -16,6 +16,8 @@ Native places are named by file and function, not by line; deliveries 1 and 2 mo
 
 ### 0.2 For the Director
 
+**Director, 23 Dec.** (These numbers are this file's own; `redesign-8-gpu.md` has its D11 to D14.) **D11: all of it in this delivery, none in delivery 1.** Once the client says it is the PC app, the server hands it messages and stops counting them as unread, so the tag may never ship without the whole of 5.2 and 5.3; `presence` in delivery 1 does not need it. D12 to D15 as recommended. Android developer 2's modules land from delivery 1 on. **O5**: the web's rule is built, the owner was told.
+
 | # | Question | Recommendation, used below until you say otherwise |
 | --- | --- | --- |
 | **D11** | **New finding, the main cause of card 237c806c.** The server sends a message for a closed Cru only to connections that say they are the PC app (`desktopSockets` in `src/webapp.js`, by `identifyClient`). The native client never says so: its User-Agent is `CrundiNative/0.1.0` and its `/ws` has no tag. So no message ever reaches it; it goes to the phone. It also makes Cru's turns from the PC say "an unknown device", and the version check never applies | Section 5.1: the client's own tag, a small change in `core/src/api.rs` and `tools/build.sh`, no server piece. **Do it in delivery 1, with `presence` (P2b)**: both tell the server who is there. It must then bring the plain queue of 5.3 with it, because a message the PC takes is no longer kept as unread. If P2b is too far on, it is the first thing in this delivery |
