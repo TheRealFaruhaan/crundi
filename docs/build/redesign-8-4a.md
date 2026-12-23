@@ -487,6 +487,8 @@ Rules as in `redesign-8.md` 11: on the PC only, through `tools/pc-build.sh` and 
 
 ### 15.2 Pictures beside the web, same size
 
+**The web's halves are taken** (23 Dec, 121 states and 11 at 1024): `notes/web-4a/<state>-web.png` in the run's data folder, by `native-v2/test/tools/shots-states-4a.mjs` and `shots-seed-4a.mjs`; a state has the same name in both. "Kanban, no project" has none: the web goes to Info. **Faults of the web seen in them are not copied** (card f5b0fe2a072d5a8f): at 1024 the run's and editor's title row keeps the names (cut with "…", never under "Running"), the diff's tools and a file window's close button stay reachable, a card's "…" stays inside it, a merge compared with its second parent lists that side's files. Where the picture and this list differ, this list is right. The PDF's frame is the browser's own: not compared.
+
 1440 × 900, those marked * at 1024 × 700 too, in `native-v2/screens/redesign-8/4a/<name>-{native,web}.png`; the web half by the pair tool now being built. Same server, same seed (`seed-factory-try.mjs`, `seed-git-try.mjs`). The old pictures in `screens/planning` and `screens/workspace` of these screens are replaced.
 
 **Kanban** 1 board* · 2 a card with everything on it, its menu with Move to open · 3 List* · 4 Trash, History · 5 Edit, Attachments · 6 the panel at 700, 470, 350 · 7 no project, could not load

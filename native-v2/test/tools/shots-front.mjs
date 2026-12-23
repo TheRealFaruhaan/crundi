@@ -80,12 +80,32 @@ export const SCENES = {
   hang: { hang: ['/api/status', '/api/state', '/api/projects', '/api/auth/methods', '/api/auth/refresh'] },
   old: { old: true },
 };
-/** A later delivery's own scenes (shots-states-<n>.mjs, web-shots.mjs says how), each on top of base's answers. */
+/**
+ * A later delivery's own scenes (shots-states-<n>.mjs, web-shots.mjs says how), each on top of base's answers. What its
+ * seed adds that every picture would show, its file names: `export const own = { projects: [aliases], factories: /ids/ }`;
+ * only that file's scenes show it.
+ */
 export async function moreScenes(dir = new URL('.', import.meta.url)) {
-  for (const f of readdirSync(dir).sort()) if (/^shots-states-.+\.mjs$/.test(f)) for (const [n, s] of Object.entries((await import(new URL(f, dir).href)).scenes || {})) {
+  const files = [];
+  for (const f of readdirSync(dir).sort()) if (/^shots-states-.+\.mjs$/.test(f)) files.push([f, await import(new URL(f, dir).href)]);
+  const hidden = (but) => files.filter(([f, m]) => f !== but && m.own).map(([, m]) => m.own);
+  for (const s of Object.values(SCENES)) if (s.answers) s.answers = without(hidden(''), s.answers);
+  for (const [f, m] of files) for (const [n, s] of Object.entries(m.scenes || {})) {
     if (SCENES[n]) throw new Error(`${f}: there is a scene "${n}" already`);
-    SCENES[n] = { ...s, answers: { ...BASE, ...s.answers } };
+    SCENES[n] = { ...s, answers: without(hidden(f), { ...BASE, ...s.answers }) };
   }
+}
+/** These answers without what other deliveries' seeds made. */
+function without(own, answers) {
+  if (!own.length) return answers;
+  const there = (alias) => !own.some((o) => (o.projects || []).includes(alias)), kept = (id) => !own.some((o) => o.factories && o.factories.test(id));
+  const cut = (list, is) => (d) => (Array.isArray(d[list]) ? { ...d, [list]: d[list].filter(is) } : d);
+  const all = { '/api/projects': [cut('projects', (p) => there(p.alias))], '/api/factories': [cut('factories', (f) => kept(f.id))],
+    '/api/factory-runs': [cut('runs', (r) => there(r.project))], '/api/factory-triggers': [cut('triggers', (t) => there(t.project))],
+    '/api/state': [cut('projects', (p) => there(p.alias)), cut('terminals', (t) => there(t.project)), cut('factoryRuns', (r) => there(r.project))] };
+  const out = { ...answers };
+  for (const [path, cuts] of Object.entries(all)) { const was = answers[path]; out[path] = (d, at) => cuts.reduce((x, fn) => fn(x), was ? was(d, at) : d); }
+  return out;
 }
 
 const asJson = (res, body, code = 200) => { const b = Buffer.from(JSON.stringify(body)); res.writeHead(code, { 'content-type': 'application/json', 'content-length': b.length, 'cache-control': 'no-store' }); res.end(b); };

@@ -228,6 +228,8 @@ for (const [name, how, o] of wanted) {
   try {
     // (A page that never answers cannot be served in its own scene: it is loaded in it all the same, since only /api hangs.)
     await scene(o.scene || 'base');
+    // The session as it is now: one lasts a quarter of an hour, a delivery's pictures take longer.
+    Object.assign(ses, (await fetch(base + '/__shots').then((r) => r.json())).session);
     p = await open(B, { url: base + (o.at || '/'), w: W, h: H, seed: seedOf(o, ses) });
     p.scene = scene; p.session = ses;
     const click = p.click, wait = p.wait;

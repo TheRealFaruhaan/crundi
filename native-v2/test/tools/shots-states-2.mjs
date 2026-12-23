@@ -15,6 +15,8 @@ import * as C from './shots-chat-2.mjs';
 import { col, row, wide } from './shots-kit.mjs';
 
 export const CHAT = 'Night market page', PROJECT = 'lantern';
+/** What this delivery's seed adds; only its own scenes show it (shots-front.mjs). */
+export const own = { projects: [PROJECT] };
 const { SEC, MIN, HOUR, DAY } = C;
 const iso = (t) => new Date(t).toISOString();
 const K = 1000;
