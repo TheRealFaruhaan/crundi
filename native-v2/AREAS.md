@@ -215,6 +215,32 @@ IconOn, Open, Armed}`; `looks::div_look` for a box drawn as a `Div`). New:
 - `looks::ring(ground)`: the focus ring as a shadow, filled controls only; `looks::ring_box(radius)`: the same ring as an outline child, for any control.
 - `spinner(size)`: the DS ring (`.color()`, `.ring()`); `.icon(i)` keeps an old turning icon.
 
+**Phase 8, round 3: the shell's controls (redesign-8.md 6.3; in the gallery
+beside the web's c-meters, c-panel, c-rail, c-jump, c-crop, c-conn and
+c-crumark).** Drawn from the ported core models (`crundi_core::{pace,
+project, jump, crop, fit}`), never by hand:
+
+- `pace_meters(id, Meters { five, week, stale, unavailable, open, compact })`: the top bar's one button for both meters, 28 high (`compact`: the phone's pair stacked in 44); `pace_meter(label, &Pace, empty, show_reset)` and `pace_meter_compact(short, &Pace, empty)` one at a time; `meter_track(&Pace)`, `over_colour(mix)`, `no_sample(n)`.
+- `project_pic(letters, image, Pic::{S16, S24, S36, S64, Rail})`: a project drawn the same everywhere, its picture or its two mono letters (`letters(name)`).
+- `rail()`, `rail_item(id, inner, on, dot)`, `rail_dot(tone)`, `rail_add(id)`, `rail_foot_box()`, `rail_foot(id, icon, count)`: the 56 project rail, its 36 items, the add button and the foot's buttons.
+- `panel_head(id, icon, title)` (a builder: `.mark .kind .state .tool .width .full .armed .pinned .more_open .title_focus .on_title .on_more .on_pin .on_full .on_close .on_icon_down`) and `panel_frame(focused, full)`: every panel's 40 header and frame; it folds by its own width (under 520 the kind goes, under 360 the tools join "…"), "Sure?" for 3 s on Close.
+- `jump_dialog(field, list, scroll, window)`, `jump_field(state, on_esc)`, `jump_list(rows, active, query, lead, pick)`, `jump_row(id, Lead, title, meta, selected)`: Ctrl K's dialog, 560 wide.
+- `crop_view(id, image, place, zoom)` (`.disabled .focus .zoom_focus .on_drag .on_wheel .on_key .on_zoom`), `crop_frame()`: Icon…'s square stage and its zoom range; `range(..)` (slider.rs) the plain range it uses.
+- `conn_dot(id, Conn, word, open)`: the top bar's connection dot and word; `reconn_line(id, Reconn::{Busy, Off, Back})`: the 2 line at its foot (the sweep runs only while reconnecting; back fades once), `reconn_still(r, t)` a still picture of it.
+- `mark_button(id, open, float, unheard, logo)`: Cru's button, top left; `brand_word()` the name beside it; `boot_mark()`, `sign_in_mark()`, `sign_in_mark_with(compact)`: start-up and signing in.
+- `win_row()` and `win_button(id, Ico, tip, close)`: the window's own buttons (Minus, Square, X), Close hovering `bad`; `col_split(id, on)`: a side column's 6 splitter, its line `accent` on hover or drag.
+- `MenuRow::pic(letters, image)` and `.dot(tone)`: the project menu's picture before and status dot after.
+- `field(state)`: the lone 40 text field (`input` stays the form's 32); `word_button(id, word, tip)`: a 28 icon button holding a word ("Aa"); `ico_button(id, Ico, tip)` and `ico(Ico, size)`: our own icons (`crundi_theme::Ico`).
+- `segmented` and its kinds take the arrow keys (`seg::keys`): Left and Right move the focus and wrap, Home and End, Enter or Space picks; the ring shows after a key (`looks::key_focused`, `looks::key_focus`).
+- `looks::faded(c, under, ground, o)`: a disabled control with a fill is drawn in flat faded colours (GPUI fades each primitive, so a faded box under faded words dimmed them twice).
+- Tokens: `METER_*`, `PIC_*`, `RAIL_*`, `PH_*`, `JUMP_*`, `CROP_*`, `RANGE_*`, `RECONN_*`, `MARK_*`, `SHL_*` (the shell's sizes: the top bar 44, 48 on the phone; the rail, tabs, header, strip and nav; the window buttons, the splitter, Cru's dock width, the shell's menus).
+
+Their old counterparts stay, unchanged, until the shell and the panels
+move onto these (then they go): `rail_avatar` (now `rail_item`),
+`sidebar_item`, `project_icon` (`project_pic`), `dashed_button`
+(`rail_add`), `head_button`, `head_tag`, `state_badge` (`panel_head`),
+`ecg_mark` (`mark_button`). New code uses the new ones.
+
 Every answer and close of a dialog or menu runs in `cx.defer`, and an ask
 that replaces an open one tells the old one "cancelled" after the caller has
 returned (ask.rs tests). Retired, each now a thin call to its replacement
