@@ -18,8 +18,7 @@ fn editing(cx: &mut TestAppContext) -> &mut VisualTestContext {
     cx
 }
 fn tab(cx: &mut TestAppContext) -> &mut VisualTestContext {
-    let screen = cx.update(|cx| Screen::new(false, cx));
-    let (_, cx) = cx.add_window_view(|_, _| super::TabRoot(screen));
+    let (_, cx) = cx.add_window_view(|window, cx| super::TabRoot(Screen::new(false, window, cx)));
     cx.simulate_resize(gpui::size(gpui::px(1400.), gpui::px(1600.)));
     cx
 }

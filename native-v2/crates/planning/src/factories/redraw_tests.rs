@@ -241,9 +241,9 @@ fn lists_are_compared_before_they_are_put_in(cx: &mut TestAppContext) {
         assert!(store::put_list(&mut l.factories, vec![json!({ "id": "f1", "name": "Pair" })]));
         assert_eq!(l.factory("f1").unwrap()["name"], "Pair");
         // By project: one's answer leaves the other's.
-        assert!(l.put_project("a", vec![json!({ "id": "r1" })], vec![]));
-        assert!(!l.put_project("a", vec![json!({ "id": "r1" })], vec![]));
-        assert!(l.put_project("b", vec![], vec![json!({ "id": "t1" })]));
+        assert!(l.put_project("a", vec![json!({ "id": "r1" })], Some(vec![])));
+        assert!(!l.put_project("a", vec![json!({ "id": "r1" })], Some(vec![])));
+        assert!(l.put_project("b", vec![], Some(vec![json!({ "id": "t1" })])));
         assert_eq!((l.of("a").runs.len(), l.of("b").runs.len(), l.of("c").runs.len()), (1, 0, 0));
     });
     // An equal list stays the one it was: nothing made from it is made again.

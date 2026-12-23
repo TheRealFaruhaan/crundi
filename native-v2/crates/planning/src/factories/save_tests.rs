@@ -3,7 +3,7 @@
 //! a sign-out; and the lists, when a read fails. Each as it went wrong.
 
 // (No glob: gpui's own `test` would come with it.)
-use super::{act, edit, edit_field, model::s, on_batch, on_signed_in, on_signed_out, open_run_in_tab, open_sub, save_unsaved, store, unsaved, with};
+use super::{act, edit, edit_field, model::s, on_batch, on_project, on_signed_in, on_signed_out, on_tab, open_run_in_tab, open_sub, save_unsaved, unsaved, view, with, Screen};
 use crundi_core::{api::{Api, Tokens}, live::Event};
 use crundi_shell::Stores;
 use crundi_widgets as w;
@@ -14,7 +14,10 @@ use std::{cell::RefCell, collections::HashMap, io::{BufRead, BufReader, Read, Wr
 #[derive(Clone, Copy, PartialEq)]
 enum Mode { Up, Down, Refuse }
 
-struct Srv { factories: HashMap<String, Value>, mode: Mode, saves: Vec<Value>, asked: Vec<String> }
+struct Srv { factories: HashMap<String, Value>, runs: Vec<Value>, triggers: Vec<Value>, mode: Mode, saves: Vec<Value>, asked: Vec<String> }
+
+// The panel stands in the workbench (there is none here).
+thread_local! { pub(super) static PLACED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
 
 impl Srv {
     fn answer(&mut self, path: &str, body: Value) -> Value {
@@ -22,6 +25,17 @@ impl Srv {
         let id = path.split("id=").nth(1).unwrap_or("");
         if path.starts_with("/api/factories/get?") {
             return match self.factories.get(id) { Some(f) => json!({ "ok": true, "factory": f, "validation": { "ok": true } }), None => json!({ "ok": false, "error": "Factory not found" }) };
+        }
+        if self.mode == Mode::Refuse && body.is_null() { return json!({ "ok": false, "error": "The disk is full" }); }
+        match path.split('?').next().unwrap_or("") {
+            "/api/factories" if body.is_null() => return json!({ "ok": true, "factories": self.factories.values().collect::<Vec<_>>() }),
+            "/api/factory-templates" => return json!({ "ok": true, "templates": [{ "id": "t1", "name": "Skeleton" }] }),
+            "/api/factory-runs" => return json!({ "ok": true, "runs": self.runs }),
+            "/api/factory-runs/get" => return match self.runs.iter().find(|r| s(r, "id") == id) { Some(r) => json!({ "ok": true, "run": r }), None => json!({ "ok": false, "error": "Run not found" }) },
+            "/api/factory-runs/events" => return json!({ "ok": true, "from": 0, "total": 0, "events": [] }),
+            "/api/factory-triggers" => return json!({ "ok": true, "triggers": self.triggers }),
+            "/api/factory-cleanup" => return json!({ "ok": true, "items": [], "settings": { "autoDeleteDays": 3 } }),
+            _ => {}
         }
         if path != "/api/factories" || body["action"] != "save" { return json!({ "ok": true }); }
         self.saves.push(body.clone());
@@ -64,7 +78,7 @@ struct T<'a> { cx: &'a mut VisualTestContext, srv: Arc<Mutex<Srv>>, stores: Stor
 /// Signed in, the Factories tab on show, "Pair" (f1, version 3) in its editor.
 fn start(cx: &mut TestAppContext) -> T<'_> {
     let named = |id: &str, name: &str| { let mut f = super::redraw_tests::factory(); f["id"] = json!(id); f["name"] = json!(name); (id.to_string(), f) };
-    let srv = Arc::new(Mutex::new(Srv { factories: [named("f1", "Pair"), named("f2", "Other")].into(), mode: Mode::Up, saves: vec![], asked: vec![] }));
+    let srv = Arc::new(Mutex::new(Srv { factories: [named("f1", "Pair"), named("f2", "Other")].into(), runs: vec![], triggers: vec![], mode: Mode::Up, saves: vec![], asked: vec![] }));
     let l = TcpListener::bind("127.0.0.1:0").unwrap();
     let base = format!("http://{}", l.local_addr().unwrap());
     let s2 = srv.clone();
@@ -113,6 +127,29 @@ impl T<'_> {
     fn bases(&self) -> Vec<i64> { self.srv.lock().unwrap().saves.iter().map(|x| x["baseVersion"].as_i64().unwrap()).collect() }
     /// Someone else saves it.
     fn elsewhere(&self, id: &str, name: &str) { let mut s2 = self.srv.lock().unwrap(); let f = s2.factories.get_mut(id).unwrap(); f["name"] = json!(name); f["version"] = json!(f["version"].as_i64().unwrap() + 1); }
+}
+
+/// What the lists show, and what is asked (8 to 11).
+impl T<'_> {
+    /// Past the editor: a page of the tab, or the workbench with the panel.
+    fn at(&mut self, place: &'static str) {
+        PLACED.set(place == "panel");
+        let st = self.stores.clone();
+        self.cx.update(|_, cx| {
+            st.projects.update(cx, |p, _| p.open = "demo".into());
+            super::close_sub(cx);
+            if place == "panel" { on_tab("workbench", cx); } else { on_tab("factories", cx); act("view", place, "", cx); }
+        });
+        self.run();
+        self.forget();
+    }
+    fn forget(&mut self) { self.srv.lock().unwrap().asked.clear(); }
+    /// What was asked since, without what it was asked with.
+    fn gets(&mut self) -> Vec<String> { std::mem::take(&mut self.srv.lock().unwrap().asked).iter().map(|p| p.trim_start_matches("/api/").split('?').next().unwrap().to_string()).collect() }
+    fn event(&mut self, name: &str, d: Value) { let st = self.stores.clone(); let e = Event::Server(name.into(), d); self.cx.update(|_, cx| on_batch(&st, &[e], cx)); }
+    fn shows(&mut self) -> Value { let st = self.stores.clone(); self.cx.update(|window, cx| super::state(&st, window, cx))["factories"].take() }
+    fn runs(&self, status: &[&str]) { self.srv.lock().unwrap().runs = status.iter().enumerate().map(|(i, st)| { let mut r = super::redraw_tests::a_run(); r["id"] = json!(format!("r{}", i + 1)); r["status"] = json!(st); r }).collect(); }
+    fn triggers(&self, n: usize) { self.srv.lock().unwrap().triggers = (0..n).map(|i| json!({ "id": format!("t{i}"), "name": format!("Trigger {i}"), "enabled": true, "kind": "time" })).collect(); }
 }
 
 fn is(name: &str, v: i64) -> (String, i64) { (name.into(), v) }
@@ -258,4 +295,159 @@ fn what_a_sign_out_could_not_save_is_there_for_the_same_person(cx: &mut TestAppC
     t.sign_out();
     t.sign_in("ada");
     assert_eq!((t.sub(), t.name(), t.save(), t.has("f1"), t.unsaved()), ("editor f1".into(), "Mine".into(), "Saved".into(), is("Mine", 4), false));
+}
+
+// ─── A window out of sight (8) ───
+
+/// A run's graph on show, its answers given by hand.
+fn on_a_run<'a>(cx: &'a mut TestAppContext, named: &[&str]) -> T<'a> {
+    let mut t = start(cx);
+    t.runs(named);
+    t.at("runs");
+    t.cx.update(|window, _| window.activate_window());
+    t.cx.update(|window, cx| {
+        // (The tab's own screen watches the window.)
+        let screen = Screen::new(false, window, cx);
+        cx.set_global(Held(screen));
+        open_sub("viewer", "r1", cx);
+        view::test::answer(super::redraw_tests::answer(super::redraw_tests::a_run(), &[], 0), cx);
+    });
+    t.run();
+    t.cx.update(|_, cx| view::test::forget_reads(cx));
+    t
+}
+struct Held(#[allow(dead_code)] gpui::Entity<Screen>);
+impl gpui::Global for Held {}
+
+#[gpui::test]
+fn nothing_ticks_in_a_window_out_of_sight(cx: &mut TestAppContext) {
+    let mut t = on_a_run(cx, &["running"]);
+    let ticking = |t: &mut T| t.cx.update(|_, cx| view::test::ticking(cx));
+    let reads = |t: &mut T| t.cx.update(|_, cx| view::test::reads(cx));
+    assert_eq!(ticking(&mut t), [true, true, false]);
+    for hide in [true, false] {
+        // Hidden or minimised; then: behind another window.
+        t.cx.update(|_, cx| view::test::forget_reads(cx));
+        if hide { t.cx.simulate_visibility_change(gpui::WindowVisibility::Hidden); } else { t.cx.deactivate_window(); }
+        t.run();
+        assert_eq!(ticking(&mut t), [false, false, false]);
+        t.wait(200_000);
+        assert_eq!(reads(&mut t), 0);
+        // Events meanwhile wait for it, where it is not seen at all.
+        if hide { t.event("factoryRun", json!({ "id": "r1", "project": "demo" })); t.event("factoryRun", json!({ "id": "r1", "project": "demo" })); t.wait(1000); assert_eq!(reads(&mut t), 0); }
+        // Back: one read, and it ticks again.
+        if hide { t.cx.simulate_visibility_change(gpui::WindowVisibility::Visible); } else { t.cx.update(|window, _| window.activate_window()); }
+        t.run();
+        t.wait(1000);
+        assert_eq!((reads(&mut t), ticking(&mut t)), (1, [true, true, false]));
+    }
+}
+
+// ─── Events (9) ───
+
+#[gpui::test]
+fn a_burst_of_events_is_one_read(cx: &mut TestAppContext) {
+    let mut t = start(cx);
+    t.runs(&["merged"]);
+    t.at("panel");
+    for _ in 0..5 { t.event("factoryRun", json!({ "id": "r1", "project": "demo", "status": "merged" })); t.wait(20); }
+    assert!(t.gets().is_empty(), "gathered");
+    t.wait(250);
+    assert_eq!(t.gets(), ["factory-runs", "factory-triggers"]);
+    // Another project's run is nothing to it.
+    t.event("factoryRun", json!({ "id": "r7", "project": "other", "status": "merged" }));
+    t.wait(1000);
+    assert!(t.gets().is_empty());
+    // Asked again and again while one is out: one more after it.
+    t.cx.update(|_, cx| for _ in 0..4 { super::panel_load(cx); });
+    t.run();
+    assert_eq!(t.gets(), ["factory-runs", "factory-triggers", "factory-runs", "factory-triggers"]);
+    // The tab's page too.
+    t.at("runs");
+    for _ in 0..5 { t.event("factoryRun", json!({ "id": "r1", "project": "demo" })); }
+    t.wait(1000);
+    assert_eq!(t.gets(), ["factory-runs"]);
+}
+
+#[gpui::test]
+fn the_editors_autosaves_are_nothing_to_a_run(cx: &mut TestAppContext) {
+    let mut t = start(cx);
+    t.runs(&["running", "merged"]);
+    t.triggers(1);
+    t.at("panel");
+    assert_eq!(t.shows()["panel"]["state"], "live");
+    t.cx.update(|_, cx| view::test::forget_reads(cx));
+    for _ in 0..3 { t.event("factories", json!({ "id": "f1", "action": "save" })); t.wait(1200); }
+    assert!(t.gets().is_empty());
+    assert_eq!(t.cx.update(|_, cx| view::test::reads(cx)), 0);
+    // Its own: the run is read, the runs are, the triggers are not while it goes.
+    t.event("factoryRun", json!({ "id": "r1", "project": "demo", "status": "waiting" }));
+    t.wait(1000);
+    let asked = t.gets();
+    assert!(asked.iter().any(|p| p == "factory-runs") && asked.iter().any(|p| p == "factory-runs/get") && !asked.iter().any(|p| p == "factory-triggers"), "{asked:?}");
+    // It ends: they are.
+    t.runs(&["merged", "merged"]);
+    t.event("factoryRun", json!({ "id": "r1", "project": "demo", "status": "merged" }));
+    t.wait(1000);
+    assert!(t.gets().iter().any(|p| p == "factory-triggers"));
+    // Idle, the library's changes are news.
+    t.event("factories", json!({ "id": "f1", "action": "save" }));
+    t.wait(1000);
+    assert_eq!(t.gets(), ["factory-runs", "factory-triggers"]);
+}
+
+// ─── A read that fails (10), the fold (11) ───
+
+#[gpui::test]
+fn a_failed_read_is_not_an_empty_list(cx: &mut TestAppContext) {
+    let mut t = start(cx);
+    t.runs(&["merged"]);
+    t.triggers(2);
+    // Nothing on show yet: why, and Retry.
+    t.mode(Mode::Refuse);
+    for (page, retry) in [("library", "retry"), ("runs", "retry"), ("cleanup", "retry")] {
+        t.at(page);
+        assert_eq!((t.shows()[page]["loading"].clone(), t.shows()["library"]["failed"].clone()), (json!(false), json!("The disk is full")), "{page}");
+        t.mode(Mode::Up);
+        t.act(retry);
+        t.run();
+        let v = t.shows();
+        assert_eq!(v["library"]["failed"], "", "{page}");
+        // Read once: it stays when the next one fails.
+        t.mode(Mode::Refuse);
+        t.act("retry");
+        t.run();
+        assert_eq!(t.shows()[page], v[page], "{page}");
+    }
+    assert_eq!(t.shows()["library"]["factories"].as_array().unwrap().len(), 2);
+    t.at("panel");
+    assert_eq!((t.shows()["panel"]["state"].clone(), t.shows()["panel"]["failed"].clone()), (json!("failed"), json!("The disk is full")));
+    t.mode(Mode::Up);
+    t.act("panel-retry");
+    t.run();
+    let v = t.shows()["panel"].take();
+    assert_eq!((v["state"].clone(), v["failed"].clone(), v["earlier"].as_array().unwrap().len(), v["triggers"].as_array().unwrap().len()), (json!("idle"), json!(""), 1, 2));
+    t.mode(Mode::Refuse);
+    t.act("panel-retry");
+    t.run();
+    assert_eq!(t.shows()["panel"], v);
+}
+
+#[gpui::test]
+fn triggers_folded_stay_folded(cx: &mut TestAppContext) {
+    let mut t = start(cx);
+    t.runs(&["merged"]);
+    t.triggers(1);
+    t.at("panel");
+    let open = |t: &mut T| t.shows()["panel"]["triggersOpen"].as_bool().unwrap();
+    assert!(open(&mut t), "a project's first: there are some");
+    t.act("triggers-open");
+    t.event("factoryRun", json!({ "id": "r1", "project": "demo" }));
+    t.wait(1000);
+    assert!(!open(&mut t));
+    // Another project is a first one again.
+    let st = t.stores.clone();
+    t.cx.update(|_, cx| { st.projects.update(cx, |p, _| p.open = "two".into()); on_project(&st, "two", cx); });
+    t.run();
+    assert!(open(&mut t));
 }

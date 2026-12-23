@@ -38,7 +38,7 @@ mod save_tests;
 #[cfg(test)]
 mod typing_tests;
 
-use crundi_core::live::Event;
+use crundi_core::{api::{Api, ApiError, ApiResult}, live::Event};
 use crundi_shell::Stores;
 use crundi_theme::{IconName, T};
 use crundi_widgets as w;
@@ -69,6 +69,12 @@ pub struct Tab {
     clean_loading: bool,
     clean_rows: Shared<Vec<Clean>>,
     clean_days: String,
+    /// The page whose lists are being read, and whether to read once more after.
+    out: Option<String>,
+    again: bool,
+    /// Why the page's list, or the templates, did not come (only told while there is none).
+    failed: String,
+    tpl_failed: String,
 }
 
 #[derive(Default)]
@@ -76,7 +82,11 @@ pub struct Panel {
     project: String,
     active: Option<String>,
     gn: u64,
-    state: String, // none | loading | idle | live
+    state: String, // none | loading | failed | idle | live
+    out: bool,
+    again: bool,
+    failed: String,
+    trig_failed: String,
     earlier: Shared<Vec<RunRow>>,
     earlier_open: bool,
     trigger_rows: Shared<Vec<RunRow>>,
@@ -100,7 +110,17 @@ pub struct F {
     pub chat_name: String,
     /// The transcripts' live chats on show (view.rs ChatView).
     pub chats: Vec<view::ChatView>,
+    /// What the events of the last moments ask to read again, once.
+    due: Due,
+    due_on: bool,
 }
+
+/// What to read again: the tab's page, the run on show, the panel's lists.
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+struct Due { page: bool, run: bool, panel: bool }
+
+/// A burst of events is one read, this long after the first.
+const GATHER_MS: u64 = 250;
 
 fn fresh() -> F {
     F { tab: Tab { view: "library".into(), lib_loading: true, runs_loading: true, clean_loading: true, clean_days: "0".into(), ..Default::default() },
@@ -130,13 +150,13 @@ enum Body {
 /// The tab's page: the one of the three that is picked, and its rows.
 #[derive(Clone, Default, PartialEq, Debug)]
 pub struct Page {
-    view: String, narrow: bool, cols: usize, loading: bool,
+    view: String, narrow: bool, cols: usize, loading: bool, failed: String, tpl_failed: String,
     factories: Shared<Vec<Card>>, templates: Shared<Vec<Tpl>>, runs: Shared<Vec<RunRow>>, leftovers: Shared<Vec<Clean>>, days: String,
 }
 
 /// The panel with no run going.
 #[derive(Clone, Default, PartialEq, Debug)]
-pub struct Idle { earlier: Shared<Vec<RunRow>>, earlier_open: bool, triggers: Shared<Vec<RunRow>>, triggers_open: bool, triggers_loaded: bool }
+pub struct Idle { failed: String, trig_failed: String, earlier: Shared<Vec<RunRow>>, earlier_open: bool, triggers: Shared<Vec<RunRow>>, triggers_open: bool, triggers_loaded: bool }
 
 /// Something may have changed: each part's words are worked out and the ones
 /// that differ are put in; their views draw, and no other.
@@ -150,20 +170,53 @@ pub(crate) fn publish(cx: &mut App) {
     let (f, p) = (h.place.read(cx), h.fields.read(cx));
     let (t, a) = (&f.tab, &f.panel);
     let tab = match t.sub.as_str() { "viewer" => Body::Run(h.run.clone()), "editor" => Body::Edit(h.edit.clone()), "error" => Body::Error(t.sub_error.clone()), _ => Body::Page };
-    let panel = match a.state.as_str() { "live" => Body::Run(h.run.clone()), "idle" => Body::Idle, _ => Body::None };
+    let panel = match a.state.as_str() { "live" => Body::Run(h.run.clone()), "idle" | "failed" => Body::Idle, _ => Body::None };
     let page = Page { view: t.view.clone(), narrow: parts::bounds_of(p, "fx-tab").map(|b| b.size.width < T::FACTORIES_NARROW).unwrap_or(false), ..Default::default() };
+    let page = Page { failed: t.failed.clone(), tpl_failed: t.tpl_failed.clone(), ..page };
     let page = match t.view.as_str() {
         "runs" => Page { loading: t.runs_loading, runs: t.run_rows.clone(), ..page },
         "cleanup" => Page { loading: t.clean_loading, leftovers: t.clean_rows.clone(), days: t.clean_days.clone(), ..page },
         _ => Page { loading: t.lib_loading, cols: lib_cols(p), factories: t.factories.clone(), templates: t.templates.clone(), ..page },
     };
-    let idle = Idle { earlier: a.earlier.clone(), earlier_open: a.earlier_open, triggers: a.trigger_rows.clone(), triggers_open: a.triggers_open, triggers_loaded: a.triggers_loaded };
+    let idle = Idle { failed: a.failed.clone(), trig_failed: a.trig_failed.clone(), earlier: a.earlier.clone(), earlier_open: a.earlier_open, triggers: a.trigger_rows.clone(), triggers_open: a.triggers_open, triggers_loaded: a.triggers_loaded };
     let badge = f.badge.clone();
     Part::set(&h.shown.tab, Shape { body: tab, dialogs, sheet }, cx);
     Part::set(&h.shown.panel, Shape { body: panel, dialogs, sheet }, cx);
     Part::set(&h.shown.page, page, cx);
     Part::set(&h.shown.idle, idle, cx);
     Part::set(&h.shown.badge, badge, cx);
+}
+
+// ─── The window in front ───
+
+/// Crundi's window as the last screen placed in it saw it: hidden, minimised
+/// or behind another, nothing here ticks or reads (as Git's: workspace's
+/// git/poll.rs); come back to, it reads once.
+struct Front { window: Option<AnyWindowHandle>, active: bool, visible: bool }
+impl Default for Front { fn default() -> Self { Front { window: None, active: true, visible: true } } }
+impl Global for Front {}
+
+/// The window can be seen (as far as the system says), and is the active one.
+/// (With none placed yet: it is about to be. Closed to the tray: neither.)
+fn front(cx: &mut App) -> (bool, bool) {
+    let f = cx.default_global::<Front>();
+    let (w, on) = (f.window, (f.visible, f.visible && f.active));
+    if w.is_some_and(|w| !cx.windows().contains(&w)) { (false, false) } else { on }
+}
+pub(crate) fn in_front(cx: &mut App) -> bool { front(cx).1 }
+
+/// The window as it is now.
+fn look(window: &Window, cx: &mut App) {
+    let was = in_front(cx);
+    let (window, active, visible) = (window.window_handle(), window.is_window_active(), window.is_visible());
+    *cx.default_global::<Front>() = Front { window: Some(window), active, visible };
+    if was == in_front(cx) { return; }
+    // (The workbench may be the one that places the panel now.)
+    cx.defer(|cx| {
+        view::sync_ticks(cx);
+        // What came meanwhile is in the next answer.
+        if in_front(cx) { with(cx, |s| s.due.run = true); read_due(cx); }
+    });
 }
 
 /// The Factories tab, or the Factory panel's body: layout, placing the views
@@ -177,11 +230,12 @@ pub struct Screen {
     edit: Option<Entity<edit::EditView>>,
     dialogs: Entity<Leaf<dlg::Open>>,
     sheet: Entity<dlg::SheetView>,
-    _sub: Subscription,
+    _subs: [Subscription; 3],
 }
 
 impl Screen {
-    fn new(panel: bool, cx: &mut App) -> Entity<Screen> {
+    fn new(panel: bool, window: &mut Window, cx: &mut App) -> Entity<Screen> {
+        look(window, cx);
         publish(cx);
         let h = store::handles(cx);
         let shape = if panel { h.shown.panel } else { h.shown.tab };
@@ -189,7 +243,11 @@ impl Screen {
         let idle = Leaf::new("factory-panel", &h.shown.idle, &h.fields, panel_idle, cx);
         let dialogs = Leaf::new("factory-dialogs", &h.shown.dialogs, &h.fields, dlg::dialogs_view, cx);
         let sheet = dlg::SheetView::new(cx);
-        cx.new(|cx| Screen { panel, _sub: cx.observe(&shape, |_, _, cx| cx.notify()), shape, page, idle, run: None, edit: None, dialogs, sheet })
+        cx.new(|cx| Screen { panel, _subs: [
+            cx.observe(&shape, |_, _, cx| cx.notify()),
+            cx.observe_window_activation(window, |_, window, cx| look(window, cx)),
+            cx.observe_window_visibility(window, |_, _, window, cx| look(window, cx)),
+        ], shape, page, idle, run: None, edit: None, dialogs, sheet })
     }
 }
 
@@ -233,9 +291,9 @@ impl Render for TabRoot {
 }
 
 /// The Factories tab's view (lib.rs's registry).
-pub fn tab(_: &Stores, _window: &mut Window, cx: &mut App) -> AnyView {
+pub fn tab(_: &Stores, window: &mut Window, cx: &mut App) -> AnyView {
     with(cx, |s| s.cur_tab = "factories".into());
-    let screen = Screen::new(false, cx);
+    let screen = Screen::new(false, window, cx);
     cx.new(|_| TabRoot(screen)).into()
 }
 
@@ -247,10 +305,10 @@ pub fn init(cx: &mut App) {
     crundi_workbench::register_kind(cx, crundi_workbench::PaneKind {
         prefix: "panel:factory",
         chat: false,
-        make: std::rc::Rc::new(|_, _stores, _window, cx| {
+        make: std::rc::Rc::new(|_, _stores, window, cx| {
             // Placed (again): read on its first draw.
             with(cx, |s| s.panel.asked = false);
-            let screen = Screen::new(true, cx);
+            let screen = Screen::new(true, window, cx);
             let shape = store::handles(cx).shown.panel;
             let s2 = shape.clone();
             crundi_workbench::PaneParts {
@@ -285,7 +343,7 @@ pub fn unsaved(cx: &mut App) -> bool { edit::unsaved(cx) }
 pub fn save_unsaved(cx: &mut App, then: impl FnOnce(bool, &mut App) + 'static) { edit::save(cx, then) }
 
 pub fn on_signed_out(_: &Stores, cx: &mut App) {
-    with(cx, |s| { let view = s.tab.view.clone(); let t = s.cur_tab.clone(); *s = fresh(); s.tab.view = if view.is_empty() { "library".into() } else { view }; s.cur_tab = t; });
+    with(cx, |s| { let view = s.tab.view.clone(); let t = s.cur_tab.clone(); let gn = (s.tab.gn + 1, s.panel.gn + 1); *s = fresh(); (s.tab.gn, s.panel.gn) = gn; s.tab.view = if view.is_empty() { "library".into() } else { view }; s.cur_tab = t; });
     store::handles(cx).lists.update(cx, |l, _| *l = Default::default());
     view::reset(cx);
     edit::on_signed_out(cx);
@@ -326,7 +384,7 @@ pub fn on_batch(_: &Stores, batch: &[Event], cx: &mut App) {
                 }
             }
             Event::Server(n, d) if n == "factoryRun" => run_event(d, cx),
-            Event::Server(n, _) if n == "factories" => run_event(&json!({ "kind": "factories" }), cx),
+            Event::Server(n, d) if n == "factories" => { let mut d = if d.is_object() { d.clone() } else { json!({}) }; d["kind"] = json!("factories"); run_event(&d, cx) }
             Event::Connected(true) => {
                 if tab_visible(cx) { let sub = with(cx, |s| s.tab.sub.clone()); if sub.is_empty() { show_tab_view(cx); } else if sub == "viewer" { view::fetch(cx); } }
                 if panel_visible(cx) { panel_shown(cx); }
@@ -336,20 +394,33 @@ pub fn on_batch(_: &Stores, batch: &[Event], cx: &mut App) {
     }
 }
 
-/// The web's runEvent(): every view that listens hears a run's change.
+/// The web's runEvent(): what listens and is on show reads again, once for a
+/// burst. The library's own changes (the editor's autosave, about every 1.2 s)
+/// change no run: with one on show they are nothing to it.
 fn run_event(d: &Value, cx: &mut App) {
-    if tab_visible(cx) {
-        let (sub, view) = with(cx, |s| (s.tab.sub.clone(), s.tab.view.clone()));
-        if sub.is_empty() && (view == "runs" || (view == "library" && s(d, "kind") == "factories")) { show_tab_view(cx); }
-    }
-    let id = s(d, "id");
-    if view::showing(cx) && (id.is_empty() || id == view::run_id(cx)) { view::fetch(cx); }
-    if panel_visible(cx) {
-        let p = s(d, "project").to_lowercase();
-        let mine = with(cx, |s| s.panel.project.clone());
-        if p.is_empty() || p == mine { panel_load(cx); }
-    }
-    publish(cx);
+    let (id, p) = (s(d, "id"), s(d, "project").to_lowercase());
+    let lib = s(d, "kind") == "factories";
+    let loose = lib && p.is_empty();
+    let (sub, view, mine, live) = with(cx, |s| (s.tab.sub.clone(), s.tab.view.clone(), s.panel.project.clone(), s.panel.active.clone()));
+    let run = view::run_id(cx);
+    let due = Due {
+        page: tab_visible(cx) && sub.is_empty() && ((view == "runs" && !loose) || (view == "library" && lib)),
+        run: !lib && view::placed(cx) && (id.is_empty() || id == run),
+        panel: panel_visible(cx) && !(loose && live.is_some()) && (p.is_empty() || p == mine || (!id.is_empty() && live.as_deref() == Some(&id))),
+    };
+    if due == Due::default() { return; }
+    let first = with(cx, |s| { let d = &mut s.due; (d.page, d.run, d.panel) = (d.page || due.page, d.run || due.run, d.panel || due.panel); !std::mem::replace(&mut s.due_on, true) });
+    if first { parts::after(cx, GATHER_MS, |cx| { with(cx, |s| s.due_on = false); read_due(cx); }); }
+}
+
+/// Read again what is due and on show; with the window out of sight it waits
+/// until it is back.
+fn read_due(cx: &mut App) {
+    if !front(cx).0 { return; }
+    let due = with(cx, |s| std::mem::take(&mut s.due));
+    if due.page && tab_visible(cx) && with(cx, |s| s.tab.sub.is_empty()) { show_tab_view(cx); }
+    if due.run && view::placed(cx) { view::fetch(cx); }
+    if due.panel && panel_visible(cx) { panel_load(cx); }
 }
 
 pub(crate) fn tab_visible(cx: &mut App) -> bool { with(cx, |s| s.cur_tab == "factories") }
@@ -357,6 +428,8 @@ pub(crate) fn tab_visible(cx: &mut App) -> bool { with(cx, |s| s.cur_tab == "fac
 /// The panel is in the workbench on show. Never call it while the workbench draws.
 pub(crate) fn panel_visible(cx: &mut App) -> bool {
     if with(cx, |s| s.cur_tab != "workbench") { return false; }
+    #[cfg(test)]
+    if save_tests::PLACED.get() { return true; }
     crundi_workbench::workbench(cx).map(|wb| wb.update(cx, |w, _| w.mosaic().keys().iter().any(|k| k == "panel:factory"))).unwrap_or(false)
 }
 
@@ -378,7 +451,7 @@ fn show_tab_view(cx: &mut App) {
 }
 
 fn set_view(v: &str, cx: &mut App) {
-    with(cx, |s| { s.tab.view = v.to_string(); match v { "runs" => s.tab.runs_loading = true, "cleanup" => s.tab.clean_loading = true, _ => s.tab.lib_loading = true } });
+    with(cx, |s| { s.tab.view = v.to_string(); s.tab.failed.clear(); s.tab.tpl_failed.clear(); match v { "runs" => s.tab.runs_loading = true, "cleanup" => s.tab.clean_loading = true, _ => s.tab.lib_loading = true } });
     show_tab_view(cx);
 }
 
@@ -411,28 +484,50 @@ pub(crate) fn open_run_in_tab(id: &str, cx: &mut App) {
     edit::leave(cx, move |cx| { with(cx, |s| s.tab.view = "runs".into()); open_sub("viewer", &id, cx); });
 }
 
-fn load_library(cx: &mut App) {
-    let gn = with(cx, |s| { s.tab.gn += 1; s.tab.gn });
-    // As the web: a library that could not be read shows as empty.
-    crundi_shell::call(cx, |api| {
-        let f = api.get("/api/factories").unwrap_or_else(|_| json!({ "factories": [] }));
-        let t = api.get("/api/factory-templates").unwrap_or_else(|_| json!({ "templates": [] }));
-        Ok(json!({ "f": f, "t": t }))
-    }, move |r, cx| {
-        let v = r.unwrap_or(Value::Null);
+// ─── Reading a list ───
+
+/// A read's answer among others in one call: one that failed says why in it,
+/// a sign-in that ended ends the call.
+fn part(r: ApiResult) -> ApiResult { match r { Err(ApiError::SignedOut) => Err(ApiError::SignedOut), Err(e) => Ok(json!({ "ok": false, "error": e.to_string() })), ok => ok } }
+
+/// The list `k` of an answer; or why there is none (not the same as an empty one).
+fn list_in(v: &Value, k: &str) -> Result<Vec<Value>, String> {
+    match v.get(k).and_then(|x| x.as_array()) { Some(l) => Ok(l.clone()), None => Err(parts::err_text(v, "the server did not answer")) }
+}
+
+/// The page on show reads its lists: one request out, asked again meanwhile
+/// it reads once more after. `put` puts the answer in.
+fn read_page(cx: &mut App, work: impl FnOnce(&Api) -> ApiResult + Send + 'static, put: impl FnOnce(&Value, &mut App) + 'static) {
+    if crundi_shell::api(cx).is_none() { return; }
+    let gn = with(cx, |s| { let t = &mut s.tab; if t.out.as_ref() == Some(&t.view) { t.again = true; return None; } t.gn += 1; t.out = Some(t.view.clone()); t.again = false; Some(t.gn) });
+    let Some(gn) = gn else { return };
+    crundi_shell::call(cx, work, move |r, cx| {
         if with(cx, |s| s.tab.gn != gn) { return; }
-        let list = arr(&v["f"], "factories").to_vec();
-        let tpls = arr(&v["t"], "templates").to_vec();
-        store::handles(cx).lists.update(cx, |l, _| { store::put_list(&mut l.factories, list); l.templates.put(tpls); });
-        render_library(cx);
+        let again = with(cx, |s| { s.tab.out = None; std::mem::take(&mut s.tab.again) });
+        put(&r.unwrap_or_else(|e| json!({ "error": e })), cx);
         publish(cx);
+        if again { show_tab_view(cx); }
+    });
+}
+
+fn load_library(cx: &mut App) {
+    read_page(cx, |api| Ok(json!({ "f": part(api.get("/api/factories"))?, "t": part(api.get("/api/factory-templates"))? })), |v, cx| {
+        let (list, tpls) = (list_in(&v["f"], "factories"), list_in(&v["t"], "templates"));
+        // What did not come leaves what is shown as it is.
+        let have = store::handles(cx).lists.update(cx, |l, _| {
+            let failed = match list { Ok(x) => { store::put_list(&mut l.factories, x); None } Err(e) => l.factories.is_none().then_some(e) };
+            let tpl_failed = match tpls { Ok(x) => { l.templates.put(x); None } Err(e) => l.templates.is_empty().then_some(e) };
+            (failed.unwrap_or_default(), tpl_failed.unwrap_or_default())
+        });
+        with(cx, |s| { (s.tab.failed, s.tab.tpl_failed) = have; s.tab.lib_loading = false; });
+        render_library(cx);
     });
 }
 
 fn render_library(cx: &mut App) {
     let busy = with(cx, |s| s.tab.busy_tpl.clone());
     let (list, tpls) = { let l = store::handles(cx).lists; let l = l.read(cx); (l.factories.clone(), l.templates.clone()) };
-    let Some(list) = list else { return };
+    let list = list.unwrap_or_default();
     let now = model::now_ms();
     let cards: Vec<Card> = list.iter().map(|f| Card {
         id: s(f, "id"), name: s(f, "name"), runnable: b(f, "runnable"),
@@ -456,26 +551,29 @@ pub(crate) fn run_row(r: &Value, now: f64, earlier: bool) -> RunRow {
 }
 
 fn load_runs(cx: &mut App) {
-    let gn = with(cx, |s| { s.tab.gn += 1; s.tab.gn });
-    get(cx, "/api/factory-runs".into(), move |j, cx| {
-        if with(cx, |s| s.tab.gn != gn) { return; }
-        let runs = arr(&j, "runs").to_vec();
+    read_page(cx, |api| api.get("/api/factory-runs"), |j, cx| {
+        let runs = list_in(j, "runs");
         let now = model::now_ms();
-        let rows: Vec<RunRow> = runs.iter().map(|r| run_row(r, now, false)).collect();
-        store::handles(cx).lists.update(cx, |l, _| store::put_list(&mut l.runs, runs));
-        with(cx, |s| { s.tab.run_rows.put(rows); s.tab.runs_loading = false; });
+        let rows = runs.as_ref().ok().map(|l| l.iter().map(|r| run_row(r, now, false)).collect::<Vec<RunRow>>());
+        let failed = store::handles(cx).lists.update(cx, |l, _| match runs { Ok(x) => { store::put_list(&mut l.runs, x); None } Err(e) => l.runs.is_none().then_some(e) });
+        with(cx, |s| { if let Some(rows) = rows { s.tab.run_rows.put(rows); } s.tab.failed = failed.unwrap_or_default(); s.tab.runs_loading = false; });
     });
 }
 
 fn load_cleanup(cx: &mut App) {
-    let gn = with(cx, |s| { s.tab.gn += 1; s.tab.gn });
-    get(cx, "/api/factory-cleanup".into(), move |j, cx| {
-        if with(cx, |s| s.tab.gn != gn) { return; }
-        let items = arr(&j, "items").to_vec();
+    read_page(cx, |api| api.get("/api/factory-cleanup"), |j, cx| {
+        let items = match list_in(j, "items") {
+            Ok(x) => x,
+            Err(e) => {
+                let none = store::handles(cx).lists.read(cx).leftovers.is_none();
+                with(cx, |s| { if none { s.tab.failed = e; } s.tab.clean_loading = false; });
+                return;
+            }
+        };
         let settings = j.get("settings").cloned().unwrap_or(json!({}));
         let days = (n(&settings, "autoDeleteDays") as i64).to_string();
         store::handles(cx).lists.update(cx, |l, _| match l.leftovers.as_mut() { Some(x) => { x.0.put(items); x.1 = settings; } None => l.leftovers = Some((items.into(), settings)) });
-        with(cx, |s| { s.tab.picks.clear(); s.tab.clean_days = days; s.tab.clean_loading = false; });
+        with(cx, |s| { s.tab.picks.clear(); s.tab.clean_days = days; s.tab.failed.clear(); s.tab.clean_loading = false; });
         render_cleanup(cx);
     });
 }
@@ -579,53 +677,81 @@ fn panel_shown(cx: &mut App) {
     if view::is_panel(cx) { view::fetch(cx); view::sync_ticks(cx); }
 }
 
+/// The panel's lists: the project's runs, and its triggers when none is
+/// going. One request out; asked again meanwhile it reads once more after.
 pub(crate) fn panel_load(cx: &mut App) {
     let p = crundi_shell::project(cx).to_lowercase();
-    let gn = with(cx, |s| { let changed = s.panel.project != p; s.panel.project = p.clone(); if changed { s.panel.active = None; } s.panel.gn += 1; s.panel.asked = true; s.panel.gn });
+    let changed = with(cx, |s| { s.panel.asked = true; s.panel.project != p });
+    if changed {
+        // Another project: nothing of the last one stays on show.
+        if view::is_panel(cx) { view::close(cx); }
+        with(cx, |s| s.panel = Panel { project: p.clone(), asked: true, gn: s.panel.gn + 1, earlier_open: s.panel.earlier_open, state: "loading".into(), ..Default::default() });
+        publish(cx);
+    }
     if p.is_empty() { with(cx, |s| s.panel.state = "none".into()); return; }
+    if crundi_shell::api(cx).is_none() { return; }
+    let gn = with(cx, |s| { let a = &mut s.panel; if a.out { a.again = true; return None; } a.out = true; a.again = false; a.gn += 1; Some(a.gn) });
+    let Some(gn) = gn else { return };
     let path = format!("/api/factory-runs?project={}", parts::enc(&p));
     let tpath = format!("/api/factory-triggers?project={}", parts::enc(&p));
     crundi_shell::call(cx, move |api| {
-        let r = api.get(&path).unwrap_or_else(|_| json!({ "runs": [] }));
-        let t = api.get(&tpath).unwrap_or_else(|_| json!({ "triggers": [] }));
-        Ok(json!({ "r": r, "t": t }))
+        let r = part(api.get(&path))?;
+        // The web's bench: a run going is all it shows.
+        let idle = list_in(&r, "runs").is_ok_and(|l| !l.iter().any(model::is_active));
+        Ok(json!({ "t": if idle { part(api.get(&tpath))? } else { Value::Null }, "r": r }))
     }, move |r, cx| {
-        let v = r.unwrap_or(Value::Null);
         if with(cx, |s| s.panel.gn != gn) { return; }
-        let runs = arr(&v["r"], "runs").to_vec();
-        let triggers = arr(&v["t"], "triggers").to_vec();
-        store::handles(cx).lists.update(cx, |l, _| l.put_project(&p, runs, triggers));
-        let store::OfProject { runs, triggers } = store::handles(cx).lists.read(cx).of(&p);
-        let active = runs.iter().find(|r| model::is_active(r)).map(|r| s(r, "id"));
-        let was = with(cx, |s| { let w = s.panel.active.clone(); s.panel.active = active.clone(); w });
-        if let Some(id) = active {
-            // A run is going: the panel is its live graph; it keeps itself up to date.
-            if was.as_deref() == Some(id.as_str()) && view::is_panel(cx) && view::run_id(cx) == id { publish(cx); return; }
-            with(cx, |s| s.panel.state = "live".into());
-            view::open(&id, true, cx);
-            publish(cx);
-            return;
-        }
-        if was.is_some() && view::is_panel(cx) { view::close(cx); }
-        let now = model::now_ms();
-        let earlier: Vec<RunRow> = runs.iter().take(8).map(|r| run_row(r, now, true)).collect();
-        let trows: Vec<RunRow> = triggers.iter().map(|t| {
-            let q = arr(t, "queue").len();
-            RunRow {
-                id: s(t, "id"), name: s(t, "name"), task: model::trigger_when(t), meta: model::trigger_last(t, now), off: !b(t, "enabled"),
-                tag1: if b(t, "enabled") { String::new() } else { "off".into() }, tag2: if q > 0 { format!("{q} waiting") } else { String::new() }, ..Default::default()
-            }
-        }).collect();
-        with(cx, |s| {
-            // The web draws the panel anew on each load: Triggers open when there are any.
-            s.panel.triggers_open = !trows.is_empty();
-            s.panel.earlier.put(earlier); s.panel.trigger_rows.put(trows);
-            s.panel.triggers_loaded = true;
-            s.panel.state = "idle".into();
-        });
+        let again = with(cx, |s| { s.panel.out = false; std::mem::take(&mut s.panel.again) });
+        panel_answer(&p, &r.unwrap_or_else(|e| json!({ "r": { "error": e } })), cx);
         publish(cx);
+        if again { panel_load(cx); }
     });
 }
+
+fn panel_answer(p: &str, v: &Value, cx: &mut App) {
+    let runs = match list_in(&v["r"], "runs") {
+        Ok(l) => l,
+        // What is drawn stays; with nothing drawn: why, and Retry.
+        Err(e) => { with(cx, |s| if !matches!(s.panel.state.as_str(), "live" | "idle") { s.panel.state = "failed".into(); s.panel.failed = e; }); return; }
+    };
+    let triggers = (!v["t"].is_null()).then(|| list_in(&v["t"], "triggers"));
+    let failed = triggers.as_ref().and_then(|t| t.as_ref().err().cloned());
+    store::handles(cx).lists.update(cx, |l, _| l.put_project(p, runs, triggers.and_then(|t| t.ok())));
+    let store::OfProject { runs, triggers } = store::handles(cx).lists.read(cx).of(p);
+    let active = runs.iter().find(|r| model::is_active(r)).map(|r| s(r, "id"));
+    let was = with(cx, |s| { s.panel.failed.clear(); std::mem::replace(&mut s.panel.active, active.clone()) });
+    if let Some(id) = active {
+        // A run is going: the panel is its live graph; it keeps itself up to date.
+        if was.as_deref() == Some(id.as_str()) && view::is_panel(cx) && view::run_id(cx) == id { return; }
+        with(cx, |s| s.panel.state = "live".into());
+        view::open(&id, true, cx);
+        return;
+    }
+    if was.is_some() && view::is_panel(cx) { view::close(cx); }
+    let now = model::now_ms();
+    let earlier: Vec<RunRow> = runs.iter().take(8).map(|r| run_row(r, now, true)).collect();
+    let trows: Vec<RunRow> = triggers.iter().map(|t| {
+        let q = arr(t, "queue").len();
+        RunRow {
+            id: s(t, "id"), name: s(t, "name"), task: model::trigger_when(t), meta: model::trigger_last(t, now), off: !b(t, "enabled"),
+            tag1: if b(t, "enabled") { String::new() } else { "off".into() }, tag2: if q > 0 { format!("{q} waiting") } else { String::new() }, ..Default::default()
+        }
+    }).collect();
+    with(cx, |s| {
+        let a = &mut s.panel;
+        match failed {
+            // (Told under Triggers, open for it, while none are known.)
+            Some(e) => if !a.triggers_loaded { a.trig_failed = e; a.triggers_open = true; }
+            // The project's first: open when there are any. After that the fold is the person's.
+            None => { if !a.triggers_loaded { a.triggers_open = !trows.is_empty(); } a.triggers_loaded = true; a.trig_failed.clear(); a.trigger_rows.put(trows); }
+        }
+        a.earlier.put(earlier);
+        a.state = "idle".into();
+    });
+}
+
+/// A trigger was saved: the list it is in is open.
+pub(crate) fn show_triggers(cx: &mut App) { with(cx, |s| s.panel.triggers_open = true); }
 
 // ─── Everything a button does ───
 
@@ -649,6 +775,8 @@ pub(crate) fn act(a: &str, x: &str, y: &str, cx: &mut App) {
         "sub-back" => close_sub(cx),
         "panel-start" => { let p = with(cx, |s| s.panel.project.clone()); dlg::open_start(dlg::StartOpts { project: p, factory: String::new(), then: dlg::Then::Panel }, cx); }
         "trigger" => { let p = with(cx, |s| s.panel.project.clone()); dlg::open_trigger(&p, x, cx); }
+        "retry" => show_tab_view(cx),
+        "panel-retry" => panel_load(cx),
         "earlier-open" => with(cx, |s| s.panel.earlier_open = !s.panel.earlier_open),
         "triggers-open" => with(cx, |s| s.panel.triggers_open = !s.panel.triggers_open),
         "cv-zoom-in" | "cv-zoom-out" | "cv-fit" => { let k = a.trim_start_matches("cv-"); if x == "v" { view::control(cx, k) } else { edit::control(cx, k) } }
@@ -751,6 +879,12 @@ pub(crate) fn run_row_view(id: impl Into<ElementId>, r: &RunRow, with_project: b
         .into_any_element()
 }
 
+/// A list that did not come, and why, in its place.
+// 4a: error_state gets the web's failMsg look with its page
+fn did_not_load(id: &'static str, what: &str, why: &str, again: &'static str) -> AnyElement {
+    div().w_full().child(w::error_state(id, format!("Could not load the {what}: {why}"), move |_, _, cx| act(again, "", "", cx))).into_any_element()
+}
+
 fn tab_page(u: &Page, p: &mut parts::P, window: &mut Window, cx: &mut Context<parts::P>) -> AnyElement {
     let (view, narrow, loading) = (u.view.as_str(), u.narrow, u.loading);
     let pad = if narrow { T::SP_10 } else { T::SP_16 };
@@ -764,7 +898,13 @@ fn tab_page(u: &Page, p: &mut parts::P, window: &mut Window, cx: &mut Context<pa
             .child(btn("fx-import", "Import", Some(IconName::Upload), "ghost", true, narrow).on_click(|_, _, cx| act("import", "", "", cx)))
             .child(btn("fx-new", "New factory", Some(IconName::Plus), "primary", true, narrow).on_click(|_, _, cx| act("new", "", "", cx))));
     let mut body = div().id("fx-body").relative().flex().flex_col().flex_1().min_h_0().overflow_y_scroll().p(pad).gap(T::SP_12);
+    if !u.failed.is_empty() {
+        let what = match view { "runs" => "runs", "cleanup" => "leftovers", _ => "factories" };
+        body = body.child(did_not_load("fx-failed", what, &u.failed, "retry"));
+    }
     match view {
+        // (Nothing to say of a list nobody knows.)
+        "runs" | "cleanup" if !u.failed.is_empty() => {}
         "runs" => {
             let rows = &u.runs;
             body = body.gap(T::SP_8);
@@ -778,10 +918,11 @@ fn tab_page(u: &Page, p: &mut parts::P, window: &mut Window, cx: &mut Context<pa
             let (cards, tpls, cols) = (&u.factories, &u.templates, u.cols);
             body = body.child(div().relative().w_full().h(px(1.)).child(parts::probe(cx.entity(), "fx-lib", |_, _| {})));
             if loading { body = body.child(note("note", "Loading…")); }
-            if !loading && cards.is_empty() {
+            if !loading && cards.is_empty() && u.failed.is_empty() {
                 body = body.child(note("note", "No factories of your own yet. A factory is a team: a Manager who owns the change request and employees with personas, wired together as a flow of steps and decisions. Start from one of the templates below, build your own with New factory, or ask any Claude chat to build one for you."));
             }
             body = body.child(grid(cols, cards.iter().enumerate().map(|(i, c)| factory_card(i, c)).collect()));
+            if !loading && !u.tpl_failed.is_empty() && u.failed.is_empty() { body = body.child(did_not_load("fx-tpl-failed", "templates", &u.tpl_failed, "retry")); }
             if !loading && !tpls.is_empty() {
                 body = body.child(div().flex().flex_col().gap(T::SP_2).pt(T::SP_8)
                     .child(div().text_size(T::TEXT_14).font_weight(T::W_BOLD).child("Templates"))
@@ -829,6 +970,7 @@ fn cleanup_body(u: &Page, p: &mut parts::P, window: &mut Window, cx: &mut Contex
 
 fn panel_idle(u: &Idle, _: &mut parts::P, _: &mut Window, _: &mut Context<parts::P>) -> AnyElement {
     let (earlier, eopen, triggers, topen, tloaded) = (&u.earlier, u.earlier_open, &u.triggers, u.triggers_open, u.triggers_loaded);
+    if !u.failed.is_empty() { return div().size_full().p(T::SP_12).child(did_not_load("fx-panel-failed", "runs", &u.failed, "panel-retry")).into_any_element(); }
     let mut d = div().id("fx-panel").flex().flex_col().size_full().min_h_0().overflow_y_scroll().p(T::SP_12).gap(T::SP_10)
         .child(note("note", "A factory is a team of Claude employees, run by a Manager, that takes a large piece of work from start to finish in its own worktree. One runs at a time per project."))
         .child(div().child(btn("fx-panel-start", "Start a factory", Some(IconName::Play), "primary", true, false).on_click(|_, _, cx| act("panel-start", "", "", cx))));
@@ -840,12 +982,13 @@ fn panel_idle(u: &Idle, _: &mut parts::P, _: &mut Window, _: &mut Context<parts:
             d = d.child(l);
         }
     }
-    if tloaded {
-        let t = format!("Triggers{}: start a run by itself", if triggers.is_empty() { String::new() } else { format!(" ({})", triggers.len()) });
+    if tloaded || !u.trig_failed.is_empty() {
+        let t = format!("Triggers{}: start a run by itself", if triggers.is_empty() || !tloaded { String::new() } else { format!(" ({})", triggers.len()) });
         d = d.child(div().pt(T::SP_2).child(w::disclosure("fx-triggers", t, topen).on_click(|_, _, cx| act("triggers-open", "", "", cx))));
         if topen {
             let mut l = div().flex().flex_col().gap(T::SP_8);
-            if triggers.is_empty() { l = l.child(note("note", "Start a factory at a time of day, when a kanban card enters a column, or when a webhook is called (CI, an issue tracker). The change request is filled in from the card or the call.")); }
+            if !u.trig_failed.is_empty() { l = l.child(did_not_load("fx-triggers-failed", "triggers", &u.trig_failed, "panel-retry")); }
+            else if triggers.is_empty() { l = l.child(note("note", "Start a factory at a time of day, when a kanban card enters a column, or when a webhook is called (CI, an issue tracker). The change request is filled in from the card or the call.")); }
             for (i, r) in triggers.iter().enumerate() { let id = r.id.clone(); l = l.child(run_row_view(("fx-trigger", i), r, false, move |cx| act("trigger", &id, "", cx))); }
             l = l.child(div().child(btn("fx-add-trigger", "Add a trigger", Some(IconName::Plus), "", true, false).on_click(|_, _, cx| act("trigger", "", "", cx))));
             d = d.child(l);
@@ -926,13 +1069,13 @@ pub fn state(_: &Stores, _window: &mut Window, cx: &mut App) -> Value {
     let f = with(cx, |s| json!({
         "view": s.tab.view, "sub": s.tab.sub, "subError": s.tab.sub_error, "badge": s.badge,
         "library": {
-            "loading": s.tab.lib_loading, "empty": s.tab.factories.is_empty(), "cols": cols,
+            "loading": s.tab.lib_loading, "empty": s.tab.factories.is_empty(), "cols": cols, "failed": s.tab.failed, "templatesFailed": s.tab.tpl_failed,
             "factories": s.tab.factories.iter().map(|c| json!({ "id": c.id, "name": c.name, "runnable": c.runnable, "chip": c.chip, "desc": c.desc, "meta": c.meta })).collect::<Vec<_>>(),
             "templates": s.tab.templates.iter().map(|c| json!({ "id": c.id, "name": c.name, "team": c.team })).collect::<Vec<_>>(),
         },
         "runs": { "loading": s.tab.runs_loading, "items": s.tab.run_rows.iter().map(runrow).collect::<Vec<_>>() },
         "cleanup": { "loading": s.tab.clean_loading, "days": s.tab.clean_days, "items": s.tab.clean_rows.iter().map(|c| json!({ "id": c.id, "title": c.title, "meta": c.meta, "size": c.size, "age": c.age, "picked": c.picked, "warn": c.warn })).collect::<Vec<_>>() },
-        "panel": { "state": s.panel.state, "earlier": s.panel.earlier.iter().map(runrow).collect::<Vec<_>>(), "earlierOpen": s.panel.earlier_open, "triggers": s.panel.trigger_rows.iter().map(runrow).collect::<Vec<_>>(), "triggersOpen": s.panel.triggers_open },
+        "panel": { "state": s.panel.state, "earlier": s.panel.earlier.iter().map(runrow).collect::<Vec<_>>(), "earlierOpen": s.panel.earlier_open, "triggers": s.panel.trigger_rows.iter().map(runrow).collect::<Vec<_>>(), "triggersOpen": s.panel.triggers_open, "failed": s.panel.failed, "triggersFailed": s.panel.trig_failed },
     }));
     let mut f = f;
     f["viewer"] = view::props(cx);

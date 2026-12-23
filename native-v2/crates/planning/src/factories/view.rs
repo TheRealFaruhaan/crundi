@@ -203,8 +203,11 @@ pub fn reset(cx: &mut App) { let gn = with(cx, |v| v.gn + 1); store::show_run(V 
 pub fn run_id(cx: &mut App) -> String { with(cx, |v| v.id.clone()) }
 pub fn is_panel(cx: &mut App) -> bool { with(cx, |v| v.open && v.panel) }
 
-/// Whether the graph is on show where it lives (its tab, or the panel on the workbench).
-pub fn showing(cx: &mut App) -> bool {
+/// The graph is on show, in a window the person has in front.
+pub fn showing(cx: &mut App) -> bool { super::in_front(cx) && placed(cx) }
+
+/// Whether the graph is placed where it lives (its tab, or the panel on the workbench).
+pub fn placed(cx: &mut App) -> bool {
     let (open, panel) = with(cx, |v| (v.open, v.panel));
     if !open { return false; }
     if panel { super::panel_visible(cx) } else { super::tab_visible(cx) && fwith(cx, |s| s.tab.sub == "viewer") }

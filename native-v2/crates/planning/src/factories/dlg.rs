@@ -566,6 +566,7 @@ fn save_trigger(cx: &mut App) {
         let t = r["trigger"].clone();
         with(cx, |d| d.tr.saved = Some(t.clone()));
         parts::toast_ok(cx, "Saved.");
+        super::show_triggers(cx);
         super::panel_load(cx);
         if s(&t, "kind") == "webhook" { render_hook(Some(&t), cx); with(cx, |d| d.tr.title = "Trigger".into()); } else { close_trigger(cx); }
     });
