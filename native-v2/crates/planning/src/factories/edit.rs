@@ -44,12 +44,12 @@ pub struct Insp {
     pub name: String, pub description: String, pub cr: Vec<CrSec>, pub cr_default: bool, pub cr_full: bool,
     pub mmode_i: usize, pub mmode_hint: String, pub tmode_i: usize, pub tmode_hint: String, pub bypass_warn: bool,
     pub presets: Vec<Check>, pub rules: String, pub manager_rules: bool, pub mrules_hint: String,
-    pub gatekeeper: bool, pub gk_i: usize,
+    pub gatekeeper: bool, pub gk: String,
     pub secrets_on: bool, pub secrets: Vec<Check>, pub secrets_gone: Vec<String>,
     pub merge_i: usize, pub auto_recover: bool, pub setup: String, pub max_handoffs: String, pub max_minutes: String,
     pub tick: String, pub tick_hint: String, pub l5h: String, pub lweek: String, pub lim_hint: String, pub lpar: String, pub lone: String,
     pub people: Vec<Person>, pub personas: Vec<Opt>,
-    pub manager: bool, pub persona: String, pub model_i: usize, pub effort_i: usize, pub memory_i: usize, pub memory_hint: String,
+    pub manager: bool, pub persona: String, pub model: String, pub effort: String, pub memory_i: usize, pub memory_hint: String,
     pub can_edit: bool, pub pinned: String, pub p_presets: Vec<Check>, pub show_presets: bool, pub allow: String, pub deny: String, pub steps_hint: String,
     pub mentions_q: Vec<Check>, pub mentions_p: Vec<Check>, pub mentions_d: Vec<Check>,
     pub ok: bool, pub issues_title: String, pub issues_hint: String,
@@ -165,10 +165,13 @@ fn mutate(key: &str, cx: &mut App, f: impl FnOnce(&mut Value)) {
     let ok = with(cx, |e| {
         if !e.open || e.state != "ok" || e.run.is_some() { return false; }
         let now = model::now_ms();
+        let before = e.f.clone();
+        f(&mut e.f);
+        // The value it had already: nothing to undo and nothing to save.
+        if e.f == before { return false; }
         let coalesce = !key.is_empty() && e.last_key == key && now - e.last_at < 1500.0;
         e.last_key = key.to_string(); e.last_at = now;
-        if !coalesce { e.past.push(e.f.clone()); if e.past.len() > 100 { e.past.remove(0); } e.future.clear(); }
-        f(&mut e.f);
+        if !coalesce { e.past.push(before); if e.past.len() > 100 { e.past.remove(0); } e.future.clear(); }
         e.dirty = true; e.save = "dirty".into();
         true
     });
@@ -191,6 +194,9 @@ fn schedule_save(cx: &mut App) {
     parts::after(cx, 1200, move |cx| { if with(cx, |e| e.save_gen == gn) { save_now(cx, |_, _| {}); } });
 }
 
+/// What a save sends: the factory as it stands, whatever is in it.
+fn save_body(id: &str, f: Value, version: i64) -> Value { json!({ "action": "save", "id": id, "definition": f, "baseVersion": version }) }
+
 /// doSave(): true when saved (or nothing to save).
 fn save_now(cx: &mut App, then: impl FnOnce(bool, &mut App) + 'static) {
     let job = with(cx, |e| {
@@ -201,7 +207,7 @@ fn save_now(cx: &mut App, then: impl FnOnce(bool, &mut App) + 'static) {
     });
     let Some((id, f, version, gn)) = job else { then(true, cx); return };
     push_ed(cx);
-    parts::post(cx, "/api/factories", json!({ "action": "save", "id": id, "definition": f, "baseVersion": version }), move |r, cx| {
+    parts::post(cx, "/api/factories", save_body(&id, f, version), move |r, cx| {
         let saved = if with(cx, |e| e.gn != gn) { false } else if b(&r, "ok") {
             with(cx, |e| { e.version = n(&r["factory"], "version") as i64; if r.get("validation").is_some() { e.validation = r["validation"].clone(); } e.save = if e.dirty { "dirty".into() } else { "saved".into() }; });
             true
@@ -351,8 +357,7 @@ fn inspector(cx: &mut App, f: &Value, validation: &Value) -> (String, Insp) {
             d.manager = mgr;
             d.issues = issue_rows(by_emp.get(&id).map(|v| v.as_slice()).unwrap_or(&[]));
             d.name = s(p, "name"); d.persona = s(p, "persona"); d.mentions_p = mentions(cx, &s(p, "persona"));
-            d.model_i = ["", "opus", "sonnet", "haiku"].iter().position(|x| *x == s(p, "model")).unwrap_or(0);
-            d.effort_i = ["", "low", "medium", "high", "xhigh", "max"].iter().position(|x| *x == s(p, "effort")).unwrap_or(0);
+            d.model = s(p, "model"); d.effort = s(p, "effort");
             let fresh = s(p, "memory") == "fresh";
             d.memory_i = fresh as usize;
             d.memory_hint = if fresh { "A new session each time: useful for reviewers, who should look with fresh eyes." } else { "One session for the whole run: they remember earlier steps." }.into();
@@ -466,7 +471,8 @@ fn inspector(cx: &mut App, f: &Value, validation: &Value) -> (String, Insp) {
     d.rules = str_list(&settings["rules"]).join("\n");
     d.manager_rules = b(settings, "managerRules");
     d.mrules_hint = if d.manager_rules { "So it is not asked the same thing again and again: a rule it grants applies to that person (or everyone, if it says so) for the rest of the run." } else { "It answers every request on its own." }.into();
-    d.gk_i = ["haiku", "sonnet", "opus"].iter().position(|x| *x == s(&settings["gatekeeper"], "model")).unwrap_or(0);
+    // (The server reads none as Haiku.)
+    d.gk = { let m = s(&settings["gatekeeper"], "model"); if m.is_empty() { "haiku".into() } else { m } };
     if let Some(list) = secrets {
         let chosen = str_list(&settings["secrets"]);
         d.secrets_on = true;
@@ -530,7 +536,7 @@ pub fn node_drag(cx: &mut App, id: &str, dx: f32, dy: f32) {
         let Some((did, x0, y0, _, _)) = e.drag.clone() else { return false };
         if did != id { return false; }
         let (nx, ny) = (((x0 + dx as f64 / z) / 16.0).round() * 16.0, ((y0 + dy as f64 / z) / 16.0).round() * 16.0);
-        if let Some(nodes) = e.f["nodes"].as_array_mut() { if let Some(nd) = nodes.iter_mut().find(|x| s(x, "id") == id) { nd["position"] = json!({ "x": nx, "y": ny }); } }
+        if let Some(nodes) = e.f["nodes"].as_array_mut() { if let Some(nd) = nodes.iter_mut().find(|x| s(x, "id") == id) { model::put_at(nd, nx, ny); } }
         if let Some(d) = e.drag.as_mut() { d.4 = true; }
         true
     });
@@ -625,7 +631,7 @@ fn tidy(cx: &mut App) {
     let heights: HashMap<String, f32> = with(cx, |e| e.rects.iter().map(|(k, r)| (k.clone(), r.h)).collect());
     let pos = with(cx, |e| model::tidy(&e.f, &heights));
     mutate("", cx, move |f| {
-        if let Some(nodes) = f["nodes"].as_array_mut() { for nd in nodes.iter_mut() { if let Some((x, y)) = pos.get(&s(nd, "id")) { nd["position"] = json!({ "x": x, "y": y }); } } }
+        if let Some(nodes) = f["nodes"].as_array_mut() { for nd in nodes.iter_mut() { if let Some((x, y)) = pos.get(&s(nd, "id")) { model::put_at(nd, *x, *y); } } }
     });
     control(cx, "fit");
 }
@@ -736,31 +742,7 @@ pub fn edit(k: &str, v: &str, cx: &mut App) {
         let pid2 = pid.clone();
         let k2 = k.to_string();
         mutate(if ["p-name", "persona", "pinned", "allow", "deny"].contains(&k) { key.as_str() } else { "" }, cx, move |f| {
-            let everyone: Vec<String> = str_list(&f["settings"]["presets"]);
-            let Some(r) = f["roster"].as_array_mut().and_then(|a| a.iter_mut().find(|r| s(r, "id") == pid2)) else { return };
-            match k2.as_str() {
-                "p-name" => r["name"] = json!(v2),
-                "persona" => r["persona"] = json!(v2),
-                "model" => r["model"] = json!(["", "opus", "sonnet", "haiku"].get(v2.parse::<usize>().unwrap_or(0)).copied().unwrap_or("")),
-                "effort" => r["effort"] = json!(["", "low", "medium", "high", "xhigh", "max"].get(v2.parse::<usize>().unwrap_or(0)).copied().unwrap_or("")),
-                "memory" => r["memory"] = json!(if v2 == "1" { "fresh" } else { "keep" }),
-                "can-edit" => {
-                    let deny = str_list(&r["tools"]["deny"]);
-                    let next: Vec<String> = if v2 == "1" { deny.into_iter().filter(|t| !EDIT_TOOLS.contains(&t.as_str())).collect() } else { let mut d = deny; for t in EDIT_TOOLS { if !d.iter().any(|x| x == t) { d.push(t.into()); } } d };
-                    set_in(r, &["tools", "deny"], json!(next));
-                }
-                "pinned" => r["skills"] = json!(v2.split(',').map(|x| x.trim().trim_start_matches('/').to_string()).filter(|x| !x.is_empty()).collect::<Vec<_>>()),
-                "allow" => set_in(r, &["tools", "allow"], list_of(&v2, ',')),
-                "deny" => set_in(r, &["tools", "deny"], list_of(&v2, ',')),
-                x if x.starts_with("p-preset:") => {
-                    let key = &x["p-preset:".len()..];
-                    if everyone.iter().any(|e| e == key) { return; }
-                    let mut p = str_list(&r["presets"]);
-                    if v2 == "1" { if !p.iter().any(|x| x == key) { p.push(key.into()); } } else { p.retain(|x| x != key); }
-                    r["presets"] = json!(p);
-                }
-                _ => {}
-            }
+            set_person(f, &pid2, &k2, &v2);
         });
         return;
     }
@@ -775,63 +757,11 @@ pub fn edit(k: &str, v: &str, cx: &mut App) {
                 mutate("", cx, move |f| { if let Some(nd) = node_mut(f, &id2) { nd["employeeId"] = json!(eid); } });
                 return;
             }
-            let roster_ids: Vec<String> = with(cx, |e| arr(&e.f, "roster").iter().map(|r| s(r, "id")).collect());
-            let forks: Vec<String> = with(cx, |e| arr(&e.f, "nodes").iter().filter(|x| s(x, "type") == "decision" && s(&x["decision"], "kind") == "many").map(|x| s(x, "id")).collect());
             let text = ["label", "question", "prompt", "minutes", "wat", "command", "every", "what", "timeout"].contains(&k) || k.ends_with("-label") || k.contains("-label:");
             let key = format!("{k}:{id}");
             let k2 = k.to_string();
             mutate(if text { key.as_str() } else { "" }, cx, move |f| {
-                let drop_handles = |f: &mut Value, keep: &[String]| {
-                    let edges: Vec<Value> = arr(f, "edges").iter().filter(|e| !(s(e, "source") == id2 && s(e, "kind") == "flow" && !keep.contains(&s(e, "sourceHandle")))).cloned().collect();
-                    f["edges"] = Value::Array(edges);
-                };
-                match k2.as_str() {
-                    "label" => { if let Some(nd) = node_mut(f, &id2) { nd["label"] = json!(v2); } }
-                    "question" => { if let Some(nd) = node_mut(f, &id2) { nd["decision"]["question"] = json!(v2); } }
-                    "dkind" => {
-                        let kk = ["yesno", "one", "many"][v2.parse::<usize>().unwrap_or(0).min(2)];
-                        let mut keep: Vec<String> = vec![];
-                        if let Some(nd) = node_mut(f, &id2) {
-                            nd["decision"]["kind"] = json!(kk);
-                            if kk == "yesno" { nd["decision"]["options"] = json!([]); keep = vec!["yes".into(), "no".into()]; }
-                            else {
-                                if arr(&nd["decision"], "options").len() < 2 { nd["decision"]["options"] = json!([{ "id": model::gen_id("o_"), "label": "Option 1" }, { "id": model::gen_id("o_"), "label": "Option 2" }]); }
-                                keep = arr(&nd["decision"], "options").iter().map(|o| s(o, "id")).collect();
-                                if kk == "many" { keep.push("none".into()); }
-                            }
-                        }
-                        drop_handles(f, &keep);
-                    }
-                    "review" => { if let Some(nd) = node_mut(f, &id2) { nd["decision"]["review"] = json!(v2 == "1"); } }
-                    "answered" => { let i: usize = v2.parse().unwrap_or(0); if let Some(nd) = node_mut(f, &id2) { nd["decision"]["answeredBy"] = if i == 0 { Value::Null } else { json!(roster_ids.get(i - 1).cloned().unwrap_or_default()) }; } }
-                    "prompt" => { if let Some(nd) = node_mut(f, &id2) { nd["ask"]["prompt"] = json!(v2); } }
-                    "wkind" => {
-                        let kk = ["command", "signal", "time", "until"][v2.parse::<usize>().unwrap_or(0).min(3)];
-                        let two = |k: &str| k == "command" || k == "signal";
-                        let old = node_mut(f, &id2).map(|nd| s(&nd["wait"], "kind")).unwrap_or_default();
-                        if two(kk) != two(&old) { let edges: Vec<Value> = arr(f, "edges").iter().filter(|e| s(e, "source") != id2 || s(e, "kind") == "note").cloned().collect(); f["edges"] = Value::Array(edges); }
-                        if let Some(nd) = node_mut(f, &id2) { nd["wait"]["kind"] = json!(kk); }
-                    }
-                    "minutes" => { let x = clamp_num(&v2, 1, 10080); if let Some(nd) = node_mut(f, &id2) { nd["wait"]["minutes"] = json!(if x == 0 { 1 } else { x }); } }
-                    "wat" => { if let Some(nd) = node_mut(f, &id2) { nd["wait"]["at"] = json!(v2); } }
-                    "command" => { if let Some(nd) = node_mut(f, &id2) { nd["wait"]["command"] = json!(v2); } }
-                    "every" => { let x = clamp_num(&v2, 15, 3600); if let Some(nd) = node_mut(f, &id2) { nd["wait"]["every"] = json!(if x == 0 { 60 } else { x }); } }
-                    "what" => { if let Some(nd) = node_mut(f, &id2) { nd["wait"]["what"] = json!(v2); } }
-                    "timeout" => { let x = clamp_num(&v2, 1, 10080); if let Some(nd) = node_mut(f, &id2) { nd["wait"]["timeout"] = json!(if x == 0 { 60 } else { x }); } }
-                    "fork" => { let i: usize = v2.parse().unwrap_or(0); if let Some(nd) = node_mut(f, &id2) { nd["join"]["forkId"] = json!(if i == 0 { String::new() } else { forks.get(i - 1).cloned().unwrap_or_default() }); } }
-                    x => {
-                        let (list_key, field) = if x.starts_with("options") { ("decision", "options") } else if x.starts_with("replies") { ("ask", "replies") } else { return };
-                        if let Some(oid) = x.split_once("-label:").map(|p| p.1.to_string()) {
-                            if let Some(nd) = node_mut(f, &id2) { if let Some(l) = nd[list_key][field].as_array_mut() { if let Some(o) = l.iter_mut().find(|o| s(o, "id") == oid) { o["label"] = json!(v2); } } }
-                        } else if x.ends_with("-remove") {
-                            if let Some(nd) = node_mut(f, &id2) { if let Some(l) = nd[list_key][field].as_array_mut() { l.retain(|o| s(o, "id") != v2); } }
-                            let edges: Vec<Value> = arr(f, "edges").iter().filter(|e| !(s(e, "source") == id2 && s(e, "sourceHandle") == v2)).cloned().collect();
-                            f["edges"] = Value::Array(edges);
-                        } else if x.ends_with("-add") {
-                            if let Some(nd) = node_mut(f, &id2) { if let Some(l) = nd[list_key][field].as_array_mut() { let nn = l.len() + 1; l.push(json!({ "id": model::gen_id("o_"), "label": format!("{} {nn}", if field == "options" { "Option" } else { "Reply" }) })); } }
-                        }
-                    }
-                }
+                set_node(f, &id2, &k2, &v2);
             });
         }
         Some((_, id)) => {
@@ -839,8 +769,7 @@ pub fn edit(k: &str, v: &str, cx: &mut App) {
             let key = format!("{k}:{id}");
             let k2 = k.to_string();
             mutate(if k == "require-note" { "" } else { key.as_str() }, cx, move |f| {
-                let Some(e) = f["edges"].as_array_mut().and_then(|a| a.iter_mut().find(|e| s(e, "id") == id2)) else { return };
-                match k2.as_str() { "note-label" => e["noteLabel"] = json!(v2), "rounds" => e["maxRounds"] = json!(clamp_num(&v2, 0, 100)), "require-note" => e["requireNote"] = json!(v2 == "1"), _ => {} }
+                set_edge(f, &id2, &k2, &v2);
             });
         }
         None => edit_settings(k, v, cx),
@@ -854,57 +783,142 @@ fn edit_settings(k: &str, v: &str, cx: &mut App) {
     let k2 = k.to_string();
     let texty = ["name", "description", "rules", "setup", "max-handoffs", "max-minutes", "tick", "l5h", "lweek", "lpar", "lone"].contains(&k) || k.starts_with("cr-label:") || k.starts_with("cr-hint:");
     mutate(if texty { k } else { "" }, cx, move |f| {
-        let st = &mut f["settings"];
-        let i_of = |x: &str| x.rsplit(':').next().and_then(|n2| n2.parse::<usize>().ok()).unwrap_or(0);
-        match k2.as_str() {
-            "name" => f["name"] = json!(v2),
-            "description" => f["description"] = json!(v2),
-            "mmode" => st["managerMode"] = json!(if v2 == "1" { "bypass" } else { "normal" }),
-            "tmode" => st["teamMode"] = json!(if v2 == "1" { "bypass" } else { "ask" }),
-            "rules" => st["rules"] = list_of(&v2, '\n'),
-            "manager-rules" => st["managerRules"] = json!(v2 == "1"),
-            "gatekeeper" => set_in(st, &["gatekeeper", "enabled"], json!(v2 == "1")),
-            "gk" => set_in(st, &["gatekeeper", "model"], json!(["haiku", "sonnet", "opus"][v2.parse::<usize>().unwrap_or(0).min(2)])),
-            "merge" => st["mergeMode"] = json!(if v2 == "1" { "auto" } else { "ask" }),
-            "auto-recover" => st["autoRecover"] = json!(v2 == "1"),
-            "setup" => st["setupCommand"] = json!(v2),
-            "max-handoffs" => { let x = clamp_num(&v2, 1, 10000); set_in(st, &["caps", "maxHandoffs"], json!(if x == 0 { 1 } else { x })); }
-            "max-minutes" => { let x = clamp_num(&v2, 1, 10080); set_in(st, &["caps", "maxMinutes"], json!(if x == 0 { 1 } else { x })); }
-            "tick" => { let x = clamp_num(&v2, 0, 1440); st["tickMinutes"] = json!(if x > 0 { x.clamp(5, 1440) } else { 0 }); }
-            "l5h" => { let x = clamp_num(&v2, 50, 100); set_in(st, &["limits", "pauseAt5h"], json!(if x == 0 { 100 } else { x })); }
-            "lweek" => { let x = clamp_num(&v2, 50, 100); set_in(st, &["limits", "pauseAtWeek"], json!(if x == 0 { 100 } else { x })); }
-            "lpar" => set_in(st, &["limits", "maxParallel"], json!(clamp_num(&v2, 0, 20))),
-            "lone" => set_in(st, &["limits", "oneAtATimeAbove"], json!(clamp_num(&v2, 0, 100))),
-            x if x.starts_with("preset:") => {
-                let key = &x["preset:".len()..];
-                let mut p = str_list(&st["presets"]);
-                if v2 == "1" { if !p.iter().any(|y| y == key) { p.push(key.into()); } } else { p.retain(|y| y != key); }
-                st["presets"] = json!(p);
-            }
-            x if x.starts_with("secret:") => {
-                let id = &x["secret:".len()..];
-                let mut p = str_list(&st["secrets"]);
-                if v2 == "1" { if !p.iter().any(|y| y == id) { p.push(id.into()); } } else { p.retain(|y| y != id); }
-                st["secrets"] = json!(p);
-            }
-            x if x.starts_with("cr-") => {
-                let mut t = arr(st, "crTemplate").to_vec();
-                let lim = n(&data()["crLimits"], "label").max(1.0) as usize;
-                let hlim = n(&data()["crLimits"], "hint").max(1.0) as usize;
-                if x.starts_with("cr-label:") { let i = i_of(x); if let Some(sc) = t.get_mut(i) { sc["label"] = json!(v2.chars().take(lim).collect::<String>()); } }
-                else if x.starts_with("cr-hint:") { let i = i_of(x); if let Some(sc) = t.get_mut(i) { sc["hint"] = json!(v2.chars().take(hlim).collect::<String>()); } }
-                else if x.starts_with("cr-required:") { let i = i_of(x); if let Some(sc) = t.get_mut(i) { sc["required"] = json!(v2 == "1"); } }
-                else if x.starts_with("cr-list:") { let i = i_of(x); if let Some(sc) = t.get_mut(i) { sc["list"] = json!(v2 == "1"); } }
-                else if x == "cr-up" { let i: usize = v2.parse().unwrap_or(0); if i > 0 && i < t.len() { t.swap(i, i - 1); } }
-                else if x == "cr-down" { let i: usize = v2.parse().unwrap_or(0); if i + 1 < t.len() { t.swap(i, i + 1); } }
-                else if x == "cr-remove" { let i: usize = v2.parse().unwrap_or(0); if t.len() > 1 && i < t.len() { t.remove(i); } }
-                else if x == "cr-add" { t.push(json!({ "id": model::gen_id("s"), "label": "New section", "hint": "", "required": false, "list": false })); }
-                else if x == "cr-default" { t = arr(&data(), "crTemplate").to_vec(); }
-                st["crTemplate"] = Value::Array(t);
-            }
-            _ => {}
-        }
+        set_setting(f, &k2, &v2);
     });
+}
+
+// ─── What a field changes: that field alone; whatever else is there stays ───
+
+/// A field of a person.
+fn set_person(f: &mut Value, pid: &str, k: &str, v: &str) {
+    let everyone: Vec<String> = str_list(&f["settings"]["presets"]);
+    let Some(r) = f["roster"].as_array_mut().and_then(|a| a.iter_mut().find(|r| s(r, "id") == pid)) else { return };
+    match k {
+        "p-name" => r["name"] = json!(v),
+        "persona" => r["persona"] = json!(v),
+        "model" => r["model"] = json!(v),
+        "effort" => r["effort"] = json!(v),
+        "memory" => r["memory"] = json!(if v == "1" { "fresh" } else { "keep" }),
+        "can-edit" => {
+            if !r["tools"]["deny"].is_array() { set_in(r, &["tools", "deny"], json!([])); }
+            for t in EDIT_TOOLS { model::toggle(&mut r["tools"]["deny"], t, v != "1"); }
+        }
+        "pinned" => r["skills"] = json!(v.split(',').map(|x| x.trim().trim_start_matches('/').to_string()).filter(|x| !x.is_empty()).collect::<Vec<_>>()),
+        "allow" => set_in(r, &["tools", "allow"], list_of(v, ',')),
+        "deny" => set_in(r, &["tools", "deny"], list_of(v, ',')),
+        x if x.starts_with("p-preset:") => {
+            let key = &x["p-preset:".len()..];
+            if everyone.iter().any(|e| e == key) { return; }
+            model::toggle(&mut r["presets"], key, v == "1");
+        }
+        _ => {}
+    }
+}
+
+/// A field of a step.
+fn set_node(f: &mut Value, id: &str, k: &str, v: &str) {
+    let roster_ids: Vec<String> = arr(f, "roster").iter().map(|r| s(r, "id")).collect();
+    let forks: Vec<String> = arr(f, "nodes").iter().filter(|x| s(x, "type") == "decision" && s(&x["decision"], "kind") == "many").map(|x| s(x, "id")).collect();
+    let drop_handles = |f: &mut Value, keep: &[String]| {
+        let edges: Vec<Value> = arr(f, "edges").iter().filter(|e| !(s(e, "source") == id && s(e, "kind") == "flow" && !keep.contains(&s(e, "sourceHandle")))).cloned().collect();
+        f["edges"] = Value::Array(edges);
+    };
+    match k {
+        "label" => { if let Some(nd) = node_mut(f, id) { nd["label"] = json!(v); } }
+        "question" => { if let Some(nd) = node_mut(f, id) { nd["decision"]["question"] = json!(v); } }
+        "dkind" => {
+            let kk = ["yesno", "one", "many"][v.parse::<usize>().unwrap_or(0).min(2)];
+            let mut keep: Vec<String> = vec![];
+            if let Some(nd) = node_mut(f, id) {
+                nd["decision"]["kind"] = json!(kk);
+                if kk == "yesno" { nd["decision"]["options"] = json!([]); keep = vec!["yes".into(), "no".into()]; }
+                else {
+                    if arr(&nd["decision"], "options").len() < 2 { nd["decision"]["options"] = json!([{ "id": model::gen_id("o_"), "label": "Option 1" }, { "id": model::gen_id("o_"), "label": "Option 2" }]); }
+                    keep = arr(&nd["decision"], "options").iter().map(|o| s(o, "id")).collect();
+                    if kk == "many" { keep.push("none".into()); }
+                }
+            }
+            drop_handles(f, &keep);
+        }
+        "review" => { if let Some(nd) = node_mut(f, id) { nd["decision"]["review"] = json!(v == "1"); } }
+        "answered" => { let i: usize = v.parse().unwrap_or(0); if let Some(nd) = node_mut(f, id) { nd["decision"]["answeredBy"] = if i == 0 { Value::Null } else { json!(roster_ids.get(i - 1).cloned().unwrap_or_default()) }; } }
+        "prompt" => { if let Some(nd) = node_mut(f, id) { nd["ask"]["prompt"] = json!(v); } }
+        "wkind" => {
+            let kk = ["command", "signal", "time", "until"][v.parse::<usize>().unwrap_or(0).min(3)];
+            let two = |k: &str| k == "command" || k == "signal";
+            let old = node_mut(f, id).map(|nd| s(&nd["wait"], "kind")).unwrap_or_default();
+            if two(kk) != two(&old) { let edges: Vec<Value> = arr(f, "edges").iter().filter(|e| s(e, "source") != id || s(e, "kind") == "note").cloned().collect(); f["edges"] = Value::Array(edges); }
+            if let Some(nd) = node_mut(f, id) { nd["wait"]["kind"] = json!(kk); }
+        }
+        "minutes" => { let x = clamp_num(v, 1, 10080); if let Some(nd) = node_mut(f, id) { nd["wait"]["minutes"] = json!(if x == 0 { 1 } else { x }); } }
+        "wat" => { if let Some(nd) = node_mut(f, id) { nd["wait"]["at"] = json!(v); } }
+        "command" => { if let Some(nd) = node_mut(f, id) { nd["wait"]["command"] = json!(v); } }
+        "every" => { let x = clamp_num(v, 15, 3600); if let Some(nd) = node_mut(f, id) { nd["wait"]["every"] = json!(if x == 0 { 60 } else { x }); } }
+        "what" => { if let Some(nd) = node_mut(f, id) { nd["wait"]["what"] = json!(v); } }
+        "timeout" => { let x = clamp_num(v, 1, 10080); if let Some(nd) = node_mut(f, id) { nd["wait"]["timeout"] = json!(if x == 0 { 60 } else { x }); } }
+        "fork" => { let i: usize = v.parse().unwrap_or(0); if let Some(nd) = node_mut(f, id) { nd["join"]["forkId"] = json!(if i == 0 { String::new() } else { forks.get(i - 1).cloned().unwrap_or_default() }); } }
+        x => {
+            let (list_key, field) = if x.starts_with("options") { ("decision", "options") } else if x.starts_with("replies") { ("ask", "replies") } else { return };
+            if let Some(oid) = x.split_once("-label:").map(|p| p.1.to_string()) {
+                if let Some(nd) = node_mut(f, id) { if let Some(l) = nd[list_key][field].as_array_mut() { if let Some(o) = l.iter_mut().find(|o| s(o, "id") == oid) { o["label"] = json!(v); } } }
+            } else if x.ends_with("-remove") {
+                if let Some(nd) = node_mut(f, id) { if let Some(l) = nd[list_key][field].as_array_mut() { l.retain(|o| s(o, "id") != v); } }
+                let edges: Vec<Value> = arr(f, "edges").iter().filter(|e| !(s(e, "source") == id && s(e, "sourceHandle") == v)).cloned().collect();
+                f["edges"] = Value::Array(edges);
+            } else if x.ends_with("-add") {
+                if let Some(nd) = node_mut(f, id) { if let Some(l) = nd[list_key][field].as_array_mut() { let nn = l.len() + 1; l.push(json!({ "id": model::gen_id("o_"), "label": format!("{} {nn}", if field == "options" { "Option" } else { "Reply" }) })); } }
+            }
+        }
+    }
+}
+
+/// A field of a connection.
+fn set_edge(f: &mut Value, id: &str, k: &str, v: &str) {
+    let Some(e) = f["edges"].as_array_mut().and_then(|a| a.iter_mut().find(|e| s(e, "id") == id)) else { return };
+    match k { "note-label" => e["noteLabel"] = json!(v), "rounds" => e["maxRounds"] = json!(clamp_num(v, 0, 100)), "require-note" => e["requireNote"] = json!(v == "1"), _ => {} }
+}
+
+/// A field of the factory itself.
+fn set_setting(f: &mut Value, k: &str, v: &str) {
+    if k == "name" || k == "description" { f[k] = json!(v); return; }
+    let st = &mut f["settings"];
+    let i_of = |x: &str| x.rsplit(':').next().and_then(|n2| n2.parse::<usize>().ok()).unwrap_or(0);
+    match k {
+        "mmode" => st["managerMode"] = json!(if v == "1" { "bypass" } else { "normal" }),
+        "tmode" => st["teamMode"] = json!(if v == "1" { "bypass" } else { "ask" }),
+        "rules" => st["rules"] = list_of(v, '\n'),
+        "manager-rules" => st["managerRules"] = json!(v == "1"),
+        "gatekeeper" => set_in(st, &["gatekeeper", "enabled"], json!(v == "1")),
+        "gk" => set_in(st, &["gatekeeper", "model"], json!(v)),
+        "merge" => st["mergeMode"] = json!(if v == "1" { "auto" } else { "ask" }),
+        "auto-recover" => st["autoRecover"] = json!(v == "1"),
+        "setup" => st["setupCommand"] = json!(v),
+        "max-handoffs" => { let x = clamp_num(v, 1, 10000); set_in(st, &["caps", "maxHandoffs"], json!(if x == 0 { 1 } else { x })); }
+        "max-minutes" => { let x = clamp_num(v, 1, 10080); set_in(st, &["caps", "maxMinutes"], json!(if x == 0 { 1 } else { x })); }
+        "tick" => { let x = clamp_num(v, 0, 1440); st["tickMinutes"] = json!(if x > 0 { x.clamp(5, 1440) } else { 0 }); }
+        "l5h" => { let x = clamp_num(v, 50, 100); set_in(st, &["limits", "pauseAt5h"], json!(if x == 0 { 100 } else { x })); }
+        "lweek" => { let x = clamp_num(v, 50, 100); set_in(st, &["limits", "pauseAtWeek"], json!(if x == 0 { 100 } else { x })); }
+        "lpar" => set_in(st, &["limits", "maxParallel"], json!(clamp_num(v, 0, 20))),
+        "lone" => set_in(st, &["limits", "oneAtATimeAbove"], json!(clamp_num(v, 0, 100))),
+        x if x.starts_with("preset:") => model::toggle(&mut st["presets"], &x["preset:".len()..], v == "1"),
+        x if x.starts_with("secret:") => model::toggle(&mut st["secrets"], &x["secret:".len()..], v == "1"),
+        x if x.starts_with("cr-") => {
+            let mut t = arr(st, "crTemplate").to_vec();
+            let lim = n(&data()["crLimits"], "label").max(1.0) as usize;
+            let hlim = n(&data()["crLimits"], "hint").max(1.0) as usize;
+            if x.starts_with("cr-label:") { let i = i_of(x); if let Some(sc) = t.get_mut(i) { sc["label"] = json!(v.chars().take(lim).collect::<String>()); } }
+            else if x.starts_with("cr-hint:") { let i = i_of(x); if let Some(sc) = t.get_mut(i) { sc["hint"] = json!(v.chars().take(hlim).collect::<String>()); } }
+            else if x.starts_with("cr-required:") { let i = i_of(x); if let Some(sc) = t.get_mut(i) { sc["required"] = json!(v == "1"); } }
+            else if x.starts_with("cr-list:") { let i = i_of(x); if let Some(sc) = t.get_mut(i) { sc["list"] = json!(v == "1"); } }
+            else if x == "cr-up" { let i: usize = v.parse().unwrap_or(0); if i > 0 && i < t.len() { t.swap(i, i - 1); } }
+            else if x == "cr-down" { let i: usize = v.parse().unwrap_or(0); if i + 1 < t.len() { t.swap(i, i + 1); } }
+            else if x == "cr-remove" { let i: usize = v.parse().unwrap_or(0); if t.len() > 1 && i < t.len() { t.remove(i); } }
+            else if x == "cr-add" { t.push(json!({ "id": model::gen_id("s"), "label": "New section", "hint": "", "required": false, "list": false })); }
+            else if x == "cr-default" { t = arr(&data(), "crTemplate").to_vec(); }
+            st["crTemplate"] = Value::Array(t);
+        }
+        _ => {}
+    }
 }
 
 pub fn props(cx: &mut App) -> Value {
@@ -961,6 +975,12 @@ fn tick(id: impl Into<ElementId>, label: &str, on: bool, enabled: bool, k: Strin
 }
 fn pick(id: impl Into<ElementId>, items: Vec<String>, on: usize, k: &'static str) -> impl IntoElement {
     w::dropdown_of(id, items.into_iter().map(SharedString::from).collect(), on, false, true, move |i, _, cx| set(k, &i.to_string(), cx))
+}
+/// A choice by its text, not its place: (value, label), the one on show.
+fn pick_text(id: impl Into<ElementId>, items: Vec<(String, String)>, on: &str, k: &'static str) -> impl IntoElement {
+    let i = items.iter().position(|x| x.0 == on).unwrap_or(0);
+    let (values, labels): (Vec<String>, Vec<SharedString>) = items.into_iter().map(|(v, l)| (v, SharedString::from(l))).unzip();
+    w::dropdown_of(id, labels, i, false, true, move |i, _, cx| if let Some(v) = values.get(i) { set(k, v, cx) })
 }
 fn line(k: &str, v: &str, ph: &str, mono: bool, fx: &mut Fx, window: &mut Window, cx: &mut Context<Fx>) -> AnyElement {
     let k2 = k.to_string();
@@ -1119,7 +1139,7 @@ fn settings_insp(d: &Insp, p: Stateful<Div>, fx: &mut Fx, window: &mut Window, c
             .child(tick("e-mrules", "The Manager may set standing rules", d.manager_rules, true, "manager-rules".into()))
             .child(note("hint", d.mrules_hint.clone()))
             .child(tick("e-gk", "A Gatekeeper answers requests first", d.gatekeeper, true, "gatekeeper".into()));
-        if d.gatekeeper { p = p.child(field("Gatekeeper model", "", "A small, cheap model is enough: it follows the Manager's policy and passes the unclear requests on, so the Manager's own conversation stays on the work.", pick("e-gkm", vec!["Haiku".into(), "Sonnet".into(), "Opus".into()], d.gk_i, "gk"))); }
+        if d.gatekeeper { p = p.child(field("Gatekeeper model", "", "A small, cheap model is enough: it follows the Manager's policy and passes the unclear requests on, so the Manager's own conversation stays on the work.", pick_text("e-gkm", model::model_options(&d.gk, false), &d.gk, "gk"))); }
     }
     if d.secrets_on {
         let mut c = div().flex().flex_col().gap(T::SP_6);
@@ -1171,8 +1191,8 @@ fn person_insp(d: &Insp, p: Stateful<Div>, fx: &mut Fx, window: &mut Window, cx:
     let mut p = issues(p.child(pane_title(if d.manager { "Manager" } else { "Employee" }, true, !d.manager, "Remove from the team", "e-remove-person")), &d.issues, false);
     p = p.child(field("Name", "", "", line("p-name", &d.name, "", false, fx, window, cx)))
         .child(field("Persona", "", "Who they are and how they work. They read it and act as it says. /skill-name names a skill they should use.", skill_text("persona", &d.persona, "", 9, &d.mentions_p, fx, window, cx)))
-        .child(pair(field("Model", "", "", pick("e-model", vec!["Default".into(), "Opus".into(), "Sonnet".into(), "Haiku".into()], d.model_i, "model")),
-            field("Effort", "", "", pick("e-effort", ["Default", "low", "medium", "high", "xhigh", "max"].iter().map(|x| x.to_string()).collect(), d.effort_i, "effort"))));
+        .child(pair(field("Model", "", "", pick_text("e-model", model::model_options(&d.model, true), &d.model, "model")),
+            field("Effort", "", "", pick_text("e-effort", model::effort_options(&d.effort), &d.effort, "effort"))));
     if !d.manager {
         p = p.child(field("Memory", "", &d.memory_hint, pick("e-memory", vec!["Keeps memory".into(), "Fresh each time".into()], d.memory_i, "memory")))
             .child(tick("e-canedit", "Can edit files", d.can_edit, true, "can-edit".into()));
@@ -1579,4 +1599,80 @@ pub fn render(fx: &mut Fx, window: &mut Window, cx: &mut Context<Fx>) -> AnyElem
             }
         })
         .child(top).child(row).children(bar).into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{arr, json, model, node_mut, s, save_body, set_edge, set_node, set_person, set_setting, Value};
+
+    /// A factory with what this client does not know in every place it edits.
+    fn newer() -> String {
+        let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../android/app/src/test/resources/api/factory-branched.json");
+        let text = std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display())).replace("\r\n", "\n");
+        let mut f = serde_json::from_str::<Value>(&text).unwrap()["factory"].take();
+        f["zNew"] = json!({ "b": [1, 2.5, null], "a": "é ✓" });
+        f["settings"]["aNew"] = json!(["x"]);
+        f["settings"]["gatekeeper"] = json!({ "enabled": true, "model": "fable", "patience": 3 });
+        f["settings"]["presets"] = json!(["git-read", "a-newer-preset", { "key": "tests", "in": "apps/web" }]);
+        let r = f["roster"].as_array_mut().unwrap();
+        r[0]["model"] = json!("fable");
+        r[1]["model"] = json!("claude-next-7"); r[1]["effort"] = json!("ultra"); r[1]["autocompact"] = json!(200_000); r[1]["mood"] = json!({ "z": 1, "a": 2 });
+        r[1]["tools"]["mcp"] = json!(["figma"]); r[1]["tools"]["deny"] = json!(["Edit", { "tool": "Bash", "when": "night" }]);
+        let nodes = f["nodes"].as_array_mut().unwrap();
+        nodes.push(json!({ "id": "n_new", "type": "oracle", "oracle": { "ask": "?" }, "label": "Oracle", "position": { "x": 10.5, "y": 20, "z": 3, "pinned": true } }));
+        f["edges"].as_array_mut().unwrap().push(json!({ "id": "e_new", "kind": "whisper", "source": "n_new", "sourceHandle": "out", "target": "n_new", "volume": 0.25 }));
+        f.to_string()
+    }
+    /// Open (read), change, save (the body sent): the definition's text.
+    fn saved(text: &str, change: impl FnOnce(&mut Value)) -> String {
+        let mut f: Value = serde_json::from_str(text).unwrap();
+        change(&mut f);
+        save_body("f1", f, 3)["definition"].to_string()
+    }
+    /// The one place that differs, before and after.
+    fn swap(text: &str, a: &str, b: &str) -> String { assert_eq!(text.matches(a).count(), 1, "{a}"); text.replace(a, b) }
+
+    #[test]
+    fn a_save_changes_nothing_but_what_was_changed() {
+        let t = newer();
+        assert_eq!(saved(&t, |_| {}), t);
+        assert_eq!(saved(&t, |f| set_setting(f, "description", "Ships it")), swap(&t, "\"description\":\"\"", "\"description\":\"Ships it\""));
+        assert_eq!(saved(&t, |f| set_setting(f, "gatekeeper", "0")), swap(&t, "{\"enabled\":true,\"model\":\"fable\"", "{\"enabled\":false,\"model\":\"fable\""));
+        assert_eq!(saved(&t, |f| set_setting(f, "preset:git-read", "0")), swap(&t, "[\"git-read\",\"a-newer-preset\"", "[\"a-newer-preset\""));
+        assert_eq!(saved(&t, |f| set_person(f, "lead", "persona", "Leads.")), swap(&t, "Runs mobile.", "Leads."));
+        assert_eq!(saved(&t, |f| set_person(f, "lead", "can-edit", "1")), swap(&t, "[\"Edit\",{\"tool\"", "[{\"tool\""));
+        assert_eq!(saved(&t, |f| set_node(f, "n_new", "label", "Seer")), swap(&t, "\"label\":\"Oracle\"", "\"label\":\"Seer\""));
+        assert_eq!(saved(&t, |f| set_edge(f, "e_new", "require-note", "1")), swap(&t, "\"volume\":0.25", "\"volume\":0.25,\"requireNote\":true"));
+        // A step moved: its place alone, whole numbers as the web writes them.
+        assert_eq!(saved(&t, |f| model::put_at(node_mut(f, "n_new").unwrap(), 32.0, -16.0)), swap(&t, "{\"x\":10.5,\"y\":20,\"z\":3,\"pinned\":true}", "{\"x\":32,\"y\":-16,\"z\":3,\"pinned\":true}"));
+    }
+
+    #[test]
+    fn fable_and_a_model_not_known_here_are_offered_and_kept() {
+        let t = newer();
+        // Another field of a person on Fable, or on a newer model, leaves the model alone.
+        assert_eq!(saved(&t, |f| set_person(f, "manager", "memory", "1")).matches("\"model\":\"fable\"").count(), t.matches("\"model\":\"fable\"").count());
+        assert_eq!(saved(&t, |f| set_person(f, "lead", "p-name", "Lead")), swap(&t, "\"name\":\"Mobile lead\"", "\"name\":\"Lead\""));
+        // Every choice of a list gives back the value it stands for; the one on show changes nothing.
+        let f: Value = serde_json::from_str(&t).unwrap();
+        for p in arr(&f, "roster") {
+            let (id, m, e) = (s(p, "id"), s(p, "model"), s(p, "effort"));
+            assert!(model::model_options(&m, true).iter().any(|x| x.0 == m) && model::effort_options(&e).iter().any(|x| x.0 == e));
+            assert_eq!(saved(&t, |f| { set_person(f, &id, "model", &m); set_person(f, &id, "effort", &e) }), t);
+        }
+        assert_eq!(saved(&t, |f| set_setting(f, "gk", "fable")), t);
+        assert_eq!(saved(&t, |f| set_person(f, "lead", "model", "fable")), swap(&t, "claude-next-7", "fable"));
+        assert_eq!(saved(&t, |f| set_person(f, "lead", "model", "")), swap(&t, "claude-next-7", ""));
+    }
+
+    // (A figure of 16 or 17 digits can move in its last one: serde_json reads
+    // exactly only with its `float_roundtrip`, set in the workspace's Cargo.toml.)
+    #[test]
+    fn numbers_keep_their_text() {
+        for x in ["0.1", "123.456", "10.5", "-0.25", "1797804270000", "9007199254740991", "0.3333333333333333", "1e+21"] {
+            let t = format!("{{\"x\":{x}}}");
+            let v: Value = serde_json::from_str(&t).unwrap();
+            assert_eq!(v.to_string(), t);
+        }
+    }
 }

@@ -611,7 +611,7 @@ pub fn gen_id(prefix: &str) -> String {
 /// newNode(): a step of a kind ("employee:<id>", "decision:yesno", "join", "ask", "wait").
 pub fn new_node(kind: &str, x: f64, y: f64) -> Value {
     let (t, a) = kind.split_once(':').unwrap_or((kind, ""));
-    let mut base = json!({ "id": gen_id("n_"), "type": t, "label": "", "position": { "x": x, "y": y } });
+    let mut base = json!({ "id": gen_id("n_"), "type": t, "label": "", "position": { "x": coord(x), "y": coord(y) } });
     match t {
         "employee" => { base["employeeId"] = json!(a); }
         "decision" => {
@@ -771,6 +771,37 @@ pub fn new_employee(tpl: Option<&Value>, f: &Value, skills: Option<&[String]>) -
         "skills": tskills, "presets": tpl.map(|t| t["presets"].clone()).filter(|d| d.is_array()).unwrap_or(json!([])) })
 }
 
+/// The models to choose from, (value, label): Default for a person, and a
+/// saved value this client does not know, shown and kept (convert.js
+/// modelOptions). The value is the text, never a place in this list.
+pub fn model_options(value: &str, blank: bool) -> Vec<(String, String)> {
+    known([("", "Default"), ("fable", "Fable"), ("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku")].into_iter().skip(!blank as usize), value)
+}
+/// The same for a person's effort.
+pub fn effort_options(value: &str) -> Vec<(String, String)> {
+    known([("", "Default"), ("low", "low"), ("medium", "medium"), ("high", "high"), ("xhigh", "xhigh"), ("max", "max")].into_iter(), value)
+}
+fn known(list: impl Iterator<Item = (&'static str, &'static str)>, value: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = list.map(|(v, l)| (v.into(), l.into())).collect();
+    if !value.is_empty() && !out.iter().any(|x| x.0 == value) { out.push((value.into(), value.into())); }
+    out
+}
+
+/// A coordinate as the web writes it: 16, not 16.0.
+fn coord(x: f64) -> Value { if x.fract() == 0.0 && x.abs() < 1e15 { json!(x as i64) } else { json!(x) } }
+/// Move a step: its place alone changes, what else its position holds stays.
+pub fn put_at(node: &mut Value, x: f64, y: f64) {
+    if !node["position"].is_object() { node["position"] = json!({}); }
+    node["position"]["x"] = coord(x);
+    node["position"]["y"] = coord(y);
+}
+/// A word in or out of a list; the others stay as they are.
+pub fn toggle(list: &mut Value, key: &str, on: bool) {
+    if !list.is_array() { *list = json!([]); }
+    let Some(l) = list.as_array_mut() else { return };
+    if !on { l.retain(|x| x != key); } else if !l.iter().any(|x| x == key) { l.push(json!(key)); }
+}
+
 /// /skill-name mentions in a text (findMentions, factory-skills.js).
 pub fn mentions(text: &str) -> Vec<String> {
     let mut out: Vec<String> = vec![];
@@ -921,6 +952,16 @@ mod tests {
         let n = new_node("decision:one", 16.0, 32.0);
         assert_eq!(arr(&n["decision"], "options").len(), 2);
         assert_eq!(mentions("use /frontend-design and /run, not a/b"), vec!["frontend-design", "run"]);
+    }
+
+    #[test]
+    fn models_and_efforts() {
+        let v = |l: Vec<(String, String)>| l.into_iter().map(|x| format!("{}={}", x.0, x.1)).collect::<Vec<_>>().join(" ");
+        assert_eq!(v(model_options("fable", true)), "=Default fable=Fable opus=Opus sonnet=Sonnet haiku=Haiku");
+        assert_eq!(v(model_options("haiku", false)), "fable=Fable opus=Opus sonnet=Sonnet haiku=Haiku");
+        assert_eq!(v(model_options("claude-next-7", false)), "fable=Fable opus=Opus sonnet=Sonnet haiku=Haiku claude-next-7=claude-next-7");
+        assert_eq!(v(effort_options("ultra")), "=Default low=low medium=medium high=high xhigh=xhigh max=max ultra=ultra");
+        assert_eq!(model_options("", true).len(), 5);
     }
 
     #[test]
