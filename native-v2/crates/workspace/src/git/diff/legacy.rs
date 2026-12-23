@@ -23,7 +23,12 @@ const MAX_APART: usize = 6000;
 /// of changes ("" when it is not known).
 pub fn read(v: &Value, file: &str, status: &str, whole: bool) -> Result<DiffFile, Refused> {
     if v.get("ok").and_then(Value::as_bool) != Some(true) {
-        return Err(match DiffFile::read(v) { Err(r) => r, Ok(_) => Refused::default() });
+        // An older server's failure is git's raw text: said in this client's words, git's as the detail (review 13;
+        // the web's `b && b.code ? b : { code: 'git', error: 'Git could not do it', detail: b.error }`).
+        let has_code = v.get("code").and_then(Value::as_str).is_some_and(|c| !c.is_empty());
+        if has_code { return Err(match DiffFile::read(v) { Err(r) => r, Ok(_) => Refused::default() }); }
+        let raw = v.get("error").and_then(Value::as_str).unwrap_or("").to_string();
+        return Err(Refused { code: "git".into(), error: "Git could not do it".into(), detail: raw });
     }
     let text = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("");
     let (old, new) = (text("old"), text("new"));
@@ -400,7 +405,9 @@ mod tests {
         // git sends no patch for a new file.
         let new = read(&answer("notes.txt"), "notes.txt", "", false).unwrap();
         assert_eq!((new.status.as_str(), new.add, new.del), ("untracked", 2, 0));
-        assert_eq!(read(&json!({ "ok": false, "error": "no" }), "x", "", false).unwrap_err().error, "no");
+        let r = read(&json!({ "ok": false, "error": "fatal: no" }), "x", "", false).unwrap_err();
+        assert_eq!((r.code.as_str(), r.error.as_str(), r.detail.as_str()), ("git", "Git could not do it", "fatal: no"));
+        assert_eq!(read(&json!({ "ok": false, "code": "not-a-repo", "error": "Not here" }), "x", "", false).unwrap_err().error, "Not here", "an answer with a code is its own");
         // One file of a commit's patch.
         let two = format!("{PATCH}\ndiff --git a/old.md b/new.md\nrename from old.md\nrename to new.md\n@@ -1 +1 @@\n-a\n+b\n");
         assert_eq!((read_commit(&two, "src/a.js", "").add, read_commit(&two, "new.md", "").add, read_commit(&two, "none", "").hunks.len()), (3, 1, 0));

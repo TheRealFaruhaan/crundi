@@ -164,6 +164,9 @@ impl GitView {
         }
     }
 
+    /// Git is on a screen (its tab, or its panel in the Workbench), as last seen.
+    pub fn shown(&self) -> bool { self.asker.shown }
+
     /// The server's "git" event: something moved in a repository of `project`. (Not on screen: it asks when shown.)
     pub fn moved(&mut self, project: &str, cx: &mut Context<Self>) {
         if self.asker.shown && project == crundi_shell::project(cx) { self.load(cx); }
@@ -345,6 +348,15 @@ mod tests {
         assert!(!timer(cx));
         wait(cx);
         assert_eq!(f.n(), 0);
+
+        // Review 16: another project while Git is on no screen: cleared, not asked; shown, it asks.
+        cx.update(|_, cx| { crundi_shell::stores(cx).projects.update(cx, |p, _| p.open = "q".into()); super::super::project_switched(cx); });
+        cx.run_until_parked();
+        assert_eq!((f.n(), g.read_with(cx, |g, _| g.branch.clone())), (0, String::new()));
+        tab("git", cx);
+        assert_eq!(f.n(), 2, "shown: the new project's, at once");
+        tab("chats", cx);
+        f.n();
 
         // Signed out while on screen: nothing asks any more.
         tab("git", cx);

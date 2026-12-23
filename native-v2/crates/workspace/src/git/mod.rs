@@ -373,6 +373,12 @@ impl Render for GitView {
 }
 
 /// Make the view (once the window exists); it asks from now on while it is on screen.
+/// Another project: what is on show is cleared always, and asked for only while Git is on a screen (review 16: shown
+/// later, it asks then).
+pub fn project_switched(cx: &mut App) {
+    if let Some(g) = view(cx) { g.update(cx, |g, cx| { g.clear(cx); if g.shown() { g.load(cx); } }); }
+}
+
 pub fn ensure(window: &mut Window, cx: &mut App) -> Entity<GitView> {
     if let Some(v) = view(cx) { return v; }
     let v = cx.new(|cx| GitView::new(window, cx));

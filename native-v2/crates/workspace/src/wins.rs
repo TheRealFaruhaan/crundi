@@ -17,7 +17,7 @@
 
 mod edit;
 
-use crate::{diffview::DiffWin, files::{doc::Doc, kept::Kept}, toast};
+use crate::{diffview::DiffWin, files::{doc::{self, Disk, Doc, Fault}, kept::Kept}, toast};
 use crundi_core::files::{arrange_rects, ext_of, kind, max_rect, new_rect, resized, snap_rect, zone_at, Kind, Rect, WIN_MIN_H as MIN_H, WIN_MIN_W as MIN_W, WIN_TOP as TOP, WIN_ZONE};
 use crundi_theme::{IconName, T};
 use crundi_widgets as w;
@@ -46,6 +46,8 @@ pub struct FileWin {
     /// Closes once the save under way is through.
     pub close_after: bool,
     pub text: Option<Entity<w::EditorState>>,
+    /// A kept text on its way into this window's editor (made a moment later): kept until the editor has it.
+    pub pending: Option<Kept>,
     pub img: Option<Arc<Image>>,
     /// The picture's own size in pixels (None for SVG): it is shown at most this big.
     pub nat: Option<(u32, u32)>,
@@ -78,7 +80,7 @@ pub struct WinLayer {
     arrange_gen: u64,
     vw: f32,
     vh: f32,
-    _keys: Option<[Subscription; 2]>,
+    _keys: Option<[Subscription; 1]>,
     keep: edit::Keep,
 }
 
@@ -207,34 +209,41 @@ impl WinLayer {
         }
     }
 
-    /// Esc anywhere closes the front window; Ctrl+S saves it (the web's
-    /// document keydown: feClose, feSave).
+    /// Back in Crundi's window: the files on show may have changed meanwhile.
     fn watch_keys(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self._keys.is_some() { return; }
-        // Before the focused element (an editor would keep Esc to itself).
-        let me = cx.entity().downgrade();
-        let keys = cx.intercept_keystrokes(move |e: &KeystrokeEvent, _, cx| {
-            let k = &e.keystroke;
-            // Signed out, the windows are not on show.
-            if crundi_shell::api(cx).is_none() { return; }
-            let Some(l) = me.upgrade() else { return };
-            let Some(id) = l.read(cx).front_id() else { return };
-            // A dialog or menu over the windows takes the keys itself.
-            if w::modal_open(cx) || !w::ask_props(cx).is_null() { return; }
-            if k.key == "escape" && !k.modifiers.modified() {
-                if !w::menu_props(cx).is_null() { return; }
-                l.update(cx, |l, cx| l.ask_close(id, cx));
-                cx.stop_propagation();
-            } else if k.key == "s" && (k.modifiers.control || k.modifiers.platform) && !k.modifiers.shift {
-                l.update(cx, |l, cx| l.save(id, cx));
-                cx.stop_propagation();
-            }
-        });
-        // Back in Crundi's window: the files on show may have changed meanwhile.
         let back = cx.observe_window_activation(window, |l, window, cx| if window.is_window_active() { l.recheck_all(cx); });
-        self._keys = Some([keys, back]);
+        self._keys = Some([back]);
     }
+}
 
+/// Esc anywhere closes the front window; Ctrl+S saves it (the web's
+/// document keydown: feClose, feSave). Before the focused element (an editor
+/// would keep Esc to itself), and made at start, before the ask layer's own:
+/// so it sees a menu that is open still, which that one closes on the same Esc
+/// (review 20: else the window under it closed too).
+fn watch_keys(l: &Entity<WinLayer>, cx: &mut App) {
+    let me = l.downgrade();
+    cx.intercept_keystrokes(move |e: &KeystrokeEvent, _, cx| {
+        let k = &e.keystroke;
+        // Signed out, the windows are not on show.
+        if crundi_shell::api(cx).is_none() { return; }
+        let Some(l) = me.upgrade() else { return };
+        let Some(id) = l.read(cx).front_id() else { return };
+        // A dialog or menu over the windows takes the keys itself.
+        if w::modal_open(cx) || !w::ask_props(cx).is_null() { return; }
+        if k.key == "escape" && !k.modifiers.modified() {
+            if !w::menu_props(cx).is_null() { return; }
+            l.update(cx, |l, cx| l.ask_close(id, cx));
+            cx.stop_propagation();
+        } else if k.key == "s" && (k.modifiers.control || k.modifiers.platform) && !k.modifiers.shift {
+            l.update(cx, |l, cx| l.save(id, cx));
+            cx.stop_propagation();
+        }
+    }).detach();
+}
+
+impl WinLayer {
     fn window(&self, wn: &FileWin, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let id = wn.id;
         let r = self.shown_rect(wn);
@@ -252,7 +261,9 @@ impl WinLayer {
             div().size_full().min_h_0().min_w_0().bg(T::bg_secondary()).p(T::SP_16).flex().items_center().justify_center()
                 .child(pic).into_any_element()
         } else if let Some(t) = &wn.text {
-            div().size_full().font_family(T::MONO).text_size(T::TEXT_13).child(w::code_editor(t).size_full()).into_any_element()
+            // Read only here (1e): nothing can be typed in it (the editor takes it from here at each draw).
+            let locked = wn.doc.as_ref().is_some_and(|d| d.locked().is_some());
+            div().size_full().font_family(T::MONO).text_size(T::TEXT_13).child(w::code_editor(t).readonly(locked).size_full()).into_any_element()
         } else { div().into_any_element() };
         // The header (.fe-header): the path, expand, Save (an editor's), Close.
         let mut tools = div().flex().flex_none().items_center().gap(T::SP_8).on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
@@ -330,7 +341,7 @@ impl Render for WinLayer {
 }
 
 fn placeholder() -> FileWin {
-    FileWin { id: 0, kind: "edit", project: String::new(), file: String::new(), doc: None, source: false, save_label: String::new(), close_after: false, text: None, img: None, nat: None, page: None, diff: None, loading: String::new(), r: Rect { x: 0., y: 0., w: 0., h: 0. }, max: false }
+    FileWin { id: 0, kind: "edit", project: String::new(), file: String::new(), doc: None, source: false, save_label: String::new(), close_after: false, text: None, pending: None, img: None, nat: None, page: None, diff: None, loading: String::new(), r: Rect { x: 0., y: 0., w: 0., h: 0. }, max: false }
 }
 
 pub fn init(cx: &mut App) {
@@ -338,6 +349,14 @@ pub fn init(cx: &mut App) {
     // At quit what is not saved is kept, and is back at the next start.
     let l2 = l.clone();
     cx.on_app_quit(move |cx| { l2.update(cx, |l, cx| l.keep_now(cx)); async {} }).detach();
+    // Leaving (a quit, his own sign-out: the shell's one gate, B12) keeps it first; the question names a text only
+    // if it could not be kept (1d). Keeping is on this PC and at once: nothing to wait for.
+    let (l3, l4) = (l.clone(), l.clone());
+    crundi_shell::session::add_keeper(cx, crundi_shell::session::Keeper {
+        send: std::rc::Rc::new(move |cx, _| { l3.update(cx, |l, cx| l.keep_now(cx)); false }),
+        left: std::rc::Rc::new(move |cx| edit::lost_words(&l4.read(cx).keep.lost)),
+    });
+    watch_keys(&l, cx);
     cx.set_global(LayerHandle(l.clone()));
     crundi_shell::register_overlay(cx, l.into());
 }
@@ -372,33 +391,97 @@ pub fn open_source(project: &str, file: &str, cx: &mut App) { open(project, file
 fn open(project: &str, file: &str, source: bool, cx: &mut App) {
     if !source && kind(file) != Kind::Text { return open_viewer(project, file, &ext_of(file), cx); }
     let Some(l) = layer(cx) else { return };
-    if let Some(id) = l.read(cx).editing(project, file) { return l.update(cx, |l, cx| { l.front(id, cx); l.recheck(id, cx); }); }
-    let path = format!("/api/files/read?project={}&file={}", crate::enc(project), crate::enc(file));
-    let (project, file) = (project.to_string(), file.to_string());
-    crundi_shell::call(cx, move |api| api.get(&path), move |r, cx| match r {
-        Ok(d) if ok(&d) => {
-            // Asked for twice in a row: the first answer's window.
-            if let Some(id) = l.read(cx).editing(&project, &file) { return l.update(cx, |l, cx| l.front(id, cx)); }
-            let doc = Doc::new(s(&d, "content"), s(&d, "rev"));
-            // What was typed in it before a restart comes with it.
-            let kept = l.update(cx, |l, _| l.take_kept(&project, &file));
-            let again = kept.is_some();
-            show_editor(&project, &file, source, doc, kept, true, cx);
-            if again { toast(cx, crate::files::kept::said(&[crate::files::base_name(&file)]), w::Toast::Info); }
+    // One file, one path: from the project's folder, as the web's open (review 5: a row's path and a chat's link).
+    let root = root_of(project, cx);
+    let file = full_path(&root, file);
+    if let Some(id) = l.read(cx).editing(project, &file) {
+        // Come to the front, it is looked at again; already there, it is looked at now (once: review 17).
+        return l.update(cx, |l, cx| if l.front_id() == Some(id) { l.recheck(id, cx) } else { l.front(id, cx) });
+    }
+    let Some(api) = crundi_shell::api(cx) else { return };
+    let path = format!("/api/files/read?project={}&file={}", crate::enc(project), crate::enc(&file));
+    let project = project.to_string();
+    crundi_shell::run(cx, move || api.get(&path), move |r, cx| {
+        let size = r.as_ref().ok().and_then(|v| v.get("size")).and_then(|n| n.as_f64());
+        match doc::disk_of(r) {
+            Ok(Disk::Is { content, rev }) => {
+                // Asked for twice in a row: the first answer's window.
+                if let Some(id) = l.read(cx).editing(&project, &file) { return l.update(cx, |l, cx| l.front(id, cx)); }
+                let doc = Doc::new(content, rev);
+                // What was typed in it before a restart comes with it; said only when it is not what the file holds
+                // by now, and the kept list without it either way (review 10).
+                let kept = l.update(cx, |l, _| l.take_kept(&project, &file, &root));
+                let took = kept.is_some();
+                if show_editor(&project, &file, source, doc, kept, true, cx) { toast(cx, crate::files::kept::said(&[crate::files::base_name(&file)]), w::Toast::Info); }
+                if took { l.update(cx, |l, cx| l.keep_soon(cx)); }
+            }
+            // The web's words (review 14).
+            Ok(Disk::Gone) => toast(cx, "This file is not there".into(), w::Toast::Error),
+            Ok(Disk::TooLarge { .. }) => toast(cx, format!("It is larger than 1 MB{}.", size.map(|n| format!(": {}", crate::files::fmt_size(n))).unwrap_or_default()), w::Toast::Error),
+            Err(Fault::SignedOut) => crate::signed_out(cx),
+            Err(Fault::Said(e)) => toast(cx, e, w::Toast::Error),
         }
-        Ok(d) => { let e = s(&d, "error"); toast(cx, if e.is_empty() { "Cannot open file".into() } else { e }, w::Toast::Error) }
-        Err(e) => toast(cx, format!("Error: {e}"), w::Toast::Error),
+    });
+}
+
+/// The project's folder ("" when it is not known).
+pub(crate) fn root_of(project: &str, cx: &App) -> String {
+    crundi_shell::stores(cx).projects.read(cx).path_of(project).trim_end_matches(['/', '\\']).to_string()
+}
+
+/// A file's path from the project's folder; one that is absolute already, or with no folder known, as it is.
+pub(crate) fn full_path(root: &str, file: &str) -> String {
+    if root.is_empty() || crundi_core::files::is_absolute(file) { file.to_string() } else { crundi_core::files::join(root, file.trim_start_matches(['/', '\\'])) }
+}
+
+/// What stood at `from` in `project` stands at `to` now (a move in Files: 1f): the windows on it, and the texts kept
+/// for it, follow.
+pub fn follow(project: &str, from: &str, to: &str, cx: &mut App) {
+    let Some(l) = layer(cx) else { return };
+    l.update(cx, |l, cx| {
+        let mut n = 0;
+        for wn in l.wins.iter_mut().filter(|w| w.project == project) {
+            if let Some(q) = crundi_core::files::moved(&wn.file, from, to) {
+                if q != wn.file { wn.file = q; n += 1; }
+                if let Some(d) = &mut wn.doc { d.gone = false; }
+            }
+        }
+        n += crundi_core::files::follow(l.keep.waiting.iter_mut().filter(|k| k.project == project).map(|k| &mut k.path), from, to);
+        if n > 0 { l.keep_soon(cx); cx.notify(); }
+    });
+}
+
+/// The names of the files open under these paths with text that is not saved (the delete question's note).
+pub fn unsaved_under(project: &str, paths: &[String], cx: &App) -> Vec<String> {
+    layer(cx).map(|l| l.read(cx).wins.iter().filter(|w| w.project == project && w.dirty() && paths.iter().any(|p| crundi_core::files::under(p, &w.file))).map(|w| crate::files::base_name(&w.file)).collect()).unwrap_or_default()
+}
+
+/// These paths were deleted (review 18): a window on one with text not saved says it is no longer on disk; the others
+/// close.
+pub fn deleted(project: &str, paths: &[String], cx: &mut App) {
+    let Some(l) = layer(cx) else { return };
+    l.update(cx, |l, cx| {
+        let on = |w: &FileWin| w.project == project && paths.iter().any(|p| crundi_core::files::under(p, &w.file));
+        let close: Vec<u32> = l.wins.iter().filter(|w| on(w) && !w.dirty()).map(|w| w.id).collect();
+        for wn in l.wins.iter_mut().filter(|w| on(w) && w.dirty()) { if let Some(d) = &mut wn.doc { (d.gone, d.changed) = (true, false); } }
+        for id in close { l.close(id, cx); }
+        cx.notify();
     });
 }
 
 /// A file in a new editor window; `kept`: with the text typed before a
-/// restart, over what is on disk now (`doc`).
-fn show_editor(project: &str, file: &str, source: bool, doc: Doc, kept: Option<Kept>, focus: bool, cx: &mut App) {
-    let (Some(l), Some(id)) = (layer(cx), add("edit", project, file, cx)) else { return };
-    let (doc, typed) = match kept { Some(k) => edit::over(doc, k), None => (doc, None) };
-    // (At once, so that a second one of the same file finds it.)
-    l.update(cx, |l, _| if let Some(wn) = l.find(id) { (wn.doc, wn.source) = (Some(doc), source); });
-    let file = file.to_string();
+/// restart, over what is on disk now (`doc`). True when a kept text came back
+/// into it (it was not what the file holds by now).
+fn show_editor(project: &str, file: &str, source: bool, doc: Doc, kept: Option<Kept>, focus: bool, cx: &mut App) -> bool {
+    let root = root_of(project, cx);
+    let file = full_path(&root, file);
+    let (Some(l), Some(id)) = (layer(cx), add("edit", project, &file, cx)) else { return false };
+    let (mut doc, typed, pending) = match kept { Some(k) => { let (d, t) = edit::over(doc, k.clone()); let p = t.is_some().then_some(k); (d, t, p) } None => (doc, None, None) };
+    // Outside the project: read only here (1e).
+    doc.outside(&root, &file);
+    let back = typed.is_some();
+    // (At once, so that a second one of the same file finds it; the kept text held until the editor has it.)
+    l.update(cx, |l, _| if let Some(wn) = l.find(id) { (wn.doc, wn.source, wn.pending) = (Some(doc), source, pending); });
     crate::with_window(cx, move |window, cx| {
         let text = l.read(cx).wins.iter().find(|w| w.id == id).and_then(|w| w.doc.as_ref()).map(|d| d.text().to_string());
         let Some(text) = text else { return };
@@ -406,10 +489,11 @@ fn show_editor(project: &str, file: &str, source: bool, doc: Doc, kept: Option<K
         let st = cx.new(|cx| { let mut st = w::code_state(&file, window, cx); st.set_value(text, window, cx); if let Some(t) = typed { st.replace_all(t, window, cx); } st });
         let l2 = l.clone();
         cx.subscribe(&st, move |_, e: &w::InputEvent, cx| if let w::InputEvent::Change = e { l2.update(cx, |l, cx| l.typed(id, cx)) }).detach();
-        l.update(cx, |l, cx| { if let Some(wn) = l.find(id) { wn.text = Some(st.clone()); } l.typed(id, cx); cx.notify(); });
+        l.update(cx, |l, cx| { if let Some(wn) = l.find(id) { wn.text = Some(st.clone()); wn.pending = None; } l.typed(id, cx); cx.notify(); });
         // The editor takes the keys (the web focuses it).
         if focus { st.update(cx, |st, cx| st.focus(window, cx)); }
     });
+    back
 }
 
 /// A picture or a PDF: a short-lived link (served inline), then the
@@ -450,7 +534,7 @@ fn open_viewer(project: &str, file: &str, ext: &str, cx: &mut App) {
 pub fn props(cx: &App) -> Vec<Value> {
     layer(cx).map(|l| { let l = l.read(cx); l.wins.iter().filter(|w| w.diff.is_none()).map(|w| { let r = if w.max { max_rect(l.vw, l.vh) } else { w.r }; json!({
         "id": w.id, "kind": w.kind, "title": w.file, "dirty": w.dirty(), "save": w.word(),
-        "gone": w.doc.as_ref().is_some_and(|d| d.gone), "changed": w.doc.as_ref().is_some_and(|d| d.changed), "failed": w.doc.as_ref().map(|d| d.failed.clone()).unwrap_or_default(), "loading": w.loading, "img": w.img.is_some(), "page": w.page.is_some(),
+        "gone": w.doc.as_ref().is_some_and(|d| d.gone), "changed": w.doc.as_ref().is_some_and(|d| d.changed), "failed": w.doc.as_ref().map(|d| d.failed.clone()).unwrap_or_default(), "locked": w.doc.as_ref().and_then(|d| d.locked()).map(|l| l.words()).unwrap_or_default(), "loading": w.loading, "img": w.img.is_some(), "page": w.page.is_some(),
         "lines": w.text.as_ref().map(|_| w.value(cx).split('\n').count()).unwrap_or(0),
         "x": r.x, "y": r.y, "w": r.w, "h": r.h, "max": w.max, "front": l.front_id() == Some(w.id), "arrange": l.arrange,
     }) }).collect() }).unwrap_or_default()
