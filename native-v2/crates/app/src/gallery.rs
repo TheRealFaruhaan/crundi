@@ -12,6 +12,8 @@
 //! the live dot are drawn in their own sections only, and stop when another
 //! section shows.
 
+mod native;
+
 use crundi_theme::{IconName, T};
 use crundi_widgets::{self as w, looks, Ctl, Kind, MenuRow, MenuOpts, Placement};
 use gpui::*;
@@ -40,11 +42,12 @@ pub const SECTIONS: &[(&str, &str, &str)] = &[
     ("form", "Form", "p-form"),
     ("toast", "Toast", "c-toast"),
     ("when", "Date and time", "pg-when"),
+    ("native", "Native widgets", "native-widgets"),
 ];
 
 /// The sections that draw something moving (a spinner, a live dot): every
 /// other one draws no frame while nothing changes.
-pub const MOVING: &[&str] = &["button", "dot", "count"];
+pub const MOVING: &[&str] = &["button", "dot", "count", "native"];
 
 struct Handle(WeakEntity<Gallery>);
 impl Global for Handle {}
@@ -67,6 +70,7 @@ pub struct Gallery {
     split_open: bool,
     pill_open: bool,
     last: SharedString,
+    native: Entity<native::Samples>,
 }
 
 /// The gallery window's root view.
@@ -79,8 +83,10 @@ pub fn open(window: &mut Window, cx: &mut App) -> Entity<Gallery> {
 /// The driver's `ui gallery <key>`: that section (false: no gallery, or no such section).
 pub fn show(key: &str, window: &mut Window, cx: &mut App) -> bool {
     let Some(g) = cx.try_global::<Handle>().and_then(|h| h.0.upgrade()) else { return false };
+    // "native:table/560": what the native widgets' section shows.
+    let (key, what) = key.split_once(':').unwrap_or((key, ""));
     let Some(i) = SECTIONS.iter().position(|s| s.0 == key) else { return false };
-    g.update(cx, |g, cx| { g.section = i; cx.notify(); });
+    g.update(cx, |g, cx| { if key == "native" { g.native.update(cx, |n, cx| n.show(what, cx)); } g.section = i; cx.notify(); });
     window.blur(cx);
     true
 }
@@ -110,7 +116,7 @@ impl Gallery {
             section: 0, name, filled, bad, search, secret, area,
             sw: [true, false], chk: true, seg: [0, 1], pick: 0,
             when: ["2026-12-15".into(), "09:30".into(), "2026-12-15T22:00".into(), String::new()],
-            split_open: false, pill_open: false, last: SharedString::default(),
+            split_open: false, pill_open: false, last: SharedString::default(), native: cx.new(|_| native::Samples::new()),
         }
     }
 
@@ -231,6 +237,7 @@ impl Gallery {
                     w::button("g-t3", "Not deleted").on_click(|_, wn, cx| w::toast(wn, cx, "Not deleted. hold.js: Permission denied", w::Toast::Error)).into_any_element(),
                 ])).into_any_element(),
             "when" => self.whens(title, cx),
+            "native" => { self.native.update(cx, |n, cx| n.first(cx)); self.native.clone().into_any_element() }
             _ => div().into_any_element(),
         }
     }
