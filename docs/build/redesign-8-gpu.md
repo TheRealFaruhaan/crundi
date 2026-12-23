@@ -269,6 +269,8 @@ Each ends with a client that works and can be merged alone. One build at a time 
 
 Steps 5 and 6 can be written while another holds the build lock, since neither can be compiled on the PC: they are compiled by CI. Ask the Director for one push of the run's branch with both, not one each.
 
+**Changed on 24 Dec (Director):** Android developer 2 builds the GPU frames, not PC builder 1, who goes on with the shell. Read his name for PC builder 1's below. Step 0 (the probe) and step 1 first; the *before* numbers of 7.3 are taken when delivery 1's tree is built whole, with the script written now.
+
 **Ownership.** `browser-host`, `browser-link`, `webview`, `desktop/{hosts,cru_frame,page_wake}.rs` and all of `vendor/gpui-pre-*` are PC builder 1's. `vendor/gpui/src/{platform,window}.rs`: he adds, in one block marked `(h)`, and tells the Native client developer before he starts step 2. `operations/{web,extras}.rs` and `desktop/{lib,browsers}.rs` belong to 4b's parts: if those are out, his few lines there are agreed first, or go in at the join. `cru_frame.rs` is touched by delivery 3 (Cru): step 2 comes after that part has joined, or leaves it for the join.
 
 **The card's other todos.** Mini goes in delivery 1, and its todo with it. The idle check: 4 and 7.1. The Electron comparison and the budget test: dropped by the owner (23 Dec, O1).
