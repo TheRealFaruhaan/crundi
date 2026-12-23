@@ -11,11 +11,12 @@
 //   const m = T.frames.mark(); …; T.frames.since(m)    // tools/frames.mjs
 //   await T.end();
 //
-// Run on the Crundi server only (never on the owner's PC), under Xvfb, with
-// a FRESH test server from native-v2/tools/test-server.sh <port> --bare:
+// Run on the owner's PC only (never on the Crundi server), under Xvfb, each
+// suite in a capped group (tools/pc-run.sh), with a FRESH stub server (its
+// chats never reach the owner's Claude: F142):
 //
-//   native-v2/tools/test-server.sh 4880 --bare
-//   native-v2/tools/build.sh
+//   native-v2/tools/stub-server.sh 4880
+//   native-v2/tools/pc-build.sh
 //   VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json CRUNDI_TEST_SERVER=http://localhost:4880 CRUNDI_TEST_PORT=4881 \
 //     NATIVE_BIN=$HOME/.cache/crundi-native-target/debug/crundi-v2 \
 //     xvfb-run -a -s "-screen 0 1440x900x24" node native-v2/test/slice.mjs

@@ -27,3 +27,12 @@ if [ -n "$CONFLICT" ]; then
   exit 1
 fi
 echo "check: no merge-conflict markers in native-v2 or .github"
+
+# The icons are Crundi's (tools/gen-icons.mjs): crates/theme/src/icons.rs is
+# generated from ICON_PATHS in src/webapp-html.js, and every IconName a screen
+# uses is in tools/icon-map.json (mapped to a Crundi icon, or kept on purpose).
+if command -v node >/dev/null 2>&1; then
+  node tools/gen-icons.mjs --check
+else
+  echo "check: icons skipped (no node)"
+fi

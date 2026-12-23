@@ -14,16 +14,18 @@ test fixtures this client used from it now live in `tools/` and `test/fixtures/`
   `Cargo.toml`; delete both to go back to the published crate.
 
 ```
-tools/build.sh                                          # the client: $HOME/.cache/crundi-native-target/debug/crundi-v2
-tools/build.sh test --workspace                         # unit tests (headless; the browser host's
-                                                        # need CEF: add --exclude crundi-browser-host without it)
-tools/check.sh                                          # no window refresh anywhere (CI runs it)
+tools/pc-build.sh                                       # the client (owner's PC only): $HOME/.cache/crundi-native-target/debug/crundi-v2
+tools/pc-build.sh check -p crundi-theme                 # one crate's errors, no full build
+tools/pc-build.sh test -p crundi-theme                  # one crate's unit tests (headless)
+tools/check.sh                                          # no window refresh, no conflict markers, icons up to date (CI runs it)
+node tools/gen-icons.mjs                                # Crundi's icons from ICON_PATHS (crates/theme/src/icons.rs)
 node tools/frames.mjs <stderr log>                      # a ZED_MEASUREMENTS=1 log summed up
 ```
 
-End-to-end suites (`test/*.mjs`) run on the Crundi server under Xvfb
-against a fresh test server; see `test/lib.mjs`. On the owner's PC (when
-the owner has said go), a suite that starts chats runs against
+Builds, tests and the client itself run on the owner's PC only, never on
+the Crundi server. End-to-end suites (`test/*.mjs`) run there under Xvfb,
+each in a capped group (`tools/pc-run.sh`), against
 `tools/stub-server.sh <port>`, never `test-server.sh --bare`: there the
 bare server's `claude` is the owner's own CLI, and its chats would run real
-turns on the owner's account (F142). The same for `tools/measure-pc.mjs`.
+turns on the owner's account (F142); see `test/lib.mjs`. The same for
+`tools/measure-pc.mjs`.
