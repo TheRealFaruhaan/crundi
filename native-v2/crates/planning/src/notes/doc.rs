@@ -9,7 +9,9 @@
 //!
 //!   **bold**  *italic*  __underline__  ~~strike~~  `code`  [text](https://…)
 //!
-//! with `\` before a mark that is meant literally. Everything here turns
+//! with `\` before a mark that is meant literally (and before a space right
+//! after an opening mark, a backtick inside code, a `)` or space inside an
+//! address), so the source says exactly what the runs do. Everything here turns
 //! between the three forms: the server's HTML, the source, and runs of text
 //! with their styles (the canonical form every edit goes through), and on to
 //! the Markdown that Copy and a drag hand out. Moved over from the Slint
@@ -17,6 +19,7 @@
 //! markup (styled, styled_plain) stays for the unit tests, GPUI draws runs.
 
 use serde_json::{json, Value};
+use std::rc::Rc;
 
 // ─── Runs: text with its styles ───
 
@@ -189,25 +192,33 @@ pub fn runs_to_src_map(runs: &[Run]) -> (String, Vec<usize>) {
     let order = |st: &Sty| -> Vec<(usize, String)> { (0..6).filter_map(|l| level_key(st, l).map(|k| (l, k))).collect() };
     let mut open: Vec<(usize, String)> = vec![];
     let opener = |l: usize| -> &'static str { ["[", "~~", "**", "*", "__", "`"][l] };
-    let closer = |l: usize, k: &str| -> String { if l == 0 { format!("]({})", k.replace(')', "%29").replace(' ', "%20")) } else { opener(l).to_string() } };
+    // An address keeps every character: what would end it is escaped, never
+    // rewritten ("%20" stays "%20").
+    let addr = |k: &str| -> String { k.chars().flat_map(|c| (matches!(c, ')' | '\\') || c.is_whitespace()).then_some('\\').into_iter().chain([c])).collect() };
+    let closer = |l: usize, k: &str| -> String { if l == 0 { format!("]({})", addr(k)) } else { opener(l).to_string() } };
     for r in runs {
         let want = order(&r.st);
         // Close what this run doesn't share (from the innermost), open what it adds.
         let keep = open.iter().zip(want.iter()).take_while(|(a, b)| a == b).count();
         while open.len() > keep { let (l, k) = open.pop().unwrap(); out.push_str(&closer(l, &k)); }
         for w in &want[keep..] { out.push_str(opener(w.0)); open.push(w.clone()); }
+        // A mark opens only before a word: a space right after it is escaped.
+        let hugs = want.len() > keep && matches!(want.last(), Some((1..=4, _)));
         let in_code = r.st.code;
         let chars: Vec<char> = r.text.chars().collect();
         for (ci, c) in chars.iter().enumerate() {
             map.push(out.len());
             if in_code {
-                if *c == '`' { out.push('\''); } else { out.push(*c); }
+                // A backtick would end the code; a backslash is escaped only where it would read as an escape.
+                if *c == '`' || (*c == '\\' && matches!(chars.get(ci + 1), None | Some('`' | '\\'))) { out.push('\\'); }
+                out.push(*c);
                 continue;
             }
             let next = chars.get(ci + 1).copied();
             let prev = if ci > 0 { Some(chars[ci - 1]) } else { None };
             let need = match c {
                 '\\' | '*' | '`' | '[' => true,
+                c if c.is_whitespace() => hugs && ci == 0,
                 ']' => r.st.href.is_some(),
                 '~' => next == Some('~') || prev == Some('~') || ci == 0 || ci + 1 == chars.len(),
                 '_' => next == Some('_') || prev == Some('_') || ci == 0 || ci + 1 == chars.len(),
@@ -264,22 +275,26 @@ fn parse(p: &P, i: &mut usize, close: Option<&str>, st: &Sty, runs: &mut Vec<Run
     while *i < p.c.len() {
         let c = p.c[*i].1;
         if let Some(cl) = close {
-            // `*` closes italics, but not where a `**` opens bold inside it.
-            if p.at(*i, cl) && !(cl == "*" && p.at(*i, "**") && try_span(p, *i, "**", st, |s| s.b = true).is_some()) { *i += cl.chars().count(); return true; }
+            // `*` closes italics, but not where a `**` opens bold inside it
+            // (of three, the first closes: bold right after italics).
+            if p.at(*i, cl) && !(cl == "*" && p.at(*i, "**") && !p.at(*i, "***") && try_span(p, *i, "**", st, |s| s.b = true).is_some()) { *i += cl.chars().count(); return true; }
         }
-        if c == '\\' && *i + 1 < p.c.len() && p.c[*i + 1].1.is_ascii_punctuation() {
+        if c == '\\' && *i + 1 < p.c.len() && (p.c[*i + 1].1.is_ascii_punctuation() || p.c[*i + 1].1.is_whitespace()) {
             push_char(runs, map, st, p.c[*i + 1].1, p.off(*i));
             *i += 2;
             continue;
         }
         if c == '`' && !st.code {
-            if let Some(end) = (*i + 1..p.c.len()).find(|k| p.c[*k].1 == '`') {
-                if end > *i + 1 {
-                    let mut s2 = st.clone(); s2.code = true;
-                    for k in *i + 1..end { push_char(runs, map, &s2, p.c[k].1, p.off(k)); }
-                    *i = end + 1;
-                    continue;
+            if let Some(end) = code_end(p, *i).filter(|end| *end > *i + 1) {
+                let mut s2 = st.clone(); s2.code = true;
+                let mut k = *i + 1;
+                while k < end {
+                    let e = code_esc(p, k) as usize;
+                    push_char(runs, map, &s2, p.c[k + e].1, p.off(k));
+                    k += 1 + e;
                 }
+                *i = end + 1;
+                continue;
             }
         }
         let tries: [(&str, fn(&mut Sty)); 4] = [("**", |s| s.b = true), ("__", |s| s.u = true), ("~~", |s| s.s = true), ("*", |s| s.i = true)];
@@ -312,6 +327,20 @@ fn parse(p: &P, i: &mut usize, close: Option<&str>, st: &Sty, runs: &mut Vec<Run
     false
 }
 
+/// In code, a backslash escapes only a backtick or another backslash.
+fn code_esc(p: &P, k: usize) -> bool { p.c[k].1 == '\\' && matches!(p.c.get(k + 1), Some((_, '`' | '\\'))) }
+
+/// Where the code opened at `at` ends (its closing backtick).
+fn code_end(p: &P, at: usize) -> Option<usize> {
+    let mut k = at + 1;
+    while k < p.c.len() {
+        if code_esc(p, k) { k += 2; continue; }
+        if p.c[k].1 == '`' { return Some(k); }
+        k += 1;
+    }
+    None
+}
+
 type Span = (Vec<Run>, Vec<usize>, usize);
 
 fn try_span(p: &P, at: usize, mk: &str, st: &Sty, f: fn(&mut Sty)) -> Option<Span> {
@@ -332,16 +361,25 @@ fn try_link(p: &P, at: usize, st: &Sty) -> Option<Span> {
     while k < p.c.len() {
         let c = p.c[k].1;
         if c == '\\' { k += 2; continue; }
+        // Brackets inside code are the code's.
+        if c == '`' { if let Some(end) = code_end(p, k).filter(|end| *end > k + 1) { k = end + 1; continue; } }
         if c == '[' { depth += 1; }
         if c == ']' { if depth == 0 { break; } depth -= 1; }
         k += 1;
     }
     if k >= p.c.len() || !p.at(k, "](") { return None; }
     let h0 = k + 2;
-    let h1 = (h0..p.c.len()).find(|j| p.c[*j].1 == ')' || p.c[*j].1.is_whitespace())?;
-    if p.c[h1].1 != ')' { return None; }
-    let href: String = p.c[h0..h1].iter().map(|x| x.1).collect();
-    let href = href.replace("%29", ")").replace("%20", " ");
+    let mut h1 = h0;
+    let mut href = String::new();
+    loop {
+        match p.c.get(h1)?.1 {
+            ')' => break,
+            '\\' => { h1 += 1; href.push(p.c.get(h1)?.1); }
+            c if c.is_whitespace() => return None,
+            c => href.push(c),
+        }
+        h1 += 1;
+    }
     if k == at + 1 { return None; }
     let mut s2 = st.clone();
     s2.href = Some(if ok_href(&href) { href } else { String::new() });
@@ -486,6 +524,15 @@ pub fn listy(t: &str) -> bool { matches!(t, "todo" | "bullet" | "number") }
 /// that sit deeper; they move, copy, delete and fold with it.
 pub fn nesty(t: &str) -> bool { t == "p" || listy(t) }
 
+/// The block as the server sent it, and as it was read: what was not touched
+/// goes back as it came (H14), not written again from the source. It is no
+/// part of what a block says, so two blocks are equal without it.
+#[derive(Clone, Default)]
+pub struct Came(Option<Rc<(Value, Block)>>);
+impl PartialEq for Came { fn eq(&self, _: &Came) -> bool { true } }
+impl std::hash::Hash for Came { fn hash<H: std::hash::Hasher>(&self, _: &mut H) {} }
+impl std::fmt::Debug for Came { fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str(if self.0.is_some() { "came" } else { "new" }) } }
+
 #[derive(Clone, Debug, PartialEq, Default, Hash)]
 pub struct Block {
     pub id: String,
@@ -504,6 +551,7 @@ pub struct Block {
     /// Its children hidden (the fold beside it): stored as "folded" only
     /// when set.
     pub folded: bool,
+    pub came: Came,
 }
 
 /// The deepest a list item nests.
@@ -550,17 +598,45 @@ impl Block {
                 }
             }
         }
+        if v.is_object() {
+            let mut sent = v.clone();
+            // One the server gave no id keeps the one made here.
+            sent["id"] = json!(b.id);
+            b.came = Came(Some(Rc::new((sent, b.clone()))));
+        }
         b
     }
 
-    /// For the server (readBlock()).
+    /// The words as HTML: as they came while they are the same words.
+    fn html(&self) -> String {
+        if let Some((v, was)) = self.came.0.as_deref() {
+            if texty(&was.kind) && was.text == self.text { if let Some(h) = v["text"].as_str() { return h.to_string(); } }
+        }
+        src_to_html(&self.text)
+    }
+
+    /// A cell as HTML: as it came while it says the same, also when a row or
+    /// a column went in before it.
+    fn cell_html(&self, r: usize, c: usize) -> String {
+        let src = &self.rows[r][c];
+        if let Some((v, was)) = self.came.0.as_deref() {
+            let same = |r: usize, c: usize| (was.rows.get(r)?.get(c)? == src).then(|| v["rows"][r][c].as_str()).flatten();
+            let h = same(r, c).or_else(|| was.rows.iter().enumerate().find_map(|(r, row)| (0..row.len()).find_map(|c| same(r, c))));
+            if let Some(h) = h { return h.to_string(); }
+        }
+        src_to_html(src)
+    }
+
+    /// For the server (readBlock()): a block nobody touched as it came, and
+    /// of a touched one the words that are still the same.
     pub fn to_json(&self) -> Value {
+        if let Some((v, was)) = self.came.0.as_deref() { if was == self { return v.clone(); } }
         match self.kind.as_str() {
             "divider" => json!({ "id": self.id, "type": "divider" }),
             "code" => { let mut o = json!({ "id": self.id, "type": "code", "text": self.text, "lang": if self.lang == "plain" { "" } else { self.lang.as_str() } }); if self.wrap { o["wrap"] = json!(true); } o }
-            "table" => json!({ "id": self.id, "type": "table", "rows": self.rows.iter().map(|r| r.iter().map(|c| src_to_html(c)).collect::<Vec<_>>()).collect::<Vec<_>>(), "header": self.header }),
-            "todo" => self.leveled(json!({ "id": self.id, "type": "todo", "text": src_to_html(&self.text), "checked": self.checked })),
-            k => self.leveled(json!({ "id": self.id, "type": k, "text": src_to_html(&self.text) })),
+            "table" => json!({ "id": self.id, "type": "table", "rows": (0..self.rows.len()).map(|r| (0..self.rows[r].len()).map(|c| self.cell_html(r, c)).collect::<Vec<_>>()).collect::<Vec<_>>(), "header": self.header }),
+            "todo" => self.leveled(json!({ "id": self.id, "type": "todo", "text": self.html(), "checked": self.checked })),
+            k => self.leveled(json!({ "id": self.id, "type": k, "text": self.html() })),
         }
     }
 
@@ -572,7 +648,7 @@ impl Block {
 
     /// Turn into another type, keeping the text where both have text (convert()).
     pub fn converted(&self, kind: &str) -> Block {
-        let mut nb = Block { id: self.id.clone(), kind: kind.into(), ..Default::default() };
+        let mut nb = Block { id: self.id.clone(), kind: kind.into(), came: self.came.clone(), ..Default::default() };
         match kind {
             "code" => { nb.text = if self.kind == "code" { self.text.clone() } else { src_plain(&self.text) }; nb.lang = self.lang.clone(); nb.wrap = self.wrap; }
             "table" => nb.rows = vec![vec![String::new(); 3]; 3],
@@ -1114,9 +1190,94 @@ mod tests {
         assert!(b[0].checked);
         assert_eq!(b[1].kind, "p");
         assert_eq!(b[2].rows[0][0], "*a*");
-        assert_eq!(b[0].to_json()["text"], "<strong>x</strong>");
-        assert_eq!(b[2].to_json()["rows"][0][0], "<em>a</em>");
+        // Untouched, they go back as they came; typed in, as the web writes them.
+        assert_eq!(b[0].to_json()["text"], "<b>x</b>");
+        assert_eq!(b[2].to_json()["rows"][0][0], "<i>a</i>");
+        assert_eq!(Block { text: "**xy**".into(), ..b[0].clone() }.to_json()["text"], "<strong>xy</strong>");
         assert!(blocks_from(&json!([])).len() == 1);
+    }
+
+    /// H14's cases: what the marks cannot hold, or would write another way.
+    const HARD: [&str; 7] = [
+        "a<strong> b</strong> c",                                                                                   // a mark before a space
+        "run <code>a `b` c\\</code> now",                                                                           // a backtick inside code
+        "<a href=\"https://x.io/a%20b\" target=\"_blank\" rel=\"noopener noreferrer\">l</a>",                         // %20 in a link
+        "<a href=\"https://x.io/a%29b(c)\" target=\"_blank\" rel=\"noopener noreferrer\">l</a>",                      // %29 and a bracket in one
+        "<em>a</em><strong>b</strong>",                                                                             // italics, then bold
+        "<strong> </strong>x",                                                                                      // a mark on a space alone
+        "<a href=\"https://x.io\" target=\"_blank\" rel=\"noopener noreferrer\"><code>a[0]</code> and ]</a>",         // brackets in a link
+    ];
+
+    #[test]
+    fn an_untouched_block_goes_back_as_it_came() {
+        // Also what this client would write its own way, or does not know.
+        let odd = json!([{ "id": "a", "type": "p", "text": "<b>x</b>&nbsp; y", "level": 1, "later": { "k": [1] } }, { "id": "b", "type": "callout", "text": "<i> z</i>" },
+            { "id": "c", "type": "code", "text": "a\tb", "lang": "plain", "wrap": false }, { "id": "d", "type": "divider", "tone": "x" }]);
+        let mut sent = odd.as_array().unwrap().clone();
+        sent.extend(HARD.iter().enumerate().map(|(i, h)| json!({ "id": format!("h{i}"), "type": "p", "text": h })));
+        sent.push(json!({ "id": "t", "type": "table", "rows": [HARD.to_vec()], "header": false }));
+        let mut b = blocks_from(&json!(sent));
+        assert_eq!(b.iter().map(Block::to_json).collect::<Vec<_>>(), sent);
+        // One block typed in: that one alone is written again.
+        b[1].text = "z!".into();
+        let now: Vec<Value> = b.iter().map(Block::to_json).collect();
+        assert_eq!(now[1], json!({ "id": "b", "type": "p", "text": "z!" }));
+        for (i, v) in sent.iter().enumerate().filter(|x| x.0 != 1) { assert_eq!(&now[i], v); }
+        // Typed and taken back: as it came.
+        let was = b[0].text.clone();
+        b[0].text.push('x');
+        assert_ne!(b[0].to_json(), sent[0]);
+        b[0].text = was;
+        assert_eq!(b[0].to_json(), sent[0]);
+    }
+
+    #[test]
+    fn a_touched_block_keeps_the_words_nobody_touched() {
+        for h in HARD {
+            let v = json!({ "id": "a", "type": "todo", "text": h, "checked": false });
+            // Ticked, moved in, another kind, copied: the words are the same.
+            let b = Block { checked: true, level: 1, ..Block::from_json(&v) };
+            assert_eq!(b.to_json(), json!({ "id": "a", "type": "todo", "text": h, "checked": true, "level": 1 }));
+            assert_eq!(b.converted("quote").to_json()["text"], h);
+            assert_eq!(Block { id: "n".into(), ..b }.to_json()["text"], h);
+            // A row and a column before the cell.
+            let mut t = Block::from_json(&json!({ "id": "t", "type": "table", "rows": [["x", h]], "header": false }));
+            for r in t.rows.iter_mut() { r.insert(0, String::new()); }
+            t.rows.insert(0, vec![String::new(); 3]);
+            assert_eq!(t.to_json()["rows"], json!([["", "", ""], ["", "x", h]]));
+        }
+    }
+
+    #[test]
+    fn typing_beside_them_changes_nothing_else() {
+        // The block is written again, from its words and marks: they still say the same.
+        for h in HARD {
+            let src = html_to_src(h);
+            assert_eq!(src_to_html(&src), h, "{src}");
+            let typed = runs_to_src(&edit_runs(&src_to_runs(&src), &format!("{}!", src_plain(&src))));
+            assert_eq!(src_plain(&typed), format!("{}!", src_plain(&src)));
+        }
+    }
+
+    /// Runs of every style with every mark in their words come back from the
+    /// source as they went in, and each letter's place in it is right.
+    #[test]
+    fn the_source_says_what_the_runs_do() {
+        let mut x = 7u64;
+        let mut rnd = |n: u64| { x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407); (x >> 33) % n };
+        let abc: Vec<char> = "ab *_~`[]()\\\n%\u{e9}".chars().collect();
+        for _ in 0..40_000 {
+            let runs = norm((0..1 + rnd(4)).map(|_| {
+                let text = (0..1 + rnd(4)).map(|_| abc[rnd(abc.len() as u64) as usize]).collect();
+                let href = match rnd(6) { 0 => Some("https://a.b/c(d) e%20f%29\\g".to_string()), 1 => Some("https://a.b".to_string()), _ => None };
+                Run { text, st: Sty { b: rnd(3) == 0, i: rnd(3) == 0, u: rnd(4) == 0, s: rnd(4) == 0, code: rnd(4) == 0, href } }
+            }).collect());
+            let (src, map) = runs_to_src_map(&runs);
+            let (back, map2) = src_to_runs_map(&src);
+            assert_eq!(back, runs, "{src}");
+            assert_eq!(map.len(), map2.len());
+            assert_eq!(runs_to_src(&back), src);
+        }
     }
 
     #[test]
