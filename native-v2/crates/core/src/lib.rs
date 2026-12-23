@@ -54,6 +54,7 @@ pub mod homepool;
 pub mod hp_words;
 pub mod json;
 pub mod jump;
+pub mod local_time;
 pub mod nw_bind;
 pub mod nw_chart;
 pub mod nw_format;

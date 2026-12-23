@@ -6,12 +6,17 @@
 //! A schedule stays JSON as the server sends it and is read as JavaScript reads it (Number, String, truthiness), so
 //! an odd value gives the web's words too: a day of 1.5 is "Every undefined", a date of "2026-02-31" is 3 March, a
 //! year of 0050 is 1950, a found service without a name "undefined". `now` and the time zone are arguments.
+//!
+//! Left to the caller: a schedule of the older form has no `when` of its own, and its time is in its condition of type
+//! "time" (`at`). The web's whenOf makes a `when` of it, every day at that time, before [`when_words`] is asked, unless
+//! the schedule's own has a time or is a webhook.
 
-use chrono::{Datelike, NaiveDate, NaiveDateTime, Offset, TimeZone};
+use chrono::{Datelike, NaiveDate, TimeZone};
 use serde_json::Value;
 
 use crate::day::{DateOpts, date_text};
 use crate::days::DAY_NAMES;
+use crate::local_time::local_ms;
 use crate::nw_format::{js_number, to_number};
 
 /// The row of days, Monday first (by JavaScript's day numbers, Sunday 0).
@@ -77,20 +82,14 @@ fn date_of(s: &str) -> Option<NaiveDate> {
     NaiveDate::from_ymd_opt(y + m.div_euclid(12), m.rem_euclid(12) as u32 + 1, 1)?.checked_add_signed(chrono::Duration::days(d - 1))
 }
 
-/// A local time as ms since 1970; in a gap of a clock change, read with the offset just after it.
-fn local_ms<Tz: TimeZone>(tz: &Tz, n: &NaiveDateTime) -> i64 {
-    match tz.from_local_datetime(n).earliest() {
-        Some(t) => t.timestamp_millis(),
-        None => n.and_utc().timestamp_millis() - i64::from(tz.offset_from_utc_datetime(n).fix().local_minus_utc()) * 1000,
-    }
-}
-
 /// A one-time date in words: "Thu 24 Dec", with the year when it is not now's ("Fri 1 Jan 2027"); "" when it is not
 /// a date ("YYYY-MM-DD").
 pub fn date_words<Tz: TimeZone>(tz: &Tz, s: &str, now: i64) -> String {
     let Some(d) = date_of(s) else { return String::new() };
-    let wd = &DAY_NAMES[d.weekday().num_days_from_sunday() as usize][..3];
     let at = local_ms(tz, &d.and_hms_opt(0, 0, 0).unwrap_or_default());
+    // The day it is there then: another one only where a zone left a whole day out (Apia, 30 December 2011).
+    let day = tz.timestamp_millis_opt(at).single().map_or(d.weekday(), |t| t.weekday());
+    let wd = &DAY_NAMES[day.num_days_from_sunday() as usize][..3];
     format!("{wd} {}", date_text(tz, at, now, DateOpts { clock: false, today: true, year: true }))
 }
 
@@ -271,6 +270,27 @@ mod tests {
             }
         }
         assert!(wrong.is_empty(), "{} of {runs} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+
+    /// A one-time schedule's date and whether it has gone by, around each clock change, as node says in the same zone.
+    #[test]
+    fn once_in_a_clock_change() {
+        let mut wrong = Vec::new();
+        for (name, tz, z) in crate::local_time::zones::all() {
+            for c in z["once"].as_array().unwrap() {
+                let w = json!({"mode": "once", "date": c["date"], "time": c["time"]});
+                let words = date_words(&tz, c["date"].as_str().unwrap(), z["now"].as_i64().unwrap());
+                if c["words"] != words {
+                    wrong.push(format!("{name} {}: {words}, not {}", c["date"], c["words"]));
+                }
+                for p in c["past"].as_array().unwrap() {
+                    if p[1] != past(&tz, &w, p[0].as_i64().unwrap()) {
+                        wrong.push(format!("{name} {} {} at {}: past is {}", c["date"], c["time"], p[0], p[1]));
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
     }
 
     #[test]
